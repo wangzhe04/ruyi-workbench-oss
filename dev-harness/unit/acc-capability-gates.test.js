@@ -1,7 +1,7 @@
 'use strict';
 // 2026-10 能力总闸补桥接面(07 toolDisabledByPolicy / ACC_POLICY_TOOL_FAMILIES)的纯逻辑与生成物。真 server.js、临时 HOME。
 //   [G1] 名单里每个名字都是 ACC 真实注册的工具(读 mcp/ai-computer-control/src/ai_computer_control/tools/*.py 的
-//        @mcp.tool 定义);三族互不相交、无重复;55 件。ACC 改名 / 删工具时这里先红,名单不会悄悄失效。
+//        @mcp.tool 定义);三族互不相交、无重复;56 件。ACC 改名 / 删工具时这里先红,名单不会悄悄失效。
 //   [G2] 判据矩阵:命令闸 / 桌面闸 / 会话覆盖三者的每一种组合下,桌面族与原生 desktop_screenshot 的判决逐格相同
 //        (「与原生同口径」不是口号);命令族只看 allowCommandTools;转调器任一闸关就关。
 //   [G3] 只认内置桌面 MCP:外部服务器的同名工具恒放行;名单外的 ACC 工具恒放行。
@@ -47,17 +47,18 @@ function accRegisteredToolNames() {
 
 test('[G1] 名单里的每个名字都是 ACC 真实注册的工具;三族互不相交', () => {
   const real = accRegisteredToolNames();
-  assert.equal(real.size, 108, `ACC 工具总数变了(got ${real.size}):先核对能力总闸名单要不要跟着增删`);
+  assert.equal(real.size, 109, `ACC 工具总数变了(got ${real.size}):先核对能力总闸名单要不要跟着增删`);
+  assert.equal(require('../../facts.json').accTools, real.size, 'facts.json 的 accTools 应与桌面工具总数一致');
   const all = [...F.command, ...F.desktop, ...F.dispatcher];
   assert.equal(new Set(all).size, all.length, '名单里有重复名字');
-  assert.equal(all.length, 55);
+  assert.equal(all.length, 56);
   const missing = all.filter(n => !real.has(n));
   assert.deepEqual(missing, [], `名单里有 ACC 不存在的名字:${missing.join(', ')}`);
   for (const k of ['command', 'desktop', 'dispatcher']) assert.ok(Object.isFrozen(F[k]), `${k} 族应冻结`);
   // 归类边界(注释里写了理由的几个):读图片文件的 OCR、只读进程表、通知弹窗不在名单里
   for (const n of ['ocr_image', 'ocr_available_languages', 'list_processes', 'message_box', 'show_notification', 'get_system_info', 'read_document', 'browser_screenshot'])
     assert.ok(!all.includes(n), `${n} 不该进名单`);
-  for (const n of ['ocr_find_text', 'get_clipboard_image', 'set_clipboard_image', 'macro_list', 'record_start']) assert.ok(F.desktop.includes(n), `${n} 应在桌面族`);
+  for (const n of ['ui_step', 'ocr_find_text', 'get_clipboard_image', 'set_clipboard_image', 'macro_list', 'record_start']) assert.ok(F.desktop.includes(n), `${n} 应在桌面族`);
 });
 
 test('[G2] 判据矩阵:桌面族与原生 desktop_screenshot 逐格同判;命令族只看命令闸;转调器任一闸关就关', () => {

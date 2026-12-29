@@ -77,7 +77,10 @@ const HOLDS = `(() => {
           if (step === 1) { c.toolCall('orchestrate_agents', { task: '查一查', agentKey: 'finder', toolTier: 'read', background: true }, 'call_h' + c.messages.length); return true; }
           await gate('代理做完').open; c.text('都做完了。'); c.stop(); return true;
         }
-        if (/查一查/.test(asked)) { c.text('查到三条。'); c.stop(); return true; }
+        if (/查一查/.test(asked)) {
+          if (c.messages.at(-1).role !== 'tool') { c.toolCall('file_list', { path: '.' }, 'call_list'); return true; }
+          c.text('查到三条。'); c.stop(); return true;
+        }
         if (/派个代理/.test(asked) && c.messages.at(-1).role !== 'tool') { c.toolCall('orchestrate_agents', { task: '代理的活', agentKey: 'helper', toolTier: 'read', background: true }); return true; }
         const word = /慢慢说 [四五十一]+|派个代理/.exec(asked)?.[0]; if (!word) return false;
         if (word === '慢慢说 四') { c.text('开头,'); await gate('开头').open; }
@@ -98,7 +101,7 @@ const HOLDS = `(() => {
       const rows = [...document.querySelectorAll('#messages .message')], last = rows.findLastIndex(n => n.classList.contains('user')), after = rows.slice(last + 1);
       const cards = after.flatMap(n => [...n.querySelectorAll('.plan-card, .narrative-question, .narrative-permission')]);
       return { cards: cards.length, answers: after.filter(n => n.classList.contains('assistant')).length, stored: Boolean(after.at(-1)?.dataset.messageKey),
-        expired: cards.map(n => n.classList.contains('plan-expired')), words: cards.map(n => (n.querySelector('.plan-card-result, .narrative-state-pill') || n).textContent),
+        expired: cards.map(n => n.classList.contains('plan-expired')), words: cards.map(n => (n.querySelector('.narrative-state-note') || n.querySelector('.narrative-state-pill') || n).textContent),
         buttons: cards.flatMap(n => [...n.querySelectorAll('button')]).filter(n => !n.disabled).length, has: window.state.currentSession.messages.at(-1)?.role === 'assistant' };
     })()`);
     const once = now => now.cards === 1 && now.answers === 1 && now.buttons === 0;
@@ -112,6 +115,10 @@ const HOLDS = `(() => {
 
     /* ── D1 停止自己起的,服务端收尾慢 ── */
     await mode(a, 'plan'); await bench(a); await type(at.bench, '列个计划'); await send(at.bench); ok(Boolean(await until(planWaits)), 'D1a 计划在等批准');
+    await ev(`(document.querySelector('#messages .message:last-child .plan-card-foot .ghost').click(), true)`);
+    const oversized = 'x'.repeat(2000) + ' do not send';
+    await fx.cdp.send('Input.insertText', { text: oversized });
+    ok(await ev(`document.querySelector('#messages .message:last-child .plan-card-note textarea')?.value`) === oversized, 'D1a oversized feedback keeps its last instruction');
     fs.writeFileSync(slowEnd, ''); await hold('read'); await ev('(window.__asked = 0, true)'); await send(at.bench); await idle(); await watch();
     const askedAgain = await until('window.__asked || null'); await sleep(300);   // 停下以后去问过了:服务端还在收尾
     const saved = (await read(a.id)).session.messages.at(-1).role;   // 看盘上的:机器忙时,页面手上的线程可能还没有这一句,最后一条是上一回合的回答
@@ -198,16 +205,25 @@ const HOLDS = `(() => {
 
     /* ── D13 刚说完,对比重开以后 ── */
     const picture = said => ev(`(() => { const row = [...document.querySelectorAll('#messages .message.assistant')].findLast(n => n.textContent.includes(${q(said)})), words = n => n ? n.textContent.replace(/\\s+/g, ' ').trim() : '';
-      return { tools: [...row.querySelectorAll('.turn-narrative .tool-card')].map(n => [words(n.querySelector('.tc-name')), words(n.querySelector('.tc-status')), words(n.querySelector('.tc-dur'))]),
+      return { tools: [...row.querySelectorAll('.turn-narrative .tool-card')].filter(n => !n.closest('.subagent-card')).map(n => [words(n.querySelector('.tc-name')), words(n.querySelector('.tc-status')), words(n.querySelector('.tc-dur'))]),
+        nested: row.querySelectorAll('.subagent-card .tool-card').length,
         helpers: [...row.querySelectorAll('.subagent-card[data-agent-key]')].map(n => [n.dataset.agentKey, words(n.querySelector('.sa-title'))]), files: row.querySelectorAll('.turn-summary-file').length, undo: Boolean(row.querySelector('.ts-undo, .ts-undo-all')) }; })()`);
     await mode(a, 'auto'); await bench(a); await idle();
     // 代理在这一回合里做完,重开以后才有自己的卡;还在后台做着的,由它那一队的卡说(turn-parity)。
     const helperDone = until(`document.querySelector('#messages .message:last-child .subagent-card.sa-ok') ? 1 : null`).then(done => { gate('代理做完').go(); return done; });
     ok(Boolean(await says('一起做完', '都做完了。')) && Boolean(await helperDone), 'D13 前提:代理做完了,它也说完了'); await idle(); await sleep(300); const atEnd = await picture('都做完了。');
+    ok(atEnd.nested === 1 && await ev(`(() => {
+      const card = [...document.querySelectorAll('#messages .message.assistant')].findLast(n => n.textContent.includes('都做完了。'))?.querySelector('.subagent-card[data-agent-key]');
+      if (!card || card.open) return false;
+      card.querySelector('summary').click();
+      const step = card.querySelector('.tool-card');
+      return card.open && !!step?.querySelector('.tc-status.ok') && !!step.querySelectorAll('.tc-detail pre')[1]?.textContent;
+    })()`), 'D13f 回合结束后才展开代理卡,仍能看到工具结果');
     await p.reload(); await bench(a); await until(`document.getElementById('messages').textContent.includes('都做完了。') ? 1 : null`); const again = await picture('都做完了。');
     const seconds = cards => cards.tools.map(([name, status]) => [name, status]);
     ok(atEnd.tools.length === 2 && q(seconds(again)) === q(seconds(atEnd)) && again.tools.every(row => /\d+\.\ds$/.test(row[2])), `D13a 工具、它们的结果和用时都在(got ${q([atEnd.tools, again.tools])})`);
     ok(atEnd.helpers.length === 1 && q(again.helpers) === q(atEnd.helpers), `D13b 代理还在,说得出它是谁(got ${q([atEnd.helpers, again.helpers])})`);
+    ok(again.nested === 0, 'D13g 重开线程只保留代理结论,不保存内部工具步骤');
     ok(atEnd.files === 1 && again.files === 1 && again.undo, `D13c 改动卡和「撤销」都在(got ${q([atEnd, again])})`);
     ok(Boolean(await says('一起做完,然后停下', '写好了,')), 'D13d 前提:写了文件,说到一半'); await send(at.bench); await idle(); gate('停下').go(); await until(storedLast); now = await picture('写好了,');
     ok(now.files === 1 && now.undo, `D13e 停下以后,改动卡和「撤销」都在(got ${q(now)})`);

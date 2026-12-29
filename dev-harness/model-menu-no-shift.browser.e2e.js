@@ -97,6 +97,7 @@ const MENU = `(() => {
     await fx.cdp.send('Page.reload', { ignoreCache: true });
     await sleep(500);
     await fx.waitForEval(`(() => document.readyState === 'complete' && window.state && window.state.status ? 1 : null)()`);
+    await fx.evaluate('performance.setResourceTimingBufferSize(5000), true');   // 浏览器只留 250 条,页面自己的文件就占满了,后来的请求记不进去
     ok(Boolean(await focusThread()), 'N3a 新页面里抽屉的模型 chip 可点');
     await fx.evaluate(`document.querySelector('#stewardDrawerChips [data-chip="model"]').dispatchEvent(new PointerEvent('pointerenter')), true`);
     const prefetched = await fx.waitForEval(`performance.getEntriesByType('resource').some(e => e.name.includes('/api/usage/summary') && e.responseEnd > 0) ? 1 : null`);

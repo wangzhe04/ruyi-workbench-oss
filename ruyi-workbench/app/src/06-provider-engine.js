@@ -61,6 +61,7 @@ const ERROR_CLASSES = {
   tool_loop: { zh: '检测到重复的工具调用，已停止本轮', next: '换个说法或参数再试；若结果不对，先确认前一步的输出' },
   // v0.9-S5: the user rejected the execution plan in 计划模式 (真流程). No tool ran; the turn ended cleanly.
   plan_rejected: { zh: '你否决了本次执行计划', next: '补充要求后重新发起，或切换权限模式' },
+  plan_expired: { zh: '执行计划等批准等过了时间，没有执行', next: '重新发起；想让它直接做，就切换权限模式' },   // nobody turned it down
   schema_failed: { zh: '节点输出不符合结构化契约', next: '检查 outputSchema；可能缺失的字段请显式允许 null' },
   evidence_missing: { zh: '节点缺少要求的工具执行证据', next: '确认节点工具权限，并让节点实际调用工具后再下结论' },
   vote_contract_failed: { zh: '投票节点输入格式不正确', next: '让每个投票前序明确输出 verdict 与 confidence' },
@@ -285,15 +286,13 @@ const unaskedIsOver = (value, config) => !!(value && value.network && value.netw
 async function getCapabilities(config, force) {
   config = config || await readConfig();
   const now = Date.now();
-  if (!force && _capCache && (now - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return _capCache.value;
+  if (!force && _capCache && (now - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return capabilitiesWithConfigFacts(_capCache.value, config);
   // G1: in-flight 去重 —— 冷调用并发时(多子代理节点同时启动)共享同一个探测 Promise,避免各自全量探测。
   // 缓存有效期内直接命中;探测中则复用;探测完成后清空(下次冷调用重新探测,不跨周期复用 stale Promise)。
-  if (!force && _capInflight) return _capInflight;
+  if (!force && _capInflight) return capabilitiesWithConfigFacts(await _capInflight, config);
   const partial = { local: null, network: undefined, desktop: undefined };
   _capInflightPartial = partial;
-  _capInflight = (async () => {
-  const provider = activeOpenAiProvider(config);
-  const engine = provider ? 'openai' : 'claude';
+  const mine = _capInflight = (async () => {
   // v1.1-W1a (T2): probe a MULTI-target list — [capabilityProbeUrl?]+[provider baseUrl?]+固定国内锚点
   // (baidu/cn.bing). ANY one answering → online:true. A single flaky endpoint can no longer fake a global
   // 60s offline reading. null = unknown only when there is literally nothing to probe.
@@ -315,29 +314,30 @@ async function getCapabilities(config, force) {
     }));
   partial.local.then(v => { partial.localValue = v; }, () => {});
   const [online, desktop, local] = await Promise.all([onlineP, desktopP, partial.local]);
-
+  const provider = activeOpenAiProvider(config);
   const value = {
     network: { online, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local.binaries,
     gitCli: local.gitCli,
     desktopMcp: desktop,
-    engine,
+    engine: provider ? 'openai' : 'claude',
   };
   // 有目标可探、却量出「未知」（探测撞上了同步阻塞）⇒ 只缓存几秒，下一次调用重新探；其余照旧 60 s。
   // Start the TTL when the complete result is published; slow probes must not consume it.
   // 桌面组件「还在起」(desktop.pending)同样只缓存几秒:它起来之后下一次调用就重探到真值。
-  _capCache = { at: Date.now(), value, ttl: ((online === null && targets.length) || (desktop && desktop.pending)) ? CAP_UNKNOWN_TTL_MS : CAP_CACHE_MS };
+  // Forced or invalidated meanwhile: this answer is about how things were before and must not cover the newer one.
+  if (_capInflight === mine) _capCache = { at: Date.now(), value, ttl: ((online === null && targets.length) || (desktop && desktop.pending)) ? CAP_UNKNOWN_TTL_MS : CAP_CACHE_MS };
   return value;
-  })().finally(() => { _capInflight = null; if (_capInflightPartial === partial) _capInflightPartial = null; }); // G1: 探测完成(成功/失败)清空 in-flight,下次冷调用重新探测
-  return _capInflight;
+  })().finally(() => { if (_capInflight === mine) _capInflight = null; if (_capInflightPartial === partial) _capInflightPartial = null; }); // G1: 探测完成(成功/失败)清空 in-flight,下次冷调用重新探测
+  return mine;
 }
 function capabilityProviderFacts(provider) {
-  return provider ? { id: provider.id, apiStyle: normalizeProviderApiStyle(provider.apiStyle), vision: provider.vision === true, reasoning: provider.reasoning === true } : null;
+  return provider ? { id: provider.id, apiStyle: normalizeProviderApiStyle(provider.apiStyle), vision: provider.vision === true, visionBy: provider.visionBy, reasoning: provider.reasoning === true } : null;
 }
 // Test/维护 aid: drop the capability cache so the next getCapabilities re-probes immediately.
 // 150 S4:各会话冻结的能力快照一并作废(「立刻重探」的语义对回合入口同样成立)。
-function invalidateCapabilityCache() { _capCache = null; _capSessionSnapshots.clear(); }
+function invalidateCapabilityCache() { _capCache = _capInflight = _capInflightPartial = null; _capSessionSnapshots.clear(); }
 // 108b-fix2 非阻塞读取:只看能力缓存,绝不触发探测。冷缓存时返回 null(能力未知),
 // 由调用方 fail-open。供对延迟敏感的热路径(如 Claude CLI 启动前的提示词装配)使用:
 // getCapabilities 冷调用会做网络锚点探测(CAP_PROBE_TIMEOUT_MS=3000)+桌面 MCP 探测,
@@ -789,16 +789,14 @@ async function sweepLogsStore(policy, result) {
     const m = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(f);
     if (!m || m[1] >= cutoff) return;
     const p = path.join(paths.logs, f);
-    // Deletion is a mutation: OFF sealed data and unresolved write recovery are
-    // refused before the independent full authenticated retirement proof.
-    await workbenchAuditJournal(p).preflight(null, { complete: true });
+    // A day that holds an encrypted row is not deleted: refused here, before the whole file is read for the proof.
+    await workbenchAuditJournal(p).preflight({ complete: true });
     // A retention decision never turns locked/tampered audit into successful GC.
     const proof = await readWorkbenchLogFile(p, { tailBytes: 0, stable: true });
-    if (proof.sealedTail || proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
+    if (proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
     await proof.check({ exact: true });
-    // Recheck mutation admission after the read proof's awaits as well: readable
-    // sealed bytes never grant an OFF deletion, including same-stat replacement.
-    await workbenchAuditJournal(p).preflight(null, { complete: true });
+    // And once more: the file may have been replaced while it was read.
+    await workbenchAuditJournal(p).preflight({ complete: true });
     // 最后一眼:检查这一会儿里又有一行写进来(午夜前排着队的),这一天就留到下一次再清。
     const st = await fsp.stat(p).catch(() => null);
     if (!st || st.size !== proof.committedBytes + proof.tornBytes) return;
@@ -905,11 +903,7 @@ const engineTranscriptLedgerStore = WorkDataStore.createJson({
   sanitize: value => ({ version: 1, known: (value && value.known && typeof value.known === 'object' && !Array.isArray(value.known)) ? value.known : {} }),
   validate: value => value.version === 1 && Boolean(value.known) && typeof value.known === 'object' && !Array.isArray(value.known),
   quarantine: keepDamagedCopy,
-  purpose: 'cache', scopeId: 'global', recordId: 'engine-transcript-index',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 function engineTranscriptLedgerLoad() { return engineTranscriptLedgerLoading || (engineTranscriptLedgerLoading = engineTranscriptLedgerRead()); }
 async function engineTranscriptLedgerRead() {
   try {
@@ -1204,14 +1198,7 @@ function userPlaybookStore(fileName) {
   // id. Bind the actual filename without restricting that existing read format.
   return WorkDataStore.createText({
     file: () => path.join(paths.playbooks, fileName),
-    purpose: 'workflow', schema: 1, scopeId: 'user',
-    recordId: 'playbook:' + crypto.createHash('sha256').update(fileName).digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => !!normalizePlaybook(safeJsonParse(text.replace(/^\uFEFF/, ''), null)),
-  });
+    passReadError: true, writeJson: atomicWriteJson });
 }
 
 async function readUserPlaybookText(fileName) {
@@ -1327,28 +1314,31 @@ function playbookDesktopStarting(caps) {
   if (dm && typeof dm === 'object') return dm.present !== true && dm.pending === true;
   return caps.provisional === true;
 }
+// What the two tools say about playbooks (12), in the person's language.
+const playbookToolWords = config => getPromptPack(config?.locale).playbookTool;
 function evalPlaybookAvailability(pb, caps) {
   const req = Array.isArray(pb.requires) ? pb.requires : [];
   const missingCaps = [];
-  let reason = '';
   let rank = 0;
   const fact = (value, onFalse) => { rank = Math.max(rank, value === true ? 0 : PLAYBOOK_STATUS_RANK.indexOf(value === false ? onFalse : 'unknown')); };
   for (const r of req) {
     if (r === 'network') {
       // online===false 才算明确不可用;null(未知/无 provider 探测目标)不拦(fail-open,避免误灰)。
       if (caps && caps.network && caps.network.unasked === true) continue;   // 用户选了不检查(networkNotAsked):与联网类工具同一口径,算有
-      if (caps && caps.network && caps.network.online === false) { missingCaps.push('network'); if (!reason) reason = '需要联网(当前离线)'; }
+      if (caps && caps.network && caps.network.online === false) missingCaps.push('network');
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {
       if (playbookDesktopStarting(caps)) { fact(null); continue; }   // 还在起:unknown,不灰(见头注 3.1 例外)
-      if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) { missingCaps.push('desktopMcp'); if (!reason) reason = '需要桌面控制(未检测到 ai-computer-control)'; }
+      if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) missingCaps.push('desktopMcp');
       fact(caps && caps.desktopMcp ? caps.desktopMcp.present : undefined, 'needs_config');
     } else if (r === 'vision') {
-      if (!caps || !caps.provider || caps.provider.vision !== true) { missingCaps.push('vision'); if (!reason) reason = '需要视觉模型(当前引擎未开启视觉)'; }
+      if (!caps || !caps.provider || caps.provider.vision !== true) missingCaps.push('vision');
       const p = caps ? caps.provider : undefined;
       fact(p === null ? false : (p && typeof p === 'object' ? p.vision : undefined), 'needs_config');
     }
   }
+  const reason = missingCaps[0] === 'desktopMcp' ? '未检测到桌面控制（Ruyi Computer Control）'
+    : PROMPT_ZH.playbookTool.reason[missingCaps[0]] || '';   // always these words: the page finds its own text by them. The tools say it in the person's language
   return { available: !reason, unavailableReason: reason, missingCaps, status: PLAYBOOK_STATUS_RANK[rank] };
 }
 
@@ -1598,6 +1588,11 @@ async function providerRawCompletion(provider, history, options) {
     return body;
   };
   const usages = [];
+  // final: asking again does not help (no money, a wrong key or model, a refusal).
+  const failure = (error, said, final = false) => {
+    const usage = mergeAuxCallUsage(usages);   // an empty or refused answer has been paid for, too
+    return { ok: false, error, ...(final || /^(?:HTTP 4|Anthropic refusal)/.test(said) && !providerCallIsTransient({ httpError: said }) ? { final: true } : {}), ...(usage ? { usage, model } : {}) };
+  };
   let nextBody = null, compatRetried = false, outputRetried = false;
   while (true) {
     const bodyObj = nextBody || makeBody();
@@ -1616,15 +1611,18 @@ async function providerRawCompletion(provider, history, options) {
       const retryBody = compatRetried || typeof ProviderCallPolicyHooks.retryBody !== 'function' ? null
         : ProviderCallPolicyHooks.retryBody({ policy, wire, body: bodyObj, status: r.status, raw: d, detail, url: chatUrl, rebuild: makeBody });
       if (retryBody) { compatRetried = true; nextBody = retryBody; continue; }
-      return { ok: false, error: detail };
+      return failure(detail, detail);
     }
     const decoded = wire.decodeCompletion(r.parsed);
     usages.push(decoded.usage);
     const content = decoded.text.trim();
+    if (!content && providerWireContentFiltered(decoded.finishReason)) return failure('provider returned an empty completion', '', true);
     // 200 回体里装着失败(chat 顶层 {error}、Responses status:'failed'、Anthropic type:'error' / stop_reason:'refusal'):
     // 修前只剩一句「空补全」,真因(额度用尽 / 拒答 / 服务端报错)看不到。与 10 摘要调用的口径一致,带出 failedDetail。
     if (decoded.failed || (!content && decoded.failedDetail)) {
-      return { ok: false, error: `provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}` };
+      const err = r.parsed?.error || r.parsed?.last_error;
+      const permanent = [err?.code, err?.type].some(code => ['insufficient_quota', 'invalid_api_key', 'authentication_error'].includes(code));
+      return failure(`provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}`, decoded.failureText, permanent);
     }
     // 命中策略给的输出上限(思考也计入上限的模型尤其容易):在这一发的副本上升一档再要一次;档位用完、或被网关学到的上限
     // 封住抬不上去,就照旧交回这份(调用方的解析自会失败)。
@@ -1635,7 +1633,7 @@ async function providerRawCompletion(provider, history, options) {
       nextBody = escalated;
       continue;
     }
-    if (!content) return { ok: false, error: 'provider returned an empty completion' };
+    if (!content) return failure('provider returned an empty completion', '');
     // v1.4-OSS 用量看板(补): 透传响应 usage + 实际用的 model,让调用方把这次起草补全记入 aux 台账。
     return { ok: true, content, usage: mergeAuxCallUsage(usages), model };
   }
@@ -1657,7 +1655,7 @@ const THREAD_BRIEF_REPLY_CHARS = 400;     // settled 阶段附带的助手回复
 // 修前首回合发起时先并行打一发「机会性」的,收工时没拿到名字再打三发 —— 模型回了非 JSON 时一条消息
 // 触发 1 次主回合 + 4 次起名。现在:
 //   · 模型回了话但解析不出合法名字 → 放弃(同一提示词再问一遍多半还是那样,不再重试);
-//   · 只有端点没回话(断网、超时、HTTP 错误、空补全)才按下面的退避重试;
+//   · 只有端点没回话(断网、超时、过一会儿可能就好的 HTTP 错误、空补全)才按下面的退避重试;余额不足、密钥不对、拒答再问也一样,放弃;
 // 所以常见路径 1 次、模型乱答 1 次、端点不通最多 3 次。
 const THREAD_BRIEF_RETRY_BACKOFF_MS = [1000, 4000];  // 端点没回话时:首发 + 两次退避重试后放弃
 const THREAD_BRIEF_PER_MINUTE = 20;       // 每进程每分钟上限,防批量导入会话把端点打爆
@@ -1890,8 +1888,8 @@ async function threadBriefOnce(o, sid, policyBound = false, admitted = false) {
       bookAuxUsage(provider, sc, 'thread-brief', sid, Math.max(0, Number(head.turnSeq) || 0));
       const parsed = (sc && sc.ok) ? parseThreadBrief(sc.content) : null;
       // 150 U6:模型回了话、只是解析不出合法名字 —— 不重试(修前同一提示词再问三遍,一条消息 4 次起名调用)。
-      // 取消的也不重试。只有端点没回话(sc.ok 为假)才走下面的退避。
-      if (sc && (sc.ok || sc.cancelled) && !parsed) break;
+      // 取消的、再问也一样的(final)也不重试。只有端点没回话(sc.ok 为假)才走下面的退避。
+      if (sc && (sc.ok || sc.cancelled || sc.final) && !parsed) break;
       // 150 P6:模型看到的是代号,起出来的名字也带代号。修前原样存模型输出、按 24 字硬截,侧栏出现
       // 「给[[RUYI_PVT:EMAIL:09c9f2」。现在经 threadBriefLabels(见其头注);名字护不住就放弃这一份 brief(不重试)。
       const labels = parsed ? threadBriefLabels(parsed.title, parsed.gist) : null;
@@ -2271,7 +2269,7 @@ async function readProjectGuide(dir, cap, added = false) {
       const stat = await (added ? fsp.lstat(p) : fsp.stat(p));
       if (!stat.isFile()) continue;
       let text = await fsp.readFile(p, 'utf8');
-      if (added && !text.trim()) continue;
+      if (!text.trim()) continue;   // an empty CLAUDE.md does not hide an AGENTS.md
       // F3 (安全·围栏防字面闭合): the caller wraps this content in a FIXED literal fence
       // (<project-memory>…</project-memory>). Untrusted repo content containing a literal
       // `</project-memory>` (or an opening `<project-memory>`) would otherwise close/spoof the fence
@@ -2600,14 +2598,12 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   }
   // [记忆层]
   const memoryTurnTail = !!(options && options.memoryTurnTail === true);
+  const index = renderMemoryIndex(memoryEntries, 'openai', config, memoryConflicts, memoryTurnTail ? { part: 'core' } : undefined);
   if (memoryCheck && !memoryTurnTail) {
-    const checkSec = buildMemoryCheckPrompt(memoryCheck, config);
+    const checkSec = buildMemoryCheckPrompt(memoryCheck, config, index.omitted);
     if (checkSec) add('turn', checkSec);
   }
-  if (Array.isArray(memoryEntries) && memoryEntries.length) {
-    const memSec = buildMemoryPromptSection(memoryEntries, 'openai', config, memoryConflicts, memoryTurnTail ? { part: 'core' } : undefined);
-    if (memSec) add('turn', memSec);
-  }
+  if (index.text) add('turn', index.text);
   // [工作台记忆核心能力] — 内置工具是唯一入口；写入永远经过候选卡片与用户确认。
   if (Array.isArray(tools) && tools.some(t => t && t.function && t.function.name === 'workbench_memory_propose')) {
     add('rules', getPromptPack(config && config.locale).memoryCoreGuide({
@@ -2775,43 +2771,7 @@ function fenceSafeSlice(text, room) {
   return cut.replace(/\s+$/g, '');
 }
 
-// 段内收缩(保围栏): 「头部\n<fence>\n条目行…\n</fence>」结构的段优先在围栏内按行截断并补截断标记,保住
-// 闭合围栏与头部;连外壳(头+开/关标签+标记)都放不下才整段返回 ''(由调用方走 fits-or-drop)。供预算紧张
-// 时收缩技能索引段,替代裸 slice 留半个围栏。
-function shrinkFencedSection(text, room) {
-  const s = String(text || '');
-  if (s.length <= room) return s;
-  const openM = s.match(/<([a-zA-Z][a-zA-Z0-9-]*)>/);
-  if (!openM) return fenceSafeSlice(s, room);
-  const closeTag = `</${openM[1]}>`;
-  if (!s.endsWith(closeTag)) return fenceSafeSlice(s, room); // 非「围栏收尾」结构,回退通用围栏安全截断
-  const openEnd = openM.index + openM[0].length;
-  const TRUNC = '\n…（索引已截断）';
-  const shell = openEnd + closeTag.length + TRUNC.length;
-  if (room < shell + 8) return ''; // 连外壳都放不下 → 整体丢弃
-  let inner = s.slice(openEnd, s.length - closeTag.length).slice(0, room - shell);
-  const lastNl = inner.lastIndexOf('\n');
-  if (lastNl > 0) inner = inner.slice(0, lastNl); // 不切断一条条目行
-  return s.slice(0, openEnd) + inner + TRUNC + closeTag;
-}
-
-// v1 技能体系: 把「用户自定义 append」与「技能索引」合成为一个 --append-system-prompt 串，整体钳到 limit。
-// 「技能段先截」: 优先保住用户的 appendSystemPrompt(config 侧已各自钳 8000),剩余空间才给技能索引。
-// cmd8191 防线: 技能段收缩走 shrinkFencedSection(栏内截断保闭合),用户段走 fenceSafeSlice —— 绝不裸切留半个围栏。
-function clampAppendWithSkills(userAppend, skillSec, limit) {
-  const u = String(userAppend || '');
-  let s = String(skillSec || '');
-  if (!s) return fenceSafeSlice(u, limit);
-  if (!u) return shrinkFencedSection(s, limit);
-  const SEP = '\n\n';
-  const room = limit - u.length - SEP.length;
-  if (room <= 0) return fenceSafeSlice(u, limit); // 没空间放技能 → 只保用户 append
-  if (s.length > room) s = shrinkFencedSection(s, room);
-  if (!s) return fenceSafeSlice(u, limit); // 技能段连外壳都放不下 → 整体舍弃,保用户 append
-  return u + SEP + s;
-}
-
-// v2 跨会话记忆(P3-2): 记忆段追加。与技能段(clampAppendWithSkills 会中截)不同,记忆段要么整体放入、要么整体
+// v2 跨会话记忆(P3-2): 记忆段追加,要么整体放入、要么整体
 // 丢弃——中途截断会切掉闭合的 </workbench-memory>,留下悬空开围栏,破坏「不可信参考带」边界与伪造围栏中和防线。
 // 放不下整段就当没有记忆(与注释/README 的「没空间则整体丢弃」契约一致)。base 自身超限时按 limit 截断(只损已有内容)。
 function appendMemorySection(base, memSec, limit) {

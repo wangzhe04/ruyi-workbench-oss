@@ -353,6 +353,7 @@ try {
   await sleep(500);
   const rDecisions = decisionsRows(R).filter(row => row.tool === 'steward_decide' && row.basis && row.basis.delegation);
   const dA = rDecisions.find(row => row.basis.interventionId === (pA && pA.id));
+  ok(rDecisions.length === 2 && rDecisions.every(row => row.basis.byHand === false), 'Both automatic approvals are recorded as steward decisions');
   ok(rDecisions.length === 2 && !!dA && JSON.stringify(Object.keys(dA.basis.delegation)) === JSON.stringify(['categories', 'exemptBy', 'commandExcerpt', 'riskNote', 'tainted', 'taintBy'])
     && JSON.stringify(dA.basis.delegation.categories) === '["delete_data"]' && dA.basis.delegation.exemptBy === 'command_text'
     && /Remove-Item \.\\tmp -Recurse/.test(dA.basis.delegation.commandExcerpt) && dA.basis.delegation.riskNote === RISK_NOTE

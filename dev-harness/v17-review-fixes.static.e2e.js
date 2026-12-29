@@ -40,7 +40,8 @@ ok(!/full\.startsWith\(path\.normalize\(base\)\)/.test(serveStaticBody), 'S1: st
 ok(server.includes('claude-settings-sync.json'), 'S2: 权属 sidecar 文件存在');
 ok(/prevSyncedModel/.test(server), 'S2: 上次同步值追踪(prevSyncedModel)');
 ok(!/else delete settings\.model;/.test(server), 'S2: 无条件 else delete settings.model 绝迹');
-ok(/else if \(prevSyncedModel && settings\.model === prevSyncedModel\) delete settings\.model;/.test(server), 'S2: 仅权属可证时才删除');
+ok(server.includes('const ownsModel = prevSyncedModel !== null && settings.model === prevSyncedModel;')
+  && /else if \(ownsModel\) \{\s*if \(modelPrior === undefined\) delete settings\.model;\s*else settings\.model = modelPrior;/.test(server), 'S2: 仅权属可证且没有原值时才删除');
 
 // ── S3: freeStalePort 命令行取证 ────────────────────────────────────────────
 // 3.1 精简:整条端口接管链已删(62 号所有权闸起无调用点),不再有任何按镜像/命令行判定后结束占端口进程的分支。

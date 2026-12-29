@@ -52,7 +52,6 @@ const STEWARD_MEMORY_VETOED_MAX = 8;           // 否决清单最多 8 条(按 u
 //     stewardTrimSayAtSentence 在句末标点处切并明说,不裸切。
 // 旧名直接删掉而不留别名:全仓消费方只有 13o 的那两处(其余命中全是生成物
 // module-contracts.json / module-dependency-graph 与 27 号文的病灶描述),不存在被静默改语义的第三方。
-const STEWARD_SAY_TARGET = 600;               // say 的提示词目标(不是运行期上限)
 const STEWARD_SAY_CEILING = 16000;             // say 的病态载荷天花板(触顶按句界裁剪并明说)
 const STEWARD_WHY_MAX = 400;
 const STEWARD_ACT_LABEL_MAX = 12;             // 按钮文字 ≤12 字
@@ -384,8 +383,10 @@ function stewardResumeRunner() {
 // 停一个在途管家回合:先 stopSession(既有停止原语 —— 它拿到 activeChildren 里的 abort 句柄直接掐
 // 在途 fetch,不依赖 killOnDisconnect 配置),再 abort 我们自己的 signal(双保险;runSessionTurn 的
 // 断线语义走的是这条)。线程自己的回合不受影响 —— 这里停的只有管家会话。
+// A round that is still being prepared has nothing yet that stopSession could stop: then its owner is told, and the model is not asked at all.
 function stewardAbortInflight(inflight) {
-  try { stopSession(STEWARD_SESSION_ID, 'steward-preempt'); } catch { /* 没有在途子进程即无操作 */ }
+  const owner = turnSettlers.get(STEWARD_SESSION_ID);
+  try { if (owner?.phase === 'starting') owner.cancel('steward-preempt'); else stopSession(STEWARD_SESSION_ID, 'steward-preempt'); } catch { /* 没有在途子进程即无操作 */ }
   try { if (inflight && inflight.controller) inflight.controller.abort(); } catch { /* 无 AbortController 环境 */ }
 }
 

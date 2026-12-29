@@ -185,7 +185,7 @@ function spawnWb() {
       const wrongOwner = await requestJson(WB_PORT, '/api/missions/' + encodeURIComponent(otherSid) + '/interventions/' + encodeURIComponent(qid) + '/decision', validBody, token);
       // Start the contract request first, then race the classic adapter while the same per-IV CAS is active.
       const contractPromise = requestJson(WB_PORT, route, validBody, token);
-      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setTimeout(resolve, 20));
       const legacyPromise = requestJson(WB_PORT, '/api/chat/answer', {
         sessionId: sid, questionId: qid,
         answers: [{ questionId: question.id, answer: ['Vue'] }],
@@ -335,7 +335,7 @@ function spawnWb() {
     // ============ (e) 静态锁 ============
     console.log('\n── [e] 静态锁 ──');
     ok(/function appendIntervention\(sessionId, record\)/.test(src) && /function registerIntervention\(sessionId, type, ivId, extra\)/.test(src), 'e 02 有 appendIntervention/registerIntervention');
-    ok(/function settleIntervention\(sessionId, ivId, status, extra\)/.test(src) && /async function readInterventions\(sessionId\)/.test(src), 'e 02 有 settleIntervention/readInterventions');
+    ok(/function settleIntervention\(sessionId, ivId, status, extra\)/.test(src) && /async function readInterventions\(sessionId/.test(src), 'e 02 有 settleIntervention/readInterventions');
     ok(/async function markInterruptedInterventions\(\)/.test(src) && /cancelled_restart/.test(src), 'e 02 有 markInterruptedInterventions + cancelled_restart 终态');
     ok(/async function missionPendingCounts\(sessionId, runs, interventions\)/.test(src) && /Array\.isArray\(interventions\).*readInterventions\(sessionId\)/.test(src), 'e 13d missionPendingCounts 支持75c索引切片并以 journal 兜底');
     // 路由形状:只认 GET /api/interventions/<一段>(审计后续:修前是 startsWith + path.basename,多段路径都成了 <id> 的别名)。

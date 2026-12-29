@@ -6,15 +6,16 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
+import { $, el, fileBasename, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
-import { agentCliMeta, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
+import { agentCliMeta, agentCliShown, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
 import { modelStateOf } from './model-choice.js';
 import { icon } from './icons.js';
 import { buildRuyiMark } from './brand-mark.js';
 import { getLocale, setLocale, t, tCount } from './i18n.js';
 // 118a: 壳无关欢迎向导。经典壳与预览壳引用同一个模块;provider 序列化复用设置页的同一实现。
 // 118d: registerOnboardingWizard 把本壳持有的唯一实例登记给帮助菜单复用(同 registerHelpViewer 口径)。
+import { judgesItself, resolveEngineRoute } from './steward-chips.js';
 import { createOnboardingWizardDomain, registerOnboardingWizard, shouldShowOnboarding, providerKeyOptional, isLocalEndpointUrl } from './onboarding-wizard.js';
 // 118a-fix: 应用内手册阅读器。与向导同一口径:模块壳无关,由本壳注入环境依赖后持有唯一实例。
 import { createHelpViewerDomain, registerHelpViewer } from './help-viewer.js';
@@ -26,22 +27,22 @@ import {
   activeTurnUserIsPersisted,
   captureScrollAnchor,
   messageDomKey,
-  messageRenderSignature,
   restoreScrollAnchor,
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
-import { confirmDanger } from './confirm-panel.js';
+import { ARTIFACT_KIND_ICON, isTextishPath, absolute, hasEntry, summaryChanges, summaryPath, summaryPathKey, summarySources, remainingOperation, sessionAfterRollback } from './artifact-changes.js';
+import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
 import { closePopover } from './popover.js';
 import { namedProviderId, turnErrorView } from './turn-error.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
-import { decorateCommissionedFirstMessage } from './thread-transcript.js';
+import { createTranscriptRows, decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 import { createThreadCopies } from './thread-copies.js';
 import { folderNoteLine, undoLimits } from './folder-wait.js';
-import { createThreadOpening } from './thread-opening.js';
+import { openAnswer, presentTranscript, rememberSummary, refreshSummary } from './look-answers.js';
+import { createThreadOpening, roundsHeld } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
@@ -100,15 +101,17 @@ export function createCutTurns({ state, runs, silent, ask, draw, assume }) {
     return Number(asked.at(-1)?.turnSeq) === seq && !turnIsStored(session.messages, seq) ? cutOff.turn : null;
   }
   // 回合的流断了（chat-stream-runtime.js settleTurn）。先当它正在收尾，马上去问一声（跟着看的那条自己会问）：完了就换上存好的那份，
-  // 还在说（断的只是网）就接着看。turn 空着 = 自己的下一个回合好好地说完了，手上的线程是新的：前一张还没换的，这时一起换。
+  // 还在说（断的只是网）就接着看。turn.ended = 自己的回合好好地说完了，手上的线程是新的：它那一行当场变成存好的那一行，前一张还没换的也一起换。
   // 那句话还没进线程就断了的不算（归 unsentWords 管），可它在跑的时候推送都不看，前一张可能错过了：替它再问一声。
   function cut(sessionId, turn) {
     if (state.currentSession?.id !== sessionId) return;
-    if (turn && !turn.following && !turn.landed) { if (pending()) ask(sessionId); return; }
-    if (!turn) {
+    if (!turn.ended && !turn.following && !turn.landed) { if (pending()) ask(sessionId); return; }
+    if (turn.ended) {   // 它的回答不在线程里（没能存下）：屏上那张就是仅有的一份，不动它
       const left = pending();
-      if (cutOff) { cutOff = null; assume(sessionId, false); }
-      if (left) draw();
+      cutOff = { id: sessionId, turn, from: null, over: true };
+      assume(sessionId, false);
+      if (!shell(state.currentSession)) cutOff = null;
+      if (left || cutOff || turnIsStored(state.currentSession.messages, turn.initialTurnSeq + 1)) draw();
       return;
     }
     cutOff = { id: sessionId, turn, from: state.currentSession, over: false };
@@ -122,31 +125,14 @@ export function createCutTurns({ state, runs, silent, ask, draw, assume }) {
     read: session => { if (cutOff) cutOff = shell(session) && { ...cutOff, over: true }; } });   // 回合完了，整份读过了
 }
 
-// 展开态的身份：优先用元素自己的 id（工具卡有稳定锚点 id），没有 id 的按「同类里的第几个」定位。
-// 两个函数用同一套键，配对使用。
-function openDetailsKey(node, seen) {
-  if (node.id) return `#${node.id}`;
-  const cls = node.className || 'details';
-  const n = seen.get(cls) || 0;
-  seen.set(cls, n + 1);
-  return `${cls}#${n}`;
-}
-function captureOpenDetails(host) {
-  const open = new Set();
-  if (!host) return open;
-  const seen = new Map();
-  for (const node of host.querySelectorAll('details')) {
-    const key = openDetailsKey(node, seen);
-    if (node.open) open.add(key);
-  }
-  return open;
-}
-function restoreOpenDetails(host, open) {
-  if (!host || !open || !open.size) return;
-  const seen = new Map();
-  for (const node of host.querySelectorAll('details')) {
-    if (open.has(openDetailsKey(node, seen))) node.open = true;
-  }
+
+// Bound the tail by count and weight, respecting the explicit「加载更早」cursor.
+function windowStartFor(msgs) {
+  const n = Array.isArray(msgs) ? msgs.length : 0;
+  const countTailStart = n <= MSG_WINDOW_THRESHOLD ? 0 : Math.max(0, n - MSG_WINDOW_TAIL);
+  const weightedTailStart = weightedMessageTailStart(msgs, { maxMessages: MSG_WINDOW_TAIL });
+  const tailStart = Math.max(countTailStart, weightedTailStart);
+  return Math.max(0, Math.min(state.msgWindowStart ?? tailStart, tailStart));
 }
 
 function grantTierOf(tool) {
@@ -154,23 +140,139 @@ function grantTierOf(tool) {
   if (tool === 'file_read' || tool === 'file_list') return 'read';
   return 'edit';
 }
+function fmtRemain(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  return m >= 60
+    ? t('permission.duration.hours', { hours: Math.floor(m / 60), minutes: m % 60 })
+    : t('permission.duration.minutes', { minutes: m });
+}
+
+// Nobody works on by himself any more. Why, as far as the ledger says it: the turns or the tokens for it are used up, or nothing had moved
+// for three turns (06e runMissionDriver). If the last turn failed, its answer says so.
+function missionRest(mission) {
+  const { budget = {}, spent = {}, stall = {} } = mission, done = Number(spent.autoTurns) || 0;
+  if (done >= budget.maxAutoTurns || budget.maxTokens > 0 && spent.tokens >= budget.maxTokens) return t('mission.paused.budget', { done, max: budget.maxAutoTurns });
+  return stall.sameCount >= 3 ? t('mission.paused.stuck', { count: stall.sameCount }) : t('mission.waitingConfirmation');
+}
+
+function summaryFileButton(className,label,glyph) {
+  const button = el('button',className);
+  button.type = 'button'; button.title = label; button.setAttribute('aria-label',label);
+  const image = icon(glyph,16);
+  image.classList.add('ts-action-icon');
+  button.append(image,el('span','ts-action-label',label));
+  return button;
+}
+function appendSummaryFileActions(actions, fullPath, sessionId, revealArtifact) {
+  for (const [mode, label] of [['open', t('file.open')], ['select', t('file.reveal')]]) {
+    const button = summaryFileButton('ts-file-action',label,mode === 'open' ? 'open' : 'folder');
+    button.dataset.mode = mode;
+    button.onclick = () => revealArtifact(String(fullPath), mode, sessionId);
+    actions.append(button);
+  }
+}
+function setSummaryButtonLabel(button,label) {
+  const caption = button.querySelector('.ts-action-label');
+  if (caption) { caption.textContent = label; button.title = label; button.setAttribute('aria-label',label); }
+  else button.textContent = label;
+}
+function beginRollback(button) {
+  if (!button) return () => {};
+  const retry = button.textContent, accessible = button.getAttribute('aria-label');
+  button.disabled = true;
+  setSummaryButtonLabel(button, t('changes.reverting'));
+  return () => {
+    button.disabled = false;
+    setSummaryButtonLabel(button, retry);
+    if (accessible) button.setAttribute('aria-label', accessible);
+  };
+}
+function confirmEditOnly(files) {
+  return { titleKey: 'changes.revert.edits', bodyKey: 'changes.revert.editOnly', bodyParams: { files }, okKey: 'changes.revert.edits' };
+}
+function revertFailureReason(reason) {
+  if (reason === 'journal_write_error') return t('changes.revert.reason.notSaved');
+  if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
+  if (/^(?:unclear|move_kept)/.test(String(reason || ''))) return t(String(reason).startsWith('unclear') ? 'changes.revert.reason.unclear' : 'changes.revert.reason.moveKept');
+  return /too large/i.test(String(reason || '')) ? t('changes.revert.reason.tooLarge') : String(reason || t('common.unknown'));
+}
+
+function searchNoticeText({ key, params }) {
+  return params?.count > 0 && ['session.searchStopped', 'session.searchHalfway'].includes(key) ? tCount(key, params.count) : t(key, params);
+}
+
+function confirmTurnUndo(files, limited, t) {
+  const confirm = revertTurnOptions(files.filter(f => !f.editOnly || f.partlyReverted));
+  if (limited.length) {
+    confirm.titleKey = confirm.okKey = 'changes.revert.edits';
+    confirm.bodyKey ||= 'changes.revert.limitedTurn';
+    confirm.listItems = [...(confirm.listItems || []), ...limited.map(f => t('changes.revert.editOnly', { files: f.path }))];
+  }
+  return confirm;
+}
+
+// 撤掉的那几行就地改成「已撤销」；这张卡上再没有可撤的文件时，「撤销整轮」也收起。
+function markSummaryRowsReverted(card, { reverted = [], failed = [] }, revealArtifact) {
+  if (!card) return;
+  const key = file => summaryPathKey(file,card.dataset.workspace);
+  const paths = new Map(reverted.map(x => [key(x.path), x]));
+  const partial = new Set(failed.filter(x => x.partial).map(x => key(x.path)));
+  const preview = card.querySelector('.ts-diff-preview');
+  if (preview && (partial.has(key(preview.dataset.path)) || paths.has(key(preview.dataset.path)))) preview.remove();
+  for (const warning of card.querySelectorAll('.turn-summary-warn')) {
+    if (partial.has(key(warning.dataset.editOnly))) warning.textContent = t('changes.revert.editOnlyDone', { files: warning.dataset.editOnly });
+  }
+  for (const row of card.querySelectorAll('.turn-summary-file')) {
+    if (partial.has(key(row.dataset.path))) {
+      row.querySelector('.ts-diff')?.remove();
+      row.querySelector('button.ts-undo')?.replaceWith(el('span', 'ts-undo done', t('changes.revert.partialDone')));
+      continue;
+    }
+    const result = paths.get(key(row.dataset.path));
+    if (!result) continue;
+    const actions = row.querySelector('.ts-file-actions');
+    if (result.partial) {
+      const op = remainingOperation(row.dataset.op, result);
+      if (op !== row.dataset.op) {
+        row.dataset.op = op;
+        row.querySelector('.ts-op').replaceWith(el('span', 'ts-op ' + op, t(op === 'delete' ? 'changes.delete' : 'changes.modify')));
+        if (op === 'delete') for (const button of row.querySelectorAll('.ts-file-action')) button.remove();
+        else appendSummaryFileActions(actions, row.dataset.path, card.dataset.sessionId, revealArtifact);
+      }
+      continue;
+    }
+    row.classList.add('reverted');
+    row.querySelector('.ts-diff')?.remove();
+    if (row.dataset.op === 'create') {
+      for (const button of row.querySelectorAll('.ts-file-action')) button.remove();
+    } else if (row.dataset.op === 'delete' && actions && !actions.querySelector('.ts-file-action')) {
+      appendSummaryFileActions(actions, row.dataset.path, card.dataset.sessionId, revealArtifact);
+    }
+    const undo = row.querySelector('button.ts-undo');
+    if (undo) undo.replaceWith(el('span', 'ts-undo done', t('changes.revert.lastDone')));
+  }
+  const all = card.querySelector('button.ts-undo-all');
+  if (all && !all.disabled && !card.querySelector('button.ts-undo')) {
+    const incomplete = failed.length || card.querySelector('.turn-summary-file:not(.reverted) .ts-undo');
+    all.replaceWith(el('span', 'ts-undo-all done', t(incomplete ? 'changes.revert.partialDone' : 'changes.revert.summaryDone')));
+  }
+  refreshSummary(card);
+}
 
 export function createSessionExperienceDomain({
   openChangeDiff = null,
-  rememberMessagesStamp = () => {}, wordsSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
+  rememberMessagesStamp = () => {}, wordsSeen = () => {}, headSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // headSeen：手里换了一份线程，线程头与框下面那两句跟着重画（thread-head.js）。 follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
   resetThreadChanges = () => {},
   // 121-K2b（34 号文 §6.2）：组合根那【一条】事件流。工作台视角用它两件事：①「它正在跑」那张卡
   // 改吃 thread.live（3 s 轮询降为断连兜底）；②换会话时报一次新的在场信号（§4.3 —— 服务端只在
   // 连接时读 ?lens=&sessionId=，所以换会话＝重连，这是唯一的写口）。
   eventStream = null,
-  privacyFailure = () => null,
-  openPrivacySettings = () => {},
+  privacyFailure = () => null, openPrivacySettings = () => {},
   openSessionEngine = () => {},
   apiErrText = error => String(error && error.message || error || ''),
   // 118a-fix: 手册正文的落 DOM 与高亮。组合根透进来的就是 chat-render-primitives 那一份已消毒管线,
   // 阅读器不另造解析器,也不自己拼 HTML。
-  renderMarkdownInto = container => container,
-  highlightIn = () => {},
+  renderMarkdownInto = container => container, highlightIn = () => {},
   openModal = () => {},
   switchSettingsTab = () => {},
   // 「改密钥」：设置开在哪一家上（组合根注入；缺席时只打开服务商那一页）。
@@ -200,7 +302,8 @@ export function createSessionExperienceDomain({
   renderWorkspacePicker = () => {},
   updateSkillBadge = () => {},
   updateEngineDependentUI = () => {},
-  renderStaticMessage = () => null,
+  renderStaticMessage = () => null, renderRunningTurn = () => false,   // renderRunningTurn：别处起的回合，一张一张的快照（chat-static-renderer.js）
+  keepPlace = () => {}, followsEnd = () => true,   // 往上翻着读的人：上面的内容变高变矮，他那一行留在原处（chat-scroll.js）
   latestUsage = () => null,
   pickWorkspaceNative = async () => '',
   setWorkspace = async () => {},
@@ -231,8 +334,8 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   t,
   toast,
   apiErrText,
-  getLocale, setLocale,
-  commandLine: () => { const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
+  getLocale, setLocale, tCount, autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)),
+  commandLine: () => { if (!agentCliShown(state.config)) return null; const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
   providerDraftFromPreset,
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
@@ -295,7 +398,7 @@ function renderSessions(opts) {
     // U11:一条按状态互斥的说明(准备中／超时已暂停可继续／部分覆盖可继续／完成),判据在 session-search-state.js。
     // 修前这里几条判据各自 push,于是「先显示关键词结果」与「本次搜索超时」同屏、英文叠成五行压住列表。
     const searchCurrent = sessionSearch.current().query === sessionSearchQuery();
-    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(item => t(item.key, item.params)) : [];
+    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(searchNoticeText) : [];
     coverageNode.textContent = lines.join(' ');
     coverageNode.hidden = !lines.length;
   }
@@ -346,7 +449,7 @@ function bindRailSessionActions() {
         openThreadWorkspaceGroup({session, api, t, el, buildModal, toast, apiErrText})).catch(e => toast(apiErrText(e), 'err'));
       return;
     }
-    if (action === 'delete' && confirm(t('session.delete.confirm'))) removeSession(id);
+    if (action === 'delete' && confirm(t('session.delete.ask', { title: sessionHeadTitle(state.displayTitles, session, '') || t('session.untitled') }))) removeSession(id);
   });
   return true;
 }
@@ -383,8 +486,8 @@ const threadCopies = createThreadCopies({ api }), threadOpening = createThreadOp
 function announceThreadShown(created = false) { setTimeout(() => document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: { created } })), 0); }
 async function openSession(id, opts = {}) {
   const restore = Boolean(opts && opts.restore === true);
-  if (restore && sessionChoices > 0) return;
-  if (!restore) sessionChoices += 1;
+  if (!restore) sessionChoices += 1; else if (sessionChoices > 0) return;
+  if (threadBeingCreated() && !threadInMaking.selected) document.dispatchEvent(new CustomEvent('ruyi:thread-not-created'));   // 不等那条新的了：从这一下起写的、加的归刚点的这条
   const seq = ++sessionOpenSeq;
   invalidateImageOperations();
   sessionOpenPending = seq; if (!restore) threadOpening.begin(id, seq);
@@ -414,7 +517,7 @@ async function openSession(id, opts = {}) {
     }
     updateEngineDependentUI();
     renderSessions();
-    renderCurrentSession();
+    renderCurrentSession({ resetWindow: true });
     renderResumeBanner();
     syncStreamingUi();
     mountActiveTurn(id);
@@ -426,7 +529,7 @@ async function openSession(id, opts = {}) {
       const bounds = row.getBoundingClientRect();
       // Scroll the transcript only. Long messages start at the top of its viewport.
       box.scrollTop += bounds.top - box.getBoundingClientRect().top - Math.max(0, (box.clientHeight - bounds.height) / 2);
-    } else if (switchedSession && res.session.messages?.length) scrollMessagesToBottom();
+    } else if (switchedSession && res.session.messages?.length && !openAnswer($('messages'), releaseSticky)) scrollMessagesToBottom();
     syncOwnTurnLiveIndicator(); // 137x：切回一条仍在跑的会话——这条路径不经过 sendPrompt，补一次同步
     syncLivePolling(); // 117m-A5: 唯一的开表入口 —— 该不该开由 liveTurnPollable() 一处判
     if (switchedSession) announceThreadShown();
@@ -499,7 +602,6 @@ function toggleStepBar(force) {
 
 // 第26波b: 任务账本进度条。mission=null 或无里程碑 → 隐藏(非账本会话零显示)。
 const MISSION_MARK = { done: '●', blocked: '▲', pending: '○' };
-const MISSION_MODE_KEY = { 'until-done': 'mission.autoProgress', supervised: 'mission.waitingConfirmation', off: '' };
 function renderMissionBar(mission) {
   const bar = $('missionBar');
   if (!bar) return;
@@ -511,8 +613,7 @@ function renderMissionBar(mission) {
   if (sum) { sum.innerHTML = ''; sum.append(el('span', 'mb-goal', mission.goal), el('span', 'mb-count', ` · ${done}/${ms.length}`)); }
   const modeEl = $('missionBarMode');
   if (modeEl) {
-    const labelKey = MISSION_MODE_KEY[mission.autoMode] || '';
-    const label = labelKey ? t(labelKey) : '';
+    const label = mission.autoMode === 'until-done' ? t('mission.autoProgress') : mission.autoMode === 'supervised' ? missionRest(mission) : '';
     modeEl.textContent = label ? '· ' + label + (mission.autoMode === 'until-done' && mission.budget ? ` (${(mission.spent && mission.spent.autoTurns) || 0}/${mission.budget.maxAutoTurns})` : '') : '';
     modeEl.className = 'mission-bar-mode' + (mission.autoMode === 'until-done' ? ' mb-active' : mission.autoMode === 'supervised' ? ' mb-warn' : '');
   }
@@ -541,12 +642,6 @@ async function stopMission() {
 // 档位色(复用权限徽章语义):read=安全 / edit=可撤 / exec=高危。exec 视觉上必须更重。
 function grantTierLabel(tier) {
   return { read: t('permission.read'), edit: t('permission.edit'), exec: t('permission.execute') }[tier] || tier;
-}
-function fmtRemain(ms) {
-  const m = Math.max(0, Math.round(ms / 60000));
-  return m >= 60
-    ? t('permission.duration.hours', { hours: Math.floor(m / 60), minutes: m % 60 })
-    : t('permission.duration.minutes', { minutes: m });
 }
 // 渲染活动授权列表(read-only 展示 + 撤销)。grants 为 listGrantsView 形状。
 function renderAutonomyBar(grants) {
@@ -651,78 +746,24 @@ async function submitGrant(ev) {
 }
 
 /* ---------------- v0.8-S3: 「本轮变更」turn-summary card ---------------- */
-// Renders message.turnSummary (static) or a live turn_summary event: a low-key card listing files changed
-// (path + op) and a command count. When nothing changed AND no commands ran, shows the reassurance line
-// 「本次未改动任何文件」(C5/C6 seed). Returns a DOM node.
+// Both stored messages and live turn_summary events use this card.
 // 撤销一个文件时按它这一轮的 op 选确认说法：新建 → 撤销＝删除；删除 → 撤销＝找回；其余 → 恢复到改动前。
 function revertConfirmName(op, unclear) { return unclear ? 'revertFileUnclear' : op === 'create' ? 'revertFileCreate' : op === 'delete' ? 'revertFileDelete' : 'revertFileModify'; }
 // Remember only explicit choices for this domain's session/turn cards, not a global preference.
 const turnSummaryExpanded = new Map();
-function summaryPath(value, workspace = '') {
-  const root = /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+(?:\/|$)|\/)/i;
-  const windowsRoot = /^(?:[a-z]:[\\/]|(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+)/i;
-  const windowsPath = raw => raw.replace(/\\/g,'/').replace(/^\/\/\?\/UNC\//i,'//').replace(/^\/\/\?\/(?=[a-z]:\/)/i,'');
-  const raw = String(value || ''), base = String(workspace || '');
-  const cwd = windowsRoot.test(base) ? windowsPath(base) : base;
-  // Backslashes are legal in POSIX filenames. Normalize them only with evidence
-  // that the stored path (or its recorded working directory) is Windows.
-  let full = windowsRoot.test(raw) || (!raw.startsWith('/') && windowsRoot.test(base)) ? windowsPath(raw) : raw;
-  if (!root.test(full) && !/^[a-z]:/i.test(full) && root.test(cwd)) full = cwd.replace(/\/+$/,'') + '/' + full;
-  const prefix = full.match(root)?.[0] || '';
-  const parts = [];
-  for (const part of full.slice(prefix.length).split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop();
-    else if (part !== '..' || !prefix) parts.push(part);
-  }
-  return prefix + parts.join('/');
-}
-function summaryPathKey(value, workspace = '') {
-  const key = summaryPath(value,workspace);
-  return /^[a-z]:\/|^\/\//i.test(key) ? key.toLowerCase() : key;
-}
 function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCalls = []) {
   const s = summary || {};
   // The journal owns operation/revert authority; artifacts only supply missing output paths.
   // Keep one row per path without mutating the persisted summary or inventing undo authority.
-  const absolute = value => /^(?:[a-z]:[\\/]|\/|\\\\)/i.test(String(value));
-  const workspace = absolute(s.cwd) ? s.cwd : '';
+  const { workspace, sourcePath } = summarySources(s, toolCalls);
   const displayWorkspace = workspace || (sessionId === state.currentSession?.id ? state.currentSession?.cwd : '');
   const workspacePrefix = absolute(displayWorkspace) ? summaryPathKey(displayWorkspace).replace(/\/+$/,'') + '/' : '';
-  const changes = Array.isArray(s.filesChanged) ? s.filesChanged : [];
   const artifacts = Array.isArray(s.artifacts) ? s.artifacts : [];
-  // Older turns have no recorded working directory. A paired native result can
-  // disambiguate an alias, but only for an absolute path already in this summary.
-  const recorded = new Map(), aliases = new Map();
-  if (!workspace && [...changes,...artifacts].some(f => f?.path && !absolute(f.path))) {
-    for (const f of [...changes,...artifacts]) {
-      if (f?.path && absolute(f.path)) recorded.set(summaryPathKey(f.path),f.path);
-    }
-    for (const call of toolCalls) {
-      const inputPath = call?.input?.path;
-      if (!['file_write','file_edit','file_delete'].includes(call?.name) || !inputPath || absolute(inputPath)) continue;
-      let result = call.result;
-      if (typeof result === 'string') { try { result = JSON.parse(result); } catch { continue; } }
-      if (!result?.ok || !absolute(result.path)) continue;
-      const key = summaryPathKey(inputPath), target = summaryPathKey(result.path);
-      if (!aliases.has(key)) aliases.set(key,target);
-      else if (aliases.get(key) !== target) aliases.set(key,null);
-    }
-  }
-  const sourcePath = value => absolute(value) ? value : workspace ? summaryPath(value,workspace) : recorded.get(aliases.get(summaryPathKey(value))) || value;
   const pathKey = value => summaryPathKey(sourcePath(value));
-  const hasEntry = file => (typeof file.entrySeq === 'number' || /^\d+$/.test(file.entrySeq)) &&
-    Number.isSafeInteger(Number(file.entrySeq)) && Number(file.entrySeq) >= 0;
-  const fileRows = new Map();
-  for (const file of changes) {
-    if (!file?.path) continue;
-    const key = pathKey(file.path), previous = fileRows.get(key);
-    // Old rows can contain both a relative tool input and an absolute receipt.
-    // Keep the checkpoint's displayed/action path and the most recent entry.
-    if (!previous || (!hasEntry(previous) && (hasEntry(file) || absolute(file.path) || !absolute(previous.path))) ||
-        (hasEntry(file) && Number(file.entrySeq) >= Number(previous.entrySeq))) {
-      fileRows.set(key,{...file,path:sourcePath(file.path)});
-    }
+  const fileRows = summaryChanges(s.filesChanged, sourcePath);
+  for (const [key, file] of fileRows) {
+    const creation = file.editOnly && file.op === 'create' && file.lastOp !== 'modify' && !file.partlyReverted;
+    fileRows.set(key, { ...file, path: sourcePath(file.path), ...(creation && { editOnly: false, revertible: true }) });
   }
   for (const artifact of artifacts) {
     if (!artifact || !artifact.path || artifact.reverted) continue;
@@ -742,8 +783,10 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const works = (Array.isArray(s.works) ? s.works : []).filter(validWork);
   const commands = Number(s.commands) || 0;
   const turnSeq = s.turnSeq == null ? NaN : Number(s.turnSeq);
-  const hasRevertible = files.some(f => f.revertible && !f.unclear && !f.reverted && absolute(f.path));   // f.reverted：服务端撤销时记在这一轮上（刷新后照实画）
-  const allReverted = files.length > 0 && files.every(f => !f || !f.revertible || f.reverted) && files.some(f => f && f.reverted);
+  const limited = files.filter(f => f.editOnly && !f.partlyReverted);
+  const hasRevertible = files.some(f => (f.revertible || f.editOnly && !f.partlyReverted) && !f.unclear && !f.reverted && absolute(f.path));
+  const partial = files.some(f => f.partlyReverted) || files.some(f => f.reverted) && files.some(f => !f.reverted && f.revertible === false);
+  const allReverted = files.every(f => !f.revertible || f.reverted) && files.some(f => f.reverted);
   const card = el('div', 'turn-summary');
   const head = el('div', 'turn-summary-head');
   const bits = [];
@@ -759,17 +802,21 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   // v0.8-S4b: 「撤销整轮」— rolls back every journaled file of this turn (default entrySeq). Only shown when
   // there is at least one revertible file AND we know the turnSeq (static or live event both carry it).
   if (hasRevertible && Number.isFinite(turnSeq)) {
-    const undoAll = el('button', 'ts-undo-all', t('changes.revertTurn'));
-    undoAll.onclick = async () => { if (!await confirmDanger({ name: 'revertTurn' })) return; rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); };
+    const undoAll = el('button', 'ts-undo-all', t(limited.length ? 'changes.revert.edits' : 'changes.revertTurn'));
+    undoAll.onclick = async () => {
+      const confirm = confirmTurnUndo(files, limited, t);
+      if (await confirmDanger(confirm)) rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId);
+    };
     head.append(undoAll);
-  } else if (allReverted) {
-    head.append(el('span', 'ts-undo-all done', t('changes.revert.done')));
+  } else if (allReverted || partial) {
+    head.append(el('span', 'ts-undo-all done', t(partial ? 'changes.revert.partialDone' : 'changes.revert.summaryDone')));
   }
   card.append(head);
   const body = el('div', 'turn-summary-body');
   body.id = 'turn-summary-body-' + (++turnSummaryBodySeq);
   toggle.setAttribute('aria-controls', body.id);
   if (sessionId) card.dataset.sessionId = sessionId;
+  if (Number.isSafeInteger(turnSeq)) card.dataset.turnSeq = String(turnSeq);
   if (workspace) card.dataset.workspace = workspace;
   const choiceKey = sessionId && Number.isFinite(turnSeq) ? JSON.stringify([sessionId, turnSeq]) : '';
   const setExpanded = expanded => {
@@ -778,12 +825,13 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     toggle.setAttribute('aria-expanded', String(expanded));
     toggle.title = t(expanded ? 'changes.collapse' : 'changes.expand');
   };
-  setExpanded((choiceKey ? turnSummaryExpanded.get(choiceKey) : undefined) ?? files.length < 4);
+  let chosen = turnSummaryExpanded.get(choiceKey);
+  setExpanded(chosen ?? files.length < 4);
   toggle.onclick = () => {
-    const expanded = body.hidden;
-    setExpanded(expanded);
+    chosen = body.hidden;
+    setExpanded(chosen);
     if (choiceKey) {
-      turnSummaryExpanded.delete(choiceKey); turnSummaryExpanded.set(choiceKey, expanded);
+      turnSummaryExpanded.delete(choiceKey); turnSummaryExpanded.set(choiceKey, chosen);
       if (turnSummaryExpanded.size > 128) turnSummaryExpanded.delete(turnSummaryExpanded.keys().next().value);
     }
   };
@@ -812,57 +860,49 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     const actions = el('div', 'ts-file-actions');
     // A reverted creation or a deletion has no file to open. Restored modifications remain usable.
     if (!absolute(f.path)) actions.append(el('span','muted',t('changes.pathOriginUnknown')));
-    else if (op === 'delete' ? f.reverted : !((f.lastOp || op) === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
-    // v0.8-S4b: per-file 「撤销」— rolls back a single entry (turnSeq + entrySeq). Only for revertible
-    // files that carry an entrySeq (journal-driven). Non-revertible files show nothing extra.
-    if (f.reverted) {
+    else if (op === 'delete' ? f.reverted : !(op === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId, revealArtifact);
+    // The latest entry identifies the path. The confirmation describes the whole turn.
+    if (f.partlyReverted) {
+      actions.append(el('span', 'ts-undo done', t('changes.revert.partialDone')));
+    } else if (f.reverted) {
       row.classList.add('reverted');
-      actions.append(el('span', 'ts-undo done', t('changes.revert.done')));
-    } else if (f.revertible && absolute(f.path) && Number.isSafeInteger(turnSeq) && hasEntry(f)) {
+      actions.append(el('span', 'ts-undo done', t('changes.revert.lastDone')));
+    } else if ((f.revertible || f.editOnly) && absolute(f.path) && Number.isSafeInteger(turnSeq) && hasEntry(f)) {
+      // Changes can undo a single edit while this card stays open.
+      const currentEntry = () => {
+        const messages = state.currentSession?.id === sessionId && state.currentSession.messages;
+        const summary = messages && messages.findLast(m => Number(m?.turnSummary?.turnSeq) === turnSeq)?.turnSummary;
+        const entries = (summary?.filesChanged || []).filter(file => file?.path && hasEntry(file) && pathKey(file.path) === pathKey(f.path));
+        return entries.length ? Math.max(...entries.map(file => Number(file.entrySeq))) : Number(f.entrySeq);
+      };
       if (openChangeDiff && isTextishPath(f.path)) {
         const diff = summaryFileButton('ts-diff',t('changes.viewDiff'),'diff');
         diff.onclick = () => {
           let preview = body.querySelector('.ts-diff-preview');
           if (!preview) { preview = el('section','changes-preview ts-diff-preview hidden'); body.append(preview); }
-          openChangeDiff({...f,turnSeq},sessionId,preview);
+          preview.dataset.path = f.path;
+          openChangeDiff({ ...f, op: row.dataset.op, turnSeq, entrySeq: currentEntry() }, sessionId, preview);
         };
         actions.append(diff);
       }
-      const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
-      undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op, f.unclear), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
+      const undo = summaryFileButton('ts-undo',t(f.editOnly ? 'changes.revert.edits' : 'changes.revert'),'rewind');
+      undo.onclick = async () => {
+        const entry = currentEntry(), confirm = f.editOnly ? confirmEditOnly(f.path)
+          : { name: revertConfirmName(row.dataset.op, f.unclear), bodyParams: { path: fileBasename(f.path || '') } };
+        if (await confirmDanger(confirm)) rollbackTurn(turnSeq, entry, undo, f.path || '', sessionId);
+      };
       actions.append(undo);
     } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t(f.unsure ? 'changes.unsureLabel' : 'changes.skippedLabel')));
     row.append(actions);
     body.append(row);
   }
-  // commands can't be auto-undone — say so, once, when any command ran (C6/B3 discipline).
+  // The command count includes refused calls.
   body.append(...limits);
   // 作品（动作、配音……）不住在工作文件夹里，上面的文件行没有它们。放在折叠区外面：文件多到收起来时，做出来的东西还看得见。
   const list = worksList(works, { thread: () => { const thread = workbenchThread(); return thread && thread.id === sessionId ? thread : { id: sessionId, cwd: workspace }; } });
   if (list) card.append(list);
   if (!onlyWorks) card.append(body);
-  return card;
-}
-function summaryFileButton(className,label,glyph) {
-  const button = el('button',className);
-  button.type = 'button'; button.title = label; button.setAttribute('aria-label',label);
-  const image = icon(glyph,16);
-  image.classList.add('ts-action-icon');
-  button.append(image,el('span','ts-action-label',label));
-  return button;
-}
-function setSummaryButtonLabel(button,label) {
-  const caption = button.querySelector('.ts-action-label');
-  if (caption) { caption.textContent = label; button.title = label; button.setAttribute('aria-label',label); }
-  else button.textContent = label;
-}
-function appendSummaryFileActions(actions, fullPath, sessionId) {
-  for (const [mode, label] of [['open', t('file.open')], ['select', t('file.reveal')]]) {
-    const button = summaryFileButton('ts-file-action',label,mode === 'open' ? 'open' : 'folder');
-    button.dataset.mode = mode;
-    button.onclick = () => revealArtifact(String(fullPath), mode, sessionId);
-    actions.append(button);
-  }
+  return rememberSummary(card, { commands, setExpanded, chosen: () => chosen !== undefined });
 }
 // v1.0.2 (G2): POST /api/file/reveal {sessionId, path, mode}. 成功时:若响应带 degradedTo(可执行/脚本文件
 // 「打开」被降级为「定位」),toast 其 note;否则静默(资源管理器已弹出)。失败(400/403/404/非 win)toast 人话。
@@ -947,10 +987,10 @@ function turnErrorButtons(view, progressed, offer, providerId = '') {
 }
 // Render the human error card. `noFilesChanged` appends the reassurance line 「本次未改动任何文件」 (C6) when
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
-function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false, offer = null } = {}) {   // offer：别处借这张卡时只摆这几枚钮（管家的右栏：不摆「重试」，那按的是工作台中间那条对话）
+function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false, questionOmitted = false, offer = null } = {}) {   // offer：别处借这张卡时只摆这几枚钮（管家的右栏：不摆「重试」，那按的是工作台中间那条对话）
   const privacy = privacyFailure(rawError) || unnamedPrivacyFailure(rawError);
   const { failed, provider } = failedProvider(state.config?.providers || [], { providerId, raw: privacy ? '' : rawError, currentEngineMeta });
-  const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, local: isLocalEndpointUrl(provider?.baseUrl) });
+  const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, questionOmitted, local: isLocalEndpointUrl(provider?.baseUrl) });
   if (view) {
     const card = el('div', 'error-card turn-error-card');
     card.dataset.kind = view.kind;
@@ -1005,61 +1045,53 @@ function cliMissingCard(name = '') {
   return card;
 }
 
-// 撤掉的那几行就地改成「已撤销」；这张卡上再没有可撤的文件时，「撤销整轮」也收起。
-function markSummaryRowsReverted(card, reverted) {
-  if (!card) return;
-  const key = file => summaryPathKey(file,card.dataset.workspace);
-  const paths = new Set(reverted.map(x => key(x && x.path)));
-  for (const row of card.querySelectorAll('.turn-summary-file')) {
-    if (!paths.has(key(row.dataset.path))) continue;
-    row.classList.add('reverted');
-    row.querySelector('.ts-diff')?.remove();
-    const actions = row.querySelector('.ts-file-actions');
-    if (row.dataset.op === 'create') {
-      for (const button of row.querySelectorAll('.ts-file-action')) button.remove();
-    } else if (row.dataset.op === 'delete' && actions && !actions.querySelector('.ts-file-action')) {
-      appendSummaryFileActions(actions, row.dataset.path, card.dataset.sessionId);
-    }
-    const undo = row.querySelector('button.ts-undo');
-    if (undo) undo.replaceWith(el('span', 'ts-undo done', t('changes.revert.done')));
+// The comparison or confirmation can outlive its original card.
+function onRollback(sessionId, turnSeq, result) {
+  const current = state.currentSession?.id === sessionId;
+  if (current) state.currentSession = sessionAfterRollback(state.currentSession, turnSeq, result);
+  for (const card of document.querySelectorAll('#messages .turn-summary')) {
+    if (card.dataset.sessionId === sessionId && card.dataset.turnSeq === String(turnSeq))
+      markSummaryRowsReverted(card, result, revealArtifact);
   }
-  const all = card.querySelector('button.ts-undo-all');
-  if (all && !all.disabled && !card.querySelector('button.ts-undo')) all.replaceWith(el('span', 'ts-undo-all done', t('changes.revert.done')));
-}
-function revertFailureReason(reason) {
-  if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
-  if (/^(?:unclear|move_kept)/.test(String(reason || ''))) return t(String(reason).startsWith('unclear') ? 'changes.revert.reason.unclear' : 'changes.revert.reason.moveKept');
-  return /too large/i.test(String(reason || '')) ? t('changes.revert.reason.tooLarge') : String(reason || t('common.unknown'));
+  if (current) {
+    try { refreshToolPane(); } catch { /* The rollback has already succeeded. */ }
+  }
 }
 // v0.8-S4b: roll back a turn (entrySeq omitted) or a single file (entrySeq given). On success the button
 // becomes 「已撤销」+ disabled; on failure a toast surfaces the error. Uses api() (carries the UI token).
 async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
   const sid = sessionId || (btn && btn.closest ? btn.closest('.turn-summary')?.dataset.sessionId : '') || state.currentSession?.id;
   if (!sid) { toast(t('error.generic.description'), 'err'); return; }
-  if (btn) { btn.disabled = true; setSummaryButtonLabel(btn,t('changes.reverting')); }
+  const reset = beginRollback(btn);
   try {
     const payload = { sessionId: sid, turnSeq };
-    if (entrySeq !== undefined) payload.entrySeq = entrySeq;
+    if (entrySeq !== undefined) { payload.entrySeq = entrySeq; payload.wholePath = true; }
     const r = await api('/api/checkpoints/rollback', { method: 'POST', body: JSON.stringify(payload) });
     if (!r || !r.ok) {
-      if (btn) { btn.disabled = false; setSummaryButtonLabel(btn,entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert')); }
-      toast(t('changes.revert.failed', { reason: apiErrText(r && r.error) || (r && r.failed && r.failed.length ? revertFailureReason(r.failed[0].reason) : t('common.unknown')) }), 'err');
+      reset();
+      if (r?.error?.code === 'checkpoint.nothing_left') {
+        toast(apiErrText(r.error));
+        if (state.currentSession?.id === sid) await reloadCurrentSessionAfterAway();
+        return;
+      }
+      const reason = undoRecoveryMessage(r?.failed) || (r?.error === 'journal_write_error' ? revertFailureReason(r.error) : apiErrText(r?.error) || revertFailureReason(r?.failed?.[0]?.reason));
+      toast(t('changes.revert.failed', { reason }), 'err');
       return;
     }
-    // 代码走查 C6：撤回了一部分（比如改前内容太大没留底）时服务端仍回 ok:true ＋ failed[]。修前只看 ok，
-    // 按钮写「已撤销」、提示也说成功；整轮撤完后逐个文件的「撤销」按钮也还在，再点就报「撤销失败」。
-    const failed = Array.isArray(r.failed) ? r.failed : [];
-    const n = (r.reverted || []).length; toastKeptCopies(r.reverted);
-    markSummaryRowsReverted(btn && btn.closest ? btn.closest('.turn-summary') : null, r.reverted || []);
-    if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
-    try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }
+    // A successful request can include failed entries. Only mark the paths actually reverted.
+    const failed = Array.isArray(r.failed) ? r.failed : [], reverted = r.reverted || [];
+    const n = restoredFileCount(reverted, failed); toastKeptCopies(reverted);
+    if (reverted.some(row => row.partial && Number.isSafeInteger(row.remainingEntrySeq))) reset();
+    else if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
+    onRollback(sid, turnSeq, { reverted, failed });
     if (failed.length) {
-      toast(tCount('changes.revert.partial', n, { reverted: n, failed: failed.length, reason: revertFailureReason(failed[0].reason) }), 'err');   // W2-F6：按撤回的文件数分 .one/.other
+      if (!n && failed.every(row => row.partial)) { toast(undoRecoveryMessage(failed), 'err'); return; }
+      toast(tCount('changes.revert.partial', n, { reverted: n, failed: restoredFileCount(failed), reason: undoRecoveryMessage(failed) || revertFailureReason(failed[0].reason) }), 'err');
       return;
     }
     toast(t('changes.reverted', { label: `${label}${n ? ` (${tCount('changes.fileCount', n)})` : ''}` }), 'ok');
   } catch (e) {
-    if (btn) { btn.disabled = false; setSummaryButtonLabel(btn,entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert')); }
+    reset();
     toast(t('changes.revert.failed', { reason: apiErrText(e) }), 'err');
   }
 }
@@ -1101,15 +1133,13 @@ function renderResumeBanner() {
   box.append(label, btn, dismiss);
 }
 
-// 50-fix:未命名标题的本地化占位显示(后端占位 'New session' / 历史中文占位 '新会话' 均视为未命名)。
-function isUntitledTitle(tt) { const v = String(tt || '').trim(); return !v || v === 'New session' || v === t('chat.newSession'); }
 // 正在建、而且还是用户最后选的那条线程：建好得到它，没建成或被后来的选择取代得到 null。没有就是 null。
 let threadInMaking = null;
 function threadBeingCreated() { return threadInMaking?.seq === sessionOpenSeq ? threadInMaking.done : null; }
 function newSession(options = {}) {
   const making = { seq: 0, done: null }, work = createThread(options, making);
   // 等输入框换了手（announceThreadShown 排的那一拍）才算好：在那之前框里的字还记在旧线程名下。
-  making.done = work.catch(() => null).then(made => new Promise(resolve => { setTimeout(() => { if (!made && threadInMaking === making) document.dispatchEvent(new CustomEvent('ruyi:thread-not-created')); resolve(made); }, 0); })).finally(() => { if (threadInMaking === making) threadInMaking = null; });
+  making.done = work.catch(() => null).then(made => new Promise(resolve => { setTimeout(() => { if (!made && threadBeingCreated() === making.done) document.dispatchEvent(new CustomEvent('ruyi:thread-not-created')); resolve(made); }, 0); })).finally(() => { if (threadInMaking === making) threadInMaking = null; });
   threadInMaking = making;
   return work;
 }
@@ -1117,13 +1147,11 @@ async function createThread(options, making) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
-  // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
-  // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
-  // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
+  // 标题留空，首轮结束后自动命名。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
   invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
-  state.currentSession = res.session;
+  state.currentSession = res.session; making.selected = true;
   options.onSelected?.();
   state.resumable = null; // fresh session never dangles
   try { localStorage.setItem('wcw.lastSession', res.session.id); } catch { /* ignore */ }
@@ -1179,7 +1207,7 @@ async function removeSession(id) {
   return true;
 }
 
-async function openThreadBatchModal(proposalId = '') {
+async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gone：点开的那份提案已经处理完，或早就不在了
   const call = payload => api('/api/session/thread-batch', {method:'POST',body:JSON.stringify(payload)});
   const body = el('div','thread-batch'),foot = el('div','thread-batch-footer');
   const close = el('button','',t('common.cancel')),go = el('button','primary',t('session.threadBatch.review'));
@@ -1204,7 +1232,7 @@ async function openThreadBatchModal(proposalId = '') {
       go.disabled=true;
       const selected=[...picks].filter(([,box])=>box.checked).map(([id])=>id);
       try {
-        const result=await call({operation:'confirm',id:plan.id,selected,confirm:true});
+        const result=await call({operation:'confirm',id:plan.id,selected,confirm:true}); if (plan.id === proposalId) gone();
         body.replaceChildren();
         for(const row of result.results){
           const item=plan.items.find(item=>item.sessionId===row.sessionId);
@@ -1227,7 +1255,7 @@ async function openThreadBatchModal(proposalId = '') {
     if(proposalId){
       const plan=pending.plans.find(plan=>plan.id===proposalId);
       if(plan){showPlan(plan);return;}
-      modal.close();toast(t('session.threadBatch.expired'),'');return;
+      modal.close();toast(t('session.threadBatch.expired'),'');gone();return;
     }
     for(const plan of pending.plans){
       const line=el('div','thread-batch-row');
@@ -1237,7 +1265,7 @@ async function openThreadBatchModal(proposalId = '') {
       dismiss.onclick=async()=>{try{await call({operation:'dismiss',id:plan.id});line.remove();}catch(error){showError(error);}};
       line.append(review,dismiss);body.append(line);
     }
-    const source=state.currentSession;
+    if(state.openingThread)await threadOpening.waiting(); const source=state.currentSession;   // 刚点开、还没载入完的那条也算数
     const targets=source?.cwd&&source.kind!=='steward'?state.sessions.filter(row=>row.id!==source.id&&row.kind!=='steward'&&workspaceKey(row.cwd)===workspaceKey(source.cwd)):[];
     if(!targets.length){if(!pending.plans.length)body.append(el('p','muted',t('session.threadBatch.empty')));go.hidden=true;return;}
     const fields=[];
@@ -1333,12 +1361,7 @@ const LIVE_TURN_POLL_MS = 3000;
 const liveTurnEmpty = () => t('chat.liveTurn.empty');
 const liveTurnUsing = () => t('chat.liveTurn.using');
 let liveTurnTail = null;      // 最近一次 GET 带回来的 liveTail（服务端没下发就是 null）
-// 117o-A7（用户第七轮，两张截图对照：「为啥这个查看全文，不能像 2.0 那样显示呢？第二张图是 2.0 的」）：
-// A5 那张气泡是一坨纯文本，因为服务端只送了一段拼好的文字。现在服务端在同一个信封上多送一个
-// liveTurn ＝ 在途回合的【有序叙事账本】（02c 的 segments，回合落盘后经典壳重建叙事靠的也是它）。
-// 前端据此把它组装成一条与落盘助手消息【同形】的对象，交给 renderStaticMessage() ——
-// 也就是经典壳画一条落盘助手消息的那个入口 —— 去画，思考块 / 过程记录 / 工具卡 / 完成徽章
-// 全部同源。**不写第二套简版渲染器**：经典壳以后怎么改，在途回合当场跟着改。
+// 快照的有序片段和落盘消息共用 turn-pieces.js。
 let liveTurnNarrative = null; // 最近一次 GET 带回来的 liveTurn（服务端没下发/这条路没有账本就是 null）
 let liveTurnSessionId = '';   // 这份活文本属于哪条会话：切会话立刻作废，别把 A 的正文画到 B 上
 let liveTurnLive = false;     // resumable.live —— 服务端对「这条会话有没有活回合」的判定
@@ -1350,12 +1373,13 @@ let liveTurnPushAgain = false;
 
 let sessionExecutionReadSeq = 0;
 let sessionExecutionNeedsRefresh = false;
+let rollbackPendingId = '';
 function captureLiveTurn(sessionId, res, executionRead) {
   if (executionRead !== sessionExecutionReadSeq || !res || res.session?.id !== sessionId) return;
   state.sessionExecution = { sessionId, execution: Object.hasOwn(res, 'execution') && validExecutionSnapshot(res.execution) ? res.execution : undefined };
   liveTurnSessionId = String(sessionId || ''); wordsSeen(liveTurnSessionId, res);
   liveTurnTail = res && res.liveTail && typeof res.liveTail === 'object' ? res.liveTail : null;
-  liveTurnNarrative = res && res.liveTurn && typeof res.liveTurn === 'object' ? res.liveTurn : null;
+  liveTurnNarrative = res.liveTurn && typeof res.liveTurn === 'object' ? { ...res.liveTurn, turnSeq: res.session.turnSeq } : null;
   liveTurnLive = Boolean(res && res.resumable && res.resumable.live === true);
   // 117s-G：与 liveTail/liveTurn 同一发 GET 回来的 relay —— 「这条线程此刻该走哪条递话通道」。
   // 服务端空闲时整个键都不下发，这里就归 null（= 走正常回合那条路）。
@@ -1368,9 +1392,7 @@ function captureLiveTurn(sessionId, res, executionRead) {
 function liveTurnVisible() {
   const id = state.currentSession?.id || '';
   if (!id || liveTurnSessionId !== id) return false; // 手上这份活文本不是当前会话的
-  if (!liveTurnLive) return false;                   // 服务端说这条会话没有活回合
-  if (activeTurns.has(id)) return false;             // 自己的流正在跑：实时那一张已经在画了
-  return true;
+  return liveTurnLive && !activeTurns.has(id); // 本窗口已接到实时流时，由实时卡显示。
 }
 // 流断了的那个回合：它的卡先留着，等存好的那份（createCutTurns，文件开头）。
 const cutTurns = createCutTurns({ state, runs: () => liveTurnRuns(), silent: () => liveTurnVisible() && !liveTurnTail && !liveTurnNarrative, ask: id => void pushLiveTurn(id), draw: () => renderCurrentSession(),
@@ -1409,7 +1431,7 @@ function syncLivePolling() {
 // 可中栏那条对话与右栏页签在管家视角下不在屏上，本函数照旧不拉（见上面第二条）。修前切回工作台，看到的仍是切走之前
 // 那一份，要换一次会话才重读。现在记一笔「离开期间它动过」，切回工作台那一刻重读一次（reloadCurrentSessionAfterAway）。
 let currentChangedWhileAway = false;
-async function pushLiveTurn(sessionId) {
+async function pushLiveTurn(sessionId, missed = false) {
   const id = String(state.currentSession?.id || '');
   if (!id || String(sessionId || '') !== id) return false;
   const doc = globalThis.document || null;
@@ -1418,7 +1440,7 @@ async function pushLiveTurn(sessionId) {
   if (activeTurns.has(id) || state.streaming) return false;
   if (liveTurnPushBusy) { liveTurnPushAgain = true; return false; }
   liveTurnPushBusy = true;
-  try { await refreshLiveTurn(); } finally { liveTurnPushBusy = false; }
+  try { await refreshLiveTurn(missed); } finally { liveTurnPushBusy = false; }
   if (liveTurnPushAgain) { liveTurnPushAgain = false; return pushLiveTurn(id); }
   return true;
 }
@@ -1431,6 +1453,13 @@ function bindLiveEventStream() {
   });
   eventStream.on('presence.ack', () => {
     if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
+  });
+  // Undo in another window changes an existing answer without advancing the turn.
+  eventStream.on('thread.rollback', async data => {
+    if (state.openingThread) await threadOpening.waiting();
+    if (!data?.sessionId || data.sessionId !== state.currentSession?.id) return;
+    rollbackPendingId = data.sessionId;
+    return reloadCurrentSessionAfterAway();
   });
   // 别处起的回合（管家、另一个页面）收尾后有了待确认的记忆候选：开着这条线程就画出来。自己的回合还没收完时不抢，流收完会取。
   eventStream.on('memory.proposal', data => { if (data && !activeTurns.has(data.sessionId)) void restoreMemoryProposalCard(data.sessionId); });
@@ -1486,25 +1515,26 @@ function bindLiveEventStream() {
 // 切回工作台时重读当前会话（只在离开期间真的来过它的推送时才走到这里）。自己的流在跑就不动：那一张正在实时画。
 async function reloadCurrentSessionAfterAway() {
   if (sessionOpenPending === sessionOpenSeq) { sessionOpenRefreshPending = true; return false; }
-  const id = String(state.currentSession?.id || '');
+  const held = state.currentSession, id = String(held?.id || '');
   if (!id || activeTurns.has(id) || state.streaming) return false;
   const executionRead = ++sessionExecutionReadSeq;
   let res = null;
   try { res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`); } catch { res = null; }
-  if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id || activeTurns.has(id) || state.streaming) return false;
+  if (executionRead !== sessionExecutionReadSeq || !res?.ok || res.session?.id !== id || state.currentSession !== held || activeTurns.has(id) || state.streaming) return false;
   state.currentSession = res.session;
+  rollbackPendingId = '';
   rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
   rememberMessagesStamp(res.session.messages, res.messagesStamp);
   state.resumable = res.resumable || null;
   captureLiveTurn(id, res, executionRead);
   liveTurnCardEls = null;
+  try { refreshToolPane(); } catch { /* 页签重读失败不该把中栏打回去 */ }
   renderCurrentSession();
   renderResumeBanner();
   syncLivePolling();
-  try { refreshToolPane(); } catch { /* 页签重读失败不该把中栏打回去 */ }
   return true;
 }
-bindLiveEventStream();
+bindLiveEventStream(); document.addEventListener('ruyi:talk-missed', event => void pushLiveTurn(event.detail?.id, true));
 // #sessionTitle 带 data-i18n(没有会话时的「未命名线程」占位),applyTranslations 每次都会把它改回占位文案;开机第二次
 // setLocale(changed:false)不重画会话,于是刷新后线程头一直写着「未命名线程」(真浏览器走查实测)。标题是数据,事件到了就写回。
 window.addEventListener('i18n:change', () => {
@@ -1512,7 +1542,8 @@ window.addEventListener('i18n:change', () => {
 });
 // 一拍：重取信封 → 还在跑就只刷这张气泡（整份重绘会抹掉阅读位置，长会话还很贵）；
 // 已经跑完就把服务端刚落盘的正文整份换上来，临时气泡随之消失。
-async function refreshLiveTurn() {
+// missed：左栏说有一轮做完了、这里还没有它（推送断过，没看见它在跑）：读回来的那份多了就换上。平时不这么换：屏上可能还留着没存的那一句说明。
+async function refreshLiveTurn(missed = false) {
   // A push for the previous session must not invalidate the user's in-flight selection read.
   // Coalesce it into one refresh after that selection settles; instance changes still invalidate it.
   if (sessionOpenPending === sessionOpenSeq) { sessionOpenRefreshPending = true; return; }
@@ -1526,11 +1557,13 @@ async function refreshLiveTurn() {
   try { res = await (typeof api.conditional === 'function' ? api.conditional : api)(`/api/sessions/${encodeURIComponent(id)}?view=live`); } catch { res = null; }
   if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id) { syncLivePolling(); return; }
   const wasLive = liveTurnRuns(), wasThere = liveTurnVisible();
+  // This read can supersede a rollback transcript even when the turn number stays the same.
+  const refreshSide = rollbackPendingId === id || cutTurns.pending(id);
   if (rememberDisplayTitle(state.displayTitles, id, res.displayTitle)) paintSessionTitle();
   captureLiveTurn(id, res, executionRead);
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
-  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || cutTurns.pending(id)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
+  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || refreshSide || missed && roundsHeld(res.session, res.resumable) > roundsHeld(state.currentSession, state.resumable)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {
@@ -1540,27 +1573,34 @@ async function refreshLiveTurn() {
     state.currentSession = res.session; rememberMessagesStamp(res.session.messages, res.messagesStamp);
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
+    if (refreshSide) {
+      rollbackPendingId = '';
+      try { refreshToolPane(true); } catch { /* Keep the saved answer visible if a tab fails. */ }
+    }
     liveTurnCardEls = null; cutTurns.read(state.currentSession);
-    renderCurrentSession();
+    renderCurrentSession(); if (missed) renderSessions({ refresh: false });   // the list looks whether it has been seen now
     renderResumeBanner();
   }
   syncLivePolling();
 }
+// 屏上那张还是它的（整份重画时）：接着用，内容当场跟上。
+function standingLiveTurnCard(sessionId) {
+  const els = liveTurnCardEls;
+  return els?.row.isConnected && els.row.dataset.turnOf === sessionId && els.locale === getLocale() && paintLiveTurnCard({ mounted: false }) ? els.row : null;
+}
 function buildLiveTurnCard() {
   const { row, main } = messageShell('assistant', undefined, currentEngineMeta());
   row.classList.add('live-turn');
-  row.dataset.live = '1';
+  row.dataset.live = '1'; row.dataset.turnOf = state.currentSession?.id || '';
   // 117o-A7：截断提示。服务端砍的是【头部】（用户要看的是它现在在说什么），所以这句话在最上面。
   const cut = el('div', 'live-turn-truncated');
-  // 117o-A7：2.0 那套真实渲染落在这里。内容由 renderStaticMessage()（画落盘助手消息的同一个入口）
-  // 生成，本模块只负责把它搬进这张临时壳里，不自己画一个像素级仿制品。
+  row.drawn = { whole: false, locale: getLocale() }; row.turnSeq = liveTurnNarrative?.turnSeq ?? state.currentSession?.turnSeq;
   const narrative = el('div', 'live-turn-narrative');
-  // A5 的纯文本兜底：服务端没送 liveTurn（旧版本/这条引擎路径还没挂账本），或者这一回合还一个段都
-  // 没有（刚起、只挂着一个待决）时，仍然要有话给用户看，不能退回一片空白。
+  // 没有片段的引擎仍用纯文本。
   const body = el('div', 'live-turn-body');
   const tool = el('div', 'live-turn-tool');
   main.append(cut, narrative, body, tool);
-  liveTurnCardEls = { row, cut, narrative, body, tool, narrativeSig: '' };
+  liveTurnCardEls = { row, cut, narrative, body, tool, locale: getLocale() };
   // 117m-A6（审查报回 P2）：这一刻 row 还没被 append 进文档，isConnected 恒为 false。
   // 不带 mounted 地调会被那道守卫直接退回去，于是首帧正文区一片空白（连空态文案都没有），
   // 要等 3 秒后下一拍才自愈。首次填内容明确告诉它「现在还没挂上去」。
@@ -1570,38 +1610,28 @@ function buildLiveTurnCard() {
 // 就地把手上这份活文本写进气泡。返回 false = 气泡不在 DOM 上（调用方据此决定要不要重绘）。
 function paintLiveTurnCard(opts) {
   const els = liveTurnCardEls;
-  if (!els) return false;
+  if (!els || liveTurnNarrative?.turnSeq != null && liveTurnNarrative.turnSeq !== els.row.turnSeq) return false;
   // mounted:false = 调用方自己知道气泡还没挂上去（刚造出来），跳过这道守卫。
   // 守卫本身不能去：它是「气泡被整份重绘换掉了」的判据，返回 false 让调用方去重绘。
   if (!(opts && opts.mounted === false) && !els.row.isConnected) return false;
-  // 117r-D4：这张卡的正文不再有自己的 max-height（那条内滚动条正是用户看到的「窗中窗」），于是
-  // 每 3 秒一拍的重绘会真的改变整页高度 —— 用户滚上去看历史时会被顶得乱跳。用 renderCurrentSession()
-  // 那对现成的原语兜住：换之前记下阅读位置，换完还回去（在底部就继续贴底跟随，不在底部就原地不动）。
-  // 括号开在这一层而不是 paintLiveTurnNarrative 里：本函数还会改 cut/body/tool 三处文本，
-  // 其中 body 的 max-height 也在本刀里撤掉了（没有账本时它就是全部正文），narrative 那一层管不到。
-  // 气泡还没挂进文档时（buildLiveTurnCard 的首帧）不做：那一刻外层 renderCurrentSession 自己正拿着锚点。
+  // 同一拍也会改动截断提示和纯文本，整张卡一起保留阅读位置。
   const box = els.row.isConnected ? $('messages') : null;
-  const scroll = box ? captureScrollAnchor(box) : null;
-  const tail = liveTurnTail;
-  const full = String((tail && tail.full) || '');
-  // 117o-A7：有账本就画 2.0 那一套（同一个渲染器），没有才回落到 A5 的纯文本。两条路互斥，
-  // 屏幕上永远只有一份正文 —— 否则同一段话会出现两遍。
-  const turn = liveTurnNarrative;
-  const segments = Array.isArray(turn && turn.segments) ? turn.segments.filter(Boolean) : [];
-  const narrated = segments.length > 0 && paintLiveTurnNarrative(els, turn, segments);
+  const scroll = box ? captureScrollAnchor(box, followsEnd()) : null;
+  const turn = liveTurnNarrative, segments = Array.isArray(turn?.segments) ? turn.segments.filter(Boolean) : [];
+  if (box) keepPlace();
+  const narrated = segments.length > 0 && renderRunningTurn(els.narrative, { role: 'assistant', ...currentEngineMeta(), segments, toolCalls: turn.toolCalls }, keepPlace);
+  const show = (node, text, hidden = false) => {
+    const was = node.textContent;
+    if (was !== text) { if (was && text.startsWith(was)) node.append(text.slice(was.length)); else node.textContent = text; }
+    node.hidden = hidden || !text;
+  };
   els.narrative.hidden = !narrated;
-  els.body.hidden = narrated;
-  if (!narrated) { els.narrative.replaceChildren(); els.narrativeSig = ''; }
-  els.cut.textContent = (narrated ? Boolean(turn && turn.truncated) : false) ? t('chat.liveTurn.truncated') : '';
-  els.cut.hidden = !els.cut.textContent;
-  // truncated：04 是从【头部】丢弃的（用户要看的是它现在在说什么），所以省略号标在开头。
-  els.body.textContent = full ? ((tail && tail.truncated) ? `…${full}` : full) : liveTurnEmpty();
+  if (!narrated) els.narrative.replaceChildren();
+  show(els.cut, narrated && turn.truncated ? t('chat.liveTurn.truncated') : '');
+  const tail = liveTurnTail, full = tail?.full, last = Array.isArray(tail?.tools) && tail.tools.at(-1);
+  show(els.body, full ? (tail.truncated ? `…${full}` : String(full)) : liveTurnEmpty(), narrated);
   els.body.classList.toggle('is-empty', !full);
-  const tools = Array.isArray(tail && tail.tools) ? tail.tools : [];
-  const last = tools.length ? tools[tools.length - 1] : null;
-  const name = String((last && last.name) || '');
-  els.tool.textContent = name ? `${liveTurnUsing()}${name}${last.status === 'running' ? '' : ' ✓'}` : '';
-  els.tool.hidden = narrated || !name;
+  show(els.tool, last?.name ? `${liveTurnUsing()}${last.name}${last.status === 'running' ? '' : ' ✓'}` : '', narrated);
   // 这张气泡没有 data-message-key，keyed 那条路找不到自己的锚点，会落到「在底部就贴底 / 不在底部
   // 就按数值 scrollTop 复位」两条兜底 —— 本场景（内容只在页尾长出来）够用。
   if (box) restoreScrollAnchor(box, scroll);
@@ -1609,54 +1639,6 @@ function paintLiveTurnCard(opts) {
   // 布局刚被 restoreScrollAnchor 算过,把视口附近的当场高亮,免得每次重画都闪一帧没着色的代码(审查轮)。
   if (box) highlightIn(els.row, { nearView: true });
   return true;
-}
-// 117o-A7：把 liveTurn 画成 2.0 的样子。返回 false = 这一份账本画不出东西（调用方据此回落到纯文本）。
-// 唯一的渲染来源是 renderStaticMessage()：经典壳画一条【落盘助手消息】用的就是它，所以在途回合与
-// 回合结束后的那条真消息在结构上一模一样（思考块、过程记录组、工具卡、完成徽章）。
-// 组装出来的对象与落盘助手消息同形：{ role:'assistant', segments, toolCalls }。
-//   · readonly:true —— 在途回合没有「重跑 / 回退 / 复制这条」这些落盘消息才有的动作，也没有本轮变更；
-//   · idScope:'live' —— 工具卡的锚点 id 与落盘消息的不撞车；
-//   · running:true —— 137x：在途回合不出「本轮记录 · N 次工具调用」那张索引卡(chat-static-renderer.js
-//     的 turnToolIndexCard)——那张卡读着就是回合结束的总结语气，管家开的线程在跑的时候每 3 秒/每条
-//     推送重画一次，看着像回合反复「结束」。回合真结束后走静态重渲染(不传这个键)照常显示。
-//   · 只把它 .msg-main 里的正文搬过来，不搬它自己那一行引擎徽标头（这张卡有自己的标题行）。
-function paintLiveTurnNarrative(els, turn, segments) {
-  const signature = liveTurnNarrativeSignature(turn, segments);
-  if (els.narrativeSig === signature && els.narrative.firstChild) return true;
-  const rendered = renderStaticMessage(
-    { role: 'assistant', segments, toolCalls: Array.isArray(turn.toolCalls) ? turn.toolCalls : [] },
-    '', '', { readonly: true, idScope: 'live', running: true },
-  );
-  const main = rendered && typeof rendered.querySelector === 'function' ? rendered.querySelector('.msg-main') : null;
-  const nodes = main ? Array.from(main.children).filter(node => !node.classList.contains('msg-head')) : [];
-  if (!nodes.length) return false;
-  // 3 秒一拍地整份换掉正文会把用户刚展开的工具卡/思考块又合上。换之前记下哪些开着，换完照原样开回去。
-  const open = captureOpenDetails(els.narrative);
-  els.narrative.replaceChildren(...nodes);
-  restoreOpenDetails(els.narrative, open);
-  els.narrativeSig = signature;
-  return true;
-}
-// 内容有没有变的判据。只看会改变屏幕的东西（段的身份/类型/状态/文本长度、工具行的状态与摘要长度），
-// 不序列化正文本身 —— 一回合的正文可以有一万多字，每 3 秒 stringify 一遍是白烧。
-function liveTurnNarrativeSignature(turn, segments) {
-  const tools = Array.isArray(turn && turn.toolCalls) ? turn.toolCalls : [];
-  return [
-    turn && turn.truncated ? 't' : 'f',
-    segments.map(s => `${s.id || ''}:${s.type || ''}:${s.status || ''}:${String(s.text || s.markdown || '').length}`).join(','),
-    tools.map(tc => `${(tc && tc.id) || ''}:${(tc && tc.status) || ''}:${String((tc && tc.inputPreview) || '').length}`).join(','),
-  ].join('|');
-}
-// perf: keep rows that are already in place (never move them through a fragment / replaceChildren, which detaches every reused row
-// and makes the engine drop and rebuild its layout). New/moved rows are inserted, stale children removed.
-function reconcileMessageChildren(box, wanted) {
-  const keep = new Set(wanted);
-  let cur = box.firstChild;
-  for (const node of wanted) {
-    while (cur && cur !== node && !keep.has(cur)) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
-    if (cur === node) cur = cur.nextSibling; else box.insertBefore(node, cur);
-  }
-  while (cur) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
 }
 // 线程头的名字只在这一处写：与左栏、管家抽屉同一个 threadShownTitle（见 thread-facts.js sessionHeadTitle）。
 // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」。
@@ -1668,23 +1650,25 @@ function paintSessionTitle(session = state.currentSession) {
   if (node.textContent !== shown) node.textContent = shown;
   node.title = session ? shown : ''; const id = String(state.currentSession?.id || ''); if (node.dataset && node.dataset.threadId !== id) node.dataset.threadId = id;
 }
-function renderCurrentSession() {
+let mountedTail = null;
+function renderCurrentSession({ fromTop = false, resetWindow = false } = {}) {
   const session = state.currentSession;
   state.shownUsage = null;
   if (!session && state.resumable) { state.resumable = null; renderResumeBanner(); }   // 「上次任务未完成 · 接着做」说的是刚删掉的那条
   paintSessionTitle(session); // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」
-  paintSessionMeta($('sessionMeta'), session);
+  paintSessionMeta($('sessionMeta'), session); headSeen();
   renderWorkspacePicker(); // v0.9-S3 (C3): keep the top-bar picker in sync with this session's cwd
   updateSkillBadge(); // v1 技能体系: 会话切换时刷新 composer 技能徽标(已启用技能数)
   renderStepBar(session && session.todos); // v0.8-S3: show the task-list bar if this session has todos
   renderMissionBar(session && session.mission); // 第26波b: 会话切换时刷新账本进度条(无账本→隐藏)
   loadAutonomyGrants(); // 第27波: 会话切换时拉取活动授权书(无授权→隐藏抽屉)
-  const box = $('messages');
-  const anchor = captureScrollAnchor(box);
+  const box = $('messages'), following = !fromTop && followsEnd();
+  const anchor = fromTop ? { scrollTop: 0 } : captureScrollAnchor(box, following);
   const previousLive = box.getAttribute('aria-live') || 'polite';
   box.setAttribute('aria-live', 'off'); // static reconciliation must not make a screen reader replay history
   box.setAttribute('aria-busy', 'true');
   const settleLog = () => {
+    presentTranscript(box);
     box.setAttribute('aria-busy', 'false');
     queueMicrotask(() => box.setAttribute('aria-live', previousLive === 'off' ? 'polite' : previousLive));
   };
@@ -1692,16 +1676,18 @@ function renderCurrentSession() {
   // 117m-A5：一条【别处起的】回合可能一条落盘消息都没有（管家新建线程 → 交办书还没写完就开跑），
   // 那时也不能落空态 —— 空态会把「它正在跑」这张气泡整个吞掉。
   if (!session || (!session.messages?.length && !liveForSession && !liveTurnRuns())) {
+    mountedTail = null;
     box.replaceChildren(buildEmptyState());
     releaseSticky(); box.scrollTop = 0;   // 起始页从头看起；「跟着最新一条」只属于有消息的线程（修前新线程一开就停在任务卡中间）
     settleLog();
     renderContextMeter(null);
     return;
   }
-  // v1.0-S7 / 第77波(perf): render only a count/weight bounded tail so opening a long or payload-heavy
-  // conversation does not build an unbounded DOM. `start` = index of the first message we render.
+  // A growing answer can move the tail past the scroll anchor. Keep the mounted tail until following resumes.
   const msgs = Array.isArray(session.messages) ? session.messages : [];
-  const tailStart = windowStartFor(msgs);
+  let tailStart = windowStartFor(msgs);
+  if (!resetWindow && !following && mountedTail && mountedTail.id === session.id) tailStart = Math.min(tailStart, mountedTail.start);
+  mountedTail = msgs.length ? { id: session.id, start: tailStart } : null;
   const history = state.searchMessageWindow?.sessionId === session.id && state.searchMessageWindow.start < tailStart
     ? state.searchMessageWindow : null;
   const start = history ? history.start : tailStart;
@@ -1709,8 +1695,8 @@ function renderCurrentSession() {
   // When windowed (start > 0), prepend a「加载更早的 N 条」button that reveals MSG_WINDOW_STEP more per click
   // (repeatable to full). It sits above the first rendered message so earlier turns become reachable — this
   // is what keeps rewind/checkpoint targets on off-screen messages recoverable (click up until they render).
-  const existing = new Map(Array.from(box.querySelectorAll('[data-message-key]')).map(row => [row.dataset.messageKey, row]));
-  const nodes = [];
+  const heirs = createTranscriptRows(box, session, renderStaticMessage, { running: liveTurnRuns() }), nodes = [];
+  if (heirs.any && !fromTop) keepPlace();
   if (start > 0) nodes.push(buildLoadEarlierButton(start, history));
   // EC-D 56/56b: 插话已作为 segment 内嵌在助手回合 narrative 内时,跳过其独立 user 行防重复。
   //   ① 活动 live turn(已内嵌 live;turn 结束 activeTurns.delete 后 liveForSession 空 -> 此条失效);
@@ -1726,10 +1712,7 @@ function renderCurrentSession() {
   let gapButton = gap && buildSearchHistoryGap(history, gap.end - gap.start);
   for (const { message: m, index: i } of visibleEntries) {
     if (gapButton && i >= gap.end) { nodes.push(gapButton); gapButton = null; }
-    const key = messageDomKey(m, i, session.id);
-    const signature = messageRenderSignature(m, getLocale());
-    let row = existing.get(key);
-    if (!row || row.dataset.renderSignature !== signature) row = renderStaticMessage(m, key, signature, { sessionId: session.id, messageIndex: i });
+    const row = heirs.draw(m, i);
     // 132a（53 号文 §1.2）：委托书线程的【第一条】消息 —— 气泡正文只印用户原话，管家补充收进一个折叠块（见 decorateCommissionedFirstMessage）。
     // 行是按 renderSignature 复用的，所以这一步必须幂等；改的是显示层，消息本身一个字没动。
     decorateCommissionedFirstMessage(row, m, i, session);
@@ -1744,9 +1727,9 @@ function renderCurrentSession() {
   if (activeRow && activeRow.isConnected) nodes.push(activeRow);
   // 117m-A5：在途回合的临时气泡挂在会话末尾。它不是消息，上面那一圈窗口化／签名复用逻辑一个字没改，
   // state.currentSession.messages 也一个字没多 —— 回合结束后 liveTurnRuns() 转假，它就自己不见了。
-  if (liveTurnRuns() && !follow.pending(session.id)) nodes.push(buildLiveTurnCard());
+  if (liveTurnRuns() && !follow.pending(session.id)) nodes.push(standingLiveTurnCard(session.id) || buildLiveTurnCard());
   else liveTurnCardEls = null;
-  reconcileMessageChildren(box, nodes);
+  heirs.put(nodes);
   settleLog();
   restoreScrollAnchor(box, anchor || { atBottom: true });
   // 新建的行在文档外画好、刚挂上:布局已被 restoreScrollAnchor 算过,视口附近的代码块当场高亮(懒高亮的回调晚一帧,会闪一下)。
@@ -1759,19 +1742,6 @@ function renderCurrentSession() {
     Promise.resolve(restoreMemoryProposalCard(session.id)).catch(() => {});
   }
 }
-// v1.0-S7 (perf): compute the first-rendered-message index for the current window. Returns 0 (render all)
-// for a small session or once the user has expanded to the top. state.msgWindowStart is the persisted
-// expansion cursor: null means "not yet windowed" → default to the tail; a number is an explicit cursor set
-// by「加载更早」(clamped so it can never exceed the tail default or go below 0).
-function windowStartFor(msgs) {
-  const n = Array.isArray(msgs) ? msgs.length : 0;
-  const countTailStart = n <= MSG_WINDOW_THRESHOLD ? 0 : Math.max(0, n - MSG_WINDOW_TAIL);
-  const weightedTailStart = weightedMessageTailStart(msgs, { maxMessages: MSG_WINDOW_TAIL });
-  const tailStart = Math.max(countTailStart, weightedTailStart);
-  if (tailStart === 0) return 0; // small/light session → full render, zero change
-  if (state.msgWindowStart == null) return tailStart; // fresh open → show the tail window
-  return Math.max(0, Math.min(state.msgWindowStart, tailStart));
-}
 // v1.0-S7 (perf): the「加载更早」control. Shows how many earlier messages are hidden; clicking reveals MSG_WINDOW_STEP more
 // (or all remaining, whichever is smaller) by moving the window cursor up and re-rendering, and shows them from their start.
 function buildLoadEarlierButton(start, history) {
@@ -1783,17 +1753,14 @@ function buildLoadEarlierButton(start, history) {
   btn.onclick = () => {
     releaseSticky(); if (history) history.start = start - step;
     else state.msgWindowStart = start - step;
-    renderCurrentSession();
-    // Anchor to the top so the newly-revealed batch reads from its start (don't jump to bottom).
-    const box = $('messages');
-    if (box) box.scrollTop = 0;
+    renderCurrentSession({ fromTop: true });
   };
   wrap.appendChild(btn);
   // 「展开全部」— one-click full expand (also the reachable path exercising expandMessageWindowFully, the
   // designated fallback for any future jump-to-message/search flow that must reach an off-screen message).
   const all = el('button', 'load-earlier load-all', t('chat.expandAll'));
   all.type = 'button';
-  all.onclick = () => { releaseSticky(); expandMessageWindowFully(); const box = $('messages'); if (box) box.scrollTop = 0; };
+  all.onclick = () => { releaseSticky(); expandMessageWindowFully(); };
   wrap.appendChild(all);
   return wrap;
 }
@@ -1815,7 +1782,7 @@ function buildSearchHistoryGap(history, remaining) {
   latest.onclick = () => {
     if (state.searchMessageWindow !== history || state.currentSession?.id !== history.sessionId) return;
     state.searchMessageWindow = null;
-    renderCurrentSession();
+    renderCurrentSession({ resetWindow: true });
     scrollMessagesToBottom();
   };
   wrap.append(more, latest);
@@ -1826,7 +1793,7 @@ function buildSearchHistoryGap(history, remaining) {
 function expandMessageWindowFully() {
   state.msgWindowStart = 0;
   state.searchMessageWindow = null;
-  renderCurrentSession();
+  renderCurrentSession({ fromTop: true });
 }
 // v1.0-S3 (A): 首跑引导触发条件 —— 会话列表为空 && config.recentWorkspaces 为空数组。纯派生状态，无持久化
 // 标记；一旦选了文件夹（recentWorkspaces 非空）或建了会话，条件不再满足，自动回到常规空状态。
@@ -1897,7 +1864,7 @@ function buildOnboardEngine() {
   advBtn.type = 'button';
   advBtn.onclick = () => { openModal('settingsModal'); switchSettingsTab('claude', true); };
   adv.appendChild(advBtn);
-  card.appendChild(adv);
+  if (agentCliShown(state.config)) card.appendChild(adv);
   return card;
 }
 // 118b: 体检摘要红点。没有任何待办时返回 null -- 一个恒亮的「一切正常」徽标只会变成噪音,用户很快
@@ -2023,7 +1990,7 @@ const PLAYBOOK_FIRST_SCREEN = 6;
 let playbooksExpanded = false;
 function buildPlaybookSection() {
   const mode = document.documentElement.getAttribute('data-ui-mode') === 'simple' ? 'simple' : 'pro';
-  const cards = (state.playbooks || []).filter(pb => pb && (pb.uiMode === 'both' || pb.uiMode === mode || !pb.uiMode));
+  const cards = (state.playbooks || []).filter(pb => pb && (document.documentElement.getAttribute('data-look') === 'next' || pb.uiMode === 'both' || pb.uiMode === mode || !pb.uiMode));
   if (!cards.length) return null;
   const sec = el('div', 'pb-section');
   sec.appendChild(el('div', 'pb-section-title', t('skills.group.playbooks')));
@@ -2188,9 +2155,7 @@ function buildEmptyCTA() {
     cliMissingCard,
     errorCard,
     isFirstRun,
-    isUntitledTitle,
     noteDisplayTitle: (id, title) => rememberDisplayTitle(state.displayTitles, id, title),
-    paintSessionTitle,
     loadAutonomyGrants,
     newSession,
     threadBeingCreated, threadBeingOpened: threadOpening.waiting,
@@ -2201,7 +2166,8 @@ function buildEmptyCTA() {
     openOnboardingWizard,
     openPlaybookModal,
     openSession,
-    patchSession, pushLiveTurn, turnCut: cutTurns.cut,
+    patchSession, removeSession, pushLiveTurn, turnCut: cutTurns.cut,
+    sideSnapshot: () => liveTurnRuns() ? liveTurnNarrative || { toolCalls: liveTurnTail?.tools, truncated: liveTurnTail?.truncated } : null,
     previewGrant,
     refreshPlaybooks,
     refreshSessions,
@@ -2219,7 +2185,7 @@ function buildEmptyCTA() {
     sessionSearchSnapshot, // 121-K4：左栏搜索读它（113b 的结果快照）
     scheduleSessionSearch, // 113b
     revokeAllAutonomyGrants,
-    rollbackTurn,
+    rollbackTurn, onRollback,
     stopMission,
     submitGrant,
     syncLivePolling, // 117m-A5: 在途回合气泡的唯一开关表入口

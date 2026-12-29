@@ -134,6 +134,15 @@ const RESIDUE = ['TODO', '待补'];                             // editorial res
     ok(!/(?<![\w-])pro(?![\w-])|[Ss]imple (?:or|\/) Pro\b|\bPro mode\b/.test(doc(name)), '(f) ' + name + ' does not call Expert mode "pro"');
   }
 
+  // ============ (l) the new look (3.5), as long as there are two ============
+  // Both guides describe the old page. Whoever tries the new one finds in them how to go back and where things stand now, in the words of the page.
+  for (const [name, words] of [['USER-GUIDE_CN.md', zh], ['USER-GUIDE_EN.md', en]]) {
+    const at = doc(name).split(/\r?\n(?=### )/).find(part => part.split(/\r?\n/)[0] === '### ' + words['settings.catalog.newLook']) || '';
+    const gone = ['settings.catalog.appearance.title', 'navigation.settings', 'common.more', 'rail.stopAll', 'settings.steward.wake', 'look.newTasks', 'rail.open', 'mission.state.review', 'rail.word.wait', 'rail.word.run', 'rail.word.queue', 'rail.word.done', 'rail.word.fail', 'rail.word.stopped']
+      .filter(key => !at.toLowerCase().includes(words[key].toLowerCase()));
+    ok(Boolean(at) && !gone.length, '(l) ' + name + ' tells how to try the new look, how to go back, and where things stand in it' + (gone.length ? ' — missing: ' + gone.map(key => words[key]).join(', ') : ''));
+  }
+
   // ============ (g) the READMEs say the same thing everywhere ============
   const row = (name, head) => doc(name).split(/\r?\n/).find(line => line.startsWith('| **' + head + '** |')) || '';
   ok(row('README.md', '定时任务').includes('按保存的做法执行'), '(g) README.md overview names all three kinds of scheduled task');

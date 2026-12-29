@@ -75,28 +75,16 @@
       "note": "81-P1: transactional recovery with encrypted rollback journal"
     },
     {
-      "file": "01n-work-data-crypto.js",
-      "note": "M3-1: versioned work-data envelope v2 with purpose-isolated HKDF keys and schema/scope/seq AAD binding; pure module, never creates or persists a key"
-    },
-    {
-      "file": "01o-work-data-keys.js",
-      "note": "M3-2: independent DPAPI-wrapped work-data master key; created only by an explicit enable flow, never by a read or write"
-    },
-    {
-      "file": "01r-work-data-chunks.js",
-      "note": "M3-2: opt-in authenticated manifest and bounded UTF-8 chunks for large managed text records"
-    },
-    {
       "file": "01p-work-data-store.js",
-      "note": "M3-2: managed whole-record store (plain JSON when disabled, WorkDataCrypto v2 container when enabled); the key set and atomic writer are injected by the caller so it stays outside the dependency cycle"
+      "note": "whole-file storage preserves plain bytes, handles damaged files and refuses encrypted data"
     },
     {
       "file": "01q-work-data-records.js",
-      "note": "M3-2: frozen v2 session records and fixed-purpose auxiliary journal rows with authenticated physical ordinals; chunked large rows reuse WorkDataChunks"
+      "note": "detect encrypted rows, including incomplete ones"
     },
     {
       "file": "01s-work-data-journals.js",
-      "note": "M3-2: shared NDJSON file owner for authenticated ordinal scanning, logical windows, short operation leases and failed-append recovery; domain policy and writer chains stay with their owners"
+      "note": "shared NDJSON file owner: whole rows, logical windows, half last rows and failed appends; domain policy and writer chains stay with their owners"
     },
     {
       "file": "01v-data-signs.js",
@@ -219,6 +207,10 @@
       "note": "58 号方案批 1: 服务商线协议登记表 PROVIDER_WIRE_PROTOCOLS(chat/responses 的端点、请求头、请求体编码、推理强度、工具、流式/非流式解码、用量归一、落历史字段)与唯一的协议值归一 normalizeProviderApiStyle/providerWireProtocol;Responses 翻译(toResponsesContent/buildResponsesInputItems/toResponsesTools/responsesHistoryWithCompleteToolPairs)自 07、推理强度(PROVIDER_REASONING_EFFORTS/providerReasoningEffort/applyProviderReasoningEffort)自 05 纯搬家;只引用 04h,环内工具经 ProviderWireHooks 由 07 延迟绑定,不进任何环"
     },
     {
+      "file": "04ib-model-sight.js",
+      "note": "Per-model image input support from provider settings, model metadata, names and request outcomes. ModelSightHooks connects the decision to 13cc."
+    },
+    {
       "file": "04j-hanzi-pinyin.js",
       "note": "59 号文 §6(语音词库第二步):汉字 → 普通话读音(不带声调)的离线小表 —— Unicode Unihan(kMandarin 主读音 + kXHC1983 其余现代读音,Unicode License v3,THIRD-PARTY-NOTICES §4)经 dev-harness/hanzi-pinyin-generate.js 生成的生成物,不手改;冻结对象 HanziPinyin(readings),零出边、不进任何环"
     },
@@ -241,6 +233,14 @@
     {
       "file": "04jbf-hyperlink-findings.js",
       "note": "HyperLink core: the list of conclusions of a finished job. Reads, bounds, shortens and places it. Pure functions, needs no other module"
+    },
+    {
+      "file": "04jbm-page-sentences.js",
+      "note": "Which part of a message is the person's own, for the names of works: knows the sentences that the page of works writes into the message box, in both languages. Pure, needs no other module"
+    },
+    {
+      "file": "04jbn-hyperlink-names.js",
+      "note": "What a work is called: the label a call brings along, the name out of what the person said, numbers for equal names"
     },
     {
       "file": "04jc-hyperlink-receipts.js",
@@ -287,6 +287,10 @@
       "note": "Candidate-specific project catalog independent of producer receipts and editorial tracks"
     },
     {
+      "file": "04jub-hyperlink-shelf.js",
+      "note": "What the page of works shows beside finished files: work in progress, what failed, and the small pictures it has drawn"
+    },
+    {
       "file": "04jw-hyperlink-transfer.js",
       "note": "Portable selection manifests and content-based rebinding in the receiving project"
     },
@@ -325,6 +329,10 @@
     {
       "file": "04jyg-motion-card.js",
       "note": "Motion: what a job will make, in numbers and names, for the card that asks before it starts"
+    },
+    {
+      "file": "04jyh-motion-causes.js",
+      "note": "Why a motion job failed, as a code"
     },
     {
       "file": "04jyz-motion-brief.js",
@@ -447,6 +455,10 @@
       "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)"
     },
     {
+      "file": "07-permission-files.js",
+      "note": "Read-only file counts for pending permissions"
+    },
+    {
       "file": "07-autonomy.js",
       "note": "Provider 工具目录、权限 gate、failover 与 Agent 角色支撑"
     },
@@ -524,6 +536,22 @@
     {
       "file": "12b-agent-sub-workspaces.js",
       "note": "Sub-workspaces of agent helpers: own project copy for commands, merge back, cleanup (called only through SubWorkspaceHooks)"
+    },
+    {
+      "file": "12c-turn-prompt.js",
+      "note": "3.5 回4: the parts of a provider turn that make a request: what the model is told besides the conversation (createTurnPrompt) and the request itself (createTurnRequest); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules"
+    },
+    {
+      "file": "12d-turn-send.js",
+      "note": "3.5 回2, 回5: the parts of a provider turn around a call of the model: sending it (createTurnSender), what it has used (createTurnUsage) and what the turn writes down about itself (createTurnStatistics); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules"
+    },
+    {
+      "file": "12e-turn-tools.js",
+      "note": "3.5 回3, 回5: the parts of a provider turn around its tools: whether a call may run (createToolGate), running it (createGatedCall), waiting for it (createToolWaits) and the helpers that the turn sends out (createTurnHelpers); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules"
+    },
+    {
+      "file": "12f-turn-setup.js",
+      "note": "Provider turn preparation and limits, bound to TurnParts in 09"
     },
     {
       "file": "13f-native-tool-schemas.js",
@@ -662,6 +690,10 @@
       "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks"
     },
     {
+      "file": "13cc-claude-code-use.js",
+      "note": "3.5 (plan 167): who uses Claude Code here is told apart once, at a start: by the settings, the usage ledger and the answers in the threads. Fills useClaudeCode. Called only through MigrationHooks, no incoming edges"
+    },
+    {
       "file": "13bv-provider-check.js",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges"
     },
@@ -676,6 +708,14 @@
     {
       "file": "13ca-second-folder.js",
       "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away"
+    },
+    {
+      "file": "13cc-turn-pictures.js",
+      "note": "Image dispatch checks, text fallback and observations by endpoint and model (data/model-sight.json)."
+    },
+    {
+      "file": "13cd-thread-seen.js",
+      "note": "3.5: the page says that a round of a thread was seen (head field seenTurnSeq); fills ThreadHooks.seen"
     },
     {
       "file": "13ab-privacy-api.js",

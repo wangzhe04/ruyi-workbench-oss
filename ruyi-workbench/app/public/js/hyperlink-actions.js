@@ -1,15 +1,17 @@
 import { el } from './util.js';
+import { getLocale } from './i18n.js';
 import { revertedTime } from './hyperlink-timing-model.js';
 import { markers, metricRanges, editRange, bestPair, candidateMetrics, semanticScore, selection, contactSignal } from './hyperlink-model.js';
 import { runId, rows, positive, count, trackName, copyTrackName } from './hyperlink-core.js';
 import { text, note, heading, button, opName, statusText, badge, feedback, numberField, label, group, progress, trackInput } from './hyperlink-controls.js';
 import { clipTitle, clipKind, partialStatus } from './hyperlink-evidence.js';
+import { saying } from './hyperlink-sayings.js';
 import { mountPlayback } from './hyperlink-playback.js';
 import { mountLook } from './hyperlink-look.js';
 import { pairEvidence, compareBody, constraintWarnings, olderFindings } from './hyperlink-body.js';
 import { conclusions, mountFindings } from './hyperlink-findings.js';
 
-const title = item => clipTitle(item) + ' · ' + item.run.slice(0,6);
+const title = item => clipTitle(item) + (item.work?.name ? '' : ' · ' + item.run.slice(0,6));
 function jobList(items) {
   const list = el('ul','hl-jobs');
   for (const row of items) {
@@ -81,7 +83,7 @@ export function showComparison(host,a,b,ctx) {
     if (item.scope==='masters') choices.append(badge(role+' · '+text('mastersOnly'),'warn'));
     const list=conclusions(item,olderFindings(item));
     for (const warning of constraintWarnings(item,!!list)) choices.append(badge(role+' · '+warning,'warn'));
-    if (list) mountFindings(choices,list,{label:role,most:3,jump:(first,last,at)=>watch.seek(at)});
+    if (list) mountFindings(choices,list,{label:role,most:3,say:f=>saying(f,item.fps),jump:(first,last,at)=>watch.seek(at)});
     if (item.state==='partial') choices.append(note(role+' · '+partialStatus(item)));
   }
   const stage = el('section','hl-media'), peaks=el('div','hl-stack');
@@ -260,6 +262,58 @@ function impactRows(data) {
   return lines;
 }
 
+// Local to one interval box: another take or a reopened window builds a fresh one at its defaults.
+function trimFrames(value) {
+  const raw = String(value ?? '').replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/－/g,'-').trim();
+  const match = raw.match(/-?\d+/);
+  return match ? Math.min(30, Math.max(0, Number(match[0]))) : null;
+}
+
+function loopDraft(params,choices) {
+  const frames = trimFrames(choices.trim);
+  const parts = [];
+  if (choices.mode === 'travel') parts.push(text('loopDraftModeTravel'));
+  if (choices.mode === 'inPlace') parts.push(text('loopDraftModeInPlace'));
+  if (frames !== null) parts.push(text('loopDraftTrim',{n:frames}));
+  if (choices.foot === 'left') parts.push(text('loopDraftFootLeft'));
+  if (choices.foot === 'right') parts.push(text('loopDraftFootRight'));
+  if (choices.foot === 'both') parts.push(text('loopDraftFootBoth'));
+  if (!parts.length) return text('loopDraft',params);
+  return text('loopDraftExtra',{...params,extra:parts.join(getLocale()==='zh-CN'?'':' ')});
+}
+
+function loopOptions(ask) {
+  const select = (name,caption,entries) => {
+    const control = el('select');
+    control.name = name;
+    control.setAttribute('aria-label',caption);
+    for (const [value,optionText] of entries) control.add(new Option(optionText,value));
+    control.value = '';
+    return control;
+  };
+  const mode = select('loopMode',text('loopMode'),[['',text('loopAiDefault')],['travel',text('root.travel')],['inPlace',text('root.inPlace')]]);
+  const foot = select('loopFoot',text('loopFoot'),[['',text('loopAiDefault')],['left',text('phase.left')],['right',text('phase.right')],['both',text('phase.both')]]);
+  // Not type=number: a browser strips full-width digits from it before input. Plain text takes IME digits.
+  const trim = el('input');
+  trim.type = 'text';
+  trim.inputMode = 'numeric';
+  trim.autocomplete = 'off';
+  trim.maxLength = 4;
+  trim.name = 'loopTrim';
+  trim.placeholder = text('loopAiDefault');
+  trim.value = '';
+  trim.setAttribute('aria-label',text('loopTrim'));
+  trim.oninput = () => {
+    const frames = trimFrames(trim.value), next = frames === null ? '' : String(frames);
+    if (trim.value !== next) trim.value = next;
+  };
+  const wrap = el('div','hl-tools hl-loop-options');
+  wrap.dataset.loopOptions = 'true';
+  wrap.append(label('loopMode',mode),label('loopTrim',trim),label('loopFoot',foot),
+    button(text('askLoop'),()=>ask({mode:mode.value,trim:trim.value,foot:foot.value})));
+  return wrap;
+}
+
 export function mountIntervals(host,item,ctx,seek) {
   const {signal,draft,query} = ctx;
   const marks = markers(item);
@@ -357,7 +411,11 @@ export function mountIntervals(host,item,ctx,seek) {
   }
   const requests=el('div','hl-tools');
   requests.append(button(text('askAnalysis'),()=>request('analysisDraft')));
-  if (!revertedTime(item)) requests.append(button(text('askLoop'),()=>request('loopDraft')));
+  if (!revertedTime(item)) requests.append(loopOptions(choices=>{
+    const bounds=range();
+    if (!bounds) { update(); return; }
+    draft(loopDraft({ref:item.ref,...bounds},choices));
+  }));
   panel.append(requests,result);
   host.append(wrap);
   update();

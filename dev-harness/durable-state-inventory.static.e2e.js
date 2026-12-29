@@ -31,12 +31,16 @@ try {
   const stages = server.split(/\r?\n/).filter(line => /\+\s*(['"])\.tmp\1/.test(line))
     .map(line => line.trim().split(';')[0]).sort();
   const randomFinal = "const tmpPath = finalPath + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp'";
-  ok(server.includes("const tmpRestore = e.path + '.rollback-' + crypto.randomBytes(10).toString('hex')")
-    && /fsp\.open\(tmpRestore,\s*'wx'\)/.test(server), 'checkpoint restore stages exclusively under a random sibling name');
+  // 3.5: the name comes from the random id of the entry ('.rollback-' + 24 hex digits, journalHeldPath), and is checked when undo takes it up again.
+  ok(/fsp\.open\(tmpRestore,\s*'wx'\)/.test(server) && server.includes("path.join(path.dirname(file), '.rollback-' + id, 'file')"), 'checkpoint restore stages exclusively under a random sibling name');
   const declared = [randomFinal, randomFinal,
+    "const tmpRestore = path.dirname(held) + '.tmp'",
+    // no writer: the check of that name
+    "if (!/^[a-f0-9]{24}$/.test(id) || held !== journalHeldPath(row.path, id) || staged && staged !== dir + '.tmp') throw Error('path-denied')",
     // 3.3: a damaged file is kept beside itself (01 keepDamagedCopy), under a random name first.
     "const temp = file + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp'",
-    "const tmp = nodePath.join(dir, (replaceOnly ? '.ruyi' : '.' + nodePath.basename(target)) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp')",
+    "const temp = file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp'",
+    "const tmp = nodePath.join(dir, '.ruyi.' + process.pid + '.' + nodeCrypto.randomBytes(8).toString('hex') + '.tmp')",
     "const staging = path.join(profile, crypto.randomUUID() + '.tmp')",
     // 3.4: no writer. An empty file, made and removed at once, tells the time of its drive (06g driveTime): random name, exclusive.
     "const file = path.join(folder, '.ruyi.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp')",

@@ -66,10 +66,12 @@ test('lines that no case has run are told', () => {
 
 // The black box sees an await here only by the marks of the recorder, and only in turns that it plays. In the text it is seen always.
 test('from the last look at the skills and memories to the finished request there is no await', () => {
-  const from = server.indexOf('if (!stewardVolatile && skillSelectionKey(cacheSkillConfig) !== cacheSkillSelection)'), to = server.indexOf('\n    return b;', from);
-  assert.ok(from > 0 && to > from, 'the place has moved: follow it');
-  const code = server.slice(from, to).split('\n').map(line => line.replace(/^\s*\/\/.*|\s\/\/ .*$/, '')).join('\n');
-  assert.doesNotMatch(code, /\bawait\b/);
+  const bare = text => text.split('\n').map(line => line.replace(/^\s*\/\/.*|\s\/\/ .*$/, '')).join('\n');
+  const look = server.indexOf('  const lastCheck = () => {'), looked = server.indexOf('\n  };', look), from = server.indexOf('= prompt.lastCheck();'), to = server.indexOf('\n    return b;', from);
+  assert.ok(look > 0 && looked > look && from > 0 && to > from, 'the place has moved: follow it');
+  assert.match(server.slice(look, looked), /skillSelectionKey\(cacheSkillConfig\) !== cacheSkillSelection/); assert.match(server.slice(look, looked), /invalidateMemoryPromptScope\(\)/);
+  for (const code of [server.slice(look, looked), server.slice(from, to)]) assert.doesNotMatch(bare(code), /\bawait\b/);
+  assert.equal(server.split('.lastCheck()').length, 2, 'nobody else takes the layers');
 });
 
 test('on real turns: a version that leaves out one save is found by that save, although all its ids are others', async () => {
@@ -79,6 +81,21 @@ test('on real turns: a version that leaves out one save is found by that save, a
     const { requests, found, broke } = compare(old, bad, { loosely: true });
     assert.deepEqual(broke, []); assert.ok(requests > 1);
     assert.equal(found.length, 1); assert.match(found[0].first.kind, /^save -> /, JSON.stringify(found[0]));
+  } finally { await fs.promises.rm(world.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {}); }
+});
+
+// A helper goes on after the case that called it: it asks the model, waits and writes log rows. That belongs to no other case, or a case would be another one after others.
+test('on real turns: what an earlier case left behind changes nothing in the record of a later one', async () => {
+  const world = { root: fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-turn-diff-'))), port: await getFreePort(), runs: 0 }, head = /async function runOpenAiTurn\([^\n]*\n/;
+  const goesOn = `  if (!globalThis.__left) { globalThis.__left = { asked: 0 }; (async function on() {
+    if (require('fs').existsSync(${JSON.stringify(path.join(world.root, 'run', 'work', 's00002'))})) { __left.asked++; logEvent({ kind: 'left_behind' }); await fetch('http://127.0.0.1:${world.port}/s1/a/v1/chat/completions', { method: 'POST', body: '{}' }).then(r => r.text()).catch(() => {}); abortableDelay(1); }
+    setTimeout(on, 5);
+  })(); }\n`;
+  try {
+    assert.match(server, head);
+    const alone = await record(world, server, [1, 2]), after = await record(world, server.replace(head, line => line + goesOn) + '\nprocess.on("exit", () => { if (!(globalThis.__left?.asked > 3)) process.exitCode = 9; });', [1, 2]);
+    const { found, broke } = compare(alone, after);
+    assert.deepEqual(broke, []); assert.deepEqual(found, []);
   } finally { await fs.promises.rm(world.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {}); }
 });
 

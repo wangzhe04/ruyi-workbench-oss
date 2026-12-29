@@ -47,8 +47,17 @@ const DYNAMIC_ID_ALLOW = new Set([
   'bootFailureHost',   // 128f-①: js/boot-failure.js:renderBootFailure 只在启动真失败时才 el('div','boot-failure-host') 后 box.id='bootFailureHost',
                        // 挂成 body 的直接孩子(外框之上的浮层,两个视角都看得见);平时不存在,故不进静态 index.html
   'wbSteerInput',      // app.js:renderSteerBar 里 el('input',...) 后 input.id='wbSteerInput' 动态建;keepSteer/focus 守护(既有遗漏,第27波回归补登)
+  'railOpenBtn',       // look-places.js makes it in the new look: opens the list of tasks in a narrow window
+  'lookProcessBtn',    // look-talk.js makes it in the new look: the course of the work, on the right side
+  'stewardAbove',      // look-places.js makes it in the new look: the place above the steward's box for questions and permissions (ask-seats.js)
+  'lookShutBtn',       // look-talk.js creates the side panel close button for Esc.
+  'lookSettingsSearch', // look-settings.js creates the search field when Settings opens.
+  'threadNameBtn',     // look-talk.js creates the thread menu button that regains focus on narrow screens.
+  'lookWorkBack',      // look-works.js:「作品」里打开一件后的返回钮,back.id='lookWorkBack' 动态建;app.js 的 Esc 用 ?. 取,没有就跳过
   'steerDeliveryMode', // chat-stream-runtime.js:syncSendButton 里 el('select','steer-delivery-mode') 后 delivery.id='steerDeliveryMode' 动态建,插在发送按钮前(与 turnActivityBar 同模式)
+  'setcatOutbound',    // settings-catalog.js builds this section from SETTINGS_CATALOG; the first start borrows it (look-first-fields.js)
   'setcatToolGates',   // settings-catalog.js:设置目录按 SETTINGS_CATALOG 建出每一节,这是「工具闸门」那一节自己的 id(页面还没建出来时那一行就不出)
+  'setcat_useClaudeCode', 'setcat_useClaudeCode_status', 'claudeLeftBehind',   // settings-catalog.js:目录里「这台电脑上的程序」那一行的开关和状态句(catalogFieldId);claude-code-use.js 在它下面加的那一行
   'componentEntryGap', // settings-catalog.js:showComponentEntryGap 里 make(doc,'div','setcat-row') 后 row.id='componentEntryGap',只在 Claude Code 里的条目缺工具时才有
 ]);
 const referencedIds = new Set();
@@ -124,7 +133,7 @@ ok(missingIds.length === 0,
 // 这些 class 被 e2e 断言或核心渲染路径构建;拆分后聚合源码中仍须出现(构建或引用)。
 // 断言方式:类名字面量在聚合源码中出现(通常来自 el(tag,'cls',..) 或 classList/className)。
 const CRITICAL_CLASSES = [
-  'plan-card',          // handlePlanEvent:计划卡(plan-mode 相关)
+  'plan-card',          // turn-plan.js:计划卡(plan-mode 相关)
   'tool-group',         // 工具调用分组渲染
   'compact-indicator',  // 压缩指示
   'wp-pop',             // 工作文件夹选择小弹层(G6)
@@ -205,14 +214,9 @@ ok(/window\.state\s*=\s*state\b/.test(src), '⑤ 聚合源码含 window.state = 
 // ───────────── ⑥ 参与聚合的前端源文件清单(报告用)─────────────
 // Concurrent sessions keep independent abort/state handles. A single global liveAbort
 // regresses session switching back to one foreground-only turn.
-ok(/const\s+activeTurns\s*=\s*new\s+Map\s*\(/.test(src),
-  'per-session activeTurns registry is defined');
 ok(!/\blet\s+liveAbort\b/.test(src),
   'legacy global liveAbort state is absent');
-ok(/function\s+mountActiveTurn\s*\(/.test(src) && /eventLines/.test(src),
-  'background session progress is buffered and replayed when reopened');
-ok(!/state\.currentSession\?\.id\s*===\s*turnSessionId\)\s*for\s*\(const line/.test(src),
-  'background stream lines are not discarded while another session is visible');
+// 每条线程各有自己的回合、后台的回合回来时重放、Claude 的「后台已启动」回执不写成完成:unit/turn-while-it-runs.test.js。
 ok(!/data-ui-mode[^\n]+simple[^\n]+pct\s*<\s*0\.6/.test(src),
   'simple mode keeps context occupancy and compact entry visible after usage exists');
 // W6 设置重组：两枚下拉搬进「模型分配」那张表，各带一个 aria-label（表里每行只有一枚可见标签）——
@@ -224,24 +228,8 @@ ok(/class="settings-tab" id="stab-doctor"/.test(html) && !/id="tab-doctor"/.test
   'diagnostics lives inside Settings and is removed from the lower-left/tool-pane duplicates');
 ok(/window\.open\('', '_blank'/.test(src) && /change-diff-standalone/.test(src),
   'change diff opens in a dedicated window/tab with an inline fallback');
-// 前端架构债第一批（i18n 收口）：「后台执行中 · 已交给 Claude CLI」从源码字面量搬进目录键
-// chat.subagent.backgroundHandedOff。判据不变且更紧：回执分支（backgroundAck 为真）渲染的是这枚键，
-// 而它的中文仍然说「后台执行中」（不是「✓ 完成」）。
 const zhCatalog = JSON.parse(fs.readFileSync(path.join(PUB, 'locales', 'zh-CN.json'), 'utf8'));
-ok(/isNativeClaudeBackgroundAck\(evt\)/.test(src) && /sa-background/.test(src)
-  && /backgroundAck\s*\?\s*`\$\{t\('chat\.subagent\.backgroundHandedOff'\)\}/.test(src)
-  && /后台执行中/.test(zhCatalog['chat.subagent.backgroundHandedOff'] || ''),
-  'native Claude background launch acknowledgements are not mislabeled as completed');
-const chatStreamSource = fs.readFileSync(path.join(PUB, 'js', 'chat-stream-runtime.js'), 'utf8');
-const bgAckStart = chatStreamSource.indexOf('function isNativeClaudeBackgroundAck(');
-const bgAckEnd = chatStreamSource.indexOf('\n  function handleSubagentEvent(', bgAckStart);
-const bgAckSource = bgAckStart >= 0 && bgAckEnd > bgAckStart
-  ? chatStreamSource.slice(bgAckStart, bgAckEnd).trim()
-  : '';
-const bgAck = bgAckSource ? Function(`${bgAckSource}; return isNativeClaudeBackgroundAck;`)() : null;
-ok(bgAck && bgAck({ native: true, engine: 'claude', result: 'Async agent launched successfully.\\nagentId: abc\\noutput_file: C:\\\\tmp\\\\agent.txt' }) === true
-  && bgAck({ native: true, engine: 'claude', result: '审查完成：没有阻断问题。' }) === false,
-  'Claude background acknowledgement classifier distinguishes launch receipts from real conclusions');
+ok(/后台执行中/.test(zhCatalog['chat.subagent.backgroundHandedOff'] || ''), 'native Claude background launch acknowledgements are not mislabeled as completed');
 ok(/steer-queue-item/.test(src) && /steer-queue[\s\S]*color-mix\(in srgb, var\(--accent\)/.test(readFrontendCss()),
   'Steer queue uses semantic theme-aware classes instead of hardcoded light colors');
 

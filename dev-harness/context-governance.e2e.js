@@ -48,11 +48,18 @@ const g = new Function('estimateContentTokens', 'SubWorkspaceHooks', blk[0] + '\
 
 // deriveNodeOutputs:结构化 summary/verdict 优先;findings→evidence;续点写族步骤→artifacts。
 {
-  const n1 = { structuredResult: { summary: '核心结论X', findings: [{ a: 1 }, { b: 2 }] }, result: '整段很长的 rawTranscript'.repeat(50), continuation: { steps: [{ tool: 'file_write', argsPreview: 'path=a.js' }, { tool: 'file_read', argsPreview: 'path=b.js' }] } };
+  // 产物只收【写成了、没在等落定】的写族步骤(file_read、没写成、还没落定的都不算;见 unit/agent-failed-node-retry.test.js)。
+  const n1 = { structuredResult: { summary: '核心结论X', findings: [{ a: 1 }, { b: 2 }] }, result: '整段很长的 rawTranscript'.repeat(50), continuation: { steps: [
+    { tool: 'file_write', argsPreview: 'path=a.js', ok: true },
+    { tool: 'file_read', argsPreview: 'path=b.js', ok: true },
+    { tool: 'file_write', argsPreview: 'path=pending.js', ok: true, pending: true },
+    { tool: 'file_edit', argsPreview: 'path=failed.js', ok: false },
+  ] } };
   g.deriveNodeOutputs(n1);
   ok(n1.summary === '核心结论X', 'P §28b summary 取结构化 summary');
   ok(Array.isArray(n1.evidence) && n1.evidence.length === 2, 'P §28b evidence 取 findings');
-  ok(n1.artifacts.length === 1 && n1.artifacts[0].tool === 'file_write', 'P §28b artifacts 只收写族步骤(file_read 不算)');
+  ok(n1.artifacts.length === 1 && n1.artifacts[0].tool === 'file_write' && n1.artifacts[0].ref === 'path=a.js',
+    'P §28b artifacts 只收写成了的写族步骤(file_read、没写成、还没落定的都不算)');
   const n2 = { structuredResult: null, result: '  这是   最终   结论文本  ', continuation: null };
   g.deriveNodeOutputs(n2);
   ok(n2.summary === '这是 最终 结论文本', 'P §28b 无结构化→result 扁平化为 summary');
@@ -265,13 +272,14 @@ const prov = { id: '__context_governance_fixture__', model: 'm', contextWindow: 
     const sub = mk();
     const first = await maybeCompactSubHistory({ subHistory: sub, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {}, state });
     ok(first === true && state.watermark > 0 && state.watermark < 800, `A(6) 压完记下滞回水位(${state.watermark})`);
-    sub.push({ role: 'user', content: 'Y'.repeat(2200) });            // 超过 800，仍低于 95% 安全线
+    // 用可压缩的回复越过预算线。未读的输入会被保留，即使没有水位，摘要也省不下空间。
+    sub.push({ role: 'assistant', content: 'Y'.repeat(2200) });       // 超过 800，仍低于 95% 安全线
     let ev = 0;
     const second = await maybeCompactSubHistory({ subHistory: sub, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => { ev++; }, state });
     ok(second === false && ev === 0, 'A(6) 水位以内不再压(零事件、零摘要调用)');
     const control = mk();
     await maybeCompactSubHistory({ subHistory: control, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {} });
-    control.push({ role: 'user', content: 'Y'.repeat(2200) });
+    control.push({ role: 'assistant', content: 'Y'.repeat(2200) });
     const third = await maybeCompactSubHistory({ subHistory: control, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {} });
     ok(third === true, 'A(6) 对照:不带水位的同一份历史会再压一次');
     sub.at(-1).content = 'Y'.repeat(3000);

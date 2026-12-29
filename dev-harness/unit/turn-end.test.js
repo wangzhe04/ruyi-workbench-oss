@@ -6,10 +6,11 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { ENGINES, ANSWER, startEngines } = require('../lib/turn-end-fixture');
+const { withoutNote } = require('../lib/two-drawings');
 
 let engines, app;
 before(async () => {
-  engines = await startEngines(['schedulerMayHaveExecuted', 'maybeWriteSessionNotes', 'readConfig', 'rewindSession', 'openThread', 'HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
+  engines = await startEngines(['createTurnSegmentBuilder', 'schedulerMayHaveExecuted', 'maybeWriteSessionNotes', 'readConfig', 'rewindSession', 'openThread', 'HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
 });
 after(() => engines.close());
@@ -60,9 +61,10 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
     'bumpMissionChangeSeq ' + (end === 'fail' ? 'failure' : 'progress'), ...(booked ? ['bumpMissionChangeSeq budget'] : []), ...(end === 'fail' ? ['onError'] : []), 'onTurnEnd', 'log', 'event result', 'outcome']);
 
   const text = SAID[end](engine), message = plain(reply(turn)), summary = message.turnSummary;
-  assert.deepEqual(seen(without(message, 'toolCalls', 'segments', 'turnSummary', 'usage', 'memoryCheck'), engine, end),
+  assert.deepEqual(seen(without(message, 'toolCalls', 'segments', 'turnSummary', 'usage', 'spent', 'memoryCheck'), engine, end),
     { role: 'assistant', content: text, turnSeq: 1, traceId: '*', createdAt: '*', source: aborted ? 'aborted' : SOURCE[engine], ...SELF[engine], ...exit(engine, end) });
   assert.equal(message.toolCalls.length, 1); assert.equal(message.memoryCheck.checked, true);
+  assert.ok(Number.isFinite(reply(turn).spent.durationMs), 'how long the turn took stands with the answer, whoever gave it');
   // A failure has a segment of its own, so that it is still drawn as one after a reload.
   assert.deepEqual(message.segments.map(row => [row.type, row.status || row.text, row.errorClass]), [['tool', 'done', undefined], ...(ok ? [['text', ANSWER, undefined]] : end === 'fail' ? [['error', text, CLASS[engine]]] : [])]);
   // How long the tool took is kept in its segment, for the card after a reload.
@@ -85,14 +87,24 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
   assert.deepEqual(of(turn, 'event turn_summary'), [{ type: 'turn_summary', ...summary, traceId: '*' }]);
   assert.deepEqual(of(turn, 'event result').map(row => seen(row, engine, end)), [{ type: 'result', ok, aborted, ...exit(engine, end), ...(end === 'fail' ? { error: ERROR[engine] } : {}), ...failure, traceId: '*' }]);
   assert.deepEqual(plain(turn.session.stewardLastTurn), { seq: 1, ok, aborted, errorClass: failure.errorClass || '', at: '*', todosStartSig: '*' });
+  sameSeries(turn, engine);
 });
+
+// The same series of events for both: what the page hears, folded as the server folds it, is what the thread keeps. Only the times differ.
+function sameSeries(turn, engine) {
+  const builder = app.createTurnSegmentBuilder(); for (const event of turn.events) builder.consume(event); builder.finalizeAll();
+  const bare = rows => withoutNote(rows).map(({ durationMs, ...row }) => row);
+  assert.deepEqual(bare(builder.snapshot()), bare(reply(turn).segments), engine);
+}
 
 test('a turn that fails after it has said something keeps that and the failure', async () => {
   for (const engine of ENGINES) {
     const turn = await engines.run(engine, { script: { says: 'I look at it.' }, end: 'fail' }), message = reply(turn), note = SAID.fail(engine);
     assert.equal(message.content, 'I look at it.\n\n' + note, engine);
     assert.deepEqual(message.segments.map(row => [row.type, row.text]), [['text', 'I look at it.'], ['tool', undefined], ['error', note]], engine);
-    assert.equal(turn.events.filter(e => e.type === 'assistant_delta').map(e => e.text).join(''), message.content, engine);
+    // The page hears the words, and then the failure as the thread keeps it: not as words of the answer.
+    assert.equal(turn.events.filter(e => e.type === 'assistant_delta').map(e => e.text).join(''), 'I look at it.', engine);
+    assert.deepEqual(turn.events.filter(e => e.type === 'turn_failed').map(e => [e.error, e.errorClass]), [[note, CLASS[engine]]], engine);
   }
 });
 
@@ -109,6 +121,7 @@ test('Claude Code gives the reason in its result frame or on its output: it is s
   const printed = await engines.run('claude', { script: { file: false }, end: 'fail', reason: { print: 'Please run /login first.' } });
   assert.equal(reply(printed).content, 'Please run /login first.\n\n[Claude Code 请求失败] The account has no access.');
   assert.deepEqual(reply(printed).segments.map(row => [row.type, row.text]), [['text', 'Please run /login first.'], ['error', '[Claude Code 请求失败] The account has no access.']], 'a reload draws the segments');
+  for (const turn of [framed, broken, killed, printed]) sameSeries(turn);
 });
 
 test('a turn that goes silent is given up in the same words, and nobody has pressed Stop', async t => {
@@ -150,6 +163,7 @@ test('a task that this turn completed gets its result with the last save, and th
     } });
     assert.deepEqual(order(turn).slice(2, 7), ['capture', 'finalizeMissionAfterTurn', 'event mission', 'saveTurnFinalSession', 'thread.done'], engine);
     assert.deepEqual([turn.session.mission.result.status, turn.session.mission.result.how, turn.session.mission.result.deliverableText, turn.session.__missionFinalizeHow], ['complete', 'update', ANSWER, undefined], engine);
+    sameSeries(turn, engine); assert.equal(reply(turn).segments.at(-1).type, 'mission', 'the thread shows the finished task as the page did');
   }
 });
 

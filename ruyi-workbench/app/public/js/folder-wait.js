@@ -30,6 +30,11 @@ export function undoLimits(summary, { el, t }) {
   const folders = names => (Array.isArray(names) ? names : []).map(String).join(t('common.listSeparator')), withheld = folders(summary.withheldIn), partly = folders(summary.notRecorded);
   const others = namesOf(summary.notOurs, t), unclear = namesOf(summary.unclear, t), why = summary.withheld === 'shared_folder' ? 'changes.sharedFolder' : summary.commands > 0 ? 'changes.commandNotRevertible' : '';
   return [...(withheld ? [el('div', 'turn-summary-warn', '⚠ ' + t('changes.sharedIn', { folders: withheld }))] : why ? [el('div', 'turn-summary-warn', '⚠ ' + t(why))] : []),
+    ...(Array.isArray(summary.filesChanged) ? summary.filesChanged : []).filter(file => file?.editOnly).map(file => {
+      const line = el('div', 'turn-summary-warn', t(file.partlyReverted ? 'changes.revert.editOnlyDone' : 'changes.revert.editOnly', { files: file.path }));
+      if (line.dataset) line.dataset.editOnly = file.path;
+      return line;
+    }),
     ...(partly ? [el('div', 'turn-summary-warn', t('changes.notRecorded', { folders: partly }))] : []),
     ...(unclear ? [el('div', 'turn-summary-warn', t('changes.unclear', { files: unclear }))] : []),
     ...(others ? [el('div', 'turn-summary-warn', t('changes.notOurs', { files: others }))] : [])];

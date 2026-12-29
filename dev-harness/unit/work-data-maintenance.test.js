@@ -49,7 +49,7 @@ test('a late writer invalidates an idle receipt; retirement requires a fresh qui
 });
 test('actual runSessionTurn gate runs before its initial config await and new turn IO',async()=>{
  const f=fixture(),hold=deferred(),sentinel=Error('finish admitted turn');let reads=0;
- const run=vm.runInNewContext(functionBlock(source('10-context-governance.js'),'runSessionTurn')+'\nrunSessionTurn',{WorkDataMaintenanceHooks:f.m,readConfig:async()=>{reads++;await hold.promise;throw sentinel;}});
+ const run=vm.runInNewContext(functionBlock(source('10-context-governance.js'),'runSessionTurn')+'\nrunSessionTurn',{MigrationHooks:{},WorkDataMaintenanceHooks:f.m,readConfig:async()=>{reads++;await hold.promise;throw sentinel;}});
  const task=run({});const lease=f.m.begin();await assert.rejects(run({}),/maintenance_busy/);assert.equal(reads,1);hold.resolve();await assert.rejects(task,error=>error===sentinel);await lease.idle();lease.resume();
 });
 test('actual scheduler dispatch cannot claim a new task while intake is paused',()=>{
@@ -73,7 +73,7 @@ test('actual agent launch service and workflow close admission before owner IO',
 });
 
 const inboxDrain=[...['stewardInboxRetryCounts','STEWARD_RETRY_MAX_MS','STEWARD_REFUSALS_BEFORE_SPLIT','stewardAskedAgainElsewhere','stewardRefusals'].map(name=>constBlock(source('13q-steward-runner-turn.js'),name)),...['stewardRequeueFailedInboxBatch','stewardNoteRefusal','stewardNextBatch','stewardPauseAfterFailure','stewardQueuedWork','stewardInboxRetryDelay','stewardOnInboxBatch','stewardScheduleInboxDrain'].map(name=>functionBlock(source('13q-steward-runner-turn.js'),name)),'stewardScheduleInboxDrain'].join(';\n');
-const drainRuntime=queue=>({queue,taken:[],suspects:[],alone:new Set(),worked:0,retryAt:0,stopped:false,inboxStuck:false,inflight:null,debounceTimer:null,debounceMs:-1}),drainNames={stewardRuntime:{unheard:new Set()},stewardSeqOf:()=>0,STEWARD_DEBOUNCE_MS:5};   // what 13m and 13i hold
+const drainRuntime=queue=>({queue,taken:[],suspects:[],alone:new Set(),worked:0,retryAt:0,stopped:false,inboxStuck:false,inflight:null,debounceTimer:null,debounceMs:-1}),drainNames={stewardRuntime:{unheard:new Set()},stewardSeqOf:()=>0,STEWARD_DEBOUNCE_MS:5,StewardHooks:{agreementSuperseded:()=>false}};
 test('events that the steward cannot handle now do not hold up a pause; they are tried again after it',async()=>{
  const runtime=drainRuntime([]),timers=[],delays=[],work={};let answer='failed',started=0;
  const f=fixture();f.owners.add(runtime);f.host.snapshot=()=>({pending:[],busy:{steward:work.count()},dirty:0});
@@ -92,7 +92,7 @@ test('events that the steward cannot handle now do not hold up a pause; they are
 test('a used-up budget keeps the events of the steward without counting them as work',()=>{
  // The branch is in the middle of a long function; the drain above shows what the mark does.
  const block=functionBlock(source('13q-steward-runner-turn.js'),'runStewardTurn'),at=block.indexOf('if (circuit) {');assert.ok(at>0);
- const runtime={queue:[]},events=[{id:1}];vm.runInNewContext('(()=>{'+block.slice(at+'if (circuit) {'.length,block.indexOf('stewardRunnerRuntime.circuit =',at))+'})()',{trigger:'inbox',events,stewardRunnerRuntime:runtime});assert.deepEqual([...runtime.queue],events);assert.equal(runtime.inboxStuck,true);
+ const runtime={queue:[]},events=[{id:1}];vm.runInNewContext('(()=>{'+block.slice(at+'if (circuit) {'.length,block.indexOf('return stewardCircuitReply(',at))+'})()',{trigger:'inbox',events,stewardRunnerRuntime:runtime});assert.deepEqual([...runtime.queue],events);assert.equal(runtime.inboxStuck,true);
 });
 
 test('accepted inbox queue drains through its exact intrinsic owner while intake is closed',async()=>{

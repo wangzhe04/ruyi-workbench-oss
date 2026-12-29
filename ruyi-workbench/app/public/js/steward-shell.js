@@ -14,6 +14,7 @@ import { openAgreements } from './steward-agreements.js';
 import { bindOldTalks } from './steward-old-talks.js';
 import { showStewardRetry } from './steward-retry-line.js';
 import { showStewardSpent } from './steward-away.js';
+import { createStewardRest } from './steward-rest.js';
 import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
@@ -85,7 +86,7 @@ export function createStewardShellDomain({
   // 117c 起的管家对话（取数、切壳后关设置、消息时间戳）直接接在这三个上，不必再动组合根。
   api = async () => null,
   state = null,
-  t = key => key,
+  t = key => key, tCount,
   applyShellMode = null,
   closeSettings = () => {},
   now = () => new Date(),
@@ -347,7 +348,7 @@ export function createStewardShellDomain({
     eventStream.on('connection', payload => { streamConnected = Boolean(payload && payload.connected); });
     streamConnected = typeof eventStream.isConnected === 'function' ? eventStream.isConnected() === true : false;
     eventStream.on('steward.say', () => { if (isStewardMode()) pollStewardState(); });
-    quietCard.bind(eventStream); // 121-K6a：安静卡订阅 inbox.appended（§4.3），零新请求路
+    stewardRest.bind(eventStream); quietCard.bind(eventStream); threadHead.follow(eventStream); // 121-K6a：安静卡订阅 inbox.appended（§4.3），零新请求路
     return true;
   }
 
@@ -402,17 +403,20 @@ export function createStewardShellDomain({
 
   // 组合根在 refreshStatus() 之后调用一次：config 到达前谁也不知道开关开没开，所以 bind 期的
   // 准入判断一律不落盘（persist:false，只把画面钉在经典）；真正把本机偏好改回 classic 的是这里。
-  let availabilityKnown = false;
+  let available;
   function syncStewardShellAvailability() {
-    syncSettingOption();
+    const previous = available, enabled = syncSettingOption();
     // 117b：avatar 的 enabled 输入跟 config refresh 同一节拍——config 到达前一律 sleeping(fail-closed)。
-    setPresenceInputs({ enabled: stewardEnabledInConfig(state && state.config) });
+    setPresenceInputs({ enabled });
     // 117c：config 到达后补一次到访判定。页面【直接以 data-shell-mode=steward 启动】时属性从没变过，
     // MutationObserver 观察不到；而 bind 期 state.config 还是空的，enterVisit 必然早退。ensureVisit
     // 的一次性门（每次进壳只到访一次）保证这里的补调不会把正在进行的对话清屏重画。
     syncConversation();
-    if (canEnterSteward()) {
+    available = canEnterSteward();
+    if (available) {
       clearStatusText();   // 117k：进得去就没有「回到经典」这回事，那句话不该再留在屏幕上
+      // Settings refreshes the config too. The shared preference may belong to another window.
+      if (previous) return isStewardMode() ? 'steward' : 'classic';
       // 121 波 K0（34 号文 §8.4 拍板③「默认入口改管家视角」）：判据从「存了 steward」放宽成
       // 「没存过显式的非管家偏好」——与 index.html 预绘脚本同一条规则（没存过／未知值 = steward）。
       // 【为什么落点在这里而不是预绘脚本】：预绘写下的属性会被 bind 期那句
@@ -427,18 +431,16 @@ export function createStewardShellDomain({
       // （本处的写回调排在 View Transitions 队列里，用户那一次却走同步支，落地次序反过来 →
       // 刚点好的工作台被翻回管家）。真根在 shell-mode.js 的 applyShellMode，已由那里的意图
       // 序号（`intentSeq`）收口：**最后一次意图赢**。本处判据一个字不动 —— 它没错。
-      const firstKnown = !availabilityKnown;
-      availabilityKnown = true;
       const prefersClassic = storedMode() === 'classic';
       // 配置头一次到手时已经在管家视角（预绘写的）：视角不动，但「进壳」要补走一遍 —— 各子域都看着这个属性开工。
       // （用户趁配置没到点了「工作台」、过渡还在飞时属性仍是旧值：他的选择已经存下，不许这一拍盖掉。）
-      if (firstKnown && !prefersClassic && isStewardMode()) return applyShellMode('steward', { persist: false, focus: false, announce: true });
+      if (previous === undefined && !prefersClassic && isStewardMode()) return applyShellMode('steward', { persist: false, focus: false, announce: true });
       if (!prefersClassic && !isStewardMode()) return applyShellMode('steward', { persist: false, focus: false });
       return isStewardMode() ? 'steward' : 'classic';
     }
     // 配置头一次到手、管家本来就关着：预绘先摆了管家视角，这里安静地换成工作台，不弹「已回到经典」、不写偏好。
-    if (isStewardMode() && !availabilityKnown && storedMode() !== 'steward') { availabilityKnown = true; return applyShellMode('classic', { persist: false, focus: false }); }
-    if (isStewardMode() || storedMode() === 'steward') return recoverStewardShell();
+    if (previous === undefined && isStewardMode() && storedMode() !== 'steward') return applyShellMode('classic', { persist: false, focus: false });
+    if (isStewardMode() || (previous === undefined && storedMode() === 'steward')) return recoverStewardShell();
     return 'classic';
   }
 
@@ -447,7 +449,7 @@ export function createStewardShellDomain({
   // 计时器分工(与 C2a「本文件恰好一处 setInterval」互不干扰)：撤回倒计时住 steward-conversation.js，
   const presenceApi = Object.freeze({ derive: derivePresence, set: setPresenceInputs, current: () => presenceState });
   const conversation = createStewardConversation({
-    api, state, t, presence: presenceApi, isStewardMode,
+    api, state, t, tCount, presence: presenceApi, isStewardMode,
     // 117e：头像菜单的「设置／记忆／行动流水」三项（117c 那里只有「细节」）。菜单只负责调用，
     // 页签切换、滚动与取数全在 steward-settings.js 里。
     openStewardPanel: (section, providerId) => settings.openPanel(section, providerId),
@@ -478,7 +480,7 @@ export function createStewardShellDomain({
   // syncStewardShellAvailability（fail-closed 回退那一支也在它里面），设置域只负责在写完配置之后
   // 踢它一脚 —— 不给它第二份「能不能进管家壳」的判据。
   const settings = createStewardSettingsDomain({
-    api, state, t, saveConfigPartial, openSettingsTab, presence: presenceApi,
+    api, state, t, saveConfigPartial, openSettingsTab, presence: presenceApi, tCount,
     syncShellAvailability: () => syncStewardShellAvailability(),
   });
   // 123-M2（37 号文 §3.6）：定时任务展开的最近几次里，点产出线程在【如意内】打开它（不给路径）。
@@ -522,7 +524,7 @@ export function createStewardShellDomain({
     missionRowOf: sessionId => (boardHandle ? boardHandle.missionRowFor(sessionId) : null),
     refreshRows: () => (boardHandle ? boardHandle.refreshBoard() : Promise.resolve(0)),
     presenceState: () => presenceApi.current(),
-    backToSteward, openServices: () => openSettingsTab('providers'),   // 2026-09-24：线程头「回到管家」
+    backToSteward, openServices: () => openSettingsTab('providers'), openSettings: openSettingsTab, another: missionId => boardHandle?.newThread(missionId),   // 2026-09-24：线程头「回到管家」
   });
   // 117h：一行状态 → 看板 → 「现在这一件」。「现在这一件」不另起抽屉，直接把 117d 那一份换成
   // docked 挂法（drawer.setMount），所以这里把 drawer 子域整个交给它。
@@ -531,7 +533,7 @@ export function createStewardShellDomain({
     openClassicWindow: sessionId => openInWorkbench(sessionId),
     // 121-K4（§2.3 点击语义）：左栏是两视角共用的那一份 DOM —— 工作台视角里点一行要真的把中栏
     // 换成那条线程，所以把组合根那一个 openSession 原样递下去（与抽屉的「在工作台打开」同一份实现）。
-    openSession,
+    openSession, stopSteward: () => stewardRest.stop(),
     // 121-K4：左栏搜索（Ctrl+K）读 2.0 那条内容搜索的结果快照。去抖与请求仍住 session-experience，
     // 这里只是把它的读口接上 —— 左栏不发第二发请求。
     searchState,
@@ -539,7 +541,7 @@ export function createStewardShellDomain({
     // 谁坐着，五样事实的唯一来源就是那批行（线程头因此零取数）。
     onRowsChanged: () => { threadHead.render(); syncPresenceFromBoard(); },
   });
-  boardHandle = board;
+  boardHandle = board; const stewardRest = createStewardRest({ api, state, settings, board, conversation });
   // 121-K6a（34 号文 §4.3）：安静卡。与线程头同一手法——不发第二发 /api/missions，问左栏已经取回来
   // 的那一行要任务名与色号（missionRowOf 迟绑定到 boardHandle，此刻 board 已经赋过值）；「去看」用
   // 组合根那一个 openSession（工作台视角本就在，不必再切视角）。事件订阅见下面 bindEventStream()。

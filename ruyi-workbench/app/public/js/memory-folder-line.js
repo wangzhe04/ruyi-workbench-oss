@@ -8,12 +8,28 @@
 // open. Then its window is closed and nothing is sent.
 import { api } from './net.js';
 import { el, toast, pathMiddleEllipsis } from './util.js';
-import { t } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { state } from './state.js';
 import { buildModal } from './modal.js';
 import { popover } from './popover.js';
 
 const ONCE = new Set(['new', 'auto', 'merge', 'late', 'joined']);
+const noteCount = project => project.count + (project.unread || 0);
+// here: the folder this thread works in, marked when the project has several.
+function projectHeading(project, here = '') {
+  const box = el('div', 'memory-project-info');
+  box.append(el('h4', '', t('memory.project.title', { name: project.label })),
+    el('span', '', tCount('memory.otherProjectCount', noteCount(project))));
+  if (project.folders.length > 1) box.append(el('span', '', t('memory.project.shared', { count: project.folders.length })));
+  if (project.unread) box.append(el('span', '', t('memory.project.unread', { count: project.unread })));
+  for (const folder of project.folders) {
+    const line = el('div', 'memory-project-path');
+    line.append(pathMiddleEllipsis(folder.path));
+    if (here === folder.key && project.folders.length > 1) line.append(el('b', '', t('memory.project.here')));
+    box.append(line);
+  }
+  return box;
+}
 
 export function createMemoryFolderLine({ host, lasting = null, currentWorkspace = () => '', apiErrText = error => String(error?.message || error || ''), changed = () => {} } = {}) {
   let shown = '', view = null, viewAt = null, asked = null, seq = 0, panelSeq = 0;   // asked: closes the open question
@@ -34,13 +50,19 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
     if (now === before && !again) return;
     shown = now;
     const mine = ++seq;
-    if (!now) return draw(null);
     if (now !== before) {
       closeQuestion();
       draw(null);
-      // The library is open beside the conversation: it shows the notes of this folder now, not those of the thread before.
-      if (lasting?.closest('.tool-section')?.classList.contains('active')) changed();
+      lasting?.replaceChildren();
+      document.getElementById('memoryOtherList')?.replaceChildren();
+      // The library is open beside the conversation: it shows the notes of this folder now, not those of the thread before, from the top,
+      // where the name of the project stands.
+      if (lasting?.closest('.tool-section')?.classList.contains('active')) {
+        for (let node = lasting; node; node = node.parentElement) if (node.scrollTop) node.scrollTop = 0;
+        changed();
+      }
     }
+    if (!now) return draw(null);
     let next = null;
     try { next = await api('/api/memory/folder?' + new URLSearchParams(place())); } catch { /* no line is better than a wrong one */ }
     if (mine !== seq || here() !== now) return;
@@ -68,19 +90,92 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
     return node;
   };
   // Asked anew every time the library is shown, so the buttons are always about the folder of this moment.
-  async function panel() {
+  async function panel({ library, migrate } = {}) {
     if (!lasting) return;
-    const mine = ++panelSeq, at = place();
+    const mine = ++panelSeq, at = place(), below = document.getElementById('memoryOtherList');
     let now = null;
-    if (at.cwd) try { now = await api('/api/memory/folder?' + new URLSearchParams(at)); } catch { /* no thread works there */ }
+    try { now = await api('/api/memory/folder?' + new URLSearchParams(at)); } catch { /* no thread works there */ }
+    const data = await library;
     if (mine !== panelSeq || !stillAt(at)) return;
-    const shared = now?.project.folders.length > 1, others = now?.projects.length > 0;
+    const restore = lasting.contains(document.activeElement) || below?.contains(document.activeElement);
+    below?.replaceChildren();
     lasting.replaceChildren();
-    lasting.classList.toggle('hidden', !shared && !others);
-    if (!shared && !others) return;
-    lasting.append(el('span', 'memory-folder-panel-text', t(shared ? 'memory.folder.nowShared' : 'memory.folder.now', { name: now.project.label, count: now.project.folders.length })));
-    if (shared) lasting.append(button('memory.folder.separate', () => separate(at), {}, 'mini'));
-    if (others) lasting.append(button('memory.folder.useOther', node => choose(node, now, at), {}, 'mini'));
+    lasting.classList.toggle('hidden', !now?.project);
+    if (!now?.project) return;
+    const { project, projects } = now, shared = project.folders.length > 1;
+    const shown = { ...at, projectKey: project.key };
+    const menu = el('details', 'memory-project-menu'), summary = el('summary', '', t('memory.project.actions'));
+    const close = () => { menu.open = false; summary.focus(); };
+    menu.addEventListener('keydown', e => {
+      if (!menu.open || e.isComposing) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], all = [...menu.querySelectorAll('summary, button')];
+      if (step) { e.preventDefault(); all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus(); }
+    });
+    // Only what can be done here: nothing to put together without another project, nothing to delete in an empty one.
+    const item = (when, key, run, style = 'mini') => {
+      if (when) menu.append(button(key, () => { close(); if (!gone(shown)) run(); }, {}, style));
+    };
+    menu.append(summary);
+    item(true, 'memory.project.rename', () => renameProject(project, shown));
+    item(projects.length, 'memory.project.merge', () => choose(summary, now, shown, true));
+    item(shared, 'memory.project.separate', () => separate(shown));
+    item(shared && projects.length, 'memory.project.switch', () => choose(summary, now, shown));
+    item(noteCount(project), 'memory.project.clear', () => clearProject(project, shown), 'mini danger');
+    lasting.append(projectHeading(project, now.folder), menu);
+    if (restore) summary.focus();
+    if (!below || !projects.length) return;
+    const list = el('details', 'memory-other-projects');
+    list.append(el('summary', '', t('memory.otherProjects', { count: projects.length })));
+    const sources = new Map((data?.otherProjects || []).map(group => [group.projectKey, group]));
+    for (const other of projects) {
+      const row = projectHeading(other), source = sources.get(other.key);
+      if (migrate && source?.items?.length && data.projectKey === project.key) {
+        row.append(button('memory.migrateToCurrent', node => {
+          if (!gone(shown)) return migrate({ ...source, label: other.label }, shown, project.label, node);
+        }, {}, 'mini'));
+      }
+      list.append(row);
+    }
+    below.append(list);
+  }
+  // A question about the project on the screen; `at` holds its key, so the server refuses if the folder uses another one by now.
+  function ask(title, body, key, style, submit) {
+    const foot = el('div', 'confirm-foot'), go = button(key, submit, {}, style);
+    foot.append(button('common.cancel', () => modal.cancel(), {}, ''), go);
+    const modal = buildModal({ title, body, foot });
+    asked = modal.close;
+    return { go, close: modal.close };
+  }
+  function renameProject(project, at) {
+    const body = el('div', 'memory-project-question'), label = el('label', 'field'), input = el('input');
+    input.value = project.name;
+    input.maxLength = 80;
+    input.oninput = () => { go.disabled = !input.value.trim(); };
+    input.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && !go.disabled) { e.preventDefault(); go.click(); } };
+    label.append(el('span', '', t('memory.project.name')), input);
+    body.append(label);
+    const { go, close } = ask(t('memory.project.rename'), body, 'common.save', 'primary', async () => {
+      const name = input.value.trim();
+      if (!name || gone(at) || !await act('rename', at, { name }, go)) return;   // not saved: what was typed stays
+      close();
+      toast(t('memory.project.renamed', { name }), 'ok');
+      await refresh({ again: true });
+    });
+  }
+  // The number in the question goes along (expect): one memory more or less by now, and nothing is deleted.
+  function clearProject(project, at) {
+    const count = noteCount(project), name = project.label, body = el('div', 'memory-project-question');
+    for (const text of [tCount('memory.project.confirm', count, { name }), project.unread && t('memory.project.confirmUnread', { count: project.unread }),
+      project.folders.length > 1 && t('memory.project.confirmShared', { count: project.folders.length }), t('memory.project.confirmStays')]) if (text) body.append(el('p', '', text));
+    const { go, close } = ask(t('memory.project.clearTitle', { name }), body, 'common.delete', 'danger', async () => {
+      if (gone(at)) return;
+      const done = await act('delete', at, { expect: count, keepProject: true }, go);
+      close();
+      if (!done) return changed();   // the question no longer holds: show what is there now
+      toast(t('memory.project.cleared', { name, count: done.deleted }), 'ok');
+      await refresh({ again: true });
+    });
   }
   const dismiss = async node => { const at = viewAt; draw(null); await act('dismiss', at, {}, node); };
   const settle = (action, at) => async node => { if (await act(action, at, {}, node)) await refresh({ again: true }); };
@@ -106,24 +201,24 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
   }
 
   // The last used project first, nothing chosen beforehand; name and place together.
-  function choose(anchor, from, at) {
+  function choose(anchor, from, at, whole = false) {
     if (gone(at)) return;
     popover(anchor, close => {
       const box = el('div', 'wp-pop'), list = el('div', 'wp-fav-list');   // rows and scrolling as in the list of folders
       asked = () => { if (box.isConnected) close(); };
-      box.append(el('div', 'wp-fav-title', t('memory.folder.chooseTitle')), list);
+      box.append(el('div', 'wp-fav-title', t(whole ? 'memory.project.choose' : 'memory.folder.chooseTitle')), list);
       for (const project of from.projects) {
         const row = el('div', 'wp-fav-item'), pick = el('button', 'wp-fav-main'), words = el('span', 'wp-fav-text'), place = project.folders[0]?.path || '';
         pick.type = 'button';
         pick.title = place;
-        words.append(el('span', 'wp-fav-name', project.label), pathMiddleEllipsis(t('memory.folder.projectLine', { count: project.count, path: place }), 'wp-fav-path'));
+        words.append(el('span', 'wp-fav-name', project.label), pathMiddleEllipsis(tCount('memory.otherProjectCount', noteCount(project)) + (place && ' · ' + place), 'wp-fav-path'));
         pick.append(words);
-        pick.onclick = async () => { close(); await join(project, from, at); };
+        pick.onclick = async () => { close(); if (whole && from.project.folders.length > 1) await merge(project, at); else await join(project, from, at); };
         row.append(pick);
         list.append(row);
       }
       return box;
-    }, { placement: 'bottom-start' });
+    }, { placement: 'bottom-start', onOpen: node => node.querySelector('.wp-fav-main')?.focus() });
   }
   async function join(project, from, at) {
     if ((from.project.count || from.project.unread) && from.project.folders.length < 2) return merge(project, at);   // notes on both sides: show first what would move
@@ -149,7 +244,7 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
       body.append(row);
       choices.push({ pair, select });
     }
-    const foot = el('div'), go = el('button', 'primary', t('memory.folder.mergeDo'));
+    const foot = el('div', 'confirm-foot'), go = el('button', 'primary', t('memory.folder.mergeDo'));
     foot.append(go);
     const modal = buildModal({ title: t('memory.folder.mergeTitle', { name }), body, foot });
     asked = modal.close;
@@ -168,7 +263,7 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
     if (gone(at)) return;
     const fresh = await api('/api/memory/folder?' + new URLSearchParams(at)).catch(() => null);
     if (!fresh || !stillAt(at)) return;
-    const name = fresh.project.label, body = el('div'), foot = el('div');
+    const name = fresh.project.label, body = el('div'), foot = el('div', 'confirm-foot');
     if (fresh.noted) body.append(el('p', '', t('memory.folder.notedHere', { count: fresh.noted })));
     if (fresh.tied) body.append(el('p', '', t('memory.folder.tied', { name, count: fresh.tied })));
     if (fresh.sealed) body.append(el('p', '', t('memory.folder.sealed', { count: fresh.sealed })));

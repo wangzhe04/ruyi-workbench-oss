@@ -31,6 +31,7 @@ export function createSettingsUnsaved({ doc = globalThis.document, showTab }) {
   const mine = form => [...changed].filter(([node]) => node.isConnected && !node.closest('[hidden]') && node.closest(form.root));
   const unsaved = form => (form.unsaved ? form.unsaved() : mine(form).some(([node, was]) => valueOf(node) !== was));
   const tabOf = form => (mine(form)[0]?.[0] || doc.querySelector(form.root))?.closest('.settings-tab');
+  const hidden = form => !tabOf(form)?.classList.contains('active') || modal.classList.contains('look-overview');
   const nameOf = tab => tab.id.replace(/^stab-/, '');
 
   modal.addEventListener('focusin', event => {
@@ -42,8 +43,13 @@ export function createSettingsUnsaved({ doc = globalThis.document, showTab }) {
   modal.addEventListener('settings:clean', event => { for (const node of [...changed.keys()]) if (event.target.contains(node)) { changed.delete(node); entered.set(node, valueOf(node)); } });
 
   function goTo(form) {
-    const tab = tabOf(form), node = mine(form)[0]?.[0];
-    if (tab && !tab.classList.contains('active')) showTab(nameOf(tab));
+    const tab = tabOf(form), overview = modal.classList.contains('look-overview');
+    const node = mine(form)[0]?.[0] || (overview && doc.querySelector(form.root));
+    if (tab && (!tab.classList.contains('active') || overview)) showTab(nameOf(tab));
+    if (node && modal.querySelector('.look-settings')) {
+      for (let parent = node; parent; parent = parent.parentElement) if (parent.tagName === 'DETAILS') parent.open = true;
+      if (node.tabIndex < 0) node.tabIndex = -1;
+    }
     if (node) { node.scrollIntoView({ block: 'center' }); node.focus(); }
   }
   function discard(forms, close) {
@@ -67,7 +73,7 @@ export function createSettingsUnsaved({ doc = globalThis.document, showTab }) {
     const foot = el('div', 'row-actions'), choice = (label, cls, run) => { const node = el('button', cls, t(label)); node.type = 'button'; node.onclick = () => { asking = false; box.close(); void run(); }; foot.append(node); };
     choice('settings.unsaved.discard', '', () => discard(forms, close));
     // Saving here only where the form itself says whether it worked, and where its button does nothing but save.
-    if (forms.length === 1 && forms[0].save) choice('settings.unsaved.save', 'primary', async () => { if (await $(forms[0].save.slice(1)).onclick()) close(); });
+    if (forms.length === 1 && forms[0].save) choice('settings.unsaved.save', 'primary', async () => { if (await $(forms[0].save.slice(1)).onclick()) close(); else if (hidden(forms[0])) goTo(forms[0]); });
     else choice('settings.unsaved.back', 'primary', () => goTo(forms[0]));
     const box = buildModal({ title: t('settings.unsaved.title'), body: el('p', '', t('settings.unsaved.body', { where: tabs.join(' · ') })), foot, onCancel: () => { asking = false; goTo(forms[0]); } });
     return true;

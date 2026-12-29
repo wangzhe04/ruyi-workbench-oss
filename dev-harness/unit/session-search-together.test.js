@@ -10,12 +10,14 @@ const PIECE = /_fulltext-index-v1[\\/][^\\/]+[\\/][a-f0-9]{32}\.\d+\.json$/, MAN
 
 // Counts what is opened for reading, and can hold back a file until it is let go.
 async function watched(work) {
-  const real = fs.open, opened = [], held = [];
+  const real = { open: fs.open, readFile: fs.readFile }, opened = [], held = [];
   const watch = { count: wanted => opened.filter(file => wanted.test(file)).length, opened, clear: () => { opened.length = 0; },
     // Holds back the next file of this name. reached: somebody waits for it.
     hold(wanted) { const gate = { wanted, used: false }; gate.open = new Promise(resolve => { gate.release = resolve; }); gate.reached = new Promise(resolve => { gate.reach = resolve; }); held.push(gate); return gate; } };
-  fs.open = async function (file, ...rest) { const flags = rest[0]; if (!flags || flags === 'r') { opened.push(String(file)); const gate = held.find(one => !one.used && one.wanted.test(String(file))); if (gate) { gate.used = true; gate.reach(); await gate.open; } } return real.call(this, file, ...rest); };
-  try { return await work(watch); } finally { fs.open = real; for (const gate of held) gate.release(); }
+  const look = async file => { opened.push(String(file)); const gate = held.find(one => !one.used && one.wanted.test(String(file))); if (gate) { gate.used = true; gate.reach(); await gate.open; } };
+  fs.open = async function (file, ...rest) { if (!rest[0] || rest[0] === 'r') await look(file); return real.open.call(this, file, ...rest); };
+  fs.readFile = async function (file, ...rest) { await look(file); return real.readFile.call(this, file, ...rest); };
+  try { return await work(watch); } finally { Object.assign(fs, real); for (const gate of held) gate.release(); }
 }
 const say = (content, more = {}) => ({ id: 'm', role: 'user', turnSeq: 1, content, ...more });
 async function library(t, threads = 40) {
@@ -170,6 +172,23 @@ async function indexed(f) {
   for (let n = 0; n < 200; n++) { if ((await f.ui('zzzz')).coverage.pendingSessions === 0) { f.context.turnSettlers.set('Destination', settler); return; } await new Promise(resolve => setTimeout(resolve, 20)); }
   assert.fail('not indexed');
 }
+
+test('title and message hits together finish a preview without losing partial matches', async t => {
+  const { f, put } = await tools(t);
+  const q = 'copper kettle';
+  for (let i = 0; i < 10; i++) await put('Hit' + i, [i < 6 ? q : 'plain'], i < 6 ? {} : { title: q });
+  await put('Hint', ['copper']);
+  await indexed(f);
+  const preview = query => f.ui(query, null, ({ hooks }) => hooks.search(query, 20, { preview: true }));
+  const one = await preview(q), full = await f.ui(q);
+  assert.equal(one.coverage.complete, true);
+  assert.equal(one.results.length, 10);
+  assert.ok(!one.lexicalPreview);
+  assert.deepEqual(plain(one.results), plain(full.results));
+  assert.deepEqual(plain(one.some), plain(full.some));
+  assert.deepEqual(Array.from(one.some, row => row.id), ['Hint']);
+  assert.equal((await preview('copper cellar')).lexicalPreview, true);
+});
 
 test('a question and its words: one reading, and the same answer as when every word is searched alone', async t => {
   const { f, entry, put, hooks, search } = await tools(t); let state = 41; const below = n => (state = state * 48271 % 2147483647) % n;

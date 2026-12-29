@@ -64,6 +64,11 @@ async function up(port, path0='/health') { // 117q:预算 50×120ms=6s 小于本
     ok(by('bad_block').status==='failed' && by('blocked_child').status==='blocked', 'block policy prevents downstream execution');
     ok(by('bad_continue').status==='failed' && by('continued_child').status==='succeeded', 'continue policy unlocks downstream in degraded mode');
     ok(by('bad_retry').attempts===2 && by('retry_child').status==='succeeded', 'retry policy retries then applies continue fallback');
+    // What the team did not take is kept with the helper that brought it (02c judgeHelperSegment), so the thread says so, too.
+    const stored=((await get(WP,'/api/sessions/'+encodeURIComponent(sid),hdr))?.session?.messages||[]).flatMap(m=>m.role==='assistant'&&m.segments||[]).filter(row=>row.type==='subagent');const tries=id=>stored.filter(row=>row.agentKey===id);
+    const said=events.find(e=>e.type==='agent_workflow'&&e.state==='node_end'&&e.nodeId==='bad_block');
+    ok(said?.status==='failed'&&said.error===by('bad_block').error.slice(0,400)&&tries('bad_block').length===1&&tries('bad_block')[0].status==='error'&&tries('bad_block')[0].error===said.error&&tries('bad_block')[0].result,'the thread keeps that the work of a helper was not taken, and why: '+JSON.stringify(tries('bad_block')));
+    ok(tries('bad_retry').length===2&&tries('bad_retry')[1].status==='error'&&tries('bad_retry')[1].error&&!tries('bad_retry')[0].error&&tries('review')[0].status==='done'&&!tries('blocked_child').length,'it is said of the last try, and not of one that was taken: '+JSON.stringify([...tries('bad_retry'),...tries('review')].map(row=>[row.agentKey,row.status,row.error])));
     const cliProxy=await post(WP,'/api/agent-workflow/launch',{token,sessionId:sid,nodes:[{id:'claude_parent_worker',task:'VALID_CLI_PROXY',outputSchema:qualitySchema}]});
     ok(cliProxy.ok===true && cliProxy.results[0].structuredResult.verdict==='pass','Claude CLI loopback can launch the same persistent structured DAG through a configured provider');
     const control=await post(WP,'/api/agent-workflow/launch',{token,sessionId:sid,nodes:[
@@ -158,10 +163,9 @@ async function up(port, path0='/health') { // 117q:预算 50×120ms=6s 小于本
       {id:'source',task:'R4_MEMORY_SOURCE'},
       {id:'relation_gate',task:'R4_MEMORY_RELATIONS',role:'reviewer',dependsOn:['source']},
     ]});
-    const r4Relations=await get(WP,'/api/memory/relations?cwd='+encodeURIComponent(HOME)+'&scope=project&includePending=true',hdr);
-    const r4Pending=Array.isArray(r4Relations&&r4Relations.pending)?r4Relations.pending:[];
-    ok(r4.ok===true && r4.results.find(n=>n.id==='relation_gate').structuredResult.memoryRelations.length===1,'R4-S2 e2e: gate model emitted memoryRelations only after seeing both indexed ids');
-    ok(r4Pending.some(rel=>rel.from==='r4-live-a'&&rel.to==='r4-live-b'&&rel.type==='contradicts'&&rel.confirmed===false),'R4-S2 e2e: real workflow hook persisted the gate proposal as pending'+(r4Pending.length?'':' (response '+JSON.stringify(r4Relations)+')'));
+    const r4Notes=path.join(HOME,'memory','project'),r4Folders=fs.existsSync(r4Notes)?fs.readdirSync(r4Notes):[];
+    ok(r4.ok===true && r4.results.find(n=>n.id==='relation_gate').status==='succeeded' && r4.results.find(n=>n.id==='relation_gate').structuredResult.memoryRelations.length===1,'R4 e2e: a gate that still sends memoryRelations passes as before (it saw both indexed ids)');
+    ok(r4Folders.length>0 && r4Folders.every(d=>!fs.existsSync(path.join(r4Notes,d,'_relations.json'))),'3.5: nothing that a gate proposes is stored (project folders: '+r4Folders.length+')');
     const c2Gap=await post(WP,'/api/agent-workflow/launch',{token,sessionId:sid,nodes:[
       {id:'handled',task:'M2_HANDLED'},
       {id:'coverage',task:'MUST_NOT_CALL_MODEL',dependsOn:['handled'],gate:{mode:'coverage',inputSet:['a','b','c'],allowPartialCoverage:true}},

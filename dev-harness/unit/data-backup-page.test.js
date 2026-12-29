@@ -15,12 +15,53 @@ before(async () => {
   const i18n = await page.load('i18n.js');
   await i18n.setLocale('zh-CN');
   t = i18n.t;
+  const api = page.api;
+  page.api = () => ({ ok: true });
   panel = (await page.load('data-backup-settings.js')).mountDataBackupSettings();
   await page.wait(20);
+  assert.equal(node('dataBackupSettings').dataset.summary, 'look.settings.backupUnknown');
+  assert.equal(node('dataBackupMake').hidden, true);
+  await i18n.setLocale('en-US');
+  const retry = page.button(t('chat.retry'), node('dataBackupSettings'));
+  assert.equal(retry.hidden, false);
+  page.api = api; retry.click(); await page.wait(20);
+  assert.equal(retry.hidden, true);
+  assert.equal(node('dataBackupMake').hidden, false);
+  assert.equal(node('dataBackupNotice').textContent, '');
+  await i18n.setLocale('zh-CN');
 });
 after(async () => { job = null; await panel.refresh(); });   // a running job is asked for again and again
-const running = (id, files, more = {}) => ({ id, kind: 'backup', state: 'running', phase: 'copy', cancellable: true, progress: { files, totalFiles: 10 }, ...more });
+const running = (id, files, more = {}) => ({ id, kind: 'backup', state: 'running', phase: 'copying', cancellable: true, progress: { files, totalFiles: 10 }, ...more });
 const said = () => node('dataBackupProgress').textContent;
+
+test('the overview reports an unavailable backup and ignores a late reply after recovery', async () => {
+  const api = page.api, summary = () => node('dataBackupSettings').dataset.summary;
+  try {
+    page.api = () => { throw new Error('unavailable'); };
+    await panel.refresh();
+    assert.equal(summary(), 'look.settings.backupUnknown');
+    let release;
+    page.api = () => new Promise(resolve => { release = resolve; });
+    const slow = panel.refresh();
+    await page.wait();
+    page.api = api; job = running('fresh', 1);
+    await panel.refresh();
+    assert.equal(summary(), 'dataBackup.job.backup');
+    job = null; release(api()); await slow;
+    assert.equal(summary(), 'dataBackup.job.backup');
+  } finally { page.api = api; job = null; await panel.refresh(); }
+  assert.equal(summary(), 'look.settings.backup');
+});
+
+test('a job started in another window while checking old copies is already in the measured status', async () => {
+  const api = page.api;
+  try {
+    page.api = url => ({ ...api(), oldCopies: [{ path: 'D:\\old' }], job: url.includes('measure=1') ? running('other', 2) : null });
+    await panel.refresh();
+    assert.equal(node('dataBackupSettings').dataset.summary, 'dataBackup.job.backup');
+    assert.ok(node('dataBackupCancel').isConnected);
+  } finally { page.api = api; await panel.refresh(); }
+});
 
 test('Cancel keeps the focus while the job goes on, and the numbers go on too', async () => {
   job = running('job1', 1);

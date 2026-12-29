@@ -167,8 +167,8 @@ describe('[F5] 英文单复数', () => {
     assert.equal(i18n.tCount('storage.fileCount', 1), '1 file');
     assert.equal(i18n.tCount('storage.fileCount', 0), '0 files');
     assert.equal(i18n.tCount('storage.fileCount', 12), '12 files');
-    assert.equal(i18n.tCount('chat.rewindConfirm', 1, { turns: 1 }), 'Go back before this message? The 1 turn after will be deleted.');
-    assert.equal(i18n.tCount('chat.rewindConfirm', 3, { turns: 3 }), 'Go back before this message? The 3 turns after will be deleted.');
+    assert.equal(i18n.tCount('chat.rewindConfirm', 1, { turns: 1 }), 'Delete 1 turn, including the messages below?');
+    assert.equal(i18n.tCount('chat.rewindConfirm', 3, { turns: 3 }), 'Delete 3 turns starting with the messages below?');
     assert.equal(i18n.tCount('session.bulkCleanup.action', 1), 'Clean up 1 thread');
     assert.equal(i18n.tCount('session.bulkCleanup.action', 5), 'Clean up 5 threads');
     assert.equal(i18n.tCount('changes.roundCount', 1), '1 item');
@@ -260,7 +260,25 @@ describe('[F7] MCP 兼容性框的本地化键', () => {
       }
     }
     assert.ok(!CJK.test(en['settings.mcp.desktopControl.label']));
-    assert.equal(zh['settings.mcp.desktopControl.label'], '桌面控制 (ai-computer-control)');
+    assert.equal(zh['settings.mcp.desktopControl.label'], '桌面控制');
+    assert.equal(en['settings.mcp.desktopControl.label'], 'Ruyi Computer Control');
+  });
+  it('桌面控制的名称、安装提示与可执行文件名在两个语言包里一致', () => {
+    for (const key of ['settings.integrations.desktopTitle', 'health.item.desktop-control.label', 'skills.builtin.windowsControl.name', 'capability.desktopControl']) {
+      assert.equal(zh[key], '桌面控制（Ruyi Computer Control）');
+      assert.equal(en[key], 'Ruyi Computer Control');
+    }
+    for (const key of ['settings.componentEntry.missing.one', 'settings.componentEntry.missing.other']) {
+      assert.match(zh[key], /桌面控制（Ruyi Computer Control）/);
+      assert.match(en[key], /Ruyi Computer Control/);
+    }
+    for (const locale of [zh, en]) {
+      assert.match(locale['settings.commandOverridePlaceholder'], /ai-computer-control\.exe/);
+      for (const key of ['audit.desktopUnavailable', 'changes.emptyHint', 'settings.enableDesktopMcp', 'settings.mcp.guardDesktop', 'skills.requirements.desktopControl', 'mcp.notFound']) {
+        assert.match(locale[key], locale === zh ? /桌面控制/ : /Ruyi Computer Control/);
+        assert.doesNotMatch(locale[key], /ai-computer-control|\bACC\b/);
+      }
+    }
   });
 });
 

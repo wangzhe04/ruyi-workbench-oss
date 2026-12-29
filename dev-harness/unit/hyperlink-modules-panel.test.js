@@ -21,7 +21,8 @@ function closure(start) {
 const own = set => [...set].map(f => path.posix.basename(f)).filter(f => /^(hyperlink|motion-stage)/.test(f)).sort();
 // Shared by every module. Nothing here may know a motion.
 const core = ['hyperlink-alignment.js', 'hyperlink-anchor-model.js', 'hyperlink-anchors.js', 'hyperlink-cards.js', 'hyperlink-controls.js', 'hyperlink-core.js', 'hyperlink-files.js',
-  'hyperlink-findings.js', 'hyperlink-home.js', 'hyperlink-open.js', 'hyperlink-orchestration.js', 'hyperlink-project.js', 'hyperlink-timeline.js', 'hyperlink-transfer.js'];
+  'hyperlink-findings.js', 'hyperlink-home.js', 'hyperlink-making.js', 'hyperlink-open.js', 'hyperlink-orchestration.js', 'hyperlink-pictures.js', 'hyperlink-project.js', 'hyperlink-rename.js',
+  'hyperlink-timeline.js', 'hyperlink-transfer.js'];
 
 test('the home page loads the opener only, no panel and no 3D player', () => {
   assert.deepEqual(own(closure('app.js')), ['hyperlink-open.js']);
@@ -40,7 +41,7 @@ test('the core imports no module panel, and each rich part is fetched on demand'
   const panel = own(closure('js/hyperlink-motion.js'));
   assert.ok(panel.includes('hyperlink-look.js') && !panel.includes('motion-stage.js') && !panel.includes('motion-stage-gl.js'));
   assert.ok(!panel.includes('hyperlink-brief.js') && !panel.includes('hyperlink-timeline.js'));
-  assert.deepEqual(own(closure('js/motion-stage-worker.js')), ['motion-stage-body.js', 'motion-stage-math.js', 'motion-stage-worker.js']);
+  assert.deepEqual(own(closure('js/motion-stage-worker.js')), ['motion-stage-body.js', 'motion-stage-math.js', 'motion-stage-proportions.js', 'motion-stage-worker.js']);
   // Every file is still reachable from the opener, so nothing is dead.
   const all = readdirSync(js).filter(f => /^(hyperlink|motion-stage)/.test(f)), reached = new Set(), queue = ['js/hyperlink-open.js', 'js/chat-render-primitives.js'];
   while (queue.length) {

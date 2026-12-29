@@ -37,7 +37,10 @@ async function main() {
     // enter a file barrier or simulate an external edit.
     if (!r.stream && !r.tools.length) return textFrames('ok');
     const task = r.messages.filter(m => m.role === 'user').map(m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).join('\n');
-    const results = r.messages.filter(m => m.role === 'tool');
+    const notice = '同组节点的文件变更';
+    const results = r.messages.filter(m => m.role === 'tool').map(m => ({ ...m,
+      content: m.content.split(/\n\n(?:同组节点的文件变更|同会话代理的文件变更|Files that other conversations)/)[0] }));
+    const allText = r.messages.map(m => m.content).join('\n');
     // A parent follow-up can contain both children’s task names in a notice.
     const across = task.match(/ACROSS-RUNS-(WRITER|PEER|PARENT)/)?.[1];
     if (across === 'WRITER') {
@@ -54,7 +57,7 @@ async function main() {
         await until('first run wrote', () => shared.written);
         return toolCallFrames('file_write',{path:'across.txt',content:'stale peer'},'write_peer');
       }
-      shared.childConflict = JSON.parse(results.at(-1).content).code === 'workspace_file_changed' && task.includes('across.txt');
+      shared.childConflict = JSON.parse(results.at(-1).content).code === 'workspace_file_changed' && allText.includes(notice) && allText.includes('across.txt');
       return textFrames('done');
     }
     if (across === 'PARENT') {
@@ -70,7 +73,7 @@ async function main() {
         await until('peer version check', () => shared.childConflict);
         return toolCallFrames('file_write',{path:'across.txt',content:'stale parent'},'write_parent');
       }
-      shared.parentConflict = JSON.parse(results.at(-1).content).code === 'workspace_file_changed' && task.includes('同会话代理的文件变更') && task.includes('across.txt');
+      shared.parentConflict = JSON.parse(results.at(-1).content).code === 'workspace_file_changed' && allText.includes('同会话代理的文件变更') && allText.includes('across.txt');
       return textFrames('done');
     }
     const thread = ['THREAD-ONE','THREAD-TWO','THREAD-ALONE','UNDO-FIRST','UNDO-SECOND','UNDO-LEGACY','UNDO-CHAIN'].find(tag => task.includes(tag));
@@ -98,14 +101,14 @@ async function main() {
     }
     const node = ['TIER-DONE','TIER-NOTHING','LEFT-NODE','RIGHT-NODE','PATCH-LEFT','PATCH-RIGHT','OVERLAP-LEFT','OVERLAP-RIGHT','SEPARATE-RUN','PRIVATE-WRITER','PRIVATE-READER','DELETE-WRITER','DELETE-READER','DENIED-LEFT','DENIED-RIGHT'].find(n => task.includes(n));
     if (!node) return textFrames('ok');
-    const replies = r.messages.filter(m => m.role === 'tool');
-    const notice = '同组节点的文件变更';
-    const updates = r.messages.filter(m => m.role === 'user' && String(m.content).includes(notice));
+    const replies = results;
+    const updates = r.messages.filter(m => ['user','tool'].includes(m.role) && String(m.content).includes(notice));
     const notices = updates.map(m => {
       const offset = m.content.indexOf(notice);
-      assert.ok(m.content.slice(0,offset).includes(node),'peer path notice stays attached to the assigned task');
+      assert.ok(m.role === 'tool' || m.content.slice(0,offset).includes(node),'peer path notice follows a result or the assigned task');
       return m.content.slice(offset);
     });
+    assert.ok(notices.join('').split('shared.txt').length <= 2, 'only one copy per request');
     received.set(node, [...(received.get(node) || []), ...notices]);
     if (node === 'SEPARATE-RUN' || node === 'PRIVATE-READER') return textFrames('done');
     const call = (tool, args) => toolCallFrames(tool,args,node + '-' + replies.length);
@@ -222,7 +225,7 @@ async function main() {
       const origin = 'http://127.0.0.1:' + port;
       const response = await fetch(origin + '/api/sessions/' + sid, {
         method: 'PATCH', headers: { 'content-type': 'application/json', 'x-wcw-token': runtime.token, origin },
-        body: JSON.stringify({ permissionMode }),
+        body: JSON.stringify({ permissionMode, confirm: true }),
       });
       const value = await response.json();
       assert.equal(value.ok, true, JSON.stringify(value));
@@ -257,8 +260,8 @@ async function main() {
     t.ok(notes.some(s => s.includes('shared.txt') && s.includes('"node":"left"')) &&
       notes.every(s => !s.includes(project) && !s.includes('private-file-content-marker')),
       'recipient model sees the confirmed peer operation and relative path, with no file body or absolute workspace');
-    t.ok(notes.filter(s => s.includes('shared.txt')).length === 1,
-      'the received update appears in one provider request, then expires from the following tool-loop history');
+    t.ok(notes.filter(s => s.includes('shared.txt')).length >= 3,
+      'the peer update stays through the read and the edit');
     await run([{id:'patch-left',task:'PATCH-LEFT',toolTier:'edit'},
       {id:'patch-right',task:'PATCH-RIGHT',toolTier:'edit'}]);
     t.ok(reports.filter(r=>r.node.startsWith('PATCH-') && r.result.ok).length===2 &&

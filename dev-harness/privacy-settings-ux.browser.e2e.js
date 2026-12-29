@@ -88,7 +88,7 @@ const PROBE = `window.__privacyFooter = () => {
         visible: document.getElementById('privacyTrial').innerText + '\\n' + document.getElementById('privacySavebar').innerText, dirty: document.getElementById('privacyPending').dataset.dirty }; })()`);
     const emailMask = fill(zh['privacy.masked'], { category: zh['privacy.category.EMAIL'] });
     ok(!!draft && draft.status.includes('尚未保存') && draft.dirty === 'true', 'T2 testing a changed draft still says the rules are not saved yet ' + JSON.stringify(draft && draft.status));
-    ok(!!draft && draft.masks.includes(emailMask) && draft.output.includes(emailMask) && !draft.output.includes('[[RUYI_PVT') && !draft.output.includes(SAMPLE_EMAIL) && draft.output.includes('public note stays visible.'),
+    ok(!!draft && draft.masks.includes(emailMask) && draft.output.includes(emailMask) && !draft.output.includes('[[RUYI_PVT') && !draft.output.includes(SAMPLE_EMAIL) && draft.output.includes(zh['privacy.sampleText.personal'].split('\n').at(-1)),
       `T3 the protected sample shows ${emailMask} instead of the internal placeholder or the original value ` + JSON.stringify(draft && draft.output));
     ok(!!draft && draft.hits.some(text => text.startsWith(zh['privacy.category.EMAIL'] + '：')) && draft.hits.every(text => !CATEGORY_CODES.test(text) && !/\d+–\d+/.test(text)),
       'T4 hits are counted per readable category without offsets or category codes ' + JSON.stringify(draft && draft.hits));

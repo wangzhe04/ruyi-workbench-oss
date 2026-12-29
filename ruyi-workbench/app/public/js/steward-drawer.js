@@ -5,7 +5,9 @@ import { getLocale } from './i18n.js';
 import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, validExecutionSnapshot, validExecutionObservation } from './run-health.js';
 // 失败常常是 409 的结构化信封，直接 String() 会把整个 JSON 打进抽屉那行小字，所以要 apiErrorInfo。
 import { apiErrorInfo } from './net.js';
+import { isNextLook } from './look.js';
 import { namedQuestion } from './direct-question.js';
+import { roundsHeld } from './thread-opening.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
 import { motionTitle } from './motion-card.js';
@@ -565,12 +567,74 @@ function appendAskMeta(meta, { ask, view, request }, { t, el, threadToolLabel, t
     else meta.firstElementChild.textContent = reasons;
   }
   if (request?.ownFolder !== true && !view?.harmless) {   // 只写组件自己的文件夹时没有要撤销的改动
+    const warning = !view?.title && view?.warning, kept = ask.revertible === true && !warning;
     const badge = el('li', 'steward-drawer-ask-meta-line',
-      t(ask.revertible === true ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
-    badge.dataset.revertible = ask.revertible === true ? '1' : '0';
-    if (view?.warning) badge.textContent += ' ' + view.warning;
+      warning || t(kept ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
+    badge.dataset.revertible = kept ? '1' : '0';
+    if (view?.title && view.warning) badge.textContent += ' ' + view.warning;
     meta.appendChild(badge);
   } else if (view?.warning) meta.appendChild(el('li', 'steward-drawer-ask-meta-line', view.warning));
+}
+
+const transcriptStamps = new WeakMap();
+async function readDrawerSession(api, id, current, displayTitle) {
+  const known = transcriptStamps.get(current);
+  // A server that ignores the stamp still sends the whole transcript.
+  const path = `/api/sessions/${encodeURIComponent(id)}?view=transcript`;
+  const answer = known ? await api(path + '&transcriptStamp=' + encodeURIComponent(known))
+    : await (typeof api.conditional === 'function' ? api.conditional : api)(path);
+  if (answer?.ok !== true || answer.session?.id !== id
+    || (Object.hasOwn(answer, 'execution') && !validExecutionSnapshot(answer.execution))
+    || (Object.hasOwn(answer, 'executionObservation') && !validExecutionObservation(answer.executionObservation))) return null;
+  if (known && answer.view === 'live' && answer.resumable?.live) return { ...answer, session: current, displayTitle };
+  if (!Array.isArray(answer.session.messages)) return null;
+  if (answer.transcriptStamp) transcriptStamps.set(answer.session, answer.transcriptStamp);
+  return answer;
+}
+
+// 「接下来」那几行：定时任务里下次触发最近的两条，每行印「名字 · 相对时间」（判据与读口在 js/rail-pocket.js 一处）。
+function renderUpNext(tasks, t) {
+  const section = byId('stewardUpNext');
+  const list = byId('stewardUpNextList');
+  if (!section || !list) return 0;
+  const rows = upcomingSchedules(tasks, UP_NEXT_LIMIT, Date.now());
+  clear(list);
+  section.hidden = rows.length === 0;
+  if (!rows.length) return 0;
+  const document_ = doc();
+  const lang = (document_ && document_.documentElement && document_.documentElement.lang) || '';
+  for (const task of rows) {
+    const item = el('li', 'steward-upnext-row');
+    const glyph = icon('originSchedule', 13);
+    if (glyph) item.appendChild(glyph);
+    const when = scheduleWhenLabel(task.nextRunAt, lang);
+    item.appendChild(el('span', 'steward-upnext-text',
+      when ? t('stewardShell.drawer.upNextRow', { name: task.name, when }) : task.name));
+    list.appendChild(item);
+  }
+  return rows.length;
+}
+
+// The new look (3.5). The drawer lies over the stage, unless it is docked beside it: what is covered takes no keys.
+function coverStage(drawer, stage, docked) {
+  if (!drawer || !stage || !(isNextLook() || stage.hasAttribute('data-covered'))) return;
+  const covered = isNextLook() && !docked && !drawer.hidden;
+  stage.toggleAttribute('data-covered', covered); stage.inert = covered;
+}
+// Where the keyboard goes back to when the drawer shuts. Choosing a thread closes the task list and hides its row: then it is the button of the list.
+function openerOf(drawer, tasks, active, before) {
+  if (!isNextLook() || drawer.contains(active)) return before;
+  return tasks?.getAttribute('aria-expanded') === 'true' ? tasks : active?.closest('.look-return button, .look-return-more button, .steward-board-thread-title, #appSideToggleBtn');
+}
+// true: this Escape is not for the drawer as a whole. It belongs to something above it, or folds what is open in it.
+function escapeStays(event, drawer, page) {
+  if (!isNextLook()) return false;
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !drawer.checkVisibility({ visibilityProperty: true })) return true;
+  if (page.querySelector('.steward-shield-menu:not([hidden]), .steward-chip-menu:not([hidden]), .steward-target-picker:not([hidden])')) return true;
+  event.preventDefault();
+  const more = drawer.querySelector('.look-show-thread[aria-expanded="true"]');
+  if (!more) return false;
+  event.stopPropagation(); more.click(); more.focus(); return true;
 }
 
 export function createStewardDrawer({
@@ -581,9 +645,9 @@ export function createStewardDrawer({
   applyShellMode = null,
   openSession = async () => {},
 } = {}) {
-  let sessionId = '';
+  let sessionId = '', opener = null;
   let pendingAskFocus = '', titleFocusFor = '';
-  let session = null;             // GET /api/sessions/:id 的 session
+  let session = null, drawnTalk = null;   // GET /api/sessions/:id 的 session；画上屏的是哪一份（左栏据此说「看过了」，rail-rows.js）
   let sessionExecution;           // undefined = unknown, null = explicitly observed idle, object = execution owner.
   let sessionExecutionObservation;
   let drawerReadGeneration = 0, threadReadSeq = 0, missionReadSeq = 0;
@@ -636,7 +700,7 @@ export function createStewardDrawer({
   const chips = createQuickSwitchChips({
     api, t, state,
     // chip 改完立即回填：PATCH 的响应已经把新 session 交回来了，这里只需把抽屉其它面刷新一遍。
-    onChanged: next => { session = next || session; renderAll(); },
+    onChanged: next => { if (next?.id === sessionId) { threadReadSeq++; session = next; renderAll(); } },
   }), modelLine = createModelLine({ host: () => byId('stewardDrawerModelLine'), t, session: () => session, config: () => state?.config, choose: () => chips.open('model'), connect: () => openServices(), hasModels: () => chatProviders(state?.config).length > 0 });
 
   function stashDrafts(forId) {
@@ -682,8 +746,11 @@ export function createStewardDrawer({
   }
 
   function isLive() {
-    if (resumable && resumable.live === true) return true;
-    return Boolean(missionRow) && threadStateOf(missionRow) === 'running';
+    // The board may still show the turn that the latest transcript just finished.
+    if (resumable?.live === true) return true;
+    // Between two turns of a task that goes on until it is done no turn is alive, and still the thread is at work.
+    const goesOn = missionRow?.mission?.autoMode === 'until-done';
+    return (!resumable || goesOn) && Boolean(missionRow) && threadStateOf(missionRow) === 'running';
   }
 
   // 工具名 → 人话（表外落到「一个工具」）。表住模块顶层，本函数只做查表。
@@ -695,26 +762,21 @@ export function createStewardDrawer({
   }
 
   // ── 取数 ────────────────────────────────────────────────────────────────────
-  async function loadThreadSlice() {
+  async function loadThreadSlice(poll = false) {
     if (!sessionId) return;
     const id = sessionId, generation = drawerReadGeneration, seq = ++threadReadSeq;
     const [sessionRes, interventionsRes] = await Promise.all([
-      // 条件 GET(perf):抽屉每 5 s(活)/15 s(闲)/30 s(推送连着)+ 每条 thread.state 推送来一发,服务端每次装载整份会话。
-      // 带 If-None-Match 走:没变就 304,回上一次那份(带 notModified:true),下面的赋值照旧、只是不再付整份传输与解析。
-      (typeof api.conditional === 'function' ? api.conditional : api)(`/api/sessions/${encodeURIComponent(id)}?view=transcript`).catch(() => null),   // 155 F17：同一份会话，只少发给模型的那份历史（本栏从不读它）
+      readDrawerSession(api, id, poll && resumable?.live ? session : null, displayTitle).catch(() => null),
       // hunt2-steward ⑨:只要这一条线程的待决(服务端按 sessionId 筛)—— 全局前 100 条里不一定有它。
       api('/api/interventions?limit=100&sessionId=' + encodeURIComponent(id)).catch(() => null),
     ]);
     if (id !== sessionId || generation !== drawerReadGeneration || seq !== threadReadSeq) return;
-    if (sessionRes?.ok === true && sessionRes.session?.id === id && Array.isArray(sessionRes.session.messages)
-      && (!Object.hasOwn(sessionRes, 'execution') || validExecutionSnapshot(sessionRes.execution))
-      && (!Object.hasOwn(sessionRes, 'executionObservation') || validExecutionObservation(sessionRes.executionObservation))) {
+    if (sessionRes?.ok === true && (sessionRes.view !== 'live' || sessionRes.session === session)) {
       session = sessionRes.session; composer.seen(id, sessionRes);
-      sessionExecution = Object.hasOwn(sessionRes, 'execution') ? sessionRes.execution : undefined;
-      sessionExecutionObservation = Object.hasOwn(sessionRes, 'executionObservation') ? sessionRes.executionObservation : undefined;
+      ({ execution: sessionExecution, executionObservation: sessionExecutionObservation } = sessionRes);
+      displayTitle = String(sessionRes.displayTitle || '');
       drawerReadQuality.session = { state: 'ok', lastSuccessAt: Date.now() };
       resumable = sessionRes.resumable || null;
-      displayTitle = String(sessionRes.displayTitle || '');
       // 117l D4：只在【真有活回合】时下发，所以「键不在」本身就是「回合结束了」的信号 ——
       // 抽屉据此把「它正在说」换回「它刚说」。不落盘、不进任何投影。
       liveTail = withHeard((sessionRes.liveTail && typeof sessionRes.liveTail === 'object') ? sessionRes.liveTail : null); tail?.look(id, resumable?.live === true && sessionExecution !== null);
@@ -1270,8 +1332,7 @@ export function createStewardDrawer({
     const lines = view ? [view.text, view.brief, view.folder].filter(Boolean) : ask.texts;
     for (const text of lines) list.appendChild(el('li', 'steward-drawer-ask-line', text));
     // permission 多两行：「这一步要动：⟨工具人话⟩（⟨档⟩）」＋ 一枚能不能撤回的徽章。
-    // 徽章只说【真的知道】的事：revertible 为真才说「可以撤回」，否则如实说「无法自动撤销」——
-    // 两句都由服务端那一位落盘的事实决定（07 的 toolIsRevertible），不许编第三种说法。
+    // 文件或外发警告优先于撤销徽章，动作任务的提示则附在徽章后面。
     if (meta && kind === 'permission') {
       appendAskMeta(meta, { ask, view, request }, { t, el, threadToolLabel, tierKeys: ASK_TIER_KEYS });
     }
@@ -1280,7 +1341,7 @@ export function createStewardDrawer({
     // 以为要打完字才算数（真机上那两枚「允许／拒绝」就是这么被当成背景的）。
     if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool' || kind === 'question' && !questionTakesWords(pendingForThread);
     // 换了一条要你决定的事，或同一条的说法变了：那一小会儿按了不算（prompt-press.js）。
-    const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete)].join('|');
+    const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete), isNextLook()].join('|');
     if (signature !== askSignature && (kind === 'permission' || askSignature)) press.changed();
     askSignature = signature;
     // 按钮没变就不重摆：重摆一次，正按着的那一下和键盘焦点就落空了。
@@ -1289,7 +1350,7 @@ export function createStewardDrawer({
     askPainted = key; clear(options);
     for (const reply of replies) {
       // 屏上没写全就不给「允许」：换成「看详情」，打开工作台那一个弹窗。
-      if (reply.kind === 'permission' && reply.behavior === 'allow' && !(view && view.complete)) {
+      if (reply.kind === 'permission' && reply.behavior === 'allow' && (isNextLook() || !view?.complete)) {
         const details = Object.assign(el('button', 'steward-drawer-reply', t('promptQueue.row.details')), { type: 'button' });
         details.dataset.replyKind = 'details';
         const raw = request && { type: 'permission', sessionId, title: request.title, requestedAt: Date.parse(request.requestedAt) || 0, deadlineAt: Number(request.deadlineAt) || 0, payload: { ...request, requestId: reply.interventionId } };
@@ -1357,13 +1418,14 @@ export function createStewardDrawer({
   // 读屏也先念出问的是什么。3.2 起不再直接落在「允许」上：焦点由重画交付，时刻不是用户挑的（开机约 6 秒后那一拍就会），
   // 一下冲着别处去的回车就批了。
   // 不加任何计时器（本件契约是抽屉零 setTimeout）：renderAll 已经把卡片画完了才轮到这里。
+  // seat: the new look (3.5) draws what it asks in a piece of its own (ask-seats.js).
   function focusAsk() {
-    const section = byId('stewardDrawerAsk');
+    const seat = doc()?.querySelector?.('.look-asked[data-at="side"]'), section = seat || byId('stewardDrawerAsk');
     if (!section || section.hidden) return false;
     try { if (typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'nearest' }); }
     catch { /* 老浏览器不支持 options 形参，滚不动不影响下面的聚焦 */ }
-    const input = byId('stewardDrawerAskInput');
-    const answer = byId('stewardDrawerAskAnswer');
+    const input = seat ? seat.querySelector('[data-focus="own"]') : byId('stewardDrawerAskInput');
+    const answer = seat ? null : byId('stewardDrawerAskAnswer');
     const target = (input && !(answer && answer.hidden)) ? input : section;
     if (target === section) section.tabIndex = -1;
     if (typeof target.focus !== 'function') return false;
@@ -1719,7 +1781,7 @@ export function createStewardDrawer({
     renderActivity();
     renderAcceptance();
     renderFoot(sections);   // W4b：「停止」的显隐要读它算好的 queued，不在 renderFoot 里再判一遍排队
-    pages.sync(); memory.sync();
+    pages.sync(); memory.sync(); drawnTalk = session && { turnSeq: roundsHeld(session, resumable) };
     if (held) keepPlace(held);
   }
 
@@ -1859,7 +1921,7 @@ export function createStewardDrawer({
       const left = files.filter((file, at) => files.findIndex(other => other.toLowerCase() === file.toLowerCase()) === at);
       const names = left.filter(Boolean).map(file => file.split(/[\\/]/).pop());
       const which = names.length ? t('stewardShell.drawer.rewindLeftFiles', { names: names.slice(0, 5).join(t('common.listSeparator')) + (names.length > 5 ? '…' : '') }) : '';
-      note(left.length ? t('stewardShell.drawer.rewindDonePartly', { count: left.length }) + which : t('stewardShell.drawer.rewindDone')); toastKeptCopies(rewound.filesReverted);
+      note(left.length ? t('stewardShell.drawer.rewindDonePartly', { count: left.length }) + which : t('stewardShell.drawer.rewindDone')); toastKeptCopies(rewound.filesReverted, rewound.filesFailed);
     } catch (error) { failNote(error); return; }
     await refreshOnce();
   }
@@ -1948,9 +2010,12 @@ export function createStewardDrawer({
 
   // ── 刷新与轮询 ──────────────────────────────────────────────────────────────
   async function refreshOnce() {
+    const id = sessionId, generation = drawerReadGeneration;
     lastPollAt = Date.now();   // 这一趟在飞的时候别让轮询那一拍再来一趟（同一份切片拉两遍）
     await loadThreadSlice();
+    if (id !== sessionId || generation !== drawerReadGeneration) return;
     await loadMissionSlice();
+    if (id !== sessionId || generation !== drawerReadGeneration) return;
     renderAll();
     // 117s-B（用户第九轮走查④「给已收工的线程重新递话，『它刚说』更新不够及时」）：修前这里【只有】
     // 开头那一行 `lastPollAt = Date.now()` —— 一次强刷把【下一拍】又推后整整一个节拍。而强刷发生的
@@ -1975,12 +2040,13 @@ export function createStewardDrawer({
   // 该看见的东西由 thread.* 推送当场落地（见 bindEventStream）；断开时立刻回到上面那两档。
   let lastPollAt = 0;
   async function pollSlice() {
-    const now = Date.now();
+    const now = Date.now(), id = sessionId, generation = drawerReadGeneration;
     const wasLive = isLive();
     const due = streamConnected ? STEWARD_POLL_MS_CONNECTED : (wasLive ? STEWARD_DRAWER_POLL_MS_MIN : pollIntervalMs());
     if (now - lastPollAt < due - POLL_DUE_SLACK_MS) return;
     lastPollAt = now;
-    await loadThreadSlice();
+    await loadThreadSlice(true);
+    if (id !== sessionId || generation !== drawerReadGeneration) return;
     // 回合刚结束（live 真 -> 假）：当拍把事项行与快照一并重拉，不等下一次写动作 —— 五态、验收进度、
     // 「已收工」这三样只有事项面知道，而「跑完了」恰恰是用户最想立刻看见的那一刻。
     // 117s-B（用户第九轮走查①④）：把【假 -> 真】那一边补上，与上面那句对称 —— 管家把一条已收工的
@@ -1990,7 +2056,7 @@ export function createStewardDrawer({
     // 就重拉，没变就一个请求都不多发。
     const nowLive = isLive();
     if (wasLive !== nowLive) await loadMissionSlice();
-    renderAll();
+    if (id === sessionId && generation === drawerReadGeneration) renderAll();
   }
 
   function pollIntervalMs() {
@@ -2105,10 +2171,10 @@ export function createStewardDrawer({
   // 修前这里还判一次宽度：那是浮层时代留下的，docked 本来就只在宽屏成立（syncNow 的 wideEnough
   // 是唯一那道宽度门），再判一次是第二处判据。
   function applyModal() {
-    const drawer = byId('stewardDrawer');
-    if (!drawer) return;
+    const drawer = byId('stewardDrawer'); coverStage(drawer, byId('stewardStage'), mountMode === 'docked');
+    if (!drawer || drawer.hidden) return;
     if (mountMode === 'docked') drawer.removeAttribute('aria-modal');
-    else drawer.setAttribute('aria-modal', 'true');
+    else drawer.setAttribute('aria-modal', 'true'); if (isNextLook()) drawer.removeAttribute('aria-modal');   // there it leaves the list or the top line in use beside it
   }
 
   // 117h：换挂法 = 把【同一个】 #stewardDrawer 节点搬到另一个父节点下，并打上 data-mount 供样式层
@@ -2184,7 +2250,7 @@ export function createStewardDrawer({
     const wantFocus = opts && opts.focus === true ? true : (opts && opts.focus === false ? false : !userIsTyping() && !focusInOtherDialog());
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
-    if (!drawer) return;
+    if (!drawer) return; opener = openerOf(drawer, byId('railOpenBtn'), doc().activeElement, opener);
     pendingAskFocus = ''; quoteShownAt = 0;
     const sameOpen = sessionId === id && !loading && Boolean(session);
     const keep = sameOpen ? captureFrame()
@@ -2243,8 +2309,8 @@ export function createStewardDrawer({
   function closeDrawer({ focusComposer = false } = {}) {
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
-    const wasOpen = isOpen();
-    if (drawer) { drawer.hidden = true; drawer.removeAttribute('aria-modal'); delete drawer.dataset.sessionId; }
+    const wasOpen = isOpen(), back = opener; opener = null;
+    if (drawer) { drawer.hidden = true; drawer.removeAttribute('aria-modal'); delete drawer.dataset.sessionId; if (isNextLook()) applyModal(); }
     if (shell) delete shell.dataset.drawer;
     chips.closeMenu();
     for (const media of drawer?.querySelectorAll?.('video, audio') || []) media.pause();   // 收起来的一栏不该还在出声
@@ -2258,7 +2324,7 @@ export function createStewardDrawer({
     // 117h：docked 那一份被关掉 = 用户「关掉」了「现在这一件」（Esc 与 × 也算），本机偏好由
     // steward-board.js 记；抽屉自己不认识 localStorage。
     if (wasOpen) { try { onClosed(mountMode); } catch { /* 宿主收摊失败不该把抽屉留在半开 */ } }
-    if (!focusComposer) return;
+    if (wasOpen && back?.isConnected && back.getClientRects().length && isNextLook() && isStewardMode()) return void back.focus({ preventScroll: true }); else if (!focusComposer) return;
     const input = byId('stewardComposerInput');
     if (input && typeof input.focus === 'function') input.focus();
   }
@@ -2351,7 +2417,7 @@ export function createStewardDrawer({
       document_.addEventListener('keydown', event => {
         // 第三波 M3：弹窗（快捷键／权限／设置…）叠在抽屉上时，这一下 Esc 是给弹窗的 —— 先前无条件收抽屉并 stopPropagation，
         // window 上关弹窗的那一处收不到，焦点还被抢回弹窗背后的输入框；要按第二下才关得掉弹窗。
-        if (event.key === 'Escape' && isOpen()) { if (inRailField(event.target) || document_.querySelector('.modal-backdrop:not(.hidden)')) return; event.stopPropagation(); closeDrawer({ focusComposer: true }); }
+        if (event.key === 'Escape' && isOpen()) { if (inRailField(event.target) || document_.querySelector('.modal-backdrop:not(.hidden)') || escapeStays(event, byId('stewardDrawer'), document_)) return; event.stopPropagation(); closeDrawer({ focusComposer: true }); }
       });
       document_.addEventListener('visibilitychange', syncPolling);
     }
@@ -2383,33 +2449,12 @@ export function createStewardDrawer({
   //   · 判据与读口都在 js/rail-pocket.js 一处（口袋的计数与这两行同源）。
   //   · **不加计时器**：随焦点栏的 refreshOnce 一起刷（动作刷新），并在绑定时刷第一次。
   //   · 相对时间走 Intl.RelativeTimeFormat（scheduleWhenLabel），零新增时间文案键。
-  function renderUpNext(tasks) {
-    const section = byId('stewardUpNext');
-    const list = byId('stewardUpNextList');
-    if (!section || !list) return 0;
-    const rows = upcomingSchedules(tasks, UP_NEXT_LIMIT, Date.now());
-    clear(list);
-    section.hidden = rows.length === 0;
-    if (!rows.length) return 0;
-    const document_ = doc();
-    const lang = (document_ && document_.documentElement && document_.documentElement.lang) || '';
-    for (const task of rows) {
-      const item = el('li', 'steward-upnext-row');
-      const glyph = icon('originSchedule', 13);
-      if (glyph) item.appendChild(glyph);
-      const when = scheduleWhenLabel(task.nextRunAt, lang);
-      item.appendChild(el('span', 'steward-upnext-text',
-        when ? t('stewardShell.drawer.upNextRow', { name: task.name, when }) : task.name));
-      list.appendChild(item);
-    }
-    return rows.length;
-  }
   // 串行合并：上一发还没回来就不再开第二发（焦点栏一拍里可能被推送连着推好几次）。
   let upNextInflight = null;
   function refreshUpNext() {
     if (upNextInflight) return upNextInflight;
     upNextInflight = readScheduleTasks(api, state && state.config)
-      .then(tasks => renderUpNext(tasks))
+      .then(tasks => renderUpNext(tasks, t))
       .finally(() => { upNextInflight = null; });
     return upNextInflight;
   }
@@ -2420,7 +2465,7 @@ export function createStewardDrawer({
     closeDrawer,
     isOpen,
     // 117h「现在这一件」与 117g 顶栏复用：当前线程与 chip 控件本体（同一份数据，不复制状态）。
-    currentSessionId: () => sessionId,
+    currentSessionId: () => sessionId, drawnTalk: () => drawnTalk,
     staysPut, yields,   // stayRule，在文件上方
     // 117g/117h：三条迟绑定接线 + 挂法开关（构造调用那一行被 steward-drawer.static I3 逐字钉住，
     // 新依赖一律走 setter，不加构造参数）。

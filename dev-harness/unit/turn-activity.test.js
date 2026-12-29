@@ -62,6 +62,17 @@ describe('turn-activity: 阶段判定', () => {
     assert.equal(activity.snapshot().toolCalls, 2);
   });
 
+  it('parallel calls keep their own step numbers when the later call finishes first', async () => {
+    const { createTurnActivity } = await loadModule();
+    const activity = createTurnActivity({ now: clock().now });
+    activity.consume({ type: 'tool_use', id: 'a', name: 'file_read' });
+    activity.consume({ type: 'tool_use', id: 'b', name: 'file_list' });
+    assert.equal(activity.snapshot().stepIndex, 2);
+    activity.consume({ type: 'tool_result', id: 'b' });
+    const { tool, toolCalls, stepIndex } = activity.snapshot();
+    assert.deepEqual([tool.name, stepIndex, toolCalls], ['file_read', 1, 2]);
+  });
+
   it('子代理自己的 tool_use 不计主线步数', async () => {
     const { createTurnActivity } = await loadModule();
     const activity = createTurnActivity({ now: clock().now });
@@ -284,6 +295,16 @@ describe('turn-activity: 112b 补齐的六族事件', () => {
     assert.equal(notices.find(n => n.key === 'budget_guard').severity, 'attention');
     assert.equal(notices.find(n => n.key === 'loop_recovery').data.attempt, 2);
     assert.equal(notices.find(n => n.key === 'tool_budget').data.to, 60);
+  });
+
+  it('首发被预算挡住时通知包含已用量、估算和上限', async () => {
+    const { createTurnActivity, describeTurnNotice } = await loadModule();
+    const activity = createTurnActivity({ now: clock().now });
+    activity.consume({ type: 'meta' });
+    activity.consume({ type: 'budget_guard', state: 'tripped', spent: 0, budget: 60, reserveEstimate: 100 });
+    const notice = activity.snapshot().notices.find(n => n.key === 'budget_guard');
+    assert.deepEqual(describeTurnNotice(notice, (key, params) => [key, params]),
+      ['turnActivity.notice.budgetTripped', { p1: 0, p2: 60, p3: 100 }]);
   });
 
   it('通知队列有上限,老的先出局(状态条不会被刷成日志)', async () => {

@@ -119,34 +119,9 @@ ok(count(experienceCode, /syncLivePolling\(\)/g) >= 4,
   `C12 开关只走这一个函数(实测 ${count(experienceCode, /syncLivePolling\(\)/g)} 处调用点)`);
 
 /* ─── D 临时气泡不是消息 ───────────────────────────────────────────────────── */
-ok(/row\.dataset\.live = '1';/.test(experience), 'D1 气泡带 data-live="1"(与真消息一眼可分)');
+// 它画成什么样(D1、D3–D9、H1–H12、J1–J6)由 unit/turn-while-it-runs.test.js 与 live-full-text.browser.e2e.js 看着页面断言。
 ok(!/messages\.push\(/.test(experienceCode) && !/currentSession\.messages\s*=/.test(experienceCode),
   'D2 气泡不进 state.currentSession.messages(正文数据面只认落盘的)');
-{
-  const start = experienceCode.indexOf('function buildLiveTurnCard()');
-  const body = start >= 0 ? experienceCode.slice(start, experienceCode.indexOf('\n}', start) + 2) : '';
-  ok(start >= 0 && !/innerHTML/.test(body), 'D3 气泡全 el()/textContent 建节点,零 innerHTML');
-  ok(/messageShell\('assistant'/.test(body), 'D4 复用既有 .message.assistant 骨架,不另造一套壳');
-}
-{
-  // 117m-A6：定位用的字面从 paintLiveTurnCard() 放宽成 paintLiveTurnCard( —— 函数多了一个 opts
-  // 参数（首帧要能在挂载前填内容）。D5/D6 两条断言本身一字未改，只是定位器不再钉参数表。
-  const start = experienceCode.indexOf('function paintLiveTurnCard(');
-  const body = start >= 0 ? experienceCode.slice(start, experienceCode.indexOf('\n}', start) + 2) : '';
-  ok(/truncated\) \? `…\$\{full\}`/.test(body), 'D5 truncated 时省略号标在【开头】(后端砍的就是头)');
-  ok(/tools\[tools\.length - 1\]/.test(body), 'D6 「正在用」读 tools 的最后一条');
-  // 伴随断言（比旧那两条强）：气泡刚造出来、还没 append 进文档时也得把内容填上。
-  // 修前 isConnected 守卫把首次填充退了回去，首帧正文区一片空白，要等 3 秒下一拍才自愈。
-  ok(experienceCode.includes("paintLiveTurnCard({ mounted: false })"),
-    'D7 首帧在挂载前就填内容(mounted:false 跳过 isConnected 守卫)');
-  ok(body.includes("if (!(opts && opts.mounted === false) && !els.row.isConnected) return false;"),
-    'D8 守卫本身还在(气泡被整份重绘换掉时仍返回 false 让调用方重绘)');
-  ok(!/innerHTML/.test(body), 'D7 刷新也走 textContent');
-}
-ok(/if \(liveTurnRuns\(\) && !follow\.pending\(session\.id\)\) nodes\.push\(buildLiveTurnCard\(\)\);/.test(experience),
-  'D8 气泡挂在会话末尾(renderCurrentSession 待挂行列表的尾巴;原位协调见 reconcileMessageChildren)');
-ok(/!session\.messages\?\.length && !liveForSession && !liveTurnRuns\(\)/.test(experience),
-  'D9 一条落盘消息都没有但回合在跑时不落空态(否则空态把气泡整个吞掉)');
 
 /* ─── E 零新请求 ───────────────────────────────────────────────────────────── */
 const openSessionBody = functionBlock(experience, 'openSession');
@@ -207,7 +182,7 @@ ok(crypto.createHash('sha256').update(readLayerPayload()).digest('hex') === LEGA
   // 且没有账本时 body 就是全部正文 —— 括号开在外层才盖得住两条路。
   const start = experienceCode.indexOf('function paintLiveTurnCard(');
   const body = start >= 0 ? experienceCode.slice(start, experienceCode.indexOf('\n}', start) + 2) : '';
-  ok(/captureScrollAnchor\(box\)/.test(body) && /restoreScrollAnchor\(box, scroll\)/.test(body),
+  ok(/captureScrollAnchor\(box, followsEnd\(\)\)/.test(body) && /restoreScrollAnchor\(box, scroll\)/.test(body),
     'F6 每拍重绘前后用 captureScrollAnchor / restoreScrollAnchor 兜住 #messages 的阅读位置');
 }
 
@@ -248,44 +223,10 @@ ok(/liveReg\.liveSegments\.liveSnapshot === 'function'/.test(routes),
 }
 
 /* ─── H 117o-A7 前端:同一个渲染器,不写第二套 ───────────────────────────────── */
-{
-  const start = experienceCode.indexOf('function paintLiveTurnNarrative(');
-  const body = start >= 0 ? experienceCode.slice(start, experienceCode.indexOf('\n}', start) + 2) : '';
-  ok(start >= 0, 'H1 在途回合的正文有一个单独的绘制点 paintLiveTurnNarrative()');
-  ok(/renderStaticMessage\(/.test(body),
-    'H2 它画正文用的就是 renderStaticMessage() —— 经典壳画一条【落盘助手消息】的那个入口');
-  ok(/role: 'assistant', segments, toolCalls/.test(body),
-    'H3 组装出来的对象与落盘助手消息【同形】(role/segments/toolCalls)');
-  ok(/readonly: true, idScope: 'live'/.test(body),
-    'H4 只读(在途回合没有重跑/回退这些动作)+ 独立锚点作用域(不与落盘消息的工具卡撞 id)');
-  ok(/captureOpenDetails\(/.test(body) && /restoreOpenDetails\(/.test(body),
-    'H5 3 秒一拍重画之前先记下哪些工具卡/思考块是展开的,画完照原样开回去');
-  ok(/els\.narrativeSig === signature/.test(body),
-    'H6 内容没变就整拍不重画(既省事也不打断用户的展开态)');
-}
 // 反向锁:本模块【不许】自己长出第二套渲染器。经典壳以后怎么改,在途回合当场跟着改。
 ok(!/\btoolCard\(/.test(experienceCode) && !/\bthinkingPanel\(/.test(experienceCode)
   && !/'turn-narrative'/.test(experienceCode) && !/'tool-card'/.test(experienceCode),
   'H7 session-experience.js 里没有任何自建的工具卡/思考块/叙事容器(零仿制品)');
-{
-  const start = experienceCode.indexOf('function paintLiveTurnCard(');
-  const body = start >= 0 ? experienceCode.slice(start, experienceCode.indexOf('\n}', start) + 2) : '';
-  ok(/els\.narrative\.hidden = !narrated;/.test(body) && /els\.body\.hidden = narrated;/.test(body),
-    'H8 有账本走 2.0 那一套、没有才回落 A5 的纯文本 —— 两条路互斥,同一段话不会出现两遍');
-}
-{
-  // 工具卡的截断口径:静态与在途走同一个函数。tc.status 是【新增可选】字段,既有调用点不带它。
-  ok(/function toolArgSummaryText\(raw, max = 44\)/.test(primitives)
-    && /return toolArgSummaryText\(raw, max\);/.test(primitives),
-    'H9 「归一空白 + 中间省略」收敛成唯一的 toolArgSummaryText(静态卡也改走它)');
-  ok(/const arg = argSource \? toolArgSummaryText\(argSource\) : toolArgSummary\(tc\.input\);/.test(primitives),
-    'H10 在途卡的那一行走同一个截断函数,不另写一套口径');
-  ok(/const liveStatus = typeof tc\.status === 'string' \? tc\.status : '';/.test(primitives)
-    && /const settled = liveStatus \? liveStatus !== 'running' : tc\.result !== undefined;/.test(primitives),
-    'H11 tc.status 是纯新增的可选字段:不带它时判据仍是「结果在不在」,既有三个调用点逐字节不变');
-  ok(/t\('chat\.liveTurn\.resultOffEnvelope'\)/.test(primitives),
-    'H12 在途卡的结果区如实写「结果不随在途信封下发」,不留空框让人以为丢了东西');
-}
 
 /* ─── I 117o-A7 一条线程 = 一个 2.0 会话 ───────────────────────────────────── */
 {
@@ -315,25 +256,6 @@ ok(!/\btoolCard\(/.test(experienceCode) && !/\bthinkingPanel\(/.test(experienceC
 // 措辞判断),就会在两个方向上说谎:该印的不印、不该印的乱印。与 124-P3 的回执徽标同一条纪律 ——
 // **判回执／判时效的那几段里,一个正文字段都不许读。**
 {
-  const streamRuntime = read(path.join(PUBLIC, 'js', 'chat-stream-runtime.js'));
-  const codeOnly = text => String(text).split('\n').filter(line => !line.trim().startsWith('//')).join('\n');
-  const at = primitives.indexOf('function staleCacheDays(name, result) {');
-  const end = at < 0 ? -1 : primitives.indexOf('\n  }', at);
-  const judge = at < 0 ? '' : (end < 0 ? primitives.slice(at) : primitives.slice(at, end));
-  ok(judge.length > 120, `J0 staleCacheDays 函数体切得到(切不到 = 本组静默失效;实得 ${judge.length})`);
-  ok(/r\.fromCache !== true/.test(judge) && /Date\.parse\(String\(r\.ts \|\| ''\)\)/.test(judge),
-    'J1 判据只读 fromCache 与 ts 两个结构化字段');
-  for (const forbidden of ['.text', 'staleReason', 'includes(', 'match(', 'indexOf(']) {
-    ok(!codeOnly(judge).includes(forbidden), `J2 判据里不出现 ${forbidden}(它一读正文就开始猜)`);
-  }
-  ok(/name !== 'web_fetch'/.test(judge), 'J3 只认 web_fetch 这一个工具(别的工具没有「缓存」这回事)');
-  // 两条路都画:回放那支在 toolCard() 里,live 那支在流式 tool_result 里,少一支就有一条路不说话。
-  ok(/if \(settled && tc\.result !== undefined\) renderStaleBadgeInto\(staleHost, tc\.name, tc\.result\);/.test(primitives),
-    'J4 回放路径(toolCard)画它');
-  ok(/renderStaleBadgeInto\(card\.staleHost, card\.name, evt\.content\);/.test(streamRuntime),
-    'J5 live 路径(流式 tool_result)画它');
-  ok(!/isError \?[^\n]*renderStaleBadgeInto|if \(!evt\.isError\) renderStaleBadgeInto/.test(streamRuntime),
-    'J6 live 那一支【不】按 isError 分叉 —— 回落缓存时 web_fetch 回的正是 ok:true,按错误分叉等于永远不画');
   ok(/\.tool-card \.tc-stale \{ display: none; \}/.test(chatLive) && /\.tc-stale\[data-stale\]/.test(chatLive),
     'J7 样式落在已注册的所有权层 chat-live.css,且没有 data-stale 时整枚不占位(其余工具卡逐像素不变)');
 }

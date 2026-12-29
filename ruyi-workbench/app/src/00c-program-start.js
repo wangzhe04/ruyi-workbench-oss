@@ -16,7 +16,7 @@
 // The module refers to nothing in the others (module-dependency-graph): it has its own requires, and 01-config tells it what came with Ruyi.
 const {
   programToStart, programFolders, passedOver, missingProgram, workFolders, ofWorkFolder, inWorkFolder, workFoldersOfSettings, foldersOfConnector,
-  commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked,
+  commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked, tooDeepToStart,
 } = (() => {
   const files = require('node:fs'), nodePath = require('node:path'), childProcess = require('node:child_process');
   const onWindows = () => process.platform === 'win32';
@@ -239,9 +239,16 @@ const {
     child.unref();
     return started;
   }
+  // Windows starts nothing in a folder whose path has more than 258 characters, with the switch for long paths or without it, and answers
+  // ENOENT, as if the program were missing. Reading and writing files there works. → the sentence that says so, or ''.
+  function tooDeepToStart(folder) {
+    const length = onWindows() && folder ? nodePath.resolve(String(folder)).length : 0;
+    return length <= 258 ? '' : `工作文件夹的完整路径有 ${length} 个字符，Windows 不能在那里启动程序（最多 258 个）。请把它移到短一些的位置，或改用上一级文件夹；里面的文件照样能读写。`
+      + ` / The full path of the work folder has ${length} characters, and Windows starts no program in it (258 at most). Move it to a shorter place or use a folder above it; its files can still be read and written.`;
+  }
   const programsOfRuyi = dirs => { ownFolders = dirs.filter(Boolean); };
   return {
     programToStart, programFolders, passedOver, missingProgram, workFolders, ofWorkFolder, inWorkFolder, workFoldersOfSettings, foldersOfConnector,
-    commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked,
+    commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked, tooDeepToStart,
   };
 })();

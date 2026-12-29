@@ -130,6 +130,17 @@ async function helperRun(t, node, brain) {
   return { s, go, start, until, told, sent, session };
 }
 const again = run => { run.status = 'running'; return run; };
+test('Stop before registration cancels background admission without starting a helper', async t => {
+  const h = await helperRun(t, {}, x => x.done('unexpected'));
+  const ctrl = new AbortController();
+  const pending = h.go({ background: true, admissionSignal: ctrl.signal, nodes: [{ id: 'a', task: 'Inspect' }] });
+  ctrl.abort();
+  const result = await pending;
+  assert.equal(result.reason, 'stopped');
+  assert.equal(result.startedCount, 0);
+  assert.deepEqual(h.told, []);
+  assert.equal(h.s.activeAgentRuns.size, 0);
+});
 test('a helper that is stopped and goes on is told what it did', async t => {
   let hang = null;
   const h = await helperRun(t, {}, x => {
@@ -166,6 +177,25 @@ test('Stop ends a helper that would be tried again: it is not put back into the 
   const run = await h.s.readAgentRunSnapshot(h.session.id, runId);
   assert.deepEqual([run.status, run.nodes[0].status, run.nodes[0].attempts, run.nodes[0].retryErrors], ['stopped', 'failed', 1, undefined]);
 });
+test('a crew remains stoppable while the review is using the provider', async t => {
+  let reviewing = false, closed = false;
+  const h = await helperRun(t, { replan: true, gate: { mode: 'verify' } }, x => {
+    if (x.attempt === 1) return x.done('{"verdict":"fail","confidence":0.1,"summary":"missing"}');
+    x.req.res.once('close', () => { closed = true; });
+    x.req.open(); reviewing = true;
+  });
+  const finished = h.start();
+  await h.until(() => reviewing);
+  const [runId] = h.s.activeAgentRuns.keys();
+  assert.ok(runId);
+  const response = await h.s.agentRunActionCommand({ sessionId: h.session.id, runId, action: 'stop' });
+  assert.equal(response.body.ok, true);
+  assert.equal((await finished).status, 'stopped');
+  await h.until(() => closed);
+  const run = await h.s.readAgentRunSnapshot(h.session.id, runId);
+  assert.equal(run.replanPatches[0].status, 'rejected');
+  assert.equal(h.told.length, 2);
+});
 test('a call that was still running when the program ended is named as one that may have happened', async t => {
   const h = await helperRun(t, {}, x => x.done('checked'));
   await h.start(); h.told.length = 0;
@@ -181,6 +211,90 @@ test('the next round of a loop is a new job, not a repeat', async t => {
   const h = await helperRun(t, { loop: { maxIterations: 2, noProgressLimit: 5 } }, x => x.after ? x.done('round ' + x.attempt) : x.step('round.txt'));
   await h.start();
   assert.deepEqual(h.sent, ['round.txt', 'round.txt']); assert.doesNotMatch(h.told[1], /不要重复执行/);
+});
+test('failed or pending writes stay in the operation record but out of the envelope', () => {
+  const { recordNodeContinuation, deriveNodeOutputs } = loadServerInternals(['recordNodeContinuation', 'deriveNodeOutputs']);
+  const { run, node } = fixture();
+  for (const id of ['denied', 'done']) {
+    recordNodeContinuation(node, { type: 'tool_use', name: 'file_write', id, input: { path: id } });
+    recordNodeContinuation(node, { type: 'tool_result', id, isError: id === 'denied', content: id });
+  }
+  const write = { tool: 'file_write', argsPreview: 'uncertain' };
+  node.continuation.steps.push({ ...write, pending: true });
+  node.continuation.earlier = [write, { ...write, pending: true, ok: true }];
+  deriveNodeOutputs(node);
+  assert.equal(node.continuation.steps[0].ok, false);
+  assert.deepEqual(buildAgentRunEnvelope(run).nodes[0].artifacts, ['{"path":"done"}']);
+});
+test('concurrent review requests announce the review stored when the workflow pauses', async t => {
+  const s = loadServerInternals(['runAgentWorkflow', 'activeAgentRuns', 'flushWorkbenchLogs', 'readConfig'], { withEval: true });
+  const { config, session } = fixture(), events = [], runId = 'run_reviews';
+  session.cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-reviews-'));
+  t.after(async () => { await s.flushWorkbenchLogs(); fs.rmSync(session.cwd, { recursive: true, force: true, maxRetries: 5 }); });
+  const both = Promise.withResolvers();
+  let started = 0;
+  s.__eval('work => { runSubAgent = work; }')(async () => {
+    if (++started === 2) both.resolve();
+    await both.promise;
+    return { ok: true, result: 'partial', degraded: true, warning: 'check' };
+  });
+  const workflow = s.runAgentWorkflow({ parentSession: session, provider: config.providers[1], config: { ...await s.readConfig(), ...config, subagentMaxConcurrent: 2 },
+    runIdOverride: runId, maxNodes: 2, nodes: ['a', 'b'].map(id => ({ id, task: 'check', isolation: 'none', degradedPolicy: 'request_review' })),
+    onEvent(evt) {
+      if (evt.state !== 'run_paused') return;
+      const live = s.activeAgentRuns.get(runId);
+      events.push([evt.nodeId, live.run.pendingReview.nodeId]);
+      live.paused = false; for (const wake of live.resumeWaiters.splice(0)) wake();
+    } });
+  const timer = setTimeout(() => both.resolve(), 3000);
+  try { await workflow; } finally { clearTimeout(timer); }
+  assert.equal(events.length, 1);
+  assert.equal(events[0][0], events[0][1]);
+});
+test('workflow pause waits for the helper and heartbeat excludes output under repair', async t => {
+  const s = loadServerInternals(['agentRunActionCommand', 'activeAgentRuns', 'runAgentWorkflow', 'flushWorkbenchLogs', 'readConfig'], { withEval: true });
+  const { config, session } = fixture(), events = [], runId = 'run_pause';
+  session.cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-pause-'));
+  const heartbeat = process.env.WCW_AGENT_WORKFLOW_HEARTBEAT_MS;
+  process.env.WCW_AGENT_WORKFLOW_HEARTBEAT_MS = '250';
+  t.after(() => { if (heartbeat == null) delete process.env.WCW_AGENT_WORKFLOW_HEARTBEAT_MS; else process.env.WCW_AGENT_WORKFLOW_HEARTBEAT_MS = heartbeat; });
+  t.after(async () => { await s.flushWorkbenchLogs(); fs.rmSync(session.cwd, { recursive: true, force: true, maxRetries: 5 }); });
+  let finish, repair;
+  s.__eval('(work, fix) => { runSubAgent = work; repairNodeJsonViaProvider = fix; }')(
+    ({ agentKey }) => agentKey === 'a' ? new Promise(resolve => { finish = resolve; }) : { ok: true, result: 'done' },
+    () => new Promise(resolve => { repair = resolve; }));
+  const action = async action => (await s.agentRunActionCommand({ sessionId: session.id, runId, action })).body;
+  const live = () => s.activeAgentRuns.get(runId);
+  const until = async check => { for (let i = 0; i < 500; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); } assert.fail(String(check)); };
+  const workflow = s.runAgentWorkflow({ parentSession: session, provider: config.providers[1], config: { ...await s.readConfig(), ...config }, runIdOverride: runId, maxNodes: 2,
+    nodes: [{ id: 'a', task: 'check', isolation: 'none', outputSchema: { type: 'object' } }, { id: 'b', task: 'finish', isolation: 'none', dependsOn: ['a'] }],
+    onEvent: evt => { events.push(evt); if (evt.state === 'run_paused') throw new Error('stream closed'); } });
+  try {
+    await until(() => finish);
+    assert.equal((await action('pause')).state, 'pausing');
+    assert.equal((await action('resume')).ok, true);
+    assert.equal(events.some(evt => ['run_paused', 'run_resumed'].includes(evt.state)), false);
+    for (let i = 0; i < 2; i++) assert.equal((await action('pause')).state, 'pausing');
+    assert.equal(live().run.nodes[0].status, 'running');
+    const early = events.some(evt => evt.state === 'run_paused');
+    finish({ ok: true, result: 'invalid JSON' });
+    await until(() => repair);
+    const start = events.length;
+    await until(() => events.slice(start).some(evt => evt.state === 'heartbeat'));
+    const beat = events.slice(start).find(evt => evt.state === 'heartbeat');
+    repair('{}');
+    await until(() => live()?.resumeWaiters.length);
+    assert.equal(live().run.status, 'paused');
+    for (let i = 0; i < 2; i++) assert.equal((await action('resume')).ok, true);
+    assert.equal((await workflow).ok, true);
+    assert.deepEqual([early, beat.completedNodes], [false, 0]);
+    assert.deepEqual(events.filter(evt => evt.state === 'node_end').map(evt => evt.completedNodes), [1, 2]);
+    assert.deepEqual(events.filter(evt => evt.type === 'agent_workflow' && evt.id === runId && ['run_paused', 'run_resumed', 'node_end'].includes(evt.state)).map(evt => evt.state),
+      ['node_end', 'run_paused', 'run_resumed', 'node_end']);
+  } finally {
+    if (live()) await action('stop');
+    finish?.({ ok: false }); repair?.('{}'); await workflow;
+  }
 });
 test('what an earlier attempt wrote stays in the result, behind what this one wrote', () => {
   const { deriveNodeOutputs } = loadServerInternals(['deriveNodeOutputs']);

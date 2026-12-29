@@ -242,7 +242,7 @@ const HyperLinkTimeline=(()=>{
     const all=row.artifacts||[];
     return all.find(a=>module.onShelf(a) && a.sha256) || all.find(a=>a.sha256) || null;
   }
-  async function shelf(pick,names,lookup,args,ctx) {
+  async function shelf(pick,names,lookup,args,ctx,{work,told,labels}) {
     const wanted=args.action==='compare'?[args.ref,args.otherRef]:null, found=[];
     const words=typeof args.query==='string'?args.query.trim().slice(0,128).toLowerCase().split(/\s+/).filter(Boolean):[];
     for (const name of names) {
@@ -253,9 +253,11 @@ const HyperLinkTimeline=(()=>{
       if (!module || !delivered(row) || row.legacy || args.run && args.run!==row.run) continue;
       for (const a of row.artifacts||[]) {
         if (!a.sha256 || !module.onShelf(a) && !wanted?.includes(a.ref)) continue;
-        if (wanted ? !wanted.includes(a.ref) : !words.every(w=>[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name].join(' ').toLowerCase().includes(w))) continue;
+        if (!wanted && ctx.recheckProject && Array.isArray(args.pieces) && !args.pieces.slice(0,40).includes(a.ref)) continue;
+        const own=work(row,a), text=wanted?'':[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name,...HyperLinkNames.findable(own,row,{...a,kind:kindOf(module,a)},ctx.recheckProject && args.titles)].join(' ').toLowerCase();
+        if (wanted ? !wanted.includes(a.ref) : !words.every(w=>text.includes(w))) continue;
         // Only the page draws them. A model reads the record of the job.
-        found.push({...shelfRow(module,row,a),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?HyperLinkFindings.about(row,a):{})});
+        found.push({...shelfRow(module,row,a),...(told(row,a)?{work:told(row,a)}:{}),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?{catalog:labels(row,a),...HyperLinkFindings.about(row,a)}:{})});
       }
     }
     if (wanted) {
@@ -263,9 +265,9 @@ const HyperLinkTimeline=(()=>{
       if (pair.some(x=>!x) || pair[0].ref===pair[1].ref || pair[0].profile!==pair[1].profile) return problem('candidate','Use two different files of one component.');
       return {ok:true,schema,cached:true,candidates:pair};
     }
-    found.sort((x,y)=>y.updated-x.updated||x.run.localeCompare(y.run)||x.ref.localeCompare(y.ref,'en',{numeric:true}));
+    const hits=HyperLinkNames.exactly(args.query,found,x=>x.work).sort((x,y)=>y.updated-x.updated||x.run.localeCompare(y.run)||x.ref.localeCompare(y.ref,'en',{numeric:true}));
     const offset=bounded(args.offset,1e6)?args.offset:0, limit=bounded(args.limit,40) && args.limit?args.limit:20;
-    return {ok:true,schema,cached:true,items:found.slice(offset,offset+limit),total:found.length,offset};
+    return {ok:true,schema,cached:true,items:hits.slice(offset,offset+limit),total:hits.length,offset};
   }
   return Object.freeze({parseRef,resolveRef,ownClock,timeline,graph,shelf,mainOf});
 })();

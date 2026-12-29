@@ -74,13 +74,35 @@ export function railMarks(counts, currentId) {
   return out;
 }
 
+function paintRailMarks(rows, marks, el, t) {
+  for (const row of rows) {
+    const sid = row.dataset.sessionId;
+    const want = marks.get(sid) || 0;
+    let mark = row.querySelector(':scope > .steward-board-thread-head > .rail-bg-mark');
+    if (!want) { if (mark) mark.remove(); continue; }
+    if (!mark) {
+      const head = row.querySelector(':scope > .steward-board-thread-head');
+      if (!head) continue;
+      mark = el('span', 'rail-bg-mark');
+      head.appendChild(mark);
+    }
+    const text = '⟳' + want;
+    if (mark.textContent !== text) {
+      mark.textContent = text;
+      mark.title = t('bgTray.rail.hint', { count: want });
+      mark.setAttribute('aria-label', t('bgTray.rail.hint', { count: want }));
+    }
+  }
+}
+
+
 export function createBackgroundTray({
   api,
   t,
   el,
   confirmDanger = async () => false,
   currentSessionId = () => '',
-  openCrew = () => {},
+  openCrew = () => {}, keepPlace = () => {},   // keepPlace: before a card in the thread changes its height, for who reads below it (chat-scroll.js)
   toast = () => {},
   toolLabel = name => name,
   shellMode = () => document.documentElement.dataset.shellMode || 'classic',
@@ -89,7 +111,7 @@ export function createBackgroundTray({
 } = {}) {
   let sessionId = '';
   let items = [];
-  let expanded = false;
+  let expanded = false, reveal = null;
   let tray = null, chip = null, chipCount = null, chipTime = null, panel = null, list = null;
   let structureSig = '';
   const rowCells = new Map();      // id -> { time, progress }
@@ -115,12 +137,17 @@ export function createBackgroundTray({
       const res = await api(`/api/sessions/${encodeURIComponent(sid)}/background`);
       if (String(currentSessionId() || '') === sid) {
         items = Array.isArray(res && res.items) ? res.items : [];
+        if (reveal?.sid === sid && items.some(item => item.shellId === reveal.shellId)) expanded = true;
         lastSuccessAt = now(); stale = false;
       }
     } catch {
       if (String(currentSessionId() || '') === sid) stale = true;
     }
-    finally { fetching = false; render(); schedule(); }
+    finally {
+      fetching = false;
+      if (reveal && reveal.sid !== sid && reveal.sid === currentSessionId()) return refresh();
+      reveal = null; render(); schedule();
+    }
   }
   function schedule() {
     clearTimeout(pollTimer);
@@ -145,25 +172,7 @@ export function createBackgroundTray({
   function paintRail() {
     let rows;
     try { rows = doc().querySelectorAll('#railList .steward-board-thread[data-session-id]'); } catch { return; }
-    const marks = railMarks(railCounts, String(currentSessionId() || ''));
-    for (const row of rows) {
-      const sid = row.dataset.sessionId;
-      const want = marks.get(sid) || 0;
-      let mark = row.querySelector(':scope > .steward-board-thread-head > .rail-bg-mark');
-      if (!want) { if (mark) mark.remove(); continue; }
-      if (!mark) {
-        const head = row.querySelector(':scope > .steward-board-thread-head');
-        if (!head) continue;
-        mark = el('span', 'rail-bg-mark');
-        head.appendChild(mark);
-      }
-      const text = '⟳' + want;
-      if (mark.textContent !== text) {
-        mark.textContent = text;
-        mark.title = t('bgTray.rail.hint', { count: want });
-        mark.setAttribute('aria-label', t('bgTray.rail.hint', { count: want }));
-      }
-    }
+    paintRailMarks(rows, railMarks(railCounts, String(currentSessionId() || '')), el, t);
   }
 
   // ── 输入框上沿那一条 ─────────────────────────────────────────────────────────────
@@ -282,18 +291,16 @@ export function createBackgroundTray({
   }
   function paintCrewCards() {
     let cards = [];
-    try { cards = doc().querySelectorAll('#messages .narrative-workflow[data-segment-key], #messages .subagent-card[data-crew-run]'); } catch { return; }
+    try { cards = doc().querySelectorAll('#messages .crew-card'); } catch { return; } if (cards.length) keepPlace();
     for (const card of cards) {
-      // 刷新后／别处起的回合是叙事卡，自己刚发出去的那一轮是实时卡（interaction-prompts.js），人看到的是同一份。
-      const live = card.dataset.crewRun, host = live ? card.querySelector(':scope > .subagent-body') : card;
-      const item = items.find(entry => entry.runId && entry.runId === (live || card.dataset.segmentKey));
+      const host = card.querySelector(':scope > .subagent-body'), item = items.find(entry => entry.runId && entry.runId === card.dataset.crewRun);   // 卡是 turn-crew.js 画的
       if (item && shellMode() === 'classic') paintHelpers(host, item);
       else host.querySelector(':scope > .bg-helpers')?.remove();
       const note = host.querySelector(':scope > .workflow-note');
       if (note) note.hidden = Boolean(host.querySelector(':scope > .bg-helpers'));
       // 这张卡已经一人一行说着在做什么：同一批人的单张卡先收起来，免得两处各说各的。这一轮跑完再露出来（细节在里面）。
       const told = new Set(item && host.querySelector(':scope > .bg-helpers') ? (item.helpers || []).map(helper => String(helper.id || '')) : []);
-      for (const one of live ? card.parentElement.querySelectorAll(':scope > .subagent-card[data-agent-key]') : []) one.hidden = told.has(one.dataset.agentKey);
+      for (const one of host.querySelectorAll(':scope > .subagent-card[data-agent-key]')) one.hidden = told.has(one.dataset.agentKey);
     }
   }
 
@@ -427,6 +434,11 @@ export function createBackgroundTray({
 
   return Object.freeze({
     start, refresh, kick, bindEventStream,
+    showShell(sid, shellId) {
+      if (!shellId || sid !== currentSessionId()) return;
+      reveal = { sid, shellId };
+      return refresh();
+    },
     items: () => items.slice(),
     _stopForTests: () => { clearTimeout(pollTimer); clearTimeout(kickTimer); clearInterval(countsTimer); clearInterval(ticker); closeAllOutputs(); },
   });

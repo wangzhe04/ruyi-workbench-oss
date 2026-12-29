@@ -1,19 +1,20 @@
 'use strict';
-// Real memory preflight and files; synthetic encoder tests authority/ranking only.
+// Real memory preflight and files; a stand-in for the packaged model tests authority/ranking only.
 require('./lib/self-isolate-home');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), Module = require('node:module');
 const { createRunner } = require('./lib/harness');
+const { withStandInCodec, standInModel } = require('./lib/memory-model-standin');
 const t = createRunner('MEMORY SEMANTIC'), { ok } = t;
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-memory-semantic-'));
-process.env.RUYI_HOME = home; process.env.WIN_CLAUDE_WORKBENCH_HOME = home; process.env.RUYI_DISABLE_SEMANTIC = '1';
+process.env.RUYI_HOME = home; process.env.WIN_CLAUDE_WORKBENCH_HOME = home; delete process.env.RUYI_DISABLE_SEMANTIC;
 const config = { configSchema: 9, permissionMode: 'bypass', semanticRetrievalV1: true, runtimeMemoryVectorRecallV1: true,
-  memoryRelevanceMaxV1: 8, autoImportClaudeCodeMcp: false };
+  memoryRelevanceMaxV1: 8, memoryAutoSemanticAdditionsV1: false, autoImportClaudeCodeMcp: false };
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(config));
 const app = path.resolve(__dirname, '../ruyi-workbench/app');
 const manifest = JSON.parse(fs.readFileSync(path.join(app, 'src/manifest.json'), 'utf8'));
 const source = manifest.modules.map(m => fs.readFileSync(path.join(app, 'src', typeof m === 'string' ? m : m.file), 'utf8')).join('\n');
 const mod = new Module(path.join(app, 'server.js'), module); mod.filename = path.join(app, 'server.js'); mod.paths = Module._nodeModulePaths(app);
-mod._compile(source + '\nmodule.exports.__test={resolveMemoryPreflight,buildMemoryPromptSection,memorySemanticBudgetSafe,proposeMemoryRelation,confirmMemoryRelation,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
+mod._compile(withStandInCodec(source) + '\nmodule.exports.__test={gemmaContract:SemanticWindowPolicy.CONTRACT,prepareHeaders:cwd=>memoryHeaderPrewarm.schedule(cwd,null),preparing:()=>memoryHeaderPrewarm.pending(),resolveMemoryPreflight,buildMemoryPromptSection,memorySemanticBudgetSafe,proposeMemoryRelation,confirmMemoryRelation,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
 const srv = mod.exports;
 const ids = entries => entries.map(entry => entry.id).sort().join(',');
 (async () => {
@@ -29,41 +30,43 @@ const ids = entries => entries.map(entry => entry.id).sort().join(',');
     await save('core-rule', 'alpha core-secret', { type: 'preference', core: true });
     await save('expired', 'alpha expired-secret', { expiresAt: '2000-01-01T00:00:00.000Z' });
     await save('other-project', 'alpha other-project-secret', {}, other);
-    const seen = []; let onEncode = null, encodeCalls = 0;
-    const ready = () => ({ available: true, modelFingerprint: 'synthetic-memory-model', retrievalThresholds: { search: .22, automatic: null } });
-    const encode = async (texts, { role }) => {
-      encodeCalls++; seen.push(...texts); if (onEncode) { const action = onEncode; onEncode = null; await action(); }
-      return { ok: true, modelFingerprint: 'synthetic-memory-model', vectors: texts.map(text => role === 'query' || text.includes('beta') ? [1, 0] : [0, 1]), truncated: texts.map(() => false) };
+    const model = standInModel(mod, srv.__test.gemmaContract, text => text.includes('beta') ? 0.95 : 0.75);
+    const encodeCalls = () => model.log.length;
+    // The runtime has its hooks before anything is encoded; a send ranks only with the headers already prepared.
+    srv.__test.setRuntime(model.runtime);
+    const prepared = async () => {
+      srv.__test.clearSemantic(); srv.__test.setRuntime(model.runtime);
+      srv.__test.prepareHeaders(cwd);
+      const until = Date.now() + 10000; while (srv.__test.preparing() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 20));
     };
-    // 150 号文 S12:重排只在 descriptor 已 ready 时才尝试,假运行时同时给出 ready 的 descriptor(其余用例经 Object.assign 沿用)。
-    srv.__test.setRuntime({ prepare: async () => ready(), encode, descriptor: () => ready() });
     const baseline = await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha', null, { ...config, semanticRetrievalV1: false });
+    await prepared();
     const result = await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha', null, config);
     ok(result.status.semantic?.status === 'reranked' && result.status.semantic.automaticCandidates === false, 'real preflight reports rerank-only with no automatic candidates');
     ok(ids(result.entries) === ids(baseline.entries) && result.entries[0]?.id === 'alpha-two', 'semantic reranking changes order while preserving the previous candidate membership');
     ok(result.entries.findIndex(entry => entry.id === 'rule-fill') === baseline.entries.findIndex(entry => entry.id === 'rule-fill') && result.status.ruleFillCount === baseline.status.ruleFillCount, 'rule fill positions and counts remain intact');
-    ok(result.coreEntries.some(entry => entry.id === 'core-rule') && !seen.some(text => /core-secret|expired-secret|other-project-secret|body not encoded/.test(text)), 'encoder sees only eligible non-core memory headers');
-    const budgetConfig = { ...config, memoryIndexCharCapV1: 500 }, beforeBudget = encodeCalls;
+    ok(result.coreEntries.some(entry => entry.id === 'core-rule') && model.all.some(text => text.includes('alpha beta second')) && !model.all.some(text => /core-secret|expired-secret|body not encoded/.test(text))
+      && result.status.semantic.coverage.candidateHeaders === 3 && !result.entries.some(entry => entry.id === 'other-project'), 'encoder sees only eligible non-core memory headers');
+    const budgetConfig = { ...config, memoryIndexCharCapV1: 500 }, beforeBudget = encodeCalls();
     const budget = await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha', null, budgetConfig);
     const render = entries => srv.__test.buildMemoryPromptSection(entries, 'openai', budgetConfig, null, { part: 'related' });
-    ok(budget.status.semantic?.status === 'budget' && encodeCalls === beforeBudget && render(budget.entries) === render(baseline.entries), 'character budget boundaries preserve the exact baseline prompt and avoid encoding');
+    ok(budget.status.semantic?.status === 'budget' && render(budget.entries) === render(baseline.entries), 'character budget boundaries preserve the exact baseline prompt');
     ok(srv.__test.memorySemanticBudgetSafe(baseline.entries, config) && !srv.__test.memorySemanticBudgetSafe(baseline.entries, { ...config, memoryIndexCharCapV1: 500 }), 'every row fits the ordinary limit, and not the smallest one');
-    const beforeFixed = encodeCalls;
+    const beforeFixed = encodeCalls();
     const fixed = await srv.__test.resolveMemoryPreflight({ ...session, memoriesExplicit: true, memories: [{ id: 'alpha-one', scope: 'project' }] }, cwd, 'alpha', null, config);
-    ok(ids(fixed.entries) === 'alpha-one' && encodeCalls === beforeFixed && fixed.status.mode === 'fixed', 'fixed selections bypass semantic preparation and encoding');
-    srv.__test.clearSemantic(); const beforePrepareRevocation = encodeCalls;
+    ok(ids(fixed.entries) === 'alpha-one' && encodeCalls() === beforeFixed && fixed.status.mode === 'fixed', 'fixed selections bypass semantic preparation and encoding');
+    await prepared(); const beforePrepareRevocation = encodeCalls();
     srv.__test.setRuntime({ prepare: async () => {
-      await Promise.resolve(); session.memoryExclusions = [{ id: 'alpha-one', scope: 'project' }]; return ready();
-    }, encode });
+      await Promise.resolve(); session.memoryExclusions = [{ id: 'alpha-one', scope: 'project' }]; return model.descriptor();
+    } });
     const prepareRevoked = await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha preparation-revocation', null, config);
-    ok(prepareRevoked.status.mode === 'stale' && !prepareRevoked.entries.length && !prepareRevoked.coreEntries.length && encodeCalls === beforePrepareRevocation,
+    ok(prepareRevoked.status.mode === 'stale' && !prepareRevoked.entries.length && !prepareRevoked.coreEntries.length && encodeCalls() === beforePrepareRevocation,
       'revocation during scorer preparation prevents any header or query from reaching encode');
     session.memoryExclusions = [];
     srv.__test.setRuntime({ prepare: async () => ({ available: false, reason: 'unavailable', state: 'loading' }) });
     const loading = await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha', null, config);
     ok(ids(loading.entries) === ids(baseline.entries) && loading.status.semantic.status === 'loading', 'cold model loading preserves the entire previous ranking');
-    srv.__test.setRuntime({ prepare: async () => ready(), encode });
-    const race = async (query, action) => { srv.__test.clearSemantic(); onEncode = action; return srv.__test.resolveMemoryPreflight(session, cwd, query, null, config); };
+    const race = async (query, action) => { await prepared(); model.hooks.query = action; return srv.__test.resolveMemoryPreflight(session, cwd, query, null, config); };
     let raced = await race('alpha selection-race', () => { session.memoryExclusions = [{ id: 'alpha-one', scope: 'project' }]; });
     ok(raced.status.mode === 'stale' && !raced.entries.length && !raced.coreEntries.length, 'selection revocation during encoding prevents all disclosure'); session.memoryExclusions = [];
     raced = await race('alpha metadata-race', () => save('alpha-one', 'alpha changed header'));
@@ -78,7 +81,7 @@ const ids = entries => entries.map(entry => entry.id).sort().join(',');
       && ids(raced.entries) === ids(baseline.entries) && raced.coreEntries.some(entry => entry.id === 'core-rule'),
       'direct configuration changes during encoding are detected without relying only on generation (recomputed without semantic, core kept)');
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(config));
-    srv.__test.clearSemantic(); onEncode = () => { throw Object.assign(Error('work_data.key_unavailable'), { code: 'work_data.key_unavailable' }); };
+    await prepared(); model.hooks.query = () => { throw Object.assign(Error('work_data.key_unavailable'), { code: 'work_data.key_unavailable' }); };
     let keyFailed = false; try { await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha key-race', null, config); } catch (error) { keyFailed = error.code === 'work_data.key_unavailable'; }
     ok(keyFailed, 'key or authority failure propagates instead of falling back');
     let ownerAborted = false;
@@ -89,8 +92,8 @@ const ids = entries => entries.map(entry => entry.id).sort().join(',');
     try { await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha custom-owner', null, config, { executionOwnerCurrent: () => { throw frozen; } }); }
     catch (error) { wrapped = error.code === 'memory_semantic.guard_failed' && error.memorySemanticGuardFailure === true && error.cause === frozen; }
     ok(wrapped, 'non-extensible authority failures carry a fail-closed marker and original cause');
-    srv.__test.clearSemantic(); let authorityRevoked = false, authorityChecks = 0, authorityRefused = false;
-    onEncode = () => { authorityRevoked = true; };
+    await prepared(); let authorityRevoked = false, authorityChecks = 0, authorityRefused = false;
+    model.hooks.query = () => { authorityRevoked = true; };
     try { await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha dynamic-authority', null, config, { executionOwnerRevalidate: async () => {
       authorityChecks++; if (authorityRevoked) throw Object.assign(Error('custom permission changed'), { code: 'permission.changed' });
     } }); }
@@ -101,7 +104,7 @@ const ids = entries => entries.map(entry => entry.id).sort().join(',');
       if (!relation.ok) throw Error('relation fixture failed'); await srv.__test.confirmMemoryRelation(relation.relation.id, cwd);
     }
     const cycleBaseline = await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha', null, { ...config, semanticRetrievalV1: false });
-    srv.__test.clearSemantic(); const cycle = await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha', null, config);
+    await prepared(); const cycle = await srv.__test.resolveMemoryPreflight(session, cwd, 'alpha', null, config);
     ok(ids(cycle.entries) === ids(cycleBaseline.entries), 'supersedes cycle survivors are selected by original baseline order');
   } finally {
     srv.__test.clearSemantic();

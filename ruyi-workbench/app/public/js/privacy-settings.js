@@ -135,9 +135,9 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
   const ruleList = node('div', null, 'privacy-rule-list'); ruleList.id = 'privacyRuleList';
   let editingRule = null;
   const examples = [
-    { id: 'project', kind: 'literal', value: 'PROJECT-LOTUS-DEMO', category: 'INTERNAL', sample: '项目代号：PROJECT-LOTUS-DEMO；公开备注保留。' },
+    { id: 'project', kind: 'literal', value: 'PROJECT-LOTUS-DEMO', category: 'INTERNAL' },
     { id: 'customer', kind: 'field', value: '/customer/id', category: 'INTERNAL', sample: '{"customer":{"id":"CUSTOMER-DEMO-4821","note":"public note"}}' },
-    { id: 'employee', kind: 'regex', value: 'EMP-[0-9]{4}', category: 'INTERNAL', sample: 'Employee EMP-4821; public note stays visible.' },
+    { id: 'employee', kind: 'regex', value: 'EMP-[0-9]{4}', category: 'INTERNAL' },
   ];
   const sample = node('textarea'); sample.id = 'privacyRuleSample'; sample.rows = 4; sample.maxLength = 65536; sample.autocomplete = 'off'; sample.spellcheck = false;
   const output = node('pre', null, 'privacy-output'); output.id = 'privacyRuleOutput';
@@ -282,7 +282,7 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
     if (detached) withheldNotice.textContent = t('privacy.detachedMcp', { count: detached }) +
       (detached < withheld.length ? ' ' + t('privacy.credentialWithheldUnknown', { count: withheld.length - detached }) : '');
     renderSummary(); coverage.replaceChildren();
-    for (const channel of state.channels || []) { const row = node('li'); row.textContent = t('privacy.channel.' + channel.id) + ' · ' + t(channel.supported ? 'privacy.supportedText' : 'privacy.blocked'); coverage.append(row); }
+    for (const channel of state.channels || []) { const row = node('li'); if (channel.id === 'cli') row.dataset.claudeOnly = ''; row.textContent = t('privacy.channel.' + channel.id) + ' · ' + t(channel.supported ? 'privacy.supportedText' : 'privacy.blocked'); coverage.append(row); }
     loaded = true; render();
   }
   async function committed(message) {
@@ -343,7 +343,7 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
   const trialExample = node('select'); trialExample.id = 'privacyTrialExample';
   for (const key of ['credentials', 'personal', ...examples.map(row => row.id)]) { const option = node('option', 'sampleExample.' + key); option.value = key; trialExample.append(option); }
   const fillExample = button('fillExample', 'privacyFillExample', async () => {
-    sample.value = trialExample.value === 'credentials' ? 'API密钥：SYNTHETIC-DEMO-KEY-ONLY\npublic note stays visible.' : trialExample.value === 'personal' ? '邮箱：demo.person@example.test\n姓名：合成示例甲\npublic note stays visible.' : examples.find(row => row.id === trialExample.value).sample;
+    sample.value = examples.find(row => row.id === trialExample.value)?.sample || t('privacy.sampleText.' + trialExample.value);
     clearTrial(); status.textContent = t('privacy.exampleFilled'); sample.focus();
   });
   const exampleToolbar = node('div', null, 'privacy-example-toolbar'); exampleToolbar.append(field('sampleExampleLabel', trialExample), fillExample);
@@ -382,7 +382,7 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
   scroller?.addEventListener('scroll', () => { if (receiptAt !== null && Math.abs(scroller.scrollTop - receiptAt) > RECEIPT_SCROLL_PX) receiptAt = null; paintFooter(); }, { passive: true });
   host.addEventListener('toggle', paintFooter, true); window.addEventListener('resize', paintFooter);
   host.append(node('h4', 'title'), summary, recoveryNotice, withheldNotice, mode, levels, dependency, platformNotice, check('technical', technical), check('encryptionToggle', encryption), encryptionState, plaintextRow, advanced, trialFold, channels, backup);
-  const open = () => { if (!busy) void action(async () => { await load(); status.textContent = conflict ? t('privacy.settingsChanged') : ''; summary.tabIndex = -1; summary.focus({ preventScroll: true }); if (scroller) scroller.scrollTop = 0; }); };
+  const open = event => { if (!busy) void action(async () => { await load(); status.textContent = conflict ? t('privacy.settingsChanged') : ''; if (event?.detail?.keepFocus || host.closest('.look-overview')) return; summary.tabIndex = -1; summary.focus({ preventScroll: true }); if (scroller) scroller.scrollTop = 0; }); };
   document.querySelector('[data-stab="security"]')?.addEventListener('click', open);
   window.addEventListener('privacy:open', open);
   window.addEventListener('i18n:change', () => { renderSummary(); renderRuleList(); renderTrial(); render(); renderPrivacyIndicators(); });

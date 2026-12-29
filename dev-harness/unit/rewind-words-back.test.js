@@ -4,29 +4,29 @@
 // own tray of files and the line of app.js that joins them.
 const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs'), path = require('node:path');
 const { answerPage } = require('../lib/answer-page');
 
 const later = () => { let done; const promise = new Promise(resolve => { done = resolve; }); return { promise, done }; };
 const turn = () => new Promise(resolve => { setTimeout(resolve, 5); });
 const PLAN = { id: 'f1', name: 'plan.pdf', path: 'C:\\w\\plan.pdf', size: 10, previewUrl: 'blob:old' };
-const JOIN = /^ {2}handBack: (\(id, text, files\) => .+),   \/\/ F9/m.exec(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/app.js'), 'utf8'))[1];
-let page, box, drafts, foot, post, reload, trays, rewindFiles, handBack;
+let page, box, drafts, preview, foot, post, reload, trays, rewindFiles, handBack;
 before(async () => {
   page = await answerPage({
-    $: () => box, buildModal: (_title, _body, buttons) => { foot = buttons; return { close() {} }; }, handBack: (...args) => handBack(...args),
-    api: url => (url === '/api/session/rewind' ? post.promise : reload.promise),
+    $: () => box, buildModal: (_title, _body, buttons) => { preview = _body; foot = buttons; return { close() {} }; }, handBack: (...args) => handBack(...args),
+    api: url => url.endsWith('?view=live')
+      ? Promise.resolve({ execution: null, executionObservation: { serverInstanceId: 'test', lastDriverRunId: null, evictionGeneration: 0 } })
+      : (url === '/api/session/rewind' ? post.promise : reload.promise),
   });
-  ({ rewoundAttachments: rewindFiles } = await page.load('chat-render-primitives.js'));
+  ({ rewoundDraft: rewindFiles } = await page.load('chat-render-primitives.js'));
 });
 beforeEach(async () => {
   box = Object.defineProperty(page.el('textarea'), 'isConnected', { value: true }); trays = 0; post = later(); reload = later();
   localStorage.removeItem('wcw.drafts'); page.document.heard = [];
   Object.assign(page.state, { currentSession: null, attachments: [], streaming: false });
   const { createComposerDrafts } = await page.load('composer-drafts.js');
-  drafts = createComposerDrafts({ input: box, currentId: () => page.state.currentSession?.id || '', storage: localStorage, tabStorage: null, documentRef: page.document, pause: 0 });
   const { filesGone, filesBack } = (await page.load('attachment-tray.js')).createAttachmentTray({ onChange: () => { trays += 1; } });
-  handBack = new Function('drafts', 'filesGone', 'filesBack', 'state', '$', `return ${JOIN};`)(drafts, filesGone, filesBack, page.state, () => box);
+  drafts = createComposerDrafts({ input: box, currentId: () => page.state.currentSession?.id || '', storage: localStorage, tabStorage: null, documentRef: page.document, pause: 0, filesGone, filesBack });
+  handBack = drafts.handBack;
 });
 const question = (more = {}) => ({ role: 'user', content: 'the old question', turnSeq: 1, ...more });
 function open(id, messages = [], detail = {}) { page.state.currentSession = { id, messages }; page.document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail })); }
@@ -163,7 +163,7 @@ test('"Edit & resend" still brings text and files, and still refuses when someth
 });
 
 test('the files are those of the words that the server gives back', () => {
-  const ask = (name, more) => ({ role: 'user', turnSeq: 2, attachments: [{ name }], ...more }), names = (rows, row) => rewindFiles(rows, row, 2).map(file => file.name);
+  const ask = (name, more) => ({ role: 'user', turnSeq: 2, attachments: [{ name }], ...more }), names = (rows, row) => rewindFiles(rows, row, 2).attachments.map(file => file.name);
   const other = { role: 'user', turnSeq: 1, attachments: [{ name: 'earlier' }] };
   const steered = [other, ask('asked'), { role: 'assistant', turnSeq: 2 }, ask('put in later', { steered: true })];
   assert.deepEqual(names(steered, steered[3]), ['asked'], 'the turn goes, its question comes back');
@@ -171,4 +171,14 @@ test('the files are those of the words that the server gives back', () => {
   assert.deepEqual(names(overtaken, overtaken[2]), ['one', 'two', 'three']);
   const old = { role: 'user', attachments: [{ name: 'old' }] };
   assert.deepEqual(names([old], old), ['old'], 'an old message has no turn number');
+});
+
+test('W2 preview from either message includes the whole turn once', () => {
+  const first = question({ content: 'overtaken', overtaken: true }), second = question({ content: 'follow-up' });
+  open('s', [first, second, question({ turnSeq: 2 })]);
+  for (const msg of [second, first]) {
+    press(msg, 'chat.rewindHere');
+    assert.match(preview.textContent, /overtaken[\s\S]*follow-up/);
+    assert.ok(preview.textContent.includes(page.t('chat.rewindConfirm.other', { turns: 2 })));
+  }
 });

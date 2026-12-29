@@ -27,7 +27,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.4.0';
+const VERSION = '3.5.0';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -75,6 +75,7 @@ const desktopLifetimeBootstrap = (() => {
   return value;
 })();
 const DesktopLifetimeHooks = {};
+const ShellScriptHooks = {}; // 04 fills withNativeExitCode ← 11 shellStart. A direct reference would be one more edge of the dependency cycle.
 const DesktopHandsHooks = {}; // 3.4: 13by (the stop key of the desktop component) ← 04k each call, 10 each event, 12 keyboard_send_keys, 13 status and route
 const DEFAULT_PORT = 8765;
 const MAX_BODY_BYTES = 128 * 1024 * 1024;
@@ -88,7 +89,7 @@ const ASR_MAX_BODY_BYTES = 25 * 1024 * 1024;
 // 产品当前默认;迁移按显式键判。本号本身不挂迁移(推断每次读都跑),只标记「这份文件是稀疏格式写的」。
 // 12(v2.8 / 107-T1): 126-111b/111d/111e 三个压缩开关翻成默认开,并对 schema<12 的存量配置做一次性
 // 迁移(盘上显式写着的 false → true)。11 = v2.8 selectable Agent CLI driver (Claude Code / Kimi Code)。
-const CONFIG_SCHEMA = 14;
+const CONFIG_SCHEMA = 15;
 // v0.8-S0: session file schema. Bumped independently of CONFIG_SCHEMA; normalizeSession backfills.
 const SESSION_SCHEMA = 1;
 
@@ -545,7 +546,6 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['请提供 overlay zip 包的绝对路径', 'overlay.zip_invalid'],
   ['zip 包不存在或不是 .zip 文件', 'overlay.zip_invalid'],
   ['解压后未找到 overlay 包(缺 payload/update-manifest.json)', 'overlay.not_a_package'],
-  ['解压后未找到 overlay 包', 'overlay.not_a_package'],
   ['PS1 调用失败', 'overlay.tool_failed'],
   ['无效工作流：需要唯一 id 和标题；节点 id 不重复、任务非空，依赖只能指向其它已有节点', 'agent_workflow.invalid'],
   ['无效的 playbook(缺 id/title/promptTemplate)', 'playbook.incomplete'],
@@ -616,6 +616,26 @@ function runKeyedChain(chains, key, work) {
   current.then(() => {}, () => {}).then(() => { if (chains.get(key) === current) chains.delete(key); });
   return current;
 }
+
+// Silence is counted in the time that this program was awake. While the computer sleeps nobody can be heard: a turn that is looked at again after the
+// night was not silent for eight hours. A tick that comes much too late shows that everything stood still, and when.
+const AwakeTime = (() => {
+  const gaps = [];
+  let last = Date.now(), ticker = null;
+  function look() {
+    const now = Date.now();
+    while (gaps.length && gaps.at(-1).to > now) gaps.pop();
+    if (now - last > 20000) { gaps.push({ from: last, to: now }); if (gaps.length > 200) gaps.shift(); }
+    return last = now;
+  }
+  // Loading this program starts no timer: the server does when it starts, or the first question. What was before the first tick is not known and is no sleep.
+  function watch() { if (ticker) return; last = Date.now(); ticker = setInterval(look, 5000); ticker?.unref?.(); }
+  // Milliseconds since `at`, without the sleep in between.
+  const since = at => {
+    watch(); const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0);
+  };
+  return Object.freeze({ since, watch });
+})();
 
 // 路径段解码:decodeURIComponent 遇到坏的百分号编码(如 `%zz`)会抛 URIError,落到顶层就是 500 + http_unhandled。
 // 路由拿到 null 按「这个 id 不存在/不合法」回 4xx(先例:/api/missions/:id/interventions/:iv/decision)。
@@ -970,9 +990,11 @@ function cachedInputTokensFromUsage(usage, missing = 0) {
   if (!usage || typeof usage !== 'object') return missing;
   // DeepSeek 原生口径是顶层 prompt_cache_hit_tokens(与 prompt_cache_miss_tokens 成对,prompt_tokens 含两者)。
   // 它不带 prompt_tokens_details,修前缓存命中恒按 0 记 —— 用量账与回合成本把命中的输入全按未命中价算。
-  const raw = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens
-    ?? usage.prompt_tokens_details?.cache_read_input_tokens ?? usage.input_tokens_details?.cache_read_input_tokens
-    ?? usage.cache_read_input_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens;
+  // 有的中转站另外补一格写着 0 的占位:哪一格报了命中就用哪一格。
+  const said = [usage.prompt_tokens_details?.cached_tokens, usage.input_tokens_details?.cached_tokens,
+    usage.prompt_tokens_details?.cache_read_input_tokens, usage.input_tokens_details?.cache_read_input_tokens,
+    usage.cache_read_input_tokens, usage.cached_tokens, usage.prompt_cache_hit_tokens].filter(v => v != null);
+  const raw = said.find(v => Number(v) > 0) ?? said[0];
   if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return missing;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? Math.round(value) : missing;
@@ -997,7 +1019,7 @@ function computeProviderCost(provider, inTok, outTok, cachedInTok = 0, model = '
   const resolved = override ? {
     inputPerM: override.inputPerM == null ? pricing.inputPerM : override.inputPerM,
     outputPerM: override.outputPerM == null ? pricing.outputPerM : override.outputPerM,
-    cachedInputPerM: override.cachedInputPerM == null ? (pricing.cachedInputPerM == null ? pricing.inputPerM : pricing.cachedInputPerM) : override.cachedInputPerM,
+    cachedInputPerM: override.cachedInputPerM ?? pricing.cachedInputPerM ?? override.inputPerM ?? pricing.inputPerM,   // 都没填缓存价:按这个模型自己的输入价
     currency: pricing.currency,
   } : pricing;
   return computeCostFromPricing(resolved, inTok, outTok, cachedInTok);
@@ -1125,16 +1147,16 @@ function usageRangeLowerMs(range, now) {
 // Read every ledger row with ts >= lowerMs. Reads only month files that can contain such rows (file month key
 // >= the lower bound's UTC month; monotonic, so no qualifying row is missed). Corrupt lines are skipped, and a
 // missing usage dir (old install) yields [] rather than throwing.
-async function readUsageRows(lowerMs) {
+async function readUsageRows(lowerMs, { strict } = {}) {
   const rows = [];
   let files = [];
-  try { files = (await fsp.readdir(paths.usage)).sort(); } catch { return rows; }   // 性能批 P1:按月份名排序 —— 修前是 readdir 次序(Linux 上是散列序),浮点累加次序随平台漂
+  try { files = (await fsp.readdir(paths.usage)).sort(); } catch (error) { if (strict && error.code !== 'ENOENT') throw error; return rows; }
   const lowerKey = lowerMs > 0 ? new Date(lowerMs).toISOString().slice(0, 7) : '';
   for (const f of files) {
     if (!/^\d{4}-\d{2}\.jsonl$/.test(f)) continue;
     if (lowerKey && f.slice(0, 7) < lowerKey) continue; // whole month precedes the lower bound
     let raw = '';
-    try { raw = await fsp.readFile(path.join(paths.usage, f), 'utf8'); } catch { continue; }
+    try { raw = await fsp.readFile(path.join(paths.usage, f), 'utf8'); } catch (error) { if (strict && error.code !== 'ENOENT') throw error; continue; }
     for (const line of raw.split(/\r?\n/)) {
       if (!line.trim()) continue;
       const rec = safeJsonParse(line, null);
@@ -1406,7 +1428,7 @@ function refreshUsageLedgerCache() {
 async function forEachUsageRow(lowerMs, fn, opts = {}) {
   const onlySessions = opts && opts.sessionIds instanceof Set ? opts.sessionIds : null;
   if (usageLedgerCacheDisabled()) {
-    for (const rec of await readUsageRows(lowerMs)) {
+    for (const rec of await readUsageRows(lowerMs, opts)) {
       if (onlySessions && !onlySessions.has(rec.sessionId)) continue;
       rec.tsMs = Date.parse(rec.ts); rec.tsRaw = rec.ts; fn(rec);
     }

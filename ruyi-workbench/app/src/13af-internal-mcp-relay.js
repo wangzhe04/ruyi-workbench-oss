@@ -1,6 +1,15 @@
 // Default internal MCP has no disk owner in its stdio process. Only a capability bound to
 // the exact registered CLI execution may dispatch its RPCs in serve. The consumer transport
 // has its own registry, credentials and tools.
+// The prompt and the tool are separate requests on the same grant. Match each review once, in answer order.
+function cliFileReview(grant, name, input, agreed) {
+  if (!agreed && !grant.reviews?.size) return;
+  const key = crypto.createHash('sha256').update(configCanonicalJson([name, input])).digest('hex');
+  const reviews = grant.reviews ||= new Map(), queue = reviews.get(key) || [];
+  if (agreed) { queue.push(agreed); reviews.set(key, queue); return; }
+  if (queue.length === 1) reviews.delete(key);
+  return queue.shift();
+}
 const InternalMcpRelay = (() => {
   const route = '/api/mcp/internal/request', bodyCap = MAX_BODY_BYTES, frameCap = 64 * 1024 * 1024;
   const grants = new Set(), contexts = new WeakMap(), issuedContexts = new WeakSet();
@@ -99,11 +108,11 @@ const InternalMcpRelay = (() => {
     const state = contextOwner(ctx), grant = state.grant;
     if (grant.nodeContext) return name === 'permission_prompt' ? { behavior: 'deny', message: 'permission bridge requires a main CLI turn' }
       : { ok: false, error: 'this tool requires a main CLI workbench turn' };
-    const body = { ...args, sessionId: grant.sessionId }, options = { ownerReg: grant.reg, trusted: false,
+    const body = { ...args, sessionId: grant.sessionId }, options = { ownerReg: grant.reg, trusted: false, signal: state.signal,
       ownerCheck: () => contextOwner(ctx), isClosed: () => state.signal.aborted };
     let response;
     if (name === 'permission_prompt') response = await cliPermissionService({ sessionId: grant.sessionId,
-      toolName: args.tool_name || args.toolName || args.name || 'unknown', input: args.input || args.tool_input || args.arguments }, options);
+      toolName: args.tool_name || args.toolName || args.name || 'unknown', input: args.input || args.tool_input || args.arguments }, { ...options, onReview: cliFileReview.bind(null, grant) });
     else if (name === 'request_user_input') response = await cliQuestionService(body, options);
     else if (name === 'todo_write') response = await cliTodoService(body, options);
     else if (name === 'mission_update') response = await cliMissionService({ sessionId: grant.sessionId,
@@ -139,6 +148,7 @@ const InternalMcpRelay = (() => {
   }
   async function askUser(name, args, grant, ctx) {
     const response = await cliPermissionService({ sessionId: grant.sessionId, toolName: name, input: args }, { ownerReg: grant.reg, trusted: false,
+      onReview: (_, input, agreed) => { ctx.agreed ||= agreed; },
       ownerCheck: () => contextOwner(ctx), isClosed: () => ctx.signal?.aborted === true });
     contextOwner(ctx);
     const decision = JSON.parse(response.body), changed = decision.updatedInput;
@@ -189,6 +199,7 @@ const InternalMcpRelay = (() => {
           const refusal = resourceRefusal(ctx, name);
           if (!refusal && !cliToolAllowed(name, grant)) fail('tool_not_allowed');
           const asked = msg.params?.arguments || {};
+          if (grant.reviews?.size) ctx.agreed = cliFileReview(grant, name, asked);
           const progressToken = msg.params?._meta?.progressToken;
           const progressStartedAt = Date.now();
           // Claude CLI may attach an MCP progress token to a long tool call. Report elapsed liveness while
@@ -199,6 +210,8 @@ const InternalMcpRelay = (() => {
             try { notify('notifications/progress', { progressToken, progress: elapsedSec, message: `Agent 工作流仍在运行 · ${elapsedSec}s` }); } catch {}
           }, 10000) : null;
           if (progressTimer && progressTimer.unref) progressTimer.unref();
+          // Claude Code says nothing while it waits for this tool. Without a sign of life its turn was ended after ten minutes, and the work was lost. The tool has a limit of its own.
+          const alive = setInterval(() => { const reg = activeChildren.get(grant.sessionId); if (reg && reg.internalMcpGrant === grant) reg.lastEventAt = Date.now(); }, 15000); if (alive.unref) alive.unref();
           try {
             // 命令行助手有自己的文件夹时(12b)：它经如意调的文件与命令工具也在那份里干活，和它自带的工具看到的是同一份。
             const paid = refusal ? null : await paidAnswer(name, asked, grant, ctx), args = paid?.args || asked;
@@ -228,7 +241,7 @@ const InternalMcpRelay = (() => {
               isError: result.ok === false,
             });
           } finally {
-            if (progressTimer) clearInterval(progressTimer);
+            if (progressTimer) clearInterval(progressTimer); clearInterval(alive);
           }
         }
         if (msg.method === 'resources/list') {

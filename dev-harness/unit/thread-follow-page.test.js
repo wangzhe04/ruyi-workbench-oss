@@ -47,16 +47,69 @@ test('whoever reads further up stays there; at the end the turn is followed agai
   f.follow.look('A', true); await tick(); f.net.all[1].send(HEAD, LIVE); await tick(); assert.deepEqual(f.did, ['place', 'render', 'mount', 'stay'], 'back from a hidden window');
 });
 
+test('identical interjections with different files keep the right place while the transcript loads', async () => {
+  const waiting = id => ({ text: 'read', files: [{ id, name: 'doc.txt' }] });
+  const f = await page(); let go;
+  f.hold = new Promise(resolve => { go = resolve; });
+  f.follow.look('A', true); await tick();
+  f.net.all[0].send({ ...HEAD, waiting: [waiting('a'), waiting('b')] }, LIVE, { type: 'steered', text: 'read', attachments: waiting('b').files });
+  await tick();
+  f.own = [{ ...waiting('c'), ts: Date.now() + 5 }]; go(); await tick();
+  assert.deepEqual(f.shown, [waiting('a'), f.own[0]]);
+  f.net.all[0].end(); await tick();
+});
+
+test('an unreadable attachment leaves only the delivered text when the waiting entry is unambiguous', async () => {
+  const a = { text: 'read', files: [{ id: 'a', name: 'image.png' }] }, b = { text: 'read', files: [{ id: 'b', name: 'image.png' }] };
+  const plain = { text: 'read', files: [] }, delivered = { type: 'steered', text: 'read' };
+  async function remaining(waiting, ...events) {
+    const f = await page(); let go;
+    f.hold = new Promise(resolve => { go = resolve; });
+    f.follow.look('A', true); await tick();
+    f.net.all[0].send({ ...HEAD, waiting }, LIVE, ...events); await tick();
+    go(); await tick();
+    assert.deepEqual(f.drawn, events.map(() => ['A', 'read']));
+    f.net.all[0].end(); await tick();
+    return f.shown || [];
+  }
+  assert.deepEqual(await remaining([a], delivered), []);
+  assert.deepEqual(await remaining([a, plain], delivered), [a]);
+  assert.deepEqual(await remaining([a, b], delivered), [a, b]);
+  assert.deepEqual(await remaining([a, b], delivered, delivered), []);
+  assert.deepEqual(await remaining([a, b, { ...a, text: 'other' }], delivered, delivered), [{ ...a, text: 'other' }]);
+  assert.deepEqual(await remaining([a, b], delivered, { ...delivered, attachments: b.files }), []);
+  assert.deepEqual(await remaining([a], { ...delivered, attachments: b.files }), [a]);
+});
+
 test('sentences that were added and are not read yet stand there again; one that was read meanwhile does not stand there as waiting', async () => {
-  const waits = [{ text: 'And the table?', files: [] }, { text: 'Same words.', files: [] }, { text: 'Same words.', files: [] }], read = value => ({ type: 'steered', text: value });
+  const waits = ['And the table?', 'Same words.', 'Same words.'].map((text, i) => ({ text, files: [], steerId: 'q' + i })), read = (text, steerId) => ({ type: 'steered', text, steerId });
   const f = await page(); f.shown = []; f.follow.look('A', true); await tick();
   let go; const slow = new Promise(done => { go = done; }), stored = f.stored; f.stored = null; f.hold = slow;
-  f.net.all[0].send({ ...HEAD, waiting: waits }, read('Same words.'), LIVE, read('Same words.')); await tick(); f.stored = stored; go(); await tick();
+  f.net.all[0].send({ ...HEAD, waiting: waits }, read('Same words.', 'old'), LIVE, read('Same words.', 'q1')); await tick(); f.stored = stored; go(); await tick();
   assert.deepEqual(f.shown.map(said => said.text), ['And the table?', 'Same words.'], 'the one before the line `follow_live` was read before the list was made');
   // Sent by this page while the thread was still being read: not in the list of the first line, unless it was there by then.
-  const h = await page(); h.shown = []; h.follow.look('A', true); await tick(); let on; h.hold = new Promise(done => { on = done; }); h.net.all[0].send({ ...HEAD, waiting: waits.slice(0, 1) }, LIVE, read('Read already.')); await tick();
-  h.own = [{ text: 'Long ago.', ts: 0 }, ...['Just now.', 'And the table?', 'Read already.'].map(text => ({ text, ts: Date.now() + 5 }))]; on(); await tick(); assert.deepEqual(h.shown.map(said => said.text), ['And the table?', 'Just now.']);
+  const h = await page(); h.shown = []; h.follow.look('A', true); await tick(); let on; h.hold = new Promise(done => { on = done; }); h.net.all[0].send({ ...HEAD, waiting: waits.slice(0, 1) }, LIVE, read('Read already.', 'read')); await tick();
+  h.own = [{ text: 'Long ago.', ts: 0 }, ...[['Just now.', 'new'], ['And the table?', 'q0'], ['Read already.', 'read']].map(([text, steerId]) => ({ text, steerId, ts: Date.now() + 5 }))]; on(); await tick(); assert.deepEqual(h.shown.map(said => said.text), ['And the table?', 'Just now.']);
   const g = await page(); g.shown = []; g.follow.look('A', true); await tick(); g.net.all[0].send(HEAD, LIVE); await tick(); assert.deepEqual(g.shown, []);
+});
+
+test('the follow list overlaps local receipts and live echoes by send ID even with identical files', async () => {
+  const f = await page(), item = (id, steerId) => ({ text: 'same', steerId, files: [{ id, name: 'report.pdf' }] });
+  let go; f.hold = new Promise(resolve => { go = resolve; });
+  f.follow.look('A', true); await tick();
+  f.net.all[0].send({ ...HEAD, waiting: [item('a', 'q0')] }, LIVE, { type: 'steered', text: 'same', attachments: item('b').files, steerId: 'q2' }); await tick();
+  f.own = ['a', 'a', 'b', 'c'].map((id, i) => ({ ...item(id, 'q' + i), ts: Date.now() + 5 }));
+  go(); await tick();
+  assert.deepEqual(f.shown?.map(row => row.files[0].id), ['a', 'a', 'c']);
+});
+
+test('follow keeps identical attachment messages distinct across the initial read', async () => {
+  const f = await page(), row = queueId => ({ queueId, text: 'same', files: [{ id: 'f', name: 'a.txt' }] });
+  f.follow.look('A', true); await tick();
+  let resume; f.hold = new Promise(done => { resume = done; });
+  f.net.all[0].send({ ...HEAD, waiting: [row('one'), row('two')] }, LIVE, { type: 'steered', text: 'same', queueId: 'two' });
+  await tick(); f.own = ['one', 'three'].map(id => ({ ...row(id), ts: Date.now() + 5 })); resume(); await tick();
+  assert.deepEqual(f.shown.map(said => said.queueId), ['one', 'three']);
 });
 
 test('an opening that hangs, a thread that cannot be read: the snapshot comes back, and it is not tried again at once', async () => {
@@ -93,6 +146,9 @@ test('words that wait are drawn until they stand in the thread; a log that has l
   const f = await page(); f.stored = { turnSeq: 1, messages: [] }; f.accepted = [{ text: 'waits', files: ['a.txt'] }]; f.follow.look('A', true); await tick(); f.net.all[0].send({ ...HEAD, dropped: 3 }, LIVE); await tick();
   assert.deepEqual([f.activeTurns.get('A').optimisticUserRow.content, f.did.includes('note')], ['waits', true]); f.stored = { turnSeq: 2, messages: [{ role: 'user', content: 'waits', turnSeq: 2 }] }; f.net.all[0].send(text('one')); await tick();
   assert.deepEqual([f.activeTurns.get('A').optimisticUserRow, f.state.currentSession.messages.length, f.reads], [null, 1, 2]); f.net.all[0].send(text('two')); await tick(); assert.equal(f.reads, 2);
+  // A turn that fails before its first word: the reason is the sign.
+  const g = await page(); g.stored = { turnSeq: 1, messages: [] }; g.accepted = [{ text: 'waits' }]; g.follow.look('A', true); await tick(); g.net.all[0].send(HEAD, LIVE); await tick(); g.stored = f.stored; g.net.all[0].send({ type: 'turn_failed', error: 'HTTP 401' }); await tick();
+  assert.deepEqual([g.activeTurns.get('A').optimisticUserRow, g.state.currentSession.messages.length, g.reads], [null, 1, 2]);
 });
 
 test('a turn that is over before it was drawn is not drawn any more; one that is drawn ends with its stream', async () => {
@@ -131,6 +187,8 @@ test('the column knows whose words it hears: those of a round that is over stay 
   const tail = createTailFollow({ open: net.open, unseen: () => false, documentRef: null, tell: now => told.push([now.turnSeq, now.text]), refresh: async () => {}, later: (run, ms) => timers.push({ run, ms }) }), say = () => timers.splice(0).filter(timer => timer.ms < 1000).forEach(timer => timer.run());
   tail.look('A', true); await tick(); net.all[0].send(HEAD, text('first round'), LIVE); await tick(); say(); net.all[0].send({ type: 'result', subagentId: 'k' }, text('.')); await tick(); say(); assert.deepEqual(told, [[2, 'first round'], [2, 'first round.']]);
   net.all[0].send({ type: 'result', ok: true }, { type: 'turn_summary' }); await tick(); say(); assert.deepEqual(told.at(-1), [2, 'first round.']); net.all[0].send(text('second')); await tick(); say(); assert.deepEqual(told.at(-1), [3, 'second']);
+  // The third round fails before its first word. It counts all the same, or the words of the fourth pass for those of an answer that is stored.
+  net.all[0].send({ type: 'result', ok: true }, { type: 'turn_failed', error: 'HTTP 500' }, { type: 'result', ok: false }, text('fourth')); await tick(); say(); assert.deepEqual(told.at(-1), [5, 'fourth']);
 });
 
 test('four lines for all windows: a turn of one\'s own goes through in any case, a followed one only if a line is free', async () => {

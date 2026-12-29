@@ -255,7 +255,7 @@ function holdResources(group, resources, lifetime, hold) {
   const places = lifetime ? [] : resources.filter(spec => spec.mode === 'write' && ['file', 'office', 'workspace'].includes(spec.type) && !namedFiles.has(spec)).map(spec => ({ target: spec.target, oneFile: spec.type !== 'workspace' }));
   const id = threadOfGroup(group).id, anywhere = !lifetime && resources.some(spec => storesAnywhere.has(spec)), guess = !lifetime && resources.some(spec => spec.guess);
   if (guess) for (const target of new Set(secondRows(id).map(row => row.root))) places.push({ target, oneFile: false });
-  const there = !lifetime && resources.map(spec => worksThere.get(spec)).find(Boolean), over = [...(places.length ? [writesInFolder(id, places)] : []), ...(there ? [worksInSecond(id, there)] : [])];
+  const there = !lifetime && resources.map(spec => worksThere.get(spec)).find(Boolean), over = [...(places.length ? [writesInFolder(id, places)] : []), ...(there ? [worksInSecond(id, there.root, there)] : [])];
   if (over.length) lease.written = () => { for (const done of over) done(); };
   if (anywhere) worksInBackground(id, true);
   if (anywhere || guess) for (const owner of workspaceAttributionOwners) if (owner.sessionId === id) owner.wrote = true;
@@ -562,12 +562,14 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
 
 // A node's declaration survives retries. The implicit CLI directory is added
 // only for a spawn attempt, using its actual (possibly isolated) directory.
-function workflowNodeResourceSpecs(node, cwd, cliAccess) {
+function workflowNodeResourceSpecs(node, cwd, cliAccess, servers) {
   const specs = normalizeAgentResources(node.resources, cwd);
   if (node.engine === 'claude' && cliAccess) {
     const root = normalizeAgentResource((cliAccess === 'read' ? 'read:' : '') + 'workspace:' + cwd, cwd);
     if (root && !specs.some(r => r.type === 'workspace' && (r.mode === 'write' || root.mode === 'read')
         && resourcePathContains(r.target, root.target))) specs.push(root);
+    // Direct CLI calls bypass the per-tool lease. Reserve the desktop along with the directory.
+    if (hasDesktopMcpServer(servers) && !specs.some(r => r.type === 'desktop' && r.mode === 'write')) specs.push(normalizeAgentResource('desktop', cwd));
     for (const spec of specs) spec.unseen = true;   // resourcesClash
   }
   return specs;
@@ -610,9 +612,44 @@ function releaseResourceLease(token) {
 // one now must read it again before replacing it.
 const readStamp = file => answerInTime(fsp.stat(file, { bigint: true }).then(s => [s.size, s.mtimeNs, s.ino].join(':'), error => error.code || 'unreadable'), '');
 // A share that does not answer: after two seconds it is `unknown`.
-async function answerInTime(asked, unknown) {
-  let timer; const late = new Promise(resolve => { timer = setTimeout(resolve, 2000, unknown); });
+async function answerInTime(asked, unknown, ms = 2000) {
+  let timer; const late = new Promise(resolve => { timer = setTimeout(resolve, ms, unknown); });
   try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
+}
+// Does the folder of a turn answer? Without it the model works without the rules of the project, and a disk that sleeps, here or in a NAS, needs 5 to 10
+// seconds: so the first question waits longer than that. A folder that was silent the last time gets two seconds. While that question is still open nobody
+// waits for it again and nobody asks a second one: a few that hang would block every other file of the program. A share that is gone fails after 20 to 50
+// seconds, and for a while afterwards sooner, with UNKNOWN: neither is an answer. signal: whoever stops the turn does not wait either.
+const FOLDER_WAIT_MS = { first: 12000, again: 2000 };
+async function folderAnswers(dir, signal, wait = {}) {
+  const key = workspaceBaselinePathKey(dir), began = Date.now();
+  let asked = foldersAsked.get(key);
+  const limit = asked?.silent ? FOLDER_WAIT_MS.again : FOLDER_WAIT_MS.first;
+  if (wait.key !== key) Object.assign(wait, { key, until: began + limit, probe: asked });
+  if (signal?.aborted || asked?.open && asked.late) return false;
+  // After a long queue a junction may point elsewhere. Never claim its old target, even if admission succeeded.
+  if (began >= wait.until) {
+    if (asked?.silent || !(wait.probe?.physical || wait.probe?.missing)) return false;
+    wait.until = began + FOLDER_WAIT_MS.again;
+  }
+  if (!asked?.open) {
+    const now = { open: true, late: false, silent: !!asked };
+    now.answer = fsp.realpath(dir).then(physical => { now.physical = physical; return true; }, error => {
+      if (error?.code === 'UNKNOWN' || Date.now() - began >= FOLDER_WAIT_MS.again) return false;
+      now.missing = error?.code === 'ENOENT';
+      return true;
+    }).then(ok => {
+      Object.assign(now, { open: false, silent: !ok });
+      if (ok) foldersAsked.delete(key);
+      return ok;
+    });
+    foldersAsked.set(key, asked = now);
+  }
+  wait.probe = asked;
+  const stopped = new Promise(resolve => signal?.addEventListener('abort', resolve, { once: true }));
+  const ok = await Promise.race([answerInTime(asked.answer, 'late', Math.min(limit, wait.until - began)), stopped]);
+  if (ok === 'late') asked.late = asked.silent = true;
+  return ok === true;
 }
 // What a thread (or one of its helpers: ctx.fileReader) saw when it last read or wrote a file with the native tools. Receipts only know
 // writes of these tools; an editor leaves none, and a whole-file write from an old read would take away what was saved in between.
@@ -1029,7 +1066,7 @@ function parentWorkspaceReceipts(local, threads, scope) {
 function createAgentWorkspaceChanges(cwd) {
   const latest = new Map(), events = [];
   const historyLimit = 64;
-  let sequence = 0;
+  let sequence = 0, parentHeard = 0;
   function relative(file) {
     if (typeof file !== 'string' || !file) return '';
     if (!cwd) return path.isAbsolute(file) ? path.resolve(file) : '';
@@ -1044,7 +1081,7 @@ function createAgentWorkspaceChanges(cwd) {
   function forNode(name, { fromNow = false, runId = '', since = 0 } = {}) {
     const node = runId ? runId + ':' + name : name;
     const joinedAt = fromNow ? sequence : Math.max(0, Math.min(sequence, Number(since) || 0));
-    let cursor = joinedAt, revoked = false;
+    let cursor = node === 'parent' ? Math.max(parentHeard, joinedAt) : joinedAt, revoked = false;
     const stale = new Map();   // file -> { seq, partly }: changed by a command after this node read it (noteReadPastCommand)
     const touched = new Set();   // what this node read or wrote
     function changed(file, op, scope) {
@@ -1056,7 +1093,7 @@ function createAgentWorkspaceChanges(cwd) {
       // whole-file write prepared from its earlier read would pass as an overwrite of its own latest version.
       const previous = op === 'modify' ? peerChange(file) : null;
       const unseen = previous ? readOf(previous) : true;
-      const change = { seq: ++sequence, node, runId, op, path: name, scope };
+      const change = { seq: ++sequence, node, runId, op, path: name, scope, revoked: () => revoked };
       const entry = { seq: sequence, node, op, readers: new Map() };
       if (unseen !== true) Object.assign(entry, { unseenBy: node, unseenRead: unseen });
       latest.set(key(name), entry);
@@ -1135,6 +1172,7 @@ function createAgentWorkspaceChanges(cwd) {
         if (!batch.length) return null;
         let missed = cursor < events[0].seq - 1;
         cursor = sequence;
+        if (node === 'parent') parentHeard = cursor;
         const rows = [];
         let size = 0;
         for (const item of batch.slice().reverse()) {
@@ -1153,19 +1191,16 @@ function createAgentWorkspaceChanges(cwd) {
           const prepared = await PrivacyGateway.prepareMultiSourceDisclosure(rows, scopes, { recipient,
             purpose: 'workflow-workspace-changes', sourceHash: crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex') });
           prepared.assert();
-          return { rows: prepared.value, missed, assert: prepared.assert };
+          return { rows: prepared.value, missed, assert() {
+            if (revoked || batch.some(item => item.revoked())) throw Error('workspace_group.membership_changed');
+            prepared.assert();
+          } };
         } catch { return { rows: [], missed: true }; }
       },
     };
   }
 }
 // 审计 A9:ACC 桌面工具的租约分类。write = 改变桌面/输入状态(独占);read = 只观察屏幕或窗口状态(共享)。
-const ACC_DESKTOP_WRITE_TOOLS = new Set([
-  'mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',
-  'focus_window', 'resize_window', 'move_window', 'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-  'ui_invoke', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
-  'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification',
-]);
 const ACC_DESKTOP_READ_TOOLS = new Set([
   'screenshot', 'screenshot_region', 'window_screenshot', 'observe', 'ocr_screen', 'find_on_screen', 'find_template', 'find_all_templates',
   'wait_for_image', 'wait_for_pixel', 'get_pixel_color', 'get_screen_info', 'list_windows', 'get_active_window', 'get_mouse_position',
@@ -1333,7 +1368,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, 
     const named = text => session ? SecondFolderHooks.named(session, config, text) : '', second = named([input.command, input.code, input.input, input.text].filter(text => typeof text === 'string').join('\n'));
     if (second) add('workspace:' + second, 'write', guess);
     const there = second || input.cwd && named(path.resolve(cwd, String(input.cwd)));
-    if (there) for (const spec of specs) worksThere.set(spec, there);
+    if (there) for (const spec of specs) worksThere.set(spec, { root: there, text: cliCommandText(input), cwd: path.resolve(cwd, String(input.cwd || '')) });
     const said = commandName(name, input);
     if (said) for (const spec of specs) commandNames.set(spec, said);
     if (commandMayRunBeside(name, input, cwd)) for (const spec of specs) spec.beside = true;
@@ -1345,7 +1380,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, 
   }
   // 桌面锁(审计 A9):修前是一条名字正则 —— 漏掉 macro_run / batch_actions(回放鼠标键盘)、key_down/up、ui_invoke、act_and_verify、
   // launch_application、剪贴板写、message_box,两个 agent 可以交错点击;又把只读的 get_screen_info / list_windows 也当独占写锁。
-  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 108 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
+  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 109 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
   // 只看桌面的 → 共享读锁(读读可并发、与写互斥),其余 ACC 工具(文件/Office/记忆/网络/浏览器…)不占桌面。
   // 表外的名字(第三方 MCP)仍走旧正则兜底 —— 未知的保守当写。原生 keyboard_send_keys 修前完全没锁,一并补上。
   const deskMode = name === 'keyboard_send_keys' ? 'write'

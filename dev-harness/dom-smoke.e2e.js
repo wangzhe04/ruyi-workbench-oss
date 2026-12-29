@@ -21,7 +21,7 @@ const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的�
 const cp = require('child_process'), http = require('http'), path = require('path'), fs = require('fs'), os = require('os');
 const { getFreePort } = require('./free-port.js');
 const { stopRuyiTestBrowsers } = require('./lib/browser-cleanup');
-const { CSS_COMPAT_ROUTES, CSS_ROUTES } = require('./read-frontend-css.js');
+const { CSS_COMPAT_ROUTES, CSS_ROUTES, LOOK_CSS_ROUTES } = require('./read-frontend-css.js');
 
 const WB = path.resolve(__dirname, '..', 'ruyi-workbench');
 const HOME = path.join(os.tmpdir(), 'wcw-dom-smoke-e2e');
@@ -82,7 +82,7 @@ fs.rmSync(HOME, { recursive: true, force: true }); fs.mkdirSync(HOME, { recursiv
 // 121 波 K0（34 号文 §8.4）：stewardEnabledV1 默认翻成 true、首开默认落管家视角。本件是【经典壳】的
 // 冒烟（#modelChip 已渲染、#promptInput 有 placeholder、无故障卡），管家开着虽然也能过（那些节点在
 // DOM 里只是被藏起来），但那就成了「名字说经典、实际拍的是管家」的假绿。显式关掉管家。
-fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, version: '1.0.0', permissionMode: 'bypass', stewardEnabledV1: false }));
+fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, version: '1.0.0', permissionMode: 'bypass', stewardEnabledV1: false, useClaudeCode: true }));
 const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
 wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
 const profile = path.join(os.tmpdir(), 'wcw-dom-smoke-profile-' + PORT);
@@ -104,7 +104,7 @@ const profile = path.join(os.tmpdir(), 'wcw-dom-smoke-profile-' + PORT);
     // ── A 段: 静态资源完整 ──
     console.log('── A 段: 静态资源全 200 ──');
     for (const p of ['/', '/app.js', '/js/turn-narrative.js', '/styles.css',
-      ...CSS_ROUTES.map(route => '/' + route), ...CSS_COMPAT_ROUTES.map(route => '/' + route),
+      ...CSS_ROUTES.map(route => '/' + route), ...LOOK_CSS_ROUTES.map(route => '/' + route), ...CSS_COMPAT_ROUTES.map(route => '/' + route),
       '/locales/zh-CN.json', '/locales/en-US.json']) {
       const r = await get(p);
       ok(r.status === 200 && r.body.length > 100, 'A GET ' + p + ' -> 200 (' + r.body.length + 'B) got ' + r.status);

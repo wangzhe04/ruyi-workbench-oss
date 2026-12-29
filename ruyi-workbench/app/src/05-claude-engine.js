@@ -31,14 +31,22 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
   const rights = (mode, now, folder) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny] });
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
-  const tell = state => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state });
-  return followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
+  // What the page is told. level: it is about the level, not about a switch. asked: the thread has another level, the process has not answered yet (that takes up to ten seconds). kept: it does not take it.
+  // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
+  const cli = mode => CLAUDE_PERMISSION_MODE_MAP[mode] || mode, wants = () => cli(permissionModeNow(session.id, config)), behind = () => wants() !== cli(reg.permissionModeTaken || began);
+  let told = '', want = cli(began); const tell = (state, level = false) => { onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state, level }); if (level) told = state === 'follows' ? '' : state; };
+  // settled: it goes by the thread's level. Started without the tool to ask with, it still cannot ask there, however often the level went to and fro.
+  const settled = () => { const state = !canAsk && asks(wants()) ? 'refuses' : 'follows'; if (told !== state && (told || state === 'refuses')) tell(state, true); };
+  const asked = () => { if (told !== 'asked') tell('asked', true); }, moved = () => { if (wants() === want) return; want = wants(); if (behind()) asked(); else settled(); };
+  const leave = RUYI_EVENTS.subscribe(name => { if (name === 'session.permission_mode' || name === 'config.written') moved(); }); moved();
+  const live = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
     began: rights(began, config, second),
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs)); },
     write: message => interactive && writeToChild(session.id, message),
-    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
-    onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+    onTaken: next => { reg.permissionModeTaken = own[next.mode]; if (behind()) asked(); else settled(); },
+    onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) settled(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
   });
+  return { hear: live.hear, close: () => { leave(); live.close(); } };
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
@@ -198,7 +206,7 @@ function claudeExtraDirs(session, config, workingDir) {
 }
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
-  _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _traceId = '', _workspaceBaseline = null,
+  _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _agentDeliveries = null, _traceId = '', _workspaceBaseline = null,
 }) {
   assertSessionExecutionOwner(session.id, executionOwner);
   const turnStartedAt = Date.now();
@@ -229,7 +237,7 @@ async function runClaudeTurn({
   const currentResumeRouteKey = claudeResumeRouteKey(config);
   let resumeResetReason = '';
   // An explicitly selected compaction model keeps to Ruyi's own threshold: it summarizes before the turn and starts the program anew from the summary.
-  if (!_resumeRecoveryAttempt) await maybeAutoCompactAgentSession(session, config, adapter, onEvent).catch(() => false);
+  if (!_resumeRecoveryAttempt && !slashCommand) await maybeAutoCompactAgentSession(session, config, adapter, onEvent, executionOwner?.signal).catch(() => false);
   // Proactive compatibility gate. This catches the two common deterministic failures without paying
   // for a doomed CLI spawn: (1) cwd changed, so Claude will search a different projects/<cwd> bucket;
   // (2) model/vendor route changed, so the old native branch is no longer a safe continuation target.
@@ -268,14 +276,13 @@ async function runClaudeTurn({
   // --resume silently drops that middle work. Detect "the previous assistant turn ran on the provider engine"
   // and inject just those trailing Provider turns. We inject ONLY the slice since the last Claude turn so we
   // never re-duplicate content the CLI transcript already holds.
-  const crossEngineGap = lastAssistantEngine(session.messages) === 'openai';
+  const crossEngineGap = config.autoResumeClaudeSessions && session.claudeSessionId && lastAssistantEngine(session.messages) === 'openai';
+  const preTurnCount = session.messages.length;
   const recoverySource = crossEngineGap ? claudeProviderTailSince(session.messages) : session.messages;
-  const agentRecoverySummary = String(session.agentRecoverySummary || '').trim();
-  const recoveryHistorySource = (typeof _recoveryHistoryOverride === 'string'
-      ? _recoveryHistoryOverride
-      : (agentRecoverySummary
-        ? `[Ruyi 已压缩的前文摘要；请把它作为此前会话的权威连续性上下文]\n${agentRecoverySummary}${slashCommand ? '' : recoveryAfterSummary(session.messages)}`
-        : (!slashCommand ? recoveryCopy(recoverySource) : '')));
+  const agentRecoverySummary = slashCommand ? '' : String(session.agentRecoverySummary || '').trim();
+  const recoveryHistorySource = _recoveryHistoryOverride ?? (agentRecoverySummary
+        ? `[Ruyi 已压缩的前文摘要；请把它作为此前会话的权威连续性上下文]\n${agentRecoverySummary}${recoveryAfterSummary(session.messages)}`
+        : (!slashCommand ? recoveryCopy(recoverySource) : ''));
   const recoveryHistory = recoveryHistorySource
     ? await ObservationRecoveryHooks.sealRuntimeText(session.id, recoveryHistorySource)
     : '';
@@ -292,7 +299,7 @@ async function runClaudeTurn({
     session.turnSeq = (Number(session.turnSeq) || 0) + 1;
     session.messages.push({
       role: 'user',
-      content: message,
+      content: message, sendId: driverAuto ? undefined : executionOwner?.sendId,
       attachments: attachments || [],
       turnSeq: session.turnSeq, // v0.8-S4b: stamp turnSeq for rewind (see runOpenAiTurn)
       traceId: activeTraceId,
@@ -349,9 +356,8 @@ async function runClaudeTurn({
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
     { cliType: agentCliType, signal: executionOwner?.signal, executionOwner, executionOwnerCurrent: () => !executionOwner || turnSettlers.get(session.id) === executionOwner, executionOwnerRevalidate: () => revalidateSessionExecutionPermission(session.id, executionOwner) }, // 本 CLI 原生会读的导入条目在核心预算之前摘掉(下面 filterMemoryForNativeCli 保留作兜底)
   ).catch(error => { if (memoryPreflightMustPropagate(error)) throw error; return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }; });
-  // 本条消息的记忆检索结果:回执,稍后(记忆段)再把相关记忆索引接在它后面 —— 都随每条消息变化,所以走每回合信封(turnMemoryEnvelope),
-  // 不进按 hash 去重的稳定索引(#10)。这个名字沿用。
-  let memoryTurnCheck = buildMemoryCheckPrompt(memoryPreflight.status, config);
+  // 回执和相关索引一起进每回合信封。索引不可用时只发回执。
+  let memoryTurnCheck;
   // cmd8191 防线: 先把与 append/agents 无关的尾部参数(tailArgs)全部定下来,才能精确核算整行剩余预算。
   // (就是原来跟在 append 块后面的 --resume / --add-dir / extraClaudeArgs,内容不变,仅提前收集、最后统一 push。)
   const tailArgs = [];
@@ -509,8 +515,7 @@ async function runClaudeTurn({
       // (playbook 索引、记忆指南…≈5KB)带着新的相关列表全量重发进 transcript,旧回合的列表还不标过期。
       const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core' });
       if (memSec) indexSecs.push(memSec);
-      const relatedSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'related' });
-      if (relatedSec) memoryTurnCheck = memoryTurnCheck ? memoryTurnCheck + '\n' + relatedSec : relatedSec;
+      memoryTurnCheck = buildMemoryTurnSection(memEntries, 'claude', config, memoryConflicts, memoryPreflight.status);
     } catch { /* 记忆注入绝不可阻断回合 */ }
     // 第26波b(两引擎对称): 任务账本 digest 并入 append —— 与 Provider 侧 buildMissionPromptSection 同源,
     // 让 Claude 引擎在长任务里同样知道整体目标与进度。fits-or-drop(同记忆契约,免破坏闭合围栏);% ! 全角中和;
@@ -568,12 +573,13 @@ async function runClaudeTurn({
       session.injectedIndexHash = indexPayloadHash;
     }
   }
+  memoryTurnCheck ??= buildMemoryCheckPrompt(memoryPreflight.status, config, true);
   const currentUserEnvelope = `<current_user_message>\n${basePrompt}\n</current_user_message>`;
   // 回执 + 相关记忆索引(memoryTurnCheck)都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
   const turnMemoryEnvelope = !slashCommand && memoryTurnCheck ? memoryTurnCheck + '\n\n' + currentUserEnvelope : currentUserEnvelope;
   // 代理模式 v2:命令行引擎没有 providerHistory 可在迭代边界注入 —— 后台代理的交付信封在下一回合开头拼进 prompt,
   // 同一张已读表(11 drainAgentEnvelopesText),只投递一次;斜杠命令回合不拼。
-  const agentDeliveries = (!slashCommand && EventStreamHooks.drainAgentEnvelopesText) ? await EventStreamHooks.drainAgentEnvelopesText(session) : '';
+  const agentDeliveries = _agentDeliveries ?? ((!slashCommand && EventStreamHooks.drainAgentEnvelopesText) ? await EventStreamHooks.drainAgentEnvelopesText(session) : '');
   const assembledPrompt = (recoveryHistory || indexInjection || agentDeliveries || (!slashCommand && memoryTurnCheck))
     ? [recoveryHistory, indexInjection, agentDeliveries, turnMemoryEnvelope].filter(Boolean).join('\n\n')
     : basePrompt;
@@ -678,7 +684,7 @@ async function runClaudeTurn({
   } catch (error) { await tellWords(session, heard, false).catch(() => {}); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
-  const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
+  const reg = { buildSteerAttachmentPrompt: (files, meta) => buildAttachmentPrompt(files) + buildDeliveryRevisionPrompt(meta), child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
   // MCP-triggered workflows report progress through the active turn registry rather than through Claude's
   // stdout.  Count those events as activity too; otherwise Claude can be quietly waiting on an active DAG while
   // the parent CLI watchdog mistakes it for an idle process.
@@ -701,7 +707,7 @@ async function runClaudeTurn({
     if (reg.exited || reg.pausePending) return; // 第27f波:存档暂停期间豁免看门狗——否则 idle 会在 TTL 内先杀子进程,决定窗口被截断
     if (hasPendingQuestionForSession(session.id)) return; // 提问挂起豁免:回答窗口由提问自身超时(+UI 心跳续时)兜底,此处杀子会吞掉用户正在写的回答
     if (hasPendingPermissionForSession(session.id)) return; // 128f-⑪:权限挂着同样豁免 —— 窗口由它自己的计时器兜底(到点必拒)
-    if (Date.now() - reg.lastEventAt > idleLimitMs) {
+    if (AwakeTime.since(reg.lastEventAt) > idleLimitMs) {
       reg.state = 'watchdog-timeout';
       onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — terminating` });
       try { reg.child.stdin.end(); } catch { /* ignore */ }
@@ -946,7 +952,7 @@ async function runClaudeTurn({
         const originalId = nativeClaudeWaitTools.get(ev.id);
         nativeClaudeWaitTools.delete(ev.id);
         const waitingAgent = nativeClaudeAgents.get(originalId);
-        const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError);
+        const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError, { taskOutput: true });
         if (waitingAgent && resultInfo.background) emitNativeProgress(waitingAgent, 'Claude 子代理仍在运行，继续等待', { state: 'waiting' });
         else if (waitingAgent) finishNativeAgent(waitingAgent, resultInfo);
       } else {
@@ -1084,8 +1090,9 @@ async function runClaudeTurn({
     logEvent({ kind: 'claude_resume_retry', sessionId: session.id, reason: 'transcript-missing' });
     downstreamEvent({ type: 'resume_recovery', reason: 'transcript-missing', automatic: true, traceId: activeTraceId });
     return runClaudeTurn({
-      session, message, attachments, cwd, onEvent: downstreamEvent, config, driverAuto, agentTeam, executionOwner,
-      _resumeRecoveryAttempt: true, _recoveryHistoryOverride: recoveryHistory, _traceId: activeTraceId,
+      session, message, attachments, cwd, onEvent: downstreamEvent, config, driverAuto, agentTeam, messageMeta, executionOwner,
+      _resumeRecoveryAttempt: true, _recoveryHistoryOverride: crossEngineGap && !slashCommand && !agentRecoverySummary
+        ? recoveryCopy(session.messages.slice(0, preTurnCount)) : recoveryHistory, _agentDeliveries: agentDeliveries, _traceId: activeTraceId,
       _workspaceBaseline: workspaceTurnBaseline,
     });
   }
@@ -1096,14 +1103,14 @@ async function runClaudeTurn({
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
   const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoiseCapture.toString().trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
-    : String(exit.error && exit.error.message || stderrTrimmed || noise || frameError || `${agentCliLabel} CLI failed`)).slice(0, 2000);
+    : String(exit.error && (tooDeepToStart(workingDir) || exit.error.message) || stderrTrimmed || noise || frameError || `${agentCliLabel} CLI failed`)).slice(0, 2000);
   // Without a word of the model there may still be one of the program. What stands in the error of a failed turn is not said twice.
   const finalText = assistantText.trim() || (failed && !exit.error && !stderrTrimmed ? '' : noise) || (stderrTrimmed && !failed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : '');
   // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
   // baseline (revertible:false), and each counts as a command. todo_write and mission_update of the MCP child reach the
   // conversation on disk through the loopback, so the end reads them back from there.
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
+    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
     // always Anthropic; model is the configured CLI model ('' means the CLI default).
     who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,
@@ -1307,9 +1314,8 @@ function sanitizeProvider(raw) {
     ...(normalizeAnthropicAuth(raw.anthropicAuth) ? { anthropicAuth: normalizeAnthropicAuth(raw.anthropicAuth) } : {}),
     ...(normalizeAnthropicThinking(raw.anthropicThinking) ? { anthropicThinking: normalizeAnthropicThinking(raw.anthropicThinking) } : {}),
     ...(normalizeAnthropicFallbacks(raw.anthropicFallbacks) ? { anthropicFallbacks: normalizeAnthropicFallbacks(raw.anthropicFallbacks) } : {}),
-    // v0.8-S6: vision (boolean, default false) — the gate for the v0.9 vision回路 (image parts to the model).
-    // Passed through untouched by sanitizeProvider; surfaced in the capability matrix (provider.vision).
-    vision: raw.vision === true,
+    // A missing choice means automatic. Never persist the current model's inferred answer.
+    ...(ModelSight.choice(raw) === undefined ? {} : { vision: raw.vision === true }),
     // v0.9-S6 (D4): subagentModel — optional model id runSubAgent uses for spawn_agent sub-turns on THIS
     // provider. Empty ('') = fall back to the main model. Trimmed + length-capped (same shape as `model`).
     subagentModel: str(raw.subagentModel, 120).trim(),
@@ -1348,7 +1354,7 @@ function maskKey(key) {
 // 一条 provider 的启动向量 = 这份密钥实际会被送到哪几个地址:
 //   · baseUrl —— 每回合的对话请求(Authorization: Bearer <apiKey>);
 //   · audioBaseUrl —— 114a 的 ASR 转写端点,同一份 apiKey(05:1642 `provider.audioBaseUrl || provider.baseUrl`);
-//   · extraBaseUrls —— v1.0-S6 的 failover 备用端点。09:1268 的 streamWithFailover 逐个试
+//   · extraBaseUrls —— v1.0-S6 的 failover 备用端点。12d 的 streamWithFailover 逐个试
 //     `[baseUrl, ...extraBaseUrls]`,**每一个都带同一个 Authorization**。所以它【算】启动向量:
 //     只往列表里加一条,首字节前一次失败就足以把真 key 送去新加的那个地址。
 // extraHeaders 里那些被掩码的敏感头(可能就是另一份凭据)跟 apiKey 同一道闸 —— 它们和 apiKey 去的是
@@ -1366,7 +1372,6 @@ function maskKey(key) {
 //     所以留空不是「少一个地址」而是【回落到 baseUrl】,那本来就在集合里);
 //   · extraBaseUrls —— streamWithFailover 逐个试的备用端点,每一个都带同一个 Authorization。
 function providerLaunchUrls(provider) { return ProviderConnection.addresses(provider); }
-function providerLaunchVectorKey(provider) { return JSON.stringify(providerLaunchUrls(provider)); }
 // 闸的判据是【没有新增地址】(子集),不是「逐字节相等」。
 // 危险的从来只有一种形状:密钥被送到一个它【原本去不到】的地址。把地址删掉、或者把 audioBaseUrl
 // 清空让它回落到 baseUrl,都是【收窄】—— 剩下的每一个地址原本就在收这份密钥,收窄不可能泄漏。
@@ -1737,7 +1742,7 @@ function maskSecrets(config) {
       if (!p || typeof p !== 'object') return p;
       const key = typeof p.apiKey === 'string' ? p.apiKey : '';
       return {
-        ...p, apiKey: maskKey(key), hasKey: key.length > 0,
+        ...p, apiKey: maskKey(key), hasKey: key.length > 0, visionNow: (({ vision, visionBy, model, models }) => ({ vision, by: visionBy, model: model || models?.[0]?.id || '' }))(ModelSight.see(p)),   // for the line under the choice
         // 107-S2(L3):三个 URL 字段过 04 的 safeUrlForDisplay。没有凭据的地址逐字节不变(绝大多数配置),
         // 所以这三行对既有安装是零行为变化;带 `u:p@` 或 `?api_key=` 的才会看到脱敏形。
         ...(typeof p.baseUrl === 'string' && p.baseUrl ? { baseUrl: safeUrlForDisplay(p.baseUrl) } : {}),
@@ -1805,6 +1810,9 @@ function providersAsGiven(incoming, current) {
       if (own.exact) exactBackups.push(own.address);
       return own.address;
     };
+    // A stale settings card must not undo a switch to text only in another window.
+    const stale = prev?.vision === false && (p.visionNow ? p.visionNow.by !== 'person' || p.visionNow.vision : ModelSight.choice(p) === undefined);
+    if (stale) { p.vision = false; delete p.visionBy; }
     return { ...p, ...(typeof p.baseUrl === 'string' ? { baseUrl: taken.address } : {}),
       ...(p.audioBaseUrl ? { audioBaseUrl: plain(p.audioBaseUrl) } : {}), ...(Array.isArray(p.extraBaseUrls) ? { extraBaseUrls: p.extraBaseUrls.map(plain) } : {}),
       connection: { ...connection, query: taken.query || [], exact: taken.exact === true, exactBackups } };
@@ -1972,7 +1980,7 @@ function resolveProvider(config, id) {
   return p && p.type === 'openai-compat' ? p : null;
 }
 function activeOpenAiProvider(config) {
-  return resolveProvider(config, config && config.activeProvider);
+  return ModelSight.see(resolveProvider(config, config && config.activeProvider));   // `vision` as its model has it
 }
 
 // 127-114c②/④/⑤:ASR 服务商解析与出站转写【一份事实源】—— ② 的转写路由(13b)、④ 的附件管线(13b)、
@@ -2117,16 +2125,10 @@ const voiceLexiconStore = WorkDataStore.createJson({
   onCorrupt(error) {
     try { logEvent({ kind: 'voice_lexicon_corrupt', error: String(error && error.message || error).slice(0, 200) }); } catch { /* 诊断永不阻断 */ }
   },
-  // M3-2d: 工作数据加密（开关关时与旧 DurableJsonStore 逐字节一致）。键集经 01p 的延迟绑定钩子拿，
-  // 免得本模块静态依赖 02、把 01o 拖进依赖环。
-  purpose: 'user-config', scopeId: 'global', recordId: 'voice-lexicon',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
-  quarantine: true,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  quarantine: true });
 const voiceLexiconChains = new Map();
-// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与加密记录读不出来（缺钥/认证失败/开关不可知）。
+// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与密文。
 // 后者绝不能当成"空词表"——否则紧接着的 update 会拿空表把密文覆盖掉（2026-10 审查实测的数据丢失）。
 const voiceLexiconFailureIsWorkData = error => {
   const code = String((error && error.code) || '');

@@ -3,7 +3,7 @@
 const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
   const MAX_PNG = 5 * 1024 * 1024, MAX_PIXELS = 8000000;
   const MAX_TEXT = 4 * Math.ceil(MAX_PNG / 3) + 32768, MAX_FILE = 12 * 1024 * 1024;
-  const SCHEMA = 1, PURPOSE = 'cache';
+  const SCHEMA = 1;
   const manifestKeys = 'authorization,bytes,coverage,expiresAt,height,mime,name,payloadHash,policyHash,policyRevision,processorHash,processorVersion,regionsHash,rulesHash,schema,scope,sourceHash,sourceRevision,transformHash,type,width';
   const bindingKeys = 'policyHash,policyRevision,processorHash,processorVersion,revocationRevision,rulesHash,sourceHash,sourceRevision';
   const fail = suffix => { throw Object.assign(new Error('media_store.' + suffix), { code: 'media_store.' + suffix, statusCode: 409 }); };
@@ -77,20 +77,11 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
       finally { fillBuffer(bytes,0); }
       return value;
     }
-  function validateSealedText(text, { scopeId, recordId: id } = {}) { parseStoredText(text, { scopeId, id }); return true; }
-  function create({ root, scopeId, keys, enabled, writeJson, authority, now = Date.now } = {}) {
-    if (typeof root !== 'string' || !nodePath.isAbsolute(root) || !revision(scopeId) || typeof enabled !== 'function'
+  function create({ root, scopeId, writeJson, authority, now = Date.now } = {}) {
+    if (typeof root !== 'string' || !nodePath.isAbsolute(root) || !revision(scopeId)
       || typeof writeJson !== 'function' || !authority || typeof authority.capture !== 'function' || typeof authority.assert !== 'function'
       || typeof now !== 'function') fail('host');
     root = nodePath.resolve(root); // A trusted composition supplies one dedicated family root.
-    // An unavailable switch is never permission to persist plaintext. Keep legacy Store defaults unchanged.
-    const strictEnabled = async () => {
-      let value;
-      try { value = await enabled(); }
-      catch (cause) { throw Object.assign(new Error('media_store.switch_unavailable', { cause }), { code:'media_store.switch_unavailable', statusCode:503 }); }
-      if (value !== true && value !== false) fail('switch_unavailable');
-      return value;
-    };
     const chains = new Map(), issued = new Map();
     const fileFor = id => { if (!recordId(id)) fail('id'); return nodePath.join(root, id + '.json'); };
     const serial = (id, work) => {
@@ -111,9 +102,7 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
       return file;
     }
     function parse(text, id) { return parseStoredText(text, { scopeId, id }); }
-    const storeFor = (id, file, writer = writeJson) => WorkDataStore.createText({ file: () => file, purpose: PURPOSE, schema: SCHEMA,
-      scopeId, recordId: id, keys, enabled:strictEnabled, writeJson:writer, chunked: true, maxPlaintextBytes: MAX_TEXT, maxFileBytes: MAX_FILE,
-      validateSealedText: text => { parse(text,id); return true; } });
+    const storeFor = (id, file, writer = writeJson) => WorkDataStore.createText({ file: () => file, writeJson:writer, passReadError: true });
     async function capture(sourceId, manifest, revocationRevision) {
       // The real composition must resolve durable current source/policy/processor/revocation authority.
       // A previously stored manifest or a process ticket is never that authority.
@@ -139,7 +128,6 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
       const owned = Buffer.from(bytes), frozenManifest = clone(manifest);
       try {
         validateManifest(frozenManifest,scopeId); validatePng(owned,frozenManifest);
-        await strictEnabled();
         const snapshot = await authority.capture(sourceId); validateBinding(snapshot?.binding);
         const revocationRevision = snapshot.binding.revocationRevision;
         // Keep the exact first authority snapshot through every await, including write completion.
@@ -181,8 +169,6 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
     }
     async function read(id) {
       return serial(id,async () => {
-        // Store reads do not consult enabled(); apply this same strict wrapper before any cold read.
-        await strictEnabled();
         const file = await checkPath(id), value = parse(await storeFor(id,file).read(),id);
         await checkPath(id);
         const check = await capture(value.sourceId,value.manifest,value.revocationRevision); check();
@@ -207,5 +193,5 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
     async function dispose() { for (const id of [...issued.keys()]) await remove(id); }
     return Object.freeze({ put, read, remove, dispose });
   }
-  return Object.freeze({ create, validateSealedText, SCHEMA, PURPOSE, LIMITS:Object.freeze({MAX_PNG,MAX_TEXT,MAX_FILE,MAX_PIXELS}) });
+  return Object.freeze({ create, SCHEMA, LIMITS:Object.freeze({MAX_PNG,MAX_TEXT,MAX_FILE,MAX_PIXELS}) });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'), require('node:zlib'));

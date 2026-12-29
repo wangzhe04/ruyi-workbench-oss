@@ -263,6 +263,20 @@ test('the step from http to https on the same host is followed with everything; 
   } finally { globalThis.fetch = real; }
 });
 
+test('a request that carries pictures or prepared media stops at any redirect and names the address', async () => {
+  const real = globalThis.fetch, seen = [];
+  globalThis.fetch = async (url, init) => { seen.push([String(url), init.redirect]); return new Response(null, { status: 307, headers: { location: '/v1/messages' } }); };
+  const headers = ProviderConnection.headers({ apiKey: KEY });
+  try {
+    for (const url of ['http://ai.corp.example/v1/messages?sig=1', 'http://ai.corp.example/v1/messages']) {
+      seen.length = 0;
+      await assert.rejects(providerFetch(url, { method: 'POST', headers, body: '{"a":1}', redirect: 'error' }),
+        error => error.code === 'provider.redirected' && error.status === 307 && error.target === 'http://ai.corp.example');
+      assert.deepEqual(seen, [[url, 'manual']], 'not one step is taken, and "error" is not left to fetch, which would only say "fetch failed"');
+    }
+  } finally { globalThis.fetch = real; }
+});
+
 test('a failed test has a code of its own for each reason, also for a certificate and a proxy', async () => {
   const { ProviderCheckHooks } = hooks, real = globalThis.fetch, provider = normalizeConfig({ providers: [service({ baseUrl: 'https://ai.corp.example/v1', model: 'm', extraHeaders: {}, connection: {} })] }).config.providers[0];
   const failing = (message, code) => { globalThis.fetch = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(message), { code }) }); }; };
@@ -285,5 +299,11 @@ test('a failed test has a code of its own for each reason, also for a certificat
     globalThis.fetch = async url => (String(url).endsWith('/models') ? new Response('', { status: 302, headers: { location: 'https://docs.example/models' } }) : new Response('{"choices":[{"message":{"content":"pong"}}]}', { status: 200 }));
     const works = await ProviderCheck.test(provider); assert.deepEqual([works.ok, works.modelsUnavailable, works.answered], [true, true, true]);
     assert.equal((await ProviderCheck.test({ ...provider, model: '', models: [] })).code, 'provider.test_redirected');
+    assert.equal(Object.hasOwn(works, 'sample'), false);
+    replies([200, '{"data":[{"id":"m"}]}'], [200, JSON.stringify({ choices: [{ message: { content: 'pong ' + KEY + ' ' + 'x'.repeat(180) } }] })]);
+    const receipt = await ProviderCheck.test(provider, true, true);
+    assert.equal(receipt.answered, true);
+    assert.ok(receipt.sample.startsWith('pong ') && receipt.sample.length <= 120);
+    assert.ok(!JSON.stringify(receipt).includes(KEY));
   } finally { globalThis.fetch = real; delete ProviderCheckHooks.computerProxy; }
 });

@@ -119,9 +119,22 @@ export function turnTouched(summary) {
     || (Number(summary?.commands) || 0) > 0;
 }
 
-// What the server notes on a plan whose turn ended before anybody decided it (04 clearPendingPlans). Nobody turned it down: the
-// card says so, the live one (tool-runtime.js) as well as the one drawn from the thread (chat-static-renderer.js).
-export const planEndedWithTurn = note => /^(?:turn [a-z_-]+|Ruyi turn cancelled|session ended)$/.test(String(note || ''));
+// What the card of the changes says, whether it is told by the turn at its end or stands in the thread (turn-row.js `madeFrom`).
+export const changesFrom = ({ type, traceId, ...summary }) => 'changes ' + JSON.stringify(summary);
+
+// A thread that is read again brings every message as a new object. Is it the one of before? No copy, no text of a large result written out,
+// and the first difference ends it.
+export function sameWords(a, b) {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  // Copy validation compares the serialized source, including property order.
+  const keys = Object.keys(a), other = Object.keys(b);
+  return keys.length === other.length && keys.every((key, i) => key === other[i] && sameWords(a[key], b[key]));
+}
+
+// What the server notes on a plan whose turn ended before anybody decided it (04 clearPendingPlans, 07 requestPlanApproval). Nobody
+// turned it down, and its card says so (turn-plan.js).
+export const planEndedWithTurn = note => /^(?:turn [a-z_-]+|Ruyi turn cancelled|session ended|plan approval timed out)$/.test(String(note || ''));
 
 // Persisted steering is stored as a user row for compatibility and, in newer sessions, also embedded in
 // the following assistant narrative. Both classic chat and Preview's raw lens consume this same filter so
@@ -164,9 +177,15 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
   return visible;
 }
 
-export function captureScrollAnchor(container) {
+// Which files came with a sentence that the person has added to a turn. The same words with other files are another sentence.
+export function steerAttachmentKey(attachments) {
+  return attachments.length ? JSON.stringify(attachments.map(a => [a.id || '', a.name || ''])) : '';
+}
+
+// follows: the person follows the end. Whoever has turned up a little is near it, and is not taken there.
+export function captureScrollAnchor(container, follows = true) {
   if (!container) return null;
-  const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
+  const atBottom = follows && container.scrollHeight - container.scrollTop - container.clientHeight < 120;
   if (atBottom) return { atBottom: true };
   const top = container.getBoundingClientRect().top;
   const rows = container.querySelectorAll('[data-message-key]');

@@ -294,7 +294,10 @@ try {
   ok(Boolean(say && say.data && say.data.trigger), `B0a steward.say 到达(trigger=${say && say.data && say.data.trigger})`);
   ok(Boolean(say && latencyMs(say) <= 1000), `B0b steward.say 延迟 ${say ? latencyMs(say) : '∞'} ms ≤ 1000`);
   ok(!stream.frames.some(f => f.data && String(f.data.sessionId || '') === 'steward'),
-    'B0c 管家自己的会话不进 thread.*(它的动静只走 steward.say)');
+    'B0c 管家自己的会话不进 thread.*(它的动静只走 steward.say 与 steward.turn)');
+  const turnsOfHis = () => stream.frames.filter(f => f.event === 'steward.turn').map(f => f.data.running);
+  await waitForFrame(stream, f => f.event === 'steward.turn' && f.data.running === false, 5000);
+  ok(ack.data.steward?.running === false && ack.data.steward?.asleep === false && turnsOfHis()[0] === true && turnsOfHis().at(-1) === false, `B0d 管家自己的回合起止各来一帧，连上那一刻也说一次(新界面的「全部停下」「唤醒管家」读它;实得 ${JSON.stringify([ack.data.steward, turnsOfHis()])})`);
 
   /* ═════════ e 管家新开线程 -> thread.created ═════════ */
   const createdPromise = waitForFrame(stream, f => f.event === 'thread.created', 60000);

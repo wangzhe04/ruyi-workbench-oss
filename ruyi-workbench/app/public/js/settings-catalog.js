@@ -28,6 +28,7 @@ export const SETTINGS_CATALOG = Object.freeze([
     id: 'setcatAppearance', tab: 'basic', titleKey: 'settings.catalog.appearance.title',
     fields: [
       { key: 'theme', type: 'select', level: 'basic', options: ['system', 'light', 'dark'], optionKeyPrefix: 'settings.catalog.theme.', fallback: 'system' },
+      { key: 'newLook', type: 'toggle', level: 'basic', fallback: false },   // js/look.js, as long as there are two looks
     ],
   },
   {
@@ -142,6 +143,12 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'stewardReadBudgetChars', type: 'number', min: 4000, max: 400000, step: 1000, unitKey: 'settings.catalog.unit.chars', fallback: 48000 },
     ],
   },
+  // ── 模型分配 ──
+  // 这台电脑上的程序（167）：没用过 Claude Code 的人看不到它，这里是把它叫回来的唯一一处；Ctrl+K 里搜它的名字也到这里。
+  {
+    id: 'setcatPrograms', tab: 'models', titleKey: 'settings.catalog.programs.title',
+    fields: [{ key: 'useClaudeCode', type: 'toggle', fallback: true, status: 'claudeCode' }],   // the line below it: js/claude-code-use.js
+  },
   // ── Agent CLI ──
   {
     id: 'setcatCliDirs', tab: 'claude', titleKey: 'settings.catalog.cliDirs.title', hintKey: 'settings.catalog.cliDirs.hint',
@@ -172,7 +179,7 @@ export const SETTINGS_CATALOG = Object.freeze([
   {
     id: 'setcatMcpExtra', tab: 'integrations', titleKey: 'settings.catalog.mcpExtra.title', before: 'toolboxSettingsHost',
     fields: [
-      { key: 'includeWorkbenchMcp', type: 'toggle', fallback: true },
+      { key: 'includeWorkbenchMcp', type: 'toggle', fallback: true, claudeOnly: true },
       { key: 'enableMcpDropIn', type: 'toggle', fallback: true },
       { key: 'toolCatalogCacheTtlMs', type: 'number', scale: SEC, min: 5, max: 600, unitKey: 'settings.catalog.unit.seconds', fallback: 60000 },
     ],
@@ -650,6 +657,12 @@ function make(doc, tag, cls, text) {
   return node;
 }
 
+function catalogText(doc, tag, cls, key, t) {
+  const node = make(doc, tag, cls, key ? t(key) : '');
+  if (key) node.dataset.i18n = key;
+  return node;
+}
+
 function renderValueControl(doc, field, t) {
   const id = catalogFieldId(field);
   switch (field.type) {
@@ -671,14 +684,14 @@ function renderValueControl(doc, field, t) {
       input.inputMode = 'numeric';
       wrap.appendChild(input);
       // 单位格恒在（没有单位也占位），一段里的数字框右缘才对得齐。
-      wrap.appendChild(make(doc, 'span', 'setcat-unit', field.unitKey ? t(field.unitKey) : ''));
+      wrap.appendChild(catalogText(doc, 'span', 'setcat-unit', field.unitKey, t));
       return wrap;
     }
     case 'select': {
       const select = make(doc, 'select');
       select.id = id;
       for (const value of field.options) {
-        const option = make(doc, 'option', '', t(`${field.optionKeyPrefix}${value}`));
+        const option = catalogText(doc, 'option', '', field.optionKeyPrefix + value, t);
         option.value = value;
         select.appendChild(option);
       }
@@ -709,12 +722,12 @@ function renderValueControl(doc, field, t) {
 function renderRow(doc, field, t) {
   const wide = field.type === 'textarea' || field.type === 'lines' || field.type === 'text';
   const row = make(doc, 'div', 'setcat-row' + (wide ? ' setcat-row-wide' : ''));
-  row.dataset.key = field.key;
+  row.dataset.key = field.key; if (field.claudeOnly) row.dataset.claudeOnly = '';
   const text = make(doc, 'div', 'setcat-text');
-  const label = make(doc, 'label', 'setcat-label', t(catalogLabelKey(field)));
+  const label = catalogText(doc, 'label', 'setcat-label', catalogLabelKey(field), t);
   label.htmlFor = catalogFieldId(field);
   text.appendChild(label);
-  text.appendChild(make(doc, 'p', 'setcat-hint', t(catalogHintKey(field))));   // 每一项都有一句说明（unit/settings-catalog.test.js 钉两份语言都齐）
+  text.appendChild(catalogText(doc, 'p', 'setcat-hint', catalogHintKey(field), t));
   if (field.status) {
     // 150 U10：行内状态句（文案由 fillSettingsCatalog 按 status 写；role=status 让读屏听得见「加载中 → 就绪」）。
     const line = make(doc, 'p', 'setcat-status');
@@ -739,7 +752,7 @@ function renderSection(doc, section, t) {
   node.dataset.catalog = section.tab;
   const headingId = `${section.id}Heading`;
   node.setAttribute('aria-labelledby', headingId);
-  const heading = make(doc, 'h4', 'settings-subhead', t(section.titleKey));
+  const heading = catalogText(doc, 'h4', 'settings-subhead', section.titleKey, t);
   heading.id = headingId;
   let body = node;
   if (section.fold) {
@@ -752,9 +765,9 @@ function renderSection(doc, section, t) {
   } else {
     node.appendChild(heading);
   }
-  if (section.hintKey) body.appendChild(make(doc, 'p', 'muted prov-hint', t(section.hintKey)));
+  if (section.hintKey) body.appendChild(catalogText(doc, 'p', 'muted prov-hint', section.hintKey, t));
   if (section.needsKey) {
-    const note = make(doc, 'p', 'muted prov-hint', t(section.needsKey));
+    const note = catalogText(doc, 'p', 'muted prov-hint', section.needsKey, t);
     note.id = `${section.id}Needs`;
     note.hidden = true;
     body.appendChild(note);
@@ -774,45 +787,68 @@ function renderSection(doc, section, t) {
   return node;
 }
 
-// 把目录里每一段挂进对应页签（已挂过且语言没变的跳过 —— fillSettings 会反复调用）。返回新挂上/重画的段数。
-// 走查 W1-2：段落的标题、说明、下拉项文案都是挂载那一刻用 t() 焊死的；开机先按 navigator.language 画、读到 config.locale 才 setLocale，
-// 之后（以及设置里切语言）这 ~20 段就停在旧语言。每段记一个 dataset.lang，语言变了就整段重画（折叠段的展开态带过去）。
+// A language or look change can arrive mid-edit. Keep the controls, their focus and open folds.
 export function mountSettingsCatalog({ doc = document, t, onSave, lang }) {
   const langNow = String(lang !== undefined ? lang : (doc.documentElement && doc.documentElement.lang) || '');
   let mounted = 0;
   for (const section of SETTINGS_CATALOG) {
     const existing = doc.getElementById(section.id);
     if (existing && existing.dataset.lang === langNow) continue;
+    if (existing) {
+      for (const text of existing.querySelectorAll('[data-i18n]')) text.textContent = t(text.dataset.i18n);
+      for (const field of section.fields) if (field.placeholderKey) doc.getElementById(catalogFieldId(field)).placeholder = t(field.placeholderKey);
+      existing.dataset.lang = langNow;
+      continue;
+    }
     const panel = doc.getElementById(`stab-${section.tab}`);
     if (!panel) continue;
     const node = renderSection(doc, section, t);
     node.dataset.lang = langNow;
-    if (existing) {
-      const oldFold = existing.querySelector && existing.querySelector('details.setcat-fold');
-      const fold = node.querySelector && node.querySelector('details.setcat-fold');
-      if (oldFold && fold) fold.open = oldFold.open;
-      existing.replaceWith(node);
-    } else {
-      const anchor = section.before ? doc.getElementById(section.before) : null;
-      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(node, anchor);
-      else panel.appendChild(node);
-    }
+    const anchor = section.before ? doc.getElementById(section.before) : null;
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(node, anchor);
+    else panel.appendChild(node);
     for (const field of section.fields) wireField(doc, field, onSave);
     mounted += 1;
   }
   return mounted;
 }
 
+// The overview and the full form share these selects. A save can refill their
+// values, so keep the last choice separately until the earlier write finishes.
+export function bindSettingChange(node, save) {
+  if (!['setcat_theme', 'cfgLocale', 'cfgOutputStyle'].includes(node.id)) {
+    node.addEventListener('change', save);
+    return;
+  }
+  let pending;
+  node.addEventListener('change', async () => {
+    if (node.hasAttribute('aria-busy')) { pending = node.value; return; }
+    node.setAttribute('aria-busy', 'true');
+    try {
+      for (;;) {
+        const choice = node.value;
+        await save();
+        if (pending === undefined || pending === choice) break;
+        node.value = pending;
+        pending = undefined;
+      }
+    } finally {
+      pending = undefined;
+      node.removeAttribute('aria-busy');
+    }
+  });
+}
+
 function wireField(doc, field, onSave) {
   if (field.type === 'allowRules' || field.type === 'tierMap') return;   // 这两种在 fill 时整块重画、按钮各自接线
   const node = doc.getElementById(catalogFieldId(field));
   if (!node) return;
-  node.addEventListener('change', () => {
+  bindSettingChange(node, () => {
     const input = field.type === 'toggle' ? node.checked : node.value;
     const stored = catalogStoredValue(field, input);
     // 数字框被钳位/取整后,框里要显示真正落盘的那个数(否则用户看到 9999、盘上是 600)。
     if (field.type === 'number' && stored !== undefined) node.value = catalogDisplayValue(field, catalogPatch(field, stored, {}));
-    void onSave(field, stored);
+    return onSave(field, stored);
   });
 }
 
@@ -889,12 +925,11 @@ function tierSelect(doc, t, value) {
 function renderTierMap(doc, field, t, config, onSave) {
   const host = doc.getElementById(catalogFieldId(field));
   if (!host) return;
-  // 新增行正在填写时不重画（重画会把输入框里的工具名冲掉）。
-  if (host.contains(doc.activeElement) && doc.activeElement && doc.activeElement.classList.contains('setcat-tier-name')) return;
   const tiers = (config && config.bridgedToolTiers && typeof config.bridgedToolTiers === 'object') ? config.bridgedToolTiers : {};
   const names = Object.keys(tiers).sort();
-  host.replaceChildren();
-  if (!names.length) host.appendChild(emptyNote(doc, t('settings.catalog.tierMap.empty')));
+  // Only replace the saved list. The add row owns both the name and the tier.
+  host.querySelector('.setcat-tier-list, .setcat-empty')?.remove();
+  if (!names.length) host.prepend(emptyNote(doc, t('settings.catalog.tierMap.empty')));
   else {
     const list = make(doc, 'ul', 'setcat-tier-list');
     for (const name of names) {
@@ -914,23 +949,28 @@ function renderTierMap(doc, field, t, config, onSave) {
       item.appendChild(remove);
       list.appendChild(item);
     }
-    host.appendChild(list);
+    host.prepend(list);
   }
-  const add = make(doc, 'div', 'setcat-tier-add');
-  const nameInput = make(doc, 'input', 'setcat-tier-name');
+  const add = host.querySelector('.setcat-tier-add') || make(doc, 'div', 'setcat-tier-add');
+  const nameInput = add.querySelector('input') || make(doc, 'input', 'setcat-tier-name');
   nameInput.type = 'text';
   nameInput.spellcheck = false;
   nameInput.placeholder = t('settings.catalog.tierMap.namePlaceholder');
   nameInput.setAttribute('aria-label', t('settings.catalog.tierMap.namePlaceholder'));
-  const select = tierSelect(doc, t, 'read');
-  const button = make(doc, 'button', 'btn btn-sm', t('settings.catalog.tierMap.add'));
+  const select = add.querySelector('select') || tierSelect(doc, t, 'read');
+  for (const option of select.options) option.textContent = t(`settings.catalog.tier.${option.value}`);
+  const button = add.querySelector('button') || make(doc, 'button', 'btn btn-sm');
+  button.textContent = t('settings.catalog.tierMap.add');
   button.type = 'button';
-  button.addEventListener('click', () => {
+  button.onclick = () => {
     const name = nameInput.value.trim();
     if (!name) { nameInput.focus(); return; }
-    nameInput.value = '';
     void onSave(field, { ...tiers, [name]: select.value }, tiers);
-  });
-  add.append(nameInput, select, button);
-  host.appendChild(add);
+    nameInput.value = '';
+    select.value = 'read';
+  };
+  if (!add.parentNode) {
+    add.append(nameInput, select, button);
+    host.appendChild(add);
+  }
 }

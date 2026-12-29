@@ -16,10 +16,11 @@ import itertools
 import os
 import re
 import time
+from contextlib import nullcontext
 
 from ai_computer_control.server import mcp
 from ai_computer_control.paths import data_dir
-from ai_computer_control.utils import screens
+from ai_computer_control.utils import front, screens
 from ai_computer_control.utils.hands import HANDS
 
 _POLL_MS = 80              # poll interval while waiting for the ROI to change / settle
@@ -274,13 +275,13 @@ def _do_action(action: dict) -> dict:
     if atype == "type":
         from ai_computer_control.tools.keyboard import type_text
         return type_text(str(action.get("text", "")),
-                         use_clipboard=action.get("use_clipboard", None))
+                         use_clipboard=action.get("use_clipboard", None), window=action.get("window"))
     # key
     from ai_computer_control.tools.keyboard import press_key
     key = action.get("key")
     if not key:
         return {"ok": False, "error": "key action requires 'key'"}
-    return press_key(str(key))
+    return press_key(str(key), window=action.get("window"))
 
 
 @mcp.tool(audit=True)
@@ -290,7 +291,7 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
 
     Args:
         action: {"type": "click"|"type"|"key", ...}. click -> x, y (physical screen coords; optional button,
-            clicks). type -> text (optional use_clipboard, better for CJK). key -> key (e.g. "enter", "ctrl+s").
+            clicks). type -> text (optional use_clipboard, better for CJK). key -> key (e.g. "enter", "ctrl+s"). Both take window.
         region: Optional "x,y,width,height" limiting the diff. Default: ~200x200 around a click, the foreground
             window for type/key — pass the target field's rect for the tightest signal.
         settle_ms: Time the UI gets to react (cap 5000): waits up to 2*settle_ms for a change, then up to settle_ms
@@ -303,11 +304,18 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
 
     Returns:
         dict with ok, changed_ratio (fraction changed inside the region), changed_pixels, changed_ratio_full (whole
-        monitor that was acted on), action_result, region, settled, waited_ms, before_path/after_path when shots were
+        monitor acted on), action_result, region, settled, waited_ms, before_path/after_path when shots were
         saved; with several monitors also 'changed_on', all on which something changed: another one may have changed by itself ('note').
-        Both ratios ~0 => the action had no effect there; region ~0 but full >0 => the change landed OUTSIDE the region.
-        Both null => it could not be checked ('warning'): the action WAS done, look before you repeat it.
+        Both ~0 => no effect there; region ~0 but full >0 => the change landed OUTSIDE the region. Both null => it
+        could not be checked ('warning'): the action WAS done, look before you repeat it.
     """
+    # Keys are meant for the window that is in front now, and not for one that comes while the picture is taken.
+    keys = str((action or {}).get("type") or "").lower() in ("type", "key")
+    with front.held_from_here() if keys else nullcontext():
+        return _verified(action, region, settle_ms, save_shots, return_image, arrangement)
+
+
+def _verified(action, region, settle_ms, save_shots, return_image, arrangement) -> dict:
     action = dict(action or {})
     if not screens.real(action.get("arrangement")):   # one that stands right beside the place is that of its picture
         action["arrangement"] = arrangement
@@ -354,7 +362,7 @@ def act_and_verify(action: dict, region: str | None = None, settle_ms: int = 500
     action_result = _do_action(action)
     if not action_result.get("ok", False):
         out = {"ok": False, "error": "action failed", "action_result": action_result}
-        for key in ("arrangement_changed", "reached", "hint"):
+        for key in ("arrangement_changed", "window_changed", "input_rejected", "reached", "hint"):
             if key in action_result:
                 out[key] = action_result[key]
         try:  # on failure keep the BEFORE frame as evidence (downscaled, pruned)

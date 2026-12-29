@@ -1766,7 +1766,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     if (!Array.isArray(segments)) return segments;
     let changed = false; const result = [];
     for (const segment of segments) {
-      if (segment && ['text', 'thinking'].includes(segment.type) && typeof segment.text === 'string') {
+      if (segment && ['text', 'thinking', 'error'].includes(segment.type) && typeof segment.text === 'string') {
         const restoredText = await context.text(segment.text); if (restoredText !== segment.text) { result.push({ ...segment, text: restoredText }); changed = true; continue; }
       }
       const helper = await displayHelper(context, segment);
@@ -1775,11 +1775,11 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     }
     return changed ? result : segments;
   }
-  // What a helper was asked and what it found are words of the model, in the stored segment as in the event of the running turn.
+  // What a helper was asked, what it found and why its team did not take it are words of the model, in the stored segment as in the event of the running turn.
   async function displayHelper(context, row) {
     if (row?.type !== 'subagent') return row;
     let next = row;
-    for (const key of ['task', 'result']) if (typeof row[key] === 'string') {
+    for (const key of ['task', 'result', 'error']) if (typeof row[key] === 'string') {
       const value = await context.text(row[key]); if (value !== row[key]) next = { ...next, [key]: value };
     }
     return next;
@@ -1854,6 +1854,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     let next = envelope;
     const set = (key, value) => { if (value !== envelope[key]) { if (next === envelope) next = { ...envelope }; next[key] = value; } };
     if (typeof envelope.displayTitle === 'string') set('displayTitle', await context.text(envelope.displayTitle));
+    if (envelope.type === 'agent_workflow' && typeof envelope.error === 'string') set('error', await context.text(envelope.error));
     if (envelope.session && typeof envelope.session === 'object') {
       const head = await displayLabelCopy(context, envelope.session);
       const messages = await displayMessageCopies(context, envelope.session.messages);
@@ -1952,12 +1953,13 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
         // Raw SSE/debug and usage metadata can occur between *every* pair of
         // chunks; only actual narrative boundaries terminate a pending alias.
         if (event && ['session', 'steward_reply'].includes(event.type)) await flushBuffers();
-        else if (event && ['tool_use', 'tool_result', 'result', 'error', 'assistant_end', 'turn_end'].includes(event.type)) {
+        else if (event && ['tool_use', 'tool_result', 'turn_failed', 'result', 'error', 'assistant_end', 'turn_end'].includes(event.type)) {
           const channel = String(event.subagentId || '');
           await flushBuffers(!channel && ['result', 'error'].includes(event.type) ? undefined : channel);
         }
         let next = await displayEnvelopeCopy(context, event);
-        if (event?.type === 'steward_reply') for (const key of ['say', 'why']) if (typeof event[key] === 'string') {
+        const spoken = event?.type === 'steward_reply' ? ['say', 'why'] : event?.type === 'turn_failed' ? ['error'] : [];   // words of an event of its own kind
+        for (const key of spoken) if (typeof event[key] === 'string') {
           const value = await context.text(event[key]); if (value !== event[key]) next = { ...next, [key]: value };
         }
         await emitDisplayEvent(next);

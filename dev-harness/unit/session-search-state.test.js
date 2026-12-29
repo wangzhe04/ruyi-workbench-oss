@@ -412,3 +412,10 @@ test('[D] 命中的行按 id 补取一次:没回来的那条是删掉了;没取�
   painted = 0; assert.equal(timers.length, 1); timers.shift()(); assert.equal(painted, 1, '没有别的事让左栏重画，也会再试');
   clock += 3000; await paint(); clock += 4000; await paint(); assert.equal(asked.length, 3); assert.equal(await paint(), 'A,B,C'); assert.equal(rows.rows().length, 3);
 });
+
+test('W22 a continuation cursor does not imply an automatic retry', async () => {
+  const S = await loadState(), response = { next: 'more', coverage: { unsearchedSessions: 1 } };
+  const step = S.sessionSearchFollowUp({ response, refreshAttempt: S.SESSION_SEARCH_MAX_REFRESH });
+  assert.equal(step.next, false);
+  assert.deepEqual(S.sessionSearchNotices({ ...response, canResume: step.resume }), [{ key: 'session.searchStopped', params: { count: 1 } }]);
+});

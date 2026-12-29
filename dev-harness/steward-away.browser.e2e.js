@@ -65,7 +65,7 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
     ok(/¥2\.80 \+ .*token/.test(first.text) && first.text.indexOf('花了') < first.text.indexOf(zh['stewardShell.away.threads']), 'A3 what the steward cost while nobody was here stands above everything else, requests without a price are not told as 0');
     // "Today" begins at midnight: in the first hours of a day a part of what was spent since they left (one and eight hours later, see seed) is of yesterday.
     const midnight = new Date().setHours(0, 0, 0, 0), today = [[1, 1.2], [8, 1.6]].reduce((sum, [h, cost]) => left + h * HOUR >= midnight ? sum + cost : sum, 0);
-    ok(first.spent.includes('花了') && (today ? first.spent.includes('¥' + today.toFixed(2)) : !first.spent.includes('¥')), `A4 what it cost today stands at the head of the page as well (${first.spent}; ${today})`);
+    ok(left + 9.2 * HOUR < midnight ? first.spent === '' : first.spent.includes('花了') && (today ? first.spent.includes('¥' + today.toFixed(2)) : !first.spent.includes('¥')), `A4 what it cost today stands at the head of the page as well (${first.spent}; ${today})`);
     ok(first.text.includes(zh['stewardShell.retry.down']) && first.text.includes(zh['stewardShell.away.still.asleep']) && first.text.includes(zh['stewardShell.away.still.closed']), 'A5 from when to when it stood still, and why');
     ok(first.text.includes('半小时巡检：错过 2 次、没做成 1 次'), 'A6 the scheduled task that did not run');
     ok(!/\[stewardShell|\{\{|undefined|NaN|sess_/.test(first.text), 'A7 no gaps in the sentences and no numbers of threads');

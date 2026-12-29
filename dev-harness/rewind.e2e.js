@@ -174,17 +174,9 @@ function spawnFake(seq, extraEnv) {
     ok((postD.messages || []).length === msgsBeforeD, '(d) 截断不被 dying turn 收尾盖回 — 消息仍 ' + msgsBeforeD + ' 条(实 ' + (postD.messages || []).length + ';丢失写则回弹)');
     ok(!(postD.messages || []).some(m => m && m.role === 'user' && m.content === 'slow turn interrupted by rewind'), '(d) 被停回合的 user 消息已随截断移除');
 
-    // ============ (e) 第69波静态锁:乐观 user 行操作条重绑(「无法定位该消息的回合」修复) ============
-    // sendPrompt 乐观渲染的 user 行是合成对象(无 turnSeq、不在 session.messages),其「回溯到此处」
-    // 必弹「无法定位该消息的回合」;回合拿到持久化真身后必须重绑操作条。
-    const rtSrc = fs.readFileSync(path.join(WB, 'app', 'public', 'js', 'chat-stream-runtime.js'), 'utf8');
-    const appSrc = fs.readFileSync(path.join(WB, 'app', 'public', 'app.js'), 'utf8');
-    ok(/const optimisticUserRow = renderStaticMessage\(/.test(rtSrc), '(e) 乐观 user 行引用被捕获(optimisticUserRow)');
-    ok(/rebindOptimisticUserRow = sess =>/.test(rtSrc) && /actions = msg => sourcedActions\(msgActions\(msg\)/.test(rtSrc) && /\.replaceWith\(actions\(real\)\)/.test(rtSrc), '(e) rebindOptimisticUserRow 用真身重建 msgActions');
-    ok((rtSrc.match(/rebindOptimisticUserRow\(/g) || []).length >= 2, '(e) 成功路径与失败路径都调重绑(>=2 处调用)');
-    ok(/msgActions: \(\.\.\.args\) => msgActions\(\.\.\.args\),/.test(appSrc), '(e) app.js 把 msgActions 注入 stream runtime deps');
+    // (e) 第69波:乐观 user 行的操作条在回合落盘后换成真身的(「无法定位该消息的回合」)—— unit/turn-while-it-runs.test.js。
 
-    // ============ (f) 3.2.1: own text and an own new file, written while the turn ran ============
+    // Changes without a matching tool call stay in the working folder.
     const notes = path.join(WORK, 'notizen.md'), offer = path.join(WORK, 'angebot.txt');
     fs.rmSync(WORK, { recursive: true, force: true }); fs.mkdirSync(WORK, { recursive: true });
     fs.writeFileSync(notes, 'old\n');
@@ -198,11 +190,11 @@ function spawnFake(seq, extraEnv) {
     fs.writeFileSync(notes, 'my new words\n'); fs.writeFileSync(offer, 'my offer\n');
     await coding; killp(f6); await waitFakeDown();
     const back = (await postJson(WB_PORT, '/api/session/rewind', { sessionId: own, targetTurnSeq: 1, rollbackFiles: true }, { 'x-wcw-token': token })).body;
-    ok(back.ok === true && (back.filesReverted || []).length === 2 && !(back.filesFailed || []).length, '(f) both files are taken back (got ' + JSON.stringify(back).slice(0, 600) + ')');
-    ok(fs.readFileSync(notes, 'utf8') === 'old\n' && !fs.existsSync(offer), '(f) the folder is as it was before the turn');
-    const kept = file => { try { return fs.readFileSync(back.filesReverted.find(row => row.path === file).keptCopy, 'utf8'); } catch (e) { return String(e && e.message); } };
-    ok(kept(notes) === 'my new words\n', '(f) the own text stands in the place that the answer names (got ' + kept(notes) + ')');
-    ok(kept(offer) === 'my offer\n', '(f) so does the own new file (got ' + kept(offer) + ')');
+    ok(back.ok === true && back.filesReverted?.length === 0 && back.filesFailed?.length === 2, '(f) rewind reports both uncertain changes');
+    for (const [file, content] of [[notes, 'my new words\n'], [offer, 'my offer\n']]) {
+      ok(back.filesFailed?.some(row => row.path === file && row.reason.startsWith('unclear')), '(f) explains why it left ' + file);
+      ok(fs.readFileSync(file, 'utf8') === content, '(f) preserved ' + file);
+    }
   } catch (e) { console.log('ERROR ' + (e && e.stack || e.message || e)); fail++; }
   finally {
     for (const c of procs) killp(c);

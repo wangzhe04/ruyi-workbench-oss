@@ -132,6 +132,7 @@ async function main() {
       config: {
         providers,
         activeProvider: 'response-peer',
+        useClaudeCode: true, // the last step goes to Claude Code
         permissionMode: 'bypass',
         semanticRetrievalV1: false,
         stewardEnabledV1: false,
@@ -153,8 +154,9 @@ async function main() {
       () => fx.evaluate('document.querySelector("#threadChips [data-chip=model]")?.disabled === false'),
       'thread model picker',
     );
-    const pick = (model) =>
-      fx.evaluate(`(() => {
+    const pick = async (model) => {
+      await waitFor(() => fx.evaluate('document.querySelector("#threadChips [data-chip=model]")?.disabled === false'), 'the model picker is drawn');
+      return fx.evaluate(`(() => {
       const host = document.getElementById('threadChips');
       host.querySelector('[data-chip="model"]').click();
       const row = [...host.querySelectorAll('[data-model-id]')].find(row => row.dataset.modelId === ${JSON.stringify(model)});
@@ -162,6 +164,7 @@ async function main() {
       row.click();
       return true;
     })()`);
+    };
     const select = async (model, providerId) => {
       await pick(model);
       const route = await waitFor(async () => {
@@ -286,6 +289,8 @@ async function main() {
       'palette chose Responses',
     );
     t.ok(true, 'the command palette exposes the configured provider matching the selected model');
+    // The page closes a menu that still shows the old choice. So it has to know the new one first.
+    await waitFor(() => fx.evaluate(`window.state.currentSession.engineRoute?.providerId === 'response-peer'`), 'the page knows the choice');
     await fx.evaluate(`(() => {
       const host = document.getElementById('threadChips');
       host.querySelector('[data-chip="engine"]').click();

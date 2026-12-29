@@ -7,13 +7,20 @@ const API_ERROR_I18N = {
   'api.method_not_allowed': 'error.api.methodNotAllowed',
   'api.host_rejected': 'error.api.hostRejected',
   'request.action_unknown': 'error.api.actionUnknown',
+  'storage.policy_changed': 'storage.policyChanged',
+  'execution_changed': 'stewardShell.chat.errConflict',
+  'session.rewind_notes_held': 'chat.rewindNotesHeld',
   'session.id_invalid': 'error.api.sessionInvalid',
   'session.id_required': 'error.api.sessionRequired',
+  'session.invalid_effort': 'error.api.invalidEffort',
+  'session.effort_with_rights': 'error.api.effortWithRights',
+  'session.effort_unavailable': 'error.api.effortUnavailable',
   'session.not_found': 'error.api.sessionNotFound', 'agent_workflow.cycle': 'error.api.agentWorkflowCycle', 'agent_workflow.unknown_role': 'error.api.agentWorkflowUnknownRole',
   'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.proposal_gone': 'error.api.memoryProposalGone', 'memory.move_conflict': 'error.api.memoryMoveConflict',
   'memory.folder_damaged': 'error.api.memoryFolderDamaged', 'memory.project_gone': 'error.api.memoryProjectGone', 'memory.folder_has_notes': 'error.api.memoryFolderHasNotes', 'memory.folder_alone': 'error.api.memoryFolderAlone',
   'memory.project_changed': 'error.api.memoryProjectChanged', 'memory.project_partly_deleted': 'error.api.memoryProjectPartlyDeleted', 'memory.folder_not_open': 'error.api.memoryFolderNotOpen', 'memory.folder_slow': 'error.api.memoryFolderSlow', 'memory.folder_moved': 'error.api.memoryFolderMoved',
   'checkpoint.not_found': 'error.api.checkpointNotFound',
+  'checkpoint.nothing_left': 'error.api.checkpointNothingLeft',
   'checkpoint.reference_invalid': 'error.api.checkpointReferenceInvalid',
   'file.playback_format': 'media.decode',
   'file.playback_size': 'media.size',
@@ -37,7 +44,8 @@ const API_ERROR_I18N = {
 // unit/api-error-copy.test.js 钉住每枚码在两份 locale 都有非空译文、推出的键互不冲突。
 // 隐私网关与凭据库的码不在这里：它们走 privacy-failure.js 的 FAILURES（同一张表也给聊天里的隐私卡片用）。
 const CODE_COPY = new Set([
-  'overlay.tool_missing',
+  'overlay.tool_missing', 'overlay.restricted', 'overlay.locked', 'overlay.zip_changed',
+  'agent_roles.same_id', 'agent_roles.too_many',
   'model.engine_retired', 'model.thread_retired', 'model.not_chosen', 'model.service_gone', 'agent_run.service_gone',   // nobody to answer (13bw, 02e, 09)
   'provider.connection_invalid',
   'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',
@@ -72,16 +80,16 @@ const CODE_COPY = new Set([
   'session.import_cwd_not_allowed', 'session.invalid_permission_mode', 'session.metadata_internal', 'session.scratchpad_unreadable',
   'session.turn_busy_elsewhere', 'steward.forbidden', 'steward.talk_not_found', 'steward.talk_unreadable', 'steward.agreement_not_found', 'tool.failed', 'upload.id_invalid', 'upload.name_invalid', 'upload.not_found',
   'voice.lexicon_bad_request', 'voice.lexicon_unreadable', 'voice.observe_bad_request', 'voice.observe_too_large',
-  'work_data_journal.archive_mismatch', 'work_data_journal.downgrade_refused', 'work_data_journal.shape',
-  'work_data_journal.source_changed', 'work_data_key.absent', 'work_data_key.changed', 'work_data_key.unavailable',
-  'work_data_store.binding', 'work_data_store.downgrade_refused', 'work_data_store.physical_check_unproven', 'work_data_store.snapshot_release',
+  'work_data_journal.archive_mismatch', 'work_data_journal.downgrade_refused',
+  'work_data_journal.source_changed',
+  'work_data_store.binding', 'work_data_store.downgrade_refused',
   'work_data_store.storage_unavailable', 'work_data_store.switch_unavailable', 'work_data_store.validate',
   'work_data.encryption_requires_setup', 'work_data.maintenance_busy', 'credential_recovery.busy',
   'credential_recovery.capacity', 'credential_recovery.configuration_changed', 'credential_recovery.empty', 'credential_recovery.journal_invalid',
   'credential_recovery.journal_unreadable', 'credential_recovery.recovery_required', 'credential_recovery.ticket_expired', 'work_data_setup.busy',
   'work_data_setup.receipt_owner_unavailable',
   'work_data.maintenance_not_idle', 'work_data.maintenance_infrastructure_unavailable', 'work_data.maintenance_infrastructure_uncertain',
-  'work_data.authenticate_failed',
+
   // 151 阶段 1E：桌面关闭期间的拒收（13ag/13ax 的 apiCode）。
   'desktop_lifetime.closing', 'desktop.resume_failed',   // the second: after the stop key (13by)
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
@@ -103,7 +111,7 @@ const CODE_COPY = new Set([
   'overlay.unpack_failed', 'overlay.not_a_package', 'overlay.tool_failed', 'agent_workflow.invalid', 'agent_workflow.too_many_nodes', 'agent_workflow.text_too_long',
   // 3.3:以前只有服务端那句英文的(同一张表,和 13 的两条压缩路由)。
   'compact.nothing_yet', 'compact.no_model', 'compact.service_gone', 'compact.failed', 'session.turn_gone', 'agent_run.not_found', 'agent_run.not_running',
-  'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'claude.compact_native',
+  'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'claude.compact_native', 'claude.compact_after_summary',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
 export const WITH_DETAIL = new Set(['intervention.execution_failed', 'tool.failed', 'editor.open_failed', 'thread.not_started', 'thread.copy_failed', 'overlay.tool_failed', 'overlay.unpack_failed', 'compact.failed']);

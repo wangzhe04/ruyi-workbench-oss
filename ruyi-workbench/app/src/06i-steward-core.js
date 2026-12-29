@@ -609,7 +609,7 @@ const STEWARD_DATAROOT_SEP = `(?:['"]?[\\\\/]{1,16}['"]?|['"][\\s,+)\\\\/]{1,8}[
 const STEWARD_DATAROOT_OWN = `(?:${['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler',
   'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots',
   'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1',
-  'kimi-mcp-sync.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
+  'kimi-mcp-sync.json', 'composer-drafts.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
 const STEWARD_DATAROOT_CHILD = `(?:\\.[\\\\/]{1,16}){0,8}(?:${STEWARD_DATAROOT_OWN}|[^\\\\/\\s'"]{0,80}(?:[*?[{]|~\\d))`;
 const STEWARD_DATAROOT_GENERATION = `(?:${STEWARD_DATAROOT_SEP}\\.work-data${STEWARD_DATAROOT_SEP}generations${STEWARD_DATAROOT_SEP}[\\w-]{1,80}(?![\\w.~*?[{-]))?`;
 const STEWARD_DATAROOT_USERS = '(?:uploads|skills|playbooks|webcache|checkpoints|agent-worktrees)(?![\\w.~*?[{-])';
@@ -1893,14 +1893,10 @@ const STEWARD_EXEMPT_TAINT_CATEGORIES = Object.freeze(['outbound_send', 'push_re
 const STEWARD_TAINT_TOOL_NAMES = Object.freeze([
   'web_fetch', 'web_search', 'http_request', 'http_download', 'WebFetch', 'WebSearch', 'audio_transcribe', 'media_generate',
 ]);
-// 十道闸的机器名,顺序即判定顺序(信封 details.blockedBy 取其一;单测按这张表逐条造反例)。
+// 十道闸(机器名见下面的判定,信封 details.blockedBy 取其一),按判定顺序;单测逐条造反例。
 // 107-S1 ②③ 新增的两道【排在 scan_limit 之后】:它们判的是摊平后的命令文本,而「扫没扫全」正是
 // 「这段文本能不能代表整条命令」的前提 —— 反过来排的话,尾部藏着拼接的那种命令会被报成
 // indirect_command(听起来像是判过了),或者更糟:没扫到的那半里的拼接根本没被看过。
-const STEWARD_EXEMPT_DELEGATION_GATES = Object.freeze([
-  'switch_off', 'mode', 'not_watched', 'floor', 'scan_limit', 'indirect_command', 'absolute_target',
-  'tainted', 'risk_note', 'hourly_cap',
-]);
 function stewardTaintToolName(taintToolName) {
   const name = String(taintToolName == null ? '' : taintToolName);
   if (!name) return false;
@@ -2361,8 +2357,6 @@ function stewardThreadStateRank(state) {
 // 总览行 / GET /api/missions 的线程行 / steward_missions 的 threads)输出同一形状。
 // label 是服务端中文整句(给 agent 工具与日志读);W2-F5:前端按 reason ＋ 结构化字段(pending / blockedBy / axis·spent·limit / ahead)
 // 自己取本地化文案,英文界面不再印中文 label —— 所以每个原因都把它句子里用到的数带出来(只加字段,label 一个字没动)。
-const STEWARD_WAIT_REASONS = Object.freeze(['needs_you', 'lock', 'budget', 'slot']);
-const STEWARD_WAIT_LABELS = Object.freeze({ needs_you: '等你', lock: '等文件夹', budget: '等预算', slot: '等并发位' });
 function waitReasonFor(thread, ctx) {
   const t = (thread && typeof thread === 'object') ? thread : {};
   const c = (ctx && typeof ctx === 'object') ? ctx : {};
@@ -2835,7 +2829,7 @@ const STEWARD_CONFIG_TIER_FREE = Object.freeze([
 // confirm:改动会花钱、换执行主体、改变「谁能不问就做什么」的边界,或决定用户多久看得见一件事 —— 用户亲手按一下才算数。
 const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 主端点与模型选择
-  'agentCliType', 'engineMode', 'activeProvider', 'model', 'compactProviderId', 'compactModel', 'modelsApiBase',
+  'agentCliType', 'useClaudeCode', 'engineMode', 'activeProvider', 'model', 'compactProviderId', 'compactModel', 'modelsApiBase',
   // 子代理端点(§3.5 逐字列出的 subagentPreferred*)
   'subagentPreferredProvider', 'subagentPreferredModel',
   // MCP 连接器启停与浏览器目标(§3.5:经 mcp_configure 同款审批)
@@ -2900,7 +2894,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
-  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'subagentBudgetMigrated', 'searchBackendMigrated',
+  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
 
 // 132b(53 号文 §2.4):每个 free／confirm 键一句人话 [zh, en] —— 单位、范围、改了会怎样。steward_config_get 随值回 help。
@@ -2941,6 +2935,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
   ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
+  ['useClaudeCode', '新线程能否选择这台电脑上的 Claude Code。已经用它的线程照旧。', 'Offer Claude Code for new threads. Threads already using it keep it.'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
   ['activeProvider', '对话主端点:claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过', 'Main endpoint: claude-cli = the command line engine, else a providers[].id; empty = nobody chose'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],

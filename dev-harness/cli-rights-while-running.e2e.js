@@ -45,6 +45,19 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
   const said = (turn, state) => turn.events.filter(e => e.type === 'cli_rights' && (!state || e.state === state));
   const settings = patch => app.mutateConfig(cfg => Object.assign(cfg, patch));
   try {
+    const silent = await thread('claude', 'default'), realpath = fs.promises.realpath;
+    try {
+      fs.promises.realpath = async (dir, ...args) => {
+        if (dir === engines.work) throw Object.assign(Error('offline'), { code: 'UNKNOWN' });
+        return realpath(dir, ...args);
+      };
+      const blocked = await engines.run('claude', { session: silent });
+      // Saving the rejected message advances turnSeq even when the CLI never starts.
+      ok(!blocked.result.ok && blocked.result.result === null && blocked.session.messages.at(-1)?.source === 'fallback' && !seen().length, 'An unverified working folder blocks CLI startup');
+    } finally { fs.promises.realpath = realpath; }
+    const recovered = await engines.run('claude', { session: silent });
+    ok(recovered.result.ok && seen().some(row => row.argv), 'The CLI can start once the same folder answers');
+
     // ── C1 / C3 ──
     let turn = await engines.run('claude', { session: await thread('claude', 'acceptEdits', true), script: { file: false }, atGate: async id => {
       await mode(id)('default');
@@ -55,13 +68,19 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
     const starts = seen().filter(row => row.argv).map(row => row.argv);
     ok(starts.length === 2 && starts[0][starts[0].indexOf('--permission-mode') + 1] === 'acceptEdits' && !denied(starts[0]).includes('Bash'), 'C3 前提:第一回合按「改文件不问」起 ' + starts.length);
     ok(starts[1] && starts[1][starts[1].indexOf('--permission-mode') + 1] === 'default' && denied(starts[1]).includes('Bash'), 'C3b 自动续跑的下一个进程按改过的起');
-    ok(!said(turn).length, 'C1c 它认了、也问得了人:不多说话');
+    ok(said(turn).map(e => e.state + ':' + e.level).join() === 'asked:true,follows:true', 'C1c 它认了、也问得了人:页面只知道「刚告诉它」和「跟上了」,线程里不多说一句 ' + JSON.stringify(said(turn).map(e => e.state)));
     // ── C2 ──
     turn = await engines.run('claude', { session: await thread('claude', 'acceptEdits'), script: { file: false }, atGate: async id => { fs.writeFileSync(at('deaf'), ''); await mode(id)('default'); await until(() => controls().length); await sleep(150); } });
-    ok(said(turn, 'kept').length === 1, 'C2 它不认:页面收到一句「这一回合照旧」');
+    ok(said(turn, 'kept').length === 1 && said(turn, 'kept')[0].level === true, 'C2 它不认:页面收到一句「这一回合照旧」,并且知道照旧的是档位(3.5:输入框下面那一句据此说「下一轮起」)');
     // ── C4 ──
     turn = await engines.run('claude', { session: await thread('claude', 'auto'), script: { file: false }, atGate: async id => { await mode(id)('default'); await until(() => controls().length); await sleep(150); } });
     ok(said(turn, 'refuses').length === 1 && !said(turn, 'kept').length, 'C4 智能自动起的进程问不了人:说清楚这一回合会拒');
+    turn = await engines.run('claude', { session: await thread('claude', 'auto'), script: { file: false }, atGate: async id => { await mode(id)('default'); await until(() => controls().length === 1); await sleep(150); await mode(id)('auto'); await until(() => controls().length === 2); await sleep(150); } });
+    ok(said(turn).map(e => e.state + ':' + e.level).join() === 'asked:true,refuses:true,asked:true,follows:true', 'C4b 改回去、它也接住了:那一句就不作数了 ' + JSON.stringify(said(turn)));
+    turn = await engines.run('claude', { session: await thread('claude', 'auto'), script: { file: false }, atGate: async id => {
+      await mode(id)('default'); await until(() => controls().length === 1); await sleep(150); fs.writeFileSync(at('deaf-mode'), ''); await mode(id)('acceptEdits'); await until(() => controls().length === 2); await sleep(150);
+      fs.rmSync(at('deaf-mode')); await mode(id)('default'); await until(() => controls().length === 3); await sleep(150); } });
+    ok(said(turn).at(-1).state === 'refuses', 'C4c 改到它接住过的那一档:它仍然问不了人,这句话留着 ' + JSON.stringify(said(turn).map(e => e.state)));
     // ── C5 ──
     const ask = (id, toolName, input, answer, meanwhile = () => {}) => {
       const events = [], reg = app.activeChildren.get(id), onEvent = reg.onEvent;

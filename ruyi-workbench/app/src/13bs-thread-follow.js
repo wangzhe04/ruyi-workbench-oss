@@ -105,7 +105,7 @@ ThreadHooks.follow = async function followThread(req, res) {
   const leave = () => { if (log.readers.delete(reader)) { clearTimeout(timer); display.close(); } };
   res.on('close', leave);
 
-  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ text: String(typeof item === 'string' ? item : item?.text || ''), files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
+  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ steerId: item?.steerId, text: String(typeof item === 'string' ? item : item?.text || ''), queueId: item?.queueId, work: item?.meta?.workRef, files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
   write({ type: 'follow', sessionId, turnSeq: log.turnSeq, execution: sessionExecutionSnapshot(sessionId), startedAt: log.at, dropped: log.dropped, waiting });
   // What was said until now, then the rest: nothing is awaited in between, so nothing is missed and nothing comes twice.
   for (const row of log.rows) {

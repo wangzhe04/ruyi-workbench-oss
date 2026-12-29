@@ -6,6 +6,7 @@
 //   [T2] 发现 1 + 2 + 3:回合在多迭代中途失败(前面已有文字 / 工具卡),失败文案总是进落盘助手消息(有正文就前面空一行)并作为 error 段写进
 //        segments(带 errorClass,经典壳静态重绘按现成的 msg-error 画);HTTP 500 归 provider_error 而不是 tool_error;
 //        500 的报文里带 "function dispatcher" 不再触发「去工具重打」(500 按瞬时失败重试 3 次),回合也不再报 ok:true。
+//   [T14] 流中间有一片读不出来:带工具的那一步不执行、请模型重说;只有文字的按断线收场,已写出的字留着。
 //   [T13] 没有余额(402 / 429 insufficient_quota)不重试、归 provider_no_credit;200 回了网页归 provider_misconfigured。
 //   [T3] 发现 2:流中途被掐断(undici 的 TypeError('terminated'),真因在 cause)归 network_down,文案带上真因。
 //   [T4] 发现 4:网关无视 stream:true、直接回 application/json 的 200 + {error}:报真因(provider_error),不再落成「空回复」。
@@ -106,6 +107,14 @@ async function startFake() {
           return undefined;
         case 'T4':
           return { status: 200, json: { error: { message: 'boom upstream exploded', code: 'server_error', type: 'server_error' } } };
+        case 'T14': {
+          // 中间那一片读不出来:剩下的照样是合法的 JSON / 通顺的句子,意思却反了
+          const args = JSON.stringify({ path: path.join(root, 'hole.txt'), content: '请勿删除' }), at = args.indexOf('勿');
+          if (n === 2) return toolCallFrames('file_write', args, 'call_2');
+          const pieces = n === 1 ? [toolCallFrames('file_write', args.slice(0, at), 'call_1', { finish: null })[0], { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: args.slice(at + 1) } }] }, finish_reason: 'tool_calls' }] }] : textFrames(['请', '删除']);
+          req.open(); req.sse(pieces[0]); req.res.write('data: {"choices":[{"del\n\n'); pieces.slice(1).forEach(piece => req.sse(piece)); req.end();
+          return undefined;
+        }
         case 'T5':
           if (n === 1) return toolCallFrames('file_read', { path: path.join(root, 'a.txt') }, 'call_1');
           if (n === 2) return toolCallFrames('file_read', { path: path.join(root, 'b.txt') }, 'call_1');
@@ -204,7 +213,7 @@ test('[T2] 多迭代中途失败:失败文案进落盘消息 + error 段;500 归
   assert.equal(res.errorClass, 'provider_error', 'HTTP 500 不再归 tool_error「工具执行出错」');
   assert.equal(scnRequests('T2').length, 5, '500 是瞬时失败:第二步首发 + 3 次重试');
   assert.ok(scnRequests('T2').every(r => r.tools.length > 0), '500 不触发「工具被拒 → 去掉工具重打」:每一发都带着工具');
-  assert.ok(t.events.some(e => e.type === 'assistant_delta' && /请求失败/.test(e.text || '')), '实时流里照旧能看到这句话');
+  assert.deepEqual(t.events.filter(e => /请求失败/.test(e.text || e.error || '')).map(e => [e.type, e.error]), [['turn_failed', errSeg.text]], '实时流里它是一个单独的事件,与存下的是同一句,不混进正文');
   assert.ok(s.providerHistory.every(x => x.role !== 'assistant' || x.tool_calls || x.content !== undefined));
 });
 
@@ -232,6 +241,16 @@ test('[T4] 网关无视 stream:true 回 200 + {error}:报真因,不落成「空�
   const m = lastAssistant(s);
   assert.match(m.content, /boom upstream exploded/);
   assert.doesNotMatch(m.content, /空回复/);
+});
+
+test('[T14] 流中间缺了一片:工具不照剩下的参数跑,模型重说一遍、回合接着走;只有文字的那一步按断线收场,字留着', async () => {
+  const t = await turn('T14');
+  const m = lastAssistant(await t.done());
+  assert.deepEqual(m.toolCalls.map(c => [c.name, c.result?.ok, c.result?.argsInvalid === true]), [['file_write', false, true], ['file_write', true, false]]);
+  assert.equal(fs.readFileSync(path.join(root, 'hole.txt'), 'utf8'), '请勿删除');
+  assert.equal(resultOf(t.events).errorClass, 'network_down');
+  assert.match(m.content, /请删除/);
+  assert.equal(hits.T14, 3, '不重发已经显示过的回答');
 });
 
 test('[T5] 服务商每轮都从 call_1 起编:同回合内 id 规范成唯一,两张卡各自回写,历史配对不断', async () => {

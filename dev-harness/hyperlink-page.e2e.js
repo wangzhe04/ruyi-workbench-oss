@@ -76,6 +76,9 @@ function motion(id,text) {
     await change(mine.id,{mcpServers:['another-server']});
     const before=snapshot(ledger(cwd));
     const seen=await ask(mine.id,{action:'library'});
+    const beside=await ask(mine.id,{action:'library',series:true,threadOnly:true});
+    ok(beside.series?.some(v=>v.ref===item.ref && v.limited) && !beside.canStartMotion &&
+      beside.making?.some(v=>v.jobId===slow.id && !v.canStop && !v.able),'The thread shelf shows restricted works without offering edits or cancellation');
     ok(seen.total===1 && seen.items[0].ref===item.ref && seen.looking===true && seen.editAllowed===false,`A1 the work is listed, for looking (got ${JSON.stringify([seen.total,seen.looking,seen.editAllowed])})`);
     ok(seen.unfinished?.unasked===1 && !seen.unfinished.waiting && !seen.unfinished.running,`A2 a job nobody may ask about is counted as that (got ${JSON.stringify(seen.unfinished)})`);
     ok((await post(mine.id,preview,'preview')).ok && Buffer.from(await (await post(mine.id,master,'master')).arrayBuffer()).equals(first.npz),'A3 film and master are served, with their digest');

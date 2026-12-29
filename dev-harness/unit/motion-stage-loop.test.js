@@ -51,6 +51,42 @@ for (const [hz, speed, least] of [[60, 1, 4], [144, 1, 4], [30, 1, 4], [60, .5, 
   assert.deepEqual([seen.lowest, seen.highest, seen.playing], [0, 59, true]);
   assert.ok(seen.late < 2, `the clock said ${seen.late} of 2 seconds`);
 });
+test('pausing projects the hands and feet, and a keyboard edit names the displayed frame', async () => {
+  const { poseHandles } = await page.load('look-work-pose.js');
+  const life = new AbortController(), drafts = [], pose = poseHandles(text => drafts.push(text),life.signal);
+  const stage = mountStage(page.add('div'), { takes:[{ scene:parseView(await viewFile({frames:60})), label:'walk' }],
+    signal:life.signal, onPose:pose.draw });
+  const draw = () => {
+    clock += 20;
+    const next = waiting;
+    waiting = [];
+    for (const [,work] of next) work(clock);
+  };
+  try {
+    stage.seek(21);
+    draw();
+    const joints = stage.root.querySelectorAll('.look-work-joint');
+    assert.equal(joints.length,4);
+    const hand = joints[0];
+    assert.ok(parseFloat(hand.style.left)>0 && parseFloat(hand.style.top)>0);
+    page.fire(hand,'keydown',{ key:'ArrowUp' });
+    assert.equal(drafts.length,0);
+    page.fire(hand,'keydown',{ key:'Enter' });
+    assert.deepEqual(drafts,[t('look.work.raise',{frame:21,part:hand.getAttribute('aria-label'),cm:5})]);
+    hand.hasPointerCapture = id => id === 8;
+    page.fire(hand,'pointerdown',{ button:0,isPrimary:true,pointerId:8,clientY:50 });
+    page.fire(hand,'pointermove',{ pointerId:8,clientY:50+10*Number(hand.dataset.scale) });
+    assert.equal(drafts.length,1);
+    page.fire(hand,'pointerup',{ pointerId:8 });
+    assert.equal(drafts[1],t('look.work.lower',{frame:21,part:hand.getAttribute('aria-label'),cm:10}));
+    page.fire(hand,'keydown',{ key:'ArrowDown' });
+    stage.play();
+    draw();
+    assert.equal(stage.root.querySelector('.look-work-joint'),null);
+    assert.equal(drafts.length,2);
+  } finally { life.abort(); waiting=[]; }
+});
+
 test('a picked part still loops inside its ends', async () => {
   const seen = await watch({ hz: 60, part: [10, 30] });
   assert.ok(seen.starts >= 11, String(seen.starts));

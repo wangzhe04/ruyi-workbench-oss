@@ -85,11 +85,11 @@ _BUTTONS = ((0x0002, 0x0004), (0x0008, 0x0010), (0x0020, 0x0040), (0x0080, 0x010
 # Tools that act on the desktop. After a stop they do nothing until the person allows it.
 ACTS = frozenset({
     "mouse_click", "mouse_move", "mouse_drag", "mouse_scroll", "scroll_at", "type_text", "press_key", "hotkey", "key_down", "key_up",
-    "ui_invoke", "ocr_click", "vision_click", "act_and_verify", "focus_window", "resize_window", "move_window", "minimize_window",
+    "ui_invoke", "ui_step", "ocr_click", "vision_click", "act_and_verify", "focus_window", "resize_window", "move_window", "minimize_window",
     "maximize_window", "close_window", "set_window_topmost", "launch_application", "set_clipboard", "set_clipboard_image",
 })
 # These act without sending an event of their own, so the hands go on before they start; for the others the first event does it.
-_HANDS_FIRST = frozenset({"ui_invoke", "focus_window", "resize_window", "move_window", "minimize_window", "maximize_window",
+_HANDS_FIRST = frozenset({"ui_invoke", "ui_step", "focus_window", "resize_window", "move_window", "minimize_window", "maximize_window",
                           "close_window", "set_window_topmost"})
 # Tools that a stop ends early although they send nothing themselves.
 _APART = frozenset({"launch_application", "set_clipboard", "set_clipboard_image"})      # act, but neither with the mouse nor with keys
@@ -119,10 +119,36 @@ class Stopped(BaseException):
 
     def __init__(self, why="key"):
         super().__init__(why)
-        self.why = why
+        self.why, self.more = why, {}      # `more`: what the answer has to say besides, for example that a picture in the clipboard is gone
+
+
+class NotSent(Exception):
+    """Windows has not taken an event."""
+
+
+class Late(BaseException):
+    """Nobody waits for this any more: the call has answered, or this part of it was given up. Like Stopped no Exception on purpose, so that nobody
+    on the way out tries another way."""
+
+
+class Term:
+    """How long something may still be changed: as long as somebody waits for it. A tool call is one, and each part of it that has a limit of its own.
+    It goes with the threads that work for it, as they take over the context. `begun`: something was sent or done."""
+    __slots__ = ("outer", "over", "begun", "deadline", "down")
+
+    def __init__(self):
+        self.outer, self.over, self.begun = _TERM.get(), False, False
+        self.deadline, self.down = float("inf"), {}
+
+    def chain(self):
+        term = self
+        while term:
+            yield term
+            term = term.outer
 
 
 _CALL: contextvars.ContextVar = contextvars.ContextVar("ruyi_hands_call", default=None)
+_TERM: contextvars.ContextVar = contextvars.ContextVar("ruyi_hands_term", default=None)
 
 
 class Board:
@@ -219,6 +245,7 @@ class Hands:
         self._lock = threading.RLock()          # one event, or the letting go, at a time
         self._starting = threading.Lock()
         self._held = {}                         # what Ruyi holds down -> what releases it
+        self._stuck = {}                        # the same for what Windows did not let it release: tried again before the next event
         self._watcher = None
         self._taken = threading.Event()         # the key is there, or it is known that it cannot be had
         self._key = self._chosen = None         # the key that works now, and the one the person chose
@@ -241,6 +268,7 @@ class Hands:
         self._seen = None                       # Board.stops as we know it
         self._folder = self._born = None
         self._tolerated = False
+        self._aim = threading.local()           # .now: who is asked before each key of this thread, and what was held when that began
         self.stops = 0                          # grows with each stop, so that a tool can tell whether one came while it ran
         self.sent = 0
 
@@ -258,7 +286,7 @@ class Hands:
             try:
                 self._board = Board()
             except OSError as e:   # made by a process with more rights: the file still carries a stop from one process to the others
-                print(f"[ai-computer-control] the stop is not shared with the other processes at once: {e}", file=sys.stderr)
+                print(f"[Ruyi Computer Control] the stop is not shared with the other processes at once: {e}", file=sys.stderr)
                 self._board = Board(None)
         return self._board
 
@@ -343,11 +371,22 @@ class Hands:
 
     def _release(self, but=()):
         held, self._held = [row for row in self._held.items() if row[0] not in but], {name: how for name, how in self._held.items() if name in but}
-        for (kind, *_), how in reversed(held):
+        for name, how in reversed(held):
+            kind = name[0]
             try:
-                (self.windows.key if kind == "key" else self.windows.mouse)(*how)
+                if (self.windows.key if kind == "key" else self.windows.mouse)(*how) is False:
+                    self._stuck[name] = how
             except Exception as e:  # noqa: BLE001 — the next one has to be released all the same
-                print(f"[ai-computer-control] could not release {kind}: {e}", file=sys.stderr)
+                print(f"[Ruyi Computer Control] could not release {kind}: {e}", file=sys.stderr)
+
+    def _release_stuck(self):
+        """What Windows did not take when it was to be released, once more. Not what a later call holds down meanwhile."""
+        if self._stuck:
+            with self._lock:
+                others = set(self._held)
+                stuck, self._stuck = {name: how for name, how in self._stuck.items() if name not in others}, {}
+                self._held.update(stuck)
+                self._release(others)
 
     def _pressed(self):
         """The person pressed the stop key. Runs on the watching thread."""
@@ -395,7 +434,7 @@ class Hands:
                 done = False
                 if waited > 1 and not told:
                     told = True
-                    print(f"[ai-computer-control] could not note the stop, still trying: {e}", file=sys.stderr)
+                    print(f"[Ruyi Computer Control] could not note the stop, still trying: {e}", file=sys.stderr)
             with self._lock:
                 if done and self.stops == stops:
                     self._filed = True
@@ -494,6 +533,42 @@ class Hands:
         if self._stopped:
             raise Stopped(self._stopped)
 
+    # ── The last word before anything is changed ──────────────────────────────────────────────────────────────────────
+    def wanted(self):
+        """Raises when the person has stopped Ruyi since this call began, also when they have allowed it again meanwhile, and when nobody waits for
+        this any more: a window that did not answer in time wakes up, and a worker that was given up goes on where it was."""
+        self.check()
+        if self.stops != self._began():
+            raise Stopped("key")
+        if _TERM.get() and any(term.over or time.monotonic() >= term.deadline for term in _TERM.get().chain()):
+            raise Late
+
+    def act(self):
+        """Right before each change. After give_up() has returned, nothing gets past this place."""
+        with self._lock:
+            self.wanted()
+            for term in _TERM.get().chain() if _TERM.get() else ():
+                term.begun = True
+
+    @staticmethod
+    def within(term, work, *args, **more):
+        """Does it, and what it starts, within this term."""
+        _TERM.set(term)
+        return work(*args, **more)
+
+    def _hold(self, name, release):
+        self._held[name] = release
+        for term in _TERM.get().chain() if _TERM.get() else ():
+            if term.deadline != float("inf"):
+                term.down[name] = release
+
+    def give_up(self, term):
+        """Release only this worker's presses, including when another call holds the same key again."""
+        with self._lock:
+            term.over = True
+            if term.down:
+                self._release({name for name, how in self._held.items() if term.down.get(name) is not how})
+
     # ── The time in which Ruyi has its hands on the desktop ───────────────────────────────────────────────────────────
     def begin(self):
         """Returns when the stop key works, or when it is known that it cannot."""
@@ -514,7 +589,7 @@ class Hands:
         now = time.monotonic()
         if self._stopped:
             return now - self._since > TOLD_S[self._stopped]
-        return not self._busy and not self._held and now - self._last > AFTER_S
+        return not self._busy and not self._held and not self._stuck and now - self._last > AFTER_S
 
     def _watch(self, chosen):
         lang = chosen["lang"] if chosen["lang"] in _TEXT else "zh" if self.windows.speaks_chinese() else "en"
@@ -534,6 +609,7 @@ class Hands:
                     self._taken.set()
                 self.born  # noqa: B018 — looked up now, so that a press does not wait for it
                 self._show()
+                self._release_stuck()
                 self.windows.watch_input(self._pause and self._acting > 0 and not self._stopped)
                 if self._key and not self._borrowed:
                     self.board.hold(self._me, self._key)
@@ -546,7 +622,7 @@ class Hands:
                 if self._over() and self._end():
                     return
         except Exception as e:  # noqa: BLE001 — without this thread there is no stop key; an event some seconds later tries again
-            print(f"[ai-computer-control] the stop key does not work: {type(e).__name__}: {e}", file=sys.stderr)
+            print(f"[Ruyi Computer Control] the stop key does not work: {type(e).__name__}: {e}", file=sys.stderr)
             with self._starting:
                 self._broken = time.monotonic() + 10
                 self._leave()
@@ -625,7 +701,10 @@ class Hands:
         if time.monotonic() - self._looked > 0.1:
             self._look()
         self._follow()      # after the look, which may allow an old stop: what was already waiting at the last press is dropped
-        self.check()
+        self.wanted()
+        self._release_stuck()
+        if self._stuck:
+            raise NotSent("a key or button that Ruyi held down cannot be released: Windows does not take it, so nothing more was sent")
         self.begin()
         self._find_held()
 
@@ -636,33 +715,47 @@ class Hands:
         if not up:
             self._not_the_stop_key(vk)
             self._wait_for_fingers()
+            check = self._look_where(vk)
         with self._lock:
-            self.check()
-            self.windows.key(vk, scan, flags)
+            if not up and check:
+                self._look_where(vk, check)
+            self.act()
+            if self.windows.key(vk, scan, flags) is False:
+                if up and name in self._held:
+                    self._stuck[name] = self._held.pop(name)
+                self._release((getattr(self._aim, "now", None) or (None, self._held))[1])      # Ctrl does not stay down when the letter after it was not taken
+                raise NotSent("Windows did not take the key, so nothing more was sent (the screen may be locked, or another program blocks input)")
             self.sent += 1
             if up:
                 self._held.pop(name, None)
             else:
-                self._held[name] = (vk, scan, flags | KEYUP)
+                self._hold(name, (vk, scan, flags | KEYUP))
 
     def mouse(self, flags, dx, dy, data):
         self._ready()
         if flags & ~0xC001:   # more than a move
             self._wait_for_fingers()
+        pressed = getattr(self._aim, "click", None)
+        if pressed and any(flags & down for down, _ in _BUTTONS):
+            pressed()
         with self._lock:
-            self.check()
-            self.windows.mouse(flags, dx, dy, data)
+            self.act()
+            if self.windows.mouse(flags, dx, dy, data) is False:
+                for down, up in _BUTTONS:
+                    if flags & up and ("button", down) in self._held:
+                        self._stuck[("button", down)] = self._held.pop(("button", down))
+                raise NotSent("Windows did not take the mouse event, so nothing more was sent (the screen may be locked, or another program blocks input)")
             self.sent += 1
             for down, up in _BUTTONS:
                 if flags & up:
                     self._held.pop(("button", down), None)
                 elif flags & down:
-                    self._held[("button", down)] = (up, 0, 0, data if down == 0x80 else 0)
+                    self._hold(("button", down), (up, 0, 0, data if down == 0x80 else 0))
 
     def move(self, x, y):
         self._ready()
         with self._lock:
-            self.check()
+            self.wanted()
             self.sent += 1
             return self.windows.move(x, y)
 
@@ -671,6 +764,38 @@ class Hands:
             with self._lock:
                 self._release()
             raise ValueError(f"{KEYS[self._key][0]} is the key with which the person stops Ruyi; Ruyi does not press it")
+
+    @contextmanager
+    def aimed(self, look):
+        """While this lasts, this thread calls `look` right before each key that goes down. It raises when the key would arrive in another window
+        than the one it is meant for (front.py); what was pressed since then is released, and nothing more is sent."""
+        before, self._aim.now = getattr(self._aim, "now", None), (look, self.holds())
+        try:
+            yield
+        finally:
+            self._aim.now = before
+
+    @contextmanager
+    def on_press(self, look):
+        """The same for the mouse: `look` is called right before a button goes down, also after the wait for the person's fingers."""
+        self._aim.click = look
+        try:
+            yield
+        finally:
+            self._aim.click = None
+
+    def _look_where(self, vk, check=None):
+        look, held = getattr(self._aim, "now", None) or (None, None)
+        try:
+            if check:
+                check()
+            elif look:
+                return look(vk)
+        except Exception:
+            with self._lock:
+                self.wanted()      # given up meanwhile: then it holds nothing any more, and what is down belongs to somebody else
+                self._release(held)
+            raise
 
     def _wait_for_fingers(self):
         """The person reaches for the stop key: Ctrl and Alt go down first. A letter sent now would arrive as Ctrl+letter and
@@ -744,7 +869,8 @@ class Hands:
             yield None
             return
         call = _CALL.get() or {"stops": self.stops, "at": ticks()}
-        token = _CALL.set(call)
+        token, term = _CALL.set(call), Term()
+        within = _TERM.set(term)
         lasting = 0 if name == "launch_application" else 1      # it may wait for a console program for minutes
         self._busy += lasting
         acting = name in ACTS - _APART or name in ("batch_actions", "macro_run")
@@ -762,6 +888,8 @@ class Hands:
         finally:
             self._busy -= lasting
             self._acting -= acting
+            term.over = True      # what it has started and not waited for changes nothing any more
+            _TERM.reset(within)
             _CALL.reset(token)
 
     def tell(self, out, call):
@@ -775,11 +903,13 @@ class Hands:
     @staticmethod
     def answer(stopped=None):
         why = stopped.why if stopped else "key"
-        return {"ok": False, "stopped_by_person": True, **({"person_took_over": True} if why == "person" else {}), "error": _ANSWER[why]}
+        return {"ok": False, "stopped_by_person": True, **({"person_took_over": True} if why == "person" else {}), "error": _ANSWER[why],
+                **(stopped.more if stopped else {})}
 
     def close(self):
         with self._lock:
             self._release()
+        self._release_stuck()
 
 
 HANDS = Hands()

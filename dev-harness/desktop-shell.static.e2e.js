@@ -140,10 +140,10 @@ ok(/\/platform:x64/.test(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbe
     '#24 服务在地址就绪前就退了:提示关掉后收窗(与启动超时同一出口;没有页面可显示)');
 }
 
-// 3.3：旧加密的维护进程没有了。桌面壳只认一个服务进程，没有「正在维护」这一档：关窗 15 秒没收完就问用户，60 秒是上限。
+// 3.3：旧加密的维护进程没有了。桌面壳只认一个服务进程，没有「正在维护」这一档：关窗 15 秒没收完就问用户，选择等待后仍能正常结束。
 {
   const host = fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbench', 'desktop', 'DesktopLifetimeHost.cs'), 'utf8'), lifetime = fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbench', 'app', 'src', '13ax-desktop-lifetime.js'), 'utf8');
-  ok(!/MaintenanceRunning|Healing|closeDeferred|"(?:cold|successor|issue|transfer|deferred)"/.test(source + host) && /ElapsedMilliseconds>=60000\)\{Failed\("stop-timeout"\)/.test(host), '3.3 没有第二个进程，关窗的上限只有一个');
+  ok(!/MaintenanceRunning|Healing|closeDeferred|"(?:cold|successor|issue|transfer|deferred)"/.test(source + host) && !host.includes('Failed("stop-timeout")') && source.includes('Task.Delay(CloseAskMs)') && source.includes('AskForceClose(stopping)'), '关窗只等一个服务进程，继续等待不切断收尾确认');
   // 诊断行两边各有一张词表：服务写，桌面壳按自己那张收。少一个词，那种失败在用户机器上就没有原因可看。
   const words = [...host.matchAll(/DiagnosticAllowed\((stage|reason),"([^"]+)"\)/g)].map(row => row[2].split('|').sort().join()), list = name => JSON.parse(new RegExp('const ' + name + ' = new Set\\((\\[[^\\]]+\\])\\)').exec(lifetime)[1]).sort().join();
   ok(words.includes(list('stages')) && words.includes(list('reasons')), '3.3 诊断词表：13ax 与 DesktopLifetimeHost 逐字相同（work_data.maintenance_* 还在用）');

@@ -6,7 +6,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // 用 vm 抠出来跑,对同一批合成记忆做词法 vs 融合的 Recall@3 对照。
 //
 // 为什么要这道门:向量层是「感觉上更聪明」的典型改动,不量化就永远说不清有没有用。判定口径:
-//   D1 开关关时,融合入口与今天的 rankRelevantMemories 逐条同序 —— 默认路径零风险是前置条件;
+//   D1 开关关时,融合入口与纯词法排序逐条同序 —— 默认路径零风险是前置条件;
 //   D2 融合 Recall@3 不低于词法(不允许为了新东西把现状搞坏);
 //   D3 报告两者差值。25 号 §3.3 定的翻默认条件是 +10pp,达不到就保持默认关 —— 本门只负责给出
 //      诚实的数字,不替裁决背书。
@@ -58,8 +58,8 @@ vm.runInNewContext(
   + retrieval + '\n'
   + flagSlice + '\n'
   + rankingSlice + '\n'
-  + 'this.rankRelevantMemories = rankRelevantMemories;\n'
-  // 3.1 精简:两个 .entries 薄包装零调用点已删,这里就地包一层,测的仍是生产的 *Detailed 两条路径。
+  // 薄包装零调用点已删,这里就地包一层,测的仍是生产的 *Detailed 三条路径。
+  + 'this.rankRelevantMemories = (registry, query, limit) => rankRelevantMemoriesDetailed(registry, query, limit).entries;\n'
   + 'this.rankMemoriesFused = (registry, query, limit) => rankMemoriesFusedDetailed(registry, query, limit).entries;\n'
   + 'this.rankMemoriesForRecall = (registry, query, limit, config) => rankMemoriesForRecallDetailed(registry, query, limit, config).entries;\n'
   + 'this.retrievalTerms = retrievalTerms;\n'

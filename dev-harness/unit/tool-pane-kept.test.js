@@ -293,6 +293,6 @@ test("a failed compaction from the steward's column and a folder that cannot be 
 
 test('the end of a turn asks for the quiet way, everybody else does not', () => {
   const read = name => fs.readFileSync(path.join(PUBLIC, name), 'utf8');
-  assert.match(read('js/chat-stream-runtime.js'), /refreshToolPane\(true\);/);
+  // The quiet way itself: unit/turn-while-it-runs.test.js.
   assert.match(read('app.js'), /refreshToolPane: quiet => refreshToolPane\(quiet\),\n  renderResumeBanner/);
 });

@@ -123,14 +123,16 @@ const EXPECTED = {
   // 136:触发线系数 —— 调高 = 管家每回合更贵,归「会花钱」;不含 Tokens 不撞密钥正则,故与其姊妹键不同档。
   stewardContextBudgetRatio: 'confirm',
   // 170-11:有线程在跑时不让电脑自动睡 —— 费电,由用户按。
-  keepComputerAwake: 'confirm',
+  keepComputerAwake: 'confirm', useClaudeCode: 'confirm',
   // ── forbidden (41) 密钥、数据根与围栏、放行面、注入面、自我扩权、簿记与行为记录;含 Tokens 的四个键撞密钥正则 ─────────────────────────────
+  // 3.5: which of the two looks the page wears is tried out by the person, in Settings; the steward does not change the page under his hands.
+  newLook: 'forbidden',
   // W7:stewardManagedWorkspaces(如意自己为任务开的文件夹那张表)与 workspaces 同属围栏 —— 它进管家的
   // 已知工作区、cwd 校验与 steward_file_read 的可读根。管家能改它 = 能给自己登记一个可读可派的新目录。
   mediaProtocolProfiles: 'forbidden', stewardWorkspaceParallelV1: 'forbidden',
   mediaGeneration: 'forbidden', // Only the user can enable paid media creation and select its recipients.
   stewardManagedWorkspaces: 'forbidden',
-  configSchema: 'forbidden', configExplicitKeysV1: 'forbidden', credentialEncryptionV1: 'forbidden', workDataEncryptionV1: 'forbidden', privacyModeV1: 'forbidden', privacyTechnicalV1: 'forbidden', privacyRulesV1: 'forbidden', privacyPolicyRecoveryRequiredV1: 'forbidden', version: 'forbidden', lastUsedEngineRoute: 'forbidden',
+  configSchema: 'forbidden', configExplicitKeysV1: 'forbidden', credentialEncryptionV1: 'forbidden', workDataEncryptionV1: 'forbidden', privacyModeV1: 'forbidden', privacyTechnicalV1: 'forbidden', privacyRulesV1: 'forbidden', privacyPolicyRecoveryRequiredV1: 'forbidden', version: 'forbidden', lastUsedEngineRoute: 'forbidden', lastThreadEffort: 'forbidden',
   claudePath: 'forbidden', defaultWorkspace: 'forbidden', extraClaudeArgs: 'forbidden',
   allowCommandTools: 'forbidden', allowDesktopTools: 'forbidden', desktopStopKey: 'forbidden', desktopPauseOnPerson: 'forbidden', mcpCommandMode: 'forbidden', permissionBridge: 'forbidden',
   autonomyAutoResume: 'forbidden', modelsApiKey: 'forbidden', claudeAuthMode: 'forbidden', providers: 'forbidden',
@@ -205,7 +207,7 @@ ok(defaultKeys.length >= 100, `② 默认表抽到 ${defaultKeys.length} 个键(
     'allowOutsideWorkspace', 'additionalDirectories', 'claudePath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',
     'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers', 'mcpCommandMode', 'permissionBridge',
     'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp', 'capabilityProbeUrl', 'stewardExemptDelegationV1',
-    'configSchema', 'configExplicitKeysV1', 'lastUsedEngineRoute', 'workDataEncryptionV1']) {
+    'configSchema', 'configExplicitKeysV1', 'lastUsedEngineRoute', 'lastThreadEffort', 'workDataEncryptionV1']) {
     ok(stewardConfigTierFor(key) === 'forbidden', `② 点名 forbidden:${key}`);
   }
 }

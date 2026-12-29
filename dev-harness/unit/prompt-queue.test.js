@@ -60,6 +60,118 @@ function makeQueue(mod, clock) {
 
 const perm = (id, sessionId, extra = {}) => ({ id, type: 'permission', sessionId, payload: { requestId: id, toolName: 'file_write', tier: 'edit' }, ...extra });
 
+it('the new look waits for every page before removing a prompt missing from the first page', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let now = 0, fail = false, degraded = false;
+  const api = async url => {
+    if (degraded) return { pending: [{ id: 'other', type: 'permission', sessionId: 's' }], index: { degraded: { active: true } } };
+    if (!url.includes('cursor=second')) return { pending: [], nextCursor: 'second' };
+    if (fail) throw new Error('incomplete');
+    return { pending: [{ id: 'late', type: 'question', sessionId: 's', questions: [{ question: 'Ready?' }] }] };
+  };
+  const queue = createPromptQueue({ api, doc: fakeDoc, now: () => now, seats: { on: () => true, paint() {}, viewing: () => [] } });
+  await queue.reconcile(); assert.ok(queue.has('late'));
+  now += 10000; fail = true; await queue.reconcile();
+  assert.ok(queue.has('late') && !queue.isSettled('late'));
+  degraded = true; await queue.reconcile();
+  assert.ok(queue.has('other') && queue.has('late'), 'an incomplete index can add a request but cannot close one');
+});
+
+it('a complete read retires visit entries answered before the queue saw them', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let degraded = true, finish;
+  const api = async url => url.includes('cursor=last') ? new Promise(resolve => { finish = resolve; })
+    : { pending: [], index: { degraded: { active: degraded } }, nextCursor: 'last' };
+  const seats = { on: () => true, paint() {}, viewing: () => [], reported: () => ['answered', 'plan', 'late'] };
+  const queue = createPromptQueue({ api, doc: fakeDoc, seats });
+  const last = { pending: [{ id: 'plan', type: 'plan', sessionId: 's' }] };
+  let reading = queue.reconcile();
+  await Promise.resolve(); finish(last); await reading;
+  assert.ok(!queue.isSettled('answered'));
+  degraded = false; reading = queue.reconcile(); await Promise.resolve();
+  queue.offer(perm('late', 's'));
+  finish(last); await reading;
+  assert.ok(queue.isSettled('answered'));
+  assert.ok(!queue.isSettled('plan'));
+  assert.ok(queue.has('late'));
+});
+
+it('undeliverable requests leave both the report and the live queue after a complete read', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const pending = ['question', 'permission', 'plan'].map(type => ({ id: type, sessionId: 's', type, deliverable: false }));
+  const seats = { on: () => true, paint() {}, viewing: () => [], reported: () => ['question', 'plan', 'late'] };
+  let active = true;
+  const queue = createPromptQueue({ api: async () => ({ pending, index: { degraded: { active } } }), seats, doc: fakeDoc });
+  queue.offer(perm('permission', 's'));
+  await queue.reconcile();
+  assert.ok(queue.has('permission') && !queue.isSettled('question'));
+  active = false;
+  const reading = queue.reconcile();
+  queue.offer(perm('late', 's'));
+  pending.push({ id: 'late', sessionId: 's', type: 'permission', deliverable: false });
+  await reading;
+  for (const id of ['question', 'permission', 'plan']) assert.ok(queue.isSettled(id), id);
+  assert.deepEqual(queue.list().map(item => item.id), ['late'], 'an older read cannot retire a new live prompt');
+});
+
+it('a slow final page cannot settle a live question offered during reconciliation', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let now = 1000, finish;
+  const api = async url => url.includes('cursor=last') ? new Promise(resolve => { finish = resolve; }) : { pending: [], nextCursor: 'last' };
+  const queue = createPromptQueue({ api, doc: fakeDoc, now: () => now, seats: { on: () => true, paint() {}, viewing: () => [] } });
+  queue.offer(perm('old', 's', { deadlineAt: 60000 }));
+  now += 10000;
+  const reading = queue.reconcile();
+  await Promise.resolve();
+  queue.offer({ id: 'live', type: 'question', sessionId: 's', deadlineAt: 60000, payload: { questions: [{ question: 'Ready?' }] } });
+  now += 10000; finish({ pending: [] }); await reading;
+  assert.ok(queue.isSettled('old'));
+  assert.ok(queue.has('live') && !queue.isSettled('live'));
+});
+
+it('reconciliation fills a missing CLI display target even without an overwrite list', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const input = { from: 'report.txt', to: 'final.txt' }, displayTarget = { name: 'file_move', input };
+  const iv = { id: 'move', sessionId: 's', type: 'permission', toolName: 'mcp__ruyi__file_move', input };
+  const queue = createPromptQueue({ api: async () => ({ pending: [{ ...iv, displayTarget }] }), doc: fakeDoc,
+    seats: { on: () => true, paint() {}, viewing: () => [] } });
+  queue.offer({ ...iv, payload: { toolName: iv.toolName, input } });
+  await queue.reconcile();
+  assert.deepEqual(queue.list()[0].payload.displayTarget, displayTarget);
+  queue.settle(iv.id);
+});
+
+it('two windows fill missing file facts once and drop a settled request even on replay', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const fileImpact = { kind: 'delete', paths: ['a.pdf', 'b.pdf'], bytes: 10, partial: false };
+  const iv = { id: 'files', sessionId: 's', type: 'permission', toolName: 'file_delete', input: { paths: fileImpact.paths } };
+  let now = 1000, pending = [iv];
+  const open = () => createPromptQueue({ api: async () => ({ pending }), doc: fakeDoc, now: () => now,
+    seats: { on: () => true, paint() {}, viewing: () => [] } });
+  const a = open(), b = open();
+  await a.reconcile(); await b.reconcile();
+  const event = { ...iv, payload: { toolName: iv.toolName, input: iv.input, fileImpact } };
+  a.offer(event);
+  pending = [{ ...iv, fileImpact }];
+  await b.reconcile();
+  for (const queue of [a, b]) {
+    queue.offer({ ...event, payload: { fileImpact: { paths: [] } } });
+    assert.deepEqual(queue.list()[0].payload.fileImpact, fileImpact);
+  }
+  a.settle(iv.id);
+  pending = []; now += 10000; await b.reconcile();
+  for (const queue of [a, b]) {
+    queue.offer(event);
+    assert.ok(queue.isSettled(iv.id) && !queue.has(iv.id));
+  }
+});
+
 describe('prompt-queue 纯函数', () => {
   it('formatDuration: m:ss 与 h:mm:ss', async () => {
     const { formatDuration } = await load();
@@ -105,6 +217,16 @@ describe('prompt-queue 纯函数', () => {
     ];
     const got = bulkAllowCandidates(rows);
     assert.deepEqual(got.map(c => [c.tool, c.items.map(i => i.id)]), [['file_write', ['p1', 'p2']]]);
+  });
+
+  it('a file request that needs details cannot be approved through a group shortcut', async () => {
+    const { bulkAllowCandidates } = await load();
+    const archives = ['a', 'b'].map(id => perm(id, 's', { payload: { toolName: 'archive_zip', tier: 'edit', revertible: true, input: { dest: id + '.zip' } } }));
+    assert.deepEqual(bulkAllowCandidates(archives, () => ({ complete: false })), []);
+    for (const fileImpact of [{ kind: 'delete', paths: [], partial: true }, { kind: 'delete', paths: ['a', 'b'] }, { kind: 'send', paths: ['file'] }]) {
+      const rows = ['a', 'b'].map(id => perm(id, 's', { payload: { toolName: 'file_delete', tier: 'edit', fileImpact } }));
+      assert.deepEqual(bulkAllowCandidates(rows), []);
+    }
   });
 });
 

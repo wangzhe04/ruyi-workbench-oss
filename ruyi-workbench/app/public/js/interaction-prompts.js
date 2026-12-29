@@ -6,6 +6,7 @@ import { api } from './net.js';
 import { $, el, toast } from './util.js';
 import { bundledToolName, consentLasts, describePermission as describeRequest, isCommandTool, isToolProxy, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta } from './permission-summary.js';
 import { t } from './i18n.js';
+import { appendFileList, showFileArguments } from './permission-files.js';
 // 32 号文 §4（M2-a）：模态原语（背影／焦点陷阱／焦点归还／__cancel）落在叶子 js/modal.js，
 // 3.0 管家壳的危险操作确认与这里共用同一份。
 import { buildModal as openModal, focusFirstInteractive, installFocusTrap } from './modal.js';
@@ -17,10 +18,12 @@ import { createConsentWithLines } from './thread-consent.js';
 import { createViewingTracker } from './presence-viewing.js';
 import { askedBy, askIntro, declineButton, oneAnswer, protectedNotice } from './direct-question.js';
 import { drawQuestion } from './form-fields.js';
+import { answerFailed, sendAnswer } from './ask-card.js';
+import { createAskSeats } from './ask-seats.js';
 
 // 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。
 function shownQuestions(queue) {
-  questions.shown = (id, begun) => queue.list().filter(item => item.type === 'question' && item.sessionId === id && begun - item.addedAt > 800).map(item => item.id);
+  questions.shown = (id, begun) => questions.visible(id, begun) ?? queue.list().filter(item => item.type === 'question' && item.sessionId === id && begun - item.addedAt > 800).map(item => item.id);
   questions.look = () => { void queue.reconcile(); };
 }
 
@@ -46,12 +49,16 @@ function appendJobWords(body, job, preStyle) {   // 发给引擎的原话，一�
   words.textContent = job.words.join('\n');
   body.append(el('div', 'perm-words-label', t('permission.motion.words')), words);
 }
-function appendTechArgs(tech, { job, input, preStyle }) {
+function appendTechArgs(body, evt, { job, plain, tool, preStyle }) {
+  const tech = el('details', 'perm-tech');
+  tech.open = !job && (showFileArguments(evt) || !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro'));
+  tech.append(el('summary', '', t('permission.plain.techDetails')), el('div', 's-title perm-rawname', tool));
   if (job?.sent) tech.appendChild(el('div', 'perm-words-label', t('permission.motion.sent')));
   const pre = el('pre'); pre.style.cssText = preStyle;
-  const raw = job?.sent || input;   // 有最终发出去的那一份就给那一份
+  const raw = job?.sent || evt.input;   // 有最终发出去的那一份就给那一份
   pre.textContent = (() => { try { return typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2); } catch { return String(raw); } })();
   tech.appendChild(pre);
+  body.append(tech);
 }
 function appendLasting(body, sessBox, id) {
   const lasting = el('p', 'perm-lasting', t('permission.motion.lasting'));
@@ -59,13 +66,25 @@ function appendLasting(body, sessBox, id) {
   sessBox.setAttribute('aria-describedby', lasting.id);
   body.appendChild(lasting);
 }
+function appendConsentOptions(body, item, job, canAlways) {
+  if (!consentLasts(item.payload)) return () => ({});
+  const option = (cls, label) => {
+    const wrap = el('label', cls), box = document.createElement('input');
+    box.type = 'checkbox';
+    wrap.append(box, document.createTextNode(' ' + label));
+    body.appendChild(wrap);
+    return box;
+  };
+  const thread = option('check', t('permission.allowSession'));
+  if (job) appendLasting(body, thread, item.id);
+  const always = canAlways(item) ? option('check perm-persist', t('permission.allowPersistent')) : null;
+  if (always) {
+    always.addEventListener('change', () => { if (always.checked) thread.checked = true; });
+    thread.addEventListener('change', () => { if (!thread.checked) always.checked = false; });
+  }
+  return () => ({ thread: thread.checked || always?.checked, always: always?.checked });
+}
 
-export function createInteractionPromptsDomain({
-  apiErrText = error => String(error && error.message || error || ''),
-  engineLabel = () => '',
-  activeTurns = new Map(),
-  saveConfigPartial = async () => false,
-} = {}) {
 // 32 号文 §4（M2-a）：模态原语搬进叶子 js/modal.js，3.0 管家壳的危险操作确认（js/confirm-panel.js）
 // 与这里共用同一份。本域保留 2.0 自己的调用形状（title/body/foot/onCancel），实现只此一处。
 function buildModal(title, bodyEl, footEl, onCancel, { dirty = null } = {}) {
@@ -81,13 +100,28 @@ function sessionTitleOf(sessionId) {
   const hit = (state.sessions || []).find(s => s && String(s.id) === id) || (state.currentSession && String(state.currentSession.id) === id ? state.currentSession : null);
   return hit ? String(hit.title || '') : '';
 }
+export function createInteractionPromptsDomain({
+  apiErrText = error => String(error && error.message || error || ''),
+  engineLabel = () => '',
+  activeTurns = new Map(),
+  saveConfigPartial = async () => false,
+  openThread = () => {},
+} = {}) {
 // F4:提问弹窗里写了一半的回答。renderAskModal 每次都现建 DOM —— Esc / 点背景 / 「稍后处理」/ 自动收起后从右下角小窗
 // 重开,是另建的一份弹窗,选项、「其它」勾选、文字全丢。这里按 qid 记下 { 每道题的选项 / 其它 / 文字 },重开时回填;
 // 提交成功(ctx.done)或队列里这条被了结(settle:别处已答、超时、对账撤掉)就删。只在本页内存里,刷新即无(与弹窗同寿)。
 const askDrafts = new Map();   // qid -> { [questionId]: { selected: [optionId], otherChecked, otherText, text } }
+// 3.5 新界面：同一条队列，画法和位置换成 ask-seats.js（对话末尾、框上面的卡片、管家右栏）。旧界面照旧走下面两个 render*。
+const seats = createAskSeats({
+  api, state, activeTurns, engine: engineLabel, drafts: askDrafts, canAlways, queue: () => promptQueue, column: openDrawerSession, open: id => { openThread(id); }, errorText: apiErrText,
+  describe: item => describePermission(item), toolName: name => humanizeToolName(name), title: item => sessionTitleOf(item.sessionId) || item.title || '', folder: item => threadFolderOf(item.sessionId), attending: () => viewingTracker.attending(),
+  decide: (item, behavior, extra) => tell(item.id, behavior, extra), pending: (sid, payload) => pendingGrant(sid, payload),
+  lasting: (item, { thread, always }) => lastingYes(item, thread, always),
+  settle: item => { if (item.type === 'question') activeTurns.get(item.sessionId)?.answeredQuestions?.add(item.id); promptQueue.settle(item.id); },
+});
 const promptQueue = createPromptQueue({
-  api, t, el,
-  onSettled: id => { askDrafts.delete(String(id || '')); },
+  api, t, el, seats,
+  onSettled: id => { askDrafts.delete(String(id || '')); seats.forget(id); },
   onOffered: id => { globalThis.document?.dispatchEvent(new CustomEvent('ruyi:prompt-offered', { detail: { id } })); },
   humanizeToolName: name => humanizeToolName(name),
   sessionTitle: sessionTitleOf,
@@ -101,9 +135,13 @@ const promptQueue = createPromptQueue({
   // 请求失败(网络、503)的那几条也被撤掉,申请永久丢失。
   allowToolForThread: async (sessionId, tool, payloads) => {
     const keep = !isToolProxy(tool);   // 代叫的只放行眼前这几条
-    if (keep) payloads.forEach(p => sessionAllowAdd(sessionId, p));
-    const results = await Promise.all(payloads.map(async p => ({ id: String(p.requestId || ''), ok: await decide(p.requestId, 'allow', keep ? { scope: 'session' } : undefined) })));
-    return results.filter(r => r.ok).map(r => r.id);
+    const results = await Promise.all(payloads.map(async p => {
+      const current = keep && pendingGrant(sessionId, p);
+      const got = await tell(p.requestId, 'allow', keep ? { scope: 'session' } : undefined);
+      if (got === 'told' && current && current()) sessionAllowAdd(sessionId, p);
+      return got && String(p.requestId);
+    }));
+    return results.filter(Boolean);
   },
 });
 shownQuestions(promptQueue); setTimeout(() => promptQueue.start(), 1500);   // 首拍对账：刷新前就挂着的、别的页面发起的申请
@@ -153,7 +191,7 @@ function viewingCandidates() {
   const ids = promptQueue.viewingSessionIds();
   const drawer = document.getElementById('stewardDrawer');
   const sid = drawer && !drawer.hidden && document.documentElement.getAttribute('data-shell-mode') === 'steward' ? String(drawer.dataset.sessionId || '') : '';
-  if (sid && promptQueue.queuedSessionIds().includes(sid)) ids.push(sid);
+  if (sid && (!seats.on() || !drawer.closest('[inert]') && drawer.checkVisibility({ visibilityProperty: true })) && promptQueue.queuedSessionIds().includes(sid)) ids.unshift(sid);
   return ids;
 }
 let viewingStream = null;
@@ -245,7 +283,6 @@ function renderAskModal(item, ctx) {
   const modalRef = { current: null };
   const decline = from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : [], one = oneAnswer(submit, decline);
   footActions.append(minimizeButton(ctx, modalRef), ...decline, footHint, submit);
-  const markAnswered = () => { const active = activeTurns.get(sid); if (active?.answeredQuestions) active.answeredQuestions.add(qid); };
   // 135：Esc／✕／点背影 = 收进右下角小窗，不再替用户答一句「取消」—— 这道题照样挂着，排在队列里等你回来。
   // 真要放弃就在小窗里打开它再答；超时仍按后端原语义（questionTimeoutMs）。
   const modal = buildModal(from ? t('ask.direct.title', { name: from.name }) : t('ask.title'), body, footActions, () => ctx.minimize());
@@ -299,17 +336,15 @@ function renderAskModal(item, ctx) {
   async function send(more = {}) {
     if (!sid) { toast(t("toast.sessionEndedNoAnswer"), 'err'); ctx.done(); return; }
     const answers = more.declined ? [] : collectAnswers();   // 「不回答」:填了一半的字不送出去
-    const content = answers.map(a => `${a.question}: ${a.answer.join(', ')}`).join('\n');
     if (!one.begin()) return;
     try {
-      const r = await api('/api/chat/answer', { method: 'POST', body: JSON.stringify({ sessionId: sid, questionId: qid, window: true, answers, content, ...more }) });
-      if (!r?.ok || !r.delivered) throw new Error('answer was not delivered');
-      markAnswered();
+      await sendAnswer(api, item, answers, more);
+      activeTurns.get(sid)?.answeredQuestions?.add(qid);
       ctx.done();   // 出队并关弹窗;队列里还有就轮到下一条
     } catch (e) {
       // 服务端回了 200 却没送达(上面那行 throw):修前经 toast.answerFail 在中文界面上屏成「回答发送失败：answer was not delivered」,
       // 这里给人话。两种失败都把弹窗留着、按钮恢复,可以再点。
-      if (!protectedNotice(body, e, () => { void send({ confirmed: true }); })) toast(e?.message === 'answer was not delivered' ? t('toast.answerNotDelivered') : t("toast.answerFail", { p1: apiErrText(e) }), 'err');
+      if (!protectedNotice(body, e, () => { void send({ confirmed: true }); })) toast(answerFailed(e, apiErrText), 'err');
       one.failed(); syncState();
     }
   }
@@ -361,20 +396,46 @@ function humanizeToolName(name) {
   return n;
 }
 // 「这条线程里不再问我」：到哪里为止、哪儿收回来，都住 thread-consent.js。对话框上方那一句两个视角各一处。
-const { covers: sessionAllowCovers, add: sessionAllowAdd, start: startConsentLines } = createConsentWithLines({ toolName: humanizeToolName, threads: () => [state.currentSession?.id, openDrawerSession()] });
+const { covers: sessionAllowCovers, add: sessionAllowAdd, pending: pendingGrant, start: startConsentLines } = createConsentWithLines({ toolName: humanizeToolName, threads: () => [state.currentSession?.id, openDrawerSession()] });
 
 // 返回 true = 这条申请已有结论(决定送达了,或服务端说它早已了结 / 过期 = 404);false = 请求失败(网络、落盘 503……),
 // 申请其实还在等。调用方只在 true 时把它从队列撤掉、把卡上的按钮留成已决;false 时留着它、恢复按钮。
 // 修前吞成一句 toast 就当没事,调用方照样出队 —— 请求失败的那条申请永久丢失,直到服务端超时自动拒绝。
 // quiet：这一发是替他答的。别的窗口抢先答过（404）时没有什么要告诉人的。
-async function decide(requestId, behavior, extra, quiet = false) {
+const decide = async (requestId, behavior, extra, quiet = false) => await tell(requestId, behavior, extra, quiet) !== '';
+// 'told' = 送达了；'gone' = 早已了结（别处答过、超时）；'' = 没送到，还在等。
+async function tell(requestId, behavior, extra, quiet = false) {
   try {
     await api('/api/permission/decision', { method: 'POST', body: JSON.stringify({ requestId, behavior, ...(extra || {}) }) });
-    return true;
+    return 'told';
   } catch (e) {
-    if (e && e.status === 404) { if (!quiet) toast(t('permission.request.gone'), 'err'); return true; }
+    if (e && e.status === 404) { if (!quiet) toast(t('permission.request.gone'), 'err'); return 'gone'; }
     toast(apiErrText(e), 'err');
-    return false;
+    return '';
+  }
+}
+// CLI 请求也可能用原生工具名，但不会读取原生工具的永久规则。
+function canAlways({ payload }) {
+  return payload.canPersist !== false && Object.hasOwn(TOOL_VERB_MAP, payload.toolName);
+}
+// 点了「允许」、又勾了「不再问我」：记下这条线程的同意，排着的同一工具一并放行；勾了「以后都」的，存一条规则。
+async function lastingYes(item, thread, always) {
+  const sid = item.sessionId, tool = item.payload.toolName || 'unknown';
+  if (thread) {
+    sessionAllowAdd(sid, item.payload);
+    // 同一线程里已经排着的同一工具申请:勾了「本次会话自动允许」就一并放行,不再一个个弹。
+    for (const queued of promptQueue.list()) {
+      if (queued.id === item.id || queued.type !== 'permission' || queued.sessionId !== sid) continue;
+      if (String(queued.payload.toolName || '') !== tool || !sessionAllowCovers(sid, queued.payload)) continue;
+      void decide(queued.id, 'allow', { scope: 'session', standing: true, consent: 'thread' }).then(ok => { if (ok) promptQueue.settle(queued.id); });   // 失败的留在队里,不替它出队
+    }
+  }
+  if (always && canAlways(item)) {
+    // Persist a read/edit allow rule. normalizeConfig will drop it server-side if the tier disqualifies
+    // it, so this is safe even if the tier badge and the server disagree. 真存下了才说「以后都允许」。
+    // 本页以为早就记着(had)、存完却没有：别的窗口刚把它撤回了,撤回的作数(util.js rebaseSettings)。这一勾没有存下,要说出来。
+    const rule = () => state.config.toolAllowRules?.[tool] === 'allow', had = rule(), saved = await saveConfigPartial({ toolAllowRules: { ...(state.config.toolAllowRules || {}), [tool]: 'allow' } });
+    if (saved && (rule() || had)) toast(t(rule() ? 'permission.alwaysAllowed' : 'permission.alwaysTakenBack', { tool: humanizeToolName(tool) }), rule() ? 'ok' : '', rule() ? undefined : { label: t('common.gotIt'), onClick() {} });
   }
 }
 // 135：streamSessionId 是【这条事件所属的会话】。修前取 state.currentSession —— 后台线程的申请一律不经这里,
@@ -385,7 +446,7 @@ function handlePermissionRequest(evt, streamSessionId) {
   const id = String(evt && evt.requestId || '');
   if (!id || promptQueue.isSettled(id)) return;   // 回到线程时事件重放:已决定的不再弹
   const raw = { id, type: 'permission', sessionId: sid, payload: { ...evt, requestId: id } };
-  if (!autoAnswer(raw)) promptQueue.offer(raw);
+  if (promptQueue.has(id) || !autoAnswer(raw)) promptQueue.offer(raw);
 }
 // Session-scoped auto-allow: skip the popup entirely for a tool the user already blessed this session. 本页自己的事件流与
 // 登记簿(管家、定时任务起的回合,刷新之后还在跑的回合)两条来路都先过这里,返回 true = 已经在替他答。
@@ -407,6 +468,7 @@ function settlePrompt(id) { promptQueue.settle(id); }
 // 对话卡里就地「允许 / 拒绝」(chat-static-renderer 的待决权限卡)。返回 true/false,卡据此决定按钮是留成已决还是恢复:
 // 修前 `void decide(); settlePrompt()` 不看结果,请求失败也出队、按钮也禁用,申请永久丢失。
 async function decidePermission(requestId, behavior) {
+  if (seats.on() && behavior === 'allow') { await openPrompt(requestId); return false; }
   const ok = await decide(requestId, behavior);
   if (ok) promptQueue.settle(requestId);
   return ok;
@@ -438,9 +500,12 @@ function renderPermissionModal(item, ctx) {
   if (titleRow.childNodes.length) body.append(titleRow);
   const plain = job ? null : permissionPlainSummary(display.name, display.input, { t, humanizeToolName, ownFolder: own });
   if (plain) body.appendChild(el('p', 'perm-plain', plain.text));
+  if (!job && view.brief) body.append(el('p', 'perm-plain', view.brief));
   if (job) appendJobSentence(body, job);
   if (view.folder) body.appendChild(el('p', 'perm-folder', view.folder));
-  appendRevertLine(body, { revertible, own, job });
+  if (!job && view.warning) body.append(el('div', 'perm-revert no', view.warning));
+  else appendRevertLine(body, { revertible, own, job });
+  appendFileList(body, view, t);
   const preStyle = 'background:var(--code-bg);border-radius:6px;padding:8px;max-height:200px;overflow:auto;font-family:var(--mono);font-size:var(--fs-sm);white-space:pre-wrap;word-break:break-word';
   if (plain && plain.preview) {
     const preview = el('pre', 'perm-preview'); preview.style.cssText = preStyle;
@@ -448,33 +513,8 @@ function renderPermissionModal(item, ctx) {
     body.appendChild(preview);
   }
   if (job?.words.length) appendJobWords(body, job, preStyle);
-  const tech = document.createElement('details');
-  tech.className = 'perm-tech';
-  // 认得的动作：人话已经说清，技术详情收起。带着大段数据往外发、又认不出的：直接摊开，不让人只看着一个动词按「允许」。
-  tech.open = !job && !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro');
-  tech.appendChild(el('summary', '', t('permission.plain.techDetails')));
-  tech.appendChild(el('div', 's-title perm-rawname', tool));
-  appendTechArgs(tech, { job, input: evt.input, preStyle });
-  body.appendChild(tech);
-  // "本次线程自动允许" 与 "永久" 两个勾选都只给 read/edit 档(与收件坞「都允许」、永久规则同一条线)。
-  // 执行档(命令/脚本/桌面)不给:按工具名放行等于这条线程里之后任何【不同】的命令都静默执行。
-  const sessBox = document.createElement('input'); sessBox.type = 'checkbox';
-  let permBox = null;
-  // A persistent grant on a proxy would include unrelated targets of the same tier.
-  // Neither does one yes to a web request that carries data answer for the next one.
-  if (consentLasts(evt)) {
-    const sessWrap = el('label', 'check');
-    sessWrap.append(sessBox, document.createTextNode(' ' + t('permission.allowSession')));
-    body.appendChild(sessWrap);
-    if (job) appendLasting(body, sessBox, item.id);
-    const permWrap = el('label', 'check perm-persist');
-    permBox = document.createElement('input'); permBox.type = 'checkbox';
-    permWrap.append(permBox, document.createTextNode(' ' + t('permission.allowPersistent')));
-    // 存得下来的才给这个勾:服务端只收原生工具的规则(01-config),Claude Code 的 Write / Edit、Kimi 与连接器的工具存了也会被丢掉。
-    if (Object.hasOwn(TOOL_VERB_MAP, tool)) body.appendChild(permWrap);
-    // Ticking 永久 implies the session box (superset); keep them consistent.
-    permBox.addEventListener('change', () => { if (permBox.checked) sessBox.checked = true; });
-  }
+  appendTechArgs(body, evt, { job, plain, tool, preStyle });
+  const consent = appendConsentOptions(body, item, job, canAlways);
 
   const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';
   const deny = el('button', 'danger', t('permission.deny'));
@@ -498,37 +538,16 @@ function renderPermissionModal(item, ctx) {
   const submit = async (behavior, extra) => {
     if (deciding) return false;
     deciding = true; deny.disabled = true; allow.disabled = true;
-    try {
-      await api('/api/permission/decision', { method: 'POST', body: JSON.stringify({ requestId: evt.requestId, behavior, ...(extra || {}) }) });
-      ctx.done();
-      return true;
-    } catch (e) {
-      if (e && e.status === 404) { toast(t('permission.request.gone'), 'err'); ctx.done(); return false; }
-      toast(apiErrText(e), 'err');
-      deciding = false; deny.disabled = false; allow.disabled = false;
-      return false;
-    }
+    const got = await tell(evt.requestId, behavior, extra);
+    if (got) ctx.done(); else { deciding = false; deny.disabled = false; allow.disabled = false; }
+    return got === 'told';
   };
   deny.onclick = event => { if (press.accepts(item.id, event)) void submit('deny', { message: t('permission.request.denied') }); };
   allow.onclick = async event => {
     if (!press.accepts(item.id, event)) return;
-    if (!await submit('allow', sessBox.checked ? { scope: 'session' } : undefined)) return;
-    if (sessBox.checked) {
-      sessionAllowAdd(sid, evt);
-      // 同一线程里已经排着的同一工具申请:勾了「本次会话自动允许」就一并放行,不再一个个弹。
-      for (const queued of promptQueue.list()) {
-        if (queued.id === item.id || queued.type !== 'permission' || queued.sessionId !== sid) continue;
-        if (String(queued.payload.toolName || '') !== tool || !sessionAllowCovers(sid, queued.payload)) continue;
-        void decide(queued.id, 'allow', { scope: 'session', standing: true, consent: 'thread' }).then(ok => { if (ok) promptQueue.settle(queued.id); });   // 失败的留在队里,不替它出队
-      }
-    }
-    if (permBox && permBox.checked) {
-      // Persist a read/edit allow rule. normalizeConfig will drop it server-side if the tier disqualifies
-      // it, so this is safe even if the tier badge and the server disagree. 真存下了才说「以后都允许」。
-      // 本页以为早就记着(had)、存完却没有：别的窗口刚把它撤回了,撤回的作数(util.js rebaseSettings)。这一勾没有存下,要说出来。
-      const rule = () => state.config.toolAllowRules?.[tool] === 'allow', had = rule(), saved = await saveConfigPartial({ toolAllowRules: { ...(state.config.toolAllowRules || {}), [tool]: 'allow' } });
-      if (saved && (rule() || had)) toast(t(rule() ? 'permission.alwaysAllowed' : 'permission.alwaysTakenBack', { tool: humanizeToolName(tool) }), rule() ? 'ok' : '', rule() ? undefined : { label: t('common.gotIt'), onClick() {} });
-    }
+    const { thread, always } = consent();
+    const current = thread && pendingGrant(sid, evt);
+    if (await submit('allow', thread ? { scope: 'session' } : undefined) && current && current()) await lastingYes(item, thread, always);
   };
   return modal;
 }
@@ -569,76 +588,6 @@ function decidePlan(planId, decision, note) {
   return api('/api/plan/decision', { method: 'POST', body: JSON.stringify({ sessionId: sid, planId, decision, note: note || '' }) })
     .catch(e => { toast(t('plan.decision.failed', { reason: apiErrText(e) }), 'err'); return null; });
 }
-// v0.9-S6 (子代理): render/close the nested sub-agent card. `start` opens a collapsed <details> with an accent
-// left bar and a 「🤖 子任务：<task 前 40 字>」head; its `body` hosts the sub-turn's nested tool cards (routed by
-// subagentId in the tool_use/tool_result handlers). `end` stamps the head with ✓/✗ + a short conclusion note.
-// The card lives in live.toolsWrap so it sits with the turn's other tool activity, and is tracked in
-// live.subCards keyed by the subagentId so tool events find their host.
-function workflowStatusLabel(status) {
-  const key = {
-    running: 'workflow.node.running',
-    succeeded: 'workflow.node.succeeded',
-    failed: 'workflow.node.failed',
-    waiting: 'workflow.node.waiting',
-  }[status];
-  return key ? t(key) : (status || t('workflow.run.endedDefault'));
-}
-
-function handleAgentWorkflowEvent(evt, live) {
-  var shouldAutoFocus = evt.action === 'start' || evt.action === 'resume';
-  if (evt && evt.runId && typeof syncAgentRunsPolling === 'function') {
-    // A provider-side orchestrate_agents run is a separate persisted run; focus it as soon as the stream announces it.
-    if (shouldAutoFocus) {
-      if (typeof wbState !== 'undefined' && wbState) {
-        wbState.selectedRunId = String(evt.runId);
-        wbState.selectedNodeId = null;
-      }
-    }
-    syncAgentRunsPolling().then(function () {
-      if (shouldAutoFocus && typeof wbSelectRun === 'function') wbSelectRun(String(evt.runId));
-    }).catch(function () {});
-  }
-  const id = evt.id || '';
-  if (evt.state === 'start') {
-    const d = el('details', 'subagent-card'); d.open = true;
-    const sum = el('summary', 'subagent-head');
-    const background = evt.background === true; // 代理模式 v2:后台 run —— 本回合不等待,卡片标后台样式
-    sum.append(el('span', 'sa-icon', '🕸️'), el('span', 'sa-title', t('workflow.run.title', { count: evt.nodeCount || 0 })), el('span', 'sa-status', background ? t('workflow.run.background', { count: evt.concurrency || 1 }) : t('workflow.run.running', { count: evt.concurrency || 1 })));
-    if (background) { d.classList.add('sa-background'); d.open = false; }
-    d.appendChild(sum);
-    // 正文先放一句说明；background-tray.js paintCrewCards 按 runId 认出这张卡，把它换成「一人一行：在做什么」。
-    const body = el('div', 'subagent-body'); body.append(el('span', 'workflow-note', t('workflow.run.description'))); d.appendChild(body);
-    if (id) d.dataset.crewRun = String(id);
-    live.toolsWrap.appendChild(d);
-    live.workflowCards.set(id, { d, status: sum.querySelector('.sa-status'), done: 0, total: Number(evt.nodeCount) || 0 });
-    return;
-  }
-  const host = live.workflowCards.get(id); if (!host) return;
-  if (evt.state === 'heartbeat') {
-    host.done = Math.max(host.done, Number(evt.completedNodes) || 0);
-    host.status.textContent = t('workflow.run.heartbeat', {
-      done: host.done, total: Number(evt.totalNodes) || host.total,
-      seconds: Math.max(1, Math.round((Number(evt.elapsedMs) || 0) / 1000)),   // 谁在做什么由正文那几行说
-    });
-  } else if (evt.state === 'node_wrapup_requested') {
-    host.status.textContent = t('workflow.run.wrapUpRequested', { nodeId: evt.nodeId || '' });
-  } else if (evt.state === 'node_wrapup_forced') {
-    host.status.textContent = t(evt.reason === 'hard_cap' ? 'workflow.run.wrapUpForcedCap' : (evt.reason === 'quiet' ? 'workflow.run.wrapUpForcedQuiet' : 'workflow.run.wrapUpForced'), { nodeId: evt.nodeId || '' });   // 说清是哪一种时限(总时长硬上限 / 收尾后没进展);老事件没有 reason 走原文案
-  } else if (evt.state === 'node_retry') {
-    host.status.textContent = t('workflow.run.retry', { nodeId: evt.nodeId || '', attempt: evt.attempt || 0, maxRetries: evt.maxRetries || 0 });
-  } else if (evt.state === 'node_loop') {
-    host.status.textContent = t('workflow.run.loop', { nodeId: evt.nodeId || '', iteration: evt.iteration || 0, maxIterations: evt.maxIterations || 0, count: evt.noProgressCount || 0 });
-  } else if (evt.state === 'node_end') {
-    host.done += 1;
-    host.status.textContent = t('workflow.run.progress', { done: host.done, total: host.total, nodeId: evt.nodeId || '', status: workflowStatusLabel(evt.status) });
-  } else if (evt.state === 'end') {
-    const ok = evt.status === 'succeeded';
-    host.d.classList.add(ok ? 'sa-ok' : 'sa-err');
-    host.status.textContent = t('workflow.run.ended', { status: ok ? t('workflow.node.succeeded') : workflowStatusLabel(evt.status), succeeded: evt.succeeded || 0, failed: evt.failed || 0 });
-    host.status.classList.add(ok ? 'ok' : 'err');
-    if (ok) host.d.open = false;
-  }
-}
   return Object.freeze({
     buildModal,
     decide,
@@ -647,13 +596,12 @@ function handleAgentWorkflowEvent(evt, live) {
     openPrompt,
     decidePlan,
     focusFirstInteractive,
-    handleAgentWorkflowEvent,
     handlePermissionRequest,
     humanizeToolName,
     installFocusTrap,
     resolveClassicPromptIntervention,
     setComposerHint,
-    settlePrompt, escapePrompt: () => promptQueue.escape(), promptWaiting: id => promptQueue.list().some(item => String(item.sessionId) === id) || Boolean(document.querySelector('.plan-card:not(.narrative-plan):not(.decided)')),   // 这条线程有提问、权限或计划在等
+    settlePrompt, escapePrompt: () => promptQueue.escape(), promptWaiting: id => promptQueue.list().some(item => String(item.sessionId) === id) || Boolean(document.querySelector('#messages .plan-card-ask')),   // 这条线程有提问、权限或计划在等
     showAskUserModal,
     // 135:组合根把那一条共用的事件流交进来(app.js 里事件流建在本域之后)。
     bindPromptQueueEvents: eventStream => {

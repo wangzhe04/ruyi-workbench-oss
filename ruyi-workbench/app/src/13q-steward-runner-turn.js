@@ -35,6 +35,13 @@ const stewardDeferredNotified = new Set();
 const stewardDecideNudged = new Set();
 // hunt2-steward ①:排队等槽位的用户回合(到达先后;只有排头能认领。见 runStewardTurn 的等待循环)。
 const stewardUserWaiters = [];
+function stewardCircuitReply(circuit, trigger) {
+  stewardRunnerRuntime.circuit = { ...circuit, at: nowIso() };
+  const reply = { trigger, say: circuit.detail, why: '熔断', acts: [], actions: [], parsed: false, circuit };
+  stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
+  logEvent({ kind: 'steward_circuit', circuit: circuit.kind, trigger });
+  return { ok: false, circuit, ...reply };
+}
 async function runStewardTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('steward-turn')) return WorkDataMaintenanceHooks.run('steward-turn', () => runStewardTurn(...arguments));
   const generation = stewardRunnerRuntime.conversationGeneration;
@@ -57,11 +64,7 @@ async function runStewardTurn(input) {
   }
   if (circuit) {
     if (trigger === 'inbox' && events.length) { stewardRunnerRuntime.queue.push(...events); stewardRunnerRuntime.inboxStuck = true; }
-    stewardRunnerRuntime.circuit = { ...circuit, at: nowIso() };
-    const reply = { trigger, say: circuit.detail, why: '熔断', acts: [], actions: [], parsed: false, circuit };
-    stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
-    logEvent({ kind: 'steward_circuit', circuit: circuit.kind, trigger });
-    return { ok: false, circuit, ...reply };
+    return stewardCircuitReply(circuit, trigger);
   }
 
   // 117l D3(§11.9):本次回合的登记项在入口就造好(含一个占位 promise)—— 等待循环退出
@@ -137,6 +140,8 @@ async function runStewardTurn(input) {
     if (waitedMs > 0) logEvent({ kind: 'steward_user_turn_queued', waitedMs, waitedFor, trigger });
   }
 
+  // The stop was pressed while this round was being prepared or its words stood in line: they get the answer that words get which come after the stop, and nothing begins.
+  if (stewardRunnerRuntime.stopped) return trigger === 'user' ? runStewardTurn(input) : stewardFail('steward.cancelled', 'the steward was stopped before this round began');
   stewardRunnerRuntime.inflight = entry;   // 同步认领(与上面的 while 判定之间没有 await)
   try {
     const reply = await stewardRunClaimedTurn(trigger, opts, config, entry, controller, onEvent, events);
@@ -266,7 +271,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         // steward_memory_write 的来源校验据此确定性拒绝它(13l stewardSourceUserTexts)。
         messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : null,
         requestMeta: { steward: true, trigger },
-        onEvent,
+        onEvent: evt => { if (entry.cancelled) stewardAbortInflight(entry); onEvent(evt); },   // stopped before the round was registered: its first event comes before the model is asked
         signal: controller ? controller.signal : null,
       });
     } catch (error) {
@@ -300,6 +305,10 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 
   if (entry.cancelled) {
     logEvent({ kind: 'steward_turn_cancelled', reason: entry.cancelled, trigger });
+    // Stopped before the round had begun: these words stand nowhere yet. They get the answer that words get which come after the stop, and with it the page keeps them.
+    const stored = trigger !== 'user' || ((await loadSession(STEWARD_SESSION_ID).catch(() => null))?.messages || []).some(m => m && m.role === 'user' && Number(m.turnSeq) > seqBefore);
+    const circuit = stored ? null : await stewardCircuitCheck(config, trigger);
+    if (circuit) return stewardCircuitReply(circuit, trigger);
     const cancelledReceipts = settingReceipts.concat(stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf));
     return stewardFail('steward.cancelled', `steward turn cancelled: ${entry.cancelled}`, { trigger, ...(cancelledReceipts.length ? { actions: cancelledReceipts } : {}) });
   }
@@ -638,7 +647,7 @@ function stewardNoteRefusal(events, sure) {
 // 下一批取哪几条。平时就是队头三十条;正在找是哪一条时:可疑的一批取一半 → 单独试过、之后又有别的成了的那一条再单独试 → 别的 → 只剩单独的,一条条来。
 function stewardNextBatch() {
   const rt = stewardRunnerRuntime, waits = evt => rt.queue.includes(evt);
-  rt.queue = rt.queue.filter(evt => !stewardAskedAgainElsewhere(evt));   // 被用户的话抢先时会排回来一下:从这里再起一次,同一件事就做两遍
+  rt.queue = rt.queue.filter(evt => !stewardAskedAgainElsewhere(evt) && !StewardHooks.agreementSuperseded(evt?.payload));   // 抢占时排回来的旧提醒不再重发
   rt.suspects = rt.suspects.filter(waits);
   for (const evt of rt.alone) if (!waits(evt)) rt.alone.delete(evt);
   const half = rt.suspects.slice(0, Math.ceil(rt.suspects.length / 2)), proven = [...rt.alone].filter(evt => rt.worked > (stewardRefusals.get(evt)?.worked ?? Infinity)).slice(0, 1);
@@ -921,24 +930,7 @@ function stewardVisitFileName(at) {
   return String(at || nowIso()).replace(/[:.]/g, '-') + '.json';
 }
 
-function stewardVisitStore(file) {
-  const name = path.basename(String(file || ''));
-  const identity = process.platform === 'win32' ? name.toLowerCase() : name;
-  return WorkDataStore.createText({
-    file: () => file,
-    purpose: 'memory', schema: STEWARD_VISIT_SCHEMA, scopeId: STEWARD_SESSION_ID,
-    recordId: 'visit:' + crypto.createHash('sha256').update(identity, 'utf8').digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      const raw = JSON.parse(text);
-      return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && raw.schema === STEWARD_VISIT_SCHEMA
-        && raw.sessionId === STEWARD_SESSION_ID && Array.isArray(raw.messages));
-    },
-  });
-}
+const stewardVisitStore = file => WorkDataStore.createText({ file: () => file, passReadError: true, writeJson: atomicWriteJson });
 
 async function stewardUnusedVisitFile(baseFile) {
   for (let collision = 0; ; collision++) {
@@ -948,7 +940,7 @@ async function stewardUnusedVisitFile(baseFile) {
       if (error && error.code === 'ENOENT') return file;
       throw error; // unreadable ciphertext or an occupied/unreadable path is never permission to overwrite
     }
-    // Existing plaintext or an authenticated archive remains untouched. The process-wide archive
+    // An existing archive remains untouched. The process-wide archive
     // chain prevents a second local archiver from claiming the same missing path before it persists.
   }
 }
@@ -999,7 +991,6 @@ async function stewardTalkRow(id) {
     return { id, from: said[0].at || at, to: said.at(-1).at || at, words: (await stewardTalkShown(first)).trim().slice(0, 120) };
   } catch (error) {
     if (error && error.code === 'ENOENT') return null;   // 归档没成、刚被收回
-    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;   // 整库锁着:不是这一段坏了
     return { id, from: at, to: at, words: '', unreadable: true };
   }
 }
@@ -1031,7 +1022,7 @@ async function stewardTalkOpen(id) {
     said = await stewardTalkRead(id);
   } catch (error) {
     if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
-    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;
+    if (String((error && error.code) || '').startsWith('work_data')) throw error;   // 密文:那句话说得出怎么办
     return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
   }
   let start = said.length, chars = 0;
@@ -1209,10 +1200,12 @@ async function stewardPendingList() {
     for (const iv of (Array.isArray(slice.interventions) ? slice.interventions : [])) {
       if (!iv || iv.status !== 'pending') continue;
       if (out.length >= STEWARD_PENDING_LIST_MAX) return out;
+      const live = (iv.type === 'question' ? pendingQuestions : iv.type === 'permission' ? pendingPermissions : null)?.get(String(iv.id));
       out.push({
         sessionId: sid,
         missionId: String(slice.missionId || sid),
         interventionId: String(iv.id || ''),
+        requestedAt: iv.requestedAt, deadlineAt: live?.sessionId === sid ? live.deadlineAt || 0 : 0,
         type: String(iv.type || ''),
         title: await stewardDisplayTitleOf(sid),
         summary: stewardPendingOneLine(iv),
@@ -1517,14 +1510,14 @@ async function stewardRelayDeliver(input) {
   if (decided.channel === 'steer') {
     const held = typeof o.beforeSteer === 'function' ? await o.beforeSteer() : null;   // 读过外部内容的回合:标记先落到这条线程上
     if (held) return held;
-    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files } : {}) });
+    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files, workRef: o.workRef } : {}) });
     if (o.person && outcome.kind === 'failure') return stewardFail(outcome.code, outcome.message, { channel: 'steer', params: outcome.detail, status: outcome.status });
     if (o.person && outcome.body.ok !== true) return stewardFail(outcome.body.error.code, outcome.body.error.message, { channel: 'steer' });
     if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
-      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode } : {}) };
+      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person ? { steerId: body.steerId, mode: body.mode, queueId: body.queueId } : {}) };
     }
     // 插不进去(Claude legacy/print、队列满、引擎不支持)。这时候才是「忙」—— 而且要说清是【线程】忙。
     const why = stewardErrorDetail((body && body.error) || (outcome && outcome.message)) || '这一步不能插话';

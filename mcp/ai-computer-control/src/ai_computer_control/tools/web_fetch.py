@@ -24,14 +24,14 @@ import urllib.request
 
 from html.parser import HTMLParser
 
-from ai_computer_control.server import mcp
+from ai_computer_control.server import VERSION, mcp
 
 _MAX_REDIRECTS = 5
 _DEFAULT_MAX_BYTES = 200_000
 _HARD_MAX_BYTES = 2_000_000
 _DEFAULT_MAX_CHARS = 30_000   # 返回给模型的文本上限(宿主 60KB 会硬切,这里先按页给出续读偏移)
 _HARD_MAX_CHARS = 200_000
-_UA = "ai-computer-control/1.9 (+https://localhost; fetch tool)"
+_UA = f"ai-computer-control/{VERSION} (+https://localhost; fetch tool)"
 
 
 def _is_public_ip(ip_str: str) -> bool:
@@ -248,7 +248,7 @@ def _is_binary(ctype: str, body: bytes) -> bool:
     return b"\x00" in body[:2048] and not body.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
 
 
-def _decode(body: bytes, headers: dict) -> str:
+def _decode(body: bytes, headers: dict, truncated: bool = False) -> str:
     """Decode with the best available charset: HTTP header > BOM > <meta charset> (first 2 KB)
     > UTF-8 strict > gb18030 (Chinese pages without any declaration) > UTF-8 with replacement."""
     ctype = _header(headers, "content-type")
@@ -263,20 +263,17 @@ def _decode(body: bytes, headers: dict) -> str:
         m = _META_CHARSET_RE.search(body[:2048])
         if m:
             charset = m.group(1).decode("ascii", "ignore").strip().lower()
-    if not charset:
-        try:
-            return body.decode("utf-8")
-        except UnicodeDecodeError:
-            return body.decode("gb18030", errors="replace")
     if charset in _GB_ALIASES:
         charset = "gb18030"  # superset: gb2312/gbk-declared pages routinely contain GBK-only chars
     try:
-        return body.decode(charset, errors="replace")
+        if charset:
+            return body.decode(charset, errors="replace")
     except (LookupError, ValueError):
-        try:
-            return body.decode("utf-8")
-        except UnicodeDecodeError:
-            return body.decode("gb18030", errors="replace")
+        pass
+    try:
+        return codecs.getincrementaldecoder("utf-8")().decode(body, final=not truncated)
+    except UnicodeDecodeError:
+        return body.decode("gb18030", errors="replace")
 
 
 # ---------------------------------------------------------------------------- HTML -> text
@@ -501,7 +498,7 @@ def fetch(url: str, max_bytes: int = _DEFAULT_MAX_BYTES, timeout: int = 15,
                 "hint": "二进制内容,未按文本返回。PDF 先用 run_command 下载到本地再用 pdf_read_pages;"
                         "图片/压缩包同理下载后处理。",
             }
-        text = _decode(body, headers)
+        text = _decode(body, headers, truncated=truncated)
         title = ""
         if str(format).lower() != "raw" and _is_html(ctype, body):
             text, title = _html_to_text(text, current)

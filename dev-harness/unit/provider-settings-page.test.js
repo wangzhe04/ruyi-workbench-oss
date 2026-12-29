@@ -5,7 +5,7 @@ require('../lib/self-isolate-home.js');
 const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadServerInternals } = require('../lib/server-internals');
-const { maskedSecretConflicts } = loadServerInternals(['maskedSecretConflicts']);
+const { maskedSecretConflicts, providersAsGiven } = loadServerInternals(['maskedSecretConflicts', 'providersAsGiven']);
 const { openPage, PUBLIC } = require('../lib/page-dom');
 
 const page = openPage(), { document } = page, node = id => document.getElementById(id);
@@ -66,6 +66,29 @@ function open(config) {
   Object.assign(state, { providersDraft: undefined, providersDraftSeeded: false, providersDraftDirty: false });
   domain.fillSettings();
 }
+
+test('Claude Code installation rejects a configured path that failed the launcher check', () => {
+  const path = 'C:\\missing\\claude.exe';
+  open({ useClaudeCode: true, claudePath: path });
+  state.status.health = [{ id: 'agent-cli', ok: false }];
+  domain.fillSettings();
+  assert.equal(node('setcat_useClaudeCode_status').textContent, t('settings.catalog.useClaudeCode.unusable', { path }));
+});
+test('Claude Code installation repaints after a launcher check outlasts the initial second', async () => {
+  const path = 'C:\\found\\claude.exe', api = page.api;
+  open({ useClaudeCode: true });
+  let probes = 0;
+  page.api = (url, options) => url !== '/api/status' ? api(url, options) : {
+    ok: true, config: state.config, agentCliSearching: ++probes === 1,
+    health: [{ id: 'agent-cli', ok: probes > 1 }], detectedClaudePath: probes > 1 ? path : '',
+  };
+  await domain.refreshStatus();
+  const line = () => node('setcat_useClaudeCode_status').textContent;
+  assert.equal(line(), t('settings.catalog.useClaudeCode.looking'));
+  for (let i = 0; i < 100 && state.status.agentCliSearching; i++) await page.wait(30);
+  assert.equal(state.status.detectedClaudePath, path);
+  assert.equal(line(), t('settings.catalog.useClaudeCode.found', { path }));
+});
 
 const search = () => state.config.searchBackend, hidden = id => node(id).classList.contains('hidden');
 async function choose(type) { page.choose(node('cfgSearchType'), type); await page.wait(20); }
@@ -182,6 +205,25 @@ test('taking away the price of a model can be saved', async () => {
   assert.equal(state.config.providers[0].pricing.models, undefined);
 });
 
+// Another window switches the same service to Disabled while this card shows Automatic for the model.
+test('an Enabled chosen here is not taken for an old card by the Disabled of another window', async () => {
+  open({ providers: [provider('alpha', { visionNow: { vision: true, by: 'name', model: 'm1' } })] });
+  const pick = cards()[0].querySelector('.prov-vision select');
+  assert.deepEqual([pick.value, state.providersDraft[0].visionNow.by], ['auto', 'name']);
+  page.api = (url, { body, method } = {}) => {
+    if (url === '/api/config' && method === 'POST') {
+      state.config = { ...state.config, providers: providersAsGiven(body.providers, state.config) };
+      return { ok: true, config: state.config };
+    }
+    return { ok: true, config: state.config, health: [] };
+  };
+  state.config.providers[0] = { ...state.config.providers[0], vision: false, visionNow: { vision: false, by: 'person', model: 'm1' } };
+  page.choose(pick, 'on');
+  await domain.saveSettings();
+  assert.equal(state.config.providers[0].vision, true, 'saved as Enabled');
+  assert.equal(state.providersDraft[0].vision, true);
+});
+
 // Two windows. Lists and maps go to the server whole, and this window has been open for a while: `elsewhere` is what another window saved.
 const folder = (path, more = {}) => ({ path, read: true, write: true, execute: true, ...more });
 const ways = rows => rows.map(row => [row.path, row.write]);
@@ -195,6 +237,120 @@ function twoWindows(config, elsewhere) {
   return { saved, sent };
 }
 const A = folder('C:\\work\\A'), B = folder('C:\\work\\B'), C = folder('C:\\work\\C');
+test('a live removal before a focused card cannot redirect its delete action', async () => {
+  const providers = ['a', 'b', 'c', 'd'].map(id => provider(id));
+  const { sent } = twoWindows({ providers }, { providers: providers.slice(1) });
+  const card = cards()[1];
+  card.querySelector('.prov-label').focus();
+  await domain.refreshStatus({ settingsOnly: true });
+  const remove = card.querySelector('.prov-del');
+  remove.focus(); await page.wait(); remove.click();
+  assert.equal(page.questions.at(-1), t('provider.deleteConfirm', { name: 'b' }));
+  await domain.saveSettings();
+  assert.deepEqual(sent[0].providers.map(row => row.id), ['c', 'd']);
+});
+
+test('a removed card keeps words typed after a refresh and untouched removals settle on blur', async () => {
+  const providers = ['a', 'b', 'c'].map(id => provider(id));
+  const { sent } = twoWindows({ providers }, { providers: providers.slice(2) });
+  const label = cards()[1].querySelector('.prov-label');
+  label.focus();
+  await domain.refreshStatus({ settingsOnly: true });
+  page.type(label, 'edited b');
+  label.blur(); await page.wait();
+  const shown = cards().map(card => card.querySelector('.prov-label').value);
+  await domain.saveSettings();
+  assert.deepEqual(sent[0].providers.map(row => row.label), ['edited b', 'c']);
+  assert.deepEqual(shown, ['edited b', 'c']);
+});
+
+test('a deferred refresh on blur keeps unfinished model price rows without saving them', async () => {
+  const providers = ['a', 'b'].map(id => provider(id));
+  const { sent } = twoWindows({ providers }, { providers: [provider('a')] });
+  const add = () => cards()[0].querySelector('.prov-model-pricing-add').click();
+  const rows = () => [...cards()[0].querySelectorAll('.prov-model-price-row')];
+  const vals = () => rows().map(row => [
+    row.querySelector('[data-model-price-model]').value,
+    row.querySelector('[data-model-price-input]').value,
+    row.querySelector('[data-model-price-cached]').value,
+    row.querySelector('[data-model-price-output]').value,
+  ]);
+  add();
+  page.choose(rows()[0].querySelector('[data-model-price-model]'), 'm1');
+  add();
+  page.choose(rows()[1].querySelector('[data-model-price-model]'), '');
+  const priceInput = rows()[1].querySelector('[data-model-price-input]');
+  priceInput.focus();
+  page.type(priceInput, '3.5');
+  await domain.refreshStatus({ settingsOnly: true });
+  priceInput.blur(); await page.wait();
+  assert.equal(cards().length, 1);
+  assert.equal(cards()[0].querySelector('.prov-model-pricing').open, true);
+  assert.deepEqual(vals(), [['m1', '', '', ''], ['', '3.5', '', '']]);
+  assert.equal(state.providersDraft[0].pricing, undefined);
+  await domain.saveSettings();
+  assert.equal(sent[0].providers[0].pricing, undefined);
+  assert.deepEqual(rows(), []);
+});
+
+test('saving before blur uses the latest deferred provider list even if the final read fails', async () => {
+  const providers = ['a', 'b'].map(id => provider(id));
+  const { saved, sent } = twoWindows({ providers }, { providers: [provider('a')] });
+  const label = cards()[1].querySelector('.prov-label');
+  label.focus();
+  await domain.refreshStatus({ settingsOnly: true });
+  saved.providers = [provider('c')];
+  await domain.refreshStatus({ settingsOnly: true });
+  page.type(label, 'edited b');
+  const answer = page.api;
+  page.api = (url, options) => {
+    if (url === '/api/status' && !sent.length) throw new Error('unavailable');
+    return answer(url, options);
+  };
+  await domain.saveSettings();
+  assert.deepEqual(sent[0].providers.map(row => row.label), ['edited b', 'c']);
+});
+
+test('a live refresh keeps the external tool add row and saves against the updated list', async () => {
+  const { sent } = twoWindows({ theme: 'dark' }, { theme: 'light', bridgedToolTiers: { other: 'read' } });
+  const row = document.querySelector('.setcat-tier-add'), name = row.querySelector('input'), tier = row.querySelector('select');
+  name.focus(); page.type(name, 'demo_tool');
+  tier.focus(); page.choose(tier, 'edit');
+  await domain.refreshStatus({ settingsOnly: true });
+  assert.ok(row.isConnected && document.activeElement === tier);
+  tier.blur(); await domain.refreshStatus({ settingsOnly: true });
+  assert.deepEqual([name.value, tier.value, row.isConnected], ['demo_tool', 'edit', true]);
+  row.querySelector('button').click(); await page.wait(20);
+  assert.deepEqual(sent[0].bridgedToolTiers, { other: 'read', demo_tool: 'edit' });
+});
+
+test('returning to the saved theme while a different choice is pending saves the last choice in order', async () => {
+  const { openLookSettings } = await page.load('look-settings.js');
+  const modal = node('settingsModal'), writes = [], pending = Promise.withResolvers();
+  document.documentElement.setAttribute('data-look', 'next');
+  open({ theme: 'dark', locale: 'zh-CN' });
+  page.api = async (url, { body }) => {
+    if (url !== '/api/config') return { ok: true };
+    writes.push(body.theme);
+    if (writes.length === 1) await pending.promise;
+    return { ok: true, config: { ...state.config, ...body } };
+  };
+  openLookSettings(modal, state, () => {});
+  try {
+    modal.querySelector('[data-line="appearance"]').click();
+    for (const theme of ['light', 'dark']) modal.querySelector('.look-settings-choice [data-value="' + theme + '"]').click();
+    await page.wait();
+    assert.deepEqual(writes, ['light']);
+    pending.resolve(); await page.wait(30);
+    assert.deepEqual(writes, ['light', 'dark']);
+    assert.equal(state.config.theme, 'dark');
+  } finally {
+    pending.resolve();
+    page.fire(modal, 'ruyi:modalclosed');
+    document.documentElement.removeAttribute('data-look');
+  }
+});
+
 
 test('choosing a folder keeps the rights and the folders as another window left them', async () => {
   const { saved } = twoWindows({ workspaces: [A, B, C], defaultWorkspace: A.path }, { workspaces: [A, folder(B.path, { write: false, note: 'contracts' }), folder('D:\\new', { write: false })] });

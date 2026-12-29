@@ -14,9 +14,9 @@ function call(rt, method, route, body) {
 }
 // The folder of a run. `usual` is where the program keeps its data by default.
 function home(prefix = 'ruyi 备份 e2e-') { const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)), user = path.join(dir, 'user'); fs.mkdirSync(user); return { dir, user, usual: path.join(user, '.ruyi-workbench') }; }
-async function serve(place, { env = {}, root, wait = 60000 } = {}) {
+async function serve(place, { env = {}, root, wait = 60000, server = SERVER } = {}) {
   const full = releaseEnvironment(place.user, place.usual); delete full.RUYI_HOME; delete full.WIN_CLAUDE_WORKBENCH_HOME; full.RUYI_BUNDLED_COMPONENTS = '0'; Object.assign(full, env);
-  const port = await getFreePort(), child = cp.spawn(process.execPath, [SERVER, 'serve', '--host', '127.0.0.1', '--port', String(port)], { cwd: path.dirname(SERVER), env: full, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const port = await getFreePort(), child = cp.spawn(process.execPath, [server, 'serve', '--host', '127.0.0.1', '--port', String(port)], { cwd: path.dirname(server), env: full, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = ''; for (const stream of [child.stdout, child.stderr]) stream.on('data', part => { output = (output + part).slice(-6000); });
   const closed = new Promise(resolve => child.once('close', code => resolve(code))), until = Date.now() + wait; let ended = false; void closed.then(() => { ended = true; });
   while (Date.now() < until && !ended) {

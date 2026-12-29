@@ -14,7 +14,7 @@ fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ configSchema: 
 const { loadServerInternals } = require('../lib/server-internals');
 const names = ['activeChildren', 'createSession', 'saveSession', 'loadSession', 'stewardVisit', 'runStewardTurn', 'stewardSeen', 'stewardPersonHere', 'stewardOpenSeen', 'stewardSaveSeen', 'stewardStandsStill', 'stewardWorksAgain', 'stewardBeat',
   'stewardRuntime', 'stewardRunnerRuntime', 'stewardSpent', 'stewardEarlierTalk', 'stewardAppendDecision', 'stewardDecisionsRead', 'stewardAwayThreads', 'stewardAwayStill', 'stewardAwayDid', 'StewardHooks', 'SchedulerHooks', 'readConfig', 'appendUsageLedger', 'nowIso',
-  'stewardRunAct', 'stewardPersonActs', 'stewardRunnerState'];
+  'stewardRunAct', 'stewardPersonActs', 'stewardRunnerState', 'pendingQuestions', 'pendingPermissions', 'registerIntervention', 'readInterventions', 'stewardPendingList', 'stewardDecideWithin'];
 let srv = loadServerInternals(names);
 const HOUR = 3600000, MIN = 60000, iso = ms => new Date(ms).toISOString();
 const write = (file, rows) => fs.writeFileSync(file, rows.map(row => JSON.stringify(row)).join('\n') + (rows.length ? '\n' : ''));
@@ -62,6 +62,7 @@ test('a night: thread by thread with its name, the rounds, what stood still, wha
   assert.deepEqual(visit.away.did.map(row => [row.tool, row.count, row.threads.map(t => [t.title, t.count])]), [
     ['steward_thread_continue', 3, [['合同清单', 2], ['月度分析', 1]]], ['steward_schedule_run_now', 1, []]], 'what the person pressed, typed to a thread or stopped is theirs, what was before they left is old');
   assert.equal(visit.away.didUnsigned, undefined);
+  assert.equal(visit.away.nods, 0);
   assert.deepEqual(visit.away.still, [{ why: 'cost', from: iso(left + 5 * HOUR), to: iso(left + 8 * HOUR), more: '5', spent: '5.1 CNY' }]);
   assert.deepEqual(visit.away.tasks, [{ taskId: 'sch_1', title: '半小时巡检', counts: { missed: 2, failed: 1, full: 1 } }]);
 });
@@ -141,6 +142,62 @@ test('lines of 3.3 do not say who it was: they are not told as the work of the s
   const at = Date.now(), line = (tool, ago, more = {}) => ({ at: iso(at - ago), tool, args: {}, targetSessionId: '', mayAct: 'auto', ...more });
   const { did, unsigned } = srv.stewardAwayDid([line('steward_thread_rename', MIN, { pressed: false }), line('steward_thread_rename', 2 * MIN), line('steward_thread_continue', 3 * MIN), line('user_stop', MIN, { mayAct: 'user' })], at - HOUR, at);
   assert.deepEqual([did.map(row => [row.tool, row.count]), unsigned], [[['steward_thread_rename', 1]], iso(at - 2 * MIN)]);
+});
+
+test('only permission grants made by the steward in the absence interval count', () => {
+  const at = Date.now(), grant = { at: iso(at), tool: 'steward_decide', args: { type: 'permission', action: 'allow' }, pressed: false, basis: { byHand: false } };
+  const count = rows => srv.stewardAwayDid(rows.map(row => ({ ...grant, ...row })), at - HOUR, at).nods;
+  assert.equal(count([{}, { at: iso(at - MIN) }, { at: iso(at - HOUR) }, { at: iso(at + MIN) }, { pressed: true },
+    { basis: { byHand: true } }, { args: { type: 'permission', action: 'deny' } }, { args: { type: 'question', action: 'answer' } }]), 2);
+  assert.equal(count([{}, { basis: {} }]), null);
+});
+
+test('a visit uses the live deadline even before the prompt queue loads', async t => {
+  const session = await thread('Waiting'), id = 'q_visit', deadlineAt = Date.now() + 15000;
+  srv.registerIntervention(session.id, 'question', id, { questionSummary: 'Ready?' });
+  const [saved] = await srv.readInterventions(session.id);
+  assert.ok(saved?.requestedAt);
+  srv.pendingQuestions.set(id, { sessionId: session.id, deadlineAt });
+  t.after(() => srv.pendingQuestions.delete(id));
+  const pending = async () => (await srv.stewardPendingList()).find(row => row.interventionId === id);
+  const row = await pending();
+  assert.equal(row?.requestedAt, saved.requestedAt);
+  assert.equal(row.deadlineAt, deadlineAt);
+  srv.pendingQuestions.delete(id);
+  assert.equal((await pending()).deadlineAt, 0);
+});
+
+test('a conflicting action cannot change the decision after it has been checked', async t => {
+  const session = await thread('Permission'), interventionId = 'p_visit', config = await srv.readConfig(), delivered = [];
+  srv.registerIntervention(session.id, 'permission', interventionId, { toolName: 'Read', tier: 'read', input: { file_path: 'info.txt' } });
+  srv.pendingPermissions.set(interventionId, { sessionId: session.id, resolve: result => delivered.push(result.behavior) });
+  t.after(() => srv.pendingPermissions.delete(interventionId));
+  const decide = (action, payload) => srv.stewardDecideWithin({ missionId: session.id, interventionId, action, payload }, { userPressed: true }, config, false);
+  for (const action of ['allow', 'deny']) {
+    const result = await decide(action, { action: action === 'allow' ? 'deny' : 'allow' });
+    assert.deepEqual(delivered, []);
+    assert.equal(result.error, 'payload_invalid');
+  }
+  assert.equal((await decide('allow')).ok, true);
+  assert.deepEqual(delivered, ['allow']);
+  const { rows } = await srv.stewardDecisionsRead({ sessionId: session.id });
+  assert.deepEqual(rows.map(row => [row.args.action, row.basis.byHand]), [['allow', true]]);
+});
+
+test('the report counts recorded grants and withholds an uncertain total', async () => {
+  const now = Date.now(), span = { from: iso(now - HOUR), to: iso(now) }, config = await srv.readConfig();
+  const grant = { at: iso(now - MIN), tool: 'steward_decide', pressed: false, args: { type: 'permission', action: 'allow' }, basis: { byHand: false } };
+  const report = async extra => {
+    write(steward('decisions-v1.ndjson'), [grant, { ...grant, basis: { byHand: true } }, { ...grant, ...extra }]);
+    return srv.StewardHooks.awayReport(span, config);
+  };
+  assert.equal((await report({})).nods, 2);
+  assert.equal((await report({ pressed: true })).nods, 1);
+  assert.equal((await report({ basis: {} })).nods, undefined);
+  assert.equal((await report({ pressed: undefined })).nods, undefined);
+  assert.equal((await report({ at: 'invalid' })).nods, undefined);
+  write(steward('decisions-v1.ndjson'), [grant, null]);
+  assert.equal((await srv.StewardHooks.awayReport(span, config)).nods, undefined);
 });
 
 test('a usage ledger that cannot be read is told as unread, not as 0', async () => {

@@ -6,6 +6,7 @@ import { text, button, note, feedback, projectCopyButton } from './hyperlink-con
 import { runId, refRun, digest } from './hyperlink-core.js';
 import { castOf } from './hyperlink-model.js';
 import { masterBlob, maxArtifactBytes, saveBlob } from './hyperlink-files.js';
+import { workFile } from './work-names.js';
 
 const present=(ctx,host)=>!ctx.signal.aborted && host.isConnected && ctx.current();
 
@@ -17,15 +18,18 @@ export function mountDelivery(host,item,ctx) {
   copied.setAttribute('role','status');
   const active=()=>present(ctx,tools);
   const id=runId(item.jobId)?item.jobId:item.run;
-  const filename='Ruyi-'+id.slice(0,8)+'-'+(item.candidate || 'clip')+'.npz';
+  // By the name the work has at that moment. It can be changed while this stands on the page.
+  const cast=castOf(item), glb=item.glb || cast?.glb, called=(ext,part)=>workFile(item.work,ext,'Ruyi-'+id.slice(0,8)+'-'+part);
   const download=button(text('downloadMaster'),async()=>{
     if (!active() || download.disabled) return;
     download.disabled=true;
     status.replaceChildren(note(text('verifyMaster')));
     try {
-      const blob=await masterBlob(ctx.sessionId,item,ctx.signal);
+      const read=ctx.downloadOnly?AbortSignal.any([ctx.signal,AbortSignal.timeout(60000)]):ctx.signal;
+      const blob=await masterBlob(ctx.sessionId,item,read), filename=called('npz',item.candidate || 'clip');
       if (!active()) return;
       saveBlob(blob,filename);
+      ctx.taken?.(filename);
       status.replaceChildren(note(text('masterRequested',{filename})));
     } catch(e) {
       if (!active()) return;
@@ -37,7 +41,6 @@ export function mountDelivery(host,item,ctx) {
     } finally { download.disabled=false; }
   },'primary');
   download.dataset.download='master';
-  download.title=filename;
   if (item.bytes>maxArtifactBytes) {
     download.disabled=true;
     status.append(note(text('masterTooLarge')));
@@ -48,17 +51,18 @@ export function mountDelivery(host,item,ctx) {
   });
   ask.dataset.draft='delivery';
   tools.append(download);
+  if (ctx.downloadOnly) { host.append(tools,status); return; }
   // The same take for Blender, Godot, Unreal: with body, props and clean curves in one file.
-  const cast=castOf(item), glb=item.glb || cast?.glb;
   if (refRun(glb?.ref) && digest(glb.sha256) && !(glb.bytes>maxArtifactBytes)) {
     const model=button(text(cast?'downloadSceneGlb':'downloadGlb'),async()=>{
       if (!active() || model.disabled) return;
       model.disabled=true;
       status.replaceChildren(note(text('verifyMaster')));
       try {
-        const blob=await masterBlob(ctx.sessionId,glb,ctx.signal), name='Ruyi-'+id.slice(0,8)+'-'+(cast?'scene':item.candidate || 'clip')+'.glb';
+        const blob=await masterBlob(ctx.sessionId,glb,ctx.signal), name=called('glb',cast?'scene':item.candidate || 'clip');
         if (!active()) return;
         saveBlob(blob,name);
+        ctx.taken?.(name);
         status.replaceChildren(note(text('masterRequested',{filename:name})));
       } catch (e) {
         if (!active()) return;

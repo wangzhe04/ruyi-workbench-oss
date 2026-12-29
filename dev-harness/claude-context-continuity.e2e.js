@@ -46,7 +46,7 @@ function stream(body) {
     const req = http.request({ host: '127.0.0.1', port: PORT, path: '/api/chat/stream', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(raw) } }, res => {
       let buf = ''; const events = [];
       res.on('data', c => { buf += c; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); try { if (line.trim()) events.push(JSON.parse(line)); } catch {} } });
-      res.on('end', () => resolve(events));
+      res.on('end', () => { if (res.statusCode === 409 && buf.trim()) events.push(JSON.parse(buf)); resolve(events); });
     });
     req.on('error', reject); req.write(raw); req.end();
   });
@@ -84,6 +84,14 @@ function start(capture) {
     updatedAt: new Date().toISOString(), messages: [{ ...pending, turnSeq: 1 }],
     providerHistory: [pending], providerHistoryCursor: 1, engineRoute: { engine: 'claude', agentCliType: 'claude' },
   }));
+  const summaryId = 'sess_external_summary', freshId = 'sess_mixed_fresh';
+  const seed = (id, messages, extra = {}) => fs.writeFileSync(path.join(HOME, 'sessions', id + '.json'), JSON.stringify({
+    id, title: id, cwd: HOME, turnSeq: 2, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    engineRoute: { engine: 'agent', agentCliType: 'claude' }, messages, ...extra,
+  }));
+  seed(summaryId, [{ role: 'system', source: 'compact', compactKind: 'external', content: 'summary' }], { agentRecoverySummary: 'EXTERNAL-732' });
+  seed(freshId, [{ role: 'user', content: 'GREEN-733' }, { role: 'assistant', source: 'claude-cli', content: 'Agreed' },
+    { role: 'user', content: 'pick a shape' }, { role: 'assistant', engine: 'openai', content: 'circle-734' }]);
   const cap1 = path.join(HOME, 'stdin-1.txt');
   let wb = start(cap1);
   try {
@@ -102,6 +110,13 @@ function start(capture) {
     const afterSwitch = await getEnvelope(mixed);
     ok(!afterSwitch.resumable.dangling && !afterSwitch.resumable.live, 'completed CLI turn supersedes stale provider interruption');
     ok(afterSwitch.session.providerHistory.at(-1)?.content === pending.content, 'provider history remains intact');
+    const compact = await stream({ sessionId: summaryId, message: '/compact' });
+    ok(compact[0]?.error?.code === 'claude.compact_after_summary', 'explain why there is no native history before starting a turn');
+    await stream({ sessionId: summaryId, message: 'continue' });
+    const captured = () => JSON.parse(fs.readFileSync(cap1, 'utf8')).message.content[0].text;
+    ok(captured().includes('EXTERNAL-732'), 'ordinary turn still gets the summary');
+    await stream({ sessionId: freshId, message: 'continue' });
+    ok(captured().includes('GREEN-733') && captured().includes('circle-734'), 'fresh native turn gets both engines’ history');
     await stop(wb);
     const cap2 = path.join(HOME, 'stdin-2.txt');
     wb = start(cap2);

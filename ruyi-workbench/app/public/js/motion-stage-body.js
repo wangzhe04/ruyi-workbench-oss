@@ -3,6 +3,7 @@
 // character. The body is made once per set of proportions; each frame only needs new bone positions. No DOM, no WebGL.
 import { add, sub, scale, madd, dot, cross, length, lerp, normal, reject, frameY, quatOfFrame, quatMul, conjugate, rotate,
   clamp, mix, smooth } from './motion-stage-math.js';
+import { sameProportions } from './motion-stage-proportions.js';
 
 // ---- which joint is what -----------------------------------------------------------------------------------------
 
@@ -78,6 +79,31 @@ const firstLimb=6, firstFinger=firstLimb+limb.length*2;
 export const boneCount=firstFinger+30;
 const limbBone=(side,name)=>firstLimb+(side==='R'?limb.length:0)+limb.indexOf(name);
 const fingerBone=(side,finger,link)=>firstFinger+(side==='R'?15:0)+finger*3+link;
+
+// The bones of one limb, 'armL', 'armR', 'legL', 'legR' or 'head', and a body cut down to the skin those bones lead.
+function limbBones(name) {
+  const side=name.slice(-1), own=new Set(name==='head'?[B.neck,B.head]
+    :(name.startsWith('arm')?['armRoot','arm','fore','wrist','hand']:['thighRoot','thigh','shin','foot','toe']).map(part=>limbBone(side,part)));
+  if (name.startsWith('arm')) for (let f=0;f<5;f++) for (let k=0;k<3;k++) own.add(fingerBone(side,f,k));
+  return own;
+}
+export function changeWeights(parts) {
+  const weights=new Float32Array(boneCount);
+  for (const [part,value] of Object.entries(parts)) {
+    const bones=part==='body'?[B.pelvis,B.spineA,B.spineB,B.chest]:limbBones(part);
+    for (const bone of bones) weights[bone]=value;
+  }
+  return weights;
+}
+export function limbMesh(mesh,name) {
+  const own=limbBones(name);
+  const faces=[];
+  for (let i=0;i<mesh.faces.length;i+=3) {
+    const a=mesh.faces[i], b=mesh.faces[i+1], c=mesh.faces[i+2];
+    if (own.has(mesh.index[a*4]) && own.has(mesh.index[b*4]) && own.has(mesh.index[c*4])) faces.push(a,b,c);
+  }
+  return {...mesh,faces:new Uint32Array(faces)};
+}
 
 const joint=(P,i)=>[P[i*3],P[i*3+1],P[i*3+2]];
 const local=(frame,v)=>[dot(frame[0],v),dot(frame[1],v),dot(frame[2],v)];
@@ -568,7 +594,7 @@ export function buildBody({roles,P,s,frames}) {
 export function createFigure(person,samples) {
   const roles=rolesOf(person);
   if (!roles) return null;
-  const {P,s}=neutral(roles,samples,person.count), bind={s};
+  const {P,s}=sameProportions(person,samples,()=>neutral(roles,samples,person.count)), bind={s};
   let frames=boneFrames(roles,P,bind,[]);
   bind.fingers=restFingers(roles,P,s,frames);
   frames=boneFrames(roles,P,bind,[]);

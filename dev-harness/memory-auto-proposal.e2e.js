@@ -70,13 +70,11 @@ ok(memoryProposalIsDuplicate(parsed, [], { history: [{ summary: '外链使用系
 
 const fs = require('fs');
 const serverSource = fs.readFileSync(path.resolve(__dirname, '..', 'ruyi-workbench', 'app', 'src', '06d-memory-domain.js'), 'utf8');
-const uiSource = fs.readFileSync(path.resolve(__dirname, '..', 'ruyi-workbench', 'app', 'public', 'js', 'chat-stream-runtime.js'), 'utf8');
 const memoryUiSource = fs.readFileSync(path.resolve(__dirname, '..', 'ruyi-workbench', 'app', 'public', 'js', 'skills-memory.js'), 'utf8');
 ok(/MEMORY_PROPOSAL_MIN_TURN_GAP\s*=\s*3/.test(serverSource), 'non-explicit suggestions have a three-turn cooldown');
 ok(/latestAssistant\.engine\s*!==\s*'openai'/.test(serverSource) && /latestAssistant\.providerId/.test(serverSource), 'judge is pinned to the provider that produced the turn');
 ok(/activeChildren\.has/.test(serverSource) && /reason: 'turn_active'/.test(serverSource), 'a new active turn suppresses stale proposal evaluation');
 ok(/reason: latestSession \? 'conversation_advanced' : 'session_deleted'/.test(serverSource), 'a completed newer turn or deleted session also discards an in-flight candidate');
-ok(!/turnState\.engine\s*===\s*'openai'/.test(uiSource) && /restoreMemoryProposalCard\(turnSessionId\)/.test(uiSource), 'UI fetches the waiting card after a turn of any engine');
 ok(/proposal:null/.test(memoryUiSource) && /_isDraft:\s*true/.test(memoryUiSource), 'silent no-proposal path and edit-before-save path are both explicit');
 // 58 号批 1 起「Responses 把调用方后插的 system/developer 规则折进 instructions」住在协议登记表(encodeMessages 的 foldSystem)。
 // 断言运行时行为而不是变量名:记忆审稿人走的 providerRawCompletion 在 Responses 服务商上,严格审稿规则必须进 instructions。

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const { functionBlock } = require('../lib/source-slice');
-const { imageBindings } = require('../lib/composer-race-fixture');
+const { imageBindings, fixture: composer } = require('../lib/composer-race-fixture');
 const source = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/js/session-experience.js'), 'utf8');
 function fixture(imageApi) {
   let release;
@@ -15,10 +15,10 @@ function fixture(imageApi) {
   const images = imageBindings(state, imageApi);
   const c = vm.createContext({ state, sessionOpenSeq: 0, sessionChoices: 0, sessionExecutionReadSeq: 0,
     invalidateImageOperations: images.invalidateImageOperations,
-    sessionOpenPending: null, sessionOpenRefreshPending: false,
+    sessionOpenPending: null, sessionOpenRefreshPending: false, rollbackPendingId: '',
     sessionExecutionNeedsRefresh: false, activeTurns: new Map(), api: async () => result,
     rememberDisplayTitle: () => false, paintSessionTitle() {},
-    threadCopies: { read: id => c.api('/api/sessions/' + id + '?view=transcript'), keep() {} }, threadOpening: { begin() {}, end() {} },
+    threadCopies: { read: id => c.api('/api/sessions/' + id + '?view=transcript'), keep() {} }, threadOpening: { begin() {}, end() {} }, threadBeingCreated: () => null,
     syncLivePolling() {}, renderCurrentSession() { throw Error('stale read rendered'); },
   });
   return { c, state, release, images };
@@ -62,7 +62,7 @@ for (const refresh of ['refreshLiveTurn', 'reloadCurrentSessionAfterAway']) test
   Object.assign(c, {
     api: async url => { reads.push(url); return url.startsWith('/api/status') ? {} : c.response; },
     steerPendingList: [], steeredSeen: [], currentChangedWhileAway: false, localStorage: { setItem() {} }, $: () => null,
-    resetStickyScroll: noop, updateEngineDependentUI: noop, renderSessions: noop, renderCurrentSession: () => renders++,
+    resetStickyScroll: noop, releaseSticky: noop, openAnswer: () => false, updateEngineDependentUI: noop, renderSessions: noop, renderCurrentSession: () => renders++,
     renderResumeBanner: noop, syncStreamingUi: noop, mountActiveTurn: noop, syncOwnTurnLiveIndicator: noop,
     syncEventStreamPresence: noop, announceThreadShown: noop, scrollMessagesToBottom: noop, latestUsage: noop, renderContextMeter: noop,
     liveTurnRuns: () => false, liveTurnEnding: () => false, liveTurnVisible: () => false, cutTurns: { forget: noop, pending: () => false, read: noop, shell: () => null }, captureLiveTurn: noop, rememberMessagesStamp: noop,
@@ -120,36 +120,35 @@ test('epoch invalidation uses the next presence ack to refresh once without a ti
   assert.equal(refreshes, 1);
 });
 
-const runtimeSource = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
+// The page of thread A whose Stop is on its way. `writes`: how often anything was written on it (the state of the turn, a line, the end of its stream).
+function stopping(session) {
+  let resolve, reject; const seen = { writes: 0 }, pending = new Promise((yes, no) => { resolve = yes; reject = no; });
+  const fx = composer({ api: () => pending, toast() { seen.writes++; }, engineLabel: () => 'E' });
+  fx.document.querySelector = name => (name === '#modelChip .mc-dot' ? { set className(_) { seen.writes++; } } : null);
+  Object.assign(fx.state, session);
+  return { ...fx, resolve, reject, seen };
+}
 for (const outcome of ['success', 'failure']) for (const owned of [false, true]) test(`late ${outcome} stop receipt cannot change B after ${owned ? 'owned' : 'background'} A`, async () => {
-  let resolve, reject;
-  const pending = new Promise((r, j) => { resolve = r; reject = j; });
   const a = { serverInstanceId: 'epoch-A', driverRunId: 'A', phase: 'running' };
   const b = { serverInstanceId: 'epoch-A', driverRunId: 'B', phase: 'running' };
-  const state = { currentSession: { id: 's' }, sessionExecution: { sessionId: 's', execution: a } };
-  const activeTurns = new Map(); let writes = 0;
-  if (owned) activeTurns.set('s', { execution: a, abort: { abort() { writes++; } } });
-  const c = vm.createContext({ state, activeTurns, api: () => pending, setProc() { writes++; }, toast() { writes++; }, t: key => key, threadCommands: () => null });
-  vm.runInContext(functionBlock(runtimeSource, 'stopTurn'), c);
-  const stopping = c.stopTurn();
+  const { state, runtime, resolve, reject, seen } = stopping({ currentSession: { id: 's' }, sessionExecution: { sessionId: 's', execution: a } }), { activeTurns } = runtime;
+  if (owned) activeTurns.set('s', { execution: a, abort: { abort() { seen.writes++; } } });
+  const done = runtime.stopTurn();
   state.sessionExecution.execution = b;
   if (owned) activeTurns.set('s', { execution: b });
   if (outcome === 'success') resolve({ ok: true, stopped: true });
   else reject(Object.assign(new Error('rejected'), { status: 409 }));
-  await stopping;
-  assert.equal(writes, 0);
+  await done;
+  assert.equal(seen.writes, 0);
 });
 test('same driver phase changes preserve receipt ownership; epoch invalidation removes it', async () => {
   for (const invalidate of [false, true]) {
-    let resolve; const pending = new Promise(r => { resolve = r; }); let writes = 0;
-    const state = { currentSession: { id: 's' }, sessionExecution: { sessionId: 's', execution: { serverInstanceId: 'epoch', driverRunId: 'A', phase: 'queued' } } };
-    const c = vm.createContext({ state, activeTurns: new Map(), api: () => pending, setProc() { writes++; }, toast() { writes++; }, t: key => key, threadCommands: () => null });
-    vm.runInContext(functionBlock(runtimeSource, 'stopTurn'), c);
-    const stopping = c.stopTurn();
+    const { state, runtime, resolve, seen } = stopping({ currentSession: { id: 's' }, sessionExecution: { sessionId: 's', execution: { serverInstanceId: 'epoch', driverRunId: 'A', phase: 'queued' } } });
+    const done = runtime.stopTurn();
     if (invalidate) state.sessionExecution = undefined;
     else state.sessionExecution.execution.phase = 'running';
-    resolve({ ok: true, stopped: true }); await stopping;
-    assert.equal(writes, invalidate ? 0 : 1);
+    resolve({ ok: true, stopped: true }); await done;
+    assert.equal(seen.writes, invalidate ? 0 : 1);
   }
 });
 
@@ -190,14 +189,17 @@ test('a turn that was cut off: its card stands until its answer is in the thread
     ['another turn came after it and went with the server', [over], [asked, answer, later], [1, false]],
   ]) {
     const { c, state } = fixture(); let now = null, drawn = 0; const shown = { id: 's', turnSeq: 1, messages: [] }; state.currentSession = shown;
+    const refreshed = [];
     Object.assign(c, { liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, rememberMessagesStamp() {}, updateSendBtn() {}, turnIsStored,
       follow: { looks: 0, look(id, live) { if (live) this.looks += 1; }, pending: () => false }, paintLiveTurnCard: () => { throw Error('no card of a running turn'); }, renderCurrentSession: () => { drawn += 1; }, renderResumeBanner() {}, pushLiveTurn() {},
+      refreshToolPane: quiet => refreshed.push([quiet, now, state.currentSession.messages]),
       api: async url => ({ ok: true, ...(url.endsWith('?view=live') ? { view: 'live', session: { id: 's' } } : { session: { id: 's', turnSeq: 2, messages } }), ...now }) });
     vm.runInContext(['createCutTurns', 'liveTurnVisible', 'liveTurnRuns', 'captureLiveTurn', 'refreshLiveTurn'].map(name => functionBlock(source, name).replace('export ', '')).join('\n') + '\n' + wiring, c);
     cuts(c).cut('s', turn); assert.equal(cuts(c).shell(shown), turn, name + ': the page does not have the sentence yet, the card stays');
     const known = state.sessionExecution; state.sessionExecution = undefined; assert.equal(cuts(c).shell(shown), turn, name + ': another server is there and was not asked yet'); state.sessionExecution = known;
     for (now of says) { await c.refreshLiveTurn(); if (now === ending) assert.deepEqual([drawn, cuts(c).shell(state.currentSession) === turn, state.sessionRelay], [0, true, null], name + ': nothing moves while it ends'); }
     assert.deepEqual([drawn, cuts(c).shell(state.currentSession) === turn], expected, name); assert.equal(c.follow.looks, 0, name + ': it is not shown word by word again');
+    assert.deepEqual(refreshed, [[true, says.at(-1), messages]], name + ' refreshes the side once with the finished thread');
   }
   // The next turn of this page: it did not get into the thread, then the one before is asked for again; or it has ended well before
   // anybody asked, then the thread is new and both are drawn from it.
@@ -205,5 +207,8 @@ test('a turn that was cut off: its card stands until its answer is in the thread
   vm.runInContext(functionBlock(source, 'createCutTurns').replace('export ', ''), c);
   const two = c.createCutTurns({ state, runs: () => false, silent: () => true, ask: () => { looked += 1; }, draw: () => { drawn += 1; }, assume: (id, on) => { live = on; } });
   two.cut('s', turn); two.cut('s', { ...turn, landed: false }); assert.deepEqual([looked, two.pending('s'), two.pending('other'), drawn, live], [2, true, false, 0, true]);
-  two.cut('s', null); two.cut('s', null); two.askAgain(); assert.deepEqual([looked, drawn, two.pending(), live], [2, 1, false, false]);
+  const ended = { ...turn, initialTurnSeq: 2, ended: true };
+  state.currentSession = { id: 's', turnSeq: 3, messages: [asked, answer, ...round] };
+  two.cut('s', ended); two.askAgain(); assert.deepEqual([looked, drawn, two.pending(), live, two.shell(state.currentSession)], [2, 1, false, false, null]);
+  two.cut('s', { ...ended, initialTurnSeq: 3 }); assert.equal(drawn, 1, 'an earlier answer cannot stand in for this turn');
 });

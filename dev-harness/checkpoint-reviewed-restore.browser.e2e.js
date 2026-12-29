@@ -30,6 +30,8 @@ async function main() {
         journal = path.join(f.home,'checkpoints',sid);
         fs.mkdirSync(journal,{recursive:true});
         item.main = seed(f.work,'review.js','modify',historical,current,'turn_baseline');   // found by comparing the folder: can be the user's own work
+        const middle = Array.from({length:12}, (_, i) => 'row ' + i);
+        seed(f.work,'edits.txt','modify', ['old value\t',...middle,'旧文件'].join('\r\n'), ['new value',...middle,'新文件'].join('\n'));
         item.sibling = seed(f.work,'sibling.js','modify','sibling before','sibling stays');
         item.recreated = seed(f.work,'recreated.txt','delete','prior to delete','re-created afterwards');
         item.empty = seed(f.work,'empty.txt','modify','',null);
@@ -102,13 +104,63 @@ async function main() {
     // Capture the normal comparison popup to inspect its document; also supports
     // the ordinary same-page fallback when the browser blocks a popup.
     await fx.evaluate("window.__reviewOpen=window.open.bind(window); window.open=(...args)=>(window.__reviewPopup=window.__reviewOpen(...args)); document.querySelector('[data-tab=changes]').click(); document.querySelector('#changesRefreshBtn').click(); true");
-    const view = "Array.from(document.querySelectorAll('#changesList .change-row')).find(row=>row.querySelector('.change-name')?.textContent==='review.js')?.querySelector('.change-view')";
+    const viewFor = name => "Array.from(document.querySelectorAll('#changesList .change-row')).find(row=>row.querySelector('.change-name')?.textContent===" + JSON.stringify(name) + ")?.querySelector('.change-view')";
+    const view = viewFor('review.js');
     assert.ok(await fx.waitForEval('Boolean('+view+')'));
+    await fx.evaluate(`(() => {
+      const open = window.open;
+      window.open = () => null;
+      try { ${viewFor('edits.txt')}.click(); } finally { window.open = open; }
+      return true;
+    })()`);
+    assert.ok(await fx.waitForEval('Boolean(document.querySelector("#changesPreview .cdiff-fold"))'));
+    const inline = await fx.evaluate(`(() => {
+      const box = document.querySelector('#changesPreview'), fold = box.querySelector('.cdiff-fold');
+      const texts = [...box.querySelectorAll('.cdiff-text')];
+      const range = document.createRange(), selection = document.getSelection();
+      range.setStart(texts[0],0); range.setEnd(texts[1],texts[1].childNodes.length);
+      selection.removeAllRanges(); selection.addRange(range);
+      const copied = selection.toString(); selection.removeAllRanges();
+      fold.focus(); fold.click();
+      return [box.querySelector('.cdiff-note').textContent, copied, document.activeElement.textContent,
+        box.querySelectorAll('.cdiff-line.ctx').length, [...box.querySelectorAll('mark')].map(m => m.textContent)];
+    })()`);
+    assert.match(inline[0], /\+2.*−2.*CRLF.*LF/);
+    assert.deepEqual(inline.slice(1), ['old value\t\nnew value','row 3',12,['old','\t','new','旧','新']]);
+    t.ok(true,'Separate edits keep their context, focus enters the fold and copied text omits gutters and whitespace symbols');
     await fx.evaluate(view+'.click(); true');
     const panel = '(window.__reviewPopup?.document || document)';
     const reviewButton = panel+'.querySelector("[data-checkpoint-restore=review]")';
     const confirmButton = panel+'.querySelector("[data-checkpoint-restore=confirm]")';
     assert.ok(await fx.waitForEval('Boolean('+reviewButton+')'));
+    assert.ok(await fx.waitForEval('Boolean('+panel+'.querySelector(".cdiff-long")?.clientWidth)'));
+    assert.ok(await fx.evaluate('!window.__reviewPopup || window.__reviewPopup.document.title.includes("review.js")'));
+    assert.ok(await fx.evaluate('('+panel+').documentElement.getAttribute("data-look") === document.documentElement.getAttribute("data-look")'));
+    assert.ok(await fx.evaluate(`(() => { const doc = ${panel};
+      const body = doc.querySelector(".cdiff-body"), line = body.querySelector(".cdiff-line");
+      const range = doc.createRange(), selection = doc.getSelection();
+      range.selectNodeContents(line); selection.removeAllRanges(); selection.addRange(range);
+      const copied = selection.toString(); selection.removeAllRanges();
+      const root = doc.documentElement, look = root.getAttribute("data-look");
+      // Switching CSS alone skips the side view set by opening Changes in the app.
+      const pane = body.closest(".tool-pane:not([data-side-view])");
+      try {
+        body.style.width = "230px";
+        for (const next of [false, true]) {
+          if (next && pane) pane.dataset.sideView = "tool";
+          if (next) root.setAttribute("data-look", "next"); else root.removeAttribute("data-look");
+          const gutter = line.querySelector(".cdiff-gutter");
+          if (!body.clientWidth || body.scrollWidth > body.clientWidth + 1 || doc.defaultView.getComputedStyle(gutter).userSelect !== "none") return false;
+        }
+        const more = body.querySelector(".cdiff-more");
+        more.focus(); more.click();
+        return copied === "<before>" && body.tabIndex === 0 && doc.activeElement.classList.contains("cdiff-line");
+      } finally {
+        body.style.removeProperty("width");
+        if (pane) delete pane.dataset.sideView;
+        if (look) root.setAttribute("data-look", look); else root.removeAttribute("data-look");
+      }
+    })()`), 'The comparison fits both looks, copies only text and moves focus to the expanded line');
     assert.equal(await fx.evaluate('Boolean('+confirmButton+')'),false);
     await fx.evaluate(reviewButton+'.click(); true');
     const preview = await fx.evaluate('Array.from('+panel+'.querySelectorAll(".cdiff-review-text"),p=>p.textContent)');

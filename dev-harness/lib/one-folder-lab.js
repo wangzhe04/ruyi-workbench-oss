@@ -1,8 +1,9 @@
 'use strict';
 // Several threads and helpers in one folder: a real `serve` process with an invented home, and a scripted model. Used by
-// folder-together.e2e.js, folder-store-past-command.e2e.js, commands-together.e2e.js and folder-news.e2e.js; grown from the measuring programs of plan 171.
+// folder-together.e2e.js, folder-store-past-command.e2e.js, commands-together.e2e.js, folder-news.e2e.js and other-computer.e2e.js; grown from the measuring programs of plan 171.
 //
-//   const lab = await openLab({ env });                      // env: more switches of the server
+//   const lab = await openLab({ env });                      // env: more switches of the server; prefix, account: names of its folders;
+//                                                            // program(root): { command, server }, a copy of the program elsewhere
 //   const cwd = lab.project('name', { git: true, files });   // files: { 'a.txt': 'a\n' }
 //   lab.plan.one = [{ call: ['file_read', { path: 'a.txt' }] }, { call: [...], after: () => lab.there('flag') }];
 //   const turn = lab.turn(cwd, 'one', 'title');              // says "MARK one"; turn.events grows while it runs; await turn.done
@@ -35,10 +36,10 @@ const timer = setInterval(() => { if (!fs.existsSync(go)) return; clearInterval(
   console.log('held'); }, 40);
 `;
 
-async function openLab({ env = {}, config = {} } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-one-folder-')), data = path.join(root, 'data'), flags = path.join(root, 'flags');
+async function openLab({ env = {}, config = {}, prefix = 'ruyi-one-folder-', account = 'home', program } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix)), data = path.join(root, 'data'), flags = path.join(root, 'flags');
   for (const dir of [data, flags]) fs.mkdirSync(dir, { recursive: true });
-  const base = releaseEnvironment(path.join(root, 'home'), data), plan = {}, steps = {}, asked = {}, errors = [];
+  const base = releaseEnvironment(path.join(root, account), data), plan = {}, steps = {}, asked = {}, errors = [];
   const flag = name => path.join(flags, name).replace(/\\/g, '/'), there = name => fs.existsSync(flag(name)), raise = name => fs.writeFileSync(flag(name), '1');
   const textOf = message => typeof message?.content === 'string' ? message.content : JSON.stringify(message?.content || '');
   // contextWindow in the settings below: without it the history of a thread was shortened in the middle of a test in some runs.
@@ -63,8 +64,8 @@ async function openLab({ env = {}, config = {} } = {}) {
     stewardEnabledV1: true, stewardWorkspaceParallelV1: true, stewardMaxParallelThreads: 20, stewardGlobalMaxTurnsPerHour: 2000, stewardGlobalMaxCostPerDay: 0,
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'fixture-key', model: 'fake-model', contextWindow: 200000 }], activeProvider: 'fake', ...config }));
   // RUYI_TEST_SERVER_JS: a server.js from before the change, to see the checks fail there.
-  const server = path.resolve(process.env.RUYI_TEST_SERVER_JS || path.join(__dirname, '..', '..', 'ruyi-workbench', 'app', 'server.js')), port = await getFreePort(), err = fs.openSync(path.join(root, 'server.err'), 'w');
-  const child = cp.spawn(process.execPath, [server, 'serve', '--port', String(port)], { cwd: root, env: { ...base, WCW_TEST_NO_NET_ANCHORS: '1', WCW_NO_BROWSER: '1', ...env }, stdio: ['ignore', 'ignore', err], windowsHide: true });
+  const { command, server } = program?.(root) || { command: process.execPath, server: path.resolve(process.env.RUYI_TEST_SERVER_JS || path.join(__dirname, '..', '..', 'ruyi-workbench', 'app', 'server.js')) }, port = await getFreePort(), err = fs.openSync(path.join(root, 'server.err'), 'w');
+  const child = cp.spawn(command, [server, 'serve', '--port', String(port)], { cwd: root, env: { ...base, WCW_TEST_NO_NET_ANCHORS: '1', WCW_NO_BROWSER: '1', ...env }, stdio: ['ignore', 'ignore', err], windowsHide: true });
   const address = 'http://127.0.0.1:' + port;
   let token = '';
   async function api(route, body, method = body ? 'POST' : 'GET') {
@@ -107,6 +108,6 @@ async function openLab({ env = {}, config = {} } = {}) {
   }
   const crew = (cwd, marks, title = 'crew') => turn(cwd, '', title, 'CREW ' + JSON.stringify({ nodes: marks.map(mark => ({ id: mark, task: 'MARK ' + mark, toolTier: 'exec' })) }));
   const answered = mark => until('the answer to ' + mark, () => steps[mark]?.length && steps[mark].length === plan[mark].length && steps[mark].every(step => step.answeredAt) && steps[mark]);
-  return { root, data, address, token: () => token, plan, steps, errors, fake, flag, there, raise, hold, project, git, api, turn, crew, answered, until, wait, close, read: (dir, file) => fs.readFileSync(path.join(dir, file), 'utf8') };
+  return { root, home: path.join(root, account), child, data, address, token: () => token, plan, steps, errors, fake, flag, there, raise, hold, project, git, api, turn, crew, answered, until, wait, close, read: (dir, file) => fs.readFileSync(path.join(dir, file), 'utf8') };
 }
 module.exports = { openLab };

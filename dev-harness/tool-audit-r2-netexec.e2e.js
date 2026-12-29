@@ -269,7 +269,8 @@ try {
   const bList = await call('shell_list', {}, { session: sessB });
   ok(bList.shells.length === 1 && bList.shells[0].shellId === 'b1', `N5f B 的 shell_list 只看得见自己的(got ${JSON.stringify(bList.shells.map(s => s.shellId))})`);
   const tooLong = await call('shell_start', { shellId: 'long1', command: 'Write-Output ' + 'x'.repeat(13000) }, { session: sessB });
-  ok(tooLong.ok === false && tooLong.code === 'command_too_long' && /script_run/.test(String(tooLong.hint || '')), `N5g 超长命令 → command_too_long 并指路 script_run(got ${JSON.stringify(tooLong).slice(0, 200)})`);
+if (IS_WIN) openShells.push(['long1', sessB]);
+  ok(tooLong.ok === IS_WIN, `N5g 超长命令照样能跑:它落成临时脚本再运行,不再受命令行长度限制(got ${JSON.stringify(tooLong).slice(0, 200)})`);
   if (!IS_WIN) {
     // 全局安全上限:A 3 + B 1 已开,再用 C / D / E 把总数推到 12,下一个会话的第 1 个被全局上限拒绝(错误里说清是全局的)。
     const extra = [];

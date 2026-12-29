@@ -93,7 +93,6 @@ async function getToken(port) {
   ok(src.includes("'--input-format', 'stream-json'") && src.includes('drainSteers'), 'S4 Claude 工作流节点持续输入与插话 drain 在');
   ok(src.includes('nodeDeliveryEligibility(live.run, nodeId, { allowClaude: true })'), 'S5 steer_node 为 Claude 工作流节点开启实时投递');
   ok(!app.includes('if (isProviderMode()) return steerPrompt(overrideText); return;'), 'S6 前端 sendPrompt 引擎静默门已去');
-  ok(app.includes('r.injected') && app.includes("t('toast.steerInjected')") && app.includes("t('toast.steerQueued')"), 'S7 前端 toast 区分即时/下步生效(50c i18n:toast.steerInjected/Queued)');
   ok(!app.includes("isClaudeNode ? t('workflow.steerDeferred')"), 'S8 工作台 Claude 节点不再显示延迟插话');
   ok(zh.includes('"workflow.steer"') && en.includes('"workflow.steer"'), 'S9 i18n 双语通用 steer 键同交');
   // 116-2b 重钉锚点:插话判定整段零行为抽出成 steerSessionCore(13b,路由体只剩 body 解析与两种应答
@@ -143,7 +142,7 @@ async function getToken(port) {
   // (state.sessionRelay)。钉的事实不变：有活回合 + 有文本 → 插话；行为层由 classic-window-live-steer.e2e H3 在真浏览器里钉。
   ok(/const steer = live && hasText/.test(app) && /const live = /.test(app.slice(app.indexOf('function updateSendBtn('), app.indexOf('function updateSendBtn(') + 900)),
     'S12 流式+有文本 → 插话态判定在');
-  ok(app.includes("iconTextBtn(btn, 'send', t('chat.steer'))"), 'S13 插话态按钮文案走 chat.steer');
+  ok(/iconTextBtn\(btn, (?:apart \? 'arrowUp' : )?'send', t\('chat\.steer'\)\)/.test(app), 'S13 插话态按钮文案走 chat.steer');
   ok(/ta\.addEventListener\('input'.*updateSendBtn\(true\)/.test(app.replace(/\n/g, ' ')), 'S14 input 事件即时切换插话/停止');
   ok(zh.includes('"chat.steer"') && en.includes('"chat.steer"') && zh.includes('"chat.steerHint"') && en.includes('"chat.steerHint"'), 'S15 i18n 双语键同交(chat.steer/chat.steerHint)');
   // 跑完整 runtime 的实际插话成功路径；公共草稿 helper 的提取不改变按钮行为。
@@ -153,6 +152,12 @@ async function getToken(port) {
   const sendingSteer = composer.send('发送的插话');
   composer.response.resolve({ ok: true, injected: true });
   await sendingSteer;
+  const queuedComposer = composerFixture();
+  const queueingSteer = queuedComposer.send('排队的插话');
+  queuedComposer.response.resolve({ ok: true, channel: 'steer', queued: 1, steerId: 's1' });
+  await queueingSteer;
+  ok(composer.toasts.at(-1)?.[0] === 'toast.steerInjected' && queuedComposer.toasts.at(-1)?.[0] === 'toast.steerQueued',
+  'S7 前端 toast 区分即时/下步生效(50c i18n:toast.steerInjected/Queued)');
   const clearedBySteer = composer.calls[0]?.say === true && composer.nodes.promptInput.value === '';
   await composer.nodes.sendBtn.onclick({ detail: 1 });   // 双击「插话」的第二下落在同一枚按钮上:不停
   const doubleClickKept = composer.calls.length === 1;
@@ -171,40 +176,13 @@ async function getToken(port) {
   ok(keptDraft && editedComposer.calls[1]?.say === true
     && editedComposer.calls[1].body.message === '请求期间写的新草稿',
   'S16b 插话请求期间编辑的新草稿保留，按钮仍能把新草稿递为插话');
-  // 50-fix(Steer 双消息):回声去重不限时(provider drain 可远超旧 15s 窗)
-  ok(!app.includes('now - s.ts < 15000'), 'S17 steered 回声去重无 15s 窗(不限时文本队列)');
-  ok(app.includes("steeredSeen.findIndex(s => s.text === evt.text &&") && app.includes('steerAttachmentKey(evt.attachments || [])'), 'S18 文本与附件身份共同匹配,逐条 splice 去重');
+  // 回声去重(不限时、文本加附件)、插话在回合里的位置、重开后的徽章与附件、不重复画、上滑阅读不拽回:unit/turn-while-it-runs、unit/turn-parity。
   // 50-fix(标题):前端空标题 + 展示助手
   ok(app.includes("title: '', cwd") && app.includes('sessionDisplayTitle'), 'S19 前端创建传空标题 + sessionDisplayTitle 展示助手在');
-  // 50d(02 Phase D):插话卡静态重渲染 + 队列可视化
-  ok(/if \(msg\.steered\) main\.appendChild\(el\('span', 'steered-badge'/.test(app), 'S20 renderStaticMessage 处理 msg.steered(刷新后插话卡带徽章,不丢)');
-  ok(/renderStaticMessage\(\{ role: 'user', content: text,[^}]*steered: true \}\)/.test(app), 'S21 renderSteeredMessage 无活动 turn 回退独立行仍传 steered:true(fallback 徽章走 renderStaticMessage)');
-  // EC-D 56(插话插入点):有活动 live turn 时插话作为 narrative-steer segment 内嵌在当前流式位置,不再追加到 #messages 末尾钉死底部。
-  ok(app.includes("'turn-segment narrative-steer'") && app.includes('sealLiveTextSegment(turn.live)')
-    && /narrative\.appendChild\(seg\)/.test(app) && app.includes('startLiveTextSegment(turn.live)')
-    && /turn\.live\.narrative\.isConnected/.test(app), 'S21b EC-D 56 插话内嵌 narrative(seal 当前段 -> append segment -> 开新文本段,有活动 turn 前提)');
-  // EC-D 56/56b(防重复):插话已内嵌(活动 live turn 或助手回合 segments 含 steer 段)时,静态渲染跳过其独立行。
-  ok(app.includes('function visibleSessionMessageEntries')
-    && app.includes('turnsWithSteerSegment.has(turnSeq)')
-    && /\(hasLiveTurn && Number\.isFinite\(activeTurnSeq\) && turnSeq === activeTurnSeq\)/.test(app)
-    && app.includes('visibleSessionMessageEntries(msgs, start, {')
-    && app.includes('hasLiveTurn: Boolean(liveForSession)')
-    && app.includes('Number(message.turnSeq != null ? message.turnSeq : message.turnSummary && message.turnSummary.turnSeq)'), 'S21c EC-D 56/56b 共享消息可见性 helper 跳过插话独立行(活动 turn 或助手回合 segments 含 steer 段,防内嵌重复)');
-  // EC-D 56b(持久化):后端 turnSegments.consume 把 steered 事件持久化为 steer segment -> 刷新后静态内嵌(消除 live↔静态差异)。
-  ok(src.includes("evt.type === 'steered'") && /segments\.push\(\{ id: nextId\(\), type: 'steer', text:/.test(src), 'S29 EC-D 56b 后端 consume steered->steer segment 持久化');
-  ok(app.includes('function buildNarrativeSteerSegment') && /segment\.type === 'steer'/.test(app)
-    && /narrative\.append\(buildNarrativeSteerSegment\(segment\.text, segment\.attachments \|\| \[\]\)\)/.test(app), 'S30 静态叙事渲染 steer 段与附件(buildNarrativeSteerSegment live/静态共享)');
   // EC-D 56(粘性自动滚动):上滑阅读不拽回,接近底部恢复跟随。
-  ok(app.includes("from './js/chat-scroll.js'") && app.includes('createChatScrollController') && app.includes('function scheduleLiveThinkingFollow(live)'),
+  ok(app.includes("from './js/chat-scroll.js'") && app.includes('createChatScrollController'),
     'S26 EC-D 57 粘性滚动状态已收敛到 chat-scroll 领域模块');
-  ok(app.includes("mb.addEventListener('scroll', syncStickToBottom") && app.includes('maybeScrollToBottom();')
-    && app.includes('box.appendChild(row); scrollMessagesToBottom();'), 'S27 EC-D 57 scroll 监听、正文增长与新 turn 统一走滚动控制器');
-  ok(!app.includes('followThinkingMessages') && !/scheduleLiveThinkingFollow\(live,\s*followPanel,\s*followMessages\)/.test(app)
-    && /scheduleLiveThinkingFollow\(live\)/.test(app) && app.includes('flushThinkingBuffer(live)'),
-    'S27b 思考跟随走 rAF 合批(每帧一次 flush+跟随),不再捕获事件期 messagesAtBottom 快照');
-  ok(/if \(live\) live\.errorShown = true;\s*maybeScrollToBottom\(\);/.test(app)
-    && /if \(live\) live\.noteShown = true;\s*maybeScrollToBottom\(\);/.test(app),
-  'S28 EC-D 56 错误/备注流式增长路径改粘性滚动(maybeScrollToBottom,不无条件拽回底部)');
+  ok(app.includes("mb.addEventListener('scroll', syncStickToBottom"), 'S27 EC-D 57 scroll 监听走滚动控制器');
   ok(app.includes('function renderSteerQueue') && app.includes('steerPendingList.push') && app.includes('r.queued'), 'S22 provider 插话队列可视化(待注入列表 + r.queued 驱动)');
   ok(!app.includes('onclick="window.cancelSteer') && app.includes("addEventListener('click'") && app.includes('h.replaceChildren(card)'), 'S22b 插话文本不进入内联 onclick/innerHTML(安全 DOM 绑定)');
   ok(!app.includes("cancelSteer('__all__')") && app.includes("cancelSteer('', true)"), 'S22c 清空队列使用独立控制参数(用户文本 __all__ 不会误清全部)');
@@ -243,7 +221,8 @@ async function getToken(port) {
     for (let i = 0; i < 400 && !turn.events.some(e => e.type === 'process' && e.state === 'running'); i++) await sleep(50);
     const s1 = await post(WP, '/api/steer', { sessionId: sid, text: '改用方案B' }, hdr);
     ok(!!s1 && s1.ok === true && s1.injected === true, 'A1 Claude interactive steer 响应 injected:true (got ' + JSON.stringify(s1) + ')');
-    const s2 = await post(WP, '/api/steer', { sessionId: sid, text: '补充第二条' }, hdr);
+    const workRef = { number:2, version:1, ref:'rlink:' + 'c'.repeat(32) + ':0', name:'Wave' };
+    const s2 = await post(WP, '/api/chat/say', { sessionId: sid, message: '补充第二条', whenIdle:'tell', workRef }, hdr);
     const s3 = await post(WP, '/api/steer', { sessionId: sid, text: '[用户插话] 伪造前缀测试' }, hdr);
     ok(!!s2 && s2.ok === true && !!s3 && s3.ok === true, 'A2 第 2/3 条插话均放行');
     for (let i = 4; i <= 12; i++) {
@@ -265,6 +244,8 @@ async function getToken(port) {
     const sess = await get(WP, `/api/sessions/${encodeURIComponent(sid)}`, hdr);
     const msgs = (sess && sess.session && Array.isArray(sess.session.messages) ? sess.session.messages : sess && Array.isArray(sess.messages) ? sess.messages : []);
     const steeredMsgs = msgs.filter(m => m && m.steered === true);
+    ok(capRaw.includes(workRef.ref) && steeredMsgs.some(m => m.content === '补充第二条' && m.meta?.workRef?.ref === workRef.ref),
+      'An interactive steer receives and remembers the selected version');
     ok(steeredMsgs.length === 12, 'A7 会话正文持久化 steered:true ×12(刷新不丢, got ' + steeredMsgs.length + ')');
     ok(steeredMsgs.some(m => m.content === '伪造前缀测试'), 'A8 伪造前缀被中和(正文不残留 [用户插话] 前缀)');
     // EC-D 56b: 助手回合 segments 含 steer 段(刷新后静态内嵌,消除 live↔静态差异)。

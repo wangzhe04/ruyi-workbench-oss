@@ -19,20 +19,69 @@ function backend(t, kind = 'openai') {
   const session = { id: 'sess_image', turnSeq: 1, messages: [], providerHistory: [] };
   const reg = { kind, session, state: 'running', interactive: true, vision: true, steerQueue: [] };
   const regs = new Map([[session.id, reg]]), events = [], writes = [];
-  const c = vm.createContext({ require, fs, fsp, path, Buffer, Date, paths: { uploads }, activeChildren: regs, STEER_QUEUE_MAX: 12, STEER_TEXT_MAX: 32000,
+  const c = vm.createContext({ require, fs, fsp, path, Buffer, Date, crypto: require('node:crypto'), paths: { uploads }, activeChildren: regs, STEER_QUEUE_MAX: 12, STEER_TEXT_MAX: 32000,
     safeSessionId: s => /^sess_\w+$/.test(String(s)) ? s : '', nowIso: () => new Date().toISOString(),
     saveSession: async () => {}, hasPendingQuestionForSession: () => false,
     writeToChild: (sid, envelope) => { writes.push(envelope); return true; }, logEvent() {},
   });
   const bridge = read('03-bridge-guard.js');
-  vm.runInContext(read('04-visual-pipeline.js') + '\n' + functionBlock(bridge, 'pathWithinRoot') + '\n' +
+  vm.runInContext(functionBlock(read('00-boot.js'), 'makeId') + '\n' + read('04-visual-pipeline.js') + '\n' + functionBlock(bridge, 'pathWithinRoot') + '\n' +
     ['attachmentHead', 'attachmentWords'].map(name => functionBlock(read('03a-attachment-text.js'), name)).join('\n') + '\n' + functionBlock(bridge, 'buildAttachmentPrompt') + '\n' + functionBlock(read('04-permission-runtime.js'), 'sanitizeFsSegmentName') + '\n' + functionBlock(read('04-permission-runtime.js'), 'pictureWords') + '\n' +
     functionBlock(read('07-autonomy.js'), 'steerQueueFull') + '\n' + functionBlock(read('01-config.js'), 'buildUserEnvelope') + '\n' + steering + '\n' +
     functionBlock(read('07-autonomy.js'), 'drainSteerQueue') + '\n' + functionBlock(read('02c-turn-segments.js'), 'createTurnSegmentBuilder'), c);
   reg.onEvent = event => events.push(event);
-  reg.buildSteerAttachmentPrompt = c.buildAttachmentPrompt;
+  vm.runInContext(functionBlock(bridge, 'buildDeliveryRevisionPrompt') + '\n' + functionBlock(read('05b-cli-turn-prep.js'), 'unheardWords'), c);
+  reg.buildSteerAttachmentPrompt = (files, meta) => c.buildAttachmentPrompt(files) + c.buildDeliveryRevisionPrompt(meta);
   return { c, reg, session, regs, attachment, events, writes };
 }
+
+test('a work reference survives a stop or an unreadable attachment without rewriting the words', async t => {
+  const workRef = { ref:'rlink:' + 'c'.repeat(32) + ':2', name:'Wave', number:3, version:2 };
+  for (const kind of ['openai','claude']) {
+    const h = backend(t,kind);
+    await h.c.steerSessionCore({ sessionId:h.session.id, text:'Slower', workRef, attachments:[h.attachment] });
+    if (kind === 'openai') {
+      h.reg.recordings = { attachments() { throw Error('expired'); } };
+      await h.c.drainSteerQueue(h.reg,h.session,h.reg.onEvent);
+      assert.deepEqual([...h.session.messages[0].failedAttachmentIds],['image1']);
+    }
+    const row = h.session.messages[0], prompt = h.writes[0]?.message.content[0].text || h.session.providerHistory[0].content;
+    assert.equal(row.content,'Slower');
+    assert.equal(row.meta?.workRef?.ref,workRef.ref);
+    assert.equal(prompt.split(workRef.ref).length,2);
+    assert.equal(h.c.buildDeliveryRevisionPrompt({ ...row.meta, imported:true }),'');
+    row.unheard = true;
+    assert.ok(h.c.unheardWords(h.session,false).text.includes(workRef.ref));
+    assert.equal(h.c.unheardWords(h.session,true).text,'');
+  }
+});
+
+test('each queued send has a separate ID in its receipt, queue and echo', async t => {
+  const h = backend(t), ids = [];
+  for (let i = 0; i < 2; i++) {
+    const { body } = await h.c.steerSessionCore({ sessionId: h.session.id, text: 'repeat' });
+    assert.ok(body.steerId);
+    assert.equal(h.reg.steerQueue[i].steerId, body.steerId);
+    ids.push(body.steerId);
+  }
+  assert.notEqual(ids[0], ids[1]);
+  await h.c.drainSteerQueue(h.reg, h.session, h.reg.onEvent);
+  assert.deepEqual(h.events.map(event => event.steerId), ids);
+});
+
+test('withdrawing an equal message needs its ID and a stale ID never removes its neighbour', async t => {
+  const { c, reg, session } = backend(t), body = { sessionId: session.id, text: 'repeat' };
+  Object.assign(c, { readJsonBody: req => req.body, send: (_, result) => result, json: value => value, apiFailure: code => ({ code }) });
+  vm.runInContext(functionBlock(domain, 'handleSteerApiRoute'), c);
+  const remove = steerId => c.handleSteerApiRoute({ method: 'DELETE', body: { ...body, steerId } }, {}, '/api/steer');
+  const first = await c.steerSessionCore(body), second = await c.steerSessionCore(body);
+  assert.equal((await remove()).code, 'request.field_required');
+  assert.equal(reg.steerQueue.length, 2);
+  assert.equal((await remove(second.body.steerId)).remaining, 1);
+  assert.equal((await remove(second.body.steerId)).ok, false);
+  assert.equal(reg.steerQueue[0].steerId, first.body.steerId);
+  assert.equal((await remove()).remaining, 0);
+});
 
 test('provider 插话将上传图片真正放进模型消息,正文、事件和叙事账本均保留附件', async t => {
   const h = backend(t);
@@ -44,6 +93,9 @@ test('provider 插话将上传图片真正放进模型消息,正文、事件和�
   assert.equal(content[1].type, 'image_url'); assert.match(content[1].image_url.url, /^data:image\/png;base64,/);
   assert.equal(h.session.messages[0].attachments[0].id, 'image1');
   assert.equal(h.events[0].attachments[0].id, 'image1');
+  assert.ok(queued.body.queueId);
+  assert.equal(h.events[0].queueId, queued.body.queueId);
+  assert.equal(h.session.messages[0].queueId, queued.body.queueId);
   const builder = h.c.createTurnSegmentBuilder(); builder.consume(h.events[0]);
   assert.equal(builder.snapshot()[0].attachments[0].id, 'image1');
   const ref = 'https://ruyi.invalid/protected-image/' + 'e'.repeat(32);
@@ -52,10 +104,26 @@ test('provider 插话将上传图片真正放进模型消息,正文、事件和�
   assert.equal(h.reg.steerQueue[0].text, '[附件] protected.png');
 });
 
+test('acknowledged identical messages identify exactly which attachment read failed', async t => {
+  const h = backend(t), send = () => h.c.steerSessionCore({ sessionId: h.session.id, text: 'again', attachments: [h.attachment] });
+  const first = await send(), second = await send();
+  assert.notEqual(first.body.queueId, second.body.queueId);
+  h.reg.recordings = { attachments() { if (h.session.messages.length) throw new Error('expired'); } };
+  await h.c.drainSteerQueue(h.reg, h.session, h.reg.onEvent);
+  const injected = h.events.filter(e => e.type === 'steered');
+  for (const rows of [injected, h.session.messages]) {
+    assert.equal(rows[0].queueId, first.body.queueId);
+    assert.equal(rows[0].failedAttachmentIds, undefined);
+    assert.equal(rows[1].queueId, second.body.queueId);
+    assert.deepEqual([...rows[1].failedAttachmentIds], ['image1']);
+  }
+});
+
 test('Claude 即时插话收到原生 image 块', async t => {
   const h = backend(t, 'claude');
   const sent = await h.c.steerSessionCore({ sessionId: h.session.id, text: '补图', attachments: [h.attachment] });
   assert.equal(sent.body.injected, true);
+  assert.ok(sent.body.steerId && sent.body.steerId === h.events[0].steerId);
   const image = h.writes[0].message.content.find(p => p.type === 'image');
   assert.equal(image.source.media_type, 'image/png'); assert.equal(image.source.data, PNG.toString('base64'));
   assert.equal(h.session.messages[0].attachments.length, 1);

@@ -32,6 +32,7 @@ const GUARDED_HANDLERS = [
   ['js/navigation-controls.js', "inp.addEventListener('keydown', e =>"],             // 会话重命名
   ['js/navigation-controls.js', "custom.addEventListener('keydown', e =>"],          // 上下文窗口自定义上限
   ['js/skills-memory.js', "search.addEventListener('keydown', event =>"],            // 技能搜索
+  ['js/look-settings.js', "listen(search, 'keydown', event =>"],                     // 设置搜索
   ['js/workspace-preferences.js', "input.addEventListener('keydown', e =>"],         // 粘贴工作区路径
   ['js/provider-settings.js', "addInput.addEventListener('keydown', e =>"],          // 设置里加工作区
   ['js/onboarding-wizard.js', 'pathInput.onkeydown = e =>'],                          // 首启向导路径
@@ -83,7 +84,7 @@ describe('输入法组合守卫', () => {
 
 // 组合根 app.js 进不了 Node：把那一个 keydown 处理器原样切出来，配上记账的假件跑它的行为。
 describe('全局快捷键（app.js）', () => {
-  function press(event, { open = [], covered = false, shows = '', streaming = true, prompt = false } = {}) {
+  function press(event, { open = [], covered = false, shows = '', streaming = true, prompt = false, sideOpen = false } = {}) {
     const block = bracedBlock(read('app.js'), "window.addEventListener('keydown', e =>");
     assert.ok(block.length > 400, '切到了处理器');
     const did = [], note = name => (...args) => { did.push(name + (args.length && typeof args[0] === 'string' ? ':' + args[0] : '')); };
@@ -95,6 +96,8 @@ describe('全局快捷键（app.js）', () => {
         querySelector: selector => (shows && selector.includes(shows) ? {} : /^#paletteModal ~ |^\.modal-backdrop:not/.test(selector) ? (covered ? {} : null) : { classList: { contains: () => false } }),
       },
       state: { streaming }, escBelongsToOtherField: () => false, exitRightFullscreen: () => false,
+      isNextLook: () => sideOpen,
+      $: id => id === 'lookShutBtn' ? { getClientRects: () => [{}], click: note('closeSide') } : null,
       escapePrompt: () => { did.push('escapePrompt'); return prompt; },
       openPalette: note('openPalette'), startFromRail: note('startFromRail'), closeModal: note('closeModal'), closeToolDrawer: note('closeToolDrawer'), escStop: note('escStop'), openModal: note('openModal'),
     });
@@ -104,6 +107,8 @@ describe('全局快捷键（app.js）', () => {
   const esc = { key: 'Escape' };
   it('Esc：小窗或刚收走的窗口用掉了这一下，就不停回合；按住不放的那一串也不停；单独一下交给 esc-stop.js（先说一句，再按才停）', () => {
     assert.deepEqual(press(esc, { prompt: true }), []);
+    assert.deepEqual(press(esc, { sideOpen: true }), ['closeSide']);
+    assert.deepEqual(press(esc, { sideOpen: true, prompt: true }), []);
     assert.deepEqual(press({ ...esc, repeat: true }), []);
     assert.deepEqual(press(esc), ['escStop']);
     assert.deepEqual(press(esc, { open: [{ id: 'helpModal' }], prompt: true }), ['closeModal:helpModal'], '开着的弹窗在最上面');

@@ -4,10 +4,9 @@
 // 临时数据目录、明文数据;只有 Windows 的保护换成假的(不起 PowerShell,Linux 上同样能跑)。
 //   [S1] 自动压缩 / 超限强压之后,同一回合里还没落盘过的原文搜得到、原样读得回,盘上没有登记文件
 //   [S2] 重启后:按词搜不到快照(没有登记),但写在压缩后历史里的那条引用照样打开原文
-//   [S3] 旧登记文件(转换后的明文 / 整份密文)在那里:不读、不改、不去要钥匙,搜索照常
+//   [S3] 旧登记文件(转换后的明文 / 整份密文)在那里:不读、不改,搜索照常
 //   [S4] 只登记核对过的:快照被换过、回合号超过已提交的、历史对象已不是会话手上那份,一律不登记;别的会话、撤回之后都用不了
 //   [S5] journalReadHistory 的两个上限(解开后的字节、压缩文件的字节)照旧;不给上限的老读法不受影响
-//   [S6] 还是加密的数据里,旧登记文件不挡检查点目录的清理:不解开它,别的陌生文件照旧拦住
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto'), zlib = require('node:zlib');
@@ -26,7 +25,7 @@ globalThis.__snapshotTestProtector = { supported: () => true, helperMayStillRun:
 } };
 // 每次调用是一个新的运行时(模块状态互不相通),盘上是同一份数据 = 重启。
 const start = () => loadServerInternals(['createSession', 'saveSession', 'loadSession', 'toolCall', 'readConfig', 'maybeAutoCompact', 'runForcedOverflowCompaction', 'writeHistorySnapshot', 'rememberObservationSnapshot', 'observationSnapshotOwners',
-  'journalReadHistory', 'journalDir', 'journalRetentionAuthenticate', 'WorkDataStore', 'flushWorkbenchLogs', 'readWorkbenchAudit'], { withEval: true, transform: source => {
+  'journalReadHistory', 'journalDir', 'WorkDataStore', 'flushWorkbenchLogs', 'readWorkbenchAudit'], { withEval: true, transform: source => {
   const original = constBlock(source, 'LocalSecretCrypto'); assert.ok(original.startsWith('const LocalSecretCrypto =')); return source.replace(original, () => 'const LocalSecretCrypto = globalThis.__snapshotTestProtector;');
 } });
 const app = start();
@@ -70,18 +69,14 @@ test('[S2] 重启后按词搜不到快照,写在历史里的引用照样打开�
   assert.equal(refOf(again), ref); const page = await recall(next, again, { rawRef: ref, offset: 4800, maxChars: 1000 }); assert.equal(page.ok, true); assert.match(page.content, /5512\.40 CNY/);
 });
 
-test('[S3] 旧登记文件在那里:不读、不改、不去要钥匙', async () => {
-  const maker = require('../lib/sealed-data-maker'), keys = app.WorkDataStore.Hooks.keys; let asked = 0;
-  app.WorkDataStore.Hooks.keys = { snapshot: async () => { asked++; throw Object.assign(Error('absent'), { code: 'work_data_key.absent' }); } };
-  try {
-    const plain = JSON.stringify({ schema: 1, sessionId: 'x', anchor: 'a'.repeat(64), rewindGen: 0, items: [], mac: 'b'.repeat(64) });
-    for (const [needle, make] of [['converted 6120.10 CNY', () => plain], ['sealed 6120.20 CNY', id => maker.chunked(plain, { purpose: 'session', scopeId: id, recordId: 'journal-observation-owners-v1' }, 64)], ['broken 6120.30 CNY', () => '{"workData":3,']]) {
-      const session = await live(needle), file = path.join(app.journalDir(session.id), REGISTER), bytes = Buffer.from(make(session.id)); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, bytes);
-      assert.equal(await app.maybeAutoCompact(session, provider, '', { ...await app.readConfig(), autoCompactThreshold: 0.1 }, () => {}, 'fixture', [], null, {}), true);
-      const word = needle.split(' ')[1]; assert.ok(fromSnapshots(await recall(app, session, { query: word })).some(row => row.snippet.includes(word)), needle); assert.ok(fs.readFileSync(file).equals(bytes));
-    }
-    assert.equal(asked, 0);
-  } finally { app.WorkDataStore.Hooks.keys = keys; }
+test('[S3] 旧登记文件在那里:不读、不改', async () => {
+  const maker = require('../lib/sealed-data-maker');
+  const plain = JSON.stringify({ schema: 1, sessionId: 'x', anchor: 'a'.repeat(64), rewindGen: 0, items: [], mac: 'b'.repeat(64) });
+  for (const [needle, make] of [['converted 6120.10 CNY', () => plain], ['sealed 6120.20 CNY', id => maker.chunked(plain, { purpose: 'session', scopeId: id, recordId: 'journal-observation-owners-v1' }, 64)], ['broken 6120.30 CNY', () => '{"workData":3,']]) {
+    const session = await live(needle), file = path.join(app.journalDir(session.id), REGISTER), bytes = Buffer.from(make(session.id)); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, bytes);
+    assert.equal(await app.maybeAutoCompact(session, provider, '', { ...await app.readConfig(), autoCompactThreshold: 0.1 }, () => {}, 'fixture', [], null, {}), true);
+    const word = needle.split(' ')[1]; assert.ok(fromSnapshots(await recall(app, session, { query: word })).some(row => row.snippet.includes(word)), needle); assert.ok(fs.readFileSync(file).equals(bytes));
+  }
 });
 
 test('[S4] 只登记核对过的快照;别的会话、撤回之后都用不了', async () => {
@@ -102,14 +97,7 @@ test('[S5] 读快照的两个上限照旧', async () => {
   const put = (turn, rows) => { const raw = JSON.stringify(rows), name = `history-${turn}-${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16)}.json.gz`; fs.writeFileSync(path.join(dir, name), zlib.gzipSync(raw)); return name; };
   const big = put(9, [{ role: 'tool', content: 'x'.repeat(5000) }]), noisy = put(10, [{ role: 'tool', content: crypto.randomBytes(4000).toString('hex') }]);
   assert.equal((await app.journalReadHistory(session.id, big))[0].content.length, 5000);
-  await assert.rejects(app.journalReadHistory(session.id, big, null, { maxDecodedBytes: 512, maxCompressedBytes: 4096 }));
-  await assert.rejects(app.journalReadHistory(session.id, noisy, null, { maxDecodedBytes: 16000, maxCompressedBytes: 512 }), { code: 'work_data_store.binary_file_limit' });
-  await assert.rejects(app.journalReadHistory(session.id, big, null, { maxDecodedBytes: 0 }), { code: 'work_data.journal_history_limit' });
-});
-
-test('[S6] 清理加密的检查点目录:旧登记文件不必解开,陌生的文件照旧拦住', async () => {
-  const session = await app.createSession({ title: 'retention', cwd: HOME_DIR }), dir = app.journalDir(session.id), operation = { enabled: true, credential: async () => { throw Error('nobody asks for the key'); } }; fs.mkdirSync(dir, { recursive: true });
-  for (const name of [REGISTER, 'stranger-v1.json']) fs.writeFileSync(path.join(dir, name), '{"workData":3,');
-  const row = await app.journalRetentionAuthenticate(session.id, REGISTER, operation); assert.equal(row.file, path.join(dir, REGISTER)); assert.ok(row.identity && row.stamp); assert.equal(row.size, 14);
-  await assert.rejects(app.journalRetentionAuthenticate(session.id, 'stranger-v1.json', operation));
+  await assert.rejects(app.journalReadHistory(session.id, big, { maxDecodedBytes: 512, maxCompressedBytes: 4096 }));
+  await assert.rejects(app.journalReadHistory(session.id, noisy, { maxDecodedBytes: 16000, maxCompressedBytes: 512 }), { code: 'work_data_store.binary_file_limit' });
+  await assert.rejects(app.journalReadHistory(session.id, big, { maxDecodedBytes: 0 }), { code: 'work_data.journal_history_limit' });
 });

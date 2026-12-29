@@ -21,7 +21,7 @@
 //   · 未知确认名 **fail-closed**：拿不到键就返回 false，绝不静默放行；
 //   · 任何关闭路径都要兑现这个 Promise（见 openConfirm 里的兜底 MutationObserver），
 //     否则调用方会永久挂在 await 上 —— 对「停线程」「回退整单」这种动作，挂住等于点了没反应。
-import { el } from './util.js';
+import { checkpointPath, el } from './util.js';
 import { hasTranslation, t } from './i18n.js';
 import { buildModal } from './modal.js';
 
@@ -125,6 +125,14 @@ export const CONFIRM_TEXT = Object.freeze({
     okKey: 'stewardShell.permission.confirmOk',
     cancelKey: 'stewardShell.permission.confirmCancel',
   }),
+  // Claude Code: it judges by itself at this level and asks nobody, so the sentence about what still stops is another one.
+  permissionAutoSelf: Object.freeze({
+    titleKey: 'look.rights.auto.self.title',
+    bodyKey: '',
+    listKeys: Object.freeze(PERMISSION_CONFIRM_BODY_KEYS.map((key, at) => (at === 2 ? 'look.rights.auto.self.what' : key))),
+    okKey: 'stewardShell.permission.confirmOk',
+    cancelKey: 'stewardShell.permission.confirmCancel',
+  }),
   permissionBypass: Object.freeze({
     titleKey: 'stewardShell.permission.bypassConfirmTitle',
     bodyKey: '',
@@ -139,11 +147,15 @@ export { PERMISSION_CONFIRM_BODY_KEYS as STEWARD_CONFIRM_KEYS };
 
 // 切某一档前那张确认的文案（标题／逐条／确认键）。三个就地确认口（线程 chip 菜单、盾牌菜单、设置页）都从这里取，
 // 档名 → 登记表里 permission<Mode> 那一条；不在 STEWARD_PERMISSION_CONFIRM_MODES 里的档返回 null（调用方不弹）。
-export function permissionConfirmSpec(mode) {
+export function permissionConfirmSpec(mode, itself = false) {   // itself: steward-chips.js judgesItself
   const key = String(mode || '');
   if (!STEWARD_PERMISSION_CONFIRM_MODES.includes(key)) return null;
+  if (itself) return CONFIRM_TEXT.permissionAutoSelf;
   return CONFIRM_TEXT['permission' + key.charAt(0).toUpperCase() + key.slice(1)] || null;
 }
+
+// 这几句里有两处说「它的提问由如意替你答」。管家关着、或没勾「替我回答线程的提问」时它不答（13k stewardAnswerGate），那半句就不写。
+export const confirmSays = (spec, answers) => (answers ? spec.listKeys : spec.listKeys.filter(key => key !== PERMISSION_CONFIRM_BODY_KEYS[1]).map(key => (key === PERMISSION_BYPASS_CONFIRM_BODY_KEYS[0] ? 'look.rights.bypass.does' : key)));
 
 // 单一确认件。两种用法：
 //   confirmDanger({ name: 'stopBlocker', bodyParams: { title } })   ← 键从登记表取（推荐）
@@ -153,6 +165,14 @@ export function permissionConfirmSpec(mode) {
 //   渲染一律走 el('li', '', text)（textContent），零 innerHTML —— 与本文件其余部分同一条纪律。
 // fields：[{ labelKey, label, value }]，一行一项。labelKey 是词条键；label 是认不出参数时的原名。value 按纯文本画，
 //   保留换行，长了在自己那一格里滚动。给了 fields 就不再画 listItems。
+// A file that only a tool result reported (artifactOnly) has no journal entry behind it, so the undo of the turn never
+// touches it: it belongs on the list unless the summary says it can be reverted.
+export function revertTurnOptions(entries) {
+  const skipped = entries.filter(row => !row.reverted && (row.skipped || row.unclear || row.tool === 'turn_files' || row.revertible === false || (row.artifactOnly === true && row.revertible !== true)));
+  const listItems = [...new Map(skipped.map(row => [checkpointPath(row.path), row.path])).values()];
+  return { name: 'revertTurn', ...(listItems.length ? { bodyKey: 'changes.revertTurn.exclusions', listItems } : {}) };
+}
+
 export function confirmDanger({
   name = '',
   titleKey = '',

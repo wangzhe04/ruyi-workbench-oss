@@ -15,6 +15,7 @@ import errno
 import os
 import tempfile
 import time
+from contextlib import contextmanager
 
 _LOCK_WINERRORS = (5, 32, 33)
 _LOCK_ERRNOS = (errno.EACCES, errno.EPERM, errno.EBUSY)
@@ -51,6 +52,11 @@ def io_failure(e: BaseException, path: str | None = None, prefix: str = "") -> d
     Locked / permission errors -> code 'file_locked' + a recovery hint (关闭 Excel/WPS 或换路径).
     Other OSErrors keep their text but carry code 'io_error'. Anything else is just the message.
     """
+    if isinstance(e, FileExistsError) and path and str(path).lower().endswith((".xlsx", ".docx")):
+        what = "整本工作簿" if str(path).lower().endswith(".xlsx") else "整份文档"
+        return {"error": f"{os.path.basename(path)} 已存在，写入会替换{what}。请换文件名。"
+                         " This would replace the entire file. Choose a new name.",
+                "code": "file_exists"}
     if is_locked_error(e):
         alt = alt_path_hint(path) if path else "新文件名"
         hint = (f"文件可能正被 Excel/Word/WPS 打开,或该位置没有写入权限。请关闭该文件后重试,"
@@ -86,7 +92,7 @@ def require(module: str):
         return None, missing_dependency(module, str(e))
 
 
-def replace_with_retry(src: str, dst: str, attempts: int = 6, delay: float = 0.05) -> None:
+def replace_with_retry(src: str, dst: str, attempts: int = 6, delay: float = 0.05, *, original=None, new=False) -> None:
     """os.replace with a short retry on the TRANSIENT Windows sharing failures (WinError 5/32/33).
 
     Defender / OneDrive / the search indexer routinely hold a freshly written file for tens of ms; one
@@ -95,7 +101,16 @@ def replace_with_retry(src: str, dst: str, attempts: int = 6, delay: float = 0.0
     """
     for i in range(max(1, attempts)):
         try:
-            os.replace(src, dst)
+            if original is not None and file_version(dst) != original:
+                raise ValueError("文件已变化，请重新读取后再试。 File changed. Read it again before retrying.")
+            if new:
+                if os.name == "nt":
+                    os.rename(src, dst)
+                else:
+                    os.link(src, dst)
+                    os.unlink(src)
+            else:
+                os.replace(src, dst)
             return
         except PermissionError as e:
             if i >= attempts - 1 or getattr(e, "winerror", None) not in _LOCK_WINERRORS:
@@ -103,8 +118,34 @@ def replace_with_retry(src: str, dst: str, attempts: int = 6, delay: float = 0.0
             time.sleep(min(0.2, delay * (i + 1)))
 
 
-def atomic_save(path: str, writer, *, suffix: str | None = None) -> None:
-    """Run writer(tmp_path) into a same-directory temp file, then os.replace onto `path`.
+@contextmanager
+def editing(path):
+    """Serialize the final check and write across Windows instances. Windows removes the lock on exit."""
+    if os.name != "nt":
+        yield
+        return
+    try:
+        fd = os.open(os.path.abspath(path) + ".ruyi-lock", os.O_CREAT | os.O_EXCL | os.O_TEMPORARY | os.O_RDWR)
+    except FileExistsError:
+        raise ValueError("文件正在写入，请稍后重试。 File busy. Try again shortly.") from None
+    try:
+        yield
+    finally:
+        os.close(fd)
+
+
+def file_version(file):
+    s = os.fstat(file.fileno()) if hasattr(file, "fileno") else os.stat(file)
+    return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns
+
+
+def replace_edited(tmp, path, original):
+    with editing(path):
+        replace_with_retry(tmp, path, original=original)
+
+
+def atomic_save(path: str, writer, *, suffix: str | None = None, new=False, original=None) -> None:
+    """Write to a temporary file and publish at the requested path. New files never replace an existing file.
 
     A failure at any point (writer crash, target locked by Excel) removes the temp file and leaves the
     original bytes untouched. The exception propagates so the caller can map it with io_failure().
@@ -126,7 +167,10 @@ def atomic_save(path: str, writer, *, suffix: str | None = None) -> None:
             os.chmod(tmp, mode | 0o200)
         except OSError:
             pass
-        replace_with_retry(tmp, target)
+        if original is None:
+            replace_with_retry(tmp, target, new=new)
+        else:
+            replace_edited(tmp, target, original)
     except BaseException:
         try:
             os.unlink(tmp)

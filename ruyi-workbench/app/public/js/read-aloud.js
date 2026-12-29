@@ -12,7 +12,6 @@
 // 上半是纯函数（unit/read-aloud.test.js），下半碰 DOM 和声音（read-aloud.browser.e2e.js）。
 import { t } from './i18n.js';
 import { el, toast } from './util.js';
-import { messageDomKey } from './turn-narrative.js';
 
 export const READ_ALOUD_WATCH_MS = 150;
 const PREFS_KEY = 'wcw.readAloud';
@@ -225,6 +224,7 @@ function rowFor(key) {
 }
 function paint(button, on) {
   button.textContent = t(on ? 'readAloud.stop' : 'readAloud.start');
+  button.classList.toggle('is-reading', on);
   // 念着的时候这一条的按钮一直看得见，不用先把鼠标移上去才找得到「停止」。
   const bar = button.parentElement;
   if (bar) { bar.style.opacity = on ? '1' : ''; bar.style.pointerEvents = on ? 'auto' : ''; if (!on) bar.style.top = ''; }
@@ -333,15 +333,6 @@ export function withReadAloud(bar, key) {
   if (after) after.after(button); else bar.appendChild(button);
   paint(button, reading?.key === key);
   return bar;
-}
-
-// 刚说完的那条回答：回合收尾不重画那一行（免得长回答再解析一遍），所以操作条要补上去。main 是那一行的 .msg-main。
-export function offerReadAloud(main, session) {
-  const messages = Array.isArray(session?.messages) ? session.messages : [];
-  const index = messages.findLastIndex(message => message?.role === 'assistant');
-  if (!main || index < 0 || index < messages.findLastIndex(message => message?.role === 'user')) return;
-  const bar = main.querySelector(':scope > .msg-actions') || main.appendChild(el('div', 'msg-actions'));   // 「复制」那一排多半已经在了（chat-stream-runtime.js rebindOptimisticUserRow）
-  if (!bar.querySelector('.read-aloud')) withReadAloud(bar, messageDomKey(messages[index], index, session.id));
 }
 
 /* ═══════════════ 设置 → 基础 → 朗读 ═══════════════ */

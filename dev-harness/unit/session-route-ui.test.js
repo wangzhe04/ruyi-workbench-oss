@@ -61,11 +61,8 @@ test('a live turn stale save cannot overwrite a newer session route choice', asy
   assert.deepEqual(fresh.engineRoute, { engine: 'openai', providerId: 'p-new', model: 'm-new' });
 });
 
-test('active-turn user reconciliation only suppresses the optimistic row for this turn', () => {
-  const source = fs.readFileSync(path.join(publicDir, 'js', 'turn-narrative.js'), 'utf8');
-  const match = source.match(/export function activeTurnUserIsPersisted\([^\n]*\) \{[\s\S]*?^\}/m);
-  assert.ok(match);
-  const fn = vm.runInNewContext(`${match[0].replace('export ', '')}\nactiveTurnUserIsPersisted`);
+test('active-turn user reconciliation only suppresses the optimistic row for this turn', async () => {
+  const { activeTurnUserIsPersisted: fn } = await import(require('node:url').pathToFileURL(path.join(publicDir, 'js', 'turn-narrative.js')).href);
   const turn = { message: 'same prompt', initialTurnSeq: 4, startedAt: Date.now() };
   assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 4 }], turn), false, 'an older equal prompt is not this turn');
   assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 5 }], turn), true, 'the persisted current turn replaces optimism');
@@ -75,16 +72,14 @@ test('active-turn user reconciliation only suppresses the optimistic row for thi
   assert.deepEqual([4, 5].map(turnSeq => fn([{ role: 'user', content: 'said elsewhere', turnSeq }], followed)), [false, true]);
 });
 
-test('live remount, session route UI, and pre-turn context controls stay wired', () => {
-  const stream = fs.readFileSync(path.join(publicDir, 'js', 'chat-stream-runtime.js'), 'utf8');
+test('session route UI and pre-turn context controls stay wired', () => {
   const provider = fs.readFileSync(path.join(publicDir, 'js', 'provider-settings.js'), 'utf8');
   const navigation = fs.readFileSync(path.join(publicDir, 'js', 'navigation-controls.js'), 'utf8');
   const primitives = fs.readFileSync(path.join(publicDir, 'js', 'chat-render-primitives.js'), 'utf8');
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
-  assert.match(stream, /persistedUser = activeTurnUserIsPersisted/);
-  assert.match(stream, /initialTurnSeq:/);
   assert.match(provider, /state\.currentSession\?\.engineRoute/);
-  assert.match(navigation, /patchSession\(state\.currentSession\.id, \{ engineRoute \}\)/);
+  assert.match(navigation, /const saved = await patchSession\(state\.currentSession\.id, \{ engineRoute, engineRouteScope: 'thread' \}\)/);
+  assert.match(navigation, /adoptInAllChips\(\{ \.\.\.saved\.session, choicesAt: saved\.choicesAt \}\)/);
   assert.match(html, /id="contextMeter" class="ctx-meter"/);
   assert.match(primitives, /ctx\.noUsage/);
   for (const value of [200000, 262144, 524288, 1000000]) assert.ok(navigation.includes(String(value)), `preset ${value}`);
@@ -159,7 +154,7 @@ function watchHeadFixture(api, refreshRows) {
   const notices = [], store = new Map();
   nodes.promptInput = { value: '', dispatchEvent() {} };
   const ctx = {
-    elementById: (page, id) => page.getElementById(id) || null, createQuickSwitchChips: () => ({ setSession() {} }), createModelLine: () => ({ paint() {}, sent() {} }), chatProviders: () => [], doc: () => ({ getElementById: id => nodes[id] }), byId: id => nodes[id] || null,
+    elementById: (page, id) => page.getElementById(id) || null, createQuickSwitchChips: () => ({ setSession() {} }), createModelLine: () => ({ paint() {}, sent() {} }), createQuietChoices: () => null, isNextLook: () => false, usedRoom: () => null, paintTalk() {}, chatProviders: () => [], doc: () => ({ getElementById: id => nodes[id] }), byId: id => nodes[id] || null,
     localStorage: { removeItem: key => store.delete(key) }, Event, rerenderAllQuickSwitchChips() {}, stewardBandKey: () => '', toast: key => notices.push(key), apiErrText: value => value };
   const factory = vm.runInNewContext(source.slice(source.indexOf('export function createThreadHead')).replace('export ', '') + '\ncreateThreadHead', ctx);
   const head = factory({ api, refreshRows, state, missionRowOf: id => rows[id] });

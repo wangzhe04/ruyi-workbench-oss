@@ -14,7 +14,7 @@ import { state } from './state.js';
 
 const ELSEWHERE = '/api/steward/arbiter/elsewhere';
 
-export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, filesBack }) {
+export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, filesBack, captureUploads = () => [] }) {
   let seq = 0, drawn = '', asking = '', timer = 0;
   const making = new Map();   // thread -> where a sentence that waits may go. A big repository takes minutes, and another thread can ask for its own meanwhile
   const current = () => state.currentSession?.id || '';
@@ -60,11 +60,12 @@ export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, f
   function waiting() {
     const made = making.get(current());
     if (!made) return null;
-    const said = $('promptInput').value, mine = made.last = {}, something = Boolean(said.trim() || state.attachments.length || state.uploading);
+    const said = $('promptInput').value, seen = new Set(state.attachments), coming = captureUploads(), mine = made.last = {}, something = Boolean(said.trim() || seen.size || coming.length);
     if (something) toast(t('ownCopy.willSend'));
     return made.done.then(to => {
       if (made.last !== mine) return false;   // pressed again, with more in the box: that one decides and speaks
-      const goes = Boolean(to) && current() === to && $('promptInput').value === said;
+      for (const slot of coming) if (slot.record && !slot.cancelled) seen.add(slot.record);
+      const goes = Boolean(to) && current() === to && $('promptInput').value === said && state.attachments.every(file => seen.has(file));
       if (!goes && something) toast(t('ownCopy.notSent'));
       return goes;
     });
@@ -104,8 +105,8 @@ export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, f
     if (done.sessionId === at || !busy(at)) {
       // Nothing was sent: what was written and attached for this thread belongs to the one that goes on for it.
       if (done.sessionId !== at && current() === at) {
-        const text = drafts.draftOf(at), files = state.attachments.splice(0);
-        drafts.write(done.sessionId, text); drafts.write(at, ''); filesBack(done.sessionId, files);
+        const files = state.attachments.splice(0), draft = drafts.snapshot?.(at, files);
+        drafts.write(done.sessionId, draft || drafts.draftOf(at)); drafts.write(at, ''); filesBack(done.sessionId, files);
       }
       await moved(done, at);
     }

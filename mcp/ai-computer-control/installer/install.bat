@@ -1,8 +1,8 @@
 @echo off
 chcp 65001 >nul 2>&1
-title AI Computer Control - Offline Installer
+title Ruyi Computer Control - Offline Installer
 echo ============================================================
-echo   AI Computer Control - One-Click Offline Installer
+echo   Ruyi Computer Control - One-Click Offline Installer
 echo ============================================================
 echo.
 

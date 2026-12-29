@@ -67,6 +67,8 @@ function eventStreamPublish(event, data) {
 function eventStreamIsStewardSession(sessionId) {
   return String(sessionId || '') === STEWARD_SESSION_ID;
 }
+// He has no line in the list, but "stop all" and "wake" of the new look are there for him, too (public/js/steward-rest.js).
+const eventStreamStewardNow = () => ({ running: Boolean(sessionExecutionSnapshot(STEWARD_SESSION_ID)), asleep: stewardRunnerRuntime.stopped === true });
 
 // ────────────────────────────────────────────────────────────────────────────
 // 在场快照(§4.3;K3 的收件箱在场门要用)。**本刀只产出这份事实,不接任何门** ——
@@ -215,6 +217,11 @@ function eventStreamOnActiveChildEvent(reg, evt) {
   });
 }
 
+// What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
+// By name, one by one: nothing else of the settings goes over this line, no key and no address.
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
+const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
+
 // ────────────────────────────────────────────────────────────────────────────
 // 订阅(模块加载期装,进程生命周期内不卸)。
 // ────────────────────────────────────────────────────────────────────────────
@@ -229,10 +236,16 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
-  if (name === 'config.written') { eventStreamPublish(name, {}); return; }   // saved on whatever page: a line that depends on the settings is asked again
+  if (name === 'config.written') {
+    const efforts = lastGoodConfig?.providers?.map(p => [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '']);
+    eventStreamPublish(name, { rights: eventStreamRights(lastGoodConfig), efforts }); return;
+  }
+  if (name === 'thread.choices') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, data); return; }   // 02 tellThreadChoices
+  if (name === 'thread.rollback') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, { sessionId: data.sessionId }); return; }
   if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
-  if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { void eventStreamEmitThreadState(sid); }); return; }
+  // steward.turn: a round of the steward himself has begun or is over.
+  if (name === 'thread.state') { const sid = data.sessionId; setImmediate(() => { if (eventStreamIsStewardSession(sid)) eventStreamPublish('steward.turn', eventStreamStewardNow()); else void eventStreamEmitThreadState(sid); }); return; }
   // 128f-⑫:会话头落盘(02 saveSession)—— 只在这一行看得见的东西变了才推(见 eventStreamEmitThreadState 头注)。
   // (perf 复盘,别再试一遍:「零 SSE 客户端时跳过这一趟现算」看着白赚 —— 每次 saveSession 省一次读头 + 读待决账本 —— 但【不能】加
   //  `if (!eventStreamClients.size) return`。这一趟不只是发帧:它还(a)把这一帧塞进 200 条的断线补发环 eventStreamRing —— 客户端
@@ -396,7 +409,7 @@ async function handleEventStreamApiRoutes(req, res, pathname) {
     for (const frame of eventStreamRing) if (frame.id > lastSeen) eventStreamWriteFrame(client, frame);
   }
   // 连接私有帧:回显在场参数。不带 id(见 eventStreamRing 头注)。
-  eventStreamWriteFrame(client, { id: 0, event: 'presence.ack', data: { lens: client.lens, sessionId: client.sessionId, viewing: client.viewing, at: client.at, serverInstanceId: OVERLAY_ID } });
+  eventStreamWriteFrame(client, { id: 0, event: 'presence.ack', data: { lens: client.lens, sessionId: client.sessionId, viewing: client.viewing, at: client.at, serverInstanceId: OVERLAY_ID, steward: eventStreamStewardNow() } });
 
   client.heartbeat = setInterval(() => {
     if (res.writableEnded) return;

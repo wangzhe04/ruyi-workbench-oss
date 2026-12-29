@@ -2,7 +2,7 @@
 
 [中文](README.md) · **English**
 
-The current stable version is [3.4.0](release-notes/v3.4.0_EN.md) (2026-12-27). User, administrator, deployment and integration guides exist in Chinese and English. Plans, audits and historical records stay in their original language, mostly Chinese, and keep their original dates. Do not read them as proof that the current version has passed a test.
+The current stable version is [3.5.0](release-notes/v3.5.0_EN.md) (2026-12-29). User, administrator, deployment and integration guides exist in Chinese and English. Plans, audits and historical records stay in their original language, mostly Chinese, and keep their original dates. Do not read them as proof that the current version has passed a test.
 
 ## Use and deployment
 
@@ -18,6 +18,7 @@ The current stable version is [3.4.0](release-notes/v3.4.0_EN.md) (2026-12-27). 
 
 | Document | Content |
 |---|---|
+| [3.5.0 release notes](release-notes/v3.5.0_EN.md) | Final version of 2026-12-29 |
 | [3.4.0 release notes](release-notes/v3.4.0_EN.md) | Final version of 2026-12-27 |
 | [3.3.0 release notes](release-notes/v3.3.0_EN.md) | Final version of 2026-12-26 |
 | [3.2.1 release notes](release-notes/v3.2.1_EN.md) | Final version of 2026-12-25 |
@@ -43,7 +44,7 @@ The current stable version is [3.4.0](release-notes/v3.4.0_EN.md) (2026-12-27). 
 | Connecting your own component | [HyperLink declaration, with a voice component as example](architecture/ruyi-hyperlink-components_EN.md) · [Component guide in ruyi-toolbox](https://github.com/wangzhe04/ruyi-toolbox/blob/main/docs/12-hyperlink-component-guide_EN.md) |
 | Reference video, voiceover and sound effects | [Reference media](media-reference_EN.md) |
 | Sub-agent cooperation | [Coordination protocol](agent-coordination_EN.md) |
-| MCP extensions | [MCP](../mcp/README_EN.md) |
+| MCP extensions | [MCP](../mcp/README_EN.md) · [Ruyi Computer Control](../mcp/ai-computer-control/README.md) |
 | UI localization | [Localization guide](i18n/README_EN.md) |
 
 Generated inventories such as [routes](architecture/route-inventory.md), [module dependencies](architecture/module-dependency-graph.md) and [product numbers](../facts.json) are rebuilt from the source by scripts in `dev-harness/`. Do not edit them by hand.

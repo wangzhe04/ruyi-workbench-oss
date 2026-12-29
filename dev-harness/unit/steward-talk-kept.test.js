@@ -43,7 +43,7 @@ async function world(server = {}) {
     '/api/steward/act': body => (body.checkAttempt ? { ok: true, window: { serverInstanceId: 's', issuedAt: 1, expiresAt: 2 } }
       : page.act ? page.act(body) : { ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'turn', undoRef: { kind: 'turn', rewindTargetTurnSeq: 3, execution: { serverInstanceId: 's', driverRunId: 'd' } } } }),
     '/api/steward/reset': () => page.reset,
-    '/api/session/rewind': () => ({ ok: true, filesReverted: [{ path: 'a' }], lastUserText: 'x' }),
+    '/api/session/rewind': () => page.rewind || ({ ok: true, filesReverted: [{ path: 'a' }], lastUserText: 'x' }),
   };
   page.api = async (url, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : null, [route, query] = url.split('?');
@@ -316,6 +316,13 @@ test('without words and files a look at the workbench still lets go of the threa
   await pick('Weekly');
   leave(); await back();
   assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
+});
+
+test('a partially restored file is not announced as undone', async () => {
+  await pick('Weekly'); await say('shorten paragraph 2');
+  page.rewind = { ok: true, filesReverted: [{ path: 'a' }], filesNotRestored: ['a'] };
+  page.press(t('stewardShell.chat.undo')); await tick();
+  assert.ok(page.feed.textContent.includes(t('stewardShell.chat.undoIncomplete')));
 });
 
 test('undo gives the words and the files back, for another thread', async () => {
@@ -771,6 +778,20 @@ test('the person is back and the talk before is in the archive: a sentence of th
 // What the person did on this page since they came back is never taken off it. Every doing in every order of events, with every keeping time of the talk.
 const RENAME = { kind: 'tool', tool: 'steward_thread_rename', args: { sessionId: 'sess_T', title: 'New' }, label: 'Rename it' };
 const later = () => { let give; const wait = new Promise(resolve => { give = resolve; }); return { wait, give }; };
+test('returning while the first visit loads shows the new requests even after the old response arrives', async () => {
+  const first = later();
+  await world({ visit: first.wait });
+  assert.equal(page.feed.getAttribute('aria-busy'), 'true');
+  leave();
+  page.visit = isBack(VISIT, { pending: [{ sessionId: 'sess_T', title: 'Weekly', summary: 'Choose a chart' }] });
+  await back();
+  assert.match(page.feed.textContent, /Choose a chart/);
+  assert.equal(page.feed.getAttribute('aria-busy'), 'false');
+  first.give(isBack(VISIT)); await tick();
+  assert.match(page.feed.textContent, /Choose a chart/);
+  assert.deepEqual(reports(), [0]);
+});
+
 const heard = async (words, answer) => {                    // a sentence to the steward with its answer, on the page and in the record, which has it a moment later
   await say(words); page.clock(Date.now() + 1000); page.history.push({ role: 'user', content: words, createdAt: stamp() });
   return async (acts = []) => { page.clock(Date.now() + 1000); const createdAt = stamp(); page.history.push(stored(createdAt, { say: answer, acts })); page.streams.at(-1).reply({ say: answer, createdAt, acts }); await tick(); };
@@ -965,6 +986,124 @@ test('an "earlier talk" box opened with the first press of the morning is still 
   await moves(clock); await tick();
   assert.equal(page.feed.querySelectorAll('.steward-earlier').length, 1);
   assert.ok(page.feed.querySelector('.steward-earlier-rows').textContent.includes('old words'), 'the new box opened its first piece at once');
+});
+
+for (const archived of [0, 4]) test('focus confirms the preview without replacing its draft, details or receipt, archived=' + archived, async context => {
+  const { createReturnSeat } = await load('look-return.js'), { createAskCard } = await load('ask-card.js');
+  context.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(zh)));
+  await (await load('i18n.js')).initI18n('zh-CN');
+  document.documentElement.setAttribute('data-look', 'next');
+  let here = false;
+  document.hasFocus = () => here;
+  const items = ['a', 'b'].map(id => ({ id, sessionId: id, type: 'question', payload: { questions: [{ question: 'Which day?' }] } }));
+  const cards = createAskCard({ drafts: new Map(), nobodyElse: () => true });
+  const seat = createReturnSeat({ cards, rows: () => [], redraw: () => seat.paint(items), waitTime: () => '', settled: () => false });
+  make('button').dataset.pocket = 'schedule';
+  make('button').dataset.pocket = 'decisions';
+  page.visit = isBack(AWAY.to, { away: { ...AWAY, upcoming: 1 } }); await open();
+  assert.deepEqual(page.calls.at(-1)[1], { here: false });
+  const links = page.feed.querySelector('.look-return-links');
+  assert.equal(links.textContent, t('stewardShell.away.upcoming', { count: 1 }));
+  const real = later(), startedAt = '2026-12-26T06:02:00.000Z';
+  here = true; page.visit = real.wait; await move();
+  assert.deepEqual(page.calls.at(-1)[1], { seen: true, startedAt: AWAY.to });
+  const details = page.feed.querySelector('.look-return-more');
+  details.open = true;
+  const [, second] = page.feed.querySelectorAll('.look-return-wait');
+  seat.answered(items.shift(), { said: 'Monday' });
+  second.querySelector('.look-word').click();
+  const field = second.querySelector('textarea');
+  field.focus(); field.value = 'Tuesday'; field.oninput();
+  const tasks = [{ title: 'Inventory', counts: { missed: 1 } }];
+  real.give(isBack(startedAt, { archive: { archived }, away: { ...AWAY, to: startedAt, tasks, nods: 1 } })); await tick();
+  assert.ok(details.isConnected && details.open);
+  assert.ok(field.isConnected && document.activeElement === field && field.value === 'Tuesday');
+  assert.match(page.feed.textContent, /Monday/);
+  assert.deepEqual(reports(), [0]);
+  assert.match(details.textContent, /Inventory：错过 1 次/);
+  assert.ok(!details.textContent.includes(t('stewardShell.chat.digestNone')));
+  assert.equal(links.textContent, t('look.return.nod', { n: 1 }));
+  page.visit = { ok: true, visit: { startedAt } };
+  await move(); assert.equal(page.calls.at(-1)[1].startedAt, startedAt);
+  assert.match(details.textContent, /Inventory：错过 1 次/);
+  assert.ok(!page.feed.textContent.includes(t('stewardShell.away.upcoming', { count: 1 })));
+});
+
+test('the open report targets the confirmed priority thread', async context => {
+  const { createReturnSeat } = await load('look-return.js');
+  context.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(zh)));
+  await (await load('i18n.js')).initI18n('zh-CN');
+  document.documentElement.setAttribute('data-look', 'next');
+  const seat = createReturnSeat({ rows: () => [], redraw: () => seat.paint([]), waitTime: () => '', settled: () => false });
+  const weekly = { sessionId: 'sess_T', title: 'Weekly', state: 'running' };
+  const budget = { sessionId: 'sess_B', title: 'Budget', state: 'needs_you' };
+  page.visit = isBack(AWAY.to, { threads: [weekly] }); await open();
+  const details = page.feed.querySelector('.look-return-more'), primary = () => details.querySelector('.steward-act.is-primary');
+  details.open = true;
+  assert.match(primary().textContent, /Weekly/);
+  primary().focus();
+  page.visit = isBack('2026-12-26T06:02:00.000Z', { threads: [weekly, budget] });
+  await move();
+  assert.ok(details.isConnected && details.open && document.activeElement === primary());
+  const label = primary().textContent;
+  primary().click(); await tick();
+  const sent = page.calls.find(([url]) => url === '/api/steward/act')[1].act;
+  assert.equal(sent.sessionTitle, 'Budget');
+  assert.deepEqual([label, sent.sessionId, ...page.opened], [t('stewardShell.chat.openFocus', { title: 'Budget' }), 'sess_B', 'sess_B']);
+  page.press(t('stewardShell.chat.gotIt'), details); await tick();
+  const receipt = details.querySelector('.steward-receipt');
+  primary().focus();
+  page.visit = isBack('2026-12-26T06:04:00.000Z');
+  await move();
+  assert.ok(receipt.isConnected && !primary() && document.activeElement === details.querySelector('summary'));
+  page.visit = isBack('2026-12-26T06:06:00.000Z', { threads: [weekly] });
+  await move();
+  assert.ok(details.contains(receipt));
+  assert.deepEqual(page.buttons(details), [t('stewardShell.chat.openFocus', { title: 'Weekly' })]);
+});
+
+test('an open report keeps focus on its thread and shows unread data on confirmation', async context => {
+  const { createReturnSeat } = await load('look-return.js');
+  context.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(zh)));
+  await (await load('i18n.js')).initI18n('zh-CN');
+  document.documentElement.setAttribute('data-look', 'next');
+  const seat = createReturnSeat({ rows: () => [], redraw: () => seat.paint([]), waitTime: () => '', settled: () => false });
+  const threads = Array.from({ length: 7 }, (_, index) => ({ sessionId: 's' + index, title: 'Inventory ' + index, state: 'dispatching' }));
+  const away = { ...AWAY, threads };
+  page.visit = isBack(AWAY.to, { away }); await open();
+  const details = page.feed.querySelector('.look-return-more'), title = page.feed.querySelector('.look-return-title');
+  details.open = true;
+  details.querySelector('.steward-away-part .steward-act').click();
+  assert.equal(document.activeElement.textContent, 'Inventory 6');
+  assert.ok(title.textContent.includes(t('look.return.clear')));
+  const to = '2026-12-26T06:02:00.000Z';
+  page.visit = isBack(to, { away: { ...away, to, unread: ['threads'], threads: [...threads.slice(0, 6), { ...threads[6], title: 'Stock' }] } });
+  await move();
+  assert.ok(details.open && details.isConnected);
+  assert.equal(document.activeElement.textContent, 'Stock');
+  assert.equal(page.feed.querySelector('.look-return-note').textContent, t('stewardShell.away.unread'));
+  assert.ok(!title.textContent.includes(t('look.return.clear')));
+});
+
+test('an untouched preview still refreshes when focus confirms the visit', async () => {
+  document.documentElement.setAttribute('data-look', 'next');
+  const { createReturnSeat } = await load('look-return.js');
+  const seat = createReturnSeat({ rows: () => [], redraw: () => seat.paint([]), waitTime: () => '', settled: () => false });
+  page.visit = isBack(AWAY.to); await open();
+  const startedAt = '2026-12-26T06:02:00.000Z';
+  page.visit = isBack(startedAt, { away: { ...AWAY, to: startedAt, upcoming: 3 } }); await move();
+  assert.deepEqual(reports(), [0]);
+  assert.match(page.feed.querySelector('.steward-away').textContent, /3 件/);
+});
+
+test('a late focus response cannot replace a newer visit', async () => {
+  document.documentElement.setAttribute('data-look', 'next');
+  const slow = later();
+  page.visit = slow.wait; await move(); leave();
+  page.visit = isBack(AWAY.to, { pending: [{ sessionId: 'a', summary: 'New request' }] }); await back();
+  assert.match(page.feed.textContent, /New request/);
+  slow.give(isBack('2026-12-25T06:00:00.000Z')); await tick();
+  assert.match(page.feed.textContent, /New request/);
 });
 
 test('the report of one absence stands once: the page had no focus, the person speaks, then moves the mouse', async () => {

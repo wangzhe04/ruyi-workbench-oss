@@ -86,16 +86,19 @@ describe('prompt-queue 批量允许只对成功的出队 + onSettled', () => {
 
   async function setup(allowImpl) {
     const mod = await importFile('js/prompt-queue.js');
+    const { describePermission } = await importFile('js/permission-summary.js');
     const dom = makeDom();
     const settledIds = [];
+    const t = key => key;
     const queue = mod.createPromptQueue({
-      api: null, t: key => key, el: dom.el, doc: dom.doc, shellMode: () => 'classic', now: () => 1000,
+      api: null, t, el: dom.el, doc: dom.doc, shellMode: () => 'classic', now: () => 1000,
+      describe: item => describePermission(item.payload, { t }),
       openItem: () => ({ close() {} }),
       allowToolForThread: allowImpl,
       onSettled: id => settledIds.push(id),
     });
     live.push(queue);
-    const perm = id => ({ id, type: 'permission', sessionId: 's1', payload: { requestId: id, toolName: 'file_read', tier: 'read' } });
+    const perm = id => ({ id, type: 'permission', sessionId: 's1', payload: { requestId: id, toolName: 'file_read', tier: 'read', input: { path: id + '.md' } } });
     for (const id of ['a', 'b', 'c']) queue.offer(perm(id));
     queue.minimizeActive(true);                       // 弹出来的那条收进小窗,小窗里才有「都允许」
     const pill = dom.made.find(n => String(n.className).includes('prompt-dock-pill'));

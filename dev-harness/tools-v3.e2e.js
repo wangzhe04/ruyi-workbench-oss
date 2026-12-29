@@ -26,6 +26,7 @@ const WB_PORT = await getFreePort(), DL_PORT = await getFreePort();
 
 // Reuse the server's own exported codec for building fixtures (Zip Slip / round-trip bytes).
 const S = require(SERVER);
+const { zipWrite } = require('./lib/zip-write');
 
 
 
@@ -154,8 +155,8 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
 
     // ============ (e) Zip Slip: hand-built zip with ..\ entry rejected WHOLE ============
     {
-      // Build a malicious zip using the server's own writer (byte-accurate), with a traversal entry.
-      const evil = S.zipWrite([
+      // Build a malicious zip using the server's own zip layout (byte-accurate), with a traversal entry.
+      const evil = zipWrite([
         { name: '../../slip-escape.txt', data: Buffer.from('PWNED'), isDir: false },
         { name: 'ok.txt', data: Buffer.from('ok'), isDir: false },
       ]);
@@ -175,11 +176,11 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
       // 2001 tiny empty entries —— 旧的 2000 条目上限会把它当炸弹(也拒收 archive_zip 自己的产物);现在按体积判,合法可解。
       const many = [];
       for (let i = 0; i < 2001; i++) many.push({ name: 'f' + i + '.txt', data: Buffer.from(''), isDir: false });
-      const manyZip = path.join(HOME, 'many.zip'); fs.writeFileSync(manyZip, S.zipWrite(many));
+      const manyZip = path.join(HOME, 'many.zip'); fs.writeFileSync(manyZip, zipWrite(many));
       const rm = await tool(WB_PORT, token, sid, 'archive_unzip', { src: manyZip, destDir: path.join(HOME, 'manyout'), turnSeq: 41 });
       ok(rm && rm.ok === true && rm.files === 2001, '(f) 2001 个条目的合法包可解(条目数不再是炸弹判据, got ' + JSON.stringify(rm && { ok: rm.ok, files: rm.files, error: rm.error }) + ')');
       // 真炸弹:中央目录声明 600MB(> 500MB 上限)的小包 —— 解压前就拒。
-      const bombBuf = Buffer.from(S.zipWrite([{ name: 'a.txt', data: Buffer.from('tiny'), isDir: false }]));
+      const bombBuf = Buffer.from(zipWrite([{ name: 'a.txt', data: Buffer.from('tiny'), isDir: false }]));
       bombBuf.writeUInt32LE(600 * 1024 * 1024, bombBuf.readUInt32LE(bombBuf.length - 22 + 16) + 24);
       const bombZip = path.join(HOME, 'bomb.zip'); fs.writeFileSync(bombZip, bombBuf);
       const r = await tool(WB_PORT, token, sid, 'archive_unzip', { src: bombZip, destDir: path.join(HOME, 'bombout'), turnSeq: 42 });
@@ -222,23 +223,23 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
     }
 
     // ============ (j) 收官加固防回潮:单条目 zip 炸弹在 inflate 层被硬上限拦截 ============
-    // 高压缩比【单个】条目(501MB 零字节 → deflate 后 ~500KB)必须在 zipReadEntryData 的 maxOutputLength
+    // 高压缩比【单个】条目(501MB 零字节 → deflate 后 ~500KB)必须在 zipReadEntryDataAsync 的 maxOutputLength
     // 处被拒 —— 没有该上限时,累计限额检查发生在全量展开【之后】,内存先被吃爆。直接单测导出的读取器。
     {
       const srv2 = require(path.join(WB, 'app', 'server.js'));
       const zlib2 = require('zlib');
       const bombPlain = Buffer.alloc(501 * 1024 * 1024); // 略超 ZIP_MAX_TOTAL(500MB)
-      const zipBuf = srv2.zipWrite([{ name: 'bomb.bin', data: bombPlain }]);
+      const zipBuf = zipWrite([{ name: 'bomb.bin', data: bombPlain }]);
       ok(zipBuf.length < 2 * 1024 * 1024, '(j) 炸弹压缩体确实很小 (' + zipBuf.length + 'B) — 高压缩比成立');
       const recs = srv2.zipReadCentralDir(zipBuf);
       ok(recs.length === 1, '(j) central dir 读到 1 条');
       let threw = null;
-      try { srv2.zipReadEntryData(zipBuf, recs[0]); } catch (e) { threw = e; }
+      try { await srv2.zipReadEntryDataAsync(zipBuf, recs[0]); } catch (e) { threw = e; }
       ok(!!threw && /炸弹|上限/.test(String(threw && threw.message || '')), '(j) 单条目 inflate 超限即抛人话拒绝 (' + String(threw && threw.message || '未抛!').slice(0, 60) + ')');
       // 对照组:正常小条目照常可读(加固不破坏正路)。
-      const okZip = srv2.zipWrite([{ name: '正常.txt', data: Buffer.from('内容OK', 'utf8') }]);
+      const okZip = zipWrite([{ name: '正常.txt', data: Buffer.from('内容OK', 'utf8') }]);
       const okRecs = srv2.zipReadCentralDir(okZip);
-      const okData = srv2.zipReadEntryData(okZip, okRecs[0]);
+      const okData = await srv2.zipReadEntryDataAsync(okZip, okRecs[0]);
       ok(okData.toString('utf8') === '内容OK', '(j) 对照组小条目读取不受影响');
       zlib2.deflateRawSync(Buffer.alloc(1)); // keep zlib2 referenced (lint-free)
     }

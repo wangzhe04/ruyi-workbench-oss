@@ -21,10 +21,10 @@ const api = loadServerInternals(['paths', 'readConfig', 'listSessions', 'loadSes
   'invalidateSessionIndex', 'saveSession', 'deleteSession', 'sessionBodyState', 'sealedFileOnly', 'flushWorkbenchLogs', 'readWorkbenchAudit', 'getPretenderProjectionIndex', 'pretenderIndexPath', 'pretenderIndexRuntime', 'stewardTickOnce', 'markPretenderIndexDirty',
   'saveAgentRun', 'listAgentRuns', 'listAgentRunDigests', 'agentRunDigestStats', 'agentRunFile', 'readAgentRunSnapshot', 'stewardThreadLastRunIncomplete',
   'markInterruptedInterventions', 'readInterventions', 'interventionFilePath', 'interventionWriteChains',
-  'saveMemory', 'readMemoryItem', 'loadMemoryRegistry', 'listMemoryProjectGroups', 'memoryGlobalDir', 'memoryProjectDir', 'proposeMemoryRelation', 'analyzeMemoryMaintenance', 'deleteMemory',
+  'saveMemory', 'readMemoryItem', 'loadMemoryRegistry', 'listMemoryProjectGroups', 'memoryGlobalDir', 'memoryProjectDir', 'proposeMemoryRelation', 'deleteMemory',
   'saveUserPlaybook', 'loadAllPlaybooks', 'deleteUserPlaybook', 'saveAgentWorkflow', 'deleteAgentWorkflow', 'getAgentWorkflowLayers', 'createMissionContainer', 'listMissionContainers', 'readMissionContainer', 'missionContainerPath', 'EventStreamHooks',
-  'sealedNoteLasts', 'buildMissionCard', 'stewardThreadStateFromCard', 'stewardThreadStateFromHead', 'BUILTIN_AGENT_WORKFLOWS', 'resolveMemoryPreflight', 'buildMemoryConflictMap', 'memoryUsageFile', 'touchMemoryUsage',
-  'memoryRelationsFile', 'confirmMemoryRelation', 'deleteMemoryRelation', 'listMemoryRelations', 'createSession', 'mutateSession', 'handleApi', 'RUNTIME']);
+  'buildMissionCard', 'stewardThreadStateFromCard', 'stewardThreadStateFromHead', 'BUILTIN_AGENT_WORKFLOWS', 'resolveMemoryPreflight', 'buildMemoryConflictMap', 'memoryUsageFile', 'touchMemoryUsage',
+  'memoryRelationsFile', 'confirmMemoryRelation', 'deleteMemoryRelation', 'createSession', 'mutateSession', 'handleApi', 'RUNTIME']);
 const MissionState = require('../../ruyi-workbench/app/public/js/mission-state.js');
 
 const refused = error => /^work_data_/.test(String(error && error.code));
@@ -69,8 +69,9 @@ test('会话的头是密文:改它的名字被拒绝,而且先看头、后写正
   const files = ['.json', '.messages.ndjson', '.provider.ndjson'].map(end => path.join(api.paths.sessions, session.id + end));
   const plain = fs.readFileSync(files[0]); seal(files[0], { purpose: 'session', scopeId: 'sessions', recordId: session.id, schema: 2 }, maker.whole);
   const bytes = () => JSON.stringify(fs.readdirSync(api.paths.sessions).filter(name => name.startsWith(session.id)).sort().map(name => [name, fs.readFileSync(path.join(api.paths.sessions, name), 'latin1')])), before = bytes();
-  api.sessionBodyState.delete(session.id);   // 换一次启动:没有任何东西是这个进程写的
   session.title = 'new name'; session.messages.push({ role: 'user', content: 'two', turnSeq: 2 });
+  await assert.rejects(api.saveSession(session), error => error.code === 'work_data_store.downgrade_refused'); assert.equal(bytes(), before);
+  api.sessionBodyState.delete(session.id);
   await assert.rejects(api.saveSession(session), error => error.code === 'work_data_store.downgrade_refused'); assert.equal(bytes(), before);
   fs.writeFileSync(files[0], plain); session.todos = [{ content: 'x', workData: 2 }]; session.note = { workData: 3 }; await api.saveSession(session);
   api.sessionBodyState.delete(session.id); session.title = 'saved again'; await api.saveSession(session); assert.equal(JSON.parse(fs.readFileSync(files[0], 'utf8')).title, 'saved again');
@@ -135,24 +136,13 @@ test('设置坏了或丢了:不知道加密开没开,照旧整个拒绝,密文�
   await api.pretenderIndexRuntime.writeChain; api.pretenderIndexRuntime.value = null; const board = seal(api.pretenderIndexPath(), { purpose: 'search-index', scopeId: 'global', recordId: 'pretender-index' });
   for (const spoil of [() => fs.writeFileSync(file, good.subarray(0, 20)), () => fs.rmSync(file)]) {
     fs.rmSync(file + '.prev', { force: true }); spoil();
-    assert.equal(await api.sealedFileOnly({ code: 'work_data_key.absent' }), false); await assert.rejects(api.listSessions(), refused); await assert.rejects(api.getPretenderProjectionIndex(), refused);
+    assert.equal(await api.sealedFileOnly({ code: 'work_data_store.downgrade_refused' }), false); await assert.rejects(api.listSessions(), refused); await assert.rejects(api.getPretenderProjectionIndex(), refused);
     index(); board(); fs.writeFileSync(file, good);
   }
   // A look in the background that began while the settings were gone fails for everybody who joins it: let it end first.
   while (api.pretenderIndexRuntime.building) await api.pretenderIndexRuntime.building.catch(() => {});
   assert.equal((await api.listSessions()).length, 99, '设置回来了:列表照常,只少密文那一条'); assert.ok((await api.getPretenderProjectionIndex()).sessions.length > 0);
 });
-
-test('钥匙只是这一次没读到:这一次少它,不记成坏头,下一次再试', { skip: process.platform !== 'win32' && 'the key layer answers "unsupported" first' }, async () => {
-  const key = path.join(HOME_DIR, 'work-data-key-v1.json'); fs.mkdirSync(key);   // 读它报 EISDIR:没读到,不是坏了
-  try {
-    api.sessionIndexKnownBadHeads.clear(); assert.equal((await api.listSessions()).some(row => row.id === sid(51)), false); assert.equal(api.sessionIndexKnownBadHeads.has(sid(51)), false);
-    fs.utimesSync(api.agentRunFile(sid(60), 'run_b3'), new Date(), new Date()); await api.listAgentRunDigests(sid(60)); const reads = api.agentRunDigestStats.reads;
-    assert.deepEqual((await api.listAgentRunDigests(sid(60))).sealed, ['run_b3']); assert.equal(api.agentRunDigestStats.reads, reads + 1, '摘要也不记,再读一次');
-  } finally { fs.rmdirSync(key); }
-  await api.listSessions(); assert.ok(api.sessionIndexKnownBadHeads.has(sid(51)), '没有钥匙是说得准的:记下');
-});
-
 test('启动时:密文运行名下的待批提案留着,别的待决照旧结案', async () => {
   const id = sid(61); await api.saveAgentRun(run(id, 'run_c1', 'paused', 1)); await api.saveAgentRun(run(id, 'run_c2', 'paused', 2)); await api.saveAgentRun(run(id, 'run_c3', 'failed', 3));
   seal(api.agentRunFile(id, 'run_c2'), { purpose: 'task', scopeId: id, recordId: 'agent-run:run_c2' });
@@ -170,7 +160,6 @@ test('一条记忆是密文:其余照列,关系不说它「已删」,项目说�
   const same = [seal(path.join(api.memoryGlobalDir(), 'two.md'), { purpose: 'memory', scopeId: 'global', recordId: 'memory:two' }), seal(path.join(api.memoryProjectDir(cwd), 'meta.json'), { purpose: 'memory', scopeId: 'project:' + path.basename(api.memoryProjectDir(cwd)), recordId: 'memory-meta' }, maker.whole)];
   assert.deepEqual((await api.loadMemoryRegistry(cwd)).map(row => row.id).sort(), ['mine', 'one', 'three']);
   await api.deleteMemory('three', 'global', cwd);
-  const orphans = (await api.analyzeMemoryMaintenance(cwd, 'global')).orphanedRelations; assert.deepEqual(orphans.map(row => row.missing), [['three']], '密文那条还在,只有真删掉的算缺');
   assert.equal((await api.listMemoryProjectGroups('none'))[0].count, 1);
   await assert.rejects(api.readMemoryItem('two', 'global', cwd), refused); await assert.rejects(api.saveMemory({ id: 'two', scope: 'global', name: 'two', body: 'over it' }, cwd), refused);
   for (const check of same) check(); assert.equal((await told('memory/global')).length, 1);
@@ -182,8 +171,7 @@ test('使用次数和关系是密文:回合照常答;改动照旧拒绝,也不�
   const own = (await api.proposeMemoryRelation({ type: 'supports', from: 'mine', to: 'mine-two', scope: 'project' }, cwd)).relation; assert.ok(own);
   const same = [seal(api.memoryUsageFile(), { purpose: 'memory', scopeId: 'global', recordId: 'memory-usage' }, maker.whole), seal(api.memoryRelationsFile('global', cwd), { purpose: 'memory', scopeId: 'global', recordId: 'memory-relations' }, maker.whole)];
   const found = await api.resolveMemoryPreflight({ id: sid(90), cwd, memories: [], memoriesExplicit: false, memoryExclusions: [] }, cwd, 'body one');
-  assert.deepEqual(found.coreEntries.map(row => row.id), ['one']); assert.equal((await api.buildMemoryConflictMap(cwd)).size, 0); assert.deepEqual((await api.listMemoryRelations(cwd, 'global')).relations, []);
-  assert.deepEqual((await api.analyzeMemoryMaintenance(cwd, 'global', { now: '2030-01-01T00:00:00Z' })).expirySuggestions, [], '关系读不出时不说谁孤立');
+  assert.deepEqual(found.coreEntries.map(row => row.id), ['one']); assert.equal((await api.buildMemoryConflictMap(cwd)).size, 0);
   await api.touchMemoryUsage([{ id: 'mine', scope: 'project' }], cwd);
   await assert.rejects(api.confirmMemoryRelation('rel_nowhere', cwd), refused); await assert.rejects(api.proposeMemoryRelation({ type: 'supports', from: 'one', to: 'one-b', scope: 'global' }, cwd).then(row => { if (!row.ok) throw Object.assign(Error(row.error), { code: 'work_data_not_there' }); }), refused);
   assert.equal((await api.confirmMemoryRelation(own.id, cwd)).ok, true, '另一份关系照改'); assert.equal((await api.deleteMemoryRelation(own.id, cwd)).ok, true);
@@ -247,20 +235,15 @@ test('一份后台任务账本是密文:别的线程照样叫醒', async () => {
 });
 
 test('只有「这个文件是密文」才跳过:暂停收活、开关读不出、文件正在变、平常的读写错误都不算', async () => {
-  for (const code of ['work_data_key.absent', 'work_data_store.downgrade_refused', 'work_data_store.corrupt', 'work_data_chunk.authenticate_failed', 'work_data.binding_mismatch', 'work_data.key_mismatch', 'work_data.decrypt_failed']) assert.equal(await api.sealedFileOnly({ code }), true, code);
-  for (const code of ['work_data.maintenance_busy', 'work_data.maintenance_active', 'work_data.body_locked', 'work_data_store.switch_unavailable', 'work_data_store.not_initialised', 'work_data_journal.source_changed', 'work_data_journal.write_pending', 'EBUSY', 'ENOENT', '']) assert.equal(await api.sealedFileOnly({ code }), false, code);
+  for (const code of ['work_data_store.downgrade_refused', 'work_data_store.corrupt', 'work_data_journal.downgrade_refused']) assert.equal(await api.sealedFileOnly({ code }), true, code);
+  for (const code of ['work_data.maintenance_busy', 'work_data.maintenance_active', 'work_data.body_locked', 'work_data_store.switch_unavailable', 'work_data_store.not_initialised', 'work_data_journal.source_changed', 'EBUSY', 'ENOENT', '']) assert.equal(await api.sealedFileOnly({ code }), false, code);
   assert.equal(await api.sealedFileOnly(null), false);
-  // 记多久:说这一刻的不记;分不清是一时还是永远的记十分钟;说文件的到文件变了为止。
-  const lasts = (code, more) => api.sealedNoteLasts({ code, ...more });
-  assert.deepEqual([lasts('work_data_key.unavailable'), lasts('work_data_key.unlock_unavailable'), lasts('work_data_key.changed'), lasts('work_data_key.decrypt_failed')], [0, 0, 0, 600000]);
-  assert.deepEqual([lasts('work_data_key.unavailable', { settled: true }), lasts('work_data_key.absent'), lasts('work_data_store.corrupt')], [Infinity, Infinity, Infinity]);
 });
 
 test('搜索:头是密文的会话不搜,别的照搜;换回好文件又搜得到', async t => {
   const { fixture } = require('../lib/fulltext-consumer-fixture'), f = await fixture(); t.after(() => f.close());
   await f.put('Plain', [{ role: 'user', id: 'm', turnSeq: 1, content: 'shared needle in plain' }]); await f.put('Sealed', [{ role: 'user', id: 'n', turnSeq: 1, content: 'shared needle in sealed' }]);
   const file = path.join(f.sessions, 'Sealed.json'), good = fs.readFileSync(file, 'utf8'), ids = async () => Array.from((await f.ui('shared needle')).results, row => row.id).sort();
-  f.keys.unlock = async () => { throw Object.assign(Error('absent'), { code: 'work_data_key.absent' }); };
   fs.writeFileSync(file, maker.whole(good, { purpose: 'session', scopeId: 'sessions', recordId: 'Sealed', schema: 2 })); assert.deepEqual(await ids(), ['Plain']);
   fs.writeFileSync(file, good); assert.deepEqual(await ids(), ['Plain', 'Sealed']);
   // 头是明文、正文里夹着一行密文:只少那一行。

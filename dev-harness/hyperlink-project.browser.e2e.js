@@ -612,8 +612,8 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
       'the candidate header identifies partial analysis coverage and opens its failing evidence directly');
     await click('[data-group=body] summary');
     await click('[data-group=analysis] summary');
-    ok(await evaluate("hlTest.calls[0].action==='library' && hlTest.calls.every(c=>['library','modules'].includes(c.action)) && hlTest.views.every(ref=>ref==="+JSON.stringify(takes[0].ref)+")"),
-      'opening only reads: the list, the modules and the file of the take that is shown, never a film and never a tool');
+    ok(await evaluate("hlTest.calls[0].action==='library' && hlTest.calls.every(c=>['library','modules','covers'].includes(c.action)) && hlTest.views.every(ref=>ref==="+JSON.stringify(takes[0].ref)+")"),
+      'opening only reads: the list, the modules, the kept small pictures and the file of the take that is shown, never a film and never a tool');
     for (const error of ['wrongHash','long','large','mime','stale']) {
       await evaluate('hlTest.download='+JSON.stringify(error));
       await click('[data-download=master]');
@@ -653,7 +653,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await evaluate("['未指定地面','右脚趾尖','第 18 帧','3.254 mm'].every(s=>document.querySelector('[data-group=analysis] [data-sole]').innerText.includes(s)) && !document.querySelector('[data-group=analysis] [data-sole]').innerText.includes('穿入 0 mm')"),
       'a cropped analysis keeps the absolute low point but never invents ground clearance');
     await click('[data-group=analysis] [data-sole-frame="18"]');
-    ok(await wait("document.querySelector('.hl-scrub')?.value==='18' && [...document.querySelectorAll('[data-group=interval][open] input')].map(f=>f.value).join()==='18,18'"),
+    ok(await wait("document.querySelector('.hl-scrub')?.value==='18' && [...document.querySelectorAll('[data-group=interval][open] input[type=number]')].map(f=>f.value).join()==='18,18'"),
       'the foot point jumps to one original frame without applying a crop offset twice');
     await click('[data-group=analysis] .hl-tools button');
     ok(await wait("document.querySelector('.hl-scrub')?.value==='13' && document.querySelector('[data-group=interval]').open"),
@@ -723,7 +723,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await type('.hl-advanced input[type=number]',90);
     await type('.hl-advanced select','left');
     await click('.hl-search button');
-    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && hlTest.calls.at(-1).query==='walk' && hlTest.calls.at(-1).framesMin===90 && hlTest.calls.at(-1).framesMax===120 && hlTest.calls.at(-1).startSupport==='left'"),
+    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && (c=>c.query==='walk' && c.framesMin===90 && c.framesMax===120 && c.startSupport==='left')(hlTest.calls.findLast(c=>c.action==='library'))"),
       'library combines text, frame and support filters');
     await screenshot('library-dark');
     await click('.hl-search button:nth-of-type(3)');
@@ -1075,7 +1075,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await evaluate("['穿入 0 mm','第 89 帧'].every(s=>document.querySelector('[data-trial-phase] + [data-trial-phase] [data-sole]')?.innerText.includes(s))"),
       'a measured zero inside a single-step phase has a real toe-tip frame');
     await click('[data-step=takeoff]');
-    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && [...document.querySelectorAll('[data-group=interval][open] input')].map(f=>f.value).join()==='64,64'"),
+    ok(await wait("document.querySelector('.hl-entry[aria-pressed=true]')?.dataset.candidate==='2' && [...document.querySelectorAll('[data-group=interval][open] input[type=number]')].map(f=>f.value).join()==='64,64'"),
       'the step lift button seeks one absolute source frame without changing the selected version');
     await click('[data-section=history]');
     if (!await wait("!!document.querySelector('.hl-entry:nth-child(16)')")) throw Error('missing step history');
@@ -1289,7 +1289,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await type('.hl-catalog [name=tags]','Turn,TURN，慢速');
     await click('.hl-catalog input[type=checkbox]');
     await click('.hl-catalog button');
-    ok(await wait("document.querySelector('.hl-entry .hl-labels')?.textContent.includes('步行') && !document.querySelector('.hl-entry:nth-child(2) .hl-labels') && hlTest.calls.at(-1).catalog.tags.length===2 && hlTest.rev===5"),
+    ok(await wait("document.querySelector('.hl-entry .hl-labels')?.textContent.includes('步行') && !document.querySelector('.hl-entry:nth-child(2) .hl-labels') && hlTest.calls.findLast(c=>c.action==='select').catalog.tags.length===2 && hlTest.rev===5"),
       'favorite and deduplicated tags apply only to one candidate without affecting the active revision');
     await click('.hl-search [aria-expanded]');
     await type('.hl-advanced [name=speedMin]',.7);
@@ -1302,7 +1302,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await type('.hl-search input[type=search]','慢速');
     await click('.hl-advanced input[type=checkbox]');
     await click('.hl-search button');
-    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && hlTest.calls.at(-1).favorite && hlTest.calls.at(-1).loopMode==='travel' && hlTest.calls.at(-1).speedMin===.55 && hlTest.calls.at(-1).speedMax===.6"),
+    ok(await wait("document.querySelectorAll('.hl-entry').length===1 && (c=>c.favorite && c.loopMode==='travel' && c.speedMin===.55 && c.speedMax===.6)(hlTest.calls.findLast(c=>c.action==='library'))"),
       'speed, loop mode, favorite and tag filters are applied in the same request');
     await evaluate("hlTest.previousPrompt=document.querySelector('#promptInput').value;hlTest.before=hlTest.calls.length;");
     await click('[data-section=brief]');
@@ -1833,7 +1833,15 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await evaluate("document.activeElement.matches('[data-group=restoreTrack][open] input[type=file]')"),
       'the file input becomes a tab stop only after expansion');
     await fx.resize(1280,900);
-    await fx.escape();
+    // Drafting the lookup leaves edits in other preflight modes.
+    await evaluate(`import('/js/i18n.js').then(({t})=>{
+      hlTest.savedConfirm=window.confirm;
+      hlTest.discards=0;
+      window.confirm=message=>message===t('modal.discardConfirm') && ++hlTest.discards===1;
+    })`);
+    try { await fx.escape(); }
+    finally { await evaluate('window.confirm=hlTest.savedConfirm; delete hlTest.savedConfirm'); }
+    ok(await evaluate('hlTest.discards===1'),'Escape asks once before discarding the other unfinished plans');
     ok(await wait("!document.querySelector('.hl-dialog') && document.activeElement.id==='hyperlinkProjectBtn'"),
       'Escape returns to the keyboard launcher');
     await evaluate('hlTest.blank=false');

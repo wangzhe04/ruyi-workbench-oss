@@ -7,11 +7,13 @@ const path = require('node:path');
 const { startBrowserFixture } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
 const { sampleWork, installPage, sha } = require('./lib/hyperlink-page-fixture');
+const { motionFile } = require('./lib/motion-stage-fixture');
 const suite = createRunner('HYPERLINK MODULES BROWSER');
 const { ok } = suite;
 
 (async () => {
   const work = await sampleWork(), { library, voices, motionRun, voiceRun } = work;
+  const covered = work.clip(9, await motionFile({ frames: 90 }), { frames: 90 });   // in no list, long enough for a cover
   let fx;
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-modules-', config: { stewardEnabledV1: false, uiMode: 'pro' },
@@ -33,6 +35,7 @@ const { ok } = suite;
     if (!await evaluate("!!document.querySelector('#toolPane [data-tab=artifacts]')?.getClientRects().length")) await click('#toggleToolsBtn');
     await click('#toolPane [data-tab=artifacts]');
     await wait("!!document.querySelector('#hyperlinkProjectBtn')?.getClientRects().length");
+    await evaluate("performance.setResourceTimingBufferSize(5000)");   // the browser keeps 250 lines, and the page alone fills them
     ok(await evaluate(`${scripts}.length===1`), 'showing the entry still loads nothing');
     await evaluate("document.querySelector('#hyperlinkProjectBtn').dispatchEvent(new PointerEvent('pointerenter'))");
     ok(await wait(`${scripts}.includes('hyperlink-project.js') && !document.querySelector('.hl-dialog')`), 'pointing at the entry fetches the panel ahead of the click');
@@ -136,6 +139,13 @@ const { ok } = suite;
     await wait("!!document.querySelector('[data-group=place]')");
     await evaluate("document.querySelector('[data-group=place]').open=true");
     await wait("document.querySelector('[data-group=place] select').value==='main'");
+    const chooseTrack = value => evaluate(`(()=>{const pick=document.querySelector('[data-group=place] select');pick.value=${q(value)};pick.dispatchEvent(new Event('change'))})()`);
+    const saves = await evaluate("hl.calls.filter(c=>c.action==='select').length");
+    await chooseTrack('');
+    await click('[data-group=place] .primary');
+    ok(await wait("document.querySelector('[data-group=place] p[role=status]')?.textContent.includes('main')"), 'a taken name is identified for correction');
+    ok(await evaluate(`hl.calls.filter(c=>c.action==='select').length===${saves}`), 'a new timeline cannot append to the existing main');
+    await chooseTrack('main');
     await evaluate("(()=>{const at=document.querySelectorAll('[data-group=place] input')[1];at.value='1500'})()");
     await click('[data-group=place] .primary');
     ok(await wait(`(()=>{const c=hl.calls.filter(c=>c.action==='select').at(-1);return c.preserveLayers===true && c.addLayer?.ref===${q(voices[1].ref)} && c.addLayer.atMs===1500 && c.addLayer.lane==='audio' && c.expectedRevision===1})()`), 'the next file joins it as a layer at the chosen time');
@@ -144,6 +154,10 @@ const { ok } = suite;
     await click('.hl-shelves [data-module=asr]');
     ok(await wait("!!document.querySelector('.hl-pane .hl-audio') && document.querySelector('.hl-audio input').max==='1.2'"), 'a transcript plays the sound it was made from');
     ok(await evaluate("hl.calls.some(c=>c.action==='file' && c.ref===hl.spoken)"), 'and that sound was asked for by the reference of the transcript');
+    await evaluate("hl.click=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){hl.saved=this.download}");
+    await click('[data-download=file]');
+    ok(await wait("hl.saved==='heard.wav' && hl.reads.includes('master '+hl.spoken)"), 'Save as on a transcript downloads the verified recording');
+    await evaluate('HTMLAnchorElement.prototype.click=hl.click');
     await evaluate('hl.lost=true');
     await click('[data-section=library]');
     ok(await wait("!document.querySelector('.hl-pane .hl-audio') && !!document.querySelector('.hl-pane .hl-file, .hl-pane .hl-file-face')"), 'without the sound it says so instead of failing');
@@ -184,14 +198,14 @@ const { ok } = suite;
     ok(await wait("!document.querySelector('#inline .ms') && hl.contexts.every(c=>c.isContextLost())"), 'another click ends it and gives the graphics memory back');
 
     // ---- the conclusions of a job: one line each, a click shows the place, and a wish that starts nothing -----------------------------
-    const told = { findings: [{ of: 0, code: 'clipping', status: 'failed', frames: [20, 28], text: 'The left hand is 4 cm inside the door. <img src=x onerror=hacked=1>', fix: 'Move the hand outward.' },
+    const told = { findings: [{ of: 0, code: 'clipping', status: 'failed', frames: [20, 28], text: 'The left hand is 4 cm inside the door. <img src=x onerror=hacked=1>', value: .04, unit: 'm', args: { part: 'left-hand', object: 'door' }, fix: 'Move the hand outward.' },
       { code: 'score', status: 'measured', value: 82, args: { rules: 2 }, text: 'Score 82 of 100.' }, { code: 'floor', status: 'passed', text: 'Both feet stay on the floor.' },
-      { of: 0, code: 'slide', status: 'measured', level: 'warning', text: 'The left foot slides 0.2 m.' }, { code: 'not_everything', status: 'inconclusive', text: 'This list is not everything.' }], findingsLeft: 3 };
+      { of: 0, code: 'slide', status: 'measured', level: 'warning', text: 'The left foot slides 0.2 m. <img src=x onerror=hacked=1>' }, { code: 'not_everything', status: 'inconclusive', text: 'This list is not everything.' }], findingsLeft: 3 };
     await evaluate(`Object.assign(hl.library[0],${q(told)},{checks:[{name:'scene_constraints',status:'failed'}]})`);
     await evaluate("document.querySelector('.hl-dialog .modal-head button')?.click()");
     await click('#hyperlinkProjectBtn');
     ok(await wait("document.querySelectorAll('.hl-findings li').length===3 && !!document.querySelector('.hl-look .ms')"), 'what is wrong stands in one list, also the check that the component left out');
-    ok(await evaluate("(()=>{const t=document.querySelector('.hl-findings').textContent;return document.querySelector('.hl-findings [data-code=clipping]').textContent.includes('<img') && t.includes('82') && t.includes('3') && t.includes('This list is not everything.') && !!document.querySelector('.hl-findings [data-status=warning] [data-draft=fix]') && !window.hacked && !document.querySelector('.hl-findings img') && !document.querySelector('.hl-findings [data-code=floor]')})()"), 'as plain text, with the score, and what passed waits behind a button');
+    ok(await evaluate("(()=>{const t=document.querySelector('.hl-findings').textContent;const c=document.querySelector('.hl-findings [data-code=clipping]');return c.textContent.includes('身体陷进东西里了') && c.textContent.includes('左手 · 4 厘米 · 第 0.7 到 1.0 秒') && !c.textContent.includes('inside') && c.querySelector('button').title.includes('<img') && document.querySelector('.hl-findings [data-code=slide] .hl-finding-own').textContent.includes('<img') && t.includes('82') && t.includes('3') && t.includes('还有别的没列在这里') && !!document.querySelector('.hl-findings [data-status=warning] [data-draft=fix]') && !window.hacked && !document.querySelector('.hl-findings img') && !document.querySelector('.hl-findings [data-code=floor]')})()"), 'in the language of the page, with part, size and time; the sentence of the engine only as plain text; with the score, and what passed waits behind a button');
     ok(await evaluate("!document.querySelector('.hl-group[data-group=\"findings.numbers\"]').open && [...document.querySelectorAll('.hl-facts > *')].length===1"), 'the measurements behind it are closed, and above the player there is one word about it');
     await click('.hl-findings [data-code=clipping] .hl-finding-text');
     ok(await wait("document.querySelector('.ms-slider').value==='20' && document.querySelector('.hl-pickbar strong')?.textContent.includes('28')"), 'a click shows these frames in the player');
@@ -202,6 +216,17 @@ const { ok } = suite;
     const callsBefore = await evaluate('hl.calls.length');
     await click('.hl-findings [data-code=clipping] [data-draft=fix]');
     ok(await wait("!document.querySelector('.hl-dialog')") && await evaluate(`(()=>{const v=document.querySelector('#promptInput').value;return v.includes(${q(library[0].ref)}) && v.includes('4 cm inside') && v.includes('Move the hand') && hl.calls.length===${callsBefore}})()`), 'the wish is a sentence in the message box, nothing was started');
+
+    // ---- a cover, and the theme changes while it is drawn ----------------------------------------------------------------------------
+    // Each theme has a picture of its own, on a tile of its own (motion-stage-poster.js): the corner tells which one it is.
+    ok(await evaluate(`(async()=>{
+      const { takePicture } = await import('/js/hyperlink-look.js'), root=document.documentElement, was=root.dataset.theme, item=${q(covered)};
+      const corner=async url=>{ const image=new Image(); image.src=url; await image.decode(); const c=document.createElement('canvas'); c.width=image.width; c.height=image.height; const p=c.getContext('2d'); p.drawImage(image,0,0); return p.getImageData(1,1,1,1).data[0]>128?'light':'dark'; };
+      hl.slow=300; root.dataset.theme='light'; const first=takePicture(item,${q(fx.sid)},new AbortController().signal);
+      root.dataset.theme='dark'; const early=await first; hl.slow=0;
+      const dark=await takePicture(item,${q(fx.sid)},new AbortController().signal); root.dataset.theme='light'; const light=await takePicture(item,${q(fx.sid)},new AbortController().signal);
+      const got=[await corner(early),await corner(dark),await corner(light)].join(); root.dataset.theme=was; window.coverTones=got; return got==='light,dark,light';
+    })()`), 'a cover keeps the theme for which it was asked: ' + await evaluate('window.coverTones'));
 
     // ---- without the motion component: an ordinary install ---------------------------------------------------------------------------
     await evaluate("hl.modules[0].available=false;hl.modules.find(m=>m.id==='asr').files=0;Object.assign(hl.modules[1],{bundled:true,nameEn:'Stage voice'})");

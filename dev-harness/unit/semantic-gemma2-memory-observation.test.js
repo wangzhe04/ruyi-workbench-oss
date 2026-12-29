@@ -81,6 +81,24 @@ test('send-time discovery keeps keyword fallback while warming and checks the so
   }),error=>error===denied);
   a.equal(f.calls.some(call=>call.role==='document'),false);
 });
+// 162 号文 删2 的前提:「撤权就停、失败退回关键词」两条规则,要在产品走的这条路上有测试,旧路才能删。
+function twoHits(score){const f=setup(),entries=[{id:'a',memoryVersion:'1',text:'needle one'},{id:'b',memoryVersion:'1',text:'needle two'}];
+  const recall=f.api.MemorySemanticRecall.create({fallback:()=>({entries,fillKeys:new Set()}),enabled:()=>true,budgetSafe:()=>true,
+    lexical:()=>entries.map(entry=>({entry,shared:1,score:1})),key:entry=>entry.id,text:entry=>entry.text,searchText:entry=>entry.text,score:score||f.api.score,prime:f.api.prime});
+  return{f,entries,recall};}
+test('on the present path a failing semantic layer leaves the keyword matches, for a search and at send time',async()=>{
+  const {entries,recall}=twoHits(async()=>{throw Error('semantic.owner_identity');});
+  const found=await recall.search(entries,'needle',5,{},context());
+  a.deepEqual([found.semantic.status,Array.from(found.entries,e=>e.id)],['unavailable',['a','b']]);
+  const sent=await recall.rank(entries,'needle',2,{},context());
+  a.deepEqual([sent.semantic.status,Array.from(sent.entries,e=>e.id)],['unavailable',['a','b']]);
+});
+test('on the present path a right that is withdrawn stops a search and a send; nothing comes back',async()=>{
+  const {entries,recall}=twoHits(),revoked=Error('source revoked');
+  for(const call of [check=>recall.search(entries,'needle',5,{},{scopeId:'scope',check}),check=>recall.rank(entries,'needle',2,{},{scopeId:'scope',check})]){
+    let asked=0;await a.rejects(call(async()=>{if(++asked===2)throw revoked;}),error=>error===revoked);
+  }
+});
 test('when the model cannot score, a search still returns every keyword match, past the newest 128 too',async()=>{
   // The model answers with a state (not installed, loading, too slow); nothing is thrown.
   for(const status of ['unavailable','loading','timeout','overloaded']){
@@ -93,7 +111,7 @@ test('when the model cannot score, a search still returns every keyword match, p
 test('without a model a named code still has to stand in the text, like with one',async()=>{
   const entries=['accepted light','accepted shipyard','accepted label: SHIP.'].map((text,i)=>({id:'d'+i,text,memoryVersion:'1'}));
   for(const status of ['unavailable','loading','timeout']){
-    const f=setup(),recall=f.api.MemorySemanticRecall.create({fallback:()=>({entries:[],fillKeys:new Set()}),enabled:()=>true,lexical:rows=>rows.map(entry=>({entry,shared:1,score:1})),key:entry=>entry.id,text:entry=>entry.text,searchText:entry=>entry.text,score:async(_query,texts)=>({status,scores:texts.map(()=>null)})});
+    const {f}=twoHits(),recall=f.api.MemorySemanticRecall.create({fallback:()=>({entries:[],fillKeys:new Set()}),enabled:()=>true,lexical:rows=>rows.map(entry=>({entry,shared:1,score:1})),key:entry=>entry.id,text:entry=>entry.text,searchText:entry=>entry.text,score:async(_query,texts)=>({status,scores:texts.map(()=>null)})});
     const found=await recall.search(entries,'keyword:SHIP',8,{},context());
     a.deepEqual([found.semantic.status,Array.from(found.matched,e=>e.id)],[status,['d2']]);
   }

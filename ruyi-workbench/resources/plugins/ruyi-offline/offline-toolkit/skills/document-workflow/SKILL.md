@@ -11,7 +11,7 @@ description: 读取、摘要、对比与转换已有的 Word、PDF、Markdown �
 
 - 先用 `file_read`：纯文本、Markdown、Word、Excel、PPT、PDF 都读得了。文件里有批注、修订、宏这类它不提取的内容时，它会拒绝并在 `found` 里写明是哪一种。
 - 它拒绝时，或要按段落、按页、按区域细读时，用桌面控制 MCP：.docx/.pptx 用 `read_document`（长文按 `offset`/`next_offset` 续读），PDF 用 `pdf_read_pages`（按页读，可先看 `outline` 再选页），.xlsx 用 `excel_read`。结果里的 `not_read`、`note`、`truncated` 要读：没读到的告诉用户。有修订的 Word 先问清以哪一版为准，不要把修订前后的字混在一起。老 .doc/.xls/.ppt 请用户先另存为新版格式。
-- 写 Word 用 `write_document`，写 PDF 用 `write_pdf`；两者都是创建或覆盖。`script_run` 会拦下手写 docx/pdf 的脚本。
+- 写 Word 用 `write_document`（只新建，同名文件已存在时会拒绝，请换文件名或先移走旧文件），写 PDF 用 `write_pdf`（创建或覆盖）。`script_run` 会拦下手写 docx/pdf 的脚本。
 - 工具清单里没直接看到上述桌面控制 MCP 工具时，先用 `tool_search` 找（自适应装载下它们可能要经 `tool_invoke_read` / `tool_invoke_edit` 调用）；搜也搜不到才停下来，说明缺少桌面控制组件，不要硬写解析或生成脚本。
 
 ## 工作流程
@@ -20,7 +20,7 @@ description: 读取、摘要、对比与转换已有的 Word、PDF、Markdown �
 2. 对文本型文件优先直接读取；扫描 PDF（`pdf_read_pages` 报告无文字层）或图片只有在普通提取失败后才识别：有工具 `scan_read`（组件「扫描件识字」；没直接看到就用 `tool_search` 搜它）就把这些文件一次交给它，文字里的 `[?]` 照样留着；没有才用桌面控制的 `ocr_image`，它认数字常会出错。两种都要标出可能误识别的位置。
 3. 改写前先保留标题层级、表格、编号、引用和专有名词；没有明确要求时不改变事实与立场。
 4. 多文档对比按“主题或章节 → 文件 A → 文件 B → 差异 → 影响”组织，不只做逐字差异。
-5. 输出到新文件，避免覆盖来源；必须覆盖时先说明目标并请求确认。
+5. 输出到新文件，避免覆盖来源；必须覆盖时先说明目标并请求确认，再换新文件名或先移走旧文件（`write_document` 不覆盖已有文件）。
 6. 交付前重新读取结果，检查文件存在、非空、标题完整、没有截断和乱码。
 
 ## 输出要求

@@ -2,7 +2,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // E2E (cmd8191 防线): 技能索引/角色定义把 Claude CLI 命令行顶过 cmd.exe 8191 字符上限 → 「命令行太长。」
 // 事故的回归测试。三层:
 //   (A) 单元(require server.js): spawnCmdLineLength 与 batchSafeSpawn 的真实构造【严格同构】;cmdLineBudgetFor
-//       的启动器分档;fenceSafeSlice / shrinkFencedSection / clampAppendWithSkills / appendTurnPolicies 的围栏安全;
+//       的启动器分档;fenceSafeSlice / appendTurnPolicies 的围栏安全;
 //       classifyClaudeSubagentFailure 把「命令行太长。」列为 definitive(不无谓重试)。
 //   (B) 集成(WCW_CLAUDE_CMDLINE_BUDGET 测试缝 + fake-claude argv 捕获): 对抗配置(长用户 append + 4 技能 +
 //       团队模式政策压力)下 —— 回合正常完成;整行(按 cmd 公式重建)≤ 预算;append 以用户 MARKER 开头、以
@@ -29,7 +29,7 @@ fs.rmSync(HOME, { recursive: true, force: true });
 fs.mkdirSync(CWD, { recursive: true });
 fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
   configSchema: 7, version: '1.0.0', permissionMode: 'bypass', engineMode: 'print',
-  claudeThinkingEffort: 'xhigh',
+  claudeThinkingEffort: 'xhigh', newLook: true,
   appendSystemPrompt: MARKER + ' ' + '用户自定义系统提示。'.repeat(80), // ~800 字用户 append,最高优先级
 }, null, 2));
 function writeSkill(id, descLen) {
@@ -42,10 +42,10 @@ for (let i = 0; i < 4; i++) writeSkill(`guard-skill-${i}`, 6); // 技能段合�
 // ---- http helpers ---------------------------------------------------------------------------------------
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function health(port) { return new Promise(res => { const r = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 800 }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { res(JSON.parse(b)); } catch { res(null); } }); }); r.on('error', () => res(null)); r.on('timeout', () => { r.destroy(); res(null); }); }); }
-function postJson(port, p, payload) {
+function postJson(port, p, payload, method = 'POST') {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(payload);
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, res => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, res => {
       let b = ''; res.on('data', c => (b += c)); res.on('end', () => { try { resolve({ status: res.statusCode, body: JSON.parse(b) }); } catch { resolve({ status: res.statusCode, body: null }); } });
     });
     req.on('error', reject); req.write(data); req.end();
@@ -124,15 +124,6 @@ function fenceBalance(text) {
     ok(srv.fenceSafeSlice(fenced, fenced.length + 10) === fenced, '(A3b) 房间足够 → 原文不动');
     const cutOutside = fenced.indexOf('\n\n头部');
     ok(srv.fenceSafeSlice(fenced, cutOutside) === fenced.slice(0, cutOutside), '(A3c) 栏外切点 → 普通截断');
-    // A4: shrinkFencedSection —— 栏内截断保闭合;外壳放不下 → 整体丢弃。
-    const sec = '声明头部\n<skill-index>\n- 技能甲：描述\n- 技能乙：描述\n- 技能丙：描述\n</skill-index>';
-    const shrunk = srv.shrinkFencedSection(sec, sec.length - 10);
-    ok(shrunk.length <= sec.length - 10 + 20 && shrunk.endsWith('</skill-index>') && shrunk.includes('已截断'), '(A4a) 段内收缩保闭合围栏 + 截断标记');
-    ok(srv.shrinkFencedSection(sec, 30) === '', '(A4b) 外壳放不下 → 整体丢弃');
-    // A5: clampAppendWithSkills —— 极限压缩下用户 append 在前、围栏不悬空。
-    const skillSec = '头部\n<skill-index>\n' + Array.from({ length: 20 }, (_, i) => `- 技能${i}：${'描述'.repeat(40)}`).join('\n') + '\n</skill-index>';
-    const clamped = srv.clampAppendWithSkills('USER_' + '用户'.repeat(100), skillSec, 1200);
-    ok(clamped.length <= 1200 && clamped.startsWith('USER_') && fenceBalance(clamped).length === 0, '(A5) clampAppendWithSkills 钳 1200:用户段优先 + 围栏配对 (' + clamped.length + ')');
     // A6: appendTurnPolicies —— 政策段恒完整在末尾;prior 被裁时不留悬空围栏、总长不超。
     const pol = srv.appendTurnPolicies('U'.repeat(100) + '\n\n头\n<workbench-memory>\n' + 'M'.repeat(500) + '\n</workbench-memory>', { locale: 'zh-CN' }, false, 1200);
     ok(pol.endsWith('</response-language-policy>') && fenceBalance(pol).length === 0, '(A6a) 政策段收尾 + 围栏配对 (len ' + pol.length + ')');
@@ -185,11 +176,14 @@ function fenceBalance(text) {
     wbB = B.wb;
     ok(!!B.h, '(C0) 无缝工作台 listening :' + PORT_B);
     const sessB = (await postJson(PORT_B, '/api/sessions', { cwd: CWD })).body.session;
+    const picked = await postJson(PORT_B, '/api/sessions/' + sessB.id, { threadEffort: 'minimal' }, 'PATCH');
+    ok(picked.status === 200 && picked.body?.session?.threadEffort === 'minimal', '(C0a) 对话记住选定的思考强度');
     await postJson(PORT_B, '/api/session/skills', { sessionId: sessB.id, skills: ['guard-skill-0', 'guard-skill-1', 'guard-skill-2', 'guard-skill-3'] });
     const evtsC = await postStream(PORT_B, { sessionId: sessB.id, message: 'hello guard', cwd: CWD });
     let argvC = [];
     for (let i = 0; i < 20 && !fs.existsSync(ARGV_CAP); i++) await sleep(100);
     try { argvC = JSON.parse(fs.readFileSync(ARGV_CAP, 'utf8')); } catch { /* left empty */ }
+    ok(argvC.includes('--effort') && argvC[argvC.indexOf('--effort') + 1] === 'low', '(C0b) CLI 用对话所选强度最接近的一档');
     const aiC = argvC.indexOf('--append-system-prompt');
     const appendC = aiC >= 0 ? String(argvC[aiC + 1] || '') : '';
     let stdinC = ''; for (let i = 0; i < 20 && !fs.existsSync(STDIN_CAP); i++) await sleep(100);

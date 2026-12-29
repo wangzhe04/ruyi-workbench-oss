@@ -589,7 +589,7 @@ const RuyiMotionModule=core=>{
     const large=tracked && ['motion_keyframe','motion_scene','motion_follow','motion_asset_import'].includes(tool.name);
     if (large) parameters=JSON.parse(JSON.stringify(parameters,(k,v)=>k==='description' && typeof v==='string' && v.length>150 ? v.slice(0,147)+'…' : v));
     return {description:description+(large?' Full schema via kimodo_info schemaTool.':''),parameters,
-      extra:tracked && row.brief?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged.'}}:{},
+      extra:tracked && row.brief?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged. Add rlinkWork.'}}:{},
       more:tool.name==='kimodo_generate'?' First use hyperlink action=brief. Check constraints, reuse and budget. Call only its next step.'+
         (list.some(x=>x?.name==='motion_keyframe')?' Only pins returned by motion_keyframe go here directly.':''):''};
   }
@@ -626,7 +626,7 @@ const RuyiMotionModule=core=>{
         brief:{...RuyiMotionBrief.capabilities,...planning(about)},...imports(about),
         suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
         sync:help.sync,selectionTransfer:help.selectionTransfer,
-        catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision and catalog {category,tags,favorite}. No track changes.',
+        catalog:'Filter library by query: the name the user says ("wave 2" is one work), category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision (0 without one) and catalog {category,tags,favorite} or {name,change}. No track changes.',
         localAssets:help.localAssets, profiles, exactFrames:help.exactFrames, alignment:help.alignment, plans:help.plans,
         patch:{bodyPart:[...bodyParts],strength:[.01,1],qualityLimits},
         motion: { waitSeconds: [0,300], resume: 'kimodo_status', cancel: 'kimodo_cancel', delivery: 'UE packages are not imports. Explicitly grant an editor project, inspect and import, then verify editor_asset_reload.' } };
@@ -756,7 +756,7 @@ const RuyiMotionModule=core=>{
 
   const motion={
     id:'motion',component:'kimodo',kind:'mcp',name:'Motion Engine',noun:'engine',panel:'motion',halves:['tasks','files'],graded:true,rowsAsStored:true,batches:true,
-    tools,suffixes:['/masters'],
+    tools,suffixes:['/masters'],startFlag:'canStartMotion',
     roles:[{role:'master',type:'motion.clip'},{role:'preview',type:'video'},{role:'preview',type:'image'},{role:'proxy',type:'motion.proxy'},
       {role:'view',type:'motion.view'},{role:'export',type:'glb'},{role:'export',type:'unreal.bundle'},{role:'export',type:'blender'},{role:'metadata',type:'motion.audition'},{role:'metadata',type:'editor.report'}],
     types:{'motion.clip':'model','motion.scene':'data','sound.report':'data','motion.view':'data',glb:'model','motion.proxy':'data','motion.audition':'data','motion.sampled':'model','motion.analysis':'data','unreal.bundle':'model',blender:'model','editor.report':'data'},
@@ -765,7 +765,7 @@ const RuyiMotionModule=core=>{
     studio,adopts,jobId:id=>typeof id==='string' && idPattern.test(id),
     keyOf:(tool,properties)=>tool?.key && properties?.idempotencyKey && properties.expectedSources?tool.key:'',
     path:safePath,isMain,partial,artifact,receipt,byFiles:true,proof,unclear,stands,doubted,broken,manifest:library.manifest,finish,
-    failed(row,result) { if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality); },
+    failed(row,result) { if (row.state==='failed') { if (result.quality) row.quality=qualityView(result.quality); const cause=RuyiMotionCauses.read(result); if (cause) row.cause=cause; } },
     verdict,outcome,unrepeated,stage,queue,localState,localStatus,disowns,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,

@@ -1,19 +1,11 @@
-// The message box of the steward's column (155, 3.2): words of the person to the thread it shows. They go the same way as
-// those of the workbench (thread-say.js), and the draft is the same one: what was begun here goes on there, with its files.
-//
-//   id()      the thread in the column, asked anew every time        title()  its name, for a message about it later
-//   note()    a line for the person        fail(error)  the line for what went wrong
-//   after()   the thread is read again once something was said
-//
-// The column can go to another thread at any moment. So a sentence, its files and a file dialog keep the thread they were
-// begun for: after a wait nothing here asks which thread is on the screen, except to decide whether a line may be shown.
-//
-// The workbench hands in its own drafts and its own attachment tray (app.js, `connect`). Until then the words are kept here.
+// The column shares the thread's draft, pin and tray. Only the workbench has a shelf.
+// A send or file dialog keeps its original thread even if the column moves during a wait.
 import { t } from './i18n.js';
 import { autoGrow, el, growTyped, toast } from './util.js';
 import { icon } from './icons.js';
 import { apiErrText } from './net.js';
 import { sayToThread } from './thread-say.js';
+import { workLine } from './look-work-line.js';
 
 const SAID = Object.freeze({
   answer: 'stewardShell.drawer.relayAnswered',
@@ -23,8 +15,8 @@ const SAID = Object.freeze({
 
 export function createThreadComposer({ byId, id, title = () => '', note, fail, after }) {
   const own = new Map();
-  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, sending: () => {}, seen: () => {}, begun: () => 0, gone: (sid, text) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
-  let tray = null, prepare = async () => {}, filesGone = () => {}, explain = apiErrText;
+  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, sending: () => {}, seen: () => {}, begun: () => 0, gone: (sid, { text }) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
+  let line, tray = null, prepare = async () => {}, filesGone = () => {}, explain = apiErrText;
   let shown = '', touched = false, rested = false, lastKey = 0, askBegun = 0, picking = '';   // what the box was last filled with, whether a key was pressed since and when; the thread a file dialog is open for
   const sending = new Set();           // threads with a sentence on its way
   const box = () => byId('stewardDrawerInput');
@@ -37,6 +29,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
   function show(sid) {
     touched = false;
     fill(sid ? drafts.draftOf(sid) : '');
+    line?.paint();
     tray?.render();
   }
   // The column goes to another thread. Typed words are in the draft already; only what was put into the box without a key is not.
@@ -52,12 +45,13 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
 
   // True when the words have arrived. Refused words stay where they are. `typed` is false for the words of a button; `begun` is
   // when the sentence was begun (thread-say.js), here for the words of the answer box.
-  async function say(text, { files = [], sid = id(), name = title(), typed = true, begun = askBegun } = {}) {
+  async function say(text, { files = [], work, sid = id(), name = title(), typed = true, begun = askBegun } = {}) {
     const message = String(text || '').trim(), here = () => sid === id();
     if (!sid || !message && !files.length) return false;
     try {
-      const said = await sayToThread({ sessionId: sid, message, attachments: files, whenIdle: 'run', ...(typed ? { begun } : {}) });
-      if (here()) note(t(SAID[said.channel] || SAID.turn));
+      const said = await sayToThread({ sessionId: sid, message, workRef: work, attachments: files, whenIdle: 'run', ...(typed ? { begun } : {}) });
+      if (said.queued) drafts.queued?.(sid, said.queueId, { attachments: files, work });
+      if (here()) note(said.said ?? t(SAID[said.channel] || SAID.turn));
       return true;
     } catch (error) {
       if (here()) fail(error); else toast(t(typed ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title: name, reason: explain(error) }), 'err');
@@ -70,16 +64,16 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     if (tray?.uploading(sid)) { note(t('toast.uploadInProgress')); return; }
     keep(sid, box().value);
     const begun = drafts.begun(sid);
-    drafts.sending(sid, text);
+    const draft = drafts.capture?.(sid, box().value, files, line || null) || { text, attachments: files };
+    drafts.sending(sid, draft);
     sending.add(sid);
     let sent = false;
     try {
       await prepare(files, sid, { isCurrent: () => sid === id() });
-      sent = await say(text, { files, sid, name, begun });
+      sent = await say(text, { files, work: draft.work, sid, name, begun });
     } catch (error) { if (sid === id()) fail(error); else toast(t('chat.notSentElsewhere', { title: name, reason: explain(error) }), 'err'); } finally { sending.delete(sid); }
-    if (!sent) return;
-    drafts.gone(sid, text);   // words written meanwhile are a new draft
-    filesGone(sid, files);
+    if (!sent) return drafts.release?.(sid, draft, true);
+    drafts.gone(sid, draft, filesGone);
     if (sid !== id()) return;
     fill(drafts.draftOf(sid));
     await after();
@@ -92,6 +86,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     for (const field of [input, byId('stewardDrawerAskInput')]) for (const name of ['focus', 'input']) field?.addEventListener(name, () => { lastKey = Date.now(); });
     for (const name of ['input', 'keydown', 'pointerdown', 'blur']) input.addEventListener(name, () => { rested = false; });
     byId('stewardDrawerAskInput')?.addEventListener('input', event => { askBegun = event.target.value.trim() ? askBegun || Date.now() : 0; });
+    input.addEventListener('beforeinput', () => drafts.beforeInput?.(id(),input));
     input.addEventListener('input', () => { growTyped(input); touched = true; shown = input.value; keep(id(), input.value, true); });
     input.addEventListener('blur', () => { drafts.save?.(); });
     const pick = el('input'), button = el('button', 'steward-drawer-btn'), files = el('div', 'attachment-tray steward-attach-tray');
@@ -106,6 +101,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     button.onclick = () => { picking = id(); pick.click(); };
     files.id = 'stewardDrawerAttachTray';
     row.parentNode.insertBefore(files, row);
+    if (drafts.resolve) line = workLine(input,id,drafts,row);
     row.prepend(button);
     row.append(pick);
   }
@@ -118,6 +114,8 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
       drafts = shared;
       // Written elsewhere for the thread in this box: words that came back, a wish of the HyperLink window.
       shared.onChange(sid => { if (!writing && sid === id()) fill(drafts.draftOf(sid)); });
+      const row = byId('stewardDrawerAttachTray')?.nextElementSibling;
+      if (!line && shared.resolve && row) line = workLine(box(),id,drafts,row);
     }
     if (trayAt) tray = trayAt({ host: () => byId('stewardDrawerAttachTray'), id });
     filesGone = gone || filesGone; prepare = prepareImages || prepare; explain = errText || explain;

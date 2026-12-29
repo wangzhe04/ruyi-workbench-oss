@@ -49,6 +49,7 @@ function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcrip
   const overrides = [
     sessionPermissionModeOverrides.has(id) ? [sessionPermissionModeOverrides.get(id)] : null,
     sessionDesktopToolsOverrides.has(id) ? [sessionDesktopToolsOverrides.get(id)] : null,
+    withLiveChoices({ id }), sessionTitleOverrides.get(id),
   ];
   const parts = [stamp, overrides, turnSettlers.has(id), liveParts, sinceRaw == null ? null : String(sinceRaw)];
   if (deltaKey) parts.push(['delta', deltaKey]);
@@ -128,8 +129,9 @@ function sessionEnvelopeLiveParts(id) {
     : null;
   // 收下了、还没写进线程的话(回合在排队、在压缩):只在内存里,页面靠它分得清「在等的是我这句」还是别人的。
   const waiting = turnSettlers.get(id), accepted = waiting?.userWords?.length
-    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')) })) } : null;
-  return { live, liveTail, liveTurn, relay, accepted, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
+    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), work: said.meta?.workRef, files: (said.attachments || []).map(file => String(file?.name || '')),
+      ...(said.attachments?.length ? { fileIds: said.attachments.map(file => String(file?.id || '')) } : {}) })) } : null;
+  return { live, liveTail, liveTurn, relay, accepted, sendId: waiting?.sendId, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
 }
 
 // 线程的回合号还停在那一回合开始之前 = 话还没写进去。写进去了就不再带。
@@ -158,7 +160,55 @@ async function importedSessionCwdAllowed(cwd, config) {
   return false;
 }
 
+const composerDraftChains = new Map();
+const composerDraftStore = DurableJsonStore.create({
+  id: 'composer-drafts', file: () => path.join(dataRoot(), 'composer-drafts.json'), schemaVersion: 1, strictRead: true,
+  defaultValue: () => ({ schema: 1, entries: {} }),
+  sanitize: ({ entries }) => {
+    const rows = Object.entries(entries || {}).filter(([id, row]) => (id === '@box' || safeSessionId(id) !== null)
+      && Number.isSafeInteger(row?.at) && typeof row.text === 'string' && row.text.length <= 100000);
+    rows.sort((a, b) => a[1].at - b[1].at);
+    return { schema: 1, entries: Object.fromEntries(rows.slice(-81).map(([id, { at, text, work }]) => [id, { at, text, work: threadWork(work) }])) };
+  },
+});
+async function composerDrafts({ changes, root }) {
+  const place = crypto.createHash('sha256').update(dataRoot()).digest('hex');
+  return runKeyedChain(composerDraftChains, place, async () => {
+    let entries;
+    try { ({ entries } = await composerDraftStore.read()); }
+    catch (error) {
+      // 这一时读不到(别的程序正占着它)不是「空的」:拿空表加上这一批改动写回去,会把别的线程的草稿和清空记录一起冲掉。
+      // 只有确实坏了的文件才留一份底、从空表重来;其余原样报错,这次一个字都不写。
+      if (!(error instanceof SyntaxError || String(error?.code || '').startsWith('EDURABLE_'))) throw error;
+      await keepDamagedCopy(composerDraftStore.filePath());
+      entries = {};
+    }
+    if (!changes) return { ok: true, root: place, entries };
+    if (root !== place) return { ok: false };
+    const next = Object.assign(Object.create(null), entries);
+    for (const [id, row] of Object.entries(changes)) {
+      if (Number.isSafeInteger(row?.at) && row.at >= (entries[id]?.at || 0) && typeof row.text === 'string' && row.text.length <= 100000) next[id] = row;
+    }
+    try { await composerDraftStore.write({ schema: 1, entries: next }); }
+    catch (error) { composerDraftStore.invalidate(); throw error; }
+    return { ok: true };
+  });
+}
+
+// Taking a thread's own level away (the ② below). Judged when it is done, on the thread and the default as they are then: 02 calls it while it holds the thread, and nothing comes between this and the change.
+function followNeedsYes(body) {
+  if (!body || !Object.hasOwn(body, 'permissionMode') || String(body.permissionMode ?? '')) return undefined;   // the same reading as in the route and in 02
+  return thread => {
+    const goes = settingsPermissionMode() || 'default';
+    if (!PERMISSION_MODES_REQUIRING_CONFIRM.includes(goes) || !permissionModeStricter(resolvePermissionMode({ session: thread, config: goes }), goes) || body.confirm === true && [undefined, goes].includes(body.follows)) return;
+    throw Object.assign(new Error(`following the default means '${goes}' now, which asks less than this thread does; it requires an explicit confirm:true`), { code: 'permission.confirm_required', permissionMode: goes });
+  };
+}
 async function handleSessionApiRoutes(req, res, pathname) {
+  if (req.method === 'POST' && pathname === '/api/composer-drafts') {
+    const result = await composerDrafts(await readJsonBody(req));
+    return send(res, result.ok ? json(result) : apiFailure('api.request_failed', {}, 'Data folder changed', 409));
+  }
   if (req.method === 'GET' && pathname === '/api/sessions') {
     // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
     return send(res, json({ ok: true, sessions: await PrivacyGateway.displayLabels(await listSessions()) }));
@@ -216,6 +266,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
     });
   }
   if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/session/second-folder') return ThreadHooks.secondFolder(req, res);
+  if (req.method === 'POST' && pathname === '/api/session/seen') return ThreadHooks.seen(req, res);
   if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const body=await readJsonBody(req);
@@ -320,21 +371,25 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
+      // 抽屉保留的正文只在盘面、覆盖项和收尾状态都没变时可复用。隐私显示不能复用。
+      const transcriptTag = stamp => stamp && !displayPrivate ? sessionEnvelopeEtag(id, stamp, null, null, null, true) : null;
       // perf(前端长会话):?view=live —— 经典壳看「别处起的回合」时每条 thread.live 推送(约 1 次/秒)来一发,只读信封上的在跑部分
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      if (sinceRaw == null && askedView === 'live') {
-        const liveParts = sessionEnvelopeLiveParts(id);
-        const head = liveParts.live ? await readSessionHeadResilient(id) : null;
-        if (head && typeof head === 'object') {
+      const known = askedView === 'transcript' && !deltaKey && !displayPrivate && deltaQuery?.get('transcriptStamp');
+      if (sinceRaw == null && (askedView === 'live' || known)) {
+        const head = sessionEnvelopeLiveParts(id).live ? await readSessionHeadResilient(id) : null;
+        const matches = !known || head && known === transcriptTag(await sessionEnvelopeStamp(id));
+        const liveParts = sessionEnvelopeLiveParts(id); // The turn can finish during either read.
+        if (liveParts.live && matches && head && typeof head === 'object') {
           MemorySemanticHooks.opened?.(head);
           const { liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
           const turnSeq = Math.max(0, Number(head.turnSeq) || 0);
           const count = (n, list) => (Number.isInteger(n) ? n : (Array.isArray(list) ? list.length : 0));
           const historyLength = count(head.providerHistoryCount, head.providerHistory);
           return displayReply({
-            ok: true, view: 'live', execution, executionObservation,
+            ok: true, view: 'live', execution, executionObservation, sendId: liveParts.sendId,
             session: { id, updatedAt: String(head.updatedAt || ''), turnSeq, messageCount: count(head.messageCount, head.messages), providerHistoryCount: historyLength },
             resumable: { dangling: false, kind: null, turnSeq, historyLength, live: true },
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
@@ -347,7 +402,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         let session = await readSessionRouteHead(id);
         if (session && !inferSessionEngineRoute(session)) session = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
         if (!session) return send(res, apiSessionNotFound());
-        applySessionPermissionModeOverride(session);
+        applySessionPermissionModeOverride(withLiveChoices(session));
         const engineRoute = inferSessionEngineRoute(session);
         return displayReply({ ok: true, view: 'head', session: { ...sessionMeta(session), ...(engineRoute ? { engineRoute } : {}) }, displayTitle: sessionDisplayTitle(session) }, { 'cache-control': 'no-store' });
       }
@@ -355,15 +410,15 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
       const preLive = sessionEnvelopeLiveParts(id);
       const envelopeStamp = await sessionEnvelopeStamp(id);
-      if (envelopeStamp && !displayPrivate) {
-        const preEtag = sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
-        if (pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
-      }
+      const transcriptStamp = transcriptView && preLive.live && transcriptTag(envelopeStamp);
+      const preEtag = envelopeStamp && !displayPrivate && sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
+      if (preEtag && pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
       const notFound = () => send(res, id === STEWARD_SESSION_ID ? json({ ok: true, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id), session: { id: STEWARD_SESSION_ID, messages: [] }, resumable: null, displayTitle: '', created: false }) : apiSessionNotFound()); // 管家会话懒创建:首个管家回合落盘前回空历史(created:false),不再每次加载页面都在控制台留一条 404;别的会话照旧 404
       // perf(增量取):带 fromIndex/prefixStamp 的请求先用「不读 provider 正文」的装载视图(02 SESSION_LOAD_OMIT_PROVIDER:
       // 前提拿不准它自己就是一次完整装载)。前缀戳对不上 = 要回全量,全量体里有 providerHistory,于是换一份完整装载再往下走。
       let session = await loadSession(id, 0, 0, deltaKey || transcriptView ? SESSION_LOAD_OMIT_PROVIDER : null);
       if (!session) return notFound();
+      withLiveChoices(session);   // the model and the steward's switch, changed while a turn runs: the file has them when it is over
       let delta = null;
       if (deltaKey) {
         const omitted = sessionOmittedProviderHistory(session);
@@ -371,6 +426,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         if (!delta && omitted && !transcriptView) {
           session = await loadSession(id);
           if (!session) return notFound();
+          withLiveChoices(session);
         }
       }
       MemorySemanticHooks.opened?.(session); DocumentReadingHooks.opened?.(session);
@@ -381,8 +437,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const liveParts = sessionEnvelopeLiveParts(id);
       const { live, liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
       // 200 体的标签:盘上戳是装载前取的(见上),内存活态是这一刻取的;没有戳(读不到头/正文)就不发 ETag,照旧无条件全量。
-      const envelopeHeaders = displayPrivate ? { 'cache-control': 'no-store' }
-        : envelopeStamp ? { etag: sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView), 'cache-control': 'no-store' } : {};
+      // A choice can change while the transcript loads. Never label the old answer with the new choice.
+      const envelopeHeaders = { 'cache-control': 'no-store' };
+      if (preEtag && preEtag === sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView)) envelopeHeaders.etag = preEtag;
       // 117l-A1-fix2(§11.9;B1 实现抽屉时发现,主会话核对源码):抽屉 steward-drawer.js 的
       // isLive() 第一判据是 `resumable && resumable.live === true`,而这个活回合分支修前没有
       // `live` 键,那条判据从没走通过,一直静默回落到「事项行五态 === 'running'」——挂在
@@ -421,7 +478,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         if (delta) {
           const { providerHistory: _providerHistory, ...sessionHead } = session;
           return displayReply({
-            ok: true, execution, executionObservation, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
+            ok: true, execution, executionObservation, sendId: liveParts.sendId, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
             messagesFrom: delta.from, messageCount: delta.count, messagesStamp: delta.stamp,
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive),
           }, envelopeHeaders);
@@ -430,8 +487,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      return displayReply({ ok: true, execution, executionObservation, session: displaySession,
-        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
+      return displayReply({ ok: true, execution, executionObservation, sendId: liveParts.sendId, session: displaySession,
+        ...(live && transcriptStamp ? { transcriptStamp } : {}),
+        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages, sessionOmittedProviderHistory(session)?.body) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
@@ -443,13 +501,18 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('steward.forbidden', {}, 'the steward session cannot be patched through /api/sessions', 403));
       }
       if (!safeSessionId(id)) return send(res, apiSessionNotFound());
+      if (body && Object.hasOwn(body, 'threadEffort')) {
+        if (!validThreadEffort(body.threadEffort)) return send(res, apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400));
+        if (!(await readConfig()).newLook) return send(res, apiFailure('session.effort_unavailable', {}, 'Thread effort requires the new look', 409));
+      }
       // 116-2a(27 号文 §3.3/§8.6「每条线程一个权限 chip、点开即换、立即生效」):线程级权限就地快切。
       // 与 engineRoute 同端点、同风格(它是会话级字段的既有先例)。两道门:
       //   ① 白名单 —— 非 PERMISSION_MODES 的值 400,绝不悄悄回落(用户按了一个档,系统却按另一个档跑,
       //      是第 78 波注释里点名的那类事故);null/'' 是【合法】的,意思是「清除会话级设置,回落全局」。
       //   ② 二次确认 —— 切到全自动必须显式 confirm:true,否则 409。这是 §8.6 那条弹窗要求的服务端一半:
       //      服务端不能只信 UI 弹过窗,任何调用方(脚本/117 壳/未来的管家 UI)都得过这道门。
-      //      收紧与清除不需要确认。
+      //      收紧不需要确认。清除也是换档(3.5):全局此刻是这两档之一、又比这条线程宽,就同样要 confirm;界面另带 follows(它给人看的是哪一档),
+      //      对不上就不算点过头 —— 别的窗口刚把全局改宽,停在旧画面上的人并没有同意它。
       if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
         const requested = body.permissionMode == null ? '' : String(body.permissionMode);
         if (requested !== '' && !PERMISSION_MODES.includes(requested)) {
@@ -460,6 +523,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           return send(res, apiFailure('permission.confirm_required', { permissionMode: requested },
             'switching a thread to full-auto requires an explicit confirm:true (it can change files and run commands while you are away)', 409));
         }
+        if (!requested) await readConfig();   // followNeedsYes asks what the process has at hand
       }
       // 117z-E2b 提交②(27 号文 §11.21.7 债 ②):给线程开桌面工具是与「切全自动」同一道门的另一种口径 ——
       // 修前只有 permissionMode 要 confirm:true,`desktopTools:true` 直接过。严格只看 === true:false / null /
@@ -469,8 +533,14 @@ async function handleSessionApiRoutes(req, res, pathname) {
           'giving a thread desktop tools requires an explicit confirm:true (it can see your screen and press keys while you are away)', 409));
       }
       const movedFrom = body && typeof body.cwd === 'string' ? String((await readSessionHeadResilient(id).catch(() => null))?.cwd || '') : '';
-      const session = await updateSessionMeta(id, body, { external: true });
+      const session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }).catch(error => { if (error?.code !== 'permission.confirm_required') throw error; return error; });
+      if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
+      let effortDefaultSaved;
+      if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
+        if (choicesAt(session) !== lastEffortAt || current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
+        current.lastThreadEffort = body.threadEffort;
+      }).catch(() => { effortDefaultSaved = false; });   // The thread itself has already been saved.
       const patchedConfig = await readConfig();
       // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
       if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
@@ -494,7 +564,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 权限 chip 要的两个字段(会话级 permissionMode / 派生 effectivePermissionMode)的唯一读形。
       // 换了文件夹,而旧文件夹那本 HyperLink 的账里有东西:带上旧文件夹,界面据此说「之前的作品留在那边」。
       const worksStayedIn = movedFrom && typeof StewardHooks.worksStayedIn === 'function' ? await StewardHooks.worksStayedIn(movedFrom, session.cwd) : '';
-      return send(res, json({ ok: true, session, sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
+      return send(res, json({ ok: true, session, effortDefaultSaved, ...(choicesAt(session) ? { choicesAt: choicesAt(session) } : {}), sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
     }
     if (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE')) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,
@@ -681,6 +751,7 @@ async function buildMissionCard(head, runs, opts = {}) {
     // 持久化来源(与 lastSay / displayTitle 同一条纪律)。缺了它们,两份五态抄写件只能把 turnSeq
     // 硬编码成 0,于是「跑过回合但头上没有 mission 账本」的管家线程永远落不进 done/stopped。
     turnSeq: Math.max(0, Number(head.turnSeq) || 0),
+    ...(Number.isSafeInteger(head.seenTurnSeq) ? { seenTurnSeq: head.seenTurnSeq } : {}),   // 3.5: absent = seen (02 sessionStampSeenRound)
     lastTurn: head.stewardLastTurn && typeof head.stewardLastTurn === 'object'
       ? { seq: Math.max(0, Number(head.stewardLastTurn.seq) || 0), ok: head.stewardLastTurn.ok !== false, aborted: head.stewardLastTurn.aborted === true }
       : null,
@@ -1537,8 +1608,8 @@ async function decideIntervention(command = {}) {
     }
   }
 
-  const current = (await readInterventions(missionId).catch(() => []))
-    .find(iv => iv && String(iv.id) === interventionId);
+  const rows = await readInterventions(missionId, { strict: true }).catch(() => null); if (!rows) return interventionCommandFailure('persist_failed', 503, {}, 'the record of this request cannot be read right now; nothing was applied, try again');   // 不是「已经不在等了」:页面留着卡片
+  const current = rows.find(iv => iv && String(iv.id) === interventionId);
   if (!current || String(current.sessionId || missionId) !== missionId) {
     return interventionCommandFailure('not_found', 404, {}, 'mission or intervention not found');
   }
@@ -1632,7 +1703,7 @@ async function decideIntervention(command = {}) {
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);
-      if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'plan consumer is not live' };
+      if (!runtimeEntry || runtimeEntry.sessionId !== missionId || runtimeEntry.clearing && action === 'approve') return { ok: false, reason: 'delivery_unavailable', message: 'plan consumer is not live' };
       return { ok: true };
     }
     if (type === 'replan') {
@@ -1721,7 +1792,7 @@ async function decideIntervention(command = {}) {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       runtimeEntry.resolve({
-        decision: action,
+        decision: action, ...(source === 'timeout_plan' ? { expired: true } : {}),
         note: payload.feedback != null ? String(payload.feedback).slice(0, 2000) : '',
       }, { skipInterventionSettle: true });
       return { ok: true, delivered: true };
@@ -1880,14 +1951,16 @@ function pendingInterventionRefs(index, onlySession) {
 }
 // 一条待决的对外形状(字段与次序与修前逐字相同);实时字段每次现算。
 function pendingInterventionItem(slice, iv) {
-  const sessionId = slice.sessionId;
+  const sessionId = slice.sessionId, permission = iv.type === 'permission' ? pendingPermissions.get(String(iv.id)) : null;
   return {
     id: iv.id, type: iv.type || '', sessionId, missionId: slice.missionId || sessionId,
     requestedAt: iv.requestedAt || '', interventionVersion: Math.max(0, Number(iv.interventionVersion) || 0),
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
-    displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(pendingPermissions.get(String(iv.id))?.job ? { job: pendingPermissions.get(String(iv.id)).job } : {}) } : {}),
+    displayTarget: iv.type === 'permission' ? permission?.displayTarget || permissionDisplayTarget(iv.toolName, iv.input) : undefined,
+    fileImpact: permission?.fileImpact,
+    ...(permission?.canPersist === false ? { canPersist: false } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(permission?.ownFolder === true ? { ownFolder: true } : {}), ...(permission?.carriesData === true ? { carriesData: true } : {}), ...(permission?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(permission?.job ? { job: permission.job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     ...(iv.choose ? { choose: String(iv.choose), modelState: String(iv.modelState || ''), source: String(iv.source || '') } : {}),   // no question: a model is to be chosen (13bw)
@@ -1897,7 +1970,7 @@ function pendingInterventionItem(slice, iv) {
     replanSummary: iv.type === 'replan' ? String(iv.summary || '') : '',
     replanTriggerType: iv.type === 'replan' ? String(iv.triggerType || '') : '',
     replanNodeId: iv.type === 'replan' ? String(iv.nodeId || '') : '',
-    deliverable: iv.type === 'permission' ? pendingPermissions.has(String(iv.id))
+    deliverable: iv.type === 'permission' ? Boolean(permission)
       : iv.type === 'question' ? pendingQuestions.has(String(iv.id))
         : iv.type === 'plan' ? pendingPlans.has(String(iv.id))
           : iv.type === 'pool' ? activeAgentRuns.has(String(iv.runId || ''))
@@ -1905,8 +1978,7 @@ function pendingInterventionItem(slice, iv) {
     live: activeChildren.has(sessionId), // 决策可送达性提示:活回合在,决策才能立刻被消费
     // 135(工作台「等你处理」队列的倒计时):内存登记簿里的截止时刻(ms)。权限的超时即自动拒绝、
     // 存档暂停会把它延长,提问靠心跳续期 —— 都只有这张登记簿知道真值,前端不自己猜。取不到为 0。
-    deadlineAt: Math.max(0, Number((iv.type === 'permission' ? pendingPermissions.get(String(iv.id))
-      : iv.type === 'question' ? pendingQuestions.get(String(iv.id)) : null)?.deadlineAt) || 0),
+    deadlineAt: Math.max(0, Number((iv.type === 'question' ? pendingQuestions.get(String(iv.id)) : permission)?.deadlineAt) || 0),
   };
 }
 
@@ -2232,8 +2304,13 @@ async function agentRunActionCommand(input) {
     // status!=='proposed' 的"无效重复不计干预"模式一致)。
     const wasPaused = live.paused === true;
     live.paused = true; live.run.pauseRequestedAt = nowIso();
-    if (!wasPaused) bumpRunIntervention(live.run, 'pause'); // 29c(状态迁移才计)
-    appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } }); // 25.3
+    if (!wasPaused) {
+      bumpRunIntervention(live.run, 'pause');
+      live.onPaused = () => {
+        appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } });
+        live.onEvent?.({ type: 'agent_workflow', state: 'run_paused', id: runId, reason: 'user' });
+      };
+    }
     await saveAgentRun(live.run);
     return { status: 200, body: { ok: true, state: 'pausing' } };
   }
@@ -2243,7 +2320,11 @@ async function agentRunActionCommand(input) {
       // time it observes paused=false the clock is already fresh -> no false idle-abort right after a long pause.
       const wasPaused = live.paused === true; // 对抗轮 P3(#8): 仅 paused→running 计一次(对运行中 run resume 是 no-op,不计)
       live.paused = false; live.lastActivityAt = Date.now(); const waiters = live.resumeWaiters.splice(0); for (const wake of waiters) wake();
-      if (wasPaused) bumpRunIntervention(live.run, 'resume'); // 29c
+      if (wasPaused) {
+        bumpRunIntervention(live.run, 'resume');
+        delete live.onPaused;
+        if (waiters.length) try { live.onEvent?.({ type: 'agent_workflow', state: 'run_resumed', id: runId }); } catch { /* stream gone */ }
+      }
       appendAgentRunEvent(live.run, { type: 'run_resume_requested', data: { mode: 'warm' } }); // 25.3
       saveAgentRun(live.run).catch(() => {}); // 对抗轮修: 追写快照,让 eventSeq 尽快落盘(缩小崩溃重号窗口)
       return { status: 200, body: { ok: true, state: 'running' } };

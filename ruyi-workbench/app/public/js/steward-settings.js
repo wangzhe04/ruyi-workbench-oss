@@ -4,6 +4,7 @@ import { bindModelSelect, fillProviderSelect } from './model-catalog.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { appendSettingsReceipt } from './steward-settings-receipt.js';
 
+import { threadShownTitle } from './thread-facts.js';
 import { toast, toastKeptCopies } from './util.js';
 import {
   STEWARD_PERMISSION_MODES,
@@ -11,6 +12,7 @@ import {
   permissionConfirmSpec,
   permissionLabelKey,
   permissionHintKey,
+  judgesItself, resolveEngineRoute,
   stewardEscapeStack,
   // 117n-M1：工具人话表与 DOM 基础件三兄弟（doc/byId/el）＋ clear/button 都搬到 steward-chips.js
   // 集中定义。STEWARD_TOOL_LABEL_KEYS 原来就定义在本文件里，现在从这里引用，仍然 export 出去
@@ -25,6 +27,7 @@ import {
   button,
   writeNote,
   apiErrorWords,
+  newTasksSay, questionSays, saidForGood, together,
 } from './steward-chips.js';
 export { STEWARD_TOOL_LABEL_KEYS };
 // 117n-M1②：错误信封解包不再自己写一份弱化版（漏了 error instanceof Error 分支，api() 抛出的
@@ -37,6 +40,7 @@ import { stewardReason } from './steward-conversation.js';   // 原因先按码�
 import { icon, permissionIconName } from './icons.js';
 import { chatProviders } from './util.js';
 import { CONFIG_CHANGED_EVENT } from './util.js';
+import { isNextLook } from './look.js';
 import { apiErrorSentence } from './api-error-i18n.js';
 // 121-K7（§7.2 表首行／§13.5 登记③）：「多久之后」那句人话只有 js/rail-pocket.js 那一份
 // （口袋、焦点栏「接下来」与本页这张表说同一句话，不各写一个 Intl.RelativeTimeFormat）。
@@ -131,10 +135,11 @@ function scheduleRecoveryKey(error, hasThread) {
     case 'steward_model': return 'settings.steward.schedule.recovery.stewardModel';
     case 'stopped': return 'settings.steward.schedule.recovery.stopped';
     case 'not_started': return 'settings.steward.schedule.recovery.notStarted';
-    case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'no_model': return 'settings.steward.schedule.recovery.noModel'; case 'agreed_hold': return 'settings.steward.schedule.recovery.agreedHold'; case 'agreed_hold_once': return 'settings.steward.schedule.recovery.agreedHoldOnce'; case 'desktop_stopped': return 'settings.steward.schedule.recovery.desktopStopped'; case 'person_took_over': return 'settings.steward.schedule.recovery.personTookOver'; case 'task_daily_cap': return 'settings.steward.schedule.recovery.dayFull'; case 'global_daily_cap': return 'settings.steward.schedule.recovery.dayFullAll';
+    case 'thread_changed': return 'settings.steward.schedule.recovery.changed';
+    case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'carried_on': return 'settings.steward.schedule.recovery.carriedOn'; case 'network_down': return 'settings.steward.schedule.recovery.network'; case 'no_model': return 'settings.steward.schedule.recovery.noModel'; case 'agreed_hold': return 'settings.steward.schedule.recovery.agreedHold'; case 'agreed_hold_once': return 'settings.steward.schedule.recovery.agreedHoldOnce'; case 'desktop_stopped': return 'settings.steward.schedule.recovery.desktopStopped'; case 'person_took_over': return 'settings.steward.schedule.recovery.personTookOver'; case 'task_daily_cap': return 'settings.steward.schedule.recovery.dayFull'; case 'global_daily_cap': return 'settings.steward.schedule.recovery.dayFullAll';
   }
   if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
-  if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
+  if (/target_busy|queue_timeout/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
   if (/permission_denied/.test(error)) return 'settings.steward.schedule.recovery.approval';
   if (/interrupted/.test(error)) return hasThread ? 'settings.steward.schedule.recovery.unknown' : 'settings.steward.schedule.recovery.unknownNoThread';
   return 'settings.steward.schedule.recovery.failedRun';
@@ -146,6 +151,97 @@ function limitsNeedSteward(fields, enabled) {
     const only = node.parentElement.querySelector('[data-i18n="settings.limits.stewardOnly"]'); if (only) only.hidden = enabled;
   }
 }
+// A language change must leave the editor, save callbacks and any conflict in place.
+const memoryLabels = new WeakMap();
+function memoryLabel(node, words) {
+  memoryLabels.set(node, words);
+  node.textContent = words();
+  return node;
+}
+function translateMemory(panel, t) {
+  for (const group of panel.querySelectorAll('.steward-memory-group')) {
+    group.firstElementChild.textContent = t(`settings.steward.memory.kind.${group.dataset.kind}`);
+  }
+  const empty = panel.querySelector('.steward-memory-empty');
+  if (empty) empty.textContent = t('settings.steward.memory.empty');
+  for (const text of panel.querySelectorAll('textarea')) text.setAttribute('aria-label', t('settings.steward.memory.editLabel'));
+  for (const node of panel.querySelectorAll('span, button')) {
+    const words = memoryLabels.get(node);
+    if (words) node.textContent = words();
+  }
+}
+function memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMemory, deleteMemory }) {
+  const item = el('div', 'steward-memory-item');
+  item.dataset.memoryId = String(entry.id || '');
+  item.dataset.state = String(entry.state || 'active');
+  const text = el('textarea', 'steward-memory-text');
+  text.value = String(entry.text || '');
+  text.rows = 2;
+  text.dataset.version = String(entry.updatedAt || '');
+  text.setAttribute('aria-label', t('settings.steward.memory.editLabel'));
+  text.addEventListener('blur', () => {
+    const next = text.value.trim();
+    if (text.dataset.conflict || text.dataset.saving) return;
+    if (!next || next === entry.text) {
+      text.value = entry.text;
+      text.removeAttribute('aria-invalid');
+      item.querySelector('.field-error')?.remove();
+      return;
+    }
+    editMemory(entry, next, text);
+  });
+  item.appendChild(text);
+
+  const meta = el('div', 'steward-memory-meta');
+  const caption = (words, cls = '') => meta.appendChild(memoryLabel(el('span', cls), words));
+  if (entry.isNew === true) caption(() => t('settings.steward.memory.new'), 'steward-memory-new');
+  // 126-M02：过期条目**照常列在面板上**（时效是过滤不是删除），只是带一枚标 —— 用户看得见
+  // 「它到期了」，仍可否决。判据是服务端算好的 expired，
+  // 前端不自己解析日期（与 isNew 同一个模具：可见层不造第二套判据）。
+  if (entry.expired === true) {
+    const badge = el('span', 'steward-memory-expired');
+    meta.appendChild(memoryLabel(badge, () => {
+      badge.title = t('settings.steward.memory.expiredHint', { at: String(entry.expiresAt || '') });
+      return t('settings.steward.memory.expired');
+    }));
+  }
+  caption(() => t('settings.steward.memory.confidence', { value: Number(entry.confidence || 0).toFixed(2) }));
+  caption(() => tCount('settings.steward.memory.used', Number(entry.useCount || 0)));
+  if (entry.basis === 'activity') caption(() => t('settings.steward.memory.inferred'));
+  // 来源悬停（§8.7「使用可解释」）：会话与 seq 走 title，不占版面。
+  const source = el('span');
+  meta.appendChild(memoryLabel(source, () => {
+    const id = entry.sourceSessionId;
+    const thread = state?.sessions?.find(row => row.id === id);
+    source.title = id === 'user_panel' ? t('settings.steward.memory.manual')
+      : id && entry.sourceSeq > 0 ? t('settings.steward.memory.sourceDetail', { sessionId: threadShownTitle(thread, id), seq: entry.sourceSeq })
+      : t('settings.steward.memory.unknown');
+    if (entry.sourceQuote) source.title += '\n' + String(entry.sourceQuote);
+    return t('settings.steward.memory.source');
+  }));
+  const vetoed = String(entry.state) === 'vetoed';
+  meta.appendChild(memoryLabel(button('steward-memory-btn', '', () => vetoed ? restoreMemory(entry) : vetoMemory(entry)),
+    () => t(vetoed ? 'settings.steward.memory.restore' : 'settings.steward.memory.veto')));
+  const remove = button('steward-memory-btn', '', async () => {
+    if (!remove.dataset.confirm) {
+      remove.dataset.confirm = 'yes';
+      remove.textContent = t('settings.steward.memory.deleteSure');
+      return;
+    }
+    remove.disabled = true;
+    await deleteMemory(entry, remove.closest('.steward-memory-item'));
+    remove.disabled = false;
+  });
+  remove.addEventListener('blur', () => {
+    delete remove.dataset.confirm;
+    remove.textContent = t('settings.steward.memory.delete');
+  });
+  meta.appendChild(memoryLabel(remove, () => t(remove.dataset.confirm ? 'settings.steward.memory.deleteSure' : 'settings.steward.memory.delete')));
+  item.appendChild(meta);
+  return item;
+}
+
+
 export function createStewardSettingsDomain({
   // 117j UX-F1：总开关关掉的那一刻，如果用户正站在管家壳里，必须【立刻】回经典。修前只把配置写了，
   // 壳还留在原地，而状态行已经说「已回到经典」—— 说的和看到的不是一回事。壳的准入判定单点在
@@ -155,6 +251,7 @@ export function createStewardSettingsDomain({
   api = async () => null,
   state = null,
   t = key => key,
+  tCount = (key, count) => t(key + '.other', { count }),
   saveConfigPartial = async () => false,
   openSettingsTab = () => {},
   // 117b 的 presence 子域（纯投影 derivePresence 的驱动口）。停机／唤醒要立刻把头像切到
@@ -167,13 +264,13 @@ export function createStewardSettingsDomain({
   let seeding = false;          // fillStewardSettings 期间抑制 change 回写（否则每次刷新都在存）
   let stopped = false;          // 最近一次已知的停机态（来自 GET /api/steward/state）
   let memoryLoaded = false;
-  let lastMemoryPayload = null;   // W2-F7a：切语言时按它原样重画（数据不重拉，只换文案）
+  let lastMemoryPayload = null;
   let memoryShowsDisabled = false;   // W2-F7a：记忆块此刻画的是「管家没开」那一句（切语言时只重写这一句，不读配置）
   let decisionsShowDisabled = false;
   let decisionsLoaded = false;
   let decisionsLimit = STEWARD_DECISIONS_PAGE;
   let decisionRows = [];
-  let shieldOpen = false;
+  let shieldOpen = false; const newTasks = () => resolveEngineRoute(null, config());   // the engine a new task begins with: in the new look the name of a level depends on it
   // 117n-M1：doc/byId/el/clear/button 从 steward-chips.js import（六个消费方零本地重复定义）。
 
   // 117i：管家壳头部右上角那两枚常驻小图标（原型 .head 的 .ib：34px 圆、只有线条，没有底）。
@@ -219,16 +316,16 @@ export function createStewardSettingsDomain({
   // steward-conversation.js 的权威实现 stewardReason（先按码；正确调用 net.js 的 apiErrorInfo 解结构化
   // 信封），两处（这里与对话流）从此是同一条纪律的同一份实现，不是「同一条纪律的两份抄本」。
 
-  async function call(pathname, options) {
+  async function call(pathname, options, fail = problem) {
     try {
       const response = await api(pathname, options);
       if (response && response.ok === false) {
-        problem(t('settings.steward.failed', { error: stewardReason(response, t) }));
+        fail(t('settings.steward.failed', { error: stewardReason(response, t) }), response);
         return null;
       }
       return response;
     } catch (error) {
-      problem(t('settings.steward.failed', { error: stewardReason(error, t) }));
+      fail(t('settings.steward.failed', { error: stewardReason(error, t) }), error);
       return null;
     }
   }
@@ -354,7 +451,7 @@ export function createStewardSettingsDomain({
     if (!select) return;
     clear(select);
     for (const mode of STEWARD_PERMISSION_MODES) {
-      const option = el('option', '', t(permissionLabelKey(mode)));
+      const option = el('option', '', t(permissionLabelKey(mode, newTasks())));
       option.value = mode;
       select.appendChild(option);
     }
@@ -367,12 +464,11 @@ export function createStewardSettingsDomain({
     }
     select.value = saved || STEWARD_PERMISSION_MODES[0];
     const hint = byId('cfgStewardPermissionHint');
-    if (hint) hint.textContent = t(permissionHintKey(currentPermission()) || 'settings.steward.permissionUnknown');
+    if (hint) hint.textContent = together([t(permissionHintKey(currentPermission(), newTasks()) || 'settings.steward.permissionUnknown'), isNextLook() && saidForGood(config()) && ' ' + t('look.rights.waived')]);
   }
 
   function hidePermissionConfirm() {
-    const box = byId('cfgStewardPermissionConfirm');
-    if (box) box.hidden = true;
+    const box = byId('cfgStewardPermissionConfirm'); if (box) box.hidden = true;
   }
 
   // 二次确认：文案与顺序【就是】js/confirm-panel.js 登记表里那一份（permissionConfirmSpec：智能自动是 §8.6
@@ -380,12 +476,12 @@ export function createStewardSettingsDomain({
   function showPermissionConfirm(mode, onAccept, onCancel) {
     const box = byId('cfgStewardPermissionConfirm');
     if (!box) { onAccept(); return; }
-    const spec = permissionConfirmSpec(mode);
+    const spec = permissionConfirmSpec(mode, judgesItself(mode, newTasks()));
     const title = byId('cfgStewardPermissionConfirmTitle');
     if (title) title.textContent = t(spec.titleKey);
     const list = byId('cfgStewardPermissionConfirmList');
     clear(list);
-    if (list) for (const key of spec.listKeys) list.appendChild(el('li', '', t(key)));
+    if (list) for (const key of questionSays(spec, mode, config(), state)) list.appendChild(el('li', '', t(key)));
     const cancel = byId('cfgStewardPermissionCancel');
     const accept = byId('cfgStewardPermissionOk');
     if (cancel) { cancel.textContent = t(spec.cancelKey); cancel.onclick = () => { hidePermissionConfirm(); onCancel(); }; }
@@ -412,6 +508,7 @@ export function createStewardSettingsDomain({
   }
 
   function onPermissionChange(event) {
+    hidePermissionConfirm();
     const mode = String(event.target.value || '');
     if (!STEWARD_PERMISSION_MODES.includes(mode)) { renderPermissionSelect(); return; }
     if (STEWARD_PERMISSION_CONFIRM_MODES.includes(mode)) {
@@ -443,21 +540,21 @@ export function createStewardSettingsDomain({
     const mode = currentPermission();
     // F5a：盾牌是家族标，档位画在盾【里面】（问号／铅笔／清单线／闪电）；档位名同时以文字常驻，
     // 图标不是唯一信号。字形名由档位名派生，本函数不认识任何一个档位名。
-    paintShieldButton(btn, permissionIconName(mode), t(permissionLabelKey(mode)));
+    paintShieldButton(btn, permissionIconName(mode), t(permissionLabelKey(mode, newTasks())));
     btn.dataset.permission = mode;
-    btn.title = t('settings.steward.shieldTitle', { mode: t(permissionLabelKey(mode)) });
+    btn.title = t('settings.steward.shieldTitle', { mode: t(permissionLabelKey(mode, newTasks())) });
     btn.setAttribute('aria-label', btn.title);
   }
 
   // 二次确认就地展开在盾牌菜单里：文案就是 permissionConfirmSpec 那一份（含 STEWARD_CONFIRM_KEYS），不复制第二份。
   function showShieldConfirm(menu, mode) {
     clear(menu);
-    const spec = permissionConfirmSpec(mode);
+    const spec = permissionConfirmSpec(mode, judgesItself(mode, newTasks()));
     const box = el('div', 'steward-chip-confirm');
     box.dataset.permissionMode = mode;
     box.appendChild(el('strong', '', t(spec.titleKey)));
     const list = el('ul');
-    for (const key of spec.listKeys) list.appendChild(el('li', '', t(key)));
+    for (const key of questionSays(spec, mode, config(), state)) list.appendChild(el('li', '', t(key)));
     box.appendChild(list);
     const actions = el('div', 'steward-chip-confirm-actions');
     const cancel = el('button', 'steward-drawer-btn', t(spec.cancelKey));
@@ -471,7 +568,7 @@ export function createStewardSettingsDomain({
     actions.append(cancel, accept);
     box.appendChild(actions);
     menu.appendChild(box);
-    try { accept.focus(); } catch { /* 宿主没有 focus 的环境 */ }
+    try { (isNextLook() ? cancel : accept).focus(); } catch { /* 宿主没有 focus 的环境 */ }   // new look: as below the box, the careful answer has the keyboard
   }
 
   function toggleShield() {
@@ -488,10 +585,10 @@ export function createStewardSettingsDomain({
       option.setAttribute('aria-checked', current === mode ? 'true' : 'false');
       option.dataset.permissionMode = mode;
       option.append(
-        el('span', 'steward-shield-option-label', t(permissionLabelKey(mode))),
-        el('span', 'steward-shield-option-hint', t(permissionHintKey(mode))),
+        el('span', 'steward-shield-option-label', t(permissionLabelKey(mode, newTasks()))),
+        el('span', 'steward-shield-option-hint', t(permissionHintKey(mode, newTasks()))),
       );
-      option.onclick = () => {
+      option.onclick = () => { if (mode === current && isNextLook()) { closeShield(); return; }   // new look: the line one is on already asks nothing
         // 2026-09-24 用户反馈：切「智能自动」跳去设置页再确认，不直观。改成就地在菜单里确认
         // （与线程 chip 菜单的 showAutoConfirm 同一个模具、同一份五条文案）。
         if (STEWARD_PERMISSION_CONFIRM_MODES.includes(mode)) {
@@ -503,7 +600,7 @@ export function createStewardSettingsDomain({
       };
       menu.appendChild(option);
     }
-    menu.hidden = false;
+    if (isNextLook()) menu.appendChild(el('p', 'look-note', together([...newTasksSay(config(), state).map(key => t(key)), saidForGood(config()) && t('look.rights.waived')]))); menu.hidden = false;
     menu.id = menu.id || 'stewardShieldMenu';
     btn.setAttribute('aria-controls', 'stewardShieldMenu');   // copy-P2-4
     btn.setAttribute('aria-expanded', 'true');
@@ -521,49 +618,18 @@ export function createStewardSettingsDomain({
 
   /* ═══════════════ ⑤ 记忆面板（§4「面板」）═══════════════ */
 
-  function memoryItem(entry) {
-    const item = el('div', 'steward-memory-item');
-    item.dataset.memoryId = String(entry.id || '');
-    item.dataset.state = String(entry.state || 'active');
-    const text = el('textarea', 'steward-memory-text');
-    text.value = String(entry.text || '');
-    text.rows = 2;
-    text.dataset.version = String(entry.updatedAt || '');
-    text.setAttribute('aria-label', t('settings.steward.memory.editLabel'));
-    text.addEventListener('blur', () => {
-      const next = text.value.trim();
-      if (!next || next === String(entry.text || '')) return;
-      editMemory(entry, next, text);
-    });
-    item.appendChild(text);
-
-    const meta = el('div', 'steward-memory-meta');
-    if (entry.isNew === true) meta.appendChild(el('span', 'steward-memory-new', t('settings.steward.memory.new')));
-    // 126-M02：过期条目**照常列在面板上**（时效是过滤不是删除），只是带一枚标 —— 用户看得见
-    // 「它到期了」，可以改掉到期日续期、也可以直接否决。判据是服务端算好的 expired，
-    // 前端不自己解析日期（与 isNew 同一个模具：可见层不造第二套判据）。
-    if (entry.expired === true) {
-      const badge = el('span', 'steward-memory-expired', t('settings.steward.memory.expired'));
-      badge.title = t('settings.steward.memory.expiredHint', { at: String(entry.expiresAt || '') });
-      meta.appendChild(badge);
-    }
-    meta.appendChild(el('span', '', t('settings.steward.memory.confidence', { value: Number(entry.confidence || 0).toFixed(2) })));
-    meta.appendChild(el('span', '', t('settings.steward.memory.used', { count: Number(entry.useCount || 0) })));
-    if (entry.basis === 'activity') meta.appendChild(el('span', '', t('settings.steward.memory.inferred')));
-    // 来源悬停（§8.7「使用可解释」）：会话与 seq 走 title，不占版面。
-    const source = el('span', '', t('settings.steward.memory.source'));
-    source.title = t('settings.steward.memory.sourceDetail', {
-      sessionId: String(entry.sourceSessionId || ''), seq: String(entry.sourceSeq || 0),
-    });
-    if (entry.sourceQuote) source.title += '\n' + String(entry.sourceQuote);
-    meta.appendChild(source);
-    if (String(entry.state) === 'vetoed') {
-      meta.appendChild(button('steward-memory-btn', t('settings.steward.memory.restore'), () => restoreMemory(entry)));
-    } else {
-      meta.appendChild(button('steward-memory-btn', t('settings.steward.memory.veto'), () => vetoMemory(entry)));
-    }
-    item.appendChild(meta);
-    return item;
+  const memoryItem = entry => memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMemory, deleteMemory });
+  async function deleteMemory(entry, row) {
+    const body = JSON.stringify({ confirm: 'delete', id: entry.id, version: entry.updatedAt });
+    if (!await call('/api/steward/memory/clear', { method: 'POST', body })) return;
+    settingsEventStream?.publishLocal?.('steward.memory.changed', {});
+    const group = row?.parentNode;
+    if (!group?.isConnected) return;
+    const rows = lastMemoryPayload.groups[group.dataset.kind];
+    rows.splice(rows.indexOf(entry), 1);
+    row.remove();
+    if (!rows.length) group.remove();
+    if (!Object.values(lastMemoryPayload.groups).some(list => list.length)) renderMemory(lastMemoryPayload);
   }
 
   function renderMemory(payload) {
@@ -603,25 +669,42 @@ export function createStewardSettingsDomain({
     return payload;
   }
 
-  async function editMemory(entry, text, box) {
+  async function editMemory(entry, text, box, version = entry.updatedAt) {
+    const item = box.parentNode;
+    let conflict = false;
+    box.dataset.saving = 'yes';
+    delete box.dataset.conflict;
+    item.querySelector('.field-error')?.remove();
     const response = await call('/api/steward/memory/edit', {
-      method: 'POST',
-      body: JSON.stringify({ id: entry.id, text, version: String(entry.updatedAt || '') }),
+      method: 'POST', body: JSON.stringify({ id: entry.id, text, version }),
+    }, (message, error) => {
+      conflict = apiErrorInfo(error).code === 'version_conflict';
+      box.setAttribute('aria-invalid', 'true');
+      item.lastElementChild.appendChild(el('span', 'field-error', message));
     });
-    if (!response) {   // 含 version_conflict：提示后重载；他写的字放回那一条的框里，再存就是按新的版本
-      await loadMemory();
-      const item = [...(byId('cfgStewardMemoryPanel')?.querySelectorAll('.steward-memory-item') || [])].find(node => node.dataset.memoryId === String(entry.id));
-      if (item) item.firstElementChild.value = text;
-      return null;
+    delete box.dataset.saving;
+    if (!item.isConnected) return;
+    if (!response) {
+      if (!conflict) return;
+      box.dataset.conflict = 'yes';
+      const payload = await call('/api/steward/memory');
+      const current = Object.values(payload?.groups || {}).flat().find(row => row.id === entry.id);
+      if (current && item.isConnected) {
+        const warning = item.querySelector('.field-error');
+        const replace = button('steward-memory-btn', '', () => editMemory(entry, box.value.trim(), box, current.updatedAt));
+        warning.replaceChildren(memoryLabel(el('span'), () => t('settings.steward.memory.changed', { text: current.text })),
+          memoryLabel(replace, () => t('settings.steward.memory.replace')));
+      }
+      return;
     }
+    box.removeAttribute('aria-invalid');
     note(t('settings.steward.memory.editDone'));
-    // 只换这一条：整块重画会把他接着点进去的那一条连光标带刚打的字一起拆掉。
     Object.assign(entry, response.entry);
     box.dataset.version = String(entry.updatedAt || '');
-    if (doc().activeElement !== box) box.value = String(entry.text || '');
-    const meta = box.parentNode.lastElementChild;
+    if (box.value.trim() !== text && doc().activeElement !== box && box.value.trim()) return editMemory(entry, box.value.trim(), box);
+    if (doc().activeElement !== box) box.value = entry.text;
+    const meta = item.lastElementChild;
     if (!meta.contains(doc().activeElement)) meta.replaceWith(memoryItem(entry).lastElementChild);
-    return response;
   }
   async function vetoMemory(entry) {
     if (!await call('/api/steward/memory/veto', { method: 'POST', body: JSON.stringify({ id: entry.id }) })) return null;
@@ -944,7 +1027,7 @@ export function createStewardSettingsDomain({
     if (run.snapshot?.payload?.kind === 'playbook') item.appendChild(el('span', 'field-help muted', run.snapshot.payload.template.title));
     if (run.error) {
       const key = scheduleRecoveryKey(run.error, Boolean(run.sessionId));
-      item.appendChild(el('span', 'field-help muted', t(key)));
+      item.appendChild(el('span', 'field-help muted', run.again ? t('settings.steward.schedule.recovery.again', { time: new Date(run.again).toLocaleTimeString(lang() || undefined, { hour: '2-digit', minute: '2-digit' }) }) : t(key)));
     }
     if (run.sessionId) {
       // 唯一的落点：在如意里打开那条线程。**不印路径、不给复制**（28 号 §2 的 UX 红线）。
@@ -989,9 +1072,9 @@ export function createStewardSettingsDomain({
 
   async function scheduleAction(pathname, options) {
     const response = await call(pathname, options);
-    if (!response) return false;
-    await loadSchedule();
-    return true;
+    if (response?.savePending) toast(t('settings.steward.schedule.savePending'), 'warn');
+    if (response) await loadSchedule();
+    return !!response;
   }
 
   function scheduleTaskRow(task) {
@@ -1006,7 +1089,7 @@ export function createStewardSettingsDomain({
     const nextMs = Date.parse(String(task.nextRunAt || ''));
     const when = state.enabled === false
       ? t('settings.steward.schedule.paused')
-      : (Number.isFinite(nextMs) ? t('settings.steward.schedule.next', { when: scheduleWhenLabel(nextMs, lang()) }) : '');
+      : (Number.isFinite(nextMs) ? t('settings.steward.schedule.next', { when: scheduleWhenLabel(nextMs, lang()) }) : state.lastResult === 'succeeded' ? '' : t('settings.steward.schedule.noMore'));
     if (when) head.appendChild(el('span', 'steward-schedule-when', when));
     const badge = scheduleResultBadge(state);
     const chip = el('span', 'steward-schedule-badge', badge.text);
@@ -1369,17 +1452,12 @@ export function createStewardSettingsDomain({
 
   /* ═══════════════ 填充与接线 ═══════════════ */
 
-  function fillStewardSettings() {
-    if (!byId('stab-steward')) return false;
-    const c = config();
-    seeding = true;
+  // 权限与自理的那几格。只有这几格会被别的窗口推着换：正在打字的数字框不能跟着重填。
+  function fillRights() {
+    const c = config(), box = byId('cfgStewardEnabled'); seeding = true;
     try {
-      const enabled = c.stewardEnabledV1 === true;
-      const box = byId('cfgStewardEnabled');
-      if (box) box.checked = enabled;
-      renderRunState();
-      renderPermissionSelect();
-      renderShield();
+      if (box) box.checked = c.stewardEnabledV1 === true;
+      renderRunState(); renderPermissionSelect(); renderShield(); limitsNeedSteward(['cfgStewardGlobalMaxCostPerDay', 'cfgStewardGlobalMaxTurnsPerHour', 'cfgStewardMaxParallelThreads'].map(byId), c.stewardEnabledV1 === true);
       const auto = (c.stewardAutoActions && typeof c.stewardAutoActions === 'object') ? c.stewardAutoActions : {};
       const retry = byId('cfgStewardAutoRetry'); if (retry) retry.checked = auto.retry !== false;
       const relay = byId('cfgStewardAutoRelay'); if (relay) relay.checked = auto.relay === true;
@@ -1388,8 +1466,16 @@ export function createStewardSettingsDomain({
       const answer = byId('cfgStewardAutoAnswer'); if (answer) answer.checked = auto.answer === true;
       const sched = byId('cfgStewardAutoSchedule'); if (sched) sched.checked = auto.schedule !== false;
       const cont = byId('cfgStewardAutoContinue'); if (cont) cont.checked = auto.continueUnfinished !== false;
-      const resume = byId('cfgStewardAutoResume');
-      if (resume) resume.value = RESUME_TO_SELECT[String(auto.resume)] || '';
+      const resume = byId('cfgStewardAutoResume'); if (resume) resume.value = RESUME_TO_SELECT[String(auto.resume)] || '';
+      // 127 波 2-quater B2：管家代批。默认开（缺字段 = 开），与上面那一格同方向：判 !== false。
+      const exemptDelegation = byId('cfgStewardExemptDelegation'); if (exemptDelegation) exemptDelegation.checked = c.stewardExemptDelegationV1 !== false;
+    } finally { seeding = false; }
+  }
+
+  function fillStewardSettings() {
+    if (!byId('stab-steward')) return false;
+    const c = config(); fillRights(); seeding = true;
+    try {
       renderProviderSelect();
       fillStewardModel('cfgStewardModel', 'cfgStewardProviderId', c.stewardModel);
       // 117l-A3：强/快两档各自的模型名文本框（providerId 由上面 renderProviderSelect 里的
@@ -1405,11 +1491,8 @@ export function createStewardSettingsDomain({
       const parallel = byId('cfgStewardMaxParallelThreads'); if (parallel) parallel.value = String(Number(c.stewardMaxParallelThreads || 5));
       const globalTurns = byId('cfgStewardGlobalMaxTurnsPerHour'); if (globalTurns) globalTurns.value = String(Number(c.stewardGlobalMaxTurnsPerHour || 120));
       const globalCost = byId('cfgStewardGlobalMaxCostPerDay'); if (globalCost) globalCost.value = String(Number(c.stewardGlobalMaxCostPerDay ?? 0));
-      limitsNeedSteward([globalCost, globalTurns, parallel], enabled);
       // 116-5b:默认开(缺字段 = 开),所以判的是 !== false 而不是 === true。
       const brief = byId('cfgStewardThreadBrief'); if (brief) brief.checked = c.stewardThreadBriefV1 !== false;
-      // 127 波 2-quater B2：管家代批。默认开（缺字段 = 开），与上面那一格同方向：判 !== false。
-      const exemptDelegation = byId('cfgStewardExemptDelegation'); if (exemptDelegation) exemptDelegation.checked = c.stewardExemptDelegationV1 !== false;
       const retention = byId('cfgStewardRetention');
       if (retention) retention.value = ['visit', '24h', 'forever'].includes(c.stewardConversationRetention) ? c.stewardConversationRetention : '24h';   // 136:缺省回 24h(与 01-config 默认同值)
       // 136:上下文预算两格与人设两格。数字框读不到就留空,让服务端回来的那个数说话(与 threadIndexRecent
@@ -1457,8 +1540,9 @@ export function createStewardSettingsDomain({
     if (bound || !doc()) return false;
     bound = true;
     try { doc().addEventListener('steward:unavailable', showStewardOffNotice); } catch { /* 无 document 时没有视角钮 */ }
-    // 「运行定时任务」刚被打开或关掉：下面那张表说的还是之前的事，跟着换。
-    try { doc().addEventListener(CONFIG_CHANGED_EVENT, () => { if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
+    // 「运行定时任务」刚被打开或关掉：下面那张表说的还是之前的事，跟着换。盾牌同理：默认档可以在别处改（新界面输入框下面的「新任务也这样」、引导），引擎换了它的名字也会换。
+    // push：别的窗口改的（thread-head.js settingsHeard）。这一页上的开关也跟着换：开着的确认和盾牌菜单收起来，里面的理由可能不成立了。
+    try { doc().addEventListener(CONFIG_CHANGED_EVENT, event => { renderShield(); if (event?.detail?.source === 'push') { hidePermissionConfirm(); if (shieldOpen) closeShield(); fillRights(); } if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
 
     onChange('cfgStewardEnabled', event => toggleEnabled(event.target.checked === true));
     const shellBtn = byId('cfgStewardShellBtn');
@@ -1485,11 +1569,10 @@ export function createStewardSettingsDomain({
         continueUnfinished: byId('cfgStewardAutoContinue') ? byId('cfgStewardAutoContinue').checked === true : true,
       };
     };
-    // 这张名单漏一个键 = 那个键被【静默重置】：autoPatch() 整份覆写 stewardAutoActions，
-    // 用户随手勾一下别的框就把漏掉的那一格打回默认，而界面上什么都看不出来。
-    // 机械锁在 dev-harness/steward-config.static.e2e.js：后端 DEF_AA 的每个键都必须在这里出现。
-    for (const id of ['cfgStewardAutoRetry', 'cfgStewardAutoResume', 'cfgStewardAutoRelay', 'cfgStewardAutoNewThread', 'cfgStewardAutoAnswer', 'cfgStewardAutoSchedule', 'cfgStewardAutoContinue']) {
-      onChange(id, () => saveConfig({ stewardAutoActions: autoPatch() }));
+    // 只送刚按的那一格，别的由服务端照此刻的留着（06k）：整份送的话，别的窗口刚关掉的一格，会被这里一个旧的勾又打开。
+    // 机械锁在 dev-harness/steward-config.static.e2e.js：后端 DEF_AA 的每个键都必须在 autoPatch() 里出现。
+    for (const [id, key] of Object.entries({ cfgStewardAutoRetry: 'retry', cfgStewardAutoResume: 'resume', cfgStewardAutoRelay: 'relay', cfgStewardAutoNewThread: 'newThread', cfgStewardAutoAnswer: 'answer', cfgStewardAutoSchedule: 'schedule', cfgStewardAutoContinue: 'continueUnfinished' })) {
+      onChange(id, () => saveConfig({ stewardAutoActions: { [key]: autoPatch()[key] } }));
     }
 
     onChange('cfgStewardThreadBrief', event => saveConfig({ stewardThreadBriefV1: event.target.checked === true }));
@@ -1708,7 +1791,7 @@ export function createStewardSettingsDomain({
       try {
         const memoryPanel = byId('cfgStewardMemoryPanel');
         if (memoryShowsDisabled && memoryPanel) { clear(memoryPanel); memoryPanel.appendChild(el('p', 'steward-memory-empty', t('settings.steward.memory.disabled'))); }
-        else if (memoryLoaded && lastMemoryPayload) renderMemory(lastMemoryPayload);
+        else if (memoryLoaded && memoryPanel) translateMemory(memoryPanel, t);
         const decisionsHost = byId('cfgStewardDecisions');
         if (decisionsShowDisabled && decisionsHost) { clear(decisionsHost); decisionsHost.appendChild(el('p', 'steward-decisions-empty', t('settings.steward.decisions.disabled'))); }
         else if (decisionsLoaded) { renderDecisionsThreadFilter(); renderDecisions(); }
@@ -1721,7 +1804,7 @@ export function createStewardSettingsDomain({
     fillStewardSettings,
     openPanel,
     refreshRunState,
-    setStopped,
+    setStopped, toggleStopped,
     renderShield,
     // 测试与 117g/117h 复用：当前已知的停机态（只读快照）。
     isStopped: () => stopped,

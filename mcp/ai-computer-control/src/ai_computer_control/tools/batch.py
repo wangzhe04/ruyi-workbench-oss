@@ -6,11 +6,43 @@ the real tool set; steps are isolated with per-step try/except.
 """
 
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import screens
-from ai_computer_control.utils.hands import HANDS, Stopped
+from ai_computer_control.utils import front, screens
+from ai_computer_control.utils.hands import ACTS, HANDS, Stopped
 
 # Tools that must never be invoked from inside a batch (prevents recursion / round-trip storms).
 _NON_BATCHABLE = {"batch_actions", "macro_run"}
+# After one of these steps another window may be in front because the step has brought it there or was waiting for it. All others type, look or
+# work elsewhere: the keys after them still belong to the window that got the letters.
+_BRINGS = (ACTS | {"wait_for_window", "run_command", "browser_open", "browser_navigate", "browser_click", "browser_type", "browser_execute_js",
+                   "browser_switch_tab", "browser_close"}) \
+    - {"type_text", "press_key", "hotkey", "set_clipboard", "set_clipboard_image", "mouse_move", "mouse_scroll", "scroll_at", "move_window",
+       "resize_window", "set_window_topmost"}
+
+
+def _verified_action(args):
+    action = args.get("action")
+    return str(action.get("type")).lower() if isinstance(action, dict) else ""
+
+
+def _brings(name, args) -> bool:
+    if name == "key_down":
+        return False      # the press itself still belongs to the preceding field
+    if name == "key_up":
+        return str(args.get("key")).strip().lower() not in front.HELD
+    if name == "act_and_verify":      # with keys it types like the tools that do nothing else
+        return _verified_action(args) not in ("type", "key")
+    if name == "ocr_click":
+        return not args.get("return_candidates")
+    return name in _BRINGS or name == "ocr_find_text" and bool(args.get("click"))
+
+
+def _requires_target(name, args) -> bool:
+    """Following keys depend on this field or numbered choice even with on_error=continue."""
+    if name in ("ui_step", "ui_invoke"):
+        return args.get("nth") is not None or str(args.get("action")).strip().lower() in ("focus", "set_value")
+    if name == "ocr_click":
+        return args.get("nth") is not None and not args.get("return_candidates")
+    return name == "type_text" or name == "act_and_verify" and _verified_action(args) == "type"
 
 
 def _tool_map() -> dict:
@@ -126,16 +158,18 @@ def _too_old(actions) -> dict | None:
 
 
 def _astray(res, ok) -> str | None:
-    """Why a batch ends here, whatever on_error says: a click or a drag did not go where it was meant to, or the screens were rearranged.
-    The next keys would land in whatever window has the keyboard."""
-    if not isinstance(res, dict) or not (res.get("arrangement_changed") or res.get("clicked") is False or not ok and res.get("reached") is False):
+    """Why a batch ends here, whatever on_error says: a click or a drag did not go where it was meant to, the right window was not in front when
+    Ruyi typed, or the screens were rearranged. The next keys would land in whatever window has the keyboard."""
+    if not isinstance(res, dict) or not (res.get("needs_confirm") or res.get("code") == "file_exists"
+                                         or res.get("arrangement_changed") or "window_changed" in res or res.get("clicked") is False
+                                         or res.get("input_rejected") or not ok and res.get("reached") is False):
         return None
-    return res.get("click_error") or res.get("error") or res.get("warning") or "the click was not made"
+    return res.get("click_error") or res.get("error") or res.get("warning") or res.get("message") or "the step did not complete"
 
 
 def _nothing_there(name, args, res) -> str | None:
     """A step that was to click has not found its target. With on_error=continue that is allowed: "click it away if it is there"."""
-    clicks = name in ("ocr_click", "vision_click") or name == "ocr_find_text" and args.get("click")
+    clicks = name in ("ocr_click", "vision_click", "ocr_find_text") and _brings(name, args)
     return "nothing was found to click on" if clicks and isinstance(res, dict) and res.get("found") is False else None
 
 
@@ -169,6 +203,9 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
             if on_error == "stop":
                 break
             continue
+        if _brings(name, args):
+            front.forget()
+        required = _requires_target(name, args)
         try:
             res = await _invoke(tools[name], args)
             # Prefer the tool's own normalized 'ok'; fall back to absence of an 'error' key.
@@ -178,11 +215,16 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
                 ok = not (isinstance(res, dict) and res.get("error"))
             results.append({"step": i, "tool": name, "ok": ok, "result": res})
             completed, failed, astray = completed + ok, failed + (not ok), _astray(res, ok) or (on_error == "stop" and _nothing_there(name, args, res) or None)
+            if required and not ok:
+                astray = res.get("error") or "the target was not ready"
             if astray or not ok and (on_error == "stop" or isinstance(res, dict) and res.get("stopped_by_person")):
                 break
         except Exception as e:  # noqa: BLE001 — isolate each step
             results.append({"step": i, "tool": name, "ok": False, "error": f"{type(e).__name__}: {e}"})
             failed += 1
+            if required:
+                astray = str(e) or "the target was not ready"
+                break
             if on_error == "stop":
                 break
         if delay_ms:
@@ -208,7 +250,8 @@ async def batch_actions(actions: list[dict], on_error: str = "stop", delay_ms: i
     Args:
         actions: list of steps, each {"tool": "<tool_name>", "args": {...}}.
         on_error: "stop" (default) halts on the first failing step, or one that finds nothing to click on; "continue" runs all, but no batch goes on after a
-            click or drag that did not reach its place. A place from before the monitors changed: nothing is sent at all.
+            filename conflict, a request for confirmation, failed typing or focus, a rejected numbered choice or a click or drag that missed its target.
+            Stale screen coordinates stop the batch before it starts.
         delay_ms: optional pause between steps (ms).
 
     Returns:
@@ -217,7 +260,7 @@ async def batch_actions(actions: list[dict], on_error: str = "stop", delay_ms: i
         and are marked image_lifted/image_omitted in 'results'.
     """
     refused = _too_old(actions)
-    with screens.steps():
+    with screens.steps(), front.row():
         return refused or await _run_batch(actions, on_error, delay_ms)
 
 
@@ -228,5 +271,5 @@ async def macro_run(steps: list[dict], on_error: str = "stop", delay_ms: int = 1
     Same shape as batch_actions but with a small default inter-step delay suited to UI automation
     (focus -> type -> click sequences). See batch_actions for the step schema.
     """
-    with screens.steps():   # before the question whether a place is too old: it comes from the recording, not from the last look
+    with screens.steps(), front.row():   # before the question whether a place is too old: it comes from the recording, not from the last look
         return _too_old(steps) or await _run_batch(steps, on_error, delay_ms)

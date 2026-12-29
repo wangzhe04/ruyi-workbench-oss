@@ -1,7 +1,11 @@
 'use strict';
 
+import { checkpointPath as pathKey, restoredFileCount } from './util.js';
 import { buildRuyiMark } from './brand-mark.js';
 import { showFolderNote } from './folder-wait.js';
+import { personAt } from './turn-folds.js';
+import { offerProposal } from './thread-proposal.js';
+import { sharedWork } from './work-reference.js';
 
 // 109b: 工具结果图内联缩略图。纯检测函数,零 DOM/deps 依赖,可独立单元测试。
 // 白名单工具(剥离桥接 serverId 前缀后匹配) + 结果对象里任一路径字段扩展名命中图片格式,
@@ -249,12 +253,13 @@ export function moduleSummary(result, t) {
   return [t('hl.state.'+link.state), ...(files ? [t('hl.card.files',{n:files})] : [])];
 }
 
-// Puts the conclusions of a finished job under its card. Their code is only fetched for an answer that has some.
+// Puts the conclusions of a finished job under its card. Their code is only fetched for an answer that has some, and with it
+// the words of the page for those of the motion engine.
 function withConclusions(host, link) {
   if (Array.isArray(link?.findings) && link.findings.length) {
     const told = document.createElement('div');
     host.appendChild(told);
-    import('./hyperlink-findings.js').then(m => m.mountAnswer(told, link)).catch(() => {});
+    Promise.all([import('./hyperlink-findings.js'), link.profile === 'motion' ? import('./hyperlink-sayings.js') : null]).then(([m, words]) => m.mountAnswer(told, link, words ? f => words.saying(f) : undefined)).catch(() => {});
   }
   return link;
 }
@@ -393,11 +398,73 @@ function conversationFilePath(href) {
 const sentAttachments = msg => (Array.isArray(msg?.attachments) ? msg.attachments : [])
   .filter(a => a && (a.name || a.path))
   .map(a => { const { previewUrl: _dead, ...rest } = a; return rest; });
+const sentDraft = msg => ({ text: msg.content || '', attachments: sentAttachments(msg), work: msg.meta?.imported ? undefined : msg.meta?.workRef });
+
+// 回合还在跑时 sendPrompt 会把这句话当【插话】递进去(它判的是「此刻有回合在跑」)—— 那不是「重试」。
+function retryWouldSteer(state) {
+  const relay = state.sessionRelay;
+  return state.streaming || Boolean(relay && state.currentSession && relay.sessionId === state.currentSession.id && relay.live === true);
+}
+
 // 回溯撤掉的那一轮，服务端还回来的是哪几句（02 lastUserText 同一条规矩：连着发、被顶掉的几句算一起），附件就取哪几句的。
-export function rewoundAttachments(messages, msg, turnSeq) {
+export function rewoundDraft(messages, msg, turnSeq) {
   const turn = (messages || []).filter(m => m?.role === 'user' && Number(m.turnSeq) === turnSeq);
   const given = turn[0]?.overtaken ? turn.filter((m, i) => m.overtaken || !turn[i - 1] || turn[i - 1].overtaken) : [turn[0] || msg];
-  return given.flatMap(sentAttachments);
+  const rows = [...given,...turn.slice(1).filter(m => m.steered && (m.unheard || m.heardIn))].map(sentDraft);
+  return { text: rows.map(row => row.text).filter(Boolean).join('\n\n'), attachments: rows.flatMap(row => row.attachments), work: sharedWork(rows) };
+}
+
+// Count distinct turns and revertible files at/after the cut point, for the confirm modal.
+// changed: turnSeq → what that round changed and nobody took back yet (the checkpoints of older rounds may be gone).
+function rewindImpact(msgs, msg, target) {
+  const matches = m => m?.role === 'user' && Number(m.turnSeq) === target;
+  const first = msgs.find(m => matches(m) && !m.meta?.imported) || msgs.find(matches) || msg;
+  const idx = msgs.indexOf(first);
+  const turns = new Set(), group = [], filePaths = new Set(), changed = new Map(), limited = new Map();
+  if (idx >= 0) {
+    for (let i = idx; i < msgs.length; i++) {
+      const m = msgs[i];
+      if (!m) continue;
+      if (m.role === 'user') {
+        turns.add(m.turnSeq == null ? m : Number(m.turnSeq));
+        if (m === first || matches(m)) group.push(m);
+      }
+      if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
+        for (const f of m.turnSummary.filesChanged) {
+          if (!f?.path || f.reverted || f.partlyReverted || f.unclear) continue;
+          if (f.revertible || f.editOnly) filePaths.add(pathKey(f.path));
+          if (f.editOnly) limited.set(pathKey(f.path), f.path);
+        }
+        changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => pathKey(f.path)));
+      }
+    }
+  }
+  return { turns: turns.size, group, fileCount: filePaths.size, changed, limited: limited.values() };
+}
+
+// Only the newest rounds with file changes keep the former contents. Say before the click how many files will not come all the way back.
+async function noteLostCheckpoints(sid, changed, note, api, tCount) {
+  try {
+    const { entries } = await api('/api/checkpoints?sessionId=' + encodeURIComponent(sid));
+    const kept = new Set(entries.map(entry => Number(entry.turnSeq))), lost = new Set();
+    for (const [turnSeq, files] of changed) if (!kept.has(turnSeq)) for (const file of files) lost.add(file);
+    if (lost.size) { note.textContent = tCount('chat.rewindFilesLost', lost.size); note.hidden = false; }
+  } catch { /* the message afterwards says it too */ }
+}
+
+function toastRewindResult(r, t, tCount, toast, toastKeptCopies) {
+  const reverted = restoredFileCount(r.filesReverted, [...(r.filesFailed || []), ...(r.filesNotRestored || [])]);
+  const failed = restoredFileCount(r.filesFailed);
+  const lost = restoredFileCount(r.filesNotRestored, r.filesFailed);
+  let m = tCount('chat.rewindToast', r.removedTurns || 0, { removed: r.removedTurns || 0 });
+  if (reverted) m += tCount('chat.rewindToastFiles', reverted, { reverted });
+  if (failed) {
+    const missed = new Map(r.filesFailed.filter(row => row.path).map(row => [pathKey(row.path), row.path]));
+    m += t('chat.rewindToastFailed', { failed }) + ' ' + [...missed.values()].slice(0, 3).map(file => file.split(/[\\/]/).pop()).join(', ');
+  }
+  if (r.filesFailed?.some(row => row.reason === 'journal_write_error')) m += ' ' + t('changes.revert.reason.notSaved');
+  if (lost) m += tCount('chat.rewindToastLost', lost);
+  toast(m, failed || lost ? '' : 'ok'); toastKeptCopies(r.filesReverted, r.filesFailed);
 }
 
 export function createChatRenderPrimitives(deps = {}) {
@@ -440,7 +507,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 109b: 图片超过预览上限(image-toobig)时,「在侧栏预览」按钮的落点,由组合根注入(打开工具面板 +
     // 切到文件页签 + renderFilePreviewInto)。缺省空实现,按钮点了也不报错,只是静默无动作。
     mountReference = () => {},
-    openHyperLinkProject,
+    openHyperLinkProject, openThreadBatch = null,
     warmHyperLink = () => {},
     openFilePreview = () => {},
     refreshPlaybooks,
@@ -452,7 +519,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 是因为若干单元测试用 vm 直接跑本文件的函数体,顶部 ESM import 会让它们编译失败。
     renderMermaidBlocks = () => Promise.resolve(0),
     renderResumeBanner,
-    // F9:「编辑重发」「回溯」把发过的一句连附件还给它的线程(id, text, files)：草稿归 composer-drafts.js,附件归 attachment-tray.js。
+    // F9:「编辑重发」「回溯」把发过的一句连附件还给它的线程(id, draft)：草稿归 composer-drafts.js,附件归 attachment-tray.js。
     handBack = () => {},
     saveAsMemory,
     sendPrompt,
@@ -879,10 +946,9 @@ export function createChatRenderPrimitives(deps = {}) {
     const panel = live.thinkingPanelObj;
     if (panel) {
       panel.setLive(false);
-      if (!panel.userToggled) panel.d.open = false;
+      if (!panel.userToggled && !personAt(panel.body)) panel.d.open = false;
     }
     if (live.thinkingRafId) { cancelAnimationFrame(live.thinkingRafId); live.thinkingRafId = 0; }
-    live.followThinkingPanel = false;
     live.thinkingActive = false;
     live.thinkingEl = null;
     live.thinkingNode = null;
@@ -976,7 +1042,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 服务端的 liveTurn 信封只送 {id,name,inputPreview,status},结果一律不下发(可能是整份文件、可能含密钥)。
     // 于是「这一步跑完没有」不能再只看 result 在不在:tc.status 是在途路径独有的一个【可选】字段
     // ('running'|'done'|'error'|'cancelled'),落盘消息的 toolCalls 上从来没有它 —— 静态平铺组 / 流式 tool_use 传进来的
-    // 对象不带 status;静态叙事只在这一步被停在半路、没有结果时给 'cancelled'。
+    // 对象不带 status;静态叙事只在这一步被停在半路、没有结果时给 'cancelled'，连同为什么（why）。
     const liveStatus = typeof tc.status === 'string' ? tc.status : '';
     const settled = liveStatus ? liveStatus !== 'running' : tc.result !== undefined;
     // 'cancelled'：被停在半路的一步（落盘后由静态叙事传进来），与流式收尾 finalizeLive 画的一样：「已停止」。
@@ -1040,9 +1106,9 @@ export function createChatRenderPrimitives(deps = {}) {
     const resLabel = el('div', 'tc-label', t('chat.result')); detail.appendChild(resLabel);
     const resPre = el('pre');
     if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result, tc.input, sourceLocator?.sessionId);
-    else resPre.textContent = stopped ? t('chat.stoppedByYou') : settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
+    else resPre.textContent = stopped ? tc.why || t('chat.toolCutOff') : settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
     if (sourceLocator && tc.result !== undefined) bindDisclosureSource(resPre, { ...sourceLocator, slot: 'tool-result' }, safeStringify(tc.result));
-    detail.appendChild(wrapPreWithCopy(resPre));
+    detail.appendChild(wrapPreWithCopy(resPre)); if (settled && !isError) offerProposal(resPre, tc.name, tc.result, { el, t, open: openThreadBatch });
     body.appendChild(detail);
     // 109b: 结果图内联缩略图,挂在含 result <pre> 的 detail 之后,只在终态(done)且非错误时懒请求预览。
     // imageHost 随卡片句柄一起返回,供流式路径在 tool_result 到达时再补一次(见 renderToolImageInto)。
@@ -1575,17 +1641,15 @@ export function createChatRenderPrimitives(deps = {}) {
         const box = $('promptInput');
         // 输入框里已经有一段没发出去的草稿:不覆盖它(修前一点就整段盖掉,草稿没了)。说一句,把光标留给用户自己决定。
         if (String(box.value || '').trim()) { toast(t('chat.editResendKeepDraft'), ''); box.focus(); return; }
-        handBack(state.currentSession?.id, msg.content || '', sentAttachments(msg));
+        handBack(state.currentSession?.id, sentDraft(msg));
       };
       const retry = el('button', '', t('chat.retry'));
       retry.dataset.act = 'retry';   // 错误卡上的「重试」按的就是它（session-experience.js retryLastTurn）
       retry.onclick = () => {
-        // 回合还在跑时 sendPrompt 会把这句话当【插话】递进去(它判的是「此刻有回合在跑」)—— 那不是「重试」。
-        const relay = state.sessionRelay;
-        const busy = state.streaming || Boolean(relay && state.currentSession && relay.sessionId === state.currentSession.id && relay.live === true);
-        if (busy) { toast(t('chat.retryWaitTurn'), ''); return; }
+        if (retryWouldSteer(state)) { toast(t('chat.retryWaitTurn'), ''); return; }
         // 显式给 attachments(哪怕是空数组):不去动、也不会误带输入框托盘里别的附件。
-        sendPrompt(msg.content || '', { attachments: sentAttachments(msg) });
+        const draft = sentDraft(msg);
+        sendPrompt(draft.text, { draft });
       };
       bar.append(edit, retry);
       // v0.8-S4b B2: 「⏪ 回溯到此处」— rewind the conversation to just before this message.
@@ -1677,37 +1741,18 @@ export function createChatRenderPrimitives(deps = {}) {
   function turnSeqForUserMessage(msg) {
     const session = state.currentSession;
     const msgs = (session && session.messages) || [];
-    if (Number.isFinite(Number(msg.turnSeq))) return Number(msg.turnSeq);
+    if (Number.isSafeInteger(Number(msg.turnSeq)) && Number(msg.turnSeq) > 0) return Number(msg.turnSeq);
     const idx = msgs.indexOf(msg);
     if (idx >= 0) {
       for (let j = idx + 1; j < msgs.length; j++) {
         const m = msgs[j];
+        if (m?.role === 'user') break;
         if (m && m.role === 'assistant' && m.turnSummary && Number.isFinite(Number(m.turnSummary.turnSeq))) return Number(m.turnSummary.turnSeq);
       }
     }
     // ordinal
     let n = 0; for (const m of msgs) { if (m && m.role === 'user') { n++; if (m === msg) return n; } }
     return null;
-  }
-  // Count the turns (user messages) and revertible files at/after the cut point, for the confirm modal.
-  // changed: turnSeq → what that round changed and nobody took back yet (the checkpoints of older rounds may be gone).
-  function rewindImpact(msg) {
-    const session = state.currentSession;
-    const msgs = (session && session.messages) || [];
-    const idx = msgs.indexOf(msg);
-    let turns = 0; const filePaths = new Set(), changed = new Map();
-    if (idx >= 0) {
-      for (let i = idx; i < msgs.length; i++) {
-        const m = msgs[i];
-        if (!m) continue;
-        if (m.role === 'user') turns++;
-        if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
-          for (const f of m.turnSummary.filesChanged) { if (f && f.revertible && !f.unclear && f.path) filePaths.add(f.path); }
-          changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => f.path));
-        }
-      }
-    }
-    return { turns, fileCount: filePaths.size, changed };
   }
   // Post-rewind refresh. The truncation is already durable when this runs, so every step is
   // best-effort: a failed reload must still leave the truthful "rewound" toast on screen. The 2026-10
@@ -1727,33 +1772,27 @@ export function createChatRenderPrimitives(deps = {}) {
       try { refreshToolPane(); } catch { /* 128f-⑫：回溯连文件一起退的话，「变更」页签要当场跟上 */ }
     } catch (error) { console.warn('[rewind] refresh after a successful rewind failed', error); }
   }
-  // Only the newest rounds with file changes keep the former contents. Say before the click how many files will not come all the way back.
-  async function noteLostCheckpoints(sid, changed, note) {
-    try {
-      const { entries } = await api('/api/checkpoints?sessionId=' + encodeURIComponent(sid));
-      const kept = new Set(entries.map(entry => Number(entry.turnSeq))), lost = new Set();
-      for (const [turnSeq, files] of changed) if (!kept.has(turnSeq)) for (const file of files) lost.add(file);
-      if (lost.size) { note.textContent = tCount('chat.rewindFilesLost', lost.size); note.hidden = false; }
-    } catch { /* the message afterwards says it too */ }
-  }
   function openRewindModal(msg) {
     if (state.streaming) { toast(t("toast.rewindStopTurn"), ''); return; }
     const sid = state.currentSession?.id;
     const targetTurnSeq = turnSeqForUserMessage(msg);
     if (!sid || targetTurnSeq == null) { toast(t("toast.rewindNoTurn"), 'err'); return; }
-    const { turns, fileCount, changed } = rewindImpact(msg), files = rewoundAttachments(state.currentSession.messages, msg, targetTurnSeq);
+    const turnSeq = Number(state.currentSession.turnSeq) || 0, rewindGen = Number(state.currentSession.rewindGen) || 0;
+    const observed = api('/api/sessions/' + encodeURIComponent(sid) + '?view=live').catch(() => null);
+    const { turns, group, fileCount, changed, limited } = rewindImpact(state.currentSession.messages, msg, targetTurnSeq), draft = rewoundDraft(group, group[0] || msg, targetTurnSeq);
     const body = el('div');
     body.append(el('p', '', tCount('chat.rewindConfirm', turns, { turns })));   // 英文 1 turn / N turns
-    const preview = el('div', 'rewind-preview'); preview.textContent = (msg.content || '').slice(0, 300);
+    const preview = el('div', 'rewind-preview'); preview.textContent = group.map(row => (row.content || '').slice(0, 300)).join('\n\n');
     body.append(preview);
     let fileBox = null;
     if (fileCount > 0) {
       const wrap = el('label', 'check');
       fileBox = document.createElement('input'); fileBox.type = 'checkbox'; fileBox.checked = true; // default-on when M>0
-      wrap.append(fileBox, document.createTextNode(t('chat.rewindFileCheck', { fileCount })));
+      wrap.append(fileBox, document.createTextNode(tCount('chat.rewindFileCheck', fileCount, { fileCount })));
       const note = el('p', 'muted'); note.hidden = true;
       body.append(wrap, note);
-      noteLostCheckpoints(sid, changed, note);
+      for (const files of limited) body.append(el('p', 'muted', t('changes.revert.editOnly', { files })));
+      noteLostCheckpoints(sid, changed, note, api, tCount);
     }
     const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';
     const cancel = el('button', '', t('common.cancel'));
@@ -1765,7 +1804,11 @@ export function createChatRenderPrimitives(deps = {}) {
       go.disabled = true; go.textContent = t('chat.rewinding');
       let r;
       try {
-        r = await api('/api/session/rewind', { method: 'POST', body: JSON.stringify({ sessionId: sid, targetTurnSeq, rollbackFiles: !!(fileBox && fileBox.checked) }) });
+        const snapshot = await observed;
+        if (!snapshot?.executionObservation) throw Error(t('chat.rewindCheckFailed'));
+        if (snapshot.execution !== null) throw Error(t('toast.rewindStopTurn'));
+        const expectedIdleState = { turnSeq, rewindGen, executionObservation: snapshot.executionObservation };
+        r = await api('/api/session/rewind', { method: 'POST', body: JSON.stringify({ sessionId: sid, targetTurnSeq, guardExecution: true, expectedExecution: null, expectedIdleState, rollbackFiles: !!(fileBox && fileBox.checked) }) });
       } catch (e) {
         // Only the rewind request itself decides success: an error here means nothing was cut.
         go.disabled = false; go.textContent = t('chat.rewind');
@@ -1779,17 +1822,11 @@ export function createChatRenderPrimitives(deps = {}) {
         return;
       }
       // 撤掉的那句话连附件一起还给它的线程，赶在下面的重读之前：线程里已经没有它了，这时刷新或关窗也不能丢。
-      handBack(sid, String(r.lastUserText || ''), files);
+      const text = String(r.lastUserText || '');
+      handBack(sid, text === draft.text ? draft : { text, attachments:draft.attachments, work:undefined });
       // The truncation is already on disk from here on: reload failures must not read as a failure.
       await refreshAfterRewind(sid);
-      const reverted = (r.filesReverted || []).length;
-      const failed = (r.filesFailed || []).length;
-      const lost = (r.filesNotRestored || []).length;
-      let m = t('chat.rewindToast', { removed: r.removedTurns || 0 });
-      if (reverted) m += t('chat.rewindToastFiles', { reverted });
-      if (failed) m += t('chat.rewindToastFailed', { failed });
-      if (lost) m += tCount('chat.rewindToastLost', lost);
-      toast(m, failed || lost ? '' : 'ok'); toastKeptCopies(r.filesReverted);
+      toastRewindResult(r, t, tCount, toast, toastKeptCopies);
     };
   }
   return {

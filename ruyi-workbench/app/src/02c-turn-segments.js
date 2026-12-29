@@ -19,6 +19,7 @@
 // What only the page knew until the turn was over is kept here too, so that a thread that is opened again shows the same: how long
 // a tool took, and of a helper its task, role, model, state and a short result. `at` is when the event came. It is handed in, this
 // file never looks at the clock: a page that goes back to a running turn replays its events in one go, and would measure nothing.
+// The page folds its events with a copy of this function: after a change run  node dev-harness/turn-segments-copy.js --write
 function createTurnSegmentBuilder() {
   // 这几个常量与这个小函数【故意留在函数体内】:dev-harness/turn-narrative.static.e2e.js 是把
   // createTurnSegmentBuilder 整段抠出来在 vm 沙箱里跑的,挂在模块顶层的东西那边一个也看不见。
@@ -67,7 +68,7 @@ function createTurnSegmentBuilder() {
   const createBatchId = engine => `${String(engine || 'turn')}-batch-${++batchSeq}`;
   // 后台 run 的子代理 / 工作流卡(background:true)是「环境卡」:run 与父回合解耦,节点什么时候起(并发上限放行、依赖满足)
   // 不由父回合决定,它们常常在父回合还在写思考的当口到达。思考段不被它们切开 —— 否则同一段连续思考落盘成
-  // thinking | subagent | thinking,刷新后画成几块(实时壳里同一段是一块,见 chat-stream-runtime 的 isThinkingNarrativeBoundary)。
+  // thinking | subagent | thinking,刷新后画成几块(实时壳里同一段是一块,见 turn-words.js 的 thoughtGoesOn)。
   // 只对思考段生效:正文段仍按事件顺序被卡片隔开(那是用户读得到的位置信息)。
   const isAmbientBackgroundCard = segment => !!segment && segment.background === true
     && (segment.type === 'subagent' || segment.type === 'workflow');
@@ -172,7 +173,7 @@ function createTurnSegmentBuilder() {
     if (evt.type === 'plan_decision') {
       const segment = planSegments.get(String(evt.planId || ''));
       if (segment) {
-        segment.status = evt.decision === 'approve' ? 'approved' : 'rejected';
+        segment.status = evt.expired ? 'cancelled' : evt.decision === 'approve' ? 'approved' : 'rejected';
         if (evt.note) segment.note = String(evt.note).slice(0, 2000);
       }
       fallbackBatchId = ''; lastEventType = 'plan_decision';
@@ -207,16 +208,8 @@ function createTurnSegmentBuilder() {
         segment = { id: nextId(), type: 'workflow', workflowId, status: 'running', state: String(evt.state || 'running'), eventCount: 0 };
         segments.push(segment); workflowSegments.set(workflowId, segment);
       }
-      if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 与父回合解耦
-      segment.eventCount += 1;
-      segment.state = String(evt.state || segment.state || 'running');
-      if (Number.isFinite(Number(evt.nodeCount))) segment.nodeCount = Number(evt.nodeCount);
-      if (evt.nodeId != null) segment.lastNodeId = String(evt.nodeId);
-      if (Number.isFinite(Number(evt.succeeded))) segment.succeeded = Number(evt.succeeded);
-      if (Number.isFinite(Number(evt.failed))) segment.failed = Number(evt.failed);
-      if (evt.state === 'end') segment.status = evt.status === 'completed' || Number(evt.failed) === 0 ? 'done' : 'error';
-      else if (evt.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
-      else segment.status = 'running';
+      noteCrewEvent(segment, evt);
+      if (evt.state === 'node_end') judgeHelperSegment(segments.findLast(row => row.type === 'subagent' && row.workflowId === workflowId && row.agentKey === String(evt.nodeId)), evt);
       fallbackBatchId = ''; lastEventType = 'workflow';
       return;
     }
@@ -249,7 +242,7 @@ function createTurnSegmentBuilder() {
       fallbackBatchId = ''; lastEventType = 'steer';
       return;
     }
-    if (evt.type === 'result' && evt.ok === false && (evt.error || evt.reason)) {
+    if (evt.type === 'turn_failed' && (evt.error || evt.reason)) {
       segments.push({ id: nextId(), type: 'error', ...errorSegmentFacts(evt) });
       fallbackBatchId = ''; lastEventType = 'error';
     }
@@ -321,7 +314,7 @@ function createTurnSegmentBuilder() {
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
 }
 
-// What the card of a failed turn needs, from the result event.
+// What the card of a failed turn needs, from the event that says why (10b).
 function errorSegmentFacts(evt) {
   const detail = evt.errorInfo && typeof evt.errorInfo === 'object' ? evt.errorInfo : evt.error && typeof evt.error === 'object' ? evt.error : {};
   const code = evt.code || detail.code;
@@ -350,11 +343,48 @@ function helperSegmentFacts(evt) {
   return facts;
 }
 function settleHelperSegment(segment, evt) {
-  segment.status = evt.ok === false ? 'error' : 'done';
+  segment.status = evt.interrupted ? 'cancelled' : evt.ok === false ? 'error' : 'done';
+  if (evt.interrupted) return;   // it was stopped, and what it says about that is a word of ours
   if (Number.isFinite(evt.resultChars)) segment.resultChars = evt.resultChars;
   const result = segment.driver === 'claude' || typeof evt.result !== 'string' ? '' : evt.result;
   if (result) segment.result = result.slice(0, HELPER_RESULT_CHARS);
   if (result && (evt.resultTruncated === true || result.length > HELPER_RESULT_CHARS)) segment.resultTruncated = true;
+}
+// What the team makes of the work of a helper, when it is over for good. It has checks of its own (a gate, a form, steps that were asked
+// for), so one that ended well can still not be taken: `error` says why, beside what he brought. One that failed by himself failed for the
+// reason that the team gives; his own can be a word of ours.
+function judgeHelperSegment(segment, { status, error }) {
+  if (!segment || !['failed', 'rejected'].includes(status) || !['done', 'error', 'rejected'].includes(segment.status)) return;
+  const why = String(error || '').slice(0, 400), own = segment.status === 'error' && !segment.error;   // as much as the team brings back of it (08 AGENT_ENVELOPE_ERROR_MAX)
+  if (!own) { segment.status = status === 'rejected' ? 'rejected' : 'error'; if (why) segment.error = why; }
+  else if (why && !String(segment.result || '').startsWith(why)) { segment.result = why; delete segment.resultTruncated; }
+}
+// Claude Code answers at once when it has sent an agent into the background: "Async agent launched successfully.", the number of the agent
+// and, further down, the file to watch. An answer can speak of all that, too, and ends with the number of its agent.
+function isAgentReceipt(text) {
+  const said = String(text || ''), agent = said.search(/^[ \t]*(?:agentId|agent_id|taskId|task_id)[ \t]*:/im), file = said.search(/^[ \t]*(?:output_file|outputFile)[ \t]*:/im);
+  return /^\s*(?:async|background|remote) (?:agent|task) (?:launched|started)(?: successfully)?[.!]?[ \t]*(?:\([^\n]*\))?[ \t]*(?:\r?\n|$)/i.test(said) || agent >= 0 && file > agent;
+}
+// A run may succeed even when the team skipped a task or declined a result.
+function crewCounts(nodes) {
+  const counts = { succeeded: 0, failed: 0, rejected: 0, skipped: 0 };
+  for (const node of nodes) {
+    if (node && Object.hasOwn(counts, node.status)) counts[node.status]++;
+    else if (['blocked', 'interrupted', 'cancelled'].includes(node?.status)) counts.failed++;
+  }
+  return counts;
+}
+// How the run of a team goes, from one of its events.
+function noteCrewEvent(segment, evt) {
+  if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 与父回合解耦
+  segment.eventCount += 1;
+  if (segment.state !== 'run_paused' || ['run_resumed', 'end', 'start'].includes(evt.state)) segment.state = String(evt.state || segment.state || 'running');
+  if (Number.isFinite(Number(evt.nodeCount))) segment.nodeCount = Number(evt.nodeCount);
+  if (evt.nodeId != null) segment.lastNodeId = String(evt.nodeId);
+  for (const key of ['succeeded', 'failed', 'rejected', 'skipped']) if (Number.isFinite(Number(evt[key]))) segment[key] = Number(evt[key]);
+  if (evt.state === 'end') segment.status = evt.status === 'stopped' ? 'cancelled' : ['completed', 'succeeded'].includes(evt.status) || Number(evt.failed) === 0 ? 'done' : 'error';
+  else if (segment.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
+  else segment.status = 'running';
 }
 
 // 两段文字拼成一份时之间补一个空行:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;

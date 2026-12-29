@@ -5,6 +5,7 @@
 //
 // Usage (Windows, from the repository):
 //   node dev-harness/release-package-acceptance.js --slim <Ruyi-slim.zip> --full <Ruyi-full.zip> --output <new short dir>
+//                                      3.5 asks for one whole run below a folder with a space and Chinese letters: --output "D:\验 收"
 //     [--baseline-tag v3.0.1]          upgrade-drill baseline release tag (default v3.0.1). The tag must exist and its
 //                                      ruyi-workbench/package.json must declare exactly that version (v<version>).
 //     [--baseline-ref <git ref>]       optional; must resolve to the same commit as refs/tags/<baseline-tag>
@@ -76,6 +77,9 @@ function findBundleRoot(dir) {
   const children = fs.readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => path.join(dir, entry.name)).filter(isBundle);
   return children.length === 1 ? children[0] : null;
 }
+// No fs.cpSync here: Node 24 ends without a word when a path has Chinese letters.
+// Started from Git Bash, the bare name is another tar, one that takes "C:\" for a computer in the network.
+const TAR = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
 let args = Object.freeze({});
 let ROOT = path.resolve(__dirname, '..');
 const { createRunner } = require('./lib/harness');
@@ -529,14 +533,14 @@ async function snapshot(server, data, seeded, expectEncryption) {
 }
 async function extract(zip, variant) {
   const dest = path.join(scratch, variant); fs.mkdirSync(dest);
-  const entries = cp.execFileSync('tar.exe', ['-tf', zip], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }).split(/\r?\n/).filter(Boolean);
+  const entries = cp.execFileSync(TAR, ['-tf', zip], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }).split(/\r?\n/).filter(Boolean);
   check(entries.length > 10 && entries.every(name => !/^(?:\/|[a-z]:)|(?:^|\/)\.\.(?:\/|$)/i.test(name.replace(/\\/g, '/'))), variant + ': ZIP entries have safe relative paths');
   check(uniqueArchiveEntries(entries), variant + ': ZIP has no case-colliding duplicate entries');
   if (variant === 'full') {
     const runtimePrefix = 'mcp/ai-computer-control/python_embed/Lib/site-packages/ai_computer_control/';
     check(!entries.some(name => name.replace(/\\/g, '/').startsWith(runtimePrefix) && /(?:\/__pycache__(?:\/|$)|\.pyc$)/i.test(name)), 'Full actual ZIP excludes stale bytecode from the synchronized ACC runtime');
   }
-  await run('tar.exe', ['-xf', zip, '-C', dest], {}, variant + '-extract', 600000);
+  await run(TAR, ['-xf', zip, '-C', dest], {}, variant + '-extract', 600000);
   const files = ['app/server.js', 'app/src/manifest.json', 'app/public/index.html', 'Ruyi.exe', 'RuyiDesktop.exe', 'WebView2Loader.dll', 'runtime/node/node.exe', 'Start-Workbench.cmd', 'package.json'];
   check(files.every(file => fs.existsSync(path.join(dest, file))), variant + ': actual ZIP contains all launch modes');
   check(RELEASE_DOCUMENTS.every(file => fs.existsSync(path.join(dest, file)) && hash(path.join(dest, file)) === hash(path.join(ROOT, file))),
@@ -625,7 +629,7 @@ async function fullInstall(bundle) {
   check(registration.releaseMarker === 'keep' && registration.mcpServers.unrelated.command === 'synthetic-unrelated' && path.resolve(registration.mcpServers['ai-computer-control'].command) === path.resolve(installedPython), 'Full registers installed MCP without losing unrelated local configuration');
   const second = await run(python, ['-I', '-B', '-X', 'utf8', path.join(acc, 'install.py'), '--ensure'], { cwd: acc, env }, 'full-second-ensure', 120000);
   check(/already installed/.test(second) && hash(state) === before, 'Full second ensure is idempotent, not a reinstall');
-  const provenance = "import os, ai_computer_control, ai_computer_control.server as s; import winsdk.windows.media.ocr; assert os.path.commonpath([ai_computer_control.__file__, os.environ['ACC_INSTALL_DIR']]) == os.environ['ACC_INSTALL_DIR']; assert len(s.mcp._tool_manager.list_tools()) == 108; print('installed ACC 108 tools and WinSDK OCR imports verified')";
+  const provenance = "import os, ai_computer_control, ai_computer_control.server as s; import winsdk.windows.media.ocr; assert os.path.commonpath([ai_computer_control.__file__, os.environ['ACC_INSTALL_DIR']]) == os.environ['ACC_INSTALL_DIR']; assert s.VERSION == '1.10.0'; assert len(s.mcp._tool_manager.list_tools()) == 109; print('installed RCC 109 tools and WinSDK OCR imports verified')";
   await run(installedPython, ['-I', '-B', '-X', 'utf8', '-c', provenance], { cwd: scratch, env }, 'full-installed-imports');
   for (const module of ['ai_computer_control.server', 'ai_computer_control']) await installedMcp(installedPython, module, env);
   await run(installedPython, ['-B', '-X', 'utf8', path.join(acc, 'tests/smoke_stdio.py')], { cwd: acc, env }, 'full-real-mcp-stdio', 180000);
@@ -656,7 +660,7 @@ async function installedMcp(python, module, env) {
     await send('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'release-acceptance', version: '1' } });
     await send('notifications/initialized', {}, true);
     const list = await send('tools/list', {});
-    check(list.tools?.length === 108 && list.tools.some(tool => tool.name === 'file_info'), module + ': installed runtime exposes 108 tools over real stdio');
+    check(list.tools?.length === 109 && list.tools.some(tool => tool.name === 'file_info'), module + ': installed runtime exposes 109 tools over real stdio');
     const file = path.join(scratch, 'mcp-file-info.txt'); fs.writeFileSync(file, 'synthetic MCP evidence');
     const result = await send('tools/call', { name: 'file_info', arguments: { path: file } });
     const info = JSON.parse(result.content.find(item => item.type === 'text').text);
@@ -669,10 +673,10 @@ async function installedMcp(python, module, env) {
 // Seeds the upgrade drill from the actual released ZIP of the baseline tag instead of tag source.
 async function extractBaseline(zip, tag, candidateNode) {
   const dest = path.join(scratch, 'baseline-release'); fs.mkdirSync(dest);
-  const entries = cp.execFileSync('tar.exe', ['-tf', zip], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }).split(/\r?\n/).filter(Boolean);
+  const entries = cp.execFileSync(TAR, ['-tf', zip], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }).split(/\r?\n/).filter(Boolean);
   check(entries.length > 10 && entries.every(name => !/^(?:\/|[a-z]:)|(?:^|\/)\.\.(?:\/|$)/i.test(name.replace(/\\/g, '/'))), 'baseline ' + tag + ' ZIP entries have safe relative paths');
   check(uniqueArchiveEntries(entries), 'baseline ' + tag + ' ZIP has no case-colliding duplicate entries');
-  await run('tar.exe', ['-xf', zip, '-C', dest], {}, 'baseline-zip-extract', 600000);
+  await run(TAR, ['-xf', zip, '-C', dest], {}, 'baseline-zip-extract', 600000);
   const bundle = findBundleRoot(dest);
   check(Boolean(bundle), 'baseline ' + tag + ' ZIP contains one package root with package.json and app/server.js');
   const tagServer = cp.execFileSync('git', ['show', 'refs/tags/' + tag + ':ruyi-workbench/app/server.js'], { cwd: ROOT, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
@@ -720,7 +724,7 @@ async function main() {
       const oldRoot = path.join(scratch, 'baseline-source'); fs.mkdirSync(oldRoot);
       const archive = path.join(scratch, 'baseline.tar');
       await run('git', ['archive', '--format=tar', '--output=' + archive, args['baseline-ref'], 'ruyi-workbench'], { cwd: ROOT }, 'baseline-archive');
-      await run('tar.exe', ['-xf', archive, '-C', oldRoot], {}, 'baseline-extract');
+      await run(TAR, ['-xf', archive, '-C', oldRoot], {}, 'baseline-extract');
       oldBundle = path.join(oldRoot, 'ruyi-workbench'); fs.mkdirSync(path.join(oldBundle, 'runtime/node'), { recursive: true });
       fs.copyFileSync(path.join(bundles.slim, 'runtime/node/node.exe'), path.join(oldBundle, 'runtime/node/node.exe'));
     }
@@ -735,7 +739,7 @@ async function main() {
       const memory = (await old.request('/api/tools/workbench_memory_read', { sessionId: seeded.id, id: 'release-upgrade', scope: 'global' })).result;
       check(memory?.ok === true && memory.memory.body.includes('Preserve this synthetic old reference.'), 'old runtime reads the compatible reference');
     } finally { await stop(old.child); }
-    const backup = path.join(scratch, 'baseline-backup'); fs.cpSync(oldData, backup, { recursive: true });
+    const backup = path.join(scratch, 'baseline-backup'); await fs.promises.cp(oldData, backup, { recursive: true });
     for (const variant of ['slim', 'full']) {
       const bundle = bundles[variant];
       for (const executable of [false, true]) {
@@ -751,7 +755,7 @@ async function main() {
           await candidateVaultAndRules(server, data, work, label);
         } finally { await stop(server.child); }
       }
-      const upgraded = path.join(scratch, variant + '-upgrade-data'); fs.cpSync(backup, upgraded, { recursive: true });
+      const upgraded = path.join(scratch, variant + '-upgrade-data'); await fs.promises.cp(backup, upgraded, { recursive: true });
       let continued, vaultAfterContinuation;
       for (let restart = 0; restart < 3; restart++) {
         const current = await serve(bundle, upgraded, path.join(scratch, variant + '-upgrade-home'), true);
@@ -784,7 +788,7 @@ async function main() {
       finally { await stop(encryptedRestart.child); }
       await journeys(bundle, variant);
     }
-    const restored = path.join(scratch, 'restored-' + baselineName + '-data'); fs.cpSync(backup, restored, { recursive: true });
+    const restored = path.join(scratch, 'restored-' + baselineName + '-data'); await fs.promises.cp(backup, restored, { recursive: true });
     const rollback = await serve(oldBundle, restored, path.join(scratch, 'rollback-home'));
     try { check(JSON.stringify(await snapshot(rollback, restored, seeded)) === JSON.stringify(before), 'restore original backup to ' + baselineTag + ' preserves all seeded facts'); }
     finally { await stop(rollback.child); }

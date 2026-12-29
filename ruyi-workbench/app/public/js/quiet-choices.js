@@ -1,0 +1,211 @@
+'use strict';
+
+import { agentCliMeta } from './agent-cli-registry.js';
+import { getLocale } from './i18n.js';
+import { activeCliRoute, answers, button, clear, el, followAsks, looksNonTextModel, newTasksSay, otherKindSays, resolveEngineRoute, saidForGood, stewardModelMenuView, together } from './steward-chips.js';
+import { icon } from './icons.js';
+import { modelStateOf } from './model-choice.js';
+import { effortForThread, THINK, thinkOf } from './thread-effort.js';
+export { THINK, thinkOf };
+
+// The two sentences under the box of the new look (3.5 面6), and the menu behind each: which model and how long it thinks; what it asks about.
+// They are the choices of js/steward-chips.js in other words: the same buttons, the same way to save. What is written here is only what they say and what the menus hold.
+// Every sentence about the rights was held against the program (07 nativeToolGate, 06i stewardExemptDelegationVerdict, 13l, 05 buildArgs); unit/quiet-choices.test.js asks the program again.
+export const LEVELS = Object.freeze(['plan', 'default', 'acceptEdits', 'auto', 'bypass']);
+const ASKED = Object.freeze(['auto', 'bypass']);      // nobody comes to these two without a question (01e PERMISSION_MODES_REQUIRING_CONFIRM)
+const ROWS = 5;                                       // so many models are in sight; the others stand behind one line
+
+// Claude Code is started without a way to ask at 危险的才问 (05 buildArgs): there it judges by itself, and nothing comes to anybody to say yes to. Some sentences are others then.
+const itself = (session, config) => activeCliRoute(resolveEngineRoute(session, config));
+const OWN = Object.freeze({ auto: 'auto.self', 'auto.you': 'auto.self', 'auto.hint': 'auto.self.hint', 'plan.hint': 'plan.self.hint', 'bypass.ask': 'bypass.self.ask' });
+// The steward says yes in somebody's place only when he is on, when it is allowed in Settings, and when nobody has told him to leave this thread alone.
+const nodding = config => config?.stewardEnabledV1 === true && config?.stewardExemptDelegationV1 === true;
+export const mayNod = (session, config) => nodding(config) && session?.stewardWatch !== false && !itself(session, config);
+export const levelOf = (session, config) => { const mode = String(session?.permissionMode || config?.permissionMode || 'default'); return LEVELS.includes(mode) ? mode : 'default'; };
+// A name that is too long loses its middle: the beginning says what it is, the end which one.
+export const shortName = (name, most = 24) => { const all = [...String(name || '')]; return all.length <= most ? all.join('') : `${all.slice(0, most - 9).join('')}…${all.slice(-8).join('')}`; };
+const here = provider => { try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(String(provider?.baseUrl || '')).hostname); } catch { return false; } };
+
+export function createQuietChoices({ t, state, openSettings = () => {}, api = async () => null, toast = () => {}, tidy = () => {}, room = () => null, showRoom = () => {}, runs = () => false, late = () => '', cliRuns = () => null, waived = () => false }) {
+  const config = () => state?.config || {}, rights = (session, what) => t(`look.rights.${itself(session, config()) && OWN[what] || what}`);
+  // Who is at work now is not always who answers the next turn (cliRuns; null: nobody has said).
+  const turnsTo = session => runs() && cliRuns() !== null && cliRuns() !== itself(session, config());
+  const providerOf = id => (config().providers || []).find(one => one?.id === id);
+  // An empty model on a service follows its current model. Keep the stored route empty.
+  function answering(session) {
+    const route = resolveEngineRoute(session, config());
+    if (route.engine === 'openai' && !route.model) route.model = providerOf(route.providerId)?.model || '';
+    return route;
+  }
+  function effort(own) {
+    const session = own.session(), route = resolveEngineRoute(session, config());
+    if (modelStateOf(session, config()) !== 'ready') return null;
+    const choice = effortForThread(session, route, config());
+    if (choice.off) return choice;
+    const save = value => {
+      const key = choice.providerMode ? 'provider.reasoningEffort' : 'thinkingEffort';
+      const receipt = t(runs() ? 'modelMenu.effortChangedNextTurn' : 'modelMenu.effortChanged', { effort: t(`${key}.${value || 'default'}`) });
+      return own.patch({ threadEffort: value }, receipt);
+    };
+    return { ...choice, save, scope: t(runs() ? 'look.think.scopeNext' : 'look.think.scope') };
+  }
+  const engineName = route => (route.engine === 'openai' ? String(providerOf(route.providerId)?.label || route.providerId) : agentCliMeta(route.agentCliType).label);
+  const line = (...children) => { const node = el('div', 'look-line'); node.append(...children); return node; };
+  const heading = kind => {
+    const node = el('h4', 'look-head'), aside = el('span', 'look-aside', t(`look.${kind}.${runs() ? 'scopeNext' : 'scope'}`));
+    aside.dataset.scope = kind;
+    node.append(el('span', '', t(`look.${kind}.title`)), aside); return node;
+  };
+  const option = (words, { on = null, aside = '', run }) => {
+    const node = button('steward-chip-option look-option', '', run); node.setAttribute('role', on === null ? 'menuitem' : 'menuitemradio');
+    const tick = el('span', 'look-tick'); if (on !== null) { node.setAttribute('aria-checked', String(on)); if (on) { const glyph = icon('check', 14); if (glyph) tick.append(glyph); } }
+    node.append(tick, el('span', 'look-option-name', words)); if (aside) node.append(el('span', 'look-aside', aside)); return node;
+  };
+
+  /* what the two sentences say */
+  const is = route => one => one.id === route.model && one.group === (route.engine === 'openai' ? route.providerId : 'agent:' + route.agentCliType);
+  function value(kind, own, chip) {
+    const session = own.session();
+    if (kind === 'permission') {
+      const level = levelOf(session, config()), says = rights(session, ASKED.includes(level) ? `${level}.you` : level); chip.dataset.level = level;
+      // A turn that Claude Code is in the middle of has not taken the change over (05 followClaudeTurn); or the other kind of engine was chosen while it runs, and this level is not the same there.
+      return late() === 'asked' ? t('look.rights.telling', { level: says }) : late() || level === 'auto' && turnsTo(session) ? t('look.rights.next', { level: says }) : says;
+    }
+    if (kind !== 'model' || modelStateOf(session, config()) !== 'ready') return null;
+    const route = answering(session), name = own.options(route).find(is(route))?.label || route.model || engineName(route);
+    const choice = effortForThread(session, route, config());
+    const think = t(`look.think.${choice.off ? 'off' : thinkOf(choice.current)}`).toLowerCase();
+    const full = t('look.model.sentence', { model: name, think }), model = shortName(name);
+    if (chip.dataset.modelTitle !== full) chip.dataset.modelTitle = full;
+    if (chip.dataset.modelName !== model) chip.dataset.modelName = model;
+    return t('look.model.sentence', { model, think });
+  }
+
+  /* how long it thinks, which model, how much room is left */
+  function appendThinking(menu, own, route) {
+    const { off, current: now, save } = effort(own), chosen = thinkOf(now);
+    if (off) return menu.append(el('p', 'look-note', t('look.think.off.hint')));
+    const title = heading('think'), three = el('div', 'look-seg'); title.id = 'lookThinkTitle';
+    three.setAttribute('role', 'group'); three.setAttribute('aria-labelledby', title.id); three.title = t('modelMenu.effortRebillHint');
+    for (const [name, effort] of Object.entries(THINK)) {
+      const one = button('', t(`look.think.${name}`), async () => {
+        if (three.hasAttribute('aria-busy')) return;
+        three.dataset.effort = effort;
+        three.setAttribute('aria-busy', 'true');
+        const saved = await save(effort);
+        three.removeAttribute('aria-busy');
+        if (three.parentNode === menu && (saved || own.session()?.threadEffort === effort)) own.again();
+      });
+      one.setAttribute('aria-pressed', String(name === chosen)); one.dataset.think = name; three.append(one);
+    }
+    const exact = now !== THINK[chosen] ? ' ' + t('look.think.exact', { value: t(route.engine === 'openai' ? `provider.reasoningEffort.${now}` : `thinkingEffort.${now}`) }) : '';
+    const note = el('p', 'look-note', t(`look.think.${chosen}.hint`) + exact); note.id = 'lookThinkNote';
+    three.setAttribute('aria-describedby', note.id);
+    menu.append(title, three, note);
+  }
+  function modelMenu(menu, own) {
+    const session = own.session(), route = answering(session);
+    appendThinking(menu, own, route);
+    menu.append(heading('model'));
+    // In sight: the one in use, the usual one, what was used last, then the first of the list, in the order of the list.
+    const current = is(route), usual = is(answering(null)), candidates = own.options(route);
+    const all = candidates.filter(one => one.id && (!looksNonTextModel(one.id) || current(one))), key = one => one.group + '\n' + one.id;
+    const last = stewardModelMenuView({ options: all, usage: own.usage() }).recent, seen = new Set(), names = new Map();
+    for (const one of all) {
+      const name = shortName(one.label, 30);
+      if (!names.has(name)) names.set(name, []);
+      names.get(name).push(one);
+    }
+    for (const one of [...all.filter(current), ...all.filter(usual), ...last, ...all]) {
+      seen.add(key(one)); if (seen.size === ROWS) break;
+    }
+    if (!candidates.length) menu.append(el('p', 'look-note', t('stewardShell.chips.noModels')));
+    for (const one of all) {
+      if (!seen.delete(key(one))) continue;
+      const name = shortName(one.label, 30), same = names.get(name).filter(other => other !== one);
+      let detail = '';
+      if (same.some(other => other.group === one.group)) detail = one.id;
+      else if (same.some(other => shortName(other.groupLabel, 18) === shortName(one.groupLabel, 18))) detail = one.group;
+      else if (same.length) detail = one.groupLabel;
+      const local = route.engine === 'openai' && here(providerOf(one.group));
+      const aside = detail ? shortName(detail, 18) : usual(one) ? t('look.model.usual') : local ? t('look.model.here') : '';
+      const row = option(name, { on: current(one), aside,
+        run: () => current(one) ? own.close() : own.pick(route.engine === 'openai' ? { engine: 'openai', providerId: one.group, model: one.id } : { ...route, model: one.id }) });
+      row.title = [...new Set([one.label, one.id, one.groupLabel, detail].filter(Boolean))].join(' · ');
+      row.setAttribute('aria-label', aside && !detail ? row.title + ' · ' + aside : row.title);
+      row.dataset.modelId = one.id; menu.append(row);
+    }
+    const more = option(t('look.model.all'), { run: () => {
+      clear(menu); menu.classList.add('is-all'); own.old('model', menu); own.place(menu);
+      (menu.querySelector('input') || menu.querySelector('.steward-chip-option'))?.focus();
+    } });
+    more.dataset.chipAction = 'all';
+    // Nobody knows it before the first answer, and again after the model was changed; only then, with nothing said yet, it is roomy for sure.
+    const used = room(), begun = (state?.currentSession?.messages || []).some(one => one?.role === 'assistant');
+    const left = button('look-quiet', used === null && begun ? t('look.room.unknown') : used === null || used < 50 ? t('look.room.wide') : t('ctx.plain.used', { pct: used }), () => { own.close(); showRoom(); }); left.title = t('ctx.plain.hint');
+    menu.append(more, el('hr'), line(left, button('look-act', t('look.room.tidy'), () => { own.close(); tidy(); })));
+    own.focus(menu.querySelector('[aria-checked="true"]') || more);
+  }
+
+  /* what it asks about */
+  const ways = session => {
+    const nods = mayNod(session, config()), table = el('span', 'look-ways');
+    if (itself(session, config())) { table.classList.add('is-text'); table.textContent = t('look.rights.auto.self.what'); return table; }
+    for (const [name, words] of [['does', 'does.what'], ...(nods ? [['nods', 'nods.what'], ['waits', 'waits.what']] : [['waits', 'waits.all']])]) table.append(el('span', 'look-way', t(`look.rights.${name}`)), el('span', '', t(`look.rights.${words}`)));
+    table.append(el('span', 'look-way-note', t('look.rights.waits.note'))); return table;
+  };
+  function rightsMenu(menu, own) {
+    const session = own.session(), level = levelOf(session, config()), usual = levelOf(null, config()), mine = Boolean(session?.permissionMode);
+    for (const one of LEVELS) {
+      // The line with the tick is where one is already: pressing it shuts the menu and changes nothing.
+      const row = option(rights(session, one), { on: one === level, run: () => (one === level ? own.close() : ASKED.includes(one) ? ask(menu, own, one) : choose(own, one)) }), more = one === level && one === 'auto' && ways(session);
+      row.classList.add('look-level'); row.dataset.permissionMode = one; if (one === 'bypass') row.classList.add('is-lost');
+      row.append(more || el('span', 'look-level-says', rights(session, `${one}.hint`))); menu.append(row);
+    }
+    // What the lines above do not say of this moment: what need not be asked again, that Claude Code does not change its level in the middle of a turn for sure, and that they speak of another
+    // engine than the one at work.
+    const besides = together([(saidForGood(config(), resolveEngineRoute(session, config())) || waived()) && t('look.rights.waived'), runs() && (cliRuns() ?? itself(session, config())) && t('look.rights.running.cli'), turnsTo(session) && t('look.rights.running.other')]); if (besides) menu.append(el('p', 'look-note', besides));
+    // "Yes for you" has a meaning at one level only, and not for Claude Code: there the line and its way into Settings.
+    const nods = level === 'auto' && !itself(session, config()), change = () => { own.close(); openSettings('steward'); field(config().stewardEnabledV1 === true ? 'cfgStewardExemptDelegation' : 'cfgStewardEnabled'); };
+    // Back to what new tasks have: always there for a thread that has a level of its own, and it says which level that is now. In one state this
+    // makes eight things to press (risky steps, another default): the approved menu has the way into Settings and "new tasks, too" there, and nowhere else can a thread be told to follow again.
+    const wide = followAsks(session, config()), whole = []; if (mine) whole.push(button('look-act', t('look.rights.follow', { level: rights(session, usual) }) + (wide ? '…' : ''), () => { if (wide) ask(menu, own, wide, 'follow'); else { own.close(); own.patch({ permissionMode: null }); } }));
+    if (mine && usual !== level) whole.push(button('look-act', t('look.rights.everywhere'), () => ask(menu, own, level, 'all')));
+    menu.append(el('hr'), ...(nods ? [line(el('span', '', t(nodding(config()) ? 'look.rights.nodsOn' : 'look.rights.nodsOff')), button('look-act', t('look.rights.change'), change))] : []), line(el('span', '', t(mine ? 'look.rights.own' : 'look.rights.follows')), ...whole));
+    own.focus(menu.querySelector('[aria-checked="true"]'));
+  }
+  // The page of the steward in Settings is long: go to the switch itself.
+  const field = id => setTimeout(() => { const node = globalThis.document?.getElementById(id); node?.scrollIntoView({ block: 'center' }); node?.focus({ preventScroll: true }); }, 0);
+  const choose = (own, level, sure = false) => { own.close(); own.patch({ permissionMode: level, ...(sure ? { confirm: true } : {}) }); };
+  // The two levels that ask least are asked about first, in the page of today and here; the program wants to be told that somebody was (13d).
+  // 'all': new tasks are to begin with it, too. Then every level is asked about: threads without a level of their own change with it (01e, 02d), and what is said is about the engine new tasks begin with.
+  // 'follow': the thread goes back to what new tasks have, and that is one of the two. The program is told which level was asked about: if another window has changed it in between, it says no.
+  function ask(menu, own, level, how = '') {
+    const all = how === 'all', agreed = () => (all ? void everywhere(own, level) : how ? (own.close(), own.patch({ permissionMode: null, confirm: true, follows: level })) : choose(own, level, true));
+    clear(menu); const about = all ? null : own.session(), says = words => el('p', 'look-ask-more', words), pair = el('div', 'look-pair'), no = button('look-even', t('look.rights.no'), own.close), yes = button('look-even', t(`look.rights.${level === 'bypass' ? level : 'auto'}.yes`), agreed);
+    no.dataset.confirm = 'cancel'; yes.dataset.confirm = 'ok'; pair.append(no, yes); menu.classList.add('is-question');
+    menu.append(el('p', 'look-ask', t({ all: 'look.rights.askAll', follow: 'look.rights.askFollow' }[how] || 'look.rights.ask', { level: rights(about, level) })), level === 'auto' ? ways(about) : says(rights(about, level === 'bypass' ? 'bypass.ask' : `${level}.hint`)));
+    const more = [...(all ? [otherKindSays(level, config(), state, own.session()), ...newTasksSay(config(), state, own.session())] : []), ASKED.includes(level) && answers(about, config()) && 'look.rights.answers', level === 'auto' && 'look.rights.auto.undo'];
+    if (more.some(Boolean)) menu.append(says(together(more.map(key => key && t(key)))));
+    menu.append(pair); own.place(menu); no.focus();
+  }
+  async function everywhere(own, level) {
+    own.close();
+    try {
+      const saved = await api('/api/config', { method: 'POST', body: JSON.stringify({ permissionMode: level, ...(ASKED.includes(level) ? { confirm: true } : {}) }) });
+      if (!saved?.config) throw new Error(''); own.adopt(saved.config); toast(t('look.rights.everywhereDone'), 'ok');
+    } catch (error) { own.sorry(error); }
+  }
+
+  // false: this one has no menu of its own here, the one of the page of today is shown.
+  function menu(kind, node, own) {
+    node.classList.remove('is-all', 'is-question');
+    // It begins where its sentence begins, and does not stand out beyond the box.
+    const wide = kind !== 'permission' ? 368 : getLocale() === 'en-US' ? 520 : 440; node.style.setProperty('--menu-left', `${Math.max(0, Math.min(node.parentNode.offsetLeft, node.closest('.look-say').offsetWidth - wide))}px`);
+    if (kind === 'permission') rightsMenu(node, own);
+    else if (kind === 'model' && modelStateOf(own.session(), config()) === 'ready') modelMenu(node, own);
+    else { if (kind === 'model') node.classList.add('is-all'); return false; }
+    return true;
+  }
+  return Object.freeze({ value, menu, effort });
+}

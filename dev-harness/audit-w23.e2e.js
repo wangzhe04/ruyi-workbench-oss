@@ -135,10 +135,10 @@ const BROWSER ={ origin: 'http://evil.example', 'sec-fetch-site': 'cross-site', 
 
   // ---- P2 #6a: 回合级 401/403 归 provider_misconfigured(源形状) ----
   {
-    const i = src.indexOf("else if (!ok && errorMsg) {");
-    const slice = i > 0 ? src.slice(i, i + 900) : '';
+    const i = src.indexOf('function turnErrorClass(');   // 3.5: 12d decides it
+    const slice = i > 0 ? src.slice(i, i + 1600) : '';
     ok(/provider_misconfigured/.test(slice), 'P2#6a 回合失败分类新增 provider_misconfigured 分支');
-    ok(/HTTP 401[\s\S]*provider_misconfigured/.test(slice), 'P2#6a 401/403 命中鉴权分支(在 network/tool_error 之前)');
+    ok(/HTTP 40(?:1|\[13\])[\s\S]*provider_misconfigured/.test(slice), 'P2#6a 401/403 命中鉴权分支(在 network/tool_error 之前)');
   }
 
   // ---- P2 #7: interrupted 并入 retry reset ----
@@ -163,8 +163,7 @@ const BROWSER ={ origin: 'http://evil.example', 'sec-fetch-site': 'cross-site', 
       && /await writeSessionToDisk\(\)/.test(ss)
       && /return await sessionHeadStore\(id\)\.write\(text\)/.test(headWriter)
       && /return WorkDataStore\.createText\(\{/.test(headStore) && /file: \(\) => sessionPath\(id\)/.test(headStore)
-      && /purpose: 'session', schema: SESSION_HEAD_ADAPTER_SCHEMA, scopeId: 'sessions', recordId: String\(id\)/.test(headStore)
-      && /keys: workDataKeys, writeJson: atomicWriteJson/.test(headStore),
+      && /writeJson: atomicWriteJson/.test(headStore),
     'P2#8 saveSession 经真实 session 头存储委托 atomicWriteJson + per-id 写链(防重试窗口旧覆新)');
     // 安全走查 S11 起委托调用多带一个 { mode: 0o600 }(密钥文件只给属主读写):委托这件事不变,判据放宽到「data 之后可以有选项」,
     // 另钉 0600 确实传下去了。

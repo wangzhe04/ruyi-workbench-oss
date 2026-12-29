@@ -19,9 +19,10 @@ process.env.HOME = path.join(root, 'home');
 process.env.USERPROFILE = process.env.HOME;
 fs.mkdirSync(process.env.HOME, { recursive: true });
 const { loadServerInternals } = require('../lib/server-internals');
-const { memoryProposalLooksSensitive, memorySearchTerms, rankRelevantMemories, deleteMemory, memoryGlobalDir, saveMemory, parseFrontmatter } = loadServerInternals([
-  'memoryProposalLooksSensitive', 'memorySearchTerms', 'rankRelevantMemories', 'deleteMemory', 'memoryGlobalDir', 'saveMemory', 'parseFrontmatter',
+const { memoryProposalLooksSensitive, memorySearchTerms, rankRelevantMemoriesDetailed, deleteMemory, memoryGlobalDir, saveMemory, parseFrontmatter } = loadServerInternals([
+  'memoryProposalLooksSensitive', 'memorySearchTerms', 'rankRelevantMemoriesDetailed', 'deleteMemory', 'memoryGlobalDir', 'saveMemory', 'parseFrontmatter',
 ]);
+const rankRelevantMemories = (registry, query, limit) => rankRelevantMemoriesDetailed(registry, query, limit).entries;
 
 // ───────────── [S] ─────────────
 test('[S1] 中文「密码/密钥 + 冒号/等号 + 值」被拦(半角与全角分隔符)', () => {

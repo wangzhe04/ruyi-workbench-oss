@@ -206,7 +206,9 @@ function answer(req, res) {
     ok(r.ok === true, 'N1 both hold after a restart, from the start on → ' + JSON.stringify(r));
 
     const logged = [];
-    const walk = dir => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const file = path.join(dir, entry.name); if (entry.isDirectory()) walk(file); else if (!entry.name.startsWith('config.json') && fs.readFileSync(file).includes(PASSWORD)) logged.push(file); } };
+    // The server is still running: a .tmp that was listed may have become its real file a moment later.
+    const contentOf = file => { try { return fs.readFileSync(file); } catch (error) { if (error.code === 'ENOENT') return ''; throw error; } };
+    const walk = dir => { for (const entry of fs.readdirSync(dir, { withFileTypes: true })) { const file = path.join(dir, entry.name); if (entry.isDirectory()) walk(file); else if (!entry.name.startsWith('config.json') && contentOf(file).includes(PASSWORD)) logged.push(file); } };
     walk(DATA);
     ok(logged.length === 0 && !out.includes(PASSWORD), 'M8 the password is in no log and no file but the settings → ' + logged.join(', '));
   } catch (error) {

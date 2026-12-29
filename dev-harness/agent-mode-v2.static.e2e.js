@@ -113,16 +113,9 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
 {
   const s04 = src('04-permission-runtime.js');
   ok(/function appendLiveTail\(reg, evt\) \{\s*if \(!reg \|\| !evt\) return;\s*\/\/[^\n]*\n\s*if \(evt\.subagentId\) return;/.test(s04), '④ 04 appendLiveTail 对 subagentId 事件早退');
-  const csr = pub('js/chat-stream-runtime.js');
-  ok(/case 'compact': \{\s*\/\/[^\n]*\n\s*if \(evt\.subagentId\) \{/.test(csr), '④ chat-stream-runtime:compact 先判 subagentId(不改父电量表/不进父叙事)');
-  ok(/\} else if \(!evt\.subagentId\) \{\s*registerNarrativeTool\(live, evt, card\);/.test(csr), '④ chat-stream-runtime:带 subagentId 又没子卡的 tool_use 不画到顶层');
-  ok(/if \(evt\.background === true\) \{\s*\/\/[^\n]*\n\s*d\.classList\.add\('sa-background'\);/.test(csr), '④ chat-stream-runtime:后台节点子卡标后台样式');
+  // 页面上:子代理的工具与压缩只进它自己的卡、后台节点与工作流的样子、重开后的信封摘要 —— unit/turn-while-it-runs、unit/turn-parity。
   const ta = pub('js/turn-activity.js');
   ok(/case 'compact': \{\s*if \(evt\.subagentId\) break;/.test(ta) && /case 'subagent': \{\s*if \(evt\.background === true\) break;/.test(ta) && /case 'agent_workflow': \{\s*if \(evt\.background === true\) break;/.test(ta), '④ turn-activity:子代理压缩/后台 run 事件不进父活动条');
-  const ip = pub('js/interaction-prompts.js');
-  ok(/const background = evt\.background === true;/.test(ip) && /t\('workflow\.run\.background'/.test(ip), '④ interaction-prompts:工作流卡后台样式');
-  const csrS = pub('js/chat-static-renderer.js');
-  ok(/function narrativeWorkflowCard\(segment, tools\)/.test(csrS) && /r\.kind === 'agent_envelope'/.test(csrS) && /background: 'narrative\.status\.background'/.test(csrS), '④ chat-static-renderer:静态重绘工作流卡 + 信封摘要;background 状态词');
   ok(!/Spawn Agent|Orchestrate Agent\b/.test(pub('locales/zh-CN.json')) && !/Spawn Agent|Orchestrate Agent\b/.test(pub('locales/en-US.json')), '④ 界面文案不再出现 Spawn Agent / Orchestrate Agent');
 }
 
@@ -156,7 +149,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   ok(/spawn_agent: 'tools\.verb\.spawn_agent'/.test(pub('js/interaction-prompts.js')), '⑦ interaction-prompts 动词表仍认 spawn_agent(旧会话历史照常渲染)');
   for (const loc of ['zh-CN', 'en-US']) {
     const o = JSON.parse(pub('locales/' + loc + '.json'));
-    ok(o['tools.verb.spawn_agent'] && o['tools.verb.agent_result'] && o['chat.agentBackground'] && o['workflow.run.background'] && o['narrative.status.background'] && o['chat.agentEnvelopeSummary'] && /\{\{list\}\}/.test(o['chat.agentEnvelopeArtifacts']), '⑦ ' + loc + ':保留 tools.verb.spawn_agent,新增 agent_result/后台/信封键');
+    ok(o['tools.verb.spawn_agent'] && o['tools.verb.agent_result'] && o['chat.agentBackground'] && o['workflow.run.background'] && o['narrative.status.background'] && /\{\{list\}\}/.test(o['chat.agentEnvelopeArtifacts']), '⑦ ' + loc + ':保留 tools.verb.spawn_agent,新增 agent_result/后台/信封键');
   }
 }
 

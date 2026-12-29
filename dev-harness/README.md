@@ -6,7 +6,7 @@
 
 3.1 新增隐私边界的可行性实验统一放在 [privacy-m1](privacy-m1/README.md)：外发清册、Windows CLI 隔离和本地媒体。它们有独立依赖与证据，不将缺组件或尚未打通的 CLI 闭环计入普通离线回归通过数。
 
-本目录维护工作台(`ruyi-workbench`)与桌面控制(`ai-computer-control`)的**离线 e2e** 与假件(fake)。
+本目录维护工作台(`ruyi-workbench`)与桌面控制（Ruyi Computer Control）的**离线 e2e** 与假件(fake)。
 纯 Node、零 npm;路径已改为 `__dirname` 相对解析(dev-harness 与两子项目同级),**无需手改 WB 路径**。
 
 当前总数以根目录 [facts.json](../facts.json) 为准，测试范围和维护约定见 [CONTRIBUTING.md](../CONTRIBUTING.md)。下方逐件说明保留历次引入背景和当时参数；当前执行入口、端口分桶和跳过项以 `run-all.js` 及对应测试源码为准。
@@ -27,7 +27,7 @@ node dev-harness\run-all.js --parallel 4
 
 ### 实际发布包验收（Windows，按需）
 
-先用 `ruyi-workbench/tools/package-offline.ps1` 分别生成真正包含 EXE 的 Slim 和 Full，保留打包退出码、日志、ZIP 及其同名 stage。Full 需要已验证的 ACC 离线载荷。不要用 `-SkipExeBuild` 的源码运行包代替 EXE 验收。
+先用 `ruyi-workbench/tools/package-offline.ps1` 分别生成真正包含 EXE 的 Slim 和 Full，保留打包退出码、日志、ZIP 及其同名 stage。Full 需要已验证的桌面控制离线载荷。不要用 `-SkipExeBuild` 的源码运行包代替 EXE 验收。
 
 ```powershell
 node dev-harness/release-package-acceptance.js --slim <Slim.zip> --full <Full.zip> --output <新的短路径目录>
@@ -74,11 +74,11 @@ LANG=zh_CN.UTF-8 RUYI_E2E_BROWSER=/tmp/chromium-ruyi node dev-harness/run-all.js
 > `dev-harness/unit/notify-policy.test.js`；反悔柄与结果章（原第84/85波）的服务端一侧仍由
 > `mission-result.e2e.js` 覆盖；两个视角的显隐、准入与 fail-closed 归 `steward-shell.e2e.js`。
 
-第85波在既有门上扩展收工与提问闭环：`mission-result.e2e.js` 固定结果章 usage/audit，`interactive-question.e2e.js` 固定选项优先、Other 保底与提问前正文 context，`usage-ledger.e2e.js` 用真实 usage details 固定同 Provider 精确模型覆盖与缓存命中计价公式。（本段原来还点了 `pretender-needs-drawer.e2e.js` 与 `pretender-dispatch-home.e2e.js` 两件交办台浏览器门 —— 它们随交办台于 121-K1 退役，见上面那段说明。）ACC `smoke_v19.py` 另复现后台后代继承输出句柄、超时与超大输出，`bridge-cancel-timeout.e2e.js` 固定参数感知的桥截止时间与杀树后重连，`streaming-responsiveness.static.e2e.js` 防工具卡在回合结束后永驻“运行中”。`acc-offline-installer.static.e2e.js` 追加默认 Full/显式 Slim、Full 命名拒绝和增量 WinSDK 自动修复契约，`desktop-mcp-smoke.e2e.js` 则固定 Full 候选优先级，并在本机真实启动 107 工具及 OCR 探针。
+第85波在既有门上扩展收工与提问闭环：`mission-result.e2e.js` 固定结果章 usage/audit，`interactive-question.e2e.js` 固定选项优先、Other 保底与提问前正文 context，`usage-ledger.e2e.js` 用真实 usage details 固定同 Provider 精确模型覆盖与缓存命中计价公式。（本段原来还点了 `pretender-needs-drawer.e2e.js` 与 `pretender-dispatch-home.e2e.js` 两件交办台浏览器门 —— 它们随交办台于 121-K1 退役，见上面那段说明。）桌面控制 `smoke_v19.py` 另复现后台后代继承输出句柄、超时与超大输出，`bridge-cancel-timeout.e2e.js` 固定参数感知的桥截止时间与杀树后重连，`streaming-responsiveness.static.e2e.js` 防工具卡在回合结束后永驻“运行中”。`acc-offline-installer.static.e2e.js` 追加默认 Full/显式 Slim、Full 命名拒绝和增量 WinSDK 自动修复契约，`desktop-mcp-smoke.e2e.js` 则固定 Full 候选优先级，并在本机真实启动 107 工具及 OCR 探针。
 
 **离线件应 ALL PASS**(不含需真端点/真 Python 的 live 件)。每件文件头部注释都列了它断言的边界。
 需外部条件的件:`deepseek-live`/`deepseek-tools`(真 DeepSeek 密钥)、`desktop-bridge-live`(真 python 桌面 MCP)、
-`desktop-mcp-smoke`(`AI_COMPUTER_CONTROL_HOME` 指向 ACC 仓库)。
+`desktop-mcp-smoke`(`AI_COMPUTER_CONTROL_HOME` 指向桌面控制仓库)。
 `model-tier-probe.js` 是**实弹评测件**(非回归、无 `.e2e.js` 后缀、判定行 DONE 而非 ALL PASS,不进离线回归 grep;见下「实弹/探针」)。
 
 ## fake 家族 env 契约
@@ -220,7 +220,7 @@ LANG=zh_CN.UTF-8 RUYI_E2E_BROWSER=/tmp/chromium-ruyi node dev-harness/run-all.js
 | **9107-9108** | **judge-json-repair(v1.5 · 裁判/质量门 JSON 解析加固 + provider 兜底修复)**(9107 = 内联 fake-openai[按 judge 节点 task 标记分流:JUDGE_BADFIX 吐**精确复刻的生产故障样本**(markdown 表格 + 结尾 ```json 围栏 + summary 含 `未到"fail"级别` 未转义引号 + verdict uncertain)、JUDGE_TRUNC 吐整体截断 JSON、JUDGE_CLEAN 吐干净 JSON、PRO_SIDE/CON_SIDE 吐正反文本;非流式请求 system 含「JSON 修复器」→ 回干净 JSON 并计 GET `/__repairs` 计数];9108 = WB)。**§1 进程内单测**(require server.js 导出 parseStructuredAgentOutput/repairJson):生产故障样本经加固直接解析成功(verdict uncertain·summary 含 fail·findings 存活)+ repairJson 四类各修复(未转义内引号/尾逗号/裸换行/智能引号)+ 幂等 + **合法 JSON 零误伤**(NO-OP;含转义引号与 `"},[]"` 边界内容)+ 整体截断解析层修不动。**§2 集成**(pro/con/judge cross_review DAG 三跑):A) 故障样本 → 解析层已修、**零**修复调用、judge 得确定性 verdict(uncertain→rejected 而非 failed 的解析失败)、run 未被拖垮;B) 截断样本 → **1 次**(bounded)json-repair 修复调用、node.jsonRepaired、judge succeeded、台账 `kind:'aux'`/`note:'json-repair'` 行(11/7 CNY·agentKey=judge);C) 回归干净 JSON → succeeded·零修复调用·台账不新增) |
 
 | **9130-9131** | **interactive-question**(9130 = 内联 OpenAI 兼容 Provider；9131 = WB + fake-claude ask)。双引擎统一 `request_user_input`：Claude 原生兼容事件走文本用户信封并确认送达；Provider 工具调用暂停后收到结构化 `role:tool` 选择再继续；重复回答返回 409；后台提问立即弹出；会话重挂载不重复取消同一问题。 |
-| **9132-9133** | **claude-cmdline-guard(cmd8191 防线 · 技能索引顶爆 cmd.exe 8191 事故回归)**(9132 = WB 挂 `WCW_CLAUDE_CMDLINE_BUDGET=4200` 测试缝;9133 = WB 无缝对照;均挂 `WCW_FAKE_CLAUDE`+`WCW_FAKE_ARGV_CAPTURE`,临时 HOME + cwd 项目 4 技能 + ~800 字用户 append + agentTeam)。[A] 单元:`spawnCmdLineLength` 与 `batchSafeSpawn` 真实构造严格同构(等长断言)、`cmdLineBudgetFor` 分档(.cmd 7900/直启 32000/缝覆盖/非 win 0)、`fenceSafeSlice` 栏内切点回退无悬空围栏、`shrinkFencedSection` 栏内截断保闭合/外壳放不下整段丢、`clampAppendWithSkills` 极限压缩围栏配对、`appendTurnPolicies` 政策段恒完整收尾、`classifyClaudeSubagentFailure` 中英文「命令行太长。」→ definitive 不重试;[B] 带缝集成:对抗配置回合正常完成、重建 cmd 整行 ≤ 预算、append 以用户 MARKER 开头 + `</response-language-policy>` 收尾 + 全围栏配对、降级经 stderr「启动守卫」事件 + `meta.cmdlineGuard.degraded` 明细告知、`--agents` 被裁或 JSON 完好;[C] 无缝对照:技能段完整注入、`--agents` 照常、零守卫事件(预算内行为逐字节不变) |
+| **9132-9133** | **claude-cmdline-guard(cmd8191 防线 · 技能索引顶爆 cmd.exe 8191 事故回归)**(9132 = WB 挂 `WCW_CLAUDE_CMDLINE_BUDGET=4200` 测试缝;9133 = WB 无缝对照;均挂 `WCW_FAKE_CLAUDE`+`WCW_FAKE_ARGV_CAPTURE`,临时 HOME + cwd 项目 4 技能 + ~800 字用户 append + agentTeam)。[A] 单元:`spawnCmdLineLength` 与 `batchSafeSpawn` 真实构造严格同构(等长断言)、`cmdLineBudgetFor` 分档(.cmd 7900/直启 32000/缝覆盖/非 win 0)、`fenceSafeSlice` 栏内切点回退无悬空围栏、`appendTurnPolicies` 政策段恒完整收尾、`classifyClaudeSubagentFailure` 中英文「命令行太长。」→ definitive 不重试;[B] 带缝集成:对抗配置回合正常完成、重建 cmd 整行 ≤ 预算、append 以用户 MARKER 开头 + `</response-language-policy>` 收尾 + 全围栏配对、降级经 stderr「启动守卫」事件 + `meta.cmdlineGuard.degraded` 明细告知、`--agents` 被裁或 JSON 完好;[C] 无缝对照:技能段完整注入、`--agents` 照常、零守卫事件(预算内行为逐字节不变) |
 | **动态端口** | **claude-exe-resolve(P1 · cmd8191 根治:npm shim → 真身 claude.exe 解析)**(`getFreePort()` 动态端口,WB 挂 `WCW_FAKE_CLAUDE`,临时 HOME;假 npm 布局 = `claude.cmd` + `node_modules/@anthropic-ai/claude-code/bin/claude.exe`[node.exe 副本,`--version` 探测即过])。[A] 单元:绝对路径 shim 解析出 exe、裸名沿 PATH 解析、无布局/shim 不存在原样返回、非 batch 输入不动、预算 7900→32000 升档(未解析 shim 仍 7900 回退设防)、normalizeConfig 咽喉点替换、memoize 一致;[B] 集成:config.claudePath 指假 shim → /api/status 的 config.claudePath 与健康详情均为 exe(全部消费方经咽喉点一致受益) |
 | **动态端口** | **index-dedup(第35波 P2 · 索引去重注入:技能/记忆/编排索引改走 stdin 一次性注入)**(`getFreePort()` 动态端口,WB 挂 `WCW_FAKE_CLAUDE`+`WCW_FAKE_ARGV_CAPTURE`+`WCW_FAKE_STDIN_CAPTURE`+`WCW_FAKE_SID`[resume 保真:回放同一 session id],临时 HOME + 用户技能库 2 技能)。[A] 首轮:stdin `<workbench-context>` 注入技能索引、`meta.indexInjected=true` 带 hash、append 不含技能索引、`<current_user_message>` 定界保留;[B] 次轮同内容:去重跳过(indexInjected=false、hash 不变、stdin 无注入块、recovery history 照常);[C] 启用技能集变化:hash 变→重注(新旧技能都在);[D] 再稳定:恢复跳过;[E] slash 轮:不注入(占首 token)不污染 hash,下轮仍去重 |
 | **动态端口** | **agent-node-wrapup(多 Agent 长时运行控制)**。Provider 协作节点在下一迭代边界收到自动 `[编排者插话]` 后正常收尾；忽略指令的长流节点在宽限期后仅自身被中止、并行兄弟继续成功；Claude 工作流节点以持续 `stream-json` stdin 实时收到同一收尾指令并在结果/进度日志/捕获信封三处留证。 |

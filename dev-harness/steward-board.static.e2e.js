@@ -269,9 +269,9 @@ ok(['createQuickSwitchChips', 'doc', 'byId', 'el', 'clear', 'chipsWorthPrinting'
   'D1 快切 chip 与「跟全局一样吗」判据都是 steward-chips.js 的同一份（紧凑模式：权限＋模型，引擎收进模型菜单）；看板零第二套回落规则、零第二份判据定义');
 ok(count(boardCode, /method: 'PATCH'/g) === 0 && !/permissionMode/.test(boardCode),
   'D2 看板不自己 PATCH 线程权限（唯一写口仍是 steward-chips.js）');
-ok(/if \(compact \|\| route\.none\) \{[\s\S]{0,240}buildEngineMenu\(menu\);/.test(chips)
+ok(/if \(compact \|\| route\.none \|\| quiet\(\)\) \{[\s\S]{0,240}buildEngineMenu\(menu\);/.test(chips)
   && /if \(!compact\) host\.appendChild\(buildChip\('engine'/.test(chips),
-  'D3 紧凑模式（和还没有模型的线程）把引擎收进模型菜单，而不是另写一份引擎菜单');
+  'D3 紧凑模式（和还没有模型的线程，和 3.5 新样子的「更多模型和引擎」）把引擎收进模型菜单，而不是另写一份引擎菜单');
 ok(/import \{ stewardThreadRunAction, stewardThreadStop \} from '\.\/steward-drawer\.js';/.test(board)
   && typeof drawerMod.stewardThreadRunAction === 'function' && typeof drawerMod.stewardThreadStop === 'function'
   && typeof drawerMod.pausableRunOf === 'function',
@@ -449,7 +449,7 @@ const routes = [...new Set([
   ...[...boardCode.matchAll(/`(\/api\/[a-z/-]+)\$\{/g)].map(match => match[1]),
 ])].sort();
 ok(JSON.stringify(routes) === JSON.stringify(
-  ['/api/missions', '/api/sessions/', '/api/steward/arbiter', '/api/steward/arbiter/prioritize'].sort()),
+  ['/api/mission', '/api/missions', '/api/session/seen', '/api/sessions/', '/api/steward/arbiter', '/api/steward/arbiter/prioritize'].sort()),   // /api/mission: 3.5 「全部停下」 also ends what goes on by itself (action stop, the same as the button in the thread); /api/session/seen: 3.5 notes which round was seen (13cd)
   `F10 只调既有路由，零新增后端面（实测 ${JSON.stringify(routes)}）`);
 // F11 重钉（117q-B3a，见 30 号文 §4.6 P1-6）：裸 fetch 缺 403 换 token 重放是真 bug——后端进程
 // 重启导致旧 token 失效后，看板会一直空转到用户手动刷新页面，而其余 45+ 处 api() 调用点都能自愈。
@@ -584,7 +584,7 @@ ok(/\.rail-board-head \{[\s\S]{0,400}background: var\(--panel-2\);[\s\S]{0,200}b
   'I1 并发上限那一条住在左栏看板密度的栏头（实面、带边框圆角，紧凑密度下收起）');
 ok(!/\.rail-board-head \{[^}]*backdrop-filter/.test(cssCode)
   && !/backdrop-filter:\s*var\(--glass-blur/.test(cssCode),
-  'I1b **模糊预算**：本层一处模糊都没有（唯一出现的 backdrop-filter 是把 docked 抽屉那一份【关掉】的 none；ui-v4-glass G2 的白名单一个字没加）');
+  'I1b **模糊预算**：本层一处模糊都没有（唯一出现的 backdrop-filter 是把 docked 抽屉那一份【关掉】的 none；模糊一律走 --glass-blur-*：page-for-people.static）');
 ok(/<span class="steward-board-maxwrap">/.test(railMarkup)
   && /\.steward-board-maxwrap:focus-within \{ border-color: var\(--accent\); \}/.test(cssCode)
   && /\.steward-board-max-input \{[\s\S]{0,200}width: 48px;/.test(cssCode),
@@ -707,7 +707,7 @@ ok(/\.steward-status-needsyou\[hidden\] \{ display: none; \}/.test(cssCode)
 // 本组一律比对【剥过注释】的 boardCode（117q-B3b 踩过：源码扫描锁匹配到注释里的字，假绿）。
 const focusFromBody = boardCode.slice(boardCode.indexOf('const focusFrom = event =>'),
   boardCode.indexOf('document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT'));
-ok(focusFromBody.includes('focusThread(id);')
+ok(focusFromBody.includes('focusThread(id, event.detail.auto === true);')   // 3.5: and says whether it was the steward's own doing
   && !/pinnedId = String\(id\)/.test(focusFromBody)
   && count(boardCode, /pinnedId = String\(/g) === 1,
   'K1 焦点／打开事件走本模块唯一的那一份 focusThread（弱化抄写已删；pinnedId 的非空赋值口只剩 focusThread 一处）');

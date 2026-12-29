@@ -49,7 +49,7 @@ the local files and actions involved.
 
 ### Workspace
 
-The workspace identifies the materials and output location for a task. File-tool access also depends on permissions and settings: Ask me every step and Edit files without asking normally enforce configured workspace roots; Smart auto, Fully automatic and the outside-workspace setting allow broader access. Scripts, commands and desktop control are not isolated to that folder. **Choosing a folder does not create a sandbox**; check the permission mode and keep your own backups for important material.
+The workspace identifies the materials and output location for a task. File-tool access also depends on permissions and settings: Ask me every step and Edit files without asking normally enforce configured workspace roots; Smart auto, Fully automatic and the outside-workspace setting allow broader access. Scripts, commands and Ruyi Computer Control (RCC) are not isolated to that folder. **Choosing a folder does not create a sandbox**; check the permission mode and keep your own backups for important material.
 
 ### Thread
 
@@ -186,12 +186,16 @@ renamed.
 
 Ruyi can extract text from PDFs and write a Markdown summary. The optional component **Scan text** reads the
 printed text in scanned PDFs, scans and photos, on your own PC. On our drawn test pages it read figures far more
-accurately than the recognition built into Windows; it has not been measured on real scans. Without it, pictures go through desktop control, which you enable in
+accurately than the recognition built into Windows; it has not been measured on real scans. Without it, pictures go through RCC, which you enable in
 Settings, and scanned PDFs through a model that can see. If neither is available, Ruyi says so instead of claiming
 success. Scanned PDFs met while reading or searching files in any thread can go to the component, too. Handwriting cannot be read, and tables come as lines of text, without cells. Places marked `[?]` are uncertain, and others can be wrong too:
 **compare figures and names with the original**. The same goes for pictures pasted into the chat:
 if the current model cannot see them, Scan text reads the words for it, or Windows if the component is not installed.
 The attachment says who read them; one picture often takes several seconds, sometimes more than ten.
+Choose **Vision support** under Settings → Models & Services → Model providers → Capabilities & options.
+Existing services keep their settings. New services default to Automatic. Ruyi checks the model list, then the model name.
+If support is unclear, Ruyi sends the picture with any text it can read. If the request fails, Ruyi may retry without the picture.
+Choose Disabled to stop sending pictures to this service. Ruyi can still send text it reads from them.
 
 ### Draft a report or export a PDF
 
@@ -233,6 +237,33 @@ top bar and the left rail are shared by both views, while the middle and the rig
 - **The gear**: Settings, Help (user manual, administrator manual, reopen the setup guide, view logs, open data folder), keyboard
   shortcuts, dark / light theme, interface (simple / expert), the capability matrix, and, below a line, "Thread actions" and the
   destructive "Clean up history".
+
+### Try the new look
+
+Settings → General → General has **Try the new look** under Appearance; it is off by default. Switch it on and the page
+changes at once; to go back, switch it off in the same place. Conversations, drafts and settings stay as they are. The
+rest of this guide describes the old look. In the new one these things stand somewhere else:
+
+| Before | New look |
+|---|---|
+| **Steward / Workbench** in the top bar | Two words at the top of the left rail |
+| The gear, and the four entries at the foot of the rail | **Settings** and **More** at the lower left. More holds scheduled tasks, action log, what it remembers, health and usage, the board, help and cleaning up history; the theme and Simple / Expert are in Settings |
+| The shield | Below the steward's box, after "New tasks:" |
+| The power button, "Stop the steward" | **Stop all** at the lower left, there only while something runs. It stops every thread that runs or waits in line, and the steward too if it is at work; write to the steward or choose **Wake the steward** and it watches again. Threads that wait for your answer are left alone |
+| Groups by state in the rail | One line for each thread, and the line keeps its place. The word at its end says how it is: your turn, running, in line, done, awaiting review, failed, stopped |
+| The three rows above the conversation: task and thread name, state, the steward's strip, working folder, permission, model, engine, context meter, Chat / Crew | One line: the name of the thread. Press it for its menu: rename, pin, the steward's eye on it, back to the steward, another one in the same task, open or change the folder, crew, export, delete. The state is the word in the left rail; the line speaks up only when the connection is lost |
+| The tool panel button at the upper right, and the seven tabs of the right pane | Two words at the right, **Details** and **Results**; the pane is closed until you press one. Results holds artifacts and changes, Details the rest; **Close** shuts it |
+| Model, engine, reasoning effort, context meter | The first sentence below the box, for example "DeepSeek V3, as usual". Its menu has how long it thinks and the model; **More models and engines** has all of them. Its last line says how much room is left in this thread, and **Tidy up** compacts it |
+| Permission | The second sentence below the box, for example "Asks every step". Its menu says what each level asks you about; **New tasks, too…** uses it for new tasks from then on; threads without a choice of their own change with it, and you are asked first. **Follow new tasks** takes this thread back, and says which level that is now |
+| The five names of the permission levels: Ask me every step, Edit files without asking, Plan only, Smart auto, Fully automatic | **Asks every step**, **Changes files freely**, **Plan first**, **Asks before risky steps**, **Never asks**; the steward's page and Settings use the same names; the steward itself still says the old ones. A thread on Claude Code says **Claude Code decides** instead of "Asks before risky steps": it judges by itself which steps it takes and does not ask you |
+| Agent team, skills, attach files | The **+** at the left of the box |
+| The windows for questions and permissions | Answer at the end of the conversation. Pick one answer or confirm several. You can enlarge pictures. For a series of questions, you can go back until the last answer sends them together. Type an answer when the box offers that option. Permission requests describe the action and any limits on undoing it. To allow it, click the approval button or focus it and press Space. The keys 1, 2 and Enter cannot grant permission. If you type an alternative, read the prompt before sending again. Sending again declines the step and gives your message as the reason |
+| The list "Needs you" and the quiet cards at the lower right | A line above the box shows reminders and other threads that need you, failed or finished. **Answer** opens a card and keeps your draft in the box. Click the count to see the list. **N more** counts other threads waiting for you. Closing a card leaves the request unanswered. Choose **Later** to set another reminder |
+| One button to send and to stop | Two: **Stop** stands left of the microphone, only while something runs; the round arrow sends. What the microphone is doing is written on the upper edge of the box |
+
+In the new look `Esc` only closes windows; it stops no work. In a window as narrow as a phone the rail becomes the word
+**Tasks** at the upper left, in one line with the name of the thread, **Results** and, while something runs, **Stop all**;
+**Details** is in the menu of the name.
 
 ### Left rail: the thread list (shared)
 
@@ -331,7 +362,8 @@ The composer supports attachments, task cards, slash commands, and ordinary natu
 exists in both views (with a microphone beside Send; until speech recognition is configured it is a grey "set up" button).
 Each thread keeps the text and files you have not sent; they do not follow you to another thread. Text survives a reload, attached files do not. **Ctrl+K** jumps quickly: threads
 that wait for you come first, then recent ones, and typing a few letters searches the names (and folders) of all
-threads, the actions and the settings pages. To find what was said in a thread, choose the last row, "Search “…” inside
+threads, the actions and the settings pages. A model that you choose here is for the thread you look at, and Ruyi says so; the
+button behind that sentence makes it the one for new tasks, too. To find what was said in a thread, choose the last row, "Search “…” inside
 all threads", or use the search box on the left (it reads the texts from two characters on).
 Switch between simple and expert mode from the gear menu, under "Interface" (also under Settings → General →
 General).
@@ -345,7 +377,7 @@ General).
 - The same place has "Let go when I use the mouse or keyboard", off as shipped. Switched on, Ruyi lets go and waits as soon as you move the mouse or press a key while it is acting. The thread does not end; Ruyi says what is left to do. It acts again only after you click "Let it go on" and tell it to.
 - 20 seconds after Ruyi's last action the key belongs to your other programs again. Ruyi knows this one combination only; it neither sees nor stores any other key you press.
 - What has left already cannot be taken back, for example a "Send" that was just clicked.
-- The desktop component has to be updated together with this version of Ruyi; an older component has no stop key.
+- RCC has to be updated together with this version of Ruyi; an older component has no stop key.
 
 ## 5. Settings
 
@@ -359,8 +391,14 @@ providers / Speech recognition / Agent CLI / Agent roles), **Tools & integration
 MCP / Add-on components / Skills & templates / Migration center) and **System** (Diagnostics / Storage & data /
 Advanced / Update Center). The "?" on each page opens the matching section of this guide.
 
-Configure either a local Agent CLI path (Claude Code, under Models & Services → Agent CLI) or an
-OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
+**Claude Code** stays available if you already use it in Ruyi. To start using it, open Models & Services → Model assignment
+and turn on "Use Claude Code on this computer". Sign in with a Claude subscription to use it without an API key.
+If Ruyi cannot find the program, enter its path on the "Agent CLI" page.
+Turning the switch off hides Claude Code for new threads. Threads already using it keep it.
+If Ruyi lists roles, settings or connectors below the switch, "Take them out" removes those entries from Claude Code.
+Ruyi saves a copy of the role files in its data folder first.
+
+For everything else configure an OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
 drop-down beside it: local Ollama, local LM Studio, or the one "custom" entry (OpenAI-compatible / self-hosted). A cloud
 API and an Anthropic-compatible gateway both use "custom": enter the base URL and key the service gave you. The
 protocol drop-down sits right under the Base URL and **follows the address automatically**: `api.anthropic.com`, an
@@ -514,6 +552,8 @@ Workbench memory stores personal practices or project conventions after a draft-
 are retrieved by relevance with global memories by default; a session can pin a selection or disable memory. Active reads respect that selection, exclusions, project scope and expiry. Keep repository-wide shared rules in
 CLAUDE.md and personal habits in workbench memory.
 
+The **Memory** page on the right starts with the current project: its name, how many memories it has and which folders share them. Under **Project actions** you can rename the project, put it together with another one, separate the current folder, or delete all memories of the project (you are first told which project and how many; they cannot be brought back). The other projects are in the closed list **Other projects** at the bottom. You can move their memories to the current project, even if their folder is gone.
+
 Memory is reference material; the current request takes precedence. Superseded entries are marked as historical. If selection or memory changes during an ordinary provider turn, later requests discard the old summary snapshot and use active reads within the current scope or the next turn's preflight. This never saves a new memory automatically. Already sent requests and historical tool results remain intact.
 
 The Usage tab in the right pane (in Simple mode: the **Usage and cost** link at the top of the **AI work** tab) groups tokens and cost by engine, provider, thread, and day. It labels subscription-plan traffic
@@ -548,7 +588,7 @@ Steward lists and details show persistence failures, idle aborts and resource wa
 
 ## 7. FAQ
 
-**No engine is ready.** Configure an Agent CLI path or add a model provider in Settings (section 5); the connection status in the thread header turns green once one works.
+**No engine is ready.** Add a model provider in Settings (section 5), or, with a Claude subscription and no key, use the Claude Code of this computer; the connection status in the thread header turns green once one works.
 
 **Why am I seeing a permission prompt?** Ruyi is asking before a sensitive action. Review the action, scope, and
 reversibility, then approve or reject it. If you ignore it, it **waits without a time limit by default** (the prompt folds
@@ -560,7 +600,7 @@ unattended scheduled-task prompt is rejected after 30 minutes (configurable).
 Activity tab to see what Ruyi did; each answer also carries a turn-changes card. Operations without a usable
 before-snapshot are explicitly marked as not automatically reversible and are never counted as undone.
 
-**Does Ruyi work offline?** Yes, with an available model: a local model or a reachable intranet model can work without public internet, while a model endpoint that needs public internet cannot answer. File tools, scripts, desktop control, Office work, PDF export and OCR can run locally; individual tasks that access remote services still need a network. Web search reports offline failures, and existing cached material may remain available.
+**Does Ruyi work offline?** Yes, with an available model: a local model or a reachable intranet model can work without public internet, while a model endpoint that needs public internet cannot answer. File tools, scripts, RCC, Office work, PDF export and OCR can run locally; individual tasks that access remote services still need a network. Web search reports offline failures, and existing cached material may remain available.
 
 **A turn failed and an error card appeared.** The card states the reason and the next step, for example a wrong key, used-up
 credit, an unknown model or too many requests. Waiting does not help when the credit is used up: top it up at the provider
@@ -944,6 +984,17 @@ Works that a turn made are listed at its end, on the steward's delivery card and
 
 - **Library**: motion, voice-overs, transcripts, reference videos and generated pictures and films, one kind at a time. Sound
   can be played, and pictures, films and text open directly.
+- **Names** (from 3.5 on): Ruyi gives a work a name when it makes it. For motion and local voice it also writes one line about
+  what is different. Earlier works go by the first label you gave them, and otherwise by what you said then. When you asked for
+  several things in one sentence and nobody can tell which is which, they get no name, and your sentence stands below. Press a
+  name to change it; you can go straight on to the next work, and Ruyi does not touch the name again. Works of the same name in
+  one conversation have a number, such as "Wave 2". Say "make Wave 2 slower", and Ruyi finds that very one. Saved files go by the
+  name, too. The search finds names and also what you said. Ruyi sees the names when it looks for a work, so they are sent to the
+  model that you use. A name that was taken from what you said goes when you delete that conversation.
+- **Work in progress and what did not work out** stand at the top: motion, local voice and whatever else is made on this
+  computer. Pictures, films and sound from an online service appear when they are ready. A failure says why, or that the reason is
+  not known. "Try again" and "Ask why" only write into the message box, and you read it before you send it. Press × once you have
+  seen it; the record stays.
 - **Watch motion in 3D**, without rendering a film first. Drag to turn the view, press Space to play, use the left and right
   arrow keys to go frame by frame, and `[` and `]` to loop a part. Select a part and press "Ask AI to change it": the request
   is written into the message box, and you read it before you send it. If the browser cannot draw 3D, the rendered film is

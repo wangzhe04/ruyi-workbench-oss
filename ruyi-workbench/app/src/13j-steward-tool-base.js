@@ -158,9 +158,7 @@ function stewardBasisOf(args, extra) {
 }
 
 function stewardDecisionJournal() {
-  return WorkDataJournals.create({ file: stewardDecisionsPath, context: { sessionId: 'steward', kind: 'steward-decisions' },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && !!row.tool; } });
+  return WorkDataJournals.create({ file: stewardDecisionsPath });
 }
 function stewardPreflightDecision() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().preflight());
@@ -181,17 +179,17 @@ function stewardAppendDecision(row) {
     pressed: (row && row.pressed) || false,   // 用户亲手按的(true,'page' = 不经管家的按钮):「管家做了什么」里不算它(13h1)。没有这一格的行是旧版本写的
   };
   ActivityHooks.stewardDid(record);
-  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
+  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(async () => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
-    await journal.preflight(operation);
+    await journal.preflight();
     const seq = stewardDecisionSeq + 1, line = JSON.stringify({ ...record, seq });
     await journal.append([line], async () => {
       await fsp.mkdir(stewardDir(), { recursive: true });
       await repairMissionChangeTornTail(file);
       await fsp.appendFile(file, line + '\n', 'utf8');
-    }, operation);
+    });
     stewardDecisionSeq = seq; record.seq = seq;
-  })).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
+  }).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
   return record;
 }
 
@@ -223,23 +221,10 @@ function stewardMaskDecisionArgs(value, depth = 0) {
   return out;
 }
 
-async function stewardReadDecisionsLegacyText() {
-  const file = stewardDecisionsPath();
-  let size = -1;
-  try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
-  if (size <= STEWARD_DECISIONS_FULL_READ_BYTES) {
-    try { return { text: await fsp.readFile(file, 'utf8'), droppedHead: false }; } catch { return { text: '', droppedHead: false }; }
-  }
-  // 117q-B6(30 号文 P2-10):open/alloc/read/close 收编进 01-config.js 的 readFileTail —— 本处早已按
-  // bytesRead 定界(无 bug),这里只是把手写的四步换成共用原语,行为不变。
-  try {
-    const { buf, bytesRead } = await readFileTail(file, STEWARD_DECISIONS_TAIL_BYTES);
-    return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
-  } catch { return { text: '', droppedHead: false }; }
-}
 async function stewardReadDecisionsText() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().readWindow(
-    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES, null, false, stewardReadDecisionsLegacyText));
+    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES,
+    { read: () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES) }));
   stewardDecisionChain = next.catch(() => {}); return next;
 }
 
@@ -261,12 +246,14 @@ async function stewardDecisionsRead(opts) {
   const { text, droppedHead } = await stewardReadDecisionsText();
   const lines = String(text || '').split('\n');
   const matched = [];
+  let incomplete = false;
   for (let i = droppedHead ? 1 : 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
     const row = safeJsonParse(line, null);
-    if (!row || typeof row !== 'object' || Array.isArray(row) || !row.tool) continue;  // 坏行整行跳过
+    if (!row || typeof row !== 'object' || Array.isArray(row) || !row.tool) { incomplete = true; continue; }
     const at = String(row.at || '');
+    if (o.all === true && !Number.isFinite(Date.parse(at))) incomplete = true;
     if (sessionId && String(row.targetSessionId || '') !== sessionId) continue;
     if (since && !(at > since)) continue;
     matched.push({
@@ -284,7 +271,7 @@ async function stewardDecisionsRead(opts) {
     });
   }
   matched.reverse();
-  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}) };
+  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}), ...(o.all === true && incomplete ? { incomplete } : {}) };
 }
 
 // 管家自己花的是哪几行(170-9):它那条对话的每一次请求 —— 回合,和把自己的旧对话写成摘要的那一次(修前漏了,而那正是最大的一笔)——
@@ -366,13 +353,16 @@ function stewardMemoryScopeLabel(scope, config) {
   // 常用文件夹那张表的字段叫 path(修前找的是 cwd,永远对不上,屏上只剩 8 位编号)。先找记下它的那个文件夹,再找同一个项目的别的文件夹。
   const folders = rows.map(row => (typeof row === 'string' ? row : String((row && (row.path || row.cwd)) || ''))).filter(Boolean);
   const cwd = folders.find(folder => stewardMemoryScopeOf(folder) === normalized) || folders.find(folder => stewardMemoryScopeMatches({ scope: normalized }, stewardMemoryScopeOf(folder)));
-  if (cwd) return `,只在「${stewardSanitizeText(cwd.split(/[\\/]/).filter(Boolean).pop() || cwd)}」里成立`;
+  // 人给项目起过名字(记忆页「给项目改名」),就用那个名字,别处看到的也是它。
+  const folder = cwd ? cwd.split(/[\\/]/).filter(Boolean).pop() || cwd : '', given = memoryFolderRows().get(memoryProjectOfKey(normalized.slice(STEWARD_SCOPE_PROJECT_PREFIX.length)))?.name || '';
+  if (given && given !== folder) return `,只在「${stewardSanitizeText(given)}」${folder ? `(文件夹「${stewardSanitizeText(folder)}」)` : ''}里成立`;
+  if (folder) return `,只在「${stewardSanitizeText(folder)}」里成立`;
   return `,只在某个项目里成立(${normalized.slice('project:'.length, 'project:'.length + 8)})`;
 }
 
 // ── 管家记忆存储(§4)────────────────────────────────────────────────────────────────────
 const stewardMemoryPath = () => path.join(stewardDir(), STEWARD_MEMORY_FILE);
-// M3-2d: 管家记忆接整文件适配器（purpose=memory / scope=global）。读-改-写链上，解不开必须冒泡：
+// 读-改-写链上，读不出来的（密文）必须冒泡：
 // 否则 mutator 会在空库上跑完再把空库写回，把已有记忆盖掉。
 const stewardMemoryStore = WorkDataStore.createJson({
   id: 'steward-memory',
@@ -383,11 +373,7 @@ const stewardMemoryStore = WorkDataStore.createJson({
   validate: value => value.schema === STEWARD_MEMORY_SCHEMA && Array.isArray(value.entries),
   // 坏文件先原样另存一份:下一次写回会把它盖掉,那是用户的记忆,不能连底都没有。存不下来就当读失败(写的一边不许覆盖)。
   quarantine: keepDamagedCopy,
-  purpose: 'memory', scopeId: 'global', recordId: 'steward-memory',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 // 116-2e 记忆面板六条路由共用的两道闸:token 级鉴权 + 管家总开关。命中返回要 send 的响应对象,
 // 放行返回 null。抽出来是为了让每条路由只多一行 —— 而不是为了少写一个前缀守卫就把闸也省了。
 async function stewardPanelGate(req) {
@@ -650,7 +636,7 @@ function stewardDisplayKind(head) {
 
 // 127 波 2-quater B2(45 号文 §2-quater.2 闸 2 / 闸 8):代批要的两件【活回合】事实,从活回合登记表上现读。
 // 线程与管家决策共用这些实时判据，放在管家工具底座。
-//   mode  —— 活回合此刻的实效档位:09 在 runOpenAiTurn 里挂到登记表上的 effectivePermissionMode(与闸门
+//   mode  —— 活回合此刻的实效档位:12e createToolGate 挂到登记表上的 effectivePermissionMode(与闸门
 //            gateWithLiveMode 读同一个函数)。没有活回合 / 登记表上没有这个函数(Claude CLI、Kimi)/ 调用抛错
 //            → 空串,闸 2 据此拦下(判不出档位就不代批)。**不读会话头** —— 那正是要堵的错位。
 //   taint —— 06i stewardTurnTaint 在活回合段表上判(a),再叠会话级粘性污染位(b)。判不出一律算污染(c):
@@ -659,7 +645,7 @@ function stewardDisplayKind(head) {
 //            10 只在读外部内容的那条工具调用【结果回来】时置位 —— 这条待决自己(还没执行、没有结果)不会把自己算进去。
 // 审计 E:非代批的待决判 mayAct 也要看【活回合此刻的实效档】—— 定时任务(请求级 autonomy.permissionMode)与
 // 交办卡的请求级收紧只活在回合里,不在会话头上。只读档位,不碰污染判定(那是代批十道闸的事)。
-// 09 的登记表挂 effectivePermissionMode();Claude CLI 的登记表只有 spawn 时的解析档 permissionMode(05);
+// 主回合的登记表挂 effectivePermissionMode()(12e);Claude CLI 的登记表只有 spawn 时的解析档 permissionMode(05);
 // 都没有(Kimi、无活回合、调用抛错)→ 空串,由调用方决定怎么兜底。
 function stewardLiveTurnPermissionMode(liveSessionId) {
   const liveReg = activeChildren.get(String(liveSessionId || '')) || null;

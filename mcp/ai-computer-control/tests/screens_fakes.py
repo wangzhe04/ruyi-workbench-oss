@@ -1,10 +1,13 @@
 """Invented screens for the tests: they take the place of screens.WINDOWS, and of the pointer and the pictures of Windows. No real screen
-is read, no event reaches the desktop. Not a test itself."""
+is read, no event reaches the desktop. The windows in front are invented as well (front_fakes.py). Not a test itself."""
 
 import random
 
+import front_fakes
 from ai_computer_control.utils import screens
 from ai_computer_control.utils.screens import Screen
+
+front_fakes.plug()
 
 
 def screen(name, left, top, width, height, scale=100, turned=0, primary=False, port=1):

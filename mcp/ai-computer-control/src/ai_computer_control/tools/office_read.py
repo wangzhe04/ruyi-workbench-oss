@@ -14,6 +14,7 @@ read_document (document.py) 的 xlsx/pdf 分支保留不动 —— 那是「把�
 
 import os
 import re
+from json.encoder import encode_basestring
 import threading
 import time
 import zipfile
@@ -394,6 +395,21 @@ def sheet_note(facts: dict, charts: list[str]) -> str:
     return " ".join(said)
 
 
+# Reserve space for metadata. Count escaped UTF-8 to leave extra room for CJK text.
+_PAGE_CELLS = 8000
+_PAGE_CHARS = 48000
+
+
+def _cell_chunk(text: str) -> str:
+    """Keep 2,000 of the workbench's 24,000 UTF-16 units for metadata on dense pages."""
+    remaining = min(22000, _PAGE_CHARS - 8)
+    for i, ch in enumerate(text):
+        remaining -= len(encode_basestring(ch)) - 2 + (ord(ch) > 0xffff)
+        if remaining < 0:
+            return text[:i]
+    return text
+
+
 @mcp.tool()
 def excel_read(
     path: str,
@@ -401,18 +417,18 @@ def excel_read(
     range: str | None = None,
     include_formulas: bool = False,
     max_rows: int = 200,
+    cell_offset: int = 0,
+    resume_range: str | None = None,
 ) -> dict:
     """结构化读取 Excel (.xlsx):二维 data + 表头 + 可选公式/数字格式。
-
-    比 read_document 的粗读(整篇拍平成文本)更适合表格。多 sheet 时缺省返回「各 sheet 概要 + active sheet 的
-    数据」,再用 sheet= 精读某张。
 
     Args:
         path: .xlsx 文件路径。
         sheet: 工作表名;缺省读活动表,并在 sheets 里给出全部表的概要。
         range: A1 记法区域 ('A1:D50' / 单格 'B2');缺省从 A1 读到数据末尾 (受 max_rows 限)。
         include_formulas: True 时额外回读公式 (如 {'D2':'=SUM(B2:C2)'}),稍慢;缺省只给算好的值。
-        max_rows: 数据行数上限,默认 200;超出则截断并在 truncated 给出真实总行数。
+        max_rows: 默认最多 200 行。过宽或过长也会分页，按 truncated 里的 next_columns（同一行余下的列）和 next_range（后面的行）续读。
+        cell_offset: 单格文本的起始字符位置，从 0 开始。按 truncated.next_cell 续读同一格（带 sheet、resume_range），拼接 headers[0]。
 
     Returns:
         dict with ok, path, sheet (实际读的表), sheets [{name, rows, cols}], headers (读入的第一行,data 不含它),
@@ -472,10 +488,8 @@ def excel_read(
         # 选表: 显式 sheet= 优先，否则活动表。
         if sheet is not None:
             if sheet not in wb.sheetnames:
-                wb.close()
                 return {"error": f"没有名为 {sheet!r} 的工作表。可选: {wb.sheetnames}"}
             if sheet in charts:
-                wb.close()
                 return {"error": f"{sheet!r} 是图表页,只有一张图,没有单元格。可读的: {[n for n in wb.sheetnames if n not in charts]}"}
             ws = wb[sheet]
             active_name = sheet
@@ -484,7 +498,6 @@ def excel_read(
             if ws is None or ws.title in charts:   # 活动页是图表: 读第一张看得见的表
                 ws = next((w for w in wb.worksheets if w.sheet_state == "visible"), None) or next(iter(wb.worksheets), None)
             if ws is None:
-                wb.close()
                 return {"error": "这个工作簿里只有图表页,没有带单元格的工作表。"}
             active_name = ws.title
 
@@ -494,21 +507,30 @@ def excel_read(
             try:
                 min_row, min_col, max_row, max_col = _parse_a1_range(range)
             except ValueError as ve:
-                wb.close()
                 return {"error": str(ve)}
+            if not (1 <= min_col <= max_col <= 16384 and 1 <= min_row <= max_row and min_row <= LAST_ROW):
+                return {"error": "区域无效，请按左上到右下填写。 Use a range from top left to bottom right."}
             max_row = min(max_row, LAST_ROW)
             facts = sheet_facts(ws, min(max_row, min_row + mr - 1), min_row, (min_col, max_col))
         else:
             # 声明的维度不可信(缺失、比真正的数据小、比真正的数据大得多): 不按它读,到有东西的最后一行为止。
             min_row, min_col, max_row, max_col = 1, 1, LAST_ROW, None
             facts = sheet_facts(ws, mr)
+        if cell_offset and (cell_offset < 0 or min_row != max_row or min_col != max_col):
+            return {"error": "cell_offset 需非负并指定单格。 Use a nonnegative offset and a single cell."}
         ws.reset_dimensions()
         if not facts["stopped"]:
             max_row = min(max_row, facts["last_row"])
 
         # 读值: 一遍 read_only 迭代同时取 值 + 数字格式(read_only 的 ReadOnlyCell 自带 number_format,
         # 不必再整本非只读重开 —— 那一遍在 5 万行表上就是 3 秒)。多看一行,才知道后面还有没有。
-        row_cap = mr
+        row_cap = min(mr, _PAGE_CELLS)
+        right = max_col or max(facts["last_col"], declared_cols if facts["stopped"] else 0, min_col)
+        if max_col is not None:
+            max_col = min(max_col, min_col + _PAGE_CELLS - 1)
+        extra = 0
+        split_col = None
+        next_cell = None
         it = ws.iter_rows(min_row=min_row, max_row=min(max_row, min_row + mr), min_col=min_col,
                           max_col=max_col, values_only=False) if max_row >= min_row else ()
 
@@ -517,25 +539,71 @@ def excel_read(
         more = False
         width = 0
         for ridx, row in enumerate(_until_torn(it, facts)):
-            if ridx >= row_cap:
-                more = True    # 多看到第 row_cap+1 行 = 确有更多(未声明维度时用它判截断)
+            # A missing row may be an empty tuple. It still takes width cells after padding.
+            minimum = width * (ridx + 1)
+            if ridx >= row_cap or minimum > _PAGE_CELLS or minimum * 6 + extra + 2 > _PAGE_CHARS:
+                more = True
                 break
             vals = []
+            row_extra = 2  # brackets
+            formats = {}
             for cidx, cell in enumerate(row):
-                vals.append(facts["raised"].get((min_row + ridx, min_col + cidx), getattr(cell, "value", None)))
-                if ridx >= 1 or row_cap == 1:
-                    nf = getattr(cell, "number_format", None)
-                    col = (getattr(cell, "column", None) or (min_col + cidx))
-                    if nf and nf != "General" and col not in col_formats:
-                        col_formats[col] = nf
+                col = min_col + cidx
+                before_cell = row_extra
+                v = facts["raised"].get((min_row + ridx, col), cell.value)
+                if cell_offset:
+                    if not isinstance(v, str) or cell_offset >= len(v):
+                        return {"error": "cell_offset 超出文本范围。 Offset outside cell text."}
+                    v = v[cell_offset:]
+                nf = cell.number_format if ridx or row_cap == 1 else None
+                if nf and nf != "General" and col not in col_formats:
+                    formats[col] = nf
+                    row_extra += len(encode_basestring(nf).encode("utf-8")) + 10
+                if isinstance(v, str):
+                    row_extra += max(0, len(encode_basestring(v).encode("utf-8")) - 4)
+                elif v is not None:
+                    row_extra += max(0, len(str(v)) - 2)
+                cells = max(width, cidx + 1) * (ridx + 1)
+                if not ridx and not cidx and isinstance(v, str) and 6 + row_extra > _PAGE_CHARS:
+                    # UTF-8 overcounts CJK. Give this cell the whole page before splitting it.
+                    part = _cell_chunk(v)
+                    if len(part) < len(v):
+                        next_cell = {"sheet": active_name, "range": f"{_col_letter(col)}{min_row}", "cell_offset": cell_offset + len(part)}
+                        if resume_range:
+                            next_cell["resume_range"] = resume_range
+                        if include_formulas:
+                            next_cell["include_formulas"] = True
+                    v, row_extra = part, _PAGE_CHARS - 6
+                elif cells > _PAGE_CELLS or cells * 6 + extra + row_extra > _PAGE_CHARS:
+                    if ridx:
+                        more = True  # retry this whole row on the next page
+                    else:
+                        if not vals:
+                            return {"error": f"{active_name}!{_col_letter(col)}{min_row} 内容过长，请在 Excel 中查看。 Cell too long. Open it in Excel."}
+                        split_col = col
+                        right = max(right, min_col + len(row) - 1)
+                        row_extra = before_cell
+                        formats.pop(col, None)
+                    break
+                vals.append(v)
+            if more:
+                break
+            if not ridx and max_col is not None and max_col < right and split_col is None:
+                split_col = max_col + 1
+            col_formats.update(formats)
+            extra += row_extra
             width = max(width, len(vals))
             data.append(vals)
+            if split_col:
+                more = max_row > min_row
+                break
         while facts["stopped"] and not more and data and not any(v is not None for v in data[-1]):
             data.pop()             # 没数完时不知道哪一行是头: 末尾的空行不算
-        if max_col is None:
-            if more:               # 后面的行可能更宽: next_range 要盖得住
-                width = max(width, facts["last_col"], declared_cols if facts["stopped"] else 0)
-            max_col = min_col + max(width, 1) - 1
+        # A later row's width belongs to the continuation, never to this page.
+        max_col = min_col + max(width, 1) - 1
+        right = max(right, max_col)
+        if next_cell and "resume_range" not in next_cell and (right > min_col or max_row > min_row):
+            next_cell["resume_range"] = f"{_col_letter(min_col)}{min_row}:{_col_letter(right)}{max_row}"
         for r_ in data:            # 各行长短不一: 补齐成矩形
             if len(r_) < width:
                 r_.extend([None] * (width - len(r_)))
@@ -550,19 +618,36 @@ def excel_read(
         body = data[1:] if len(data) > 1 else []
         number_formats = {_col_letter(c): f for c, f in sorted(col_formats.items())}
 
-        truncated = None
-        if more:                   # 读到上限、而且后面真的还有,才算没读完
-            truncated = {
-                "rows_returned": n_read,
-                "rows_total": rows_total,      # None = 没数完(见 note)
-                "next_start_row": min_row + n_read,
-                "note": (f"数据超 max_rows={mr}，只返回前 {n_read} 行"
-                         + (f" (共 {rows_total} 行)" if rows_total is not None else " (总行数未知)")
-                         + "。缩小 range= (如续读用 next_range) 或调大 max_rows= 读更多。"),
-            }
-            truncated["next_range"] = f"{_col_letter(min_col)}{min_row + n_read}:{_col_letter(max_col)}{max_row}"
+        later = None   # what the request that carried the long cell still covers, named again once that cell is complete
+        if resume_range and cell_offset and not next_cell:
+            try:
+                r1, c1, r2, c2 = _parse_a1_range(resume_range)
+            except ValueError:
+                r1, c1 = 0, 0
+            if (r1, c1) == (min_row, min_col) and (r2 > r1 or c2 > c1):
+                later = (f"{_col_letter(c1 + 1)}{r1}:{_col_letter(c2)}{r1}" if c1 < c2 else "",
+                         f"{_col_letter(c1)}{r1 + 1}:{_col_letter(c2)}{r2}" if r2 > r1 else "")
 
-        wb.close()
+        truncated = None
+        if more or split_col or next_cell or later:
+            next_row = min_row + n_read
+            truncated = {"rows_returned": n_read, "rows_total": rows_total,
+                         "next_start_row": next_row if more or later and later[1] else min_row}
+            if more:
+                truncated["next_range"] = f"{_col_letter(min_col)}{next_row}:{_col_letter(right)}{max_row}"
+            if split_col:
+                truncated["next_columns"] = f"{_col_letter(split_col)}{min_row}:{_col_letter(right)}{min_row}"
+            if later:
+                if later[0]:
+                    truncated["next_columns"] = later[0]
+                if later[1]:
+                    truncated["next_range"] = later[1]
+            if next_cell:
+                truncated["next_cell"] = next_cell
+            follow = " 和 ".join(key for key in ("next_cell", "next_columns", "next_range") if key in truncated)
+            truncated["note"] = f"{active_name}!{_col_letter(max_col)}{hard_max_row} 已到本次读取上限，请按 {follow} 续读。 Read the remaining ranges."
+            if (split_col or n_read < mr) and facts["unsaved_formulas"]:
+                facts["unsaved_formulas"] = sheet_facts(ws, hard_max_row, min_row, (min_col, max_col))["unsaved_formulas"]
 
         out = {
             "ok": True,
@@ -589,38 +674,49 @@ def excel_read(
 
         # include_formulas: 单独开一次 data_only=False (values 变成公式串)，只挑真有公式的格。
         if include_formulas:
-            out["formulas"] = _read_formulas(path, active_name, min_row, min_col, hard_max_row, max_col, mr)
+            formulas, warning = _read_formulas(path, active_name, min_row, min_col, hard_max_row, max_col,
+                                               _PAGE_CHARS - extra - width * n_read * 6)
+            out["formulas"] = formulas
+            if warning:
+                out["warning"] = warning
         out["data"] = body   # 数据放最后: 宿主切长结果时切不掉前面的提醒
         return out
     except Exception as e:
-        try:
-            wb.close()
-        except Exception:
-            pass
         return {"error": f"读表失败: {describe_read_error(e, path)}"}
+    finally:
+        wb.close()
 
 
-def _read_formulas(path, sheet_name, min_row, min_col, max_row, max_col, mr) -> dict:
-    """回读区域内的公式 (data_only=False → cell.value 是 '=...' 串)。仅收真以 '=' 开头的格。"""
-    out = {}
+def _read_formulas(path, sheet_name, min_row, min_col, max_row, max_col, budget):
+    """Only actual formula cells count. A data table has metadata but no expression text."""
+    out, warning, wb = {}, None, None
+    first = f"{_col_letter(min_col)}{min_row}"
+    failed = f"{sheet_name}!{first} 起的公式未能读取，请缩小范围。 Could not read formulas. Try a smaller range."
     try:
         wb, _ = _load_workbook_bounded(path, timeout=20, read_only=True, data_only=False)
         if wb is None:
-            return {}
+            return None, failed
         ws = wb[sheet_name]
-        hard_max_row = min_row + min(max_row - min_row + 1, mr) - 1
-        r = min_row - 1
-        for row in ws.iter_rows(min_row=min_row, max_row=hard_max_row,
-                                min_col=min_col, max_col=max_col, values_only=False):
-            r += 1
+        ws.reset_dimensions()
+        for row in ws.iter_rows(min_row=min_row, max_row=max_row, min_col=min_col, max_col=max_col):
             for cell in row:
-                v = cell.value
-                if isinstance(v, str) and v.startswith("="):
-                    out[f"{_col_letter(cell.column)}{cell.row}"] = v
-        wb.close()
+                if cell.data_type != "f":
+                    continue
+                value = cell.value
+                formula = value if isinstance(value, str) else getattr(value, "text", None)
+                if not formula:
+                    warning = warning or f"{sheet_name}!{cell.coordinate} 没有可读表达式。 Check this formula in Excel."
+                    continue
+                budget -= len(encode_basestring(formula).encode("utf-8")) + len(cell.coordinate) + 6
+                if budget < 0:
+                    return out, f"{sheet_name}!{cell.coordinate} 起的公式超出本次上限，请缩小范围。 Read formulas from this cell in a smaller range."
+                out[cell.coordinate] = formula
+        return out, warning
     except Exception:
-        return {}
-    return out
+        return None, failed
+    finally:
+        if wb is not None:
+            wb.close()
 
 
 # =============================================================================================
@@ -742,7 +838,7 @@ def pdf_read_pages(path: str, pages: str = "1-5", max_chars_per_page: int = 4000
                    max_chars: int = 30000) -> dict:
     """分页读取 PDF:只读你点名的页,避免「50 页 PDF 整读爆上下文」。
 
-    比 read_document(整本拍平成一段文本)更精确:逐页截断、总量有预算,并尽力给出大纲,可先看目录再选页。
+    逐页截断、总量有预算,并尽力给出大纲,可先看目录再选页。
 
     Args:
         path: .pdf 文件路径。

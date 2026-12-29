@@ -51,11 +51,18 @@ const setCatalogModels = extra => {
   config.providers[0].models = [{ id: MODEL, label: MODEL }, ...(extra ? [{ id: extra, label: extra }] : [])];
   fs.writeFileSync(file, JSON.stringify(config));
 };
-let signatureRejects = 0;
+let signatureRejects = 0, beforeRefusal;
 function handler(req) {
   if (!req.stream) return messageEvents({ text: 'draft ok: ' + (allText(req).includes('<system-reminder>') ? 'reminder-seen' : 'no-reminder') });
+  if (isSub(req) && allText(req).includes('CUT_THINKING')) return messageEvents({ thinking: '字'.repeat(1500) }).slice(0, -2);
   if (isSub(req)) return messageEvents({ text: 'sub done', usage: { input_tokens: 9, output_tokens: 2 } });
   const all = allText(req);
+  if (all.includes('DECLINE_THIS_AFTER_TOOL') && !all.includes('toolu_decline')) return messageEvents({
+    text: 'Reading', toolUses: [{ id: 'toolu_decline', name: 'file_read', input: { path: FILE_A } }],
+  });
+  if (all.includes('DECLINE_THIS')) return beforeRefusal().then(() => messageEvents({ text: '' }).map(event => event.type === 'message_delta'
+    ? { ...event, delta: { ...event.delta, stop_reason: 'refusal' } } : event));
+  if (all.includes('FOLLOW_UP')) return messageEvents({ text: 'received' });
   if (all.includes('MISSION_CHANGE')) {
     const results = blocksOf(req).filter(b => b.type === 'tool_result');
     if (!results.some(b => b.tool_use_id === 'toolu_mission')) return messageEvents({
@@ -279,6 +286,30 @@ async function waitFor(fn, tries = 150, gap = 100) {
     ok(run && run.status === 'succeeded', `M8 子代理跑完(${run && run.status})`);
     ok(subReq && subReq.url === '/anthropic/v1/messages' && subReq.body.thinking && subReq.body.messages[0].role === 'user' && !('stream_options' in subReq.body),
       'M8 子代理请求也是 Messages 形');
+
+    const testId = (await request(port, 'POST', '/api/sessions', { title: 'refusal', cwd: WORK }, headers)).session.id;
+    let accepted;
+    beforeRefusal = async () => { accepted = await request(port, 'POST', '/api/steer', { sessionId: testId, text: 'KEEP_CORRECTION' }, headers); };
+    const refused = await chatStream(port, { sessionId: testId, cwd: WORK, message: 'DECLINE_THIS' }, headers);
+    ok(accepted?.ok && refused.some(e => e.type === 'result' && !e.ok), 'Correction queued before refusal');
+    ok(refused.some(e => e.type === 'result' && e.questionOmitted === true), 'Refusal confirms the omitted question');
+    await chatStream(port, { sessionId: testId, cwd: WORK, message: 'FOLLOW_UP' }, headers);
+    const following = allText(fake.requests.find(r => allText(r).includes('FOLLOW_UP')) || {});
+    ok(following.includes('KEEP_CORRECTION') && !following.includes('DECLINE_THIS'), 'Next request keeps the correction and omits the refused question');
+    beforeRefusal = async () => {};
+    const afterTool = await chatStream(port, { sessionId: testId, cwd: WORK, message: 'DECLINE_THIS_AFTER_TOOL' }, headers);
+    ok(afterTool.some(e => e.type === 'tool_use') && afterTool.some(e => e.type === 'result' && !e.ok && /Anthropic refusal/.test(e.error) && !e.questionOmitted),
+      'Refusal after a tool keeps the question with its result');
+
+    const reduced = { ...provider, id: 'reduced', model: 'claude-opus-5', anthropicThinking: 'off' };
+    await request(port, 'POST', '/api/config', { newLook: true, providers: [provider, reduced] }, headers);
+    await request(port, 'PATCH', '/api/sessions/' + sessionId, { threadEffort: 'max' }, headers);
+    const engineRoute = { engine: 'openai', providerId: reduced.id, model: reduced.model };
+    const inherited = (await request(port, 'POST', '/api/sessions', { title: 'Off', cwd: WORK, engineRoute }, headers)).session;
+    await chatStream(port, { sessionId: inherited.id, cwd: WORK, message: 'FOLLOW_UP OFF_CHECK' }, headers);
+    const off = fake.requests.find(r => allText(r).includes('OFF_CHECK'))?.body;
+    ok(inherited.threadEffort === 'max' && off?.model === reduced.model && off.thinking?.type === 'disabled' && !off.output_config?.effort,
+      'M13 the new service keeps thinking off even when the thread inherits maximum effort');
   } catch (error) {
     t.fail('fatal: ' + (error && error.stack || error));
   } finally {
@@ -292,6 +323,12 @@ async function waitFor(fn, tries = 150, gap = 100) {
     fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
     const srv = require(path.join(WB, 'app', 'server.js'));
     const provider = { id: 'claude', apiStyle: 'anthropic', baseUrl: fake.url + '/anthropic', apiKey: 'sk-ant-fake-key', model: MODEL, models: [] };
+    const events = [];
+    const cut = await srv.runSubAgentCore({ parentSession: { id: 'sess_usage01', cwd: WORK, turnSeq: 1 }, provider,
+      config: { defaultWorkspace: WORK, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false }, task: 'CUT_THINKING', toolTier: 'read',
+      maxIters: 1, onEvent: e => events.push(e), subagentId: 'sa_usage', depth: 1, ctrl: new AbortController() });
+    ok(events.some(e => e.type === 'subagent_usage' && e.estimated && e.outTok === 1000) && !String(cut.result).includes('字'),
+      'M8a interrupted reasoning counts only toward estimated usage');
     const draft = await srv.providerRawCompletion(provider, [
       { role: 'user', content: '起草一份' },
       { role: 'assistant', content: '', tool_calls: [{ id: 'toolu_d', type: 'function', function: { name: 'file_read', arguments: '{"path":"x"}' } }] },

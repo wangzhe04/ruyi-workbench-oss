@@ -6,7 +6,7 @@
 // localCommand 字段,而是一份住在用户主目录下的登记文件 —— 命令【只来自磁盘】,没有任何 HTTP 途径写它。
 //
 // 纪律:
-//   ① 绝不阻塞启动。startServer 里 void 调用;探活用 fetch(异步),拉起用 spawn(异步),一发 spawnSync 都没有
+//   ① 绝不阻塞启动。startServer 里 void 调用;探活用 toolboxSend(异步),拉起用 spawn(异步),一发 spawnSync 都没有
 //      (128f-⑬ 的教训:同步探测会把整个服务钉住)。进程退出那一刻的收尾也走 killChildTree(发出去就算,不等它)—— 那时已经没有请求要服务了。
 //   ② 已经有人起好了就不起第二个:端口上站着的 /health 回 component 对得上、而且那个进程和如意是同一个 Windows 账户的 → 直接用
 //      (owned:false,退出时也不杀它)。问不出是谁的就不用它,自己另起一个。
@@ -34,7 +34,7 @@ function toolboxProviderId(componentId) { return 'toolbox-' + componentId; }
 // 'ours' = 端口上站着的就是这个组件;'other' = 有人报了【别的】组件名;'busy' = 有人占着、说不清是谁(可能就是它:正忙、还在加载);'down' = 端口空着。
 async function toolboxAsk(port, healthPath, componentTag, seen = {}) {
   try {
-    const res = await fetch('http://127.0.0.1:' + port + healthPath, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
+    const res = await toolboxSend(new URL('http://127.0.0.1:' + port + healthPath), { method: 'GET', signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
     const text = (await res.text()).slice(0, 262144);
     const body = safeJsonParse(text, null);
     if (res.ok && body && typeof body === 'object' && body.component === componentTag) { seen.version = body.version; return 'ours'; }
@@ -477,7 +477,7 @@ async function toolboxUnloadForProvider(providerId, why) {
   if (!entry || !unloadPath || entry.state !== 'running') return { skipped: !entry ? 'unknown' : (!unloadPath ? 'no-unload-path' : entry.state) };
   const url = 'http://127.0.0.1:' + entry.port + unloadPath;
   try {
-    const res = await fetch(url, { method: 'POST', headers: { 'content-length': '0' }, signal: AbortSignal.timeout(5000) });
+    const res = await toolboxSend(new URL(url), { method: 'POST', signal: AbortSignal.timeout(5000) });
     const body = safeJsonParse((await res.text()).slice(0, 2048), null);
     const unloaded = Boolean(body && body.unloaded);
     logEvent({ kind: 'toolbox_service', action: 'unload', id, port: entry.port, status: res.status, unloaded, ...why });
@@ -501,7 +501,7 @@ async function toolboxHealthForProvider(providerId) {
   const svc = entry && entry.component && entry.component.service;
   if (!entry || entry.state !== 'running' || !svc) return { running: false, body: null };
   try {
-    const res = await fetch('http://127.0.0.1:' + entry.port + svc.health, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
+    const res = await toolboxSend(new URL('http://127.0.0.1:' + entry.port + svc.health), { method: 'GET', signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
     const body = safeJsonParse((await res.text()).slice(0, 4096), null);
     return { running: true, body: res.ok && body && typeof body === 'object' && !Array.isArray(body) ? body : null };
   } catch { return { running: true, body: null }; }

@@ -3,7 +3,7 @@
 // 与 <project-memory>(CLAUDE.md,作者=仓库)分工(C0):本库作者=用户+AI 经确认,随工作台走。注入标签
 // <workbench-memory>、UI 一律称「工作台记忆」。存储:dataRoot()/memory/{global,project/<projectKey>}/<id>.md。
 // ============================================================================
-Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent });   // what 06da needs, given from here so that it stays outside the dependency ring
+Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent, folderHangs: at => !!folderProbe(at)?.open && folderSilent(at) });   // what 06da needs, given from here so that it stays outside the dependency ring
 const MEMORY_TYPES = new Set(['preference', 'convention', 'lesson', 'reference']);
 // 2026-09-04(用户拍板「上限才 24…拓展到尽可能大」):下面的 MEMORY_RELEVANCE_MAX（另三个常量已随 3.1 精简删除）不再是硬上限,而是
 // 【调用方没传 config 时的兜底】。真正生效的是 01c 里的五个判定函数(读配置 + 钳位)。
@@ -35,9 +35,7 @@ function memoryGlobalDir() { return path.join(paths.memory, 'global'); }
 // 3.4: the group of the PROJECT this folder belongs to (06da). Without a joined folder that is the folder's own group, as before.
 function memoryProjectDir(cwd) { return memoryGroupDir(memoryProjectKey(cwd)); }
 function memoryUsageFile() { return path.join(paths.memory, '_usage-v1.json'); }
-// M3-2d: 记忆使用记账接整文件适配器（purpose=memory / scope=global / record=memory-usage）。开关关时
-// 与旧的 atomicWriteJson 逐字节一致；开时封印。缺钥/解不开必须冒泡——把失败当"空账"会让下一次
-// touchMemoryUsage 用空对象覆盖密文（同 voice-lexicon 的 H1）。
+// 记忆使用记账。密文必须冒泡——把失败当"空账"会让下一次 touchMemoryUsage 用空对象盖掉它。
 const memoryUsageStore = WorkDataStore.createJson({
   id: 'memory-usage',
   file: () => memoryUsageFile(),
@@ -49,11 +47,7 @@ const memoryUsageStore = WorkDataStore.createJson({
   },
   validate: value => value.schema === 1 && Boolean(value.entries) && typeof value.entries === 'object' && !Array.isArray(value.entries),
   quarantine: keepDamagedCopy,   // 坏文件先另存一份,下一次记账才能盖掉它
-  purpose: 'memory', scopeId: 'global', recordId: 'memory-usage',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 function memoryUsageKey(entry, cwd) {
   return entry.scope === 'global' ? 'global:' + entry.id : 'project:' + memoryProjectKey(cwd) + ':' + entry.id;
 }
@@ -81,8 +75,8 @@ function memoryReviewDue(entry, nowMs = Date.now()) {
 async function readMemoryUsageState({ update = false } = {}) {
   try { return await (update ? readForUpdate(memoryUsageFile(), () => memoryUsageStore.read()) : memoryUsageStore.read()); }
   catch (error) {
-    // 明文坏文件沿用旧契约（当空 + 诊断由适配器记）；开着加密时的错误一律冒泡，绝不回空。
-    // 3.3:明文数据里的这一份是密文时也当空 —— 每个回合都要先读它,它打不开不能让所有对话都答不了。写侧不许盖掉密文,次数只是不再长。
+    // 坏文件沿用旧契约（当空 + 诊断由适配器记）。
+    // 这一份是密文时也当空 —— 每个回合都要先读它,它打不开不能让所有对话都答不了。写侧不许盖掉密文,次数只是不再长。
     if (update) throw error;   // 要写回去的读不了就抛,密文也一样
     const sealed = sealedFilesIn('memory');
     if (!await sealed.skip(error, path.basename(memoryUsageFile())) && String((error && error.code) || '').startsWith('work_data')) throw error;
@@ -129,20 +123,9 @@ async function mutateMemoryUsageState(mutator) {
   await job;
 }
 
-// 项目桶元信息与正文分开绑定；目录名是稳定的 projectKey，不能拿容器自带 scope 证明归属。
 function memoryProjectMetaStore(dir) {
   return WorkDataStore.createText({
-    file: () => path.join(dir, 'meta.json'), purpose: 'memory', schema: 1,
-    scopeId: 'project:' + path.basename(dir), recordId: 'memory-meta',
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    writeJson: atomicWriteJson,
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    validateSealedText: value => {
-      const meta = safeJsonParse(value, null);
-      return !!meta && typeof meta === 'object' && !Array.isArray(meta)
-        && ['path', 'label', 'createdAt'].every(key => typeof meta[key] === 'string');
-    },
-  });
+    file: () => path.join(dir, 'meta.json'), writeJson: atomicWriteJson });
 }
 
 async function readMemoryProjectMeta(dir) {
@@ -153,7 +136,7 @@ async function readMemoryProjectMeta(dir) {
   }
 }
 
-// 面板反查不依赖 recentWorkspaces(LRU 会逐出)。关闭时保留原 pretty JSON 字节。
+// 面板反查不依赖 recentWorkspaces(LRU 会逐出)。
 async function writeMemoryMeta(dir, cwd) {
   try {
     const prev = safeJsonParse(await readForUpdate(path.join(dir, 'meta.json'), () => memoryProjectMetaStore(dir).read()), null);
@@ -167,7 +150,7 @@ async function writeMemoryMeta(dir, cwd) {
     const meta = { path: abs, label: path.basename(abs) || abs, createdAt };
     await memoryProjectMetaStore(dir).write(JSON.stringify(meta, null, 2));
   } catch (error) {
-    // 普通旧元信息依然是可选 sidecar；认证/缺钥错误不能伪装成缺失后覆盖或继续写正文。
+    // 这份说明可有可无；是密文时不能当成缺失盖掉，也不继续写正文。
     // Links that move between projects (a group instead of a folder) change nothing here: a sealed meta.json does not stop them.
     if (String(error && error.code || '').startsWith('work_data') && !(typeof cwd !== 'string' && await sealedFileOnly(error))) throw error;
   }
@@ -181,11 +164,11 @@ async function writeMemoryMeta(dir, cwd) {
 // 省掉的只是「内容没变的文件重新读一遍」。结果集与未加缓存时逐字节相同。
 const MEMORY_HEAD_CACHE = new Map(); // file -> { key, entry }
 const MEMORY_HEAD_CACHE_MAX = 8192;
-// 150 号文 S3:目录读的 stat 与(未命中时的)读/解封按有界并发跑,结果仍按 readdir 原序组装,与串行逐字节相同。
+// 150 号文 S3:目录读的 stat 与(未命中时的)读按有界并发跑,结果仍按 readdir 原序组装,与串行逐字节相同。
 const MEMORY_DIR_IO_CONCURRENCY = 8;
 // 150 号文 S2:每个注册表条目读到时的文件身份(size:mtime:ctime:ino),预检/显式检索末尾只对即将披露的文件重新 stat 比对。
 const MEMORY_ENTRY_STAT = new WeakMap();
-// A live registry must retain its own authenticated metadata even after FIFO eviction.
+// A live registry must retain its own metadata even after FIFO eviction.
 // Weak keys keep it off JSON / prompt surfaces and release it with the entry.
 const MEMORY_ENTRY_HEADER = new WeakMap();
 // 进程内写世代:记忆库(<id>.md 的写/删/迁移、_relations.json)与用量账各一个。每次落盘之前与之后各加一(失败也加),
@@ -210,38 +193,23 @@ function memoryBodyScope(dir) {
   }
   return 'project:' + key;
 }
-function memoryBodyStore(dir, id, metadata = {}) {
+function memoryBodyStore(dir, id) {
   if (!SKILL_ID_RE.test(String(id || ''))) throw Object.assign(new Error('work_data.memory_target_invalid'), { code: 'work_data.memory_target_invalid', statusCode: 503 });
+  memoryBodyScope(dir);
   return WorkDataStore.createText({
-    file: () => path.join(dir, id + '.md'), purpose: 'memory', schema: 1,
-    scopeId: memoryBodyScope(dir), recordId: 'memory:' + id,
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024, legacyText: 'markdown',
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()) },
-    enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-    writeJson: atomicWriteJson,
-    validateSealedText: text => { metadata.sealed = true; return typeof text === 'string'; },
-  });
-}
-async function memoryBodyAuthority() {
-  const credential = await WorkDataStore.acquireSnapshot();
-  try { return credential.instanceId + ':' + crypto.createHash('sha256').update(credential.key).digest('hex'); }
-  finally { await credential.release(); }
+    file: () => path.join(dir, id + '.md'), passReadError: true, legacyText: 'markdown',
+    writeJson: atomicWriteJson });
 }
 
-// 150 号文 S3:加密(sealed)头也进头缓存。命中条件 = size + mtime + ctime/ino + authority(凭据实例 + 密钥摘要)
-// 全部不变 —— 密文字节不变且解封用的是同一把钥匙,解出来的就是同一份明文;换钥、换实例、任何内容写入(ctime 必推)
-// 都会让它失配而重新完整认证解封(它守的是「同一份已认证明文」,不是防篡改:能写文件并重设 ChangeTime 的人可以让它
-// 继续给出【先前已认证过】的旧头,但伪造不出新内容,正文读取照旧完整认证)。缺钥/解不开时 memoryBodyAuthority 在查缓存
-// 之前就抛,不会拿旧明文顶替。
-// stat 与未命中的读/解封按 MEMORY_DIR_IO_CONCURRENCY 有界并发;结果、缓存写入顺序与报错(按 readdir 序第一个
-// work_data 错误)与串行版相同。shared 由 loadMemoryRegistry 传入,同一次注册表读只解一次配置与 authority。
+// 头缓存的命中条件 = size + mtime + ctime/ino 全部不变。
+// stat 与未命中的读按 MEMORY_DIR_IO_CONCURRENCY 有界并发;结果、缓存写入顺序与报错(按 readdir 序第一个
+// work_data 错误)与串行版相同。
 // 明文数据里的密文条目跳过(02 sealedFilesIn);sealed = 跳过了哪些 id:它们还在,不能当成「已删」。
-async function readMemoryDir(dir, scope, shared = null) {
+async function readMemoryDir(dir, scope) {
   const out = new Map(), sealedFiles = sealedFilesIn('memory/' + (scope === 'global' ? scope : scope + '/' + path.basename(dir)));
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return out; } // 目录不存在 → 空(零开销短路)
-  if (!shared) shared = memoryRegistryShared();
-  const { authority } = await shared.resolve();
+  Object.defineProperty(out, 'folder', { value: true });   // 目录在,哪怕是空的
   const candidates = [];
   for (const f of files) {
     if (!f.toLowerCase().endsWith('.md')) continue;
@@ -253,7 +221,7 @@ async function readMemoryDir(dir, scope, shared = null) {
     let raw = '';
     // 260KB 是与写侧一致的文件准入上限，避免“保存后从列表消失”；注册表检索本身只读前 16KB，
     // 足够覆盖工作台生成的受限 frontmatter + 首段说明，完整正文留到命中后按需读取。
-    let cacheKey = '', sealed = false, statIdentity = '';
+    let cacheKey = '', statIdentity = '';
     try {
       const st = await fsp.stat(file);
       if (!st.isFile()) return null;
@@ -263,12 +231,7 @@ async function readMemoryDir(dir, scope, shared = null) {
       // size/mtime/ctime/ino。这样的文件既不进头缓存、也不给快照回验当基线,每次都按内容读。
       const racy = memoryStatIsRacy(st);
       const cached = racy ? null : MEMORY_HEAD_CACHE.get(file);
-      if (cached && cached.trusted !== false && cached.key === cacheKey && cached.statIdentity === statIdentity && cached.entry.scope === scope) {
-        // 复核 F1:封印文件的命中必须对上【当前钥匙】的 authority,与加密开关无关(开关关了、文件仍是封印的,
-        // 缺钥时照样抛 work_data,不拿缓存里的旧明文顶替)。明文文件沿用开关下的 authority。
-        const want = cached.sealed ? await shared.sealedAuthority() : authority;
-        if ((!cached.sealed || want) && cached.authority === want) return { hit: cached.entry, stat: cacheKey + ':' + statIdentity };
-      }
+      if (cached && cached.trusted !== false && cached.key === cacheKey && cached.statIdentity === statIdentity && cached.entry.scope === scope) return { hit: cached.entry, stat: cacheKey + ':' + statIdentity };
       // 粒度窗口内的文件:整份读一次,用这同一份字节建条目并记内容摘要,快照回验对它按内容(摘要)比,不信 stat。
       let racyHash = null;
       if (racy) {
@@ -283,17 +246,15 @@ async function readMemoryDir(dir, scope, shared = null) {
           raw = buf.subarray(0, read.bytesRead).toString('utf8');
         } finally { await fh.close().catch(() => {}); }
       }
-      // Canonical sealed files start with a JSON object. Authenticate the complete record;
-      // ciphertext overhead cannot make a legal 260 KiB memory disappear from the registry.
+      // Encrypted data starts with a JSON object: such a file is read whole, and refused if it is one.
       if (/^[\s\ufeff]*[\{\["]/.test(raw)) {
-        const metadata = {}, full = await memoryBodyStore(dir, id, metadata).read();
-        sealed = metadata.sealed === true;
+        const full = await memoryBodyStore(dir, id).read();
         if (Buffer.byteLength(full, 'utf8') > 260 * 1024) return null;
         raw = Buffer.from(full, 'utf8').subarray(0, MEMORY_METADATA_READ_CAP).toString('utf8');
-        // 封印文件的解封是另一次读:前后两次字节摘要一致才算「条目就是这份字节解出来的」,否则不给基线(回验走完整重读)。
+        // 这是另一次读:前后两次字节摘要一致才算「条目就是这份字节来的」,否则不给基线(回验走完整重读)。
         if (racyHash && crypto.createHash('sha256').update(await fsp.readFile(file)).digest('hex') !== racyHash) racyHash = null;
       } else if (st.size > 260 * 1024) return null;
-      return { raw, cacheKey, statIdentity, sealed, racy, racyHash, authority: sealed ? await shared.sealedAuthority() : authority };
+      return { raw, cacheKey, statIdentity, racy, racyHash };
     } catch (error) { return { error }; }
   });
   for (let index = 0; index < candidates.length; index++) {
@@ -301,7 +262,7 @@ async function readMemoryDir(dir, scope, shared = null) {
     if (!row) continue;
     if (row.error) { if (!await sealedFiles.skip(row.error, id) && memoryBodyIsWorkDataError(row.error)) throw row.error; continue; }
     if (row.hit) { MEMORY_ENTRY_STAT.set(row.hit, row.stat); out.set(id, row.hit); continue; }
-    const { raw, cacheKey, statIdentity, sealed, racy } = row;
+    const { raw, cacheKey, statIdentity, racy } = row;
     const fm = parseFrontmatter(raw);
     const type = MEMORY_TYPES.has(fm.type) ? fm.type : 'reference';
     const core = fmBool(fm.core, false); // 旧记忆不静默升格；由用户/新建表单明确加入核心
@@ -334,7 +295,7 @@ async function readMemoryDir(dir, scope, shared = null) {
       // that derives a description from the first body paragraph.
       const semanticHeaderText=memorySemanticHeaderText(id,fm,type);
       MEMORY_ENTRY_HEADER.set(entry, { semanticHeaderText, description: fm.description ? entry.description : '' });
-      MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, trusted: !racy });
+      MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, entry, trusted: !racy });
     }
   }
   return sealedFiles.tell(out);
@@ -342,24 +303,6 @@ async function readMemoryDir(dir, scope, shared = null) {
 
 // loadMemoryRegistry(cwd) → [{id, scope, name, description, type, file(绝对路径), createdAt, ...}]。global +
 // 当前 cwd 的 projectKey 组;按 createdAt 倒序(C4,无自动过期)。
-// 同一次注册表读只解一次配置与钥匙;且只在某个目录 readdir 成功之后才解(目录都不存在 = 空库零开销,缺钥也不抛,与修前同)。
-// sealedAuthority:封印文件(不管开关)用的是当前钥匙的 authority —— 开关开着就是同一个值,关着时第一次遇到封印文件才取。
-function memoryRegistryShared() {
-  let pending = null, sealedPending = null;
-  const shared = { value: null, sealed: null,
-    resolve: () => pending || (pending = (async () => {
-      const enabled = (await readConfig()).workDataEncryptionV1 === true;
-      shared.value = { enabled, authority: enabled ? await memoryBodyAuthority() : '' };
-      return shared.value;
-    })()),
-    sealedAuthority: () => sealedPending || (sealedPending = (async () => {
-      const value = await shared.resolve();
-      shared.sealed = value.authority || await memoryBodyAuthority();
-      return shared.sealed;
-    })()),
-  };
-  return shared;
-}
 function memoryStatIsRacy(st, nowMs = Date.now()) {
   // 文件时间带亚毫秒,Date.now() 是整毫秒:按整毫秒比,同一毫秒内写下的不算「来自未来」。
   return !(nowMs - Math.floor(Math.max(Number(st.mtimeMs) || 0, Number(st.ctimeMs) || 0)) >= MEMORY_SNAPSHOT_RACY_MS);
@@ -373,19 +316,20 @@ function memorySemanticHeaderText(id, fm, type) {
 async function loadMemoryRegistry(cwd) {
   await settleMemoryFolder(cwd);
   const out = [], sealed = [];
-  const shared = memoryRegistryShared();
+  let folder = false;
   for (const scope of cwd ? ['global', 'project'] : ['global']) {
-    const read = await readMemoryDir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd), scope, shared);
+    const read = await readMemoryDir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd), scope);
+    folder = folder || read.folder === true;
     for (const entry of read.values()) out.push(entry);
     for (const id of read.sealed || []) sealed.push(scope + ':' + id);
   }
   if (cwd) for (const id of await memoryNotesExpected(memoryProjectKey(cwd))) sealed.push('project:' + id);
+  // 设置刚被别的程序改过时,在这里就认出来:调用方拿到清单之后才记下设置的世代,晚一步认出来,这次检索就被当成「中途变了」而拒绝。
+  if (folder) await readConfig();
   out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.name).localeCompare(String(b.name)));
-  // 不可枚举:不进 JSON/展开,只给快照回验比对「这次注册表是用哪把钥匙解出来的」。
-  // 一个目录都没读到(空库)时是 null:快照回验对它不走廉价放行。
-  // 开关关着但读到过封印文件时,记的是解封用的那把钥匙(快照回验据此逐次确认钥匙没换)。
+  // 不可枚举:不进 JSON/展开。folder = 至少有一个目录在;一个都没有(空库)时,快照回验不走廉价放行。
   Object.defineProperty(out, 'sealed', { value: sealed });   // 'scope:id':没列出来、但还在的条目(是密文,或还没搬进这个项目)
-  Object.defineProperty(out, 'authority', { value: shared.value ? (shared.value.authority || shared.sealed || '') : null, enumerable: false });
+  Object.defineProperty(out, 'folder', { value: folder });
   return out;
 }
 
@@ -533,7 +477,8 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
   const safe = String(id || '');
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
   if (scope !== 'global') await settleMemoryFolder(cwd);
-  const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
+  const own = scope === 'global' ? cwd : memoryGroup(memoryProjectKey(cwd));   // the project of now: while this works, the folder may go to another one that has a note with this name
+  const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(own);
   const file = path.join(dir, safe + '.md');
   try { await fsp.access(file); } catch { return { ok: false, error: 'memory not found' }; }
   // 修前 .catch(() => {}) 把 unlink 失败吞掉、照样回 ok:true —— Windows 上文件被占用(EBUSY)/只读(EPERM)/无权限(EACCES)时,
@@ -546,8 +491,10 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
     if (!(error && error.code === 'ENOENT')) return { ok: false, unlinkFailed: true, error: memoryUnlinkFailedText(error) };
   }
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id:safe}));
-  await mutateMemoryUsageState(entries => { const key = scope === 'global' ? 'global:' + safe : 'project:' + memoryProjectKey(cwd) + ':' + safe; if (!entries[key]) return false; delete entries[key]; });
-  return { ok: true, deleted: safe, scope };
+  await mutateMemoryUsageState(entries => { const key = scope === 'global' ? 'global:' + safe : 'project:' + memoryProjectKey(own) + ':' + safe; if (!entries[key]) return false; delete entries[key]; });
+  // Its links go with it: left behind, they would tie a later memory of the same id. A file of links that cannot be written (sealed, held) does not hold the memory.
+  const relationsDropped = await dropMemoryLinksOf(safe, scope, own).catch(() => 0);
+  return { ok: true, deleted: safe, scope, relationsDropped };
 }
 
 // 域函数失败回执带 errorCode 时,路由走 apiFailure(稳定码 + 参数,前端按码本地化);没带的照旧 json(r, status)(逐字节不变)。
@@ -560,7 +507,7 @@ function memoryFailureResponse(r, status) {
 // 顺序:先写目标、写成功才删原件;原件删不掉就把刚写的那份撤回 —— 不会留下两处各一份。
 // 同 id 在目标作用域已存在 → 拒绝(conflict),不覆盖。
 // 能迁的:用量旁账(useCount/lastUsedAt 换键);不能迁的:关系边 —— 关系只许同作用域内建(见 proposeMemoryRelation 的隔离红线),
-// 一端挪走边就成了跨作用域,只能从原作用域的 _relations.json 摘掉,条数放在 moved.relationsDropped 里,调用方要如实告诉用户。
+// 一端挪走边就成了跨作用域,只能从原作用域的 _relations.json 摘掉(删原件时一起,deleteMemoryUnlocked),条数放在 moved.relationsDropped 里,调用方要如实告诉用户。
 function moveMemoryScope(mem, fromScope, cwd) {
   return runKeyedChain(memoryItemWriteChains, mem?.id, () => moveMemoryScopeUnlocked(mem, fromScope, cwd));
 }
@@ -590,16 +537,7 @@ async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
     return { ok: false, error: removed.error || '原记忆删除失败,已撤回移动' };
   }
   if (prevUsage) await mutateMemoryUsageState(entries => { if (entries[newKey]) return false; entries[newKey] = prevUsage; });
-  let relationsDropped = 0;
-  try {
-    await updateMemoryRelations(from, cwd, async rels => {
-      const kept = rels.filter(r => r.from !== id && r.to !== id);
-      if (kept.length === rels.length) return;
-      await writeMemoryRelations(from, cwd, kept);
-      relationsDropped = rels.length - kept.length;
-    });
-  } catch { /* 关系文件读写失败不阻断移动;残留的边会在维护建议里作为孤边列出 */ }
-  return { ok: true, memory: saved.memory, moved: { from, to: toScope, relationsDropped, usageMoved: !!prevUsage } };
+  return { ok: true, memory: saved.memory, moved: { from, to: toScope, relationsDropped: removed.relationsDropped, usageMoved: !!prevUsage } };
 }
 
 // ACC 曾自带一套直接写 memory.json 的跨会话记忆。工作台记忆成为唯一入口后，在首次启动时把
@@ -665,12 +603,12 @@ async function migrateLegacyAccMemory() {
     try { await fsp.access(dest); skipped++; continue; } catch { /* not imported yet */ }
     const tags = String(entry.tags || '').replace(/[\r\n]+/g, ' ').trim();
     const updated = String(entry.updated || '').replace(/[\r\n]+/g, ' ').trim();
-    const provenance = ['---', '导入来源: ACC Memory', '原键: ' + String(key).replace(/[\r\n]+/g, ' ').trim()];
+    const provenance = ['---', '导入来源: 桌面控制（Ruyi Computer Control）', '原键: ' + String(key).replace(/[\r\n]+/g, ' ').trim()];
     if (tags) provenance.push('原标签: ' + tags);
     if (updated) provenance.push('原更新时间: ' + updated);
     const saved = await saveMemory({
       id, scope: 'global', type: 'reference', name: String(key).trim().slice(0, 120),
-      description: ('从旧 ACC Memory 自动导入' + (tags ? '；标签：' + tags : '')).slice(0, 400),
+      description: ('从旧版桌面控制自动导入' + (tags ? '；标签：' + tags : '')).slice(0, 400),
       body: content + '\n\n' + provenance.join('\n'), sourceRunId: 'acc-memory-import-v1',
     }, '');
     if (!saved.ok) return { ok: false, error: saved.error || 'failed to import legacy ACC memory', source, imported, skipped };
@@ -730,13 +668,8 @@ const agentInstructionImportStore = WorkDataStore.createJson({
   sanitize: value => (value.schema === AGENT_INSTRUCTION_IMPORT_SCHEMA && value.sources && typeof value.sources === 'object' && !Array.isArray(value.sources)
     ? value : { schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, sources: {} }),
   validate: value => value.schema === AGENT_INSTRUCTION_IMPORT_SCHEMA && Boolean(value.sources) && typeof value.sources === 'object' && !Array.isArray(value.sources),
-  // M3-2d: 子代理指令导入所有权副车（purpose=memory / scope=global）。开关关时与旧 DurableJsonStore
-  // 逐字节一致；读不动/坏文件仍按空表（旧契约），但解不开的密文必须冒泡——否则下一轮同步会用空表覆盖它。
-  purpose: 'memory', scopeId: 'global', recordId: 'agent-instructions-import',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  // 读不动/坏文件按空表（旧契约），但密文必须冒泡——否则下一轮同步会用空表覆盖它。
+  writeJson: atomicWriteJson });
 function agentInstructionMemoryId(key, n) { return 'agentmd-' + key + '-' + n; }
 function agentInstructionSourceKeyOf(id) {
   const m = /^agentmd-([a-z]+-[a-z]+)-\d+$/.exec(String(id || ''));
@@ -1088,11 +1021,10 @@ async function listWorkbenchMemories(args, ctx) {
     };
     try{
       const scopeId='memory-explicit:'+String(session?.id||'')+':'+memoryProjectKey(cwd);
-      const progressKey=crypto.createHash('sha256').update(JSON.stringify([scopeId,scope,query,libraryVersion,configVersion,registry.map(memoryRetrievalKey)])).digest('hex');
       const recalled=typeof MemorySemanticHooks.search==='function'
         ?await MemorySemanticHooks.search(registry,query,limit,{...config,semanticRetrievalV1:config.semanticRetrievalV1!==false&&currentConfig.semanticRetrievalV1!==false,
           runtimeMemoryVectorRecallV1:memoryVectorRecallEnabled(config)&&memoryVectorRecallEnabled(currentConfig)},
-          {scopeId,progressKey,signal:ctx?.signal,check:semanticCheck})
+          {scopeId,signal:ctx?.signal,check:semanticCheck})
         :null;
       if(recalled){registry=recalled.entries;matched=recalled.matched;semantic=recalled.semantic;semanticMatches=recalled.matches;}
       else{const ranked=rankRelevantMemoriesScored(registry,query).slice(0,limit);registry=ranked.map(x=>x.entry);matched=ranked.filter(x=>x.shared>0).map(x=>x.entry);}
@@ -1132,7 +1064,7 @@ async function readWorkbenchMemory(args, ctx) {
   if (!await context.current() || !await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, [selected]) || !context.valid()
     || item.ok && (memoryIsExpired(item.memory) || item.memory.updatedAt !== selected.updatedAt)) return { ok: false, error: 'memory context changed or unavailable' };
   if (item.ok) {
-    Object.assign(item.memory, memoryToolSupersededStatus(item.memory, superseded, eligible));
+    Object.assign(item.memory, memoryToolSupersededStatus(item.memory, superseded, eligible), await memoryToolRelations(selected, eligible, cwd));
     await touchMemoryUsage([item.memory], cwd, 'read');
   }
   if (!await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, [selected]) || !await context.current() || item.ok && memoryIsExpired(item.memory)) return { ok: false, error: 'memory context changed or unavailable' };
@@ -1207,7 +1139,7 @@ async function memoryEntriesUnchanged(entries, baseline, { afterVerify = false }
   });
   return files.every((file, index) => afterVerify && !baseline.has(file) || stats[index] !== null && baseline.get(file) === stats[index]);
 }
-// 显式检索(list/read)的库身份:令牌没变、没越过时间边界、即将返回的条目文件没变、加密钥匙没换 → 与完整重读等价;
+// 显式检索(list/read)的库身份:令牌没变、没越过时间边界、即将返回的条目文件没变 → 与完整重读等价;
 // 否则退回完整重读 + 内容哈希(memoryToolLibraryVersion,即修前的 memoryToolLibraryCurrent),通过后把基线刷新到这次取到的令牌。
 async function memoryToolLibrarySnapshot(cwd) {
   const token = await memorySnapshotToken(cwd, { usage: false });
@@ -1216,14 +1148,13 @@ async function memoryToolLibrarySnapshot(cwd) {
 function memoryToolLibraryBaseline(snapshot, registry) {
   snapshot.fileStats = memoryStatBaseline(registry);
   snapshot.boundary = memoryTimeBoundary(registry, snapshot.now);
-  snapshot.authority = registry && typeof registry.authority === 'string' ? registry.authority : null;
+  snapshot.folder = registry?.folder === true;
   return snapshot;
 }
 async function memoryToolLibraryCurrentFast(cwd, version, snapshot, watch = [], knownToken = null) {
   const token = knownToken || await memorySnapshotToken(cwd, { usage: false });
-  let fast = !!snapshot && snapshot.authority !== null && token.libraryTrusted && token.library === snapshot.token.library
+  const fast = !!snapshot && snapshot.folder && token.libraryTrusted && token.library === snapshot.token.library
     && Date.now() < snapshot.boundary && await memoryEntriesUnchanged(watch, snapshot.fileStats);
-  if (fast && snapshot.authority) fast = await memoryBodyAuthority() === snapshot.authority;
   if (fast) return true;
   const registry = await loadMemoryRegistry(cwd), edges = await readConfirmedSupersedeEdges(cwd);
   if (memoryToolLibraryVersion(registry, edges) !== version) return false;
@@ -1232,7 +1163,7 @@ async function memoryToolLibraryCurrentFast(cwd, version, snapshot, watch = [], 
 }
 
 function memorySelectionSignature(session, cwd) {
-  return JSON.stringify([normalizeCwd(session?.cwd || cwd), session?.turnSeq, session?.memoriesExplicit === true,
+  return JSON.stringify([normalizeCwd(session?.cwd || cwd), memoryProjectKey(session?.cwd || cwd), session?.turnSeq, session?.memoriesExplicit === true,
     session?.memories || [], session?.memoryExclusions || []]);
 }
 
@@ -1279,6 +1210,13 @@ function memoryToolSupersededStatus(entry, marks, eligible) {
     applicability: 'Historical reference; a confirmed replacement exists. Verify current requirements before using.' };
 }
 
+// The confirmed links of one note, with the id that workbench_memory_relation_revoke asks for: nothing else names it. Only links to notes that this thread may see.
+async function memoryToolRelations(entry, eligible, cwd) {
+  const allowed = new Set(eligible.map(memoryRetrievalKey)), other = row => (row.from === entry.id ? row.to : row.to === entry.id ? row.from : '');
+  const links = (await readableMemoryRelations(entry.scope, cwd)).filter(row => row.confirmed === true && allowed.has(entry.scope + ':' + other(row)));
+  return links.length ? { relations: links.map(({ id, type, from, to }) => ({ id, type, from, to })) } : {};
+}
+
 async function proposeWorkbenchMemory(args, ctx) {
   const context = await resolveWorkbenchMemoryReadContext(ctx);
   const { sid, session, cwd, config } = context;
@@ -1289,13 +1227,13 @@ async function proposeWorkbenchMemory(args, ctx) {
   const batchInput = memoryProposalBatchInput(a);
   if (batchInput.error) return { ok: false, error: batchInput.error, ...(batchInput.maxItems ? { maxItems: batchInput.maxItems } : {}) };
   // 作用域闸看最近几条(非插话)用户消息,不只最后一条:用户上一轮说「以后所有项目…」、这一轮只回「好,记下来吧」是常态。
-  const userText = memoryRecentUserTexts(session, 3);
+  const userText = memoryRecentUserTexts(session, 3), decidedBefore = MEMORY_ASKED_RE.test(memoryRecentUserTexts(session, 1).join(' ')) ? null : state;   // asked for in words: what was ignored before may come again
   if (!batchInput.list) {
     // 单条形式(含 items 只有一条):与修前同一套校验、同一份回执、同一张卡。
     const one = normalizeMemoryProposalCandidate(batchInput.single || a, userText);
     if (!one.ok) return { ok: false, error: one.error };
     const registry = await loadMemoryRegistry(cwd).catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; return []; });
-    const dup = findMemoryProposalDuplicate(one.proposal, registry, state);
+    const dup = findMemoryProposalDuplicate(one.proposal, registry, decidedBefore);
     if (dup) return { ok: false, ...memoryProposalDuplicateFailure(dup, one.proposal) };
     return commitSingleMemoryProposal(sid, turnSeq, cwd, one, []);
   }
@@ -1323,7 +1261,7 @@ async function proposeWorkbenchMemory(args, ctx) {
     }
     const one = normalizeMemoryProposalCandidate(raw, userText);
     if (!one.ok) { rejected.push({ index, error: one.error }); continue; }
-    const dup = findMemoryProposalDuplicate(one.proposal, registry, state);
+    const dup = findMemoryProposalDuplicate(one.proposal, registry, decidedBefore);
     if (dup) { rejected.push({ index, ...memoryProposalDuplicateFailure(dup, one.proposal) }); continue; }
     const twin = findMemoryProposalDuplicate(one.proposal, accepted.filter(x => !x.proposal.targetId).map(x => x.proposal), { history: [] });
     if (twin) {
@@ -1624,8 +1562,7 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
 }
 
 // workbench_memory_relation_propose：主回合模型提议一条记忆关系边(supports/contradicts/supersedes/derived_from)。
-// 只写候选单槽(kind:'relation_propose'),用户确认后落 confirmed 边。与 gate 节点自动提议(走 _relations.json
-// pending 边)是两条独立通道,语义等价但承载不同。
+// 只写候选单槽(kind:'relation_propose'),用户确认后落 confirmed 边。
 async function proposeMemoryRelationTool(args, ctx) {
   const { sid, session, cwd } = await resolveWorkbenchMemoryToolContext(ctx);
   if (!sid || !session) return { ok: false, error: 'workbench_memory_relation_propose requires a live workbench session' };
@@ -1775,7 +1712,7 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   if (!SKILL_ID_RE.test(relationId)) return { ok: false, error: 'invalid relation id' };
   // 确认关系存在(跨 scope 查找,与 confirm/delete 同型)。
   const hit = await findMemoryRelation(relationId, cwd), found = hit && hit.all[hit.idx], foundScope = hit ? hit.scope : 'project';
-  if (!found) return { ok: false, error: '关系不存在(没有这个 id);已确认的关系在记忆面板里查看和撤销' };
+  if (!found) return { ok: false, error: '关系不存在(没有这个 id)' };
   const note = fmVal(String((args && args.note) || '')).slice(0, 200);
   const reason = fmVal(String((args && args.reason) || '')).slice(0, 240) || note;
   if (memoryProposalLooksSensitive({ name: note, description: reason, body: '' })) return { ok: false, error: '候选看起来敏感，未提交' };
@@ -1788,6 +1725,15 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, proposal: committed.proposal, note: '撤销建议已提交；用户确认后才会删除该关系边。' };
 }
 
+// The links of a note that is gone, those that nobody confirmed as well. -> how many
+async function dropMemoryLinksOf(id, scope, cwd) {
+  let gone = 0;
+  await updateMemoryRelations(scope, cwd, async all => {
+    const kept = all.filter(row => row.from !== id && row.to !== id);
+    if (kept.length < all.length) { await writeMemoryRelations(scope, cwd, kept); gone = all.length - kept.length; }
+  });
+  return gone;
+}
 // The links of one note that has just been written to another project: those whose other end is there already (and no longer here).
 async function carryMemoryRelations(id, source, target) {
   // Links that cannot be read (3.3) stay where they are and do not hold the note: nobody knows whether it has one.
@@ -1854,7 +1800,7 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
     await dropMemoryRelations(memoryGroup(targetKey), links.added).catch(() => {});
     return { ok: false, error: memoryUnlinkFailedText(held) };
   }
-  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they point to nothing; maintenance lists them
+  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they stay in the file, point to nothing and take no place (memoryLinkRefused)
   await mutateMemoryUsageState(entries => {
     const from = 'project:' + fromKey + ':' + safe, to = 'project:' + targetKey + ':' + safe;
     if (!entries[from]) return false;
@@ -1969,7 +1915,7 @@ function memoryProposalPrefilter(session) {
   const userText = String(user.content || '').replace(/\s+/g, ' ').trim();
   const assistantText = String(assistant.content || '').replace(/\s+/g, ' ').trim();
   const turnSeq = Math.max(0, Math.floor(Number(assistant.turnSeq != null ? assistant.turnSeq : session && session.turnSeq) || 0));
-  const explicit = /(记住|记到记忆|保存.{0,8}记忆|以后别忘|remember this|save (?:this )?(?:to|as) memory|memorize)/i.test(userText);
+  const explicit = MEMORY_ASKED_RE.test(userText);
   if (!userText || assistantText.length < (explicit ? 24 : 80)) return { eligible: false, reason: 'too_little_substance', turnSeq };
   if (assistant.source === 'aborted' || (Number.isFinite(Number(assistant.exitCode)) && Number(assistant.exitCode) !== 0)) return { eligible: false, reason: 'failed_turn', turnSeq };
   if (/^\s*PLAN\s*:/i.test(assistantText)) return { eligible: false, reason: 'plan_only', turnSeq };
@@ -2034,6 +1980,7 @@ function memoryProposalLooksSensitive(proposal) {
 
 // 找出让候选算「重复」的那一条:{ existing: <注册表条目> }(已有记忆)或 { reviewed: true }(本会话评审过的候选),没有则 null。
 // 工具面据此在错误里点名已有记忆的 id / 名字 —— 修前只回「已存在」,模型不知道是哪一条,没法改走 workbench_memory_revise。
+const MEMORY_ASKED_RE = /(记住|记到记忆|保存.{0,8}记忆|以后别忘|remember (?:this|it after all)|save (?:this )?(?:to|as) memory|memorize)/i;   // the user asks for it in words
 function findMemoryProposalDuplicate(proposal, registry, state) {
   const candidate = [proposal.name, proposal.description].join(' ');
   const normalizedName = proposal.name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -2044,6 +1991,7 @@ function findMemoryProposalDuplicate(proposal, registry, state) {
   }
   const key = memoryProposalSemanticKey(proposal);
   for (const item of (Array.isArray(state && state.history) ? state.history : [])) {
+    if (item && item.status === 'superseded') continue;   // pushed aside by a newer card: the user never decided
     if (item && item.semanticKey === key) return { reviewed: true };
     if (item && item.summary && memoryProposalSimilarity(candidate, item.summary) >= 0.78) return { reviewed: true };
   }
@@ -2058,15 +2006,10 @@ function memoryProposalStateFile(sessionId) {
   return sid ? path.join(paths.memory, 'proposals', sid + '.json') : '';
 }
 
-// 保留既有 pretty JSON 字节与容量契约；容量在解封后的文本上算，不能拿膨胀的密文容器判空。
 function memoryProposalStateStore(sessionId) {
   return WorkDataStore.createText({
     file: () => memoryProposalStateFile(sessionId),
-    purpose: 'memory', schema: 1, scopeId: safeSessionId(sessionId), recordId: 'memory-proposals',
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    writeJson: atomicWriteJson,
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-  });
+    writeJson: atomicWriteJson });
 }
 
 async function readMemoryProposalState(sessionId) {
@@ -2077,7 +2020,7 @@ async function readMemoryProposalState(sessionId) {
     if (!stat.isFile()) return { schema: 1, history: [] };
     if (stat.size > MEMORY_PROPOSAL_STATE_MAX_BYTES) {
       // 固定内存扫描整份文件，不把大明文读入内存，也不假定容器字段顺序或 marker 所在偏移。
-      // 密文的 base64 膨胀不计入明文容量；确认是容器后解封，再核对明文大小。
+      // 是密文就往下走，由读的那一步拒绝。
       if (!(await WorkDataStore.hasContainerMarker(file))) return { schema: 1, history: [] };
     }
     // 几乎每个读它的都要写回去,所以读不了就抛(01 readForUpdate):修前当成「没有卡片」,等着确认的那张卡和去重历史一起没了。
@@ -2096,7 +2039,7 @@ async function readMemoryProposalState(sessionId) {
 async function writeMemoryProposalState(sessionId, state) {
   const file = memoryProposalStateFile(sessionId);
   if (!file) return;
-  // 即便调用方直接写一个新 state，也不能覆盖缺钥/认证失败的旧容器。
+  // 即便调用方直接写一个新 state，也不能盖掉读不出来的旧文件。
   await readMemoryProposalState(sessionId);
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const clean = { schema: 1, lastEvaluatedTurn: Math.max(0, Number(state.lastEvaluatedTurn) || 0), lastShownTurn: Math.max(0, Number(state.lastShownTurn) || 0), current: state.current || null, history: (Array.isArray(state.history) ? state.history : []).slice(-MEMORY_PROPOSAL_HISTORY_MAX) };
@@ -2216,7 +2159,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   const grounded = proposal
     && memoryProposalSimilarity([proposal.name, proposal.description].join(' '), sourceText) >= 0.24
     && memoryProposalSimilarity(proposal.body, sourceText) >= 0.12;
-  if (!proposal || !grounded || memoryProposalLooksSensitive(proposal) || memoryProposalIsDuplicate(proposal, registry, state)) {
+  if (!proposal || !grounded || memoryProposalLooksSensitive(proposal) || memoryProposalIsDuplicate(proposal, registry, gate.explicit ? null : state)) {
     if (!await saveEvaluation()) return replayPendingMemoryProposal(session.id);
     return { ok: true, proposal: null, reason: !proposal ? 'model_declined' : (!grounded ? 'ungrounded' : (memoryProposalLooksSensitive(proposal) ? 'sensitive' : 'duplicate')) };
   }
@@ -2552,13 +2495,16 @@ function memorySupersededTag(marks, entry) {
   return ' [已被 ' + [...by].slice(0, 4).join(',') + ' 取代]';
 }
 function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
+  return renderMemoryIndex(entries, engine, config, conflicts, opts).text;
+}
+function renderMemoryIndex(entries, engine, config, conflicts, opts) {
   const part = opts && (opts.part === 'core' || opts.part === 'related') ? opts.part : 'all';
   const all = (Array.isArray(entries) ? entries : []).filter(m => m && m.file);
   const core = all.filter(m => m.coreStatus === 'active');
   const mems = all.filter(m => m.coreStatus !== 'active');
   const marks = memorySupersededMarks(conflicts);
   const coreSection = part === 'related' ? '' : buildCoreMemoryPromptSection(core, config, marks);
-  if (part === 'core' || !mems.length) return coreSection;
+  if (part === 'core' || !mems.length) return { text: coreSection };
   const fence = t => neutralizeFenceTag(t, 'workbench-memory'); // P2-8: 单一事实源见 00-boot.js
   const byId = engine !== 'claude';
   const pack = getPromptPack(config && config.locale);
@@ -2583,18 +2529,28 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   if (anySuperseded) header += ' ' + pack.memorySupersededNote;
   const OPEN = '\n<workbench-memory>\n', CLOSE = '\n</workbench-memory>', TRUNC = '\n' + pack.memoryTruncated;
   let text = body.join('\n');
-  const budget = memoryIndexCharCap(config) - header.length - OPEN.length - CLOSE.length;
-  if (text.length > budget) {
-    if (budget < TRUNC.length) return coreSection;
+  let budget = memoryIndexCharCap(config) - header.length - OPEN.length - CLOSE.length;
+  // 上限设得很小时,说明自己就能占满(英文那段一千多字):一条都放不下就换成短的一句,把地方让给条目。
+  if (text.length > budget && body[0].length + TRUNC.length > budget) {
+    const short = pack.memoryHeaderShort(byId ? 'workbench_memory_read' : 'Read', byId);
+    budget += header.length - short.length;
+    header = short;
+  }
+  const omitted = text.length > budget;
+  if (omitted) {
+    if (budget < TRUNC.length) return { text: coreSection, omitted };
     // Keep IDs, paths and conflict annotations intact when the next row does not fit.
-    let retainedLength = text.length;
-    while (body.length && retainedLength + TRUNC.length > budget) {
-      retainedLength -= body.pop().length + (body.length ? 1 : 0);
+    text = '';
+    for (const line of body) {
+      if (text.length + (text ? 1 : 0) + line.length + TRUNC.length <= budget) text += (text ? '\n' : '') + line;
+      else if (text) break;
     }
-    text = body.join('\n') + TRUNC;
+    // A provider can retry without tools after the prompt has been prepared.
+    if (!text && byId) header = '';
+    text = text ? text + TRUNC : pack.memoryNoneFits(!byId && config?.includeWorkbenchMcp !== false);
   }
   const relatedSection = header + OPEN + text + CLOSE;
-  return [coreSection, relatedSection].filter(Boolean).join('\n');
+  return { text: [coreSection, relatedSection].filter(Boolean).join('\n'), omitted };
 }
 
 // Every matched or newly admitted row must fit even if relation labels grow after
@@ -2619,11 +2575,9 @@ function memorySemanticBudgetSafe(entries, config, requiredCount = entries.lengt
 
 // 每回合随 query 变化的那一半:检索回执 + 相关记忆索引(不含核心胶囊)。provider 引擎投到末条 user 尾部、Claude/Kimi 拼进回合信封,
 // 稳定的核心胶囊与指南留在缓存前缀 / 去重载荷里(#9/#10:修前这一半跟着前缀走,召回一变整段前缀缓存/去重载荷全断)。
-function buildMemoryTurnSection(entries, engine, config, conflicts, status) {
-  return [
-    buildMemoryCheckPrompt(status, config),
-    buildMemoryPromptSection(entries, engine, config, conflicts, { part: 'related' }),
-  ].filter(Boolean).join('\n');
+function buildMemoryTurnSection(entries, engine, config, conflicts, status, part = 'related') {
+  const { text, omitted } = renderMemoryIndex(entries, engine, config, conflicts, { part });
+  return [buildMemoryCheckPrompt(status, config, omitted), text].filter(Boolean).join('\n');
 }
 
 function memoryCoreLine(entry, marks) {
@@ -2706,13 +2660,13 @@ function buildCoreMemoryPromptSection(entries, config, marks) {
 
 // 每轮都注入一个很小的机器可读检索回执。即使零命中也存在，避免模型把“本轮无匹配”误说成
 // “工作台没有记忆机制”；同时明确记忆只是参考信息，不会扩大用户授权。
-function buildMemoryCheckPrompt(status, config) {
+function buildMemoryCheckPrompt(status, config, omitted = false) {
   if (!status || typeof status !== 'object') return '';
   const pack = getPromptPack(config && config.locale);
   const safe = n => Math.max(0, Math.floor(Number(n) || 0));
   const mode = ['default', 'fixed', 'disabled', 'unavailable'].includes(status.mode) ? status.mode : 'default';
   return pack.memoryCheck({
-    mode,
+    mode, omitted,
     enabled: status.enabled !== false,
     checked: status.checked === true,
     candidates: safe(status.candidateCount),
@@ -2743,19 +2697,14 @@ function memoryRelationsFile(scope, cwd) {
     : path.join(memoryProjectDir(cwd), '_relations.json');
 }
 
-// 裸数组不能经 createJson 加 schema 槽；文本适配器封印原序列化结果，关时格式不变。
+// 文件里是裸数组，没有 schema 那一格，所以不用 createJson。
 function memoryRelationsStore(scope, cwd) {
   return WorkDataStore.createText({
     file: () => memoryRelationsFile(scope, cwd),
-    purpose: 'memory', schema: 1, scopeId: scope === 'global' ? 'global' : 'project:' + memoryProjectKey(cwd),
-    recordId: 'memory-relations',
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    writeJson: atomicWriteJson,
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-  });
+    writeJson: atomicWriteJson });
 }
 
-// 读一个 scope 的关系数组(空文件/不存在 -> [])。不做过滤,过滤由 listMemoryRelations 按 confirmed 分桶。
+// 读一个 scope 的关系数组(空文件/不存在 -> [])。不做过滤,用的一侧自己只认 confirmed。
 // update:读完要写回去(只由 updateMemoryRelations 用)。读不了就抛,坏文件先另存一份(01 readJsonForUpdate)。
 async function readMemoryRelations(scope, cwd, { update = false } = {}) {
   try {
@@ -2778,7 +2727,7 @@ async function updateMemoryRelations(scope, cwd, work) {
   return runKeyedChain(memoryRelationChains, file, async () => (memoryRelationsFile(scope, cwd) === file ? work(await readMemoryRelations(scope, cwd, { update: true })) : updateMemoryRelations(scope, cwd, work)));
 }
 
-// 每个回合都要读关系,列清单和维护建议也读:那一份是密文时当没有关系,日志说一次(返回的空清单带 sealed)。
+// 每个回合都要读关系:那一份是密文时当没有关系,日志说一次。
 // 要改它、要断言「没有这条」的地方用上面那个,照旧拒绝。
 async function readableMemoryRelations(scope, cwd) {
   try { return await readMemoryRelations(scope, cwd); }
@@ -2809,19 +2758,8 @@ async function writeMemoryRelations(scope, cwd, arr) {
   memoryLibraryWriteGeneration++; try { await memoryRelationsStore(scope, cwd).write(JSON.stringify(arr, null, 2)); } finally { memoryLibraryWriteGeneration++; }
 }
 
-// listMemoryRelations(cwd, scope, opts) -> {ok, relations, pending, confirmed}。opts.includePending=false 时
-// relations 仅含 confirmed(默认,供检索/UI);true 时含全部(供提议者复核)。scope 缺省读 project。
-async function listMemoryRelations(cwd, scope, opts = {}) {
-  const sc = scope === 'global' ? 'global' : 'project';
-  const all = await readableMemoryRelations(sc, cwd);
-  const confirmed = all.filter(r => r.confirmed === true);
-  const pending = all.filter(r => r.confirmed !== true);
-  const relations = opts.includePending ? all : confirmed;
-  return { ok: true, scope: sc, relations, pending, confirmed };
-}
-
 // proposeMemoryRelation(rel, cwd) -> 创建 confirmed:false 边(模型可调)。校验:type 合法、from!=to、
-// from/to 同 scope 内已存在、未超 per-scope 上限、无重复(from+to+type 已存在的 confirmed 不再重复提议)。
+// from/to 同 scope 内已存在、无重复(from+to+type)、确认过的不超过 per-scope 上限。
 async function proposeMemoryRelation(rel, cwd, opts = {}) {
   const r = (rel && typeof rel === 'object') ? rel : {};
   const type = String(r.type || '');
@@ -2837,11 +2775,21 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
   if (!reg.has(from) || !reg.has(to)) return { ok: false, error: 'from 或 to 在目标 scope 内不存在(拒绝跨 scope 建边)' };
   return updateMemoryRelations(scope, cwd, all => addMemoryRelation(all, { ...r, type, from, to, scope }, cwd, opts));
 }
+// Why this link cannot be written or confirmed now, or ''. Asked inside of the chain of the file: a note that is deleted takes its links along there, so none is made after that.
+// The limit counts the confirmed links between two notes that are there. The others cannot be cleared by anybody: a row that nobody confirmed is shown nowhere, and one that
+// has lost a note binds nothing (its other end may have gone to another project first; then it waits here for this one). By the names of the files: a note that cannot be read is
+// there. Notes that move to another project bring their links along, past the limit as well: to lose one or to refuse the move would be worse.
+async function memoryLinkRefused(all, link, scope, cwd) {
+  const names = await fsp.readdir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd)).catch(() => null), here = new Set(names?.filter(name => /\.md$/i.test(name)).map(name => name.slice(0, -3)));
+  const tied = row => !names || here.has(row.from) && here.has(row.to);
+  if (!tied(link)) return 'from 或 to 在目标 scope 内已经不在了';
+  return all.filter(x => x.confirmed === true && tied(x)).length >= MEMORY_RELATION_CAP ? `该 scope 关系边已达上限 ${MEMORY_RELATION_CAP}，请先撤销不再需要的关系，或删掉过时的记忆` : '';
+}
 async function addMemoryRelation(all, r, cwd, opts) {
   const { type, from, to, scope } = r;
-  if (all.length >= MEMORY_RELATION_CAP) return { ok: false, error: '该 scope 关系边已达上限 ' + MEMORY_RELATION_CAP + '(清理 pending 后重试)' };
   const dup = all.find(x => x.from === from && x.to === to && x.type === type);
   if (dup) return { ok: false, error: dup.confirmed ? '同形关系已确认,无需重复' : '同形关系已处于 pending', relation: dup };
+  const refused = await memoryLinkRefused(all, r, scope, cwd); if (refused) return { ok: false, error: refused };
   const id = makeId('rel'); // 117q-B2(P2-15):统一走 makeId
   const evidenceRefRaw = SKILL_ID_RE.test(String(r.evidenceRef || '')) ? String(r.evidenceRef).slice(0, 256) : '';
   // R4-S2: 自动提议路径传 opts.evidenceCatalog(= run.evidence)时,校验 evidenceRef 是否为该 run 真实 eventId。
@@ -2889,6 +2837,7 @@ async function confirmMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
   return changeMemoryRelation(id, cwd, async (all, idx, scope) => {
     if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
+    const refused = await memoryLinkRefused(all, all[idx], scope, cwd); if (refused) return { ok: false, error: refused };   // here, too: it may have waited since 3.4, or beside another card
     all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
     await writeMemoryRelations(scope, cwd, all);
     try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
@@ -2975,130 +2924,6 @@ function memoryApplySupersessions(entries, coreEntries, supersededBy) {
     else demoted.push(entry);
   }
   return kept.concat(demoted);
-}
-
-// extractMemoryRelationProposals(structuredResult, run) -> 纯函数:从 gate 节点结构化输出提取记忆关系提议。
-// 只做提取+基础过滤(type 合法、from/to 合法 id、from!=to);不落盘、不校验记忆是否存在(由 proposeMemoryRelation 负责)。
-// 返回 [{type, from, to, evidenceRef, note, sourceRunId, scope}](scope 默认 project;sourceRunId 取 run.id)。
-// 09-workflow 节点收尾时调用,逐项 proposeMemoryRelation(confirmed:false),用户后续确认。
-function extractMemoryRelationProposals(structuredResult, run) {
-  const sr = (structuredResult && typeof structuredResult === 'object') ? structuredResult : null;
-  const raw = Array.isArray(sr && sr.memoryRelations) ? sr.memoryRelations : [];
-  const runId = (run && typeof run.id === 'string') ? run.id : '';
-  const out = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const type = String(item.type || '');
-    if (!MEMORY_RELATION_TYPES.has(type)) continue;
-    const from = String(item.from || '').trim();
-    const to = String(item.to || '').trim();
-    if (!SKILL_ID_RE.test(from) || !SKILL_ID_RE.test(to) || from === to) continue;
-    const evidenceRef = SKILL_ID_RE.test(String(item.evidenceRef || '')) ? String(item.evidenceRef).slice(0, 256) : '';
-    out.push({
-      type, from, to, evidenceRef,
-      note: fmVal(String(item.note || '')).slice(0, 200),
-      sourceRunId: runId,
-      scope: 'project',
-    });
-  }
-  return out.slice(0, 20); // schema maxItems=20 兜底
-}
-
-// R4-S3:按单一 scope 的 confirmed 关系做确定性连通分量聚类，并给出「复核建议」而非自动过期。
-// 高优先级：confirmed `A supersedes B` -> 建议复核 B；低优先级：创建已久且没有任何 confirmed
-// 关系的孤立记忆 -> 建议复核。createdAt 年龄不等价于“未使用”，故绝不据此自动删/禁用。
-// opts.now 仅供确定性测试；staleDays 默认 180，边界 30..3650。
-async function analyzeMemoryMaintenance(cwd, scope, opts = {}) {
-  const sc = scope === 'global' ? 'global' : 'project';
-  const staleDays = Math.min(3650, Math.max(30, Math.round(Number(opts.staleDays) || 180)));
-  const parsedNow = opts.now instanceof Date ? opts.now.getTime() : Date.parse(String(opts.now || ''));
-  const nowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
-  const dir = sc === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
-  const memories = await readMemoryDir(dir, sc);
-  const allRelations = await readableMemoryRelations(sc, cwd);
-  const confirmed = allRelations.filter(r => r.confirmed === true);
-  const valid = confirmed.filter(r => memories.has(r.from) && memories.has(r.to));
-  const unlisted = new Set([...(memories.sealed || []), ...(sc === 'project' ? await memoryNotesExpected(memoryProjectKey(cwd)) : [])]);
-  const gone = id => !memories.has(id) && !unlisted.has(id);   // 密文条目读不出、还没搬进来的没列出,但都没有被删
-  const orphanedRelations = allRelations
-    .filter(r => gone(r.from) || gone(r.to))
-    .map(r => ({ id: r.id, type: r.type, from: r.from, to: r.to, confirmed: r.confirmed === true,
-      missing: [gone(r.from) ? r.from : '', gone(r.to) ? r.to : ''].filter(Boolean) }))
-    .sort((a, b) => a.id.localeCompare(b.id));
-
-  // 聚类把 4 种 confirmed 关系都视为“相关”无向边；方向与语义仍保留在 relationTypes/关系存储中。
-  // pending 不参与，防模型自提议边改变聚类/过期判断。
-  const adjacency = new Map();
-  const edgeIdsByMemory = new Map();
-  const add = (map, key, value) => { if (!map.has(key)) map.set(key, new Set()); map.get(key).add(value); };
-  for (const r of valid) {
-    add(adjacency, r.from, r.to); add(adjacency, r.to, r.from);
-    add(edgeIdsByMemory, r.from, r.id); add(edgeIdsByMemory, r.to, r.id);
-  }
-  const visited = new Set();
-  const clusters = [];
-  for (const start of [...adjacency.keys()].sort()) {
-    if (visited.has(start)) continue;
-    const stack = [start], ids = [], relationIds = new Set();
-    while (stack.length) {
-      const id = stack.pop();
-      if (visited.has(id)) continue;
-      visited.add(id); ids.push(id);
-      for (const relId of (edgeIdsByMemory.get(id) || [])) relationIds.add(relId);
-      for (const peer of (adjacency.get(id) || [])) if (!visited.has(peer)) stack.push(peer);
-    }
-    ids.sort();
-    if (ids.length < 2) continue;
-    const rels = valid.filter(r => relationIds.has(r.id));
-    const dates = ids.map(id => Date.parse(String(memories.get(id).createdAt || ''))).filter(Number.isFinite).sort((a, b) => a - b);
-    clusters.push({
-      id: 'cluster-' + crypto.createHash('sha256').update(sc + '\0' + ids.join('\0')).digest('hex').slice(0, 12),
-      memoryIds: ids,
-      relationIds: [...relationIds].sort(),
-      relationTypes: [...new Set(rels.map(r => r.type))].sort(),
-      size: ids.length,
-      conflictCount: rels.filter(r => r.type === 'contradicts').length,
-      oldestAt: dates.length ? new Date(dates[0]).toISOString() : '',
-      newestAt: dates.length ? new Date(dates[dates.length - 1]).toISOString() : '',
-    });
-  }
-  clusters.sort((a, b) => b.size - a.size || a.id.localeCompare(b.id));
-
-  const replacementByTarget = new Map();
-  const supersedeRelationsByTarget = new Map();
-  for (const r of valid) if (r.type === 'supersedes') {
-    add(replacementByTarget, r.to, r.from);
-    add(supersedeRelationsByTarget, r.to, r.id);
-  }
-  const ageDaysOf = memory => {
-    const created = Date.parse(String(memory && memory.createdAt || ''));
-    return Number.isFinite(created) ? Math.max(0, Math.floor((nowMs - created) / 86400000)) : null;
-  };
-  const expirySuggestions = [];
-  for (const [id, memory] of [...memories.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const ageDays = ageDaysOf(memory);
-    let reason = '', priority = '', replacements = [], relationIds = [];
-    if (replacementByTarget.has(id)) {
-      reason = 'superseded'; priority = 'high';
-      replacements = [...replacementByTarget.get(id)].sort();
-      relationIds = [...supersedeRelationsByTarget.get(id)].sort();
-    } else if (ageDays != null && ageDays >= staleDays && !adjacency.has(id) && !allRelations.sealed) {   // 关系读不出时说不了谁孤立
-      reason = 'stale_isolated'; priority = 'low';
-    } else continue;
-    expirySuggestions.push({
-      id: 'suggestion-' + crypto.createHash('sha256').update(sc + '\0' + id + '\0' + reason + '\0' + replacements.join('\0')).digest('hex').slice(0, 12),
-      // suggestedAction:被取代的旧版本建议「停用」(到期/下线由用户在记忆库里点,这里绝不自动改);孤立旧条目只建议复核。
-      memoryId: id, name: memory.name, reason, priority, action: 'review', suggestedAction: reason === 'superseded' ? 'disable' : 'review', ageDays,
-      replacementMemoryIds: replacements, relationIds, autoApplied: false,
-    });
-  }
-  expirySuggestions.sort((a, b) => (a.priority === b.priority ? a.memoryId.localeCompare(b.memoryId) : (a.priority === 'high' ? -1 : 1)));
-  return {
-    ok: true, scope: sc, staleDays, generatedAt: new Date(nowMs).toISOString(),
-    stats: { memories: memories.size, confirmedRelations: confirmed.length, pendingRelations: allRelations.length - confirmed.length,
-      clusters: clusters.length, expirySuggestions: expirySuggestions.length, orphanedRelations: orphanedRelations.length },
-    clusters, expirySuggestions, orphanedRelations,
-  };
 }
 
 // 默认检索的轻量词项抽取：ASCII 单词 + 中文二元组。这里只扫描 registry 的 name/description/id，
@@ -3217,7 +3042,7 @@ function memoryRecallLimit(limit) {
   return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : MEMORY_RELEVANCE_MAX;
 }
 
-// 113a: 词法层的打分与排序从 rankRelevantMemories 里提出来，融合层要拿完整名次表而不只是 Top-N。
+// 113a: 词法层的打分与排序单独成函数，融合层要拿完整名次表而不只是 Top-N。
 // 准入:name/description/id 上至少有一个词项命中(词项口径见 memoryHaystackHasTerm / memoryHaystackFuzzyHasTerm;hay 不含 type,
 // 否则 "on" ⊂ "lesson"、"explain the lesson" 把所有 lesson 都拉进来)。拼写漂移的命中按半权计分。
 // preference/convention 零命中也进候选(shared=0,调用方当「默认规则补位」处理,不算匹配)。
@@ -3256,10 +3081,6 @@ function rankRelevantMemoriesDetailed(registry, query, limit = MEMORY_RELEVANCE_
   for (const row of rows) if (!(row.shared > 0)) fillKeys.add(memoryRetrievalKey(row.entry));
   return { entries: rows.map(x => x.entry), fillKeys };
 }
-function rankRelevantMemories(registry, query, limit = MEMORY_RELEVANCE_MAX) {
-  return rankRelevantMemoriesDetailed(registry, query, limit).entries;
-}
-
 // ── 113a: 词法 × 向量的 RRF 融合召回（默认关）───────────────────────────────
 // 词法层的两个真实缺口：同义改写（“提交信息” vs “commit 文案”）与拼写/分词差
 // （“powershel” vs “powershell”）—— includes 子串判定对这两类直接落空。向量层用共现 gram 补上。
@@ -3369,7 +3190,7 @@ function rankMemoriesFusedDetailed(registry, query, limit = MEMORY_RELEVANCE_MAX
   return { entries: takeFallback(out), fillKeys };
 }
 
-// 召回的唯一入口：开关关时与今天逐字节相同（直接转 rankRelevantMemories）。
+// 召回的唯一入口：开关关时与纯词法排序逐字节相同（直接转 rankRelevantMemoriesDetailed）。
 function rankMemoriesForRecallDetailed(registry, query, limit, config) {
   if (!memoryVectorRecallEnabled(config)) return rankRelevantMemoriesDetailed(registry, query, limit);
   return rankMemoriesFusedDetailed(registry, query, limit);
@@ -3583,7 +3404,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     // 次数由结尾这一次覆盖:check 内部不编码、不披露,调用方只在整个 check 返回后才前进。
     const snapshot = { library: snapshotBase ? snapshotBase.library : null, usage: snapshotBase ? snapshotBase.usage : null, config: null,
       fileStats: memoryStatBaseline(registry), boundary: memoryTimeBoundary(registry, snapshotBase ? snapshotBase.capturedAt : 0),
-      authority: typeof registry.authority === 'string' ? registry.authority : null };
+      folder: registry.folder === true };
     const verifyLibrary = async token => {
       const current = await loadMemoryRegistry(cwd); assertCurrent();
       const currentEligible = eligibleMemoryEntries(session, current, cwd, effectiveConfig);
@@ -3595,7 +3416,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
       if (edgeVersion !== edges) stale();
       // 内容与首读逐项相同:基线挪到这次的令牌与文件身份上,后续 check 又回到廉价比对。
       Object.assign(snapshot, { library: token.library, usage: token.usage, fileStats: memoryStatBaseline(current),
-        boundary: memoryTimeBoundary(current, token.capturedAt), authority: typeof current.authority === 'string' ? current.authority : null });
+        boundary: memoryTimeBoundary(current, token.capturedAt), folder: current.folder === true });
     };
     const check = async (phase, watch) => {
       try {
@@ -3626,12 +3447,9 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
         if (coreRevision(currentCore.active) !== initialCore) stale();
         snapshot.usage = token.usage;
       }
-      // 复核 F2:加密(或读到过封印文件)时每次回验都确认钥匙没换 —— 钥匙失效在第一时间以 work_data 错误上抛,不再多编一批。
-      let keySame = true;
-      if (snapshot.authority) { keySame = await memoryBodyAuthority() === snapshot.authority; assertCurrent(); }
-      if (Array.isArray(watch) && watch.length || !keySame) {
+      if (Array.isArray(watch) && watch.length) {
         // 即将编码(每批)/披露的文件逐个 stat。任何一项对不上 → 完整重读一次再比。
-        let same = keySame && snapshot.authority !== null && await memoryEntriesUnchanged(watch, snapshot.fileStats);
+        const same = snapshot.folder && await memoryEntriesUnchanged(watch, snapshot.fileStats);
         assertCurrent();
         if (!same) {
           if (!verified) await verifyLibrary(token);

@@ -7,15 +7,6 @@ const MemorySemanticRecall = (() => {
     return ['loading','overloaded','timeout','partial','unavailable','truncated'].includes(status)
       ? { reason:status, method } : null;
   }
-  // 非 ready 的 descriptor 归成重排回执的状态:停用 → disabled;失败/身份未知/正在停 → unavailable;其余(cold、loading、
-  // warming、配置或模型切换后的空档)都是「还没好」→ loading。
-  function descriptorStatus(descriptor) {
-    const value = String(descriptor?.state || '');
-    if (['disabled','shutdown'].includes(value)) return 'disabled';
-    if (['failed','unknown','cleanup-failed','stopping','closing'].includes(value)) return 'unavailable';
-    if (value === 'timeout') return 'timeout';
-    return 'loading';
-  }
   // 150 号文 S1:语义层的非守卫失败(运行时起不来、编解码契约等)退回关键词基线并标 unavailable;
   // 调用方的回验回调经 SemanticFailurePolicy.guard 包过,它抛的(撤权、stale、取消、privacy、work_data)照常上抛。
   // 单文件 vm 夹具里没有 00-boot 时整体保守:不包、不降级(行为同修前)。
@@ -46,6 +37,9 @@ const MemorySemanticRecall = (() => {
     const overhead = typeof MEMORY_SEND_SEMANTIC_OVERHEAD_MS === 'number' ? MEMORY_SEND_SEMANTIC_OVERHEAD_MS : 150;
     return Number.isFinite(estimateMs) && estimateMs > 0 ? Math.min(cap, Math.max(floor, Math.ceil(overhead + estimateMs))) : floor;
   }
+  // 产品里只有这一条语义路。宿主禁用(RUYI_DISABLE_SEMANTIC=1)或没装 06ha/06hb 时按「已关闭」答。
+  const modelSelected = () => typeof SemanticAdmissionRequest !== 'undefined' && typeof SemanticRuntimeTransportProof !== 'undefined'
+    && SemanticRuntimeTransportProof.method() !== null;
   function create(host) {
     function queryBudgetMs(query) {
       let estimate = NaN;
@@ -56,110 +50,6 @@ const MemorySemanticRecall = (() => {
     // 计时仍从发送开始算。语义关闭的用户因此不会为估计而拉起运行时。显式给了 deadline 的调用方照旧。
     const sendDeadline = (context, query) => Number.isFinite(context?.deadline) ? context.deadline
       : (Number.isFinite(context?.sendStartedAt) ? context.sendStartedAt : Date.now()) + queryBudgetMs(query);
-    const searchProgress = new Map();
-    let progressGeneration = 0;
-    function legacyPage(registry, offset) {
-      const fragments = [];
-      let end = offset, skipped = 0;
-      for (;end < registry.length && end - offset < 64;end++) {
-        const entry = registry[end];
-        const text = host.searchText ? host.searchText(entry) : host.text(entry);
-        if (typeof text !== 'string' || !text.length || text.length > 4096) { skipped++; continue; }
-        const windows = [];
-        for (let start = 0;start < text.length;) {
-          let end = Math.min(text.length, start + 96);
-          if (end < text.length && text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end--;
-          windows.push({entry, start, end, text:text.slice(start,end)});
-          if (end === text.length) break;
-          start = end - 16;
-          if (text.charCodeAt(start) >= 0xdc00 && text.charCodeAt(start) <= 0xdfff) start--;
-        }
-        if (fragments.length + windows.length > 128) break;
-        fragments.push(...windows);
-      }
-      return { fragments, end, skipped };
-    }
-    // 150 号文 S16:一次显式检索不再只翻一页。带 progressKey 时在同一个调用期限(1 s,或调用方更早的 deadline)内连续翻页:
-    // 上一页完整编码并完成准入(续页偏移前进)且余量足够(见下),才进下一页;任何一页没做完/超时/忙/不可用就停在那里,
-    // 进度照旧记在 searchProgress 里,下一次同查询从断点续。check('start') 仍只在 search 入口一次;每一页各自走 beforeEncode 与 finish 回验。
-    async function searchLegacy(registry, query, limit, context, lexical, result) {
-      if (!context.progressKey) return searchLegacyPage(registry, query, limit, context, lexical, result);
-      const deadline = Math.min(Date.now() + 1000, Number.isFinite(context.deadline) ? context.deadline : Infinity);
-      const paged = { ...context, deadline };
-      const offsetOf = () => searchProgress.get(context.progressKey)?.offset || 0;
-      const callStart = Date.now();
-      let began = callStart, out = await searchLegacyPage(registry, query, limit, paged, lexical, result), offset = offsetOf();
-      for (let pages = 1; pages < Math.ceil(registry.length / 64) + 1; pages++) {
-        const coverage = out.semantic.coverage, spent = Date.now() - began;
-        // 复核 F4:续页要留足余量 —— 剩余至少是上一页实际耗时的 2 倍、且不少于整个调用期限的一半;否则停在这里下次续。
-        // 冷页比热页慢得多,余量不够时硬撞共享期限会触发 06hb 的硬超时 → markFaulted → 冷却翻倍,连累自动召回。
-        if (out.semantic.status !== 'partial' || coverage.canContinue !== true || deadline - Date.now() < Math.max(100, 2 * spent, (deadline - callStart) / 2)) break;
-        began = Date.now();
-        out = await searchLegacyPage(registry, query, limit, paged, lexical, result);
-        // 进度按续页偏移量算(整页都是超长头时 examinedHeaders 不涨,但偏移照样前进)。
-        if (offsetOf() <= offset) break;
-        offset = offsetOf();
-      }
-      return out;
-    }
-    async function searchLegacyPage(registry, query, limit, context, lexical, result) {
-      const key = context.progressKey, prior = key && searchProgress.get(key);
-      const generation = progressGeneration;
-      const offset = prior?.offset || 0;
-      const {fragments, end, skipped} = legacyPage(registry, offset);
-      // 150 号文 S2/S16:本页开始编码之前与打分之后,回验带上本页要编码的全部条目(不止最后返回的那几条),宿主逐文件 stat 复核;
-      // 批与批之间的回验只比令牌(进程内写、增删改名、配置、选择/权限变化照样逐批拦住),不再每批重 stat 64 个文件。
-      const encoding = [...new Set(fragments.map(row => row.entry))];
-      // 复核 F2:每一批文档编码之前(06ha 的 resolveTexts 钩子,≤4 条)只 stat 这一批的文件;批间的 beforeEncode 只比令牌。
-      const resolveTexts = async batch => { await context.check?.('finish', [...new Set(batch.map(n => fragments[n].entry))]); return batch.map(n => fragments[n].text); };
-      const scored = fragments.length ? await host.score(query, fragments.map(row=>row.text), {
-        scopeId:context.scopeId, signal:context.signal, deadline:context.deadline, deadlineMs:1000,
-        maxEncodeDocuments:128, purpose:'search', resolveTexts, beforeEncode:()=>context.check?.('finish'),
-        identities:fragments.map(row=>[host.key(row.entry),row.entry.memoryVersion||'',row.start,row.end]),
-      }) : {status:'ready', scores:[], admission:prior?.policyId ? {policyId:prior.policyId, accepted:[]} : null, coverage:{cached:0,complete:true}, modelFingerprint:prior?.modelFingerprint};
-      await context.check?.('finish', encoding);
-      if(!['ready','partial','disabled','unavailable','loading','timeout','overloaded','truncated'].includes(scored?.status)) throw Error('memory_semantic.score_failed');
-      const modelFingerprint = scored.modelFingerprint || prior?.modelFingerprint;
-      const sameModel = scored.status !== 'disabled' && generation === progressGeneration && (!prior || prior.modelFingerprint === modelFingerprint);
-      const admission = scored.admission;
-      const admissionEvaluated = Array.isArray(admission?.accepted) && admission.accepted.length === fragments.length;
-      const hits = new Map(sameModel ? prior?.hits : null);
-      if (admissionEvaluated && sameModel && ['ready','partial'].includes(scored.status)) {
-        fragments.forEach((row,index)=>{
-          const score = scored.scores?.[index], key = host.key(row.entry);
-          if (admission.accepted[index] !== true || !Number.isFinite(score) || score <= (hits.get(key) ?? -Infinity)) return;
-          hits.set(key, score);
-        });
-      }
-      const batchComplete = !fragments.length || admissionEvaluated && scored.coverage?.complete === true && ['ready','partial'].includes(scored.status);
-      const nextOffset = sameModel ? (batchComplete ? end : offset) : 0;
-      const unavailableHeaders = sameModel ? (prior?.skipped || 0) + (batchComplete ? skipped : 0) : 0;
-      const encoded = sameModel ? (prior?.encoded || 0) + (scored.coverage?.cached || 0) : 0;
-      const policyId = sameModel ? admission?.policyId || prior?.policyId : undefined;
-      const complete = nextOffset === registry.length && unavailableHeaders === 0 && !!policyId;
-      const eligible = new Map(registry.map(entry=>[host.key(entry),entry]));
-      const lexicalKeys = new Set(lexical.filter(row=>row.shared>0).map(row=>host.key(row.entry)));
-      const accepted = [...hits].filter(([key])=>eligible.has(key)&&!lexicalKeys.has(key)).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,128);
-      if(key && searchProgress.get(key) === prior) {
-        searchProgress.delete(key);
-        if (sameModel && policyId && modelFingerprint) {
-          searchProgress.set(key, {offset:nextOffset, hits:accepted, skipped:unavailableHeaders, encoded:batchComplete ? encoded : prior?.encoded||0, policyId, modelFingerprint});
-          if (searchProgress.size > 32) searchProgress.delete(searchProgress.keys().next().value);
-        }
-      }
-      const added = accepted.map(([id,semanticScore])=>({entry:eligible.get(id),shared:0,semanticOnly:true,semanticScore}));
-      const addedKeys = new Set(accepted.map(([id])=>id));
-      const status = scored.status !== 'ready' ? scored.status
-        : fragments.length && !admissionEvaluated ? 'admission-unavailable'
-          : key && !complete ? 'partial' : 'ready';
-      const rows = [...lexical.filter(row=>row.shared>0),...added,...lexical.filter(row=>!row.shared&&!addedKeys.has(host.key(row.entry)))].slice(0,limit);
-      return result(rows,status,{modelFingerprint,admissionPolicy:policyId,semanticOnlyMatches:rows.filter(row=>row.semanticOnly).length,
-        coverage:{source:'memory-metadata',bodyIndexed:false,selection:key?'bounded-eligible-header-batches':'first-64-eligible-headers',headerLimit:64,fragmentLimit:128,
-          candidateHeaders:registry.length,selectedHeaders:end-offset,fragments:fragments.length,omittedHeaders:registry.length-nextOffset+unavailableHeaders,
-          examinedHeaders:nextOffset-unavailableHeaders,headerComplete:nextOffset===registry.length&&unavailableHeaders===0,
-          encodedFragments:encoded,admissionEvaluated:admissionEvaluated||!!prior?.policyId,complete,
-          ...(key && !complete && nextOffset<registry.length && scored.status!=='disabled' ? {canContinue:true,continuation:'repeat-same-query-and-scope'} : {})}});
-    }
     // One resident worker serves all sessions. Reserve bounded queue time only for
     // overlapping sends. A caller-supplied absolute deadline always takes precedence.
     let activeSends = 0;
@@ -174,9 +64,8 @@ const MemorySemanticRecall = (() => {
     }
     async function rank(registry, query, limit, config, context = {}) {
       const baseline = host.fallback(registry, query, limit, config);
-      if (limit > 0 && typeof query === 'string' && query.trim() && registry.length && config?.semanticRetrievalV1 !== false && host.enabled(config)
-          && typeof SemanticAdmissionRequest !== 'undefined' && typeof SemanticRuntimeTransportProof !== 'undefined'
-          && SemanticRuntimeTransportProof.method() !== null) {
+      const on = config?.semanticRetrievalV1 !== false && host.enabled(config) && modelSelected();
+      if (on && limit > 0 && typeof query === 'string' && query.trim() && registry.length) {
         const excerpt = semanticQuery(query);
         const queued = Math.max(activeSends++, (context.scanPressure || 0) - 1);
         try {
@@ -189,56 +78,11 @@ const MemorySemanticRecall = (() => {
           return await search(registry, excerpt, limit, config, context, baseline);
         } finally { activeSends--; }
       }
-      context = { ...context, check: failures.guard(context.check) };
-      await context.check?.('start');
-      const state = async status => {
-        await context.check?.('finish');
-        const deferred = deferredRecall(status, 'existing-recall');
-        return { ...baseline, semantic: { status, mode: 'rerank-only', automaticCandidates: false, ...(deferred ? { fallback:deferred } : {}) } };
-      };
-      if (config?.semanticRetrievalV1 === false || !host.enabled(config)) return state('disabled');
-      const lexical = new Set(host.lexical(registry, query).filter(row => row.shared > 0).map(row => host.key(row.entry)));
-      const positions = [];
-      baseline.entries.forEach((entry, index) => { const key = host.key(entry); if (lexical.has(key) && !baseline.fillKeys.has(key)) positions.push(index); });
-      if (positions.length < 2) return state('not-needed');
-      if (positions.length > 16) return state('budget');
-      if (host.budgetSafe && !host.budgetSafe(baseline.entries, config)) return state('budget');
-      // prepare joins startup for a short window. A ready worker can then finish
-      // the whole rerank; terminal states retain their normal recovery path.
-      if (typeof host.descriptor === 'function') {
-        let descriptor = null;
-        try { descriptor = host.descriptor(); } catch { descriptor = null; }
-        // 拿不到 descriptor(宿主没装运行时端口)时不猜,照修前走 score,由 prepare 自己报状态。
-        if (descriptor && descriptor.available !== true && descriptorStatus(descriptor) !== 'loading') {
-          try { host.warm?.(); } catch { /* 预热只是提示,失败不影响本回合 */ }
-          return state(descriptorStatus(descriptor));
-        }
-      }
-      const selected = positions.map(index => baseline.entries[index]);
-      // Headers only. This bounded prefix is a reranking hint, never a claim that
-      // the memory body or the full metadata has been indexed or read.
-      const texts = selected.map(entry => host.text(entry).slice(0, 96));
-      let result;
-      try {
-        result = await host.score(query, texts, {
-          scopeId: context.scopeId, signal: context.signal, waitForCompletion: true, maxEncodeDocuments: 16, deadline: sendDeadline(context, query),
-          // 每批编码之前的回验带上这一批待编码条目,宿主逐文件 stat 复核;批间 beforeEncode 只比令牌,末尾披露前再按披露集合 stat(150 号文 S2)。
-          identities: selected.map(entry => [host.key(entry), entry.memoryVersion || '']), purpose: 'rerank', beforeEncode: () => context.check?.('finish'),
-          // 复核 F2:每一批编码之前只 stat 这一批(≤4 条)的文件。
-          resolveTexts: async batch => { await context.check?.('finish', batch.map(n => selected[n])); return batch.map(n => texts[n]); },
-        });
-        if (!['ready', 'partial', 'disabled', 'unavailable', 'loading', 'timeout', 'overloaded', 'truncated'].includes(result?.status)) throw Error('memory_semantic.score_failed');
-      } catch (error) {
-        if (!failures.degradable(error, context.signal)) throw error;
-        return state('unavailable');
-      }
-      if (result.status !== 'ready' || result.scores?.length !== selected.length || !result.scores.every(Number.isFinite)) return state(result.status);
-      await context.check?.('finish');
-      const ordered = selected.map((entry, index) => ({ entry, score: result.scores[index], index })).sort((a, b) => b.score - a.score || a.index - b.index);
-      const entries = baseline.entries.slice();
-      positions.forEach((position, index) => { entries[position] = ordered[index].entry; });
-      return { entries, baselineEntries: baseline.entries, rankingKeys: selected.map(entry => host.key(entry)), fillKeys: baseline.fillKeys,
-        semantic: { status: 'reranked', mode: 'rerank-only', automaticCandidates: false, modelFingerprint: result.modelFingerprint, candidateCount: selected.length } };
+      // Nothing to rank by meaning: the keyword list as it is, after the same checks of the caller.
+      const check = failures.guard(context.check);
+      await check?.('start');
+      await check?.('finish');
+      return { ...baseline, semantic: { status: on ? 'not-needed' : 'disabled', mode: 'rerank-only', automaticCandidates: false } };
     }
     // 152 L2:发送时召回、显式检索与后台预编码共用同一份记忆头挑选与窗口编码身份,预编码出的向量正好是之后请求要查的那一行。
     // 编码身份只含记忆键、版本、原文摘要与窗口坐标,与会话无关;文档向量落在共享的 HEADER_SCOPE 缓存里。
@@ -281,8 +125,7 @@ const MemorySemanticRecall = (() => {
     function kickPrewarm(context, registry) { try { if (typeof host.prewarm === 'function' && typeof context?.cwd === 'string') host.prewarm(context.cwd, registry); } catch { /* 预编码只是提示 */ } }
     // 152 L2:只编码不打分。与 search() 相同的挑选与编码身份;每一条编码之前 options.check 回验这一条的来源。
     async function prime(registry, options = {}) {
-      const useGemma = typeof SemanticAdmissionRequest !== 'undefined' && typeof SemanticRuntimeTransportProof !== 'undefined' && SemanticRuntimeTransportProof.method() !== null;
-      if (typeof host.prime !== 'function' || !useGemma) return { status: 'unavailable', total: 0, cached: 0, encoded: 0 };
+      if (typeof host.prime !== 'function' || !modelSelected()) return { status: 'unavailable', total: 0, cached: 0, encoded: 0 };
       const { selected, fragmentLimit } = headerSelection(registry, true);
       if (!selected.length) return { status: 'ready', total: 0, cached: 0, encoded: 0 };
       const { request, entriesByField } = headerRequest(selected, 'memory header prewarm', HEADER_SCOPE, fragmentLimit);
@@ -311,8 +154,7 @@ const MemorySemanticRecall = (() => {
     }
     // 参照文本是固定常量，不涉及任何用户来源，预编码不需要来源回验。
     async function primeReference(options = {}) {
-      const useGemma = typeof SemanticAdmissionRequest !== 'undefined' && typeof SemanticRuntimeTransportProof !== 'undefined' && SemanticRuntimeTransportProof.method() !== null;
-      if (typeof host.prime !== 'function' || !useGemma) return { status: 'unavailable', total: 0, cached: 0, encoded: 0 };
+      if (typeof host.prime !== 'function' || !modelSelected()) return { status: 'unavailable', total: 0, cached: 0, encoded: 0 };
       return host.prime(MEMORY_SEMANTIC_REFERENCE_ANCHORS, { documentScopeId: REFERENCE_SCOPE, identities: REFERENCE_IDENTITIES,
         signal: options.signal, deadline: options.deadline, maxEncodeDocuments: MEMORY_SEMANTIC_REFERENCE_ANCHORS.length, gapMs: options.gapMs, batchSize: options.batchSize });
     }
@@ -352,11 +194,7 @@ const MemorySemanticRecall = (() => {
       await context.check?.('start');
       if(config?.semanticRetrievalV1===false||!host.enabled(config))return fallback('disabled');
       if(!query||query.length>(automaticBaseline?8192:256)||!registry.length)return fallback('not-needed');
-      const useGemma=typeof SemanticAdmissionRequest!=='undefined'&&typeof SemanticRuntimeTransportProof!=='undefined'&&SemanticRuntimeTransportProof.method()!==null;
-      if(!useGemma){
-        try{return await searchLegacy(registry,query,limit,context,lexical,result);}
-        catch(error){if(!failures.degradable(error,context.signal))throw error;return fallback('unavailable');}
-      }
+      if(!modelSelected())return fallback('disabled');
       // Full selected metadata is split before encoding; neither memory bodies
       // nor text-bearing identities enter this path. Coverage is explicit.
       const {fragments,selected,omittedHeaders,fragmentLimit}=headerSelection(registry,!!automaticBaseline);
@@ -551,7 +389,7 @@ const MemorySemanticRecall = (() => {
         }finally{request.dispose();}
       }
     }
-    return Object.freeze({ rank, search, prime, primeReference, sendBudgetMs: queryBudgetMs, clear:()=>{progressGeneration++;searchProgress.clear();} });
+    return Object.freeze({ rank, search, prime, primeReference, sendBudgetMs: queryBudgetMs });
   }
   return Object.freeze({ create });
 })();
@@ -564,9 +402,6 @@ const memorySemanticRecall = MemorySemanticRecall.create({
   budgetSafe: (entries, config, requiredCount) => memorySemanticBudgetSafe(entries, config, requiredCount),
   key: entry => memoryRetrievalKey(entry), text: entry => memoryRetrievalText(entry),
   searchText: (entry, field) => memoryExplicitRetrievalText(entry, field),
-  descriptor:()=>typeof SemanticRuntimeHooks.descriptor === 'function' ? SemanticRuntimeHooks.descriptor() : null,
-  // Retry a failed worker through its existing cooldown.
-  warm:()=>{ if (typeof SemanticRuntimeHooks.prewarm !== 'function') return; const task = SemanticRuntimeHooks.prewarm(); if (task && typeof task.catch === 'function') task.catch(() => {}); },
   // 152 文末:按长度给发送预算时的查询编码估计(常驻编码器按回包学到的固定 + 每 token 耗时)。
   estimateQueryMs: query => typeof SemanticRuntimeHooks.estimateEncodingBudget === 'function' ? SemanticRuntimeHooks.estimateEncodingBudget('query', 1, [query]) : NaN,
   score: (query, texts, options) => memoryRetrievalScorer().score(query, texts, options),
@@ -576,7 +411,6 @@ const memorySemanticRecall = MemorySemanticRecall.create({
 function memoryRetrievalScorer() {
   if (!memorySemanticRetrieval) {
     memorySemanticRetrieval = SemanticRetrieval.create(SemanticRuntimeHooks);
-    SemanticRuntimeHooks.registerCache?.(memorySemanticRecall.clear);
   }
   return memorySemanticRetrieval;
 }
@@ -607,8 +441,7 @@ const memoryHeaderPrewarm = (() => {
     if (!config || config.semanticRetrievalV1 === false || !memoryVectorRecallEnabled(config)) return null;
     let registry;
     try { registry = await loadMemoryRegistry(cwd); } catch { return null; }
-    const now = Date.now(), stats = memoryStatBaseline(registry), authority = registry.authority;
-    if (typeof authority !== 'string' && registry.length) return null;
+    const now = Date.now(), stats = memoryStatBaseline(registry);
     if (Array.isArray(entries) && entries.length) {
       // 只编仍在库里、版本未变的那几条;库在此之后再变由 check 截住。
       const live = new Map(registry.map(entry => [memoryRetrievalKey(entry), entry]));
@@ -631,7 +464,7 @@ const memoryHeaderPrewarm = (() => {
         const live = await readConfig();
         if (live.semanticRetrievalV1 === false || !memoryVectorRecallEnabled(live)) throw stale;
       }
-      if (authority && await memoryBodyAuthority() !== authority || !await memoryEntriesUnchanged(batch, stats)) throw stale;
+      if (!await memoryEntriesUnchanged(batch, stats)) throw stale;
     };
     let result;
     try { result = await memorySemanticRecall.prime(registry, { check, gapMs: 25, batchSize: 4, deadline: Date.now() + 120000 }); }
@@ -682,5 +515,5 @@ const memoryHeaderPrewarm = (() => {
   }
   return Object.freeze({ open, schedule, pending: () => running.size });
 })();
-Object.assign(MemorySemanticHooks, { opened: memoryHeaderPrewarm.open, changed: (cwd, owner) => { memorySemanticRetrieval?.forget(owner); if (SemanticRuntimeTransportProof.method() !== null) memoryHeaderPrewarm.schedule(cwd || '', null, true); }, prewarmGlobal: () => memoryHeaderPrewarm.schedule('', null, true), rank: (...args) => memorySemanticRecall.rank(...args), sendBudgetMs: query => memorySemanticRecall.sendBudgetMs(query), search: (...args) => memorySemanticRecall.search(...args), clear: () => { memorySemanticRecall.clear(); memorySemanticRetrieval?.clear(); } });
+Object.assign(MemorySemanticHooks, { opened: memoryHeaderPrewarm.open, changed: (cwd, owner) => { memorySemanticRetrieval?.forget(owner); if (SemanticRuntimeTransportProof.method() !== null) memoryHeaderPrewarm.schedule(cwd || '', null, true); }, prewarmGlobal: () => memoryHeaderPrewarm.schedule('', null, true), rank: (...args) => memorySemanticRecall.rank(...args), sendBudgetMs: query => memorySemanticRecall.sendBudgetMs(query), search: (...args) => memorySemanticRecall.search(...args), clear: () => memorySemanticRetrieval?.clear() });
 if(typeof SemanticPolicyConsumers!=='undefined')SemanticPolicyConsumers.add('memory');

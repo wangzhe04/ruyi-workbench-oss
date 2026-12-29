@@ -2,6 +2,7 @@
 import { createPressGuard } from './prompt-press.js';
 import { namedQuestion } from './direct-question.js';
 import { consentSpreads, isToolProxy } from './permission-summary.js';
+import { needsFileDetails, reviewedFiles } from './permission-files.js';
 
 // prompt-queue.js — 「等你处理」队列（135，用户 2026-09-23：多条提问／权限同时来时依次排队，
 // 最小化到右下角小窗并显示每条的等待时长；要考虑权限申请很多的情况）。
@@ -75,11 +76,12 @@ export function groupQueue(ordered) {
 }
 
 // 纯函数：一组里可以「都允许」的工具 —— 只读/编辑档、同一工具 ≥2 条。执行/桌面档、带着大段数据的联网请求、写到工作文件夹外面的永远逐条按。
-export function bulkAllowCandidates(rows) {
+export function bulkAllowCandidates(rows, describe) {
   const byTool = new Map();
   for (const item of rows) {
     if (item.type !== 'permission') continue;
-    if (!consentSpreads(item.payload)) continue;
+    if (!consentSpreads(item.payload) || needsFileDetails(reviewedFiles(item.payload))) continue;
+    if (describe && !describe(item)?.complete) continue;
     const tool = String(item.payload && item.payload.toolName || '');
     if (!tool) continue;
     if (!byTool.has(tool)) byTool.set(tool, []);
@@ -117,9 +119,25 @@ function registerItem(iv, nowMs) {
     requestedAt: Date.parse(iv.requestedAt) || nowMs,
     deadlineAt: Number(iv.deadlineAt) || 0,
     payload: iv.type === 'permission'
-      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, alwaysAsk: iv.alwaysAsk === true, consentMark: iv.consentMark, exemptCategories: iv.exemptCategories, input: iv.input || {}, job: iv.job }
+      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, fileImpact: iv.fileImpact, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, alwaysAsk: iv.alwaysAsk === true, canPersist: iv.canPersist, consentMark: iv.consentMark, exemptCategories: iv.exemptCategories, input: iv.input || {}, job: iv.job }
       : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
   };
+}
+
+// Replay fills gaps. Only the register can change a known deadline.
+function refreshPrompt(item, raw, now, registered = false) {
+  const next = promptDeadline(raw.deadlineAt, now);
+  if (next > 0 && (registered || !item.deadlineAt)) item.deadlineAt = item.type === 'question' ? Math.max(item.deadlineAt || 0, next) : next;
+  if (!item.title && raw.title) item.title = String(raw.title);
+  if (!registered && raw.payload) item.payload = { ...raw.payload, ...item.payload };
+  const incoming = registered ? raw : raw.payload;
+  let changed = false;
+  if (item.type === 'permission') for (const key of ['fileImpact', 'displayTarget']) {
+    if (!incoming?.[key] || item.payload[key]) continue;
+    item.payload = { ...item.payload, [key]: incoming[key] };
+    changed = true;
+  }
+  return changed;
 }
 
 // 从小窗里点开一条之前，焦点先回到打字的地方：弹窗关掉时把焦点还给「打开它的那一个」，而点的那一行到时已经收起来了。
@@ -133,6 +151,31 @@ function appendRowText(main, summary, view, el) {
   main.append(el('span', 'pd-summary', summary));
   if (view.brief) main.append(el('span', 'pd-words', view.brief));
   if (view.folder) main.append(el('span', 'pd-folder', view.folder));
+}
+
+// A missing id is final. Only compare against a complete snapshot.
+async function readPending(api, all) {
+  const pending = [], cursors = new Set();
+  let cursor = '', complete = true;
+  do {
+    if (cursors.has(cursor)) return { pending, complete: false };
+    const page = await api('/api/interventions?limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+    if (!Array.isArray(page?.pending)) return { pending, complete: false };
+    if (all && page.index?.degraded?.active) complete = false;
+    pending.push(...page.pending); cursors.add(cursor);
+    cursor = all && page.nextCursor;
+  } while (cursor);
+  return { pending, complete };
+}
+
+// 体验走查 #5：修前「2.5 s 内按过键」一律当正在打字 —— 用户刚按回车发出一句话、回合马上来要权限，弹窗要白等
+// 2.5 s（看起来就是「不弹」）。框里已经空了（发出去了）就不是在打字；框里还有字才让。
+function fieldHasText(target) {
+  try {
+    if (!target) return false;
+    if (target.isContentEditable) return String(target.textContent || '').trim() !== '';
+    return String(target.value || '').trim() !== '';
+  } catch { return false; }
 }
 
 export function createPromptQueue({
@@ -160,9 +203,11 @@ export function createPromptQueue({
   // autoAnswer(raw)：登记簿里来的一条。true = 用户在这条线程里说过不再问，已经在替他答（没答成会再 offer 回来）。
   // busy()：正在录音。弹窗会盖住麦克风，Esc 也归录音 —— 先只留右下角那一枚（名单也不自己展开），录完再弹。
   autoAnswer = () => false, busy = () => false,
+  // seats: the new look (3.5, js/ask-seats.js). While seats.on(), what waits is drawn in its places by seats.paint(list); then there is neither a window nor the list in the corner.
+  seats = null,
 } = {}) {
   const items = new Map();       // id -> { id, type, sessionId, requestedAt, deadlineAt, payload, addedAt }
-  const settled = new Set();     // 已答/已决定的 id：重放与对账都不许把它复活
+  const settled = new Map();     // Keep undeliverable requests distinct from completed decisions.
   let active = null;             // { id, handle }
   let minimized = false;         // 用户按过「稍后处理」：不再自动弹，直到队列清空
   let expanded = false;
@@ -215,15 +260,6 @@ export function createPromptQueue({
 
   function ordered() { return orderQueue([...items.values()], now()); }
 
-  // 体验走查 #5：修前「2.5 s 内按过键」一律当正在打字 —— 用户刚按回车发出一句话、回合马上来要权限，弹窗要白等
-  // 2.5 s（看起来就是「不弹」）。框里已经空了（发出去了）就不是在打字；框里还有字才让。
-  function fieldHasText(target) {
-    try {
-      if (!target) return false;
-      if (target.isContentEditable) return String(target.textContent || '').trim() !== '';
-      return String(target.value || '').trim() !== '';
-    } catch { return false; }
-  }
   function otherModalOpen() {
     try {
       return [...doc().querySelectorAll('.modal-backdrop')].some(m => !m.classList.contains('hidden') && !m.classList.contains('prompt-queue-modal'));
@@ -238,9 +274,7 @@ export function createPromptQueue({
     const existing = items.get(id);
     if (existing) {
       // 同一条又来一次（重放／对账）：只补字段，不重排、不重弹。
-      if (!existing.deadlineAt && raw.deadlineAt) existing.deadlineAt = promptDeadline(raw.deadlineAt, now());
-      if (raw.payload) existing.payload = { ...raw.payload, ...existing.payload };
-      if (!existing.title && raw.title) existing.title = String(raw.title);
+      refreshPrompt(existing, raw, now());
       render();
       return false;
     }
@@ -258,16 +292,16 @@ export function createPromptQueue({
     pump();
     announce(items.get(id));
     render();
-    pulse();
+    pulse(); if (seats?.on() && !raw.deadlineAt) kick();   // the stream does not say until when it waits; the piece does
     try { onOffered(id); } catch { /* 旁路 */ }
     return true;
   }
 
   // 已经有结果了（答了、批了、拒了、别处决定了、超时了）：撤掉并记住。
-  function settle(id) {
+  function settle(id, unavailable = false) {
     const key = String(id || '');
     if (!key) return;
-    settled.add(key);
+    settled.set(key, unavailable);
     try { onSettled(key); } catch { /* 旁路 */ }
     const wasActive = active && active.id === key;
     items.delete(key);
@@ -322,7 +356,7 @@ export function createPromptQueue({
   }
 
   function pump() {
-    if (active || minimized || !items.size) return;
+    if (active || minimized || !items.size || seats?.on()) return;
     if (otherModalOpen() || busy()) return;
     if (now() - lastTypingAt < TYPING_QUIET_MS && fieldHasText(lastTypingTarget)) return;
     if (composingDraft()) return;
@@ -331,7 +365,7 @@ export function createPromptQueue({
   }
   // 不在眼前的线程来找你：小窗自己展开一次，看得见是谁、要做什么，答不答随你。
   function announce(item) {
-    if (!item || active || expanded || dockDismissed || minimized) return;
+    if (!item || active || expanded || dockDismissed || minimized || seats?.on()) return;
     if (inView(item) || shownInPlace(item) || composingDraft() || busy()) return;
     expanded = true;
     autoExpandedAt = now();
@@ -346,6 +380,7 @@ export function createPromptQueue({
   // Esc 先归这里。返回 true = 这一下已经用掉了，别再拿去停回合：展开着的小窗收起来；窗口或小窗刚收起来的
   // 那一秒里又来一下（连按两下）也不算「停止」。
   function escape() {
+    if (seats?.on()) return seats.escape();
     if (!expanded || !dock || dock.hidden) return now() - minimizedAt < ESCAPE_SETTLE_MS;
     const inside = panel.contains(doc().activeElement);
     setExpanded(false); minimizedAt = now();
@@ -356,6 +391,7 @@ export function createPromptQueue({
   function openById(id) {
     const item = items.get(String(id || ''));
     if (!item) return;
+    if (seats?.on()) { seats.open(item); return; }
     if (dock?.contains(doc().activeElement)) focusTypingBox(doc(), lastTypingTarget);
     minimized = false;
     expanded = false;
@@ -371,30 +407,28 @@ export function createPromptQueue({
     try { if (doc().hidden) { scheduleReconcile(); return; } } catch { /* ignore */ }
     lastReconcileAt = now();
     try {
-      const res = await api('/api/interventions?limit=100');
-      const pending = Array.isArray(res && res.pending) ? res.pending : [];
-      const seen = new Set();
+      const missing = new Set(items.keys());   // Live prompts arriving during the fetch are outside this snapshot.
+      const all = seats?.on(), reported = new Set(all ? seats.reported?.() : []), { pending, complete } = await readPending(api, all);
       for (const iv of pending) {
-        if (!iv || (iv.type !== 'permission' && iv.type !== 'question')) continue;
-        const id = String(iv.id || '');
-        if (!id) continue;
-        seen.add(id);
-        const current = items.get(id);
-        if (current) {
-          // 截止时刻以登记簿为准（存档暂停延长、提问心跳续期都只在那边）；提问取两边更晚的那个。
-          const next = promptDeadline(iv.deadlineAt, now());
-          if (next > 0) current.deadlineAt = current.type === 'question' ? Math.max(current.deadlineAt, next) : next;
-          if (!current.title && iv.title) current.title = String(iv.title);
+        const id = String(iv?.id || ''), listed = reported.delete(id), current = items.get(id);
+        // Model choices and saved proposals can still be decided without a live handler.
+        if (all && iv?.deliverable === false && iv.choose !== 'model' && ['question', 'permission', 'plan'].includes(iv.type)) {
+          if (complete && !settled.has(id) && (current ? missing.has(id) : listed)) settle(id, true);
           continue;
         }
+        if (!id || (iv.type !== 'permission' && iv.type !== 'question')) continue;
+        missing.delete(id);
+        if (current) { if (refreshPrompt(current, iv, now(), true)) render(); continue; }
         if (iv.deliverable === false || settled.has(id)) continue;   // 送不到（回合已经没了）：弹出来也按不动
         const raw = registerItem(iv, now());
         if (!autoAnswer(raw)) offer(raw);   // 说过「不再问我」的，从登记簿里来的也一样不问
       }
-      for (const item of [...items.values()]) {
-        if (seen.has(item.id)) continue;
-        if (now() - item.addedAt < RECONCILE_GRACE_MS) continue;
-        settle(item.id);
+      if (!complete) return;
+      for (const id of reported) if (!items.has(id) && !settled.has(id)) settle(id);   // a visit can see a request that ended in another window before the first read
+      for (const id of missing) {
+        const item = items.get(id);
+        if (!item || now() - item.addedAt < RECONCILE_GRACE_MS) continue;
+        settle(id);
       }
     } catch { /* 对账是兜底，拿不到就等下一拍 */ }
     finally { scheduleReconcile(); }
@@ -558,7 +592,7 @@ export function createPromptQueue({
         if (actions) section.append(actions);
         timeCells.set(item.id, { row, time, actions });
       }
-      for (const cand of bulkAllowCandidates(group.rows)) {
+      for (const cand of bulkAllowCandidates(group.rows, describe)) {
         const bulk = el('button', 'pd-bulk', t('promptQueue.group.allowTool', { tool: humanizeToolName(cand.tool), count: cand.items.length }));
         bulk.type = 'button';
         bulk.dataset.focusKey = JSON.stringify([group.sessionId, cand.tool, 'bulk']);
@@ -624,6 +658,7 @@ export function createPromptQueue({
 
   // 此刻摆在用户面前的那几条所属的线程：开着的那一个弹窗；小窗展开时列表里的全部。
   function viewingSessionIds() {
+    if (seats?.on()) return seats.viewing();
     const ids = new Set();
     if (active) { const item = items.get(active.id); if (item) ids.add(item.sessionId); }
     if (expanded && !active) for (const item of items.values()) ids.add(item.sessionId);
@@ -638,9 +673,12 @@ export function createPromptQueue({
   }
 
   function render() {
+    const seated = seats?.on() === true;
+    if (seated && active) minimizeActive(false);   // the look was changed while a window stood open
+    seats?.paint(seated ? ordered() : []);
     if (autoExpandedAt && items.size && [...items.values()].every(item => shownInPlace(item))) { autoExpandedAt = 0; expanded = false; }   // 右栏已经就地摆着同一条：自己展开的那份让位
     notifyView();   // render 是开／关／展开／收起／进出各条路径都会过的那一处
-    const show = items.size > 0 && !active && DOCK_SHELL_MODES.includes(shellMode());
+    const show = !seated && items.size > 0 && !active && DOCK_SHELL_MODES.includes(shellMode());
     if (!show) {
       if (!items.size && dock?.contains(doc().activeElement)) doc().querySelector('#promptInput')?.focus();
       if (dock) { dock.hidden = true; doc().body.classList.remove('has-prompt-dock'); }
@@ -665,7 +703,7 @@ export function createPromptQueue({
     pill.setAttribute('aria-label', t('promptQueue.dock.pillLabel', { count: items.size }));
     panel.hidden = !expanded;
     if (!expanded) { structureSig = ''; held = false; return; }
-    const sig = groups.map(g => g.sessionId + ':' + g.rows.map(r => r.id).join(',')).join('|');
+    const sig = groups.map(g => g.sessionId + ':' + g.rows.map(r => r.id + ':' + Number(!!r.payload.displayTarget) + Number(!!r.payload.fileImpact)).join(',')).join('|');
     if (sig !== structureSig) {
       if (structureSig && timeCells.size && handHere() && !focusLeftWithRow()) holdStructure(ord);
       else { structureSig = sig; held = false; moreBtn.hidden = true; buildStructure(groups); showSettling(); }
@@ -702,9 +740,9 @@ export function createPromptQueue({
 
   return Object.freeze({
     // 一行的说法变了（问到了线程的文件夹）：手不在这儿就重画。
-    refresh: () => { if (!dock || dock.hidden || !expanded || handHere()) return; structureSig = ''; render(); },
+    refresh: () => { if (seats?.on()) { render(); return; } if (!dock || dock.hidden || !expanded || handHere()) return; structureSig = ''; render(); }, redraw: render,
     offer, settle, isSettled, has, openById, minimizeActive, escape, reconcile, start, kick, bindEventStream,
-    size: () => items.size,
+    size: () => items.size, unavailable: id => settled.get(id) === true,
     list: () => ordered(),
     queuedBehind: () => Math.max(0, items.size - (active ? 1 : 0)),
     activeId: () => (active ? active.id : ''),

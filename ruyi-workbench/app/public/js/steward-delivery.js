@@ -83,7 +83,7 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       if (fullTextAction) panel.appendChild(fullTextAction);
     } finally { if (mine === generation) panel.removeAttribute('aria-busy'); }
   }
-  function paint(data) {
+  function paint(data, reopenPath = '') {
     panel.textContent = '';
     revisionFeedback.textContent = ''; deliveryLabels.delete(revisionFeedback);
     if (data.outdated) panel.appendChild(copy('p', 'steward-delivery-note steward-delivery-outdated', 'delivery.outdated', { seq: data.latestTurnSeq }));
@@ -112,28 +112,53 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
     };
     files.forEach((file, index) => {
       const row = el('div', 'steward-delivery-file');
-      const open = button('steward-delivery-file-open', file.name, async () => {
-        const mine = ++previewGeneration;
+      const open = button('steward-delivery-file-open', file.name, () => showFile(true));
+      async function showFile(retry) {
+        const mine = ++previewGeneration, before = generation;
+        const current = () => mine === previewGeneration && before === generation && open.isConnected;
         open.disabled = true;
         try {
           preview.hidden = false;
           const destination = el('div', 'steward-delivery-preview-content');
           preview.replaceChildren(destination);
-          const load = () => api(endpoint + '&file=' + index + '&fingerprint=' + encodeURIComponent(file.fingerprint) + '&sourceStamp=' + encodeURIComponent(data.sourceStamp));
-          if (/\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf)$/i.test(file.path)) {
-            await load();
-            if (mine !== previewGeneration || !open.isConnected) return;
+          const office = /\.(docx|xlsx|pptx)$/i.test(file.path);
+          const verify = async () => {
+            const fresh = await api(endpoint);
+            if (!current()) return false;
+            if (!fresh?.ok || fresh.sourceStamp !== data.sourceStamp) {
+              feedback(note, 'delivery.sourceChanged');
+              return false;
+            }
+            if (fresh.files?.[index]?.path === file.path && fresh.files[index].fingerprint === file.fingerprint) return true;
+            paint(fresh, file.path);
+            return false;
+          };
+          const load = async () => {
+            try {
+              return await api(endpoint + '&file=' + index + '&fingerprint=' + encodeURIComponent(file.fingerprint) + '&sourceStamp=' + encodeURIComponent(data.sourceStamp));
+            } catch (error) {
+              if (office && retry && error.status === 409 && current()) await verify();
+              throw error;
+            }
+          };
+          const openFile = async () => {
+            if (!current() || (office && !await verify())) return;
             const opened = await api('/api/file/reveal', { method: 'POST', body: JSON.stringify({ path: file.path, sessionId: source.sessionId, mode: 'open' }) });
             if (mine !== previewGeneration || !open.isConnected) return;
             feedback(note, opened && opened.ok ? 'delivery.opened' : 'delivery.filePreviewFailed');
+          };
+          if (/\.(pdf|doc|xls|ppt|odt|ods|odp|rtf)$/i.test(file.path)) {
+            await load();
+            await openFile();
+            if (mine !== previewGeneration || !open.isConnected) return;
             preview.hidden = true;
             return;
           }
-          await renderFilePreviewInto(destination, file.path, { sessionId: source.sessionId, open: false,
-            load });
+          await renderFilePreviewInto(destination, file.path, { sessionId: source.sessionId, open: office, load,
+            openFile: office ? () => openFile().catch(() => feedback(note, 'delivery.filePreviewFailed')) : null });
         } catch { if (mine === previewGeneration && open.isConnected) feedback(note, 'delivery.filePreviewFailed'); }
         finally { open.disabled = false; }
-      });
+      }
       open.title = file.path;
       open.disabled = !file.fingerprint || typeof renderFilePreviewInto !== 'function' || ['missing', 'blocked', 'unavailable'].includes(file.status);
       const status = copy('span', 'steward-delivery-file-status', 'delivery.file.' + file.status);
@@ -141,6 +166,7 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       row.append(open, status);
       if (files.filter(other => other.name === file.name).length > 1) row.appendChild(el('span', 'steward-delivery-file-path', file.path));
       fileBox.appendChild(row);
+      if (reopenPath === file.path && !open.disabled) queueMicrotask(() => { if (open.isConnected) void showFile(false); });
     });
     if (data.filesTruncated) fileBox.appendChild(copy('p', 'muted', 'delivery.filesTruncated'));
     // 3.1 走查（交付卡把「尚未完成」藏在「更多 → 查看检查」里，与左右栏、卡头各说各的）：这一轮就是最新一轮、

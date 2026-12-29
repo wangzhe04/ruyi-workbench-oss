@@ -157,6 +157,7 @@ function makeDocument() {
     set innerHTML(v) { this.textContent = ''; }
     get innerHTML() { return ''; }
     get offsetParent() { return this.isConnected ? this.parentNode : null; }
+    checkVisibility() { return this.isConnected && !this.closest('[hidden], .hidden'); }
     get offsetWidth() { return 0; }
     get offsetHeight() { return 0; }
     get options() { return this.querySelectorAll('option'); }
@@ -321,6 +322,23 @@ test('⑩ hasTranslation：t() 缺键回可见的 [key]，所以「有没有译�
   assert.equal(i18n.t('workflow.node.status.__nope__'), '[workflow.node.status.__nope__]', '前提：t() 缺键是非空字符串');
 });
 
+test('发过的图片：看过一百二十张，只留着摆在页面上的和最近几张；放掉的再看时重取，没取到的不记着', async () => {
+  const { createPictureUrls } = await load('attachment-tray.js');
+  const real = [URL.createObjectURL, URL.revokeObjectURL], had = Object.getOwnPropertyDescriptor(document, 'images'), live = new Set(), shown = [];
+  let count = 0, loads = 0;
+  URL.createObjectURL = () => { const url = 'blob:' + (count += 1); live.add(url); return url; }; URL.revokeObjectURL = url => live.delete(url);
+  Object.defineProperty(document, 'images', { configurable: true, get: () => shown });
+  try {
+    const urls = createPictureUrls(), picture = async () => { loads += 1; return {}; };
+    const first = await urls('1', picture); shown.push({ src: first });
+    for (let i = 2; i <= 120; i++) { await urls(String(i), picture); await new Promise(go => setTimeout(go, 0)); }
+    assert.equal(live.size, 32); assert.equal(await urls('1', picture), first, '摆在页面上的不放'); assert.ok(live.has(first)); assert.equal(loads, 120);
+    assert.equal(await urls('2', picture), 'blob:121', '放掉的重取'); await new Promise(go => setTimeout(go, 0));
+    shown.length = 0; await urls('new', picture); await new Promise(go => setTimeout(go, 0)); assert.equal(live.has(first), false, '不摆着了，就轮到它');
+    await assert.rejects(urls('bad', async () => { throw new Error('404'); })); assert.equal(await urls('bad', picture), 'blob:123'); await new Promise(go => setTimeout(go, 0));
+  } finally { [URL.createObjectURL, URL.revokeObjectURL] = real; if (had) Object.defineProperty(document, 'images', had); else delete document.images; }
+});
+
 // ── ⑦ 用量看板 ───────────────────────────────────────────────────────────────────────────────
 test('⑦ 用量看板：切范围时旧的那一发后到，不覆盖新范围的画面', async () => {
   const { createUsageDashboardDomain } = await load('usage-dashboard.js');
@@ -357,6 +375,19 @@ test('⑦ 用量看板：首载失败不记成「已加载」，再打开页签�
   const after = apiCalls.filter(c => c.url.includes('/api/usage/summary')).length;
   assert.equal(after - before, 2, '第二次打开要重拉，而不是永远停在失败卡上');
   panel.remove();
+});
+
+test('⑦ 用量看板：过了零点，「今天」的数字重问一遍 —— 再打开、窗口回到眼前、一直摊开着；还是同一天就不问', async () => {
+  const { pageModules } = require('../lib/page-module');
+  let now = new Date(2026, 11, 31, 23, 59).getTime(), minute, asked = 0, seen = true;
+  const heard = {}, node = () => ({ classList: { toggle() {} }, dataset: {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, contains: () => false }), panel = { ...node(), getClientRects: () => (seen ? [1] : []) };
+  const usage = pageModules({ document: { hidden: false, querySelectorAll: () => [], addEventListener: (name, run) => { heard[name] = run; } }, setInterval: run => { minute = run; return 1; },
+    Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } } }, { './util.js': { $: id => (id === 'usagePanel' ? panel : null), el: node }, './i18n.js': { t: key => key },
+    './net.js': { api: async url => { if (url.includes('/api/usage/summary')) asked += 1; return { ok: false }; } } })('usage-dashboard.js').createUsageDashboardDomain();
+  usage.bindUsageDashboard(); await usage.openUsageDashboard(); assert.equal(asked, 1);
+  const nextDay = async look => { await look(); await flush(); assert.equal(asked, 1, '同一天'); now += 86400000; await look(); await flush(); assert.equal(asked, 2); await look(); await flush(); assert.equal(asked, 2); asked = 1; };
+  await nextDay(() => usage.openUsageDashboard()); await nextDay(() => heard.visibilitychange()); await nextDay(() => minute());
+  seen = false; now += 86400000; minute(); await flush(); assert.equal(asked, 1, '没人看着就不问');
 });
 
 // ── ⑧ MCP 运维列表 ────────────────────────────────────────────────────────────────────────────
@@ -717,36 +748,158 @@ test('⑯ 「撤销本轮」先问一句：取消、换了线程都不动手，�
   remove();
 });
 
-test('⑯ 「查看改动」：行数是真的，没画出来的有几行也说；新文件不说删过一行', async () => {
-  const { t, setLocale } = await load('i18n.js');
+test('⑯ 「查看改动」：清空的预览不接迟到的回复，另一处对比仍能展开', async ctx => {
+  await (await load('i18n.js')).setLocale('zh-CN');
+  const a = await changesOn('sA'), b = await changesOn('sB'), gate = deferred();
+  globalThis.open = () => null;
+  ctx.after(() => { delete globalThis.open; a.remove(); b.remove(); });
+  const entry = { turnSeq: 1, entrySeq: 1, path: 'C:\\a\\x.txt', op: 'modify' };
+  const data = { ok:true, isText:true, before:'a\nb\nc\nd\ne\nf', after:'a\nb\nc\nd\ne\nF' };
+  apiHandler = url => url.includes('sessionId=sA') ? gate.promise : data;
+  const pending = a.domain.openChangeDiff(entry, 'sA', a.preview);
+  await a.domain.openChangeDiff(entry, 'sB', b.preview);
+  a.view.clear();
+  gate.resolve(data);
+  await pending;
+  assert.equal(a.preview.textContent, '');
+  b.preview.querySelector('.cdiff-fold').click();
+  assert.equal(b.preview.querySelector('.cdiff-line').textContent, 'a');
+});
+
+test('⑯ 「查看改动」：行数是真的，没画出来的有几行也说；新文件不说删过一行', async ctx => {
+  const { t, setLocale, tCount } = await load('i18n.js');
   await setLocale('zh-CN');
-  const { crudeLineDiff } = await load('artifact-changes.js');
   const { domain, preview, remove } = await changesOn('sA');
   globalThis.open = () => null;   // 独立窗口被拦下：画在页面里
-  const show = async (before, after) => {
-    apiHandler = () => ({ ok: true, isText: true, op: 'modify', before, after });
+  const show = async (before, after, states = {}) => {
+    apiHandler = () => ({ ok: true, isText: true, op: 'modify', before, after, ...states });
     await domain.openChangeDiff({ turnSeq: 1, entrySeq: 1, path: 'C:\\a\\long.txt', op: 'modify' }, 'sA', preview, () => true);
     return { note: preview.querySelector('.cdiff-note').textContent, rest: preview.querySelectorAll('.cdiff-line.ctx').map(n => n.textContent.trim()) };
   };
   const lines = Array.from({ length: 1000 }, (_, i) => 'line ' + (i + 1)), changed = lines.slice();
   changed[4] = 'five'; changed[900] = 'nine hundred and one';
   const far = await show(lines.join('\n'), changed.join('\n'));
-  assert.equal(far.note, t('changes.lineDelta', { added: 897, removed: 897 }));
-  assert.equal(far.rest.filter(text => text === t('permission.plain.more', { count: 497 })).length, 2, '两段各说还有几行没画');
+  assert.equal(far.note, t('changes.lineDelta', { added: 2, removed: 2 }));
+  assert.equal(far.rest.length, 13);
+  const folds = preview.querySelectorAll('button.cdiff-fold');
+  assert.deepEqual(folds.map(n => n.textContent), [tCount('changes.unchanged', 889), tCount('changes.unchanged', 96)]);
+  assert.equal(preview.querySelector('.cdiff-line.ctx').textContent, 'line 1', 'a single hidden line is shown without a bar');
+  folds[0].click();
+  assert.equal(preview.querySelectorAll('.cdiff-line.ctx').length, 902);
+  assert.equal(document.activeElement.textContent, 'line 9', 'focus enters the opened fold');
+  folds[1].click();
+  assert.equal(preview.querySelectorAll('.cdiff-line.ctx').length, 998);
+  assert.equal(preview.querySelector('.cdiff-body').getAttribute('aria-live'), 'off');
+  assert.equal(preview.querySelector('.cdiff-note').getAttribute('role'), 'status');
+  assert.equal(preview.querySelector('.cdiff-gutter').getAttribute('aria-hidden'), 'true');
+  assert.deepEqual(preview.querySelectorAll('.cdiff-line.add .cdiff-gutter').map(n => n.dataset.new), ['5','901']);
   const fresh = await show('', Array.from({ length: 3000 }, (_, i) => 'row ' + i).join('\n'));
   assert.equal(fresh.note, t('changes.lineDelta', { added: 3000, removed: 0 }));
-  assert.ok(fresh.rest.includes(t('permission.plain.more', { count: 2600 })));
+  assert.equal(preview.querySelector('.cdiff-more').textContent, tCount('changes.moreLines', 2600));
+  preview.querySelector('.cdiff-more').click();
+  assert.equal(preview.querySelectorAll('.cdiff-line.add').length, 800);
   const short = await show('a\nb\nc', 'a\nB\nc');
   assert.deepEqual([short.note, short.rest], [t('changes.lineDelta', { added: 1, removed: 1 }), ['a', 'c']], '短的照旧');
-  assert.deepEqual([crudeLineDiff('', 'a\n').addedTotal, crudeLineDiff('a\n', '').removedTotal, crudeLineDiff('', '').addedTotal], [1, 1, 0]);
-  assert.deepEqual([crudeLineDiff('', '\na\nb').addedTotal, crudeLineDiff('\na\nb', '').removedTotal], [3, 3], '开头那行是空行也算一行');
-  for (const one of [crudeLineDiff('', 'a'), crudeLineDiff('a\nb', '')]) assert.deepEqual([one.ctxBefore, one.ctxAfter], [[], []], '一边是空的：没有「没变的那几行」');
+  const { lineDiff, ranges } = await load('line-diff.js');
+  assert.deepEqual([lineDiff('', 'a\n').addedTotal, lineDiff('a\n', '').removedTotal, lineDiff('', '').addedTotal], [1, 1, 0]);
+  assert.deepEqual([lineDiff('', '\na\nb').addedTotal, lineDiff('\na\nb', '').removedTotal], [3, 3], '开头那行是空行也算一行');
+  for (const one of [lineDiff('', 'a'), lineDiff('a\nb', '')]) assert.ok([...ranges(one)].every(r => r.kind !== 'ctx'), '一边是空的：没有「没变的那几行」');
+  await show('first\nold value\nlast', 'extra\nfirst\nnew value\nlast');
+  assert.deepEqual(preview.querySelectorAll('.cdiff-line.ctx .cdiff-gutter').map(n => [n.dataset.old,n.dataset.new]), [['1','2'],['3','4']]);
+  assert.deepEqual(preview.querySelectorAll('mark').map(n => n.textContent), ['old','new']);
+  await show('\ttext  ', '\ttext \t');
+  assert.deepEqual(preview.querySelectorAll('.cdiff-space').map(n => n.textContent), [' ', '\t']);
+  assert.equal(preview.querySelector('.cdiff-line.add').textContent, '\ttext \t');
+  await show('\t', '    ');
+  assert.equal(preview.querySelectorAll('.cdiff-space').length, 5);
+  assert.equal(preview.querySelectorAll('mark').length, 0);
+  await show('abc', 'abc     ');
+  assert.equal(preview.querySelectorAll('.cdiff-space').length, 5);
+  await show('old value\t ', 'new value\t ');
+  assert.equal(preview.querySelectorAll('.cdiff-space').length, 0);
+  await show('ab\t', 'cd ');
+  assert.deepEqual(preview.querySelectorAll('.cdiff-space').map(n => n.textContent), ['\t',' ']);
+  assert.equal(preview.querySelectorAll('mark').length, 0);
+  await show('first\nlast', 'first\n \t\nlast');
+  assert.deepEqual(preview.querySelectorAll('.cdiff-space').map(n => n.textContent), [' ','\t']);
+  await show('', (' '.repeat(1000)+'\n').repeat(10));
+  assert.ok(preview.querySelectorAll('.cdiff-space').length <= 4000);
+  assert.equal(preview.querySelectorAll('.cdiff-line.add').at(-1).textContent, ' '.repeat(1000));
+  assert.equal((await show('', '', { beforeState:'missing', afterState:'file' })).note, '新建了空文件。');
+  assert.equal((await show('', '', { beforeState:'file', afterState:'missing' })).note, '删除了空文件。');
+  assert.equal((await show('', '')).note, t('common.noChange'));
+  await setLocale('en-US');
+  await show('', 'one\n'.repeat(401));
+  assert.equal(preview.querySelector('.cdiff-more').textContent, 'Show 1 more line');
+  await setLocale('zh-CN');
+  let now = 0;
+  const clock = ctx.mock.method(performance, 'now', () => now += 61);
+  const rewrite = await show('a\n'.repeat(5000)+'end', 'b\n'.repeat(5000)+'end');
+  clock.mock.restore();
+  assert.ok(rewrite.note.includes(t('changes.diffLimit')));
+  assert.equal(preview.querySelectorAll('.cdiff-line').length, 800);
+  preview.querySelectorAll('.cdiff-more').at(-1).click();
+  assert.equal(preview.querySelector('.cdiff-line.ctx').textContent, 'end');
+  assert.ok(document.activeElement === preview.querySelector('.cdiff-line.ctx'), 'focus enters the new page');
+  assert.equal((await show('a\r\nb\r\n', 'a\nb\n')).note, t('changes.eolDirection', { from:'CRLF', to:'LF' }));
+  assert.equal(preview.querySelectorAll('.cdiff-line').length, 0);
+  assert.equal((await show('a\nb', 'a\nb\n')).note, t('changes.eofAdded'));
+  await show('x'.repeat(230000), 'y'.repeat(230000));
+  assert.equal(preview.querySelectorAll('.cdiff-long').length, 2);
   delete globalThis.open;
   remove();
 });
 
+test('⑯ 超长行只画第一处不同附近并可点开整行；换行符按种类说方向', async ctx => {
+  const { t, setLocale } = await load('i18n.js');
+  const { domain, preview, remove } = await changesOn('sLong');
+  globalThis.open = () => null;
+  ctx.after(() => { delete globalThis.open; remove(); });
+  const show = async (before, after) => {
+    apiHandler = () => ({ ok:true, isText:true, op:'modify', before, after });
+    await domain.openChangeDiff({ turnSeq:1, entrySeq:1, path:'C:\\a\\one.json', op:'modify' }, 'sLong', preview, () => true);
+    return preview;
+  };
+
+  await setLocale('zh-CN');
+  const head = 'x'.repeat(199900), tail = 'y'.repeat(60000);
+  const before = head + 'OLD' + tail, after = head + 'NEW' + tail;
+  const box = await show(before, after);
+  const delText = box.querySelector('.cdiff-line.del .cdiff-text'), addText = box.querySelector('.cdiff-line.add .cdiff-text');
+  assert.deepEqual(box.querySelectorAll('mark').map(n => n.textContent), ['OLD', 'NEW']);
+  assert.equal(delText.querySelector('.cdiff-equal').textContent, '前面 199800 个字相同');
+  assert.equal(delText.querySelector('button.cdiff-long-open').textContent, '前面 199800 个字相同 ' + before.slice(199800, 200000));
+  assert.ok(delText.textContent.length < 300 && addText.textContent.length < 300, 'initial paint shows about 200 letters');
+  delText.querySelector('button.cdiff-long-open').click();
+  assert.equal(delText.textContent, before, 'clicking the excerpt opens the whole old line');
+  assert.equal(document.activeElement, box.querySelector('.cdiff-line.del'), 'focus enters the opened line like a fold');
+  assert.ok(delText.classList.contains('cdiff-long') && !delText.classList.contains('cdiff-cut'));
+  box.querySelector('.cdiff-line.add').click();
+  assert.equal(addText.textContent, after, 'clicking the row also opens the whole new line');
+
+  await setLocale('en-US');
+  const enBox = await show(before, after);
+  assert.equal(enBox.querySelector('.cdiff-line.del .cdiff-equal').textContent, '199800 equal characters before');
+  assert.deepEqual(enBox.querySelectorAll('mark').map(n => n.textContent), ['OLD', 'NEW']);
+  const insBefore = 'a'.repeat(5000) + 'b'.repeat(5000), insAfter = 'a'.repeat(5000) + 'INSERT' + 'b'.repeat(5000);
+  const insBox = await show(insBefore, insAfter);
+  assert.deepEqual(insBox.querySelectorAll('.cdiff-line.add mark').map(n => n.textContent), ['INSERT']);
+  assert.equal(insBox.querySelectorAll('.cdiff-line.del mark').length, 0);
+  assert.equal(insBox.querySelector('.cdiff-line.add .cdiff-equal').textContent, '4900 equal characters before');
+  insBox.querySelector('.cdiff-line.del .cdiff-text').click();
+  assert.equal(insBox.querySelector('.cdiff-line.del .cdiff-text').textContent, insBefore);
+
+  assert.equal((await show('a\r\nb\r\n', 'a\nb\n')).querySelector('.cdiff-note').textContent, 'Line endings changed from CRLF to LF');
+  assert.equal((await show('a\nb\n', 'a\r\nb\r\n')).querySelector('.cdiff-note').textContent, 'Line endings changed from LF to CRLF');
+  assert.equal((await show('a\r\nb\n', 'a\nb\n')).querySelector('.cdiff-note').textContent, t('changes.eol'));
+  assert.equal((await show('a\r\nb\r\n', 'a\r\nb\n')).querySelector('.cdiff-note').textContent, t('changes.eol'));
+  await setLocale('zh-CN');
+  assert.equal((await show('a\r\nb\r\n', 'a\nb\n')).querySelector('.cdiff-note').textContent, '换行符从 CRLF 变成了 LF');
+  assert.equal((await show('a\nb\n', 'a\r\nb\r\n')).querySelector('.cdiff-note').textContent, '换行符从 LF 变成了 CRLF');
+});
+
 // ── ⑰ 提问与权限：真的弹窗域 ＋ 真的队列 ─────────────────────────────────────────────────────────
-// 队列的对账每 5～15 秒给自己排下一拍，会让测试进程收不了尾：这里一秒以上的定时器都不排，对账由测试自己叫。
+// 对账由测试自己叫，跳过卡片的 250 毫秒延时和定期轮询。
 async function promptDesk(ctx, { config = {}, save = async () => true, pending = [] } = {}) {
   const { state } = await load('state.js');
   const { setLocale } = await load('i18n.js');
@@ -754,7 +907,7 @@ async function promptDesk(ctx, { config = {}, save = async () => true, pending =
   const { createInteractionPromptsDomain } = await load('interaction-prompts.js');
   const old = { session: state.currentSession, sessions: state.sessions, config: state.config, setTimeout, setInterval, now: Date.now };
   const desk = { pending, decided: [], refuse: false, status: 503, skew: 0 };
-  globalThis.setTimeout = (fn, ms, ...rest) => (ms >= 1000 ? 0 : old.setTimeout(fn, ms, ...rest));
+  globalThis.setTimeout = (fn, ms, ...rest) => (ms === 250 || ms >= 1000 ? 0 : old.setTimeout(fn, ms, ...rest));
   globalThis.setInterval = () => 0;
   Date.now = () => old.now() + desk.skew;
   const input = document.mount('textarea', 'promptInput'), gear = document.mount('button', 'appGearBtn');
@@ -776,6 +929,9 @@ async function promptDesk(ctx, { config = {}, save = async () => true, pending =
   clearToasts();
   // 登记簿里的一条：管家、定时任务起的回合，本页没有它的事件流，只从这里知道。
   desk.row = (id, sessionId, toolName, tier, extra = {}) => ({ id, type: 'permission', sessionId, toolName, tier, revertible: tier === 'edit', input: {}, deliverable: true, requestedAt: new Date(old.now()).toISOString(), ...extra });
+  desk.cliWrite = (id, alwaysAsk = false) => desk.row(id, 's2', 'file_write', 'edit', {
+    canPersist: false, alwaysAsk, input: { path: (alwaysAsk ? 'C:\\outside\\' : 'C:\\w\\') + id + '.md', content: id },
+  });
   // 本页自己跑的回合：事件流里来的一条。
   desk.ask = (id, toolName, tier, extra = {}) => domain.handlePermissionRequest({ requestId: id, toolName, tier, revertible: tier === 'edit', input: {}, ...extra }, 's1');
   desk.reconcile = async () => { await domain.openPrompt('no-such-request'); await flush(); };
@@ -833,6 +989,61 @@ test('⑰ 存的工具名单不是手抄的：给勾的每一个，服务端都�
   }
 });
 
+for (const card of [false, true]) test('⑰ CLI 桥用原生工具名来问时只给线程内的勾：' + (card ? '卡片' : '弹窗'), async ctx => {
+  if (card) {
+    if (!document.getElementById('messages')) document.mount('div', 'messages');
+    document.documentElement.setAttribute('data-look', 'next');
+    ctx.after(() => { delete document.documentElement.dataset.look; document.documentElement.removeAttribute('data-look'); });
+  }
+  const desk = await promptDesk(ctx);
+  const extra = { revertible: false, canPersist: false };
+  const options = () => card ? document.querySelectorAll('.look-asked-lasting input').map(box => box.dataset.focus)
+    : [sessionBox(desk.window()) && 'thread', desk.window().querySelector('.perm-persist input') && 'always'].filter(Boolean);
+  desk.ask('p1', 'file_write', 'edit', extra);
+  assert.deepEqual(options(), ['thread'], '事件流');
+  desk.domain.settlePrompt('p1');
+  desk.pending = [desk.row('p2', 's1', 'file_write', 'edit', extra)];
+  await desk.reconcile();
+  assert.deepEqual(options(), ['thread'], '待决清单');
+  desk.domain.settlePrompt('p2');
+  desk.ask('p3', 'file_write', 'edit', { revertible: false });
+  assert.deepEqual(options(), ['thread', 'always'], '同名的原生请求照旧');
+  if (!card) {
+    const thread = sessionBox(desk.window()), always = desk.window().querySelector('.perm-persist input');
+    always.checked = true; always.dispatchEvent(fakeEvent('change'));
+    assert.equal(thread.checked, true);
+    thread.checked = false; thread.dispatchEvent(fakeEvent('change'));
+    assert.equal(always.checked, false, '取消线程许可时也取消永久许可');
+  }
+});
+
+test('⑰ Claude Code 弹窗点允许后，回话前已停止，不再记住线程许可', async ctx => {
+  const desk = await promptDesk(ctx), handlers = {};
+  desk.domain.bindPromptQueueEvents({ on: (name, fn) => { handlers[name] = fn; } });
+  desk.ask('p1', 'Write', 'edit', { canPersist: false, consentMark: 'run:0' });
+  sessionBox(desk.window()).checked = true;
+  const sent = desk.allow();
+  handlers['thread.consent_ended']({ sessionId: 's1', mark: 'run:1' });
+  await sent;
+  desk.ask('p2', 'Write', 'edit', { canPersist: false, consentMark: 'run:1' });
+  assert.equal(desk.window()?.dataset.interventionId, 'p2');
+});
+
+for (const status of [404, 503]) test('⑰ Claude Code 的「都允许」没有送达，不替下一条作答：' + status, async ctx => {
+  const desk = await promptDesk(ctx);
+  const row = desk.cliWrite;
+  desk.pending = [row('p1'), row('p2')];
+  await desk.reconcile();
+  desk.refuse = true; desk.status = status;
+  const start = apiCalls.length;
+  desk.settle(); desk.dock().querySelector('.pd-bulk').click(); await flush();
+  assert.equal(apiCalls.slice(start).filter(c => c.url.endsWith('/permission/decision')).length, 2);
+  desk.refuse = false;
+  desk.pending = [row('p3')];
+  await desk.reconcile();
+  assert.deepEqual(desk.decided, []);
+});
+
 test('⑰ 「这条线程里不再问我」对不是本页发起的回合也算数；带大段数据的、执行的、别的线程的照问', async ctx => {
   const desk = await promptDesk(ctx);
   desk.ask('p1', 'file_write', 'edit');
@@ -869,11 +1080,12 @@ test('⑰ 代叫工具的「都允许」只放行眼前这几条：下一条可�
   assert.ok(!hint, '「之后不再问你」在这里不是真的：' + hint);
   // 同一个工具名的「都允许」（不是代叫）照旧作数，提示也照旧。
   desk.domain.settlePrompt('p3');
-  desk.pending = [desk.row('q1', 's2', 'file_edit', 'edit'), desk.row('q2', 's2', 'file_edit', 'edit')];
+  const edit = id => desk.row(id, 's2', 'file_edit', 'edit', { input: { path: id + '.md', oldText: 'a', newText: 'b' } });
+  desk.pending = [edit('q1'), edit('q2')];
   await desk.reconcile();
   assert.ok(bulk().title);
   desk.settle(); bulk().click(); await flush();
-  desk.pending = [desk.row('q3', 's2', 'file_edit', 'edit')];
+  desk.pending = [edit('q3')];
   await desk.reconcile();
   assert.deepEqual(desk.decided.slice(2).sort(), ['q1 allow', 'q2 allow', 'q3 allow']);
 });
@@ -954,15 +1166,34 @@ test('⑰ 对「读」点的头不算到同名的「改」上；反过来算', a
   assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p3 allow']);
 });
 
+test('replaying a deletion excluded from Allow all keeps it pending while a new request uses thread consent', async ctx => {
+  const desk = await promptDesk(ctx);
+  const deletion = (id, ...paths) => desk.row(id, 's2', 'file_delete', 'edit', {
+    input: paths.length === 1 ? { path: paths[0] } : { paths },
+    fileImpact: { kind: 'delete', paths, partial: false, bytes: paths.length },
+  });
+  const excluded = deletion('p3', 'c', 'd');
+  desk.pending = [deletion('p1', 'a'), deletion('p2', 'b'), excluded];
+  await desk.reconcile();
+  desk.settle(); desk.dock().querySelector('.pd-bulk').click(); await flush();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow']);
+  for (const row of [excluded, deletion('p4', 'e')]) {
+    desk.domain.handlePermissionRequest({ ...row, requestId: row.id }, row.sessionId);
+  }
+  await flush();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p4 allow']);
+  assert.equal(desk.dock().querySelector('.pd-row').dataset.interventionId, 'p3');
+});
+
 test('⑰ 小窗的「都允许」：写到工作文件夹外面的不算在里面，之后的也照问', async ctx => {
   const desk = await promptDesk(ctx);
-  desk.pending = [desk.row('p1', 's2', 'Write', 'edit'), desk.row('p2', 's2', 'Write', 'edit'), desk.row('p3', 's2', 'Write', 'edit', { alwaysAsk: true })];
+  desk.pending = [desk.cliWrite('p1'), desk.cliWrite('p2'), desk.cliWrite('p3', true)];
   await desk.reconcile();
   desk.settle();
   desk.dock().querySelector('.pd-bulk').click();
   await flush();
   assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow']);
-  desk.pending = [desk.row('p4', 's2', 'Write', 'edit', { alwaysAsk: true }), desk.row('p5', 's2', 'Write', 'edit')];
+  desk.pending = [desk.cliWrite('p4', true), desk.cliWrite('p5')];
   await desk.reconcile();
   assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p5 allow']);
 });
@@ -1009,12 +1240,13 @@ test('⑰ 带着大段数据的联网请求：管家的「事项待决」与右�
   assert.equal(row.querySelector('.steward-decision-category').textContent, why);
 
   // 右栏整栏要一整页才起得来：把画这张卡的那一个函数原样切出来跑。
+  const { isNextLook } = await load('look.js');
   const { describePermission } = await load('permission-summary.js');
   const { el } = await load('util.js');
   const nodes = Object.fromEntries(['Ask', 'AskText', 'AskOptions', 'AskMeta', 'AskAnswer', 'AskHead'].map(name => ['stewardDrawer' + name, document.createElement('div')]));
   const names = { byId: id => nodes[id], clear: node => { node.textContent = ''; return node; }, asksYouNow: () => ({ kind: 'permission', toolName: 'web_fetch', tier: 'read', texts: [] }), askOptionReplies: () => [],
     ASK_HEAD_KEYS: { permission: 'stewardShell.drawer.asksYouPermission' }, ASK_TIER_KEYS: { read: 'stewardShell.drawer.askTier.read' }, press: { changed() {} }, questionTakesWords: () => false, askWords: { paint() {} },
-    session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, el, t };
+    session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, isNextLook, el, t };
   const meta = pending => {
     new Function(...Object.keys(names), 'pendingForThread', 'let askSignature = "", askPainted = "";' + functionBlock(readJs('steward-drawer.js'), 'appendAskMeta') + '\n' + functionBlock(readJs('steward-drawer.js'), 'renderAsk') + '\nrenderAsk();')(...Object.values(names), pending);
     return nodes.stewardDrawerAskMeta.children[0].textContent;
@@ -1310,6 +1542,34 @@ test('⑮ 「继续」条、错误卡与停下的回答上的「接着做」：�
   assert.deepEqual(seen, { banner: right, errorCard: right, stopped: right });
 });
 
+test('⑮乙 停止键停下的那一轮：app.js 把是哪一种停止也递给写那句话的函数', () => {
+  const any = new Proxy(function () {}, { get: () => any, apply: () => any });
+  const { stoppedNote } = appWiring('createChatStreamRuntime', { drafts: any, lines: any, createFolderWait: any, createMemoryBadgeAttacher: any, stoppedNote: by => 'by ' + by });
+  assert.equal(stoppedNote('key'), 'by key');
+});
+
+test('⑯乙 刚点开、还没载入完的线程：批量弹窗等它打开，列出同一文件夹里别的线程，不说没有', async ctx => {
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const { state } = await load('state.js');
+  const modal = await load('modal.js');
+  const had = { currentSession: state.currentSession, sessions: state.sessions, openingThread: state.openingThread };
+  ctx.after(() => Object.assign(state, had));
+  const row = id => ({ id, title: id, cwd: 'C:\\work' });
+  Object.assign(state, { currentSession: null, openingThread: null, sessions: [row('SLOW'), row('OTHER')] });
+  let arrive; const loaded = new Promise(done => { arrive = done; });
+  apiHandler = async url => {
+    if (url.endsWith('/api/session/thread-batch')) return { ok: true, plans: [] };
+    if (url.includes('/api/sessions/SLOW')) { await loaded; return { ok: true, session: { ...row('SLOW'), messages: [] } }; }
+    return { ok: true, sessions: state.sessions, missions: [] };
+  };
+  const domain = createSessionExperienceDomain({ buildModal: (title, body, foot) => modal.buildModal({ title, body, foot }) });
+  const opening = domain.openSession('SLOW').catch(() => {});
+  const shown = domain.openThreadBatchModal(); await flush(5);
+  const names = () => document.body.querySelectorAll('.modal-backdrop').pop().querySelectorAll('.thread-batch-row select').length;
+  assert.equal(names(), 0); arrive(); await Promise.all([opening, shown]);
+  assert.equal(names(), 1, '那条打开以后，同文件夹里另一条列出来了');
+});
+
 test('⑯ 批量弹窗里删掉眼前的线程：给它的半句不带走，之后打的字跟着进下一条；改名的、没删成的不算', async ctx => {
   const { createSessionExperienceDomain } = await load('session-experience.js');
   const { createComposerDrafts } = await load('composer-drafts.js');
@@ -1332,10 +1592,13 @@ test('⑯ 批量弹窗里删掉眼前的线程：给它的半句不带走，之�
   };
   const domain = createSessionExperienceDomain({ buildModal: (title, body, foot) => modal.buildModal({ title, body, foot }) });
   show('C'); type('给丙的'); show('D'); type('给丁的'); show('A'); type('给甲的半句');
-  await domain.openThreadBatchModal('plan_1');
+  // 对话里那枚「核对所选更改」：早就处理过的提案，窗口什么也不摆（里面可能是删除线程），只告诉那枚钮；这一份处理完也告诉它。
+  const over = [], windows = document.body.querySelectorAll('.modal-backdrop').length;
+  await domain.openThreadBatchModal('plan_0', () => over.push('plan_0')); assert.deepEqual([over, document.body.querySelectorAll('.modal-backdrop').length], [['plan_0'], windows]);
+  await domain.openThreadBatchModal('plan_1', () => over.push('plan_1')); assert.deepEqual(over, ['plan_0']);
   const backdrop = document.body.querySelectorAll('.modal-backdrop').pop();
   backdrop.querySelector('.thread-batch-footer button.danger').click(); await flush(20);
-  assert.deepEqual(gone, [['A', null], ['D', null]], '删成的那几条，说的时候眼前已经没有线程');
+  assert.deepEqual(over, ['plan_0', 'plan_1']); assert.deepEqual(gone, [['A', null], ['D', null]], '删成的那几条，说的时候眼前已经没有线程');
   type('请看这份合同'); show('NEW');
   assert.equal(box.value, '请看这份合同', '删了以后写的归接下来打开的那一条');
   assert.equal(drafts.draftOf('A'), ''); assert.equal(drafts.draftOf('D'), ''); assert.equal(drafts.draftOf('C'), '给丙的');

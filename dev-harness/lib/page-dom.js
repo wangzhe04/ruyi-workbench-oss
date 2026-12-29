@@ -45,7 +45,7 @@ function splitTop(text, separator) {
   return out;
 }
 const STATES = {
-  disabled: node => !!node.disabled, enabled: node => !node.disabled, checked: node => !!node.checked, invalid: () => false, hover: () => false,
+  disabled: node => !!node.disabled, enabled: node => !node.disabled, checked: node => !!node.checked, invalid: () => false, hover: () => false, active: () => false,
   scope: (node, root) => node === root, 'last-child': node => node.parentNode?.children.at(-1) === node,
 };
 function fits(node, compound, root) {
@@ -209,6 +209,11 @@ class Element extends Target {
   replaceWith(...nodes) { if (!this.parentNode) return; this.before(...nodes); this.remove(); }
   replaceChildren(...nodes) { while (this.firstChild) this.removeChild(this.firstChild); this.append(...nodes); }
   contains(node) { for (let up = node; up; up = up.parentNode) if (up === this) return true; return false; }
+  isEqualNode(node) {
+    if (!node || node.nodeType !== 1 || node.tagName !== this.tagName || node.className !== this.className || node.childNodes.length !== this.childNodes.length || [...FLAGS].some(flag => Boolean(node[flag]) !== Boolean(this[flag]))) return false;
+    const names = Object.keys(this.attributes); if (names.length !== Object.keys(node.attributes).length || names.some(name => node.attributes[name] !== this.attributes[name])) return false;
+    return this.childNodes.every((child, i) => (child.nodeType === 1 ? child.isEqualNode(node.childNodes[i]) : child.nodeType === node.childNodes[i].nodeType && child.data === node.childNodes[i].data));
+  }
   get textContent() { return this.childNodes.map(node => node.textContent).join(''); }
   set textContent(value) { this.replaceChildren(...(value === '' || value == null ? [] : [String(value)])); }
   // No parser: what is assigned stands there as its words, without the elements.

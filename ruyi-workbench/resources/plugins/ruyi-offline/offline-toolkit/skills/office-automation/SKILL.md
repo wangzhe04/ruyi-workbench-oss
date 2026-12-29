@@ -14,12 +14,12 @@ description: 制作带格式的 PPT、Excel、Word 交付物：版式、图表�
 
 | 需求 | 默认路径 | 超出默认能力时 |
 | --- | --- | --- |
-| 常规演示文稿 | ACC write_pptx | python-pptx/PptxGenJS：原生可编辑图表、母版、自定义图文 |
+| 常规演示文稿 | 桌面控制（Ruyi Computer Control） `write_pptx` | python-pptx/PptxGenJS：原生可编辑图表、母版、自定义图文 |
 | 常规表格 | write_excel → excel_beautify → excel_chart | openpyxl 修改现有文件；XlsxWriter/ExcelJS 新建多表模型 |
 | 报告/方案 | write_document | python-docx/docx 精细排版；docxtpl 填充用户 Word 模板 |
 | PDF | write_pdf；有 Office/LibreOffice 时导出最终 Office 文件 | 单独重排的 PDF 不能充当 Office 文件的真实预览 |
 
-write_pptx、write_excel、write_document、write_pdf 都是“创建或覆盖”：目标文件已存在时先向用户确认，或改用新文件名。
+write_pptx、write_pdf 是“创建或覆盖”：目标文件已存在时先向用户确认，或改用新文件名。write_excel、write_document 只新建：目标文件已存在时会拒绝并提示改名（改已有工作簿用 excel_beautify / excel_chart，改已有 Word 用脚本）。
 扩展库是可选能力，不是默认已安装。通过 script_run 探测 import/require；缺依赖时选已具备的路线。
 复杂需求可以使用脚本，但先写到新文件；脚本输出不承诺工具检查点可撤销。
 优先保留用户模板中的母版、字体和页眉页脚。大批量导出可在 provider 引擎用 shell_start(command=...) 后台运行，完成通知会主动送达会话。

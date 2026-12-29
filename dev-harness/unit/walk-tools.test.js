@@ -39,6 +39,7 @@ const dataRootDir = path.join(home, '.ruyi-workbench');
 fs.mkdirSync(dataRootDir, { recursive: true });
 process.env.WIN_CLAUDE_WORKBENCH_HOME = dataRootDir;
 process.env.RUYI_HOME = dataRootDir;
+const { zipWrite } = require('../lib/zip-write');
 const srv = require(process.env.WALK_TEST_SERVER || path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
 
@@ -465,7 +466,7 @@ describe('[W9] archive_zip / archive_unzip', () => {
     const ws = freshWs();
     put(path.join(ws, 'p', 'a.txt'), 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
     const ctx = ctxFor(ws);
-    const buf = srv.zipWrite([{ name: 'a.txt', data: Buffer.from('important payload'), isDir: false }]);
+    const buf = zipWrite([{ name: 'a.txt', data: Buffer.from('important payload'), isDir: false }]);
     // zipWrite 对非空数据用 deflate;改成 stored 需要手工造 —— 直接改压缩流里的一个字节会让 inflate 报错或产出错数据,两者都必须被拒。
     const tampered = Buffer.from(buf);
     const nameLen = tampered.readUInt16LE(26);
@@ -474,7 +475,7 @@ describe('[W9] archive_zip / archive_unzip', () => {
     const u = await srv.toolCall('archive_unzip', { src: path.join(ws, 't.zip'), destDir: path.join(ws, 'out') }, ctx);
     assert.equal(u.ok, false, JSON.stringify(u));
     // stored 条目 + 错 CRC:精确命中 CRC 比对
-    const st = srv.zipWrite([{ name: 'e.txt', data: Buffer.alloc(0), isDir: false }]);
+    const st = zipWrite([{ name: 'e.txt', data: Buffer.alloc(0), isDir: false }]);
     const recs = srv.zipReadCentralDir(st);
     assert.equal(recs.length, 1);
     const good = Buffer.from('stored-bytes');
@@ -492,7 +493,7 @@ describe('[W9] archive_zip / archive_unzip', () => {
 
   it('[W9] 声明的解压总大小超过上限 → 解压前就拒绝(体积炸弹靠体积判,不靠条目数)', async () => {
     const ws = freshWs();
-    const buf = Buffer.from(srv.zipWrite([{ name: 'a.txt', data: Buffer.from('tiny'), isDir: false }]));
+    const buf = Buffer.from(zipWrite([{ name: 'a.txt', data: Buffer.from('tiny'), isDir: false }]));
     // 改中央目录里的声明大小为 600MB(本地头保持原样):精心构造的「小包声称巨大」
     const eocd = buf.length - 22;
     const cdOff = buf.readUInt32LE(eocd + 16);

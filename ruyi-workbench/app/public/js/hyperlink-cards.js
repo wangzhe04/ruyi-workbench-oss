@@ -9,6 +9,9 @@ import { text, note, heading, button, badge, group, label, progress, feedback, d
   opName, statusText } from './hyperlink-controls.js';
 import { artifactBlob, masterBlob, maxArtifactBytes, saveBlob } from './hyperlink-files.js';
 import { conclusions, mountFindings, whose } from './hyperlink-findings.js';
+import { aboutLine, entryNote, nameLine } from './hyperlink-rename.js';
+import { extensionOf, workFile, workTitle } from './work-names.js';
+import { againDraft, canRepeat, causeText } from './work-causes.js';
 
 const kinds=['audio','video','image','text','model','data'];
 const shown={audio:48e6,video:maxArtifactBytes,image:40e6,text:4e6};
@@ -24,9 +27,9 @@ export function kindOf(row) {
 export const lasts=ms=>ms<60000?(ms/1000).toFixed(ms<10000?2:1)+' s':Math.floor(ms/60000)+':'+String(Math.round(ms%60000/1000)).padStart(2,'0');
 export const validFile=row=>runId(row?.run) && refRun(row.ref)===row.run && digest(row.sha256) && ['done','partial'].includes(row.state);
 
-// Without a name of its own a file is called by its kind, and by its place when one job made several.
-const titleOf=row=>{ const at=Number(/:(\d{1,3})$/.exec(row.ref || '')?.[1] || 0); return plain(row.name) || text('kind.'+kindOf(row))+(at?' '+(at+1):''); };
-const sizeOf=row=>[positive(row.durationMs)?lasts(row.durationMs):positive(row.frames) && positive(row.fps)?lasts(row.frames/row.fps*1000):'',
+// Called by the name of the work or of the file. Without one it is called by its kind, and by its place when one job made several.
+const titleOf=row=>{ const at=Number(/:(\d{1,3})$/.exec(row.ref || '')?.[1] || 0); return workTitle(row.work) || plain(row.name) || text('kind.'+kindOf(row))+(at?' '+(at+1):''); };
+export const sizeOf=row=>[positive(row.durationMs)?lasts(row.durationMs):positive(row.frames) && positive(row.fps)?lasts(row.frames/row.fps*1000):'',
   positive(row.width) && positive(row.height)?row.width+' × '+row.height:'',positive(row.bytes)?fmtBytes(row.bytes):''].filter(Boolean).join(' · ');
 const failedChecks=row=>rows(row.checks,24).filter(c=>['failed','invalid'].includes(c?.status)).map(c=>({code:plain(c.name),status:'failed',text:plain(c.reason,300) || text('checkFailed',{name:plain(c.name)})}));
 const failedOf=row=>failedChecks(row).map(c=>c.text);
@@ -44,12 +47,14 @@ function told(host,row,{media,draft,most,label}={}) {
 // ---- state: waiting with a place in line, running with its stage, stopped with the reason ----------------------------
 
 export const isPending=row=>['submitting','running','queued','cancelling'].includes(row?.state);
+// Components say in their own words what they are at. The usual ones are told in the language of the page.
+const stageWords={generating:/^(?:text encoding|diffusion|generating|solving|rebuilding|retargeting|baking|preparing)\b/i,loading:/^(?:loading|reading)\b/i,checking:/^(?:checking|measuring|finalizing|publishing)\b/i,exporting:/^exporting\b/i,rendering:/^rendering\b/i};
 export function stateLine(row) {
   if (!isPending(row)) return statusText(row?.state);
   const ahead=row.queue?.ahead, stage=plain(row.stage,40);
   if (row.state==='cancelling') return text('run.stopping');
   if (stage==='queued' || row.state==='queued' || row.queue) return count(ahead)?ahead?text('run.ahead',{n:ahead}):text('run.next'):text('run.waiting');
-  const known=['starting','loading','generating','analyzing','rendering','exporting','checking'].includes(stage)?text('run.stage.'+stage):stage;
+  const word=['starting','loading','generating','analyzing','rendering','exporting','checking'].includes(stage)?stage:Object.keys(stageWords).find(key=>stageWords[key].test(stage)), known=word?text('run.stage.'+word):stage;
   const part=Number.isFinite(row.progress) && row.progress>=0 && row.progress<=1?Math.round(row.progress*100)+'%':'';
   return [text('run.working'),known,part].filter(Boolean).join(' · ');
 }
@@ -67,14 +72,18 @@ export function stateBox(row,{draft,tool}={}) {
     bar.classList.toggle('hl-unknown',!known);
     box.append(bar,note(text('run.leave')));
   } else {
-    const reason=plain(row.reason,300) || failedOf(row)[0];
+    const reason=['failed','unknown'].includes(row.state)?causeText(row):failedOf(row)[0];
     if (reason) box.append(note(reason));
-    else if (row.state==='failed') box.append(note(text('run.noReason')));
   }
   const job=plain(row.jobId,64);
   if (draft && job && (isPending(row) || ['failed','cancelled','unknown','invalid'].includes(row.state))) {
     const key=isPending(row)?'run.askContinue':'run.askWhy';
-    const ask=button(text(key),()=>draft(text(key+'Draft',{job,tool:plain(tool) || 'status'})),isPending(row)?'mini':'primary');
+    if (canRepeat(row)) {
+      const again=button(text('making.again'),()=>draft(againDraft(row,workTitle(row.work) || opName(row))),'primary');
+      again.dataset.draft='again';
+      box.append(again);
+    }
+    const ask=button(text(key),()=>draft(text(key+'Draft',{job,tool:plain(tool) || 'status'})),isPending(row) || canRepeat(row)?'mini':'primary');
     ask.dataset.draft='run';
     box.append(ask);
   }
@@ -83,7 +92,22 @@ export function stateBox(row,{draft,tool}={}) {
 
 // ---- look at and listen to a file --------------------------------------------------------------------------------------
 
-function audioPlayer(blob,row,signal) {
+export const shortSound=row=>kindOf(row)==='audio' && row.durationMs>0 && row.durationMs<=15000 && row.bytes>0 && row.bytes<=1e6;
+export async function audioPeaks(blob,signal,n) {
+  const decoded=await new OfflineAudioContext(1,1,16000).decodeAudioData(await blob.arrayBuffer());
+  if (signal.aborted) return null;
+  const data=decoded.getChannelData(0), peaks=new Float32Array(Math.min(n,data.length));
+  let most=.05;
+  for (let i=0;i<peaks.length;i++) {
+    const end=Math.floor((i+1)*data.length/peaks.length);
+    for (let k=Math.floor(i*data.length/peaks.length);k<end;k+=2) peaks[i]=Math.max(peaks[i],Math.abs(data[k]));
+    most=Math.max(most,peaks[i]);
+  }
+  for (let i=0;i<peaks.length;i++) peaks[i]/=most;
+  return peaks;
+}
+
+export function audioPlayer(blob,row,signal) {
   const box=el('div','hl-audio'), sound=el('audio'), wave=el('canvas','hl-wave'), area=el('div','hl-wave-box'), at=el('input'), clock=el('span','hl-position'), url=URL.createObjectURL(blob);
   sound.preload='metadata';
   sound.src=url;
@@ -131,18 +155,15 @@ function audioPlayer(blob,row,signal) {
   signal.addEventListener('abort',()=>{ watch.disconnect(); cancelAnimationFrame(loop); },{once:true});
   face();
   // The picture of the sound is an extra. A file the browser can play but not unpack keeps a plain slider.
-  blob.arrayBuffer().then(data=>new OfflineAudioContext(1,1,16000).decodeAudioData(data)).then(decoded=>{
-    if (signal.aborted) return;
-    const data=decoded.getChannelData(0), n=1200, size=Math.max(1,Math.floor(data.length/n));
-    peaks=new Float32Array(Math.min(n,data.length));
-    let most=.05;
-    for (let i=0;i<peaks.length;i++) { let v=0; for (let k=i*size;k<(i+1)*size && k<data.length;k+=2) v=Math.max(v,Math.abs(data[k])); peaks[i]=v; most=Math.max(most,v); }
-    for (let i=0;i<peaks.length;i++) peaks[i]/=most;
+  audioPeaks(blob,signal,1200).then(values=>{
+    if (!values) return;
+    peaks=values;
     paint();
   }).catch(()=>{ wave.hidden=true; area.classList.add('hl-plain'); });
   return {node:box,media:sound};
 }
 
+const recording=(row,info)=>info?.kind==='audio' && info.ref===row.ref && digest(info.sha256) && positive(info.bytes);
 async function viewer(host,row,ctx) {
   const {sessionId,signal,current,query}=ctx, alive=()=>!signal.aborted && host.isConnected && current();
   if (row.profile==='asr' && query) {
@@ -150,18 +171,20 @@ async function viewer(host,row,ctx) {
     host.replaceChildren(progress(text('file.loading')));
     const sound=await query('file',{ref:row.ref},signal).catch(()=>null);
     if (!alive()) return null;
-    if (!sound || sound.kind!=='audio' || !digest(sound.sha256)) { host.replaceChildren(fileFace(row),note(text('file.noSound'))); return null; }
+    if (!recording(row,sound)) { host.replaceChildren(fileFace(row),note(text('file.noSound'))); return null; }
     return viewer(host,{...row,profile:'',kind:'audio',sha256:sound.sha256,bytes:sound.bytes},ctx);
   }
   const kind=kindOf(row);
   if (!(kind in shown) || row.bytes>shown[kind]) {
     host.replaceChildren(fileFace(row));
-    if (row.bytes>shown[kind]) host.append(note(text('file.big')));
+    if (row.bytes>maxArtifactBytes) host.append(note(text('file.original')));
+    else if (row.bytes>shown[kind]) host.append(note(text('file.big')));
     return null;
   }
   host.replaceChildren(progress(text('file.loading')));
   try {
-    const blob=await artifactBlob(sessionId,row,signal,kind==='text'?'master':kind);
+    const read=ctx.downloadOnly?AbortSignal.any([signal,AbortSignal.timeout(30000)]):signal;
+    const blob=await artifactBlob(sessionId,row,read,kind==='text'?'master':kind);
     if (!alive()) return null;
     if (kind==='text') {
       const words=(await blob.text()).replace(/^\uFEFF/,''), cut=words.length>40000, view=el('pre','hl-text',words.slice(0,40000));
@@ -202,18 +225,24 @@ function fileFace(row) {
 
 // ---- save, show in the folder, hand to the agent --------------------------------------------------------------------------
 
-function fileActions(row,{sessionId,signal,current,query,draft}) {
+export function fileActions(row,{sessionId,signal,current,query,draft,taken,downloadOnly}) {
   const box=el('div','hl-stack'), tools=el('div','hl-tools'), status=el('div','hl-stack');
   status.setAttribute('role','status');
   const alive=()=>!signal.aborted && box.isConnected && current();
-  const save=button(text('file.save'),async()=>{
+  const asr=row.profile==='asr', save=button(text(asr?'file.saveRecording':'file.save'),async()=>{
     save.disabled=true;
     status.replaceChildren(progress(text('file.checking')));
     try {
-      const info=await query('file',{ref:row.ref},signal).catch(()=>null), blob=await masterBlob(sessionId,row,signal);
+      const info=await query('file',{ref:row.ref},signal).catch(()=>null);
+      if (asr && !recording(row,info)) { if (alive()) status.replaceChildren(note(text('file.noSound'))); return; }
+      const read=downloadOnly?AbortSignal.any([signal,AbortSignal.timeout(60000)]):signal;
+      const blob=await masterBlob(sessionId,asr?info:row,read);
       if (!alive()) return;
-      const name=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_') || 'Ruyi-'+row.run.slice(0,8);
+      const own=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_'), fallback='Ruyi-'+row.run.slice(0,8);
+      const ext=extensionOf(own), base=ext?own.slice(0,-ext.length-1):own;
+      const name=workTitle(row.work)?workFile(row.work,ext,fallback):row.work?.edition?workFile({...row.work,name:base},ext,fallback):own || fallback;
       saveBlob(blob,name);
+      taken?.(name);
       status.replaceChildren(note(text('file.saved',{name})));
     } catch (e) {
       if (!alive()) return;
@@ -223,13 +252,14 @@ function fileActions(row,{sessionId,signal,current,query,draft}) {
   },'primary');
   save.dataset.download='file';
   if (row.bytes>maxArtifactBytes) save.disabled=true;
+  if (downloadOnly) { tools.append(save); box.append(tools,status); return box; }
   const where=button(text('file.where'),async()=>{
     where.disabled=true;
     try {
       const info=await query('file',{ref:row.ref},signal);
       if (!alive()) return;
       const path=typeof info.path==='string'?info.path:'';
-      const opened=path && await api('/api/file/reveal',{method:'POST',body:JSON.stringify({sessionId,path,mode:'reveal'})}).catch(()=>null);
+      const opened=path && await api('/api/file/reveal',{method:'POST',body:JSON.stringify({sessionId,path,mode:'select'})}).catch(()=>null);
       if (alive()) status.replaceChildren(note(opened?.ok?text('file.opened'):path || text('file.failed')));
     } catch (e) { if (alive()) feedback(status,e.detail || e); }
     finally { where.disabled=false; }
@@ -252,24 +282,27 @@ export function mountPlace(host,row,ctx) {
   const which=label('place.where',pick), called=label('track',name), start=label('place.at',at), long=label('mediaDuration',lasting);
   form.append(which,called,start,...(known?[]:[long]),go);
   panel.append(form,result);
-  let asked=false;
-  const paint=()=>{ called.hidden=pick.value!==''; start.hidden=pick.value===''; result.replaceChildren(); };
+  let asked=false, touched=false;
+  form.addEventListener('input',()=>{ touched=true; },{once:true});
+  const paint=()=>{ called.hidden=pick.value!==''; at.disabled=start.hidden=pick.value===''; result.replaceChildren(); };
   pick.onchange=paint;
   wrap.ontoggle=async()=>{
     if (asked || !wrap.open) return;
     asked=true;
     pick.replaceChildren(new Option(text('place.new'),''));
+    paint();
     try {
       const data=await query('tracks',{},signal);
       if (!alive()) return;
       for (const r of rows(data.tracks,80)) if (trackName(r?.track)) pick.add(new Option(r.track,r.track));
-      if (pick.options.length>1) pick.selectedIndex=1;
+      if (!touched && pick.options.length>1) { pick.selectedIndex=1; paint(); }
     } catch { /* a new timeline can still be made */ }
-    paint();
   };
   form.onsubmit=async e=>{
     e.preventDefault();
-    const track=pick.value || name.value.trim(), atMs=pick.value?at.valueAsNumber:0, lane=['audio','video'].includes(kindOf(row))?kindOf(row):'media', outMs=lasting.valueAsNumber;
+    if (go.disabled) return;
+    touched=true;
+    const creating=!pick.value, track=pick.value || name.value.trim(), atMs=creating?0:at.valueAsNumber, lane=['audio','video'].includes(kindOf(row))?kindOf(row):'media', outMs=lasting.valueAsNumber;
     if (!trackName(track)) { result.replaceChildren(progress(text('trackHint'))); return; }
     if (!count(atMs) || !positive(outMs)) { result.replaceChildren(progress(text('windowError'))); return; }
     go.disabled=true;
@@ -277,10 +310,12 @@ export function mountPlace(host,row,ctx) {
     try {
       const head=await query('selected',{track},signal);
       if (!alive()) return;
+      if (creating && head.revision!==0) { result.replaceChildren(progress(text('place.taken',{track}))); name.select(); return; }
+      if (!creating && !head.revision) { result.replaceChildren(note(text('stale'))); return; }
       const args=trackPlace(row,track,head,{atMs,lane,...(known?{}:{outMs})});
       if (!args) { result.replaceChildren(note(text('stale'))); return; }
       if (!editAllowed || head.editAllowed===false) {
-        result.replaceChildren(note(text('editNeeded')),button(text('selectDraft'),()=>draft(text('place.draft',{ref:row.ref,track,atMs}))));
+        result.replaceChildren(note(text('editNeeded')),button(text('selectDraft'),()=>draft(text(creating?'place.createDraft':'place.draft',{ref:row.ref,track,atMs}))));
         return;
       }
       const saved=await query('select',args,signal);
@@ -299,7 +334,8 @@ function entry(row) {
   const line=el('span','hl-line'), caption=el('strong','',titleOf(row)), parts=[line];
   caption.prepend(el('span','hl-role'));
   line.append(caption,el('span','hl-id',positive(row.durationMs)?lasts(row.durationMs):''));
-  parts.push(el('span','hl-sub',[date(row.updated),positive(row.bytes)?fmtBytes(row.bytes):''].filter(Boolean).join(' · ')));
+  const said=entryNote(row.work);
+  parts.push(el('span','hl-sub'+(said?' hl-said':''),said || [date(row.updated),positive(row.bytes)?fmtBytes(row.bytes):''].filter(Boolean).join(' · ')));
   if (row.state==='partial') parts.push(badge(statusText('partial'),'warn'));
   if (failedOf(row).length || rows(row.findings,64).some(f=>f?.status==='failed')) parts.push(badge(text('file.flagged'),'warn'));
   return parts;
@@ -308,7 +344,8 @@ function entry(row) {
 function show(pane,row,shell,{signal,editAllowed,choose}) {
   const {sessionId,query,current,draft,openTrack}=shell, module=shell.moduleOf(row.profile), pinned=shell.pinned, ctx={sessionId,signal,current,query,draft,editAllowed,openTrack};
   const head=el('div','hl-head'), summary=el('div'), actions=el('div','hl-tools hl-pinning'), error=el('div','hl-error');
-  summary.append(heading((pinned?(pinned.ref===row.ref?'A':'B')+' · ':'')+titleOf(row)),note([moduleName(module),sizeOf(row),date(row.updated)].filter(Boolean).join(' · ')));
+  const about=aboutLine(row,ref=>choose(ref));
+  summary.append(nameLine(row,titleOf,{...ctx,...shell.renaming(row)},pinned?(pinned.ref===row.ref?'A':'B')+' · ':''),...(about?[about]:[]),note([moduleName(module),sizeOf(row),date(row.updated)].filter(Boolean).join(' · ')));
   const pin=button(text(pinned?'unpin':'pin'),()=>{
     if (signal.aborted) return;
     shell.pinned=pinned?null:{ref:row.ref,sha256:row.sha256,label:titleOf(row)};
@@ -337,7 +374,7 @@ function show(pane,row,shell,{signal,editAllowed,choose}) {
   const media=el('section','hl-media'), notes=el('div');
   pane.append(notes,media);
   told(notes,row,{media:viewer(media,row,ctx),draft});
-  pane.append(fileActions(row,ctx));
+  pane.append(fileActions(row,{...ctx,taken:shell.taken}));
   if (module?.timeline!==false) mountPlace(pane,row,ctx);
   const records=el('div','hl-tools');
   records.append(button(text('inspectTask'),()=>shell.record(row.run)));
@@ -405,7 +442,7 @@ function search(host,filters,apply,run) {
     input.setAttribute('aria-label',text('file.search'));
     go.type='submit';
     form.append(input,go);
-    if (filters.query) form.append(button(text('clear'),()=>apply({})));
+    if (filters.query) { const clear=button(text('clearSearch'),()=>apply({})); clear.dataset.clear=''; form.append(clear); }
     form.append(size);
     form.onsubmit=e=>{ e.preventDefault(); apply(input.value.trim()?{query:input.value.trim().slice(0,128)}:{}); };
   }
@@ -424,7 +461,7 @@ async function picture(row,sessionId,signal) {
   return small.toDataURL('image/jpeg',.8);
 }
 
-export const panel={valid:validFile,preferred:list=>list[0],search,entry,show,record:showReceipt,labels() {},picture,kindOf,opName,statusText};
+export const panel={valid:validFile,preferred:list=>list[0],search,entry,show,record:showReceipt,labels() {},picture,kindOf,opName,statusText,viewer};
 
 // A result inside the conversation: the same viewer, only when it is asked for.
 export function mountResult(host,link,{sessionId,current}) {

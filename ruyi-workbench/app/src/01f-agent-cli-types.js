@@ -18,6 +18,7 @@
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
+const CLAUDE_THINKING_EFFORTS = Object.freeze(['', 'low', 'medium', 'high', 'xhigh', 'max']);
 const AGENT_CLI_TYPES = Object.freeze({
   claude: Object.freeze({
     id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument', retired: false,
@@ -45,6 +46,8 @@ function normalizeAgentCliType(value, fallback = AGENT_CLI_DEFAULT_TYPE) {
 }
 // Known by name, but never run: nothing may start it, offer it, or put another program in its place.
 function agentCliRetired(value) { return isAgentCliType(value) && AGENT_CLI_TYPES[value].retired === true; }
+// A route as it stands in the settings or in the head of a thread: is it that of Claude Code?
+const isClaudeCodeRoute = route => ['agent', 'claude'].includes(route?.engine) && normalizeAgentCliType(route.agentCliType) === 'claude';
 // The rows a person can choose from.
 function offeredAgentClis() { return Object.values(AGENT_CLI_TYPES).filter(row => !row.retired); }
 // The refusal of a request that names a retired program. The page has the sentence in both languages (api-error-i18n.js).
