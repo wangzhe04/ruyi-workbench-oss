@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 203(精确 178 / 前缀 13 / 正则 12),ROUTE_AUTH 192 条,生成于 2026-12-28T12:28:24.416Z。
+> 判定点 204(精确 179 / 前缀 13 / 正则 12),ROUTE_AUTH 193 条,生成于 2026-12-29T06:18:44.730Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -164,13 +164,14 @@
 | POST | `/api/plan/decision` | exact | token | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | intervention-mission-gate.e2e.js, interventions-snapshot.e2e.js, plan-mode.e2e.js 等 8 件 |
 | POST | `/api/_test/intervention-cas` | exact | token self | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | interventions-cas.e2e.js, interventions-changeseq.e2e.js |
 
-## mcp(12)
+## mcp(13)
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
 | POST | `/api/hyperlink/project` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | hyperlink-playback.browser.e2e.js, hyperlink-work-names.e2e.js, hyperlink-window.test.js |
 | POST | `/api/hyperlink/preview` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | hyperlink-project.browser.e2e.js |
 | POST | `/api/hyperlink/master` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | hyperlink-project.browser.e2e.js |
+| POST | `/api/hyperlink/drag` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | motion-drag.browser.e2e.js, motion-drag.e2e.js |
 | POST | `/api/mcp/import-folder` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | activity-record.e2e.js, mcp-config.e2e.js, provider-settings-page.test.js |
 | POST | `/api/mcp/import-config/scan` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | mcp-import-config.e2e.js |
 | POST | `/api/mcp/import-config/apply` | exact | token | 13b-api-domain-routes.js · `handleMcpApiRoutes` | action-feedback.static.e2e.js, mcp-import-config.e2e.js, mcp-import-origin.e2e.js 等 4 件 |
@@ -262,9 +263,9 @@
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
 | POST | `/api/composer-drafts` | exact | token | 13d-core-domain-routes.js · `handleSessionApiRoutes` | port-fallback.e2e.js |
-| GET | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 373 件 |
+| GET | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 374 件 |
 | GET | `/api/sessions/search` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | broken-vc-runtime.e2e.js, one-workbench-frame.browser.e2e.js, rail-session-search.browser.e2e.js 等 12 件 |
-| POST | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 373 件 |
+| POST | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 374 件 |
 | POST | `/api/session/workspace-group` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | thread-workspace-group.browser.e2e.js |
 | GET/POST | `/api/session/second-folder` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | claude-permission-bridge-mode.e2e.js, second-folder-undo.browser.e2e.js, second-folder.browser.e2e.js 等 4 件 |
 | POST | `/api/session/seen` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | steward-board.static.e2e.js, thread-seen.browser.e2e.js, thread-seen-write.test.js |

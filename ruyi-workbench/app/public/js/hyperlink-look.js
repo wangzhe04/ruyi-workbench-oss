@@ -123,6 +123,7 @@ export function mountLook(host,entries,ctx) {
     const only=entries[0].item;
     bar.replaceChildren();
     if (!bounds) {
+      if (ctx.openClip) { const drag=button(text('drag.start'),startDrag); drag.dataset.go='drag'; bar.append(drag); }
       bar.append(note(text('look.pickHint')),button(text('look.pickHere'),()=>{
         const at=stage.frame, half=Math.max(3,Math.round(only.fps*.4));
         stage.loopOver(Math.max(0,at-half),Math.min(only.frames,at+half+1));
@@ -138,6 +139,20 @@ export function mountLook(host,entries,ctx) {
     bar.append(caption,change);
     if (ctx.beginTiming) bar.append(button(text('look.timing'),()=>ctx.beginTiming({startFrame:picked.startFrame,endFrame:picked.endFrame})));
     bar.append(button(text('look.clearPick'),()=>stage.clearRange()));
+  }
+
+  // Dragging has a picture of its own. When the person leaves it, the take stands here again as it is.
+  let taken=[], dragFrame=ctx.dragFrame;
+  async function startDrag() {
+    // Works of an earlier folder, or of a component this thread may not use, are only for looking.
+    if (ctx.refusal?.()) { status.replaceChildren(note(text('drag.onlyLook'))); return; }
+    const [{item,label}]=entries, frame=stage.frame, drag=await import('./motion-drag.js').catch(()=>null);
+    if (!alive() || !stage || side!=='stage') return;
+    if (!drag) { status.replaceChildren(note(text('drag.unavailable'))); return; }
+    stage.dispose();
+    stage=null;
+    tabs.hidden=bar.hidden=true;
+    drag.mountDrag(box,{item,label,scene:taken[0],frame,sessionId,signal,current,openClip:ctx.openClip,leave:at=>{ wanted=[at]; open(); }});
   }
 
   async function open() {
@@ -156,7 +171,7 @@ export function mountLook(host,entries,ctx) {
     if (!canDraw()) { noStage(words('look.noDrawing')); return; }
     warm();
     let scenes;
-    try { scenes=await files; } catch { if (alive()) noStage(words('look.failed'),true); return; }
+    try { scenes=taken=await files; } catch { if (alive()) noStage(words('look.failed'),true); return; }
     if (!alive()) return;
     try {
       stage=mount(box,{takes:entries.map((e,i)=>({scene:scenes[i],label:e.label})),marks:ctx.marks || [],signal,label:entries.map(e=>e.label).join(' / '),
@@ -169,6 +184,11 @@ export function mountLook(host,entries,ctx) {
     show('stage');
     if (wanted) { const [start,end]=wanted; wanted=null; seek(start,end); }
     ctx.onReady?.(stage);
+    if (count(dragFrame)) {
+      stage.seek(dragFrame);
+      dragFrame=null;
+      void startDrag();
+    }
   }
 
   function seek(frame,end) {

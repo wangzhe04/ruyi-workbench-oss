@@ -1,0 +1,130 @@
+'use strict';
+// The helper of dragging (ruyi-workbench/resources/motion/drag-standin.py) with a real Motion Engine: its Python, its solvers, its own clips.
+// RUYI_TEST_MOTION_ENGINE names the folder of an installed engine that has at least one human motion in its studio. Without it these are
+// skipped (RUYI_TEST_MOTION_PYTHON: its Python, when that lies elsewhere). Nothing is written there: Python runs with -B, and the test looks afterwards.
+require('../lib/self-isolate-home.js');
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const cp = require('node:child_process'), crypto = require('node:crypto'), fs = require('node:fs'), path = require('node:path');
+const typed = (text, Type) => new Type(Uint8Array.from(Buffer.from(text, 'base64')).buffer);
+const engine = process.env.RUYI_TEST_MOTION_ENGINE || '', skip = !engine && 'RUYI_TEST_MOTION_ENGINE names no engine';
+const HELPER = path.resolve(__dirname, '../../ruyi-workbench/resources/motion/drag-standin.py');
+const sha = data => crypto.createHash('sha256').update(data).digest('hex');
+const clips = () => fs.readdirSync(path.join(engine, 'studio/jobs'), { recursive: true }).map(f => 'jobs/' + f.replaceAll('\\', '/')).filter(f => /\/motion\.npz$/.test(f)).sort();
+const listing = () => fs.readdirSync(engine, { recursive: true, withFileTypes: true }).filter(e => e.isFile() && !/[\\/](?:models|site-packages)(?:[\\/]|$)/.test(e.parentPath)).map(e => { const at = path.join(e.parentPath, e.name), st = fs.statSync(at); return at + st.size + st.mtimeMs; }).sort().join('\n');
+
+let child, waiting = [], text = '', number = 0, seen, motion, name;
+const next = () => new Promise(resolve => waiting.push(resolve));
+const ask = message => { const answer = next(); child.stdin.write(JSON.stringify({ id: ++number, ...message }) + '\n'); return answer; };
+const places = row => { const first = row.first || 0, o = typed(row.origins, Float32Array), p = typed(row.positions, Int16Array); return (f, j) => [0, 1, 2].map(k => o[(f - first) * 3 + k] + p[((f - first) * 77 + j) * 3 + k] / 1000); };
+const J = { hips: 0, 'left-hand': 14, 'right-hand': 42, 'left-foot': 69, 'right-foot': 74 }, apart = (a, b) => Math.hypot(...a.map((v, k) => v - b[k]));
+const drag = (part, frame, by, reach = 12) => ({ part, frame, reach, position: places(motion.character)(frame, J[part]).map((v, k) => v + by[k]) });
+
+before(async () => {
+  if (skip) return;
+  seen = listing();
+  child = cp.spawn(process.env.RUYI_TEST_MOTION_PYTHON || path.join(engine, 'runtime/python.exe'), ['-I', '-B', '-X', 'utf8', HELPER, engine], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', part => { text += part; for (let at; (at = text.indexOf('\n')) >= 0; text = text.slice(at + 1)) waiting.shift()?.(JSON.parse(text.slice(0, at))); });
+  const hello = await next();
+  assert.deepEqual([hello.ok, hello.standin], [true, true]);
+  for (name of clips()) {
+    motion = await ask({ do: 'open', source: name, sha256: sha(fs.readFileSync(path.join(engine, 'studio', name))) });
+    if (motion.ok && motion.frames >= 60) break;
+  }
+  assert.ok(motion?.ok, 'a human motion of at least 60 frames lies in the studio');
+}, { timeout: 120000 });
+after(async () => { if (!child) return; const gone = new Promise(resolve => child.once('exit', resolve)); child.stdin.end(); assert.equal(await gone, 0, 'it ends with its input'); assert.equal(listing(), seen, 'nothing was written into the engine'); });
+
+test('it tells the motion as the engine has it', { skip }, () => {
+  assert.deepEqual([motion.character.joints.length, motion.character.joints[42], motion.character.parents[0]], [77, 'RightHand', -1]);
+  for (const key of ['slideMetres', 'beyondDegrees', 'beyondJoint', 'beyondFrame']) assert.ok(key in motion.before, key);
+});
+test('a hand gets where it is put, and nothing else moves', { skip }, async () => {
+  const f = motion.frames >> 1, d = drag('right-hand', f, [0, .1, .08]), whole = await ask({ do: 'check', drags: [d] }), now = places(whole), old = places(motion.character);
+  assert.ok(apart(now(f, 42), d.position) < .0015);
+  for (let g = 0; g < motion.frames; g++) for (const j of [0, 6, 14, 69, 74]) assert.ok(apart(now(g, j), old(g, j)) < 1e-6, `joint ${j} in frame ${g}`);
+  for (const g of [0, f - 12, f + 12, motion.frames - 1]) assert.ok(apart(now(g, 42), old(g, 42)) < 1e-6, 'outside its reach: frame ' + g);
+  const quick = await ask({ do: 'move', drags: [d] });
+  assert.deepEqual([quick.first, quick.end], [f - 12, f + 13]);
+  for (let g = quick.first; g < quick.end; g++) assert.ok(apart(places(quick)(g, 42), now(g, 42)) < 1e-6, 'the quick answer is the checked one');
+});
+test('the hips come down and the feet stay where they stand', { skip }, async () => {
+  const f = motion.frames >> 1, d = drag('hips', f, [0, -.08, .02]), whole = await ask({ do: 'check', drags: [d] }), now = places(whole), old = places(motion.character);
+  assert.ok(apart(now(f, 0), d.position) < .0015);
+  for (let g = 0; g < motion.frames; g++) for (const j of [69, 70, 74, 75]) assert.ok(apart(now(g, j), old(g, j)) < .01, `a foot moved in frame ${g}`);
+  assert.deepEqual([whole.short, whole.moved], [[], []]);
+});
+test('near an end of the motion a drag of the hips fades like one of a hand', { skip }, async () => {
+  for (const f of [0, 3, motion.frames - 1]) {
+    const now = places(await ask({ do: 'check', drags: [drag('hips', f, [0, -.05, 0], 10)] })), old = places(motion.character);
+    let before = 1;
+    for (let g = f; g >= 0 && g > f - 10; g--) { const by = (old(g, 0)[1] - now(g, 0)[1]) / .05; assert.ok(by <= before + .03 && by > -.03, `frame ${g}: ${by}`); before = by; }
+  }
+});
+test('several drags are computed from the motion itself, the later one of a part in a frame counts', { skip }, async () => {
+  const f = motion.frames >> 1, hips = drag('hips', f, [0, -.06, 0]), hand = drag('left-hand', f + 4, [0, .1, 0]), wrong = drag('left-hand', f + 4, [.2, 0, 0]);
+  const now = places(await ask({ do: 'check', drags: [wrong, hips, hand] }));
+  assert.ok(apart(now(f, 0), hips.position) < .0015 && apart(now(f + 4, 14), hand.position) < .0015);
+  assert.deepEqual(places(await ask({ do: 'check', drags: [] }))(f, 0), places(motion.character)(f, 0));
+  const plan = await ask({ do: 'plan', drags: [hips, hand] });
+  assert.deepEqual([plan.keyframe.base, plan.keyframe.poses.map(p => p.frame), plan.compose.clips, plan.compose.targets.map(t => [t.joint, t.frame, t.falloffFrames])],
+    [{ source: name, blendFrames: 1 }, [f - 12, f, f + 12], [{ source: name }], [['left-hand', f + 4, 12]]]);
+  assert.equal((await ask({ do: 'plan', drags: [hand] })).keyframe, null);
+});
+test('what cannot be reached is said, and a joint that is turned too far', { skip }, async () => {
+  const f = motion.frames >> 1, far = await ask({ do: 'move', drags: [drag('right-hand', f, [0, 0, 1.5])] });
+  assert.equal(far.short.length, 1); assert.equal(far.short[0].part, 'right-hand'); assert.ok(far.short[0].metres > .3);
+  const deep = await ask({ do: 'check', drags: [drag('hips', f, [0, -.45, 0])] });
+  assert.ok(deep.after.beyondDegrees > deep.before.beyondDegrees + 5 && /ankle|knee|hip/.test(deep.after.beyondJoint), JSON.stringify(deep.after));
+  const high = await ask({ do: 'move', drags: [drag('hips', f, [0, .35, 0])] });
+  assert.ok(high.moved.length && high.moved.every(m => /foot/.test(m.part) && m.metres > .05), 'feet that hang in the air are said to have left their place');
+});
+test('a standing foot that the hips pull away is named, also when it has a drag of its own', { skip }, async () => {
+  const f = motion.frames >> 1, away = f + 25 < motion.frames ? f + 25 : f - 25, up = drag('hips', f, [0, .35, 0]), alone = await ask({ do: 'check', drags: [up] });
+  const left = row => row.moved.find(m => m.part === 'left-foot'), named = left(alone);
+  assert.ok(named?.metres > .05);
+  assert.deepEqual(left(await ask({ do: 'check', drags: [drag('left-foot', away, [0, .03, 0], 5), up] })), named, 'a small drag of this foot somewhere else');
+  // In the same second: where its own drag put it is right, the rest is not.
+  const near = await ask({ do: 'check', drags: [drag('left-foot', f, [0, .03, 0], 4), up] });
+  assert.ok(near.short.some(s => s.part === 'left-foot') && left(near)?.metres > .05 && Math.abs(left(near).frame - f) >= 4, JSON.stringify([near.short, near.moved]));
+  assert.deepEqual((await ask({ do: 'check', drags: [drag('left-foot', f, [.02, .02, 0], 6), drag('left-foot', f + 4, [.02, .04, 0], 6), drag('hips', f, [0, -.08, 0])] })).moved, [], 'feet that go only where they were dragged are not named');
+});
+test('a fault that was there before hides no new one, and what lies beside the motion is read', { skip }, t => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ruyi-drag-beside-')), put = (name, value) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), JSON.stringify(value)); };
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  put('keyed/motion.ue.json', { rootMotion: 'inPlace' }); put('keyed/objects.json', { objects: [{ name: 'sword', positions: [] }, { name: 'crate' }] });
+  put('keyed/request.json', { args: { objects: [{ name: 'sword', held: [{ joint: 'chest', startFrame: 0, endFrame: 27 }, { joint: 'right-hand', startFrame: 27, endFrame: 60 }] }, { name: 'crate' }, { name: 'left out', held: [{ joint: 'chest', startFrame: 0, endFrame: 9 }] }] } });
+  // A job that was put together writes down itself who holds what.
+  put('joined/edit.json', { rootMotion: 'pelvis' }); put('joined/request.json', { args: { clips: [] } }); put('joined/objects.json', { objects: [{ name: 'cup', held: [{ joint: 'left-hand', startFrame: 5, endFrame: 9, hangs: true }] }] });
+  // Three frames and two joints made up: a joint far beyond its limit, a foot that slides and one in the ground, each before and somewhere else.
+  const code = `import sys, json, importlib.util, pathlib
+spec = importlib.util.spec_from_file_location("standin", sys.argv[2]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+a, c = m.np.array, object.__new__(m.Clip)
+c.joints, c.old = ["left-knee", "right-hip"], (a([[.2, .0], [.0, .0]]), a([[40., 0.], [0., 0.], [0., 0.]]), a([-.08, .02, .02]))
+now = a([[.1, .0], [.0, .05]]), a([[40., 0.], [0., 12.], [0., 1.5]]), a([-.08, .02, -.03])
+files = [pathlib.Path(sys.argv[3])/name/"motion.npz" for name in ("nothing", "keyed", "joined")]
+m.OUT.write(json.dumps([c.numbers(c.old), c.numbers(now), c.worse(now), c.worse(c.old), [[m.root_of(f), m.things_of(f)] for f in files]])); m.OUT.flush()`;
+  const said = cp.spawnSync(process.env.RUYI_TEST_MOTION_PYTHON || path.join(engine, 'runtime/python.exe'), ['-I', '-B', '-X', 'utf8', '-c', code, engine, HELPER, dir], { encoding: 'utf8', windowsHide: true });
+  assert.equal(said.status, 0, said.stderr);
+  const [was, is, worse, same, beside] = JSON.parse(said.stdout);
+  assert.ok(is.beyondDegrees === was.beyondDegrees && is.slideMetres < was.slideMetres, 'the two numbers alone tell nothing');
+  assert.deepEqual(worse, { turned: [{ joint: 'right-hip', frame: 1, before: 0, after: 12 }], slipped: [{ part: 'right-foot', frame: 2, metres: .05 }], sunk: { frame: 2, metres: .03 } });
+  assert.deepEqual(same, { turned: [], slipped: [], sunk: null });
+  assert.deepEqual(beside, [[null, []], ['inPlace', [{ name: 'sword', held: [['chest', 0, 27], ['right-hand', 27, 60]] }]], ['pelvis', [{ name: 'cup', held: [['left-hand', 5, 9]] }]]]);
+});
+test('at least ten answers a second', { skip }, async () => {
+  const f = motion.frames >> 1, began = performance.now();
+  for (let i = 0; i < 40; i++) assert.ok((await ask({ do: 'move', drags: [drag('hips', f, [0, -.05 - i * 1e-4, 0]), drag('right-hand', f, [0, .05, 0])] })).ok);
+  const pace = 40000 / (performance.now() - began);
+  assert.ok(pace >= 10, `${pace.toFixed(1)} a second`);
+});
+test('what it cannot do it refuses with a word', { skip }, async () => {
+  const f = 5, d = drag('hips', f, [0, -.05, 0]), code = async message => { const row = await ask(message); assert.equal(row.ok, false); return row.code; };
+  assert.equal(await code({ do: 'move', drags: [{ ...d, frame: motion.frames }] }), 'list');
+  assert.equal(await code({ do: 'move', drags: Array(25).fill(d) }), 'list');
+  assert.equal(await code({ do: 'write', drags: [d] }), 'order');
+  assert.equal(await code({ do: 'open', source: name, sha256: '0'.repeat(64) }), 'changed');
+  assert.equal(await code({ do: 'open', source: '../../secret.npz', sha256: '0'.repeat(64) }), 'engine');
+  assert.ok((await ask({ do: 'move', drags: [d] })).ok, 'the motion that was open stays open');
+});

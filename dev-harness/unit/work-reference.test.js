@@ -1067,6 +1067,56 @@ test('filter keeps numbering and responds to a choice changed in another window'
   assert.equal(host.querySelectorAll('.look-work-card').length,2);
 });
 
+test('Drag from the works panel opens the selected frame and leaves the ordinary player usable', async test => {
+  const { viewFile } = require('../lib/motion-stage-fixture');
+  const file = await viewFile({ frames:60, fps:30 }), run = 'b'.repeat(32), sha256 = 'e'.repeat(64);
+  const piece = { ref:'rlink:'+run+':1', sha256, profile:'motion', type:'motion.clip', here:true, thread:'test', at:1 };
+  const row = { ...piece, run, state:'done', role:'master', digest:sha256, frames:60, joints:22, fps:30,
+    catalog:{ revision:0, tags:[], category:'', favorite:false } };
+  const { page,shelf,host,find,t } = await setupShelf(test,()=>({series:[piece]}),{},[row]);
+  const { state } = await page.load('state.js'), { remember } = await page.load('hyperlink-look.js');
+  const { parseView } = await page.load('motion-stage-data.js');
+  await remember(sha256+'/30',async()=>parseView(file));
+  await page.load('hyperlink-motion.js');
+  state.currentSession = {id:'test'};
+  document.documentElement.dataset.look = 'next';
+  globalThis.WebGL2RenderingContext = class {};
+  page.canvas = new Proxy({ isContextLost:()=>false }, { get: (made,key) => key in made ? made[key] : ()=>({ addColorStop() {}, loseContext() {} }) });
+  test.after(()=>{
+    document.querySelector('.hl-backdrop')?.__cancel?.();
+    delete globalThis.WebGL2RenderingContext;
+    delete document.documentElement.dataset.look;
+    state.currentSession = null;
+  });
+  page.api = (url,{body}) => body?.action==='library' ? { ok:true, series:[piece], items:[row], total:1 }
+    : body?.action==='open' ? { ok:true, drag:run, frames:60, fps:30, character:file.characters[0], mayKeep:true } : { ok:true };
+  const until = async fn => {
+    for (let i=0;i<60 && !fn();i++) await page.wait();
+    assert.ok(fn(),document.body.textContent);
+    return fn();
+  };
+  await shelf.refresh();
+  find('.look-work-card').click();
+  const drag = await until(()=>page.button(t('hl.drag.start'),host)), slider = find('.ms-slider');
+  slider.value='21';
+  slider.oninput();
+  drag.click();
+  const player = await until(()=>document.querySelector('.md-stage .ms-slider'));
+  assert.equal(player.value,'21');
+  assert.equal(document.querySelectorAll('.md-handle').length,5);
+  await until(()=>document.querySelector('.md-handle[data-part="hips"]')?.style.transform);
+  window.dispatchEvent(new CustomEvent('motion:kept',{detail:{sessionId:'test',ref:piece.ref,away:true}}));
+  await page.wait();
+  assert.ok(player.isConnected);
+  assert.equal(page.calls.find(r=>r.body?.action==='open').body.ref,piece.ref);
+  document.querySelector('[data-go="leave"]').click();
+  const restored = await until(()=>document.querySelector('.hl-take .ms-slider'));
+  assert.equal(restored.value,'21');
+  assert.equal(document.querySelector('.hl-pickbar').hidden,false);
+  document.querySelector('.hl-take [data-go="drag"]').click();
+  await until(()=>document.querySelector('.md-stage .ms-slider'));
+});
+
 test('Enlarge selects the requested version even when the same record has several results', async t => {
   const run = 'c'.repeat(32), ref = n => 'rlink:' + run + ':' + n;
   const series = [1,2,3].map(n => ({ ref:ref(n), sha256:String(n).repeat(64), profile:'motion', type:'motion.clip',

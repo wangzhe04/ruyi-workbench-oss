@@ -78,6 +78,61 @@ async function pageWith(ref,data,limit,more) {
   return {data,offset:0};
 }
 
+// A dragged motion was kept while the person already looked at something else, also in a window that was opened since (motion-drag.js). Its line
+// joins the list, and nothing that is open changes. Works of an earlier folder are on screen: the new one is not among them.
+function hearKept({sessionId,current,refusal,openClip},signal,message,join) {
+  window.addEventListener('motion:kept',async({detail:{sessionId:from,ref,away,error,message:outcome}})=>{
+    if (from!==sessionId || !current()) return;
+    if (!refusal()) await join()?.catch(()=>{ /* the next visit reads again */ });
+    if (!away || !current()) return;
+    if (outcome) message.replaceChildren(text('drag.'+outcome));
+    else if (error) feedback(message,error);
+    else message.replaceChildren(text('drag.there'),...(refusal()?[]:[' ',button(text('drag.see'),()=>openClip(ref))]));
+  },{signal});
+}
+
+function initialDrag(piece) {
+  let frame=piece?.dragFrame;
+  return ref=>{
+    if (piece?.ref!==ref) return;
+    const at=frame;
+    frame=null;
+    return at;
+  };
+}
+
+function markSelection(entries,key,library,pinned) {
+  for (const [k,b] of entries) {
+    b.setAttribute('aria-pressed',String(k===key));
+    if (library) {
+      const role=pinned && (pinned.ref===k?'A':k===key?'B':'');
+      b.dataset.role=role || '';
+      b.querySelector('.hl-role').textContent=role || '';
+    }
+  }
+}
+
+function dressWork(entry,row,panel) {
+  if (positive(row.candidate)) entry.dataset.candidate=String(row.candidate);
+  const thumb=el('span','hl-thumb');
+  thumb.dataset.kind=panel.kindOf?.(row) || 'motion';
+  thumb.setAttribute('aria-hidden','true');
+  entry.classList.add('hl-pictured');
+  entry.append(thumb,wordsOf(row,panel));
+}
+
+function walkEntries(sidebar) {
+  // Up and down walk through the list and open what they reach.
+  sidebar.onkeydown=e=>{
+    if (!['ArrowDown','ArrowUp'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    const all=[...sidebar.children], next=all[all.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1)];
+    if (!next || !sidebar.contains(document.activeElement)) return;
+    e.preventDefault();
+    next.focus();
+    next.click();
+  };
+}
+
 function revealEntry(entry,compact,stage) {
   if (!entry) return;
   const near={block:'nearest',inline:'nearest'};
@@ -231,14 +286,16 @@ export function mountProject(frame,{run,history=false,piece}={}) {
   const tabs=new Map(), totals=new Map(), offered=new Map();
   let view=history?'history':'library', shelf='motion', recorded='', learned=null, offset=0, filterRun=runId(run)?run:'', focusRun=history?filterRun:'';
   if (history) filterRun='';
-  let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
+  let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map(), joinList=null;
   const shell={
     sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory, compareRef:piece?.compare && piece.ref,
+    refusal:()=>home.refusal(), takeDragFrame:initialDrag(piece),
     say:value=>{ message.textContent=value; }, away:()=>home.away(), renaming:()=>({renames:!home.elsewhere(),say:shell.say,changed:row=>renew(row)}), entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
     get filtered() { return !filterRun && !!(filters.favorite || filters.query); }
   };
   // The list after a work got another name or label.
   let renew=()=>{};
+  hearKept(shell,lifetime.signal,message,()=>joinList?.());
   function showTab(key,planId='') {
     view=key; offset=0; filterRun=''; focusRun=''; activeRef=''; linked=''; linkedSha=''; linkedRange=null; focusPlan=planId;
     return refresh();
@@ -303,7 +360,7 @@ export function mountProject(frame,{run,history=false,piece}={}) {
     page?.abort();
     detail?.abort();
     clearTimeout(poll);
-    page=new AbortController();
+    page=new AbortController(); joinList=null;
     const {signal}=page;
     message.textContent=text('loading');
     for (const [key,b] of tabs) b.setAttribute('aria-pressed',String(view===key));
@@ -466,6 +523,7 @@ export function mountProject(frame,{run,history=false,piece}={}) {
       if (signal.aborted) return;
       const range=linkedRange; linkedRange=null; linked='';
       return mountCollection(section,{series,panel,shell,signal,end:lifetime.signal,above,making,data,list,id,range,active:activeRef || (filterRun?panel.preferred(list)?.ref:''),activate:ref=>{ activeRef=ref; },
+        onKept:fn=>{ if (motion) joinList=fn; },
         wish,filtered:!!(filterRun || Object.keys(filters).length),onlyRun:!!filterRun,search,resultCount,worksCount:n=>{ totals.set(id,n); shelves(bar,offered,shelf,totals,noMotion,chooseShelf); }});
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
@@ -478,14 +536,7 @@ export function mountProject(frame,{run,history=false,piece}={}) {
     let latest=list, following='', watching=false;
     const selectItem=(row,key)=>{
       if (!current() || signal.aborted) return;
-      for (const [k,b] of entries) {
-        b.setAttribute('aria-pressed',String(k===key));
-        if (library) {
-          const role=shell.pinned && (shell.pinned.ref===k?'A':k===key?'B':'');
-          b.dataset.role=role || '';
-          b.querySelector('.hl-role').textContent=role || '';
-        }
-      }
+      markSelection(entries,key,library,shell.pinned);
       reveal(entries.get(key));
       const child=newDetail();
       pane.replaceChildren();
@@ -503,28 +554,26 @@ export function mountProject(frame,{run,history=false,piece}={}) {
       const range=linkedRange; linkedRange=null;
       panel.show(pane,row,shell,{signal:child,editAllowed:data.editAllowed===true,choose,range});
     };
-    for (const row of list) {
+    const enter=row=>{
       const key=library?row.ref:row.run, entry=button('',()=>selectItem(row,key),'hl-entry');
-      if (library && positive(row.candidate)) entry.dataset.candidate=String(row.candidate);
-      if (library) {
-        const thumb=el('span','hl-thumb');
-        thumb.dataset.kind=panel.kindOf?.(row) || 'motion';
-        thumb.setAttribute('aria-hidden','true');
-        entry.classList.add('hl-pictured');
-        entry.append(thumb,wordsOf(row,panel));
-      } else entry.append(...recordEntry(row));
+      if (library) dressWork(entry,row,panel); else entry.append(...recordEntry(row));
       entries.set(key,entry);
-      sidebar.append(entry);
-    }
-    // Up and down walk through the list and open what they reach.
-    sidebar.onkeydown=e=>{
-      if (!['ArrowDown','ArrowUp'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
-      const all=[...sidebar.children], next=all[all.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1)];
-      if (!next || !sidebar.contains(document.activeElement)) return;
-      e.preventDefault();
-      next.focus();
-      next.click();
+      return entry;
     };
+    for (const row of list) sidebar.append(enter(row));
+    const pictures=items=>fillPictures(items,{thumbOf:row=>entries.get(row.ref)?.querySelector('.hl-thumb'),panel,sessionId,query,signal,current,end:lifetime.signal});
+    if (motion) joinList=async()=>{
+      const data=await query('library',wish,signal), fresh=rows(data.items,limit).filter(row=>panel.valid(row) && !entries.has(row.ref));
+      if (signal.aborted || !current()) return;
+      list.unshift(...fresh);
+      sidebar.prepend(...fresh.map(enter));
+      if (count(data.total)) {
+        resultCount?.(data.total);
+        if (!filterRun && !Object.keys(filters).length) { totals.set(id,data.total); shelves(bar,offered,shelf,totals,noMotion,chooseShelf); }
+      }
+      void pictures(fresh);
+    };
+    walkEntries(sidebar);
     const initial=library?activeRef:focusRun;
     if (!library && initial && !entries.has(initial)) selectItem(null,initial);
     else (entries.get(initial) || library && entries.get(panel.preferred(list)?.ref) || entries.values().next().value)?.click();
@@ -532,7 +581,7 @@ export function mountProject(frame,{run,history=false,piece}={}) {
     const close=root.querySelector('.modal-head button');
     if (document.activeElement===close) sidebar.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
     if (!library) watch();
-    else fillPictures(list,{thumbOf:row=>entries.get(row.ref)?.querySelector('.hl-thumb'),panel,sessionId,query,signal,current,end:lifetime.signal});
+    else pictures(list);
 
     async function readRecord(run,child) {
       following='';

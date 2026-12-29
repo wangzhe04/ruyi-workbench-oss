@@ -69,6 +69,8 @@ export async function mountCollection(section,ctx) {
   let progress={making:rows(data.making,16),ready:[]};
   making?.addEventListener('hl-progress',event=>{ progress=event.detail; },{signal});
   let active=byRef.get(ctx.active), unfolded=null, page=0, range=ctx.range, changed=false;
+  // Keep the open player and its edits. Read the new versions when returning to the wall.
+  ctx.onKept?.(async()=>{ if (active) changed=true; else await shell.refresh(); });
   const alive=s=>!s.aborted && current();
   const allowed=()=>shell.renaming().renames;
   const focus=node=>node?.focus({preventScroll:true});

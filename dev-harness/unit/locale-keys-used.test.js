@@ -20,7 +20,7 @@ const BUILT = [
   ['claudeEndpoint.preset.', 'app/public/js/util.js', 'claudeEndpoint.preset.'],
 ];
 // The files in which a short name behind the wrapper is written.
-const WRAPPERS = { hl: /hyperlink|motion-stage|chat-render|reference-player|turn-works/, privacy: /privacy/, workData: /work-data|data-backup/, dataBackup: /data-backup|work-data/,
+const WRAPPERS = { hl: /hyperlink|motion-stage|motion-drag|chat-render|reference-player|turn-works/, privacy: /privacy/, workData: /work-data|data-backup/, dataBackup: /data-backup|work-data/,
   decisions: /decision|steward|prompt/, migration: /migration/, relay: /relay/, mediaImage: /image|protected/, mission: /./, maintenance: /work-data/, onboarding: /onboard/ };
 
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), single = key => key.replace(/\.(?:zero|one|two|few|many|other)$/, '');

@@ -144,7 +144,7 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
     button.onpointerleave = button.onblur = stop;
     return thumb;
   }
-  async function show(v,player,delivery,describe,retry) {
+  async function show(v,player,delivery,describe,onStage,retry) {
     const host = retry ? player.firstChild : el('div');
     if (!retry) player.replaceChildren(host);
     function ready() {
@@ -181,7 +181,10 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
       const take = delivery.querySelector('[data-download]');
       take.textContent = t('look.work.take');
       take.className = 'look-word look-primary';
-      if (v.profile === 'motion') await motion(host,v,row,s,true);
+      if (v.profile === 'motion') {
+        const stage = await motion(host,v,row,s,true);
+        if (active() && !limited(v) && stage) onStage?.(stage);
+      }
       else {
         const media = await panel.viewer(host,row,ctx);
         if (autoplay && media && active() && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -205,7 +208,7 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
         retry.setAttribute('aria-disabled','true');
         cache.delete(v);
         delivery.replaceChildren();
-        void show(v,player,delivery,describe,retry);
+        void show(v,player,delivery,describe,onStage,retry);
       };
     }
   }

@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 89,
+  "count": 90,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 39
+    "shared-lifecycle": 40
   },
   "entries": [
     {
@@ -961,6 +961,20 @@
       "recovery": "found out again: list of models, name, one try",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "small cache beside the settings; a choice of the person stays in config.json"
+    },
+    {
+      "id": "motion-drag",
+      "pattern": "<data>/hyperlink/<project>/drag-<32hex>.json",
+      "owner": "13cb-motion-drag.js",
+      "anchor": "'drag-'",
+      "schema": "schema 1: input digest, job ids, attempts, completed references and digests",
+      "writePrimitive": "DurableJsonStore strictRead and runKeyedChain before submission",
+      "corruption": "unreadable state blocks submission",
+      "capacity": "two jobs per operation",
+      "cache": "no file cache",
+      "recovery": "query existing jobs by id after restart",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "project receipt with no input text, paths or motion data"
     },
     {
       "id": "hyperlink-receipts",
