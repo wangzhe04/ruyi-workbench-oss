@@ -8,6 +8,7 @@
 | [one-workbench-two-views](one-workbench-two-views.html)、[steward-shell](steward-shell.html) | 两视角与管家视觉设计来源；生产 CSS／JS 注释仍引用这些固定路径 |
 | [p2-refinements-r2](p2-refinements-r2.html)、[p3-workbench-r2](p3-workbench-r2.html) | 历史视觉来源，仍被生产注释与对应静态测试引用；原型中的布局不自动成为当前产品契约 |
 | [next-look](next-look/README.md) | 下一版界面的定稿：可点的样张、文字规则与 180 条改写、思考档位；尚未实现 |
+| [motion-editor](motion-editor/README.md) | 动作编辑页和作品架的定稿：14 个点、作用范围、四种三维拖法；尚未实现 |
 | [vnext-poc](vnext-poc.html) | 旧交办台只读概念验证；`dev-harness/mission-index-gate.e2e.js` 仍读取此固定路径，保留为回归夹具 |
 | [vnext-home](vnext-home.html)、[vnext-mission](vnext-mission.html) | 与 PoC 配套的历史设计；概念正文已归入 [历史文档](../archive/UI-VNEXT-CONCEPT.md) |
 | [v4-turn-narrative](v4-turn-narrative.html) | [回合叙事历史设计](../archive/UI-ESCAPADE-TURN-NARRATIVE.md)的配套原型 |
