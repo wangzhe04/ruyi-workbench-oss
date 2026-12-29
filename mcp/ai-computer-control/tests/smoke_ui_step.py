@@ -60,7 +60,7 @@ def test_kept_list():
         pc.idle.name = "Save as"
         out = step(pc, "Save as")
         check(out["ok"] and pc.idle.pressed == 1, "one with another name is found by it")
-        walks, uia_rows.KEEP_S = pc.walks, 0.0
+        walks, uia_rows.KEEP_S = pc.walks, -1.0      # below nothing: the clock of an older Python stands still for 16 ms
         try:
             step(pc, "Save")
         finally:
