@@ -1,0 +1,29 @@
+{
+ "schema": 1,
+ "kind": "search-groups-memory-module",
+ "before": {
+  "version": "v3.2.1",
+  "files": {
+   "06h9-semantic-policy.js": "bc595d3fe82a44e0d816ea9e57b4b76962e0af6d25e301b521b6476f8d66f411",
+   "06ha-semantic-retrieval.js": "f423eb10cfdca8891618f5bc1129b30d7748850d4c591fb18552a136a4b7d60f",
+   "06hc-memory-semantic.js": "fddac2c4804712f75088e9aa4d54976f5879d23fcac28fcdfd8d938b2256cc5c"
+  }
+ },
+ "now": {
+  "productSha256": "6134896ca4f64f6d7bf68a5f7d558d080f9933f74974679ceb610a99b7b86108",
+  "files": {
+   "06h9-semantic-policy.js": "bc595d3fe82a44e0d816ea9e57b4b76962e0af6d25e301b521b6476f8d66f411",
+   "06ha-semantic-retrieval.js": "05148750e756bb0d0edc516c07b52578e76ef671fb19459d414c0c5d8e1124eb",
+   "06hc-memory-semantic.js": "598cb179917492f7a937fef437dda72ae00a100c5c1da0ddfe2adfb4efc6cf22"
+  }
+ },
+ "toolSha256": "486587a2cfb9c2019c039d65c6eb6895730099ca83c1f8c650047f084939a39e",
+ "cases": 3000,
+ "different": 0,
+ "decisions": 1947,
+ "additions": 244,
+ "explicit": {
+  "different": 393,
+  "whereTheModelJudged": 0
+ }
+}
