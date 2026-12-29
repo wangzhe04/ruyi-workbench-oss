@@ -6,7 +6,7 @@ import { api, apiErrorInfo } from './net.js';
 import { text, button, feedback, progress } from './hyperlink-controls.js';
 import { mountStage, bodyFor } from './motion-stage.js';
 import { openTake } from './motion-stage-scene.js';
-import { jointAt } from './motion-stage-data.js';
+import { jointAt, limits } from './motion-stage-data.js';
 import { headingOf, rolesOf } from './motion-stage-body.js';
 import { project, clamp, sub, normal, madd } from './motion-stage-math.js';
 import { parts, handles, dragScene, apply, pull, told, createList, editHistory, verdict, carried, through, savedDrags, saveDrags, longestReach } from './motion-drag-model.js';
@@ -23,6 +23,7 @@ function createEngine(item,sessionId,signal,waking) {
   // Leaving does not interrupt this one: a helper whose number never arrived could not be closed.
   const open=()=>opening ??= post({action:'open',ref:item.ref,sha256:item.sha256},{signal:undefined}).then(reply=>{ visit=reply.drag; return reply; },error=>{ opening=null; throw error; });
   async function ask(action,more,options) {
+    if (action==='kept') return post({action,ref:item.ref,sha256:item.sha256,...more},options);
     for (let again=false;;again=true) {
       await open();
       try { return await post({action,drag:visit,...more},options); }
@@ -295,23 +296,51 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
   const waiting=el('div','hl-look-wait md-wait');
   waiting.append(progress(words('opening')),button(words('leave'),()=>back(frame)));
   host.replaceChildren(waiting);
-  engine.open().then(reply=>{ if (alive()) begin(reply); },error=>{
+  const scope=JSON.stringify([sessionId,item.ref,item.sha256]);
+  let storage;
+  try { storage=localStorage; } catch { storage=null; }
+  function persistList(list,key='',clear=false) {
+    const snapshot={...list,rows:clear?[]:structuredClone(list.rows)};
+    const write=()=>saveDrags(scope,snapshot,key,storage);
+    return navigator.locks?navigator.locks.request('ruyi.motionDrags',write).catch(()=>false):write();
+  }
+  function showVersion(status,made) {
+    if (made.steps>1) status.append(' ',words('twoSteps'));
+    if (made.ordinary) status.append(' ',words('ordinary'));
+    status.append(' ',button(words('see'),()=>{ life.abort(); openClip(made.ref); },'primary'));
+  }
+  engine.open().then(reply=>{ if (alive()) begin(reply); }).catch(error=>{
     if (!alive()) return;
     const said=el('div');
-    feedback(said,error);
+    host.replaceChildren(waiting);
     waiting.replaceChildren(said,button(words('leave'),()=>back(frame)));
+    // A saved version can outlive its source and the helper that opened it.
+    const saved=apiErrorInfo(error).code==='rlink.stale' && savedDrags(scope,limits.frames,storage);
+    if (!saved.key) { life.abort(); feedback(said,error); return; }
+    const list=createList(limits.frames,saved.drags);
+    async function inquire() {
+      said.replaceChildren(words('keeping'));
+      try {
+        const made=await engine.ask('kept',{key:saved.key,drags:list.wire()});
+        if (!alive()) return;
+        if (made.ref) {
+          await persistList(list,'',true);
+          said.replaceChildren(words('kept'));
+          showVersion(said,made);
+          return;
+        }
+        if (made.none) { feedback(said,error); return; }
+        said.replaceChildren(words(made.state==='pending'?'pending':'unknown'));
+      } catch (why) { if (!alive()) return; feedback(said,why); }
+      said.append(' ',button(words('ask'),inquire));
+    }
+    void inquire();
   });
 
   function begin(reply) {
     const scene=dragScene(shown,reply), [person]=scene.characters, joints=handles(person), roles=rolesOf(person), before=person.world.slice(), contacts=person.contacts, {frames}=scene;
-    let storage;
-    try { storage=localStorage; } catch { storage=null; }
-    const scope=JSON.stringify([sessionId,item.ref,item.sha256]), saved=savedDrags(scope,frames,storage), list=createList(frames,saved.drags), history=editHistory(list.rows), stageHost=el('div','md-stage');
-    function persist(key='',clear=false) {
-      const snapshot={...list,rows:clear?[]:structuredClone(list.rows)};
-      const write=()=>saveDrags(scope,snapshot,key,storage);
-      return navigator.locks?navigator.locks.request('ruyi.motionDrags',write).catch(()=>false):write();
-    }
+    const saved=savedDrags(scope,frames,storage), list=createList(frames,saved.drags), history=editHistory(list.rows), stageHost=el('div','md-stage');
+    const persist=(key,clear)=>persistList(list,key,clear);
     // key: of the version that this list becomes. asleep: the engine is being opened again, and the page has said so.
     let chosen=list.rows.at(-1) || null, found=null, turn=0, key=saved.key, keeping=false, typing=0, holding=null, handle=null, stage=null, asleep=false;
     const heading=drag=>headingOf(roles,before.subarray(drag.frame*person.count*3,(drag.frame+1)*person.count*3));
@@ -429,14 +458,19 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
       try {
         if (!await stored) { if (fresh) key=''; lock(false); broke({code:'rlink.drag_unkept'},true); return; }
         const made=await engine.ask(action,{drags,key},{signal:undefined});
-        if (made.none || made.state || !made.ref) { uncertain(made.state); return; }
+        if (made.none) {
+          if (!alive()) return;
+          lock(false);
+          panel.say('unsent',{undo:history.available,keep:!!found && reply.mayKeep});
+          if (!found) panel.status.append(' ',button(text('retry'),()=>void check()));
+          return;
+        }
+        if (made.state || !made.ref) { uncertain(made.state); return; }
         await persist('',true);
         kept({ref:made.ref});
         if (!alive()) return;
         panel.say('kept');
-        if (made.steps>1) panel.status.append(' ',words('twoSteps'));
-        if (made.ordinary) panel.status.append(' ',words('ordinary'));
-        panel.status.append(' ',button(words('see'),()=>{ life.abort(); openClip(made.ref); },'primary'));
+        showVersion(panel.status,made);
       } catch (error) {
         const code=apiErrorInfo(error).code;
         if (action==='keep' && /^rlink\.(?:stale|limited|disabled|drag_(?:look|list|failed))$/.test(code)) {

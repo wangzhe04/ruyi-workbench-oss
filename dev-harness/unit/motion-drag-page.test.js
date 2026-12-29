@@ -7,7 +7,7 @@ const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function page({ frame = 30, answer, storage = new Map(), ref = 'a', sessionId = 'thread' } = {}) {
+async function page({ frame = 30, answer, storage = new Map(), ref = 'a', sessionId = 'thread', opening, stageError } = {}) {
   const nodes = [], requests = [];
   function el(tag, cls, textContent) {
     const events = {}, classes = new Set();
@@ -32,16 +32,17 @@ async function page({ frame = 30, answer, storage = new Map(), ref = 'a', sessio
   const api = async (_, opts) => {
     const body = JSON.parse(opts.body);
     requests.push(body);
-    if (body.action === 'open') return { character, fps: 30, frames: 60, drag: 'v', mayKeep: true };
+    if (body.action === 'open') return opening ? opening() : { character, fps: 30, frames: 60, drag: 'v', mayKeep: true };
     return await answer?.(body) || { ...character, first: 0, end: 60, before: metrics, after: metrics, short: [], moved: [] };
   };
   const root = { querySelector: el }, matrix = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
   let person, lanes = 0;
   const deps = { ...await load('motion-drag-model.js'), ...await load('motion-stage-data.js'), ...await load('motion-stage-body.js'), ...await load('motion-stage-math.js'),
     api, apiErrorInfo: e => e, window, document, localStorage, el, t: (k, v) => k + JSON.stringify(v || {}), text: String,
-    button(label, click) { const n = el(); n.addEventListener('click', click); return n; }, feedback() {}, progress() {}, openTake: () => ({ people: [] }),
+    button(label, click) { const n = el(); n.addEventListener('click', click); return n; }, feedback(node, error) { node.error = error; }, progress() {}, openTake: () => ({ people: [] }),
     cancelAnimationFrame() {}, matchMedia: () => ({ matches: true }),
     mountStage(_, { takes, onDraw }) {
+      if (stageError) throw stageError;
       person = takes[0].scene.characters[0];
       return { root, frame, paintLane() { lanes++; }, set() { onDraw(matrix); }, pause() {}, follow() {}, frameAll() {}, seek(at) { this.frame = at; onDraw(matrix); } };
     } };
@@ -128,6 +129,36 @@ test('a pending wrist edit follows its source when the library reopens on anothe
   assert.match(back.find('md-status').children[0], /\.kept/);
   assert.equal(back.requests.some(r => r.action === 'keep'), false);
   assert.equal((await page({ storage: first.storage })).checks().length, 0);
+});
+
+test('an unsent Keep unlocks the draft and retries the same list and key', async () => {
+  const first = await page({ answer: r => { if (r.action === 'keep') throw Error('offline'); } });
+  await drag(first.find('hips')); first.find('keep').fire('click'); await tick();
+  const sent = first.requests.find(r => r.action === 'keep');
+  first.close();
+  const back = await page({ storage: first.storage, answer: r => r.action === 'kept' && { ok: true, none: true } });
+  assert.equal(back.find('keep').disabled, false);
+  assert.equal(back.find('hips').disabled, false);
+  assert.match(back.find('md-status').children[0], /\.unsent/);
+  back.find('keep').fire('click'); await tick();
+  assert.deepEqual(back.requests.find(r => r.action === 'keep'), sent);
+});
+
+test('a draft can find its result even when the source no longer opens', async () => {
+  const first = await page({ answer: r => { if (r.action === 'keep') throw Error('lost'); } });
+  await drag(first.find('hips')); first.find('keep').fire('click'); await tick();
+  const sent = first.requests.find(r => r.action === 'keep');
+  first.close();
+  const back = await page({ storage: first.storage, opening() { throw { code: 'rlink.stale' }; },
+    answer: r => r.action === 'kept' && { ref: 'result' } });
+  assert.equal(back.requests.find(r => r.action === 'kept')?.key, sent.key);
+  assert.match(back.host.children[0].children[0].children[0], /\.kept/);
+  assert.equal((await page({ storage: first.storage })).checks().length, 0);
+});
+
+test('an error during begin reaches feedback even after the stage replaced the opening line', async () => {
+  const stageError = Error('stage failed'), p = await page({ stageError });
+  assert.equal(p.host.children[0].children[0].error, stageError);
 });
 
 test('M5 a half-finished save reopens with its original key', async () => {

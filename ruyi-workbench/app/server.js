@@ -46654,7 +46654,7 @@ Object.assign(RuyiHyperLink, (() => {
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
   return { contract: RuyiHyperLinkModules.contract, enabled, call, describe, inspect, openJobs, takeResults, worksNow, lookAfter, concise, forPage, capture, admit, computeSnapshot, artifactBytes, masterOf, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
-    paidTool, programs, leases, declaration, takesPart, made, deliveredFile, digestOf:async file=>(await HyperLinkFiles.digest(file)).sha256, jobId:general.jobId };
+    entryFor, paidTool, programs, leases, declaration, takesPart, made, deliveredFile, digestOf:async file=>(await HyperLinkFiles.digest(file)).sha256, jobId:general.jobId };
 })());
 
 // Motion: the library of takes and everything that is planned from it. Proposals only, nothing here is executed.
@@ -134371,12 +134371,17 @@ const MotionDrag = (() => {
   const failure = code => ({ code });
   // The click of the person is the answer where the thread would ask. A thread that may only look stays one that only looks.
   const mayKeep = now => nativeToolGate(resolvePermissionMode(now), 'edit', 'hyperlink_select', {}) !== 'block';
-  // The motion of this request with everything it rests on, read anew. `code` says why not.
-  async function look(id, asked) {
+  async function standing(id) {
     const now = await HyperLinkPage.standing(id, { action: 'drag' }, true, false);
     if (!now) return { code: 'session.not_found' };
     if (!enabledToolboxComponents(now.config).some(c => c.id === component)) return failure('rlink.drag_none');
     if (!now.stamp) return failure('rlink.disabled');
+    return now;
+  }
+  // Only a new edit needs the source to still be there.
+  async function look(id, asked) {
+    const now = await standing(id);
+    if (now.code) return now;
     const found = await RuyiHyperLink.masterOf(asked, now.ctx, now.config);
     if (!found) return failure('rlink.stale');
     if (found.limited) return failure('rlink.limited');
@@ -134392,12 +134397,13 @@ const MotionDrag = (() => {
   async function open(id, body) {
     const now = await look(id, body);
     if (now.code) return now;
+    if (WorkDataMaintenanceHooks.accepting?.() === false) return failure('rlink.drag_gone');
     let visit = [...visits.values()].find(v => v.thread === id && v.sha256 === body.sha256 && v.ref === body.ref && v.engine === now.engine && !v.helper.over);
     if (!visit) {
       for (const old of [...visits.values()].filter(v => !v.keeping).sort((a, b) => a.used - b.used)) if (visits.size >= mostHelpers) leave(old);
       if (visits.size >= mostHelpers) {
-        await new Promise(resolve => waitingForSlot.push(resolve));
-        return open(id, body);
+        const ended = await new Promise(resolve => waitingForSlot.push(resolve));
+        return ended ? failure('rlink.drag_gone') : open(id, body);
       }
       let child; try { child = host.start({ command: now.entry.command, cwd: now.entry.cwd }); } catch { return failure('rlink.drag_failed'); }
       visit = { drag: crypto.randomBytes(16).toString('hex'), thread: id, ref: body.ref, sha256: body.sha256, engine: now.engine, helper: helperOf(child), looked: Date.now(), users: 0, keeping: 0 };
@@ -134439,7 +134445,7 @@ const MotionDrag = (() => {
   }
   const uncertain = (pending = false) => ({ ok: true, state: pending ? 'pending' : 'unknown' });
   // Record the expected job before sending it. A lost answer can only lead to a status request.
-  async function finished(client, ctx, name, args, step, store, record) {
+  async function finished(client, ctx, step, store, record, name, args) {
     const status = () => RuyiHyperLink.call(client, { serverId: server, toolName: 'kimodo_status' }, { id: step.id, rlinkWait: 300 }, ctx);
     let said;
     if (step.id) said = await status();
@@ -134463,14 +134469,57 @@ const MotionDrag = (() => {
     }
     return uncertain(!!said?.pending);
   }
-  async function make(visit, now, drags, key, inquiry, stamp) {
-    const file = path.join(await HyperLinkReceipts.project(now.ctx), 'drag-' + HyperLinkReceipts.short(visit.thread + ' ' + key) + '.json');
+  const stampOf = ({ ref, sha256 }, engine, drags) => HyperLinkReceipts.short(JSON.stringify([ref, sha256, engine, drags]));
+  const failedStep = i => failure(i ? 'rlink.drag_half' : 'rlink.drag_unkept');
+  const version = (last, record) => ({ ok: true, ref: last.ref, run: last.run, sha256: last.sha256, steps: record.steps, ...(record.ordinary ? { ordinary: true } : {}) });
+  async function recovery(now, name, stamp) {
+    const file = path.join(await HyperLinkReceipts.project(now.ctx), 'drag-' + HyperLinkReceipts.short(name) + '.json');
     const store = DurableJsonStore.create({ id: 'motion-drag', file, schemaVersion: 1, strictRead: true, cache: false,
-      defaultValue: { schema: 1, stamp, jobs: [] }, validate: r => idPattern.test(r.stamp) && Array.isArray(r.jobs) && r.jobs.length <= 2 &&
+      defaultValue: { schema: 1, stamp: stamp || HyperLinkReceipts.short(name), jobs: [] }, validate: r => idPattern.test(r.stamp) && Array.isArray(r.jobs) && r.jobs.length <= 2 &&
+        (r.engine === undefined || idPattern.test(r.engine)) && (r.steps === undefined || whole(r.steps, 1, 2)) &&
         r.jobs.every(j => idPattern.test(j?.id) && whole(j.attempt, 0, Number.MAX_SAFE_INTEGER)) });
-    const record = await store.read();
+    return { store, record: await store.read() };
+  }
+  // A status request never opens a helper or submits a missing step. The last job can outlive both the visit and the source.
+  async function inquire(id, body) {
+    const name = id + ' ' + body.key, active = versions.get(name), visit = visits.get(body.drag);
+    const drags = body.drags === undefined ? null : listOf(body.drags);
+    if (!idPattern.test(body.key) || body.drags !== undefined && !drags?.length) return failure('rlink.drag_list');
+    if (visit && visit.thread !== id) return failure('rlink.drag_gone');
+    const now = await standing(id);
+    if (now.code) return now;
+    if (!mayKeep(now)) return failure('rlink.drag_look');
+    const entry = RuyiHyperLink.entryFor(RuyiHyperLinkModules.builtin('motion'), now.config, now.ctx);
+    if (!entry || !mcpToolAllowed(entry, 'kimodo_status')) return failure('rlink.limited');
+    const engine = mcpEntryFingerprint(entry), identity = HyperLinkReceipts.short(engine);
+    if (visit && visit.engine !== engine) return failure('rlink.stale');
+    const stamp = drags && stampOf(visit || body, engine, drags);
+    const join = saving => saving.engine !== identity ? failure('rlink.stale') :
+      stamp && stamp !== saving.stamp ? failure('rlink.drag_list') : saving.work;
+    if (active) return join(active);
+    const result = await runKeyedChain(lines, name, async () => {
+      const { store, record } = await recovery(now, name, stamp);
+      if (!record.jobs.length) return { ok: true, none: true };
+      if (record.engine && record.engine !== identity) return failure('rlink.stale');
+      if (stamp && record.stamp !== stamp) return failure('rlink.drag_list');
+      if (!stamp && !record.engine) return uncertain();
+      // Older records only have the list digest and the jobs already sent.
+      record.steps ??= drags.some(d => d.part === 'hips') && drags.some(d => d.part !== 'hips') ? 2 : record.jobs.length;
+      const i = record.jobs.length - 1, step = record.jobs[i];
+      if (step.failed) return failedStep(i);
+      const client = await getBridgedClient(server, now.config);
+      if (!client) return failure('rlink.drag_failed');
+      const last = await finished(client, callerOf(now), step, store, record);
+      if (!last.path) return last.over ? failedStep(i) : last;
+      return record.jobs.length < record.steps ? failedStep(1) : version(last, record);
+    });
+    // A Keep may have reserved this key during the disk read. Join outside the chain it needs.
+    const saving = versions.get(name);
+    return result.none && saving ? join(saving) : result;
+  }
+  async function make(visit, now, drags, key, stamp) {
+    const { store, record } = await recovery(now, visit.thread + ' ' + key, stamp);
     if (record.stamp !== stamp) return failure('rlink.drag_list');
-    if (inquiry && !record.jobs.length) return { ok: true, none: true };
     const plan = await ask(visit, 'plan', drags);
     if (plan.code) return plan;
     const steps = [['motion_keyframe', plan.keyframe], ['motion_compose', plan.compose]].filter(([, args]) => args);
@@ -134481,48 +134530,43 @@ const MotionDrag = (() => {
     // The formats that lie beside the source are made again, with the same setting for Unreal, so the new version can go where the old one could.
     const has = type => now.row.artifacts.some(a => a.type === type), unreal = has('unreal.bundle'), root = unreal && ['travel', 'inPlace', 'pelvis'].includes(plan.rootMotion) && plan.rootMotion;
     const formats = { unreal, blender: has('blender'), ...(has('glb') ? { glb: true } : {}), ...(root ? { rootMotion: root } : {}) };
+    Object.assign(record, { engine: HyperLinkReceipts.short(now.engine), steps: steps.length, ordinary: unreal && !root });
     let from = now.a, last = null;
     for (const [i, [name, args]] of steps.entries()) {
       const source = { source: from.path }, input = name === 'motion_compose' ? { clips: [source], targets: args.targets } : { base: { ...source, blendFrames: args.base.blendFrames }, poses: args.poses };
-      const previous = record.jobs[i], failed = () => failure(i ? 'rlink.drag_half' : 'rlink.drag_unkept');
-      if (inquiry && (!previous || previous.failed)) return failed();
+      const previous = record.jobs[i];
       const step = previous && !previous.failed ? previous : (record.jobs[i] = { attempt: previous ? previous.attempt + 1 : 0 });
       const job = JSON.stringify(['drag', key, i, from.sha256, ...(step.attempt ? [step.attempt] : [])]);
       // The workbench consumes rlinkWork before dispatch. Even a receipt without source hashes belongs in the version history.
       const submission = { ...input, ...formats, rlinkWork: { from: from.ref }, expectedSources: { [from.path]: from.sha256 }, idempotencyKey: HyperLinkReceipts.short(job) };
-      last = await finished(client, callerOf(now), name, submission, step, store, record);
-      if (!last.path) return last.over ? failed() : last;
+      last = await finished(client, callerOf(now), step, store, record, name, submission);
+      if (!last.path) return last.over ? failedStep(i) : last;
       from = last;
     }
-    return { ok: true, ref: last.ref, run: last.run, sha256: last.sha256, steps: steps.length, ...(unreal && !root ? { ordinary: true } : {}) };
+    return version(last, record);
   }
   async function keep(visit, body, drags) {
     if (!drags?.length || !idPattern.test(body.key)) return failure('rlink.drag_list');
     // Pressed twice it is one version. Another window with a list of its own waits for its turn.
     const name = visit.thread + ' ' + body.key, before = versions.get(name);
-    const stamp = HyperLinkReceipts.short(JSON.stringify([visit.ref, visit.sha256, visit.engine, drags]));
+    const stamp = stampOf(visit, visit.engine, drags);
     if (before && before.stamp !== stamp) return failure('rlink.drag_list');
-    if (before && !before.retry) return await before.work;
-    const mine = { stamp };
+    if (before) return await before.work;
+    const mine = { stamp, engine: HyperLinkReceipts.short(visit.engine) };
     visit.keeping++;
     mine.work = runKeyedChain(lines, visit.drag, async () => {
       const now = await look(visit.thread, visit);
       if (now.code) return now;
       if (!now.mayKeep) return failure('rlink.drag_look');
       if (visit.engine !== now.engine) return failure('rlink.stale');
-      return make(visit, now, drags, body.key, body.action === 'kept', stamp);
-    }).catch(() => uncertain()).then(said => {
-      mine.retry = !!(said.code || said.state || said.none);
-      if (said.state) mine.query = { drag: visit.drag, drags };
-      return said;
-    });
+      return runKeyedChain(lines, name, () => make(visit, now, drags, body.key, stamp));
+    }).catch(() => uncertain());
     versions.set(name, mine);
-    if (versions.size > 100) for (const [k, v] of versions) if (v.done) { versions.delete(k); break; }
     try { return await mine.work; }
     finally {
-      mine.done = true;
+      versions.delete(name);
       visit.keeping--;
-      if (visit.users < 1 && !visit.keeping) leave(visit);
+      if ((visit.users < 1 || visit.ending) && !visit.keeping) leave(visit);
       else {
         touch(visit);
         if (!visit.keeping) waitingForSlot.shift()?.();
@@ -134532,14 +134576,7 @@ const MotionDrag = (() => {
 
   async function answer(id, body) {
     if (body.action === 'open') return await open(id, body);
-    // Whoever left while a version was being made, and comes back: is it still being made, is it there, did it fail? This makes nothing.
-    if (body.action === 'kept') {
-      const old = versions.get(id + ' ' + body.key);
-      if (!body.drags) {
-        if (!old?.query) return await old?.work || { ok: true, none: true };
-        body = { ...old.query, ...body, drags: old.query.drags };
-      }
-    }
+    if (body.action === 'kept') return inquire(id, body).catch(() => uncertain());
     const visit = idPattern.test(body.drag) && visits.get(body.drag);
     if (!visit || visit.thread !== id) return failure('rlink.drag_gone');
     // Another window may still use the same helper.
@@ -134547,16 +134584,30 @@ const MotionDrag = (() => {
     touch(visit);
     const drags = listOf(body.drags);
     if (!drags) return failure('rlink.drag_list');
-    return ['keep', 'kept'].includes(body.action) ? await keep(visit, body, drags) : await ask(visit, body.action, drags);
+    return body.action === 'keep' ? await keep(visit, body, drags) : await ask(visit, body.action, drags);
   }
-  return Object.freeze({ actions: new Set(['open', 'move', 'check', 'keep', 'kept', 'close']), answer, setHost: given => { Object.assign(host, given); }, endAll: () => { for (const visit of [...visits.values()]) leave(visit); } });
+  function endAll() {
+    for (const resolve of waitingForSlot.splice(0)) resolve(true);
+    for (const visit of visits.values()) {
+      if (visit.keeping) visit.ending = true;
+      else leave(visit);
+    }
+  }
+  WorkDataMaintenanceHooks.endMotionDrags = endAll;
+  return Object.freeze({ actions: new Set(['open', 'move', 'check', 'keep', 'kept', 'close']), answer, setHost: given => { Object.assign(host, given); }, endAll });
 })();
 
+// Until a body arrives we cannot know which key it reserves.
+let motionDragReading = 0;
 RuyiHyperLink.drag = async function handleMotionDrag(req, res) {
-  const body = await readJsonBody(req), id = typeof body.sessionId === 'string' && safeSessionId(body.sessionId);
+  let body;
+  motionDragReading++;
+  try { body = await readJsonBody(req); } finally { motionDragReading--; }
+  const id = typeof body.sessionId === 'string' && safeSessionId(body.sessionId);
   if (!id) return send(res, apiSessionIdInvalid());
   if (!MotionDrag.actions.has(body.action)) return send(res, apiFailure('rlink.action', {}, 'Unsupported project operation.'));
   let said; try { said = await MotionDrag.answer(id, body); } catch { said = { code: 'rlink.unavailable' }; }
+  if (said.none && motionDragReading) said = { ok: true, state: 'pending' };
   if (said.code === 'session.not_found') return send(res, apiSessionNotFound());
   if (said.code) return send(res, apiFailure(said.code, {}, 'The motion cannot be dragged: ' + said.code + '.', ['rlink.limited', 'rlink.drag_look', 'rlink.disabled'].includes(said.code) ? 403 : 409));
   return send(res, json(said, 200, { 'cache-control': 'no-store' }));
@@ -137044,6 +137095,7 @@ const workDataMaintenance = WorkDataMaintenance.create({
     } };
   },
   pause() {
+    WorkDataMaintenanceHooks.endMotionDrags?.();
     const saved = { schedulerTimer: !!schedulerRuntime.timer, stewardTimer: !!stewardRuntime.timer,
       fulltext: SessionFullTextHooks.maintenancePause ? SessionFullTextHooks.maintenancePause() : null,
       projectionVerify: !!pretenderIndexRuntime.verifyTimer, projectionPersist: !!pretenderIndexRuntime.persistTimer };
@@ -137125,6 +137177,7 @@ async function workDataCloseInfrastructure(ticket){
   workDataInfrastructurePhase='closing';
   try{
     PrivacyLocalDriveProbe.stopSync();
+    WorkDataMaintenanceHooks.endMotionDrags?.();
     await ToolboxHooks.stopAll();
     killAllMcpClients();killAllShellSessions();
     while(workDataChildClosures.size)await Promise.all([...workDataChildClosures.values()].map(row=>row.done));

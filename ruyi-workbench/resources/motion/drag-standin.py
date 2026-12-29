@@ -147,6 +147,9 @@ class Clip:
         r, p, meta = compose.load_clip(dict(source=name))
         if r.shape[1] == 34:
             raise Refused("robot")
+        # Unlike the ordinary viewer, dragging needs every frame (motion-stage-data.js).
+        if len(p) > 9600:
+            raise Refused("long")
         self.native = r
         self.name, self.r, self.p, self.n = name, compose.promote(r), p, len(p)
         self.sk = compose.skeleton(77)

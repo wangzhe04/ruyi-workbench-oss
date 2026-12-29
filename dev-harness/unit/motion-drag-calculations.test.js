@@ -22,6 +22,21 @@ ${code}
   assert.equal(result.status, 0, result.error?.message);
 }
 
+test('opening checks the original frame count before promoting the skeleton', { skip }, () => {
+  clip(`
+import hashlib
+class Refused(Exception): pass
+class Promoted(Exception): pass
+def promote(r): raise Promoted()
+source = lambda *_: SimpleNamespace(read_bytes=lambda: b"clip")
+compose = SimpleNamespace(load_clip=lambda _: (np.empty((n,77)), range(n), {}), promote=promote)
+for n in (9600, 9601):
+    try: Clip("clip", hashlib.sha256(b"clip").hexdigest())
+    except Promoted: assert n == 9600, "oversized clip reached promotion"
+    except Refused as error: assert n == 9601 and str(error) == "long"
+`);
+});
+
 for (const mode of ['2.3.2', 'old rules', 'palm']) test('wrist drags through solve and plan with ' + mode, { skip }, () => {
   clip(`
 import json

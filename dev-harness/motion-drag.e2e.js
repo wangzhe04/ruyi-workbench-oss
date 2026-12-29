@@ -19,7 +19,7 @@ const base={privacyModeV1:'off',toolbox:{autoDiscover:true},desktopMcp:{enabled:
 const write=extra=>fs.writeFileSync(path.join(home,'config.json'),JSON.stringify({...base,...extra}));
 write();
 const app=loadServerInternals(['handleApi','RUNTIME','createSession','loadSession','saveSession','readConfig','RuyiHyperLink','HyperLinkThreads','MotionDrag',
-  'resolveExternalMcpServers','mcpEntryFingerprint','mcpClientFingerprints','mcpClients','flushWorkbenchLogs']);
+  'resolveExternalMcpServers','mcpEntryFingerprint','mcpClientFingerprints','mcpClients','flushWorkbenchLogs','WorkDataMaintenanceHooks']);
 const server=http.createServer((req,res)=>app.handleApi(req,res,req.url).catch(()=>{res.writeHead(500);res.end();}));
 
 // One finished motion of the engine, with what the case needs different.
@@ -170,6 +170,8 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     fs.appendFileSync(path.join(engine,'studio',one.master),'!');
     calls.length=0;
     ok((await say('check',{drags})).error?.code==='rlink.stale','D23b the final check rejects a replaced source');
+    const recovered=await post({sessionId,action:'kept',...take,drags,key:key(1)});
+    ok(recovered.ref===kept.ref && recovered.steps===2 && !calls.length,'D23c the saved result survives a replaced source without another submission');
     ok((await say('keep',{drags,key:key(7)})).error?.code==='rlink.stale' && !calls.length,'D24 a file that changed meanwhile is not worked on');
     fs.writeFileSync(path.join(engine,'studio',one.master),'npz '+one.id);
 
@@ -214,8 +216,9 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     const count=helpers.length, others=[];
     for (const n of [1,2,3]) others.push(await open(await make(mine,motion(hash('more'+n).slice(0,32)))));
     ok(others.every(o=>o.ok) && helpers.slice(count).filter(h=>!h.ended).length===2 && helpers[count].ended,'D30 at most two helpers live, the one that waited longest leaves');
-    app.MotionDrag.endAll();
-    ok(helpers.every(h=>h.ended),'D31 none is left at the end');
+    const lease=app.WorkDataMaintenanceHooks.begin();
+    try { ok(helpers.every(h=>h.ended),'D31 maintenance ends idle helpers at once'); }
+    finally { lease.resume(); }
   } catch (e) { suite.fail(e.stack || e.message); }
   finally {
     app.MotionDrag.endAll();

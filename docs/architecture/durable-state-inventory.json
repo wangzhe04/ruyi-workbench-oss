@@ -967,7 +967,7 @@
       "pattern": "<data>/hyperlink/<project>/drag-<32hex>.json",
       "owner": "13cb-motion-drag.js",
       "anchor": "'drag-'",
-      "schema": "schema 1: input digest, job ids, attempts, completed references and digests",
+      "schema": "schema 1: input and engine digests, step count, Unreal fallback flag, job ids, attempts, completed references and digests",
       "writePrimitive": "DurableJsonStore strictRead and runKeyedChain before submission",
       "corruption": "unreadable state blocks submission",
       "capacity": "two jobs per operation",

@@ -44195,7 +44195,8 @@
       "layer": "unclassified",
       "provides": [
         "MotionDrag",
-        "handleMotionDrag"
+        "handleMotionDrag",
+        "motionDragReading"
       ],
       "requires": [
         {
