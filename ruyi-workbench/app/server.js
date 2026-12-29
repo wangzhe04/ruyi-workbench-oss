@@ -27,7 +27,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.5.0';
+const VERSION = '4.0.0-preview.1';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -134398,7 +134398,7 @@ const MotionDrag = (() => {
     const now = await look(id, body);
     if (now.code) return now;
     if (WorkDataMaintenanceHooks.accepting?.() === false) return failure('rlink.drag_gone');
-    let visit = [...visits.values()].find(v => v.thread === id && v.sha256 === body.sha256 && v.ref === body.ref && v.engine === now.engine && !v.helper.over);
+    let visit = [...visits.values()].find(v => v.thread === id && v.sha256 === body.sha256 && v.ref === body.ref && v.engine === now.engine && !v.ending && !v.helper.over);
     if (!visit) {
       for (const old of [...visits.values()].filter(v => !v.keeping).sort((a, b) => a.used - b.used)) if (visits.size >= mostHelpers) leave(old);
       if (visits.size >= mostHelpers) {
@@ -134504,7 +134504,7 @@ const MotionDrag = (() => {
       if (stamp && record.stamp !== stamp) return failure('rlink.drag_list');
       if (!stamp && !record.engine) return uncertain();
       // Older records only have the list digest and the jobs already sent.
-      record.steps ??= drags.some(d => d.part === 'hips') && drags.some(d => d.part !== 'hips') ? 2 : record.jobs.length;
+      record.steps ??= drags?.some(d => d.part === 'hips') && drags.some(d => d.part !== 'hips') ? 2 : record.jobs.length;
       const i = record.jobs.length - 1, step = record.jobs[i];
       if (step.failed) return failedStep(i);
       const client = await getBridgedClient(server, now.config);
