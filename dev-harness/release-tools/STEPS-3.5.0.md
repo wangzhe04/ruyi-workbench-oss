@@ -7,14 +7,14 @@
 
 1. **搜索这回真的动过三处**：`13ap-session-fulltext-index.js`、`13as-session-fulltext-consumers.js`、页面的 `session-search-state.js`。所以不能再说「逐个文件相同」，要靠「700 题每题结果都一样」。2026-12-28 用 3.5 的试打包答过一遍：**700 题，0 题不同，9,581 段**。冻结后还要在正式包上再答一遍（第 5 步）。
 2. `same-search350.cjs` 只列出哪些文件变了，不会拦人；拦人的是第 5 步的比较。
-3. 发布分支现在叫 `claude/w35-release`，推它不会触发 GitHub 的全量。要跑全量时另推一个 `release/3.5.0`。
+3. 发布分支现在叫 `claude/w35-release`，推它不会触发 GitHub 的全量。发布前想先看 GitHub 会不会红：从它开一个试验分支，把分支名加进 `e2e.yml` 的 `push.branches` 再推，用完删掉（12-29 就是这样提前抓到三处）。
 4. `repeat` 仍从 6a4d649e7 的检出里跑（`C:/ry/sg340/measure`），理由同 3.4.0。
 5. 第二轮验收的旧版是公开的 3.4.0 slim（`C:/ry/publish340`），脚本自己核对校验和。
 6. 电脑忙时不开始，同 3.4.0。
 
 ## 0. 冻结之前要有的
 
-- [x]（2026-12-29，`48f52bc6c`；再动就重来）`claude/w35-collect` 的最后改动已合进 `claude/w35-release`（合并后跑 `release-tools/regen.sh C:/ry/w35 "…"`）。
+- [x]（2026-12-29，`f2b32e992`；再动就重来）`claude/w35-collect` 的最后改动已合进 `claude/w35-release`（合并后跑 `release-tools/regen.sh C:/ry/w35 "…"`）。
 - [x] 单元、静态、整套流程都绿（各在哪个提交上，见 177 号文第三节）。
 - [x] `notes/v3.5.0.checks.md`、`_EN` 看过；`pr-3.5.0.md` 写好（里面有 `@@P@@`、`@@REG@@`、`@@QA@@` 三处）。
 - [ ] 只有人能试的（见最后一节）：试过就改说明，没试就照现在写的。
