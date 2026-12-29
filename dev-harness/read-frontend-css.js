@@ -190,7 +190,7 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 上一条合并写了重钉说明但常量仍是前值 516e4f73…：各层即合并结果，无新 CSS 改动，按当前工作区载荷重算重钉为 4f7a36b7…。
 // 合并 claude/w35-collect 入 claude/w35-office（两边的前值 652c1276… 与 4f7a36b7…）：两边的 CSS 改动都保留，css/views/workspace.css 里 Office 预览与卡片摘录、文件对比两段都在。合并后的载荷没有重算：下面仍是合并前 HEAD 的值，须按工作区重算 sha256(readLayerPayload()) 后再替换，并照流程做 D51／F3／next-look 的反向验证。
 // Motion dragging adds .md-* to views/hyperlink.css. Restoring the 3.5 sheet reproduces d24e2f1e...
-const LEGACY_STYLES_SHA256 = '7a3c5e90438dcbbecd4bdd6b3cfd86807bf0b586ad3c31b6933c5bce8d576aa4';
+const LEGACY_STYLES_SHA256 = 'b2bdfb8d5a88a4861fbf607c49fadcfa8c1daa237688f9078ba4d98e98566025';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

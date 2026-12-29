@@ -541,6 +541,7 @@ const STARTS = {
   '13be-media-image-host.js': { executable: 'the Python of the package' },
   '13bp-data-backup-host.js': { node: 'the Node of the package' },
   '13bz-computer-awake.js': { executable: LOOKED_UP },
+  '13cb-motion-drag.js': { 'programToStart(command': LOOKED_UP + '; the Python of the registered engine' },
   '13c-overlay-routes.js': { "programToStart('powershell.exe'": LOOKED_UP },
   '14-main.js': { "programToStart('powershell.exe'": LOOKED_UP },
   // Started through a name of their own:

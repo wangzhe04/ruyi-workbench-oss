@@ -131,7 +131,7 @@ function fakeEngine(evaluate, character) {
     const still = "[...document.querySelectorAll('.md-handle')].map(n=>{const r=n.getBoundingClientRect();return Math.round(r.x)+','+Math.round(r.y)}).join(' ')", stood = await evaluate(still);
     await pull('[data-part=left-hand]', 40, -20, { held: () => fx.key('Escape', { keyCode: 27 }) });
     ok(await wait(`${still}===${q(stood)}`) && !(await asked('check')).length, 'Escape leaves the stage open and cancels the gesture');
-    await pull('[data-part=left-hand]', 70, -60, { back: true, held: async () => { for (const until = Date.now() + 9000; Date.now() < until && !(await asked('move')).length;) await sleep(20); await sleep(80); } });
+    await pull('[data-part=left-hand]', 70, -60, { back: true, held: async () => { for (const until = Date.now() + 9 * 1000; Date.now() < until && !(await asked('move')).length;) await sleep(20); await sleep(80); } });
     await sleep(300); await evaluate("(()=>{const s=document.querySelector('.ms-slider');s.value=30;s.dispatchEvent(new Event('input',{bubbles:true}))})()"); await sleep(300);   // drawn anew: the handles lie where the figure is
     ok(await wait(`${still}===${q(stood)}`) && await evaluate("document.querySelector('[data-go=keep]').disabled && document.querySelector('[data-go=undo]').disabled && !document.querySelector('.md-status').textContent"), 'a hand that is brought back to its start is no drag, and the figure is not left in the moved pose');
     await evaluate("document.querySelector('[data-part=left-hand]').focus()");
