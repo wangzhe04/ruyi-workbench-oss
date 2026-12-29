@@ -66,7 +66,8 @@
 - 各组件、管理器和安装脚本的测试共 1,059 条过，7 条按条件跳过。
 - 用做好的压缩包在三个新建的假用户里走了一遍，51 项全过，全程断网：先装公开的 0.1.5，再升到 0.1.6，三个组件一起更新，扫描件识字退回 0.2.0 再升上来，停用、修复、卸载，脚本装的语音识别接管后再更新和回退。这一遍的模型是假的，只为核对程序。
 - 在这一遍里，画着线的表格做出了 Excel 草稿，断了一半的录音写明了不完整。
-- 真显卡（RTX 5080 笔记本，16 GB）、真的语音模型，旁边由替身照规矩占显存并计算：8 次计算里语音模型只装一次，一句话单独 0.16 秒，旁边在算时 0.19 秒。没有和真的动作引擎同时跑过。
+- 真显卡（RTX 5080 笔记本，16 GB）、真的语音模型，旁边由替身照规矩占显存并计算：8 次计算里语音模型只装一次，一句话单独 0.16 秒，旁边在算时 0.19 秒。
+- 同一张卡上，真的语音模型和真的动作引擎 2.4 同时用：60 句话的结果字字相同，没有一次失败，三个生成任务都完成，显存最多用到 7.6 GB。当时电脑很忙，一句话的中位数是 0.95 秒（单独时 0.73 秒），最慢 2.7 秒。
 
 # English
 
@@ -119,7 +120,8 @@ Models have not changed and are used as they are. The previous version is kept. 
 - The tests of the components, the manager and the installers: 1,059 passed, 7 skipped because of their conditions.
 - The finished archive in three invented user profiles without a network, all 51 checks passed: install the published 0.1.5, update to 0.1.6, update three components together, take Scan Text back to 0.2.0 and forward again, switch off, repair, remove, and take over a speech service that was installed by script. The models in this run were stand-ins that only check the program.
 - In this run a ruled table became an Excel draft, and a recording that was cut in half was reported as incomplete.
-- A real card (RTX 5080 laptop, 16 GB) and the real speech model, beside a stand-in that follows the rules, holds memory and computes: the speech model was loaded once in 8 jobs. One sentence took 0.16 s alone and 0.19 s beside a job. It was not run beside the real motion engine.
+- A real card (RTX 5080 laptop, 16 GB) and the real speech model, beside a stand-in that follows the rules, holds memory and computes: the speech model was loaded once in 8 jobs. One sentence took 0.16 s alone and 0.19 s beside a job.
+- The real speech model and the real Motion Engine 2.4 on the same card at the same time: 60 sentences came out identical, none failed, all three generation jobs finished, and at most 7.6 GB of graphics memory was used. The computer was busy: the median sentence took 0.95 s (0.73 s alone) and the slowest 2.7 s.
 
 ## Known limits
 
