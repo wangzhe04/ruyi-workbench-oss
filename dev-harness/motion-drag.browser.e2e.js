@@ -7,7 +7,7 @@ const path = require('node:path');
 const { startBrowserFixture } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
 const { viewFile } = require('./lib/motion-stage-fixture');
-const { sampleWork, installPage, sha, id } = require('./lib/hyperlink-page-fixture');
+const { sampleWork, installPage } = require('./lib/hyperlink-page-fixture');
 const suite = createRunner('MOTION DRAG BROWSER');
 const { ok } = suite;
 
@@ -60,7 +60,7 @@ function fakeEngine(evaluate, character) {
 }
 
 (async () => {
-  const work = await sampleWork(), { motionRun } = work, shown = await viewFile({ frames: 60 });
+  const work = await sampleWork(), shown = await viewFile({ frames: 60 });
   let fx;
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-motion-drag-', config: { stewardEnabledV1: false, uiMode: 'pro', locale: 'zh-CN' },
@@ -242,7 +242,9 @@ function fakeEngine(evaluate, character) {
     ok(await evaluate("[...document.querySelectorAll('.md-handle')].every(b=>b.disabled) && document.querySelector('[data-go=keep]').disabled && /存好了/.test(document.querySelector('.md-status').textContent)"), 'what was kept is not changed any more, and looking at a drag of the list takes nothing away');
     await evaluate("[...document.querySelectorAll('.md-status button')].at(-1).click()");
     ok(await wait(`document.querySelectorAll('.hl-entry').length===1 && !!document.querySelector('.hl-look .ms') && !document.querySelector('.md-panel')`), 'the new version opens');
-    ok(await evaluate("!JSON.parse(localStorage.getItem('ruyi.motionDrags')||'{}')[hl.library.find(c=>c.run===" + q(motionRun) + ").sha256]"), 'and the kept list is put away');
+    const { sessionId, ref, sha256 } = (await asked('open')).at(-1);
+    const savedScope = JSON.stringify([sessionId, ref, sha256]);
+    ok(await evaluate(`!JSON.parse(localStorage.getItem('ruyi.motionDrags')||'{}')[${q(savedScope)}]`), 'and the kept list is put away');
 
     // ---- kept, and the person goes on: the version comes into the list by itself -----------------------------------------------------------------------
     const start2 = async () => { await wait("!!document.querySelector('.hl-look .ms') && !!document.querySelector('[data-go=drag]')"); await click('[data-go=drag]'); return await wait("document.querySelectorAll('.md-handle:not([hidden])').length===5"); };
@@ -257,14 +259,25 @@ function fakeEngine(evaluate, character) {
     await click('[data-go=leave]'); await wait("!!document.querySelector('.hl-look .ms')");
     await evaluate('(drag.go(),drag.hold=null)');
     ok(await wait("document.querySelectorAll('.hl-entry').length===4") && await wait("/拖出来的新一版做好了，在列表里/.test(document.querySelector('.hl-folder').parentElement.innerText)"), 'the version joins the list, and a line below says so: ' + (await foot()).replace(/\s+/g, ' '));
-    ok(await evaluate(`document.querySelector('.hl-entry[aria-pressed=true]').innerText===${q(openTake)} && !!document.querySelector('.hl-look .ms')`) && /共 4 份/.test(await evaluate("document.querySelector('.hl-dialog').innerText")) && await evaluate("document.querySelector('.hl-shelves [data-module=motion] .hl-id').textContent==='4'"), 'what was open stays open, and the count is right'); await shot('drag-came');
+    // The fixture has four separate works (no version series).
+    ok(await evaluate(`document.querySelector('.hl-entry[aria-pressed=true]').innerText===${q(openTake)} && !!document.querySelector('.hl-look .ms')`) &&
+      await evaluate("document.querySelector('.hl-search [role=status]').textContent==='共 4 件'") &&
+      await evaluate("document.querySelector('.hl-shelves [data-module=motion] .hl-id').textContent==='4'"), 'what was open stays open, and the count is right');
+    await shot('drag-came');
     await start2();
     ok(await evaluate("!document.querySelector('.md-reach:not([hidden])') && document.querySelector('[data-go=keep]').disabled") && await evaluate("!localStorage.getItem('ruyi.motionDrags')||localStorage.getItem('ruyi.motionDrags')==='{}'"), 'the kept list is not offered again');
     // The window is closed while a version is made, and opened again before it is done.
     await pull('[data-part=left-hand]', -40, -30); await checked();
-    await evaluate("(()=>{drag.hold=new Promise(r=>drag.go=r)})()"); await click('[data-go=keep]'); await sleep(50);
+    const sourceRef = (await asked('open')).at(-1).ref, prior = (await asked('keep')).length;
+    await evaluate("(()=>{drag.hold=new Promise(r=>drag.go=r)})()"); await click('[data-go=keep]');
+    ok(await wait(`drag.asked.filter(a=>a.action==='keep').length===${prior + 1}`), 'the save started before closing');
+    const pendingKey = (await asked('keep')).at(-1).key;
     await evaluate("document.querySelector('.hl-folder').closest('.modal-backdrop,[role=dialog]').querySelector('.modal-head button').click()"); await wait("!document.querySelector('.hl-folder')");
-    await click('#hyperlinkProjectBtn'); await wait("document.querySelectorAll('.hl-entry').length===4"); await start2(); await wait("/正在做新的一版/.test(document.querySelector('.md-status').textContent)");
+    await click('#hyperlinkProjectBtn'); await wait("document.querySelectorAll('.hl-entry').length===4");
+    // Reopening selects the newest take. Drags belong to the source ref even when two takes share the same bytes.
+    await evaluate(`document.querySelectorAll('.hl-entry')[hl.library.findIndex(row=>row.ref===${q(sourceRef)})].click()`);
+    ok(await start2() && (await asked('open')).at(-1).ref === sourceRef &&
+      await wait(`drag.asked.some(a=>a.action==='kept' && a.key===${q(pendingKey)}) && /正在做新的一版/.test(document.querySelector('.md-status').textContent)`), 'the reopened source asks about the pending save');
     await evaluate('(drag.go(),drag.hold=null)');
     ok(await wait("/存好了/.test(document.querySelector('.md-status').textContent)") && await evaluate('drag.kept===3') && await wait("document.querySelectorAll('.hl-entry').length===5"), 'also in a window that was opened since: it says that the version is there, and there is one');
     await click('[data-go=leave]'); await start2();

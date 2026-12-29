@@ -108,6 +108,28 @@ test('M3 identical bytes in another thread or reference start with no edits', as
     assert.equal((await page({ storage: a.storage, ...scope })).checks().length, 0);
 });
 
+test('a pending wrist edit follows its source when the library reopens on another take with identical bytes', async () => {
+  const work = Promise.withResolvers();
+  const answer = r => ['keep', 'kept'].includes(r.action) ? work.promise : null;
+  const first = await page({ answer });
+  await drag(first.find('left-hand'));
+  first.find('keep').fire('click');
+  await tick();
+  const { key, drags } = first.requests.find(r => r.action === 'keep');
+  first.close();
+  const newest = await page({ answer, storage: first.storage, ref: 'newest' });
+  assert.equal(newest.requests.some(r => r.action === 'kept'), false);
+  newest.close();
+  const back = await page({ answer, storage: first.storage });
+  assert.deepEqual(back.checks().at(-1).drags, drags);
+  assert.equal(back.requests.find(r => r.action === 'kept').key, key);
+  work.resolve({ ref: 'result' });
+  await tick();
+  assert.match(back.find('md-status').children[0], /\.kept/);
+  assert.equal(back.requests.some(r => r.action === 'keep'), false);
+  assert.equal((await page({ storage: first.storage })).checks().length, 0);
+});
+
 test('M5 a half-finished save reopens with its original key', async () => {
   const answer = async r => { if (['keep','kept'].includes(r.action)) throw { code: 'rlink.drag_half' }; };
   const p = await page({ answer });

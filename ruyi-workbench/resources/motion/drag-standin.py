@@ -34,6 +34,7 @@ torch.set_num_threads(1)            # these pieces are small: a second thread mo
 import compose
 import motion_keys
 import motion_keys_solve as keys_solver
+import motion_quality
 from motion_edit import fit_targets
 from motion_quality import effector_index, pose_tracks
 from plugin import source
@@ -146,6 +147,7 @@ class Clip:
         r, p, meta = compose.load_clip(dict(source=name))
         if r.shape[1] == 34:
             raise Refused("robot")
+        self.native = r
         self.name, self.r, self.p, self.n = name, compose.promote(r), p, len(p)
         self.sk = compose.skeleton(77)
         self.base = pose_tracks(self.r, self.p, self.sk, FPS, 0.)
@@ -187,8 +189,8 @@ class Clip:
     def keyframe(self, poses):
         return dict(base=dict(source=self.name, blendFrames=1), poses=poses)
 
-    def solve(self, drags):
-        poses, targets = self.asked(drags)
+    def after_hips(self, poses, targets):
+        """The pose that limb IK receives, including any edits made by motion_keyframe."""
         wish = json.dumps(poses)
         if self.lowered is None or self.lowered[0] != wish:
             r, p = self.r, self.p
@@ -201,7 +203,28 @@ class Clip:
         _, r, p, data = self.lowered
         if targets and data is None:
             data = self.lowered[3] = pose_tracks(r, p, self.sk, FPS, 0.)
-        return (fit_targets(data, self.sk, targets)[0] if targets else r), p
+        return r, p, data
+
+    def adapt_targets(self, targets, data, sk):
+        """Drags always name wrists. IK keeps hand orientation, so move its target by the same displacement as the wrist.
+        New compose requests cannot select old rules. target_points applies the engine's rules (palm from rule 6)."""
+        point = getattr(motion_quality, "target_points", None)
+        if point is None:  # 2.3.2 takes wrist positions directly
+            return
+        for target in targets:
+            joint, frame = target["joint"], target["frame"]
+            if joint.endswith("-hand"):
+                wrist = data["posed_joints"][frame, effector_index(sk, joint)]
+                offset = point(data, sk, joint, frame)-wrist
+                target["position"] = (np.asarray(target["position"])+offset).tolist()
+
+    def solve(self, drags):
+        poses, targets = self.asked(drags)
+        r, p, data = self.after_hips(poses, targets)
+        if targets:
+            self.adapt_targets(targets, data, self.sk)
+            r = fit_targets(data, self.sk, targets)[0]
+        return r, p
 
     def windows(self, drags):
         spans = []
@@ -305,6 +328,15 @@ class Clip:
     def plan(self, drags):
         """The arguments of motion_keyframe and of motion_compose, in this order. The second one works on what the first one made."""
         poses, targets = self.asked(drags)
+        if any(t["joint"].endswith("-hand") for t in targets):
+            # Keyframe outputs 77 joints. Without it compose works on the original skeleton, before promotion for display.
+            if not poses and self.native.shape[1] != 77:
+                sk = compose.skeleton(self.native.shape[1])
+                data = pose_tracks(self.native, self.p, sk, FPS, 0.)
+            else:
+                sk = self.sk
+                _, _, data = self.after_hips(poses, targets)
+            self.adapt_targets(targets, data, sk)
         return dict(keyframe=self.keyframe(poses) if poses else None, compose=dict(clips=[dict(source=self.name)], targets=targets) if targets else None,
                     rootMotion=self.root)
 

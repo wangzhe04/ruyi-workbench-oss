@@ -49,6 +49,62 @@ test('a hand gets where it is put, and nothing else moves', { skip }, async () =
   assert.deepEqual([quick.first, quick.end], [f - 12, f + 13]);
   for (let g = quick.first; g < quick.end; g++) assert.ok(apart(places(quick)(g, 42), now(g, 42)) < 1e-6, 'the quick answer is the checked one');
 });
+test('both wrist handles land within 1.5 mm in preview, check and the actual plan, including after a hip key', { skip }, async () => {
+  const f = motion.frames >> 1, plans = [];
+  for (const drags of [[drag('right-hand', f, [0, .1, .08])], [drag('hips', f, [0, -.06, 0]), drag('left-hand', f + 4, [0, .1, 0])]]) {
+    const hand = drags.at(-1);
+    for (const action of ['move', 'check']) {
+      const row = await ask({ do: action, drags });
+      const gap = apart(places(row)(hand.frame, J[hand.part]), hand.position);
+      assert.ok(gap < .0015, `${action} ${hand.part}: ${gap * 1000} mm`);
+      assert.deepEqual(row.short, []);
+    }
+    plans.push([await ask({ do: 'plan', drags }), hand]);
+  }
+  // Replay the wire requests independently of Clip and its preview cache.
+  const code = `import json, os, sys
+os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+sys.path.insert(0, sys.argv[1])
+import torch
+torch.set_num_threads(1)
+import compose, motion_keys
+from motion_quality import effector_index
+from pathlib import Path
+from unittest.mock import patch
+from kimodo.exports import motion_io
+
+# Stop both engine tools at NPZ export. Feed the keyframed arrays into compose as its source.
+class Captured(Exception):
+    pass
+def capture(path, motion):
+    raise Captured({k: v.numpy() for k, v in motion.items()})
+def run(tool, args):
+    try:
+        tool(Path("."), args, lambda *a: None)
+    except Captured as saved:
+        return saved.args[0]
+    raise AssertionError("no motion exported")
+def replay(plan, hand):
+    with patch.object(motion_io, "save_kimodo_npz", capture), patch.object(compose, "save_kimodo_npz", capture):
+        if plan["keyframe"]:
+            base = run(motion_keys.keyframe, plan["keyframe"])
+            with patch.object(compose, "arrays", return_value=base):
+                result = run(compose.compose, plan["compose"])
+        else:
+            result = run(compose.compose, plan["compose"])
+    xyz = result["posed_joints"]
+    joint = effector_index(compose.skeleton(xyz.shape[1]), hand["part"])
+    return xyz[hand["frame"], joint].tolist()
+print(json.dumps([replay(plan, hand) for plan, hand in json.load(sys.stdin)]))`;
+  const result = cp.spawnSync(process.env.RUYI_TEST_MOTION_PYTHON || path.join(engine, 'runtime/python.exe'),
+    ['-I', '-B', '-X', 'utf8', '-c', code, engine], { input: JSON.stringify(plans), encoding: 'utf8', windowsHide: true });
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  const wrists = JSON.parse(result.stdout);
+  for (const [i, [, hand]] of plans.entries()) {
+    const gap = apart(wrists[i], hand.position);
+    assert.ok(gap < .0015, `plan ${hand.part}: ${gap * 1000} mm`);
+  }
+});
 test('the hips come down and the feet stay where they stand', { skip }, async () => {
   const f = motion.frames >> 1, d = drag('hips', f, [0, -.08, .02]), whole = await ask({ do: 'check', drags: [d] }), now = places(whole), old = places(motion.character);
   assert.ok(apart(now(f, 0), d.position) < .0015);
@@ -101,15 +157,19 @@ test('a fault that was there before hides no new one, and what lies beside the m
   const code = `import sys, json, importlib.util, pathlib
 spec = importlib.util.spec_from_file_location("standin", sys.argv[2]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 a, c = m.np.array, object.__new__(m.Clip)
-c.joints, c.old = ["left-knee", "right-hip"], (a([[.2, .0], [.0, .0]]), a([[40., 0.], [0., 0.], [0., 0.]]), a([-.08, .02, .02]))
-now = a([[.1, .0], [.0, .05]]), a([[40., 0.], [0., 12.], [0., 1.5]]), a([-.08, .02, -.03])
+# Heights by frame, then left ankle/toe and right ankle/toe. The low left ankle persists.
+low = m.np.full((3, 4), .02)
+low[0, 0] = low[2, 0] = -.08
+c.joints, c.old = ["left-knee", "right-hip"], (a([[.2, .0], [.0, .0]]), a([[40., 0.], [0., 0.], [0., 0.]]), low)
+now = a([[.1, .0], [.0, .05]]), a([[40., 0.], [0., 12.], [0., 1.5]]), low.copy()
+now[2][2, 3] = -.03
 files = [pathlib.Path(sys.argv[3])/name/"motion.npz" for name in ("nothing", "keyed", "joined")]
 m.OUT.write(json.dumps([c.numbers(c.old), c.numbers(now), c.worse(now), c.worse(c.old), [[m.root_of(f), m.things_of(f)] for f in files]])); m.OUT.flush()`;
   const said = cp.spawnSync(process.env.RUYI_TEST_MOTION_PYTHON || path.join(engine, 'runtime/python.exe'), ['-I', '-B', '-X', 'utf8', '-c', code, engine, HELPER, dir], { encoding: 'utf8', windowsHide: true });
   assert.equal(said.status, 0, said.stderr);
   const [was, is, worse, same, beside] = JSON.parse(said.stdout);
   assert.ok(is.beyondDegrees === was.beyondDegrees && is.slideMetres < was.slideMetres, 'the two numbers alone tell nothing');
-  assert.deepEqual(worse, { turned: [{ joint: 'right-hip', frame: 1, before: 0, after: 12 }], slipped: [{ part: 'right-foot', frame: 2, metres: .05 }], sunk: { frame: 2, metres: .03 } });
+  assert.deepEqual(worse, { turned: [{ joint: 'right-hip', frame: 1, before: 0, after: 12 }], slipped: [{ part: 'right-foot', frame: 2, metres: .05 }], sunk: { frame: 2, part: 'right-foot', metres: .03 } });
   assert.deepEqual(same, { turned: [], slipped: [], sunk: null });
   assert.deepEqual(beside, [[null, []], ['inPlace', [{ name: 'sword', held: [['chest', 0, 27], ['right-hand', 27, 60]] }]], ['pelvis', [{ name: 'cup', held: [['left-hand', 5, 9]] }]]]);
 });
