@@ -188,7 +188,24 @@ function install(scope) {
   }
 }
 
-module.exports = { SCOPE_ENV, SCOPE_PREFIX, SCOPE_FILE, isInsideScope, profileDirsOf, createScope, reapScope, install, withRealHomeEnv, withBrowserDefaults };
+// Does this test open a browser? It does when it, or any own file it requires, starts one with a profile folder. The two files that only
+// look for such processes do not count. Going by the text of the test alone missed twelve that open theirs through a shared part.
+const LOOKS_FOR_BROWSERS = new Set(['browser-cleanup.js', 'browser-profile-scope.js']);
+function opensBrowser(file, seen = new Set()) {
+  const full = path.resolve(file);
+  if (seen.has(full) || LOOKS_FOR_BROWSERS.has(path.basename(full))) return false;
+  seen.add(full);
+  let source; try { source = fs.readFileSync(full, 'utf8'); } catch { return false; }
+  if (source.includes('--user-data-dir=')) return true;
+  for (const [, name] of source.matchAll(/require\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)) {
+    const next = path.resolve(path.dirname(full), name);
+    if (!next.includes(`${path.sep}dev-harness${path.sep}`)) continue;      // the product starts no test browser
+    if (opensBrowser(/\.c?js$/.test(next) ? next : `${next}.js`, seen)) return true;
+  }
+  return false;
+}
+
+module.exports = { SCOPE_ENV, SCOPE_PREFIX, SCOPE_FILE, isInsideScope, profileDirsOf, createScope, reapScope, opensBrowser, install, withRealHomeEnv, withBrowserDefaults };
 
 // 以 `--require` 装进夹具时：带着 run-all 注入的根才生效；直跑（没有这个变量）什么都不做。
 // run-all 自己 require 本文件只为拿常量与 createScope/reapScope —— 它自己的环境里没有这个变量，不会装。

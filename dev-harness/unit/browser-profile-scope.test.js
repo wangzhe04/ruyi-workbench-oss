@@ -149,6 +149,19 @@ describe('测试浏览器 profile 范围（107-F9b）', () => {
     assert.ok(/\['--require', FIXTURE_GUARD, \.\.\.scopeArgs, full\]/.test(src), '开浏览器的件以 --require 装上 browser-profile-scope');
   });
 
+  it('G run-all 顺着 require 认出要开浏览器的件：名字带 .browser 的一件不漏，只认识收尸工具的不算', () => {
+    const harness = path.join(repo, 'dev-harness'), named = fs.readdirSync(harness).filter(n => n.endsWith('.browser.e2e.js'));
+    assert.ok(named.length > 100, `扫得到浏览器件（实得 ${named.length}）`);
+    assert.deepEqual(named.filter(n => !scopeLib.opensBrowser(path.join(harness, n))), []);
+    assert.equal(scopeLib.opensBrowser(path.join(harness, 'lib', 'browser-cleanup.js')), false);
+    assert.equal(scopeLib.opensBrowser(path.join(harness, 'route-inventory.static.e2e.js')), false, '纯静态件不装');
+    // 两层以外也认得出，互相 require 不会转圈。
+    const dir = path.join(work, 'dev-harness'); fs.mkdirSync(dir, { recursive: true });
+    const put = (name, text) => { fs.writeFileSync(path.join(dir, name), text); return path.join(dir, name); };
+    put('opens.js', "spawn(exe, ['--user-data-dir=' + dir]); require('./middle');"); put('middle.js', "require('./opens.js');"); put('plain.js', "require('./plain');");
+    assert.deepEqual([put('far.js', "require('./middle')"), put('none.js', "require('./plain')")].map(f => scopeLib.opensBrowser(f)), [true, false]);
+  });
+
   it('J 每个浏览器用例在 finally 按自己的临时 profile 清理，包括独立向导窗口', () => {
     const harness=path.join(repo,'dev-harness');
     const read=name=>fs.readFileSync(path.join(harness,name),'utf8').replace(/\r/g,'');

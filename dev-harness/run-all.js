@@ -303,7 +303,7 @@ const isFast = f => /\.static\.e2e\.js$/.test(f);
 const { portAuditFromDir } = require('./lib/port-audit');
 const { stopRuyiTestBrowsers, countRuyiTestBrowsers } = require('./lib/browser-cleanup');
 // 107-F9b:每件开浏览器的测试一个自己的临时根,收尸只收这个根(头注在 lib/browser-profile-scope.js)。
-const { SCOPE_ENV: BROWSER_SCOPE_ENV, SCOPE_FILE: BROWSER_SCOPE_FILE, createScope: createBrowserScope, reapScope: reapBrowserScope } = require('./lib/browser-profile-scope');
+const { SCOPE_ENV: BROWSER_SCOPE_ENV, SCOPE_FILE: BROWSER_SCOPE_FILE, createScope: createBrowserScope, reapScope: reapBrowserScope, opensBrowser } = require('./lib/browser-profile-scope');
 // 27 号文 §11.21.7 债④:夹具 HOME 守卫。夹具拿到的家目录是【临时家】,真机家另走 RUYI_REAL_HOME;
 // 守卫以 --require 装进【每件夹具】,拦住「带了 RUYI_HOME 却没隔离家目录」的子进程(见 lib/fixture-home.js)。
 const { GUARD_FILE: FIXTURE_GUARD, fixtureChildEnv, REAL_HOME, REAL_HOME_SOURCE } = require('./lib/fixture-home');
@@ -323,9 +323,8 @@ function runOne(file) {
   return new Promise(resolve => {
     const t0 = Date.now();
     const full = path.join(HARNESS, file);
-    // 128d:用公共夹具 lib/browser-fixture 的件,`--user-data-dir=` 写在 lib 里、不在件的源码里 —— 按 require 认。
-    const fileSrc = fs.readFileSync(full, 'utf8');
-    const ownsBrowserProfile = fileSrc.includes('--user-data-dir=') || /require\(['"]\.\/lib\/browser-fixture['"]\)/.test(fileSrc);
+    // `--user-data-dir=` 多半写在 lib 里、不在件的源码里(browser-fixture,或再包一层的 next-look-page 等)—— 顺着 require 认。
+    const ownsBrowserProfile = opensBrowser(full);
     const { env: childEnv, home: childHome } = fixtureChildEnv({ perTest: true });
     // 107-F9b:开浏览器的件拿一个【属于这一件】的临时根,经环境变量交给夹具、再以 --require 装上
     // browser-profile-scope(它把夹具进程的 os.tmpdir() 指到这个根,并拦下根外的 --user-data-dir)。
