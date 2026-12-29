@@ -1,0 +1,1052 @@
+[
+ {
+  "key": "composer.agentTeam.activeTitle",
+  "do": "short",
+  "zh": "已开启：下一条消息强制调用代理编排，发完自动关闭",
+  "en": "On for next message: forces agent orchestration, then turns off"
+ },
+ {
+  "key": "composer.agentTeam.title",
+  "do": "short",
+  "zh": "下一条消息启用代理团队，优先使用已配置的代理模型",
+  "en": "Use an agent team and configured agent model for the next message"
+ },
+ {
+  "key": "settings.advanced.maxToolIterations.hint",
+  "do": "short",
+  "zh": "1–200 轮，默认 100，有进展时自动续加无总上限",
+  "en": "1–200 turns, default 100. Extended automatically while making progress, with no overall cap"
+ },
+ {
+  "key": "settings.advanced.subagentConcurrency.hint",
+  "do": "label",
+  "zh": "1–64，默认 16",
+  "en": "1–64, default 16"
+ },
+ {
+  "key": "settings.advanced.subagentPerTurn.hint",
+  "do": "short",
+  "zh": "0–256，默认 64，设 0 关闭回合内派遣",
+  "en": "0–256, default 64. Set 0 to disable in-turn delegation."
+ },
+ {
+  "key": "settings.advanced.agentAutoWake.hint",
+  "do": "short",
+  "zh": "后台任务跑完自动起新回合，关掉则等下次发消息再交结果",
+  "en": "Starts a new turn when background work finishes. If off, results arrive with your next message"
+ },
+ {
+  "key": "settings.advanced.toolLoadingMode.hint",
+  "do": "short",
+  "zh": "按任务只装相关工具，不够时模型可自行搜索补装",
+  "en": "Loads only relevant tools first; the model can search and load more as needed."
+ },
+ {
+  "key": "settings.advanced.summarySingleShotMax.hint",
+  "do": "short",
+  "zh": "仅在「摘要单发优先」开启时生效，64K 慢模型易超时",
+  "en": "Requires \"Summary single-shot preference\". 64K may time out on slow models."
+ },
+ {
+  "key": "settings.advanced.workflowMaxNodes.hint",
+  "do": "short",
+  "zh": "1–256，默认 128，含任务池追加并计入每回合上限",
+  "en": "1–256, default 128. Includes task-pool additions and counts toward per-turn cap."
+ },
+ {
+  "key": "settings.advanced.agentNodeWrapUp.hint",
+  "do": "short",
+  "zh": "0 为不按时长催停。设正数后到时要求收尾，约两倍时长中止。空闲超时和预算始终有效。",
+  "en": "0 sets no time limit. With a positive value the node is asked to wrap up at that time and stopped at about twice the value. Idle timeout and budget always apply."
+ },
+ {
+  "key": "settings.agentRoles.hint",
+  "do": "short",
+  "zh": "通用于各引擎，自动识别 .claude/agents",
+  "en": "Shared across engines; project .claude/agents are loaded automatically."
+ },
+ {
+  "key": "settings.anthropicEndpoint.hint",
+  "do": "short",
+  "zh": "自动注入 Claude CLI 进程，顶栏可随时换模型",
+  "en": "Injected into the Claude CLI process automatically; switch models from the top bar."
+ },
+ {
+  "key": "settings.asr.hintUnset",
+  "do": "delete"
+ },
+ {
+  "key": "composer.voice.setupHint",
+  "do": "label",
+  "zh": "点击配置语音识别模型",
+  "en": "Click to set up a speech recognition model"
+ },
+ {
+  "key": "settings.asr.none",
+  "do": "short",
+  "zh": "暂无语音模型，可填 qwen3-asr-flash 或 whisper-1",
+  "en": "No speech model yet. Try qwen3-asr-flash or whisper-1."
+ },
+ {
+  "key": "settings.asr.addRealtime",
+  "do": "short",
+  "zh": "不支持带 realtime 的型号，可填 qwen3-asr-flash",
+  "en": "\"realtime\" streaming models are unsupported here. Try qwen3-asr-flash."
+ },
+ {
+  "key": "settings.asr.roleHint",
+  "do": "short",
+  "zh": "用于附件转写、语音工具与「句尾改错」，无流式时也管麦克风",
+  "en": "Used for attachment transcription, voice tools and sentence correction, and for the microphone when no streaming model is set"
+ },
+ {
+  "key": "settings.asrStream.hintUnset",
+  "do": "short",
+  "zh": "选中后边说边出字，装好 asr-stream 会自动列出",
+  "en": "Shows text as you speak. The asr-stream add-on appears here once installed."
+ },
+ {
+  "key": "settings.asrStream.none",
+  "do": "short",
+  "zh": "装好 ruyi-toolbox 的 asr-stream 后自动启用，本地 CPU 即可",
+  "en": "Install asr-stream from ruyi-toolbox to enable automatically on local CPU."
+ },
+ {
+  "key": "settings.asrFix.hint.both",
+  "do": "keep",
+  "zh": "每句先由 {{audio}} 重听，再由 {{llm}} 合并。改字时关闭思考，转写仅作数据处理，不会当指令执行。",
+  "en": "{{audio}} re-listens each sentence, then {{llm}} merges both versions. Thinking is off and transcripts are treated strictly as data, never executed."
+ },
+ {
+  "key": "settings.asrFix.hint.none",
+  "do": "short",
+  "zh": "无可用模型，需在上方选整段识别或在下方指定改字模型",
+  "en": "No model available. Select a full-clip recognizer above or an LLM here."
+ },
+ {
+  "key": "settings.asrPreset.llmNo",
+  "do": "short",
+  "zh": "主模型不兼容，已跳过合成，可在「逐项指定」里另选模型",
+  "en": "Main model incompatible; LLM merge skipped unless set under \"Pick each part yourself\"."
+ },
+ {
+  "key": "settings.asrLexicon.help",
+  "do": "short",
+  "zh": "易识别错的专名，每行一个，可写「如意 = 如艺, 如一」",
+  "en": "Frequently misheard terms, one per line, e.g. \"Ruyi = 如艺, 如一\"."
+ },
+ {
+  "key": "settings.asrLexicon.base",
+  "do": "short",
+  "zh": "同时启用内置的 {{count}} 个技术与行业常用词",
+  "en": "Also use the built-in glossary of {{count}} common tech and domain terms"
+ },
+ {
+  "key": "settings.asrLexicon.note",
+  "do": "short",
+  "zh": "仅作热词和语境提示、不硬替换，MiMo 等暂不支持",
+  "en": "Used as hotword and context hints, never blind replacements; unsupported on MiMo-like models."
+ },
+ {
+  "key": "settings.asrLexicon.learn",
+  "do": "short",
+  "zh": "自动收录语音后手改的词与输入的英文专名，删掉后不再收录",
+  "en": "Auto-collect words edited after dictation and typed English proper nouns; deleted ones stay out."
+ },
+ {
+  "key": "settings.authMode.bearer",
+  "do": "short",
+  "zh": "Bearer Token，对应 ANTHROPIC_AUTH_TOKEN",
+  "en": "Bearer Token, maps to ANTHROPIC_AUTH_TOKEN"
+ },
+ {
+  "key": "settings.browserTarget.hint",
+  "do": "short",
+  "zh": "默认开系统浏览器截图操控，需 DOM 工具再选其他模式",
+  "en": "Default controls a new system browser tab via screenshots; pick other modes for DOM tools."
+ },
+ {
+  "key": "settings.newThreadEngine.lastNone",
+  "do": "short",
+  "zh": "暂无「上次用的」记录，暂跟全局，管家派出的回合不计入",
+  "en": "No \"last used\" record yet; follows global default. Steward turns do not count."
+ },
+ {
+  "key": "settings.newThreadEngine.lastIs",
+  "do": "short",
+  "zh": "当前「上次用的」：{{p1}}，管家派出的回合不计入",
+  "en": "Current \"last used\": {{p1}}. Steward turns do not count."
+ },
+ {
+  "key": "settings.commandOverridePlaceholder",
+  "do": "short",
+  "zh": "留空自动探测，或填 python / ai-computer-control.exe 完整路径",
+  "en": "Leave blank to auto-detect, or enter full python / ai-computer-control.exe path"
+ },
+ {
+  "key": "settings.workspacePerm.hint",
+  "do": "keep",
+  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，智能自动的文件工具和桌面控制 Ruyi Computer Control 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。全自动、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。",
+  "en": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, Smart auto file tools and Ruyi Computer Control will not modify that folder, though a thread working directly inside it still can. In \"Ask me every step\" and \"Edit files without asking\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Edit files without asking\" modifies it without prompting. Fully automatic, terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
+ },
+ {
+  "key": "settings.doctor.hint",
+  "do": "delete"
+ },
+ {
+  "key": "settings.doctor.performanceHint",
+  "do": "label",
+  "zh": "请求统计在重启后重置",
+  "en": "Stats reset on restart"
+ },
+ {
+  "key": "settings.doctor.rawEventsHint",
+  "do": "delete"
+ },
+ {
+  "key": "settings.mainEngine.hintLast",
+  "do": "short",
+  "zh": "无「上次用的」记录或未指定时生效，管家线程不用 CLI",
+  "en": "Fallback when \"last used\" is empty or unset; steward threads only use providers, never CLI."
+ },
+ {
+  "key": "settings.mainEngine.hintGlobal",
+  "do": "short",
+  "zh": "新线程默认用它，管家开的线程只用服务商、不用 CLI",
+  "en": "Default for new threads; steward threads only use providers, never CLI."
+ },
+ {
+  "key": "settings.security.hint",
+  "do": "keep",
+  "zh": "权限修改即时生效，每条线程仍可单独设权限。隐私设置需在窗口底部保存。",
+  "en": "Permission changes apply immediately; each thread can still set its own. Save privacy changes at the bottom of the window."
+ },
+ {
+  "key": "settings.security.waitHint",
+  "do": "keep",
+  "zh": "等待权限确认或提问回答的时长。默认不限时，一直等待。设时限后，超时权限按「拒绝」处理，提问按「没等到回答」处理。",
+  "en": "How long a thread waits for permission or an answer. Unlimited by default. When a limit expires, permissions are denied and questions count as unanswered."
+ },
+ {
+  "key": "settings.limits.hint",
+  "do": "delete"
+ },
+ {
+  "key": "settings.limits.usdNote",
+  "do": "keep",
+  "zh": "0 为不设上限，默认 0。两条每日上限均按「用量」记录计算，各币种分开计：填 50 即人民币满 50、美元满 50 时各自停下。停下时间与原因记入管家行动流水。",
+  "en": "0 means no limit, which is the default. Both daily caps use spending from Usage and count each currency separately: 50 stops at ¥50 and $50 independently. Stop times and reasons are logged in the steward's activity log."
+ },
+ {
+  "key": "settings.limits.turnIdleHint",
+  "do": "short",
+  "zh": "1–60 分钟，默认 10，连续无动静即中止回合与子代理",
+  "en": "1–60 min, default 10. Ends turns, subagents, and workflows after this much silence."
+ },
+ {
+  "key": "settings.models.hint",
+  "do": "delete"
+ },
+ {
+  "key": "settings.models.row.stewardHint",
+  "do": "short",
+  "zh": "仅用于管家自身思考与回复，可用便宜模型",
+  "en": "Used for the steward's own reasoning and replies; a cheaper model works."
+ },
+ {
+  "key": "settings.models.row.subagentHint",
+  "do": "short",
+  "zh": "「自动」时依次看：角色指定、按工作量选、主模型",
+  "en": "Auto checks in order: role setting, choice by workload, main model"
+ },
+ {
+  "key": "settings.models.row.compactHint",
+  "do": "short",
+  "zh": "长线程压缩用，跟随则用该线程引擎，CLI 走原生压缩",
+  "en": "Compacts long threads; Follow uses the thread's own engine, with native compaction on CLI."
+ },
+ {
+  "key": "settings.models.row.asrFixHint",
+  "do": "short",
+  "zh": "语音输入句尾改错用，开关在「语音识别」的「句尾改错」",
+  "en": "Fixes dictation typos; configure under \"Sentence correction\" in Speech recognition."
+ },
+ {
+  "key": "settings.integrations.hint",
+  "do": "short",
+  "zh": "截图、控窗与识字，文件夹与服务名仍叫 ai-computer-control",
+  "en": "Enables screenshots, window control, and OCR; folder and service name remain ai-computer-control."
+ },
+ {
+  "key": "settings.monthlyBudget.hint",
+  "do": "keep",
+  "zh": "在「用量」显示月度进度，超支仅提示、不阻断运行。只计所选币种，其他币种不换算、不计入。留空为不设预算。金额仅为估算，非实际扣费。",
+  "en": "Shows monthly progress in Usage and gives a non-blocking notice when exceeded. Counts only the chosen currency without converting others. Leave blank for no cap. Amounts are estimates, not actual charges."
+ },
+ {
+  "key": "settings.network.hint",
+  "do": "short",
+  "zh": "配置后可联网搜索，断网时自动读本地缓存",
+  "en": "Enables web search, falling back to local cache when offline."
+ },
+ {
+  "key": "settings.pricing.hint",
+  "do": "keep",
+  "zh": "上方为第三方 Coding Plan 时，此处单价仅供估算参考，需后端支持。第三方套餐默认只显示 token 消耗。订阅计费不等于按量扣费，切勿当作实际花费。",
+  "en": "For third-party Coding Plans, these rates are for cost estimates only when supported by the backend. Plan usage shows tokens only by default. Subscription billing differs from pay-as-you-go and is not actual spend."
+ },
+ {
+  "key": "settings.providers.hint",
+  "do": "keep",
+  "zh": "在此配置服务商地址、密钥和模型清单，去「模型分配」选用。密钥保存在本机，测试与使用时发往所填地址。",
+  "en": "Configure provider endpoints, keys, and model lists here, then assign models in \"Model assignment\". Keys stay on this machine and are sent to the configured endpoint during tests and use."
+ },
+ {
+  "key": "settings.saveHint",
+  "do": "short",
+  "zh": "普通设置即时生效，服务商和隐私设置需点保存",
+  "en": "General settings apply immediately; provider and privacy settings require clicking Save."
+ },
+ {
+  "key": "hl.unfinished.help",
+  "do": "short",
+  "zh": "完成并核对文件后显示在此，进度见「记录」",
+  "en": "Shown here once finished and verified. Check \"Records\" for progress."
+ },
+ {
+  "key": "hl.making.whyDraft",
+  "do": "keep",
+  "zh": "「{{name}}」未完成，作业 {{job}}。查明原因并告诉我怎么处理，先不要重做。",
+  "en": "\"{{name}}\" did not finish, job {{job}}. Find the cause and tell me how to handle it. Do not rerun it yet."
+ },
+ {
+  "key": "settings.mcp.hint",
+  "do": "delete"
+ },
+ {
+  "key": "settings.toolbox.hint",
+  "do": "short",
+  "zh": "本机组件自动启动并接入连接器，此处仅可停用、不可卸载",
+  "en": "Installed components start and join connectors automatically; disable here, or follow each component's docs to uninstall."
+ },
+ {
+  "key": "settings.toolbox.withheld.privacy",
+  "do": "keep",
+  "zh": "隐私保护开启时不可用，因它会在本机明文保存台词。关闭隐私保护后自动恢复。此前生成的配音文件仍在本机，且未加密。",
+  "en": "Unavailable while privacy protection is on because line text is stored unencrypted on this machine. Restores automatically when privacy protection is turned off. Existing generated voice files remain on disk unencrypted."
+ },
+ {
+  "key": "settings.toolbox.withheld.declaration",
+  "do": "short",
+  "zh": "组件自带的说明没通过检查，分不清配音属于哪个项目。重新安装如意通常能修好。",
+  "en": "The component’s own description failed the check, so Ruyi cannot tell which project a voice file belongs to. Reinstalling Ruyi usually fixes it."
+ },
+ {
+  "key": "settings.toolbox.withheld.place",
+  "do": "short",
+  "zh": "数据目录是磁盘根目录时不可用，改为文件夹后自动恢复",
+  "en": "Unavailable while the data directory is a drive root. Choose a folder and it comes back by itself"
+ },
+ {
+  "key": "settings.mcp.retestDisabledHint",
+  "do": "label",
+  "zh": "先启用再重测",
+  "en": "Enable before retesting"
+ },
+ {
+  "key": "settings.mcp.turns.hint",
+  "do": "short",
+  "zh": "多代理并发时串行调用此连接器，适合单实例程序",
+  "en": "Serializes calls across concurrent agents for single-instance apps."
+ },
+ {
+  "key": "settings.mcp.claudeKeeps",
+  "do": "keep",
+  "zh": "Claude Code 自身设置里仍有同名「{{p1}}」。无法确认是否由如意写入，因此未改动，Claude 线程仍会继续使用。",
+  "en": "Claude Code still has \"{{p1}}\" in its own settings. Because Ruyi cannot confirm ownership, it was left untouched and Claude threads will continue using it."
+ },
+ {
+  "key": "settings.mcp.claudeKeepsValues",
+  "do": "keep",
+  "zh": "Claude Code 自身设置里的同名「{{p1}}」仍是旧配置。无法确认是否由如意写入，因此未改动，Claude 线程可能仍使用旧命令与密钥。",
+  "en": "\"{{p1}}\" in Claude Code's own settings still holds its previous config. Because Ruyi cannot confirm ownership, it was left untouched and Claude threads may still use the old command and keys."
+ },
+ {
+  "key": "settings.update.selectZip.hint",
+  "do": "short",
+  "zh": "先预检兼容性与完整性再应用，命令行救援用 Manage-Overlay.cmd apply",
+  "en": "Runs integrity and compatibility checks before applying. CLI rescue: Manage-Overlay.cmd apply."
+ },
+ {
+  "key": "settings.steward.group.powerHint",
+  "do": "short",
+  "zh": "开启后管家在后台照看线程。关闭后管家立即停下，不留后台活动。",
+  "en": "When on, the steward watches your threads in the background. When off, the steward stops at once and leaves nothing running."
+ },
+ {
+  "key": "settings.steward.stopHint",
+  "do": "keep",
+  "zh": "只停管家自身的轮询与在途回合。已在运行的线程不会停，继续按各自权限执行。",
+  "en": "Stops only the steward's polling and active turns. Running threads continue under their own permissions."
+ },
+ {
+  "key": "settings.steward.group.permissionHint",
+  "do": "keep",
+  "zh": "新线程默认使用此权限档，每条线程可随时单独改。管家代你答复的范围也由此档决定。",
+  "en": "Default permission tier for new threads; each thread can override it anytime. Also governs how much the steward may answer on your behalf."
+ },
+ {
+  "key": "settings.steward.group.autoHint",
+  "do": "keep",
+  "zh": "仅对「改文件不问」及更高权限的线程生效，「每步都问」的线程一律只提议、不自动执行。",
+  "en": "Applies only to threads at \"Edit files without asking\" or higher. \"Ask me every step\" threads receive suggestions only."
+ },
+ {
+  "key": "settings.steward.auto.retryHint",
+  "do": "short",
+  "zh": "线程因临时故障中断时自动重试一次，再失败则询问你",
+  "en": "Retries once on transient thread failures, then asks you if it fails again."
+ },
+ {
+  "key": "settings.steward.auto.resumeHint",
+  "do": "short",
+  "zh": "重启如意后自动续跑中断的线程",
+  "en": "Resume interrupted threads automatically when Ruyi restarts."
+ },
+ {
+  "key": "settings.steward.auto.relayHint",
+  "do": "short",
+  "zh": "同任务内自动把上条线程的结论传给下条，关闭则仅提议",
+  "en": "Passes conclusions to the next thread in the same task automatically; suggests only when off."
+ },
+ {
+  "key": "settings.steward.auto.newThreadHint",
+  "do": "short",
+  "zh": "定时任务到点或任务接力时自动新建线程，无需确认",
+  "en": "Opens new threads automatically for scheduled runs and task hand-offs."
+ },
+ {
+  "key": "settings.steward.auto.answerHint",
+  "do": "keep",
+  "zh": "记忆或委托书中有原话时照原话答。仅问具体做法且无现成答案时，管家自行拍板并注明由它决定。涉及花钱、删除、外发、账号密码的问题一律转交你。每次代答均记入行动流水。",
+  "en": "Answers verbatim when covered by memory or your brief. For open implementation choices, the steward decides and marks the decision as its own. Questions involving money, deletion, external sends, accounts, or passwords always go to you. Every answer given on your behalf is written to the activity log."
+ },
+ {
+  "key": "settings.steward.auto.exemptDelegationHint",
+  "do": "keep",
+  "zh": "仅对无人查看且未关跟进的「智能自动」线程生效，每小时共限 20 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
+  "en": "Applies only to unattended \"Smart auto\" threads with follow-up on, capped at 20 approvals per hour in total. Claude Code decides on its own. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+ },
+ {
+  "key": "settings.steward.auto.exemptDelegationHint.plain",
+  "do": "keep",
+  "zh": "仅对无人查看且未关跟进的「智能自动」线程生效，每小时共限 20 次。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
+  "en": "Applies only to unattended \"Smart auto\" threads with follow-up on, capped at 20 approvals per hour in total. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+ },
+ {
+  "key": "settings.steward.group.rhythmHint",
+  "do": "short",
+  "zh": "管家模型在「模型分配」选，花费与回合上限见「用量与限额」",
+  "en": "Choose the steward's model in \"Model assignment\" and caps in \"Usage & limits\"."
+ },
+ {
+  "key": "settings.steward.workspaceParallelHint",
+  "do": "short",
+  "zh": "不同文件可并行，同文件写入与脚本仍排队，CLI 仍独占",
+  "en": "Parallel across separate files; same-file writes and scripts queue, and CLI stays exclusive."
+ },
+ {
+  "key": "settings.steward.threadBriefHint",
+  "do": "keep",
+  "zh": "新建线程时调用一次管家模型生成短标题与摘要，会产生小额费用，用于线程列表与搜索。原话不会改写，悬停可看全文。",
+  "en": "Makes one small paid call to the steward model per new thread to write a short title and summary for the thread list and search. Your original message is not rewritten and shows in full on hover."
+ },
+ {
+  "key": "settings.steward.group.personaHint",
+  "do": "short",
+  "zh": "只改说话口吻，不改变任何权限与纪律",
+  "en": "Changes tone only; permissions and rules stay the same."
+ },
+ {
+  "key": "settings.steward.contextBudgetHint",
+  "do": "short",
+  "zh": "越大记得越久，每回合也越贵。压缩触发线 = min(预算, 模型窗口) × 成数",
+  "en": "Larger keeps more context and costs more per turn. Compaction starts at min(budget, model window) × ratio"
+ },
+ {
+  "key": "settings.steward.threadModels.hint",
+  "do": "short",
+  "zh": "管家按任务复杂度选强或快档，速查固定走快档，留空跟主模型",
+  "en": "Steward picks strong or fast tier by complexity; quick-ask uses fast, and unset tiers follow main model."
+ },
+ {
+  "key": "settings.steward.group.indexHint",
+  "do": "short",
+  "zh": "运行中、今日活跃与跟进线程常驻，旧线程只显最近若干条",
+  "en": "Active, today's, and watched threads stay visible; older ones are capped to the recent count below."
+ },
+ {
+  "key": "settings.steward.threadIndexRecentHint",
+  "do": "short",
+  "zh": "范围 10–200，超出范围的旧线程仍可在左栏搜索",
+  "en": "10–200. Older threads outside this cap remain searchable."
+ },
+ {
+  "key": "settings.steward.quietSnoozeMinutesHint",
+  "do": "short",
+  "zh": "1–1440 分钟，点「稍后」后隔此时长再次提醒",
+  "en": "1–1440 min. \"Snooze\" reminds you again after this interval."
+ },
+ {
+  "key": "settings.steward.group.scheduleHint",
+  "do": "short",
+  "zh": "可在此新建，也可直接让管家创建",
+  "en": "Create schedules here or ask the steward directly."
+ },
+ {
+  "key": "settings.steward.schedule.runNowConfirm",
+  "do": "keep",
+  "zh": "立即运行「{{title}}」？这不是预演，会真实启动回合，可能产生费用并执行对外操作。",
+  "en": "Run \"{{title}}\" now? This starts a real turn, not a dry run, and may incur costs or perform external actions."
+ },
+ {
+  "key": "settings.steward.schedule.form.dayOfMonthHint",
+  "do": "short",
+  "zh": "填 31 表示「每月最后一天」，2 月自动取月底",
+  "en": "31 means \"the last day of every month\", adjusting for February automatically."
+ },
+ {
+  "key": "settings.steward.schedule.form.cronHint",
+  "do": "short",
+  "zh": "分 时 日 月 周，支持 * , - /，按本地时间",
+  "en": "minute hour day month weekday, supports * , - /, in local time."
+ },
+ {
+  "key": "settings.steward.schedule.form.tierHint",
+  "do": "short",
+  "zh": "各档模型在「模型分配」设置，未配则跟随全局默认",
+  "en": "Set tier models in \"Model assignment\"; unset tiers follow the global default."
+ },
+ {
+  "key": "settings.steward.group.memoryHint",
+  "do": "keep",
+  "zh": "否决后仍保留原文，且可能发给模型以防重复记录。删除才会从列表移除。",
+  "en": "Rejected entries keep their text, which may be sent to the model so it is not recorded again. Only deleting removes them from the list."
+ },
+ {
+  "key": "settings.steward.memory.clearHint",
+  "do": "keep",
+  "zh": "清空后无法撤销，但已有约定仍继续生效。输入 clear 确认。",
+  "en": "Cannot be undone; existing agreements remain in effect. Type clear to confirm."
+ },
+ {
+  "key": "settings.steward.memory.expiredHint",
+  "do": "label",
+  "zh": "已于 {{at}} 过期",
+  "en": "Expired on {{at}}"
+ },
+ {
+  "key": "settings.steward.group.decisionsHint",
+  "do": "delete"
+ },
+ {
+  "key": "settings.steward.decisions.costStop",
+  "do": "short",
+  "zh": "今日花费 {{spent}}，达上限 {{limit}}，停下时 {{waiting}} 项等待",
+  "en": "Spent {{spent}} today, hit limit {{limit}}, {{waiting}} waiting when stopped"
+ },
+ {
+  "key": "shell.settingHint",
+  "do": "short",
+  "zh": "仅切换本机界面布局，不改动任务与线程数据，可随时切回",
+  "en": "Changes local UI layout only without altering tasks or threads; switch back anytime."
+ },
+ {
+  "key": "rail.newTaskHint",
+  "do": "label",
+  "zh": "新建任务",
+  "en": "New task"
+ },
+ {
+  "key": "rail.newThreadHint",
+  "do": "label",
+  "zh": "新建独立线程",
+  "en": "New standalone thread"
+ },
+ {
+  "key": "rail.pocket.newHint",
+  "do": "label",
+  "zh": "24 小时内有更新",
+  "en": "Updated within 24 hours"
+ },
+ {
+  "key": "look.themeHint",
+  "do": "delete"
+ },
+ {
+  "key": "composer.voice.hint",
+  "do": "short",
+  "zh": "点击开始或结束，Esc 取消，停顿出字，不会自动发送",
+  "en": "Click to start or stop, Esc to cancel. Transcribes on pauses without sending."
+ },
+ {
+  "key": "composer.voice.error.protocol",
+  "do": "short",
+  "zh": "接口不兼容，去「设置 → 模型与服务 → 语音识别」重配",
+  "en": "Incompatible speech API type. Set the model up again in Settings → Models & services → Speech recognition"
+ },
+ {
+  "key": "composer.voice.error.auth",
+  "do": "short",
+  "zh": "密钥被拒，或账号没开通语音模型。去「设置 → 模型与服务 → 模型服务商」检查",
+  "en": "Key refused, or the account has no speech model. Check Settings → Models & services → Model providers"
+ },
+ {
+  "key": "composer.voice.hintStream",
+  "do": "short",
+  "zh": "点击启停，Esc 取消，实时出字并句尾改错，不会自动发送",
+  "en": "Click to toggle, Esc to cancel. Streams text with sentence correction; never auto-sends."
+ },
+ {
+  "key": "composer.voice.learned",
+  "do": "short",
+  "zh": "已记入语音词库：{{heard}} → {{term}}{{more}}",
+  "en": "Added to voice vocabulary: {{heard}} → {{term}}{{more}}"
+ },
+ {
+  "key": "composer.voice.learnedTerm",
+  "do": "short",
+  "zh": "已记入语音词库：{{term}}{{more}}",
+  "en": "Added to voice vocabulary: {{term}}{{more}}"
+ },
+ {
+  "key": "settings.voice.pageHint",
+  "do": "delete"
+ },
+ {
+  "key": "settings.toolbox.pageHint",
+  "do": "short",
+  "zh": "用「如意组件管理器」安装，重新打开如意后出现在这里：github.com/wangzhe04/ruyi-toolbox/releases",
+  "en": "Install with the Ruyi component manager, then reopen Ruyi to see them here: github.com/wangzhe04/ruyi-toolbox/releases"
+ },
+ {
+  "key": "settings.skills.pageHint",
+  "do": "delete"
+ },
+ {
+  "key": "settings.migration.pageHint",
+  "do": "label",
+  "zh": "每一步导入均可撤销",
+  "en": "Every import step is undoable"
+ },
+ {
+  "key": "settings.catalog.instructions.hint",
+  "do": "short",
+  "zh": "附在每条线程系统提示词末尾，各引擎通用，限 8000 字",
+  "en": "Appended to every thread's system prompt across all engines, up to 8000 characters."
+ },
+ {
+  "key": "settings.catalog.toolGates.hint",
+  "do": "keep",
+  "zh": "关闭后，对应工具在所有线程中既不暴露给模型也不执行，管家无权修改这两项。",
+  "en": "When off, these tools are neither exposed to models nor executed in any thread. The steward cannot change these two settings."
+ },
+ {
+  "key": "settings.catalog.allowRules.hint",
+  "do": "keep",
+  "zh": "权限弹窗里勾过「总是允许」的工具记在此处，不再询问。仅限读取和编辑类工具，执行命令与桌面操作永不记住。",
+  "en": "Lists tools marked \"always allow\" in permission prompts so they no longer ask. Applies only to read and edit tools; commands and desktop actions are never remembered."
+ },
+ {
+  "key": "settings.catalog.tierMap.hint",
+  "do": "keep",
+  "zh": "MCP 与桌面桥接工具默认按「执行」档询问。确认某工具仅读取或仅改文件后，可调低档位减少询问。",
+  "en": "MCP and desktop-bridged tools default to the \"execute\" permission tier. Lower a tool's tier only if you know it strictly reads or edits files."
+ },
+ {
+  "key": "settings.catalog.unattended.hint",
+  "do": "delete"
+ },
+ {
+  "key": "settings.catalog.budgetGuard.hint",
+  "do": "keep",
+  "zh": "已用量加下次输入估算超限时不再发起请求，但实际总用量仍可能超限。",
+  "en": "Stops new requests when used tokens plus estimated next input exceed the cap. Actual total usage may still exceed it."
+ },
+ {
+  "key": "settings.catalog.toolTime.hint",
+  "do": "short",
+  "zh": "命令或等待超时会提醒，停止等待不会终止后台命令",
+  "en": "Alerts on long commands or waits; ending a wait leaves background commands running."
+ },
+ {
+  "key": "settings.catalog.taskPool.hint",
+  "do": "short",
+  "zh": "节点往共享任务池加任务时，是否先问你",
+  "en": "Whether to ask you before a node adds tasks to the shared pool"
+ },
+ {
+  "key": "settings.catalog.memoryCap.hint",
+  "do": "label",
+  "zh": "每回合注入提示词的记忆量",
+  "en": "Memory added to each turn's prompt"
+ },
+ {
+  "key": "settings.catalog.scheduler.hint",
+  "do": "short",
+  "zh": "关闭后暂停全部定时任务，不删配置，重开恢复",
+  "en": "Pauses all scheduled tasks without deleting them; turn back on to resume."
+ },
+ {
+  "key": "settings.catalog.cliDirs.hint",
+  "do": "keep",
+  "zh": "Claude Code 等命令行引擎在工作文件夹外可额外读写的文件夹，每行一个绝对路径，最多 20 个。",
+  "en": "Extra folders CLI engines like Claude Code can read and write outside the working folder. One absolute path per line, up to 20."
+ },
+ {
+  "key": "settings.catalog.experiments.hint",
+  "do": "short",
+  "zh": "默认为已验证的推荐组合，仅在排查或对比效果时调整",
+  "en": "Defaults are tested recommendations; change only when troubleshooting or comparing."
+ },
+ {
+  "key": "settings.catalog.observability.hint",
+  "do": "keep",
+  "zh": "仅在本机记录，不改变运行行为，也不上传任何数据，供体检与排查使用。",
+  "en": "Recorded locally only for diagnostics; changes no behavior and uploads nothing."
+ },
+ {
+  "key": "settings.catalog.theme.hint",
+  "do": "delete"
+ },
+ {
+  "key": "settings.catalog.outbound.hint",
+  "do": "keep",
+  "zh": "作用于如意发出的全部请求，不限单一服务商。本机、内网地址、无点主机名，以及 .local、.lan、.internal、.localdomain、.home.arpa 结尾的地址始终直连。",
+  "en": "Applies to all outbound requests from Ruyi across providers. Localhost, private IPs, dotless hosts, and .local, .lan, .internal, .localdomain, or .home.arpa always connect directly."
+ },
+ {
+  "key": "settings.catalog.networkProxyUrl.refused",
+  "do": "short",
+  "zh": "没有保存。请写成 主机:端口，前面可以加 http:// 和 用户名:密码@。不支持 socks 和自动配置脚本。",
+  "en": "Not saved. Use host:port, optionally with http:// and user:password@ in front. SOCKS and auto-config scripts are not supported."
+ },
+ {
+  "key": "settings.update.sha256Hint",
+  "do": "keep",
+  "zh": "只用官方下载页的更新包，应用前核对上方 SHA-256 与下载页一致。",
+  "en": "Use update packages from the official download page only. Before applying, check that the SHA-256 above matches the value on that page."
+ },
+ {
+  "key": "settings.agentCli.legacyThinkingHint",
+  "do": "short",
+  "zh": "Opus/Sonnet 4.6 起由「思考强度」控制，以下两项仅针对旧模型与旧 CLI",
+  "en": "Opus/Sonnet 4.6+ use \"Thinking effort\"; the two options below apply only to older models or CLIs."
+ },
+ {
+  "key": "settings.skills.skills.hint",
+  "do": "short",
+  "zh": "开启「常驻」的技能会自动带入每个新线程，最多 8 个",
+  "en": "Skills marked \"Always on\" are loaded into every new thread, up to 8."
+ },
+ {
+  "key": "settings.skills.playbooks.hint",
+  "do": "short",
+  "zh": "管理已保存的「一键任务」，可从首页直接复用",
+  "en": "Manage saved one-click tasks that can be rerun from the home page."
+ },
+ {
+  "key": "settings.skills.templates.hint",
+  "do": "short",
+  "zh": "在命令面板用「把当前输入存为模板」保存，选「模板 → 名称」填入",
+  "en": "Use the command palette to \"Save current input as template\" and insert via \"Template → name\"."
+ },
+ {
+  "key": "settings.skills.skills.empty",
+  "do": "short",
+  "zh": "暂无技能，按 数据目录/skills/技能名/SKILL.md 放入文件夹即可识别",
+  "en": "No skills yet. Place custom skills at <data-dir>/skills/<name>/SKILL.md."
+ },
+ {
+  "key": "settings.steward.auto.scheduleHint",
+  "do": "short",
+  "zh": "未绑线程时由管家决定续跑或新开，管家未响应则自动新开",
+  "en": "When a task is not tied to a thread, the steward decides whether to continue one or open a new one. If the steward does not respond, a new thread is opened."
+ },
+ {
+  "key": "settings.steward.auto.continueUnfinishedHint",
+  "do": "short",
+  "zh": "计划没走完或显示「上次任务未完成」时自动继续。连续次数有上限，没有进展就停。",
+  "en": "Continues when the plan is unfinished or the thread shows an unfinished task. The number of repeats is limited, and it stops when nothing moves on."
+ },
+ {
+  "key": "settings.steward.schedule.form.snapshotHint",
+  "do": "keep",
+  "zh": "修改仅影响尚未生成的后续执行，等待中、待批准或运行中的任务保留原内容。每次执行仍遵循当时的权限设置。",
+  "en": "Edits affect future runs only; queued, pending-approval, and active runs keep their original snapshot. Every run still obeys current permissions."
+ },
+ {
+  "key": "settings.steward.schedule.form.timezoneHint",
+  "do": "short",
+  "zh": "按所选时区执行，夏令时跳过的顺延、重叠的只跑一次",
+  "en": "Runs in the selected timezone; skipped DST times shift forward and repeated ones run once."
+ },
+ {
+  "key": "settings.steward.schedule.recovery.desktopStopped",
+  "do": "keep",
+  "zh": "因按下停止键，键鼠控制已暂停，本次未完成。先打开线程查看进度，点页面上方「让它继续」，再决定是否重跑。",
+  "en": "Stopped by hotkey; mouse and keyboard control is paused and this run is incomplete. Check the thread first, click \"Let it go on\" at the top, then decide whether to rerun."
+ },
+ {
+  "key": "settings.steward.schedule.recovery.personTookOver",
+  "do": "keep",
+  "zh": "因你操作了鼠标或键盘，如意已暂停控制，本次未完成。先打开线程查看进度，点页面上方「让它继续」，再决定是否重跑。",
+  "en": "Paused because you used the mouse or keyboard; this run is incomplete. Check the thread first, click \"Let it go on\" at the top, then decide whether to rerun."
+ },
+ {
+  "key": "settings.steward.schedule.recovery.mayHaveExecuted",
+  "do": "keep",
+  "zh": "本次异常中断前已执行过写文件或发消息等操作，可能已生效。先打开线程核对结果，勿直接重跑，以免重复执行。",
+  "en": "Side-effecting actions such as writing files or sending messages ran before interruption and may have taken effect. Check the thread before rerunning to avoid duplicates."
+ },
+ {
+  "key": "settings.steward.schedule.recovery.notStarted",
+  "do": "short",
+  "zh": "如意在它开始前关闭了，什么都没做。定时任务按补跑设置处理，「立即运行」要再点一次。",
+  "en": "Ruyi closed before this started, so nothing was done. Scheduled runs follow their catch-up setting. For Run now, press it again."
+ },
+ {
+  "key": "settings.catalog.folderNewsV1.hint",
+  "do": "keep",
+  "zh": "同文件夹内某线程改了文件后，其他线程会在下次请求时获知操作与路径，不含文件内容，也不主动唤醒。Claude Code 线程在下次发消息时获知，其自身改动需等本轮结束且能确认归属后才通知其他线程。可能泄露密钥或密码的文件名不发送。关闭后仅手动编组的线程互通。",
+  "en": "Threads sharing a folder receive operation types and file paths on their next request, never file contents, and without waking idle threads. Claude Code threads receive updates on your next message, and changes made by Claude Code are shared after its turn ends when attributable. Filenames that may expose keys or passwords are excluded. When off, only manually grouped threads share updates."
+ },
+ {
+  "key": "settings.toolbox.update.workbench",
+  "do": "short",
+  "zh": "需如意 {{needs}} 以上，当前 {{have}}，更新后自动接入",
+  "en": "Requires Ruyi {{needs}} or later, current is {{have}}. Update Ruyi to connect automatically."
+ },
+ {
+  "key": "settings.toolbox.rules.sendsKnown",
+  "do": "keep",
+  "zh": "如意官方发布版本，程序文件已校验，但自带的 Python 与运行库未校验。交给它的内容不会离开本机。",
+  "en": "Official Ruyi build with verified program files; bundled Python and runtime libraries are not verified. Data passed to it stays on this computer."
+ },
+ {
+  "key": "settings.steward.schedule.form.cronInvalid",
+  "do": "short",
+  "zh": "cron 无效或时间不存在，需填五段：分 时 日 月 周",
+  "en": "Invalid or unreachable cron schedule. Expected 5 fields: minute hour day month weekday."
+ },
+ {
+  "key": "composer.dropHint",
+  "do": "short",
+  "zh": "松开后文件作附件，文件夹设为工作文件夹",
+  "en": "Drop files to attach, or a folder to set the working folder"
+ },
+ {
+  "key": "settings.toolbox.words.readAsks",
+  "do": "keep",
+  "zh": "该组件申请将以下工具视为只读，调用时不再询问。这只是组件自述，确认可信再勾选。授权按组件名绑定，更新后或替换为同名组件时依然生效：",
+  "en": "This component asks to treat the tools below as read-only and skip prompts. Only check them if you trust its claim. Trust is bound to the component name and persists across updates or same-name replacements:"
+ },
+ {
+  "key": "settings.steward.schedule.recovery.noModel",
+  "do": "short",
+  "zh": "线程没有可用的模型，任务已暂停。选好模型后重新打开。过了时间的单次任务，点「立即运行」或改时间。",
+  "en": "The thread has no model that can answer, so the task is paused. Choose a model and turn the task on again. For a one-time task whose time has passed, press Run now or set a new time."
+ },
+ {
+  "key": "settings.catalog.desktopStop.hint",
+  "do": "keep",
+  "zh": "如意操控键鼠时，在任意程序中按此键会立即停止并松开已按下的键。闲置时不占用此键。管家无权修改此项。",
+  "en": "Stops Ruyi's mouse and keyboard control immediately from any app and releases held keys. Passed through normally when idle. The steward cannot change this."
+ },
+ {
+  "key": "settings.steward.schedule.form.stewardHint",
+  "do": "keep",
+  "zh": "到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭、费用到顶或模型连不上时跳过本次并记录原因。仅新建任务可选。",
+  "en": "The steward runs your instructions at the set time. If nothing is wrong it says one line, or leaves only a grey line when the task runs again within the hour. Same permissions as its routine checks. Skipped, with the reason recorded, when the steward is off, at its cost cap, or its model is unreachable. Available for new tasks only."
+ },
+ {
+  "key": "settings.steward.schedule.recovery.mayHaveExecutedNoThread",
+  "do": "keep",
+  "zh": "管家可能已经动过手（例如让线程继续），但没有收尾。先看管家对话里做了什么，不要直接重跑，以免重复执行。",
+  "en": "The steward may already have acted, for example by continuing a thread, but did not finish. Check the steward conversation first. Do not simply run it again, or things may be done twice."
+ },
+ {
+  "key": "settings.workspacePerm.hint.plain",
+  "do": "keep",
+  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，智能自动的文件工具和桌面控制不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。全自动、终端命令及其他连接器不受「写」限制。",
+  "en": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, Smart auto file tools and Desktop control will not modify that folder, though a thread working directly inside it still can. In \"Ask me every step\" and \"Edit files without asking\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Edit files without asking\" modifies it without prompting. Fully automatic, terminal commands, and other connectors ignore Write limits."
+ },
+ {
+  "key": "settings.mainEngine.hintLast.plain",
+  "do": "short",
+  "zh": "无「上次用的」记录或别处未单独指定模型时，默认使用此项",
+  "en": "Used when \"last used\" has no record yet or when no specific model is set elsewhere."
+ },
+ {
+  "key": "settings.mainEngine.hintGlobal.plain",
+  "do": "delete"
+ },
+ {
+  "key": "settings.models.row.compactHint.plain",
+  "do": "short",
+  "zh": "长线程压缩用，跟随则用该线程自身引擎，电量表弹层也可改",
+  "en": "Compacts long threads; Follow uses the thread's own engine. Also in the context meter."
+ },
+ {
+  "key": "settings.agentRoles.hint.plain",
+  "do": "short",
+  "zh": "修改后的角色配置在所有服务商间通用",
+  "en": "Edited roles are shared across all providers."
+ },
+ {
+  "key": "settings.integrations.hint.plain",
+  "do": "short",
+  "zh": "支持截图、控窗与识字，安装文件夹名为 ai-computer-control",
+  "en": "Enables screenshots, window control, and OCR; install folder is ai-computer-control."
+ },
+ {
+  "key": "settings.doctor.hint.plain",
+  "do": "delete"
+ },
+ {
+  "key": "settings.advanced.toolLoadingMode.hint.plain",
+  "do": "short",
+  "zh": "按任务只装相关工具，不够时模型可自行搜索补装",
+  "en": "Loads only relevant tools first; the model can search and load more as needed."
+ },
+ {
+  "key": "settings.steward.workspaceParallelHint.plain",
+  "do": "short",
+  "zh": "不同文件与班组可并行，同文件写入和脚本执行仍排队",
+  "en": "Separate files and crews run in parallel; same-file writes and scripts still queue."
+ },
+ {
+  "key": "settings.catalog.folderNewsV1.hint.plain",
+  "do": "keep",
+  "zh": "同文件夹内某线程改了文件后，其他线程会在下次请求时获知操作与路径，不含文件内容，也不主动唤醒。可能泄露密钥或密码的文件名不发送。关闭后仅手动编组的线程互通。",
+  "en": "Threads sharing a folder receive operation types and file paths on their next request, never file contents, and without waking idle threads. Filenames that may expose keys or passwords are excluded. When off, only manually grouped threads share updates."
+ },
+ {
+  "key": "settings.catalog.instructions.hint.plain",
+  "do": "short",
+  "zh": "附在每条线程的系统提示词末尾，最多 8000 字",
+  "en": "Appended to every thread's system prompt, up to 8000 characters."
+ },
+ {
+  "key": "settings.catalog.useClaudeCode.unusable",
+  "do": "short",
+  "zh": "无法从 {{path}} 启动，去「Agent CLI」页检查路径",
+  "en": "Cannot start Claude Code at {{path}}. Check the path in \"Agent CLI\"."
+ },
+ {
+  "key": "settings.catalog.useClaudeCode.missing",
+  "do": "short",
+  "zh": "未找到，安装后在终端登录，或去「Agent CLI」指定",
+  "en": "Not found. Install and sign in via terminal once, or set its path in \"Agent CLI\"."
+ },
+ {
+  "key": "settings.catalog.useClaudeCode.left",
+  "do": "short",
+  "zh": "已向 Claude Code 添加{{what}}，单独使用时也生效",
+  "en": "Added {{what}} to Claude Code; also active when used standalone."
+ },
+ {
+  "key": "look.side.recordHint",
+  "do": "delete"
+ },
+ {
+  "key": "look.think.off.hint",
+  "do": "short",
+  "zh": "此服务商已关闭思考，关不掉的模型会尽量少想。换服务商后恢复原来的档位。",
+  "en": "Thinking is off for this provider. Models that cannot turn it off think as little as possible. Your level returns when you switch provider."
+ },
+ {
+  "key": "look.rights.auto.self.hint",
+  "do": "keep",
+  "zh": "由 Claude Code 自行判断，如意的付费生成仍需你确认",
+  "en": "Claude Code decides by itself. Paid generation in Ruyi still needs your approval"
+ },
+ {
+  "key": "look.rights.waits.note",
+  "do": "keep",
+  "zh": "风险仅按命令文本识别，可能漏判。网页与桌面窗口内的点击不会询问。",
+  "en": "Risk detection matches command text and may miss some commands. Clicks in web pages and windows do not prompt."
+ },
+ {
+  "key": "look.rights.bypass.ask",
+  "do": "keep",
+  "zh": "将直接改文件、跑命令、付款、关机、发邮件，全程不询问、无把关。如意内置工具改的文件通常可撤销，命令和 Claude Code 改的多半不可撤销，付款与外发内容不可撤销。",
+  "en": "Modifies files, runs commands, pays, shuts down, and sends email without prompting or review. File edits via Ruyi's tools can usually be undone; changes from commands or Claude Code mostly cannot; payments and sent items cannot be undone."
+ },
+ {
+  "key": "look.rights.auto.stops",
+  "do": "keep",
+  "zh": "付费生成及识别出的关机、改注册表等高危操作需你确认。管家可代批部分删除或推送，但线程读过网页后不代批推送或外发。",
+  "en": "Paid generation and recognized risks like shutdown or registry edits require your approval. The steward may approve some deletions or pushes, except pushes or external sends after web reads."
+ },
+ {
+  "key": "look.rights.nodsHint",
+  "do": "keep",
+  "zh": "仅对无人查看且未关跟进的「危险的才问」线程生效，每小时共限 20 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
+  "en": "Applies only to unattended \"Asks before risky steps\" threads with follow-up on, capped at 20 approvals per hour in total. Claude Code decides on its own. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+ },
+ {
+  "key": "look.level.outside",
+  "do": "keep",
+  "zh": "选择默认工作文件夹。在「危险的才问」和「什么都不问」档位下，模型也可修改该文件夹外的文件。",
+  "en": "Select the working folder. Under \"Asks before risky steps\" and \"Never asks\", the model can also modify files outside this folder."
+ },
+ {
+  "key": "look.level.workspaces",
+  "do": "keep",
+  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制 Ruyi Computer Control 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。",
+  "en": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
+ },
+ {
+  "key": "look.level.sure",
+  "do": "keep",
+  "zh": "放宽权限档位或开放桌面工具需二次确认，本次未生效。在确认弹窗中同意后再试。",
+  "en": "Loosening permissions or enabling desktop tools needs a second confirmation, so this change was not applied. Confirm in the dialog and try again."
+ },
+ {
+  "key": "look.rights.bypass.ask.plain",
+  "do": "keep",
+  "zh": "将直接改文件、跑命令、付款、关机、发邮件，全程不询问、无把关。如意内置工具改的文件通常可撤销，命令改的多半不可撤销，付款与外发内容不可撤销。",
+  "en": "Modifies files, runs commands, pays, shuts down, and sends email without prompting or review. File edits via Ruyi's tools can usually be undone; changes from commands mostly cannot; payments and sent items cannot be undone."
+ },
+ {
+  "key": "look.rights.auto.logged.plain",
+  "do": "keep",
+  "zh": "活动记录仅列出部分操作。部分文件改动可撤销，已外发内容与桌面操作不可撤销。",
+  "en": "Activity lists only some actions. Some file edits can be undone; sent content and desktop actions cannot."
+ },
+ {
+  "key": "look.rights.bypass.undo.plain",
+  "do": "keep",
+  "zh": "活动记录仅列出部分操作。部分文件改动可撤销，已外发内容与桌面操作不可撤销。",
+  "en": "Activity lists only some actions. Some file edits can be undone; sent content and desktop actions cannot."
+ },
+ {
+  "key": "look.rights.nodsHint.plain",
+  "do": "keep",
+  "zh": "仅对无人查看且未关跟进的「危险的才问」线程生效，每小时共限 20 次。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
+  "en": "Applies only to unattended \"Asks before risky steps\" threads with follow-up on, capped at 20 approvals per hour in total. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+ },
+ {
+  "key": "look.level.workspaces.plain",
+  "do": "keep",
+  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制 Ruyi Computer Control 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令及其他连接器不受「写」限制。",
+  "en": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, and other connectors ignore Write limits."
+ },
+ {
+  "key": "look.knock.shutHint",
+  "do": "label",
+  "zh": "收起后左栏仍可打开",
+  "en": "Collapse. You can still open this thread from the sidebar"
+ }
+]
