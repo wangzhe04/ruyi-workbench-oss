@@ -146,7 +146,8 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   // Without the engine nothing can be opened. The small picture is what is left to look at.
   if (shell.away()) { pin.hidden=true; showLeft(pane,item,shell,signal); return; }
   let intervals=null, movie=null, playback=null, playhead=null;
-  const look=mountLook(take,[{item,label:clipTitle(item)}],{...ctx,marks:stageMarks(item),film:media,hasFilm:matchingPreviews(item).length>0,tabs:how,
+  const look=mountLook(take,[{item,label:clipTitle(item)}],{...ctx,openClip,refusal:shell.refusal,dragFrame:shell.takeDragFrame?.(item.ref),
+    marks:stageMarks(item),film:media,hasFilm:matchingPreviews(item).length>0,tabs:how,
     onRange:bounds=>intervals?.setRange(bounds),seekFilm:frame=>seekFilm(frame)});
   signal.addEventListener('abort',()=>movie?.abort(),{once:true});
   const previews=matchingPreviews(item);

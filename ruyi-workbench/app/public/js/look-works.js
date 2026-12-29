@@ -228,7 +228,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       const back = button('hl.versions.back', () => open(null));
       back.id = 'lookWorkBack';
       back.classList.add('look-work-back');
-      const launch = compare => enlarge({ run: refRun(v.ref), piece: { ref: v.ref, profile: v.profile, sha256: v.sha256, compare } },compare ? 'compare' : 'large');
+      const launch = (compare,dragFrame) => enlarge({ run: refRun(v.ref), piece: { ref: v.ref, profile: v.profile, sha256: v.sha256, compare, dragFrame } },compare ? 'compare' : 'large');
       const large = button('look.side.large', () => launch(false)), compare = button('look.work.compare', () => launch(true));
       const delivery = make('div','look-work-take'), view = make('div','look-work-player');
       const name = make('strong'), heading = make('h3'), note = make('p');
@@ -260,7 +260,9 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       };
       panel.revise(v);
       if (origin === 'record') story.show(true);
-      void media.show(playing,view,delivery,row => { describe(row); drafts?.line.paint(); });
+      void media.show(playing,view,delivery,row => { describe(row); drafts?.line.paint(); },stage => {
+        large.before(button('hl.drag.start', () => launch(false,stage.frame)));
+      });
       target = ({ large, compare, record: story.record, version: cards.get(v.ref) })[origin] || back;
     } else {
       for (const g of groups) if (!onlyChosen || g.chosen) grid.append(card(g.cover,false));
@@ -341,6 +343,9 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     } finally { if (active()) retry.removeAttribute('aria-disabled'); }
     if (active() && (snapshot?.making.length || running())) timer = setTimeout(refresh,4000);
   }
+  window.addEventListener('motion:kept',({ detail }) => {
+    if (detail.sessionId === sessionId) refresh();
+  },{signal});
   signal.addEventListener('abort', () => {
     clearTimeout(timer);
     request?.abort();

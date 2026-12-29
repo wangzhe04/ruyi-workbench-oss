@@ -247,6 +247,9 @@ const HyperLinkReceipts=(()=>{
     return runKeyedChain(writers, file, async () => {
       let whole = await read(dir, item.run + '.json'), digest;
       if (whole === damaged) whole = null;
+      // A half-way result that was recorded as a work of its own learns what it is, also when nothing else about it is new.
+      if (whole && item.dragIntermediate && !whole.dragIntermediate && whole.identity === item.identity && whole.profile === item.profile)
+        await saveReceipt(file, whole = { ...whole, dragIntermediate: true });
       const [old, before] = HyperLinkFindings.apart(whole);
       if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
       // A shortened record is compared with, and replaced by, an answer shortened in the same way.
@@ -297,6 +300,7 @@ const HyperLinkReceipts=(()=>{
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
       if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project, and where
+      if (old?.dragIntermediate) item.dragIntermediate = true;  // status can arrive outside the Keep that submitted it
       if (old?.thread) Object.assign(item, { thread: old.thread, round: old.round });
       item.created = old?.created || Date.now();
       item.updated = Date.now();

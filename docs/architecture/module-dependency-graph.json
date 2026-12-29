@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 203,
-    "providedSymbols": 6234,
-    "requiredSymbols": 6418,
-    "edges": 1444,
+    "modules": 204,
+    "providedSymbols": 6237,
+    "requiredSymbols": 6445,
+    "edges": 1453,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -44555,8 +44555,210 @@
       ]
     },
     {
-      "file": "13cc-turn-pictures.js",
+      "file": "13cb-motion-drag.js",
       "order": 177,
+      "layer": "unclassified",
+      "note": "Dragging a hand, a foot or the hips of a motion on its page: one small helper with the solvers of the Motion Engine (resources/motion/drag-standin.py, a stand-in), and [Keep] over the ordinary tools of the engine; the person acts, no model path; fills RuyiHyperLink.drag",
+      "provides": [
+        "MotionDrag",
+        "handleMotionDrag",
+        "motionDragReading"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionNotFound",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "cp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "os",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "enabledToolboxComponents",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "getBridgedClient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "mcpEntryFingerprint",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "mcpToolAllowed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ja-hyperlink-modules.js",
+          "symbol": "RuyiHyperLinkModules",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jc-hyperlink-receipts.js",
+          "symbol": "HyperLinkReceipts",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "nativeToolGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13bq-hyperlink-page.js",
+          "symbol": "HyperLinkPage",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13cc-turn-pictures.js",
+      "order": 178,
       "layer": "unclassified",
       "note": "Image dispatch checks, text fallback and observations by endpoint and model (data/model-sight.json).",
       "provides": [
@@ -44754,7 +44956,7 @@
     },
     {
       "file": "13cd-thread-seen.js",
-      "order": 178,
+      "order": 179,
       "layer": "unclassified",
       "note": "3.5: the page says that a round of a thread was seen (head field seenTurnSeq); fills ThreadHooks.seen",
       "provides": [
@@ -44891,7 +45093,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 179,
+      "order": 180,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -45213,7 +45415,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 180,
+      "order": 181,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -45519,7 +45721,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 181,
+      "order": 182,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -46140,7 +46342,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 182,
+      "order": 183,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -46474,7 +46676,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 183,
+      "order": 184,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -47115,7 +47317,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 184,
+      "order": 185,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -47140,7 +47342,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 185,
+      "order": 186,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -47372,7 +47574,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 186,
+      "order": 187,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -47611,7 +47813,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 187,
+      "order": 188,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -47629,7 +47831,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 188,
+      "order": 189,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -47647,7 +47849,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 189,
+      "order": 190,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -47665,7 +47867,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 190,
+      "order": 191,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -47683,7 +47885,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 191,
+      "order": 192,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -47911,7 +48113,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 192,
+      "order": 193,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -47929,7 +48131,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 193,
+      "order": 194,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -47939,7 +48141,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 194,
+      "order": 195,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -47964,7 +48166,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 195,
+      "order": 196,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -47989,7 +48191,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 196,
+      "order": 197,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -48014,7 +48216,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 197,
+      "order": 198,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -48046,7 +48248,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 198,
+      "order": 199,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -48352,7 +48554,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 199,
+      "order": 200,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -48524,7 +48726,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 200,
+      "order": 201,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -48657,7 +48859,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 201,
+      "order": 202,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -48801,7 +49003,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 202,
+      "order": 203,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -64648,6 +64850,96 @@
       "to": "13j-steward-tool-base.js",
       "symbols": [
         "stewardSpeaksEnglish"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cb-motion-drag.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "RuyiHyperLink",
+        "WorkDataMaintenanceHooks",
+        "apiFailure",
+        "apiSessionIdInvalid",
+        "apiSessionNotFound",
+        "cp",
+        "crypto",
+        "externalRoot",
+        "fsp",
+        "json",
+        "os",
+        "path",
+        "runKeyedChain"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cb-motion-drag.js",
+      "to": "00c-program-start.js",
+      "symbols": [
+        "programToStart"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cb-motion-drag.js",
+      "to": "01-config.js",
+      "symbols": [
+        "DurableJsonStore",
+        "readJsonBody",
+        "safeSessionId",
+        "send"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cb-motion-drag.js",
+      "to": "01e-permission-modes.js",
+      "symbols": [
+        "resolvePermissionMode"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cb-motion-drag.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "enabledToolboxComponents",
+        "getBridgedClient",
+        "mcpEntryFingerprint",
+        "mcpToolAllowed"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cb-motion-drag.js",
+      "to": "04ja-hyperlink-modules.js",
+      "symbols": [
+        "RuyiHyperLinkModules"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cb-motion-drag.js",
+      "to": "04jc-hyperlink-receipts.js",
+      "symbols": [
+        "HyperLinkReceipts"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cb-motion-drag.js",
+      "to": "07-autonomy.js",
+      "symbols": [
+        "nativeToolGate"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cb-motion-drag.js",
+      "to": "13bq-hyperlink-page.js",
+      "symbols": [
+        "HyperLinkPage"
       ],
       "direction": "backward"
     },

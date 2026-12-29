@@ -117,6 +117,19 @@ function closeUp(opened) { // the group around the moving middle
   return {tall,wide:away+.55};
 }
 
+function paintContacts(lead,x,h,bar2) {
+  const walkers=lead.people.filter(p=>p.seat===0 && p.person.contacts).map(p=>p.person);
+  const feet=f=>{ const p=walkers.find(w=>present(w,f)); return p?p.contacts[rowAt(p,lead.scene.frames,f)]:0; };
+  if (walkers.length) for (const [bits,y,color] of [[3,h-8,sideCss.left],[12,h-4,sideCss.right]]) {
+    let from=-1;
+    for (let f=0;f<=lead.scene.frames;f++) {
+      const on=f<lead.scene.frames && (feet(f)&bits)!==0;
+      if (on && from<0) from=f;
+      if (!on && from>=0) { bar2(x(from),x(Math.max(from+.4,f-1)),y,2.5,color,1); from=-1; }
+    }
+  }
+}
+
 function pixelSize(w,h,quality) {
   const dense=Math.min(2,window.devicePixelRatio || 1)*quality, cap=Math.min(1,Math.sqrt(3.2e6/(w*h*dense*dense)));
   return [Math.max(1,Math.round(w*dense*cap)),Math.max(1,Math.round(h*dense*cap))];
@@ -124,7 +137,7 @@ function pixelSize(w,h,quality) {
 
 // takes: [{scene,label}] (up to three). marks: more places worth a look, in frames of the take: [{frame,end,kind,label}].
 // Returns null when this browser cannot draw, so the caller can show the film.
-export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,onPose,difference,autoplay=true,label=''}) {
+export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,onPose,onDraw,difference,autoplay=true,label=''}) {
   if (!canDraw() || !takes?.length) return null;
   const root=el('div','ms'), view=el('div','ms-view'), names=el('div','ms-names'), life=new AbortController(), listen={signal:life.signal};
   let drawing=null;
@@ -495,6 +508,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
       });
     } else {
       const pane=painters[0].paint(lead,own(lead),{...settings,faint:!!difference && show.shape!=='bones'});
+      if (show.shadow) painters[0].paint(show.shadow,own(show.shadow),{...settings,share:pane,shadow:true});
       if (pair) painters[0].paint(other,own(other),{...settings,share:pane,change:changes?.at(-1),faint:!difference && show.shape!=='bones',place:overlay()});
       out.push(wrap(pane,0,camera.target,[0,0,width,height],pair?[0,columns-1]:[0]));
     }
@@ -532,7 +546,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     const w=view.clientWidth, h=view.clientHeight;
     if (!w || !h) return;
     const [width,height]=pixelSize(w,h,quality), panes=pictures(width,height);
-    if (renderer.draw(width,height,panes)) placeNames(panes,width,height);
+    if (renderer.draw(width,height,panes)) { placeNames(panes,width,height); onDraw?.(panes[0].camera.matrix); }
     onPose?.(playing ? null : panes[0],source(time),view);
   }
   function tick(at) {
@@ -594,16 +608,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
       else c.arc(x(m.frame),6,3.2,0,7);
       c.fill();
     }
-    const walkers=lead.people.filter(p=>p.seat===0 && p.person.contacts).map(p=>p.person);
-    const feet=f=>{ const p=walkers.find(w=>present(w,f)); return p?p.contacts[rowAt(p,lead.scene.frames,f)]:0; };
-    if (walkers.length && show.contacts) for (const [bits,y,color] of [[3,h-8,sideCss.left],[12,h-4,sideCss.right]]) {
-      let from=-1;
-      for (let f=0;f<=lead.scene.frames;f++) {
-        const on=f<lead.scene.frames && (feet(f)&bits)!==0;
-        if (on && from<0) from=f;
-        if (!on && from>=0) { bar2(x(from),x(Math.max(from+.4,f-1)),y,2.5,color,1); from=-1; }
-      }
-    }
+    if (show.contacts) paintContacts(lead,x,h,bar2);
     const px=x(Math.round(time));
     c.fillStyle=css.getPropertyValue('--ms-head');
     c.beginPath(); c.arc(px,mid,6.5,0,7); c.fill();
@@ -790,7 +795,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
   if (autoplay && !still()) play();
 
   return {
-    root, canvas, dispose, play, pause, ready:bodiesReady,
+    root, canvas, dispose, play, pause, paintLane, ready:bodiesReady,
     get frame() { return source(time); },
     get playing() { return playing; },
     get quality() { return quality; },

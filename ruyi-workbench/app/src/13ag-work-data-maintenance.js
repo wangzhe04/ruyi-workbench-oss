@@ -149,6 +149,7 @@ const workDataMaintenance = WorkDataMaintenance.create({
     } };
   },
   pause() {
+    WorkDataMaintenanceHooks.endMotionDrags?.();
     const saved = { schedulerTimer: !!schedulerRuntime.timer, stewardTimer: !!stewardRuntime.timer,
       fulltext: SessionFullTextHooks.maintenancePause ? SessionFullTextHooks.maintenancePause() : null,
       projectionVerify: !!pretenderIndexRuntime.verifyTimer, projectionPersist: !!pretenderIndexRuntime.persistTimer };
@@ -230,6 +231,7 @@ async function workDataCloseInfrastructure(ticket){
   workDataInfrastructurePhase='closing';
   try{
     PrivacyLocalDriveProbe.stopSync();
+    WorkDataMaintenanceHooks.endMotionDrags?.();
     await ToolboxHooks.stopAll();
     killAllMcpClients();killAllShellSessions();
     while(workDataChildClosures.size)await Promise.all([...workDataChildClosures.values()].map(row=>row.done));

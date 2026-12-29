@@ -134,6 +134,8 @@ const PAYLOAD_FILES = [
   'app/public/js/motion-stage-math.js',
   'app/public/js/motion-stage-data.js',
   'app/public/js/motion-stage-words.js',
+  'app/public/js/motion-drag.js',
+  'app/public/js/motion-drag-model.js',
   'app/public/js/motion-stage-worker.js',
   'app/public/js/motion-stage-poster.js',
   'app/public/js/motion-stage-cover.js',
@@ -373,6 +375,7 @@ const PAYLOAD_FILES = [
   'resources/scripts/install-workbench.ps1',
   'resources/native-file-read.py',
   'resources/native-video-read.py',
+  'resources/motion/drag-standin.py',
   'resources/media-runtime-dependencies.json',
   // The installed source lock belongs to the archive shipped with that Full variant.
   'tools/media-runtime-lock.cjs',

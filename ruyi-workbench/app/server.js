@@ -27,7 +27,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.5.0';
+const VERSION = '4.0.0-preview.1';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -2379,6 +2379,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/hyperlink/project', auth: 'token' },
   { m: 'POST', p: '/api/hyperlink/preview', auth: 'token' },
   { m: 'POST', p: '/api/hyperlink/master', auth: 'token' },
+  { m: 'POST', p: '/api/hyperlink/drag', auth: 'token' },
   { m: 'POST', p: '/api/config', auth: 'token' },
   { m: 'POST', p: '/api/provider/test', auth: 'token' },
   { m: 'POST', p: '/api/provider/address', auth: 'token' },
@@ -39009,6 +39010,9 @@ const HyperLinkReceipts=(()=>{
     return runKeyedChain(writers, file, async () => {
       let whole = await read(dir, item.run + '.json'), digest;
       if (whole === damaged) whole = null;
+      // A half-way result that was recorded as a work of its own learns what it is, also when nothing else about it is new.
+      if (whole && item.dragIntermediate && !whole.dragIntermediate && whole.identity === item.identity && whole.profile === item.profile)
+        await saveReceipt(file, whole = { ...whole, dragIntermediate: true });
       const [old, before] = HyperLinkFindings.apart(whole);
       if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
       // A shortened record is compared with, and replaced by, an answer shortened in the same way.
@@ -39059,6 +39063,7 @@ const HyperLinkReceipts=(()=>{
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
       if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project, and where
+      if (old?.dragIntermediate) item.dragIntermediate = true;  // status can arrive outside the Keep that submitted it
       if (old?.thread) Object.assign(item, { thread: old.thread, round: old.round });
       item.created = old?.created || Date.now();
       item.updated = Date.now();
@@ -45119,7 +45124,7 @@ Object.assign(RuyiHyperLink, (() => {
     return { rows, get, of, studios,
       // Transcripts and video references have no studio. They belong to the component in this project, whatever command
       // started it when they were made.
-      visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity &&
+      visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity && !row.dragIntermediate &&
         (mine.away ? true : mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity) &&
         (!ctx?.only || ctx.only.has(row.run) || ctx.only.has(row.identity+'/'+row.jobId)); },
       read: async (dir, name) => {
@@ -45250,7 +45255,8 @@ Object.assign(RuyiHyperLink, (() => {
   // Only its own submissions count, or a job it asked about that no other thread waits for, as after a restart.
   // `unheard`: the thread submitted the job and never saw the answer.
   function threadHeard(ctx, module, row, {submits=false, args, client, unheard=false}={}) {
-    if (!row || !module.statusTool || !module.jobId(row.jobId) || !ctx?.session?.id) return;
+    // What a person began at the page is nothing the thread waits for or tells about.
+    if (!row || !module.statusTool || !module.jobId(row.jobId) || !ctx?.session?.id || ctx.byPerson) return;
     const thread = String(ctx.session.id), {waits, pending} = HyperLinkThreads;
     if (!unheard) HyperLinkThreads.result(ctx, module, row);
     if (!unheard && !pending.includes(row.state)) HyperLinkThreads.settle(thread, module.id, row.jobId);
@@ -45723,7 +45729,7 @@ Object.assign(RuyiHyperLink, (() => {
     const save = async row => {
       if (!dir) return { ...row, recorded: false };
       try {
-        const kept = await put(module, dir, row, false, asked); if (submits) await label(dir, kept, ctx.work);
+        const kept = await put(module, dir, ctx.dragIntermediate ? { ...row, dragIntermediate: true } : row, false, asked); if (submits) await label(dir, kept, ctx.work);
         // The caller still gets everything the component measured, under the digest of the shortened record.
         return kept.reduced && kept.state === row.state ? inFull(row, kept) : kept;
       } catch { return { ...row, recorded: false }; }
@@ -46438,6 +46444,19 @@ Object.assign(RuyiHyperLink, (() => {
     const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file,kindOf(module,target));
     return {bytes,type,name:module.downloadName?.(row,a)||module.id+'-'+(row.jobId||row.run).slice(0,8)+'-'+parsed[2]+(ext?'.'+ext:'')};
   }
+  // The main file behind a reference, for work that a person begins at the page (13cb). Where it lies is found through its record and
+  // never comes from the page. `limited`: this thread may look at the works of the component and not use it.
+  async function masterOf(args,ctx,config) {
+    const parsed=parseRef(args.ref);
+    if (!enabled(config)||!parsed||typeof args.sha256!=='string'||!digestPattern.test(args.sha256)) return null;
+    const open=access(config,ctx), dir=await project(ctx);
+    const match=await resolveRef(async id=>{ const row=await open.read(dir,id+'.json'); return row && row!==damaged && row.run===id && open.visible(row)?row:null; },args.ref);
+    const {row,a}=match||{}, {module,entry,studio,limited}=row && open.get(row.profile) || {};
+    if (!delivered(row) || !studio?.root || a.sha256!==args.sha256 || !module.isMain(a) || !module.path(a.path)) return null;
+    if (limited) return {limited:true};
+    const at=await HyperLinkFiles.inStudio(studio.root,a.path).catch(()=>null);
+    return at && (await HyperLinkFiles.digest(at.file,ctx.signal)).sha256===a.sha256?{module,entry,row,a}:null;
+  }
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
   // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
   async function studioMedia(real, config) {
@@ -46638,8 +46657,8 @@ Object.assign(RuyiHyperLink, (() => {
     const fits=works=>row=>!works?.cut?.includes(row.run);
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
-  return { contract: RuyiHyperLinkModules.contract, enabled, call, describe, inspect, openJobs, takeResults, worksNow, lookAfter, concise, forPage, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
-    paidTool, programs, leases, declaration, takesPart, made, deliveredFile, digestOf:async file=>(await HyperLinkFiles.digest(file)).sha256, jobId:general.jobId };
+  return { contract: RuyiHyperLinkModules.contract, enabled, call, describe, inspect, openJobs, takeResults, worksNow, lookAfter, concise, forPage, capture, admit, computeSnapshot, artifactBytes, masterOf, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+    entryFor, paidTool, programs, leases, declaration, takesPart, made, deliveredFile, digestOf:async file=>(await HyperLinkFiles.digest(file)).sha256, jobId:general.jobId };
 })());
 
 // Motion: the library of takes and everything that is planned from it. Proposals only, nothing here is executed.
@@ -109032,6 +109051,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/hyperlink/project') return RuyiHyperLink.page(req,res,false);
   if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return RuyiHyperLink.page(req,res,'preview');
   if (req.method === 'POST' && pathname === '/api/hyperlink/master') return RuyiHyperLink.page(req,res,'master');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/drag') return RuyiHyperLink.drag(req,res);   // 13cb
   if (await handleMigrationApiRoutes(req, res, pathname)) return true;
   // v1.0.2-S5: 从文件夹导入外部 MCP。POST /api/mcp/import-folder {path}(用户经 /api/pick-folder 选好的绝对
   // 路径)。读该文件夹下 ruyi-mcp.json 清单(≤32KB), 经 sanitizeExternalMcpServer 清洗, 尊重 externalMcpServers
@@ -134266,6 +134286,381 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
   } finally { secondFolderWindow = false; }
 };
 
+// Dragging a motion on its page with the solvers of the Motion Engine.
+//
+// The page names a thread, a reference and a digest. Folder, rights and component come from the saved thread, as for the other doors of the
+// HyperLink window (13bq); the thread has to be allowed to use the component. The file is found through its record.
+//   open, move, check   one small helper (resources/motion/drag-standin.py) reads the motion and answers in milliseconds. It writes nothing.
+//   keep                the click of the person. The same list goes to the ordinary tools of the engine over the ordinary connection, so the
+//                       new version, its checks and its record come from there. No model takes part, and no thread is woken for it.
+//   kept                what became of a [Keep], for a page that was left meanwhile.
+// The helper is a STAND-IN for an entry point that the engine does not have yet; it uses the Python and the modules of the installed engine.
+const MotionDrag = (() => {
+  const component = 'kimodo', server = 'toolbox-' + component, needed = ['compose.py', 'motion_edit.py', 'motion_keys.py', 'motion_keys_solve.py'];
+  const shoulder = { raiseDegrees: [-15, 35], forwardDegrees: [-25, 30] }, swivel = { swivelDegrees: [-120, 120] };
+  const angles = { head: { yawDegrees: [-80, 80], pitchDegrees: [-60, 60] }, chest: { leanDegrees: [-40, 80], sideDegrees: [-45, 45], twistDegrees: [-60, 60] },
+    'left-shoulder': shoulder, 'right-shoulder': shoulder, 'left-elbow': swivel, 'right-elbow': swivel, 'left-knee': swivel, 'right-knee': swivel };
+  const parts = new Set(['left-hand', 'right-hand', 'left-foot', 'right-foot', 'hips', 'body', ...Object.keys(angles)]);
+  const most = 24, mostSteps = most * 11, mostHelpers = 2, lineBytes = 48 * 1024 * 1024;
+  const idPattern = /^[a-f0-9]{32}$/, whole = (n, low, high) => Number.isSafeInteger(n) && n >= low && n <= high;
+  const host = { start: startHelper, startMs: 60000, answerMs: 20000, idleMs: 3 * 60 * 1000, lookAgainMs: 3000 };
+  // What the helper refuses, in the codes that the page has words for. Anything else is a fault, and its text stays here.
+  const refusals = { changed: 'rlink.stale', robot: 'rlink.drag_robot', long: 'rlink.drag_long', list: 'rlink.drag_list', large: 'rlink.drag_long', unsupported: 'rlink.drag_engine' };
+  const visits = new Map();   // number of a visit -> {drag, thread, ref, sha256, engine, helper, opened, users, used, looked, keeping}
+  const lines = new Map(), versions = new Map();   // thread and key of a [Keep] -> its answer while the request runs
+
+  function startHelper({ command, cwd }) {
+    const env = {};
+    for (const key of ['SystemRoot', 'SystemDrive', 'WINDIR', 'PATH', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'LANG']) if (process.env[key]) env[key] = process.env[key];
+    return cp.spawn(programToStart(command, { cwd }), ['-I', '-B', '-X', 'utf8', path.join(externalRoot(), 'resources', 'motion', 'drag-standin.py'), cwd],
+      { cwd, env: { ...env, MPLCONFIGDIR: path.join(os.tmpdir(), 'ruyi-motion-drag') }, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] });
+  }
+  // One process, one question after the other. Whoever gets no answer in time ends it.
+  function helperOf(child) {
+    const waiting = new Map(), text = new (require('node:string_decoder').StringDecoder)('utf8');
+    let buffer = '', number = 0, over = false;
+    const heard = (id, ms) => new Promise(resolve => { waiting.set(id, { resolve, timer: setTimeout(() => end(), ms) }); });
+    function end() {
+      if (over) return;
+      over = true;
+      for (const { resolve, timer } of waiting.values()) { clearTimeout(timer); resolve(null); }
+      waiting.clear();
+      try { child.stdin.end(); } catch { /* it is gone already */ }
+      try { child.kill(); } catch { /* the same */ }
+    }
+    child.stdout.on('data', part => {
+      if (over) return;
+      buffer += text.write(part);
+      if (buffer.length > lineBytes) { end(); return; }
+      for (let at; (at = buffer.indexOf('\n')) >= 0; buffer = buffer.slice(at + 1)) {
+        let row; try { row = JSON.parse(buffer.slice(0, at)); } catch { continue; }
+        const one = waiting.get(row?.id);
+        if (one && waiting.delete(row.id)) { clearTimeout(one.timer); one.resolve(row); }
+      }
+    });
+    child.on('error', end); child.on('exit', end); child.stdin.on('error', end);
+    if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.trackChild) WorkDataMaintenanceHooks.trackChild(child);
+    const ready = heard(0, host.startMs);
+    return { end, get over() { return over; },
+      async ask(message) {
+        if (!await ready || over) return null;
+        const id = ++number, answer = heard(id, host.answerMs);
+        child.stdin.write(JSON.stringify({ id, ...message }) + '\n');
+        return await answer;
+      } };
+  }
+  const waitingForSlot = [];
+  function leave(visit) {
+    if (!visits.delete(visit.drag)) return;
+    clearTimeout(visit.timer);
+    visit.helper.end();
+    waitingForSlot.shift()?.();
+  }
+  // Nobody asks for a while: it ends. The page opens it again when somebody goes on.
+  function touch(visit) {
+    visit.used = Date.now();
+    clearTimeout(visit.timer);
+    visit.timer = setTimeout(() => { if (visit.keeping) touch(visit); else leave(visit); }, host.idleMs);
+    visit.timer.unref?.();
+  }
+
+  // Known fields in known ranges, or nothing. What fits the motion is judged by the helper.
+  function listOf(rows) {
+    if (!Array.isArray(rows) || rows.length > most) return null;
+    const out = [];
+    for (const row of rows) {
+      const { part, frame, reach, position, scope = 'local', angles: turn } = row || {};
+      if (!parts.has(part) || !whole(frame, 0, 9599) || !whole(reach, 1, 120) || !['local', 'onward', 'whole', 'until'].includes(scope)) return null;
+      const drag = { part, frame, reach };
+      if (turn !== undefined) {
+        const limits = angles[part];
+        if (!limits || position !== undefined || !turn || typeof turn !== 'object' || Array.isArray(turn) || !Object.keys(turn).length) return null;
+        drag.angles = {};
+        for (const k of Object.keys(turn).sort()) {
+          if (!Object.hasOwn(limits, k) || typeof turn[k] !== 'number' || !(turn[k] >= limits[k][0] && turn[k] <= limits[k][1])) return null;
+          drag.angles[k] = turn[k];
+        }
+      } else {
+        if (part === 'chest' || !Array.isArray(position) || position.length !== 3 || !position.every(v => typeof v === 'number' && Math.abs(v) < 1000)) return null;
+        drag.position = [...position];
+      }
+      if (scope !== 'local') drag.scope = scope;
+      out.push(drag);
+    }
+    return out;
+  }
+  const failure = code => ({ code });
+  // The click of the person is the answer where the thread would ask. A thread that may only look stays one that only looks.
+  const mayKeep = now => nativeToolGate(resolvePermissionMode(now), 'edit', 'hyperlink_select', {}) !== 'block';
+  async function standing(id) {
+    const now = await HyperLinkPage.standing(id, { action: 'drag' }, true, false);
+    if (!now) return { code: 'session.not_found' };
+    if (!enabledToolboxComponents(now.config).some(c => c.id === component)) return failure('rlink.drag_none');
+    if (!now.stamp) return failure('rlink.disabled');
+    return now;
+  }
+  // Only a new edit needs the source to still be there.
+  async function look(id, asked) {
+    const now = await standing(id);
+    if (now.code) return now;
+    const found = await RuyiHyperLink.masterOf(asked, now.ctx, now.config);
+    if (!found) return failure('rlink.stale');
+    if (found.limited) return failure('rlink.limited');
+    const { entry, row, a } = found;
+    if (entry._toolbox !== component) return failure('rlink.stale');
+    if (a.performer || row.artifacts.some(other => other.characters > 1)) return failure('rlink.drag_person');
+    if (a.fps !== 30) return failure('rlink.drag_rate');
+    if (a.joints === 34) return failure('rlink.drag_robot');
+    for (const name of needed) if (!(await fsp.lstat(path.join(entry.cwd || '', name)).catch(() => null))?.isFile()) return failure('rlink.drag_engine');
+    return { ...now, entry, row, a, engine: mcpEntryFingerprint(entry), mayKeep: mayKeep(now) };
+  }
+
+  async function open(id, body) {
+    const now = await look(id, body);
+    if (now.code) return now;
+    if (WorkDataMaintenanceHooks.accepting?.() === false) return failure('rlink.drag_gone');
+    let visit = [...visits.values()].find(v => v.thread === id && v.sha256 === body.sha256 && v.ref === body.ref && v.engine === now.engine && !v.ending && !v.helper.over);
+    if (!visit) {
+      for (const old of [...visits.values()].filter(v => !v.keeping).sort((a, b) => a.used - b.used)) if (visits.size >= mostHelpers) leave(old);
+      if (visits.size >= mostHelpers) {
+        const ended = await new Promise(resolve => waitingForSlot.push(resolve));
+        return ended ? failure('rlink.drag_gone') : open(id, body);
+      }
+      let child; try { child = host.start({ command: now.entry.command, cwd: now.entry.cwd }); } catch { return failure('rlink.drag_failed'); }
+      visit = { drag: crypto.randomBytes(16).toString('hex'), thread: id, ref: body.ref, sha256: body.sha256, engine: now.engine, helper: helperOf(child), looked: Date.now(), users: 0, keeping: 0 };
+      visit.opened = visit.helper.ask({ do: 'open', source: now.a.path, sha256: now.a.sha256 });
+      visits.set(visit.drag, visit);
+    }
+    touch(visit);
+    const said = await visit.opened;
+    if (!said?.ok) { leave(visit); return failure(refusals[said?.code] || 'rlink.drag_failed'); }
+    visit.users++;
+    const { id: number, ok, ms, ...motion } = said;
+    return { ok: true, ...motion, drag: visit.drag, mayKeep: now.mayKeep };
+  }
+  // A move is answered at once. Whether the thread may still do this is looked up beside it, every few seconds.
+  function lookAgain(visit) {
+    if (Date.now() - visit.looked < host.lookAgainMs) return;
+    visit.looked = Date.now();
+    void look(visit.thread, visit).then(now => { if (now.code || now.engine !== visit.engine) leave(visit); }, () => leave(visit));
+  }
+  async function ask(visit, action, drags) {
+    if (action === 'move') lookAgain(visit);
+    const said = await visit.helper.ask({ do: action, drags });
+    if (!said) { leave(visit); return failure('rlink.drag_failed'); }
+    if (!said.ok && said.code === 'swivel_budget') return { code: 'rlink.drag_list', reason: said.code };
+    if (!said.ok) return failure(refusals[said.code] || 'rlink.drag_failed');
+    const { id, ...answer } = said;
+    if (action === 'check') {
+      const now = await look(visit.thread, visit);
+      if (now.code || now.engine !== visit.engine) return failure(now.code || 'rlink.stale');
+      answer.mayKeep = now.mayKeep;
+    }
+    return answer;
+  }
+
+  // ---- keep ----
+  // Says what the thread did not do: no turn waits for this job, and none is woken by its end.
+  function callerOf(now) {
+    return { session: now.session, config: now.config, workingDir: now.ctx.workingDir, byPerson: true, canPoll: () => true,
+      recheck: async () => { const later = await HyperLinkPage.standing(now.session.id, { action: 'drag' }, true, false); if (later?.stamp !== now.stamp || later.real !== now.real || !mayKeep(later)) throw new Error('access changed'); } };
+  }
+  const uncertain = (pending = false) => ({ ok: true, state: pending ? 'pending' : 'unknown' });
+  // Record the expected job before sending it. Only a definite non-submission frees the same key.
+  async function finished(client, ctx, step, store, record, name, args) {
+    const status = () => RuyiHyperLink.call(client, { serverId: server, toolName: 'kimodo_status' }, { id: step.id, rlinkWait: 300 }, ctx);
+    const missing = row => row?.ok === false && !row.pending && !row.state && row.executed !== false &&
+      (row.error || row.text) === 'No job has this ID. Nothing was submitted under it.';
+    const wrong = row => row?.rlink?.jobId && row.rlink.jobId !== step.id || row?.id && row.id !== step.id;
+    let said, send = !step.id || step.unsent;
+    if (!send) {
+      said = await status();
+      if (wrong(said)) return uncertain();
+      send = !step.ref && missing(said);
+    }
+    if (send) {
+      if (!args) return { over: true };
+      const id = RuyiHyperLinkModules.builtin('motion').keyed(args.idempotencyKey);
+      if (step.id && step.id !== id) return uncertain();
+      step.id = id;
+      delete step.unsent;
+      await store.write(record);
+      said = await RuyiHyperLink.call(client, { serverId: server, toolName: name }, { ...args, rlinkWait: 300 }, ctx);
+      if (wrong(said)) return uncertain();
+      if (said?.ok === false && !said.pending && (said.executed === false ||
+          said.code === 'rlink.changed' && /Nothing was (sent|submitted)\.$/.test(said.error))) {
+        step.unsent = true;
+        await store.write(record);
+        return { over: true };
+      }
+    }
+    for (let i = 0; i < 5 && said?.pending; i++) {
+      said = await status();
+      if (wrong(said)) return uncertain();
+      if (!step.ref && missing(said)) return { over: true };
+    }
+    const master = said?.ok && !said.pending && said.rlink?.artifacts?.find(a => a.role === 'master' && a.type === 'motion.clip');
+    if (master && (!step.ref || step.ref === master.ref && step.sha256 === master.sha256)) {
+      Object.assign(step, { ref: master.ref, sha256: master.sha256 });
+      await store.write(record);
+      return { ...master, run: said.rlink.run };
+    }
+    if (!step.ref && ['failed', 'cancelled'].includes(said?.state)) {
+      step.failed = true;
+      await store.write(record);
+      return { over: true };
+    }
+    return uncertain(!!said?.pending);
+  }
+  const stampOf = ({ ref, sha256 }, engine, drags) => HyperLinkReceipts.short(JSON.stringify([ref, sha256, engine, drags]));
+  const failedStep = i => failure(i ? 'rlink.drag_half' : 'rlink.drag_unkept');
+  const version = (last, record) => ({ ok: true, ref: last.ref, run: last.run, sha256: last.sha256, steps: record.steps, ...(record.ordinary ? { ordinary: true } : {}) });
+  async function recovery(now, name, stamp) {
+    const file = path.join(await HyperLinkReceipts.project(now.ctx), 'drag-' + HyperLinkReceipts.short(name) + '.json');
+    const store = DurableJsonStore.create({ id: 'motion-drag', file, schemaVersion: 1, strictRead: true, cache: false,
+      defaultValue: { schema: 1, stamp: stamp || HyperLinkReceipts.short(name), jobs: [] }, validate: r => idPattern.test(r.stamp) && Array.isArray(r.jobs) && r.jobs.length <= mostSteps &&
+        (r.engine === undefined || idPattern.test(r.engine)) && (r.steps === undefined || whole(r.steps, 1, mostSteps)) &&
+        r.jobs.every(j => idPattern.test(j?.id) && whole(j.attempt, 0, Number.MAX_SAFE_INTEGER)) });
+    return { store, record: await store.read() };
+  }
+  // A status request never opens a helper or submits a missing step. The last job can outlive both the visit and the source.
+  async function inquire(id, body) {
+    const name = id + ' ' + body.key, active = versions.get(name), visit = visits.get(body.drag);
+    const drags = body.drags === undefined ? null : listOf(body.drags);
+    if (!idPattern.test(body.key) || body.drags !== undefined && !drags?.length) return failure('rlink.drag_list');
+    if (visit && visit.thread !== id) return failure('rlink.drag_gone');
+    const now = await standing(id);
+    if (now.code) return now;
+    if (!mayKeep(now)) return failure('rlink.drag_look');
+    const entry = RuyiHyperLink.entryFor(RuyiHyperLinkModules.builtin('motion'), now.config, now.ctx);
+    if (!entry || !mcpToolAllowed(entry, 'kimodo_status')) return failure('rlink.limited');
+    const engine = mcpEntryFingerprint(entry), identity = HyperLinkReceipts.short(engine);
+    if (visit && visit.engine !== engine) return failure('rlink.stale');
+    const stamp = drags && stampOf(visit || body, engine, drags);
+    const join = saving => saving.engine !== identity ? failure('rlink.stale') :
+      stamp && stamp !== saving.stamp ? failure('rlink.drag_list') : saving.work;
+    if (active) return join(active);
+    const result = await runKeyedChain(lines, name, async () => {
+      const { store, record } = await recovery(now, name, stamp);
+      if (!record.jobs.length) return { ok: true, none: true };
+      if (record.engine && record.engine !== identity) return failure('rlink.stale');
+      if (stamp && record.stamp !== stamp) return failure('rlink.drag_list');
+      if (!stamp && !record.engine) return uncertain();
+      // Older records only have the list digest and the jobs already sent.
+      record.steps ??= drags?.some(d => d.part === 'hips') && drags.some(d => d.part !== 'hips') ? 2 : record.jobs.length;
+      const i = record.jobs.length - 1, step = record.jobs[i];
+      if (step.failed) return failedStep(i);
+      const client = await getBridgedClient(server, now.config);
+      if (!client) return failure('rlink.drag_failed');
+      const last = await finished(client, { ...callerOf(now), dragIntermediate: i < record.steps - 1 }, step, store, record);
+      if (!last.path) return last.over ? failedStep(i) : last;
+      return record.jobs.length < record.steps ? failedStep(1) : version(last, record);
+    });
+    // A Keep may have reserved this key during the disk read. Join outside the chain it needs.
+    const saving = versions.get(name);
+    return result.none && saving ? join(saving) : result;
+  }
+  async function make(visit, now, drags, key, stamp) {
+    const { store, record } = await recovery(now, visit.thread + ' ' + key, stamp);
+    if (record.stamp !== stamp) return failure('rlink.drag_list');
+    const plan = await ask(visit, 'plan', drags);
+    if (plan.code) return plan;
+    const steps = (plan.steps || [plan]).flatMap(step => [['motion_keyframe', step.keyframe], ['motion_compose', step.compose]].filter(([, args]) => args));
+    if (!steps.length || steps.length > mostSteps || record.steps && record.steps !== steps.length) return failure('rlink.drag_list');
+    if (![...steps.map(([name]) => name), 'kimodo_status'].every(name => mcpToolAllowed(now.entry, name))) return failure('rlink.limited');
+    const client = await getBridgedClient(server, now.config);
+    if (!client) return failure('rlink.drag_failed');
+    // The formats that lie beside the source are made again, with the same setting for Unreal, so the new version can go where the old one could.
+    const has = type => now.row.artifacts.some(a => a.type === type), unreal = has('unreal.bundle'), root = unreal && ['travel', 'inPlace', 'pelvis'].includes(plan.rootMotion) && plan.rootMotion;
+    const formats = { unreal, blender: has('blender'), ...(has('glb') ? { glb: true } : {}), ...(root ? { rootMotion: root } : {}) };
+    Object.assign(record, { engine: HyperLinkReceipts.short(now.engine), steps: steps.length, ordinary: unreal && !root });
+    let from = now.a, last = null;
+    for (const [i, [name, args]] of steps.entries()) {
+      const source = { source: from.path }, input = name === 'motion_compose' ? { clips: [source], targets: args.targets } :
+        { base: { ...source, blendFrames: args.base.blendFrames, ...(args.base.degrees === 'added' ? { degrees: 'added' } : {}) }, poses: args.poses };
+      const previous = record.jobs[i];
+      const step = previous && !previous.failed ? previous : (record.jobs[i] = { attempt: previous ? previous.attempt + 1 : 0 });
+      const job = JSON.stringify(['drag', key, i, from.sha256, ...(step.attempt ? [step.attempt] : [])]);
+      // Only the final job is a version, and its visible parent is the original work.
+      const dragIntermediate = i < steps.length - 1;
+      const submission = { ...input, ...formats, ...(!dragIntermediate && { rlinkWork: { from: now.a.ref } }),
+        expectedSources: { [from.path]: from.sha256 }, idempotencyKey: HyperLinkReceipts.short(job) };
+      last = await finished(client, { ...callerOf(now), dragIntermediate }, step, store, record, name, submission);
+      if (!last.path) return last.over ? failedStep(i) : last;
+      from = last;
+    }
+    return version(last, record);
+  }
+  async function keep(visit, body, drags) {
+    if (!drags?.length || !idPattern.test(body.key)) return failure('rlink.drag_list');
+    // Pressed twice it is one version. Another window with a list of its own waits for its turn.
+    const name = visit.thread + ' ' + body.key, before = versions.get(name);
+    const stamp = stampOf(visit, visit.engine, drags);
+    if (before && before.stamp !== stamp) return failure('rlink.drag_list');
+    if (before) return await before.work;
+    const mine = { stamp, engine: HyperLinkReceipts.short(visit.engine) };
+    visit.keeping++;
+    mine.work = runKeyedChain(lines, visit.drag, async () => {
+      const now = await look(visit.thread, visit);
+      if (now.code) return now;
+      if (!now.mayKeep) return failure('rlink.drag_look');
+      if (visit.engine !== now.engine) return failure('rlink.stale');
+      return runKeyedChain(lines, name, () => make(visit, now, drags, body.key, stamp));
+    }).catch(() => uncertain());
+    versions.set(name, mine);
+    try { return await mine.work; }
+    finally {
+      versions.delete(name);
+      visit.keeping--;
+      if ((visit.users < 1 || visit.ending) && !visit.keeping) leave(visit);
+      else {
+        touch(visit);
+        if (!visit.keeping) waitingForSlot.shift()?.();
+      }
+    }
+  }
+
+  async function answer(id, body) {
+    if (body.action === 'open') return await open(id, body);
+    if (body.action === 'kept') return inquire(id, body).catch(() => uncertain());
+    const visit = idPattern.test(body.drag) && visits.get(body.drag);
+    if (!visit || visit.thread !== id) return failure('rlink.drag_gone');
+    // Another window may still use the same helper.
+    if (body.action === 'close') { if (--visit.users < 1 && !visit.keeping) leave(visit); return { ok: true }; }
+    touch(visit);
+    const drags = listOf(body.drags);
+    if (!drags) return failure('rlink.drag_list');
+    return body.action === 'keep' ? await keep(visit, body, drags) : await ask(visit, body.action, drags);
+  }
+  function endAll() {
+    for (const resolve of waitingForSlot.splice(0)) resolve(true);
+    for (const visit of visits.values()) {
+      if (visit.keeping) visit.ending = true;
+      else leave(visit);
+    }
+  }
+  WorkDataMaintenanceHooks.endMotionDrags = endAll;
+  return Object.freeze({ actions: new Set(['open', 'move', 'check', 'keep', 'kept', 'close']), answer, setHost: given => { Object.assign(host, given); }, endAll });
+})();
+
+// Until a body arrives we cannot know which key it reserves.
+let motionDragReading = 0;
+RuyiHyperLink.drag = async function handleMotionDrag(req, res) {
+  let body;
+  motionDragReading++;
+  try { body = await readJsonBody(req); } finally { motionDragReading--; }
+  const id = typeof body.sessionId === 'string' && safeSessionId(body.sessionId);
+  if (!id) return send(res, apiSessionIdInvalid());
+  if (!MotionDrag.actions.has(body.action)) return send(res, apiFailure('rlink.action', {}, 'Unsupported project operation.'));
+  let said; try { said = await MotionDrag.answer(id, body); } catch { said = { code: 'rlink.unavailable' }; }
+  if (said.none && motionDragReading) said = { ok: true, state: 'pending' };
+  if (said.code === 'session.not_found') return send(res, apiSessionNotFound());
+  if (said.reason === 'swivel_budget') return send(res, apiFailure(said.code, { reason: said.reason },
+    'Too many swivel corrections for this motion. Use fewer elbow or knee drags or shorten their scope.', 409));
+  if (said.code) return send(res, apiFailure(said.code, {}, 'The motion cannot be dragged: ' + said.code + '.', ['rlink.limited', 'rlink.drag_look', 'rlink.disabled'].includes(said.code) ? 403 : 409));
+  return send(res, json(said, 200, { 'cache-control': 'no-store' }));
+};
+
 // Retry a rejected image request with the text from its attachments. 04ib owns the capability decision.
 // A turn can outlive the settings it started with. Check the last published choice just before dispatch.
 ProviderMediaHooks.assertPictures = (body, headers) => {
@@ -136748,6 +137143,7 @@ const workDataMaintenance = WorkDataMaintenance.create({
     } };
   },
   pause() {
+    WorkDataMaintenanceHooks.endMotionDrags?.();
     const saved = { schedulerTimer: !!schedulerRuntime.timer, stewardTimer: !!stewardRuntime.timer,
       fulltext: SessionFullTextHooks.maintenancePause ? SessionFullTextHooks.maintenancePause() : null,
       projectionVerify: !!pretenderIndexRuntime.verifyTimer, projectionPersist: !!pretenderIndexRuntime.persistTimer };
@@ -136829,6 +137225,7 @@ async function workDataCloseInfrastructure(ticket){
   workDataInfrastructurePhase='closing';
   try{
     PrivacyLocalDriveProbe.stopSync();
+    WorkDataMaintenanceHooks.endMotionDrags?.();
     await ToolboxHooks.stopAll();
     killAllMcpClients();killAllShellSessions();
     while(workDataChildClosures.size)await Promise.all([...workDataChildClosures.values()].map(row=>row.done));
