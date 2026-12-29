@@ -1,6 +1,6 @@
 # 发行说明 · Changelog
 
-## [3.5.0](docs/release-notes/v3.5.0.md) · Windows x64 · [DATE]
+## [3.5.0](docs/release-notes/v3.5.0.md) · Windows x64 · 2026-12-29
 
 **有变化**
 - 桌面控制读写 Word 表格时保留空列，导出 Excel 时保留编号和长整数，美化和加图时保留公式结果。新建文档遇到重名会提示换名。断开浏览器连接时保留原有标签页，关闭程序时默认留出保存机会。
