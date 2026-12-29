@@ -31,7 +31,7 @@
 7. **发布**:`open-pr.js` → `merge-pr.js` → 打标签 → `publish-github-release.js` → `body330.py` 给出的正文、`edit-release.js` 改已发布正文 →
    `verify-published.js`(公开文件与本地逐字节核对,不需要登录)。
 
-动作引擎与组件管理器:`publish-motion220.sh`、`publish-cm013.sh`(当次用过的一次性脚本,作样板);`smoke-motion-package.py` 对解开的引擎包做无模型冒烟。
+动作引擎与组件管理器:`publish-motion240.sh`、`publish-cm016.sh`(这一次用,先带 `check` 只看不动);`publish-motion220.sh`、`publish-cm013.sh`(以前用过的,作样板);`smoke-motion-package.py` 对解开的引擎包做无模型冒烟。
 
 ## 3.5.0 的一套（2026-12-28 加）
 

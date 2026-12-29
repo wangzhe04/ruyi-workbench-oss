@@ -53,7 +53,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\ry\release\quiet350.ps1'
 bash C:/ry/release/chain350.sh <P>
 ```
 通过条件：退出 0；`C:/ry/out/accept350.final.txt` 末行 `ALL DONE`，`C:/ry/out/accept350b.txt` 有 `second acceptance exit 0`。第二轮的旧版是公开的 3.4.0 slim，脚本自己核对校验和。
-**这时电脑上不要有别的活，低优先级的也不行。** `quiet350.ps1` 不算低优先级的，但处理器满着时流程照样变慢：2026-12-29 试演时旁边跑着低优先级的引擎测试，`privacy-gateway` 平时 63 秒，那次过了 120 秒的上限（每一条检查都过了），整轮算没过。
+**这时电脑上不要有别的活，低优先级的也不行。** 处理器满着时，低优先级的活也会拖慢流程：2026-12-29 试演时旁边跑着低优先级的引擎测试，`privacy-gateway` 平时 63 秒，那次过了 120 秒的上限（每一条检查都过了），整轮算没过。空闲时重跑，两个包各 24 条一次全过。`quiet350.ps1` 现在也看所有程序加起来的占用，超过 60% 就等。
 任何一条流程要第二次才过，这一轮就算没过。只有第二轮红：先看 `load350b.log`；把 `C:/ry/pack/qa350b` 改名留着，再 `bash C:/ry/release/chain350.sh <P> second`，说明里写明重跑过。改了产品就是新的 P，从第 1 步重来。
 
 ## 5. 搜索（约 45 分钟：repeat 35，计时 4，比快慢 2，其余 2）
@@ -89,10 +89,16 @@ git push origin claude/w35-release:release/3.5.0
 
 ## 8. 先发组件管理器 0.1.6 和动作引擎 2.4
 
-3.5.0 的说明点了名的组件，要先于或同时于 3.5.0 发出去。工具箱在 `claude/toolbox-next`，动作引擎在 `claude/m24-collect`；两边共用同一个 `ruyi_compute.py`，一起发。
+3.5.0 的说明点了名的组件，要先于或同时于 3.5.0 发出去。两边共用同一个 `ruyi_compute.py`，一起发。包都打好了，两个脚本各自走完：推发布分支、开 PR、等检查、合并、打标签、上传、逐个文件比对。哪一步不对就停在哪一步。
 ```bash
-node C:/ry/release/verify-published.js wangzhe04/ruyi-toolbox component-manager-v0.1.6 <zip> <校验和文件>
+# 先只看不动，两行都要 READY
+bash C:/ry/release/publish-cm016.sh check
+bash C:/ry/release/publish-motion240.sh check
+# 再真的发
+bash C:/ry/release/publish-cm016.sh
+bash C:/ry/release/publish-motion240.sh
 ```
+要 `C:/ry/w35`（第 1 步的检出）里的 `publish-github-release.js`；放在别处就设 `RY_TREE`。引擎的代码再动过，就要照 `dev/release/build-motion.sh` 重新打包，并把提交号写进输出目录的 `COMMIT.txt`。
 
 ## 9. PR、合并、标签（E 的全量约 45 到 60 分钟，其余 5 分钟）
 

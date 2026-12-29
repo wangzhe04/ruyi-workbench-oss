@@ -1,4 +1,4 @@
-> 草稿（2026-12-29）。发布前要填：`@@SIZE@@`、`@@SHA@@`、`@@DAY@@`，把「测过什么」照实写完，删掉这一段。版本号已在工具箱的 `claude/toolbox-next` 里改好。
+> 草稿（2026-12-29）。包已打好，在 `E:/Claude/worktrees/toolbox-0.1.6-release`，来自 `claude/toolbox-next` 的 `ebf02d0`。同样的代码会打出逐字节相同的包；代码再动过就要重打，并改下面的大小和摘要。发布时删掉这一段。
 
 如意组件管理器 0.1.6 · Windows x64
 **English version below.**
@@ -18,7 +18,7 @@
 
 | 文件 | 大小 | SHA-256 |
 |---|---|---|
-| `RuyiToolbox-0.1.6-Windows-x64.zip` | @@SIZE@@ | `@@SHA@@` |
+| `RuyiToolbox-0.1.6-Windows-x64.zip` | 72.8 MB | `2191920fd7095645cff7457393ea5acdf698192099074f9d597c2865fb88bc43` |
 
 1. 关掉如意。语音识别如果是你自己启动的，也要关掉它。
 2. 核对 SHA-256，把压缩包整个解压到一个新文件夹。
@@ -47,6 +47,7 @@
 - WAV 文件里的声音比文件头写的短，说明没录完或没传完。现在会直接说这段录音不完整，不再把前一半当成全部。
 - 长录音转写核对完成以后才报告完成，恢复用的临时文件会收拾干净。隔了很久没有声音的地方，章节时间不再错位。
 - 只有一张英伟达显卡时，会把别的程序占着的显存也算进去，再决定放不放得下。
+- 语音识别以前用管理员身份运行过一次，之后平常运行就用不了显卡排队，只报没有权限。新建的文件夹不再这样，已经遇到的，报错里会写明删掉哪个文件夹。
 
 ## 组件管理器 0.1.6
 
@@ -62,7 +63,10 @@
 
 ## 测过什么
 
-（发布时填：各组件测试条数；从 0.1.5 装好再升上来；真的显卡和真的动作引擎有没有一起试过。）
+- 各组件、管理器和安装脚本的测试共 1,059 条过，7 条按条件跳过。
+- 用做好的压缩包在三个新建的假用户里走了一遍，51 项全过，全程断网：先装公开的 0.1.5，再升到 0.1.6，三个组件一起更新，扫描件识字退回 0.2.0 再升上来，停用、修复、卸载，脚本装的语音识别接管后再更新和回退。这一遍的模型是假的，只为核对程序。
+- 在这一遍里，画着线的表格做出了 Excel 草稿，断了一半的录音写明了不完整。
+- 真显卡（RTX 5080 笔记本，16 GB）、真的语音模型，旁边由替身照规矩占显存并计算：8 次计算里语音模型只装一次，一句话单独 0.16 秒，旁边在算时 0.19 秒。没有和真的动作引擎同时跑过。
 
 # English
 
@@ -101,6 +105,7 @@ Models have not changed and are used as they are. The previous version is kept. 
 - A WAV file with less sound than its header says was not recorded or sent completely. This is now reported, and the first half is no longer passed off as the whole.
 - Long recordings are reported as finished only after they have been checked, and temporary files are removed. Chapter times stay right after a long silence.
 - With exactly one NVIDIA card, memory held by other programs counts when Ruyi decides whether there is room.
+- After speech recognition had run as administrator once, normal runs could not use the graphics card queue and only said that access was denied. New folders no longer have this fault. For an old one the error now names the folder to delete.
 
 ## Component Manager 0.1.6
 
@@ -108,6 +113,13 @@ Models have not changed and are used as they are. The previous version is kept. 
 - If the power fails during a clean-up, the next one goes on from there. It also removes what 0.1.5 left. Only files that it knows are deleted, and only space that was really freed is counted.
 - **Cleaning up also deletes completed model downloads.** Reinstalling may download them again. The menu and the help say so.
 - Disabled components are recognised and are no longer left out of updates.
+
+## What was tested
+
+- The tests of the components, the manager and the installers: 1,059 passed, 7 skipped because of their conditions.
+- The finished archive in three invented user profiles without a network, all 51 checks passed: install the published 0.1.5, update to 0.1.6, update three components together, take Scan Text back to 0.2.0 and forward again, switch off, repair, remove, and take over a speech service that was installed by script. The models in this run were stand-ins that only check the program.
+- In this run a ruled table became an Excel draft, and a recording that was cut in half was reported as incomplete.
+- A real card (RTX 5080 laptop, 16 GB) and the real speech model, beside a stand-in that follows the rules, holds memory and computes: the speech model was loaded once in 8 jobs. One sentence took 0.16 s alone and 0.19 s beside a job. It was not run beside the real motion engine.
 
 ## Known limits
 

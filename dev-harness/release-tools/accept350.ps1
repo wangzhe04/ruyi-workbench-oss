@@ -1,6 +1,6 @@
 ﻿# MUST BE TRUE BEFORE IT RUNS:
 #  - wb350 is at the frozen commit P with nothing changed; both ZIPs in wb350\ruyi-workbench\dist were built from P by build350.ps1.
-#  - none of C:\ry\pack\qa350, sm350-slim, sm350-full exists; about 5 GB free; no other agents or test runs on this computer, or all below normal priority.
+#  - none of C:\ry\pack\qa350, sm350-slim, sm350-full exists; about 5 GB free; no other agents or test runs on this computer, not even below normal priority.
 #  - baseline of this round is the default (v3.0.1 tag source); the tags must be in the clone.
 # accept350.ps1 - waits for a quiet computer (quiet350.ps1), then the acceptance of both 3.5.0 packages and both load smokes. One line per step.
 $ErrorActionPreference = 'Continue'
