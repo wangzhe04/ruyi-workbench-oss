@@ -7,10 +7,11 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const cp = require('node:child_process'), crypto = require('node:crypto'), fs = require('node:fs'), path = require('node:path');
 const typed = (text, Type) => new Type(Uint8Array.from(Buffer.from(text, 'base64')).buffer);
-const engine = process.env.RUYI_TEST_MOTION_ENGINE || '', skip = !engine && 'RUYI_TEST_MOTION_ENGINE names no engine';
+const engine = process.env.RUYI_TEST_MOTION_ENGINE || '', missing = !engine && 'RUYI_TEST_MOTION_ENGINE names no engine';
 const HELPER = path.resolve(__dirname, '../../ruyi-workbench/resources/motion/drag-standin.py');
 const sha = data => crypto.createHash('sha256').update(data).digest('hex');
 const clips = () => fs.readdirSync(path.join(engine, 'studio/jobs'), { recursive: true }).map(f => 'jobs/' + f.replaceAll('\\', '/')).filter(f => /\/motion\.npz$/.test(f)).sort();
+const skip = missing || (!fs.existsSync(path.join(engine, 'studio/jobs')) || !clips().length) && 'no installed motion';
 const listing = () => fs.readdirSync(engine, { recursive: true, withFileTypes: true }).filter(e => e.isFile() && !/[\\/](?:models|site-packages)(?:[\\/]|$)/.test(e.parentPath)).map(e => { const at = path.join(e.parentPath, e.name), st = fs.statSync(at); return at + st.size + st.mtimeMs; }).sort().join('\n');
 
 let child, waiting = [], text = '', number = 0, seen, motion, name;
@@ -36,6 +37,22 @@ before(async () => {
 }, { timeout: 120000 });
 after(async () => { if (!child) return; const gone = new Promise(resolve => child.once('exit', resolve)); child.stdin.end(); assert.equal(await gone, 0, 'it ends with its input'); assert.equal(listing(), seen, 'nothing was written into the engine'); });
 
+test('all 77 joints at every frame agree with ordered engine exports for each handle and scope', { skip: missing }, t => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ruyi-drag-replay-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const output = path.join(dir, 'gaps.json'), fd = fs.openSync(output, 'w');
+  try {
+    const result = cp.spawnSync(process.env.RUYI_TEST_MOTION_PYTHON || path.join(engine, 'runtime/python.exe'),
+      ['-I', '-B', '-X', 'utf8', path.join(__dirname, 'motion-drag-replay.py'), engine, HELPER, dir], { stdio: ['ignore', fd, 'inherit'], windowsHide: true });
+    assert.equal(result.status, 0, result.error?.message);
+  } finally { fs.closeSync(fd); }
+  const gaps = JSON.parse(fs.readFileSync(output, 'utf8'));
+  if (gaps.engine) return t.diagnostic('legacy controls and refusals on ' + gaps.engine);
+  assert.equal(gaps.mixed, 0);
+  for (const part of [...Object.keys(J), 'body', 'head', 'chest', ...['shoulder', 'elbow', 'knee'].flatMap(j => ['left-' + j, 'right-' + j])]) {
+    assert.deepEqual(gaps[part], { local: 0, onward: 0, whole: 0, until: 0 }, part);
+  }
+});
 test('it tells the motion as the engine has it', { skip }, () => {
   assert.deepEqual([motion.character.joints.length, motion.character.joints[42], motion.character.parents[0]], [77, 'RightHand', -1]);
   for (const key of ['slideMetres', 'beyondDegrees', 'beyondJoint', 'beyondFrame']) assert.ok(key in motion.before, key);

@@ -142,3 +142,16 @@ test('a result within the limit is stored as before', async () => {
   const { rlink } = await call('kimodo_status', { id }), row = JSON.parse(fs.readFileSync(file(rlink.run), 'utf8'));
   assert.deepEqual([row.state, 'reduced' in row, row.artifacts[0].metrics.peakPair], ['done', false, [10, 11]]);
 });
+
+test('a half-way result that was recorded as a work of its own is taken off the shelf when it is asked for again', async () => {
+  const id = sha('half').slice(0, 32);
+  answer = done(id, 1);
+  const { run } = (await call('motion_compose', {})).rlink, kept = JSON.parse(fs.readFileSync(file(run)));
+  assert.equal(kept.dragIntermediate, undefined);
+  await app.RuyiHyperLink.call(client, { serverId: server, toolName: 'kimodo_status' }, { id, rlinkWait: 0 }, { ...ctx, dragIntermediate: true });
+  const now = JSON.parse(fs.readFileSync(file(run)));
+  assert.equal(now.dragIntermediate, true);
+  assert.deepEqual(now.artifacts, kept.artifacts, 'its files stay recorded');
+  await call('kimodo_status', { id });
+  assert.equal(JSON.parse(fs.readFileSync(file(run))).dragIntermediate, true, 'an ordinary question does not bring it back');
+});

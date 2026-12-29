@@ -39010,6 +39010,9 @@ const HyperLinkReceipts=(()=>{
     return runKeyedChain(writers, file, async () => {
       let whole = await read(dir, item.run + '.json'), digest;
       if (whole === damaged) whole = null;
+      // A half-way result that was recorded as a work of its own learns what it is, also when nothing else about it is new.
+      if (whole && item.dragIntermediate && !whole.dragIntermediate && whole.identity === item.identity && whole.profile === item.profile)
+        await saveReceipt(file, whole = { ...whole, dragIntermediate: true });
       const [old, before] = HyperLinkFindings.apart(whole);
       if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
       // A shortened record is compared with, and replaced by, an answer shortened in the same way.
@@ -39060,6 +39063,7 @@ const HyperLinkReceipts=(()=>{
       // Only the submission names the operation. A later answer about the same unfinished job does not.
       if (old?.operation && !item.operation) item.operation = old.operation;
       if (old?.ownJob) item.ownJob = true;   // nor whether it was submitted from this project, and where
+      if (old?.dragIntermediate) item.dragIntermediate = true;  // status can arrive outside the Keep that submitted it
       if (old?.thread) Object.assign(item, { thread: old.thread, round: old.round });
       item.created = old?.created || Date.now();
       item.updated = Date.now();
@@ -45120,7 +45124,7 @@ Object.assign(RuyiHyperLink, (() => {
     return { rows, get, of, studios,
       // Transcripts and video references have no studio. They belong to the component in this project, whatever command
       // started it when they were made.
-      visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity &&
+      visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity && !row.dragIntermediate &&
         (mine.away ? true : mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity) &&
         (!ctx?.only || ctx.only.has(row.run) || ctx.only.has(row.identity+'/'+row.jobId)); },
       read: async (dir, name) => {
@@ -45725,7 +45729,7 @@ Object.assign(RuyiHyperLink, (() => {
     const save = async row => {
       if (!dir) return { ...row, recorded: false };
       try {
-        const kept = await put(module, dir, row, false, asked); if (submits) await label(dir, kept, ctx.work);
+        const kept = await put(module, dir, ctx.dragIntermediate ? { ...row, dragIntermediate: true } : row, false, asked); if (submits) await label(dir, kept, ctx.work);
         // The caller still gets everything the component measured, under the digest of the shortened record.
         return kept.reduced && kept.state === row.state ? inFull(row, kept) : kept;
       } catch { return { ...row, recorded: false }; }
@@ -134282,7 +134286,7 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
   } finally { secondFolderWindow = false; }
 };
 
-// Dragging a motion on its page: a hand, a foot or the hips of one person, with the solvers of the Motion Engine.
+// Dragging a motion on its page with the solvers of the Motion Engine.
 //
 // The page names a thread, a reference and a digest. Folder, rights and component come from the saved thread, as for the other doors of the
 // HyperLink window (13bq); the thread has to be allowed to use the component. The file is found through its record.
@@ -134293,11 +134297,15 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
 // The helper is a STAND-IN for an entry point that the engine does not have yet; it uses the Python and the modules of the installed engine.
 const MotionDrag = (() => {
   const component = 'kimodo', server = 'toolbox-' + component, needed = ['compose.py', 'motion_edit.py', 'motion_keys.py', 'motion_keys_solve.py'];
-  const parts = new Set(['left-hand', 'right-hand', 'left-foot', 'right-foot', 'hips']), most = 24, mostHelpers = 2, lineBytes = 48 * 1024 * 1024;
+  const shoulder = { raiseDegrees: [-15, 35], forwardDegrees: [-25, 30] }, swivel = { swivelDegrees: [-120, 120] };
+  const angles = { head: { yawDegrees: [-80, 80], pitchDegrees: [-60, 60] }, chest: { leanDegrees: [-40, 80], sideDegrees: [-45, 45], twistDegrees: [-60, 60] },
+    'left-shoulder': shoulder, 'right-shoulder': shoulder, 'left-elbow': swivel, 'right-elbow': swivel, 'left-knee': swivel, 'right-knee': swivel };
+  const parts = new Set(['left-hand', 'right-hand', 'left-foot', 'right-foot', 'hips', 'body', ...Object.keys(angles)]);
+  const most = 24, mostSteps = most * 11, mostHelpers = 2, lineBytes = 48 * 1024 * 1024;
   const idPattern = /^[a-f0-9]{32}$/, whole = (n, low, high) => Number.isSafeInteger(n) && n >= low && n <= high;
   const host = { start: startHelper, startMs: 60000, answerMs: 20000, idleMs: 3 * 60 * 1000, lookAgainMs: 3000 };
   // What the helper refuses, in the codes that the page has words for. Anything else is a fault, and its text stays here.
-  const refusals = { changed: 'rlink.stale', robot: 'rlink.drag_robot', long: 'rlink.drag_long', list: 'rlink.drag_list', large: 'rlink.drag_long' };
+  const refusals = { changed: 'rlink.stale', robot: 'rlink.drag_robot', long: 'rlink.drag_long', list: 'rlink.drag_list', large: 'rlink.drag_long', unsupported: 'rlink.drag_engine' };
   const visits = new Map();   // number of a visit -> {drag, thread, ref, sha256, engine, helper, opened, users, used, looked, keeping}
   const lines = new Map(), versions = new Map();   // thread and key of a [Keep] -> its answer while the request runs
 
@@ -134361,10 +134369,23 @@ const MotionDrag = (() => {
     if (!Array.isArray(rows) || rows.length > most) return null;
     const out = [];
     for (const row of rows) {
-      const { part, frame, reach, position } = row || {};
-      if (!parts.has(part) || !whole(frame, 0, 9599) || !whole(reach, 1, 120) || !Array.isArray(position) || position.length !== 3 ||
-        !position.every(v => typeof v === 'number' && Math.abs(v) < 1000)) return null;
-      out.push({ part, frame, reach, position: [...position] });
+      const { part, frame, reach, position, scope = 'local', angles: turn } = row || {};
+      if (!parts.has(part) || !whole(frame, 0, 9599) || !whole(reach, 1, 120) || !['local', 'onward', 'whole', 'until'].includes(scope)) return null;
+      const drag = { part, frame, reach };
+      if (turn !== undefined) {
+        const limits = angles[part];
+        if (!limits || position !== undefined || !turn || typeof turn !== 'object' || Array.isArray(turn) || !Object.keys(turn).length) return null;
+        drag.angles = {};
+        for (const k of Object.keys(turn).sort()) {
+          if (!Object.hasOwn(limits, k) || typeof turn[k] !== 'number' || !(turn[k] >= limits[k][0] && turn[k] <= limits[k][1])) return null;
+          drag.angles[k] = turn[k];
+        }
+      } else {
+        if (part === 'chest' || !Array.isArray(position) || position.length !== 3 || !position.every(v => typeof v === 'number' && Math.abs(v) < 1000)) return null;
+        drag.position = [...position];
+      }
+      if (scope !== 'local') drag.scope = scope;
+      out.push(drag);
     }
     return out;
   }
@@ -134427,6 +134448,7 @@ const MotionDrag = (() => {
     if (action === 'move') lookAgain(visit);
     const said = await visit.helper.ask({ do: action, drags });
     if (!said) { leave(visit); return failure('rlink.drag_failed'); }
+    if (!said.ok && said.code === 'swivel_budget') return { code: 'rlink.drag_list', reason: said.code };
     if (!said.ok) return failure(refusals[said.code] || 'rlink.drag_failed');
     const { id, ...answer } = said;
     if (action === 'check') {
@@ -134444,18 +134466,39 @@ const MotionDrag = (() => {
       recheck: async () => { const later = await HyperLinkPage.standing(now.session.id, { action: 'drag' }, true, false); if (later?.stamp !== now.stamp || later.real !== now.real || !mayKeep(later)) throw new Error('access changed'); } };
   }
   const uncertain = (pending = false) => ({ ok: true, state: pending ? 'pending' : 'unknown' });
-  // Record the expected job before sending it. A lost answer can only lead to a status request.
+  // Record the expected job before sending it. Only a definite non-submission frees the same key.
   async function finished(client, ctx, step, store, record, name, args) {
     const status = () => RuyiHyperLink.call(client, { serverId: server, toolName: 'kimodo_status' }, { id: step.id, rlinkWait: 300 }, ctx);
-    let said;
-    if (step.id) said = await status();
-    else {
-      step.id = RuyiHyperLinkModules.builtin('motion').keyed(args.idempotencyKey);
+    const missing = row => row?.ok === false && !row.pending && !row.state && row.executed !== false &&
+      (row.error || row.text) === 'No job has this ID. Nothing was submitted under it.';
+    const wrong = row => row?.rlink?.jobId && row.rlink.jobId !== step.id || row?.id && row.id !== step.id;
+    let said, send = !step.id || step.unsent;
+    if (!send) {
+      said = await status();
+      if (wrong(said)) return uncertain();
+      send = !step.ref && missing(said);
+    }
+    if (send) {
+      if (!args) return { over: true };
+      const id = RuyiHyperLinkModules.builtin('motion').keyed(args.idempotencyKey);
+      if (step.id && step.id !== id) return uncertain();
+      step.id = id;
+      delete step.unsent;
       await store.write(record);
       said = await RuyiHyperLink.call(client, { serverId: server, toolName: name }, { ...args, rlinkWait: 300 }, ctx);
-      if (said?.rlink?.jobId && said.rlink.jobId !== step.id) return uncertain();
+      if (wrong(said)) return uncertain();
+      if (said?.ok === false && !said.pending && (said.executed === false ||
+          said.code === 'rlink.changed' && /Nothing was (sent|submitted)\.$/.test(said.error))) {
+        step.unsent = true;
+        await store.write(record);
+        return { over: true };
+      }
     }
-    for (let i = 0; i < 5 && said?.pending; i++) said = await status();
+    for (let i = 0; i < 5 && said?.pending; i++) {
+      said = await status();
+      if (wrong(said)) return uncertain();
+      if (!step.ref && missing(said)) return { over: true };
+    }
     const master = said?.ok && !said.pending && said.rlink?.artifacts?.find(a => a.role === 'master' && a.type === 'motion.clip');
     if (master && (!step.ref || step.ref === master.ref && step.sha256 === master.sha256)) {
       Object.assign(step, { ref: master.ref, sha256: master.sha256 });
@@ -134475,8 +134518,8 @@ const MotionDrag = (() => {
   async function recovery(now, name, stamp) {
     const file = path.join(await HyperLinkReceipts.project(now.ctx), 'drag-' + HyperLinkReceipts.short(name) + '.json');
     const store = DurableJsonStore.create({ id: 'motion-drag', file, schemaVersion: 1, strictRead: true, cache: false,
-      defaultValue: { schema: 1, stamp: stamp || HyperLinkReceipts.short(name), jobs: [] }, validate: r => idPattern.test(r.stamp) && Array.isArray(r.jobs) && r.jobs.length <= 2 &&
-        (r.engine === undefined || idPattern.test(r.engine)) && (r.steps === undefined || whole(r.steps, 1, 2)) &&
+      defaultValue: { schema: 1, stamp: stamp || HyperLinkReceipts.short(name), jobs: [] }, validate: r => idPattern.test(r.stamp) && Array.isArray(r.jobs) && r.jobs.length <= mostSteps &&
+        (r.engine === undefined || idPattern.test(r.engine)) && (r.steps === undefined || whole(r.steps, 1, mostSteps)) &&
         r.jobs.every(j => idPattern.test(j?.id) && whole(j.attempt, 0, Number.MAX_SAFE_INTEGER)) });
     return { store, record: await store.read() };
   }
@@ -134509,7 +134552,7 @@ const MotionDrag = (() => {
       if (step.failed) return failedStep(i);
       const client = await getBridgedClient(server, now.config);
       if (!client) return failure('rlink.drag_failed');
-      const last = await finished(client, callerOf(now), step, store, record);
+      const last = await finished(client, { ...callerOf(now), dragIntermediate: i < record.steps - 1 }, step, store, record);
       if (!last.path) return last.over ? failedStep(i) : last;
       return record.jobs.length < record.steps ? failedStep(1) : version(last, record);
     });
@@ -134522,8 +134565,8 @@ const MotionDrag = (() => {
     if (record.stamp !== stamp) return failure('rlink.drag_list');
     const plan = await ask(visit, 'plan', drags);
     if (plan.code) return plan;
-    const steps = [['motion_keyframe', plan.keyframe], ['motion_compose', plan.compose]].filter(([, args]) => args);
-    if (!steps.length) return failure('rlink.drag_list');
+    const steps = (plan.steps || [plan]).flatMap(step => [['motion_keyframe', step.keyframe], ['motion_compose', step.compose]].filter(([, args]) => args));
+    if (!steps.length || steps.length > mostSteps || record.steps && record.steps !== steps.length) return failure('rlink.drag_list');
     if (![...steps.map(([name]) => name), 'kimodo_status'].every(name => mcpToolAllowed(now.entry, name))) return failure('rlink.limited');
     const client = await getBridgedClient(server, now.config);
     if (!client) return failure('rlink.drag_failed');
@@ -134533,13 +134576,16 @@ const MotionDrag = (() => {
     Object.assign(record, { engine: HyperLinkReceipts.short(now.engine), steps: steps.length, ordinary: unreal && !root });
     let from = now.a, last = null;
     for (const [i, [name, args]] of steps.entries()) {
-      const source = { source: from.path }, input = name === 'motion_compose' ? { clips: [source], targets: args.targets } : { base: { ...source, blendFrames: args.base.blendFrames }, poses: args.poses };
+      const source = { source: from.path }, input = name === 'motion_compose' ? { clips: [source], targets: args.targets } :
+        { base: { ...source, blendFrames: args.base.blendFrames, ...(args.base.degrees === 'added' ? { degrees: 'added' } : {}) }, poses: args.poses };
       const previous = record.jobs[i];
       const step = previous && !previous.failed ? previous : (record.jobs[i] = { attempt: previous ? previous.attempt + 1 : 0 });
       const job = JSON.stringify(['drag', key, i, from.sha256, ...(step.attempt ? [step.attempt] : [])]);
-      // The workbench consumes rlinkWork before dispatch. Even a receipt without source hashes belongs in the version history.
-      const submission = { ...input, ...formats, rlinkWork: { from: from.ref }, expectedSources: { [from.path]: from.sha256 }, idempotencyKey: HyperLinkReceipts.short(job) };
-      last = await finished(client, callerOf(now), step, store, record, name, submission);
+      // Only the final job is a version, and its visible parent is the original work.
+      const dragIntermediate = i < steps.length - 1;
+      const submission = { ...input, ...formats, ...(!dragIntermediate && { rlinkWork: { from: now.a.ref } }),
+        expectedSources: { [from.path]: from.sha256 }, idempotencyKey: HyperLinkReceipts.short(job) };
+      last = await finished(client, { ...callerOf(now), dragIntermediate }, step, store, record, name, submission);
       if (!last.path) return last.over ? failedStep(i) : last;
       from = last;
     }
@@ -134609,6 +134655,8 @@ RuyiHyperLink.drag = async function handleMotionDrag(req, res) {
   let said; try { said = await MotionDrag.answer(id, body); } catch { said = { code: 'rlink.unavailable' }; }
   if (said.none && motionDragReading) said = { ok: true, state: 'pending' };
   if (said.code === 'session.not_found') return send(res, apiSessionNotFound());
+  if (said.reason === 'swivel_budget') return send(res, apiFailure(said.code, { reason: said.reason },
+    'Too many swivel corrections for this motion. Use fewer elbow or knee drags or shorten their scope.', 409));
   if (said.code) return send(res, apiFailure(said.code, {}, 'The motion cannot be dragged: ' + said.code + '.', ['rlink.limited', 'rlink.drag_look', 'rlink.disabled'].includes(said.code) ? 403 : 409));
   return send(res, json(said, 200, { 'cache-control': 'no-store' }));
 };

@@ -7,16 +7,21 @@ const helper = require('node:path').resolve(__dirname, '../../ruyi-workbench/res
 const run = code => spawnSync(process.env.RUYI_TEST_MOTION_PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), ['-I','-B','-X','utf8','-c',code,helper],
   { stdio: 'inherit', windowsHide: true, timeout: 15000 });
 const skip = run('import numpy').status !== 0 && 'Python with NumPy required';
-// Load just Clip. No engine imports, files or solver.
+// Load the drag calculations without the engine or its solvers.
 function clip(code) {
   const result = run(`
 import ast, sys, numpy as np
+from contextlib import contextmanager
 from types import SimpleNamespace
 tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
-tree.body = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Clip"]
+tree.body = [n for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name in ("Clip", "Sequence", "span", "fade", "reading")]
 exec(compile(tree, sys.argv[1], "exec"))
 c = Clip.__new__(Clip)
 LIMBS = "left-hand", "right-hand", "left-foot", "right-foot"
+PARTS, SCOPES, ANGLES, SHOULDERS, SWIVELS = LIMBS, ("local",), {}, (), {}
+POSED, FPS, LONGEST = 1500, 30, 3600
+c.indices = dict(zip(LIMBS, [14,42,69,74]))
+c.modern = False
 ${code}
 `);
   assert.equal(result.status, 0, result.error?.message);
@@ -29,11 +34,17 @@ class Refused(Exception): pass
 class Promoted(Exception): pass
 def promote(r): raise Promoted()
 source = lambda *_: SimpleNamespace(read_bytes=lambda: b"clip")
-compose = SimpleNamespace(load_clip=lambda _: (np.empty((n,77)), range(n), {}), promote=promote)
-for n in (9600, 9601):
+arrays = lambda _: dict(root_positions=np.empty((n,3)))
+def load(spec):
+    assert n <= LONGEST, "oversized clip reached the engine"
+    return np.empty((n,77)), range(n), {}
+compose = SimpleNamespace(load_clip=load, promote=promote, arrays=arrays)
+for n in (3600, 3601):
     try: Clip("clip", hashlib.sha256(b"clip").hexdigest())
-    except Promoted: assert n == 9600, "oversized clip reached promotion"
-    except Refused as error: assert n == 9601 and str(error) == "long"
+    except Promoted: assert n == 3600, "oversized clip reached promotion"
+    except Refused as error: assert n == 3601 and str(error) == "long"
+    else: raise AssertionError(n)
+    assert compose.arrays is arrays
 `);
 });
 
@@ -42,7 +53,7 @@ for (const mode of ['2.3.2', 'old rules', 'palm']) test('wrist drags through sol
 import json
 c.n, c.sk, c.name, c.root = 3, object(), "clip", None
 c.native = np.zeros((3,77,3,3))
-c.r, c.p, c.lowered = c.native, np.zeros((3,3)), None
+c.r, c.p = c.native, np.zeros((3,3))
 c.base = dict(posed_joints=np.ones((3,77,3)))
 def effector_index(sk, part): return {"left-hand":14, "right-hand":42, "left-foot":69}[part]
 mode = "${mode}"
@@ -59,12 +70,16 @@ def fit_targets(data, sk, targets):
         j = effector_index(sk, part)
         origin = point(data, sk, part, f) if mode != "2.3.2" and part.endswith("-hand") else xyz[f,j]
         xyz[f,j] += t["position"] - origin
-    return xyz, None
+    return np.repeat(xyz[...,None],3,axis=-1), None
+def pose_tracks(r, *args):
+    return dict(posed_joints=r[...,0])
 drags = [dict(frame=i, part=part, position=[.1,1.4,.3], reach=2) for i,part in enumerate(("left-hand","right-hand","left-foot"))]
 original = json.dumps(drags)
-preview, _ = c.solve(drags)
+seq, _ = c.solve(drags)
+preview = seq.exported(0, c.n)
 planned = c.plan(drags)["compose"]["targets"]
 made, _ = fit_targets(c.base, c.sk, planned)
+made = made[...,0]
 for d, t in zip(drags, planned):
     if mode != "palm" or d["part"].endswith("-foot"): assert t["position"] == d["position"]
     for xyz in (preview, made):
@@ -92,13 +107,15 @@ assert sunk == dict(frame=1, part="right-foot", metres=.04), sunk
 test('S7 distant targets compute only merged intervals', { skip }, () => {
   clip(`
 c.n = 9600
-c.solve = lambda drags: (np.arange(c.n), np.arange(c.n))
+c.base = dict(posed_joints=np.zeros((c.n,77,3)))
+c.r, c.p = np.arange(c.n), np.arange(c.n)
+c.solve = lambda drags: (Sequence(c), drags)
 c.sk = None
 FPS = 30
 calls = []
 def pose_tracks(r, *args):
     calls.append([int(r[0]), len(r)])
-    return {"posed_joints": r}
+    return {"posed_joints": np.zeros((len(r),77,3))}
 c.picture = lambda first, end, xyz: dict(first=first,end=end)
 c.missed = lambda *args: dict(moved=[],short=[])
 c.move([dict(part="left-hand",frame=f,reach=15) for f in (20,30,9580)])

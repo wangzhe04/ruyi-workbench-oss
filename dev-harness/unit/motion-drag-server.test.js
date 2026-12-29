@@ -8,6 +8,7 @@ const { functionBlock, bracedBlock } = require('../lib/source-slice');
 const src = file => readFileSync(resolve(__dirname, '../../ruyi-workbench/app/src', file), 'utf8');
 const key = 'c'.repeat(32), drags = [{ part: 'hips', frame: 5, reach: 15, position: [0,1,0] }];
 const tick = () => new Promise(resolve => setImmediate(resolve));
+const keyed = value => require('node:crypto').createHash('sha256').update('ruyi.hyperlink.v1/motion/' + value).digest('hex').slice(0, 32);
 const done = { ok: true, rlink: { run: 'made', artifacts: [{ role: 'master', type: 'motion.clip', path: 'new', ref: 'new', sha256: 'made' }] } };
 function server(call = async () => done) {
   const source = src('13cb-motion-drag.js');
@@ -17,14 +18,20 @@ function server(call = async () => done) {
   const deps = { readJsonBody: async req => req, safeSessionId: id => id, send: (_, reply) => reply, json: value => value,
     WorkDataMaintenanceHooks: state.hooks, DurableJsonStore: { create: ({ file, defaultValue, validate }) => {
       const check = value => { assert.equal(value.schema, 1); assert.ok(validate(value)); return structuredClone(value); };
-      return { read: async () => { const row = check(disk.get(file) || defaultValue); await state.reading; return row; }, write: async data => disk.set(file, check(data)) };
+      return { read: async () => { const row = check(disk.get(file) || defaultValue); await state.reading; return row; }, write: async data => {
+        disk.set(file, check(data));
+        state.afterWrite?.(check(data));
+      } };
     } },
-    RuyiHyperLinkModules: { builtin: () => ({ keyed: () => 'a'.repeat(32) }) }, HyperLinkPage: { standing: async () => now }, enabledToolboxComponents: () => [{ id: 'kimodo' }],
+    RuyiHyperLinkModules: { builtin: () => ({ keyed }) }, HyperLinkPage: { standing: async () => now }, enabledToolboxComponents: () => [{ id: 'kimodo' }],
     RuyiHyperLink: { entryFor: () => state.limited ? null : { _toolbox: 'kimodo' }, masterOf: async () => {
       state.reads++;
       await state.wait;
-      return state.stale ? null : { a: { path: 'src', sha256: 'orig', fps: 30 }, entry: { _toolbox: 'kimodo' }, row: { artifacts: [] } };
-    }, call: (_, tool, args) => { state.calls.push([tool.toolName, args]); return call(tool.toolName, args); } },
+      return state.stale ? null : { a: { path: 'src', ref: 'ref0', sha256: 'orig', fps: 30 }, entry: { _toolbox: 'kimodo' }, row: { artifacts: [] } };
+    }, call: (_, tool, args, ctx) => {
+      state.calls.push([tool.toolName, args, ctx.dragIntermediate]);
+      return call(tool.toolName, args, args.id || keyed(args.idempotencyKey));
+    } },
     path: require('node:path'), fsp: { lstat: async () => ({ isFile: () => true }) }, mcpEntryFingerprint: () => state.engine || 'engine',
     nativeToolGate: () => state.blocked ? 'block' : 'allow', resolvePermissionMode() {}, mcpToolAllowed: () => true, getBridgedClient: async () => ({}),
     HyperLinkReceipts: { project: async () => 'ledger', short: s => require('node:crypto').createHash('sha256').update(s).digest('hex').slice(0,32) },
@@ -40,6 +47,113 @@ function server(call = async () => done) {
   const v = visit();
   return Object.assign(state, { api, visit, v, route: deps.RuyiHyperLink.drag, send: (action, extra) => api.answer('t', { action, drag: v.drag, drags, key, ...extra }) });
 }
+
+test('motion handles validate before preview and Keep, including scopes and part-specific angle limits', async () => {
+  const s = server(), at = { frame: 7, reach: 12 }, point = { ...at, position: [1, 2, 3] };
+  const asked = [];
+  s.v.helper.ask = async msg => { asked.push(msg); return { ok: true }; };
+  const valid = [{ ...point, part: 'body', scope: 'whole' }, { ...point, part: 'head', scope: 'onward' },
+    { ...at, part: 'chest', angles: { leanDegrees: 80, sideDegrees: -45, twistDegrees: 60 }, scope: 'until' },
+    { ...at, part: 'head', angles: { yawDegrees: 80, pitchDegrees: -60 } }];
+  for (const side of ['left', 'right']) {
+    valid.push({ ...at, part: side + '-shoulder', angles: { raiseDegrees: 35, forwardDegrees: -25 } });
+    for (const joint of ['elbow', 'knee']) valid.push({ ...at, part: side + '-' + joint, angles: { swivelDegrees: -120 } });
+  }
+  assert.ok((await s.send('move', { drags: valid.map(row => ({ ...row, source: 'ignored' })) })).ok);
+  assert.deepEqual(asked.pop().drags, valid);
+  for (const bad of [null, { ...point, part: 'nose' }, { ...point, part: 'chest' }, { ...point, part: 'head', angles: {} },
+    ...['future', '', null, false, 0].map(scope => ({ ...point, part: 'hips', scope })),
+    ...[{}, [], null, { yawDegrees: NaN }, { pitchDegrees: 61 }, { yawDegrees: '5' }, { twistDegrees: 1 }].map(angles => ({ ...at, part: 'head', angles })),
+    { ...at, part: 'left-shoulder', angles: { forwardDegrees: 31 } }, { ...at, part: 'left-knee', angles: { swivelDegrees: -121 } },
+    { ...at, part: 'body', angles: { yawDegrees: 1 } }]) {
+    for (const action of ['move', 'check', 'keep', 'kept']) assert.equal((await s.send(action, { drags: [bad] })).code, 'rlink.drag_list');
+  }
+  assert.deepEqual(asked, []);
+  s.v.helper.ask = async () => ({ ok: false, code: 'unsupported' });
+  assert.equal((await s.send('keep', { drags: valid })).code, 'rlink.drag_engine');
+  s.v.helper.ask = async () => ({ ok: false, code: 'swivel_budget' });
+  for (const action of ['move', 'check', 'keep']) {
+    assert.deepEqual(await s.send(action, { drags: valid }), { code: 'rlink.drag_list', reason: 'swivel_budget' });
+  }
+  assert.deepEqual(s.calls, []);
+});
+
+test('Keep chains every pose and compose request, persists the count and binds scope to the receipt', async () => {
+  const jobs = new Map();
+  const s = server(async (name, args, id) => {
+    const i = jobs.size + 1;
+    if (name !== 'kimodo_status') jobs.set(id, { ok: true, rlink: { run: 'made', jobId: id, artifacts: [{ role: 'master', type: 'motion.clip', path: 'p' + i, ref: 'r' + i, sha256: 'h' + i }] } });
+    return jobs.get(id);
+  });
+  const rows = [{ ...drags[0], part: 'body', scope: 'whole' }, { ...drags[0], part: 'left-hand' },
+    { part: 'left-elbow', angles: { swivelDegrees: 12 }, frame: 5, reach: 10, scope: 'onward' }];
+  const keyframe = (pose, base = {}) => ({ keyframe: { base: { source: 'ignore', blendFrames: 1, ...base }, poses: [{ frame: 5, ...pose }] } });
+  const steps = [keyframe({ pelvis: { by: [.1, 0, 0] } }),
+    { compose: { targets: [{ joint: 'left-hand', frame: 5, position: [0, 1, 0], falloffFrames: 15 }] } },
+    keyframe({ leftHand: { position: [0, 1, 0], swivelDegrees: 12 } }, { degrees: 'added', blendFrames: 10 }),
+    keyframe({ leftHand: { by: [0, .01, 0] } })];
+  s.v.helper.ask = async msg => { assert.deepEqual(msg, { do: 'plan', drags: rows }); return { ok: true, steps }; };
+  const result = await s.send('keep', { drags: rows });
+  assert.deepEqual([result.ref, result.steps], ['r4', 4]);
+  assert.deepEqual(s.calls.map(([name]) => name), ['motion_keyframe', 'motion_compose', 'motion_keyframe', 'motion_keyframe']);
+  assert.equal(jobs.size, 4);
+  for (const [j, [, args, intermediate]] of s.calls.entries()) {
+    const source = j ? 'p' + j : 'src';
+    assert.deepEqual(args.expectedSources, { [source]: j ? 'h' + j : 'orig' });
+    assert.equal(intermediate, j < 3);
+    assert.deepEqual(args.rlinkWork, j < 3 ? undefined : { from: 'ref0' });
+    if (steps[j].compose) {
+      assert.deepEqual(args.clips, [{ source }]);
+      assert.deepEqual(args.targets, steps[j].compose.targets);
+    } else {
+      assert.deepEqual(args.base, { ...steps[j].keyframe.base, source });
+      assert.deepEqual(args.poses, steps[j].keyframe.poses);
+    }
+  }
+  assert.equal((await s.send('kept', { drags: rows })).ref, 'r4');
+  assert.equal((await s.send('keep', { drags: [{ ...rows[0], scope: 'until' }, ...rows.slice(1)] })).code, 'rlink.drag_list');
+});
+
+for (const mode of ['interrupted', 'refused', 'uncertain']) test('step two ' + mode + ' after its ID is durable', async () => {
+  const jobs = new Map();
+  let second, refuse = mode === 'refused', unknown = mode === 'uncertain';
+  const s = server(async (name, args, id) => {
+    if (name === 'kimodo_status') return jobs.get(id) || (unknown ? { ok: false, error: 'No response' } :
+      { ok: false, text: 'No job has this ID. Nothing was submitted under it.' });
+    if (name === 'motion_compose' && refuse) {
+      refuse = false;
+      return { ok: false, code: 'motion.refused', executed: false };
+    }
+    const ref = name === 'motion_compose' ? 'final' : 'middle';
+    jobs.set(id, { ok: true, rlink: { jobId: id, artifacts: [{ role: 'master', type: 'motion.clip', path: ref, ref, sha256: ref }] } });
+    return jobs.get(id);
+  });
+  s.two = true;
+  s.afterWrite = record => {
+    if (record.jobs.length === 2 && !second) {
+      second = record.jobs[1].id;
+      assert.notEqual(second, record.jobs[0].id);
+      if (!refuse) throw Error('interrupted before dispatch');
+    }
+  };
+  const first = await s.send('keep');
+  assert.equal(first.code || first.state, mode === 'refused' ? 'rlink.drag_half' : 'unknown');
+  assert.equal(jobs.size, 1);
+  const count = s.calls.length;
+  const status = await s.send('kept');
+  assert.equal(status.code || status.state, unknown ? 'unknown' : 'rlink.drag_half');
+  assert.ok(s.calls.slice(count).every(([name, args]) => name === 'kimodo_status' && args.id === second));
+  if (unknown) {
+    assert.equal((await s.send('keep')).state, 'unknown');
+    assert.equal(s.calls.filter(([name]) => name !== 'kimodo_status').length, 1);
+    unknown = false;
+  }
+  assert.equal((await s.send('keep')).ref, 'final');
+  assert.equal(s.calls.filter(([name]) => name === 'motion_keyframe').length, 1);
+  const submits = s.calls.filter(([name]) => name === 'motion_compose');
+  assert.deepEqual(submits.map(([, args]) => keyed(args.idempotencyKey)), mode === 'refused' ? [second, second] : [second]);
+  assert.equal((await s.send('kept')).ref, 'final');
+});
 
 test('an earlier request whose body is still arriving rules out a definite none', async () => {
   const s = server(), body = Promise.withResolvers(), base = { sessionId: 't', drag: s.v.drag, key, drags };
@@ -154,7 +268,7 @@ test('M4 Close during source lookup waits for Keep, including refused saves', as
 test('M5 pending and unknown jobs resume by status only after losing memory', async () => {
   for (const pending of [true, false]) {
     let ready = false;
-    const s = server(async () => ready ? done : { pending, state: pending ? 'running' : 'unknown', rlink: { jobId: 'a'.repeat(32) } });
+    const s = server(async (name, args, id) => ready ? done : { pending, state: pending ? 'running' : 'unknown', rlink: { jobId: id } });
     const r = await s.send('keep');
     assert.equal(r.state, pending ? 'pending' : 'unknown', JSON.stringify(r));
     s.api.versions.clear();

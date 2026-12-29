@@ -110,7 +110,7 @@ Object.assign(RuyiHyperLink, (() => {
     return { rows, get, of, studios,
       // Transcripts and video references have no studio. They belong to the component in this project, whatever command
       // started it when they were made.
-      visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity &&
+      visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity && !row.dragIntermediate &&
         (mine.away ? true : mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity) &&
         (!ctx?.only || ctx.only.has(row.run) || ctx.only.has(row.identity+'/'+row.jobId)); },
       read: async (dir, name) => {
@@ -715,7 +715,7 @@ Object.assign(RuyiHyperLink, (() => {
     const save = async row => {
       if (!dir) return { ...row, recorded: false };
       try {
-        const kept = await put(module, dir, row, false, asked); if (submits) await label(dir, kept, ctx.work);
+        const kept = await put(module, dir, ctx.dragIntermediate ? { ...row, dragIntermediate: true } : row, false, asked); if (submits) await label(dir, kept, ctx.work);
         // The caller still gets everything the component measured, under the digest of the shortened record.
         return kept.reduced && kept.state === row.state ? inFull(row, kept) : kept;
       } catch { return { ...row, recorded: false }; }

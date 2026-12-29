@@ -102,13 +102,17 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     const moved=await say('move',{drags:drags.map(d=>({...d,evil:'x',path:'C:/x'}))});
     ok(moved.ok && moved.said===2 && JSON.stringify(helper.asked.at(-1).drags)===JSON.stringify(drags),'D10 a move passes the known fields only');
     ok((await say('check',{drags})).mayKeep===true,'D10a a final check returns current permission');
-    for (const bad of [[{...drags[0],part:'head'}],[{...drags[0],frame:-1}],[{...drags[0],reach:0}],[{...drags[0],position:[0,0]}],[{...drags[0],position:[0,'1',0]}],Array(25).fill(drags[0]),'x'])
+    for (const bad of [[{...drags[0],part:'nose'}],[{...drags[0],scope:'forever'}],[{...drags[0],frame:-1}],[{...drags[0],reach:0}],[{...drags[0],position:[0,0]}],[{...drags[0],position:[0,'1',0]}],Array(25).fill(drags[0]),'x'])
       ok((await say('move',{drags:bad})).error?.code==='rlink.drag_list',`D11 refused: ${JSON.stringify(bad).slice(0,70)}`);
     const stranger=await app.createSession({title:'stranger',cwd});
     ok((await post({sessionId:stranger.id,action:'move',drag:opened.drag,drags})).error?.code==='rlink.drag_gone','D12 the number of a visit is of no use to another thread');
     ok((await say('move',{drag:'0'.repeat(32),drags})).error?.code==='rlink.drag_gone','D12b an unknown number says so, and the page opens it again');
     helpers.answer=()=>({ok:false,code:'long'});
     ok((await say('move',{drags})).error?.code==='rlink.drag_long','D13 what the helper refuses has words of its own');
+    helpers.answer=()=>({ok:false,code:'swivel_budget'});
+    const costly=await say('move',{drags});
+    ok(costly.error?.code==='rlink.drag_list' && costly.error.params.reason==='swivel_budget' && !helper.ended,
+      'D13a an excessive swivel request can be reduced without reopening the motion');
     helpers.answer=()=>({ok:false,code:'engine',error:'C:/secret/path broke'});
     const broke=await say('move',{drags});
     ok(broke.error?.code==='rlink.drag_failed' && !JSON.stringify(broke).includes('secret'),'D14 an error of the engine comes without its text');
@@ -127,10 +131,11 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     ok(calls.every(c=>c.args.unreal===false && c.args.blender===false),'D18 files that the source did not have are not made');
     ok(ledger()===before+2 && !app.RuyiHyperLink.openJobs(sessionId).length && !app.HyperLinkThreads.heard(sessionId,99).some(row=>calls.some(c=>hash('ruyi.hyperlink.v1/motion/'+c.args.idempotencyKey).slice(0,32)===row.jobId)),'D19 the records are there, and the thread is not woken and told nothing: it was the person');
     ok(operations()===prior+1,'D19a one recovery record for both jobs and both presses');
-    const shelf=await app.RuyiHyperLink.inspect({action:'library',series:true},{session:mine,workingDir:cwd,viewer:true,recheckProject:async()=>true},config);
+    const library=()=>app.RuyiHyperLink.inspect({action:'library',series:true},{session:mine,workingDir:cwd,viewer:true,recheckProject:async()=>true},config);
+    const shelf=await library();
     const versions=new Map(shelf.series?.map(v=>[v.ref,v.work?.from?.ref]));
-    ok(versions.get(versions.get(kept.ref))===take.ref && calls.every(c=>!('rlinkWork' in c.args)),
-      'D19c both steps link to their sources in the work history even when the engine omits source metadata');
+    ok(versions.get(kept.ref)===take.ref && !shelf.series.some(v=>v.sha256===between.sha256) && calls.every(c=>!('rlinkWork' in c.args)),
+      'D19c only the final step appears in the work history and links directly to the original');
     calls.length=0;
     await change(sessionId,{permissionMode:'plan'});
     ok((await say('check',{drags})).mayKeep===false,'D19b a final check sees permission removed since open');
@@ -147,13 +152,25 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     ok((await say('kept',{key:key(4)})).error?.code==='rlink.drag_unkept','D22a also to a page that was left and comes back');
     fails.clear();
     ok((await say('keep',{drags:[drags[1]],key:key(4)})).ok && new Set(calls.map(c=>c.args.idempotencyKey)).size===2,'D22b and it can be tried again: the same list, a new job');
-    // Hips and a hand are two jobs. When the second one fails, the first has made a version already. It is said, and used again.
+    // Hips and a hand are two jobs. The first is reusable but never a work, even after a break.
     calls.length=0; fails.add('motion_compose'); let made=jobs;
-    ok((await say('keep',{drags,key:key(9)})).error?.code==='rlink.drag_half' && jobs===made+1,'D22c only the hips were done: the page hears that such a version is there');
+    let middle, during;
+    client.callTool=async(name,args)=>{
+      if (name==='motion_compose') {
+        middle=known[args.clips[0].source.split('/')[1]].rlink.artifacts[0];
+        during=await library();
+      }
+      return usual(name,args);
+    };
+    ok((await say('keep',{drags,key:key(9)})).error?.code==='rlink.drag_half' && jobs===made+1,'D22c only the hips were done');
+    client.callTool=usual;
+    ok([during,await library()].every(view=>view?.series?.some(v=>v.ref===take.ref) && !view.series.some(v=>v.sha256===middle.sha256)),
+      'D22c1 the intermediate work stays off the shelf during the chain and after failure');
     fails.clear();
     ok((await say('kept',{drags,key:key(9)})).error?.code==='rlink.drag_half' && calls.length===2,'D22c2 checking the partial result starts no job');
     const whole=await say('keep',{drags,key:key(9)}), hipsJobs=calls.filter(c=>c.name==='motion_keyframe').map(c=>c.args.idempotencyKey);
     ok(whole.ok && jobs===made+2 && hipsJobs.length===1 && new Set(hipsJobs).size===1,'D22d the next try makes the second job only '+JSON.stringify([whole.ok,jobs-made,hipsJobs.length]));
+    ok(!(await library()).series.some(v=>v.sha256===middle.sha256),'D22d1 a status refresh on retry preserves the intermediate receipt flag');
     /* ── a page that is left while a version is made ── */
     calls.length=0; let go; const slow=new Promise(resolve=>go=resolve);
     client.callTool=async(name,args)=>{ if (name==='motion_compose') await slow; return usual(name,args); };
