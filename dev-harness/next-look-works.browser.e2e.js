@@ -82,6 +82,8 @@ function measure() {
           ok(await wait("document.querySelectorAll('.look-work-card').length===1 && !!document.querySelector('.look-work-chosen')"),'chosen works only');
           await choose('all');
           ok(await wait(grid),'all works again');
+          // A Windows server has animation switched off, and then nothing moves on focus. run-all gives its switch only to tests that name the browser themselves.
+          await fx.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
           await evaluate("document.querySelector('.look-work-card').focus(),true");
           ok(await wait("document.querySelectorAll('.look-work-motion .ms-view > canvas').length===1 && document.querySelectorAll('.look-work-motion .ms-track > canvas').length===1"),'one moving thumbnail on focus');
           await enter('.look-work-job button + button');
