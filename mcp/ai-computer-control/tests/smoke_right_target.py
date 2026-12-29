@@ -149,20 +149,23 @@ def test_dispatch():
     out = keyboard.press_key("enter", window=desk.mail)
     check(not out["ok"] and not fake.log, "a numeric handle cannot match another window's title")
 
-    fake = fresh()
-    with Program(0, True) as pc:
-        pc.desk.at = pc.window
-        only_keys(pc.field)
-        out = step(pc, "Name", action="set_value", text="{Enter}")
-        check(out["ok"] and keys(fake) == "^a{Enter}", f"literal braces in a field {keys(fake)!r}")
-        fake.log.clear()
-        def focused():
-            if keys(fake) == "^":
-                pc.desk.at = pc.desk.mail
-            return pc.field
-        uia.focused = focused
-        out = step(pc, "Name", action="set_value", text="Ada")
-        check(not out["ok"] and keys(fake) == "^" and not HANDS.holds(), "a window came during the focus check, before Ctrl+A")
+    if uia._IMPORT_ERROR:      # the keys of a field go through that package
+        print("  (uiautomation not installed)")
+    else:
+        fake = fresh()
+        with Program(0, True) as pc:
+            pc.desk.at = pc.window
+            only_keys(pc.field)
+            out = step(pc, "Name", action="set_value", text="{Enter}")
+            check(out["ok"] and keys(fake) == "^a{Enter}", f"literal braces in a field {keys(fake)!r}")
+            fake.log.clear()
+            def focused():
+                if keys(fake) == "^":
+                    pc.desk.at = pc.desk.mail
+                return pc.field
+            uia.focused = focused
+            out = step(pc, "Name", action="set_value", text="Ada")
+            check(not out["ok"] and keys(fake) == "^" and not HANDS.holds(), "a window came during the focus check, before Ctrl+A")
 
     fake, desk = fresh(), plug()
     move = fake.move
