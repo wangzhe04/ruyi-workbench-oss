@@ -170,7 +170,8 @@ ok(/\.usage-budget-banner\.over[^{]*\{[^}]*--warn/.test(css) || /\.usage-budget-
 ok(/\.usage-bar-fill\b/.test(css) && /\.usage-trend-bar\b/.test(css), '⑫ 条填充 + 趋势柱样式');
 ok(/\.sr-only\b/.test(css), '⑫ .sr-only 视觉隐藏样式存在');
 {
-  const usageCss = css.slice(css.indexOf('成本 / 用量看板'));
+  // Only the sheet of this page. What comes after it in the joined text belongs to others (the axes of a motion curve have fixed colours).
+  const usageCss = fs.readFileSync(path.join(PUB, 'css', 'views', 'usage.css'), 'utf8');
   ok(/tabular-nums/.test(usageCss), '⑫ 用量数字用 tabular-nums');
   ok(!/#[0-9a-fA-F]{6}/.test(usageCss.replace(/--ruyi-cloud[^;]*;/g, '')), '⑫ 用量 CSS 走 token（无硬编码十六进制色）');
 }
