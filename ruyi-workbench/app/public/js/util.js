@@ -495,6 +495,27 @@ export function chatProviders(config) {
   return providers.filter(p => p && !isSpeechOnlyProvider(p));
 }
 
+// 只限定管家。向量化与语音识别不生成对话回复；音视频输入标记不影响对话能力。
+export function stewardNonChatKind(entry) {
+  if (!Array.isArray(entry?.caps)) return '';
+  if (isSpeechOnlyProvider({ models: [entry] })) return 'speech';
+  return entry.caps.includes('embedding') ? 'embedding' : '';
+}
+
+export function stewardChatProviders(config) {
+  return chatProviders(config).filter(p => !Array.isArray(p.models) || !p.models.length
+    || p.models.some(model => !stewardNonChatKind(model)));
+}
+
+// 混合端点还要检查实际选中的模型。旧版纯字符串模型和手填名称没有能力标记，不能仅凭名称推断。
+export function stewardModelTarget(provider, selected) {
+  const models = Array.isArray(provider?.models) ? provider.models : [];
+  const first = typeof models[0] === 'string' ? models[0] : models[0]?.id;
+  const model = String(selected || '').trim() || String(provider?.model || '').trim() || String(first || '').trim();
+  const entry = models.find(row => row?.id === model);
+  return { model, nonChat: stewardNonChatKind(entry) };
+}
+
 // U14 走查：Provider/Claude 端点预设的 label 是后端 05-claude-engine.js 里的字面量（不过 i18n
 // 管线），其中几条带中文描述（"自定义 (OpenAI 兼容 / 内网自建)"／本机模型这几处）
 // 在 en-US 下仍会照原样露出。不改后端（硬约束：app/src 之外也不轻易碰它），前端按 preset id 查一份

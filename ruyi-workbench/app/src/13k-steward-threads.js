@@ -1855,14 +1855,8 @@ async function stewardImplQuickAsk(args, ctx, config) {
 // 为什么在这里而不是在 13i:13i 只认三条 seq 日志,不读会话正文;而交付正文与本回合的文件账都要装载
 // 会话。放在 13g 并经命名空间回调,13i 就不需要认识 13g 的任何符号(前向边红线)。
 // 旁路纪律:抛错绝不反噬轮询器 —— 13i 那边整段包在 try 里,补不上就是少几个字段。
-// 127 波 2-quater B1 ③(45 号文 §2-quater.1 取证 1):管家今天根本看不到命令原文 —— 13i 归一化 needs_you 时
-// 「永不带 iv.input」(那条单测锁不动)。可豁免命中的权限待决偏偏是管家要讲给用户听的那一类:用户真机上它只能
-// 说「命令原文我这边看不到」。所以只给【豁免命中的权限待决】补一份经过三道处理的摘录,其余待决零新增字段:
-//   ① 按 06i stewardExemptScanInput 的 tier 口径决定看不看 input(read/edit 档只看工具名 —— 摘录为空串);
-//   ② stewardExemptHits 判全部命中:没有命中就返回 null(调用方据此一个字段都不挂);
-//   ③ 摘录 = 04 redact(REDACT_PATTERNS 单一来源)→ 06i stewardExemptExcerpt(尖括号中和 + 以命中处为中心截 300 字)。
-// 返回 { categories(类别键,去重保序;纯工具名命中时为空数组), floor(任一命中是底线), commandExcerpt }。
-// 收件箱行(stewardEnrichInboxRows)与 steward_thread_status.pending[] 读的是这同一个函数。
+// 收件箱和线程详情共用的权限摘要。只提供已脱敏的命令摘录，不下发原始 input。
+// 对完整且直接的外网命令补 network 分类，与 13l 代批判断一致。
 function stewardPendingExecutionSummary(iv) {
   if (!iv || iv.type !== 'permission' || iv.status !== 'pending') return null;
   const job = pendingPermissions.get(String(iv.id))?.job, scan = stewardExemptScanInput(iv.tier, iv.input);
@@ -1876,7 +1870,12 @@ function stewardExemptPendingSummary(iv) {
   const v = (iv && typeof iv === 'object') ? iv : null;
   if (!v || String(v.type || '') !== 'permission' || String(v.status || '') !== 'pending') return null;
   const scanInput = stewardExemptScanInput(v.tier, v.input);
-  const verdict = stewardExemptHits(String(v.toolName || ''), scanInput);
+  const tool = String(v.toolName || '');
+  const verdict = stewardExemptHits(tool, scanInput);
+  if (!verdict.hits.length && stewardAutoAskSensitiveKind(tool, scanInput) === 'egress' &&
+      !stewardAutoAskIndirect(scanInput) && !stewardAutoAskScanIncomplete(tool, scanInput)) {
+    verdict.hits.push({ by: 'network', category: 'network', floor: false });
+  }
   if (!verdict.hits.length) return null;
   const categories = [...new Set(verdict.hits.map(hit => hit.category).filter(Boolean))];
   const commandExcerpt = scanInput == null

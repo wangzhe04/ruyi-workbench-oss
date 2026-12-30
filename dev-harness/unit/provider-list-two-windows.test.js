@@ -29,7 +29,7 @@ async function answer(url, options) {
 async function windowB() {
   posts = [];
   document.body.replaceChildren();
-  for (const [tag, id] of [['div', 'toastTray'], ['div', 'contextMeter'], ['div', 'paletteModal'], ['input', 'paletteInput'], ['div', 'paletteList'], ['div', 'stab-voice']]) page.add(tag, id);
+  for (const [tag, id] of [['div', 'toastTray'], ['input', 'workspaceInput'], ['div', 'contextMeter'], ['div', 'paletteModal'], ['input', 'paletteInput'], ['div', 'paletteList'], ['div', 'stab-voice']]) page.add(tag, id);
   const { state } = await page.load('state.js'), i18n = await page.load('i18n.js'), { api } = await page.load('net.js');
   await i18n.setLocale('en-US');
   await app.writeConfig({ ...(await app.readConfig()), activeProvider: 'deepseek', providers: [provider('deepseek')] });

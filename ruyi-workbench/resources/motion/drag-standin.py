@@ -4,7 +4,8 @@ Preview and Keep share an ordered sequence of motion_keyframe and motion_compose
 python -I -B -X utf8 drag-standin.py <folder of the engine>
 One JSON object per line on stdin and stdout: open {source, sha256}, move {drags}, check {drags}, plan {drags}.
 Open describes the parts. Each drag names part, frame, reach, optional scope and either position (world metres)
-or angles (degrees). Without scope it fades on both sides as before.
+or angles (degrees). Optional bezier.in and bezier.out describe the incoming and outgoing ramps
+with two normalized time/weight pairs each. Without them the engine's own smooth fade is used.
 """
 import base64
 import hashlib
@@ -59,15 +60,61 @@ def span(d, n):
     return max(0, a-reach), a, b, min(n-1, b+reach)
 
 
+def valid_curve(curve):
+    return (isinstance(curve, dict) and set(curve) == {"in", "out"}
+            and all(isinstance(pair, list) and len(pair) == 4
+                    and all(type(v) in (int, float) and 0 <= v <= 1 for v in pair)
+                    and pair[0] <= pair[2] for pair in curve.values()))
+
+
+def influence(d, frames):
+    """Evaluate time before weight. Clipping the take does not stretch the visible ramp."""
+    u = (np.asarray(frames)-d["frame"])/d["reach"]
+    scope = d.get("scope", "local")
+    if scope in ("whole", "until"):
+        u = np.maximum(0., u)
+    if scope in ("whole", "onward"):
+        u = np.minimum(0., u)
+    if "bezier" not in d:
+        return fade(u)
+    result = np.asarray(u == 0, dtype=float)
+    for side in ("in", "out"):
+        incoming = side == "in"
+        ramp = ((-1 < u) & (u < 0)) if incoming else ((0 < u) & (u < 1))
+        if not ramp.any():
+            continue
+        x1, y1, x2, y2 = d["bezier"][side]
+        x = u[ramp]+1 if incoming else u[ramp]
+        lo, hi = np.zeros_like(x), np.ones_like(x)
+        for _ in range(30):
+            t = (lo+hi)*.5
+            left = 3*t*(1-t)*((1-t)*x1+t*x2)+t**3 < x
+            lo, hi = np.where(left, t, lo), np.where(left, hi, t)
+        t = (lo+hi)*.5
+        result[ramp] = 3*t*(1-t)*((1-t)*y1+t*y2)+(t**3 if incoming else (1-t)**3)
+    return result
+
+
 def weights(d, n):
-    """Only a truncated ramp needs extra samples: two keys would ease over the shorter duration."""
+    """Custom ramps become actual tool keys at each sampled frame, including a partial fade."""
     first, a, b, last = span(d, n)
     reach = d["reach"]
     frames = {first, a, b, last}
     for lo, hi in ((first, a), (b, last)):
-        if 0 < hi-lo < reach:
+        if "bezier" in d:
+            frames.update(range(lo, hi))
+        elif 0 < hi-lo < reach:
             frames.update(range(lo, hi, max(1, reach//16)))
-    return {t: float(fade((t-min(b, max(a, t)))/reach)) for t in sorted(frames)}
+    ordered = sorted(frames)
+    return dict(zip(ordered, influence(d, ordered).tolist()))
+
+
+def local_frames(rows, n):
+    frames = set()
+    for d in rows:
+        first, _, _, last = span(d, n)
+        frames.update(range(first, last+1))
+    return sorted(frames)
 
 
 def field(part):
@@ -222,6 +269,17 @@ class Sequence:
             self.values = {k: v.numpy() for k, v in motion.items()}
 
     def key(self, poses, blend=1, added=False):
+        # Dense ramps may exceed one tool request. Split between adjacent samples, never in a
+        # sustained interval. A 1-frame blend keeps adjacent batches from changing each other.
+        while len(poses) > motion_keys.MAX_POSES:
+            cut = motion_keys.MAX_POSES
+            while cut and poses[cut]["frame"] != poses[cut-1]["frame"]+1:
+                cut -= 1
+            if not cut:
+                cut = motion_keys.MAX_POSES
+            self.key(poses[:cut], 1, added)
+            poses = poses[cut:]
+            blend = 1
         c = self.clip
         spec = dict(source=c.name, blendFrames=blend)
         if added:
@@ -258,6 +316,23 @@ class Sequence:
         self.steps.append(dict(compose=dict(clips=[dict(source=c.name)], targets=targets)))
         r = fit_targets(data, sk, targets)[0]
         self.save(compose.promote(r) if r.shape[1] != 77 else r, self.p)
+
+    def curved_local(self, rows):
+        """Mix all overlapping edits for this part before asking for the per-frame offsets.
+        Compose's falloffFrames by itself cannot express a custom ramp."""
+        part = rows[0]["part"]
+        before = self.track(part)
+        by = self.clip.asked_of(part, rows, before)-before
+        if np.max(np.abs(by)) > 1000:
+            raise Refused("list")
+        poses = []
+        for t in local_frames(rows, self.clip.n):
+            offset = dict(by=by[t].tolist())
+            if part == "hips":
+                poses.append(dict(frame=t, pelvis=offset, leftFoot=dict(by=[0, 0, 0]), rightFoot=dict(by=[0, 0, 0])))
+            else:
+                poses.append({"frame": t, field(part): offset})
+        self.key(poses)
 
     def shift(self, d):
         part, f = d["part"], d["frame"]
@@ -377,9 +452,15 @@ class Sequence:
                 frames.add(edge)
             elif abs(anchor-edge) > margin:
                 frames.add(edge+margin*(1 if anchor > edge else -1))
+        if "bezier" in d:
+            frames.update(range(first, a))
+            frames.update(range(b+1, last+1))
+            margin = 1
         poses = []
-        for t in sorted(frames):
-            weight = fade((t-np.clip(t, a, b))/d["reach"])
+        ordered = sorted(frames)
+        for t, weight in zip(ordered, influence(d, ordered)):
+            if not weight:
+                continue
             value = float(np.clip(own[t]+weight*(angle-own[t]), -120, 120))
             poses.append({"frame": t, field(end): dict(position=points[t].tolist(), swivelDegrees=value)})
         self.key(poses, margin, added=True)
@@ -437,7 +518,7 @@ class Clip:
                 limits["position"] = [-1000, 1000]
             kind = "swivel" if part in SWIVELS else "aim" if part in ("head", "chest") else "move"
             rows.append(dict(part=part, joint=self.indices[part], kind=kind, limits=limits,
-                             scopes=SCOPES if keyed else ["local"]))
+                             scopes=SCOPES if keyed else ["local"], bezier=keyed))
         return rows
 
     def asked(self, drags):
@@ -451,9 +532,11 @@ class Clip:
             if (part not in PARTS or scope not in SCOPES or type(f) is not int or not 0 <= f < self.n
                     or type(reach) is not int or not 1 <= reach <= 120):
                 raise Refused("list")
-            if not self.modern and (part not in (*LIMBS, "hips") or scope != "local"):
+            if "bezier" in d and not valid_curve(d["bezier"]):
+                raise Refused("list")
+            if not self.modern and (part not in (*LIMBS, "hips") or scope != "local" or "bezier" in d):
                 raise Refused("unsupported")
-            if self.n > POSED and (part not in LIMBS or scope != "local"):
+            if self.n > POSED and (part not in LIMBS or scope != "local" or "bezier" in d):
                 raise Refused("long")
             if "angles" in d:
                 limits, values = ANGLES.get(part, {}), d["angles"]
@@ -469,13 +552,24 @@ class Clip:
         rows = sorted(last.values(), key=lambda d: d["frame"])
         # Each correction batch solves the entire clip. Bound the work before even the first pose.
         if any(d["part"] in SWIVELS for d in rows):
-            # What fades on both sides is solved together: the hips in one pass, hands and feet in another.
-            together = {d["part"] in LIMBS for d in rows if d["scope"] == "local" and d["part"] in (*LIMBS, "hips")}
-            passes = len(together)+sum(d["scope"] != "local" or d["part"] not in (*LIMBS, "hips") for d in rows)
+            # Ordinary local offsets share one solve per group. Custom local ramps use dense
+            # by keys for every overlapping edit to that part, even the smooth ones.
+            local = [d for d in rows if d["scope"] == "local" and d["part"] in (*LIMBS, "hips")]
+            curves = {d["part"] for d in local if "bezier" in d}
+            together = {d["part"] in LIMBS for d in local if d["part"] not in curves}
+            passes = len(together)+len(rows)-len(local)
+            for part in curves:
+                keys = local_frames([d for d in local if d["part"] == part], self.n)
+                # A gap between two separate ramps can push a split back by one sample.
+                passes += (len(keys)-1)//(motion_keys.MAX_POSES-1)+1
             for d in rows:
-                if d["part"] in SWIVELS:
-                    first, _, _, end = span(d, self.n)
+                first, a, b, end = span(d, self.n)
+                swivel = d["part"] in SWIVELS
+                if swivel:
                     passes += (end-first)//motion_keys.MAX_POSES+1
+                if "bezier" in d and d not in local:
+                    hold = 2+(b-a)//max(4, (b-a)//150+1) if swivel else 2
+                    passes += (a-first+end-b+hold-1)//motion_keys.MAX_POSES
             if passes*self.n > SWIVEL_FRAME_BUDGET:
                 raise Refused("swivel_budget")
         return rows
@@ -511,9 +605,11 @@ class Clip:
         for d in rows:
             if d["part"] == "body":
                 seq.shift(d)
-        hips = self.poses([d for d in rows if d["part"] == "hips" and d["scope"] == "local"], seq.p)
-        if hips:
-            seq.key(hips)
+        hips = [d for d in rows if d["part"] == "hips" and d["scope"] == "local"]
+        if any("bezier" in d for d in hips):
+            seq.curved_local(hips)
+        elif hips:
+            seq.key(self.poses(hips, seq.p))
         for part in ("hips", "chest", *SHOULDERS, "head", *LIMBS):
             for d in rows:
                 if d["part"] != part:
@@ -527,7 +623,11 @@ class Clip:
             seq.feet[foot] = self.asked_of(foot, local, seq.feet[foot])
         for part in seq.goals:
             seq.goals[part] = self.asked_of(part, local, seq.goals[part])
-        seq.local(local)
+        curves = {d["part"] for d in local if "bezier" in d}
+        for part in LIMBS:
+            if part in curves:
+                seq.curved_local([d for d in local if d["part"] == part])
+        seq.local([d for d in local if d["part"] not in curves])
         for d in rows:
             if d["part"] in SWIVELS:
                 seq.swivel(d)
@@ -554,10 +654,14 @@ class Clip:
         if not own:
             return track
         frames = np.arange(self.n)
-        w = np.stack([fade((frames-d["frame"])/d["reach"]) for d in own], axis=1)
+        w = np.stack([influence(d, frames) for d in own], axis=1)
         odds = w/np.maximum(1e-10, 1.-w)
         by = odds @ np.stack([np.array(d["position"], float)-track[d["frame"]] for d in own])/np.maximum(1e-12, odds.sum(axis=1, keepdims=True))
-        return track+(1.-np.prod(1.-w, axis=1, keepdims=True))*by
+        result = track+(1.-np.prod(1.-w, axis=1, keepdims=True))*by
+        if any("bezier" in d for d in own):
+            for d in own:
+                result[d["frame"]] = d["position"]
+        return result
 
     def missed(self, rows, seq, xyz):
         def track(part):
@@ -676,7 +780,7 @@ class Clip:
     def plan(self, drags):
         seq, rows = self.solve(drags)
         answer = dict(steps=seq.steps, rootMotion=self.root)
-        if all(d["scope"] == "local" and d["part"] in (*LIMBS, "hips") for d in rows):
+        if all(d["scope"] == "local" and d["part"] in (*LIMBS, "hips") and "bezier" not in d for d in rows):
             answer.update(keyframe=None, compose=None)
             for step in seq.steps:
                 answer.update(step)

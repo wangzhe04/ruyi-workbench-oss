@@ -615,6 +615,42 @@ const fnDone = (...item) => ({ type: 'response.output_item.done', item: fnItem(.
 const completed = (...output) => ({ type: 'response.completed', response: { status: 'completed', output } });
 const responseStream = (...events) => runCase({ body: RESP_BODY_TOOLS, steps: [{ sse: sse(...events) }] });
 
+test('failed Responses with hidden output never become blank retryable failures or executable calls', () => withFetch(async () => {
+  const failure = output => ({ status: 'failed', error: { code: 'server_error' }, output });
+  for (const output of [[fnItem(1, '{}')], [{ type: 'web_search_call', status: 'completed' }],
+    [{ type: 'message', content: [{ type: 'output_text', text: 'partial' }] }],
+    [{ type: 'reasoning', summary: [{ type: 'summary_text', text: 'partial' }] }]]) {
+    for (const step of [{ jsonResponse: failure(output) }, { sse: sse({ type: 'response.failed', response: failure(output) }) }]) {
+      const { result, events } = await runCase({ body: RESP_BODY_TOOLS, steps: [step] });
+      assert.equal(result.hadOutput, true);
+      assert.equal(srv.providerCallIsTransient(result), false);
+      assert.deepEqual(result.toolCalls, []);
+      assert.equal(events.some(event => event.type === 'assistant_delta'), false);
+    }
+  }
+  const empty = await responseStream({ type: 'response.output_item.added', item: { type: 'message', content: [] } },
+    { type: 'response.failed', response: failure([]) });
+  assert.equal(srv.providerCallIsTransient(empty.result), true);
+}));
+
+test('a search already in progress prevents retry after EOF, a reset or an upstream failure', () => withFetch(async () => {
+  const searching = { type: 'response.web_search_call.searching', item_id: 'searching' };
+  for (const tail of [[], [{ type: 'error', code: 'server_error' }]]) {
+    const { result } = await responseStream(searching, ...tail);
+    assert.equal(result.hadOutput, true);
+    assert.equal(result.transportError, undefined);
+    assert.equal(srv.providerCallIsTransient(result), false);
+  }
+  const reset = await runCase({ body: RESP_BODY_TOOLS, steps: [{ sse: sse(searching),
+    streamError: { message: 'terminated', causeMessage: 'connection reset', causeCode: 'ECONNRESET' } }] });
+  assert.ok(reset.thrown, 'same as a reset after visible output');
+  const call = await responseStream(fnAdded(1, ''), { type: 'error', code: 'server_error' });
+  assert.equal(srv.providerCallIsTransient(call.result), false);
+  const partial = await responseStream({ type: 'response.output_item.added', item: { type: 'web_search_call', id: 'ws', status: 'in_progress' } },
+    searching, { type: 'error', code: 'server_error' });
+  assert.equal(srv.providerCallIsTransient(partial.result), false);
+}));
+
 test('Responses keeps the confirmed function and its arguments together', () => withFetch(async () => {
   const del = { ...fnItem(1, '{"path":"notes.bak"}'), name: 'file_delete' };
   const read = { ...del, name: 'file_read', arguments: '{"path":"notes"}' };

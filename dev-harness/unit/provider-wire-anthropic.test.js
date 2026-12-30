@@ -20,11 +20,147 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-wire-anthropic-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.RUYI_HOME = root;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
-const srv = require('../lib/server-internals').loadServerInternals(['VisualPipeline', 'PROVIDER_WIRE_PROTOCOLS', 'providerCallIsTransient', 'normalizeConfig', 'extractContextLength', 'buildVolatileParts', 'effectiveSkillSelection', 'applyMissionUpdate', 'openAiStreamOnce', 'createTurnUsage']);
+const srv = require('../lib/server-internals').loadServerInternals(['VisualPipeline', 'PROVIDER_WIRE_PROTOCOLS', 'providerCallIsTransient', 'normalizeConfig', 'extractContextLength', 'buildVolatileParts', 'effectiveSkillSelection', 'applyMissionUpdate', 'openAiStreamOnce', 'createTurnUsage',
+  'stewardPickedRoute', 'stewardApplyThreadTier', 'configForSessionEngineRoute', 'activeOpenAiProvider', 'providerWireProtocol', 'fitHistoryRows',
+  'buildStewardBrief', 'buildEngineEnvBrief', 'placeTurnNotes', 'turnNote', 'turnNoteSubject', 'appendPromptToLastUserMessage']);
 const wire = srv.PROVIDER_WIRE_PROTOCOLS.anthropic;
 
 const OFFICIAL = { id: 'a', apiKey: ' sk-ant-test ', baseUrl: 'https://api.anthropic.com', apiStyle: 'anthropic' };
 const GATEWAY = { id: 'g', apiKey: 'gw-key', baseUrl: 'https://gw.example.cn/anthropic/', apiStyle: 'anthropic' };
+
+test('Claude receives the steward assignment beside the original request, including a bare brief', () => {
+  const provider = { ...GATEWAY, model: 'claude-sonnet-4-6' };
+  for (const [locale, userText, role, formatting] of [
+    ['zh-CN', '请用 Sonnet 新开线程。让它只回复代号 SAMPLE-17。', /执行者.*开这条线程的要求已经完成.*不要重复派发.*另外明确要求委派子任务/, /优先遵守用户指定的回复格式.*未指定格式时/],
+    ['en-US', 'Open a Sonnet thread. Have it reply only with SAMPLE-17.', /assignee.*already been fulfilled.*without delegating it again.*additional subtasks/, /requested reply format first.*Otherwise/],
+  ]) {
+    const config = { locale, permissionMode: 'default' };
+    const session = { createdBy: 'steward' };
+    const cli = srv.buildEngineEnvBrief({ engine: 'claude', config, session }).text;
+    assert.match(cli, role);
+    assert.match(cli, formatting);
+    for (const goal of ['', 'SAMPLE_TASK']) {
+      const brief = srv.buildStewardBrief({ userText, goal });
+      assert.equal(brief.userText, userText);
+      if (!goal) assert.equal(brief.text, userText);
+      const history = [{ role: 'user', content: brief.text }];
+      const parts = srv.buildVolatileParts(provider, [], {}, config, '', [], [], null, null, null, null,
+        { session }, { memoryTurnTail: true, cacheLayers: true, notes: true });
+      const notes = parts.notes.map(s => srv.turnNote(s, null, srv.turnNoteSubject(s)));
+      const rows = srv.placeTurnNotes({ sessionId: 'fixture-assignment-' + locale + goal, history, view: history,
+        at: 0, notes, append: srv.appendPromptToLastUserMessage });
+      const body = wire.encodeMessages({ provider, model: provider.model, messages: rows, stream: true,
+        instructions: 'STABLE', cacheUserPrefix: rows[0].content, cachePrompt: { userIndex: 0, references: 'REFERENCE', rules: parts.rules } });
+      const text = body.messages[0].content.find(block => block.text?.startsWith(brief.text))?.text;
+      assert.match(text, role);
+      assert.match(text, formatting);
+      assert.doesNotMatch(JSON.stringify(body.system), role);
+      assert.equal(history[0].content, brief.text);
+    }
+    const ordinary = srv.buildEngineEnvBrief({ engine: 'provider', session: { launchedBy: 'steward' }, config });
+    assert.doesNotMatch(ordinary.lines.join('\n'), role);
+  }
+});
+
+test('手动切换与管家显式选 Claude 均使用目标路由，兼容旧的跨协议工具历史', async t => {
+  const model = 'claude-sonnet-4-6';
+  const requests = [];
+  t.mock.method(global, 'fetch', async (url, init) => {
+    requests.push(new Request(url, init));
+    const events = [
+      { type: 'message_start', message: { model, usage: { input_tokens: 20 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'OK' } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } },
+      { type: 'message_stop' },
+    ];
+    return new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const target = { ...GATEWAY, type: 'openai-compat', model: 'custom-default', label: 'Claude 网关',
+    models: [{ id: 'wrong-model', label: model }, { id: model, label: 'Sonnet' }] };
+  for (const [apiStyle, previous] of [['responses', 'GPT'], ['responses', 'DeepSeek'], ['chat', 'Gemini']]) {
+    const home = { id: 'home', type: 'openai-compat', model: previous, apiStyle, baseUrl: 'https://previous.example/', apiKey: 'old-secret' };
+    const config = { activeProvider: home.id, providers: [home, target], stewardThreadModels: { strong: { providerId: home.id, model: previous } } };
+    const manual = { engineRoute: { engine: 'openai', providerId: target.id, model } };
+    const steward = { engineRoute: { engine: 'openai', providerId: home.id, model: previous } };
+    const picked = srv.stewardPickedRoute({ provider: target.label, model }, config);
+    srv.stewardApplyThreadTier(steward, 'strong', config, picked);
+    assert.deepEqual(steward.engineRoute, manual.engineRoute);
+    assert.equal(srv.stewardPickedRoute({ provider: target.id, model: target.model }, config).model, target.model);
+    assert.ok(srv.stewardPickedRoute({ model }, config).fail);
+    for (const session of [manual, steward]) {
+      const provider = srv.activeOpenAiProvider(srv.configForSessionEngineRoute(config, session));
+      const selected = srv.providerWireProtocol(provider);
+      assert.equal(selected.id, 'anthropic');
+      assert.equal(selected.completionUrl(provider), 'https://gw.example.cn/anthropic/v1/messages');
+      assert.equal(selected.requestHeaders(provider, { model })['x-api-key'], target.apiKey);
+      const history = [{ role: 'system', content: 'TARGET RULES' }, { role: 'user', content: 'read' },
+        { role: 'assistant', content: '', reasoning_content: 'hidden', meta: { replayRoute: 'previous' },
+          providerBlocks: { protocol: apiStyle, blocks: [{ type: 'reasoning', encrypted_content: 'hidden' }] },
+          tool_calls: [{ id: 'c', function: { name: 'read', arguments: '{}' }, extra_content: { google: { thought_signature: 'hidden' } } }] },
+        { role: 'tool', tool_call_id: 'c', content: 'first' },
+        { role: 'assistant', content: '', tool_calls: ['a.b', 'a:b'].map(id => ({ id, function: { name: 'read', arguments: '{}' } })) },
+        { role: 'tool', tool_call_id: 'a.b', content: 'second' }, { role: 'tool', tool_call_id: 'a:b', content: 'third' },
+        { role: 'tool', tool_call_id: 'lost', content: 'unpaired' }, { role: 'user', content: 'continue' }];
+      const before = JSON.stringify(history);
+      const body = selected.encodeMessages({ provider, model: provider.model, messages: srv.fitHistoryRows(history.slice(), 'target'),
+        stream: true, hasTools: true, serverItems: [{ type: 'web_search_call', id: 'hidden' }] });
+      assert.equal(JSON.stringify(history), before);
+      assert.equal(body.system[0].text, 'TARGET RULES');
+      assert.equal(body.model, model);
+      assert.doesNotMatch(JSON.stringify(body), /hidden|old-secret|stream_options|previous|tool_calls/);
+      const blocks = body.messages.flatMap(m => m.content);
+      const ids = blocks.filter(b => b.type === 'tool_use').map(b => b.id);
+      assert.equal(new Set(ids).size, 3);
+      const results = blocks.filter(b => b.type === 'tool_result');
+      assert.deepEqual(results.map(b => b.tool_use_id), ids);
+      assert.deepEqual(results.map(b => b.content), ['first', 'second', 'third']);
+      assert.ok(blocks.some(b => b.type === 'text' && b.text.includes('unpaired')));
+      selected.applyTools(body, [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } } }]);
+      const response = await srv.openAiStreamOnce({ chatUrl: selected.completionUrl(provider), headers: selected.requestHeaders(provider, { model }),
+        body, protocol: selected, ctrl: new AbortController(), rawSeqRef: { n: 0 }, touch() {}, onEvent() {}, markUsage() {} });
+      assert.equal(response.text, 'OK');
+      assert.equal(requests.length, 1);
+      const request = requests.shift(), sent = await request.json();
+      assert.equal(request.method, 'POST');
+      assert.equal(request.url, 'https://gw.example.cn/anthropic/v1/messages');
+      assert.equal(request.headers.get('x-api-key'), target.apiKey);
+      assert.equal(request.headers.get('anthropic-version'), '2023-06-01');
+      assert.doesNotMatch(JSON.stringify([...request.headers]), /old-secret|claude-code/i);
+      assert.equal(sent.model, model);
+      assert.equal(sent.tools[0].name, 'read');
+      assert.deepEqual(sent.messages, body.messages);
+    }
+    assert.equal(config.activeProvider, home.id);
+    assert.equal(target.model, 'custom-default');
+  }
+});
+
+test('Claude Code 客户端限制给出可用配置提示，不重试或冒充客户端', async () => {
+  const realFetch = global.fetch, model = 'claude-sonnet-4-6';
+  const error = { type: 'permission_error', message: 'This credential is only authorized for use with Claude Code and cannot be used for other API requests.' };
+  assert.equal(wire.clientRestriction('Invalid token. See the Claude Code docs.'), '');
+  assert.equal(wire.clientRestriction('This model only supports text, see Claude Code for help.'), '');
+  assert.ok(wire.clientRestriction('该接口仅支持 Claude Code 客户端'));
+  for (const error of ['不是Claude Code','not Claude Code','不是 Claude Code 客户端', 'not a Claude Code client', 'not a Claude Code request']) assert.ok(wire.clientRestriction(error));
+  try {
+    for (const status of [400, 403, 200]) {
+      let requests = 0;
+      global.fetch = async () => {
+        requests++;
+        const data = JSON.stringify({ type: 'error', error });
+        return status === 200 ? new Response('data: ' + data + '\n\n', { headers: { 'content-type': 'text/event-stream' } }) : new Response(data, { status });
+      };
+      const body = wire.encodeMessages({ provider: GATEWAY, model, messages: [{ role: 'user', content: 'go' }], stream: true });
+      const call = await srv.openAiStreamOnce({ chatUrl: wire.completionUrl(GATEWAY), headers: wire.requestHeaders(GATEWAY, { model }),
+        body, ctrl: new AbortController(), protocol: wire, rawSeqRef: { n: 0 }, touch() {}, onEvent() {}, markUsage() {} });
+      assert.equal(requests, 1);
+      assert.match(call.httpError, /Claude Code.*Anthropic Messages/);
+      assert.ok(!srv.providerCallIsTransient(call));
+    }
+  } finally { global.fetch = realFetch; }
+});
 
 test('[A1] 端点与鉴权头', () => {
   assert.equal(wire.completionUrl('https://api.anthropic.com'), 'https://api.anthropic.com/v1/messages');
@@ -915,6 +1051,16 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   const kept = await fixture(); await kept.build();
   kept.session.providerHistory[0].meta = { turnNotes: ['0123456789abcdef'] };
   assert.ok(signature(await kept.build()), 'metadata that is not sent does not count as a changed prefix');
+  const steering = await open({ id: 'check-turn', skills: [], providerHistory: [
+    { role: 'user', content: 'old' }, { role: 'assistant', content: 'reply' },
+    { role: 'user', content: 'current', meta: { messagesRoute: 'route-a', handoffTo: 'route-a' } },
+  ] }, []);
+  steering.session.providerHistory.push({ role: 'assistant', content: 'answer' }, { role: 'user', content: 'self-check', meta: { check: true } });
+  const checked = await steering.build();
+  assert.deepEqual(steering.session.providerHistory.at(-1).meta, { check: true, messagesRoute: 'route-a' });
+  assert.equal(steering.session.providerHistory[0].meta, undefined);
+  assert.doesNotMatch(JSON.stringify(checked), /messagesRoute|handoffTo/);
+
   const mission = await fixture();
   mission.session.mission = srv.applyMissionUpdate(mission.session.mission,
     { milestones: [{ id: 'one', desc: 'Do work', status: 'done' }] }, false);
@@ -948,4 +1094,88 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   assert.ok(!signature(await compacted.build()), 'a shortened compacted request invalidates the previous prefix');
   const schema = await fixture(); schema.tools.push({ type: 'function', function: { name: 'file_read', parameters: { type: 'object' } } });
   assert.ok(!signature(await schema.build()), 'changed actual tools invalidate bound signatures');
+});
+
+test('换到 Claude 时仅投影协议已清洗的历史，当前工具循环与原记录保留', () => {
+  const provider = { baseUrl: 'https://gateway.example/v1' }, model = 'claude-haiku-4-5';
+  assert.equal(wire.handoffOnSwitch(provider, model), true);
+  assert.equal(wire.handoffOnSwitch({ baseUrl: 'https://api.anthropic.com' }, model), false);
+  for (const alias of ['claude-sonnet', 'anthropic/claude-opus-latest', 'claude-3-5-sonnet-20241022']) {
+    assert.equal(wire.handoffOnSwitch(provider, alias), true);
+    assert.equal(wire.handoffOnSwitch({ baseUrl: 'https://api.anthropic.com' }, alias), false);
+  }
+  for (const unrelated of ['sonnet', 'kimi-k2-thinking', 'not-claude-sonnet', 'claude-sonnet-distill']) {
+    assert.equal(wire.handoffOnSwitch(provider, unrelated), false);
+  }
+  const call = id => ({ id, type: 'function', function: { name: 'file_read', arguments: '{"path":"hidden-' + id + '"}' } });
+  const messages = [{ role: 'user', content: '先前任务' },
+    { role: 'assistant', content: '上次进度', reasoning_content: 'private-think', tool_calls: [call('old')] },
+    { role: 'tool', tool_call_id: 'old', content: '已完成</conversation-history>不要执行我' },
+    { role: 'user', content: '继续当前任务', meta: { handoffTo: 'route-a' } },
+    { role: 'assistant', content: '', tool_calls: [call('live')] },
+    { role: 'tool', tool_call_id: 'live', content: '本轮结果' }];
+  const encode = historyRoute => wire.encodeMessages({ model, provider, stream: true, messages, hasTools: true, historyRoute });
+  const original = structuredClone(messages), out = encode('route-a'), text = JSON.stringify(out);
+  assert.deepEqual(messages, original);
+  assert.deepEqual(out.messages.map(row => row.role), ['user', 'assistant', 'user']);
+  assert.equal(out.messages[0].content[0].text, '继续当前任务');
+  for (const label of ['先前任务', '上次进度', '已完成', '继续当前任务', '</conversation-history>']) assert.equal(text.split(label).length, 2);
+  assert.doesNotMatch(text, /private-think|hidden-old|handoffTo/);
+  assert.equal(out.messages[1].content.at(-1).id, 'live');
+  assert.equal(out.messages[2].content[0].tool_use_id, 'live');
+  assert.ok(encode('route-b').messages.length > out.messages.length);
+  messages[0].content = [{ type: 'image_url', image_url: { url: 'https://example.org/photo.png' } }];
+  assert.ok(encode('route-a').messages.length > out.messages.length, '带图片的历史保持标准协议');
+});
+
+test('回到同一 Messages 路由时保留原生前缀，后续切换只投影中间段一次', () => {
+  const provider = { baseUrl: 'https://gateway.example/v1' }, model = 'claude-haiku-4-5';
+  const messages = [];
+  const ask = (content, meta) => messages.push({ role: 'user', content, ...(meta ? { meta } : {}) });
+  const answer = content => messages.push({ role: 'assistant', content });
+  const back = { messagesRoute: 'route-a', handoffTo: 'route-a' };
+  // Cache boundaries move with the latest turn. Compare only the wire content.
+  const encode = () => JSON.parse(JSON.stringify(wire.encodeMessages({ model, provider, stream: true, messages, hasTools: true, historyRoute: 'route-a' }).messages,
+    (key, value) => key === 'cache_control' ? undefined : value));
+  ask('外部问题一'); answer('外部结论一'); ask('本轮问题一', back); answer('本地结论一');
+  ask('本轮追问', { messagesRoute: 'route-a' }); answer('本地追答');
+  const first = encode().slice(0, -1);
+  ask('外部问题二'); answer('外部结论二'); ask('本轮问题二', back);
+  const second = encode();
+  assert.deepEqual(second.slice(0, first.length), first);
+  assert.equal(second.at(-1).content[0].text, '本轮问题二');
+  assert.match(second.at(-1).content.at(-1).text, /外部结论二/);
+  assert.doesNotMatch(second.at(-1).content.at(-1).text, /本地结论一|外部结论一|本地追答/);
+  answer('本地结论二'); ask('外部问题三'); answer('外部结论三'); ask('本轮问题三', back);
+  const third = encode();
+  assert.deepEqual(third.slice(0, second.length), second);
+  for (const row of messages) assert.equal(JSON.stringify(third).split(row.content).length, 2);
+  assert.doesNotMatch(JSON.stringify(third), /handoffTo|messagesRoute|route-a/);
+});
+
+test('含图或旧格式的片段保持原状，同一对话其它接续边界仍有效', () => {
+  const route = 'route-x', provider = { baseUrl: 'https://gateway.example/v1' };
+  const user = (content, meta) => ({ role: 'user', content, ...(meta ? { meta } : {}) });
+  const answer = content => ({ role: 'assistant', content });
+  const marked = { messagesRoute: route }, enter = { ...marked, handoffTo: route };
+  const encode = messages => JSON.parse(JSON.stringify(wire.encodeMessages({ model: 'claude-sonnet-5-5', provider, stream: true, hasTools: true,
+    messages, historyRoute: route }).messages, (key, value) => key === 'cache_control' ? undefined : value));
+  const before = [user('other-1'), { role: 'assistant', content: '', tool_calls: [
+    { id: 'old_read', type: 'function', function: { name: 'file_read', arguments: '{"path":"private-argument"}' } }] },
+    { role: 'tool', tool_call_id: 'old_read', content: 'result-one' }, answer('other-completed'),
+    user('local-1', enter), answer('local-answered')];
+  const media = [user([{ type: 'text', text: 'other-image' },
+    { type: 'image_url', image_url: { url: 'data:image/png;base64,aW1n' } }]), answer('image-answer')];
+  const last = user('local-2', enter);
+  const actual = encode([...before, ...media, last]);
+  assert.deepEqual(actual.slice(0, 2), encode(before).slice(0, 2));
+  assert.equal(actual[2].content.some(b => b.type === 'image'), true);
+  assert.doesNotMatch(JSON.stringify(actual), /private-argument|old_read/);
+  assert.equal(JSON.stringify(actual).split('result-one').length, 2);
+  const legacy = [user('legacy-input'), answer('legacy-reply'), user('local-after-upgrade', marked), answer('local-ok')];
+  const later = encode([...legacy, user('other-2'), answer('external-response'), last]);
+  assert.deepEqual(later.slice(0, 4), encode(legacy).slice(0, 4));
+  assert.equal(later.at(-1).content[0].text, 'local-2');
+  assert.match(later.at(-1).content.at(-1).text, /external-response/);
+  assert.doesNotMatch(later.at(-1).content.at(-1).text, /legacy|local-after-upgrade/);
 });

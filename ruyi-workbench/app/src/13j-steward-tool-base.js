@@ -749,10 +749,15 @@ function stewardPickedRoute(args, config) {
   // 用户点名了服务商:修前没有这个参数,管家照样把线程开在默认那家,活没人做,还要用户自己去切。
   const asked = String(args.provider || '').trim() ? findChatProvider(config, args.provider) : null;
   if (asked && !asked.provider) return { fail: stewardFail('invalid_request', `没有叫「${stewardSanitizeText(args.provider).slice(0, 80)}」的服务商。可用的:${asked.list.map(p => stewardSanitizeText(providerName(p))).join('、').slice(0, 600)}`, { reason: 'provider_unavailable' }) };
-  const askedModel = String(args.model || '').trim(), offered = asked ? (asked.provider.models || []).map(m => m && typeof m === 'object' ? m : { id: String(m) }) : [];
-  const pickedModel = askedModel ? offered.find(m => m.id === askedModel || m.label === askedModel) : null;
+  const askedModel = String(args.model || '').trim(), offered = Array.isArray(asked?.provider.models) ? asked.provider.models.map(m => m && typeof m === 'object' ? m : { id: String(m || '') }).filter(m => m.id) : [];
   if (askedModel && !asked) return { fail: stewardFail('invalid_request', 'model 要和 provider 一起填') };
+  // 显式 ID 优先，不能让列表靠前的同名标签截走请求。手填的默认模型可能不在 /models 中。
+  const exact = askedModel && (offered.find(m => m.id === askedModel) || (askedModel === asked.provider.model && { id: askedModel }));
+  const named = askedModel && !exact ? offered.filter(m => m.label === askedModel) : [];
+  if (named.length > 1) return { fail: stewardFail('invalid_request', '这家服务商有多个同名模型，请指定模型 ID', { reason: 'model_ambiguous' }) };
+  const pickedModel = exact || named[0];
   if (askedModel && offered.length && !pickedModel) return { fail: stewardFail('invalid_request', `「${stewardSanitizeText(providerName(asked.provider))}」没有这个模型。可用的:${offered.map(m => stewardSanitizeText(m.id)).join('、').slice(0, 400)}`, { reason: 'model_unavailable' }) };
+  if (asked && !stewardChatModelAllowed(asked.provider, pickedModel?.id || askedModel)) return { fail: stewardFail('invalid_request', '该服务商或模型不能用于对话，请选择可用的对话模型', { reason: 'model_unavailable' }) };
   return asked && { providerId: asked.provider.id, model: String(pickedModel && pickedModel.id || askedModel || asked.provider.model || offered[0] && offered[0].id || '') };
 }
 

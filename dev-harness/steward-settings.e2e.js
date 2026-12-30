@@ -21,6 +21,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //      GET /api/status 的 config.stewardThreadModels.{strong,fast}.{providerId,model} 落盘同值；
 //      改快档不冲掉刚存的强档（整对象上传，不是只传半个）。依赖服务端 stewardThreadModels 配置键
 //      （由并行切片 A1 加：01-config.js 的 defaultConfig/normalizeConfig）。
+//   ⑩ 管家首选与备选顺序：同端点不同模型、默认值去重、已移除的服务商、键盘焦点和窄屏真点击。
 //
 // 与 steward-shell / steward-conversation / steward-drawer 同一套 CDP 无头驱动。
 // 后端只多用 117e 第 0 步那一条只读面（/api/steward/decisions）。
@@ -249,6 +250,93 @@ const SHIELD_OUTLINE = 'M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z';
 const POWER_ARC = 'M18.36 6.64a9 9 0 1 1-12.73 0';
 const POWER_SLASH = 'M4.5 19.5 19.5 4.5';
 
+// Use only this test's synthetic services and temporary config. The browser changes settings, never starts a model turn.
+async function checkStewardBackups(cdp, readConfig) {
+  const script = (work, ...args) => `(${work})(name => document.getElementById('cfgSteward' + name), ...${JSON.stringify(args)})`;
+  const read = (work, ...args) => cdp.evaluate(script(work, ...args));
+  const until = (work, ...args) => waitForEval(cdp, script(work, ...args), 160);
+  const pick = (name, value) => read((get, name, value) => {
+    const select = get(name);
+    if (select.disabled || ![...select.options].some(option => option.value === value)) throw Error('Unavailable option ' + name + ' / ' + value);
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }, name, value);
+  async function clickVisible(selector) {
+    const point = await until((get, selector) => {
+      const button = get('Fallbacks').querySelector(selector);
+      if (!button || button.disabled) return null;
+      button.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const box = button.getBoundingClientRect();
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    }, selector);
+    if (!point) throw Error('Cannot reach ' + selector);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await cdp.send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
+    }
+  }
+  async function savedOrder(ids, message) {
+    const drawn = await until((get, ids) => {
+      const list = get('FallbackList');
+      return list.getAttribute('aria-busy') === 'false' && list.children.length === ids.length
+        && window.state.config.stewardFallbacksV1.map(row => row.providerId).join('|') === ids.join('|');
+    }, ids);
+    const rows = (await readConfig()).stewardFallbacksV1;
+    ok(drawn && rows.map(row => row.providerId).join('|') === ids.join('|') && rows.every(row => row.model === ''), message);
+  }
+  await cdp.evaluate(`document.querySelector('#settingsTabs button[data-stab="models"]').click()`);
+  ok(await until(get => get('Fallbacks').offsetWidth > 0 && get('FallbackPrimary').textContent.includes('Fake · fake-model')
+    && get('FallbackList').querySelector('.steward-fallback-reason')?.textContent.includes('已移除')),
+    'J1 跟随对话主模型时显示实际组合，旧配置中已移除的服务商仍可见并注明跳过');
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 420, height: 850, mobile: false, deviceScaleFactor: 1 });
+  try {
+    const fits = get => {
+      const panel = get('Fallbacks'), rect = panel.getBoundingClientRect();
+      return innerWidth === 420 && rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth + 1
+        && panel.scrollWidth <= panel.clientWidth + 1 && [...panel.querySelectorAll('select,button')].every(node => {
+          const box = node.getBoundingClientRect();
+          return box.width > 0 && box.height > 0 && box.left >= rect.left - 1 && box.right <= rect.right + 1;
+        });
+    };
+    ok(await until(fits), 'J2 在 420 像素宽度下长模型名可以换行，列表与操作按钮无水平溢出');
+    await clickVisible('[data-move="0"]');
+    await savedOrder([], 'J3 窄屏下能点击移除失效项，不会把普通服务商自动加入备选');
+    await pick('FallbackProvider', 'fake');
+    ok(await read(get => get('FallbackAdd').disabled && get('FallbackStatus').textContent.includes('首选')),
+      'J4 同一个服务商的默认模型与首选相同时禁止重复添加');
+    await pick('ProviderId', 'fake');
+    if (!await until(get => window.state.config.stewardProviderId === 'fake' && get('Model').value === '')) throw Error('Primary provider save timed out');
+    await pick('Model', 'fake-other');
+    ok(await until(get => get('FallbackPrimary').textContent.includes('Fake · fake-other')
+      && get('FallbackModel').selectedOptions[0].textContent.includes('fake-model') && !get('FallbackAdd').disabled),
+      'J5 同服务商可另选首选模型，备选仍能跟随该服务商自己的默认模型');
+    await clickVisible('#cfgStewardFallbackAdd');
+    await savedOrder(['fake'], 'J6 备选默认模型落盘仍为空，保留跟随语义');
+    await pick('FallbackModel', 'fake-model');
+    ok(await read(get => get('FallbackAdd').disabled && get('FallbackStatus').textContent.includes('已经添加')),
+      'J7 显式再选同一默认模型时给出重复提示');
+    await pick('FallbackProvider', 'fake2');
+    await clickVisible('#cfgStewardFallbackAdd');
+    await savedOrder(['fake', 'fake2'], 'J8 添加另一家服务商，按选择顺序保存');
+    ok(await until(fits), 'J9 多行备选和排序按钮仍能在窄屏中操作');
+    await read(get => get('FallbackList').children[1].querySelector('[data-move="0"]').focus());
+    for (const type of ['keyDown', 'keyUp']) {
+      await cdp.send('Input.dispatchKeyEvent', { type, key: 'ArrowUp', code: 'ArrowUp', modifiers: 1, windowsVirtualKeyCode: 38 });
+    }
+    await savedOrder(['fake2', 'fake'], 'J10 Alt + ↑ 移动焦点所在的备选，服务端顺序一致');
+    ok(await read(get => document.activeElement === get('FallbackList').children[0].querySelector('[data-move="0"]')
+      && document.activeElement.getAttribute('aria-label').includes('Fake Two · fake2-model')),
+      'J11 保存完成后键盘焦点仍在被移动项目的同一操作上');
+    await pick('Model', 'fake-model');
+    ok(await until(get => get('FallbackList').children[1].querySelector('.steward-fallback-reason')?.textContent.includes('首选')),
+      'J12 更改首选后与其重合的旧备选标为跳过，不静默删除');
+    await clickVisible('[data-move="1"]');
+    await savedOrder(['fake', 'fake2'], 'J13 窄屏下可点击下移按钮恢复原顺序，跳过项仍保留');
+  } finally {
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+  }
+}
+
 const appPort = await getFreePort();
 const debugPort = await getFreePort();
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-settings-'));
@@ -292,10 +380,11 @@ fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
   stewardPollMs: POLL_MS,
   stewardMaxParallelThreads: 5,
   stewardAutoActions: { retry: true, resume: null, relay: false, newThread: true },
+  stewardFallbacksV1: [{ providerId: 'removed-service', model: 'retired-' + 'x'.repeat(96) }],
   // 117l-A3：夹具备两个 provider——⑨ 用第二个（'fake2'）来验证「强/快两档」的 providerId select
   // 真的切到了非默认值（只有一个 provider 时，选它和「跟随」在肉眼上分不出差别）。
   providers: [
-    { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:1', apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] },
+    { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:1', apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }, { id: 'fake-other', label: 'Other' }] },
     { id: 'fake2', label: 'Fake Two', type: 'openai-compat', baseUrl: 'http://127.0.0.1:2', apiKey: 'k2', model: 'fake2-model', models: [{ id: 'fake2-model', label: 'Fake Two' }] },
   ],
 }), 'utf8');
@@ -767,6 +856,7 @@ try {
   ok(afterThreadModels.strongProviderId === 'fake2' && afterThreadModels.strongModel === 'fake2-model'
     && afterThreadModels.fastProviderId === 'fake' && afterThreadModels.fastModel === 'fake-model',
     `I9 四格界面回显与落盘一致（实测 强=${afterThreadModels.strongProviderId}/${afterThreadModels.strongModel} 快=${afterThreadModels.fastProviderId}/${afterThreadModels.fastModel}）`);
+  await checkStewardBackups(cdp, cfg);
 } catch (error) {
   console.log('ERROR ' + ((error && error.stack) || error));
   fail += 1;

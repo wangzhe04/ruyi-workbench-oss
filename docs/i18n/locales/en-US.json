@@ -50,6 +50,8 @@
   "mediaImage.removeRegion": "Remove selected area {{index}}",
   "a11y.skipToComposer": "Skip to the message box",
   "app.title": "Ruyi Workbench",
+  "app.title.preview40": "Ruyi Workbench · 4.0 Preview",
+  "app.badge.preview40": "4.0 Preview",
   "ask.answerAll": "Answer every question to continue",
   "ask.chooseMany": "Choose any",
   "ask.chooseOne": "Choose one",
@@ -375,9 +377,9 @@
   "common.unknownError": "Unknown error",
   "common.yes": "Yes",
   "composer.agentTeam.active": "Agent team · next turn",
-  "composer.agentTeam.activeTitle": "Enabled: the next message must call agent orchestration (orchestrate_agents), then this turns off automatically",
+  "composer.agentTeam.activeTitle": "On for next message: forces agent orchestration, then turns off",
   "composer.agentTeam.label": "Agent team",
-  "composer.agentTeam.title": "Use an agent team for the next message: require agent orchestration (orchestrate_agents) and prefer the configured agent endpoint/model",
+  "composer.agentTeam.title": "Use an agent team and configured agent model for the next message",
   "composer.agentTeam.unavailableTitle": "Agent team is unavailable: enable sub-agents in Advanced settings first",
   "composer.attachFile": "Attach file",
   "composer.draftTooLong": "Each thread saves up to 100,000 characters. Leave the draft in the message box to restore it in full after reloading if local storage allows.",
@@ -1246,15 +1248,15 @@
   "settings.advanced": "Advanced",
   "settings.advanced.dataDirectory": "Data directory",
   "settings.advanced.maxToolIterations": "Initial tool iterations",
-  "settings.advanced.maxToolIterations.hint": "Standard provider tasks start at 1–200 iterations (default 100). Long tasks and team-mode parent turns start at 200. Agents and subagents gain 50 more at a time while making progress, without a fixed total cap. Explicit node and custom role limits still apply.",
+  "settings.advanced.maxToolIterations.hint": "Standard tasks start at 1–200 iterations (default 100), long tasks and team leads at 200. Progress adds 50 at a time with no fixed cap. Node and custom role limits still apply.",
   "settings.advanced.openDataDirectory": "Open data directory",
   "settings.advanced.savedValue": "Saved: {{value}}",
   "settings.advanced.subagentConcurrency": "Subagent concurrency per stage",
-  "settings.advanced.subagentConcurrency.hint": "Each workflow can run 1–64 subagents at once. The default is 16. Higher concurrency sends more simultaneous requests to the provider.",
+  "settings.advanced.subagentConcurrency.hint": "1–64, default 16",
   "settings.advanced.subagentPerTurn": "Subagents per turn",
-  "settings.advanced.subagentPerTurn.hint": "One turn can start 0–256 agent nodes in total. The default is 64. Set 0 to disable delegation in threads.",
+  "settings.advanced.subagentPerTurn.hint": "0–256, default 64. Set 0 to disable in-turn delegation.",
   "settings.advanced.agentAutoWake": "Wake the conversation when background tasks finish",
-  "settings.advanced.agentAutoWake.hint": "When the model hands work to background agents, commands or components (motion, voice) and ends its turn, the Workbench starts a new turn once they finish so the model can continue with the results. Off: results are delivered with your next message.",
+  "settings.advanced.agentAutoWake.hint": "Starts a new turn when background work finishes. If off, results arrive with your next message",
   "settings.advanced.subagentPreferredModel": "Sub-agent model",
   "settings.advanced.subagentPreferredModel.automatic": "Auto (role or main model)",
   "settings.advanced.subagentPreferredProvider": "Sub-agent provider",
@@ -1262,32 +1264,31 @@
   "settings.advanced.toolLoadingAuto": "Adaptive (recommended)",
   "settings.advanced.toolLoadingFull": "Always load all (compatibility)",
   "settings.advanced.toolLoadingMode": "Tool prompt loading",
-  "settings.advanced.toolLoadingMode.hint": "Adaptive mode predicts the task and loads only relevant tools; AI can search and load more when needed. It applies to both Claude CLI and OpenAI-compatible engines.",
+  "settings.advanced.toolLoadingMode.hint": "Loads only relevant tools first; the model can search and load more as needed.",
   "settings.advanced.summarySingleShot16": "16K (conservative)",
   "settings.advanced.summarySingleShot32": "32K (recommended)",
   "settings.advanced.summarySingleShot64": "64K (aggressive)",
   "settings.advanced.summarySingleShotMax": "Summary single-shot input cap",
-  "settings.advanced.summarySingleShotMax.hint": "Summaries whose estimate stays under this cap go in one call; larger ones are chunked automatically. A 32K single shot measured 40–51s (22-S0 baseline) against a 180s remote summary timeout — the 64K tier hugs that line and risks wasted calls on slow models. Applies only while the experimental summary single-shot preference switch is on.",
+  "settings.advanced.summarySingleShotMax.hint": "Requires \"Summary single-shot preference\". 64K may time out on slow models.",
   "settings.advanced.version": "Version",
   "settings.advanced.workflowMaxNodes": "Maximum Agent workflow nodes",
-  "settings.advanced.workflowMaxNodes.hint": "A workflow can contain 1–256 nodes including additions from its task pool. The default is 128. Workflows launched from a thread also count toward the per-turn limit.",
+  "settings.advanced.workflowMaxNodes.hint": "1–256, default 128. Includes task-pool additions and counts toward per-turn cap.",
   "settings.advanced.agentNodeWrapUp": "Auto wrap-up per node (minutes)",
-  "settings.advanced.agentNodeWrapUp.hint": "Default 0: long tasks are not asked to stop based on elapsed time. A positive value requests wrap-up at that point, then stops only that node after a quiet grace period or about twice the configured duration. Idle timeouts, explicit stops and user budgets remain effective.",
+  "settings.advanced.agentNodeWrapUp.hint": "0 sets no time limit. With a positive value the node is asked to wrap up at that time and stopped at about twice the value. Idle timeout and budget always apply.",
   "settings.agentRoles.add": "+ Custom role",
-  "settings.agentRoles.hint": "The same roles work with OpenAI-compatible APIs and Claude CLI. Claude uses native --agents, and project .claude/agents are discovered automatically.",
+  "settings.agentRoles.hint": "Shared across engines; project .claude/agents are loaded automatically.",
   "settings.agentRoles.save": "Save roles",
   "settings.agentRoles.scope": "Editing scope",
   "settings.agentRoles.scope.global": "Global roles",
   "settings.agentRoles.scope.project": "Current project",
   "settings.agents": "Agent roles",
-  "settings.anthropicEndpoint.hint": "The endpoint, key, and model configured here are injected into the Claude CLI child process to drive real conversations; no manual setx is needed. You can switch models from the top bar.",
+  "settings.anthropicEndpoint.hint": "Injected into the Claude CLI process automatically; switch models from the top bar.",
   "settings.anthropicEndpoint.title": "Third-party Anthropic-compatible endpoint (Coding Plan)",
   "settings.asr.disabled": "Off",
   "settings.asr.hintSet": "The composer will show a microphone button: text appears as you talk (each time you pause, the sentence you just said fills the input box) and is never sent automatically.",
-  "settings.asr.hintUnset": "Choose the model that turns what you say into text. If it is not listed, add it below. Until one is chosen the microphone in the input box is greyed out, and clicking it brings you back here.",
   "settings.asr.title": "Full-clip recognition (attachments · sentence re-listen)",
-  "composer.voice.setupHint": "Voice input is off: click to choose a speech recognition model in Settings",
-  "settings.asr.none": "No model for turning speech into text yet. Pick a provider below, enter a model name and press \"Add and enable\"; the microphone in the input box then works. For Alibaba Bailian try qwen3-asr-flash, for OpenAI try whisper-1.",
+  "composer.voice.setupHint": "Click to set up a speech recognition model",
+  "settings.asr.none": "No speech model yet. Try qwen3-asr-flash or whisper-1.",
   "settings.asr.addTitle": "Add a speech recognition model",
   "settings.asr.addProvider": "Provider",
   "settings.asr.addModel": "Model name",
@@ -1295,17 +1296,17 @@
   "settings.asr.addPlaceholder": "e.g. qwen3-asr-flash, whisper-1",
   "settings.asr.addButton": "Add and enable",
   "settings.asr.addNeedFields": "Choose a provider, then enter a model name (pick one from the suggestions, or type one that is not listed)",
-  "settings.asr.addRealtime": "Models with \"realtime\" in the name are live-streaming models and do not work for voice input. Enter a non-realtime model, for example qwen3-asr-flash.",
+  "settings.asr.addRealtime": "\"realtime\" streaming models are unsupported here. Try qwen3-asr-flash.",
   "settings.asr.added": "Speech recognition enabled: {{model}}",
   "settings.asr.noProvider": "Add a provider on the Model providers page first, then come back here to add a speech recognition model.",
   "settings.asr.toastReset": "Speech recognition off",
   "settings.asr.toastSet": "Speech recognition on",
-  "settings.asr.roleHint": "Attachment transcripts, the voice tool, and the re-listen step in \"Sentence correction\" below all use this model; without live recognition, the microphone transcribes segment by segment at each pause.",
+  "settings.asr.roleHint": "Used for attachment transcription, voice tools and sentence correction, and for the microphone when no streaming model is set",
   "settings.asrStream.title": "Live recognition (text as you speak)",
   "settings.asrStream.disabled": "Off (transcribe at each pause)",
   "settings.asrStream.hintSet": "Text appears in the input box as you speak; each finished sentence is silently corrected the way \"Sentence correction\" below is set.",
-  "settings.asrStream.hintUnset": "Pick a streaming model and the microphone shows text as you speak. The local asr-stream add-on appears here automatically once installed.",
-  "settings.asrStream.none": "No streaming model yet. Install the ruyi-toolbox asr-stream add-on (local, CPU only) and it appears here and turns on automatically.",
+  "settings.asrStream.hintUnset": "Shows text as you speak. The asr-stream add-on appears here once installed.",
+  "settings.asrStream.none": "Install asr-stream from ruyi-toolbox to enable automatically on local CPU.",
   "settings.asrStream.toastSet": "Live recognition on",
   "settings.asrStream.toastReset": "Live recognition off; the microphone falls back to pause-based transcription",
   "settings.asrFix.title": "Sentence correction (auto-fix each finished sentence)",
@@ -1317,10 +1318,10 @@
   "settings.asrFix.followMain": "Follow the main model ({{name}})",
   "settings.asrFix.noMain": "main model is not an OpenAI-compatible endpoint, fixing unavailable",
   "settings.asrFix.gotoAssign": "Choose the fixing model…",
-  "settings.asrFix.hint.both": "Now: each finished sentence is re-listened by {{audio}}, then {{llm}} merges the two versions. Model thinking is disabled and the transcript is treated as data (instruction-like speech is never executed).",
+  "settings.asrFix.hint.both": "{{audio}} re-listens each sentence, then {{llm}} merges both versions. Thinking is off and transcripts are treated strictly as data, never executed.",
   "settings.asrFix.hint.audio": "Now: each finished sentence is re-listened by {{audio}}.",
   "settings.asrFix.hint.llm": "Now: each finished sentence is text-corrected by {{llm}} (about half a second, no GPU).",
-  "settings.asrFix.hint.none": "No usable endpoint right now: no full-clip model above and the main model is not OpenAI-compatible. Pick a full-clip model, or choose an LLM here.",
+  "settings.asrFix.hint.none": "No model available. Select a full-clip recognizer above or an LLM here.",
   "settings.asrFix.hint.off": "Off: a finished sentence keeps its first-pass text.",
   "settings.asrFix.toast": "Sentence correction settings saved",
   "settings.asrPreset.title": "Voice input",
@@ -1332,7 +1333,7 @@
   "settings.asrPreset.advanced": "Pick each part yourself (advanced)",
   "settings.asrPreset.toast": "Voice input level saved",
   "settings.asrPreset.llmYes": ", then {{llm}} merges the two versions into one sentence",
-  "settings.asrPreset.llmNo": " (the main model is not an OpenAI-compatible endpoint, so there is no LLM merge step; pick one under \"Pick each part yourself\" if you want it)",
+  "settings.asrPreset.llmNo": "Main model incompatible; LLM merge skipped unless set under \"Pick each part yourself\".",
   "settings.asrPreset.hint.off": "Microphone is off. Pick a level to dictate into the input box: text appears as you speak and each finished sentence is silently corrected.",
   "settings.asrPreset.hint.light": "Text as you speak (local streaming, CPU); each finished sentence is re-listened by SenseVoice (CPU){{llm}}. No GPU memory used, fine alongside games or UE.",
   "settings.asrPreset.hint.standard": "Text as you speak; each finished sentence is re-listened by Qwen3-ASR 0.6B (GPU, about 2 GB){{llm}}. A bit more accurate than Light. The first use loads the model into GPU memory (ten seconds to half a minute); the microphone shows \"Loading model\" until it is ready.",
@@ -1342,7 +1343,7 @@
   "settings.asrPreset.need.standard": "Install the ruyi-toolbox asr-shim add-on first (local Qwen3-ASR, 0.6B)",
   "settings.asrPreset.need.heavy": "Download the 1.7B model in asr-shim first: download-model.ps1 -Model qwen3-asr-1.7b",
   "settings.asrLexicon.title": "Voice vocabulary",
-  "settings.asrLexicon.help": "Words you say often that keep getting misrecognized (names, project names, jargon). One per line; optionally list how it tends to be misheard, e.g. \"Ruyi = 如艺, 如一\".",
+  "settings.asrLexicon.help": "Frequently misheard terms, one per line, e.g. \"Ruyi = 如艺, 如一\".",
   "settings.asrLexicon.placeholder": "Kubernetes = 酷伯奈提斯\nRuyi = 如艺, 如一\nZhang Wei",
   "settings.asrLexicon.save": "Save vocabulary",
   "settings.asrLexicon.count.one": "{{count}} term",
@@ -1351,17 +1352,17 @@
   "settings.asrLexicon.saved.other": "Vocabulary saved ({{count}} terms)",
   "settings.asrLexicon.savedSkipped.one": "Vocabulary saved ({{count}} term); unreadable lines skipped: {{skipped}}",
   "settings.asrLexicon.savedSkipped.other": "Vocabulary saved ({{count}} terms); unreadable lines skipped: {{skipped}}",
-  "settings.asrLexicon.base": "Also use the built-in list ({{count}} common tech, office, AI and game-engine terms; hinted only when a sentence looks like a mishearing of one)",
+  "settings.asrLexicon.base": "Also use the built-in glossary of {{count}} common tech and domain terms",
   "settings.asrLexicon.baseOn": "Built-in list enabled",
   "settings.asrLexicon.baseOff": "Built-in list disabled",
   "settings.asrLexicon.viewBase": "View built-in list",
   "settings.asrLexicon.hideBase": "Hide built-in list",
-  "settings.asrLexicon.note": "These are hints, never blind replacements: live recognition uses your terms as hotwords; end-of-sentence re-listening and LLM correction switch to a term only when both the sound and the context fit. Cloud conversational recognizers (e.g. MiMo) don't get the list yet.",
+  "settings.asrLexicon.note": "Used as hotword and context hints, never blind replacements; unsupported on MiMo-like models.",
   "settings.asrLexicon.loadFailed": "Could not load the vocabulary",
   "settings.asrLexicon.error.failed": "Could not save the vocabulary",
   "settings.asrLexicon.error.tooMany": "Too many terms: {{count}} (max {{maxTerms}})",
   "settings.asrLexicon.error.tooLarge": "The vocabulary text is too long (max {{maxChars}} characters)",
-  "settings.asrLexicon.learn": "Learn from my edits: words you fix by hand after dictating (names, project names, jargon) are added to this vocabulary automatically, and English proper nouns you type are collected too. You get a short notice whenever a new word is learned. Delete a learned word and it won't be learned again",
+  "settings.asrLexicon.learn": "Auto-collect words edited after dictation and typed English proper nouns; deleted ones stay out.",
   "settings.asrLexicon.learnOn": "Learning from your edits is on",
   "settings.asrLexicon.learnOff": "Learning from your edits is off (learned words are kept)",
   "settings.asrLexicon.countLearned.one": "{{count}} term ({{learned}} learned from edits, {{typed}} from typing; {{pending}} still gathering evidence)",
@@ -1374,7 +1375,7 @@
   "settings.authMode": "Authentication method",
   "settings.authMode.apiKey": "x-api-key (ANTHROPIC_API_KEY, Anthropic's official protocol)",
   "settings.authMode.auto": "Automatic (send both headers for broad endpoint compatibility)",
-  "settings.authMode.bearer": "Bearer Token (ANTHROPIC_AUTH_TOKEN, common for third-party Coding Plans)",
+  "settings.authMode.bearer": "Bearer Token, maps to ANTHROPIC_AUTH_TOKEN",
   "settings.betaThinking": "Interleaved-thinking beta (needed only by older CLIs; do not enable for new models)",
   "settings.bridgeExternalMcp": "Bridge external MCP tools to native Provider engines too (when disabled, Providers use only built-in workbench tools)",
   "settings.browserCdpUrl": "CDP endpoint (cdp mode)",
@@ -1383,7 +1384,7 @@
   "settings.browserTarget.bundled": "Bundled Chrome for Testing (isolated testing)",
   "settings.browserTarget.cdp": "Connect to an existing browser CDP endpoint",
   "settings.browserTarget.custom": "Custom Chromium executable",
-  "settings.browserTarget.hint": "System mode opens a new tab/window in the real user browser and never navigates, reuses, or closes the current Workbench. It operates through screenshots and UIA/OCR; choose managed, CDP, or bundled mode only when DOM-level browser_* tools are needed.",
+  "settings.browserTarget.hint": "Default controls a new system browser tab via screenshots; pick other modes for DOM tools.",
   "settings.browserTarget.managed": "Installed default Chromium browser (DOM automation; separate window)",
   "settings.browserTarget.system": "System default browser (recommended; preserve Workbench and reuse your sign-in)",
   "settings.chatEngine": "Conversation engine",
@@ -1392,13 +1393,13 @@
   "settings.newThreadEngine": "Default engine for new threads",
   "settings.newThreadEngine.last": "The last one you used",
   "settings.newThreadEngine.global": "Follow the global setting",
-  "settings.newThreadEngine.lastNone": "Nothing recorded yet, so a new thread follows the global setting. Only your own picks count: switching engine/model in a thread header, or a turn you started yourself. Turns the steward dispatches do not count.",
-  "settings.newThreadEngine.lastIs": "Last used: {{p1}}. Only your own picks count: switching engine/model in a thread header, or a turn you started yourself. Turns the steward dispatches do not count.",
+  "settings.newThreadEngine.lastNone": "No \"last used\" record yet; follows global default. Steward turns do not count.",
+  "settings.newThreadEngine.lastIs": "Current \"last used\": {{p1}}. Steward turns do not count.",
   "settings.agentCli.hint.claude": "Full support: live streaming, interactive steering, permission bridge, native agents, and per-turn MCP configuration.",
   "settings.claudePath": "Claude CLI path",
   "settings.claudePathPlaceholder": "claude.cmd or the complete path to an internal CLI",
   "settings.commandOverride": "Command override (leave blank for auto-detection)",
-  "settings.commandOverridePlaceholder": "Leave blank to auto-detect, or enter the full python / ai-computer-control.exe path",
+  "settings.commandOverridePlaceholder": "Leave blank to auto-detect, or enter full python / ai-computer-control.exe path",
   "settings.currency": "Currency",
   "settings.currency.CNY": "Chinese yuan ¥ (CNY)",
   "settings.currency.EUR": "Euro € (EUR)",
@@ -1409,7 +1410,7 @@
   "settings.workspacePerm.title": "Workspace permissions",
   "settings.workspacePerm.add": "Add workspace",
   "settings.workspacePerm.allowOutside": "Allow read/write outside workspace",
-  "settings.workspacePerm.hint": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently. In Smart auto, file tools do not change a folder whose Write is off, nor does Ruyi Computer Control, but a thread that itself works in that folder still can. In “Ask me every step” and “Edit files without asking”, a change you allow is still made there; if the folder lies inside one whose Write is on, or “Allow read/write outside workspace” is ticked, “Edit files without asking” changes it without a question. Fully automatic, terminal commands, other connectors and Claude Code's own tools are not limited by Write.",
+  "settings.workspacePerm.hint": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, Smart auto file tools and Ruyi Computer Control will not modify that folder, though a thread that itself works in that folder still can. In \"Ask me every step\" and \"Edit files without asking\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Edit files without asking\" modifies it without prompting. Fully automatic, terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits.",
   "settings.workspacePerm.empty": "No workspaces yet",
   "settings.workspacePerm.read": "Read",
   "settings.workspacePerm.write": "Write",
@@ -1420,16 +1421,14 @@
   "settings.workspacePerm.pathRequired": "Choose or enter a workspace path",
   "settings.detectionStatus": "Detection status",
   "settings.discoverModels": "Fetch available models from the endpoint automatically (GET /v1/models; fall back to the built-in list on failure)",
-  "settings.doctor.hint": "Check the service, selected Agent CLI, Node.js, Git, search, and desktop capabilities.",
   "settings.doctor.cleanNow": "Clean now",
   "settings.doctor.compressDays": "Compress event logs after days (0 = off)",
   "settings.doctor.downloadLog": "Download .ndjson",
   "settings.doctor.followLog": "Follow",
   "settings.doctor.logsDays": "Keep logs for days",
   "settings.doctor.performance": "Performance",
-  "settings.doctor.performanceHint": "Inspect memory, request latency, and slow requests. Request statistics reset after restart.",
+  "settings.doctor.performanceHint": "Stats reset on restart",
   "settings.doctor.rawEvents": "Debug logs",
-  "settings.doctor.rawEventsHint": "Needed only when troubleshooting or filing a bug",
   "settings.doctor.rawEventStream": "Raw event stream",
   "settings.doctor.refresh": "Run diagnostics again",
   "settings.doctor.retentionPolicy": "Retention policy",
@@ -1454,13 +1453,13 @@
   "settings.fold.reminders": "Reminders",
   "settings.fold.other": "Other",
   "settings.mainEngine.defaultModel": "{{name}}'s own default model",
-  "settings.mainEngine.hintLast": "This is the global default: new threads start on whatever you used last, and on this when there is no record yet; anything that does not pick its own model uses it too. Switching at the top of a thread only affects that thread. Threads opened by the steward always use a model provider, never an Agent CLI.",
-  "settings.mainEngine.hintGlobal": "This is the global default: every new thread starts on it. Switching at the top of a thread only affects that thread. Threads opened by the steward always use a model provider, never an Agent CLI.",
+  "settings.mainEngine.hintLast": "Fallback when \"last used\" is empty or unset; steward threads only use providers, never CLI.",
+  "settings.mainEngine.hintGlobal": "Default for new threads; steward threads only use providers, never CLI.",
   "settings.mainEngine.toast": "Main model saved",
   "settings.security.tab": "Permissions & safety",
-  "settings.security.hint": "Permission changes below apply immediately. Save the privacy draft at the bottom of the window; each conversation can still have its own permissions.",
+  "settings.security.hint": "Permission changes apply immediately; each thread can still set its own. Save privacy changes at the bottom of the window.",
   "settings.security.waitTitle": "How long to wait for you",
-  "settings.security.waitHint": "When a thread stops to ask for permission, or asks you a question, how long it waits. No limit = wait until you are back (factory setting); with a limit, a permission request is denied and a question counts as unanswered when time runs out.",
+  "settings.security.waitHint": "How long a thread waits for permission or an answer. Unlimited by default. When a limit expires, permissions are denied and questions count as unanswered.",
   "settings.security.permissionTimeout": "Wait for a permission answer",
   "settings.security.questionTimeout": "Wait for an answer to a question",
   "settings.security.wait.none": "No limit (keep waiting)",
@@ -1470,27 +1469,25 @@
   "settings.security.wait.minutes.other": "{{count}} minutes",
   "settings.security.cliTitle": "Permission prompts in the command-line engine",
   "settings.limits.tab": "Usage & limits",
-  "settings.limits.hint": "How much to spend, how much to run and how many at once, all on this page. Changes save instantly.",
   "settings.limits.spendTitle": "Spending",
-  "settings.limits.usdNote": "0 means no limit, and no limit is set at first. Both daily limits use the spending recorded in Usage, and each currency is counted by itself: 50 stops at ¥50 and at $50 separately. When it stopped and why is written in the activity log of the steward.",
+  "settings.limits.usdNote": "0 means no limit, which is the default. Both daily caps use spending from Usage and count each currency separately: 50 stops at ¥50 and $50 independently. Stop times and reasons are logged in the steward's activity log.",
   "settings.limits.stewardOnly": "This limit only works while the steward is on. The steward is off now.",
   "settings.limits.turnsTitle": "Turns",
   "settings.limits.parallelTitle": "Concurrency",
   "settings.limits.workflowTitle": "Workflows & timeouts",
   "settings.limits.turnIdle": "Treat a turn as stuck after this many idle minutes",
-  "settings.limits.turnIdleHint": "If a turn produces no events for this long (streamed output, tool heartbeats and sub-agent progress all count), it is treated as stuck and ended; sub-agent nodes and workflows use the same idle limit. 1–60 minutes (default 10).",
+  "settings.limits.turnIdleHint": "1–60 min, default 10. Ends turns, subagents, and workflows after this much silence.",
   "settings.models.tab": "Model assignment",
   "settings.models.title": "Which model does what",
-  "settings.models.hint": "Each row covers one job and saves as soon as you pick. \"Follow\" means the row does not pick its own. Endpoints, keys and model lists live on the Model providers page.",
   "settings.models.row.main": "Main model",
-  "settings.models.row.stewardHint": "What the steward thinks and replies with. A cheaper model is fine.",
+  "settings.models.row.stewardHint": "Used for the steward's own reasoning and replies; a cheaper model works.",
   "settings.models.row.subagent": "Sub-agents",
-  "settings.models.row.subagentHint": "Used by default when the model hands a task to a sub-agent (including workflow nodes). On \"Auto\", the Agent role's model is used if the role sets one, then automatic model choice by workload if that is turned on, and otherwise the main model.",
+  "settings.models.row.subagentHint": "Auto checks in order: role setting, choice by workload, main model",
   "settings.models.row.compact": "Context compaction",
-  "settings.models.row.compactHint": "Summarizes earlier turns when a conversation gets long. Follow = use the conversation's own engine (command-line engines use their native compaction). Also adjustable from the context meter popover.",
+  "settings.models.row.compactHint": "Compacts long threads; Follow uses the thread's own engine, with native compaction on CLI.",
   "settings.models.row.compactProvider": "Compaction provider",
   "settings.models.row.asrFix": "Voice input · end-of-sentence fix",
-  "settings.models.row.asrFixHint": "Fixes typos after each sentence you dictate. Whether and how to fix is chosen under “Sentence correction” on the Speech recognition page.",
+  "settings.models.row.asrFixHint": "Fixes dictation typos; configure under \"Sentence correction\" in Speech recognition.",
   "settings.models.cliOption": "{{name}} (command-line engine)",
   "settings.models.providerDefault": "Provider's default model",
   "settings.models.firstInList": "Not set (first in list)",
@@ -1505,7 +1502,7 @@
   "settings.integrations": "Integrations and MCP",
   "settings.integrations.desktopTitle": "Ruyi Computer Control",
   "settings.integrations.browserTitle": "Browser",
-  "settings.integrations.hint": "Connect Ruyi Computer Control for screenshots, window control and OCR. Claude Code starts it automatically. For threads that use a provider, the workbench connects through its built-in MCP client. The installation folder and Claude Desktop entry still use the name ai-computer-control.",
+  "settings.integrations.hint": "Enables screenshots, window control, and OCR; folder and service name remain ai-computer-control.",
   "migration.title": "Migration center",
   "migration.hint": "Bring the global instructions, MCP servers and skills from Claude Code / Codex / Kimi Code on this computer into Ruyi, and point settings that still reference an old Ruyi package at this version. Every change is backed up first and can be undone.",
   "migration.loadFailed": "The migration center could not load its scan. Try Refresh in a moment.",
@@ -1653,17 +1650,17 @@
   "settings.modelDiscovery": "Model discovery",
   "settings.monthlyBudget.amount": "Monthly budget amount",
   "settings.monthlyBudget.amountPlaceholder": "e.g. 200 (leave blank for no budget)",
-  "settings.monthlyBudget.hint": "Set a monthly cost cap to show progress in Usage. Going over it shows a non-blocking reminder. Only costs in the chosen currency count; others are neither converted nor added. Leave it blank for no budget; amounts are estimates, not actual charges.",
+  "settings.monthlyBudget.hint": "Shows monthly progress in Usage and gives a non-blocking notice when exceeded. Counts only the chosen currency without converting others. Leave blank for no cap. Amounts are estimates, not actual charges.",
   "settings.monthlyBudget.title": "Monthly cost budget (optional)",
   "settings.network": "Network",
-  "settings.network.hint": "Once configured, AI can search the web and automatically use the local cache while offline.",
+  "settings.network.hint": "Enables web search, falling back to local cache when offline.",
   "settings.outputStyle": "Response style",
   "settings.outputStyle.concise": "Concise (answer first)",
   "settings.outputStyle.detailed": "Detailed (default)",
   "settings.partialStreaming": "Live streaming (--include-partial-messages)",
   "settings.permissionBridge": "Forward Claude Code permission requests except in Smart auto or Fully automatic",
   "settings.preset": "Preset",
-  "settings.pricing.hint": "If the endpoint above is a third-party Coding Plan, these prices are only for cost estimates when the backend supports them. By default, plan usage shows token consumption only; subscription billing is not pay-as-you-go spending, so do not treat it as actual cost.",
+  "settings.pricing.hint": "For third-party Coding Plans, these rates are for cost estimates only when supported by the backend. Plan usage shows tokens only by default. Subscription billing differs from pay-as-you-go and is not actual spend.",
   "settings.pricing.input": "Input price (per million tokens, optional)",
   "settings.pricing.output": "Output price (per million tokens, optional)",
   "settings.pricing.unavailablePlaceholder": "Leave blank to skip cost estimates",
@@ -1674,9 +1671,9 @@
   "settings.providers.dirty": "Provider cards have unsaved changes.",
   "settings.providers.clean": "Save here after editing the cards; every other setting saves instantly.",
   "settings.providers.saved": "Providers saved",
-  "settings.providers.hint": "Set addresses, keys and model lists of services here; choose models under “Model assignment”. Keys are kept on this computer and sent to the address you entered when you test or use the service.",
+  "settings.providers.hint": "Set up provider addresses, keys and models here. Choose models in “Model assignment”. Keys are kept on this computer and sent to the address you enter during tests and use.",
   "settings.resumeAgentCli": "Automatically resume Agent CLI sessions",
-  "settings.saveHint": "Ordinary settings save immediately. Provider and privacy settings require their own Save buttons.",
+  "settings.saveHint": "General settings apply immediately; provider and privacy settings require clicking Save.",
   "settings.search.bing": "Bing Search API",
   "settings.search.bocha": "Bocha (Chinese Search API)",
   "settings.search.deepseek": "DeepSeek (Search & Fetch API)",
@@ -3632,6 +3629,11 @@
   "hl.resumePlan": "Ask AI to go on",
   "hl.planCheckDraft": "Use the hyperlink plan action to review results, reuse evidence and unresolved checks for plan {{id}}. Keep existing files and selections intact.",
   "hl.planResumeDraft": "Read plan {{id}} using the hyperlink plan action. Verify dependencies and check submitted jobs by their original IDs. Continue only ready steps with approval. Do not write to the editor or change track revisions automatically.",
+  "hl.window.dock": "Dock beside thread",
+  "hl.window.max": "Maximize",
+  "hl.window.min": "Minimize",
+  "hl.window.restore": "Restore",
+  "hl.window.width": "Resize HyperLink pane",
   "hl.title": "HyperLink project",
   "hl.openReceipt": "View in project",
   "hl.needSession": "Open a thread first.",
@@ -3770,7 +3772,7 @@
   "hl.unfinished.running.other": "{{count}} are still being made",
   "hl.unfinished.waiting.one": "{{count}} is finished and not checked yet",
   "hl.unfinished.waiting.other": "{{count}} are finished and not checked yet",
-  "hl.unfinished.help": "They show up here once they are finished and their files are checked. The records tell how far each one is.",
+  "hl.unfinished.help": "Shown here once finished and verified. Check \"Records\" for progress.",
   "hl.unfinished.open": "Open the records",
   "hl.unfinished.unasked.one": "{{count}} is not checked yet: this thread may not ask about it",
   "hl.unfinished.unasked.other": "{{count}} are not checked yet: this thread may not ask about them",
@@ -4210,7 +4212,7 @@
   "hl.making.seen": "Seen, put away: {{name}}",
   "hl.making.againDraft": "Please try again to make “{{name}}”, which did not work. {{said}} (Last job: {{job}})",
   "hl.making.againSaid": "What I said then: {{said}}",
-  "hl.making.whyDraft": "“{{name}}” did not work (job {{job}}). Find out why and tell me what to do. Do not make it again yet.",
+  "hl.making.whyDraft": "\"{{name}}\" did not finish, job {{job}}. Find the cause and tell me how to handle it. Do not rerun it yet.",
   "hl.making.running.one": "{{count}} in progress",
   "hl.making.running.other": "{{count}} in progress",
   "hl.making.finished.one": "{{count}} finished",
@@ -4322,7 +4324,100 @@
   "hl.drag.onlyLook": "The works here are only for looking. Use a thread in their folder that may use the Motion Engine.",
   "hl.drag.unavailable": "The page for dragging did not open. Click once more.",
   "hl.drag.opening": "The Motion Engine is getting ready. The first time takes some seconds…",
-  "hl.drag.hint": "Pull a dot: a hand, a foot or the hips. Hold Shift to pull it nearer or push it away. Empty space turns the view as before.",
+  "hl.drag.scopeLabel": "Apply to",
+  "hl.drag.tracks": "Edits",
+  "hl.drag.diagnostics": "Motion checks",
+  "hl.drag.editor": "Motion editor",
+  "hl.drag.mode.g": "G Move",
+  "hl.drag.mode.r": "R Rotate",
+  "hl.drag.copy": "Copy for AI",
+  "hl.drag.copyHint": "Copy the pose edits and parameters. Nothing is sent automatically.",
+  "hl.drag.shortcuts": "Shortcuts",
+  "hl.drag.keys": "G move, R rotate, X / Y / Z constrain, Shift fine tune. Left click or Enter accepts, right click or Esc cancels. Alt + left / middle / right drag orbits, pans or zooms. Numpad 1 / 3 / 7 for front, side or top, decimal to focus. 5 splits the view. Ctrl+Z undoes, Ctrl+Shift+Z redoes. On the timeline, Shift + arrows jumps between edits. Ctrl + wheel zooms. Shift+D selects a destination, Shift+Enter duplicates, Delete removes. With the graph focused, Ctrl+Space enlarges it or restores the layout.",
+  "hl.drag.apply": "Apply",
+  "hl.drag.cm": "cm",
+  "hl.drag.timeline.frame": "Current frame, type a number to seek",
+  "hl.drag.timeline.title": "Edit timeline",
+  "hl.drag.timeline.previous": "Previous edit",
+  "hl.drag.timeline.next": "Next edit",
+  "hl.drag.timeline.count": "Edits · {{n}}",
+  "hl.drag.timeline.zoomIn": "Zoom in on timeline",
+  "hl.drag.timeline.zoomOut": "Zoom out on timeline",
+  "hl.drag.timeline.fit": "Fit edit",
+  "hl.drag.timeline.all": "Full clip",
+  "hl.drag.timeline.scrub": "Drag the ruler to seek. Ctrl + wheel zooms around the pointer. Shift + left or right jumps between edits.",
+  "hl.drag.timeline.edit": "Select or drag to change frame",
+  "hl.drag.timeline.cycle": "Click to cycle through parts at this frame. Drag to move the selected edit.",
+  "hl.drag.timeline.target": "To frame {{frame}}",
+  "hl.drag.curve.title": "Edit curve",
+  "hl.drag.curve.empty": "Drag a handle or select an edit first.",
+  "hl.drag.curve.channel": "Axis or angle",
+  "hl.drag.curve.amount": "Adjust amount",
+  "hl.drag.curve.fade": "Fade frames",
+  "hl.drag.curve.seek": "Inspect the weight at a frame",
+  "hl.drag.curve.full": "Fit clip",
+  "hl.drag.curve.focus": "Fit edit",
+  "hl.drag.curve.expand": "Enlarge graph",
+  "hl.drag.curve.restore": "Restore layout",
+  "hl.drag.curve.weight": "Weight {{n}}%",
+  "hl.drag.curve.hint": "Drag the diamond vertically for amount or the bars sideways for fade. Click to seek.",
+  "hl.drag.curve.mode": "Curve interpolation",
+  "hl.drag.curve.auto": "Auto smooth",
+  "hl.drag.curve.free": "Free Bézier",
+  "hl.drag.curve.return": "Return to the {{part}} edit at frame {{frame}}",
+  "hl.drag.curve.reset": "Reset handles",
+  "hl.drag.curve.handle": "Select handle",
+  "hl.drag.curve.phase": "Time",
+  "hl.drag.curve.influence": "Weight",
+  "hl.drag.curve.in1": "In 1",
+  "hl.drag.curve.in2": "In 2",
+  "hl.drag.curve.out1": "Out 1",
+  "hl.drag.curve.out2": "Out 2",
+  "hl.drag.curve.tangent": "Drag or use arrows to adjust time and weight for this edit. Hold Shift for precision. Esc cancels a drag.",
+  "hl.drag.curve.legacy": "Only auto smoothing is available for this engine or clip length.",
+  "hl.drag.curve.flat": "Constant weight. Drag the diamond vertically to adjust the amount.",
+  "hl.drag.key.to": "To",
+  "hl.drag.key.destination": "Destination frame for edit",
+  "hl.drag.key.move": "Move",
+  "hl.drag.key.duplicate": "Duplicate",
+  "hl.drag.key.remove": "Delete",
+  "hl.drag.key.moveHint": "Move this edit to the destination, preserving displacement or angle.",
+  "hl.drag.key.duplicateHint": "Duplicate at the destination. Shift+D to select a frame, Shift+Enter to duplicate.",
+  "hl.drag.key.removeHint": "Delete this edit and its linked hand or foot. Undo with Ctrl+Z.",
+  "hl.drag.key.invalid": "Choose a whole frame inside the clip.",
+  "hl.drag.key.occupied": "This part already has an edit here. Choose another frame.",
+  "hl.drag.key.missing": "Select the edit again.",
+  "hl.drag.key.bounds": "The target falls outside the allowed range. Reduce the displacement first.",
+  "hl.drag.hint": "Drag a dot to pose. Use the wheel for depth or X / Y / Z to constrain movement.",
+  "hl.drag.part": "Body part",
+  "hl.drag.part.body": "whole body",
+  "hl.drag.part.head": "head",
+  "hl.drag.part.chest": "chest",
+  "hl.drag.pin": "Pin hands / feet",
+  "hl.drag.auto": "Replay on release",
+  "hl.drag.preview": "Replay",
+  "hl.drag.split": "Split view",
+  "hl.drag.redo": "Redo",
+  "hl.drag.scope.local": "Local",
+  "hl.drag.scope.onward": "From here",
+  "hl.drag.scope.whole": "Whole clip",
+  "hl.drag.scope.until": "Until here",
+  "hl.drag.angle.yawDegrees": "Yaw",
+  "hl.drag.angle.pitchDegrees": "Pitch",
+  "hl.drag.angle.leanDegrees": "Lean",
+  "hl.drag.angle.sideDegrees": "Side bend",
+  "hl.drag.angle.twistDegrees": "Twist",
+  "hl.drag.angle.raiseDegrees": "Raise",
+  "hl.drag.angle.forwardDegrees": "Forward",
+  "hl.drag.angle.swivelDegrees": "Swivel",
+  "hl.drag.front": "Front",
+  "hl.drag.side": "Side",
+  "hl.drag.part.left-elbow": "left elbow",
+  "hl.drag.part.right-elbow": "right elbow",
+  "hl.drag.part.left-shoulder": "left shoulder",
+  "hl.drag.part.right-shoulder": "right shoulder",
+  "hl.drag.part.left-knee": "left knee",
+  "hl.drag.part.right-knee": "right knee",
   "hl.drag.handle": "Pull the {{part}}, or use the arrow keys",
   "hl.drag.part.left-hand": "left hand",
   "hl.drag.part.right-hand": "right hand",
@@ -5462,7 +5557,6 @@
   "chat.noDescription": "No description",
   "settings.update": "Update Center",
   "settings.mcp.title": "MCP connector operations",
-  "settings.mcp.hint": "See every connector (built-in desktop / user-imported / drop-in folder) with its status and failure reasons; retest, enable/disable or remove without editing JSON config.",
   "settings.mcp.refreshAll": "🔄 Retest all",
   "settings.mcp.import": "📁 Import MCP from folder",
   "settings.mcp.loading": "Loading connectors…",
@@ -5476,7 +5570,7 @@
   "settings.mcp.source.bundled": "Comes with the workbench",
   "settings.mcp.source.toolbox": "Add-on (ruyi-toolbox)",
   "settings.toolbox.title": "Add-ons (ruyi-toolbox)",
-  "settings.toolbox.hint": "Some components come with the workbench. The ruyi-toolbox components installed on this computer are discovered and connected automatically: local services are started and configured for you, and MCP tools join the connector list above. You can see what is connected here and turn components off. To uninstall a component, follow its own instructions.",
+  "settings.toolbox.hint": "Installed components start and join connectors automatically; disable here, or follow each component's docs to uninstall.",
   "settings.toolbox.autoDiscover": "Discover and connect add-ons automatically",
   "settings.toolbox.enable": "Enable {{name}}",
   "settings.toolbox.kind.asr": "Local speech recognition",
@@ -5490,11 +5584,11 @@
   "settings.toolbox.state.disabled": "Turned off",
   "settings.toolbox.state.withheld": "Not offered now",
   "settings.toolbox.state.registered": "Added to the connector list",
-  "settings.toolbox.withheld.privacy": "Not offered while privacy protection is on, because it keeps the text of your lines unencrypted on this computer. It comes back when you turn protection off. Voice files made earlier are still there, also unencrypted.",
+  "settings.toolbox.withheld.privacy": "Unavailable while privacy protection is on because line text is stored unencrypted on this machine. Restores automatically when privacy protection is turned off. Existing generated voice files remain on disk unencrypted.",
   "settings.toolbox.folder": "Its files are in: {{path}}",
   "settings.toolbox.openFolder": "Open folder",
-  "settings.toolbox.withheld.declaration": "Not available now: the description of this component did not pass the check, so Ruyi cannot tell which project a voice belongs to. Installing Ruyi again usually repairs it.",
-  "settings.toolbox.withheld.place": "Not offered while the data folder is the root of a drive, because there is no place beside it for the voice files. It comes back when you choose a folder as data folder.",
+  "settings.toolbox.withheld.declaration": "The component’s own description failed the check, so Ruyi cannot tell which project a voice file belongs to. Reinstalling Ruyi usually fixes it.",
+  "settings.toolbox.withheld.place": "Unavailable while the data directory is a drive root. Choose a folder and it comes back by itself",
   "settings.toolbox.discovered": "Found and connected an add-on: {{name}}",
   "settings.mcp.status.enabled": "Enabled",
   "settings.mcp.status.disabled": "Disabled",
@@ -5518,9 +5612,9 @@
   "settings.mcp.action.enable": "Enable",
   "settings.mcp.action.disable": "Disable",
   "settings.mcp.action.remove": "Remove",
-  "settings.mcp.retestDisabledHint": "Enable the connector before retesting",
+  "settings.mcp.retestDisabledHint": "Enable before retesting",
   "settings.mcp.turns.label": "One agent at a time",
-  "settings.mcp.turns.hint": "When several agents work at the same time and this connector drives a program that is open only once, they take turns.",
+  "settings.mcp.turns.hint": "Serializes calls across concurrent agents for single-instance apps.",
   "settings.mcp.turns.autoYes": "Automatic (yes)",
   "settings.mcp.turns.autoNo": "Automatic (no)",
   "settings.mcp.turns.yes": "Yes",
@@ -5528,8 +5622,8 @@
   "settings.mcp.turns.saved": "Saved: {{p1}}",
   "settings.mcp.retestOk": "\"{{p1}}\" is healthy, {{p2}} tools available",
   "settings.mcp.enabledOk": "Connector \"{{p1}}\" enabled",
-  "settings.mcp.claudeKeeps": "Claude Code still has a “{{p1}}” in its own settings. Ruyi cannot be sure that it wrote that entry, so it left it there, and Claude threads go on using it.",
-  "settings.mcp.claudeKeepsValues": "The “{{p1}}” in Claude Code’s own settings still has its former content. Ruyi cannot be sure that it wrote that entry, so it left it there, and Claude threads may go on with the former command and keys.",
+  "settings.mcp.claudeKeeps": "Claude Code still has \"{{p1}}\" in its own settings. Because Ruyi cannot confirm ownership, it was left untouched and Claude threads will continue using it.",
+  "settings.mcp.claudeKeepsValues": "\"{{p1}}\" in Claude Code's own settings still holds its previous config. Because Ruyi cannot confirm ownership, it was left untouched and Claude threads may still use the old command and keys.",
   "settings.mcp.disabledOk": "Connector \"{{p1}}\" disabled",
   "settings.mcp.removedOk": "Connector \"{{p1}}\" removed",
   "settings.mcp.removeConfirm": "Remove connector \"{{p1}}\"? It will be deleted from config and will not come back after restart.",
@@ -5552,7 +5646,7 @@
   "settings.update.backupsCount.other": "{{p1}} backups",
   "settings.update.selectZip": "Select overlay update package (zip)",
   "settings.update.browse": "Browse zip",
-  "settings.update.selectZip.hint": "Precheck (path/integrity/version/idempotency) before applying. CLI rescue: Manage-Overlay.cmd apply.",
+  "settings.update.selectZip.hint": "Runs integrity and compatibility checks before applying. CLI rescue: Manage-Overlay.cmd apply.",
   "settings.update.precheck": "Precheck",
   "settings.update.prechecking": "Prechecking…",
   "settings.update.precheckOk": "Precheck OK (v{{p1}})",
@@ -5765,7 +5859,7 @@
   ,"stewardShell.chat.whyLabelCount": "{{label}} ({{n}})"
   ,"stewardShell.chat.whyEmpty": "Nothing further recorded for this one."
   ,"stewardShell.chat.whyHeading": "Why"
-  ,"stewardShell.chat.whyDone": "Done"
+  ,"stewardShell.chat.whyDone": "Action receipts"
   ,"stewardShell.chat.queued": "Queued"
   ,"stewardShell.chat.queueFull": "Hold on a moment — a few lines are still waiting to go out."
   ,"stewardShell.chat.actionLine": "Done: {{tool}} — {{state}}"
@@ -5806,6 +5900,11 @@
   ,"stewardShell.chat.engineNotListed": "The steward's provider \"{{provider}}\" is no longer in your provider list, so it cannot run a single turn. Pick another one, or add it back in settings."
   ,"stewardShell.chat.engineUnsupported": "The steward needs an AI service to answer, and the main model is not one. Choose a service for the steward alone, and you can talk."
   ,"stewardShell.chat.useProvider": "Use “{{provider}}”"
+  ,"stewardShell.chat.useBackup": "Use {{provider}} · {{model}}"
+  ,"stewardShell.chat.backupOffer": "The steward’s primary model is unavailable. You can set the first available backup as its primary model. Your global settings will stay the same."
+  ,"stewardShell.chat.noValidBackup": "The steward’s primary model and backups are unavailable. Check the providers and models in Settings."
+  ,"stewardShell.chat.offerChanged": "The available models have changed. Return to the steward to choose again."
+  ,"stewardShell.chat.offerSaveFailed": "Couldn’t save the steward’s model. Try again or check the provider and model in Settings."
   ,"stewardShell.chat.providerSwitched": "Now using “{{provider}}”"
   ,"stewardShell.chat.listSeparator": ", "
   ,"stewardShell.chat.openSettings": "Open settings"
@@ -6042,17 +6141,17 @@
   ,"stewardShell.permission.bypassConfirm1": "It edits files, runs commands, and sends things out without asking you at any step; Ruyi answers its questions for you."
   ,"stewardShell.permission.bypassConfirm2": "Even payments, shutdown, system changes and email can proceed without asking."
   ,"stewardShell.permission.bypassConfirm3": "Activity shows only some actions. Some file changes can be undone, but sends and desktop actions cannot."
-  ,"stewardShell.permission.bypassConfirm4": "The stop button is always there; scheduled tasks never run at this level."
+  ,"stewardShell.permission.bypassConfirm4": "You can use the stop button at any time. Each scheduled task needs separate approval to use this level."
   ,"stewardShell.permission.bypassConfirmOk": "I understand, use fully automatic"
   ,"stewardShell.compose.targetMissionNew": "→ Ruyi · new thread in this task"
   ,"settings.steward.tab": "Steward"
   ,"settings.steward.group.power": "Steward switch"
-  ,"settings.steward.group.powerHint": "Once on, the steward watches your threads in the background. Turn it off and it stops at once, leaving no background activity."
+  ,"settings.steward.group.powerHint": "When on, the steward watches your threads in the background. When off, the steward stops at once and leaves nothing running."
   ,"settings.steward.enabled": "Turn the steward on"
   ,"settings.steward.openShell": "Switch to the steward view"
   ,"settings.steward.stop": "Stop the steward"
   ,"settings.steward.wake": "Wake the steward"
-  ,"settings.steward.stopHint": "Stopping only halts the steward's own polling and in-flight turns. Threads already running carry on under their own permission."
+  ,"settings.steward.stopHint": "Stops only the steward's polling and active turns. Running threads continue under their own permissions."
   ,"settings.steward.stateOff": "The steward is off."
   ,"settings.steward.offNotice": "The steward is off, so the Steward view is not available. Turn it on in Settings."
   ,"settings.steward.offNoticeGo": "Open settings"
@@ -6063,71 +6162,99 @@
   ,"settings.steward.failed": "That did not go through: {{error}}"
   ,"settings.steward.shieldTitle": "Default permission for new threads: {{mode}}"
   ,"settings.steward.group.permission": "Default permission for new threads"
-  ,"settings.steward.group.permissionHint": "New threads start on this setting, and each thread can be changed on its own at any time. It also decides how much the steward may answer for you."
+  ,"settings.steward.group.permissionHint": "Default permission tier for new threads; each thread can override it anytime. Also governs how much the steward may answer on your behalf."
   ,"settings.steward.defaultPermission": "Default permission"
   ,"settings.steward.permissionSaved": "Saved value: {{value}}"
   ,"settings.steward.permissionUnknown": "This value is outside the four settings; it is shown as-is and nothing was rewritten."
   ,"settings.steward.group.auto": "What the steward may do on its own"
-  ,"settings.steward.group.autoHint": "This list only applies to threads at “Edit files without asking” or above. Threads that ask every step only ever get a suggestion."
+  ,"settings.steward.group.autoHint": "Applies only to threads at \"Edit files without asking\" or higher. \"Ask me every step\" threads receive suggestions only."
   ,"settings.steward.auto.retry": "Retry once after a failure"
-  ,"settings.steward.auto.retryHint": "When a thread stops on a transient fault, the steward retries once; a second failure comes to you."
+  ,"settings.steward.auto.retryHint": "Retries once on transient thread failures, then asks you if it fails again."
   ,"settings.steward.auto.resume": "Resume after a restart"
   ,"settings.steward.auto.resumeFollow": "Follow the thread's own auto-resume setting"
   ,"settings.steward.auto.resumeOn": "On: resume everything that can be resumed"
   ,"settings.steward.auto.resumeOff": "Off: wait for you after a restart"
-  ,"settings.steward.auto.resumeHint": "Whether the steward picks interrupted threads back up when the app is closed and reopened."
+  ,"settings.steward.auto.resumeHint": "Resume interrupted threads automatically when Ruyi restarts."
   ,"settings.steward.auto.relay": "Hand off within a task"
-  ,"settings.steward.auto.relayHint": "Within one task, the previous thread's conclusion is handed to the next one; off means it only suggests."
+  ,"settings.steward.auto.relayHint": "Passes conclusions to the next thread in the same task automatically; suggests only when off."
   ,"settings.steward.auto.newThread": "Open a new thread when needed"
-  ,"settings.steward.auto.newThreadHint": "When a scheduled task fires or a hand-off needs a fresh thread, the steward opens one instead of waiting for you."
+  ,"settings.steward.auto.newThreadHint": "Opens new threads automatically for scheduled runs and task hand-offs."
   ,"settings.steward.auto.answer": "Answer a thread's question for you while you are away"
-  ,"settings.steward.auto.answerHint": "When the answer is in the steward’s memory or in your brief, it uses your words. When the question is only how to do something, the steward decides and tells the thread that it was its own call. Questions about money, deletion, sending things out, accounts or passwords always come to you. Every answer is in the activity log."
+  ,"settings.steward.auto.answerHint": "Answers verbatim when covered by memory or your brief. For open implementation choices, the steward decides and marks the decision as its own. Questions involving money, deletion, external sends, accounts, or passwords always go to you. Every answer given on your behalf is written to the activity log."
   ,"settings.steward.auto.exemptDelegation": "Let the steward approve some requests under its rules"
-  ,"settings.steward.auto.exemptDelegationHint": "Up to 20 approvals per hour across unattended Smart auto threads unless follow-up is off. Claude Code decides separately. No payments, shutdowns, formatting, registry edits or email. No pushes or sends after reading web content."
-  ,"settings.steward.auto.exemptDelegationHint.plain": "Up to 20 approvals per hour across unattended Smart auto threads unless follow-up is off. No payments, shutdowns, formatting, registry edits or email. No pushes or sends after reading web content."
+  ,"settings.steward.schedule.fullAutoAct": "On each run, this task can change files, run commands or send data externally without asking, including outside the workspace. Check the instructions, schedule and destination."
+  ,"settings.steward.auto.exemptDelegationHint": "Reviews longer commands on unattended Smart auto and Full auto threads with follow-up on. Up to 60 delegated approvals per hour. Claude Code decides on its own. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+  ,"settings.steward.auto.exemptDelegationHint.plain": "Reviews longer commands on unattended Smart auto and Full auto threads with follow-up on. Up to 60 delegated approvals per hour. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
   ,"settings.steward.group.rhythm": "Pace & context"
-  ,"settings.steward.group.rhythmHint": "How often the steward looks, and how much conversation it keeps in mind. Its model is chosen under Model assignment; spending and turn caps live under Usage & limits."
+  ,"settings.steward.group.rhythmHint": "Choose the steward's model in \"Model assignment\" and caps in \"Usage & limits\"."
   ,"settings.steward.providerId": "Provider for the steward"
   ,"settings.steward.providerFollow": "Follow the main model"
   ,"settings.steward.providerSaved": "Saved value: {{value}}"
   ,"settings.steward.model": "Model for the steward"
+  ,"settings.steward.fallback.title": "Steward backup models"
+  ,"settings.steward.fallback.primary": "Primary · {{name}}"
+  ,"settings.steward.fallback.noPrimary": "Choose a provider for the steward first."
+  ,"settings.steward.fallback.count": "{{count}} of 8 selected"
+  ,"settings.steward.fallback.default": "Default · {{model}}"
+  ,"settings.steward.fallback.follows": "Follows default"
+  ,"settings.steward.fallback.missing": "Provider removed"
+  ,"settings.steward.fallback.disabled": "Provider disabled"
+  ,"settings.steward.fallback.unsupported": "Conversation endpoint unavailable"
+  ,"settings.steward.fallback.noModel": "Choose a model or set the provider default"
+  ,"settings.steward.fallback.samePrimary": "Matches the primary model. Choose a different model."
+  ,"settings.steward.fallback.skip": "Skipped · {{reason}}"
+  ,"settings.steward.fallback.keys": "Focus a row button and press Alt + ↑ / ↓ to reorder."
+  ,"settings.steward.fallback.hint": "Each turn starts with the primary model. On connection failures, rate limits or outages, the conversation context goes to the selected providers in order. Add up to 8. No switching with attachments, after output starts or after tool use."
+  ,"settings.steward.fallback.provider": "Backup provider"
+  ,"settings.steward.fallback.model": "Backup model"
+  ,"settings.steward.fallback.choose": "Choose a backup provider"
+  ,"settings.steward.fallback.add": "Add backup"
+  ,"settings.steward.fallback.empty": "No backups selected"
+  ,"settings.steward.fallback.unavailable": "Enable a provider for conversations first."
+  ,"settings.steward.fallback.duplicate": "This backup is already on the list."
+  ,"settings.steward.fallback.limit": "All 8 slots are in use. Remove a backup to add another."
+  ,"settings.steward.fallback.up": "Move up"
+  ,"settings.steward.fallback.down": "Move down"
   ,"settings.steward.pollSeconds": "How often to check the inbox (seconds)"
   ,"settings.steward.visitIdle": "How long until you count as away (minutes)"
   ,"settings.steward.maxTurnsPerHour": "Steward turns per hour"
   ,"settings.steward.maxCostPerDay": "Steward spend per day"
   ,"settings.steward.workspaceParallel": "Run provider threads in parallel in one workspace"
-  ,"settings.steward.workspaceParallelHint": "Separate files can be processed in parallel. Conflicting writes and scripts still queue. Provider teams can run in parallel. CLI turns retain exclusive access. Turn this off to queue new turns by workspace."
+  ,"settings.steward.workspaceParallelHint": "Parallel across separate files; same-file writes and scripts queue, and CLI stays exclusive."
   ,"settings.steward.maxParallelThreads": "Threads running at once"
   ,"settings.steward.globalMaxTurnsPerHour": "Turns per hour across all threads"
   ,"settings.steward.globalMaxCostPerDay": "Spend per day across all threads"
   ,"settings.steward.threadBrief": "Name each thread automatically"
-  ,"settings.steward.threadBriefHint": "Each new thread spends one small call on the Steward endpoint to produce a short name and a one-line gist, instead of using your whole opening message as the title. The Workbench view's thread list and search results use it too. Your original wording is never rewritten (hover still shows it in full)."
+  ,"settings.steward.threadBriefHint": "Each new thread makes one paid call to the steward model for a title and summary in the workbench view and search, even when the steward is off. Hover to see the original message."
   ,"settings.steward.retention": "How long to keep the steward conversation"
   ,"settings.steward.retention.visit": "Only for this visit"
   ,"settings.steward.retention.24h": "24 hours"
   ,"settings.steward.retention.forever": "Keep it (default)"
   ,"settings.steward.group.persona": "Steward persona"
-  ,"settings.steward.group.personaHint": "Give the steward a name and a tone. This only changes how it talks — no permission or rule changes."
+  ,"settings.steward.group.personaHint": "Changes tone only; permissions and rules stay the same."
   ,"settings.steward.personaName": "Steward name (empty = Ruyi)"
   ,"settings.steward.personaStyle": "Tone preference (empty = default)"
   ,"settings.steward.personaStylePh": "e.g. livelier, occasional emoji"
   ,"settings.steward.contextBudget": "Steward context budget (tokens)"
   ,"settings.steward.budgetRatio": "Compaction trigger (share of budget)"
-  ,"settings.steward.contextBudgetHint": "The steward re-reads its conversation every turn; a larger budget and a higher share mean rarer compaction and longer memory, but pricier turns. Trigger = min(budget, model window) × share."
+  ,"settings.steward.contextBudgetHint": "Larger keeps more context and costs more per turn. Compaction starts at min(budget, model window) × ratio"
   ,"settings.steward.group.threadModels": "Model for new threads"
   ,"settings.steward.threadModels.strongProvider": "Complex tasks · strong model provider"
   ,"settings.steward.threadModels.strongModel": "Complex tasks · strong model"
   ,"settings.steward.threadModels.fastProvider": "Simple tasks · fast model provider"
   ,"settings.steward.threadModels.fastModel": "Simple tasks · fast model"
-  ,"settings.steward.threadModels.hint": "The steward picks a tier itself by task complexity when it opens a new thread: multi-step reasoning, coding, and long writing use the strong model; quick lookups, one-line edits, and simple Q&A use the fast model. Quick-ask threads always use the fast model. If a tier is not set, it follows the main model."
+  ,"settings.steward.threadModels.hint": "The steward chooses a tier by task complexity. Quick questions use the fast tier. Automatic selection uses the new thread’s model first, then falls back to the steward settings."
+  ,"settings.steward.threadModels.auto": "Select a provider automatically"
+  ,"settings.steward.fallback.speechModel": "{{model}} is for speech recognition. Choose a conversation model."
+  ,"settings.steward.fallback.embeddingModel": "{{model}} produces embeddings. Choose a conversation model."
   ,"settings.steward.group.index": "Task index"
-  ,"settings.steward.group.indexHint": "Which threads the rail can show. An old thread that is not in flight, has not moved today, and is not watched only shows up if it is among this many most-recent ones."
+  ,"settings.steward.group.indexHint": "Active, today's, and watched threads stay visible; older ones are capped to the recent count below."
   ,"settings.steward.threadIndexRecent": "How many recent threads the rail keeps"
-  ,"settings.steward.threadIndexRecentHint": "Between 10 and 200. Smaller keeps the rail clean, larger keeps it complete; threads outside the window are still searchable (use the rail search box)."
+  ,"settings.steward.threadIndexRecentHint": "10–200. Older threads outside this cap remain searchable."
   ,"settings.steward.quietSnoozeMinutes": "Snooze a quiet card for how long (minutes)"
-  ,"settings.steward.quietSnoozeMinutesHint": "Between 1 and 1440 minutes. Snooze schedules a real reminder at this interval, and it comes back to you when it is due."
+  ,"settings.steward.quietSnoozeMinutesHint": "1–1440 min. \"Snooze\" reminds you again after this interval."
   ,"settings.steward.group.schedule": "Scheduled tasks"
-  ,"settings.steward.group.scheduleHint": "Things that open a thread on their own when the time comes. You can create them right here, or just ask the steward."
+  ,"settings.steward.group.scheduleHint": "Create schedules here or ask the steward directly."
   ,"settings.steward.schedule.refresh": "Refresh"
   ,"settings.steward.schedule.empty": "No scheduled tasks yet."
   ,"settings.steward.schedule.next": "Next {{when}}"
@@ -6163,7 +6290,7 @@
   ,"settings.steward.schedule.pause": "Pause"
   ,"settings.steward.schedule.resume": "Resume"
   ,"settings.steward.schedule.runNow": "Run now"
-  ,"settings.steward.schedule.runNowConfirm": "Run “{{title}}” right now? This is not a dry run: it starts a real turn, may cost money, and may act on the outside world."
+  ,"settings.steward.schedule.runNowConfirm": "Run \"{{title}}\" now? This starts a real turn, not a dry run, and may incur costs or perform external actions."
   ,"settings.steward.schedule.delete": "Delete"
   ,"settings.steward.schedule.deleteConfirm": "Delete the scheduled task “{{title}}”? It will never run on its own again, and its run history goes with it."
   ,"settings.steward.schedule.runs": "Recent runs"
@@ -6180,6 +6307,12 @@
   "settings.steward.schedule.target.always": "Always a new thread"
   ,"settings.steward.schedule.target.existing": "Inside an existing thread"
   ,"settings.steward.schedule.permission.global": "Follow the global setting"
+  ,"settings.steward.schedule.permission.saved": "Task permission · {{mode}}"
+  ,"settings.steward.schedule.permission.limited": "Set global permissions to “{{smart}}” or “{{full}}” to choose “{{full}}”. Stricter permissions on an existing thread still apply."
+  ,"settings.steward.schedule.permission.wide": "Once approved, each run can change files, run commands and send data without asking. Stricter permissions on an existing thread still apply."
+  ,"settings.steward.schedule.permission.ceiling": "Global and thread limits apply. Following the global setting never grants “{{full}}” automatically."
+  ,"settings.steward.schedule.permission.chooseLower": "The current global permission rules out this level. Choose a lower level before saving."
+  ,"settings.steward.schedule.permission.confirm": "Approve every run of “{{title}}”, including unattended runs. Stricter permissions on an existing thread still apply."
   ,"settings.steward.schedule.tier.global": "Follow the main model"
   ,"settings.steward.schedule.tier.strong": "Complex tasks · strong model"
   ,"settings.steward.schedule.tier.fast": "Simple tasks · fast model"
@@ -6190,9 +6323,9 @@
   ,"settings.steward.schedule.form.date": "On which day"
   ,"settings.steward.schedule.form.days": "Which weekdays"
   ,"settings.steward.schedule.form.dayOfMonth": "Day of the month"
-  ,"settings.steward.schedule.form.dayOfMonthHint": "31 means \"the last day of every month\" — February becomes the 28th or 29th automatically."
+  ,"settings.steward.schedule.form.dayOfMonthHint": "31 means \"the last day of every month\", adjusting for February automatically."
   ,"settings.steward.schedule.form.cron": "Cron expression"
-  ,"settings.steward.schedule.form.cronHint": "Five fields: minute hour day month weekday. Supports * , - / and numbers, in local time."
+  ,"settings.steward.schedule.form.cronHint": "minute hour day month weekday, supports * , - /, in local time."
   ,"settings.steward.schedule.form.payload": "What happens then"
   ,"settings.steward.schedule.form.target": "Where it runs"
   ,"settings.steward.schedule.form.text": "What to say"
@@ -6200,17 +6333,17 @@
   ,"settings.steward.schedule.form.sessionId": "Which thread"
   ,"settings.steward.schedule.form.permission": "How far it may go on its own"
   ,"settings.steward.schedule.form.tier": "Which model tier"
-  ,"settings.steward.schedule.form.tierHint": "Which endpoint each tier uses is set under Model assignment; a tier left empty follows the main endpoint."
+  ,"settings.steward.schedule.form.tierHint": "Set tier models in \"Model assignment\"; unset tiers follow the global default."
   ,"settings.steward.schedule.form.submit": "Create it"
   ,"settings.steward.schedule.form.cancel": "Cancel"
   ,"settings.steward.schedule.form.failed": "Could not create it: {{reason}}"
   ,"settings.steward.group.memory": "What the steward remembers about you"
-  ,"settings.steward.group.memoryHint": "Rejected notes stay on file and may go to the steward’s model to avoid repeats. Delete a note to remove it."
+  ,"settings.steward.group.memoryHint": "Rejected entries keep their text, which may be sent to the model so it is not recorded again. Only deleting removes them from the list."
   ,"settings.steward.memory.refresh": "Refresh"
   ,"settings.steward.memory.export": "Export JSON"
   ,"settings.steward.memory.clear": "Clear all"
   ,"settings.steward.memory.clearTitle": "Clear this list of notes?"
-  ,"settings.steward.memory.clearHint": "Agreements stay in effect. Type clear to confirm permanent deletion."
+  ,"settings.steward.memory.clearHint": "Cannot be undone; existing agreements remain in effect. Type clear to confirm."
   ,"settings.steward.memory.clearCancel": "Never mind"
   ,"settings.steward.memory.clearOk": "Clear"
   ,"settings.steward.memory.clearNeedsWord": "Type clear exactly to confirm."
@@ -6219,7 +6352,7 @@
   ,"settings.steward.memory.disabled": "Turn the steward on to see this list."
   ,"settings.steward.memory.new": "New"
   ,"settings.steward.memory.expired": "Expired"
-  ,"settings.steward.memory.expiredHint": "Expired on {{at}}."
+  ,"settings.steward.memory.expiredHint": "Expired on {{at}}"
   ,"settings.steward.memory.confidence": "Confidence {{value}}"
   ,"settings.steward.memory.used": "Uses ({{count}})"
   ,"settings.steward.memory.source": "Source"
@@ -6237,7 +6370,6 @@
   ,"settings.steward.memory.kind.focus": "Current focus"
   ,"settings.steward.memory.kind.policy": "Decision leanings"
   ,"settings.steward.group.decisions": "Action log"
-  ,"settings.steward.group.decisionsHint": "Everything the steward did for you: what it went on, which thread, that thread's permission at the time, what it cost, and whether it can be undone."
   ,"settings.steward.decisions.refresh": "Refresh"
   ,"settings.steward.decisions.more": "Load more"
   ,"settings.steward.decisions.filterThread": "By thread"
@@ -6259,7 +6391,7 @@
   ,"settings.steward.decisions.noUndo": "cannot be undone"
   ,"settings.steward.decisions.noPermission": "Follows the global setting"
   ,"settings.steward.decisions.detail": "{{tool}} · undo anchor {{kind}} · arguments {{args}}"
-  ,"settings.steward.decisions.costStop": "{{spent}} spent today, your limit is {{limit}}; {{waiting}} waiting when it stopped"
+  ,"settings.steward.decisions.costStop": "Spent {{spent}} today, hit limit {{limit}}, {{waiting}} waiting when stopped"
   ,"settings.steward.decisions.costOver": "it had stopped at {{since}}"
   ,"settings.steward.decisions.basisInbox": "Inbox event #{{seq}}"
   ,"settings.steward.decisions.basisAuto": "Acted on its own"
@@ -6343,7 +6475,7 @@
   ,"shell.settingLabel": "Default view on launch"
   ,"shell.settingSteward": "Steward (default)"
   ,"shell.settingClassic": "Workbench"
-  ,"shell.settingHint": "This local preference only changes the interface. It does not migrate or rewrite tasks or threads, and you can switch back at any time."
+  ,"shell.settingHint": "Changes local UI layout only without altering tasks or threads; switch back anytime."
   ,"notify.settingTitle": "Notify me when I am needed"
   ,"notify.settingHint": "Uses browser-backed local system notifications. Off by default; only new decisions that appear after opt-in are notified."
   ,"notify.settingToggle": "Enable local notifications"
@@ -6369,9 +6501,9 @@
   ,"rail.group.doneToday": "Wrapped up today"
   ,"rail.group.earlier": "Earlier"
   ,"rail.newTask": "Start a task"
-  ,"rail.newTaskHint": "Let Ruyi start a new task"
+  ,"rail.newTaskHint": "New task"
   ,"rail.newThread": "New thread"
-  ,"rail.newThreadHint": "Start one thread as its own task"
+  ,"rail.newThreadHint": "New standalone thread"
   ,"rail.expand": "Expand"
   ,"rail.collapse": "Collapse"
   ,"rail.liveTool": "{{tool}} · output {{elapsed}} ago"
@@ -6390,7 +6522,7 @@
   ,"rail.pocket.memory": "What it remembers"
   ,"rail.pocket.doctor": "Health · usage"
   ,"rail.pocket.new": "New"
-  ,"rail.pocket.newHint": "Something new in the last 24 hours"
+  ,"rail.pocket.newHint": "Updated within 24 hours"
   ,"rail.word.wait": "your turn"
   ,"rail.word.run": "running"
   ,"rail.word.queue": "in line"
@@ -6416,9 +6548,8 @@
   ,"rail.open": "Tasks"
   ,"look.newTasks": "New tasks:"
   ,"look.board": "Board"
-  ,"look.themeHint": "Follow system changes with the light or dark setting of Windows."
   ,"look.canStop": "While anything runs, Stop all is on the screen."
-  ,"look.canStopBypass": "While anything runs, Stop all is on the screen; scheduled tasks never use this level."
+  ,"look.canStopBypass": "While anything runs, Stop all is on the screen. Each scheduled task needs separate approval to use this level."
   ,"look.escNever": "Esc only closes windows, it does not stop this. To stop, press Stop."
   ,"look.escHelp": "Closes what lies on top; work goes on"
   ,"status.connected": "Connected to the local service"
@@ -6444,7 +6575,7 @@
   ,"quietCard.deferred": "Left for you, {{minutes}} min left: {{ask}}"
   ,"quietCard.deferredNoDeadline": "Left for you: {{ask}}"
   ,"composer.voice.label": "Voice input"
-  ,"composer.voice.hint": "Voice input: click to start talking, click again to finish; Esc cancels. Each time you pause, the sentence you just said fills the input box; nothing is sent automatically"
+  ,"composer.voice.hint": "Click to start or stop, Esc to cancel. Transcribes on pauses without sending."
   ,"composer.voice.stop": "Finish recording (Esc cancels)"
   ,"composer.voice.recording": "Recording. Press again to finish, Esc to cancel"
   ,"composer.voice.transcribing": "Turning speech into text…"
@@ -6460,11 +6591,11 @@
   ,"composer.voice.error.componentWaiting": "The speech component waits for an update and cannot be used now. See under Settings → Add-on components what to update first."
   ,"composer.voice.error.tooLarge": "This recording is too long to transcribe. The input box is unchanged"
   ,"composer.voice.error.upstream": "The speech-to-text service returned an error, most likely a wrong model name or a provider outage; the input box is unchanged"
-  ,"composer.voice.error.protocol": "This provider does not accept the current speech interface type. Go to Settings → Models & Services → Speech recognition, add the model again and choose the other interface type; the input box is unchanged"
-  ,"composer.voice.error.auth": "The speech-to-text provider rejected the API key, or this account has no access to the speech model. Check the key under Settings → Models & Services → Model providers; the input box is unchanged"
+  ,"composer.voice.error.protocol": "Incompatible speech API type. Set the model up again in Settings → Models & Services → Speech recognition"
+  ,"composer.voice.error.auth": "Key refused, or the account has no speech model. Check Settings → Models & Services → Model providers"
   ,"composer.voice.error.failed": "Transcription did not succeed. Try again later; the input box is unchanged"
   ,"composer.voice.error.empty": "No words were recognized. The input box is unchanged"
-  ,"composer.voice.hintStream": "Voice input: click to start, text appears as you speak, each finished sentence is corrected automatically; click again to finish, Esc to cancel. Nothing is sent automatically"
+  ,"composer.voice.hintStream": "Click to toggle, Esc to cancel. Streams text with sentence correction; never auto-sends."
   ,"composer.voice.streaming": "Listening — text appears as you speak; press again to finish, Esc to cancel"
   ,"composer.voice.error.streamFallback": "Live recognition is unavailable; this recording uses pause-based transcription"
   ,"composer.voice.warming.label": "Loading model {{time}}"
@@ -6474,8 +6605,8 @@
   ,"composer.voice.warming.ready": "Speech recognition is ready, go ahead and speak"
   ,"composer.voice.warming.readyIdle": "Speech recognition is ready, click the microphone to start"
   ,"composer.voice.warming.failed": "The more accurate local model could not be loaded; using live recognition this time, so finished sentences may not be corrected"
-  ,"composer.voice.learned": "Learned: {{heard}} → {{term}}{{more}} (manage it in Settings → Models & Services → Speech recognition → Voice vocabulary)"
-  ,"composer.voice.learnedTerm": "Learned: {{term}}{{more}} (manage it in Settings → Models & Services → Speech recognition → Voice vocabulary)"
+  ,"composer.voice.learned": "Added to voice vocabulary: {{heard}} → {{term}}{{more}}"
+  ,"composer.voice.learnedTerm": "Added to voice vocabulary: {{term}}{{more}}"
   ,"composer.voice.learnedMore": " (+{{count}} more)"
   ,"promptQueue.dock.title": "Waiting for you"
   ,"promptQueue.dock.label": "Waiting for you"
@@ -6626,11 +6757,9 @@
   ,"settings.nav.skills": "Skills & templates"
   ,"settings.nav.migration": "Migration center"
   ,"settings.nav.storage": "Storage & data"
-  ,"settings.voice.pageHint": "Which speech recognizer the composer microphone uses, live or whole-utterance, and whether sentence endings get corrected."
-  ,"settings.toolbox.pageHint": "Optional components such as local speech recognition, long recordings to text and text from scans are installed with the Ruyi component manager, which you download from github.com/wangzhe04/ruyi-toolbox/releases. Reopen Ruyi afterwards and they appear here; each can be turned off on its own."
+  ,"settings.toolbox.pageHint": "Install with the Ruyi component manager, then reopen Ruyi to see them here: github.com/wangzhe04/ruyi-toolbox/releases"
   ,"settings.toolbox.empty": "No optional components found yet. They appear here once they are installed and Ruyi has been reopened."
-  ,"settings.skills.pageHint": "Manage skills, saved one-click tasks and prompt templates here."
-  ,"settings.migration.pageHint": "Import instructions, MCP servers and skills from Claude Code, Codex, Kimi Code and older Ruyi installs; every step can be undone."
+  ,"settings.migration.pageHint": "Every import step is undoable"
   ,"settings.storage.dataTitle": "Data & logs"
   ,"settings.storage.exportFormat": "Export format"
   ,"settings.storage.exportSession": "Export current thread"
@@ -6638,17 +6767,17 @@
   ,"settings.storage.viewLogs": "View logs"
   ,"settings.catalog.appearance.title": "Appearance"
   ,"settings.catalog.instructions.title": "Custom instructions"
-  ,"settings.catalog.instructions.hint": "Appended to the system prompt of every thread (both CLI and provider engines), up to 8000 characters."
+  ,"settings.catalog.instructions.hint": "Appended to every thread's system prompt across all engines, up to 8000 characters."
   ,"settings.catalog.stewardRoot.title": "Folders Ruyi creates"
   ,"settings.catalog.toolGates.title": "Capability switches"
-  ,"settings.catalog.toolGates.hint": "When off, these tools are neither offered to the model nor executed in any thread. The steward cannot change these two."
+  ,"settings.catalog.toolGates.hint": "When off, these tools are neither exposed to models nor executed in any thread. The steward cannot change these two settings."
   ,"settings.catalog.allowRules.title": "\"Always allow\" rules"
-  ,"settings.catalog.allowRules.hint": "Tools you ticked \"always allow\" on in a permission prompt are listed here and no longer ask. Only read and edit tools qualify; commands and desktop actions are never remembered."
+  ,"settings.catalog.allowRules.hint": "Lists tools marked \"always allow\" in permission prompts so they no longer ask. Applies only to read and edit tools; commands and desktop actions are never remembered."
   ,"settings.catalog.allowRules.empty": "No \"always allow\" tools yet."
   ,"settings.catalog.allowRules.revoke": "Revoke"
   ,"settings.catalog.allowRules.revokeLabel": "Revoke \"always allow\" for {{tool}}"
   ,"settings.catalog.tierMap.title": "Permission tier for external tools"
-  ,"settings.catalog.tierMap.hint": "Tools bridged from MCP or the desktop default to the \"execute\" tier. If a tool only reads or only edits files, you can lower its tier so it asks less often."
+  ,"settings.catalog.tierMap.hint": "MCP and desktop-bridged tools default to the \"execute\" permission tier. Lower a tool's tier only if you know it strictly reads or edits files."
   ,"settings.catalog.tierMap.empty": "No external tool tiers adjusted yet."
   ,"settings.catalog.tierMap.namePlaceholder": "Tool name (without the mcp__ prefix)"
   ,"settings.catalog.tierMap.add": "Add"
@@ -6660,28 +6789,27 @@
   ,"settings.catalog.keepComputerAwake": "Keep the computer awake while threads run"
   ,"settings.catalog.keepComputerAwake.hint": "Only the sleep that Windows starts by itself is held off. Your own Sleep, a closed lid and running on battery stay as they are, and the screen still turns off. Between two scheduled rounds, a thread that the steward looks after and that is not finished counts too. A command that a thread left running in the background does not count, such as a web server that stays on. When everything has stopped, the computer may sleep at once."
   ,"settings.catalog.unattended.title": "Unattended runs"
-  ,"settings.catalog.unattended.hint": "What background runs do when they hit a permission request or a restart while you are away."
   ,"settings.catalog.budgetGuard.title": "Per-turn token budget"
-  ,"settings.catalog.budgetGuard.hint": "Requests stop if reported usage plus estimated next input exceeds the limit. Actual usage can exceed it."
+  ,"settings.catalog.budgetGuard.hint": "Stops new requests when used tokens plus estimated next input exceed the cap. Actual total usage may still exceed it."
   ,"settings.catalog.toolTime.title": "Long-command time budget"
   ,"settings.catalog.toolTime.hint": "Warns you about long commands or waits. Ending a wait leaves background commands running."
   ,"settings.catalog.context.title": "Context & shells"
   ,"settings.catalog.taskPool.title": "Workflow task pool"
-  ,"settings.catalog.taskPool.hint": "Whether nodes in a multi-agent workflow need your approval before adding tasks to the shared pool."
+  ,"settings.catalog.taskPool.hint": "Whether to ask you before a node adds tasks to the shared pool"
   ,"settings.catalog.memoryCap.title": "Memory capacity"
-  ,"settings.catalog.memoryCap.hint": "How much memory goes into each turn's prompt. More means better recall but more tokens per turn."
+  ,"settings.catalog.memoryCap.hint": "Memory added to each turn's prompt"
   ,"settings.catalog.scheduler.title": "Scheduled task runner"
-  ,"settings.catalog.scheduler.hint": "Turning this off pauses every scheduled task (the tasks are kept and resume on schedule when turned back on)."
+  ,"settings.catalog.scheduler.hint": "Pauses all scheduled tasks without deleting them; turn back on to resume."
   ,"settings.catalog.stewardPace.title": "Steward limits"
   ,"settings.catalog.cliDirs.title": "Additional directories"
-  ,"settings.catalog.cliDirs.hint": "Directories the CLI engine (Claude Code etc.) may access besides the working folder. One absolute path per line, up to 20."
+  ,"settings.catalog.cliDirs.hint": "Extra folders CLI engines like Claude Code can read and write outside the working folder. One absolute path per line, up to 20."
   ,"settings.catalog.networkExtra.title": "More network options"
   ,"settings.catalog.mcpExtra.title": "Ruyi's own tools & connectors"
   ,"settings.catalog.diagnostics.title": "Runtime & indexing"
   ,"settings.catalog.experiments.title": "Runtime experiments"
-  ,"settings.catalog.experiments.hint": "Optimization switches for context compaction, summaries and tool calls. Defaults are the tested recommendation; change them only when troubleshooting or comparing."
+  ,"settings.catalog.experiments.hint": "Defaults are tested recommendations; change only when troubleshooting or comparing."
   ,"settings.catalog.observability.title": "Local telemetry"
-  ,"settings.catalog.observability.hint": "Local-only bookkeeping that changes no behavior and uploads nothing; used by diagnostics."
+  ,"settings.catalog.observability.hint": "Recorded locally only for diagnostics; changes no behavior and uploads nothing."
   ,"settings.catalog.unit.minutes": "min"
   ,"settings.catalog.unit.seconds": "s"
   ,"settings.catalog.unit.percent": "%"
@@ -6698,7 +6826,6 @@
   ,"settings.catalog.stewardWorkspaceRoot.placeholder": "e.g. D:\\Ruyi"
   ,"settings.catalog.capabilityProbeUrl.placeholder": "Empty = provider, baidu.com, bing.com"
   ,"settings.catalog.theme": "Theme"
-  ,"settings.catalog.theme.hint": "\"Follow system\" switches with the Windows light/dark setting; also available from the gear menu."
   ,"settings.catalog.newLook": "Try the new look"
   ,"settings.catalog.newLook.hint": "New colours and a quieter list on the left; every thread stays. To go back, switch it off here."
   ,"look.isNew": "This is the new look. To go back, switch it off in the same place."
@@ -6771,7 +6898,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "If your configured search service fails, fall back to the free public built-in search. Note: queries go to the public internet."
   ,"settings.catalog.capabilityProbeUrl": "Connectivity probe URL"
   ,"settings.catalog.outbound.title": "Network: proxy and company certificates"
-  ,"settings.catalog.outbound.hint": "Applies to every request Ruyi itself sends, not to one service. This computer, private addresses, names without a dot, and names ending in .local, .lan, .internal, .localdomain or .home.arpa always go direct."
+  ,"settings.catalog.outbound.hint": "Applies to all outbound requests from Ruyi across providers. Localhost, private IPs, dotless hosts, and .local, .lan, .internal, .localdomain, or .home.arpa always connect directly."
   ,"settings.catalog.outbound.needsNode": "The Node that runs Ruyi does not have this; it needs 24.14 or later."
   ,"settings.catalog.trustSystemCertificates": "Trust the certificates installed in Windows"
   ,"settings.catalog.trustSystemCertificates.hint": "Company networks often use their own certificate. On takes effect at once; off takes effect after Ruyi restarts. While it is on, whoever can install certificates in Windows (your company, security software) can see the traffic, as with a browser."
@@ -6782,7 +6909,7 @@
   ,"settings.catalog.proxyMode.manual": "Typed in"
   ,"settings.catalog.networkProxyUrl": "Proxy address"
   ,"settings.catalog.networkProxyUrl.hint": "Write host:port, or http://user:password@host:port. Write @ inside a password as %40. A saved password is shown as ••••. The credential recovery package does not carry the proxy settings: type them again on another computer."
-  ,"settings.catalog.networkProxyUrl.refused": "This proxy address was not taken. Write host:port (http:// and user:password@ may stand in front). socks and automatic configuration scripts are not supported."
+  ,"settings.catalog.networkProxyUrl.refused": "Not saved. Use host:port, optionally with http:// and user:password@ in front. SOCKS and auto-config scripts are not supported."
   ,"settings.catalog.networkProxyUrl.placeholder": "http://proxy.corp.example:8080"
   ,"settings.catalog.networkProxyBypass": "More addresses that go direct"
   ,"settings.catalog.networkProxyBypass.hint": "Separated by commas, for example *.corp.example, git.example.com."
@@ -6872,7 +6999,7 @@
   ,"settings.advanced.sectionTools": "Tools & summaries"
   ,"settings.advanced.sectionVersion": "Version"
   ,"settings.update.sectionInstall": "Install an update"
-  ,"settings.update.sha256Hint": "Only use update packages from the official download page, and compare the SHA-256 above with the value there before you apply one."
+  ,"settings.update.sha256Hint": "Use update packages from the official download page only. Before applying, check that the SHA-256 above matches the value on that page."
   ,"error.code.overlayToolMissing": "The update tool (Manage-Overlay.ps1 in the folder tools) is missing in the program folder, so updates cannot be checked, applied or rolled back. Please unpack the full package again; your data is not affected."
   ,"error.code.overlayRestricted": "This computer restricts updates. Please use the full installation package."
   ,"error.code.overlayLocked": "Cannot lock the program folder. Try again later."
@@ -6881,7 +7008,7 @@
   ,"settings.update.sectionHistory": "Rollback & history"
   ,"settings.agentCli.sectionEngine": "CLI engine"
   ,"settings.agentCli.sectionLegacyThinking": "Older-model thinking options (expert)"
-  ,"settings.agentCli.legacyThinkingHint": "Newer models (Opus / Sonnet 4.6 and later) use adaptive thinking, controlled by \"Thinking effort\". The two options below only affect older models or older CLI versions without adaptive thinking; usually leave them blank and unchecked."
+  ,"settings.agentCli.legacyThinkingHint": "Opus/Sonnet 4.6+ use \"Thinking effort\"; the two options below apply only to older models or CLIs."
   ,"net.disconnected": "Lost the connection to the background service (it may have just exited or be restarting). Try again in a moment; if it keeps happening, restart Ruyi."
   ,"provider.reasoningEffort.hint": "Turn on thinking first. Threads without their own setting use this effort. \"Model default\" sends no effort."
   ,"provider.audioBaseUrl": "Speech-to-text URL"
@@ -6912,13 +7039,13 @@
   ,"settings.skills.section.skills": "Skills"
   ,"settings.skills.section.playbooks": "One-click tasks"
   ,"settings.skills.section.templates": "Prompt templates"
-  ,"settings.skills.skills.hint": "Skills are ready-made ways of doing a job that you can switch on in a thread. A skill marked “Always on” is brought into every new thread (up to 8)."
-  ,"settings.skills.playbooks.hint": "Save a task that went well as a one-click task and run it again from the home page with one click. The ones you saved yourself are managed here."
-  ,"settings.skills.templates.hint": "Prompt templates are openers you use often. Write something in the input box and save it with “Save current input as template” in the command palette; later pick “Template → name” there to drop it back into the input box."
+  ,"settings.skills.skills.hint": "Skills marked \"Always on\" are loaded into every new thread, up to 8."
+  ,"settings.skills.playbooks.hint": "Manage saved one-click tasks that can be rerun from the home page."
+  ,"settings.skills.templates.hint": "Use the command palette to \"Save current input as template\" and insert via \"Template → name\"."
   ,"settings.skills.loading": "Loading…"
   ,"settings.skills.skills.loadFailed": "Could not load the skills: {{reason}}"
   ,"settings.skills.skills.residentCount": "{{count}} of {{max}} always on"
-  ,"settings.skills.skills.empty": "No skills found yet. Skills you write yourself show up here once they are in the skills folder of the data directory (one folder per skill, with a SKILL.md inside)."
+  ,"settings.skills.skills.empty": "No skills yet. Place custom skills at <data-dir>/skills/<name>/SKILL.md."
   ,"settings.skills.skills.resident": "Always on"
   ,"settings.skills.skills.residentLabel": "Keep skill “{{name}}” always on"
   ,"settings.skills.skills.residentFull": "{{max}} skills are already always on; turn one off before turning this one on"
@@ -6954,9 +7081,9 @@
   ,"settings.skills.templates.deleteBody": "Delete the template “{{name}}”? This cannot be undone."
   ,"settings.skills.templates.deleted": "Deleted template “{{name}}”"
   ,"settings.steward.auto.schedule": "Let the steward decide where a scheduled task runs"
-  ,"settings.steward.auto.scheduleHint": "When a task is due, the steward looks at it and at the last runs, then continues an existing thread or opens a new one. Tasks you tied to a thread stay there. If the steward is off or does not answer, a new thread is opened as before, so nothing is missed."
+  ,"settings.steward.auto.scheduleHint": "When a task is not tied to a thread, the steward decides whether to continue one or open a new one. If the steward does not respond, a new thread is opened."
   ,"settings.steward.auto.continueUnfinished": "Keep an unfinished thread going on its own"
-  ,"settings.steward.auto.continueUnfinishedHint": "When a thread ends a turn but its plan still has open steps, or the \"previous task is unfinished\" banner is showing, the steward presses Continue for you. A thread is continued only a few times in a row and stops when the plan makes no progress; every continuation is logged in the action log."
+  ,"settings.steward.auto.continueUnfinishedHint": "Continues when the plan is unfinished or the thread shows an unfinished task. The number of repeats is limited, and it stops when nothing moves on."
   ,"settings.steward.tool.costStopped": "The steward reached its spending limit for the day and stopped"
   ,"settings.steward.tool.costOver": "The steward went on"
   ,"settings.steward.tool.threadsCostStopped": "All threads together reached the spending limit for the day; new turns wait"
@@ -6996,6 +7123,8 @@
   ,"provider.apiStyle.autoSwitched": "Switched to the {{name}} protocol based on the address (change it back above if that is wrong)"
   ,"provider.baseUrlSuffixStripped": "Removed the endpoint path from the end of the address (Ruyi adds it itself)"
   ,"provider.testSuccessNoList": "✓ Connected (sent a test message to \"{{model}}\"; this endpoint does not list its models, so enter model names by hand)"
+  ,"provider.testError.organizationBlocked": "The provider’s organization can’t receive replies from Claude right now. Contact its administrator or choose another available model."
+  ,"provider.testError.clientOnly": "This connection is limited to Claude Code. Choose a Messages service that allows third-party clients or use your authorized Claude Code client."
   ,"provider.testError.unauthorized": "The API key is invalid or has no access: check the key and your remaining quota ({{detail}})"
   ,"provider.testError.notFound": "The endpoint address may be wrong ({{detail}})."
   ,"provider.testError.modelRejected": "The model name may be wrong: make sure \"Model\" holds one of this provider's model names ({{detail}})"
@@ -7439,15 +7568,15 @@
   ,"settings.steward.schedule.form.reloadTemplates": "Reload Playbooks"
   ,"settings.steward.schedule.form.runLate": "Run once within the grace period"
   ,"settings.steward.schedule.form.skip": "Skip that run"
-  ,"settings.steward.schedule.form.snapshotHint": "This copy is saved with the schedule. Edits affect future runs; waiting, approval-pending and active runs keep their original inputs and destination. Each run still follows current permissions."
+  ,"settings.steward.schedule.form.snapshotHint": "Edits affect future runs only; queued, pending-approval, and active runs keep their original snapshot. Every run still obeys current permissions."
   ,"settings.steward.schedule.form.templateChanged": "The Playbook changed or was removed. Reload Playbooks, select it again and review the inputs."
   ,"settings.steward.schedule.form.timezone": "Time zone"
-  ,"settings.steward.schedule.form.timezoneHint": "Uses local time in the selected zone. A missing daylight-saving time moves forward; a repeated time runs once."
+  ,"settings.steward.schedule.form.timezoneHint": "Runs in the selected timezone; skipped DST times shift forward and repeated ones run once."
   ,"settings.steward.schedule.form.zoneInvalid": "Choose a valid time zone, such as Asia/Shanghai or America/New_York."
   ,"settings.steward.schedule.payload.playbook": "Run a saved Playbook"
   ,"settings.steward.schedule.recovery.approval": "Review permissions in the pending list. Approving a Playbook does not grant future permissions."
-  ,"settings.steward.schedule.recovery.desktopStopped": "You pressed the stop key, so Ruyi may not use the mouse and keyboard and this run did not finish. First open the thread and see how far it got, then click \"Let it go on\" above the page and decide whether to run it again."
-  ,"settings.steward.schedule.recovery.personTookOver": "You took the mouse or keyboard, so Ruyi let go and this run did not finish. First open the thread and see how far it got, then click \"Let it go on\" above the page and decide whether to run it again."
+  ,"settings.steward.schedule.recovery.desktopStopped": "Stopped by hotkey; mouse and keyboard control is paused and this run is incomplete. Check the thread first, click \"Let it go on\" at the top, then decide whether to rerun."
+  ,"settings.steward.schedule.recovery.personTookOver": "Paused because you used the mouse or keyboard; this run is incomplete. Check the thread first, click \"Let it go on\" at the top, then decide whether to rerun."
   ,"settings.steward.schedule.recovery.emptyReply": "The model returned no text, so nothing came of this run. You can run it again."
   ,"settings.steward.schedule.recovery.outputLimit": "The reply reached the output limit. Review the partial result, then narrow the task or split it into steps."
   ,"settings.steward.schedule.recovery.contextExceeded": "The input exceeded the context limit. Shorten the instructions or include less reference material."
@@ -7455,7 +7584,7 @@
   ,"settings.steward.schedule.recovery.toolLoop": "The model repeated the same tool call, so this run was stopped. Check the instructions or the previous step's result, then run again."
   ,"settings.steward.schedule.recovery.toolCallLimit": "This run used up its tool-call rounds before finishing. See how far it got, then narrow the task or split it into steps."
   ,"settings.steward.schedule.recovery.budgetGuard": "The task stopped because the next request was expected to exceed the turn budget. Raise the budget or narrow the task."
-  ,"settings.steward.schedule.recovery.mayHaveExecuted": "Actions with effects already ran, such as writing files or sending messages, but the run did not finish normally, so they may have taken effect. Open the thread and check the results before running again to avoid repeating them."
+  ,"settings.steward.schedule.recovery.mayHaveExecuted": "Side-effecting actions such as writing files or sending messages ran before interruption and may have taken effect. Check the thread before rerunning to avoid duplicates."
   ,"settings.steward.schedule.recovery.providerConfig": "Check the provider URL, model and API key in Settings before running again."
   ,"settings.steward.schedule.recovery.failedRun": "This run did not succeed. After checking and correcting missing inputs, permissions or errors, you can start a new run."
   ,"settings.steward.schedule.recovery.targetBusy": "Its turn never came: the thread was busy, or other threads held the places. This run did not happen; if there is a next time, it runs as planned."
@@ -7466,7 +7595,7 @@
   ,"settings.steward.schedule.recovery.again": "This run did not happen. It is tried again at {{time}}."
   ,"settings.steward.schedule.recovery.dayFull": "This task reached its number of runs for the day, so this run was left out. It goes on after midnight."
   ,"settings.steward.schedule.recovery.dayFullAll": "All scheduled tasks together ran 200 times today, which is the most for one day, so this run was left out. They go on after midnight."
-  ,"settings.steward.schedule.recovery.notStarted": "Ruyi closed before this run began, so nothing was done. If it was due by its schedule, the catch-up setting decided after the restart; if you had pressed “Run now”, press it again."
+  ,"settings.steward.schedule.recovery.notStarted": "Ruyi closed before this started, so nothing was done. Scheduled runs follow their catch-up setting. For Run now, press it again."
   ,"settings.steward.schedule.recovery.withdrawn": "You paused or removed it, or turned scheduled tasks off, before it began. This run did not happen."
   ,"settings.steward.schedule.recovery.targetMissing": "The destination thread is missing. Edit the schedule to choose another thread."
   ,"settings.steward.schedule.recovery.unknown": "The result is unknown and will not replay automatically. Check the thread before starting a new run."
@@ -7767,7 +7896,7 @@
   ,"settings.catalog.filesPastCommandsV1": "A command holds nobody up after 5 seconds"
   ,"settings.catalog.filesPastCommandsV1.hint": "Once a command has run for 5 seconds, other threads and agents in the same folder need not wait for its end: they can store the files they name and begin commands of their own, tests included. Git, installing, building and work on whole folders still take turns. Two commands at once can disturb each other, for example when a test reads a file that is only half changed. Nobody can say who changed a file meanwhile, so such files are marked and cannot be reverted with one click. A file that the command itself has just written must be read again before it is stored, deleted or copied. When both write the same file, what one of them wrote may be gone; both are told. When this is off, everything waits for the end of the command."
   ,"settings.catalog.folderNewsV1": "Tell threads in one folder which files were just changed"
-  ,"settings.catalog.folderNewsV1.hint": "When several threads work in one folder and one of them changes a file, the others learn of it with their next request: what was done and the path of the file, no content, and nobody is woken by it. A Claude Code thread learns of it with your next message. Files that Claude Code changes by itself are told when its turn has ended, if they are known to be its work. Names that could give away a key or a password are left out. When this is off, only threads that you have put into one group know of each other."
+  ,"settings.catalog.folderNewsV1.hint": "Threads sharing a folder receive operation types and file paths on their next request, never file contents, and without waking idle threads. Claude Code threads receive updates on your next message, and changes made by Claude Code are shared after its turn ends when attributable. Filenames that may expose keys or passwords are excluded. When off, only manually grouped threads share updates."
   ,"settings.catalog.agentSubWorkspacesV1": "Separate folders for helpers"
   ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers run their commands in the project folder: the second one waits until the first has run for 5 seconds; Git, installing and building take turns."
   ,"error.code.agentRolesSameId": "Nothing was saved: the roles “{{one}}” and “{{other}}” would get the same ID ({{id}}), and only one of them can be kept. Give one of them another ID and save again."
@@ -7778,6 +7907,23 @@
   ,"error.code.agentFolderRedirected": "The .git file in this copy was changed, so Git would take its data and settings from another place. Nothing was merged into the project. The files in the copy are still there: take what you need with “Open folder” on the card, or discard them."
   ,"error.code.agentFolderUnreachable": "The Git data of the project cannot be reached now, so nothing was merged into the project. The project may have been moved or renamed, or its drive is not connected. The files in the copy are still there; merge again when the project is back in its place."
   ,"error.code.agentFolderOpenFailed": "The folder could not be opened. It may have been moved or deleted."
+  ,"stewardShell.chat.usedBackup": "{{reason}}. Switched to backup {{provider}}"
+  ,"stewardShell.chat.routeHidden": "Name hidden"
+  ,"stewardShell.chat.backupRateLimit": "Rate limited"
+  ,"stewardShell.chat.backupTimeout": "Request timed out"
+  ,"stewardShell.chat.backupUnavailable": "Service unavailable"
+  ,"stewardShell.chat.dispatchAccepted": "Request accepted. See the thread for progress."
+  ,"stewardShell.chat.dispatchRecorded": "Receipt received. See the thread for progress."
+  ,"stewardShell.chat.dispatchFast": "Fast"
+  ,"stewardShell.chat.dispatchStrong": "Strong"
+  ,"stewardShell.chat.triedBackup": "{{reason}}. Tried backup {{provider}}"
+  ,"stewardShell.chat.checkDispatch": "The steward could not finish its reply. Check the existing thread before sending the request again."
+  ,"stewardShell.chat.failedProviderNext": "Check the provider settings, then retry or choose another model."
+  ,"stewardShell.chat.offlineBackup": "Connection failed"
+  ,"error.turn.clientOnly.title": "This endpoint requires Claude Code"
+  ,"error.turn.clientOnly.next": "Your conversation is saved. Select an Anthropic Messages endpoint that supports third-party apps or switch to a configured Claude Code client."
+  ,"error.turn.organizationBlocked.title": "The provider’s organization can’t receive replies from Claude right now"
+  ,"error.turn.organizationBlocked.next": "Your conversation is saved. Contact the organization’s administrator or switch to a model you’re authorized to use."
   ,"error.turn.key.title": "{{provider}} does not accept this key"
   ,"error.turn.key.next": "The key may be wrong or expired, or it may not be allowed to use this model. Change it, then try again."
   ,"error.turn.notFound.title": "{{provider}} cannot find this model"
@@ -8089,7 +8235,7 @@
   ,"error.code.converterFailed": "Not finished. The original data was not changed. The log has the details."
   ,"privacy.failure.voice": "While privacy protection is on, a recording only goes to a speech component on this computer that states that nothing leaves it. The recognizer you chose does not state this, so no recording was sent. If it is a local recognizer from the toolbox, update or reinstall it with the component manager. Continue by typing, or look at what each component says under Settings → Add-on components."
   ,"privacy.failure.recognizer": "The speech component on this computer is not usable now: it is not running, or what answers is not the program and version that is registered. The recording was not sent. If you started it yourself, close it: Ruyi starts it itself. Try again; if that does not help, restart Ruyi and see its state under Settings → Add-on components."
-  ,"settings.toolbox.update.workbench": "This component needs Ruyi {{needs}} or later, this is {{have}}. Update Ruyi first, then it is connected automatically."
+  ,"settings.toolbox.update.workbench": "Requires Ruyi {{needs}} or later. You have {{have}}. Update Ruyi first to connect automatically."
   ,"settings.toolbox.update.workbenchNewer": "This component needs a later Ruyi (this is {{have}}). Update Ruyi first, then it is connected automatically."
   ,"settings.toolbox.update.component": "This component is too old for this version of Ruyi. Update the component first, then it is connected automatically."
   ,"settings.toolbox.discoveredWaiting": "Found the add-on {{name}}, but it cannot be used yet. {{reason}}"
@@ -8099,7 +8245,7 @@
   ,"settings.toolbox.rules.sendsNo": "It states that what it is given does not leave this computer."
   ,"settings.toolbox.rules.sendsYes": "What it is given may leave this computer."
   ,"settings.toolbox.rules.sendsUnknown": "It does not say whether anything leaves this computer, so Ruyi assumes that it may."
-  ,"settings.toolbox.rules.sendsKnown": "This is a version published by Ruyi and its program files are unchanged (its Python and libraries are not checked): what it is given does not leave this computer."
+  ,"settings.toolbox.rules.sendsKnown": "Official Ruyi build with verified program files; bundled Python and runtime libraries are not verified. Data passed to it stays on this computer."
   ,"settings.toolbox.rules.noRecordings": "While privacy protection is on, Ruyi gives it no recordings."
   ,"settings.toolbox.rules.licenceCode": "Program licence: {{licences}}."
   ,"settings.toolbox.rules.licenceLibraries": "Libraries with licences of their own: {{count}}."
@@ -8118,9 +8264,9 @@
   ,"settings.steward.schedule.form.needs.text": "Write what to say or do at that time."
   ,"settings.steward.schedule.form.needs.playbook": "Choose a saved Playbook first."
   ,"settings.steward.schedule.form.needs.thread": "Choose the thread that does it."
-  ,"settings.steward.schedule.form.cronInvalid": "The cron line is not valid, or its time never comes. It needs five fields: minute, hour, day, month, weekday. For example, 0 9 * * 1-5 means 9:00 from Monday to Friday."
+  ,"settings.steward.schedule.form.cronInvalid": "Invalid cron expression or impossible time. Use five fields in order of minute, hour, day, month and weekday."
   ,"settings.steward.schedule.form.past": "That time has already passed. Choose a later one."
-  ,"composer.dropHint": "Drop to attach files, or to make a folder the working folder"
+  ,"composer.dropHint": "Drop to attach files or set a folder as the working folder"
   ,"stewardShell.acts.name.allow": "Allow"
   ,"stewardShell.acts.name.deny": "Deny"
   ,"stewardShell.acts.name.approve": "Approve"
@@ -8595,7 +8741,7 @@
   ,"settings.toolbox.words.triggers": "These words call it: {{words}}"
   ,"settings.toolbox.words.rules": "When its tools are there, the model reads:"
   ,"settings.toolbox.words.readGranted": "These tools only look and run without asking you: {{tools}}"
-  ,"settings.toolbox.words.readAsks": "It asks to treat these tools as only looking, so that they run without asking you. This is the word of the component. Tick them only if you trust it. A tick goes by the name of the component: it still counts after an update, or when another component with the same name takes its place:"
+  ,"settings.toolbox.words.readAsks": "This component asks to treat the tools below as read-only and skip prompts. Only check them if you trust its claim. Approval persists after updates or replacement by a component with the same name."
   ,"settings.toolbox.words.readRefused": "It asked the same for these tools, and Ruyi does not agree: {{tools}}"
   ,"settings.toolbox.words.faults": "These places in its registration are wrong, and the whole field is not used: {{fields}}."
   ,"memory.folder.new": "A new folder: its memory starts empty."
@@ -8756,7 +8902,7 @@
   ,"modelChoice.waited.agent_run": "A crew was interrupted when Ruyi restarted, and it waits there. Choose a model, then continue it under Crew."
   ,"decisions.type.model": "Choose a model"
   ,"stewardShell.board.asksYou.model": "Choose a model"
-  ,"settings.steward.schedule.recovery.noModel": "No model could answer the thread it uses, so the task is paused. Choose a model in that thread, then switch the task on again; a task that runs once and whose time has passed needs “Run now” or a new time."
+  ,"settings.steward.schedule.recovery.noModel": "The thread has no model that can answer, so the task is paused. Choose a model and turn the task on again. For a one-time task whose time has passed, press Run now or set a new time."
   ,"acts.connector.left_in_kimi": "The connector \"{{name}}\" was changed in the settings of Kimi Code, so it was left alone."
   ,"acts.connector.left_in_kimi.unnamed": "A connector was changed in the settings of Kimi Code, so it was left alone."
   ,"error.code.modelEngineRetired": "Ruyi no longer starts {{engine}}, so it cannot be chosen. Choose another model; to keep using Kimi models, enter their key under AI services."
@@ -8772,7 +8918,7 @@
   ,"desktopHands.noKey": "Other programs own the stop keys, so none works this time. You can choose another one under Settings → General → Permissions & safety."
   ,"error.code.desktopResumeFailed": "The stop could not be lifted, so Ruyi still leaves the mouse and keyboard alone. Please click again in a moment."
   ,"settings.catalog.desktopStop.title": "Stop key"
-  ,"settings.catalog.desktopStop.hint": "While Ruyi uses the mouse and keyboard, this key stops it in every program at once and releases what it holds down. While Ruyi does nothing, the key works as usual for other programs. The steward cannot change this."
+  ,"settings.catalog.desktopStop.hint": "Stops Ruyi's mouse and keyboard control immediately from any app and releases held keys. Passed through normally when idle. The steward cannot change this."
   ,"settings.catalog.desktopStopKey": "Key that stops Ruyi"
   ,"settings.catalog.desktopStopKey.hint": "While Ruyi acts, a line at the top of the screen names the key. If another program owns it, Ruyi takes another key and tells you. Some laptops have no Pause key."
   ,"settings.catalog.stopKey.ctrl-alt-esc": "Ctrl + Alt + Esc"
@@ -8894,7 +9040,7 @@
   ,"settings.steward.schedule.recovery.agreedHoldOnce": "You said to leave that thread alone, so this did not run. It was set to run only once and will not run by itself again."
   ,"settings.steward.schedule.target.steward": "The steward looks, no thread"
   ,"settings.steward.schedule.bySteward": "The steward looks itself"
-  ,"settings.steward.schedule.form.stewardHint": "When it is due, the steward wakes up and looks at what you wrote. When all is well it says so in a sentence; if the task comes again within the hour, it says nothing and the talk only keeps one grey line. It may do what it may always do on its own, and no more. If the steward is off, has reached its limit for cost, or gets no answer from the model, this run is left out and the history says why. Only a new task can be set to this."
+  ,"settings.steward.schedule.form.stewardHint": "The steward runs your instructions at the set time. If nothing is wrong it says one line, or leaves only a grey line when the task runs again within the hour. Same permissions as its routine checks. Skipped, with the reason recorded, when the steward is off, at its cost cap, or its model is unreachable. Available for new tasks only."
   ,"settings.steward.schedule.recovery.stewardOff": "The steward was off or stopped, so this run was left out."
   ,"settings.steward.schedule.recovery.stewardNoModel": "The steward has no model to answer with, so this run was left out. Choose one on the steward page of the settings."
   ,"settings.steward.schedule.recovery.stewardCost": "The steward had reached your daily limit for cost, so this run was left out. To let it go on, raise the limit under Settings → Usage & limits."
@@ -8902,19 +9048,17 @@
   ,"settings.steward.schedule.recovery.stewardModel": "The steward tried several times, but the model did not answer, so this run was left out."
   ,"settings.steward.schedule.recovery.stopped": "It was stopped before it was finished."
   ,"settings.steward.schedule.recovery.unknownNoThread": "Ruyi was closed in the middle of it, so nobody knows whether it was finished. It is not repeated."
-  ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "The steward may already have acted, for example told a thread to go on, but did not finish. See in your talk with it what it did before you run it again, so that nothing is done twice."
+  ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "The steward may already have acted, for example by continuing a thread, but did not finish. Check the steward conversation first. Do not simply run it again, or things may be done twice."
   ,"acts.steward.steward_agreement": "Changed “What we agreed”."
-  ,"settings.workspacePerm.hint.plain": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently. In Smart auto, file tools do not change a folder whose Write is off, and neither do those of Desktop control, but a thread that itself works in that folder still can. In “Ask me every step” and “Edit files without asking”, a change you allow is still made there; if the folder lies inside one whose Write is on, or “Allow read/write outside workspace” is ticked, “Edit files without asking” changes it without a question. Fully automatic, terminal commands and other connectors are not limited by Write."
-  ,"settings.mainEngine.hintLast.plain": "This is the global default: new threads start on whatever you used last, and on this when there is no record yet; anything that does not pick its own model uses it too. Switching at the top of a thread only affects that thread."
-  ,"settings.mainEngine.hintGlobal.plain": "This is the global default: every new thread starts on it. Switching at the top of a thread only affects that thread."
-  ,"settings.models.row.compactHint.plain": "Summarizes earlier turns when a conversation gets long. Follow = use the conversation's own engine. Also adjustable from the context meter popover."
-  ,"settings.agentRoles.hint.plain": "What each role of a crew is told, which model it uses and which tools it may use. A role that you change is the same for every AI service."
-  ,"settings.integrations.hint.plain": "Connect Ruyi Computer Control for screenshots, window control and OCR. The installation folder is named ai-computer-control."
-  ,"settings.doctor.hint.plain": "Check the service, Node.js, Git, search, and desktop capabilities."
-  ,"settings.advanced.toolLoadingMode.hint.plain": "Adaptive mode predicts the task and loads only relevant tools; AI can search and load more when needed."
-  ,"settings.steward.workspaceParallelHint.plain": "Separate files can be processed in parallel. Conflicting writes and scripts still queue. Crews can run in parallel. Turn this off to queue new turns by workspace."
-  ,"settings.catalog.folderNewsV1.hint.plain": "When several threads work in one folder and one of them changes a file, the others learn of it with their next request: what was done and the path of the file, no content, and nobody is woken by it. Names that could give away a key or a password are left out. When this is off, only threads that you have put into one group know of each other."
-  ,"settings.catalog.instructions.hint.plain": "Appended to the system prompt of every thread, up to 8000 characters."
+  ,"settings.workspacePerm.hint.plain": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, Smart auto file tools and Desktop control will not modify that folder, though a thread working directly inside it still can. In \"Ask me every step\" and \"Edit files without asking\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Edit files without asking\" modifies it without prompting. Fully automatic, terminal commands, and other connectors ignore Write limits."
+  ,"settings.mainEngine.hintLast.plain": "Used when \"last used\" has no record yet or when no specific model is set elsewhere."
+  ,"settings.models.row.compactHint.plain": "Compacts long threads; Follow uses the thread's own engine. Also in the context meter."
+  ,"settings.agentRoles.hint.plain": "Edited roles are shared across all providers."
+  ,"settings.integrations.hint.plain": "Enables screenshots, window control, and OCR; install folder is ai-computer-control."
+  ,"settings.advanced.toolLoadingMode.hint.plain": "Loads only relevant tools first; the model can search and load more as needed."
+  ,"settings.steward.workspaceParallelHint.plain": "Separate files and crews run in parallel; same-file writes and scripts still queue."
+  ,"settings.catalog.folderNewsV1.hint.plain": "Threads sharing a folder receive operation types and file paths on their next request, never file contents, and without waking idle threads. Filenames that may expose keys or passwords are excluded. When off, only manually grouped threads share updates."
+  ,"settings.catalog.instructions.hint.plain": "Appended to every thread's system prompt, up to 8000 characters."
   ,"playbook.reuse.providerRequired.plain": "Drafting requires an enabled model provider in Settings. No provider is available."
   ,"folderWait.togetherCost.plain": "Do not wait: both work in this folder at the same time. Files changed by commands in this turn cannot be undone with one click, in either thread."
   ,"secondFolder.undo.plain": "Code and text files that a command changes here can be undone with one click if they were recorded before the turn began; if there was no time for that, “Changes in this turn” says so. Where nothing shows who changed a file, it can only be undone by itself. Neither listed nor undone are other files such as pictures and documents, files that Git ignores, and, in a folder without Git, what lies in folders such as dist, build, out, vendor or node_modules."
@@ -8930,8 +9074,8 @@
   ,"settings.catalog.useClaudeCode.hint": "Sign in with a Claude subscription to use it without an API key. Turning this off hides Claude Code for new threads. Threads already using it keep it."
   ,"settings.catalog.useClaudeCode.looking": "Looking for it…"
   ,"settings.catalog.useClaudeCode.found": "Found: {{path}}"
-  ,"settings.catalog.useClaudeCode.unusable": "Claude Code could not start at {{path}}. Check the path on the “Agent CLI” page."
-  ,"settings.catalog.useClaudeCode.missing": "Not found. Install Claude Code as Anthropic describes it, open it once in a terminal to sign in, then look here again. If it is in another place, enter its path on the “Agent CLI” page."
+  ,"settings.catalog.useClaudeCode.unusable": "Cannot start Claude Code at {{path}}. Check the path in \"Agent CLI\"."
+  ,"settings.catalog.useClaudeCode.missing": "Not found. Install and sign in via terminal once, or set its path in \"Agent CLI\"."
   ,"workflow.canvas.serviceEngine": "AI service"
   ,"palette.useHere": "Use in this thread: {{engine}} · {{model}}"
   ,"palette.useForNew": "Use for new tasks: {{engine}} · {{model}}"
@@ -8939,7 +9083,7 @@
   ,"palette.switched.new": "New tasks use {{engine}} · {{model}}. Threads that exist stay as they are."
   ,"palette.switched.first": "This thread uses {{engine}} · {{model}} from the next turn, and so do new tasks."
   ,"modelChoice.noService": "No AI service is connected yet. Connect one, and you can start."
-  ,"settings.catalog.useClaudeCode.left": "Ruyi added {{what}} to Claude Code. These also apply outside Ruyi."
+  ,"settings.catalog.useClaudeCode.left": "Added {{what}} to Claude Code; also active when used standalone."
   ,"settings.catalog.useClaudeCode.left.roles": "roles: {{count}}"
   ,"settings.catalog.useClaudeCode.left.settings": "settings: {{count}}"
   ,"settings.catalog.useClaudeCode.left.connectors": "connectors: {{count}}"
@@ -8979,6 +9123,27 @@
   ,"look.side.reveal": "Show in folder"
   ,"look.side.large": "Enlarge"
   ,"look.work.take": "Take"
+  ,"look.shelf.title": "Work gallery"
+  ,"look.shelf.trialHint": "No model needed. Open a sample motion and choose “{{drag}}” to adjust a pose."
+  ,"look.shelf.trialOpen": "Open motion gallery"
+  ,"look.shelf.expand": "Open gallery"
+  ,"look.shelf.search": "Search names, descriptions or #"
+  ,"look.shelf.kind": "Filter by work type"
+  ,"look.shelf.anyKind": "All types"
+  ,"look.shelf.period": "Filter by update time"
+  ,"look.shelf.anyDate": "Any time"
+  ,"look.shelf.today": "Today"
+  ,"look.shelf.yesterday": "Yesterday"
+  ,"look.shelf.week": "Last 7 days"
+  ,"look.shelf.order": "Sort works"
+  ,"look.shelf.number": "Number"
+  ,"look.shelf.recent": "Latest"
+  ,"look.shelf.name": "Name"
+  ,"look.shelf.versions": "Most versions"
+  ,"look.shelf.count": "Showing {{shown}} of {{total}} works"
+  ,"look.shelf.empty": "No matching works"
+  ,"look.shelf.reset": "Clear filters"
+  ,"look.shelf.keys": "Use the arrow keys to choose a work, Enter to open it, or / to search. Type # followed by a number for an exact match."
   ,"look.work.stop": "Ask to stop"
   ,"look.work.askStop": "Draft a request to stop “{{name}}”"
   ,"look.work.stopDraft": "Please stop “{{name}}” (job {{job}})."
@@ -9016,7 +9181,6 @@
   ,"look.side.folder": "Folder"
   ,"look.side.memory": "Remembered"
   ,"look.side.record": "Full record"
-  ,"look.side.recordHint": "View activity"
   ,"look.side.seconds": "{{seconds}} s"
   ,"look.side.time": "{{minutes}} min {{seconds}} s"
   ,"look.side.helpers": "Helpers"
@@ -9035,7 +9199,7 @@
   ,"look.voice.writing": "Writing it down"
   ,"look.think.title": "How long it thinks"
   ,"look.think.off": "Thinking off"
-  ,"look.think.off.hint": "Thinking is off for this service. Models that require thinking will think as little as possible. Your saved effort still applies on other services."
+  ,"look.think.off.hint": "Thinking is off for this provider. Models that cannot turn it off think as little as possible. Your level returns when you switch provider."
   ,"look.think.scope": "this thread and new threads"
   ,"look.think.scopeNext": "next turn and new threads"
   ,"look.think.threadOnly": "Effort saved for this thread. Could not save it for new threads."
@@ -9067,7 +9231,7 @@
   ,"look.rights.auto.hint": "Recognised risky commands pause. The steward can approve some requests, but paid generation needs you."
   ,"look.rights.auto.you": "Asks before risky steps"
   ,"look.rights.auto.self": "Claude Code decides"
-  ,"look.rights.auto.self.hint": "Claude Code decides. Paid generation in Ruyi still needs confirmation."
+  ,"look.rights.auto.self.hint": "Claude Code decides by itself. Paid generation in Ruyi still needs your approval"
   ,"look.rights.auto.self.what": "Claude Code allows or refuses actions without asking you or the steward. Paid generation in Ruyi still needs your confirmation."
   ,"look.rights.bypass": "Never asks"
   ,"look.rights.bypass.hint": "even paying, shutting down, e-mail"
@@ -9079,7 +9243,7 @@
   ,"look.rights.waits": "Waits, if recognised"
   ,"look.rights.waits.what": "shutting down, the registry, scheduled tasks, generating that costs money"
   ,"look.rights.waits.all": "deleting by a command, installing, closing programs by name, sending, shutting down, the registry, scheduled tasks, generating that costs money"
-  ,"look.rights.waits.note": "It goes by how a command is written, so some are missed; clicks on pages and in windows are not asked about"
+  ,"look.rights.waits.note": "Only command text is checked, so risks may be missed. Clicks on web pages and in windows do not prompt."
   ,"look.rights.nodsOn": "The steward may say yes: on, in Settings"
   ,"look.rights.nodsOff": "The steward may say yes: off, in Settings"
   ,"look.rights.change": "Change"
@@ -9102,7 +9266,7 @@
   ,"look.rights.askFollow": "Follow new tasks? They are at “{{level}}” now"
   ,"look.rights.answers": "While you are away the steward may answer its questions for you."
   ,"look.rights.auto.undo": "Commands that have run and things that were sent cannot be taken back."
-  ,"look.rights.bypass.ask": "It will change files, run commands, pay, shut down and send e-mail without asking, and nobody checks. Files changed by Ruyi’s own tools can usually be undone; what commands or Claude Code change mostly cannot; payments and things sent never can."
+  ,"look.rights.bypass.ask": "Modifies files, runs commands, pays, shuts down, and sends email without prompting or review. File edits via Ruyi's tools can usually be undone; changes from commands or Claude Code mostly cannot; payments and sent items cannot be undone."
   ,"look.rights.bypass.self.ask": "It will change files, run commands, pay, shut down and send e-mail without asking, and nobody checks. Files it changes mostly cannot be undone; payments and things sent never can."
   ,"look.rights.no": "Never mind"
   ,"look.rights.bypass.yes": "Do not ask"
@@ -9110,16 +9274,16 @@
   ,"look.rights.auto.title": "Change to “Asks before risky steps”?"
   ,"look.rights.bypass.title": "Change to “Never asks”?"
   ,"look.rights.auto.self.title": "Let Claude Code decide?"
-  ,"look.rights.auto.stops": "Paid generation and recognised risks like shutdown or registry edits need your approval. The steward may approve some deletions or pushes, but no pushes or sends after reading web content."
+  ,"look.rights.auto.stops": "Paid generation and recognized risks like shutdown or registry edits require your approval. The steward may approve some deletions or pushes, except pushes or external sends after web reads."
   ,"look.rights.auto.logged": "Activity shows only some actions. Some file changes can be undone, but sends and desktop actions cannot."
   ,"look.rights.bypass.does": "It changes files, runs commands and sends things out without asking you once."
   ,"look.rights.bypass.floor": "Payments, shutting down or formatting, system settings and e-mail do not wait for you either."
   ,"look.rights.bypass.undo": "Activity shows only some actions. Some file changes can be undone, but sends and desktop actions cannot."
-  ,"look.rights.nodsHint": "Up to 20 approvals per hour across unattended “Asks before risky steps” threads unless follow-up is off. Claude Code decides separately. No payments, shutdowns, formatting, registry edits or email. No pushes or sends after reading web content."
-  ,"look.level.outside": "Choose a folder as the AI workspace; this is where it works. At “Asks before risky steps” and “Never asks” it can also change files elsewhere."
-  ,"look.level.workspaces": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently. At “Asks before risky steps”, file tools do not change a folder whose Write is off, nor does Ruyi Computer Control, but a thread that itself works in that folder still can. At “Asks every step” and “Changes files freely”, a change you allow is still made there; if the folder lies inside one whose Write is on, or “Allow read/write outside workspace” is ticked, “Changes files freely” changes it without a question. “Never asks”, terminal commands, other connectors and Claude Code's own tools are not limited by Write."
+  ,"look.rights.nodsHint": "Reviews longer commands on unattended \"Asks before risky steps\" and \"Never asks\" threads with follow-up on. Up to 60 delegated approvals per hour. Claude Code decides on its own. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+  ,"look.level.outside": "Select the working folder. Under \"Asks before risky steps\" and \"Never asks\", the model can also modify files outside this folder."
+  ,"look.level.workspaces": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
   ,"look.level.bridge": "Forward Claude Code permission requests except at “Asks before risky steps” and “Never asks”"
-  ,"look.level.sure": "A level that asks less, or allowing desktop tools, needs your explicit confirmation, so nothing changed yet. Confirm in the prompt and try again."
+  ,"look.level.sure": "Loosening permissions or enabling desktop tools needs a second confirmation, so this change was not applied. Confirm in the dialog and try again."
   ,"look.level.second": "Claude Code still can when it decides itself and at “Never asks”."
   ,"look.level.first": "Asks before risky steps (new-install default)"
   ,"look.level.firstSure": "Use “Asks before risky steps”?"
@@ -9163,11 +9327,11 @@
   "turnActivity.notice.historyMissing": "Conversation history unavailable. Reconnecting.",
   "session.searchStopped": "Search paused."
   ,"session.delete.ask": "Delete the thread “{{title}}”?\n\nIts conversation is deleted from this computer and cannot be brought back. Files it made in your folders stay, but what it changed there can no longer be undone from here."
-  ,"look.rights.bypass.ask.plain": "It will change files, run commands, pay, shut down and send e-mail without asking, and nobody checks. Files changed by Ruyi’s own tools can usually be undone; what commands change mostly cannot; payments and things sent never can."
-  ,"look.rights.auto.logged.plain": "Activity shows only some actions. Some file changes can be undone, but sends and desktop actions cannot."
-  ,"look.rights.bypass.undo.plain": "Activity shows only some actions. Some file changes can be undone, but sends and desktop actions cannot."
-  ,"look.rights.nodsHint.plain": "Up to 20 approvals per hour across unattended “Asks before risky steps” threads unless follow-up is off. No payments, shutdowns, formatting, registry edits or email. No pushes or sends after reading web content."
-  ,"look.level.workspaces.plain": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently. At “Asks before risky steps”, file tools do not change a folder whose Write is off, nor does Ruyi Computer Control, but a thread that itself works in that folder still can. At “Asks every step” and “Changes files freely”, a change you allow is still made there; if the folder lies inside one whose Write is on, or “Allow read/write outside workspace” is ticked, “Changes files freely” changes it without a question. “Never asks”, terminal commands and other connectors are not limited by Write."
+  ,"look.rights.bypass.ask.plain": "Modifies files, runs commands, pays, shuts down, and sends email without prompting or review. File edits via Ruyi's tools can usually be undone; changes from commands mostly cannot; payments and sent items cannot be undone."
+  ,"look.rights.auto.logged.plain": "Activity lists only some actions. Some file edits can be undone; sent content and desktop actions cannot."
+  ,"look.rights.bypass.undo.plain": "Activity lists only some actions. Some file edits can be undone; sent content and desktop actions cannot."
+  ,"look.rights.nodsHint.plain": "Reviews longer commands on unattended \"Asks before risky steps\" and \"Never asks\" threads with follow-up on. Up to 60 delegated approvals per hour. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+  ,"look.level.workspaces.plain": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, and other connectors ignore Write limits."
   ,"look.ask.nth": "question {{n}} of {{all}}"
   ,"look.ask.one": "Choose one to send your answer."
   ,"look.ask.oneNext": "Press one, then comes the next question."
@@ -9289,7 +9453,7 @@
   ,"look.knock.left": "{{time}} left"
   ,"look.knock.waited": "waited {{time}}"
   ,"look.knock.hours": "{{n}} h"
-  ,"look.knock.shutHint": "You can still open this thread from the sidebar"
+  ,"look.knock.shutHint": "Collapse. You can still open this thread from the sidebar"
   ,"look.ask.toldLeft": "You declined to answer in {{name}}"
   ,"look.ask.notTold": "Delivery could not be confirmed. Your message is still in the box."
   ,"look.knock.reminder": "Reminder"

@@ -1883,7 +1883,9 @@ try {
       { role: 'user', createdAt: '2099-07-02T00:00:01.000Z', content: '也帮我看看博通' },
       { role: 'assistant', createdAt: '2099-07-02T00:00:02.000Z', content: '',
         steward: { trigger: 'user', say: '开了一条线程去查。', why: '', acts: [],
-          actions: [{ tool: 'steward_thread_new', label: '新开线程', result: { ok: true, sessionId: ${JSON.stringify(V_ASK)} } }] } },
+          switches: [{ from: 'Primary', fromProtocol: 'responses', to: 'Backup', protocol: 'anthropic', model: 'backup-model', status: 429 }],
+          actions: [{ tool: 'steward_thread_new', label: '新开线程', result: { ok: true, sessionId: ${JSON.stringify(V_ASK)},
+            dispatch: 'accepted', tier: 'strong', engine: { providerId: 'worker', model: 'worker-model' } } }] } },
     ] } };
     window.__ruyiV1Calls = [];
     window.__ruyiV1Opens = [];
@@ -1961,7 +1963,9 @@ try {
         { kind: 'open_thread', sessionId: ${JSON.stringify(V_IN)}, sessionTitle: ${JSON.stringify(V_IN_TITLE)}, primary: true, label: ${JSON.stringify(V_ACT_LABEL)} },
         { kind: 'dismiss', label: '知道了' },
       ],
-      actions: [{ tool: 'steward_thread_new', label: '新开线程', result: { ok: true, sessionId: ${JSON.stringify(V_LIVE)} } }],
+      switches: [{ from: 'Primary', fromProtocol: 'responses', to: 'Backup', protocol: 'anthropic', model: 'backup-model', status: 429 }],
+      actions: [{ tool: 'steward_thread_new', label: '新开线程', result: { ok: true, sessionId: ${JSON.stringify(V_LIVE)},
+        dispatch: 'accepted', tier: 'strong', engine: { providerId: 'worker', model: 'worker-model' } } }],
     };
     const realFetch = window.fetch;
     window.fetch = async (url, init) => {
@@ -1990,6 +1994,17 @@ try {
     && Boolean(vLiveRow) && vLiveRow.heads === 1 && vLiveRow.headName === V_LIVE_TITLE
     && (vAfter.chips || []).length === 0,
     `AA6 ③「当场」：用户问 → 管家开线程 → 对话流【就地】多出那一条线程的卡（实测 ${threadsOf(vCardsBefore).length} 条 → ${threadsOf(vCardsAfter).length} 条：${JSON.stringify((vAfter.cards || []).map(card => card.headName).filter(Boolean))}）`);
+
+  const routeReceipts = await cdp.evaluate(`(() => [...document.querySelectorAll('#stewardFeed [data-dispatch="accepted"]')]
+    .filter(line => line.textContent.includes('worker-model')).map(line => {
+      const trace = line.closest('.steward-msg').querySelector('[data-receipt="backup"]');
+      return { line: line.textContent, summary: trace?.querySelector('summary')?.textContent, trail: trace?.querySelector('div')?.textContent };
+    }))()`);
+  ok(routeReceipts.length === 2 && JSON.stringify(routeReceipts[0]) === JSON.stringify(routeReceipts[1])
+    && /本次请求已受理.*worker · worker-model/.test(routeReceipts[0].line)
+    && /HTTP 429.*Backup · backup-model · Anthropic Messages/.test(routeReceipts[0].summary)
+    && /Primary · Responses API/.test(routeReceipts[0].trail),
+    `AA6b 实时与回放分清管家备选和代开模型，只声称本次已受理（实测 ${JSON.stringify(routeReceipts)}）`);
 
   // ② 那枚琥珀色「看…全文」：点两次，两次都真去开线程，按钮行一次都没被消费掉。
   const vClick = `(() => {

@@ -329,7 +329,17 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
   // 106 #1 G1: 布局看开关或协议缓存布局(useVolatileTail)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
   // summary({ instruction, upto }):压缩摘要接着这条会话往下问的那一发(见下面 forSummaries)。
+  const messagesAnchor = session.providerHistory?.at(-1);
   const build = async (withTools, includePreparedMedia = false, readNews, cacheEndpoint, anchors, summary) => {
+    // Self-checks, steering and plan approval are also user rows. They belong to
+    // this tool loop. Never backfill older rows when compaction removes the anchor.
+    if (!summary && freezeRoute && messagesAnchor?.meta?.messagesRoute === freezeRoute) {
+      const start = session.providerHistory.lastIndexOf(messagesAnchor);
+      if (start >= 0) for (let i = start + 1; i < session.providerHistory.length; i++) {
+        const row = session.providerHistory[i];
+        if (row?.role === 'user' && !row.meta?.messagesRoute) row.meta = { ...row.meta, messagesRoute: freezeRoute };
+      }
+    }
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
@@ -440,7 +450,7 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
       if (sentPromptPrefixByRoute.size > 200) sentPromptPrefixByRoute.delete(sentPromptPrefixByRoute.keys().next().value);
     }
     const cacheUserPrefix = keptUserPrefix !== undefined ? keptUserPrefix : (anchorIndex < 0 ? sentHistory.findLast(m => m?.role === 'user') : sentHistory[anchorIndex])?.content;
-    const b = wire.encodeMessages({ model, messages: msgs, stream: !summary, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cacheUserOffset, cachePrompt: cachePrompt && { ...cachePrompt, userIndex: anchorIndex }, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
+    const b = wire.encodeMessages({ model, historyRoute: freezeRoute, messages: msgs, stream: !summary, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cacheUserOffset, cachePrompt: cachePrompt && { ...cachePrompt, userIndex: anchorIndex }, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
     // 旧前缀上的思考块这一发没带,历史里也一起去掉;从下一条回复起的思考块绑定的是新前缀,照常回放。摘要请求不动历史。
     if (cachePrompt && !cachePrompt.replayThinking && !summary) { forgetReplayBlocks(session.providerHistory, !wire.thinkingBoundToPrefix(model), freezeRoute); cachePrompt.replayThinking = true; }
     // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示

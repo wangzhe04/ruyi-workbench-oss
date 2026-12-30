@@ -68,6 +68,17 @@ const call = (method, route, body) => new Promise(resolve => {
       for (const [i, name] of order.entries()) { await pick(id, name); const got = await say(id, `TURN-${i} 读文件`); if (!got.ok || !got.text.includes('DONE-' + i)) failed.push(`${i}:${name} ${got.error || got.errors[0] || got.text.slice(-60)}`); }
       ok(!failed.length, `M1 ${order.join(' → ')}${failed.length ? ' :: ' + failed.join(' | ').slice(0, 600) : ''}`);
     }));
+    const handed = fake.seen.filter(e => e.flavor === 'claude' && e.turn > 0 && e.step === 0 && e.stream && !e.problem);
+    const freshCount = orders.filter(order => order.indexOf('claude') > 0).length;
+    const returnCount = orders.reduce((sum, order) => sum + Math.max(0, order.filter(n => n === 'claude').length - 1), 0);
+    ok(freshCount > 0 && returnCount > 0 && handed.length === freshCount + returnCount
+      && handed.filter(e => e.body.messages.length === 1).length === freshCount && handed.every(e => {
+        const current = e.body.messages.at(-1), text = textOf(current.content), history = text.indexOf('<conversation-history>');
+        return current.role === 'user' && current.content.every(block => block.type === 'text')
+          && text.includes('TURN-' + e.turn) && history > text.indexOf('TURN-' + e.turn) && text.indexOf('DONE-' + (e.turn - 1)) > history
+          && !JSON.stringify(e.body.messages.slice(0, -1)).includes('DONE-' + (e.turn - 1));
+      }),
+    'M1 Claude 接续时当前问题和上轮结果同一发到达，历史不冒充本轮工具调用 (' + handed.length + ')');
     const lastBodies = fake.seen.filter(e => e.turn === 5 && e.step === 2 && !e.problem).map(e => JSON.stringify(e.body));
     ok(lastBodies.length >= orders.length && lastBodies.every(raw => ['MARK-0-Q', 'MARK-1-W', 'MARK-2-E', 'MARK-3-R'].every(mark => raw.includes(mark))), `M1 切了五次之后,前面每一家读到的内容都还在(${lastBodies.length} 份)`);
     }

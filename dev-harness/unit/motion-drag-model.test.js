@@ -5,6 +5,87 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { load, walkingScene, viewFile, b64 } = require('../lib/motion-stage-fixture');
 const model = load('motion-drag-model.js'), data = load('motion-stage-data.js'), math = load('motion-stage-math.js');
+
+test('free tangents invert time, keep linked limbs together and survive history, duplication and drafts', async () => {
+  const { createList, editKey, setCurveValue, editHistory, defaultBezier, weightAt, saveDrags, savedDrags } = await model;
+  const list = createList(90), base = () => [0,1,0];
+  const arm = list.add('left-elbow',20,base(),12), hand = list.add('left-hand',20,base(),12);
+  delete arm.angles;
+  arm.followId=hand.id;
+  for (const row of list.rows) row.position[1]+=.1;
+  const history=editHistory(list.rows);
+  const shape=defaultBezier();
+  shape.in=[0,1,0,1]; // x=t^3, y=1-(1-t)^3
+  shape.out=[1,0,1,0];
+  assert.equal(setCurveValue(list,arm,'bezier',shape,true),true);
+  history.commit();
+  assert.ok(Math.abs(weightAt(arm,9.5)-.875)<1e-8);
+  assert.ok(Math.abs(weightAt(arm,30.5)-.125)<1e-8);
+  assert.equal(weightAt(arm,20),1);
+  assert.equal(weightAt(arm,32),0);
+  assert.deepEqual(list.wire().map(d=>d.bezier),[shape,shape]);
+  assert.notEqual(hand.bezier,arm.bezier);
+  const copy=editKey(list,arm,'duplicate',55,90,base).selected;
+  assert.deepEqual(copy.bezier,shape);
+  assert.equal(setCurveValue(list,copy,'bezier',null,true),true);
+  assert.ok(!copy.bezier && !list.rows.at(-1).bezier);
+  history.commit(); history.undo(); history.undo();
+  assert.ok(!list.rows[0].bezier);
+  history.redo();
+  const storage = new Map();
+  saveDrags('draft',list,'',{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)});
+  assert.deepEqual(savedDrags('draft',90,{getItem:k=>storage.get(k)}).drags.map(d=>d.bezier),[shape,shape]);
+});
+
+test('retime preserves displacement, pairs, and order even when a destination is occupied', async () => {
+  const { createList, editKey, setCurveValue, editHistory } = await model;
+  const list = createList(90), base = (part,f)=>[f/40,1,part==='left-hand'?.3:0];
+  const arm = list.add('left-elbow',20,base('left-elbow',20),12);
+  delete arm.angles;
+  const hand = list.add('left-hand',20,base('left-hand',20),12);
+  arm.followId = hand.id;
+  const history = editHistory(list.rows);
+  assert.ok(setCurveValue(list,arm,'x',25,true));
+  assert.ok(setCurveValue(list,arm,'reach',18,true));
+  history.commit();
+  assert.deepEqual(list.rows.map(d=>[d.position[0],d.reach]),[[.75,18],[.75,18]]);
+  const change = (d,op,f)=>editKey(list,d,op,f,90,base);
+  const copy = change(arm,'duplicate',60).selected;
+  history.commit();
+  assert.notEqual(copy.followId,arm.followId);
+  assert.equal(copy.followId,list.rows[3].id);
+  assert.equal(change(copy,'move',40).selected,copy);
+  assert.deepEqual(list.rows.map(d=>d.position[0]),[.75,.75,1.25,1.25]);
+  const before = structuredClone(list.rows);
+  assert.equal(change(copy,'move',20).error,'key.occupied');
+  assert.equal(change(copy,'duplicate',90).error,'key.invalid');
+  assert.deepEqual(list.rows,before);
+  history.commit();
+  assert.equal(change(copy,'remove').selected,null);
+  history.commit();
+  assert.deepEqual(list.rows,[arm,hand]);
+  history.undo();
+  assert.deepEqual(list.rows,before);
+  history.redo();
+  assert.equal(list.rows.length,2);
+});
+
+test('a curve can cross zero and a final zero removes only the edited target', async () => {
+  const { createList, editKey, setCurveValue } = await model;
+  const list = createList(90), head = list.add('head',7,[0,1,0],6);
+  const set = (value,done)=>setCurveValue(list,head,'yawDegrees',value,done);
+  set(22,true); set(0,false);
+  assert.equal(list.rows[0],head);
+  set(-7,true);
+  const copy=editKey(list,head,'duplicate',15,90,()=>[1,1,1]).selected;
+  assert.equal(copy.angles.yawDegrees,-7);
+  assert.equal(set(NaN,true),false);
+  set(100,true);
+  assert.equal(head.angles.yawDegrees,80);
+  set(0,true);
+  assert.deepEqual(list.rows,[copy]);
+  assert.equal(copy.angles.yawDegrees,-7);
+});
 const near = (a, b, within, message) => assert.ok(Math.abs(a - b) <= within, `${message || ''} ${a} is not ${b}`);
 
 // The answer of the helper for this take: everybody's places in the form of a viewer file.
@@ -26,10 +107,18 @@ test('the picture for dragging has the figure of the engine and the things of th
   const full = parseView(await viewFile({ frames: 60 })), scene = dragScene(full, await opened());
   assert.deepEqual([scene.frames, scene.step, scene.characters.length, scene.objects.length, scene.marks.length], [60, 1, 1, 1, 2]);
   assert.ok(scene.characters[0].world instanceof Float32Array && scene.characters[0].world.length === 60 * 22 * 3, 'the places can be written into');
-  assert.deepEqual(handles(scene.characters[0]), { 'left-hand': 20, 'right-hand': 21, hips: 0, 'left-foot': 7, 'right-foot': 8 });
+  assert.deepEqual(handles(scene.characters[0]), { 'left-hand': 20, 'right-hand': 21, hips: 0, 'left-foot': 7, 'right-foot': 8,
+    body: 0, head: 15, chest: 9, 'left-shoulder': 16, 'right-shoulder': 17, 'left-elbow': 18, 'right-elbow': 19, 'left-knee': 4, 'right-knee': 5 });
   // A long take is thinned for the page. Its things and marks go back to the frames of the take.
   const thin = parseView(Object.assign(await viewFile({ frames: 30, fps: 15 }), { step: 2, sourceFrames: 60 })), wide = dragScene(thin, await opened());
   assert.deepEqual([wide.frames, wide.fps, wide.objects[0].positions.length, wide.marks.map(m => m.frame)], [60, 30, 180, [10, 40]]);
+});
+
+test('14 handles touch the engine joints on the 77-joint figure', async () => {
+  const { handles, parts } = await model, { skeletons } = await data, joints = handles(skeletons[77]);
+  assert.deepEqual(Object.keys(joints).sort(), [...parts].sort());
+  assert.deepEqual(joints, { 'left-hand': 14, 'right-hand': 42, hips: 0, 'left-foot': 69, 'right-foot': 74,
+    body: 0, head: 6, chest: 3, 'left-shoulder': 12, 'right-shoulder': 40, 'left-elbow': 13, 'right-elbow': 41, 'left-knee': 68, 'right-knee': 73 });
 });
 
 test('an answer replaces its frames and leaves the others as they were', async () => {
@@ -79,6 +168,69 @@ test('several drags are a list, undo takes off the last, and each has its own re
   assert.equal(list.add('hips', 30, [0, 0, 0], 5), null, 'the list has an end, and says so');
 });
 
+test('the four spans include both fade edges, and wire keeps local edits compatible', async () => {
+  const { createList } = await model, list = createList(60);
+  const d = list.add('body', 25, [0, .9, 0], 8, 'whole');
+  d.position[2] = .3;
+  assert.deepEqual(list.wire(), [{ part: 'body', frame: 25, reach: 8, position: [0, .9, .3], scope: 'whole' }]);
+  for (const [scope, span] of Object.entries({ local: [17,33], onward: [17,59], until: [0,33], whole: [0,59] })) {
+    d.scope = scope;
+    assert.deepEqual(list.span(d), span);
+    assert.deepEqual(list.span(list.wire()[0]), span);
+  }
+  const edge = list.add('left-hand', 59, [0, 0, 0], 1, 'onward');
+  assert.deepEqual(list.span(edge), [58, 59]);
+  assert.equal(list.add('left-hand', 59, [0, 1, 0], 10), edge, 'a second drag targets the same row');
+  assert.equal(edge.scope, 'onward');
+});
+
+test('turns send angles alone, swivel can target zero or let the engine infer the angle from a point', async () => {
+  const { createList, angleLimits } = await model, list = createList(60);
+  for (const [part, limits] of Object.entries(angleLimits)) {
+    const d = list.add(part, 10, [.1, .8, 0], 5, 'until');
+    assert.deepEqual(d.angles, Object.fromEntries(Object.keys(limits).map(k => [k, 0])));
+    assert.equal(list.moved(d), false);
+    const key = Object.keys(limits)[0];
+    d.angles[key] = limits[key][1];
+    const sent = list.wire().at(-1);
+    assert.deepEqual(sent, { part, frame: 10, reach: 5, scope: 'until', angles: d.angles });
+    d.angles[key] = 0;
+    assert.equal(sent.angles[key], limits[key][1], 'the outstanding request is independent of the live drag');
+  }
+  const knee = list.rows.find(d => d.part === 'left-knee');
+  knee.swivelSet = true;
+  assert.deepEqual(list.wire()[0].angles, { swivelDegrees: 0 });
+  delete knee.angles;
+  delete knee.swivelSet;
+  knee.position[0] = .25;
+  assert.deepEqual(list.wire(), [{ part: 'left-knee', frame: 10, reach: 5, scope: 'until', position: [.25, .8, 0] }]);
+});
+
+test('undo and redo preserve nested angle edits and scopes and a new edit clears redo', async () => {
+  const { createList, editHistory } = await model, list = createList(60);
+  list.add('chest', 10, [0, 1, 0], 8).angles.leanDegrees = 3;
+  const history = editHistory(list.rows);
+  history.undo();
+  assert.equal(history.available, false);
+  list.rows[0].scope = 'onward';
+  list.rows[0].angles.leanDegrees = 15;
+  assert.ok(history.commit());
+  const sent = list.wire();
+  history.undo();
+  assert.deepEqual([list.rows[0].scope, list.rows[0].angles.leanDegrees], ['local', 3]);
+  assert.equal(history.commit(), false);
+  assert.ok(history.canRedo);
+  history.redo();
+  assert.deepEqual(list.wire(), sent);
+  assert.equal(history.canRedo, false);
+  history.undo();
+  list.rows[0].angles.sideDegrees = -8;
+  history.commit();
+  assert.equal(history.canRedo, false);
+  history.redo();
+  assert.equal(list.rows[0].angles.sideDegrees, -8);
+});
+
 test('the check tells both numbers, before and after, and what cannot be reached', async () => {
   const { verdict } = await model;
   const before = { slideMetres: .195, beyondDegrees: 0, beyondJoint: 'left-elbow', beyondFrame: 0 };
@@ -105,6 +257,9 @@ test('a hand that now goes through a table is found, one that did so before is n
   assert.deepEqual(through(scene, before, 0, 60), [{ key: 'through', part: 'right-hand', thing: 'crate', frame: 20, cm: 10 }]);
   assert.deepEqual(through(scene, before, 25, 60), [], 'only the frames that were changed are looked at');
   assert.deepEqual(through(scene, person.world, 0, 60), [], 'it was like that before');
+  for (const j of [0, 15, 18]) person.world.set(positions.subarray(0, 3), (22 * 22 + j) * 3);
+  assert.deepEqual(through(scene, before, 22, 23).map(hit => hit.part).sort(), ['head', 'hips', 'left-elbow'],
+    'new handles report collisions and the shared body point is counted once');
 });
 
 test('what a hand holds goes with it: it is not shown at its old place and not looked at', async () => {
@@ -124,12 +279,26 @@ test('what a hand holds goes with it: it is not shown at its old place and not l
   assert.deepEqual(carried(dragScene(shown, reply), [{ part: 'hips', frame: 5, reach: 3 }]), []);
 });
 
+test('one-sided holds and full-body movement affect the appropriate carried things up to the last frame', async () => {
+  const { carried } = await model, scene = { frames: 60, objects: [], things: [
+    { name: 'bag', held: [['right-hand', 59, 60]] }, { name: 'pack', held: [['chest', 0, 1]] },
+    { name: 'belt', held: [['pelvis', 0, 60]] }
+  ] };
+  const things = (part, scope) => carried(scene, [{ part, scope, frame: 30, reach: 5 }]).map(r => r.thing);
+  assert.deepEqual(things('chest', 'local'), []);
+  assert.deepEqual(things('chest', 'until'), ['pack']);
+  assert.deepEqual(things('right-shoulder', 'onward'), ['bag']);
+  assert.deepEqual(things('left-elbow', 'whole'), []);
+  assert.deepEqual(things('right-elbow', 'whole'), ['bag']);
+  assert.deepEqual(things('body', 'whole'), ['bag', 'pack', 'belt']);
+});
+
 test('leaving loses nothing: the list of a take comes back, and only a sound one', async () => {
   const { savedDrags, saveDrags, createList } = await model, rows = new Map(), storage = { getItem: k => rows.get(k) ?? null, setItem: (k, v) => rows.set(k, v), removeItem: k => rows.delete(k) };
   const take = 'a'.repeat(64), list = createList(60), hips = list.add('hips', 5, [0, .9, 0], 9), save = (of, key) => saveDrags(of, list, key, storage), back = (of, frames = 60) => savedDrags(of, frames, storage);
   hips.position = [0, .8, 0]; hips.typed = true;
   save(take);
-  const drags = [{ id: hips.id, part: 'hips', frame: 5, reach: 9, position: [0, .8, 0], from: [0, .9, 0] }];
+  const drags = [{ id: hips.id, part: 'hips', frame: 5, reach: 9, position: [0, .8, 0], from: [0, .9, 0], scope: 'local' }];
   assert.deepEqual(back(take), { key: '', drags });
   assert.deepEqual(back('b'.repeat(64)).drags, []);
   assert.deepEqual(back(take, 4).drags, [], 'a frame the take does not have');
@@ -139,6 +308,28 @@ test('leaving loses nothing: the list of a take comes back, and only a sound one
   assert.deepEqual(back('29'.padStart(64, '0')).drags, []);
   rows.set([...rows.keys()][0], '{broken'); assert.deepEqual(back(take).drags, []);
   saveDrags(take, list, '', { getItem() { throw Error('no'); }, setItem() { throw Error('no'); } });
+});
+
+test('pending turns survive a reload, old drags default to local, unsound scopes and angles stay out', async () => {
+  const { savedDrags, saveDrags, createList } = await model, list = createList(60);
+  let value;
+  const storage = { getItem: () => value, setItem: (k, v) => { value = v; } }, read = () => savedDrags('take', 60, storage);
+  list.add('right-hand', 5, [0, 1, 0], 9).position[1] = 1.4;
+  list.add('chest', 10, [0, 1, 0], 10, 'onward').angles.sideDegrees = -45;
+  list.add('right-elbow', 20, [0, 1, 0], 11, 'whole').swivelSet = true;
+  const key = 'c'.repeat(32);
+  assert.ok(saveDrags('take', list, key, storage));
+  const all = JSON.parse(value), [hand,chest] = all.take.drags;
+  delete hand.scope;
+  value = JSON.stringify(all);
+  assert.equal(read().key, key);
+  assert.deepEqual(createList(60, read().drags).wire(), list.wire());
+  for (const bad of [{ scope: 'forever' }, { scope: null }, { angles: { sideDegrees: -46 } }, { angles: { leanDegrees: '1' } },
+    { angles: { bad: 5 } }, { angles: {} }, { angles: null }, { angles: undefined }]) {
+    all.take.drags[1] = { ...chest, ...bad };
+    value = JSON.stringify(all);
+    assert.deepEqual(read().drags.map(d => d.part), ['right-hand', 'right-elbow']);
+  }
 });
 
 test('two windows with the same take do not take drags from each other', async () => {
@@ -157,6 +348,39 @@ test('two windows with the same take do not take drags from each other', async (
   assert.deepEqual([savedDrags(take, 60, storage).key, there()], ['c'.repeat(32), 'right-hand@40,left-hand@50,left-foot@30']);
   saveDrags(take, { ...mine, rows: [] }, '', storage);
   assert.deepEqual([savedDrags(take, 60, storage).key, there()], ['', 'hips@10']);
+});
+
+test('elbow and knee links survive revision forks, never link across sides or frames, and stay off the wire', async () => {
+  const { savedDrags, saveDrags, createList } = await model;
+  let value;
+  const storage = { getItem: () => value, setItem: (k, v) => { value = v; } };
+  const open = () => createList(60, savedDrags('take', 60, storage).drags);
+  const save = list => assert.ok(saveDrags('take', list, '', storage));
+  const first = open();
+  for (const [joint, endpoint] of [['right-elbow', 'right-hand'], ['left-knee', 'left-foot']]) {
+    const bend = first.add(joint, 10, [0, .5, 0], 15, 'onward'), target = first.add(endpoint, 10, [0, 1, 0], 15, 'onward');
+    bend.angles.swivelDegrees = 25;
+    target.position[1] = .9;
+    bend.followId = target.id;
+  }
+  assert.ok(first.wire().every(d => !Object.hasOwn(d, 'followId')));
+  save(first);
+  const a = open(), b = open();
+  assert.deepEqual(a.rows, first.rows);
+  a.rows[1].position[1] = .8;
+  save(a);
+  b.rows[1].position[1] = .7;
+  save(b);
+  const fresh = open(), elbow = fresh.rows.find(d => d.part === 'right-elbow');
+  assert.notEqual(elbow.followId, a.rows[1].id);
+  assert.equal(fresh.rows.find(d => d.id === elbow.followId).position[1], .7);
+  const baseline = value;
+  for (const change of [{ part: 'left-hand' }, { frame: 20 }, { part: 'right-foot' }, { id: 'missing' }]) {
+    const data = JSON.parse(baseline);
+    Object.assign(data.take.drags.find(d => d.id === elbow.followId), change);
+    value = JSON.stringify(data);
+    assert.equal(open().rows.find(d => d.part === 'right-elbow').followId, undefined);
+  }
 });
 
 test('M3 shared revisions survive stale writes and cleanup in either window', async () => {

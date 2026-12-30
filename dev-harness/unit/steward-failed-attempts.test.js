@@ -92,6 +92,42 @@ test('[3] what the person said stays, also when the answer failed', async () => 
   assert.deepEqual(messages.slice(-2).map(message => message.role), ['user', 'assistant']); assert.equal(messages.at(-2).content, '这句别丢');
 });
 
+test('[3b] stopping after a switch and a launch keeps both receipts on that turn', async () => {
+  const file = path.join(world.HOME, 'config.json'), saved = fs.readFileSync(file);
+  const cfg = JSON.parse(saved), backup = { ...cfg.providers.find(p => p.id === 'fake'), id: 'backup', label: 'Backup',
+    model: 'alternate', models: [{ id: 'alternate' }] };
+  const { threadNew } = app.StewardHooks;
+  const launch = { ok: true, sessionId: id, created: true, dispatch: 'launched', engine: { providerId: 'fake', model: 'm' } };
+  let launched = 0;
+  app.StewardHooks.threadNew = async () => { launched++; return launch; };
+  world.answer = req => {
+    if (req.body.model === 'm') return { status: 503, json: { error: { message: 'down' } } };
+    if (!launched) return toolCallFrames('steward_thread_new', { title: '新的', brief: { userText: '做', goal: '做' } }, 'call_then_stop');
+    app.StewardHooks.stopRunner();
+    return textFrames('too late');
+  };
+  try {
+    fs.writeFileSync(file, JSON.stringify({ ...cfg, providers: [...cfg.providers, backup], stewardFallbacksV1: [{ providerId: backup.id, model: backup.model }] }));
+    const prior = (await app.loadSession('steward'))?.turnSeq || 0;
+    const reply = await app.runStewardTurn({ trigger: 'user', message: '开新线程后停止' });
+    assert.equal(reply.error, 'steward.cancelled');
+    assert.equal(reply.providerId, backup.id);
+    assert.deepEqual(reply.switches.map(s => [s.providerId, s.model]), [[backup.id, backup.model]]);
+    assert.equal(launched, 1);
+    const history = (await app.loadSession('steward')).messages;
+    const answer = history.findLast(m => m.role === 'assistant' && m.turnSeq === prior + 1);
+    assert.deepEqual(answer.switches, reply.switches);
+    const live = JSON.parse(JSON.stringify(reply.actions));
+    assert.deepEqual(answer.stewardReceipts, live.filter(row => row.tool === 'steward_thread_new'));
+    assert.deepEqual(answer.stewardReceipts.map(row => row.result.sessionId), [id]);
+  } finally {
+    fs.writeFileSync(file, saved);
+    app.StewardHooks.threadNew = threadNew;
+    app.StewardHooks.resumeRunner();
+    world.answer = null;
+  }
+});
+
 test('[4] the pauses double up to ten minutes; a new event waits along, a thread that waits for an answer for one minute at most', async () => {
   const rt = app.stewardRunnerRuntime, events = [event(4)], pauses = [];
   world.down = true;

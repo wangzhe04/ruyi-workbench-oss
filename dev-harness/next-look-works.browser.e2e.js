@@ -71,6 +71,35 @@ function measure() {
           ") && document.querySelector('.look-work-grid > :last-child').innerText.includes('46%') && document.querySelector('.look-work-failed').innerText.includes(" +
           q(words['hl.making.again']) + ")"), tag + ' chosen, progress and retry');
         if (width >= 1120) ok(await position() === before,tag + ' conversation stays put');
+        if ((width === 1440 && theme === 'light') || (width === 375 && theme === 'dark')) {
+          ok(await evaluate("document.querySelector('.look-work-job progress')?.value===.46"), tag + ' job progress uses the reported fraction');
+          await enter('.look-shelf-expand');
+          ok(await wait("document.activeElement.matches('.look-shelf-overlay .look-shelf-query') && document.querySelectorAll('.look-works').length===1 && " + fits),
+            tag + ' the gallery uses the same shelf and focuses search');
+          await fx.key('ArrowDown',{ keyCode:40 });
+          await fx.key('ArrowRight',{ keyCode:39 });
+          ok(await evaluate("document.activeElement.dataset.number==='2'"), tag + ' arrow keys select a work without opening it');
+          await fx.key('/',{ keyCode:191 });
+          await fx.cdp.send('Input.insertText',{ text:'#1' });
+          ok(await wait("document.activeElement.matches('.look-shelf-query') && document.querySelectorAll('.look-work-card').length===1 && document.querySelector('.look-work-card').dataset.number==='1'"),
+            tag + ' slash returns to search and work numbers stay fixed');
+          await fx.escape();
+          ok(await wait(grid + " && !!document.querySelector('.look-shelf-overlay')"),tag + ' first Escape clears the query');
+          await fx.escape();
+          ok(await wait("!document.querySelector('.look-shelf-overlay') && document.activeElement.matches('.look-shelf-expand') && " + fits),
+            tag + ' second Escape restores the sidebar and keyboard focus');
+          await enter('.look-shelf-expand');
+          await wait("document.activeElement.matches('.look-shelf-overlay .look-shelf-query')");
+          await fx.cdp.send('Input.insertText',{ text:'#1' });
+          await fx.enter();
+          ok(await wait("document.activeElement.matches('.look-work-back') && !document.querySelector('.look-shelf-overlay') && document.querySelector('.look-work-card[aria-current]')?.dataset.ref===" + q(first.ref)),
+            tag + ' Enter on one match opens the exact chosen version');
+          await fx.escape();
+          ok(await wait("document.activeElement.dataset.number==='1' && document.querySelector('.look-shelf-query').value==='#1'"),tag + ' Back restores the filtered shelf');
+          await evaluate("document.querySelector('.look-shelf-query').focus(),true");
+          await fx.escape();
+          ok(await wait(grid),tag + ' clearing the filter restores all covers');
+        }
         if (width === 1440 && locale === 'zh-CN' && theme === 'light') {
           await fx.resize(1496,900);
           ok(await evaluate("document.getElementById('toolPane').getBoundingClientRect().width===420"),'full shelf beside the centered conversation');
@@ -137,10 +166,11 @@ function measure() {
           ok(await wait("document.querySelectorAll('.hl-dialog .hl-compare-facts .hl-column').length===2 && !document.querySelector('.look-works canvas')"),'Compare opens both versions');
           await enter('.hl-dialog .modal-head button');
           ok(await wait("document.activeElement.matches('.look-work-tools h3 + button')"),'return to Compare');
+          ok(await wait("!!document.querySelector('.look-work-back + .look-work-enlarge + .look-work-drag')"),'loading the player keeps Enlarge in its original position');
           await enter('.look-work-back + button');
           ok(await wait("document.querySelector('.hl-dialog .hl-version[aria-current]')?.dataset.version==='2' && !document.querySelector('.look-works canvas')"),'Enlarge opens this exact version and releases its inline canvas');
           await enter('.hl-dialog .modal-head button');
-          ok(await wait("!document.querySelector('.hl-dialog') && document.activeElement.matches('.look-work-back + button')"),'the window returns to Enlarge');
+          ok(await wait("!document.querySelector('.hl-dialog') && document.activeElement.matches('.look-work-back + button.look-work-enlarge') && !!document.querySelector('.look-work-drag')"),'the window returns to Enlarge');
           await type('慢一点的那个再慢一点');
           ok(await wait("document.querySelectorAll('.look-work-line .hl-thumb').length===2"),'several matching versions');
           await enter('.look-work-line button:first-child');
@@ -164,6 +194,33 @@ function measure() {
         ok(await wait("document.activeElement.id==='lookResultBtn' && !document.querySelector('.look-work-line')") && before === await position(),tag + ' close and restore');
       }
     }
+    const extraWorks = ['jump', 'wave', 'walk'].map((label, i) => ({ ...index[0], at: 6 + i, edits: [],
+      ref: 'rlink:' + id('extra-' + label) + ':0', sha256: id('pose-' + label, 64), work: { name: label } }));
+    await evaluate("hl.beforeGallery=[hl.series,hl.making,hl.failed];hl.series=hl.series.concat(" + q(extraWorks) + ");hl.making=[];hl.failed=[];true");
+    await fx.resize(1280,720);
+    await enter('#lookResultBtn');
+    await wait("document.querySelectorAll('.look-work-card').length===6");
+    await enter('.look-shelf-expand');
+    ok(await wait("document.activeElement.matches('.look-shelf-query') && !!document.querySelector('.look-shelf-overlay')"), 'the full-size gallery opens on a laptop');
+    for (const [width,height] of [[1280,720],[1440,900],[1366,768]]) {
+      await fx.resize(width,height);
+      const actual = await evaluate(`(()=>{
+        const works=document.querySelector('.look-shelf-wide .look-works');
+        if(!works)return null;
+        const boxes=Array.from(works.querySelectorAll('.look-work-card'),n=>n.getBoundingClientRect());
+        return [boxes.filter(r=>r.top===boxes[0].top).length,boxes.filter(r=>r.top===boxes[5].top).length,
+          boxes[5].bottom<=works.getBoundingClientRect().bottom+1, boxes[0].width>320, works.scrollWidth<=works.clientWidth+1];
+      })()`);
+      ok(q(actual)===q([3,3,true,true,true]),'six works fit in two balanced rows at '+width+' × '+height+' '+q(actual));
+    }
+    await fx.key('ArrowDown',{keyCode:40});
+    await fx.key('ArrowDown',{keyCode:40});
+    ok(await evaluate("document.activeElement.dataset.number==='4'"),'the keyboard follows the new row width');
+    await fx.escape();
+    await wait("!document.querySelector('.look-shelf-overlay')");
+    await fx.escape();
+    await wait("!document.querySelector('.look-works')");
+    await evaluate("[hl.series,hl.making,hl.failed]=hl.beforeGallery;true");
     await fx.resize(375,812);
     await evaluate("hl.original=[hl.series,hl.making,hl.failed];hl.series=[];hl.making=[];hl.failed=[];hl.canStartMotion=true;true");
     await enter('#lookResultBtn');

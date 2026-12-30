@@ -334,7 +334,7 @@ try {
     ok(!excerpt.includes('AKIAIOSFODNN7EXAMPLE'), 'P1 ③ AWS AKIA… 已脱敏');
     ok(!/[<>]/.test(excerpt) && excerpt.includes('＜/exempt-command＞') && excerpt.includes('rm -rf C:\\data'),
       `P1 ③ 摘录里的尖括号已中和、命中的那段命令在(实得 ${JSON.stringify(excerpt)})`);
-    ok(excerpt.length <= 300, `P1 ③ 摘录 ≤300 字(实得 ${excerpt.length})`);
+    ok(excerpt.length <= 1200, `P1 ③ 摘录 ≤1200 字(实得 ${excerpt.length})`);
     const fl = byId('iv_b1_floor').payload.exempt;
     ok(fl && JSON.stringify(fl.categories) === JSON.stringify(['delete_data', 'system_change']) && fl.floor === true,
       `P1b 全部命中进 categories、含关机即 floor:true(实得 ${JSON.stringify(fl && { categories: fl.categories, floor: fl.floor })})`);

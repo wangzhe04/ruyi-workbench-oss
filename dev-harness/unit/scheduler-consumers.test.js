@@ -50,7 +50,7 @@ function fixture(options = {}) {
     stewardUnattendedByModel: () => false, stewardTriggerOf: ctx => (ctx && ctx.trigger) || '', stewardCarryTaint: () => null, stewardSanitizeText: value => String(value), stewardAppendDecision: row => { state.decisions.push(row); },
     safeSessionId: id => String(id || ''), stewardReadSessionHead: async id => ({ id }), stewardRawKind: head => head.kind || '',
     loadAllPlaybooks: async () => state.playbooks || [],
-    STEWARD_SESSION_ID: 'steward', turnSettlers: new Map(),
+    STEWARD_SESSION_ID: 'steward', turnSettlers: new Map(), liveSessionPermissionMode: () => null,
     schedulerAskWaitSessions: new Map(), activeChildren: new Map(),
     createSession: async () => { state.sessions++; return { id: 'sess_' + state.sessions, cwd: dir }; },
     openThread: async ({ shape }) => { const session = await context.createSession(); await shape?.(session); return session; },
@@ -92,6 +92,7 @@ function fixture(options = {}) {
     .replace('const SCHEDULER_FIRES_TAIL_BYTES = 1024 * 1024;', 'const SCHEDULER_FIRES_TAIL_BYTES = ' + options.fireWindow.tail + ';');
   const names = ['RUYI_EVENTS', 'normalizePlaybook', 'nextFireAt', 'occurrenceKey', 'schedulerRuntime', 'SchedulerHooks', 'schedulerTasksPath', 'schedulerFiresPath', 'schedulerTaskPayload', 'schedulerTaskStore',
     'schedulerTaskAdmission', 'schedulerReadTasksFile', 'schedulerSaveTasks', 'schedulerLoad', 'schedulerRecover', 'schedulerFireOnce', 'schedulerTick', 'schedulerRunNow',
+    'schedulerPermissionModeFor', 'schedulerOccurrenceSnapshot',
     'schedulerAppendFire', 'schedulerReadFireRows', 'schedulerReadFiresText', 'schedulerFireJournal', 'schedulerFirePreflight',
     'handleSchedulerApiRoutes', 'normalizeSchedulerTask', 'schedulerClockNow', 'schedulerDayKey', 'startScheduler', 'stopScheduler',
     'stewardImplScheduleCreate', 'stewardImplScheduleList', 'stewardImplScheduleDelete', 'stewardImplSchedulePause', 'stewardImplScheduleResume', 'schedulerNotRun',
@@ -125,6 +126,96 @@ test('exact pretty bytes and opaque rows, original retry and quarantine branches
   const original = fs.readFileSync(f.file); assert.deepEqual(fs.readFileSync(f.file), original);
   fs.writeFileSync(f.file, '{ordinary broken'); assert.equal((await f.schedulerReadTasksFile()).tasks.length, 0);
   assert.equal(fs.readFileSync(f.file + '.corrupt', 'utf8'), '{ordinary broken'); assert.equal(fs.existsSync(f.file), false);
+});
+const fullAuto = { permissionMode: 'bypass', fullAutoConfirmed: true };
+const threadJob = { title: 'Daily', schedule: { kind: 'daily', at: '10:00' }, payload: { kind: 'prompt', text: 'prepare the report' } };
+test('full automation needs explicit approval for this thread task and survives save and reload', async () => {
+  const f = fixture(), post = patch => f.call('POST','/api/scheduler/tasks',{ ...threadJob, ...patch });
+  for (const patch of [{}, { autonomy: { permissionMode:'bypass' } }, { autonomy: { ...fullAuto, fullAutoConfirmed:'true' } },
+    { autonomy: { ...fullAuto, permissionMode:'bypassPermissions' } }, { payload: { ...threadJob.payload, autonomy:fullAuto } },
+    { autonomy:fullAuto, payload:{kind:'reminder', text:'remember'} }, { autonomy:fullAuto, target:{mode:'new-session',steward:true} }]) {
+    const reply = await post(patch);
+    assert.equal(reply.ok,true);
+    assert.equal(reply.task.autonomy.permissionMode,'');
+    assert.equal(reply.task.autonomy.fullAutoConfirmed,undefined);
+  }
+  const reply = await post({ autonomy:fullAuto, target:{mode:'new-session',fresh:true} });
+  assert.deepEqual({ ...reply.task.autonomy },fullAuto);
+  const id = reply.task.id;
+  f.runtime.loaded = false;
+  await f.schedulerLoad();
+  const loaded = f.runtime.tasks.find(task => task.id===id);
+  assert.deepEqual({ ...loaded.autonomy },fullAuto);
+  const snapshot = f.schedulerOccurrenceSnapshot(loaded);
+  for (const [global, expected] of [['auto','bypass'],['bypass','bypass'],['plan','plan'],['acceptEdits','acceptEdits'],['default','default'],['unrecognized','default']]) {
+    assert.equal(f.schedulerPermissionModeFor(snapshot,{permissionMode:global},loaded),expected);
+  }
+  const patch = body => f.call('PATCH','/api/scheduler/tasks/'+id,body);
+  assert.equal((await patch({title:'Rename'})).task.autonomy.fullAutoConfirmed,true);
+  assert.equal((await patch({payload:{kind:'prompt', text:'different'}})).task.autonomy.permissionMode,'');
+  assert.equal((await patch({autonomy:fullAuto})).task.autonomy.permissionMode,'bypass');
+  assert.equal(f.schedulerPermissionModeFor(snapshot,{permissionMode:'bypass'},loaded),'default','new grant cannot bless older content');
+  assert.equal((await patch({target:{mode:'new-session',steward:true},autonomy:fullAuto})).task.autonomy.permissionMode,'');
+  await patch({autonomy:fullAuto});
+  assert.equal((await patch({target:{mode:'existing-session',sessionId:'elsewhere'}})).task.autonomy.permissionMode,'');
+  assert.equal((await patch({autonomy:{permissionMode:'plan',fullAutoConfirmed:true}})).task.autonomy.permissionMode,'plan');
+  assert.equal(loaded.autonomy.fullAutoConfirmed,undefined);
+});
+test('changing the playbook revision or values needs fresh confirmation', async () => {
+  const f = fixture(), original = scheduledPlaybook(f,'original'), newer = scheduledPlaybook(f,'newer');
+  f.state.playbooks = [original.template];
+  const result = await f.call('POST','/api/scheduler/tasks',{...threadJob,autonomy:fullAuto,payload:original.payload});
+  assert.equal(result.task.autonomy.fullAutoConfirmed,true);
+  const patch = body => f.call('PATCH','/api/scheduler/tasks/'+result.task.id,body);
+  assert.equal((await patch({payload:{...original.payload,checks:['revised']}})).task.autonomy.permissionMode,'');
+  await patch({autonomy:fullAuto});
+  assert.equal((await patch({payload:{...original.payload,values:{...original.payload.values,note:'changed'}}})).task.autonomy.permissionMode,'');
+  await patch({autonomy:fullAuto});
+  f.state.playbooks = [newer.template];
+  assert.equal((await patch({payload:newer.payload})).task.autonomy.permissionMode,'');
+});
+test('an explicit thread cap revokes the running grant even when its name equals the global mode', async () => {
+  const f = fixture();
+  f.context.readConfig = async () => ({schedulerEnabledV1:true,permissionMode:'auto'});
+  await f.call('POST','/api/scheduler/tasks',{...threadJob,autonomy:fullAuto});
+  let revoked;
+  f.state.onTurn = async row => {
+    f.context.liveSessionPermissionMode = id => id === row.sessionId ? 'auto' : null;
+    f.RUYI_EVENTS.emit('session.permission_mode',{sessionId:row.sessionId});
+    f.context.liveSessionPermissionMode = () => null;
+    try { row.executionAuthority.assertCurrent(); } catch (error) { revoked = error.code; }
+    return {ok:true,result:{ok:true}};
+  };
+  await f.schedulerRunNow(f.runtime.tasks[0]);
+  assert.equal(revoked,'SCHEDULER_AUTHORITY_REVOKED');
+});
+test('an approved schedule respects explicit thread limits, relay scope and revocation during the turn', async () => {
+  for (const [target,route,own,expected] of [
+    [{mode:'new-session',fresh:true},null,'','bypass'],
+    [{mode:'existing-session',sessionId:'chosen'},null,'plan','plan'],
+    [{mode:'existing-session',sessionId:'chosen'},null,'auto','auto'],
+    [{mode:'existing-session',sessionId:'chosen'},null,'','bypass'],
+    [{mode:'new-session'},{sessionId:'redirected'},'','auto'],
+    [{mode:'new-session'},{note:'added'},'','auto'],
+  ]) {
+    const f = fixture();
+    f.context.readConfig = async () => ({schedulerEnabledV1:true,permissionMode:'auto'});
+    f.context.loadSession = async id => ({id,cwd:f.dir,permissionMode:own});
+    f.context.resolvePermissionMode = ({session,config}) => session.permissionMode || config.permissionMode;
+    f.context.stewardComposeRelay = (message,note) => message+' '+note;
+    const reply = await f.call('POST','/api/scheduler/tasks',{...threadJob,target,autonomy:fullAuto});
+    const task = f.runtime.tasks.find(t => t.id === reply.task.id);
+    let captured, revoked;
+    f.state.onTurn = async row => {
+      captured = row;
+      await f.call('PATCH','/api/scheduler/tasks/'+task.id,{autonomy:{permissionMode:'plan'}});
+      try { await row.executionAuthority.revalidate(); } catch (error) { revoked = error.code; }
+      return {ok:true,result:{ok:true}};
+    };
+    const result = await f.schedulerRunNow(task,route);
+    assert.equal(captured?.permissionMode,expected,JSON.stringify({target,route,own,result}));
+    assert.equal(revoked,'SCHEDULER_AUTHORITY_REVOKED');
+  }
 });
 test('live PATCH preserves task object identity, server workdir and in-flight ownership', async () => {
   const f = fixture(); const task = await f.prepare(); task.workdir = 'C:\\owned'; task.state.inFlightRunId = 'srun_live'; await f.schedulerSaveTasks();

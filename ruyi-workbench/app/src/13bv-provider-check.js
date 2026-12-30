@@ -52,6 +52,13 @@ const ProviderCheck = (() => {
     }
     if (via && /\bHTTP 407\b|Proxy response \(407\)/.test(e + ' ' + cause)) return proxied('provider.test_proxy_password', '代理 ' + via + ' 要另外的用户名和密码');
     if (via && /Proxy response \(\d{3}\)/.test(cause)) return proxied('provider.test_proxy_refused', '代理 ' + via + ' 没有放行这次请求(' + detail + ')');
+    // An explicit organization or client restriction is not a missing credential.
+    // Do not offer to move the same credential between headers on these replies.
+    if (probe.status === 403 && /\bThis organization can(?:not|['’]t) receive replies from Claude right now\b/i.test(e + ' ' + request.reply)) {
+      return say('provider.test_organization_blocked', '服务商的组织暂时无法接收 Claude 的回复。请联系该组织的管理员，或选择其他可用模型。');
+    }
+    const restriction = providerWireProtocol(service).clientRestriction?.(e + ' ' + request.reply);
+    if (restriction) return say('provider.test_client_only', restriction);
     if (providerOutOfCredit(e)) return say('provider.test_no_credit', '账户余额不足或额度用尽(' + detail + '):请充值或提高额度', { errorClass: 'provider_no_credit' });
     if (/\bHTTP 40[13]\b|unauthorized|authentication/i.test(e)) {
       const notSeen = hasKey && NOT_SEEN.test(e + ' ' + request.reply), noModel = !model && !service.models?.[0]?.id;

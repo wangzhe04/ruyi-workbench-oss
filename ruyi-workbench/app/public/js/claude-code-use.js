@@ -15,11 +15,9 @@ import { CONFIG_CHANGED_EVENT, el } from './util.js';
 export const PLAIN_WORDS = Object.freeze({
   'settings.workspacePerm.hint': 'settings.workspacePerm.hint.plain',
   'settings.mainEngine.hintLast': 'settings.mainEngine.hintLast.plain',
-  'settings.mainEngine.hintGlobal': 'settings.mainEngine.hintGlobal.plain',
   'settings.models.row.compactHint': 'settings.models.row.compactHint.plain',
   'settings.agentRoles.hint': 'settings.agentRoles.hint.plain',
   'settings.integrations.hint': 'settings.integrations.hint.plain',
-  'settings.doctor.hint': 'settings.doctor.hint.plain',
   'settings.advanced.toolLoadingMode.hint': 'settings.advanced.toolLoadingMode.hint.plain',
   'settings.steward.workspaceParallelHint': 'settings.steward.workspaceParallelHint.plain',
   'settings.catalog.folderNewsV1.hint': 'settings.catalog.folderNewsV1.hint.plain',

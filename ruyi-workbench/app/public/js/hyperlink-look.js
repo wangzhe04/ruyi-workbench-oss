@@ -95,10 +95,12 @@ export function mountLook(host,entries,ctx) {
 
   const pick=(key,caption)=>{ const b=button(caption,()=>show(key),'ms-button ms-word'); b.dataset.look=key; tabs.append(b); return b; };
   const buttons=[pick('stage',text('look.stage')),pick('film',text('look.film'))];
+  const pauseFilm=()=>film.querySelector('.hl-player')?.dispatchEvent(new Event('hl:pause'));
   function show(key) {
     side=key;
     // The film is one click away: its tab also loads it.
     if (key==='film') { stage?.pause(); if (stage) film.querySelector('.hl-player > button')?.click(); }
+    else pauseFilm();
     box.hidden=key!=='stage';
     bar.hidden=key!=='stage' || !stage || entries.length>1;
     film.hidden=key==='stage' && !!stage;
@@ -158,6 +160,7 @@ export function mountLook(host,entries,ctx) {
   async function open() {
     status.replaceChildren();
     box.hidden=false;
+    pauseFilm();
     film.hidden=true;
     const wait=progress(text('look.opening'));
     wait.className='hl-look-wait';

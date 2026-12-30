@@ -16,7 +16,7 @@
 //
 // 落点(engine 层,manifest 中位于 06i-steward-core.js 之后、07-autonomy.js 之前;文件名按
 // ENGINEERING-SPEC §1 的 ^0[56][a-z]?- 正则)。本文件【不引用任何模块符号】—— 连 PERMISSION_MODES
-// 都不引:权限档的值域校验在这里只做「不是 bypass 的非空字符串就留着」,真正的白名单判定留给 13s
+// 都不引:这里保留普通档及线程任务明确确认的全自动标记,真正的白名单和运行时上限留给 13s
 // (它读得到 config,越界一律回落全局默认档)。这样本文件零入边零出边,不进任何环。
 //
 // 一条补丁纪律(32 号文 §4 纪律 11,本文件第一版真栽过):控制字符【不写转义字面量】。
@@ -677,12 +677,15 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
   }
   // reminder 不起回合,目标无意义 —— 归一成 new-session 但永远不会被用到(13s 的 reminder 分支不看它)。
 
-  // ④ 自治。天花板 = 全局档去掉 bypass;越界(含显式 bypass)一律回落 '' = 「跟随全局默认档」,
-  //    真正的白名单判定在 13s(它读得到 config)。29 号文 §10:任务级授权永不含 bypass。
+  // ④ 自治。确认只属于这一条线程任务。载荷、目标和模板里的同名字段都不算。
+  // 旧任务和仅给了档名的调用方仍跟随原规则。管家入口独立核实用户确认，不透传模型的授权字段。
   const rawAutonomy = (raw.autonomy && typeof raw.autonomy === 'object' && !Array.isArray(raw.autonomy)) ? raw.autonomy : {};
   const wantedMode = schedulerCleanLine(rawAutonomy.permissionMode, 32);
   const permissionMode = (wantedMode && wantedMode !== 'bypass' && wantedMode !== 'bypassPermissions') ? wantedMode : '';
-  const autonomy = { permissionMode };
+  const confirmed = rawAutonomy.permissionMode === 'bypass' && rawAutonomy.fullAutoConfirmed === true
+    && (payloadKind === 'prompt' || payloadKind === 'playbook') && rawTarget.steward !== true
+    && (rawTarget.mode === undefined || rawTarget.mode === target.mode);
+  const autonomy = confirmed ? { permissionMode: 'bypass', fullAutoConfirmed: true } : { permissionMode };
 
   // ⑤ 策略
   const rawPolicy = (raw.policy && typeof raw.policy === 'object' && !Array.isArray(raw.policy)) ? raw.policy : {};

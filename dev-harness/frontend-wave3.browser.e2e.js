@@ -327,9 +327,9 @@ const TOPBAR_PROBE = `(() => {
       await sleep(300);
       p = await probe();
       ok(p.formHidden && !p.formShown, `H5.6 点「取消」之后表单收回（${JSON.stringify(p)}）`);
-      // M5：定时任务权限下拉的顺序与盾牌一致（默认／改文件不问／只做计划／智能自动）
+      // M5：定时任务权限下拉的顺序与盾牌一致
       const order = await ev(`[...document.querySelectorAll('#cfgStewardSchedulePermission option')].map(o => o.value)`);
-      ok(JSON.stringify(order) === JSON.stringify(['', 'default', 'acceptEdits', 'plan', 'auto']), `M5.1 定时任务权限下拉顺序 = 跟随全局／每步都问／改文件不问／只做计划／智能自动（${JSON.stringify(order)}）`);
+      ok(JSON.stringify(order) === JSON.stringify(['', 'default', 'acceptEdits', 'plan', 'auto', 'bypass']), `M5.1 定时任务权限下拉顺序 = 跟随全局／每步都问／改文件不问／只做计划／智能自动／全自动（${JSON.stringify(order)}）`);
     });
 
     /* ═════════ H6：≤640 设置页签条 ═════════ */

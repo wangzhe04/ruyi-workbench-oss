@@ -7,9 +7,34 @@ const REPO=process.env.RUYI_REVIEW_REPO||p.resolve(__dirname,'../..'),req=create
 // installed through worker termination so late optional discovery cannot escape.
 after(()=>{console.log('FIRST-PROVIDER-UNIT-DIAG '+JSON.stringify({blockedChildProcessAttempts:processAttempts,blockedListenerAttempts:listenerAttempts,actualChildProcessesIssuedByGuards:0,actualListenersIssuedByGuards:0}));a.equal(listenerAttempts,0);});
 const provider=(id='first',extra={})=>({id,type:'openai-compat',label:id,baseUrl:'http://127.0.0.1:9/v1',apiKey:'',model:'fixture-model',models:[{id:'fixture-model'}],...extra});
-function fixture(t,extra={}){const previousEnv={...process.env},root=fs.mkdtempSync(p.join(TEMP_BASE,'ruyi-first-provider-unit-')),data=p.join(root,'data');let app;t.after(async()=>{const errors=[];try{try{if(app)await app.flushWorkbenchLogs();}catch(error){errors.push(error);}try{a.equal(p.dirname(root),TEMP_BASE);a(p.basename(root).startsWith('ruyi-first-provider-unit-'));fs.rmSync(root,{recursive:true,force:true});}catch(error){errors.push(error);}}finally{for(const key of Object.keys(process.env))if(!Object.hasOwn(previousEnv,key))delete process.env[key];Object.assign(process.env,previousEnv);}if(errors.length)throw new AggregateError(errors,'first-provider fixture cleanup failed',{cause:errors[0]});});Object.assign(process.env,req('./dev-harness/lib/release-checks.js').releaseEnvironment(p.join(root,'home'),data));fs.mkdirSync(data,{recursive:true});const file=p.join(data,'config.json');fs.writeFileSync(file,JSON.stringify({configSchema:14,configExplicitKeysV1:[],providers:[],lastUsedEngineRoute:null,privacyModeV1:'off',privacyTechnicalV1:false,privacyRulesV1:[],privacyPolicyRecoveryRequiredV1:false,credentialEncryptionV1:false,workDataEncryptionV1:false,stewardEnabledV1:false,schedulerEnabledV1:false,autoImportClaudeCodeMcp:false,autoImportKimiCodeMcp:false,includeWorkbenchMcp:false,enableMcpDropIn:false,desktopMcp:{enabled:false,autodetect:false},...extra}));app=req('./dev-harness/lib/server-internals.js').loadServerInternals(['ConfigPatchHooks','handleApi','RUNTIME','readConfig','mutateConfig','createSession','loadSession','saveSession','flushWorkbenchLogs']);app.RUNTIME.token='first-provider-unit-token';
+function fixture(t,extra={}){const previousEnv={...process.env},root=fs.mkdtempSync(p.join(TEMP_BASE,'ruyi-first-provider-unit-')),data=p.join(root,'data');let app;t.after(async()=>{const errors=[];try{try{if(app)await app.flushWorkbenchLogs();}catch(error){errors.push(error);}try{a.equal(p.dirname(root),TEMP_BASE);a(p.basename(root).startsWith('ruyi-first-provider-unit-'));fs.rmSync(root,{recursive:true,force:true});}catch(error){errors.push(error);}}finally{for(const key of Object.keys(process.env))if(!Object.hasOwn(previousEnv,key))delete process.env[key];Object.assign(process.env,previousEnv);}if(errors.length)throw new AggregateError(errors,'first-provider fixture cleanup failed',{cause:errors[0]});});Object.assign(process.env,req('./dev-harness/lib/release-checks.js').releaseEnvironment(p.join(root,'home'),data));fs.mkdirSync(data,{recursive:true});const file=p.join(data,'config.json');fs.writeFileSync(file,JSON.stringify({configSchema:14,configExplicitKeysV1:[],providers:[],lastUsedEngineRoute:null,privacyModeV1:'off',privacyTechnicalV1:false,privacyRulesV1:[],privacyPolicyRecoveryRequiredV1:false,credentialEncryptionV1:false,workDataEncryptionV1:false,stewardEnabledV1:false,schedulerEnabledV1:false,autoImportClaudeCodeMcp:false,autoImportKimiCodeMcp:false,includeWorkbenchMcp:false,enableMcpDropIn:false,desktopMcp:{enabled:false,autodetect:false},...extra}));app=req('./dev-harness/lib/server-internals.js').loadServerInternals(['ConfigPatchHooks','ProviderConnection','handleApi','RUNTIME','readConfig','mutateConfig','createSession','loadSession','saveSession','flushWorkbenchLogs']);app.RUNTIME.token='first-provider-unit-token';
  const invoke=async(body,token=app.RUNTIME.token)=>{const r=Readable.from([Buffer.from(JSON.stringify(body))]);Object.assign(r,{method:'POST',url:'/api/config',headers:{host:'127.0.0.1','x-wcw-token':token},socket:{remoteAddress:'127.0.0.1'}});let status,value;const res={writeHead:s=>{status=s;},end:b=>{value=JSON.parse(b);}};await app.handleApi(r,res,'/api/config');return{status,body:value};};return{app,file,invoke,disk:()=>app.readConfig(),rawDisk:()=>JSON.parse(fs.readFileSync(file,'utf8'))};}
 const intent=providers=>({providers,selectFirstChatProvider:true});
+test('steward backup settings survive a UI config patch without switching chat or steward providers', async t => {
+  const f = fixture(t, { providers: [provider('main'), provider('alt'), provider('extra')], stewardProviderId: 'main', activeProvider: 'extra' });
+  // Same partial save as the Add / Move / Remove actions in steward-settings-kept.test.js.
+  const rows = [{ providerId: 'alt', model: '' }, { providerId: 'extra', model: '' }, { providerId: 'alt', model: 'b' }];
+  a.deepEqual((await f.disk()).stewardFallbacksV1, []);
+  for (const list of [rows, [rows[1], rows[0], rows[2]], rows.slice(1), []]) {
+    const saved = await f.invoke({ stewardFallbacksV1: list });
+    a.equal(saved.status, 200);
+    a.deepEqual(saved.body.config.stewardFallbacksV1, list);
+    a.deepEqual(f.rawDisk().stewardFallbacksV1, list);
+    const disk = await f.disk();
+    a.equal(disk.stewardProviderId, 'main');
+    a.equal(disk.activeProvider, 'extra');
+  }
+});
+test('steward backup config patches retain only eight unique provider and model pairs', async t => {
+  const f = fixture(t, { providers: [provider('alt')] });
+  const rows = Array.from({ length: 9 }, (_, i) => ({ providerId: 'alt', model: 'm' + i }));
+  const saved = await f.invoke({ stewardFallbacksV1: [
+    null, {}, { providerId: '  ' }, { providerId: ' alt ', model: ' m0 ', baseUrl: 'ignored' }, ...rows,
+  ] });
+  a.equal(saved.status, 200);
+  a.deepEqual(saved.body.config.stewardFallbacksV1, rows.slice(0, 8));
+  a.deepEqual(f.rawDisk().stewardFallbacksV1, rows.slice(0, 8));
+});
 test('two first-service saves append once under the config lock and preserve speech services', async t => {
   const speech = provider('speech', { models: [{ id: 'asr', caps: ['asr'] }], model: 'asr' });
   const f = fixture(t, { providers: [speech] });
@@ -24,6 +49,55 @@ test('two first-service saves append once under the config lock and preserve spe
   a.equal(disk.activeProvider, ['one', 'two'][winner]);
   a.deepEqual(disk.providers.map(p => p.id), ['speech', disk.activeProvider]);
   a.equal(Object.hasOwn(f.rawDisk(), 'addFirstProvider'), false);
+});
+test('preview imports only conversation connections and assignments without moving tasks, prompts or permissions', async t => {
+  const f = fixture(t, { useClaudeCode: false, providers: [], permissionMode: 'default' });
+  const { importsFrom } = req('./dev-harness/preview-provider-import.cjs');
+  const codec = f.app.ProviderConnection;
+  const ignored = [provider('toolbox-helper'), provider('disabled', { enabled: false }),
+    provider('voice', { models: [{ id: 'voice-only', caps: ['asr-stream'] }] })];
+  a.equal(importsFrom({ providers: ignored }, codec.join), null);
+  const source = codec.split({ providers: [
+    provider('claude', { apiStyle: 'anthropic', systemPrompt: 'do-not-copy', anthropicAuth: 'x-api-key' }),
+    provider('plan', { apiStyle: 'responses', apiKey: 'test-only-secret',
+      connection: { auth: 'header', authHeader: 'X-Service-Key', exact: true,
+        query: [{ name: 'account', value: 'private-test-only', plain: false }] } }),
+    provider('chat', { apiStyle: 'chat' }), ...ignored,
+  ], activeProvider: 'chat', permissionMode: 'allow', schedulerEnabledV1: true, externalMcpServers: [{ name: 'not-a-provider' }],
+  stewardThreadModels: { strong: { providerId: 'claude', model: 'fixture-model' } },
+  stewardFallbacksV1: [{ providerId: 'disabled' }, { providerId: 'chat', model: '', key: 'do-not-copy' }] });
+  const before = JSON.stringify(source), patch = importsFrom(source, codec.join);
+  a.equal(JSON.stringify(source), before);
+  a.doesNotMatch(JSON.stringify(patch), /do-not-copy|permissionMode|schedulerEnabledV1|externalMcpServers/);
+  a.deepEqual(patch.providers.map(p=>p.id), ['claude','plan','chat']);
+  const result = await f.invoke(patch);
+  a.equal(result.status, 200);
+  a.doesNotMatch(JSON.stringify(result.body), /test-only-secret|private-test-only/);
+  const saved = await f.disk();
+  a.equal(saved.activeProvider, 'chat');
+  a.equal(saved.stewardProviderId, 'plan');
+  a.equal(saved.stewardThreadModels.strong.providerId, 'claude');
+  a.deepEqual(saved.stewardFallbacksV1, [{ providerId: 'chat', model: '' }]);
+  a.equal(saved.providers[1].connection.query[0].value, 'private-test-only');
+  a.equal(saved.providers[1].apiKey, 'test-only-secret');
+  a.equal(saved.permissionMode, 'default');
+  await a.rejects(f.invoke(patch), { statusCode: 409, code: 'config.conflict' });
+});
+test('a one-time provider import cannot replace services or change the steward after a concurrent save', async t => {
+  const f = fixture(t, { useClaudeCode: false, providers: [] });
+  const install = name => f.app.ConfigPatchHooks.applyConfigPatch({
+    requireEmptyProviders: true, stewardProviderId: name, activeProvider: name,
+    providers: [provider(name, { apiStyle: 'responses' }), provider(name + '-msg', { apiStyle: 'anthropic' })],
+  });
+  const results = await Promise.allSettled([install('one'), install('two')]);
+  const won = results[0].status === 'fulfilled' ? 'one' : 'two';
+  a.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  a.equal(results.find(r => r.status === 'rejected').reason.statusCode, 409);
+  const cfg = await f.disk();
+  a.deepEqual(cfg.providers.map(p => p.id), [won, won + '-msg']);
+  a.equal(cfg.stewardProviderId, won);
+  a.equal(cfg.activeProvider, won);
+  a.equal(Object.hasOwn(f.rawDisk(), 'requireEmptyProviders'), false);
 });
 test('a malformed first-service request cannot turn into a replacement list or reuse a speech id', async t => {
   const speech = provider('speech', { models: [{ id: 'asr', caps: ['asr'] }], model: 'asr' });

@@ -457,7 +457,7 @@ async function handleApi(req, res, pathname) {
     return send(res, json({
       ok: true,
       app: APP_NAME,
-      version: VERSION,
+      ...publicBuildInfo,
       configSchema: CONFIG_SCHEMA, // v0.8-S0: surfaced top-level so clients/tests don't dig into config
       overlayId: OVERLAY_ID,
       launchMode: LAUNCH_MODE,

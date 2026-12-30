@@ -49,6 +49,7 @@
 //                              报文点名的可选字段(推理强度、tool_choice、stream_options);去掉了什么记进 dropped(可选数组):
 //                              { field, value } = 顶层字段,{ replay: true } = 历史思考块。
 //   retryBeforeToolsOn400(body, errText, { url }) 明确的协议字段拒收，在工具归因前处理；确凿超窗与禁止重放仍优先。
+//   clientRestriction(errText) 服务端明确限制客户端的操作建议。空串表示继续正常错误处理。
 //                              chat / responses:推理模型拒收 temperature / top_p(去掉并记住端点 + 模型)、缓存提示字段被拒。
 //                              (url = 本次请求的端点:anthropic 把从 400 学到的 max_tokens 上限记在「端点 + 模型」名下)
 //
@@ -511,6 +512,12 @@ function responsesReasoningText(item) {
   return (item?.type === 'reasoning' && Array.isArray(item.content) ? item.content : [])
     .map(p => p?.type === 'reasoning_text' && typeof p.text === 'string' ? p.text : '').join('');
 }
+// Some gateways put partial work only on the failure frame. Keep the fact, never dispatch those calls.
+function responsesHasWork(item) {
+  if (/_call$/.test(item?.type || '')) return true;
+  if (item?.type === 'reasoning' && (item.signature || item.encrypted_content || Array.isArray(item.summary) && item.summary.some(part => part?.text))) return true;
+  return Array.isArray(item?.content) && item.content.some(part => part?.text || part?.refusal);
+}
 function decodeResponsesCompletion(j) {
   const out = Array.isArray(j && j.output) ? j.output : [];
   const refusal = responsesRefusalText(j);
@@ -534,7 +541,8 @@ function decodeResponsesCompletion(j) {
     text: responsesOutputText(j) + refusal, reasoning, toolCalls: toolCalls.filter(t => t.name),
     finishReason: status === 'incomplete' ? responsesIncompleteFinishReason(j.incomplete_details && j.incomplete_details.reason) : (status === 'failed' ? 'error' : refusal ? 'content_filter' : 'stop'),
     incomplete: providerWireIncomplete(j, String(status || '').toLowerCase() === 'incomplete'),
-    failureText, ...(sealed.length ? { providerBlocks: { protocol: 'responses', items: sealed } } : {}),
+    failureText, ...(failureText && out.some(responsesHasWork) ? { hadOutput: true } : {}),
+    ...(sealed.length ? { providerBlocks: { protocol: 'responses', items: sealed } } : {}),
   });
 }
 // ── OpenAI Responses API stream (DeepSeek /v1/responses) ────────────────────────────────────────
@@ -546,7 +554,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   let outText = '', reasoning = '', finishReason = null, providerResponseId = '', responsesFailedError = '', emitted = false, refused = false;
   const sealedItems = [];   // 带签名 / 密文的思考条目,原样带回
   // 服务端搜索后有正文(流式片段或最终输出里的后续消息)才算同轮作答。否则工具循环仍需回传搜索项。
-  let serverCallSeen = false, textAfterServerCall = false;
+  let serverCallSeen = false, textAfterServerCall = false, partialWork = false;
   // 用量只记最后一份、finish() 报一次(同 chat:中途事件自带的 usage 与终止事件的 usage 是同一次调用的累计值,
   // 逐个 markUsage 会重复计费);incomplete / failed 的回体也带 usage,照样要记(截断的那一发同样花了钱)。
   let lastUsage = null;
@@ -655,6 +663,11 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
       if (evt && evt.usage) lastUsage = joinUsage(lastUsage, evt.usage); // some events carry usage directly
       const t = evt && evt.type;
+      if (t === 'response.web_search_call.searching'
+          || (t === 'response.output_item.added' || t === 'response.output_item.done') && responsesHasWork(evt.item)
+          || (t === 'response.function_call_arguments.delta' || t === 'response.reasoning_summary_text.delta') && evt.delta
+          || t === 'response.function_call_arguments.done' && evt.arguments
+          || (t === 'response.output_text.done' || t === 'response.reasoning_text.done') && evt.text) partialWork = true;
       // 思考项的开合不算输出:它一到就算「已开始」的话,之后只有心跳的长思考会被空闲看门狗在 10 分钟时掐掉(见 07 heartbeatUntil)。
       if ((t === 'response.output_item.added' || t === 'response.output_item.done') && evt.item && evt.item.type !== 'reasoning'
           || (t === 'response.function_call_arguments.delta' || t === 'response.reasoning_summary_text.delta') && evt.delta
@@ -835,6 +848,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       }
       if (t === 'response.failed') {
         if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
+        if (Array.isArray(evt.response?.output) && evt.response.output.some(responsesHasWork)) partialWork = true;
         // Terminal failure — surface the error detail to the caller's existing httpError path(文本规则见 responsesFailedText)。
         responsesFailedError = responsesFailedText(evt.response, emitted);
         finishReason = 'error';
@@ -850,8 +864,12 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       const toolCalls = providerWireToolCallsFromSlots(slots.filter(s => !s.unfinished));
       // v1.7 (Responses): a `response.failed` terminal event is a protocol-level failure with no HTTP error
       // status — surface it through the caller's existing httpError path so attribution/retry behaves uniformly.
-      if (responsesFailedError) return { text: outText, reasoning, finishReason, toolCalls, httpError: responsesFailedError, providerResponseId };
-      return { text: outText, reasoning, finishReason, toolCalls, providerResponseId, ...(sealedItems.length ? { providerBlocks: { protocol: 'responses', items: sealedItems } } : {}), ...(textAfterServerCall && outText.trim() ? { serverSearchInline: true } : {}) };
+      // Completed read-only searches have their own retry policy. Hidden progress must not look like an empty failure.
+      const hidden = partialWork && !toolCalls.length && !outText && !reasoning;
+      const result = { text: outText, reasoning, finishReason, toolCalls, providerResponseId };
+      if (hidden && (responsesFailedError || !finishReason)) result.hadOutput = true;
+      if (responsesFailedError) return { ...result, httpError: responsesFailedError };
+      return { ...result, ...(sealedItems.length ? { providerBlocks: { protocol: 'responses', items: sealedItems } } : {}), ...(textAfterServerCall && outText.trim() ? { serverSearchInline: true } : {}) };
     },
   };
   return decoder;
@@ -1345,6 +1363,8 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   chat: Object.freeze({
     nativeMedia: chatNativeMedia,
     retryBeforeToolsOn400: openAiRetryBeforeToolsOn400,
+    clientRestriction: () => '',
+    handoffOnSwitch: () => false,
     preferVolatileTail: () => false,
     thinkingBoundToPrefix: () => false,
     thinkingOff: () => false,
@@ -1387,6 +1407,8 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   responses: Object.freeze({
     nativeMedia: responsesNativeMedia,
     retryBeforeToolsOn400: openAiRetryBeforeToolsOn400,
+    clientRestriction: () => '',
+    handoffOnSwitch: () => false,
     preferVolatileTail: () => false,
     thinkingBoundToPrefix: () => false,
     thinkingOff: () => false,
@@ -1435,13 +1457,16 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
       return plain;
     },
     id: 'anthropic', displayLabel: 'Anthropic Messages',
+    clientRestriction: anthropicClientRestriction,
     preferVolatileTail: model => anthropicModelTraits(model).claude,
     serverWebSearch: false, // 批 3 映射 web_search_20260209
     endpointBase: anthropicShownBase,
     completionUrl: anthropicMessagesUrl,
     modelsUrl: anthropicModelsUrl,
     requestHeaders: anthropicRequestHeaders,
-    encodeMessages: ({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, cacheEndpoint }) => encodeAnthropicMessages({
+    handoffOnSwitch: anthropicHandoffOnSwitch,
+    encodeMessages: ({ model, messages, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, cacheEndpoint, historyRoute }) => encodeAnthropicMessages({
+      historyRoute,
       model, stream, instructions, provider, hasTools, cacheUserPrefix, cachePrompt, omitCacheMarkers: cacheHintsRejected(cacheEndpoint, model),
       // 与 Responses 同一个配对自愈:tool_use 必须紧跟 tool_result,缺了补合成结果(只改副本)。
       messages: responsesHistoryWithCompleteToolPairs(messages).history,

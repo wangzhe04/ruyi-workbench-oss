@@ -57,8 +57,141 @@ test('it tells the motion as the engine has it', { skip }, () => {
   assert.deepEqual([motion.character.joints.length, motion.character.joints[42], motion.character.parents[0]], [77, 'RightHand', -1]);
   for (const key of ['slideMetres', 'beyondDegrees', 'beyondJoint', 'beyondFrame']) assert.ok(key in motion.before, key);
 });
+// The first installed clip can be a wave with an already fully raised arm. Keep precision targets
+// inside its actual two-bone reach, leaving room for the optional 6 cm hip adjustment.
+function reachableHand(part, frame, by) {
+  const d = drag(part, frame, by), at = places(motion.character), j = J[part];
+  const elbow = motion.character.parents[j], shoulder = at(frame, motion.character.parents[elbow]);
+  const length = apart(shoulder, at(frame, elbow)) + apart(at(frame, elbow), at(frame, j));
+  const distance = apart(shoulder, d.position), max = length - .09;
+  if (distance > max) d.position = d.position.map((x, i) => shoulder[i] + (x - shoulder[i]) * max / distance);
+  assert.ok(apart(d.position, at(frame, j)) > .01, 'the wrist must actually move');
+  return d;
+}
+const bezier = { in: [0, 0, 0, 1], out: [1, 0, 1, 0] };
+test('Bezier handles set the sampled time and weight in move, check and plan, including a clipped ramp', { skip }, async t => {
+  const frame = 6, hips = { ...drag('hips', frame, [0, -.08, 0], 12), bezier };
+  for (const bad of [null, {}, { ...bezier, in: [.8, 0, .2, 1] }, { ...bezier, out: [0, 0, 1, 2] },
+    { ...bezier, out: [0, 0, 1, true] }, { ...bezier, out: [0, 0, 1] }, { ...bezier, other: [] }]) {
+    assert.equal((await ask({ do: 'move', drags: [{ ...hips, bezier: bad }] })).code, 'list');
+  }
+  if (!motion.parts[0].bezier) {
+    assert.equal((await ask({ do: 'plan', drags: [hips] })).code, motion.frames > motion.longestHips ? 'long' : 'unsupported');
+    return t.diagnostic('the legacy solver cannot silently discard a custom curve');
+  }
+  const [quick, check, plan] = await Promise.all(['move', 'check', 'plan'].map(action => ask({ do: action, drags: [hips] })));
+  for (const result of [quick, check, plan]) assert.equal(result.ok, true, JSON.stringify(result.error));
+  const poses = plan.steps[0].keyframe.poses;
+  assert.equal(poses.length, frame + 12 + 1);
+  const old = places(motion.character);
+  for (let g = 0; g <= frame + 12; g++) {
+    // Incoming x=t^3, y=3t²-2t³. Outgoing x=1-(1-t)^3, y=(1-t)^3.
+    const u = Math.cbrt(1 + (g - frame) / 12);
+    const weight = g < frame ? u * u * (3 - 2 * u) : 1 - (g - frame) / 12;
+    assert.ok(Math.abs(poses[g].pelvis.by[1] + weight * .08) < 1e-6, 'tool frame ' + g);
+    for (const result of [quick, check]) assert.ok(Math.abs(places(result)(g, 0)[1] - old(g, 0)[1] + weight * .08) < 1e-6, 'preview frame ' + g);
+  }
+  const hand = { ...reachableHand('right-hand', frame, [0, .06, .04]), bezier };
+  const second = reachableHand('right-hand', frame + 5, [0, .04, .03]);
+  const both = await ask({ do: 'check', drags: [hand, second] });
+  for (const d of [hand, second]) assert.ok(apart(places(both)(d.frame, 42), d.position) < .0015, 'overlap at ' + d.frame);
+  const head = { part: 'head', angles: { yawDegrees: -24 }, frame, reach: 12, scope: 'until', bezier };
+  const held = await ask({ do: 'plan', drags: [head] });
+  const keys = held.steps[0].keyframe.poses;
+  assert.deepEqual(keys[0], { frame: 0, head: head.angles });
+  assert.ok(Math.abs(keys.find(p => p.frame === frame + 6).head.yawDegrees + 12) < 1e-6);
+});
+
+test('Bezier dense keys survive the engine pose limit and real file export', { skip: missing }, t => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ruyi-drag-bezier-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const code = `import hashlib, importlib.util, json, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("standin", sys.argv[2])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+import plugin
+if tuple(map(int, plugin.VERSION.split(".")[:2])) < (2, 4):
+    sys.exit(0)
+plugin.HOME = Path(sys.argv[3])
+source = plugin.HOME / "jobs" / "original" / "motion.npz"
+source.parent.mkdir(parents=True)
+n, frame = 248, 124
+args = dict(frames=n, poses=[dict(frame=i, pose=dict(preset="stand")) for i in (0, n-1)])
+walked, _, sourced = m.motion_keys.walked(args, None, n)
+r, p, *_ = m.keys_solver.solve(walked, None, n, sourced)
+p[:, 2] += m.np.linspace(0., .2, n)
+data = m.compose.derive(r, p, m.compose.skeleton(77), 0., m.torch.float32)
+m.np.savez(source, **{k: v.numpy() for k, v in data.items()})
+clip = m.Clip("jobs/original/motion.npz", hashlib.sha256(source.read_bytes()).hexdigest())
+def row(part, **fields):
+    return dict(part=part, frame=frame, reach=120, bezier=json.loads(sys.argv[4]), **fields)
+def at(part, by):
+    return (clip.base["posed_joints"][frame, clip.indices[part]]+by).tolist()
+rows = [row("body", position=at("body", [.1, 0, 0])),
+        row("head", angles=dict(yawDegrees=-20)),
+        row("right-hand", position=at("right-hand", [.1, .04, .04]))]
+plan = clip.plan(rows)
+assert len(plan["steps"]) == 6
+for i, step in enumerate(plan["steps"]):
+    job = plugin.HOME / "jobs" / f"{i:032x}"
+    job.mkdir()
+    arg = step["keyframe"]
+    assert len(arg["poses"]) <= m.motion_keys.MAX_POSES
+    arg["base"]["source"] = source.relative_to(plugin.HOME).as_posix()
+    m.motion_keys.keyframe(job, m.motion_keys.prepared(arg), lambda *a: None)
+    source = job / "motion.npz"
+written = m.arrays(source.read_bytes())
+quick, checked = clip.move(rows), clip.check(rows)
+for result in (quick, checked):
+    a, b = result["first"], result["end"]
+    picture = clip.picture(a, b, written["posed_joints"][a:b])
+    for key in ("origins", "positions"):
+        assert result[key] == picture[key], key
+assert checked["contacts"] == clip.contacts(written)
+for i in (159, 160, 161, 162, 163, 164, 165):
+    expected = .1*(1.-(i-frame)/120.)
+    assert abs(written["root_positions"][i, 0]-p[i, 0]-expected) < 1e-6
+elbow = row("left-elbow", angles=dict(swivelDegrees=20))
+elbow["reach"] = 12
+swivel = clip.plan([elbow])["steps"][0]["keyframe"]
+assert swivel["base"]["blendFrames"] == 1 and len(swivel["poses"]) == 23
+clip.n = 1500
+for action in (clip.move, clip.check, clip.plan):
+    # The dense hand ramps are disjoint. They need multiple passes on top of a full swivel.
+    full = dict(elbow, scope="whole")
+    many = [dict(rows[-1], frame=i, part=part) for part in m.LIMBS for i in range(120, 1500, 300)]
+    try:
+        action([full, *many])
+    except m.Refused as error:
+        assert str(error) == "swivel_budget"
+    else:
+        raise AssertionError("swivel budget lost when local targets become keyframes")
+clip.n = m.POSED+1
+assert all(not item["bezier"] for item in clip.parts())
+try:
+    clip.plan([rows[-1]])
+except m.Refused as error:
+    assert str(error) == "long"
+else:
+    raise AssertionError("long motion silently dropped a custom curve")
+clip.n = n
+clip.modern = False
+assert all(not item["bezier"] for item in clip.parts())
+for action in (clip.plan, clip.move, clip.check):
+    try:
+        action([rows[-1]])
+    except m.Refused as error:
+        assert str(error) == "unsupported"
+    else:
+        raise AssertionError("legacy solver lost custom handles")`;
+  const result = cp.spawnSync(process.env.RUYI_TEST_MOTION_PYTHON || path.join(engine, 'runtime/python.exe'),
+    ['-I', '-B', '-X', 'utf8', '-c', code, engine, HELPER, dir, JSON.stringify(bezier)], { encoding: 'utf8', windowsHide: true });
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+});
+
 test('a hand gets where it is put, and nothing else moves', { skip }, async () => {
-  const f = motion.frames >> 1, d = drag('right-hand', f, [0, .1, .08]), whole = await ask({ do: 'check', drags: [d] }), now = places(whole), old = places(motion.character);
+  const f = motion.frames >> 1, d = reachableHand('right-hand', f, [0, .1, .08]), whole = await ask({ do: 'check', drags: [d] }), now = places(whole), old = places(motion.character);
   assert.ok(apart(now(f, 42), d.position) < .0015);
   for (let g = 0; g < motion.frames; g++) for (const j of [0, 6, 14, 69, 74]) assert.ok(apart(now(g, j), old(g, j)) < 1e-6, `joint ${j} in frame ${g}`);
   for (const g of [0, f - 12, f + 12, motion.frames - 1]) assert.ok(apart(now(g, 42), old(g, 42)) < 1e-6, 'outside its reach: frame ' + g);
@@ -68,7 +201,7 @@ test('a hand gets where it is put, and nothing else moves', { skip }, async () =
 });
 test('both wrist handles land within 1.5 mm in preview, check and the actual plan, including after a hip key', { skip }, async () => {
   const f = motion.frames >> 1, plans = [];
-  for (const drags of [[drag('right-hand', f, [0, .1, .08])], [drag('hips', f, [0, -.06, 0]), drag('left-hand', f + 4, [0, .1, 0])]]) {
+  for (const drags of [[reachableHand('right-hand', f, [0, .1, .08])], [drag('hips', f, [0, -.06, 0]), reachableHand('left-hand', f + 4, [0, .1, 0])]]) {
     const hand = drags.at(-1);
     for (const action of ['move', 'check']) {
       const row = await ask({ do: action, drags });
@@ -148,8 +281,13 @@ test('several drags are computed from the motion itself, the later one of a part
 test('what cannot be reached is said, and a joint that is turned too far', { skip }, async () => {
   const f = motion.frames >> 1, far = await ask({ do: 'move', drags: [drag('right-hand', f, [0, 0, 1.5])] });
   assert.equal(far.short.length, 1); assert.equal(far.short[0].part, 'right-hand'); assert.ok(far.short[0].metres > .3);
-  const deep = await ask({ do: 'check', drags: [drag('hips', f, [0, -.45, 0])] });
-  assert.ok(deep.after.beyondDegrees > deep.before.beyondDegrees + 5 && /ankle|knee|hip/.test(deep.after.beyondJoint), JSON.stringify(deep.after));
+  const goal = drag('right-hand', f, [0, 0, 1.5]).position;
+  assert.ok(Math.abs(far.short[0].metres - apart(places(far)(f, J['right-hand']), goal)) < .0015, 'reported miss matches the wrist shown');
+  const down = drag('hips', f, [0, -.45, 0]), deep = await ask({ do: 'check', drags: [down] });
+  // A pre-existing shoulder error can be the worst in the clip. Compare each leg joint at the very same frame.
+  const worse = deep.turned.find(r => /-(ankle|knee|hip)$/.test(r.joint) && Math.abs(r.frame - f) <= down.reach && r.after > r.before + 5);
+  assert.ok(worse, JSON.stringify(deep.turned));
+  assert.ok(deep.after.beyondDegrees >= worse.after, JSON.stringify(deep.after));
   const high = await ask({ do: 'move', drags: [drag('hips', f, [0, .35, 0])] });
   assert.ok(high.moved.length && high.moved.every(m => /foot/.test(m.part) && m.metres > .05), 'feet that hang in the air are said to have left their place');
 });

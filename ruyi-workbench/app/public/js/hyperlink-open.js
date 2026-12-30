@@ -51,8 +51,80 @@ export function workbenchThread() {
     }};
 }
 
+// Keep the existing project, playback clock and unsaved controls mounted across window changes.
+function windowControls(frame) {
+  const {backdrop}=frame, box=backdrop.querySelector('.modal'), head=box.querySelector('.modal-head');
+  const controls=el('div','hl-window-tools'), divider=el('div','hl-window-divider');
+  let mode='normal', previous=mode, explicit=false, owner=null, width=62;
+  const floating=()=>mode==='dock' || mode==='min';
+  const buttons=['dock','min','max'].map(name=>{
+    const b=el('button','hl-window-button');
+    b.type='button'; b.dataset.windowAction=name;
+    b.onclick=()=>set(mode==='min' && name==='min'?previous:mode===name?'normal':name);
+    controls.append(b);
+    return b;
+  });
+  head.append(controls);
+  divider.tabIndex=0;
+  divider.setAttribute('role','separator');
+  divider.setAttribute('aria-orientation','vertical');
+  divider.setAttribute('aria-valuemin','40'); divider.setAttribute('aria-valuemax','76');
+  box.append(divider);
+  const size=n=>{
+    width=Math.min(76,Math.max(40,Math.round(n)));
+    divider.setAttribute('aria-valuenow',String(width));
+    if (mode==='dock') document.body.style.setProperty('--hl-dock-width',width+'vw');
+  };
+  divider.addEventListener('keydown',e=>{
+    if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
+    e.preventDefault(); e.stopPropagation();
+    size(e.key==='Home'?40:e.key==='End'?76:width+(e.key==='ArrowLeft'?2:-2));
+  });
+  divider.addEventListener('pointerdown',e=>{
+    if (e.button || owner!==null) return;
+    e.preventDefault(); divider.setPointerCapture(e.pointerId); owner=e.pointerId;
+  });
+  divider.addEventListener('pointermove',e=>{ if (e.pointerId===owner) size(100*(1-e.clientX/window.innerWidth)); });
+  for (const type of ['lostpointercapture','pointerup','pointercancel']) divider.addEventListener(type,e=>{ if (e.pointerId===owner) owner=null; });
+  function label() {
+    divider.setAttribute('aria-label',t('hl.window.width'));
+    for (const b of buttons) {
+      const name=b.dataset.windowAction, action=name===mode?'restore':name;
+      b.textContent=t('hl.window.'+action); b.title=b.textContent;
+      b.dataset.icon=action;
+      b.setAttribute('aria-label',b.textContent);
+    }
+  }
+  // A media request may finish after the window was tucked away.
+  box.addEventListener('play',e=>{
+    if (mode==='min' && e.target.matches('audio,video')) e.target.pause();
+  },true);
+  function set(next,manual=true) {
+    if (frame.closed) return;
+    if (manual) explicit=true;
+    if (next==='min') {
+      previous=mode;
+      for (const player of box.querySelectorAll('.ms,.hl-player')) player.dispatchEvent(new Event('hl:pause'));
+      for (const media of box.querySelectorAll('audio,video')) if (!media.paused) media.pause();
+    }
+    mode=next; backdrop.dataset.window=mode;
+    backdrop.classList.toggle('modal-backdrop',!floating());
+    box.setAttribute('aria-modal',String(!floating()));
+    if (mode==='dock') size(width); else document.body.style.removeProperty?.('--hl-dock-width');
+    label();
+    if (manual) buttons.find(b=>b.dataset.windowAction===(mode==='normal'?'max':mode))?.focus({preventScroll:true});
+  }
+  head.addEventListener('dblclick',e=>{ if (!e.target.closest('button')) set(mode==='min'?previous:mode==='max'?'normal':'max'); });
+  backdrop.addEventListener('hl:edit',()=>{ if (!explicit && mode==='normal') set('max',false); });
+  frame.restore=()=>{ if (mode==='min') set(previous); else if (mode==='dock') set('max'); else return false; return true; };
+  frame.onClose(()=>document.body.style.removeProperty?.('--hl-dock-width'));
+  label();
+  return label;
+}
+
 // `run` opens the results of one job. `history` opens its record instead. Without a thread it is the one open in the workbench.
 export function openHyperLinkProject({run,history=false,thread=workbenchThread(),piece}={}) {
+  if (active && !run && !history && !piece && active.sessionId===thread?.id && active.restore()) return active;
   active?.close();
   const sessionId=thread?.id;
   if (!sessionId) { toast(t('hl.needSession'),'warn'); return null; }
@@ -68,11 +140,12 @@ export function openHyperLinkProject({run,history=false,thread=workbenchThread()
   const frame={unsaved:false,sessionId,thread,body,foot,backdrop:modal.backdrop,get closed() { return done; },onClose:fn=>{ if (done) fn(); else closers.push(fn); },
     close() { end(); modal.close(); }};
   active=frame;
+  const renameControls=windowControls(frame);
   const page=document.documentElement, view=page.dataset.shellMode, watch=new MutationObserver(()=>{ if (page.dataset.shellMode!==view) frame.close(); });
   watch.observe(page,{attributes:true,attributeFilter:['data-shell-mode']});
   frame.onClose(()=>watch.disconnect());
   // The language can still be on its way when somebody is quick.
-  const rename=()=>{ const box=modal.backdrop.querySelector('.modal'); box.setAttribute('aria-label',t('hl.title')); box.querySelector('h3').textContent=t('hl.title'); };
+  const rename=()=>{ const box=modal.backdrop.querySelector('.modal'); box.setAttribute('aria-label',t('hl.title')); box.querySelector('h3').textContent=t('hl.title'); renameControls(); };
   window.addEventListener('i18n:change',rename);
   frame.onClose(()=>window.removeEventListener('i18n:change',rename));
   const load=async()=>{

@@ -87,6 +87,7 @@ export function normalizeProviderDraftEndpoint(draft) {
 const PROVIDER_TEST_ERROR_KEYS = Object.freeze({
   'provider.test_unauthorized': 'unauthorized', 'provider.test_not_found': 'notFound', 'provider.test_model_rejected': 'modelRejected',
   'provider.test_unreachable': 'unreachable', 'provider.test_needs_model': 'needsModel', 'provider.test_failed': 'failed',
+  'provider.test_organization_blocked': 'organizationBlocked', 'provider.test_client_only': 'clientOnly',
   'provider.test_wrong_protocol': 'wrongProtocol', 'provider.test_no_credit': 'noCredit',
   'provider.test_key_place': 'keyPlace', 'provider.test_no_place': 'noPlace', 'provider.test_redirected': 'redirected', 'provider.test_certificate': 'certificate', 'provider.test_certificate_unknown': 'certificateUnknown',
   'provider.test_unreachable_proxy': 'unreachableProxy', 'provider.test_proxy_failed': 'proxyFailed', 'provider.test_proxy_refused': 'proxyRefused', 'provider.test_proxy_password': 'proxyPassword',
@@ -258,6 +259,25 @@ function restoreInstantSelect(patch) {
   }
 }
 
+// 用一份新的模型清单换掉旧的时候，按 id 把旧条目上的能力标记（caps）带过去。新清单自己带了 caps 的以新的为准。
+function keepModelCaps(next, previous) {
+  const caps = new Map();
+  for (const m of (Array.isArray(previous) ? previous : [])) {
+    if (m && typeof m === 'object' && Array.isArray(m.caps) && m.caps.length) caps.set(String(m.id || ''), m.caps);
+  }
+  if (!caps.size) return next;
+  const out = (Array.isArray(next) ? next : []).map(m => (m && typeof m === 'object' && !Array.isArray(m.caps) && caps.has(String(m.id || '')) ? { ...m, caps: caps.get(String(m.id || '')).slice() } : m));
+  // 2026-09-21（用户真机）：刷新回来的是服务商的「名字清单」，用户亲手标成可语音识别的模型未必在里面（手填的
+  // qwen3-asr-flash、百炼清单里没有的名字）。修前一折回它就从内存里没了 → 选择器回落「无候选」→ 再添加、再折回，
+  // 永远配不上。带标记的条目是用户标的、不是发现来的，不在新清单里就补回末尾（盘上那份本来就还有它）。
+  // 手动清单那条路（用户逐行删）在调用处自己按打出来的行再筛一遍，删除语义不受这里影响。
+  const have = new Set(out.map(m => String((m && typeof m === 'object' ? m.id : m) || '')));
+  for (const m of (Array.isArray(previous) ? previous : [])) {
+    if (m && typeof m === 'object' && Array.isArray(m.caps) && m.caps.length && !have.has(String(m.id || ''))) out.push(m);
+  }
+  return out;
+}
+
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -347,6 +367,11 @@ async function readStatus(settingsOnly = false) {
   }
   if (writeRaced) fresh.config = state.config;
   state.status = fresh; state.config = fresh.config;
+  if (fresh.previewChannel === '4.0') {
+    document.documentElement.dataset.previewChannel = '4.0';
+    const title = document.querySelector('title[data-i18n]');
+    if (title) { title.dataset.i18n = 'app.title.preview40'; title.textContent = t('app.title.preview40'); }
+  }
   renderPrivacyIndicators();
   for (const provider of state.config.providers || []) provider.models = providerModels(provider);
   applyTheme(state.config.theme || 'dark');
@@ -532,7 +557,11 @@ function fillMainEngineSelects() {
     });
   };
   fillModels();
-  if (hint) hint.textContent = t(c.newThreadEngine === 'global' ? 'settings.mainEngine.hintGlobal' : 'settings.mainEngine.hintLast');
+  if (hint) {
+    const globalDefault = c.newThreadEngine === 'global';
+    hint.hidden = globalDefault && claudeCodeHidden();
+    hint.textContent = hint.hidden ? '' : t(globalDefault ? 'settings.mainEngine.hintGlobal' : 'settings.mainEngine.hintLast');
+  }
   provSel.onchange = () => { fillModels(); void setGlobalEngineDefault(provSel.value, modelSel.value); };
   modelSel.onchange = () => { void setGlobalEngineDefault(provSel.value, modelSel.value); };
 }
@@ -788,24 +817,6 @@ function openPermPopover() {
   if (!chip) return false;
   chip.click();
   return true;
-}
-// 用一份新的模型清单换掉旧的时候，按 id 把旧条目上的能力标记（caps）带过去。新清单自己带了 caps 的以新的为准。
-function keepModelCaps(next, previous) {
-  const caps = new Map();
-  for (const m of (Array.isArray(previous) ? previous : [])) {
-    if (m && typeof m === 'object' && Array.isArray(m.caps) && m.caps.length) caps.set(String(m.id || ''), m.caps);
-  }
-  if (!caps.size) return next;
-  const out = (Array.isArray(next) ? next : []).map(m => (m && typeof m === 'object' && !Array.isArray(m.caps) && caps.has(String(m.id || '')) ? { ...m, caps: caps.get(String(m.id || '')).slice() } : m));
-  // 2026-09-21（用户真机）：刷新回来的是服务商的「名字清单」，用户亲手标成可语音识别的模型未必在里面（手填的
-  // qwen3-asr-flash、百炼清单里没有的名字）。修前一折回它就从内存里没了 → 选择器回落「无候选」→ 再添加、再折回，
-  // 永远配不上。带标记的条目是用户标的、不是发现来的，不在新清单里就补回末尾（盘上那份本来就还有它）。
-  // 手动清单那条路（用户逐行删）在调用处自己按打出来的行再筛一遍，删除语义不受这里影响。
-  const have = new Set(out.map(m => String((m && typeof m === 'object' ? m.id : m) || '')));
-  for (const m of (Array.isArray(previous) ? previous : [])) {
-    if (m && typeof m === 'object' && Array.isArray(m.caps) && m.caps.length && !have.has(String(m.id || ''))) out.push(m);
-  }
-  return out;
 }
 // drawn：这次改动是照着哪一份画出来的清单做的；不给就是 state.config。
 async function saveConfigPartial(patch, drawn = {}) {
@@ -1714,14 +1725,15 @@ function renderAsrSettings() {
     models: () => asrCapableOptions().map(o => ({ id: o.providerId + ASR_VALUE_SEP + o.modelId, label: o.providerLabel + ' / ' + o.modelLabel })),
     value: curValue, emptyLabel: () => t('settings.asr.disabled'), labelOnly: true,   // 值是「服务商␟模型」拼的，不能再拼进可见文字（修前显示成「… · openai-compatible□fun-asr…」）
   });
-  const hint = el('p', 'field-help muted', select.value ? t('settings.asr.hintSet') : t('settings.asr.hintUnset'));
+  const hint = el('p', 'field-help muted', t('settings.asr.hintSet'));
+  hint.hidden = !select.value;
   select.onchange = async () => {
     const [asrProviderId = '', asrModel = ''] = select.value.split(ASR_VALUE_SEP);
     select.disabled = true;
     const saved = await saveConfigPartial({ asrProviderId, asrModel });
     select.disabled = false;
     if (saved) {
-      hint.textContent = select.value ? t('settings.asr.hintSet') : t('settings.asr.hintUnset');
+      hint.hidden = !select.value;
       toast(t(asrProviderId ? 'settings.asr.toastSet' : 'settings.asr.toastReset'), 'ok');
     }
   };

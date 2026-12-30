@@ -1,6 +1,7 @@
 'use strict';
 import { stewardExemptCategoryLabel } from './permission-summary.js';
-import { bindModelSelect, fillProviderSelect } from './model-catalog.js';
+import { bindModelSelect, fillProviderSelect, providerModels } from './model-catalog.js';
+import { unroutedRoute } from './model-choice.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { appendSettingsReceipt } from './steward-settings-receipt.js';
 
@@ -38,7 +39,7 @@ import { stewardReason } from './steward-conversation.js';   // 原因先按码�
 // permissionIconName 是【纯派生】（档位名 → 盾内字形名），不是第二份四档表 —— 四档的唯一判据
 // 仍然是 steward-chips.js 的 STEWARD_PERMISSION_MODES，本文件一个档位名字面量都没有。
 import { icon, permissionIconName } from './icons.js';
-import { chatProviders } from './util.js';
+import { stewardChatProviders, stewardNonChatKind, stewardModelTarget } from './util.js';
 import { CONFIG_CHANGED_EVENT } from './util.js';
 import { isNextLook } from './look.js';
 import { apiErrorSentence } from './api-error-i18n.js';
@@ -241,6 +242,329 @@ function memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMem
   return item;
 }
 
+
+function basisText(row, t) {
+  const basis = (row && row.basis) || {};
+  const parts = [];
+  if (basis.inboxSeq) parts.push(t('settings.steward.decisions.basisInbox', { seq: String(basis.inboxSeq) }));
+  if (basis.auto === true) parts.push(t('settings.steward.decisions.basisAuto'));
+  if (basis.origin && basis.origin !== 'day-cost') parts.push(String(basis.origin));
+  if (basis.reason) parts.push(costStopWords(row, t) || String(basis.reason));
+  if (basis.interventionId) parts.push(String(basis.interventionId));
+  if (Array.isArray(basis.memoryIds) && basis.memoryIds.length) {
+    parts.push(t('settings.steward.decisions.basisMemory', { count: basis.memoryIds.length }));
+  }
+  // 127 波 2-quater B2：代批的类别与管家写的理由。整格经 el() 的 textContent 上屏（本文件零 innerHTML），
+  // 理由是模型写的字、服务端已中和截 200，这里仍只当纯文本。
+  const delegation = (basis.delegation && typeof basis.delegation === 'object') ? basis.delegation : null;
+  if (delegation) {
+    const categories = (Array.isArray(delegation.categories) ? delegation.categories : [])
+      .map(key => stewardExemptCategoryLabel(key, t))
+      .filter(Boolean);
+    parts.push(t('settings.steward.decisions.basisDelegation', { categories: categories.join(t('common.listSeparator')), note: String(delegation.riskNote || '') }));
+  }
+  return parts.join(' · ');
+}
+
+// 「撤销」只在 undoRef 带得动锚点时才给（§3.5：写工具返回 undoRef；没有锚点的一律给「详情」）。
+function undoTarget(row) {
+  const undoRef = (row && row.undoRef) || null;
+  if (!undoRef || typeof undoRef !== 'object' || undoRef.kind === 'none'
+      || !undoRef.execution || !validExecutionSnapshot(undoRef.execution)) return null;
+  const seq = Number(undoRef.rewindTargetTurnSeq);
+  const sessionId = String(undoRef.sessionId || '');
+  return Number.isFinite(seq) && seq > 0 && sessionId ? { sessionId, seq, execution: { ...undoRef.execution } } : null;
+}
+
+// 流水记的是 UTC；这里看的人、选日子的人用的是这台电脑的时间。
+function localStamp(at) {
+  const when = new Date(String(at || ''));
+  if (Number.isNaN(when.getTime())) return String(at || '');
+  return new Date(when.getTime() - when.getTimezoneOffset() * 60000).toISOString().replace('T', ' ').slice(0, 19);
+}
+
+// 02 先给新线程选路由，13q 保留可用的对话路由，其余情况才进入 06i 的管家回退顺序。
+function stewardThreadDefault(cfg, t) {
+  const providers = stewardChatProviders(cfg).filter(p => p.id && p.enabled !== false
+    && p.id !== 'claude-cli' && !p.id.startsWith('toolbox-'));
+  const resolve = route => {
+    const provider = route && providers.find(p => p.id === route.providerId);
+    if (!provider) return null;
+    const { model, nonChat } = stewardModelTarget(provider, route.model);
+    return nonChat ? null : { provider, model };
+  };
+  const inherited = unroutedRoute(cfg);
+  const global = resolve({ providerId: cfg.activeProvider });
+  const current = inherited === undefined ? global : resolve(inherited);
+  const last = cfg.lastUsedEngineRoute;
+  const selected = current || resolve({ providerId: cfg.stewardProviderId, model: cfg.stewardModel })
+    || global || (last?.engine === 'openai' && resolve(last));
+  // 上次用的是 CLI 时，只有服务端知道它还在不在。若两种结果不同，不预告具体服务。
+  if (inherited?.engine === 'agent' && global && (selected.provider !== global.provider || selected.model !== global.model)) {
+    return t('settings.steward.threadModels.auto');
+  }
+  if (!selected && inherited === null) return t('settings.steward.fallback.noPrimary');
+  const target = selected || resolve({ providerId: providers.find(p => !stewardModelTarget(p).nonChat)?.id });
+  if (!target) return t('settings.steward.fallback.unavailable');
+  const { provider, model } = target;
+  return [provider.label || provider.id, model].filter(Boolean).join(' · ');
+}
+
+function nonChatReason(t, kind, model) {
+  return t(kind === 'speech' ? 'settings.steward.fallback.speechModel' : 'settings.steward.fallback.embeddingModel', { model });
+}
+
+// 目录刷新会重建选项，并补回用户保存的自定义值。若补回的是非对话模型，保留可见的错误提示但禁止再选。
+function bindStewardChatModel(select, { provider, value, emptyLabel, t }) {
+  if (!select) return;
+  const markInvalid = () => {
+    const source = provider();
+    const selected = stewardModelTarget(source, select.value);
+    select.setAttribute('aria-invalid', String(Boolean(selected.nonChat)));
+    // 列表里的常规选项已过滤，只需检查默认项和可能补回的保存项。
+    for (const option of new Set([select.options[0], ...select.selectedOptions])) {
+      if (!option) continue;
+      const target = stewardModelTarget(source, option.value);
+      if (!target.nonChat) continue;
+      option.disabled = true;
+      option.textContent = nonChatReason(t, target.nonChat, target.model);
+    }
+  };
+  bindModelSelect(select, {
+    models: () => providerModels(provider()).filter(model => !stewardNonChatKind(model)),
+    value, emptyLabel, onRefresh: markInvalid,
+  });
+  markInvalid();
+}
+
+// 只根据已保存的配置显示下一轮顺序，不探测服务。空模型随端点默认值变化，去重时必须先解析。
+function stewardFallbackPlan(cfg, t) {
+  const all = Array.isArray(cfg.providers) ? cfg.providers.filter(Boolean) : [];
+  const candidates = stewardChatProviders(cfg).filter(p => p.id && p.type === 'openai-compat'
+    && p.id !== 'claude-cli' && !p.id.startsWith('toolbox-') && p.enabled !== false && p.baseUrl);
+  function label(provider) {
+    const name = provider.label || provider.id;
+    return name !== provider.id && all.some(p => p !== provider && (p.label || p.id) === name)
+      ? name + ' · ' + provider.id : name;
+  }
+  const providers = candidates.map(p => ({ id: p.id, label: label(p) }));
+  const resolve = entry => {
+    const provider = all.find(p => p.id === entry.providerId);
+    const { model, nonChat } = stewardModelTarget(provider, entry.model);
+    const name = [provider ? label(provider) : entry.providerId, model].filter(Boolean).join(' · ');
+    const reason = !provider ? t('settings.steward.fallback.missing')
+      : provider.enabled === false ? t('settings.steward.fallback.disabled')
+      : nonChat ? nonChatReason(t, nonChat, model)
+      : !candidates.includes(provider) ? t('settings.steward.fallback.unsupported')
+      : !model ? t('settings.steward.fallback.noModel') : '';
+    return { name, model, reason, key: JSON.stringify([entry.providerId, model]) };
+  };
+  // 管家跟随全局对话端点，不继承最近打开的线程或它的模型。
+  const primaryId = cfg.stewardProviderId || cfg.activeProvider;
+  const primary = primaryId && primaryId !== 'claude-cli'
+    ? resolve({ providerId: primaryId, model: cfg.stewardModel }) : null;
+  const seen = new Set();
+  const describe = entry => {
+    const slot = resolve(entry);
+    if (!slot.reason && primary?.key === slot.key) slot.reason = t('settings.steward.fallback.samePrimary');
+    if (!slot.reason && seen.has(slot.key)) slot.reason = t('settings.steward.fallback.duplicate');
+    return slot;
+  };
+  const rows = (Array.isArray(cfg.stewardFallbacksV1) ? cfg.stewardFallbacksV1 : [])
+    .filter(row => row?.providerId).slice(0, 8).map(row => ({ providerId: row.providerId, model: row.model || '' }));
+  const slots = rows.map(entry => {
+    const slot = describe(entry);
+    if (!slot.reason) seen.add(slot.key);
+    return slot;
+  });
+  return { providers, candidates, primary, rows, slots, describe };
+}
+
+function createStewardModelControls({ config, t, saveConfig }) {
+  // 117l-A3：三个 select 共用一份「providers + 『跟随主端点』」填充逻辑——管家自己的服务商、
+  // 新开线程「强模型」的服务商、「快速模型」的服务商。savedId 由调用方各自传各自的落盘值；
+  // 不在列表里也不是空串时补一条「保存的值」占位（与原来 renderProviderSelect 的既有语义一致）。
+  // W6：三枚 select 随「模型分配」页搬家（id 与接线不变）；选项本身交给 model-catalog.js 的 fillProviderSelect ——
+  // 全设置页「服务商 ＋ 跟随」这件事只有那一个构建器（修前这里、基础页主端点、子代理、句尾改错各写一份）。
+  function fillProviderOptions(select, savedId) {
+    const providers = stewardChatProviders(config());
+    fillProviderSelect(select, {
+      providers,
+      value: String(savedId || ''),
+      follow: t(select?.id === 'cfgStewardProviderId' ? 'settings.steward.providerFollow' : 'settings.steward.threadModels.auto'),
+      savedLabel: value => t('settings.steward.providerSaved', { value }),
+    });
+  }
+
+  function modelSource(providerId) {
+    const c = config(), id = byId(providerId)?.value || c.activeProvider;
+    return c.providers?.find(p => p?.id === id);
+  }
+
+  function fillStewardModel(modelId, providerId, value) {
+    const select = byId(modelId);
+    if (!select) return;
+    const automatic = modelId !== 'cfgStewardModel' && !byId(providerId)?.value;
+    select.disabled = automatic;
+    if (automatic) {
+      select.removeAttribute('aria-invalid');
+      bindModelSelect(select, { models: () => [], value: '', emptyLabel: () => stewardThreadDefault(config(), t) });
+      return;
+    }
+    bindStewardChatModel(select, {
+      provider: () => modelSource(providerId), t, value: value || '',
+      emptyLabel: () => t(byId(providerId)?.value ? 'settings.models.providerDefault' : 'settings.models.followModel'),
+    });
+  }
+
+  // 默认是非对话模型时先等用户选定对话模型，再一起保存。
+  function saveStewardModel(modelId, sourceId, tier, changeProvider) {
+    const select = byId(modelId), providerId = byId(sourceId)?.value || '';
+    if (changeProvider) fillStewardModel(modelId, sourceId, '');
+    if (!changeProvider && tier && !providerId) return;
+    const model = changeProvider ? '' : String(select.value || '').trim();
+    const source = modelSource(sourceId);
+    if ((!tier || providerId) && source && (!stewardChatProviders(config()).includes(source) || stewardModelTarget(source, model).nonChat)) {
+      if (!changeProvider) fillStewardModel(modelId, sourceId, model);
+      select?.focus();
+      return;
+    }
+    if (select) select.setAttribute('aria-invalid', 'false');
+    if (!tier) return saveConfig({ stewardProviderId: providerId, stewardModel: model });
+    const current = (config().stewardThreadModels && typeof config().stewardThreadModels === 'object') ? config().stewardThreadModels : {};
+    const currentTier = (current[tier] && typeof current[tier] === 'object') ? current[tier] : {};
+    return saveConfig({ stewardThreadModels: { ...current, [tier]: { ...currentTier, providerId, model } } });
+  }
+
+  function renderProviderSelect() {
+    const threadModels = (config().stewardThreadModels && typeof config().stewardThreadModels === 'object') ? config().stewardThreadModels : {};
+    const strong = (threadModels.strong && typeof threadModels.strong === 'object') ? threadModels.strong : {};
+    const fast = (threadModels.fast && typeof threadModels.fast === 'object') ? threadModels.fast : {};
+    fillProviderOptions(byId('cfgStewardProviderId'), config().stewardProviderId);
+    fillProviderOptions(byId('cfgStewardStrongProviderId'), strong.providerId);
+    fillProviderOptions(byId('cfgStewardFastProviderId'), fast.providerId);
+  }
+
+  // 保存、外部配置刷新、切换语言都会重画。只在焦点仍落在此处时跟随移动的条目。
+  let fallbackSaving = false, displayedRows = [];
+  function renderStewardFallbacks(resetModel = false) {
+    const host = byId('cfgStewardFallbackList'), source = byId('cfgStewardFallbackProvider'), model = byId('cfgStewardFallbackModel');
+    const add = byId('cfgStewardFallbackAdd'), status = byId('cfgStewardFallbackStatus');
+    if (!host || !source || !model || !add || !status) return;
+    const plan = stewardFallbackPlan(config(), t);
+    const { providers, primary, rows, slots } = plan;
+    const summary = byId('cfgStewardFallbackPrimary');
+    const info = !primary ? t('settings.steward.fallback.noPrimary')
+      : t('settings.steward.fallback.primary', { name: primary.name }) + (primary.reason ? ' · ' + primary.reason : '');
+    if (summary.textContent !== info) summary.textContent = info;
+    summary.dataset.state = primary && !primary.reason ? 'ready' : 'warning';
+    byId('cfgStewardFallbackCount').textContent = t('settings.steward.fallback.count', { count: rows.length });
+    byId('cfgStewardFallbackKeys').hidden = rows.length < 2;
+
+    const atLimit = rows.length >= 8;
+    const provider = plan.candidates.find(p => p.id === source.value);
+    fillProviderSelect(source, { providers, value: provider?.id || '', follow: t('settings.steward.fallback.choose') });
+    const chosen = () => stewardChatProviders(config()).find(p => p.id === source.value);
+    bindStewardChatModel(model, {
+      provider: chosen, t,
+      value: provider && !resetModel ? model.value : '',
+      emptyLabel: () => {
+        const current = stewardModelTarget(chosen()).model;
+        return current ? t('settings.steward.fallback.default', { model: current }) : t('settings.models.providerDefault');
+      },
+    });
+    const wanted = { providerId: source.value, model: model.value };
+    const issue = provider ? plan.describe(wanted).reason : '';
+    source.disabled = fallbackSaving || atLimit || !providers.length;
+    model.disabled = source.disabled || !provider;
+    add.disabled = model.disabled || !!issue;
+    status.textContent = atLimit ? t('settings.steward.fallback.limit') : issue
+      || (!providers.length ? t('settings.steward.fallback.unavailable') : !rows.length && !provider ? t('settings.steward.fallback.empty') : '');
+    const focused = doc().activeElement;
+    const held = host.contains(focused) ? focused.dataset : null;
+    const heldEntry = held && displayedRows[held.index];
+    displayedRows = rows;
+    host.setAttribute('aria-busy', String(fallbackSaving));
+    clear(host);
+    function focusRow(index, action) {
+      const line = host.children[index];
+      const target = line?.querySelector('[data-move="' + action + '"]');
+      if (target && !target.disabled) target.focus();
+      else if (line) Array.from(line.querySelectorAll('button')).find(node => !node.disabled)?.focus();
+      else if (!source.disabled) source.focus();
+      else byId('cfgStewardProviderId')?.focus();
+    }
+    async function store(next, target, action) {
+      if (fallbackSaving) return;
+      const latest = stewardFallbackPlan(config(), t);
+      if (JSON.stringify(rows) !== JSON.stringify(latest.rows)) return renderStewardFallbacks();
+      if (next.length > rows.length && latest.describe(wanted).reason) return renderStewardFallbacks();
+      const previous = host.contains(doc().activeElement) ? doc().activeElement.dataset : null;
+      fallbackSaving = true;
+      renderStewardFallbacks();
+      let saved = false;
+      try { saved = await saveConfig({ stewardFallbacksV1: next }); }
+      finally {
+        fallbackSaving = false;
+        renderStewardFallbacks();
+        if (!saved) status.textContent = t('settings.steward.saveFailed');
+        if (doc().activeElement === doc().body || doc().activeElement === add) {
+          if (saved) focusRow(target, action);
+          else if (previous) focusRow(Number(previous.index), previous.move);
+          else if (!add.disabled) add.focus();
+        }
+      }
+    }
+    add.onclick = () => {
+      if (add.disabled || !provider) return;
+      const next = [...rows, wanted];
+      void store(next, next.length === 8 ? rows.length : -1, -1);
+    };
+    rows.forEach((entry, index) => {
+      const slot = slots[index], line = el('div', 'steward-fallback-row');
+      line.setAttribute('role', 'listitem');
+      const name = (index + 1) + '. ' + slot.name;
+      const description = el('div', 'steward-fallback-name', name);
+      if (!entry.model && slot.model) description.appendChild(el('span', 'muted', t('settings.steward.fallback.follows')));
+      if (slot.reason) description.appendChild(el('span', 'steward-fallback-reason', t('settings.steward.fallback.skip', { reason: slot.reason })));
+      const actions = el('div', 'steward-fallback-actions');
+      const move = (delta, action) => {
+        const target = index + delta;
+        if (target < 0 || target >= rows.length) return;
+        const next = rows.slice();
+        next.splice(index, 1);
+        if (delta) next.splice(target, 0, entry);
+        void store(next, Math.min(target, next.length - 1), action);
+      };
+      function control(key, delta) {
+        const action = button('btn btn-sm', t(key), () => move(delta, delta));
+        action.dataset.index = String(index);
+        action.dataset.move = String(delta);
+        action.disabled = fallbackSaving || index + delta < 0 || index + delta >= rows.length;
+        action.setAttribute('aria-label', [t(key), name, slot.reason].filter(Boolean).join(' · '));
+        action.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+        action.addEventListener('keydown', event => {
+          if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) move(event.key === 'ArrowUp' ? -1 : 1, delta);
+        });
+        actions.appendChild(action);
+      }
+      control('settings.steward.fallback.up', -1);
+      control('settings.steward.fallback.down', 1);
+      control('common.remove', 0);
+      line.append(description, actions);
+      host.appendChild(line);
+    });
+    if (heldEntry && !fallbackSaving) {
+      const index = rows.findIndex(row => row.providerId === heldEntry.providerId && row.model === heldEntry.model);
+      focusRow(index, held.move);
+    }
+  }
+
+  return { renderProviderSelect, renderStewardFallbacks, fillStewardModel, saveStewardModel };
+}
 
 export function createStewardSettingsDomain({
   // 117j UX-F1：总开关关掉的那一刻，如果用户正站在管家壳里，必须【立刻】回经典。修前只把配置写了，
@@ -756,38 +1080,6 @@ export function createStewardSettingsDomain({
     const key = permissionLabelKey(String(mode || ''));
     return key ? t(key) : (String(mode || '') || t('settings.steward.decisions.noPermission'));
   }
-  function basisText(row) {
-    const basis = (row && row.basis) || {};
-    const parts = [];
-    if (basis.inboxSeq) parts.push(t('settings.steward.decisions.basisInbox', { seq: String(basis.inboxSeq) }));
-    if (basis.auto === true) parts.push(t('settings.steward.decisions.basisAuto'));
-    if (basis.origin && basis.origin !== 'day-cost') parts.push(String(basis.origin));
-    if (basis.reason) parts.push(costStopWords(row, t) || String(basis.reason));
-    if (basis.interventionId) parts.push(String(basis.interventionId));
-    if (Array.isArray(basis.memoryIds) && basis.memoryIds.length) {
-      parts.push(t('settings.steward.decisions.basisMemory', { count: basis.memoryIds.length }));
-    }
-    // 127 波 2-quater B2：代批的类别与管家写的理由。整格经 el() 的 textContent 上屏（本文件零 innerHTML），
-    // 理由是模型写的字、服务端已中和截 200，这里仍只当纯文本。
-    const delegation = (basis.delegation && typeof basis.delegation === 'object') ? basis.delegation : null;
-    if (delegation) {
-      const categories = (Array.isArray(delegation.categories) ? delegation.categories : [])
-        .map(key => stewardExemptCategoryLabel(key, t))
-        .filter(Boolean);
-      parts.push(t('settings.steward.decisions.basisDelegation', { categories: categories.join(t('common.listSeparator')), note: String(delegation.riskNote || '') }));
-    }
-    return parts.join(' · ');
-  }
-
-  // 「撤销」只在 undoRef 带得动锚点时才给（§3.5：写工具返回 undoRef；没有锚点的一律给「详情」）。
-  function undoTarget(row) {
-    const undoRef = (row && row.undoRef) || null;
-    if (!undoRef || typeof undoRef !== 'object' || undoRef.kind === 'none'
-        || !undoRef.execution || !validExecutionSnapshot(undoRef.execution)) return null;
-    const seq = Number(undoRef.rewindTargetTurnSeq);
-    const sessionId = String(undoRef.sessionId || '');
-    return Number.isFinite(seq) && seq > 0 && sessionId ? { sessionId, seq, execution: { ...undoRef.execution } } : null;
-  }
 
   async function undoDecision(row) {
     const target = undoTarget(row);
@@ -814,12 +1106,6 @@ export function createStewardSettingsDomain({
     });
   }
 
-  // 流水记的是 UTC；这里看的人、选日子的人用的是这台电脑的时间。
-  function localStamp(at) {
-    const when = new Date(String(at || ''));
-    if (Number.isNaN(when.getTime())) return String(at || '');
-    return new Date(when.getTime() - when.getTimezoneOffset() * 60000).toISOString().replace('T', ' ').slice(0, 19);
-  }
   function visibleDecisions() {
     const threadSelect = byId('cfgStewardDecisionsThread');
     const dateInput = byId('cfgStewardDecisionsDate');
@@ -874,7 +1160,7 @@ export function createStewardSettingsDomain({
       tr.appendChild(what);
       tr.appendChild(el('td', '', String(row.targetSessionId || '')));
       tr.appendChild(el('td', '', permissionText(row.permissionMode)));
-      tr.appendChild(el('td', 'steward-decision-basis', basisText(row)));
+      tr.appendChild(el('td', 'steward-decision-basis', basisText(row, t)));
       tr.appendChild(el('td', '', row.cost != null ? String(row.cost) : ''));
       const actions = el('td');
       if (undoTarget(row)) actions.appendChild(button('steward-decision-btn', t('settings.steward.decisions.undo'), () => undoDecision(row)));
@@ -914,39 +1200,7 @@ export function createStewardSettingsDomain({
 
   /* ═══════════════ ④ 模型与预算 ═══════════════ */
 
-  // 117l-A3：三个 select 共用一份「providers + 『跟随主端点』」填充逻辑——管家自己的服务商、
-  // 新开线程「强模型」的服务商、「快速模型」的服务商。savedId 由调用方各自传各自的落盘值；
-  // 不在列表里也不是空串时补一条「保存的值」占位（与原来 renderProviderSelect 的既有语义一致）。
-  // W6：三枚 select 随「模型分配」页搬家（id 与接线不变）；选项本身交给 model-catalog.js 的 fillProviderSelect ——
-  // 全设置页「服务商 ＋ 跟随」这件事只有那一个构建器（修前这里、基础页主端点、子代理、句尾改错各写一份）。
-  function fillProviderOptions(select, savedId) {
-    const providers = chatProviders(config());
-    fillProviderSelect(select, {
-      providers,
-      value: String(savedId || ''),
-      follow: t('settings.steward.providerFollow'),
-      savedLabel: value => t('settings.steward.providerSaved', { value }),
-    });
-  }
-
-  function fillStewardModel(modelId, providerId, value) {
-    bindModelSelect(byId(modelId), {
-      provider: () => {
-        const c = config(), id = byId(providerId)?.value || c.activeProvider;
-        return chatProviders(c).find(p => p.id === id) || null;
-      },
-      value: value || '', emptyLabel: () => t(byId(providerId)?.value ? 'settings.models.providerDefault' : 'settings.models.followModel'),
-    });
-  }
-
-  function renderProviderSelect() {
-    const threadModels = (config().stewardThreadModels && typeof config().stewardThreadModels === 'object') ? config().stewardThreadModels : {};
-    const strong = (threadModels.strong && typeof threadModels.strong === 'object') ? threadModels.strong : {};
-    const fast = (threadModels.fast && typeof threadModels.fast === 'object') ? threadModels.fast : {};
-    fillProviderOptions(byId('cfgStewardProviderId'), config().stewardProviderId);
-    fillProviderOptions(byId('cfgStewardStrongProviderId'), strong.providerId);
-    fillProviderOptions(byId('cfgStewardFastProviderId'), fast.providerId);
-  }
+  const { renderProviderSelect, renderStewardFallbacks, fillStewardModel, saveStewardModel } = createStewardModelControls({ config, t, saveConfig });
 
   /* ═══════════════ ④d 定时任务（121-K7 立面，123-M2 接真数据；37 号文 §3.6）═══════════════ */
   // 121-K7 那一版是【只读】的（后端零实现，读不到就说「还没有定时任务」）。M1 把六条 API 落地
@@ -964,6 +1218,9 @@ export function createStewardSettingsDomain({
   // normalizeScheduleTasks 那一份只留 K7 要的四个字段，够不着徽标与展开。
   const SCHEDULE_TASKS_PATH = '/api/scheduler/tasks';
   const SCHEDULE_RUNS_LIMIT = 5;
+  const fullAuto = 'bypass';
+  const mayScheduleFullAuto = () => STEWARD_PERMISSION_CONFIRM_MODES.includes(currentPermission());
+  let schedulePermissionSeeded = false;
   let scheduleEditingId = '', scheduleTemplates = [], schedulePreviewBody = '', scheduleTemplatesTicket = 0, scheduleEditingEpoch = 0,
     scheduleFormUsed = false;   // 表单里还是上一条任务的内容（改过它，或刚建成一条）
   // 五档计划各自要显示哪几个字段块（表单里的其余块 hidden）。表在这里只有一份。
@@ -1097,6 +1354,10 @@ export function createStewardSettingsDomain({
     chip.dataset.mode = badge.mode;
     head.appendChild(chip);
     if (task.target?.steward === true) head.appendChild(el('span', 'field-help muted', t('settings.steward.schedule.bySteward')));
+    else if (task.payload?.kind === 'prompt' || task.payload?.kind === 'playbook') {
+      const key = permissionLabelKey(savedSchedulePermission(task)) || 'settings.steward.schedule.permission.global';
+      head.appendChild(el('span', 'field-help muted', t('settings.steward.schedule.permission.saved', { mode: t(key) })));
+    }
     if (task.payload?.kind === 'playbook') head.appendChild(el('span', 'field-help muted', task.payload.template.title));
     if (state.queuedOccurrence || state.inFlightSnapshot) head.appendChild(el('span', 'field-help muted', t('settings.steward.schedule.waitingCopy')));
     item.appendChild(head);
@@ -1190,6 +1451,26 @@ export function createStewardSettingsDomain({
     if (node) node.textContent = String(message || '');
   }
   // 五档各显示各自那几块。同时 prompt 载荷才有「在哪儿跑 / 哪一条线程 / 权限档」。
+  // A blank saved permission means "follow global". Only a fresh thread task gets the new default.
+  function savedSchedulePermission(task) {
+    const mode = task.autonomy?.permissionMode;
+    return mode === fullAuto && task.autonomy?.fullAutoConfirmed !== true ? '' : mode || '';
+  }
+  function syncSchedulePermission() {
+    const select = byId('cfgStewardSchedulePermission'), hint = byId('cfgStewardSchedulePermissionHint');
+    if (!select || byId('cfgStewardScheduleForm')?.hidden || byId('cfgStewardSchedulePermissionBlock')?.hidden) return;
+    const allowed = mayScheduleFullAuto(), option = select.querySelector('option[value="bypass"]');
+    if (option) option.disabled = !allowed;
+    if (!scheduleEditingId && !schedulePermissionSeeded) {
+      select.value = allowed ? fullAuto : '';
+      schedulePermissionSeeded = true;
+    }
+    if (hint) {
+      const key = !allowed ? 'settings.steward.schedule.permission.limited'
+        : select.value === fullAuto ? 'settings.steward.schedule.permission.wide' : 'settings.steward.schedule.permission.ceiling';
+      hint.textContent = t(key, { smart: t(permissionLabelKey(STEWARD_PERMISSION_CONFIRM_MODES[0])), full: t(permissionLabelKey(fullAuto)) });
+    }
+  }
   function syncScheduleForm() {
     const kind = String((byId('cfgStewardScheduleKind') || {}).value || 'once');
     const wanted = SCHEDULE_KIND_FIELDS[kind] || SCHEDULE_KIND_FIELDS.once;
@@ -1215,6 +1496,7 @@ export function createStewardSettingsDomain({
     if (hint) hint.hidden = !own;
     const permissionBlock = byId('cfgStewardSchedulePermissionBlock');
     if (permissionBlock) permissionBlock.hidden = !isPrompt || own;
+    syncSchedulePermission();
     const existing = isPrompt && String((byId('cfgStewardScheduleTarget') || {}).value || '') === 'existing-session';
     const sessionBlock = byId('cfgStewardScheduleSessionBlock');
     if (sessionBlock) sessionBlock.hidden = !existing;
@@ -1307,7 +1589,8 @@ export function createStewardSettingsDomain({
     put('Date', task.schedule.date); put('Dom', task.schedule.dayOfMonth || 1); put('Cron', task.schedule.expr);
     put('Timezone', task.schedule.tz === 'local' ? Intl.DateTimeFormat().resolvedOptions().timeZone : task.schedule.tz);
     put('PayloadKind', task.payload.kind); put('Text', task.payload.text); put('Target', task.target.steward === true ? 'steward' : task.target.fresh === true ? 'always-new' : task.target.mode);
-    put('Permission', task.autonomy.permissionMode); put('Tier', task.target.tier);
+    put('Permission', savedSchedulePermission(task)); put('Tier', task.target.tier);
+    syncScheduleForm();
     put('OnMissed', task.policy.onMissed); put('Grace', task.policy.graceMinutes);
     const days = byId('cfgStewardScheduleDaysBlock');
     if (days) for (const node of days.querySelectorAll('input[data-dow]')) node.checked = (task.schedule.days || []).includes(Number(node.dataset.dow));
@@ -1348,6 +1631,24 @@ export function createStewardSettingsDomain({
     if (body.payload.kind === 'playbook' && schedulePreviewBody !== JSON.stringify(body)) {
       await previewSchedule();
       return false;
+    }
+    if (body.autonomy?.permissionMode === fullAuto) {
+      if (!mayScheduleFullAuto()) {
+        syncSchedulePermission();
+        scheduleFormError(t('settings.steward.schedule.permission.chooseLower'));
+        return false;
+      }
+      const spec = permissionConfirmSpec(fullAuto);
+      const accepted = await confirmDanger({ ...spec, listKeys: questionSays(spec, fullAuto, config(), state),
+        bodyKey: 'settings.steward.schedule.permission.confirm', bodyParams: { title: body.title } });
+      if (!accepted || epoch !== scheduleEditingEpoch || JSON.stringify(body) !== JSON.stringify(scheduleFormBody())) return false;
+      if (!mayScheduleFullAuto()) {
+        syncSchedulePermission();
+        scheduleFormError(t('settings.steward.schedule.permission.chooseLower'));
+        return false;
+      }
+      // Only this save owns the approval. Never send it with previews or retain it on the next edit.
+      body.autonomy.fullAutoConfirmed = true;
     }
     let response = null;
     try { response = await api(scheduleEditingId ? `${SCHEDULE_TASKS_PATH}/${encodeURIComponent(scheduleEditingId)}` : SCHEDULE_TASKS_PATH, { method: scheduleEditingId ? 'PATCH' : 'POST', body: JSON.stringify(body) }); }
@@ -1390,7 +1691,7 @@ export function createStewardSettingsDomain({
       const tier = mode === 'existing-session' || mode === 'steward' ? '' : String((byId('cfgStewardScheduleTier') || {}).value || '');
       if (tier) body.target.tier = tier;
       const permission = String((byId('cfgStewardSchedulePermission') || {}).value || '');
-      if ((permission && mode !== 'steward') || scheduleEditingId) body.autonomy = { permissionMode: permission };
+      if (mode !== 'steward' && (permission || scheduleEditingId)) body.autonomy = { permissionMode: permission };
     }
     return body;
   }
@@ -1434,7 +1735,7 @@ export function createStewardSettingsDomain({
       scheduleFormError('');
       // 新建从空白开始：上一条的线程和权限不能跟过来。写了一半、先收起来的那份不算，还在。
       if (scheduleEditingId) scheduleFormUsed = true;
-      else if (scheduleFormUsed) { form.reset(); scheduleFormUsed = false; }
+      else if (scheduleFormUsed) { form.reset(); scheduleFormUsed = false; schedulePermissionSeeded = false; }
       const date = byId('cfgStewardScheduleDate');
       if (date && !date.value) date.value = localStamp(new Date(Date.now() + 86400000).toISOString()).slice(0, 10);   // 本机的明天，不是 UTC 的
       syncScheduleForm();
@@ -1477,6 +1778,7 @@ export function createStewardSettingsDomain({
     const c = config(); fillRights(); seeding = true;
     try {
       renderProviderSelect();
+      renderStewardFallbacks();
       fillStewardModel('cfgStewardModel', 'cfgStewardProviderId', c.stewardModel);
       // 117l-A3：强/快两档各自的模型名文本框（providerId 由上面 renderProviderSelect 里的
       // fillProviderOptions 播种，这里只补 model 字段）。
@@ -1579,30 +1881,15 @@ export function createStewardSettingsDomain({
     // 127 波 2-quater B2：走用户自己的 POST /api/config（与上面同一条 saveConfig），不经管家 —— 这个键在 06i 是
     // forbidden 档，steward_config_set 碰不到它。
     onChange('cfgStewardExemptDelegation', event => saveConfig({ stewardExemptDelegationV1: event.target.checked === true }));
-    onChange('cfgStewardProviderId', event => { fillStewardModel('cfgStewardModel', 'cfgStewardProviderId', ''); saveConfig({ stewardProviderId: String(event.target.value || ''), stewardModel: '' }); });
-    onChange('cfgStewardModel', event => saveConfig({ stewardModel: String(event.target.value || '').trim() }));
-    // 117l-A3：强/快两档各自的服务商与模型。四个控件都在「当前 config 里的 stewardThreadModels」
-    // 基础上合并那一格再整对象上传——不是只传半个（POST /api/config 是整键覆盖写，传半个会把另一
-    // 档手滑清空）。
-    const threadModelPatch = (tier, field, value) => {
-      const current = (config().stewardThreadModels && typeof config().stewardThreadModels === 'object') ? config().stewardThreadModels : {};
-      const currentTier = (current[tier] && typeof current[tier] === 'object') ? current[tier] : {};
-      return { ...current, [tier]: { ...currentTier, [field]: value } };
-    };
-    onChange('cfgStewardStrongProviderId', event => {
-      fillStewardModel('cfgStewardStrongModel', 'cfgStewardStrongProviderId', '');
-      const patch = threadModelPatch('strong', 'providerId', String(event.target.value || ''));
-      patch.strong.model = '';
-      saveConfig({ stewardThreadModels: patch });
-    });
-    onChange('cfgStewardStrongModel', event => saveConfig({ stewardThreadModels: threadModelPatch('strong', 'model', String(event.target.value || '').trim()) }));
-    onChange('cfgStewardFastProviderId', event => {
-      fillStewardModel('cfgStewardFastModel', 'cfgStewardFastProviderId', '');
-      const patch = threadModelPatch('fast', 'providerId', String(event.target.value || ''));
-      patch.fast.model = '';
-      saveConfig({ stewardThreadModels: patch });
-    });
-    onChange('cfgStewardFastModel', event => saveConfig({ stewardThreadModels: threadModelPatch('fast', 'model', String(event.target.value || '').trim()) }));
+    onChange('cfgStewardProviderId', () => saveStewardModel('cfgStewardModel', 'cfgStewardProviderId', '', true));
+    onChange('cfgStewardModel', () => saveStewardModel('cfgStewardModel', 'cfgStewardProviderId', '', false));
+    onChange('cfgStewardFallbackProvider', () => renderStewardFallbacks(true));
+    onChange('cfgStewardFallbackModel', () => renderStewardFallbacks());
+    doc().addEventListener(CONFIG_CHANGED_EVENT, () => renderStewardFallbacks());
+    onChange('cfgStewardStrongProviderId', () => saveStewardModel('cfgStewardStrongModel', 'cfgStewardStrongProviderId', 'strong', true));
+    onChange('cfgStewardStrongModel', () => saveStewardModel('cfgStewardStrongModel', 'cfgStewardStrongProviderId', 'strong', false));
+    onChange('cfgStewardFastProviderId', () => saveStewardModel('cfgStewardFastModel', 'cfgStewardFastProviderId', 'fast', true));
+    onChange('cfgStewardFastModel', () => saveStewardModel('cfgStewardFastModel', 'cfgStewardFastProviderId', 'fast', false));
     // 秒进毫秒出：界面按秒（下限 5），落盘按毫秒（后端 clamp [5000,120000]）。
     onChange('cfgStewardPollMs', event => saveConfig({ stewardPollMs: Math.max(5, num(event.target, 5)) * 1000 }));
     onChange('cfgStewardVisitIdle', event => saveConfig({ stewardVisitIdleMinutes: num(event.target, 60) }));
@@ -1665,6 +1952,8 @@ export function createStewardSettingsDomain({
     if (cancelSchedule) cancelSchedule.onclick = () => toggleScheduleForm(false);
     const scheduleForm = byId('cfgStewardScheduleForm');
     if (scheduleForm) scheduleForm.addEventListener('submit', event => { event.preventDefault(); void submitSchedule(); });
+    byId('cfgStewardSchedulePermission')?.addEventListener('change', syncSchedulePermission);
+    doc()?.addEventListener(CONFIG_CHANGED_EVENT, syncSchedulePermission);
     for (const id of ['cfgStewardScheduleKind', 'cfgStewardSchedulePayloadKind', 'cfgStewardScheduleTarget']) {
       const node = byId(id);
       if (node) node.addEventListener('change', () => syncScheduleForm());
@@ -1784,6 +2073,8 @@ export function createStewardSettingsDomain({
       renderRunState();
       renderShield();
       if (scheduleLoaded) renderSchedule(scheduleRows);
+      renderStewardFallbacks();
+      syncSchedulePermission();
       if (onlyBarRef && onlyBarRef.bar && onlyBarRef.bar.isConnected) paintOnlyBar(onlyBarRef.tab, onlyBarRef.target, onlyBarRef.bar);
       // W2-F7a：「管家」设置页的记忆与决策两块（含它们的空态／未启用句）同样是数据到达那一刻 t() 焊死的 —— 修前切语言后停在旧语言。
       // 按【上次画的是什么】重画，不读配置（配置这一刻怎样不关这一步的事）：画的是数据就按上一次的数据原样重画（不重拉），

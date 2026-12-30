@@ -74,7 +74,8 @@ async function open() {
   const steward = () => document.documentElement.getAttribute('data-shell-mode') === 'steward';
   const state = { config: { stewardEnabledV1: true, providers: [{ id: 'p', type: 'openai' }], activeProvider: 'p', onboarding: { completedAt: 'x' } } };
   document.documentElement.setAttribute('data-shell-mode', 'steward');
-  const conversation = createStewardConversation({ api: page.api, state, t, isStewardMode: steward, openClassicWindow: id => page.opened.push(id) });
+  const conversation = createStewardConversation({ api: page.api, state, t, isStewardMode: steward, openClassicWindow: id => { page.opened.push(id); return page.openThread?.(id); },
+    openStewardPanel: page.openStewardPanel, setStewardProvider: page.setStewardProvider });
   const composer = createStewardComposer({ api: page.api, state, t, isStewardMode: steward, conversation, isProtectedImage: () => false });
   conversation.setPickTargetHandler(() => composer.openPicker());
   conversation.setHandOffDraftHandler(attempt => composer.restoreHandOffDraft(attempt));
@@ -638,6 +639,529 @@ test('an answer to a sentence of another window, or from before a reload, is dra
   assert.equal(await poll([old, fresh], true), 0, 'this page is drawing it itself');
 });
 
+const previewThread = 'sess_0123456789abcdef';
+const trialButton = () => page.feed.querySelector('.look-motion-trial button');
+test('the offline invitation follows the 4.0 sample, language and look without changing the model gate', async () => {
+  page.state.config.providers = [];
+  const status = page.state.status = { previewChannel:'4.0', previewMotionThread:previewThread };
+  await back();
+  assert.equal(trialButton(),null);
+  document.documentElement.setAttribute('data-look','next');
+  for (const [channel,id] of [['3.5',previewThread],['4.0',undefined],['4.0','steward'],['4.0','sess_123'],['4.0',[previewThread]],['4.0',previewThread+'/']]) {
+    status.previewChannel = channel;
+    status.previewMotionThread = id;
+    await back();
+    assert.deepEqual(page.buttons(),[t('stewardShell.chat.connectModel')]);
+  }
+  status.previewMotionThread = previewThread;
+  await back();
+  assert.equal(page.input.disabled,true);
+  assert.deepEqual(page.buttons(),[t('stewardShell.chat.connectModel'),t('look.shelf.trialOpen')]);
+  assert.ok(page.feed.textContent.includes(t('hl.drag.start')));
+  words = en;
+  try {
+    dispatchEvent(new Event('i18n:change'));
+    assert.equal(trialButton().textContent,en['look.shelf.trialOpen']);
+    assert.ok(page.feed.textContent.includes(en['hl.drag.start']));
+    status.previewMotionThread = '';
+    trialButton().click();
+    assert.deepEqual(page.opened,[]);
+    await back();
+    assert.equal(trialButton(),null);
+  } finally { words = zh; }
+});
+
+async function previewGate(connected = false) {
+  document.documentElement.setAttribute('data-look','next');
+  if (!connected) page.state.config.providers = [];
+  page.state.status = { previewChannel:'4.0', previewMotionThread:previewThread };
+  await back();
+  page.calls.length = 0;
+  const pane = make('div',{ id:'toolPane' }), results = make('button',{ id:'lookResultBtn' });
+  const shelf = make('section',{ cls:'look-works',into:pane }), expand = make('button',{ cls:'look-shelf-expand',into:shelf });
+  const actions = [];
+  results.onclick = () => { actions.push('results'); results.setAttribute('aria-expanded','true'); pane.dataset.sideView = 'result'; };
+  expand.onclick = () => actions.push('gallery');
+  const opening = Promise.withResolvers();
+  page.openThread = () => opening.promise;
+  return { actions,pane,results,shelf,expand,opening };
+}
+
+test('the connected welcome opens the motion gallery while keeping the draft, files and destination', async () => {
+  const { actions,shelf,opening } = await previewGate(true);
+  const open = trialButton();
+  assert.ok(page.feed.querySelector('.steward-examples'));
+  assert.equal(page.input.disabled,false);
+  assert.equal(open.textContent,t('look.shelf.trialOpen'));
+  open.focus();
+  await back();
+  assert.equal(document.activeElement,trialButton());
+  assert.deepEqual([page.opened,page.calls,page.posts],[[],[],[]]);
+  await pick('Weekly'); await attach('draft.txt'); type('unsubmitted');
+  const draft = () => [page.input.value,page.tray(),page.target()];
+  const before = draft();
+  page.calls.length = 0;
+  open.click(); leave();
+  page.state.currentSession = { id:previewThread };
+  shelf.dataset.sessionId = previewThread;
+  opening.resolve();
+  await tick();
+  assert.deepEqual(actions,['results','gallery']);
+  assert.deepEqual([page.opened,page.calls,page.posts],[[previewThread],[],[]]);
+  assert.deepEqual(draft(),before);
+});
+
+test('the connected motion invitation follows the sample and model without replacing the welcome', async () => {
+  const welcome = page.feed.querySelector('.steward-examples');
+  const status = page.state.status = { previewChannel:'4.0', previewMotionThread:previewThread };
+  await back();
+  assert.equal(trialButton(),null);
+  document.documentElement.setAttribute('data-look','next');
+  for (const id of ['steward',previewThread,undefined,previewThread]) {
+    status.previewMotionThread = id;
+    await back();
+    assert.equal(page.feed.querySelectorAll('.look-motion-trial').length,id === previewThread ? 1 : 0);
+    assert.equal(page.feed.querySelector('.steward-examples'),welcome);
+  }
+  const { providers } = page.state.config;
+  page.state.config.providers = [];
+  await back();
+  assert.deepEqual(page.buttons(),[t('stewardShell.chat.connectModel'),t('look.shelf.trialOpen')]);
+  page.state.config.providers = providers;
+  await back();
+  assert.ok(page.feed.querySelector('.steward-examples'));
+  assert.deepEqual(page.buttons(),[t('look.shelf.trialOpen')]);
+  assert.equal(page.feed.querySelectorAll('.look-motion-trial').length,1);
+  status.previewChannel = '3.5';
+  await back();
+  assert.equal(trialButton(),null);
+  assert.deepEqual([page.posts,page.opened],[[],[]]);
+});
+
+test('a look change with an active conversation only changes the welcome invitation', async () => {
+  await previewGate(true);
+  page.history.push(stored('2026-12-24T01:00:00.000Z',{ say:'Existing reply.' }));
+  await page.conversation.appendSince('');
+  const last = page.feed.lastElementChild;
+  assert.match(last.textContent,/Existing reply/);
+  type('unfinished draft');
+  for (const look of ['classic','next']) {
+    document.documentElement.setAttribute('data-look',look);
+    document.dispatchEvent(new Event('ruyi:look'));
+    dispatchEvent(new Event('i18n:change'));
+    assert.equal(page.feed.querySelectorAll('.look-motion-trial').length,look === 'next' ? 1 : 0);
+    assert.equal(page.feed.lastElementChild,last);
+    assert.equal(last.querySelector('.look-motion-trial'),null);
+    assert.equal(page.input.value,'unfinished draft');
+  }
+  assert.deepEqual([page.posts,page.opened],[[],[]]);
+});
+
+test('opening the offline gallery waits for the sample view and its own shelf exactly once', async () => {
+  const { actions,shelf,expand,opening } = await previewGate();
+  const open = trialButton();
+  open.click(); open.click();
+  assert.equal(open.disabled,true);
+  assert.deepEqual(page.opened,[previewThread]);
+  page.state.currentSession = { id:previewThread };
+  opening.resolve(previewThread);
+  await tick();
+  assert.deepEqual(actions,[]);
+  shelf.dataset.sessionId = 'sess_1111111111111111';
+  leave();
+  document.dispatchEvent(new Event('ruyi:thread-shown'));
+  assert.deepEqual(actions,['results']);
+  shelf.dataset.sessionId = previewThread;
+  document.dispatchEvent(new Event('ruyi:thread-shown'));
+  document.dispatchEvent(new Event('ruyi:thread-shown'));
+  assert.deepEqual(actions,['results','gallery']);
+  assert.equal(document.activeElement,expand);
+  assert.equal(open.disabled,false);
+  assert.deepEqual([page.calls,page.posts],[[],[]]);
+});
+
+for (const change of ['failure','another thread','key','pointer','same shelf']) test('a delayed motion preview respects '+change, async () => {
+  const { actions,pane,results,shelf,opening } = await previewGate();
+  const open = trialButton();
+  open.click();
+  if (change === 'failure') {
+    opening.reject(new Error('offline'));
+    await tick();
+    assert.equal(open.disabled,false);
+    assert.ok(page.feed.textContent.includes(t('look.work.unavailable')));
+  } else {
+    leave();
+    page.state.currentSession = { id:change === 'another thread' ? 'sess_1111111111111111' : previewThread };
+    results.setAttribute('aria-expanded','true');
+    pane.dataset.sideView = 'result';
+    shelf.dataset.sessionId = previewThread;
+    if (change === 'key' || change === 'pointer') document.dispatchEvent(new Event(change === 'key' ? 'keydown' : 'pointerdown'));
+    opening.resolve(previewThread);
+    await tick();
+  }
+  assert.deepEqual(actions,change === 'same shelf' ? ['gallery'] : []);
+  assert.deepEqual([page.calls,page.posts],[[],[]]);
+});
+
+const gateProvider = (id, options = {}) => ({ id, type: 'openai-compat', baseUrl: 'https://test.invalid', model: 'default-' + id, ...options });
+async function engineGate(config, save = () => true) {
+  const writes = [];
+  await world({
+    openStewardPanel: section => page.opened.push(section),
+    setStewardProvider: async (stewardProviderId, stewardModel) => {
+      const patch = { stewardProviderId, stewardModel };
+      writes.push(patch);
+      if (!await save()) return false;
+      Object.assign(page.state.config, patch);
+      return true;
+    },
+  });
+  Object.assign(page.state.config, { activeProvider: 'claude-cli', stewardModel: 'stale-model' }, config);
+  await back();
+  return writes;
+}
+
+test('mixed providers cannot bypass the gate through an ASR override or default, but custom and legacy models work', async () => {
+  const { stewardEngineReady } = await load('steward-conversation.js');
+  const mixed = gateProvider('mixed', { model:'voice', models:[{id:'voice',caps:['asr']}, {id:'stream',caps:['asr-stream']}, 'old-text'] });
+  const cfg = { activeProvider:'mixed', providers:[mixed] };
+  assert.equal(stewardEngineReady(cfg), false);
+  assert.equal(stewardEngineReady({...cfg, stewardModel:'stream'}), false);
+  assert.equal(stewardEngineReady({...cfg, stewardModel:'hand-typed'}), true);
+  assert.equal(stewardEngineReady({...cfg, stewardModel:'old-text'}), true);
+  const writes = await engineGate({...cfg, stewardModel:'stream', stewardFallbacksV1:[
+    { providerId:'mixed',model:'' }, { providerId:'mixed',model:'stream' }, { providerId:'mixed',model:'old-text' },
+  ]});
+  assert.deepEqual(writes, []);
+  assert.equal(page.input.disabled, true);
+  page.press('用 mixed · old-text'); await tick();
+  assert.deepEqual(writes, [{ stewardProviderId:'mixed', stewardModel:'old-text' }]);
+  assert.equal(page.input.disabled, false);
+  assert.deepEqual(page.posts, []);
+});
+
+test('the steward gate excludes embedding-only services and embedding overrides even on a mixed provider', async () => {
+  const { stewardEngineReady } = await load('steward-conversation.js');
+  const vector = {id:'vec',caps:['embedding']};
+  const providers = [
+    gateProvider('only',{model:'vec',models:[vector]}),
+    gateProvider('no-text',{model:'vec',models:[vector,{id:'speech',caps:['asr']}]}),
+    gateProvider('mixed',{model:'vec',models:[vector,{id:'writer',caps:['audio-input']}]}),
+    gateProvider('other'),
+  ];
+  for (const activeProvider of ['only','no-text','mixed']) assert.equal(stewardEngineReady({activeProvider,providers}),false);
+  assert.equal(stewardEngineReady({activeProvider:'only',providers,stewardModel:'custom'}),false);
+  assert.equal(stewardEngineReady({activeProvider:'mixed',providers,stewardModel:'custom-embedding-name'}),true);
+  const slots = [{providerId:'only',model:'custom'}, {providerId:'mixed',model:'vec'}, {providerId:'mixed',model:'writer'}];
+  const writes = await engineGate({providers,activeProvider:'mixed',stewardModel:'vec',stewardFallbacksV1:slots});
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(page.buttons(),['用 mixed · writer','去设置']);
+  page.press('用 mixed · writer'); await tick();
+  assert.deepEqual(writes,[{stewardProviderId:'mixed',stewardModel:'writer'}]);
+  assert.equal(page.input.disabled,false);
+  const fresh = await engineGate({providers});
+  assert.deepEqual(page.buttons(),['改用「other」','去设置']);
+  assert.deepEqual(fresh,[]);
+  assert.deepEqual(page.posts,[]);
+});
+
+test('the steward gate waits for a click, then saves the first eligible backup and its actual model on the steward alone', async () => {
+  const providers = [gateProvider('unselected'), gateProvider('toolbox-demo'), gateProvider('off', { enabled: false }),
+    gateProvider('speech', { models: [{ id: 'talk', caps: ['asr-stream'] }] }), gateProvider('empty', { baseUrl: '' }),
+    gateProvider('blank', { model: '' }), gateProvider('a', { label: 'Gateway A' }), gateProvider('b')];
+  const slots = ['missing', 'toolbox-demo', 'off', 'speech', 'empty', 'blank', 'a', 'b'].map(providerId => ({ providerId, model: providerId === 'a' ? 'custom' : '' }));
+  const writes = await engineGate({ providers, activeProvider: 'unselected', stewardProviderId: 'gone', stewardFallbacksV1: slots });
+  const label = '用 Gateway A (a) · custom';
+  assert.deepEqual(page.buttons(), [label, '去设置']);
+  assert.equal(page.input.disabled, true);
+  assert.deepEqual(writes, []);
+  assert.match(page.feed.textContent, /全局设置保持不变/);
+  page.press(label); await tick();
+  assert.deepEqual(writes, [{ stewardProviderId: 'a', stewardModel: 'custom' }]);
+  assert.equal(page.state.config.activeProvider, 'unselected');
+  assert.deepEqual(page.state.config.stewardFallbacksV1, slots);
+  assert.deepEqual(page.posts, []);
+  assert.equal(page.input.disabled, false);
+});
+
+test('the gate follows backup order and model defaults, rechecks stale offers and keeps save failures retryable', async () => {
+  const a = gateProvider('a'), b = gateProvider('b', { model: '', models: [{ id: 'picked' }] });
+  let tries = 0;
+  const writes = await engineGate({ activeProvider: '', providers: [a, b], stewardFallbacksV1: [{ providerId: 'a' }, { providerId: 'b' }] }, () => {
+    tries += 1;
+    if (tries === 1) throw new Error('https://hidden.invalid');
+    return tries > 2;
+  });
+  page.state.config.stewardFallbacksV1.reverse();
+  page.press('用 a · default-a'); await tick();
+  assert.deepEqual(writes, []);
+  assert.match(page.feed.textContent, /候选模型已变化/);
+  await back();
+  assert.deepEqual(page.buttons(), ['用 b · picked', '去设置']);
+  for (let i = 0; i < 2; i++) {
+    page.press('用 b · picked'); await tick();
+    assert.match(page.feed.textContent, /管家模型未保存/);
+    assert.doesNotMatch(page.feed.textContent, /hidden.invalid/);
+    assert.equal(page.input.disabled, true);
+    assert.equal(page.state.config.stewardModel, 'stale-model');
+  }
+  page.press('用 b · picked'); await tick();
+  assert.equal(writes.length, 3);
+  assert.deepEqual(writes.at(-1), { stewardProviderId: 'b', stewardModel: 'picked' });
+  assert.equal(page.input.disabled, false);
+  assert.deepEqual(page.posts, []);
+});
+
+test('a CLI primary without backups offers a chat service, clears the old model and skips speech-only and mixed ASR defaults', async () => {
+  const providers = [gateProvider('voice', { models: [{ id: 'voice', caps: ['asr'] }] }),
+    gateProvider('mixed', { model: 'asr', models: [{ id: 'asr', caps: ['asr'] }, { id: 'chat' }] }), gateProvider('chat')];
+  const writes = await engineGate({ providers });
+  assert.deepEqual(page.buttons(), ['改用「chat」', '去设置']);
+  page.press('改用「chat」'); await tick();
+  assert.deepEqual(writes, [{ stewardProviderId: 'chat', stewardModel: '' }]);
+  assert.equal(page.state.config.activeProvider, 'claude-cli');
+  assert.deepEqual(page.posts, []);
+});
+
+test('unavailable explicit backups do not suggest an unrelated service, including when the gate is in English', async () => {
+  words = en;
+  try {
+    const writes = await engineGate({ providers: [gateProvider('other')], stewardFallbacksV1: [{ providerId: 'gone' }] });
+    assert.deepEqual(page.buttons(), [en['stewardShell.chat.openSettings']]);
+    assert.match(page.feed.textContent, /backups are unavailable/);
+    page.press(page.buttons()[0]); await tick();
+    assert.deepEqual(page.opened, ['']);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(page.posts, []);
+  } finally { words = zh; }
+});
+
+test('dispatch and backup receipts keep the same routes on live delivery and after reload', async () => {
+  const at = '2026-12-24T01:00:00.000Z';
+  const frame = {
+    switches: [
+      { from: 'Gateway A', fromProtocol: 'chat', to: 'Gateway B', protocol: 'responses', model: 'gpt-5.4', status: 429 },
+      { from: 'Gateway B', fromProtocol: 'responses', to: 'Gateway C', protocol: 'anthropic', model: 'claude-sonnet-4-6', status: 503 },
+    ],
+    actions: [
+      { tool: 'steward_thread_new', args: { model: 'requested' }, label: 'Done!', result: {
+        ok: true, dispatch: 'accepted', tier: 'strong', engine: { providerId: 'work-api', model: 'vendor/model:free' } } },
+      { tool: 'steward_quick_ask', result: {
+        ok: true, dispatch: 'accepted', tier: 'fast', engine: { providerId: 'quick-api', model: 'quick-v2' } } },
+      { tool: 'steward_thread_continue', result: { ok: true, dispatch: 'accepted' } },
+    ],
+  };
+  const read = () => ({
+    summary: page.feed.querySelector('[data-receipt="backup"] summary').textContent,
+    switches: page.feed.querySelectorAll('[data-receipt="backup"] div').map(line => line.textContent),
+    actions: page.feed.querySelectorAll('[data-dispatch="accepted"]').map(line => line.textContent),
+  });
+  await say('Go');
+  const count = page.calls.length;
+  page.streams[0].reply({ createdAt: at, ...frame }); await tick();
+  const live = read();
+  assert.match(live.summary, /HTTP 503.*服务暂不可用.*Gateway C · claude-sonnet-4-6 · Anthropic Messages/);
+  assert.match(live.switches[0], /Gateway A · Chat Completions · HTTP 429 请求限流 → Gateway B · gpt-5\.4 · Responses API/);
+  assert.equal(live.actions.length, 3);
+  assert.match(live.actions[0], /新开线程.*本次请求已受理.*强档 · work-api · vendor\/model:free/);
+  assert.match(live.actions[1], /开线程去查.*本次请求已受理.*快速档 · quick-api · quick-v2/);
+  assert.match(live.actions[2], /接着办.*本次请求已受理/);
+  assert.doesNotMatch(live.actions.join(' '), /已办|做成了|Done!|requested/);
+  const row = page.feed.querySelector('[data-dispatch="accepted"]').parentNode;
+  row.querySelector('.steward-why-btn').click();
+  const why = row.querySelector('.steward-why-pop').textContent;
+  for (const line of live.actions) assert.ok(why.includes(line), why);
+  assert.equal(page.calls.length, count, 'reading a route does not fetch a provider or its models');
+  page.history.push(stored(at, frame));
+  await open();
+  assert.deepEqual(read(), live);
+  try {
+    words = en;
+    await open();
+    const english = read();
+    assert.match(english.actions[0], /Request accepted.*Strong · work-api · vendor\/model:free/);
+    assert.match(english.summary, /HTTP 503 Service unavailable.*Gateway C/);
+    assert.doesNotMatch(english.actions.join(' '), /Done|\p{Script=Han}/u);
+  } finally { words = zh; }
+});
+
+test('older, incomplete or unsafe route records do not claim completion, infer a protocol or expose secrets', async () => {
+  page.history.push(stored('2026-12-24T01:00:00.000Z', {
+    switches: [
+      { from: 'Old', to: 'Offline backup', model: 'older', status: 0 },
+      { from: 'https://user:password@private.invalid', to: '<img src=x>', protocol: 'unknown-secret',
+        model: 'sk-test-DO-NOT-SHOW', status: '503 private-token', error: 'private-error' },
+    ],
+    actions: [
+      { tool: 'steward_thread_new', result: { ok: true } },
+      { tool: 'steward_quick_ask', result: { ok: true, dispatch: 'accepted', tier: 'private-tier',
+        engine: { providerId: 'Bearer private-token', model: 'https://private.example/model', baseUrl: 'private-endpoint' } } },
+      { tool: 'steward_thread_new', result: { ok: false, dispatch: 'accepted', error: 'not_found', engine: { model: 'failed-model' } } },
+      { tool: 'steward_thread_new', result: { dispatch: 'accepted', engine: { model: 'uncertain-model' } } },
+    ],
+  }));
+  await page.conversation.appendSince('');
+  const box = page.feed.querySelector('[data-receipt="backup"]');
+  assert.match(box.textContent, /连接失败.*Offline backup · older/);
+  assert.equal(box.querySelector('img'),null);
+  assert.equal(page.feed.querySelectorAll('[data-dispatch="accepted"]').length,1);
+  const actions = page.feed.querySelectorAll('[data-receipt="action"]');
+  assert.match(actions[0].textContent, /收到回执/);
+  assert.match(actions[1].textContent, /名称已隐藏/);
+  assert.equal(actions[2].dataset.receiptState,'failed');
+  assert.equal(actions[3].dataset.receiptState,'no_receipt');
+  assert.doesNotMatch(page.feed.textContent, /https?:|private|<img|sk-test|503|unknown-secret|failed-model|uncertain-model|做成了|Chat Completions/);
+});
+
+test('an organization-level Claude 403 offers only model settings live and on reload', async () => {
+  const at = '2026-12-24T01:00:00.000Z', errorClass = 'provider_misconfigured';
+  await world({ openStewardPanel: () => {} });
+  const message = "This organization can't receive replies from Claude right now. An Admin of this organization can find the next step ...";
+  const raw = 'HTTP 403: ' + JSON.stringify({error:{type:'permission_error', message}});
+  await say('Go');
+  page.streams[0].reply({ createdAt:at, say:'', error:'steward.turn_failed', message:raw, errorClass });
+  await tick();
+  const check = () => {
+    const row = page.feed.lastElementChild;
+    assert.match(row.textContent, /组织.*Claude.*HTTP 403.*对话已保留.*管理员.*有权使用的模型/);
+    assert.doesNotMatch(row.textContent, /Admin|重试|密钥|Claude Code/);
+    assert.deepEqual(page.buttons(row), [t('error.turn.openProviders')]);
+    return row.querySelector('.steward-say').textContent;
+  };
+  const live = check();
+  page.history.push({ role:'assistant', content:raw, createdAt:at, segments:[{ type:'error', text:raw, errorClass }] });
+  await open();
+  assert.equal(check(), live);
+});
+
+test('a failed backup points to the actual provider both live and on reload, without displaying the gateway response', async () => {
+  const panels = [], at = '2026-12-24T01:00:00.000Z';
+  await world({ openStewardPanel: (...args) => panels.push(args) });
+  const providerId = 'actual-service', errorClass = 'provider_misconfigured';
+  const raw = '[Primary 请求失败] HTTP 401: {"error":{"message":"sk-test-secret https://private.example"}}';
+  const switches = [{ from: 'Primary', fromProtocol: 'responses', to: 'Backup', providerId, model:'alt', protocol:'anthropic', status: 429 }];
+  await say('try');
+  page.streams[0].reply({ createdAt:at, say:'', error:'steward.turn_failed', message:raw, providerId, errorClass, switches });
+  await tick();
+  const check = async () => {
+    const row = page.feed.lastElementChild;
+    const say = row.querySelector('.steward-say');
+    assert.match(say.textContent,/Backup.*密钥.*HTTP 401/);
+    assert.match(row.querySelector('summary').textContent,/HTTP 429.*已尝试备选 Backup · alt · Anthropic Messages/);
+    assert.doesNotMatch(row.textContent + say.title, /sk-test|https?:|private|请求失败|回答了/);
+    page.press(t('error.turn.fixKey'), row); await tick();
+    assert.deepEqual(panels.pop(), ['providers',providerId]);
+    return say.textContent;
+  };
+  const live = await check();
+  page.history.push({ role:'assistant', content:raw, createdAt:at, providerId, switches, segments:[{ type:'error', text:raw, errorClass }] });
+  await open();
+  assert.equal(await check(),live);
+  assert.ok(!page.buttons().includes(t('stewardShell.chat.retry')), 'no retry with lost attachments or an unknown user prompt');
+});
+
+test('when the steward loses its reply after starting a thread, live and history offer the thread instead of another request', async () => {
+  const at = '2026-12-24T01:00:00.000Z';
+  const actions = [{tool:'steward_thread_new',result:{ok:true,sessionId:'sess_T',dispatch:'accepted',tier:'strong',
+    engine:{providerId:'actual-child',model:'child-model'}}}];
+  const failure = {providerId:'answerer',errorClass:'provider_error',message:'HTTP 503: private-error'};
+  const check = async () => {
+    const row = page.feed.lastElementChild;
+    const line = row.querySelector('[data-dispatch="accepted"]');
+    assert.match(line.textContent,/本次请求已受理.*actual-child · child-model/);
+    assert.match(row.querySelector('.steward-say').textContent,/answerer.*HTTP 503.*避免重复派发/);
+    assert.doesNotMatch(row.textContent,/private-error|做成了|再重试/);
+    assert.deepEqual(page.buttons(row),[t('stewardShell.chat.openThread')]);
+    page.press(t('stewardShell.chat.openThread'), row); await tick();
+    assert.equal(page.opened.pop(),'sess_T');
+    assert.equal(page.posts.length,1);
+    return line.textContent;
+  };
+  await say('go');
+  page.streams[0].reply({createdAt:at,say:'',error:'steward.turn_failed',actions,...failure}); await tick();
+  const live = await check();
+  page.history.push({role:'assistant',createdAt:at,content:'{"say":""}',providerId:failure.providerId,stewardReceipts:actions,
+    segments:[{type:'error',text:failure.message,errorClass:failure.errorClass}]});
+  await open();
+  assert.equal(await check(),live);
+  page.history.push({role:'assistant',createdAt:'2026-12-24T01:01:00.000Z',content:'HTTP 503: private-error',
+    providerId:failure.providerId,stewardReceipts:actions});
+  await page.conversation.appendSince(at);
+  assert.equal(page.feed.querySelectorAll('[data-dispatch="accepted"]').length,2,'a repeated provider error cannot hide an accepted request');
+});
+
+test('provider settings follow the switch id, with name lookup only for legacy failures', async () => {
+  const panels = [];
+  await world({ openStewardPanel: (...args) => panels.push(args) });
+  page.state.config.providers.push({ id:'alternate', label:'Gateway' });
+  await say('try');
+  page.streams[0].reply({ say:'', error:'steward.turn_failed', errorClass:'provider_error', message:'HTTP 404: private-detail',
+    switches:[{from:'Primary',to:'Gateway',providerId:'alternate',status:503,model:'a'}] });
+  await tick();
+  page.press(t('error.turn.openProviders')); await tick();
+  assert.deepEqual(panels.pop(),['providers','alternate']);
+  assert.doesNotMatch(page.feed.textContent,/private-detail/);
+  await say('legacy');
+  page.streams[1].reply({ say:'', error:'steward.turn_failed', errorClass:'provider_misconfigured', message:'[Gateway 请求失败] HTTP 401: private-detail' });
+  await tick();
+  page.press(t('error.turn.fixKey')); await tick();
+  assert.deepEqual(panels.pop(),['providers','alternate']);
+  assert.ok(!page.feed.lastElementChild.querySelector('[data-receipt="backup"]'));
+});
+
+test('a launch from history carries the original index and a persisted receipt retires only that proposal', async () => {
+  const at = '2026-12-24T01:00:00.000Z';
+  const acts = [{kind:'dismiss',label:'No'}, {kind:'tool',tool:'steward_thread_new',label:'Delegate',args:{title:'Work'}},
+    {kind:'tool',tool:'steward_quick_ask',label:'Ask quickly',args:{question:'How many?'}}];
+  const result = {ok:true,sessionId:'sess_T',dispatch:'accepted',engine:{providerId:'answer',model:'quick'},tier:'fast'};
+  page.history.push(stored(at,{acts}));
+  page.act = () => ({ok:true,kind:'tool',result,replayed:true});
+  await page.conversation.appendSince('');
+  assert.deepEqual(page.buttons(),['Delegate','Ask quickly']);
+  page.press('Ask quickly'); await tick();
+  const posted = () => page.calls.filter(([route,body]) => route === '/api/steward/act' && body.act).map(([,body])=>body);
+  assert.deepEqual(posted(),[{act:acts[2],origin:{createdAt:at,index:2}}]);
+  const immediately = page.feed.querySelector('[data-dispatch="accepted"]').textContent;
+  assert.match(immediately,/本次请求已受理.*answer · quick/);
+  page.history[0].steward.actions = [{tool:'steward_quick_ask',originIndex:2,result}];
+  localStorage.removeItem('wcw.stewardPressedActs');
+  await open();
+  assert.equal(page.feed.querySelector('[data-dispatch="accepted"]').textContent,immediately);
+  assert.ok(page.buttons().includes('Delegate'));
+  assert.ok(!page.buttons().includes('Ask quickly'));
+  page.press(t('stewardShell.chat.openThread')); await tick();
+  assert.deepEqual(page.opened,['sess_T']);
+  assert.equal(posted().length,1);
+});
+
+test('a persisted launch with unknown start state offers a link and never presents the proposal again', async () => {
+  const act = { kind:'tool',tool:'steward_thread_new',args:{title:'Work'},label:'Start work' };
+  const reply = {acts:[act],actions:[{tool:act.tool,originIndex:0,
+    result:{ok:false,created:true,sessionId:'sess_T',reason:'launch_unconfirmed'}}]};
+  await say('go');
+  page.streams[0].reply(reply); await tick();
+  assert.deepEqual(page.buttons(),[t('stewardShell.chat.openThread')]);
+  assert.ok(!page.feed.querySelector('[data-dispatch="accepted"]'));
+  page.history.push(stored('2026-12-24T01:00:00.000Z',reply));
+  await open();
+  assert.deepEqual(page.buttons(),[t('stewardShell.chat.openThread')]);
+  assert.match(page.feed.textContent,/启动状态待确认/);
+});
+
+test('a pressed launch button describes the accepted request using the returned model', async () => {
+  page.act = () => ({ ok:true, result:{ ok:true, dispatch:'accepted', tier:'fast', engine:{providerId:'returned',model:'selected'} } });
+  await say('Go');
+  page.streams[0].reply({ acts:[{kind:'tool',tool:'steward_thread_new',args:{model:'suggested'},label:'Launch it'}] }); await tick();
+  page.press('Launch it'); await tick();
+  const posted = page.calls.find(([route,body]) => route === '/api/steward/act' && body.act)[1];
+  assert.equal(posted.origin.index,0);
+  assert.equal(posted.origin.createdAt,page.feed.lastElementChild.dataset.createdAt);
+  assert.equal(posted.act.label,'Launch it');
+  const receipt = page.feed.querySelector('.steward-receipt').textContent;
+  assert.match(receipt,/本次请求已受理.*returned · selected/);
+  assert.doesNotMatch(receipt,/做了|已办|suggested/);
+});
+
 test('on the English page the receipts and the buttons that the server names are English, on the Chinese page as before', async () => {
   const server = require('../../ruyi-workbench/app/server.js');
   const HELD = { ok: false, error: 'propose_required', reason: 'confirm_required' }, SAFE = /\p{Script=Han}/u;
@@ -1094,6 +1618,30 @@ test('an untouched preview still refreshes when focus confirms the visit', async
   page.visit = isBack(startedAt, { away: { ...AWAY, to: startedAt, upcoming: 3 } }); await move();
   assert.deepEqual(reports(), [0]);
   assert.match(page.feed.querySelector('.steward-away').textContent, /3 件/);
+});
+
+test('the connected motion invitation moves to the newest greeting outside its collapsed report', async context => {
+  const { createReturnSeat } = await load('look-return.js');
+  context.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(zh)));
+  await (await load('i18n.js')).initI18n('zh-CN');
+  const seat = createReturnSeat({ rows: () => [], redraw: () => seat.paint([]), waitTime: () => '', settled: () => false });
+  await previewGate(true);
+  const first = trialButton();
+  page.visit = isBack(AWAY.to);
+  await move();
+  assert.ok(page.feed.querySelector('.steward-examples'));
+  assert.equal(first.isConnected,false);
+  const details = page.feed.querySelector('.look-return-more');
+  assert.ok(details && !details.open);
+  assert.equal(trialButton().parentNode.nextElementSibling,details);
+  words = en;
+  try {
+    dispatchEvent(new Event('i18n:change'));
+    assert.equal(trialButton().textContent,en['look.shelf.trialOpen']);
+    assert.equal(trialButton().closest('details'),null);
+    assert.equal(page.feed.querySelectorAll('.look-motion-trial').length,1);
+  } finally { words = zh; }
+  assert.deepEqual([page.posts,page.opened],[[],[]]);
 });
 
 test('a late focus response cannot replace a newer visit', async () => {

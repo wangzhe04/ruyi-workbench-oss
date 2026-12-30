@@ -84,6 +84,17 @@ const MotionDrag = (() => {
       const { part, frame, reach, position, scope = 'local', angles: turn } = row || {};
       if (!parts.has(part) || !whole(frame, 0, 9599) || !whole(reach, 1, 120) || !['local', 'onward', 'whole', 'until'].includes(scope)) return null;
       const drag = { part, frame, reach };
+      if (row.bezier !== undefined) {
+        const shape = row.bezier;
+        if (!shape || typeof shape !== 'object' || Array.isArray(shape) || Object.keys(shape).length !== 2) return null;
+        drag.bezier = {};
+        for (const side of ['in', 'out']) {
+          const p = shape[side];
+          if (!Object.hasOwn(shape, side) || !Array.isArray(p) || p.length !== 4 || p[0] > p[2] ||
+              ![0, 1, 2, 3].every(i => Number.isFinite(p[i]) && p[i] >= 0 && p[i] <= 1)) return null;
+          drag.bezier[side] = [...p];
+        }
+      }
       if (turn !== undefined) {
         const limits = angles[part];
         if (!limits || position !== undefined || !turn || typeof turn !== 'object' || Array.isArray(turn) || !Object.keys(turn).length) return null;

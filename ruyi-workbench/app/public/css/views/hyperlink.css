@@ -679,19 +679,34 @@ button.hl-finding-text:hover { text-decoration: underline; }
   .hl-compare-facts { gap: 4px; }
 }
 
-/* Dragging a motion (js/motion-drag.js): five handles on the figure, the hill of a drag on the track, and what is told below. */
+/* Motion editor. Both panes use the same CSS pixel coordinates as their projected handles. */
 .md-handles { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
-.hl-dialog .md-handle, .md-handle {
-  position: absolute; left: 0; top: 0; width: 26px; min-width: 0; height: 26px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--ms-head);
-  background: var(--ms-fill); cursor: grab; pointer-events: auto; touch-action: none; opacity: .82;
+.md-handles.md-half { width: 50%; }
+.md-handles[data-pane="side"] { left: 50%; }
+.md-view-label, .md-handles[data-axis]:not([data-axis=""])::after {
+  position: absolute; left: 10px; bottom: 10px; padding: 3px 8px; background: var(--ms-glass);
+  border-radius: var(--r-sm); font-size: var(--fs-xs); font-weight: 600;
 }
+.md-handles:not(.md-half) .md-view-label { display: none; }
+.md-handles[data-axis]:not([data-axis=""])::after { content: attr(data-axis); left: auto; right: 10px; }
+.md-gizmo g:is(:hover,.md-held) { filter: drop-shadow(0 0 3px currentColor); }
+.md-stage .ms-top, .md-stage .ms-menu { z-index: 2; }
+.hl-dialog .md-handle, .md-handle {
+  position: absolute; left: 0; top: 0; width: 24px; min-width: 0; height: 24px; min-height: 0; padding: 0; border-radius: 50%; border: 0;
+  background: transparent; cursor: grab; pointer-events: auto; touch-action: none; transition: none;
+}
+.md-handle::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--ms-fill); border: 2px solid var(--ms-head); box-shadow: 0 1px 3px #0004; }
+.md-handle.md-selected::before, .md-handle:hover::before { inset: 4px; }
+.md-handle[data-part="body"]::before { inset: 7px 1px; background: var(--ms-glass); border-color: var(--ms-fill); }
+.md-handle:is(:hover,.md-selected,.md-held,:focus-visible) { z-index: 1; }
 .md-handle:hover, .md-handle:focus-visible, .md-handle.md-held { opacity: 1; box-shadow: 0 0 0 4px var(--ms-range); }
 .md-handle:focus-visible { outline: 2px solid var(--ms-head); outline-offset: 3px; }
 .md-handle.md-held { cursor: grabbing; }
 .md-handle:disabled { opacity: .35; cursor: default; }
-.md-handle[hidden], .md-reach[hidden], .md-issues[hidden], .md-list[hidden] { display: none; }
-.md-name { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 4px); padding: 1px 7px; border-radius: var(--r-pill); background: var(--ms-glass); color: var(--ms-ink); font-size: var(--fs-xs); white-space: nowrap; opacity: 0; pointer-events: none; }
+.md-stage [hidden].md-handles, .md-handle[hidden], .md-reach[hidden], .md-issues[hidden], .md-list[hidden], .md-panel [hidden] { display: none; }
+.md-name { position: absolute; left: 100%; top: 50%; transform: translate(6px, -50%); padding: 1px 7px; border-radius: var(--r-sm); background: var(--ms-glass); color: var(--ms-ink); font-size: var(--fs-xs); white-space: nowrap; opacity: 0; pointer-events: none; }
 .md-handle:is(:hover, :focus-visible, .md-held) .md-name { opacity: 1; }
+.md-handles:has(.md-handle:hover) .md-handle:not(:hover,.md-held) .md-name { opacity: 0; }
 .md-reach { position: absolute; top: 4px; height: 18px; clip-path: inset(-6px -26px); pointer-events: none; }
 .md-reach svg { position: absolute; top: 0; height: 100%; max-width: none; }
 .md-reach path { fill: var(--ms-range); stroke: var(--ms-fill); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
@@ -701,23 +716,507 @@ button.hl-finding-text:hover { text-decoration: underline; }
 .md-grip[data-end="out"] { left: max(50%, calc(100% - 12px)); }
 .md-grip:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; border-radius: var(--r-sm); }
 .md-still .md-grip { display: none; }
-.md-panel { display: grid; gap: var(--sp-2); justify-items: start; padding-top: var(--sp-2); font-size: var(--fs-sm); }
+/* Reserve space for the camera toolbar outside the projection. Canvas and handles must have identical bounds. */
+.md-stage { min-width: 0; }
+.md-stage .ms-view { overflow: visible; margin-top: 38px; }
+.md-stage .ms-top { inset: -38px 0 auto; max-width: 100%; }
+.md-stage .ms-top .ms-group { margin-inline-end: auto; background: var(--panel-3); }
+.md-stage .ms-top .ms-button { color: var(--ink); background: var(--panel-3); }
+.md-stage .ms-top .ms-button:hover { color: var(--link); background: var(--accent-soft); }
+.md-stage .ms-top .ms-button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.md-stage .ms-top .ms-word { min-width: 38px; padding-inline: 8px; }
+.md-stage .ms-menu { top: 4px; right: 4px; max-height: calc(100% - 8px); }
+.md-stage .ms-bar { border-radius: var(--r-md); background: var(--panel-2); padding: 3px 6px; }
+.md-stage .ms-track { margin-inline: 14px; }
+.md-stage .ms-track .md-reach::after {
+  content: ""; position: absolute; left: var(--md-frame); top: 0; width: 2px; height: 100%;
+  transform: translateX(-50%); background: var(--ms-fill);
+}
+.md-grip:hover::after, .md-grip.md-held::after { box-shadow: 0 0 0 4px var(--ms-range); }
+.md-handle.md-selected::before { box-shadow: 0 0 0 2px var(--ms-fill), 0 0 0 5px var(--ms-range); }
+.md-handles:has(.md-held) .md-handle:not(.md-selected,.md-held) { opacity: .48; }
+.md-handles:has(.md-held) .md-handle:not(.md-held) .md-name { opacity: 0; }
+@container ms (max-width: 600px) {
+  .md-stage .ms-track { flex-basis: calc(100% - 28px); }
+  .md-stage .ms-top .ms-word { min-width: 30px; padding-inline: 4px; }
+}
+@container ms (max-width: 330px) {
+  .md-stage .ms-top { overflow-x: auto; }
+  .md-stage .ms-top .ms-group { flex: none; }
+}
+
+/* Inspector. Only the central controls scroll on a desktop, so checks cannot displace the save action. */
+.md-panel {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: var(--sp-2); padding-block-start: var(--sp-2);
+  font-size: var(--fs-sm); line-height: 1.45; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
 .md-panel p, .md-issues, .md-list { margin: 0; }
-.md-now { font-size: var(--fs-base); }
-.md-numbers { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); color: var(--ink-2); }
-.md-numbers:empty, .md-status:empty { display: none; }
-.md-worse, .md-issues { color: var(--warn-fg); }
-.md-issues, .md-list { padding-inline-start: var(--sp-5); display: grid; gap: var(--sp-1); }
-.hl-dialog .md-list button, .md-list button { border: 0; background: transparent; padding: 2px 6px; text-align: start; border-radius: var(--r-sm); }
-.md-list button[aria-pressed="true"] { background: var(--accent-soft); color: var(--link); }
+.md-panel > *, .md-scroll > *, .md-options > * { min-width: 0; }
+.md-scroll, .md-options, .md-tracks, .md-checks, .md-extent, .md-footer {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: var(--sp-2); align-content: start;
+}
+.md-scroll { padding: 3px; scroll-padding-block: 4px; }
+.md-title, .md-part-label { font-weight: 600; color: var(--ink); }
+.md-part, .md-part-label, .md-playback, .md-check, .md-modes, .md-extras, .md-precision {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.md-part-label { flex: 1 1 135px; min-width: 0; }
+.hl-dialog .md-pick { flex: 1 1 92px; min-width: 90px; padding-inline: 6px; font-weight: 600; }
+.hl-dialog .md-panel .mini { border-radius: var(--r-sm); padding-inline: 8px; }
+.md-modes { gap: 3px; }
+.md-precision { align-items: end; }
+.md-field { display: grid; gap: 3px; flex: 1 1 54px; min-width: 0; color: var(--ink-2); font-size: var(--fs-xs); }
+.hl-dialog .md-field input {
+  width: 100%; padding: 4px; font: var(--fs-sm) var(--mono); color: var(--ink); background: var(--panel); appearance: textfield;
+  border: 1px solid var(--line); border-radius: var(--r-sm); font-variant-numeric: tabular-nums;
+}
+.md-field:focus-within { color: var(--link); }
+.hl-dialog .md-field input:focus { border-color: var(--link); }
+.hl-dialog .md-field input:user-invalid { border-color: var(--warn-fg); }
+.md-extent, .md-tracks, .md-checks { border-top: 1px solid var(--line); padding-top: var(--sp-2); gap: var(--sp-1); }
+.md-scopes { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); background: var(--panel-3); border-radius: var(--r-md); padding: 3px; gap: 3px; }
+.hl-dialog .md-scopes button:not([hidden]) {
+  display: flex; gap: 7px; align-items: center; justify-content: center; padding-block: 3px; border: 0; background: transparent;
+}
+.hl-dialog .md-scopes button:hover { background: var(--panel); }
+.hl-dialog .md-options button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.md-shape { display: block; width: 20px; height: 10px; flex: none; background: currentColor; border-radius: 2px; opacity: .78; }
+[data-scope="local"] > .md-shape, .md-fill[data-scope="local"] { clip-path: polygon(0 100%, 22% 70%, 42% 6%, 50% 0, 58% 6%, 78% 70%, 100% 100%); }
+[data-scope="onward"] > .md-shape, .md-fill[data-scope="onward"] { clip-path: polygon(0 100%, 32% 0, 100% 0, 100% 100%); }
+[data-scope="until"] > .md-shape, .md-fill[data-scope="until"] { clip-path: polygon(0 0, 68% 0, 100% 100%, 0 100%); }
+.md-check { min-height: 30px; cursor: pointer; color: var(--ink-2); }
+.md-playback .md-check { margin-inline-start: auto; }
+.hl-dialog .md-check input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
+.md-now { padding: 7px 9px; border-inline-start: 3px solid var(--accent); background: var(--panel-2); border-radius: var(--r-sm); color: var(--ink-2); }
+.md-detail { color: var(--ink); font-weight: 600; }
+.md-span { display: block; }
+.md-numbers, .md-issues { display: grid; gap: var(--sp-1); color: var(--ink-2); }
+.md-worse, .md-issues, .md-status[data-state="checkedBad"] { color: var(--warn-fg); }
+.md-issues { padding-inline-start: var(--sp-5); }
+.md-list { display: grid; gap: 2px; list-style: none; padding: 0; }
+.hl-dialog .md-list button {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(36px,1.6fr) minmax(0,1fr); align-items: center; gap: 6px; width: 100%;
+  background: transparent; text-align: start; border: 1px solid transparent; padding-block: 3px;
+}
+.hl-dialog .md-list button:hover { background: var(--panel-3); }
+.hl-dialog .md-list button[aria-pressed="true"] { background: var(--accent-soft); color: var(--link); border-color: var(--accent); }
+.md-at { text-align: end; font-size: var(--fs-xs); }
+.md-lane, .md-fill { display: block; height: 12px; border-radius: 2px; }
+.md-lane { position: relative; background: var(--panel-3); }
+.md-fill { position: absolute; min-width: 2px; background: var(--accent); opacity: .58; }
+.md-marker { position: absolute; width: 2px; top: -2px; bottom: -2px; transform: translateX(-50%); background: var(--link); }
+.md-footer { border-top: 1px solid var(--line); padding: var(--sp-2) 3px 3px; }
+.md-extras > button { flex: 1 1 auto; }
+.md-extra-note, .md-keys { flex-basis: 100%; color: var(--ink-2); }
+.md-keys { white-space: pre-line; padding: var(--sp-2); background: var(--panel-2); border-radius: var(--r-sm); }
+.md-actions { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,.65fr) minmax(0,1.1fr); gap: 6px; }
+.md-actions [data-go="keep"] { grid-column: 1/-1; }
 .md-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--ink-2); }
-/* While a motion is dragged, its own buttons stay in sight; those of the finished piece give up their place at the bottom. */
+.md-checks:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+.hl-dialog .md-panel .md-jump { color: var(--link); background: transparent; border: 0; padding: 0; text-decoration: underline; }
+.md-status[data-state="kept"] { font-weight: 600; color: var(--link); }
+.md-status[data-state="kept"] button { width: 100%; }
+.md-footer:has([data-state="kept"]) [data-go="keep"], .md-extra-note:empty, .md-numbers:empty, .md-status:empty { display: none; }
+
+/* Give the editor the width of the window and put take actions back in the normal flow. */
+.hl-backdrop .hl-dialog:has(.md-panel) { width: min(1640px, 100%); height: min(1120px, 96dvh); }
 .hl-dialog .hl-take:has(.md-panel) .hl-delivery { position: static; }
-.md-actions { position: sticky; bottom: 0; z-index: 1; justify-self: stretch; padding-block: var(--sp-2); background: var(--panel); }
+.hl-take:has(.md-panel) { gap: var(--sp-2); }
+.hl-take:has(.md-panel) > .hl-head > :first-child { display: flex; align-items: center; flex-wrap: wrap; flex: 1; min-width: 0; gap: 0 var(--sp-3); }
+.hl-take:has(.md-panel) > .hl-head .hl-sub { margin: 0; }
+.hl-take:has(.md-panel) > .hl-head .hl-name-press { margin-inline: 0; padding-inline: 0; }
+.hl-split:has(.md-panel) .hl-pictured .hl-thumb { width: 60px; height: 45px; }
 .hl-look-wait.md-wait { grid-auto-flow: row; align-content: center; gap: var(--sp-3); }
-/* The two numbers and the buttons stay in sight below the picture. */
-.hl-pane .md-stage .ms:not(:fullscreen) > .ms-view { height: clamp(210px, calc(100cqh - 350px), 660px); }
-.hl-pane .md-panel { min-height: 136px; min-width: 0; overflow-wrap: anywhere; }
-@container (max-width: 720px) {
-  .hl-pane .md-stage .ms:not(:fullscreen) > .ms-view { height: clamp(210px, 36dvh, 380px); }
+.hl-pane .md-stage .ms:not(:fullscreen) > .ms-view { height: clamp(235px, 42dvh, 500px); }
+@media (min-width: 711px) and (max-width: 1280px) {
+  .hl-split:has(.md-panel) { grid-template-columns: 165px minmax(0,1fr); }
+  .hl-split:has(.md-panel) .hl-pictured .hl-id { display: none; }
+  .hl-split:has(.md-panel) .hl-pictured .hl-thumb { width: 44px; height: 33px; }
+}
+@media (min-width: 890px) {
+  .hl-split:has(.md-panel) { grid-template-columns: clamp(165px, 16%, 226px) minmax(0,1fr); }
+  .hl-work-body:has(.md-panel) { grid-template-columns: minmax(0,1fr) clamp(158px, 15%, 208px); }
+  .hl-work-body:has(.md-panel) .hl-story .hl-version { grid-template-columns: minmax(0,1fr); }
+  .hl-work-body:has(.md-panel) .hl-story .hl-thumb { width: 100%; height: auto; aspect-ratio: 4/3; }
+}
+@container (min-width: 760px) and (min-height: 440px) {
+  .hl-take:has(.md-panel) { min-height: 100%; }
+  .hl-dialog .hl-take:has(.md-panel) .hl-look { flex: 1 0 495px; }
+  .hl-dialog .hl-take .hl-look-stage:has(.md-panel) {
+    display: grid; grid-template-columns: minmax(0,1fr) clamp(335px,31%,370px); grid-template-rows: minmax(0,1fr);
+    gap: var(--sp-4); flex: 1 1 0; min-height: 495px;
+  }
+  .hl-pane .md-stage .ms:not(:fullscreen) { height: 100%; }
+  .hl-pane .md-stage .ms:not(:fullscreen) > .ms-view { flex: 1 1 0; height: auto; min-height: 230px; }
+  .md-panel { padding: 0 0 0 var(--sp-3); border-inline-start: 1px solid var(--line); }
+  .md-scroll { flex: 1; min-height: 0; overflow: auto; padding-inline-end: 6px; }
+  .md-footer { max-height: 54%; overflow: auto; }
+  .md-scroll::-webkit-scrollbar, .md-footer::-webkit-scrollbar { width: 6px; }
+}
+@container (min-width: 560px) and (max-width: 759px) {
+  .md-scroll { grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--sp-2) var(--sp-4); }
+  .md-options { grid-row: span 3; }
+  .md-actions { display: flex; }
+  .md-actions [data-go="keep"] { margin-inline-start: auto; }
+}
+
+/* Motion edit timeline and curves */
+/* Frame numbers scrub the playhead. The diamonds below them move edits. */
+.md-time {
+  flex: none; min-width: 0; padding: 3px 6px 4px; border-radius: var(--r-md); background: var(--panel-2);
+  color: var(--ink); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; line-height: 1.2;
+  container: mdtime / inline-size;
+}
+.md-time [hidden] { display: none; }
+.md-time-tools { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.md-time-count { margin-inline: 5px auto; color: var(--ink-2); }
+.md-time-now { min-width: 7ch; text-align: center; font-weight: 600; padding-inline: 3px; color: var(--link); }
+.md-time:not(.md-time-moving) .md-time-now, .md-time-moving .md-time-frame { display: none; }
+.hl-dialog .md-time .md-time-frame {
+  width: 64px; min-width: 0; min-height: 25px; height: 25px; padding: 1px 4px; border-radius: var(--r-sm);
+  font: 600 12px var(--mono); text-align: center; color: var(--link); border: 1px solid var(--line); background: var(--panel);
+}
+.md-time-moving .md-time-now { background: var(--accent); color: var(--accent-ink); border-radius: var(--r-sm); }
+.hl-dialog .md-time .md-time-tool {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 26px; min-height: 25px; padding: 1px 6px;
+  border: 0; border-radius: var(--r-sm); background: var(--panel); color: var(--ink); font-size: inherit; white-space: nowrap;
+}
+.hl-dialog .md-time-tool:not(:disabled):hover { color: var(--link); background: var(--accent-soft); }
+.md-time-tool:disabled { opacity: .45; }
+.md-time-tool[data-time^="zoom"] { font: 16px var(--mono); }
+.md-time-extent { margin-inline-start: 5px; color: var(--link); font-weight: 600; }
+.md-time-plot { position: relative; margin: 2px 9px 0; cursor: ew-resize; touch-action: none; user-select: none; }
+.md-time-ruler { position: relative; height: 21px; color: var(--ink-2); }
+.md-time-ruler:focus-visible { outline: 2px solid var(--link); border-radius: var(--r-sm); }
+.md-time-tick {
+  position: absolute; top: 1px; height: 19px; transform: translateX(-50%); white-space: nowrap;
+  font: 11px/13px var(--mono); pointer-events: none;
+}
+.md-time-tick::after { content: ""; position: absolute; bottom: 0; height: 5px; left: 50%; border-left: 1px solid currentColor; opacity: .55; }
+.md-time-lane { position: relative; height: 21px; background: var(--panel-3); border-radius: 3px; }
+.md-time-span { position: absolute; inset-block: 1px; border-inline: 1px solid var(--accent); background: var(--accent-soft); }
+.md-time-head {
+  position: absolute; top: 14px; bottom: -1px; width: 2px; transform: translateX(-50%);
+  background: var(--link); pointer-events: none;
+}
+.md-time-head::before {
+  content: ""; position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 10px; height: 7px;
+  background: var(--link); clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.hl-dialog .md-time .md-time-key, .md-time-ghost {
+  position: absolute; z-index: 1; top: 0; width: 21px; min-width: 0; min-height: 0; height: 21px; padding: 0;
+  transform: translateX(-50%); background: transparent; border: 0; border-radius: 3px; color: var(--ink-2);
+  cursor: grab; touch-action: none; transition: none;
+}
+.md-time-key::before, .md-time-ghost::before {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 10px; height: 10px; border-radius: 1px;
+  transform: translate(-50%, -50%) rotate(45deg); border: 1.5px solid currentColor;
+  background: var(--panel); box-sizing: border-box;
+}
+.md-time-key:not([data-count="1"])::before { box-shadow: 3px -3px var(--panel), 4px -4px currentColor; }
+.hl-dialog .md-time .md-time-key:is(:hover,:focus-visible,[aria-pressed="true"]) { color: var(--link); z-index: 2; }
+.md-time-key:is(:hover,[aria-pressed="true"])::before, .md-time-ghost::before { width: 12px; height: 12px; background: var(--link); }
+.md-time-key[aria-pressed="true"]::before { border-color: var(--accent-ink); outline: 1px solid var(--link); }
+.md-time-moving .md-time-key { opacity: .55; }
+.md-time-ghost { z-index: 3; color: var(--accent-ink); pointer-events: none; }
+.md-time-moving .md-time-plot { cursor: grabbing; }
+@container mdtime (max-width: 390px) {
+  .md-time-count { display: none; }
+  .md-time-tool[data-time="zoomOut"] { margin-inline-start: auto; }
+  .hl-dialog .md-time .md-time-tool { min-width: 22px; padding-inline: 4px; }
+}
+@container mdtime (max-width: 340px) {
+  .md-time-extent { display: none; }
+}
+@container mdtime (max-width: 290px) {
+  .md-time-tools { flex-wrap: wrap; }
+  .md-time-now { min-width: 0; padding-inline: 0; }
+  .hl-dialog .md-time .md-time-tool { padding-inline: 3px; }
+}
+.md-curves {
+  flex: none; min-width: 0; border-block-start: 1px solid var(--line); font-size: var(--fs-xs);
+  color: var(--ink-2); font-variant-numeric: tabular-nums; line-height: 1.4;
+}
+.md-curves [hidden] { display: none; }
+.md-curves summary { cursor: pointer; padding: 5px 2px; color: var(--ink); }
+.md-curve-title { font-weight: 600; }
+.md-curve-sample { float: right; color: var(--link); }
+.md-curve-empty { padding: 6px; }
+.md-curve-tools, .md-curve-tools label, .md-curve-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.md-curve-tools > .md-key-edit { margin-inline-end: auto; min-width: 0; }
+.md-curves .md-curve-tools [data-curve=expand] {
+  color: var(--link); background: var(--panel); border: 1px solid var(--line); margin-inline-start: auto;
+}
+.md-curves .md-curve-tools [data-curve=expand]:is([aria-pressed=true],:focus-visible,:hover) {
+  border-color: var(--link); background: var(--accent-soft);
+}
+.md-curves .md-curve-tools :is(input,select,.mini) {
+  width: auto; min-width: 0; min-height: 26px; height: 26px; padding: 2px 5px; border-radius: var(--r-sm); font-size: var(--fs-xs);
+}
+.md-curves .md-curve-tools :is(input,select) { color: var(--ink); background: var(--panel); border: 1px solid var(--line); }
+.md-curves .md-curve-tools input[data-curve=amount] { width: 68px; font-variant-numeric: tabular-nums; }
+.md-curves .md-curve-tools input[data-curve=fade] { width: 52px; }
+.md-curves .md-curve-tools input[data-go=destination] { width: 60px; }
+.md-curves .md-key-edit [data-go=key-return] {
+  color: var(--link); font-weight: 600; background: var(--panel); border: 1px solid var(--line);
+}
+.md-curves .md-key-edit [data-go=key-return]:is([data-away=true],:hover,:focus-visible) {
+  background: var(--accent-soft); border-color: var(--link);
+}
+.md-curve-chart {
+  --curve: var(--link); position: relative; margin: 5px 13px 0; height: 80px; background-color: var(--panel-2);
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px), linear-gradient(var(--line) 1px, transparent 1px);
+  background-size: 10% 25%; border-inline-end: 1px solid var(--line); border-radius: var(--r-sm);
+}
+.md-curve-chart:is([data-channel=x],[data-channel=pitchDegrees],[data-channel=leanDegrees]) { --curve: #d95253; }
+.md-curves[open][data-expanded=true] .md-curve-chart {
+  height: clamp(180px,35dvh,460px); margin: 26px 18px 4px calc(8ch + 11px); background-image: none;
+}
+.md-curves[open][data-expanded=true] .md-curve-chart[data-free=true] { margin-left: calc(4ch + 14px); }
+.md-curve-scale { display: none; position: absolute; inset: 0; pointer-events: none; user-select: none; }
+.md-curves[open][data-expanded=true] .md-curve-scale { display: block; }
+.md-curve-frame, .md-curve-level { position: absolute; }
+.md-curve-frame { top: 0; bottom: 0; border-left: 1px solid var(--line); }
+.md-curve-level { left: 0; right: 0; border-top: 1px solid var(--line); }
+.md-curve-frame::before, .md-curve-level::before { position: absolute; white-space: nowrap; color: var(--ink-2); }
+.md-curve-frame::before { content: attr(data-frame); bottom: calc(100% + 3px); transform: translateX(-50%); }
+.md-curve-level::before { content: attr(data-value); right: calc(100% + 10px); transform: translateY(-50%); }
+.md-curves[open][data-expanded=true] :is(.md-curve-tools,.md-curve-footer) :is(input,select,.mini) { min-height: 32px; }
+.md-curve-chart:is([data-channel=y],[data-channel=yawDegrees],[data-channel=twistDegrees],[data-channel=forwardDegrees]) { --curve: #18966e; }
+.md-curve-chart:is([data-channel=z],[data-channel=sideDegrees],[data-channel=raiseDegrees]) { --curve: #4186e6; }
+.md-curve-chart::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--ink-2); opacity: .35; }
+.md-curve-chart > svg, .md-curve-plot { position: absolute; inset: 0; width: 100%; height: 100%; }
+.md-curve-plot { cursor: crosshair; touch-action: none; }
+.md-curve-chart > svg { pointer-events: none; overflow: hidden; }
+.md-curve-chart > svg path:first-child { fill: var(--curve); opacity: .13; }
+.md-curve-chart > svg path:last-child { fill: none; stroke: var(--curve); stroke-width: 2.2px; }
+.md-curve-anchor { position: absolute; inset-block: 14% 0; border-inline-start: 1px dashed var(--curve); pointer-events: none; }
+.md-curve-anchor::before {
+  content: ""; position: absolute; width: 9px; height: 9px; background: var(--curve); border: 1px solid var(--panel);
+  transform: translate(-50%,-50%) rotate(45deg);
+}
+.md-curve-cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink-2); pointer-events: none; }
+.md-curve-cursor::after { content: ""; position: absolute; top: var(--md-sample); width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--panel); background: var(--ink); transform: translate(-50%,-50%); }
+.md-curve-grip {
+  position: absolute; width: 24px; height: 24px; display: grid; place-items: center; touch-action: none;
+  transform: translate(-50%,-50%); cursor: ew-resize; top: 86%; color: var(--ink-2);
+}
+.md-curve-grip::after { content: ""; height: 13px; width: 5px; background: currentColor; border: 1px solid var(--panel); border-radius: 2px; }
+.md-curve-grip[data-curve=value] { cursor: ns-resize; color: var(--curve); }
+.md-curve-grip[data-curve=value]::after { width: 10px; height: 10px; transform: rotate(45deg); }
+.md-curve-grip:is(:hover,:focus-visible,.md-held)::after { box-shadow: 0 0 0 2px currentColor; }
+.md-curve-grip[aria-disabled=true] { opacity: .55; cursor: default; }
+.md-curve-footer { justify-content: space-between; flex-wrap: nowrap; margin: 3px 4px 0; text-align: center; }
+@container ms (max-width: 440px) {
+  .md-curve-sample { float: none; display: block; margin-inline-start: 16px; }
+  .md-curve-tools > .md-key-edit { flex-basis: 100%; }
+}
+
+.md-key-edit:not([hidden]) { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.md-key-warning { font-size: var(--fs-xs); color: var(--warn-fg); }
+.md-key-warning:empty, .md-stage .md-curve-tools [hidden], .md-stage .md-curve-body[hidden], .md-stage .md-curves [hidden] { display: none; }
+.md-stage .md-key-edit [data-go=key-remove] { color: var(--warn-fg); }
+.md-stage .ms:not(:fullscreen) > .ms-chips { flex-wrap: nowrap; overflow-x: auto; flex: none; }
+.md-stage .ms-chips-title { white-space: nowrap; }
+.md-stage .ms-bar { flex: none; }
+@container (min-width: 760px) and (min-height: 440px) {
+  .hl-dialog .hl-take .hl-look-stage:has(.md-curves[open]) { min-height: 660px; }
+  .hl-dialog .hl-take:has(.md-curves[open]) .hl-look { flex-basis: 660px; }
+}
+.md-stage .ms:fullscreen > .ms-view { min-height: 160px; }
+.md-stage .ms:fullscreen { overflow-y: auto; }
+
+/* HyperLink can share a workspace with the conversation without reloading the project. */
+.hl-backdrop .hl-dialog > .modal-head { gap: 6px; flex-wrap: nowrap; }
+.hl-backdrop .hl-dialog > .modal-head > h3 { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-backdrop .hl-dialog > .modal-head > .icon-btn { order: 2; }
+.hl-window-tools { display: flex; align-items: center; gap: 3px; }
+.hl-dialog .hl-window-button {
+  display: inline-flex; gap: 6px; align-items: center; justify-content: center; font-size: var(--fs-xs);
+  padding: 3px 9px; border-radius: var(--r-sm); background: transparent; border-color: transparent; white-space: nowrap;
+}
+.hl-dialog .hl-window-button:hover { color: var(--link); background: var(--accent-soft); }
+.hl-window-button::before { content: ""; width: 13px; height: 11px; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 2px; }
+.hl-window-button[data-icon="min"]::before { height: 9px; border: 0; border-bottom: 1.5px solid; border-radius: 0; }
+.hl-window-button[data-icon="dock"]::before { background: linear-gradient(90deg, transparent 40%, currentColor 40% 52%, transparent 52%); }
+.hl-window-button[data-icon="restore"]::before { width: 11px; height: 10px; box-shadow: 2px -2px var(--panel), 3px -3px currentColor; }
+.hl-backdrop[data-window="max"] { padding: 0; }
+.hl-backdrop:is([data-window="max"],[data-window="dock"]) .hl-dialog {
+  width: 100%; height: 100dvh; max-width: none; max-height: none; border-radius: 0; border: 0;
+}
+.hl-backdrop:is([data-window="min"],[data-window="dock"]) { z-index: 42; position: fixed; right: 0; bottom: 0; }
+.hl-backdrop[data-window="min"] { right: 12px; bottom: 12px; }
+.hl-backdrop[data-window="min"] .hl-dialog { width: min(342px,calc(100vw - 24px)); height: auto; box-shadow: 0 5px 24px #0003; }
+.hl-backdrop[data-window="min"] .hl-dialog > :is(.modal-body,.modal-foot),
+.hl-backdrop[data-window="min"] .hl-window-button:not([data-window-action="min"]) { display: none; }
+.hl-backdrop[data-window="dock"] { top: 0; width: var(--hl-dock-width,62vw); box-shadow: -2px 0 12px #0002; }
+.hl-window-divider { display: none; }
+body:has(> .hl-backdrop[data-window="dock"]) #appFrame { width: calc(100vw - var(--hl-dock-width,62vw)); }
+body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-body {
+  --rail-w: 0px; --lane-x: 16px; --side-now: 0px; --look-lane: calc(100% - 32px); grid-template-columns: 0 minmax(0,1fr);
+}
+body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-views { grid-column: 1 / -1; }
+body:has(> .hl-backdrop[data-window="dock"]) #appFrame :is(.task-rail,.look-rail,.look-open,.tool-pane,.right-resize-handle,.steward-side,#lookSides) { display: none; }
+body:has(> .hl-backdrop[data-window="dock"]) #appFrame .app-views > :is(.app-shell,.steward-shell) { grid-template-columns: minmax(0,1fr) 0; }
+@media (min-width: 1100px) {
+  .hl-backdrop[data-window="dock"] .hl-window-divider {
+    display: block; position: absolute; inset: 0 auto 0 0; width: 6px; border-inline-start: 2px solid var(--line);
+    touch-action: none; cursor: ew-resize; z-index: 2;
+  }
+  .hl-window-divider:is(:hover,:focus-visible) { background: var(--accent); }
+}
+@media (max-width: 1099px) {
+  .hl-backdrop[data-window="dock"] { top: auto; width: 100%; }
+  .hl-backdrop[data-window="dock"] .hl-dialog { height: 65dvh; }
+  body:has(> .hl-backdrop[data-window="dock"]) #appFrame { height: 35dvh; width: 100%; }
+}
+@media (max-width: 550px) {
+  .hl-backdrop .hl-dialog > .modal-head { padding-inline: 6px; }
+  .hl-dialog .hl-window-button { font-size: 0; gap: 0; width: 32px; }
+}
+
+/* The editor fills a maximized or docked review window. Returning to the player
+   restores the review panes and navigation without losing the selected work. */
+@supports selector(&) {
+  .hl-backdrop:is([data-window="max"],[data-window="dock"]):has(.md-panel) {
+    & .hl-project { height: 100%; min-width: 0; }
+    & .hl-content { container: mdworkspace / inline-size; }
+    & :is(.hl-nav,.hl-home,.hl-above,.hl-story),
+    & .hl-pane:has(.md-panel) > :not(.hl-take,.hl-error),
+    & .hl-take > :not(.hl-look,.hl-error) { display: none; }
+
+    /* Keep the work switcher and current version above the stage. */
+    & .hl-open-work { padding: 4px 10px 8px; flex: 1 1 0; }
+    & .hl-work-top { flex: none; flex-wrap: nowrap; margin-bottom: 5px; }
+    & .hl-work-top strong { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    & .hl-work-body {
+      display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); flex: 1 1 0;
+    }
+    & .hl-split { display: grid; flex: 1 1 0; }
+    & .hl-pane:has(.md-panel) {
+      container: mdwork / size; min-width: 0; min-height: 0; padding: 0; gap: 0;
+      overflow: auto; scrollbar-gutter: auto;
+    }
+    & .hl-split .hl-pane { padding: 6px 10px; }
+    & .hl-take, & .hl-take .hl-look { min-width: 0; min-height: 0; gap: 0; flex: 1 0 auto; }
+    & .hl-take .hl-look-stage:has(.md-panel) {
+      display: flex; flex-direction: column; min-height: 0; gap: 8px; flex: none;
+    }
+    & .md-stage .ms:not(:fullscreen) { gap: 4px; }
+    & .md-stage .ms:not(:fullscreen) > .ms-view { height: clamp(250px,47dvh,600px); flex: none; }
+    & .md-stage .ms:not(:fullscreen) .md-curve-chart { height: clamp(58px,8dvh,96px); }
+    & .md-stage .ms:not(:fullscreen) .md-curve-chart[data-free=true] { height: clamp(96px,13dvh,156px); }
+    & .md-stage .ms:not(:fullscreen) .md-curves[open][data-expanded=true] .md-curve-chart { height: clamp(180px,35dvh,460px); }
+
+    @container mdwork (max-width: 759px) {
+      & .md-stage .ms:not(:fullscreen) > .ms-chips { flex-wrap: wrap; }
+    }
+
+    @container mdworkspace (max-width: 860px) {
+      & .hl-work-top > button:not([data-edition="back"]) { display: none; }
+      & .hl-open-work { padding-inline: 6px; }
+      & .hl-split { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+      & .hl-split .hl-list { display: flex; flex: none; gap: 6px; padding: 3px; scrollbar-gutter: auto; }
+      & .hl-list .hl-entry { flex: 0 0 160px; padding: 4px; margin: 0; }
+      & .hl-list :is(.hl-labels,.hl-id,.hl-sub) { display: none; }
+    }
+
+    /* The inspector scrolls independently. The stage can still scroll vertically
+       on very short windows, so none of the controls need to overlap the canvas. */
+    @container mdwork (min-width: 760px) {
+      & .hl-take, & .hl-take .hl-look { flex: 1 1 0; }
+      & .hl-take .hl-look-stage:has(.md-panel) {
+        display: grid; grid-template-columns: minmax(0,1fr) clamp(308px,30%,368px);
+        grid-template-rows: minmax(0,1fr); flex: 1 1 0; gap: 10px;
+      }
+      & .md-stage { min-height: 0; }
+      & .md-stage .ms:not(:fullscreen) { height: 100%; }
+      & .md-stage .ms:not(:fullscreen) > .ms-view { flex: 1 1 0; height: auto; min-height: 220px; }
+      & .md-panel { padding: 0 0 0 8px; border-inline-start: 1px solid var(--line); }
+      & .md-scroll { flex: 1; min-height: 0; overflow: auto; }
+      & .md-footer { max-height: 54%; overflow: auto; }
+    }
+
+    /* Let the graph use the space beside the playhead and keyframe ruler. */
+    @container mdwork (min-width: 1020px) {
+      & .md-stage .ms:not(:fullscreen):has(.md-curves[open] .md-curve-body:not([hidden])) {
+        display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr);
+        grid-template-rows: minmax(258px,1fr) auto auto; column-gap: 10px;
+        & > * { grid-column: 1 / -1; }
+        & > .ms-view { grid-row: 1; }
+        & > .ms-bar { grid-area: 2 / 1; min-width: 0; align-self: end; flex-wrap: wrap; gap: 2px; }
+        & .ms-track { flex-basis: calc(100% - 28px); order: 1; }
+        & .ms-clock { flex: 1; min-width: max-content; text-align: center; white-space: nowrap; }
+        & > .md-time { grid-area: 3 / 1; align-self: start; }
+        & > .md-curves { grid-area: 2 / 2 / 4; }
+        /* Keep the viewport and ruler together when the graph occupies the right column. */
+        &:has(> .md-curves[data-expanded=true]) {
+          & > .ms-view { grid-column: 1; min-width: 0; }
+          & .ms-top { overflow-x: auto; }
+          & .ms-top .ms-word { min-width: 30px; padding-inline: 4px; }
+          & > .md-curves { grid-row: 1 / 4; border-top: 0; border-inline-start: 1px solid var(--line); padding-inline-start: 8px; }
+          @supports selector(details::details-content) {
+            & > .md-curves { display: flex; flex-direction: column; }
+            & > .md-curves::details-content,
+            & > .md-curves .md-curve-body { display: flex; flex-direction: column; flex: 1 1 auto; }
+            & > .md-curves .md-curve-chart { flex: 1 0 210px; }
+          }
+        }
+      }
+    }
+  }
+}
+
+/* The tangent editor uses weight on Y and time within each ramp on X. */
+.md-curve-body { container: mdgraph / inline-size; }
+.md-curves .md-curve-footer { flex-wrap: wrap; }
+.md-curves[data-expanded=true] .md-curve-footer > span:is(:first-child,:last-child) { visibility: hidden; }
+.md-curve-footer :is(select,input,.mini) {
+  font-size: var(--fs-xs); min-height: 25px; height: 25px; width: auto; min-width: 0;
+  padding: 2px 4px; border-radius: var(--r-sm); font-variant-numeric: tabular-nums;
+}
+.md-curve-footer :is(select,input) { background: var(--panel); color: var(--ink); border: 1px solid var(--line); }
+.md-curve-handles, .md-curve-handles label { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.md-curve-handles label { flex-wrap: nowrap; gap: 2px; }
+.md-curves .md-curve-handles input[data-curve] { width: 65px; padding-inline: 3px; }
+.md-curve-footer:has(.md-curve-handles:not([hidden])) {
+  display: grid; grid-template-columns: auto auto minmax(0,1fr) auto; column-gap: 5px;
+}
+.md-curve-handles { justify-content: center; }
+.md-curve-chart[data-free=true]::before {
+  inset: 0; height: auto; opacity: .6; pointer-events: none;
+  background: repeating-linear-gradient(120deg, var(--line) 0 2px,transparent 2px 6px) left / var(--md-before) 100% no-repeat,
+    repeating-linear-gradient(120deg, var(--line) 0 2px,transparent 2px 6px) right / var(--md-after) 100% no-repeat,
+    linear-gradient(var(--line),var(--line)) 0 86% / 100% 1px no-repeat;
+}
+.md-curve-chart line { stroke: var(--ink-2); stroke-width: 1.4px; stroke-dasharray: 4 2; }
+.md-curve-chart line[data-selected=true] { stroke: var(--link); stroke-width: 1.8px; stroke-dasharray: none; }
+.md-curve-handle {
+  position: absolute; display: grid; place-items: center; width: 26px; height: 26px;
+  transform: translate(-50%,-50%); cursor: grab; touch-action: none; color: var(--ink-2);
+}
+.md-curve-handle:is(:focus-visible,.md-held) { z-index: 3; }
+.md-curve-handle:is(:focus-visible,.md-held)::before {
+  content: attr(data-caption); position: absolute; top: 25%; left: 100%; white-space: pre; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm);
+  padding: 3px 6px; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.md-curve-handle[data-left=true]::before { left: auto; right: 100%; }
+.md-curve-handle[data-above=true]::before { top: auto; bottom: 25%; }
+.md-curve-handle::after {
+  content: ""; box-sizing: border-box; width: 11px; height: 11px; border-radius: 50%;
+  border: 2px solid currentColor; background: var(--panel); box-shadow: 0 0 0 1px var(--panel);
+}
+.md-curve-handle[data-selected=true] { z-index: 1; color: var(--link); }
+.md-curve-handle[data-selected=true]::after { background: currentColor; }
+.md-curve-handle:is(:hover,:focus-visible,.md-held)::after { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px currentColor; }
+.md-curve-handle.md-held { cursor: grabbing; }
+.md-curve-handle[aria-disabled=true] { opacity: .55; cursor: default; }
+@container mdgraph (max-width: 590px) {
+  .md-curves .md-curve-tools .md-key-edit { flex-basis: 100%; }
+}
+@container mdgraph (max-width: 490px) {
+  .md-curve-footer:has(.md-curve-handles:not([hidden])) { grid-template-columns: auto minmax(0,1fr) auto; }
+  .md-curve-footer [data-curve=mode] { justify-self: center; }
+  .md-curve-handles { grid-row: 2; grid-column: 1 / -1; }
 }

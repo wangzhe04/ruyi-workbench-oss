@@ -26,6 +26,8 @@ beforeEach(async () => {
   install();
   make('div', { id: 'stab-steward' }); make('div', { id: 'settingsModal' });
   markup(SCHEDULE);
+  const section = index.slice(index.indexOf('<div class="model-assign-row" data-assign="steward">'));
+  markup(section.slice(0, section.indexOf('<div class="model-assign-row settings-expert-only" data-assign="subagent">')));
   make('div', { id: 'cfgStewardMemoryPanel' }); make('div', { id: 'cfgStewardDecisions' });
   make('select', { id: 'cfgStewardDecisionsThread' }); make('input', { id: 'cfgStewardDecisionsDate' });
   const calls = [];
@@ -42,14 +44,387 @@ beforeEach(async () => {
     return answer ? answer(body) : { ok: true };
   };
   const { createStewardSettingsDomain } = await load('steward-settings.js');
-  page.domain = createStewardSettingsDomain({ api, state, t });
+  page.domain = createStewardSettingsDomain({ api, state, t, saveConfigPartial: patch => page.save?.(patch) ?? false });
   page.domain.bindStewardSettings();
 });
 const press = async (label, within = form('')) => { within.querySelectorAll('button').find(button => button.textContent === label).click(); await tick(); };
 const submit = async () => { form('Form').dispatchEvent(new Event('submit')); await tick(); };
 const openNew = async () => { form('NewBtn').click(); await tick(); };
+const choose = (name, value) => { form(name).value = value; form(name).dispatchEvent(new Event('change')); };
+const savedTasks = () => page.calls.filter(([method, url]) => ['PATCH', 'POST'].includes(method) && !url.endsWith('/preview')).map(([, , body]) => body);
+const confirmTask = async answer => { document.querySelector('[data-confirm="' + answer + '"]').click(); await tick(); };
+async function scheduleLocale(locale, next = false) {
+  // The shared confirmation panel reads the real catalog, not the t injected into the settings domain.
+  const { setLocale, setWording } = await load('i18n.js'), original = globalThis.fetch;
+  const { LEVEL_WORDS, LOOK_WORDS } = await load('look.js');
+  setWording(next ? { ...LEVEL_WORDS, ...LOOK_WORDS } : null);
+  try {
+    globalThis.fetch = async url => Response.json(texts[path.basename(url.pathname, '.json')]);
+    await setLocale(locale);
+  } finally { globalThis.fetch = original; }
+}
+async function newTask(permissionMode, kind = 'prompt') {
+  await scheduleLocale('zh-CN');
+  page.state.config.permissionMode = permissionMode;
+  await openNew();
+  form('Title').value = 'Report'; form('Text').value = 'Write the report';
+  choose('PayloadKind', kind);
+}
 const values = () => ({ title: form('Title').value, text: form('Text').value, kind: form('Kind').value, payload: form('PayloadKind').value, target: form('Target').value, permission: form('Permission').value,
   missed: form('OnMissed').value, grace: form('Grace').value, days: form('DaysBlock').querySelectorAll('input').filter(day => day.checked).length });
+
+function backups(initial = []) {
+  const field = name => $('cfgStewardFallback' + name);
+  const pick = (name,value) => { field(name).value = value; field(name).dispatchEvent(new Event('change')); };
+  const writes = [], { config } = page.state;
+  Object.assign(config, { stewardFallbacksV1: initial, stewardProviderId: 'main', providers: [
+    {id:'main',model:'primary',models:[{id:'primary'},{id:'other'}]}, {id:'alt',label:'Backup',model:'a',models:[{id:'a'},{id:'b'}]}, {id:'extra',model:'c'},
+    {id:'off',enabled:false}, {id:'speech',models:[{id:'asr',caps:['asr']}]}, {id:'toolbox-1'}, {id:'claude-cli'}
+  ].map(p=>({type:'openai-compat',baseUrl:'https://test.invalid/',...p})) });
+  page.save = patch => { writes.push(patch); Object.assign(config,patch); return true; };
+  page.domain.fillStewardSettings();
+  const rows = () => field('List').children;
+  return { field,pick,writes,rows,config };
+}
+
+const mixedModels = () => [{id:'dictate',caps:['asr']}, {id:'live',caps:['asr-stream','audio']}, 'legacy-text', {id:'plain'}];
+const stewardPick = (field, value) => {
+  const node = $('cfgSteward' + field);
+  node.value = value;
+  node.dispatchEvent(new Event('change'));
+};
+const availableIds = node => node.options.filter(option => !option.disabled).map(option => option.value);
+
+test('mixed speech defaults stay invalid in the primary, backups and both tiers, including after catalog refresh', async () => {
+  const { field, pick, rows, writes, config } = backups([{providerId:'alt',model:'live'}, {providerId:'alt',model:''}]);
+  Object.assign(config.providers[1], { model:'dictate', models:mixedModels() });
+  Object.assign(config, { stewardProviderId:'alt', stewardModel:'live', stewardThreadModels:{
+    strong:{providerId:'alt',model:'dictate'}, fast:{providerId:'alt',model:'custom-text'},
+  } });
+  page.domain.fillStewardSettings();
+  pick('Provider','alt');
+  const primary = $('cfgStewardModel'), strong = $('cfgStewardStrongModel'), fast = $('cfgStewardFastModel');
+  const { refreshModelSelects } = await load('model-catalog.js');
+  refreshModelSelects();
+  for (const node of [primary,strong,fast,field('Model')]) {
+    const ids = availableIds(node);
+    assert(!ids.includes('live') && !ids.includes('dictate') && !ids.includes(''));
+    assert(ids.includes('legacy-text') && ids.includes('plain'));
+    assert.match(node.options[0].textContent, /语音识别/);
+  }
+  assert.equal(primary.value, 'live');
+  assert.equal(strong.value, 'dictate');
+  assert.equal(fast.value, 'custom-text');
+  assert.equal(fast.getAttribute('aria-invalid'), 'false');
+  assert.equal(primary.getAttribute('aria-invalid'), 'true');
+  assert.match(field('Primary').textContent, /语音识别/);
+  assert.match(rows()[0].textContent, /跳过.*语音识别/);
+  assert.match(rows()[1].textContent, /跳过.*语音识别/);
+  assert.equal(field('Add').disabled, true);
+  assert.match(field('Status').textContent, /语音识别/);
+  stewardPick('Model','live');
+  stewardPick('StrongModel','dictate');
+  assert.deepEqual(writes, []);
+  pick('Model','legacy-text');
+  assert.equal(field('Add').disabled, false);
+  field('Add').click(); await tick();
+  assert.deepEqual(config.stewardFallbacksV1.at(-1), {providerId:'alt', model:'legacy-text'});
+});
+
+test('embedding models stay out of steward primary, tiers and backups without filtering the regular provider list', async () => {
+  const { field, pick, rows, writes, config } = backups([{providerId:'alt',model:'vec'}, {providerId:'only',model:''}]);
+  const vector = {id:'vec',caps:['embedding']};
+  const mixed = config.providers[1];
+  Object.assign(mixed, {model:'vec',models:[vector, {id:'voice-in',caps:['audio-input']}, 'legacy-embedding-name']});
+  config.providers.push({...mixed,id:'only',label:'Only',models:[vector]},
+    {...mixed,id:'no-text',label:'No text',models:[vector,{id:'live',caps:['asr-stream']}]});
+  const { chatProviders } = await load('util.js');
+  assert.ok(chatProviders(config).some(p => p.id === 'only'));
+  Object.assign(config, {stewardProviderId:'alt',stewardThreadModels:{
+    strong:{providerId:'alt',model:'vec'}, fast:{providerId:'alt',model:'custom-embedding-name'},
+  }});
+  page.domain.fillStewardSettings();
+  pick('Provider','alt');
+  for (const node of [$('cfgStewardProviderId'), $('cfgStewardStrongProviderId'), $('cfgStewardFastProviderId'),field('Provider')]) {
+    assert(!availableIds(node).some(id => ['only','no-text'].includes(id)));
+    assert(availableIds(node).includes('alt'));
+  }
+  for (const node of [$('cfgStewardModel'), $('cfgStewardStrongModel'), $('cfgStewardFastModel'), field('Model')]) {
+    assert(!availableIds(node).includes('vec'));
+    assert(!availableIds(node).includes(''));
+    assert(availableIds(node).includes('legacy-embedding-name'));
+    assert(availableIds(node).includes('voice-in'));
+    assert.match(node.options[0].textContent,/向量化/);
+  }
+  assert(availableIds($('cfgStewardFastModel')).includes('custom-embedding-name'));
+  assert.match(field('Primary').textContent,/向量化/);
+  assert.match(rows()[0].textContent,/跳过.*向量化/);
+  assert.match(rows()[1].textContent,/跳过.*向量化/);
+  assert.match(field('Status').textContent,/向量化/);
+  assert.equal(field('Add').disabled,true);
+  stewardPick('StrongModel','vec');
+  stewardPick('FastProviderId','alt');
+  assert.deepEqual(writes,[]);
+  stewardPick('FastModel','voice-in');
+  assert.deepEqual(config.stewardThreadModels.fast,{providerId:'alt',model:'voice-in'});
+  pick('Model','legacy-embedding-name');
+  assert.equal(field('Add').disabled,false);
+  field('Add').click(); await tick();
+  assert.deepEqual(config.stewardFallbacksV1.at(-1),{providerId:'alt',model:'legacy-embedding-name'});
+});
+
+test('automatic tiers skip inherited embedding models but allow the same service with a conversation model', () => {
+  const {config} = backups();
+  Object.assign(config.providers[1], {model:'vec',models:[{id:'vec',caps:['embedding']},{id:'reader',caps:['video-input']}]});
+  Object.assign(config,{activeProvider:'alt',newThreadEngine:'last',lastUsedEngineRoute:{engine:'openai',providerId:'alt',model:'vec'}});
+  verifyAutomaticTiers('main · primary');
+  config.lastUsedEngineRoute.model = 'reader';
+  verifyAutomaticTiers('Backup · reader');
+  config.newThreadEngine = 'global';
+  verifyAutomaticTiers('main · primary');
+});
+
+test('switching to a mixed service with an ASR default waits for a conversation model and saves the pair together', async () => {
+  const { config, writes } = backups();
+  Object.assign(config.providers[1], { model:'live', models:mixedModels() });
+  config.stewardThreadModels = { fast: { providerId:'extra', model:'c' } };
+  page.domain.fillStewardSettings();
+  for (const prefix of ['', 'Strong', 'Fast']) {
+    const before = writes.length;
+    stewardPick(prefix + 'ProviderId', 'alt');
+    const select = $('cfgSteward' + prefix + 'Model');
+    assert.equal(select.disabled, false);
+    assert.equal(select.options[0].disabled, true);
+    assert.equal(select.getAttribute('aria-invalid'), 'true');
+    assert.equal(writes.length, before);
+    stewardPick(prefix + 'Model', 'plain');
+    assert.equal(writes.length, before + 1);
+    assert.equal(select.getAttribute('aria-invalid'), 'false');
+    if (!prefix) assert.deepEqual(writes.at(-1), { stewardProviderId:'alt', stewardModel:'plain' });
+    else assert.deepEqual(config.stewardThreadModels[prefix.toLowerCase()], { providerId:'alt', model:'plain' });
+  }
+  assert.deepEqual(config.stewardThreadModels.strong, { providerId:'alt', model:'plain' });
+});
+
+function verifyAutomaticTiers(expected) {
+  page.domain.fillStewardSettings();
+  for (const prefix of ['Strong', 'Fast']) {
+    const node = $('cfgSteward' + prefix + 'Model');
+    assert.equal(node.disabled, true);
+    assert.equal(node.value, '');
+    assert.equal(node.options[0].textContent, expected);
+  }
+}
+
+test('automatic tiers inherit an eligible new thread route before the steward fallback and ignore model-only overrides', () => {
+  const {config, writes} = backups();
+  config.stewardModel = 'manual';
+  config.stewardThreadModels = { fast:{model:'ignored'} };
+  config.activeProvider = 'extra';
+  config.lastUsedEngineRoute = { engine:'openai',providerId:'alt',model:'b' };
+  verifyAutomaticTiers('extra · c');
+  config.newThreadEngine = 'last';
+  verifyAutomaticTiers('Backup · b');
+  config.lastUsedEngineRoute.providerId = 'removed';
+  verifyAutomaticTiers('extra · c');
+  config.lastUsedEngineRoute.providerId = 'alt';
+  config.newThreadEngine = 'global';
+  verifyAutomaticTiers('extra · c');
+  config.activeProvider = 'claude-cli';
+  verifyAutomaticTiers('main · manual');
+  config.activeProvider = 'extra';
+  Object.assign(config.providers[0], {model:'dictate', models:mixedModels()});
+  config.stewardModel = 'live';
+  verifyAutomaticTiers('extra · c');
+  config.providers[2].enabled = false;
+  verifyAutomaticTiers('Backup · b');
+  config.lastUsedEngineRoute = {engine:'openai', providerId:'main',model:'dictate'};
+  verifyAutomaticTiers('Backup · a');
+  stewardPick('FastModel', 'ignored');
+  assert.deepEqual(writes, []);
+});
+
+test('automatic tiers skip inherited ASR or disabled routes and make no promise when CLI availability controls the result', () => {
+  const { config, writes } = backups();
+  Object.assign(config.providers[1], { model:'dictate', models:mixedModels() });
+  Object.assign(config, { activeProvider:'extra', newThreadEngine:'last', stewardModel:'manual',
+    lastUsedEngineRoute:{engine:'openai',providerId:'alt',model:'live'} });
+  verifyAutomaticTiers('main · manual');
+  config.lastUsedEngineRoute.model = 'plain';
+  verifyAutomaticTiers('Backup · plain');
+  config.providers[1].enabled = false;
+  verifyAutomaticTiers('main · manual');
+  config.lastUsedEngineRoute = {engine:'agent',agentCliType:'claude'};
+  verifyAutomaticTiers(t('settings.steward.threadModels.auto'));
+  config.stewardProviderId = '';
+  verifyAutomaticTiers('extra · c');
+  config.activeProvider = '';
+  config.useClaudeCode = false;
+  delete config.lastUsedEngineRoute;
+  verifyAutomaticTiers(t('settings.steward.fallback.noPrimary'));
+  assert.deepEqual(writes, []);
+});
+
+test('backup providers are opt-in, ordered and saved as an independent steward setting', async () => {
+  const {field,pick,writes,rows,config} = backups();
+  assert.equal(rows().length,0);
+  assert.deepEqual(field('Provider').options.map(o=>o.value),['','main','alt','extra']);
+  assert.equal(field('Add').disabled,true);
+  pick('Provider','alt');
+  assert.deepEqual(field('Model').options.map(o=>o.value),['','a','b']);
+  assert.equal(writes.length,0);
+  field('Add').click(); await tick();
+  assert.deepEqual(writes,[{stewardFallbacksV1:[{providerId:'alt',model:''}]}]);
+  assert.equal(field('Add').disabled,true);
+  pick('Model','b');
+  field('Add').click(); await tick();
+  pick('Provider','extra');
+  assert.equal(field('Model').value,'');
+  field('Add').click(); await tick();
+  assert.equal(rows().length,3);
+  assert.ok(rows()[0].querySelectorAll('button')[0].disabled);
+  assert.ok(rows()[2].querySelectorAll('button')[1].disabled);
+  rows()[2].querySelectorAll('button')[0].click(); await tick();
+  assert.deepEqual(config.stewardFallbacksV1,[{providerId:'alt',model:''},{providerId:'extra',model:''},{providerId:'alt',model:'b'}]);
+  rows()[0].querySelectorAll('button')[1].click(); await tick();
+  rows()[1].querySelectorAll('button')[2].click(); await tick();
+  assert.deepEqual(config.stewardFallbacksV1,[{providerId:'extra',model:''},{providerId:'alt',model:'b'}]);
+  assert.match(rows()[1].textContent,/2\. Backup · b/);
+  assert.equal(config.stewardProviderId,'main');
+});
+
+test('a backup cannot duplicate the resolved primary or an earlier default under another spelling', async () => {
+  const {field,pick,writes,rows,config}=backups();
+  assert.match(field('Primary').textContent,/main · primary/);
+  pick('Provider','main');
+  assert.equal(field('Add').disabled,true);
+  assert.match(field('Status').textContent,/首选/);
+  pick('Model','primary');
+  assert.equal(field('Add').disabled,true);
+  pick('Model','other');
+  assert.equal(field('Add').disabled,false);
+  field('Add').click(); await tick();
+  pick('Provider','alt');
+  assert.match(field('Model').options[0].textContent,/默认 · a/);
+  field('Add').click(); await tick();
+  assert.match(rows()[1].textContent,/Backup · a/);
+  pick('Model','a');
+  assert.equal(field('Add').disabled,true);
+  assert.equal(writes.length,2);
+  config.providers[1].model = 'b';
+  config.stewardModel = 'other';
+  document.dispatchEvent(new CustomEvent('ruyi:config-changed'));
+  assert.match(field('Primary').textContent,/main · other/);
+  assert.match(rows()[0].textContent,/跳过.*首选/);
+  assert.match(rows()[1].textContent,/Backup · b/);
+  assert.equal(field('Add').disabled,false);
+  assert.equal(writes.length,2,'changing the primary never rewrites the backup list');
+});
+
+test('follow global, missing, disabled and duplicate backups are labelled in both languages without sending anything', async () => {
+  const initial = [
+    {providerId:'missing',model:'old'}, {providerId:'off',model:'x'}, {providerId:'speech',model:'y'},
+    {providerId:'alt',model:''}, {providerId:'alt',model:'a'}, {providerId:'extra',model:''},
+  ];
+  const {field,rows,writes,config}=backups(initial);
+  Object.assign(config,{stewardProviderId:'',activeProvider:'main',newThreadEngine:'last',
+    lastUsedEngineRoute:{engine:'openai',providerId:'alt',model:'b'}});
+  config.providers[0].model='';
+  config.providers[2].model='';
+  page.domain.fillStewardSettings();
+  assert.match(field('Primary').textContent,/main · primary/);
+  assert.equal(field('Count').textContent,'已选 6 / 8');
+  assert.equal(field('Keys').hidden,false);
+  assert.match(rows()[0].textContent,/missing.*已移除/);
+  assert.match(rows()[1].textContent,/off.*已停用/);
+  assert.match(rows()[2].textContent,/speech.*对话接口/);
+  assert.doesNotMatch(rows()[3].textContent,/跳过/);
+  assert.match(rows()[4].textContent,/跳过.*已经添加/);
+  assert.match(rows()[5].textContent,/跳过.*指定模型/);
+  try {
+    zh=texts['en-US'];
+    window.dispatchEvent(new Event('i18n:change'));
+    assert.match(rows()[0].textContent,/Skipped · Provider removed/);
+    assert.match(rows()[1].textContent,/Skipped · Provider disabled/);
+    assert.match(field('Count').textContent,/6 of 8/);
+    config.activeProvider='claude-cli';
+    document.dispatchEvent(new CustomEvent('ruyi:config-changed'));
+    assert.match(field('Primary').textContent,/Choose a provider/);
+    assert.doesNotMatch(field('Primary').textContent,/claude-cli/);
+    assert.equal(writes.length,0);
+    rows()[0].querySelectorAll('button')[2].click(); await tick();
+    assert.deepEqual(config.stewardFallbacksV1,initial.slice(1));
+  } finally { zh=texts['zh-CN']; }
+});
+
+test('Alt arrows retain keyboard focus on the moved backup and removal focuses the next useful control', async () => {
+  const {field,rows,writes,config}=backups([{providerId:'extra',model:''},{providerId:'alt',model:''}]);
+  const remove = i => rows()[i].querySelectorAll('button')[2];
+  const key = (key,extra) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,...extra}));
+  remove(1).focus();
+  assert.equal(key('ArrowUp'),true);
+  assert.equal(key('ArrowUp',{altKey:true,repeat:true}),false);
+  assert.equal(writes.length,0);
+  assert.equal(key('ArrowUp',{altKey:true}),false);
+  await tick();
+  assert.equal(config.stewardFallbacksV1[0].providerId,'alt');
+  assert.equal(document.activeElement,remove(0));
+  assert.match(document.activeElement.getAttribute('aria-label'),/1\. Backup · a/);
+  document.dispatchEvent(new CustomEvent('ruyi:config-changed'));
+  assert.equal(document.activeElement,remove(0));
+  document.activeElement.click(); await tick();
+  assert.equal(document.activeElement,remove(0));
+  assert.equal(field('Keys').hidden,true);
+  document.activeElement.click(); await tick();
+  assert.equal(document.activeElement,field('Provider'));
+});
+
+test('refresh follows the focused combination and an in-flight save never takes focus back from another setting', async () => {
+  const {rows,config}=backups([{providerId:'alt',model:'b'},{providerId:'extra',model:''}]);
+  const remove = i => rows()[i].querySelectorAll('button')[2];
+  remove(0).focus();
+  config.stewardFallbacksV1.reverse();
+  document.dispatchEvent(new CustomEvent('ruyi:config-changed'));
+  assert.equal(document.activeElement,remove(1));
+  const pending = Promise.withResolvers();
+  page.save = async patch => { await pending.promise; Object.assign(config,patch); return true; };
+  remove(1).click();
+  $('cfgStewardProviderId').focus();
+  pending.resolve(); await tick();
+  assert.equal(rows().length,1);
+  assert.equal(document.activeElement,$('cfgStewardProviderId'));
+});
+
+test('a stale Add cannot save a backup that became the primary since the last draw', () => {
+  const {pick,field,writes,config}=backups();
+  pick('Provider','alt');
+  assert.equal(field('Add').disabled,false);
+  config.stewardProviderId='alt';
+  field('Add').click();
+  assert.equal(writes.length,0);
+  assert.equal(field('Add').disabled,true);
+  assert.match(field('Status').textContent,/首选/);
+});
+
+test('at most eight backups, missing endpoints stay visible, failed changes restore the saved order', async () => {
+  const initial = Array.from({length:8},(_,i)=>({providerId:'old'+i,model:'saved'}));
+  const {field,rows,config}=backups(initial);
+  assert.equal(rows().length,8);
+  assert.equal(field('Provider').disabled,true);
+  assert.match(rows()[0].textContent,/old0/);
+  const pending = Promise.withResolvers(); let saves = 0;
+  page.save = () => { saves++; return pending.promise; };
+  rows()[0].querySelectorAll('button')[2].focus();
+  rows()[0].querySelectorAll('button')[2].click();
+  rows()[0].querySelectorAll('button')[2].click();
+  assert.equal(saves,1);
+  pending.resolve(false); await tick();
+  assert.deepEqual(config.stewardFallbacksV1,initial);
+  assert.equal(rows().length,8);
+  assert.equal(rows()[0].querySelectorAll('button')[2].disabled,false);
+  assert.equal(document.activeElement,rows()[0].querySelectorAll('button')[2]);
+  assert.equal(field('Status').textContent,t('settings.steward.saveFailed'));
+});
 
 test('a new task starts empty after another one was edited or created', async () => {
   await openNew();
@@ -69,6 +444,108 @@ test('a new task starts empty after another one was edited or created', async ()
   assert.deepEqual(created.target, { mode: 'new-session' });
   await openNew();
   assert.deepEqual(values(), empty, 'after one was created');
+});
+
+test('a wide default on a new scheduled turn takes effect only after confirmation of that exact save', async () => {
+  await newTask('auto');
+  assert.equal(form('Permission').value, 'bypass');
+  assert.equal(form('PermissionHint').textContent, t('settings.steward.schedule.permission.wide'));
+  await submit();
+  assert.deepEqual(savedTasks(), []);
+  assert.match(document.querySelector('.confirm-panel').textContent, /Report/);
+  assert.match(document.querySelector('.confirm-panel').textContent, /付款/);
+  await confirmTask('cancel');
+  assert.deepEqual(savedTasks(), []);
+  await submit();
+  form('Text').value = 'A different report';
+  await confirmTask('ok');
+  assert.deepEqual(savedTasks(), [], 'a changed task cannot borrow that approval');
+  await submit();
+  await confirmTask('ok');
+  assert.deepEqual(savedTasks().map(body => body.autonomy), [{ permissionMode:'bypass', fullAutoConfirmed:true }]);
+  await newTask('auto');
+  choose('Permission', '');
+  choose('Target', 'always-new');
+  assert.equal(form('Permission').value, '');
+  await submit();
+  assert.equal(savedTasks()[1].autonomy, undefined);
+});
+
+test('the schedule option and its own warning use the live language and appearance', async () => {
+  await newTask('auto');
+  try {
+    for (const locale of ['zh-CN','en-US']) for (const next of [false,true]) {
+      await scheduleLocale(locale,next);
+      const words = texts[locale], option = form('Permission').querySelector('option[value="bypass"]');
+      assert.equal(option.textContent, words[next ? 'look.rights.bypass' : 'stewardShell.permission.bypass.label']);
+      await submit();
+      const question = document.querySelector('.confirm-panel').textContent;
+      assert.ok(question.includes(words['settings.steward.schedule.permission.confirm'].replace('{{title}}','Report')));
+      assert.ok(question.includes(words[next ? 'look.canStopBypass' : 'stewardShell.permission.bypassConfirm4']));
+      await confirmTask('cancel');
+    }
+    assert.deepEqual(savedTasks(), []);
+  } finally { await scheduleLocale('zh-CN'); }
+});
+
+test('a scheduled playbook previews without approval, the actual save asks once', async () => {
+  page.answers['/api/playbooks'] = () => ({ ok:true, playbooks:[{id:'report',revision:'rev1',title:'Report',inputs:[]}] });
+  page.answers['/api/scheduler/tasks/preview'] = () => ({ ok:true, times:[], timezone:'local' });
+  await newTask('bypass', 'playbook');
+  assert.equal(form('Permission').value, 'bypass');
+  await submit();
+  const preview = page.calls.find(([,url]) => url.endsWith('/preview'))[2];
+  assert.deepEqual(preview.autonomy, { permissionMode:'bypass' });
+  assert.deepEqual(savedTasks(), []);
+  assert.equal(document.querySelector('[data-confirm="ok"]'), null);
+  await submit();
+  await confirmTask('ok');
+  assert.deepEqual(savedTasks()[0].autonomy, { permissionMode:'bypass', fullAutoConfirmed:true });
+});
+
+test('reminders and steward-only schedules never send a hidden permission', async () => {
+  await newTask('bypass');
+  choose('Target', 'steward');
+  await submit();
+  await newTask('auto');
+  choose('PayloadKind', 'reminder');
+  await submit();
+  assert.deepEqual(savedTasks().map(body => body.autonomy), [undefined, undefined]);
+});
+
+test('the scheduler respects lower global rights before approval and if they change while confirming', async () => {
+  await newTask('plan');
+  const option = form('Permission').querySelector('option[value="bypass"]');
+  assert.ok(option.disabled);
+  assert.equal(form('Permission').value, '');
+  assert.match(form('PermissionHint').textContent, /智能自动/);
+  page.state.config.permissionMode = 'auto';
+  document.dispatchEvent(new CustomEvent('ruyi:config-changed'));
+  assert.ok(!option.disabled);
+  assert.equal(form('Permission').value, '', 'a config change cannot increase an open draft');
+  choose('Permission', 'bypass');
+  await submit();
+  page.state.config.permissionMode = 'default';
+  await confirmTask('ok');
+  assert.deepEqual(savedTasks(), []);
+  assert.ok(option.disabled);
+  assert.equal(form('FormError').textContent, t('settings.steward.schedule.permission.chooseLower'));
+});
+
+test('editing keeps saved rights and never turns an old blank or unapproved task into a fully automatic one', async () => {
+  page.state.config.permissionMode = 'bypass';
+  for (const [autonomy, expected] of [[{},''], [{ permissionMode:'plan' },'plan'], [{ permissionMode:'bypass' },''],
+    [{ permissionMode:'bypass', fullAutoConfirmed:true },'bypass']]) {
+    page.answers['/api/scheduler/tasks'] = () => ({ ok:true, tasks:[{...TASK,autonomy}] });
+    await page.domain.loadSchedule();
+    await press(t('settings.steward.schedule.edit'));
+    assert.equal(form('Permission').value, expected);
+    if (expected === 'bypass') form('CancelBtn').click();
+    else {
+      await submit();
+      assert.deepEqual(savedTasks().at(-1).autonomy, { permissionMode:expected });
+    }
+  }
 });
 
 test('what is not filled in is named before anything is sent, a wrong cron line and a time that has passed too', async () => {

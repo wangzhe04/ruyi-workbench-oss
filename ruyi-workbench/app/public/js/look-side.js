@@ -115,7 +115,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
       ...(helpers ? [['agent-runs', 'look.side.helpers', helpers]] : []),
       ['files', 'look.side.folder', fileBasename(folder || '') || folder],
       ['memory', 'look.side.memory', t('memory.toolbox.title')],
-      ['audit', 'look.side.record', t('look.side.recordHint')],
+      ['audit', 'look.side.record'],
       ...(!helpers ? [['agent-runs', 'workflow.shortTitle']] : []), ['usage', 'tool.usage'],
     ]) {
       const line = button(key, () => detail(tab));

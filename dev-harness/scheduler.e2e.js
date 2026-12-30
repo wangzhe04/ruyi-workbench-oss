@@ -52,7 +52,7 @@ const HOUR = 3600000;
 const DAY = 24 * HOUR;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let fail = 0;
+let fail = 0, autoReadBack = false;
 const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
 
 function kill(child) { if (child && child.pid) { try { killOwnTree(child); } catch { /* already gone */ } } }
@@ -152,7 +152,17 @@ function startProvider(port) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const id = 'chatcmpl-sched';
     res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] }) + '\n\n');
-    if (userText.includes('EMPTYAFTER') && !toolDone) {
+    const priorTools = messages.filter(m => m.role === 'tool');
+    if (userText.includes('UNATTENDED_CHECK') && priorTools.length < 2) {
+      const readBack = priorTools.length === 1;
+      const name = readBack ? 'powershell_run' : 'file_write';
+      const args = readBack ? { command: 'Get-Content -Raw -LiteralPath ./unattended-report.txt', cwd: WORK }
+        : { path: path.join(WORK, 'unattended-report.txt'), content: 'SCHEDULE_READ_VERIFIED' };
+      const call = { index: 0, id: readBack ? 'call_verify' : 'call_report', type: 'function', function: { name, arguments: JSON.stringify(args) } };
+      for (const choice of [{ delta: { tool_calls: [call] }, finish_reason: null }, { delta: {}, finish_reason: 'tool_calls' }]) {
+        res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, ...choice }] }) + '\n\n');
+      }
+    } else if (userText.includes('EMPTYAFTER') && !toolDone) {
       emptyAfterWrites += 1;
       res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_k', type: 'function', function: { name: 'file_write', arguments: JSON.stringify({ path: path.join(WORK, `daily-report-${emptyAfterWrites}.txt`), content: 'report' }) } }] }, finish_reason: null }] }) + '\n\n');
       res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\n\n');
@@ -163,6 +173,9 @@ function startProvider(port) {
       res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: JSON.stringify({ path: path.join(WORK, 'scheduled.txt'), content: 'x' }) } }] }, finish_reason: null }] }) + '\n\n');
       res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\n\n');
     } else {
+      if (userText.includes('UNATTENDED_CHECK') && priorTools.length === 2) {
+        autoReadBack = priorTools[1].tool_call_id === 'call_verify' && JSON.stringify(priorTools[1].content).includes('SCHEDULE_READ_VERIFIED');
+      }
       res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: { content: '定时任务跑完了' }, finish_reason: null }] }) + '\n\n');
       res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + '\n\n');
     }
@@ -472,8 +485,27 @@ function startProvider(port) {
     }
     await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + askId, null, token);
 
+    // Use the real native tool loop in our temporary workspace. Only the provider and clock are simulated.
+    if (process.platform === 'win32') {
+      const approved = await create({
+        title: '无人值守读回', schedule: { kind: 'cron', expr: '*/5 * * * *' },
+        target: { mode: 'new-session' }, payload: { kind: 'prompt', text: 'UNATTENDED_CHECK 写一份测试报告，再用 PowerShell 读回' },
+        autonomy: { permissionMode: 'bypass', fullAutoConfirmed: true },
+      });
+      const job = approved.json.task;
+      ok(approved.status === 200 && job?.autonomy.fullAutoConfirmed, 'J5 仅这条任务有全自动授权');
+      clock = Date.parse(job.nextRunAt) + 1000; setClock(clock);
+      const finished = reconciledOf(await waitFires(r => reconciledOf(r, job.id).length, 40000), job.id);
+      ok(finished.length === 1 && finished[0].outcome === 'succeeded',
+        'J6 全自动任务只完成一次，结果为 ' + (finished[0]?.outcome || '未完成'));
+      const report = path.join(WORK, 'unattended-report.txt');
+      ok(fs.existsSync(report) && fs.readFileSync(report, 'utf8') === 'SCHEDULE_READ_VERIFIED', 'J7 新线程无需人工审批即可写入工作区文件');
+      ok(autoReadBack, 'J8 执行 PowerShell 读回原文，模型收到命令结果');
+      await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + job.id, null, token);
+    }
+
     /* ═════════ K 没收尾:已经执行过有副作用的操作 → needs_you、不计连败;什么都没做 → failed ═════════ */
-    // acceptEdits:file_write(edit 档)直接放行 —— 全局 bypass 在定时回合里会被压回 default(永不含 bypass),那样 J 组的拒就先来了。
+    // acceptEdits:file_write(edit 档)直接放行。没有单项确认的任务不能继承全局 bypass。
     const kRes = await create({
       title: '把日报发给我', schedule: { kind: 'cron', expr: '*/1 * * * *' },
       payload: { kind: 'prompt', text: 'EMPTYAFTER 把日报发给我' },

@@ -57,6 +57,61 @@ async function planning() {
 }
 
 const wish = 'A tired knight walks to the gate, kneels, then stands up slowly';
+test('minimizing pauses native media and a play event that arrives after the window has gone', async () => {
+  await planning();
+  const audio = page.add('audio', '', '', frame.body), video = page.add('video', '', '', frame.body);
+  for (const node of [audio, video]) node.pause = () => { node.paused = true; };
+  const min = frame.backdrop.querySelector('[data-window-action=min]');
+  min.click();
+  assert.ok(audio.paused && video.paused);
+  audio.paused = false;
+  page.fire(audio,'play',{ bubbles: false });
+  assert.ok(audio.paused);
+  min.click();
+  audio.paused = false;
+  page.fire(audio,'play',{ bubbles: false });
+  assert.equal(audio.paused, false);
+});
+
+test('a film freezes on the same frame even if playback is still starting when minimized or switching to 3D', async context => {
+  const { mountPlayback } = await page.load('hyperlink-playback.js');
+  const { mountLook } = await page.load('hyperlink-look.js');
+  const { createHash } = require('node:crypto');
+  await planning();
+  const film = page.add('section', '', 'hl-media', frame.body), player = page.add('div', '', 'hl-player', film);
+  const life = new AbortController(), ctx = { sessionId:'s1', signal:life.signal, current:()=>true };
+  context.after(() => life.abort());
+  const bytes = Buffer.from('local fixture'), originalApi = page.api, make = document.createElement.bind(document);
+  const preview = { ref:lines[0].ref, sha256:createHash('sha256').update(bytes).digest('hex'), frames:60, fps:30, sourceFps:30, sourceStart:0, sourceEnd:60 };
+  context.mock.method(page,'api',(url,options) => url.endsWith('/preview') ?
+    new Response(bytes,{ headers:{ 'content-type':'video/mp4' } }) : originalApi(url,options));
+  let finish;
+  context.mock.method(document,'createElement',tag => {
+    const media = make(tag);
+    if (tag!=='video') return media;
+    Object.assign(media, { duration:2, load() {}, pause() { this.paused=true; },
+      play() { return new Promise(resolve => { finish=()=>{ this.paused=false; resolve(); }; }); } });
+    Object.defineProperty(media,'src',{ set() { queueMicrotask(() => media.onloadeddata?.()); } });
+    return media;
+  });
+  const look = mountLook(frame.body,[{item:{...preview,bytes:1e10},label:'demo'}],{...ctx,film,hasFilm:true});
+  mountPlayback(player,[{label:'demo',preview}],ctx);
+  player.querySelector('button').click();
+  const video = await until(()=>player.querySelector('video')), min = frame.backdrop.querySelector('[data-window-action=min]');
+  const scrub = player.querySelector('.hl-scrub');
+  for (const minimize of [true,false]) {
+    page.button(t('hl.play'),player).click();
+    video.currentTime = minimize ? .4 : .7;
+    if (minimize) min.click(); else look.show('stage');
+    finish();
+    await page.wait();
+    assert.ok(video.paused);
+    assert.ok(page.button(t('hl.play'),player));
+    assert.equal(scrub.value,minimize?'12':'21');
+    if (minimize) min.click();
+  }
+});
+
 test('a written wish is not thrown away by a slip beside the window, Esc or the cross without a question', async () => {
   page.type(await planning(), wish);
   page.answer = false;

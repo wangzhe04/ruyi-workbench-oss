@@ -234,6 +234,11 @@
   font-size: var(--fs-xs);
   color: var(--muted);
 }
+.steward-receipt { min-width: 0; overflow-wrap: anywhere; }
+.steward-receipt[data-dispatch="accepted"] { color: var(--ink-2); }
+.steward-receipt[data-receipt="backup"] > summary { cursor: pointer; color: var(--ink-2); }
+.steward-receipt[data-receipt="backup"] > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.steward-receipt[data-receipt="backup"] > div { margin-block-start: var(--sp-1); padding-inline-start: var(--sp-2); border-inline-start: 1px solid var(--line); }
 
 /* 管家思考时的「···」占位（不是转圈）：首个 delta 到达即被流式文字替换。 */
 .steward-typing {

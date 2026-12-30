@@ -95,12 +95,18 @@ async function stewardImplScheduleCreate(args, ctx, config) {
   // tier 也认(顶层给了就以顶层为准)。workdir 不在这张逐字段清单里:服务端自有字段,只由下面校验过的 cwd 写。
   const rawTarget = (args.target && typeof args.target === 'object' && !Array.isArray(args.target)) ? args.target : null;
   const target = args.tier !== undefined ? { ...(rawTarget || {}), tier: args.tier } : args.target;
+  // Only the workbench's confirmation dialog can supply this grant. Model arguments are never proof.
+  const fullAuto = args.payload?.kind === 'prompt' && !rawTarget?.steward && ['bypass', 'bypassPermissions'].includes(args.permissionMode);
+  if (fullAuto && !['auto', 'bypass', 'bypassPermissions'].includes(config.permissionMode)) {
+    return stewardFail('invalid_request', '全局权限较低，请按当前权限安排，或由用户在设置中调整。', { reason: 'permission_ceiling' });
+  }
   const normalized = normalizeSchedulerTask({
     title: args.title,
     schedule: args.schedule,
     payload: args.payload,
     target,
-    autonomy: { permissionMode: args.permissionMode },
+    autonomy: fullAuto && ctx?.userPressed === true && ctx.scheduleConfirmed === true
+      ? { permissionMode: 'bypass', fullAutoConfirmed: true } : { permissionMode: args.permissionMode },
     createdBy: 'steward',
     id: '',
     revision: 0,
@@ -132,6 +138,11 @@ async function stewardImplScheduleCreate(args, ctx, config) {
   const place = args.cwd && normalized.task.target.mode !== 'existing-session' && !normalized.task.target.steward ? stewardValidateCwd(args.cwd, config) : null;
   if (place && !place.ok) return stewardFail('outside_workspace', 'cwd 必须是工作区表里的一个(填名字就行)', { cwd: stewardSanitizeText(String(args.cwd)).slice(0, 200) });
   if (place && place.cwd) normalized.task.workdir = place.cwd;
+  if (fullAuto && !normalized.task.autonomy.fullAutoConfirmed) {
+    return stewardFail('propose_required', '请用户确认这条定时任务的内容和全自动权限。确认前不会创建。', {
+      reason: 'confirm_required', tool: 'steward_schedule_create', button: 'schedule_full_auto',
+    });
+  }
   // ③ 静默归一要如实说:修前文本超长被截、tier / permissionMode 被丢,返回里一个字都不提,模型以为都生效了。
   const notes = schedulerNormalizationNotes(args, normalized.task);
   normalized.task.id = makeId('sch');
@@ -143,6 +154,7 @@ async function stewardImplScheduleCreate(args, ctx, config) {
   schedulerEnsureTimer();
   schedulerEmitChanged(normalized.task.id, 'created', '');
   const row = schedulerToolRow(normalized.task);
+  if (fullAuto) row.permissionMode = 'bypass';
   const tier = String(normalized.task.target.tier || '');
   stewardAppendDecision({
     tool: 'steward_schedule_create', pressed: ctx?.userPressed,
@@ -185,7 +197,7 @@ function schedulerNormalizationNotes(schedArgs, schedTask) {
   const givenTier = given.tier !== undefined ? given.tier : (given.target && typeof given.target === 'object' ? given.target.tier : undefined);
   if (givenTier && !schedTask.target.tier) notes.push('tier 被忽略:它只对 prompt 载荷 + 每次开新线程(target.mode:new-session)有意义');
   const givenMode = String(given.permissionMode == null ? '' : given.permissionMode).trim();
-  if (givenMode && !schedTask.autonomy.permissionMode) notes.push(`permissionMode「${stewardSanitizeText(givenMode).slice(0, 20)}」没有生效(bypass 永远不给定时任务),这条任务跟随全局默认权限档`);
+  if (givenMode && !schedTask.autonomy.permissionMode) notes.push(`permissionMode「${stewardSanitizeText(givenMode).slice(0, 20)}」没有生效，这条任务跟随全局默认权限档`);
   const givenTargetMode = given.target && typeof given.target === 'object' ? String(given.target.mode || '') : '';
   if (givenTargetMode && givenTargetMode !== schedTask.target.mode) notes.push(`target.mode「${stewardSanitizeText(givenTargetMode).slice(0, 20)}」不认识,按 ${schedTask.target.mode} 处理`);
   return notes;

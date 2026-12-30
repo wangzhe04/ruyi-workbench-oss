@@ -14,7 +14,7 @@ import ast, sys, numpy as np
 from contextlib import contextmanager
 from types import SimpleNamespace
 tree = ast.parse(open(sys.argv[1], encoding="utf-8").read())
-tree.body = [n for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name in ("Clip", "Sequence", "span", "fade", "reading")]
+tree.body = [n for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name in ("Clip", "Sequence", "span", "fade", "influence", "valid_curve", "weights", "local_frames", "reading")]
 exec(compile(tree, sys.argv[1], "exec"))
 c = Clip.__new__(Clip)
 LIMBS = "left-hand", "right-hand", "left-foot", "right-foot"

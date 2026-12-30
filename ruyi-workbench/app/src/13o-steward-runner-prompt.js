@@ -493,6 +493,19 @@ function stewardVisitNotesPrompt(config) {
 const STEWARD_ACT_CONFIRM_MASK = '••••';
 const STEWARD_ACT_CONFIRM_EMPTY = '(空)';
 const STEWARD_ACT_CONFIRM_ABSENT = '(没给值)';
+// 备选顺序涉及把对话发给哪些服务。逐项列出，不能让通用 40 字裁剪隐藏第二个及后续目标。
+function stewardFallbackConfirmRows(value, english) {
+  const slots = stewardVisibleFallbacks(value);
+  const key = english ? 'Steward fallbacks' : '管家备选顺序';
+  if (!slots) return [{ key, value: english ? 'Invalid list' : '无效列表' }];
+  if (!slots.length) return [{ key, value: english ? 'Clear all fallbacks' : '清空全部备选' }];
+  const warning = english ? 'On failure, conversation context may be sent to these services in order'
+    : '服务失败时，可能按以下顺序将对话上下文发送给其他服务';
+  return [{ key, value: warning }, ...slots.map(({ providerId, model }, i) => ({
+    key: '#' + (i + 1), value: redact(stewardSanitizeText(providerId)) + ' · ' +
+      (model ? redact(stewardSanitizeText(model)) : english ? '(service default)' : '（服务默认模型）'),
+  }))];
+}
 function stewardActConfirmValueText(item) {
   if (item && item.tier === 'forbidden') return STEWARD_ACT_CONFIRM_MASK;
   const value = item ? item.value : undefined;
@@ -506,9 +519,12 @@ function stewardActConfirmValueText(item) {
 // 确认面板逐条要显示的纯文本行(前端只负责 textContent,不拼字、不解析)。
 function stewardActConfirmLines(spec) {
   const items = (spec && Array.isArray(spec.items)) ? spec.items : [];
+  if (spec?.scheduleFullAuto) return ['这条定时任务每次执行时都可自动运行命令、修改文件。', ...items.slice(1).map(item =>
+    stewardSanitizeBlock(typeof item.value === 'string' ? item.value : JSON.stringify(item.value)))];
   // 编号在 13q 换成任务标题(要读会话头),这里只管说法。
   if (spec?.watch) return items.map(item => item.key === 'sessionId' ? `任务 ${stewardSanitizeText(item.value)}` : item.value ? '交给管家看管' : '停止看管，任务本身不受影响');
-  return items.map(item => {
+  return items.flatMap(item => {
+    if (item.key === 'stewardFallbacksV1') return stewardFallbackConfirmRows(item.value, false).map(row => `${row.key} = ${row.value}`);
     if (spec?.threadPermission && item.key === 'permissionMode') return `这条任务的权限改成「${stewardPermissionLabel(item.value)}」`;
     const line = `${stewardSanitizeText(item && item.key)} = ${stewardActConfirmValueText(item)}`, plain = stewardSwitchText(item);
     return plain ? `${plain}（${line}）` : line;
@@ -516,10 +532,16 @@ function stewardActConfirmLines(spec) {
 }
 // 同一份清单的结构化写法,给不是中文的页面自己起话(同样的两道掩码;main = 按钮上写的那一项;on 只给开关类)。
 function stewardActSettingRows(spec) {
-  if (!spec || spec.watch || spec.threadPermission) return null;
+  if (!spec || spec.watch || spec.threadPermission || spec.scheduleFullAuto) return null;
   const said = item => { const text = stewardActConfirmValueText(item); return text === STEWARD_ACT_CONFIRM_EMPTY || text === STEWARD_ACT_CONFIRM_ABSENT ? '' : text; };   // '' = 空或没给,页面自己说
-  return spec.items.map(item => ({ key: stewardSanitizeText(item.key), value: said(item),
-    ...(item.key === spec.keys[0] ? { main: true } : {}), ...(stewardSwitchText(item) ? { on: item.value } : {}) }));
+  return spec.items.flatMap(item => {
+    const main = item.key === spec.keys[0] ? { main: true } : {};
+    if (item.key === 'stewardFallbacksV1') {
+      const [warning, ...slots] = stewardFallbackConfirmRows(item.value, true);
+      return [{ ...warning, ...main }, ...slots];
+    }
+    return { key: stewardSanitizeText(item.key), value: said(item), ...main, ...(stewardSwitchText(item) ? { on: item.value } : {}) };
+  });
 }
 // 确认清单按上act:纯文本一份,改设置的另有一份结构化的。
 function stewardActAsk(act, spec) {
@@ -535,6 +557,7 @@ function stewardSwitchText(item) {
 }
 function stewardActLabel(tool, args) {
   const a = (args && typeof args === 'object') ? args : {};
+  if (tool === 'steward_schedule_create' && stewardActConfirmSpec(tool, a)?.scheduleFullAuto) return '确认全自动定时任务';
   if (tool === 'steward_decide') {
     const action = String(a.action || '');
     return (STEWARD_DECIDE_LABELS[action] || action || '决定').slice(0, STEWARD_ACT_LABEL_MAX);
@@ -564,6 +587,7 @@ function stewardActLabel(tool, args) {
       const base = STEWARD_TOOL_LABELS[tool] || '去做';
       const first = confirmSpec.items.find(item => item.key === confirmSpec.keys[0]) || confirmSpec.items[0] || null;
       const more = confirmSpec.items.length > 1 ? ` 等 ${confirmSpec.items.length} 项` : '';
+      if (first?.key === 'stewardFallbacksV1') return (first.value?.length ? '确认管家备选顺序' : '清空管家备选') + more;
       const plain = first ? stewardSwitchText(first) : '';
       if (plain) return (plain + more).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX);
       if (first) return `${base}:${stewardSanitizeText(first.key)}=${stewardActConfirmValueText(first)}${more}`.slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX);
@@ -598,6 +622,7 @@ function stewardNormalizeAct(raw) {
   }
   // Buttons carry executable arguments, using the same schema as tool calls.
   let args = (raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)) ? raw.args : {};
+  if (tool === 'steward_config_set' && Object.hasOwn(args.patch || {}, 'stewardFallbacksV1') && !stewardVisibleFallbacks(args.patch.stewardFallbacksV1)) return null;
   // 「停掉它」这枚按钮模型常漏带执行身份,修前整枚被悄悄丢掉。管家说这句话的此刻,它指的就是现在这一次执行:在这里补上,不等用户点的时候再取。
   if (kind === 'tool' && tool === 'steward_thread_stop' && args.expectedExecution === undefined && safeSessionId(args.sessionId || '')) args = { ...args, expectedExecution: sessionExecutionSnapshot(safeSessionId(args.sessionId)) };
   if (kind === 'tool') {

@@ -1067,6 +1067,121 @@ test('filter keeps numbering and responds to a choice changed in another window'
   assert.equal(host.querySelectorAll('.look-work-card').length,2);
 });
 
+test('the gallery finds earlier edits, keeps conversation numbers and restores filters after opening a cover', async test => {
+  const { page,host,find,read } = await openShelf(test);
+  const numbers = () => host.querySelectorAll('.look-work-card').map(node => node.dataset.number);
+  const field = find('.look-shelf-query'), order = find('.look-shelf-order');
+  order.value = 'recent'; page.fire(order,'change');
+  assert.deepEqual(numbers(),['4','3','2','1']);
+  page.type(field,'HAPPY');
+  assert.deepEqual(numbers(),['1']);
+  assert.equal(find('.look-work-card').dataset.version,'3');
+  page.fire(field,'keydown',{key:'Enter'});
+  assert.equal(read().ref,works[0].cover.ref);
+  find('.look-work-back').click();
+  assert.equal(find('.look-shelf-query').value,'HAPPY');
+  assert.equal(document.activeElement.dataset.number,'1');
+  page.type(field,'＃２');
+  assert.deepEqual(numbers(),['2']);
+  page.type(field,'#222');
+  assert.deepEqual(numbers(),[]);
+  assert.ok(find('.look-shelf-empty'));
+  find('.look-shelf-reset').click();
+  assert.deepEqual(numbers(),['1','2','3','4']);
+  assert.equal(document.activeElement,field);
+});
+
+test('matching works keep an exact number and one clear action for all active filters', async test => {
+  const { page,host,find,shelf,series,t } = await openShelf(test);
+  series[0].edits = [{ action:'use',at:10 }];
+  await shelf.refresh();
+  const field = find('.look-shelf-query'), kind = find('.look-shelf-kind'), order = find('.look-shelf-order');
+  const chosen = find('.look-work-filter');
+  assert.equal(find('.look-shelf-reset'),null);
+  page.choose(chosen,'chosen');
+  assert.ok(find('.look-shelf-reset'));
+  page.choose(kind,'motion');
+  page.choose(order,'recent');
+  page.type(field,'happy');
+  assert.equal(host.querySelectorAll('.look-shelf-reset').length,1);
+  assert.equal(find('.look-shelf-count').textContent,t('look.shelf.count',{ shown:1,total:4 }));
+  assert.equal(find('.look-work-number').textContent,'#1');
+  assert.equal(find('.look-work-card').dataset.ref,series[0].ref);
+  assert.equal(find('.look-work-card').getAttribute('aria-description'),t('hl.versions.one',{ n:1 }));
+  find('.look-shelf-reset').click();
+  assert.equal(document.activeElement,field);
+  assert.deepEqual([field.value,kind.value,chosen.value,order.value],['','all','all','number']);
+  assert.equal(find('.look-shelf-reset'),null);
+  assert.deepEqual(host.querySelectorAll('.look-work-number').map(node => node.textContent),['#1','#2','#3','#4']);
+});
+
+test('vertical arrows follow the current grid and stay put on its last row', async test => {
+  const { page,find } = await openShelf(test);
+  const style = page.style, grid = find('.look-work-grid'), field = find('.look-shelf-query');
+  let columns = 5;
+  page.style = node => node === grid ? { gridTemplateColumns:Array(columns).fill('100px').join(' ') } : style(node);
+  const key = key => page.fire(document.activeElement,'keydown',{ key });
+  field.focus();
+  key('ArrowDown');
+  key('ArrowRight');
+  key('ArrowDown');
+  assert.equal(document.activeElement.dataset.number,'2');
+  columns = 3;
+  key('ArrowDown');
+  assert.equal(document.activeElement.dataset.number,'4');
+  columns = 2;
+  key('ArrowUp');
+  assert.equal(document.activeElement.dataset.number,'2');
+  key('ArrowUp');
+  assert.equal(document.activeElement,field);
+});
+
+test('date and media filters use the whole history even when an older version was chosen', async test => {
+  const now = new Date(), series = shelfRows();
+  series[0].edits = [{ action:'use', at:10 }];
+  series[2].at = now.getTime();
+  series.push({ ...series[3], ref:'rlink:'+'f'.repeat(32)+':1',profile:'audio', type:'audio.speech',
+    at:new Date(now.getFullYear(),now.getMonth(),now.getDate()-1,12).getTime(),work:{name:'Voice'} });
+  const { page,shelf,host,find } = await setupShelf(test,() => ({series}));
+  shelf.files(0);
+  await shelf.refresh();
+  const change = (cls,value) => { const node = find('.look-shelf-'+cls); node.value = value; page.fire(node,'change'); };
+  change('period','today');
+  assert.equal(host.querySelectorAll('.look-work-card').length,1);
+  assert.equal(find('.look-work-card').dataset.ref,series[0].ref);
+  change('period','week');
+  assert.equal(host.querySelectorAll('.look-work-card').length,2);
+  change('kind','audio');
+  assert.equal(find('.look-work-card').dataset.ref,series.at(-1).ref);
+  change('period','yesterday');
+  assert.equal(host.querySelectorAll('.look-work-card').length,1);
+  change('kind','motion');
+  assert.equal(find('.look-work-card'),null);
+  find('.look-shelf-reset').click();
+  assert.equal(find('.look-shelf-period').value,'anyDate');
+  assert.equal(host.querySelectorAll('.look-work-card').length,5);
+});
+
+test('live progress stays with the matching job while the search omits its neighbour', async test => {
+  const data = { series:shelfRows(), making:['Walk','Skip'].map((name,i) => ({ run:String(i+1).repeat(32),
+    profile:'motion', kind:'running', state:'running', work:{ name }, progress:.1 })) };
+  const { page,shelf,find,host } = await setupShelf(test,() => data);
+  shelf.files(0);
+  await shelf.refresh();
+  const field = find('.look-shelf-query');
+  field.focus();
+  page.type(field,'Skip');
+  assert.equal(host.querySelectorAll('.look-work-job').length,1);
+  data.making = data.making.map((row,i) => ({ ...row, progress:i ? .68 : .23 }));
+  await shelf.refresh();
+  assert.equal(document.activeElement,field);
+  assert.match(find('.look-work-job').textContent,/68%/);
+  assert.equal(find('.look-work-error').hidden,true);
+  page.fire(field,'keydown',{key:'Escape'});
+  assert.equal(host.querySelectorAll('.look-work-job').length,2);
+  assert.match(find('.look-work-job').textContent,/23%/);
+});
+
 test('Drag from the works panel opens the selected frame and leaves the ordinary player usable', async test => {
   const { viewFile } = require('../lib/motion-stage-fixture');
   const file = await viewFile({ frames:60, fps:30 }), run = 'b'.repeat(32), sha256 = 'e'.repeat(64);
@@ -1103,7 +1218,8 @@ test('Drag from the works panel opens the selected frame and leaves the ordinary
   drag.click();
   const player = await until(()=>document.querySelector('.md-stage .ms-slider'));
   assert.equal(player.value,'21');
-  assert.equal(document.querySelectorAll('.md-handle').length,5);
+  assert.equal(document.querySelectorAll('.md-handles:not([hidden]) .md-handle').length,5);
+  assert.equal(document.querySelectorAll('.md-handles[hidden][data-pane="side"] .md-handle').length,5);
   await until(()=>document.querySelector('.md-handle[data-part="hips"]')?.style.transform);
   window.dispatchEvent(new CustomEvent('motion:kept',{detail:{sessionId:'test',ref:piece.ref,away:true}}));
   await page.wait();

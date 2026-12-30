@@ -204,6 +204,7 @@ const TIMEOUT_OVERRIDES = {
   'overlay-update-core.e2e.js': 300000,
   // scheduler-ready-queue: 时序敏感(等调度器 tick),慢机器上偶发贴边
   'scheduler-ready-queue.e2e.js': 180000,
+  'steward-exempt-delegation.e2e.js': 240000, // 60 approved operations, each waits for a real shell in an isolated fixture
   // 123 合并复核（37 号文 §5.5）：steward-board 一趟里起一台真服务并跑一百多条看板断言，
   // 串行实测 22.9／23.1 s——远在默认 120 s 之内，问题只在 8 路下的争抢：本波三轮全量里
   // 它两轮首跑失败重跑通过、收官那轮直接撞 120 s 墙（TIMEOUT）。同期每个 worker 的服务

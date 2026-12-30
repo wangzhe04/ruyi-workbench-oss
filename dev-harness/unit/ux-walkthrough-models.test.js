@@ -30,9 +30,35 @@ describe('E 服务商报错的人话', () => {
     assert.deepEqual(view.actions, ['fixKey', 'retry']);
     assert.equal(view.detail, 'HTTP 401: Incorrect API key provided: sk-xx');
   });
+  it('组织暂时不能接收 Claude 回复的 403 只提示联系管理员或换授权模型，普通 403 维持原分类', async () => {
+    const { turnErrorView } = await js('turn-error.js');
+    const message = "This organization can't receive replies from Claude right now. An Admin of this organization can find the next step ...";
+    const json = JSON.stringify({ type: 'error', error: { type: 'permission_error', message } });
+    for (const errorClass of ['provider_misconfigured', 'provider_error']) {
+      for (const text of [message, json, json.slice(0, -25), message.replace("can't", 'can’t')]) {
+        const view = turnErrorView({errorClass, raw: '[Example 请求失败] HTTP 403: ' + text});
+        assert.equal(view.kind, 'organizationBlocked');
+        assert.deepEqual(view.actions, ['providers']);
+        assert.equal(view.detail, '');
+        for (const lang of ['zh-CN','en-US']) {
+          const words = catalog(lang);
+          assert.match(words[view.titleKey], /组织.*Claude|organization.*Claude/i);
+          assert.match(words[view.nextKey], /对话已保留.*管理员.*有权使用的模型|conversation is saved.*administrator.*authorized/i);
+          assert.doesNotMatch(words[view.nextKey], /重试|密钥|retry|key|Claude Code/i);
+        }
+      }
+    }
+    const classify = raw => turnErrorView({ errorClass:'provider_misconfigured', raw }).kind;
+    assert.equal(classify('HTTP 403: permission denied'), 'key');
+    assert.equal(classify('HTTP 403: ' + JSON.stringify({error:{message:'Forbidden'},context:message})), 'key');
+    assert.equal(classify('HTTP 401: ' + message), 'key');
+    assert.equal(classify('HTTP 403: 服务商限制此端点或凭据仅供 Claude Code 使用。'), 'clientOnly');
+  });
   it('每一类失败各说各的，标题与下一步两种语言都有', async () => {
     const { turnErrorView } = await js('turn-error.js');
     const cases = [
+      ['clientOnly', 'provider_misconfigured', 'HTTP 403: 服务商限制此端点或凭据仅供 Claude Code 使用。'],
+      ['clientOnly', 'provider_error', 'HTTP 400: 服务商限制此端点或凭据仅供 Claude Code 使用。'],
       ['notFound', 'provider_misconfigured', 'HTTP 404: model_not_found'], ['webpage', 'provider_misconfigured', 'the endpoint returned a web page'],
       ['rate', 'rate_limited', 'HTTP 429: slow down'], ['credit', 'provider_no_credit', 'HTTP 402'], ['idle', 'idle_timeout', ''],
       ['cut', 'network_down', 'terminated (UND_ERR_SOCKET other side closed)'], ['timeout', 'network_down', 'ETIMEDOUT'], ['network', 'network_down', 'fetch failed'],

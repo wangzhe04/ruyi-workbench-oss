@@ -1827,7 +1827,7 @@ function stewardExemptScanInput(tier, input) {
 // 调用方(13k stewardExemptPendingSummary)负责先脱敏,这里只做后两步。
 // 中心点:在中和后的文本里按 hits 的类别顺序重扫一遍,取第一条命中的位置(脱敏会改变长度,不能沿用原文的下标);
 // 重扫不到(比如命中只是工具名 / 结构化写)就从头截。两端被截掉时各补一个「…」,补上之后全长仍 ≤ maxChars。
-const STEWARD_EXEMPT_EXCERPT_CHARS = 300;
+const STEWARD_EXEMPT_EXCERPT_CHARS = 1200;
 function stewardExemptExcerpt(redactedText, hits, maxChars = STEWARD_EXEMPT_EXCERPT_CHARS) {
   const body = stewardSanitizeBlock(redactedText);
   const limit = Math.max(8, Math.floor(Number(maxChars) || STEWARD_EXEMPT_EXCERPT_CHARS));
@@ -1883,7 +1883,7 @@ const STEWARD_EXEMPT_DELEGATION_TEXT_MAX = STEWARD_EXEMPT_EXCERPT_CHARS;
 // 闸 9:riskNote(管家写给用户看的代批理由)的硬顶。中和后只进决策日志与回执,不进审计日志。
 const STEWARD_EXEMPT_RISK_NOTE_CHARS = 200;
 // 闸 10:每小时代批上限。计数窗口住在 13j(内存,重启归零 —— 与 13m 自理动作账同一立场),数字只住这里。
-const STEWARD_EXEMPT_DELEGATIONS_PER_HOUR = 20;   // 2026-12-22 由 6 提到 20:多条线程同时干活时,6 次半小时就用完了,后面的全停在等人按
+const STEWARD_EXEMPT_DELEGATIONS_PER_HOUR = 60;   // Shared by all unattended threads. Ordinary approvals do not consume this budget.
 const STEWARD_EXEMPT_DELEGATION_WINDOW_MS = 60 * 60 * 1000;
 // 闸 8 只对这两类生效(拍板 3):线程读过外部内容时,「对外发送」「推送远端」不代批;删文件、装卸软件仍可。
 const STEWARD_EXEMPT_TAINT_CATEGORIES = Object.freeze(['outbound_send', 'push_remote', 'network']);
@@ -1981,16 +1981,16 @@ function stewardExemptDelegationVerdict(delegationFacts) {
   const categories = [...new Set(hitList.map(hit => hit && hit.category).filter(Boolean))];
   const blocked = gate => ({ delegable: false, blockedBy: gate, categories, taintBy: null });
   if (f.enabled !== true) return blocked('switch_off');
-  if (String(f.liveMode == null ? '' : f.liveMode) !== 'auto') return blocked('mode');
+  if (!['auto', 'bypass', 'bypassPermissions'].includes(f.liveMode)) return blocked('mode');
   // 2026-10(用户拍板「用户自己开的线程可以适当放宽」):修前闸 3 只放「管家看管或定时任务开的」线程,用户自己开的
   // 普通线程哪怕按「智能自动」在跑、人也不在跟前,删个构建目录都得等用户亲自按。现在闸 3 只认用户的【显式】
-  // 意愿:按过「别盯了」(stewardWatch:false)的不代批;其余交给另外九道闸 —— 档位必须是智能自动(闸 2)、用户
+  // 意愿:按过「别盯了」(stewardWatch:false)的不代批;其余交给另外九道闸 —— 档位必须是智能自动或全自动(闸 2)、用户
   // 此刻没正看着这道请求(13l 在十道闸之前先判 stewardUserViewingAsk)、底线 / 污染 / 间接构造 / 绝对目标 /
   // 理由 / 每小时上限一道不松。watched / origin 两个事实仍由调用方喂(决策日志与单测要它们),不再参与判定。
   if (f.explicitUnwatch === true) return blocked('not_watched');
   if (!hitList.length || hitList.some(hit => !hit || hit.floor !== false)) return blocked('floor');
   // 闸 5(107-S1 ①):扫全了、全文不超过摘录长度、且真正交给管家的那段摘录没有被截。
-  // excerptChars 缺席(老调用方 / 纯函数单测)时 Number(undefined) = NaN,NaN >= 300 为 false —— 行为与修前一致。
+  // excerptChars 缺席(老调用方 / 纯函数单测)时 Number(undefined) = NaN,NaN >= 1200 为 false —— 行为与修前一致。
   if (scanned.scannedFully !== true || !(Number(scanned.textLength) <= STEWARD_EXEMPT_DELEGATION_TEXT_MAX)
     || Number(f.excerptChars) >= STEWARD_EXEMPT_EXCERPT_CHARS) return blocked('scan_limit');
   // 闸 6/7(107-S1 ②③,排在 scan_limit 之后):间接构造一律不代批;删数据类的目标必须是相对路径。
@@ -2455,7 +2455,7 @@ function stewardThreadEngineRoute(tier, config) {
   const providerId = String(slot.providerId || '').trim();
   if (!providerId) return { tier: key, providerId: '', model: '', found: false, fallback: false };
   const provider = (Array.isArray(cfg.providers) ? cfg.providers : []).find(p => p && p.id === providerId) || null;
-  if (!provider) return { tier: key, providerId, model: '', found: false, fallback: true };
+  if (!stewardChatModelAllowed(provider, slot.model)) return { tier: key, providerId, model: '', found: false, fallback: true };
   return { tier: key, providerId, model: String(slot.model || '').trim() || String(provider.model || ''), found: true, fallback: false };
 }
 // ②b 133d(用户 2026-09-21:「管家新开的线程,默认只能走如意的 OpenAI 兼容端点,走 Claude CLI 和 Kimi CLI 似乎会有问题;
@@ -2470,23 +2470,33 @@ function stewardChatCapableProvider(p) {
   const id = String(p.id || '');
   if (!id || id === 'claude-cli' || id.startsWith('toolbox-')) return false;
   const models = Array.isArray(p.models) ? p.models : [];
-  const speechOnly = models.length > 0 && models.every(m => m && typeof m === 'object' && Array.isArray(m.caps) && (m.caps.includes('asr') || m.caps.includes('asr-stream')));
-  return !speechOnly;
+  const nonChatOnly = models.length > 0 && models.every(m => m && typeof m === 'object' && Array.isArray(m.caps) && m.caps.some(cap => cap === 'asr' || cap === 'asr-stream' || cap === 'embedding'));
+  return !nonChatOnly;
+}
+// A service can offer speech, embeddings and dialogue. Apply the same
+// rule to its saved default and to explicit selections. Unlisted custom chat
+// models remain usable when the provider supplied no capability information.
+function stewardChatModelAllowed(provider, selected) {
+  if (!stewardChatCapableProvider(provider) || provider.enabled === false) return false;
+  const models = Array.isArray(provider.models) ? provider.models : [];
+  const id = String(selected || '').trim() || provider.model || models[0]?.id;
+  const caps = models.find(row => row?.id === id)?.caps;
+  return !Array.isArray(caps) || !caps.some(cap => cap === 'asr' || cap === 'asr-stream' || cap === 'embedding');
 }
 function stewardOpenAiFallback(config) {
   const cfg = (config && typeof config === 'object') ? config : {};
   const providers = Array.isArray(cfg.providers) ? cfg.providers : [];
-  const byId = id => providers.find(p => p && p.id === id && stewardChatCapableProvider(p)) || null;
+  const byId = (id, model) => providers.find(p => p && p.id === id && stewardChatModelAllowed(p, model)) || null;
   const pick = (p, model, source) => ({ providerId: String(p.id), model: String(model || '').trim() || String(p.model || ''), source });
   // 局部名带 fb 前缀:103b 的依赖扫描按标识符认模块间引用,裸的 main/last/first 会被当成读了 14-main 的顶层符号。
-  const fbOwn = byId(String(cfg.stewardProviderId || '').trim());
+  const fbOwn = byId(String(cfg.stewardProviderId || '').trim(), cfg.stewardModel);
   if (fbOwn) return pick(fbOwn, cfg.stewardModel, 'steward');
   const fbGlobal = byId(String(cfg.activeProvider || '').trim());
   if (fbGlobal) return pick(fbGlobal, '', 'global');
   const fbRoute = (cfg.lastUsedEngineRoute && typeof cfg.lastUsedEngineRoute === 'object') ? cfg.lastUsedEngineRoute : null;
-  const fbLast = fbRoute && fbRoute.engine === 'openai' ? byId(String(fbRoute.providerId || '').trim()) : null;
+  const fbLast = fbRoute && fbRoute.engine === 'openai' ? byId(String(fbRoute.providerId || '').trim(), fbRoute.model) : null;
   if (fbLast) return pick(fbLast, fbRoute.model, 'last');
-  const fbFirst = providers.find(stewardChatCapableProvider) || null;
+  const fbFirst = providers.find(item => stewardChatModelAllowed(item)) || null;
   if (fbFirst) return pick(fbFirst, '', 'first');
   return null;
 }
@@ -2864,7 +2874,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 管家仍不能自己动,只能递按钮。schedulerEnabledV1 同理(它关掉 = 用户答应过的定时承诺一起停)。
   'schedulerEnabledV1', 'schedulerAskWaitMinutes', 'quietCardSnoozeMinutes',
   // 132b:管家自己的注意力面与执行主体 —— 117l D7／121-K3／123-N2 原本 forbidden;同上,改 confirm(用户按钮)。
-  'threadIndexRecent', 'stewardThreadModels', 'newThreadEngine',
+  'threadIndexRecent', 'stewardThreadModels', 'stewardFallbacksV1', 'newThreadEngine',
   // 132b:钱与账。
   'usageBudget', 'claudePricing',
   'autoResumeClaudeSessions',
@@ -2875,7 +2885,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
 // confirm 里【只认亲手按】的几个:会注册任意命令、换出网地址、动预算或管家自己的开关。其余 confirm 键,用户在这条消息里亲口要的就直接改
 // (steward_config_set 的 userQuote,服务端逐字核对);2026-12-22 前,用户说了「改成 X」还要再按一次。
 const STEWARD_CONFIG_PRESS_ONLY = Object.freeze(['externalMcpServers', 'enableMcpDropIn', 'includeWorkbenchMcp', 'browserAutomation', 'modelsApiBase',
-  'stewardEnabledV1', 'stewardAutoActions', 'usageBudget', 'claudePricing', 'permissionMode']);
+  'stewardEnabledV1', 'stewardAutoActions', 'stewardFallbacksV1', 'usageBudget', 'claudePricing', 'permissionMode']);
 
 // forbidden 的【说明性】清册:不是判据(判据是 fail-closed 的「不在上面两张表里」),而是把
 // 那几类在源码里留一份可读的账,免得日后有人以为漏判了。
@@ -3031,6 +3041,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['quietCardSnoozeMinutes', '安静卡「稍后」推迟多少分钟', 'Quiet-card snooze minutes'],
   ['threadIndexRecent', '管家总览里看最近多少条线程', 'How many recent threads the steward overview shows'],
   ['stewardThreadModels', '管家新开线程按档用的端点/模型(strong/fast)', 'Endpoint/model per tier for steward-opened threads (strong/fast)'],
+  ['stewardFallbacksV1', '管家下一回合起，主服务失败时按顺序尝试备选，可能将对话上下文发送给其他服务。最多 8 组不重复的 {providerId, model}，只用已配置的对话服务和模型，model 留空表示服务默认，[] 清空。须用户按按钮确认。', 'Starting next steward turn, failures may send conversation context to other services in this order. Up to 8 distinct {providerId, model} pairs from configured chat services and models. Empty model uses the service default. [] clears the list. Requires a button press.'],
   ['newThreadEngine', '新线程引擎来源:last(跟上次)/ global(跟全局)', 'New-thread engine: last / global'],
   ['usageBudget', '用量预算与提醒阈值', 'Usage budget and warning thresholds'],
   ['claudePricing', 'Claude 计价表(只影响费用显示)', 'Claude price table (affects cost display only)'],
@@ -3040,6 +3051,25 @@ function stewardConfigHelpFor(key, lang) {
   const row = STEWARD_CONFIG_HELP[typeof key === 'string' ? key.trim() : ''];
   if (!row) return '';
   return String(lang || '').toLowerCase().startsWith('en') ? row[1] : row[0];
+}
+
+// 模型提案和确认清单只收端点 ID 与模型 ID。设置页的存量清洗仍走 normalizeStewardFallbacks。
+function stewardFallbackProposal(value) {
+  if (!Array.isArray(value) || value.length > 8) return null;
+  const slots = [], seen = new Set();
+  const validId = (id, max) => typeof id === 'string' && id.length <= max && id.trim() === id
+    && !/[\p{Cc}\p{Cf}<>@?=&]|\/\/|(?:^|[\s/:])(?:sk[-_]|gsk_|hf_|gh[pousr]_|github_pat_|AIza|AKIA|eyJ[\w-]+\.|bearer\b|authorization\b|api[-_ ]?key\b|token\b|password\b|secret\b)/iu.test(id);
+  for (const slot of value) {
+    if (!slot || typeof slot !== 'object' || Array.isArray(slot)
+        || Object.keys(slot).some(key => key !== 'providerId' && key !== 'model')) return null;
+    const { providerId, model = '' } = slot;
+    if (!providerId || !validId(providerId, 120) || !validId(model, 160)) return null;
+    const key = JSON.stringify([providerId, model]);
+    if (seen.has(key)) return null;
+    seen.add(key);
+    slots.push({ providerId, model });
+  }
+  return slots;
 }
 
 const STEWARD_CONFIG_TIERS = Object.freeze({
@@ -3082,6 +3112,13 @@ function stewardConfigTierFor(key) {
 function stewardActConfirmSpec(tool, args) {
   const name = String(tool == null ? '' : tool);
   const a = (args && typeof args === 'object' && !Array.isArray(args)) ? args : {};
+  if (name === 'steward_schedule_create' && a.payload?.kind === 'prompt' && !a.target?.steward &&
+      ['bypass', 'bypassPermissions'].includes(a.permissionMode)) {
+    return { keys: ['permissionMode'], scheduleFullAuto: true, items: [
+      { key: 'permissionMode', value: 'bypass', tier: 'confirm' },
+      ...['title', 'schedule', 'target', 'cwd', 'payload'].filter(key => a[key] != null).map(key => ({ key, value: a[key], tier: 'confirm' })),
+    ] };
+  }
   if (name === 'steward_config_set') {
     const patch = (a.patch && typeof a.patch === 'object' && !Array.isArray(a.patch)) ? a.patch : null;
     if (!patch) return null;

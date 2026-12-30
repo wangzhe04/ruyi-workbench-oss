@@ -104,6 +104,7 @@ export function installFocusTrap(backdrop) {
   backdrop.addEventListener('keydown', e => {
     if (e.key !== 'Tab') return;
     const modal = backdrop.querySelector('.modal') || backdrop;
+    if (modal.getAttribute('aria-modal') === 'false') return;
     const nodes = tabStops(modal);
     if (!nodes.length) return;
     const first = nodes[0], last = nodes[nodes.length - 1];

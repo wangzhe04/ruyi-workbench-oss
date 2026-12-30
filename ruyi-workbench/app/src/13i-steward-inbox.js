@@ -735,11 +735,17 @@ function stewardThreadHandedOver(head, sessionId) {
   if (!head || typeof head !== 'object' || stewardWatchOf(head) === false) return false;
   return Boolean(stewardWatchedThread(head, sessionId, sessionMissionId(head) || sessionId)) || threadOriginOf(head) === 'schedule';
 }
-// 「这条线程停下来问的权限请求归管家处理吗」:交给它的之外,用户自己开、按「智能自动」在跑的也算(2026-10 用户拍板
-// 「可以适当放宽」)。智能自动是出厂默认档,所以这一格【只】管权限请求 —— 用来判别的事,等于每条线程都归管家。
+// 复用用户线程的定时任务不会改变线程出身。只认调度器这一轮的登记，任务结束后不替下一轮接管权限。
+function stewardScheduledPermissionTurn(sessionId) {
+  const owner = turnSettlers.get(sessionId);
+  return owner?.source === 'scheduler' && !owner.cancelRequested && !owner.signal?.aborted
+    && sessionSchedulerTurnReceipt({ ...owner.requestMeta, state: 'pending' }) ? owner : null;
+}
+// 用户自己开的自动档线程、正在复用的定时回合，只接收权限请求。具体能否批准仍按这次请求的实效档判。
 function stewardManagesPermissions(head, sessionId, config) {
-  if (stewardThreadHandedOver(head, sessionId)) return true;
-  return Boolean(head && typeof head === 'object' && stewardWatchOf(head) !== false) && resolvePermissionMode({ session: head, config }) === 'auto';
+  if (!head || typeof head !== 'object' || stewardWatchOf(head) === false) return false;
+  return stewardThreadHandedOver(head, sessionId) || Boolean(stewardScheduledPermissionTurn(sessionId))
+    || ['auto', 'bypass', 'bypassPermissions'].includes(resolvePermissionMode({ session: head, config }));
 }
 // 用户此刻坐着的线程里,哪几条的事件归管家:sessionId -> 'all'(交给它的)/ 'permission'(只有权限请求)。
 // 只读有事件的那几条的会话头(通常 0–1 条);读不到按「不归」= 不打扰。
@@ -1161,7 +1167,10 @@ async function stewardCollectSessionTurn(sid, missionId, row, now) {
     stewardHeldTurnSessions.add(sid);
     return null;
   }
-  const watched = stewardWatchedThread(head, sid, missionId);
+  // 复用用户线程仍报告本次定时回合的成败，下一轮用户自己接着聊时，旧账不再匹配。
+  const watched = stewardWatchedThread(head, sid, missionId)
+    || (stewardWatchOf(head) !== false && Number(head.stewardLastTurn?.seq) === turnSeq
+      && sessionSchedulerTurnReceipt(head.stewardLastTurn?.scheduler)?.state === 'settled');
   const busy = turnSeq > 0 && stewardThreadBackgroundBusy(sid), ended = busy && stewardCoveringLastTurn(head.stewardLastTurn, turnSeq);
   const told = ended && ended.ok === false && ended.aborted !== true || busy === 'commands' && now - Date.parse((ended && ended.at) || head.updatedAt) > STEWARD_COMMANDS_HOLD_MS;   // 没做成的当场就报
   const comesAgain = watched && turnSeq > 0 && !busy && typeof SchedulerHooks !== 'undefined' && await SchedulerHooks.triesAgain?.(head) === true;   // 没连上网,它的定时任务过几分钟自己再来:有了结果再报

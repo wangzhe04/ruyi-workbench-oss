@@ -60,6 +60,6 @@ export function settingsLines(config, status, { t, tCount, getLocale, notificati
         : t('look.settings.protect', { level: t('privacy.level.' + c.privacyModeV1) }) : t('privacy.pill.unknown'),
     appearance: c.theme && locale ? t('look.settings.display', { theme: t(c.theme === 'system' ? 'look.settings.system' : 'settings.catalog.theme.' + c.theme), language: t(locale) }) : loading,
     backup: backup || loading,
-    update: status?.version ? together([t('look.settings.version', { version: status.version }), health]) : loading,
+    update: status?.version ? together([status.previewChannel === '4.0' && t('app.badge.preview40'), t('look.settings.version', { version: status.version }), health]) : loading,
   };
 }

@@ -38,6 +38,19 @@ const ModelChoice = (() => {
     settleIntervention(sessionId, id, status, { type: 'question', choose: 'model', decidedBy });
     return id;
   }
+  // With no valid fallback, clearing a new automated thread's route would
+  // otherwise just pick the same speech-only or disabled default at dispatch.
+  // Recheck the live settings here, before registration and any network call.
+  function initialModelState(config, session, target = session) {
+    const state = sessionModelState(config, target);
+    if (state !== 'ready' || !['steward', 'schedule'].includes(session?.origin)
+        || session.turnSeq > 0 || session.messages?.length) return state;
+    const route = inferSessionEngineRoute(target) || unroutedThreadRoute(config) || sessionEngineRouteFromConfig(config);
+    if (route?.engine !== 'openai') return state;
+    const service = config?.providers?.find(p => p?.id === route.providerId);
+    return stewardChatModelAllowed(service, route.model) ? state : 'none';
+  }
+
   // The thread itself, or what it goes by, has changed: is there a model now?
   async function look(sessionId, config) {
     if (!cards.has(sessionId)) return;
@@ -45,7 +58,7 @@ const ModelChoice = (() => {
     if (!head) { if (!fs.existsSync(sessionPath(sessionId))) cards.delete(sessionId); return; }
     // Threads from before the field for the route name their model in the messages only.
     const thread = inferSessionEngineRoute(head) ? head : await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
-    if (thread && sessionModelState(config, thread) === 'ready') settle(sessionId, 'answered', 'user');
+    if (thread && initialModelState(config, thread) === 'ready') settle(sessionId, 'answered', 'user');
   }
   async function lookAtAll() {
     if (!cards.size) return;
@@ -55,14 +68,14 @@ const ModelChoice = (() => {
 
   async function admit({ session, config, body = {}, source }) {
     const target = normalizeSessionEngineRoute(body.engineRoute) ? { engineRoute: body.engineRoute } : session;
-    const refusal = sessionModelRefusal(config, target);
+    const person = source === 'http' || body.byUser === true;
+    const refusal = sessionModelRefusal(config, target, person ? undefined : initialModelState(config, session, target));
     // A pending summary is no reason against the native /compact once the CLI has bound a native session for this thread (init):
     // that transcript begins with the summary, so there is something to compact. The summary itself stands until a turn gets through.
     if (!refusal && session?.agentRecoverySummary && !session?.claudeSessionId && /^\/compact(?:\s|$)/.test(String(body.message || '').trim()) && modelChoiceOf(configForSessionEngineRoute(config, target)) === 'claude-cli') {
       throw Object.assign(new Error('Send a message to Claude Code before using /compact again.'), { apiCode: 'claude.compact_after_summary', statusCode: 409 });
     }
     if (!refusal) { if (session) settle(session.id, 'answered', 'user'); return; }
-    const person = source === 'http' || body.byUser === true;
     logEvent({ kind: 'turn_without_model', sessionId: session ? session.id : '', source, state: refusal.modelState });
     if (session && !person) await ask(session.id, { source, state: refusal.modelState, config });
     throw refusal;
@@ -79,7 +92,7 @@ const ModelChoice = (() => {
     admit, ask, lookAtAll,
     async askFor(sessionId, { source } = {}) {
       const session = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null), config = await readConfig();
-      const state = session ? sessionModelState(config, session) : 'ready';
+      const state = session ? initialModelState(config, session) : 'ready';
       return state === 'ready' ? '' : ask(sessionId, { source, state, config });
     },
     // A card from before a restart (02 markInterruptedInterventions). It stands for as long as the thread has no model.

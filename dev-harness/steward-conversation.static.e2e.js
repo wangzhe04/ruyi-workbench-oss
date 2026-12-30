@@ -675,7 +675,8 @@ ok(/deliverableCache\.set\(key, task\);/.test(conversationCode)
 // 3.3：permission-summary.js 只依赖 util.js（代批的类别名，与事项待决、行动流水同一张表）。
 // 3.4：model-choice.js 是纯函数叶子（设置里选没选过模型，和服务端 02e 同一套规则），「还没给管家选模型」那句靠它。
 // 3.4 (170-7 / 170-9): steward-away.js draws what the person is told when they come back, and earlier talk; it imports leaves only and sends nothing by itself.
-const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './look-return.js', './look.js', './model-choice.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './steward-away.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-quiet-line.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
+// 4.0：回执中的协议名称复用 provider-api-styles.js 的纯函数登记表，不向服务商发请求。
+const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './look-return.js', './look.js', './model-choice.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './provider-api-styles.js', './steward-away.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-quiet-line.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
 const conversationImports = [...conversation.matchAll(/^import .* from '([^']+)';/gm)].map(match => match[1]);
 ok(JSON.stringify([...new Set(conversationImports)].sort()) === JSON.stringify(CONVERSATION_IMPORTS),
   `P10 import 仅登记的本域内相对路径，含共享设置回执和递话恢复叶子（实测 ${JSON.stringify([...new Set(conversationImports)].sort())}）`);
@@ -981,8 +982,12 @@ ok(/function settleRow\(actsRow, text, glyph\) \{/.test(conversationCode)
   && /const mark = glyph \? icon\(glyph, 12\) : null;/.test(conversationCode)
   && /settleRow\(actsRow, t\(outcome\), 'done'\);/.test(conversationCode)
   && /settleAct\(actsRow, btn, stopReceipt \? stewardStopReceiptText\(stopReceipt, t\) : receiptFor\(act, result\)\);/.test(conversationCode)
-  && /settleRow\(actsRow, t\('stewardShell\.chat\.providerSwitched', \{ provider: candidate\.id \}\)\);/.test(conversationCode),
-  'Y8 第三态「✓ 已撤回」：字形是 settleRow 的【可选】第三参，只有撤回这一处传（按 outcome 那一句）—— 另两处回执（dismiss／换 Provider）仍是两个参数，一个字没动');
+  && /const chosen = candidate\.backup \? provider \+ ' · ' \+ model : id;/.test(conversationCode)
+  && /settleRow\(actsRow, t\('stewardShell\.chat\.providerSwitched', \{ provider: chosen \}\)\);/.test(conversationCode),
+  'Y8 撤回通过 settleRow 第三个参数显示完成字形，dismiss 和换模型用两参数；选用备选时显示实际模型');
+ok(stewardShell.includes("setStewardProvider: (id, model = '') => saveConfigPartial({ stewardProviderId: id, stewardModel: model }),")
+  && conversationCode.includes("setStewardProvider?.(candidate.id, candidate.backup ? candidate.model : '')"),
+  'Y8b 换管家模型只保存管家两项，备选写实际模型，普通服务清空原端点的模型名');
 {
   const iconsMod = await import(pathToFileURL(path.join(PUBLIC, 'js', 'icons.js')).href);
   const names = iconsMod.iconNames();

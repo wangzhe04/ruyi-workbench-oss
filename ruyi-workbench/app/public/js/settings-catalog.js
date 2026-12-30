@@ -27,7 +27,7 @@ export const SETTINGS_CATALOG = Object.freeze([
   {
     id: 'setcatAppearance', tab: 'basic', titleKey: 'settings.catalog.appearance.title',
     fields: [
-      { key: 'theme', type: 'select', level: 'basic', options: ['system', 'light', 'dark'], optionKeyPrefix: 'settings.catalog.theme.', fallback: 'system' },
+      { key: 'theme', type: 'select', level: 'basic', hint: false, options: ['system', 'light', 'dark'], optionKeyPrefix: 'settings.catalog.theme.', fallback: 'system' },
       { key: 'newLook', type: 'toggle', level: 'basic', fallback: false },   // js/look.js, as long as there are two looks
     ],
   },
@@ -68,7 +68,7 @@ export const SETTINGS_CATALOG = Object.freeze([
     fields: [{ key: 'bridgedToolTiers', type: 'tierMap' }],
   },
   {
-    id: 'setcatUnattended', tab: 'security', titleKey: 'settings.catalog.unattended.title', hintKey: 'settings.catalog.unattended.hint',
+    id: 'setcatUnattended', tab: 'security', titleKey: 'settings.catalog.unattended.title',
     fields: [
       { key: 'autonomyPauseOnTimeout', type: 'toggle', fallback: false },
       { key: 'autonomyPauseTtlMs', type: 'number', scale: MIN, min: 5, max: 360, unitKey: 'settings.catalog.unit.minutes', fallback: 2700000,
@@ -473,7 +473,7 @@ export function catalogFieldId(field) {
 }
 
 export function catalogLabelKey(field) { return `settings.catalog.${field.key}`; }
-export function catalogHintKey(field) { return `settings.catalog.${field.key}.hint`; }
+export function catalogHintKey(field) { return field.hint === false ? null : `settings.catalog.${field.key}.hint`; }
 
 function readPath(config, field) {
   const path = field.path || [field.key];
@@ -727,7 +727,8 @@ function renderRow(doc, field, t) {
   const label = catalogText(doc, 'label', 'setcat-label', catalogLabelKey(field), t);
   label.htmlFor = catalogFieldId(field);
   text.appendChild(label);
-  text.appendChild(catalogText(doc, 'p', 'setcat-hint', catalogHintKey(field), t));
+  const hint = catalogHintKey(field);
+  if (hint) text.appendChild(catalogText(doc, 'p', 'setcat-hint', hint, t));
   if (field.status) {
     // 150 U10：行内状态句（文案由 fillSettingsCatalog 按 status 写；role=status 让读屏听得见「加载中 → 就绪」）。
     const line = make(doc, 'p', 'setcat-status');

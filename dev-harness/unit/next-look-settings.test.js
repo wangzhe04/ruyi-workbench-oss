@@ -281,6 +281,38 @@ test('a language change keeps the active catalogue control and translates its la
   field.blur();
 });
 
+test('the global default explains the CLI exception only when relevant, and speech only describes a selected model', async () => {
+  const { state } = await page.load('state.js');
+  const domain = await providerSettings(), root = document.documentElement;
+  const before = state.config, attribute = root.getAttribute('data-claude-code');
+  try {
+    state.config = { ...config, newThreadEngine: 'global', providers: [{ id: 'first', label: 'A', models: [{ id: 'speech', caps: ['asr'] }] }] };
+    root.setAttribute('data-claude-code', 'off');
+    domain.fillSettings();
+    const hint = node('mainEngineHint');
+    assert.equal(hint.hidden, true);
+    assert.equal(hint.textContent, '');
+    const speechHint = () => document.querySelector('.asr-select').nextElementSibling;
+    assert.equal(speechHint().hidden, true);
+    root.removeAttribute('data-claude-code');
+    Object.assign(state.config, { asrProviderId: 'first', asrModel: 'speech' });
+    domain.fillSettings();
+    assert.equal(hint.hidden, false);
+    assert.equal(hint.textContent, i18n.t('settings.mainEngine.hintGlobal'));
+    assert.equal(speechHint().hidden, false);
+    assert.equal(speechHint().textContent, i18n.t('settings.asr.hintSet'));
+    root.setAttribute('data-claude-code', 'off');
+    state.config.newThreadEngine = 'last';
+    domain.fillSettings();
+    assert.equal(hint.hidden, false);
+    assert.equal(hint.textContent, i18n.t('settings.mainEngine.hintLast'));
+  } finally {
+    if (attribute === null) root.removeAttribute('data-claude-code'); else root.setAttribute('data-claude-code', attribute);
+    state.config = before;
+    domain.fillSettings();
+  }
+});
+
 test('search finds static choices, price fields and export format without indexing the model list', async () => {
   const { state } = await page.load('state.js');
   state.config = { ...config, providers: [{ id: 'first', label: 'private-name', model: 'private-model', models: [{ id: 'private-model' }] }] };

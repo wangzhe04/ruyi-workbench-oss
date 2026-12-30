@@ -225,6 +225,20 @@ function createTurnSchemas({ session, config, provider, model, base, apiStyle, w
   };
   const replayFields = call => bindReplayRoute(wire.assistantHistoryFields(call), freezeRoute, call.toolCalls);
   const previousRoute = routes[0]?.key;
+  // Mark the exact boundary, so subsequent tool steps and the next turn see the
+  // same prefix. Keep it out of display history and out of all other routes.
+  const current = session.providerHistory?.at(-1);
+  if (wire?.handoffOnSwitch?.(provider, model) && current?.role === 'user') {
+    // Keep our own accepted turns native if the user leaves and later returns.
+    current.meta = { ...current.meta, messagesRoute: freezeRoute };
+    const previous = session.messages?.findLast(row => row?.role === 'assistant' && row.providerId);
+    const changed = previous?.providerId
+      ? previous.providerId !== provider.id || previous.model && previous.model !== model
+      : previousRoute && previousRoute !== freezeRoute;
+    if (changed && session.providerHistory.length > 1) {
+      current.meta.handoffTo = freezeRoute;
+    }
+  }
   if (/^[a-f0-9]{64}$/.test(previousRoute || '')) {
     for (const row of session.providerHistory) if (row?.role === 'assistant') bindReplayRoute(row, previousRoute);
   }

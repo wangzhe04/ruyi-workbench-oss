@@ -83,10 +83,6 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// 3.2.1 提醒之二（合并后续钉，前值 8a37b6b7…）：views/quiet-card.css 让卡片避开输入框、四张起自己滚动；views/prompt-dock.css 改用同一个底边变量。其余层未动。
-// 将这两层替回 b73c0bf05 复现前值（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-// 3.3 连接器提问（前值 15c9b00f…）：css/components/tool-pane.css 加 .ask-direct-*（服务的网页地址、密码类拒填、隐私保护二次确认），.ask-question-text 保留换行。其余层未动。
-// 将该层替回 v3.2.0 复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 旧的加密设置面板没有了（前值 62421d16…）：views/settings.css 去掉只有它用的样式（.work-data-hygiene*、-scope、-retained、-unavailable、-blockers、-path、
 // -submit-reason，以及面板里的 form、select 和确认框里的列表）。将该层替回 621c46557 复现前值 62421d16…（算法自证已做）。
 // 3.3 去掉机器人（前值 62421d16…）：views/steward-settings.css 删去机器人的卡片与向导；layout.css 在两个视角上方留一行给启动提示条（没有提示时高 0），components/onboarding.css 只改注释。
@@ -190,7 +186,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 上一条合并写了重钉说明但常量仍是前值 516e4f73…：各层即合并结果，无新 CSS 改动，按当前工作区载荷重算重钉为 4f7a36b7…。
 // 合并 claude/w35-collect 入 claude/w35-office（两边的前值 652c1276… 与 4f7a36b7…）：两边的 CSS 改动都保留，css/views/workspace.css 里 Office 预览与卡片摘录、文件对比两段都在。合并后的载荷没有重算：下面仍是合并前 HEAD 的值，须按工作区重算 sha256(readLayerPayload()) 后再替换，并照流程做 D51／F3／next-look 的反向验证。
 // Motion dragging adds .md-* to views/hyperlink.css. Restoring the 3.5 sheet reproduces d24e2f1e...
-const LEGACY_STYLES_SHA256 = 'b2bdfb8d5a88a4861fbf607c49fadcfa8c1daa237688f9078ba4d98e98566025';
+// 4.0 preview: views/hyperlink.css adds split view, editable timelines and Bézier controls. views/settings.css and views/steward-conversation.css handle the backup list and actual routing receipts. Restoring these sheets at HEAD reproduces b2bdfb8d…
+// 4.0 preview: views/hyperlink.css enlarges the curve beside the viewport. Restoring the previous sheet reproduces 5904460b… D51 and F3 detect the change.
+const LEGACY_STYLES_SHA256 = '287f4adda98a8cfa3c10f0ca8a3539f6ed2a49aa519cf9a848951fa236fd435c';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

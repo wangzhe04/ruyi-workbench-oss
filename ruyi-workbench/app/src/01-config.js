@@ -426,6 +426,7 @@ function defaultConfig() {
     // 第 116 波 116a(27 号文 §11.3):管家专用端点/模型,空值="跟随主端点"(照抄 subagentPreferredProvider/Model)。
     stewardProviderId: '',
     stewardModel: '',
+    stewardFallbacksV1: [],
     // 第 116 波 116-5a(27 号文 §11.8「线程自动摘要」):每开一条新线程自动生成一个 ≤24 字的名字与
     // 一句 ≤80 字的概括,写进会话头 threadBrief。**默认开,且【不】随 stewardEnabledV1**(用户
     // 2026-09-07 拍板,§11.8.10 第 1 条):消费面一半在经典壳(侧栏会话列表、113b 会话搜索),
@@ -902,6 +903,30 @@ function normalizeDesktopStop(config) {
   if (config.desktopStopKey === key && config.desktopPauseOnPerson === pause) return false;
   Object.assign(config, { desktopStopKey: key, desktopPauseOnPerson: pause });
   return true;
+}
+
+function normalizeStewardFallbacks(config) {
+  // Only user-selected service/model pairs. Never carry credentials, URLs or arbitrary fields.
+  const backups = [], seen = new Set();
+  for (const item of Array.isArray(config.stewardFallbacksV1) ? config.stewardFallbacksV1 : []) {
+    if (typeof item?.providerId !== 'string' || item.model != null && typeof item.model !== 'string') continue;
+    const providerId = item.providerId.trim(), model = (item.model || '').trim();
+    const key = JSON.stringify([providerId, model]);
+    if (!providerId || providerId.length > 120 || model.length > 160 || seen.has(key)) continue;
+    backups.push({ providerId, model }); seen.add(key);
+    if (backups.length === 8) break;
+  }
+  if (JSON.stringify(config.stewardFallbacksV1) !== JSON.stringify(backups)) { config.stewardFallbacksV1 = backups; return true; }
+  return false;
+}
+
+function normalizeStewardServices(config) {
+  let changed = normalizeStewardFallbacks(config);
+  for (const [key, length] of [['stewardProviderId', 120], ['stewardModel', 160]]) {
+    const value = String(config[key] || '').trim().slice(0, length);
+    if (config[key] !== value) { config[key] = value; changed = true; }
+  }
+  return changed;
 }
 
 // Fold older config files onto the current schema. Returns { config, changed, persisted }.
@@ -1520,12 +1545,7 @@ function normalizeConfig(raw, opts = {}) {
   }
   // 第 116 波 116a(27 号文 §11.3):管家专用端点/模型,规范化口径与 subagentPreferredProvider/Model 一致
   // (trim + 截断),空值="跟随主端点"。
-  {
-    const sp = String(config.stewardProviderId || '').trim().slice(0, 120);
-    if (sp !== config.stewardProviderId) { config.stewardProviderId = sp; changed = true; }
-    const sm = String(config.stewardModel || '').trim().slice(0, 160);
-    if (sm !== config.stewardModel) { config.stewardModel = sm; changed = true; }
-  }
+  if (normalizeStewardServices(config)) changed = true;
   // 第 116 波 116-5a(27 号文 §11.8):线程自动摘要开关。它一直默认【开】(121 波 K0 后总开关也默认开,
   // 但两者的严格布尔方向仍相反):只有显式写 false 才算关(!== false),别的垃圾值一律归一成 true ——
   // 这样手改坏了配置文件不会静默丢掉一个默认开的能力。

@@ -54,7 +54,7 @@ test('motion handles validate before preview and Keep, including scopes and part
   s.v.helper.ask = async msg => { asked.push(msg); return { ok: true }; };
   const valid = [{ ...point, part: 'body', scope: 'whole' }, { ...point, part: 'head', scope: 'onward' },
     { ...at, part: 'chest', angles: { leanDegrees: 80, sideDegrees: -45, twistDegrees: 60 }, scope: 'until' },
-    { ...at, part: 'head', angles: { yawDegrees: 80, pitchDegrees: -60 } }];
+    { ...at, part: 'head', angles: { yawDegrees: 80, pitchDegrees: -60 }, bezier: {in:[0,.5,.7,1],out:[0,.1,.8,.3]} }];
   for (const side of ['left', 'right']) {
     valid.push({ ...at, part: side + '-shoulder', angles: { raiseDegrees: 35, forwardDegrees: -25 } });
     for (const joint of ['elbow', 'knee']) valid.push({ ...at, part: side + '-' + joint, angles: { swivelDegrees: -120 } });
@@ -62,6 +62,8 @@ test('motion handles validate before preview and Keep, including scopes and part
   assert.ok((await s.send('move', { drags: valid.map(row => ({ ...row, source: 'ignored' })) })).ok);
   assert.deepEqual(asked.pop().drags, valid);
   for (const bad of [null, { ...point, part: 'nose' }, { ...point, part: 'chest' }, { ...point, part: 'head', angles: {} },
+    ...[null, [], {}, {in:[0,1,1,0]}, {in:[.7,0,.5,1],out:[0,0,1,1]}, {in:[0,0,1,1],out:[0,1,1,NaN]},
+        {in:[0,0,1,1],out:[0,2,1,0]}, {in:[0,1,1,0],out:[0,1,1,0],extra:true}].map(bezier=>({...point,part:'hips',bezier})),
     ...['future', '', null, false, 0].map(scope => ({ ...point, part: 'hips', scope })),
     ...[{}, [], null, { yawDegrees: NaN }, { pitchDegrees: 61 }, { yawDegrees: '5' }, { twistDegrees: 1 }].map(angles => ({ ...at, part: 'head', angles })),
     { ...at, part: 'left-shoulder', angles: { forwardDegrees: 31 } }, { ...at, part: 'left-knee', angles: { swivelDegrees: -121 } },

@@ -23,6 +23,11 @@ const text = m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.
 
 let plan = () => null, stewardTurns = 0, toolSeen = null, lateReply = null;   // plan(最后一条用户消息) -> { tool, args } | 说的话
 const threadMessages = [];
+// A permission reminder from a different task may arrive in the middle of a
+// scheduler tick. Count actual model requests for this task's dispatch only.
+let runner;
+const dispatchRequests = new Map();
+const asksFor = task => dispatchRequests.get(task.id) || 0;
 async function handler(req) {
   const system = text(req.messages.find(m => m.role === 'system') || {}), last = req.messages.at(-1);
   const run = /^RUN (.+)$/m.exec(text(req.messages.filter(m => m.role === 'user').at(-1) || {}));
@@ -30,6 +35,12 @@ async function handler(req) {
   if (!/steward_\*/.test(system)) { threadMessages.push(text(req.messages.filter(m => m.role === 'user').at(-1) || {})); return textFrames('线程做完了'); }
   if (last.role === 'tool') { if (toolSeen) toolSeen(text(last)); return textFrames(JSON.stringify(lateReply || { say: '好了。', why: '回执', acts: [], actions: [] })); }
   stewardTurns += 1;
+  const round = runner?.inflight;
+  if (round?.kind === 'inbox') {
+    const tasks = new Set(round.events.map(e => e.payload).filter(p => p?.notice === 'dispatch').map(p => p.taskId));
+    if (!tasks.size) return textFrames(JSON.stringify({ say: '已收到提醒。', why: '通知', acts: [], actions: [] }));
+    for (const id of tasks) dispatchRequests.set(id, (dispatchRequests.get(id) || 0) + 1);
+  }
   const next = await plan(text(last));
   return next && next.tool ? toolCallFrames(next.tool, next.args, 'call_' + stewardTurns) : textFrames(JSON.stringify(typeof next === 'object' && next ? next : { say: String(next || '看过了。'), why: '看了现场', acts: [], actions: [] }));
 }
@@ -42,7 +53,9 @@ async function handler(req) {
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model' }], contextWindow: 200000 }], ...patch }));
   config({});
   const s = require('./lib/server-internals').loadServerInternals(['runStewardTurn', 'createSession', 'saveSession', 'loadSession', 'stewardReadSessionHead', 'readConfig', 'turnSettlers', 'activeChildren', 'StewardHooks',
+    'stewardManagesPermissions', 'stewardThreadHandedOver', 'stewardMediatesPermissions', 'stewardCollectSessionTurn',
     'stewardMarkTurnTainted', 'stewardAnswerGate', 'stewardAnswerAsOwn', 'stewardAlignActs', 'stewardSayWithoutButtons', 'stewardRunAct', 'runSessionTurn', 'pendingPermissions', 'schedulerRuntime', 'schedulerLoad', 'schedulerSaveTasks', 'schedulerTick', 'normalizeSchedulerTask', 'stewardRunnerRuntime']);
+  runner = s.stewardRunnerRuntime;
   const idle = async id => { for (let i = 0; i < 200 && (s.turnSettlers.has(id) || s.activeChildren.has(id)); i++) await sleep(25); };
   const thread = async (title, patch) => { const x = await s.createSession({ title, cwd: WORK }); Object.assign(x, { titleSource: 'user' }, patch); await s.saveSession(x); return x.id; };
   const say = (message, next) => { plan = () => next; return s.runStewardTurn({ trigger: 'user', message }); };
@@ -108,24 +121,68 @@ async function handler(req) {
     { const strict = await thread('每步都问的', { permissionMode: 'default' }), one = await task('替它跑', { createdBy: 'steward', payload: { kind: 'prompt', text: 'RUN Write-Output x > clamp.txt' }, target: { mode: 'existing-session', sessionId: strict } });
       one.state.nextFireAt = new Date(Date.now() - 1000).toISOString(); await s.schedulerTick(); let held = null; for (let i = 0; i < 400 && !held; i++) { await sleep(50); held = [...s.pendingPermissions.entries()].find(([, row]) => row.sessionId === strict); }
       ok(Boolean(held) && !fs.existsSync(path.join(WORK, 'clamp.txt')), 'D2c 管家排在「每步都问」线程里的任务:照那条线程的规矩停下来问');
-      if (held) await s.StewardHooks.decide({ missionId: strict, interventionId: held[0], action: 'deny' }, { trigger: 'user', userPressed: true, session: { id: 'steward', turnSeq: 9900 } }); for (let i = 0; i < 400 && s.schedulerRuntime.inFlightTaskIds.has(one.id); i++) await sleep(50); }
+      if (held) await s.StewardHooks.decide({ missionId: strict, interventionId: held[0], action: 'deny' }, { trigger: 'user', userPressed: true, session: { id: 'steward', kind: 'steward', turnSeq: 9900 } }); for (let i = 0; i < 400 && s.schedulerRuntime.inFlightTaskIds.has(one.id); i++) await sleep(50); }
+    // Only the scheduled turn receives routine permission requests on a reused user thread.
+    {
+      const id = await thread('复用的定时任务', { permissionMode: 'acceptEdits' });
+      const one = await task('复用已有线程', { payload: { kind: 'prompt', text: 'RUN Get-ChildItem' },
+        target: { mode: 'existing-session', sessionId: id }, autonomy: { permissionMode: 'acceptEdits' } });
+      const pending = async () => {
+        for (let i = 0; i < 400; i++) {
+          const pair = [...s.pendingPermissions].find(([, row]) => row.sessionId === id);
+          if (pair) return pair;
+          await sleep(50);
+        }
+        throw new Error('missing permission on reused thread');
+      };
+      const answer = (pid, action = 'allow') => s.StewardHooks.decide({ missionId: id, interventionId: pid, action },
+        { trigger: action === 'deny' ? 'user' : 'inbox', userPressed: action === 'deny', session: { id: 'steward', kind: 'steward', turnSeq: 9901 } });
+      one.state.nextFireAt = new Date(Date.now() - 1000).toISOString();
+      await s.schedulerTick();
+      const [pid, entry] = await pending(), h = await head(id), cfg = await s.readConfig();
+      const report = () => s.stewardCollectSessionTurn(id, id, {}, Date.now());
+      await report();
+      ok(!s.stewardThreadHandedOver(h, id) && s.stewardMediatesPermissions(id, cfg, h)
+        && !s.stewardManagesPermissions({ ...h, stewardWatch: false }, id, cfg), 'D2d 复用用户线程的定时回合只接管权限请求，别盯了仍有效');
+      entry.alwaysAsk = true;
+      const forced = await answer(pid);
+      entry.alwaysAsk = false;
+      ok(forced.blockedBy === 'always_ask' && s.pendingPermissions.has(pid), 'D2e 必须逐次询问的步骤仍由用户决定 ' + JSON.stringify(forced).slice(0, 160));
+      const allowed = await answer(pid);
+      if (!allowed.ok) await answer(pid, 'deny');
+      for (let i = 0; i < 400 && s.schedulerRuntime.inFlightTaskIds.has(one.id); i++) await sleep(50);
+      ok(allowed.ok && (await lastRun(one)).outcome === 'succeeded', 'D2f 复用线程也可以代批普通命令 ' + JSON.stringify(allowed).slice(0, 160));
+      ok((await report())?.payload?.scheduled === one.id, 'D2f2 复用线程只报告定时回合的结果');
+      const turn = s.runSessionTurn({ sessionId: id, message: 'RUN Get-ChildItem', cwd: WORK, onEvent: () => {} });
+      const [manual] = await pending(), refused = await answer(manual);
+      if (!refused.ok) await answer(manual, 'deny');
+      await turn;
+      ok(!s.stewardManagesPermissions(await head(id), id, cfg) && refused.error === 'propose_required' && !await report(),
+        'D2g 同一线程后续手动回合没有继承定时回合的代批和报告 ' + JSON.stringify(refused).slice(0, 200));
+      const full = { ...h, permissionMode: 'bypass' };
+      ok(s.stewardManagesPermissions(full, id, cfg) && !s.stewardManagesPermissions({ ...full, stewardWatch: false }, id, cfg)
+        && !s.stewardThreadHandedOver(full, id), 'D2h 完全不问档仍可转交权限待决，不授予其它看管权限');
+    }
     plan = () => '看过了,先不动。'; await fire(daily); const third = await lastRun(daily);
     ok(third.outcome === 'succeeded' && third.sessionId && third.sessionId !== first.sessionId, 'D3 管家没安排:照原来的办法新开一条,不漏跑');
     plan = () => ({ tool: 'steward_schedule_run_now', args: { id: daily.id, sessionId: 'sess_0000000000000000' } }); await fire(daily);
     ok((await lastRun(daily)).outcome === 'succeeded', 'D4 选了不存在的线程:同样不漏跑');
     ok(s.stewardRunnerRuntime.noProgress === 0 || s.stewardRunnerRuntime.noProgress < 3, `D5 安排定时任务不算「没进展」,不会把管家熔断(${s.stewardRunnerRuntime.noProgress})`);
-    let turns = stewardTurns; const pinned = await task('周报汇总', { target: { mode: 'existing-session', sessionId: weekly } });
+    const pinned = await task('周报汇总', { target: { mode: 'existing-session', sessionId: weekly } });
     await fire(pinned);
-    ok((await lastRun(pinned)).sessionId === weekly && stewardTurns === turns, 'D6 用户自己指定了线程的任务照旧,不问管家');
+    ok((await lastRun(pinned)).sessionId === weekly && asksFor(pinned) === 0, 'D6 用户自己指定了线程的任务照旧,不问管家');
     const often = await task('每刻钟看一眼', { schedule: { kind: 'cron', expr: '*/15 * * * *' } });
     plan = () => ({ tool: 'steward_schedule_run_now', args: { id: often.id } });
-    turns = stewardTurns; await fire(often); await fire(often); await fire(often);
-    ok((await lastRun(often)).outcome === 'succeeded' && stewardTurns - turns === 1, `D7 高频任务沿用第一次的安排,三次只问一回(${stewardTurns - turns})`);
+    let turns = asksFor(often);
+    const deliveries = threadMessages.length;
+    await fire(often); await fire(often); await fire(often);
+    ok(threadMessages.slice(deliveries).filter(m => m.includes(often.title)).length === 3, 'D7a 高频任务执行三次，各自只有一次线程投递');
+    ok((await lastRun(often)).outcome === 'succeeded' && asksFor(often) - turns === 1, `D7 高频任务沿用第一次的安排,三次只问一回(${asksFor(often) - turns})`);
     // 满一天再问一次管家;沿用的安排不刷新时间。
     const old = hours => new Date(Date.now() - hours * 3600000).toISOString();
-    often.state.lastRoute.at = old(23); turns = stewardTurns; await fire(often); const keptAt = often.state.lastRoute.at;
+    often.state.lastRoute.at = old(23); turns = asksFor(often); await fire(often); const keptAt = often.state.lastRoute.at;
     often.state.lastRoute.at = old(25); await fire(often);
-    ok(Date.now() - Date.parse(keptAt) > 22 * 3600000 && stewardTurns - turns === 1, `D7b 沿用不刷新时间,满一天再问(${keptAt} · 问了 ${stewardTurns - turns} 次)`);
+    ok(Date.now() - Date.parse(keptAt) > 22 * 3600000 && asksFor(often) - turns === 1, `D7b 沿用不刷新时间,满一天再问(${keptAt} · 问了 ${asksFor(often) - turns} 次)`);
     // 等管家答话的时候,用户撤了、收紧了:以此刻为准。
     for (const [name, change] of [['暂停', one => { one.state.enabled = false; }], ['删除', one => { s.schedulerRuntime.tasks.splice(s.schedulerRuntime.tasks.indexOf(one), 1); }], ['关掉定时任务', () => config({ schedulerEnabledV1: false })]]) {
       const one = await task('撤掉的任务 ' + name), at = threadMessages.length; one.state.runsToday = { date: '', count: 0 };
@@ -165,8 +222,8 @@ async function handler(req) {
     await fire(late); for (let i = 0; i < 200 && s.stewardRunnerRuntime.inflight; i++) await sleep(50);
     ok(/已经跑了/.test(told) && !(s.stewardRunnerRuntime.lastReply?.acts || []).length && threadMessages.filter(m => m.includes('慢半拍的任务')).length === 1, `D14 答晚了:不再跑、不再提议(${told.slice(0, 90)} · ${JSON.stringify(s.stewardRunnerRuntime.lastReply?.acts)})`);
     toolSeen = null; lateReply = null;
-    config({ stewardAutoActions: { schedule: false } }); await sleep(50); turns = stewardTurns; await s.readConfig(); await fire(daily);
-    ok((await lastRun(daily)).outcome === 'succeeded' && stewardTurns === turns, `D8 设置里关掉就照原来的办法(管家回合 ${stewardTurns - turns})`);
+    config({ stewardAutoActions: { schedule: false } }); await sleep(50); turns = asksFor(daily); await s.readConfig(); await fire(daily);
+    ok((await lastRun(daily)).outcome === 'succeeded' && asksFor(daily) === turns, `D8 设置里关掉就照原来的办法(管家调度回合 ${asksFor(daily) - turns})`);
 
     // ── F
     const stuck = async command => { const id = await thread('等放行', { permissionMode: 'default' }); const turn = s.runSessionTurn({ sessionId: id, message: 'RUN ' + command, cwd: WORK, onEvent: () => {} }); let pid = ''; for (let i = 0; i < 1600 && !pid; i++) { pid = [...s.pendingPermissions].find(([, p]) => p.sessionId === id)?.[0] || ''; await sleep(25); } return { id, pid, turn }; };

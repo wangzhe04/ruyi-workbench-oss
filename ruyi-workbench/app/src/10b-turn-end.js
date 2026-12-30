@@ -173,6 +173,8 @@ const TurnEnd = (() => {
     // 明说成功】的那笔账(有账本的线程不靠「缺席按成功」推断),不记的话:一条交办出去、正说「待验收」的线程,
     // 用户按了「别盯了」再自己回一句,回合跑成功了,旧账被新回合号盖过 —— 线程反而从「待验收」翻成红色「已停工」。
     // 管家派的回合(带 outcomeMeta)每回合都记:出身(launchedBy)和账同一次落盘,收件箱读到账时已经在头上。
+    // 定时任务借用过的线程，下一次普通回合也要落账，替换上一轮的调度回执，避免后续接力读到旧结果。
+    if (session.stewardLastTurn?.scheduler) return row;
     return row.ok && !body.outcomeMeta && !stewardWatchedThread(session, session.id, sessionMissionId(session) || session.id) && !(session.mission && typeof session.mission === 'object') ? null : row;
   }
   // First step, while the run still holds the thread: decide on the record and mark it as on its way (turnOutcomePending, read by
@@ -202,7 +204,8 @@ const TurnEnd = (() => {
       try {
         if (broken) throw broken;
         const receipt = sessionSchedulerTurnReceipt(row.scheduler);
-        const committed = await updateSessionMeta(id, { launchedBy: 'steward', stewardLastTurn: row, ...held }, { waitForCommit: true,
+        // Scheduled threads already carry launchedBy at creation. A reused user thread only lends this turn.
+        const committed = await updateSessionMeta(id, { stewardLastTurn: row, ...held }, { waitForCommit: true,
           ...(receipt ? { expectedSchedulerOutcome: { ...receipt, state: ['pending', 'unknown'], seq: Number(row.seq) } } : {}),
         });
         if (!committed || !(Number(committed.stewardLastTurn?.seq) >= Number(row.seq))) throw new Error('Scheduler outcome was not committed');

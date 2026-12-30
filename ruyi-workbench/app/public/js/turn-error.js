@@ -34,12 +34,17 @@ export function providerSentence(text) {
 }
 
 const VIEWS = {
-  key: ['fixKey', 'retry'], notFound: ['providers', 'retry'], webpage: ['providers', 'retry'], local: ['retry', 'providers'],
+  clientOnly: ['providers'], organizationBlocked: ['providers'], key: ['fixKey', 'retry'], notFound: ['providers', 'retry'], webpage: ['providers', 'retry'], local: ['retry', 'providers'],
   cut: ['retry'], timeout: ['retry'], network: ['retry'], rate: ['retry'], credit: ['providers'], server: ['retry'],
   rejected: ['retry', 'providers'], declined: ['providers'], idle: ['retry'], launch: ['retry'], launchNotSaved: ['retry'],
 };
 export function turnErrorKind(errorClass, text, { local = false } = {}) {
   const cls = String(errorClass || ''), said = String(text || '');
+  if (['provider_error', 'provider_misconfigured'].includes(cls)) {
+    if (said.includes('服务商限制此端点或凭据仅供 Claude Code 使用')) return 'clientOnly';
+    // 组织级限制与密钥无关。HTTP 错误体可能被截断，只依赖开头稳定的一句。
+    if (/^HTTP 403\b/i.test(said) && /\bThis organization can(?:not|['’]t) receive replies from Claude right now\b/i.test(providerSentence(said))) return 'organizationBlocked';
+  }
   if (cls === 'provider_no_credit') return 'credit';
   if (cls === 'rate_limited') return 'rate';
   if (cls === 'idle_timeout') return 'idle';
@@ -71,7 +76,7 @@ export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', l
     titleKey: `error.turn.${kind}.title`,
     nextKey: kind === 'declined' && questionOmitted === true ? 'error.turn.declined.omitted' : `error.turn.${kind}.next`,
     actions: VIEWS[kind],
-    detail: kind === 'idle' ? '' : providerSentence(split.text),
+    detail: kind === 'idle' || kind === 'organizationBlocked' ? '' : providerSentence(split.text),
   };
 }
 

@@ -5322,7 +5322,7 @@ async function runSessionTurn(input) {
           SessionExecutionHooks.assertDispatch(settleEntry, fence);
         }
         await SessionExecutionHooks.withDispatchOwner(settleEntry, async () => {
-          if (provider) await runOpenAiTurn({ ...turn, provider, config, turnEffort: effort, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
+          if (provider) await runOpenAiTurn({ ...turn, provider, config, savedProviders: storedConfig.providers, turnEffort: effort, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
           else await runClaudeTurn({ ...turn, config: effort === undefined ? config : { ...config, claudeThinkingEffort: effort } });
         });
       } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }

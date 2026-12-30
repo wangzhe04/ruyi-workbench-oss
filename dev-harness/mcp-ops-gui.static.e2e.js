@@ -3,7 +3,7 @@
  * 静态锁(第55波 EC-C 55c):MCP 运维页签 GUI 接线 -- index.html(页签+面板+容器) /
  * settings-operations.js(refreshMcpOps 函数族 + 按钮绑定 + 四条 55a/55b API 调用) /
  * app.js(组合根 + switchSettingsTab hook) /
- * styles.css(健康灯/徽章/清单样式 + 简易模式隐藏) / locale(settings.mcp.* 43 键中英对等,
+ * styles.css(健康灯/徽章/清单样式 + 简易模式隐藏) / locale(settings.mcp.* 42 键中英对等,
  * 运行时与 docs/i18n 事实源双份)。防 GUI 接线漂移(漏按钮/漏键/漏 hook -> 白屏或哑按钮)。
  *
  * Run: node dev-harness/mcp-ops-gui.static.e2e.js
@@ -41,7 +41,7 @@ for (const id of ['mcpRefreshBtn', 'mcpImportBtn', 'mcpConnList', 'mcpListHint',
 ok(!html.includes('id="importMcpFolderBtn"') && (html.match(/id="mcpImportBtn"/g) || []).length === 1
   && !html.includes('data-i18n="settings.externalMcpServer.import"'),
   'M3b 「从文件夹导入 MCP」全页只剩一枚（#mcpImportBtn；修前集成页另有一枚 #importMcpFolderBtn 调同一个函数）');
-ok(integrationsPanel.includes('data-i18n="settings.mcp.title"') && integrationsPanel.includes('data-i18n="settings.mcp.hint"'), 'M4 标题/提示走 data-i18n');
+ok(integrationsPanel.includes('data-i18n="settings.mcp.title"') && !integrationsPanel.includes('data-i18n="settings.mcp.hint"'), 'M4 标题走 data-i18n，不重复说明控件用途');
 
 // ── settings operations module + app.js composition root ──
 for (const f of ['refreshMcpOps', 'renderMcpCompat', 'renderMcpConnList', 'mcpConnItemEl', 'mcpRetest', 'mcpToggle', 'mcpRemove', 'mcpHealthText', 'mcpHealthLampClass']) {
@@ -67,9 +67,9 @@ for (const cls of ['.mcp-conn-list', '.mcp-conn-item', '.mcp-lamp-ok', '.mcp-lam
   ok(css.includes(cls), `M14 ${cls} 样式在`);
 }
 
-// ── locale:43 键四份对等(运行时 zh/en + docs 事实源 zh/en)──
+// ── locale:42 键四份对等(运行时 zh/en + docs 事实源 zh/en)──
 const KEYS = [
-  'settings.mcp.title', 'settings.mcp.hint', 'settings.mcp.refreshAll', 'settings.mcp.import',
+  'settings.mcp.title', 'settings.mcp.refreshAll', 'settings.mcp.import',
   'settings.mcp.loading', 'settings.mcp.probing', 'settings.mcp.count.one', 'settings.mcp.count.other', 'settings.mcp.empty',   // W2-F6：count 拆成 .one/.other（en 去掉 (s)）
   'settings.mcp.source.desktop', 'settings.mcp.source.config', 'settings.mcp.source.dropIn',
   'settings.mcp.status.enabled', 'settings.mcp.status.disabled',
@@ -82,14 +82,14 @@ const KEYS = [
   'settings.mcp.removedOk', 'settings.mcp.removeConfirm', 'settings.mcp.guardDesktop', 'settings.mcp.guardDropIn',
   'settings.mcp.compat', 'settings.mcp.capabilities', 'settings.mcp.limitations',
 ];
-ok(KEYS.length === 43, 'M15 键清单 43 个(自锁)');
+ok(KEYS.length === 42, 'M15 键清单 42 个(自锁)');
 let keysOk = true;
 for (const k of KEYS) {
   for (const [name, cat] of [['zh', zh], ['en', en], ['zhDoc', zhDoc], ['enDoc', enDoc]]) {
     if (!cat[k]) { keysOk = false; console.error(`  missing ${k} in ${name}`); }
   }
 }
-ok(keysOk, 'M16 43 键在四份 catalog 全在(运行时==事实源)');
+ok(keysOk, 'M16 42 键在四份 catalog 全在(运行时==事实源)');
 // 占位符契约:{{p1}}/{{p2}} 中英对称。
 for (const k of ['settings.mcp.count.one', 'settings.mcp.count.other', 'settings.mcp.toolCount', 'settings.mcp.enabledOk', 'settings.mcp.disabledOk', 'settings.mcp.removedOk', 'settings.mcp.removeConfirm']) {
   ok(zh[k].includes('{{p1}}') && en[k].includes('{{p1}}'), `M17 ${k} 占位符 {{p1}} 中英对称`);

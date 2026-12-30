@@ -28,6 +28,14 @@ const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
 const VERSION = '3.5.0';
+// The preview is a distinct local install. Keep updater and file versions
+// tied to the release base while the UI identifies the running preview.
+const publicBuildInfo = { version: VERSION };
+if (process.env.RUYI_PREVIEW_CHANNEL === '4.0') {
+  publicBuildInfo.previewChannel = '4.0';
+  const sample = process.env.RUYI_PREVIEW_MOTION_THREAD;
+  if (/^sess_[a-f0-9]{16}$/.test(sample || '')) publicBuildInfo.previewMotionThread = sample;
+}
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');

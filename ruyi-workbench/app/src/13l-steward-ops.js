@@ -21,7 +21,7 @@
 // 1) steward_self_status —— 复用 108c 的装配函数(12-tool-dispatch 的 buildWorkbenchSelfStatus),
 //    再追加一个 steward 段(管家设置掩码 + 收件箱状态)。不新造任何事实源。
 const STEWARD_CONFIG_KEYS = Object.freeze([
-  'stewardEnabledV1', 'stewardProviderId', 'stewardModel', 'stewardPollMs', 'stewardMaxTurnsPerHour',
+  'stewardEnabledV1', 'stewardProviderId', 'stewardModel', 'stewardFallbacksV1', 'stewardPollMs', 'stewardMaxTurnsPerHour',
   'stewardMaxCostPerDay', 'stewardAutoActions', 'stewardContextBudgetTokens', 'stewardReadBudgetChars',
   'stewardVisitIdleMinutes', 'stewardConversationRetention',
   // 136:人设两键与触发线系数 —— 管家读得到自己的人设与预算口径(问「你现在叫什么/预算多少」不用猜)。
@@ -87,7 +87,7 @@ async function stewardImplSelfStatus(args, ctx, config) {
   if (!wantSteward) return base;
   const stewardConfig = {};
   // 全部是标量/小对象开关,天生不含 apiKey/token;仍按白名单逐键回显,防将来新增敏感键被顺带带出。
-  for (const key of STEWARD_CONFIG_KEYS) stewardConfig[key] = config[key];
+  for (const key of STEWARD_CONFIG_KEYS) stewardConfig[key] = key === 'stewardFallbacksV1' ? stewardVisibleFallbacks(config[key]) : config[key];
   return { ...base, steward: { config: stewardConfig, inbox: await stewardInboxState(config) } };
 }
 
@@ -417,7 +417,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     // 命中别的类、同时还访问外网:外网这一类也要一起判(污染闸只看类别),不能让「关掉某程序; curl …」把它盖过去。
     if (sensitiveKind === 'egress' && !exemptScan.hits.some(hit => STEWARD_EXEMPT_TAINT_CATEGORIES.includes(hit.category))) exemptScan.hits = [...exemptScan.hits, { by: 'network', category: 'network', floor: false }];
     // 107-S1 ①(46 号文 §5 ⑦b):摘录提前到【判之前】算 —— 闸 5 要的不只是「原文多长」,还要
-    // 「真正交给管家的那一段有没有被截」(脱敏会把短值撑长,300 字以内的原文照样可能截)。
+    // 「真正交给管家的那一段有没有被截」(脱敏会把短值撑长，短于摘录上限的原文照样可能截)。
     // 生产者与修前逐字相同(13k stewardExemptPendingSummary,收件箱 / thread_status 同一个),
     // 只是位置提前,代批落定时原样复用这一份,不再算第二遍。
     const exemptExcerpt = String((stewardExemptPendingSummary(current) || {}).commandExcerpt || '');
@@ -459,7 +459,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     delegation = {
       categories: verdict.categories,
       exemptBy: exemptHit.by,
-      // 摘录与收件箱 / thread_status 同一个生产者(13k):04 redact 脱敏 → 06i stewardExemptExcerpt 中和 + 截 300 字。
+      // 摘录与收件箱 / thread_status 同一个生产者(13k):04 redact 脱敏 → 06i stewardExemptExcerpt 中和与截取。
       // 107-S1 ①:就是上面喂给闸 5 的那一份(同一个值,不再算第二遍)。
       commandExcerpt: exemptExcerpt,
       riskNote,
@@ -467,18 +467,19 @@ async function stewardDecideWithin(args, ctx, config, probe) {
       windowNow,
     };
   }
-  // 代批那一支按【活回合实效档】算 mayAct(闸 2 已钉死它是 'auto',于是恒为 'auto'):会话头档位与回合实效档
+  // 代批那一支按【活回合实效档】算 mayAct(闸 2 要求自动档):会话头档位与回合实效档
   // 可以不一致 —— 会话头 auto、回合 default 已被闸 2 拦下;反过来会话头 default、回合按请求级 auto 在跑
   // (定时任务的 autonomy.permissionMode),线程此刻确实是「智能自动」,拿会话头去判会把一条合规的代批说成
   // 「档位不够」。非代批的待决口径一个字不变。
   // 审计 E:非代批那一支修前只看会话头 / 全局档。全局 auto、会话头没设档,而定时任务按 autonomy.permissionMode
   // 'default'(或交办卡把这一单收紧到 plan/default)在跑时,管家拿「auto」去判 → 替用户批掉了回合自己该问人的那一步。
   // 现在取【会话头档与活回合实效档中更紧的那一个】(只收不放:活回合档更宽时仍按会话头判,口径与修前一致);
-  // 定时任务开出来的线程读不到活回合档(回合已结束 / 引擎登记表不带档)时按 default 算 —— 天花板语义见 13s。
+  // 定时任务本轮复用的线程同样需要实效档。读不到时按 default 算，天花板语义见 13s。
   const liveActMode = stewardLiveTurnPermissionMode(missionId);
+  const scheduled = stewardScheduledPermissionTurn(missionId);
   let actMode = permissionMode;
   if (liveActMode && stewardPermissionRank(liveActMode) >= 0 && stewardPermissionRank(liveActMode) < stewardPermissionRank(actMode)) actMode = liveActMode;
-  if (!liveActMode && threadOriginOf(head) === 'schedule' && stewardPermissionRank(actMode) > stewardPermissionRank('default')) actMode = 'default';
+  if (stewardPermissionRank(liveActMode) < 0 && (scheduled || threadOriginOf(head) === 'schedule') && stewardPermissionRank(actMode) > stewardPermissionRank('default')) actMode = 'default';
   // 用户在这条消息里亲口说「批了那条」:这就是他的决定,不再请他按一次。上面那几道(付费、外发、看不全的命令……)照旧排在前面。
   // 用户亲手按下管家给的「放行」同样是他的决定 —— 那枚按钮按下去先摆出命令原文(13p stewardReplaceDeadDecideActs)。probe 问的就是「他按了行不行」。
   const questions = type === 'question' && Array.isArray(current.questions) ? current.questions : [];
@@ -496,6 +497,15 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // (默认布局的右栏会自动选中停着的那条线程,修前他按「放行」得到的是「没做成」)。
   if (!byHand && stewardUserViewingAsk(missionId)) return stewardViewedAskFail(missionId);
   const byUser = refusing || byHand;
+  const pending = type === 'permission' ? pendingPermissions.get(interventionId) : null;
+  if (!byUser && type === 'permission') {
+    if (stewardWatchOf(head) === false) return stewardFail('propose_required', '用户说过这条线程由自己看着，留给用户决定。', {
+      reason: 'not_watched', missionId, interventionId, type, delegable: false, blockedBy: 'not_watched',
+    });
+    if (pending?.alwaysAsk) return stewardFail('propose_required', '这次写入需要用户逐次确认，留给用户决定。', {
+      reason: 'always_ask', missionId, interventionId, type, delegable: false, blockedBy: 'always_ask',
+    });
+  }
   // 批计划时附带的那句话,线程当成用户的补充意见照办:核过是他说的才带,线程是什么档位都一样。
   if (type === 'plan' && !byUser && String(args.payload?.feedback || '').trim()) {
     return stewardFail('propose_required', unanswered ? '想核对附带的这句是不是用户的意思,模型这次没答上来。把它作为按钮交给用户,不要重试' : '批计划时附带的这句话不是用户说的,不能替他加。只批计划就去掉 feedback 再调用一次;要带上这句,就作为按钮交给用户按',
@@ -514,7 +524,8 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   }
   // 交给管家的线程按「改文件不问」在跑、停在一条「智能自动」本来就不会问的命令上(列目录、跑测试):管家可以批。它走到这里已经过了付费、
   // 豁免、外发、看不全那几道;修前无人值守的定时任务开头一句 pwd 就停住等人(2026-12-22 真模型走查)。「每步都问」是用户要亲自看的,不在此列。
-  const harmless = type === 'permission' && !exemptHit && actMode === 'acceptEdits' && stewardThreadHandedOver(head, missionId)
+  const harmless = type === 'permission' && !exemptHit && actMode === 'acceptEdits'
+    && (stewardThreadHandedOver(head, missionId) || (scheduled && stewardScheduledPermissionTurn(missionId) === scheduled && pending?.sessionId === missionId))
     && !stewardTurnTaintedBy(ctx).length && nativeToolGate('auto', tier, toolName, current.input) === 'allow';
   const mayAct = byUser || harmless || ownAnswer ? 'auto' : stewardMayAct(delegation ? delegation.liveMode : actMode, type === 'permission' ? 'permission' : type, tier);
   if (mayAct !== 'auto') {
@@ -1674,19 +1685,29 @@ async function stewardImplNotify(args, ctx, config) {
 function stewardSettingScope(key) {
   if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
   if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
-  if (['stewardProviderId', 'stewardModel'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
+  if (['stewardProviderId', 'stewardModel', 'stewardFallbacksV1'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
   if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
   if (['questionTimeoutMs', 'permissionTimeoutMs'].includes(key)) return { scope: 'application', effective: 'next_wait', note: '读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置。' };
   return { scope: key.startsWith('steward') ? 'steward' : 'application', effective: 'next_read' };
 }
+// 设置页允许手填模型。旧配置若误粘了凭据，不将它原样送给模型、确认面板或撤销回执。
+function stewardVisibleFallbacks(value) {
+  const slots = stewardFallbackProposal(value);
+  return slots?.every(({ providerId, model }) => redact(providerId) === providerId && redact(model) === model) ? slots : null;
+}
+function stewardMaskedSettings(config) {
+  const masked = maskProviders(config);
+  if (Object.hasOwn(masked, 'stewardFallbacksV1')) masked.stewardFallbacksV1 = stewardVisibleFallbacks(masked.stewardFallbacksV1);
+  return masked;
+}
 function stewardSettingsReceipt(keys, previous, next) {
-  const before = maskProviders(previous), after = maskProviders(next);
+  const before = stewardMaskedSettings(previous), after = stewardMaskedSettings(next);
   const lang = String(next.locale || '').startsWith('en') ? 'en' : 'zh';
   return { kind: 'settings', object: 'ruyi', changes: keys.map(key => ({ key, help: stewardConfigHelpFor(key, lang), before: before[key], value: after[key], ...stewardSettingScope(key) })) };
 }
 async function stewardImplConfigGet(args, ctx, config) {
   if (args.privacy === true) return PrivacyCore.configHooks.stewardPrivacy({ op: 'inspect' }, { sessionId: ctx.session?.id });
-  const masked = maskProviders(config);
+  const masked = stewardMaskedSettings(config);
   // 第二轮工具走查(F11):maskProviders 是给设置页回显用的 —— 外部 MCP 的 env / headers 值掩成「••••<末 4 位>」,
   // 那 4 位是给用户认「是不是我填的那把」的。管家这条面不需要认,steward_providers 刻意只给 hasKey 布尔
   // 正是因为掩码串会暴露长度与前缀形状;这里同一个口径:只留掩码前缀,末位字符一个都不给(值非空才有前缀,空值仍是空串)。
@@ -1728,6 +1749,33 @@ async function stewardImplConfigGet(args, ctx, config) {
       note: '这是总览。要看某几项的含义、范围和生效时机,或准备修改时,用 keys 点名再读。' };
   }
   return { ok: true, provenance: 'configuration_snapshot', identityAuthority: false, values, tiers, help, omitted, settings: Object.fromEntries(Object.keys(values).map(key => [key, stewardSettingScope(key)])) };
+}
+
+// 提议和按下时都按现有服务复核。与 stewardBackupQueue 同样按实际模型去重，空模型指该服务默认。
+function stewardCheckFallbackPatch(patch, config) {
+  const slots = stewardVisibleFallbacks(patch.stewardFallbacksV1);
+  const fail = message => stewardFail('invalid_request', message, { keys: ['stewardFallbacksV1'] });
+  if (!slots) return fail('stewardFallbacksV1 requires up to 8 distinct {providerId, model} pairs with no other fields, URLs or credentials. Use [] to clear.');
+  const primaryId = (patch.stewardProviderId ?? config.stewardProviderId) || (patch.activeProvider ?? config.activeProvider);
+  const primary = resolveProvider(config, primaryId);
+  const primaryModel = (patch.stewardModel ?? config.stewardModel) || primary?.model || primary?.models?.[0]?.id;
+  const seen = new Set([JSON.stringify([primaryId, primaryModel])]);
+  for (const [index, slot] of slots.entries()) {
+    const service = resolveProvider(config, slot.providerId);
+    if (!service?.baseUrl || service.enabled === false || !stewardChatCapableProvider(service)) {
+      return fail('Fallback #' + (index + 1) + ' requires an existing enabled chat service.');
+    }
+    const model = slot.model || service.model || service.models?.[0]?.id;
+    const listed = service.models?.find(entry => entry?.id === model);
+    if (!model || (!listed && model !== service.model) || !stewardChatModelAllowed(service, model)) {
+      return fail('Fallback #' + (index + 1) + ' requires a configured chat model on that service.');
+    }
+    const key = JSON.stringify([slot.providerId, model]);
+    if (seen.has(key)) return fail('Fallback #' + (index + 1) + ' duplicates the primary route or another fallback.');
+    seen.add(key);
+  }
+  patch.stewardFallbacksV1 = slots;
+  return null;
 }
 
 // 23) steward_config_set —— 整份原子:任一键 forbidden 就整份拒绝(零写入),任一键 confirm 且用户
@@ -1775,6 +1823,10 @@ async function stewardImplConfigSet(args, ctx, config) {
   const forbidden = keys.filter(k => stewardConfigTierFor(k) === 'forbidden');
   if (forbidden.length) {
     return stewardFail('steward.forbidden', `these keys can never be changed through the steward: ${forbidden.join(', ')}`, { keys: forbidden });
+  }
+  if (keys.includes('stewardFallbacksV1')) {
+    const invalid = stewardCheckFallbackPatch(patch, config);
+    if (invalid) return invalid;
   }
   // 116-3 P2-12(§8.6):把全局默认权限切到「全自动」是一条【专门】要求二次确认的动作,不是任意
   // confirm 键共用的通用按钮语义。判定与错误口径与 13d 的线程级 PATCH、06k 的 applyConfigPatch 共用
@@ -1860,8 +1912,8 @@ async function stewardImplConfigSet(args, ctx, config) {
   try { saved = await ConfigPatchHooks.applyConfigPatch(patch, { capture: true, expected, by: confirmKeys.length || ctx?.userPressed === true ? 'you:steward' : 'steward' }); }
   catch (error) { if (error && ['config.conflict', 'model.engine_retired'].includes(error.code)) return stewardFail(error.code, error.message); throw error; }
   const next = saved.config;
-  const before = Object.fromEntries(keys.map(key => [key, maskProviders(saved.previous)[key]]));
-  const maskedNext = maskProviders(next);
+  const maskedPrevious = stewardMaskedSettings(saved.previous), maskedNext = stewardMaskedSettings(next);
+  const before = Object.fromEntries(keys.map(key => [key, maskedPrevious[key]]));
   const applied = {};
   for (const key of keys) applied[key] = maskedNext[key];
   // undoRef 内联在决策日志行里({kind:'config', before:{key:oldValue}}),不新增任何持久化面。

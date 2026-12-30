@@ -232,6 +232,21 @@ async function stewardDelegationToolCalls(turnSeq, includeActions = false) {
 
 // 170-6:同一回合里对清单上同一条写了两次(改对了日子、一条消息里两件事),回答下面只留最后那一行。
 const stewardLastOfEntry = (row, i, rows) => { const same = one => one?.tool === 'steward_agreement' && one.result?.ok === true ? one.result.id : ''; return !same(row) || rows.findLastIndex(one => same(one) === same(row)) === i; };
+// Failed turns have no structured answer to stamp. Only annotate this exact
+// assistant turn. If it was never saved or has been undone, leave history alone.
+async function stewardKeepFailedRoute(seq, route, launched) {
+  if (!Number.isSafeInteger(seq) || seq < 1) return;
+  try {
+    await mutateSession(STEWARD_SESSION_ID, fresh => {
+      const answer = fresh.messages?.findLast(row => row?.role === 'assistant' && row.turnSeq === seq);
+      if (!answer) return { abort: false };
+      Object.assign(answer, route);
+      if (launched.length) answer.stewardReceipts = launched;
+      return { value: true };
+    }, { writer: 'steward_failed_route' });
+  } catch (error) { logEvent({ kind: 'steward_route_not_saved', code: String(error?.code || 'unavailable') }); }
+}
+
 // 117l D3:认领之后的回合本体。抽出来只为让「同步认领 -> try/finally 释放」这条纪律
 // 一目了然:释放必须盖住【全部】退出路径 —— 含 stewardStampReply 之后那一段。修前它跑在
 // inflight 已经清空之后,第二句用户的话于是能在正文还没盖章时插进来。
@@ -257,6 +272,15 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const countedAt = Date.now(), seqBefore = Math.max(0, Number(session.turnSeq) || 0), inboxSeqs = events.map(e => Number(e && e.inboxSeq) || 0).slice(0, STEWARD_INBOX_EVENTS_PER_TURN);
   stewardRunnerRuntime.turns.push(countedAt);
 
+  // The runner owns this receipt. A model cannot add one by writing it into its reply.
+  const switches = [];
+  const noteSwitch = evt => {
+    if (evt?.type !== 'failover' || evt.scope !== 'steward' || switches.length >= 8) return;
+    const label = id => stewardSanitizeText(config.providers?.find(p => p.id === id)?.label || id).slice(0, 120);
+    const protocol = value => ['responses', 'chat', 'anthropic'].includes(value) ? value : '';
+    switches.push({ from: label(evt.from), to: label(evt.to), providerId: String(evt.to).slice(0, 120), model: stewardSanitizeText(evt.model).slice(0, 160),
+      fromProtocol: protocol(evt.fromProtocol), protocol: protocol(evt.protocol), status: Number(evt.status) || 0 });
+  };
   const run = (async () => {
     try {
       return await runSessionTurn({
@@ -271,7 +295,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         // steward_memory_write 的来源校验据此确定性拒绝它(13l stewardSourceUserTexts)。
         messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : null,
         requestMeta: { steward: true, trigger },
-        onEvent: evt => { if (entry.cancelled) stewardAbortInflight(entry); onEvent(evt); },   // stopped before the round was registered: its first event comes before the model is asked
+        onEvent: evt => { if (entry.cancelled) stewardAbortInflight(entry); noteSwitch(evt); onEvent(evt); },   // stopped before the round was registered: its first event comes before the model is asked
         signal: controller ? controller.signal : null,
       });
     } catch (error) {
@@ -302,15 +326,33 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     delegationTitles.set(sid, delegatedHead ? String(delegatedHead.title || '') : '');
   }
   const delegationTitleOf = sid => delegationTitles.get(sid) || '';
+  const directReceipts = turnToolCalls.map(call => ({ tool: call.name, args: call.input || {}, result: call.result }));
+  // 直调创建也需要可导航的回执。只投影实际创建的线程，不把委托原文再写进摘要。
+  const launched = new Map();
+  for (const { tool, result } of directReceipts) {
+    if ((tool === 'steward_thread_new' || tool === 'steward_quick_ask') && result?.sessionId
+        && (result.ok === true || result.reason === 'launch_unconfirmed')) {
+      const { ok, sessionId, missionId, kind, reason, created, error, undoRef, engine, tier, dispatch } = result;
+      launched.set(sessionId, { tool, label: stewardActLabel(tool, {}), result: { ok, sessionId, missionId, kind, reason, created, error, undoRef, engine, tier, dispatch } });
+    }
+  }
 
+  // A stop can come after context has crossed services or another thread has been opened.
+  // Keep that receipt on this exact turn, just as for a failed final request.
+  const interruptedRoute = async () => {
+    const route = { providerId: switches.at(-1)?.providerId || ensured.route.providerId, ...(switches.length ? { switches } : {}) };
+    if (switches.length || launched.size) await stewardKeepFailedRoute(turn?.turnSeq, route, [...launched.values()]);
+    return route;
+  };
   if (entry.cancelled) {
     logEvent({ kind: 'steward_turn_cancelled', reason: entry.cancelled, trigger });
     // Stopped before the round had begun: these words stand nowhere yet. They get the answer that words get which come after the stop, and with it the page keeps them.
     const stored = trigger !== 'user' || ((await loadSession(STEWARD_SESSION_ID).catch(() => null))?.messages || []).some(m => m && m.role === 'user' && Number(m.turnSeq) > seqBefore);
     const circuit = stored ? null : await stewardCircuitCheck(config, trigger);
     if (circuit) return stewardCircuitReply(circuit, trigger);
-    const cancelledReceipts = settingReceipts.concat(stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf));
-    return stewardFail('steward.cancelled', `steward turn cancelled: ${entry.cancelled}`, { trigger, ...(cancelledReceipts.length ? { actions: cancelledReceipts } : {}) });
+    const cancelledReceipts = settingReceipts.concat(stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf), [...launched.values()]);
+    const route = await interruptedRoute();
+    return stewardFail('steward.cancelled', `steward turn cancelled: ${entry.cancelled}`, { trigger, ...route, ...(cancelledReceipts.length ? { actions: cancelledReceipts } : {}) });
   }
 
   // 回合本身失败(端点不通/被停/装载抛错)时【不能】去读「最后一条助手消息」—— 那是【上一个】回合
@@ -328,14 +370,17 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
       aside = stewardRequeueFailedInboxBatch(events, errorClass || 'turn_failed', turn.stopped ? '' : stewardRefusal(errorClass, detail));
       // 170-4:什么都没做成的一次尝试不留在对话里,也不占每小时次数 —— 模型断线一夜,修前每次重试都多写一条通知加一条报错,还把小时上限吃光。
       // 自理动作已经发出去的那一次照旧留下、照旧算:它写着管家替用户做过什么。用户自己说的话不走这里,失败了照样看得见。
-      if (!selfServe.executed.some(row => row && row.acted) && await stewardForgetAttempt(inboxSeqs, seqBefore)) {
+      if (!launched.size && !selfServe.executed.some(row => row && row.acted) && await stewardForgetAttempt(inboxSeqs, seqBefore)) {
         const at = stewardRunnerRuntime.turns.lastIndexOf(countedAt);
         if (at >= 0) stewardRunnerRuntime.turns.splice(at, 1);
       }
       if (aside && !await stewardSetAside(aside, config)) aside = null;
     }
     // 自理动作已经真的发生了,回合失败不能把它们吞掉 —— 如实带回去(界面与 /api/steward/state 都能看到)。
-    return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...(turnInner && turnInner.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, ...(aside ? { setAside: true } : {}), actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
+    const route = await interruptedRoute();
+    const actions = selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf), [...launched.values()]);
+    return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...route,
+      ...(turnInner?.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, ...(aside ? { setAside: true } : {}), actions });
   }
   // 170-3:回合成了,这一批就算处理过。用户的话这时到了只等下面把动作做完,不再把同一批排回去做第二遍。
   entry.settled = true;
@@ -389,28 +434,18 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 修前传的是回合开始前 ensureStewardSession 装载的那份会话对象,turnSeq 还停在上一回合 —— 同一回合里读过网页打下的污点(键 t N)
   // 在这里查成 t(N-1):查不到本回合的,反而可能查到上一回合的。按本回合的序号给一份浅拷贝(只用作 ctx,不落盘)。
   const actionSession = (turn && Number(turn.turnSeq) > 0) ? { ...session, turnSeq: Number(turn.turnSeq) } : session;
-  const directReceipts = turnToolCalls.map(call => ({ tool: call.name, args: call.input || {}, result: call.result }));
   const actionRows = parsedReply.actions.length
     ? await stewardExecuteActions(parsedReply.actions, actionSession, config, trigger, selfServeTargets, directReceipts)
     : [];
   // 127 波 2-quater B2:回合里工具直调的代批补进回执(上面已取出)。顺序按事情发生的先后:自理(模型之前)→
   // 回合里的工具调用 → 回合结束后执行的结构化 actions。没有代批时 delegationRows 为空,executed 与修前逐元素相同。
   const delegationRows = stewardMergeDelegationReceipts(selfServe.executed.concat(actionRows), delegationCalls, delegationTitleOf);
-  // 直调创建也需要可导航的回执。只投影实际创建的线程，不把委托原文再写进摘要。
-  const launched = new Map();
-  for (const { tool, result } of directReceipts) {
-    if ((tool === 'steward_thread_new' || tool === 'steward_quick_ask') && result?.sessionId
-        && (result.ok === true || result.reason === 'launch_unconfirmed')) {
-      const { ok, sessionId, missionId, kind, reason, created, error, undoRef } = result;
-      launched.set(sessionId, { tool, label: stewardActLabel(tool, {}), result: { ok, sessionId, missionId, kind, reason, created, error, undoRef } });
-    }
-  }
   const executed = selfServe.executed.concat(settingReceipts, delegationRows, [...launched.values()], actionRows).filter(stewardLastOfEntry);
   // Direct tool calls happen before the final JSON reply too. Their receipts
   // must invalidate duplicate buttons just like the structured actions do.
   // 来安排到点任务的回合:那条任务由调度器起跑,屏上不留「立即运行 / 开线程」的按钮,按了就是第二遍。
   const due = events.some(evt => evt?.payload?.notice === 'dispatch');
-  const offered = stewardDowngradeActions(executed, parsedReply.acts, directReceipts).filter(act => !(due && ['steward_schedule_run_now', 'steward_thread_new', 'steward_thread_continue', 'steward_quick_ask'].includes(act.tool)));
+  const offered = stewardDowngradeActions(executed, parsedReply.acts, directReceipts, config).filter(act => !(due && ['steward_schedule_run_now', 'steward_thread_new', 'steward_thread_continue', 'steward_quick_ask'].includes(act.tool)));
   const acts = await stewardAlignActs(await stewardReplaceDeadDecideActs(await (StewardHooks.agreementActs?.(offered) ?? offered), session, config));
   // 确认面板是给人看的:会话编号换成任务标题(按钮执行的 args 不动)。要放行的命令原文一个字都不换。
   for (const act of acts) if (act.confirmItems && act.confirm !== 'decide') act.confirmItems = await Promise.all(act.confirmItems.map(line => stewardHumanizeSay(line)));
@@ -424,6 +459,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     why,
     acts,
     actions: executed,
+    ...(switches.length ? { switches } : {}),
     parsed: parsedReply.parsed,
     turnSeq: Number(turn && turn.turnSeq) || 0,
     sessionId: session.id,
@@ -438,6 +474,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 117s-H4:落盘的回执带来源(对象);reply.trigger(内存态 lastReply 与 steward_reply 帧)仍是字符串。
   const stamp = {
     say: reply.say, why: reply.why, acts: reply.acts, actions: reply.actions, parsed: reply.parsed,
+    ...(switches.length ? { switches } : {}),
     // 123-P1 ①:落盘的章也带这一面 —— 回放那条路(前端 renderHistorySince)只看得到这份章,
     // live 与刷新之后看到的必须是同一句话。同样缺省不写。
     ...(reply.contractIncomplete === true ? { contractIncomplete: true } : {}),
@@ -1330,10 +1367,12 @@ function stewardApplyThreadTier(session, tier, config, picked) {
   };
 }
 // 133d(用户 2026-09-21 拍板:管家开的线程只走 OpenAI 兼容端点,两个 CLI 只留给工作台里人用):会话头上已经是
-// OpenAI 路由就一字不动;否则按 06i stewardOpenAiFallback 的顺序挑一个写上并记审计;一个端点都没有 → 留全局缺省、记审计。
+// 可用的 OpenAI 对话路由就一字不动;否则按 06i stewardOpenAiFallback 的顺序挑一个写上并记审计;一个端点都没有 → 留全局缺省、记审计。
 // 三个开线程的口(13k 线程/快问经 applyThreadTier、13t 定时任务直接调)都经这里,不许各自再判一遍。
 function stewardEnsureOpenAiRoute(session, config, tier) {
-  const current = normalizeSessionEngineRoute(session && session.engineRoute);
+  const inherited = normalizeSessionEngineRoute(session && session.engineRoute);
+  const valid = inherited?.engine !== 'openai' || stewardChatModelAllowed(config?.providers?.find(p => p?.id === inherited.providerId), inherited.model);
+  const current = valid ? inherited : null;
   if (current && current.engine === 'openai') return current;
   // While no model is chosen (02e), the first service of the list is nobody's choice: no route, and the gate of the turn asks (plan 167).
   const found = stewardOpenAiFallback(config);
@@ -1344,6 +1383,7 @@ function stewardEnsureOpenAiRoute(session, config, tier) {
     logEvent({ kind: 'steward_thread_engine_openai_only', sessionId: session.id, tier: String(tier || ''), source: fb.source, providerId: route.providerId, model: route.model });
     return route;
   }
+  if (!valid) session.engineRoute = null;
   logEvent({ kind: 'steward_thread_no_openai_provider', sessionId: session.id, tier: String(tier || ''), globalRoute: current ? current.engine : '' });
   return null;
 }
@@ -1563,7 +1603,8 @@ async function stewardRunAct(act, config, attempt) {
   if (window && !attemptId) return stewardFail('invalid_request', 'attemptWindow needs a valid attemptId');
   const sameInstance = window && window.serverInstanceId === OVERLAY_ID;
   const validWindow = sameInstance && Number.isFinite(window.issuedAt) && Number.isFinite(window.expiresAt) && window.issuedAt <= now && window.expiresAt === window.issuedAt + STEWARD_ACT_ATTEMPT_LIMITS.ttlMs && now < window.expiresAt;
-  const signature = attemptId && !check ? crypto.createHash('sha256').update(JSON.stringify(act ?? null)).digest('hex') : '';
+  const origin = attempt?.origin;
+  const signature = attemptId && !check ? crypto.createHash('sha256').update(JSON.stringify(origin === undefined ? act ?? null : [act, origin])).digest('hex') : '';
   if (attemptId) {
     stewardActAttemptPrune(now);
     const prior = stewardActAttempts.get(attemptId);
@@ -1588,7 +1629,7 @@ async function stewardRunAct(act, config, attempt) {
     }
     if (window && (!validWindow || window.issuedAt <= stewardActReceiptFloor)) return stewardFail('attempt_unknown', '回执窗口已失效，请先核对目标任务；不能证明这次尚未执行');
   }
-  const run = stewardRunActOnce(act, config);
+  const run = origin === undefined ? stewardRunActOnce(act, config) : stewardRunLaunchProposal(act, config, origin);
   if (!attemptId) return run;
   // 执行前先占用 attemptId，并发的那一份 await 同一条链；只有真的执行成功才落账，失败不占 id。
   const shared = run.then(result => {
@@ -1602,6 +1643,70 @@ async function stewardRunAct(act, config, attempt) {
   });
   stewardActInflight.set(attemptId, { signature, promise: shared });
   return shared;
+}
+// 同一枚按钮在不同窗口可能带不同 attemptId。只认落盘那条回复的原始索引与完整提案，
+// 不凭标题、最后一条回复或客户端声称的线程编号认领回执。旧客户端不带 origin，沿用原流程。
+function stewardLaunchStamp(session, act, origin) {
+  const matches = session?.messages?.filter(m => m?.role === 'assistant' && m.createdAt === origin.createdAt);
+  if (matches?.length !== 1) return null;
+  const stamp = matches[0].steward;
+  return Array.isArray(stamp?.acts) && configValueEquals(stamp.acts[origin.index], act) ? stamp : null;
+}
+function stewardLaunchAction(act, outcome, originIndex) {
+  const r = outcome?.result;
+  if (!r?.sessionId || !(r.ok === true && r.dispatch === 'accepted' || r.reason === 'launch_unconfirmed')) return null;
+  // 不复制 args、原话、问题、工作区、错误正文或撤回凭据。
+  const { ok, sessionId, missionId, kind, reason, created, error, tier, dispatch } = r;
+  const engine = r.engine && { providerId: r.engine.providerId, model: r.engine.model };
+  return { tool: act.tool, label: stewardActLabel(act.tool, {}), originIndex,
+    result: { ok, sessionId, missionId, kind, reason, created, error, tier, dispatch, engine } };
+}
+async function stewardRunLaunchProposal(act, config, origin) {
+  const invalid = () => stewardFail('invalid_request', '找不到对应的原始提案，请刷新管家对话后重试');
+  if (!origin || typeof origin.createdAt !== 'string' || !origin.createdAt || origin.createdAt.length > 40
+      || !Number.isSafeInteger(origin.index) || origin.index < 0 || act?.kind !== 'tool'
+      || !['steward_thread_new', 'steward_quick_ask'].includes(act.tool)) return invalid();
+  // 冒号不在 attemptId 字符集内。先占用再读盘，直到回执写回后才释放。
+  const key = 'proposal:' + origin.createdAt + ':' + origin.index;
+  const signature = crypto.createHash('sha256').update(configCanonicalJson(act)).digest('hex');
+  const inflight = stewardActInflight.get(key);
+  if (inflight) return inflight.signature === signature ? { ...await inflight.promise, replayed: true } : invalid();
+  const run = async () => {
+    const stamp = stewardLaunchStamp(await loadSession(STEWARD_SESSION_ID), act, origin);
+    if (!stamp) return invalid();
+    const find = row => row.actions?.find(a => a.originIndex === origin.index && a.tool === act.tool);
+    const replay = row => ({ ok: true, kind: 'tool', tool: act.tool, executed: row.result.ok === true, result: row.result, replayed: true });
+    const previous = find(stamp);
+    if (previous) return replay(previous);
+    // 线程已建但短暂写盘失败时，下一次只补存这张精简回执，不再开线程。
+    stewardActAttemptPrune(Date.now());
+    const pending = stewardActAttempts.get(key);
+    if (pending && pending.signature !== signature) return invalid();
+    const outcome = pending ? replay(pending.result) : await stewardRunActOnce(act, config);
+    const row = pending?.result || stewardLaunchAction(act, outcome, origin.index);
+    if (!row) return outcome;
+    try {
+      const written = await mutateSession(STEWARD_SESSION_ID, fresh => {
+        const target = stewardLaunchStamp(fresh, act, origin);
+        if (!target || find(target)) return { abort: false };
+        target.actions = [...(target.actions || []), row];
+        return { value: true };
+      }, { writer: 'steward_launch_proposal' });
+      stewardActAttempts.delete(key);
+      const last = stewardRunnerRuntime.lastReply;
+      if (written.ok && last?.createdAt === origin.createdAt && configValueEquals(last.acts?.[origin.index], act) && !find(last)) {
+        last.actions = [...(last.actions || []), row];
+      }
+    } catch (error) {
+      stewardActAttempts.set(key, { at: Date.now(), signature, result: row });
+      stewardActAttemptPrune(Date.now());
+      logEvent({ kind: 'steward_launch_receipt_not_saved', code: String(error?.code || 'unavailable') });
+    }
+    return outcome;
+  };
+  const promise = run().finally(() => stewardActInflight.delete(key));
+  stewardActInflight.set(key, { signature, promise });
+  return promise;
 }
 async function stewardRunActOnce(act, config) {
   const raw = (act && typeof act === 'object') ? act : {};
@@ -1637,7 +1742,8 @@ async function stewardRunActOnce(act, config) {
   // 「这一次操作是不是用户亲手按的」。
   // raw.typed:这不是管家给的按钮,是用户在输入框里选了线程、亲手打的一句话;asked 是那一刻页面上摆着的题。
   const typedAsked = raw.typed === true ? (Array.isArray(raw.asked) ? raw.asked.slice(0, 50).map(String) : []) : null;
-  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(typedAsked ? { typedAsked } : {}), ...(actTaint.length ? { actTaint } : {}) });
+  const scheduleConfirmed = tool === 'steward_schedule_create' && raw.scheduleFullAutoConfirmed === true;
+  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(scheduleConfirmed ? { scheduleConfirmed } : {}), ...(typedAsked ? { typedAsked } : {}), ...(actTaint.length ? { actTaint } : {}) });
   // 按钮【被执行了】就是 ok:true —— 工具自己的稳定信封(propose_required / not_found / version_conflict …)
   // 原样放在 result 里交给界面去说人话。只有 act 本身不合法(未知 kind、非管家工具、开关关)才是 4xx:
   // 把「工具说不行」翻译成 HTTP 错误会让前端分不清「按钮坏了」和「这件事不该这么做」。

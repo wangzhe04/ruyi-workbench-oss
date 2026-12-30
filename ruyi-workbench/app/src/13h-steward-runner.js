@@ -276,7 +276,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     const body = await readJsonBody(req).catch(() => ({}));
     if (!(body && body.checkAttempt === true)) await stewardPersonActs(config);   // 170-7:按了按钮、给线程打了一句话,也是你在这里;核对回执是页面自己做的,不算
     // 62 号第三轮 P1：同一次递话重试带同一个 attemptId；checkAttempt 只读回执，不触发执行。
-    const result = await stewardRunAct(body && body.act, config, { attemptId: body && body.attemptId, check: Boolean(body && body.checkAttempt === true), window: body && body.attemptWindow });
+    const result = await stewardRunAct(body && body.act, config, { attemptId: body && body.attemptId, check: Boolean(body && body.checkAttempt === true), window: body && body.attemptWindow, origin: body?.origin });
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 400));
     return send(res, json(result));
   }
@@ -325,6 +325,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
         why: String(reply.why || ''),
         acts: Array.isArray(reply.acts) ? reply.acts : [],
         actions: Array.isArray(reply.actions) ? reply.actions : [],
+        ...(reply.providerId ? { providerId: String(reply.providerId) } : {}),
+        ...(reply.switches?.length ? { switches: reply.switches } : {}),
         parsed: reply.parsed === true,
         // 123-P1 ①(38 号文):这一帧是【白名单】,不是整份 reply 的展开 —— 13q 往回执里加的字段
         // 不写进这里就到不了前端。契约不完整那句灰字回执在 live 那条路(finishReply)靠的就是它。

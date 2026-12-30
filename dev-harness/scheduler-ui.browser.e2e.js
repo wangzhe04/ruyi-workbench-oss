@@ -213,7 +213,7 @@ fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
   version: '2.4.0',
   activeProvider: '',
   engineMode: 'interactive',
-  permissionMode: 'default',
+  permissionMode: 'auto',
   theme: 'dark',
   uiMode: 'pro',
   locale: 'zh-CN',
@@ -524,6 +524,9 @@ try {
     await cdp.evaluate(setField('cfgStewardScheduleText', title + '：按计划做一次'));
     await cdp.evaluate(setField('cfgStewardScheduleTier', tier));
     await cdp.evaluate(`(() => { document.getElementById('cfgStewardScheduleSubmitBtn').click(); return true; })()`);
+    const approval = await waitForEval(cdp, "document.querySelector('.confirm-panel [data-confirm=ok]') && document.getElementById('cfgStewardSchedulePermission').value");
+    ok(approval === 'bypass', '新建线程任务默认选全自动，保存前确认本条授权');
+    await cdp.evaluate("document.querySelector('.confirm-panel [data-confirm=ok]')?.click()");
     const listed = await waitForHttp(appPort, 'GET', '/api/scheduler/tasks',
       result => ((result.json && result.json.tasks) || []).some(item => item.title === title), token);
     // 走查 W1-14 起「建这一条」有在途锁：服务端落了盘不等于这一发请求在页面侧已收尾（按钮还禁着、表单还没收起）。
@@ -535,6 +538,7 @@ try {
     return listed ? (listed.json.tasks.find(item => item.title === title) || null) : null;
   };
   const fastRow = await submitWith('表单选了快档', 'fast');
+  ok(fastRow?.autonomy?.fullAutoConfirmed && fastRow.autonomy.permissionMode === 'bypass', '用户确认后保存本条全自动权限');
   ok(Boolean(fastRow) && fastRow.target && fastRow.target.mode === 'new-session' && fastRow.target.tier === 'fast',
     `E3 表单选「简单任务 · 快速模型」提交 → 服务端那一份 target.tier=fast（实得 ${JSON.stringify(fastRow && fastRow.target)}）`);
   const plainRow = await submitWith('表单跟随全局', '');

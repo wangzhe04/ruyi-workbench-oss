@@ -109,7 +109,12 @@ async function providerCleanReply(response, headers) {
 // The same for a failure that comes inside of an answer (HTTP 200 with an error in it, whole or as one event of a stream).
 // Answers are not touched, and the object itself comes back when nothing of the service was in it.
 function providerCleanFailure(payload, headers) {
-  const service = payload && typeof payload === 'object' && (payload.error || payload.response?.error || payload.choices?.[0]?.error || payload.type === 'error' || Number(payload.base_resp?.status_code) > 0) && ProviderConnection.serviceOf(headers);
+  if (!payload || typeof payload !== 'object') return payload;
+  // Responses gateways also use last_error, or a failed frame with details outside the error object.
+  const failed = payload.error || payload.last_error || payload.response?.error || payload.response?.last_error
+    || payload.type === 'response.failed' || /^failed$/i.test(payload.status) || /^failed$/i.test(payload.response?.status)
+    || payload.choices?.[0]?.error || payload.type === 'error' || Number(payload.base_resp?.status_code) > 0;
+  const service = failed && ProviderConnection.serviceOf(headers);
   if (!service) return payload;
   try { const said = JSON.stringify(payload), clean = providerScrubSecrets(said, service); return clean === said ? payload : JSON.parse(clean); }
   catch { return { type: 'error', error: { message: 'the service reported an error' } }; }
@@ -288,6 +293,7 @@ async function providerPostJsonOnce({ url, headers, body, timeoutMs, sseFallback
 // 'Provider stream error: …' / 'Anthropic stream error: …',错误正文里完全可能引用别处的 "HTTP 429" —— 不锚定就把这种
 // 「已显示内容的流内失败」误判成瞬时失败重放一遍。
 function providerCallIsTransient(call) {
+  if (call?.clientRestricted || call?.hadOutput === true) return false;
   const he0 = String((call && call.httpError) || '');
   const status0 = Number((/^\s*HTTP (\d{3})\b/.exec(he0) || [])[1]);
   return Boolean(call && (call.transportError || call.failoverStatus || PROVIDER_TRANSIENT_STATUSES.has(status0)) && !providerOutOfCredit(he0));
@@ -309,7 +315,9 @@ function providerOutOfCredit(httpError) {
 // 「Bearer xxx」「Basic xxx」形的头值连同它去掉前缀后的部分一起抹。对方可能用另一种写法抄回来(网址编码、JSON 转义、网页实体),
 // 各种写法都认(01w scrub)。
 function providerScrubSecrets(source, provider) {   // 形参不叫 text:裸 text 会被依赖扫描器记成一条 04h → 00-boot 的边(见 04i-provider-wire.js 头注)
-  const said = String(source == null ? '' : source);
+  // The verification link in a 403 can carry the provider organization's ID.
+  // Keep the administrator's destination, never store the private query in a thread or report.
+  const said = String(source == null ? '' : source).replace(/(https:\/\/portal\.anthropic\.com\/verify)\?[^\s"'<>\\]+/gi, '$1');
   return provider && typeof provider === 'object' ? ProviderConnection.scrub(said, provider, '«redacted»') : said;
 }
 // 服务商 Retry-After(429/503 常带):`retry-after-ms`(OpenAI 系,毫秒)优先,其次 `retry-after`(整数/小数秒,或 HTTP 日期)。

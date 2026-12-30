@@ -71,7 +71,12 @@ const each = selector => { const out = []; let depth = 0, last = 0; for (let i =
     && zh['settings.catalog.newLook.hint'].length <= 60 && (zh['settings.catalog.newLook.hint'].match(/。/g) || []).length <= 2, '3 「试用新界面」, with one plain sentence how to go back, in both languages');
 
   const places = /顶栏|齿轮|停机键|右上角|盾牌|按两次停止/, gone = Object.keys(look.LOOK_WORDS), said = gone.map(key => zh[key]);
-  ok(gone.length === 4 && said.every(text => places.test(text)) && gone.every(key => { const now = look.LOOK_WORDS[key]; return zh[now] && en[now] && !places.test(zh[now]); }), '3 sentences that name a place which has moved (top line, gear, stop key) or say that Esc stops work are right while the new look is on');
+  ok(gone.length === 3 && said.every(text => places.test(text)) && gone.every(key => { const now = look.LOOK_WORDS[key]; return zh[now] && en[now] && !places.test(zh[now]); }), '3 sentences that name a place which has moved or say that Esc stops work are right while the new look is on');
+  const copy = require('../docs/mockups/next-look/texts.json');
+  const fallback = new Map([...html.matchAll(/data-i18n="([^"]+)"[^>]*>([^<]*)</g)].map(([, key, text]) => [key, text]));
+  const drift = copy.filter(({ key, zh: chinese, en: english }) => zh[key] !== chinese || en[key] !== english ||
+    (fallback.has(key) && fallback.get(key) !== chinese));
+  ok(!drift.length, `3 reviewed copy matches both languages and HTML fallbacks, with deleted hints gone: ${drift.map(row => row.key).join(', ')}`);
   ok(['look.canStop', 'look.canStopBypass'].every(key => zh[key].includes(`「${zh['rail.stopAll']}」`) && en[key].includes(en['rail.stopAll']) && !/[左右上下]角|左边|右边/.test(zh[key]) && !/lower|upper|left|right/.test(en[key])), '3 the promise in the questions about the widest rights is true at every width: it names the word that stops everything, not a corner where it does not always stand');
   // The words of the page that speak of such a place and are not replaced: each was looked at. "停机" is what one does to the steward, and that stays in Settings.
   const LOOKED_AT = ['settings.anthropicEndpoint.hint'], left = Object.keys(zh).filter(key => /顶栏|齿轮|停机键|右上角|左上角|盾牌/.test(zh[key]) && !gone.includes(key) && !LOOKED_AT.includes(key));

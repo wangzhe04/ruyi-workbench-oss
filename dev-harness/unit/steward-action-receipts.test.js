@@ -79,6 +79,7 @@ describe('executable steward proposals', () => {
     });
     const names = ['stewardImplThreadNew', 'stewardImplQuickAsk', 'stewardDelegationSteps', 'stewardThreadResources', 'stewardCreateThreadSession', 'stewardUnconfirmedLaunch', 'stewardNoModel'];
     require('node:vm').runInContext([functionBlock(read('13j-steward-tool-base.js'), 'stewardFail'),
+      functionBlock(read('06i-steward-core.js'), 'stewardChatCapableProvider'), functionBlock(read('06i-steward-core.js'), 'stewardChatModelAllowed'),
       functionBlock(read('13j-steward-tool-base.js'), 'stewardSelectedUploads'), functionBlock(read('13j-steward-tool-base.js'), 'stewardPickedRoute'),
       ...names.map(name => functionBlock(src, name))].join('\n'), context);
     for (const [tool, launch, args] of [

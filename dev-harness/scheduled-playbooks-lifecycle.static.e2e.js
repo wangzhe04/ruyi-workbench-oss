@@ -33,6 +33,7 @@ function editor() {
   nodes.settingsModal = node('div');
   for (const name of ['Form', 'Title', 'Kind', 'At', 'Date', 'Dom', 'Cron', 'Timezone', 'PayloadKind', 'Text', 'Target', 'Permission', 'Tier', 'OnMissed', 'Grace', 'SessionId', 'Playbook', 'Inputs', 'Checks', 'Preview', 'SubmitBtn', 'FormError', 'DaysBlock']) nodes['cfgStewardSchedule' + name] = node(['SessionId', 'Playbook'].includes(name) ? 'select' : 'input');
   nodes.cfgStewardScheduleForm.reset = () => {};   // 回到页面写着的样子：unit/steward-settings-kept.test.js 用真的表单钉着
+  nodes.cfgStewardSchedulePermission.querySelector = () => null;
   nodes.cfgStewardScheduleDate.value = '2026-11-01'; nodes.cfgStewardScheduleKind.value = 'daily';
   const templates = ['A', 'B'].map(x => normalize({ id: 'pb_' + x, title: 'Template ' + x, promptTemplate: 'Read {material} for ' + x, requires: [], inputs: [{ key: 'material', label: 'Material', type: 'file', required: true }] }));
   const tasks = templates.map((template, i) => { const x = ['A', 'B'][i]; return { id: 'sch_' + x, title: 'Task ' + x, schedule: { kind: 'daily', at: '09:00', tz: 'UTC' }, payload: { kind: 'playbook', template, playbookId: template.id, revision: template.revision, values: { material: 'C:/synthetic/' + x + '.txt' }, checks: ['Check ' + x] }, target: { mode: 'existing-session', sessionId: 'sess_' + x }, autonomy: { permissionMode: 'plan' }, policy: { onMissed: 'run-once-late', graceMinutes: 720 } }; });
@@ -41,9 +42,12 @@ function editor() {
   const context = vm.createContext({ byId: id => nodes[id], $: id => nodes[id], Event, _modalTriggers: new WeakMap(), settingsHold: null, modalReturnTarget: () => null, el: (tag, _cls, text) => Object.assign(node(tag), { textContent: text }), clear: n => { n.children = []; n.options = []; n.value = ''; }, t: key => key, stewardErrorText: String, scheduleErrorReason: () => 'failed', lang: () => 'en', scheduleRows: tasks, loadSchedule: async () => {},
     api: route => { const d = defer(); const kind = route.startsWith('/api/missions') ? 'missions' : route === '/api/playbooks' ? 'playbooks' : route.endsWith('/preview') ? 'preview' : 'save'; requests[kind].push(d); return d.promise; } });
   // This is the real combined declaration, not a duplicate state model.
+  context.currentPermission = () => 'default';
+  context.STEWARD_PERMISSION_CONFIRM_MODES = ['auto', 'bypass'];
   const start = ui.indexOf("  let scheduleEditingId = ''"), end = ui.indexOf(';', start) + 1;
   assert.ok(start > 0 && end > start);
   const source = ['SCHEDULE_KIND_FIELDS', 'SCHEDULE_FIELD_BLOCKS', 'SCHEDULE_TASKS_PATH'].map(n => constBlock(ui, n)).join('\n') + '\n' + ui.slice(start, end)
+    + (ui.includes('function syncSchedulePermission(') ? '\n' + [ui.slice(ui.indexOf('  const fullAuto ='), start), functionBlock(ui, 'savedSchedulePermission'), functionBlock(ui, 'syncSchedulePermission')].join('\n') : '')
     + '\n' + ['syncScheduleForm', 'fillScheduleSessions', 'fillScheduleInputs', 'schedulePlaybookDraft', 'fillSchedulePlaybooks', 'editSchedule', 'scheduleFormPlan', 'scheduleFormBody', 'scheduleFormGap', 'scheduleFormIncomplete', 'localStamp', 'toggleScheduleForm', 'scheduleFormError', 'previewSchedule', 'submitScheduleOnce'].map(n => functionBlock(ui, n)).join('\n');
   const api = vm.runInContext(source + '\n({editSchedule,scheduleFormBody,toggleScheduleForm,previewSchedule,submitScheduleOnce,fillSchedulePlaybooks});', context, { timeout: 1000 });
   const newStart = ui.indexOf('    if (newSchedule) newSchedule.onclick ='), newEnd = ui.indexOf('\n', newStart);

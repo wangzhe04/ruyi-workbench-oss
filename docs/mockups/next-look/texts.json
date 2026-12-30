@@ -14,8 +14,8 @@
  {
   "key": "settings.advanced.maxToolIterations.hint",
   "do": "short",
-  "zh": "1–200 轮，默认 100，有进展时自动续加无总上限",
-  "en": "1–200 turns, default 100. Extended automatically while making progress, with no overall cap"
+  "zh": "普通任务 1–200 轮，默认 100 轮。长任务和团队主线程从 200 轮起。有进展时每次加 50 轮，无固定总上限。节点和自定义角色的上限仍生效。",
+  "en": "Standard tasks start at 1–200 iterations (default 100), long tasks and team leads at 200. Progress adds 50 at a time with no fixed cap. Node and custom role limits still apply."
  },
  {
   "key": "settings.advanced.subagentConcurrency.hint",
@@ -186,8 +186,8 @@
  {
   "key": "settings.workspacePerm.hint",
   "do": "keep",
-  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，智能自动的文件工具和桌面控制 Ruyi Computer Control 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。全自动、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。",
-  "en": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, Smart auto file tools and Ruyi Computer Control will not modify that folder, though a thread working directly inside it still can. In \"Ask me every step\" and \"Edit files without asking\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Edit files without asking\" modifies it without prompting. Fully automatic, terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
+  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，智能自动的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但线程自己就在这个文件夹里工作时仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。全自动、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。",
+  "en": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, Smart auto file tools and Ruyi Computer Control will not modify that folder, though a thread that itself works in that folder still can. In \"Ask me every step\" and \"Edit files without asking\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Edit files without asking\" modifies it without prompting. Fully automatic, terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
  },
  {
   "key": "settings.doctor.hint",
@@ -268,7 +268,7 @@
  {
   "key": "settings.models.row.asrFixHint",
   "do": "short",
-  "zh": "语音输入句尾改错用，开关在「语音识别」的「句尾改错」",
+  "zh": "用于语音输入，开关在「语音识别」页的「句尾改错」",
   "en": "Fixes dictation typos; configure under \"Sentence correction\" in Speech recognition."
  },
  {
@@ -298,8 +298,8 @@
  {
   "key": "settings.providers.hint",
   "do": "keep",
-  "zh": "在此配置服务商地址、密钥和模型清单，去「模型分配」选用。密钥保存在本机，测试与使用时发往所填地址。",
-  "en": "Configure provider endpoints, keys, and model lists here, then assign models in \"Model assignment\". Keys stay on this machine and are sent to the configured endpoint during tests and use."
+  "zh": "在此配置服务商地址、密钥和模型清单，去「模型分配」选用。密钥存在本机，测试与使用时会发给所填地址。",
+  "en": "Set up provider addresses, keys and models here. Choose models in “Model assignment”. Keys are kept on this computer and sent to the address you enter during tests and use."
  },
  {
   "key": "settings.saveHint",
@@ -434,14 +434,14 @@
  {
   "key": "settings.steward.auto.exemptDelegationHint",
   "do": "keep",
-  "zh": "仅对无人查看且未关跟进的「智能自动」线程生效，每小时共限 20 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
-  "en": "Applies only to unattended \"Smart auto\" threads with follow-up on, capped at 20 approvals per hour in total. Claude Code decides on its own. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+  "zh": "适用于无人查看且允许跟进的智能自动和全自动线程。可核对更长的命令，每小时最多代批 60 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
+  "en": "Reviews longer commands on unattended Smart auto and Full auto threads with follow-up on. Up to 60 delegated approvals per hour. Claude Code decides on its own. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
  },
  {
   "key": "settings.steward.auto.exemptDelegationHint.plain",
   "do": "keep",
-  "zh": "仅对无人查看且未关跟进的「智能自动」线程生效，每小时共限 20 次。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
-  "en": "Applies only to unattended \"Smart auto\" threads with follow-up on, capped at 20 approvals per hour in total. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+  "zh": "适用于无人查看且允许跟进的智能自动和全自动线程。可核对更长的命令，每小时最多代批 60 次。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
+  "en": "Reviews longer commands on unattended Smart auto and Full auto threads with follow-up on. Up to 60 delegated approvals per hour. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
  },
  {
   "key": "settings.steward.group.rhythmHint",
@@ -458,8 +458,8 @@
  {
   "key": "settings.steward.threadBriefHint",
   "do": "keep",
-  "zh": "新建线程时调用一次管家模型生成短标题与摘要，会产生小额费用，用于线程列表与搜索。原话不会改写，悬停可看全文。",
-  "en": "Makes one small paid call to the steward model per new thread to write a short title and summary for the thread list and search. Your original message is not rewritten and shows in full on hover."
+  "zh": "每个新线程会付费调用一次管家模型，为工作台视角的线程列表和搜索生成短标题与摘要。关闭管家也会调用。原话不变，悬停可看全文。",
+  "en": "Each new thread makes one paid call to the steward model for a title and summary in the workbench view and search, even when the steward is off. Hover to see the original message."
  },
  {
   "key": "settings.steward.group.personaHint",
@@ -476,8 +476,8 @@
  {
   "key": "settings.steward.threadModels.hint",
   "do": "short",
-  "zh": "管家按任务复杂度选强或快档，速查固定走快档，留空跟主模型",
-  "en": "Steward picks strong or fast tier by complexity; quick-ask uses fast, and unset tiers follow main model."
+  "zh": "管家按任务复杂度选档，速查固定用快档。自动档优先沿用新线程的对话模型，不可用时再按管家设置选择。",
+  "en": "The steward chooses a tier by task complexity. Quick questions use the fast tier. Automatic selection uses the new thread’s model first, then falls back to the steward settings."
  },
  {
   "key": "settings.steward.group.indexHint",
@@ -593,13 +593,13 @@
   "key": "composer.voice.error.protocol",
   "do": "short",
   "zh": "接口不兼容，去「设置 → 模型与服务 → 语音识别」重配",
-  "en": "Incompatible speech API type. Set the model up again in Settings → Models & services → Speech recognition"
+  "en": "Incompatible speech API type. Set the model up again in Settings → Models & Services → Speech recognition"
  },
  {
   "key": "composer.voice.error.auth",
   "do": "short",
   "zh": "密钥被拒，或账号没开通语音模型。去「设置 → 模型与服务 → 模型服务商」检查",
-  "en": "Key refused, or the account has no speech model. Check Settings → Models & services → Model providers"
+  "en": "Key refused, or the account has no speech model. Check Settings → Models & Services → Model providers"
  },
  {
   "key": "composer.voice.hintStream",
@@ -676,8 +676,8 @@
  {
   "key": "settings.catalog.toolTime.hint",
   "do": "short",
-  "zh": "命令或等待超时会提醒，停止等待不会终止后台命令",
-  "en": "Alerts on long commands or waits; ending a wait leaves background commands running."
+  "zh": "命令或等待超时会提醒你，停止等待不会终止后台命令",
+  "en": "Warns you about long commands or waits. Ending a wait leaves background commands running."
  },
  {
   "key": "settings.catalog.taskPool.hint",
@@ -824,8 +824,8 @@
  {
   "key": "settings.toolbox.update.workbench",
   "do": "short",
-  "zh": "需如意 {{needs}} 以上，当前 {{have}}，更新后自动接入",
-  "en": "Requires Ruyi {{needs}} or later, current is {{have}}. Update Ruyi to connect automatically."
+  "zh": "需如意 {{needs}} 或更高版本，当前 {{have}}。请先更新如意，更新后自动接入。",
+  "en": "Requires Ruyi {{needs}} or later. You have {{have}}. Update Ruyi first to connect automatically."
  },
  {
   "key": "settings.toolbox.rules.sendsKnown",
@@ -837,19 +837,19 @@
   "key": "settings.steward.schedule.form.cronInvalid",
   "do": "short",
   "zh": "cron 无效或时间不存在，需填五段：分 时 日 月 周",
-  "en": "Invalid or unreachable cron schedule. Expected 5 fields: minute hour day month weekday."
+  "en": "Invalid cron expression or impossible time. Use five fields in order of minute, hour, day, month and weekday."
  },
  {
   "key": "composer.dropHint",
   "do": "short",
-  "zh": "松开后文件作附件，文件夹设为工作文件夹",
-  "en": "Drop files to attach, or a folder to set the working folder"
+  "zh": "松开后文件当附件，文件夹设为工作文件夹",
+  "en": "Drop to attach files or set a folder as the working folder"
  },
  {
   "key": "settings.toolbox.words.readAsks",
   "do": "keep",
   "zh": "该组件申请将以下工具视为只读，调用时不再询问。这只是组件自述，确认可信再勾选。授权按组件名绑定，更新后或替换为同名组件时依然生效：",
-  "en": "This component asks to treat the tools below as read-only and skip prompts. Only check them if you trust its claim. Trust is bound to the component name and persists across updates or same-name replacements:"
+  "en": "This component asks to treat the tools below as read-only and skip prompts. Only check them if you trust its claim. Approval persists after updates or replacement by a component with the same name."
  },
  {
   "key": "settings.steward.schedule.recovery.noModel",
@@ -866,7 +866,7 @@
  {
   "key": "settings.steward.schedule.form.stewardHint",
   "do": "keep",
-  "zh": "到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭、费用到顶或模型连不上时跳过本次并记录原因。仅新建任务可选。",
+  "zh": "到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭、花费达到上限或模型连不上时跳过本次并记录原因。仅新建任务可选。",
   "en": "The steward runs your instructions at the set time. If nothing is wrong it says one line, or leaves only a grey line when the task runs again within the hour. Same permissions as its routine checks. Skipped, with the reason recorded, when the steward is off, at its cost cap, or its model is unreachable. Available for new tasks only."
  },
  {
@@ -974,13 +974,13 @@
  {
   "key": "look.rights.waits.note",
   "do": "keep",
-  "zh": "风险仅按命令文本识别，可能漏判。网页与桌面窗口内的点击不会询问。",
-  "en": "Risk detection matches command text and may miss some commands. Clicks in web pages and windows do not prompt."
+  "zh": "只看命令文本，有认不出的。网页和窗口点击不问",
+  "en": "Only command text is checked, so risks may be missed. Clicks on web pages and in windows do not prompt."
  },
  {
   "key": "look.rights.bypass.ask",
   "do": "keep",
-  "zh": "将直接改文件、跑命令、付款、关机、发邮件，全程不询问、无把关。如意内置工具改的文件通常可撤销，命令和 Claude Code 改的多半不可撤销，付款与外发内容不可撤销。",
+  "zh": "将直接改文件、跑命令、付款、关机、发邮件，全程不询问、无把关。如意内置工具改的文件通常可撤销，命令和 Claude Code 改的多半不可撤销，付款与外发内容撤不回。",
   "en": "Modifies files, runs commands, pays, shuts down, and sends email without prompting or review. File edits via Ruyi's tools can usually be undone; changes from commands or Claude Code mostly cannot; payments and sent items cannot be undone."
  },
  {
@@ -992,8 +992,8 @@
  {
   "key": "look.rights.nodsHint",
   "do": "keep",
-  "zh": "仅对无人查看且未关跟进的「危险的才问」线程生效，每小时共限 20 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
-  "en": "Applies only to unattended \"Asks before risky steps\" threads with follow-up on, capped at 20 approvals per hour in total. Claude Code decides on its own. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+  "zh": "适用于无人查看且允许跟进的「危险的才问」和「什么都不问」线程。可核对更长的命令，每小时最多代批 60 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
+  "en": "Reviews longer commands on unattended \"Asks before risky steps\" and \"Never asks\" threads with follow-up on. Up to 60 delegated approvals per hour. Claude Code decides on its own. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
  },
  {
   "key": "look.level.outside",
@@ -1004,7 +1004,7 @@
  {
   "key": "look.level.workspaces",
   "do": "keep",
-  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制 Ruyi Computer Control 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。",
+  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。",
   "en": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
  },
  {
@@ -1016,7 +1016,7 @@
  {
   "key": "look.rights.bypass.ask.plain",
   "do": "keep",
-  "zh": "将直接改文件、跑命令、付款、关机、发邮件，全程不询问、无把关。如意内置工具改的文件通常可撤销，命令改的多半不可撤销，付款与外发内容不可撤销。",
+  "zh": "将直接改文件、跑命令、付款、关机、发邮件，全程不询问、无把关。如意内置工具改的文件通常可撤销，命令改的多半不可撤销，付款与外发内容撤不回。",
   "en": "Modifies files, runs commands, pays, shuts down, and sends email without prompting or review. File edits via Ruyi's tools can usually be undone; changes from commands mostly cannot; payments and sent items cannot be undone."
  },
  {
@@ -1034,13 +1034,13 @@
  {
   "key": "look.rights.nodsHint.plain",
   "do": "keep",
-  "zh": "仅对无人查看且未关跟进的「危险的才问」线程生效，每小时共限 20 次。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
-  "en": "Applies only to unattended \"Asks before risky steps\" threads with follow-up on, capped at 20 approvals per hour in total. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
+  "zh": "适用于无人查看且允许跟进的「危险的才问」和「什么都不问」线程。可核对更长的命令，每小时最多代批 60 次。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。",
+  "en": "Reviews longer commands on unattended \"Asks before risky steps\" and \"Never asks\" threads with follow-up on. Up to 60 delegated approvals per hour. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
  },
  {
   "key": "look.level.workspaces.plain",
   "do": "keep",
-  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制 Ruyi Computer Control 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令及其他连接器不受「写」限制。",
+  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令及其他连接器不受「写」限制。",
   "en": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, and other connectors ignore Write limits."
  },
  {

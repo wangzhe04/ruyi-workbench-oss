@@ -92,7 +92,7 @@ function narrowRows() {
     await sleep(400);
     for (const [locale, words] of [['en-US', en], ['zh-CN', zh]]) for (const theme of ['light', 'dark']) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => { document.documentElement.dataset.theme = '${theme}'; return true; })`);
-      for (const width of [1440, 1180, 900, 375]) {
+      for (const width of [1920, 1440, 1180, 900, 375]) {
         await fx.resize(width, width === 375 ? 780 : 900); await sleep(300);
         const label = [locale, theme, width].join(' '), m = await fx.evaluate(`(${measure})()`);
         const ratio = Math.min(...m.colours.map(([ink, bg]) => contrast(ink, bg, {}, m.background)));

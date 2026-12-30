@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 204,
-    "providedSymbols": 6237,
-    "requiredSymbols": 6445,
-    "edges": 1453,
+    "providedSymbols": 6263,
+    "requiredSymbols": 6472,
+    "edges": 1456,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -175,6 +175,7 @@
         "pathToFileURL",
         "paths",
         "pidAlive",
+        "publicBuildInfo",
         "readBootRootPreferenceOnce",
         "readInstallRegistry",
         "readUsageRows",
@@ -774,7 +775,9 @@
         "normalizeDesktopPythonCandidate",
         "normalizeDesktopStop",
         "normalizeNetworkSettings",
+        "normalizeStewardFallbacks",
         "normalizeStewardManagedWorkspaces",
+        "normalizeStewardServices",
         "normalizeVisionHistoryBudgetMiB",
         "normalizeWorkspacePathString",
         "noteSessionsDirOwnWrite",
@@ -5566,8 +5569,12 @@
         "anthropicBaseUrl",
         "anthropicCacheRetryBodyOn400",
         "anthropicClassicThinking",
+        "anthropicClientRestriction",
         "anthropicEndpoint",
         "anthropicFinishReason",
+        "anthropicHandoff",
+        "anthropicHandoffOnSwitch",
+        "anthropicHistoryReference",
         "anthropicImageBlock",
         "anthropicInputSchema",
         "anthropicLearnedCapKey",
@@ -5707,6 +5714,7 @@
         "rememberToolsUnsupported",
         "replayExtras",
         "responsesFailedText",
+        "responsesHasWork",
         "responsesHistoryWithCompleteToolPairs",
         "responsesIncompleteFinishReason",
         "responsesInstructions",
@@ -5848,6 +5856,20 @@
           "symbol": "anthropicCacheRetryBodyOn400",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-anthropic.js",
+          "symbol": "anthropicClientRestriction",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04i-provider-anthropic.js",
+          "symbol": "anthropicHandoffOnSwitch",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -10226,6 +10248,7 @@
         "stewardAutoAskScanIncomplete",
         "stewardAutoAskSensitiveKind",
         "stewardChatCapableProvider",
+        "stewardChatModelAllowed",
         "stewardClipSay",
         "stewardComposeRelay",
         "stewardConfigHelpFor",
@@ -10255,6 +10278,7 @@
         "stewardExemptStructuredDelete",
         "stewardExemptStructuredWrite",
         "stewardExemptToolNameHit",
+        "stewardFallbackProposal",
         "stewardForeignProjection",
         "stewardHasText",
         "stewardHelperPlace",
@@ -13732,6 +13756,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerCleanFailure",
           "kinds": [
             "call"
@@ -15966,21 +15997,26 @@
         "deriveRunTitleFromText",
         "emptyReplyNotice",
         "endUnprepared",
+        "identifyProviderAttempt",
         "isParallelNativeRead",
+        "launchDelegation",
         "launchPersistedAgentRun",
         "legacySpawnToOrchestrateArgs",
         "modelMayRunNodes",
         "moveRunToService",
+        "nextStewardBackup",
         "noToolsToldRoutes",
         "nodeWrapUpAction",
         "pendingAgentNodeRetries",
         "pendingIsolationText",
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
+        "prepareAttemptTools",
         "prepareTurnFolder",
         "prepareTurnPictures",
         "providerTurnIncompleteReason",
         "refusalOf",
+        "refuseUnconfiguredService",
         "releaseRunPins",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
@@ -15993,6 +16029,7 @@
         "runServiceOf",
         "runServiceRemoved",
         "settleWaitEnvelopes",
+        "stewardBackupQueue",
         "syncProviderHistoryFromDisplay",
         "toolsUnavailableNotice",
         "unmarkAgentEnvelopeDelivered",
@@ -16166,6 +16203,13 @@
         {
           "provider": "01-config.js",
           "symbol": "endProvisionalCliPaths",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "providerVisionHistoryBudgetBytes",
           "kinds": [
             "call"
           ]
@@ -16662,6 +16706,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerThrownErrorText",
           "kinds": [
             "call"
@@ -16923,6 +16974,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "isStewardToolName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardChatModelAllowed",
           "kinds": [
             "call"
           ]
@@ -26819,6 +26877,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "publicBuildInfo",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "recordInstallLaunch",
           "kinds": [
             "call"
@@ -31283,6 +31348,7 @@
         "stewardRuntime",
         "stewardSaveCursor",
         "stewardScheduleWake",
+        "stewardScheduledPermissionTurn",
         "stewardThreadBackgroundBusy",
         "stewardThreadHandedOver",
         "stewardTickInboxWithin",
@@ -32232,6 +32298,13 @@
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardChatModelAllowed",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -33198,6 +33271,27 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardAutoAskIndirect",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardAutoAskScanIncomplete",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardAutoAskSensitiveKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardClipSay",
           "kinds": [
             "call"
@@ -33997,6 +34091,7 @@
         "stewardAllowRefusedIn",
         "stewardAnswerShown",
         "stewardCapabilityDirectory",
+        "stewardCheckFallbackPatch",
         "stewardChosenWords",
         "stewardDecideAttempted",
         "stewardDecideAttempts",
@@ -34036,6 +34131,7 @@
         "stewardImplWebFetch",
         "stewardImplWebSearch",
         "stewardIsSecretFilePath",
+        "stewardMaskedSettings",
         "stewardMemoryFull",
         "stewardNoteDecideAttempt",
         "stewardPendingShown",
@@ -34049,7 +34145,8 @@
         "stewardSourceActivityTexts",
         "stewardSourceCwd",
         "stewardSourceUserTexts",
-        "stewardTextGroundedInQuote"
+        "stewardTextGroundedInQuote",
+        "stewardVisibleFallbacks"
       ],
       "requires": [
         {
@@ -34313,6 +34410,13 @@
         },
         {
           "provider": "05-claude-engine.js",
+          "symbol": "resolveProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
           "symbol": "unmaskSecrets",
           "kinds": [
             "call"
@@ -34502,6 +34606,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardChatCapableProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardChatModelAllowed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardConfigHelpFor",
           "kinds": [
             "call"
@@ -34545,6 +34663,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardExemptScanInput",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardFallbackProposal",
           "kinds": [
             "call"
           ]
@@ -34916,6 +35041,13 @@
         {
           "provider": "13i-steward-inbox.js",
           "symbol": "stewardInboxState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13i-steward-inbox.js",
+          "symbol": "stewardScheduledPermissionTurn",
           "kinds": [
             "call"
           ]
@@ -36194,6 +36326,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardChatModelAllowed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
           "kinds": [
             "read"
@@ -36534,6 +36673,7 @@
         "stewardActSettingRows",
         "stewardContextBudget",
         "stewardDigestHead",
+        "stewardFallbackConfirmRows",
         "stewardKnownWorkspaceRows",
         "stewardMemoryBlock",
         "stewardMemoryVetoedBlock",
@@ -36790,6 +36930,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeBlock",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
           "kinds": [
             "call"
@@ -36957,6 +37104,13 @@
           ]
         },
         {
+          "provider": "13l-steward-ops.js",
+          "symbol": "stewardVisibleFallbacks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_ACT_CONFIRM_LABEL_MAX",
           "kinds": [
@@ -37103,6 +37257,7 @@
         "stewardRecoveryEvent",
         "stewardRecoveryEvents",
         "stewardReplaceDeadDecideActs",
+        "stewardSameActionArgs",
         "stewardSayWithoutButtons",
         "stewardSelfServeAllows",
         "stewardSelfServeEntry",
@@ -37461,6 +37616,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardPickedRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardQuickThread",
           "kinds": [
             "call"
@@ -37483,6 +37645,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardTurnTaintedBy",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13l-steward-ops.js",
+          "symbol": "stewardCheckFallbackPatch",
           "kinds": [
             "call"
           ]
@@ -37935,9 +38104,12 @@
         "stewardInboxDebounceMs",
         "stewardInboxRetryCounts",
         "stewardInboxRetryDelay",
+        "stewardKeepFailedRoute",
         "stewardKeptOff",
         "stewardLastAssistantCreatedAt",
         "stewardLastOfEntry",
+        "stewardLaunchAction",
+        "stewardLaunchStamp",
         "stewardMergeDelegationReceipts",
         "stewardNextBatch",
         "stewardNotePerson",
@@ -37964,6 +38136,7 @@
         "stewardRunAct",
         "stewardRunActOnce",
         "stewardRunClaimedTurn",
+        "stewardRunLaunchProposal",
         "stewardSameTurn",
         "stewardScheduleInboxDrain",
         "stewardSetAside",
@@ -38063,6 +38236,13 @@
           "symbol": "atomicWriteJson",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "configCanonicalJson",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -38287,6 +38467,13 @@
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardChatModelAllowed",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -40666,6 +40853,13 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "sessionEngineRouteFromConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelRefusal",
           "kinds": [
             "call"
@@ -40679,8 +40873,22 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardChatModelAllowed",
           "kinds": [
             "call"
           ]
@@ -42006,6 +42214,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "updateSessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "liveSessionPermissionMode",
           "kinds": [
             "call"
           ]
@@ -54749,6 +54964,8 @@
       "to": "04i-provider-anthropic.js",
       "symbols": [
         "anthropicCacheRetryBodyOn400",
+        "anthropicClientRestriction",
+        "anthropicHandoffOnSwitch",
         "anthropicMessagesUrl",
         "anthropicModelTraits",
         "anthropicModelsUrl",
@@ -57467,6 +57684,7 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerBaseIsLocalOrLan",
+        "providerCallIsTransient",
         "providerCleanFailure",
         "providerConnectionReset",
         "providerFetch",
@@ -58138,6 +58356,7 @@
       "symbols": [
         "buildClaudeCliEnv",
         "endProvisionalCliPaths",
+        "providerVisionHistoryBudgetBytes",
         "readConfig",
         "safeSessionId"
       ],
@@ -58299,6 +58518,7 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerBaseWithV1",
+        "providerCallIsTransient",
         "providerThrownErrorText"
       ],
       "direction": "backward"
@@ -58400,7 +58620,8 @@
       "to": "06i-steward-core.js",
       "symbols": [
         "StewardHooks",
-        "isStewardToolName"
+        "isStewardToolName",
+        "stewardChatModelAllowed"
       ],
       "direction": "backward"
     },
@@ -61262,6 +61483,7 @@
         "os",
         "path",
         "paths",
+        "publicBuildInfo",
         "recordInstallLaunch",
         "runKeyedChain",
         "safeJsonParse"
@@ -64445,8 +64667,10 @@
         "inferSessionEngineRoute",
         "modelChoiceOf",
         "normalizeSessionEngineRoute",
+        "sessionEngineRouteFromConfig",
         "sessionModelRefusal",
-        "sessionModelState"
+        "sessionModelState",
+        "unroutedThreadRoute"
       ],
       "direction": "backward"
     },
@@ -64455,6 +64679,14 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bw-model-choice.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "stewardChatModelAllowed"
       ],
       "direction": "backward"
     },
@@ -66438,6 +66670,7 @@
         "STEWARD_NOTIFY_WINDOW_MS",
         "STEWARD_SESSION_ID",
         "StewardHooks",
+        "stewardChatModelAllowed",
         "stewardClipSay",
         "stewardForeignProjection",
         "stewardMemoryTerms",
@@ -66650,6 +66883,9 @@
         "deriveStewardThreadState",
         "stewardAsksYouForThread",
         "stewardAssemblePlaybookPrompt",
+        "stewardAutoAskIndirect",
+        "stewardAutoAskScanIncomplete",
+        "stewardAutoAskSensitiveKind",
         "stewardClipSay",
         "stewardExemptExcerpt",
         "stewardExemptHits",
@@ -66951,6 +67187,7 @@
         "maskProviders",
         "maskedSecretConflictMessage",
         "maskedSecretConflicts",
+        "resolveProvider",
         "unmaskSecrets"
       ],
       "direction": "backward"
@@ -67007,6 +67244,8 @@
         "stewardAutoAskIndirect",
         "stewardAutoAskScanIncomplete",
         "stewardAutoAskSensitiveKind",
+        "stewardChatCapableProvider",
+        "stewardChatModelAllowed",
         "stewardConfigHelpFor",
         "stewardConfigTierFor",
         "stewardExemptDelegationVerdict",
@@ -67014,6 +67253,7 @@
         "stewardExemptReason",
         "stewardExemptRiskNote",
         "stewardExemptScanInput",
+        "stewardFallbackProposal",
         "stewardForeignProjection",
         "stewardMayAct",
         "stewardMemoryTerms",
@@ -67129,6 +67369,7 @@
         "stewardInboxPendingState",
         "stewardInboxRead",
         "stewardInboxState",
+        "stewardScheduledPermissionTurn",
         "stewardThreadHandedOver"
       ],
       "direction": "backward"
@@ -67339,6 +67580,7 @@
         "STEWARD_SESSION_ID",
         "STEWARD_SESSION_TITLE",
         "StewardHooks",
+        "stewardChatModelAllowed",
         "stewardSanitizeText"
       ],
       "direction": "backward"
@@ -67542,6 +67784,7 @@
         "stewardActConfirmSpec",
         "stewardForeignProjection",
         "stewardPermissionLabel",
+        "stewardSanitizeBlock",
         "stewardSanitizeText",
         "stewardThreadAwaitingReview",
         "stewardThreadStateFromCard",
@@ -67615,6 +67858,14 @@
       "symbols": [
         "stewardKnownWorkspaces",
         "stewardThreadDisplayTitle"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13o-steward-runner-prompt.js",
+      "to": "13l-steward-ops.js",
+      "symbols": [
+        "stewardVisibleFallbacks"
       ],
       "direction": "backward"
     },
@@ -67967,6 +68218,7 @@
         "stewardLastAssistantText",
         "stewardNoteCostStop",
         "stewardOwnUsage",
+        "stewardPickedRoute",
         "stewardQuickThread",
         "stewardReadSessionHead",
         "stewardThreadPermissionMode",
@@ -67978,6 +68230,7 @@
       "from": "13p-steward-runner-actions.js",
       "to": "13l-steward-ops.js",
       "symbols": [
+        "stewardCheckFallbackPatch",
         "stewardReadRunSnapshot",
         "stewardRunResumeTier"
       ],
@@ -68161,6 +68414,7 @@
       "to": "01-config.js",
       "symbols": [
         "atomicWriteJson",
+        "configCanonicalJson",
         "configValueEquals",
         "isStorageFailure",
         "readConfig",
@@ -68250,6 +68504,7 @@
         "STEWARD_DIGEST_LIMITS",
         "STEWARD_SESSION_ID",
         "StewardHooks",
+        "stewardChatModelAllowed",
         "stewardOpenAiFallback",
         "stewardPendingOneLine",
         "stewardSanitizeText",
@@ -68606,6 +68861,14 @@
         "repairMissionChangeTornTail",
         "sessionSchedulerTurnReceipt",
         "updateSessionMeta"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13s-scheduler.js",
+      "to": "02d-session-overrides.js",
+      "symbols": [
+        "liveSessionPermissionMode"
       ],
       "direction": "backward"
     },

@@ -88,8 +88,7 @@ function sessionModelState(config, session) {
 
 // The refusal of a turn that has nobody to answer it, null if somebody can. Thrown before anything is registered, so the words stay
 // where they were typed. The page has the sentences in both languages (api-error-i18n.js).
-function sessionModelRefusal(config, session) {
-  const state = sessionModelState(config, session);
+function sessionModelRefusal(config, session, state = sessionModelState(config, session)) {
   if (state === 'ready') return null;
   const engine = state === 'retired' ? AGENT_CLI_TYPES[inferSessionEngineRoute(session).agentCliType].label : '';
   const code = state === 'retired' ? 'model.thread_retired' : 'model.not_chosen';

@@ -135,9 +135,164 @@ function pixelSize(w,h,quality) {
   return [Math.max(1,Math.round(w*dense*cap)),Math.max(1,Math.round(h*dense*cap))];
 }
 
+function listChips(chips,allMarks,markWord,selectMark) {
+  chips.replaceChildren();
+  const first=allMarks.filter(m=>['warning','review','seam'].includes(m.kind)), list=(first.length?first:allMarks.filter(m=>!quietKinds.has(m.kind)));
+  if (!list.length) { chips.hidden=true; return; }
+  chips.append(el('span','ms-chips-title',text(first.length?'lookAt':'poses')));
+  let shown=first.length?6:4;
+  const more=el('button','ms-chip ms-more');
+  more.type='button';
+  const fill=()=>{
+    chips.querySelectorAll('.ms-chip').forEach(c=>c.remove());
+    list.slice(0,shown).forEach(m=>{
+      const b=el('button','ms-chip');
+      b.type='button';
+      const dot=el('span','ms-dot');
+      dot.style.background=markTint[m.kind];
+      const {short:word,plain,full}=markWord(m);
+      // A place without its own words is just its frame. The heading already says why it is listed.
+      b.append(dot,...(plain?[el('span','',text('frameAt',{frame:m.sourceFrame}))]:[el('span','',word),el('span','ms-number',String(m.sourceFrame))]));
+      b.title=(full || word)+' · '+text('goTo',{frame:m.sourceFrame});
+      b.dataset.frame=String(m.sourceFrame);
+      b.onclick=()=>selectMark(m);
+      chips.append(b);
+    });
+    if (list.length>shown) { more.textContent=text('more',{n:list.length-shown}); chips.append(more); }
+  };
+  more.onclick=()=>{ shown=list.length; fill(); };
+  fill();
+}
+
+function drawStageLane(track,lane,root,allMarks,lead,show,{last,range,time}) {
+  const w=track.clientWidth, h=track.clientHeight, dense=Math.min(2,window.devicePixelRatio || 1);
+  if (!w || !h) return;
+  const side=8, wide=Math.round((w+side*2)*dense), tall=Math.round(h*dense);
+  if (lane.width!==wide || lane.height!==tall) { lane.width=wide; lane.height=tall; }
+  const c=lane.getContext('2d'), css=getComputedStyle(root), x=f=>last?f/last*w:0;
+  c.setTransform(dense,0,0,dense,side*dense,0);
+  c.clearRect(-side,0,w+side*2,h);
+  const mid=h*.52, bar2=(a,b,y,t2,color,r=2)=>{ c.fillStyle=color; c.beginPath(); c.roundRect(a,y,Math.max(1.5,b-a),t2,r); c.fill(); };
+  bar2(0,w,mid-3,6,css.getPropertyValue('--ms-rail'),3);
+  if (range[0]>0 || range[1]<last) bar2(x(range[0]),x(range[1]),mid-3,6,css.getPropertyValue('--ms-range'),3);
+  bar2(x(range[0]<=time?range[0]:0),x(Math.round(time)),mid-3,6,css.getPropertyValue('--ms-fill'),3);
+  for (const m of allMarks) if (m.end>m.frame+1 && m.end-m.frame<last*.7) bar2(x(m.frame),x(m.end),mid-6,12,markTint[m.kind]+'55',2);
+  for (const m of allMarks) {
+    if (quietKinds.has(m.kind)) continue;
+    c.fillStyle=markTint[m.kind];
+    c.beginPath();
+    if (m.kind==='key') { const y=6; c.moveTo(x(m.frame),y-3.6); c.lineTo(x(m.frame)+3.6,y); c.lineTo(x(m.frame),y+3.6); c.lineTo(x(m.frame)-3.6,y); }
+    else c.arc(x(m.frame),6,3.2,0,7);
+    c.fill();
+  }
+  if (show.contacts) paintContacts(lead,x,h,bar2);
+  const px=x(Math.round(time));
+  c.fillStyle=css.getPropertyValue('--ms-head');
+  c.beginPath(); c.arc(px,mid,6.5,0,7); c.fill();
+  c.fillStyle=css.getPropertyValue('--ms-fill');
+  c.beginPath(); c.arc(px,mid,3.4,0,7); c.fill();
+}
+
+function bindCameraInput({root,view,canvas,slider,menu,hint,editor,listen,show,camera,
+  paneAngles,openMenu,zoom,pan,orbit,frameAll,frameSelection,lookFrom,releaseTrack}) {
+  // ---- mouse and touch on the picture ---------------------------------------------------------------------------------
+  const fingers=new Map();
+  let pinch=0;
+  const surfaceEvents=editor?view:canvas, pictureTarget=e=>e.target===canvas || (editor && e.target.closest('.md-handles'));
+  surfaceEvents.addEventListener('contextmenu',e=>{ if (pictureTarget(e)) e.preventDefault(); },listen);
+  function takePointer(e,alt=false) {
+    if (editor?.busy?.()) return;
+    const rect=show.dual && canvas.getBoundingClientRect();
+    const angle=show.dual?(e.clientX<rect.left+rect.width/2?'front':'side'):null;
+    const action=alt?['orbit','pan','zoom'][e.button]:e.button===0 && !e.shiftKey?'orbit':'pan';
+    canvas.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,action,alt,angle});
+    canvas.focus({preventScroll:true});
+    hint.hidden=true;
+    openMenu(false);
+    pinch=0;
+  }
+  // Alt belongs to the camera even over a joint or a rotation ring. Keep ownership until release
+  // so letting go of Alt mid-gesture can never start moving the joint under the pointer.
+  if (editor) view.addEventListener('pointerdown',e=>{
+    if (!e.altKey || e.metaKey || e.ctrlKey || e.button>2 || !pictureTarget(e) || editor.busy?.()) return;
+    e.preventDefault(); e.stopPropagation();
+    takePointer(e,true);
+  },{...listen,capture:true});
+  canvas.addEventListener('pointerdown',e=>takePointer(e),listen);
+  canvas.addEventListener('pointermove',e=>{
+    const f=fingers.get(e.pointerId);
+    if (!f || editor?.busy?.()) return;
+    const dx=e.clientX-f.x, dy=e.clientY-f.y;
+    f.x=e.clientX; f.y=e.clientY;
+    if (!dx && !dy) return;
+    if (fingers.size===1) {
+      if (f.action==='zoom') zoom(Math.exp(clamp(dy-dx,-120,120)*.008));
+      else if (f.action==='pan') pan(dx,dy,f.angle);
+      else {
+        // An explicit orbit leaves the fixed pair from the pane that was grabbed.
+        if (f.alt && show.dual && f.angle) {
+          show.dual=false;
+          Object.assign(camera,paneAngles(f.angle));
+        }
+        orbit(dx*.0085,dy*.0065);
+      }
+      return;
+    }
+    if (fingers.size===2) {
+      const [a,b]=[...fingers.values()], gap=Math.hypot(a.x-b.x,a.y-b.y);
+      if (pinch) zoom(clamp(pinch/Math.max(1,gap),.8,1.25));
+      pinch=gap;
+      pan(dx/2,dy/2,f.angle);
+    }
+  },listen);
+  const lift=e=>{ fingers.delete(e.pointerId); pinch=0; };
+  canvas.addEventListener('pointerup',lift,listen);
+  canvas.addEventListener('pointercancel',lift,listen);
+  canvas.addEventListener('lostpointercapture',lift,listen);
+  const releasePointers=()=>{ releaseTrack(); fingers.clear(); pinch=0; };
+  window.addEventListener('blur',releasePointers,listen);
+  canvas.addEventListener('dblclick',()=>frameAll(),listen);
+  // The page keeps its own scrolling until the picture was clicked once.
+  let hintTimer=0;
+  surfaceEvents.addEventListener('wheel',e=>{
+    if (!pictureTarget(e) || e.defaultPrevented || editor?.busy?.()) return;
+    if (document.activeElement===canvas || e.ctrlKey || document.fullscreenElement===root || editor && (e.altKey || view.contains(document.activeElement))) {
+      e.preventDefault(); zoom(Math.exp(clamp(e.deltaY,-120,120)*.0012)); return;
+    }
+    hint.hidden=false;
+    clearTimeout(hintTimer);
+    hintTimer=setTimeout(()=>{ hint.hidden=true; },1400);
+  },{passive:false,...listen});
+
+  // ---- keyboard ---------------------------------------------------------------------------------------------------------
+  // Use physical keys (also with Num Lock off). The upper digit row and the ordinary period
+  // retain their player commands. The containing editor can include a sibling inspector.
+  const numpad={Numpad1:'front',Numpad3:'side',Numpad7:'top',NumpadDecimal:'focus',NumpadComma:'focus'};
+  if (editor) (editor.root || root).addEventListener('keydown',e=>{
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || e.keyCode===229 || e.target.isContentEditable ||
+        (e.target.matches('input,textarea,select') && e.target!==slider) || menu.contains(e.target) || editor.busy?.()) return;
+    // A camera drag must finish before a modal transform or a pane switch can take ownership.
+    if (fingers.size) {
+      if (/^[gr5]$/i.test(e.key)) { e.preventDefault(); e.stopPropagation(); }
+      return;
+    }
+    if (!Object.hasOwn(numpad,e.code) || e.shiftKey) return;
+    e.preventDefault(); e.stopPropagation();
+    const action=numpad[e.code];
+    if (action==='focus') frameSelection(); else lookFrom(action);
+  },{...listen,capture:true});
+  return {
+    releasePointers,
+    clearHint:()=>clearTimeout(hintTimer),
+    ownsKey:e=>fingers.size>0 || Object.hasOwn(numpad,e.code)
+  };
+}
+
 // takes: [{scene,label}] (up to three). marks: more places worth a look, in frames of the take: [{frame,end,kind,label}].
+// editor (optional): {root, focus: () => selected point in metres, busy: () => a transform owns the input}.
 // Returns null when this browser cannot draw, so the caller can show the film.
-export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,onPose,onDraw,difference,autoplay=true,label=''}) {
+export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,onPose,onDraw,difference,autoplay=true,label='',fitMargin=1,editor}) {
   if (!canDraw() || !takes?.length) return null;
   const root=el('div','ms'), view=el('div','ms-view'), names=el('div','ms-names'), life=new AbortController(), listen={signal:life.signal};
   let drawing=null;
@@ -155,6 +310,9 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
   const last=Math.max(0,...opened.map(o=>Math.round(o.scene.frames*fps/o.scene.fps)-1));
   const show={...taste,trails:new Set(taste.trails),layout:'side',align:true,camera:-1};
   const camera={target:[0,0,0],yaw:0,pitch:.16,distance:4}, goal={...camera};
+  // Keep one near-plane distance above this take's floor, even at a level pitch.
+  // Only the interactive camera uses this limit. Authored shots retain their own transforms.
+  const floorY=lead.ground+.05;
   let time=0, playing=false, speed=taste.speed, loop=taste.loop, range=[0,last], follow=false, now=0, raf=0, seen=true, closed=false, eased=0, moved=false;
   let look=looks.dark, quality=1, slow=0, fast=0, shownFrame=-1;
 
@@ -249,35 +407,6 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     said.hidden=!full;
     said.textContent=full;
   }
-  function listChips() {
-    chips.replaceChildren();
-    const first=allMarks.filter(m=>['warning','review','seam'].includes(m.kind)), list=(first.length?first:allMarks.filter(m=>!quietKinds.has(m.kind)));
-    if (!list.length) { chips.hidden=true; return; }
-    chips.append(el('span','ms-chips-title',text(first.length?'lookAt':'poses')));
-    let shown=first.length?6:4;
-    const more=el('button','ms-chip ms-more');
-    more.type='button';
-    const fill=()=>{
-      chips.querySelectorAll('.ms-chip').forEach(c=>c.remove());
-      list.slice(0,shown).forEach(m=>{
-        const b=el('button','ms-chip');
-        b.type='button';
-        const dot=el('span','ms-dot');
-        dot.style.background=markTint[m.kind];
-        const {short:word,plain,full}=markWord(m);
-        // A place without its own words is just its frame. The heading already says why it is listed.
-        b.append(dot,...(plain?[el('span','',text('frameAt',{frame:m.sourceFrame}))]:[el('span','',word),el('span','ms-number',String(m.sourceFrame))]));
-        b.title=(full || word)+' · '+text('goTo',{frame:m.sourceFrame});
-        b.dataset.frame=String(m.sourceFrame);
-        b.onclick=()=>{ pause(); goTo(m.frame); tellMark(m); };
-        chips.append(b);
-      });
-      if (list.length>shown) { more.textContent=text('more',{n:list.length-shown}); chips.append(more); }
-    };
-    more.onclick=()=>{ shown=list.length; fill(); };
-    fill();
-  }
-
   // ---- menu --------------------------------------------------------------------------------------------------------
   function row(caption,...items) { const r=el('div','ms-row'); r.append(el('span','ms-row-name',caption),...items); return r; }
   function choices(name,options,value,pick) {
@@ -319,7 +448,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
       if (lead.scene.cameras.length>1) pick.add(new Option(text('camera.cut'),'-2'));
       lead.scene.cameras.forEach((c,i)=>pick.add(new Option(c.name || text('camera.n',{n:i+1}),String(i))));
       pick.value=String(show.camera);
-      pick.onchange=()=>{ show.camera=Number(pick.value); redraw(); };
+      pick.onchange=()=>{ show.camera=Number(pick.value); show.dual=false; paintButtons(); redraw(); };
       menu.append(row(text('camera'),pick));
     }
     const shot=el('button','ms-button ms-word ms-shot',text('picture.save'));
@@ -354,7 +483,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
 
   // ---- time ----------------------------------------------------------------------------------------------------------
   const source=frame=>Math.round(frame)*step;
-  function redraw() { if (!closed && !raf && seen) raf=requestAnimationFrame(tick); }
+  function redraw() { if (!closed && !raf && seen && !document.hidden) raf=requestAnimationFrame(tick); }
   function report() {
     const f=Math.round(time);
     if (f===shownFrame) return;
@@ -378,10 +507,16 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     });
   }
   // For sound that runs along: the moment in seconds, whether it moves, and how fast.
-  const tell=()=>onClock?.({seconds:time/fps,playing,speed});
-  function goTo(frame) { time=clamp(frame,0,last); if (!playing) time=Math.round(time); redraw(); report(); tell(); }
+  // The last pose still occupies a full frame. Keep its elapsed fraction on the clock
+  // without sampling the pose, label or selection of the frame after the out point.
+  let tail=0;
+  const tell=()=>onClock?.({seconds:(time+tail)/fps,playing:playing && seen && !document.hidden,speed});
+  function goTo(frame) { tail=0; time=clamp(frame,0,last); if (!playing) time=Math.round(time); redraw(); report(); tell(); }
   function stepBy(n) { pause(); goTo(Math.round(time)+n); }
+  let preview=null;
   function pause() {
+    preview=null;
+    tail=0;
     if (!playing) return;
     playing=false;
     time=Math.round(time);
@@ -389,8 +524,9 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     redraw();
     tell();
   }
+  const canPlay=()=>!closed && last>0 && !dragging && !editor?.busy?.() && !root.closest('.hl-backdrop[data-window="min"]');
   function play() {
-    if (playing || last<1) return;
+    if (playing || !canPlay()) return;
     if (time>=range[1]-.01 || time<range[0]) time=range[0];
     playing=true;
     now=0;
@@ -400,6 +536,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
   const toggle=()=>playing?pause():play();
   function setLoop(on) { loop=taste.loop=on; paintButtons(); }
   function setRange(a,b,quiet=false) {
+    if (preview) pause();
     const lo=clamp(Math.min(a,b),0,last), hi=clamp(Math.max(a,b),0,last);
     range=hi>lo?[lo,hi]:[0,last];
     if (time<range[0] || time>range[1]) goTo(range[0]);
@@ -418,7 +555,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
   function sizeOf() {
     const w=Math.max(1,view.clientWidth), h=Math.max(1,view.clientHeight), split=pair && show.layout==='side';
     const stacked=split && w<h*1.25;
-    return {w,h,split,stacked,aspect:split?(stacked?w/(h/columns):w/columns/h):w/h};
+    return {w,h,split,stacked,aspect:split?(stacked?w/(h/columns):w/columns/h):w/h/(show.dual?2:1)};
   }
   // Half the height and half the width the picture has to hold: for one spot of the way, and for the whole way.
   const near=closeUp(opened), room=({min,max},ground)=>({tall:Math.max(near.tall,(max[1]-Math.min(ground,min[1]))/2+.12),
@@ -433,18 +570,20 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
       need=room(both,lead.ground);
       middle=both.min.map((v,k)=>(v+both.max[k])/2);
     }
-    goal.distance=fitDistance(follow?near:need,lens,aspect,goal.pitch);
+    goal.distance=fitDistance(follow?near:need,lens,aspect,goal.pitch)*fitMargin;
     goal.target=follow?followTarget():middle.slice();
     moved=false;
     settle(jump);
   }
-  function followTarget() { const c=activeMoment(); return [c[0],Math.max(lead.ground+lead.height*.3,c[1]*.92),c[2]]; }
+  function followTarget() { const c=activeMoment(); return [c[0],Math.max(floorY,lead.ground+lead.height*.3,c[1]*.92),c[2]]; }
   function settle(jump) {
+    goal.target[1]=Math.max(floorY,goal.target[1]);
     if (jump || still()) { Object.assign(camera,{...goal,target:goal.target.slice()}); eased=0; }
     else eased=1;
     redraw();
   }
   function lookFrom(key) {
+    show.dual=false;
     const v=views[key];
     taste.angle=key;
     goal.yaw=camera.yaw+turn(lead.heading+v.yaw-camera.yaw);
@@ -454,21 +593,37 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     paintButtons(key);
   }
   function setFollow(on) { follow=on; frameAll(); paintButtons(); }
+  function frameSelection() {
+    const point=editor.focus?.();
+    if (point?.length!==3 || !point.every(Number.isFinite)) return;
+    pause();
+    follow=false;
+    show.camera=-1;
+    const radius=clamp(lead.height*.18,.12,.45);
+    goal.target=[...point];
+    goal.distance=clamp(radius/(Math.tan(lens*Math.PI/360)*Math.min(1,sizeOf().aspect)),.5,60);
+    moved=true;
+    settle(true);
+    paintButtons();
+  }
+  const paneAngles=angle=>({yaw:lead.heading+views[angle].yaw,pitch:views[angle].pitch});
   function orbit(dx,dy) {
+    if (show.dual) return;
     show.camera=-1;
     goal.yaw=camera.yaw-=dx;
-    goal.pitch=camera.pitch=clamp(camera.pitch+dy,-.25,1.54);
+    goal.pitch=camera.pitch=clamp(camera.pitch+dy,0,1.54);
     moved=true; eased=0;
     paintButtons('');
     redraw();
   }
   function zoom(factor) { show.camera=-1; goal.distance=camera.distance=clamp(camera.distance*factor,.5,60); moved=true; eased=0; redraw(); }
-  function pan(dx,dy) {
-    const eye=orbitEye(camera), z=normal(sub(eye,camera.target)), x=normal(cross([0,1,0],z),[1,0,0]), y=cross(z,x), unit=camera.distance*Math.tan(lens*Math.PI/360)*2/Math.max(1,sizeOf().h);
+  function pan(dx,dy,angle) {
+    const eye=orbitEye(show.dual && angle?{...camera,...paneAngles(angle)}:camera);
+    const z=normal(sub(eye,camera.target)), x=normal(cross([0,1,0],z),[1,0,0]), y=cross(z,x), unit=camera.distance*Math.tan(lens*Math.PI/360)*2/Math.max(1,sizeOf().h);
     show.camera=-1;
     if (follow) { follow=false; }
     camera.target=madd(madd(camera.target,x,-dx*unit),y,dy*unit);
-    camera.target[1]=clamp(camera.target[1],lead.ground-1,lead.bounds.max[1]+3);
+    camera.target[1]=clamp(camera.target[1],floorY,lead.bounds.max[1]+3);
     goal.target=camera.target.slice();
     moved=true; eased=0;
     paintButtons('');
@@ -478,7 +633,11 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
   // ---- drawing -------------------------------------------------------------------------------------------------------
   const painters=opened.map(()=>createPainter()), tags=[];
   const viewMatrix=new Float32Array(16), lensMatrix=new Float32Array(16);
-  function cameraFor(target,aspect) {
+  function cameraFor(target,aspect,angle) {
+    if (angle) {
+      const eye=orbitEye({...camera,target,...paneAngles(angle)});
+      return {eye,matrix:multiply(perspective(lens,aspect,.05,200,lensMatrix),lookAt(eye,target,[0,1,0],viewMatrix),new Float32Array(16))};
+    }
     const shots=lead.scene.cameras, cut=shots.findIndex(c=>c.keys[0].frame<=time+.5 && c.keys[c.keys.length-1].frame>=time-.5);
     const shot=show.camera===-2?shots[Math.max(0,cut)]:shots[show.camera], fixed=shot?sampleCamera(shot,time):null;
     const eye=fixed?fixed.position:orbitEye({...camera,target}), aim=fixed?fixed.lookAt:target;
@@ -510,7 +669,15 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
       const pane=painters[0].paint(lead,own(lead),{...settings,faint:!!difference && show.shape!=='bones'});
       if (show.shadow) painters[0].paint(show.shadow,own(show.shadow),{...settings,share:pane,shadow:true});
       if (pair) painters[0].paint(other,own(other),{...settings,share:pane,change:changes?.at(-1),faint:!difference && show.shape!=='bones',place:overlay()});
-      out.push(wrap(pane,0,camera.target,[0,0,width,height],pair?[0,columns-1]:[0]));
+      const picture=wrap(pane,0,camera.target,[0,0,width,height],pair?[0,columns-1]:[0]);
+      // The editor shares one pose, one frame clock and one set of buffers between the two cameras.
+      if (show.dual && !pair) {
+        const half=Math.floor(width/2);
+        for (const [i,angle] of ['front','side'].entries()) {
+          const w=i?width-half:half;
+          out.push({...picture,viewport:[i*half,0,w,height],camera:cameraFor(camera.target,w/height,angle)});
+        }
+      } else out.push(picture);
     }
     return out;
   }
@@ -546,22 +713,25 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     const w=view.clientWidth, h=view.clientHeight;
     if (!w || !h) return;
     const [width,height]=pixelSize(w,h,quality), panes=pictures(width,height);
-    if (renderer.draw(width,height,panes)) { placeNames(panes,width,height); onDraw?.(panes[0].camera.matrix); }
+    if (renderer.draw(width,height,panes)) { placeNames(panes,width,height); onDraw?.(panes[0].camera.matrix,show.dual?panes[1]?.camera.matrix:null); }
     onPose?.(playing ? null : panes[0],source(time),view);
   }
   function tick(at) {
     raf=0;
-    if (closed || !root.isConnected) return;
+    if (closed || !root.isConnected || !seen || document.hidden) return;
     const past=now?Math.min(.1,(at-now)/1000):0;
     if (playing) {
-      time+=past*speed*fps;
-      // The last pose is held for a moment before it starts over. Behind the last frame of the file there is only half a frame:
-      // up to there it still rounds to the last one. A whole frame was never reached, because time is held back below.
-      if (time>=range[1]+(loop?(range[1]<last?1:.49):0)) {
-        if (loop) time=range[0];
-        else { time=range[1]; playing=false; paintButtons(); tell(); }
+      const end=preview?.end ?? range[1];
+      let next=time+tail+past*speed*fps;
+      if (preview && next>=end+1) {
+        time=preview.back; pause();
+      } else if (!preview && !loop && next>=end) {
+        time=end; pause();
+      } else {
+        if (next>=end+1) next=range[0]+(next-range[0])%(end+1-range[0]);
+        time=Math.min(end,next);
+        tail=next-time;
       }
-      time=clamp(time,0,last+.49);
       judge(past);
     }
     now=playing || eased?at:0;
@@ -576,7 +746,8 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     draw();
     report();
     if (playing) tell();
-    if ((playing || eased) && seen) raf=requestAnimationFrame(tick);
+    // Ending a preview can already have queued a draw via pause().
+    if ((playing || eased) && seen) redraw();
   }
   // Fewer pixels when this computer cannot keep up, more again when it can.
   function judge(past) {
@@ -588,32 +759,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
 
   // ---- the track ------------------------------------------------------------------------------------------------------
   function paintLane() {
-    const w=track.clientWidth, h=track.clientHeight, dense=Math.min(2,window.devicePixelRatio || 1);
-    if (!w || !h) return;
-    const side=8, wide=Math.round((w+side*2)*dense), tall=Math.round(h*dense);
-    if (lane.width!==wide || lane.height!==tall) { lane.width=wide; lane.height=tall; }
-    const c=lane.getContext('2d'), css=getComputedStyle(root), x=f=>last?f/last*w:0;
-    c.setTransform(dense,0,0,dense,side*dense,0);
-    c.clearRect(-side,0,w+side*2,h);
-    const mid=h*.52, bar2=(a,b,y,t2,color,r=2)=>{ c.fillStyle=color; c.beginPath(); c.roundRect(a,y,Math.max(1.5,b-a),t2,r); c.fill(); };
-    bar2(0,w,mid-3,6,css.getPropertyValue('--ms-rail'),3);
-    if (range[0]>0 || range[1]<last) bar2(x(range[0]),x(range[1]),mid-3,6,css.getPropertyValue('--ms-range'),3);
-    bar2(x(range[0]<=time?range[0]:0),x(Math.round(time)),mid-3,6,css.getPropertyValue('--ms-fill'),3);
-    for (const m of allMarks) if (m.end>m.frame+1 && m.end-m.frame<last*.7) bar2(x(m.frame),x(m.end),mid-6,12,markTint[m.kind]+'55',2);
-    for (const m of allMarks) {
-      if (quietKinds.has(m.kind)) continue;
-      c.fillStyle=markTint[m.kind];
-      c.beginPath();
-      if (m.kind==='key') { const y=6; c.moveTo(x(m.frame),y-3.6); c.lineTo(x(m.frame)+3.6,y); c.lineTo(x(m.frame),y+3.6); c.lineTo(x(m.frame)-3.6,y); }
-      else c.arc(x(m.frame),6,3.2,0,7);
-      c.fill();
-    }
-    if (show.contacts) paintContacts(lead,x,h,bar2);
-    const px=x(Math.round(time));
-    c.fillStyle=css.getPropertyValue('--ms-head');
-    c.beginPath(); c.arc(px,mid,6.5,0,7); c.fill();
-    c.fillStyle=css.getPropertyValue('--ms-fill');
-    c.beginPath(); c.arc(px,mid,3.4,0,7); c.fill();
+    drawStageLane(track,lane,root,allMarks,lead,show,{last,range,time});
   }
   const frameAtPointer=e=>{ const r=track.getBoundingClientRect(); return clamp(Math.round((e.clientX-r.left)/Math.max(1,r.width)*last),0,last); };
   const nearMark=e=>{ const r=track.getBoundingClientRect(), x=e.clientX-r.left; let best=null, gap=7;
@@ -622,72 +768,40 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     return best; };
   let dragging=null;
   track.addEventListener('pointerdown',e=>{
-    if (e.button) return;
+    if (e.button || e.isPrimary===false || dragging || editor?.busy?.()) return;
     const handle=e.target.closest?.('.ms-handle'), mark=!handle && nearMark(e);
-    dragging=handle?handle.dataset.end:'time';
-    track.setPointerCapture(e.pointerId);
+    try { track.setPointerCapture(e.pointerId); } catch { return; }
+    dragging={id:e.pointerId,kind:handle?handle.dataset.end:'time'};
     slider.focus({preventScroll:true});
     e.preventDefault();
-    if (handle) return;
     pause();
+    if (handle) return;
     if (mark) { dragging=null; goTo(mark.frame); tellMark(mark); } else goTo(frameAtPointer(e));
   });
   track.addEventListener('pointermove',e=>{
+    if (dragging && dragging.id!==e.pointerId) return;
+    if (dragging && e.pointerType==='mouse' && !(e.buttons&1)) dragging=null;
     const f=frameAtPointer(e), mark=nearMark(e);
     tip.hidden=false;
     tip.textContent=(mark?markWord(mark).short+' · ':'')+text('frameAt',{frame:source(mark?mark.frame:f)});
     tip.style.left=clamp((mark?mark.frame:f)/Math.max(1,last)*100,4,96)+'%';
-    if (dragging==='time') goTo(f);
-    else if (dragging==='in') setRange(Math.min(f,range[1]-1),range[1]);
-    else if (dragging==='out') setRange(range[0],Math.max(f,range[0]+1));
+    if (dragging?.kind==='time') goTo(f);
+    else if (dragging?.kind==='in') setRange(Math.min(f,range[1]-1),range[1]);
+    else if (dragging?.kind==='out') setRange(range[0],Math.max(f,range[0]+1));
   });
-  const letGo=()=>{ dragging=null; };
-  track.addEventListener('pointerup',letGo);
-  track.addEventListener('pointercancel',letGo);
+  const letGo=e=>{ if (dragging?.id===e.pointerId) { dragging=null; tip.hidden=true; } };
+  for (const event of ['pointerup','pointercancel','lostpointercapture']) track.addEventListener(event,letGo);
   track.addEventListener('pointerleave',()=>{ if (!dragging) tip.hidden=true; });
   track.addEventListener('dblclick',()=>setRange(0,last));
   slider.oninput=()=>{ pause(); goTo(Number(slider.value)); };
 
-  // ---- mouse and touch on the picture ---------------------------------------------------------------------------------
-  const fingers=new Map();
-  let pinch=0;
-  canvas.addEventListener('contextmenu',e=>e.preventDefault(),listen);
-  canvas.addEventListener('pointerdown',e=>{
-    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,button:e.button,shift:e.shiftKey});
-    canvas.setPointerCapture(e.pointerId);
-    canvas.focus({preventScroll:true});
-    hint.hidden=true;
-    openMenu(false);
-    pinch=0;
-  },listen);
-  canvas.addEventListener('pointermove',e=>{
-    const f=fingers.get(e.pointerId);
-    if (!f) return;
-    const dx=e.clientX-f.x, dy=e.clientY-f.y;
-    f.x=e.clientX; f.y=e.clientY;
-    if (fingers.size===1) { if (f.button===0 && !f.shift) orbit(dx*.0085,dy*.0065); else pan(dx,dy); return; }
-    if (fingers.size===2) {
-      const [a,b]=[...fingers.values()], gap=Math.hypot(a.x-b.x,a.y-b.y);
-      if (pinch) zoom(clamp(pinch/Math.max(1,gap),.8,1.25));
-      pinch=gap;
-      pan(dx/2,dy/2);
-    }
-  },listen);
-  const lift=e=>{ fingers.delete(e.pointerId); pinch=0; };
-  canvas.addEventListener('pointerup',lift,listen);
-  canvas.addEventListener('pointercancel',lift,listen);
-  canvas.addEventListener('dblclick',()=>frameAll(),listen);
-  // The page keeps its own scrolling until the picture was clicked once.
-  let hintTimer=0;
-  canvas.addEventListener('wheel',e=>{
-    if (document.activeElement===canvas || e.ctrlKey || document.fullscreenElement===root) { e.preventDefault(); zoom(Math.exp(clamp(e.deltaY,-120,120)*.0012)); return; }
-    hint.hidden=false;
-    clearTimeout(hintTimer);
-    hintTimer=setTimeout(()=>{ hint.hidden=true; },1400);
-  },{passive:false,...listen});
-
-  // ---- keyboard ---------------------------------------------------------------------------------------------------------
+  const cameraInput=bindCameraInput({root,view,canvas,slider,menu,hint,editor,listen,show,camera,
+    paneAngles,openMenu,zoom,pan,orbit,frameAll,frameSelection,lookFrom,
+    releaseTrack:()=>{ dragging=null; tip.hidden=true; }});
+  const {releasePointers}=cameraInput;
   root.addEventListener('keydown',e=>{
+    if (dragging && e.target===slider) { e.preventDefault(); e.stopPropagation(); return; }
+    if (editor && (editor.busy?.() || cameraInput.ownsKey(e))) return;
     if (e.key==='Escape' && !menu.hidden) { e.preventDefault(); e.stopPropagation(); openMenu(false); menuButton.focus(); return; }
     if (e.altKey || e.metaKey || e.ctrlKey) return;
     const on=e.target, typing=on.matches('select,input[type=checkbox]') || menu.contains(on), press=on.tagName==='BUTTON';
@@ -717,8 +831,8 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     playButton.setAttribute('aria-label',text(playing?'pause':'play'));
     loopButton.setAttribute('aria-pressed',String(loop));
     followButton.setAttribute('aria-pressed',String(follow));
-    angleButtons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===angle)));
-    view.classList.toggle('ms-split',sizeOf().split);
+    angleButtons.forEach(b=>b.setAttribute('aria-pressed',String(!show.dual && b.dataset.view===angle)));
+    view.classList.toggle('ms-split',!!show.dual || sizeOf().split);
     view.classList.toggle('ms-three',columns===3);
     view.classList.toggle('ms-stacked',sizeOf().stacked);
     layouts.querySelectorAll('[data-layout]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.layout===show.layout)));
@@ -743,18 +857,24 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     paintButtons();
     paintLane();
   });
+  const visible=()=>{
+    now=0;
+    if (seen && !document.hidden) { redraw(); return; }
+    cancelAnimationFrame(raf); raf=0;
+    releasePointers();
+    if (playing) tell();
+  };
   const watchSeen=new IntersectionObserver(entries=>{
     seen=entries[entries.length-1].isIntersecting;
-    if (seen) { now=0; redraw(); } else if (playing) onClock?.({seconds:time/fps,playing:false,speed});
+    visible();
   });
-  const visible=()=>{ now=0; if (!document.hidden) redraw(); else if (playing) onClock?.({seconds:time/fps,playing:false,speed}); };
   document.addEventListener('visibilitychange',visible,listen);
   function dispose() {
     if (closed) return;
     closed=true;
-    playing=false;
+    if (playing) { playing=false; tell(); }
     cancelAnimationFrame(raf);
-    clearTimeout(hintTimer);
+    cameraInput.clearHint();
     watchTheme.disconnect();
     watchSize.disconnect();
     watchSeen.disconnect();
@@ -766,6 +886,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
   signal?.addEventListener('abort',dispose,{once:true});
 
   host.replaceChildren(root);
+  root.addEventListener('hl:pause',()=>{ releasePointers(); pause(); },listen);
   if (difference) time=clamp(Math.round(difference.at*fps),0,last);
   follow=lead.spread>3.4;
   camera.pitch=goal.pitch=views[taste.angle].pitch;
@@ -777,7 +898,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     camera.yaw=goal.yaw=lead.heading+best.yaw;
     if (best.cost>.12) camera.pitch=goal.pitch=.34;
   }
-  listChips();
+  listChips(chips,allMarks,markWord,m=>{ pause(); goTo(m.frame); tellMark(m); });
   theme();
   placeHandles();
   frameAll(true);
@@ -798,6 +919,22 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
     root, canvas, dispose, play, pause, paintLane, ready:bodiesReady,
     get frame() { return source(time); },
     get playing() { return playing; },
+    get dual() { return !!show.dual; },
+    dualView(on) {
+      if (pair) return;
+      show.dual=on;
+      frameAll(true); paintButtons();
+    },
+    // All three positions are source frames, just like seek(). The end frame is included.
+    previewOnce(first,end,back) {
+      if (!canPlay() || ![first,end,back].every(Number.isFinite)) return;
+      const sample=frame=>clamp(Math.floor(frame/step),0,last);
+      const start=sample(first), stop=sample(end);
+      if (stop<=start) return;
+      pause(); play();
+      preview={end:stop,back:sample(back)};
+      goTo(start);
+    },
     get quality() { return quality; },
     // Frames are frames of the take, also when the viewer file holds only every second one.
     seek(frame) { if (!Number.isSafeInteger(frame) || frame<0 || Math.floor(frame/step)>last) return false; pause(); goTo(Math.floor(frame/step)); return true; },

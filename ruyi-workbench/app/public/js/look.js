@@ -13,7 +13,7 @@ export const LOOK_KEY = 'wcw.newLook';          // '1': the new look. index.html
 export const LOOK_EVENT = 'ruyi:look';          // the look has changed: whoever draws differently draws again
 // What the texts of today say about a place that is somewhere else in the new page (top line, gear, stop key), and about Esc, which stops nothing there.
 const lastOf = question => question.listKeys.at(-1);   // in both questions about the widest rights the last sentence speaks of the stop key
-const WORDS = Object.freeze({ 'help.stopOrClose': 'look.escHelp', 'settings.catalog.theme.hint': 'look.themeHint', [lastOf(CONFIRM_TEXT.permissionAuto)]: 'look.canStop', [lastOf(CONFIRM_TEXT.permissionBypass)]: 'look.canStopBypass' });
+const WORDS = Object.freeze({ 'help.stopOrClose': 'look.escHelp', [lastOf(CONFIRM_TEXT.permissionAuto)]: 'look.canStop', [lastOf(CONFIRM_TEXT.permissionBypass)]: 'look.canStopBypass' });
 export { WORDS as LOOK_WORDS };
 // The five levels have one name each on the new page: what the sentence below the box says is also said by the shield, by Settings, by the first steps and by the records.
 // Who knows that a thread or a new task goes to Claude Code, which asks nobody at 危险的才问, says that instead (js/steward-chips.js judgesItself).

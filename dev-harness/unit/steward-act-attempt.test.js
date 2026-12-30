@@ -163,3 +163,51 @@ test('TTL pruning never turns an executed guarded attempt into an executable mis
     assert.equal((await stewardRunAct(act('sess-expiry'), {}, { attemptId, window: fresh })).error, 'attempt_unknown');
   } finally { Date.now = realNow; }
 });
+
+test('proposal launch keeps only confirmed or uncertain creations, including a retry of a failed receipt write', async () => {
+  const server = loadServerInternals(['stewardRunAct', 'stewardRunnerRuntime'], { withEval: true });
+  const tool = 'steward_quick_ask', origin = { createdAt: '2026-12-30T01:02:03.000Z', index: 1 };
+  const proposed = { kind: 'tool', tool, args: { question: 'PRIVATE-QUESTION' }, label: 'PRIVATE-LABEL' };
+  const stamp = { acts: [{ kind: 'dismiss' }, proposed], actions: [] };
+  const saved = { messages: [{ role: 'assistant', createdAt: origin.createdAt, steward: stamp }] };
+  const last = server.stewardRunnerRuntime.lastReply = { ...structuredClone(stamp), createdAt: origin.createdAt };
+  let calls = 0, writes = 0;
+  server.__eval('({ read, save, dispatch }) => { loadSession = read; mutateSession = save; stewardRunActOnce = dispatch; }')({
+    read: async () => structuredClone(saved),
+    save: async (id, mutate) => {
+      assert.equal(id, 'steward');
+      if (++writes === 1) throw Error('temporary storage failure');
+      const result = mutate(saved);
+      return { ok: Boolean(result.value) };
+    },
+    dispatch: async () => {
+      const result = ++calls === 1 ? { ok: false, error: 'invalid_request' }
+        : { ok: false, sessionId: 'sess_fixture', created: true, error: 'relay_failed', reason: 'launch_unconfirmed',
+          title: 'PRIVATE-TITLE', message: 'PRIVATE-FAILURE', question: 'PRIVATE-QUESTION' };
+      return { ok: true, executed: false, kind: 'tool', tool, result };
+    },
+  });
+  const press = () => server.stewardRunAct(proposed, {}, { origin });
+  assert.equal((await press()).result.error, 'invalid_request');
+  assert.equal(writes, 0);
+  assert.equal((await press()).result.reason, 'launch_unconfirmed');
+  assert.deepEqual(stamp.actions, []);
+  const retry = await press();
+  assert.equal(retry.replayed, true);
+  assert.equal(retry.executed, false);
+  assert.equal(retry.result.sessionId, 'sess_fixture');
+  assert.equal(stamp.actions.length, 1);
+  assert.equal(stamp.actions[0].originIndex, origin.index);
+  assert.equal(stamp.actions[0].result.reason, 'launch_unconfirmed');
+  assert.doesNotMatch(JSON.stringify(stamp.actions), /PRIVATE-/);
+  assert.deepEqual(last.actions, stamp.actions);
+  assert.equal((await press()).replayed, true);
+  assert.equal(calls, 2);
+  assert.equal(writes, 2);
+  // A different or removed proposal must not be authorized by the old receipt.
+  stamp.acts[1] = { ...proposed, args: { question: 'another question' } };
+  assert.equal((await press()).error, 'invalid_request');
+  saved.messages.length = 0;
+  assert.equal((await press()).error, 'invalid_request');
+  assert.equal(calls, 2);
+});

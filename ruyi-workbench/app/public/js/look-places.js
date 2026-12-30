@@ -27,6 +27,7 @@ function furnish() {
   const search = rail.querySelector('.search-wrap'), box = $('sessionSearch'), seek = word('railSeekBtn', 'rail.seek');
   const views = add(make('div', 'look-views'), rail, rail.firstChild), begin = add(make('div', 'look-make'), rail, views.nextSibling);
   move($('lensSeg'), views); move($('newSessionBtn'), begin); add(seek, begin);
+  add(make('span', 'look-preview-label', { 'data-i18n': 'app.badge.preview40' }), views);
   const shut = add(make('button', 'icon-btn look-shut', { type: 'button', id: 'railSeekCloseBtn', 'data-i18n-attr': named('rail.seekClose') }, '×'), search, box.nextSibling);
   const seeking = open => {
     if (rail.classList.contains('is-seeking') === open) return;

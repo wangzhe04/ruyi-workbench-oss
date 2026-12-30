@@ -104,10 +104,10 @@ describe('M5 权限档命名统一', () => {
     assert.doesNotMatch(zh['settings.permissionBridge'], /bypass/i);
     assert.match(zh['settings.permissionBridge'], /全自动/);
   });
-  it('定时任务权限下拉顺序与盾牌一致：跟随全局／默认／改文件不问／只做计划／智能自动', () => {
+  it('定时任务权限下拉顺序与盾牌一致，跟随全局在最前，全自动在最后', () => {
     const html = read(path.join(PUBLIC, 'index.html'));
     const block = html.slice(html.indexOf('id="cfgStewardSchedulePermission"'));
     const values = [...block.slice(0, block.indexOf('</select>')).matchAll(/<option value="([^"]*)"/g)].map(m => m[1]);
-    assert.deepEqual(values, ['', 'default', 'acceptEdits', 'plan', 'auto']);
+    assert.deepEqual(values, ['', 'default', 'acceptEdits', 'plan', 'auto', 'bypass']);
   });
 });

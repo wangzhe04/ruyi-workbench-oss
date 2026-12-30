@@ -50,6 +50,8 @@
   "mediaImage.removeRegion": "删除所选区域 {{index}}",
   "a11y.skipToComposer": "跳到输入框",
   "app.title": "如意工作台",
+  "app.title.preview40": "如意工作台 · 4.0 预览",
+  "app.badge.preview40": "4.0 预览",
   "ask.answerAll": "请回答全部问题后提交",
   "ask.chooseMany": "可多选",
   "ask.chooseOne": "选一项",
@@ -375,9 +377,9 @@
   "common.unknownError": "未知错误",
   "common.yes": "是",
   "composer.agentTeam.active": "Agent 团队 · 本轮",
-  "composer.agentTeam.activeTitle": "已启用：下一条消息必须调用代理编排（orchestrate_agents）组建团队，发送后自动关闭",
+  "composer.agentTeam.activeTitle": "已开启：下一条消息强制调用代理编排，发完自动关闭",
   "composer.agentTeam.label": "Agent 团队",
-  "composer.agentTeam.title": "为下一条消息启用代理团队：强制 AI 调用代理编排（orchestrate_agents），并优先使用已配置的代理端点与模型",
+  "composer.agentTeam.title": "下一条消息启用代理团队，优先使用已配置的代理模型",
   "composer.agentTeam.unavailableTitle": "Agent 团队不可用：请先在高级设置中启用子代理",
   "composer.attachFile": "添加文件",
   "composer.draftTooLong": "每条线程最多保存 10 万个字符。草稿留在输入框里且本机空间足够时，刷新后可恢复全文。",
@@ -1246,15 +1248,15 @@
   "settings.advanced": "高级",
   "settings.advanced.dataDirectory": "数据目录",
   "settings.advanced.maxToolIterations": "工具调用起始轮数",
-  "settings.advanced.maxToolIterations.hint": "兼容模型的普通任务可设 1–200 轮，默认 100 轮。长任务和团队模式主线程从 200 轮开始。主、子 Agent 持续取得进展时，每次增加 50 轮，没有固定总上限。节点或自定义角色指定的上限仍生效。",
+  "settings.advanced.maxToolIterations.hint": "普通任务 1–200 轮，默认 100 轮。长任务和团队主线程从 200 轮起。有进展时每次加 50 轮，无固定总上限。节点和自定义角色的上限仍生效。",
   "settings.advanced.openDataDirectory": "打开数据目录",
   "settings.advanced.savedValue": "已保存：{{value}}",
   "settings.advanced.subagentConcurrency": "子代理每阶段并发数",
-  "settings.advanced.subagentConcurrency.hint": "每个工作流最多同时运行 1–64 个子代理，默认 16。并发越高，对模型接口的请求越密集。",
+  "settings.advanced.subagentConcurrency.hint": "1–64，默认 16",
   "settings.advanced.subagentPerTurn": "子代理每回合总数",
-  "settings.advanced.subagentPerTurn.hint": "单次对话回合累计可启动 0–256 个代理节点，默认 64。设为 0 可关闭回合内派遣。",
+  "settings.advanced.subagentPerTurn.hint": "0–256，默认 64，设 0 关闭回合内派遣",
   "settings.advanced.agentAutoWake": "后台任务跑完后自动唤醒对话",
-  "settings.advanced.agentAutoWake.hint": "模型把任务交给后台代理、后台命令或组件（动作、配音等）后先结束了回合，跑完时由工作台自动起一个回合把结果交给模型继续处理；关掉则等你下一句话时再送达。",
+  "settings.advanced.agentAutoWake.hint": "后台任务跑完自动起新回合，关掉则等下次发消息再交结果",
   "settings.advanced.subagentPreferredModel": "子代理用的模型",
   "settings.advanced.subagentPreferredModel.automatic": "自动（按角色或主模型）",
   "settings.advanced.subagentPreferredProvider": "子代理用的服务商",
@@ -1262,32 +1264,31 @@
   "settings.advanced.toolLoadingAuto": "智能按需（推荐）",
   "settings.advanced.toolLoadingFull": "全部常驻（兼容模式）",
   "settings.advanced.toolLoadingMode": "工具提示词装载",
-  "settings.advanced.toolLoadingMode.hint": "智能按需会先判断任务，只装载相关工具；缺少能力时 AI 可继续搜索并装载。Claude CLI 与 OpenAI 兼容引擎都会生效。",
+  "settings.advanced.toolLoadingMode.hint": "按任务只装相关工具，不够时模型可自行搜索补装",
   "settings.advanced.summarySingleShot16": "16K（保守）",
   "settings.advanced.summarySingleShot32": "32K（推荐）",
   "settings.advanced.summarySingleShot64": "64K（激进）",
   "settings.advanced.summarySingleShotMax": "摘要单发输入上限",
-  "settings.advanced.summarySingleShotMax.hint": "估算不超过此上限的摘要走单次调用，超出自动分块。实测 32K 单发约需 40–51 秒（22-S0 基线），远程摘要超时 180 秒；64K 档贴近超时线，慢模型有作废风险。仅在「摘要单发优先」实验开关开启时生效。",
+  "settings.advanced.summarySingleShotMax.hint": "仅在「摘要单发优先」开启时生效，64K 慢模型易超时",
   "settings.advanced.version": "版本",
   "settings.advanced.workflowMaxNodes": "Agent 工作流节点数上限",
-  "settings.advanced.workflowMaxNodes.hint": "单个工作流可包含 1–256 个节点，默认 128，包含任务池追加的节点。对话中发起的工作流还受每回合总数限制。",
+  "settings.advanced.workflowMaxNodes.hint": "1–256，默认 128，含任务池追加并计入每回合上限",
   "settings.advanced.agentNodeWrapUp": "节点自动收尾（分钟）",
-  "settings.advanced.agentNodeWrapUp.hint": "默认 0，不按总运行时长催停长任务。设置正数后，到时要求节点收尾；此后无进展超过宽限期，或总时长达到约两倍设置值时才中止该节点。空闲超时、明确停止和用户预算始终生效。",
+  "settings.advanced.agentNodeWrapUp.hint": "0 为不按时长催停。设正数后到时要求收尾，约两倍时长中止。空闲超时和预算始终有效。",
   "settings.agentRoles.add": "+ 自定义角色",
-  "settings.agentRoles.hint": "同一套角色可用于 OpenAI 兼容 API 和 Claude CLI。Claude 使用原生 --agents；项目中的 .claude/agents 也会自动识别并显示。",
+  "settings.agentRoles.hint": "通用于各引擎，自动识别 .claude/agents",
   "settings.agentRoles.save": "保存角色",
   "settings.agentRoles.scope": "编辑范围",
   "settings.agentRoles.scope.global": "全局角色",
   "settings.agentRoles.scope.project": "当前项目",
   "settings.agents": "Agent 角色",
-  "settings.anthropicEndpoint.hint": "在此配置的端点、密钥和模型会直接注入 Claude CLI 子进程的环境变量，驱动真实对话，无需手动 setx。模型可在顶栏“模型”中热切换。",
+  "settings.anthropicEndpoint.hint": "自动注入 Claude CLI 进程，顶栏可随时换模型",
   "settings.anthropicEndpoint.title": "第三方 Anthropic 兼容端点（Coding Plan）",
   "settings.asr.disabled": "不启用",
   "settings.asr.hintSet": "输入框会显示麦克风按钮：边说边出字（每停顿一下，刚说的那句就填进输入框），不会自动发送。",
-  "settings.asr.hintUnset": "选一个模型，用它把你说的话转成文字。列表里没有就在下面添加。没选的时候输入框的麦克风是灰的，点它会回到这里。",
   "settings.asr.title": "整段识别（附件转写 · 句尾重听）",
-  "composer.voice.setupHint": "语音输入还没开启：点这里去设置里选一个语音识别模型",
-  "settings.asr.none": "还没有能把语音转成文字的模型。在下面选服务商、填模型名，点「添加并启用」，输入框的麦克风就能用了。阿里百炼可以填 qwen3-asr-flash，OpenAI 可以填 whisper-1。",
+  "composer.voice.setupHint": "点击配置语音识别模型",
+  "settings.asr.none": "暂无语音模型，可填 qwen3-asr-flash 或 whisper-1",
   "settings.asr.addTitle": "添加语音识别模型",
   "settings.asr.addProvider": "服务商",
   "settings.asr.addModel": "模型名",
@@ -1295,17 +1296,17 @@
   "settings.asr.addPlaceholder": "例如 qwen3-asr-flash、whisper-1",
   "settings.asr.addButton": "添加并启用",
   "settings.asr.addNeedFields": "先选服务商，再填模型名（下拉里有的可以直接选，没有的手填即可）",
-  "settings.asr.addRealtime": "名字带 realtime 的是实时流式型号，语音输入用不了。请填不带 realtime 的型号，例如 qwen3-asr-flash。",
+  "settings.asr.addRealtime": "不支持带 realtime 的型号，可填 qwen3-asr-flash",
   "settings.asr.added": "已添加并启用语音识别：{{model}}",
   "settings.asr.noProvider": "先到「模型服务商」页添加一个服务商，再回到这里添加语音识别模型。",
   "settings.asr.toastReset": "语音识别已关闭",
   "settings.asr.toastSet": "语音识别已开启",
-  "settings.asr.roleHint": "附件转写、语音工具，以及下面「句尾改错」里的重听，都用这里选的模型；没选实时识别时，麦克风就按停顿切段、整段转写。",
+  "settings.asr.roleHint": "用于附件转写、语音工具与「句尾改错」，无流式时也管麦克风",
   "settings.asrStream.title": "实时识别（边说边出字）",
   "settings.asrStream.disabled": "不启用（按停顿切段）",
   "settings.asrStream.hintSet": "说话时文字实时出现在输入框；每说完一句，按下面「句尾改错」的方式静默校正一次。",
-  "settings.asrStream.hintUnset": "选一个流式识别模型，麦克风就变成边说边出字。本地组件 asr-stream 装好后会自动出现在这里。",
-  "settings.asrStream.none": "还没有流式识别模型。装 ruyi-toolbox 的 asr-stream 组件（本地、CPU 即可）后会自动出现在这里并自动启用。",
+  "settings.asrStream.hintUnset": "选中后边说边出字，装好 asr-stream 会自动列出",
+  "settings.asrStream.none": "装好 ruyi-toolbox 的 asr-stream 后自动启用，本地 CPU 即可",
   "settings.asrStream.toastSet": "实时识别已开启",
   "settings.asrStream.toastReset": "实时识别已关闭，麦克风退回按停顿切段",
   "settings.asrFix.title": "句尾改错（每句说完自动校正）",
@@ -1317,10 +1318,10 @@
   "settings.asrFix.followMain": "跟随对话主模型（{{name}}）",
   "settings.asrFix.noMain": "主模型不是 OpenAI 兼容端点，改字不可用",
   "settings.asrFix.gotoAssign": "选改字用的大模型…",
-  "settings.asrFix.hint.both": "现在：每句说完先用 {{audio}} 重听，再让 {{llm}} 把两版合成一句。改字时会关闭模型思考，并把转写当数据处理（里面像指令的话不会被执行）。",
+  "settings.asrFix.hint.both": "每句先由 {{audio}} 重听，再由 {{llm}} 合并。改字时关闭思考，转写仅作数据处理，不会当指令执行。",
   "settings.asrFix.hint.audio": "现在：每句说完用 {{audio}} 重听一遍。",
   "settings.asrFix.hint.llm": "现在：每句说完让 {{llm}} 只看文字改错（约半秒一句，不要显卡）。",
-  "settings.asrFix.hint.none": "现在没有可用的端点：上面没选整段识别，对话主模型也不是 OpenAI 兼容端点。选一个整段识别模型，或在这里指定一个大模型。",
+  "settings.asrFix.hint.none": "无可用模型，需在上方选整段识别或在下方指定改字模型",
   "settings.asrFix.hint.off": "已关闭：说完一句就是第一遍识别的字，不再校正。",
   "settings.asrFix.toast": "句尾改错设置已保存",
   "settings.asrPreset.title": "语音输入",
@@ -1332,7 +1333,7 @@
   "settings.asrPreset.advanced": "逐项指定（高级）",
   "settings.asrPreset.toast": "语音输入档位已保存",
   "settings.asrPreset.llmYes": "再让 {{llm}} 把两版合成一句",
-  "settings.asrPreset.llmNo": "（对话主模型不是 OpenAI 兼容端点，没有大模型合成这一步；要的话在下面「逐项指定」里选一个）",
+  "settings.asrPreset.llmNo": "主模型不兼容，已跳过合成，可在「逐项指定」里另选模型",
   "settings.asrPreset.hint.off": "麦克风关着。选一档就能对着输入框说话：边说边出字，每句说完静默校正一遍。",
   "settings.asrPreset.hint.light": "边说边出字（本地流式，CPU）；每句说完用 SenseVoice（CPU）重听{{llm}}。不占显存，和游戏、UE 一起跑也没事。",
   "settings.asrPreset.hint.standard": "边说边出字；每句说完用 Qwen3-ASR 0.6B（显卡，约 2 GB 显存）重听{{llm}}。比轻度准一些。首次使用要先把模型装进显存（十几秒到半分钟），装好前麦克风会显示「加载模型」。",
@@ -1342,7 +1343,7 @@
   "settings.asrPreset.need.standard": "要先装 ruyi-toolbox 的 asr-shim 组件（本地 Qwen3-ASR，0.6B）",
   "settings.asrPreset.need.heavy": "要先在 asr-shim 里下载 1.7B 模型：download-model.ps1 -Model qwen3-asr-1.7b",
   "settings.asrLexicon.title": "语音词库",
-  "settings.asrLexicon.help": "说话时常用、但总被识别错的词（人名、项目名、专业术语）。一行一个；后面可以写它常被听成的样子，例如「如意 = 如艺, 如一」。",
+  "settings.asrLexicon.help": "易识别错的专名，每行一个，可写「如意 = 如艺, 如一」",
   "settings.asrLexicon.placeholder": "Kubernetes = 酷伯奈提斯\n如意 = 如艺, 如一\n张伟",
   "settings.asrLexicon.save": "保存词库",
   "settings.asrLexicon.count.one": "共 {{count}} 个词",
@@ -1351,17 +1352,17 @@
   "settings.asrLexicon.saved.other": "词库已保存（{{count}} 个词）",
   "settings.asrLexicon.savedSkipped.one": "词库已保存（{{count}} 个词）；{{skipped}} 行认不出词，已跳过",
   "settings.asrLexicon.savedSkipped.other": "词库已保存（{{count}} 个词）；{{skipped}} 行认不出词，已跳过",
-  "settings.asrLexicon.base": "同时用内置常用词表（{{count}} 个中英文技术、办公、AI 与游戏引擎术语；只在一句话里像是把它们听错了时才提示）",
+  "settings.asrLexicon.base": "同时启用内置的 {{count}} 个技术与行业常用词",
   "settings.asrLexicon.baseOn": "已启用内置常用词表",
   "settings.asrLexicon.baseOff": "已停用内置常用词表",
   "settings.asrLexicon.viewBase": "查看内置词表",
   "settings.asrLexicon.hideBase": "收起内置词表",
-  "settings.asrLexicon.note": "这些词只当提示、不做硬替换：实时识别把你的词当热词；句尾重听与大模型改字只在读音和上下文都对得上时才改成词表里的写法。云端对话型识别（如 MiMo）暂不带词表。",
+  "settings.asrLexicon.note": "仅作热词和语境提示、不硬替换，MiMo 等暂不支持",
   "settings.asrLexicon.loadFailed": "词库读取失败",
   "settings.asrLexicon.error.failed": "词库保存失败",
   "settings.asrLexicon.error.tooMany": "词太多了：{{count}} 个，最多 {{maxTerms}} 个",
   "settings.asrLexicon.error.tooLarge": "词库文本太长（最多 {{maxChars}} 字）",
-  "settings.asrLexicon.learn": "从我的修改里学：语音输入后你手动改过的字（人名、项目名、术语）会自动记进这份词库，你打过的英文专名也会收进来；学会新词时提示一句。删掉学来的词，就不会再学回来",
+  "settings.asrLexicon.learn": "自动收录语音后手改的词与输入的英文专名，删掉后不再收录",
   "settings.asrLexicon.learnOn": "已开启：从我的修改里学",
   "settings.asrLexicon.learnOff": "已关闭：从我的修改里学（学会的词留着）",
   "settings.asrLexicon.countLearned.one": "共 {{count}} 个词（学来的 {{learned}} 个，打字里收的 {{typed}} 个；还在攒证据的 {{pending}} 个）",
@@ -1374,7 +1375,7 @@
   "settings.authMode": "鉴权方式",
   "settings.authMode.apiKey": "x-api-key（ANTHROPIC_API_KEY，Anthropic 官方协议）",
   "settings.authMode.auto": "自动（两种请求头都发，兼容大多数端点）",
-  "settings.authMode.bearer": "Bearer Token（ANTHROPIC_AUTH_TOKEN，第三方 Coding Plan 常用）",
+  "settings.authMode.bearer": "Bearer Token，对应 ANTHROPIC_AUTH_TOKEN",
   "settings.betaThinking": "交错思维 beta（仅老 CLI 需要；新模型请勿勾）",
   "settings.bridgeExternalMcp": "外部 MCP 工具也给服务商的模型用（关掉以后，它们只用工作台自己的工具）",
   "settings.browserCdpUrl": "CDP 地址（cdp 模式）",
@@ -1383,7 +1384,7 @@
   "settings.browserTarget.bundled": "内置 Chrome for Testing（隔离测试）",
   "settings.browserTarget.cdp": "连接现有浏览器 CDP 调试端口",
   "settings.browserTarget.custom": "自定义 Chromium 可执行文件",
-  "settings.browserTarget.hint": "默认模式在新标签页/窗口打开真实用户浏览器，绝不导航、复用或关闭当前工作台；通过截图、UIA/OCR 操控。需要 DOM 级 browser_* 工具时再选择受控、CDP 或内置模式。",
+  "settings.browserTarget.hint": "默认开系统浏览器截图操控，需 DOM 工具再选其他模式",
   "settings.browserTarget.managed": "已安装的默认 Chromium 浏览器（DOM 自动化，会开独立窗口）",
   "settings.browserTarget.system": "系统默认浏览器（推荐，保护工作台并复用用户会话）",
   "settings.chatEngine": "对话引擎",
@@ -1392,13 +1393,13 @@
   "settings.newThreadEngine": "新线程默认引擎",
   "settings.newThreadEngine.last": "上次用的",
   "settings.newThreadEngine.global": "跟随全局设置",
-  "settings.newThreadEngine.lastNone": "「上次用的」还没有记录，新线程先跟随全局设置。只记你自己的选择：在线程头上换引擎／模型，或你自己发起的一次对话；管家派出去的回合不算。",
-  "settings.newThreadEngine.lastIs": "「上次用的」现在是：{{p1}}。只记你自己的选择：在线程头上换引擎／模型，或你自己发起的一次对话；管家派出去的回合不算。",
+  "settings.newThreadEngine.lastNone": "暂无「上次用的」记录，暂跟全局，管家派出的回合不计入",
+  "settings.newThreadEngine.lastIs": "当前「上次用的」：{{p1}}，管家派出的回合不计入",
   "settings.agentCli.hint.claude": "完整支持：实时流式、交互式转向、权限桥接、原生 Agent 与按回合 MCP 配置。",
   "settings.claudePath": "Claude CLI 路径",
   "settings.claudePathPlaceholder": "claude.cmd 或内网 CLI 完整路径",
   "settings.commandOverride": "命令覆盖（留空 = 自动探测）",
-  "settings.commandOverridePlaceholder": "留空自动探测；或 python / ai-computer-control.exe 完整路径",
+  "settings.commandOverridePlaceholder": "留空自动探测，或填 python / ai-computer-control.exe 完整路径",
   "settings.currency": "币种",
   "settings.currency.CNY": "人民币 ¥ (CNY)",
   "settings.currency.EUR": "欧元 € (EUR)",
@@ -1409,7 +1410,7 @@
   "settings.workspacePerm.title": "工作区权限",
   "settings.workspacePerm.add": "添加工作区",
   "settings.workspacePerm.allowOutside": "允许工作区外读写",
-  "settings.workspacePerm.hint": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制（Ruyi Computer Control）也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。",
+  "settings.workspacePerm.hint": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，智能自动的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但线程自己就在这个文件夹里工作时仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。全自动、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。",
   "settings.workspacePerm.empty": "尚未添加工作区",
   "settings.workspacePerm.read": "读",
   "settings.workspacePerm.write": "写",
@@ -1420,16 +1421,14 @@
   "settings.workspacePerm.pathRequired": "请选择或输入工作区路径",
   "settings.detectionStatus": "探测状态",
   "settings.discoverModels": "自动向上方端点拉取可用模型（GET /v1/models；失败自动回退到内置清单）",
-  "settings.doctor.hint": "检查服务、所选 Agent CLI、Node.js、Git、搜索和桌面能力是否可用。",
   "settings.doctor.cleanNow": "立即清理",
   "settings.doctor.compressDays": "事件日志压缩天数(0=关)",
   "settings.doctor.downloadLog": "下载 .ndjson",
   "settings.doctor.followLog": "跟随",
   "settings.doctor.logsDays": "日志保留天数",
   "settings.doctor.performance": "性能观测",
-  "settings.doctor.performanceHint": "查看内存、请求耗时和最慢请求；请求统计在重启后重置。",
+  "settings.doctor.performanceHint": "请求统计在重启后重置",
   "settings.doctor.rawEvents": "调试记录",
-  "settings.doctor.rawEventsHint": "仅在排查问题或提交 bug 时需要",
   "settings.doctor.rawEventStream": "原始事件流",
   "settings.doctor.refresh": "重新体检",
   "settings.doctor.retentionPolicy": "保留策略",
@@ -1454,13 +1453,13 @@
   "settings.fold.reminders": "提醒",
   "settings.fold.other": "其他",
   "settings.mainEngine.defaultModel": "{{name}} 自带的默认模型",
-  "settings.mainEngine.hintLast": "这是全局默认：新线程按「上次用的」来，还没有记录时就用它；别处没单独选模型的也用它。在线程顶部换的只影响那一条线程。管家开的线程只用模型服务商，不用 Agent CLI。",
-  "settings.mainEngine.hintGlobal": "这是全局默认：新线程都先用它；在线程顶部换的只影响那一条线程。管家开的线程只用模型服务商，不用 Agent CLI。",
+  "settings.mainEngine.hintLast": "无「上次用的」记录或未指定时生效，管家线程不用 CLI",
+  "settings.mainEngine.hintGlobal": "新线程默认用它，管家开的线程只用服务商、不用 CLI",
   "settings.mainEngine.toast": "对话主模型已保存",
   "settings.security.tab": "权限与安全",
-  "settings.security.hint": "下面的权限设置修改后即时生效。隐私草稿需在窗口底部保存；每条线程仍可单独设置权限。",
+  "settings.security.hint": "权限修改即时生效，每条线程仍可单独设权限。隐私设置需在窗口底部保存。",
   "settings.security.waitTitle": "等你回话的时限",
-  "settings.security.waitHint": "线程停下来问你要不要放行、或者向你提问时，最多等多久。不限时 = 一直等到你回来（出厂设置）；设了时限，到点权限请求按「拒绝」处理，提问按「没等到回答」处理。",
+  "settings.security.waitHint": "等待权限确认或提问回答的时长。默认不限时，一直等待。设时限后，超时权限按「拒绝」处理，提问按「没等到回答」处理。",
   "settings.security.permissionTimeout": "权限请求等多久",
   "settings.security.questionTimeout": "提问等多久",
   "settings.security.wait.none": "不限时（一直等）",
@@ -1470,27 +1469,25 @@
   "settings.security.wait.minutes.other": "{{count}} 分钟",
   "settings.security.cliTitle": "命令行引擎的权限弹窗",
   "settings.limits.tab": "用量与限额",
-  "settings.limits.hint": "花多少、跑多少、同时跑几条，都在这一页；改了就生效。",
   "settings.limits.spendTitle": "花费",
-  "settings.limits.usdNote": "0 就是不设上限，出厂不设。这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。几点停的、为什么停，记在管家的行动流水里。",
+  "settings.limits.usdNote": "0 为不设上限，默认 0。两条每日上限均按「用量」记录计算，各币种分开计：填 50 即人民币满 50、美元满 50 时各自停下。停下时间与原因记入管家行动流水。",
   "settings.limits.stewardOnly": "这一项只在管家打开时起作用，管家现在关着。",
   "settings.limits.turnsTitle": "回合",
   "settings.limits.parallelTitle": "并发",
   "settings.limits.workflowTitle": "工作流与时限",
   "settings.limits.turnIdle": "一个回合多久没动静算卡住（分钟）",
-  "settings.limits.turnIdleHint": "回合里连续这么久收不到任何事件（流式输出、工具心跳、子代理进度都算动静），就判定它卡住并结束这一回合；子代理节点与工作流同样按这个时长判空闲。范围 1–60 分钟（默认 10）。",
+  "settings.limits.turnIdleHint": "1–60 分钟，默认 10，连续无动静即中止回合与子代理",
   "settings.models.tab": "模型分配",
   "settings.models.title": "谁用哪个模型",
-  "settings.models.hint": "每一行管一件事，选中即保存。「跟随」＝这一行不单独指定。服务商的地址、密钥与模型清单在「模型服务商」页里管。",
   "settings.models.row.main": "对话主模型",
-  "settings.models.row.stewardHint": "管家自己想事情、回你话用它；给它换个便宜点的也行。",
+  "settings.models.row.stewardHint": "仅用于管家自身思考与回复，可用便宜模型",
   "settings.models.row.subagent": "子代理",
-  "settings.models.row.subagentHint": "模型把任务拆给子代理（包括工作流里的节点）时默认用它。模型选「自动」时，先看 Agent 角色里有没有指定，再看是否开了「按工作量自动选模型」，都没有就用主模型。",
+  "settings.models.row.subagentHint": "「自动」时依次看：角色指定、按工作量选、主模型",
   "settings.models.row.compact": "上下文压缩",
-  "settings.models.row.compactHint": "对话太长时用它把前文压成摘要。跟随 = 用当前对话自己的引擎（命令行引擎走原生压缩）。电量表弹层里也能改。",
+  "settings.models.row.compactHint": "长线程压缩用，跟随则用该线程引擎，CLI 走原生压缩",
   "settings.models.row.compactProvider": "压缩用的服务商",
   "settings.models.row.asrFix": "语音输入 · 句尾改错",
-  "settings.models.row.asrFixHint": "说完一句之后用它改错字；改不改、怎么改在「语音识别」页的「句尾改错」里选。",
+  "settings.models.row.asrFixHint": "用于语音输入，开关在「语音识别」页的「句尾改错」",
   "settings.models.cliOption": "{{name}}（命令行引擎）",
   "settings.models.providerDefault": "用这家服务商的默认模型",
   "settings.models.firstInList": "不指定（用清单第一个）",
@@ -1505,7 +1502,7 @@
   "settings.integrations": "集成与 MCP",
   "settings.integrations.desktopTitle": "桌面控制（Ruyi Computer Control）",
   "settings.integrations.browserTitle": "浏览器",
-  "settings.integrations.hint": "接入桌面控制（Ruyi Computer Control）后，AI 可以截图、操作窗口和识别文字。Claude Code 会自动启动桌面控制。使用服务商的线程由工作台通过内置的 MCP 客户端连接。安装文件夹和 Claude Desktop 中的服务名仍叫 ai-computer-control。",
+  "settings.integrations.hint": "截图、控窗与识字，文件夹与服务名仍叫 ai-computer-control",
   "migration.title": "迁移中心",
   "migration.hint": "把本机 Claude Code / Codex / Kimi Code 的全局指令、MCP、技能接进如意，并把还指着老版本如意安装包的配置改到当前版本。所有改动先备份、可撤销。",
   "migration.loadFailed": "迁移中心没读到扫描结果，请稍后点「刷新」重试。",
@@ -1653,17 +1650,17 @@
   "settings.modelDiscovery": "模型清单发现",
   "settings.monthlyBudget.amount": "每月预算金额",
   "settings.monthlyBudget.amountPlaceholder": "如 200（留空 = 不设）",
-  "settings.monthlyBudget.hint": "设置每月成本上限后，「用量」页签会显示进度；超出时给一条不阻断的软提示。只计所选币种的费用，别的币种不换算、不计入。留空 = 不设预算。金额只作估算参照，非实际扣费。",
+  "settings.monthlyBudget.hint": "在「用量」显示月度进度，超支仅提示、不阻断运行。只计所选币种，其他币种不换算、不计入。留空为不设预算。金额仅为估算，非实际扣费。",
   "settings.monthlyBudget.title": "月度成本预算（可选）",
   "settings.network": "网络",
-  "settings.network.hint": "配置后 AI 可以联网搜索；断网时自动读本地缓存。",
+  "settings.network.hint": "配置后可联网搜索，断网时自动读本地缓存",
   "settings.outputStyle": "输出风格",
   "settings.outputStyle.concise": "简洁（直接给结果）",
   "settings.outputStyle.detailed": "详细（默认）",
   "settings.partialStreaming": "实时流式 (--include-partial-messages)",
   "settings.permissionBridge": "转交 Claude Code 权限请求（智能自动、全自动除外）",
   "settings.preset": "预设",
-  "settings.pricing.hint": "若上方端点是第三方 Coding Plan，此处单价供成本估算参考（后端支持时生效）。当前第三方计划内用量默认只显 token 消耗；计划内（订阅）计费不等于按量扣费，切勿当作实际花费。",
+  "settings.pricing.hint": "上方为第三方 Coding Plan 时，此处单价仅供估算参考，需后端支持。第三方套餐默认只显示 token 消耗。订阅计费不等于按量扣费，切勿当作实际花费。",
   "settings.pricing.input": "输入单价（每百万 token，可选）",
   "settings.pricing.output": "输出单价（每百万 token，可选）",
   "settings.pricing.unavailablePlaceholder": "留空 = 不估算成本",
@@ -1674,9 +1671,9 @@
   "settings.providers.dirty": "服务商卡片有改动还没保存。",
   "settings.providers.clean": "卡片改完点这里保存；其余设置改了就生效。",
   "settings.providers.saved": "服务商已保存",
-  "settings.providers.hint": "在这里设置服务商地址、密钥和模型清单，在「模型分配」里选模型。密钥存在本机，测试和使用时会发给所填地址。",
+  "settings.providers.hint": "在此配置服务商地址、密钥和模型清单，去「模型分配」选用。密钥存在本机，测试与使用时会发给所填地址。",
   "settings.resumeAgentCli": "自动续接 Agent CLI 会话",
-  "settings.saveHint": "普通设置改后即时保存；服务商和隐私设置需点击各自的保存按钮。",
+  "settings.saveHint": "普通设置即时生效，服务商和隐私设置需点保存",
   "settings.search.bing": "Bing 搜索 API",
   "settings.search.bocha": "博查 Bocha（中文搜索 API）",
   "settings.search.deepseek": "DeepSeek（搜索与网页抓取 API）",
@@ -3632,6 +3629,11 @@
   "hl.resumePlan": "让 AI 继续做",
   "hl.planCheckDraft": "请用 hyperlink 的 plan 操作核对计划 {{id}} 的结果、复用证据和待验证项，保留已有文件及选择。",
   "hl.planResumeDraft": "请用 hyperlink 的 plan 操作读取计划 {{id}}，复核依赖和原任务状态。对已提交项先按原任务 ID 续查，经授权后仅推进就绪步骤。请勿自动写入编辑器或切换轨道版本。",
+  "hl.window.dock": "聊天分屏",
+  "hl.window.max": "最大化",
+  "hl.window.min": "最小化",
+  "hl.window.restore": "还原",
+  "hl.window.width": "调整 HyperLink 分屏宽度",
   "hl.title": "HyperLink 作品",
   "hl.openReceipt": "在项目中查看",
   "hl.needSession": "先打开一个工作线程。",
@@ -3770,7 +3772,7 @@
   "hl.unfinished.running.other": "还有 {{count}} 件在做",
   "hl.unfinished.waiting.one": "{{count}} 件做完了，还没核对",
   "hl.unfinished.waiting.other": "{{count}} 件做完了，还没核对",
-  "hl.unfinished.help": "做好并核对过文件后，会出现在这里。每件做到哪一步，看「记录」。",
+  "hl.unfinished.help": "完成并核对文件后显示在此，进度见「记录」",
   "hl.unfinished.open": "看记录",
   "hl.unfinished.unasked.one": "{{count}} 件还没核对：这条线程不能问它",
   "hl.unfinished.unasked.other": "{{count}} 件还没核对：这条线程不能问它",
@@ -4210,7 +4212,7 @@
   "hl.making.seen": "知道了，收起来：{{name}}",
   "hl.making.againDraft": "请把没做成的「{{name}}」再做一次。{{said}}（上次的作业：{{job}}）",
   "hl.making.againSaid": "我当时说的是：{{said}}",
-  "hl.making.whyDraft": "「{{name}}」没有做成（作业 {{job}}）。请查清是为什么，告诉我怎么办，先不要重做。",
+  "hl.making.whyDraft": "「{{name}}」未完成，作业 {{job}}。查明原因并告诉我怎么处理，先不要重做。",
   "hl.making.running.one": "{{count}} 件在做",
   "hl.making.running.other": "{{count}} 件在做",
   "hl.making.finished.one": "{{count}} 件已完成",
@@ -4322,7 +4324,100 @@
   "hl.drag.onlyLook": "这里的作品只能看，不能拖。换一条在这个文件夹里、能用动作引擎的线程再拖。",
   "hl.drag.unavailable": "拖动的画面没有打开，请再点一次。",
   "hl.drag.opening": "动作引擎正在准备，第一次要几秒到十几秒…",
-  "hl.drag.hint": "按住圆点拖：两只手、两只脚、胯。加 Shift 拉近或推远。空白处照常转动画面。",
+  "hl.drag.scopeLabel": "影响范围",
+  "hl.drag.tracks": "编辑轨道",
+  "hl.drag.diagnostics": "动作检查",
+  "hl.drag.editor": "动作编辑器",
+  "hl.drag.mode.g": "G 移动",
+  "hl.drag.mode.r": "R 旋转",
+  "hl.drag.copy": "复制给 AI",
+  "hl.drag.copyHint": "复制当前姿势的编辑说明和参数，不会自动发送。",
+  "hl.drag.shortcuts": "快捷键",
+  "hl.drag.keys": "G 移动，R 旋转，X / Y / Z 限轴，Shift 微调。左键或 Enter 确认，右键或 Esc 取消。Alt + 左 / 中 / 右键旋转、平移、缩放视角。小键盘 1 / 3 / 7 切正、侧、顶视图，小数点聚焦。5 分屏，Ctrl+Z 撤销，Ctrl+Shift+Z 重做。时间轴上 Shift + 左右键切换编辑点，Ctrl + 滚轮缩放。Shift+D 选择目标帧，Shift+Enter 复制，Delete 删除。焦点在曲线上时，Ctrl+空格放大或还原曲线。",
+  "hl.drag.apply": "应用",
+  "hl.drag.cm": "厘米",
+  "hl.drag.timeline.frame": "当前帧，输入帧号定位",
+  "hl.drag.timeline.title": "编辑时间轴",
+  "hl.drag.timeline.previous": "上一个编辑点",
+  "hl.drag.timeline.next": "下一个编辑点",
+  "hl.drag.timeline.count": "{{n}} 个编辑点",
+  "hl.drag.timeline.zoomIn": "放大时间轴",
+  "hl.drag.timeline.zoomOut": "缩小时间轴",
+  "hl.drag.timeline.fit": "选中范围",
+  "hl.drag.timeline.all": "全片",
+  "hl.drag.timeline.scrub": "拖动刻度定位，Ctrl + 滚轮围绕指针缩放。Shift + 左右键切换编辑点。",
+  "hl.drag.timeline.edit": "点击选中，横拖改帧",
+  "hl.drag.timeline.cycle": "点击切换同帧部位，横拖移动选中的编辑点",
+  "hl.drag.timeline.target": "移至第 {{frame}} 帧",
+  "hl.drag.curve.title": "编辑曲线",
+  "hl.drag.curve.empty": "先拖动人物，或选中一笔修改。",
+  "hl.drag.curve.channel": "位移轴或角度",
+  "hl.drag.curve.amount": "调整幅值",
+  "hl.drag.curve.fade": "渐变帧数",
+  "hl.drag.curve.seek": "查看这一帧的影响权重",
+  "hl.drag.curve.full": "看整段",
+  "hl.drag.curve.focus": "看局部",
+  "hl.drag.curve.expand": "放大曲线",
+  "hl.drag.curve.restore": "还原布局",
+  "hl.drag.curve.weight": "权重 {{n}}%",
+  "hl.drag.curve.hint": "上下拖菱形调幅度，左右拖短线调渐变。点曲线看单帧。",
+  "hl.drag.curve.mode": "曲线插值方式",
+  "hl.drag.curve.auto": "自动平滑",
+  "hl.drag.curve.free": "自由贝塞尔",
+  "hl.drag.curve.return": "回到{{part}}的第 {{frame}} 帧编辑点",
+  "hl.drag.curve.reset": "重置手柄",
+  "hl.drag.curve.handle": "选择控制点",
+  "hl.drag.curve.phase": "时间",
+  "hl.drag.curve.influence": "权重",
+  "hl.drag.curve.in1": "入段 1",
+  "hl.drag.curve.in2": "入段 2",
+  "hl.drag.curve.out1": "出段 1",
+  "hl.drag.curve.out2": "出段 2",
+  "hl.drag.curve.tangent": "拖动或用方向键调整本笔的时间和权重，按住 Shift 微调，Esc 取消拖动。",
+  "hl.drag.curve.legacy": "当前引擎或片段长度只支持自动平滑。",
+  "hl.drag.curve.flat": "整段保持相同权重。上下拖菱形调幅度。",
+  "hl.drag.key.to": "目标帧",
+  "hl.drag.key.destination": "编辑点的目标帧",
+  "hl.drag.key.move": "移动",
+  "hl.drag.key.duplicate": "复制",
+  "hl.drag.key.remove": "删除",
+  "hl.drag.key.moveHint": "将这笔修改移至目标帧，保留位移或角度。",
+  "hl.drag.key.duplicateHint": "复制到目标帧。Shift+D 选目标帧，Shift+Enter 复制。",
+  "hl.drag.key.removeHint": "删除这笔修改和随动的手脚修改。Ctrl+Z 可撤销。",
+  "hl.drag.key.invalid": "请在片段范围内选择整数帧。",
+  "hl.drag.key.occupied": "这一帧已有同一部位的修改，请换一帧。",
+  "hl.drag.key.missing": "请重新选择编辑点。",
+  "hl.drag.key.bounds": "换帧后目标超出允许范围，请先减小位移。",
+  "hl.drag.hint": "拖圆点改姿势，滚轮调远近，X / Y / Z 限定方向。",
+  "hl.drag.part": "部位",
+  "hl.drag.part.body": "全身",
+  "hl.drag.part.head": "头",
+  "hl.drag.part.chest": "胸",
+  "hl.drag.pin": "固定手脚",
+  "hl.drag.auto": "松手试播",
+  "hl.drag.preview": "试播",
+  "hl.drag.split": "分屏",
+  "hl.drag.redo": "重做",
+  "hl.drag.scope.local": "只这一段",
+  "hl.drag.scope.onward": "从这里往后",
+  "hl.drag.scope.whole": "整段",
+  "hl.drag.scope.until": "到这里为止",
+  "hl.drag.angle.yawDegrees": "转头",
+  "hl.drag.angle.pitchDegrees": "俯仰",
+  "hl.drag.angle.leanDegrees": "前倾",
+  "hl.drag.angle.sideDegrees": "侧倾",
+  "hl.drag.angle.twistDegrees": "扭转",
+  "hl.drag.angle.raiseDegrees": "抬肩",
+  "hl.drag.angle.forwardDegrees": "向前",
+  "hl.drag.angle.swivelDegrees": "弯曲方向",
+  "hl.drag.front": "正面",
+  "hl.drag.side": "侧面",
+  "hl.drag.part.left-elbow": "左肘",
+  "hl.drag.part.right-elbow": "右肘",
+  "hl.drag.part.left-shoulder": "左肩",
+  "hl.drag.part.right-shoulder": "右肩",
+  "hl.drag.part.left-knee": "左膝",
+  "hl.drag.part.right-knee": "右膝",
   "hl.drag.handle": "拖{{part}}，也可以用方向键",
   "hl.drag.part.left-hand": "左手",
   "hl.drag.part.right-hand": "右手",
@@ -5462,7 +5557,6 @@
   "chat.noDescription": "无描述",
   "settings.update": "更新中心",
   "settings.mcp.title": "MCP 连接器运维",
-  "settings.mcp.hint": "查看全部连接器（内置桌面 / 用户导入 / drop-in 目录）的连接状态与失败原因，可重测、启停或移除，无需手改 JSON 配置。",
   "settings.mcp.refreshAll": "🔄 全部重测",
   "settings.mcp.import": "📁 从文件夹导入 MCP",
   "settings.mcp.loading": "正在加载连接器清单…",
@@ -5476,7 +5570,7 @@
   "settings.mcp.source.bundled": "随工作台提供",
   "settings.mcp.source.toolbox": "扩展组件（ruyi-toolbox）",
   "settings.toolbox.title": "扩展组件（ruyi-toolbox）",
-  "settings.toolbox.hint": "随工作台一起安装的组件，和装在这台电脑上的 ruyi-toolbox 组件，都会自动接入：本地服务自动启动并配置好，MCP 工具自动加入上面的连接器列表。下面能看到接了什么，也能停用。卸载组件请按它自己的说明操作。",
+  "settings.toolbox.hint": "本机组件自动启动并接入连接器，此处仅可停用、不可卸载",
   "settings.toolbox.autoDiscover": "自动发现并接入扩展组件",
   "settings.toolbox.enable": "启用 {{name}}",
   "settings.toolbox.kind.asr": "本地语音识别",
@@ -5490,11 +5584,11 @@
   "settings.toolbox.state.disabled": "已停用",
   "settings.toolbox.state.withheld": "暂不提供",
   "settings.toolbox.state.registered": "已加入连接器列表",
-  "settings.toolbox.withheld.privacy": "隐私保护开着时不提供，因为它会把台词原文不加密地存在这台电脑上。关掉隐私保护后自动恢复。以前生成的配音文件还在，也没有加密。",
+  "settings.toolbox.withheld.privacy": "隐私保护开启时不可用，因它会在本机明文保存台词。关闭隐私保护后自动恢复。此前生成的配音文件仍在本机，且未加密。",
   "settings.toolbox.folder": "它存的文件在：{{path}}",
   "settings.toolbox.openFolder": "打开文件夹",
-  "settings.toolbox.withheld.declaration": "现在不能提供：组件自己的说明没有通过检查，如意分不清配音属于哪个项目。重新安装如意通常能修好。",
-  "settings.toolbox.withheld.place": "数据目录是磁盘根目录时不提供，因为旁边没有地方单独存放配音文件。把数据目录换成一个文件夹后自动恢复。",
+  "settings.toolbox.withheld.declaration": "组件自带的说明没通过检查，分不清配音属于哪个项目。重新安装如意通常能修好。",
+  "settings.toolbox.withheld.place": "数据目录是磁盘根目录时不可用，改为文件夹后自动恢复",
   "settings.toolbox.discovered": "发现并接入了扩展组件：{{name}}",
   "settings.mcp.status.enabled": "已启用",
   "settings.mcp.status.disabled": "已停用",
@@ -5518,9 +5612,9 @@
   "settings.mcp.action.enable": "启用",
   "settings.mcp.action.disable": "停用",
   "settings.mcp.action.remove": "移除",
-  "settings.mcp.retestDisabledHint": "已停用的连接器需先启用才能重测",
+  "settings.mcp.retestDisabledHint": "先启用再重测",
   "settings.mcp.turns.label": "一次只给一个代理用",
-  "settings.mcp.turns.hint": "几个代理同时干活时，如果这个连接器操作的程序只开着一份，就让它们轮流用。",
+  "settings.mcp.turns.hint": "多代理并发时串行调用此连接器，适合单实例程序",
   "settings.mcp.turns.autoYes": "自动（是）",
   "settings.mcp.turns.autoNo": "自动（否）",
   "settings.mcp.turns.yes": "是",
@@ -5528,8 +5622,8 @@
   "settings.mcp.turns.saved": "已保存：{{p1}}",
   "settings.mcp.retestOk": "「{{p1}}」连接正常，{{p2}} 个工具可用",
   "settings.mcp.enabledOk": "连接器「{{p1}}」已启用",
-  "settings.mcp.claudeKeeps": "Claude Code 自己的设置里还有一个同名的「{{p1}}」。不能确定那一条是如意写的，所以没有动它，Claude 线程照样会用到。",
-  "settings.mcp.claudeKeepsValues": "Claude Code 自己的设置里，同名的「{{p1}}」还是原来的内容。不能确定那一条是如意写的，所以没有动它，Claude 线程可能仍用原来的命令和密钥。",
+  "settings.mcp.claudeKeeps": "Claude Code 自身设置里仍有同名「{{p1}}」。无法确认是否由如意写入，因此未改动，Claude 线程仍会继续使用。",
+  "settings.mcp.claudeKeepsValues": "Claude Code 自身设置里的同名「{{p1}}」仍是旧配置。无法确认是否由如意写入，因此未改动，Claude 线程可能仍使用旧命令与密钥。",
   "settings.mcp.disabledOk": "连接器「{{p1}}」已停用",
   "settings.mcp.removedOk": "连接器「{{p1}}」已移除",
   "settings.mcp.removeConfirm": "确定移除连接器「{{p1}}」？将从配置中删除，重启后不会恢复。",
@@ -5552,7 +5646,7 @@
   "settings.update.backupsCount.other": "{{p1}} 个备份",
   "settings.update.selectZip": "选择增量更新包(zip)",
   "settings.update.browse": "选择 zip",
-  "settings.update.selectZip.hint": "先预检(路径/完整性/版本兼容/幂等)再决定是否应用。CLI 救援:Manage-Overlay.cmd apply。",
+  "settings.update.selectZip.hint": "先预检兼容性与完整性再应用，命令行救援用 Manage-Overlay.cmd apply",
   "settings.update.precheck": "预检",
   "settings.update.prechecking": "预检中…",
   "settings.update.precheckOk": "预检通过(v{{p1}})",
@@ -5765,7 +5859,7 @@
   ,"stewardShell.chat.whyLabelCount": "{{label}}（{{n}}）"
   ,"stewardShell.chat.whyEmpty": "这一条没有更多依据。"
   ,"stewardShell.chat.whyHeading": "依据"
-  ,"stewardShell.chat.whyDone": "已办"
+  ,"stewardShell.chat.whyDone": "操作回执"
   ,"stewardShell.chat.queued": "排队中"
   ,"stewardShell.chat.queueFull": "先等一等，前面还有几句没发出去。"
   ,"stewardShell.chat.actionLine": "已办：{{tool}} —— {{state}}"
@@ -5806,6 +5900,11 @@
   ,"stewardShell.chat.engineNotListed": "管家设的服务商「{{provider}}」已经不在服务商列表里了，所以它现在一句话也跑不了。换一家，或者去设置里把它加回来。"
   ,"stewardShell.chat.engineUnsupported": "管家要有一个 AI 服务才能回话，你的对话主模型不是。给管家单独选一家服务商，就能聊了。"
   ,"stewardShell.chat.useProvider": "改用「{{provider}}」"
+  ,"stewardShell.chat.useBackup": "用 {{provider}} · {{model}}"
+  ,"stewardShell.chat.backupOffer": "管家当前的主模型不可用。你可以把第一个可用的备选设为管家主模型。全局设置保持不变。"
+  ,"stewardShell.chat.noValidBackup": "管家的主模型和备选都不可用。请到设置里检查服务商和模型。"
+  ,"stewardShell.chat.offerChanged": "候选模型已变化，请回到管家首页重新选择。"
+  ,"stewardShell.chat.offerSaveFailed": "管家模型未保存。请重试，或到设置里检查服务商和模型。"
   ,"stewardShell.chat.providerSwitched": "已改用「{{provider}}」"
   ,"stewardShell.chat.listSeparator": "、"
   ,"stewardShell.chat.openSettings": "去设置"
@@ -6042,17 +6141,17 @@
   ,"stewardShell.permission.bypassConfirm1": "它会直接改文件、跑命令、对外发送，一步都不问你；它的提问由如意替你答复。"
   ,"stewardShell.permission.bypassConfirm2": "付款、关机、改系统设置和发邮件也不等你确认。"
   ,"stewardShell.permission.bypassConfirm3": "活动记录只列出部分操作。部分文件改动可撤销，已发出的内容和桌面操作撤不回。"
-  ,"stewardShell.permission.bypassConfirm4": "停机键一直在，随时能按；定时任务永远不会用这一档。"
+  ,"stewardShell.permission.bypassConfirm4": "随时可按停机键。定时任务要单独确认才能用这一档。"
   ,"stewardShell.permission.bypassConfirmOk": "我了解，用全自动"
   ,"stewardShell.compose.targetMissionNew": "→ 如意 · 在任务下新开"
   ,"settings.steward.tab": "管家"
   ,"settings.steward.group.power": "管家总开关"
-  ,"settings.steward.group.powerHint": "打开之后，管家会在后台盯着你的线程；关掉即刻停下，不留任何后台活动。"
+  ,"settings.steward.group.powerHint": "开启后管家在后台照看线程。关闭后管家立即停下，不留后台活动。"
   ,"settings.steward.enabled": "打开管家"
   ,"settings.steward.openShell": "切到管家界面"
   ,"settings.steward.stop": "一键停机"
   ,"settings.steward.wake": "唤醒管家"
-  ,"settings.steward.stopHint": "停机只停管家自己的轮询与在途回合；已经在跑的线程照旧，由它们自己的权限管。"
+  ,"settings.steward.stopHint": "只停管家自身的轮询与在途回合。已在运行的线程不会停，继续按各自权限执行。"
   ,"settings.steward.stateOff": "管家没打开。"
   ,"settings.steward.offNotice": "管家还没打开,所以进不了管家视角。到设置里打开「管家总开关」。"
   ,"settings.steward.offNoticeGo": "去设置"
@@ -6063,71 +6162,99 @@
   ,"settings.steward.failed": "没做成：{{error}}"
   ,"settings.steward.shieldTitle": "新线程默认权限：{{mode}}"
   ,"settings.steward.group.permission": "新线程默认权限"
-  ,"settings.steward.group.permissionHint": "新开的线程用这一档；每条线程随时可以单独改。管家替你答复的范围也由这一档决定。"
+  ,"settings.steward.group.permissionHint": "新线程默认使用此权限档，每条线程可随时单独改。管家代你答复的范围也由此档决定。"
   ,"settings.steward.defaultPermission": "默认权限"
   ,"settings.steward.permissionSaved": "保存的值：{{value}}"
   ,"settings.steward.permissionUnknown": "这一档不在四档里，只作显示，不影响已保存的值。"
   ,"settings.steward.group.auto": "管家可以自己做的事"
-  ,"settings.steward.group.autoHint": "这份清单只对「改文件不问」以上的线程生效；「每步都问」的线程一律只提议。"
+  ,"settings.steward.group.autoHint": "仅对「改文件不问」及更高权限的线程生效，「每步都问」的线程一律只提议、不自动执行。"
   ,"settings.steward.auto.retry": "失败自动重试一次"
-  ,"settings.steward.auto.retryHint": "线程因为临时故障停了，管家替你重试一次；再失败就来问你。"
+  ,"settings.steward.auto.retryHint": "线程因临时故障中断时自动重试一次，再失败则询问你"
   ,"settings.steward.auto.resume": "重启后自动续跑"
   ,"settings.steward.auto.resumeFollow": "跟随线程的自动续跑设置"
   ,"settings.steward.auto.resumeOn": "开：重启后能续的都续上"
   ,"settings.steward.auto.resumeOff": "关：重启后都等你按"
-  ,"settings.steward.auto.resumeHint": "如意被关掉又打开时，管家要不要把中断的线程接着跑下去。"
+  ,"settings.steward.auto.resumeHint": "重启如意后自动续跑中断的线程"
   ,"settings.steward.auto.relay": "任务内自动交接"
-  ,"settings.steward.auto.relayHint": "同一个任务里，上一条线程的结论自动交给下一条；关掉就只提议。"
+  ,"settings.steward.auto.relayHint": "同任务内自动把上条线程的结论传给下条，关闭则仅提议"
   ,"settings.steward.auto.newThread": "需要时自己新开线程"
-  ,"settings.steward.auto.newThreadHint": "定时任务到点、或接力需要一条新线程时，管家自己开一条，不再等你按。"
+  ,"settings.steward.auto.newThreadHint": "定时任务到点或任务接力时自动新建线程，无需确认"
   ,"settings.steward.auto.answer": "你不在时，管家可以替你回答线程的提问"
-  ,"settings.steward.auto.answerHint": "答案在管家记忆或你的委托书里有原话的，照着答。没有现成答案、问的只是怎么做的，管家自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码这类问题一律转给你。每一次都记进行动流水。"
+  ,"settings.steward.auto.answerHint": "记忆或委托书中有原话时照原话答。仅问具体做法且无现成答案时，管家自行拍板并注明由它决定。涉及花钱、删除、外发、账号密码的问题一律转交你。每次代答均记入行动流水。"
   ,"settings.steward.auto.exemptDelegation": "允许管家按规则代批部分请求"
-  ,"settings.steward.auto.exemptDelegationHint": "仅限无人查看、未关闭跟进的「智能自动」线程，每小时共 20 次。Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
-  ,"settings.steward.auto.exemptDelegationHint.plain": "仅限无人查看、未关闭跟进的「智能自动」线程，每小时共 20 次。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
+  ,"settings.steward.schedule.fullAutoAct": "这条定时任务每次运行都可直接修改文件、执行命令或对外发送数据，可能影响工作区以外的内容。请核对任务、时间和目标。"
+  ,"settings.steward.auto.exemptDelegationHint": "适用于无人查看且允许跟进的智能自动和全自动线程。可核对更长的命令，每小时最多代批 60 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。"
+  ,"settings.steward.auto.exemptDelegationHint.plain": "适用于无人查看且允许跟进的智能自动和全自动线程。可核对更长的命令，每小时最多代批 60 次。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。"
   ,"settings.steward.group.rhythm": "节奏与上下文"
-  ,"settings.steward.group.rhythmHint": "管家多久看一次、记多长的对话。它用哪个模型在「模型分配」里选，花费与回合上限在「用量与限额」里。"
+  ,"settings.steward.group.rhythmHint": "管家模型在「模型分配」选，花费与回合上限见「用量与限额」"
   ,"settings.steward.providerId": "管家用的服务商"
   ,"settings.steward.providerFollow": "跟随对话主模型"
   ,"settings.steward.providerSaved": "保存的值：{{value}}"
   ,"settings.steward.model": "管家用的模型"
+  ,"settings.steward.fallback.title": "管家备用模型"
+  ,"settings.steward.fallback.primary": "首选 {{name}}"
+  ,"settings.steward.fallback.noPrimary": "请先为管家选择对话服务商。"
+  ,"settings.steward.fallback.count": "已选 {{count}} / 8"
+  ,"settings.steward.fallback.default": "默认 · {{model}}"
+  ,"settings.steward.fallback.follows": "跟随默认"
+  ,"settings.steward.fallback.missing": "服务商已移除"
+  ,"settings.steward.fallback.disabled": "服务商已停用"
+  ,"settings.steward.fallback.unsupported": "服务商未配置对话接口"
+  ,"settings.steward.fallback.noModel": "请指定模型或设置服务商默认模型"
+  ,"settings.steward.fallback.samePrimary": "与首选模型相同，请换一个模型"
+  ,"settings.steward.fallback.skip": "跳过 · {{reason}}"
+  ,"settings.steward.fallback.keys": "聚焦一行中的按钮，按 Alt + ↑ / ↓ 调整顺序。"
+  ,"settings.steward.fallback.hint": "每轮先试主模型。连接失败、限流或服务暂不可用时，按顺序把本轮对话上下文发给备选服务商。最多 8 组。带附件、已开始回答或已调用工具时不切换。"
+  ,"settings.steward.fallback.provider": "备用服务商"
+  ,"settings.steward.fallback.model": "备用模型"
+  ,"settings.steward.fallback.choose": "选择备用服务商"
+  ,"settings.steward.fallback.add": "添加备选"
+  ,"settings.steward.fallback.empty": "未添加备选"
+  ,"settings.steward.fallback.unavailable": "先在服务商设置里启用对话端点。"
+  ,"settings.steward.fallback.duplicate": "已经添加这一组。"
+  ,"settings.steward.fallback.limit": "已添加 8 组。移除一组后可继续添加。"
+  ,"settings.steward.fallback.up": "上移"
+  ,"settings.steward.fallback.down": "下移"
   ,"settings.steward.pollSeconds": "多久看一次收件箱（秒）"
   ,"settings.steward.visitIdle": "你多久没来，算离开过（分钟）"
   ,"settings.steward.maxTurnsPerHour": "管家每小时最多跑几个回合"
   ,"settings.steward.maxCostPerDay": "管家每天最多花"
   ,"settings.steward.workspaceParallel": "允许同一工作区的服务商线程并行"
-  ,"settings.steward.workspaceParallelHint": "独立文件可并行处理，同文件写入和脚本执行仍会排队。服务商班组可并行，CLI 仍独占工作区。关闭后新回合按工作区排队。"
+  ,"settings.steward.workspaceParallelHint": "不同文件可并行，同文件写入与脚本仍排队，CLI 仍独占"
   ,"settings.steward.maxParallelThreads": "同时最多跑几条线程"
   ,"settings.steward.globalMaxTurnsPerHour": "全部线程每小时最多几个回合"
   ,"settings.steward.globalMaxCostPerDay": "全部线程每天最多花"
   ,"settings.steward.threadBrief": "自动给每条线程起名字"
-  ,"settings.steward.threadBriefHint": "每开一条新线程，用管家的端点花一次小额调用生成一个短名字和一句概括，代替把你的整段原话当标题。工作台视角的线程列表和搜索结果也用它。原话不会被改写（悬停仍看得到全文）。"
+  ,"settings.steward.threadBriefHint": "每个新线程会付费调用一次管家模型，为工作台视角的线程列表和搜索生成短标题与摘要。关闭管家也会调用。原话不变，悬停可看全文。"
   ,"settings.steward.retention": "和管家的对话保留多久"
   ,"settings.steward.retention.visit": "只保留本次打开期间"
   ,"settings.steward.retention.24h": "24 小时"
   ,"settings.steward.retention.forever": "一直保留（默认）"
   ,"settings.steward.group.persona": "管家人设"
-  ,"settings.steward.group.personaHint": "给管家起个名字、定个口吻。只改它怎么说话，不改任何权限与纪律。"
+  ,"settings.steward.group.personaHint": "只改说话口吻，不改变任何权限与纪律"
   ,"settings.steward.personaName": "管家的名字（空 = 如意）"
   ,"settings.steward.personaStyle": "口吻偏好（空 = 默认）"
   ,"settings.steward.personaStylePh": "如：更活泼、偶尔用 emoji"
   ,"settings.steward.contextBudget": "管家上下文预算（token）"
   ,"settings.steward.budgetRatio": "用到几成触发压缩"
-  ,"settings.steward.contextBudgetHint": "管家每回合都要重读一遍对话；预算越大、成数越高，压缩越少触发、记得越久，但每回合更贵。触发线 ＝ min(预算, 模型窗口) × 成数。"
+  ,"settings.steward.contextBudgetHint": "越大记得越久，每回合也越贵。压缩触发线 = min(预算, 模型窗口) × 成数"
   ,"settings.steward.group.threadModels": "新开线程用什么模型"
   ,"settings.steward.threadModels.strongProvider": "复杂任务 · 强模型服务商"
   ,"settings.steward.threadModels.strongModel": "复杂任务 · 强模型"
   ,"settings.steward.threadModels.fastProvider": "简单任务 · 快速模型服务商"
   ,"settings.steward.threadModels.fastModel": "简单任务 · 快速模型"
-  ,"settings.steward.threadModels.hint": "管家新开线程时自己按任务复杂度选档：多步推理、写代码、长文用强模型；查一下、改一行、简单问答用快速模型。速查线程一律走快速模型。不单独选就跟随对话主模型。"
+  ,"settings.steward.threadModels.hint": "管家按任务复杂度选档，速查固定用快档。自动档优先沿用新线程的对话模型，不可用时再按管家设置选择。"
+  ,"settings.steward.threadModels.auto": "自动选择对话服务"
+  ,"settings.steward.fallback.speechModel": "{{model}} 用于语音识别，请选对话模型"
+  ,"settings.steward.fallback.embeddingModel": "{{model}} 用于向量化，请选对话模型"
   ,"settings.steward.group.index": "任务索引"
-  ,"settings.steward.group.indexHint": "左栏里能看见哪些线程。一条既不在途、今天也没动静、管家也不盯的旧线程，只有排在最近这么多条里才出现在左栏。"
+  ,"settings.steward.group.indexHint": "运行中、今日活跃与跟进线程常驻，旧线程只显最近若干条"
   ,"settings.steward.threadIndexRecent": "左栏最近保留多少条线程"
-  ,"settings.steward.threadIndexRecentHint": "10 到 200 之间。调小左栏更干净，调大更全；窗口之外的线程仍然搜得到（用左栏的搜索框）。"
+  ,"settings.steward.threadIndexRecentHint": "范围 10–200，超出范围的旧线程仍可在左栏搜索"
   ,"settings.steward.quietSnoozeMinutes": "安静卡「稍后」推迟多久（分钟）"
-  ,"settings.steward.quietSnoozeMinutesHint": "1 到 1440 分钟。按下「稍后」会按这个间隔排一条真的提醒，到点它会自己回来找你。"
+  ,"settings.steward.quietSnoozeMinutesHint": "1–1440 分钟，点「稍后」后隔此时长再次提醒"
   ,"settings.steward.group.schedule": "定时任务"
-  ,"settings.steward.group.scheduleHint": "到点自己去办的事。可以在这里直接建，也可以直接对管家说。"
+  ,"settings.steward.group.scheduleHint": "可在此新建，也可直接让管家创建"
   ,"settings.steward.schedule.refresh": "刷新"
   ,"settings.steward.schedule.empty": "还没有定时任务。"
   ,"settings.steward.schedule.next": "下次 {{when}}"
@@ -6163,7 +6290,7 @@
   ,"settings.steward.schedule.pause": "暂停"
   ,"settings.steward.schedule.resume": "继续"
   ,"settings.steward.schedule.runNow": "立即运行"
-  ,"settings.steward.schedule.runNowConfirm": "现在就把「{{title}}」跑一遍？这不是预演：它会真的起一个回合，可能产生费用，也可能对外做事。"
+  ,"settings.steward.schedule.runNowConfirm": "立即运行「{{title}}」？这不是预演，会真实启动回合，可能产生费用并执行对外操作。"
   ,"settings.steward.schedule.delete": "删除"
   ,"settings.steward.schedule.deleteConfirm": "删掉定时任务「{{title}}」？它以后不会再自己跑了，已经跑过的记录也跟着没了。"
   ,"settings.steward.schedule.runs": "最近几次"
@@ -6180,6 +6307,12 @@
   "settings.steward.schedule.target.always": "每次都新开一条线程"
   ,"settings.steward.schedule.target.existing": "在一条已有线程里"
   ,"settings.steward.schedule.permission.global": "跟随全局设置"
+  ,"settings.steward.schedule.permission.saved": "任务权限 · {{mode}}"
+  ,"settings.steward.schedule.permission.limited": "全局权限设为「{{smart}}」或「{{full}}」后，才可选「{{full}}」。已有线程更严格的权限仍生效。"
+  ,"settings.steward.schedule.permission.wide": "确认后，任务每次运行都可直接改文件、跑命令或对外发送。已有线程更严格的权限仍生效。"
+  ,"settings.steward.schedule.permission.ceiling": "权限受全局和已有线程限制。跟随全局时不会自动获得「{{full}}」权限。"
+  ,"settings.steward.schedule.permission.chooseLower": "当前全局权限不允许这一档，请改选较低权限再保存。"
+  ,"settings.steward.schedule.permission.confirm": "将为定时任务「{{title}}」的每次运行授权，包括无人查看时。已有线程更严格的权限仍生效。"
   ,"settings.steward.schedule.tier.global": "跟随对话主模型"
   ,"settings.steward.schedule.tier.strong": "复杂任务 · 强模型"
   ,"settings.steward.schedule.tier.fast": "简单任务 · 快速模型"
@@ -6190,9 +6323,9 @@
   ,"settings.steward.schedule.form.date": "哪一天"
   ,"settings.steward.schedule.form.days": "星期几"
   ,"settings.steward.schedule.form.dayOfMonth": "每月几号"
-  ,"settings.steward.schedule.form.dayOfMonthHint": "填 31 表示「每月最后一天」：2 月自动是 28 或 29 号。"
+  ,"settings.steward.schedule.form.dayOfMonthHint": "填 31 表示「每月最后一天」，2 月自动取月底"
   ,"settings.steward.schedule.form.cron": "cron 表达式"
-  ,"settings.steward.schedule.form.cronHint": "五个字段：分 时 日 月 周。支持 * , - / 与数字，按本地时间算。"
+  ,"settings.steward.schedule.form.cronHint": "分 时 日 月 周，支持 * , - /，按本地时间"
   ,"settings.steward.schedule.form.payload": "到点做什么"
   ,"settings.steward.schedule.form.target": "在哪儿跑"
   ,"settings.steward.schedule.form.text": "说什么"
@@ -6200,17 +6333,17 @@
   ,"settings.steward.schedule.form.sessionId": "哪一条线程"
   ,"settings.steward.schedule.form.permission": "它能自己做到哪一步"
   ,"settings.steward.schedule.form.tier": "用哪一档模型"
-  ,"settings.steward.schedule.form.tierHint": "两档各用哪个端点，在「模型分配」里定；那一档没配就跟随全局。"
+  ,"settings.steward.schedule.form.tierHint": "各档模型在「模型分配」设置，未配则跟随全局默认"
   ,"settings.steward.schedule.form.submit": "建这一条"
   ,"settings.steward.schedule.form.cancel": "取消"
   ,"settings.steward.schedule.form.failed": "建不成：{{reason}}"
   ,"settings.steward.group.memory": "管家记得的关于你"
-  ,"settings.steward.group.memoryHint": "否决后仍保留原文，管家可能发给模型以免再记。删除才会从列表移除。"
+  ,"settings.steward.group.memoryHint": "否决后仍保留原文，且可能发给模型以防重复记录。删除才会从列表移除。"
   ,"settings.steward.memory.refresh": "刷新"
   ,"settings.steward.memory.export": "导出 JSON"
   ,"settings.steward.memory.clear": "清空全部"
   ,"settings.steward.memory.clearTitle": "清空这份记忆列表？"
-  ,"settings.steward.memory.clearHint": "约定仍生效。输入 clear 确认，清空后无法撤销。"
+  ,"settings.steward.memory.clearHint": "清空后无法撤销，但已有约定仍继续生效。输入 clear 确认。"
   ,"settings.steward.memory.clearCancel": "算了"
   ,"settings.steward.memory.clearOk": "清空"
   ,"settings.steward.memory.clearNeedsWord": "要逐字输入 clear 才会清空。"
@@ -6219,7 +6352,7 @@
   ,"settings.steward.memory.disabled": "先打开管家，才有这一份记录。"
   ,"settings.steward.memory.new": "新"
   ,"settings.steward.memory.expired": "已过期"
-  ,"settings.steward.memory.expiredHint": "已于 {{at}} 过期。"
+  ,"settings.steward.memory.expiredHint": "已于 {{at}} 过期"
   ,"settings.steward.memory.confidence": "把握 {{value}}"
   ,"settings.steward.memory.used": "用过 {{count}} 次"
   ,"settings.steward.memory.source": "来源"
@@ -6237,7 +6370,6 @@
   ,"settings.steward.memory.kind.focus": "当前关注"
   ,"settings.steward.memory.kind.policy": "决策倾向"
   ,"settings.steward.group.decisions": "行动流水"
-  ,"settings.steward.group.decisionsHint": "管家替你做过的每一件事：依据、目标线程、当时的线程权限、花了多少、能不能撤销。"
   ,"settings.steward.decisions.refresh": "刷新"
   ,"settings.steward.decisions.more": "加载更多"
   ,"settings.steward.decisions.filterThread": "按线程"
@@ -6259,7 +6391,7 @@
   ,"settings.steward.decisions.noUndo": "不可撤销"
   ,"settings.steward.decisions.noPermission": "跟随全局"
   ,"settings.steward.decisions.detail": "{{tool}} · 撤销锚点 {{kind}} · 入参 {{args}}"
-  ,"settings.steward.decisions.costStop": "今天花了 {{spent}}，你设的上限是 {{limit}}；停下时有 {{waiting}} 件在等"
+  ,"settings.steward.decisions.costStop": "今日花费 {{spent}}，达上限 {{limit}}，停下时 {{waiting}} 项等待"
   ,"settings.steward.decisions.costOver": "从 {{since}} 停到这时"
   ,"settings.steward.decisions.basisInbox": "第 {{seq}} 条收件箱事件"
   ,"settings.steward.decisions.basisAuto": "自理动作"
@@ -6343,7 +6475,7 @@
   ,"shell.settingLabel": "启动默认视角"
   ,"shell.settingSteward": "管家（默认）"
   ,"shell.settingClassic": "工作台"
-  ,"shell.settingHint": "切换只改变本机界面，不迁移或改写任务与线程数据；可随时切回。"
+  ,"shell.settingHint": "仅切换本机界面布局，不改动任务与线程数据，可随时切回"
   ,"notify.settingTitle": "需要你时提醒我"
   ,"notify.settingHint": "使用浏览器接入的本机系统通知；默认关闭，只提醒启用后新出现的待决。"
   ,"notify.settingToggle": "开启本机通知"
@@ -6369,9 +6501,9 @@
   ,"rail.group.doneToday": "今天收工"
   ,"rail.group.earlier": "更早"
   ,"rail.newTask": "另起一件"
-  ,"rail.newTaskHint": "让如意另起一件"
+  ,"rail.newTaskHint": "新建任务"
   ,"rail.newThread": "新线程"
-  ,"rail.newThreadHint": "开一条线程，自成一个任务"
+  ,"rail.newThreadHint": "新建独立线程"
   ,"rail.expand": "展开"
   ,"rail.collapse": "收起"
   ,"rail.liveTool": "{{tool}} · {{elapsed}}前有输出"
@@ -6390,7 +6522,7 @@
   ,"rail.pocket.memory": "记得的关于你"
   ,"rail.pocket.doctor": "体检 · 用量"
   ,"rail.pocket.new": "新"
-  ,"rail.pocket.newHint": "24 小时内有新写入"
+  ,"rail.pocket.newHint": "24 小时内有更新"
   ,"rail.word.wait": "等你"
   ,"rail.word.run": "在跑"
   ,"rail.word.queue": "在排队"
@@ -6416,9 +6548,8 @@
   ,"rail.open": "任务"
   ,"look.newTasks": "新任务："
   ,"look.board": "看板"
-  ,"look.themeHint": "跟随系统会随 Windows 的深浅色自动切换。"
   ,"look.canStop": "有活在跑的时候，屏幕上一直有「全部停下」。"
-  ,"look.canStopBypass": "有活在跑的时候，屏幕上一直有「全部停下」；定时任务永远不会用这一档。"
+  ,"look.canStopBypass": "有活在跑的时候，屏幕上一直有「全部停下」。定时任务要单独确认才能用这一档。"
   ,"look.escNever": "Esc 只收起窗口，不会停下它。要停，点「停止」。"
   ,"look.escHelp": "关闭最上面的一层；正在做的活不会停"
   ,"status.connected": "已连上本地服务"
@@ -6444,7 +6575,7 @@
   ,"quietCard.deferred": "如意留给你了，还等 {{minutes}} 分钟：{{ask}}"
   ,"quietCard.deferredNoDeadline": "如意留给你了：{{ask}}"
   ,"composer.voice.label": "语音输入"
-  ,"composer.voice.hint": "语音输入：点一下开始说，再点一下结束；Esc 取消。每停顿一下，刚说的那句就填进输入框，不会自动发送"
+  ,"composer.voice.hint": "点击开始或结束，Esc 取消，停顿出字，不会自动发送"
   ,"composer.voice.stop": "结束录音（Esc 取消）"
   ,"composer.voice.recording": "正在录音，再按一次结束，Esc 取消"
   ,"composer.voice.transcribing": "正在转成文字…"
@@ -6460,11 +6591,11 @@
   ,"composer.voice.error.componentWaiting": "语音识别组件在等更新，现在不能用。请在「设置 → 扩展组件」里看先更新哪一个。"
   ,"composer.voice.error.tooLarge": "这段录音太长，超过了转写上限，输入框没有改动"
   ,"composer.voice.error.upstream": "语音转文字的服务报错了，多半是模型名不对，或服务商暂时不可用；输入框没有改动"
-  ,"composer.voice.error.protocol": "这家服务商不认现在的语音接口类型。到「设置 → 模型与服务 → 语音识别」重新添加一次，换另一种接口类型；输入框没有改动"
-  ,"composer.voice.error.auth": "语音转文字的服务商不认这把密钥，或这个账号没开通语音模型。到「设置 → 模型与服务 → 模型服务商」检查这家的 API 密钥；输入框没有改动"
+  ,"composer.voice.error.protocol": "接口不兼容，去「设置 → 模型与服务 → 语音识别」重配"
+  ,"composer.voice.error.auth": "密钥被拒，或账号没开通语音模型。去「设置 → 模型与服务 → 模型服务商」检查"
   ,"composer.voice.error.failed": "转写没有成功，稍后再试；输入框没有改动"
   ,"composer.voice.error.empty": "没有听出文字，输入框没有改动"
-  ,"composer.voice.hintStream": "语音输入：点一下开始说，文字边说边出；每句说完自动校正错字；再点一下结束，Esc 取消。不会自动发送"
+  ,"composer.voice.hintStream": "点击启停，Esc 取消，实时出字并句尾改错，不会自动发送"
   ,"composer.voice.streaming": "正在听，说话就会出字；再按一次结束，Esc 取消"
   ,"composer.voice.error.streamFallback": "实时识别没起来，这次按停顿切段转写"
   ,"composer.voice.warming.label": "加载模型 {{time}}"
@@ -6474,8 +6605,8 @@
   ,"composer.voice.warming.ready": "语音识别已就绪，请说话"
   ,"composer.voice.warming.readyIdle": "语音识别已就绪，点一下麦克风开始说话"
   ,"composer.voice.warming.failed": "更准的本地识别模型没能加载好，这次先用实时识别，说完的字可能不会被校正"
-  ,"composer.voice.learned": "记住了：{{heard}} → {{term}}{{more}}（可在 设置 → 模型与服务 → 语音识别 → 语音词库 里管理）"
-  ,"composer.voice.learnedTerm": "记住了：{{term}}{{more}}（可在 设置 → 模型与服务 → 语音识别 → 语音词库 里管理）"
+  ,"composer.voice.learned": "已记入语音词库：{{heard}} → {{term}}{{more}}"
+  ,"composer.voice.learnedTerm": "已记入语音词库：{{term}}{{more}}"
   ,"composer.voice.learnedMore": "（另有 {{count}} 个）"
   ,"promptQueue.dock.title": "等你处理"
   ,"promptQueue.dock.label": "等你处理"
@@ -6626,11 +6757,9 @@
   ,"settings.nav.skills": "技能与模板"
   ,"settings.nav.migration": "迁移中心"
   ,"settings.nav.storage": "存储与数据"
-  ,"settings.voice.pageHint": "输入框麦克风用哪个语音识别、实时还是整段、句尾要不要改错。"
-  ,"settings.toolbox.pageHint": "本地语音识别、长录音转写、扫描件识字等可选组件，用「如意组件管理器」安装，在 github.com/wangzhe04/ruyi-toolbox/releases 下载。装好后重新打开如意，就会出现在这里；可以逐个停用。"
+  ,"settings.toolbox.pageHint": "用「如意组件管理器」安装，重新打开如意后出现在这里：github.com/wangzhe04/ruyi-toolbox/releases"
   ,"settings.toolbox.empty": "还没有发现可选组件。装好并重新打开如意以后，会出现在这里。"
-  ,"settings.skills.pageHint": "技能、存下来的一键任务和提示词模板都在这里管理。"
-  ,"settings.migration.pageHint": "从 Claude Code、Codex、Kimi Code 和老版本如意导入指令、MCP 与技能；每一步都可以撤销。"
+  ,"settings.migration.pageHint": "每一步导入均可撤销"
   ,"settings.storage.dataTitle": "数据与日志"
   ,"settings.storage.exportFormat": "导出格式"
   ,"settings.storage.exportSession": "导出当前线程"
@@ -6638,17 +6767,17 @@
   ,"settings.storage.viewLogs": "查看日志"
   ,"settings.catalog.appearance.title": "外观"
   ,"settings.catalog.instructions.title": "自定义指令"
-  ,"settings.catalog.instructions.hint": "写在这里的话会附在每条线程的系统提示词末尾（命令行引擎与服务商引擎都生效），最多 8000 字。"
+  ,"settings.catalog.instructions.hint": "附在每条线程系统提示词末尾，各引擎通用，限 8000 字"
   ,"settings.catalog.stewardRoot.title": "如意自己开的文件夹"
   ,"settings.catalog.toolGates.title": "能力总闸"
-  ,"settings.catalog.toolGates.hint": "关掉之后，对应的工具在所有线程里既不提供给模型、也不会执行；管家改不了这两项。"
+  ,"settings.catalog.toolGates.hint": "关闭后，对应工具在所有线程中既不暴露给模型也不执行，管家无权修改这两项。"
   ,"settings.catalog.allowRules.title": "「总是允许」规则"
-  ,"settings.catalog.allowRules.hint": "在权限弹窗里勾过「总是允许」的工具会记在这里，以后不再问你。只收读取与编辑类工具；执行命令、桌面操作永远不会被记住。"
+  ,"settings.catalog.allowRules.hint": "权限弹窗里勾过「总是允许」的工具记在此处，不再询问。仅限读取和编辑类工具，执行命令与桌面操作永不记住。"
   ,"settings.catalog.allowRules.empty": "还没有「总是允许」的工具。"
   ,"settings.catalog.allowRules.revoke": "撤销"
   ,"settings.catalog.allowRules.revokeLabel": "撤销 {{tool}} 的「总是允许」"
   ,"settings.catalog.tierMap.title": "外部工具的权限档"
-  ,"settings.catalog.tierMap.hint": "MCP 与桌面桥接来的工具默认按「执行」档问你。确认某个工具只读或只改文件时，可以把它调到更低的一档，少问几次。"
+  ,"settings.catalog.tierMap.hint": "MCP 与桌面桥接工具默认按「执行」档询问。确认某工具仅读取或仅改文件后，可调低档位减少询问。"
   ,"settings.catalog.tierMap.empty": "还没有调过任何外部工具的档位。"
   ,"settings.catalog.tierMap.namePlaceholder": "工具名（不带 mcp__ 前缀）"
   ,"settings.catalog.tierMap.add": "添加"
@@ -6660,28 +6789,27 @@
   ,"settings.catalog.keepComputerAwake": "有线程在跑时，不让电脑自动睡眠"
   ,"settings.catalog.keepComputerAwake.hint": "只挡 Windows 到时间自己睡。你点睡眠、合上盖子照样睡，用电池时也不挡，屏幕照常关。两次定时巡检之间，管家看着的线程还没做完，也算在跑。线程留在后台跑的命令不算，比如一直开着的网页服务。都停了就马上放开。"
   ,"settings.catalog.unattended.title": "无人值守"
-  ,"settings.catalog.unattended.hint": "你不在时，后台运行遇到权限请求或重启怎么办。"
   ,"settings.catalog.budgetGuard.title": "回合 token 预算"
-  ,"settings.catalog.budgetGuard.hint": "已用量加上下次输入的估算值超限时，不再请求模型。实际用量可能超限。"
+  ,"settings.catalog.budgetGuard.hint": "已用量加下次输入估算超限时不再发起请求，但实际总用量仍可能超限。"
   ,"settings.catalog.toolTime.title": "长命令时间预算"
-  ,"settings.catalog.toolTime.hint": "命令或等待超时会提醒你。停止等待不会停止后台命令。"
+  ,"settings.catalog.toolTime.hint": "命令或等待超时会提醒你，停止等待不会终止后台命令"
   ,"settings.catalog.context.title": "上下文与命令行"
   ,"settings.catalog.taskPool.title": "工作流任务池"
-  ,"settings.catalog.taskPool.hint": "多 Agent 工作流里，节点往共享任务池里加新任务时要不要先问你。"
+  ,"settings.catalog.taskPool.hint": "节点往共享任务池加任务时，是否先问你"
   ,"settings.catalog.memoryCap.title": "记忆容量"
-  ,"settings.catalog.memoryCap.hint": "每回合往提示词里放多少记忆。放得越多越「记得住」，每回合的 token 也越多。"
+  ,"settings.catalog.memoryCap.hint": "每回合注入提示词的记忆量"
   ,"settings.catalog.scheduler.title": "定时任务调度"
-  ,"settings.catalog.scheduler.hint": "关掉后所有定时任务一起停（任务本身不删，重新打开就接着按计划跑）。"
+  ,"settings.catalog.scheduler.hint": "关闭后暂停全部定时任务，不删配置，重开恢复"
   ,"settings.catalog.stewardPace.title": "管家的分寸"
   ,"settings.catalog.cliDirs.title": "额外可访问的目录"
-  ,"settings.catalog.cliDirs.hint": "命令行引擎（Claude Code 等）除工作文件夹外还可以读写的目录，每行一个绝对路径，最多 20 个。"
+  ,"settings.catalog.cliDirs.hint": "Claude Code 等命令行引擎在工作文件夹外可额外读写的文件夹，每行一个绝对路径，最多 20 个。"
   ,"settings.catalog.networkExtra.title": "更多联网选项"
   ,"settings.catalog.mcpExtra.title": "如意自带的工具与连接器"
   ,"settings.catalog.diagnostics.title": "运行与索引"
   ,"settings.catalog.experiments.title": "运行时实验"
-  ,"settings.catalog.experiments.hint": "上下文压缩、摘要与工具调用的优化开关。默认值是测过的推荐组合；只在排查问题或对比效果时再动。"
+  ,"settings.catalog.experiments.hint": "默认为已验证的推荐组合，仅在排查或对比效果时调整"
   ,"settings.catalog.observability.title": "本机观测计量"
-  ,"settings.catalog.observability.hint": "只在本机记账、不改变行为、不上传任何东西；用于体检与排查。"
+  ,"settings.catalog.observability.hint": "仅在本机记录，不改变运行行为，也不上传任何数据，供体检与排查使用。"
   ,"settings.catalog.unit.minutes": "分钟"
   ,"settings.catalog.unit.seconds": "秒"
   ,"settings.catalog.unit.percent": "%"
@@ -6698,7 +6826,6 @@
   ,"settings.catalog.stewardWorkspaceRoot.placeholder": "例如 D:\\Ruyi"
   ,"settings.catalog.capabilityProbeUrl.placeholder": "留空 = 探测服务商地址、百度和必应"
   ,"settings.catalog.theme": "界面主题"
-  ,"settings.catalog.theme.hint": "跟随系统会随 Windows 的深浅色自动切换；顶栏齿轮菜单里也能切。"
   ,"settings.catalog.newLook": "试用新界面"
   ,"settings.catalog.newLook.hint": "新的样子，新的左栏，对话一条不少。想换回来，在这里关掉就行。"
   ,"look.isNew": "换上新界面了。想换回来，在同一个地方关掉。"
@@ -6771,7 +6898,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "你配的搜索服务出错时，退回公网的内置免费搜索。注意：查询词会发到公网。"
   ,"settings.catalog.capabilityProbeUrl": "联网探测地址"
   ,"settings.catalog.outbound.title": "网络:代理与公司证书"
-  ,"settings.catalog.outbound.hint": "管整个如意发出的请求,不只是某一家服务。本机、内网地址、不带点的主机名,以及以 .local、.lan、.internal、.localdomain、.home.arpa 结尾的名字永远直连。"
+  ,"settings.catalog.outbound.hint": "作用于如意发出的全部请求，不限单一服务商。本机、内网地址、无点主机名，以及 .local、.lan、.internal、.localdomain、.home.arpa 结尾的地址始终直连。"
   ,"settings.catalog.outbound.needsNode": "当前运行的 Node 没有这项功能,需要 24.14 或更高版本。"
   ,"settings.catalog.trustSystemCertificates": "信任 Windows 里已装的证书"
   ,"settings.catalog.trustSystemCertificates.hint": "公司内网常用自己的证书。打开后立即生效;关掉要重启如意才生效。开着时,能往 Windows 里装证书的一方(公司、安全软件)可以看到往来内容,浏览器也是这样。"
@@ -6782,7 +6909,7 @@
   ,"settings.catalog.proxyMode.manual": "自己填"
   ,"settings.catalog.networkProxyUrl": "代理地址"
   ,"settings.catalog.networkProxyUrl.hint": "写成 主机:端口,或 http://用户名:密码@主机:端口。密码里的 @ 写成 %40。存好后密码只显示 ••••。凭据恢复包不带代理设置,换了电脑要重新填。"
-  ,"settings.catalog.networkProxyUrl.refused": "这个代理地址没有记下。请写成 主机:端口(前面可以带 http:// 和 用户名:密码@)。不支持 socks 和自动配置脚本。"
+  ,"settings.catalog.networkProxyUrl.refused": "没有保存。请写成 主机:端口，前面可以加 http:// 和 用户名:密码@。不支持 socks 和自动配置脚本。"
   ,"settings.catalog.networkProxyUrl.placeholder": "http://proxy.corp.example:8080"
   ,"settings.catalog.networkProxyBypass": "另外直连的地址"
   ,"settings.catalog.networkProxyBypass.hint": "用逗号隔开,例如 *.corp.example, git.example.com。"
@@ -6872,7 +6999,7 @@
   ,"settings.advanced.sectionTools": "工具与摘要"
   ,"settings.advanced.sectionVersion": "版本"
   ,"settings.update.sectionInstall": "安装更新包"
-  ,"settings.update.sha256Hint": "只使用官方下载页上的更新包，应用前请把上面的 SHA-256 与下载页上的值比对。"
+  ,"settings.update.sha256Hint": "只用官方下载页的更新包，应用前核对上方 SHA-256 与下载页一致。"
   ,"error.code.overlayToolMissing": "如意的程序文件夹里缺少更新工具（tools 文件夹中的 Manage-Overlay.ps1），不能预检、应用或回滚更新。请重新解压完整安装包，你的数据不受影响。"
   ,"error.code.overlayRestricted": "这台电脑限制了更新操作，请改用完整安装包。"
   ,"error.code.overlayLocked": "无法锁定程序文件夹。请稍后重试。"
@@ -6881,7 +7008,7 @@
   ,"settings.update.sectionHistory": "回滚与记录"
   ,"settings.agentCli.sectionEngine": "命令行引擎"
   ,"settings.agentCli.sectionLegacyThinking": "老模型思考选项（专家）"
-  ,"settings.agentCli.legacyThinkingHint": "新模型（Opus／Sonnet 4.6 起）用自适应思考，由「思考强度」控制；下面两项只影响不支持自适应思考的老模型或老版本 CLI，一般留空、不勾。"
+  ,"settings.agentCli.legacyThinkingHint": "Opus/Sonnet 4.6 起由「思考强度」控制，以下两项仅针对旧模型与旧 CLI"
   ,"net.disconnected": "与后台服务的连接断了（服务可能刚退出或正在重启），请稍候再试；一直这样就重启如意。"
   ,"provider.reasoningEffort.hint": "先开启思考。没有单独设置思考强度的对话用这一档。选「按模型默认」就不发送强度。"
   ,"provider.audioBaseUrl": "语音转写地址"
@@ -6912,13 +7039,13 @@
   ,"settings.skills.section.skills": "技能"
   ,"settings.skills.section.playbooks": "一键任务"
   ,"settings.skills.section.templates": "提示词模板"
-  ,"settings.skills.skills.hint": "技能是写好的做事方法，在线程里可以按需启用。打开「常驻」的技能会带进每一个新线程，最多 8 个。"
-  ,"settings.skills.playbooks.hint": "把一次做得不错的任务存成「一键任务」，下次在首页点一下就能再做。这里管理你自己存下来的。"
-  ,"settings.skills.templates.hint": "提示词模板是你存下来的常用开场白。在输入框写好一段话，用命令面板的「把当前输入存为模板」存起来；之后在命令面板里选「模板 → 名称」就能一键放进输入框。"
+  ,"settings.skills.skills.hint": "开启「常驻」的技能会自动带入每个新线程，最多 8 个"
+  ,"settings.skills.playbooks.hint": "管理已保存的「一键任务」，可从首页直接复用"
+  ,"settings.skills.templates.hint": "在命令面板用「把当前输入存为模板」保存，选「模板 → 名称」填入"
   ,"settings.skills.loading": "正在读取…"
   ,"settings.skills.skills.loadFailed": "技能列表读取失败：{{reason}}"
   ,"settings.skills.skills.residentCount": "已常驻 {{count}} / {{max}} 个"
-  ,"settings.skills.skills.empty": "还没有发现技能。你自己写的技能放进数据目录的 skills 文件夹（每个技能一个文件夹，里面放 SKILL.md）就会出现在这里。"
+  ,"settings.skills.skills.empty": "暂无技能，按 数据目录/skills/技能名/SKILL.md 放入文件夹即可识别"
   ,"settings.skills.skills.resident": "常驻"
   ,"settings.skills.skills.residentLabel": "让技能「{{name}}」常驻"
   ,"settings.skills.skills.residentFull": "已经有 {{max}} 个常驻技能了，先关掉一个再开这个"
@@ -6954,9 +7081,9 @@
   ,"settings.skills.templates.deleteBody": "确定删除模板「{{name}}」吗？不能恢复。"
   ,"settings.skills.templates.deleted": "已删除模板「{{name}}」"
   ,"settings.steward.auto.schedule": "定时任务到点时，先由管家安排在哪里做"
-  ,"settings.steward.auto.scheduleHint": "管家看过任务和上次的情况，再决定接着哪条线程做，还是新开一条。你自己指定了线程的任务照旧。管家关着或没答上来时，照常新开一条，不会漏跑。"
+  ,"settings.steward.auto.scheduleHint": "未绑线程时由管家决定续跑或新开，管家未响应则自动新开"
   ,"settings.steward.auto.continueUnfinished": "任务没做完时，自己让线程接着做"
-  ,"settings.steward.auto.continueUnfinishedHint": "线程这一回合收了，但计划还有没完成的步骤、或界面亮着「上次任务未完成」时，管家替你点一下「继续」。同一条线程最多连续续几次，计划没往前走就停；每一次都记进行动流水。"
+  ,"settings.steward.auto.continueUnfinishedHint": "计划没走完或显示「上次任务未完成」时自动继续。连续次数有上限，没有进展就停。"
   ,"settings.steward.tool.costStopped": "管家花到今天的上限，先停下了"
   ,"settings.steward.tool.costOver": "管家又接着做了"
   ,"settings.steward.tool.threadsCostStopped": "全部线程花到今天的上限，新的回合先排着"
@@ -6996,6 +7123,8 @@
   ,"provider.apiStyle.autoSwitched": "已按地址切到「{{name}}」协议（不对的话在上面改回）"
   ,"provider.baseUrlSuffixStripped": "已去掉地址末尾的端点路径（工作台会自己补上）"
   ,"provider.testSuccessNoList": "✓ 连接成功（用「{{model}}」发了一句试探；这个端点不提供模型清单，模型名请手动填写）"
+  ,"provider.testError.organizationBlocked": "服务商的组织暂时无法接收 Claude 的回复。请联系该组织的管理员，或选择其他可用模型。"
+  ,"provider.testError.clientOnly": "这项连接仅供 Claude Code 使用。请选择支持第三方调用的 Messages 接口，或使用已获授权的 Claude Code 客户端。"
   ,"provider.testError.unauthorized": "密钥无效或无权限：请检查 API Key 是否正确、是否还有额度（{{detail}}）"
   ,"provider.testError.notFound": "端点地址可能不对（{{detail}}）。"
   ,"provider.testError.modelRejected": "模型名可能不对：请确认「模型」里填的是这家服务商的模型名（{{detail}}）"
@@ -7439,15 +7568,15 @@
   ,"settings.steward.schedule.form.reloadTemplates": "重新载入做法"
   ,"settings.steward.schedule.form.runLate": "宽限内补做一次"
   ,"settings.steward.schedule.form.skip": "跳过这一次"
-  ,"settings.steward.schedule.form.snapshotHint": "保存后使用这份做法。修改只影响未来尚未生成的任务；已经等待、待批准或运行中的任务保留原内容。每次执行仍遵循当前权限。"
+  ,"settings.steward.schedule.form.snapshotHint": "修改仅影响尚未生成的后续执行，等待中、待批准或运行中的任务保留原内容。每次执行仍遵循当时的权限设置。"
   ,"settings.steward.schedule.form.templateChanged": "做法已更新或被删除。点击“重新载入做法”，重新选择并核对输入。"
   ,"settings.steward.schedule.form.timezone": "时区"
-  ,"settings.steward.schedule.form.timezoneHint": "按所选时区的当地时间执行。夏令时跳过的时间顺延，重复的时间只执行一次。"
+  ,"settings.steward.schedule.form.timezoneHint": "按所选时区执行，夏令时跳过的顺延、重叠的只跑一次"
   ,"settings.steward.schedule.form.zoneInvalid": "请选择有效的时区，例如 Asia/Shanghai 或 America/New_York。"
   ,"settings.steward.schedule.payload.playbook": "按保存的做法执行"
   ,"settings.steward.schedule.recovery.approval": "请在待办清单中核对权限。确认模板不会扩大后续执行权限。"
-  ,"settings.steward.schedule.recovery.desktopStopped": "你按过停止键，如意不能动鼠标和键盘，这次没有做完。请先打开线程看它做到了哪里，再点页面上方的「让它继续」，然后决定要不要再运行。"
-  ,"settings.steward.schedule.recovery.personTookOver": "你动了鼠标或键盘，如意先停手了，这次没有做完。请先打开线程看它做到了哪里，再点页面上方的「让它继续」，然后决定要不要再运行。"
+  ,"settings.steward.schedule.recovery.desktopStopped": "因按下停止键，键鼠控制已暂停，本次未完成。先打开线程查看进度，点页面上方「让它继续」，再决定是否重跑。"
+  ,"settings.steward.schedule.recovery.personTookOver": "因你操作了鼠标或键盘，如意已暂停控制，本次未完成。先打开线程查看进度，点页面上方「让它继续」，再决定是否重跑。"
   ,"settings.steward.schedule.recovery.emptyReply": "模型没有返回正文，这次没有做成。可以再运行一次试试。"
   ,"settings.steward.schedule.recovery.outputLimit": "回复达到了输出上限。请查看已有结果，再缩小任务范围或分步执行。"
   ,"settings.steward.schedule.recovery.contextExceeded": "输入超出了模型的上下文长度。请缩短任务说明或减少参考材料。"
@@ -7455,7 +7584,7 @@
   ,"settings.steward.schedule.recovery.toolLoop": "模型反复发出相同的工具调用，本次已被停止。请检查任务说明或前一步的结果，调整后再运行。"
   ,"settings.steward.schedule.recovery.toolCallLimit": "本次在完成前用完了工具调用轮数。请先看看做到了哪里，再缩小任务范围或分步执行。"
   ,"settings.steward.schedule.recovery.budgetGuard": "预计下次请求会超出本轮预算，任务已停。请调高预算或缩小任务范围。"
-  ,"settings.steward.schedule.recovery.mayHaveExecuted": "本次已执行过会产生影响的操作（如写文件、发送消息），但没有正常收尾，操作可能已经生效。请先打开线程核对结果，不要直接重跑，以免重复执行。"
+  ,"settings.steward.schedule.recovery.mayHaveExecuted": "本次异常中断前已执行过写文件或发消息等操作，可能已生效。先打开线程核对结果，勿直接重跑，以免重复执行。"
   ,"settings.steward.schedule.recovery.providerConfig": "请在设置中检查服务商地址、模型和密钥，再重新运行。"
   ,"settings.steward.schedule.recovery.failedRun": "本次运行未成功。核对并修正缺少的资料、权限或错误后，可立即运行一个新任务。"
   ,"settings.steward.schedule.recovery.targetBusy": "一直没轮到它：那条线程在忙，或别的线程占着位置。这次没有跑；还有下一次的，照计划跑。"
@@ -7466,7 +7595,7 @@
   ,"settings.steward.schedule.recovery.again": "这次没跑成，{{time}} 再试一次。"
   ,"settings.steward.schedule.recovery.dayFull": "这条任务今天跑的次数到了一天的上限，这次没有跑。明天零点起照常。"
   ,"settings.steward.schedule.recovery.dayFullAll": "所有定时任务今天一共跑了 200 次，到了一天的上限，这次没有跑。明天零点起照常。"
-  ,"settings.steward.schedule.recovery.notStarted": "登记了还没开始，如意就关掉了，什么都没做。到点该跑的，重新打开后已按这条任务的补跑设置处理；你点「立即运行」的，要再点一次。"
+  ,"settings.steward.schedule.recovery.notStarted": "如意在它开始前关闭了，什么都没做。定时任务按补跑设置处理，「立即运行」要再点一次。"
   ,"settings.steward.schedule.recovery.withdrawn": "开始之前你暂停或删除了它，或关掉了定时任务，所以这次没有跑。"
   ,"settings.steward.schedule.recovery.targetMissing": "目标线程已不存在。编辑任务选择另一条线程；本次不会改在别处运行。"
   ,"settings.steward.schedule.recovery.unknown": "结果未知，不会自动重跑。先打开线程核对，再决定是否立即运行一次新任务。"
@@ -7767,7 +7896,7 @@
   ,"settings.catalog.filesPastCommandsV1": "命令跑过 5 秒后不再挡别人"
   ,"settings.catalog.filesPastCommandsV1.hint": "一条命令跑过 5 秒后，同一个文件夹里的其他线程和代理不用等它结束：可以存它们点了名的文件，也可以开始跑自己的命令，测试也算。Git、安装、编译和整个文件夹的操作仍然一个接一个。两条命令一起跑时可能互相影响，比如测试读到改了一半的文件；这段时间变了的文件分不清是谁改的，会标出来，不能一键撤销。命令自己刚写过的文件，要先重新读一遍才能存、删或复制。两边写了同一个文件时，其中一边的内容可能找不回来，两边都会提醒。关掉后，都要等命令结束。"
   ,"settings.catalog.folderNewsV1": "告诉同一个文件夹里的线程刚改了哪些文件"
-  ,"settings.catalog.folderNewsV1.hint": "几条线程在同一个文件夹里干活时，一条改了文件，别的线程在下一次请求里会知道：只有做了什么和文件路径，没有内容，也不会因此被叫醒。Claude Code 的线程要到下一次发消息时才知道；它自己改的文件，要等它这一轮结束，而且分得清是它改的，别的线程才会知道。可能泄露密钥、密码的文件名不发。关掉后，只有你手动编成一组的线程互相知道。"
+  ,"settings.catalog.folderNewsV1.hint": "同文件夹内某线程改了文件后，其他线程会在下次请求时获知操作与路径，不含文件内容，也不主动唤醒。Claude Code 线程在下次发消息时获知，其自身改动需等本轮结束且能确认归属后才通知其他线程。可能泄露密钥或密码的文件名不发送。关闭后仅手动编组的线程互通。"
   ,"settings.catalog.agentSubWorkspacesV1": "助手各用各的文件夹"
   ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们都在项目文件夹里运行命令，后一条等前一条跑过 5 秒，Git、安装和编译一条接一条。"
   ,"error.code.agentRolesSameId": "没有保存：角色「{{one}}」和「{{other}}」存下来是同一个 ID（{{id}}），只能留一个。给其中一个换个 ID 再保存。"
@@ -7778,6 +7907,23 @@
   ,"error.code.agentFolderRedirected": "这份副本里的 .git 文件被改过，Git 会改从别的位置取数据和设置，所以什么也没有合进项目。副本里的文件都还在：可以用卡片上的「打开文件夹」自己取用，或者丢弃。"
   ,"error.code.agentFolderUnreachable": "现在连不上项目的 Git 数据，所以什么也没有合进项目。项目可能改了名、挪了位置，或者所在的盘没有连上。副本里的文件都还在；项目回到原处后再合一次。"
   ,"error.code.agentFolderOpenFailed": "打不开这个文件夹，它可能已经被移走或删除。"
+  ,"stewardShell.chat.usedBackup": "{{reason}}，本轮切换到备选 {{provider}}"
+  ,"stewardShell.chat.routeHidden": "名称已隐藏"
+  ,"stewardShell.chat.backupRateLimit": "请求限流"
+  ,"stewardShell.chat.backupTimeout": "请求超时"
+  ,"stewardShell.chat.backupUnavailable": "服务暂不可用"
+  ,"stewardShell.chat.dispatchAccepted": "本次请求已受理，进度见线程"
+  ,"stewardShell.chat.dispatchRecorded": "已收到回执，进度见线程"
+  ,"stewardShell.chat.dispatchFast": "快速档"
+  ,"stewardShell.chat.dispatchStrong": "强档"
+  ,"stewardShell.chat.triedBackup": "{{reason}}，已尝试备选 {{provider}}"
+  ,"stewardShell.chat.checkDispatch": "管家没能回复完。请先查看原线程的进度，避免重复派发。"
+  ,"stewardShell.chat.failedProviderNext": "请核对服务商设置，再重试或改用其他模型。"
+  ,"stewardShell.chat.offlineBackup": "连接失败"
+  ,"error.turn.clientOnly.title": "这个接口只接受 Claude Code 客户端"
+  ,"error.turn.clientOnly.next": "对话已保留。请选择支持第三方调用的 Anthropic Messages 接口，或切到已配置的 Claude Code 继续。"
+  ,"error.turn.organizationBlocked.title": "服务商的组织暂时无法接收 Claude 的回复"
+  ,"error.turn.organizationBlocked.next": "对话已保留。请联系该组织的管理员，或切换到你有权使用的模型继续。"
   ,"error.turn.key.title": "{{provider}} 不认这把密钥"
   ,"error.turn.key.next": "密钥可能填错或过期，也可能没有用这个模型的权限。换一把，再重试。"
   ,"error.turn.notFound.title": "{{provider}} 那边找不到这个模型"
@@ -8089,7 +8235,7 @@
   ,"error.code.converterFailed": "没有完成。原数据没有改动。详细原因在日志里。"
   ,"privacy.failure.voice": "隐私保护开着时，录音只交给写明「内容不会离开这台电脑」的本机语音识别组件。现在选的识别服务没有这样写明，所以录音没有发出去。如果它是工具箱里的本机识别组件，用组件管理器更新或重新安装它。请继续打字，或在「设置 → 扩展组件」里查看各个组件的说明。"
   ,"privacy.failure.recognizer": "本机语音识别组件现在不能用：它没有在运行，或者答话的不是登记的那个程序和版本。录音没有发出去。如果它是你自己启动的，请先关掉它，如意会自己启动。请再试一次；还不行就重新启动如意，并在「设置 → 扩展组件」里看它的状态。"
-  ,"settings.toolbox.update.workbench": "这个组件需要如意 {{needs}} 或更新的版本，现在是 {{have}}。请先更新如意，之后它会自动接上。"
+  ,"settings.toolbox.update.workbench": "需如意 {{needs}} 或更高版本，当前 {{have}}。请先更新如意，更新后自动接入。"
   ,"settings.toolbox.update.workbenchNewer": "这个组件需要更新的如意（现在是 {{have}}）。请先更新如意，之后它会自动接上。"
   ,"settings.toolbox.update.component": "这个组件太旧，和现在的如意对不上。请先更新这个组件，之后它会自动接上。"
   ,"settings.toolbox.discoveredWaiting": "发现了扩展组件 {{name}}，但还不能用。{{reason}}"
@@ -8099,7 +8245,7 @@
   ,"settings.toolbox.rules.sendsNo": "它写明交给它的内容不会离开这台电脑。"
   ,"settings.toolbox.rules.sendsYes": "交给它的内容可能会离开这台电脑。"
   ,"settings.toolbox.rules.sendsUnknown": "它没有说明内容会不会离开这台电脑，如意按「可能会」对待。"
-  ,"settings.toolbox.rules.sendsKnown": "这是如意发布的版本，程序文件已核对（自带的 Python 和运行库没有核对）：交给它的内容不会离开这台电脑。"
+  ,"settings.toolbox.rules.sendsKnown": "如意官方发布版本，程序文件已校验，但自带的 Python 与运行库未校验。交给它的内容不会离开本机。"
   ,"settings.toolbox.rules.noRecordings": "隐私保护开着时，如意不把录音交给它。"
   ,"settings.toolbox.rules.licenceCode": "程序许可：{{licences}}。"
   ,"settings.toolbox.rules.licenceLibraries": "另含 {{count}} 个各有许可的运行库。"
@@ -8118,9 +8264,9 @@
   ,"settings.steward.schedule.form.needs.text": "请写上到点要说的话，或要做的事。"
   ,"settings.steward.schedule.form.needs.playbook": "请先选一份保存的做法。"
   ,"settings.steward.schedule.form.needs.thread": "请选由哪一条线程来做。"
-  ,"settings.steward.schedule.form.cronInvalid": "cron 表达式写得不对，或者它说的时间永远不会到。要写五个字段：分 时 日 月 周；例如 0 9 * * 1-5 是周一到周五 9 点。"
+  ,"settings.steward.schedule.form.cronInvalid": "cron 无效或时间不存在，需填五段：分 时 日 月 周"
   ,"settings.steward.schedule.form.past": "这个时间已经过去了，请选以后的时间。"
-  ,"composer.dropHint": "松开：文件当附件，文件夹设为工作文件夹"
+  ,"composer.dropHint": "松开后文件当附件，文件夹设为工作文件夹"
   ,"stewardShell.acts.name.allow": "允许"
   ,"stewardShell.acts.name.deny": "拒绝"
   ,"stewardShell.acts.name.approve": "批准"
@@ -8595,7 +8741,7 @@
   ,"settings.toolbox.words.triggers": "这些词会叫到它：{{words}}"
   ,"settings.toolbox.words.rules": "它的工具在场时，模型会读到这几条："
   ,"settings.toolbox.words.readGranted": "这些工具只查看，不用每次问你：{{tools}}"
-  ,"settings.toolbox.words.readAsks": "它请求把下面的工具当作只查看，用时不再问你。这是组件自己的说法，信得过它再勾选。勾选按组件名记着：它更新以后、或换成另一个同名组件时仍然算数："
+  ,"settings.toolbox.words.readAsks": "该组件申请将以下工具视为只读，调用时不再询问。这只是组件自述，确认可信再勾选。授权按组件名绑定，更新后或替换为同名组件时依然生效："
   ,"settings.toolbox.words.readRefused": "这些工具它也申请了不问，如意不同意：{{tools}}"
   ,"settings.toolbox.words.faults": "登记里这几处写得不对，整项没有使用：{{fields}}。"
   ,"memory.folder.new": "新文件夹，记忆从零开始。"
@@ -8756,7 +8902,7 @@
   ,"modelChoice.waited.agent_run": "如意重新启动时，有一组助手被打断了，停在那里。选好模型以后，在「班组」里点继续。"
   ,"decisions.type.model": "选模型"
   ,"stewardShell.board.asksYou.model": "等你选模型"
-  ,"settings.steward.schedule.recovery.noModel": "它要用的那条对话没有模型能答，任务已经暂停。在那条对话里选一个模型，再把任务打开；只跑一次、时间已经过了的任务，要点「立即运行」或改一个新时间。"
+  ,"settings.steward.schedule.recovery.noModel": "线程没有可用的模型，任务已暂停。选好模型后重新打开。过了时间的单次任务，点「立即运行」或改时间。"
   ,"acts.connector.left_in_kimi": "连接器“{{name}}”在 Kimi Code 的设置里被改过，没有动它。"
   ,"acts.connector.left_in_kimi.unnamed": "Kimi Code 的设置里有一个连接器被改过，没有动它。"
   ,"error.code.modelEngineRetired": "如意不再启动 {{engine}} 了，不能选它。换一个模型就行；想继续用 Kimi 的模型，在 AI 服务里填它的密钥。"
@@ -8772,7 +8918,7 @@
   ,"desktopHands.noKey": "停止键被别的程序占用了，这次没有停止键可用。可以在「设置 → 通用 → 权限与安全」里换一个。"
   ,"error.code.desktopResumeFailed": "没能解除停止，如意仍然不会动鼠标和键盘。请过一会儿再点一次。"
   ,"settings.catalog.desktopStop.title": "停止键"
-  ,"settings.catalog.desktopStop.hint": "如意动鼠标和键盘的时候，在任何程序里按这个键，它马上停手，并松开它按着的键。它没在动的时候，这个键照常归别的程序用。管家改不了这一项。"
+  ,"settings.catalog.desktopStop.hint": "如意操控键鼠时，在任意程序中按此键会立即停止并松开已按下的键。闲置时不占用此键。管家无权修改此项。"
   ,"settings.catalog.desktopStopKey": "让如意停手的键"
   ,"settings.catalog.desktopStopKey.hint": "如意动手时，屏幕上沿会写着按哪个键。这个键被别的程序占用时，自动改用另一个，并告诉你。有些笔记本没有 Pause 键。"
   ,"settings.catalog.stopKey.ctrl-alt-esc": "Ctrl + Alt + Esc"
@@ -8894,7 +9040,7 @@
   ,"settings.steward.schedule.recovery.agreedHoldOnce": "你说过先别动那条线程，所以没有跑。它只排了这一次，不会自己再跑。"
   ,"settings.steward.schedule.target.steward": "管家自己看，不开线程"
   ,"settings.steward.schedule.bySteward": "由管家巡检"
-  ,"settings.steward.schedule.form.stewardHint": "到点叫醒管家，让它照你写的看一眼。没事就说一句；一小时内还会再来的，没事就不说话，对话里只留一行灰字。它能做的，和平时自己醒来时一样。管家关着、花费到顶或模型连不上时，这次不跑，运行记录里写着原因。只有新建的任务能这样选。"
+  ,"settings.steward.schedule.form.stewardHint": "到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭、花费达到上限或模型连不上时跳过本次并记录原因。仅新建任务可选。"
   ,"settings.steward.schedule.recovery.stewardOff": "管家关着或停着，所以这次没有跑。"
   ,"settings.steward.schedule.recovery.stewardNoModel": "管家还没有能用的模型，所以这次没有跑。在设置的管家页给它选一个。"
   ,"settings.steward.schedule.recovery.stewardCost": "管家今天的花费到了你设的上限，所以这次没有跑。要它接着做，在「用量与限额」里调高。"
@@ -8902,19 +9048,17 @@
   ,"settings.steward.schedule.recovery.stewardModel": "管家试了几次，模型都没答上来，所以这次没有跑。"
   ,"settings.steward.schedule.recovery.stopped": "中途停下了，这次没有做完。"
   ,"settings.steward.schedule.recovery.unknownNoThread": "做到一半，如意关掉了，不知道做完没有。不会自动补做。"
-  ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "管家可能已经动过手（比如让线程接着做），但没有看完。先看看它在你们的对话里做了什么，不要直接重跑，以免重复执行。"
+  ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "管家可能已经动过手（例如让线程继续），但没有收尾。先看管家对话里做了什么，不要直接重跑，以免重复执行。"
   ,"acts.steward.steward_agreement": "改了「说好的事」。"
-  ,"settings.workspacePerm.hint.plain": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令和其他连接器不受「写」限制。"
-  ,"settings.mainEngine.hintLast.plain": "这是全局默认：新线程按「上次用的」来，还没有记录时就用它；别处没单独选模型的也用它。在线程顶部换的只影响那一条线程。"
-  ,"settings.mainEngine.hintGlobal.plain": "这是全局默认：新线程都先用它；在线程顶部换的只影响那一条线程。"
-  ,"settings.models.row.compactHint.plain": "对话太长时用它把前文压成摘要。跟随 = 用当前对话自己的引擎。电量表弹层里也能改。"
-  ,"settings.agentRoles.hint.plain": "班组里每个角色的说明、模型和能用的工具。改了的角色在所有 AI 服务上都用同一套。"
-  ,"settings.integrations.hint.plain": "接入桌面控制（Ruyi Computer Control）后，AI 可以截图、操作窗口和识别文字。安装文件夹叫 ai-computer-control。"
-  ,"settings.doctor.hint.plain": "检查服务、Node.js、Git、搜索和桌面能力是否可用。"
-  ,"settings.advanced.toolLoadingMode.hint.plain": "智能按需会先判断任务，只装载相关工具；缺少能力时 AI 可继续搜索并装载。"
-  ,"settings.steward.workspaceParallelHint.plain": "独立文件可并行处理，同文件写入和脚本执行仍会排队。班组可以并行。关闭后新回合按工作区排队。"
-  ,"settings.catalog.folderNewsV1.hint.plain": "几条线程在同一个文件夹里干活时，一条改了文件，别的线程在下一次请求里会知道：只有做了什么和文件路径，没有内容，也不会因此被叫醒。可能泄露密钥、密码的文件名不发。关掉后，只有你手动编成一组的线程互相知道。"
-  ,"settings.catalog.instructions.hint.plain": "写在这里的话会附在每条线程的系统提示词末尾，最多 8000 字。"
+  ,"settings.workspacePerm.hint.plain": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，智能自动的文件工具和桌面控制不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。全自动、终端命令及其他连接器不受「写」限制。"
+  ,"settings.mainEngine.hintLast.plain": "无「上次用的」记录或别处未单独指定模型时，默认使用此项"
+  ,"settings.models.row.compactHint.plain": "长线程压缩用，跟随则用该线程自身引擎，电量表弹层也可改"
+  ,"settings.agentRoles.hint.plain": "修改后的角色配置在所有服务商间通用"
+  ,"settings.integrations.hint.plain": "支持截图、控窗与识字，安装文件夹名为 ai-computer-control"
+  ,"settings.advanced.toolLoadingMode.hint.plain": "按任务只装相关工具，不够时模型可自行搜索补装"
+  ,"settings.steward.workspaceParallelHint.plain": "不同文件与班组可并行，同文件写入和脚本执行仍排队"
+  ,"settings.catalog.folderNewsV1.hint.plain": "同文件夹内某线程改了文件后，其他线程会在下次请求时获知操作与路径，不含文件内容，也不主动唤醒。可能泄露密钥或密码的文件名不发送。关闭后仅手动编组的线程互通。"
+  ,"settings.catalog.instructions.hint.plain": "附在每条线程的系统提示词末尾，最多 8000 字"
   ,"playbook.reuse.providerRequired.plain": "起草需要在设置中启用可用的模型服务商。当前没有可用端点。"
   ,"folderWait.togetherCost.plain": "不等了，两条同时在这个文件夹里做。命令改的文件，这一轮两边都不能一键撤销。"
   ,"secondFolder.undo.plain": "命令在这里改的代码和文本文件，开始前留了底的能一键撤销；没来得及留底，「本轮变更」里会写明。看不出是谁改的，只能逐个撤销。不会列出来、也不能撤销的有：图片、文档这类别的文件，Git 忽略的文件，还有不用 Git 的文件夹里，dist、build、out、vendor、node_modules 这类文件夹里面的。"
@@ -8930,8 +9074,8 @@
   ,"settings.catalog.useClaudeCode.hint": "用 Claude 订阅登录，无需填写密钥。关闭后，新线程不再提供 Claude Code。已经用它的线程照旧。"
   ,"settings.catalog.useClaudeCode.looking": "正在找它…"
   ,"settings.catalog.useClaudeCode.found": "找到了：{{path}}"
-  ,"settings.catalog.useClaudeCode.unusable": "无法从 {{path}} 启动 Claude Code。请到「Agent CLI」页检查路径。"
-  ,"settings.catalog.useClaudeCode.missing": "没找到。先按 Anthropic 的说明装好 Claude Code，在终端里打开它登录一次，再回来看；装在别处的话，到「Agent CLI」页填它的路径。"
+  ,"settings.catalog.useClaudeCode.unusable": "无法从 {{path}} 启动，去「Agent CLI」页检查路径"
+  ,"settings.catalog.useClaudeCode.missing": "未找到，安装后在终端登录，或去「Agent CLI」指定"
   ,"workflow.canvas.serviceEngine": "AI 服务"
   ,"palette.useHere": "这条线程改用 {{engine}} · {{model}}"
   ,"palette.useForNew": "新任务改用 {{engine}} · {{model}}"
@@ -8939,7 +9083,7 @@
   ,"palette.switched.new": "新任务改用 {{engine}} · {{model}}。已有的线程不变。"
   ,"palette.switched.first": "这条线程从下一回合起用 {{engine}} · {{model}}。新任务也用它。"
   ,"modelChoice.noService": "还没接上 AI 服务。接好一个，就能开始聊。"
-  ,"settings.catalog.useClaudeCode.left": "如意在 Claude Code 里添加了{{what}}。单独用 Claude Code 时也会生效。"
+  ,"settings.catalog.useClaudeCode.left": "已向 Claude Code 添加{{what}}，单独使用时也生效"
   ,"settings.catalog.useClaudeCode.left.roles": "角色 {{count}} 个"
   ,"settings.catalog.useClaudeCode.left.settings": "设置 {{count}} 项"
   ,"settings.catalog.useClaudeCode.left.connectors": "连接器 {{count}} 个"
@@ -8979,6 +9123,27 @@
   ,"look.side.reveal": "在文件夹里看"
   ,"look.side.large": "放大"
   ,"look.work.take": "拿走"
+  ,"look.shelf.title": "作品架"
+  ,"look.shelf.trialHint": "无需连接模型。打开示例动作，点「{{drag}}」就能调整姿势。"
+  ,"look.shelf.trialOpen": "打开动作作品架"
+  ,"look.shelf.expand": "展开作品架"
+  ,"look.shelf.search": "搜索名称、描述或编号"
+  ,"look.shelf.kind": "按作品类型筛选"
+  ,"look.shelf.anyKind": "全部类型"
+  ,"look.shelf.period": "按更新时间筛选"
+  ,"look.shelf.anyDate": "全部时间"
+  ,"look.shelf.today": "今天"
+  ,"look.shelf.yesterday": "昨天"
+  ,"look.shelf.week": "近 7 天"
+  ,"look.shelf.order": "排序方式"
+  ,"look.shelf.number": "按编号"
+  ,"look.shelf.recent": "最近更新"
+  ,"look.shelf.name": "按名称"
+  ,"look.shelf.versions": "版本最多"
+  ,"look.shelf.count": "显示 {{shown}} / {{total}} 件作品"
+  ,"look.shelf.empty": "没有匹配的作品"
+  ,"look.shelf.reset": "清除筛选"
+  ,"look.shelf.keys": "方向键选择作品，回车打开，按 / 搜索。用 # 加编号可精确查找。"
   ,"look.work.stop": "请停下"
   ,"look.work.askStop": "把停止「{{name}}」的请求放进输入框"
   ,"look.work.stopDraft": "请停下「{{name}}」（作业 {{job}}）。"
@@ -9016,7 +9181,6 @@
   ,"look.side.folder": "文件夹"
   ,"look.side.memory": "记得的"
   ,"look.side.record": "全部记录"
-  ,"look.side.recordHint": "查看每一步的记录"
   ,"look.side.seconds": "{{seconds}} 秒"
   ,"look.side.time": "{{minutes}} 分 {{seconds}} 秒"
   ,"look.side.helpers": "帮手"
@@ -9035,7 +9199,7 @@
   ,"look.voice.writing": "在写成字"
   ,"look.think.title": "想多久"
   ,"look.think.off": "思考已关闭"
-  ,"look.think.off.hint": "这个服务已关闭思考。不能关闭思考的模型会尽量少想。切换到其他服务后，仍会使用已保存的思考强度。"
+  ,"look.think.off.hint": "此服务商已关闭思考，关不掉的模型会尽量少想。换服务商后恢复原来的档位。"
   ,"look.think.scope": "这个对话和新对话"
   ,"look.think.scopeNext": "下一轮起，新对话也用"
   ,"look.think.threadOnly": "这个对话的思考强度已保存。新对话的默认强度没能保存。"
@@ -9067,7 +9231,7 @@
   ,"look.rights.auto.hint": "识别出的危险命令会暂停，管家可代批部分请求。付费生成要你确认。"
   ,"look.rights.auto.you": "危险的才问你"
   ,"look.rights.auto.self": "Claude Code 自己判断"
-  ,"look.rights.auto.self.hint": "Claude Code 自行判断，如意付费生成仍要确认"
+  ,"look.rights.auto.self.hint": "由 Claude Code 自行判断，如意的付费生成仍需你确认"
   ,"look.rights.auto.self.what": "Claude Code 自己决定执行或拒绝，不问你或管家。如意的付费生成仍要你确认。"
   ,"look.rights.bypass": "什么都不问"
   ,"look.rights.bypass.hint": "付款、关机、发邮件也直接做"
@@ -9079,7 +9243,7 @@
   ,"look.rights.waits": "认出来就等你"
   ,"look.rights.waits.what": "关机、改注册表和计划任务、花钱的生成"
   ,"look.rights.waits.all": "用命令删东西、装卸软件、按名字关程序、往外发、关机、改注册表和计划任务、花钱的生成"
-  ,"look.rights.waits.note": "按命令写法认，有认不出的；网页和窗口里点的不问"
+  ,"look.rights.waits.note": "只看命令文本，有认不出的。网页和窗口点击不问"
   ,"look.rights.nodsOn": "替你点头，设置里开着"
   ,"look.rights.nodsOff": "替你点头，设置里关着"
   ,"look.rights.change": "去改"
@@ -9102,7 +9266,7 @@
   ,"look.rights.askFollow": "跟着新任务？现在是「{{level}}」"
   ,"look.rights.answers": "它提的问题，你不在时管家可能替你答。"
   ,"look.rights.auto.undo": "跑过的命令、发出去的东西撤不回。"
-  ,"look.rights.bypass.ask": "它会直接改文件、跑命令、付款、关机、发邮件，一步都不问你，也没人把关。如意自己的工具改的文件，一般能撤销；命令改的、Claude Code 改的，多半撤不回；付款、发出去的，撤不回。"
+  ,"look.rights.bypass.ask": "将直接改文件、跑命令、付款、关机、发邮件，全程不询问、无把关。如意内置工具改的文件通常可撤销，命令和 Claude Code 改的多半不可撤销，付款与外发内容撤不回。"
   ,"look.rights.bypass.self.ask": "它会直接改文件、跑命令、付款、关机、发邮件，一步都不问你，也没人把关。它改的文件多半撤不回；付款、发出去的，撤不回。"
   ,"look.rights.no": "算了"
   ,"look.rights.bypass.yes": "就这样，不问"
@@ -9110,16 +9274,16 @@
   ,"look.rights.auto.title": "改成「危险的才问」？"
   ,"look.rights.bypass.title": "改成「什么都不问」？"
   ,"look.rights.auto.self.title": "让 Claude Code 自己判断？"
-  ,"look.rights.auto.stops": "付费生成和识别出的关机、改注册表等操作要你确认。管家可代批部分删除或推送，读过网页后不代批推送或外发。"
+  ,"look.rights.auto.stops": "付费生成及识别出的关机、改注册表等高危操作需你确认。管家可代批部分删除或推送，但线程读过网页后不代批推送或外发。"
   ,"look.rights.auto.logged": "活动记录只列出部分操作。部分文件改动可撤销，已发出的内容和桌面操作撤不回。"
   ,"look.rights.bypass.does": "它会直接改文件、跑命令、对外发送，一步都不问你。"
   ,"look.rights.bypass.floor": "付款、关机格式化、改系统设置、发邮件，也不停下来等你。"
   ,"look.rights.bypass.undo": "活动记录只列出部分操作。部分文件改动可撤销，已发出的内容和桌面操作撤不回。"
-  ,"look.rights.nodsHint": "仅限无人查看、未关闭跟进的「危险的才问」线程，每小时共 20 次。Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
-  ,"look.level.outside": "选一个文件夹作为 AI 的工作区，它在这里面干活。「危险的才问」和「什么都不问」时，它也能改别处的文件。"
-  ,"look.level.workspaces": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，「危险的才问」时不会用文件工具去改，桌面控制（Ruyi Computer Control）也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。「什么都不问」、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。"
+  ,"look.rights.nodsHint": "适用于无人查看且允许跟进的「危险的才问」和「什么都不问」线程。可核对更长的命令，每小时最多代批 60 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。"
+  ,"look.level.outside": "选择默认工作文件夹。在「危险的才问」和「什么都不问」档位下，模型也可修改该文件夹外的文件。"
+  ,"look.level.workspaces": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。"
   ,"look.level.bridge": "转交 Claude Code 权限请求（危险的才问、什么都不问除外）"
-  ,"look.level.sure": "改成问得更少的一档，或开放桌面工具，要你再确认一次，这次没有生效。请在确认提示里同意后重试。"
+  ,"look.level.sure": "放宽权限档位或开放桌面工具需二次确认，本次未生效。在确认弹窗中同意后再试。"
   ,"look.level.second": "Claude Code 在「自己判断」和「什么都不问」时，仍然能改。"
   ,"look.level.first": "危险的才问（新装默认）"
   ,"look.level.firstSure": "确定用「危险的才问」吗？"
@@ -9163,11 +9327,11 @@
   "turnActivity.notice.historyMissing": "找不到原对话记录，正在重新连接",
   "session.searchStopped": "搜索已暂停。"
   ,"session.delete.ask": "删除线程「{{title}}」？\n\n里面的对话会从这台电脑上删掉，找不回来。它在文件夹里做好的文件不删，但以后不能再从这里撤销它改过的内容。"
-  ,"look.rights.bypass.ask.plain": "它会直接改文件、跑命令、付款、关机、发邮件，一步都不问你，也没人把关。如意自己的工具改的文件，一般能撤销；命令改的，多半撤不回；付款、发出去的，撤不回。"
-  ,"look.rights.auto.logged.plain": "活动记录只列出部分操作。部分文件改动可撤销，已发出的内容和桌面操作撤不回。"
-  ,"look.rights.bypass.undo.plain": "活动记录只列出部分操作。部分文件改动可撤销，已发出的内容和桌面操作撤不回。"
-  ,"look.rights.nodsHint.plain": "仅限无人查看、未关闭跟进的「危险的才问」线程，每小时共 20 次。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
-  ,"look.level.workspaces.plain": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，「危险的才问」时不会用文件工具去改，桌面控制（Ruyi Computer Control）也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。「什么都不问」、终端命令和其他连接器不受「写」限制。"
+  ,"look.rights.bypass.ask.plain": "将直接改文件、跑命令、付款、关机、发邮件，全程不询问、无把关。如意内置工具改的文件通常可撤销，命令改的多半不可撤销，付款与外发内容撤不回。"
+  ,"look.rights.auto.logged.plain": "活动记录仅列出部分操作。部分文件改动可撤销，已外发内容与桌面操作不可撤销。"
+  ,"look.rights.bypass.undo.plain": "活动记录仅列出部分操作。部分文件改动可撤销，已外发内容与桌面操作不可撤销。"
+  ,"look.rights.nodsHint.plain": "适用于无人查看且允许跟进的「危险的才问」和「什么都不问」线程。可核对更长的命令，每小时最多代批 60 次。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。"
+  ,"look.level.workspaces.plain": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令及其他连接器不受「写」限制。"
   ,"look.ask.nth": "第 {{n}} 问，共 {{all}} 问"
   ,"look.ask.one": "点一个就发送。"
   ,"look.ask.oneNext": "点一个，就问下一个。"
@@ -9289,7 +9453,7 @@
   ,"look.knock.left": "还剩 {{time}}"
   ,"look.knock.waited": "等了 {{time}}"
   ,"look.knock.hours": "{{n}} 小时"
-  ,"look.knock.shutHint": "收起后仍可在左栏找到这个对话"
+  ,"look.knock.shutHint": "收起后左栏仍可打开"
   ,"look.ask.toldLeft": "{{name}}：已拒绝回答"
   ,"look.ask.notTold": "无法确认送达。原文还在输入框里。"
   ,"look.knock.reminder": "提醒"

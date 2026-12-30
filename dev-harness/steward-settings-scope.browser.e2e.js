@@ -77,7 +77,8 @@ const exceptions = [];
     await fx.waitForEval("document.querySelector('#threadChips [data-model-id=strong-model]')?1:null");
     await fx.evaluate("document.querySelector('#threadChips [data-model-id=strong-model]').click();true");
     ok(await fx.waitForEval("document.querySelector('#threadChips [data-chip=model]')?.textContent.includes('strong-model')?1:null"), '任务模型入口显示下一回合选择');
-    ok(await fx.evaluate("document.body.textContent.includes('仅此任务已选择模型 strong-model')&&!document.body.textContent.includes('仅此任务已选择模型 {model}')"), '模型选择提示插入真实模型名，并说明仅此任务和下一回合');
+    // The session update can repaint the chip before the PATCH reply shows its toast.
+    ok(await fx.waitForEval("document.querySelector('#toastTray')?.textContent.includes('仅此任务已选择模型 strong-model，从下一回合使用') && !document.body.textContent.includes('仅此任务已选择模型 {model}') ? 1 : null", 60), '模型选择提示插入真实模型名，并说明仅此任务和下一回合');
     ok(heldModel === 'fake-model', '切换不替换在途回合的模型');
     release(); release = null; await running;
     await fx.request('POST', '/api/chat/stream', { sessionId: taskId, message: 'SCOPE_ECHO', cwd: fx.work });

@@ -41,6 +41,29 @@ async function drawPictures(pics,s,group,{panel,shell,end,id},cached) {
   } catch { /* Keep the ordinary covers. */ }
 }
 
+function collectionThumbnails(motion,panel,cached) {
+  function picture(v,pics) {
+    const thumb=el('span','hl-thumb');
+    thumb.dataset.kind=motion?'motion':panel.kindOf(cached.get(v));
+    thumb.setAttribute('aria-hidden','true');
+    pics.set(thumb,cached.get(v));
+    return thumb;
+  }
+  function little(v,pics,action,cls='hl-version') {
+    const b=button('',action,cls), lines=el('span','hl-story-lines');
+    b.dataset.version=String(v.version);
+    lines.append(el('strong','',label(v)));
+    if (v.source?.group===v.group) lines.append(el('small','',words('from',{n:v.source.version})));
+    if (change(v)) lines.append(el('span','',change(v)));
+    if (v.work?.change && v.work?.said) lines.append(el('small','',text('name.said',{said:plain(v.work.said,160)})));
+    if (v.fileName) lines.append(el('small','',words('taken',{file:v.fileName})));
+    b.append(picture(v,pics),lines);
+    b.title=date(v.at);
+    return b;
+  }
+  return {picture,little};
+}
+
 export async function mountCollection(section,ctx) {
   const {series,panel,shell,signal,above,making,data,id,list,wish,filtered,onlyRun,search,activate}=ctx;
   const {query,current,sessionId,memory}=shell, motion=id==='motion', profile=motion?{}:{profile:id};
@@ -97,25 +120,7 @@ export async function mountCollection(section,ctx) {
     }
     if (items.some(v=>!cached.has(v))) throw Object.assign(Error(),{detail:{code:'rlink.stale'}});
   }
-  function picture(v,pics) {
-    const thumb=el('span','hl-thumb');
-    thumb.dataset.kind=motion?'motion':panel.kindOf(cached.get(v));
-    thumb.setAttribute('aria-hidden','true');
-    pics.set(thumb,cached.get(v));
-    return thumb;
-  }
-  function little(v,pics,action,cls='hl-version') {
-    const b=button('',action,cls), lines=el('span','hl-story-lines');
-    b.dataset.version=String(v.version);
-    lines.append(el('strong','',label(v)));
-    if (v.source?.group===v.group) lines.append(el('small','',words('from',{n:v.source.version})));
-    if (change(v)) lines.append(el('span','',change(v)));
-    if (v.work?.change && v.work?.said) lines.append(el('small','',text('name.said',{said:plain(v.work.said,160)})));
-    if (v.fileName) lines.append(el('small','',words('taken',{file:v.fileName})));
-    b.append(picture(v,pics),lines);
-    b.title=date(v.at);
-    return b;
-  }
+  const {picture,little}=collectionThumbnails(motion,panel,cached);
   async function wall(back,restore=false) {
     const s=reset(false), pics=new Map();
     active=null;
@@ -213,12 +218,15 @@ export async function mountCollection(section,ctx) {
     activate(v.ref);
     const top=el('div','hl-tools hl-work-top'), back=control('back',()=>onlyRun?search({}):wall(v));
     const titleLine=el('strong','',caption(v)+' · '+label(v));
-    top.append(back,titleLine);
+    const loading=note(text('file.loading'));
+    loading.setAttribute('role','status');
+    top.append(back,titleLine,loading);
     host.append(top);
     focus(back);
     try {
       await load(group.versions,s);
       if (!alive(s)) return;
+      loading.remove();
       if (shell.compareRef===v.ref) {
         shell.compareRef=null;
         if (group.versions.length>1) return compare(compareSet(group,v));

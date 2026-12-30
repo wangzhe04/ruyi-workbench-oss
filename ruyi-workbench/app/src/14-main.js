@@ -888,7 +888,7 @@ module.exports = {
   startScheduler,
   stopScheduler,
   schedulerRuntimeSnapshot,
-  // 安全修复(审计 D):定时回合权限档的天花板(= 全局档,永不含 bypass)—— unit/security-permission-ceilings.test.js 直调整张真值表。
+  // 定时回合权限档，普通任务和经用户确认的线程任务分别由 security-audit-fixes 与 scheduler-consumers 验证。
   schedulerPermissionModeFor,
   // 127 波 2-ter S-b:六条路由的处理函数本体 —— exposed for scheduler-steward.e2e.js 在进程内挂一个 http 壳直测
   //   「HTTP 新建 / PATCH 写不进 workdir、PATCH 保住服务端那一份」(workdir 只在管家开着且真触发过之后才有,

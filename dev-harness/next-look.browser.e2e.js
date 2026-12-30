@@ -49,7 +49,7 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     await shot(); const oldFrame = await fx.evaluate(FRAME), oldPicture = await shot();
     const on = await choose(true);
     ok(on.found && on.said.includes(zh['settings.catalog.newLook']) && on.said.includes(zh['settings.catalog.newLook.hint']) && on.done, 'B1 「试用新界面」 stands in Settings with the sentence how to go back, and it works at once');
-    ok(await fx.evaluate(`document.getElementById('setcatAppearance').innerText.includes(${JSON.stringify(zh['look.themeHint'])}) && !document.getElementById('setcatAppearance').innerText.includes('顶栏')`), 'B2 no sentence in it speaks of a place that is gone');
+    ok(await fx.evaluate(`document.querySelector('#setcatAppearance [data-key="theme"] select') && !document.querySelector('#setcatAppearance [data-key="theme"] .setcat-hint') && !document.getElementById('setcatAppearance').innerText.includes('顶栏')`), 'B2 the theme picker stands alone without a hint about the old top bar');
     const off = await choose(false); await fx.evaluate(FREEZE); await sleep(400);
     const newFrame = await fx.evaluate(FRAME); let at = 0; while (at < oldFrame.length && newFrame[at] === oldFrame[at]) at += 1;
     ok(off.done && newFrame === oldFrame, `A2 taken back: every node of the frame stands where it stood, with the same attributes${newFrame === oldFrame ? '' : ' → ' + JSON.stringify([oldFrame.slice(at - 160, at + 60), newFrame.slice(at - 160, at + 60)])}`);

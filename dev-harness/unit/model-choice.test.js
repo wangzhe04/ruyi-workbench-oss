@@ -134,6 +134,23 @@ test('a schedule with a new thread does not take the first service of the list b
   assert.equal(s.stewardEnsureOpenAiRoute({ id: 'b' }, s.normalizeConfig({ providers: two }).config, '').providerId, 'alpha', 'who has Claude Code: as in 3.3');
 });
 
+test('new automated threads cannot dispatch a speech-only or disabled model inherited from the settings', async () => {
+  const bad = { ...provider, model: 'speech', models: [{ id: 'speech', caps: ['asr-stream'] }, { id: 'two' }] };
+  for (const [origin, source] of [['schedule', 'scheduler'], ['steward', 'steward']]) {
+    const config = { activeProvider: bad.id, providers: [bad] };
+    const session = { id: 'sess_' + (origin === 'schedule' ? '3' : '4').repeat(16), origin, messages: [],
+      engineRoute: { engine: 'openai', providerId: bad.id, model: 'speech' } };
+    assert.equal(s.stewardEnsureOpenAiRoute(session, config, ''), null);
+    assert.equal(session.engineRoute, null);
+    const admit = (cfg, body) => s.SessionExecutionHooks.admitModel({ config: cfg, session, source, body });
+    await assert.rejects(admit(config), { code: 'model.not_chosen' });
+    const body = { engineRoute: { engine: 'openai', providerId: bad.id, model: 'two' } };
+    await assert.rejects(admit({ ...config, providers: [{ ...bad, enabled: false }] }, body), { code: 'model.not_chosen' });
+    await admit(config, body);
+    await admit({ ...config, providers: [{ ...bad, model: 'two' }] });
+  }
+});
+
 test('the steward says that none is chosen where a service is there, and that none is connected only where none is', async () => {
   const say = providers => s.stewardResolveRoute({ agentCliType: 'kimi', activeProvider: '', providers }).message;
   assert.equal(say([provider]), '还没给管家选模型，请到设置 › 管家里挑一个');

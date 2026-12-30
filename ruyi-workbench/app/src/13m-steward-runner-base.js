@@ -399,11 +399,14 @@ function stewardAbortInflight(inflight) {
 function stewardResolveRoute(config) {
   const cfg = (config && typeof config === 'object') ? config : {};
   const explicitId = String(cfg.stewardProviderId || '').trim();
+  const unfit = id => ({ ok: false, error: 'steward.unsupported_engine', engine: id,
+    message: '当前管家模型无法用于对话，请在设置的「模型分配」中选择可用的对话模型。' });
   if (explicitId) {
     const provider = (cfg.providers || []).find(p => p && p.id === explicitId);
     if (!provider) {
       return { ok: false, error: 'steward.unsupported_engine', engine: explicitId, message: `管家要用的模型服务「${explicitId}」已经不在了,请到设置 › 管家里重新挑一个` };
     }
+    if (!stewardChatModelAllowed(provider, cfg.stewardModel)) return unfit(explicitId);
     const route = normalizeSessionEngineRoute({ engine: 'openai', providerId: explicitId, model: String(cfg.stewardModel || '').trim() || provider.model || '' });
     return route ? { ok: true, route } : { ok: false, error: 'steward.unsupported_engine', engine: explicitId, message: `管家要用的模型服务「${explicitId}」不是 OpenAI 兼容的,请到设置 › 管家里换一个` };
   }
@@ -416,6 +419,8 @@ function stewardResolveRoute(config) {
     return { ok: false, error: 'steward.unsupported_engine', engine, message: !listed ? '还没接上能用的模型,管家暂时回不了话。先在向导或设置里接一个模型(本机或云端都行)' : engine === 'none' ? '还没给管家选模型，请到设置 › 管家里挑一个' : `管家要用一个 OpenAI 兼容的模型服务才能回话,现在的主模型走的是命令行引擎(${AGENT_CLI_TYPES[normalizeAgentCliType(engine)].label})。请到设置 › 管家里给它单独挑一个` };   // 走查 #1:不出配置键名
   }
   const model = String(cfg.stewardModel || '').trim();
+  const service = (cfg.providers || []).find(p => p?.id === route.providerId);
+  if (!stewardChatModelAllowed(service, model || route.model)) return unfit(route.providerId);
   return { ok: true, route: model ? { ...route, model } : route };
 }
 

@@ -105,13 +105,18 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
       raf = requestAnimationFrame(tick);
     }
     async function start() {
+      if (!alive() || host.closest('.hl-backdrop[data-window="min"]')) return;
       if (frame >= span.end-1) position(span.start);
       playing = true;
       const attempt = ++generation;
       play.textContent = t('hl.pause');
       play.setAttribute('aria-label',play.textContent);
       try {
-        await Promise.all(videos.map(video => video.play()));
+        await Promise.all(videos.map(async video => {
+          await video.play();
+          // One film of a pair may start later than the other, after a tab switch or a seek.
+          if (!playing && !video.paused) video.pause();
+        }));
         if (generation === attempt && alive()) tick();
       } catch {
         if (generation === attempt && alive()) renderLoad(true);
@@ -191,6 +196,7 @@ export function mountPlayback(host, entries, {sessionId, signal, current, onFram
       if (!cancel.signal.aborted && alive()) renderLoad(true);
     }
   }
+  host.addEventListener('hl:pause', () => freeze?.(), {signal});
   signal.addEventListener('abort', () => cleanup(), {once:true});
   renderLoad(false);
   return {

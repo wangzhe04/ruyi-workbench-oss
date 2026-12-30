@@ -397,7 +397,7 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   // 13h 是 act 路由里「不置 userPressed」的那句注释。被钉的事实(唯一置 true 点在 act 路径、读点
   // 恰好两处且都在 13l、权限门与授权书零 userPressed)一个字没变。
   // 170-6:13o1 有一处读点 —— 用户亲手按下的那一步,不受「说好了先别动这条线程」拦。它只让这道拦让开,权限、豁免、代批各道闸照旧在后面。
-  const ALLOWED = new Set(['06i-steward-core.js', '13o1-steward-agreements.js', ...STEWARD_TOOL_FAMILY, ...STEWARD_RUNNER_FAMILY]);
+  const ALLOWED = new Set(['06i-steward-core.js', '13o1-steward-agreements.js', '13t-steward-schedule.js', ...STEWARD_TOOL_FAMILY, ...STEWARD_RUNNER_FAMILY]);
   // 3.4：「做过什么」的记录(10c)要写对是谁按的。管家每个动作的账行上带一句 `pressed: ctx?.userPressed`(13j 转手给 10c，也写进那一行：13h1 说「管家做了什么」时不算它)，
   // 停止、班组动作与改设置各带一个 `by`。这两种写法只说「算谁的」、不参与任何判定，先拿掉再数；拿掉之后剩下的读点照旧逐处钉死。
   const judged = text => text.replace(/ pressed: ctx\?\.userPressed,/g, '')
@@ -409,7 +409,11 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
     if (count) hits.push([file, count, text]);
   }
   const outside = hits.filter(([file]) => !ALLOWED.has(file)).map(([file]) => file);
-  ok(outside.length === 0, '⑦ userPressed 只出现在 06i / 13g 族 / 13h 族里' + (outside.length ? ' → ' + outside.join(',') : ''));
+  ok(outside.length === 0, '⑦ userPressed 只出现在 06i / 13g 族 / 13h 族及定时任务确认里' + (outside.length ? ' → ' + outside.join(',') : ''));
+  const scheduled = judged(read('13t-steward-schedule.js'));
+  ok(scheduled.split('userPressed').length === 2 && functionBlock(scheduled, 'stewardImplScheduleCreate').includes('fullAuto && ctx?.userPressed === true && ctx.scheduleConfirmed === true')
+    && !scheduled.includes('args.fullAutoConfirmed') && !scheduled.includes('args.scheduleConfirmed'),
+    '⑦ 管家安排的全自动任务只接受用户按下并单独确认的权限，不从模型参数取授权');
   const src13h2 = STEWARD_RUNNER_FAMILY.map(read).join('\n');
   const setters = (src13h2.match(/userPressed: true/g) || []).length;
   ok(setters === 1, `⑦ 全仓只有一处把 userPressed 置 true(13h 族的 act 执行路径;got ${setters})`);

@@ -726,6 +726,17 @@ try {
         if (clock === undefined) delete process.env.WCW_SCHEDULER_CLOCK_FILE; else process.env.WCW_SCHEDULER_CLOCK_FILE = clock;
       }
 
+      patchConfig({ permissionMode: 'auto', stewardEnabledV1: true });
+      const scheduled = { title: '全自动授权测试', schedule: WEEKDAY_SCHEDULE, payload: { kind: 'prompt', text: '整理周报' },
+        permissionMode: 'bypass', fullAutoConfirmed: true, scheduleConfirmed: true, userPressed: true };
+      const countBefore = tasksOnDisk().length;
+      const proposal = await call('steward_schedule_create', scheduled, stewardCtx());
+      ok(proposal.error === 'propose_required' && tasksOnDisk().length === countBefore, 'A model cannot grant full automation through tool arguments');
+      const accepted = await call('steward_schedule_create', scheduled, stewardCtx({ userPressed: true, scheduleConfirmed: true }));
+      const grant = accepted.ok && taskOnDisk(accepted.task.id)?.autonomy;
+      ok(grant?.permissionMode === 'bypass' && grant.fullAutoConfirmed === true, 'Confirmed action grants only this task full automation');
+      patchConfig({ permissionMode: 'default' });
+
       // ⑤ 管家关着 → 不派生、任务没有 workdir、表不多一行(定时任务本身照跑)。
       patchConfig({ stewardEnabledV1: false });
       const offRows = tableRows().length;

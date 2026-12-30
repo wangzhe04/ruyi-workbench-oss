@@ -447,7 +447,7 @@
         <button id="jumpLatest" class="jump-latest hidden" title="回到最新" aria-label="回到最新" data-i18n-attr="title:chat.jumpLatest;aria-label:chat.jumpLatest" data-icon="down"></button>
 
         <section class="composer">
-          <div id="dropHint" class="drop-hint hidden" data-i18n="composer.dropHint">松开：文件当附件，文件夹设为工作文件夹</div>
+          <div id="dropHint" class="drop-hint hidden" data-i18n="composer.dropHint">松开后文件当附件，文件夹设为工作文件夹</div>
           <div id="resumeBanner" class="resume-banner hidden"></div>
           <div id="memoryFolderLine" class="resume-banner hidden" role="status"></div>
           <div id="ownCopyLine" class="resume-banner hidden" role="status"></div>
@@ -1081,7 +1081,7 @@
                 <option value="steward" data-i18n="shell.settingSteward">管家（默认）</option>
                 <option value="classic" data-i18n="shell.settingClassic">工作台</option>
               </select>
-              <p class="field-help muted" data-i18n="shell.settingHint">切换只改变本机界面，不迁移或改写任务与线程数据；可随时切回。</p>
+              <p class="field-help muted" data-i18n="shell.settingHint">仅切换本机界面布局，不改动任务与线程数据，可随时切回</p>
               <p class="field-help muted" id="stewardShellModeHint" data-i18n="stewardShell.settingDisabledHint" hidden>要用管家壳，先在设置里打开管家。</p>
             </div>
             </details>
@@ -1101,7 +1101,7 @@
               <div class="workspace-perm-actions">
                 <label class="check"><input type="checkbox" id="cfgAllowOutsideWorkspace" /> <span data-i18n="settings.workspacePerm.allowOutside">允许工作区外读写</span></label>
               </div>
-              <p class="field-help muted" data-i18n="settings.workspacePerm.hint">工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制（Ruyi Computer Control）也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。</p>
+              <p class="field-help muted" data-i18n="settings.workspacePerm.hint">工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，智能自动的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但线程自己就在这个文件夹里工作时仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。全自动、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。</p>
             </div>
             </details>
             <details class="settings-fold" id="settingsFoldReminders" open>
@@ -1133,7 +1133,7 @@
               <div class="field-block">
                 <label for="cfgStewardQuietSnoozeMinutes" data-i18n="settings.steward.quietSnoozeMinutes">安静卡「稍后」推迟多久（分钟）</label>
                 <input id="cfgStewardQuietSnoozeMinutes" type="number" min="1" max="1440" step="1" />
-                <p class="field-help muted" data-i18n="settings.steward.quietSnoozeMinutesHint">1 到 1440 分钟。按下「稍后」会按这个间隔排一条真的提醒，到点它会自己回来找你。</p>
+                <p class="field-help muted" data-i18n="settings.steward.quietSnoozeMinutesHint">1–1440 分钟，点「稍后」后隔此时长再次提醒</p>
               </div>
             </section>
             </details>
@@ -1155,10 +1155,10 @@
           <div class="settings-tab" id="stab-security">
             <section class="settings-section" id="privacySettings" aria-label="Privacy"></section>
             <section class="settings-section" id="dataBackupSettings" aria-label="Backup and restore"></section>
-            <p class="muted prov-hint" data-i18n="settings.security.hint">下方权限设置修改后即时生效。上方隐私设置需点击自己的保存按钮；每条线程仍可单独设置权限。</p>
+            <p class="muted prov-hint" data-i18n="settings.security.hint">权限修改即时生效，每条线程仍可单独设权限。隐私设置需在窗口底部保存。</p>
             <section class="steward-settings-group" id="cfgStewardGroupPermission" aria-labelledby="cfgStewardPermissionHeading">
               <h4 id="cfgStewardPermissionHeading" class="settings-subhead" data-i18n="settings.steward.group.permission">新线程默认权限</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.permissionHint">新开的线程用这一档；每条线程随时可以单独改。管家替你答复的范围也由这一档决定。</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.permissionHint">新线程默认使用此权限档，每条线程可随时单独改。管家代你答复的范围也由此档决定。</p>
               <div class="field-block">
                 <label for="cfgStewardDefaultPermission" data-i18n="settings.steward.defaultPermission">默认权限</label>
                 <select id="cfgStewardDefaultPermission"></select>
@@ -1177,7 +1177,7 @@
             <!-- 下拉的候选由 provider-settings.js 按档位表现建；落盘值不在档位里时补一条「当前：…」占位，不静默改写。 -->
             <section class="settings-section" id="settingsSecWait" aria-labelledby="settingsSecWaitHeading">
               <h4 id="settingsSecWaitHeading" class="settings-subhead" data-i18n="settings.security.waitTitle">等你回话的时限</h4>
-              <p class="muted prov-hint" data-i18n="settings.security.waitHint">线程停下来问你要不要放行、或者向你提问时，最多等多久。不限时 = 一直等到你回来（出厂设置）；设了时限，到点权限请求按「拒绝」处理，提问按「没有回答」继续。</p>
+              <p class="muted prov-hint" data-i18n="settings.security.waitHint">等待权限确认或提问回答的时长。默认不限时，一直等待。设时限后，超时权限按「拒绝」处理，提问按「没等到回答」处理。</p>
               <template data-form="wait"></template>
             </section>
             <section class="settings-section settings-expert-only" id="settingsSecCliPermission" data-agent-cli-only="claude" aria-labelledby="settingsSecCliPermissionHeading">
@@ -1190,11 +1190,10 @@
           <!-- 钱、回合、并发三类上限此前散在基础／管家／Agent CLI／高级四页。管家那几格仍由 js/steward-settings.js 按 id 接线， -->
           <!-- 其余由 provider-settings.js 的即存表接线；本页只是把它们放到一起。 -->
           <div class="settings-tab" id="stab-limits">
-            <p class="muted prov-hint" data-i18n="settings.limits.hint">花多少、跑多少、同时跑几条，都在这一页；改了就生效。</p>
             <section class="settings-section" id="settingsSecSpend" aria-labelledby="settingsSecSpendHeading">
               <h4 id="settingsSecSpendHeading" class="settings-subhead" data-i18n="settings.limits.spendTitle">花费</h4>
               <p class="settings-minor-head" data-i18n="settings.monthlyBudget.title">月度成本预算（可选）</p>
-              <p class="muted prov-hint" data-i18n="settings.monthlyBudget.hint">设置每月成本上限后，「用量」页签会显示进度；超出时给一条不阻断的软提示。留空 = 不设预算。金额只作估算参照，非实际扣费。</p>
+              <p class="muted prov-hint" data-i18n="settings.monthlyBudget.hint">在「用量」显示月度进度，超支仅提示、不阻断运行。只计所选币种，其他币种不换算、不计入。留空为不设预算。金额仅为估算，非实际扣费。</p>
               <template data-form="budget"></template>
               <div class="field-grid">
                 <div class="field-block">
@@ -1207,7 +1206,7 @@
                   <p class="field-help muted" data-i18n="settings.limits.stewardOnly" hidden>这一项只在管家打开时起作用，管家现在关着。</p>
                 </div>
               </div>
-              <p class="field-help muted" data-i18n="settings.limits.usdNote">0 就是不设上限，出厂不设。这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。几点停的、为什么停，记在管家的行动流水里。</p>
+              <p class="field-help muted" data-i18n="settings.limits.usdNote">0 为不设上限，默认 0。两条每日上限均按「用量」记录计算，各币种分开计：填 50 即人民币满 50、美元满 50 时各自停下。停下时间与原因记入管家行动流水。</p>
             </section>
             <section class="settings-section" id="settingsSecTurns" aria-labelledby="settingsSecTurnsHeading">
               <h4 id="settingsSecTurnsHeading" class="settings-subhead" data-i18n="settings.limits.turnsTitle">回合</h4>
@@ -1233,7 +1232,7 @@
               </div>
               <div class="field-block">
                 <label><input type="checkbox" id="cfgStewardWorkspaceParallel" /> <span data-i18n="settings.steward.workspaceParallel">允许同一工作区的服务商线程并行</span></label>
-                <p class="field-help muted" data-i18n="settings.steward.workspaceParallelHint">独立文件可并行处理，同文件写入和脚本执行仍会排队。服务商班组可并行，CLI 仍独占工作区。关闭后新回合按工作区排队。</p>
+                <p class="field-help muted" data-i18n="settings.steward.workspaceParallelHint">不同文件可并行，同文件写入与脚本仍排队，CLI 仍独占</p>
               </div>
               <template data-form="agents"></template>
             </section>
@@ -1253,21 +1252,21 @@
             <!-- ① 总开关与壳 -->
             <section class="steward-settings-group" id="cfgStewardGroupPower" aria-labelledby="cfgStewardPowerHeading">
               <h4 id="cfgStewardPowerHeading" class="settings-subhead" data-i18n="settings.steward.group.power">管家总开关</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.powerHint">打开之后，管家会在后台盯着你的线程；关掉即刻停下，不留任何后台活动。</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.powerHint">开启后管家在后台照看线程。关闭后管家立即停下，不留后台活动。</p>
               <label class="check"><input type="checkbox" id="cfgStewardEnabled" /> <span data-i18n="settings.steward.enabled">打开管家</span></label>
               <div class="steward-settings-row">
                 <button type="button" id="cfgStewardShellBtn" class="btn btn-sm" data-i18n="settings.steward.openShell">切到管家界面</button>
                 <button type="button" id="cfgStewardStopBtn" class="btn btn-sm" data-i18n="settings.steward.stop">一键停机</button>
                 <span id="cfgStewardRunState" class="steward-settings-state" role="status" aria-live="polite"></span>
               </div>
-              <p class="field-help muted" data-i18n="settings.steward.stopHint">停机只停管家自己的轮询与在途回合；已经在跑的线程照旧，由它们自己的权限管。</p>
+              <p class="field-help muted" data-i18n="settings.steward.stopHint">只停管家自身的轮询与在途回合。已在运行的线程不会停，继续按各自权限执行。</p>
             </section>
 
             <!-- ①b 管家人设（136，用户 2026-09-23「言行不够拟人」）：名字与口吻偏好。只改它怎么说话，不改任何权限与纪律； -->
             <!-- 进管家提示词的【易变层】（13o personaBlock），两键皆空时提示词逐字节不变。 -->
             <section class="steward-settings-group" id="cfgStewardGroupPersona" aria-labelledby="cfgStewardPersonaHeading">
               <h4 id="cfgStewardPersonaHeading" class="settings-subhead" data-i18n="settings.steward.group.persona">管家人设</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.personaHint">给管家起个名字、定个口吻。只改它怎么说话，不改任何权限与纪律。</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.personaHint">只改说话口吻，不改变任何权限与纪律</p>
               <div class="field-grid">
                 <div class="field-block">
                   <label for="cfgStewardPersonaName" data-i18n="settings.steward.personaName">管家的名字（空 = 如意）</label>
@@ -1283,9 +1282,9 @@
             <!-- ③ 管家可以自己做的事 -->
             <section class="steward-settings-group" id="cfgStewardGroupAuto" aria-labelledby="cfgStewardAutoHeading">
               <h4 id="cfgStewardAutoHeading" class="settings-subhead" data-i18n="settings.steward.group.auto">管家可以自己做的事</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.autoHint">这份清单只对「改文件不问」以上的线程生效；「每步都问」的线程一律只提议。</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.autoHint">仅对「改文件不问」及更高权限的线程生效，「每步都问」的线程一律只提议、不自动执行。</p>
               <label class="check"><input type="checkbox" id="cfgStewardAutoRetry" /> <span data-i18n="settings.steward.auto.retry">失败自动重试一次</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.retryHint">线程因为临时故障停了，管家替你重试一次；再失败就来问你。</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.retryHint">线程因临时故障中断时自动重试一次，再失败则询问你</p>
               <div class="field-block">
                 <label for="cfgStewardAutoResume" data-i18n="settings.steward.auto.resume">重启后自动续跑</label>
                 <select id="cfgStewardAutoResume">
@@ -1293,28 +1292,28 @@
                   <option value="on" data-i18n="settings.steward.auto.resumeOn">开：重启后能续的都续上</option>
                   <option value="off" data-i18n="settings.steward.auto.resumeOff">关：重启后都等你按</option>
                 </select>
-                <p class="field-help muted" data-i18n="settings.steward.auto.resumeHint">如意被关掉又打开时，管家要不要把中断的线程接着跑下去。</p>
+                <p class="field-help muted" data-i18n="settings.steward.auto.resumeHint">重启如意后自动续跑中断的线程</p>
               </div>
               <label class="check"><input type="checkbox" id="cfgStewardAutoRelay" /> <span data-i18n="settings.steward.auto.relay">事项内自动交接</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.relayHint">同一件事里，上一条线程的结论自动交给下一条；关掉就只提议。</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.relayHint">同任务内自动把上条线程的结论传给下条，关闭则仅提议</p>
               <label class="check"><input type="checkbox" id="cfgStewardAutoNewThread" /> <span data-i18n="settings.steward.auto.newThread">需要时自己新开线程</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.newThreadHint">定时任务到点、或接力需要一条新线程时，管家自己开一条，不再等你按。</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.newThreadHint">定时任务到点或任务接力时自动新建线程，无需确认</p>
               <label class="check"><input type="checkbox" id="cfgStewardAutoSchedule" /> <span data-i18n="settings.steward.auto.schedule">定时任务到点时，先由管家安排在哪里做</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.scheduleHint">管家看过任务和上次的情况，再决定接着哪条线程做，还是新开一条。你自己指定了线程的任务照旧。管家关着或没答上来时，照常新开一条，不会漏跑。</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.scheduleHint">未绑线程时由管家决定续跑或新开，管家未响应则自动新开</p>
               <label class="check"><input type="checkbox" id="cfgStewardAutoContinue" /> <span data-i18n="settings.steward.auto.continueUnfinished">任务没做完时，自己让线程接着做</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.continueUnfinishedHint">线程这一回合收了，但计划还有没完成的步骤、或界面亮着「上次任务未完成」时，管家替你点一下「继续」。同一条线程最多连续续几次，计划没往前走就停；每一次都记进行动流水。</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.continueUnfinishedHint">计划没走完或显示「上次任务未完成」时自动继续。连续次数有上限，没有进展就停。</p>
               <!-- 129g（31 号文 §2.5）：代答。独立一格，不搭在「事项内自动交接」上——那一格是让上一条线程的结论流到下一条，与「替我说话」是两件事。2026-12-22 起默认开。 -->
               <label class="check"><input type="checkbox" id="cfgStewardAutoAnswer" /> <span data-i18n="settings.steward.auto.answer">你不在时，管家可以替你回答线程的提问</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.answerHint">答案在管家记忆或你的委托书里有原话的，照着答。没有现成答案、问的只是怎么做的，管家自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码这类问题一律转给你。每一次都记进行动流水。</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.answerHint">记忆或委托书中有原话时照原话答。仅问具体做法且无现成答案时，管家自行拍板并注明由它决定。涉及花钱、删除、外发、账号密码的问题一律转交你。每次代答均记入行动流水。</p>
               <!-- 127 波 2-quater B2（45 号文 §2-quater.2）：管家代批。独立顶层键 stewardExemptDelegationV1（forbidden 档，管家自己改不了），不进 stewardAutoActions（那一格是 confirm 档）。 -->
               <label class="check"><input type="checkbox" id="cfgStewardExemptDelegation" /> <span data-i18n="settings.steward.auto.exemptDelegation">允许管家按规则代批部分请求</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.exemptDelegationHint">仅限无人查看、未关闭跟进的「智能自动」线程，每小时共 20 次。Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.exemptDelegationHint">适用于无人查看且允许跟进的智能自动和全自动线程。可核对更长的命令，每小时最多代批 60 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。</p>
             </section>
 
             <!-- ④ 节奏与上下文（W6：原「模型与预算」—— 模型搬去「模型分配」、花费／回合／并发搬去「用量与限额」之后，留下的是管家自己的节奏）。 -->
             <section class="steward-settings-group" id="cfgStewardGroupBudget" aria-labelledby="cfgStewardBudgetHeading">
               <h4 id="cfgStewardBudgetHeading" class="settings-subhead" data-i18n="settings.steward.group.rhythm">节奏与上下文</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.rhythmHint">管家多久看一次、记多长的对话。它用哪个模型在「模型分配」里选，花费与回合上限在「用量与限额」里。</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.rhythmHint">管家模型在「模型分配」选，花费与回合上限见「用量与限额」</p>
               <div class="field-grid">
                 <div class="field-block">
                   <label for="cfgStewardPollMs" data-i18n="settings.steward.pollSeconds">多久看一次收件箱（秒）</label>
@@ -1345,11 +1344,11 @@
                   <input id="cfgStewardBudgetRatio" type="number" min="0.3" max="0.95" step="0.05" />
                 </div>
               </div>
-              <p class="field-help muted" data-i18n="settings.steward.contextBudgetHint">管家每回合都要重读一遍对话；预算越大、成数越高，压缩越少触发、记得越久，但每回合更贵。触发线 ＝ min(预算, 模型窗口) × 成数。</p>
+              <p class="field-help muted" data-i18n="settings.steward.contextBudgetHint">越大记得越久，每回合也越贵。压缩触发线 = min(预算, 模型窗口) × 成数</p>
               <!-- 116-5b（§11.8.5/§11.8.6）：线程自动摘要。它不是一项管家的自治权，是一笔钱：开着就会在每一条还没有名字的新线程上多打一发。 -->
               <!-- 也【不随管家总开关】：消费面一半在经典壳（会话列表与搜索结果），管家关着也该有名字。 -->
               <label class="check"><input type="checkbox" id="cfgStewardThreadBrief" /> <span data-i18n="settings.steward.threadBrief">自动给每条线程起名字</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.threadBriefHint">每开一条新线程，用管家的端点花一次小额调用生成一个短名字和一句概括，代替把你的整段原话当标题。经典壳的线程列表和搜索结果也用它。原话不会被改写（悬停仍看得到全文）。</p>
+              <p class="field-help muted" data-i18n="settings.steward.threadBriefHint">每个新线程会付费调用一次管家模型，为工作台视角的线程列表和搜索生成短标题与摘要。关闭管家也会调用。原话不变，悬停可看全文。</p>
             </section>
 
             <!-- ④c 任务索引（121-K7，34 号文 §13.5 登记③／§4.1「噪音用窗口解决，不用能力解决」）。 -->
@@ -1358,11 +1357,11 @@
             <!-- 写回走与本页其余控件同一条 POST /api/config（服务端 normalizeConfig 再钳一次）。 -->
             <section class="steward-settings-group" id="cfgStewardGroupIndex" aria-labelledby="cfgStewardIndexHeading">
               <h4 id="cfgStewardIndexHeading" class="settings-subhead" data-i18n="settings.steward.group.index">任务索引</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.indexHint">左栏里能看见哪些线程。一条既不在途、今天也没动静、管家也不盯的旧线程，只有排在最近这么多条里才出现在左栏。</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.indexHint">运行中、今日活跃与跟进线程常驻，旧线程只显最近若干条</p>
               <div class="field-block">
                 <label for="cfgStewardThreadIndexRecent" data-i18n="settings.steward.threadIndexRecent">左栏最近保留多少条线程</label>
                 <input id="cfgStewardThreadIndexRecent" type="number" min="10" max="200" step="1" />
-                <p class="field-help muted" data-i18n="settings.steward.threadIndexRecentHint">10 到 200 之间。调小左栏更干净，调大更全；窗口之外的线程仍然搜得到（Ctrl+K）。</p>
+                <p class="field-help muted" data-i18n="settings.steward.threadIndexRecentHint">范围 10–200，超出范围的旧线程仍可在左栏搜索</p>
               </div>
             </section>
 
@@ -1373,7 +1372,7 @@
             <!-- 不出现任何「路径 ＋ 复制」——产出线程点一下就在如意里打开。 -->
             <section class="steward-settings-group" id="cfgStewardGroupSchedule" aria-labelledby="cfgStewardScheduleHeading">
               <h4 id="cfgStewardScheduleHeading" class="settings-subhead" data-i18n="settings.steward.group.schedule">定时任务</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.scheduleHint">到点自己去办的事。可以在这里直接建，也可以直接对管家说。</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.scheduleHint">可在此新建，也可直接让管家创建</p>
               <div class="steward-settings-row">
                 <button type="button" id="cfgStewardScheduleNewBtn" class="btn btn-sm" data-i18n="settings.steward.schedule.new">新建</button>
                 <button type="button" id="cfgStewardScheduleRefreshBtn" class="btn btn-sm" data-i18n="settings.steward.schedule.refresh">刷新</button>
@@ -1416,12 +1415,12 @@
                 <div class="field-block" id="cfgStewardScheduleDomBlock">
                   <label for="cfgStewardScheduleDom" data-i18n="settings.steward.schedule.form.dayOfMonth">每月几号</label>
                   <input id="cfgStewardScheduleDom" type="number" min="1" max="31" step="1" value="1" />
-                  <p class="field-help muted" data-i18n="settings.steward.schedule.form.dayOfMonthHint">填 31 表示「每月最后一天」：2 月自动是 28 或 29 号。</p>
+                  <p class="field-help muted" data-i18n="settings.steward.schedule.form.dayOfMonthHint">填 31 表示「每月最后一天」，2 月自动取月底</p>
                 </div>
                 <div class="field-block" id="cfgStewardScheduleCronBlock">
                   <label for="cfgStewardScheduleCron" data-i18n="settings.steward.schedule.form.cron">cron 表达式</label>
                   <input id="cfgStewardScheduleCron" type="text" placeholder="0 9 * * 1-5" />
-                  <p class="field-help muted" data-i18n="settings.steward.schedule.form.cronHint">五个字段：分 时 日 月 周。支持 * , - / 与数字，按本地时间算。</p>
+                  <p class="field-help muted" data-i18n="settings.steward.schedule.form.cronHint">分 时 日 月 周，支持 * , - /，按本地时间</p>
                 </div>
                 <div class="field-grid">
                   <div class="field-block">
@@ -1442,7 +1441,7 @@
                     </select>
                   </div>
                 </div>
-                <p class="field-help muted" id="cfgStewardScheduleStewardHint" data-i18n="settings.steward.schedule.form.stewardHint" hidden>到点叫醒管家，让它照你写的看一眼，没事就一句话带过。它能做的，和平时自己醒来时一样。管家关着、花费到顶或模型连不上时，这次不跑，运行记录里写着原因。只有新建的任务能这样选。</p>
+                <p class="field-help muted" id="cfgStewardScheduleStewardHint" data-i18n="settings.steward.schedule.form.stewardHint" hidden>到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭、花费达到上限或模型连不上时跳过本次并记录原因。仅新建任务可选。</p>
                 <div class="field-block" id="cfgStewardScheduleTextBlock">
                   <label for="cfgStewardScheduleText" data-i18n="settings.steward.schedule.form.text">说什么</label>
                   <textarea id="cfgStewardScheduleText" rows="3" maxlength="4000" placeholder="到点要提醒的话，或要让如意去做的那件事" data-i18n-attr="placeholder:settings.steward.schedule.form.textPlaceholder"></textarea>
@@ -1458,13 +1457,13 @@
                     <label for="cfgStewardScheduleChecks" data-i18n="settings.steward.schedule.form.checks">怎样算完成（每行一项）</label>
                     <textarea id="cfgStewardScheduleChecks" rows="3" maxlength="2400"></textarea>
                   </div>
-                  <p class="field-help muted" data-i18n="settings.steward.schedule.form.snapshotHint">保存后使用这份做法。修改只影响未来尚未生成的任务；已经等待、待批准或运行中的任务保留原内容。每次执行仍遵循当前权限。</p>
+                  <p class="field-help muted" data-i18n="settings.steward.schedule.form.snapshotHint">修改仅影响尚未生成的后续执行，等待中、待批准或运行中的任务保留原内容。每次执行仍遵循当时的权限设置。</p>
                 </div>
                 <div class="field-block">
                   <label for="cfgStewardScheduleTimezone" data-i18n="settings.steward.schedule.form.timezone">时区</label>
                   <input id="cfgStewardScheduleTimezone" type="text" list="cfgStewardScheduleZones" value="Asia/Shanghai" />
                   <datalist id="cfgStewardScheduleZones"><option value="Asia/Shanghai"></option><option value="UTC"></option><option value="America/New_York"></option><option value="Europe/London"></option><option value="Asia/Tokyo"></option></datalist>
-                  <p class="field-help muted" data-i18n="settings.steward.schedule.form.timezoneHint">按所选时区的当地时间执行。夏令时跳过的时间顺延，重复的时间只执行一次。</p>
+                  <p class="field-help muted" data-i18n="settings.steward.schedule.form.timezoneHint">按所选时区执行，夏令时跳过的顺延、重叠的只跑一次</p>
                 </div>
                 <div class="field-grid">
                   <div class="field-block" id="cfgStewardScheduleSessionBlock">
@@ -1473,13 +1472,15 @@
                   </div>
                   <div class="field-block" id="cfgStewardSchedulePermissionBlock">
                     <label for="cfgStewardSchedulePermission" data-i18n="settings.steward.schedule.form.permission">它能自己做到哪一步</label>
-                    <select id="cfgStewardSchedulePermission">
+                    <select id="cfgStewardSchedulePermission" aria-describedby="cfgStewardSchedulePermissionHint">
                       <option value="" data-i18n="settings.steward.schedule.permission.global">跟随全局设置</option>
                       <option value="default" data-i18n="permission.mode.default.short">每步都问</option>
                       <option value="acceptEdits" data-i18n="permission.mode.acceptEdits.short">改文件不问</option>
                       <option value="plan" data-i18n="permission.mode.plan.short">只做计划</option>
                       <option value="auto" data-i18n="permission.mode.auto.short">智能自动</option>
+                      <option value="bypass" data-i18n="stewardShell.permission.bypass.label" disabled>全自动</option>
                     </select>
+                    <p class="field-help muted" id="cfgStewardSchedulePermissionHint" role="status"></p>
                   </div>
                   <!-- 127 波 2-ter S-a：档位下拉（照上面权限档的模具）。只在「让如意跑一个回合 + 每次开一条新线程」时显示 -->
                   <div class="field-block" id="cfgStewardScheduleTierBlock">
@@ -1489,7 +1490,7 @@
                       <option value="strong" data-i18n="settings.steward.schedule.tier.strong">复杂任务 · 强模型</option>
                       <option value="fast" data-i18n="settings.steward.schedule.tier.fast">简单任务 · 快速模型</option>
                     </select>
-                    <p class="field-help muted" data-i18n="settings.steward.schedule.form.tierHint">两档各用哪个端点，在「模型分配」里定；那一档没配就跟随全局。</p>
+                    <p class="field-help muted" data-i18n="settings.steward.schedule.form.tierHint">各档模型在「模型分配」设置，未配则跟随全局默认</p>
                   </div>
                 </div>
                 <p class="field-help muted" id="cfgStewardScheduleFormError" role="status"></p>
@@ -1512,7 +1513,7 @@
             <!-- ⑤ 管家记得的关于你（§4「面板」）-->
             <section class="steward-settings-group" id="cfgStewardGroupMemory" aria-labelledby="cfgStewardMemoryHeading">
               <h4 id="cfgStewardMemoryHeading" class="settings-subhead" data-i18n="settings.steward.group.memory">管家记得的关于你</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.memoryHint">否决后仍保留原文，管家可能发给模型以免再记。删除才会从列表移除。</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.memoryHint">否决后仍保留原文，且可能发给模型以防重复记录。删除才会从列表移除。</p>
               <div class="steward-settings-row">
                 <button type="button" id="cfgStewardMemoryRefreshBtn" class="btn btn-sm" data-i18n="settings.steward.memory.refresh">刷新</button>
                 <button type="button" id="cfgStewardMemoryExportBtn" class="btn btn-sm" data-i18n="settings.steward.memory.export">导出 JSON</button><button type="button" id="cfgStewardMemoryExportPlainBtn" class="btn btn-sm" data-i18n="privacy.export.plain" data-i18n-attr="title:privacy.export.plainNotice">导出明文副本</button>
@@ -1520,7 +1521,7 @@
               </div>
               <div class="steward-settings-confirm" id="cfgStewardMemoryClearConfirm" role="dialog" aria-labelledby="cfgStewardMemoryClearTitle" hidden>
                 <strong id="cfgStewardMemoryClearTitle" data-i18n="settings.steward.memory.clearTitle">清空这份记忆列表？</strong>
-                <p class="field-help muted" data-i18n="settings.steward.memory.clearHint">约定仍生效。输入 clear 确认，清空后无法撤销。</p>
+                <p class="field-help muted" data-i18n="settings.steward.memory.clearHint">清空后无法撤销，但已有约定仍继续生效。输入 clear 确认。</p>
                 <input id="cfgStewardMemoryClearInput" type="text" autocomplete="off" placeholder="clear" />
                 <div class="steward-settings-confirm-actions">
                   <button type="button" id="cfgStewardMemoryClearCancel" class="btn btn-sm" data-confirm="cancel" data-i18n="settings.steward.memory.clearCancel">算了</button>
@@ -1533,7 +1534,6 @@
             <!-- ⑥ 行动流水（§8.6 末条）-->
             <section class="steward-settings-group" id="cfgStewardGroupDecisions" aria-labelledby="cfgStewardDecisionsHeading">
               <h4 id="cfgStewardDecisionsHeading" class="settings-subhead" data-i18n="settings.steward.group.decisions">行动流水</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.decisionsHint">管家替你做过的每一件事：依据、目标线程、当时的线程权限、花了多少、能不能撤销。</p>
               <div class="steward-settings-row">
                 <label class="steward-settings-filter" for="cfgStewardDecisionsThread"><span data-i18n="settings.steward.decisions.filterThread">按线程</span>
                   <select id="cfgStewardDecisionsThread"></select></label>
@@ -1554,7 +1554,6 @@
           <div class="settings-tab" id="stab-models">
             <section class="settings-section model-assign" id="settingsSecModelAssign" aria-labelledby="modelAssignHeading">
               <h4 id="modelAssignHeading" class="settings-subhead" data-i18n="settings.models.title">谁用哪个模型</h4>
-              <p class="muted prov-hint" data-i18n="settings.models.hint">每一行管一件事，选中即保存。「跟随」＝这一行不单独指定。服务商的地址、密钥与模型清单在「服务商」页里管。</p>
               <div class="model-assign-list" id="modelAssignList">
                 <div class="model-assign-row" data-assign="main">
                   <div class="model-assign-label">
@@ -1582,17 +1581,33 @@
                 <div class="model-assign-row" data-assign="steward">
                   <div class="model-assign-label">
                     <label for="cfgStewardProviderId" data-i18n="settings.steward.model">管家用的模型</label>
-                    <p class="field-help muted" data-i18n="settings.models.row.stewardHint">管家自己想事情、回你话用它；给它换个便宜点的也行。</p>
+                    <p class="field-help muted" data-i18n="settings.models.row.stewardHint">仅用于管家自身思考与回复，可用便宜模型</p>
                   </div>
                   <div class="model-assign-pick">
-                    <select id="cfgStewardProviderId" aria-label="管家用的服务商" data-i18n-attr="aria-label:settings.steward.providerId"></select>
-                    <select id="cfgStewardModel" aria-label="管家用的模型" data-i18n-attr="aria-label:settings.steward.model"></select>
+                    <select id="cfgStewardProviderId" aria-label="管家用的服务商" aria-describedby="cfgStewardFallbackPrimary" data-i18n-attr="aria-label:settings.steward.providerId"></select>
+                    <select id="cfgStewardModel" aria-label="管家用的模型" aria-describedby="cfgStewardFallbackPrimary" data-i18n-attr="aria-label:settings.steward.model"></select>
                   </div>
+                </div>
+                <div class="field-block" id="cfgStewardFallbacks" role="group" aria-labelledby="cfgStewardFallbackTitle">
+                  <p id="cfgStewardFallbackPrimary" role="status"></p>
+                  <div class="steward-fallback-title">
+                    <label id="cfgStewardFallbackTitle" for="cfgStewardFallbackProvider" data-i18n="settings.steward.fallback.title">管家备用模型</label>
+                    <span class="field-help muted" id="cfgStewardFallbackCount"></span>
+                  </div>
+                  <p class="field-help muted" id="cfgStewardFallbackHint" data-i18n="settings.steward.fallback.hint">每轮先试主模型。连接失败、限流或服务暂不可用时，按顺序把本轮对话上下文发给备选服务商。最多 8 组。带附件、已开始回答或已调用工具时不切换。</p>
+                  <div id="cfgStewardFallbackList" role="list" aria-labelledby="cfgStewardFallbackTitle" aria-describedby="cfgStewardFallbackKeys"></div>
+                  <p class="field-help muted" id="cfgStewardFallbackKeys" data-i18n="settings.steward.fallback.keys" hidden>聚焦一行中的按钮，按 Alt + ↑ / ↓ 调整顺序。</p>
+                  <div class="steward-fallback-pick">
+                    <select id="cfgStewardFallbackProvider" aria-label="备用服务商" aria-describedby="cfgStewardFallbackHint cfgStewardFallbackStatus" data-i18n-attr="aria-label:settings.steward.fallback.provider"></select>
+                    <select id="cfgStewardFallbackModel" aria-label="备用模型" aria-describedby="cfgStewardFallbackStatus" data-i18n-attr="aria-label:settings.steward.fallback.model"></select>
+                    <button type="button" id="cfgStewardFallbackAdd" class="btn btn-sm" aria-describedby="cfgStewardFallbackHint cfgStewardFallbackStatus" data-i18n="settings.steward.fallback.add" disabled>添加备选</button>
+                  </div>
+                  <span class="field-help muted" role="status" id="cfgStewardFallbackStatus"></span>
                 </div>
                 <!-- 117l-A3（27 号文 §11.9）：管家新开线程按复杂度分强／快两档。W6：组 id 保留在这一组两行的外壳上。 -->
                 <div class="model-assign-group" id="cfgStewardGroupThreadModels" role="group" aria-labelledby="cfgStewardThreadModelsHeading">
                   <p id="cfgStewardThreadModelsHeading" class="model-assign-group-title" data-i18n="settings.steward.group.threadModels">新开线程用什么模型</p>
-                  <p class="field-help muted" data-i18n="settings.steward.threadModels.hint">管家新开线程时自己按任务复杂度选档：多步推理、写代码、长文用强模型；查一下、改一行、简单问答用快速模型。速查线程一律走快速模型。不单独选就跟随对话主模型。</p>
+                  <p class="field-help muted" data-i18n="settings.steward.threadModels.hint">管家按任务复杂度选档，速查固定用快档。自动档优先沿用新线程的对话模型，不可用时再按管家设置选择。</p>
                   <div class="model-assign-row" data-assign="strong">
                     <div class="model-assign-label">
                       <label for="cfgStewardStrongProviderId" data-i18n="settings.steward.threadModels.strongModel">复杂任务 · 强模型</label>
@@ -1615,7 +1630,7 @@
                 <div class="model-assign-row settings-expert-only" data-assign="subagent">
                   <div class="model-assign-label">
                     <label for="cfgSubagentPreferredProvider" data-i18n="settings.models.row.subagent">子代理</label>
-                    <p class="field-help muted" data-i18n="settings.models.row.subagentHint">拆出去的子任务（orchestrate_agents 派出的代理／工作流节点）默认用它；模型留空按角色、分级、主模型依次兜底。</p>
+                    <p class="field-help muted" data-i18n="settings.models.row.subagentHint">「自动」时依次看：角色指定、按工作量选、主模型</p>
                   </div>
                   <div class="model-assign-pick">
                     <select id="cfgSubagentPreferredProvider" aria-label="子代理用的服务商" data-i18n-attr="aria-label:settings.advanced.subagentPreferredProvider"></select>
@@ -1625,7 +1640,7 @@
                 <div class="model-assign-row" data-assign="compact">
                   <div class="model-assign-label">
                     <label for="cfgCompactProviderId" data-i18n="settings.models.row.compact">上下文压缩</label>
-                    <p class="field-help muted" data-i18n="settings.models.row.compactHint">对话太长时用它把前文压成摘要。跟随 = 用当前对话自己的引擎（命令行引擎走原生压缩）。电量表弹层里也能改。</p>
+                    <p class="field-help muted" data-i18n="settings.models.row.compactHint">长线程压缩用，跟随则用该线程引擎，CLI 走原生压缩</p>
                   </div>
                   <div class="model-assign-pick">
                     <select id="cfgCompactProviderId" aria-label="压缩用的服务商" data-i18n-attr="aria-label:settings.models.row.compactProvider"></select>
@@ -1646,7 +1661,7 @@
           <!-- W6：服务商卡片仍是草稿 ＋ 显式保存（地址、密钥、模型清单要一起改完才有意义）；保存键从弹窗页脚挪到卡片正下方， -->
           <!-- 有没存的改动时亮起。别处（线程头、电量表、管家、模型分配）同时改了同一份 providers，保存前会先三方合并，不回滚。 -->
           <div class="settings-tab" id="stab-providers">
-            <p class="muted prov-hint" data-i18n="settings.providers.hint">在这里设置服务商地址、密钥和模型清单，在「模型分配」里选模型。密钥保存在本机，测试和请求时可能发往所填地址。</p>
+            <p class="muted prov-hint" data-i18n="settings.providers.hint">在此配置服务商地址、密钥和模型清单，去「模型分配」选用。密钥存在本机，测试与使用时会发给所填地址。</p>
             <div id="providersList" class="providers-list"></div>
             <div class="prov-add">
               <select id="providerPresetSelect"></select>
@@ -1664,7 +1679,6 @@
           <!-- --max-turns 去了「用量与限额」、权限弹窗桥接去了「权限与安全」、MCP 命令模式去了「集成与 MCP」。 -->
 <!-- ===== 语音识别（2026-10 设置补全：修前 renderAsrSettings 追加在「服务商」页最底下）===== -->
           <div class="settings-tab" id="stab-voice">
-            <p class="muted prov-hint" data-i18n="settings.voice.pageHint">输入框麦克风用哪个语音识别、实时还是整段、句尾要不要改错。</p>
           </div>
 
           <div class="settings-tab" id="stab-claude">
@@ -1676,14 +1690,14 @@
             </section>
             <section class="settings-section" id="settingsSecCliEndpoint" data-agent-cli-only="claude" aria-labelledby="settingsSecCliEndpointHeading">
               <h4 id="settingsSecCliEndpointHeading" class="settings-subhead" data-i18n="settings.anthropicEndpoint.title">第三方 Anthropic 兼容端点（Coding Plan）</h4>
-            <p class="muted prov-hint" data-agent-cli-only="claude" data-i18n="settings.anthropicEndpoint.hint">在此配置的端点/密钥/模型会直接注入 Claude CLI 子进程的环境变量，驱动真实对话（不再只是模型清单探测），无需手动 setx。模型可在顶栏「模型」里热切。</p>
+            <p class="muted prov-hint" data-agent-cli-only="claude" data-i18n="settings.anthropicEndpoint.hint">自动注入 Claude CLI 进程，顶栏可随时换模型</p>
             <div class="field-row" data-agent-cli-only="claude">
               <label for="cfgClaudeEndpointPreset" data-i18n="settings.preset">预设</label>
               <select id="cfgClaudeEndpointPreset"></select>
               <button type="button" id="applyClaudeEndpointPresetBtn" class="mini" data-i18n="settings.applyPreset">应用预设</button>
             </div>
             <template data-form="cliEndpoint"></template>
-            <p class="muted prov-hint" data-agent-cli-only="claude" data-i18n="settings.pricing.hint">若上方端点是第三方 Coding Plan，此处单价供成本估算参考（后端支持时生效）。当前第三方计划内用量默认只显 token 消耗；计划内（订阅）计费不等于按量扣费，切勿当作实际花费。</p>
+            <p class="muted prov-hint" data-agent-cli-only="claude" data-i18n="settings.pricing.hint">上方为第三方 Coding Plan 时，此处单价仅供估算参考，需后端支持。第三方套餐默认只显示 token 消耗。订阅计费不等于按量扣费，切勿当作实际花费。</p>
             </section>
             <section class="settings-section" id="settingsSecCliModels" data-agent-cli-only="claude" aria-labelledby="settingsSecCliModelsHeading">
               <h4 id="settingsSecCliModelsHeading" class="settings-subhead" data-i18n="settings.modelDiscovery">模型清单发现</h4>
@@ -1693,14 +1707,14 @@
             <!-- 从「命令行引擎」段挪进这一段专家项；控件 id 与设置键（betaInterleavedThinking／thinkingBudget）一个没动。 -->
             <section class="settings-section settings-expert-only" id="settingsSecCliLegacyThinking" data-agent-cli-only="claude" aria-labelledby="settingsSecCliLegacyThinkingHeading">
               <h4 id="settingsSecCliLegacyThinkingHeading" class="settings-subhead" data-i18n="settings.agentCli.sectionLegacyThinking">老模型思考选项（专家）</h4>
-              <p class="field-help muted" data-i18n="settings.agentCli.legacyThinkingHint">新模型（Opus／Sonnet 4.6 起）用自适应思考，由「思考强度」控制；下面两项只影响不支持自适应思考的老模型或老版本 CLI，一般留空、不勾。</p>
+              <p class="field-help muted" data-i18n="settings.agentCli.legacyThinkingHint">Opus/Sonnet 4.6 起由「思考强度」控制，以下两项仅针对旧模型与旧 CLI</p>
               <template data-form="cliThinking"></template>
             </section>
           </div>
 
           <!-- ===== Agent roles ===== -->
           <div class="settings-tab" id="stab-agents">
-            <p class="muted prov-hint" data-i18n="settings.agentRoles.hint">同一套角色可用于 OpenAI 兼容 API 和 Claude CLI。Claude 使用原生 --agents；项目中的 .claude/agents 也会自动识别并显示。</p>
+            <p class="muted prov-hint" data-i18n="settings.agentRoles.hint">通用于各引擎，自动识别 .claude/agents</p>
             <div id="agentRoleDriverStatus" class="agent-role-driver-status" data-claude-only></div>
             <div class="agent-role-toolbar">
               <label for="agentRoleScope" data-i18n="settings.agentRoles.scope">编辑范围</label>
@@ -1718,7 +1732,7 @@
           <div class="settings-tab" id="stab-network">
             <section class="settings-section" id="settingsSecSearch" aria-labelledby="settingsSecSearchHeading">
               <h4 id="settingsSecSearchHeading" class="settings-subhead" data-i18n="settings.network.sectionSearch">搜索服务</h4>
-              <p class="muted prov-hint" data-i18n="settings.network.hint">配置后 AI 可以联网搜索；断网时自动读本地缓存。</p>
+              <p class="muted prov-hint" data-i18n="settings.network.hint">配置后可联网搜索，断网时自动读本地缓存</p>
               <template data-form="search"></template>
             </section>
           </div>
@@ -1730,7 +1744,7 @@
           <div class="settings-tab" id="stab-integrations">
             <section class="settings-section" id="settingsSecDesktop" aria-labelledby="settingsSecDesktopHeading">
               <h4 id="settingsSecDesktopHeading" class="settings-subhead" data-i18n="settings.integrations.desktopTitle">桌面控制（Ruyi Computer Control）</h4>
-              <p class="muted prov-hint" data-i18n="settings.integrations.hint">接入桌面控制后，AI 可以截图、操作窗口和识别文字。Claude 引擎通过 CLI 启动组件，原生 Provider 引擎通过工作台内置的 MCP 客户端连接。桌面控制原名 ai-computer-control，安装文件夹和 Claude Desktop 中的服务名沿用原名。</p>
+              <p class="muted prov-hint" data-i18n="settings.integrations.hint">截图、控窗与识字，文件夹与服务名仍叫 ai-computer-control</p>
               <template data-form="desktopOn"></template>
               <div class="field-block">
                 <label data-i18n="settings.detectionStatus">探测状态</label>
@@ -1745,7 +1759,6 @@
             <!-- 第55波 EC-C 55c：统一连接器清单 + 健康灯 + 重测/启停/移除。v1.0.2 (G5c) 的「从文件夹导入」只留这一枚。 -->
             <section class="settings-section" id="settingsSecMcp" aria-labelledby="settingsSecMcpHeading">
               <h4 id="settingsSecMcpHeading" class="settings-subhead" data-i18n="settings.mcp.title">MCP 连接器运维</h4>
-              <p class="muted prov-hint" data-i18n="settings.mcp.hint">查看全部连接器（内置桌面 / 用户导入 / drop-in 目录）的连接状态与失败原因，可重测、启停或移除，无需手改 JSON 配置。</p>
               <div class="adv-row">
                 <button type="button" id="mcpRefreshBtn" class="btn btn-sm btn-ic" data-icon="refresh" data-icon-size="14" data-i18n="settings.mcp.refreshAll">全部重测</button>
                 <button type="button" id="mcpImportBtn" class="btn btn-sm btn-ic" data-icon="folder" data-icon-size="14" data-i18n="settings.mcp.import">从文件夹导入 MCP…</button>
@@ -1763,20 +1776,19 @@
 
           <!-- ===== 扩展组件（2026-10 设置补全：从「集成与 MCP」末尾拆出成独立页签，provider-settings.js 的 renderToolboxSettings 画进 #toolboxSettingsHost）===== -->
           <div class="settings-tab" id="stab-toolbox">
-            <p class="muted prov-hint" data-i18n="settings.toolbox.pageHint">本地语音识别、长录音转写、扫描件识字等可选组件，用「如意组件管理器」安装，在 github.com/wangzhe04/ruyi-toolbox/releases 下载。装好后重新打开如意，就会出现在这里；可以逐个停用。</p>
+            <p class="muted prov-hint" data-i18n="settings.toolbox.pageHint">用「如意组件管理器」安装，重新打开如意后出现在这里：github.com/wangzhe04/ruyi-toolbox/releases</p>
             <div id="toolboxSettingsHost"></div>
             <p class="setcat-empty muted" id="toolboxSettingsEmpty" data-i18n="settings.toolbox.empty">还没有发现可选组件。装好并重新打开如意以后，会出现在这里。</p>
           </div>
 
           <!-- ===== 技能与模板（2026-10 设置补全：技能库、存下来的一键任务、提示词模板，修前只在输入栏按钮、命令面板与消息菜单里）===== -->
           <div class="settings-tab" id="stab-skills">
-            <p class="muted prov-hint" data-i18n="settings.skills.pageHint">技能、存下来的一键任务和提示词模板都在这里管理。</p>
             <div id="settingsSkillsHost"></div>
           </div>
 
           <!-- ===== 迁移中心（2026-10 设置补全：修前运行时追加在「集成与 MCP」末尾、简易模式下整页被藏，用户找不到。区块仍由 migration-center.js 运行时挂进来）===== -->
           <div class="settings-tab" id="stab-migration">
-            <p class="muted prov-hint" data-i18n="settings.migration.pageHint">从 Claude Code、Codex、Kimi Code 和老版本如意导入指令、MCP 与技能；每一步都可以撤销。</p>
+            <p class="muted prov-hint" data-i18n="settings.migration.pageHint">每一步导入均可撤销</p>
           </div>
 
           <!-- ===== 体检 ===== -->
@@ -1784,7 +1796,6 @@
             <div class="settings-section-head">
               <div>
                 <h4 class="settings-subhead" data-i18n="settings.doctor.title">运行环境体检</h4>
-                <p class="muted prov-hint" data-i18n="settings.doctor.hint">检查服务、Claude CLI、Node.js、Git、搜索和桌面能力是否可用。</p>
               </div>
               <button type="button" id="refreshDoctorBtn" class="mini" data-i18n="settings.doctor.refresh">重新体检</button>
             </div>
@@ -1794,7 +1805,6 @@
             <details class="diagnostic-details">
               <summary>
                 <span data-i18n="settings.doctor.rawEvents">调试记录</span>
-                <span class="muted" data-i18n="settings.doctor.rawEventsHint">仅在排查问题或提交 bug 时需要</span>
               </summary>
               <div class="diagnostic-details-body">
                 <div class="debug-head">
@@ -1849,7 +1859,7 @@
                 <label data-i18n="settings.doctor.performance">性能观测</label>
                 <button id="metricsRefreshBtn" class="mini" data-i18n="common.refresh">刷新</button>
               </div>
-              <p class="changes-hint muted" data-i18n="settings.doctor.performanceHint">查看内存、请求耗时和最慢请求；请求统计在重启后重置。</p>
+              <p class="changes-hint muted" data-i18n="settings.doctor.performanceHint">请求统计在重启后重置</p>
               <div id="metricsPanel" class="storage-panel" aria-live="polite"></div>
             </section>
           </div>
@@ -1885,7 +1895,7 @@
                   <button type="button" id="ovPickBtn" class="btn btn-sm" data-i18n="settings.update.browse">选择 zip…</button>
                   <code id="ovZipPath" class="adv-val" style="flex:1;overflow:hidden;text-overflow:ellipsis">—</code>
                 </div>
-                <p class="field-help muted" data-i18n="settings.update.selectZip.hint">先预检(路径/完整性/版本兼容/幂等)再决定是否应用。CLI 救援:Manage-Overlay.cmd apply。</p>
+                <p class="field-help muted" data-i18n="settings.update.selectZip.hint">先预检兼容性与完整性再应用，命令行救援用 Manage-Overlay.cmd apply</p>
               </div>
               <div class="field-block">
                 <div class="adv-row">
@@ -1905,7 +1915,7 @@
                 </div>
                 <p class="field-help muted" id="ovCompat"> </p>
                 <p class="field-help muted">SHA-256: <code id="ovSha256" style="overflow-wrap:anywhere">—</code></p>
-                <p class="field-help muted" data-i18n="settings.update.sha256Hint">只使用官方下载页上的更新包，应用前请把上面的 SHA-256 与下载页上的值比对。</p>
+                <p class="field-help muted" data-i18n="settings.update.sha256Hint">只用官方下载页的更新包，应用前核对上方 SHA-256 与下载页一致。</p>
                 <div id="ovErrors" class="error-card-next" style="display:none"></div>
               </div>
               <div class="field-block" id="ovResultBox" style="display:none">
@@ -1933,7 +1943,7 @@
         <div class="modal-foot">
           <div class="settings-foot-status">
             <span id="settingsStatus" class="muted" role="status" aria-live="polite"></span>
-            <p class="settings-save-hint muted" data-i18n="settings.saveHint">普通设置改后即时保存；服务商和隐私设置需点击各自的保存按钮。</p>
+            <p class="settings-save-hint muted" data-i18n="settings.saveHint">普通设置即时生效，服务商和隐私设置需点保存</p>
           </div>
           <span class="composer-spacer"></span>
           <button type="button" data-close-modal data-i18n="common.close">关闭</button>

@@ -164,6 +164,49 @@ test('a failure inside of an answer (status 200) is cleaned like an error reply,
   } finally { globalThis.fetch = real; }
 });
 
+test('Responses failure frames and last_error scrub private User and Token headers before errors and raw events', async t => {
+  const { openAiStreamOnce } = require('../../ruyi-workbench/app/server.js'), wire = wires.responses;
+  const extraHeaders = { User: 'fixture', Token: 'fixture-synthetic' };
+  const provider = service({ apiStyle: 'responses', apiKey: '', extraHeaders, connection: { auth: 'none', plainHeaders: [] } });
+  const headers = wire.requestHeaders(provider, {}), echoed = extraHeaders.User + ' / ' + extraHeaders.Token;
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const ask = async (payload, stream) => {
+    const events = [], text = JSON.stringify(payload);
+    globalThis.fetch = async (_url, init) => {
+      assert.equal(init.headers.User, extraHeaders.User);
+      assert.equal(init.headers.Token, extraHeaders.Token);
+      return new Response(stream ? 'data: ' + text + '\n\n' : text, { headers: { 'content-type': stream ? 'text/event-stream' : 'application/json' } });
+    };
+    const result = await openAiStreamOnce({ chatUrl: wire.completionUrl(provider), protocol: wire, headers,
+      body: { model: 'm', stream, input: [] }, onEvent: evt => events.push(evt), markUsage() {}, touch() {}, rawSeqRef: { n: 0 } });
+    return { result, events };
+  };
+  for (const stream of [false, true]) {
+    const send = data => ask(stream ? { type: 'response.failed', response: data } : data, stream);
+    const failed = await send({ status: 'failed', last_error: { code: 'server_error', message: echoed } });
+    assert.match(failed.result.httpError, /«redacted» \/ «redacted»/);
+    assert.doesNotMatch(JSON.stringify(failed), /fixture|synthetic/);
+    if (stream) {
+      for (const payload of [
+        { type: 'response.failed', response: { detail: echoed } },
+        { type: 'response.completed', response: { status: 'failed', detail: echoed } },
+        { type: 'response.completed', response: { last_error: { message: echoed } } },
+        { status: 'failed', detail: echoed },
+        { last_error: { message: echoed } },
+      ]) {
+        const frame = await ask(payload, true);
+        assert.equal(frame.events.filter(evt => evt.type === 'raw_line').length, 1);
+        assert.match(JSON.stringify(frame.events), /«redacted»/);
+        assert.doesNotMatch(JSON.stringify(frame), /fixture|synthetic/);
+      }
+    }
+    const answer = { status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: echoed }] }] };
+    const ok = await ask(stream ? { type: 'response.completed', response: answer } : answer, stream);
+    assert.equal(ok.result.text, echoed);
+  }
+});
+
 test('a hidden value whose row was renamed: the refusal names the row, the card marks it, other letters keep it', async () => {
   const disk = saved({ connection: { ...service().connection, query: [{ name: 'code', value: PARAM }] } }), shown = maskSecrets(disk).providers[0];
   const refused = change => { const copy = clone(shown); change(copy); return maskedSecretConflicts({ providers: providersAsGiven([copy], disk) }, disk); }, rename = name => copy => { copy.extraHeaders = { 'X-Department': 'sales-east', [name]: copy.extraHeaders['X-Gateway-Token'] }; };
@@ -291,6 +334,16 @@ test('a failed test has a code of its own for each reason, also for a certificat
     ProviderCheckHooks.computerProxy = async url => { assert.equal(url, 'https://ai.corp.example/v1/chat/completions'); return 'http://proxy.corp.example:8080'; };
     assert.deepEqual(await got(), ['provider.test_unreachable_proxy', 'network_down', 0]);
     replies([401, `{"error":"Incorrect API key: ${KEY}"}`]); assert.deepEqual(await got(), ['provider.test_unauthorized', 'provider_misconfigured', 401]);
+    const clauses = [
+      ["This organization can't receive replies from Claude right now. An Admin can visit https://portal.anthropic.com/verify?org=synthetic-private", 'provider.test_organization_blocked'],
+      ['Not a Claude Code client', 'provider.test_client_only'],
+    ];
+    for (const [message, code] of clauses) {
+      replies([200, '{"data":[{"id":"m"}]}'], [403, JSON.stringify({ error: { message, type: 'permission_error' } })]);
+      const denied = await ProviderCheck.test({ ...provider, apiStyle: 'anthropic' });
+      assert.deepEqual([denied.code, denied.errorClass, denied.request?.status, denied.others], [code, 'provider_misconfigured', 403, undefined]);
+      assert.doesNotMatch(JSON.stringify(denied), /synthetic-private/);
+    }
     for (const text of ['Missing API key', 'Authorization header is required', 'no api-key header', '缺少认证请求头', '未提供密钥']) { replies([401, text]); assert.deepEqual(await got(), ['provider.test_key_place', 'provider_misconfigured', 401], text); }
     replies([200, '{"data":[{"id":"m"}]}'], [404, '{"error":"no route"}']); assert.deepEqual(await got(), ['provider.test_not_found', 'provider_misconfigured', 404]);
     replies([200, '{"data":[{"id":"m"},{"id":"n"}]}'], [404, '{"error":"model m does not exist"}']); const reply = await ProviderCheck.test(provider);

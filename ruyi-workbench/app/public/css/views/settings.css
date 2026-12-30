@@ -594,6 +594,42 @@
 #settingsModal .model-assign-group .model-assign-row { border-top: none; padding-bottom: 0; }
 #settingsModal .model-assign-group + .model-assign-row { margin-top: var(--sp-3); }
 
+/* Order follows the saved list. Let the controls wrap to the width of the settings pane. */
+#settingsModal #cfgStewardFallbacks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+#cfgStewardFallbacks :is(p, label, .field-help) { margin: 0; }
+#cfgStewardFallbackPrimary {
+  padding-inline-start: var(--sp-2);
+  border-inline-start: 2px solid var(--accent);
+  font-weight: 600;
+}
+#cfgStewardFallbackPrimary[data-state="warning"] { border-color: var(--warn-fg); color: var(--warn-fg); }
+#cfgStewardFallbacks :is(.steward-fallback-title, .steward-fallback-row, .steward-fallback-actions, .steward-fallback-pick) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+#cfgStewardFallbacks .steward-fallback-title { justify-content: space-between; }
+#cfgStewardFallbackTitle { font-weight: 600; }
+#cfgStewardFallbacks .steward-fallback-row { padding: var(--sp-2) 0; border-block-start: 1px solid var(--line); }
+#cfgStewardFallbacks .steward-fallback-row:focus-within { background: var(--accent-soft); }
+#cfgStewardFallbacks .steward-fallback-name { flex: 1 1 13rem; min-width: 0; }
+#cfgStewardFallbacks .steward-fallback-name span { font-size: var(--fs-xs); }
+#cfgStewardFallbacks .steward-fallback-name .muted { margin-inline-start: var(--sp-2); }
+#cfgStewardFallbacks .steward-fallback-reason { display: block; color: var(--warn-fg); }
+#cfgStewardFallbacks .steward-fallback-actions { gap: var(--sp-1); }
+#cfgStewardFallbacks .steward-fallback-pick select { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
+#cfgStewardFallbacks :is(button, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#cfgStewardFallbackList:empty { display: none; }
+#cfgStewardFallbackStatus:empty { margin-top: calc(-1 * var(--sp-2)); }
+
 /* ── W6 服务商卡片的保存条：页脚不再有「保存」，保存键落在卡片正下方；有没存的改动时整条亮起。 ── */
 #settingsModal .prov-savebar {
   display: flex;

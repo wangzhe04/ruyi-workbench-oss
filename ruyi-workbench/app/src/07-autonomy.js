@@ -2571,6 +2571,8 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     ? { contextOverflow: true, retryWithoutTools: true } : { contextOverflow: true };
   for (let left = allowCompatibilityRetry ? 8 : 0; res && (res.status === 400 || res.status === 422); left -= 1) {
     let t = ''; try { t = await res.text(); } catch { /* ignore */ }
+    const restricted = wire.clientRestriction?.(t);
+    if (restricted) return withPictures({ httpError: 'HTTP ' + res.status + ': ' + restricted, clientRestricted: true, toolsRejected: false, text: '', reasoning: '', toolCalls: [] });
     const failed = extra => withPictures({ httpError: `HTTP ${res.status}${t ? ': ' + redact(t.slice(0, 500)) : ''}`, ...extra, text: '', reasoning: '', toolCalls: [] });
     const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
     if (definiteOverflow) return failed(overflowFailure());
@@ -2594,6 +2596,8 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   }
   if (!res || !res.ok) {
     let d = ''; if (res) { try { d = await res.text(); } catch { /* ignore */ } }
+    const restricted = wire.clientRestriction?.(d);
+    if (restricted) return withPictures({ httpError: 'HTTP ' + res.status + ': ' + restricted, clientRestricted: true, toolsRejected: false, text: '', reasoning: '', toolCalls: [] });
     // v1.0-S6 (B): tag a gateway-unavailable status (502/503/504) so the caller can fail over to a backup
     // endpoint. This is still a pre-first-byte failure (we только read the error body, not an SSE stream).
     // Auth/request/rate-limit statuses (401/403/400/404/422/429) carry NO failoverStatus → caller won't switch.
@@ -2624,7 +2628,9 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     // 修前这里把 failed / failedDetail 全丢了,落成「空回复」,真因(额度用尽 / 拒答 / 服务端报错)用户看不到。用量照记(失败那一发也花了钱)。
     if (d.usage) markUsage(d.usage);
     if (d.failureText) {
-      return withPictures({ text: d.text, reasoning: d.reasoning, finishReason: 'error', toolCalls: [], httpError: redact(String(d.failureText).slice(0, 500)), providerResponseId: d.responseId });
+      const failure = { text: d.text, reasoning: d.reasoning, finishReason: 'error', toolCalls: [], httpError: redact(String(d.failureText).slice(0, 500)), providerResponseId: d.responseId };
+      if ((d.hadOutput || d.text || d.reasoning || d.toolCalls?.length) && providerCallIsTransient(failure)) failure.hadOutput = true;
+      return withPictures(failure);
     }
     // E6: surface reasoning before content, matching the streaming order (a non-streaming endpoint's reasoning
     // chain used to be invisible in the UI).
@@ -2717,7 +2723,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       if (e && e.name !== 'AbortError' && e.cause) { try { e.message = providerThrownErrorText(e); } catch { /* 只读 message:保持原样 */ } }
       const partial = finish();
       if (!ctrl?.signal?.aborted && providerConnectionReset(e)) {
-        if (!partial.text && !partial.reasoning && !partial.toolCalls?.length && !partial.finishReason) {
+        if (!partial.hadOutput && !partial.text && !partial.reasoning && !partial.toolCalls?.length && !partial.finishReason) {
           return withPictures({ ...partial, httpError: e.message, transportError: e.message, transportReason: 'connect', disconnected: true });
         }
       }
@@ -2752,7 +2758,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   if (!done && !out.httpError && !out.finishReason) {
     out.httpError = 'stream ended unexpectedly (connection closed before a finish_reason or end-of-stream marker)';
     // 一个字都还没出就断了:与首字节前的断线同一回事,重试不会重放任何内容。
-    if (!out.text && !out.reasoning && !out.toolCalls?.length) Object.assign(out, { disconnected: true, transportError: out.httpError, transportReason: 'connect' });
+    if (!out.hadOutput && !out.text && !out.reasoning && !out.toolCalls?.length) Object.assign(out, { disconnected: true, transportError: out.httpError, transportReason: 'connect' });
   }
   // What is left may say the opposite. Calls are turned down as incomplete (06x toolArgsRefusal), and the model asks again; words alone end like a cut connection.
   if (unreadable && !out.httpError) {
@@ -2760,6 +2766,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     for (const tc of calls) tc.rawArgs += ' …';
     if (!calls.length) out.httpError = 'stream ended unexpectedly (a piece of it could not be read)';
   }
+  if (out.httpError && out.toolCalls?.some(tc => !tc.serverSide || tc.item?.status !== 'completed') && providerCallIsTransient(out)) out.hadOutput = true;
   return out.httpError ? withPictures(out) : out;
 }
 

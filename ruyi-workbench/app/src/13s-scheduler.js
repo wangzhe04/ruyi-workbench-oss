@@ -886,23 +886,24 @@ function schedulerRealign(now, tasks = schedulerRuntime.tasks) {
 }
 
 // ── 触发四段(§3.2)────────────────────────────────────────────────────────
-// 权限档:【天花板 = 全局档,永不含 bypass】。任务没给(''),或给的档不在
-// PERMISSION_MODES 白名单里,或给的是 bypass —— 一律回落全局默认档;给了就与全局档取更紧的那个。这一句是 06j 那半条校验
-// (「不是 bypass 的非空字符串就留着」)的另一半:只有这里读得到 config。
-// 安全修复(审计 D):修前「天花板」只挡了 bypass —— 任务档比全局档【宽】时照样生效(全局 plan、任务 auto
-// → 定时回合按 auto 跑),全局是 bypass 而任务没给档时也原样拿到 bypass(与「永不含 bypass」相悖)。
-// 现在按 06i 的全序(plan < default < acceptEdits < auto < bypass)取 min(任务档 || 全局档, 全局档),
-// 结果若仍是 bypass(只可能来自全局档)一律落到 default。全局档本身不认识 → 按 default 算(fail-closed)。
+// 普通定时任务按快照、现行任务、全局设置中最紧的档执行。全局全自动不能替某个任务作确认。
+// 只有这条任务的快照和现行内容都明确获准，且全局允许自动执行时，才能在这个回合使用全自动。
 function schedulerPermissionModeFor(schedTask, schedConfig, schedLiveTask = schedTask) {
   if (!schedLiveTask) throw Object.assign(new Error('scheduler authority revoked: task removed'), { code: 'SCHEDULER_AUTHORITY_REVOKED' });
-  const wanted0 = String((schedTask && schedTask.autonomy && schedTask.autonomy.permissionMode) || '');
-  const liveWanted0 = String((schedLiveTask.autonomy && schedLiveTask.autonomy.permissionMode) || '');
   const globalRaw = String((schedConfig && schedConfig.permissionMode) || 'default');
   const globalMode = stewardPermissionRank(globalRaw) >= 0 ? globalRaw : 'default';
-  const wanted = (wanted0 && wanted0 !== 'bypass' && wanted0 !== 'bypassPermissions' && PERMISSION_MODES.includes(wanted0)) ? wanted0 : globalMode;
-  const liveWanted = (liveWanted0 && liveWanted0 !== 'bypass' && liveWanted0 !== 'bypassPermissions' && PERMISSION_MODES.includes(liveWanted0)) ? liveWanted0 : globalMode;
-  const narrowest = [wanted, liveWanted, globalMode].reduce((left, right) => stewardPermissionRank(left) <= stewardPermissionRank(right) ? left : right);
-  return (narrowest === 'bypass' || narrowest === 'bypassPermissions') ? 'default' : narrowest;
+  const confirmed = task => task?.autonomy?.permissionMode === 'bypass' && task.autonomy.fullAutoConfirmed === true
+    && ['prompt', 'playbook'].includes(task.payload?.kind) && !task.target?.steward
+    && ['new-session', 'existing-session'].includes(task.target?.mode);
+  if ((globalMode === 'auto' || globalMode === 'bypass') && confirmed(schedTask) && confirmed(schedLiveTask)
+      && schedTask.id === schedLiveTask.id && JSON.stringify(schedTask.target) === JSON.stringify(schedLiveTask.target)
+      && JSON.stringify(schedTask.payload) === JSON.stringify(schedLiveTask.payload)) return 'bypass';
+  const inherited = stewardPermissionRank(globalMode) > stewardPermissionRank('auto') ? 'default' : globalMode;
+  const ordinary = task => {
+    const wanted = task?.autonomy?.permissionMode;
+    return wanted !== 'bypass' && PERMISSION_MODES.includes(wanted) ? wanted : inherited;
+  };
+  return [ordinary(schedTask), ordinary(schedLiveTask), globalMode].reduce((left, right) => stewardPermissionRank(left) <= stewardPermissionRank(right) ? left : right);
 }
 
 // Content stays immutable. Authority remains live and can only retire this
@@ -923,7 +924,13 @@ function schedulerExecutionAuthority(snapshot, liveTask, runId, mode, sessionId)
       revoke(); throw failure();
     }
     if (currentConfig) {
-      const currentMode = schedulerPermissionModeFor(snapshot, currentConfig, current);
+      let currentMode = schedulerPermissionModeFor(snapshot, currentConfig, current);
+      // Explicitly setting the thread to auto can tighten an approved job even when
+      // auto is also the inherited global setting. Follow that edit immediately.
+      if (currentMode === 'bypass') {
+        const own = liveSessionPermissionMode(sessionId);
+        if (own && stewardPermissionRank(own) < stewardPermissionRank(currentMode)) currentMode = own;
+      }
       if (ceiling && stewardPermissionRank(currentMode) < stewardPermissionRank(ceiling)) { revoke(); throw failure(); }
       return currentMode;
     }
@@ -931,7 +938,8 @@ function schedulerExecutionAuthority(snapshot, liveTask, runId, mode, sessionId)
   };
   const unsubscribe = RUYI_EVENTS.subscribe((name, payload) => {
     if (name === 'config.written' && payload && typeof payload.permissionMode === 'string') currentConfig = { permissionMode: payload.permissionMode };
-    else if (name !== 'schedule.changed' || !payload || payload.taskId !== snapshot.id) return;
+    else if (!(name === 'schedule.changed' && payload?.taskId === snapshot.id)
+             && !(name === 'session.permission_mode' && payload?.sessionId === sessionId && snapshot.autonomy?.fullAutoConfirmed)) return;
     try { assertCurrent(); } catch { /* the original owner cancellation retires pending decisions */ }
   });
   return {
@@ -1248,12 +1256,14 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       };
       armTimeout(turnTimeoutMs);
       let result = null;
-      const authority = task.payload.kind === 'playbook' ? schedulerExecutionAuthority(task, schedTask, runId, schedMode, sessionId) : null;
-      // 管家挑的、或管家排任务时指定的已有线程有它自己的档位:取更紧的那个,任务不能把用户收紧过的线程放宽。用户自己排的任务照旧按任务的来。
+      const authority = task.payload.kind === 'playbook' || task.autonomy?.fullAutoConfirmed === true ? schedulerExecutionAuthority(task, schedTask, runId, schedMode, sessionId) : null;
+      // 用户给这个任务的授权不跟着管家转给另一条线程，也不覆盖线程自己明定的更紧权限。
       const within = mode => {
         const byRoute = route && session.id === route.sessionId, bySteward = schedTask.createdBy === 'steward' && task.target.mode === 'existing-session';
-        if (!byRoute && !bySteward) return mode;
-        const own = resolvePermissionMode({ session, config });
+        if (mode === 'bypass' && route && (byRoute || route.note || route.skills?.length || route.tier || route.taintedBy)) {
+          mode = schedulerPermissionModeFor({ ...task, autonomy: {} }, config, schedTask);
+        }
+        const own = byRoute || (bySteward && mode !== 'bypass') ? resolvePermissionMode({ session, config }) : session.permissionMode;
         return stewardPermissionRank(own) >= 0 && stewardPermissionRank(own) < stewardPermissionRank(mode) ? own : mode;
       };
       try {
@@ -1773,11 +1783,11 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     // 读 body 期间表可能变过(并发 DELETE):按 id 重新找,不拿旧下标。
     const current = schedulerRuntime.tasks.find(task => task.id === id);
     if (!current) return send(res, apiFailure('scheduler.not_found', { id }, 'no such scheduler task', 404));
+    const expectedRevision = current.revision, wasOn = current.state.enabled;
     body = await schedulerBindPlaybookBody(body, current);
     // 部分更新:只认这五个顶层键,其余一律不动(id/createdAt/createdBy/revision 由服务端管)。
     // 127 波 2-ter:改档位就走这里 —— target 是整份替换(target.tier 随之生效或消失),不另开工具。
     // workdir 同属服务端自有(S-b):body 里带了也不认,永远取 current 那一份(显式写出来,不靠 ...current 的顺序)。
-    const expectedRevision = current.revision, wasOn = current.state.enabled;
     const invalid = await schedulerTaskAdmission(async operation => {
       if (!schedulerRuntime.tasks.includes(current) || current.revision !== expectedRevision) throw schedulerStorageFailure('task_changed');
       // Fire registration/reconciliation changes runtime state without changing the
@@ -1799,6 +1809,12 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       };
       const normalized = normalizeSchedulerTask(merged, schedulerClockNow());
       if (!normalized.ok) return normalized;
+      // An edit to the action or its destination cannot carry a previous grant into a different job.
+      if (normalized.task.autonomy.fullAutoConfirmed && (body.target?.steward === true
+          || (body.autonomy === undefined && (JSON.stringify(normalized.task.payload) !== JSON.stringify(current.payload)
+            || JSON.stringify(normalized.task.target) !== JSON.stringify(current.target))))) {
+        normalized.task.autonomy = { permissionMode: '' };
+      }
       normalized.task.revision = (Number(current.revision) || 0) + 1;
       // 计划没变时保住盘上的 nextFireAt(改个标题不该把下一次往后推);变了才用新算的那个。
       // 例外:从暂停(含熔断停用)里被重新打开 —— 暂停期间 tick 不碰这条任务,盘上的 nextFireAt 还停在暂停那一刻的

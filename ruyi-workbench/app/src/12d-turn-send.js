@@ -496,8 +496,8 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
   // 把整回合打死。现在与子代理同一份判据 providerCallIsTransient(04h:transportError / 502/503/504 / 429 / 529);
   // 端点切换仍在 streamWithFailover 里先走完,这里只在【所有候选都失败】之后整组再试。transportError 只在首字节前产生
   // (07 openAiStreamOnce:流式开始后的失败直接抛出,不进这里),所以同样不会重放已显示的内容。
-  const askModel = (requestBody, mediaEndpoint, tooLong) => withTransientRetry({
-    maxRetries: mediaEndpoint ? 0 : 3,
+  const askModel = (requestBody, mediaEndpoint, tooLong, hasBackup = false) => withTransientRetry({
+    maxRetries: mediaEndpoint || hasBackup ? 0 : 3,
     signal: ctrl && ctrl.signal,
     isAborted: () => reg.state !== 'running' || Boolean(ctrl && ctrl.signal && ctrl.signal.aborted),
     // 服务商回了 Retry-After(07 openAiStreamOnce 带出 retryAfterMs,已封顶 30 s)就至少等这么久:修前固定 0.5/1/2 s 共约 3.5 s,

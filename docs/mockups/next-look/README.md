@@ -1,6 +1,6 @@
 # 下一版界面：定稿
 
-2026-12-29。这是设计，不是已经做好的界面。打开 [index.html](index.html) 可以点，网址后面加 `#work`、`#work-side`、`#menu-model`、`#menu-model-relay`、`#new`、`#steward`、`#settings-models`、`#settings-limits` 直接到那一屏，再加 `&dark` 看深色。样张里的人名、公司、金额和模型名都是编的。
+2026-12-29 的交互样张。打开 [index.html](index.html) 可以点，网址后面加 `#work`、`#work-side`、`#menu-model`、`#menu-model-relay`、`#new`、`#steward`、`#settings-models`、`#settings-limits` 直接到那一屏，再加 `&dark` 看深色。样张里的人名、公司、金额和模型名都是编的。
 
 ![工作页](work.png)
 
@@ -15,6 +15,7 @@
 - 看控件就知道的，删掉。能用名称、数值、状态说清的，直接显示。原理和例子放进「?」。
 - 涉及危险、删除、外发、权限、花费、隐私的，操作前必须看得见，写短但写全。
 - [texts.json](texts.json) 是 180 条现有说明的定稿：15 条删掉，11 条改成标签，99 条缩短，55 条只理顺。逐条对过意思，中文从约 10,500 字减到约 6,600 字。`do` 写着怎么处理，`delete` 的没有新文字。
+- 2026-12-30 已将这些文字用于工作台，按实际控件名、权限提示和菜单长度校正了其中 18 条。后续调整需同步本清单、`app/public/locales/`、`docs/i18n/locales/` 和 `index.html` 中对应的中文。可运行 `node dev-harness/next-look.static.e2e.js` 和 `node dev-harness/i18n.static.e2e.js` 检查。
 
 ## 各屏
 

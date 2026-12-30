@@ -80,7 +80,8 @@ test('[D] 文案两份语言都齐', async () => {
   for (const field of catalogFields()) {
     if (field.type === 'allowRules' || field.type === 'tierMap') continue;
     need.add(catalogLabelKey(field));
-    need.add(catalogHintKey(field));
+    if (field.key === 'theme') assert.equal(catalogHintKey(field), null);
+    else need.add(catalogHintKey(field));
     if (field.unitKey) need.add(field.unitKey);
     for (const option of field.options || []) need.add(`${field.optionKeyPrefix}${option}`);
     if (field.placeholderKey) need.add(field.placeholderKey);
