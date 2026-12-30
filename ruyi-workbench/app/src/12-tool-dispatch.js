@@ -1987,9 +1987,19 @@ async function readNativeMedia(file, kind, args, ctx, protectedRead) {
     if (!prepared) return result;
     return await wire.register(ctx, result, prepared);
   } catch (error) {
-    const code = typeof error?.code === 'string' && /^privacy\.[a-z0-9_]+$/.test(error.code) ? error.code : 'file_read_failed';
+    let code = typeof error?.code === 'string' && /^privacy\.[a-z0-9_]+$/.test(error.code) ? error.code : 'file_read_failed';
+    // The worker of protected images also reads ordinary videos, and names every failure after privacy. With protection
+    // off that sends people looking for a switch that is not on.
+    if (!protectedRead && signal?.aborted) return { ok: false, code: 'aborted', error: 'File read cancelled' };
+    if (!protectedRead && code.startsWith('privacy.image_')) {
+      // source_limit stands for an empty file as well as for a large one.
+      const size = code === 'privacy.image_source_limit' ? await fsp.stat(file).then(stat => stat.size, () => -1) : -1;
+      code = size > 0 ? 'file_too_large' : size === 0 ? 'file_empty' : 'file_read_failed';
+    }
     return { ok: false, code, hint: code === 'privacy.image_runtime_unavailable'
-      ? 'Protected document and video reads need the verified Windows Full media runtime. Use a supported offline installation, or read a text export.'
+      ? 'Privacy protection is on, and the verified media runtime is missing or could not be checked (the slim package does not include it). Nothing was sent. The user can install the Windows Full package, or turn protection off under Settings, Local privacy protection (设置里的「本地隐私保护」). A text export can be read as it is.'
+      : code === 'file_too_large' ? 'Videos and FBX files can be read up to 128 MiB. Use a shorter or smaller copy.'
+      : code === 'file_empty' ? 'The file has no content. It may still be written, or a download failed.'
       : 'Local media preparation could not complete. Verify the source and try a smaller document or sample window.' };
   }
 }

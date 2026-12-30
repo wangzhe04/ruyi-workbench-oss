@@ -19,7 +19,10 @@ const MediaInspection = (() => {
     video_format_unsupported: 'Use a local MP4, M4V, MOV, MKV, WebM or AVI video file.',
     video_options_invalid: 'Use startSeconds 0–86400, frameCount 1–24, and intervalSeconds 0.25–30. For videoMode:frames use as:image with firstFrame and exclusive endFrame only, plus optional overviewCount (24 total, 4 protected). For adaptive use as:image with optional frameCount and up to 8 priorityRanges in milliseconds.',
     video_source_invalid: 'Use a nonempty local video file of at most 128 MiB.',
-    video_decoder_unavailable: 'The verified offline video decoder is unavailable.',
+    video_decoder_unavailable: 'No video decoder is available on this computer: the slim package has none. Use the Windows Full package of Ruyi, or install FFmpeg and add its bin directory to PATH. Privacy protection is not the reason.',
+    video_component_failed: 'The video component of this installation did not start. Repair or reinstall the Windows Full package.',
+    video_decode_timeout: 'Decoding took longer than 30 seconds. Ask for fewer frames or a short window.',
+    video_mode_unavailable: 'Exact frame ranges and adaptive selection need the video component of the Windows Full package. Without it use videoMode:overview, or a window with startSeconds, frameCount and intervalSeconds.',
     video_decode_failed: 'The local decoder could not read this video track.',
     video_duration_unavailable: 'The video duration could not be estimated. Specify startSeconds and intervalSeconds to read a time window.',
     video_no_frames: 'No video frame was decoded in the requested time window.',
@@ -176,6 +179,80 @@ const MediaInspection = (() => {
           metadata.estimatedDurationMs <= 86400000 ? metadata.estimatedDurationMs : null } : null;
   }
 
+  // What FFmpeg prints about its input. The duration is indented by two spaces and tags of the container by four, before it. Streams
+  // follow the duration, by two spaces or, up to 4.3, by four: a tag that looks like one stands too early to count. Covers of music files are streams, too, and are left out.
+  function ffmpegVideoTrack(text) {
+    const all = text.split(/\r?\n/), lines = all.slice(all.findIndex(line => line.startsWith('  Duration: ')) + 1), stream = /^ {2}(?: {2})?Stream #0:(\d+)(?:\[[^\]]*\])?(?:\([^)]*\))?: /;
+    let track = null;
+    for (let i = 0; i < lines.length && !track; i++) {
+      const line = lines[i], size = /, (\d{1,5})x(\d{1,5})(?=[ ,]|$)/.exec(line), fps = /, ([\d.]+) fps\b/.exec(line);
+      if (!stream.test(line) || !line.replace(stream, '').startsWith('Video: ') || line.includes('(attached pic)') || !size) continue;
+      track = { index: stream.exec(line)[1], width: Number(size[1]), height: Number(size[2]), fps: fps ? Number(fps[1]) : null };
+      // A phone held upright: FFmpeg turns the stills, so the size is turned as well.
+      for (let j = i + 1; j < lines.length && /^ {4}/.test(lines[j]) && !stream.test(lines[j]); j++) {
+        const turned = /^ +(?:displaymatrix: rotation of|rotate +:) *(-?[\d.]+)/.exec(lines[j]);
+        if (turned && Math.abs(Math.round(Number(turned[1]))) % 180 === 90) { [track.width, track.height] = [track.height, track.width]; break; }
+      }
+    }
+    const clock = /^ {2}Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?),/m.exec(text);
+    return { track, durationMs: clock ? Math.round((clock[1] * 3600 + clock[2] * 60 + Number(clock[3])) * 1000) : null };
+  }
+  // The time of the first frame that showinfo saw. Only its own line counts, not a title with the same words. Up to FFmpeg 6 small numbers come as 6.5e-05.
+  function ffmpegFrameSeconds(text) {
+    const seen = /^\[Parsed_showinfo_0 @ [^\]\r\n]*\] n: *0 .*?\bpts_time:(-?[\d.]+(?:e[+-]?\d+)?)/m.exec(text);
+    return seen && Number.isFinite(Number(seen[1])) ? Number(seen[1]) : null;
+  }
+
+  // Stills by FFmpeg where the verified worker is not installed. The answer has the shape of native-video-read.py and
+  // goes through the same checks. FFmpeg opens the file itself, because an MP4 with its index at the end cannot be read
+  // from a pipe; the caller compares the file before and after. request: { count } for an overview, or a list of times in ms.
+  async function ffmpegStills(file, format, request, encoding, signal) {
+    const refuse = code => ({ ok: false, code });
+    const ffmpeg = await locate('ffmpeg');
+    if (!ffmpeg.available) return refuse('video_decoder_unavailable');
+    const until = Date.now() + 30000;
+    const input = ['-protocol_whitelist', 'file', '-format_whitelist', format === 'matroska' ? 'matroska,webm' : format,
+      ...(format === 'mov' ? ['-enable_drefs', '0', '-use_absolute_path', '0'] : [])];
+    // Without an output FFmpeg prints what is in the file and ends with an error code, so only the text counts. run() keeps the
+    // end of a long text, and the duration stands before the chapters: keep the beginning here.
+    let facts = '';
+    await run(ffmpeg.path, ['-nostdin', '-hide_banner', ...input, '-i', file],
+      { signal, timeoutMs: 10000, onStderr: text => { if (facts.length < 1048576) facts += text; } });
+    signal?.throwIfAborted();
+    const { track, durationMs: duration } = ffmpegVideoTrack(facts);
+    if (!track) return refuse('video_decode_failed');
+    const { width, height } = track;
+    if (width * height < 1 || width * height > 8294400) return refuse('video_limits_exceeded');
+    const metadata = { width, height, estimatedFps: track.fps, estimatedDurationMs: duration };
+    if (!Array.isArray(request) && request.count && !(duration >= 2)) return refuse('video_duration_unavailable');
+    const targets = Array.isArray(request) ? request
+      : [...new Set(Array.from({ length: request.count }, (_, i) => Math.round(duration * (i + 0.5) / request.count)))];
+    const frames = [];
+    let wire = 0, budgetReached = false, stoppedAtMs = null;
+    for (const target of targets) {
+      const left = until - Date.now();
+      if (left < 500) { stoppedAtMs = target; break; }
+      // showinfo sees the first frame at or after the target and gives its distance from there.
+      const shot = await run(ffmpeg.path, ['-nostdin', '-hide_banner', '-nostats', ...input, '-ss', (target / 1000).toFixed(3), '-i', file,
+        '-map', '0:' + track.index, '-an', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1', '-frames:v', '1',
+        '-vf', "showinfo,scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease" + ',format=' + (encoding === 'jpeg' ? 'yuvj420p' : 'rgb24'),   // 8 bits, also for 10-bit video
+        ...(encoding === 'jpeg' ? ['-c:v', 'mjpeg', '-q:v', '3'] : ['-c:v', 'png']), '-f', 'image2pipe', 'pipe:1'],
+      { signal, timeoutMs: left, maxStdout: 4 * 1024 * 1024, encoding: 'latin1' });
+      signal?.throwIfAborted();
+      if (shot.timedOut) { stoppedAtMs = target; break; }
+      const after = ffmpegFrameSeconds(shot.stderr);
+      if (!shot.ok || !shot.stdout || after === null) continue;   // past the end of the track, or not decodable: reported as missed
+      const timestampMs = target + Math.max(0, Math.round(after * 1000));
+      if (timestampMs > target + 5000 || frames.length && timestampMs <= frames.at(-1).timestampMs) continue;
+      const data = Buffer.from(shot.stdout, 'latin1').toString('base64');
+      if (wire + data.length > 16 * 1024 * 1024) { budgetReached = true; break; }
+      wire += data.length;
+      frames.push({ requestedMs: target, timestampMs, [encoding]: data });
+    }
+    if (targets.length && !frames.length) return refuse(stoppedAtMs === null ? 'video_no_frames' : 'video_decode_timeout');
+    return { ok: true, metadata, frames, targets, budgetReached, stoppedAtMs };
+  }
+
   // The caller supplies an authorized, bounded snapshot. Only its bytes and the
   // selected demuxer reach the verified worker, never the source path.
   async function videoFrames(file, args = {}, signal, bytes) {
@@ -204,12 +281,23 @@ const MediaInspection = (() => {
     const whitelist = format === 'matroska' ? 'matroska,webm' : format;
     const captureOptions = `protocol_whitelist;ruyi-no-external-io|format_whitelist;${whitelist}|input_format;${format}|max_pixels;8294400`
       + (format === 'mov' ? '|enable_drefs;0|use_absolute_path;0' : '');
-    const result = await MediaImageHooks.runLocalMediaHelper('native-video-read.py', [format, JSON.stringify(request)], bytes, {
-      signal, timeoutMs: 30000, maxBytes: 18 * 1024 * 1024,
-      env: { OPENCV_FFMPEG_CAPTURE_OPTIONS: captureOptions, OPENCV_LOG_LEVEL: 'SILENT' },
-    });
+    let result, byWorker = true;
+    try {
+      result = await MediaImageHooks.runLocalMediaHelper('native-video-read.py', [format, JSON.stringify(request)], bytes, {
+        signal, timeoutMs: 30000, maxBytes: 18 * 1024 * 1024,
+        env: { OPENCV_FFMPEG_CAPTURE_OPTIONS: captureOptions, OPENCV_LOG_LEVEL: 'SILENT' },
+      });
+    } catch (error) {
+      // Only the Full package has the verified runtime. A protected read needs it and stays refused without it.
+      // With protection off, the FFmpeg of this computer is as good here as it is for audio_inspect and subtitles.
+      if (args.protectedVideo || error?.code !== 'privacy.image_runtime_unavailable') throw error;
+      byWorker = false;
+      result = indexed || adaptive ? { ok: false, code: (await locate('ffmpeg')).available ? 'video_mode_unavailable' : 'video_decoder_unavailable' }
+        : await ffmpegStills(file, format, request, encoding, signal);
+    }
     signal?.throwIfAborted();
-    if (result?.ok === false && Object.hasOwn(VIDEO_FAILURES, result.code)) return videoFailure(result.code);
+    // The worker of the Full package says video_decoder_unavailable when its own parts cannot be loaded. That is not a missing package.
+    if (result?.ok === false && Object.hasOwn(VIDEO_FAILURES, result.code)) return videoFailure(byWorker && result.code === 'video_decoder_unavailable' ? 'video_component_failed' : result.code);
     const video = videoMetadata(result?.metadata);
     if (indexed || adaptive) {
       const view = indexed ? indexedVideoResult(result, request, video) : adaptiveVideoResult(result, request, video);
@@ -235,6 +323,7 @@ const MediaInspection = (() => {
     const content = (sampledSeconds.length
       ? 'Video stills at decoded timestamps ' + sampledSeconds.join(', ') + ' seconds. Only the returned frames were sampled.'
       : 'Video track metadata. Use as:image and videoMode:overview for representative stills.')
+      + (result.stoppedAtMs != null ? ' Decoding stopped after 30 seconds. Times from ' + result.stoppedAtMs / 1000 + ' seconds on were not tried.' : '')
       + (missedSeconds.length ? ' No frame was returned for requested times ' + missedSeconds.join(', ') + ' seconds.' : '')
       + ' Audio, subtitle tracks and container tags were excluded.';
     if (useOverview && (!video || (visual ? targets.length > count : targets.length !== 0))) return videoFailure('video_decode_failed');
@@ -249,6 +338,7 @@ const MediaInspection = (() => {
     return { ok: true, mode: 'video', content, coverage, ...(video ? { video } : {}),
       ...(trackIndex ? { trackIndex } : {}), ...(rlink ? { rlink } : {}),
       ...(result.budgetReached ? { imageBudgetReached: true, nextStartSeconds: missedSeconds[0] } : {}),
+      ...(result.stoppedAtMs != null ? { timeBudgetReached: true, nextStartSeconds: result.stoppedAtMs / 1000 } : {}),
       images: result.frames.map((frame, index) => ({ name: 'frame-' + (index + 1) + '.png', mimeType: 'image/' + encoding, data: frame[encoding] })) };
   }
 
@@ -376,7 +466,7 @@ const MediaInspection = (() => {
       const timer = setTimeout(() => { timedOut = true; abort(); }, options.timeoutMs || 5000);
       try {
         child = childProcess.spawn(command, argv, { windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'] });
-        child.stdout.setEncoding('utf8');
+        child.stdout.setEncoding(options.encoding || 'utf8');
         child.stdout.on('data', text => {
           if (options.maxStdout) {
             if (stdout.length + text.length > options.maxStdout) {
@@ -600,5 +690,5 @@ const MediaInspection = (() => {
       nearClipThresholdDbfs: -0.1, listeningPerformed: false,
       note: 'Objective signal analysis, not listening. Near-clip windows flag sample peaks at or above -0.1 dBFS; they do not prove audible distortion. Use file_read on visual evidence and user playback for subjective review.' };
   }
-  return { dependencies, locate, checkSyntax, inspectAudio, audioCollector, isVideoPath, videoFrames, inspectFbx };
+  return { dependencies, locate, checkSyntax, inspectAudio, audioCollector, isVideoPath, videoFrames, ffmpegVideoTrack, ffmpegFrameSeconds, inspectFbx };
 })();
