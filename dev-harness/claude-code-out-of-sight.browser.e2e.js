@@ -76,7 +76,7 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
     await settings('models'); await click(`document.getElementById('setcat_useClaudeCode')`);
     const status = await until(`(text => /找到了/.test(text) ? text : null)(document.getElementById('setcat_useClaudeCode_status')?.textContent || '')`, 500); ok(Boolean(status) && status.includes('claude.cmd'), `B1 打开开关：当场找到了它（${status || await ev(`document.getElementById('setcat_useClaudeCode_status')?.textContent`)}）`); await shot('switch-on');
     ok(await ev(`document.querySelector('#settingsTabs button[data-stab="claude"]').checkVisibility()`) && await ev(`[...document.getElementById('cfgMainProvider').options].some(row => /Claude Code/.test(row.textContent))`), 'B2 它自己那一页和主模型里的一项都回来了');
-    await settings('agents'); ok((await ev(NAMES)).some(([, text]) => /Claude CLI/.test(text)), 'B3 说到它的那几句也回来了');
+    await settings('agents'); ok((await ev(NAMES)).some(([, text]) => /\.claude\/agents/.test(text)), 'B3 说到它的那几句也回来了');
     await fx.escape(); await until(`document.querySelector('#settingsModal:not(.hidden)') ? null : 1`);
     ok(/Claude Code/.test(await menu('engine')), 'B4 线程的菜单里有它');
     await settings('models'); await click(`document.getElementById('setcat_useClaudeCode')`); await until(`document.documentElement.dataset.claudeCode === 'off' ? 1 : null`);

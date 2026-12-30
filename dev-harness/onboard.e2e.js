@@ -87,7 +87,7 @@ function between(hay, startNeedle, endNeedle) {
   ok(/value="none"[^>]*>\s*不启用\s*</.test(netPanel), '① none 显示为「不启用」');
   ok(/id="cfgSearchBaseUrl"/.test(netPanel), '① 面板含 Base URL 文本框 #cfgSearchBaseUrl');
   ok(/id="cfgSearchApiKey"[^>]*type="password"/.test(netPanel) || /id="cfgSearchApiKey"[\s\S]*?type="password"/.test(between(netPanel, 'id="cfgSearchApiKey"', '>')), '① 面板含 API Key password 框 #cfgSearchApiKey');
-  ok(/配置后 AI 可以联网搜索/.test(netPanel), '① 面板顶部人话说明存在');
+  ok(/配置后可联网搜索/.test(netPanel), '① 面板顶部人话说明存在');
 
   // ════════════ ② app.js 首跑引导渲染 + 触发条件 + provider vision ════════════
   ok(/function buildFirstRunState\(/.test(appjs), '② app.js 定义 buildFirstRunState（首跑引导渲染）');

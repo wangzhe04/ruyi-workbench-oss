@@ -65,7 +65,10 @@ const SIMPLE_TABS = PRO_TABS;
       // S2 只操作模型分配表。生成设置未选服务商时，模型和协议始终置灰，与分配表的保存无关。
       const list = document.querySelector('#settingsModal #modelAssignList');
       const target = document.querySelector(${JSON.stringify(selector)});
-      if (!target || !list?.contains(target) || list.querySelector('select:disabled')) return null;
+      if (!target || target.disabled || !list?.contains(target)) return null;
+      // 这三枚模型下拉在同一行没选服务商（「自动」、还没挑备用）时本来就置灰，不是在保存；选了服务商还灰着就照样算没存完。
+      const needsProvider = { cfgStewardStrongModel: 'cfgStewardStrongProviderId', cfgStewardFastModel: 'cfgStewardFastProviderId', cfgStewardFallbackModel: 'cfgStewardFallbackProvider' };
+      if ([...list.querySelectorAll('select:disabled')].some(s => !needsProvider[s.id] || document.getElementById(needsProvider[s.id])?.value !== '')) return null;
       const c = (window.state && window.state.config) || {};
       try { return (${clientPred})(c) ? 1 : null; } catch { return null; }
     })()`, 150);
@@ -293,8 +296,8 @@ const SIMPLE_TABS = PRO_TABS;
     ok(await visible('#cfgOpenaiMaxToolIterations') && await visible('#settingsSecWorkflow') && await visible('#cfgUsageBudgetMonthly'),
       'S7e 用量与限额：工具调用起始轮数、工作流、月度预算简易档都看得见');
     const budgetCopy = await ev(`document.getElementById('cfgOpenaiMaxToolIterations').closest('.field-block').innerText`);
-    ok(/工具调用起始轮数/.test(budgetCopy) && /1–200/.test(budgetCopy) && /每次增加 50 轮/.test(budgetCopy) &&
-      /没有固定总上限/.test(budgetCopy) && !/300/.test(budgetCopy), 'S7e2 显示起始范围和续增规则，移除旧的 300 轮上限');
+    ok(/工具调用起始轮数/.test(budgetCopy) && /1–200/.test(budgetCopy) && /每次加 50 轮/.test(budgetCopy) &&
+      /无固定总上限/.test(budgetCopy) && !/300/.test(budgetCopy), 'S7e2 显示起始范围和续增规则，移除旧的 300 轮上限');
     await switchTab('security');
     // 命令行引擎那一段只对 Claude Code 显示（data-agent-cli-only）—— 这里只钉「简易档不再额外藏它」：
     // 它若不显示，唯一的原因只能是按引擎显隐的 .hidden。
