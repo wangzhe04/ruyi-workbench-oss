@@ -93,7 +93,11 @@ test('what the steward may allow, and what always waits, are the two rows of the
   for (const call of [DELETE, INSTALL, CLOSE, SEND]) assert.equal(verdict(call).delegable, true, `${zh['look.rights.nods.what']}: ${call[2].command}`);
   for (const call of [OFF, SYSTEM, MAIL]) assert.equal(verdict(call).delegable, false, `${zh['look.rights.waits.what']}: ${call[2].command}`);
   assert.equal(verdict(RIDDLE).delegable, false); assert.notEqual(program.stewardPaidSubmissionReason(PAY[1], PAY[2]), '', 'paying: 13l hands it back before anything else');
-  for (const off of [{ enabled: false }, { explicitUnwatch: true }, { liveMode: 'default' }, { liveMode: 'bypass' }]) assert.equal(verdict(DELETE, off).delegable, false, JSON.stringify(off));
+  // Decided by the owner on 2026-12-30: 60 an hour, and threads that never ask are included. What always waits still waits there.
+  assert.equal(verdict(DELETE, { liveMode: 'bypass' }).delegable, true);
+  for (const call of [OFF, SYSTEM, MAIL]) assert.equal(verdict(call, { liveMode: 'bypass' }).delegable, false, `bypass, ${call[2].command}`);
+  assert.equal(verdict(DELETE, { recentCount: 59 }).delegable, true); assert.equal(verdict(DELETE, { recentCount: 60 }).blockedBy, 'hourly_cap');
+  for (const off of [{ enabled: false }, { explicitUnwatch: true }, { liveMode: 'default' }, { liveMode: 'acceptEdits' }, { liveMode: 'plan' }, { liveMode: '' }]) assert.equal(verdict(DELETE, off).delegable, false, JSON.stringify(off));
 });
 
 test('the steward is spoken of only where he can say yes', async () => {

@@ -175,7 +175,7 @@ test('A5 keep example values on separate lines', () => {
 
 wording('W3 paid generation on the default card', 'onboarding.wizard.safety.auto.description', /付费生成/, /paid generation/i);
 for (const key of ['settings.steward.auto.exemptDelegationHint', 'look.rights.nodsHint'])
-  wording('W3 delegation limits ' + key, key, /20/, /20/);
+  wording('W3 delegation limits ' + key, key, /每小时最多代批 60 次/, /Up to 60 delegated approvals per hour/);
 test('A1–3 fallback labels avoid promises and plurals', () => {
   assert.doesNotMatch(en['onboarding.wizard.provider.testSuccess'], /another one/);
   assert.doesNotMatch(en['settings.steward.memory.used'], /times/);

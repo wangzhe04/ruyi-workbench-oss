@@ -1822,7 +1822,7 @@ function stewardExemptScanInput(tier, input) {
   const t = String(tier == null ? '' : tier);
   return (t === 'read' || t === 'edit') ? null : input;
 }
-// 127 波 2-quater B1 ③:给管家看的命令摘录。管道固定为「脱敏 → 尖括号中和 → 以命中处为中心截 300 字」,
+// 127 波 2-quater B1 ③:给管家看的命令摘录。管道固定为「脱敏 → 尖括号中和 → 以命中处为中心截 1200 字(STEWARD_EXEMPT_EXCERPT_CHARS)」,
 // 本函数接的是【已经脱敏】的文本(脱敏表 REDACT_PATTERNS 住在 04,06i 零外部引用,不能在这里调)——
 // 调用方(13k stewardExemptPendingSummary)负责先脱敏,这里只做后两步。
 // 中心点:在中和后的文本里按 hits 的类别顺序重扫一遍,取第一条命中的位置(脱敏会改变长度,不能沿用原文的下标);
@@ -1868,15 +1868,15 @@ function stewardExemptExcerpt(redactedText, hits, maxChars = STEWARD_EXEMPT_EXCE
 // ─────────────────────────────────────────────────────────────────────────────
 // 闸 5:命令全文上限。代批只给【管家真看得完】的命令。
 // 107-S1 ①(46 号文 §5 ⑦b H2 实验 E3):修前这里是 1000,而管家拿到的摘录恒为 STEWARD_EXEMPT_EXCERPT_CHARS
-// = 300 字(以首个命中为中心截)—— 927 字的命令实测 `scannedFully:true`、`delegable:true`,尾部 627 字
+// (那时 300 字,现在 1200 字,以首个命中为中心截)—— 927 字的命令实测 `scannedFully:true`、`delegable:true`,尾部 627 字
 // 【没有任何可达路径】(13i 归一化 needs_you 恒不带 iv.input;13k 的 thread_read 只读已落盘的 toolCalls,
 // 停在待决上的这一条还没落盘)。于是常量直接绑到摘录长度上:两个数字只许有一份,将来改摘录长度闸 5 跟着走,
 // 不会再漂移出「看得见 300、批得了 1000」这个缺口。
 // 【为什么还不够,于是闸 5 多一个合取】:textLength 量的是【脱敏前】的摊平全长,而摘录是
-// `redact() → 中和 → 截 300` 的产物 —— redact 把命中的值换成 `«redacted»`(10 字)并留下标签,
-// 短值上会把文本【撑长】(`PGPASSWORD=pgsecret` 19 字 → 21 字)。于是 300 字以内的原文仍可能在摘录里被截。
+// `redact() → 中和 → 截到上限` 的产物 —— redact 把命中的值换成 `«redacted»`(10 字)并留下标签,
+// 短值上会把文本【撑长】(`PGPASSWORD=pgsecret` 19 字 → 21 字)。于是上限以内的原文仍可能在摘录里被截。
 // 调用方(13l)把它实际交给管家的那段摘录的长度一并喂进来(excerptChars),等于摘录长度上限即视为「截过了」——
-// 恰好 300 字的摘录可能一个字没丢,这一格【宁可误判成要人按】,与本文件其余判据同一条纪律。
+// 恰好到上限的摘录可能一个字没丢,这一格【宁可误判成要人按】,与本文件其余判据同一条纪律。
 // 报的仍是 scan_limit:两者说的是同一件事(管家没看全),blockedBy 多一个名字只会让 13f 的工具描述与
 // 用户手册多一条用户分不清的分支。
 const STEWARD_EXEMPT_DELEGATION_TEXT_MAX = STEWARD_EXEMPT_EXCERPT_CHARS;
@@ -1963,8 +1963,8 @@ function stewardExemptRiskNote(riskNoteRaw) {
 //   enabled      —— config.stewardExemptDelegationV1 === true(闸 1);
 //   liveMode     —— 【活回合】此刻的实效档位(闸 2;没有活回合 / 读不到就是空串)。**不是会话头的档位**:
 //                   会话头与回合实效档可以不一致(定时任务与请求级 permissionMode 走请求级,45 号文 §2-quater.1
-//                   取证 2),判「能不能代批」必须看线程此刻真正按哪一档在跑。只认 'auto'(智能自动);
-//                   bypass 从来不停下来问,也就没有东西可代批。
+//                   取证 2),判「能不能代批」必须看线程此刻真正按哪一档在跑。智能自动与全自动都算;
+//                   别的档位要人自己按。
 //   watched / origin / explicitUnwatch —— 闸 3:2026-10 起只看 explicitUnwatch —— 用户显式按过「别盯了」
 //                   (stewardWatch === false)一律不过,那是用户说「这条我自己看着」,出身是定时任务也一样。
 //                   修前还要求「管家看管(stewardWatchedThread)或定时任务开的」,用户自己开的线程一律不代批;

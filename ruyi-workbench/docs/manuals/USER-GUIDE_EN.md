@@ -898,8 +898,8 @@ that button for you within the rules**, so a scheduled task does not sit blocked
    of you (the permission dialog, the pending-items tray or the right pane), the steward stays out of it** — that one
    waits for your own hand until you minimize it or have been away for more than a minute.
 4. **Not one** of the matched rules is a floor item (floor items are listed below).
-5. The command text was **scanned in full** and is no longer than **the 300 characters the steward can actually
-   see** — what it receives is a 300-character excerpt of the command, so a command that is too long, a scan that
+5. The command text was **scanned in full** and is no longer than **the 1,200 characters the steward can actually
+   see** — what it receives is a 1,200-character excerpt of the command, so a command that is too long, a scan that
    was truncated, or an excerpt that was itself cut off all block delegation: **it may not approve what it
    cannot see**.
 6. The command contains no **concatenation, encoding, or evaluation** — indirect constructions such as
@@ -912,7 +912,7 @@ that button for you within the rules**, so a scheduled task does not sit blocked
    **outbound**, **push-to-remote** or **reaching the internet** is never delegated — deleting files or installing
    software still can be, under the same conditions. When the steward itself read external content in its turn, it
    approves none of them.
-10. **At most 20 times per hour** (the count resets on restart).
+10. **At most 60 times per hour** (the count resets on restart).
 
 **What it will never approve for you** (floor items; any profile, any condition): payments, purchases, and
 transfers; formatting and partitioning; shutdown, restart, and boot-entry changes; registry and firewall changes;
