@@ -10,7 +10,7 @@ const PageSentences=(()=>{
   const make=every('请在当前文件夹做一段角色动作：','Make a character motion in this folder: ?','请使用 HyperLink 文件 REF：','Use HyperLink file REF: ?');
   const beside=every('\\s*时长约 [\\d.]+ 秒。','\\s*About [\\d.]+ seconds long\\.','\\s*可以参考已有的 HyperLink 动作 REF。','\\s*The existing HyperLink motion REF can serve as a reference\\.');
   // All other sentences of the page speak of the tools, of references or of jobs.
-  const machine=/rlink:[a-f0-9]{32}:\d|hyperlink|\b(?:kimodo|motion|file|media)_[a-z]|作业 \S+ 没有做成|没有做成（作业 |续查作业 |标为声音同步点|\bjob \S+ did not work|did not work \(job |follow job \S|as a sync cue/i;
+  const machine=/rlink:[a-f0-9]{32}:\d|hyperlink|\b(?:kimodo|motion|file|media)_[a-z]|作业 \S+ 没有做成|没有做成（作业 |」未完成，作业 [\w.-]+。|续查作业 |标为声音同步点|\bjob \S+ did not work|did not work \(job |" did not finish, job [\w.-]+\.|follow job \S|as a sync cue/i;
   // {own: his words, from: the work that a change is about, changes, wish: he wrote himself what is to be different (otherwise
   // the page wrote which fault is to go), redo: {name, job} of the one that is tried again, foreign: a sentence of the workbench
   // that has no part of his}

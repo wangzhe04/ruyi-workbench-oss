@@ -2173,12 +2173,11 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
   const promptTaskContext = buildPromptTaskContext(message, session);
   const plannedTurnSeq = (Number(session.turnSeq) || 0) + 1;
   const activeTraceId = AgentLoopHooks.makeAgentLoopTraceId(session.id, plannedTurnSeq);
-  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, plannedTurnSeq)}`;
   // 回合中途的存盘都带回合代数闸(02 saveSession 的 dropIfTurnSuperseded):本回合若已被同会话更新的回合顶替
   // (卡在不理会中止的工具里、新回合先跑完),这份旧对象的存盘静默丢掉,不把新回合的消息与历史盖回去。
   const turnSaveOpts = { dropIfTurnSuperseded: true, writer: 'openai-turn', executionOwner };
   const backups = stewardBackupQueue(session, config, provider, attachments, savedProviders);
-  let registration, retiredImages = 0;
+  let registration, fullPrompt, retiredImages = 0;
   // Keep the same input, trace, cancellation, live listeners and turn number. Recreate
   // everything specific to the service (including its wire format, headers, tools and accounting).
   for (;;) {
@@ -2189,6 +2188,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
   const failoverCandidates = TurnParts.turnEndpoints(provider, wire);
 
   if (!registration) await prepareTurnPictures(provider, model, failoverCandidates, attachments, session, executionOwner?.signal);
+  fullPrompt ??= `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, plannedTurnSeq)}`;   // after the words of the pictures are read; once, a spare model gets the same
   const visionHistoryBudget = providerVisionHistoryBudgetBytes(provider);
   const turnPromptAnchors = new WeakSet();
   const brokeOff = error => endUnprepared({ session, reg: registration?.reg, executionOwner, onEvent, provider, model, config,

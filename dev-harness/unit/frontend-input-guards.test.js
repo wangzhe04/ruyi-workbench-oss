@@ -38,6 +38,9 @@ const GUARDED_HANDLERS = [
   ['js/onboarding-wizard.js', 'pathInput.onkeydown = e =>'],                          // 首启向导路径
   ['js/popover.js', 'const onKey = e =>'],                                            // 浮层 Esc
   ['js/steward-chips.js', 'menu.onkeydown = event =>'],                               // 管家菜单(焦点可在搜索框)
+  ['js/look-works.js', "input.addEventListener('keydown',e =>"],                   // 作品架搜索
+  ['js/motion-drag-timeline.js', "input.addEventListener('keydown',e=>"],             // 时间轴帧号
+  ['js/motion-drag.js', "window.addEventListener('keydown',e=>"],                     // 拖动中的回车/Esc
 ];
 
 describe('输入法组合守卫', () => {

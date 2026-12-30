@@ -74,7 +74,7 @@ export function createGesture(signal,snapshot,heldClass='md-held') {
   window.addEventListener('pagehide',cancel,{signal});
   document.addEventListener('visibilitychange',()=>{ if (document.hidden) cancel(); },{signal});
   window.addEventListener('keydown',e=>{
-    if (!owner) return;
+    if (!owner || e.isComposing || e.keyCode===229) return;
     if (e.key==='Escape' || owner.id===null && e.key==='Enter') {
       e.preventDefault(); e.stopImmediatePropagation(); finish(e.key==='Enter');
     }
