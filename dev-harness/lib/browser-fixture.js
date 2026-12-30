@@ -59,7 +59,7 @@ async function startProvider(port, script) {
       return res.end('{"data":[{"id":"fake-model"}]}');
     }
     if (!(req.url || '').includes('/chat/completions')) { res.writeHead(404); return res.end(); }
-    let raw = ''; for await (const chunk of req) raw += chunk;
+    req.setEncoding('utf8'); let raw = ''; for await (const chunk of req) raw += chunk;
     let body = {}; try { body = JSON.parse(raw || '{}'); } catch { body = {}; }
     const messages = Array.isArray(body.messages) ? body.messages : [];
     const streaming = body.stream !== false, frames = [];

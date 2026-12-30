@@ -68,7 +68,7 @@ const SIMPLE_TABS = PRO_TABS;
       if (!target || target.disabled || !list?.contains(target)) return null;
       // 这三枚模型下拉在同一行没选服务商（「自动」、还没挑备用）时本来就置灰，不是在保存；选了服务商还灰着就照样算没存完。
       const needsProvider = { cfgStewardStrongModel: 'cfgStewardStrongProviderId', cfgStewardFastModel: 'cfgStewardFastProviderId', cfgStewardFallbackModel: 'cfgStewardFallbackProvider' };
-      if ([...list.querySelectorAll('select:disabled')].some(s => !needsProvider[s.id] || document.getElementById(needsProvider[s.id])?.value !== '')) return null;
+      if ([...list.querySelectorAll('select:disabled')].some(s => { const by = document.getElementById(needsProvider[s.id] || ''); return !by || by.disabled || by.value !== ''; })) return null;
       const c = (window.state && window.state.config) || {};
       try { return (${clientPred})(c) ? 1 : null; } catch { return null; }
     })()`, 150);
