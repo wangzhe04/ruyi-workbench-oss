@@ -89,9 +89,19 @@ test('one thread switches chat → responses → anthropic → chat and restores
     assert.ok(original.startsWith(first)); // includes the immutable local send time
     assert.ok(requests[3][1].messages.find(m => m.role === 'user').content.startsWith(original));
     assert.ok(requests[4][1].input.find(m => m.role === 'user').content[0].text.startsWith(original));
-    assert.ok(requests[5][1].messages[0].content.some(b => String(b.text).startsWith(original)));
-    // Back on the first route: the messages it has seen are byte for byte the ones it was sent.
-    assert.deepEqual(requests[7][1].messages.slice(0, requests[3][1].messages.length - 1).map(m => m.content).slice(1, 2), requests[3][1].messages.slice(1, 2).map(m => m.content));
+    // Messages: what another service answered travels as quoted reference data with the first request of this one (04i anthropicHandoff),
+    // so that request no longer begins with the first sentence. The sentence is still in it, whole, and the block stays as it was.
+    const lead = i => requests[i][1].messages[0].content.map(block => String(block.text));
+    for (const i of [2, 5, 8]) assert.ok(lead(i).join('\n').includes(JSON.stringify(original).slice(1, -1)), 'first sentence in request ' + i);
+    assert.deepEqual(lead(5), lead(2));
+    assert.deepEqual(lead(8), lead(2));
+    // Back on an earlier route: the messages it has seen are the ones it was sent, and the stored history is not rewritten.
+    const seen = requests[3][1].messages.slice(1);
+    assert.deepEqual(requests[7][1].messages.slice(1, seen.length + 1), seen);
+    assert.deepEqual(requests[6][1].input.slice(0, requests[4][1].input.length), requests[4][1].input);
+    const unmarked = i => JSON.stringify(requests[i][1].messages, (key, value) => (key === 'cache_control' ? undefined : value)).slice(0, -1);
+    assert.ok(unmarked(8).startsWith(unmarked(5)), 'Messages: what it was sent before stays in front');
+    assert.ok(!JSON.stringify(saved.providerHistory).includes('<conversation-history>'), 'the quoted form is only sent');
     for (const [api, body] of requests) {
       const raw = JSON.stringify(body);
       assert.ok(!/prompt_cache_key|prompt_cache_breakpoint/.test(raw), 'no OpenAI-only fields on local gateways');

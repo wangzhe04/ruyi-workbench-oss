@@ -42,7 +42,7 @@ test('a reason in plain words, and "try again" only where it can help', async ()
   assert.deepEqual(codes.filter(code => !canRepeat(failed({ code }))), ['cuda_unavailable', 'prompt_batch_failed', 'prompt_batch_timeout', 'gpu_memory_unknown', 'artifact_changed', 'job_failed']);
   assert.ok(![failed(), failed({ code: 'x' }), { state: 'unknown', cause: { code: 'gpu_busy' } }, { state: 'cancelled' }, null].some(canRepeat));
   assert.equal(againDraft(failed({}, { work: { said: '来个后空翻' } }), '后空翻'), '请把没做成的「后空翻」再做一次。我当时说的是：来个后空翻（上次的作业：j1）');
-  assert.match(whyDraft(failed(), '后空翻'), /「后空翻」没有做成（作业 j1）.*先不要重做/);
+  assert.match(whyDraft(failed(), '后空翻'), /「后空翻」未完成，作业 j1。.*先不要重做/);
 });
 
 test('an invalid report alone does not establish a file change', async () => {

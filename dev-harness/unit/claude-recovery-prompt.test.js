@@ -73,7 +73,7 @@ test('slash commands keep the first token and leave the external summary for ord
 test('native compact with a pending external summary stops before turn admission', async () => {
   const admission = functionBlock(source('13bw-model-choice'), 'admit');
   const scope = { normalizeSessionEngineRoute: () => null, sessionModelRefusal: () => null,
-    configForSessionEngineRoute: config => config, modelChoiceOf: config => config.provider || 'claude-cli', settle() {} };
+    configForSessionEngineRoute: config => config, initialModelState: () => 'ready', modelChoiceOf: config => config.provider || 'claude-cli', settle() {} };
   const admit = Function(...Object.keys(scope), admission + '; return admit')(...Object.values(scope));
   const check = (message, summary, provider = null, native = null) => admit({ session: { agentRecoverySummary: summary, claudeSessionId: native }, body: { message }, config: { provider } });
   await assert.rejects(check('/compact', 'HISTORY'), { apiCode: 'claude.compact_after_summary', statusCode: 409 });
