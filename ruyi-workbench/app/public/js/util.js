@@ -591,7 +591,13 @@ export function rebaseProvidersDraft(base, draft, next, { serverOwned = () => fa
     for (const key of new Set([...Object.keys(was), ...Object.keys(item), ...Object.keys(fresh)])) {
       // A local picture choice and the snapshot checked on save belong together.
       const edited = key === 'visionNow' ? item.vision !== was.vision : !same(item[key], was[key]);
-      const pick = edited ? item[key] : fresh[key];
+      let pick = edited ? item[key] : fresh[key];
+      // Which levels a model has is said model by model: two windows may each have spoken of another one.
+      if (key === 'effortChoices' && edited) {
+        const [old, mine, now] = [was[key] || {}, item[key] || {}, fresh[key] || {}], models = new Set([...Object.keys(mine), ...Object.keys(now)]);
+        const all = [...models].map(id => [id, same(mine[id], old[id]) ? now[id] : mine[id]]).filter(([, levels]) => levels !== undefined);
+        pick = all.length ? Object.fromEntries(all) : undefined;
+      }
       if (pick !== undefined) merged[key] = clone(pick);
     }
     out.push(merged);

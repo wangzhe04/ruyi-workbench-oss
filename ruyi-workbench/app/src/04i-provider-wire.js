@@ -68,10 +68,12 @@ function providerReasoningEffort(provider) {
   const effort = String(provider && (provider.reasoningEffort || provider.reasoning_effort) || '').trim().toLowerCase();
   return PROVIDER_REASONING_EFFORTS.has(effort) ? effort : '';
 }
+// The level that is written down may not exist for this model (another one was chosen since): what is sent is what the menus show (04ic).
 function applyProviderReasoningEffort(body, provider, apiStyle) {
-  const effort = providerReasoningEffort(provider);
-  if (!effort || !body || typeof body !== 'object') return body;
-  providerWireProtocol(apiStyle).applyEffort(body, effort);
+  if (!body || typeof body !== 'object') return body;
+  const wire = providerWireProtocol(apiStyle), effort = EffortLevels.settle(EffortLevels.of(provider, body.model, wire.id), providerReasoningEffort(provider));
+  if (!effort) return body;
+  wire.applyEffort(body, effort);
   return body;
 }
 
@@ -1165,7 +1167,7 @@ function providerDroppedNotices(dropped, locale) {
   const tools = dropped.filter(row => row.field === 'tool').map(row => row.value);
   for (const { field, value } of dropped) {
     const effort = ['reasoning_effort', 'reasoning', 'output_config'].includes(field) && (typeof value === 'string' ? value : value?.effort);
-    if (effort) lines.push(en ? `[This provider does not accept reasoning effort "${effort}" for this model. The model's default is used instead.]` : `[服务商不接受这个模型的思考强度「${effort}」,已改用模型默认值]`);
+    if (effort) lines.push(en ? `[Thinking level ${effort} is not available here. The model's default was used.]` : `[思考档位 ${effort} 不可用，已用模型默认]`);
     else if (field === 'thinking' && value?.type === 'disabled') lines.push(en ? '[This provider does not accept turning thinking off for this model. The model\'s default is used instead.]' : '[服务商不接受给这个模型关闭思考,已改用模型默认值]');
     else if (field === 'thinking' && ['enabled', 'adaptive'].includes(value?.type)) lines.push(en ? '[This provider did not accept the thinking setting for this request. The model answered with its default.]' : '[服务商没有接受这次请求的思考设置,已改用模型默认值]');
     else if (field === 'pictures') lines.push(value);   // 13cc: written where it is known who read the words
@@ -1197,6 +1199,19 @@ function rememberProviderRejections(url, model, dropped) {
   const key = samplingRoute(url, model);
   fieldRejections.set(key, new Map([...(fieldRejections.get(key) || []), ...rows.map(row => [providerFieldTag(row.field, row.value), row.field === 'tool' || row.guess ? Date.now() + 15 * 60 * 1000 : Infinity])]));
   if (fieldRejections.size > 256) fieldRejections.delete(fieldRejections.keys().next().value);
+  return rows.some(row => EFFORT_TAG.test(providerFieldTag(row.field, row.value)));   // a thinking level: the page is told
+}
+const EFFORT_TAG = /^(?:reasoning_effort|reasoning|output_config)=./;
+// The levels a service has refused, model by model: { model: ['max'] }. The menus show what is really used then.
+function providerRefusedEfforts(provider) {
+  const urls = [provider, ...(provider?.extraBaseUrls || []).map(raw => ProviderConnection.atBackup(provider, raw))].map(one => providerWireProtocol(one).completionUrl(one)).filter(Boolean), out = {};
+  for (const [route, tags] of fieldRejections) {
+    const url = urls.find(one => route.startsWith(one + '\n')); if (!url) continue;
+    // Only what the service has said itself. What was found by trying is left out for a quarter of an hour and may have been something else.
+    const levels = [...tags].filter(([tag, until]) => until === Infinity && EFFORT_TAG.test(tag)).map(([tag]) => tag.slice(tag.indexOf('=') + 1)), model = route.slice(url.length + 1);
+    if (levels.length) out[model] = [...new Set([...(out[model] || []), ...levels])];
+  }
+  return out;
 }
 const STREAM_OPTIONS_FIELD = { field: 'stream_options', names: 'stream_options|include_usage' };
 const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice|工具选择' };
@@ -1207,15 +1222,21 @@ function dropRejectedChoice(plain, choice) {
   // Messages requires tool definitions for tool_use / tool_result blocks.
   if (isMessagesBody(plain)) plain.messages = historyAsText(plain, Infinity).messages;
 }
+const EFFORT_FIELDS = ['reasoning_effort', 'reasoning'], EFFORT_NAMES = 'reasoning(?:[_. ]?effort)?(?! models?\\b)|thinking[_ ](?:level|effort)|effort level';
+const EFFORT_REFUSALS = new WeakMap();   // the row of a level that was left out → the words of the service
 function retryWithoutRejectedField(fields) {
   return (body, error, ctx) => {
     // 内容审核的拒绝报文末尾常带一条 …/docs/guides/reasoning 的链接:链接不算点名字段。
     const msg = String(error || '').replace(/https?:\/\/[^\s"'<>)\]]+/g, '');
+    // The same words again, although the thinking level was left out: it was not the level that was meant. It is not noted, and nobody is told that it does not exist.
+    for (const row of ctx?.dropped || []) if (EFFORT_REFUSALS.has(row) && EFFORT_REFUSALS.get(row) === msg) row.innocent = true;
     if (!body || typeof body !== 'object' || !msg || /"code"\s*:\s*"(?:invalid_prompt|content_policy_violation|content_filter)"/i.test(msg)) return null;
     const drop = (field, remember) => {
       const { [field]: value, ...plain } = body;
       if (field === 'tool_choice') dropRejectedChoice(plain, value);
-      if (remember) ctx?.dropped?.push({ field, value });
+      const row = { field, value };
+      if (remember) ctx?.dropped?.push(row);
+      if (EFFORT_FIELDS.includes(field)) EFFORT_REFUSALS.set(row, msg);
       return plain;
     };
     for (const { field, names, effort } of fields) {
@@ -1402,7 +1423,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     createStreamDecoder: createChatStreamDecoder,
     normalizeUsage: usage => usage,
     assistantHistoryFields: reasoningContentField,
-    retryOn400: retryWithoutRejectedField([{ field: 'reasoning_effort', names: 'reasoning(?:[_. ]?effort)?', effort: body => body.reasoning_effort }, TOOL_CHOICE_FIELD, STREAM_OPTIONS_FIELD]),
+    retryOn400: retryWithoutRejectedField([{ field: 'reasoning_effort', names: EFFORT_NAMES, effort: body => body.reasoning_effort }, TOOL_CHOICE_FIELD, STREAM_OPTIONS_FIELD]),
   }),
   responses: Object.freeze({
     nativeMedia: responsesNativeMedia,
@@ -1444,7 +1465,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     createStreamDecoder: createResponsesStreamDecoder,
     normalizeUsage: usage => usage,
     assistantHistoryFields: call => ({ ...reasoningContentField(call), ...(call?.providerBlocks ? { providerBlocks: call.providerBlocks } : {}) }),
-    retryOn400: retryWithoutRejectedField([{ field: 'reasoning', names: 'reasoning(?:[_. ]?effort)?', effort: body => body.reasoning?.effort }, TOOL_CHOICE_FIELD]),
+    retryOn400: retryWithoutRejectedField([{ field: 'reasoning', names: EFFORT_NAMES, effort: body => body.reasoning?.effort }, TOOL_CHOICE_FIELD]),
   }),
   // 批 2:Anthropic Messages(官方与兼容网关)。编解码见 04i-provider-anthropic.js;这里只接线:配对自愈、makeId / redact 钩子。
   anthropic: Object.freeze({

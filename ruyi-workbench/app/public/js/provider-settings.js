@@ -31,7 +31,9 @@ import { claudeCodeHidden, paintClaudeCodeStatus, showClaudeLeftBehind } from '.
 import { answererOf, modelStateOf, settingsChoose, unroutedRoute } from './model-choice.js';
 import { createAgentCliFollow } from './boot-failure.js'; import { showDesktopHands } from './desktop-hands.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
-import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
+import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
+import { effortField } from './effort-field.js';
+import { effortRow } from './thread-effort.js';
 import { connectionParts, failureActions, forgetConnectionRows, placeText, problemsText, setKeyPlace } from './provider-connection.js';   // 3.4：这家服务怎么连（地址照写、参数、密钥放哪、请求头、备用地址）
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
@@ -482,13 +484,8 @@ function updateAgentCliSettingsVisibility() {
   document.querySelectorAll('[data-agent-cli-only]').forEach(node => node.classList.toggle('hidden', node.dataset.agentCliOnly !== type));
   const effort = $('cfgThinkingEffort');
   if (effort) {
-    const supported = agentCliMeta(type).settingsThinkingEfforts;   // null = 全部档位可用
-    for (const option of effort.options) {
-      const unavailable = Boolean(supported && !supported.includes(option.value));
-      option.disabled = unavailable;
-      option.hidden = unavailable;
-    }
-    if (supported && !supported.includes(effort.value)) effort.value = '';
+    const { levels } = effortRow(state.config?.agentEffortRules?.[type], state.config?.model);
+    for (const option of effort.options) option.hidden = option.disabled = Boolean(levels.length && option.value && option.value !== effort.value && !levels.includes(option.value));   // a main model without levels: the setting is for the others
   }
   const hint = $('agentCliCapabilityHint');
   if (hint) hint.textContent = t(`settings.agentCli.hint.${type}`);
@@ -2243,17 +2240,12 @@ function providerCard(p, idx, first = null) {
   reason.appendChild(rc); reason.appendChild(document.createTextNode(' ' + t('provider.reasoning')));
   // 服务商的默认思考强度。对话单独选过强度时，使用对话的选择。
   // 只有「支持思考」打开时才会被发出去 → 关着时置灰不隐藏（用户能看见它存在、知道先开哪个）。空 = 按模型默认、不发送。
-  const effortLbl = el('label', 'prov-cap-field prov-effort');
-  effortLbl.append(el('span', 'prov-cap-caption', t('provider.reasoningEffort')));
-  const effortSel = el('select', 'prov-effort-select');
-  for (const value of PROVIDER_REASONING_EFFORT_CHOICES) {
-    const o = el('option'); o.value = value; o.textContent = t(`provider.reasoningEffort.${value || 'default'}`); effortSel.appendChild(o);
-  }
-  effortSel.value = PROVIDER_REASONING_EFFORT_CHOICES.includes(p.reasoningEffort) ? p.reasoningEffort : '';
-  effortSel.onchange = () => { p.reasoningEffort = effortSel.value; };
-  effortLbl.append(effortSel, el('p', 'field-help muted prov-cap-hint', t('provider.reasoningEffort.hint')));
+  // 有哪几档由后端按服务商和型号给(04ic);认不准的给 Low / High / Max,能逐个型号改。
+  const effortLbl = el('div', 'prov-cap-field prov-effort'), effort = effortField({ provider: p, changed: markProvidersDirty, saved: () => (state.config?.providers || []).find(one => one.id === p.id) });
+  card.addEventListener('change', event => { if (!effort.node.contains(event.target)) effort.paint(); });   // another address, protocol or model: other levels
+  effortLbl.append(el('span', 'prov-cap-caption', t('provider.reasoningEffort')), effort.node, el('p', 'field-help muted prov-cap-hint', t('provider.reasoningEffort.hint')));
   // 思考强度只在思考开着时发:通用协议看「推理链」;Anthropic 协议看「思考」选择(不是「关」就可选)。
-  let syncEffortEnabled = () => { effortSel.disabled = !rc.checked; effortLbl.classList.toggle('is-disabled', !rc.checked); };
+  let syncEffortEnabled = () => { effort.enable(rc.checked); effortLbl.classList.toggle('is-disabled', !rc.checked); };
   rc.onchange = () => { p.reasoning = rc.checked; syncEffortEnabled(); };
   syncEffortEnabled();
   // v1.7: protocol 选择,选项由协议登记表生成(provider-api-styles.js;chat 缺省)。存 p.apiStyle;
@@ -2362,7 +2354,7 @@ function providerCard(p, idx, first = null) {
   const isAnthropic = () => providerApiStyleMeta(sc.value).anthropicOptions;
   syncEffortEnabled = () => {
     const on = isAnthropic() ? thinkingSel.value !== 'off' : rc.checked;
-    effortSel.disabled = !on; effortLbl.classList.toggle('is-disabled', !on);
+    effort.enable(on); effortLbl.classList.toggle('is-disabled', !on);
   };
   const mediaBox = el('div', 'field-block');
   const syncAnthropicVisibility = () => {

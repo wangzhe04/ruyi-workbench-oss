@@ -5533,9 +5533,29 @@
       ]
     },
     {
+      "file": "04ic-effort-levels.js",
+      "layer": "unclassified",
+      "provides": [
+        "EffortLevels"
+      ],
+      "requires": [
+        {
+          "provider": "04i-provider-anthropic.js",
+          "symbol": "normalizeAnthropicThinking",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04i-provider-wire.js",
       "layer": "foundation",
       "provides": [
+        "EFFORT_FIELDS",
+        "EFFORT_NAMES",
+        "EFFORT_REFUSALS",
+        "EFFORT_TAG",
         "OPENAI_STREAM_ERROR_STATUS",
         "PROVIDER_REASONING_EFFORTS",
         "PROVIDER_TOOLS_UNSUPPORTED",
@@ -5580,6 +5600,7 @@
         "providerFieldTag",
         "providerMediaCaps",
         "providerReasoningEffort",
+        "providerRefusedEfforts",
         "providerServerSearchCard",
         "providerToolArgsUnwrapped",
         "providerToolComplaint",
@@ -5634,6 +5655,13 @@
         "withInlineThinking"
       ],
       "requires": [
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerCompletionUrl",
@@ -5868,6 +5896,13 @@
         {
           "provider": "04i-provider-anthropic.js",
           "symbol": "normalizeAnthropicUsage",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
           "kinds": [
             "read"
           ]
@@ -7671,6 +7706,7 @@
         "asrUsesDashscopeNative",
         "claudeExtraDirs",
         "collectDisplayUrlRestores",
+        "configForPage",
         "configSecretValueOrCleared",
         "configUrlOrCleared",
         "followClaudeTurn",
@@ -7693,6 +7729,7 @@
         "mcpSecretValueOrCleared",
         "mcpUpsertEntry",
         "memoryPreflightMustPropagate",
+        "pageEfforts",
         "providerConnectionRefusal",
         "providerFixCompletion",
         "providerLaunchUrls",
@@ -8544,6 +8581,13 @@
         },
         {
           "provider": "04i-provider-wire.js",
+          "symbol": "providerRefusedEfforts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
@@ -8552,6 +8596,13 @@
         {
           "provider": "04ib-model-sight.js",
           "symbol": "ModelSight",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
           "kinds": [
             "read"
           ]
@@ -13706,6 +13757,13 @@
         {
           "provider": "04ib-model-sight.js",
           "symbol": "ModelSight",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
           "kinds": [
             "read"
           ]
@@ -27519,7 +27577,7 @@
         },
         {
           "provider": "05-claude-engine.js",
-          "symbol": "maskProviders",
+          "symbol": "configForPage",
           "kinds": [
             "call"
           ]
@@ -41452,6 +41510,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "subscribeActiveChildEvents",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "pageEfforts",
           "kinds": [
             "call"
           ]

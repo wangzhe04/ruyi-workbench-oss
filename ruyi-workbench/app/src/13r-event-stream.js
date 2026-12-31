@@ -236,9 +236,9 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
-  if (name === 'config.written') {
-    const efforts = lastGoodConfig?.providers?.map(p => [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '']);
-    eventStreamPublish(name, { rights: eventStreamRights(lastGoodConfig), efforts }); return;
+  if (name === 'config.written' || name === 'provider.effort_refused') {   // refused: a service did not take a level (07); the menus show what is used instead
+    const efforts = lastGoodConfig?.providers?.map(p => { const { effortRules, effortRefused = {} } = pageEfforts(p); return [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '', effortRules, effortRefused, p.effortChoices || {}]; });
+    eventStreamPublish('config.written', { rights: eventStreamRights(lastGoodConfig), efforts }); return;
   }
   if (name === 'thread.choices') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, data); return; }   // 02 tellThreadChoices
   if (name === 'thread.rollback') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, { sessionId: data.sessionId }); return; }

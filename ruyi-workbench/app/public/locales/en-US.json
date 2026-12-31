@@ -1107,14 +1107,14 @@
   "provider.pricing.title": "Unit price · Cost estimate (optional, per million tokens)",
   "provider.reasoning": "Reasoning",
   "provider.reasoningEffort": "Thinking effort",
-  "provider.reasoningEffort.default": "Model default (do not send)",
-  "provider.reasoningEffort.none": "None",
-  "provider.reasoningEffort.minimal": "Minimal",
-  "provider.reasoningEffort.low": "Low",
-  "provider.reasoningEffort.medium": "Medium",
-  "provider.reasoningEffort.high": "High",
-  "provider.reasoningEffort.xhigh": "Extra high",
-  "provider.reasoningEffort.max": "Maximum",
+  "provider.reasoningEffort.default": "Model default",
+  "provider.reasoningEffort.none": "none",
+  "provider.reasoningEffort.minimal": "minimal",
+  "provider.reasoningEffort.low": "low",
+  "provider.reasoningEffort.medium": "medium",
+  "provider.reasoningEffort.high": "high",
+  "provider.reasoningEffort.xhigh": "xhigh",
+  "provider.reasoningEffort.max": "max",
   "provider.apiStyle": "Protocol",
   "provider.apiStyle.chat": "Chat Completions",
   "provider.apiStyle.responses": "Responses API",
@@ -1962,12 +1962,12 @@
   "storage.transcriptNote.one": "Engine transcripts (Claude CLI-managed): {{bytes}} / {{count}} file -- auto-cleanup only covers transcripts this workbench spawned, with no live thread refs, past retention",
   "storage.transcriptNote.other": "Engine transcripts (Claude CLI-managed): {{bytes}} / {{count}} files -- auto-cleanup only covers transcripts this workbench spawned, with no live thread refs, past retention",
   "storage.unavailable": "Storage stats unavailable",
-  "thinkingEffort.default": "Default (inherit CLI configuration)",
-  "thinkingEffort.high": "High",
-  "thinkingEffort.low": "Low",
-  "thinkingEffort.max": "Maximum",
-  "thinkingEffort.medium": "Medium",
-  "thinkingEffort.xhigh": "Extra high",
+  "thinkingEffort.default": "CLI default",
+  "thinkingEffort.high": "high",
+  "thinkingEffort.low": "low",
+  "thinkingEffort.max": "max",
+  "thinkingEffort.medium": "medium",
+  "thinkingEffort.xhigh": "xhigh",
   "toast.answerFail": "Failed to send answer: {{p1}}",
   "toast.answerNotDelivered": "The answer was not delivered — this question may have ended",
   "toast.cleanFail": "Cleanup failed: {{err}}",
@@ -7010,7 +7010,7 @@
   ,"settings.agentCli.sectionLegacyThinking": "Older-model thinking options (expert)"
   ,"settings.agentCli.legacyThinkingHint": "Opus/Sonnet 4.6+ use \"Thinking effort\"; the two options below apply only to older models or CLIs."
   ,"net.disconnected": "Lost the connection to the background service (it may have just exited or be restarting). Try again in a moment; if it keeps happening, restart Ruyi."
-  ,"provider.reasoningEffort.hint": "Turn on thinking first. Threads without their own setting use this effort. \"Model default\" sends no effort."
+  ,"provider.reasoningEffort.hint": "Turn on thinking first. Threads without a level of their own use this one."
   ,"provider.audioBaseUrl": "Speech-to-text URL"
   ,"provider.audioBaseUrl.placeholder": "Empty = use the Base URL above"
   ,"provider.audioBaseUrl.hint": "Fill this in only when speech recognition is served from a different address than the main one; otherwise leave it empty."
@@ -9197,26 +9197,16 @@
   ,"look.voice.ready": "Getting ready {{time}}"
   ,"look.voice.listening": "Listening, it goes into the box {{time}}"
   ,"look.voice.writing": "Writing it down"
-  ,"look.think.title": "How long it thinks"
   ,"look.think.off": "Thinking off"
   ,"look.think.off.hint": "Thinking is off for this provider. Models that cannot turn it off think as little as possible. Your level returns when you switch provider."
-  ,"look.think.scope": "this thread and new threads"
-  ,"look.think.scopeNext": "next turn and new threads"
   ,"look.think.threadOnly": "Effort saved for this thread. Could not save it for new threads."
-  ,"look.think.quick": "Quicker"
-  ,"look.think.usual": "As usual"
-  ,"look.think.careful": "Careful"
-  ,"look.think.quick.hint": "Less thinking for simple tasks."
-  ,"look.think.usual.hint": "Enough for most things."
-  ,"look.think.careful.hint": "Thinks longer. May take more time and cost more."
-  ,"look.think.exact": "Now set to: {{value}}."
   ,"look.model.title": "Model"
   ,"look.model.scope": "for this thread only"
   ,"look.model.scopeNext": "this thread only, from the next turn"
   ,"look.model.usual": "your usual one"
   ,"look.model.here": "on this computer"
   ,"look.model.all": "More models and engines"
-  ,"look.model.sentence": "{{model}}, {{think}}"
+  ,"look.model.sentence": "{{model}} · {{think}}"
   ,"look.room.wide": "Plenty of room left in this thread"
   ,"look.room.unknown": "Space left in this thread is unknown"
   ,"look.room.tidy": "Tidy up"
@@ -9570,5 +9560,11 @@
   "look.first.saved": "Saved",
   "look.first.unverified": "No answer confirmed yet. Test the connection in Settings.",
   "look.first.begin": "Get started",
-  "look.first.manage": "Review in Settings"
+  "look.first.manage": "Review in Settings",
+  "look.think.again": "Press again to use the model default",
+  "look.think.refused": "{{level}} is not available. Using the model default",
+  "effort.edit": "Edit levels",
+  "effort.which": "Levels of {{model}}",
+  "effort.auto": "Automatic",
+  "effort.none": "No levels"
 }

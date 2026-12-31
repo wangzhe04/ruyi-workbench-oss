@@ -75,11 +75,11 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
 
     /* ═════ C the two sentences ═════ */
     const says = () => on(`return [...document.querySelectorAll('.look-say .steward-chip')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join(' | ')`), open = kind => fx.waitForEval(`document.querySelector('.look-say [data-kind="${kind}"]:not([hidden])') ? 1 : null`, 60);
-    ok(await says() === `Fake，照常想 | ${zh['look.rights.default']}`, `C1 which model, how long it thinks; what it asks about (${await says()})`);
-    await menuOf('model'); await open('model'); await fx.evaluate(`document.querySelector('.look-seg [data-think="careful"]').click(), true`);
-    ok(await fx.waitForEval(`document.querySelector('.look-seg [data-think="careful"]')?.getAttribute('aria-pressed') === 'true' && window.state.currentSession.threadEffort === 'high' && !window.state.config.providers.some(one => one.reasoningEffort === 'high') || null`, 100) && (await says()).startsWith('Fake，仔细想'), 'C2 effort is saved for this thread, the menu stays open and the sentence follows');
+    ok(await says() === `Fake | ${zh['look.rights.default']}`, `C1 which model (nobody knows how long it thinks unless told); what it asks about (${await says()})`);
+    await menuOf('model'); await open('model'); await fx.evaluate(`document.querySelector('.look-seg [data-level="high"]').click(), true`);
+    ok(await fx.waitForEval(`document.querySelector('.look-seg [data-level="high"]')?.getAttribute('aria-pressed') === 'true' && window.state.currentSession.threadEffort === 'high' && !window.state.config.providers.some(one => one.reasoningEffort === 'high') || null`, 100) && (await says()).startsWith('Fake · High'), 'C2 effort is saved for this thread, the menu stays open and the sentence follows');
     await fx.evaluate(`document.querySelector('.look-say [data-chip-action="all"]').click(), true`); await sleep(100);
-    ok(await on(`const menu = document.querySelector('.look-say [data-kind="model"]'); return Boolean(menu.querySelector('[data-engine-key]') && menu.querySelector('.mc-effort-select') && menu.querySelector('[data-chip-action="manageProviders"]') && menu.querySelector('[data-chip-action="setDefault"]') && menu.querySelector('.mc-del') && menu.querySelector('[data-model-follow]'))`), 'C3 behind one line stands everything the menus of today have: engines, all eight settings, default, delete, services');
+    ok(await on(`const menu = document.querySelector('.look-say [data-kind="model"]'); return Boolean(menu.querySelector('[data-engine-key]') && menu.querySelector('.mc-effort-select') && menu.querySelector('[data-chip-action="manageProviders"]') && menu.querySelector('[data-chip-action="setDefault"]') && menu.querySelector('.mc-del') && menu.querySelector('[data-model-follow]'))`), 'C3 behind one line stands everything the menus of today have: engines, the levels, default, delete, services');
     await fx.escape(); ok(await on(`return document.activeElement.dataset.chip === 'model'`), 'C3b Esc shuts it and gives the keyboard back');
     await menuOf('model'); await open('model'); await fx.evaluate(`document.querySelector('.look-say .look-quiet').click(), true`); await sleep(200);
     ok(await on(`const window = document.querySelector('.popover .ctx-pop'), r = window?.getBoundingClientRect(); return Boolean(r) && r.height > 100 && r.left >= 400 && r.bottom <= innerHeight`), 'C4 how much room is left: the window of today, above the box'); await fx.escape(); ok(await on(`return document.activeElement.dataset.chip === 'model'`), 'C4b and back');
@@ -98,21 +98,22 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     /* ═════ D widths, night, English ═════ */
     const out = () => on(`return [...document.querySelectorAll('#threadNameBtn, .look-sides button, .composer-box, .look-say button, .look-say .steward-chip-menu, #threadMenu, .app-topbar button')].filter(node => node.checkVisibility()).filter(node => { const r = node.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight + 1; }).map(node => node.id || node.className)`);
     const checkEffort = async (locale, theme, width, running = false) => {
-      const measure = await on(`const group = document.querySelector('.look-say .look-seg'), title = $(group.getAttribute('aria-labelledby'));
+      const chosen = await on(`return window.state.currentSession.threadEffort ? 1 : 0`);   // no level chosen, a service nobody knows: none is marked
+      const measure = await on(`const group = document.querySelector('.look-say .look-levels');
         const menu = group.closest('.steward-chip-menu'), box = menu.getBoundingClientRect(), chip = document.querySelector('.look-say [data-chip="model"]').getBoundingClientRect();
         const choices = [...group.children], modelScope = menu.querySelector('[data-scope="model"]');
-        const nodes = [...title.children, ...choices, $(group.getAttribute('aria-describedby')), modelScope];
-        return { width: box.width, trigger: chip.height, gap: chip.top - box.bottom, left: chip.left - box.left, scope: title.lastElementChild.innerText,
+        const nodes = [...choices, modelScope];
+        return { width: box.width, trigger: chip.height, gap: chip.top - box.bottom, left: chip.left - box.left, title: group.getAttribute('aria-label'),
           modelScope: modelScope.innerText, pressed: choices.filter(el => el.getAttribute('aria-pressed') === 'true').length,
           sizes: choices.map(el => [el.offsetWidth, el.offsetHeight]), names: choices.map(el => el.innerText),
           clear: nodes.every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= box.bottom),
-          ink: nodes.map(el => getComputedStyle(el).color), ground: getComputedStyle(menu).backgroundColor }`);
+          ink: nodes.map(el => [getComputedStyle(el).color, el.getAttribute('aria-pressed') === 'true' ? getComputedStyle(el).backgroundColor : getComputedStyle(menu).backgroundColor]) }`);
       const words = locale === 'zh-CN' ? zh : en;
-      const ratio = Math.min(...measure.ink.map(ink => contrast(ink, measure.ground, {}, theme === 'light' ? '#fff' : '#000')));
+      const ratio = Math.min(...measure.ink.map(([ink, ground]) => contrast(ink, ground, {}, theme === 'light' ? '#fff' : '#000')));
       ok(measure.width === Math.min(368, width - 16) && measure.trigger === 32 && Math.abs(measure.left) <= 1 && measure.gap >= 0 && measure.gap <= 8 &&
-        measure.clear && measure.sizes.every(([w, h]) => w >= 88 && h === 36) && measure.pressed === 1 && ratio >= 4.5 &&
+        measure.clear && measure.sizes.every(([w, h]) => w >= 88 && h === 32) && measure.pressed === chosen && ratio >= 4.5 &&
         measure.modelScope === words[running ? 'look.model.scopeNext' : 'look.model.scope'] &&
-        measure.scope === words[running ? 'look.think.scopeNext' : 'look.think.scope'] && measure.names.join() === ['quick', 'usual', 'careful'].map(name => words['look.think.' + name]).join(),
+        measure.title === words['modelMenu.thinkingEffort'] && measure.names.join() === 'Low,High,Max',
       `D1a ${width} ${locale} ${theme} effort menu, contrast ${ratio.toFixed(2)} (${JSON.stringify(measure)})`);
     };
     for (const locale of ['zh-CN', 'en-US']) for (const theme of ['light', 'dark']) {
@@ -171,8 +172,8 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     }
     ok(await on(`const mode = $('steerDeliveryMode'); return mode.title === mode.selectedOptions[0].textContent && mode.title.length > 0`), 'D5b the choice that is cut there says all of itself when one points at it');
     await menuOf('model'); await open('model');
-    await on(`document.querySelector('.look-seg [data-think="quick"]').click(); return 1`);
-    ok(await fx.waitForEval(`window.state.streaming && window.state.currentSession.threadEffort === 'low' && document.querySelector('.look-seg [data-think="quick"]')?.getAttribute('aria-pressed') === 'true' || null`, 100),
+    await on(`document.querySelector('.look-seg [data-level="low"]').click(); return 1`);
+    ok(await fx.waitForEval(`window.state.streaming && window.state.currentSession.threadEffort === 'low' && document.querySelector('.look-seg [data-level="low"]')?.getAttribute('aria-pressed') === 'true' || null`, 100),
       'D5c a change while the model is answering is saved without ending the turn');
     await fx.escape();
     await on(`$('talkStopBtn').click(); return 1`); await fx.waitForEval(`!window.state.streaming || null`, 300); await fx.resize(375, 740);

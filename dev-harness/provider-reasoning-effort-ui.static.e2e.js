@@ -4,12 +4,14 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { functionBlock } = require('./lib/source-slice');
 
 const root = path.join(__dirname, '..', 'ruyi-workbench', 'app', 'public', 'js');
 const navigation = fs.readFileSync(path.join(root, 'navigation-controls.js'), 'utf8');
 const providers = fs.readFileSync(path.join(root, 'provider-settings.js'), 'utf8');
 
-assert.match(navigation, /const PROVIDER_REASONING_EFFORTS_UI = \['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'\]/);
+// 4.0：有哪几档由后端按服务商和型号给（src/04ic-effort-levels.js，unit/effort-levels.test.js），页面不再自带清单。
+for (const source of [navigation, providers]) assert.doesNotMatch(source, /'minimal'/);
 assert.match(navigation, /async function setProviderReasoningEffort\(providerId, value\)/);
 // 121-K5（34 号文 §3.1）：2.0 那张模型弹层（openModelChipPopover）退役，强度选择器搬进线程头
 // 那组 chip 的模型菜单尾部。原来两份（appendClaudeEffort / appendProviderEffort，只差键名与写回
@@ -22,16 +24,14 @@ assert.match(navigation, /appendTail: \(menu, ctx\) => \{[\s\S]{0,200}appendEffo
 assert.match(navigation, /await setProviderReasoningEffort\(provider\.id, select\.value\)/);
 // 121-K5：强度不再印在退役的 #modelChip 标题上（modelMenu.modelWithEffort 随 renderModelChip
 // 一起没了消费者），改钉它现在真正的读面 —— 菜单里那个下拉的每一项都查目录，两套键各一条。
-assert.match(navigation, /thinkingEffort\.\$\{value \|\| .default.\}/);
-assert.match(navigation, /provider\.reasoningEffort\.\$\{value \|\| .default.\}/);
+assert.match(functionBlock(navigation, 'makeEffortControl'), /effortName\(row, value\)/);
 // 中途改强度会让服务商把前文按原价重算一次:选的地方就说清楚。
 assert.match(navigation, /t\('modelMenu\.effortRebillHint'\)/);
 for (const locale of ['zh-CN', 'en-US']) assert.ok(JSON.parse(fs.readFileSync(path.join(root, '..', 'locales', `${locale}.json`), 'utf8'))['modelMenu.effortRebillHint']);
 assert.doesNotMatch(providers, /provider\.reasoningEffortHint/);
 assert.doesNotMatch(providers, /const effort = el\('label', 'check prov-reason'\)/);
-// 2026-10：卡片里的下拉走协议表导出的候选、写同一个 p.reasoningEffort，且随「推理链」开关置灰（不隐藏）。
-assert.match(providers, /for \(const value of PROVIDER_REASONING_EFFORT_CHOICES\)/);
-assert.match(providers, /effortSel\.onchange = \(\) => \{ p\.reasoningEffort = effortSel\.value; \};/);
-assert.match(providers, /effortSel\.disabled = !rc\.checked/);
+// 卡片里的下拉和「改档位」是同一个部件，随「推理链」开关置灰（不隐藏）。
+assert.match(providers, /effort = effortField\(\{ provider: p, changed: markProvidersDirty, saved: /);
+assert.match(providers, /effort\.enable\(rc\.checked\)/);
 
 console.log('PROVIDER REASONING EFFORT UI STATIC E2E: ALL PASS');

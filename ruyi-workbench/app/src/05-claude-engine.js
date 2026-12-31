@@ -16,6 +16,7 @@
 //   buildAgentDefinitions(cwd, config, budget)  async 原生子代理角色定义 { definitions, roles, omitted }
 //   buildEnv(config, common)        子进程环境(common = 骨架共有的那几项,插在 CLI 自己的覆盖项之前)
 //   thinkingEffortLabel(config)     meta 事件里的思考强度显示值
+//   effortRules()                   这一家有哪几档思考(04ic 的规则,按型号;页面的菜单读它)
 //   promptViaStdin                  非交互模式下提示词是否从 stdin 一次写入
 //   isNativeAgentTool(name)         该工具调用是否走原生子代理续跑协议
 //   parseEvent(evt)                 一行 stdout JSON → 内部事件表(init/text/thinking/tool_use/…)
@@ -82,7 +83,8 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       const cliPermMode = CLAUDE_PERMISSION_MODE_MAP[config.permissionMode] || config.permissionMode;
       if (cliPermMode) args.push('--permission-mode', cliPermMode);
       if (config.model) args.push('--model', config.model);
-      if (config.claudeThinkingEffort) args.push('--effort', config.claudeThinkingEffort);
+      const effort = EffortLevels.settle(EffortLevels.match(EffortLevels.CLI, config.model), config.claudeThinkingEffort);
+      if (effort) args.push('--effort', effort);
       if (config.maxTurns) args.push('--max-turns', String(config.maxTurns));
       return args;
     },
@@ -102,6 +104,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       return env;
     },
     thinkingEffortLabel: config => config.claudeThinkingEffort || 'default',
+    effortRules: () => EffortLevels.CLI,
     promptViaStdin: true,
     // Only Claude's Agent/Task tools follow the native sub-agent continuation protocol in runClaudeTurn.
     isNativeAgentTool: name => name === 'Agent' || name === 'Task',
@@ -167,6 +170,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     buildAgentDefinitions: async () => ({ definitions: {}, roles: [], omitted: [] }),
     buildEnv: (config, common) => ({ ...process.env, ...common }),
     thinkingEffortLabel: () => '',
+    effortRules: () => [{ ...EffortLevels.UNKNOWN, levels: [] }],
     promptViaStdin: false,
     isNativeAgentTool: () => false,
     parseEvent: () => [],
@@ -1282,7 +1286,7 @@ function sanitizeProvider(raw) {
   // AND a currency is present; otherwise dropped (the ledger then records tokens with cost null). ADDITIVE +
   // optional: a provider without pricing round-trips byte-identical (no spurious config rewrite).
   const pricing = normalizePricing(raw.pricing);
-  const visionHistoryBudgetMiB = normalizeVisionHistoryBudgetMiB(raw.visionHistoryBudgetMiB);
+  const visionHistoryBudgetMiB = normalizeVisionHistoryBudgetMiB(raw.visionHistoryBudgetMiB), effortChoices = EffortLevels.cleanChoices(raw.effortChoices);
   return {
     ...(visionHistoryBudgetMiB === undefined ? {} : { visionHistoryBudgetMiB }),
     id,
@@ -1298,6 +1302,7 @@ function sanitizeProvider(raw) {
     ...(hiddenModels.length ? { hiddenModels } : {}),
     reasoning: raw.reasoning === true,
     reasoningEffort: providerReasoningEffort(raw),
+    ...(Object.keys(effortChoices).length ? { effortChoices } : {}),   // the levels the person has set for a model (04ic)
     // v1.7: apiStyle — protocol preference for this provider: 'chat' (default, OpenAI Chat Completions) or
     // 'responses' (OpenAI Responses API; DeepSeek added it for Codex/agent loops, v4-flash now + v4-pro from
     // 2026-08). Unknown/absent → 'chat' (向后兼容:任何既有配置零行为变化)。UI 设置里可逐 provider 切换,
@@ -1878,6 +1883,18 @@ function unmaskSecrets(incoming, current) {
 // now masks searchBackend too (the response-mask path wants ALL secrets covered); unmaskProviders keeps the
 // providers-array signature for the /api/provider/test path that passes just the array.
 function maskProviders(config) { return maskSecrets(config); }
+// The settings as the page gets them: with the levels of each service (04ic) and of the programs on this computer. None of it is stored (sanitizeProvider,
+// normalizeConfig), and the steward, who reads the settings through maskProviders, does not get it.
+function configForPage(config) {
+  const out = maskSecrets(config);
+  if (Array.isArray(out?.providers)) out.providers = out.providers.map((p, at) => (p && typeof p === 'object' ? { ...p, ...pageEfforts(config.providers[at]) } : p));
+  if (out) out.agentEffortRules = Object.fromEntries(Object.entries(AGENT_CLI_ADAPTERS).map(([id, adapter]) => [id, adapter.effortRules()]));
+  return out;
+}
+function pageEfforts(provider) {
+  const refused = providerRefusedEfforts(provider);
+  return { effortRules: EffortLevels.rules(provider, providerWireProtocol(provider).id), ...(Object.keys(refused).length ? { effortRefused: refused } : {}) };
+}
 // 107-S2:与 unmaskSecrets 的 providers 段【同一道启动向量闸】。这条路是 POST /api/provider/test 走的 ——
 // 它会拿还原后的 key 真的发一次请求出去,所以「改了 baseUrl ＋ 回传掩码」在这里的后果是把真 key
 // 主动送到新地址上,比落盘那条更直接。路由层另有 maskedSecretConflicts 先整份拒绝、根本不发请求。

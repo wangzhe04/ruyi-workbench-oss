@@ -6277,6 +6277,7 @@ function normalizeConfig(raw, opts = {}) {
   // 这个开关早已不起作用。落盘投影会原样保留「本版不认识的键」(给更新的版本留),这一个是我们自己退役的:
   // 旧配置里残留时在这里剥掉,不报错、也不被「设置保存」写回(投影与盘面不同 → 读盘那次落一遍清理后的配置)。
   if (Object.prototype.hasOwnProperty.call(config, 'killPortOnStart')) delete config.killPortOnStart;
+  if (Object.hasOwn(config, 'agentEffortRules')) delete config.agentEffortRules;   // made for the page (05 configForPage), sent back by one that posts all it has
   // v0.5: providers (native OpenAI-compatible engines). Sanitize each, drop malformed, dedupe by id, cap count.
   {
     const rawArr = ProviderConnection.join(config);   // providers[].connection from the row beside it (01w)
@@ -34023,7 +34024,7 @@ function retryVagueRefusal(body, error, ctx) {
 }
 // 逐个试出来的那几样里,只有最后一样是让请求通过的:前面的是无辜的,不记、也不告诉用户「这家不接受」。
 function provenDrops(dropped) {
-  const rows = dropped || [], last = rows.findLast(row => row.guess);
+  const rows = (dropped || []).filter(row => !row.innocent), last = rows.findLast(row => row.guess);
   return rows.filter(row => !row.guess || row === last);
 }
 
@@ -34852,7 +34853,7 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
     ctx?.dropped?.push({ replay: true });
     return { ...body, messages };
   }
-  const mentioned = ['thinking', 'output_config', 'temperature', 'top_p', 'top_k', 'fallbacks'].filter(k => body[k] !== undefined && new RegExp('\\b' + k + '\\b', 'i').test(msg));
+  const mentioned = ['thinking', 'output_config', 'temperature', 'top_p', 'top_k', 'fallbacks'].filter(k => body[k] !== undefined && (new RegExp('\\b' + k + '\\b', 'i').test(msg) || k === 'output_config' && body[k].effort && /\beffort\b/i.test(msg)));
   // 「output_config.effort 'xhigh' is not supported when thinking is disabled」说的是 effort,thinking 只是顺带提到:不能把用户关掉的思考又放开。
   const named = mentioned.includes('output_config') ? ['output_config'] : mentioned;
   if (named.length && /extra inputs|not permitted|unknown|unsupported|not\s*support|unrecognized|invalid|not allowed|(?:should|must) be|expected|missing/i.test(msg)) {
@@ -34868,6 +34869,95 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
   }
   return null;
 }
+
+// ===== 04ic: which thinking levels does this model have? =====
+// The only table of levels. What is sent (04i applyProviderReasoningEffort, 05 --effort), the menus and the settings all read it; the page gets the
+// rules of each service with the settings (05 configForPage) and only looks them up (public/js/thread-effort.js, held against this file by
+// unit/effort-levels.test.js).
+//   a service that is recognised by its address   its own names, model by model, as its documentation has them (`on`: when that was read)
+//   any other service (a gateway, this computer)  Low / High / Max. A level saved before stays as it is and is sent (`takes`): nobody knows that it is wrong.
+//                                                 A Claude there, spoken to in the way of Anthropic, never has more than the model itself has
+//   provider.effortChoices[model]                  what the person has set for one model: goes before both; an empty list means no levels
+const EffortLevels = (() => {
+  const ORDER = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+  const FIVE = 'low medium high xhigh max', SIX = 'none ' + FIVE, FOUR = 'none low medium high xhigh', COMMON = 'low high max';
+  // [name of the model, its levels, the one it uses when none is sent ('' = not documented)]. First match, on the lowercase name without a vendor in front.
+  // `takes`: not sure about these; what was saved before is sent, too.
+  const rows = (list, on, wires, takes) => list.map(([name, levels, standard = '']) => Object.freeze({ name, levels: Object.freeze(levels ? levels.split(' ') : []), standard, on, wires, takes }));
+  const CLAUDE = rows([
+    ['claude-(?:opus-5[.-][5-9]|sonnet-5[.-][6-9]|haiku-5)(?!\\d)', FIVE, 'medium'],
+    ['claude-(?:(?:fable|mythos|opus|sonnet)-5|opus-4[.-][78])(?!\\d)', FIVE, 'high'],
+    ['claude-(?:mythos-preview|(?:opus|sonnet)-4[.-]6(?!\\d))', 'low medium high max', 'high'],
+    ['claude-opus-4[.-]5(?!\\d)', 'low medium high', 'high'],
+    ['claude-(?:[0-9]|instant|(?:opus|sonnet|haiku)-[34](?!\\d))', ''],
+  ], '2026-12-31');
+  const SERVICES = [
+    { host: 'api\\.anthropic\\.com', rows: [...CLAUDE, ...rows([['', FIVE]], '2026-12-31')] },
+    { host: 'api\\.openai\\.com', rows: [
+      ...rows([['gpt-6[.-]3-astra', 'low medium high xhigh', 'medium']], '2026-12-31', ['chat']),   // max only through Responses
+      ...rows([
+        ['gpt-6[.-](?:3-astra|1-sol)', FIVE, 'medium'],
+        ['gpt-6(?:-astra|[.-]2-(?:astra|sol))', FIVE],
+        ['gpt-5[.-]3-codex', 'low medium high xhigh'], ['gpt-5[.-]5-pro', 'medium high xhigh', 'high'], ['gpt-5-pro', 'high', 'high'],
+        ['gpt-(?:6-(?:sol|luna)|6[.-]1-terra|5[.-]6)', SIX, 'medium'],
+        ['gpt-5[.-]5(?!-pro)', FOUR, 'medium'],
+        ['gpt-5[.-][24](?!-pro|-codex)', FOUR, 'none'],
+        ['gpt-5[.-]1(?!-codex-max)', 'none low medium high', 'none'],
+        ['gpt-5(?:$|-(?:mini|nano|\\d{4}))', 'minimal low medium high'],
+        ['(?:chat)?gpt-(?:[34]|5.*chat)', ''],
+      ], '2026-12-31'),
+      ...rows([['', 'low medium high']], '2026-12-31', null, ORDER)] },            // what every reasoning model there takes; some take more
+    { host: '(?:.+\\.)?deepseek\\.com', rows: [
+      ...rows([['', 'none low high max', 'high']], '2026-12-31', ['responses', 'anthropic']),          // through Chat Completions thinking is turned off elsewhere
+      ...rows([['', COMMON, 'high']], '2026-12-31')] },
+    { host: '(?:.+\\.)?(?:moonshot\\.(?:cn|ai)|kimi\\.(?:ai|com))', rows: rows([
+      ['(?:kimi-)?k3[.-]2-flash', FIVE, 'max'], ['(?:kimi-)?k3', COMMON, 'max'], ['kimi-(?:k2|latest)|moonshot-v1', ''],
+    ], '2026-12-31') },
+    { host: '(?:.+\\.)?(?:bigmodel\\.cn|z\\.ai)', rows: rows([
+      ['glm-5[.-][34]', COMMON, 'max'], ['glm-5[.-]2', ORDER.join(' '), 'max'], ['glm-(?:[34]|5(?![.-][2-9]))', ''],
+    ], '2026-12-31') },
+    { host: '(?:.+\\.)?aliyuncs\\.com', rows: rows([['qwen|qwq|qvq', '']], '2026-12-29') },            // a switch for thinking, no levels documented
+  ].map(one => ({ ...one, host: new RegExp('^' + one.host + '$', 'i') }));
+  const UNKNOWN = Object.freeze({ name: '', levels: Object.freeze(COMMON.split(' ')), standard: '', native: false, takes: ORDER });
+  const CLI = Object.freeze([...CLAUDE.map(row => view({ ...row, standard: '' })), Object.freeze({ name: '', levels: Object.freeze(FIVE.split(' ')), standard: '', native: true })]);   // --effort takes these five; without it the program goes by its own settings
+  function view(row) { return Object.freeze({ name: row.name, levels: row.levels, standard: row.standard, native: true, ...(row.takes ? { takes: row.takes } : {}) }); }
+  // Through a gateway: what 04i-provider-anthropic sends for a Claude, by the common names; for all others `none` turns thinking off and `minimal` does not exist.
+  const RELAYED = [...CLAUDE.map(row => ({ name: row.name, levels: row.levels.filter(level => UNKNOWN.levels.includes(level)), standard: '', native: false, takes: row.levels })), { ...UNKNOWN, takes: ORDER.filter(level => level !== 'minimal') }];
+
+  const plainName = model => String(model || '').trim().toLowerCase().split('/').at(-1).replace(/^ft:/, '');
+  const hostOf = provider => { try { return new globalThis.URL(String(provider?.baseUrl || '')).hostname; } catch { return ''; } };
+  // The rules of one service, the last one fits every name. A model of today that thinks by a budget (Claude before 4.6) has levels only while thinking is switched on.
+  // `wire`: the protocol by its name in the table of 04i-provider-wire (which reads this file, so it says it itself).
+  function rules(provider, wire = provider?.apiStyle || 'chat') {
+    const host = hostOf(provider), service = host && SERVICES.find(one => one.host.test(host));
+    const budget = normalizeAnthropicThinking(provider?.anthropicThinking) === 'adaptive' && (service ? service === SERVICES[0] : wire === 'anthropic'), thinks = row => (budget && row.name && !row.levels.length ? { ...row, levels: ['low', 'medium', 'high'], takes: null } : row);
+    if (!service) return wire === 'anthropic' ? RELAYED.map(thinks) : [UNKNOWN];
+    return [...service.rows.filter(row => !row.wires || row.wires.includes(wire)).map(row => view(thinks(row))), UNKNOWN];
+  }
+  const match = (list, model) => { const name = plainName(model); return list.find(row => !row.name || new RegExp('^(?:' + row.name + ')').test(name)) || UNKNOWN; };
+  // → { levels, standard, native, own: true when the person has set them }
+  function of(provider, model, wire) {
+    const row = match(rules(provider, wire), model), own = Object(provider?.effortChoices)[String(model || '').trim()];
+    return Array.isArray(own) ? { ...row, levels: own, standard: own.includes(row.standard) ? row.standard : '', own: true } : row;
+  }
+  // The level that is really used: the wanted one; where it does not exist the nearest, of two equally near the one closer to high. Thinking is never turned off by this.
+  function settle(row, wanted) {
+    if (!ORDER.includes(wanted) || !row.levels.length) return '';
+    if (row.levels.includes(wanted) || !row.own && row.takes?.includes(wanted)) return wanted;
+    const at = ORDER.indexOf(wanted), high = ORDER.indexOf('high'), far = level => Math.abs(ORDER.indexOf(level) - at) + Math.abs(ORDER.indexOf(level) - high) / 10;
+    return row.levels.filter(level => level !== 'none').sort((a, b) => far(a) - far(b))[0] || '';
+  }
+  // What stands in config.json: only names of the table, in its order.
+  function cleanChoices(raw) {
+    const out = {};
+    for (const [model, levels] of Object.entries(Object(raw)).slice(0, 1000)) {
+      const id = model.trim().slice(0, 120);
+      if (id && Array.isArray(levels) && !['__proto__', 'constructor', 'prototype'].includes(id)) out[id] = ORDER.filter(level => levels.includes(level));
+    }
+    return out;
+  }
+  return Object.freeze({ ORDER, CLI, UNKNOWN, rules, match, of, settle, cleanChoices });
+})();
 
 // 04i-provider-wire.js - 58 号方案:服务商线协议登记表(批 1 chat / responses;批 2 anthropic,编解码住 04i-provider-anthropic.js)。
 //
@@ -34939,10 +35029,12 @@ function providerReasoningEffort(provider) {
   const effort = String(provider && (provider.reasoningEffort || provider.reasoning_effort) || '').trim().toLowerCase();
   return PROVIDER_REASONING_EFFORTS.has(effort) ? effort : '';
 }
+// The level that is written down may not exist for this model (another one was chosen since): what is sent is what the menus show (04ic).
 function applyProviderReasoningEffort(body, provider, apiStyle) {
-  const effort = providerReasoningEffort(provider);
-  if (!effort || !body || typeof body !== 'object') return body;
-  providerWireProtocol(apiStyle).applyEffort(body, effort);
+  if (!body || typeof body !== 'object') return body;
+  const wire = providerWireProtocol(apiStyle), effort = EffortLevels.settle(EffortLevels.of(provider, body.model, wire.id), providerReasoningEffort(provider));
+  if (!effort) return body;
+  wire.applyEffort(body, effort);
   return body;
 }
 
@@ -36036,7 +36128,7 @@ function providerDroppedNotices(dropped, locale) {
   const tools = dropped.filter(row => row.field === 'tool').map(row => row.value);
   for (const { field, value } of dropped) {
     const effort = ['reasoning_effort', 'reasoning', 'output_config'].includes(field) && (typeof value === 'string' ? value : value?.effort);
-    if (effort) lines.push(en ? `[This provider does not accept reasoning effort "${effort}" for this model. The model's default is used instead.]` : `[服务商不接受这个模型的思考强度「${effort}」,已改用模型默认值]`);
+    if (effort) lines.push(en ? `[Thinking level ${effort} is not available here. The model's default was used.]` : `[思考档位 ${effort} 不可用，已用模型默认]`);
     else if (field === 'thinking' && value?.type === 'disabled') lines.push(en ? '[This provider does not accept turning thinking off for this model. The model\'s default is used instead.]' : '[服务商不接受给这个模型关闭思考,已改用模型默认值]');
     else if (field === 'thinking' && ['enabled', 'adaptive'].includes(value?.type)) lines.push(en ? '[This provider did not accept the thinking setting for this request. The model answered with its default.]' : '[服务商没有接受这次请求的思考设置,已改用模型默认值]');
     else if (field === 'pictures') lines.push(value);   // 13cc: written where it is known who read the words
@@ -36068,6 +36160,19 @@ function rememberProviderRejections(url, model, dropped) {
   const key = samplingRoute(url, model);
   fieldRejections.set(key, new Map([...(fieldRejections.get(key) || []), ...rows.map(row => [providerFieldTag(row.field, row.value), row.field === 'tool' || row.guess ? Date.now() + 15 * 60 * 1000 : Infinity])]));
   if (fieldRejections.size > 256) fieldRejections.delete(fieldRejections.keys().next().value);
+  return rows.some(row => EFFORT_TAG.test(providerFieldTag(row.field, row.value)));   // a thinking level: the page is told
+}
+const EFFORT_TAG = /^(?:reasoning_effort|reasoning|output_config)=./;
+// The levels a service has refused, model by model: { model: ['max'] }. The menus show what is really used then.
+function providerRefusedEfforts(provider) {
+  const urls = [provider, ...(provider?.extraBaseUrls || []).map(raw => ProviderConnection.atBackup(provider, raw))].map(one => providerWireProtocol(one).completionUrl(one)).filter(Boolean), out = {};
+  for (const [route, tags] of fieldRejections) {
+    const url = urls.find(one => route.startsWith(one + '\n')); if (!url) continue;
+    // Only what the service has said itself. What was found by trying is left out for a quarter of an hour and may have been something else.
+    const levels = [...tags].filter(([tag, until]) => until === Infinity && EFFORT_TAG.test(tag)).map(([tag]) => tag.slice(tag.indexOf('=') + 1)), model = route.slice(url.length + 1);
+    if (levels.length) out[model] = [...new Set([...(out[model] || []), ...levels])];
+  }
+  return out;
 }
 const STREAM_OPTIONS_FIELD = { field: 'stream_options', names: 'stream_options|include_usage' };
 const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice|工具选择' };
@@ -36078,15 +36183,21 @@ function dropRejectedChoice(plain, choice) {
   // Messages requires tool definitions for tool_use / tool_result blocks.
   if (isMessagesBody(plain)) plain.messages = historyAsText(plain, Infinity).messages;
 }
+const EFFORT_FIELDS = ['reasoning_effort', 'reasoning'], EFFORT_NAMES = 'reasoning(?:[_. ]?effort)?(?! models?\\b)|thinking[_ ](?:level|effort)|effort level';
+const EFFORT_REFUSALS = new WeakMap();   // the row of a level that was left out → the words of the service
 function retryWithoutRejectedField(fields) {
   return (body, error, ctx) => {
     // 内容审核的拒绝报文末尾常带一条 …/docs/guides/reasoning 的链接:链接不算点名字段。
     const msg = String(error || '').replace(/https?:\/\/[^\s"'<>)\]]+/g, '');
+    // The same words again, although the thinking level was left out: it was not the level that was meant. It is not noted, and nobody is told that it does not exist.
+    for (const row of ctx?.dropped || []) if (EFFORT_REFUSALS.has(row) && EFFORT_REFUSALS.get(row) === msg) row.innocent = true;
     if (!body || typeof body !== 'object' || !msg || /"code"\s*:\s*"(?:invalid_prompt|content_policy_violation|content_filter)"/i.test(msg)) return null;
     const drop = (field, remember) => {
       const { [field]: value, ...plain } = body;
       if (field === 'tool_choice') dropRejectedChoice(plain, value);
-      if (remember) ctx?.dropped?.push({ field, value });
+      const row = { field, value };
+      if (remember) ctx?.dropped?.push(row);
+      if (EFFORT_FIELDS.includes(field)) EFFORT_REFUSALS.set(row, msg);
       return plain;
     };
     for (const { field, names, effort } of fields) {
@@ -36273,7 +36384,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     createStreamDecoder: createChatStreamDecoder,
     normalizeUsage: usage => usage,
     assistantHistoryFields: reasoningContentField,
-    retryOn400: retryWithoutRejectedField([{ field: 'reasoning_effort', names: 'reasoning(?:[_. ]?effort)?', effort: body => body.reasoning_effort }, TOOL_CHOICE_FIELD, STREAM_OPTIONS_FIELD]),
+    retryOn400: retryWithoutRejectedField([{ field: 'reasoning_effort', names: EFFORT_NAMES, effort: body => body.reasoning_effort }, TOOL_CHOICE_FIELD, STREAM_OPTIONS_FIELD]),
   }),
   responses: Object.freeze({
     nativeMedia: responsesNativeMedia,
@@ -36315,7 +36426,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     createStreamDecoder: createResponsesStreamDecoder,
     normalizeUsage: usage => usage,
     assistantHistoryFields: call => ({ ...reasoningContentField(call), ...(call?.providerBlocks ? { providerBlocks: call.providerBlocks } : {}) }),
-    retryOn400: retryWithoutRejectedField([{ field: 'reasoning', names: 'reasoning(?:[_. ]?effort)?', effort: body => body.reasoning?.effort }, TOOL_CHOICE_FIELD]),
+    retryOn400: retryWithoutRejectedField([{ field: 'reasoning', names: EFFORT_NAMES, effort: body => body.reasoning?.effort }, TOOL_CHOICE_FIELD]),
   }),
   // 批 2:Anthropic Messages(官方与兼容网关)。编解码见 04i-provider-anthropic.js;这里只接线:配对自愈、makeId / redact 钩子。
   anthropic: Object.freeze({
@@ -48530,6 +48641,7 @@ function unheardWords(session, slashCommand) {
 //   buildAgentDefinitions(cwd, config, budget)  async 原生子代理角色定义 { definitions, roles, omitted }
 //   buildEnv(config, common)        子进程环境(common = 骨架共有的那几项,插在 CLI 自己的覆盖项之前)
 //   thinkingEffortLabel(config)     meta 事件里的思考强度显示值
+//   effortRules()                   这一家有哪几档思考(04ic 的规则,按型号;页面的菜单读它)
 //   promptViaStdin                  非交互模式下提示词是否从 stdin 一次写入
 //   isNativeAgentTool(name)         该工具调用是否走原生子代理续跑协议
 //   parseEvent(evt)                 一行 stdout JSON → 内部事件表(init/text/thinking/tool_use/…)
@@ -48596,7 +48708,8 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       const cliPermMode = CLAUDE_PERMISSION_MODE_MAP[config.permissionMode] || config.permissionMode;
       if (cliPermMode) args.push('--permission-mode', cliPermMode);
       if (config.model) args.push('--model', config.model);
-      if (config.claudeThinkingEffort) args.push('--effort', config.claudeThinkingEffort);
+      const effort = EffortLevels.settle(EffortLevels.match(EffortLevels.CLI, config.model), config.claudeThinkingEffort);
+      if (effort) args.push('--effort', effort);
       if (config.maxTurns) args.push('--max-turns', String(config.maxTurns));
       return args;
     },
@@ -48616,6 +48729,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       return env;
     },
     thinkingEffortLabel: config => config.claudeThinkingEffort || 'default',
+    effortRules: () => EffortLevels.CLI,
     promptViaStdin: true,
     // Only Claude's Agent/Task tools follow the native sub-agent continuation protocol in runClaudeTurn.
     isNativeAgentTool: name => name === 'Agent' || name === 'Task',
@@ -48681,6 +48795,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     buildAgentDefinitions: async () => ({ definitions: {}, roles: [], omitted: [] }),
     buildEnv: (config, common) => ({ ...process.env, ...common }),
     thinkingEffortLabel: () => '',
+    effortRules: () => [{ ...EffortLevels.UNKNOWN, levels: [] }],
     promptViaStdin: false,
     isNativeAgentTool: () => false,
     parseEvent: () => [],
@@ -49796,7 +49911,7 @@ function sanitizeProvider(raw) {
   // AND a currency is present; otherwise dropped (the ledger then records tokens with cost null). ADDITIVE +
   // optional: a provider without pricing round-trips byte-identical (no spurious config rewrite).
   const pricing = normalizePricing(raw.pricing);
-  const visionHistoryBudgetMiB = normalizeVisionHistoryBudgetMiB(raw.visionHistoryBudgetMiB);
+  const visionHistoryBudgetMiB = normalizeVisionHistoryBudgetMiB(raw.visionHistoryBudgetMiB), effortChoices = EffortLevels.cleanChoices(raw.effortChoices);
   return {
     ...(visionHistoryBudgetMiB === undefined ? {} : { visionHistoryBudgetMiB }),
     id,
@@ -49812,6 +49927,7 @@ function sanitizeProvider(raw) {
     ...(hiddenModels.length ? { hiddenModels } : {}),
     reasoning: raw.reasoning === true,
     reasoningEffort: providerReasoningEffort(raw),
+    ...(Object.keys(effortChoices).length ? { effortChoices } : {}),   // the levels the person has set for a model (04ic)
     // v1.7: apiStyle — protocol preference for this provider: 'chat' (default, OpenAI Chat Completions) or
     // 'responses' (OpenAI Responses API; DeepSeek added it for Codex/agent loops, v4-flash now + v4-pro from
     // 2026-08). Unknown/absent → 'chat' (向后兼容:任何既有配置零行为变化)。UI 设置里可逐 provider 切换,
@@ -50392,6 +50508,18 @@ function unmaskSecrets(incoming, current) {
 // now masks searchBackend too (the response-mask path wants ALL secrets covered); unmaskProviders keeps the
 // providers-array signature for the /api/provider/test path that passes just the array.
 function maskProviders(config) { return maskSecrets(config); }
+// The settings as the page gets them: with the levels of each service (04ic) and of the programs on this computer. None of it is stored (sanitizeProvider,
+// normalizeConfig), and the steward, who reads the settings through maskProviders, does not get it.
+function configForPage(config) {
+  const out = maskSecrets(config);
+  if (Array.isArray(out?.providers)) out.providers = out.providers.map((p, at) => (p && typeof p === 'object' ? { ...p, ...pageEfforts(config.providers[at]) } : p));
+  if (out) out.agentEffortRules = Object.fromEntries(Object.entries(AGENT_CLI_ADAPTERS).map(([id, adapter]) => [id, adapter.effortRules()]));
+  return out;
+}
+function pageEfforts(provider) {
+  const refused = providerRefusedEfforts(provider);
+  return { effortRules: EffortLevels.rules(provider, providerWireProtocol(provider).id), ...(Object.keys(refused).length ? { effortRefused: refused } : {}) };
+}
 // 107-S2:与 unmaskSecrets 的 providers 段【同一道启动向量闸】。这条路是 POST /api/provider/test 走的 ——
 // 它会拿还原后的 key 真的发一次请求出去,所以「改了 baseUrl ＋ 回传掩码」在这里的后果是把真 key
 // 主动送到新地址上,比落盘那条更直接。路由层另有 maskedSecretConflicts 先整份拒绝、根本不发请求。
@@ -67551,7 +67679,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
-      const fields = Object.fromEntries(['model', 'models', 'hiddenModels', 'reasoningEffort', 'asrProtocol'].filter(key => Object.hasOwn(given, key)).map(key => [key, given[key]]));
+      const fields = Object.fromEntries(['model', 'models', 'hiddenModels', 'reasoningEffort', 'effortChoices', 'asrProtocol'].filter(key => Object.hasOwn(given, key)).map(key => [key, given[key]]));
       // toolbox- 条目归自动发现所有,与下面整张保存同一条规矩:页面改不了它。
       if (!id.startsWith('toolbox-')) merged.providers = list.map(p => (p && p.id === id ? { ...p, ...fields } : p));
     }
@@ -71177,7 +71305,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const retryAfterMs = res && res.headers && typeof res.headers.get === 'function' ? providerRetryAfterMs(name => res.headers.get(name), Date.now()) : 0;
     return withPictures({ httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? overflowFailure() : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] });
   }
-  rememberProviderRejections(chatUrl, body.model, dropped);
+  if (rememberProviderRejections(chatUrl, body.model, dropped)) RUYI_EVENTS.emit('provider.effort_refused', {});
   const compat = dropped.length ? { dropped } : {};   // 调用方据此告诉用户「思考强度没发出去」
   // Non-streaming fallback: single JSON body. The protocol decoder normalizes it to the same
   // { text, reasoning, toolCalls } shape so every caller is protocol-agnostic.
@@ -71811,7 +71939,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
   const pm = claudePermissionMode(effMode); if (pm) args.push('--permission-mode', pm);
   if (subModel && subModel !== 'inherit') args.push('--model', subModel);
-  if (config.claudeThinkingEffort) args.push('--effort', config.claudeThinkingEffort);
+  const effort = EffortLevels.settle(EffortLevels.match(EffortLevels.CLI, subModel), config.claudeThinkingEffort);
+  if (effort) args.push('--effort', effort);
   if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
   // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
   const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.deny])];
@@ -103246,7 +103375,7 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
     // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示
     // 不传,它钉的是上一次成功的端点(preparedToolMedia 的 endpoint 同一个 route.lastUrl),而且不做兼容重打 —— 学到的拒收必须在这里就生效。
     wire.applyTemperature(b, temp, { url: cacheEndpoint || route.lastUrl });
-    if (!config.newLook || !wire.thinkingOff(provider)) applyProviderReasoningEffort(b, turnEffort === undefined ? provider : { reasoningEffort: turnEffort }, wire.id);
+    if (!config.newLook || !wire.thinkingOff(provider)) applyProviderReasoningEffort(b, turnEffort === undefined ? provider : { ...provider, reasoningEffort: turnEffort }, wire.id);
     // v1.8.2: 服务端 web_search 映射只在服务商显式开启(serverWebSearch:true)且协议支持时发生;否则 web_search 仍是本地工具。
     if (hasTools) wire.applyTools(b, loadedTools, { serverWebSearch: provider.serverWebSearch === true });
     return b;
@@ -107201,7 +107330,7 @@ async function handleApi(req, res, pathname) {
       // v1.0-S9 exe 改名 Ruyi.exe;双名兼容探测——先探新名,再探旧名(兼容窗口:存量安装/旧 launcher,建议 v2.0 收口)。
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
       isPkg: isPkg(), ...(agentCliSearching || sought ? { agentCliSearching: true } : {}),   // neither found nor missing yet: the page says so and asks again
-      config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
+      config: configForPage(config), // F2: never emit plaintext provider api keys in the response
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES,
       ...conversationStatus,
@@ -107409,7 +107538,7 @@ async function handleApi(req, res, pathname) {
     // 设置页停用／启用了某个 toolbox 组件(或动了总开关)→ 对账一次:该停的停、该起的起、自动生成的服务商条目跟上。
     // 只在这次补丁确实带了 toolbox 键时才做 —— 平常的保存不该顺手去探一圈端口。不 await:保存的回包不等进程起来。
     if (body && typeof body === 'object' && Object.prototype.hasOwnProperty.call(body, 'toolbox') && typeof ToolboxHooks.reconcile === 'function') void ToolboxHooks.reconcile().catch(() => {});
-    await OutboundNetworkHooks.apply(next); return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
+    await OutboundNetworkHooks.apply(next); return send(res, json({ ok: true, config: configForPage(next) })); // F2: masked response
   }
   if (req.method === 'GET' && pathname === '/api/agent-roles') {
     const config = await readConfig();
@@ -129897,9 +130026,9 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
-  if (name === 'config.written') {
-    const efforts = lastGoodConfig?.providers?.map(p => [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '']);
-    eventStreamPublish(name, { rights: eventStreamRights(lastGoodConfig), efforts }); return;
+  if (name === 'config.written' || name === 'provider.effort_refused') {   // refused: a service did not take a level (07); the menus show what is used instead
+    const efforts = lastGoodConfig?.providers?.map(p => { const { effortRules, effortRefused = {} } = pageEfforts(p); return [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '', effortRules, effortRefused, p.effortChoices || {}]; });
+    eventStreamPublish('config.written', { rights: eventStreamRights(lastGoodConfig), efforts }); return;
   }
   if (name === 'thread.choices') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, data); return; }   // 02 tellThreadChoices
   if (name === 'thread.rollback') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, { sessionId: data.sessionId }); return; }

@@ -40,7 +40,7 @@ const INTERFACE = {
   id: 'string', interactive: 'function', buildArgs: 'function', resumeArgs: 'function',
   extraArgs: 'function', prepareSpawn: 'function', cmdLineBudget: 'function', appendSystemPromptFlag: 'string',
   buildAgentDefinitions: 'function', buildEnv: 'function',
-  thinkingEffortLabel: 'function', promptViaStdin: 'boolean', isNativeAgentTool: 'function',
+  thinkingEffortLabel: 'function', effortRules: 'function', promptViaStdin: 'boolean', isNativeAgentTool: 'function',
   parseEvent: 'function', isResumeMissingError: 'function', turnUsageRows: 'function',
   // 架构还债批 4:回合外能力(05 之后的模块经 agentCliAdapter 取;金样见 unit/agent-cli-registry.test.js [C])。
   modelCatalog: 'capability',

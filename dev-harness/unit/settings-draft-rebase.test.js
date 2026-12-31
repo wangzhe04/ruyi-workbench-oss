@@ -126,3 +126,11 @@ test('fillProviderSelect: without a follow option an empty value lands on the fi
   assert.deepEqual(node.children.map(o => o.value), ['x']);
   assert.equal(node.value, 'x');
 });
+
+test('the levels of two models set in two windows both stay', async () => {
+  const { rebaseProvidersDraft } = await util();
+  const one = effortChoices => [{ id: 'p', model: 'm', ...(effortChoices ? { effortChoices } : {}) }], after = (base, draft, next) => rebaseProvidersDraft(one(base), one(draft), one(next)).providers[0].effortChoices;
+  assert.deepEqual(after(null, { one: ['low'] }, { two: ['max'] }), { one: ['low'], two: ['max'] });
+  assert.deepEqual(after({ one: ['low'], two: ['low'] }, { two: ['low'] }, { one: ['low'], two: ['max'] }), { two: ['max'] }, 'taken back here, changed there');
+  assert.equal(after({ one: ['low'] }, null, { one: ['low'] }), undefined);
+});

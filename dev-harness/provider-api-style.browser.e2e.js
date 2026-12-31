@@ -94,7 +94,7 @@ const { ok } = t;
         subFirst: subOptions[0], subHasMain: !d.model || subOptions.includes(d.model), anthHiddenOnChat: anth.style.display === 'none' };
     })()`);
     ok(s5a.disabledWhenOff === true && s5a.enabledWhenOn === true && s5a.reasoning === true && s5a.reasoningEffort === 'high'
-      && s5a.efforts[0] === '' && s5a.efforts.includes('xhigh'),
+      && s5a.efforts[0] === '' && s5a.efforts.includes('high'),
       `S5 思考强度:推理链关着置灰、开着可选并写进草稿(${JSON.stringify(s5a)})`);
     ok(s5a.audioSet === 'https://asr.example.com/v1' && s5a.audioCleared === true, `S5 语音转写地址:trim 后写草稿,清空就删字段(${JSON.stringify([s5a.audioSet, s5a.audioCleared])})`);
     ok(s5a.subFirst === '' && s5a.subHasMain === true, `S5 子代理模型下拉:首项是「跟随主模型」(空值),候选含该卡片的主模型(${JSON.stringify([s5a.subFirst, s5a.subHasMain])})`);

@@ -632,7 +632,10 @@ const STEWARD_MODEL_ROW_CLASSES = Object.freeze({
 // setAsNewDefault），所以同步也只在这里做：改成功之后，同一条线程上的其它实例就地换上新会话并通知各自的宿主；
 // 改的是全局默认时，所有实例按新配置重画。登记表只增不减的上界 = 屏上画过 chip 的线程数（左栏每行一份）。
 // New look (3.5): the open menu is written again in its place, and the keyboard stays where it was.
-function redrawChoice(menu, draw) { clear(menu); draw(); menu.querySelector('.look-seg [aria-pressed="true"]')?.focus(); }
+function redrawChoice(menu, draw) {
+  const { level } = menu.contains(doc()?.activeElement) ? doc().activeElement.dataset : {}; clear(menu); draw();   // back to a default nobody knows: no level is marked
+  ((level && menu.querySelector(`.look-seg [data-level="${level}"]`)) || menu.querySelector('.look-seg [aria-pressed="true"]'))?.focus();
+}
 
 const LIVE_CHIPS = new Set();
 // A choice that was made somewhere else on the page (Ctrl+K): the chips of that thread hold a copy of their own and would go on showing the former one.
@@ -658,7 +661,7 @@ function bindChipKeys(menu) {
     if (!across && key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Enter') return;
     if (event.isComposing || event.keyCode === 229) return; // 焦点在搜索框里用输入法选字:回车/方向键归输入法
     const on = doc()?.activeElement;
-    if (across && (!on?.dataset?.think || event.altKey || event.metaKey || event.ctrlKey)) return;
+    if (across && (!on?.dataset?.level || event.altKey || event.metaKey || event.ctrlKey)) return;
     if (menu.dataset.kind === 'model' && key !== 'Enter' && menu.querySelector?.('.look-seg')) {
       const buttons = [...menu.querySelectorAll(across ? '.look-seg button' : 'button')].filter(one => !one.disabled && !one.hidden);
       const step = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
@@ -669,7 +672,7 @@ function bindChipKeys(menu) {
     const items = stewardVisibleOptions(menu);
     if (!items.length) return;
     const at = items.indexOf(on), searching = Boolean(on && on.dataset && on.dataset.chipSearch);
-    // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的「仔细想」「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，才替人按搜到的第一条。
+    // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的档位、「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，才替人按搜到的第一条。
     if (on && on.tagName === 'SELECT' || key === 'Enter' && !searching) return;
     if (event.preventDefault) event.preventDefault();
     if (searching) {

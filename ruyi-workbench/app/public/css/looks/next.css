@@ -422,6 +422,14 @@
 :root[data-look="next"] .look-seg button:hover { background: var(--look-hover); }
 :root[data-look="next"] .look-seg button[aria-pressed="true"] { color: var(--look-full); font-weight: 700; }
 :root[data-look="next"] .look-seg button[aria-pressed="true"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; box-sizing: border-box; height: 5px; border: solid var(--accent); border-width: 2px 0 1px; }
+/* the levels of the model: one row, the one that works is filled in; seven of them may be wider than the menu */
+:root[data-look="next"] .look-levels { gap: 0; margin: 12px 8px 0; padding: 3px; border-radius: var(--r-md); background: var(--panel-3); overflow-x: auto; scrollbar-width: none; }
+:root[data-look="next"] .look-levels button { min-width: max-content; height: 32px; min-height: 32px; padding: 0 6px; border-radius: var(--r-sm); font-size: var(--look-fs-note); color: var(--ink-2); }
+:root[data-look="next"] .look-levels button:hover { background: var(--look-on); color: var(--look-full); }
+:root[data-look="next"] .look-levels button:focus-visible { outline-offset: -2px; }
+:root[data-look="next"] .look-levels button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+:root[data-look="next"] .look-levels button[aria-pressed="true"]::after { content: none; }
+:root[data-look="next"] .look-levels[aria-busy] { opacity: .6; }
 :root[data-look="next"] .look-note { margin: 0; padding: 4px 12px 8px; font-size: var(--look-fs-note); line-height: 20px; color: var(--ink-2); }
 :root[data-look="next"] .look-say .steward-chip-option { display: flex; flex-direction: row; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--r-md); background: none; font-size: var(--fs-sm); line-height: 22px; color: var(--ink); text-align: left; white-space: normal; }
 :root[data-look="next"] .look-say .steward-chip-option:is(:hover, :focus-visible) { background: var(--look-hover); }

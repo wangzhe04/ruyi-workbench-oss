@@ -25,7 +25,8 @@ import { createHelpMenuDomain } from './help-menu.js';
 import { openSharedHelpDoc } from './help-viewer.js';
 import { openSharedOnboarding } from './onboarding-wizard.js';
 // 每个 Agent CLI 的思考强度档位、压缩缺省项文案、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
-import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_THINKING_EFFORT_VALUES, agentCliMeta, offeredAgentCli } from './agent-cli-registry.js';
+import { AGENT_CLI_DEFAULT_ID, agentCliMeta, offeredAgentCli } from './agent-cli-registry.js';
+import { EFFORT_ORDER, effortForThread, effortName } from './thread-effort.js';
 import { modelRows, modelStateOf, noteFirstChoice } from './model-choice.js';
 import { claudeCodeHidden, showClaudeLeftBehind } from './claude-code-use.js';
 import { adoptInAllChips } from './steward-chips.js';
@@ -49,24 +50,18 @@ function visionCapability({ vision, visionBy }) {
   return vision ? [t('capability.supported'), 'ok'] : [t('capability.unsupported'), 'muted'];
 }
 
-function makeEffortControl({ providerMode, values, current, scope }) {
+// The levels of the model that answers, as the server gives them (thread-effort.js). '' is the default of the model, or of the program.
+function makeEffortControl({ providerMode, row, levels, current }) {
   const control = el('label', 'mc-effort-control');
-  const label = t(providerMode ? 'provider.reasoningEffort' : 'modelMenu.thinkingEffort');
-  const heading = el('span', 'mc-effort-label', label);
-  if (scope) {
-    const aside = el('span', '', scope); aside.dataset.scope = 'think';
-    heading.append(' · ', aside);
-  }
-  control.appendChild(heading);
+  control.appendChild(el('span', 'mc-effort-label', t('modelMenu.thinkingEffort')));
   const select = el('select', 'mc-effort-select');
-  const keyOf = value => (providerMode ? `provider.reasoningEffort.${value || 'default'}` : `thinkingEffort.${value || 'default'}`);
-  for (const value of values) {
+  for (const value of ['', ...levels]) {
     const option = el('option');
     option.value = value;
-    option.textContent = t(keyOf(value));
+    option.textContent = value ? effortName(row, value) : t(providerMode ? 'provider.reasoningEffort.default' : 'thinkingEffort.default');
     select.appendChild(option);
   }
-  select.value = values.includes(current) ? current : '';
+  select.value = current;
   control.appendChild(select);
   return { control, select };
 }
@@ -252,13 +247,12 @@ function renderPalette() {
 //   · 删模型行（deleteCustomModel ／ deleteProviderModel）
 //   · 刷新模型列表、管理服务商…
 // 三者经本文件末尾导出的 modelMenuExtras 挂进 chips 模型菜单的尾部（组合根一处接线）。
-const PROVIDER_REASONING_EFFORTS_UI = ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 function activeProvider() {
   const id = isProviderMode() ? String(currentEngineMeta().providerId || '') : '';
   return id && id !== 'claude-cli' ? (state.config?.providers || []).find(p => p.id === id) || null : null;
 }
 async function setClaudeThinkingEffort(value) {
-  const effort = AGENT_CLI_THINKING_EFFORT_VALUES.includes(value) ? value : '';
+  const effort = EFFORT_ORDER.includes(value) ? value : '';
   const previous = state.config?.claudeThinkingEffort || '';
   if (effort === previous) return true;
   state.config.claudeThinkingEffort = effort;
@@ -277,7 +271,7 @@ async function setClaudeThinkingEffort(value) {
 }
 // 改一家服务商的几个字段一律送 providerChange（06k）：本页手里那张清单可能是旧的，整张送回去会把别的窗口刚加的一家连同密钥抹掉。
 async function setProviderReasoningEffort(providerId, value) {
-  const effort = PROVIDER_REASONING_EFFORTS_UI.includes(value) ? value : '';
+  const effort = EFFORT_ORDER.includes(value) ? value : '';
   const previousProviders = state.config?.providers || [];
   const current = previousProviders.find(p => p.id === providerId);
   if (!current || String(current.reasoningEffort || '') === effort) return true;
@@ -458,14 +452,13 @@ function appendEffortControl(container, close) {
   const providerMode = isProviderMode();
   const provider = activeProvider();
   if (providerMode && !provider || modelStateOf(state.currentSession, state.config) !== 'ready') return;
-  const values = providerMode
-    ? PROVIDER_REASONING_EFFORTS_UI
-    : agentCliMeta(offeredAgentCli(state.config?.agentCliType)).thinkingEfforts;
-  const current = providerMode ? String(provider.reasoningEffort || '') : String(state.config?.claudeThinkingEffort || '');
-  appendEffortSelect(container, close, { providerMode, values, current, provider });
+  // The page of today knows no level of a thread: it shows and changes what the service, or the program, has.
+  const meta = currentEngineMeta(), route = providerMode ? { engine: 'openai', providerId: provider.id, model: meta.model || '' } : { engine: 'agent', agentCliType: offeredAgentCli(state.config?.agentCliType), model: meta.model || '' };
+  appendEffortSelect(container, close, { ...effortForThread(null, route, state.config), provider });
 }
 function appendEffortSelect(container, close, choice) {
   const { providerMode, current, provider, save } = choice;
+  if (choice.off || !choice.levels.length) return;
   const { control, select } = makeEffortControl(choice);
   select.onchange = async () => {
     select.disabled = true;
@@ -477,6 +470,7 @@ function appendEffortSelect(container, close, choice) {
     select.disabled = false; if (save) { select.value = current; select.focus(); }
   };
   container.appendChild(control);
+  if (choice.refused) container.appendChild(el('div', 'mc-effort-hint', t('look.think.refused', { level: effortName(choice.row, choice.refused) })));
   container.appendChild(el('div', 'mc-effort-hint', t('modelMenu.effortRebillHint')));
 }
 // 尾部动作用的是 chips 自己的行类名（.steward-chip-option）——它们因此天然进那张菜单的 ↑↓ 行序

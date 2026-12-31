@@ -1107,14 +1107,14 @@
   "provider.pricing.title": "单价 · 成本估算（可选，每百万 token）",
   "provider.reasoning": "推理链",
   "provider.reasoningEffort": "思考强度",
-  "provider.reasoningEffort.default": "按模型默认（不发送）",
-  "provider.reasoningEffort.none": "不思考",
-  "provider.reasoningEffort.minimal": "极低",
-  "provider.reasoningEffort.low": "低",
-  "provider.reasoningEffort.medium": "中",
-  "provider.reasoningEffort.high": "高",
-  "provider.reasoningEffort.xhigh": "极高",
-  "provider.reasoningEffort.max": "最大",
+  "provider.reasoningEffort.default": "模型默认",
+  "provider.reasoningEffort.none": "none",
+  "provider.reasoningEffort.minimal": "minimal",
+  "provider.reasoningEffort.low": "low",
+  "provider.reasoningEffort.medium": "medium",
+  "provider.reasoningEffort.high": "high",
+  "provider.reasoningEffort.xhigh": "xhigh",
+  "provider.reasoningEffort.max": "max",
   "provider.apiStyle": "协议",
   "provider.apiStyle.chat": "Chat Completions",
   "provider.apiStyle.responses": "Responses API",
@@ -1962,12 +1962,12 @@
   "storage.transcriptNote.one": "引擎转录(Claude CLI 自管目录): {{bytes}} / {{count}} 个文件 -- 自动清理只限本工作台发起且已无线程引用、超过保留天数的转录",
   "storage.transcriptNote.other": "引擎转录(Claude CLI 自管目录): {{bytes}} / {{count}} 个文件 -- 自动清理只限本工作台发起且已无线程引用、超过保留天数的转录",
   "storage.unavailable": "存储统计不可用",
-  "thinkingEffort.default": "默认（继承 CLI 配置）",
-  "thinkingEffort.high": "高",
-  "thinkingEffort.low": "低",
-  "thinkingEffort.max": "最大",
-  "thinkingEffort.medium": "中",
-  "thinkingEffort.xhigh": "超高",
+  "thinkingEffort.default": "CLI 默认",
+  "thinkingEffort.high": "high",
+  "thinkingEffort.low": "low",
+  "thinkingEffort.max": "max",
+  "thinkingEffort.medium": "medium",
+  "thinkingEffort.xhigh": "xhigh",
   "toast.answerFail": "回答发送失败：{{p1}}",
   "toast.answerNotDelivered": "回答没有送达，这道提问可能已经结束",
   "toast.cleanFail": "清理失败：{{err}}",
@@ -7010,7 +7010,7 @@
   ,"settings.agentCli.sectionLegacyThinking": "老模型思考选项（专家）"
   ,"settings.agentCli.legacyThinkingHint": "Opus/Sonnet 4.6 起由「思考强度」控制，以下两项仅针对旧模型与旧 CLI"
   ,"net.disconnected": "与后台服务的连接断了（服务可能刚退出或正在重启），请稍候再试；一直这样就重启如意。"
-  ,"provider.reasoningEffort.hint": "先开启思考。没有单独设置思考强度的对话用这一档。选「按模型默认」就不发送强度。"
+  ,"provider.reasoningEffort.hint": "先开启思考。没有单独设置档位的对话用这一档。"
   ,"provider.audioBaseUrl": "语音转写地址"
   ,"provider.audioBaseUrl.placeholder": "留空 = 用上面的 Base URL"
   ,"provider.audioBaseUrl.hint": "语音识别的接口不在主地址上时才填，其余留空即可。"
@@ -9197,26 +9197,16 @@
   ,"look.voice.ready": "在准备，马上就能说 {{time}}"
   ,"look.voice.listening": "在听，写进框里 {{time}}"
   ,"look.voice.writing": "在写成字"
-  ,"look.think.title": "想多久"
   ,"look.think.off": "思考已关闭"
   ,"look.think.off.hint": "此服务商已关闭思考，关不掉的模型会尽量少想。换服务商后恢复原来的档位。"
-  ,"look.think.scope": "这个对话和新对话"
-  ,"look.think.scopeNext": "下一轮起，新对话也用"
   ,"look.think.threadOnly": "这个对话的思考强度已保存。新对话的默认强度没能保存。"
-  ,"look.think.quick": "快一点"
-  ,"look.think.usual": "照常想"
-  ,"look.think.careful": "仔细想"
-  ,"look.think.quick.hint": "少想一会儿，适合简单的事。"
-  ,"look.think.usual.hint": "大多数事都够用。"
-  ,"look.think.careful.hint": "多想一会儿，可能慢一些，也多花一些。"
-  ,"look.think.exact": "现在定的是「{{value}}」。"
   ,"look.model.title": "用哪个模型"
   ,"look.model.scope": "只改这个对话"
   ,"look.model.scopeNext": "只改这个对话，下一轮起用它"
   ,"look.model.usual": "平常用它"
   ,"look.model.here": "在这台电脑上"
   ,"look.model.all": "更多模型和引擎"
-  ,"look.model.sentence": "{{model}}，{{think}}"
+  ,"look.model.sentence": "{{model}} · {{think}}"
   ,"look.room.wide": "这个对话还很宽裕"
   ,"look.room.unknown": "还不知道用了多少"
   ,"look.room.tidy": "整理一下"
@@ -9570,5 +9560,11 @@
   "look.first.saved": "存好了",
   "look.first.unverified": "还没确认模型能回答。可以在设置里测试连接。",
   "look.first.begin": "开始用",
-  "look.first.manage": "去设置里看看"
+  "look.first.manage": "去设置里看看",
+  "look.think.again": "再点一次改用模型默认",
+  "look.think.refused": "{{level}} 不可用，已用模型默认",
+  "effort.edit": "改档位",
+  "effort.which": "{{model}} 的档位",
+  "effort.auto": "恢复自动",
+  "effort.none": "没有档位"
 }

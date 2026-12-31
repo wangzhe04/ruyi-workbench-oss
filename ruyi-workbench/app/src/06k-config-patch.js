@@ -108,7 +108,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
-      const fields = Object.fromEntries(['model', 'models', 'hiddenModels', 'reasoningEffort', 'asrProtocol'].filter(key => Object.hasOwn(given, key)).map(key => [key, given[key]]));
+      const fields = Object.fromEntries(['model', 'models', 'hiddenModels', 'reasoningEffort', 'effortChoices', 'asrProtocol'].filter(key => Object.hasOwn(given, key)).map(key => [key, given[key]]));
       // toolbox- 条目归自动发现所有,与下面整张保存同一条规矩:页面改不了它。
       if (!id.startsWith('toolbox-')) merged.providers = list.map(p => (p && p.id === id ? { ...p, ...fields } : p));
     }
