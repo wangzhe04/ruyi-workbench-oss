@@ -96,8 +96,8 @@ function narrowRows() {
         await fx.resize(width, width === 375 ? 780 : 900); await sleep(300);
         const label = [locale, theme, width].join(' '), m = await fx.evaluate(`(${measure})()`);
         const ratio = Math.min(...m.colours.map(([ink, bg]) => contrast(ink, bg, {}, m.background)));
-        ok(m.names.length === 11 && m.names[0] === words['look.settings.services'] && m.names[8] === words['look.settings.appearance']
-          && m.search === words['look.settings.find'] && m.accessible && m.chosen === 2, label + ' eleven named disclosures and two selections');
+        ok(m.names.length === 10 && m.names[0] === words['look.settings.services'] && m.names[7] === words['look.settings.appearance']
+          && m.search === words['look.settings.find'] && m.accessible && m.chosen === 2, label + ' ten named disclosures and two selections');
         ok(m.low >= 32 && m.fits && m.ordered && m.aligned && m.height === 40 && (width !== 1440 || m.x === 384 && m.width === 672) && ratio >= 4.5,
           label + ' ordered, aligned, no overflow, contrast ' + ratio.toFixed(2) + ' ' + JSON.stringify({ ...m, colours: undefined }));
         if (width === 375) {
@@ -137,8 +137,8 @@ function narrowRows() {
     await fx.escape();
     await enter('.look-settings-all'); await focus('#setcat_appendSystemPrompt'); await type('keep these words');
     await on("q('.setcat-tier-name').value = 'demo_tool'; q('.setcat-tier-add select').value = 'edit'; return true");
-    await fx.request('POST', '/api/config', { stewardMaxCostPerDay: 17, locale: 'en-US' });
-    ok(await wait("document.querySelector('[data-line=cost]').textContent.includes('17')"), 'a write from elsewhere updates spending');
+    await fx.request('POST', '/api/config', { outputStyle: 'concise', locale: 'en-US' });
+    ok(await wait("document.querySelector('[data-line=style]').textContent.includes('Lead with the answer')"), 'a write from elsewhere updates the overview');
     ok(await wait("document.documentElement.lang === 'en-US' && document.querySelector('[data-line=services] strong').textContent === 'AI services'"), 'the other window’s language reaches the open overview');
     ok(await on("return document.activeElement === $('setcat_appendSystemPrompt') && document.activeElement.value.endsWith('keep these words')"), 'the edited field keeps its focus and text across the language change');
     ok(await on("return q('.setcat-tier-name').value === 'demo_tool' && q('.setcat-tier-add select').value === 'edit'"), 'an unfinished tool and its permission survive the same refresh');
@@ -160,7 +160,7 @@ function narrowRows() {
       };
       return true;`);
     await enter('#openSettingsBtn');
-    ok(await wait("document.querySelector('.look-settings-notice button')?.checkVisibility() && document.querySelector('[data-line=cost]').textContent.includes('17')"),
+    ok(await wait("document.querySelector('.look-settings-notice button')?.checkVisibility() && document.querySelector('[data-line=style]').textContent.includes('Lead with the answer')"),
       'a timeout identifies stale settings and keeps the last known value');
     await enter('.look-settings-notice button');
     ok(await wait("document.querySelector('.look-settings-notice').hidden && document.activeElement.id === 'lookSettingsSearch'"),

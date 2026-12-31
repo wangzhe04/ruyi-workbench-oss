@@ -201,7 +201,7 @@ v1.5 团队模式(历史引入:v1.5;当前 v2.0.0)
 
 ### 用量台账
 
-`appendUsageLedger` append-only 落 `dataRoot/usage/YYYY-MM.jsonl`(单 promise 链串行化防交错),`kind` 三值 `turn`/`subagent`/`aux`。`claudeCostFields` 定成本可信度(官方直连 notional USD / 第三方 Coding Plan `costTrusted:false` / provider pricing)。`buildUsageSummary` 聚合成 `/api/usage/summary`,成本按币种分组不换算。
+`appendUsageLedger` append-only 落 `dataRoot/usage/YYYY-MM.jsonl`(单 promise 链串行化防交错),`kind` 三值 `turn`/`subagent`/`aux`。`buildUsageSummary` 聚合成 `/api/usage/summary`:只有 token 与回合数,没有金额。
 
 ## 数据目录
 
@@ -224,7 +224,7 @@ v1.5 团队模式(历史引入:v1.5;当前 v2.0.0)
 - `playbooks/*.json`(v0.9-S2 用户自定义 playbook;内置集只读随 `resources/playbooks/` 发)
 - `webcache/<sha256(url)>.json`(v0.9-S9 `web_fetch` 正文缓存 `{url,title,text,ts}`,tmp+rename 落盘;离线时回落复用,无 TTL——`ts` 供模型判新鲜度)
 - `agent-runs/<sessionId>/run_*.json`(多 Agent 工作流运行记录:节点状态 / 进度 / 任务池 `taskPool` / 邮箱 `messages`,2s 轮询驱动 UI)
-- `usage/YYYY-MM.jsonl`(v1.5 用量台账 append-only:每回合 / 子代理 / 辅助调用一行 `{engine,provider,model,inTok,outTok,cost,currency,costTrusted,estimated,kind}`)
+- `usage/YYYY-MM.jsonl`(v1.5 用量台账 append-only:每回合 / 子代理 / 辅助调用一行 `{engine,provider,model,inTok,outTok,cachedInTok,estimated,kind}`)
 - `skills/<id>/SKILL.md`(v1.5 用户级技能;项目级在 `<cwd>/.ruyi/skills/`;内置随 `resources/plugins/.../offline-toolkit/skills/` 发)
 - `memory/{global,project/<projectKey>}/<id>.md`(v1.5 跨会话工作台记忆:frontmatter + 正文;组 `meta.json` 存明文路径反查)
 - `steward/*`(管家自己的持久面:`memory-v1.json` 是「管家记得的关于你」——条目带 `expiresAt`／`scope`;`decisions-v1.ndjson` 是行动流水,每行带依据与撤销指针 `undoRef`;`agreements-v1.json`(3.4)是「说好的事」,3.3 不读也不动它。**降级到 2.7.0 会丢 `expiresAt`／`scope`**,备份步骤见 ADMIN-GUIDE §7.5)

@@ -3327,7 +3327,7 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
 function recordCompactUsage(session, provider, sc, attribution) {
   try {
     if (!session || !provider || !sc || !sc.ok) return;
-    // 代理模式 v2:子代理压缩的 aux 行带 subagentId/runId 归属(仍计入会话总费用,但看板可区分主线与代理)。
+    // 代理模式 v2:子代理压缩的 aux 行带 subagentId/runId 归属(仍计入会话总用量,但看板可区分主线与代理)。
     const attr = attribution && typeof attribution === 'object' ? attribution : null;
     let inTok = 0, outTok = 0, estimated = false;
     const u = sc.usage;
@@ -3340,11 +3340,9 @@ function recordCompactUsage(session, provider, sc, attribution) {
       estimated = (uIn <= 0 || uOut <= 0);
     } else { inTok = Number(sc.promptTokensEst) || 0; outTok = Math.round(estimateContentTokens(sc.summary || '')); estimated = true; }
     const cachedInTok = uIn > 0 ? Math.min(inTok, cachedInputTokensFromUsage(u)) : 0;   // 输出数是估的,不妨碍命中数是真的
-    const ledgerModel = sc.model || provider.model || '';
-    const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
     appendUsageLedger({
-      sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel,
-      inTok, outTok, cachedInTok, cost, currency, estimated, turnSeq: session.turnSeq, kind: 'aux', note: 'compact',
+      sessionId: session.id, engine: 'openai', provider: provider.id, model: sc.model || provider.model || '',
+      inTok, outTok, cachedInTok, estimated, turnSeq: session.turnSeq, kind: 'aux', note: 'compact',
       ...(attr && attr.subagentId ? { subagentId: String(attr.subagentId) } : {}),
       ...(attr && attr.runId ? { runId: String(attr.runId) } : {}),
     });

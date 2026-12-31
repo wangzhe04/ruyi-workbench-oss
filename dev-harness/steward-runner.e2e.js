@@ -25,7 +25,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //      用户自己的 message 照样放行且真的调模型(H1/H1b/H2),停机这条熔断对用户仍成立(H3b);
 //      自主回合被挡时不调模型、文案带「去设置·管家页调高每小时上限」(H7 系列,进程内);
 //      连续 5 次零进展的收件箱回合后退避到下一次用户消息(no_progress)。
-//  (K) 记账:管家回合在用量台账里是 kind:'aux' + note:'steward'(日费用熔断按这条口径累计)。
+//  (K) 记账:管家回合在用量台账里是 kind:'aux' + note:'steward'(「管家今天用了多少 token」按这条口径累计)。
 //  (I) 上下文预算分叉:管家预算 = min(配置, 模型窗口) × 60%。
 //  (J) CLI 引擎主端点 -> steward.unsupported_engine。
 //
@@ -134,7 +134,7 @@ function writeConfig(patch) {
     includeWorkbenchMcp: false, defaultWorkspace: HOME, recentWorkspaces: [],
     subagentMaxPerTurn: 0, killOnDisconnect: false,
     stewardEnabledV1: true, stewardPollMs: 120000,
-    stewardMaxTurnsPerHour: 12, stewardMaxCostPerDay: 1,
+    stewardMaxTurnsPerHour: 12,
     stewardContextBudgetTokens: 200000, stewardReadBudgetChars: 48000,
     stewardVisitIdleMinutes: 60, stewardConversationRetention: 'visit',
     // 3.1:假端点在 127.0.0.1 是本机端点,未知模型按 32K 保守兜底 —— 管家预算随之缩到窗口的六成,本件这么长的管家对话会中途
@@ -273,7 +273,7 @@ try {
     const visit = await request('POST', '/api/steward/visit', { force: true });
     ok(visit.status === 200 && visit.json && visit.json.ok === true, 'G1 visit 返回 200');
     ok(visit.json && visit.json.newVisit === true, 'G2 force:true -> 新到访');
-    ok(visit.json && visit.json.away && Array.isArray(visit.json.away.threads) && visit.json.away.unread.length === 0 && visit.json.spent && visit.json.spent.today, 'G3 「你不在的时候」随到访一起下发,每一部分都读得出来(170-9;由程序拼,不调模型)');
+    ok(visit.json && visit.json.away && Array.isArray(visit.json.away.threads) && visit.json.away.unread.length === 0 && visit.json.spent && Number.isFinite(visit.json.spent.today), 'G3 「你不在的时候」随到访一起下发,每一部分都读得出来(170-9;由程序拼,不调模型)');
     ok(visit.json && Array.isArray(visit.json.pending), 'G4 待决列表随到访一起下发');
     // 124 还债④（40 号文 §8.5 ④）：修前这里钉的是「返回 focus」—— 服务端自己挑一条「现在这一件」。
     // 那一份与界面的 focusThreadFor 判的是同一个问题、第三档却不一样（它的行序把 dispatching 顶在
@@ -330,7 +330,7 @@ try {
     const state = await request('GET', '/api/steward/state');
     ok(state.status === 200 && state.json && 'circuit' in state.json && !state.json.circuit,
       'H3 用户回合放行后 /api/steward/state 的 circuit 键仍在、值为空(形状不变)');
-    ok(state.json && state.json.visit && state.json.turns && state.json.cost && 'lastReply' in state.json, 'H4 /api/steward/state 扩展了 visit/turns/cost/lastReply');
+    ok(state.json && state.json.visit && state.json.turns && Number.isFinite(state.json.spent) && !('cost' in state.json) && 'lastReply' in state.json, 'H4 /api/steward/state 扩展了 visit/turns/spent(token 数)/lastReply,没有金额');
     // H3b:停机是【用户自己按的】,它对用户回合当然仍然成立 —— 「state 带 circuit」这条能力照旧被真值钉住。
     const stopped = await request('POST', '/api/steward/stop', {});
     ok(stopped.status === 200, 'H3b 停机 200');
@@ -540,7 +540,7 @@ try {
     const stewardRows = rows.filter(r => r.sessionId === 'steward');
     ok(stewardRows.length > 0, `K1 管家回合进了用量台账(got ${stewardRows.length} 行)`);
     ok(stewardRows.every(r => r.kind === 'aux' && r.note === 'steward'),
-      "K2 管家回合一律 kind:'aux' + note:'steward'(不是用户的聊天回合;日费用熔断按这条口径累计)");
+      "K2 管家回合一律 kind:'aux' + note:'steward'(不是用户的聊天回合)");
     ok(rows.filter(r => r.sessionId === FIXED_THREAD).every(r => r.note !== 'steward'),
       'K3 线程自己的回合不带 steward 记号(管家开销与线程开销分得开)');
   }

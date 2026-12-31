@@ -42,7 +42,6 @@ const HOME = path.join(os.tmpdir(), 'ruyi-judge-json-repair');
 const UNIT_HOME = path.join(os.tmpdir(), 'ruyi-judge-json-repair-unit');
 const MONTH = new Date().toISOString().slice(0, 7);
 const LEDGER = path.join(HOME, 'usage', MONTH + '.jsonl');
-const IN_PER_M = 1, OUT_PER_M = 2, CUR = 'CNY';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let failures = 0;
@@ -134,7 +133,6 @@ async function up(port, p = '/health') { // 117q:预算 50×120ms=6s 小于本�
 async function waitFor(label, fn, tries = 80, gap = 150) { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(gap); } ok(false, label + ' (timed out)'); return null; }
 function readRecs() { try { return fs.readFileSync(LEDGER, 'utf8').split(/\r?\n/).filter(l => l.trim()).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } }
 function repairCount() { return get(FP, '/__repairs').then(r => (r && r.count) || 0); }
-const near = (a, b) => Math.abs(Number(a) - Number(b)) < 1e-6;
 
 (async () => {
   // ================= Section 1: in-process unit (parse hardening + repairJson) =================
@@ -180,7 +178,7 @@ const near = (a, b) => Math.abs(Number(a) - Number(b)) < 1e-6;
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     configSchema: 7, version: '1.5.0', permissionMode: 'bypass', defaultWorkspace: HOME,
     subagentMaxPerTurn: 8, subagentMaxConcurrent: 3,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${FP}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], pricing: { inputPerM: IN_PER_M, outputPerM: OUT_PER_M, currency: CUR } }],
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${FP}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], }],
     activeProvider: 'fake',
   }));
   await new Promise(r => fake.listen(FP, '127.0.0.1', r));
@@ -216,12 +214,11 @@ const near = (a, b) => Math.abs(Number(a) - Number(b)) < 1e-6;
     ok(jB && jB.jsonRepaired === true, 'Run B: node.jsonRepaired === true (provider fallback kicked in)');
     ok(jB && jB.status === 'succeeded' && jB.structuredResult && jB.structuredResult.verdict === 'pass', 'Run B: judge succeeded on the repaired clean JSON (verdict pass)');
     ok(runB.ok === true && runB.status === 'succeeded', 'Run B: run reaches succeeded (repair unblocked the gate)');
-    // ledger: exactly one kind:'aux'/note:'json-repair' row, priced by provider pricing (11/7 tokens).
+    // ledger: exactly one kind:'aux'/note:'json-repair' row with the tokens of that call (11/7).
     await waitFor('json-repair aux ledger row flushed', () => readRecs().some(r => r.kind === 'aux' && r.note === 'json-repair'));
     const auxRows = readRecs().filter(r => r.kind === 'aux' && r.note === 'json-repair');
     ok(auxRows.length === 1, 'Run B: exactly one kind:aux/note:json-repair ledger row (got ' + auxRows.length + ')');
-    const AUX_COST = (11 * IN_PER_M + 7 * OUT_PER_M) / 1e6;
-    ok(auxRows[0] && auxRows[0].engine === 'openai' && auxRows[0].provider === 'fake' && auxRows[0].inTok === 11 && auxRows[0].outTok === 7 && auxRows[0].currency === CUR && near(auxRows[0].cost, AUX_COST) && auxRows[0].agentKey === 'judge', 'Run B: aux/json-repair row billed 11/7 CNY, agentKey=judge (cost=' + (auxRows[0] && auxRows[0].cost) + ')');
+    ok(auxRows[0] && auxRows[0].engine === 'openai' && auxRows[0].provider === 'fake' && auxRows[0].inTok === 11 && auxRows[0].outTok === 7 && !('cost' in auxRows[0]) && auxRows[0].agentKey === 'judge', 'Run B: aux/json-repair row says 11/7 tokens, agentKey=judge');
 
     // --- Run C: regression — judge emits clean JSON → succeeds with NO repair call. ---
     const runC = await post(WP, '/api/agent-workflow/launch', { token, sessionId: sid, nodes: judgeNodes('JUDGE_CLEAN') }, hdr);

@@ -1,5 +1,5 @@
 'use strict';
-// The cost rows of the small requests (drafting a playbook or a memory, naming a thread, repairing JSON, the two checks).
+// The usage rows of the small requests (drafting a playbook or a memory, naming a thread, repairing JSON, the two checks).
 // Six places wrote these rows, each with its own copy of the same lines; they now share one (3.5 删4). What is expected
 // below was recorded from the six copies before they were merged: no usage reported, no row; nothing is estimated.
 const { test, after } = require('node:test');
@@ -15,7 +15,7 @@ const realCompletion = app.__eval('providerRawCompletion');
 // No request leaves the process: every small call gets this reply.
 app.__eval('providerRawCompletion = async () => globalThis.__auxReply;');
 const reply = (usage, content) => { globalThis.__auxReply = { ok: true, content, model: 'm1', ...(usage === undefined ? {} : { usage }) }; };
-const provider = { id: 'p1', type: 'openai-compat', label: 'P', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'm0', models: [{ id: 'm0' }], pricing: { inputPerM: 2, outputPerM: 8, cachedInputPerM: 1, currency: 'CNY' } };
+const provider = { id: 'p1', type: 'openai-compat', label: 'P', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'm0', models: [{ id: 'm0' }] };
 
 async function rows() {
   await app.__eval('usageLedgerChain');
@@ -46,8 +46,8 @@ const USAGES = {
   zero: { prompt_tokens: 0, completion_tokens: 0 },
   none: undefined,
 };
-const BOOKED = { chat: { inTok: 1000, outTok: 200, cachedInTok: 400, cost: 0.0032 }, responses: { inTok: 500, outTok: 50, cachedInTok: 0, cost: 0.0014 } };
-const expected = (note, sessionId, usage) => [{ sessionId: note === 'steward-check' ? 'steward' : sessionId, engine: 'openai', provider: 'p1', model: 'm1', ...BOOKED[usage], currency: 'CNY', costTrusted: true, estimated: false,
+const BOOKED = { chat: { inTok: 1000, outTok: 200, cachedInTok: 400 }, responses: { inTok: 500, outTok: 50, cachedInTok: 0 } };
+const expected = (note, sessionId, usage) => [{ sessionId: note === 'steward-check' ? 'steward' : sessionId, engine: 'openai', provider: 'p1', model: 'm1', ...BOOKED[usage], estimated: false,
   turnSeq: note === 'steward-check' ? 5 : 3, kind: 'aux', ...(note === 'json-repair' ? { agentKey: 'node-7' } : {}), note }];
 
 test('each small request books the same row as before', async () => {
@@ -58,7 +58,7 @@ test('each small request books the same row as before', async () => {
     await rows();
     reply(value, site.content);
     await site.run(session);
-    const got = (await rows()).filter(row => row.note === note).map(({ ts, ...row }) => ({ ...row, cost: Math.round(row.cost * 1e8) / 1e8 }));
+    const got = (await rows()).filter(row => row.note === note).map(({ ts, ...row }) => row);
     // A reply the site cannot read is asked for again: every request is its own row, all of them alike.
     assert.ok(BOOKED[usage] ? got.length >= 1 : got.length === 0, `${note} with usage "${usage}": ${got.length} rows`);
     for (const row of got) assert.deepEqual(row, expected(note, session.id, usage)[0], `${note} with usage "${usage}"`);

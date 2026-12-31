@@ -4,10 +4,10 @@ import { getLocale } from './i18n.js';
 import { STEWARD_TOOL_LABEL_KEYS, button, byId, el, stewardReadableContent } from './steward-chips.js';
 import { stewardModelProblem } from './steward-retry-line.js';
 import { threadShownTitle } from './thread-facts.js';
-import { fmtMoney, fmtTime, fmtTokens, stewardShortTitle } from './util.js';
+import { fmtTime, fmtTokens, stewardShortTitle } from './util.js';
 
 // What the person sees when they come back to the steward (plan 170-7 and 170-9): "While you were away", the way to earlier talk, and the line
-// that says what the steward itself costs. The numbers and names come from the server (13h1-steward-away.js); the sentences are made here.
+// that says how much the steward itself uses. The numbers and names come from the server (13h1-steward-away.js); the sentences are made here.
 const SHOWN = 6;                                            // lines of one part before "N more"
 
 // Which rows of the page stay when a visit is drawn: `stays`, and of an unsure hand-over that stays the row with its words, too. `open`: the box of earlier talk was open.
@@ -21,20 +21,13 @@ export function visitRows(rows, stays) {
 // The same words said a second time, in another window: the row below was answered before that.
 export const answeredBefore = (node, at) => node.nextElementSibling?.dataset.createdAt < at;
 
-// { money: { CNY: 1.2 }, tokens } → "¥1.20 + 12K tokens (no price known)". Requests without a price are never told as 0.
-export function amountWords(part, t) {
-  const words = Object.entries((part && part.money) || {}).filter(([, sum]) => sum > 0).map(([currency, sum]) => fmtMoney(sum, currency));
-  if (part && part.tokens > 0) words.push(t('stewardShell.away.tokens', { tokens: fmtTokens(part.tokens) }));
-  return words.join(' + ') || '0';
-}
-
-// The line that always stands at the head of the page of the steward. There is no limit on cost unless somebody has set one, so it is not hidden in a menu.
+// The line that always stands at the head of the page of the steward: the tokens of today.
 let lastSpent, lastT = null;
 export function showStewardSpent(today, t = lastT, node = byId('stewardSpent')) {
   lastSpent = today; lastT = t;
   if (!node) return '';
   const text = today === null ? t('stewardShell.away.spentUnknown')   // the ledger cannot be read right now: that is not "nothing"
-    : today && (Object.keys(today.money || {}).length || today.tokens) ? t('stewardShell.away.today', { today: amountWords(today, t) }) : '';
+    : today > 0 ? t('stewardShell.away.today', { today: fmtTokens(today) }) : '';
   if (node.textContent !== text) node.textContent = text;
   node.hidden = !text;
   return text;
@@ -55,7 +48,7 @@ function stillWhy(row, t) {
   if (row.why === 'model') return row.more === 'engine_unavailable' ? t('stewardShell.away.still.noModel') : t(stewardModelProblem(row.more));
   return t('stewardShell.away.still.' + row.why, { limit: row.more || '' });
 }
-const NOT_RUN = ['missed', 'held', 'full', 'cost', 'busy', 'stewardOff', 'noModel', 'noAnswer', 'failed', 'unknown', 'needsYou'];
+const NOT_RUN = ['missed', 'held', 'full', 'busy', 'stewardOff', 'noModel', 'noAnswer', 'failed', 'unknown', 'needsYou'];
 
 const waitingLists = new WeakMap();
 export function settleAwayRequest(details, id) {
@@ -109,10 +102,11 @@ export function awayReport(visit, { t, open, previous }) {
     return { rows, box, list, moreText };
   }
   if (away) block.append(el('p', 'steward-away-when', t('stewardShell.away.span', { from: when(away.from, away.to), to: when(away.to, away.to), long: howLong(away.from, away.to, t) })));
-  const today = visit.spent ? amountWords(visit.spent.today, t) : '0', unread = (away ? away.unread : []).filter(name => name !== 'spent');
-  if (visit.spent === null) block.append(el('p', 'steward-away-spent', t('stewardShell.away.spentUnknown')));
-  else if (visit.spent && (away || today !== '0')) {
-    block.append(el('p', 'steward-away-spent', (visit.spent.away ? t('stewardShell.away.spent', { today, away: amountWords(visit.spent.away, t) }) : t('stewardShell.away.spentToday', { today })) + t('stewardShell.away.spentAside')));
+  const spent = visit.spent, unread = (away ? away.unread : []).filter(name => name !== 'spent');
+  if (spent === null) block.append(el('p', 'steward-away-spent', t('stewardShell.away.spentUnknown')));
+  else if (spent && (away || spent.today > 0)) {
+    const today = fmtTokens(spent.today);
+    block.append(el('p', 'steward-away-spent', (spent.away > 0 ? t('stewardShell.away.spent', { today, away: fmtTokens(spent.away) }) : t('stewardShell.away.spentToday', { today })) + t('stewardShell.away.spentAside')));
   }
   const waiting = part(t('stewardShell.away.waiting'), (visit.pending || []).filter(row => row && row.sessionId).map(row => line(link(row), ' ' + String(row.summary || ''))));
   const quiet = () => { if (!unread.length && !away?.didUnsigned && !block.querySelector('.steward-away-part')) block.append(el('p', 'steward-say', t('stewardShell.chat.digestNone'))); };

@@ -356,12 +356,10 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
 
 // GET /api/steward/state 的运行器半边(13g 把它并进收件箱状态里一起下发)。
 async function stewardRunnerState(config) {
-  const now = Date.now(), spent = await StewardHooks.spent().then(all => all.today).catch(() => null);   // 170-9:页面上常驻的那一行「管家今天花了」
-  const [currency = '', day = 0] = Object.entries((spent && spent.money) || {}).sort((a, b) => b[1] - a[1])[0] || [];
+  const now = Date.now(), spent = await StewardHooks.spent().then(all => all.today).catch(() => null);   // 170-9:页面上常驻的那一行「管家今天用了」
   return {
     visit: { startedAt: stewardRunnerRuntime.visit.startedAt, lastActivityAt: stewardRunnerRuntime.visit.lastActivityAt },
     turns: { hour: stewardTurnsInWindow(now, STEWARD_TURN_WINDOW_MS), day: stewardTurnsInWindow(now, STEWARD_TURN_DAY_MS) },
-    cost: { day, currency },
     spent,
     circuit: stewardRunnerRuntime.circuit,
     lastReply: stewardRunnerRuntime.lastReply,

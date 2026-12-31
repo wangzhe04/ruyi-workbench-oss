@@ -162,8 +162,7 @@ try {
   ok(!!m1 && fs.existsSync(missionFile(m1)), '(B) 事项文件落在 <data>/missions/<missionId>.json');
   ok(createRes.json.mission.schema === 1 && createRes.json.mission.sessionIds.length === 0,
     '(B) 新事项 schema=1 且反向索引为空(建事项不建会话)');
-  ok(createRes.json.mission.budget && createRes.json.mission.budget.maxCost === 5 && createRes.json.mission.budget.currency === 'USD',
-    '(B) 预算归一(币种大写)');
+  ok(!('budget' in createRes.json.mission) && !('budget' in readMissionFile(m1)), '(B) 旧调用方带来的金额预算不收:事项与文件里都没有');
   const accIds = createRes.json.mission.acceptance.map(a => a.id);
   ok(accIds.length === 2 && accIds.every(Boolean) && new Set(accIds).size === 2, '(B) 验收项 id 稳定且唯一');
 
@@ -195,8 +194,7 @@ try {
       && r1.acceptanceItems.map(item => item.text).join(',') === '验收项甲,验收项乙'
       && r1.acceptanceItems.every(item => item.id && item.done === false),
       '(B) 117h-0:acceptanceItems 是容器验收项整表(带 id 与 done;实 ' + JSON.stringify(r1 && r1.acceptanceItems) + ')');
-    ok(r1 && r1.budget && r1.budget.maxCost === 5, '(B) 列表行带事项级预算');
-    ok(r1 && r1.cost && typeof r1.cost.costsByCurrency === 'object', '(B) 列表行带按 sessionIds 汇总的费用桶');
+    ok(r1 && !('budget' in r1) && !('cost' in r1) && r1.usage && Number.isFinite(r1.usage.turns), '(B) 列表行带按 sessionIds 汇总的用量,没有金额与金额预算');
     ok(r1 && r1.aggregateState === aggregateMissionState([stewardThreadStateFromCard(r1).state, stewardThreadStateFromCard(r2).state]),
       '(B) 两线程事项的聚合态 === aggregateMissionState(两条五态)');
     // 既有字段一个不少(70 波投影契约:只加不改)。

@@ -1333,7 +1333,7 @@ export function createChatRenderPrimitives(deps = {}) {
     return det;
   }
   // meta (optional): engine identity so the line ends with a muted engine name (C3). Tokens go through
-  // fmtTokens (↑in ↓out); duration/cost only appear when present (provider turns usually lack cost).
+  // fmtTokens (↑in ↓out); the duration only appears when present.
   function usageLine(u, meta) {
     const line = el('div', 'usage-line');
     const parts = [];
@@ -1343,7 +1343,6 @@ export function createChatRenderPrimitives(deps = {}) {
     // S12:本函数拼 innerHTML —— 凡不是自家常量的插值(翻译串、格式化数、来自 CLI 结果的 numTurns)一律过 escapeHtml。
     if (inp != null || out != null) parts.push(`<b>${u.estimated ? escapeHtml(t('common.about')) : ''}↑${escapeHtml(fmtTokens(inp ?? 0))} ↓${escapeHtml(fmtTokens(out ?? 0))}</b>`);
     if (u.durationMs != null) parts.push(`<b>${(u.durationMs / 1000).toFixed(1)}s</b>`);
-    if (u.costUsd != null) parts.push(`<b>$${Number(u.costUsd).toFixed(4)}</b>`);
     if (u.numTurns != null) parts.push(escapeHtml(tCount('chat.usageTurnCount', u.numTurns)));
     let html = parts.join(' · ');
     // Trailing muted engine name from the message meta, or the current engine when rendered live.

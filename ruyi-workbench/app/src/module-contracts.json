@@ -109,10 +109,7 @@
         "bootRootPreferenceTargetMatches",
         "buildUsageSummary",
         "cachedInputTokensFromUsage",
-        "claudeCostFields",
         "claudeLedgerSource",
-        "computeCostFromPricing",
-        "computeProviderCost",
         "confirmDataRoot",
         "consoleIncompleteTail",
         "cp",
@@ -156,7 +153,6 @@
         "missedDataRoot",
         "neutralizeFenceTag",
         "normalizeApiErrorPayload",
-        "normalizePricing",
         "nowIso",
         "os",
         "path",
@@ -205,7 +201,6 @@
         "usageParseTail",
         "usageRangeLowerMs",
         "usageSplitComplete",
-        "usageTodayCost",
         "usageTsDateMemo",
         "usageTsIsCanonical",
         "validateBootRootPreference",
@@ -571,6 +566,7 @@
         "CONFIG_EXPLICIT_KEY_MAX",
         "CONFIG_GIVEN_CLAUDE_PATH",
         "CONFIG_MIGRATIONS",
+        "CONFIG_MONEY_KEYS",
         "ConfigPatchHooks",
         "DESKTOP_PYTHON_DISK_CACHE_FILE",
         "DESKTOP_PYTHON_DISK_MISS_CACHE_MS",
@@ -959,13 +955,6 @@
           "symbol": "MigrationHooks",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "normalizePricing",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -2196,7 +2185,6 @@
         "normalizeMetaToolArgs",
         "normalizeMission",
         "normalizeMissionAcceptance",
-        "normalizeMissionBudget",
         "normalizeMissionChangePayload",
         "normalizeMissionCheck",
         "normalizeMissionContainer",
@@ -7811,14 +7799,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "claudeCostFields",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
+          "symbol": "claudeLedgerSource",
           "kinds": [
             "call"
           ]
@@ -7884,13 +7865,6 @@
           "symbol": "makeId",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "normalizePricing",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -12801,7 +12775,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "claudeCostFields",
+          "symbol": "claudeLedgerSource",
           "kinds": [
             "call"
           ]
@@ -14300,13 +14274,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
           "kinds": [
             "call"
           ]
@@ -18428,13 +18395,6 @@
           "kinds": [
             "call",
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -24931,13 +24891,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "crypto",
           "kinds": [
             "read"
@@ -28659,13 +28612,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "crypto",
           "kinds": [
             "read"
@@ -29406,7 +29352,7 @@
         "MISSION_SEARCH_HIT_CARD_CACHE_MAX",
         "SESSION_SEARCH_MIN_QUERY",
         "acceptedWords",
-        "addMissionCostBucket",
+        "addMissionUsage",
         "agentRunActionCommand",
         "answerNeedsCard",
         "buildMissionAggregateRows",
@@ -29417,7 +29363,6 @@
         "composerDraftStore",
         "composerDrafts",
         "decideIntervention",
-        "emptyMissionCostBucket",
         "followNeedsYes",
         "handleAgentRunApiRoutes",
         "handleInterventionApiRoutes",
@@ -30707,7 +30652,6 @@
         "emptyMissionUsage",
         "encodePretenderCursor",
         "finalizePretenderIndex",
-        "finishMissionUsage",
         "flushPretenderPersist",
         "getPretenderProjectionIndex",
         "getPretenderProjectionIndexShared",
@@ -31608,7 +31552,6 @@
         "STEWARD_AUDIT_LIMIT_DEFAULT",
         "STEWARD_AUDIT_LIMIT_MAX",
         "STEWARD_COMMON_TERMS",
-        "STEWARD_COST_STOPS",
         "STEWARD_DECISIONS_FILE",
         "STEWARD_DECISIONS_FULL_READ_BYTES",
         "STEWARD_DECISIONS_LIMIT_DEFAULT",
@@ -31661,7 +31604,6 @@
         "stewardCarryTaint",
         "stewardClampInt",
         "stewardContinueAttachments",
-        "stewardCostStops",
         "stewardCurrentUserMessage",
         "stewardDecisionChain",
         "stewardDecisionJournal",
@@ -31701,7 +31643,6 @@
         "stewardNamedTerms",
         "stewardNormalizeMemoryEntry",
         "stewardNormalizeMemoryScope",
-        "stewardNoteCostStop",
         "stewardNotifiesInWindow",
         "stewardNotifyRecord",
         "stewardNotifyTimes",
@@ -31815,13 +31756,6 @@
           "symbol": "text",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageDayKey",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -36201,7 +36135,6 @@
       "file": "13n-steward-arbiter.js",
       "layer": "transport",
       "provides": [
-        "STEWARD_ARBITER_COST_CACHE_MS",
         "STEWARD_ARBITER_DURATION_SAMPLES",
         "STEWARD_ARBITER_QUEUE_MAX",
         "STEWARD_ARBITER_RETRY_ERROR_MS",
@@ -36223,7 +36156,6 @@
         "stewardArbiterClearRetry",
         "stewardArbiterCwdKey",
         "stewardArbiterCwdLock",
-        "stewardArbiterDayCost",
         "stewardArbiterDetach",
         "stewardArbiterDrain",
         "stewardArbiterEmit",
@@ -36288,13 +36220,6 @@
           "symbol": "RUYI_EVENTS",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageTodayCost",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -36419,20 +36344,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "waitReasonFor",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardCostStops",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardNoteCostStop",
           "kinds": [
             "call"
           ]
@@ -37031,7 +36942,6 @@
         "stewardCircuitCheck",
         "stewardContinuationOnly",
         "stewardContinueUnfinishedGate",
-        "stewardDayCost",
         "stewardDecideNudgeNote",
         "stewardDeliverableBlock",
         "stewardDisplayTitleOf",
@@ -37046,7 +36956,6 @@
         "stewardIsRound",
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
-        "stewardMoney",
         "stewardNameAnswers",
         "stewardPlainStates",
         "stewardPlainToolNames",
@@ -37090,21 +36999,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "localTurnTimeParts",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "nowIso",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageTodayCost",
           "kinds": [
             "call"
           ]
@@ -37377,13 +37272,6 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardCostStops",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardFail",
           "kinds": [
             "call"
@@ -37394,20 +37282,6 @@
           "symbol": "stewardLastAssistantText",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardNoteCostStop",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardOwnUsage",
-          "kinds": [
-            "read"
           ]
         },
         {

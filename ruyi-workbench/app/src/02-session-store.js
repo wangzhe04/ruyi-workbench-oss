@@ -7952,7 +7952,7 @@ const MISSION_CONTAINER_SCHEMA = 1;
 const MISSION_CONTAINER_MAX_FILES = 2000;
 const MISSION_CONTAINER_LIMITS = Object.freeze({
   titleChars: 120, goalChars: 2000, acceptanceItems: 50, acceptanceItemChars: 300,
-  sessionIds: 500, currencyChars: 12,
+  sessionIds: 500,
 });
 
 function missionsDir() { return path.join(paths.data, MISSIONS_DIR_NAME); }
@@ -7991,16 +7991,6 @@ function normalizeMissionAcceptance(raw) {
   return out;
 }
 
-function normalizeMissionBudget(raw) {
-  const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-  const budget = {};
-  const maxCost = Number(src.maxCost);
-  if (Number.isFinite(maxCost) && maxCost >= 0) budget.maxCost = Math.round(maxCost * 1e6) / 1e6;
-  const currency = missionClipText(src.currency, MISSION_CONTAINER_LIMITS.currencyChars).toUpperCase();
-  if (currency) budget.currency = currency;
-  return budget;
-}
-
 function normalizeMissionContainer(raw, fallbackId) {
   const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
   const missionId = safeMissionId(src.missionId) || safeMissionId(fallbackId);
@@ -8017,7 +8007,6 @@ function normalizeMissionContainer(raw, fallbackId) {
     title: missionClipText(src.title, MISSION_CONTAINER_LIMITS.titleChars),
     goal: String(src.goal == null ? '' : src.goal).slice(0, MISSION_CONTAINER_LIMITS.goalChars),
     acceptance: normalizeMissionAcceptance(src.acceptance),
-    budget: normalizeMissionBudget(src.budget),
     cwd: String(src.cwd == null ? '' : src.cwd).slice(0, 400),
     createdAt: String(src.createdAt || nowIso()).slice(0, 40),
     updatedAt: String(src.updatedAt || nowIso()).slice(0, 40),
@@ -8110,7 +8099,6 @@ async function createMissionContainer(input) {
     title,
     goal: src.goal,
     acceptance: src.acceptance,
-    budget: src.budget,
     cwd: src.cwd,
     createdAt: nowIso(),
     sessionIds: Array.isArray(src.sessionIds) ? src.sessionIds : [],
@@ -8119,7 +8107,7 @@ async function createMissionContainer(input) {
   return { ok: true, mission };
 }
 
-// PATCH 只认四个事项级字段。acceptance 的 id 稳定:传回来的项带 id 就按 id 更新(勾选 done 就是这么
+// PATCH 只认三个事项级字段。acceptance 的 id 稳定:传回来的项带 id 就按 id 更新(勾选 done 就是这么
 // 用的),不带 id 的是新项;传 acceptance 即整表替换(客户端拿到的就是整表,回传整表最不歧义)。
 async function patchMissionContainer(missionId, patch) {
   const id = safeMissionId(missionId);
@@ -8135,7 +8123,6 @@ async function patchMissionContainer(missionId, patch) {
       next.title = title;
     }
     if (Object.prototype.hasOwnProperty.call(p, 'goal')) next.goal = p.goal;
-    if (Object.prototype.hasOwnProperty.call(p, 'budget')) next.budget = p.budget;
     if (Object.prototype.hasOwnProperty.call(p, 'acceptance')) {
       const byId = new Map(current.acceptance.map(row => [row.id, row]));
       next.acceptance = normalizeMissionAcceptance(p.acceptance).map(row => {
@@ -8326,7 +8313,7 @@ async function missionSplitThreads(sourceMissionId, sessionIds, title) {
     }
   }
 
-  const created = await createMissionContainer({ title: wantedTitle, cwd: source.cwd, budget: source.budget });
+  const created = await createMissionContainer({ title: wantedTitle, cwd: source.cwd });
   if (!created.ok) return created;
   const moved = [];
   for (const sid of wanted) {

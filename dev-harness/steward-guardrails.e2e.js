@@ -80,8 +80,8 @@ function writeConfig(patch) {
     includeWorkbenchMcp: false, defaultWorkspace: HOME, recentWorkspaces: [],
     subagentMaxPerTurn: 0, killOnDisconnect: false,
     stewardEnabledV1: true, stewardPollMs: 120000, stewardReadBudgetChars: 4000,
-    stewardMaxTurnsPerHour: 500, stewardMaxCostPerDay: 0,
-    stewardGlobalMaxTurnsPerHour: 500, stewardGlobalMaxCostPerDay: 0,
+    stewardMaxTurnsPerHour: 500,
+    stewardGlobalMaxTurnsPerHour: 500,
     // 117z-E2b(27 号文 §11.21.7 债 ④):stewardWorkspaceRoot 的缺省根读 os.homedir(),不跟 RUYI_HOME 走 ——
     // E-手② 的第一版夹具就因此在【真机】~/Ruyi 下建过测试目录。显式钉到临时 HOME 下(与 relay-channels 同款),
     // 起服的 env 再把 USERPROFILE / HOME 一起指过去,两道都在,任何读 homedir 的缺省值都落不到真机上。
@@ -645,11 +645,10 @@ try {
   // 为什么在这里而不是只在 thread-arbiter 的 HTTP 面:经 HTTP 打四条回合时,每条在申请并发位之前还要
   // 各自 readConfig / loadSession(真实磁盘读),四条申请被自然错开,竞态窗口关上了 —— 那一面只能当
   // 端到端护栏,证不了这条 bug。进程内【同一 tick】发四次申请才是它的真实形状。
-  // 触发条件之一:stewardGlobalMaxCostPerDay > 0 —— 预算闸这时才真去读用量台账(一次真实磁盘读),
-  // 「检查 running 有没有同 cwd」与「把自己写进 running」之间才真的隔着一次让出。
+  // 「检查 running 有没有同 cwd」与「把自己写进 running」之间不许隔着一次让出。
   console.log('── (F) P0-5 同 cwd 写互斥 TOCTOU ──');
   {
-    writeConfig({ permissionMode: 'default', stewardMaxParallelThreads: 8, stewardGlobalMaxTurnsPerHour: 500, stewardGlobalMaxCostPerDay: 100 });
+    writeConfig({ permissionMode: 'default', stewardMaxParallelThreads: 8, stewardGlobalMaxTurnsPerHour: 500 });
     const cfg = srv.normalizeConfig(JSON.parse(fs.readFileSync(configFile, 'utf8'))).config;
     const shared = path.join(HOME, 'ws-toctou');
     fs.mkdirSync(shared, { recursive: true });
@@ -801,7 +800,7 @@ try {
   console.log('── (J) 逐目标权限 / P2-12 §8.6 口径 / A4 主页签名 ──');
   {
     // 3656700cf（2026-10-23）及 docs/architecture/steward-supervision.md 明确取消
-    // 每批 3 线程 / 5 动作的人为转交门，全部按对应线程权限处理；权限与金额预算仍保留。
+    // 每批 3 线程 / 5 动作的人为转交门，全部按对应线程权限处理；权限与每小时上限仍保留。
     const targets = [];
     for (let i = 1; i <= 5; i++) { const sid = 'sess_cap_' + i; craftThread(sid, { permissionMode: 'auto', title: '批量线程 ' + i }); targets.push(sid); }
     const restricted = 'sess_batch_desktop_confirm';

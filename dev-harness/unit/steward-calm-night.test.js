@@ -140,19 +140,16 @@ test('[4b] days that have come stand in old notices with their headings: what do
   const more = short(notice([hold, promise, other], [0, 0, 7], '- [0] reminder · 用户说可以付款')); assert.ok(more.includes(other) && !/可以付款/.test(more) && /另有 2 /.test(more), 'one line too many: nobody can tell which one is the text of a thread');
 });
 
-test('[5] the report of an absence says why something did not run: no model, no time, the limit for cost, the steward off, a thread to be left alone - and calls none of it missed', async () => {
+test('[5] the report of an absence says why something did not run: no model, no time, the steward off, a thread to be left alone - and calls none of it missed', async () => {
   const from = Date.now() - 1000, id = await world.thread(app, '月报整理'), into = await made('写进月报', { target: { mode: 'existing-session', sessionId: id } }), look = await made('夜里的巡检');
   into.createdBy = 'user'; await hold(id, '月报整理');                                          // he had planned it before he said "leave it alone"
   process.env.WCW_SCHEDULER_TIMEOUT_MS = '300';
   play = () => ({ status: 401, json: { error: { message: 'down' } } }); assert.equal(await due(look), 'skipped');
   app.stewardRunnerRuntime.turns = Array(200).fill(Date.now()); assert.equal(await due(look), 'skipped'); app.stewardRunnerRuntime.turns = [];
   app.stewardRunnerRuntime.stopped = true; assert.equal(await due(look), 'skipped'); app.stewardRunnerRuntime.stopped = false;
-  const usage = path.join(world.HOME, 'usage'), at = new Date().toISOString(); fs.mkdirSync(usage, { recursive: true });
-  fs.appendFileSync(path.join(usage, at.slice(0, 7) + '.jsonl'), JSON.stringify({ ts: at, kind: 'aux', note: 'steward', provider: 'fake', model: 'm', inTok: 1, outTok: 1, cost: 5, currency: 'CNY' }) + '\n');
-  await app.mutateConfig(config => { config.stewardMaxCostPerDay = 4; }); try { assert.equal(await due(look), 'skipped'); } finally { await app.mutateConfig(config => { config.stewardMaxCostPerDay = 0; }); }
   assert.equal(await due(into), 'skipped'); assert.deepEqual(ended(into), [['skipped', 'agreed_hold']]);
   const { tasks } = await app.schedulerNotRun(from, Date.now() + 3600000), of = task => tasks.find(row => row.taskId === task.id).counts;
-  assert.deepEqual([of(look), of(into)], [{ noAnswer: 1, busy: 1, stewardOff: 1, cost: 1 }, { held: 1 }]);
+  assert.deepEqual([of(look), of(into)], [{ noAnswer: 1, busy: 1, stewardOff: 1 }, { held: 1 }]);
   const keys = [...new Set(tasks.flatMap(row => Object.keys(row.counts)))];
   for (const locale of ['zh-CN', 'en-US']) { const words = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', locale + '.json'), 'utf8')); for (const key of keys) assert.match(words['stewardShell.away.notRun.' + key], /\{\{count\}\}/, key); }
 });

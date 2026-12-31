@@ -57,7 +57,7 @@ async function handleStewardApiRoutes(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/steward/state') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const config = await readConfig();
-    // 116f: 收件箱状态之上并进回合运行器状态(visit/turns/cost/circuit/lastReply)。运行器故障时
+    // 116f: 收件箱状态之上并进回合运行器状态(visit/turns/spent/circuit/lastReply)。运行器故障时
     // 这条只读路由仍然返回收件箱那一半 —— 状态面不该因为旁路组件出错而整条不可用。
     let runner = {};
     if (typeof StewardHooks.runnerState === 'function') {

@@ -561,7 +561,7 @@ async function stewardImplThreadStatus(args, ctx, config) {
     engine: engine.engine,
     model: engine.model,
     providerId: engine.providerId || '',
-    usage: usage ? { inTok: usage.inTok, outTok: usage.outTok, cachedInTok: usage.cachedInTok, turns: usage.turns, costsByCurrency: usage.costsByCurrency } : null,
+    usage: usage ? { inTok: usage.inTok, outTok: usage.outTok, cachedInTok: usage.cachedInTok, turns: usage.turns } : null,
     turnSeq: Math.max(0, Number(head.turnSeq) || 0),
     updatedAt: String(head.updatedAt || ''),
     lastAssistantText: stewardClipSay(session ? stewardLastAssistantText(session) : PrivacyGateway.legacyLabelGuard(head.summary || '', SESSION_AUTO_SUMMARY_CHARS)),
@@ -1767,7 +1767,7 @@ async function stewardImplThreadNote(args, ctx, config) {
 }
 
 // 24) steward_quick_ask —— 速查线程(§11.1 第 2 项)。
-//     何时用:要读文件、联网或动手才能答的问题。何时别用:关于如意、事项、费用、设置的问题 —— 那些
+//     何时用:要读文件、联网或动手才能答的问题。何时别用:关于如意、事项、用量、设置的问题 —— 那些
 //     管家自己就知道,开一条线程去问等于让用户白等一次回合。
 //     不进任何事项;权限用新线程默认权限(即全局 permissionMode),照常受 116h 仲裁;答完自动收工。
 async function stewardImplQuickAsk(args, ctx, config) {

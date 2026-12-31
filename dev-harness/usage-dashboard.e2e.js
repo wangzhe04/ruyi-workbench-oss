@@ -1,5 +1,5 @@
 require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自隔离——服务启动会从真机 ~/.claude.json 导入 MCP 并把 externalMcpServers 同步回真机 CLI 配置，两个方向都要断（见 lib 头注）
-// dev-harness/usage-dashboard.e2e.js — 成本/用量看板前端契约护栏（W「用量」页签 + 图表 + 单价/预算配置）。
+// dev-harness/usage-dashboard.e2e.js — 用量看板前端契约护栏（W「用量」页签 + 图表；没有金额）。
 //
 // 零依赖、离线、node 直跑。纯静态：只读 index.html / styles.css / 聚合前端源码(app.js + js/**，经
 // read-frontend-src.js)，不起服务、不跑浏览器。dom-contract / uimode-style 同款风格。
@@ -8,15 +8,13 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   ① 用量页签注册：data-tab="usage"(文案「用量」)在常驻组、开发者组之前；对应 #tab-usage / #usagePanel。
 //   ② 简易模式可见：usage 不在 app.js DEV_TABS，也无 CSS [data-ui-mode="simple"] 隐藏规则（管理者可见）。
 //   ③ 懒加载 + 范围段控：switchTab 开页才 fetch；4 段(今天/本周/本月/全部)默认本月；命中 /api/usage/summary。
-//   ④ 聚合头：输入/输出 tokens + costsByCurrency + estimatedTurns 估算标注 + 「约/估算」诚实措辞。
+//   ④ 聚合头：输入/输出 tokens + estimatedTurns 估算标注。
 //   ⑤ 分组条：按引擎/服务商/会话，手绘 SVG 水平条(createElementNS)，引擎 --wf-claude/--wf-provider 双色。
 //   ⑥ 日趋势：手绘 SVG 迷你柱状(usageTrendSvg + createElementNS)。
-//   ⑦ 预算软告警：usageBudgetBanner；超支 over + role=alert + --warn；未超进度条软提示。
-//   ⑧ 诚实渲染：entryPlanBased 读 planBased/costTrusted；「计划内计费」标注；计划内不伪造金额。
-//   ⑨ provider 单价配置：providerCard 写 p.pricing(inputPerM/outputPerM/currency)+本地化的说明文案。
-//   ⑩ 预算 / Claude 单价配置：基础 tab cfgUsageBudgetMonthly + Claude tab cfgClaudePriceIn；save/fill 双向。
+//   ⑦⑧ 没有金额：看板的源码与两份文案里都没有币种、单价、预算与计划内计费（页面渲染一侧由 unit/monthly-budget-currency 钉）。
+//   ⑨⑩ 设置里没有单价与预算：页面、字段目录、服务商卡片都没有。
 //   ⑪ 空状态引导 + a11y(sr-only 概述)+ SVG 数值 round(round2)。
-//   ⑫ CSS：.usage-* 类齐备；预算 over 用 --warn；数字 tabular-nums；青花 token 着色（双主题自适应）。
+//   ⑫ CSS：.usage-* 类齐备；数字 tabular-nums；青花 token 着色（双主题自适应）。
 //
 // 判定行精确为 `USAGE-DASHBOARD E2E: ALL PASS`（失败打印明细并非零退出）。
 'use strict';
@@ -31,7 +29,7 @@ const src = readFrontendSrc();
 const app = fs.readFileSync(path.join(PUB, 'app.js'), 'utf8');
 const usageDomain = fs.readFileSync(path.join(PUB, 'js', 'usage-dashboard.js'), 'utf8');
 const navigation = fs.readFileSync(path.join(PUB, 'js', 'navigation-controls.js'), 'utf8');
-const zh = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'docs', 'i18n', 'locales', 'zh-CN.json'), 'utf8'));
+const words = ['zh-CN', 'en-US'].map(name => JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'docs', 'i18n', 'locales', name + '.json'), 'utf8')));
 
 let fail = 0;
 const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
@@ -47,7 +45,7 @@ function between(hay, startNeedle, endNeedle) {
 // ───────────── ① 用量页签注册 + 面板容器 ─────────────
 const toolTabs = between(html, '<div class="tool-tabs"', '</div>');
 ok(!!toolTabs, '① 找到 .tool-tabs 块');
-// 走查 U15:页签用短标签 tool.usage(英文 "Usage");usage.title 是面板标题「用量与成本」,放进页签在英文下被截断。
+// 走查 U15:页签用短标签 tool.usage(英文 "Usage");usage.title 是面板标题。
 ok(/data-tab="usage"[^>]*>[\s\S]*?data-i18n="tool\.usage"[^>]*>用量</.test(toolTabs),
   '① 存在 data-tab="usage" 且使用本地化文案「用量」');
 {
@@ -87,14 +85,10 @@ ok(/data-range="month"[^>]*class="usage-range-btn active"|class="usage-range-btn
 ok(/id="usageRefreshBtn"/.test(usageSection), '③ 面板含刷新按钮 #usageRefreshBtn');
 ok(/setUsageRange\(/.test(src) && /\.usage-range-btn/.test(src), '③ 段控按钮 wire 到 setUsageRange');
 
-// ───────────── ④ 聚合头：tokens + 成本 + 估算标注 + 诚实措辞 ─────────────
+// ───────────── ④ 聚合头：tokens + 估算标注 ─────────────
 ok(/function usageAggHead\(/.test(src), '④ 定义 usageAggHead');
 ok(/totals\.inTok/.test(src) && /totals\.outTok/.test(src), '④ 聚合头读取 inTok / outTok');
 ok(/estimatedTurns/.test(src) && /usage\.turns\.estimated/.test(src), '④ estimatedTurns>0 时标注估算回合');
-ok(/costsByCurrency/.test(src), '④ 渲染 costsByCurrency（按币种分组，不换算）');
-ok(/usage\.cost\.estimate/.test(src) && /usage\.note\.cost/.test(src), '④ 成本用「估算/非实际扣费」诚实措辞');
-ok(/t\('usage\.cost\.prefix'\)/.test(src) && zh['usage.cost.prefix'] === '约 ',
-  '④ 金额带「约」前缀（fmtCostsByCurrency prefix，代码与中文 locale 双向锁）');
 
 // ───────────── ⑤ 分组条：手绘 SVG + 引擎双色 ─────────────
 ok(/function usageGroup\(/.test(src), '⑤ 定义 usageGroup（按引擎/服务商/会话）');
@@ -108,52 +102,20 @@ ok(/openSession\(entry\.sessionId\)/.test(src), '⑤ 会话条可点击跳转（
 ok(/function usageTrendSvg\(/.test(src), '⑥ 定义 usageTrendSvg（手绘迷你柱状）');
 ok(/'usage-trend-bar'/.test(src), '⑥ 构建趋势柱 .usage-trend-bar');
 
-// ───────────── ⑦ 预算软告警 ─────────────
-ok(/function usageBudgetBanner\(/.test(src), '⑦ 定义 usageBudgetBanner');
-ok(/spentThisMonth/.test(src) && /monthly/.test(src), '⑦ 读取 budget.spentThisMonth / monthly');
-ok(/usage\.budget\.over/.test(src), '⑦ 超支文案已接入资源');
-ok(/'usage-budget-banner'\s*\+\s*\(over/.test(src) || /over\s*\?\s*' over'/.test(src), '⑦ 超支加 .over 修饰类');
-ok(/setAttribute\('role',\s*over\s*\?\s*'alert'/.test(src), '⑦ 超支 role=alert（软告警，不阻断）');
-
-// ───────────── ⑧ 诚实渲染：第三方 Coding Plan / 计划内计费 ─────────────
-ok(/function entryPlanBased\(/.test(src), '⑧ 定义 entryPlanBased（诚实判定）');
-ok(/planBased\s*===\s*true/.test(src) && /costTrusted\s*===\s*false/.test(src), '⑧ 按后端 planBased / costTrusted 区分');
-ok(/usage\.planIncluded/.test(src), '⑧ 计划内条目标注「计划内计费」');
+// ───────────── ⑦⑧ 没有金额 ─────────────
+ok(!/costsByCurrency|planBased|costTrusted|\.budget\b|currency|fmtMoney/i.test(usageDomain), '⑦ 看板不读也不画金额、预算与计划内计费');
 ok(/sourceLabel\s*\|\|\s*(entry\.)?source/.test(src), '⑧ 显示来源名(sourceLabel/source)');
-ok(/usage\.note\.planUsage/.test(src), '⑧ 计划内不伪造金额（订阅计费说明）');
-ok(/totals\.planBasedTurns/.test(src), '⑧ 聚合诚实脚注由后端 totals.planBasedTurns 驱动（对齐真实契约）');
+for (const [index, catalog] of words.entries()) {
+  const money = Object.entries(catalog).filter(([key, text]) => /^(usage|provider\.pricing|settings\.(pricing|currency|monthlyBudget))\b/.test(key) && /[¥€£]|\$(?!\{)|成本|费用|花费|单价|币种|\b(cost|price|currency|spent|spend)\b/i.test(text));
+  ok(money.length === 0 && !('settings.monthlyBudget.title' in catalog), `⑧ ${['zh-CN', 'en-US'][index]} 的用量文案不谈钱` + money.map(([key]) => ' ' + key).join(''));
+}
 
-// ───────────── ⑨ provider 单价配置 ─────────────
-ok(/p\.pricing\s*=\s*\{\}/.test(src) || /p\.pricing\s*=\s*\{/.test(src), '⑨ providerCard 写 p.pricing');
-ok(/inputPerM/.test(src) && /outputPerM/.test(src), '⑨ 单价含 inputPerM / outputPerM（每百万 token）');
-ok(/cachedInputPerM/.test(src) && /prov-model-pricing/.test(src) && /models/.test(src), '⑨ Provider 单价支持缓存命中与精确模型覆盖');
-ok(/PRICING_CURRENCIES/.test(src), '⑨ 单价含币种选择(PRICING_CURRENCIES)');
-ok(/t\('provider\.pricing\.help'\)/.test(src), '⑨ 单价说明使用 provider.pricing.help 本地化文案');
-ok(/prov-pricing/.test(src) && /card\.append\([^)]*priceB/.test(src), '⑨ 单价块并入 provider 卡片');
-
-// ───────────── ⑩ 预算 / Claude 单价配置（save/fill 双向）─────────────
-// W6 设置重组翻面重钉（用户 2026-09-24「把重复／类似的设置统一成公用设置」）：月度预算从「基础」搬进新的公用页
-// 「用量与限额」（与管家花费上限、回合、并发同页；简易模式照样可见 —— 该页在 SETTINGS_SIMPLE_TABS 里）。
-// 面板切片改成「本面板开头 → 下一个面板开头」，不再依赖两枚面板在 HTML 里谁挨着谁。
-const panelOf = id => {
-  const i = html.indexOf(`<div class="settings-tab" id="${id}">`);
-  if (i < 0) return '';
-  const j = html.indexOf('<div class="settings-tab"', i + 1);
-  return j < 0 ? html.slice(i) : html.slice(i, j);
-};
-const stabLimits = panelOf('stab-limits');
-ok(/id="cfgUsageBudgetMonthly"/.test(stabLimits) && /id="cfgUsageBudgetCurrency"/.test(stabLimits)
-  && !/id="cfgUsageBudgetMonthly"/.test(panelOf('stab-basic'))
-  && !/SETTINGS_SIMPLE_TABS/.test(src),
-  '⑩ 月度预算配置在「用量与限额」tab（所有界面模式可见）');
-const stabClaude = panelOf('stab-claude');
-ok(/id="cfgClaudePriceIn"/.test(stabClaude) && /id="cfgClaudePriceOut"/.test(stabClaude), '⑩ Claude 第三方端点单价在「Claude CLI」tab');
-ok(/usageBudget:/.test(src) && /claudePricing:/.test(src), '⑩ 设置页（W6 起逐项即存）提交 usageBudget / claudePricing');
-{ // 读运行中的值，不找源码文字：整页 fillSettings 一侧由 unit/settings-forms.test.js 钉。
-  const { fillSettingsForms } = require(path.join(PUB, 'js', 'settings-catalog.js'));
-  const nodes = {};
-  fillSettingsForms({ doc: { getElementById: id => (nodes[id] ||= {}) }, config: { usageBudget: { monthly: 200, currency: 'USD' }, claudePricing: { inputPerM: 3, outputPerM: 15 } } });
-  ok(['cfgUsageBudgetMonthly', 'cfgUsageBudgetCurrency', 'cfgClaudePriceIn', 'cfgClaudePriceOut'].map(id => nodes[id].value).join() === '200,USD,3,15', '⑩ 设置页回填 usageBudget / claudePricing');
+// ───────────── ⑨⑩ 设置里没有单价与预算 ─────────────
+{ // 读运行中的值，不找源码文字：服务商卡片画出来的样子由 unit/provider-settings-page.test.js 钉。
+  const { formFields, catalogFields } = require(path.join(PUB, 'js', 'settings-catalog.js'));
+  const keys = [...formFields(), ...catalogFields()].map(field => field.key);
+  ok(keys.length > 50 && !keys.some(key => /pric|usageBudget|cost/i.test(key)), '⑨ 字段目录里没有单价、预算与花费上限');
+  ok(!/cfgUsageBudget|cfgClaudePrice|MaxCostPerDay|settingsSecSpend/.test(html + src), '⑩ 页面与脚本里没有它们的字段');
 }
 
 // ───────────── ⑪ 空状态引导 + a11y + SVG round ─────────────
@@ -165,8 +127,6 @@ ok(/aria-hidden/.test(usageSection) === false || /aria-live="polite"/.test(usage
 // ───────────── ⑫ CSS 契约 ─────────────
 ok(/\.usage-panel\b/.test(css), '⑫ .usage-panel 样式存在');
 ok(/\.usage-range-btn\b/.test(css) && /\.usage-range-btn\.active/.test(css), '⑫ 范围段控 + active 态样式');
-ok(/\.usage-budget-banner\b/.test(css) && /\.usage-budget-banner\.over\b/.test(css), '⑫ 预算横幅 + over 态样式');
-ok(/\.usage-budget-banner\.over[^{]*\{[^}]*--warn/.test(css) || /\.usage-budget-banner\.over\s+\.usage-budget-text[^{]*\{[^}]*--warn/.test(css), '⑫ 超支态用 --warn（琥珀）');
 ok(/\.usage-bar-fill\b/.test(css) && /\.usage-trend-bar\b/.test(css), '⑫ 条填充 + 趋势柱样式');
 ok(/\.sr-only\b/.test(css), '⑫ .sr-only 视觉隐藏样式存在');
 {

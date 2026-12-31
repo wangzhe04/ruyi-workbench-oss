@@ -571,8 +571,8 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jo
     if (why.reason === 'lock' && why.blockedBy) return { ...describeFolderWait(why, translate), parts, notices: describeNotices(snapshot, translate, tokens) };
     if (wait.holder) return { ...describeStepWait(wait.holder, translate), parts, notices: describeNotices(snapshot, translate, tokens) };
     if (resource === 'steward:slot') action = translate('turnActivity.waiting.slot');
-    else if (resource === 'steward:budget') action = !['cost_per_day', 'turns_per_hour'].includes(why.axis) || why.spent == null ? translate('turnActivity.waiting.budget')
-      : translate(why.axis === 'cost_per_day' ? 'turnActivity.waiting.budgetCost' : 'turnActivity.waiting.budgetTurns', { p1: [why.spent, why.currency].filter(part => part != null && part !== '').join(' '), p2: why.limit });
+    else if (resource === 'steward:budget') action = why.axis !== 'turns_per_hour' || why.spent == null ? translate('turnActivity.waiting.budget')
+      : translate('turnActivity.waiting.budgetTurns', { p1: why.spent, p2: why.limit });
     else if (programs.length) action = translate('turnActivity.waiting.turn', { p1: programs.join(listSeparator), p2: resourceHolderWords(wait.blockers, translate).join(listSeparator) || translate('turnActivity.holder.other') });
     else action = blockers
       ? translate('turnActivity.waiting.resourceBlocked', { p1: resources, p2: blockers })

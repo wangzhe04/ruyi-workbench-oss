@@ -12,8 +12,7 @@ import { findSettings } from './look-settings-search.js';
 const lines = [
   ['services', 'look.settings.services', [['settings.providers', 'providers'], ['settings.models.title', 'models', 'cfgMainProvider'], ['settings.steward.threadModels.fastModel', 'models', 'cfgStewardFastProviderId']]],
   ['ask', 'look.settings.ask', [['settings.security.waitTitle', 'security', 'cfgPermissionTimeout']], '#cfgStewardGroupPermission'],
-  ['steward', 'settings.steward.tab', [['settings.steward.group.auto', 'steward', 'cfgStewardGroupAuto']], '#cfgStewardGroupPower > label, #cfgStewardStopBtn'],
-  ['cost', 'settings.limits.spendTitle', [['settings.limits.tab', 'limits']], '#settingsSecSpend > .field-grid:last-of-type, #settingsSecSpend > .field-help'],
+  ['steward', 'settings.steward.tab', [['settings.steward.group.auto', 'steward', 'cfgStewardGroupAuto'], ['settings.limits.tab', 'limits']], '#cfgStewardGroupPower > label, #cfgStewardStopBtn'],
   ['reminders', 'look.knock.reminder', [], '#settingsFoldReminders .notify-settings'],
   ['style', 'look.settings.style', [['settings.catalog.instructions.title', 'basic', 'setcat_appendSystemPrompt'], ['settings.steward.group.persona', 'steward', 'cfgStewardPersonaStyle']]],
   ['folders', 'look.settings.folders', [['settings.defaultWorkspace', 'basic', 'workspaceInput'], ['settings.workspacePerm.add', 'basic', 'workspaceAddInput']]],

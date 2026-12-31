@@ -242,9 +242,9 @@ const CLAUDE_ROWS = [
   [{ type: 'result', subtype: 'success', is_error: false, result: 'Hello world', session_id: 'sid-A', duration_ms: 1234, num_turns: 3, total_cost_usd: 0.0456,
     usage: { input_tokens: 812, output_tokens: 214, cache_read_input_tokens: 500, cache_creation_input_tokens: 100 } },
   [{ kind: 'result', sessionId: 'sid-A', ok: true, subtype: 'success', result: 'Hello world',
-    usage: { input_tokens: 812, output_tokens: 214, cache_read_input_tokens: 500, cache_creation_input_tokens: 100 }, costUsd: 0.0456, durationMs: 1234, numTurns: 3 }]],
+    usage: { input_tokens: 812, output_tokens: 214, cache_read_input_tokens: 500, cache_creation_input_tokens: 100 }, durationMs: 1234, numTurns: 3 }]],
   [{ type: 'result', subtype: 'error_during_execution', is_error: true, sessionId: 'sid-B', cost_usd: 0.01 },
-    [{ kind: 'result', sessionId: 'sid-B', ok: false, subtype: 'error_during_execution', costUsd: 0.01 }]],
+    [{ kind: 'result', sessionId: 'sid-B', ok: false, subtype: 'error_during_execution' }]],
   [{ type: 'something_else', foo: 1 }, [{ kind: 'unknown', raw: { type: 'something_else', foo: 1 } }]],
   [{}, [{ kind: 'unknown', raw: {} }]],
   [null, [{ kind: 'unknown', raw: null }]],
@@ -269,21 +269,20 @@ test('[U] 用量记账金样', () => {
   const rows = [];   // 10b 在收尾时逐行 appendUsageLedger
   const book = (adapter, turn) => rows.push(...adapter.turnUsageRows(turn));
   book(claude, { session: { id: 'sess_u1', turnSeq: 3 }, config: { model: 'test-model-u' }, billInMax: 1, billOutMax: 1,
-    usage: { usage: { input_tokens: 812, output_tokens: 214, cache_read_input_tokens: 500, cache_creation_input_tokens: 100 }, costUsd: 0.0456 } });
+    usage: { usage: { input_tokens: 812, output_tokens: 214, cache_read_input_tokens: 500, cache_creation_input_tokens: 100 } } });
   book(claude, { session: { id: 'sess_u2', turnSeq: 1 }, config: { model: 'test-model-n', modelsApiBase: '' }, usage: null, billInMax: 300, billOutMax: 55 });
   book(claude, { session: { id: 'sess_u3', turnSeq: 1 }, config: { modelsApiBase: 'https://proxy.example.test/v1' }, billInMax: 0, billOutMax: 0,
-    usage: { usage: { input_tokens: 10, output_tokens: 2 }, costUsd: 0.5 } });
+    usage: { usage: { input_tokens: 10, output_tokens: 2 } } });
   book(claude, { session: { id: 'sess_u4', turnSeq: 1 }, config: {}, usage: null, billInMax: 0, billOutMax: 0 });
-  book(claude, { session: { id: 'sess_u5', turnSeq: 1 }, config: {}, usage: { costUsd: 1 }, billInMax: 0, billOutMax: 0 });
+  book(claude, { session: { id: 'sess_u5', turnSeq: 1 }, config: {}, usage: { durationMs: 1 }, billInMax: 0, billOutMax: 0 });
   // hunt2-engines#2:Claude 的 input_tokens 不含缓存;重缓存回合(3 vs 5 万)修前被 appendUsageLedger 的 min 夹成 cachedInTok 3。
-  // claudePricing 在场:定价仍按原始 input_tokens(3×1 + 500×2)/1e6,不因归一多算。
-  book(claude, { session: { id: 'sess_u7', turnSeq: 2 }, config: { model: 'test-model-h', claudePricing: { inputPerM: 1, outputPerM: 2, currency: 'USD' } }, billInMax: 0, billOutMax: 0,
-    usage: { usage: { input_tokens: 3, output_tokens: 500, cache_read_input_tokens: 48000, cache_creation_input_tokens: 2000 }, costUsd: 0.1 } });
+  book(claude, { session: { id: 'sess_u7', turnSeq: 2 }, config: { model: 'test-model-h' }, billInMax: 0, billOutMax: 0,
+    usage: { usage: { input_tokens: 3, output_tokens: 500, cache_read_input_tokens: 48000, cache_creation_input_tokens: 2000 } } });
   assert.deepEqual(rows, [
-    { sessionId: 'sess_u1', engine: 'claude', provider: 'claude-cli', model: 'test-model-u', inTok: 1412, outTok: 214, cachedInTok: 600, cost: 0.0456, currency: 'USD', costTrusted: true, estimated: false, turnSeq: 3 },
-    { sessionId: 'sess_u2', engine: 'claude', provider: 'claude-cli', model: 'test-model-n', inTok: 300, outTok: 55, cachedInTok: 0, cost: null, currency: null, costTrusted: true, estimated: true, turnSeq: 1 },
-    { sessionId: 'sess_u3', engine: 'claude', provider: 'claude-endpoint:proxy.example.test', model: '', inTok: 10, outTok: 2, cachedInTok: 0, cost: null, currency: null, costTrusted: false, estimated: false, turnSeq: 1 },
-    { sessionId: 'sess_u7', engine: 'claude', provider: 'claude-cli', model: 'test-model-h', inTok: 50003, outTok: 500, cachedInTok: 50000, cost: 0.001003, currency: 'USD', costTrusted: true, estimated: false, turnSeq: 2 },
+    { sessionId: 'sess_u1', engine: 'claude', provider: 'claude-cli', model: 'test-model-u', inTok: 1412, outTok: 214, cachedInTok: 600, estimated: false, turnSeq: 3 },
+    { sessionId: 'sess_u2', engine: 'claude', provider: 'claude-cli', model: 'test-model-n', inTok: 300, outTok: 55, cachedInTok: 0, estimated: true, turnSeq: 1 },
+    { sessionId: 'sess_u3', engine: 'claude', provider: 'claude-endpoint:proxy.example.test', model: '', inTok: 10, outTok: 2, cachedInTok: 0, estimated: false, turnSeq: 1 },
+    { sessionId: 'sess_u7', engine: 'claude', provider: 'claude-cli', model: 'test-model-h', inTok: 50003, outTok: 500, cachedInTok: 50000, estimated: false, turnSeq: 2 },
   ], '有结果帧记真实行、无结果帧有计费下限记估算行、都没有不记');
 });
 

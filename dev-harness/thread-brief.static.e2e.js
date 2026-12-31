@@ -16,8 +16,7 @@
 //      threadBrief,绝不给 title 赋值。
 //   ⑤ 设置开关三件套齐(HTML 控件 + 填充 + 接线 + 中英两条文案),且默认开(判 `!== false` 而不是
 //      `=== true`),不随 stewardEnabledV1。
-//   ⑥ 分级:stewardThreadBriefV1 在 06i 的 confirm 档(它开着就在每条新线程上花钱,
-//      且记的是 aux 不进 stewardMaxCostPerDay)。
+//   ⑥ 分级:stewardThreadBriefV1 在 06i 的 confirm 档(它开着就在每条新线程上花 token)。
 //
 // 判定行:`THREAD BRIEF STATIC E2E: ALL PASS`。
 
@@ -210,7 +209,7 @@ const runner = ['13m-steward-runner-base.js', '13n-steward-arbiter.js', '13o-ste
 {
   const tier = core.slice(core.indexOf('STEWARD_CONFIG_TIER_CONFIRM'), core.indexOf('STEWARD_CONFIG_TIER_CONFIRM') + 1600);
   ok(/'stewardThreadBriefV1'/.test(tier),
-    "⑥ stewardThreadBriefV1 在 confirm 档(开着就在每条新线程上花钱,且记 aux 不进 stewardMaxCostPerDay)");
+    "⑥ stewardThreadBriefV1 在 confirm 档(开着就在每条新线程上花 token)");
 }
 
 (async () => {

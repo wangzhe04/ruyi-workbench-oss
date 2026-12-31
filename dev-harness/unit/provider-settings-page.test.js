@@ -196,13 +196,12 @@ test('models that come in from elsewhere while somebody is in the manual list ar
   assert.equal(state.providersDraft[0].hiddenModels, undefined);
 });
 
-test('taking away the price of a model can be saved', async () => {
-  open({ providers: [provider('alpha', { pricing: { currency: 'CNY', inputPerM: 1, models: [{ model: 'm1', inputPerM: 9 }] } })] });
-  assert.equal(node('saveConfigBtn').disabled, true);
-  cards()[0].querySelector('.prov-model-price-remove').click();
-  assert.deepEqual([node('saveConfigBtn').disabled, state.providersDraft[0].pricing.models], [false, undefined]);
-  await domain.saveSettings();
-  assert.equal(state.config.providers[0].pricing.models, undefined);
+test('a card asks for no price, and a price of an older version changes nothing on it', async () => {
+  const drawn = more => { open({ providers: [provider('alpha', more)] }); return cards()[0]; };
+  const card = drawn({}), fields = [...card.querySelectorAll('input, select')].length, text = card.textContent;
+  assert.doesNotMatch(text, /单价|价格|币种/);
+  const old = drawn({ pricing: { currency: 'CNY', inputPerM: 1, models: [{ model: 'm1', inputPerM: 9 }] } });
+  assert.deepEqual([[...old.querySelectorAll('input, select')].length, old.textContent, node('saveConfigBtn').disabled], [fields, text, true]);
 });
 
 // Another window switches the same service to Disabled while this card shows Automatic for the model.
@@ -262,35 +261,6 @@ test('a removed card keeps words typed after a refresh and untouched removals se
   await domain.saveSettings();
   assert.deepEqual(sent[0].providers.map(row => row.label), ['edited b', 'c']);
   assert.deepEqual(shown, ['edited b', 'c']);
-});
-
-test('a deferred refresh on blur keeps unfinished model price rows without saving them', async () => {
-  const providers = ['a', 'b'].map(id => provider(id));
-  const { sent } = twoWindows({ providers }, { providers: [provider('a')] });
-  const add = () => cards()[0].querySelector('.prov-model-pricing-add').click();
-  const rows = () => [...cards()[0].querySelectorAll('.prov-model-price-row')];
-  const vals = () => rows().map(row => [
-    row.querySelector('[data-model-price-model]').value,
-    row.querySelector('[data-model-price-input]').value,
-    row.querySelector('[data-model-price-cached]').value,
-    row.querySelector('[data-model-price-output]').value,
-  ]);
-  add();
-  page.choose(rows()[0].querySelector('[data-model-price-model]'), 'm1');
-  add();
-  page.choose(rows()[1].querySelector('[data-model-price-model]'), '');
-  const priceInput = rows()[1].querySelector('[data-model-price-input]');
-  priceInput.focus();
-  page.type(priceInput, '3.5');
-  await domain.refreshStatus({ settingsOnly: true });
-  priceInput.blur(); await page.wait();
-  assert.equal(cards().length, 1);
-  assert.equal(cards()[0].querySelector('.prov-model-pricing').open, true);
-  assert.deepEqual(vals(), [['m1', '', '', ''], ['', '3.5', '', '']]);
-  assert.equal(state.providersDraft[0].pricing, undefined);
-  await domain.saveSettings();
-  assert.equal(sent[0].providers[0].pricing, undefined);
-  assert.deepEqual(rows(), []);
 });
 
 test('saving before blur uses the latest deferred provider list even if the final read fails', async () => {

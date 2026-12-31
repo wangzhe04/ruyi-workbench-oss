@@ -47,7 +47,7 @@
 | 自主推进 | autonomous progress | 用户可停止、可恢复的任务推进 |
 | 授权书 | autonomy grant | 有效期、范围、次数受限的显式授权 |
 | 能力矩阵 | capability matrix | 模型/端点支持能力的可视化 |
-| 用量与成本 | usage and cost | 用量与计费数据，不写 *consumption* |
+| 用量 | usage | token 与回合数，不写 *consumption* |
 | 模型服务商 | model provider | 包含本机/内网兼容端点，不限定云厂商 |
 | 工具调用 | tool call | 模型发起的一次受控工具请求 |
 

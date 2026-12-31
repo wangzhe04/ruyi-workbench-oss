@@ -1098,13 +1098,6 @@
   "provider.manualModelsHint": "适用于端点无法列出模型的情况。测试连接发现的模型会追加，不会删除这里的条目。在模型菜单里移除过的模型，重新在这里填一行即可恢复。",
   "provider.modelCount.one": "{{count}} 个模型",
   "provider.modelCount.other": "{{count}} 个模型",
-  "provider.pricing.currency": "币种",
-  "provider.pricing.help": "填了才能算该服务商的成本，不填只显示 token 数。单价 = 每百万 token 价格。",
-  "provider.pricing.inputPerM": "输入 / 百万",
-  "provider.pricing.inputPlaceholder": "如 2",
-  "provider.pricing.outputPerM": "输出 / 百万",
-  "provider.pricing.outputPlaceholder": "如 8",
-  "provider.pricing.title": "单价 · 成本估算（可选，每百万 token）",
   "provider.reasoning": "推理链",
   "provider.reasoningEffort": "思考强度",
   "provider.reasoningEffort.default": "模型默认",
@@ -1400,12 +1393,6 @@
   "settings.claudePathPlaceholder": "claude.cmd 或内网 CLI 完整路径",
   "settings.commandOverride": "命令覆盖（留空 = 自动探测）",
   "settings.commandOverridePlaceholder": "留空自动探测，或填 python / ai-computer-control.exe 完整路径",
-  "settings.currency": "币种",
-  "settings.currency.CNY": "人民币 ¥ (CNY)",
-  "settings.currency.EUR": "欧元 € (EUR)",
-  "settings.currency.GBP": "英镑 £ (GBP)",
-  "settings.currency.JPY": "日元 ¥ (JPY)",
-  "settings.currency.USD": "美元 $ (USD)",
   "settings.defaultWorkspace": "默认工作文件夹",
   "settings.workspacePerm.title": "工作区权限",
   "settings.workspacePerm.add": "添加工作区",
@@ -1469,8 +1456,6 @@
   "settings.security.wait.minutes.other": "{{count}} 分钟",
   "settings.security.cliTitle": "命令行引擎的权限弹窗",
   "settings.limits.tab": "用量与限额",
-  "settings.limits.spendTitle": "花费",
-  "settings.limits.usdNote": "0 为不设上限，默认 0。两条每日上限均按「用量」记录计算，各币种分开计：填 50 即人民币满 50、美元满 50 时各自停下。停下时间与原因记入管家行动流水。",
   "settings.limits.stewardOnly": "这一项只在管家打开时起作用，管家现在关着。",
   "settings.limits.turnsTitle": "回合",
   "settings.limits.parallelTitle": "并发",
@@ -1648,10 +1633,6 @@
   "settings.mcpCommandMode": "MCP 命令模式",
   "settings.mcpMode.auto": "auto（优先 node+server.js）",
   "settings.modelDiscovery": "模型清单发现",
-  "settings.monthlyBudget.amount": "每月预算金额",
-  "settings.monthlyBudget.amountPlaceholder": "如 200（留空 = 不设）",
-  "settings.monthlyBudget.hint": "在「用量」显示月度进度，超支仅提示、不阻断运行。只计所选币种，其他币种不换算、不计入。留空为不设预算。金额仅为估算，非实际扣费。",
-  "settings.monthlyBudget.title": "月度成本预算（可选）",
   "settings.network": "网络",
   "settings.network.hint": "配置后可联网搜索，断网时自动读本地缓存",
   "settings.outputStyle": "输出风格",
@@ -1660,10 +1641,6 @@
   "settings.partialStreaming": "实时流式 (--include-partial-messages)",
   "settings.permissionBridge": "转交 Claude Code 权限请求（智能自动、全自动除外）",
   "settings.preset": "预设",
-  "settings.pricing.hint": "上方为第三方 Coding Plan 时，此处单价仅供估算参考，需后端支持。第三方套餐默认只显示 token 消耗。订阅计费不等于按量扣费，切勿当作实际花费。",
-  "settings.pricing.input": "输入单价（每百万 token，可选）",
-  "settings.pricing.output": "输出单价（每百万 token，可选）",
-  "settings.pricing.unavailablePlaceholder": "留空 = 不估算成本",
   "settings.providers": "模型服务商",
   "settings.providers.add": "+ 添加服务商",
   "settings.providers.save": "保存服务商",
@@ -4846,18 +4823,12 @@
   "tools.verb.web_fetch": "读取网页",
   "tools.verb.web_search": "联网搜索",
   "tools.verb.workbench_self_status": "查看工作台状态",
-  "usage.budget.over": "本月已用（只计这个币种）约 {{spent}} / 预算 {{budget}}，超出约 {{over}}（估算）",
-  "usage.budget.progress": "本月预算（只计这个币种）：约 {{spent}} / {{budget}} · {{percent}}%（估算）",
-  "usage.budget.unlimited": "本月已用约 {{spent}}（未设预算上限）",
-  "usage.cost.estimate": "成本估算",
-  "usage.cost.prefix": "约 ",
-  "usage.cost.unavailable": "暂无成本估算（未配置单价或为计划内计费）",
   "usage.dailyTrend": "每日趋势",
   "usage.dailyTrend.point": "{{date}}：{{tokens}}",
   "usage.opsSeparator": " ｜ ",
   "usage.group.nameSeparator": "；",
   "usage.dailyTrend.summary": "每日 token 趋势，共 {{count}} 天，最高约 {{tokens}}（{{date}}）。",
-  "usage.empty": "还没有用量记录，发起对话后这里会汇总花费。",
+  "usage.empty": "还没有用量记录。",
   "usage.group.engine": "按引擎",
   "usage.group.provider": "按服务商",
   "usage.group.session": "按线程",
@@ -4865,19 +4836,14 @@
   "usage.inputTokens": "输入 tokens",
   "usage.loadFailed": "加载用量失败：{{reason}}",
   "usage.loading": "正在汇总用量…",
-  "usage.note.cost": "成本为按量计价的等价估算，非实际扣费。",
-  "usage.note.planTurns": "其中约 {{count}} 轮为计划内（订阅）计费，只计 token，未计入上方成本。",
-  "usage.note.planUsage": "部分用量为计划内（订阅）计费，只计 token，未计入上方成本。",
   "usage.openSession": "打开线程：{{title}}",
   "usage.openSession.failed": "打开线程失败：{{reason}}",
   "usage.opsInterventions": "近 {{days}} 天人工干预 {{count}} 次",
-  "usage.opsMissions": "任务 {{count}} 个 · 预算超支率 {{rate}}",
+  "usage.opsMissions": "任务 {{count}} 个 · 额度用完 {{rate}}",
   "usage.outputTokens": "输出 tokens",
-  "usage.planIncluded": "计划内计费",
-  "usage.planIncluded.title": "订阅套餐，按月付费，token 不另计费。",
   "usage.provider.unknown": "未知服务商",
   "usage.session.unnamed": "未命名线程",
-  "usage.title": "用量与成本",
+  "usage.title": "用量",
   "usage.tokenCount": "{{count}} tokens",
   "usage.turns": "对话轮次",
   "usage.turns.aux": "辅助调用（{{count}}）",
@@ -5090,7 +5056,6 @@
   "workflow.timer.elapsed": "用时 {{dur}}",
   "workflow.timer.running": "已运行 {{dur}}",
   "workflow.title": "Agent 工作流",
-  "workflow.usage.cost": "成本",
   "workflow.usage.elapsed": "用时",
   "workflow.usage.running": "已运行",
   "workflow.usage.tokens": "令牌",
@@ -5270,7 +5235,6 @@
   "common.default": "默认",
   "common.compress": "压缩",
   "common.other": "其他",
-  "common.planned": "计划内",
   "common.saving": "保存中…",
   "common.gotIt": "知道了",
   "common.drafting": "起草中…",
@@ -5408,7 +5372,6 @@
   "memory.migrateResult.conflicts": "同名跳过 {{count}} 条",
   "memory.migrateResult.failed": "{{count}} 条失败",
   "memory.migrateResult.separator": "，",
-  "common.aboutPrefix": "约 ",
   "status.failed": "✗ 失败",
   "ctx.auto": "自动",
   "ctx.customLimit": "自定义上限，如 500k 或 1M",
@@ -5684,18 +5647,7 @@
   "mission.state.review": "待验收",
   "mission.state.quick_ask": "速查"
   ,"ask.contextLabel": "提问背景"
-  ,"provider.pricing.cachedInputPerM": "缓存命中 / 百万"
-  ,"provider.pricing.cachedPlaceholder": "留空按输入价"
-  ,"provider.pricing.modelOverrides": "按模型单独定价"
-  ,"provider.pricing.modelHelp": "只覆盖填写的价格；空项沿用上方这家服务商的默认价。模型 ID 必须精确匹配。"
-  ,"provider.pricing.addModel": "+ 添加模型价格"
-  ,"provider.pricing.removeModel": "移除这条模型价格"
-  ,"provider.pricing.modelPlaceholder": "模型 ID"
-  ,"provider.pricing.inputShort": "输入价"
-  ,"provider.pricing.cachedShort": "缓存价"
-  ,"provider.pricing.outputShort": "输出价"
   ,"usage.cachedInputTokens": "其中缓存命中 {{count}}（{{percent}}%）"
-  ,"usage.note.noCachePrice": "{{names}} 没填缓存价，命中缓存的部分按原价算，所以上面的数偏高。在「设置 → 模型与服务 → 模型服务商」的单价里补上就准了。"
 
   ,"provider.capabilities": "能力与选项"
   ,"provider.serverWebSearch": "服务端搜索 (仅 DeepSeek Responses)"
@@ -5725,8 +5677,7 @@
   ,"turnActivity.waiting.someTool": "这个操作"
   ,"turnActivity.waiting.plan": "计划等你批准"
   ,"turnActivity.waiting.question": "有问题等你回答"
-  ,"turnActivity.waiting.budget": "今天的花费或这一小时的回合数到了上限。在「设置 → 用量与限额」调高，马上继续"
-  ,"turnActivity.waiting.budgetCost": "今天全部线程已花 {{p1}}，到了每日上限 {{p2}}。在「设置 → 用量与限额」调高，马上继续；不调就等到明天"
+  ,"turnActivity.waiting.budget": "这一小时的回合数到了上限。在「设置 → 用量与限额」调高，马上继续"
   ,"turnActivity.waiting.budgetTurns": "这一小时全部线程已跑 {{p1}} 个回合，到了上限 {{p2}}。在「设置 → 用量与限额」调高，马上继续"
   ,"turnActivity.waiting.slot": "同时在跑的线程到了上限，有一条跑完就轮到它。上限在「设置 → 用量与限额」"
   ,"turnActivity.waiting.resource": "等待资源：{{p1}}"
@@ -5795,16 +5746,15 @@
   ,"stewardShell.chat.connectModel": "接一个模型"
   ,"stewardShell.chat.engineNeedsOpenAi": "管家要有一个 AI 服务才能回话，现在的对话主模型不是。可以让管家单独使用下面这个服务。"
   ,"stewardShell.chat.digestNone": "你不在的这段时间里没有新事。"
-  ,"stewardShell.away.today": "管家今天花了 {{today}}"
+  ,"stewardShell.away.today": "管家今天用了 {{today}} token"
   ,"stewardShell.away.span": "你不在的时候：{{from}} 到 {{to}}，{{long}}。"
   ,"stewardShell.away.days": "{{days}} 天 {{hours}} 小时"
   ,"stewardShell.away.hours": "{{hours}} 小时 {{minutes}} 分"
   ,"stewardShell.away.minutes": "{{minutes}} 分钟"
-  ,"stewardShell.away.spent": "管家自己今天花了 {{today}}，你不在时花了 {{away}}。"
-  ,"stewardShell.away.spentToday": "管家自己今天花了 {{today}}。"
-  ,"stewardShell.away.spentAside": "线程花的不算在内。"
-  ,"stewardShell.away.spentUnknown": "管家花了多少，现在读不出来。"
-  ,"stewardShell.away.tokens": "{{tokens}} token（不知道价格）"
+  ,"stewardShell.away.spent": "管家自己今天用了 {{today}} token，你不在时用了 {{away}}。"
+  ,"stewardShell.away.spentToday": "管家自己今天用了 {{today}} token。"
+  ,"stewardShell.away.spentAside": "线程用的不算在内。"
+  ,"stewardShell.away.spentUnknown": "管家用了多少，现在读不出来。"
   ,"stewardShell.away.waiting": "等你回答"
   ,"stewardShell.away.threads": "线程"
   ,"stewardShell.away.rounds": "做了 {{count}} 轮"
@@ -5826,8 +5776,6 @@
   ,"stewardShell.away.still.asleep": "电脑睡着了。"
   ,"stewardShell.away.still.stopped": "管家停着，按过停止或者在设置里关着。"
   ,"stewardShell.away.still.hourly": "到了管家每小时的回合上限（{{limit}}）。"
-  ,"stewardShell.away.still.cost": "管家花到了你设的每天上限（{{limit}}）。"
-  ,"stewardShell.away.still.threadsCost": "全部线程花到了你设的每天上限（{{limit}}），新的回合都在等。"
   ,"stewardShell.away.still.noModel": "管家没有能用的模型。"
   ,"stewardShell.away.tasks": "没有照常跑的定时任务"
   ,"stewardShell.away.task": "{{title}}：{{what}}"
@@ -5836,7 +5784,6 @@
   ,"stewardShell.away.notRun.busy": "没轮到 {{count}} 次"
   ,"stewardShell.away.notRun.noModel": "没有模型能答，没跑 {{count}} 次"
   ,"stewardShell.away.notRun.noAnswer": "模型没答上来，没跑 {{count}} 次"
-  ,"stewardShell.away.notRun.cost": "管家花到了每天的上限，没跑 {{count}} 次"
   ,"stewardShell.away.notRun.stewardOff": "管家关着或停着，没跑 {{count}} 次"
   ,"stewardShell.away.notRun.held": "你说过先别动那条线程，没跑 {{count}} 次"
   ,"stewardShell.away.notRun.failed": "没做成 {{count}} 次"
@@ -5989,7 +5936,6 @@
   ,"stewardShell.wait.needsYou": "等你({{n}} 条待决)"
   ,"stewardShell.wait.lock": "等文件夹：「{{who}}」正在这里干活"
   ,"stewardShell.wait.lockUnknown": "等文件夹：另一条线程正在这里干活"
-  ,"stewardShell.wait.budgetCost": "等预算：今天全部线程已花 {{spent}}，到了上限 {{limit}}"
   ,"stewardShell.wait.budgetTurns": "等预算：本小时全部线程已开 {{spent}} 个回合，到了上限 {{limit}}"
   ,"stewardShell.wait.slotAhead": "等并发位：前面还有 {{n}} 条"
   ,"stewardShell.wait.slotNext": "等并发位：下一个就是它"
@@ -6186,7 +6132,7 @@
   ,"settings.steward.auto.exemptDelegationHint": "适用于无人查看且允许跟进的智能自动和全自动线程。可核对更长的命令，每小时最多代批 60 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。"
   ,"settings.steward.auto.exemptDelegationHint.plain": "适用于无人查看且允许跟进的智能自动和全自动线程。可核对更长的命令，每小时最多代批 60 次。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。"
   ,"settings.steward.group.rhythm": "节奏与上下文"
-  ,"settings.steward.group.rhythmHint": "管家模型在「模型分配」选，花费与回合上限见「用量与限额」"
+  ,"settings.steward.group.rhythmHint": "管家模型在「模型分配」选，回合上限见「用量与限额」"
   ,"settings.steward.providerId": "管家用的服务商"
   ,"settings.steward.providerFollow": "跟随对话主模型"
   ,"settings.steward.providerSaved": "保存的值：{{value}}"
@@ -6218,14 +6164,12 @@
   ,"settings.steward.pollSeconds": "多久看一次收件箱（秒）"
   ,"settings.steward.visitIdle": "你多久没来，算离开过（分钟）"
   ,"settings.steward.maxTurnsPerHour": "管家每小时最多跑几个回合"
-  ,"settings.steward.maxCostPerDay": "管家每天最多花"
   ,"settings.steward.workspaceParallel": "允许同一工作区的服务商线程并行"
   ,"settings.steward.workspaceParallelHint": "不同文件可并行，同文件写入与脚本仍排队，CLI 仍独占"
   ,"settings.steward.maxParallelThreads": "同时最多跑几条线程"
   ,"settings.steward.globalMaxTurnsPerHour": "全部线程每小时最多几个回合"
-  ,"settings.steward.globalMaxCostPerDay": "全部线程每天最多花"
   ,"settings.steward.threadBrief": "自动给每条线程起名字"
-  ,"settings.steward.threadBriefHint": "每个新线程会付费调用一次管家模型，为工作台视角的线程列表和搜索生成短标题与摘要。关闭管家也会调用。原话不变，悬停可看全文。"
+  ,"settings.steward.threadBriefHint": "每个新线程会调用一次管家模型，为工作台视角的线程列表和搜索生成短标题与摘要。关闭管家也会调用。原话不变，悬停可看全文。"
   ,"settings.steward.retention": "和管家的对话保留多久"
   ,"settings.steward.retention.visit": "只保留本次打开期间"
   ,"settings.steward.retention.24h": "24 小时"
@@ -6237,7 +6181,7 @@
   ,"settings.steward.personaStylePh": "如：更活泼、偶尔用 emoji"
   ,"settings.steward.contextBudget": "管家上下文预算（token）"
   ,"settings.steward.budgetRatio": "用到几成触发压缩"
-  ,"settings.steward.contextBudgetHint": "越大记得越久，每回合也越贵。压缩触发线 = min(预算, 模型窗口) × 成数"
+  ,"settings.steward.contextBudgetHint": "越大记得越久，每回合用的 token 也越多。压缩触发线 = min(预算, 模型窗口) × 成数"
   ,"settings.steward.group.threadModels": "新开线程用什么模型"
   ,"settings.steward.threadModels.strongProvider": "复杂任务 · 强模型服务商"
   ,"settings.steward.threadModels.strongModel": "复杂任务 · 强模型"
@@ -6382,7 +6326,6 @@
   ,"settings.steward.decisions.col.thread": "目标线程"
   ,"settings.steward.decisions.col.permission": "线程权限"
   ,"settings.steward.decisions.col.basis": "依据"
-  ,"settings.steward.decisions.col.cost": "费用"
   ,"settings.steward.decisions.col.undo": "撤销"
   ,"settings.steward.decisions.undo": "撤销"
   ,"settings.steward.decisions.details": "详情"
@@ -6391,8 +6334,6 @@
   ,"settings.steward.decisions.noUndo": "不可撤销"
   ,"settings.steward.decisions.noPermission": "跟随全局"
   ,"settings.steward.decisions.detail": "{{tool}} · 撤销锚点 {{kind}} · 入参 {{args}}"
-  ,"settings.steward.decisions.costStop": "今日花费 {{spent}}，达上限 {{limit}}，停下时 {{waiting}} 项等待"
-  ,"settings.steward.decisions.costOver": "从 {{since}} 停到这时"
   ,"settings.steward.decisions.basisInbox": "第 {{seq}} 条收件箱事件"
   ,"settings.steward.decisions.basisAuto": "自理动作"
   ,"settings.steward.decisions.basisMemory": "用到 {{count}} 条记忆"
@@ -6721,9 +6662,6 @@
   ,"usage.range.month": "本月"
   ,"usage.range.all": "全部"
   ,"usage.rangeAria": "统计范围"
-  ,"usage.tabHint.pre": "按币种汇总各引擎 / 服务商 / 线程的用量。成本是按量计价的"
-  ,"usage.tabHint.strong": "等价估算"
-  ,"usage.tabHint.post": "（非实际扣费）；给服务商填了单价才有成本，计划内（订阅）计费只显 token。"
   ,"layout.rightResizeHandle.title": "拖动调整右栏宽度 · 双击切档"
   ,"layout.rightResizeHandle.aria": "拖动调整右栏宽度,双击切换档位"
   ,"memory.modal.title": "工作台记忆"
@@ -6864,7 +6802,7 @@
   ,"settings.catalog.autoCompactThreshold": "上下文用到多少自动压缩"
   ,"settings.catalog.autoCompactThreshold.hint": "对话占满上下文窗口的这个比例时，自动把早期内容压缩成摘要。"
   ,"settings.catalog.autoCompactMaxTokens": "对话到多少 token 自动压缩"
-  ,"settings.catalog.autoCompactMaxTokens.hint": "0 = 只按上面的比例。填一个数，对话到这么多 token 就提前压缩，每条消息的费用会低一些；但复杂任务会更频繁地压缩，早先的细节可能丢失，影响完成质量。只对主对话生效。"
+  ,"settings.catalog.autoCompactMaxTokens.hint": "0 = 只按上面的比例。填一个数，对话到这么多 token 就提前压缩，每条消息用的 token 会少一些；但复杂任务会更频繁地压缩，早先的细节可能丢失，影响完成质量。只对主对话生效。"
   ,"settings.catalog.shellSessionMax": "同时保持的命令行窗口"
   ,"settings.catalog.shellSessionMax.hint": "每个线程可同时运行 1–24 个持久终端，默认 6 个。整个工作台最多同时运行 32 个。"
   ,"settings.catalog.agentTaskPoolPolicy": "新任务要不要你批"
@@ -6986,8 +6924,8 @@
   ,"settings.catalog.actionArgumentModelViewV1.hint": "已经执行过的动作，历史里只留精简的参数。"
   ,"settings.catalog.runtimeOptimizationShadowV1": "优化效果计量"
   ,"settings.catalog.runtimeOptimizationShadowV1.hint": "记录各项优化省了多少 token。"
-  ,"settings.catalog.toolEconomicsShadowV1": "工具成本账本"
-  ,"settings.catalog.toolEconomicsShadowV1.hint": "记录各工具的调用次数与耗费（不含内容）。"
+  ,"settings.catalog.toolEconomicsShadowV1": "工具用量账本"
+  ,"settings.catalog.toolEconomicsShadowV1.hint": "记录各工具的调用次数与用量（不含内容）。"
   ,"settings.catalog.runtimeFailureTelemetryV1": "失败记录"
   ,"settings.catalog.runtimeFailureTelemetryV1.hint": "在本机记下工具与模型调用的失败，供体检分析。"
   ,"settings.catalog.runtimeToolTimeBudgetShadowV1": "命令耗时计量"
@@ -7083,10 +7021,6 @@
   ,"settings.steward.auto.scheduleHint": "未绑线程时由管家决定续跑或新开，管家未响应则自动新开"
   ,"settings.steward.auto.continueUnfinished": "任务没做完时，自己让线程接着做"
   ,"settings.steward.auto.continueUnfinishedHint": "计划没走完或显示「上次任务未完成」时自动继续。连续次数有上限，没有进展就停。"
-  ,"settings.steward.tool.costStopped": "管家花到今天的上限，先停下了"
-  ,"settings.steward.tool.costOver": "管家又接着做了"
-  ,"settings.steward.tool.threadsCostStopped": "全部线程花到今天的上限，新的回合先排着"
-  ,"settings.steward.tool.threadsCostOver": "线程又接着跑了"
   ,"settings.steward.tool.continueStopped": "没做完，不再自动续"
   ,"role.discardTitle": "放弃未保存的角色修改？"
   ,"role.discardBody": "当前页上有还没保存的角色修改，继续会把它们丢掉，换成已保存的内容。"
@@ -8305,7 +8239,6 @@
   ,"startNotice.next.portUnavailable": "如果又启动不了，先关掉占着这些端口的程序（常见的是另一个本机服务），再启动如意。"
   ,"startNotice.next.dataDirUnwritable": "磁盘可能满了，或者数据文件夹被安全软件锁住了。请腾出一些空间，免得下次又启动不了。"
   ,"startNotice.next.startupFailed": "如果不止一次这样，在「帮助 → 查看日志」里把最后几行发给支持人员。"
-  ,"usage.budget.uncounted": "另有其它币种的费用，没有算进预算：{{costs}}（估算）"
   ,"palette.searchShown": "左栏现在只列搜“{{query}}”找到的线程：实心点含有这些词，空心点只是可能相关。"
   ,"palette.searchShowAll": "全部显示"
   ,"stewardShell.acts.answerWith": "回答：{{answer}}"
@@ -9039,10 +8972,9 @@
   ,"settings.steward.schedule.recovery.agreedHoldOnce": "你说过先别动那条线程，所以没有跑。它只排了这一次，不会自己再跑。"
   ,"settings.steward.schedule.target.steward": "管家自己看，不开线程"
   ,"settings.steward.schedule.bySteward": "由管家巡检"
-  ,"settings.steward.schedule.form.stewardHint": "到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭、花费达到上限或模型连不上时跳过本次并记录原因。仅新建任务可选。"
+  ,"settings.steward.schedule.form.stewardHint": "到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭或模型连不上时跳过本次并记录原因。仅新建任务可选。"
   ,"settings.steward.schedule.recovery.stewardOff": "管家关着或停着，所以这次没有跑。"
   ,"settings.steward.schedule.recovery.stewardNoModel": "管家还没有能用的模型，所以这次没有跑。在设置的管家页给它选一个。"
-  ,"settings.steward.schedule.recovery.stewardCost": "管家今天的花费到了你设的上限，所以这次没有跑。要它接着做，在「用量与限额」里调高。"
   ,"settings.steward.schedule.recovery.stewardBusy": "管家一直没有空：在跟你说话，在忙别的，或这一小时的回合用完了。这次没有跑。"
   ,"settings.steward.schedule.recovery.stewardModel": "管家试了几次，模型都没答上来，所以这次没有跑。"
   ,"settings.steward.schedule.recovery.stopped": "中途停下了，这次没有做完。"
@@ -9489,10 +9421,6 @@
   "look.settings.off": "管家关着。",
   "look.settings.on": "管家开着，按规则代批已关闭。",
   "look.settings.delegate": "管家开着，允许按规则替你点头。",
-  "look.settings.cap": "管家的每日上限是 {{amount}}。",
-  "look.settings.noCap": "没给管家设每天的花费上限。",
-  "look.settings.totalCap": "管家开启时，所有对话共用每日上限 {{amount}}。",
-  "look.settings.counted": "每种货币分开算，没记下金额的用量不计入。",
   "look.settings.concise": "先说结论，短一点。",
   "look.settings.detailed": "详细说说做法和结果。",
   "look.settings.default": "默认文件夹是「{{folder}}」。",

@@ -652,11 +652,10 @@
         </section>
 
         <section class="tool-section" id="tab-usage">
-          <!-- 成本/用量看板：只读汇总本机各引擎/服务商的 token 用量与「估算」成本(非实际扣费)。数据来自
-               GET /api/usage/summary?range=…(默认 month)，打开页签时才拉取。成本按币种分组，不强制换算；
-               第三方 Coding Plan(计划内计费)只显 token，不伪造金额。常驻组页签(简易模式亦可见)。 -->
+          <!-- 用量看板：只读汇总本机各引擎/服务商的 token 用量，没有金额。数据来自
+               GET /api/usage/summary?range=…(默认 month)，打开页签时才拉取。常驻组页签(简易模式亦可见)。 -->
           <div class="debug-head">
-            <label data-i18n="usage.title">用量与成本</label>
+            <label data-i18n="usage.title">用量</label>
             <div class="row-actions">
               <div class="usage-range" role="tablist" aria-label="统计范围" data-i18n-attr="aria-label:usage.rangeAria">
                 <button type="button" class="usage-range-btn" data-range="today" role="tab" aria-selected="false" data-i18n="session.today">今天</button>
@@ -667,7 +666,6 @@
               <button id="usageRefreshBtn" class="mini" data-i18n="common.refresh">刷新</button>
             </div>
           </div>
-          <p class="changes-hint muted"><span data-i18n="usage.tabHint.pre">按币种汇总各引擎 / 服务商 / 线程的用量。成本是按量计价的</span><strong data-i18n="usage.tabHint.strong">等价估算</strong><span data-i18n="usage.tabHint.post">（非实际扣费）；给服务商填了单价才有成本，计划内（订阅）计费只显 token。</span></p>
           <div id="usagePanel" class="usage-panel" aria-live="polite"></div>
         </section>
 
@@ -728,7 +726,7 @@
         <!-- 117e 的盾牌与停机键（§8.2／§8.6）已搬到两视角共用的顶栏（121-K4，§2.2）：它们管的是
              【全局】默认权限与全局停机，不该只在管家视角里够得着。行为与 id 一个字没动。 -->
       </header>
-      <!-- 170-9: what the steward itself has cost today. No limit is set unless somebody set one, so it always stands here (js/steward-away.js). -->
+      <!-- 170-9: the tokens the steward itself has used today (js/steward-away.js). -->
       <p id="stewardSpent" class="steward-spent" hidden></p>
       <div id="stewardFeed" class="steward-feed" role="log" aria-live="polite" aria-label="管家对话" data-i18n-attr="aria-label:stewardShell.feedLabel"></div>
       <div id="stewardComposer" class="steward-composer">
@@ -1023,7 +1021,7 @@
         <!-- button.settings-nav-label（带 aria-expanded 与 chevron，【没有】data-stab，不是页签）；默认只展开「通用」， -->
         <!-- 切页签自动展开其所在组，折叠态存 localStorage（wcw.settingsNavGroups），JS 全部在 navigation-controls.js。 -->
         <!-- W6 设置重组（用户 2026-09-24「设置里的内容有点乱，把重复／类似的统一成公用的设置」）：散在各页签的同类项收成公用页 —— -->
-        <!-- 「权限与安全」（全局默认权限从管家页搬来＋两条等待时限）、「用量与限额」（预算／花费上限／回合／并发）、「模型分配」 -->
+        <!-- 「权限与安全」（全局默认权限从管家页搬来＋两条等待时限）、「用量与限额」（回合／并发）、「模型分配」 -->
         <!-- （谁用哪个模型一张表，引擎三处选择合成一处）；「集成」与「MCP 运维」并成一页（#stab-integrations 的 id 不变）。 -->
         <!-- 控件 id 一个没改，只挪了位置；除服务商卡片外全部改了就存（服务商卡片仍是草稿 ＋「保存服务商」）。 -->
         <div class="settings-main">
@@ -1070,7 +1068,7 @@
           <!-- ===== 基础 ===== -->
           <div class="settings-tab active" id="stab-basic">
             <!-- 123-S2：基础页的 field-block 归成可折叠分组（默认全展开），控件 id 与 data-i18n 一个没动。 -->
-            <!-- W6：「对话主模型」搬进「模型分配」，「月度成本预算」搬进「用量与限额」；本页只留界面、工作区、提醒与进程选项。 -->
+            <!-- W6：「对话主模型」搬进「模型分配」；本页只留界面、工作区、提醒与进程选项。 -->
             <details class="settings-fold" id="settingsFoldInterface" open>
             <summary><span data-i18n="settings.fold.interface">界面与语言</span></summary>
             <template data-form="interface"></template>
@@ -1187,27 +1185,9 @@
           </div>
 
           <!-- ===== 用量与限额（W6 新页，简易模式可见；专家项带 .settings-expert-only）===== -->
-          <!-- 钱、回合、并发三类上限此前散在基础／管家／Agent CLI／高级四页。管家那几格仍由 js/steward-settings.js 按 id 接线， -->
+          <!-- 回合、并发两类上限此前散在管家／高级两页。管家那几格仍由 js/steward-settings.js 按 id 接线， -->
           <!-- 其余由 provider-settings.js 的即存表接线；本页只是把它们放到一起。 -->
           <div class="settings-tab" id="stab-limits">
-            <section class="settings-section" id="settingsSecSpend" aria-labelledby="settingsSecSpendHeading">
-              <h4 id="settingsSecSpendHeading" class="settings-subhead" data-i18n="settings.limits.spendTitle">花费</h4>
-              <p class="settings-minor-head" data-i18n="settings.monthlyBudget.title">月度成本预算（可选）</p>
-              <p class="muted prov-hint" data-i18n="settings.monthlyBudget.hint">在「用量」显示月度进度，超支仅提示、不阻断运行。只计所选币种，其他币种不换算、不计入。留空为不设预算。金额仅为估算，非实际扣费。</p>
-              <template data-form="budget"></template>
-              <div class="field-grid">
-                <div class="field-block">
-                  <label for="cfgStewardMaxCostPerDay" data-i18n="settings.steward.maxCostPerDay">管家每天最多花</label>
-                  <input id="cfgStewardMaxCostPerDay" type="number" min="0" max="1000" step="0.5" />
-                </div>
-                <div class="field-block">
-                  <label for="cfgStewardGlobalMaxCostPerDay" data-i18n="settings.steward.globalMaxCostPerDay">全部线程每天最多花</label>
-                  <input id="cfgStewardGlobalMaxCostPerDay" type="number" min="0" max="10000" step="1" />
-                  <p class="field-help muted" data-i18n="settings.limits.stewardOnly" hidden>这一项只在管家打开时起作用，管家现在关着。</p>
-                </div>
-              </div>
-              <p class="field-help muted" data-i18n="settings.limits.usdNote">0 为不设上限，默认 0。两条每日上限均按「用量」记录计算，各币种分开计：填 50 即人民币满 50、美元满 50 时各自停下。停下时间与原因记入管家行动流水。</p>
-            </section>
             <section class="settings-section" id="settingsSecTurns" aria-labelledby="settingsSecTurnsHeading">
               <h4 id="settingsSecTurnsHeading" class="settings-subhead" data-i18n="settings.limits.turnsTitle">回合</h4>
               <div class="field-grid">
@@ -1245,7 +1225,7 @@
           <!-- ===== 117e 管家（27 号文 §5 117e 行 / §8.6 权限的界面表达 / §4 记忆面板）===== -->
           <!-- 控件 id 一律 cfgSteward* 前缀。骨架静态写死在这里；js/steward-settings.js 只 createElement + textContent 填内容（零 innerHTML）。 -->
           <!-- W6：只留管家自己的事（开关、人设、自理动作、节奏与上下文、任务索引、定时、记忆、流水）。全局默认权限搬去「权限与安全」， -->
-          <!-- 花费／回合／并发上限搬去「用量与限额」，管家与新线程用的模型搬去「模型分配」—— id 与接线都没变，只是换了页。 -->
+          <!-- 回合／并发上限搬去「用量与限额」，管家与新线程用的模型搬去「模型分配」—— id 与接线都没变，只是换了页。 -->
           <div class="settings-tab" id="stab-steward">
             <p id="cfgStewardNote" class="field-help steward-settings-note" role="status" aria-live="polite"></p>
 
@@ -1310,10 +1290,10 @@
               <p class="field-help muted" data-i18n="settings.steward.auto.exemptDelegationHint">适用于无人查看且允许跟进的智能自动和全自动线程。可核对更长的命令，每小时最多代批 60 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。</p>
             </section>
 
-            <!-- ④ 节奏与上下文（W6：原「模型与预算」—— 模型搬去「模型分配」、花费／回合／并发搬去「用量与限额」之后，留下的是管家自己的节奏）。 -->
+            <!-- ④ 节奏与上下文（W6：原「模型与预算」—— 模型搬去「模型分配」、回合／并发搬去「用量与限额」之后，留下的是管家自己的节奏）。 -->
             <section class="steward-settings-group" id="cfgStewardGroupBudget" aria-labelledby="cfgStewardBudgetHeading">
               <h4 id="cfgStewardBudgetHeading" class="settings-subhead" data-i18n="settings.steward.group.rhythm">节奏与上下文</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.rhythmHint">管家模型在「模型分配」选，花费与回合上限见「用量与限额」</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.rhythmHint">管家模型在「模型分配」选，回合上限见「用量与限额」</p>
               <div class="field-grid">
                 <div class="field-block">
                   <label for="cfgStewardPollMs" data-i18n="settings.steward.pollSeconds">多久看一次收件箱（秒）</label>
@@ -1344,11 +1324,11 @@
                   <input id="cfgStewardBudgetRatio" type="number" min="0.3" max="0.95" step="0.05" />
                 </div>
               </div>
-              <p class="field-help muted" data-i18n="settings.steward.contextBudgetHint">越大记得越久，每回合也越贵。压缩触发线 = min(预算, 模型窗口) × 成数</p>
+              <p class="field-help muted" data-i18n="settings.steward.contextBudgetHint">越大记得越久，每回合用的 token 也越多。压缩触发线 = min(预算, 模型窗口) × 成数</p>
               <!-- 116-5b（§11.8.5/§11.8.6）：线程自动摘要。它不是一项管家的自治权，是一笔钱：开着就会在每一条还没有名字的新线程上多打一发。 -->
               <!-- 也【不随管家总开关】：消费面一半在经典壳（会话列表与搜索结果），管家关着也该有名字。 -->
               <label class="check"><input type="checkbox" id="cfgStewardThreadBrief" /> <span data-i18n="settings.steward.threadBrief">自动给每条线程起名字</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.threadBriefHint">每个新线程会付费调用一次管家模型，为工作台视角的线程列表和搜索生成短标题与摘要。关闭管家也会调用。原话不变，悬停可看全文。</p>
+              <p class="field-help muted" data-i18n="settings.steward.threadBriefHint">每个新线程会调用一次管家模型，为工作台视角的线程列表和搜索生成短标题与摘要。关闭管家也会调用。原话不变，悬停可看全文。</p>
             </section>
 
             <!-- ④c 任务索引（121-K7，34 号文 §13.5 登记③／§4.1「噪音用窗口解决，不用能力解决」）。 -->
@@ -1441,7 +1421,7 @@
                     </select>
                   </div>
                 </div>
-                <p class="field-help muted" id="cfgStewardScheduleStewardHint" data-i18n="settings.steward.schedule.form.stewardHint" hidden>到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭、花费达到上限或模型连不上时跳过本次并记录原因。仅新建任务可选。</p>
+                <p class="field-help muted" id="cfgStewardScheduleStewardHint" data-i18n="settings.steward.schedule.form.stewardHint" hidden>到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭或模型连不上时跳过本次并记录原因。仅新建任务可选。</p>
                 <div class="field-block" id="cfgStewardScheduleTextBlock">
                   <label for="cfgStewardScheduleText" data-i18n="settings.steward.schedule.form.text">说什么</label>
                   <textarea id="cfgStewardScheduleText" rows="3" maxlength="4000" placeholder="到点要提醒的话，或要让如意去做的那件事" data-i18n-attr="placeholder:settings.steward.schedule.form.textPlaceholder"></textarea>
@@ -1697,7 +1677,6 @@
               <button type="button" id="applyClaudeEndpointPresetBtn" class="mini" data-i18n="settings.applyPreset">应用预设</button>
             </div>
             <template data-form="cliEndpoint"></template>
-            <p class="muted prov-hint" data-agent-cli-only="claude" data-i18n="settings.pricing.hint">上方为第三方 Coding Plan 时，此处单价仅供估算参考，需后端支持。第三方套餐默认只显示 token 消耗。订阅计费不等于按量扣费，切勿当作实际花费。</p>
             </section>
             <section class="settings-section" id="settingsSecCliModels" data-agent-cli-only="claude" aria-labelledby="settingsSecCliModelsHeading">
               <h4 id="settingsSecCliModelsHeading" class="settings-subhead" data-i18n="settings.modelDiscovery">模型清单发现</h4>

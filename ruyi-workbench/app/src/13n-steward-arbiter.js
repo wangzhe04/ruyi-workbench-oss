@@ -30,7 +30,7 @@
 // 「同时最多 5 条、设置可调」):线程间仲裁。
 //
 // 要解决的是三件事,不是一件:
-//   ① 并发上限 —— 六条线程同时开跑会把端点打爆、把钱烧光,也让用户根本看不过来;
+//   ① 并发上限 —— 六条线程同时开跑会把端点打爆、把额度用光,也让用户根本看不过来;
 //   ② 同一个工作文件夹的写互斥 —— 两条线程同时改同一棵目录树,后果是谁也说不清的乱改;
 //   ③ 可解释的排队 —— 排队本身不是问题,「不知道在等什么」才是。每条等待线程只给一个原因
 //      (等你 > 等锁 > 等预算 > 等并发位),UI 与管家原话引用同一句。
@@ -66,12 +66,11 @@ const STEWARD_ARBITER_STARVE_OVERRIDE_MS = (() => {
 })();
 const STEWARD_ARBITER_STARVE_FACTOR = 3;
 const STEWARD_ARBITER_DURATION_SAMPLES = 20;   // 平均回合时长的样本数
-const STEWARD_ARBITER_COST_CACHE_MS = 2000;    // 当日费用记账缓存(配置【不缓存】,费用台账缓存 2 秒)
 const STEWARD_ARBITER_QUEUE_MAX = 500;         // 队列硬顶:超出宁可放行也不无限堆积(排队不是背压手段)
-// hunt3:预算闸的自唤醒。队列只在「有回合释放 / 取消 / 插队 / 改配置」时被唤醒 —— 被 turns_per_hour /
-// cost_per_day 挡住、而此刻又没有任何回合在跑的条目,修前就再也没有人来叫它(小时窗滑过去了也照样挂着)。
+// hunt3:预算闸的自唤醒。队列只在「有回合释放 / 取消 / 插队 / 改配置」时被唤醒 —— 被 turns_per_hour
+// 挡住、而此刻又没有任何回合在跑的条目,修前就再也没有人来叫它(小时窗滑过去了也照样挂着)。
 // 现在 drain 收尾时若队里还有被预算挡着的条目,就挂【一个】unref 的定时器,到「最早能放行的时刻」再唤醒一次:
-// 小时口径 = 窗口内最早那一笔回合滑出窗口;当日费用口径 = 下一个本地 0 点。drain 自己抛错时 15 秒后重试。
+// 窗口内最早那一笔回合滑出窗口。drain 自己抛错时 15 秒后重试。
 // 上限封顶 30 分钟:机器睡眠 / 改时钟之后不至于一觉睡到明天;队列空了就撤掉。
 const STEWARD_ARBITER_RETRY_MIN_MS = 1000;
 const STEWARD_ARBITER_RETRY_MAX_MS = 30 * 60 * 1000;
@@ -93,7 +92,6 @@ const stewardArbiter = {
   seq: 0,
   draining: false,
   drainAgain: false,
-  costCache: { at: 0, value: null },
   budgetNotified: new Map(), // sessionId -> 上次落 budget 通知的小时桶(同一条线程一小时最多提醒一次)
   retryTimer: null,        // hunt3:预算闸 / drain 出错后的自唤醒定时器(至多一个,unref)
   retryAt: 0,              // 它预定在哪一刻触发(ms);0 = 没挂
@@ -154,19 +152,9 @@ function stewardArbiterAhead(entry) {
   return ahead;
 }
 
-// 当日全部线程的花费:每种货币各算各的,回花得最多的那一种 { cost, currency }(00 usageTodayCost)。与 13e/13g/13h 同一条
-// 「套餐制名义金额不进真实费用」的口径。台账可能很长,故 2 秒记账缓存;配置【不在这里缓存】(上限改动要即时生效)。
-async function stewardArbiterDayCost() {
-  const now = Date.now();
-  if (now - stewardArbiter.costCache.at < STEWARD_ARBITER_COST_CACHE_MS) return stewardArbiter.costCache.value;
-  const value = await usageTodayCost();
-  stewardArbiter.costCache = { at: now, value };
-  return value;
-}
-
-// 全局预算闸:小时回合数(滑动窗口,计【全部线程】的回合;管家自己的回合走 13h 另一套熔断,不进这里)
-// 与当日费用。触顶不是拒绝,是排队 —— 用户把上限调高,下一次唤醒就放行。
-async function stewardArbiterBudget(config) {
+// 全局预算闸:小时回合数(滑动窗口,计【全部线程】的回合;管家自己的回合走 13h 另一套熔断,不进这里)。
+// 触顶不是拒绝,是排队 —— 用户把上限调高,下一次唤醒就放行。
+function stewardArbiterBudget(config) {
   const now = Date.now();
   stewardArbiter.turns = stewardArbiter.turns.filter(ts => ts > now - STEWARD_TURN_DAY_MS);
   const maxTurns = Math.max(0, Math.round(Number(config && config.stewardGlobalMaxTurnsPerHour) || 0));
@@ -174,10 +162,6 @@ async function stewardArbiterBudget(config) {
     const spent = stewardArbiter.turns.filter(ts => ts > now - STEWARD_TURN_WINDOW_MS).length;
     if (spent >= maxTurns) return { axis: 'turns_per_hour', spent, limit: maxTurns };
   }
-  const maxCost = Number(config && config.stewardGlobalMaxCostPerDay);
-  const today = Number.isFinite(maxCost) && maxCost > 0 ? await stewardArbiterDayCost() : null, full = !!today && today.cost >= maxCost;
-  if (full || stewardCostStops.has('threads')) await stewardNoteCostStop('threads', full ? { ...today, limit: maxCost, waiting: stewardArbiter.queue.length } : null);   // 170-5:几点停的、为什么,记进行动流水
-  if (full) return { axis: 'cost_per_day', spent: today.cost, currency: today.currency, limit: maxCost };
   return null;
 }
 
@@ -249,7 +233,7 @@ async function stewardArbiterBlocked(entry, config) {
   const lock = stewardArbiterCwdLock(entry);
   if (lock) return { lock };
   // ③ 全局预算。
-  const budget = await stewardArbiterBudget(config);
+  const budget = stewardArbiterBudget(config);
   if (budget) return { budget };
   // ④ 并发位。停着等人答话的不占(它的文件夹照旧是它的):修前五条线程夜里各有一问,别的线程就一条也动不了,页面也说不清为什么。
   if (stewardActiveCount() >= stewardArbiterMaxParallel(config)) return { slot: { ahead: stewardArbiterAhead(entry) } };
@@ -414,25 +398,10 @@ function stewardArbiterRetryDelayMs(failed, now) {
   const live = stewardArbiter.queue.filter(entry => !entry.cancelled);
   if (!live.length) return null;
   if (failed) return STEWARD_ARBITER_RETRY_ERROR_MS;
+  if (!live.some(entry => entry.wait && entry.wait.budget)) return null;
   let oldest = now;   // 小时窗里最早那一笔(turns 按放行先后追加,但不假设有序)
   for (const ts of stewardArbiter.turns) if (ts > now - STEWARD_TURN_WINDOW_MS && ts < oldest) oldest = ts;
-  let delay = null;
-  for (const entry of live) {
-    const budget = entry.wait && entry.wait.budget;
-    if (!budget) continue;
-    let wake;
-    if (budget.axis === 'turns_per_hour') {
-      wake = oldest + STEWARD_TURN_WINDOW_MS - now;
-    } else if (budget.axis === 'cost_per_day') {
-      const d = new Date(now);
-      wake = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - now;   // 下一个本地 0 点(同 usageDayKey 的日界)
-    } else {
-      wake = STEWARD_ARBITER_RETRY_MAX_MS;
-    }
-    delay = delay == null ? wake : Math.min(delay, wake);
-  }
-  if (delay == null) return null;
-  return Math.min(STEWARD_ARBITER_RETRY_MAX_MS, Math.max(STEWARD_ARBITER_RETRY_MIN_MS, delay + STEWARD_ARBITER_RETRY_SLACK_MS));
+  return Math.min(STEWARD_ARBITER_RETRY_MAX_MS, Math.max(STEWARD_ARBITER_RETRY_MIN_MS, oldest + STEWARD_TURN_WINDOW_MS - now + STEWARD_ARBITER_RETRY_SLACK_MS));
 }
 function stewardArbiterClearRetry() {
   if (stewardArbiter.retryTimer) clearTimeout(stewardArbiter.retryTimer);
@@ -703,7 +672,6 @@ async function stewardArbiterState(config) {
   const cfg = config || await readConfig().catch(() => null) || {};
   const now = Date.now();
   stewardArbiter.turns = stewardArbiter.turns.filter(ts => ts > now - STEWARD_TURN_DAY_MS);
-  const maxCost = Number(cfg.stewardGlobalMaxCostPerDay);
   return {
     enabled: cfg.stewardEnabledV1 === true,
     maxParallel: stewardArbiterMaxParallel(cfg),
@@ -726,10 +694,6 @@ async function stewardArbiterState(config) {
     hour: {
       turns: stewardArbiter.turns.filter(ts => ts > now - STEWARD_TURN_WINDOW_MS).length,
       limit: Math.max(0, Math.round(Number(cfg.stewardGlobalMaxTurnsPerHour) || 0)),
-    },
-    day: {
-      ...await stewardArbiterDayCost().catch(() => ({ cost: 0, currency: '' })),
-      limit: Number.isFinite(maxCost) ? maxCost : 0,
     },
     starveThresholdMs: stewardArbiterStarveThresholdMs(),
   };

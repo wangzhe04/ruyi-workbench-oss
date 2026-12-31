@@ -6,7 +6,7 @@ const page = openPage(), { document } = page;
 const node = id => document.getElementById(id);
 const config = { newLook: true, providers: [{ id: 'first', label: 'A', model: 'A1' }, { id: 'other', label: 'B' }],
   activeProvider: 'first', newThreadEngine: 'last', lastUsedEngineRoute: { engine: 'openai', providerId: 'other', model: 'B2' },
-  stewardEnabledV1: true, stewardMaxCostPerDay: 7, permissionMode: 'default', permissionTimeoutMs: 60000, outputStyle: 'concise',
+  stewardEnabledV1: true, permissionMode: 'default', permissionTimeoutMs: 60000, outputStyle: 'concise',
   workspaces: [{ path: 'C:\\original' }, { path: 'D:\\other' }], theme: 'system', locale: 'zh-CN', privacyModeV1: 'basic' };
 let i18n, catalog, findSettings, settingsLines, openLookSettings;
 before(async () => {
@@ -26,7 +26,7 @@ for (const lang of ['zh-CN', 'en-US']) test(lang + ' reads the effective route, 
   await i18n.setLocale(lang);
   const read = changes => settingsLines({ ...config, ...changes }, { version: '3.5.0' }, { ...i18n, notification: 'OFF', backup: 'OK' });
   const now = read({});
-  assert.equal(Object.keys(now).length, 11);
+  assert.equal(Object.keys(now).length, 10);
   assert.ok(Object.values(now).every(text => text && !text.includes('{{') && !text.includes('[')));
   assert.match(now.services, /B2/);
   assert.match(read({ newThreadEngine: 'global' }).services, /A1/);
@@ -38,8 +38,6 @@ for (const lang of ['zh-CN', 'en-US']) test(lang + ' reads the effective route, 
   assert.ok(read({ theme: 'system' }).appearance.includes(i18n.t('look.settings.system')));
   assert.equal(now.privacy, i18n.t('privacy.levelHelp.basic'));
   assert.equal(now.style, i18n.t('look.settings.concise'));
-  assert.match(read({ stewardGlobalMaxCostPerDay: 22 }).cost, /7.*22/);
-  assert.ok(read({ stewardMaxCostPerDay: 0, stewardGlobalMaxCostPerDay: 22 }).cost.includes(i18n.t('look.settings.counted')));
   const self = read({ activeProvider: 'claude-cli', agentCliType: 'claude', newThreadEngine: 'global', permissionMode: 'auto' });
   assert.equal(self.ask, i18n.t('look.settings.level', { level: i18n.t('look.rights.auto.self') }));
   const check = health => settingsLines(config, { version: '3.5.0', health }, i18n).update;
@@ -48,8 +46,7 @@ for (const lang of ['zh-CN', 'en-US']) test(lang + ' reads the effective route, 
   assert.ok(now.ask.includes(i18n.t('look.rights.default')) && now.ask.includes(i18n.tCount('settings.security.wait.minutes', 1)));
   assert.ok(read({ permissionTimeoutMs: 0 }).ask.includes(i18n.t('settings.security.wait.none')));
   assert.equal(read({ permissionMode: 'bypass' }).ask, i18n.t('look.settings.level', { level: i18n.t('look.rights.bypass') }));
-  assert.match(now.cost, /7/);
-  assert.equal(read({ stewardMaxCostPerDay: 0 }).cost, i18n.t('look.settings.noCap'));
+  assert.deepEqual(read({ stewardMaxCostPerDay: 7, stewardGlobalMaxCostPerDay: 22 }), now, 'an old limit on money changes no line');
   assert.equal(read({ stewardEnabledV1: false }).steward, i18n.t('look.settings.off'));
   assert.equal(read({ privacyPolicyRecoveryRequiredV1: true }).privacy, i18n.t('privacy.indicatorPaused'));
   assert.match(now.folders, /original/);
@@ -121,7 +118,7 @@ test('a write during a pending read is followed once, and a retry keeps the sear
   openLookSettings(modal, state, () => {}, fn => { wrote = fn; return () => { wrote = null; }; }, async options => {
     if (++reads === 1) return pending;
     if (reads === 2) { follow = options; throw new Error('unavailable'); }
-    state.config.locale = 'zh-CN'; state.config.stewardMaxCostPerDay = 19;
+    state.config.locale = 'zh-CN'; state.config.workspaces = [{ path: 'C:\\nineteen' }];
     page.fire(document, 'ruyi:config-changed', { detail: { source: 'status' } });
   });
   const search = node('lookSettingsSearch'), notice = modal.querySelector('.look-settings-notice');
@@ -138,7 +135,7 @@ test('a write during a pending read is followed once, and a retry keeps the sear
   assert.equal(notice.hidden, true); assert.equal(document.activeElement, search);
   assert.equal(i18n.getLocale(), 'zh-CN'); assert.equal(search.value, 'no-result-2727');
   assert.equal(node('workspaceAddInput').value, 'draft-not-in-index-328');
-  assert.match(modal.querySelector('[data-line="cost"]').textContent, /19/);
+  assert.match(modal.querySelector('[data-line="folders"]').textContent, /nineteen/);
   wrote(); page.fire(modal, 'ruyi:modalclosed'); assert.equal(wrote, null);
   await page.wait(280); assert.equal(reads, 3);
 });
@@ -313,24 +310,24 @@ test('the global default explains the CLI exception only when relevant, and spee
   }
 });
 
-test('search finds static choices, price fields and export format without indexing the model list', async () => {
+test('search finds static choices, no price field, and export format without indexing the model list', async () => {
   const { state } = await page.load('state.js');
   state.config = { ...config, providers: [{ id: 'first', label: 'private-name', model: 'private-model', models: [{ id: 'private-model' }] }] };
   const domain = await providerSettings();
   domain.fillSettings();
   const search = key => findSettings(document, i18n.t, i18n.t(key));
   assert.deepEqual(findSettings(document, i18n.t, 'private-model').map(hit => hit.name), []);
-  assert.ok(search('provider.pricing.cachedInputPerM').some(hit => hit.tab === 'providers' && hit.target.tagName === 'INPUT'));
+  for (const word of ['单价', '价格', '预算金额', '币种']) assert.deepEqual(findSettings(document, i18n.t, word).map(hit => hit.name), [], word);
   assert.ok(search('settings.storage.exportFormat').some(hit => hit.target.id === 'settingsExportFormat'));
   const style = document.querySelector('.prov-style select');
   assert.ok(findSettings(document, i18n.t, style.options[0].textContent).some(hit => hit.target === style));
   const modal = node('settingsModal');
   modal.classList.remove('hidden'); openLookSettings(modal, state, () => {});
   try {
-    page.type(node('lookSettingsSearch'), i18n.t('provider.pricing.cachedInputPerM'));
+    page.type(node('lookSettingsSearch'), i18n.t('provider.apiStyle'));
     const result = modal.querySelector('.look-settings-results button');
     result.focus(); domain.renderProviders(); result.click();
-    assert.ok(document.activeElement.closest('.prov-pricing-cell'));
+    assert.ok(document.activeElement.closest('.prov-style'));
   } finally { page.fire(modal, 'ruyi:modalclosed'); }
 });
 
@@ -359,7 +356,7 @@ test('a permission confirmation cannot survive leaving the page or choosing a di
 test('a settings update skips model discovery and a late or incomplete status cannot undo it', async () => {
   const { state } = await page.load('state.js');
   const domain = await providerSettings();
-  const original = page.api, status = amount => ({ config: { ...config, providers: [], stewardMaxCostPerDay: amount }, health: [] });
+  const original = page.api, status = amount => ({ config: { ...config, providers: [], stewardMaxTurnsPerHour: amount }, health: [] });
   let release, probes = 0;
   try {
     page.api = url => {
@@ -370,20 +367,20 @@ test('a settings update skips model discovery and a late or incomplete status ca
     const old = domain.refreshStatus();
     await page.wait();
     await domain.refreshStatus({ settingsOnly: true });
-    assert.equal(state.config.stewardMaxCostPerDay, 26);
+    assert.equal(state.config.stewardMaxTurnsPerHour, 26);
     assert.equal(probes, 0);
     release(status(5)); await old;
-    assert.equal(state.config.stewardMaxCostPerDay, 26);
+    assert.equal(state.config.stewardMaxTurnsPerHour, 26);
     page.api = url => url === '/api/config' ? new Promise(resolve => { release = resolve; }) : url === '/api/status' ? status(37) : { ok: true };
     const save = domain.saveConfigPartial({ theme: 'dark' });
     await page.wait();
     const update = domain.refreshStatus({ settingsOnly: true });
     await page.wait();
     release(status(26)); await Promise.all([save, update]);
-    assert.equal(state.config.stewardMaxCostPerDay, 37, 'a later change elsewhere survives a delayed local save reply');
+    assert.equal(state.config.stewardMaxTurnsPerHour, 37, 'a later change elsewhere survives a delayed local save reply');
     page.api = () => ({ ok: true });
     await assert.rejects(domain.refreshStatus());
-    assert.equal(state.config.stewardMaxCostPerDay, 37);
+    assert.equal(state.config.stewardMaxTurnsPerHour, 37);
   } finally { page.api = original; }
 });
 

@@ -128,7 +128,6 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
     'settings.defaultWorkspace': 'Default workspace folder',
     'settings.uiMode': 'Interface mode',
     'settings.outputStyle': 'Response style',
-    'settings.monthlyBudget.title': 'Monthly cost budget (optional)',
     'tool.files': 'Files',
     'tool.artifacts': 'Artifacts',
     'tool.sessionArtifacts': 'Artifacts from this thread', // 122 波 §2.10:chat -> thread 归一
@@ -167,7 +166,6 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
   assert.ok(html.includes('data-i18n="help.title"'), 'help dialog title must use the catalog');
   assert.ok(html.includes('data-i18n-attr="placeholder:palette.placeholder"'), 'palette placeholder must use the catalog');
   assert.ok(html.includes('data-i18n-attr="placeholder:skills.searchPlaceholder"'), 'skill search placeholder must use the catalog');
-  assert.ok(html.includes('data-i18n-attr="placeholder:settings.monthlyBudget.amountPlaceholder"'), 'budget placeholder must be translatable');
   const settingsStart = html.indexOf('id="settingsModal"');
   const settingsEnd = html.indexOf('id="paletteModal"');
   const unlocalizedSettingsLines = html.slice(settingsStart, settingsEnd).split(/\r?\n/)
@@ -203,7 +201,7 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
   assert.ok(app.includes("t('workflow.pool.approve'"), 'workflow task-pool approval controls must use the catalog');
   assert.ok(app.includes("t('workflow.retry.node'"), 'workflow node retry controls must use the catalog');
   assert.ok(usageDashboard.includes("t('usage.loading')"), 'usage loading feedback must use the catalog');
-  assert.ok(usageDashboard.includes("t('usage.budget.over'"), 'usage budget feedback must use the catalog');
+  assert.ok(usageDashboard.includes("t('usage.empty'"), 'the empty usage page must use the catalog');
   assert.ok(usageDashboard.includes("t('usage.dailyTrend'"), 'usage trend labels must use the catalog');
   assert.ok(fileBrowser.includes("t('file.preview.imageTooLarge'"), 'file preview feedback must use the catalog');
   assert.ok(observability.includes("t('audit.loadFailed'"), 'audit feedback must use the catalog');

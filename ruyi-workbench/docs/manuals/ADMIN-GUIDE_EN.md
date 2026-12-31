@@ -551,23 +551,17 @@ request and the normal permission confirmation; it cannot replace the built-in R
 ### Usage accounting
 
 Usage accounting appends to `dataRoot/usage/YYYY-MM.jsonl`, one record per turn, sub-agent run or auxiliary call
-(`{engine, provider, model, inTok, outTok, cost, currency, costTrusted, estimated, kind}`), and groups token and
-estimated cost by engine, provider, chat, and currency without ever converting between currencies.
-`GET /api/usage/summary?range=today|week|month|all` (token required) aggregates it. Cost trust is graded honestly:
+(`{engine, provider, model, inTok, outTok, cachedInTok, estimated, kind}`), and groups tokens and
+turns by engine, provider, thread and model. There are no amounts of money.
+`GET /api/usage/summary?range=today|week|month|all` (token required) aggregates it.
 
-- **Anthropic direct** (`config.modelsApiBase` empty and no third-party override): the CLI's own `total_cost_usd` is
-  booked as a notional USD cost, `costTrusted: true`.
-- **Third-party Coding Plan** (`modelsApiBase` or the OS `ANTHROPIC_BASE_URL` points at a third-party endpoint): the
-  CLI cost is priced as Anthropic and means nothing for that vendor, so it is `costTrusted: false`, labelled
-  plan-included, **excluded from the real-spend total**, and only tokens are recorded.
-- **OpenAI-compatible providers**: a cost is computed only when `provider.pricing {inputPerM, outputPerM, currency}`
-  is set; otherwise only tokens.
-- `config.claudePricing {inputPerM, outputPerM, currency}`: with a price set for the Claude engine, any endpoint
-  yields a trusted token × price cost.
+**Nothing is counted in money since 4.0**: prices, currencies, the monthly budget and the daily spending caps are gone. `usageBudget`, `claudePricing`,
+`stewardMaxCostPerDay`, `stewardGlobalMaxCostPerDay` and a provider's `pricing` in an older configuration are dropped when it is read, without an
+error; `cost`, `currency` and `costTrusted` on older ledger rows are not read, and their tokens count as before. Limits by number (turns per hour,
+tokens per turn, the turn and token allowance of a task, concurrency) are unchanged.
 
 Every path is metered: main turns, workflow sub-agents (`kind: 'subagent'`), automatic and manual compaction
-summaries and Playbook drafting (`kind: 'aux'`). With `config.usageBudget {monthly, currency}` set, the dashboard
-shows this month's trusted spend and a budget warning.
+summaries and Playbook drafting (`kind: 'aux'`).
 
 ### Voice transcription
 
@@ -758,7 +752,7 @@ Independent MCP setup: start Ruyi and open a thread in the required workspace, o
 
 In Expert mode the right-hand workspace has seven tabs: Files, Artifacts, Changes, Memory, Workflows,
 Usage, and Activity (what was done, and the technical entries). Simple mode, the factory setting, shows five of them: Usage and Activity are
-hidden, the Workflows tab is called **AI work**, and the two pages open from the **Usage and cost** and **Record** links
+hidden, the Workflows tab is called **AI work**, and the two pages open from the **Usage** and **Record** links
 at its top. Workflows presents run summaries, approvals and member details; the middle Crew tab presents the collaboration canvas. Terminal, desktop, MCP, search, and file-read capabilities remain available
 to the model through the normal read/edit/exec permission, checkpoint, and audit paths; they are no longer exposed
 as context-free manual runners. ruyi-toolbox discovery and component switches are under **Settings → Tools & integrations → Add-on components**.

@@ -13,8 +13,7 @@ let config = {};
 try { config = JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8').replace(/^\uFEFF/, '')); } catch { /* 没有也能算 */ }
 const providers = new Map((Array.isArray(config.providers) ? config.providers : []).map(p => {
   let official = false; try { official = new URL(p.baseUrl).host === 'api.openai.com'; } catch { /* 空的 */ }
-  const rows = [p.pricing, ...(p.pricing?.models || [])].filter(Boolean);
-  return [p.id, { label: p.label || p.id, style: p.apiStyle || 'chat', official, priced: rows.some(r => Number(r.inputPerM) > 0), cachePriced: rows.some(r => r.cachedInputPerM != null) }];
+  return [p.id, { label: p.label || p.id, style: p.apiStyle || 'chat', official }];
 }));
 const nameOf = id => { const p = providers.get(id); return p ? `${p.label} [${p.style}${p.official ? ' 官方' : ''}]` : id || '(空)'; };
 
@@ -70,7 +69,6 @@ const silent = [...new Set(api.map(r => r.provider))].filter(id => { const list 
 say('六、几句提醒');
 if (blank.length && told.length) say(`  ${blank.join('、')} 整月都是 0:多半是那时的版本还没记缓存命中,不代表真没命中。`);
 for (const id of silent) say(`  ${nameOf(id)}:从来没报过缓存命中。可能没有缓存,也可能有但没告诉如意。`);
-for (const [id, p] of providers) if (p.priced && !p.cachePriced && api.some(r => r.provider === id)) say(`  ${p.label}:填了单价,没填「缓存输入价」。如意把命中的部分也按原价算,显示的费用会偏高(不影响服务商实际扣的钱)。`);
 say('  账本一行是一整个回合(里面可能有很多次请求),所以命中率是这一回合合起来的。');
 const text = lines.join('\n') + '\n', out = option('--out');
 if (out) { fs.writeFileSync(out, '\uFEFF' + text); console.log('写好了: ' + path.resolve(out)); } else console.log(text);

@@ -20,7 +20,6 @@ import {
   // （下面那行 re-export）——老的 `import { STEWARD_TOOL_LABEL_KEYS } from './steward-settings.js'`
   // 用法（本波之前 steward-conversation.js 就是这么用的）不受影响。
   STEWARD_TOOL_LABEL_KEYS,
-  costStopWords,
   doc,
   byId,
   el,
@@ -63,7 +62,7 @@ import { confirmDanger } from './confirm-panel.js';
 //      管家记得的关于你、行动流水；
 //   ② 管家壳头部右上角的两个常驻控件（§8.2）——盾牌（新线程默认权限）与一键停机／唤醒。
 // W6 设置重组：本模块接线的控件有几组换了页（id 一个没改，本模块按 id 找，不认识它们在哪一页）——
-// 全局默认权限去了「权限与安全」、花费／回合／并发上限去了「用量与限额」、管家与强／快两档的模型去了「模型分配」。
+// 全局默认权限去了「权限与安全」、回合／并发上限去了「用量与限额」、管家与强／快两档的模型去了「模型分配」。
 // 两片共用一份判据：权限四档的档位表、人话键与「全自动」二次确认文案【全部从 steward-chips.js
 // import】（确认文案键与「哪一档要二次确认」的正身是 js/confirm-panel.js，那边定义、chips 就地
 // re-export），本模块【不定义第二份四档表】（静态锁看住：settings 里零 'acceptEdits' 之类的字面量枚举）。
@@ -93,7 +92,7 @@ export const STEWARD_SETTINGS_TAB = 'steward';     // data-stab 值，头像菜�
 const RESUME_TO_SELECT = Object.freeze({ true: 'on', false: 'off' });
 const SELECT_TO_RESUME = Object.freeze({ on: true, off: false });
 
-// 这三条上限归管家的仲裁执行（13n）：管家关着时一条也不管用，不让人以为设了就拦得住。
+// 这两条上限归管家的仲裁执行（13n）：管家关着时一条也不管用，不让人以为设了就拦得住。
 const SCHEDULE_REFUSED = {
   playbook_changed: 'settings.steward.schedule.form.templateChanged', playbook_inputs_invalid: 'settings.steward.schedule.form.inputsInvalid',
   playbook_checks_required: 'settings.steward.schedule.form.checksRequired', invalid_timezone: 'settings.steward.schedule.form.zoneInvalid',
@@ -129,9 +128,8 @@ function scheduleRecoveryKey(error, hasThread) {
     case 'budget_guard': return 'settings.steward.schedule.recovery.budgetGuard';
     case 'provider_misconfigured': return 'settings.steward.schedule.recovery.providerConfig';
     // 由管家自己看的那一种（13t schedulerStewardLook）没跑的原因
-    case 'steward_off': return 'settings.steward.schedule.recovery.stewardOff';
+    case 'steward_off': case 'steward_cost': return 'settings.steward.schedule.recovery.stewardOff';
     case 'steward_no_model': return 'settings.steward.schedule.recovery.stewardNoModel';
-    case 'steward_cost': return 'settings.steward.schedule.recovery.stewardCost';
     case 'steward_busy': return 'settings.steward.schedule.recovery.stewardBusy';
     case 'steward_model': return 'settings.steward.schedule.recovery.stewardModel';
     case 'stopped': return 'settings.steward.schedule.recovery.stopped';
@@ -248,8 +246,8 @@ function basisText(row, t) {
   const parts = [];
   if (basis.inboxSeq) parts.push(t('settings.steward.decisions.basisInbox', { seq: String(basis.inboxSeq) }));
   if (basis.auto === true) parts.push(t('settings.steward.decisions.basisAuto'));
-  if (basis.origin && basis.origin !== 'day-cost') parts.push(String(basis.origin));
-  if (basis.reason) parts.push(costStopWords(row, t) || String(basis.reason));
+  if (basis.origin) parts.push(String(basis.origin));
+  if (basis.reason) parts.push(String(basis.reason));
   if (basis.interventionId) parts.push(String(basis.interventionId));
   if (Array.isArray(basis.memoryIds) && basis.memoryIds.length) {
     parts.push(t('settings.steward.decisions.basisMemory', { count: basis.memoryIds.length }));
@@ -1123,7 +1121,7 @@ export function createStewardSettingsDomain({
     }
     const table = el('table');
     const head = el('tr');
-    for (const key of ['at', 'what', 'thread', 'permission', 'basis', 'cost', 'undo']) {
+    for (const key of ['at', 'what', 'thread', 'permission', 'basis', 'undo']) {
       head.appendChild(el('th', '', t(`settings.steward.decisions.col.${key}`)));
     }
     table.appendChild(el('thead')).appendChild(head);
@@ -1139,7 +1137,6 @@ export function createStewardSettingsDomain({
       tr.appendChild(el('td', '', String(row.targetSessionId || '')));
       tr.appendChild(el('td', '', permissionText(row.permissionMode)));
       tr.appendChild(el('td', 'steward-decision-basis', basisText(row, t)));
-      tr.appendChild(el('td', '', row.cost != null ? String(row.cost) : ''));
       const actions = el('td');
       if (undoTarget(row)) actions.appendChild(button('steward-decision-btn', t('settings.steward.decisions.undo'), () => undoDecision(row)));
       else actions.appendChild(button('steward-decision-btn', t('settings.steward.decisions.details'), () => note(decisionDetail(row))));
@@ -1736,7 +1733,7 @@ export function createStewardSettingsDomain({
     const c = config(), box = byId('cfgStewardEnabled'); seeding = true;
     try {
       if (box) box.checked = c.stewardEnabledV1 === true;
-      renderRunState(); renderPermissionSelect(); renderShield(); limitsNeedSteward(['cfgStewardGlobalMaxCostPerDay', 'cfgStewardGlobalMaxTurnsPerHour', 'cfgStewardMaxParallelThreads'].map(byId), c.stewardEnabledV1 === true);
+      renderRunState(); renderPermissionSelect(); renderShield(); limitsNeedSteward(['cfgStewardGlobalMaxTurnsPerHour', 'cfgStewardMaxParallelThreads'].map(byId), c.stewardEnabledV1 === true);
       const auto = (c.stewardAutoActions && typeof c.stewardAutoActions === 'object') ? c.stewardAutoActions : {};
       const retry = byId('cfgStewardAutoRetry'); if (retry) retry.checked = auto.retry !== false;
       const relay = byId('cfgStewardAutoRelay'); if (relay) relay.checked = auto.relay === true;
@@ -1766,11 +1763,9 @@ export function createStewardSettingsDomain({
       const poll = byId('cfgStewardPollMs'); if (poll) poll.value = String(Math.round(Number(c.stewardPollMs || 5000) / 1000));
       const visitIdle = byId('cfgStewardVisitIdle'); if (visitIdle) visitIdle.value = String(Number(c.stewardVisitIdleMinutes || 60));
       const turns = byId('cfgStewardMaxTurnsPerHour'); if (turns) turns.value = String(Number(c.stewardMaxTurnsPerHour || 12));
-      const cost = byId('cfgStewardMaxCostPerDay'); if (cost) cost.value = String(Number(c.stewardMaxCostPerDay ?? 0));
       const shared = byId('cfgStewardWorkspaceParallel'); if (shared) shared.checked = c.stewardWorkspaceParallelV1 === true;
       const parallel = byId('cfgStewardMaxParallelThreads'); if (parallel) parallel.value = String(Number(c.stewardMaxParallelThreads || 5));
       const globalTurns = byId('cfgStewardGlobalMaxTurnsPerHour'); if (globalTurns) globalTurns.value = String(Number(c.stewardGlobalMaxTurnsPerHour || 120));
-      const globalCost = byId('cfgStewardGlobalMaxCostPerDay'); if (globalCost) globalCost.value = String(Number(c.stewardGlobalMaxCostPerDay ?? 0));
       // 116-5b:默认开(缺字段 = 开),所以判的是 !== false 而不是 === true。
       const brief = byId('cfgStewardThreadBrief'); if (brief) brief.checked = c.stewardThreadBriefV1 !== false;
       const retention = byId('cfgStewardRetention');
@@ -1796,8 +1791,8 @@ export function createStewardSettingsDomain({
   }
 
   // change 即存（与基础页同风格）。seeding 期间一律不回写。
-  // 走查 W1-4：数字框清空（或被浏览器判成非数字）时 node.value === ''，Number('') 是 0 —— 修前清空一个框就写 0：
-  // 每日费用上限（stewardMaxCostPerDay / stewardGlobalMaxCostPerDay）为 0 等于关闭费用闸，别的键被服务端钳到最小值而框里仍是空的。
+  // 走查 W1-4：数字框清空（或被浏览器判成非数字）时 node.value === ''，Number('') 是 0 —— 修前清空一个框就写 0，
+  // 被服务端钳到最小值而框里仍是空的。
   // 与设置目录（settings-catalog.js：输入无效 → 不写盘，按落盘值回显）同一口径，统一收在这一道门里：
   // number 输入留空 → 不调处理器、整块按落盘值回填。
   function onChange(id, handler) {
@@ -1872,7 +1867,6 @@ export function createStewardSettingsDomain({
     onChange('cfgStewardPollMs', event => saveConfig({ stewardPollMs: Math.max(5, num(event.target, 5)) * 1000 }));
     onChange('cfgStewardVisitIdle', event => saveConfig({ stewardVisitIdleMinutes: num(event.target, 60) }));
     onChange('cfgStewardMaxTurnsPerHour', event => saveConfig({ stewardMaxTurnsPerHour: num(event.target, 12) }));
-    onChange('cfgStewardMaxCostPerDay', event => saveConfig({ stewardMaxCostPerDay: num(event.target, 0) }));
     // 128f-⑫（审计 F）：存成功之后页内广播一帧 —— 左栏头上那个「同时最多 N 条」读的是仲裁面，不是这份配置。
     onChange('cfgStewardWorkspaceParallel', async event => {
       const input = event.target;
@@ -1884,7 +1878,6 @@ export function createStewardSettingsDomain({
       return saved;
     });
     onChange('cfgStewardGlobalMaxTurnsPerHour', event => saveConfig({ stewardGlobalMaxTurnsPerHour: num(event.target, 120) }));
-    onChange('cfgStewardGlobalMaxCostPerDay', event => saveConfig({ stewardGlobalMaxCostPerDay: num(event.target, 0) }));
     onChange('cfgStewardRetention', event => saveConfig({ stewardConversationRetention: String(event.target.value || '24h') }));   // 136:缺省回 24h
     // 136:预算两格 —— 送原样数字、服务端 normalizeConfig 钳完再回填(与 cfgStewardThreadIndexRecent 同一模具,
     // 客户端不抄第二份钳位)。tokens 键在 06i 是 forbidden(密钥正则),管家改不了,只能在这里改。

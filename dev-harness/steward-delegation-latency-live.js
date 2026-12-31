@@ -5,7 +5,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // steward-delegation-latency-live.js — 107 波 E1:**真管家模型**下的代批端到端延迟(LIVE,真 API)
 //
 //   node --require ./dev-harness/lib/fixture-home-guard.js dev-harness/steward-delegation-latency-live.js \
-//        [--repeats=3] [--poll-ms=5000] [--factory-repeats=2] [--out=<json>] [--budget-cny=6]
+//        [--repeats=3] [--poll-ms=5000] [--factory-repeats=2] [--out=<json>] [--budget-tokens=3000000]
 //
 // ── 为什么要这一件 ──────────────────────────────────────────────────────────────────────
 // 45 号文 §9.6.5 (d) 的真模型代批延迟只有**一个样本**:37.0 s(其中两次管家模型调用 31.5 s),
@@ -32,7 +32,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   「管家全关」。其余照旧:自己的临时数据家＋临时用户家、不抄真机任何数据、端口走 getFreePort
 //   (用户自己的 8765 一次不碰)、收尾删掉带密钥的配置并复扫。
 //
-// 花费:每次代批 = 2–3 次真管家调用(§9.6.7 实测约 ¥0.054/回合),3+2 次约 ¥0.5;`--budget-cny` 是硬闸。
+// 花费:每次代批 = 2–3 次真管家调用(§9.6.7 实测约 ¥0.054/回合),3+2 次约 ¥0.5;`--budget-tokens` 是硬闸(4.0 起账本只记 token)。
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
@@ -50,7 +50,7 @@ const POLL_MS = Number(arg('poll-ms', 5000)) || 5000;
 const FACTORY_REPEATS = Math.max(0, Number(arg('factory-repeats', 2)) || 0);
 const MODEL = String(arg('model', 'deepseek-v4-flash'));
 const PROVIDER_ID = String(arg('provider', 'deepseek'));
-const BUDGET_CNY = Number(arg('budget-cny', 6)) || 6;
+const BUDGET_TOKENS = Number(arg('budget-tokens', 3000000)) || 3000000;
 const OUT = arg('out', '');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -141,9 +141,7 @@ async function startInstance(tag, pollMs) {
     stewardProviderId: PROVIDER_ID, stewardModel: MODEL,   // ← 真管家模型
     providers: [
       { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + PROVIDER_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] },
-      // `pricing` 必须一起抄过来:不抄的话 `computeProviderCost` 返回 null,账本行的 `cost` 是 0,
-      // 「花了多少」这一栏就成了假绿。首轮就是这么栽的(实得 3 行账本、cost 全 0)。
-      { id: PROVIDER_ID, label: realProvider.label || PROVIDER_ID, type: realProvider.type || 'openai-compat', baseUrl: realProvider.baseUrl, apiKey: API_KEY, model: MODEL, models: [{ id: MODEL, label: MODEL }], ...(realProvider.pricing ? { pricing: realProvider.pricing } : {}) },
+      { id: PROVIDER_ID, label: realProvider.label || PROVIDER_ID, type: realProvider.type || 'openai-compat', baseUrl: realProvider.baseUrl, apiKey: API_KEY, model: MODEL, models: [{ id: MODEL, label: MODEL }] },
     ],
   }, null, 2), 'utf8');
   const env = {
@@ -191,7 +189,7 @@ async function waitSettled(inst, sid, id, ms) {
 function ledger(inst) {
   const out = [];
   let files = [];
-  // 账本文件叫 `2026-09.jsonl`(**不是** .ndjson);首轮筛错扩展名 → 读到 0 行、花费报成 0。
+  // 账本文件叫 `2026-09.jsonl`(**不是** .ndjson);首轮筛错扩展名 → 读到 0 行、用量报成 0。
   try { files = fs.readdirSync(path.join(inst.HOME, 'usage')).filter(f => /\.(jsonl|ndjson)$/.test(f)); } catch { files = []; }
   for (const f of files) {
     let text = ''; try { text = fs.readFileSync(path.join(inst.HOME, 'usage', f), 'utf8'); } catch { text = ''; }
@@ -205,7 +203,6 @@ function realSpend(inst) {
     rows: rows.length,
     inTok: rows.reduce((a, r) => a + (Number(r.inTok) || 0), 0),
     outTok: rows.reduce((a, r) => a + (Number(r.outTok) || 0), 0),
-    cny: Number(rows.reduce((a, r) => a + (Number(r.cost) || 0), 0).toFixed(4)),
   };
 }
 function auditRows(inst, kind) {
@@ -275,7 +272,7 @@ async function runInstance(tag, pollMs, n, readings) {
       console.log('  [' + tag + '] #' + i + ' ' + (sample.latencyMs == null ? '(' + sample.klass + ')' : (sample.latencyMs / 1000).toFixed(1) + ' s')
         + ' status=' + sample.status + ' decidedBy=' + sample.decidedBy);
       const s = realSpend(inst);
-      if (s.cny > BUDGET_CNY * 0.9) { rec.notes.push('预算闸:本实例已花 ¥' + s.cny); break; }
+      if (s.inTok + s.outTok > BUDGET_TOKENS * 0.9) { rec.notes.push('预算闸:本实例已用 ' + (s.inTok + s.outTok) + ' token'); break; }
     }
     const ran = await runNow;
     rec.runNowOutcome = (ran.json && ran.json.outcome) || '';
@@ -345,7 +342,7 @@ function scanForKey(dir) {
       pctOfPermissionTimeout: Number((Math.max(...v) / 120000 * 100).toFixed(1)),
     }])),
     delegatedCount: all.filter(s => s.status === 'allowed' && s.decidedBy === 'steward').length,
-    spendCny: Number(readings.instances.reduce((a, i) => a + ((i.spend && i.spend.cny) || 0), 0).toFixed(4)),
+    spendTokens: readings.instances.reduce((a, i) => a + ((i.spend && i.spend.inTok + i.spend.outTok) || 0), 0),
   };
   if (OUT) { fs.mkdirSync(path.dirname(OUT), { recursive: true }); fs.writeFileSync(OUT, JSON.stringify(readings, null, 2), 'utf8'); }
   console.log('\n汇总: ' + JSON.stringify(readings.summary));

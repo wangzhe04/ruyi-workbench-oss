@@ -694,7 +694,7 @@ function missionRunDigest(r, includeLive = true, includeGraph = false) {
     poolPending: ((src.taskPool) || []).filter(p => p && p.status === 'proposed').length,
     live: !!live, paused: !!(live && live.paused), resumeTier: src.resumeTier || '',
     health: agentRunHealth(src, !!live),
-    totalTokens: Number(src.totalTokens) || 0, costUsd: Number(src.costUsd) || 0,
+    totalTokens: Number(src.totalTokens) || 0,
   };
   if (includeGraph) Object.assign(digest, missionRunGraph(src, live));
   return digest;
@@ -815,20 +815,8 @@ function missionContainerFailure(result) {
     String((result && result.message) || ''), missionContainerHttpStatus(result && result.error));
 }
 
-function emptyMissionCostBucket() {
-  return { turns: 0, inTok: 0, outTok: 0, cachedInTok: 0, costsByCurrency: {} };
-}
-function addMissionCostBucket(bucket, usage) {
-  if (!usage || typeof usage !== 'object') return bucket;
-  bucket.turns += Number(usage.turns) || 0;
-  bucket.inTok += Number(usage.inTok) || 0;
-  bucket.outTok += Number(usage.outTok) || 0;
-  bucket.cachedInTok += Number(usage.cachedInTok) || 0;
-  for (const [currency, amount] of Object.entries(usage.costsByCurrency || {})) {
-    if (!Number.isFinite(Number(amount))) continue;
-    bucket.costsByCurrency[currency] = Math.round(((bucket.costsByCurrency[currency] || 0) + Number(amount)) * 1e6) / 1e6;
-  }
-  return bucket;
+function addMissionUsage(total, usage) {
+  for (const key of Object.keys(total)) total[key] += Number(usage && usage[key]) || 0;
 }
 
 // 测试用确定性计数(不靠墙钟):workspaceComputed = 真正跑了一次「工作区归属判定」的次数(同 cwd 一次装配内只算一次)。
@@ -868,7 +856,7 @@ async function buildMissionAggregateRows(options = {}) {
 
   const ensure = (missionId, container) => {
     let group = byMissionId.get(missionId);
-    if (!group) byMissionId.set(missionId, group = { missionId, container: null, threads: [], cost: emptyMissionCostBucket() });
+    if (!group) byMissionId.set(missionId, group = { missionId, container: null, threads: [], usage: emptyMissionUsage() });
     if (container && !group.container) group.container = container;
     return group;
   };
@@ -944,7 +932,7 @@ async function buildMissionAggregateRows(options = {}) {
         typeof StewardHooks.arbiterWait === 'function' ? StewardHooks.arbiterWait(meta.id) : null,
       ),
     });
-    addMissionCostBucket(group.cost, slice && slice.usage);
+    addMissionUsage(group.usage, slice && slice.usage);
   }
 
   const rows = [];
@@ -999,8 +987,7 @@ async function buildMissionAggregateRows(options = {}) {
         ledger: group.anyLedger === true,
         tracked: Boolean(container) || group.anyMission === true,
       },
-      budget: container ? container.budget : {},
-      cost: group.cost,
+      usage: group.usage,
       createdAt: container ? container.createdAt : ((group.threads[group.threads.length - 1] && group.threads[group.threads.length - 1].updatedAt) || ''),
       updatedAt: container ? container.updatedAt : ((group.threads[0] && group.threads[0].updatedAt) || ''),
     };
@@ -1054,7 +1041,7 @@ function overlayMissionAggregateFields(card, row) {
       // 124 还债①：退化支（没有聚合行）也得如实说 —— 没有容器就没有容器验收项，
       // 账本与「是不是一件活」仍然只读卡片上那两条既有事实，不另编。
       acceptance: { done: 0, total: 0, ledger: String(card.status || '') !== 'none', tracked: String(card.kind || '') === 'mission' },
-      budget: {}, cost: emptyMissionCostBucket(), derived: true,
+      usage: emptyMissionUsage(), derived: true,
       // 117h 第 0 步:没有聚合行 = 没有容器,事项标题就是这条线程自己的标题,目标与验收项如实为空。
       missionTitle: String(card.displayTitle || card.title || ''), goal: '', acceptanceItems: [],
       missionWorkspace: null,   // W7:没有聚合行就没有事项级工作区;这条线程自己的目录仍在 card.cwd
@@ -1070,8 +1057,7 @@ function overlayMissionAggregateFields(card, row) {
     // 124 还债①：ledger / tracked 跟着 done/total 一起上行 —— 看板按组取【领头那一行】的
     // acceptance（groupRows 里 `acceptance: row.acceptance`），而这两个是组级事实，同组每一行都一样。
     acceptance: { done: row.acceptance.done, total: row.acceptance.total, ledger: row.acceptance.ledger === true, tracked: row.acceptance.tracked === true },
-    budget: row.budget,
-    cost: row.cost,
+    usage: row.usage,
     derived: row.derived,
     // ── 117h 第 0 步(27 号文 §5 117h 行 / 117d 拍板①):看板要按【事项】分组显示,而事项容器的
     // 标题 / 目标 / 验收项此前只有 steward_missions 工具面拿得到 —— 117d 抽屉只能按确定性顺序
@@ -1133,7 +1119,7 @@ async function handleMissionsApiRoutes(req, res, pathname) {
     if (!tokenOk(req)) return send(res, json({ ok: false, error: 'missing or invalid workbench token' }, 403));
     const index = await getPretenderProjectionIndex();
     // 116g:只加字段 —— 行仍然是【线程行】(每个 mission 会话一张卡),既有字段与顺序逐字节不变,
-    // 追加的是这条线程所属【事项】的聚合事实(aggregateState/threadCount/acceptance/cost/budget/derived)。
+    // 追加的是这条线程所属【事项】的聚合事实(aggregateState/threadCount/acceptance/usage/derived)。
     const aggregate = await buildMissionAggregateRows();
     const overlayAt = nowIso();   // 与聚合装配同理:整张列表共用一个叠加时刻,不再逐行取一次
     const missions = index.sessions.filter(row => row.card && String(row.sessionId || '') !== STEWARD_SESSION_ID)   // 走查 U3:管家自己的会话不是任务,不进左栏

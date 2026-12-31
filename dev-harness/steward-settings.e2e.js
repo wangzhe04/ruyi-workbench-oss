@@ -713,8 +713,8 @@ try {
   await cdp.evaluate(`(document.getElementById('cfgStewardDecisionsRefreshBtn').click(), true)`);
   const log = await waitForEval(cdp, `(() => { const s = ${PANEL}; return s.decisionRows.length >= 2 ? s : null; })()`);
   ok(Boolean(log), 'G1 行动流水表格出现（夹具两条）');
-  ok(log && log.decisionHead.length === 7 && log.decisionHead[0] === zh['settings.steward.decisions.col.at'],
-    `G2 表头七列（时间／做了什么／目标线程／线程权限／依据／费用／撤销；实测 ${log && log.decisionHead.length}）`);
+  ok(log && log.decisionHead.length === 6 && log.decisionHead[0] === zh['settings.steward.decisions.col.at'],
+    `G2 表头六列（时间／做了什么／目标线程／线程权限／依据／撤销；实测 ${log && log.decisionHead.length}）`);
   ok(log && log.decisionCells.includes(zh['settings.steward.tool.threadContinue']),
     'G3 「做了什么」列是人话（前端自己的 i18n 映射）');
   ok(log && log.decisionCells.includes(zh['stewardShell.permission.acceptEdits.label']),

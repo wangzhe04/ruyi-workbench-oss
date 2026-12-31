@@ -4190,7 +4190,6 @@ function parseClaudeEvent(evt) {
       subtype: evt.subtype,
       result: typeof evt.result === 'string' ? evt.result : undefined,
       usage: evt.usage,
-      costUsd: evt.total_cost_usd ?? evt.cost_usd,
       durationMs: evt.duration_ms,
       numTurns: evt.num_turns,
     }];

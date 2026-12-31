@@ -37,7 +37,6 @@ const WAIT_LABELS = Object.freeze({ needs_you: '等你', lock: '等文件夹', b
 
 const LOCK = { sessionId: 'sess_holder', title: '周报-W36', cwdKey: 'abc123def456' };
 const BUDGET_TURNS = { axis: 'turns_per_hour', spent: 120, limit: 120 };
-const BUDGET_COST = { axis: 'cost_per_day', spent: 21.5, limit: 20 };
 const SLOT = { ahead: 2 };
 
 /* ═══════════ ① 四个原因各自单独成立 ═══════════ */
@@ -93,7 +92,7 @@ for (const [label, thread, ctx] of [
   const all = [
     waitReasonFor({ pending: 1 }, {}),
     waitReasonFor({ pending: 0 }, { lock: LOCK }),
-    waitReasonFor({ pending: 0 }, { budget: BUDGET_COST }),
+    waitReasonFor({ pending: 0 }, { budget: BUDGET_TURNS }),
     waitReasonFor({ pending: 0 }, { slot: SLOT }),
   ];
   ok(all.every(w => w && Object.keys(WAIT_LABELS).includes(w.reason)), '④ reason 必是四个原因之一');
@@ -117,9 +116,9 @@ for (const [label, thread, ctx] of [
 {
   const needs = waitReasonFor({ pending: 3 }, {});
   ok(needs.pending === 3 && needs.label === '等你(3 条待决)', '④b needs_you 带 pending:3,label 逐字不变');
-  const cost = waitReasonFor({ pending: 0 }, { budget: BUDGET_COST });
-  ok(cost.axis === BUDGET_COST.axis && cost.spent === BUDGET_COST.spent && cost.limit === BUDGET_COST.limit && cost.label.startsWith('等预算：'),
-    '④b budget(费用轴)带 axis/spent/limit,label 仍以「等预算：」开头');
+  const turns = waitReasonFor({ pending: 0 }, { budget: BUDGET_TURNS });
+  ok(turns.axis === BUDGET_TURNS.axis && turns.spent === BUDGET_TURNS.spent && turns.limit === BUDGET_TURNS.limit && turns.label.startsWith('等预算：'),
+    '④b budget 带 axis/spent/limit,label 仍以「等预算：」开头');
   const odd = waitReasonFor({ pending: 0 }, { budget: { axis: 'turns_per_hour', spent: 'x', limit: undefined } });
   ok(odd.spent === null && odd.limit === null && odd.axis === 'turns_per_hour', '④b spent/limit 不是有限数时给 null(不给 NaN),label 里仍是 ?');
 }
@@ -147,9 +146,7 @@ for (const [label, thread, ctx] of [
   ok(waitReasonFor({}, { slot: { ahead: -5 } }).ahead === 0, '⑤ ahead 为负 -> 0');
 
   const turns = waitReasonFor({}, { budget: BUDGET_TURNS }).label;
-  const cost = waitReasonFor({}, { budget: BUDGET_COST }).label;
   ok(turns.includes('回合') && !turns.includes('花'), '⑤ 小时回合触顶说的是回合数');
-  ok(cost.includes('花') && cost.includes('21.5'), '⑤ 当日费用触顶说的是钱数');
   ok(waitReasonFor({}, { budget: {} }).reason === 'budget', '⑤ budget 缺字段仍能给出一个 budget 原因(不抛)');
 }
 

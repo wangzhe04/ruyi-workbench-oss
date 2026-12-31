@@ -778,10 +778,9 @@ function appendAsrFixUsage(llmRes, r, inChars, note) {
   const hasUsage = (realIn + realOut) > 0;
   const inTok = hasUsage ? realIn : Math.max(1, Math.ceil(inChars / 2));
   const outTok = hasUsage ? realOut : Math.max(1, Math.ceil(String((r.ok && r.content) || '').length / 2));
-  const { cost, currency } = computeProviderCost(llmRes.provider, inTok, outTok, 0, llmRes.model);
   appendUsageLedger({
     sessionId: '', engine: 'openai', provider: llmRes.provider.id, model: llmRes.model,
-    inTok, outTok, cachedInTok: 0, cost, currency, costTrusted: cost != null, estimated: !hasUsage, kind: 'aux', note,
+    inTok, outTok, cachedInTok: 0, estimated: !hasUsage, kind: 'aux', note,
   });
 }
 const AUDIO_FIX_MAX_TEXT = 4000;

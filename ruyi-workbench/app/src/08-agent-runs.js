@@ -295,10 +295,9 @@ function agentNodeFailure(node, run) {
     : (node.engine || 'openai') === 'openai' && ['transient', 'rate_limit'].includes(kind) && !/^(?:node_)?timeout/.test(errorClass) ? '这家服务商这会儿连不上、出错或限流,已经自动重试过。换一个 provider 重试,或由你来做,并告诉用户。' : '';
   return { kind, errorClass, ...(hint ? { hint } : {}), attempt: Number(node.attempts) || 0, remaining: eligible ? Math.max(0, AGENT_NODE_RETRY_LIMIT - used) : 0 };
 }
-// 第29波(§29c):run 级 token/成本累计 —— 两引擎子代理收尾时经 subagent_usage 事件上抛(与用量台账同源
-// 同值),nodeEvent 累进到 run 上随快照持久。前端 wbRunMetrics/runCostLabel 早已防御性读这些字段(注释
+// 第29波(§29c):run 级 token 累计 —— 两引擎子代理收尾时经 subagent_usage 事件上抛(与用量台账同源
+// 同值),nodeEvent 累进到 run 上随快照持久。前端 wbRunMetrics/runTokenLabel 早已防御性读这些字段(注释
 // "后端并行落地中"),写入即点亮,零前端改动。重试的 attempt 各自累计(重试真实花了 token,不去重)。
-// 成本只聚合 USD(混币种相加无意义;非 USD 行只计 token 不计成本)。
 function accumulateRunUsage(run, u) {
   try {
     if (!run || !u) return;
@@ -306,8 +305,6 @@ function accumulateRunUsage(run, u) {
     run.usageTotals.inTok = (Number(run.usageTotals.inTok) || 0) + Math.max(0, Number(u.inTok) || 0);
     run.usageTotals.outTok = (Number(run.usageTotals.outTok) || 0) + Math.max(0, Number(u.outTok) || 0);
     run.totalTokens = run.usageTotals.inTok + run.usageTotals.outTok;
-    const c = Number(u.cost);
-    if (Number.isFinite(c) && c > 0 && String(u.currency || 'USD').toUpperCase() === 'USD') run.costUsd = Math.round(((Number(run.costUsd) || 0) + c) * 1e6) / 1e6;
   } catch { /* 统计辅助,不阻断执行 */ }
 }
 
@@ -1741,20 +1738,19 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const blocker = ctrl?.signal.aborted ? undefined : openToolBlock();
   const ok = subOk && !!finalText && !blocker;
   // v1.4-OSS 用量看板(补): ONE ledger row for this sub-turn (both the success and !ok returns below flow through
-  // here; a caught exception also lands here via the catch above). Cost from the provider's optional pricing.
+  // here; a caught exception also lands here via the catch above).
   // 没报用量的那几发已在 callModel 里逐发估过(subUsage.estimated,镜像主回合 settleCallUsage);整行标 estimated。
   // Fully defensive — accounting must never change the return value or throw.
   // Recorded BEFORE the 'end' onEvent below so a throwing onEvent callback can never skip accounting (onEvent
   // itself is intentionally NOT wrapped — its throw keeps propagating exactly as before).
   try {
     const { in: subIn, out: subOut, cachedIn: cachedInTok, estimated } = subUsage;
-    const { cost, currency } = computeProviderCost(provider, subIn, subOut, cachedInTok, subModel);
     appendUsageLedger({
       sessionId: parentSession && parentSession.id, engine: 'openai', provider: provider.id, model: subModel,
-      inTok: subIn, outTok: subOut, cachedInTok, cost, currency, estimated, turnSeq: parentSession && parentSession.turnSeq,
+      inTok: subIn, outTok: subOut, cachedInTok, estimated, turnSeq: parentSession && parentSession.turnSeq,
       kind: 'subagent', agentKey, subagentId, runId,
     });
-    onEvent({ type: 'subagent_usage', id: subagentId, agentKey, inTok: subIn, outTok: subOut, cost, currency, estimated }); // 29c: 同 Claude 路径(两引擎对称)
+    onEvent({ type: 'subagent_usage', id: subagentId, agentKey, inTok: subIn, outTok: subOut, estimated }); // 29c: 同 Claude 路径(两引擎对称)
   } catch { /* accounting must never break the sub-agent */ }
   onEvent({ type: 'subagent', id: subagentId, state: 'end', ok, resultChars: finalText.length, ...helperSays(ok ? finalText : blocker?.error || subErr || finalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel, engine: 'openai' });
   if (!ok) {
@@ -3238,7 +3234,6 @@ function buildAgentRunEnvelope(run, opts = {}) {
     tokens: { input: Number(run && run.usageTotals && run.usageTotals.inTok) || 0, output: Number(run && run.usageTotals && run.usageTotals.outTok) || 0 },
     durationMs: Math.max(0, endedAt - startedAt),
   };
-  if (Number(run && run.costUsd) > 0) usage.costUsd = Number(run.costUsd);
   const status = String(run && run.status || 'unknown');
   const capabilities = agentRunCapabilities(run);
   delete capabilities.nodes; // Per-node live tools belong to action:list, not the bounded delivery envelope.

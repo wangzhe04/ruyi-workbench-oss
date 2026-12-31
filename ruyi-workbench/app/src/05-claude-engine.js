@@ -114,43 +114,29 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       offline: async config => offlineModelList(config),
       discover: async config => ({ ok: true, engine: 'claude', agentCliType: 'claude', ...(await discoverModels(config)) }),
     }),
-    // v1.4-OSS 用量看板: append this turn to the monthly cost ledger (fire-and-forget; skips zero-token turns).
-    // Cost precedence: (1) config.claudePricing if the user set it (tokens×price -> a meaningful estimate for
-    // BOTH direct + third-party endpoints); (2) else, for Anthropic-direct only, the CLI's notional USD; (3) else
-    // (third-party, unpriced) tokens with cost null + costTrusted false (its CLI total_cost_usd is Anthropic-
-    // priced and wrong for that vendor, and it is often a flat monthly plan not billed per token).
+    // v1.4-OSS 用量看板: this turn's row of the monthly ledger (fire-and-forget; skips zero-token turns).
     turnUsageRows({ session, config, usage, billInMax, billOutMax }) {
       if (usage && usage.usage) {
-        const rawInTok = Number(usage.usage.input_tokens) || 0, outTok = usage.usage.output_tokens;
         // P2-18(30号文§3 总表): cachedInTok —— 读(cache_read_input_tokens)+ 创建(cache_creation_input_tokens)
         // 两项相加,读法与 runClaudeTurn 的 msg_usage 分支(上下文估算)已在用的读法对齐(CLI 结果帧的这两个字段本就独立,
         // 只读一项会漏记「本回合新写入缓存」的部分)。此前三处 Claude 引擎的 appendUsageLedger 都没传这个字段,用量看板
         // 「缓存输入 tokens」那一栏对 Claude 会话恒为空(06/08/09 走 provider 侧则一直有值)。
-        // 【费用计算不受影响】:Claude 引擎走 claudeCostFields → CLI 自带的 costUsd(或 config.claudePricing 整体
-        // 定价),不经过 computeProviderCost/computeCostFromPricing 那条按 cachedInTok 打折的定价路径 —— 这里
-        // 补写只是让看板口径不再对 Claude 会话空缺,不改变任何一笔已记的费用。
         const cachedInTok = (Number(usage.usage.cache_read_input_tokens) || 0) + (Number(usage.usage.cache_creation_input_tokens) || 0);
         // hunt2-engines#2:账本的口径是 OpenAI 那一套 —— inTok 是【全部】输入、cachedInTok 是它的子集(00 appendUsageLedger
         // 按 min(inTok, cachedInTok) 夹住)。Claude 的 input_tokens 却【不含】缓存那两项(04i normalizeAnthropicUsage 同一事实),
-        // 直接记会让重缓存回合(input 3、缓存 5 万)的缓存被夹成 3,看板每回合少记几万 token。这里先归一成账本口径;
-        // 费用仍按 CLI 原始 input_tokens 交给 claudeCostFields(config.claudePricing 的既有算法不变)。
-        const inTok = rawInTok + cachedInTok;
-        // v1.4-OSS 用量看板(补): cost precedence extracted into claudeCostFields (shared with the Claude sub-agent path).
-        const { provider: claudeProvider, cost, currency, costTrusted } = claudeCostFields(config, rawInTok, outTok, usage.costUsd);
+        // 直接记会让重缓存回合(input 3、缓存 5 万)的缓存被夹成 3,看板每回合少记几万 token。这里先归一成账本口径。
         return [{
-          sessionId: session.id, engine: 'claude', provider: claudeProvider, model: config.model || '',
-          inTok, outTok, cachedInTok, cost, currency, costTrusted, estimated: false, turnSeq: session.turnSeq,
+          sessionId: session.id, engine: 'claude', provider: claudeLedgerSource(config), model: config.model || '',
+          inTok: (Number(usage.usage.input_tokens) || 0) + cachedInTok, outTok: usage.usage.output_tokens, cachedInTok, estimated: false, turnSeq: session.turnSeq,
         }];
       } else if (billInMax > 0 || billOutMax > 0) {
         // v1.4-OSS 用量看板(补): NO result frame (Stop / idle-kill) — the turn still burned real tokens. Record a
-        // conservative ESTIMATED row from the per-message billing max (与子代理兜底对称). There is no CLI cost frame
-        // here, so pass NaN → claudeCostFields yields cost:null unless config.claudePricing can price the tokens.
+        // conservative ESTIMATED row from the per-message billing max (与子代理兜底对称).
         // P2-18: 这条估算兜底路径没有 result 帧,拿不到 cache_read/cache_creation 字段,cachedInTok 缺失按 0
-        // (与上面「读+创建两项相加,缺失按 0」同一口径,费用计算同样不受影响 —— 见上面那条注释)。
-        const { provider: claudeProvider, cost, currency, costTrusted } = claudeCostFields(config, billInMax, billOutMax, NaN);
+        // (与上面「读+创建两项相加,缺失按 0」同一口径)。
         return [{
-          sessionId: session.id, engine: 'claude', provider: claudeProvider, model: config.model || '',
-          inTok: billInMax, outTok: billOutMax, cachedInTok: 0, cost, currency, costTrusted, estimated: true, turnSeq: session.turnSeq,
+          sessionId: session.id, engine: 'claude', provider: claudeLedgerSource(config), model: config.model || '',
+          inTok: billInMax, outTok: billOutMax, cachedInTok: 0, estimated: true, turnSeq: session.turnSeq,
         }];
       }
       return [];
@@ -839,9 +825,8 @@ async function runClaudeTurn({
   // in the turn and wildly overcounts once tools are used).
   let maxCtxInput = 0;
   let lastCtxOutput = 0;
-  // v1.4-OSS 用量看板(补): PURE billing tokens (计费约定只算 input_tokens / output_tokens, 不含 cache tokens —
-  // 与 claudeCostFields/computeCostFromPricing 一致). maxCtxInput above INCLUDES cache_read/creation for
-  // context-window sizing and must NOT be reused for cost. These are the abort-fallback billing lower bound.
+  // v1.4-OSS 用量看板(补): PURE billing tokens (只算 input_tokens / output_tokens, 不含 cache tokens).
+  // maxCtxInput above INCLUDES cache_read/creation for context-window sizing and must NOT be reused here. These are the abort-fallback billing lower bound.
   let billInMax = 0;
   let billOutMax = 0;
   const bindNativeClaudeSession = sid => {
@@ -999,7 +984,7 @@ async function runClaudeTurn({
       const summed = (ru.input_tokens || 0) + (ru.cache_read_input_tokens || 0) + (ru.cache_creation_input_tokens || 0) + (ru.output_tokens || 0);
       // Prefer accurate per-call context size; fall back to the cumulative sum only if no per-message usage was seen.
       const contextTokens = maxCtxInput > 0 ? (maxCtxInput + lastCtxOutput) : (summed > 0 ? summed : undefined);
-      usage = { usage: ev.usage, costUsd: ev.costUsd, durationMs: ev.durationMs, numTurns: ev.numTurns, contextTokens };
+      usage = { usage: ev.usage, durationMs: ev.durationMs, numTurns: ev.numTurns, contextTokens };
       if (ev.result && (!assistantText.trim() || (nativeContinuationTextStart >= 0 && assistantText.length <= nativeContinuationTextStart))) {
         assistantText += ev.result;
         onEvent({ type: 'assistant_delta', text: ev.result });
@@ -1199,7 +1184,7 @@ function sanitizeProvider(raw) {
       if (typeof m === 'string') return { id: m.trim(), label: m.trim() };
       if (!m || typeof m !== 'object') return null;
       // 114a: 可选模型能力标签(PROVIDER_MODEL_CAPS 白名单外静默丢弃+去重)。
-      // 与 hiddenModels/pricing 同款「可加不加」:空就不落字段,存量 config.json 逐字节零漂移。
+      // 与 hiddenModels 同款「可加不加」:空就不落字段,存量 config.json 逐字节零漂移。
       const caps = providerModelCaps(m.caps);
       return { id: String(m.id || '').trim(), label: String(m.label || m.id || '').trim(), ...(caps.length ? { caps } : {}) };
     }).filter(m => m && m.id)
@@ -1223,7 +1208,7 @@ function sanitizeProvider(raw) {
   // 模型候选「已移除」名单（provider 级）：线程头模型菜单行尾那枚「×」删一行 = 在这里记下那个 id。
   // GET /api/models 把「saved 清单 ∪ live 发现」合并成候选时一律跳过名单里的项 —— 否则 ↻ 刷新会把
   // 刚删掉的那一行原样还回来，删除就成了只活一次画面的装饰。
-  // 与 pricing 同款「可加不加」：空名单不落字段，存量 config.json 逐字节零漂移。
+  // 「可加不加」：空名单不落字段，存量 config.json 逐字节零漂移。
   const hiddenModels = Array.isArray(raw.hiddenModels)
     ? [...new Set(raw.hiddenModels.map(v => String(v || '').trim().slice(0, 120)).filter(Boolean))].slice(0, modelLimit)
     : [];
@@ -1281,11 +1266,6 @@ function sanitizeProvider(raw) {
   // 直调则 200、字准确率 100%。所以这不是偏好开关,是「能不能用」的开关。
   // 空/非法值【不落字段】(照 audioBaseUrl 的模具):存量 config 零漂移,读回空即缺省协议。
   const asrProtocol = raw.asrProtocol === 'chat-audio' ? 'chat-audio' : '';
-  // v1.4-OSS 用量看板: optional pricing for provider-engine cost calc. {inputPerM, outputPerM, currency} —
-  // per-MILLION-token prices (non-negative) + a short currency code. Kept only when at least one price parses
-  // AND a currency is present; otherwise dropped (the ledger then records tokens with cost null). ADDITIVE +
-  // optional: a provider without pricing round-trips byte-identical (no spurious config rewrite).
-  const pricing = normalizePricing(raw.pricing);
   const visionHistoryBudgetMiB = normalizeVisionHistoryBudgetMiB(raw.visionHistoryBudgetMiB), effortChoices = EffortLevels.cleanChoices(raw.effortChoices);
   return {
     ...(visionHistoryBudgetMiB === undefined ? {} : { visionHistoryBudgetMiB }),
@@ -1327,7 +1307,6 @@ function sanitizeProvider(raw) {
     systemPrompt: str(raw.systemPrompt, 8000),
     temperature,
     contextWindow, // v0.8-S5
-    ...(pricing ? { pricing } : {}), // v1.4-OSS: optional cost pricing (omitted when unset -> no config churn)
     extraHeaders,
     ...(connection ? { connection } : {}),   // 01w: address as it is, parameters, place of the key, marks; config.json holds it beside providers[]
   };
@@ -2551,11 +2530,9 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   const hasUsage = (realIn + realOut) > 0;
   const inTok = hasUsage ? realIn : Math.max(1, Math.ceil(audio.length / 1024));
   const outTok = hasUsage ? realOut : Math.max(1, Math.ceil(text.length / 4));
-  const { cost, currency } = computeProviderCost(provider, inTok, outTok, 0, asrModel);
   appendUsageLedger({
     sessionId: '', engine: 'openai', provider: provider.id, model: asrModel,
-    inTok, outTok, cachedInTok: 0, cost, currency, costTrusted: cost != null,
-    estimated: !hasUsage, kind: 'aux', note: 'asr',
+    inTok, outTok, cachedInTok: 0, estimated: !hasUsage, kind: 'aux', note: 'asr',
   });
   logEvent({ kind: 'asr_transcribe_ok', protocol, provider: provider.id, model: asrModel, bytes: audio.length, textLen: text.length, durationMs });
   return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: !hasUsage,

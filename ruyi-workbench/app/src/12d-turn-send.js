@@ -121,18 +121,14 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
     return tokens;
   };
   const snapshot = () => ({ input: turnUsage.input_tokens, output: turnUsage.output_tokens, cached: turnUsage.cached_input_tokens, calls: usageCalls });
-  // v1.4-OSS 用量看板: this turn's row of the monthly cost ledger (zero-token turns have none).
-  // Cost comes from the provider's optional pricing (null when unpriced); estimated turns are flagged.
+  // v1.4-OSS 用量看板: this turn's row of the monthly ledger (zero-token turns have none); estimated turns are flagged.
   const ledgerRow = () => {
     if (!usageObj || !usageObj.usage) return [];
-    const inTok = usageObj.usage.input_tokens, outTok = usageObj.usage.output_tokens;
-    const cachedInTok = usageObj.usage.cached_input_tokens || 0;
-    const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
     return [{
       sessionId: session.id, engine: 'openai', provider: provider.id, model,
-      inTok, outTok, cachedInTok, cost, currency, estimated: usageObj.estimated === true, turnSeq: session.turnSeq,
-      // 116f: 管家回合不是用户的聊天回合 —— 按 aux 记账并打 note:'steward'。日费用熔断
-      // (stewardMaxCostPerDay)按这条口径累计;记在这唯一一处,运行器不再补第二条,避免双记。
+      inTok: usageObj.usage.input_tokens, outTok: usageObj.usage.output_tokens, cachedInTok: usageObj.usage.cached_input_tokens || 0,
+      estimated: usageObj.estimated === true, turnSeq: session.turnSeq,
+      // 116f: 管家回合不是用户的聊天回合 —— 按 aux 记账并打 note:'steward',管家自己的用量按这条口径累计;记在这唯一一处,运行器不再补第二条,避免双记。
       ...(session.kind === 'steward' ? { kind: 'aux', note: 'steward' } : {}),
     }];
   };

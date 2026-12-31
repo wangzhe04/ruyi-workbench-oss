@@ -9,7 +9,7 @@
 // 两臂同 provider/模型/题目/槽位 schema；逐 rep 全新 temp HOME + 独立 server，互不清缓存/台账。
 //
 // 对账口径：
-//   调用数/费用 = temp HOME 的 usage/*.jsonl（kind=subagent，服务端 computeProviderCost 已计）
+//   调用数/token = temp HOME 的 usage/*.jsonl（kind=subagent）
 //   失败重试    = 节点 attempts/status（批量臂 maxRetries 1，漏项时整体重试一次）
 //   质量        = 槽位覆盖（3/3 + 每槽最小字段字符）、decide 逐 option 总分与 winner
 // 报告只落计量数字、槽位字符数、winner/scores，不落方案正文、不落 API key。
@@ -192,7 +192,7 @@ async function runArm(arm, rep, provider, workspace) {
     cwd: WB, windowsHide: true, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: home, RUYI_HOME: home },
   });
   wb.stdout.on('data', () => {}); wb.stderr.on('data', () => {});
-  const rec = { arm, rep, ok: false, wallMs: 0, nodes: [], calls: 0, inTok: 0, outTok: 0, cachedInTok: 0, cost: 0, currency: '', errors: [] };
+  const rec = { arm, rep, ok: false, wallMs: 0, nodes: [], calls: 0, inTok: 0, outTok: 0, cachedInTok: 0, errors: [] };
   try {
     let healthy = false;
     for (let i = 0; i < 80 && !healthy; i++) { await sleep(250); healthy = await health(port); }
@@ -230,8 +230,6 @@ async function runArm(arm, rep, provider, workspace) {
       rec.inTok += Number(row.inTok) || 0;
       rec.outTok += Number(row.outTok) || 0;
       rec.cachedInTok += Number(row.cachedInTok) || 0;
-      if (Number.isFinite(Number(row.cost))) rec.cost += Number(row.cost);
-      if (row.currency) rec.currency = row.currency;
     }
     rec.modelCallEvents = readJsonlDir(path.join(home, 'logs'), '.ndjson').filter(e => e.kind === 'model_call_completed').length;
   } catch (error) {
@@ -250,8 +248,8 @@ function aggregate(runs) {
     okRuns: runs.filter(r => r.ok).length,
     calls: sum('calls'), modelCallEvents: sum('modelCallEvents'),
     inTok: sum('inTok'), outTok: sum('outTok'), cachedInTok: sum('cachedInTok'),
-    cost: sum('cost'), wallMs: sum('wallMs'),
-    avgCalls: sum('calls') / n, avgCost: sum('cost') / n, avgWallMs: sum('wallMs') / n,
+    wallMs: sum('wallMs'),
+    avgCalls: sum('calls') / n, avgWallMs: sum('wallMs') / n,
     slotsCovered: runs.map(r => r.slotsCovered), slotMinChars: runs.map(r => r.slotMinChars),
     winners: runs.map(r => r.decideWinner || ''), retries: runs.map(r => Math.max(0, ...r.nodes.map(x => x.attempts)) - 1),
   };
@@ -282,7 +280,7 @@ const delta = (x, y) => (x && Number.isFinite(x) && Number.isFinite(y)) ? (y - x
       const rec = await runArm(arm, rep, provider, workspace);
       runs.push(rec);
       if (rec.ok) fs.appendFileSync(PROGRESS, JSON.stringify({ __gate: '106-batch', key: runKey, ...rec }) + '\n');
-      console.log(`  ${arm}#${rep}: ok=${rec.ok} wall=${(rec.wallMs / 1000).toFixed(1)}s calls=${rec.calls} cost=${rec.cost.toFixed(4)} slots=${rec.slotsCovered}/3 winner=${rec.decideWinner || '-'} ${rec.errors.length ? 'errors=' + rec.errors.join('|') : ''}`);
+      console.log(`  ${arm}#${rep}: ok=${rec.ok} wall=${(rec.wallMs / 1000).toFixed(1)}s calls=${rec.calls} tokens=${rec.inTok + rec.outTok} slots=${rec.slotsCovered}/3 winner=${rec.decideWinner || '-'} ${rec.errors.length ? 'errors=' + rec.errors.join('|') : ''}`);
     }
   }
   const baseline = aggregate(runs.filter(r => r.arm === 'baseline'));
@@ -290,7 +288,6 @@ const delta = (x, y) => (x && Number.isFinite(x) && Number.isFinite(y)) ? (y - x
   const comparison = {
     comparable: baseline.okRuns > 0 && candidate.okRuns > 0,
     callsDelta: delta(baseline.avgCalls, candidate.avgCalls),
-    costDelta: delta(baseline.avgCost, candidate.avgCost),
     wallDelta: delta(baseline.avgWallMs, candidate.avgWallMs),
     inputDelta: delta(baseline.inTok / baseline.reps, candidate.inTok / candidate.reps),
     outputDelta: delta(baseline.outTok / baseline.reps, candidate.outTok / candidate.reps),
@@ -307,12 +304,12 @@ const delta = (x, y) => (x && Number.isFinite(x) && Number.isFinite(y)) ? (y - x
     notes: [
       '逐项臂三方案并行 spawn（subagentMaxConcurrent=4），批量臂单 spawn；wall 对比含此并发差异。',
       '批量臂 maxRetries=1：漏项/异常候选时整体重试一次；逐项修补可行性已由 batch-output-discipline.e2e.js 离线实证（schema 失败保留部分结果+schemaErrors）。',
-      'cost 为服务端 usage 台账 computeProviderCost 合计，币种见 currency；calls 为 subagent 台账行数，modelCallEvents 为 model_call_completed 事件数（含节点内多轮迭代）。',
+      'token 取自服务端 usage 台账；calls 为 subagent 台账行数，modelCallEvents 为 model_call_completed 事件数（含节点内多轮迭代）。',
     ],
   };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(report, null, 2));
-  console.log(`\n对比: calls ${baseline.avgCalls.toFixed(1)} → ${candidate.avgCalls.toFixed(1)} (${comparison.callsDelta == null ? '-' : (comparison.callsDelta * 100).toFixed(1) + '%'}), cost ${baseline.avgCost.toFixed(4)} → ${candidate.avgCost.toFixed(4)} (${comparison.costDelta == null ? '-' : (comparison.costDelta * 100).toFixed(1) + '%'}), wall ${(comparison.wallDelta == null ? '-' : (comparison.wallDelta * 100).toFixed(1) + '%')}, winner 一致 ${comparison.winnerAgreement}`);
+  console.log(`\n对比: calls ${baseline.avgCalls.toFixed(1)} → ${candidate.avgCalls.toFixed(1)} (${comparison.callsDelta == null ? '-' : (comparison.callsDelta * 100).toFixed(1) + '%'}), wall ${(comparison.wallDelta == null ? '-' : (comparison.wallDelta * 100).toFixed(1) + '%')}, winner 一致 ${comparison.winnerAgreement}`);
   console.log('报告:', OUT);
   try { fs.rmSync(PROGRESS, { force: true }); } catch { /* ignore */ }
   fs.rmSync(workspace, { recursive: true, force: true });

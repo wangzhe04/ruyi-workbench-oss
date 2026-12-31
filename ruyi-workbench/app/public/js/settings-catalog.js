@@ -250,7 +250,6 @@ export const SETTINGS_CATALOG = Object.freeze([
 // level：'basic' = 以后短设置页上常驻的那几项（不必进专家区就该看得到的）；缺省 'all'。现在还不显示。
 // 选项的值 = 文案键的最后一段。键整个写出来：unit/locale-keys-used 按字面找每条文案的用处。
 const choose = (...keys) => keys.map(key => [key.slice(key.lastIndexOf('.') + 1), key]);
-const CURRENCIES = choose('settings.currency.CNY', 'settings.currency.USD', 'settings.currency.EUR', 'settings.currency.GBP', 'settings.currency.JPY');
 const sub = (group, name, field) => ({ key: `${group}.${name}`, path: [group, name], group, ...field });
 
 export const SETTINGS_FORMS = Object.freeze([
@@ -272,10 +271,6 @@ export const SETTINGS_FORMS = Object.freeze([
   { id: 'bridge', tab: 'security', rows: [
     { key: 'permissionBridge', id: 'cfgPermBridge', type: 'check', label: 'settings.permissionBridge' },
   ] },
-  { id: 'budget', tab: 'limits', rows: [{ grid: [
-    sub('usageBudget', 'monthly', { id: 'cfgUsageBudgetMonthly', type: 'number', level: 'basic', label: 'settings.monthlyBudget.amount', ph: 'settings.monthlyBudget.amountPlaceholder', attrs: { min: 0, step: 1 } }),
-    sub('usageBudget', 'currency', { id: 'cfgUsageBudgetCurrency', type: 'select', label: 'settings.currency', fallback: 'CNY', options: CURRENCIES }),
-  ] }] },
   // 兼容模型的起始轮数和进展续增规则。
   { id: 'turns', tab: 'limits', rows: [{ cls: 'settings-expert-only', grid: [
     { key: 'openaiMaxToolIterations', id: 'cfgOpenaiMaxToolIterations', type: 'int', min: 1, max: 200, fallback: 100, label: 'settings.advanced.maxToolIterations', help: 'settings.advanced.maxToolIterations.hint', attrs: { step: 1, placeholder: '100' } },
@@ -311,11 +306,6 @@ export const SETTINGS_FORMS = Object.freeze([
       { key: 'modelsApiKey', id: 'cfgModelsApiKey', group: 'claudeEndpoint', type: 'password', label: 'settings.endpointApiKey', ph: 'settings.endpointApiKeyPlaceholder', attrs: { autocomplete: 'off' } },
       { key: 'claudeAuthMode', id: 'cfgClaudeAuthMode', group: 'claudeEndpoint', type: 'select', label: 'settings.authMode', fallback: 'auto',
         options: [['auto', 'settings.authMode.auto'], ['bearer', 'settings.authMode.bearer'], ['x-api-key', 'settings.authMode.apiKey']] },
-    ] },
-    { only: 'claude', grid: [
-      sub('claudePricing', 'inputPerM', { id: 'cfgClaudePriceIn', type: 'number', label: 'settings.pricing.input', ph: 'settings.pricing.unavailablePlaceholder', attrs: { min: 0, step: 0.01 } }),
-      sub('claudePricing', 'outputPerM', { id: 'cfgClaudePriceOut', type: 'number', label: 'settings.pricing.output', ph: 'settings.pricing.unavailablePlaceholder', attrs: { min: 0, step: 0.01 } }),
-      sub('claudePricing', 'currency', { id: 'cfgClaudePriceCurrency', type: 'select', label: 'settings.currency', fallback: 'CNY', options: CURRENCIES }),
     ] },
   ] },
   { id: 'cliModels', tab: 'claude', rows: [

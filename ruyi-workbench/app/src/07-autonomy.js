@@ -3408,7 +3408,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     // several msg_usage events REPEATING the same usage, so summing虚计 2-3x; we take Math.max instead (帧内
     // 重复被 max 天然去重). Across API calls this max is a deliberate CONSERVATIVE lower bound (取最大一次调用) —
     // mirrors the main turn's maxCtxInput semantics.
-    let resultUsage = null, resultCostUsd = NaN;
+    let resultUsage = null;
     const toolInputs = new Map(); // tool_use id → 调用,等结果到了交给 HyperLink 记账(见下)
     let msgBillInMax = 0, msgBillOutMax = 0;
     // No --include-partial-messages here (a DAG node's aggregated result is all runAgentWorkflow consumes),
@@ -3441,7 +3441,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
         else if (ev.kind === 'result') {
           gotResult = true; resultOk = ev.ok !== false; if (ev.result) resultText = ev.result;
           if (ev.usage && typeof ev.usage === 'object') resultUsage = ev.usage;
-          const c = Number(ev.costUsd); if (Number.isFinite(c)) resultCostUsd = c;
           // Drain a steer that raced the result frame before signalling EOF. Any already-written envelope
           // remains ahead of EOF and Claude processes it as the final turn; with no steer this closes normally.
           drainSteers();
@@ -3455,7 +3454,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     const stdoutFeeder = createNdjsonLineFeeder(consumeLine);
     child.stdout.on('data', chunk => { stdoutFeeder.push(chunk); });
     let settled = false;
-    const finish = exitCode => { if (settled) return; settled = true; rights.close(); clearInterval(watchdog); clearInterval(steerTimer); closeStdin(); stdoutFeeder.flush(); currentChild = null; resolve({ exitCode, stderrText, assistantText, toolCallCount, resultOk, resultText, gotResult, resultUsage, resultCostUsd, msgBillInMax, msgBillOutMax }); };
+    const finish = exitCode => { if (settled) return; settled = true; rights.close(); clearInterval(watchdog); clearInterval(steerTimer); closeStdin(); stdoutFeeder.flush(); currentChild = null; resolve({ exitCode, stderrText, assistantText, toolCallCount, resultOk, resultText, gotResult, resultUsage, msgBillInMax, msgBillOutMax }); };
     child.on('error', () => finish(-1));
     child.on('close', code => finish(code == null ? -1 : code));
       });
@@ -3468,20 +3467,17 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   };
   const MAX_ATTEMPTS = 3;
   let lastFinalText = '', lastErr = '', lastToolCalls = 0;
-  // v1.4-OSS 用量看板(补): accumulate token/cost across ALL attempts (a failed attempt still burned real tokens).
+  // v1.4-OSS 用量看板(补): accumulate tokens across ALL attempts (a failed attempt still burned real tokens).
   // Written ONCE at every exit path via the finally below. Accounting is fully defensive — it can never change
   // the sub-agent's return value or throw (appendUsageLedger is itself fire-and-forget and skips zero-token rows).
-  // ledgerCostUsd starts NaN, not 0: "no CLI cost frame ever seen" must reach claudeCostFields as non-finite
-  // so it yields cost:null (unknown), never a false trusted-$0 row (mirrors the main turn's Number(undefined)).
   // ledgerEstimated flips true whenever an attempt fell back to the msg_usage max (保守下限, not the exact
   // cumulative result usage) so the row is honestly badged 估算.
   // P2-18(30号文§3 总表): ledgerCachedIn —— 同一批次三处「Claude 引擎从不写 cachedInTok」缺口之一,累加口径
   // 与 05-claude-engine.js 的主回合读法对齐(cache_read_input_tokens + cache_creation_input_tokens);只在
   // 「信任 result 帧」分支累加(与 ledgerIn/ledgerOut 同一 FIELD-LEVEL source select,msg_usage 兜底帧没有
-  // cache 字段)。费用计算不受影响(claudeCostFields 走 CLI costUsd,不经 cachedInTok 定价路径)。
-  // hunt2-engines#2:ledgerIn 记账本口径(输入 + 缓存读 + 缓存创建,与 05 主回合 turnUsageRows 同一归一),
-  // ledgerRawIn 留 CLI 原始 input_tokens 只给 claudeCostFields 定价(费用算法不变)。
-  let ledgerIn = 0, ledgerRawIn = 0, ledgerOut = 0, ledgerCachedIn = 0, ledgerCostUsd = NaN, ledgerEstimated = false;
+  // cache 字段)。
+  // hunt2-engines#2:ledgerIn 记账本口径(输入 + 缓存读 + 缓存创建,与 05 主回合 turnUsageRows 同一归一)。
+  let ledgerIn = 0, ledgerOut = 0, ledgerCachedIn = 0, ledgerEstimated = false;
   try {
     // 架构还债批 2·A:重试骨架走 04h 的 withTransientRetry(与 08 的 OpenAI 子回合同一份)。本处口径原样:总共至多
     // MAX_ATTEMPTS 次(= MAX_ATTEMPTS-1 次重试);每次尝试前查 killed;失败先记账与 last*,再由 classifyClaudeSubagentFailure
@@ -3503,11 +3499,10 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
           const ru = res.resultUsage;
           const ruIn = ru ? (Number(ru.input_tokens) || 0) : 0, ruOut = ru ? (Number(ru.output_tokens) || 0) : 0;
           const ruCachedIn = ru ? (Number(ru.cache_read_input_tokens) || 0) + (Number(ru.cache_creation_input_tokens) || 0) : 0;
-          if (ruIn > 0 || ruOut > 0) { ledgerIn += ruIn + ruCachedIn; ledgerRawIn += ruIn; ledgerOut += ruOut; ledgerCachedIn += ruCachedIn; }
+          if (ruIn > 0 || ruOut > 0) { ledgerIn += ruIn + ruCachedIn; ledgerOut += ruOut; ledgerCachedIn += ruCachedIn; }
           else if ((Number(res.msgBillInMax) || 0) > 0 || (Number(res.msgBillOutMax) || 0) > 0) {
-            ledgerIn += Number(res.msgBillInMax) || 0; ledgerRawIn += Number(res.msgBillInMax) || 0; ledgerOut += Number(res.msgBillOutMax) || 0; ledgerEstimated = true;
+            ledgerIn += Number(res.msgBillInMax) || 0; ledgerOut += Number(res.msgBillOutMax) || 0; ledgerEstimated = true;
           }
-          if (Number.isFinite(res.resultCostUsd)) ledgerCostUsd = (Number.isFinite(ledgerCostUsd) ? ledgerCostUsd : 0) + res.resultCostUsd;
         } catch { /* never let accounting break the attempt */ }
         return res;
       },
@@ -3546,24 +3541,23 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: false, resultChars: lastFinalText.length, ...helperSays(lastErr || lastFinalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
     return { ok: false, error: lastErr || '子代理未产出结论', result: lastFinalText, iters: 1, toolCalls: lastToolCalls };
   } finally {
-    // v1.4-OSS 用量看板(补): ONE ledger row for the whole node (accumulated across attempts). Billing fields via
-    // claudeCostFields (与主回合同源). No parentSession → nothing to anchor a row to; skip. Zero-token rows are
+    // v1.4-OSS 用量看板(补): ONE ledger row for the whole node (accumulated across attempts).
+    // No parentSession → nothing to anchor a row to; skip. Zero-token rows are
     // dropped inside appendUsageLedger, so the 'CLI 未找到' early-return above (never reaches here anyway) needs
     // no special case, and a purely-aborted node with no usage records nothing.
     try {
       if (parentSession) {
-        const { provider: claudeProvider, cost, currency, costTrusted } = claudeCostFields(config, ledgerRawIn, ledgerOut, ledgerCostUsd);
         appendUsageLedger({
-          sessionId: parentSession.id, engine: 'claude', provider: claudeProvider,
+          sessionId: parentSession.id, engine: 'claude', provider: claudeLedgerSource(config),
           // A workflow node can pass model:'inherit' straight through (subModel === 'inherit'); the model that
           // actually ran is then config.model — record that, never the literal 'inherit'.
           model: (subModel && subModel !== 'inherit') ? subModel : (config.model || ''), inTok: ledgerIn, outTok: ledgerOut,
-          cachedInTok: ledgerCachedIn, cost, currency, costTrusted, estimated: ledgerEstimated, turnSeq: parentSession.turnSeq,
+          cachedInTok: ledgerCachedIn, estimated: ledgerEstimated, turnSeq: parentSession.turnSeq,
           kind: 'subagent', agentKey, subagentId,
         });
-        // 29c: 用量随事件上抛 —— DAG 节点的 nodeEvent 借此把 token/成本累进 run.usageTotals(前端画布迷你条
+        // 29c: 用量随事件上抛 —— DAG 节点的 nodeEvent 借此把 token 累进 run.usageTotals(前端画布迷你条
         // 与运行卡 chip 早已防御性读这些字段,"后端并行落地中"说的就是这里)。与 ledger 同源同值。
-        onEvent({ type: 'subagent_usage', id: subagentId, agentKey, inTok: ledgerIn, outTok: ledgerOut, cost, currency, estimated: ledgerEstimated });
+        onEvent({ type: 'subagent_usage', id: subagentId, agentKey, inTok: ledgerIn, outTok: ledgerOut, estimated: ledgerEstimated });
       }
     } catch { /* accounting must never break the sub-agent */ }
   }

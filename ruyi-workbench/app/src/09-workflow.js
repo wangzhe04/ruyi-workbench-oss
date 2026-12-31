@@ -158,7 +158,7 @@ function planFailedNodeRetry(run, args, config, session) {
   const next = { engine: nextEngine, provider: providerId, model: selected || defaultModel(endpoint) };
   if (nextEngine === 'openai' && !next.model) return retryNodeProblem('model_required', '该服务商没有默认模型，请指定模型。');
   const amendment = taskAmend?.trim() || '';
-  // Pricing is optional. Unknown cost cannot be treated as free. A new endpoint
+  // A new model is paid for by the user. A new endpoint
   // also receives the node's context, which requires an explicit user choice.
   // Main turns in the automatic modes may start the same agents anew without asking, so their retry does not ask either.
   const alone = !!args.origin && PERMISSION_MODES_REQUIRING_CONFIRM.includes(mode);

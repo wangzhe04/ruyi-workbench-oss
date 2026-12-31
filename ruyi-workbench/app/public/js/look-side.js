@@ -1,7 +1,7 @@
 'use strict';
 
 import { t, tCount, getLocale } from './i18n.js';
-import { fileBasename, fmtMoney } from './util.js';
+import { fileBasename } from './util.js';
 import { resultBook, sideFiles } from './look-results.js';
 
 // Count actual calls, including failures. Segments and toolCalls describe the same calls.
@@ -18,9 +18,6 @@ export function sideSteps(message) {
   });
 }
 
-// Claude Code says it in dollars, a service in the currency of its prices. Nothing is said where no price is known.
-export const spentOn = usage => (Number(usage?.costUsd) > 0 ? fmtMoney(usage.costUsd, 'USD') : Number(usage?.cost) > 0 ? fmtMoney(usage.cost, usage.currency) : '');
-
 function course(session, turn, snapshot) {
   const live = turn?.live;
   const tail = !turn && !snapshot && session?.messages?.findLast(msg => msg?.role === 'assistant' || msg?.role === 'user');
@@ -33,8 +30,7 @@ function course(session, turn, snapshot) {
   const helpers = live?.helpers?.size ? Array.from(live.helpers.values(), card => card.facts)
     : Array.isArray(message?.segments) ? message.segments.filter(step => step?.type === 'subagent') : [];
   const durationMs = running ? (turn?.startedAt ? Date.now() - turn.startedAt : null) : last?.spent?.durationMs ?? last?.usage?.durationMs;
-  return { steps: sideSteps(message), helpers, running, durationMs, cost: spentOn(message?.spent) || spentOn(message?.usage),
-    truncated: Boolean(snapshot?.truncated || turn?.shortened) };
+  return { steps: sideSteps(message), helpers, running, durationMs, truncated: Boolean(snapshot?.truncated || turn?.shortened) };
 }
 
 function helperSummary(helpers) {
@@ -75,7 +71,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   let wasRunning = false;
   function steps(updateLinks = false) {
     const turn = live();
-    const { steps, helpers: crew, running, durationMs, cost, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.());
+    const { steps, helpers: crew, running, durationMs, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.());
     wasRunning = running;
     const note = helperSummary(crew);
     if (updateLinks || note !== helpers) { helpers = note; links(); }
@@ -83,7 +79,6 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const meta = [];
     if (seconds !== null) meta.push(seconds < 60 ? t('look.side.seconds', { seconds })
       : t('look.side.time', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }));
-    if (cost) meta.push(t('usage.cost.prefix') + cost);
     const key = JSON.stringify([steps, running, truncated, Boolean(meta.length)]), time = meta.join(' · ');
     if (signature === key) {
       if (elapsed.textContent !== time) elapsed.textContent = time;

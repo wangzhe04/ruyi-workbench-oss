@@ -31,7 +31,6 @@ before(async () => {
     return { ok: true, config: { ...state.config, ...structuredClone(body) } };
   };
 });
-const nest = (key, value) => key.split('.').reduceRight((inner, part) => ({ [part]: inner }), value);
 const read = (from, key) => key.split('.').reduce((at, part) => (at === null || at === undefined ? at : at[part]), from);
 function open(config) {
   document.activeElement = document.body;
@@ -51,8 +50,6 @@ const ROWS = [
   ['cfgPermissionTimeout', 'permissionTimeoutMs', '0', 90000, '90000', '60000', 60000, '0', 0],
   ['cfgQuestionTimeout', 'questionTimeoutMs', '0', 900000, '900000', '300000', 300000, '0', 0],
   ['cfgPermBridge', 'permissionBridge', false, true, true, true, true, false, false],
-  ['cfgUsageBudgetMonthly', 'usageBudget.monthly', '', 0, '0', '200', 200, '', null, 'usageBudget'],
-  ['cfgUsageBudgetCurrency', 'usageBudget.currency', 'CNY', 'USD', 'USD', 'EUR', undefined, 'CNY', undefined],
   ['cfgOpenaiMaxToolIterations', 'openaiMaxToolIterations', '100', 7, '7', '999', 200, '', 100],
   ['cfgMaxTurns', 'maxTurns', '', '12', '12', '30', '30', '', ''],
   ['cfgSubagentMaxConcurrent', 'subagentMaxConcurrent', '16', 3, '3', '99', 64, '', 16],
@@ -70,9 +67,6 @@ const ROWS = [
   ['cfgModelsApiBase', 'modelsApiBase', '', 'https://a.example', 'https://a.example', ' https://b.example ', 'https://b.example', '', ''],
   ['cfgModelsApiKey', 'modelsApiKey', '', '••••abcd', '••••abcd', 'sk-new', 'sk-new', '', ''],
   ['cfgClaudeAuthMode', 'claudeAuthMode', 'auto', 'bearer', 'bearer', 'x-api-key', 'x-api-key', 'auto', 'auto'],
-  ['cfgClaudePriceIn', 'claudePricing.inputPerM', '', 0, '0', '3', 3, '', null, 'claudePricing'],
-  ['cfgClaudePriceOut', 'claudePricing.outputPerM', '', 15, '15', '9', 9, '', null, 'claudePricing'],
-  ['cfgClaudePriceCurrency', 'claudePricing.currency', 'CNY', 'JPY', 'JPY', 'GBP', undefined, 'CNY', undefined],
   ['cfgDiscoverModels', 'discoverModelsFromProxy', true, false, false, false, false, true, true],
   ['cfgExtraModels', 'extraModels', '', ['m1', 'm2|M'], 'm1\nm2|M', ' a \n b|B ', ['a', 'b|B'], '', []],
   ['cfgBeta', 'betaInterleavedThinking', false, true, true, true, true, false, false],
@@ -91,8 +85,6 @@ const ROWS = [
   ['cfgToolLoadingMode', 'toolLoadingMode', 'auto', 'full', 'full', 'full', 'full', 'auto', 'auto'],
   ['cfgSummarySingleShotMax', 'summarySingleShotMaxTokensV1', '32768', 65536, '65536', '16384', 16384, '32768', 32768],
 ];
-// Written together with others: a price alone has a currency only once there is a price; the budget's currency only with a sum.
-const ALONE_NOT_WRITTEN = new Set(['cfgUsageBudgetCurrency', 'cfgClaudePriceCurrency']);
 
 test('nothing stored: every field shows the usual value', () => {
   open({});
@@ -120,24 +112,13 @@ test('settings from the time of Kimi Code show those of Claude Code, with the st
 
 test('what is entered is written, and going back to the usual value writes that', async () => {
   open(merged());
-  for (const [id, key, , stored, , entered, written, back, writtenBack, group] of ROWS) {
-    if (ALONE_NOT_WRITTEN.has(id)) continue;
-    if (group) open(nest(key, stored));   // alone in its group, so that emptying it empties the group
-    for (const [value, expected, last] of [[entered, written, false], [back, writtenBack, true]]) {
+  for (const [id, key, , , , entered, written, back, writtenBack] of ROWS) {
+    for (const [value, expected] of [[entered, written], [back, writtenBack]]) {
       const bodies = await enter(id, value);
       assert.equal(bodies.length, 1, `${id}: one write for ${JSON.stringify(value)}`);
-      const whole = key.split('.')[0];
-      // A group whose boxes are all empty is written as null.
-      const got = last && expected === null && bodies[0][whole] === null ? null : read(bodies[0], key);
-      assert.deepEqual(got, expected, `${id}: ${JSON.stringify(value)}`);
+      assert.deepEqual(read(bodies[0], key), expected, `${id}: ${JSON.stringify(value)}`);
     }
   }
-});
-
-test('the currency goes with the sum it belongs to', async () => {
-  open({ usageBudget: { monthly: 5, currency: 'CNY' }, claudePricing: { inputPerM: 1, currency: 'CNY' } });
-  assert.deepEqual(await enter('cfgUsageBudgetCurrency', 'EUR'), [{ usageBudget: { monthly: 5, currency: 'EUR' } }]);
-  assert.deepEqual(await enter('cfgClaudePriceCurrency', 'GBP'), [{ claudePricing: { currency: 'GBP', inputPerM: 1 } }]);
 });
 
 test('a number of turns that is no number is not written and the stored one comes back', async () => {
@@ -174,7 +155,7 @@ test('the level says what stays in sight when the settings are designed anew', (
   const all = [...catalog.formFields(), ...catalog.catalogFields()];
   assert.deepEqual(all.filter(f => !['basic', 'all'].includes(f.level || 'all')), []);
   assert.deepEqual(all.filter(f => f.level === 'basic').map(f => f.key).sort(),
-    ['appendSystemPrompt', 'locale', 'newLook', 'permissionTimeoutMs', 'searchBackend.apiKey', 'searchBackend.baseUrl', 'searchBackend.type', 'theme', 'usageBudget.monthly']);
+    ['appendSystemPrompt', 'locale', 'newLook', 'permissionTimeoutMs', 'searchBackend.apiKey', 'searchBackend.baseUrl', 'searchBackend.type', 'theme']);
 });
 
 // The repository is public and app/ is what a person gets.

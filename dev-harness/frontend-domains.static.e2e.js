@@ -188,7 +188,6 @@ for (const name of [
   'renderUsage',
   'setUsageRange',
   'usageAggHead',
-  'usageBudgetBanner',
   'usageBarSvg',
   'usageTrendSvg',
 ]) {
@@ -196,7 +195,7 @@ for (const name of [
     `D28 usage-dashboard 持有 ${name}()`);
 }
 ok(!/\busageState\b/.test(app)
-  && !/function (loadUsage|renderUsage|setUsageRange|usageAggHead|usageBudgetBanner|usageBarSvg|usageTrendSvg)\(/.test(app),
+  && !/function (loadUsage|renderUsage|setUsageRange|usageAggHead|usageBarSvg|usageTrendSvg)\(/.test(app),
   'D29 用量状态与实现已从 app.js 清空');
 ok(navigation.includes("if (tab === 'usage') openUsageDashboard();")
   && app.includes('refreshLocalizedUsage();'),

@@ -13,7 +13,7 @@ const caption = node => clean([...node.childNodes].map(child => {
   if (child.nodeType === 3) return child.textContent;
   if (child.classList?.contains('privacy-level-copy')) return child.querySelector('strong')?.textContent;
   if (node.classList.contains('agent-role-field') && child.tagName === 'SPAN') return child.textContent;
-  if (child.matches?.('span[data-i18n], .prov-cap-caption, .prov-pricing-cap, strong[data-i18n], h4')) return child.textContent;
+  if (child.matches?.('span[data-i18n], .prov-cap-caption, strong[data-i18n], h4')) return child.textContent;
   return '';
 }).join(' '));
 
@@ -46,7 +46,7 @@ export function findSettings(doc, t, query) {
       const row = node.closest('.setcat-row, .field-block, .field-row, .prov-cap-field');
       const name = caption(node) || field?.getAttribute('aria-label');
       const choices = field?.matches('select') && (field.id === 'cfgStewardDefaultPermission' || field.matches('.prov-style-select, .prov-effort-select')
-        || field.closest('.prov-anthropic-opts, .prov-pricing-cell'));
+        || field.closest('.prov-anthropic-opts'));
       const options = field?.matches('select') ? [...field.options].filter(option => choices || option.dataset.i18n).map(option => option.textContent).join(' ') : '';
       const hint = row?.querySelector('.setcat-hint, .field-help[data-i18n]')?.textContent;
       const target = schedule && node.closest('[hidden]') ? doc.getElementById('cfgStewardGroupSchedule')
