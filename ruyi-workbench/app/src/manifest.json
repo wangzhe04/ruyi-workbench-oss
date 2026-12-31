@@ -144,7 +144,7 @@
     },
     {
       "file": "03ab-second-folder.js",
-      "note": "3.4 (plan 171): the second folder of one thread, given by a person in the folder window of Windows (13ca): what may be opened, may it be changed, what the file tools and Claude Code get, kept beside the threads and not in them; fills SecondFolderHooks (03)"
+      "note": "3.4 (plan 171), a list since 4.0: the additional folders of one thread, given by a person in the folder window of Windows (13ca): what may be opened, may it be changed, what the file tools and Claude Code get, kept beside the threads and not in them; fills SecondFolderHooks (03)"
     },
     {
       "file": "03b-privacy-local-drive.js",
@@ -711,7 +711,7 @@
     },
     {
       "file": "13ca-second-folder.js",
-      "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away"
+      "note": "3.4 (plan 171), a list since 4.0: the route of the page for the additional folders of a thread (03ab): the person picks them in the folder window of Windows, makes one read only, takes it away"
     },
     {
       "file": "13cb-motion-drag.js",

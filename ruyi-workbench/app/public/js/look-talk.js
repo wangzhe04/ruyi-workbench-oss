@@ -15,7 +15,7 @@ import { ROW_WORDS, rowWord } from './rail-rows.js';
 //   the menu     what one does with the whole thread, and what stood in the three rows of today: the steward's eye on it, the way to him, the folder, the crew
 //   the box      add · the words · stop · microphone · send. Nothing in it ever changes its width; what the microphone has to say stands on the upper edge
 //   above it     48 px that are always there, for one line at a time
-//   below it     which model and how long it thinks, what it asks about (js/quiet-choices.js), in which folder, and at the end how much of the context is left
+//   below it     which model and how long it thinks, what it asks about (js/quiet-choices.js), and at the end how much of the context is left; then the folders (js/second-folder.js)
 const doc = globalThis.document;
 const $ = id => doc.getElementById(id);
 const RESULTS = ['artifacts', 'changes'];           // the pages of the right side that belong to 成果; all others belong to 过程
@@ -53,14 +53,15 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   const stop = own(word('talkStopBtn', 'look.box.stop', 'look-stop')), square = icon('stop', 14); stop.replaceChildren(make('span', '', { 'data-i18n': 'look.box.stop' })); stop.removeAttribute('data-i18n'); if (square) stop.prepend(square);
   stop.hidden = true; add(stop, buttons, buttons.querySelector('.composer-voice') || send);
   /* below it */
-  const below = add(make('div', 'look-say'), composer, box.nextSibling), place = own(make('button', 'look-word look-place', { type: 'button', id: 'lookPlaceBtn', 'aria-haspopup': 'true' }, make('span', '')));
-  const folderSign = icon('folder', 14); if (folderSign) place.prepend(folderSign);
+  const below = add(make('div', 'look-say'), composer, box.nextSibling);
   const left = own(make('button', 'look-word look-room', { type: 'button', id: 'lookRoomBtn', 'data-i18n-attr': 'title:ctx.plain.hint', hidden: '' })); let byHand = false; listen(left, 'click', () => { byHand = true; $('contextMeter').click(); });
-  const chips = move($('threadChips'), below); below.append(place); move($('agentTeamBtn'), below); move($('contextMeter'), below); below.append(left); set($('contextMeter'), 'tabindex', '-1'); set($('contextMeter'), 'aria-hidden', 'true');
+  const chips = move($('threadChips'), below); move($('agentTeamBtn'), below); move($('contextMeter'), below); below.append(left); set($('contextMeter'), 'tabindex', '-1'); set($('contextMeter'), 'aria-hidden', 'true');
   const seat = first => { const [one, two] = [first, first === 'model' ? 'permission' : 'model'].map(kind => chips.querySelector(`[data-chip="${kind}"]`)?.parentNode); if (one && two && one.nextSibling !== two) chips.insertBefore(one, two); };   // the model is spoken of first here
   later(() => seat('permission'));
   listen($('contextMeter'), 'focus', () => { (byHand && !left.hidden ? left : below.querySelector('[data-chip="model"]'))?.focus(); byHand = false; });   // its window is opened from here or from the menu of the model; when it shuts, the keyboard is there again
-  listen(place, 'click', () => $('workspacePicker').onclick(place));
+  // Cards and menus open upwards from here: how high they may be depends on how many lines the folders take (--look-folders).
+  const folders = $('secondFolderLine'), root = doc.documentElement, lines = folders && globalThis.ResizeObserver ? new ResizeObserver(() => root.style.setProperty('--look-folders', (folders.offsetHeight && folders.offsetHeight + 8) + 'px')) : null;
+  lines?.observe(folders); later(() => { lines?.disconnect(); root.style.removeProperty('--look-folders'); });
   const says = input.getAttribute('data-i18n-attr');
   later(() => { input.setAttribute('data-i18n-attr', says); applyTranslations(input); });
   let begun = false, running = false, order = () => {}, room = () => null;
@@ -80,8 +81,9 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   const dress = () => { const his = doc.querySelector('.steward-send'), was = his?.querySelector('svg'); if (!was || his.dataset.sign) return; const sign = icon('arrowUp', 16); his.dataset.sign = 'up'; was.replaceWith(sign); later(() => { delete his.dataset.sign; sign.replaceWith(was); }); };
   function paint(talk) {
     dress(); begun = Boolean(talk?.messages?.length); words(); seat('model');
-    const name = $('workspacePicker').querySelector('.wp-name').textContent, says = place.querySelector('span'), used = talk ? room() : null;
-    if (says.textContent !== name) says.textContent = name; place.title = t('look.box.place', { name: $('workspacePicker').title }); place.disabled = running;
+    const used = talk ? room() : null;
+    const work = $('secondFolderLine')?.querySelector('.current');
+    if (work) work.disabled = running;
     left.hidden = used === null; const rest = used === null ? '' : t('look.room.left', { pct: Math.max(0, 100 - used) }); if (left.textContent !== rest) left.textContent = rest;
     left.classList.toggle('is-low', used !== null && used >= 80);
   }

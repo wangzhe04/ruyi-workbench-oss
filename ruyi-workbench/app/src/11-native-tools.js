@@ -600,10 +600,19 @@ function shellWorks(sess, ctx, text, from = Infinity) {
   sess.workFrom = from;   // where its output begins
   const works = at => registerWorkspaceAttribution(sess.sessionId, at, at, 'background');
   sess.leaveFolder ||= works(sess.cwd);
-  sess.second = ctx?.session && SecondFolderHooks.named?.(ctx.session, ctx.config, text + '\n' + sess.cwd) || sess.second;
-  if (sess.second && !sess.leaveSecond) { const now = Date.now(), leave = works(sess.second), ended = worksInSecond(sess.sessionId, sess.second, { from: now, to: now, text, cwd: sess.cwd }); sess.leaveSecond = () => { leave(); if (!sess.cancelled && !sess.timedOut) ended(); }; }
+  sess.places ||= new Set();
+  sess.leaves ||= new Map();
+  for (const at of SecondFolderHooks.namedRoots?.(ctx?.session, ctx?.config, text + '\n' + sess.cwd, sess.cwd) || []) sess.places.add(at);
+  for (const at of sess.places) if (!sess.leaves.has(at)) {
+    const now = Date.now(), leave = works(at), ended = worksInSecond(sess.sessionId, at, { from: now, to: now, text, cwd: sess.cwd });
+    sess.leaves.set(at, () => { leave(); if (!sess.cancelled && !sess.timedOut) ended(); });
+  }
 }
-function shellRests(sess) { sess.leaveFolder?.(); sess.leaveSecond?.(); sess.leaveFolder = sess.leaveSecond = null; }
+function shellRests(sess) {
+  sess.leaveFolder?.(); sess.leaveFolder = null;
+  for (const leave of sess.leaves?.values() || []) leave();
+  sess.leaves?.clear();
+}
 const shellAtPrompt = text => /(?:PS [^\r\n]*>+|^>>) ?$/.test(text.slice(text.lastIndexOf('\n') + 1));
 const shellHasEnded = sess => sess.mode === 'interactive' && shellAtPrompt(sess.buf.slice(-400)) && sess.buf.slice(Math.max(0, sess.workFrom - sess.baseOffset)).includes('\n');
 

@@ -50,10 +50,11 @@ const runner = createRunner('SECOND FOLDER UNDO BROWSER'), { ok } = runner, q = 
       for (const type of ['mousePressed', 'mouseReleased']) await fx.cdp.send('Input.dispatchMouseEvent', { type, x: place.x, y: place.y, button: 'left', clickCount: 1 });
     };
     const button = (host, word) => `[...document.querySelectorAll('${host} button')].find(node => node.textContent.trim().startsWith(${q(word)}))`;
-    const line = word => until(`(() => { const node = document.getElementById('secondFolderLine'); return node.checkVisibility() && node.textContent.includes(${q(word)}) ? node.textContent : null; })()`);
+    const line = word => until(`(() => { const node = document.querySelector('#secondFolderLine .folder-name'); const words = node?.getAttribute('aria-label'); return node?.checkVisibility() && words?.includes(${q(word)}) ? words : null; })()`);
     const shown = name => until(`window.state?.config?.configSchema && document.querySelector('#railList [data-session-id="${threads[name]}"]') ? 1 : null`);
     const open = async name => { await shown(name); if (await ev(`window.state.currentSession?.id !== '${threads[name]}'`)) await ev(`document.querySelector('#railList [data-session-id="${threads[name]}"] .steward-board-thread-title').click()`); return until(`window.state.currentSession?.id === '${threads[name]}' && !window.state.openingThread ? 1 : null`); };
-    const add = async () => { await press('文件夹', `document.getElementById('workspacePicker')`); await press('再加一个文件夹', button('.wp-pop', '再加一个文件夹')); };
+    const add = () => press('＋ 文件夹', `document.querySelector('#secondFolderLine .folder-add')`);
+    const details = () => press('文件夹菜单', `document.querySelector('#secondFolderLine .folder-name')`);
     const say = async words => { await ev(`(() => { const input = document.getElementById('promptInput'); input.value = ${q(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`); await press('发送', `document.getElementById('sendBtn')`); };
     const settled = () => until(`document.querySelector('#sendBtn') && !document.body.classList.contains('running') && !window.state.streaming ? 1 : null`, 600);
     const CARD = `[...document.querySelectorAll('#messages .turn-summary')].at(-1)`, card = word => until(`(() => { const node = ${CARD}; return node && node.textContent.includes(${q(word)}) ? node.textContent : null; })()`, 600);
@@ -74,8 +75,8 @@ const runner = createRunner('SECOND FOLDER UNDO BROWSER'), { ok } = runner, q = 
     ok(text(fx.work, 'a.js') === 'old' && text(more, 'a.js') === 'old' && text(more, 'neu.js') === null, 'U1.4 撤销整轮：两个文件夹都回到原样'); await shot('undone');
 
     /* ── U2 ── */
-    await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const edit = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(edit.includes('留了底的能一键撤销') && !edit.includes('不能一键撤销') && edit.includes('Git 忽略的文件') && edit.includes('dist、build、out、vendor、node_modules'), 'U2.1 写明能撤销什么、什么不列出：' + edit.slice(-260)); await shot('means');
-    await press('改成只看', button('.popover', '改成只看')); await line('素材库，只看'); await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); const read = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(read.includes('不留底，也不能一键撤销'), 'U2.2 只看时写明不记也不能撤：' + read.slice(-160)); await shot('means-read');
+    await details(); const edit = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(edit.includes('留了底的能一键撤销') && !edit.includes('不能一键撤销') && edit.includes('Git 忽略的文件') && edit.includes('dist、build、out、vendor、node_modules'), 'U2.1 写明能撤销什么、什么不列出：' + edit.slice(-260)); await shot('means');
+    await press('改成只看', button('.popover', '改成只看')); await line('素材库」只看'); await details(); const read = await until(`document.querySelector('.popover .wp-pop')?.textContent`); ok(read.includes('不留底，也不能一键撤销'), 'U2.2 只看时写明不记也不能撤：' + read.slice(-160)); await shot('means-read');
     await press('允许修改', button('.popover', '允许修改')); await line('可以改');
 
     /* ── U3 ── */
@@ -104,10 +105,10 @@ const runner = createRunner('SECOND FOLDER UNDO BROWSER'), { ok } = runner, q = 
 
     /* ── U7 ── */
     // A subfolder cannot be added directly. Add it first, then switch the workspace to its parent.
-    await open('Teil'); await until(`document.getElementById('secondFolderLine').hidden`); await add(); await line('素材库，可以改');
+    await open('Teil'); await until(`!document.querySelector('#secondFolderLine .folder-extra')`); await add(); await line('素材库」可以改');
     fs.writeFileSync(pickFile, q({ pick: path.dirname(more) }));
     await press('文件夹', `document.getElementById('workspacePicker')`); await press('浏览', `document.querySelector('.wp-pop .wp-pop-browse')`);
-    ok(await until(`document.getElementById('workspacePicker').title === ${q(path.dirname(more))}`) && Boolean(await line('素材库，可以改')), 'U7.0 切到上一级后，第二个文件夹仍然可以改');
+    ok(await until(`document.getElementById('workspacePicker').title === ${q(path.dirname(more))}`) && Boolean(await line('素材库」可以改')), 'U7.0 切到上一级后，第二个文件夹仍然可以改');
     plan.sieben = [{ call: command(store('./素材库/b.js', 'nested')) }];
     await say('修改代码 sieben'); await settled(); await card('b.js');
     ok(text(more, 'b.js') === 'nested', 'U7.1 用相对路径写入第二个文件夹');

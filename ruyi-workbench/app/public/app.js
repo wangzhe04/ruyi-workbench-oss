@@ -581,7 +581,18 @@ const {
   patchSession: (id, patch) => patchSession(id, patch),
   loadFileTree: () => loadFileTree(),
   popover: (...args) => popover(...args), folderShown: () => { secondFolder.soon(); return memoryFolderLine.refresh(); }, oneMoreFolder: close => secondFolder.choice(close),
-}); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() }), secondFolder = createSecondFolder({ host: $('secondFolderLine'), apiErrText, isClaude: () => { const { engine, agentCliType } = currentEngineMeta(); return engine === 'claude' && !agentCliMeta(agentCliType).retired; } });
+}); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() }), secondFolder = createSecondFolder({ host: $('secondFolderLine'), apiErrText,
+  newSession: () => newSession({ focus: false }), pickWorkspace: anchor => pickWorkspace(anchor),
+  moved: () => { renderCurrentSession(); void refreshSessions(); if (document.querySelector('.tool-tabs button.active')?.dataset.tab === 'files') void loadFileTree(); },
+  report: messages => {
+    if (messages.length === 1) return toast(messages[0], 'err');
+    const list = el('ul', 'folder-feedback');
+    for (const message of messages) list.append(el('li', '', message));
+    const close = el('button', 'mini', t('common.gotIt'));
+    const modal = buildModal(t('secondFolder.group'), list, close);
+    close.onclick = () => modal.close();
+  },
+  isClaude: () => { const { engine, agentCliType } = currentEngineMeta(); return engine === 'claude' && !agentCliMeta(agentCliType).retired; } });
 
 const {
   compactNarrativeProcessRuns,
@@ -778,7 +789,7 @@ async function handleDrop(e) {
       void attach(loaded.filter(Boolean));
     }
   }
-  // Directories → resolve each (usually one; multiple dropped dirs each get their own confirm).
+  if (dirEntries.length > 1) return secondFolder.add(true);
   for (const dir of dirEntries) {
     const children = await readDirEntryChildren(dir);
     await resolveDroppedFolder(dir.name, children);

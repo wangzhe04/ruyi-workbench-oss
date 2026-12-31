@@ -3265,7 +3265,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const roleBrief = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}` : '';
   let roleBriefInTask = false;
   args.push('--append-system-prompt', appendResponseLanguagePolicy(roleBrief ? roleBrief + '\n\n' : '', config, 0, task));
-  for (const dir of [cwd, ...second.dirs]) if (dir) args.push('--add-dir', dir);
+  if (cwd) args.push('--add-dir', cwd);
+  args.push(...addDirArgs(second.dirs, cmdLineBudgetFor(fakeClaude ? process.execPath : claude)));
   // 第28波(§28a):Claude 引擎【不适用】服务端子代理压缩(maybeCompactSubHistory)—— claude CLI 自管上下文窗口与压缩,
   // 服务端一次性 spawn 后只累积 assistantText/resultText 求聚合结果,不持有可压缩的 history 数组。与上文桥接分级不对称同源
   // (两引擎有意不对称)。故此函数【不】引入 subHistory/maybeCompactSubHistory —— 有意为之,非遗漏(e2e 源锁断言之)。
@@ -3334,7 +3335,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
 
   // 45c:over_window 重试时的可变任务(缩载);初值 = 原任务。
   let taskForAttempt = task, overWindowShrunk = false;
-  const theirNotes = await secondNotesFor(parentSession, config, workingDir);   // of the second folder; Claude Code does not read them itself
+  const theirNotes = await secondNotesFor(parentSession, config, workingDir, true);   // of the second folder; Claude Code does not read them itself
   // One CLI spawn attempt -> collected exit/output state. Does NOT decide retry; the loop below does.
   const runOnce = async () => {
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');

@@ -96,7 +96,31 @@ test('[N1] 非 Windows:pickFolder 不起进程,返回带 hint 的优雅降级', 
   assert.ok(r.hint);
 });
 
-test('[W1] Windows:真 powershell.exe 解析整段脚本、Add-Type 编译其中的 C#(不弹窗)', { skip: process.platform !== 'win32' ? '需要 Windows PowerShell 5.1(.NET Framework 的 C# 编译器)' : false }, () => {
+const multi = DesktopShell.MULTI_FOLDER_SCRIPT;
+test('multi-selection uses the IFileOpenDialog vtable, and IShellItemArray in order', () => {
+  assert.doesNotMatch(SCRIPT, /ALLOWMULTISELECT|GetResults/);
+  const cs = csOf(multi);
+  assert.match(cs, /d57c7288-d4ad-4768-be02-9d969532d960/i);
+  assert.match(cs, /b63ea76d-1f85-456f-a19c-48159efa858b/i);
+  assert.match(cs, /FOS_ALLOWMULTISELECT = 0x200/);
+  assert.match(cs, /opts \| FOS_FLAGS \| FOS_ALLOWMULTISELECT/);
+  assert.match(cs, /dlg\.GetResults\(out items\)/);
+  assert.match(cs, /items\.GetItemAt\(i, out item\)/);
+  assert.ok(Buffer.from(multi, 'utf16le').toString('base64').length < 30000);
+  assert.match(multi, /FolderBrowserDialog/);
+});
+test('multi-selection preserves unusual and long names and rejects incomplete results', () => {
+  const paths = [path.resolve("A, B [1] & $ @'资料 😃"), path.resolve('very-long', ...Array(500).fill('abcdefgh'))];
+  for (const batch of [paths, paths.slice(0, 1)]) {
+    const wire = 'MULTI\t' + JSON.stringify(batch);
+    assert.deepEqual(DesktopShell.parsePickedFolders(wire + '\r\n'), { ok: true, paths: batch });
+    assert.equal(DesktopShell.parsePickedFolders(wire.slice(0,-1)).ok, false);
+  }
+  assert.deepEqual(DesktopShell.parsePickedFolders('CANCEL'), { ok: true, cancelled: true });
+  assert.equal(DesktopShell.parsePickedFolders('MULTI\t["relative"]').ok, false);
+});
+
+for (const script of [SCRIPT, multi]) test((script === multi ? 'multiple ' : '') + '[W1] Windows:真 powershell.exe 解析整段脚本、Add-Type 编译其中的 C#(不弹窗)', { skip: process.platform !== 'win32' ? '需要 Windows PowerShell 5.1(.NET Framework 的 C# 编译器)' : false }, () => {
   const probe = [
     "$ErrorActionPreference = 'Stop'",
     '$tokens = $null; $errors = $null',
@@ -108,7 +132,7 @@ test('[W1] Windows:真 powershell.exe 解析整段脚本、Add-Type 编译其中
   ].join('\n');
   const r = cp.spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(probe, 'utf16le').toString('base64')], {
     encoding: 'utf8', windowsHide: true, timeout: 120000,
-    env: { ...process.env, RUYI_TEST_PICKER_SCRIPT: SCRIPT, RUYI_TEST_PICKER_CS: csOf(SCRIPT) },
+    env: { ...process.env, RUYI_TEST_PICKER_SCRIPT: script, RUYI_TEST_PICKER_CS: csOf(script) },
   });
   assert.equal(r.status, 0, `powershell 退出码 ${r.status};stdout=${r.stdout};stderr=${String(r.stderr).slice(0, 800)}`);
   assert.match(String(r.stdout), /PROBE-OK/);

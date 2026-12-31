@@ -1146,7 +1146,7 @@ function newSession(options = {}) {
   return work;
 }
 async function createThread(options, making) {
-  const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
+  const cwd = options.cwd != null ? String(options.cwd) : state.chosenWorkspace === state.config.defaultWorkspace ? state.chosenWorkspace : undefined;
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 标题留空，首轮结束后自动命名。

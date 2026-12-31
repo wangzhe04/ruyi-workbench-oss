@@ -449,14 +449,14 @@
       "pattern": "<data>/sessions/_second-folders-v1.json",
       "owner": "03ab-second-folder.js",
       "anchor": "_second-folders-v1.json",
-      "schema": "object / schema 1 ({threads:{<id>:{path, real, edit, at, earlier:[real]}}})",
+      "schema": "object / schema 1 ({threads:{<id>:{folders:[{path, real, edit, at}], earlier:[real], path, real, edit, at}}})",
       "writePrimitive": "DurableJsonStore -> atomicWriteJson; one chain, the file read anew before each change",
       "corruption": "damaged: kept as .corrupt, nobody has a second folder; unreadable just now: the change is refused",
-      "capacity": "5000 threads, 8 earlier folders each",
+      "capacity": "5000 threads, 200 folders and 200 earlier places each",
       "cache": "write-through process cache",
       "recovery": "none; a deleted thread takes its row along",
       "lifecycle": "shared-lifecycle",
-      "exemptionReason": "beside the threads, so that a copy or an import cannot bring it along; 3.3 leaves the file alone"
+      "exemptionReason": "beside the threads, so that a copy or an import cannot bring it along; 3.5 knows one folder only: it reads the four fields beside the list, which repeat a read only folder if there is any, else the first; what it writes has no list, and then that one is all there is"
     },
     {
       "id": "session-fulltext-state",

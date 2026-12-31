@@ -189,7 +189,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 4.0 preview: views/hyperlink.css adds split view, editable timelines and Bézier controls. views/settings.css and views/steward-conversation.css handle the backup list and actual routing receipts. Restoring these sheets at HEAD reproduces b2bdfb8d…
 // 4.0 preview: views/hyperlink.css enlarges the curve beside the viewport. Restoring the previous sheet reproduces 5904460b… D51 and F3 detect the change.
 // 4.0 思考档位：views/settings.css 加 .effort-*（服务商卡片里的档位下拉和「改档位」）。其余层未动。（前值 287f4add…，替回 HEAD 已复现）
-const LEGACY_STYLES_SHA256 = '66590dfa8d903dfb2eef4cdee7314fb75afff82e2fa7752de06109a67c961358';
+// 4.0 folders: the line of folders under the box (.folder-row) in views/workspace.css. Restoring HEAD reproduces 66590dfa… .
+const LEGACY_STYLES_SHA256 = '96a787a862392e46fcd731314916a0ed3cbfe1fd7988c957e13a58a152c021e2';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

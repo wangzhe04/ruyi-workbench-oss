@@ -407,8 +407,8 @@
 :root[data-look="next"] .look-say .steward-chip-wrap { min-width: 0; position: static; }
 :root[data-look="next"] .look-say .steward-chip-wrap:has([data-chip="model"]) { flex: 0 1 auto; max-width: 224px; }
 :root[data-look="next"] .look-say .steward-chip-wrap:has([data-chip="engine"]) { display: none; }
-:root[data-look="next"] .look-say :is(.steward-chip, .look-place) { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 32px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-xs); line-height: 20px; color: var(--muted); }
-:root[data-look="next"] .look-say :is(.steward-chip, .look-place):is(:hover, [aria-expanded="true"]) { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .look-say .steward-chip { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 32px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-xs); line-height: 20px; color: var(--muted); }
+:root[data-look="next"] .look-say .steward-chip:is(:hover, [aria-expanded="true"]) { background: var(--look-hover); color: var(--ink); }
 :root[data-look="next"] .look-say .steward-chip[aria-expanded="true"] { background: var(--look-on); }
 :root[data-look="next"] .look-say .steward-chip-key { display: none; }
 :root[data-look="next"] .look-say .steward-chip-value { flex: 0 1 auto; min-width: 0; color: inherit; font-weight: 400; }
@@ -417,10 +417,9 @@
 :root[data-look="next"] .look-say .steward-chip::after { content: ""; flex: none; width: 5px; height: 5px; margin: -3px 3px 0; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
 :root[data-look="next"] .look-say .steward-chip[disabled] { opacity: 1; }
 :root[data-look="next"] .look-say .steward-chip[data-level="bypass"] { color: var(--danger-fg); }
-:root[data-look="next"] .look-place > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-look="next"] .look-say > .look-place { flex: 0 1000 auto; max-width: 180px; }   /* the folder gives way first, then the model */
-:root[data-look="next"] .look-place > .ic { flex: none; }
-:root[data-look="next"] .look-place[hidden] { display: none; }
+/* the folders, in a line of their own below that; the sign of the first one stands under the edge of the box */
+:root[data-look="next"] .folder-row { margin: 0 -8px 8px; padding: 0 8px; max-width: calc(var(--look-lane) + 16px); }
+:root[data-look="next"] .folder-work { margin-left: -8px; }
 :root[data-look="next"] .look-say > .look-room { flex: none; height: 32px; min-height: 32px; margin-left: auto; padding: 0 8px; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 :root[data-look="next"] .look-say > .look-room.is-low { color: var(--look-full); font-weight: 700; }
 :root[data-look="next"] .look-say > .look-room[hidden] { display: none; }
@@ -430,7 +429,7 @@
 /* its window is opened from the menu of the model and stands above the first sentence */
 :root[data-look="next"] .look-say > .ctx-meter { position: absolute; left: 0; top: 6px; width: 604px; max-width: 100%; height: 28px; min-height: 0; overflow: hidden; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 /* the two menus: they stand above the box as far as they can, 8 px to the left of the words, so that what is in them stands below what the sentence says */
-:root[data-look="next"] .look-say .steward-chip-menu { position: absolute; z-index: 41; top: auto; bottom: 100%; left: var(--menu-left, 0px); right: auto; display: block; width: 368px; min-width: 0; max-width: calc(100vw - 16px); max-height: calc(100vh - 100px); margin: 0; padding: 12px 8px; overflow-y: auto; font-size: var(--fs-sm); }
+:root[data-look="next"] .look-say .steward-chip-menu { position: absolute; z-index: 41; top: auto; bottom: 100%; left: var(--menu-left, 0px); right: auto; display: block; width: 368px; min-width: 0; max-width: calc(100vw - 16px); max-height: calc(100vh - 100px - var(--look-folders, 0px)); margin: 0; padding: 12px 8px; overflow-y: auto; font-size: var(--fs-sm); }
 :root[data-look="next"] .look-say .steward-chip-menu[hidden] { display: none; }
 :root[data-look="next"] .look-say .steward-chip-menu[data-kind="permission"] { width: 440px; }
 :root[data-look="next"] .look-say .steward-chip-menu[data-kind="permission"]:lang(en) { width: 520px; }
@@ -722,7 +721,7 @@
 :root[data-look="next"] .steward-drawer .look-asked .look-asked-hold { flex-basis: 100%; margin: 0; }
 /* the card: over the talk, 20 px above the box, which keeps its words */
 :root[data-look="next"] .look-above { position: relative; }
-:root[data-look="next"] .look-card { position: absolute; z-index: 30; left: -24px; right: -24px; bottom: 20px; max-height: calc(100vh - var(--look-head) - var(--look-box) - 88px); overflow: auto; padding: 12px 24px 16px; border-radius: var(--r-lg); background: var(--look-lift); box-shadow: var(--look-shadow); outline: none; animation: look-come var(--dur-2) var(--ease); }
+:root[data-look="next"] .look-card { position: absolute; z-index: 30; left: -24px; right: -24px; bottom: 20px; max-height: calc(100vh - var(--look-head) - var(--look-box) - 88px - var(--look-folders, 0px)); overflow: auto; padding: 12px 24px 16px; border-radius: var(--r-lg); background: var(--look-lift); box-shadow: var(--look-shadow); outline: none; animation: look-come var(--dur-2) var(--ease); }
 :root[data-look="next"] .look-card-from { display: flex; align-items: center; gap: 4px; margin: 0 -8px; }
 :root[data-look="next"] .look-card-from > .look-word { padding: 0 8px; }
 :root[data-look="next"] .look-card-go { display: flex; align-items: center; gap: 4px; min-width: 0; margin-right: auto; }
@@ -761,7 +760,7 @@
 :root[data-look="next"] .look-above > :is(.attachment-tray, .composer-hint):empty { display: none; }   /* nothing in it: it takes no place either */
 :root[data-look="next"] #quietCardHost { display: none; }
 /* behind the number: all of them, over the talk */
-:root[data-look="next"] .look-queue { position: absolute; z-index: 32; left: -16px; right: -16px; bottom: 48px; max-height: calc(100vh - var(--look-head) - var(--look-box) - 104px); overflow: auto; padding: 8px 0; border-radius: var(--r-lg); background: var(--look-lift); box-shadow: var(--look-shadow); }
+:root[data-look="next"] .look-queue { position: absolute; z-index: 32; left: -16px; right: -16px; bottom: 48px; max-height: calc(100vh - var(--look-head) - var(--look-box) - 104px - var(--look-folders, 0px)); overflow: auto; padding: 8px 0; border-radius: var(--r-lg); background: var(--look-lift); box-shadow: var(--look-shadow); }
 :root[data-look="next"] .look-queue[hidden] { display: none; }
 :root[data-look="next"] .look-queue > hr { height: 0; margin: 4px 16px; border: 0; border-top: 1px solid var(--line); }
 :root[data-look="next"] .look-queue-row { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 12px; font-size: var(--fs-sm); line-height: 22px; }
@@ -1723,7 +1722,7 @@
   :root[data-look="next"] .app-frame .app-body { --rail-w: 0px; --look-lane: calc(100vw - 32px); --lane-x: 16px; grid-template-columns: minmax(0, 1fr); padding-top: var(--look-head); }
   :root[data-look="next"] .app-views { grid-column: 1; }
   :root[data-look="next"] .steward-drawer:not([data-mount="docked"]) { inset: var(--look-head) 0 0; border-left: 0; }
-  :root[data-look="next"] .look-rail { position: absolute; z-index: 41; top: var(--look-head); bottom: 144px; border-bottom-right-radius: var(--r-lg); left: 0; width: min(340px, 88vw); border: 0; background: var(--look-lift); box-shadow: var(--look-shadow); clip-path: inset(0 -60px 0 0); transform: translateX(-100%); visibility: hidden; transition: transform var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-base); }
+  :root[data-look="next"] .look-rail { position: absolute; z-index: 41; top: var(--look-head); bottom: calc(144px + var(--look-folders, 0px)); border-bottom-right-radius: var(--r-lg); left: 0; width: min(340px, 88vw); border: 0; background: var(--look-lift); box-shadow: var(--look-shadow); clip-path: inset(0 -60px 0 0); transform: translateX(-100%); visibility: hidden; transition: transform var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-base); }
   :root[data-look="next"] .app-frame.rail-open .look-rail { transform: none; visibility: visible; transition: transform var(--dur-base) var(--ease-out), visibility 0s; }
   /* one line for all of it: the word that opens the list, the name, 成果 (过程 is in the menu of the name) */
   :root[data-look="next"][data-shell-mode="classic"] .app-body { padding-top: 0; }
@@ -1739,7 +1738,6 @@
   :root[data-look="next"] .app-shell .tool-pane { width: 100%; border-left: 0; }
   :root[data-look="next"][data-shell-mode="classic"] .app-frame:has(.app-shell.tools-open) .app-topbar { visibility: hidden; }
   :root[data-look="next"] .look-here { display: none; }
-  :root[data-look="next"] .look-place > .ic { display: none; }
   :root[data-look="next"] .look-say > .look-room:not(.is-low) { display: none; }
   :root[data-look="next"] .look-knock-next kbd { display: none; }
   :root[data-look="next"] .look-say .steward-chip-wrap:has([data-chip="model"]) { flex: 0 1 auto; min-width: 84px; max-width: 190px; }

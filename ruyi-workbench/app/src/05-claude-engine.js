@@ -354,7 +354,15 @@ async function runClaudeTurn({
   if (config.autoResumeClaudeSessions && session.claudeSessionId) {
     tailArgs.push(...adapter.resumeArgs(session.claudeSessionId));
   }
-  for (const dir of [workingDir, ...second.dirs]) if (dir) tailArgs.push('--add-dir', dir);
+  const preflightLaunch = fakeClaude
+    ? { command: process.execPath, args: [fakeClaude], opts: {} }
+    : adapter.prepareSpawn(claude, [], { cwd: workingDir });
+  const guardCmd = preflightLaunch.command;
+  const guardPrefixArgs = preflightLaunch.args;
+  // 提示词不走命令行的 CLI 预算为 0 = 不设防。
+  const guardBudget = adapter.cmdLineBudget(guardCmd);
+  if (workingDir) tailArgs.push('--add-dir', workingDir);
+  tailArgs.push(...addDirArgs(second.dirs, guardBudget));
   // v2 跨会话记忆(C1 评审修订): 启用记忆时把记忆目录加入 --add-dir,使非 bypass 权限模式主回合 Read 可达;
   // 仅主回合,子代理 spawn 不加；默认检索命中的项目/全局记忆也算已启用。防御式,失败不阻断。
   // P2-2 最小授权: 不再 push 整个 paths.memory(会暴露其它项目组 + meta.json),按已启用条目的 scope 分组授权——
@@ -374,13 +382,6 @@ async function runClaudeTurn({
   // 阶梯顺序: ① append 先拿预算(块内 fits-or-drop 自然兑现 用户append>技能>记忆>账本>编排>语言政策);
   // ② --agents 角色定义吃 append 之后的剩余(子代理编排是增强,用户提示与技能是核心诉求);
   // ③ 组装后整行复核(引号翻倍等二阶效应的最终闸口)仍超 → 砍 --agents → 围栏安全裁 append → 告警但绝不硬失败。
-  const preflightLaunch = fakeClaude
-    ? { command: process.execPath, args: [fakeClaude], opts: {} }
-    : adapter.prepareSpawn(claude, [], { cwd: workingDir });
-  const guardCmd = preflightLaunch.command;
-  const guardPrefixArgs = preflightLaunch.args;
-  // 提示词不走命令行的 CLI 预算为 0 = 不设防。
-  const guardBudget = adapter.cmdLineBudget(guardCmd);
   const cmdlineGuard = { budget: guardBudget, degraded: [], lineLen: 0 };
   const FLAG_APPEND_ALLOWANCE = '--append-system-prompt'.length + 1 + CMD_LINE_QUOTE_MARGIN;
   const FLAG_AGENTS_ALLOWANCE = '--agents'.length + 1 + CMD_LINE_QUOTE_MARGIN;

@@ -1568,9 +1568,9 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
       reason: 'target_permission', sessionId, permissionMode: currentMode, cwd: stewardSanitizeText(want).slice(0, 200),
     });
   }
-  // A folder that the person closed for this thread (its second one, read only, 03ab) would be open for changes from then on: that is for the person to press.
+  // A folder that the person closed for this thread (an additional one, read only, 03ab) would be open for changes from then on: that is for the person to press.
   if (ctx?.userPressed !== true && SecondFolderHooks.refuses?.(realWant, head, config)) {
-    return stewardFail('propose_required', '这个目录在这条线程的第二个文件夹里,用户不让它改那里的文件;换过去以后它就能改这个目录里的文件。把它作为提议交给用户,说清这一点,不要重试', {
+    return stewardFail('propose_required', '这个目录在这条线程的一个附加文件夹里,用户不让它改那里的文件;换过去以后它就能改这个目录里的文件。把它作为提议交给用户,说清这一点,不要重试', {
       reason: 'second_folder_read_only', sessionId, permissionMode: currentMode, cwd: stewardSanitizeText(want).slice(0, 200),
     });
   }
