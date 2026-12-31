@@ -1322,7 +1322,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       if (sent.aborted) { subOk = false; subErr = '已中止'; break; }
       const call = sent.result;
       if (call.dropped?.some(row => row.replay)) forgetReplayBlocks(subHistory, false, replayRoute);
-      for (const note of providerDroppedNotices(call.dropped)) onEvent({ type: 'subagent_progress', subagentId, note });
+      for (const note of providerDroppedNotices(call.dropped, /^en/i.test(String(config?.locale || '')) ? 'en' : 'zh')) onEvent({ type: 'subagent_progress', subagentId, note });
       // v1.0-S6 (B): the sub-turn runs on a SINGLE endpoint (transient retry above, but no multi-endpoint
       // failover). openAiStreamOnce returns a pre-first-byte transport failure structurally instead of
       // throwing; the loop above already folded transportError into httpError for its own retry decision, and
