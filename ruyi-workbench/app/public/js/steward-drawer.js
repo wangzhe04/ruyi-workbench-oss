@@ -6,6 +6,8 @@ import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, val
 // 失败常常是 409 的结构化信封，直接 String() 会把整个 JSON 打进抽屉那行小字，所以要 apiErrorInfo。
 import { apiErrorInfo } from './net.js';
 import { isNextLook } from './look.js';
+import { createQuietChoices } from './quiet-choices.js';
+import { rowWord } from './rail-rows.js';
 import { namedQuestion } from './direct-question.js';
 import { roundsHeld } from './thread-opening.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
@@ -637,6 +639,22 @@ function escapeStays(event, drawer, page) {
   event.stopPropagation(); more.click(); more.focus(); return true;
 }
 
+// 新样子里与左栏、工作台说同一套词（rail-rows.js 的 rowWord：失败、做完了、等你……）；那边没有话说的几档照旧。
+const nextStateWord = (row, value) => (isNextLook() ? rowWord(row || {}, value, false).word : '');
+// 模型与权限两句和工作台说得一样（quiet-choices.js 的 value）；菜单还是这一栏原来那两张，服务商收在模型菜单里。
+function nextQuiet(t, state, api) {
+  const said = createQuietChoices({ t, state, api });
+  return () => (isNextLook() ? { value: said.value, menu: () => false } : null);
+}
+function syncResultsWord(tab, t) {   // 与工作台右栏同一个词
+  const key = isNextLook() ? 'look.side.result' : 'tool.artifacts';
+  if (tab && tab.dataset.i18n !== key) { tab.dataset.i18n = key; tab.textContent = t(key); }
+}
+function mountChips(chips, host) {
+  chips.mount(host);
+  for (const chip of host.querySelectorAll('[data-chip]')) chip.parentElement.dataset.wrap = chip.dataset.chip;   // 新样子按它排序、收掉引擎那一枚
+}
+
 export function createStewardDrawer({
   api = async () => null,
   state = null,
@@ -698,7 +716,7 @@ export function createStewardDrawer({
   const askWords = createAskWords({ byId, now: () => askOfBox(asksYouNow(), pendingForThread) });
 
   const chips = createQuickSwitchChips({
-    api, t, state,
+    api, t, state, quiet: nextQuiet(t, state, api),
     // chip 改完立即回填：PATCH 的响应已经把新 session 交回来了，这里只需把抽屉其它面刷新一遍。
     onChanged: next => { if (next?.id === sessionId) { threadReadSeq++; session = next; renderAll(); } },
   }), modelLine = createModelLine({ host: () => byId('stewardDrawerModelLine'), t, session: () => session, config: () => state?.config, choose: () => chips.open('model'), connect: () => openServices(), hasModels: () => chatProviders(state?.config).length > 0 });
@@ -740,8 +758,8 @@ export function createStewardDrawer({
   // 对话流卡头查的就是它）——重合的那几档从此保证同词，改名它三面一起变。查不到才回落中性模板：
   // 抽屉的态来自 mission-state.js 的六个值，比共享表多 dispatching／quick_ask 两档，回落是为了
   // 不把它们说丢。两条路都不在本文件里写任何一个五态字面量。
-  function stateLabel(value) {
-    if (!value) return '';
+  function stateLabel(value, row) {
+    if (!value) return ''; const word = nextStateWord(row, value); if (word) return t(word);
     return t(stewardThreadStateKey(value) || `mission.state.${value}`);
   }
 
@@ -1096,7 +1114,7 @@ export function createStewardDrawer({
       if (stateValue) stateNode.dataset.state = stateValue; else delete stateNode.dataset.state;
       const glyph = missionStateIcon(stateValue, 12);
       if (glyph) stateNode.appendChild(glyph);
-      stateNode.appendChild(doc().createTextNode(stateLabel(stateValue)));
+      stateNode.appendChild(doc().createTextNode(stateLabel(stateValue, facts)));
     }
   }
 
@@ -1545,7 +1563,7 @@ export function createStewardDrawer({
       const item = el('li');
       const dot = el('span', 'steward-drawer-dot');
       dot.dataset.state = threadStateOf(row);
-      item.append(dot, doc().createTextNode(` ${String(row.displayTitle || row.title || row.sessionId)} · ${stateLabel(threadStateOf(row))}`));
+      item.append(dot, doc().createTextNode(` ${String(row.displayTitle || row.title || row.sessionId)} · ${stateLabel(threadStateOf(row), row)}`));
       list.appendChild(item);
     }
   }
@@ -1766,7 +1784,7 @@ export function createStewardDrawer({
   }
   function renderAll() {
     const held = cardHeld() ? doc().activeElement : null;
-    renderHealth();
+    renderHealth(); syncResultsWord(byId('stewardPageTabArtifacts'), t);
     renderChips();
     renderHead();
     renderMeta();
@@ -2376,7 +2394,7 @@ export function createStewardDrawer({
 
   function bindStewardDrawer() {
     const chipsHost = byId('stewardDrawerChips');
-    if (chipsHost) chips.mount(chipsHost);
+    if (chipsHost) mountChips(chips, chipsHost);
     gradeFootActions();
 
     // 切语言:抽屉里的状态句、快捷回复、验收行都是画出来的文字,开着时按手上的数据原样重画(不重新取数)。

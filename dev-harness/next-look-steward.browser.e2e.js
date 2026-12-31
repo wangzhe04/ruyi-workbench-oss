@@ -5,6 +5,7 @@ require('./lib/self-isolate-home.js');
 //   E "stop all" when he is in a round of his own, alone or while threads run; he does not begin again by himself; how he is woken
 //   R the thread that is shown on his right: news until somebody looks at it
 //   G the page of a thread lies over the talk: it has a ground, it can be shut, and beside it "stop all" and the way to the list can be pressed
+const path = require('path');
 const { sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
 const { LINES, his, openNextLookPage, zh } = require('./lib/next-look-page');
@@ -73,6 +74,39 @@ const { ok } = t;
     const word = await fx.evaluate(`(() => { const box = document.getElementById('railStopAllBtn').getBoundingClientRect(); return box.top < 48 && box.right <= innerWidth; })()`);
     await fx.evaluate(`document.getElementById('railStopAllBtn').click(), true`); await until('检查', 'stopped');
     ok(word && await fx.waitForEval(`[...document.querySelectorAll('.toast')].some(node => node.textContent.includes(${JSON.stringify(zh['rail.stoppedAll'].replace('{{n}}', '1'))})) && !document.getElementById('railStopAllBtn').getClientRects().length || null`, 100), 'G3 as narrow as a phone it stands in the top line, and what came of it is said on the page, for the list is away');
+    /* the steward's page at full width: the thread beside him, and "@" in his box */
+    await fx.resize(1440, 900); await fx.setLens('steward'); await sleep(500);
+    await press('检查'); await sleep(900);
+    const side = await fx.evaluate(`(() => { const d = document.getElementById('stewardDrawer'), seen = node => node && node.checkVisibility({ visibilityProperty: true });
+      const tab = document.getElementById('stewardPageTabArtifacts'), chips = document.getElementById('stewardDrawerChips');
+      return { head: document.getElementById('stewardDrawerHead')?.innerText || d.innerText.slice(0, 200), tab: tab.textContent, chips: chips.innerText,
+        row: document.querySelector('#railList li[data-session-id="${ids['检查']}"] .rail-word')?.textContent || '', engine: seen(chips.querySelector('[data-chip="engine"]')) }; })()`);
+    ok(side.tab === zh['look.side.result'] && side.row === zh['rail.word.stopped'] && side.head.includes(side.row) && !side.head.includes('已停工'), `S1 the thread beside him says the same words as the list and the workbench (${JSON.stringify(side)})`);
+    ok(!side.engine && !/Chat Completions|引擎/.test(side.chips) && side.chips.includes('Fake'), `S2 model and service in one line, as under the box of the workbench (${JSON.stringify(side.chips)})`);
+    await fx.evaluate(`document.getElementById('stewardDrawerCloseBtn').click(), true`); await sleep(300);
+    for (let i = 1; i <= 12; i++) await fx.request('POST', '/api/sessions', { title: '材料 ' + String(i).padStart(2, '0'), cwd: path.join(fx.work, i === 12 ? '财务' : '翻译') });
+    await fx.request('POST', '/api/sessions', { cwd: fx.work });
+    const box = () => fx.evaluate(`(() => { const picker = document.getElementById('stewardTargetPicker'), input = document.getElementById('stewardComposerInput'), rows = [...picker.querySelectorAll('.steward-target-option')];
+      const on = picker.querySelector('[aria-selected="true"]');
+      return { open: !picker.hidden && picker.checkVisibility(), n: rows.length, low: Math.min(...rows.map(row => row.getBoundingClientRect().height)), cut: rows.filter(row => [...row.children].some(part => part.scrollHeight > row.clientHeight)).length,
+        scrolls: picker.scrollHeight > picker.clientHeight, names: rows.map(row => row.querySelector('.steward-target-name')?.textContent), folders: rows.map(row => row.querySelector('.steward-target-folder')?.textContent || ''),
+        on: on?.textContent || '', heard: Boolean(on?.id) && input.getAttribute('aria-activedescendant') === on.id, value: input.value }; })()`);
+    const type = async text => { await fx.cdp.send('Input.insertText', { text }); await sleep(250); };
+    await fx.evaluate(`document.getElementById('stewardComposerInput').focus(), true`); await type('看看 @');
+    await fx.waitForEval(`document.querySelectorAll('#stewardTargetPicker .steward-target-option').length > 15 || null`, 100);
+    const all = await box();
+    ok(all.open && all.n >= 20 && all.low >= 36 && all.cut === 0 && all.scrolls && all.heard, `M1 every thread has a row of 36 px and the list scrolls (${JSON.stringify({ ...all, names: undefined, folders: undefined })})`);
+    ok(all.names.includes(zh['session.untitled']) && !all.names.includes('New session') && all.folders.includes('财务'), `M2 names as in the other lists, folder beside them (${JSON.stringify(all.names)})`);
+    await fx.key('ArrowDown', { keyCode: 40 }); await fx.key('ArrowDown', { keyCode: 40 }); await fx.key('ArrowUp', { keyCode: 38 });
+    const moved = await box();
+    ok(moved.on !== all.on && moved.heard, 'M3 the arrows move the chosen row and it is announced');
+    await type('财务 材料'); const few = await box();
+    ok(few.n === 1 && few.names[0] === '材料 12', `M4 words in any order, over title and folder (${JSON.stringify(few.names)})`);
+    await fx.enter(); await sleep(300); const taken = await box();
+    ok(!taken.open && taken.value.trim() === '看看' && (await fx.evaluate(`document.getElementById('stewardTarget').textContent`)).includes('材料 12'), `M5 Enter takes the row and nothing is sent (${JSON.stringify(taken.value)})`);
+    await type('@'); await fx.escape(); await sleep(200);
+    ok(!(await box()).open, 'M6 Escape shuts the list');
+    await fx.evaluate(`(() => { const input = document.getElementById('stewardComposerInput'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); })(), true`);
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

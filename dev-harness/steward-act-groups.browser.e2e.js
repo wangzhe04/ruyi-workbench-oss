@@ -44,7 +44,7 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
   ids.work = fx.work;
   const ev = expr => fx.evaluate(expr), sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const api = (method, route, body) => ev(`fetch(${JSON.stringify(route)}, { method: ${JSON.stringify(method)}, headers: { 'content-type': 'application/json', 'x-wcw-token': window.__WCW_TOKEN__ || document.querySelector('meta[name="wcw-token"]')?.content || '' }, ${body ? `body: ${JSON.stringify(JSON.stringify(body))}` : ''} }).then(r => r.json())`);
-  const LAST = `(() => { const rows = [...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].filter(r => r.querySelector('.steward-act-group')); const row = rows.at(-1); return row ? { n: rows.length, groups: [...row.querySelectorAll('.steward-act-group')].map(g => ({ about: g.querySelector('.steward-act-about')?.textContent || '', need: g.querySelector('.steward-act-need')?.textContent || '', acts: [...g.querySelectorAll('.steward-act')].map(b => b.textContent), off: [...g.querySelectorAll('.steward-act')].filter(b => b.disabled).length, receipt: g.querySelector('.steward-receipt')?.textContent || '', problem: g.querySelector('.steward-act-problem')?.textContent || '' })) } : { n: 0, groups: [] }; })()`;
+  const LAST = `(() => { const rows = [...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].filter(r => r.querySelector('.steward-act-group')); const row = rows.at(-1); return row ? { n: rows.length, groups: [...row.querySelectorAll('.steward-act-group')].map(g => ({ about: g.querySelector('.steward-act-about')?.textContent || '', need: g.querySelector('.steward-act-need')?.textContent || '', acts: [...g.querySelectorAll('.steward-act')].map(b => b.textContent), off: [...g.querySelectorAll('.steward-act')].filter(b => b.disabled).length, receipt: g.querySelector('.steward-receipt')?.textContent || '', problem: g.querySelector('.steward-act-problem')?.textContent || '', ask: g.querySelector('.steward-act-ask')?.textContent || '' })) } : { n: 0, groups: [] }; })()`;
   const say = async words => {
     const before = (await ev(LAST)).n;
     await ev(`(() => { const i = document.getElementById('stewardComposerInput'); i.focus(); i.value = ${JSON.stringify(words)}; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
@@ -63,7 +63,7 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     const one = await say('ONE');
     ok(one && one.groups.length === 1 && one.groups[0].about === '' && one.groups[0].acts.length === 1, `G4 只有一枚去看线程的,不加组头(${JSON.stringify(one && one.groups)})`);
     const blocked = await say('BLOCKED');
-    ok(blocked && blocked.groups[0].about === '周报第二版' && /权限改成/.test(blocked.groups[0].acts.join()) && /点/.test(blocked.groups[0].need), `G5 被挡下来的那一枚说清要做什么、为什么要你点(${JSON.stringify(blocked && blocked.groups)})`);
+    ok(blocked && blocked.groups[0].about === '' && /权限改成/.test(blocked.groups[0].acts.join()) && blocked.groups[0].need === '' && /周报第二版.*？$/.test(blocked.groups[0].ask), `G5 被挡下来的那一枚说清要做什么、为什么要你点(${JSON.stringify(blocked && blocked.groups)})`);
 
     // G6 没有线程的按钮
     for (const [key, title] of [['daily', '日报'], ['weekly', '周报']]) sched[key] = (await fx.request('POST', '/api/scheduler/tasks', { title, schedule: { kind: 'daily', at: '09:00' }, payload: { kind: 'prompt', text: title } })).json.task.id;

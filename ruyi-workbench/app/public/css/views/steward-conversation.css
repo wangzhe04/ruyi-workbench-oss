@@ -180,6 +180,7 @@
   overflow-wrap: anywhere;
 }
 .steward-act-about { font-weight: 600; }
+.steward-act-ask { min-width: 0; overflow-wrap: anywhere; }
 /* 一行按钮：主动作只有一个（.is-primary），其余安静。原型 .b 是 32px 高的药丸。 */
 .steward-acts {
   display: flex;
@@ -442,8 +443,8 @@
   z-index: 34;
   display: flex;
   flex-direction: column;
-  min-width: 12rem;
-  max-height: 15rem;
+  width: min(30rem, 100%);
+  max-height: min(22rem, 45vh);
   overflow: auto;
   margin-bottom: var(--sp-2);
   border: 1px solid var(--glass-border-strong);
@@ -459,7 +460,12 @@
 .steward-target-picker[hidden] { display: none; }
 
 .steward-target-option {
-  min-height: 0;
+  /* 一行 36px，列表放不下就卷，行不许被压扁（flex 列里带 overflow 的子项会缩到 0）。 */
+  display: flex;
+  flex: 0 0 36px;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 36px;
   font: inherit;
   font-size: var(--fs-sm);
   text-align: start;
@@ -467,10 +473,14 @@
   background: none;
   border: none;
   border-radius: var(--r-sm);
-  padding: var(--sp-2) var(--sp-3);
+  padding: 0 var(--sp-3);
   cursor: pointer;
 }
-.steward-target-option:hover { background: var(--panel-3); }
+.steward-target-option:hover,
+.steward-target-option[aria-selected="true"] { background: var(--panel-3); }
+.steward-target-name, .steward-target-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steward-target-name { flex: 1 1 auto; min-width: 0; }
+.steward-target-folder { flex: 0 1 auto; max-width: 40%; color: var(--muted); }
 .steward-target-option:focus-visible { outline: none; box-shadow: var(--ring); }
 
 /* 输入框右侧的两枚圆键：「+」（133e 起是真按钮：添加文件／另起一件的小浮层）与发送键。语音输入是 127-⑦ 的独立麦克风键，
@@ -526,7 +536,7 @@
      不然输入框在窄屏上先没。现在 chip 独占一行（steward-shell.css .steward-composer 改
      flex-direction:column），基础规则里的 .steward-target{max-width:100%} 已经够用，45vw 这个
      数字反而会在本来有整行可用时把 chip 无端掐窄——删掉，不留一个跟布局脱节的旧断点。 */
-  .steward-target-picker { min-width: 0; inset-inline: 0; }
+  .steward-target-picker { inset-inline: 0; width: auto; }
 }
 
 /* reduced-motion：「···」占位退化为静态（信息不减，动效全关）。 */
@@ -543,7 +553,6 @@
 
 /* 117 走查（用户 2026-09-06）：线程标题常常是一整句话，按钮与候选项按一行截断。 */
 .steward-act { max-width: 24rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.steward-target-option { max-width: 28rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── 117s-C（用户第九轮走查⑦「输出要支持 markdown、制图」／27 号文 §11.13 D5）───────────────
    管家的话现在经【注入的】共享渲染器上屏（chat-render-primitives.js 的 renderMarkdownInto ＋

@@ -15,7 +15,7 @@ import { createPressGuard } from './prompt-press.js';
 import { cardNews } from './quiet-card.js';
 import { rowNews } from './rail-rows.js';
 import { stewardAskText } from './thread-facts.js';
-import { el } from './util.js';
+import { el, plainMarks } from './util.js';
 
 const SOON = 30000, LAST = 60000, SAID_MS = 2600, FRESH = 5000, ANSWERED = ['question', 'permission'];   // of these two the queue knows more, and it knows them first
 const RANK = Object.freeze({ wait: 0, note: 1, fail: 2, done: 3 });
@@ -58,7 +58,7 @@ export function createKnock({ on, place, answer, open, redraw, focusComposer, un
       const { mark, need, word, activity } = wordOf(row), id = String(row.sessionId), turn = `${mark}:${Math.max(0, Number(row.turnSeq) || 0)}`, was = before.get(id);
       const news = first || was === undefined && !need ? false : was === turn ? Boolean(before.get(id + ' news')) : true; before.set(id, turn); before.set(id + ' news', news);
       return { sessionId: id, origin: String(row.origin || ''), name: String(row.displayTitle || row.title || ''), mark: need || mark === 'wait' ? mark : '', kind: String(row.asksYou?.kind || ''), news, turn: Math.max(0, Number(row.turnSeq) || 0), since: Date.parse(row.updatedAt) || 0, began: Date.parse(row.since) || 0,
-        state: mark, word, says: mark === 'wait' ? stewardAskText(row.asksYou, t) : mark === 'done' ? String(row.lastSay || '') : activity || '' };
+        state: mark, word, says: plainMarks(mark === 'wait' ? stewardAskText(row.asksYou, t) : mark === 'done' ? String(row.lastSay || '') : activity || '') };
     });
     noteOpeners(rows); if (rows.length) first = false; redraw();   // an empty list is one that has not been read yet
   };

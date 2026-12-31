@@ -78,6 +78,19 @@ export function sideFiles(session, groups, journal = []) {
 
 const changed = row => row.op && row.op !== 'create';
 
+// What a thread has made, from one source: the list and the number on its word both read this (the number said 1 while the list held 2).
+export async function readSide(own, id, talk) {
+  const [groups, journal] = await Promise.all([
+    own.artifactGroupsOf(talk).catch(() => own.results(talk)),
+    id ? own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null) : null,
+  ]);
+  return { groups, journal };
+}
+export async function countSide(own, talk) {
+  const { groups, journal } = await readSide(own, talk.id, talk);
+  return sideFiles(talk, groups, journal?.entries || []).length;
+}
+
 function sameComparison(row, fresh) {
   const a = row.entry, b = fresh?.entry;
   return b && fresh.op === row.op && fresh.first === b &&
@@ -202,10 +215,8 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       if (!failed) renewed.set(source, { last, cwd: source.cwd, talk, remote });
     } else remote = cached?.talk === talk && cached?.remote === true;
     const needsJournal = !enlarged || files.some(row => row.key === selected && row.entry && changed(row));
-    const [groups, journal] = await Promise.all([
-      id && !enlarged ? own.artifactGroupsOf(talk).catch(() => own.results(talk)) : [],
-      id && needsJournal ? own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null) : null,
-    ]);
+    const { groups, journal } = !id ? { groups: [], journal: null } : !enlarged ? await readSide(own, id, talk)
+      : { groups: [], journal: needsJournal ? await own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null) : null };
     if (!still()) return;
     checking = false;
     if (id && !Array.isArray(journal?.entries)) failed = true;

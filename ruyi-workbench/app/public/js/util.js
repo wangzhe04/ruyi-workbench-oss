@@ -293,6 +293,22 @@ export function stewardShortTitle(title, max = STEWARD_TITLE_MAX) {
   return [...text].length > limit ? [...text].slice(0, limit).join('') + '…' : text;
 }
 
+// 线程的一句短话当纯文字显示时（管家页的行、敲门条），把 Markdown 的记号拿掉、折成一行。话可能从中间截断过，落单的 ** 也拿掉；
+// 路径通配里的 **（src/**、**/*.js）、乘号与文件名里的下划线原样留着。
+export function plainMarks(text) {
+  return String(text == null ? '' : text)
+    .replace(/^[ \t]*```.*$/gm, ' ')
+    .replace(/^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$/gm, ' ')
+    .replace(/^[ \t]*(?:#{1,6}|>+|[-*+])[ \t]+/gm, '')
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, cells) => cells.split('|').map(cell => cell.trim()).join(' '))
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+    .replace(/(\*\*|__|~~)(?=\S)([^\n]*?\S)\1/g, '$2')
+    .replace(/(?<![/*\w])\*\*(?![/.*])|(?<![/*])\*\*(?![/.*\w])/g, '')
+    .replace(/(?<![\w*/])\*(?![\s*/.])([^*\n]*?[^\s*/])\*(?![\w*/])/g, '$1')
+    .replace(/`([^`\n]*)`/g, '$1')
+    .replace(/\s+/g, ' ').trim();
+}
+
 // toast 停留时长。普通提示 3.2 s;err 类常带一整句服务端原因(几十到上百字),3.2 s 读不完且 #toastTray 点不到(pointer-events:none,
 // 走查 U13:提示条不能挡下面的按钮,所以没有「悬停暂停」),按字数延长:3200 + 80 ms/字,夹在 [6 s, 15 s]。
 export function toastDurationMs(msg, kind = '') {

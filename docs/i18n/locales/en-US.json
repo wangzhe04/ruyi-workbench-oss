@@ -1655,7 +1655,7 @@
   "settings.search.bocha": "Bocha (Chinese Search API)",
   "settings.search.deepseek": "DeepSeek (Search & Fetch API)",
   "stewardShell.chat.handOffRejected": "Not delivered to “{{title}}”. Your words and attachments are kept here; resolve the issue and retry this delivery.",
-  "stewardShell.compose.searchScope": "Recent tasks. Find more on the board.",
+  "stewardShell.compose.noMatch": "Nothing found",
   "settings.search.brave": "Brave Search API",
   "settings.search.builtin": "Built-in free search (ready to use)",
   "settings.search.custom": "Custom (SearXNG JSON compatible)",
@@ -5906,6 +5906,8 @@
   ,"stewardShell.acts.permission.task": "Task: {{title}}"
   ,"stewardShell.acts.confirmTitle": "Apply this change?"
   ,"stewardShell.acts.confirmBody": "Ruyi wants to change the following for you. Nothing happens until you confirm:"
+  ,"stewardShell.acts.ask": "{{action}}: “{{about}}”?"
+  ,"stewardShell.chat.errInThread": "Please do this in that thread."
   ,"stewardShell.acts.need.confirm_required": "This takes effect once you press it."
   ,"stewardShell.acts.need.self_serve_off": "Settings do not let the steward do this by itself, so it needs your press."
   ,"stewardShell.acts.need.target_permission": "This task’s permission level needs you to press it."

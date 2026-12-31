@@ -1745,3 +1745,39 @@ test('agreed: a button that writes something down says what', async () => {
   const labels = async () => page.buttons(await agreedRow({ acts: [agreedAct({ action: 'add', kind: 'hold', sessionId: 'sess_T', quote: '先别动' }), agreedAct({ action: 'add', kind: 'wish', quote: 'always write amounts with tax, please' }, { sessionId: '', about: '' })] }));
   try { words = en; assert.deepEqual(await labels(), ['Note: leave this thread alone', 'Note: always write amounts wi…']); } finally { words = zh; }
 });
+
+test('an action that is offered as a button is said once: a question with the button, not also "not done, confirm it in the settings"', async () => {
+  const HELD = { ok: false, error: 'propose_required' }, args = { sessionId: 'sess_T' };
+  const actions = [{ tool: 'steward_thread_continue', args, label: '重试', result: HELD }];
+  const act = { kind: 'tool', tool: 'steward_thread_continue', args, sessionId: 'sess_T', about: 'Weekly', label: '重试', need: 'confirm_required' };
+  await say('again'); page.streams[0].reply({ actions, acts: [act] }); await tick();
+  let row = page.feed.lastElementChild;
+  assert.equal(row.querySelectorAll('[data-receipt="action"]').length, 0);
+  assert.equal(row.querySelectorAll('.steward-act-need').length + row.querySelectorAll('.steward-act-about').length, 0);
+  assert.equal(row.querySelector('.steward-act-ask').textContent, '重试「Weekly」？');
+  page.streams.length = 0; await say('again'); page.streams[0].reply({ actions, acts: [] }); await tick();
+  row = page.feed.lastElementChild;
+  assert.equal(row.querySelectorAll('[data-receipt="action"]').length, 1, 'no button: the line says where it can be done');
+});
+
+test('coming to the page shows the greeting first; a look at the workbench keeps the place; who sends or is at the end follows', async () => {
+  const startedAt = '2026-12-26T06:00:00.000Z';
+  page.visit = { ...isBack(startedAt), newVisit: false };
+  for (let i = 0; i < 30; i++) page.history.push(stored(`2026-12-26T06:${String(10 + i)}:00.000Z`, { say: 'line ' + i }));
+  await open();
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
+  assert.ok(end() > 100, 'the page is longer than the window');
+  assert.equal(feed.scrollTop, 0, 'the greeting and what waits are in sight');
+  await tick(1);
+  page.history.push(stored('2026-12-26T07:00:00.000Z', { say: 'by itself' }));
+  await page.conversation.appendSince('2026-12-26T06:59:00.000Z'); await tick(1);
+  assert.equal(feed.scrollTop, 0, 'a line that comes by itself does not pull the person away');
+  feed.scrollTop = 60; await tick(1);
+  leave(); page.visit = { ...isBack(startedAt), newVisit: false }; await back();
+  assert.equal(feed.scrollTop, 60, 'back in the same visit, at the same place');
+  await say('go on');
+  assert.equal(feed.scrollTop, end(), 'what the person sends is followed');
+  await tick(1);
+  leave(); await back();
+  assert.equal(feed.scrollTop, end(), 'who was at the end is at the end again');
+});

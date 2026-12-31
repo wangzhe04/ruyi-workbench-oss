@@ -24,6 +24,7 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     for (const [title, kind] of [[HOME, '图'], [DUTY, '两短问'], [SCAN, '删']]) {
       run(title, kind); ok(Boolean(await asked(title)), 'Waiting for ' + title);
     }
+    await fx.resize(1440, 520);   // the report is taller than the page
     await fx.setLens('steward');
     const pics = line(HOME) + ' .look-pic img', short = line(DUTY) + ' .look-choice', files = line(SCAN) + ' > .look-word';
     // The old report stays on screen while the visit loads, including its already complete pictures.
@@ -34,6 +35,15 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     ok(await until(`${ready} && document.querySelectorAll('${pics}').length === 3 && document.querySelectorAll('${short}').length === 2`), 'Three pictures and two short answers in the report');
     ok(await piece(`return !document.querySelector('.look-return-one[data-thread="${ids['产品页翻译']}"]')`), 'The untouched thread stays out of the report');
     await sleep(750);
+    const where = () => piece(`const feed = $('stewardFeed'), head = document.querySelector('.look-return-title').getBoundingClientRect(), box = feed.getBoundingClientRect();
+      return { top: Math.round(feed.scrollTop), tall: feed.scrollHeight - feed.clientHeight, shown: head.top >= box.top - 1 && head.bottom <= box.bottom };`);
+    const came = await where();
+    ok(came.tall > 100 && came.shown, 'Coming to the page shows the greeting first ' + JSON.stringify(came));
+    await piece(`$('stewardFeed').scrollTop = 90; return true`); await sleep(300);
+    await fx.setLens('classic'); await fx.setLens('steward'); await waitForPictures(); await sleep(750);
+    const again = await where();
+    ok(Math.abs(again.top - 90) <= 2, 'Coming back in the same visit keeps the place ' + JSON.stringify(again));
+    await fx.resize(1440, 900); await piece(`$('stewardFeed').scrollTop = 0; return true`); await sleep(750);
     ok(await piece(`return !$('stewardAbove').querySelector('.look-knock')?.checkVisibility() && document.querySelector('.look-return-title').textContent.includes('三件等你')`), 'Visible requests do not knock again');
     await press('.look-steward-name .look-name');
     ok(await until(`!$('lookStewardMenu').hidden && document.activeElement === $('stewardDecisionsBtn')`), 'Enter opens the steward menu on Decisions');

@@ -4,7 +4,7 @@ import { getLocale } from './i18n.js';
 import { STEWARD_TOOL_LABEL_KEYS, button, byId, el, stewardReadableContent } from './steward-chips.js';
 import { stewardModelProblem } from './steward-retry-line.js';
 import { threadShownTitle } from './thread-facts.js';
-import { fmtTime, fmtTokens, stewardShortTitle } from './util.js';
+import { fmtTime, fmtTokens, plainMarks, stewardShortTitle } from './util.js';
 
 // What the person sees when they come back to the steward (plan 170-7 and 170-9): "While you were away", the way to earlier talk, and the line
 // that says how much the steward itself uses. The numbers and names come from the server (13h1-steward-away.js); the sentences are made here.
@@ -108,14 +108,14 @@ export function awayReport(visit, { t, open, previous }) {
     const today = fmtTokens(spent.today);
     block.append(el('p', 'steward-away-spent', (spent.away > 0 ? t('stewardShell.away.spent', { today, away: fmtTokens(spent.away) }) : t('stewardShell.away.spentToday', { today })) + t('stewardShell.away.spentAside')));
   }
-  const waiting = part(t('stewardShell.away.waiting'), (visit.pending || []).filter(row => row && row.sessionId).map(row => line(link(row), ' ' + String(row.summary || ''))));
+  const waiting = part(t('stewardShell.away.waiting'), (visit.pending || []).filter(row => row && row.sessionId).map(row => line(link(row), ' ' + plainMarks(row.summary))));
   const quiet = () => { if (!unread.length && !away?.didUnsigned && !block.querySelector('.steward-away-part')) block.append(el('p', 'steward-say', t('stewardShell.chat.digestNone'))); };
   if (waiting) waitingLists.set(block, { ...waiting, quiet });
   if (!away) { quiet(); return block; }                     // nobody has ever been here before, as far as is known
   part(t('stewardShell.away.threads'), away.threads.map(row => {
     const facts = [row.rounds && t('stewardShell.away.rounds', { count: row.rounds }), row.failed && t('stewardShell.away.failed', { count: row.failed }), t('stewardShell.away.now', { state: t('mission.state.' + row.state) }), row.heldCut && t('stewardShell.away.heldCut')].filter(Boolean);
     const node = line(link(row), ' ' + facts.join(sep));
-    if (row.said) node.append(el('p', 'muted steward-away-said', t('stewardShell.away.said', { text: stewardReadableContent(row.said) || row.said })));
+    if (row.said) node.append(el('p', 'muted steward-away-said', t('stewardShell.away.said', { text: plainMarks(stewardReadableContent(row.said) || row.said) })));
     return node;
   }), away.threadsMore ? t('stewardShell.away.threadsMore', { count: away.threadsMore }) : '');
   part(t('stewardShell.away.did'), away.did.map(row => {

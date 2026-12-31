@@ -2,7 +2,7 @@
 
 import { t, tCount, getLocale } from './i18n.js';
 import { fileBasename } from './util.js';
-import { resultBook, sideFiles } from './look-results.js';
+import { countSide, resultBook, sideFiles } from './look-results.js';
 
 // No file: what else tells two steps of one kind apart, in one line.
 const inWords = input => String([input?.description, input?.command, input?.query, input?.pattern, input?.url].find(one => typeof one === 'string' && one.trim()) || '').trim().split('\n')[0].slice(0, 200);
@@ -87,7 +87,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     });
     later(() => { for (const tab of tabs.querySelectorAll('button')) { tab.removeAttribute('tabindex'); tab.setAttribute('aria-selected', String(tab.classList.contains('active'))); } });
   }
-  let mode = '', shown = '', owner, language, number, timer, signature, opener, elapsed, helpers = '', latest, cwd;
+  let mode = '', shown = '', owner, language, number, counting, timer, signature, opener, elapsed, helpers = '', latest, cwd;
   const book = resultBook({ make, button, acts, session, detail, count: n => { number = n; paint(); } });
   add(book.host, pane, overview);
   set(pane, 'aria-labelledby', 'lookProcessBtn');
@@ -104,7 +104,8 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const meta = [];
     if (seconds !== null) meta.push(seconds < 60 ? t('look.side.seconds', { seconds })
       : t('look.side.time', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }));
-    const key = JSON.stringify([steps, running, truncated, Boolean(meta.length)]), time = meta.join(' · ');
+    const tasks = Array.isArray(session()?.todos) ? session().todos.filter(Boolean) : [];
+    const key = JSON.stringify([steps, running, truncated, Boolean(meta.length), tasks]), time = meta.join(' · ');
     if (signature === key) {
       if (elapsed.textContent !== time) elapsed.textContent = time;
       return;
@@ -127,6 +128,15 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     history.append(make('div', 'look-sum', {}, make('strong', '', {}, summary), elapsed));
     if (truncated) history.append(make('p', 'muted', {}, t('chat.liveTurn.truncated')));
     if (steps.length) history.append(list);
+    // The task list of the thread: the strip above the talk goes away when all is done, here it stays.
+    if (tasks.length) {
+      const done = tasks.filter(task => task.status === 'done').length, all = make('ol', 'look-steps look-tasks');
+      for (const task of tasks) {
+        const mark = task.status === 'done' ? 'done' : task.status === 'in_progress' && running ? 'run' : '';
+        all.append(make('li', '', {}, make('i', 'rail-mark', { 'data-mark': mark, 'aria-hidden': 'true' }), make('span', '', {}, task.text || '')));
+      }
+      history.append(make('div', 'look-sum', {}, make('strong', '', {}, t('stepBar.progress', { done, total: tasks.length }))), all);
+    }
   }
   // Who helped, or where helpers are sent out: the one page that is not among the tabs.
   function links() {
@@ -149,7 +159,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   });
   let pendingRefresh;
   function refresh(event) {
-    number = undefined;
+    number = counting = undefined;
     book.invalidate();
     pendingRefresh = event;
     paint();
@@ -178,7 +188,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const changed = owner !== talk?.id || language !== getLocale();
     const last = talk?.messages?.at(-1), updated = latest !== last || cwd !== talk?.cwd;
     latest = last; cwd = talk?.cwd;
-    if (changed || updated) number = undefined;
+    if (changed || updated) number = counting = undefined;
     if (pane.getAttribute('aria-labelledby') !== anchor(which).id) pane.setAttribute('aria-labelledby', anchor(which).id);
     if (changed || page !== shown) {
       if (shown === 'result') book.clear();
@@ -200,7 +210,12 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
       if (page === 'result') book.load(Boolean(requested), !requested || requested.detail?.quiet);
       if (page === 'process') steps(true);
     }
-    return number ??= tally(talk);
+    // While the list is shut the number is read the same way as the list reads it; until then, what the talk itself holds.
+    if (number === undefined && !counting && page !== 'result' && talk?.id && talk.messages?.length && acts()) {
+      const asked = counting = {};
+      countSide(acts(), talk).then(n => { if (counting === asked && number === undefined) { number = n; paint(); } }).catch(() => {});
+    }
+    return number ?? tally(talk);
   }
   return { show, paint: draw, returnFocus, running: book.running };
 }
