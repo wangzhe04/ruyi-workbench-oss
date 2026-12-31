@@ -109,10 +109,7 @@
         "bootRootPreferenceTargetMatches",
         "buildUsageSummary",
         "cachedInputTokensFromUsage",
-        "claudeCostFields",
         "claudeLedgerSource",
-        "computeCostFromPricing",
-        "computeProviderCost",
         "confirmDataRoot",
         "consoleIncompleteTail",
         "cp",
@@ -156,7 +153,6 @@
         "missedDataRoot",
         "neutralizeFenceTag",
         "normalizeApiErrorPayload",
-        "normalizePricing",
         "nowIso",
         "os",
         "path",
@@ -205,7 +201,6 @@
         "usageParseTail",
         "usageRangeLowerMs",
         "usageSplitComplete",
-        "usageTodayCost",
         "usageTsDateMemo",
         "usageTsIsCanonical",
         "validateBootRootPreference",
@@ -468,8 +463,10 @@
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
         "CLAUDE_THINKING_EFFORTS",
+        "THINKING_LEVELS",
         "agentCliRetired",
         "agentCliRetiredError",
+        "cleanModelEfforts",
         "isAgentCliType",
         "isClaudeCodeRoute",
         "normalizeAgentCliType",
@@ -569,6 +566,7 @@
         "CONFIG_EXPLICIT_KEY_MAX",
         "CONFIG_GIVEN_CLAUDE_PATH",
         "CONFIG_MIGRATIONS",
+        "CONFIG_MONEY_KEYS",
         "ConfigPatchHooks",
         "DESKTOP_PYTHON_DISK_CACHE_FILE",
         "DESKTOP_PYTHON_DISK_MISS_CACHE_MS",
@@ -961,13 +959,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "normalizePricing",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "os",
           "kinds": [
             "read"
@@ -1252,6 +1243,13 @@
           "symbol": "CLAUDE_THINKING_EFFORTS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "cleanModelEfforts",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -2187,7 +2185,6 @@
         "normalizeMetaToolArgs",
         "normalizeMission",
         "normalizeMissionAcceptance",
-        "normalizeMissionBudget",
         "normalizeMissionChangePayload",
         "normalizeMissionCheck",
         "normalizeMissionContainer",
@@ -5534,9 +5531,43 @@
       ]
     },
     {
+      "file": "04ic-effort-levels.js",
+      "layer": "unclassified",
+      "provides": [
+        "EffortLevels"
+      ],
+      "requires": [
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "cleanModelEfforts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "THINKING_LEVELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04i-provider-anthropic.js",
+          "symbol": "normalizeAnthropicThinking",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04i-provider-wire.js",
       "layer": "foundation",
       "provides": [
+        "EFFORT_FIELDS",
+        "EFFORT_NAMES",
+        "EFFORT_REFUSALS",
+        "EFFORT_TAG",
         "OPENAI_STREAM_ERROR_STATUS",
         "PROVIDER_REASONING_EFFORTS",
         "PROVIDER_TOOLS_UNSUPPORTED",
@@ -5581,6 +5612,7 @@
         "providerFieldTag",
         "providerMediaCaps",
         "providerReasoningEffort",
+        "providerRefusedEfforts",
         "providerServerSearchCard",
         "providerToolArgsUnwrapped",
         "providerToolComplaint",
@@ -5635,6 +5667,13 @@
         "withInlineThinking"
       ],
       "requires": [
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerCompletionUrl",
@@ -5869,6 +5908,13 @@
         {
           "provider": "04i-provider-anthropic.js",
           "symbol": "normalizeAnthropicUsage",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
           "kinds": [
             "read"
           ]
@@ -7672,6 +7718,7 @@
         "asrUsesDashscopeNative",
         "claudeExtraDirs",
         "collectDisplayUrlRestores",
+        "configForPage",
         "configSecretValueOrCleared",
         "configUrlOrCleared",
         "followClaudeTurn",
@@ -7694,6 +7741,7 @@
         "mcpSecretValueOrCleared",
         "mcpUpsertEntry",
         "memoryPreflightMustPropagate",
+        "pageEfforts",
         "providerConnectionRefusal",
         "providerFixCompletion",
         "providerLaunchUrls",
@@ -7752,14 +7800,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "claudeCostFields",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
+          "symbol": "claudeLedgerSource",
           "kinds": [
             "call"
           ]
@@ -7825,13 +7866,6 @@
           "symbol": "makeId",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "normalizePricing",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -8545,6 +8579,13 @@
         },
         {
           "provider": "04i-provider-wire.js",
+          "symbol": "providerRefusedEfforts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
@@ -8553,6 +8594,13 @@
         {
           "provider": "04ib-model-sight.js",
           "symbol": "ModelSight",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
           "kinds": [
             "read"
           ]
@@ -12153,6 +12201,13 @@
         },
         {
           "provider": "01f-agent-cli-types.js",
+          "symbol": "cleanModelEfforts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
           "symbol": "isClaudeCodeRoute",
           "kinds": [
             "call"
@@ -12203,6 +12258,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "ToolboxHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
           "kinds": [
             "read"
           ]
@@ -12714,7 +12776,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "claudeCostFields",
+          "symbol": "claudeLedgerSource",
           "kinds": [
             "call"
           ]
@@ -13719,6 +13781,13 @@
           ]
         },
         {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "05a-cli-live-rights.js",
           "symbol": "followClaudeRights",
           "kinds": [
@@ -14213,13 +14282,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
           "kinds": [
             "call"
           ]
@@ -16563,6 +16625,13 @@
           ]
         },
         {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "05-claude-engine.js",
           "symbol": "activeOpenAiProvider",
           "kinds": [
@@ -18345,13 +18414,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "crypto",
           "kinds": [
             "read"
@@ -19176,6 +19238,13 @@
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -24837,13 +24906,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "crypto",
           "kinds": [
             "read"
@@ -27534,7 +27596,7 @@
         },
         {
           "provider": "05-claude-engine.js",
-          "symbol": "maskProviders",
+          "symbol": "configForPage",
           "kinds": [
             "call"
           ]
@@ -28565,13 +28627,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "computeProviderCost",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "crypto",
           "kinds": [
             "read"
@@ -29312,7 +29367,7 @@
         "MISSION_SEARCH_HIT_CARD_CACHE_MAX",
         "SESSION_SEARCH_MIN_QUERY",
         "acceptedWords",
-        "addMissionCostBucket",
+        "addMissionUsage",
         "agentRunActionCommand",
         "answerNeedsCard",
         "buildMissionAggregateRows",
@@ -29323,7 +29378,6 @@
         "composerDraftStore",
         "composerDrafts",
         "decideIntervention",
-        "emptyMissionCostBucket",
         "followNeedsYes",
         "handleAgentRunApiRoutes",
         "handleInterventionApiRoutes",
@@ -30613,10 +30667,10 @@
         "emptyMissionUsage",
         "encodePretenderCursor",
         "finalizePretenderIndex",
-        "finishMissionUsage",
         "flushPretenderPersist",
         "getPretenderProjectionIndex",
         "getPretenderProjectionIndexShared",
+        "liveSince",
         "markPretenderIndexDirty",
         "overlayMissionCard",
         "paginatePretenderProjection",
@@ -30894,6 +30948,13 @@
           "symbol": "stewardAsksYouForThread",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -31506,7 +31567,6 @@
         "STEWARD_AUDIT_LIMIT_DEFAULT",
         "STEWARD_AUDIT_LIMIT_MAX",
         "STEWARD_COMMON_TERMS",
-        "STEWARD_COST_STOPS",
         "STEWARD_DECISIONS_FILE",
         "STEWARD_DECISIONS_FULL_READ_BYTES",
         "STEWARD_DECISIONS_LIMIT_DEFAULT",
@@ -31559,7 +31619,6 @@
         "stewardCarryTaint",
         "stewardClampInt",
         "stewardContinueAttachments",
-        "stewardCostStops",
         "stewardCurrentUserMessage",
         "stewardDecisionChain",
         "stewardDecisionJournal",
@@ -31599,7 +31658,6 @@
         "stewardNamedTerms",
         "stewardNormalizeMemoryEntry",
         "stewardNormalizeMemoryScope",
-        "stewardNoteCostStop",
         "stewardNotifiesInWindow",
         "stewardNotifyRecord",
         "stewardNotifyTimes",
@@ -31713,13 +31771,6 @@
           "symbol": "text",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageDayKey",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -36099,7 +36150,6 @@
       "file": "13n-steward-arbiter.js",
       "layer": "transport",
       "provides": [
-        "STEWARD_ARBITER_COST_CACHE_MS",
         "STEWARD_ARBITER_DURATION_SAMPLES",
         "STEWARD_ARBITER_QUEUE_MAX",
         "STEWARD_ARBITER_RETRY_ERROR_MS",
@@ -36121,7 +36171,6 @@
         "stewardArbiterClearRetry",
         "stewardArbiterCwdKey",
         "stewardArbiterCwdLock",
-        "stewardArbiterDayCost",
         "stewardArbiterDetach",
         "stewardArbiterDrain",
         "stewardArbiterEmit",
@@ -36140,6 +36189,7 @@
         "stewardArbiterRetryDelayMs",
         "stewardArbiterScheduleDrain",
         "stewardArbiterSetWait",
+        "stewardArbiterSince",
         "stewardArbiterStarvationBump",
         "stewardArbiterStarveThresholdMs",
         "stewardArbiterStarvedHead",
@@ -36185,13 +36235,6 @@
           "symbol": "RUYI_EVENTS",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageTodayCost",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -36316,20 +36359,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "waitReasonFor",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardCostStops",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardNoteCostStop",
           "kinds": [
             "call"
           ]
@@ -36928,7 +36957,6 @@
         "stewardCircuitCheck",
         "stewardContinuationOnly",
         "stewardContinueUnfinishedGate",
-        "stewardDayCost",
         "stewardDecideNudgeNote",
         "stewardDeliverableBlock",
         "stewardDisplayTitleOf",
@@ -36943,7 +36971,6 @@
         "stewardIsRound",
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
-        "stewardMoney",
         "stewardNameAnswers",
         "stewardPlainStates",
         "stewardPlainToolNames",
@@ -36987,21 +37014,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "localTurnTimeParts",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "nowIso",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageTodayCost",
           "kinds": [
             "call"
           ]
@@ -37274,13 +37287,6 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardCostStops",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardFail",
           "kinds": [
             "call"
@@ -37291,20 +37297,6 @@
           "symbol": "stewardLastAssistantText",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardNoteCostStop",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardOwnUsage",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -38133,6 +38125,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
           "kinds": [
             "read"
           ]
@@ -39047,6 +39046,13 @@
           "symbol": "stewardArbiterRefresh",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterSince",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -40014,6 +40020,7 @@
       "file": "13bt-thread-folder.js",
       "layer": "unclassified",
       "provides": [
+        "branch",
         "elsewhere",
         "threadCopyBefore",
         "threadCopyBegan",
@@ -40024,6 +40031,7 @@
         "threadCopyMove",
         "threadCopyOurs",
         "threadCopyPlace",
+        "threadFolderBranch",
         "threadFolderContinue",
         "threadFolderCopy",
         "threadFolderFail",
@@ -40046,6 +40054,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionNotFound",
           "kinds": [
             "call"
           ]
@@ -40076,6 +40091,13 @@
           "symbol": "path",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -40114,6 +40136,13 @@
           ]
         },
         {
+          "provider": "01-config.js",
+          "symbol": "tokenOk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01e-permission-modes.js",
           "symbol": "permissionModeFrom",
           "kinds": [
@@ -40144,6 +40173,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "openThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadResilient",
           "kinds": [
             "call"
           ]
@@ -41467,6 +41503,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "subscribeActiveChildEvents",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "pageEfforts",
           "kinds": [
             "call"
           ]

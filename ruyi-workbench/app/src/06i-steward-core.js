@@ -216,7 +216,7 @@ function stewardStoppedRefusal(which) {
 
 
 // 到访总览一行摘要(§11.2 到访层):纯文本拼装,不做模型改写(「诚实」纪律要求 lastSay 是原话)。
-// 入参 thread: { id, missionTitle, title, state, action, lastSay, waitReason, permissionMode, cost }。
+// 入参 thread: { id, missionTitle, title, state, action, lastSay, waitReason, permissionMode }。
 // 缺字段的段整段跳过,不留孤立分隔符;lastSay 截到 STEWARD_DIGEST_LIMITS.lastSayChars(超出加「…」);
 // 整行硬顶 STEWARD_DIGEST_LIMITS.lineChars(纯截断,不加省略号——「硬顶」与 lastSay 的「截断加省略号」
 // 是两条不同的纪律)。
@@ -247,10 +247,6 @@ function buildStewardDigestLine(thread) {
   if (t.watched === true) segments.push('看管中');
   if (stewardHasText(t.waitReason)) segments.push(stewardSanitizeText(t.waitReason));
   if (stewardHasText(t.permissionMode)) segments.push(stewardPermissionLabel(t.permissionMode));
-  {
-    const cost = Number(t.cost);
-    if (Number.isFinite(cost)) segments.push('$' + cost.toFixed(2));
-  }
   if (stewardHasText(t.lastSay)) segments.push('它最后说：' + clip(t.lastSay, STEWARD_DIGEST_LIMITS.lastSayChars));
 
   let line = segments.join(' · ');
@@ -2342,7 +2338,7 @@ function stewardThreadStateRank(state) {
 // 铁律:每条等待中的线程有且只有一个原因,优先级从高到低取第一个成立的 ——
 //   ① needs_you 等你   :这条线程有待决(它不是被仲裁器挡住的,是在等人;这种回合不占并发位);
 //   ② lock     等锁    :同一个工作文件夹已有别的线程在跑写回合(回合级写互斥);
-//   ③ budget   等预算  :全局小时回合数或当日费用触顶(排队而不是拒绝);
+//   ③ budget   等预算  :全局小时回合数触顶(排队而不是拒绝);
 //   ④ slot     等并发位:并发已满,前面还有 ahead 条。
 // 判定顺序不是「哪个更严重」而是「哪个更能让用户知道该干什么」:等你 → 你去按一下;等锁 → 等那条
 // 线程;等预算 → 去调上限;等并发位 → 要么等要么插队。
@@ -2351,7 +2347,7 @@ function stewardThreadStateRank(state) {
 //   thread: { pending }      —— 该线程的待决条数(缺省 0)。
 //   ctx:    { lock?, budget?, slot? } —— 仲裁器对这条线程的当前判定(13h stewardArbiterWait 的返回值);
 //           lock:  { sessionId, title }  谁占着这个工作文件夹;
-//           budget:{ axis, spent, currency?, limit } 哪条闸触顶(花费按货币各算各的,currency 说是哪一种);
+//           budget:{ axis, spent, limit } 哪条闸触顶;
 //           slot:  { ahead }             队列里排在它前面还有几条。
 // 返回 null(不在等)或 { reason, label, pending?, blockedBy?, axis?, spent?, limit?, ahead? } —— 四个调用面(steward_thread_status /
 // 总览行 / GET /api/missions 的线程行 / steward_missions 的 threads)输出同一形状。
@@ -2379,15 +2375,12 @@ function waitReasonFor(thread, ctx) {
     const axis = String(budget.axis || '');
     const limit = Number(budget.limit);
     const spent = Number(budget.spent);
-    const detail = axis === 'cost_per_day'
-      ? `今天全部线程已花 ${Number.isFinite(spent) ? spent : '?'}${budget.currency ? ' ' + budget.currency : ''}，到了上限 ${Number.isFinite(limit) ? limit : '?'}`
-      : `本小时全部线程已开 ${Number.isFinite(spent) ? spent : '?'} 个回合，到了上限 ${Number.isFinite(limit) ? limit : '?'}`;
+    const detail = `本小时全部线程已开 ${Number.isFinite(spent) ? spent : '?'} 个回合，到了上限 ${Number.isFinite(limit) ? limit : '?'}`;
     return {
       reason: 'budget',
       label: `等预算：${stewardSanitizeText(detail)}`,
       axis,
       spent: Number.isFinite(spent) ? spent : null,
-      ...(budget.currency ? { currency: stewardSanitizeText(budget.currency) } : {}),
       limit: Number.isFinite(limit) ? limit : null,
     };
   }
@@ -2824,9 +2817,9 @@ const STEWARD_CONFIG_TIER_FREE = Object.freeze([
   'locale', 'outputStyle', 'theme', 'uiMode',
   // 管家自身设置(§3.5「管家自身设置除默认权限与自理清单外」)。stewardEnabledV1 与 stewardAutoActions 不在这里:
   // 前者是总开关、后者是「管家可以自己做的事」清单,两个都属于「管家扩自己的权」,一律 confirm。
-  'stewardProviderId', 'stewardModel', 'stewardPollMs', 'stewardMaxTurnsPerHour', 'stewardMaxCostPerDay',
+  'stewardProviderId', 'stewardModel', 'stewardPollMs', 'stewardMaxTurnsPerHour',
   'stewardReadBudgetChars', 'stewardVisitIdleMinutes', 'stewardNotifyPerHour',
-  'stewardConversationRetention', 'stewardMaxParallelThreads', 'stewardGlobalMaxTurnsPerHour', 'stewardGlobalMaxCostPerDay',
+  'stewardConversationRetention', 'stewardMaxParallelThreads', 'stewardGlobalMaxTurnsPerHour',
   // 136:管家人设两键 —— 纯装饰(自称与口吻),改错了一眼看得见、一键清空,与 locale/theme 同类。
   'stewardPersonaName', 'stewardPersonaStyle',
   // 132b:等待时长 —— 变短只会更早拒／更早算卡住,变长只是多等,不放行任何东西(用户实报「线程提问的等待时长」改不了)。
@@ -2846,7 +2839,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   'externalMcpServers', 'enableMcpDropIn', 'includeWorkbenchMcp', 'browserAutomation',
   // 新线程默认权限、管家总开关与自理清单
   'permissionMode', 'stewardEnabledV1', 'stewardAutoActions',
-  // 116-5a:线程自动摘要开关 —— 开着就在每一条新线程上花一次钱,且记 aux 不进 stewardMaxCostPerDay。
+  // 116-5a:线程自动摘要开关 —— 开着就在每一条新线程上花一次钱。
   'stewardThreadBriefV1',
   // 114a／130／131b:语音识别的三对键 —— 用户的声音／转写文字送去哪个端点、每句花钱。
   'asrProviderId', 'asrModel', 'asrStreamProviderId', 'asrStreamModel', 'asrFixMode', 'asrFixProviderId', 'asrFixModel',
@@ -2874,18 +2867,16 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 管家仍不能自己动,只能递按钮。schedulerEnabledV1 同理(它关掉 = 用户答应过的定时承诺一起停)。
   'schedulerEnabledV1', 'schedulerAskWaitMinutes', 'quietCardSnoozeMinutes',
   // 132b:管家自己的注意力面与执行主体 —— 117l D7／121-K3／123-N2 原本 forbidden;同上,改 confirm(用户按钮)。
-  'threadIndexRecent', 'stewardThreadModels', 'stewardFallbacksV1', 'newThreadEngine',
-  // 132b:钱与账。
-  'usageBudget', 'claudePricing',
+  'threadIndexRecent', 'stewardThreadModels', 'modelEfforts', 'stewardFallbacksV1', 'newThreadEngine',
   'autoResumeClaudeSessions',
   // 170-11:有线程在跑时不让电脑自动睡 —— 费电,而且是这台电脑的事,由用户按。
   'keepComputerAwake',
 ]);
 
-// confirm 里【只认亲手按】的几个:会注册任意命令、换出网地址、动预算或管家自己的开关。其余 confirm 键,用户在这条消息里亲口要的就直接改
+// confirm 里【只认亲手按】的几个:会注册任意命令、换出网地址或动管家自己的开关。其余 confirm 键,用户在这条消息里亲口要的就直接改
 // (steward_config_set 的 userQuote,服务端逐字核对);2026-12-22 前,用户说了「改成 X」还要再按一次。
 const STEWARD_CONFIG_PRESS_ONLY = Object.freeze(['externalMcpServers', 'enableMcpDropIn', 'includeWorkbenchMcp', 'browserAutomation', 'modelsApiBase',
-  'stewardEnabledV1', 'stewardAutoActions', 'stewardFallbacksV1', 'usageBudget', 'claudePricing', 'permissionMode']);
+  'stewardEnabledV1', 'stewardAutoActions', 'stewardFallbacksV1', 'permissionMode']);
 
 // forbidden 的【说明性】清册:不是判据(判据是 fail-closed 的「不在上面两张表里」),而是把
 // 那几类在源码里留一份可读的账,免得日后有人以为漏判了。
@@ -2919,17 +2910,15 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardModel', '管家自己用哪个模型;空 = 用这家服务商的默认模型', 'Model the steward itself uses; empty = that provider\'s default model'],
   ['stewardPollMs', '管家多久看一眼收件箱,毫秒(5000–600000)', 'How often the steward checks its inbox, ms (5000–600000)'],
   ['stewardMaxTurnsPerHour', '管家每小时最多跑几个回合(1–200)', 'Max steward turns per hour (1–200)'],
-  ['stewardMaxCostPerDay', '管家每天最多花多少钱(每种货币分开算);0 = 不设上限(出厂)', 'Max steward spend per day (each currency counted by itself); 0 = no limit (the default)'],
   ['stewardReadBudgetChars', '管家一次深读线程最多读多少字', 'Max characters the steward reads per thread deep-read'],
   ['stewardVisitIdleMinutes', '用户离开多少分钟后算「不在」', 'Minutes of user inactivity before counted as away'],
   ['stewardNotifyPerHour', '管家一小时最多主动叫你几次', 'Max proactive notifications per hour'],
   ['stewardConversationRetention', '管家对话保留:visit(本次)/ 24h / forever', 'Steward conversation retention: visit / 24h / forever'],
   ['stewardPersonaName', '管家自称的名字(≤20 字);空 = 默认「如意」', 'Name the steward calls itself (<=20 chars); empty = default "Ruyi"'],
   ['stewardPersonaStyle', '管家口吻偏好,如「更活泼、偶尔用 emoji」(≤200 字);空 = 默认口吻', 'Tone preference for the steward, e.g. "livelier, occasional emoji" (<=200 chars); empty = default voice'],
-  ['stewardContextBudgetRatio', '管家上下文用到几成触发压缩(0.3–0.95);调高 = 每回合更贵、压缩更少触发', 'Share of the steward context budget that triggers compaction (0.3-0.95); higher = pricier turns, rarer compaction'],
+  ['stewardContextBudgetRatio', '管家上下文用到几成触发压缩(0.3–0.95);调高 = 每回合用的 token 更多、压缩更少触发', 'Share of the steward context budget that triggers compaction (0.3-0.95); higher = more tokens per turn, rarer compaction'],
   ['stewardMaxParallelThreads', '管家同时最多盯几条线程', 'Max threads the steward runs in parallel'],
   ['stewardGlobalMaxTurnsPerHour', '全部线程每小时合计最多跑几个回合', 'Global cap on thread turns per hour'],
-  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱(每种货币分开算);0 = 不设上限(出厂)', 'Global cap on daily spend across threads (each currency counted by itself); 0 = no limit (the default)'],
   ['permissionTimeoutMs', '线程等你批权限等多久,毫秒;0 = 不限时(默认),一直等到有人处理;设了上限则到时按拒绝处理', 'How long a thread waits for a permission answer, ms; 0 = no limit (default); with a limit it is denied on timeout'],
   ['questionTimeoutMs', '线程等你回答提问等多久,毫秒;0 = 不限时(默认)', 'How long a thread waits for an answer to its question, ms; 0 = no limit (default)'],
   ['turnIdleTimeoutMs', '一回合多久没动静算卡住,毫秒', 'Idle time before a turn counts as stalled, ms'],
@@ -2961,7 +2950,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['permissionMode', '新线程默认权限:default / acceptEdits / plan / bypass / auto', 'Default permission for new threads: default / acceptEdits / plan / bypass / auto'],
   ['stewardEnabledV1', '管家总开关', 'Steward master switch'],
   ['stewardAutoActions', '管家可以自己做的事:重试／续跑／递话／开线程／代答／没做完就续一轮／安排到点的定时任务', 'Things the steward may do on its own: retry / resume / relay / newThread / answer / continueUnfinished'],
-  ['stewardThreadBriefV1', '自动给每条新线程起名与一句概括(每条花一次钱)', 'Auto-name each new thread with a one-line gist (costs one call each)'],
+  ['stewardThreadBriefV1', '自动给每条新线程起名与一句概括(每条调用一次模型)', 'Auto-name each new thread with a one-line gist (one model call each)'],
   ['asrProviderId', '整段语音识别用哪个端点', 'Endpoint for full-clip speech recognition'],
   ['asrModel', '整段语音识别用哪个模型', 'Model for full-clip speech recognition'],
   ['asrStreamProviderId', '实时识别(边说边出字)用哪个端点', 'Endpoint for live (streaming) recognition'],
@@ -3041,10 +3030,9 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['quietCardSnoozeMinutes', '安静卡「稍后」推迟多少分钟', 'Quiet-card snooze minutes'],
   ['threadIndexRecent', '管家总览里看最近多少条线程', 'How many recent threads the steward overview shows'],
   ['stewardThreadModels', '管家新开线程按档用的端点/模型(strong/fast)', 'Endpoint/model per tier for steward-opened threads (strong/fast)'],
+  ['modelEfforts', '管家、复杂任务、简单任务、子代理各自的思考档位(steward/strong/fast/subagent)', 'Thinking level of the steward, hard tasks, simple tasks and helpers (steward/strong/fast/subagent)'],
   ['stewardFallbacksV1', '管家下一回合起，主服务失败时按顺序尝试备选，可能将对话上下文发送给其他服务。最多 8 组不重复的 {providerId, model}，只用已配置的对话服务和模型，model 留空表示服务默认，[] 清空。须用户按按钮确认。', 'Starting next steward turn, failures may send conversation context to other services in this order. Up to 8 distinct {providerId, model} pairs from configured chat services and models. Empty model uses the service default. [] clears the list. Requires a button press.'],
   ['newThreadEngine', '新线程引擎来源:last(跟上次)/ global(跟全局)', 'New-thread engine: last / global'],
-  ['usageBudget', '用量预算与提醒阈值', 'Usage budget and warning thresholds'],
-  ['claudePricing', 'Claude 计价表(只影响费用显示)', 'Claude price table (affects cost display only)'],
   ['autoResumeClaudeSessions', '自动续接 Claude CLI 会话', 'Auto-resume Claude CLI sessions'],
 ].map(([k, zh, en]) => [k, Object.freeze([zh, en])])));
 function stewardConfigHelpFor(key, lang) {
@@ -3242,7 +3230,7 @@ function threadVisible(head, input) {
 //   观察族(tier read): selfStatus(args,ctx)、threadsSearch(args,ctx)、threadStatus(args,ctx)、
 //           threadRead(args,ctx)、runsStatus(args,ctx)、inboxReadTool(args,ctx)(它是 steward_inbox_read
 //           的门控壳,内部委托上面那个原始 inboxRead)、usage(args,ctx)、health(args,ctx)、auditTail(args,ctx)、
-//           missions(args,ctx)(116g:事项级只读视图 —— 聚合态、验收进度、费用/预算、子线程清单)
+//           missions(args,ctx)(116g:事项级只读视图 —— 聚合态、验收进度、用量、子线程清单)
 //   线程族(tier edit): threadNew(args,ctx)、threadContinue(args,ctx)、threadRename(args,ctx)、
 //           threadPrioritize(args,ctx)(116h:把一条排队中的线程提到队首,下一个并发位归它)、
 //           threadPermission(args,ctx)(116-2a:线程权限【只降不升】,放宽一律 steward.widen_forbidden)、
@@ -3303,6 +3291,7 @@ function threadVisible(head, input) {
 //           acquireTurnSlot({sessionId,title,cwd,config,signal,onEvent}) -> {granted, release}
 //             (回合开始处申请;开关关或管家会话根本不调它)
 //           arbiterWait(sessionId) -> {lock?}|{budget?}|{slot?}|null(喂给 06i 的 waitReasonFor,同步只读)
+//           arbiterSince(sessionId) -> number(4.0: since when it stands in the queue, 0 = it does not; read by 13e for the list)
 //           cancelQueuedTurn(sessionId) -> boolean(/api/stop 把【还在排队】的回合也停掉)
 //           arbiterRefresh() -> boolean(POST /api/config 落盘后唤醒队列,让改上限即时生效;170-4:管家两次尝试之间的等待也到此为止)
 //           appendUserStop(sessionId,{stopped,queuedStopped}) -> Promise<boolean>

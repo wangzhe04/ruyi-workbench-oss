@@ -25,7 +25,8 @@
 // 两者都是五态 lastRunIncomplete 的输入。不升号的话,已经收工、会话文件不再变的线程会一直拿着旧卡片里那一次
 // 最早的运行,被说成停工或收工的依据就是错的那一次。代价同前:升级后首次读全量重建一次。
 // 3.5:9 -> 10。置顶的线程一直有卡片(165 号文 102 点)。
-const PRETENDER_INDEX_SCHEMA = 10;
+// 4.0: 10 -> 11. The slices of older versions carry amounts of money in their usage.
+const PRETENDER_INDEX_SCHEMA = 11;
 const PRETENDER_INDEX_DIR = '.pretender';
 const PRETENDER_INDEX_FILE = 'projection-index.json';
 const PRETENDER_PAGE_DEFAULT = 100;
@@ -211,7 +212,7 @@ async function pretenderUsageSourceStamp() {
 }
 
 function emptyMissionUsage() {
-  return { inTok: 0, outTok: 0, cachedInTok: 0, turns: 0, subagentTurns: 0, costsByCurrency: {} };
+  return { inTok: 0, outTok: 0, cachedInTok: 0, turns: 0, subagentTurns: 0 };
 }
 
 function addMissionUsageRow(usage, row) {
@@ -220,16 +221,6 @@ function addMissionUsageRow(usage, row) {
   usage.cachedInTok += Number(row && row.cachedInTok) || 0;
   usage.turns += 1;
   if (row && row.kind === 'subagent') usage.subagentTurns += 1;
-  const cost = Number(row && row.cost);
-  const currency = row && typeof row.currency === 'string' ? row.currency : '';
-  if (row && row.costTrusted !== false && currency && Number.isFinite(cost)) {
-    usage.costsByCurrency[currency] = (usage.costsByCurrency[currency] || 0) + cost;
-  }
-}
-
-function finishMissionUsage(usage) {
-  for (const key of Object.keys(usage.costsByCurrency)) usage.costsByCurrency[key] = Math.round(usage.costsByCurrency[key] * 1e6) / 1e6;
-  return usage;
 }
 
 // sessionIds(可选):只聚合这几条会话 —— 每轮对话后的增量刷新只需要被打了 usage 脏页的那几条(性能批 P1)。
@@ -242,7 +233,6 @@ async function buildMissionUsageMap(sessionIds = null) {
     if (!usage) map.set(sid, usage = emptyMissionUsage());
     addMissionUsageRow(usage, row);
   }, sessionIds ? { sessionIds } : {});
-  for (const usage of map.values()) finishMissionUsage(usage);
   return map;
 }
 
@@ -367,7 +357,7 @@ function finalizePretenderIndex(sessions, sources, usageStamp, buildReason) {
   sessions.sort((a, b) => pretenderCompareCodeUnits(String(a.sessionId), String(b.sessionId)));
   const missionRows = sessions.filter(row => row.card);
   const missionsRevision = pretenderHash(missionRows.map(row => [row.missionId, row.cardRevision || row.missionRevision]));
-  // 只进 ETag、不进分页游标:列表行上的费用来自切片用量,用量变了要换 ETag,但不该让翻到一半的分页 409(审查轮)。
+  // 只进 ETag、不进分页游标:列表行上的用量来自切片,用量变了要换 ETag,但不该让翻到一半的分页 409(审查轮)。
   const missionsUsageRevision = pretenderHash(missionRows.map(row => row.missionRevision || ''));
   const interventionsRevision = pretenderHash(sessions.map(row => [row.sessionId, row.interventionRevision]));
   const revision = pretenderHash([missionsRevision, interventionsRevision]);
@@ -804,6 +794,14 @@ function pretenderIndexMeta(index) {
   };
 }
 
+// Since when it is so (4.0): the question was asked, the turn stands in line, the turn began. '' when nothing goes on. The page counts on from here.
+function liveSince(asksYou, pending, sessionId) {
+  const asked = asksYou && pending.find(iv => String(iv.id || '') === asksYou.interventionId)?.requestedAt;
+  const at = asked || StewardHooks.arbiterSince?.(sessionId) || activeChildren.get(sessionId)?.startedAt;
+  const ms = typeof at === 'number' ? at : Date.parse(at || '');
+  return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : '';
+}
+
 // overlayAt:批量调用方(GET /api/missions、聚合装配)传入同一个「叠加时刻」,省掉逐行 nowIso();不传则各取各的(其余调用方不变)。
 function overlayMissionCard(slice, overlayAt) {
   const card = slice && slice.card;
@@ -861,6 +859,7 @@ function overlayMissionCard(slice, overlayAt) {
     liveTail,
     seatedBy,
     activeTurn,
+    since: liveSince(asksYou, pending, slice.sessionId),
     execution: sessionExecutionSnapshot(slice.sessionId),
     queued,
     asksYou,

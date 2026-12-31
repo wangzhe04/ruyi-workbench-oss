@@ -446,15 +446,11 @@ function runElapsedMs(run) {
   const end = run.live ? Date.now() : (run.completedAt ? Date.parse(run.completedAt) : (run.updatedAt ? Date.parse(run.updatedAt) : Date.now()));
   return Number.isFinite(end) ? Math.max(0, end - start) : 0;
 }
-// 累计 token/成本聚合（defensive：字段可能不存在——后端并行落地中——此时返回 '' 不显示 chip）。
-function runCostLabel(run) {
+// 累计 token 聚合（defensive：字段可能不存在——后端并行落地中——此时返回 '' 不显示 chip）。
+function runTokenLabel(run) {
   const u = (run && (run.usage || run.usageTotals)) || null;
   const tok = (u && (Number(u.input_tokens || 0) + Number(u.output_tokens || 0))) || Number((run && run.totalTokens) || 0) || 0;
-  const cost = Number(run && run.costUsd != null ? run.costUsd : run && run.totalCostUsd != null ? run.totalCostUsd : (u && u.costUsd) || 0) || 0;
-  const parts = [];
-  if (tok) parts.push(`${fmtTokens(tok)} tok`);
-  if (cost) parts.push(`$${cost.toFixed(cost < 1 ? 4 : 2)}`);
-  return parts.join(' · ');
+  return tok ? `${fmtTokens(tok)} tok` : '';
 }
 // 引擎徽标：Claude=青花蓝(--accent)、Provider=釉里红/赭(--wf-provider)，双色区分（§3.2）。engine 为空则不渲染。
 function agentEngineBadge(engine) {
@@ -590,7 +586,7 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
       if (rowEl) { card.open = true; detail.open = true; rowEl.open = true; rowEl.querySelector('summary')?.focus({ preventScroll: true }); rowEl.scrollIntoView({ block: 'nearest' }); }
     };
     const done = nodes.filter(n => n.status === 'succeeded' || n.status === 'skipped').length;
-    // ── 聚合头（§2.7）：状态 chip + 已运行时长 + 节点 done/total +（若有）累计 token/成本 ──
+    // ── 聚合头（§2.7）：状态 chip + 已运行时长 + 节点 done/total +（若有）累计 token ──
     const sum = el('summary', 'agent-run-head');
     const title = el('span', 'ar-title', agentRunDisplayTitle(run));
     title.title = run.id; sum.appendChild(title);
@@ -601,7 +597,7 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
     else if (run.status === 'interrupted' && run.resumeTier === 'auto_resumable') agg.appendChild(el('span', 'ar-agg-chip st-queued', t('workflow.resumeAutomatic')));
     agg.appendChild(el('span', 'ar-agg-nodes', t('workflow.nodes', { done, total: nodes.length })));
     const timeText = runTimeText(run); if (timeText) agg.appendChild(el('span', 'ar-agg-time', timeText));
-    const cost = runCostLabel(run); if (cost) detail.appendChild(el('div', 'ar-agg-cost', cost));
+    const tokens = runTokenLabel(run); if (tokens) detail.appendChild(el('div', 'ar-agg-cost', tokens));
     if (proposedItems.length) agg.appendChild(el('span', 'pool-badge', t('workflow.pool.pending', { count: proposedItems.length })));
     if (issues.length) agg.appendChild(el('span', 'ar-agg-chip st-failed', t('workflow.overview.issues', { count: issues.length })));
     sum.appendChild(agg);
@@ -1064,7 +1060,7 @@ document.addEventListener('visibilitychange', syncAgentRunsPolling);
 
 /* 第60波：Workbench DAG 视图、状态与原生 Claude Agent 投影已拆入 ./js/workbench.js。 */
 
-/* 第61波：成本/用量看板已拆入 ./js/usage-dashboard.js。 */
+/* 第61波：用量看板已拆入 ./js/usage-dashboard.js。 */
   return Object.freeze({
     bindWorkbench,
     launchAgentWorkflowFromQuickSelect,

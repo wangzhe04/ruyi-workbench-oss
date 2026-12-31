@@ -82,9 +82,9 @@ const EXPECTED = {
   autonomyPauseTtlMs: 'free', monitorIncremental: 'free', storagePolicy: 'free', turnIdleTimeoutMs: 'free',
   dismissedMcpIds: 'free', toolCatalogCacheTtlMs: 'free', runtimeFailureTelemetryV1: 'free', sessionSearchIndexV1: 'free',
   uiMode: 'free', outputStyle: 'free', stewardProviderId: 'free',
-  stewardModel: 'free', stewardPollMs: 'free', stewardMaxTurnsPerHour: 'free', stewardMaxCostPerDay: 'free',
+  stewardModel: 'free', stewardPollMs: 'free', stewardMaxTurnsPerHour: 'free',
   stewardReadBudgetChars: 'free', stewardNotifyPerHour: 'free', stewardVisitIdleMinutes: 'free', stewardConversationRetention: 'free',
-  stewardMaxParallelThreads: 'free', stewardGlobalMaxTurnsPerHour: 'free', stewardGlobalMaxCostPerDay: 'free',
+  stewardMaxParallelThreads: 'free', stewardGlobalMaxTurnsPerHour: 'free',
   // 136:人设两键 —— 纯装饰(自称/口吻),改错了一眼看得见、一键清空,与 locale/theme 同类。
   stewardPersonaName: 'free', stewardPersonaStyle: 'free',
   // ── confirm (95) 花钱／换执行主体／改「谁能不问就做什么」的边界／决定用户多久看见 —— 用户按一下按钮 ─────────────────────────────
@@ -108,10 +108,9 @@ const EXPECTED = {
   boundedReadSchedulerV1: 'confirm', boundedReadConcurrencyV1: 'confirm', metaToolHintsV1: 'confirm', actionArgumentModelViewV1: 'confirm',
   enableMcpDropIn: 'confirm', shellSessionMax: 'confirm', autoCompactThreshold: 'confirm', subagentMaxConcurrent: 'confirm',
   subagentMaxPerTurn: 'confirm', subagentPreferredProvider: 'confirm', subagentPreferredModel: 'confirm', stewardEnabledV1: 'confirm',
-  stewardThreadBriefV1: 'confirm', stewardThreadModels: 'confirm', stewardFallbacksV1: 'confirm', threadIndexRecent: 'confirm', stewardAutoActions: 'confirm',
+  stewardThreadBriefV1: 'confirm', stewardThreadModels: 'confirm', modelEfforts: 'confirm', stewardFallbacksV1: 'confirm', threadIndexRecent: 'confirm', stewardAutoActions: 'confirm',
   quietCardSnoozeMinutes: 'confirm', schedulerEnabledV1: 'confirm', schedulerAskWaitMinutes: 'confirm', agentWorkflowMaxNodes: 'confirm',
-  agentNodeWrapUpMs: 'confirm', agentTaskPoolPolicy: 'confirm', agentTaskPoolAutoCap: 'confirm', usageBudget: 'confirm',
-  claudePricing: 'confirm',
+  agentNodeWrapUpMs: 'confirm', agentTaskPoolPolicy: 'confirm', agentTaskPoolAutoCap: 'confirm',
   // 后台代理完成自动唤醒对话 —— 关掉它会让结果等用户下一句话,开着会多起回合(多花钱),与子代理上限同类。
   agentAutoWake: 'confirm',
   // 3.1:几个助手各用各的文件夹、做完自动合回项目 —— 改的是文件怎么写进用户的项目,由用户点头。

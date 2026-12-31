@@ -306,6 +306,12 @@ const ICONS = {
   play: [['path', { d: 'M7 5l12 7-12 7z' }]],
   // ⑥ 右栏开合(≤1240 收成抽屉时那枚)与左栏看板密度。这两处 K4 借了 sheet／ledger 当占位,
   //    §13.7 ⑥ 记着要换真字形:右栏 = 面板右侧那一栏亮着,看板密度 = 一栏拉宽成两栏。
+  // 4.0: the branch beside the folder in the line above the talk, and what was used today at the foot of the list.
+  branch: [
+    ['circle', { cx: '7', cy: '5.5', r: '2' }], ['circle', { cx: '7', cy: '18.5', r: '2' }], ['circle', { cx: '17', cy: '8', r: '2' }],
+    ['path', { d: 'M7 7.5v9M17 10c0 3.5-4 4-10 4.5' }],
+  ],
+  chart: [['path', { d: 'M5 20v-7M12 20V5M19 20v-11' }]],
   panelRight: [
     ['rect', { x: '3', y: '4', width: '18', height: '16', rx: '2.5' }],
     ['path', { d: 'M15 4v16' }],

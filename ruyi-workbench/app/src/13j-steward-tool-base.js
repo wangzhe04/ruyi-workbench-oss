@@ -252,6 +252,7 @@ async function stewardDecisionsRead(opts) {
     if (!line) continue;
     const row = safeJsonParse(line, null);
     if (!row || typeof row !== 'object' || Array.isArray(row) || !row.tool) { incomplete = true; continue; }
+    if (row.basis?.origin === 'day-cost') continue;   // versions before 4.0 noted here when a limit on money was reached
     const at = String(row.at || '');
     if (o.all === true && !Number.isFinite(Date.parse(at))) incomplete = true;
     if (sessionId && String(row.targetSessionId || '') !== sessionId) continue;
@@ -266,7 +267,6 @@ async function stewardDecisionsRead(opts) {
       mayAct: String(row.mayAct || ''),
       undoRef: (row.undoRef && typeof row.undoRef === 'object') ? row.undoRef : null,
       basis: (row.basis && typeof row.basis === 'object') ? stewardMaskDecisionArgs(row.basis) : {},
-      ...(row.cost != null ? { cost: Number(row.cost) || 0 } : {}),
       ...(row.pressed !== undefined ? { pressed: row.pressed } : {}),
     });
   }
@@ -274,38 +274,9 @@ async function stewardDecisionsRead(opts) {
   return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}), ...(o.all === true && incomplete ? { incomplete } : {}) };
 }
 
-// 管家自己花的是哪几行(170-9):它那条对话的每一次请求 —— 回合,和把自己的旧对话写成摘要的那一次(修前漏了,而那正是最大的一笔)——
-// 加上替线程做的小核对(steward-check 记在线程名下)。每日上限、用量工具、页面上那一行都用这一条。
+// 管家自己用的是哪几行(170-9):它那条对话的每一次请求 —— 回合,和把自己的旧对话写成摘要的那一次(修前漏了,而那正是最大的一笔)——
+// 加上替线程做的小核对(steward-check 记在线程名下)。用量工具、页面上那一行都用这一条。
 const stewardOwnUsage = row => row.sessionId === STEWARD_SESSION_ID || (row.kind === 'aux' && (row.note === 'steward' || row.note === 'steward-check'));
-
-// ── 170-5:有人设了每天的花费上限,花到了就停 —— 几点停的、为什么停,记进行动流水 ──────────────
-// 修前只有一条给程序看的日志,第二天早上没人知道夜里几点停的。which:'steward' 管家自己的上限(13p),'threads' 全部线程的(13n)。
-// full = { cost, currency, limit, waiting },没到上限传 null。同一天同一个上限只记一笔;重启以后先看流水里有没有,不重记。
-// 又能接着做时再记一笔(停着的时候重启过就没有这一笔:停的那一笔还在)。回几点停下的(ISO),没停回 ''。
-const STEWARD_COST_STOPS = Object.freeze({ steward: ['steward_cost_stopped', 'steward_cost_over'], threads: ['threads_cost_stopped', 'threads_cost_over'] });
-const stewardCostStops = new Map();
-async function stewardNoteCostStop(which, full) {
-  const [stoppedTool, overTool] = STEWARD_COST_STOPS[which], day = usageDayKey(Date.now()), known = stewardCostStops.get(which);
-  const write = (tool, args, reason) => stewardAppendDecision({ tool, args, mayAct: 'propose', basis: { auto: true, origin: 'day-cost', reason } });
-  if (!full) {
-    if (!known) return '';
-    stewardCostStops.delete(which); await known.found;
-    write(overTool, { since: known.at }, '没有到上限了,接着做');
-    return '';
-  }
-  if (known && known.day === day && known.limit === full.limit) { await known.found; return known.at; }
-  const stop = { day, limit: full.limit, at: nowIso() };
-  stewardCostStops.set(which, stop);
-  stop.found = (async () => {
-    const rows = known ? [] : (await stewardDecisionsRead({ limit: STEWARD_DECISIONS_LIMIT_MAX }).catch(() => ({ rows: [] }))).rows;
-    const last = rows.find(row => row.tool === stoppedTool || row.tool === overTool);
-    if (last && last.tool === stoppedTool && usageDayKey(Date.parse(last.at)) === day && Number(last.args.limit) === full.limit) { stop.at = last.at; return; }
-    const spent = [full.cost, full.currency].filter(part => part !== '' && part != null).join(' ');
-    write(stoppedTool, { spent, limit: full.limit, waiting: full.waiting }, `今天花了 ${spent},到了上限 ${full.limit}`);
-  })();
-  await stop.found;
-  return stop.at;
-}
 
 // **住在 13j 不住在 06i**:实测 manifest 里 06i@18 排在 06d@19 【之前】—— 06i 引用 06d 的
 // projectKeyForCwd 是前向边,而且会连带造出 7 条循环边(依赖图 --check 当场报)。这与 125-P1

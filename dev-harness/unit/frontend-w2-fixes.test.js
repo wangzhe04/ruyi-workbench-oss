@@ -46,7 +46,6 @@ describe('F5 等待原因本地化：stewardWaitText', () => {
   const server = {
     needsYou: () => waitReasonFor({ pending: 3 }, {}),
     lock: () => waitReasonFor({ pending: 0 }, { lock: { sessionId: 'sess_holder', title: '周报-W36' } }),
-    budgetCost: () => waitReasonFor({ pending: 0 }, { budget: { axis: 'cost_per_day', spent: 21.5, limit: 20 } }),
     budgetTurns: () => waitReasonFor({ pending: 0 }, { budget: { axis: 'turns_per_hour', spent: 120, limit: 120 } }),
     slotAhead: () => waitReasonFor({ pending: 0 }, { slot: { ahead: 2 } }),
     slotNext: () => waitReasonFor({ pending: 0 }, { slot: { ahead: 0 } }),
@@ -58,7 +57,7 @@ describe('F5 等待原因本地化：stewardWaitText', () => {
       assert.equal(stewardWaitText(wait, tZh), wait.label, `${name}：zh 与服务端 label 不一致（实得「${stewardWaitText(wait, tZh)}」，label「${wait.label}」）`);
     }
   });
-  it('英文界面：六种等待说出来的话一个中文字都没有，且带上了数字／标题', async () => {
+  it('英文界面：五种等待说出来的话一个中文字都没有，且带上了数字／标题', async () => {
     const { stewardWaitText } = await load('thread-facts.js');
     // 线程标题是用户自己起的名字（可以是中文），不算界面文案 —— 零中文的断言用英文标题的那一份。
     const asciiLock = waitReasonFor({ pending: 0 }, { lock: { sessionId: 'sess_holder', title: 'Weekly report' } });
@@ -68,9 +67,6 @@ describe('F5 等待原因本地化：stewardWaitText', () => {
     }
     assert.match(stewardWaitText(server.needsYou(), tEn), /3 pending/);
     assert.match(stewardWaitText(server.lock(), tEn), /周报-W36/, '线程标题是用户自己的字，原样带出（它不是界面文案）');
-    assert.match(stewardWaitText(server.budgetCost(), tEn), /21\.5.*20/);
-    const yuan = waitReasonFor({ pending: 0 }, { budget: { axis: 'cost_per_day', spent: 50.4, currency: 'CNY', limit: 50 } });
-    assert.match(stewardWaitText(yuan, tEn), /50\.4 CNY.*50/); assert.match(yuan.label, /50\.4 CNY.*50/);
     assert.match(stewardWaitText(server.budgetTurns(), tEn), /120.*120/);
     assert.match(stewardWaitText(server.slotAhead(), tEn), /2 ahead/);
   });
@@ -89,7 +85,7 @@ describe('F5 等待原因本地化：stewardWaitText', () => {
     const { stewardWaitText } = await load('thread-facts.js');
     const text = stewardWaitText({ reason: 'lock', label: 'x', blockedBy: { sessionId: 'sess_0123456789abcdef', title: '' } }, tEn);
     assert.ok(!/sess_/.test(text) && /another thread/.test(text), text);
-    assert.match(stewardWaitText({ reason: 'budget', label: 'x', axis: 'cost_per_day', spent: null, limit: null }, tEn), /\?.*\?/);
+    assert.match(stewardWaitText({ reason: 'budget', label: 'x', axis: 'turns_per_hour', spent: null, limit: null }, tEn), /\?.*\?/);
   });
   it('stewardWaitBlockerId：对象取 sessionId，老形状字符串照认，空回空串（修前 String(对象)＝"[object Object]"）', async () => {
     const { stewardWaitBlockerId } = await load('thread-facts.js');
@@ -112,7 +108,7 @@ describe('F5 等待原因本地化：stewardWaitText', () => {
   });
   it('服务端 waitReasonFor 只加了字段：label 逐字不变，needs_you 带 pending，budget 带 axis/spent/limit', () => {
     assert.deepEqual(Object.keys(server.needsYou()).sort(), ['label', 'pending', 'reason']);
-    assert.deepEqual(Object.keys(server.budgetCost()).sort(), ['axis', 'label', 'limit', 'reason', 'spent']);
+    assert.deepEqual(Object.keys(server.budgetTurns()).sort(), ['axis', 'label', 'limit', 'reason', 'spent']);
     assert.equal(server.needsYou().label, '等你(3 条待决)');
     assert.equal(server.slotNext().label, '等并发位：下一个就是它');
   });
@@ -242,7 +238,7 @@ describe('Ctrl+K 只有一个监听；帮助弹窗快捷键表补全', () => {
 });
 
 describe('新增文案键：两语言齐全、占位符一致、英文零中文、镜像逐字节相同', () => {
-  const KEYS = ['stewardShell.wait.needsYou', 'stewardShell.wait.lock', 'stewardShell.wait.lockUnknown', 'stewardShell.wait.budgetCost',
+  const KEYS = ['stewardShell.wait.needsYou', 'stewardShell.wait.lock', 'stewardShell.wait.lockUnknown',
     'stewardShell.wait.budgetTurns', 'stewardShell.wait.slotAhead', 'stewardShell.wait.slotNext', 'chat.attachCancelAria',
     'help.switchLens', 'help.answerQuestion', 'memory.check.fill'];
   it('每个键在 zh-CN／en-US 都有非空文案，占位符一致，英文零中文', () => {

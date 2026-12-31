@@ -188,7 +188,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // Motion dragging adds .md-* to views/hyperlink.css. Restoring the 3.5 sheet reproduces d24e2f1e...
 // 4.0 preview: views/hyperlink.css adds split view, editable timelines and Bézier controls. views/settings.css and views/steward-conversation.css handle the backup list and actual routing receipts. Restoring these sheets at HEAD reproduces b2bdfb8d…
 // 4.0 preview: views/hyperlink.css enlarges the curve beside the viewport. Restoring the previous sheet reproduces 5904460b… D51 and F3 detect the change.
-const LEGACY_STYLES_SHA256 = '287f4adda98a8cfa3c10f0ca8a3539f6ed2a49aa519cf9a848951fa236fd435c';
+// 4.0 思考档位：views/settings.css 加 .effort-*（服务商卡片里的档位下拉和「改档位」）。其余层未动。（前值 287f4add…，替回 HEAD 已复现）
+const LEGACY_STYLES_SHA256 = '66590dfa8d903dfb2eef4cdee7314fb75afff82e2fa7752de06109a67c961358';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

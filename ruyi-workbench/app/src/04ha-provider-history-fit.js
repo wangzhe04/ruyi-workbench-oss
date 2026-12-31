@@ -315,6 +315,6 @@ function retryVagueRefusal(body, error, ctx) {
 }
 // 逐个试出来的那几样里,只有最后一样是让请求通过的:前面的是无辜的,不记、也不告诉用户「这家不接受」。
 function provenDrops(dropped) {
-  const rows = dropped || [], last = rows.findLast(row => row.guess);
+  const rows = (dropped || []).filter(row => !row.innocent), last = rows.findLast(row => row.guess);
   return rows.filter(row => !row.guess || row === last);
 }

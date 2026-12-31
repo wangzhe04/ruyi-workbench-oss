@@ -493,7 +493,7 @@ const paths = {
   agentWorkflows: path.join(dataRoot(), 'agent-workflows'), // personal reusable DAG templates
   agentWorktrees: path.join(dataRoot(), 'agent-worktrees'), // optional isolated write-agent worktrees (outside the repo)
   usage: path.join(dataRoot(), 'usage'),
-  memory: path.join(dataRoot(), 'memory'), // v2 跨会话记忆(团队模式 v2 Phase3): global/ 与 project/<projectKey>/ // v1.4-OSS 用量看板: append-only monthly cost ledgers usage/YYYY-MM.jsonl
+  memory: path.join(dataRoot(), 'memory'), // v2 跨会话记忆(团队模式 v2 Phase3): global/ 与 project/<projectKey>/ // v1.4-OSS 用量看板: append-only monthly ledgers usage/YYYY-MM.jsonl
 };
 
 // v1 技能体系: 技能/目录名的安全字符集(供落盘 skills/<id>/、防路径穿越)。复用同 playbook id 的形状。
@@ -898,15 +898,13 @@ async function ensureDirs() {
   ]);
 }
 
-// ===== v1.4-OSS 用量/成本账本 (append-only monthly ledger) ================================================
+// ===== v1.4-OSS 用量账本 (append-only monthly ledger) ================================================
 // Each finished turn (both engines) appends ONE JSON line to usage/YYYY-MM.jsonl (month = the row's UTC ts).
 // Design: APPEND-ONLY, never read-modify-write, so concurrent 多会话 turns cannot corrupt a shared index the
 // way a read-modify-write index could. Empty / zero-token turns are skipped. A ledger write failure is
 // fire-and-forget (a non-critical persistence, like the rest) and must NEVER break the turn. Corrupt lines are
-// skipped at read time (safeJsonParse per line). COST SEMANTICS: every recorded `cost` is a NOTIONAL/estimate
-// figure, never an assertion of real billing (a Claude subscription or a third-party Coding Plan may not bill
-// per token at all). `costTrusted:false` marks rows whose currency amount is plan-based / not a meaningful
-// spend (see the Claude third-party endpoint path); aggregation keeps those OUT of the real costsByCurrency.
+// skipped at read time (safeJsonParse per line). Tokens and turns only: no amount of money is computed or shown. Rows
+// written before 4.0 may still carry cost/currency/costTrusted; nothing reads those fields.
 let usageLedgerChain = Promise.resolve();
 // 128f-⑥:还没轮到的那几行(见 appendUsageLedger)。退出路径上的同步补写只动 state==='queued' 的。
 const usageLedgerPending = [];
@@ -921,83 +919,27 @@ function flushUsageLedgerSync() {
   return written;
 }
 
-// Resolve the ledger source + cost-trust for a Claude CLI turn. modelsApiBase EMPTY = Anthropic direct ->
-// source 'claude-cli', CLI total_cost_usd usable as a NOTIONAL USD estimate. NON-EMPTY = a third-party
-// Anthropic-compatible endpoint (e.g. a vendor Coding Plan) whose CLI-reported cost is computed with
-// ANTHROPIC pricing and is therefore WRONG for that vendor (and often a flat monthly plan) -> record tokens
-// only, cost null, costTrusted false, and tag the source by its known preset id (else host) so grouping stays
-// honest (Claude 官方 vs 第三方端点). Runs at turn time, so CLAUDE_ENDPOINT_PRESETS (declared later) is available.
+// The ledger source of a Claude CLI turn: 'claude-cli' for Anthropic direct, else the known preset id of the third-party
+// endpoint (or its host), so that the groups of the usage page stay honest. Runs at turn time, so CLAUDE_ENDPOINT_PRESETS
+// (declared later) is available.
 function claudeLedgerSource(config) {
   let base = (config && typeof config.modelsApiBase === 'string') ? config.modelsApiBase.trim() : '';
-  // v1.4-OSS 用量看板(补): 当 config.modelsApiBase 为空时,CLI 子进程仍会继承 OS 环境里的 ANTHROPIC_BASE_URL /
-  // ANTHROPIC_BASE(effectiveAnthropicEnv 只在 modelsApiBase 非空时覆盖它们,否则原样穿透)。纯用环境变量把
-  // Claude CLI 路由到第三方端点时,CLI 报的 total_cost_usd 仍按 Anthropic 计价、对该厂商不可信 —— 据此把
-  // costTrusted 判为 false,与显式 modelsApiBase 的第三方路径一致。
+  // config.modelsApiBase 为空时,CLI 子进程仍会继承 OS 环境里的 ANTHROPIC_BASE_URL / ANTHROPIC_BASE(effectiveAnthropicEnv
+  // 只在 modelsApiBase 非空时覆盖它们,否则原样穿透),所以来源也要照它们记。
   if (!base) base = String(process.env.ANTHROPIC_BASE_URL || process.env.ANTHROPIC_BASE || '').trim();
-  if (!base) return { provider: 'claude-cli', costTrusted: true };
+  if (!base) return 'claude-cli';
   let tag = '';
   try {
     for (const p of CLAUDE_ENDPOINT_PRESETS) { if (p && p.baseUrl && base.startsWith(p.baseUrl)) { tag = p.id; break; } }
     if (!tag) tag = 'claude-endpoint:' + new URL(base).host;
   } catch { tag = 'claude-endpoint:unknown'; }
-  return { provider: tag, costTrusted: false };
+  return tag;
 }
 
-// v1.4-OSS 用量看板(补): shared Claude-turn billing-field resolver. Extracted from the main-turn ledger append
-// so BOTH the main chat turn AND a Claude sub-agent node bill identically. Cost precedence (诚实计费):
-//  (1) config.claudePricing set -> tokens×price, a meaningful estimate for direct + third-party endpoints,
-//      costTrusted:true; (2) else, Anthropic-direct only (claudeLedgerSource costTrusted), the CLI's reported
-//      total_cost_usd as a NOTIONAL USD figure; (3) else (third-party, unpriced) cost null + costTrusted false
-//      (its CLI cost is Anthropic-priced and wrong for that vendor, often a flat monthly plan not billed per token).
-// computeCostFromPricing is a hoisted function declaration, so the forward reference here is safe at call time.
-function claudeCostFields(config, inTok, outTok, costUsd) {
-  const { provider, costTrusted: directTrust } = claudeLedgerSource(config);
-  let cost = null, currency = null, costTrusted = directTrust;
-  const priced = computeCostFromPricing(config && config.claudePricing, inTok, outTok);
-  if (priced.currency) { cost = priced.cost; currency = priced.currency; costTrusted = true; }
-  else if (directTrust) { const c = Number(costUsd); if (Number.isFinite(c)) { cost = c; currency = 'USD'; } }
-  return { provider, cost, currency, costTrusted };
-}
-
-// Validate optional per-million-token pricing. Provider pricing may add cachedInputPerM and exact model
-// overrides; legacy {inputPerM,outputPerM,currency} remains byte-stable after normalization.
-function normalizePricing(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const parseRate = value => {
-    const number = Number(value);
-    return Number.isFinite(number) && number >= 0 ? number : null;
-  };
-  const inP = parseRate(raw.inputPerM), outP = parseRate(raw.outputPerM), cachedP = parseRate(raw.cachedInputPerM);
-  const cur = (typeof raw.currency === 'string') ? raw.currency.trim().slice(0, 8) : '';
-  const modelRows = [];
-  const seen = new Set();
-  for (const row of (Array.isArray(raw.models) ? raw.models : []).slice(0, 100)) {
-    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
-    const model = typeof row.model === 'string' ? row.model.trim().slice(0, 240) : '';
-    if (!model || seen.has(model)) continue;
-    const modelIn = parseRate(row.inputPerM), modelOut = parseRate(row.outputPerM), modelCached = parseRate(row.cachedInputPerM);
-    if (modelIn == null && modelOut == null && modelCached == null) continue;
-    seen.add(model);
-    modelRows.push({
-      model,
-      ...(modelIn == null ? {} : { inputPerM: modelIn }),
-      ...(modelOut == null ? {} : { outputPerM: modelOut }),
-      ...(modelCached == null ? {} : { cachedInputPerM: modelCached }),
-    });
-  }
-  if (!cur || (inP == null && outP == null && cachedP == null && !modelRows.length)) return null;
-  return {
-    inputPerM: inP == null ? 0 : inP,
-    outputPerM: outP == null ? 0 : outP,
-    currency: cur,
-    ...(cachedP == null ? {} : { cachedInputPerM: cachedP }),
-    ...(modelRows.length ? { models: modelRows } : {}),
-  };
-}
 function cachedInputTokensFromUsage(usage, missing = 0) {
   if (!usage || typeof usage !== 'object') return missing;
   // DeepSeek 原生口径是顶层 prompt_cache_hit_tokens(与 prompt_cache_miss_tokens 成对,prompt_tokens 含两者)。
-  // 它不带 prompt_tokens_details,修前缓存命中恒按 0 记 —— 用量账与回合成本把命中的输入全按未命中价算。
+  // 它不带 prompt_tokens_details,修前缓存命中恒按 0 记。
   // 有的中转站另外补一格写着 0 的占位:哪一格报了命中就用哪一格。
   const said = [usage.prompt_tokens_details?.cached_tokens, usage.input_tokens_details?.cached_tokens,
     usage.prompt_tokens_details?.cache_read_input_tokens, usage.input_tokens_details?.cache_read_input_tokens,
@@ -1007,42 +949,14 @@ function cachedInputTokensFromUsage(usage, missing = 0) {
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? Math.round(value) : missing;
 }
-// Cached input is part of input tokens for OpenAI-compatible usage frames. Charge the non-cached remainder at
-// inputPerM and cached tokens at cachedInputPerM; when the cache price is unset, conservatively use inputPerM.
-function computeCostFromPricing(pricing, inTok, outTok, cachedInTok = 0) {
-  const p = normalizePricing(pricing);
-  if (!p) return { cost: null, currency: null };
-  const input = Math.max(0, Number(inTok) || 0);
-  const cached = Math.min(input, Math.max(0, Number(cachedInTok) || 0));
-  const cachedRate = Number.isFinite(Number(p.cachedInputPerM)) ? Number(p.cachedInputPerM) : p.inputPerM;
-  const cost = (input - cached) / 1e6 * p.inputPerM + cached / 1e6 * cachedRate + (Number(outTok) || 0) / 1e6 * p.outputPerM;
-  return { cost: Number.isFinite(cost) ? cost : null, currency: p.currency };
-}
-// Exact model override wins within one provider; missing cached price continues to fall back to that row's input rate.
-function computeProviderCost(provider, inTok, outTok, cachedInTok = 0, model = '') {
-  const pricing = normalizePricing(provider && provider.pricing);
-  if (!pricing) return { cost: null, currency: null };
-  const modelId = String(model || provider && provider.model || '').trim();
-  const override = Array.isArray(pricing.models) ? pricing.models.find(row => row.model === modelId) : null;
-  const resolved = override ? {
-    inputPerM: override.inputPerM == null ? pricing.inputPerM : override.inputPerM,
-    outputPerM: override.outputPerM == null ? pricing.outputPerM : override.outputPerM,
-    cachedInputPerM: override.cachedInputPerM ?? pricing.cachedInputPerM ?? override.inputPerM ?? pricing.inputPerM,   // 都没填缓存价:按这个模型自己的输入价
-    currency: pricing.currency,
-  } : pricing;
-  return computeCostFromPricing(resolved, inTok, outTok, cachedInTok);
-}
-
-// 一次小请求(起草、起名、修 JSON、核对)的费用行。端点没报用量就不记、不估;记账绝不影响调用它的那件事。
+// 一次小请求(起草、起名、修 JSON、核对)的用量行。端点没报用量就不记、不估;记账绝不影响调用它的那件事。
 function bookAuxUsage(provider, completion, note, sessionId, turnSeq, agentKey) {
   try {
     const u = completion && completion.usage;
     if (!u) return;
     const inTok = Number(u.prompt_tokens ?? u.input_tokens) || 0, outTok = Number(u.completion_tokens ?? u.output_tokens) || 0;
     if (inTok <= 0 && outTok <= 0) return;
-    const cachedInTok = cachedInputTokensFromUsage(u), model = completion.model || provider.model || '';
-    const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
-    appendUsageLedger({ sessionId, engine: 'openai', provider: provider.id, model, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq, kind: 'aux', note, agentKey });
+    appendUsageLedger({ sessionId, engine: 'openai', provider: provider.id, model: completion.model || provider.model || '', inTok, outTok, cachedInTok: cachedInputTokensFromUsage(u), estimated: false, turnSeq, kind: 'aux', note, agentKey });
   } catch { /* 记账绝不可影响起草、核对与节点执行 */ }
 }
 
@@ -1051,12 +965,7 @@ function appendUsageLedger(entry) {
     const inTok = Math.max(0, Math.round(Number(entry.inTok) || 0));
     const outTok = Math.max(0, Math.round(Number(entry.outTok) || 0));
     const cachedInTok = Math.min(inTok, Math.max(0, Math.round(Number(entry.cachedInTok) || 0)));
-    // NB: Number(null) === 0, so guard null/undefined explicitly — a tokens-only turn must stay cost:null.
-    const costNum = (entry.cost == null) ? NaN : Number(entry.cost);
-    // v1.4-OSS 用量看板(补): skip a truly empty row — zero tokens AND no trusted positive cost. A row that reports
-    // a real cost but no per-token usage (e.g. a Claude-plan aux call billed a flat amount) is KEPT so its spend
-    // is not silently lost. costNum is computed above so this guard can see it.
-    if (inTok <= 0 && outTok <= 0 && !(Number.isFinite(costNum) && costNum > 0)) return;
+    if (inTok <= 0 && outTok <= 0) return;
     const ts = (typeof entry.ts === 'string' && entry.ts) ? entry.ts : nowIso();
     const rec = {
       ts,
@@ -1065,15 +974,12 @@ function appendUsageLedger(entry) {
       provider: String(entry.provider || ''),
       model: String(entry.model || ''),
       inTok, outTok, cachedInTok,
-      cost: Number.isFinite(costNum) ? costNum : null,
-      currency: (typeof entry.currency === 'string' && entry.currency) ? entry.currency : null,
-      costTrusted: entry.costTrusted !== false, // false = plan-based / notional (kept out of real cost totals)
       estimated: entry.estimated === true,
       turnSeq: Number(entry.turnSeq) || 0,
       // v1.4-OSS 用量看板(补): kind is three-valued — 'turn' (top-level chat turn), 'subagent' (an Agent 工作流 /
       // orchestrate_agents DAG node), or 'aux' (a non-turn helper call: 压缩摘要 / playbook 起草 等). Old rows without a
       // kind read as 'turn' (向后兼容). agentKey/subagentId are stamped only for sub-agent rows so the dashboard
-      // can attribute a DAG node's spend; both truncated to a sane length.
+      // can attribute a DAG node's tokens; both truncated to a sane length.
       kind: entry.kind === 'subagent' ? 'subagent' : (entry.kind === 'aux' ? 'aux' : 'turn'),
     };
     if (entry.agentKey != null && String(entry.agentKey)) rec.agentKey = String(entry.agentKey).slice(0, 120);
@@ -1085,7 +991,7 @@ function appendUsageLedger(entry) {
     const file = path.join(paths.usage, ts.slice(0, 7) + '.jsonl');
     // 128f-⑥:排队的这一行先登记进 usageLedgerPending(状态 queued)—— 退出路径(SIGINT／SIGTERM／未捕获异常都走
     // process.exit)上链还没轮到它,flushUsageLedgerSync 用同步 I/O 把 queued 的补写掉;正在写的那一行(writing)
-    // 不补:它落没落盘不知道,补了可能记两遍(费用翻倍比少一行更糟)。
+    // 不补:它落没落盘不知道,补了可能记两遍(用量翻倍比少一行更糟)。
     const pending = { file, line, state: 'queued' };
     usageLedgerPending.push(pending);
     // One global append chain so multi-session concurrent writes never interleave a half-line.
@@ -1105,7 +1011,7 @@ function appendUsageLedger(entry) {
       if (rec.kind === 'turn') bumpMissionChangeSeq(rec.sessionId, {
         type: 'budget',
         cursor: { turnSeq: rec.turnSeq, engine: rec.engine },
-        detail: { inTok: rec.inTok, outTok: rec.outTok, cachedInTok: rec.cachedInTok, cost: rec.cost, currency: rec.currency || '', estimated: rec.estimated },
+        detail: { inTok: rec.inTok, outTok: rec.outTok, cachedInTok: rec.cachedInTok, estimated: rec.estimated },
       });
     }).catch(() => {}); // fire-and-forget: a ledger failure must never wedge the chain or the turn
   } catch { /* never let accounting break a turn */ }
@@ -1190,13 +1096,13 @@ async function readUsageRows(lowerMs, { strict } = {}) {
 //   · 对外只有 forEachUsageRow(lowerMs, fn):次序(readdir 次序的月份文件 → 文件内行序)、过滤(月份键 + ts 下界 +
 //     坏行/坏 ts 跳过)与 readUsageRows 逐条相同,调用方原来的累加代码一字不改,浮点累加次序因此也不变。
 //   · fn 拿到的是【复用的】视图对象:只许在回调里读,不许留引用。数值列存的是 Number(原值)(六个消费方本来就先
-//     Number() 再用),字符串类字段原值入字典(连类型一起保真:typeof 判断照旧),costTrusted 只在原值 === false
-//     时为 false,estimated 只在原值 === true 时为 true —— 与消费方的判据一一对应。多出一个 tsMs(= Date.parse(ts))。
+//     Number() 再用),字符串类字段原值入字典(连类型一起保真:typeof 判断照旧),estimated 只在原值 === true
+//     时为 true —— 与消费方的判据一一对应。多出一个 tsMs(= Date.parse(ts))。
 //   · RUYI_USAGE_CACHE=0 退回修前的整读路径(逃生口,也是 unit/usage-ledger-cache 差分测试的对照组)。
 const USAGE_CACHE_CHECK_BYTES = 256;
 const USAGE_CACHE_YIELD_LINES = 4000;
 const USAGE_CACHE_YIELD_ROWS = 25000;   // 遍历时每这么多行让一次(约 10 ms 一片)   // 整月首次解析时每这么多行让一次事件循环(70 MB 的账不再一口气占住主线程)
-const USAGE_CACHE_ROW_BYTES = 8 * 5 + 1 + 4 * 7;   // 五个 Float64 列 + 标志位 + 七个字典号
+const USAGE_CACHE_ROW_BYTES = 8 * 4 + 1 + 4 * 6;   // 四个 Float64 列 + 标志位 + 六个字典号
 const usageLedgerCache = {
   months: new Map(),            // 月份文件名 -> { size, mtimeMs, committed, check, cols, tail }
   dict: [], dictIndex: new Map(), dictObjectIndex: new Map(),
@@ -1235,17 +1141,17 @@ function usageDictId(value) {
   if (id === undefined) { id = usageLedgerCache.dict.length; usageLedgerCache.dict.push(value); usageLedgerCache.dictIndex.set(value, id); }
   return id;
 }
-const USAGE_DICT_COLUMNS = ['sessionId', 'engine', 'provider', 'model', 'currency', 'kind', 'note'];
+const USAGE_DICT_COLUMNS = ['sessionId', 'engine', 'provider', 'model', 'kind', 'note'];
 function usageColumns(capacity) {
   const cap = Math.max(4, capacity | 0);
-  const cols = { n: 0, cap, tsMs: new Float64Array(cap), inTok: new Float64Array(cap), outTok: new Float64Array(cap), cachedInTok: new Float64Array(cap), cost: new Float64Array(cap), flags: new Uint8Array(cap), tsRaw: new Map() };
+  const cols = { n: 0, cap, tsMs: new Float64Array(cap), inTok: new Float64Array(cap), outTok: new Float64Array(cap), cachedInTok: new Float64Array(cap), estimated: new Uint8Array(cap), tsRaw: new Map() };
   for (const key of USAGE_DICT_COLUMNS) cols[key] = new Uint32Array(cap);
   return cols;
 }
 function usageColumnsGrow(cols) {
   // 小列倍增;大列(整月解析完收紧过的)每次只多留 1/8 —— 一个月几万行,追加一行就翻倍太浪费
   const cap = cols.cap < 4096 ? cols.cap * 2 : cols.cap + (cols.cap >> 3);
-  for (const key of ['tsMs', 'inTok', 'outTok', 'cachedInTok', 'cost', 'flags', ...USAGE_DICT_COLUMNS]) {
+  for (const key of ['tsMs', 'inTok', 'outTok', 'cachedInTok', 'estimated', ...USAGE_DICT_COLUMNS]) {
     const next = new cols[key].constructor(cap); next.set(cols[key]); cols[key] = next;
   }
   cols.cap = cap;
@@ -1271,7 +1177,7 @@ function usageTsIsCanonical(ts) {
 }
 // 字典号:相邻行的会话/引擎/模型多半相同,每列记住上一个值,命中就不查 Map。
 function usageColumnsDictMemo() {
-  return { sessionId: [NaN, 0], engine: [NaN, 0], provider: [NaN, 0], model: [NaN, 0], currency: [NaN, 0], kind: [NaN, 0], note: [NaN, 0] };
+  return { sessionId: [NaN, 0], engine: [NaN, 0], provider: [NaN, 0], model: [NaN, 0], kind: [NaN, 0], note: [NaN, 0] };
 }
 function usageDictIdMemo(memo, value) {
   if (memo[0] === value) return memo[1];   // NaN 初值永不相等;JSON 里也出不来 NaN
@@ -1291,14 +1197,13 @@ function usageColumnsPushLine(cols, line) {
   cols.tsMs[i] = t;
   // ts 原串只在它不是 toISOString 的规范写法时才另存(byModel.lastAt 要原样回显那一行的 ts)
   if (!usageTsIsCanonical(rec.ts)) cols.tsRaw.set(i, rec.ts);
-  cols.inTok[i] = Number(rec.inTok); cols.outTok[i] = Number(rec.outTok); cols.cachedInTok[i] = Number(rec.cachedInTok); cols.cost[i] = Number(rec.cost);
-  cols.flags[i] = (rec.costTrusted === false ? 1 : 0) | (rec.estimated === true ? 2 : 0);
+  cols.inTok[i] = Number(rec.inTok); cols.outTok[i] = Number(rec.outTok); cols.cachedInTok[i] = Number(rec.cachedInTok);
+  cols.estimated[i] = rec.estimated === true ? 1 : 0;
   const memo = cols.dictMemo || (cols.dictMemo = usageColumnsDictMemo());
   cols.sessionId[i] = usageDictIdMemo(memo.sessionId, rec.sessionId);
   cols.engine[i] = usageDictIdMemo(memo.engine, rec.engine);
   cols.provider[i] = usageDictIdMemo(memo.provider, rec.provider);
   cols.model[i] = usageDictIdMemo(memo.model, rec.model);
-  cols.currency[i] = usageDictIdMemo(memo.currency, rec.currency);
   cols.kind[i] = usageDictIdMemo(memo.kind, rec.kind);
   cols.note[i] = usageDictIdMemo(memo.note, rec.note);
   return true;
@@ -1317,7 +1222,7 @@ async function usageColumnsParseText(cols, text, yieldBetween) {
 function usageColumnsShrink(cols) {
   const cap = Math.max(4, cols.n);
   if (cap >= cols.cap) return cols;
-  for (const key of ['tsMs', 'inTok', 'outTok', 'cachedInTok', 'cost', 'flags', ...USAGE_DICT_COLUMNS]) cols[key] = cols[key].slice(0, cap);
+  for (const key of ['tsMs', 'inTok', 'outTok', 'cachedInTok', 'estimated', ...USAGE_DICT_COLUMNS]) cols[key] = cols[key].slice(0, cap);
   cols.cap = cap;
   return cols;
 }
@@ -1325,7 +1230,7 @@ function usageColumnsAppend(dst, src) {
   for (let j = 0; j < src.n; j++) {
     if (dst.n === dst.cap) usageColumnsGrow(dst);
     const i = dst.n++;
-    for (const key of ['tsMs', 'inTok', 'outTok', 'cachedInTok', 'cost', 'flags', ...USAGE_DICT_COLUMNS]) dst[key][i] = src[key][j];
+    for (const key of ['tsMs', 'inTok', 'outTok', 'cachedInTok', 'estimated', ...USAGE_DICT_COLUMNS]) dst[key][i] = src[key][j];
     if (src.tsRaw.has(j)) dst.tsRaw.set(i, src.tsRaw.get(j));
   }
 }
@@ -1476,29 +1381,14 @@ async function forEachUsageRow(lowerMs, fn, opts = {}) {
       const t = c.tsMs[i];
       if (lowerMs > 0 && t < lowerMs) { skipped++; continue; }
       visited++;
-      const flags = c.flags[i];
       view.tsMs = t; view.tsRaw = c.tsRaw.size ? c.tsRaw.get(i) : undefined;
-      view.inTok = c.inTok[i]; view.outTok = c.outTok[i]; view.cachedInTok = c.cachedInTok[i]; view.cost = c.cost[i];
-      view.costTrusted = (flags & 1) === 0; view.estimated = (flags & 2) !== 0;
+      view.inTok = c.inTok[i]; view.outTok = c.outTok[i]; view.cachedInTok = c.cachedInTok[i];
+      view.estimated = c.estimated[i] === 1;
       view.sessionId = dict[c.sessionId[i]]; view.engine = dict[c.engine[i]]; view.provider = dict[c.provider[i]]; view.model = dict[c.model[i]];
-      view.currency = dict[c.currency[i]]; view.kind = dict[c.kind[i]]; view.note = dict[c.note[i]];
+      view.kind = dict[c.kind[i]]; view.note = dict[c.note[i]];
       fn(view);
     }
   }
-}
-// What today cost, each currency by itself: amounts of two currencies are never added up. A daily limit is a plain number, and any one
-// currency can reach it, so the answer is the currency with the largest sum. Plan-based amounts do not count (costTrusted).
-async function usageTodayCost(keep) {
-  const now = Date.now(), today = usageDayKey(now), dayKeyOf = usageDayKeyMemo(), sums = new Map();
-  // 性能批 P1:只有今天的行会被计入,下界取本地今天 0 点 —— 旧月份整份跳过,结果与整读逐条判日相同。
-  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
-    if (!row || (keep && !keep(row)) || dayKeyOf(row.tsMs) !== today || row.costTrusted === false) return;
-    const value = Number(row.cost), currency = row.currency || '';
-    if (Number.isFinite(value)) sums.set(currency, (sums.get(currency) || 0) + value);
-  });
-  let top = { cost: 0, currency: '' };
-  for (const [currency, sum] of sums) if (sum > top.cost) top = { cost: Math.round(sum * 1e6) / 1e6, currency };
-  return top;
 }
 // 视图:字段在构造时一次定形(defineProperty 之后再挂字段会让 V8 把对象降成字典模式,每行十几次读写全变慢);
 // ts 走原型上的 getter,按需拼规范串。tsRaw:只有原值不是 toISOString 规范写法时才有值(回退路径下恒为原值)——
@@ -1506,10 +1396,9 @@ async function usageTodayCost(keep) {
 class UsageRowView {
   constructor() {
     this.tsMs = 0; this.tsRaw = undefined;
-    this.inTok = 0; this.outTok = 0; this.cachedInTok = 0; this.cost = 0;
-    this.costTrusted = true; this.estimated = false;
+    this.inTok = 0; this.outTok = 0; this.cachedInTok = 0; this.estimated = false;
     this.sessionId = undefined; this.engine = undefined; this.provider = undefined; this.model = undefined;
-    this.currency = undefined; this.kind = undefined; this.note = undefined;
+    this.kind = undefined; this.note = undefined;
   }
   get ts() { return this.tsRaw !== undefined ? this.tsRaw : new Date(this.tsMs).toISOString(); }
 }
@@ -1533,8 +1422,7 @@ function usageLedgerCacheStats() {
   for (const entry of usageLedgerCache.months.values()) { rows += entry.cols.n; residentBytes += entry.cols.cap * USAGE_CACHE_ROW_BYTES; }
   return { ...usageLedgerCache.stats, months: usageLedgerCache.months.size, rows, residentBytes, dictSize: usageLedgerCache.dict.length };
 }
-// Aggregate the ledger for a range into the /api/usage/summary shape. costsByCurrency holds ONLY trusted,
-// non-plan-based costs; planBasedTurns counts turns whose cost is plan-based/notional (surfaced separately).
+// Aggregate the ledger for a range into the /api/usage/summary shape: tokens and turns.
 // Dimensions: engine / provider / session / day / model (117x-M1 added byModel; see its comment in the loop).
 async function buildUsageSummary(range) {
   const config = await readConfig().catch(() => ({}));
@@ -1553,8 +1441,7 @@ async function buildUsageSummary(range) {
     for (const [id, e] of merged) titles.set(String(id), (e && e.title) || '');
   } catch { /* index optional */ }
 
-  const addCost = (bucket, cur, cost) => { bucket[cur] = (bucket[cur] || 0) + cost; };
-  const totals = { inTok: 0, outTok: 0, cachedInTok: 0, turns: 0, subagentTurns: 0, auxCalls: 0, estimatedTurns: 0, planBasedTurns: 0, costsByCurrency: {} };
+  const totals = { inTok: 0, outTok: 0, cachedInTok: 0, turns: 0, subagentTurns: 0, auxCalls: 0, estimatedTurns: 0 };
   const byEngine = new Map(), byProvider = new Map(), bySession = new Map(), byDay = new Map(), byModel = new Map();
   const dayKeyOf = usageDayKeyMemo();
   const modelKeys = new Map();   // eng -> pid -> mid -> JSON 键(每个三元组只 stringify 一次)
@@ -1567,42 +1454,35 @@ async function buildUsageSummary(range) {
 
   await forEachUsageRow(usageRangeLowerMs(range, now), r => {
     const inTok = Number(r.inTok) || 0, outTok = Number(r.outTok) || 0, cachedInTok = Math.min(inTok, Number(r.cachedInTok) || 0);
-    const cost = Number(r.cost), cur = (typeof r.currency === 'string' && r.currency) ? r.currency : null;
-    const trusted = r.costTrusted !== false;
-    const hasCost = trusted && cur && Number.isFinite(cost);
     totals.inTok += inTok; totals.outTok += outTok; totals.cachedInTok += cachedInTok; totals.turns += 1;
     if (r.kind === 'subagent') totals.subagentTurns += 1; // v1.4-OSS 用量看板(补): DAG/子代理回合独立计数
     if (r.kind === 'aux') totals.auxCalls += 1; // v1.4-OSS 用量看板(补): 辅助调用(压缩/起草等)独立计数
     if (r.estimated === true) totals.estimatedTurns += 1;
-    if (!trusted) totals.planBasedTurns += 1;
-    if (hasCost) addCost(totals.costsByCurrency, cur, cost);
     const eng = r.engine === 'claude' ? 'claude' : 'openai';
-    let em = byEngine.get(eng); if (!em) byEngine.set(eng, em = { engine: eng, inTok: 0, outTok: 0, cachedInTok: 0, turns: 0, planBasedTurns: 0, costsByCurrency: {} });
-    em.inTok += inTok; em.outTok += outTok; em.cachedInTok += cachedInTok; em.turns += 1; if (!trusted) em.planBasedTurns += 1; if (hasCost) addCost(em.costsByCurrency, cur, cost);
+    let em = byEngine.get(eng); if (!em) byEngine.set(eng, em = { engine: eng, inTok: 0, outTok: 0, cachedInTok: 0, turns: 0 });
+    em.inTok += inTok; em.outTok += outTok; em.cachedInTok += cachedInTok; em.turns += 1;
     const pid = String(r.provider || '');
-    let pm = byProvider.get(pid); if (!pm) byProvider.set(pid, pm = { provider: pid, label: labels.get(pid) || pid, inTok: 0, outTok: 0, cachedInTok: 0, turns: 0, planBasedTurns: 0, costsByCurrency: {} });
-    pm.inTok += inTok; pm.outTok += outTok; pm.cachedInTok += cachedInTok; pm.turns += 1; if (!trusted) pm.planBasedTurns += 1; if (hasCost) addCost(pm.costsByCurrency, cur, cost);
+    let pm = byProvider.get(pid); if (!pm) byProvider.set(pid, pm = { provider: pid, label: labels.get(pid) || pid, inTok: 0, outTok: 0, cachedInTok: 0, turns: 0 });
+    pm.inTok += inTok; pm.outTok += outTok; pm.cachedInTok += cachedInTok; pm.turns += 1;
     const sid = String(r.sessionId || '');
-    let sm = bySession.get(sid); if (!sm) bySession.set(sid, sm = { sessionId: sid, title: titles.get(sid) || '', inTok: 0, outTok: 0, cachedInTok: 0, turns: 0, planBasedTurns: 0, costsByCurrency: {} });
-    sm.inTok += inTok; sm.outTok += outTok; sm.cachedInTok += cachedInTok; sm.turns += 1; if (!trusted) sm.planBasedTurns += 1; if (hasCost) addCost(sm.costsByCurrency, cur, cost);
+    let sm = bySession.get(sid); if (!sm) bySession.set(sid, sm = { sessionId: sid, title: titles.get(sid) || '', inTok: 0, outTok: 0, cachedInTok: 0, turns: 0 });
+    sm.inTok += inTok; sm.outTok += outTok; sm.cachedInTok += cachedInTok; sm.turns += 1;
     const tsMs = r.tsMs;
     const dk = dayKeyOf(tsMs);
-    let dm = byDay.get(dk); if (!dm) byDay.set(dk, dm = { date: dk, inTok: 0, outTok: 0, cachedInTok: 0, costsByCurrency: {} });
-    dm.inTok += inTok; dm.outTok += outTok; dm.cachedInTok += cachedInTok; if (hasCost) addCost(dm.costsByCurrency, cur, cost);
+    let dm = byDay.get(dk); if (!dm) byDay.set(dk, dm = { date: dk, inTok: 0, outTok: 0, cachedInTok: 0 });
+    dm.inTok += inTok; dm.outTok += outTok; dm.cachedInTok += cachedInTok;
     // 117x-M1: byModel. Keyed by the (engine, provider, model) TRIPLE, not by model id alone: the same id can be
     // served by two providers, and collapsing them would force us to invent one provider/engine for the entry.
     // Rows whose `model` is empty are SKIPPED entirely (NOT bucketed into a "未记录模型" group): byModel exists to
     // drive the model selector's 常用置顶/副行, and an entry with no id can neither be selected nor pinned — 设计页
     // §11.17.7 ④ spells it out: 「把 model 字段删掉 -> 该条不进 byModel 而不是记成空串」. Consequence (and the
     // invariant its lock pins): sum(byModel.turns) === sum(byEngine.turns) - (rows carrying an empty model).
-    // Everything else reuses the exact same 口径 as the four dimensions above (addCost/roundB/finishGroup), so a
-    // model entry's planBased flag and costsByCurrency mean precisely what a provider entry's do.
     const mid = String(r.model || '');
     if (mid) {
       const mk = modelKeyOf(eng, pid, mid); // JSON-array key: unambiguous whatever characters an id carries
       let mm = byModel.get(mk);
-      if (!mm) byModel.set(mk, mm = { model: mid, provider: pid, label: labels.get(pid) || pid, engine: eng, inTok: 0, outTok: 0, cachedInTok: 0, turns: 0, planBasedTurns: 0, costsByCurrency: {}, lastAt: '', lastMs: 0, lastTsRaw: undefined });
-      mm.inTok += inTok; mm.outTok += outTok; mm.cachedInTok += cachedInTok; mm.turns += 1; if (!trusted) mm.planBasedTurns += 1; if (hasCost) addCost(mm.costsByCurrency, cur, cost);
+      if (!mm) byModel.set(mk, mm = { model: mid, provider: pid, label: labels.get(pid) || pid, engine: eng, inTok: 0, outTok: 0, cachedInTok: 0, turns: 0, lastAt: '', lastMs: 0, lastTsRaw: undefined });
+      mm.inTok += inTok; mm.outTok += outTok; mm.cachedInTok += cachedInTok; mm.turns += 1;
       // lastAt = the ts of this group's MOST RECENT ledger row, kept as that row's own ISO string so it reads
       // exactly like the `ts` on the line it came from (设计页 §11.17.2「常用」按最近一次使用时间排序). A row whose
       // ts does not parse is ignored FOR lastAt ONLY — it still counts in this entry's tokens/turns — so lastAt can
@@ -1612,28 +1492,6 @@ async function buildUsageSummary(range) {
       if (Number.isFinite(tsMs) && tsMs > mm.lastMs) { mm.lastMs = tsMs; mm.lastTsRaw = r.tsRaw; }
     }
   });
-  // Round every currency bucket to 6 dp to shed binary-float noise (0.30000000000000004 -> 0.3), and derive a
-  // per-entry planBased flag: true ONLY when the entry has plan-based turns AND no trusted cost to show (so a
-  // mixed entry that still has a real cost keeps showing it, and the front-end can honestly badge 计划内计费).
-  const round6 = n => Math.round((Number(n) || 0) * 1e6) / 1e6;
-  const roundB = b => { for (const k of Object.keys(b)) b[k] = round6(b[k]); return b; };
-  const finishGroup = m => { roundB(m.costsByCurrency); m.planBased = m.planBasedTurns > 0 && Object.keys(m.costsByCurrency).length === 0; };
-  roundB(totals.costsByCurrency);
-  for (const m of byEngine.values()) finishGroup(m);
-  for (const m of byProvider.values()) finishGroup(m);
-  for (const m of bySession.values()) finishGroup(m);
-  for (const m of byModel.values()) finishGroup(m); // same 口径 as the three groups above, deliberately not a second one
-  for (const m of byDay.values()) roundB(m.costsByCurrency);
-
-  // Budget: CURRENT local month's TRUSTED spend in the budget currency (independent of `range`).
-  let budget = null;
-  const ub = config.usageBudget;
-  if (ub && typeof ub === 'object' && Number(ub.monthly) > 0 && typeof ub.currency === 'string' && ub.currency) {
-    const spent = Object.assign(Object.create(null), { [ub.currency]: 0 });   // 按币种各记各的:预算只算自己的币种,别的不换算、单列出来
-    await forEachUsageRow(usageRangeLowerMs('month', now), r => { const c = Number(r.cost); if (r.costTrusted !== false && Number.isFinite(c) && c && typeof r.currency === 'string' && r.currency) spent[r.currency] = (spent[r.currency] || 0) + c; });
-    const { [ub.currency]: own, ...uncounted } = roundB(spent);
-    budget = { monthly: Number(ub.monthly), currency: ub.currency, spentThisMonth: own, uncounted };
-  }
   return {
     ok: true, range, totals,
     byEngine: [...byEngine.values()],
@@ -1647,7 +1505,6 @@ async function buildUsageSummary(range) {
       .map(({ lastMs, lastTsRaw, ...rest }) => ({ ...rest, lastAt: lastMs > 0 ? String(lastTsRaw !== undefined ? lastTsRaw : new Date(lastMs).toISOString()) : rest.lastAt })),
     bySession: [...bySession.values()].sort((a, b) => (b.inTok + b.outTok) - (a.inTok + a.outTok)).slice(0, 20),
     byDay: [...byDay.values()].sort((a, b) => a.date < b.date ? -1 : (a.date > b.date ? 1 : 0)),
-    budget,
   };
 }
 

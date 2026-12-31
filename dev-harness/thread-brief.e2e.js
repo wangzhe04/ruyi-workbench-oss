@@ -25,7 +25,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  (F) 管家会话不起名(它不是线程)。
 //  (G) 端点解析:配了 stewardProviderId 就用它(模型跟 stewardModel);配了却不在 providers 列表
 //      -> 不生成(fail-closed,不静默换成别的端点)。
-//  (H) 记账:aux 台账里是 note:'thread-brief',**不是** 'steward'(不进管家日费用熔断)。
+//  (H) 记账:aux 台账里是 note:'thread-brief',**不是** 'steward'(不算在管家今天用的 token 里)。
 //  (I) 解析器 parseThreadBrief:围栏/前后杂字/数组/缺 title/空串。
 //  (J) 落盘时就夹死上限:超长 title/gist 在会话头上已经是 24/80 字。
 //  (K) 116-5b 消费面:事项卡片(看板/抽屉/「现在这一件」读的那一份)带 displayTitle 与 brief、
@@ -351,7 +351,7 @@ try {
     const mine = rows.filter(r => r.note === 'thread-brief');
     ok(mine.length > 0, `H1 起名字的调用进了用量台账(got ${mine.length} 行)`);
     ok(mine.every(r => r.kind === 'aux'), "H2 记的是 kind:'aux'(与 playbook-draft / json-repair 同款)");
-    ok(mine.every(r => r.note !== 'steward'), 'H3 **不是** steward —— 它不是管家回合,不该进管家日费用熔断');
+    ok(mine.every(r => r.note !== 'steward'), 'H3 **不是** steward —— 它不是管家回合,不该算在管家今天用的 token 里');
   }
 
   /* ═════════ (I) 解析器 ═════════ */

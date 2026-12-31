@@ -104,8 +104,8 @@ const CRITICAL_IDS = [
   // 右侧用户工作区（底层执行工具不暴露为页签）。
   'toolPane', 'tab-files', 'tab-changes', 'tab-artifacts', 'tab-audit', 'tab-agent-runs',
   'agentRunsList', 'agentRunsRefreshBtn', 'toggleToolsBtn',
-  // 成本/用量看板(usage-dashboard.e2e 依赖):用量页签面板 + 刷新 + 预算/Claude单价配置字段。
-  'tab-usage', 'usagePanel', 'usageRefreshBtn', 'cfgUsageBudgetMonthly', 'cfgUsageBudgetCurrency', 'cfgClaudePriceIn', 'cfgClaudePriceOut',
+  // 用量看板(usage-dashboard.e2e 依赖):用量页签面板 + 刷新。
+  'tab-usage', 'usagePanel', 'usageRefreshBtn',
   // 命令面板 / 技能库 / 帮助。122-L1b(36 号文 §2.12):'moreMenuBtn' 随「更多」整枚退役 —— 齿轮菜单收成一层七项,
   // 它点开那层里的四样在菜单里各有一枚真控件(#themeToggle/#uiModeToggle/#capBadge/#helpBtn)。ia.e2e ⑥ 钉「零枚」。
   'paletteModal', 'paletteInput', 'paletteList', 'skillModal', 'skillSearch', 'skillList', 'helpModal', 'helpBtn',
@@ -148,7 +148,6 @@ const CRITICAL_CLASSES = [
   'modal-backdrop',     // 弹层遮罩(closeModal / Esc 关闭链路)
   'tool-tabs',          // 右侧/设置页签容器
   'toast',              // toast() 通知
-  'usage-budget-banner',// 用量看板:预算软告警条(usageBudgetBanner 构建)
   'usage-bar-fill',     // 用量看板:手绘 SVG 水平条填充(usageBarSvg setAttribute class)
   'usage-trend-bar',    // 用量看板:日趋势 SVG 柱(usageTrendSvg 构建)
 ];
@@ -182,8 +181,8 @@ const CRITICAL_FUNCS = [
   'handleSubagentEvent', 'isNativeClaudeBackgroundAck',
   'loadAgentRuns', 'renderAgentRuns', 'agentRunAction',
   'populateSubagentPreferenceSelects', 'createDiffs',
-  // 成本/用量看板(usage-dashboard.e2e 依赖):懒加载 + 渲染 + 手绘 SVG 条/趋势。
-  'loadUsage', 'renderUsage', 'usageBar', 'usageBarSvg', 'usageTrendSvg', 'usageBudgetBanner', 'fmtMoney',
+  // 用量看板(usage-dashboard.e2e 依赖):懒加载 + 渲染 + 手绘 SVG 条/趋势。
+  'loadUsage', 'renderUsage', 'usageBar', 'usageBarSvg', 'usageTrendSvg',
   // Phase 1 抽离的纯工具 / 网络函数(util.js / net.js)—— 拆后聚合源码里仍须有定义。
   'escapeHtml', 'fmtBytes', 'fmtTime', 'fmtTokens', 'autoGrow', 'toast', 'setStatus',
   'wcwToken', 'authHeaders', 'api', 'apiErrText',

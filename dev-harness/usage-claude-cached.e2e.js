@@ -6,18 +6,17 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // provider 侧则一直有值)。数据其实拿得到:05-claude-engine.js:761 早就在读
 // usage.usage.cache_read_input_tokens / cache_creation_input_tokens(用于上下文估算),只是没塞进 ledger。
 //
-// 本件验证修复后 ledger/看板口径不再对 Claude 会话空缺,同时反证「费用计算不受影响」——Claude 引擎走
-// CLI 自带 costUsd 计费,cache 命中数值只改变 cachedInTok,不改变 cost/currency。
+// 本件验证修复后 ledger/看板口径不再对 Claude 会话空缺。CLI 结果帧自带 total_cost_usd,账本行里没有它。
 //
 // fake-claude.js 的新增 'cachehit' 测试缝场景(见 ruyi-workbench/tools/fake-claude.js)结果帧带
-// cache_read_input_tokens:500 + cache_creation_input_tokens:100(=600),input/output/cost 与既有 'happy'
-// 场景一致(812/214/0.0123 USD) —— 纯加字段,不改变任何既有场景/既有 e2e 的行为。
+// cache_read_input_tokens:500 + cache_creation_input_tokens:100(=600),input/output 与既有 'happy'
+// 场景一致(812/214) —— 纯加字段,不改变任何既有场景/既有 e2e 的行为。
 //
 // 覆盖:
 //   ① 普通(无 cachehit 关键词)Claude 主回合:ledger 行 cachedInTok 字段存在且为 0(「缺失按 0」,不是
 //      undefined/NaN/字段整个不存在)——回归锁,证明此前「整个字段不写」的口径不再出现。
 //   ② cachehit 主回合(05-claude-engine.js 的 appendUsageLedger,§P2-18 三处之一):cachedInTok === 600,
-//      inTok/outTok/cost/currency/costTrusted 与无 cache 时完全一致(费用计算不受影响)。
+//      inTok 含缓存、outTok 与无 cache 时一致,行里没有金额。
 //   ③ cachehit Claude 子代理(07-autonomy.js 的 appendUsageLedger,§P2-18 三处之二):同样 cachedInTok === 600。
 //   ④ 下游 GET /api/usage/summary:totals.cachedInTok 与 byEngine claude 一行都反映非零缓存,
 //      不再对 Claude 会话恒为空(用户可见口径的最终验收点)。
@@ -40,7 +39,8 @@ const MONTH = new Date().toISOString().slice(0, 7);
 const LEDGER = path.join(USAGE_DIR, MONTH + '.jsonl');
 
 const CACHE_READ = 500, CACHE_CREATE = 100, CACHED_EXPECT = CACHE_READ + CACHE_CREATE; // 与 fake-claude.js 'cachehit' 场景对齐
-const CL_IN = 812, CL_OUT = 214, CL_COST = 0.0123; // fake-claude.js resultEvt 的既有默认值(cache 字段是纯加项,不改这三个)
+const CL_IN = 812, CL_OUT = 214; // fake-claude.js resultEvt 的既有默认值(cache 字段是纯加项,不改这两个)
+const noMoney = row => !['cost', 'currency', 'costTrusted'].some(key => key in row);
 
 function writeConfig() {
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
@@ -87,7 +87,6 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
   const WB_PORT = await getFreePort();
   let fail = 0;
   const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
-  const near = (a, b) => Math.abs(Number(a) - Number(b)) < 1e-6;
   async function waitFor(label, fn, tries = 160, gap = 150) { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(gap); } ok(false, label + ' (timed out)'); return null; }
 
   fs.rmSync(HOME, { recursive: true, force: true });
@@ -95,7 +94,7 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
   writeConfig();
 
   // 117q(usage-subagent-ledger.e2e.js 同款教训):清空 dev 机可能带的 Anthropic 端点 env,否则
-  // claudeLedgerSource 会把 costTrusted/provider 判成第三方端点,cost 断言 flake。
+  // claudeLedgerSource 会把 provider 判成第三方端点。
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, ANTHROPIC_BASE_URL: '', ANTHROPIC_BASE: '', ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_API_KEY: '', WIN_CLAUDE_WORKBENCH_HOME: HOME, RUYI_HOME: HOME, WCW_FAKE_CLAUDE: FAKE_CLAUDE }, windowsHide: true });
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
@@ -127,11 +126,9 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
     ok(cachedRow && cachedRow.cachedInTok === CACHED_EXPECT,
       '② cachedInTok === ' + CACHED_EXPECT + '(500 读 + 100 创建相加，读法与 05:761 对齐；got ' + (cachedRow && cachedRow.cachedInTok) + ')');
     const cr = cachedRow || {};
-    // hunt2-engines#2:inTok 归一成账本口径(输入 + 缓存两项,Claude 的 input_tokens 不含缓存),812 → 812+600;
-    // 费用那一半的断言原样 —— 定价仍按 CLI 原始 input_tokens。
-    ok(cachedRow && cr.inTok === CL_IN + CACHED_EXPECT && cr.outTok === CL_OUT && near(cr.cost, CL_COST) && cr.currency === 'USD' && cr.costTrusted === true,
-      '② 费用计算不受影响：inTok(含缓存)/outTok/cost/currency/costTrusted 与既有值一致(1412/214/0.0123 USD trusted；got '
-      + cr.inTok + '/' + cr.outTok + '/' + cr.cost + '/' + cr.currency + '/' + cr.costTrusted + ')');
+    // hunt2-engines#2:inTok 归一成账本口径(输入 + 缓存两项,Claude 的 input_tokens 不含缓存),812 → 812+600。
+    ok(cachedRow && cr.inTok === CL_IN + CACHED_EXPECT && cr.outTok === CL_OUT && noMoney(cr),
+      '② inTok(含缓存)/outTok 正确(1412/214)且行里没有金额(got ' + cr.inTok + '/' + cr.outTok + '/' + Object.keys(cr).join(',') + ')');
 
     // ③ cachehit Claude 子代理(07-autonomy.js 的 appendUsageLedger)。
     const launched = await reqJson(WB_PORT, 'POST', '/api/agent-workflow/launch', {
@@ -156,8 +153,8 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
     ok(subRow && subRow.cachedInTok === CACHED_EXPECT,
       '③ 子代理行 cachedInTok === ' + CACHED_EXPECT + '(got ' + (subRow && subRow.cachedInTok) + ')');
     const sr = subRow || {};
-    ok(subRow && sr.inTok === CL_IN + CACHED_EXPECT && sr.outTok === CL_OUT && near(sr.cost, CL_COST),
-      '③ 子代理行费用计算同样不受影响(inTok 含缓存 1412/214/0.0123；got ' + sr.inTok + '/' + sr.outTok + '/' + sr.cost + ')');
+    ok(subRow && sr.inTok === CL_IN + CACHED_EXPECT && sr.outTok === CL_OUT && noMoney(sr),
+      '③ 子代理行同样(inTok 含缓存 1412/214,没有金额；got ' + sr.inTok + '/' + sr.outTok + ')');
 
     // ④ 下游 /api/usage/summary:看板口径不再对 Claude 会话恒为空。
     const sum = (await getJson(WB_PORT, '/api/usage/summary?range=today', hdr)).json;
@@ -176,7 +173,6 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
     const heavy = readRecs().filter(r => r.kind === 'turn').slice(before)[0] || {};
     ok(heavy.inTok === 3 + 48000 + 2000 && heavy.cachedInTok === 48000 + 2000,
       '⑤ input < cache:inTok 含缓存(50003)、cachedInTok 不被夹小(50000;got ' + heavy.inTok + '/' + heavy.cachedInTok + ')');
-    ok(near(heavy.cost, CL_COST) && heavy.costTrusted === true, '⑤ 费用仍是 CLI 的 total_cost_usd(got ' + heavy.cost + ')');
   } catch (e) { console.log('ERROR ' + (e && e.stack || e.message || e)); fail++; }
   finally {
     killp(wb);

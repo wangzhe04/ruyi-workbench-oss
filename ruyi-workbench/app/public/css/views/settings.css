@@ -696,6 +696,14 @@
 #settingsModal .prov-cap .prov-cap-field.is-disabled .prov-cap-caption { color: var(--muted); }
 #settingsModal .prov-cap .prov-cap-field select:disabled { opacity: .55; cursor: not-allowed; }
 #settingsModal .prov-cap .prov-effort { max-width: 360px; }
+.effort-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.effort-field > .prov-effort-select { flex: 1 1 140px; width: auto; min-width: 0; }
+.effort-field > .effort-none { flex: 1; }
+.effort-field [hidden] { display: none !important; }
+.effort-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; flex-basis: 100%; }
+.effort-which { flex-basis: 100%; color: var(--ink-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+#settingsModal .effort-one { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; white-space: nowrap; }
+#settingsModal .effort-one input { width: auto; margin: 0; }
 #settingsModal .prov-cap .prov-cap-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));

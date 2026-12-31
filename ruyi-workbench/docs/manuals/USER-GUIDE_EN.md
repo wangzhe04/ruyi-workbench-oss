@@ -331,10 +331,10 @@ The tabs on the right (all seven of Expert mode):
 - **Changes**: reversible file edits grouped by turn; undo one at a time or roll back a whole turn.
 - **Memory**: workbench memory (section 6).
 - **Workflows**: run summaries, pending approvals and issues. Expand details for member tasks, logs and handled items, or launch a template. The **Crew** tab in the middle shows the collaboration canvas.
-- **Usage**: tokens and cost for today, this week, this month or all time (section 6).
+- **Usage**: tokens for today, this week, this month or all time (section 6).
 - **Activity**: what was done, line by line; switch to the technical entries for a filterable timeline and click a row for the full record.
 
-A new installation starts in Simple mode (switch in the gear menu). There the right pane has five tabs: **Usage** and **Activity** are not among them, and the **Workflows** tab is called **AI work**. Open the two pages with the small links at the top of that tab, **Usage and cost** and **Record**.
+A new installation starts in Simple mode (switch in the gear menu). There the right pane has five tabs: **Usage** and **Activity** are not among them, and the **Workflows** tab is called **AI work**. Open the two pages with the small links at the top of that tab, **Usage** and **Record**.
 
 Simple mode emphasizes files, artifacts, changes, and progress with plain-language labels. Expert mode shows fuller
 status and details in the conversation and the right pane; the settings are the same in both modes. In both, low-level terminal, desktop, MCP, search, and read operations remain model tools
@@ -497,7 +497,7 @@ has eight groups from top to bottom:
 
 The model the steward uses (blank follows the main model, but the steward cannot run when the main model runs on a
 command-line engine, and the page says which setting to change) is chosen under Settings → Models & Services →
-Model assignment; its hourly turn cap, daily spending cap and how many threads may run at once are under Settings →
+Model assignment; its hourly turn cap and how many threads may run at once are under Settings →
 General → Usage & limits; and the default permission level for new threads is under Settings → General →
 Permissions & safety (the top-bar shield is the same setting). **Switching to Smart auto or Fully automatic always
 asks you to confirm again** (each with its own explanation); Settings, the top-bar shield and a thread header's
@@ -556,11 +556,10 @@ The **Memory** page on the right starts with the current project: its name, how 
 
 Memory is reference material; the current request takes precedence. Superseded entries are marked as historical. If selection or memory changes during an ordinary provider turn, later requests discard the old summary snapshot and use active reads within the current scope or the next turn's preflight. This never saves a new memory automatically. Already sent requests and historical tool results remain intact.
 
-The Usage tab in the right pane (in Simple mode: the **Usage and cost** link at the top of the **AI work** tab) groups tokens and cost by engine, provider, thread, and day. It labels subscription-plan traffic
-honestly rather than inventing a monetary cost, and includes sub-agent and compaction usage. You can set a monthly
-budget warning. Provider settings support default input, cache-hit, and output rates plus exact per-model overrides
-within the same provider. Blank model fields inherit provider defaults, and a blank cache-hit rate conservatively
-uses the normal input rate. The Usage page also reports cache-hit tokens.
+The Usage tab in the right pane (in Simple mode: the **Usage** link at the top of the **AI work** tab) groups tokens and turns by engine, provider, thread, and day, sub-agent and
+compaction usage and cache-hit tokens included. It names no amounts of money: providers set the prices, and Ruyi neither
+estimates what you spent nor warns or stops you because of it. Prices, budgets and daily spending caps from an older
+version are no longer used.
 
 ### Several helpers at once
 
@@ -757,7 +756,7 @@ Opening another thread, switching the view or pressing the microphone stops it t
     it has looked, Ruyi goes on with it at the next start. If Ruyi is ended by force or the power fails while the steward is looking,
     it does not look again by itself; it tells you that the result of that look is not known. It may
     do what it may always do on its own, and threads that you said to leave alone stay alone here, too; the task has no permission
-    or model of its own. If the steward is off, has reached its limit for cost, or gets no answer from the model, the run is left
+    or model of its own. If the steward is off or gets no answer from the model, the run is left
     out; if the answer of the model is empty or breaks off in the middle, the run has failed. **Recent runs** says why. Only a new task can be set to this.
 - **How far it may go on its own** — this task's own permission profile, capped by your global profile and never
   including full automation. **Ask-every-step approves nothing while you are away**: an unanswered prompt waits
@@ -857,7 +856,7 @@ service row.
 | Approve payments, shutdowns, paid generation, or a command that cannot be shown in full | Press it in that thread | Press it in that thread |
 | Change endpoints, models, context, concurrency or the scheduler switch | Done directly | You get a button |
 | Switch a thread to Fully automatic | You get a button | You get a button |
-| Usage budgets, the connector list, the default permission, the steward switch, "What the steward may do on its own" | You get a button | You get a button |
+| The connector list, the default permission, the steward switch, "What the steward may do on its own" | You get a button | You get a button |
 | Keys, the data folder, workspace limits, and the switch for approving under its rules | Change it in Settings | Change it in Settings |
 
 **How Ruyi tells whether you asked for it.** It sends a separate small request to the steward's model. The check sees your

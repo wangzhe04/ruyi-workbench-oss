@@ -408,7 +408,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // **诚实优先,不重试**:在同一回合里用一条纠正提示重跑一次模型这个方案评估过,不做 ——
   // 它必然动到回合语义的四处:① 第二发 runSessionTurn 会往管家会话里【真的】写一条 user 消息
   // (纠正提示)和第二条 assistant 消息,对话流回放时那条纠正提示会当成用户气泡上屏;
-  // ② stewardRunnerRuntime.turns 与用量台账要么漏记(一次模型调用逃过每小时熔断与日费用)、
+  // ② stewardRunnerRuntime.turns 与用量台账要么漏记(一次模型调用逃过每小时熔断)、
   // 要么多记(用户看到「一句话花了两个回合」);③ 抢占:重试把 inflight 的占用窗口拉长一倍,
   // 用户回合抢占一个收件箱回合的时序随之改变(controller 只有一个,abort 落在哪一发也要重新定义);
   // ④ stewardLastAssistantCreatedAt / turnSeq 取的是「最后一条助手消息」,重试后它指向第二发。
@@ -1356,7 +1356,7 @@ function stewardApplyThreadTier(session, tier, config, picked) {
   let route = picked || decided.found
     ? normalizeSessionEngineRoute({ engine: 'openai', providerId: (picked || decided).providerId, model: (picked || decided).model })
     : null;
-  if (route) session.engineRoute = route;
+  if (route) { session.engineRoute = route; if (!picked && EffortLevels.ofRole(config, decided.tier)) session.threadEffort = EffortLevels.ofRole(config, decided.tier); }
   else {
     if (decided.fallback) logEvent({ kind: 'steward_thread_model_fallback', tier: decided.tier, providerId: decided.providerId, sessionId: session.id });
     // 133d:那一档没配 → 不留给全局缺省(可能是 Agent CLI),按 06i 的顺序挑一个 OpenAI 兼容端点。

@@ -531,8 +531,8 @@ async function stewardSelfServeGate(plan, config) {
 // 「该不该自己续」的闸,顺序即安全(任一不过就 silent 或降级成提议,不是失败):
 //   silent(不留痕):线程其实做完了 / 还在跑 / 在问用户(正式待决或软问句)/ 事项驱动器
 //                    (until-done)自己会续 / 上一回合是被停下的;
-//   提议:开关没勾 / 小时窗满 / 当日花费到顶 / 线程是「每步都问」档 / 达到上限(记行动流水)。
-// 连续次数不限；计划与工具结果连续三轮无变化才暂停。全局并发、小时与日费用仲裁仍有效。
+//   提议:开关没勾 / 小时窗满 / 线程是「每步都问」档 / 达到上限(记行动流水)。
+// 连续次数不限；计划与工具结果连续三轮无变化才暂停。全局并发与小时仲裁仍有效。
 // ────────────────────────────────────────────────────────────────────────────
 // 只认「继续原任务」的空确认。涉及新的操作、对象或选择的问题仍交给真正的待决/代答通道。
 function stewardContinuationOnly(text) {
@@ -647,11 +647,6 @@ async function stewardContinueUnfinishedGate(plan, config) {
   if (auto.continueUnfinished === false) return deny('「任务没做完时自动续上」没有勾选,只能提议');
   const hourFull = stewardHourWindowFull(config, now);
   if (hourFull) return deny(`本小时管家的动作已经到上限(${hourFull.limit}),这件事只能提议`);
-  const maxCost = Number(config && config.stewardMaxCostPerDay);
-  if (Number.isFinite(maxCost) && maxCost > 0) {
-    const today = await stewardDayCost();
-    if (today.cost >= maxCost) return deny(`今天管家已经花了 ${stewardMoney(today)},到了上限 ${maxCost},没做完的任务只能提议`);
-  }
   // 会话头已经在手上:直接取它的权限档,不再经 stewardTargetPermission 把整份会话再读一遍。
   const mode = stewardThreadPermissionMode(facts.head, config);
   if (stewardMayAct(mode, 'failed', 'exec') !== 'auto') {
@@ -799,14 +794,8 @@ function stewardPlainStates(text) {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// 熔断(§11.3):每小时回合数、日费用、无进展、停机。触发时不调模型,只回一条带 circuit 的 steward_reply。
+// 熔断(§11.3):每小时回合数、停机。触发时不调模型,只回一条带 circuit 的 steward_reply。
 // ────────────────────────────────────────────────────────────────────────────
-// 管家自己今天花的:每种货币各算各的,回花得最多的那一种 { cost, currency }。套餐制名义金额不进真实费用(与 13e/13g 同口径)。
-function stewardDayCost() {
-  return usageTodayCost(stewardOwnUsage);
-}
-const stewardMoney = today => [today.cost, today.currency].filter(part => part !== '').join(' ');
-
 // 滑动窗口:表里只留最近 24 小时的回合时间戳(hour 与 day 两个口径都从这一份数据算,不各记一套)。
 function stewardTurnsInWindow(now, windowMs) {
   stewardRunnerRuntime.turns = stewardRunnerRuntime.turns.filter(ts => ts > now - STEWARD_TURN_DAY_MS);
@@ -825,12 +814,6 @@ async function stewardCircuitCheck(config, trigger) {
   const maxTurns = Math.max(0, Math.round(Number(config.stewardMaxTurnsPerHour) || 0));
   if (trigger !== 'user' && maxTurns > 0 && stewardTurnsInWindow(Date.now(), STEWARD_TURN_WINDOW_MS) >= maxTurns) {
     return { kind: 'turns_per_hour', detail: `本小时已经跑了 ${maxTurns} 个管家回合,先歇一会儿(你随时可以直接跟我说话,不受这条限制)。要让它自己多跑一些,去设置·管家页把「每小时最多回合数」调高。`, limit: maxTurns };
-  }
-  const maxCost = Number(config.stewardMaxCostPerDay);
-  const today = Number.isFinite(maxCost) && maxCost > 0 ? await stewardDayCost() : null, full = !!today && today.cost >= maxCost;
-  const since = full || stewardCostStops.has('steward') ? await stewardNoteCostStop('steward', full ? { ...today, limit: maxCost, waiting: stewardRunnerRuntime.queue.length } : null) : '';
-  if (full) {
-    return { kind: 'cost_per_day', since, detail: `今天管家自己已经花了 ${stewardMoney(today)},到了上限 ${maxCost},${localTurnTimeParts(Date.parse(since)).stamp.slice(11)} 起停着。要它接着做,去「设置 → 用量与限额」把「管家每天最多花」调高。`, limit: maxCost, spent: today.cost };
   }
   // 无需动作的通知已被收件箱游标消费，不能当作「无进展」永久停掉后续监工。
   return null;

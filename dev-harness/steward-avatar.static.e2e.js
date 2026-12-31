@@ -115,7 +115,12 @@ ok(JSON.stringify(importLines) === JSON.stringify([
   "import { createQuietCard } from './quiet-card.js';",
   "import { createStewardDecisions } from './steward-decisions.js';",
   // 3.3: "Earlier conversations" next to "New conversation" (a list to read; the module holds no state of the shell).
-  "import { openAgreements } from './steward-agreements.js';",
+  "import { agreementsPage, openAgreements } from './steward-agreements.js';",
+  // 4.0 新外观：管家的定时、约定、流水、记忆住进对话旁边那一栏（js/look-steward.js），设置里的那几节借过去、关掉时还回来；
+  // 从那一栏里点一条线程走管家视角自己的事件。形态不变：本域内相对路径、零第三方库、零裸包名。
+  "import { STEWARD_OPEN_THREAD_EVENT } from './steward-conversation.js';",
+  "import { isNextLook } from './look.js';",
+  "import { bindStewardPages, openStewardPage, renewStewardPage, shutStewardPage } from './look-steward.js';   // the new look: his pages stand in the column beside the talk",
   "import { bindOldTalks } from './steward-old-talks.js';",
   // 3.4 (170-4): the line that says the model of the steward does not answer. Same form: a relative path of this area, no library.
   "import { showStewardRetry } from './steward-retry-line.js';",

@@ -269,8 +269,7 @@ export function stewardWaitText(wait, translate) {
     const axis = String(wait.axis || '');
     if (!axis) return label;   // 没有结构化字段 → 老服务端
     const show = value => { const n = num(value); return Number.isFinite(n) ? n : '?'; };
-    return translate(axis === 'cost_per_day' ? 'stewardShell.wait.budgetCost' : 'stewardShell.wait.budgetTurns',
-      { spent: [show(wait.spent), wait.currency].filter(part => part != null && part !== '').join(' '), limit: show(wait.limit) });
+    return translate('stewardShell.wait.budgetTurns', { spent: show(wait.spent), limit: show(wait.limit) });
   }
   if (reason === 'slot') {
     const ahead = num(wait.ahead);

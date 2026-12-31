@@ -31,13 +31,13 @@ const renderBody = rStart >= 0 ? src.slice(rStart, rEnd > rStart ? rEnd : undefi
 ok(has(renderBody, 'agentRunDisplayTitle(run)') && has(src, 'function agentRunTitleText(run)', 'return agentRunTitleText(run) || run.id;', 'runTitleText: agentRunTitleText'),
   '运行记录标题走 agentRunDisplayTitle,班组画布经 runTitleText 注入同一个 agentRunTitleText');
 
-// ───────────── ① 聚合头（§2.7）：状态 chip + 节点 done/total + 时长 +（若有）成本 ─────────────
+// ───────────── ① 聚合头（§2.7）：状态 chip + 节点 done/total + 时长 +（若有）token ─────────────
 ok(has(renderBody, "'ar-agg'", 'ar-agg-chip st-', "'ar-agg-nodes'"),
   '① 聚合头容器 + 状态 chip(.ar-agg-chip.st-<status>)+ 节点计数');
 ok(has(renderBody, "'ar-agg-time'") && has(src, 'function runElapsedMs', 'function fmtDuration'),
   '① 已运行时长 chip + runElapsedMs/fmtDuration 计时工具');
-ok(has(renderBody, "'ar-agg-cost'") && has(src, 'function runCostLabel'),
-  '① 累计 token/成本 chip(runCostLabel;字段缺失时返回空不显示——defensive)');
+ok(has(renderBody, "'ar-agg-cost'") && has(src, 'function runTokenLabel'),
+  '① 累计 token chip(runTokenLabel;字段缺失时返回空不显示——defensive)');
 
 // ───────────── ② 节点卡状态徽标（§2.3）+ 全状态色标 ─────────────
 ok(has(renderBody, 'wf-status-badge st-') && has(src, 'function agentStatusIcon', 'const AGENT_STATUS_ICON'),

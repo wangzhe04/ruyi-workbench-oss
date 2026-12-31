@@ -180,7 +180,7 @@ test('"New conversation" gives back a sentence that never reached the steward, w
 
 test('a sentence that is refused before the steward takes it stands there with "Retry", and "New conversation" gives it back', async () => {
   const refusals = [{ say: '', error: 'storage.read_failed', message: 'steward.json is in use' }, { say: '', error: 'steward.busy', message: 'still busy' },
-    { say: 'The limit of today is reached.', circuit: { kind: 'daily_cost', detail: 'x' } }];
+    { say: 'The limit of this hour is reached.', circuit: { kind: 'turns_per_hour', detail: 'x' } }];
   for (const refusal of refusals) {
     page.reset = { ok: true, startedAt: new Date().toISOString() };
     await attach('contract.docx'); await say('read this first');
@@ -1410,7 +1410,7 @@ test('the same failure several times in a row is told once, also after a look at
 test('the report names the reason why a task did not run, in both languages', async context => {
   context.after(() => { words = zh; });
   const { awayReport } = await load('steward-away.js'), text = counts => awayReport({ away: { ...AWAY, tasks: [{ taskId: 'a', title: 'X', counts }] }, pending: [] }, { t, open() {} }).textContent;
-  assert.match(text({ held: 1, noAnswer: 2, cost: 3, stewardOff: 4, busy: 5 }), /先别动那条线程，没跑 1 次、.*上限，没跑 3 次、没轮到 5 次、管家关着或停着，没跑 4 次、模型没答上来，没跑 2 次/);
+  assert.match(text({ held: 1, noAnswer: 2, full: 3, stewardOff: 4, busy: 5 }), /先别动那条线程，没跑 1 次、.*上限，没跑 3 次、没轮到 5 次、管家关着或停着，没跑 4 次、模型没答上来，没跑 2 次/);
   words = en; assert.match(text({ held: 1, noAnswer: 2 }), /leave that thread alone: 1.*did not answer: 2/);
 });
 test('the report of a held thread that was cut off: not finished, and why nobody went on with it, in both languages', async context => {
@@ -1684,14 +1684,16 @@ test('a second window gets the report, too; without an absence nobody is welcome
   assert.deepEqual(reports(), [0]); assert.ok(page.rows()[1].includes('said before'));
 });
 
-test('what cannot be read is said to be unread: the cost at the head and in the report, and no "nothing new" beside it', async () => {
+test('what cannot be read is said to be unread: the tokens at the head and in the report, and no "nothing new" beside it', async () => {
   const { awayReport, showStewardSpent } = await load('steward-away.js'), head = make('p', { id: 'stewardSpent' });
   const text = (away, more = {}) => awayReport({ away: { ...AWAY, ...away }, pending: [], ...more }, { t, open() {} }).textContent;
   assert.equal(showStewardSpent(null, t), t('stewardShell.away.spentUnknown')); assert.equal(head.hidden, false);
-  assert.equal(showStewardSpent({ money: {}, tokens: 0 }, t), ''); assert.equal(head.hidden, true);
-  const costless = text({ unread: ['spent'] }, { spent: null });
-  assert.ok(costless.includes(t('stewardShell.away.spentUnknown')) && costless.includes(t('stewardShell.chat.digestNone')), costless); assert.doesNotMatch(costless, /花了 0/);
-  assert.ok(!costless.includes(t('stewardShell.away.unread')), 'said once');
+  assert.equal(showStewardSpent(0, t), ''); assert.equal(head.hidden, true);
+  assert.match(showStewardSpent(12345, t), /12(?:\.\d)?K token/i); assert.equal(head.hidden, false);
+  assert.match(text({}, { spent: { today: 12345, away: 2000 } }), /今天用了 12(?:\.\d)?K token，你不在时用了 2(?:\.0)?K/i);
+  const unread = text({ unread: ['spent'] }, { spent: null });
+  assert.ok(unread.includes(t('stewardShell.away.spentUnknown')) && unread.includes(t('stewardShell.chat.digestNone')), unread); assert.doesNotMatch(unread, /用了 0/);
+  assert.ok(!unread.includes(t('stewardShell.away.unread')), 'said once');
   const held = text({ unread: ['threads'] });
   assert.ok(held.includes(t('stewardShell.away.unread')) && !held.includes(t('stewardShell.chat.digestNone')), held);
   const older = text({ didUnsigned: AWAY.from });

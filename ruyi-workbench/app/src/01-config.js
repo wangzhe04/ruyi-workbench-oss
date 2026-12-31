@@ -59,6 +59,7 @@ function defaultConfig() {
     // its native compactor, while an OpenAI-compatible provider uses its active model.
     compactProviderId: '',
     compactModel: '',
+    modelEfforts: {},   // 4.0: { steward | strong | fast | subagent: level }, only for a role with a model of its own (04ic)
     // Conversation limits are route/model scoped; never use the selected summarizer's window here.
     contextWindowOverrides: {},
     maxTurns: '',
@@ -463,12 +464,8 @@ function defaultConfig() {
     // 第 116 波 116a(27 号文 §11.3):管家每小时最多替用户执行的回合数,clamp [1,120]。
     // 117m-A1:12 → 30。12 是 116a 拍脑袋的保守值,真机上被「代批风暴」15 分钟吃光(见 13h
     // stewardCircuitCheck 的注释)。**不迁移存量配置** —— normalizeConfig 早已把 12 显式写进老用户的
-    // config.json,静默抬高别人的花钱上限不合适;只改默认,老用户在设置·管家页自己调。
+    // config.json,静默抬高别人的上限不合适;只改默认,老用户在设置·管家页自己调。
     stewardMaxTurnsPerHour: 30,
-    // 第 116 波 116a(27 号文 §11.3):管家自身每日花费上限(每种货币各算各的),clamp [0,1000],0 = 不设。
-    // 170-5(用户 2026-12-26 拍板):出厂不设 —— 原来的 5 会让看着线程过夜的管家第一天傍晚就停。只改没设过的人:落盘只存改过的键,
-    // 整份落盘的老文件见迁移 to:13。退回 3.3 时文件里没有这个键,3.3 用它自己的 5,也不会写回来。
-    stewardMaxCostPerDay: 0,
     // 第 116 波 116a(27 号文 §11.3):管家「可以自己做的事」自理清单;resume:null=跟随 autonomyAutoResume。
     // 136(用户 2026-09-23「管家不够省心」):relay 默认 false → true —— 把用户的话递给对的线程是管家的
     // 本职,默认只提议等于每句话都多问一遍。answer(代答)仍默认关:那是唯一【替用户说话】的一格(129g)。
@@ -502,17 +499,15 @@ function defaultConfig() {
     // 上限 24 小时:再长就不该由一枚「稍后」来表达了,那是一条新的定时任务。
     quietCardSnoozeMinutes: 30,
     // 第 116 波 116h(27 号文 §3.1 116h 行 / §8.10「并发上限就地可调」;用户 2026-09-03 拍板默认 5):
-    // 线程间仲裁的三个全局闸。**只在 stewardEnabledV1 开时生效**(关时 runSessionTurn 根本不问仲裁器),
+    // 线程间仲裁的两个全局闸。**只在 stewardEnabledV1 开时生效**(关时 runSessionTurn 根本不问仲裁器),
     // 121 波 K0 之前总开关默认关,所以对存量用户(配置里已显式落 false)仍是纯形状扩张;新装默认开即生效。
     //   stewardMaxParallelThreads —— 同时最多几条线程在跑回合,clamp [1,32];
     //   stewardGlobalMaxTurnsPerHour —— 全部线程合计每小时可开始的回合数,clamp [1,2000];
-    //   stewardGlobalMaxCostPerDay —— 全部线程合计当日花费上限(每种货币各算各的),clamp [0,10000],0 = 不限(出厂,170-5;原来是 50)。
-    // 与 stewardMaxTurnsPerHour / stewardMaxCostPerDay 的区别:那两个只管【管家自己】的回合与开销
+    // 与 stewardMaxTurnsPerHour 的区别:那个只管【管家自己】的回合
     // (熔断,见 13h stewardCircuitCheck),这两个管【全部线程】(排队,不拒绝)。
     stewardMaxParallelThreads: 5,
     stewardWorkspaceParallelV1: true, // Provider tools take resource leases. CLI turns retain the exclusive directory slot.
     stewardGlobalMaxTurnsPerHour: 120,
-    stewardGlobalMaxCostPerDay: 0,
     // 第 123 波 M1(37 号文 §3.2/§3.4;设计权威 29 号文 §4「开关」):定时任务调度器总开关。
     // 默认【开】,但**没有任何任务时零开销**:13s 的 startScheduler 在零任务时不起 interval,
     // 关掉(显式 false)时更是一个字节都不写 —— 不建 <data>/scheduler/ 目录、不读盘、六条路由一律 409。
@@ -548,15 +543,6 @@ function defaultConfig() {
     // --- v1.4.3 additions (CLI capability alignment) ---
     appendSystemPrompt: '',       // non-empty -> --append-system-prompt flag to Claude CLI
     additionalDirectories: [],    // extra dirs passed via multiple --add-dir flags
-    // v1.4-OSS 用量看板: optional soft monthly budget. null (default) = no budget. Shape {monthly:Number>0,
-    // currency:'USD'|'CNY'|...}. Data-only: /api/usage/summary returns spentThisMonth so the front-end can
-    // show a soft warning; the back-end never blocks a turn on it.
-    usageBudget: null,
-    // v1.4-OSS 用量看板: optional Claude-side pricing {inputPerM, outputPerM, currency}. When set it drives the
-    // Claude ledger cost (tokens×price) for BOTH Anthropic-direct AND third-party endpoints (Ark 等) — the CLI's
-    // total_cost_usd is Anthropic-priced and only a notional fallback. null (default) = fall back to that USD
-    // estimate for Anthropic-direct, and tokens-only (plan-based) for a third-party endpoint.
-    claudePricing: null,
   };
 }
 
@@ -689,6 +675,8 @@ function sanitizeLastUsedEngineRoute(rawRoute) {
 // 内存视图照旧是整份(defaults ＋ 盘上),消费方零改动。
 const CONFIG_BOOKKEEPING_KEYS = Object.freeze(['configSchema', 'version', 'configExplicitKeysV1']);
 const CONFIG_EXPLICIT_KEY_MAX = 400;
+// Settings of the versions before 4.0 that were about money. They are dropped unread, whatever is in them.
+const CONFIG_MONEY_KEYS = Object.freeze(['stewardMaxCostPerDay', 'stewardGlobalMaxCostPerDay', 'usageBudget', 'claudePricing']);
 // claudePath 的「用户给的值」:normalizeConfig 会把 npm shim 解析成真身 exe(下面 P1 那段),而落盘与「是否被改过」
 // 都必须按用户给的原值判 —— 否则真身路径被写进盘,exe 以后消失时就回落不了 shim。Symbol 键:JSON 永不序列化它,
 // 对象展开({ ...current })会带上它。
@@ -802,15 +790,11 @@ const CONFIG_MIGRATIONS = Object.freeze([
     // 体验走查 #4:killOnDisconnect 缺省翻成 false(刷新／关窗不再结束回合)。schema 13 的稀疏文件里没碰过它的
     // 用户本来就不存这个键,自动吃到新默认;只有 <13 的整份老文件盘上写着当年的默认 true,落盘前的显式键推断会把它
     // 当成「用户改过」冻住。老文件里的 true 就是当年的默认,不是选择 —— 这里按默认处理。显式键照旧不动。
-    // 170-5 同一条道理:有这两个键又整份落盘的只有 2.7 和 2.8,它们自己的默认是 1 和 20,不是谁设的,跟着新默认走(不设)。别的数照旧,5 和 50 也是:
-    // 那是 3.1 才有的默认,这样的老文件里有它就是有人填的。13 起文件里有这个键就是有人设过。
-    // 读:killOnDisconnect(没有字段级校验,只认 === true)、stewardMaxCostPerDay、stewardGlobalMaxCostPerDay(已过 clamp)。
+    // 读:killOnDisconnect(没有字段级校验,只认 === true)。
     apply(config, ctx) {
-      let moved = false;
-      for (const [key, was, now] of [['killOnDisconnect', true, false], ['stewardMaxCostPerDay', 1, 0], ['stewardGlobalMaxCostPerDay', 20, 0]]) {
-        if (config[key] === was && !ctx.rawExplicit.has(key)) { config[key] = now; moved = true; }
-      }
-      return moved;
+      if (config.killOnDisconnect !== true || ctx.rawExplicit.has('killOnDisconnect')) return false;
+      config.killOnDisconnect = false;
+      return true;
     },
   }),
   Object.freeze({
@@ -937,6 +921,7 @@ function normalizeStewardServices(config) {
 function normalizeConfig(raw, opts = {}) {
   workFoldersOfSettings(raw); const base = defaultConfig();   // first: the defaults look for programs, and those of a work folder do not count (00c)
   const config = { ...base, ...(raw && typeof raw === 'object' ? raw : {}) };
+  for (const key of CONFIG_MONEY_KEYS) delete config[key];
   const incomingConfigSchema = Number(raw && raw.configSchema) || 0;
   const rawExplicit = configExplicitKeysOf(raw);
   let changed = !raw || raw.configSchema !== CONFIG_SCHEMA;
@@ -1078,6 +1063,7 @@ function normalizeConfig(raw, opts = {}) {
   // 这个开关早已不起作用。落盘投影会原样保留「本版不认识的键」(给更新的版本留),这一个是我们自己退役的:
   // 旧配置里残留时在这里剥掉,不报错、也不被「设置保存」写回(投影与盘面不同 → 读盘那次落一遍清理后的配置)。
   if (Object.prototype.hasOwnProperty.call(config, 'killPortOnStart')) delete config.killPortOnStart;
+  if (Object.hasOwn(config, 'agentEffortRules')) delete config.agentEffortRules;   // made for the page (05 configForPage), sent back by one that posts all it has
   // v0.5: providers (native OpenAI-compatible engines). Sanitize each, drop malformed, dedupe by id, cap count.
   {
     const rawArr = ProviderConnection.join(config);   // providers[].connection from the row beside it (01w)
@@ -1384,6 +1370,7 @@ function normalizeConfig(raw, opts = {}) {
   // The selected compactor is deliberately independent from activeProvider/model so switching chat
   // engines does not silently change a user's preferred local summarizer. Missing providers are retained
   // as an empty/default selection instead of guessing another endpoint.
+  { const clean = cleanModelEfforts(config.modelEfforts); if (JSON.stringify(clean) !== JSON.stringify(config.modelEfforts)) { config.modelEfforts = clean; changed = true; } }
   for (const key of ['compactProviderId', 'compactModel']) {
     const clean = typeof config[key] === 'string' ? config[key].trim().slice(0, 400) : '';
     if (clean !== config[key]) { config[key] = clean; changed = true; }
@@ -1596,12 +1583,6 @@ function normalizeConfig(raw, opts = {}) {
     const clamped = Number.isFinite(n) ? Math.min(120, Math.max(1, Math.round(n))) : 30;
     if (clamped !== config.stewardMaxTurnsPerHour) { config.stewardMaxTurnsPerHour = clamped; changed = true; }
   }
-  // 第 116 波 116a(27 号文 §11.3):管家自身每日花费上限,clamp [0,1000],非法回默认 0 = 不设(允许小数,不取整)。
-  {
-    const n = Number(config.stewardMaxCostPerDay);
-    const clamped = Number.isFinite(n) ? Math.min(1000, Math.max(0, n)) : 0;
-    if (clamped !== config.stewardMaxCostPerDay) { config.stewardMaxCostPerDay = clamped; changed = true; }
-  }
   // 第 116 波 116a(27 号文 §11.3):管家「可以自己做的事」自理清单——retry/relay/newThread/answer 严格布尔
   // (非布尔值回该键自身默认);resume 三态 true/false/null(null=跟随 autonomyAutoResume,非三态值回 null);
   // 未知键丢弃;整体非对象回全部默认。
@@ -1631,7 +1612,7 @@ function normalizeConfig(raw, opts = {}) {
     if (clamped !== config.stewardContextBudgetTokens) { config.stewardContextBudgetTokens = clamped; changed = true; }
   }
   // 136(用户 2026-09-23「上下文太紧」):压缩触发线系数,clamp [0.3,0.95],非法回默认 0.6
-  // (允许小数、不取整 —— 0.65 是合法值;与 stewardMaxCostPerDay 同一口径)。
+  // (允许小数、不取整 —— 0.65 是合法值)。
   {
     const n = Number(config.stewardContextBudgetRatio);
     const clamped = Number.isFinite(n) ? Math.min(0.95, Math.max(0.3, n)) : 0.6;
@@ -1677,8 +1658,8 @@ function normalizeConfig(raw, opts = {}) {
     const style = String(config.stewardPersonaStyle || '').trim().slice(0, 200);
     if (style !== config.stewardPersonaStyle) { config.stewardPersonaStyle = style; changed = true; }
   }
-  // 第 116 波 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的三个全局闸。夹取口径与上面 116a 的
-  // 各键一致(非有限数回该键自身默认;整数键取整,金额键保留小数)。
+  // 第 116 波 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的两个全局闸。夹取口径与上面 116a 的
+  // 各键一致(非有限数回该键自身默认;取整)。
   {
     if (typeof config.stewardWorkspaceParallelV1 !== 'boolean') { config.stewardWorkspaceParallelV1 = false; changed = true; }
     const n = Number(config.stewardMaxParallelThreads);
@@ -1689,11 +1670,6 @@ function normalizeConfig(raw, opts = {}) {
     const n = Number(config.stewardGlobalMaxTurnsPerHour);
     const clamped = Number.isFinite(n) ? Math.min(2000, Math.max(1, Math.round(n))) : 120;
     if (clamped !== config.stewardGlobalMaxTurnsPerHour) { config.stewardGlobalMaxTurnsPerHour = clamped; changed = true; }
-  }
-  {
-    const n = Number(config.stewardGlobalMaxCostPerDay);
-    const clamped = Number.isFinite(n) ? Math.min(10000, Math.max(0, n)) : 0;
-    if (clamped !== config.stewardGlobalMaxCostPerDay) { config.stewardGlobalMaxCostPerDay = clamped; changed = true; }
   }
   // 第 123 波 M1:调度器总开关。与 stewardThreadBriefV1 同方向的严格布尔(!== false)——
   // 它默认【开】,只有显式写 false 才算关;别的垃圾值一律归一成 true,这样手改坏了配置文件
@@ -1776,26 +1752,6 @@ function normalizeConfig(raw, opts = {}) {
   if (!Array.isArray(config.additionalDirectories) || config.additionalDirectories.some(a => typeof a !== 'string')) {
     config.additionalDirectories = Array.isArray(config.additionalDirectories) ? config.additionalDirectories.filter(a => typeof a === 'string').slice(0, 20) : [];
     changed = true;
-  }
-  // v1.4-OSS 用量看板: usageBudget — optional {monthly:Number>0, currency:short string} soft budget, else null.
-  // A malformed value coerces to null (never leaves a garbage budget in config). ADDITIVE/optional field.
-  {
-    const raw0 = (config.usageBudget && typeof config.usageBudget === 'object' && !Array.isArray(config.usageBudget)) ? config.usageBudget : null;
-    let ub = null;
-    if (raw0) {
-      const monthly = Number(raw0.monthly);
-      const currency = (typeof raw0.currency === 'string') ? raw0.currency.trim().slice(0, 8) : '';
-      if (Number.isFinite(monthly) && monthly > 0 && currency) ub = { monthly, currency };
-    }
-    if (JSON.stringify(ub) !== JSON.stringify(config.usageBudget)) { config.usageBudget = ub; changed = true; }
-    else config.usageBudget = ub;
-  }
-  // v1.4-OSS 用量看板: claudePricing — optional {inputPerM, outputPerM, currency} for Claude cost estimation
-  // (see defaultConfig). Validated via the shared normalizePricing; a malformed value coerces to null.
-  {
-    const cp = normalizePricing(config.claudePricing);
-    if (JSON.stringify(cp) !== JSON.stringify(config.claudePricing)) { config.claudePricing = cp; changed = true; }
-    else config.claudePricing = cp;
   }
   // 128a:显式键集合与落盘投影。读盘语义下,raw 里出现、归一化后不等于当前默认的已知键 = 显式
   // (手改 config.json、旧版本写下的整份配置)。等于默认又不在集合里的键不落盘 —— 而且第一次读就清掉,

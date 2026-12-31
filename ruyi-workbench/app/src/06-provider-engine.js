@@ -1883,8 +1883,7 @@ async function threadBriefOnce(o, sid, policyBound = false, admitted = false) {
       // Deleted in the meantime (its file may still be there): the person's words do not leave for a thread that is gone.
       if (sessionSaveIsTombstoned(head)) return null;
       const sc = await providerRawCompletion(provider, messages);
-      // **不计入 stewardMaxCostPerDay**(note 不是 'steward')—— 它不是管家回合,混进去会让管家因为
-      // 用户开了几条新线程而提前停机。
+      // 不算管家自己的用量(note 不是 'steward')—— 它不是管家回合。
       bookAuxUsage(provider, sc, 'thread-brief', sid, Math.max(0, Number(head.turnSeq) || 0));
       const parsed = (sc && sc.ok) ? parseThreadBrief(sc.content) : null;
       // 150 U6:模型回了话、只是解析不出合法名字 —— 不重试(修前同一提示词再问三遍,一条消息 4 次起名调用)。

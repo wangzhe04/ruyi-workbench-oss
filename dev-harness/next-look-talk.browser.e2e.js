@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const fs = require('node:fs'), path = require('node:path');
 require('./lib/self-isolate-home.js');
 // 3.5 面6 in a real browser: the line above the talk, the box below it and its two sentences, in the new look.
 //   A one line of 48 px, also for a long name; the menu of the name does what the three rows of today did; 过程 and 成果 open and shut the right side
@@ -32,7 +33,12 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     /* ═════ A the line and its menu ═════ */
     const line = await on(`const head = $('threadHead').getBoundingClientRect(), talk = $('messages').getBoundingClientRect(), name = $('threadNameBtn').getBoundingClientRect(), box = document.querySelector('.chat-pane .composer-box').getBoundingClientRect(), side = $('lookProcessBtn').getBoundingClientRect(); return { high: head.height, below: talk.top - head.top, left: name.left + 8 - box.left, right: name.right - box.right, clear: side.left - name.right, cut: $('sessionTitle').scrollWidth > $('sessionTitle').clientWidth }`);
     ok(line.high === 48 && line.below === 48 && line.left === 0 && line.right <= 8 && line.clear >= 24 && line.cut, `A1 48 pixels above the talk, a long name is cut inside the column and touches nothing (${JSON.stringify(line)})`);
-    ok(await on(`return [...$('threadHead').querySelectorAll('button, input, select, [role="button"]')].filter(node => node.checkVisibility()).length`) === 1, 'A2 one thing to press in it: the name');
+    ok(await on(`return [...$('threadHead').querySelectorAll('button, input, select, [role="button"]')].filter(node => node.checkVisibility()).map(node => node.id).join()`) === 'threadNameBtn,lookFolderBtn', 'A2 two things to press in it: the name and the folder');
+    // What the thread is at, its folder and its branch stand beside the name; the branch is read from the files of git.
+    const git = path.join(fx.work, '翻译', '.git'); fs.mkdirSync(git); fs.writeFileSync(path.join(git, 'HEAD'), 'ref: refs/heads/feature/preise\n'); await page.run('翻译', '好'); await press('翻译'); await shown('翻译');
+    const beside = () => on(`return [...document.querySelectorAll('.look-here > *')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join('|')`);
+    ok(await fx.waitForEval(`document.getElementById('lookBranch').checkVisibility() || null`, 100) && /^(做完了 · \d+ 秒\|)?翻译\|feature\/preise$/.test(await beside()), `A2b beside the name: how it went, the folder, the branch (${await beside()})`);
+    await press('首页'); await shown('首页'); ok(await fx.waitForEval(`document.getElementById('lookBranch').hidden || null`, 100), 'A2c a folder without git has no branch');
     await fx.evaluate(`document.getElementById('threadNameBtn').focus(), true`); await fx.enter(); await sleep(150);
     const lines = await on(`return [...$('threadMenu').querySelectorAll('button, input')].filter(node => node.checkVisibility()).map(node => node.id || node.dataset.act)`);
     ok(lines.join() === 'rename,pin,threadStewardWatch,threadBackToStewardBtn,another,folder,changeFolder,crew,save,remove' && await on(`return document.activeElement.dataset.act === 'rename' && $('threadMenu').querySelector('.look-full').textContent === ${JSON.stringify(LONG)}`), `A3 Enter opens its menu with the whole name on top (${lines})`);
@@ -75,14 +81,16 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
 
     /* ═════ C the two sentences ═════ */
     const says = () => on(`return [...document.querySelectorAll('.look-say .steward-chip')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join(' | ')`), open = kind => fx.waitForEval(`document.querySelector('.look-say [data-kind="${kind}"]:not([hidden])') ? 1 : null`, 60);
-    ok(await says() === `Fake，照常想 | ${zh['look.rights.default']}`, `C1 which model, how long it thinks; what it asks about (${await says()})`);
-    await menuOf('model'); await open('model'); await fx.evaluate(`document.querySelector('.look-seg [data-think="careful"]').click(), true`);
-    ok(await fx.waitForEval(`document.querySelector('.look-seg [data-think="careful"]')?.getAttribute('aria-pressed') === 'true' && window.state.currentSession.threadEffort === 'high' && !window.state.config.providers.some(one => one.reasoningEffort === 'high') || null`, 100) && (await says()).startsWith('Fake，仔细想'), 'C2 effort is saved for this thread, the menu stays open and the sentence follows');
+    ok(await says() === `Fake | ${zh['look.rights.default']}`, `C1 which model (nobody knows how long it thinks unless told); what it asks about (${await says()})`);
+    await menuOf('model'); await open('model'); await fx.evaluate(`document.querySelector('.look-seg [data-level="high"]').click(), true`);
+    ok(await fx.waitForEval(`document.querySelector('.look-seg [data-level="high"]')?.getAttribute('aria-pressed') === 'true' && window.state.currentSession.threadEffort === 'high' && !window.state.config.providers.some(one => one.reasoningEffort === 'high') || null`, 100) && (await says()).startsWith('Fake · High'), 'C2 effort is saved for this thread, the menu stays open and the sentence follows');
     await fx.evaluate(`document.querySelector('.look-say [data-chip-action="all"]').click(), true`); await sleep(100);
-    ok(await on(`const menu = document.querySelector('.look-say [data-kind="model"]'); return Boolean(menu.querySelector('[data-engine-key]') && menu.querySelector('.mc-effort-select') && menu.querySelector('[data-chip-action="manageProviders"]') && menu.querySelector('[data-chip-action="setDefault"]') && menu.querySelector('.mc-del') && menu.querySelector('[data-model-follow]'))`), 'C3 behind one line stands everything the menus of today have: engines, all eight settings, default, delete, services');
+    ok(await on(`const menu = document.querySelector('.look-say [data-kind="model"]'); return Boolean(menu.querySelector('[data-engine-key]') && menu.querySelector('.mc-effort-select') && menu.querySelector('[data-chip-action="manageProviders"]') && menu.querySelector('[data-chip-action="setDefault"]') && menu.querySelector('.mc-del') && menu.querySelector('[data-model-follow]'))`), 'C3 behind one line stands everything the menus of today have: engines, the levels, default, delete, services');
     await fx.escape(); ok(await on(`return document.activeElement.dataset.chip === 'model'`), 'C3b Esc shuts it and gives the keyboard back');
     await menuOf('model'); await open('model'); await fx.evaluate(`document.querySelector('.look-say .look-quiet').click(), true`); await sleep(200);
     ok(await on(`const window = document.querySelector('.popover .ctx-pop'), r = window?.getBoundingClientRect(); return Boolean(r) && r.height > 100 && r.left >= 400 && r.bottom <= innerHeight`), 'C4 how much room is left: the window of today, above the box'); await fx.escape(); ok(await on(`return document.activeElement.dataset.chip === 'model'`), 'C4b and back');
+    const room = await on(`const left = $('lookRoomBtn'); left.click(); return left.checkVisibility() ? left.innerText : ''`); await sleep(200); const opens = await on(`return Boolean(document.querySelector('.popover .ctx-pop'))`); await fx.escape();
+    ok(/^上下文剩 \d+%$/.test(room) && opens && await on(`return document.activeElement.id === 'lookRoomBtn'`), `C4c the same from what is left of the context, at the right end of that line (${room})`);
     const saved = async () => (await fx.request('GET', '/api/sessions/' + ids['检查']))?.json?.session?.permissionMode || '';
     await menuOf('permission'); await open('permission'); await fx.evaluate(`document.querySelector('.look-say [data-permission-mode="bypass"]').click(), true`); await sleep(100);
     ok(await on(`return document.querySelector('.look-say [data-kind="permission"]').innerText.includes(${JSON.stringify(zh['look.rights.bypass.ask.plain'])}) && document.activeElement.dataset.confirm === 'cancel'`) && await saved() === '', 'C5 the level that asks nothing is asked about first, and the careful answer has the keyboard');
@@ -98,21 +106,22 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     /* ═════ D widths, night, English ═════ */
     const out = () => on(`return [...document.querySelectorAll('#threadNameBtn, .look-sides button, .composer-box, .look-say button, .look-say .steward-chip-menu, #threadMenu, .app-topbar button')].filter(node => node.checkVisibility()).filter(node => { const r = node.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight + 1; }).map(node => node.id || node.className)`);
     const checkEffort = async (locale, theme, width, running = false) => {
-      const measure = await on(`const group = document.querySelector('.look-say .look-seg'), title = $(group.getAttribute('aria-labelledby'));
+      const chosen = await on(`return window.state.currentSession.threadEffort ? 1 : 0`);   // no level chosen, a service nobody knows: none is marked
+      const measure = await on(`const group = document.querySelector('.look-say .look-levels');
         const menu = group.closest('.steward-chip-menu'), box = menu.getBoundingClientRect(), chip = document.querySelector('.look-say [data-chip="model"]').getBoundingClientRect();
         const choices = [...group.children], modelScope = menu.querySelector('[data-scope="model"]');
-        const nodes = [...title.children, ...choices, $(group.getAttribute('aria-describedby')), modelScope];
-        return { width: box.width, trigger: chip.height, gap: chip.top - box.bottom, left: chip.left - box.left, scope: title.lastElementChild.innerText,
+        const nodes = [...choices, modelScope];
+        return { width: box.width, trigger: chip.height, gap: chip.top - box.bottom, left: chip.left - box.left, title: group.getAttribute('aria-label'),
           modelScope: modelScope.innerText, pressed: choices.filter(el => el.getAttribute('aria-pressed') === 'true').length,
           sizes: choices.map(el => [el.offsetWidth, el.offsetHeight]), names: choices.map(el => el.innerText),
           clear: nodes.every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= box.bottom),
-          ink: nodes.map(el => getComputedStyle(el).color), ground: getComputedStyle(menu).backgroundColor }`);
+          ink: nodes.map(el => [getComputedStyle(el).color, el.getAttribute('aria-pressed') === 'true' ? getComputedStyle(el).backgroundColor : getComputedStyle(menu).backgroundColor]) }`);
       const words = locale === 'zh-CN' ? zh : en;
-      const ratio = Math.min(...measure.ink.map(ink => contrast(ink, measure.ground, {}, theme === 'light' ? '#fff' : '#000')));
+      const ratio = Math.min(...measure.ink.map(([ink, ground]) => contrast(ink, ground, {}, theme === 'light' ? '#fff' : '#000')));
       ok(measure.width === Math.min(368, width - 16) && measure.trigger === 32 && Math.abs(measure.left) <= 1 && measure.gap >= 0 && measure.gap <= 8 &&
-        measure.clear && measure.sizes.every(([w, h]) => w >= 88 && h === 36) && measure.pressed === 1 && ratio >= 4.5 &&
+        measure.clear && measure.sizes.every(([w, h]) => w >= 88 && h === 32) && measure.pressed === chosen && ratio >= 4.5 &&
         measure.modelScope === words[running ? 'look.model.scopeNext' : 'look.model.scope'] &&
-        measure.scope === words[running ? 'look.think.scopeNext' : 'look.think.scope'] && measure.names.join() === ['quick', 'usual', 'careful'].map(name => words['look.think.' + name]).join(),
+        measure.title === words['modelMenu.thinkingEffort'] && measure.names.join() === 'Low,High,Max',
       `D1a ${width} ${locale} ${theme} effort menu, contrast ${ratio.toFixed(2)} (${JSON.stringify(measure)})`);
     };
     for (const locale of ['zh-CN', 'en-US']) for (const theme of ['light', 'dark']) {
@@ -171,8 +180,8 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     }
     ok(await on(`const mode = $('steerDeliveryMode'); return mode.title === mode.selectedOptions[0].textContent && mode.title.length > 0`), 'D5b the choice that is cut there says all of itself when one points at it');
     await menuOf('model'); await open('model');
-    await on(`document.querySelector('.look-seg [data-think="quick"]').click(); return 1`);
-    ok(await fx.waitForEval(`window.state.streaming && window.state.currentSession.threadEffort === 'low' && document.querySelector('.look-seg [data-think="quick"]')?.getAttribute('aria-pressed') === 'true' || null`, 100),
+    await on(`document.querySelector('.look-seg [data-level="low"]').click(); return 1`);
+    ok(await fx.waitForEval(`window.state.streaming && window.state.currentSession.threadEffort === 'low' && document.querySelector('.look-seg [data-level="low"]')?.getAttribute('aria-pressed') === 'true' || null`, 100),
       'D5c a change while the model is answering is saved without ending the turn');
     await fx.escape();
     await on(`$('talkStopBtn').click(); return 1`); await fx.waitForEval(`!window.state.streaming || null`, 300); await fx.resize(375, 740);

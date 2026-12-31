@@ -4,7 +4,7 @@
 //     also what it does not promise: ordinary calls that go through; and for Claude Code, how that program is started at each level (05 buildArgs)
 //   2 "the steward says yes for you" stands there only where it can happen; the names of the settings are those of the program
 //   3 what is in the menus: the words, how many things to press, the question before the two levels that ask least and before new tasks begin with a level
-//   4 how long it thinks: three words for eight settings, and none of the eight is hidden
+//   4 how long it thinks: the levels this model has, by their own names (src/04ic-effort-levels.js), and which of them works
 //   5 the keyboard: Enter does what the button does on which one stands, and nothing else (js/steward-chips.js)
 const { after, test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -229,12 +229,12 @@ test('Enter inside of a menu does what the button does on which one stands', asy
   chips.open('model');
   const step = (direction, from, to) => {
     assert.ok(key('model', direction, menu('model').querySelector(from)));
-    assert.equal(page.document.activeElement.dataset.think, to);
+    assert.equal(page.document.activeElement.dataset.level || page.document.activeElement.dataset.modelId || page.document.activeElement.dataset.chipAction, to);
     assert.deepEqual(sent, []);
   };
-  step('ArrowUp', '[data-model-id="m1"]', 'careful');
-  step('ArrowRight', '[data-think="careful"]', 'quick');
-  step('ArrowLeft', '[data-think="quick"]', 'careful');
+  step('ArrowDown', '[data-chip-action="all"]', 'low');
+  step('ArrowLeft', '[data-level="low"]', 'max');
+  step('ArrowRight', '[data-level="max"]', 'low');
   chips.closeMenu();
   // The same in the menu with all models: the small x that takes a model away, the group that is folded, the settings with their list.
   chips.open('model'); menu('model').querySelector('[data-chip-action="all"]').click(); const field = menu('model').querySelector('input'), select = page.document.createElement('select'), away = page.document.createElement('button'); menu('model').append(select, away);
@@ -250,11 +250,11 @@ test('Enter inside of a menu does what the button does on which one stands', asy
 });
 
 test('the menu of the model: at most twelve things to press; everything else stands behind one line', async () => {
-  const own = await open(); assert.equal(own.say('model'), 'm1，照常想');
+  const own = await open(); assert.equal(own.say('model'), 'm1');
   own.draw('model');
   assert.ok(own.buttons() <= 12, `${own.buttons()} buttons`); assert.ok(own.text().length <= 130, `${own.text().length} characters`);
-  assert.ok(own.text().includes(zh['look.think.scope']) && own.text().includes(zh['look.model.usual']));
-  own.press('仔细想'); await page.settle?.(); await new Promise(resolve => setTimeout(resolve, 5)); assert.deepEqual(own.did.splice(0), [['patch', { threadEffort: 'high' }], ['again']]);
+  assert.ok(own.text().includes('LowHighMax') && own.text().includes(zh['look.model.usual']));
+  own.press('High'); await page.settle?.(); await new Promise(resolve => setTimeout(resolve, 5)); assert.deepEqual(own.did.splice(0), [['patch', { threadEffort: 'high' }], ['again']]);
   own.draw('model'); own.press('m2'); assert.deepEqual(own.did.splice(0), [['pick', 'p', 'm2']]);
   own.draw('model'); own.press('整理一下'); assert.deepEqual(own.did.splice(0), [['close'], ['tidy']]);
   own.draw('model'); own.press('这个对话还很宽裕'); assert.deepEqual(own.did.splice(0), [['close'], ['room']]);
@@ -269,24 +269,39 @@ test('the menu of the model: at most twelve things to press; everything else sta
 
 test('an explicit model default wins over service settings and exact choices follow the thread across models', async () => {
   const { effortForThread } = await page.load('thread-effort.js');
-  const config = { providers: [{ id: 'p', model: 'm1', reasoningEffort: 'max' }], claudeThinkingEffort: 'medium' };
+  const { EffortLevels } = require('../lib/server-internals').loadServerInternals(['EffortLevels']);
+  const config = { providers: [{ id: 'p', model: 'm1', reasoningEffort: 'max' }], claudeThinkingEffort: 'medium', agentEffortRules: { claude: EffortLevels.CLI } };
   const service = { engine: 'openai', providerId: 'p' }, cli = { engine: 'agent', agentCliType: 'claude' };
   for (const [thread, api, program] of [[{}, 'max', 'medium'], [{ threadEffort: '' }, '', ''], [{ threadEffort: 'minimal' }, 'minimal', 'low'], [{ threadEffort: 'xhigh' }, 'xhigh', 'xhigh'], [{ threadEffort: 'wrong' }, 'max', 'medium']]) {
     assert.equal(effortForThread(thread, service, config).current, api);
     assert.equal(effortForThread(thread, cli, config).current, program);
   }
   const running = await open(config, { threadEffort: '' }, { runs: () => true });
-  running.draw('model');
-  assert.ok(running.text().includes(zh['look.think.scopeNext']));
-  assert.equal(running.say('model'), 'm1，照常想');
+  assert.equal(running.say('model'), 'm1', 'the default of a model nobody knows has no name');
 });
 
-test('three words for eight settings; a setting that is none of the three is named', async () => {
-  const { THINK, shortName, thinkOf } = await page.load('quiet-choices.js');
-  assert.deepEqual(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map(thinkOf), ['usual', 'quick', 'quick', 'quick', 'usual', 'careful', 'careful', 'careful']);
-  for (const [name, effort] of Object.entries(THINK)) assert.equal(thinkOf(effort), name);
-  const own = await open({ providers: [{ id: 'p', label: 'DeepSeek', baseUrl: 'https://api.example.com', model: 'm1', reasoningEffort: 'max' }] }); assert.equal(own.say('model'), 'm1，仔细想');
-  own.draw('model'); assert.ok(own.text().includes(t('look.think.exact', { value: zh['provider.reasoningEffort.max'] })));
+test('the menu has the levels of this model by their own names, and says which one works', async () => {
+  const { shortName } = await page.load('quiet-choices.js'), { EffortLevels: levels } = require('../lib/server-internals').loadServerInternals(['EffortLevels']);
+  const at = (baseUrl, more = {}) => { const provider = { id: 'p', label: 'P', baseUrl, model: 'm1', ...more }; return { providers: [{ ...provider, effortRules: levels.rules(provider) }] }; };
+  const row = own => [...own.menu.querySelectorAll('[data-level]')], says = own => row(own).map(one => (one.getAttribute('aria-pressed') === 'true' ? `[${one.textContent}]` : one.textContent)).join(' ');
+  const settled = async () => { await page.settle?.(); await new Promise(resolve => setTimeout(resolve, 5)); };
+  // A service that is known: its names, not translated; its default is the one that works while nothing is chosen, and the sentence below the box says so.
+  const known = await open(at('https://api.deepseek.com')); known.draw('model');
+  assert.deepEqual([known.say('model'), says(known)], ['m1 · high', 'low [high] max']);
+  known.press('high'); await settled(); assert.deepEqual(known.did.splice(0)[0], ['patch', { threadEffort: 'high' }], 'the default can be fixed, too');
+  // Pressing the level that was chosen goes back to the default of the model.
+  const fixed = await open(at('https://api.deepseek.com'), { threadEffort: 'max' }); fixed.draw('model'); assert.deepEqual([fixed.say('model'), says(fixed)], ['m1 · max', 'low high [max]']);
+  assert.equal(row(fixed)[2].title, zh['look.think.again']); fixed.press('max'); await settled(); assert.deepEqual(fixed.did.splice(0)[0], ['patch', { threadEffort: '' }]);
+  // A level this model does not have: what is really used is shown.
+  const near = await open(at('https://api.deepseek.com'), { threadEffort: 'xhigh' }); near.draw('model'); assert.deepEqual([near.say('model'), says(near)], ['m1 · high', 'low [high] max']);
+  // Nobody knows the service: three levels, and one that was saved before stays among them.
+  const relay = await open(at('https://relay.example'), { threadEffort: 'medium' }); relay.draw('model'); assert.deepEqual([relay.say('model'), says(relay)], ['m1 · Medium', 'Low [Medium] High Max']);
+  // Said by the person, and a model without levels: no row at all.
+  const own = await open(at('https://relay.example', { effortChoices: { m1: ['low', 'high'] } }), { threadEffort: 'max' }); own.draw('model'); assert.deepEqual([own.say('model'), says(own)], ['m1 · High', 'Low [High]']);
+  const none = await open(at('https://relay.example', { effortChoices: { m1: [] } }), { threadEffort: 'max' }); none.draw('model'); assert.deepEqual([none.say('model'), says(none), none.menu.querySelector('.look-levels')], ['m1', '', null]);
+  // Refused by the service: the sentence does not claim it any longer, the menu says why.
+  const refused = await open(at('https://relay.example', { effortRefused: { m1: ['max'] } }), { threadEffort: 'max' }); refused.draw('model');
+  assert.deepEqual([refused.say('model'), says(refused)], ['m1', 'Low High Max']); assert.ok(refused.text().includes(t('look.think.refused', { level: 'Max' })), refused.text());
   assert.equal(shortName('qwen3-235b-a22b-thinking-2507'), 'qwen3-235b-a22b…ing-2507'); assert.equal(shortName('DeepSeek V3'), 'DeepSeek V3');
 });
 
@@ -302,8 +317,8 @@ test('a service default stays linked and names containing a comma keep their cas
   provider.models = Array.from({ length: 100 }, (_, i) => ({ id: 'm' + i, label: i === 99 || i === 0 ? label : 'Model ' + i }));
   chips.setSession(session); chips.open('model');
   const trigger = host.querySelector('[data-chip="model"]'), menu = host.querySelector('[data-kind="model"]');
-  assert.ok(trigger.title.includes(label + ', as usual'));
-  assert.ok(trigger.textContent.includes('Model, XL') && trigger.textContent.includes('as usual'));
+  assert.ok(trigger.title.includes(label));
+  assert.ok(trigger.textContent.includes('Model, XL') && !trigger.textContent.includes(' · '));
   assert.equal(menu.querySelectorAll('[data-model-id]').length, 5);
   const picked = menu.querySelector('[aria-checked="true"]');
   assert.equal(picked.dataset.modelId, 'm99');

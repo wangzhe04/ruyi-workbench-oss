@@ -75,18 +75,28 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
 
     /* ═════ C one line, one mark, one word, one place ═════ */
     const first = await lines();
-    ok(first.length === 7 && await fx.evaluate(`[...document.querySelectorAll('.rail-job-name')].map(node => node.textContent).join()`) === '官网改版', `C1 seven threads are seven lines, the four of one task below its name (${first.length})`);
+    ok(first.length === 7 && await fx.evaluate(`[...document.querySelectorAll('.rail-job-name')].map(node => node.querySelector('.rail-job-words').textContent + node.querySelector('.rail-job-number').textContent).join()`) === '官网改版4', `C1 seven threads are seven lines, the four of one task below its name (${first.length})`);
     const calm = first.every(one => one.marks === 0);
     ok(calm, 'C2 nothing of the old line is left: no coloured bar, no dot of the task, no badge');
-    const places = list => JSON.stringify(list.map(one => [one.id, one.y])), before = places(first);
+    const places = list => JSON.stringify([...list].sort((a, b) => a.y - b.y).map(one => one.id)), before = places(first);
     void run('首页', 'ask'); void run('检查', 'hang'); void run('翻译', 'late');
-    ok(await until('首页', 'wait') && await until('检查', 'run'), 'C3 等你 and 在跑 come by themselves');
+    ok(await until('首页', 'wait') && await until('检查', 'run'), 'C3 等你 and 运行 come by themselves');
     await fx.evaluate(`document.dispatchEvent(new Event('visibilitychange')), true`);
     ok(await until('翻译', 'done'), 'C4 做完了, as long as nobody has looked');
-    ok(places(await lines()) === before, 'C5 a question, a start and an end later every line stands where it stood');
+    ok(places(await lines()) === before, 'C5 a question, a start and an end later every line has its place among the others as before');
     const now = await lines(), words = { wait: zh['rail.word.wait'], run: zh['rail.word.run'], queue: zh['rail.word.queue'], done: zh['rail.word.done'], fail: zh['rail.word.fail'] };
-    ok(now.every(one => !one.mark || (one.word === words[one.mark] && one.said === zh['rail.rowName'].replace('{{title}}', one.name).replace('{{word}}', one.word))), `C6 a mark never stands without its word, and a screen reader hears both (${JSON.stringify(now.map(one => [one.name, one.mark, one.word]))})`);
+    ok(now.every(one => !one.mark || ((one.mark === 'done' ? /^\d{1,2}:\d\d$/.test(one.word) : one.word.startsWith(words[one.mark])) && one.said.startsWith(zh['rail.rowName'].replace('{{title}}', one.name).replace('{{word}}', words[one.mark])))), `C6 a mark never stands without its word, and a screen reader hears both (${JSON.stringify(now.map(one => [one.name, one.mark, one.word]))})`);
     ok(now.filter(one => one.bold).map(one => one.name).sort().join() === ['翻译', '首页'].sort().join(), 'C7 bold is only what has something for the person');
+    const second = title => fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids[title]}"] .rail-more')?.textContent || ''`), counts = () => fx.evaluate(`[...document.querySelectorAll('#railCounts .look-count')].map(one => one.innerText.replace(/\\s+/g, '')).join()`);
+    ok(await second('首页') === '用哪一版？' && await second('检查') === zh['rail.thinking'] && await second('翻译') === '' && await counts() === '运行1,等你1,排队0,失败0', `C6b below what waits stands what it asks, below what runs what it does; the numbers on top count both (${await counts()})`);
+    await fx.evaluate(`document.querySelector('.look-count[data-kind="wait"]').click(), true`); const only = (await lines()).map(one => one.name).join(); await fx.evaluate(`document.querySelector('.look-count[data-kind="wait"]').click(), true`);
+    ok(only === '首页' && places(await lines()) === before, `C6c a number that is pressed shows its threads alone, pressed again all of them (${only})`);
+    const press1 = kind => fx.evaluate(`document.querySelector('.look-count[data-kind="${kind}"]').click(), true`), pressedNow = () => fx.evaluate(`[...document.querySelectorAll('.look-count[aria-pressed="true"]')].map(one => one.dataset.kind + getComputedStyle(one).backgroundColor).join()`);
+    await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['检查']}"] .steward-board-thread-title').focus(), true`); await press1('wait'); await sleep(300);
+    ok(await fx.evaluate(`document.activeElement.closest('li')?.dataset.sessionId === '${ids['首页']}'`) && /^wait(?!rgba\(0, 0, 0, 0\))/.test(await pressedNow()), `C6d the number shows that it is pressed, and the keyboard stays in the list when its line goes (${await pressedNow()})`);
+    await fx.evaluate(`document.getElementById('railSeekBtn').click(), true`); await fx.cdp.send('Input.insertText', { text: '检查' });
+    ok(await fx.waitForEval(`[...document.querySelectorAll('#railList li')].some(li => li.dataset.sessionId === '${ids['检查']}') || null`, 60) && !await pressedNow(), 'C6e whoever looks for something looks in all of them');
+    await fx.evaluate(`document.getElementById('railSeekCloseBtn').click(), true`); await sleep(300);
     // Begun in front of one's eyes, finished behind one's back: the number of the round was there from the beginning.
     void run('翻译', 'late'); await until('翻译', 'run'); await press('翻译'); await fx.waitForEval(`window.state.currentSession?.id === '${ids['翻译']}' || null`, 200); await press('坏掉的');
     ok(await until('翻译', 'done') && (await line('翻译')).bold, 'C7b a thread that one looked at while it ran is news when it has finished');
@@ -94,18 +104,18 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     await run('翻译', '好'); const review = await until('翻译', 'review') && await line('翻译'); await press('翻译');
     const looked = await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['翻译']}' && !one.bold) || null`, 100) && await line('翻译'); await sleep(600);
     const head = await fx.evaluate(`document.querySelector('.thread-head').innerText`);
-    ok(review && review.bold && looked && looked.kind === 'review' && looked.word === zh['mission.state.review'] && !head.includes(looked.word), `C7c finished, but not all of it is accepted: the line says so with the word of the page, also after one has looked, and the name above the talk does not say it again (${JSON.stringify([review?.word, looked?.word])})`);
+    ok(review && review.bold && looked && looked.kind === 'review' && looked.word === zh['mission.state.review'] && head.includes(looked.word), `C7c finished, but not all of it is accepted: the line says so with the word of the page, also after one has looked, and beside the name above the talk stands the same (${JSON.stringify([review?.word, looked?.word])})`);
     await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title').click(), true`);
     const stands = await fx.waitForEval(`document.querySelector('.look-asking .look-choice') || null`, 200); await sleep(750); await fx.evaluate(`document.querySelector('.look-asking .look-choice').click(), true`);   // js/ask-seats.js; next-look-asks.browser.e2e.js holds the rest
     ok(Boolean(stands) && await fx.waitForEval(`document.querySelector('.look-asking .look-choice') ? null : true`, 200), 'C8 the question can be answered from the page');
-    ok(await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['首页']}' && one.kind !== 'wait') || null`, 300) && places(await lines()) === before, 'C9 answered: the line stays where it is');
+    ok(await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['首页']}' && one.kind !== 'wait') || null`, 300) && places(await lines()) === before, 'C9 answered: the line keeps its place');
 
     /* ═════ D keyboard ═════ */
     await fx.evaluate(`document.getElementById('appGearBtn').focus(), true`); await fx.enter();
     ok(await fx.waitForEval(`document.activeElement?.dataset?.pocket === 'schedule' || null`, 50), 'D1 More opens with Enter and the first line has the keyboard');
     const menu = await fx.evaluate(`[...document.querySelectorAll('#appGearMenu [role^="menuitem"]')].filter(node => node.getClientRects().length).map(node => node.id || node.dataset.pocket)`);
-    ok(await fx.evaluate(`[document.getElementById('railBoardBtn').getAttribute('aria-label'), document.getElementById('railBoardBtn').title].join()`) === [zh['look.board'], zh['look.board']].join(), 'D2b the line for the wide list is called 看板, not by a setting of it');
-    ok(['schedule', 'decisions', 'memory', 'doctor', 'railBoardBtn', 'helpMenuBtn', 'helpBtn', 'threadBatchBtn', 'bulkCleanupBtn'].every(id => menu.includes(id)), `D2 it holds what stood at the foot of the list and behind the gear (${menu.join()})`);
+    ok(await fx.evaluate(`[document.getElementById('railBoardBtn').getAttribute('aria-label'), document.getElementById('railBoardBtn').title].join()`) === [zh['look.board'], zh['look.board']].join(), 'D2b the word at the foot for the wide list is 看板, not the name of a setting of it');
+    ok(['schedule', 'decisions', 'memory', 'doctor', 'helpMenuBtn', 'helpBtn', 'threadBatchBtn', 'bulkCleanupBtn'].every(id => menu.includes(id)), `D2 it holds what stood at the foot of the list and behind the gear (${menu.join()})`);
     await fx.key('ArrowDown', { keyCode: 40 }); await fx.key('End', { keyCode: 35 }); const last = await fx.evaluate('document.activeElement.id'); await fx.escape();
     ok(last === 'bulkCleanupBtn' && await fx.evaluate(`document.activeElement.id === 'appGearBtn' && document.getElementById('appGearMenu').hidden`), 'D3 the arrows walk through it, Esc closes it and gives the keyboard back');
     await fx.evaluate(`document.getElementById('railSeekBtn').focus(), true`); await fx.enter(); await fx.cdp.send('Input.insertText', { text: '独自' });
@@ -126,8 +136,8 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     await fx.waitForEval('window.state.streaming === true || null', 100);
     for (let i = 0; i < 4; i++) { await fx.escape(); await sleep(i % 2 ? 150 : 650); }
     ok(await fx.evaluate('window.state.streaming === true') && (await line('检查')).kind === 'run' && (await line('坏掉的')).kind === 'run' && await fx.evaluate(`[...document.querySelectorAll('.toast')].some(node => node.textContent.includes(${JSON.stringify(zh['look.escNever'].slice(0, 8))}))`), 'E1 Esc four times in the thread that runs: nothing stops, and one sentence says where one does');
-    const foot = await fx.evaluate(`document.getElementById('railLive').innerText`);
-    ok([zh['rail.liveCount'].replace('{{n}}', '2'), zh['rail.stopAll'], zh['rail.quitStops']].every(words => foot.includes(words)), `E2 how many run, the word that stops them, and what happens when one quits (${JSON.stringify([foot, (await lines()).map(one => one.name + ' ' + one.kind)])})`);
+    const foot = await fx.evaluate(`(() => { const stop = document.getElementById('railStopAllBtn'); return stop.getClientRects().length ? stop.innerText + ' ' + stop.title : ''; })()`);
+    ok(foot === zh['rail.stopAll'] + ' ' + zh['rail.liveCount'].replace('{{n}}', '2') && (await counts()).startsWith('运行2'), `E2 how many run stands on top, the word that stops them at the foot (${JSON.stringify([foot, (await lines()).map(one => one.name + ' ' + one.kind)])})`);
     await fx.evaluate(`document.getElementById('railStopAllBtn').click(), true`);
     ok(await until('检查', 'stopped') && await until('坏掉的', 'stopped'), 'E3 全部停下 stops both; the lines say so and are no failures');
     const told = await fx.waitForEval(`document.getElementById('railLive').hidden && document.getElementById('stewardBoardNote').textContent || null`, 100);
@@ -171,8 +181,13 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
       for (const lens of ['steward', 'classic']) { await fx.setLens(lens); await sleep(300); const weak = await fx.evaluate(pale); ok(!weak.length, `G5 ${theme} ${lens}: every text can be read against the ground it stands on${weak.length ? ' → ' + weak.slice(0, 6).join(' | ') : ''}`); }
     }
     await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('en-US')).then(() => true)`); await sleep(500);
-    const english = await fx.evaluate(`[...document.querySelectorAll('.look-views, .look-make, .look-foot, .rail-word, .look-words, #railOpenBtn')].map(node => node.textContent + ' ' + (node.title || '') + ' ' + (node.getAttribute('aria-label') || '')).join(' ')`);
-    ok(!/[\u4e00-\u9fff]/.test(english) && english.includes(en['rail.newOne']) && english.includes(en['rail.seek']) && english.includes(en['navigation.settings']), 'G6 English: no Chinese word is left in the list and at its foot');
+    const english = await fx.evaluate(`[...document.querySelectorAll('.look-counts, .look-views, .look-make, .look-make button, .look-foot, .rail-more, .rail-word, .look-words, #railOpenBtn')].map(node => node.textContent + ' ' + (node.title || '') + ' ' + (node.getAttribute('aria-label') || '')).join(' ')`);
+    ok(!/[\u4e00-\u9fff]/.test(english) && english.includes(en['rail.newOne']) && english.includes(en['rail.seek']) && english.includes(en['navigation.settings']), `G6 English: no Chinese word is left in the list and at its foot (${english.match(/[\u4e00-\u9fff]+/g) || ''})`);
+    for (const width of [900, 1440]) {
+      await fx.resize(width, 900); await sleep(250);
+      const over = await fx.evaluate(`(() => { const edge = document.querySelector('.look-rail').getBoundingClientRect().right; return [...document.querySelectorAll('.look-count strong, .look-count span, .look-nav button')].filter(node => node.checkVisibility() && (node.getBoundingClientRect().right > edge + 1 || node.offsetWidth && node.scrollWidth > node.clientWidth + 1 && node.clientWidth)).map(node => node.textContent || node.id).join('|'); })()`);
+      ok(!over, `G6b English at ${width}: the four numbers and the line below them stay inside the list (${over})`);
+    }
     await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('zh-CN')).then(() => true)`);
     void run('检查', 'hang'); await until('检查', 'run');
     const turns = () => fx.evaluate(`document.getAnimations().filter(one => /^look-/.test(one.animationName || '')).length`), moving = await turns();

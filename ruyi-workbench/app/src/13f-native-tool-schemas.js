@@ -1056,7 +1056,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_thread_status',
-    description: '读一条线程的当前状态:五态(交办中/进行中/需要你/已收工/已停工)、当前动作与最近一步、待决摘要(类型 + 一句话,执行类另带脱敏 execution.commandExcerpt 与 truncated)、displayTitle、权限档、引擎与模型、累计费用与 token、最后一句助手原话(≤200 字)。何时用:用户问「那条线在干嘛/卡在哪/花了多少钱」,或你要判断能不能递话、该不该替他答复待决之前。何时别用:要看具体对话内容用 steward_thread_read;要看班组(Agent 工作流)节点进度用 steward_runs_status。线程不存在返回 {ok:false,error:"not_found"}。',
+    description: '读一条线程的当前状态:五态(交办中/进行中/需要你/已收工/已停工)、当前动作与最近一步、待决摘要(类型 + 一句话,执行类另带脱敏 execution.commandExcerpt 与 truncated)、displayTitle、权限档、引擎与模型、累计 token、最后一句助手原话(≤200 字)。何时用:用户问「那条线在干嘛/卡在哪/用了多少」,或你要判断能不能递话、该不该替他答复待决之前。何时别用:要看具体对话内容用 steward_thread_read;要看班组(Agent 工作流)节点进度用 steward_runs_status。线程不存在返回 {ok:false,error:"not_found"}。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['sessionId'],
       properties: { sessionId: { type: 'string', description: '线程(会话)id,来自 steward_threads_search / steward_inbox_read / 到访总览。' } },
@@ -1079,7 +1079,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_missions',
-    description: '读【事项】清单:一个事项是跨会话的容器(一件事可以有好几条线程)。每条返回事项标题与目标、事项级聚合状态(任一线程需要你则事项就是需要你;全部收工才算收工)、验收项进度(已勾选/总数)、累计费用与预算、以及它下面每条线程的 id/标题/五态/权限档/最后一句。何时用:用户问「XX 那件事进展怎么样/还差什么/花了多少」,或你要在开新线程前决定它该并进哪个事项。何时别用:要看某一条线程自己在干嘛用 steward_thread_status;要看班组节点用 steward_runs_status。没有事项文件的线程会以「未归类」事项出现(derived:true),标题取线程标题——这不是错误,是存量会话的正常形态。',
+    description: '读【事项】清单:一个事项是跨会话的容器(一件事可以有好几条线程)。每条返回事项标题与目标、事项级聚合状态(任一线程需要你则事项就是需要你;全部收工才算收工)、验收项进度(已勾选/总数)、累计用量、以及它下面每条线程的 id/标题/五态/权限档/最后一句。何时用:用户问「XX 那件事进展怎么样/还差什么/用了多少」,或你要在开新线程前决定它该并进哪个事项。何时别用:要看某一条线程自己在干嘛用 steward_thread_status;要看班组节点用 steward_runs_status。没有事项文件的线程会以「未归类」事项出现(derived:true),标题取线程标题——这不是错误,是存量会话的正常形态。',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -1090,7 +1090,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_runs_status',
-    description: '读 Agent 班组运行(工作流 DAG)的概览:每个 run 的状态、节点完成进度、是否暂停/在等什么、累计费用。何时用:线程状态显示在跑班组,而用户问「跑到第几步了/卡住了吗」,或你要在 steward_run_action 之前确认 runId 与节点 id。何时别用:普通对话线程(没有班组)用 steward_thread_status 就够。省略 sessionId 时返回全部线程的班组概览(有界)。',
+    description: '读 Agent 班组运行(工作流 DAG)的概览:每个 run 的状态、节点完成进度、是否暂停/在等什么、累计 token。何时用:线程状态显示在跑班组,而用户问「跑到第几步了/卡住了吗」,或你要在 steward_run_action 之前确认 runId 与节点 id。何时别用:普通对话线程(没有班组)用 steward_thread_status 就够。省略 sessionId 时返回全部线程的班组概览(有界)。',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: { sessionId: { type: 'string', description: '可选。只看这条线程的班组;省略则看全部。' } },
@@ -1110,7 +1110,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_usage',
-    description: '读历史用量与费用台账(不是本次执行模型身份):按线程或按日汇总 token 与花费,并把管家自身开销(kind=aux、note=steward)单列。何时用:用户问「今天/这条线花了多少」,或你要在开新线程前核对预算。何时别用:要看单条线程的状态与最近一步用 steward_thread_status。金额按币种分列,不做汇率换算(诚实优先)。',
+    description: '读历史用量台账(不是本次执行模型身份):按线程或按日汇总 token 与回合数,并把管家自身的用量(kind=aux、note=steward)单列。何时用:用户问「今天/这条线用了多少」。何时别用:要看单条线程的状态与最近一步用 steward_thread_status。只有 token,没有金额;用户问花了多少钱时如实说如意不算钱。',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -1489,7 +1489,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_config_set',
-    description: '改如意的设置。绝大多数运行参数都能改(一百多个键),三级分级由 steward_config_get 的 tiers 逐键给出:free 级(界面语言/主题/风格、管家自己的节流与预算、各种等待时长、显示与启停整洁度)直接生效;confirm 级(主端点与模型、子代理与语音端点、MCP 连接器与浏览器目标、新线程默认权限、管家总开关与自理清单、引擎与上下文旋钮、并发上限、模型清单、调度器与安静卡、管家注意力面、用量预算)要用户点头:他在这条消息里亲口要改的,带上 userQuote 直接生效;否则返回 propose_required,放进 acts 由他按。其中连接器清单、浏览器目标、管家开关与自理清单、默认权限、预算只认亲手按;forbidden 级(任何密钥/token、数据目录与工作区围栏、命令与桌面工具放行、提示词注入面、代批开关、簿记)整份拒绝 steward.forbidden,一个键都不写。改之前先 steward_config_get 看当前值与 help(每个键一句「是什么、单位、范围」)。何时用:用户明确说了要改某个设置。何时别用:① 不要为了绕开某条限制去改设置;② steward.forbidden【不要重试】,把话说给用户听;③ 值被 sanitize 判非法会回 invalid_request 并列出键名,换合法值再来。整份原子:任一键不合格就零写入。返回 {ok,applied,tiers,receipt,undoRef}，仅真实 receipt 表示已保存；说明对象、范围、实际值和时机。只改这条任务模型时，用 open_thread 导航到指定任务的顶部模型菜单，绝不改全局默认模拟；强弱或范围不清就先问。新任务默认需明确选择。stewardNotifyPerHour 是主动通知总上限，没有错误豁免，不能把调低它说成「只减少普通提醒、错误保留」；先说明限制和核对范围。权限含糊不推导为扩大权限。',
+    description: '改如意的设置。绝大多数运行参数都能改(一百多个键),三级分级由 steward_config_get 的 tiers 逐键给出:free 级(界面语言/主题/风格、管家自己的节流、各种等待时长、显示与启停整洁度)直接生效;confirm 级(主端点与模型、子代理与语音端点、MCP 连接器与浏览器目标、新线程默认权限、管家总开关与自理清单、引擎与上下文旋钮、并发上限、模型清单、调度器与安静卡、管家注意力面)要用户点头:他在这条消息里亲口要改的,带上 userQuote 直接生效;否则返回 propose_required,放进 acts 由他按。其中连接器清单、浏览器目标、管家开关与自理清单、默认权限只认亲手按;forbidden 级(任何密钥/token、数据目录与工作区围栏、命令与桌面工具放行、提示词注入面、代批开关、簿记)整份拒绝 steward.forbidden,一个键都不写。改之前先 steward_config_get 看当前值与 help(每个键一句「是什么、单位、范围」)。何时用:用户明确说了要改某个设置。何时别用:① 不要为了绕开某条限制去改设置;② steward.forbidden【不要重试】,把话说给用户听;③ 值被 sanitize 判非法会回 invalid_request 并列出键名,换合法值再来。整份原子:任一键不合格就零写入。返回 {ok,applied,tiers,receipt,undoRef}，仅真实 receipt 表示已保存；说明对象、范围、实际值和时机。只改这条任务模型时，用 open_thread 导航到指定任务的顶部模型菜单，绝不改全局默认模拟；强弱或范围不清就先问。新任务默认需明确选择。stewardNotifyPerHour 是主动通知总上限，没有错误豁免，不能把调低它说成「只减少普通提醒、错误保留」；先说明限制和核对范围。权限含糊不推导为扩大权限。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['patch'],
       properties: {

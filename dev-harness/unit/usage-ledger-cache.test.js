@@ -42,9 +42,7 @@ function makeRow(r, month) {
     inTok: pick([1200, 0, '350', null, undefined, 12.5]),
     outTok: pick([300, 0, '7', undefined]),
     cachedInTok: pick([0, 100, 5000, null]),
-    cost: pick([0.0012345, 0.000001, 1.5e-6, null, 'x', undefined, 0.1 + 0.2]),
-    currency: pick(['USD', 'CNY', '', null, 1]),
-    costTrusted: pick([true, true, false, undefined, 'false']),
+    cost: pick([0.0012345, null, 'x', undefined]), currency: pick(['USD', 'CNY', '', null, 1, undefined]), costTrusted: pick([true, false, undefined]),   // rows of 3.x: nobody reads these
     estimated: pick([false, true, undefined, 'true']),
     kind: pick(['turn', 'subagent', 'aux', undefined]),
     note: pick(['steward', 'compact', undefined]),
@@ -58,14 +56,14 @@ function junkLine(r) {
 }
 const monthFile = m => path.join(usageDir, m + '.jsonl');
 
-// 消费方可见语义:数值一律 Number(),costTrusted 看 !== false,estimated 看 === true,其余原值(类型保真)
+// 消费方可见语义:数值一律 Number(),estimated 看 === true,其余原值(类型保真)
 function snapshot(lowerMs, opts) {
   const out = [];
   return srv.forEachUsageRow(lowerMs, r => {
     out.push({
-      tsMs: r.tsMs, ts: r.ts, inTok: Number(r.inTok), outTok: Number(r.outTok), cachedInTok: Number(r.cachedInTok), cost: Number(r.cost),
-      costTrusted: r.costTrusted !== false, estimated: r.estimated === true,
-      sessionId: r.sessionId, engine: r.engine, provider: r.provider, model: r.model, currency: r.currency, kind: r.kind, note: r.note,
+      tsMs: r.tsMs, ts: r.ts, inTok: Number(r.inTok), outTok: Number(r.outTok), cachedInTok: Number(r.cachedInTok),
+      estimated: r.estimated === true,
+      sessionId: r.sessionId, engine: r.engine, provider: r.provider, model: r.model, kind: r.kind, note: r.note,
     });
   }, opts).then(() => out);
 }
@@ -175,15 +173,15 @@ test('[U6][U7] 同尺寸原地改写整月重读;对象值按内容去重', asyn
   fs.rmSync(usageDir, { recursive: true, force: true });
   fs.mkdirSync(usageDir, { recursive: true });
   const m = '2026-07';
-  const row = cost => JSON.stringify({ ts: '2026-07-02T03:04:05.000Z', sessionId: 'sess_x', inTok: 1, outTok: 1, cost, currency: 'USD' });
+  const row = inTok => JSON.stringify({ ts: '2026-07-02T03:04:05.000Z', sessionId: 'sess_x', inTok, outTok: 1 });
   // 改动落在第一行,后面垫 20 行 —— 离文件末尾远超核对窗口(256 字节),只能靠「同尺寸 = 原地改写」这条判据发现
-  fs.writeFileSync(monthFile(m), [row(0.5), ...Array.from({ length: 20 }, () => row(0))].join('\n') + '\n');
-  const sum = async () => { let c = 0; await srv.forEachUsageRow(0, r => { c += Number(r.cost); }); return Math.round(c * 1e6) / 1e6; };
-  assert.equal(await sum(), 0.5);
-  const edited = fs.readFileSync(monthFile(m), 'utf8').replace('"cost":0.5', '"cost":0.9');   // 同尺寸、改在第一行
+  fs.writeFileSync(monthFile(m), [row(5), ...Array.from({ length: 20 }, () => row(0))].join('\n') + '\n');
+  const sum = async () => { let n = 0; await srv.forEachUsageRow(0, r => { n += Number(r.inTok); }); return n; };
+  assert.equal(await sum(), 5);
+  const edited = fs.readFileSync(monthFile(m), 'utf8').replace('"inTok":5', '"inTok":9');   // 同尺寸、改在第一行
   fs.writeFileSync(monthFile(m), edited);
   fs.utimesSync(monthFile(m), new Date(), new Date(Date.now() + 120000));
-  assert.equal(await sum(), 0.9, '同尺寸原地改写 → 整月重读,不拿旧列充数');
+  assert.equal(await sum(), 9, '同尺寸原地改写 → 整月重读,不拿旧列充数');
 
   const before = srv.usageLedgerCacheStats().dictSize;
   fs.appendFileSync(monthFile(m), Array.from({ length: 1000 }, () => JSON.stringify({ ts: '2026-07-03T00:00:00.000Z', sessionId: 'sess_x', model: { odd: true }, inTok: 1 })).join('\n') + '\n');

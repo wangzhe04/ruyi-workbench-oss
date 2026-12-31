@@ -431,18 +431,13 @@ foreach ($v in $vars) {
 
 > 外部 MCP 桥接总开关即 `bridgeExternalToolsToProvider`：关闭时 Provider 引擎只见工作台自身工具。桥接工具的 tier 由 `BRIDGED_TOOL_TIERS` 判定（桌面控制只读族 → read，其余默认 exec；`config.bridgedToolTiers` 可覆盖）。
 
-### 2.4 计费与用量看板（诚实计费）
+### 2.4 用量看板
 
-用量台账 append-only 落 `dataRoot/usage/YYYY-MM.jsonl`，每条记 `{engine, provider, model, inTok, outTok, cost, currency, costTrusted, estimated, kind}`。`GET /api/usage/summary?range=today|week|month|all`（需 token）聚合成看板；成本**按币种分组、绝不强制换算**。
+用量台账 append-only 落 `dataRoot/usage/YYYY-MM.jsonl`，每条记 `{engine, provider, model, inTok, outTok, cachedInTok, estimated, kind}`。`GET /api/usage/summary?range=today|week|month|all`（需 token）聚合成看板，只有 token 与回合数，没有金额。
 
-**成本可信度分级(诚实计费核心)**：
+**4.0 起不再按金额计**：单价、币种、月度预算与每日花费上限都去掉了。旧配置里的 `usageBudget`、`claudePricing`、`stewardMaxCostPerDay`、`stewardGlobalMaxCostPerDay` 与服务商的 `pricing` 读入时丢弃，不报错；旧账本行里的 `cost`、`currency`、`costTrusted` 不再读取，token 照常累计。按数量设的上限（每小时回合数、每回合 token、任务的回合与 token 额度、并发）不变。
 
-- **Anthropic 官方直连**（`config.modelsApiBase` 为空且未经 env 指向第三方）：CLI 自报的 `total_cost_usd` 作 notional USD 记账，`costTrusted:true`。
-- **第三方 Coding Plan**（`modelsApiBase` 或 OS 环境 `ANTHROPIC_BASE_URL` 指向第三方端点）：其 CLI 成本按 Anthropic 计价、对该厂商无意义，故 `costTrusted:false`、标注「计划内计费」，**不计入真实花费合计**——只记 token 数。
-- **OpenAI 兼容 Provider**：仅当 `provider.pricing {inputPerM, outputPerM, currency}` 配了单价才算成本，否则只记 token。
-- `config.claudePricing {inputPerM, outputPerM, currency}`：给 Claude 引擎配单价后，任何端点都按 token×单价出可信成本。
-
-**全路径入账**：主回合、工作流子代理（`kind:'subagent'`）、自动/手动压缩摘要与 Playbook 起草（`kind:'aux'`）均入账，不漏算。`config.usageBudget {monthly, currency}` 设月度预算后，看板显示当月可信花费与预算告警。
+**全路径入账**：主回合、工作流子代理（`kind:'subagent'`）、自动/手动压缩摘要与 Playbook 起草（`kind:'aux'`）均入账，不漏算。
 
 ### 2.5 语音转写（2.8.0）
 
@@ -580,7 +575,7 @@ v1.5 新增的技能、工作台记忆、节点间消息都可能来自**不可�
 
 ## 4. 专家模式与诊断
 
-右侧工作区在专家模式下有 7 个页签：文件、产物、改动、记忆、工作流、用量、记录（做过什么，另有技术记录，见 3.5）。出厂默认的精简模式只显示 5 个：没有「用量」和「记录」，「工作流」页签改叫「AI 工作」，这两页从它顶部的「用量与成本」「记录」两个链接进入。「工作流」提供运行摘要、待审批与成员详情，中栏「班组」提供协作画布。终端、桌面、MCP、搜索和读文件仍是完整的模型工具能力，但不再提供绕开对话上下文的手动运行器；它们由模型按 read/edit/exec 权限、检查点与审计策略调用。ruyi-toolbox 的发现开关和组件启停在「设置 → 工具与集成 → 扩展组件」。
+右侧工作区在专家模式下有 7 个页签：文件、产物、改动、记忆、工作流、用量、记录（做过什么，另有技术记录，见 3.5）。出厂默认的精简模式只显示 5 个：没有「用量」和「记录」，「工作流」页签改叫「AI 工作」，这两页从它顶部的「用量」「记录」两个链接进入。「工作流」提供运行摘要、待审批与成员详情，中栏「班组」提供协作画布。终端、桌面、MCP、搜索和读文件仍是完整的模型工具能力，但不再提供绕开对话上下文的手动运行器；它们由模型按 read/edit/exec 权限、检查点与审计策略调用。ruyi-toolbox 的发现开关和组件启停在「设置 → 工具与集成 → 扩展组件」。
 
 专家运维入口集中在「设置」：
 

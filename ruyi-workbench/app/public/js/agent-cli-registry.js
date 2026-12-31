@@ -3,7 +3,7 @@
 // 架构还债（ENGINEERING-SPEC §11.1 末行）：前端对「哪一个 Agent CLI」的全部知识住在这一张表里。
 //
 // 修前这些知识散在六个文件约 32 处：两份 AGENT_CLI_LABELS、`agentCliType === 'kimi' ? 'kimi' : 'claude'` 的归一化、
-// 思考强度候选、压缩入口（/compact 回合 vs 服务端原生压缩）、头像字母、CLI 路径键……
+// 压缩入口（/compact 回合 vs 服务端原生压缩）、头像字母、CLI 路径键……
 // 现在调用点只问这张表（agentCliMeta(id).xxx），不再和 'kimi'／'claude' 字面量比较；加第三个 CLI = 在这里加一行
 // （外加 index.html 里它那一格路径输入与服务端 01 AGENT_CLI_TYPES / 05 AGENT_CLI_ADAPTERS 各一行）。
 //
@@ -17,8 +17,6 @@
 //   avatarLetter             消息头像／徽标上的那一个字母（engineVisual）
 //   eventTag                 原始事件日志 meta 行的前缀兜底（服务端 meta 帧没带 agentCliLabel 时用；claude 历来印小写 'claude'）
 //   pathKey / detectedKey    config 里的 CLI 路径键 / /api/status 里探测到的路径键（就绪判定、空态 CTA、当前 CLI 路径）
-//   thinkingEfforts          模型菜单「思考强度」下拉的候选（顺序即显示顺序）
-//   settingsThinkingEfforts  设置页 #cfgThinkingEffort 可用的档位；null = 全部可用（其余选项置灰隐藏）
 //   compactDefaultLabelKey   上下文弹层「压缩用哪个模型」缺省项的 i18n 键（不配服务商时走这个 CLI 的原生压缩）
 //   nativeCompact            手动「立即压缩」怎么走：'slash-command' = 发一条 /compact 流式回合；
 //                            'server-api' = POST /api/agent/compact（服务端原生压缩）
@@ -38,8 +36,6 @@ export const AGENT_CLI_REGISTRY = Object.freeze({
     eventTag: 'claude',
     pathKey: 'claudePath',
     detectedKey: 'detectedClaudePath',
-    thinkingEfforts: Object.freeze(['', 'low', 'medium', 'high', 'xhigh', 'max']),
-    settingsThinkingEfforts: null,
     compactDefaultLabelKey: 'ctx.compact.defaultClaude',
     nativeCompact: 'slash-command',
     alwaysInteractive: false,
@@ -55,8 +51,6 @@ export const AGENT_CLI_REGISTRY = Object.freeze({
     eventTag: 'Kimi Code',
     pathKey: 'kimiPath',
     detectedKey: 'detectedKimiPath',
-    thinkingEfforts: Object.freeze(['']),
-    settingsThinkingEfforts: Object.freeze(['']),
     compactDefaultLabelKey: 'modelChoice.noCompact',
     nativeCompact: 'server-api',   // the server refuses it, with the sentence for it
     alwaysInteractive: false,
@@ -73,9 +67,6 @@ export const AGENT_CLI_IDS = Object.freeze(Object.keys(AGENT_CLI_REGISTRY));
 // computer is not among them: who never used Claude Code does not meet it, and a switch in the settings brings it back.
 export const agentCliShown = (config, id = AGENT_CLI_DEFAULT_ID) => !AGENT_CLI_REGISTRY[id].retired && config?.[AGENT_CLI_REGISTRY[id].shownKey] !== false;
 export const offeredAgentCliIds = config => AGENT_CLI_IDS.filter(id => agentCliShown(config, id));
-
-// config.claudeThinkingEffort（两个 CLI 共用的那一个键）接受的全部取值 = 各行 thinkingEfforts 的并集，按登记顺序。
-export const AGENT_CLI_THINKING_EFFORT_VALUES = Object.freeze([...new Set(AGENT_CLI_IDS.flatMap(id => AGENT_CLI_REGISTRY[id].thinkingEfforts))]);
 
 export function isAgentCliId(value) {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(AGENT_CLI_REGISTRY, value);

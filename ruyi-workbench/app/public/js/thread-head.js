@@ -126,10 +126,10 @@ export function createThreadHead({
     const news = Object.keys(rights).filter(key => JSON.stringify(rights[key]) !== JSON.stringify(config[key]));
     for (const key of news) config[key] = rights[key];
     const providers = new Map(config.providers?.map(provider => [provider.id, provider]));
-    for (const [id, reasoningEffort, model, apiStyle, anthropicThinking] of frame.efforts || []) {
-      const provider = providers.get(id), fields = { reasoningEffort, model, apiStyle, anthropicThinking };
+    for (const [id, reasoningEffort, model, apiStyle, anthropicThinking, effortRules, effortRefused, effortChoices] of frame.efforts || []) {
+      const provider = providers.get(id), fields = { reasoningEffort, model, apiStyle, anthropicThinking, effortRules, effortRefused, effortChoices };
       if (!provider) continue;
-      const changes = Object.entries(fields).filter(([key, value]) => value !== undefined && value !== (provider[key] || ''));
+      const changes = Object.entries(fields).filter(([key, value]) => value !== undefined && JSON.stringify(value) !== JSON.stringify(provider[key] || (typeof value === 'object' ? {} : '')));
       if (!changes.length) continue;
       Object.assign(provider, Object.fromEntries(changes));
       news.push('providers');
@@ -349,7 +349,7 @@ export function createThreadHead({
     const id = session ? String(session.id || '') : '';
     const row = rowOf(id);
     renderIdentity(row);
-    renderStewardBand(row); paintTalk(row, another); if (state?.config) modelLine.paint();
+    renderStewardBand(row); paintTalk(row, another, row ? stewardThreadStateOf(row) : '', usedRoom); if (state?.config) modelLine.paint();
     const last = lastSaid.get(id); if (session && session !== fed && last && Date.now() - last.at < LATE_MS && String(session.updatedAt || '') <= last.updatedAt) put(session, last);
     fed = session; chips.setSession(session);
     // 128f-⑫（审计 C）：chip 上「跟随全局」那一档显示的是全局默认，设置页存完、引导向导存完（组合根 onEngineConfigChanged → 本函数）

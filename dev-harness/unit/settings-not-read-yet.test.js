@@ -9,7 +9,7 @@ const folder = path => ({ path, read: true, write: true, execute: true });
 let state, load, stored, release, broken;
 before(async () => { page.fromIndex(); ({ state } = await page.load('state.js')); await (await page.load('i18n.js')).setLocale('en-US'); });
 beforeEach(async () => {
-  stored = { modelsApiBase: 'https://gateway.example.test/v1', modelsApiKey: 'sk-test', claudePricing: { currency: 'CNY', inputPerM: 2 }, usageBudget: { monthly: 50, currency: 'CNY' }, activeProvider: 'far', providers: [{ id: 'far', label: 'far', model: 'big', models: [{ id: 'big' }] }], contextWindowOverrides: { [limit('far', 'other')]: 64000 },
+  stored = { modelsApiBase: 'https://gateway.example.test/v1', modelsApiKey: 'sk-test', activeProvider: 'far', providers: [{ id: 'far', label: 'far', model: 'big', models: [{ id: 'big' }] }], contextWindowOverrides: { [limit('far', 'other')]: 64000 },
     workspaces: [folder('C:\\work\\A'), folder('C:\\work\\B')], defaultWorkspace: 'C:\\work\\A', recentWorkspaces: ['C:\\work\\B'], residentSkills: [{ id: 'kept' }], theme: 'dark' };
   Object.assign(state, { status: null, config: {}, currentSession: { id: 's1' } }); localStorage.clear?.(); broken = false; page.calls.length = 0;
   let open; const gate = new Promise(go => { open = go; }); release = open;
@@ -53,8 +53,7 @@ test('a whole list built from nothing is refused; a single value is saved, and d
   assert.equal(await load.settings.saveConfigPartial({ residentSkills: [{ id: 'kept' }, { id: 'new' }] }), true);
 });
 // Some settings are written as a group of fields. Before the settings are read the other fields of the group are still empty.
-for (const [name, id, value, kept] of [['the gateway address and key', 'cfgClaudeAuthMode', 'bearer', 'modelsApiBase'],
-  ['the prices', 'cfgClaudePriceCurrency', 'USD', 'claudePricing'], ['the budget', 'cfgUsageBudgetCurrency', 'USD', 'usageBudget']]) {
+for (const [name, id, value, kept] of [['the gateway address and key', 'cfgClaudeAuthMode', 'bearer', 'modelsApiBase']]) {
   test(`one field of a group changed before the settings are read does not wipe ${name}`, async () => {
     const before = structuredClone(stored);
     load.settings.fillSettings();   // the settings are opened while the status is still on its way
@@ -65,7 +64,6 @@ for (const [name, id, value, kept] of [['the gateway address and key', 'cfgClaud
 }
 // One single value saved before the settings are read ends nothing: the page was drawn empty and its groups still are.
 for (const [name, id, value, neighbour] of [['the gateway address and key', 'cfgClaudeAuthMode', 'bearer', config => [config.modelsApiBase, config.modelsApiKey]],
-  ['the prices', 'cfgClaudePriceCurrency', 'USD', config => config.claudePricing?.inputPerM], ['the budget', 'cfgUsageBudgetCurrency', 'USD', config => config.usageBudget?.monthly],
   ['the search service', 'cfgSearchType', '', config => config.searchBackend?.baseUrl]]) {
   test(`after another value was saved while the settings were on their way, a change in a group does not wipe ${name}`, async () => {
     stored.searchBackend = { type: 'searxng', baseUrl: 'https://search.example.test', apiKey: '' };

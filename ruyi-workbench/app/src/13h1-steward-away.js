@@ -7,21 +7,15 @@
 // ============================================================================
 const STEWARD_AWAY_THREADS = 60, STEWARD_AWAY_TASKS = 60, STEWARD_AWAY_STILL = 30, STEWARD_AWAY_SAID = 160;
 
-// What the steward itself has spent, in one reading of the ledger: today, and in a period. Every currency by itself. Requests of a model without a
-// price, or of a plan that is paid for as a whole, have no true amount: they stand in `tokens`, never as "0".
+// The tokens the steward itself has used, in one reading of the ledger: today, and in a period.
 async function stewardSpent(period = null) {
-  const today = usageRangeLowerMs('today', Date.now()), empty = () => ({ money: {}, tokens: 0 }), spent = { today: empty(), ...(period ? { away: empty() } : {}) };
-  const add = (part, row) => {
-    const cost = Number(row.cost);
-    if (row.currency && row.costTrusted !== false && Number.isFinite(cost)) part.money[row.currency] = (part.money[row.currency] || 0) + cost;
-    else part.tokens += (Number(row.inTok) || 0) + (Number(row.outTok) || 0);
-  };
+  const today = usageRangeLowerMs('today', Date.now()), spent = { today: 0, ...(period ? { away: 0 } : {}) };
   await forEachUsageRow(period ? Math.min(today, period.from) : today, row => {
     if (!stewardOwnUsage(row)) return;
-    if (row.tsMs >= today) add(spent.today, row);
-    if (period && row.tsMs > period.from && row.tsMs <= period.to) add(spent.away, row);
+    const tokens = (Number(row.inTok) || 0) + (Number(row.outTok) || 0);
+    if (row.tsMs >= today) spent.today += tokens;
+    if (period && row.tsMs > period.from && row.tsMs <= period.to) spent.away += tokens;
   }, { strict: true });                                      // a ledger that cannot be read is thrown, not told as 0
-  for (const part of Object.values(spent)) for (const key of Object.keys(part.money)) part.money[key] = Math.round(part.money[key] * 1e6) / 1e6;
   return spent;
 }
 
@@ -44,29 +38,20 @@ function stewardAwayThreads(rows) {
   return threads;
 }
 
-// From when to when it stood still: what 13i1 noted, and the limits on cost that 13j wrote into the list of actions. to = '' - it still does.
-function stewardAwayStill(noted, decisions, from, to) {
+// From when to when it stood still, as 13i1 noted it. to = '' - it still does.
+function stewardAwayStill(noted, from, to) {
   const spans = noted.map(row => ({ why: row.why, from: row.from, to: row.to, more: row.more || '' }));
-  for (const [tool, why] of [['steward_cost', 'cost'], ['threads_cost', 'threadsCost']]) {
-    let open = null;
-    for (const row of [...decisions].sort((a, b) => (a.at < b.at ? -1 : 1))) {
-      if (row.tool === tool + '_stopped') { if (open) open.to = row.at; open = { why, from: row.at, to: '', more: String(row.args.limit ?? ''), spent: String(row.args.spent ?? '') }; spans.push(open); }
-      else if (row.tool === tool + '_over' && open) { open.to = row.at; open = null; }
-    }
-    // A limit counts for one day. Ruyi closed while it stood: no second line was written, and it ended at midnight at the latest.
-    if (open) { const day = new Date(open.from); day.setHours(24, 0, 0, 0); if (day.getTime() <= Date.now()) open.to = day.toISOString(); }
-  }
   return spans.filter(row => Date.parse(row.from) < to && (!row.to || Date.parse(row.to) > from)).sort((a, b) => (a.from < b.from ? -1 : 1)).slice(-STEWARD_AWAY_STILL);
 }
 
-// What the steward did, by kind of action, with the threads it did it to. What the person pressed, typed to a thread or set is theirs, and a limit that
-// was reached is told above. 'user' on a scheduled task only says whose task it is. Lines of 3.3 do not say who it was: they are left out, and that is told.
+// What the steward did, by kind of action, with the threads it did it to. What the person pressed, typed to a thread or set is theirs.
+// 'user' on a scheduled task only says whose task it is. Lines of 3.3 do not say who it was: they are left out, and that is told.
 function stewardAwayDid(decisions, from, to) {
   const did = new Map();
   let unsigned = '', nods = 0;
   for (const row of decisions) {
     const at = Date.parse(row.at);
-    if (!(at > from && at <= to) || /_cost_(?:stopped|over)$/.test(row.tool) || row.pressed || (row.mayAct === 'user' && !row.tool.startsWith('steward_schedule_'))) continue;
+    if (!(at > from && at <= to) || row.pressed || (row.mayAct === 'user' && !row.tool.startsWith('steward_schedule_'))) continue;
     if (row.pressed === undefined) { if (row.at > unsigned) unsigned = row.at; continue; }
     // A typed instruction is the user's decision too. An unsigned allowance cannot support an exact total.
     if (row.tool === 'steward_decide' && row.args?.type === 'permission' && row.args.action === 'allow') {
@@ -125,7 +110,7 @@ async function stewardAwayReport(away, config) {
   if (decisions.cut && oldest && Date.parse(oldest.at) > from) report.didSince = oldest.at;   // the list is long: only its end was read
   if (unsigned) report.didUnsigned = unsigned;
   if (!unsigned && !decisions.incomplete && !report.unread.includes('did') && (!decisions.cut || Date.parse(oldest?.at) <= from) && nods !== null) report.nods = nods;
-  report.still = stewardAwayStill(stewardSeen.still, decisions.rows, from, to);
+  report.still = stewardAwayStill(stewardSeen.still, from, to);
   report.tasks = schedule.tasks.slice(0, STEWARD_AWAY_TASKS);
   report.upcoming = schedule.upcoming;
   report.spent = spent;

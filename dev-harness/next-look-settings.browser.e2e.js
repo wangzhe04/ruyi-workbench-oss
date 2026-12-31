@@ -96,8 +96,8 @@ function narrowRows() {
         await fx.resize(width, width === 375 ? 780 : 900); await sleep(300);
         const label = [locale, theme, width].join(' '), m = await fx.evaluate(`(${measure})()`);
         const ratio = Math.min(...m.colours.map(([ink, bg]) => contrast(ink, bg, {}, m.background)));
-        ok(m.names.length === 11 && m.names[0] === words['look.settings.services'] && m.names[8] === words['look.settings.appearance']
-          && m.search === words['look.settings.find'] && m.accessible && m.chosen === 2, label + ' eleven named disclosures and two selections');
+        ok(m.names.length === 10 && m.names[0] === words['look.settings.services'] && m.names[7] === words['look.settings.appearance']
+          && m.search === words['look.settings.find'] && m.accessible && m.chosen === 2, label + ' ten named disclosures and two selections');
         ok(m.low >= 32 && m.fits && m.ordered && m.aligned && m.height === 40 && (width !== 1440 || m.x === 384 && m.width === 672) && ratio >= 4.5,
           label + ' ordered, aligned, no overflow, contrast ' + ratio.toFixed(2) + ' ' + JSON.stringify({ ...m, colours: undefined }));
         if (width === 375) {
@@ -137,8 +137,8 @@ function narrowRows() {
     await fx.escape();
     await enter('.look-settings-all'); await focus('#setcat_appendSystemPrompt'); await type('keep these words');
     await on("q('.setcat-tier-name').value = 'demo_tool'; q('.setcat-tier-add select').value = 'edit'; return true");
-    await fx.request('POST', '/api/config', { stewardMaxCostPerDay: 17, locale: 'en-US' });
-    ok(await wait("document.querySelector('[data-line=cost]').textContent.includes('17')"), 'a write from elsewhere updates spending');
+    await fx.request('POST', '/api/config', { outputStyle: 'concise', locale: 'en-US' });
+    ok(await wait("document.querySelector('[data-line=style]').textContent.includes('Lead with the answer')"), 'a write from elsewhere updates the overview');
     ok(await wait("document.documentElement.lang === 'en-US' && document.querySelector('[data-line=services] strong').textContent === 'AI services'"), 'the other window’s language reaches the open overview');
     ok(await on("return document.activeElement === $('setcat_appendSystemPrompt') && document.activeElement.value.endsWith('keep these words')"), 'the edited field keeps its focus and text across the language change');
     ok(await on("return q('.setcat-tier-name').value === 'demo_tool' && q('.setcat-tier-add select').value === 'edit'"), 'an unfinished tool and its permission survive the same refresh');
@@ -160,11 +160,21 @@ function narrowRows() {
       };
       return true;`);
     await enter('#openSettingsBtn');
-    ok(await wait("document.querySelector('.look-settings-notice button')?.checkVisibility() && document.querySelector('[data-line=cost]').textContent.includes('17')"),
+    ok(await wait("document.querySelector('.look-settings-notice button')?.checkVisibility() && document.querySelector('[data-line=style]').textContent.includes('Lead with the answer')"),
       'a timeout identifies stale settings and keeps the last known value');
     await enter('.look-settings-notice button');
     ok(await wait("document.querySelector('.look-settings-notice').hidden && document.activeElement.id === 'lookSettingsSearch'"),
       'retry reads the settings and returns to search');
+    // The flat pages draw every line as a grid: what is hidden has to stay so, in the form of a schedule as well, whose fields come and go with the kind.
+    const astray = await on(`return (async () => {
+      const seen = [], look = where => { for (const node of document.querySelectorAll('#settingsBody [hidden]')) if (node.getClientRects().length) seen.push(where + ' ' + (node.id || node.className)); };
+      for (const tab of document.querySelectorAll('#settingsTabs [data-stab]')) { if (!tab.getClientRects().length && tab.closest('[hidden], .hidden')) continue; tab.click(); await new Promise(done => setTimeout(done, 60)); look(tab.dataset.stab); }
+      document.querySelector('#settingsTabs [data-stab="steward"]').click(); await new Promise(done => setTimeout(done, 60)); const form = document.getElementById('cfgStewardScheduleForm'); if (form.hidden) document.querySelector('#cfgStewardGroupSchedule button').click();
+      const kind = form.querySelector('select'), fields = {}; for (const { value } of kind.options) { kind.value = value; kind.dispatchEvent(new Event('change', { bubbles: true })); look('schedule ' + value); fields[value] = [...form.querySelectorAll('.field-block')].filter(node => node.getClientRects().length).length; }
+      return { seen, fields, title: document.querySelector('.look-settings-title').textContent, tab: document.querySelector('#settingsTabs [data-stab="steward"]').textContent }; })();`);
+    ok(!astray.seen.length && astray.fields.monthly > 5 && astray.fields.cron < astray.fields.monthly && astray.title.trim() === astray.tab.trim(), 'hidden settings stay hidden on every page ' + JSON.stringify(astray));
+    await on("document.querySelector('.look-settings-seek').click(); return true");
+    ok(await wait("document.activeElement.id === 'lookSettingsSearch' && document.getElementById('settingsModal').classList.contains('look-overview')"), 'the search in the head of a page leads to the one that finds');
     await fx.escape();
     ok(fx.exceptions.length === 0, 'no page errors ' + fx.exceptions.slice(0, 3).join(' | '));
   } catch (error) { t.fail('fatal: ' + (error.stack || error)); }

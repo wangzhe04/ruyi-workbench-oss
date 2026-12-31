@@ -5,7 +5,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   W1  手动模型清单逐字输入:敲到一半不改 p.model、不把半截名字写进 hiddenModels;失焦(change)才补默认模型/算「已移除」
 //   W2  设置目录(~20 段)与「提醒」状态行跟着界面语言走(运行时 zh-CN → en-US → zh-CN)
 //   W3  服务端 {ok:false,error:'字符串'} 被信封成 {code,params,message} 后,界面取 message,不印 [object Object]
-//   W4  管家数字框清空 → 不写盘、框里回显落盘值(清空曾写 0:费用闸为 0 = 关闭)
+//   W4  管家数字框清空 → 不写盘、框里回显落盘值(清空曾写 0)
 //   W5  「Agent 角色」页未保存的编辑:切页签再回来不丢;切范围先确认;保存不把未动过的内置角色固化进 agentRoleOverrides
 //   W6  设置页「添加工作区 / 默认工作文件夹」手填相对路径 → toast + 回填落盘值(与顶栏同判据)
 //   W7  「测试连接」成功后的绿字不被整张重画擦掉
@@ -15,7 +15,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   W11 语音识别「模型名」是文本框 + datalist,清单为空也能手填添加
 //   W13 已完成的用户重开向导再关,completedAt 不被覆盖成 null
 //   W14 定时任务「建这一条」双击只发一次请求
-//   W15 改月度预算后用量面板重拉(不再显示旧预算)
+//   W15 旧配置里的预算与花费上限:用量面板与设置里都不出现
 //   W16 最大轮次填 abc 不写盘;管家步「另挑一个」点后有选中态
 // 判定行:`SETTINGS WAVE1 BROWSER E2E: ALL PASS`。
 const fs = require('fs');
@@ -44,6 +44,7 @@ const fill = (text, params) => String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, 
         stewardMaxCostPerDay: 3,
         stewardGlobalMaxCostPerDay: 9,
         stewardMaxTurnsPerHour: 17,
+        stewardGlobalMaxTurnsPerHour: 90,
         maxTurns: '',
       },
     });
@@ -240,21 +241,17 @@ const fill = (text, params) => String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, 
 
     /* ═════════ W4 管家数字框清空不写 0 ═════════ */
     await switchTab('steward');
-    ok(Boolean(await fx.waitForEval(`document.getElementById('cfgStewardMaxCostPerDay') && document.getElementById('cfgStewardMaxCostPerDay').value === '3' ? 1 : null`, 100)), 'W4a 管家每日费用上限框显示落盘值 3');
-    ok(await setValue('#cfgStewardMaxCostPerDay', ''), 'W4b 清空每日费用上限');
+    ok(Boolean(await fx.waitForEval(`document.getElementById('cfgStewardGlobalMaxTurnsPerHour') && document.getElementById('cfgStewardGlobalMaxTurnsPerHour').value === '90' ? 1 : null`, 100)), 'W4a 全部线程每小时回合上限框显示落盘值 90');
+    ok(await setValue('#cfgStewardGlobalMaxTurnsPerHour', ''), 'W4b 清空全部线程每小时回合上限');
     await sleep(500);
     let c = await status();
-    ok(c.stewardMaxCostPerDay === 3, `W4c 清空不写盘:盘上仍是 3(实测 ${c.stewardMaxCostPerDay};修前写成 0 = 关闭费用闸)`);
-    ok((await ev(`document.getElementById('cfgStewardMaxCostPerDay').value`)) === '3', 'W4d 框里回显落盘值 3');
-    ok(await setValue('#cfgStewardGlobalMaxCostPerDay', '') , 'W4e 清空全局每日费用上限');
-    await sleep(500);
-    c = await status();
-    ok(c.stewardGlobalMaxCostPerDay === 9 && (await ev(`document.getElementById('cfgStewardGlobalMaxCostPerDay').value`)) === '9', `W4f 全局费用闸同样不被清成 0(实测 ${c.stewardGlobalMaxCostPerDay})`);
+    ok(c.stewardGlobalMaxTurnsPerHour === 90, `W4c 清空不写盘:盘上仍是 90(实测 ${c.stewardGlobalMaxTurnsPerHour})`);
+    ok((await ev(`document.getElementById('cfgStewardGlobalMaxTurnsPerHour').value`)) === '90', 'W4d 框里回显落盘值 90');
     ok(await setValue('#cfgStewardMaxTurnsPerHour', '') , 'W4g 清空每小时回合上限');
     await sleep(500);
     c = await status();
     ok(c.stewardMaxTurnsPerHour === 17 && (await ev(`document.getElementById('cfgStewardMaxTurnsPerHour').value`)) === '17', `W4h 每小时回合上限不被钳成最小值(实测 ${c.stewardMaxTurnsPerHour})`);
-    ok(await setValue('#cfgStewardMaxCostPerDay', '5') && Boolean(await waitConfig(x => x.stewardMaxCostPerDay === 5)), 'W4i 填 5 照常落盘');
+    ok(await setValue('#cfgStewardGlobalMaxTurnsPerHour', '80') && Boolean(await waitConfig(x => x.stewardGlobalMaxTurnsPerHour === 80)), 'W4i 填 80 照常落盘');
 
     /* ═════════ W14 定时任务「建这一条」双击只发一次 ═════════ */
     await ev(`(() => { document.getElementById('cfgStewardScheduleNewBtn').click(); return true; })()`);
@@ -348,19 +345,12 @@ const fill = (text, params) => String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, 
     ok(Boolean(await fx.waitForEval(`window.__permFailed && document.querySelector('#workspacePermList .ws-perm-row:last-child input:enabled')?.checked &&
       JSON.stringify(window.state.config.workspaces) === window.__permBefore`, 100)), 'W6i 权限写入失败后勾选回退且内存保持原值');
 
-    /* ═════════ W15 改月度预算 → 用量面板重拉 ═════════ */
+    /* ═════════ W15 旧配置里的预算与花费上限不出现 ═════════ */
+    c = await status();
+    ok(!['usageBudget', 'claudePricing', 'stewardMaxCostPerDay', 'stewardGlobalMaxCostPerDay'].some(key => key in c), 'W15a 旧配置照常读入,按金额的键都不在了');
     await ev(`(() => { const b = document.querySelector('.tool-tabs button[data-tab="usage"]'); if (b) b.click(); return true; })()`);
-    ok(Boolean(await fx.waitForEval(`(() => { const p = document.getElementById('usagePanel'); return p && p.textContent.includes('50') ? 1 : null; })()`, 150)), 'W15a 用量面板按预算 50 画出了进度');
-    await ev(`(() => { window.__calls.length = 0; return true; })()`);
-    await switchTab('limits');
-    ok(await setValue('#cfgUsageBudgetMonthly', '123'), 'W15b 设置里把月度预算改成 123');
-    ok(Boolean(await waitConfig(x => x.usageBudget && x.usageBudget.monthly === 123)), 'W15c 预算落盘 123');
-    // 右栏的用量面板此刻不可见(没有客户端矩形)→ 只作废缓存;下次点开「用量」页签就会重拉。
-    await ev(`(() => { const b = document.querySelector('.tool-tabs button[data-tab="usage"]'); if (b) b.click(); return true; })()`);
-    const refreshed = await fx.waitForEval(`(() => { const p = document.getElementById('usagePanel'); return p && p.textContent.includes('123') ? 1 : null; })()`, 150);
-    ok(Boolean(refreshed), 'W15d 再点开「用量」,面板显示新预算 123(修前一直是缓存里的旧预算 50)');
-    const usageCalls = await ev(`window.__calls.filter(x => x.includes('/api/usage/summary')).length`);
-    ok(usageCalls >= 1, `W15e 面板重新拉了 /api/usage/summary(实测 ${usageCalls} 次)`);
+    const usageText = await fx.waitForEval(`(() => { const p = document.getElementById('usagePanel'); return p && p.textContent && !p.textContent.includes(${JSON.stringify(ZH['usage.loading'])}) ? p.textContent : null; })()`, 150);
+    ok(Boolean(usageText) && !/[¥$]|预算|成本|花费/.test(usageText), `W15b 用量面板不谈钱(实测 ${JSON.stringify(String(usageText).slice(0, 80))})`);
 
     /* ═════════ W11 语音识别「模型名」可手填 ═════════ */
     await switchTab('voice');

@@ -253,15 +253,6 @@ export function fmtTime(iso) {
     return f.format(d);
   } catch { return ''; }
 }
-// 金额：用量看板与管家页面那一行「管家自己花了」共用。未知币种回退为「CODE 」前缀。
-const CURRENCY_SYMBOL = { CNY: '¥', USD: '$', EUR: '€', GBP: '£', JPY: 'JP¥', HKD: 'HK$', TWD: 'NT$', KRW: '₩' };
-export function fmtMoney(amount, currency) {
-  const n = Number(amount) || 0;
-  const sym = CURRENCY_SYMBOL[currency] || (currency ? currency + ' ' : '');
-  // <1 的小额保留至多 4 位有效小数（如 $0.0032），其余 2 位；toLocaleString 负责千分位与裁尾零。
-  const maxFrac = (n !== 0 && Math.abs(n) < 1) ? 4 : 2;
-  return sym + n.toLocaleString(getLocale(), { minimumFractionDigits: 2, maximumFractionDigits: maxFrac });
-}
 // A day that stands without a time zone, as the clock of the computer shows it ("2026-12-31T00:00"): read as local time and written the same way.
 // short: without weekday and year, for a button on a telephone; a day that is far away keeps the year.
 export function fmtWallDay(until, short = false) {
@@ -591,7 +582,13 @@ export function rebaseProvidersDraft(base, draft, next, { serverOwned = () => fa
     for (const key of new Set([...Object.keys(was), ...Object.keys(item), ...Object.keys(fresh)])) {
       // A local picture choice and the snapshot checked on save belong together.
       const edited = key === 'visionNow' ? item.vision !== was.vision : !same(item[key], was[key]);
-      const pick = edited ? item[key] : fresh[key];
+      let pick = edited ? item[key] : fresh[key];
+      // Which levels a model has is said model by model: two windows may each have spoken of another one.
+      if (key === 'effortChoices' && edited) {
+        const [old, mine, now] = [was[key] || {}, item[key] || {}, fresh[key] || {}], models = new Set([...Object.keys(mine), ...Object.keys(now)]);
+        const all = [...models].map(id => [id, same(mine[id], old[id]) ? now[id] : mine[id]]).filter(([, levels]) => levels !== undefined);
+        pick = all.length ? Object.fromEntries(all) : undefined;
+      }
       if (pick !== undefined) merged[key] = clone(pick);
     }
     out.push(merged);

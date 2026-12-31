@@ -433,13 +433,12 @@ async function schedulerChooseDispatch({ task, live, config, occurrenceKey }) {
 // 不开线程:叫醒管家一次,把排它时写的要求原样带上。这一回合按「用户不在场」算(trigger:'inbox'),能做的和平时被叫醒时一样多,不看任务上写的权限。
 // 用户的话总是先走:他正在说就等着,看到一半他说话了就让开、说完再来。模型没答上来隔一会儿再试,用户的话一答上就马上再试。
 // 等的时候最长到这条任务的超时(默认 30 分钟),到时还没看成就记「没有跑」。没看成的不计连败:断线一夜不该把巡检关掉。
-// 花到上限、管家关着或停着、没选模型,等也没有用,当场记下原因。
+// 管家关着或停着、没选模型,等也没有用,当场记下原因。
 // 什么都没说、说到一半断了、被服务商拦下,不算看过:和别的任务同一个判据(13s schedulerTurnOutcome)。已经动过手(用过「不只是看」的工具,
 // 与 13q stewardForgetAttempt 同一个判据)却没看完的,不说「没有跑」,也不当成「还没开始」再来一遍:请人先核对。用户自己按停的照说停下了。
 const SCHEDULER_NOT_LOOKED = Object.freeze({                 // 原因 -> 给人和管家看的一句(中文、英文)。界面上同名的说明在 steward-settings.js
   steward_off: ['管家关着或停着', 'the steward is off or stopped'],
   steward_no_model: ['管家还没有能用的模型', 'the steward has no model to answer with'],
-  steward_cost: ['管家今天的花费到了上限', 'the steward has reached its daily limit for cost'],
   steward_busy: ['管家一直没有空', 'the steward was busy all the time'],
   steward_model: ['管家试了几次，模型都没答上来', 'the model did not answer, though the steward tried several times'],
 });
@@ -480,7 +479,7 @@ async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting,
     if (WorkDataMaintenanceHooks.accepting?.() === false) break;               // 备份、搬动正等手上的事做完:还没轮到的不占着
     if (!rt.inflight && !stewardUserWaiters.length && (Date.now() >= notBefore || rt.worked > worked)) {
       const circuit = await stewardCircuitCheck(config, 'inbox');
-      if (circuit && circuit.kind !== 'turns_per_hour') { why = circuit.kind === 'cost_per_day' ? 'steward_cost' : 'steward_off'; break; }
+      if (circuit && circuit.kind !== 'turns_per_hour') { why = 'steward_off'; break; }
       if (circuit) { notBefore = Date.now() + 10000; worked = rt.worked; }
       else {
         const waited = event.payload.asked = asked();
@@ -703,7 +702,7 @@ async function schedulerOnSchedulerNotice(schedRow) {
 
 // ────────────────────────────────────────────────────────────────────────────
 // 「你不在的时候」里定时任务的那一段(170-9;13h1 经 SchedulerHooks 调它)。只读账本与任务表:
-//   · tasks    —— 这段时间里哪几条任务没有照常跑,各几次:missed 错过了(到了点没有跑的每一次都算,atLeast = 太多了只数到 SCHEDULER_GAP_MAX)、full 到了一天的上限、busy 没轮到、noModel 没有模型能答、noAnswer 模型没答上来、cost 管家花到了上限、stewardOff 管家关着、held 你说过先别动那条线程、
+//   · tasks    —— 这段时间里哪几条任务没有照常跑,各几次:missed 错过了(到了点没有跑的每一次都算,atLeast = 太多了只数到 SCHEDULER_GAP_MAX)、full 到了一天的上限、busy 没轮到、noModel 没有模型能答、noAnswer 模型没答上来、stewardOff 管家关着、held 你说过先别动那条线程、
 //                 failed 没做成、unknown 结果不明、needsYou 停在要你处理的地方;off = 它现在停着(连着失败被停用、没有模型而暂停)。
 //                 用户自己撤的、登记了没开始而后来补跑的不算(后者另有一行)。
 //                 账本给一整段空当只写一行(下一次直接跳到「现在」之后),补跑了一次的也一样 —— 所以按计划把中间的时点一个一个数出来。
@@ -713,7 +712,7 @@ async function schedulerOnSchedulerNotice(schedRow) {
 // ────────────────────────────────────────────────────────────────────────────
 const SCHEDULER_AHEAD_MS = 24 * 60 * 60 * 1000;
 const SCHEDULER_SKIPPED_FOR = Object.freeze({ global_daily_cap: 'full', task_daily_cap: 'full', queue_timeout: 'busy', target_busy: 'busy', no_model: 'noModel',
-  steward_busy: 'busy', steward_no_model: 'noModel', steward_model: 'noAnswer', steward_cost: 'cost', steward_off: 'stewardOff', agreed_hold: 'held', agreed_hold_once: 'held' });   // 由管家自己看的(SCHEDULER_NOT_LOOKED)、你说过先别动那条线程的(13s)
+  steward_busy: 'busy', steward_no_model: 'noModel', steward_model: 'noAnswer', steward_off: 'stewardOff', steward_cost: 'stewardOff', agreed_hold: 'held', agreed_hold_once: 'held' });   // 由管家自己看的(SCHEDULER_NOT_LOOKED;steward_cost 只在 4.0 以前的记录里)、你说过先别动那条线程的(13s)
 const SCHEDULER_GAP_MAX = 500;
 async function schedulerNotRun(schedFromMs, schedToMs) {
   if (!schedulerEnabled(await readConfig())) return { tasks: [], upcoming: 0 };

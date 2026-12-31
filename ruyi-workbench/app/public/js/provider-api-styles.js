@@ -22,10 +22,6 @@ export const PROVIDER_API_STYLES = Object.freeze({
   anthropic: Object.freeze({ id: 'anthropic', labelKey: 'provider.apiStyle.anthropic', serverWebSearch: false, anthropicOptions: true }),
 });
 
-// 服务商卡片「思考强度」下拉的候选(空 = 按模型默认、不发送)。与服务端 04i PROVIDER_REASONING_EFFORTS 同一份取值、同一顺序
-// (空串在最前),由 unit/provider-wire-protocols.test.js 钉;线程头模型菜单(navigation-controls.js)里那份是同一组值。
-export const PROVIDER_REASONING_EFFORT_CHOICES = Object.freeze(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-
 // Anthropic 专属三项的取值(空 = 缺省、不落字段;与服务端 04i 的 ANTHROPIC_AUTH_MODES / THINKING_MODES / FALLBACK_MODES 同值)。
 export const ANTHROPIC_AUTH_CHOICES = Object.freeze(['', 'x-api-key', 'bearer']);
 export const ANTHROPIC_THINKING_CHOICES = Object.freeze(['', 'adaptive', 'off']);

@@ -356,12 +356,10 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
 
 // GET /api/steward/state 的运行器半边(13g 把它并进收件箱状态里一起下发)。
 async function stewardRunnerState(config) {
-  const now = Date.now(), spent = await StewardHooks.spent().then(all => all.today).catch(() => null);   // 170-9:页面上常驻的那一行「管家今天花了」
-  const [currency = '', day = 0] = Object.entries((spent && spent.money) || {}).sort((a, b) => b[1] - a[1])[0] || [];
+  const now = Date.now(), spent = await StewardHooks.spent().then(all => all.today).catch(() => null);   // 170-9:页面上常驻的那一行「管家今天用了」
   return {
     visit: { startedAt: stewardRunnerRuntime.visit.startedAt, lastActivityAt: stewardRunnerRuntime.visit.lastActivityAt },
     turns: { hour: stewardTurnsInWindow(now, STEWARD_TURN_WINDOW_MS), day: stewardTurnsInWindow(now, STEWARD_TURN_DAY_MS) },
-    cost: { day, currency },
     spent,
     circuit: stewardRunnerRuntime.circuit,
     lastReply: stewardRunnerRuntime.lastReply,
@@ -398,6 +396,7 @@ Object.assign(StewardHooks, {
   // 挂上去就是没人用的钩子(= 死代码)。
   acquireTurnSlot: stewardAcquireTurnSlot,
   arbiterWait: stewardArbiterWait,
+  arbiterSince: stewardArbiterSince,
   cancelQueuedTurn: stewardCancelQueuedTurn,
   // 121-K5:用户在界面上手按的停止也记一行决策日志(33 号文 §0 的不对称)。挂法与上一行同款,
   // 消费者只有 13 的 POST /api/stop —— 它拼在 13h 之前,经 06i 的命名空间调,零新增前向边。

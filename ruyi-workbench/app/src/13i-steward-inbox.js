@@ -256,7 +256,7 @@ function stewardNormalizeMissionChange(record) {
   const detail = (r.detail && typeof r.detail === 'object') ? r.detail : {};
   const cursor = (r.cursor && typeof r.cursor === 'object') ? r.cursor : {};
   const kind = stewardKindFor('missionChange', r.type, detail);
-  if (!kind) return null;
+  if (!kind || detail.axis === 'steward_cost_per_day') return null;   // a limit on money of the versions before 4.0
   const payload = { source: 'mission_change', changeType: String(r.type || '') };
   if (detail.errorClass) payload.errorClass = stewardClipSummary(detail.errorClass);
   if (detail.status) payload.resultStatus = stewardClipSummary(detail.status);

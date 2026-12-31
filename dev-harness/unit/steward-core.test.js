@@ -4,7 +4,7 @@
 //      permission(tier ∈ read/edit/exec/缺失) × question/plan/pool/failed/relay/done/stalled/budget/未知,
 //      逐格断言(期望值是从设计文档 §3.3 真值表直接抄写的字面量表,不是对生产实现分支的镜像重写)。
 //   ② buildStewardDigestLine —— lastSay 201 字截断加省略号、整行 320 硬顶(纯截断不加省略号)、
-//      尖括号中和、换行折叠、缺字段跳段、费用两位小数。
+//      尖括号中和、换行折叠、缺字段跳段、不带金额。
 //   ③ STEWARD_EVENT_KINDS 冻结且恰为七类白名单(121-K3 加 adopted;123-M2 加 reminder)。
 //
 // 与既有 dev-harness/unit 件同款约定(见 session-route-ui.test.js):require server.js 前先把
@@ -122,17 +122,13 @@ ok(STEWARD_DIGEST_LIMITS.lastSayChars === 200 && STEWARD_DIGEST_LIMITS.lineChars
   ok(!line.includes('\n') && line.includes('第一行 第二行') && line.includes('话一 话二'), '换行折叠成空格');
 }
 {
-  // 缺字段跳段:只给 id 与 title,其余字段(state/action/waitReason/permissionMode/cost/lastSay)全部省略。
+  // 缺字段跳段:只给 id 与 title,其余字段(state/action/waitReason/permissionMode/lastSay)全部省略。
   const line = buildStewardDigestLine({ id: 't5', title: '仅标题' });
   ok(line === '[t5] 仅标题', `缺字段的段整段跳过,不留孤立分隔符(实测 ${JSON.stringify(line)})`);
 }
 {
-  const line = buildStewardDigestLine({ id: 't6', cost: 3 });
-  ok(line.includes('$3.00'), '费用两位小数(整数费用补零)');
-  const line2 = buildStewardDigestLine({ id: 't7', cost: 1.005 });
-  ok(/\$1\.0[01]/.test(line2), '费用四舍五入到两位小数');
-  const line3 = buildStewardDigestLine({ id: 't8' });
-  ok(!line3.includes('$'), 'cost 缺失时不输出费用段');
+  const line = buildStewardDigestLine({ id: 't6', title: 'T', cost: 3 });
+  ok(line === '[t6] T', `旧行上带着的金额不写进摘要(实测 ${JSON.stringify(line)})`);
 }
 {
   const line = buildStewardDigestLine({ id: 't9', state: 'needs_you', permissionMode: 'acceptEdits' });

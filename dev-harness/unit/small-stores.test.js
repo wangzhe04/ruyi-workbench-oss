@@ -31,12 +31,13 @@ const test = (name, body) => runner.test(name, { timeout: 120000 }, body);     /
 const read = file => fs.readFileSync(file, 'utf8'), json = file => JSON.parse(read(file)), pretty = value => JSON.stringify(value, null, 2), files = dir => fs.readdirSync(dir).sort(), sorted = rows => Array.from(rows).sort();
 
 // ==== tasks
-const TASK = { schema: 1, missionId: 'mission_a', title: '搬家', goal: '三月前搬完\n每周看一次', acceptance: [{ id: 'acc_1', text: '订车', done: true, doneAt: '2026-01-03T00:00:00.000Z' }, { id: 'acc_2', text: '打包', done: false }], budget: { maxCost: 5, currency: 'USD' },
+const TASK = { schema: 1, missionId: 'mission_a', title: '搬家', goal: '三月前搬完\n每周看一次', acceptance: [{ id: 'acc_1', text: '订车', done: true, doneAt: '2026-01-03T00:00:00.000Z' }, { id: 'acc_2', text: '打包', done: false }],
   cwd: 'D:/搬家', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z', sessionIds: ['sess_1', 'sess_2'] };
 
 test('a task from an earlier version is read whole; one that is damaged is set aside with all its bytes and costs no other task, and one that another program holds is only missing until it is free', async () => {
   const task = (id, more = {}) => ({ ...TASK, missionId: id, ...more }), put = (id, text) => fs.writeFileSync(api.missionContainerPath(id), text), { schema, ...older } = TASK, ids = async () => (await api.listMissionContainers()).map(row => row.missionId);
-  put('mission_a', JSON.stringify(older)); put('mission_b', pretty(task('mission_b', { updatedAt: '2026-05-01T00:00:00.000Z', archivedAt: '2026-05-01T00:00:00.000Z' })));
+  put('mission_a', JSON.stringify({ ...older, budget: { maxCost: 5, currency: 'USD' } }));   // its limit on money is dropped
+  put('mission_b', pretty(task('mission_b', { updatedAt: '2026-05-01T00:00:00.000Z', archivedAt: '2026-05-01T00:00:00.000Z' })));
   assert.deepEqual(await api.readMissionContainer('mission_a'), TASK); assert.equal((await api.readMissionContainer('mission_b')).archivedAt, '2026-05-01T00:00:00.000Z'); assert.deepEqual(await ids(), ['mission_b', 'mission_a'], 'the last changed first');
   heldFor(api.missionContainerPath('mission_a')); assert.deepEqual(await ids(), ['mission_b']); disk = null; assert.deepEqual(await ids(), ['mission_b', 'mission_a']);
   const damaged = { half: '{"title":"半', list: '[]', empty: '{}' }; for (const [id, text] of Object.entries(damaged)) put('mission_' + id, text); assert.deepEqual(await ids(), ['mission_b', 'mission_a']);

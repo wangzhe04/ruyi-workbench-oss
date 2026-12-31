@@ -174,7 +174,7 @@ async function setWorkspace(dir, { alsoDefault = false, replaceHomeDefault = fal
   // primary first and append a new folder; only the explicit alsoDefault path promotes it to index 0.
   const home = replaceHomeDefault && alsoDefault ? untouchedHomeWorkspace(state.config, state.status && state.status.homeDir, state.sessions) : null;
   const removedHome = home && workspaceKey(home.path) !== workspaceKey(dir) ? String(home.path) : '';
-  const ws = (Array.isArray(state.config.workspaces) ? state.config.workspaces : [])
+  const ws = (state.config.workspaces?.length || !state.config.defaultWorkspace ? state.config.workspaces || [] : [{ path: state.config.defaultWorkspace }])   // no list: the default folder alone; it stays in it
     .filter(w => !removedHome || workspaceKey(w.path) !== workspaceKey(removedHome))
     .map(w => ({ path: w.path, read: w.read !== false, write: w.write !== false, execute: w.execute !== false, ...(w.note ? { note: w.note } : {}) }));
   let idx = ws.findIndex(w => folderKey(w.path) === folderKey(dir));
@@ -197,7 +197,7 @@ async function setWorkspace(dir, { alsoDefault = false, replaceHomeDefault = fal
     toast(error, 'err');
     return { ok: false, error, sessionChanged: Boolean(target) };
   }
-  if (target === state.currentSession?.id) toast(t('workspace.switch.success', { directory: dir }), 'ok');
+  if (target === state.currentSession?.id) toast(target ? t('workspace.switch.success', { directory: dir }) : t('workspace.switch.newDefault', { directory: dir }), 'ok');
   // 作品按文件夹记账：换了文件夹，「作品」窗口里就看不到之前做的了。留久一点，让人看得完。
   if (worksStayedIn) toast(t('workspace.switch.worksStay', { directory: worksStayedIn }), '', { label: t('common.gotIt'), onClick() {} });
   return { ok: true, path: dir, ...(removedHome ? { removedHome } : {}) };

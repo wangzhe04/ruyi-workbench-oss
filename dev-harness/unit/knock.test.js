@@ -69,6 +69,27 @@ test('a deadline extended in another window changes the clock without changing t
 test('the number counts only what waits for the person', () => {
   const of = (...marks) => knock.moreWords(marks.map(mark => ({ mark }))); assert.equal(of(), null); assert.deepEqual(of('wait', 'done', 'wait', 'fail'), ['look.knock.more', 2]); assert.deepEqual(of('done', 'done'), ['look.knock.done', 2]); assert.deepEqual(of('fail', 'done'), ['look.knock.others', 2]);
 });
+test('how many wait for the person stands before the name; the next one comes by its word and by Ctrl+J, round and round, and one that waits alone is answered', async context => {
+  const { createAskSeats } = await page.load('ask-seats.js'), doc = page.document; doc.body.replaceChildren(); page.fromIndex(); doc.documentElement.setAttribute('data-look', 'next'); doc.documentElement.setAttribute('data-shell-mode', 'classic');
+  const above = page.add('div', '', 'look-above', doc.querySelector('.chat-pane .composer')), items = ['a', 'b', 'c'].map(id => ({ id, type: 'question', sessionId: 's-' + id, payload: { questions: [{ question: 'Q ' + id }] } })); let now = items;
+  const seats = createAskSeats({ state: { currentSession: { id: 'here' } }, title: one => one.sessionId, queue: () => ({ redraw: () => seats.paint(now) }), drafts: new Map() });
+  context.after(() => { doc.documentElement.removeAttribute('data-look'); seats.paint([]); doc.body.replaceChildren(); });
+  const says = () => [above.querySelector('.look-knock-count')?.textContent, above.querySelector('.look-knock-name')?.textContent, Boolean(above.querySelector('.look-knock-next'))], hotkey = () => { const event = page.fire(doc.getElementById('promptInput'), 'keydown', { key: 'j', ctrlKey: true }); return event?.defaultPrevented; };
+  seats.paint(now); assert.deepEqual(says(), ['等你 3', 's-a', true]); assert.equal(above.querySelector('.look-knock-count').tagName, 'BUTTON', 'behind it stand all of them');
+  above.querySelector('.look-knock-next').click(); assert.deepEqual(says(), ['等你 3', 's-b', true]); hotkey(); assert.equal(says()[1], 's-c'); hotkey(); assert.equal(says()[1], 's-a');
+  const menu = page.add('div', '', 'look-menu'); hotkey(); assert.equal(says()[1], 's-a', 'a menu lies open: first that'); menu.remove(); hotkey(); assert.equal(says()[1], 's-b');
+  now = items.slice(0, 1); seats.paint(now); assert.deepEqual(says(), ['等你 1', 's-a', false]); assert.equal(above.querySelector('.look-knock-count').tagName, 'SPAN');
+  hotkey(); assert.ok(above.querySelector('.look-card, .look-asked') || doc.querySelector('.look-card'), 'alone: its card opens');
+});
+test('the next one: from an open card to one that can be answered there, else the next is opened; from one with seconds left the person may go on', () => {
+  const seat = page.add('div', '', 'look-above'), did = []; let who = [], card = '';
+  const line = knock.createKnock({ on: () => true, place: () => seat, answer: id => did.push('answer ' + id), open: id => did.push('open ' + id), redraw: () => line.paint(who, card), focusComposer() {} });
+  const one = (key, does, more = {}) => ({ key, sessionId: 's' + key, name: key, says: key, mark: 'wait', does, since: 1, left: 0, ...more }), next = (...all) => { [card, ...who] = all; line.paint(who, card); return line.next(); };
+  assert.equal(next('A', one('A', 'answer'), one('B', 'go'), one('C', 'answer')), true); assert.equal(next('A', one('A', 'answer'), one('B', 'go')), true); assert.deepEqual(did, ['answer C', 'open sB']); assert.equal(next('A', one('A', 'answer')), false);
+  const name = () => seat.querySelector('.look-knock-name').textContent, soon = key => one(key, 'answer', { soon: true, left: 20000, until: Date.now() + 20000 });
+  next('', soon('A'), one('B', 'answer'), one('C', 'answer')); assert.equal(name(), 'B'); line.next(); assert.equal(name(), 'C'); line.paint(who, ''); assert.equal(name(), 'C');
+  who = [soon('N'), ...who]; line.paint(who, ''); assert.equal(name(), 'N', 'another one with seconds left goes before');
+});
 test('what a thread comes to while the page is open is news, what it was before is not', async () => {
   const { rowNews } = await page.load('rail-rows.js'), seat = page.add('div', '', 'look-above'), line = knock.createKnock({ on: () => true, place: () => seat, answer() {}, open() {}, redraw() {}, focusComposer() {} });
   const hear = marks => rowNews.hear(marks.map(([id, mark, need, turnSeq = 1]) => ({ sessionId: id, title: id, turnSeq, lastSay: '好了', origin: 'schedule' })), row => { const [, mark, need] = marks.find(([id]) => id === row.sessionId); return { mark, need }; }), now = () => line.who([], '', true).map(one => one.sessionId);

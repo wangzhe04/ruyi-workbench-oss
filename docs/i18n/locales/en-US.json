@@ -1098,23 +1098,16 @@
   "provider.manualModelsHint": "Use this when the endpoint cannot list models. Connection tests add discovered models without deleting these entries. To restore a model you removed in the model menu, type its ID here again.",
   "provider.modelCount.one": "{{count}} model",
   "provider.modelCount.other": "{{count}} models",
-  "provider.pricing.currency": "Currency",
-  "provider.pricing.help": "Enter a price to estimate this provider’s cost; otherwise only token counts are shown. Prices are per million tokens.",
-  "provider.pricing.inputPerM": "Input / million",
-  "provider.pricing.inputPlaceholder": "e.g. 2",
-  "provider.pricing.outputPerM": "Output / million",
-  "provider.pricing.outputPlaceholder": "e.g. 8",
-  "provider.pricing.title": "Unit price · Cost estimate (optional, per million tokens)",
   "provider.reasoning": "Reasoning",
   "provider.reasoningEffort": "Thinking effort",
-  "provider.reasoningEffort.default": "Model default (do not send)",
-  "provider.reasoningEffort.none": "None",
-  "provider.reasoningEffort.minimal": "Minimal",
-  "provider.reasoningEffort.low": "Low",
-  "provider.reasoningEffort.medium": "Medium",
-  "provider.reasoningEffort.high": "High",
-  "provider.reasoningEffort.xhigh": "Extra high",
-  "provider.reasoningEffort.max": "Maximum",
+  "provider.reasoningEffort.default": "Model default",
+  "provider.reasoningEffort.none": "none",
+  "provider.reasoningEffort.minimal": "minimal",
+  "provider.reasoningEffort.low": "low",
+  "provider.reasoningEffort.medium": "medium",
+  "provider.reasoningEffort.high": "high",
+  "provider.reasoningEffort.xhigh": "xhigh",
+  "provider.reasoningEffort.max": "max",
   "provider.apiStyle": "Protocol",
   "provider.apiStyle.chat": "Chat Completions",
   "provider.apiStyle.responses": "Responses API",
@@ -1400,12 +1393,6 @@
   "settings.claudePathPlaceholder": "claude.cmd or the complete path to an internal CLI",
   "settings.commandOverride": "Command override (leave blank for auto-detection)",
   "settings.commandOverridePlaceholder": "Leave blank to auto-detect, or enter full python / ai-computer-control.exe path",
-  "settings.currency": "Currency",
-  "settings.currency.CNY": "Chinese yuan ¥ (CNY)",
-  "settings.currency.EUR": "Euro € (EUR)",
-  "settings.currency.GBP": "British pound £ (GBP)",
-  "settings.currency.JPY": "Japanese yen ¥ (JPY)",
-  "settings.currency.USD": "US dollar $ (USD)",
   "settings.defaultWorkspace": "Default workspace folder",
   "settings.workspacePerm.title": "Workspace permissions",
   "settings.workspacePerm.add": "Add workspace",
@@ -1469,8 +1456,6 @@
   "settings.security.wait.minutes.other": "{{count}} minutes",
   "settings.security.cliTitle": "Permission prompts in the command-line engine",
   "settings.limits.tab": "Usage & limits",
-  "settings.limits.spendTitle": "Spending",
-  "settings.limits.usdNote": "0 means no limit, which is the default. Both daily caps use spending from Usage and count each currency separately: 50 stops at ¥50 and $50 independently. Stop times and reasons are logged in the steward's activity log.",
   "settings.limits.stewardOnly": "This limit only works while the steward is on. The steward is off now.",
   "settings.limits.turnsTitle": "Turns",
   "settings.limits.parallelTitle": "Concurrency",
@@ -1648,10 +1633,6 @@
   "settings.mcpCommandMode": "MCP command mode",
   "settings.mcpMode.auto": "auto (prefer node + server.js)",
   "settings.modelDiscovery": "Model discovery",
-  "settings.monthlyBudget.amount": "Monthly budget amount",
-  "settings.monthlyBudget.amountPlaceholder": "e.g. 200 (leave blank for no budget)",
-  "settings.monthlyBudget.hint": "Shows monthly progress in Usage and gives a non-blocking notice when exceeded. Counts only the chosen currency without converting others. Leave blank for no cap. Amounts are estimates, not actual charges.",
-  "settings.monthlyBudget.title": "Monthly cost budget (optional)",
   "settings.network": "Network",
   "settings.network.hint": "Enables web search, falling back to local cache when offline.",
   "settings.outputStyle": "Response style",
@@ -1660,10 +1641,6 @@
   "settings.partialStreaming": "Live streaming (--include-partial-messages)",
   "settings.permissionBridge": "Forward Claude Code permission requests except in Smart auto or Fully automatic",
   "settings.preset": "Preset",
-  "settings.pricing.hint": "For third-party Coding Plans, these rates are for cost estimates only when supported by the backend. Plan usage shows tokens only by default. Subscription billing differs from pay-as-you-go and is not actual spend.",
-  "settings.pricing.input": "Input price (per million tokens, optional)",
-  "settings.pricing.output": "Output price (per million tokens, optional)",
-  "settings.pricing.unavailablePlaceholder": "Leave blank to skip cost estimates",
   "settings.providers": "Model providers",
   "settings.providers.add": "+ Add Provider",
   "settings.providers.save": "Save providers",
@@ -1962,12 +1939,12 @@
   "storage.transcriptNote.one": "Engine transcripts (Claude CLI-managed): {{bytes}} / {{count}} file -- auto-cleanup only covers transcripts this workbench spawned, with no live thread refs, past retention",
   "storage.transcriptNote.other": "Engine transcripts (Claude CLI-managed): {{bytes}} / {{count}} files -- auto-cleanup only covers transcripts this workbench spawned, with no live thread refs, past retention",
   "storage.unavailable": "Storage stats unavailable",
-  "thinkingEffort.default": "Default (inherit CLI configuration)",
-  "thinkingEffort.high": "High",
-  "thinkingEffort.low": "Low",
-  "thinkingEffort.max": "Maximum",
-  "thinkingEffort.medium": "Medium",
-  "thinkingEffort.xhigh": "Extra high",
+  "thinkingEffort.default": "CLI default",
+  "thinkingEffort.high": "high",
+  "thinkingEffort.low": "low",
+  "thinkingEffort.max": "max",
+  "thinkingEffort.medium": "medium",
+  "thinkingEffort.xhigh": "xhigh",
   "toast.answerFail": "Failed to send answer: {{p1}}",
   "toast.answerNotDelivered": "The answer was not delivered — this question may have ended",
   "toast.cleanFail": "Cleanup failed: {{err}}",
@@ -4846,18 +4823,12 @@
   "tools.verb.web_fetch": "Read web page",
   "tools.verb.web_search": "Search the web",
   "tools.verb.workbench_self_status": "Workbench status",
-  "usage.budget.over": "This month (this currency only): about {{spent}} / budget {{budget}}, over by about {{over}} (estimate)",
-  "usage.budget.progress": "Monthly budget (this currency only): about {{spent}} / {{budget}} · {{percent}}% (estimate)",
-  "usage.budget.unlimited": "This month: about {{spent}} (no budget cap)",
-  "usage.cost.estimate": "Estimated cost",
-  "usage.cost.prefix": "about ",
-  "usage.cost.unavailable": "No cost estimate (unit prices are not configured, or usage is subscription-billed)",
   "usage.dailyTrend": "Daily trend",
   "usage.dailyTrend.point": "{{date}}: {{tokens}}",
   "usage.opsSeparator": " | ",
   "usage.group.nameSeparator": "; ",
   "usage.dailyTrend.summary": "Daily token trend across {{count}} days; peak about {{tokens}} ({{date}}).",
-  "usage.empty": "No usage records yet. Start a conversation to see a cost summary here.",
+  "usage.empty": "No usage records yet.",
   "usage.group.engine": "By engine",
   "usage.group.provider": "By provider",
   "usage.group.session": "By thread",
@@ -4865,19 +4836,14 @@
   "usage.inputTokens": "Input tokens",
   "usage.loadFailed": "Could not load usage: {{reason}}",
   "usage.loading": "Aggregating usage…",
-  "usage.note.cost": "Cost is an equivalent estimate based on usage, not an actual charge.",
-  "usage.note.planTurns": "About {{count}} turns are subscription-billed; their tokens are not included in the cost above.",
-  "usage.note.planUsage": "Some usage is subscription-billed; only tokens are shown and not included in the cost above.",
   "usage.openSession": "Open thread: {{title}}",
   "usage.openSession.failed": "Could not open thread: {{reason}}",
   "usage.opsInterventions": "{{count}} manual interventions in the last {{days}} days",
-  "usage.opsMissions": "{{count}} missions · {{rate}} budget-overrun rate",
+  "usage.opsMissions": "{{count}} missions · {{rate}} ran out of budget",
   "usage.outputTokens": "Output tokens",
-  "usage.planIncluded": "Subscription-billed",
-  "usage.planIncluded.title": "Subscription plan: billed monthly; tokens do not incur separate charges.",
   "usage.provider.unknown": "Unknown provider",
   "usage.session.unnamed": "Untitled thread",
-  "usage.title": "Usage and cost",
+  "usage.title": "Usage",
   "usage.tokenCount": "{{count}} tokens",
   "usage.turns": "Conversation turns",
   "usage.turns.aux": "Auxiliary calls ({{count}})",
@@ -5090,7 +5056,6 @@
   "workflow.timer.elapsed": "Took {{dur}}",
   "workflow.timer.running": "Running {{dur}}",
   "workflow.title": "Agent workflows",
-  "workflow.usage.cost": "Cost",
   "workflow.usage.elapsed": "Elapsed",
   "workflow.usage.running": "Running",
   "workflow.usage.tokens": "Tokens",
@@ -5270,7 +5235,6 @@
   "common.default": "Default",
   "common.compress": "Compress",
   "common.other": "Other",
-  "common.planned": "Planned",
   "common.saving": "Saving…",
   "common.gotIt": "Got It",
   "common.drafting": "Drafting…",
@@ -5408,7 +5372,6 @@
   "memory.migrateResult.conflicts": "{{count}} skipped (name already taken)",
   "memory.migrateResult.failed": "{{count}} failed",
   "memory.migrateResult.separator": ", ",
-  "common.aboutPrefix": "~ ",
   "status.failed": "✗ Failed",
   "ctx.auto": "Auto",
   "ctx.customLimit": "Custom limit, e.g. 500k or 1M",
@@ -5684,18 +5647,7 @@
   "mission.state.review": "Awaiting review",
   "mission.state.quick_ask": "Lookup"
   ,"ask.contextLabel": "Question context"
-  ,"provider.pricing.cachedInputPerM": "Cached input / million"
-  ,"provider.pricing.cachedPlaceholder": "Blank uses input price"
-  ,"provider.pricing.modelOverrides": "Model-specific pricing"
-  ,"provider.pricing.modelHelp": "Only entered rates override the provider defaults above. Model IDs must match exactly."
-  ,"provider.pricing.addModel": "+ Add model price"
-  ,"provider.pricing.removeModel": "Remove this model price"
-  ,"provider.pricing.modelPlaceholder": "Model ID"
-  ,"provider.pricing.inputShort": "Input price"
-  ,"provider.pricing.cachedShort": "Cache price"
-  ,"provider.pricing.outputShort": "Output price"
   ,"usage.cachedInputTokens": "{{count}} cache-hit ({{percent}}%)"
-  ,"usage.note.noCachePrice": " No cache price is set for {{names}}, so cache hits are counted at the full price and the figure above is too high. Add it to the prices under Settings → Models & Services → Model providers."
 
   ,"provider.capabilities": "Capabilities & options"
   ,"provider.serverWebSearch": "Server-side search (DeepSeek Responses only)"
@@ -5725,8 +5677,7 @@
   ,"turnActivity.waiting.someTool": "this action"
   ,"turnActivity.waiting.plan": "a plan needs your approval"
   ,"turnActivity.waiting.question": "a question needs your answer"
-  ,"turnActivity.waiting.budget": "The limit for today's spend or this hour's turns is reached. Raise it in Settings → Usage & limits and it goes on at once"
-  ,"turnActivity.waiting.budgetCost": "All threads spent {{p1}} today, the daily limit is {{p2}}. Raise it in Settings → Usage & limits and it goes on at once; otherwise it waits until tomorrow"
+  ,"turnActivity.waiting.budget": "This hour's limit on turns is reached. Raise it in Settings → Usage & limits and it goes on at once"
   ,"turnActivity.waiting.budgetTurns": "All threads ran {{p1}} turns this hour, the limit is {{p2}}. Raise it in Settings → Usage & limits and it goes on at once"
   ,"turnActivity.waiting.slot": "As many threads as allowed are running, it goes on when one of them ends. The limit is in Settings → Usage & limits"
   ,"turnActivity.waiting.resource": "waiting for {{p1}}"
@@ -5795,16 +5746,15 @@
   ,"stewardShell.chat.connectModel": "Connect a model"
   ,"stewardShell.chat.engineNeedsOpenAi": "The steward needs an AI service to answer, and the main model is not one. It can use this service on its own."
   ,"stewardShell.chat.digestNone": "Nothing new while you were away."
-  ,"stewardShell.away.today": "Spent by the steward today: {{today}}"
+  ,"stewardShell.away.today": "Used by the steward today: {{today}} tokens"
   ,"stewardShell.away.span": "While you were away: {{from}} to {{to}}, {{long}}."
   ,"stewardShell.away.days": "{{days}} d {{hours}} h"
   ,"stewardShell.away.hours": "{{hours}} h {{minutes}} min"
   ,"stewardShell.away.minutes": "{{minutes}} min"
-  ,"stewardShell.away.spent": "The steward itself has spent {{today}} today and {{away}} while you were away. "
-  ,"stewardShell.away.spentToday": "The steward itself has spent {{today}} today. "
-  ,"stewardShell.away.spentAside": "What the threads spent is not included."
-  ,"stewardShell.away.spentUnknown": "What the steward has spent cannot be read right now."
-  ,"stewardShell.away.tokens": "{{tokens}} tokens (no price known)"
+  ,"stewardShell.away.spent": "The steward itself has used {{today}} tokens today and {{away}} while you were away. "
+  ,"stewardShell.away.spentToday": "The steward itself has used {{today}} tokens today. "
+  ,"stewardShell.away.spentAside": "What the threads used is not included."
+  ,"stewardShell.away.spentUnknown": "What the steward has used cannot be read right now."
   ,"stewardShell.away.waiting": "Waiting for your answer"
   ,"stewardShell.away.threads": "Threads"
   ,"stewardShell.away.rounds": "rounds: {{count}}"
@@ -5826,8 +5776,6 @@
   ,"stewardShell.away.still.asleep": "The computer was asleep."
   ,"stewardShell.away.still.stopped": "The steward was stopped, or switched off in the settings."
   ,"stewardShell.away.still.hourly": "The steward reached its limit of rounds per hour ({{limit}})."
-  ,"stewardShell.away.still.cost": "The steward reached the daily limit on cost that you set ({{limit}})."
-  ,"stewardShell.away.still.threadsCost": "All threads together reached the daily limit on cost that you set ({{limit}}). New rounds are waiting."
   ,"stewardShell.away.still.noModel": "There was no model that the steward could use."
   ,"stewardShell.away.tasks": "Scheduled tasks that did not run as planned"
   ,"stewardShell.away.task": "{{title}}: {{what}}"
@@ -5836,7 +5784,6 @@
   ,"stewardShell.away.notRun.busy": "no free place: {{count}}"
   ,"stewardShell.away.notRun.noModel": "no model to answer: {{count}}"
   ,"stewardShell.away.notRun.noAnswer": "not run, the model did not answer: {{count}}"
-  ,"stewardShell.away.notRun.cost": "not run, the steward had reached its daily limit for cost: {{count}}"
   ,"stewardShell.away.notRun.stewardOff": "not run, the steward was off or stopped: {{count}}"
   ,"stewardShell.away.notRun.held": "not run, you said to leave that thread alone: {{count}}"
   ,"stewardShell.away.notRun.failed": "failed: {{count}}"
@@ -5989,7 +5936,6 @@
   ,"stewardShell.wait.needsYou": "Waiting on you ({{n}} pending)"
   ,"stewardShell.wait.lock": "Waiting for the folder: “{{who}}” is working in it"
   ,"stewardShell.wait.lockUnknown": "Waiting for the folder: another thread is working in it"
-  ,"stewardShell.wait.budgetCost": "Waiting on budget: all threads spent {{spent}} today, the limit is {{limit}}"
   ,"stewardShell.wait.budgetTurns": "Waiting on budget: all threads started {{spent}} turns this hour, the limit is {{limit}}"
   ,"stewardShell.wait.slotAhead": "Waiting for a slot: {{n}} ahead of it"
   ,"stewardShell.wait.slotNext": "Waiting for a slot: it is next"
@@ -6186,7 +6132,7 @@
   ,"settings.steward.auto.exemptDelegationHint": "Reviews longer commands on unattended Smart auto and Full auto threads with follow-up on. Up to 60 delegated approvals per hour. Claude Code decides on its own. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
   ,"settings.steward.auto.exemptDelegationHint.plain": "Reviews longer commands on unattended Smart auto and Full auto threads with follow-up on. Up to 60 delegated approvals per hour. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
   ,"settings.steward.group.rhythm": "Pace & context"
-  ,"settings.steward.group.rhythmHint": "Choose the steward's model in \"Model assignment\" and caps in \"Usage & limits\"."
+  ,"settings.steward.group.rhythmHint": "Choose the steward's model in \"Model assignment\" and turn limits in \"Usage & limits\"."
   ,"settings.steward.providerId": "Provider for the steward"
   ,"settings.steward.providerFollow": "Follow the main model"
   ,"settings.steward.providerSaved": "Saved value: {{value}}"
@@ -6218,14 +6164,12 @@
   ,"settings.steward.pollSeconds": "How often to check the inbox (seconds)"
   ,"settings.steward.visitIdle": "How long until you count as away (minutes)"
   ,"settings.steward.maxTurnsPerHour": "Steward turns per hour"
-  ,"settings.steward.maxCostPerDay": "Steward spend per day"
   ,"settings.steward.workspaceParallel": "Run provider threads in parallel in one workspace"
   ,"settings.steward.workspaceParallelHint": "Parallel across separate files; same-file writes and scripts queue, and CLI stays exclusive."
   ,"settings.steward.maxParallelThreads": "Threads running at once"
   ,"settings.steward.globalMaxTurnsPerHour": "Turns per hour across all threads"
-  ,"settings.steward.globalMaxCostPerDay": "Spend per day across all threads"
   ,"settings.steward.threadBrief": "Name each thread automatically"
-  ,"settings.steward.threadBriefHint": "Each new thread makes one paid call to the steward model for a title and summary in the workbench view and search, even when the steward is off. Hover to see the original message."
+  ,"settings.steward.threadBriefHint": "Each new thread makes one call to the steward model for a title and summary in the workbench view and search, even when the steward is off. Hover to see the original message."
   ,"settings.steward.retention": "How long to keep the steward conversation"
   ,"settings.steward.retention.visit": "Only for this visit"
   ,"settings.steward.retention.24h": "24 hours"
@@ -6237,7 +6181,7 @@
   ,"settings.steward.personaStylePh": "e.g. livelier, occasional emoji"
   ,"settings.steward.contextBudget": "Steward context budget (tokens)"
   ,"settings.steward.budgetRatio": "Compaction trigger (share of budget)"
-  ,"settings.steward.contextBudgetHint": "Larger keeps more context and costs more per turn. Compaction starts at min(budget, model window) × ratio"
+  ,"settings.steward.contextBudgetHint": "Larger keeps more context and uses more tokens per turn. Compaction starts at min(budget, model window) × ratio"
   ,"settings.steward.group.threadModels": "Model for new threads"
   ,"settings.steward.threadModels.strongProvider": "Complex tasks · strong model provider"
   ,"settings.steward.threadModels.strongModel": "Complex tasks · strong model"
@@ -6382,7 +6326,6 @@
   ,"settings.steward.decisions.col.thread": "Thread"
   ,"settings.steward.decisions.col.permission": "Thread permission"
   ,"settings.steward.decisions.col.basis": "Went on"
-  ,"settings.steward.decisions.col.cost": "Cost"
   ,"settings.steward.decisions.col.undo": "Undo"
   ,"settings.steward.decisions.undo": "Undo"
   ,"settings.steward.decisions.details": "Details"
@@ -6391,8 +6334,6 @@
   ,"settings.steward.decisions.noUndo": "cannot be undone"
   ,"settings.steward.decisions.noPermission": "Follows the global setting"
   ,"settings.steward.decisions.detail": "{{tool}} · undo anchor {{kind}} · arguments {{args}}"
-  ,"settings.steward.decisions.costStop": "Spent {{spent}} today, hit limit {{limit}}, {{waiting}} waiting when stopped"
-  ,"settings.steward.decisions.costOver": "it had stopped at {{since}}"
   ,"settings.steward.decisions.basisInbox": "Inbox event #{{seq}}"
   ,"settings.steward.decisions.basisAuto": "Acted on its own"
   ,"settings.steward.decisions.basisMemory": "Notes used ({{count}})"
@@ -6523,19 +6464,18 @@
   ,"rail.pocket.doctor": "Health · usage"
   ,"rail.pocket.new": "New"
   ,"rail.pocket.newHint": "Updated within 24 hours"
-  ,"rail.word.wait": "your turn"
-  ,"rail.word.run": "running"
-  ,"rail.word.queue": "in line"
-  ,"rail.word.done": "done"
-  ,"rail.word.fail": "failed"
-  ,"rail.word.stopped": "stopped"
+  ,"rail.word.wait": "Waiting"
+  ,"rail.word.run": "Running"
+  ,"rail.word.queue": "Queued"
+  ,"rail.word.done": "Done"
+  ,"rail.word.fail": "Failed"
+  ,"rail.word.stopped": "Stopped"
   ,"rail.rowName": "{{title}}, {{word}}"
   ,"rail.addTo": "Start another one in “{{task}}”"
   ,"rail.earlierCount": "Earlier, {{n}}"
   ,"rail.liveCount": "{{n}} running"
   ,"rail.liveSteward": "The steward is at work"
   ,"rail.stopAll": "Stop all"
-  ,"rail.quitStops": "Quitting Ruyi stops everything"
   ,"rail.stopping": "Stopping…"
   ,"rail.stoppedAll": "{{n}} stopped; what was finished is kept"
   ,"rail.stoppedSome": "{{n}} stopped. Not stopped: {{names}}"
@@ -6722,9 +6662,6 @@
   ,"usage.range.month": "This month"
   ,"usage.range.all": "All"
   ,"usage.rangeAria": "Date range"
-  ,"usage.tabHint.pre": "Summarized by currency across engines, providers, and threads. Cost is a usage-based "
-  ,"usage.tabHint.strong": "equivalent estimate"
-  ,"usage.tabHint.post": " (not an actual charge); cost only appears once a provider has a configured unit price, and subscription-billed usage shows tokens only."
   ,"layout.rightResizeHandle.title": "Drag to resize the right panel · double-click to cycle widths"
   ,"layout.rightResizeHandle.aria": "Drag to resize the right panel, double-click to cycle widths"
   ,"memory.modal.title": "Workbench memory"
@@ -6865,7 +6802,7 @@
   ,"settings.catalog.autoCompactThreshold": "Auto-compact at"
   ,"settings.catalog.autoCompactThreshold.hint": "When the conversation fills this share of the context window, earlier content is compacted into a summary."
   ,"settings.catalog.autoCompactMaxTokens": "Auto-compact at this many tokens"
-  ,"settings.catalog.autoCompactMaxTokens.hint": "0 = use only the percentage above. With a number, the thread is compacted as soon as it reaches that many tokens and each message costs less. Complex tasks will then compact more often, may lose earlier details and may give worse results. Applies to main threads only."
+  ,"settings.catalog.autoCompactMaxTokens.hint": "0 = use only the percentage above. With a number, the thread is compacted as soon as it reaches that many tokens and each message uses fewer. Complex tasks will then compact more often, may lose earlier details and may give worse results. Applies to main threads only."
   ,"settings.catalog.shellSessionMax": "Persistent shells"
   ,"settings.catalog.shellSessionMax.hint": "Each thread can run 1–24 persistent shells. The default is 6, with a total of 32 across the workbench."
   ,"settings.catalog.agentTaskPoolPolicy": "Approval for new tasks"
@@ -6987,8 +6924,8 @@
   ,"settings.catalog.actionArgumentModelViewV1.hint": "Executed actions keep only slimmed-down arguments in history."
   ,"settings.catalog.runtimeOptimizationShadowV1": "Optimization metering"
   ,"settings.catalog.runtimeOptimizationShadowV1.hint": "Records how many tokens each optimization saves."
-  ,"settings.catalog.toolEconomicsShadowV1": "Tool cost ledger"
-  ,"settings.catalog.toolEconomicsShadowV1.hint": "Records call counts and cost per tool (no content)."
+  ,"settings.catalog.toolEconomicsShadowV1": "Tool usage ledger"
+  ,"settings.catalog.toolEconomicsShadowV1.hint": "Records call counts and usage per tool (no content)."
   ,"settings.catalog.runtimeFailureTelemetryV1": "Failure records"
   ,"settings.catalog.runtimeFailureTelemetryV1.hint": "Keeps a local record of tool and model failures for diagnostics."
   ,"settings.catalog.runtimeToolTimeBudgetShadowV1": "Command duration metering"
@@ -7010,7 +6947,7 @@
   ,"settings.agentCli.sectionLegacyThinking": "Older-model thinking options (expert)"
   ,"settings.agentCli.legacyThinkingHint": "Opus/Sonnet 4.6+ use \"Thinking effort\"; the two options below apply only to older models or CLIs."
   ,"net.disconnected": "Lost the connection to the background service (it may have just exited or be restarting). Try again in a moment; if it keeps happening, restart Ruyi."
-  ,"provider.reasoningEffort.hint": "Turn on thinking first. Threads without their own setting use this effort. \"Model default\" sends no effort."
+  ,"provider.reasoningEffort.hint": "Turn on thinking first. Threads without a level of their own use this one."
   ,"provider.audioBaseUrl": "Speech-to-text URL"
   ,"provider.audioBaseUrl.placeholder": "Empty = use the Base URL above"
   ,"provider.audioBaseUrl.hint": "Fill this in only when speech recognition is served from a different address than the main one; otherwise leave it empty."
@@ -7084,10 +7021,6 @@
   ,"settings.steward.auto.scheduleHint": "When a task is not tied to a thread, the steward decides whether to continue one or open a new one. If the steward does not respond, a new thread is opened."
   ,"settings.steward.auto.continueUnfinished": "Keep an unfinished thread going on its own"
   ,"settings.steward.auto.continueUnfinishedHint": "Continues when the plan is unfinished or the thread shows an unfinished task. The number of repeats is limited, and it stops when nothing moves on."
-  ,"settings.steward.tool.costStopped": "The steward reached its spending limit for the day and stopped"
-  ,"settings.steward.tool.costOver": "The steward went on"
-  ,"settings.steward.tool.threadsCostStopped": "All threads together reached the spending limit for the day; new turns wait"
-  ,"settings.steward.tool.threadsCostOver": "The threads went on"
   ,"settings.steward.tool.continueStopped": "Unfinished, no more auto-continue"
   ,"role.discardTitle": "Discard unsaved role changes?"
   ,"role.discardBody": "This page has role edits that are not saved yet. Continuing discards them and loads the saved roles instead."
@@ -8308,7 +8241,6 @@
   ,"startNotice.next.portUnavailable": "If it happens again, close the program that holds these ports (often another local service), then start Ruyi."
   ,"startNotice.next.dataDirUnwritable": "The disk may be full, or security software may have locked the data folder. Free some space so that Ruyi can start next time."
   ,"startNotice.next.startupFailed": "If this happens more than once, send the last lines of Help → View logs to support."
-  ,"usage.budget.uncounted": "Costs in other currencies, not counted in the budget: {{costs}} (estimate)"
   ,"palette.searchShown": "The list now shows only what the search for “{{query}}” found: full dots contain these words, hollow dots may only be related."
   ,"palette.searchShowAll": "Show all"
   ,"stewardShell.acts.answerWith": "Answer: {{answer}}"
@@ -9042,10 +8974,9 @@
   ,"settings.steward.schedule.recovery.agreedHoldOnce": "You said to leave that thread alone, so this did not run. It was set to run only once and will not run by itself again."
   ,"settings.steward.schedule.target.steward": "The steward looks, no thread"
   ,"settings.steward.schedule.bySteward": "The steward looks itself"
-  ,"settings.steward.schedule.form.stewardHint": "The steward runs your instructions at the set time. If nothing is wrong it says one line, or leaves only a grey line when the task runs again within the hour. Same permissions as its routine checks. Skipped, with the reason recorded, when the steward is off, at its cost cap, or its model is unreachable. Available for new tasks only."
+  ,"settings.steward.schedule.form.stewardHint": "The steward runs your instructions at the set time. If nothing is wrong it says one line, or leaves only a grey line when the task runs again within the hour. Same permissions as its routine checks. Skipped, with the reason recorded, when the steward is off or its model is unreachable. Available for new tasks only."
   ,"settings.steward.schedule.recovery.stewardOff": "The steward was off or stopped, so this run was left out."
   ,"settings.steward.schedule.recovery.stewardNoModel": "The steward has no model to answer with, so this run was left out. Choose one on the steward page of the settings."
-  ,"settings.steward.schedule.recovery.stewardCost": "The steward had reached your daily limit for cost, so this run was left out. To let it go on, raise the limit under Settings → Usage & limits."
   ,"settings.steward.schedule.recovery.stewardBusy": "The steward had no time: it was talking with you, was busy with something else, or had used up its turns for the hour. This run was left out."
   ,"settings.steward.schedule.recovery.stewardModel": "The steward tried several times, but the model did not answer, so this run was left out."
   ,"settings.steward.schedule.recovery.stopped": "It was stopped before it was finished."
@@ -9180,9 +9111,6 @@
   ,"look.side.noHistory": "Could not load change history."
   ,"look.side.missing": "The file can’t be read at this location."
   ,"look.side.back": "Back"
-  ,"look.side.folder": "Folder"
-  ,"look.side.memory": "Remembered"
-  ,"look.side.record": "Full record"
   ,"look.side.seconds": "{{seconds}} s"
   ,"look.side.time": "{{minutes}} min {{seconds}} s"
   ,"look.side.helpers": "Helpers"
@@ -9193,32 +9121,22 @@
   ,"look.box.more": "Say more"
   ,"look.box.midway": "Add whatever comes to mind"
   ,"look.box.stop": "Stop"
-  ,"look.box.place": "in “{{name}}”"
+  ,"look.box.place": "Folder: {{name}}"
   ,"look.box.tasks": "Ready-made tasks"
   ,"look.box.helpers": "Ask helpers to join"
   ,"look.voice.ready": "Getting ready {{time}}"
   ,"look.voice.listening": "Listening, it goes into the box {{time}}"
   ,"look.voice.writing": "Writing it down"
-  ,"look.think.title": "How long it thinks"
   ,"look.think.off": "Thinking off"
   ,"look.think.off.hint": "Thinking is off for this provider. Models that cannot turn it off think as little as possible. Your level returns when you switch provider."
-  ,"look.think.scope": "this thread and new threads"
-  ,"look.think.scopeNext": "next turn and new threads"
   ,"look.think.threadOnly": "Effort saved for this thread. Could not save it for new threads."
-  ,"look.think.quick": "Quicker"
-  ,"look.think.usual": "As usual"
-  ,"look.think.careful": "Careful"
-  ,"look.think.quick.hint": "Less thinking for simple tasks."
-  ,"look.think.usual.hint": "Enough for most things."
-  ,"look.think.careful.hint": "Thinks longer. May take more time and cost more."
-  ,"look.think.exact": "Now set to: {{value}}."
   ,"look.model.title": "Model"
   ,"look.model.scope": "for this thread only"
   ,"look.model.scopeNext": "this thread only, from the next turn"
   ,"look.model.usual": "your usual one"
   ,"look.model.here": "on this computer"
   ,"look.model.all": "More models and engines"
-  ,"look.model.sentence": "{{model}}, {{think}}"
+  ,"look.model.sentence": "{{model}} · {{think}}"
   ,"look.room.wide": "Plenty of room left in this thread"
   ,"look.room.unknown": "Space left in this thread is unknown"
   ,"look.room.tidy": "Tidy up"
@@ -9502,10 +9420,6 @@
   "look.settings.off": "The steward is off.",
   "look.settings.on": "The steward is on. Rule-based approvals are off.",
   "look.settings.delegate": "The steward is on and may approve some requests under its rules.",
-  "look.settings.cap": "The steward’s daily limit is {{amount}}.",
-  "look.settings.noCap": "The steward has no daily spending limit.",
-  "look.settings.totalCap": "With the steward on, all threads share a daily limit of {{amount}}.",
-  "look.settings.counted": "Each currency is counted separately. Unpriced usage doesn’t count.",
   "look.settings.concise": "Lead with the answer and keep it short.",
   "look.settings.detailed": "Explain the steps and results in detail.",
   "look.settings.default": "The default folder is “{{folder}}”.",
@@ -9572,5 +9486,46 @@
   "look.first.saved": "Saved",
   "look.first.unverified": "No answer confirmed yet. Test the connection in Settings.",
   "look.first.begin": "Get started",
-  "look.first.manage": "Review in Settings"
+  "look.first.manage": "Review in Settings",
+  "look.think.again": "Press again to use the model default",
+  "look.think.refused": "{{level}} is not available. Using the model default",
+  "effort.edit": "Edit levels",
+  "effort.which": "Levels of {{model}}",
+  "effort.auto": "Automatic",
+  "effort.none": "No levels",
+  "rail.counts": "Tasks by state",
+  "rail.noneNow": "{{word}}: none right now.",
+  "rail.thinking": "Thinking",
+  "rail.used": "Used today",
+  "rail.usedToday": "Used today {{n}}",
+  "rail.usedOpen": "Open usage",
+  "look.time.s": "{{n}}s",
+  "look.time.m": "{{n}}m",
+  "look.time.h": "{{n}}h",
+  "look.time.d": "{{n}}d",
+  "look.room.left": "{{pct}}% context left",
+  "look.thread.branch": "Branch: {{name}}",
+  "look.knock.waiting": "{{n}} waiting",
+  "look.knock.next": "Next",
+  "models.col.use": "For",
+  "models.col.service": "Provider",
+  "models.col.model": "Model",
+  "models.col.level": "Level",
+  "models.col.from": "From",
+  "models.from.all": "Default",
+  "models.from.own": "Own",
+  "models.from.follow": "Follows",
+  "models.level.of": "Level for {{name}}",
+  "models.level.service": "{{level}} (default)",
+  "models.why": "About {{name}}",
+  "look.fresh.ask": "What needs doing?",
+  "look.fresh.folders": "Recent folders",
+  "look.fresh.more": "More",
+  "look.fresh.fewer": "Less",
+  "workspace.switch.newDefault": "New tasks will begin in {{directory}}",
+  "look.his.schedule": "Schedule",
+  "look.his.agreed": "Agreed",
+  "look.his.decisions": "Log",
+  "look.his.memory": "Memory",
+  "look.side.steps": "Steps"
 }

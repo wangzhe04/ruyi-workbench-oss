@@ -47,6 +47,29 @@ async function threadFolderGitTop(from) {
     if ((up = path.dirname(dir)) === dir) return '';
   }
 }
+// GET /api/session/branch?sessionId=  -> { ok, branch }  the line above the talk (4.0). Two small files are read and no program is started: '' without a
+// repository, or when they cannot be read. No branch checked out: the first seven signs of the commit.
+ThreadHooks.branch = async function branch(req, res) {
+  if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+  const id = safeSessionId(new URL(req.url, 'http://x').searchParams.get('sessionId'));
+  if (!id) return send(res, apiSessionIdInvalid());
+  const head = await readSessionHeadResilient(id).catch(() => null);
+  if (!head) return send(res, apiSessionNotFound());
+  return send(res, json({ ok: true, branch: await threadFolderBranch(head.cwd) }));
+};
+async function threadFolderBranch(cwd) {
+  const from = normalizeCwd(cwd || ''), net = /^[\\/]{2}/;
+  if (!from || net.test(from)) return '';   // a share that sleeps would hold the answer for half a minute
+  try {
+    const top = await threadFolderGitTop(from); if (!top) return '';
+    const mark = path.join(top, '.git'), text = async file => { const open = await fsp.open(file, 'r'); try { const some = Buffer.alloc(4096); return some.toString('utf8', 0, (await open.read(some, 0, 4096, 0)).bytesRead); } finally { await open.close(); } };
+    const own = (await fsp.stat(mark)).isDirectory() ? mark : path.resolve(top, /^gitdir:\s*(.+?)\s*$/m.exec(await text(mark))?.[1] || '');
+    if (net.test(own)) return '';
+    const says = await text(path.join(own, 'HEAD'));
+    const name = (/^ref: refs\/heads\/(.+?)\s*$/m.exec(says)?.[1] || /^[0-9a-f]{40,64}\b/.exec(says)?.[0].slice(0, 7) || '').replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, 200);
+    return name === '.invalid' ? '' : name;   // that is what stands there when git keeps its names in another form (reftable)
+  } catch { return ''; }
+}
 async function threadFolderCopy({ top, hookFlags }, dir, slug) {
   // `add` runs the filters of the person's git (files in git-lfs need them), but no hooks: nobody expects them from this button.
   const git = (args, options) => runGit(['-c', 'core.hooksPath=' + process.execPath, ...hookFlags, '-C', top, ...args], top, 10 * 60 * 1000, options);

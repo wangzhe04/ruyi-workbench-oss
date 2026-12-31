@@ -133,8 +133,8 @@ function readUsageRows() {
     const rows = readUsageRows().filter(x => x.note === 'asr');
     const row = rows[rows.length - 1] || null;
     ok(!!row && row.kind === 'aux' && row.note === 'asr', 'C2 账本落 kind:aux, note:asr (' + JSON.stringify(row && { kind: row.kind, note: row.note }) + ')');
-    ok(!!row && row.estimated === true && row.inTok === 2 && row.outTok > 0 && row.model === 'whisper-1' && row.provider === 'asr-p' && row.cost === null && row.costTrusted === false,
-      'C2 估算行形状(inTok=2/outTok>0/estimated/无定价 cost:null+costTrusted:false) (' + JSON.stringify(row && { inTok: row.inTok, outTok: row.outTok, estimated: row.estimated, cost: row.cost, costTrusted: row.costTrusted }) + ')');
+    ok(!!row && row.estimated === true && row.inTok === 2 && row.outTok > 0 && row.model === 'whisper-1' && row.provider === 'asr-p' && !('cost' in row),
+      'C2 估算行形状(inTok=2/outTok>0/estimated,没有金额) (' + JSON.stringify(row && { inTok: row.inTok, outTok: row.outTok, estimated: row.estimated }) + ')');
 
     // D1 上游 5xx → 统一信封 502 + asr.upstream + params.status
     r = await reqAsr('?filename=upstream500.webm', audio1234, 'audio/webm');

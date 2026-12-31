@@ -1,7 +1,6 @@
 'use strict';
 
 // EC-D：运行时引擎状态、Provider 配置、设置保存与诊断领域。
-import { forgetPricesOfRemoved, forgetUnfinishedPrices, rateValue, readModelPrices, unfinishedPrices } from './model-price-rows.js';
 import { isNextLook } from './look.js';
 import { state } from './state.js';
 import { downloadPrivacyExport } from './privacy-export.js';
@@ -31,7 +30,9 @@ import { claudeCodeHidden, paintClaudeCodeStatus, showClaudeLeftBehind } from '.
 import { answererOf, modelStateOf, settingsChoose, unroutedRoute } from './model-choice.js';
 import { createAgentCliFollow } from './boot-failure.js'; import { showDesktopHands } from './desktop-hands.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
-import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
+import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
+import { effortField } from './effort-field.js';
+import { effortRow } from './thread-effort.js';
 import { connectionParts, failureActions, forgetConnectionRows, placeText, problemsText, setKeyPlace } from './provider-connection.js';   // 3.4：这家服务怎么连（地址照写、参数、密钥放哪、请求头、备用地址）
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
@@ -482,13 +483,8 @@ function updateAgentCliSettingsVisibility() {
   document.querySelectorAll('[data-agent-cli-only]').forEach(node => node.classList.toggle('hidden', node.dataset.agentCliOnly !== type));
   const effort = $('cfgThinkingEffort');
   if (effort) {
-    const supported = agentCliMeta(type).settingsThinkingEfforts;   // null = 全部档位可用
-    for (const option of effort.options) {
-      const unavailable = Boolean(supported && !supported.includes(option.value));
-      option.disabled = unavailable;
-      option.hidden = unavailable;
-    }
-    if (supported && !supported.includes(effort.value)) effort.value = '';
+    const { levels } = effortRow(state.config?.agentEffortRules?.[type], state.config?.model);
+    for (const option of effort.options) option.hidden = option.disabled = Boolean(levels.length && option.value && option.value !== effort.value && !levels.includes(option.value));   // a main model without levels: the setting is for the others
   }
   const hint = $('agentCliCapabilityHint');
   if (hint) hint.textContent = t(`settings.agentCli.hint.${type}`);
@@ -874,7 +870,6 @@ const cloneJson = value => JSON.parse(JSON.stringify(value));
 let pendingProviders;
 function seedProvidersDraft(providers) {
   pendingProviders = null;
-  forgetUnfinishedPrices();
   state.providersDraft = cloneJson(Array.isArray(providers) ? providers : []);
   state.providersDraftBase = cloneJson(Array.isArray(providers) ? providers : []);
   state.providersDraftDirty = false;
@@ -889,7 +884,6 @@ function syncProvidersDraft(nextProviders, force = false) {
     ? rebaseProvidersDraft(state.providersDraftBase || [], state.providersDraft, nextProviders, { serverOwned: isToolboxProvider }) : null;
   const changed = merged ? merged.changed : canonicalJson(state.providersDraft) !== canonicalJson(nextProviders);
   if (changed) state.providersDraft = adoptProvidersInPlace(state.providersDraft, merged?.providers || cloneJson(nextProviders));
-  if (changed) forgetPricesOfRemoved(state.providersDraft);
   state.providersDraftBase = cloneJson(nextProviders);
   if (changed) renderProviders();
   paintProvidersDirty();
@@ -1990,35 +1984,9 @@ const INSTANT_SETTINGS = Object.freeze([
   // 必须一起写的几组，和不在表里的两处（工作区、新线程默认引擎）。
   { ids: ['workspaceInput'], patch: () => { sanitizePrimaryWorkspaceInput(); return workspacePatch(); }, save: saveWorkspaces },
   { ids: ['cfgAllowOutsideWorkspace'], patch: () => ({ allowOutsideWorkspace: $('cfgAllowOutsideWorkspace').checked }), save: saveWorkspaces },
-  // 月度成本预算：留空 → null（不设预算，用量看板不显进度）。后端接纳 {monthly,currency}。
-  { ids: ['cfgUsageBudgetMonthly', 'cfgUsageBudgetCurrency'], whole: true, patch: () => ({
-    usageBudget: (() => {
-      const m = $('cfgUsageBudgetMonthly'); const cur = $('cfgUsageBudgetCurrency');
-      const v = m ? m.value.trim() : '';
-      if (v === '') return null;
-      const n = Number(v);
-      return { monthly: Number.isFinite(n) ? Math.max(0, n) : 0, currency: cur ? cur.value : 'CNY' };
-    })(),
-  }), after: () => {
-    // 走查 W1-15：预算存了，但用量面板还拿着改前拉的那份缓存（预算进度条用的就是旧预算）。通知它作废缓存、
-    // 面板正显示着就当场重拉（usage-dashboard.js 听这个事件；两个模块不互相 import）。
-    try { document.dispatchEvent(new CustomEvent('ruyi:usage-budget-changed')); } catch { /* 无 document（单测）时不派 */ }
-  } },
   // 123-N2:新线程默认引擎。后端 normalizeConfig 再钳一次白名单(非法值回落 'last')。
   { ids: ['cfgNewThreadEngine'], patch: () => ({ newThreadEngine: $('cfgNewThreadEngine').value === 'global' ? 'global' : 'last' }), after: () => fillMainEngineSelects() },
   { ids: ['cfgModelsApiBase', 'cfgModelsApiKey', 'cfgClaudeAuthMode'], whole: true, patch: () => claudeEndpointPatch(), after: () => refreshModels() },
-  // Claude 第三方端点可选单价（次要）：两项皆空 → null。后端若支持 config.claudePricing 则据以估算成本。
-  { ids: ['cfgClaudePriceIn', 'cfgClaudePriceOut', 'cfgClaudePriceCurrency'], whole: true, patch: () => ({
-    claudePricing: (() => {
-      const pi = $('cfgClaudePriceIn'), po = $('cfgClaudePriceOut'), pc = $('cfgClaudePriceCurrency');
-      const iv = pi ? pi.value.trim() : '', ov = po ? po.value.trim() : '';
-      if (iv === '' && ov === '') return null;
-      const out = { currency: pc ? pc.value : 'CNY' };
-      if (iv !== '') { const n = Number(iv); if (Number.isFinite(n)) out.inputPerM = Math.max(0, n); }
-      if (ov !== '') { const n = Number(ov); if (Number.isFinite(n)) out.outputPerM = Math.max(0, n); }
-      return out;
-    })(),
-  }) },
   // 联网搜索：apiKey 走 providers 同款掩码回存 —— 框内仍是 ••••<last4>（用户没动它）就原样回传，后端 unmaskSecrets 还原真 key。
   // 换到不用密钥的那几种（不启用、内置、SearXNG、自定义）时密钥一起清掉：掩码跟着换了的类型回传会被服务端整份拒绝，而密钥框这时是藏起来的。
   { ids: ['cfgSearchType', 'cfgSearchBaseUrl', 'cfgSearchApiKey'], patch: () => ({
@@ -2198,8 +2166,6 @@ function addProviderFromPreset() {
   renderProviders();
   markProvidersDirty();   // W6：加了一张卡 = 有没存的改动，保存条亮起
 }
-// Provider 单价编辑器的受控币种清单；属于设置写模型，不随只读用量看板迁移。
-const PRICING_CURRENCIES = ['CNY', 'USD', 'EUR', 'GBP', 'JPY'];
 // 对抗轮(critic B):prov-cap 折叠分组的 open 状态记忆。renderProviders 全量 innerHTML='' 重建会丢
 // open 状态(旧头部开关常驻可见,无此问题;收进折叠组后,locale 切换/加卡/删卡/测连都会整组收起)。
 // 用 provider id 作键的模块级 Map,重绘后恢复 —— 不入 draft、不入库,纯 UI 状态。
@@ -2217,7 +2183,6 @@ function removeProvider(id) {
   state.providersDraft.splice(index, 1);
   providerCapOpen.delete(id);
   forgetConnectionRows(id);
-  forgetUnfinishedPrices(id);
   markProvidersDirty();
   if (!syncProvidersDraft(pendingProviders, true)) renderProviders();
 }
@@ -2233,8 +2198,7 @@ function providerCard(p, idx, first = null) {
   head.append(labelIn, idTag, modChip, testBtn, delBtn);
 
   // v1.8.2 重构:把零散的「协议与能力」开关(reasoning / vision / apiStyle / serverWebSearch)从头部收进
-  // 一个折叠分组,头部只留身份 + 操作按钮。原有文本模式( t('provider.vision')
-  // / card.append(...priceB) )全部保留,不破坏前端契约断言。
+  // 一个折叠分组,头部只留身份 + 操作按钮。原有文本模式( t('provider.vision') )保留,不破坏前端契约断言。
   const cap = el('details', 'prov-cap'); cap.append(el('summary', '', t('provider.capabilities')));
   // 对抗轮(critic B):重绘后恢复 open 状态;toggle 时写入记忆 Map(按 provider id)。
   if (providerCapOpen.get(p.id)) cap.open = true;
@@ -2243,17 +2207,12 @@ function providerCard(p, idx, first = null) {
   reason.appendChild(rc); reason.appendChild(document.createTextNode(' ' + t('provider.reasoning')));
   // 服务商的默认思考强度。对话单独选过强度时，使用对话的选择。
   // 只有「支持思考」打开时才会被发出去 → 关着时置灰不隐藏（用户能看见它存在、知道先开哪个）。空 = 按模型默认、不发送。
-  const effortLbl = el('label', 'prov-cap-field prov-effort');
-  effortLbl.append(el('span', 'prov-cap-caption', t('provider.reasoningEffort')));
-  const effortSel = el('select', 'prov-effort-select');
-  for (const value of PROVIDER_REASONING_EFFORT_CHOICES) {
-    const o = el('option'); o.value = value; o.textContent = t(`provider.reasoningEffort.${value || 'default'}`); effortSel.appendChild(o);
-  }
-  effortSel.value = PROVIDER_REASONING_EFFORT_CHOICES.includes(p.reasoningEffort) ? p.reasoningEffort : '';
-  effortSel.onchange = () => { p.reasoningEffort = effortSel.value; };
-  effortLbl.append(effortSel, el('p', 'field-help muted prov-cap-hint', t('provider.reasoningEffort.hint')));
+  // 有哪几档由后端按服务商和型号给(04ic);认不准的给 Low / High / Max,能逐个型号改。
+  const effortLbl = el('div', 'prov-cap-field prov-effort'), effort = effortField({ provider: p, changed: markProvidersDirty, saved: () => (state.config?.providers || []).find(one => one.id === p.id) });
+  card.addEventListener('change', event => { if (!effort.node.contains(event.target)) effort.paint(); });   // another address, protocol or model: other levels
+  effortLbl.append(el('span', 'prov-cap-caption', t('provider.reasoningEffort')), effort.node, el('p', 'field-help muted prov-cap-hint', t('provider.reasoningEffort.hint')));
   // 思考强度只在思考开着时发:通用协议看「推理链」;Anthropic 协议看「思考」选择(不是「关」就可选)。
-  let syncEffortEnabled = () => { effortSel.disabled = !rc.checked; effortLbl.classList.toggle('is-disabled', !rc.checked); };
+  let syncEffortEnabled = () => { effort.enable(rc.checked); effortLbl.classList.toggle('is-disabled', !rc.checked); };
   rc.onchange = () => { p.reasoning = rc.checked; syncEffortEnabled(); };
   syncEffortEnabled();
   // v1.7: protocol 选择,选项由协议登记表生成(provider-api-styles.js;chat 缺省)。存 p.apiStyle;
@@ -2362,7 +2321,7 @@ function providerCard(p, idx, first = null) {
   const isAnthropic = () => providerApiStyleMeta(sc.value).anthropicOptions;
   syncEffortEnabled = () => {
     const on = isAnthropic() ? thinkingSel.value !== 'off' : rc.checked;
-    effortSel.disabled = !on; effortLbl.classList.toggle('is-disabled', !on);
+    effort.enable(on); effortLbl.classList.toggle('is-disabled', !on);
   };
   const mediaBox = el('div', 'field-block');
   const syncAnthropicVisibility = () => {
@@ -2588,66 +2547,6 @@ function providerCard(p, idx, first = null) {
   visualBudget.append(el('label', '', t('provider.visionHistoryBudget')), visualBudgetInput,
     el('p', 'field-help muted', t('provider.visionHistoryBudget.help')));
 
-  // Provider 默认价 + 精确模型覆盖。缓存命中价留空时后端按普通输入价保守估算。
-  const priceB = el('div', 'field-block prov-pricing');
-  priceB.append(el('label', '', t('provider.pricing.title')));
-  const pr = p.pricing || {};
-  const pgrid = el('div', 'prov-pricing-grid');
-  const inCell = el('label', 'prov-pricing-cell'); inCell.append(el('span', 'prov-pricing-cap', t('provider.pricing.inputPerM')));
-  const inI = el('input'); inI.type = 'number'; inI.min = '0'; inI.step = '0.01'; inI.placeholder = t('provider.pricing.inputPlaceholder'); inI.value = (pr.inputPerM === 0 || pr.inputPerM) ? String(pr.inputPerM) : ''; inCell.append(inI);
-  const cachedCell = el('label', 'prov-pricing-cell'); cachedCell.append(el('span', 'prov-pricing-cap', t('provider.pricing.cachedInputPerM')));
-  const cachedI = el('input'); cachedI.type = 'number'; cachedI.min = '0'; cachedI.step = '0.01'; cachedI.placeholder = t('provider.pricing.cachedPlaceholder'); cachedI.value = (pr.cachedInputPerM === 0 || pr.cachedInputPerM) ? String(pr.cachedInputPerM) : ''; cachedCell.append(cachedI);
-  const outCell = el('label', 'prov-pricing-cell'); outCell.append(el('span', 'prov-pricing-cap', t('provider.pricing.outputPerM')));
-  const outI = el('input'); outI.type = 'number'; outI.min = '0'; outI.step = '0.01'; outI.placeholder = t('provider.pricing.outputPlaceholder'); outI.value = (pr.outputPerM === 0 || pr.outputPerM) ? String(pr.outputPerM) : ''; outCell.append(outI);
-  const curCell = el('label', 'prov-pricing-cell'); curCell.append(el('span', 'prov-pricing-cap', t('provider.pricing.currency')));
-  const curSel = el('select'); for (const code of PRICING_CURRENCIES) { const o = el('option'); o.value = code; o.textContent = t('settings.currency.' + code); curSel.appendChild(o); } curSel.value = pr.currency || 'CNY'; curCell.append(curSel);
-  pgrid.append(inCell, cachedCell, outCell, curCell); priceB.append(pgrid);
-  priceB.append(el('p', 'field-help muted', t('provider.pricing.help')));
-
-  const modelPricing = el('details', 'prov-model-pricing');
-  const modelSummary = el('summary', '', '');
-  const modelSummaryLabel = el('span', '', t('provider.pricing.modelOverrides'));
-  const modelSummaryCount = el('span', 'prov-model-pricing-count', '0');
-  modelSummary.append(modelSummaryLabel, modelSummaryCount);
-  const modelHelp = el('p', 'field-help muted', t('provider.pricing.modelHelp'));
-  const modelRows = el('div', 'prov-model-pricing-rows');
-  const addModelPrice = el('button', 'file-label prov-model-pricing-add', t('provider.pricing.addModel')); addModelPrice.type = 'button';
-  modelPricing.append(modelSummary, modelHelp, modelRows, addModelPrice);
-  priceB.append(modelPricing);
-
-  const initialModelPrices = Array.isArray(pr.models) ? pr.models.map(row => ({ ...row })) : [];
-  const openModelPrices = unfinishedPrices(p.id);
-  const syncPricing = () => {
-    const inputPrice = rateValue(inI), cachedPrice = rateValue(cachedI), outputPrice = rateValue(outI);
-    const models = readModelPrices(p.id, modelRows);
-    modelSummaryCount.textContent = String(models.length);
-    if (inputPrice == null && cachedPrice == null && outputPrice == null && !models.length) { delete p.pricing; return; }
-    p.pricing = {
-      ...(inputPrice == null ? {} : { inputPerM: inputPrice }),
-      ...(cachedPrice == null ? {} : { cachedInputPerM: cachedPrice }),
-      ...(outputPrice == null ? {} : { outputPerM: outputPrice }),
-      currency: curSel.value || 'CNY',
-      ...(models.length ? { models } : {}),
-    };
-  };
-  const appendModelPriceRow = (value = {}) => {
-    const row = el('div', 'prov-model-price-row');
-    const modelInput = el('select'); modelInput.dataset.modelPriceModel = 'true';
-    bindModelSelect(modelInput, { provider: () => p, value: value.model || '', emptyLabel: () => t('provider.pricing.modelPlaceholder') });
-    const rowInput = el('input'); rowInput.type = 'number'; rowInput.min = '0'; rowInput.step = '0.01'; rowInput.placeholder = t('provider.pricing.inputShort'); rowInput.value = value.inputPerM === 0 || value.inputPerM ? String(value.inputPerM) : ''; rowInput.dataset.modelPriceInput = 'true';
-    const rowCached = el('input'); rowCached.type = 'number'; rowCached.min = '0'; rowCached.step = '0.01'; rowCached.placeholder = t('provider.pricing.cachedShort'); rowCached.value = value.cachedInputPerM === 0 || value.cachedInputPerM ? String(value.cachedInputPerM) : ''; rowCached.dataset.modelPriceCached = 'true';
-    const rowOutput = el('input'); rowOutput.type = 'number'; rowOutput.min = '0'; rowOutput.step = '0.01'; rowOutput.placeholder = t('provider.pricing.outputShort'); rowOutput.value = value.outputPerM === 0 || value.outputPerM ? String(value.outputPerM) : ''; rowOutput.dataset.modelPriceOutput = 'true';
-    const remove = el('button', 'prov-model-price-remove', '×'); remove.type = 'button'; remove.title = t('provider.pricing.removeModel'); remove.setAttribute('aria-label', remove.title);
-    for (const input of [modelInput, rowInput, rowCached, rowOutput]) input.oninput = syncPricing;
-    remove.onclick = () => { row.remove(); syncPricing(); markProvidersDirty(); };
-    row.append(modelInput, rowInput, rowCached, rowOutput, remove); modelRows.appendChild(row);
-  };
-  for (const row of [...initialModelPrices, ...openModelPrices]) appendModelPriceRow(row);
-  if (openModelPrices.length) modelPricing.open = true;
-  addModelPrice.onclick = () => { appendModelPriceRow({ model: p.model || '' }); modelPricing.open = true; modelRows.lastElementChild?.querySelector('input')?.focus(); syncPricing(); };
-  inI.oninput = syncPricing; cachedI.oninput = syncPricing; outI.oninput = syncPricing; curSel.onchange = syncPricing;
-  modelSummaryCount.textContent = String(initialModelPrices.length);
-
   const adv = el('details', 'prov-adv'); adv.append(el('summary', '', t('provider.advanced')));
   const sb = el('div', 'field-block'); sb.append(el('label', '', t('provider.systemPrompt')));
   const st = el('textarea'); st.rows = 2; st.value = p.systemPrompt || ''; st.oninput = () => { p.systemPrompt = st.value; }; sb.append(st);
@@ -2658,7 +2557,7 @@ function providerCard(p, idx, first = null) {
 
   const status = el('div', 'prov-status muted'); status.id = `provStatus_${idx}`;
   // 第三波 M6：测试结果紧跟卡头（「测试连接」钮就在卡头）。原先在卡片最底，卡高 ~900px 时结果在视口外，像「点了没反应」。
-  card.append(head, status, b2, anthropicBox, grid, conn.rows, modelListB, cap, cwB, visualBudget, priceB, adv);
+  card.append(head, status, b2, anthropicBox, grid, conn.rows, modelListB, cap, cwB, visualBudget, adv);
   return card;
 }
 // v1.0.2 (G5b): 「当前生效」小字。仅当此 provider 是当前激活引擎时,从 /api/status.contextWindowResolved 取

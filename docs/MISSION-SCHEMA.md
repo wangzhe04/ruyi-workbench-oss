@@ -114,7 +114,7 @@
 
 ## 6. Run 摘要与班组图投影(13d missionRunDigest / missionRunGraph,live 以内存为准)
 
-标量摘要为 `{id,status,eventSeq,createdAt,updatedAt,completedAt,nodeCount,poolPending,live,paused,resumeTier,totalTokens,costUsd}`，继续用于 Mission 列表和详情中的全部 Run。
+标量摘要为 `{id,status,eventSeq,createdAt,updatedAt,completedAt,nodeCount,poolPending,live,paused,resumeTier,totalTokens}`，继续用于 Mission 列表和详情中的全部 Run。
 
 第82波只在 Mission **详情**中为最近六个 Run 附加紧凑图字段：`nodes[] = {id,status,roleId,roleLabel,task,dependsOn,engine,model,progress,startedAt,completedAt,fromPool,proposedBy,deterministic,steerable,steerReason}`；`progress` 只取最新一条进展文本。`proposals[] = {id,status:'proposed',proposedBy,task,reason,roleId,dependsOn}`，来源是同一 Run 的 pending taskPool。投影禁止携带 `result`、`roleSnapshot`、`toolEvidence`、完整 `progressLog` 等大字段；更早 Run 只保留标量摘要，避免长历史拖慢任务单。
 
@@ -159,7 +159,7 @@
 ## 8. 聚合读模型投影(13d,只读派生,禁止第二状态机)
 
 - **列表卡片** `GET /api/missions`(13d:95 buildMissionCard):`{sessionId(对外名 missionId),title,cwd,kind,createdAt,updatedAt,status,activeTurn,mission{goal,createdAt,updatedAt,autoMode,milestonesTotal,done,blocked,pending,budget,spent,budgetExhausted,result{status,finishedAt}|null},pending{permissions,questions,plans,pool},runCount,lastRun}`。
-- **详情快照** `GET /api/missions/:id`(13d:198):卡片全集 + `acceptance{...,items[]}` + `runs[]`(§6)+ `changes{filesChanged,artifacts,commands}` + `irreversible` + `result` + `checkpoints{entries,turnSeqs,totalBytes,rollbackAvailable}` + `usage{inTok,outTok,cachedInTok,turns,subagentTurns,costsByCurrency}` + `pending` + `cursor`。
+- **详情快照** `GET /api/missions/:id`(13d:198):卡片全集 + `acceptance{...,items[]}` + `runs[]`(§6)+ `changes{filesChanged,artifacts,commands}` + `irreversible` + `result` + `checkpoints{entries,turnSeqs,totalBytes,rollbackAvailable}` + `usage{inTok,outTok,cachedInTok,turns,subagentTurns}` + `pending` + `cursor`。
 - **卡片状态派生**(13d:48):`complete > active(until-done) > paused(supervised) > idle`;无 mission = `'none'` 不入列表。
 - **五态派生**(56 波,`public/js/mission-state.js` `deriveMissionState`,浏览器/node 双导出):交办中/进行中/需要你/已收工/已停工 + quick_ask 逃生舱,全部从权威字段派生,每条带 `sources` 证据,不读模型文本猜。
 - **全局收件箱** `GET /api/interventions`(13d:228):`{pending[{id,type,sessionId,requestedAt,toolName,tier,revertible,runId,proposedBy,task,live}],counts{permission,question,plan,pool,total}}`,FIFO(requestedAt 升序);`live` = 决策可送达性提示。

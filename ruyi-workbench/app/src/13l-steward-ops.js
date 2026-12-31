@@ -22,7 +22,7 @@
 //    再追加一个 steward 段(管家设置掩码 + 收件箱状态)。不新造任何事实源。
 const STEWARD_CONFIG_KEYS = Object.freeze([
   'stewardEnabledV1', 'stewardProviderId', 'stewardModel', 'stewardFallbacksV1', 'stewardPollMs', 'stewardMaxTurnsPerHour',
-  'stewardMaxCostPerDay', 'stewardAutoActions', 'stewardContextBudgetTokens', 'stewardReadBudgetChars',
+  'stewardAutoActions', 'stewardContextBudgetTokens', 'stewardReadBudgetChars',
   'stewardVisitIdleMinutes', 'stewardConversationRetention',
   // 136:人设两键与触发线系数 —— 管家读得到自己的人设与预算口径(问「你现在叫什么/预算多少」不用猜)。
   'stewardPersonaName', 'stewardPersonaStyle', 'stewardContextBudgetRatio',
@@ -156,18 +156,12 @@ async function stewardImplInboxRead(args) {
 }
 
 // 7) steward_usage —— 用量台账按会话/按日汇总;管家自身开销(kind:'aux', note:'steward')单列。
-function stewardEmptyUsageBucket() { return { turns: 0, inTok: 0, outTok: 0, cachedInTok: 0, costsByCurrency: {} }; }
+function stewardEmptyUsageBucket() { return { turns: 0, inTok: 0, outTok: 0, cachedInTok: 0 }; }
 function stewardAddUsageRow(bucket, row) {
   bucket.turns += 1;
   bucket.inTok += Number(row.inTok) || 0;
   bucket.outTok += Number(row.outTok) || 0;
   bucket.cachedInTok += Number(row.cachedInTok) || 0;
-  const cost = Number(row.cost);
-  const currency = typeof row.currency === 'string' ? row.currency : '';
-  // costTrusted === false 的行(套餐制的名义金额)不进真实费用合计 —— 与 13e 的 addMissionUsageRow 同口径。
-  if (row.costTrusted !== false && currency && Number.isFinite(cost)) {
-    bucket.costsByCurrency[currency] = Math.round(((bucket.costsByCurrency[currency] || 0) + cost) * 1e6) / 1e6;
-  }
 }
 async function stewardImplUsage(args) {
   const sessionId = args.sessionId ? safeSessionId(args.sessionId) : '';
@@ -1117,8 +1111,7 @@ async function stewardImplMissions(args, ctx, config) {
         total: row.acceptance.total,
         items: row.acceptance.items.map(item => ({ id: item.id, text: stewardSanitizeText(item.text), done: item.done === true })),
       },
-      budget: row.budget,
-      cost: row.cost,
+      usage: row.usage,
       derived: row.derived,
       threads: row.threads.map(thread => ({
         sessionId: thread.sessionId,

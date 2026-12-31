@@ -5,13 +5,17 @@ import { icon } from './icons.js';
 import { closePopover, popover } from './popover.js';
 import { questions } from './thread-say.js';
 import { furnishSide } from './look-side.js';
+import { furnishStewardPages } from './look-steward.js';
+import { sinceOf, spanOf } from './look-time.js';
+import { ROW_WORDS, rowWord } from './rail-rows.js';
 
 // The line above the talk and the box below it in the new look (3.5 面6). As in js/look-places.js nothing is drawn twice: what index.html has is moved, with its id and its listeners.
-//   the line     the name with its menu; at the right 过程 and 成果, which open and shut the right side
+//   the line     the name with its menu, what the thread is at and for how long, its folder and branch (4.0); at the right 过程 and 成果, which open and shut
+//                the right side
 //   the menu     what one does with the whole thread, and what stood in the three rows of today: the steward's eye on it, the way to him, the folder, the crew
 //   the box      add · the words · stop · microphone · send. Nothing in it ever changes its width; what the microphone has to say stands on the upper edge
 //   above it     48 px that are always there, for one line at a time
-//   below it     two sentences (js/quiet-choices.js): which model and how long it thinks; what it asks about. For a new thread a third one: in which folder
+//   below it     which model and how long it thinks, what it asks about (js/quiet-choices.js), in which folder, and at the end how much of the context is left
 const doc = globalThis.document;
 const $ = id => doc.getElementById(id);
 const RESULTS = ['artifacts', 'changes'];           // the pages of the right side that belong to 成果; all others belong to 过程
@@ -21,7 +25,8 @@ let acts = null, live = null, begin = () => {};   // begin: another thread in th
 export function bindTalk(own) { acts = own; live?.paint(); }
 export const SIDE_DRAWER = '(width < 1120px)';
 // js/thread-head.js: the thread or what is known about it has changed. row: its line in the list on the left, or null.
-export function paintTalk(row = null, another = null) { if (another) begin = another; live?.paint(row); }
+// state: what the thread is at (needs_you, running, …, js/mission-state.js). room: how much of the context is used, in percent, or null when nobody knows.
+export function paintTalk(row = null, another = null, state = '', room = () => null) { if (another) begin = another; live?.paint(row, state, room); }
 // js/chat-stream-runtime.js: in the new look the way to stop stands beside the way to send and never takes its place. false: the page of today, one button for both.
 export function stopsApart(running, stop) { return live ? live.run(running, stop) : false; }
 
@@ -49,15 +54,16 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   stop.hidden = true; add(stop, buttons, buttons.querySelector('.composer-voice') || send);
   /* below it */
   const below = add(make('div', 'look-say'), composer, box.nextSibling), place = own(make('button', 'look-word look-place', { type: 'button', id: 'lookPlaceBtn', 'aria-haspopup': 'true' }, make('span', '')));
-  const caret = icon('caret', 12); if (caret) place.append(caret);
-  const chips = move($('threadChips'), below); below.append(place); move($('agentTeamBtn'), below); move($('contextMeter'), below); set($('contextMeter'), 'tabindex', '-1'); set($('contextMeter'), 'aria-hidden', 'true');
+  const folderSign = icon('folder', 14); if (folderSign) place.prepend(folderSign);
+  const left = own(make('button', 'look-word look-room', { type: 'button', id: 'lookRoomBtn', 'data-i18n-attr': 'title:ctx.plain.hint', hidden: '' })); let byHand = false; listen(left, 'click', () => { byHand = true; $('contextMeter').click(); });
+  const chips = move($('threadChips'), below); below.append(place); move($('agentTeamBtn'), below); move($('contextMeter'), below); below.append(left); set($('contextMeter'), 'tabindex', '-1'); set($('contextMeter'), 'aria-hidden', 'true');
   const seat = first => { const [one, two] = [first, first === 'model' ? 'permission' : 'model'].map(kind => chips.querySelector(`[data-chip="${kind}"]`)?.parentNode); if (one && two && one.nextSibling !== two) chips.insertBefore(one, two); };   // the model is spoken of first here
   later(() => seat('permission'));
-  listen($('contextMeter'), 'focus', () => below.querySelector('[data-chip="model"]')?.focus());   // its window is opened from the menu of the model; when it shuts, the keyboard is there again
+  listen($('contextMeter'), 'focus', () => { (byHand && !left.hidden ? left : below.querySelector('[data-chip="model"]'))?.focus(); byHand = false; });   // its window is opened from here or from the menu of the model; when it shuts, the keyboard is there again
   listen(place, 'click', () => $('workspacePicker').onclick(place));
   const says = input.getAttribute('data-i18n-attr');
   later(() => { input.setAttribute('data-i18n-attr', says); applyTranslations(input); });
-  let begun = false, running = false, order = () => {};
+  let begun = false, running = false, order = () => {}, room = () => null;
   listen(doc, 'ruyi:asks', () => words());
   listen(doc, 'ruyi:work-box', () => words());
   const drawer = globalThis.matchMedia?.(SIDE_DRAWER);
@@ -69,15 +75,17 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
     if (input.getAttribute('data-i18n-attr') !== key) { input.setAttribute('data-i18n-attr', key); }
     const text = t(key.slice(12)); if (input.placeholder !== text) input.placeholder = text;
   };
-  const folder = new MutationObserver(() => paint(acts?.state.currentSession)); folder.observe($('workspacePicker'), { childList: true, characterData: true, subtree: true }); later(() => folder.disconnect());
+  const folder = new MutationObserver(() => paint(acts?.state.currentSession)); folder.observe($('workspacePicker'), { childList: true, characterData: true, subtree: true }); folder.observe($('contextMeterText'), { childList: true, characterData: true, subtree: true }); later(() => folder.disconnect());
   // The steward's button to send wears the same sign (his box is drawn by js/steward-composer.js, after this).
   const dress = () => { const his = doc.querySelector('.steward-send'), was = his?.querySelector('svg'); if (!was || his.dataset.sign) return; const sign = icon('arrowUp', 16); his.dataset.sign = 'up'; was.replaceWith(sign); later(() => { delete his.dataset.sign; sign.replaceWith(was); }); };
   function paint(talk) {
     dress(); begun = Boolean(talk?.messages?.length); words(); seat('model');
-    place.hidden = begun || running; const name = $('workspacePicker').querySelector('.wp-name').textContent, says = t('look.box.place', { name });
-    if (place.firstChild.textContent !== says) place.firstChild.textContent = says; place.title = $('workspacePicker').title;
+    const name = $('workspacePicker').querySelector('.wp-name').textContent, says = place.querySelector('span'), used = talk ? room() : null;
+    if (says.textContent !== name) says.textContent = name; place.title = t('look.box.place', { name: $('workspacePicker').title }); place.disabled = running;
+    left.hidden = used === null; const rest = used === null ? '' : t('look.room.left', { pct: Math.max(0, 100 - used) }); if (left.textContent !== rest) left.textContent = rest;
+    left.classList.toggle('is-low', used !== null && used >= 80);
   }
-  return { paint, run(on, end) {
+  return { paint, knows(how) { if (how) room = how; }, run(on, end) {
     order = end;
     if (running !== on) {
       running = on; stop.hidden = !on;
@@ -91,7 +99,8 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   } };
 }
 
-function stewardName({ later, make, add, move, listen }) {
+function stewardName(moves) {
+  const { later, make, add, move, listen } = moves;
   const narrow = globalThis.matchMedia?.('(max-width: 760px)');
   const header = $('stewardHeader'), anchor = add(make('div', 'look-steward-name'), header, header.firstChild);
   const name = make('button', 'look-name', { type: 'button', 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'lookStewardMenu' }, make('strong', '', { 'data-i18n': 'shell.lens.steward' }));
@@ -99,6 +108,7 @@ function stewardName({ later, make, add, move, listen }) {
   const menu = make('div', 'look-menu', { id: 'lookStewardMenu', role: 'dialog', hidden: '', 'data-i18n-attr': 'aria-label:shell.lens.steward' });
   anchor.append(name, menu);
   for (const node of [header.querySelector('.steward-header-text'), $('stewardSpent'), $('stewardDecisionsBtn'), $('stewardNewConversation'), $('stewardOldTalks'), $('stewardUpNext')]) move(node, menu);
+  furnishStewardPages(moves, menu);
   const kept = [...menu.children];
   listen(name, 'click', () => popover(name, () => menu.append(...kept), { layer: { mount: anchor, node: menu },
     onOpen: () => { name.setAttribute('aria-expanded', 'true'); $('stewardDecisionsBtn').focus(); }, onClose: () => name.setAttribute('aria-expanded', 'false') }));
@@ -123,6 +133,26 @@ export function furnishTalk(moves) {
   const name = own(add(make('button', 'look-name', { type: 'button', id: 'threadNameBtn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'threadMenu' }), head.querySelector('.topbar-title'), head.querySelector('.th-crumb')));
   move(title, name);
   const down = icon('caret', 14); if (down) name.append(down);
+  /* beside it: what the thread is at, for how long; in which folder, on which branch */
+  const stands = own(add(make('div', 'look-here'), head.querySelector('.th-row-main'), head.querySelector('.topbar-title').nextSibling));
+  const at = make('span', 'look-state'), home = make('button', 'look-word look-fact', { type: 'button', id: 'lookFolderBtn' }, make('span', '')), tree = make('span', 'look-fact', { id: 'lookBranch', hidden: '' }, make('span', ''));
+  for (const [node, sign] of [[home, 'folder'], [tree, 'branch']]) { const glyph = icon(sign, 14); if (glyph) node.prepend(glyph); }
+  stands.append(at, home, tree);
+  listen(home, 'click', () => { if (acts && id()) acts.api('/api/open-path', { method: 'POST', body: JSON.stringify({ target: 'workspace', sessionId: id() }) }).catch(acts.sorry); });
+  let phase = '', branchOf = '', clock = null;
+  later(() => clearInterval(clock));
+  function facts() {
+    const talk = session(); stands.hidden = !talk; if (!talk) return;
+    const { mark, word } = rowWord(row || {}, phase, false), going = ['run', 'wait', 'queue'].includes(mark), last = mark === 'done' ? [...(talk.messages || [])].reverse().find(one => one?.role === 'assistant') : null;
+    const took = last?.spent?.durationMs ?? last?.usage?.durationMs, time = going ? sinceOf(row?.since, t) : took >= 0 ? spanOf(took, t) : '';
+    const says = [word && t(word), time].filter(Boolean).join(word === ROW_WORDS.done ? ' · ' : ' '); if (at.textContent !== says) at.textContent = says; if (at.dataset.mark !== mark) at.dataset.mark = mark;
+    const place = $('workspacePicker'), name = place.querySelector('.wp-name').textContent; if (home.lastChild.textContent !== name) home.lastChild.textContent = name; home.title = t('look.thread.openFolder') + ' · ' + place.title;
+    clearInterval(clock); if (going) { clock = setInterval(facts, 30000); clock?.unref?.(); }
+    // The branch is read again when another thread, another folder or a new round stands here, and when a round has ended: git may have been used in it.
+    const now = [id(), place.title, talk.turnSeq, going].join('\n'); if (branchOf === now || !acts) return;
+    branchOf = now; const asked = id();
+    Promise.resolve(acts.api('/api/session/branch?sessionId=' + encodeURIComponent(asked))).then(got => got?.branch || '', () => '').then(branch => { if (asked !== id()) return; tree.hidden = !branch; tree.lastChild.textContent = branch; tree.title = branch && t('look.thread.branch', { name: branch }); });
+  }
   const wrap = head.querySelector('.th-row-main'), menu = own(add(make('div', 'look-menu', { id: 'threadMenu', role: 'menu', 'data-i18n-attr': 'aria-label:' + 'look.thread.menu' }), wrap)); menu.hidden = true;
   let row = null, known = null;
   const session = () => acts?.state.currentSession || null, id = () => String(session()?.id || '');
@@ -195,11 +225,11 @@ export function furnishTalk(moves) {
     name.disabled = !talk; full.textContent = words; full.hidden = title.scrollWidth <= title.clientWidth && words.length <= 14;
     const says = t(talk?.pinned ? 'look.thread.unpin' : 'look.thread.pin'); if (pin.firstChild.textContent !== says) { pin.firstChild.dataset.i18n = talk?.pinned ? 'look.thread.unpin' : 'look.thread.pin'; pin.firstChild.textContent = says; }
     another.hidden = !row?.missionId; where.textContent = $('workspacePicker').querySelector('.wp-name').textContent; folder.title = $('workspacePicker').title;
-    if (known !== id()) { known = id(); if (!menu.hidden) closePopover(); }
-    paintSides();
+    if (known !== id()) { known = id(); tree.hidden = true; if (!menu.hidden) closePopover(); }
+    facts(); paintSides();
   }
   const box = furnishBox(moves, own);
-  live = { paint: now => { paint(now); box.paint(session()); }, run: (on, stop) => { side.running(on); return box.run(on, stop); } };
+  live = { paint: (now, state, room) => { if (state !== undefined) phase = state; box.knows(room); paint(now); box.paint(session()); }, run: (on, stop) => { side.running(on); return box.run(on, stop); } };
   later(() => { live = null; });
   for (const node of translated) if (node !== name) applyTranslations(node);
   if (acts) paint();

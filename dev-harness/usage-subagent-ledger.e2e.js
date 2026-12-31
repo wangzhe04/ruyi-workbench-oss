@@ -3,26 +3,25 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // E2E (v1.4-OSS 用量看板「补」): Agent 工作流子代理(sub-agent)消耗入月度用量账本 usage/YYYY-MM.jsonl。
 // Before this fix only top-level CHAT turns were metered; a DAG workflow / spawn_agent sub-agent's tokens
 // were silently dropped ("漏算"). This drives a real dual-engine 2-node workflow (one openai-provider node +
-// one engine:'claude' node) and asserts BOTH sub-agents append a kind:'subagent' ledger row, honoring the
-// existing 诚实计费 rules (Claude-direct → notional USD, costTrusted:true; provider → tokens×pricing).
+// one engine:'claude' node) and asserts BOTH sub-agents append a kind:'subagent' ledger row with
+// their tokens, and no row says anything about money (the CLI reports total_cost_usd: it is not kept).
 // Offline, zero-dep. Spawns fake-openai (9099) + the workbench (9100, with WCW_FAKE_CLAUDE → fake-claude).
 //
 // Asserts:
 //  ① the 2-node workflow launches async and reaches a terminal state with BOTH nodes succeeded.
 //  ② the ledger gains exactly 2 kind:'subagent' rows:
-//     - openai row: provider 'fake', model 'fake-model', 42/15 tokens, cost = tokens×pricing (CNY), estimated:false,
+//     - openai row: provider 'fake', model 'fake-model', 42/15 tokens, estimated:false,
 //       agentKey 'oa', subagentId present.
-//     - claude row: engine 'claude', provider 'claude-cli', 812/214 tokens, cost = 0.0123, currency 'USD',
-//       costTrusted:true, agentKey 'cl'.
+//     - claude row: engine 'claude', provider 'claude-cli', 812/214 tokens, agentKey 'cl'.
 //  ③ GET /api/usage/summary?range=today → totals.subagentTurns === 2 (exact, 密闭 HOME); byProvider carries
 //     BOTH sources' subagent tokens by exact equality (the漏算 is fixed — sub-agent spend now flows into the
 //     same buckets as chat turns).
-//  ④ (regression) a plain CHAT turn still appends a kind:'turn', costTrusted row (main-turn accounting unchanged),
+//  ④ (regression) a plain CHAT turn still appends a kind:'turn' row (main-turn accounting unchanged),
 //     and bySession attributes all 3 of the parent session's rows (2 subagent + 1 turn) to it.
 //  ⑤ (mixed-read) a LEGACY ledger row with NO kind field aggregates as a plain turn — counted in totals.turns
 //     but NOT in subagentTurns/auxCalls (向后兼容).
 //  ⑥ (B1 aux) POST /api/provider/compact issues a summary call → exactly one kind:'aux'/note:'compact' row,
-//     priced from the provider pricing (11/7 tokens), and totals.auxCalls === 1.
+//     with the tokens of that call (11/7), and totals.auxCalls === 1.
 // Judgement line (exact): USAGE-SUBAGENT-LEDGER E2E: ALL PASS
 'use strict';
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
@@ -43,12 +42,9 @@ const USAGE_DIR = path.join(HOME, 'usage');
 const MONTH = new Date().toISOString().slice(0, 7); // current UTC month = ledger file name
 const LEDGER = path.join(USAGE_DIR, MONTH + '.jsonl');
 
-// Provider pricing (per MILLION tokens, CNY) and the derived cost for the fake's 42/15 usage frame.
-const IN_PER_M = 1, OUT_PER_M = 2, CUR = 'CNY';
-const OA_COST = (42 * IN_PER_M + 15 * OUT_PER_M) / 1e6; // 0.000072
 // fake-claude's canned result frame (see ruyi-workbench/tools/fake-claude.js resultEvt).
-const CL_IN = 812, CL_OUT = 214, CL_COST = 0.0123;
-const round6 = n => Math.round((Number(n) || 0) * 1e6) / 1e6;
+const CL_IN = 812, CL_OUT = 214;
+const noMoney = row => !['cost', 'currency', 'costTrusted'].some(key => key in row);
 
 function writeConfig() {
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
@@ -56,10 +52,9 @@ function writeConfig() {
     stewardThreadBriefV1: false,
     configSchema: 7, version: '1.4.0', permissionMode: 'bypass', defaultWorkspace: HOME,
     subagentMaxConcurrent: 2,
-    // NOTE: no modelsApiBase (Anthropic-direct → claudeLedgerSource costTrusted:true) and NO claudePricing,
-    // so the Claude sub-agent records the CLI's notional total_cost_usd (0.0123 USD, trusted), not a priced value.
+    // NOTE: no modelsApiBase, so the Claude sub-agent is booked under 'claude-cli'.
     providers: [
-      { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], reasoning: false, pricing: { inputPerM: IN_PER_M, outputPerM: OUT_PER_M, currency: CUR } },
+      { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], reasoning: false, pricing: { inputPerM: 1, outputPerM: 2, currency: 'CNY' } },
     ],
     activeProvider: 'fake',
   }, null, 2));
@@ -100,7 +95,6 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
 (async () => {
   let fail = 0;
   const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
-  const near = (a, b) => Math.abs(Number(a) - Number(b)) < 1e-6;
   async function waitFor(label, fn, tries = 160, gap = 150) { for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(gap); } ok(false, label + ' (timed out)'); return null; }
 
   fs.rmSync(HOME, { recursive: true, force: true });
@@ -110,8 +104,8 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
   const fake = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE) }, windowsHide: true });
   fake.stdout.on('data', d => String(d).trim() && console.log('[fake] ' + String(d).trim()));
   // Clear any Anthropic endpoint env the dev machine may carry: claudeLedgerSource now consults process.env
-  // ANTHROPIC_BASE_URL/ANTHROPIC_BASE (a nonempty one makes the Claude ledger cost UNtrusted), so a stray value
-  // would flip the claude sub-agent row's costTrusted/provider and flake this test. Empty string = 官方直连.
+  // ANTHROPIC_BASE_URL/ANTHROPIC_BASE (a nonempty one names another source in the Claude ledger), so a stray value
+  // would flip the claude sub-agent row's provider and flake this test. Empty string = 官方直连.
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, ANTHROPIC_BASE_URL: '', ANTHROPIC_BASE: '', ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_API_KEY: '', WIN_CLAUDE_WORKBENCH_HOME: HOME, RUYI_HOME: HOME, WCW_FAKE_CLAUDE: FAKE_CLAUDE }, windowsHide: true });
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
@@ -164,15 +158,13 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
     const oaRow = subs.find(r => r.engine === 'openai');
     const clRow = subs.find(r => r.engine === 'claude');
     ok(oaRow && oaRow.provider === 'fake' && oaRow.model === 'fake-model' && oaRow.inTok === 42 && oaRow.outTok === 15
-      && oaRow.currency === CUR && near(oaRow.cost, OA_COST) && oaRow.costTrusted === true && oaRow.estimated === false,
-      'openai subagent row: fake/fake-model, 42/15, CNY cost=' + round6(OA_COST) + ' (got ' + (oaRow && oaRow.cost) + ')');
+      && noMoney(oaRow) && oaRow.estimated === false, 'openai subagent row: fake/fake-model, 42/15, no amount');
     ok(oaRow && oaRow.agentKey === 'oa' && typeof oaRow.subagentId === 'string' && oaRow.subagentId.length > 0,
       'openai subagent row carries agentKey=oa + a subagentId');
     // C2: the claude sub-agent's usage came from a populated result frame → estimated MUST be false (the msg_usage
     // 保守兜底 only flags estimated:true when it actually falls back).
     ok(clRow && clRow.provider === 'claude-cli' && clRow.inTok === CL_IN && clRow.outTok === CL_OUT
-      && near(clRow.cost, CL_COST) && clRow.currency === 'USD' && clRow.costTrusted === true && clRow.estimated === false,
-      'claude subagent row: claude-cli, 812/214, cost=0.0123 USD costTrusted estimated:false (got ' + (clRow && clRow.cost) + '/' + (clRow && clRow.currency) + '/est=' + (clRow && clRow.estimated) + ')');
+      && noMoney(clRow) && clRow.estimated === false, 'claude subagent row: claude-cli, 812/214, no amount, estimated:false (est=' + (clRow && clRow.estimated) + ')');
     ok(clRow && clRow.agentKey === 'cl' && clRow.kind === 'subagent', 'claude subagent row carries agentKey=cl + kind=subagent');
 
     // ③ summary aggregation: subagentTurns counted; both sources' tokens present in byProvider. At this point the
@@ -182,10 +174,8 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
     ok(sum && Number(sum.totals.subagentTurns) === 2, 'totals.subagentTurns === 2 (got ' + (sum && sum.totals && sum.totals.subagentTurns) + ')');
     const pFake = sum && sum.byProvider.find(p => p.provider === 'fake');
     const pClaude = sum && sum.byProvider.find(p => p.provider === 'claude-cli');
-    ok(pFake && pFake.inTok === 42 && pFake.outTok === 15 && near(pFake.costsByCurrency[CUR], round6(OA_COST)),
-      'byProvider fake = the openai sub-agent tokens (42/15) + CNY cost');
-    ok(pClaude && pClaude.inTok === CL_IN && pClaude.outTok === CL_OUT && near((pClaude.costsByCurrency || {}).USD, round6(CL_COST)),
-      'byProvider claude-cli = the claude sub-agent tokens (812/214) + USD cost');
+    ok(pFake && pFake.inTok === 42 && pFake.outTok === 15, 'byProvider fake = the openai sub-agent tokens (42/15)');
+    ok(pClaude && pClaude.inTok === CL_IN && pClaude.outTok === CL_OUT, 'byProvider claude-cli = the claude sub-agent tokens (812/214)');
     const engClaude = sum && sum.byEngine.find(e => e.engine === 'claude');
     ok(engClaude && engClaude.inTok === CL_IN, 'byEngine claude reflects the claude sub-agent (was 漏算 before the fix)');
 
@@ -197,10 +187,9 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
     const turnRows = recs2.filter(r => r.kind === 'turn');
     ok(turnRows.length === 1, 'exactly 1 kind:turn row after a normal chat turn (got ' + turnRows.length + ')');
     const turnRow = turnRows[0];
-    // C2: the regression turn is a priced provider turn → its cost is trusted (costTrusted defaults true).
     ok(turnRow && turnRow.engine === 'openai' && turnRow.provider === 'fake' && turnRow.inTok === 42 && turnRow.outTok === 15
-      && near(turnRow.cost, OA_COST) && turnRow.costTrusted === true && !turnRow.agentKey && !turnRow.subagentId,
-      'the chat-turn row is a plain trusted openai turn (no agentKey/subagentId)');
+      && noMoney(turnRow) && !turnRow.agentKey && !turnRow.subagentId,
+      'the chat-turn row is a plain openai turn (no agentKey/subagentId)');
     ok(recs2.filter(r => r.kind === 'subagent').length === 2, 'the chat turn did NOT add or disturb the 2 subagent rows');
 
     // C2: bySession attributes ALL THREE of the parent session's rows (2 subagent + 1 turn) to it, and its
@@ -220,8 +209,7 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
     ok(afterMix.auxCalls === beforeMix.auxCalls, 'legacy row NOT counted as aux (stays ' + beforeMix.auxCalls + ')');
 
     // C4 (B1 coverage): a manual context compaction issues a non-stream summary call the fake serves with usage
-    //     11/7. It must append EXACTLY one kind:'aux'/note:'compact' row, priced by the provider pricing.
-    const AUX_COST = (11 * IN_PER_M + 7 * OUT_PER_M) / 1e6;
+    //     11/7. It must append EXACTLY one kind:'aux'/note:'compact' row.
     const compact = await reqJson(WB_PORT, 'POST', '/api/provider/compact', { sessionId: sid }, hdr);
     ok(compact.json && compact.json.ok === true, 'provider/compact ok:true (' + ((compact.json && compact.json.error) || '') + ')');
     await waitFor('aux/compact ledger row flushed', () => readRecs().some(r => r.kind === 'aux' && r.note === 'compact'));
@@ -230,14 +218,12 @@ const isTerminal = s => s === 'succeeded' || s === 'failed' || s === 'partial' |
     const auxRow = auxRows[0];
     // 代理模式 v2:上面那个 DAG 是无活回合的 launch → 完成信封进后台任务账本 → 下一回合注入 providerHistory 一条
     // 「[代理完成通知」(含 runId/节点 id 等实体)。fake 的摘要稿是固定文本,实体核对(applySummaryEntityCheck)会发一次
-    // 修补稿并把 usage 聚合进同一条 aux 行(修补成本计入本次压缩台账,见 10 的注释)。所以这里按【行自己的 token】算价,
-    // 且要求 token 是 11/7 的整数倍(1 次或 1+1 次调用),而不是钉死 11/7。归属字段仍然为空(这是主线压缩,不是子代理的)。
+    // 修补稿并把 usage 聚合进同一条 aux 行(修补的用量计入本次压缩台账,见 10 的注释)。所以这里要求 token 是 11/7 的整数倍(1 次或 1+1 次调用),而不是钉死 11/7。归属字段仍然为空(这是主线压缩,不是子代理的)。
     const auxCalls = auxRow ? auxRow.inTok / 11 : 0;
-    const auxExpected = auxRow ? (auxRow.inTok * IN_PER_M + auxRow.outTok * OUT_PER_M) / 1e6 : 0;
     ok(auxRow && auxRow.engine === 'openai' && auxRow.provider === 'fake' && auxRow.model === 'fake-model'
-      && Number.isInteger(auxCalls) && auxCalls >= 1 && auxCalls <= 2 && auxRow.outTok === auxCalls * 7 && auxRow.currency === CUR && near(auxRow.cost, auxExpected)
+      && Number.isInteger(auxCalls) && auxCalls >= 1 && auxCalls <= 2 && auxRow.outTok === auxCalls * 7 && noMoney(auxRow)
       && auxRow.estimated === false && !auxRow.agentKey && !auxRow.subagentId && !auxRow.runId,
-      'aux/compact row: fake/fake-model, k×11/k×7 (k=' + auxCalls + '), CNY cost=tokens×pricing=' + round6(auxExpected) + ' (got ' + (auxRow && auxRow.cost) + '), no agent attribution');
+      'aux/compact row: fake/fake-model, k×11/k×7 (k=' + auxCalls + '), no agent attribution');
     const sumC = (await getJson(WB_PORT, '/api/usage/summary?range=today', hdr)).json;
     ok(sumC && Number(sumC.totals.auxCalls) === 1, 'totals.auxCalls === 1 after one compaction (got ' + (sumC && sumC.totals && sumC.totals.auxCalls) + ')');
   } catch (e) { console.log('ERROR ' + (e && e.stack || e.message || e)); fail++; }

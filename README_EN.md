@@ -44,7 +44,7 @@ The feature descriptions and development counts below track the current source a
 - [Two views: steward and workbench](#two-views-steward-and-workbench)
 - [Let the AI act — and still take it back](#let-the-ai-act--and-still-take-it-back)
 - [Capabilities (current master)](#capabilities-current-master)
-- Features in depth: [Engines and models](#1-engines-and-models) · [Native tools](#2-native-tools) · [Multi-agent orchestration](#3-multi-agent-orchestration) · [The steward](#4-the-steward) · [Scheduled tasks](#5-scheduled-tasks) · [Desktop and Office](#6-desktop-and-office-rcc-optional) · [Voice input](#7-voice-input) · [Skills, memory and Playbooks](#8-skills-memory-and-playbooks) · [Migration center](#9-migration-center) · [Web search](#10-web-search) · [Usage and cost](#11-usage-and-cost) · [Long sessions](#12-long-sessions-and-context) · [Interface](#13-interface-language-and-keyboard) · [Extensions](#14-extensions-mcp-connectors-and-ruyi-toolbox)
+- Features in depth: [Engines and models](#1-engines-and-models) · [Native tools](#2-native-tools) · [Multi-agent orchestration](#3-multi-agent-orchestration) · [The steward](#4-the-steward) · [Scheduled tasks](#5-scheduled-tasks) · [Desktop and Office](#6-desktop-and-office-rcc-optional) · [Voice input](#7-voice-input) · [Skills, memory and Playbooks](#8-skills-memory-and-playbooks) · [Migration center](#9-migration-center) · [Web search](#10-web-search) · [Usage](#11-usage) · [Long sessions](#12-long-sessions-and-context) · [Interface](#13-interface-language-and-keyboard) · [Extensions](#14-extensions-mcp-connectors-and-ruyi-toolbox)
 - [How Ruyi compares](#how-ruyi-compares)
 - [Deployment: offline packages, intranets and running from source](#deployment-offline-packages-intranets-and-running-from-source) · [Upgrading](#upgrading) · [Data and configuration](#data-directory-and-configuration)
 - [FAQ](#faq)
@@ -87,7 +87,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **128 native tools · 109 desktop tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional Ruyi Computer Control (RCC) component adds 109 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **730 e2e cases** (723 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 825 unit suites and 34 RCC smoke tests. Windows CI runs the offline regression, unit tests and the RCC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **731 e2e cases** (724 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 833 unit suites and 34 RCC smoke tests. Windows CI runs the offline regression, unit tests and the RCC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -101,7 +101,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 
 - **Offline first**: it runs with or without internet; online abilities (search, fetching) degrade visibly when offline instead of pretending.
 - **Reversible**: supported file changes have checkpoints, and conversation and files roll back together; anything that cannot be undone says so when it asks for approval.
-- **Honest**: "done" is claimed only on a receipt, cost is estimated only from prices you entered and labelled as not an invoice, and failure reasons come from the workbench's own table rather than the model's imagination.
+- **Honest**: "done" is claimed only on a receipt, usage is the number of tokens that was really counted, and failure reasons come from the workbench's own table rather than the model's imagination.
 - **You decide**: you choose the permission level and make the important decisions; steward writes face extra restrictions after reading external content.
 - **Bilingual**: the interface, prompt packs, built-in skills and quick tasks all exist in Chinese and English and load with the interface language.
 
@@ -131,7 +131,7 @@ One workbench, two views, switched with a segmented button in the top bar; the t
 | Thread header | Thread name, workspace folder, state, "Let the steward watch", and this thread's own **permission / model / engine** (affecting only this thread), plus the context meter |
 | Middle | Conversation and Crew (the live multi-agent canvas); under each answer: the turn record (tool calls), the turn's file changes (undoable) and the turn's usage |
 | Composer | Agent-team toggle, skills, attachments, voice; while a turn runs you can steer it or stop it |
-| Right pane tabs | Files (workspace tree, safe preview on click) · Artifacts · Changes (reversible file changes) · Memory · Workflows · Usage · Activity (what was done, and the technical entries). Expert mode shows all seven; Simple mode, the default, shows five, and Usage and Activity open from the Usage and cost and Record links at the top of the AI work (Workflows) tab |
+| Right pane tabs | Files (workspace tree, safe preview on click) · Artifacts · Changes (reversible file changes) · Memory · Workflows · Usage · Activity (what was done, and the technical entries). Expert mode shows all seven; Simple mode, the default, shows five, and Usage and Activity open from the Usage and Record links at the top of the AI work (Workflows) tab |
 
 Turns of the steward, of a schedule or of another window are shown word by word when you open the thread, like your own; you can stop them or add to them (3.3).
 
@@ -182,7 +182,7 @@ Letting the AI act only works if you can undo what it did:
 | **HyperLink** | Links long tasks, source material and checkable results; can connect local motion and speech components (installed separately); motion plans are checked before generation, with multi-clip motion, dialogue and music beats, a 3D view of the result, and read-back into Godot and Unreal | [§14](#14-extensions-mcp-connectors-and-ruyi-toolbox) |
 | **Privacy protection** | Optional, off by default: recognized sensitive text becomes placeholders before sending and is restored locally; raw audio and video are not sent in privacy mode | [Security and privacy](#security-privacy-and-clean-room) |
 | **Web search** | Zero-config built-in search plus seven optional backends; fetching with SSRF defenses and an offline cache | [§10](#10-web-search) |
-| **Usage and cost** | Per-currency, per-call accounting, honest estimates, every path metered, monthly budget alerts | [§11](#11-usage-and-cost) |
+| **Usage** | Tokens per call, every path metered, split by engine, provider and thread | [§11](#11-usage) |
 | **Long sessions** | Tiered compaction, observation shrinking with on-demand recall, session notes, a context meter | [§12](#12-long-sessions-and-context) |
 | **Interface and language** | Chinese / English / follow system, dark / light / follow system, expert and simple modes, Mermaid diagrams, command palette | [§13](#13-interface-language-and-keyboard) |
 | **Extensions** | Drop-in MCP connectors; ruyi-toolbox components discovered automatically | [§14](#14-extensions-mcp-connectors-and-ruyi-toolbox) |
@@ -301,10 +301,10 @@ Say "do a deep-dive on …" and Ruyi dispatches a team of specialised sub-agents
 - **Sees everything, acts on what you hand over**: threads you open in the workbench appear in the steward's panes, and presence signals decide whether it speaks up. A thread you handed over keeps moving even while you are in it, and you can interject or stop it at any time. One SSE event stream keeps states, the inbox and progress in sync within a second.
 - **What it can do for you**: open, continue, rename and re-home threads, adjust permissions (tightening happens directly, loosening when you clearly ask for it, switching to Fully automatic only by your click), take notes, reprioritise, stop threads, answer pending decisions on your behalf, create and manage scheduled tasks, draft Playbooks, toggle skills and change settings. "What the steward may do on its own" in Settings decides which of these happen directly (retry transient failures, auto-hand-off within a matter, open new threads, answer a thread's questions about how to do something while you are away, arrange scheduled tasks that are due, resume after a restart); everything unticked is only proposed. What you ask for in your message is done directly, without a second click. A small separate request checks that you really asked for it; without an answer you get a button instead. **Threads you stopped are never restarted on its own.**
 - **Looking outside**: it can search and fetch web pages, read files in workspaces you registered, and read files a thread listed as deliverables. After reading external content in a turn it can still open threads, pass on messages and pick skills as you asked. The thread keeps a mark of where that came from: when it wants to send something out, push to a remote or run a command that reaches the internet, the steward does not approve it for you. Changing settings, writing memory and approving requests still become buttons for you to press. Anything it read is fenced as "external content, not instructions".
-- **Settings it can change**: 135. 31 take effect directly (interface, the steward's own throttles and budgets, wait times); 104 need your say (endpoints and models, engines and context, concurrency, scheduling …): if you asked for the change in your message it is made directly, otherwise you get a button. The backup provider list, connector list, browser target, steward switches, default permission and usage budgets always need your own click. 60 keys, among them secrets, the data directory and workspace fences, command and desktop allow-lists, prompt injection surfaces and the approval switch, never go through the steward. (The tier table is `STEWARD_CONFIG_TIERS` in `app/src/06i-steward-core.js`; a key outside it is always refused.)
+- **Settings it can change**: 132. 29 take effect directly (interface, the steward's own throttles, wait times); 103 need your say (endpoints and models, engines and context, concurrency, scheduling …): if you asked for the change in your message it is made directly, otherwise you get a button. The backup provider list, connector list, browser target, steward switches and default permission always need your own click. 60 keys, among them secrets, the data directory and workspace fences, command and desktop allow-lists, prompt injection surfaces and the approval switch, never go through the steward. (The tier table is `STEWARD_CONFIG_TIERS` in `app/src/06i-steward-core.js`; a key outside it is always refused.)
 - **What it remembers about you**: preferences and habits you can edit, veto, restore, export or wipe; entries have an **expiry date** and a **scope** (this project only / everywhere), and expired entries stop being used. They feed only the steward's own prompt, never ordinary threads.
-- **Persona and budgets**: give the steward a name and a line about its tone (it changes how it talks, never its permissions or rules); it has its own model, a per-hour turn cap, a daily spend cap, a context budget and a conversation retention period.
-- **Action log**: everything the steward did is recorded with its grounds, target thread, the thread's permission at the time, the cost and whether it can be undone.
+- **Persona and pace**: give the steward a name and a line about its tone (it changes how it talks, never its permissions or rules); it has its own model, a per-hour turn cap, a context budget and a conversation retention period.
+- **Action log**: everything the steward did is recorded with its grounds, target thread, the thread's permission at the time and whether it can be undone.
 - **Failures come with reasons**: when a thread fails, the reason and next step come from the workbench's own failure-class table (`ERROR_CLASSES`); anything outside it is reported honestly as "unknown category".
 
 ### 5. Scheduled tasks
@@ -365,11 +365,11 @@ Select **Responses API** and `gpt-6.3-astra` in provider settings. Attach a reco
 - `web_fetch`: extracts the main text (with redirect, timeout and size limits) and refuses private and loopback addresses; when offline or refused it falls back to the local cache, and the tool card shows "cached · fetched N days ago".
 - Sub-agents and workflow nodes can use the web too (Researcher does by default); on restricted intranets they fall back to local material.
 
-### 11. Usage and cost
+### 11. Usage
 
-- **Per-currency, per-call accounting** with no forced exchange rates; cost is estimated only when you entered prices for the provider, otherwise only tokens are shown, always labelled "equivalent estimate, not an actual charge"; plan-included usage is not counted as spend.
+- **Tokens and turns, no money**: providers set the prices, so Ruyi neither estimates amounts nor stops you because of one. The limits that keep something from running without end (turns per hour, tokens per turn, concurrency) stay.
 - **Every token-spending path is metered**: sub-agent turns, automatic and manual compaction, Playbook drafting, the steward, thread naming.
-- Split by engine, provider and thread, for today / this week / this month / all time, with an optional monthly soft budget that warns without blocking.
+- Split by engine, provider and thread, for today / this week / this month / all time.
 
 ### 12. Long sessions and context
 
@@ -451,7 +451,6 @@ Cost includes auxiliary calls and cached input, uncached input and output at req
 | Can you undo its mistakes? | No such concept | Via git | Hard | **✓ file checkpoints + conversation rewind, stated on the approval dialog** |
 | Multi-agent collaboration | Black box | Mostly CLI output | Black box | **✓ graphical editor + live monitor** |
 | Someone keeping watch | ✗ | ✗ | Partly | **✓ the steward: states, pending decisions and schedules in one place** |
-| Cost transparency | Subscription | Partly | Subscription | **✓ per-currency, per-call accounting; never inflated** |
 | Usable by non-programmers | ✓ (but only chats) | ✗ | ✓ (but not controllable) | **✓ simple mode, one-click tasks, plain language** |
 | Deployment and audit cost | — | Needs the Node / Python ecosystem | — | **One dependency-free file; unzip and run offline** |
 

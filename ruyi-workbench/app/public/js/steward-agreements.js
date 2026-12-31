@@ -11,13 +11,21 @@ import { fmtTime, fmtWallDay } from './util.js';
 
 const KINDS = ['wish', 'hold', 'promise', 'open', 'handover'];
 
-export function openAgreements({ api, t }) {
+export function openAgreements(own) {
+  const { body, load } = agreementsPage(own), modal = buildModal({ title: own.t('stewardShell.agreed.title'), body, size: '' });
+  void load();
+  return modal;
+}
+
+// The list by itself: the new look has it in the column beside his talk (js/look-steward.js). load(said, quiet) reads it again; quiet: it does not say so.
+export function agreementsPage({ api, t }) {
   const note = el('p', 'muted'), about = el('p', 'muted'), groups = el('div', ''), body = el('div', 'steward-agreed');
   note.setAttribute('role', 'status');
   const says = key => t('stewardShell.agreed.' + key);
   function draw(entries) {
     groups.replaceChildren();
     about.textContent = says(entries.length ? 'about' : 'none');
+    body.classList.toggle('is-empty', !entries.length);
     const add = (title, rows) => {
       if (!rows.length) return;
       const list = el('ul', 'steward-agreed-list');
@@ -42,6 +50,7 @@ export function openAgreements({ api, t }) {
       const yes = button('btn btn-sm', says('yes'), () => { yes.disabled = true; void takeOff(entry); });
       const no = button('btn btn-sm', says('keep'), () => { actions.replaceChildren(ask); ask.focus(); });
       actions.replaceChildren(el('small', 'muted', says(entry.kind === 'hold' && !entry.over ? 'sureHold' : 'sure')), yes, no);
+      no.dataset.confirm = 'cancel';
       yes.focus();
     });
     ask.setAttribute('aria-label', says('takeOff') + ': ' + entry.text);
@@ -56,14 +65,12 @@ export function openAgreements({ api, t }) {
     await load(said);                                     // also when it did not work: the list shows what is really there
     body.focus();
   }
-  async function load(said = '') {
-    note.textContent = said || says('loading');
+  async function load(said = '', quiet = false) {
+    if (!quiet) note.textContent = said || says('loading');
     try { draw((await api('/api/steward/agreements')).entries); note.textContent = said; }
     catch (error) { note.textContent = stewardReason(error, t); }
   }
   body.tabIndex = -1;
   body.append(note, about, groups);
-  const modal = buildModal({ title: says('title'), body, size: '' });
-  void load();
-  return modal;
+  return { body, load };
 }

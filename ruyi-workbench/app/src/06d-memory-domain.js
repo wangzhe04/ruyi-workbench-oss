@@ -2808,8 +2808,8 @@ async function addMemoryRelation(all, r, cwd, opts) {
   };
   all.push(entry);
   await writeMemoryRelations(scope, cwd, all);
-  // 审计去向:logEvent(日志 NDJSON),【不是】 appendUsageLedger。用量台账是【费用】账本,它第一件事就是
-  // 丢掉「零 token 且零费用」的行(00-boot 的空行守卫)—— 建边/确认/删边根本不调模型,写进去必被丢掉,
+  // 审计去向:logEvent(日志 NDJSON),【不是】 appendUsageLedger。用量台账是【token】账本,它第一件事就是
+  // 丢掉零 token 的行(00-boot 的空行守卫)—— 建边/确认/删边根本不调模型,写进去必被丢掉,
   // 从来没留下过任何一条(本刀修的就是这个:以为记了,其实一条没记)。logEvent 落 logs/workbench-<日>.ndjson,
   // 且 {ts, ...record} 整份摊开,所以这些字段原样保留。字段全是 id/枚举/计数 —— from/to 经 SKILL_ID_RE
   // 校验过是记忆 id 不是正文,合乎 logEvent「只记元数据,不记原文」的纪律。

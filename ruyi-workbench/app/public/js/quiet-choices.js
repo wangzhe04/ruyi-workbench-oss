@@ -5,8 +5,7 @@ import { getLocale } from './i18n.js';
 import { activeCliRoute, answers, button, clear, el, followAsks, looksNonTextModel, newTasksSay, otherKindSays, resolveEngineRoute, saidForGood, stewardModelMenuView, together } from './steward-chips.js';
 import { icon } from './icons.js';
 import { modelStateOf } from './model-choice.js';
-import { effortForThread, THINK, thinkOf } from './thread-effort.js';
-export { THINK, thinkOf };
+import { effortForThread, effortName } from './thread-effort.js';
 
 // The two sentences under the box of the new look (3.5 面6), and the menu behind each: which model and how long it thinks; what it asks about.
 // They are the choices of js/steward-chips.js in other words: the same buttons, the same way to save. What is written here is only what they say and what the menus hold.
@@ -43,11 +42,10 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     const choice = effortForThread(session, route, config());
     if (choice.off) return choice;
     const save = value => {
-      const key = choice.providerMode ? 'provider.reasoningEffort' : 'thinkingEffort';
-      const receipt = t(runs() ? 'modelMenu.effortChangedNextTurn' : 'modelMenu.effortChanged', { effort: t(`${key}.${value || 'default'}`) });
+      const receipt = t(runs() ? 'modelMenu.effortChangedNextTurn' : 'modelMenu.effortChanged', { effort: value ? effortName(choice.row, value) : t(choice.providerMode ? 'provider.reasoningEffort.default' : 'thinkingEffort.default') });
       return own.patch({ threadEffort: value }, receipt);
     };
-    return { ...choice, save, scope: t(runs() ? 'look.think.scopeNext' : 'look.think.scope') };
+    return { ...choice, save };
   }
   const engineName = route => (route.engine === 'openai' ? String(providerOf(route.providerId)?.label || route.providerId) : agentCliMeta(route.agentCliType).label);
   const line = (...children) => { const node = el('div', 'look-line'); node.append(...children); return node; };
@@ -74,38 +72,38 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     if (kind !== 'model' || modelStateOf(session, config()) !== 'ready') return null;
     const route = answering(session), name = own.options(route).find(is(route))?.label || route.model || engineName(route);
     const choice = effortForThread(session, route, config());
-    const think = t(`look.think.${choice.off ? 'off' : thinkOf(choice.current)}`).toLowerCase();
-    const full = t('look.model.sentence', { model: name, think }), model = shortName(name);
+    const think = choice.off ? t('look.think.off') : choice.shown && effortName(choice.row, choice.shown), says = model => (think ? t('look.model.sentence', { model, think }) : model);
+    const full = says(name), model = shortName(name);
     if (chip.dataset.modelTitle !== full) chip.dataset.modelTitle = full;
     if (chip.dataset.modelName !== model) chip.dataset.modelName = model;
-    return t('look.model.sentence', { model, think });
+    return says(model);
   }
 
-  /* how long it thinks, which model, how much room is left */
-  function appendThinking(menu, own, route) {
-    const { off, current: now, save } = effort(own), chosen = thinkOf(now);
+  /* which model, how long it thinks, how much room is left */
+  // One row with the levels this model has, in the words of its service, nothing else. The one that works is filled in, also when it is only the default of the
+  // model; pressing the one that was chosen goes back to that default.
+  function appendLevels(menu, own) {
+    const { off, row, levels, current, shown, refused, save } = effort(own);
     if (off) return menu.append(el('p', 'look-note', t('look.think.off.hint')));
-    const title = heading('think'), three = el('div', 'look-seg'); title.id = 'lookThinkTitle';
-    three.setAttribute('role', 'group'); three.setAttribute('aria-labelledby', title.id); three.title = t('modelMenu.effortRebillHint');
-    for (const [name, effort] of Object.entries(THINK)) {
-      const one = button('', t(`look.think.${name}`), async () => {
-        if (three.hasAttribute('aria-busy')) return;
-        three.dataset.effort = effort;
-        three.setAttribute('aria-busy', 'true');
-        const saved = await save(effort);
-        three.removeAttribute('aria-busy');
-        if (three.parentNode === menu && (saved || own.session()?.threadEffort === effort)) own.again();
+    if (!levels.length) return;
+    const all = el('div', 'look-seg look-levels');
+    all.setAttribute('role', 'group'); all.setAttribute('aria-label', t('modelMenu.thinkingEffort')); all.title = t('modelMenu.effortRebillHint');
+    for (const level of levels) {
+      const next = level === current ? '' : level, one = button('', effortName(row, level), async () => {
+        if (all.hasAttribute('aria-busy')) return;
+        all.dataset.effort = next;   // thread-head.js: the news of this very change does not shut the menu
+        all.setAttribute('aria-busy', 'true');
+        const saved = await save(next);
+        all.removeAttribute('aria-busy');
+        if (all.parentNode === menu && (saved || own.session()?.threadEffort === next)) own.again();
       });
-      one.setAttribute('aria-pressed', String(name === chosen)); one.dataset.think = name; three.append(one);
+      one.setAttribute('aria-pressed', String(level === shown)); one.dataset.level = level; if (level === current) one.title = t('look.think.again'); all.append(one);
     }
-    const exact = now !== THINK[chosen] ? ' ' + t('look.think.exact', { value: t(route.engine === 'openai' ? `provider.reasoningEffort.${now}` : `thinkingEffort.${now}`) }) : '';
-    const note = el('p', 'look-note', t(`look.think.${chosen}.hint`) + exact); note.id = 'lookThinkNote';
-    three.setAttribute('aria-describedby', note.id);
-    menu.append(title, three, note);
+    menu.append(all);
+    if (refused) menu.append(el('p', 'look-note', t('look.think.refused', { level: effortName(row, refused) })));
   }
   function modelMenu(menu, own) {
     const session = own.session(), route = answering(session);
-    appendThinking(menu, own, route);
     menu.append(heading('model'));
     // In sight: the one in use, the usual one, what was used last, then the first of the list, in the order of the list.
     const current = is(route), usual = is(answering(null)), candidates = own.options(route);
@@ -143,7 +141,8 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     // Nobody knows it before the first answer, and again after the model was changed; only then, with nothing said yet, it is roomy for sure.
     const used = room(), begun = (state?.currentSession?.messages || []).some(one => one?.role === 'assistant');
     const left = button('look-quiet', used === null && begun ? t('look.room.unknown') : used === null || used < 50 ? t('look.room.wide') : t('ctx.plain.used', { pct: used }), () => { own.close(); showRoom(); }); left.title = t('ctx.plain.hint');
-    menu.append(more, el('hr'), line(left, button('look-act', t('look.room.tidy'), () => { own.close(); tidy(); })));
+    menu.append(more); appendLevels(menu, own);
+    menu.append(el('hr'), line(left, button('look-act', t('look.room.tidy'), () => { own.close(); tidy(); })));
     own.focus(menu.querySelector('[aria-checked="true"]') || more);
   }
 

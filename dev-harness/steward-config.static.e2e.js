@@ -50,14 +50,13 @@ ok(/stewardMaxTurnsPerHour:\s*30,/.test(configSrc), '默认值: stewardMaxTurnsP
 // 静默抬高别人的花钱上限不合适。下面 c1 那一段的 clamp 断言就是这条纪律的机器证据。
 ok(/if \(clamped !== config\.stewardMaxTurnsPerHour\) \{ config\.stewardMaxTurnsPerHour = clamped; changed = true; \}/.test(configSrc),
   'sanitize: 合法的存量值原样保留(只有 clamp 后不同才回写 —— 抬高默认值不会动老用户已有的上限)');
-ok(/stewardMaxCostPerDay:\s*0,/.test(configSrc), '默认值: stewardMaxCostPerDay=0(170-5:出厂不设上限)');
 // 129g 加了第五格 answer(代答),**默认关** —— 它独立于 relay:勾「事项内自动交接」不该顺带
 // 把「替我回答线程的提问」也给出去(一格两权,用户按的时候看不见第二个)。
 // 136(用户 2026-09-23「管家不够省心」):relay 默认 false → true —— 递话是管家本职,默认只提议
 // 等于每句话都多问一遍。answer 仍默认关。不迁移存量(117m-A1 同一条纪律:显式落过 false 的原样保留)。
 // 2026-12-22(用户拍板「全面的,扩充管家的权限」):answer 默认开;第七格 schedule = 到点的定时任务先由管家安排,默认开。
 // 第六格 continueUnfinished(2026-10「像这种情况,管家要能自主让线程恢复啊」):回合收了但任务没做完就自己续一轮,**默认开**
-// (有上限、记流水、受每小时回合数与日费用约束,见 13m 的 STEWARD_CONTINUE_*);关掉就退回只提议。
+// (有上限、记流水、受每小时回合数约束,见 13m 的 STEWARD_CONTINUE_*);关掉就退回只提议。
 ok(/stewardAutoActions:\s*\{\s*retry:\s*true,\s*resume:\s*null,\s*relay:\s*true,\s*newThread:\s*true,\s*answer:\s*true,\s*continueUnfinished:\s*true,\s*schedule:\s*true\s*\},/.test(configSrc),
   "默认值: stewardAutoActions={retry:true,resume:null,relay:true,newThread:true,answer:true,continueUnfinished:true,schedule:true}(2026-12-22:answer 翻默认、加第七格 schedule)");
 ok(/stewardContextBudgetTokens:\s*1000000,/.test(configSrc), '默认值: stewardContextBudgetTokens=1000000');
@@ -76,10 +75,9 @@ ok(/stewardConversationRetention:\s*'forever',/.test(configSrc), "默认值: ste
   ok(declared === 'forever' && fallback === 'forever',
     `默认值: retention 默认表与 sanitize 兜底是同一个值(默认表 ${declared} / 兜底 ${fallback})`);
 }
-// 116h(27 号文 §3.1 116h 行;用户 2026-09-03 拍板「默认 5、设置可调」):线程间仲裁三个全局闸。
+// 116h(27 号文 §3.1 116h 行;用户 2026-09-03 拍板「默认 5、设置可调」):线程间仲裁两个全局闸(4.0 去掉了按金额的那一个)。
 ok(/stewardMaxParallelThreads:\s*5,/.test(configSrc), '默认值: stewardMaxParallelThreads=5(116h 用户拍板)');
 ok(/stewardGlobalMaxTurnsPerHour:\s*120,/.test(configSrc), '默认值: stewardGlobalMaxTurnsPerHour=120');
-ok(/stewardGlobalMaxCostPerDay:\s*0,/.test(configSrc), '默认值: stewardGlobalMaxCostPerDay=0(170-5:出厂不设上限)');
 
 // stewardEnabledV1 严格布尔归一(=== true),不是宽松真值判断。
 ok(/const b = config\.stewardEnabledV1 === true;/.test(configSrc),
@@ -93,14 +91,12 @@ ok(/\['visit', '24h', 'forever'\]\.includes\(config\.stewardConversationRetentio
 const clampChecks = [
   { label: 'stewardPollMs clamp [5000,120000]', re: /Math\.min\(120000, Math\.max\(5000, Math\.round\(n\)\)\) : 5000;/ },
   { label: 'stewardMaxTurnsPerHour clamp [1,120]', re: /Math\.min\(120, Math\.max\(1, Math\.round\(n\)\)\) : 30;/ }, // 117m-A1:区间 [1,120] 一字未动,只有兜底默认 12→30
-  { label: 'stewardMaxCostPerDay clamp [0,1000]', re: /Math\.min\(1000, Math\.max\(0, n\)\) : 0;/ },
   { label: 'stewardContextBudgetTokens clamp [16000,2000000]', re: /Math\.min\(2000000, Math\.max\(16000, Math\.round\(n\)\)\) : 1000000;/ },
   { label: 'stewardContextBudgetRatio clamp [0.3,0.95](136)', re: /Math\.min\(0\.95, Math\.max\(0\.3, n\)\) : 0\.6;/ },
   { label: 'stewardReadBudgetChars clamp [4000,400000]', re: /Math\.min\(400000, Math\.max\(4000, Math\.round\(n\)\)\) : 48000;/ },
   { label: 'stewardVisitIdleMinutes clamp [5,1440]', re: /Math\.min\(1440, Math\.max\(5, Math\.round\(n\)\)\) : 60;/ },
   { label: 'stewardMaxParallelThreads clamp [1,32]', re: /Math\.min\(32, Math\.max\(1, Math\.round\(n\)\)\) : 5;/ },
   { label: 'stewardGlobalMaxTurnsPerHour clamp [1,2000]', re: /Math\.min\(2000, Math\.max\(1, Math\.round\(n\)\)\) : 120;/ },
-  { label: 'stewardGlobalMaxCostPerDay clamp [0,10000]', re: /Math\.min\(10000, Math\.max\(0, n\)\) : 0;/ },
 ];
 for (const c of clampChecks) ok(c.re.test(configSrc), `sanitize: ${c.label}`);
 
@@ -197,21 +193,21 @@ const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-config-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = tmpHome;
 const srv = require(path.join(APP, 'server.js'));
 
-// 3.1 走测反馈：缺省与非法值采用新默认；用户已明确保存的旧预算和不限预算保持原样。
-const preferredDefaults = { stewardPollMs: 5000, stewardMaxCostPerDay: 0, stewardGlobalMaxCostPerDay: 0 };
+// 3.1 走测反馈：缺省与非法值采用新默认；用户已明确保存的值保持原样。
+const preferredDefaults = { stewardPollMs: 5000, stewardMaxTurnsPerHour: 30, stewardGlobalMaxTurnsPerHour: 120 };
 const freshConfig = srv.normalizeConfig(null).config;
-const invalidConfig = srv.normalizeConfig({ ...srv.defaultConfig(), stewardPollMs: 'bad', stewardMaxCostPerDay: 'bad', stewardGlobalMaxCostPerDay: 'bad' }).config;
+const invalidConfig = srv.normalizeConfig({ ...srv.defaultConfig(), stewardPollMs: 'bad', stewardMaxTurnsPerHour: 'bad', stewardGlobalMaxTurnsPerHour: 'bad' }).config;
 for (const [key, value] of Object.entries(preferredDefaults)) {
   ok(srv.defaultConfig()[key] === value && freshConfig[key] === value && invalidConfig[key] === value,
     `${key}: 新安装、缺省与非法值统一采用 ${value}`);
 }
 for (const explicit of [
-  { stewardPollMs: 15000, stewardMaxCostPerDay: 1, stewardGlobalMaxCostPerDay: 20 },
-  { stewardPollMs: 30000, stewardMaxCostPerDay: 0, stewardGlobalMaxCostPerDay: 0 },
+  { stewardPollMs: 15000, stewardMaxTurnsPerHour: 12, stewardGlobalMaxTurnsPerHour: 60 },
+  { stewardPollMs: 30000, stewardMaxTurnsPerHour: 1, stewardGlobalMaxTurnsPerHour: 1 },
 ]) {
   const normalized = srv.normalizeConfig({ configSchema: srv.CONFIG_SCHEMA, ...explicit, configExplicitKeysV1: Object.keys(explicit) });
   ok(Object.entries(explicit).every(([key, value]) => normalized.config[key] === value && normalized.persisted[key] === value),
-    `显式存量配置读后与落盘均保留（含 0 费用不限）: ${JSON.stringify(explicit)}`);
+    `显式存量配置读后与落盘均保留: ${JSON.stringify(explicit)}`);
 }
 
 const dirty = {
@@ -221,7 +217,7 @@ const dirty = {
   stewardModel: 'm'.repeat(300),      // 超长(无空白,避免 trim+slice 边界巧合截出尾随空格的伪失败) -> 截断到 160
   stewardPollMs: 1,                   // 越界低 -> clamp 到 5000(注:1 非法? 是有限数,故 clamp 而非回默认)
   stewardMaxTurnsPerHour: -5,         // 越界低 -> clamp 到 1
-  stewardMaxCostPerDay: 'free',       // 非数字 -> 回默认 0
+  stewardMaxCostPerDay: 5,            // 4.0 起没有按金额的上限 -> 整键丢弃,不读里面是什么
   stewardAutoActions: { retry: 'yes', resume: 'sometimes', relay: 1, newThread: false, continueUnfinished: 'maybe', extraJunkKey: 'drop-me' },
   stewardContextBudgetTokens: 999999999, // 越界高 -> clamp 到 2000000
   stewardContextBudgetRatio: 99,         // 越界高 -> clamp 到 0.95(136)
@@ -232,7 +228,7 @@ const dirty = {
   stewardConversationRetention: 'never', // 非法枚举 -> 回默认 '24h'(136 起)
   stewardMaxParallelThreads: 999,      // 越界高 -> clamp 到 32
   stewardGlobalMaxTurnsPerHour: 0,     // 越界低 -> clamp 到 1
-  stewardGlobalMaxCostPerDay: 'lots',  // 非数字 -> 回默认 0
+  stewardGlobalMaxCostPerDay: 'lots',  // 同上
 };
 
 const first = srv.normalizeConfig(dirty);
@@ -242,7 +238,6 @@ ok(c1.stewardProviderId === '42', 'stewardProviderId=42 经 String() 归一为�
 ok(c1.stewardModel.length === 160, 'stewardModel 超长截断到 160 字符');
 ok(c1.stewardPollMs === 5000, 'stewardPollMs=1 clamp 到下限 5000');
 ok(c1.stewardMaxTurnsPerHour === 1, 'stewardMaxTurnsPerHour=-5 clamp 到下限 1');
-ok(c1.stewardMaxCostPerDay === 0, "非法 stewardMaxCostPerDay='free' 回默认 0");
 ok(c1.stewardAutoActions.retry === true && c1.stewardAutoActions.resume === null && c1.stewardAutoActions.relay === true
   && c1.stewardAutoActions.newThread === false && !('extraJunkKey' in c1.stewardAutoActions)
   && c1.stewardAutoActions.continueUnfinished === true,   // 非布尔回默认(开)
@@ -256,7 +251,7 @@ ok(c1.stewardVisitIdleMinutes === 1440, 'stewardVisitIdleMinutes 越界高 clamp
 ok(c1.stewardConversationRetention === 'forever', "非法枚举 'never' 回默认 'forever'");
 ok(c1.stewardMaxParallelThreads === 32, 'stewardMaxParallelThreads 越界高 clamp 到 32');
 ok(c1.stewardGlobalMaxTurnsPerHour === 1, 'stewardGlobalMaxTurnsPerHour=0 clamp 到下限 1');
-ok(c1.stewardGlobalMaxCostPerDay === 0, "非法 stewardGlobalMaxCostPerDay='lots' 回默认 0");
+ok(['stewardMaxCostPerDay', 'stewardGlobalMaxCostPerDay'].every(key => !(key in c1) && !(key in first.persisted) && !(key in srv.defaultConfig())), '按金额的两个旧上限:内存与落盘里都没有,默认表里也没有');
 // 116h:仲裁只在开关开时生效。121 波 K0 把总开关默认翻成开 —— 于是【新装】默认就带仲裁,
 // 存量用户(config.json 里已显式落 false)不变。并发上限仍是 5,这一条没跟着动。
 ok(srv.defaultConfig().stewardEnabledV1 === true && srv.defaultConfig().stewardMaxParallelThreads === 5,
@@ -267,14 +262,14 @@ ok(srv.defaultConfig().stewardEnabledV1 === true && srv.defaultConfig().stewardM
 // 两次投影逐字相同,且内存视图里 14 个管家键的值不变。
 const second = srv.normalizeConfig(JSON.parse(JSON.stringify(first.persisted)));
 ok(second.changed === false && JSON.stringify(second.persisted) === JSON.stringify(first.persisted)
-  && ['stewardReadBudgetChars', 'stewardConversationRetention', 'stewardMaxParallelThreads', 'stewardGlobalMaxCostPerDay'].every(k => second.config[k] === c1[k]),
+  && ['stewardReadBudgetChars', 'stewardConversationRetention', 'stewardMaxParallelThreads', 'stewardGlobalMaxTurnsPerHour'].every(k => second.config[k] === c1[k]),
   '同一份落盘投影再跑一次 normalizeConfig -> changed===false、投影逐字不变(幂等)');
 const c2 = second.config;
 ok(JSON.stringify(c2.stewardAutoActions) === JSON.stringify(c1.stewardAutoActions), 'stewardAutoActions 二次归一内容不变');
 for (const key of ['stewardEnabledV1', 'stewardProviderId', 'stewardModel', 'stewardPollMs', 'stewardMaxTurnsPerHour',
-  'stewardMaxCostPerDay', 'stewardContextBudgetTokens', 'stewardContextBudgetRatio', 'stewardReadBudgetChars', 'stewardVisitIdleMinutes', 'stewardConversationRetention',
+  'stewardContextBudgetTokens', 'stewardContextBudgetRatio', 'stewardReadBudgetChars', 'stewardVisitIdleMinutes', 'stewardConversationRetention',
   'stewardPersonaName', 'stewardPersonaStyle',
-  'stewardMaxParallelThreads', 'stewardGlobalMaxTurnsPerHour', 'stewardGlobalMaxCostPerDay']) {
+  'stewardMaxParallelThreads', 'stewardGlobalMaxTurnsPerHour']) {
   ok(c2[key] === c1[key], `${key} 二次归一后值不变(幂等)`);
 }
 

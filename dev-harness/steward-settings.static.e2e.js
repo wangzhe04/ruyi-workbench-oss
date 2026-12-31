@@ -87,7 +87,7 @@ ok(panelStart > 0 && panel.length > 0 && securityPanel && limitsPanel && modelsP
 // 新契约是十组、顺序固定，不是放宽旧契约（A4c companion 单独钉它的插入位置）。
 // W6 翻面重钉：管家页只留管家自己的事，十组变八组 ——「新线程默认权限」整段（连 id）搬去「权限与安全」，
 // 「新开线程用什么模型」随「管家用的模型」一起搬去「模型分配」那张表；原「模型与预算」组（id 不变）只剩
-// 管家自己的节奏与上下文，花费／回合／并发三类上限去了「用量与限额」。新契约是八组、顺序固定，不是放宽旧契约：
+// 管家自己的节奏与上下文，回合／并发两类上限去了「用量与限额」。新契约是八组、顺序固定，不是放宽旧契约：
 // 搬走的两组由下面 A4d 在新页里逐个钉住（id、aria-labelledby、所在页），一组都不许丢。
 const GROUP_IDS = ['cfgStewardGroupPower', 'cfgStewardGroupPersona', 'cfgStewardGroupAuto',
   'cfgStewardGroupBudget', 'cfgStewardGroupIndex', 'cfgStewardGroupSchedule',
@@ -135,8 +135,7 @@ const CONTROL_IDS = [
 ];
 const SECURITY_CONTROL_IDS = ['cfgStewardDefaultPermission', 'cfgStewardPermissionHint', 'cfgStewardPermissionConfirm',
   'cfgStewardPermissionConfirmList', 'cfgStewardPermissionCancel', 'cfgStewardPermissionOk'];
-const LIMITS_CONTROL_IDS = ['cfgStewardMaxTurnsPerHour', 'cfgStewardMaxCostPerDay', 'cfgStewardMaxParallelThreads',
-  'cfgStewardGlobalMaxTurnsPerHour', 'cfgStewardGlobalMaxCostPerDay'];
+const LIMITS_CONTROL_IDS = ['cfgStewardMaxTurnsPerHour', 'cfgStewardMaxParallelThreads', 'cfgStewardGlobalMaxTurnsPerHour'];
 // 117l-A3：新开线程「强模型」／「快速模型」两档，各自服务商 + 模型名；以及管家自己的服务商与模型。
 const MODELS_CONTROL_IDS = ['cfgStewardProviderId', 'cfgStewardModel',
   'cfgStewardStrongProviderId', 'cfgStewardStrongModel', 'cfgStewardFastProviderId', 'cfgStewardFastModel'];
@@ -146,7 +145,7 @@ const missingControls = [
   ...missingIn(LIMITS_CONTROL_IDS, limitsPanel), ...missingIn(MODELS_CONTROL_IDS, modelsPanel),
 ];
 const total = CONTROL_IDS.length + SECURITY_CONTROL_IDS.length + LIMITS_CONTROL_IDS.length + MODELS_CONTROL_IDS.length;
-ok(missingControls.length === 0 && total === 47,
+ok(missingControls.length === 0 && total === 45,
   `A6 ${total} 个 cfgSteward* 控件一个没少，各在自己的页里（管家 ${CONTROL_IDS.length}／权限 ${SECURITY_CONTROL_IDS.length}／限额 ${LIMITS_CONTROL_IDS.length}／模型 ${MODELS_CONTROL_IDS.length}；缺: ${missingControls.join(',') || '无'}）`);
 // 每个 id 全页只出现一次（搬家不许留下旧副本 —— 两枚同 id 的控件，按 id 接线的只会接到第一枚）。
 const duplicated = [...CONTROL_IDS, ...SECURITY_CONTROL_IDS, ...LIMITS_CONTROL_IDS, ...MODELS_CONTROL_IDS]
@@ -394,7 +393,7 @@ ok(missingKeys.length === 0, `H3 模块引用的 ${usedKeys.length} 个 i18n 键
 // 两组模板键（记忆 kind 与流水列头）也必须齐备 —— 它们是 `${}` 拼出来的，上面那条扫不到。
 const template = [
   ...mod.STEWARD_MEMORY_KINDS.map(kind => `settings.steward.memory.kind.${kind}`),
-  ...['at', 'what', 'thread', 'permission', 'basis', 'cost', 'undo'].map(col => `settings.steward.decisions.col.${col}`),
+  ...['at', 'what', 'thread', 'permission', 'basis', 'undo'].map(col => `settings.steward.decisions.col.${col}`),
   ...Object.values(mod.STEWARD_TOOL_LABEL_KEYS),
 ];
 const missingTemplate = template.filter(key => typeof zh[key] !== 'string' || typeof en[key] !== 'string');

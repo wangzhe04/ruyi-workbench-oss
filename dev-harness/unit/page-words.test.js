@@ -43,7 +43,7 @@ test('every text that sends somebody to a page of the settings names one that is
   const nav = index.slice(index.indexOf('settings-nav-group'), index.indexOf('id="stab-basic"'));
   const groups = [...nav.matchAll(/settings-nav-label"[\s\S]*?data-i18n="([^"]+)"/g)].map(m => m[1]), pages = [...nav.matchAll(/data-stab="\w+"[^>]*data-i18n="([^"]+)"/g)].map(m => m[1]);
   assert.ok(groups.length >= 5 && pages.length >= 15, 'the navigation was found');
-  const elsewhere = { 'settings.monthlyBudget.hint': '用量', 'onboarding.wizard.engine.cloud.description': '开放平台' };   // the page of the right column; the website of a provider
+  const elsewhere = { 'onboarding.wizard.engine.cloud.description': '开放平台' };   // the website of a provider
   for (const words of [zh, en]) {
     const [group, page] = [groups, pages].map(keys => keys.map(key => words[key])), wrong = [], starts = (names, said) => names.some(name => said === name || said.startsWith(name + ' ') || said.startsWith(name + '里'));
     for (const [key, text] of Object.entries(words)) {

@@ -64,8 +64,9 @@ const ALLOWED_CHANGES = Object.freeze([
   { match: /^memories\.relationsEndpoint(?:\.|$)/, reason: 'GET /api/memory/relations was removed in 3.5; verified via disk and tool read' },
   // The first look into the inbox after a start books what ended after the last look of the version before.
   { match: /^steward\.state\.queued$/, reason: 'work that ended just before the stop is booked at the next start' },
-  // Money that was spent stays to the cent over an upgrade; it only grows when the thread goes on.
-  { match: /^C\.steward\.state\.(?:cost|spent)\./, reason: 'the turns of the third stage cost something' },
+  // 4.0 knows no money: prices, budgets, limits and amounts are gone from the settings, the summaries and the threads.
+  { match: /(?:^|\.)(?:stewardMaxCostPerDay|stewardGlobalMaxCostPerDay|usageBudget|claudePricing|pricing|cost|costUsd|currency|costTrusted|costsByCurrency|planBased|planBasedTurns)(?:\.|\[|$)/, reason: 'amounts of money are gone in 4.0' },
+  { match: /^steward\.state\.spent(?:\.|$)/, reason: 'a number of tokens in 4.0; it grows when the thread goes on' },
   // Looked for in the background after every start; empty until then. It is not saved while nobody chose it.
   { match: /^settings\.status\.config\.claudePath$/, reason: 'found by a search in the background after each start' },
 ]);
@@ -966,7 +967,7 @@ function checkExtraInvariantsAB(picA, picB, oldDataDir, newDataDir, findings) {
   const newKeys = picB.settings?.status?.config?.configExplicitKeysV1;
   if (Array.isArray(oldKeys) && Array.isArray(newKeys)) {
     for (const k of oldKeys) {
-      if (!newKeys.includes(k)) findings.push(`settings.status.config.configExplicitKeysV1: lost explicit key "${k}"`);
+      if (!newKeys.includes(k) && !isAllowedChange('settings.status.config.' + k)) findings.push(`settings.status.config.configExplicitKeysV1: lost explicit key "${k}"`);
     }
   }
   if (picA.steward?.state?.enabled === true && picB.steward?.state?.enabled !== true) {

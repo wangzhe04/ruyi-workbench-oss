@@ -1,8 +1,11 @@
 'use strict';
 
 import { t, tCount, getLocale } from './i18n.js';
-import { fileBasename, fmtMoney } from './util.js';
+import { fileBasename } from './util.js';
 import { resultBook, sideFiles } from './look-results.js';
+
+// No file: what else tells two steps of one kind apart, in one line.
+const inWords = input => String([input?.description, input?.command, input?.query, input?.pattern, input?.url].find(one => typeof one === 'string' && one.trim()) || '').trim().split('\n')[0].slice(0, 200);
 
 // Count actual calls, including failures. Segments and toolCalls describe the same calls.
 export function sideSteps(message) {
@@ -13,13 +16,10 @@ export function sideSteps(message) {
   return [...tools, ...calls.filter(call => !used.has(call.id))].map(step => {
     const call = byId.get(step.toolCallId) || step;
     const status = step.status || call.status || '';
-    return { name: step.name || call.name, file: fileBasename(call.input?.path || call.input?.file_path || ''),
+    return { name: step.name || call.name, file: fileBasename(call.input?.path || call.input?.file_path || '') || inWords(call.input),
       status: call.isError && status !== 'cancelled' ? 'error' : status };
   });
 }
-
-// Claude Code says it in dollars, a service in the currency of its prices. Nothing is said where no price is known.
-export const spentOn = usage => (Number(usage?.costUsd) > 0 ? fmtMoney(usage.costUsd, 'USD') : Number(usage?.cost) > 0 ? fmtMoney(usage.cost, usage.currency) : '');
 
 function course(session, turn, snapshot) {
   const live = turn?.live;
@@ -33,8 +33,7 @@ function course(session, turn, snapshot) {
   const helpers = live?.helpers?.size ? Array.from(live.helpers.values(), card => card.facts)
     : Array.isArray(message?.segments) ? message.segments.filter(step => step?.type === 'subagent') : [];
   const durationMs = running ? (turn?.startedAt ? Date.now() - turn.startedAt : null) : last?.spent?.durationMs ?? last?.usage?.durationMs;
-  return { steps: sideSteps(message), helpers, running, durationMs, cost: spentOn(message?.spent) || spentOn(message?.usage),
-    truncated: Boolean(snapshot?.truncated || turn?.shortened) };
+  return { steps: sideSteps(message), helpers, running, durationMs, truncated: Boolean(snapshot?.truncated || turn?.shortened) };
 }
 
 function helperSummary(helpers) {
@@ -49,7 +48,7 @@ function helperSummary(helpers) {
 }
 
 export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
-  const { make, add, listen, later, set } = moves, doc = pane.ownerDocument;
+  const { make, add, move, listen, later, set } = moves, doc = pane.ownerDocument;
   const button = (key, run) => {
     const node = make('button', 'look-word', { type: 'button' }, acts() ? t(key) : '');
     node.onclick = run;
@@ -57,15 +56,37 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   };
   const anchor = which => doc.getElementById(which === 'result' ? 'lookResultBtn' : 'lookProcessBtn');
   const origin = () => anchor(half()).getClientRects().length ? anchor(half()) : doc.getElementById('threadNameBtn');
-  const detail = tab => { acts().switchTab(tab); back.focus({ preventScroll: true }); };
+  const tabs = pane.querySelector('.tool-tabs'), tabOf = name => tabs?.querySelector('[data-tab="' + name + '"]');
+  const detail = tab => { acts().switchTab(tab); (half() === 'process' && tabOf(tab) || back).focus({ preventScroll: true }); };
   const history = make('div', 'look-course'), facts = make('div', 'look-facts');
-  const overview = add(make('div', 'look-overview', {}, history, facts), pane, pane.firstChild);
+  const overview = add(make('div', 'look-overview', {}, history, facts), pane, tabs ? tabs.nextSibling : pane.firstChild);
   const back = add(button('look.side.back', () => {
     const which = half(), tab = back.dataset.page;
     show(which, opener);
-    (facts.querySelector('[data-page="' + tab + '"]') || book.host.querySelector('.look-side-more') || anchor(which)).focus();
-  }), pane, overview);
+    (which === 'process' && facts.querySelector('[data-page="' + tab + '"]') || book.host.querySelector('.look-side-more') || anchor(which)).focus();
+  }), pane, pane.firstChild);
   back.classList.add('look-back');
+  /* 过程 has tabs: the steps, then the pages of the tool pane in their order here. The workflows open from the steps and have a tab only while they are open. */
+  const first = make('button', 'look-steps-tab', { type: 'button', role: 'tab', 'data-i18n': 'look.side.steps' }, acts() ? t('look.side.steps') : '');
+  const inSight = () => [...tabs.querySelectorAll('button')].filter(node => node.getClientRects().length);
+  const select = () => {
+    for (const tab of tabs?.querySelectorAll('button') || []) {
+      const on = tab === first ? pane.dataset.sideView === 'process' : pane.dataset.sideView === 'tool' && tab.classList.contains('active');
+      tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1;
+    }
+  };
+  { const about = doc.getElementById('auditIntro'); if (about) move(about, about.parentNode); }   // the list first, then what is in it and what is not
+  if (tabs) {
+    add(first, tabs, tabs.firstChild);
+    for (const name of ['files', 'audit', 'usage', 'memory', 'agent-runs']) if (tabOf(name)) move(tabOf(name), tabs);
+    listen(tabs, 'click', event => { if (first.contains(event.target)) { event.stopImmediatePropagation(); show('process', opener || anchor('process')); } }, true);
+    listen(tabs, 'keydown', event => {
+      const all = inSight(), at = all.indexOf(doc.activeElement), to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1 }[event.key];
+      if (to === undefined || at < 0) return;
+      event.preventDefault(); const next = all[(to + all.length) % all.length]; next.click(); next.focus();
+    });
+    later(() => { for (const tab of tabs.querySelectorAll('button')) { tab.removeAttribute('tabindex'); tab.setAttribute('aria-selected', String(tab.classList.contains('active'))); } });
+  }
   let mode = '', shown = '', owner, language, number, timer, signature, opener, elapsed, helpers = '', latest, cwd;
   const book = resultBook({ make, button, acts, session, detail, count: n => { number = n; paint(); } });
   add(book.host, pane, overview);
@@ -75,7 +96,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   let wasRunning = false;
   function steps(updateLinks = false) {
     const turn = live();
-    const { steps, helpers: crew, running, durationMs, cost, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.());
+    const { steps, helpers: crew, running, durationMs, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.());
     wasRunning = running;
     const note = helperSummary(crew);
     if (updateLinks || note !== helpers) { helpers = note; links(); }
@@ -83,7 +104,6 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const meta = [];
     if (seconds !== null) meta.push(seconds < 60 ? t('look.side.seconds', { seconds })
       : t('look.side.time', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }));
-    if (cost) meta.push(t('usage.cost.prefix') + cost);
     const key = JSON.stringify([steps, running, truncated, Boolean(meta.length)]), time = meta.join(' · ');
     if (signature === key) {
       if (elapsed.textContent !== time) elapsed.textContent = time;
@@ -95,36 +115,26 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const summary = running ? (current ? t('look.side.running', { n: current }) : t('rail.group.running'))
       : steps.length ? tCount('chat.processDone', steps.length) : t('look.side.noSteps');
     const list = make('ol', 'look-steps');
-    if (steps.length >= 100) list.style.setProperty('--step-width', (String(steps.length).length + 1) + 'ch');
     for (const step of steps) {
-      const label = acts().humanizeToolName(step.name);
       const status = !running && step.status === 'running' ? 'cancelled' : step.status;
-      const state = { error: 'audit.bit.failed', cancelled: 'narrative.status.cancelled', running: 'rail.group.running' }[status];
-      list.append(make('li', status === 'running' ? 'is-running' : '', {}, [label, step.file, state && t(state)].filter(Boolean).join(' ')));
+      const [mark, state] = { error: ['fail', 'audit.bit.failed'], cancelled: ['', 'narrative.status.cancelled'], running: ['run', 'rail.group.running'] }[status] || ['done'];
+      const row = make('li', status === 'running' ? 'is-running' : '', {}, make('i', 'rail-mark', { 'data-mark': mark, 'aria-hidden': 'true' }), make('b', '', {}, acts().humanizeToolName(step.name)));
+      if (step.file) row.append(' ', make('span', '', { title: step.file }, step.file));
+      if (state) row.append(' ', make('small', mark === 'fail' ? 'is-lost' : '', {}, t(state)));
+      list.append(row);
     }
     history.replaceChildren();
     history.append(make('div', 'look-sum', {}, make('strong', '', {}, summary), elapsed));
     if (truncated) history.append(make('p', 'muted', {}, t('chat.liveTurn.truncated')));
     if (steps.length) history.append(list);
   }
+  // Who helped, or where helpers are sent out: the one page that is not among the tabs.
   function links() {
-    const focus = facts.contains(doc.activeElement) && doc.activeElement.dataset.page;
-    facts.replaceChildren();
-    const folder = session()?.cwd || acts().state.config?.defaultWorkspace;
-    for (const [tab, key, value] of [
-      ...(helpers ? [['agent-runs', 'look.side.helpers', helpers]] : []),
-      ['files', 'look.side.folder', fileBasename(folder || '') || folder],
-      ['memory', 'look.side.memory', t('memory.toolbox.title')],
-      ['audit', 'look.side.record'],
-      ...(!helpers ? [['agent-runs', 'workflow.shortTitle']] : []), ['usage', 'tool.usage'],
-    ]) {
-      const line = button(key, () => detail(tab));
-      line.dataset.page = tab;
-      line.replaceChildren(make('span', '', {}, t(key)), make('span', '', {}, value || ''), make('i', '', { 'aria-hidden': 'true' }));
-      if (tab === 'files' && folder) line.title = folder;
-      facts.append(line);
-      if (focus === tab) line.focus({ preventScroll: true });
-    }
+    const line = button('look.side.helpers', () => detail('agent-runs')), focus = facts.contains(doc.activeElement);
+    line.dataset.page = 'agent-runs';
+    line.replaceChildren(make('span', '', {}, helpers ? t('look.side.helpers') : tabOf('agent-runs')?.textContent.trim() || t('workflow.shortTitle')), make('span', '', {}, helpers), make('i', '', { 'aria-hidden': 'true' }));
+    facts.replaceChildren(line);
+    if (focus) line.focus({ preventScroll: true });
   }
   function show(which, from = anchor(which)) {
     opener = from;
@@ -135,7 +145,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     if (!overview && (!open() || !opener) && !pane.contains(doc.activeElement)) opener = doc.activeElement;
     if (!overview) back.dataset.page = tab;
     pane.scrollTop = 0;
-    paint();
+    paint(); select();
   });
   let pendingRefresh;
   function refresh(event) {
@@ -152,6 +162,8 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   listen(doc, 'ruyi:thread-shown', paint);
   listen(globalThis, 'i18n:change', paint);
   const returnFocus = () => {
+    const now = doc.activeElement;   // whoever writes in the talk goes on writing there
+    if (now && now !== doc.body && now.getClientRects().length && !pane.contains(now) && !now.closest('#lookSides')) { opener = null; return; }
     const to = opener && opener !== doc.body && opener.isConnected && opener.getClientRects().length ? opener : origin();
     (to.disabled ? anchor('result') : to).focus({ preventScroll: true });
     opener = null;
@@ -183,6 +195,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
         }, 1000);
       }
       if (page === 'tool') back.textContent = t('look.side.back');
+      select();
     } else if (requested || updated) {
       if (page === 'result') book.load(Boolean(requested), !requested || requested.detail?.quiet);
       if (page === 'process') steps(true);

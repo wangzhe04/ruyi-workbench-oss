@@ -28,7 +28,7 @@ const PUBLIC = path.join(app, 'public');
 const REGISTRY_FILE = path.join(PUBLIC, 'js', 'agent-cli-registry.js');
 const loadRegistry = () => import(pathToFileURL(REGISTRY_FILE).href);
 
-// 每一行必须带齐的字段与类型('array' = 冻结的字符串数组;'array|null' = 同上或 null)。
+// 每一行必须带齐的字段与类型('array' = 冻结的字符串数组)。
 const FIELDS = {
   id: 'string',
   label: 'string',
@@ -36,8 +36,6 @@ const FIELDS = {
   eventTag: 'string',
   pathKey: 'string',
   detectedKey: 'string',
-  thinkingEfforts: 'array',
-  settingsThinkingEfforts: 'array|null',
   compactDefaultLabelKey: 'string',
   nativeCompact: 'string',
   alwaysInteractive: 'boolean',
@@ -81,16 +79,10 @@ test('[F] every row carries the full field set with the right types', async () =
     for (const [field, type] of Object.entries(FIELDS)) {
       const value = row[field], where = `${id}.${field}`;
       if (type === 'array') assertStringArray(value, where);
-      else if (type === 'array|null') { if (value !== null) assertStringArray(value, where); }
       else assert.equal(typeof value, type, where);
     }
     assert.equal(row.id, id, `${id}.id equals its key`);
     assert.ok(row.label && row.avatarLetter.length === 1 && row.eventTag, `${id} label/avatar/eventTag non-empty`);
-    assert.ok(row.thinkingEfforts.includes(''), `${id} thinking efforts keep the default ('') option`);
-    if (row.settingsThinkingEfforts) {
-      assert.ok(row.settingsThinkingEfforts.includes(''), `${id} settings efforts keep the default option`);
-      for (const value of row.settingsThinkingEfforts) assert.ok(registry.AGENT_CLI_THINKING_EFFORT_VALUES.includes(value), `${id} settings effort ${value} is a known value`);
-    }
     assert.ok(['slash-command', 'server-api'].includes(row.nativeCompact), `${id}.nativeCompact is a known mode`);
     assert.match(row.compactDefaultLabelKey, row.retired ? /^modelChoice\.noCompact$/ : /^ctx\.compact\.default[A-Z]\w*$/, `${id}.compactDefaultLabelKey`);
   }
@@ -102,9 +94,6 @@ test('[F] every row carries the full field set with the right types', async () =
       if (!row.retired) assert.ok(typeof catalog[`settings.agentCli.hint.${row.id}`] === 'string', `${lang} settings.agentCli.hint.${row.id}`);
     }
   }
-  // 思考强度并集 = 各行候选按登记顺序去重拼起来;config.claudeThinkingEffort 的校验就用它。
-  const union = [...new Set(registry.AGENT_CLI_IDS.flatMap(id => registry.AGENT_CLI_REGISTRY[id].thinkingEfforts))];
-  assert.deepEqual([...registry.AGENT_CLI_THINKING_EFFORT_VALUES], union);
 });
 
 test('[H] helpers normalize unknown values to the default CLI', async () => {

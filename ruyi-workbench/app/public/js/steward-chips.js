@@ -305,11 +305,6 @@ export const STEWARD_TOOL_LABEL_KEYS = Object.freeze({
   // 「没做完就续一轮」达到上限(或计划没往前走)而停下时落的那一行流水 —— 不是 13m 的 ACTION_HOOKS 工具,
   // 只是行动流水里要给用户一句人话:为什么管家没再自动续。
   steward_continue_stopped: 'settings.steward.tool.continueStopped',
-  // 170-5：花到有人设的上限停下、又接着做，各一行（13j stewardNoteCostStop），同样不是动作工具。
-  steward_cost_stopped: 'settings.steward.tool.costStopped',
-  steward_cost_over: 'settings.steward.tool.costOver',
-  threads_cost_stopped: 'settings.steward.tool.threadsCostStopped',
-  threads_cost_over: 'settings.steward.tool.threadsCostOver',
   // 117z-E2b 提交①：线程权限进了 13m 的 STEWARD_ACTION_HOOKS（desktop:true 恒提议 -> 降级成按钮），
   // 漏登记在这里 = steward-settings.static H5 红，且「行动流水」把 steward_thread_permission 原样显给用户。
   steward_thread_permission: 'settings.steward.tool.threadPermission',
@@ -328,14 +323,6 @@ export const STEWARD_TOOL_LABEL_KEYS = Object.freeze({
   steward_schedule_run_now: 'settings.steward.tool.scheduleRunNow',
   steward_schedule_delete: 'settings.steward.tool.scheduleDelete',
 });
-
-// 花费停下的那几行在「依据」一格里说什么：花了多少、上限多少、有几件在等；从几点停到这时。别的行回空串。
-export function costStopWords(row, t) {
-  const args = (row && row.args) || {}, tool = String((row && row.tool) || '');
-  if (/_cost_stopped$/.test(tool)) return t('settings.steward.decisions.costStop', { spent: String(args.spent ?? ''), limit: String(args.limit ?? ''), waiting: Number(args.waiting) || 0 });
-  const since = new Date(String(args.since || ''));
-  return /_cost_over$/.test(tool) && Number.isFinite(since.getTime()) ? t('settings.steward.decisions.costOver', { since: since.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) }) : '';
-}
 
 // 117n-M1①（用户「查下有没有能合并的功能，比如对话输入框，通常应该都是一样的，应该要能做成
 // 复用的」走查）：DOM 基础件三兄弟 doc()/byId()/el()，外加 clear()/button()，逐字复制在
@@ -632,7 +619,10 @@ const STEWARD_MODEL_ROW_CLASSES = Object.freeze({
 // setAsNewDefault），所以同步也只在这里做：改成功之后，同一条线程上的其它实例就地换上新会话并通知各自的宿主；
 // 改的是全局默认时，所有实例按新配置重画。登记表只增不减的上界 = 屏上画过 chip 的线程数（左栏每行一份）。
 // New look (3.5): the open menu is written again in its place, and the keyboard stays where it was.
-function redrawChoice(menu, draw) { clear(menu); draw(); menu.querySelector('.look-seg [aria-pressed="true"]')?.focus(); }
+function redrawChoice(menu, draw) {
+  const { level } = menu.contains(doc()?.activeElement) ? doc().activeElement.dataset : {}; clear(menu); draw();   // back to a default nobody knows: no level is marked
+  ((level && menu.querySelector(`.look-seg [data-level="${level}"]`)) || menu.querySelector('.look-seg [aria-pressed="true"]'))?.focus();
+}
 
 const LIVE_CHIPS = new Set();
 // A choice that was made somewhere else on the page (Ctrl+K): the chips of that thread hold a copy of their own and would go on showing the former one.
@@ -658,7 +648,7 @@ function bindChipKeys(menu) {
     if (!across && key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Enter') return;
     if (event.isComposing || event.keyCode === 229) return; // 焦点在搜索框里用输入法选字:回车/方向键归输入法
     const on = doc()?.activeElement;
-    if (across && (!on?.dataset?.think || event.altKey || event.metaKey || event.ctrlKey)) return;
+    if (across && (!on?.dataset?.level || event.altKey || event.metaKey || event.ctrlKey)) return;
     if (menu.dataset.kind === 'model' && key !== 'Enter' && menu.querySelector?.('.look-seg')) {
       const buttons = [...menu.querySelectorAll(across ? '.look-seg button' : 'button')].filter(one => !one.disabled && !one.hidden);
       const step = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
@@ -669,7 +659,7 @@ function bindChipKeys(menu) {
     const items = stewardVisibleOptions(menu);
     if (!items.length) return;
     const at = items.indexOf(on), searching = Boolean(on && on.dataset && on.dataset.chipSearch);
-    // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的「仔细想」「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，才替人按搜到的第一条。
+    // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的档位、「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，才替人按搜到的第一条。
     if (on && on.tagName === 'SELECT' || key === 'Enter' && !searching) return;
     if (event.preventDefault) event.preventDefault();
     if (searching) {

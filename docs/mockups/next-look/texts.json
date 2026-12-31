@@ -233,9 +233,7 @@
  },
  {
   "key": "settings.limits.usdNote",
-  "do": "keep",
-  "zh": "0 为不设上限，默认 0。两条每日上限均按「用量」记录计算，各币种分开计：填 50 即人民币满 50、美元满 50 时各自停下。停下时间与原因记入管家行动流水。",
-  "en": "0 means no limit, which is the default. Both daily caps use spending from Usage and count each currency separately: 50 stops at ¥50 and $50 independently. Stop times and reasons are logged in the steward's activity log."
+  "do": "delete"
  },
  {
   "key": "settings.limits.turnIdleHint",
@@ -279,9 +277,7 @@
  },
  {
   "key": "settings.monthlyBudget.hint",
-  "do": "keep",
-  "zh": "在「用量」显示月度进度，超支仅提示、不阻断运行。只计所选币种，其他币种不换算、不计入。留空为不设预算。金额仅为估算，非实际扣费。",
-  "en": "Shows monthly progress in Usage and gives a non-blocking notice when exceeded. Counts only the chosen currency without converting others. Leave blank for no cap. Amounts are estimates, not actual charges."
+  "do": "delete"
  },
  {
   "key": "settings.network.hint",
@@ -291,9 +287,7 @@
  },
  {
   "key": "settings.pricing.hint",
-  "do": "keep",
-  "zh": "上方为第三方 Coding Plan 时，此处单价仅供估算参考，需后端支持。第三方套餐默认只显示 token 消耗。订阅计费不等于按量扣费，切勿当作实际花费。",
-  "en": "For third-party Coding Plans, these rates are for cost estimates only when supported by the backend. Plan usage shows tokens only by default. Subscription billing differs from pay-as-you-go and is not actual spend."
+  "do": "delete"
  },
  {
   "key": "settings.providers.hint",
@@ -446,8 +440,8 @@
  {
   "key": "settings.steward.group.rhythmHint",
   "do": "short",
-  "zh": "管家模型在「模型分配」选，花费与回合上限见「用量与限额」",
-  "en": "Choose the steward's model in \"Model assignment\" and caps in \"Usage & limits\"."
+  "zh": "管家模型在「模型分配」选，回合上限见「用量与限额」",
+  "en": "Choose the steward's model in \"Model assignment\" and turn limits in \"Usage & limits\"."
  },
  {
   "key": "settings.steward.workspaceParallelHint",
@@ -458,8 +452,8 @@
  {
   "key": "settings.steward.threadBriefHint",
   "do": "keep",
-  "zh": "每个新线程会付费调用一次管家模型，为工作台视角的线程列表和搜索生成短标题与摘要。关闭管家也会调用。原话不变，悬停可看全文。",
-  "en": "Each new thread makes one paid call to the steward model for a title and summary in the workbench view and search, even when the steward is off. Hover to see the original message."
+  "zh": "每个新线程会调用一次管家模型，为工作台视角的线程列表和搜索生成短标题与摘要。关闭管家也会调用。原话不变，悬停可看全文。",
+  "en": "Each new thread makes one call to the steward model for a title and summary in the workbench view and search, even when the steward is off. Hover to see the original message."
  },
  {
   "key": "settings.steward.group.personaHint",
@@ -470,8 +464,8 @@
  {
   "key": "settings.steward.contextBudgetHint",
   "do": "short",
-  "zh": "越大记得越久，每回合也越贵。压缩触发线 = min(预算, 模型窗口) × 成数",
-  "en": "Larger keeps more context and costs more per turn. Compaction starts at min(budget, model window) × ratio"
+  "zh": "越大记得越久，每回合用的 token 也越多。压缩触发线 = min(预算, 模型窗口) × 成数",
+  "en": "Larger keeps more context and uses more tokens per turn. Compaction starts at min(budget, model window) × ratio"
  },
  {
   "key": "settings.steward.threadModels.hint",
@@ -551,9 +545,7 @@
  },
  {
   "key": "settings.steward.decisions.costStop",
-  "do": "short",
-  "zh": "今日花费 {{spent}}，达上限 {{limit}}，停下时 {{waiting}} 项等待",
-  "en": "Spent {{spent}} today, hit limit {{limit}}, {{waiting}} waiting when stopped"
+  "do": "delete"
  },
  {
   "key": "shell.settingHint",
@@ -866,8 +858,8 @@
  {
   "key": "settings.steward.schedule.form.stewardHint",
   "do": "keep",
-  "zh": "到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭、花费达到上限或模型连不上时跳过本次并记录原因。仅新建任务可选。",
-  "en": "The steward runs your instructions at the set time. If nothing is wrong it says one line, or leaves only a grey line when the task runs again within the hour. Same permissions as its routine checks. Skipped, with the reason recorded, when the steward is off, at its cost cap, or its model is unreachable. Available for new tasks only."
+  "zh": "到点由管家按指令检查。无异常时回一句，若一小时内还会再跑则只留一行灰字。权限与日常巡检相同。管家关闭或模型连不上时跳过本次并记录原因。仅新建任务可选。",
+  "en": "The steward runs your instructions at the set time. If nothing is wrong it says one line, or leaves only a grey line when the task runs again within the hour. Same permissions as its routine checks. Skipped, with the reason recorded, when the steward is off or its model is unreachable. Available for new tasks only."
  },
  {
   "key": "settings.steward.schedule.recovery.mayHaveExecutedNoThread",

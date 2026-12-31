@@ -40,8 +40,8 @@ async function seed({ home, work }) {
   const did = (tool, h, sessionId = '') => ({ seq: 1, at: at(h), tool, args: {}, targetSessionId: sessionId, permissionMode: '', mayAct: 'auto', undoRef: null, basis: {}, pressed: false });
   write(path.join(steward, 'decisions-v1.ndjson'), [1, 2, 3, 4, 5].map(h => did('steward_thread_continue', h, ids[NAMES[0]])).concat(did('steward_thread_continue', 4, ids[NAMES[1]]), did('steward_decide', 5, ids[NAMES[2]]), did('steward_quick_ask', 5)));
   write(path.join(home, 'scheduler', 'fires-v1.ndjson'), [['skipped', 'grace_expired'], ['skipped', 'grace_expired'], ['failed', 'x']].map(([outcome, error], i) => ({ seq: i + 1, at: at(i + 1), taskId: 'sch_1', title: '半小时巡检', occurrenceKey: 'k' + i, phase: 'reconciled', outcome, error })));
-  const cost = (h, sum, currency = 'CNY') => ({ ts: at(h), sessionId: 'steward', engine: 'openai', provider: 'p', model: 'm', inTok: 60000, outTok: 900, cachedInTok: 0, cost: sum, currency, costTrusted: true, estimated: false, turnSeq: 1, kind: 'aux', note: 'steward' });
-  for (const entry of [cost(1, 1.2), cost(8, 1.6), cost(9.2, null, null)]) fs.appendFileSync(path.join(home, 'usage', entry.ts.slice(0, 7) + '.jsonl'), JSON.stringify(entry) + '\n');
+  const used = (h, more) => ({ ts: at(h), sessionId: 'steward', engine: 'openai', provider: 'p', model: 'm', inTok: 60000, outTok: 900, cachedInTok: 0, estimated: false, turnSeq: 1, kind: 'aux', note: 'steward', ...more });
+  for (const entry of [used(1, { cost: 1.2, currency: 'CNY', costTrusted: true }), used(8), used(9.2)]) fs.appendFileSync(path.join(home, 'usage', entry.ts.slice(0, 7) + '.jsonl'), JSON.stringify(entry) + '\n');
 }
 
 const FEED = `(() => { const feed = document.getElementById('stewardFeed'); return feed && feed.querySelector('.steward-away') ? { text: feed.innerText, reports: feed.querySelectorAll('.steward-away').length,
@@ -62,10 +62,10 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
     const first = await fx.waitForEval(FEED);
     ok(first && first.text.includes(zh['stewardShell.chat.greeting']) && first.reports === 1, 'A1 the report stands under the greeting');
     ok(first.text.includes('做了 12 轮') && NAMES.every(name => first.threads.includes(name)), 'A2 thread by thread, with the name and the number of rounds: ' + JSON.stringify(first.threads));
-    ok(/¥2\.80 \+ .*token/.test(first.text) && first.text.indexOf('花了') < first.text.indexOf(zh['stewardShell.away.threads']), 'A3 what the steward cost while nobody was here stands above everything else, requests without a price are not told as 0');
-    // "Today" begins at midnight: in the first hours of a day a part of what was spent since they left (one and eight hours later, see seed) is of yesterday.
-    const midnight = new Date().setHours(0, 0, 0, 0), today = [[1, 1.2], [8, 1.6]].reduce((sum, [h, cost]) => left + h * HOUR >= midnight ? sum + cost : sum, 0);
-    ok(left + 9.2 * HOUR < midnight ? first.spent === '' : first.spent.includes('花了') && (today ? first.spent.includes('¥' + today.toFixed(2)) : !first.spent.includes('¥')), `A4 what it cost today stands at the head of the page as well (${first.spent}; ${today})`);
+    ok(/用了 183K/.test(first.text) && first.text.indexOf('用了') < first.text.indexOf(zh['stewardShell.away.threads']) && !/[¥$]|花了/.test(first.text), 'A3 how many tokens the steward used while nobody was here stands above everything else, and no amount of money');
+    // "Today" begins at midnight: in the first hours of a day a part of what was used since they left (one, eight and nine hours later, see seed) is of yesterday.
+    const midnight = new Date().setHours(0, 0, 0, 0), today = [1, 8, 9.2].filter(h => left + h * HOUR >= midnight).length;
+    ok(first.spent === (today ? zh['stewardShell.away.today'].replace('{{today}}', ['60.9K', '122K', '183K'][today - 1]) : ''), `A4 what it used today stands at the head of the page as well (${first.spent}; ${today})`);
     ok(first.text.includes(zh['stewardShell.retry.down']) && first.text.includes(zh['stewardShell.away.still.asleep']) && first.text.includes(zh['stewardShell.away.still.closed']), 'A5 from when to when it stood still, and why');
     ok(first.text.includes('半小时巡检：错过 2 次、没做成 1 次'), 'A6 the scheduled task that did not run');
     ok(!/\[stewardShell|\{\{|undefined|NaN|sess_/.test(first.text), 'A7 no gaps in the sentences and no numbers of threads');

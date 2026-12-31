@@ -1,22 +1,21 @@
 require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自隔离——服务启动会从真机 ~/.claude.json 导入 MCP 并把 externalMcpServers 同步回真机 CLI 配置，两个方向都要断（见 lib 头注）
 (async () => {
-// E2E (v1.4-OSS 用量/成本看板): append-only usage ledger + GET /api/usage/summary aggregation. Offline, zero-dep.
-// Spawns TWO fake-openai endpoints (A: reports usage + a priced provider; B: FAKE_NO_USAGE=1 -> the workbench
+// E2E (v1.4-OSS 用量看板): append-only usage ledger + GET /api/usage/summary aggregation. Offline, zero-dep.
+// Spawns TWO fake-openai endpoints (A: reports usage; B: FAKE_NO_USAGE=1 -> the workbench
 // falls back to an ESTIMATED usage frame) + the workbench, drives real provider turns, then pokes the on-disk
 // ledger and the summary endpoint. Ports 9020 (fakeA) + 9022 (fakeB) + 9021 (wb).
 //
 // Asserts:
 //  ① fresh install (no ledger rows yet) -> GET summary is ok:true with empty aggregation (never 500).
-//  ② two priced turns + one no-usage turn append exactly 3 ledger lines to usage/<currentUTCmonth>.jsonl.
-//  ③ summary totals: turns=3, estimatedTurns=1 (the no-usage turn), planBasedTurns=0.
-//  ④ cost grouped BY CURRENCY: the priced provider's CNY cost = sum over both turns (tokens×pricing); the
-//     unpriced provider records tokens with cost null (no currency bucket).
+//  ② two reported turns + one no-usage turn append exactly 3 ledger lines to usage/<currentUTCmonth>.jsonl.
+//  ③ summary totals: turns=3, estimatedTurns=1 (the no-usage turn).
+//  ④ no amounts of money: neither in a new ledger row nor in the summary, although the settings still carry the
+//     prices, budget and caps of an older version (they are dropped when the settings are read).
 //  ⑤ byEngine/byProvider/bySession grouping + provider labels + session titles (from the metadata index).
 //  ⑥ range filter: an injected OLD-month row shows only in range=all, not range=month.
 //  ⑦ a CORRUPT ledger line is skipped by aggregation (turns count unchanged).
-//  ⑧ a third-party Claude endpoint row (costTrusted:false) counts as planBased and its (absent) cost stays
-//     OUT of costsByCurrency; its source is labelled from CLAUDE_ENDPOINT_PRESETS.
-//  ⑨ budget.spentThisMonth = current-month TRUSTED spend in the budget currency.
+//  ⑧ a third-party Claude endpoint row counts like every other; its source is labelled by its host tag.
+//  ⑨ rows of an older version, with cost/currency/costTrusted on them, are summed up by their tokens.
 //  ⑩ the endpoint is token-gated (403 without the workbench token).
 //  ⑪ 117x-M1 byModel: the summary carries a byModel dimension ({model,provider,engine,turns,inTok,outTok,lastAt,
 //     …同四维口径}); it equals a row-by-row recount of the on-disk ledger keyed by (engine,provider,model);
@@ -42,11 +41,10 @@ const USAGE_DIR = path.join(HOME, 'usage');
 const MONTH = new Date().toISOString().slice(0, 7); // current UTC month = ledger file name
 const LEDGER = path.join(USAGE_DIR, MONTH + '.jsonl');
 
-// Priced provider (CNY, per-MILLION-token) and derived per-turn cost for the fake's 42/15 usage frame.
-const IN_PER_M = 1000, CACHED_PER_M = 500, OUT_PER_M = 2000, CUR = 'CNY';
-const MODEL_IN_PER_M = 1200, MODEL_CACHED_PER_M = 100, MODEL_OUT_PER_M = 2200, CACHED_TOKENS = 12;
-const PER_TURN = ((42 - CACHED_TOKENS) * MODEL_IN_PER_M + CACHED_TOKENS * MODEL_CACHED_PER_M + 15 * MODEL_OUT_PER_M) / 1e6;
-const round6 = n => Math.round((Number(n) || 0) * 1e6) / 1e6;
+const CACHED_TOKENS = 12;
+// Every field name anywhere in a value: none of them may speak of money.
+const keysOf = value => (value && typeof value === 'object' ? Object.entries(value).flatMap(([key, child]) => [...(Array.isArray(value) ? [] : [key]), ...keysOf(child)]) : []);
+const moneyIn = value => [...new Set(keysOf(value).filter(key => /cost|(?<!con)currency|pric|planBased|^budget$|usageBudget/i.test(key)))];
 
 function writeConfig(activeProvider) {
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
@@ -54,11 +52,12 @@ function writeConfig(activeProvider) {
     stewardThreadBriefV1: false,
     configSchema: 7, version: '1.4.0', permissionMode: 'bypass',
     providers: [
-      { id: 'priced', label: 'Priced', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_A, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], reasoning: false, pricing: { inputPerM: IN_PER_M, cachedInputPerM: CACHED_PER_M, outputPerM: OUT_PER_M, currency: CUR, models: [{ model: 'fake-model', inputPerM: MODEL_IN_PER_M, cachedInputPerM: MODEL_CACHED_PER_M, outputPerM: MODEL_OUT_PER_M }] } },
+      { id: 'priced', label: 'Priced', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_A, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], reasoning: false, pricing: { inputPerM: 1000, outputPerM: 2000, currency: 'CNY', models: [{ model: 'fake-model', inputPerM: 1200 }] } },
       { id: 'noprice', label: 'NoPrice', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_B, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], reasoning: false },
     ],
     activeProvider,
-    usageBudget: { monthly: 100, currency: CUR },
+    // What a 3.x settings file can hold. The caps are far below what the old rows below would add up to.
+    usageBudget: { monthly: 1, currency: 'CNY' }, stewardMaxCostPerDay: 0.01, stewardGlobalMaxCostPerDay: 0.01,
     claudePricing: { inputPerM: 4, outputPerM: 12, currency: 'USD' },
   }, null, 2));
 }
@@ -98,7 +97,6 @@ function readLedgerLines() { try { return fs.readFileSync(LEDGER, 'utf8').split(
 (async () => {
   let fail = 0;
   const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
-  const near = (a, b) => Math.abs(Number(a) - Number(b)) < 1e-6;
 
   fs.rmSync(HOME, { recursive: true, force: true });
   fs.mkdirSync(HOME, { recursive: true });
@@ -108,7 +106,7 @@ function readLedgerLines() { try { return fs.readFileSync(LEDGER, 'utf8').split(
   const fakeB = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_B), FAKE_NO_USAGE: '1' }, windowsHide: true });
   for (const [tag, f] of [['A', fakeA], ['B', fakeB]]) f.stdout.on('data', d => String(d).trim() && console.log('[fake' + tag + '] ' + String(d).trim()));
   // Clear any Anthropic endpoint env the dev machine may carry (claudeLedgerSource consults process.env
-  // ANTHROPIC_BASE_URL/ANTHROPIC_BASE for Claude-ledger cost trust) so this test can't flake on a stray value.
+  // ANTHROPIC_BASE_URL/ANTHROPIC_BASE for the provider name in the ledger) so this test can't flake on a stray value.
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, ANTHROPIC_BASE_URL: '', ANTHROPIC_BASE: '', ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_API_KEY: '', WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
@@ -119,16 +117,13 @@ function readLedgerLines() { try { return fs.readFileSync(LEDGER, 'utf8').split(
     const token = await getToken(WB_PORT);
     ok(!!token, 'got workbench token');
     const hdr = { 'x-wcw-token': token };
-    const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-    // Config round-trip: pricing / usageBudget / claudePricing survive normalizeConfig (else the front-end's
-    // 设置 save would silently drop them). GET /api/status returns the (mask-only) config.
+    // ④ the settings about money are gone after the first reading, in what the page gets and in the file.
     const st = (await getJson(WB_PORT, '/api/status', hdr)).json;
     const cfg = st && st.config;
-    ok(cfg && eq(cfg.usageBudget, { monthly: 100, currency: CUR }), 'config.usageBudget round-trips');
-    ok(cfg && eq(cfg.claudePricing, { inputPerM: 4, outputPerM: 12, currency: 'USD' }), 'config.claudePricing round-trips');
-    const pcfg = cfg && (cfg.providers || []).find(p => p.id === 'priced');
-    ok(pcfg && eq(pcfg.pricing, { inputPerM: IN_PER_M, outputPerM: OUT_PER_M, currency: CUR, cachedInputPerM: CACHED_PER_M, models: [{ model: 'fake-model', inputPerM: MODEL_IN_PER_M, outputPerM: MODEL_OUT_PER_M, cachedInputPerM: MODEL_CACHED_PER_M }] }), 'provider pricing round-trips cache and model overrides');
+    ok(cfg && (cfg.providers || []).length === 2 && moneyIn(cfg).length === 0, '④ an old settings file loads, without its prices, budget and caps (left: ' + moneyIn(cfg).join(',') + ')');
+    const onDisk = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
+    ok(moneyIn(onDisk).length === 0, '④ and they are gone from the file too (left: ' + moneyIn(onDisk).join(',') + ')');
 
     // ① fresh install: no ledger rows yet -> empty aggregation, never 500.
     const empty = await getJson(WB_PORT, '/api/usage/summary?range=all', hdr);
@@ -163,52 +158,42 @@ function readLedgerLines() { try { return fs.readFileSync(LEDGER, 'utf8').split(
     const recs = lines.map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
     const priced = recs.filter(r => r.provider === 'priced');
     const est = recs.filter(r => r.provider === 'noprice');
-    ok(priced.length === 2 && priced.every(r => r.inTok === 42 && r.cachedInTok === CACHED_TOKENS && r.outTok === 15 && r.currency === CUR && near(r.cost, PER_TURN) && r.estimated === false), 'priced rows use exact-model rates plus cached-input rate');
-    ok(est.length === 1 && est[0].estimated === true && est[0].cost === null && est[0].currency === null && est[0].inTok > 0, 'no-usage row: estimated=true, cost null, inTok>0');
+    ok(priced.length === 2 && priced.every(r => r.inTok === 42 && r.cachedInTok === CACHED_TOKENS && r.outTok === 15 && r.estimated === false), 'reported rows carry the tokens of the provider, cached ones included');
+    ok(est.length === 1 && est[0].estimated === true && est[0].inTok > 0, 'no-usage row: estimated=true, inTok>0');
+    ok(moneyIn(recs).length === 0, '④ no ledger row has a field about money (' + moneyIn(recs).join(',') + ')');
 
     // ③④⑤ summary aggregation over the 3 real turns.
     let sum = (await getJson(WB_PORT, '/api/usage/summary?range=month', hdr)).json;
     ok(sum && sum.totals.turns === 3, 'month summary turns=3 (got ' + (sum && sum.totals.turns) + ')');
     ok(sum && sum.totals.estimatedTurns === 1, 'month summary estimatedTurns=1');
-    ok(sum && sum.totals.planBasedTurns === 0, 'month summary planBasedTurns=0');
-    ok(sum && near(sum.totals.costsByCurrency[CUR], round6(2 * PER_TURN)), 'month CNY total = 2×perTurn (' + round6(2 * PER_TURN) + '), got ' + (sum && sum.totals.costsByCurrency[CUR]));
-    ok(sum && Object.keys(sum.totals.costsByCurrency).length === 1, 'only one currency bucket (CNY)');
+    ok(sum && moneyIn(sum).length === 0, '④ the summary has no field about money (' + moneyIn(sum).join(',') + ')');
     const pProv = sum && sum.byProvider.find(p => p.provider === 'priced');
     const nProv = sum && sum.byProvider.find(p => p.provider === 'noprice');
-    ok(pProv && pProv.turns === 2 && pProv.inTok === 84 && pProv.cachedInTok === 2 * CACHED_TOKENS && pProv.label === 'Priced' && near(pProv.costsByCurrency[CUR], round6(2 * PER_TURN)), 'byProvider priced aggregates cache hits and model-specific cost');
-    ok(nProv && nProv.turns === 1 && (nProv.costsByCurrency[CUR] === undefined), 'byProvider noprice: 1 turn, no CNY cost');
+    ok(pProv && pProv.turns === 2 && pProv.inTok === 84 && pProv.cachedInTok === 2 * CACHED_TOKENS && pProv.label === 'Priced', 'byProvider priced aggregates tokens and cache hits');
+    ok(nProv && nProv.turns === 1, 'byProvider noprice: 1 turn');
     const eng = sum && sum.byEngine.find(e => e.engine === 'openai');
     ok(eng && eng.turns === 3, 'byEngine openai turns=3');
     const sess = sum && sum.bySession.find(s => s.sessionId === s1);
     ok(sess && sess.title === 'S-priced-1', 'bySession carries the session title from the index');
 
-    // ⑥ range filter: inject an OLD-month row (2020-01) worth 5 CNY.
+    // ⑥ range filter: inject an OLD-month row (2020-01) as an older version wrote it (⑨).
     fs.writeFileSync(path.join(USAGE_DIR, '2020-01.jsonl'),
-      JSON.stringify({ ts: '2020-01-15T00:00:00.000Z', sessionId: s1, engine: 'openai', provider: 'priced', model: 'fake-model', inTok: 1000, outTok: 500, cost: 5, currency: CUR, costTrusted: true, estimated: false, turnSeq: 1 }) + '\n');
+      JSON.stringify({ ts: '2020-01-15T00:00:00.000Z', sessionId: s1, engine: 'openai', provider: 'priced', model: 'fake-model', inTok: 1000, outTok: 500, cost: 5, currency: 'CNY', costTrusted: true, estimated: false, turnSeq: 1 }) + '\n');
     const all1 = (await getJson(WB_PORT, '/api/usage/summary?range=all', hdr)).json;
     const month1 = (await getJson(WB_PORT, '/api/usage/summary?range=month', hdr)).json;
     ok(all1 && all1.totals.turns === 4, 'range=all includes old-month row (turns=4)');
-    ok(all1 && near(all1.totals.costsByCurrency[CUR], round6(2 * PER_TURN + 5)), 'range=all CNY includes old row (+5)');
+    ok(all1 && all1.totals.inTok === sum.totals.inTok + 1000 && all1.totals.outTok === sum.totals.outTok + 500 && moneyIn(all1).length === 0, '⑨ range=all adds the tokens of the old row and nothing of its cost');
     ok(month1 && month1.totals.turns === 3, 'range=month excludes old-month row (turns=3)');
 
-    // ⑦ corrupt line + ⑧ third-party Claude (planBased, costTrusted:false) row appended to the CURRENT month.
+    // ⑦ corrupt line + ⑧ third-party Claude row appended to the CURRENT month.
     fs.appendFileSync(LEDGER, 'not-json{{{ broken line\n');
     fs.appendFileSync(LEDGER, JSON.stringify({ ts: new Date().toISOString(), sessionId: s2, engine: 'claude', provider: 'claude-endpoint:coding.example.com', model: 'vendor-code-latest', inTok: 100, outTok: 50, cost: null, currency: null, costTrusted: false, estimated: false, turnSeq: 1 }) + '\n');
     sum = (await getJson(WB_PORT, '/api/usage/summary?range=month', hdr)).json;
-    ok(sum && sum.totals.turns === 4, 'corrupt line skipped; planBased claude row counted (turns=4)');
-    ok(sum && sum.totals.planBasedTurns === 1, 'planBasedTurns=1 (the ark row)');
-    ok(sum && near(sum.totals.costsByCurrency[CUR], round6(2 * PER_TURN)), 'planBased cost stays OUT of costsByCurrency (still 2×perTurn)');
+    ok(sum && sum.totals.turns === 4, 'corrupt line skipped; claude row counted (turns=4)');
     const ark = sum && sum.byProvider.find(p => p.provider === 'claude-endpoint:coding.example.com');
     ok(ark && ark.turns === 1 && ark.label === 'claude-endpoint:coding.example.com', 'third-party endpoint labelled by its host tag — no vendor presets (' + (ark && ark.label) + ')');
-    ok(ark && ark.planBased === true, 'ark entry planBased=true (front-end badges 计划内计费)');
-    const pProv2 = sum && sum.byProvider.find(p => p.provider === 'priced');
-    ok(pProv2 && pProv2.planBased === false, 'priced entry planBased=false (real cost shown)');
     const claudeEng = sum && sum.byEngine.find(e => e.engine === 'claude');
-    ok(claudeEng && claudeEng.turns === 1 && claudeEng.planBased === true, 'byEngine claude turns=1, planBased=true');
-
-    // ⑨ budget: current-month trusted CNY spend (priced turns only; planBased/old-month excluded).
-    ok(sum && sum.budget && sum.budget.monthly === 100 && sum.budget.currency === CUR, 'budget monthly/currency echoed');
-    ok(sum && sum.budget && near(sum.budget.spentThisMonth, round6(2 * PER_TURN)), 'budget spentThisMonth = 2×perTurn (' + round6(2 * PER_TURN) + '), got ' + (sum && sum.budget && sum.budget.spentThisMonth));
+    ok(claudeEng && claudeEng.turns === 1 && claudeEng.inTok === 100, 'byEngine claude turns=1, its tokens counted');
 
     // ⑪ 117x-M1 byModel:账本行本来就带 model,这一刀只是把它聚合出来。注入四行——同一 provider 下的第二个
     // 模型(两条不同 ts,验 lastAt 取最近那条)、一条 model 为空串、一条 model 字段整个缺失。
@@ -271,11 +256,11 @@ function readLedgerLines() { try { return fs.readFileSync(LEDGER, 'utf8').split(
     const allPriced = findM(allSum, 'priced', 'fake-model'), monPriced = findM(monSum, 'priced', 'fake-model');
     ok(allPriced && monPriced && allPriced.turns === monPriced.turns + 1 && allPriced.inTok === monPriced.inTok + 1000,
       '⑪ 历史行被聚合:range=all 的 priced/fake-model 比 range=month 多 2020-01 那一回合');
-    // 沿用四个既有维度的同一套口径:planBased 推导 + costsByCurrency 分桶 + 缓存输入。
+    // 沿用四个既有维度的同一套口径:缓存输入。
     const arkM = findM(allSum, 'claude-endpoint:coding.example.com', 'vendor-code-latest');
-    ok(arkM && arkM.planBased === true && Object.keys(arkM.costsByCurrency || {}).length === 0, '⑪ byModel 沿用 finishGroup:计划内计费行 planBased=true 且不进 costsByCurrency');
-    ok(monPriced && monPriced.planBased === false && monPriced.cachedInTok === 2 * CACHED_TOKENS && near((monPriced.costsByCurrency || {})[CUR], round6(2 * PER_TURN)),
-      '⑪ byModel 复用同一套成本/缓存口径(priced/fake-model 本月 = 2×perTurn)');
+    ok(arkM && arkM.inTok === 100 && arkM.outTok === 50, '⑪ byModel 也数第三方端点那一行');
+    ok(monPriced && monPriced.cachedInTok === 2 * CACHED_TOKENS && moneyIn(allSum).length === 0,
+      '⑪ byModel 复用同一套缓存口径,且整份汇总没有金额字段');
 
     // ⑫ 117x-M1 收口:兜底分支的维度键必须与成功分支一致。
     // 读盘出错那一刻端回一个形状不同的载荷,就是「返回什么取决于走了哪条分支」—— 本仓最贵的一类坑。

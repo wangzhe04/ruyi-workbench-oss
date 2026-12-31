@@ -118,32 +118,39 @@ test('a turn of Claude Code that does not go by the new level yet: the sentence 
 test('the effort echo can precede the answer, a change elsewhere can follow it', async () => {
   const a = { id: 'a', engineRoute: byApi }, one = await head(a);
   const tray = page.add('div', 'toastTray');
-  one.open('model'); one.press('model', zh['look.think.careful']);
+  one.open('model'); one.press('model', 'High');
   const save = one.change().at(-1);
   assert.deepEqual(save.body, { threadEffort: 'high' });
   const echo = { sessionId: a.id, choicesAt: 8, engineRoute: byApi, threadEffort: 'high' };
   one.heard(echo);
   await save.answer({ ok: true, session: { ...a, threadEffort: 'high' }, choicesAt: 8 });
   assert.equal(tray.childElementCount, 1);
-  assert.ok(one.says('model').includes(zh['look.think.careful']));
+  assert.ok(one.says('model').includes(' · High'));
   assert.equal(one.menu('model').hidden, false);
-  assert.equal(one.menu('model').querySelector('[data-think="careful"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(one.menu('model').querySelector('[data-level="high"]').getAttribute('aria-pressed'), 'true');
   one.heard({ ...echo, choicesAt: 9, threadEffort: '' }); one.heard(echo);
   assert.equal(one.menu('model').hidden, true);
   assert.equal(a.threadEffort, '');
-  assert.ok(one.says('model').includes(zh['look.think.usual']));
+  assert.ok(!one.says('model').includes(' · '), one.says('model'));
+});
+
+test('the chosen level pressed again: the default of a model nobody knows works, none is marked, and the keyboard stays on the button', async () => {
+  const a = { id: 'a', engineRoute: byApi, threadEffort: 'high' }, one = await head(a), high = () => one.menu('model').querySelector('[data-level="high"]');
+  one.open('model'); assert.equal(high().getAttribute('aria-pressed'), 'true'); high().focus(); high().click();
+  assert.deepEqual(one.change()[0].body, { threadEffort: '' }); await one.change()[0].answer({ ok: true, choicesAt: 3, session: { ...a, threadEffort: '' } });
+  assert.equal(one.menu('model').hidden, false); assert.equal(high().getAttribute('aria-pressed'), 'false'); assert.equal(page.document.activeElement, high());
 });
 
 test('an old effort receipt stays out of another thread and a new service invalidates the open menu', async () => {
   const a = { id: 'a', engineRoute: byApi }, one = await head(a);
   const tray = page.add('div', 'toastTray');
-  one.open('model'); one.press('model', zh['look.think.careful']);
+  one.open('model'); one.press('model', 'High');
   one.state.currentSession = { id: 'b' }; one.thread.render();
   one.open('model');
   await one.change()[0].answer({ ok: true, choicesAt: 8, session: { ...a, threadEffort: 'high' } });
   assert.equal(tray.childElementCount, 0);
   assert.equal(one.menu('model').hidden, false);
-  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.think, 'usual');
+  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]'), null, 'no level chosen, and nobody knows the default of this service');
   one.settings({ rights: { activeProvider: 'q' } });
   assert.equal(one.menu('model').hidden, true);
   assert.ok(one.says('model').includes('q1'));
@@ -154,14 +161,14 @@ test('an old effort receipt stays out of another thread and a new service invali
 
 test('a save arriving before its echo retires a menu reopened with the previous effort', async () => {
   const a = { id: 'a', engineRoute: byApi, threadEffort: 'low' }, one = await head(a);
-  one.open('model'); one.press('model', zh['look.think.careful']);
+  one.open('model'); one.press('model', 'High');
   one.open('model');
-  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.think, 'quick');
+  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.level, 'low');
   await one.change()[0].answer({ ok: true, choicesAt: 8, session: { ...a, threadEffort: 'high' } });
   assert.equal(one.menu('model').hidden, true);
   one.open('model');
   one.heard({ sessionId: 'a', engineRoute: byApi, threadEffort: 'high', choicesAt: 8 });
-  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.think, 'careful');
+  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.level, 'high');
   one.thread.chips.closeMenu();
 });
 
@@ -179,7 +186,7 @@ test('a model change in another window follows the service only for an unpinned 
   await change('m2');
   assert.ok(one.says('model').includes('m2'), one.says('model'));
   one.heard({ sessionId: 'a', choicesAt: 1, engineRoute: route, threadEffort: 'high' });
-  assert.ok(one.says('model').includes('m2') && one.says('model').includes(zh['look.think.careful']));
+  assert.ok(one.says('model').includes('m2') && one.says('model').includes(' · High'));
   assert.equal(one.state.currentSession.engineRoute.model, '');
   one.heard({ sessionId: 'a', choicesAt: 2, engineRoute: byApi });
   await change('m3');
@@ -199,10 +206,10 @@ test('thinking Off in another window replaces effort controls without erasing th
   await change('off');
   assert.ok(one.says('model').includes(zh['look.think.off']), one.says('model'));
   assert.ok(one.open('model').includes(zh['look.think.off.hint']));
-  assert.equal(one.menu('model').querySelector('[data-think]'), null);
+  assert.equal(one.menu('model').querySelector('[data-level]'), null);
   await change('adaptive');
   assert.equal(one.menu('model').hidden, true);
-  assert.ok(one.says('model').includes(zh['look.think.careful']));
+  assert.ok(one.says('model').includes(' · Max'));
   assert.equal(a.threadEffort, 'max');
 });
 
@@ -221,13 +228,13 @@ test('service and CLI defaults from another window reach only threads that follo
   one.open('model');
   await change('high');
   assert.equal(one.menu('model').hidden, true);
-  assert.ok(one.says('model').includes(zh['look.think.careful']));
+  assert.ok(one.says('model').includes(' · High'));
   assert.equal(one.state.config.providers[0].label, 'P');
   one.heard({ sessionId: 'a', choicesAt: 1, engineRoute: byApi, threadEffort: '' });
   await change('low');
-  assert.ok(one.says('model').includes(zh['look.think.usual']));
+  assert.ok(!one.says('model').includes(' · '), one.says('model'));
   one.heard({ sessionId: 'a', choicesAt: 2, engineRoute: { engine: 'agent', agentCliType: 'claude' } });
-  assert.ok(one.says('model').includes(zh['look.think.quick']));
+  assert.ok(one.says('model').includes(' · Low'));
   one.open('model');
   one.settings({ rights: { newLook: false } });
   assert.equal(one.menu('model').hidden, true);
@@ -235,11 +242,11 @@ test('service and CLI defaults from another window reach only threads that follo
 
 test('a failed effort change permits retry, and a competing choice closes the old menu', async () => {
   const a = { id: 'a', engineRoute: byApi, threadEffort: 'low' }, one = await head(a);
-  one.open('model'); one.press('model', zh['look.think.careful']); one.press('model', zh['look.think.usual']);
+  one.open('model'); one.press('model', 'High'); one.press('model', 'Low');
   assert.equal(one.change().length, 1);
   await one.change()[0].refuse({ code: 'session.invalid_effort' });
   assert.equal(a.threadEffort, 'low');
-  one.press('model', zh['look.think.careful']);
+  one.press('model', 'High');
   assert.equal(one.change().length, 2);
   one.heard({ sessionId: a.id, engineRoute: byApi, threadEffort: '', choicesAt: 3 });
   assert.equal(one.menu('model').hidden, true);
@@ -252,11 +259,11 @@ test('a failed effort change permits retry, and a competing choice closes the ol
 test('a partial save explains what persisted, and late errors stay out of another thread', async () => {
   const a = { id: 'a', engineRoute: byApi }, one = await head(a);
   const tray = page.add('div', 'toastTray');
-  one.open('model'); one.press('model', zh['look.think.careful']);
+  one.open('model'); one.press('model', 'High');
   await one.change()[0].answer({ ok: true, session: { ...a, threadEffort: 'high' }, choicesAt: 3, effortDefaultSaved: false });
   assert.ok(tray.textContent.includes(zh['look.think.threadOnly']));
   assert.equal(a.threadEffort, 'high');
-  one.press('model', zh['look.think.quick']);
+  one.press('model', 'Low');
   one.state.currentSession = { id: 'b', engineRoute: byApi }; one.thread.render();
   tray.replaceChildren();
   await one.change()[1].refuse({ code: 'session.effort_unavailable' });

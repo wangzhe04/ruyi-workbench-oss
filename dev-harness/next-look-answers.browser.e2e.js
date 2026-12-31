@@ -182,9 +182,9 @@ function measure() {
         const before = await positions();
         await ev("document.getElementById('lookResultBtn').click(), true"); await sleep(350);
         const during = await positions();
-        const side = await ev("document.getElementById('toolPane').getBoundingClientRect().left");
+        const side = await ev("document.getElementById('toolPane').getBoundingClientRect().left"), edge = await ev("Math.max(...[...document.querySelectorAll('#messages .look-lead, #messages .look-files')].map(n => n.getBoundingClientRect().right))");
         await ev("document.getElementById('lookShutBtn').click(), true"); await sleep(350);
-        ok(before === during && before === await positions() && (width < 1120 || side >= width / 2 + 304), 'C the answer stays still at ' + width + ' ' + locale);
+        ok(before === during && before === await positions() && (width < 1120 || side >= edge + 16), 'C the answer stays still at ' + width + ' ' + locale + ' ' + [edge, side]);
         if (width === 1180) {
           await ev("document.getElementById('railBoardBtn').click(), true");
           await wait("!!document.querySelector('.app-frame.rail-board')");

@@ -104,11 +104,16 @@ async function applyConfigPatch(rawBody, options = {}) {
     }
     if (first) body.providers = [...existing, ...body.providers];
     const merged = { ...current, ...body, ...chosenModelIn(body, current), lastThreadEffort: current.lastThreadEffort }; settleClaudeCode(body, merged);
+    // One role at a time; a level nobody knows changes nothing. `main` is the level a new thread begins with; it is also written when a thread gets another one, so it has its own place.
+    if (Object.hasOwn(body, 'modelEfforts')) {
+      const given = Object(body.modelEfforts); merged.modelEfforts = { ...current.modelEfforts, ...cleanModelEfforts(given) };
+      if (given.main === '' || EffortLevels.ORDER.includes(given.main)) merged.lastThreadEffort = given.main || null;
+    }
     if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
-      const fields = Object.fromEntries(['model', 'models', 'hiddenModels', 'reasoningEffort', 'asrProtocol'].filter(key => Object.hasOwn(given, key)).map(key => [key, given[key]]));
+      const fields = Object.fromEntries(['model', 'models', 'hiddenModels', 'reasoningEffort', 'effortChoices', 'asrProtocol'].filter(key => Object.hasOwn(given, key)).map(key => [key, given[key]]));
       // toolbox- 条目归自动发现所有,与下面整张保存同一条规矩:页面改不了它。
       if (!id.startsWith('toolbox-')) merged.providers = list.map(p => (p && p.id === id ? { ...p, ...fields } : p));
     }

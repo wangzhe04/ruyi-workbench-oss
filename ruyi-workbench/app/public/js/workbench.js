@@ -37,7 +37,7 @@ export function createWorkbenchDomain({
      · 只读 DAG 画布:零依赖分层布局(layoutWorkbenchDAG 纯函数,记忆化 DFS + 环保护)
        + SVG 三次贝塞尔连线(源状态着色 + r2 userSpaceOnUse 方向渐变 + 源实点/靶空环端口)
        + 节点卡 220×88(状态徽标/引擎徽标/模型/活动行/迭代条·门 verdict,渗透语言与 P2 同族)
-     · 底部用量迷你条(累计 tokens/成本/时长,大数字仪表;点击跳右栏用量页)
+     · 底部用量迷你条(累计 tokens/时长,大数字仪表;点击跳右栏用量页)
      · 空态引导卡 + 节点点击跳右栏监控卡高亮。交互(右板/插话/审批/缩放)留 P3b。
    所有不可信文本走 el()/textContent,绝不 innerHTML(XSS 纪律)。
    ============================================================ */
@@ -774,12 +774,11 @@ function wbOpenSide(open) {
     wbSideReturnFocus = null;
   }
 }
-// ④ 底部用量迷你条:本 run 累计 tokens/成本/时长(大数字仪表)。字段缺失显「—」(防御,后端并行落地中)。
+// ④ 底部用量迷你条:本 run 累计 tokens/时长(大数字仪表)。字段缺失显「—」(防御,后端并行落地中)。
 function wbRunMetrics(run) {
   const u = (run && (run.usage || run.usageTotals)) || null;
   const tok = (u && (Number(u.input_tokens || 0) + Number(u.output_tokens || 0))) || Number((run && run.totalTokens) || 0) || 0;
-  const cost = Number(run && run.costUsd != null ? run.costUsd : run && run.totalCostUsd != null ? run.totalCostUsd : (u && u.costUsd) || 0) || 0;
-  return { tok, cost, elapsed: runElapsedMs(run) };
+  return { tok, elapsed: runElapsedMs(run) };
 }
 function renderWorkbenchUsage(run) {
   const host = $('wbUsage'); if (!host) return;
@@ -793,8 +792,6 @@ function renderWorkbenchUsage(run) {
   const metrics = el('div', 'wb-usage-metrics');
   const um = (big, unit, lbl) => { const box = el('div', 'wb-um'); const b = el('b', 'num', big); if (unit) b.appendChild(el('span', 'wb-um-u', unit)); box.appendChild(b); box.appendChild(el('span', 'wb-um-lbl', lbl)); return box; };
   metrics.appendChild(um(m.tok ? fmtTokens(m.tok) : '—', m.tok ? 'tok' : '', t('workflow.usage.tokens')));
-  metrics.appendChild(el('div', 'wb-um-sep'));
-  metrics.appendChild(um(m.cost ? `$${m.cost.toFixed(m.cost < 1 ? 4 : 2)}` : '—', '', t('workflow.usage.cost')));
   metrics.appendChild(el('div', 'wb-um-sep'));
   metrics.appendChild(um(m.elapsed ? fmtDuration(m.elapsed) : '—', '', run.live ? t('workflow.usage.running') : t('workflow.usage.elapsed')));
   host.appendChild(metrics);

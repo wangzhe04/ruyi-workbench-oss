@@ -6,7 +6,7 @@ const { test } = require('node:test'), assert = require('node:assert/strict'), f
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-arbiter-waiting-'));
 Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_TEST_NO_NET_ANCHORS: '1' });
 const { loadServerInternals } = require('../lib/server-internals');
-const app = loadServerInternals(['StewardHooks', 'requestUserQuestion', 'pendingQuestions', 'requestNativePermission', 'pendingPermissions', 'requestPlanApproval', 'pendingPlans', 'clearPendingQuestions', 'createSession', 'readConfig']);
+const app = loadServerInternals(['StewardHooks', 'requestUserQuestion', 'pendingQuestions', 'requestNativePermission', 'pendingPermissions', 'requestPlanApproval', 'pendingPlans', 'clearPendingQuestions', 'createSession', 'readConfig'], { withEval: true });
 const until = async (look, ms = 15000) => { for (const end = Date.now() + ms; !look() && Date.now() < end;) await new Promise(done => setTimeout(done, 20)); return look(); };
 
 test('65: threads that wait for an answer leave their places to others, but not their folders', async () => {
@@ -32,6 +32,22 @@ test('65: threads that wait for an answer leave their places to others, but not 
     assert.ok(await until(() => resumed)); assert.equal((await answer).content, 'x');
     assert.ok(!inFolder.slot, 'resuming keeps the same folder lock');
   } finally { over.abort(); for (const one of threads) app.clearPendingQuestions(one.id, 'the test is over'); for (const slot of slots) slot.release?.(); }
+});
+
+// The check may be slow (it read the usage records while there was a limit on money): who asks in the same moment must not all find the folder free.
+test('four turns for one folder in the same moment run one after the other, also when the check takes time', async () => {
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ configSchema: 9, defaultWorkspace: root, stewardEnabledV1: true, stewardMaxParallelThreads: 8, desktopMcp: { enabled: false } }));
+  const config = await app.readConfig(), cwd = path.join(root, 'same'), stop = new AbortController(), given = [], real = app.__eval('stewardArbiterBlocked'); fs.mkdirSync(cwd);
+  const use = app.__eval('check => { stewardArbiterBlocked = check; }');
+  use(async (...args) => { const found = await real(...args); await new Promise(go => setTimeout(go, 40)); return found; });
+  try {
+    for (const id of ['sess_same_1', 'sess_same_2', 'sess_same_3', 'sess_same_4']) app.StewardHooks.acquireTurnSlot({ sessionId: id, title: id, cwd, config, signal: stop.signal, onEvent() {} }).then(slot => given.push(slot));
+    for (let turn = 1; turn <= 4; turn++) {
+      assert.ok(await until(() => given.length >= turn), 'turn ' + turn);
+      await new Promise(go => setTimeout(go, 400)); assert.equal(given.length, turn, 'nobody else was let in');
+      given[turn - 1].release();
+    }
+  } finally { use(real); stop.abort(); for (const slot of given) slot.release?.(); }
 });
 
 test('one place is shared across permission and plan decisions', async () => {

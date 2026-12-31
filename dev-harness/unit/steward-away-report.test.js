@@ -34,7 +34,7 @@ function restart() { clearInterval(srv.stewardSeen.timer); srv = loadServerInter
 test.after(() => { clearInterval(srv.stewardSeen.timer); fs.rmSync(root, { recursive: true, force: true }); });
 
 let A, B, C, left;
-test('a night: thread by thread with its name, the rounds, what stood still, what did not run, what it cost', async () => {
+test('a night: thread by thread with its name, the rounds, what stood still, what did not run', async () => {
   const now = Date.now();
   left = now - 30 * HOUR;                                   // longer than a day: nothing may be missing
   A = await thread('合同清单'); B = await thread('月度分析'); C = await thread('一整夜还在同一轮');
@@ -49,8 +49,8 @@ test('a night: thread by thread with its name, the rounds, what stood still, wha
   const did = (tool, at, sessionId = '', args = {}, mayAct = 'auto') => ({ seq: 1, at: iso(at), tool, args, targetSessionId: sessionId, permissionMode: '', mayAct, undoRef: null, basis: {}, pressed: false });
   write(steward('decisions-v1.ndjson'), [did('steward_thread_continue', left - HOUR, A.id), did('steward_thread_continue', left + HOUR, A.id), did('steward_thread_continue', left + 2 * HOUR, A.id),
     did('steward_thread_continue', left + 3 * HOUR, B.id), { ...did('steward_thread_continue', left + 3 * HOUR, C.id), pressed: true }, { ...did('steward_schedule_pause', left + 3 * HOUR, '', {}, 'user'), pressed: true }, did('user_stop', left + 3 * HOUR, B.id, {}, 'user'), did('steward_schedule_run_now', left + 4 * HOUR, '', {}, 'user'),
-    did('steward_cost_stopped', left + 5 * HOUR, '', { spent: '5.1 CNY', limit: 5, waiting: 2 }, 'propose'), did('steward_cost_over', left + 8 * HOUR, '', { since: iso(left + 5 * HOUR) }, 'propose')]);
-  write(path.join(root, 'scheduler', 'fires-v1.ndjson'), [['skipped', 'grace_expired'], ['skipped', 'grace_expired'], ['failed', 'x'], ['skipped', 'global_daily_cap'], ['skipped', 'not_started'], ['succeeded', '']]
+    { ...did('steward_cost_stopped', left + 5 * HOUR, '', { spent: '5.1 CNY', limit: 5, waiting: 2 }, 'propose'), basis: { auto: true, origin: 'day-cost' } }]);   // written by a version that had limits on money
+  write(path.join(root, 'scheduler', 'fires-v1.ndjson'), [['skipped', 'grace_expired'], ['skipped', 'grace_expired'], ['failed', 'x'], ['skipped', 'global_daily_cap'], ['skipped', 'not_started'], ['skipped', 'steward_cost'], ['succeeded', '']]
     .map(([outcome, error], i) => ({ seq: i + 1, at: iso(left + (i + 1) * HOUR), taskId: 'sch_1', title: '半小时巡检', occurrenceKey: 'k' + i, phase: 'reconciled', outcome, error })));
   const visit = await srv.stewardVisit({});
   assert.equal(visit.newVisit, true); assert.deepEqual(visit.away.unread, []);
@@ -63,8 +63,8 @@ test('a night: thread by thread with its name, the rounds, what stood still, wha
     ['steward_thread_continue', 3, [['合同清单', 2], ['月度分析', 1]]], ['steward_schedule_run_now', 1, []]], 'what the person pressed, typed to a thread or stopped is theirs, what was before they left is old');
   assert.equal(visit.away.didUnsigned, undefined);
   assert.equal(visit.away.nods, 0);
-  assert.deepEqual(visit.away.still, [{ why: 'cost', from: iso(left + 5 * HOUR), to: iso(left + 8 * HOUR), more: '5', spent: '5.1 CNY' }]);
-  assert.deepEqual(visit.away.tasks, [{ taskId: 'sch_1', title: '半小时巡检', counts: { missed: 2, failed: 1, full: 1 } }]);
+  assert.deepEqual(visit.away.still, []);
+  assert.deepEqual(visit.away.tasks, [{ taskId: 'sch_1', title: '半小时巡检', counts: { missed: 2, failed: 1, full: 1, stewardOff: 1 } }]);
 });
 
 test('the same report comes again after a reload, until the person has been away once more', async () => {
@@ -85,19 +85,18 @@ test('a thread that was at one round all night has a line; one that began after 
   assert.ok(!away.threads.some(row => row.sessionId === now.id));
 });
 
-test('what the steward spent: every request of its own talk, today and since the person left; without a price it says so', async () => {
+test('what the steward used: the tokens of every request of its own talk, today and since the person left', async () => {
   const month = iso(Date.now()).slice(0, 7), today = new Date(); today.setHours(0, 0, 0, 0);
-  const row = (ts, more) => ({ ts: iso(ts), sessionId: 'steward', engine: 'openai', provider: 'p', model: 'm', inTok: 1000, outTok: 100, cachedInTok: 0, cost: 0.5, currency: 'CNY', costTrusted: true, estimated: false, turnSeq: 1, kind: 'aux', note: 'steward', ...more });
+  const row = (ts, more) => ({ ts: iso(ts), sessionId: 'steward', engine: 'openai', provider: 'p', model: 'm', inTok: 1000, outTok: 100, cachedInTok: 0, estimated: false, turnSeq: 1, kind: 'aux', note: 'steward', ...more });
   const yesterday = today.getTime() - HOUR, files = new Map();
-  for (const entry of [row(yesterday), row(today.getTime() + 1), row(Date.now() - 2, { note: 'compact', cost: 2 }), row(Date.now() - 2, { sessionId: 'sess_x', note: 'steward-check', cost: 0.25, currency: 'USD' }),
-    row(Date.now() - 2, { cost: null, currency: null }), row(Date.now() - 2, { costTrusted: false, cost: 9 }), row(Date.now() - 2, { sessionId: 'sess_x', kind: 'turn', note: undefined, cost: 40 })]) {
+  for (const entry of [row(yesterday), row(today.getTime() + 1), row(Date.now() - 2, { note: 'compact' }), row(Date.now() - 2, { sessionId: 'sess_x', note: 'steward-check' }),
+    row(Date.now() - 2, { cost: 9, currency: 'CNY', costTrusted: true }), row(Date.now() - 2, { sessionId: 'sess_x', kind: 'turn', note: undefined })]) {
     const file = path.join(usage, entry.ts.slice(0, 7) + '.jsonl'); files.set(file, [...(files.get(file) || []), entry]);
   }
   for (const [file, entries] of files) write(file, entries);
   assert.ok(month);
   const spent = await srv.stewardSpent({ from: yesterday - 1, to: Date.now() });
-  assert.deepEqual(spent.today, { money: { CNY: 2.5, USD: 0.25 }, tokens: 2200 }, 'the summary of its own talk counts, a thread does not, a plan and a model without a price are told as tokens');
-  assert.deepEqual(spent.away.money, { CNY: 3, USD: 0.25 });
+  assert.deepEqual(spent, { today: 4400, away: 5500 }, 'the summary of its own talk counts, a thread does not');
 });
 
 test('only the person counts as being here: a round of the steward does not, their words do', async () => {
@@ -202,7 +201,7 @@ test('the report counts recorded grants and withholds an uncertain total', async
 
 test('a usage ledger that cannot be read is told as unread, not as 0', async () => {
   const file = path.join(usage, iso(Date.now()).slice(0, 7) + '.jsonl'), config = await srv.readConfig(), real = fs.promises.readFile, open = fs.promises.open;
-  fs.appendFileSync(file, JSON.stringify({ ts: iso(Date.now()), sessionId: 'steward', cost: 1, currency: 'CNY', kind: 'aux', note: 'steward' }) + '\n');
+  fs.appendFileSync(file, JSON.stringify({ ts: iso(Date.now()), sessionId: 'steward', inTok: 7, outTok: 1, kind: 'aux', note: 'steward' }) + '\n');
   const held = work => async (name, ...rest) => { if (path.resolve(String(name)) === path.resolve(file)) throw Object.assign(new Error('held'), { code: 'EBUSY' }); return work.call(fs.promises, name, ...rest); };
   Object.assign(fs.promises, { readFile: held(real), open: held(open) });
   try {
@@ -210,7 +209,7 @@ test('a usage ledger that cannot be read is told as unread, not as 0', async () 
     assert.deepEqual([visit.away.unread, visit.spent], [['spent'], null]);
     assert.equal((await srv.stewardRunnerState(config)).spent, null, 'the line at the head of the page as well');
   } finally { Object.assign(fs.promises, { readFile: real, open }); }
-  assert.ok((await srv.stewardVisit({})).spent.today.money.CNY >= 1);
+  assert.ok((await srv.stewardVisit({})).spent.today >= 8);
 });
 
 test('the page asks before the first look at the inbox after a start: what that look finds is part of the absence', async () => {

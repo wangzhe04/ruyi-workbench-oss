@@ -68,7 +68,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   ok(env.nodes.every(r => r.summary.length <= 1501) && total <= 9 * 1000 + 12, '② 单节点 summary ≤1500 且总量 ≤9k(按节点均摊)');
   ok(env.nodes.every(r => !('result' in r) && !('toolEvidence' in r) && !('progressLog' in r)), '② 信封不带 result/toolEvidence/progressLog');
   ok(env.nodes.every(r => r.structuredResult && r.structuredResult.truncated === true && r.structuredResult.preview.length <= 2000), '② structuredResult 超长 → 截断预览');
-  ok(env.nodes[0].artifacts[0] === 'C:/out/0.txt' && env.usage.toolCalls === 24 && env.usage.tokens.input === 100 && env.usage.costUsd === 0.01 && env.usage.durationMs === 8500, '② artifacts/usage 齐全');
+  ok(env.nodes[0].artifacts[0] === 'C:/out/0.txt' && env.usage.toolCalls === 24 && env.usage.tokens.input === 100 && !('costUsd' in env.usage) && env.usage.durationMs === 8500, '② artifacts/usage 齐全');
   ok(/agent_result\(\{runId, nodeId\}\)/.test(env.more), '② more 指向 agent_result(多节点带 nodeId)');
   ok(JSON.stringify(env).length < 16000, '② 12 节点 × 40k 字全文的信封 < 16KB');
   const wide = srv.buildAgentRunEnvelope({ ...big, nodes: Array.from({length:256}, (_, i) => ({

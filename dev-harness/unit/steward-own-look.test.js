@@ -96,19 +96,11 @@ test('[3] while the person talks it waits; his word goes first, also in the midd
   assert.equal(app.stewardRunnerRuntime.queue.length, 0, 'it is not left in the inbox for a third time'); assert.deepEqual(ended(task).at(-1), ['succeeded', '']);
 });
 
-test('[4] at the limit for costs, or with the steward switched off, it did not run: the history says why, the person is told once', async () => {
-  const task = await made('花费到顶的巡检'), spend = value => app.mutateConfig(config => { config.stewardMaxCostPerDay = value; });
-  const before = notices().length, at = new Date().toISOString(), usage = path.join(world.HOME, 'usage'); fs.mkdirSync(usage, { recursive: true });
+test('[4] however much was spent, it runs; with the steward switched off it did not run', async () => {
+  const task = await made('花了很多的巡检'), before = notices().length, at = new Date().toISOString(), usage = path.join(world.HOME, 'usage'); fs.mkdirSync(usage, { recursive: true });
   fs.appendFileSync(path.join(usage, at.slice(0, 7) + '.jsonl'), JSON.stringify({ ts: at, kind: 'aux', note: 'steward', provider: 'fake', model: 'm', inTok: 1, outTok: 1, cost: 5, currency: 'CNY' }) + '\n');
-  await spend(4);
-  try {
-    assert.equal(await due(task), 'skipped'); assert.equal(await due(task), 'skipped');
-    assert.deepEqual(ended(task), [['skipped', 'steward_cost'], ['skipped', 'steward_cost']]); assert.equal(heard.length, 0);
-    assert.deepEqual([task.state.runsToday.count, task.state.consecutiveFailures, task.state.enabled], [0, 0, true]);
-    assert.deepEqual((await until(() => notices().length > before) && notices()).slice(before), [['not_looked', 'steward_cost']]);
-    const told = world.inbox().at(-1).payload; assert.match(told.summary, /花费到顶的巡检.*没有跑.*花费/); assert.equal(told.wake, true);
-  } finally { await spend(0); }
-  assert.equal(await due(task), 'succeeded', 'and then it goes on');
+  await app.mutateConfig(config => { config.stewardMaxCostPerDay = 4; config.stewardGlobalMaxCostPerDay = 4; });
+  assert.equal(await due(task), 'succeeded'); assert.equal(notices().length, before);
   app.StewardHooks.stopRunner(); assert.equal(await due(task), 'skipped'); app.stewardRunnerRuntime.stopped = false;
   await app.mutateConfig(config => { config.stewardEnabledV1 = false; });
   try { assert.equal(await due(task), 'skipped'); } finally { await app.mutateConfig(config => { config.stewardEnabledV1 = true; }); }

@@ -6,7 +6,7 @@ import { healthSummaryText } from './health-i18n.js';
 import { activeCliRoute, judgesItself, permissionLabelKey, resolveEngineRoute, saidForGood, together } from './steward-chips.js';
 
 // Only saved choices belong here. In particular the engine for a new thread can be the last one used,
-// the provider editor can hold an entirely different list and a daily limit is counted per currency.
+// and the provider editor can hold an entirely different list.
 function servicesLine(c, route, t) {
   if (!Array.isArray(c.providers)) return t('common.loading');
   const providers = chatProviders(c);
@@ -46,11 +46,6 @@ export function settingsLines(config, status, { t, tCount, getLocale, notificati
     ]),
     steward: typeof c.stewardEnabledV1 !== 'boolean' ? loading : !c.stewardEnabledV1 ? t('look.settings.off')
       : stopped ? t('settings.steward.stateStopped') : t(c.stewardExemptDelegationV1 === false ? 'look.settings.on' : 'look.settings.delegate'),
-    cost: !Number.isFinite(c.stewardMaxCostPerDay) ? loading : together([
-      c.stewardMaxCostPerDay > 0 ? t('look.settings.cap', { amount: c.stewardMaxCostPerDay }) : t('look.settings.noCap'),
-      c.stewardGlobalMaxCostPerDay > 0 && t('look.settings.totalCap', { amount: c.stewardGlobalMaxCostPerDay }),
-      (c.stewardMaxCostPerDay > 0 || c.stewardGlobalMaxCostPerDay > 0) && t('look.settings.counted'),
-    ]),
     reminders: notification || loading,
     style: c.outputStyle ? t(c.outputStyle === 'concise' ? 'look.settings.concise' : 'look.settings.detailed') : loading,
     folders: !Array.isArray(c.workspaces) ? loading : !folder ? t('settings.workspacePerm.empty')

@@ -216,6 +216,10 @@ class Element extends Target {
   }
   get textContent() { return this.childNodes.map(node => node.textContent).join(''); }
   set textContent(value) { this.replaceChildren(...(value === '' || value == null ? [] : [String(value)])); }
+  get outerHTML() {
+    const tag = this.tagName.toLowerCase(), names = [this.className && `class="${this.className}"`, ...[...FLAGS].filter(flag => this[flag]), ...Object.keys(this.attributes).sort().map(name => `${name}="${this.attributes[name]}"`)].filter(Boolean);
+    return `<${[tag, ...names].join(' ')}>${this.childNodes.map(node => (node.nodeType === 1 ? node.outerHTML : node.data)).join('')}</${tag}>`;
+  }
   // No parser: what is assigned stands there as its words, without the elements.
   get innerHTML() { return ''; }
   set innerHTML(value) { this.textContent = wordsOf(String(value ?? '')); }

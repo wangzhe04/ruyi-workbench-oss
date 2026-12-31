@@ -6,13 +6,13 @@ import { icon } from './icons.js';
 import { LOOK_EVENT, isNextLook } from './look.js';
 import { createMoves } from './look-moves.js';
 import { settingsLines } from './look-settings-lines.js';
+import { modelTable } from './model-table.js';
 import { findSettings } from './look-settings-search.js';
 
 const lines = [
   ['services', 'look.settings.services', [['settings.providers', 'providers'], ['settings.models.title', 'models', 'cfgMainProvider'], ['settings.steward.threadModels.fastModel', 'models', 'cfgStewardFastProviderId']]],
   ['ask', 'look.settings.ask', [['settings.security.waitTitle', 'security', 'cfgPermissionTimeout']], '#cfgStewardGroupPermission'],
-  ['steward', 'settings.steward.tab', [['settings.steward.group.auto', 'steward', 'cfgStewardGroupAuto']], '#cfgStewardGroupPower > label, #cfgStewardStopBtn'],
-  ['cost', 'settings.limits.spendTitle', [['settings.limits.tab', 'limits']], '#settingsSecSpend > .field-grid:last-of-type, #settingsSecSpend > .field-help'],
+  ['steward', 'settings.steward.tab', [['settings.steward.group.auto', 'steward', 'cfgStewardGroupAuto'], ['settings.limits.tab', 'limits']], '#cfgStewardGroupPower > label, #cfgStewardStopBtn'],
   ['reminders', 'look.knock.reminder', [], '#settingsFoldReminders .notify-settings'],
   ['style', 'look.settings.style', [['settings.catalog.instructions.title', 'basic', 'setcat_appendSystemPrompt'], ['settings.steward.group.persona', 'steward', 'cfgStewardPersonaStyle']]],
   ['folders', 'look.settings.folders', [['settings.defaultWorkspace', 'basic', 'workspaceInput'], ['settings.workspacePerm.add', 'basic', 'workspaceAddInput']]],
@@ -66,7 +66,7 @@ function land(node) {
 
 // A visit lasts until the dialog closes. The tab panels stay mounted (including their unsaved forms).
 // Only immediate controls travel to a line. Restore them before looking up a field or navigating.
-export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
+export function openLookSettings(modal, state, switchTab, onWritten, refresh, save) {
   const visit = createMoves(), { listen, add, later } = visit;
   const head = modal.querySelector('.modal-head'), main = modal.querySelector('.settings-main');
   const page = add(el('div', 'look-settings'), main.parentElement, main);
@@ -77,6 +77,9 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
   const all = button('', () => go('basic'), 'look-word look-settings-all');
   const glyph = icon('search', 16); if (glyph) bar.append(glyph);
   bar.append(search); page.append(bar, count, results, list, all);
+  // The search stands at the top of every page of the settings: from there it leads back to the one that shows what it finds.
+  const seek = add(button('', () => { home(false); search.select(); }, 'look-settings-seek'), head, back.nextSibling), said = el('span'); seek.append(...[icon('search', 16), said].filter(Boolean));
+  const body = $('settingsBody'), title = add(el('h2', 'look-settings-title'), body, body.firstChild), named = () => write(title, main.querySelector('#settingsTabs button[data-stab].active')?.textContent.trim() || '');
   const rows = new Map();
   let expanded = null, moves = null, origin = all, reopen = null, top = 0;
   const overview = () => modal.classList.contains('look-overview');
@@ -105,7 +108,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
       reopen = expanded?.detail.contains(active) ? { row: expanded, link: [...expanded.detail.querySelectorAll('.look-settings-links button')].indexOf(active) } : null;
       fold();
     } else cancelPermission();
-    modal.classList.remove('look-overview');
+    modal.classList.remove('look-overview'); queueMicrotask(named);   // this is said before the page has changed
   }
   function go(tab, target) {
     panels();
@@ -192,7 +195,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
   function paint() {
     if (!isNextLook()) return;
     write(back, t('look.settings.back')); write(all, t('look.settings.all'));
-    search.placeholder = t('look.settings.find'); search.setAttribute('aria-label', search.placeholder);
+    search.placeholder = t('look.settings.find'); search.setAttribute('aria-label', search.placeholder); write(said, search.placeholder); seek.setAttribute('aria-label', search.placeholder);
     const notification = $('notifyStatus').dataset.summary;
     const info = settingsLines(state.config, state.status, { t, tCount, getLocale, notification,
       stopped: $('cfgStewardStopBtn').dataset.stopped === 'true', backup: t($('dataBackupSettings').dataset.summary || 'common.loading') });
@@ -260,8 +263,9 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     const after = [...results.children].map(node => node.textContent).join('\0');
     (after === before && results.children[active] || search).focus();
   }
-  const repaint = () => { paint(); refreshResults(); };
-  listen(modal, 'settings:panels', panels);
+  const table = modelTable({ visit, state, save });
+  const repaint = () => { named(); paint(); refreshResults(); table(); };
+  listen(modal, 'settings:panels', () => { panels(); body.scrollTop = 0; });   // another page begins at its title
   listen(document, CONFIG_CHANGED_EVENT, event => {
     const lang = state.config?.locale;
     if (event.detail?.source === 'status' && lang && lang !== 'auto' && lang !== getLocale()) void setLocale(lang);

@@ -11,7 +11,7 @@
 //   modelRows(...)                  the rows of Ctrl+K
 import { AGENT_CLI_DEFAULT_ID, agentCliMeta, agentCliRetired, agentCliShown, normalizeAgentCliType } from './agent-cli-registry.js';
 import { providerModelChoices } from './model-protocol-selection.js';
-import { chatProviders, el } from './util.js';
+import { chatProviders, el, stewardChatProviders, stewardModelTarget } from './util.js';
 
 const routeOf = raw => {
   if (!raw || typeof raw !== 'object') return null;
@@ -44,6 +44,31 @@ export function unroutedRoute(config) {
   if (last && agentCliRetired(last.agentCliType)) return null;
   if (last && (last.engine !== 'openai' || (config?.providers || []).some(item => item?.id === last.providerId))) return { ...last, model: String(config.lastUsedEngineRoute.model || '') };
   return settingsChoose(config) ? undefined : null;
+}
+// What answers a thread that the steward or the clock opens, when no model is set for it: { provider, model }, or { said: the key of why nobody can be named }.
+// 02 先给新线程选路由，13q 保留可用的对话路由，其余情况才进入 06i 的管家回退顺序。
+export function stewardThreadRoute(cfg) {
+  const providers = stewardChatProviders(cfg).filter(p => p.id && p.enabled !== false
+    && p.id !== 'claude-cli' && !p.id.startsWith('toolbox-'));
+  const resolve = route => {
+    const provider = route && providers.find(p => p.id === route.providerId);
+    if (!provider) return null;
+    const { model, nonChat } = stewardModelTarget(provider, route.model);
+    return nonChat ? null : { provider, model };
+  };
+  const inherited = unroutedRoute(cfg);
+  const global = resolve({ providerId: cfg.activeProvider });
+  const current = inherited === undefined ? global : resolve(inherited);
+  const last = cfg.lastUsedEngineRoute;
+  const selected = current || resolve({ providerId: cfg.stewardProviderId, model: cfg.stewardModel })
+    || global || (last?.engine === 'openai' && resolve(last));
+  // 上次用的是 CLI 时，只有服务端知道它还在不在。若两种结果不同，不预告具体服务。
+  if (inherited?.engine === 'agent' && global && (selected.provider !== global.provider || selected.model !== global.model)) {
+    return { said: 'settings.steward.threadModels.auto' };
+  }
+  if (!selected && inherited === null) return { said: 'settings.steward.fallback.noPrimary' };
+  const target = selected || resolve({ providerId: providers.find(p => !stewardModelTarget(p).nonChat)?.id });
+  return target || { said: 'settings.steward.fallback.unavailable' };
 }
 export function modelStateOf(session, config) {
   const route = threadRouteOf(session);

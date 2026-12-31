@@ -178,8 +178,6 @@ async function stewardThreadDigestRows(config, keep = null) {
     const pendingCount = card && card.pending
       ? (Number(card.pending.permissions) || 0) + (Number(card.pending.questions) || 0) + (Number(card.pending.plans) || 0) + (Number(card.pending.pool) || 0)
       : 0;
-    const usage = slice.usage || null;
-    const costs = usage && usage.costsByCurrency ? Object.values(usage.costsByCurrency) : [];
     // 116h(§8.10「排队可解释」):总览行的等待原因也走 06i 的 waitReasonFor 单点 —— 管家在提示词里
     // 读到的那句话,与 steward_thread_status / 看板 / steward_missions 逐字相同。
     const wait = waitReasonFor({ pending: pendingCount }, stewardArbiterWait(sid));
@@ -223,7 +221,6 @@ async function stewardThreadDigestRows(config, keep = null) {
         // 与 116f 的原措辞一致;新增的是等锁/等预算/等并发位三种)。
         waitReason: wait ? wait.label : '',
         permissionMode: stewardThreadPermissionMode(head, config),
-        cost: costs.length ? costs.reduce((a, b) => a + (Number(b) || 0), 0) : null,
       },
     });
   }

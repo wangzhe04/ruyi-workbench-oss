@@ -19,15 +19,16 @@ const thread = (sessionId, state) => ({ sessionId, title: sessionId, state });
 const question = (id, options, extra = {}) => ({ id, sessionId: id, type: 'question', payload: { questions: [{ question: 'Which day?', options, ...extra }] } });
 const pending = item => ({ sessionId: item.sessionId, interventionId: item.id, title: item.sessionId, type: item.type });
 
-test('one place per intervention, then outcomes with failures first, then active work', () => {
+test('one place per intervention, then what failed, then active work, then what is over', () => {
   const now = Date.now(), items = ['a', 'b'].map(id => question(id, ['One', 'Two']));
   items[0].requestedAt = now - 50000; items[1].deadlineAt = now + 20000;
   const visit = { pending: items.map(pending), away: { threads: [thread('c', 'done'), thread('d', 'stopped'), thread('e', 'review'), thread('f', 'stopped')] },
     threads: [thread('a', 'needs_you'), thread('c', 'done'), thread('g', 'running'), thread('h', 'running'), thread('i', 'done')] };
   const rail = [thread('d', 'fail'), thread('h', 'queue'), { sessionId: 'i', mark: 'done', word: 'mission.state.review' }];
-  const [wait, over, running] = report.returnGroups(visit, items, rail, now);
+  const [wait, failed, running, over] = report.returnGroups(visit, items, rail, now);
   assert.deepEqual(wait.map(row => row.id), ['b', 'a']);
-  assert.deepEqual(over.map(row => [row.sessionId, row.word]), [['d', 'rail.word.fail'], ['c', 'rail.word.done'], ['e', 'mission.state.review'], ['f', 'rail.word.stopped'], ['i', 'mission.state.review']]);
+  assert.deepEqual(failed.map(row => [row.sessionId, row.word]), [['d', 'rail.word.fail'], ['f', 'rail.word.stopped']], 'what did not end by itself stands before what runs');
+  assert.deepEqual(over.map(row => [row.sessionId, row.word]), [['c', 'rail.word.done'], ['e', 'mission.state.review'], ['i', 'mission.state.review']]);
   assert.deepEqual(running.map(row => row.mark), ['run', 'queue']);
 });
 
@@ -167,7 +168,7 @@ test('untouched threads in either visit list do not count as running', async () 
   const { row, heading } = show(visit, [], [{ sessionId: 'new', state: '', word: '' }]);
   assert.equal(heading(), 'Welcome back. Nothing needs you.');
   assert.equal(row.querySelectorAll('.look-return-one').length, 0);
-  const [, done, running] = report.returnGroups(visit, [], [{ sessionId: 'new', mark: 'done' }, { sessionId: 'watched', state: 'run' }]);
+  const [, , running, done] = report.returnGroups(visit, [], [{ sessionId: 'new', mark: 'done' }, { sessionId: 'watched', state: 'run' }]);
   assert.deepEqual(done.map(one => one.sessionId), ['new']);
   assert.deepEqual(running.map(one => one.sessionId), ['watched']);
 });
@@ -400,6 +401,15 @@ test('an empty return and a running turn that ends before the next visit', async
   running.refresh([], [{ sessionId: 'now', state: 'done', word: 'rail.word.done', says: 'All done' }]);
   assert.match(running.heading(), /1 done/);
   assert.equal(button.querySelector('.look-return-line').textContent, 'All done');
+});
+
+test('each line ends with how long it has been going on, or when it was over', async () => {
+  await i18n.setLocale('en-US'); const { spanOf, clockOf } = await page.load('look-time.js');
+  const now = Date.now(), { row, refresh } = show({ threads: [thread('now', 'running')] }), at = () => row.querySelector('.look-return-at').textContent;
+  assert.equal(at(), '', 'nobody knows since when');
+  refresh([], [{ sessionId: 'now', state: 'run', word: 'rail.word.run', since: now, began: now - 20000 }]); assert.equal(at(), '', 'the first minute would only tick');
+  refresh([], [{ sessionId: 'now', state: 'run', word: 'rail.word.run', since: now, began: now - 5 * 60000 }]); assert.equal(at(), spanOf(5 * 60000, i18n.t), 'since it began, not since its last step');
+  refresh([], [{ sessionId: 'now', state: 'done', word: 'rail.word.done', since: now, began: now - 5 * 60000 }]); assert.equal(at(), clockOf(now));
 });
 
 test('a stopped turn stays stopped until the thread actually resumes', () => {

@@ -168,7 +168,8 @@ test('[U] 服务商卡片的协议能力位与候选值和服务端清洗口径�
     return (normalized.config || normalized).providers.find(p => p.id === 'u');
   };
   // 下拉里的每一个候选值,服务端清洗后原样落盘(空串 = 缺省:推理强度为 '',Anthropic 三项不落字段)
-  for (const v of fe.PROVIDER_REASONING_EFFORT_CHOICES) assert.equal(get({ reasoning: true, reasoningEffort: v }).reasoningEffort, v, `reasoningEffort ${JSON.stringify(v)}`);
+  const { EFFORT_ORDER } = await import('../../ruyi-workbench/app/public/js/thread-effort.js');
+  for (const v of ['', ...EFFORT_ORDER]) assert.equal(get({ reasoning: true, reasoningEffort: v }).reasoningEffort, v, `reasoningEffort ${JSON.stringify(v)}`);
   for (const v of fe.ANTHROPIC_AUTH_CHOICES) assert.equal(get({ anthropicAuth: v }).anthropicAuth || '', v, `anthropicAuth ${JSON.stringify(v)}`);
   for (const v of fe.ANTHROPIC_THINKING_CHOICES) assert.equal(get({ anthropicThinking: v }).anthropicThinking || '', v, `anthropicThinking ${JSON.stringify(v)}`);
   assert.equal(get({ anthropicFallbacks: 'off' }).anthropicFallbacks, 'off');

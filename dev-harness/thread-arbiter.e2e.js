@@ -154,7 +154,7 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
   // 121 波 K0(34 号文 §8.4):stewardEnabledV1 的默认值翻成 true,所以「开关关」这一路不能再靠缺省
   // ——①三条断言(零 agent_resource / 两条路由 409 steward.disabled)钉的就是【显式关】那一档,必须写死。
   writeConfig(HOME, { stewardEnabledV1: false });          // 主进程:开关【关】着启动(①)
-  writeConfig(HOME2, { stewardEnabledV1: true, stewardMaxParallelThreads: 1, stewardGlobalMaxTurnsPerHour: 2000, stewardGlobalMaxCostPerDay: 0 });
+  writeConfig(HOME2, { stewardEnabledV1: true, stewardMaxParallelThreads: 1, stewardGlobalMaxTurnsPerHour: 2000 });
   const cwds = {};
   for (const name of ['a', 'b', 'c', 'd', 'e', 'f', 'shared']) {
     cwds[name] = path.join(HOME, 'ws-' + name);
@@ -219,7 +219,7 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
     }
 
     /* ═════════ 打开管家:并发上限 2 ═════════ */
-    await setConfig({ stewardEnabledV1: true, stewardMaxParallelThreads: 2, stewardGlobalMaxTurnsPerHour: 2000, stewardGlobalMaxCostPerDay: 0 });
+    await setConfig({ stewardEnabledV1: true, stewardMaxParallelThreads: 2, stewardGlobalMaxTurnsPerHour: 2000 });
     {
       const st = await req(WP, 'GET', '/api/steward/arbiter', undefined, hdr);
       ok(st.status === 200 && st.body.enabled === true && st.body.maxParallel === 2, '开:GET /api/steward/arbiter 返回 enabled + maxParallel=2');
@@ -418,26 +418,17 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
       ok(budgetEvt && budgetEvt.resources[0] === 'steward:budget', '⑧ 等预算也走既有 agent_resource,资源名 steward:budget');
     }
 
-    /* ═════════ ⑧b(每日花费上限:每种货币各算各的,不相加)═════════ */
+    /* ═════════ ⑧b(钱不拦人:旧设置里的每日花费上限不起作用)═════════ */
     {
       const ledger = path.join(HOME, 'usage', new Date().toISOString().slice(0, 7) + '.jsonl');
       fs.mkdirSync(path.dirname(ledger), { recursive: true });
-      const spend = (cost, currency) => fs.appendFileSync(ledger, JSON.stringify({ ts: new Date().toISOString(), sessionId: 'sess_other', engine: 'openai', provider: 'p', model: 'm', inTok: 1, outTok: 1, cost, currency, costTrusted: true, kind: 'turn' }) + '\n');
-      const ask = async message => { const id = await newSession('spend-' + message, cwds.d); return stream(WP, { sessionId: id, message, cwd: cwds.d }, hdr); };
-      await setConfig({ stewardGlobalMaxCostPerDay: 50 });
-      spend(30, 'CNY'); spend(25, 'JPY');
-      await sleep(2100);   // 花费有 2 秒的缓存
-      const free = await ask('30 元加 25 日元');
-      ok(free.events.some(e => e.type === 'result' && e.ok === true) && !free.events.some(e => e.type === 'agent_resource'), '⑧b 30 CNY 与 25 JPY 不相加:上限 50 没到,照常跑');
-      spend(20.4, 'CNY');
-      await sleep(2100);
-      const held = ask('50.4 元');
-      await sleep(600);
-      const day = (await req(WP, 'GET', '/api/steward/arbiter', undefined, hdr)).body;
-      ok(day.day.cost === 50.4 && day.day.currency === 'CNY' && day.queue[0]?.wait?.label.includes('50.4 CNY'), `⑧b 到了上限的是人民币那一份,话里带着币种(实测 ${JSON.stringify([day.day, day.queue[0]?.wait])})`);
-      await setConfig({ stewardGlobalMaxCostPerDay: 1000 });
-      const waited = (await held).events.find(e => e.type === 'agent_resource' && e.state === 'waiting');
-      ok(waited && waited.wait && waited.wait.axis === 'cost_per_day' && waited.wait.spent === 50.4 && waited.wait.currency === 'CNY' && waited.wait.limit === 50, `⑧b 等待事件说清是哪条上限、花了多少(实测 ${JSON.stringify(waited && waited.wait)})`);
+      fs.appendFileSync(ledger, JSON.stringify({ ts: new Date().toISOString(), sessionId: 'sess_other', engine: 'openai', provider: 'p', model: 'm', inTok: 1, outTok: 1, cost: 5000, currency: 'CNY', costTrusted: true, kind: 'turn' }) + '\n');
+      await setConfig({ stewardMaxCostPerDay: 0.01, stewardGlobalMaxCostPerDay: 0.01 });
+      const id = await newSession('spend', cwds.d);
+      const free = await stream(WP, { sessionId: id, message: '花了 5000 之后照常跑', cwd: cwds.d }, hdr);
+      ok(free.events.some(e => e.type === 'result' && e.ok === true) && !free.events.some(e => e.type === 'agent_resource'), '⑧b 今天记着 5000 元、旧上限写着 0.01:照常跑,一刻不等');
+      const arbiter = (await req(WP, 'GET', '/api/steward/arbiter', undefined, hdr)).body, kept = Object.keys(JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8')));
+      ok(!('day' in arbiter) && !kept.some(key => /MaxCostPerDay/.test(key)), `⑧b 仲裁器不报当天花费,设置里也不留这两个键(实测 ${JSON.stringify(arbiter.day)})`);
     }
 
     /* ═════════ ⑨(原因单一性:lock 压过 slot)═════════ */
@@ -577,14 +568,11 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
     // ③ 那一节两条回合之间隔了 150ms,先到的早就写进 running 了 —— 它测的是「排队看得懂」,不是竞态。
     // 这一节把 4 条【同 cwd】的回合真正同时发出去(零间隔):修前 stewardAcquireTurnSlot 对全新条目走的是
     // 「查一次 blocked -> 不阻塞就立刻 grant」的未同步快路径,中间隔着 readConfig / hasPending /
-    // arbiterBudget 三次真实 await,四条会一起判定「没人占着」然后各自 grant,写互斥形同虚设。
+    // arbiterBudget 三次真实 await(4.0 起预算闸不再读台账,只剩前两次),四条会一起判定「没人占着」然后各自 grant,写互斥形同虚设。
     // 修后:全新条目也先入队,准入判定与写进 running 由 drain 在同一同步段里做。
     {
       // 并发位撑开:唯一还能挡住它们的只剩 cwd 写锁。
-      // stewardGlobalMaxCostPerDay 必须【大于 0】—— 它决定 stewardArbiterBlocked 里的预算闸要不要真去读
-      // 用量台账(一次真实磁盘读)。上限是 0 时那一步不 await 任何真东西,四条申请会被微任务顺序意外
-      // 串起来,竞态根本不出现;上限 >0 才是用户的常态配置,也才是这条 TOCTOU 的真实触发条件。
-      await setConfig({ stewardMaxParallelThreads: 8, stewardGlobalMaxCostPerDay: 100 });
+      await setConfig({ stewardMaxParallelThreads: 8 });
       const ids = [];
       for (let i = 0; i < 4; i++) ids.push(await newSession('toctou-' + i, cwds.shared));
       const s = sampler(WP, hdr);
@@ -615,7 +603,7 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
       if (!linked) {
         console.log('SKIP ⑬ 本机建不出目录联接(需要 junction 支持),跳过 realpath 归一化判定');
       } else {
-        await setConfig({ stewardMaxParallelThreads: 8, stewardGlobalMaxCostPerDay: 0 });
+        await setConfig({ stewardMaxParallelThreads: 8 });
         const real = await newSession('junction-real', cwds.shared);
         const viaLink = await newSession('junction-link', linkPath);
         const s = sampler(WP, hdr);
@@ -648,7 +636,7 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
             .map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
         } catch { return []; }
       };
-      await setConfig({ stewardMaxParallelThreads: 1, stewardGlobalMaxCostPerDay: 0 });
+      await setConfig({ stewardMaxParallelThreads: 1 });
       const head = await newSession('audit-head', cwds.a);
       const queuedOne = await newSession('audit-queued', cwds.b);
       const runs = [stream(WP, { sessionId: head, message: '占位', cwd: cwds.a }, hdr)];
@@ -676,7 +664,7 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
     // 线程可以和【正在写同一个目录、持锁运行中】的另一条正面撞上。语义不改(它不该等 —— 用户正在
     // 答复它),但两个写者要彼此可见:pendingWriters + 一条 agent_resource 提示。
     {
-      await setConfig({ stewardMaxParallelThreads: 4, stewardGlobalMaxCostPerDay: 0 });
+      await setConfig({ stewardMaxParallelThreads: 4 });
       const writer = await newSession('p215-writer', cwds.shared);
       const pending = await newSession('p215-pending', cwds.shared);   // 与写者【同一个】工作文件夹
       fs.writeFileSync(path.join(HOME, 'sessions', `${pending}.interventions.ndjson`),

@@ -824,7 +824,7 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
     ctx?.dropped?.push({ replay: true });
     return { ...body, messages };
   }
-  const mentioned = ['thinking', 'output_config', 'temperature', 'top_p', 'top_k', 'fallbacks'].filter(k => body[k] !== undefined && new RegExp('\\b' + k + '\\b', 'i').test(msg));
+  const mentioned = ['thinking', 'output_config', 'temperature', 'top_p', 'top_k', 'fallbacks'].filter(k => body[k] !== undefined && (new RegExp('\\b' + k + '\\b', 'i').test(msg) || k === 'output_config' && body[k].effort && /\beffort\b/i.test(msg)));
   // 「output_config.effort 'xhigh' is not supported when thinking is disabled」说的是 effort,thinking 只是顺带提到:不能把用户关掉的思考又放开。
   const named = mentioned.includes('output_config') ? ['output_config'] : mentioned;
   if (named.length && /extra inputs|not permitted|unknown|unsupported|not\s*support|unrecognized|invalid|not allowed|(?:should|must) be|expected|missing/i.test(msg)) {

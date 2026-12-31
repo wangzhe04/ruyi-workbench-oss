@@ -7,7 +7,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   S2 「模型分配」表每一行都能选、选中即存：主模型（服务商与命令行引擎两种）、新线程默认引擎、管家、强／快两档、
 //      子代理、上下文压缩、句尾改错；「不单独选」那一项按实际落到哪个模型说人话，服务商卡片上的也一样（S2p–S2u）；
 //   S3 「权限与安全」：切「智能自动」在本页就地展开确认（确认前不落盘，确认后带 confirm:true 落盘），两条等待时限即存；
-//   S4 「用量与限额」：月度预算与回合看门狗即存；
+//   S4 「用量与限额」：没有按金额的格子，回合看门狗即存；
 //   S5 缺陷①（草稿过期会回滚）：设置页第一次打开之后，别的写口（弹窗外的一次 POST /api/config —— 线程头「设为新任务
 //      默认」、管家改配置走的都是这种路）改了服务商的推理强度与缺省模型；再打开设置、改一张卡片、期间又有一次外部改动，
 //      按「保存服务商」—— 三处外部改动与用户的改动都在盘上，一个字没回滚；保存条与导航小圆点跟着干净；
@@ -222,7 +222,7 @@ const SIMPLE_TABS = PRO_TABS;
 
     /* ═════════ S4 用量与限额 ═════════ */
     await switchTab('limits');
-    ok(await setInput('#cfgUsageBudgetMonthly', '200') && Boolean(await waitConfig(c => c.usageBudget && c.usageBudget.monthly === 200)), 'S4a 月度预算即存');
+    ok(await ev(`!document.querySelector('#settingsSecSpend, [id^="cfgUsageBudget"], [id^="cfgClaudePrice"], [id$="MaxCostPerDay"]') && !/花费|月度|单价|币种|金额/.test(document.getElementById('stab-limits').innerText)`), 'S4a 用量与限额里没有按金额的上限、预算与单价');
     ok(await setInput('#cfgTurnIdleMinutes', '5') && Boolean(await waitConfig(c => c.turnIdleTimeoutMs === 300000)), 'S4b 回合看门狗（分钟）即存为 300000 ms');
     ok(await setInput('#cfgStewardMaxParallelThreads', '3') && Boolean(await waitConfig(c => c.stewardMaxParallelThreads === 3)), 'S4c 并发上限（管家那一格搬来了，仍由管家域接线）即存');
 
@@ -293,8 +293,8 @@ const SIMPLE_TABS = PRO_TABS;
     ok(await visible('#modelAssignList [data-assign="subagent"]') && await visible('#modelAssignList [data-assign="steward"]'),
       'S7d 模型分配：子代理那一行简易档也看得见（不再收起），管家那一行照常');
     await switchTab('limits');
-    ok(await visible('#cfgOpenaiMaxToolIterations') && await visible('#settingsSecWorkflow') && await visible('#cfgUsageBudgetMonthly'),
-      'S7e 用量与限额：工具调用起始轮数、工作流、月度预算简易档都看得见');
+    ok(await visible('#cfgOpenaiMaxToolIterations') && await visible('#settingsSecWorkflow'),
+      'S7e 用量与限额：工具调用起始轮数、工作流简易档都看得见');
     const budgetCopy = await ev(`document.getElementById('cfgOpenaiMaxToolIterations').closest('.field-block').innerText`);
     ok(/工具调用起始轮数/.test(budgetCopy) && /1–200/.test(budgetCopy) && /每次加 50 轮/.test(budgetCopy) &&
       /无固定总上限/.test(budgetCopy) && !/300/.test(budgetCopy), 'S7e2 显示起始范围和续增规则，移除旧的 300 轮上限');
