@@ -93,8 +93,9 @@ async function main(args) {
   const view=await request('/api/status');
   if(view.previewChannel!=='4.0' || !view.dataRoot || canonical(view.dataRoot)!==canonical(data) || !Array.isArray(view.config?.providers))throw new Error('preview');
   // Speech components put themselves into the same list (04f, toolbox-...). They are no service of the user's, and
-  // a saved list always keeps them (06k). The server's own check counts them, so it is asked only for a list without any.
+  // a saved list keeps them (06k) while there is room for them: a list ends after 20 (01-config). The server's own check counts them, so it is asked only for a list without any.
   if(view.config.providers.some(p=>!String(p?.id || '').startsWith('toolbox-')))throw new Error('exists');
+  if(patch.providers.length+view.config.providers.length>20)throw new Error('limit');
   if(view.config.providers.length)delete patch.requireEmptyProviders;
   if(!apply){console.log('检查完成。没有写入设置，也没有调用模型。');return;}
   await request('/api/config','POST',patch);
@@ -109,7 +110,7 @@ if (require.main===module) main(process.argv.slice(2)).catch(e=>{
     protected:'此文件含受保护的凭据引用或显示用的掩码，无法单独复用。请在预览版「设置 → 服务商」配置对话连接。未写入设置。',
     exists:'预览版已有服务商，未覆盖。请在预览版设置中管理已有连接。',
     source:'找不到可读取的如意配置。请把正式版的 config.json 文件拖到启动脚本上。',
-    limit:'来源超过 20 家服务商，已停止，避免丢失配置。',
+    limit:'服务商（加上语音组件）超过 20 家，已停止，避免丢失配置。',
     verify:'未能核对保存结果，请到预览版检查服务商和管家模型。',
     usage:'参数为 --check 或 --apply，后面可选填本机如意 config.json 的路径。',
   };

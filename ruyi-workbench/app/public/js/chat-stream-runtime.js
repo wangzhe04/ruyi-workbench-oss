@@ -820,6 +820,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (sessionSelectionSeq() !== selectedSeq || (state.currentSession?.id || '') !== selectedId) return;
       if (!state.currentSession) {
         const created = await newSession();
+        await threadBeingCreated();   // 框和托盘要等换手那一拍才归新线程（session-experience.js）；先发的话，框里的字清不掉
         if (!created || state.currentSession?.id !== created.id) return;
       }
       const imageSessionId = state.currentSession.id, imageSelection = sessionSelectionSeq();

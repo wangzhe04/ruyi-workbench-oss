@@ -308,6 +308,13 @@ const { ok } = runner;
     await fx.evaluate(`(() => { const n = document.getElementById('promptInput'); n.value = 'x'.repeat(99999) + '🌍THE END'; n.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     await fx.reload();
     ok(Boolean(await fx.waitForEval(`window.state.currentSession?.id === '${ids.A}' && document.getElementById('promptInput').value === 'x'.repeat(99999) + '🌍THE END' ? 1 : null`)), 'E10 刷新后输入框里的长草稿保留全文');
+    // The very first sentence: there is no thread, Enter makes one.
+    await draft(''); for (const row of (await fx.request('GET', '/api/sessions')).json.sessions) await fx.request('DELETE', '/api/sessions/' + row.id);
+    await fx.reload(); await fx.waitForEval(`window.state.config && !window.state.currentSession ? 1 : null`);
+    await addFile('first.txt'); await focus(); await type('first of all'); await enter();
+    const wentOut = Boolean(await fx.waitForEval(`[...document.querySelectorAll('#messages .message.user, #messages .msg.user')].some(n => n.textContent.includes('first of all')) ? 1 : null`));
+    page = await snapshot(); const left = await fx.evaluate(`[window.state.attachments.length, JSON.parse(localStorage.getItem('wcw.drafts') || '{}')[window.state.currentSession.id] || '']`);
+    ok(wentOut && page.draft === '' && left[0] === 0 && left[1] === '', `E17 一条线程都没有时发出第一句：框和附件都清空（${JSON.stringify([wentOut, page.draft, left])}）`);
     ok(fx.exceptions.length === 0, '页面无未捕获异常: ' + fx.exceptions.join(' | '));
   } catch (error) { runner.fail(error.stack || error); }
   finally { if (fx) await fx.close({ keepRoot: false }); }

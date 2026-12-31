@@ -90,6 +90,12 @@ async function besideSpeech(helper, env, service) {
   fs.writeFileSync(path.join(data, 'runtime.json'), JSON.stringify({ port: Number(port), token: 'stand-in' }));
   const run = () => new Promise(done => execFile(process.execPath, [cli, '--apply', source], { cwd: files, env, windowsHide: true, timeout: 20000 },
     (error, out, err) => done({ code: error ? error.code : 0, text: String(out) + String(err) })));
+  // 20 is the most that a list holds: with the speech component the last one would push it out.
+  const usual = fs.readFileSync(source), full = JSON.parse(String(usual).replace(/^\uFEFF/, ''));
+  fs.writeFileSync(source, JSON.stringify({ ...full, providers: Array.from({ length: 20 }, (_, i) => service('s' + i, 'chat')) }));
+  const many = await run();
+  fs.writeFileSync(source, usual);
+  ok(many.code === 1 && many.text.includes('超过 20 家') && !got.length, '放不下语音组件时停下，不写设置');
   const first = await run(), second = await run();
   server.close();
   ok(first.code === 0 && got.length === 1 && got[0].providers.length === 3 && !Object.hasOwn(got[0], 'requireEmptyProviders'), '语音组件自己登记的那一条不挡导入');
