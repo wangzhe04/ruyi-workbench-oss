@@ -1499,7 +1499,7 @@
   "migration.import.entries.one": "{{count}} 条记忆（{{core}} 条进核心）",
   "migration.import.entries.other": "{{count}} 条记忆（{{core}} 条进核心）",
   "migration.import.userModified": "你改过导入的条目，来源更新时不会自动覆盖",
-  "migration.import.mcp": "MCP（已用 {{used}} / {{limit}}）",
+  "migration.import.mcp": "MCP（如意里已有 {{used}} 个）",
   "migration.import.noMcp": "其它工具里没有找到 MCP 配置。",
   "migration.import.skills": "技能",
   "migration.import.skillsHint": "直接读取：跟着来源走，来源删了这里也没了；复制到如意后归如意所有，与来源脱钩。",
@@ -6737,7 +6737,7 @@
   ,"settings.catalog.scheduler.hint": "关闭后暂停全部定时任务，不删配置，重开恢复"
   ,"settings.catalog.stewardPace.title": "管家的分寸"
   ,"settings.catalog.cliDirs.title": "额外可访问的目录"
-  ,"settings.catalog.cliDirs.hint": "Claude Code 等命令行引擎在工作文件夹外可额外读写的文件夹，每行一个绝对路径，最多 20 个。"
+  ,"settings.catalog.cliDirs.hint": "Claude Code 等命令行引擎在工作文件夹外可额外读写的文件夹，每行一个绝对路径。"
   ,"settings.catalog.networkExtra.title": "更多联网选项"
   ,"settings.catalog.mcpExtra.title": "如意自带的工具与连接器"
   ,"settings.catalog.diagnostics.title": "运行与索引"
@@ -6974,7 +6974,7 @@
   ,"settings.skills.section.skills": "技能"
   ,"settings.skills.section.playbooks": "一键任务"
   ,"settings.skills.section.templates": "提示词模板"
-  ,"settings.skills.skills.hint": "开启「常驻」的技能会自动带入每个新线程，最多 8 个"
+  ,"settings.skills.skills.hint": "开启「常驻」的技能会自动带入每个新线程"
   ,"settings.skills.playbooks.hint": "管理已保存的「一键任务」，可从首页直接复用"
   ,"settings.skills.templates.hint": "在命令面板用「把当前输入存为模板」保存，选「模板 → 名称」填入"
   ,"settings.skills.loading": "正在读取…"

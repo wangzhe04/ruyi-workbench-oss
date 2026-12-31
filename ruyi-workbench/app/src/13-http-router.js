@@ -260,7 +260,7 @@ async function memoryReadFolder(query, config) {
 
 // 第 116 波 116-2e:POST /api/session/skills 的核心,零行为抽出为 setSessionSkillsCore。
 // 为什么抽:`steward_skill_toggle`(§3.5「内容管理」行)必须与路由【共用同一段判据】—— 校验 id 在
-// 注册表里存在且 kind==='skill'、去重、截 8、来源锁定(P2-2 防调包)、活动回合同步(P2-3 防被回合
+// 注册表里存在且 kind==='skill'、去重、来源锁定(P2-2 防调包)、活动回合同步(P2-3 防被回合
 // 收尾覆盖)。管家另写一份等于第二套语义,迟早两边打架。
 // 返回 { ok:true, skills } 或 { ok:false, error:'session not found' }(路由把它翻成 404;
 // 管家工具把它翻成 not_found 稳定信封)。
@@ -777,7 +777,7 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: true, skills }));
   }
   // v1 技能体系: 设置本会话启用的技能。body {sessionId, skills:[ids 或 {id}]}。校验 id 存在于注册表且 kind==='skill'、
-  // 去重、截 8,每项落盘为 {id, source}(P2-2 来源锁定),写 session 后回 {ok, skills}。浏览器调用受 uiMutatingRoute
+  // 去重,每项落盘为 {id, source}(P2-2 来源锁定),写 session 后回 {ok, skills}。浏览器调用受 uiMutatingRoute
   // token 门(P3-7,与 /api/sessions 同级);非浏览器 loopback(e2e)仍只走 same-origin。
   if (req.method === 'POST' && pathname === '/api/session/skills') {
     const body = await readJsonBody(req);

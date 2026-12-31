@@ -92,9 +92,8 @@ async function main(args) {
   const view=await request('/api/status');
   if(view.previewChannel!=='4.0' || !view.dataRoot || canonical(view.dataRoot)!==canonical(data) || !Array.isArray(view.config?.providers))throw new Error('preview');
   // Speech components put themselves into the same list (04f, toolbox-...). They are no service of the user's, and
-  // a saved list keeps them (06k) beside the services. The server's own check counts them, so it is asked only for a list without any.
+  // a saved list keeps them (06k) beside the services; the server's own check does not count them either.
   if(view.config.providers.some(p=>!String(p?.id || '').startsWith('toolbox-')))throw new Error('exists');
-  if(view.config.providers.length)delete patch.requireEmptyProviders;
   if(!apply){console.log('检查完成。没有写入设置，也没有调用模型。');return;}
   await request('/api/config','POST',patch);
   const saved=(await request('/api/status')).config;

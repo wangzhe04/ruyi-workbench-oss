@@ -7,8 +7,8 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // Asserts:
 //   (a) GET /api/skills?cwd= merges FOUR sources (builtin skill / user skill / project skill / command / playbook)
 //       and a project skill OVERRIDES a same-id user skill.
-//   (b) POST /api/session/skills: enable valid ids (each stored as {id, source} — P2-2), cap at 8 (send 10 →
-//       keep exactly the first 8), reject invalid/non-skill ids.
+//   (b) POST /api/session/skills: enable valid ids (each stored as {id, source} — P2-2), as many as are sent and in
+//       their order, reject invalid/non-skill ids.
 //   (c) A provider turn with skills enabled: captured request body's system prompt carries the skill index line
 //       AND the tools array carries skill_read.
 //   (d) With FAKE_TOOL_SEQUENCE the model calls skill_read{id:demo-skill} → tool_result carries the SKILL.md full
@@ -194,13 +194,13 @@ function stopFake() { return new Promise(resolve => { if (fake && fake.pid) { tr
     const S2 = await mkSession();
     const S3 = await mkSession();
 
-    // ---------- (b) enable API: valid / cap 8 / reject invalid ----------
+    // ---------- (b) enable API: valid / no count / reject invalid ----------
     const enDemo = await postJson(WB_PORT, '/api/session/skills', { sessionId: S1.id, skills: ['demo-skill'] });
     ok(enDemo.status === 200 && enDemo.body && enDemo.body.ok && JSON.stringify(idsOf(enDemo.body.skills)) === JSON.stringify(['demo-skill']), '(b) enable valid skill → ["demo-skill"] (got ' + JSON.stringify(enDemo.body && enDemo.body.skills) + ')');
     ok(enDemo.body && enDemo.body.skills && enDemo.body.skills[0] && enDemo.body.skills[0].source === 'project', '(b) P2-2: enabled skill is stored as {id, source} with the registry source (project) (got ' + JSON.stringify(enDemo.body && enDemo.body.skills) + ')');
     const enMany = await postJson(WB_PORT, '/api/session/skills', { sessionId: S3.id, skills: builtinSkillIds });
-    ok(enMany.body && enMany.body.ok && Array.isArray(enMany.body.skills) && enMany.body.skills.length === 8, '(b) enabling 10 skills caps at 8 (got ' + (enMany.body && enMany.body.skills && enMany.body.skills.length) + ')');
-    ok(JSON.stringify(idsOf(enMany.body && enMany.body.skills)) === JSON.stringify(builtinSkillIds.slice(0, 8)), '(b) P3-8: the cap keeps exactly the first 8 ids (got ' + JSON.stringify(idsOf(enMany.body && enMany.body.skills)) + ')');
+    ok(enMany.body && enMany.body.ok && Array.isArray(enMany.body.skills) && builtinSkillIds.length > 8 && enMany.body.skills.length === builtinSkillIds.length, '(b) all ' + builtinSkillIds.length + ' skills are enabled, there is no count (got ' + (enMany.body && enMany.body.skills && enMany.body.skills.length) + ')');
+    ok(JSON.stringify(idsOf(enMany.body && enMany.body.skills)) === JSON.stringify(builtinSkillIds), '(b) P3-8: in the order in which they were sent (got ' + JSON.stringify(idsOf(enMany.body && enMany.body.skills)) + ')');
     const enBad = await postJson(WB_PORT, '/api/session/skills', { sessionId: S2.id, skills: ['demo-skill', 'no-such-skill', 'api-probe', 'pb:merge-excel', 'demo-skill'] });
     ok(enBad.body && JSON.stringify(idsOf(enBad.body.skills)) === JSON.stringify(['demo-skill']), '(b) invalid/non-skill/duplicate ids rejected → only ["demo-skill"] (got ' + JSON.stringify(enBad.body && enBad.body.skills) + ')');
     const enMissing = await postJson(WB_PORT, '/api/session/skills', { sessionId: 'nope_' + Date.now(), skills: ['demo-skill'] });

@@ -5,7 +5,7 @@
 // 修前：技能库只在输入栏的按钮里、存下来的一键任务（playbook）只能在首页任务卡上看到且没有删除口、
 // 提示词模板（localStorage wcw.templates）只能经命令面板存进去、插进来，存了什么、怎么删、怎么改名没有任何地方可看。
 // 这一页把三样东西摆在一起管：
-//   ① 技能          —— 列 GET /api/skills 的技能；「常驻」开关（≤8 个，写 residentSkills）；用户技能可删；段尾打开技能库。
+//   ① 技能          —— 列 GET /api/skills 的技能；「常驻」开关（个数不限，写 residentSkills）；用户技能可删；段尾打开技能库。
 //   ② 一键任务      —— 用户存下来的 playbook：改名（POST /api/playbooks 同 id 覆盖）、删除（DELETE /api/playbooks/:id）。
 //   ③ 提示词模板    —— wcw.templates：改名、改内容、删除；只在这台电脑的这个浏览器里。
 //
@@ -25,7 +25,7 @@ export function skillRows(registry) {
 }
 
 // 常驻名单里有、技能清单里找不到的 id（被删了、改名了、或是别的工作文件夹里的项目技能）。
-// 它们仍占着 8 个名额却在清单里没有对应行 —— 单独列出来让人能摘掉。
+// 它们在清单里没有对应行 —— 单独列出来让人能摘掉。
 export function residentGhostIds(rows, residentIds) {
   const known = new Set((Array.isArray(rows) ? rows : []).map(entry => entry.id));
   const seen = new Set();
@@ -39,7 +39,7 @@ export function residentGhostIds(rows, residentIds) {
   return out;
 }
 
-// 依赖不可用或名额已满时禁止新增，已常驻的仍能关闭以释放名额。
+// 依赖不可用时禁止新增，已常驻的仍能关闭。
 export function residentSwitchState(entry, residentIds) {
   const ids = Array.isArray(residentIds) ? residentIds : [];
   const on = ids.includes(entry && entry.id);

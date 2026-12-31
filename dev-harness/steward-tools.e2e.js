@@ -29,7 +29,7 @@ process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR = '1'; // 2026-10:本机假 provider 
 //      省略 -> 在 Ruyi 根下派生 <root>/<slug(标题)> 并登记进 stewardManagedWorkspaces(W7:不再进
 //      workspaces[] 即常用工作区),撞名 -2、空目录复用、标题全非法字符回落 thread-<id>,外加
 //      「cwdWarning 对它静默 / defaultWorkspace 没被顶掉 / 常用工作区零如意目录」反向保护。
-//  (P) 117w-W1④ workspaces[] 的行数帽子 64 仍在;W7 起派生不占那张表 —— 满员时照常派生(修前拒开线程),
+//  (P) workspaces[] 不限行数(先后有过 20 与 64 的帽子,用户 2026-12-31 去掉);W7 起派生不占那张表,照常派生,
 //      并发派生两行都落进如意那张表、常用工作区一行不多;落盘失败不留目录;25 行的表折叠句生产可达。
 //  (O8)W7 清单每行带最近在那儿做过的线程与默认标,尾巴给出选目录顺序。
 //
@@ -930,7 +930,7 @@ try {
     // O5 —— 折叠。这里直接把 25 行喂给装配函数,验的是投影【自己】的预算行为(超出折叠、不截断),
     // 与配置层能不能存下 25 行无关。
     // 【117w-W1④ 更新】原注写「25 行经不过 normalizeConfig,生产路径上折叠句不可达」——那是帽子还
-    // 在 20 时的事实。帽子抬到 64 之后 25 行的表经得过清洗,折叠句在生产形状下可达,那一条由 (P) 段
+    // 在 20 时的事实。如今不限行数,25 行的表经得过清洗,折叠句在生产形状下可达,那一条由 (P) 段
     // 的 P5/P5b 走真 writeConfig 钉住;本条继续只钉投影函数自己。
     {
       const many = [];
@@ -955,8 +955,8 @@ try {
     // 【为什么夹具必须是 20 行】3 行的夹具下两边都会列 3 个,常量分叉与否都绿 —— 那是假锁。
     // 20 恰好【踩在】STEWARD_WORKSPACE_TABLE_MAX 上:上限一旦被改小(比如退回 8),文案侧会只列
     // 8 个并追加「另有 12 个未列出」,这条与下面的 O6b 一起红。
-    // 【117w-W1④ 更新】原注写「01-config 截 20 行,所以 20 是这条路径上能造出的最大表」——帽子抬到
-    // 64 之后不再成立(表能到 64)。「有人把上限改【大】」那一半仍由 steward-tools.static ⑨ 的源码锁管。
+    // 【117w-W1④ 更新】原注写「01-config 截 20 行,所以 20 是这条路径上能造出的最大表」——如今
+    // 不限行数,不再成立。「有人把上限改【大】」那一半仍由 steward-tools.static ⑨ 的源码锁管。
     {
       const twenty = [];
       for (let i = 1; i <= 20; i++) twenty.push({ path: path.join(HOME, 'align-' + i), read: true, write: true, execute: true });
@@ -1000,15 +1000,12 @@ try {
     }
   }
 
-  /* ═════════ (P) 117w-W1④:workspaces[] 的行数帽子(27 号文 §11.19.8 债表第一行)═════════ */
+  /* ═════════ (P) workspaces[] 不限行数,派生不占它的行(27 号文 §11.19.8 债表第一行)═════════ */
   // 修前:01-config 对 workspaces[] 的帽子是 20 行,而 117w-W1② 起工作台【自己】会往表里追加派生
   // 行。用户已有 20 个工作区时,派生行在下一次 normalizeConfig 就被截掉 —— 目录建了、行没了,线程
-  // 的 cwd 指向表外目录,再拿它当 cwd 会被拒。修后:帽子 64,且派生【之前】先算超不超帽,会超就
-  // fail-closed 拒开线程(不建目录、不写表)。
-  // 本段的核心断言是 P2c/P3c 那一对:【帽满时派生要么行落盘、要么拒,二者必居其一】,不许有中间态。
-  // 反向实测(修前 = 帽子 20 且无帽检查):P1/P1b/P2c/P3/P3b/P3c/P4/P5/P5b 九条红,
-  // 其中 P2b「目录建出来了」仍绿而 P2c「第 64 行落盘」红 —— 那正是「目录建了、行没了」的形状。
-  console.log('── (P) 工作区表行数帽子 ──');
+  // 的 cwd 指向表外目录,再拿它当 cwd 会被拒。帽子后来抬到 64,2026-12-31 起整个去掉;派生自 W7 起登记在
+  // 如意自己那张表里。本段钉两件事:存进去多少行就读出来多少行;常用工作区再长,派生照常、一行不多占。
+  console.log('── (P) 工作区表不限行数 ──');
   {
     const RUYI_CAP_ROOT = path.join(HOME, 'Ruyi-cap');
     const capCfg = () => srv.normalizeConfig(JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))).config;
@@ -1029,12 +1026,12 @@ try {
     const capDefaultWs = () => capCfg().defaultWorkspace;
     fs.mkdirSync(path.join(HOME, 'cap-1'), { recursive: true });
 
-    // P1 —— 帽子本身抬到了 64:63 行原样进得去(修前只剩 20 行)。
+    // P1 —— 63 行原样进得去(最早的帽子是 20 行)。
     capWrite(capRows(63));
     ok(capCfg().workspaces.length === 63, `P1 63 行的表原样通过清洗(got ${capCfg().workspaces.length};修前帽子 20)`);
-    // P1b —— 帽子【是 64,不是无界】:65 行正好被截到 64。
-    capWrite(capRows(65));
-    ok(capCfg().workspaces.length === 64, `P1b 65 行被截到 64(帽子仍在,只是抬高了;got ${capCfg().workspaces.length})`);
+    // P1b —— 没有第二道帽子:150 行一行不少,最后一行也在(以前第 65 行起悄悄没了)。
+    capWrite(capRows(150));
+    ok(capCfg().workspaces.length === 150 && capCfg().workspaces[149].path === path.join(HOME, 'cap-150'), `P1b 150 行原样通过清洗,最后一行也在(got ${capCfg().workspaces.length})`);
 
     // P2 —— 63 行 + 省略 cwd:派生成功。
     // W7 重钉(事实变了):派生登记进如意自己那张表 stewardManagedWorkspaces,【不再】占常用工作区

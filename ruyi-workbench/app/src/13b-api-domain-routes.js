@@ -58,7 +58,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
   if (await handleMigrationApiRoutes(req, res, pathname)) return true;
   // v1.0.2-S5: 从文件夹导入外部 MCP。POST /api/mcp/import-folder {path}(用户经 /api/pick-folder 选好的绝对
   // 路径)。读该文件夹下 ruyi-mcp.json 清单(≤32KB), 经 sanitizeExternalMcpServer 清洗, 尊重 externalMcpServers
-  // ≤10 上限, id 已存在就先问(409 mcp.id_exists,带新旧命令;{confirm} 是对【这一次】看到的新旧两份点的头,有一份变了就再问), 持久化 config(writeConfig 原子写)并再生成 generateMcpConfig。
+  // id 已存在就先问(409 mcp.id_exists,带新旧命令;{confirm} 是对【这一次】看到的新旧两份点的头,有一份变了就再问), 持久化 config(writeConfig 原子写)并再生成 generateMcpConfig。
   // token 白名单已加; 审计 action 'mcp_import'; 响应附 server(env 值掩码防泄漏)。
   if (req.method === 'POST' && pathname === '/api/mcp/import-folder') {
     const body = await readJsonBody(req);
@@ -117,7 +117,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
   }
   // 48c: MCP 配置导入器 v1 -- 从 Claude Code / Codex 配置导入(03 §4.1)。两步:scan(发现+冲突检测) -> apply(勾选写回)。
   //   POST /api/mcp/import-config/scan { paths?: [...] }  -- paths 缺省自动发现 ~/.claude.json + ~/.codex/config.toml
-  //   POST /api/mcp/import-config/apply { servers: [{id,label,command,args,env,cwd}], confirm?: {id: 点头的那一份} }  -- unsupported 跳过,≤10 上限;
+  //   POST /api/mcp/import-config/apply { servers: [{id,label,command,args,env,cwd}], confirm?: {id: 点头的那一份} }  -- unsupported 跳过;
   //   id 已经有了就与从文件夹导入一样先问(409 mcp.id_exists,一次问一个,这一次什么都不写)
   if (req.method === 'POST' && pathname === '/api/mcp/import-config/scan') {
     const body = await readJsonBody(req);

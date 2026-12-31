@@ -98,7 +98,8 @@ async function applyConfigPatch(rawBody, options = {}) {
     // 设置回执的撤销与提议使用同一写锁比对现值，不能以锁外快照覆盖用户后来改的值。
     const expected = options.expected ? unmaskSecrets(options.expected, current) : null;
     const existing = current.providers || [];
-    if (requireEmpty && existing.length || first && existing.some(p => stewardChatCapableProvider(p) || p.id === first.id)
+    // Speech components put themselves into this list (04f, toolbox-…); they are no service of the person's.
+    if (requireEmpty && existing.some(p => !String(p?.id || '').startsWith('toolbox-')) || first && existing.some(p => stewardChatCapableProvider(p) || p.id === first.id)
       || expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', apiCode: 'config.conflict', statusCode: 409 });
     }

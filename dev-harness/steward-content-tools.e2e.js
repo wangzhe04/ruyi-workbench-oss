@@ -7,7 +7,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // 两个工具各有一条纪律要看住:
 //   · playbook_draft 只【起草】不保存(保存走既有 UI POST /api/playbooks,117 接),而且它会调一次
 //     模型 —— 每个管家回合最多 1 次,超了 quota_exceeded;
-//   · skill_toggle 与 POST /api/session/skills 共用 setSessionSkillsCore(同一段校验/去重/截 8/
+//   · skill_toggle 与 POST /api/session/skills 共用 setSessionSkillsCore(同一段校验/去重/
 //     来源锁定),并且是【须确认】的 —— 没有 ctx.userPressed 一律 propose_required。
 //
 // 结构:进程内直调 TOOL_HANDLERS;起草那一步走真 fake-openai(要证明它真的调了模型并拿回草稿),
@@ -19,7 +19,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  (B) skill_toggle:无 userPressed -> propose_required(零写入);有 userPressed -> 真写入;
 //      管家会话 -> steward.forbidden;不存在的线程 -> not_found。
 //  (C) 共用核心:工具写出来的 skills 与 POST /api/session/skills 写出来的逐字节相同(去重、
-//      不存在的 id 丢弃、截 8、source 从注册表带上)。
+//      不存在的 id 丢弃、个数不限、source 从注册表带上)。
 //
 // 判定行:`STEWARD CONTENT TOOLS E2E: ALL PASS`。
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
@@ -200,7 +200,7 @@ try {
       r.on('error', () => resolve(null));
       r.write(payload); r.end();
     });
-    // 一份「脏」输入:重复 id、不存在的 id、超过 8 个。两边都要清洗成同一个结果。
+    // 一份「脏」输入:重复 id、不存在的 id、十个真的(个数不限,以前截到 8)。两边都要清洗成同一个结果。
     const dirty = ['skill-1', 'skill-1', 'nope', 'skill-2', 'skill-3', 'skill-4', 'skill-5', 'skill-6', 'skill-7', 'skill-8', 'skill-9', 'skill-10'];
     let routeResult = null;
     for (let i = 0; i < 60 && !routeResult; i++) { routeResult = await post('/api/session/skills', { sessionId: threadId2, skills: dirty }); if (!routeResult) await sleep(150); }
@@ -208,8 +208,9 @@ try {
     const toolResult = await call('steward_skill_toggle', { sessionId: threadId, skills: dirty }, stewardCtx(0, { userPressed: true }));
     ok(toolResult && toolResult.ok === true, 'C2 工具写入成功');
     ok(JSON.stringify(toolResult.skills) === JSON.stringify(routeResult.skills),
-      `C3 两边清洗结果逐字节相同(去重/丢无效 id/截 8/带 source)\n      tool  = ${JSON.stringify(toolResult.skills)}\n      route = ${JSON.stringify(routeResult.skills)}`);
-    ok(toolResult.skills.length === 8, `C4 截 8 生效(got ${toolResult.skills.length})`);
+      `C3 两边清洗结果逐字节相同(去重/丢无效 id/带 source)\n      tool  = ${JSON.stringify(toolResult.skills)}\n      route = ${JSON.stringify(routeResult.skills)}`);
+    const wantedIds = [...new Set(dirty.map(x => (typeof x === 'string' ? x : x && x.id)))].filter(id => id && id !== 'nope');
+    ok(toolResult.skills.length === 10 && toolResult.skills.map(s => s.id).join() === wantedIds.join() && toolResult.skills.every(s => s.source), `C4 选的十个都在,次序不变、各带来源(got ${JSON.stringify(toolResult.skills)})`);
     ok(!toolResult.skills.some(s => s.id === 'nope'), 'C5 注册表里不存在的 id 被丢掉');
     ok(new Set(toolResult.skills.map(s => s.id)).size === toolResult.skills.length, 'C6 去重生效');
   }

@@ -6,7 +6,7 @@ const CredentialVault = ((cryptoApi) => {
   const fail = (suffix, details) => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503, ...details }); };
   function collision(pointer, reason) {
     // Pointers from disk are untrusted. Include only recognized field names and bounded indices in diagnostics.
-    const safeField = /^\/(?:providers\/\d{1,2}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|networkProxyUrl|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,2}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
+    const safeField = /^\/(?:providers\/\d{1,4}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|networkProxyUrl|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,4}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
     fail('reference_collision', { credentialField: safeField, collisionReason: reason });
   }
   const empty = () => ({ schema: 1, instanceId: '', protectedKey: '', records: [] });
@@ -161,7 +161,7 @@ const CredentialVault = ((cryptoApi) => {
     //      references are kept in their own list (credentialWithheldRefsV1), not in a slot, so a value typed
     //      into the old position does not destroy them and undoing the hand edit restores them (4B review v2).
     //      Decryption, integrity and a value typed over a live reference (reference_collision) fail closed as before.
-    const WITHHELD_KEY = 'credentialWithheldRefsV1', WITHHELD_MAX = 32;
+    const WITHHELD_KEY = 'credentialWithheldRefsV1', WITHHELD_MAX = MAX.slots;   // as many as can be in use: a key past the end of this list would be lost
     function hydrate(raw, state, key, report = null) {
       const refs = raw.credentialRefsV1, kept = raw[WITHHELD_KEY];
       delete raw[WITHHELD_KEY];
@@ -189,7 +189,7 @@ const CredentialVault = ((cryptoApi) => {
         // reachable but never use these references as relocation candidates.
         if (ref?.detached === true) {
           if (shape !== 'detached,id,pointer' || !id(ref.id) || typeof ref.pointer !== 'string'
-            || !/^\/externalMcpServers\/[0-9]\/(?:url|headers)$/.test(ref.pointer)) fail('reference_invalid');
+            || !/^\/externalMcpServers\/[0-9]+\/(?:url|headers)$/.test(ref.pointer)) fail('reference_invalid');
           const record = state.records.find(row => row.id === ref.id);
           if (!record) fail('reference_missing');
           open(record);

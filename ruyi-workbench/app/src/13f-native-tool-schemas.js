@@ -1540,7 +1540,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_skill_toggle',
-    description: '设置某条线程启用哪些技能(整份替换,不是增删)。何时用:用户说「这条线程给我开上写文档的技能」,或你判断它缺一件现成的技能。直接生效,不用再问。何时别用:① 管家会话自己没有技能面(steward.forbidden);② 只收注册表里真实存在的技能 id,不存在的会被静默丢掉,最多 8 个。返回 {ok,sessionId,skills}。',
+    description: '设置某条线程启用哪些技能(整份替换,不是增删)。何时用:用户说「这条线程给我开上写文档的技能」,或你判断它缺一件现成的技能。直接生效,不用再问。何时别用:① 管家会话自己没有技能面(steward.forbidden);② 只收注册表里真实存在的技能 id,不存在的会被静默丢掉。返回 {ok,sessionId,skills}。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['sessionId', 'skills'],
       properties: {

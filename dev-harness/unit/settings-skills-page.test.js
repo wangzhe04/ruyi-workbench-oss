@@ -29,7 +29,7 @@ beforeEach(async () => {
     t, confirmDanger: async () => true, getTemplates: () => structuredClone(templates), saveTemplates: next => { templates = next; },
     api: async () => { await waiting; return { playbooks: [] }; }, openSkillPanel: () => library.classList.remove('hidden'),
     skills: {
-      RESIDENT_SKILL_MAX: 8, residentSkillIds: () => [...resident], refreshSkillRegistry: async () => { await waiting; return registry; },
+      residentSkillIds: () => [...resident], refreshSkillRegistry: async () => { await waiting; return registry; },
       skillDisplayName: entry => entry.id, skillDisplayDescription: () => '', skillDisplaySource: () => '', skillDisplayUnavailableReason: () => '',
       // skills-memory.js turns round what is stored.
       toggleResidentSkill: async entry => { resident = resident.includes(entry.id) ? resident.filter(id => id !== entry.id) : [...resident, entry.id]; },

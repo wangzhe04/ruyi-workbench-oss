@@ -112,8 +112,8 @@ const TEMPLATES = [{ name: '周报开头', text: '请帮我写本周周报，重
       return list.some(x => (typeof x === 'string' ? x : x && x.id) === USER_SKILL) ? list : null;
     });
     ok(Boolean(resident) && resident.length === residentBefore + 1, `K2e 打开「常驻」→ residentSkills 落盘（${residentBefore} → ${resident ? resident.length : '没落盘'}）`);
-    ok(await waitFor(() => ev(`document.querySelector(${JSON.stringify(userRow + ' .setskill-switch')}).checked === true && document.querySelector('#setskillSkills .setskill-count').textContent.includes('${residentBefore + 1} / 8') ? 1 : null`)),
-      'K2f 开关回显为开，并且「已常驻 n / 8 个」跟着变');
+    ok(await waitFor(() => ev(`document.querySelector(${JSON.stringify(userRow + ' .setskill-switch')}).checked === true && document.querySelector('#setskillSkills .setskill-count').textContent.replace(/\\D+/g, ' ').trim() === '${residentBefore + 1}' ? 1 : null`)),
+      'K2f 开关回显为开，并且「已常驻 n 个」跟着变');
     await click(userRow + ' .setskill-switch');
     ok(Boolean(await waitFor(async () => !((await status()).residentSkills || []).some(x => (typeof x === 'string' ? x : x && x.id) === USER_SKILL))), 'K2g 关掉「常驻」→ 从 residentSkills 摘掉');
     await click('#setskillSkills .setskill-open-library');

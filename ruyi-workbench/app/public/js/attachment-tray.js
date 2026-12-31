@@ -122,6 +122,13 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     state.uploading = pendingUploads.length;
     renderAttachments();
   }
+  // 手上没有线程时按了回车：摆着的（连同已删线程留下的）就是要跟这句话走的，归刚为它开的那条。不等 thread-shown：受保护的图要先处理，
+  // 那个事件会先到，把留下的当成不带走的丢掉，字发了、图没有。
+  function trayGoesTo(id) {
+    if (owner !== null || !id) return;
+    left = [];
+    showThreadTray();
+  }
   globalThis.document?.addEventListener('ruyi:thread-shown', showThreadTray);
   // 一条线程被删了：它的附件跟着走，与 composer-drafts.js 对它的字同一条规矩。它若正在眼前，托盘里的（left）先留着，只是不带进下一条线程；
   // 之后新加的才归接下来打开的那一条（修前它们记在已删的线程名下，再也打不开）。
@@ -263,7 +270,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     });
   }
 
-  return Object.freeze({ trayAt, filesOf: id => trayAtHand(id).attachments, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup, captureUploads: () => pendingUploads.slice() });
+  return Object.freeze({ trayAt, trayGoesTo, filesOf: id => trayAtHand(id).attachments, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup, captureUploads: () => pendingUploads.slice() });
 }
 
 // 发过的图片取回来的地址（blob:）。它占着整张图，浏览器自己不会放：网页开几天，看过的每一张都还在。多于 keep 张时，页面上没有一处摆着的从最早的放起，

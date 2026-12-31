@@ -182,7 +182,8 @@ async function setupProvider() {
 // 起一个子回合,返回 { res, events, wrote }(wrote = 子代理的 script_run 有没有真的落盘)。
 async function runSub({ roleId, parentMode, permModeOverride, toolTier = 'exec', roleOverride }) {
   try { fs.rmSync(marker, { force: true }); } catch { /* ignore */ }
-  const config = { ...(await I.readConfig()), permissionMode: parentMode };
+  // Without desktop control: the one installed on this computer would be started and hold the test open.
+  const config = { ...(await I.readConfig()), permissionMode: parentMode, desktopMcp: { enabled: false, autodetect: false } };
   const provider = I.activeOpenAiProvider(config);
   assert.ok(provider && provider.id === 'fake', 'fake provider must be active');
   const lib = await I.getAgentRoleLibrary(ws, config, { parentMode: permModeOverride || parentMode });
