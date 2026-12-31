@@ -243,7 +243,7 @@ export function bindMigrationCenter({ openIntegrations = () => {}, promptDelayMs
     // MCP
     const mcp = el('div', 'migration-group');
     mcp.dataset.group = 'mcp';
-    mcp.appendChild(el('div', 'migration-group-title', t('migration.import.mcp', { used: s.mcp ? s.mcp.used : 0, limit: s.mcp ? s.mcp.limit : 10 })));
+    mcp.appendChild(el('div', 'migration-group-title', t('migration.import.mcp', { used: s.mcp ? s.mcp.used : 0 })));
     const servers = (s.mcp && s.mcp.servers) || [];
     if (!servers.length) mcp.appendChild(el('p', 'field-help muted', t('migration.import.noMcp')));
     const importable = servers.filter(x => x.status === 'importable' || x.status === 'dismissed');

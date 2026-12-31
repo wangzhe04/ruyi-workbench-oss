@@ -2763,7 +2763,7 @@ function showMcpTemplateModal(reason, template, folder) {
         await refreshStatus(); // 重拉 config -> fillSettings 重新渲染集成 / MCP 列表
         try { await refreshMcpOps(false); } catch { /* 128f-⑫（审计 D）：「MCP 运维」那张表读的是自己那份缓存，不跟 config 走 */ }
       } else {
-        // skipped[0].reason 才是「为什么没写进去」的那句(例如「外部 MCP 数量已达上限(10)」);
+        // skipped[0].reason 才是「为什么没写进去」的那句(例如这个连接器的写法如意不支持);
         // r.error 在这条路径上只是笼统的「没有可导入的条目」,优先级更低。
         const skipped = r && Array.isArray(r.skipped) && r.skipped[0], skipReason = skipped && apiErrText({ code: skipped.code, message: skipped.reason });
         const why = skipReason || (r && r.error ? mcpErrText(r.error) : t('common.unknownError'));

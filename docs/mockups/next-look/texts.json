@@ -738,8 +738,8 @@
  {
   "key": "settings.skills.skills.hint",
   "do": "short",
-  "zh": "开启「常驻」的技能会自动带入每个新线程，最多 8 个",
-  "en": "Skills marked \"Always on\" are loaded into every new thread, up to 8."
+  "zh": "开启「常驻」的技能会自动带入每个新线程",
+  "en": "Skills marked \"Always on\" are loaded into every new thread."
  },
  {
   "key": "settings.skills.playbooks.hint",

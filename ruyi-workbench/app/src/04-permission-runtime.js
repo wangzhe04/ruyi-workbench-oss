@@ -2382,8 +2382,8 @@ function reconcileMcpEntryFingerprint(entry) {
 //   • drop-in 走「运行时合并」路径 —— 绝不写回 config;存在性由文件夹本身表达,删文件夹即卸载。
 //   两者互不覆盖:id 冲突时 config 里的显式条目(含 import-folder 写入的)优先,drop-in 跳过并审计一条 warn。
 // cwd 缺省 = 清单所在文件夹(与 import-folder 同语义)。放几个就认几个。
-// 同步 I/O(readdirSync/readFileSync):调用点是请求期且频繁,故加 2s 缓存;扫描量小(≤两目录各 ≤10 子文件夹)。
-let _dropInCache = { at: 0, list: null };
+// 同步 I/O(readdirSync/readFileSync):调用点是请求期且频繁,故加 2s 缓存;放得多、扫得久的,缓存按用时的 50 倍留着(400 个约 130 ms,留 6 秒多),扫描至多占百分之二的时间。
+let _dropInCache = { at: 0, list: null, keep: 0 };
 const MCP_DROPIN_CACHE_MS = 2000;
 function mcpDropInDirs() {
   return [
@@ -2395,7 +2395,8 @@ function mcpDropInDirs() {
 // 坏清单(缺失/超限/解析失败/清洗后无效)静默跳过(审计一条 warn),绝不抛。
 function scanMcpDropIns() {
   const now = Date.now();
-  if (_dropInCache.list && (now - _dropInCache.at) < MCP_DROPIN_CACHE_MS) return _dropInCache.list;
+  if (_dropInCache.list && (now - _dropInCache.at) < _dropInCache.keep) return _dropInCache.list;
+  const began = performance.now();
   const out = [];
   const seen = new Set();
   for (const { root, source } of mcpDropInDirs()) {
@@ -2427,11 +2428,11 @@ function scanMcpDropIns() {
       out.push({ ...cleaned, _dropInSource: source, _dropInFolder: folder });
     }
   }
-  _dropInCache = { at: now, list: out };
+  _dropInCache = { at: now, list: out, keep: Math.max(MCP_DROPIN_CACHE_MS, 50 * (performance.now() - began)) };
   return out;
 }
 // 测试可用:强制下次扫描重读盘(e2e 造完清单后调用)。
-function invalidateMcpDropInCache() { _dropInCache = { at: 0, list: null }; }
+function invalidateMcpDropInCache() { _dropInCache = { at: 0, list: null, keep: 0 }; }
 
 // ── ruyi-toolbox 组件登记(用户 2026-09-21:「toolbox 下的都自动识别接入 —— 是 MCP 就自动配上,服务就自动拉起并配置好」)──
 // 两个仓库之间【唯一】的对接面是 ruyi-toolbox 仓的 docs/00-component-registry.md:组件装好后在

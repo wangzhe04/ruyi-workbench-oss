@@ -313,7 +313,7 @@ async function migrationScanMcp(config) {
         status: v.status, reason: v.reason, importedOrigin: existing ? String(existing.origin || 'ruyi') : '' });
     }
   }
-  return { sources, servers, limit: 10, used: view.externalMcpServers.length };
+  return { sources, servers, used: view.externalMcpServers.length };
 }
 // ── 技能:活读 vs「复制到如意」(W8)──────────────────────────────────────────────────────────
 // 活读:12 loadSkillRegistry 每次现读外部目录,来源删了技能也跟着没了。复制:整目录拷进 dataRoot/skills/<id>/,
@@ -745,22 +745,22 @@ const migrationFollowsRuyi = (item, log) => item.ruyiCopy === true && (log.files
 
 // ── 应用:导入 / 改写老包引用 / 记「看过了」/ 两个开关 ────────────────────────────────────────
 async function migrationImportMcp(list) {
-  const want = (Array.isArray(list) ? list : []).map(x => ({ origin: String(x && x.origin || ''), id: String(x && x.id || '') })).filter(x => x.origin && x.id).slice(0, 20);
+  const want = (Array.isArray(list) ? list : []).map(x => ({ origin: String(x && x.origin || ''), id: String(x && x.id || '') })).filter(x => x.origin && x.id);
   if (!want.length) return { ok: true, added: [], skipped: [] };
   const managedKimi = await kimiMcpManagedIds();
   const sources = new Map(agentMcpImportSources().map(s => [s.origin, s]));
   const r = await mutateConfig(async current => {
     const list2 = Array.isArray(current.externalMcpServers) ? current.externalMcpServers.slice() : [];
-    const added = [], skipped = [];
+    const added = [], skipped = [], found = new Map();   // 一处来源只读一遍:条数不限以后,逐条重读会把服务堵住
     for (const w of want) {
       const src = sources.get(w.origin);
       if (!src) { skipped.push({ ...w, reason: 'unknown-source' }); continue; }
-      const raw = parseMcpConfigFile(src.file).servers.find(s => s.id === w.id);
+      if (!found.has(w.origin)) found.set(w.origin, new Map(parseMcpConfigFile(src.file).servers.map(s => [s.id, s]).reverse()));
+      const raw = found.get(w.origin).get(w.id);
       if (!raw) { skipped.push({ ...w, reason: 'not-found' }); continue; }
       // 显式导入:dismissed 不拦(用户改主意了),其余判据与自动导入相同。
       const v = classifyAgentMcpCandidate(raw, w.origin, { externalMcpServers: list2, dismissedMcpIds: [] }, managedKimi);
       if (v.status !== 'importable') { skipped.push({ ...w, reason: v.status === 'imported' ? 'already-imported' : v.reason }); continue; }
-      if (list2.length >= 10) { skipped.push({ ...w, reason: 'limit' }); continue; }
       const srv = sanitizeExternalMcpServer({ ...raw, origin: w.origin });
       if (!srv) { skipped.push({ ...w, reason: 'invalid' }); continue; }
       list2.push(srv); added.push(srv.id);
@@ -996,7 +996,7 @@ async function migrationUndo(body) {
             const list = Array.isArray(cfg.externalMcpServers) ? cfg.externalMcpServers.slice() : [];
             for (const item of f.items || []) {
               if (item.removed) {
-                if (list.some(s => s && s.id === item.serverId) || list.length >= 10) { skipped++; continue; }
+                if (list.some(s => s && s.id === item.serverId)) { skipped++; continue; }
                 list.push(item.removed); restored++;
                 cfg.dismissedMcpIds = (Array.isArray(cfg.dismissedMcpIds) ? cfg.dismissedMcpIds : []).filter(x => x !== item.serverId);
               } else {

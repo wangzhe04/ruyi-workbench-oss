@@ -170,7 +170,7 @@ describe('[C] 子代理(08):无法征求确认 → 载荷请求被拒并说清�
     } });
     fs.writeFileSync(path.join(dataRootDir, 'config.json'), JSON.stringify({
       providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
-      activeProvider: 'fake', permissionMode: 'default', defaultWorkspace: ws,
+      activeProvider: 'fake', permissionMode: 'default', defaultWorkspace: ws, desktopMcp: { enabled: false, autodetect: false },
     }));
     globalThis.__w2setTarget = u => { target = u; };
     globalThis.__w2port = port;
