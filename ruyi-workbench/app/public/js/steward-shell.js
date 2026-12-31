@@ -85,8 +85,8 @@ export function stewardEnabledInConfig(config) {
 export function createStewardShellDomain({
   humanizeToolName,
   isProtectedImage,
-  // api / closeSettings / now 在 117a 全程未被调用：按 preview-shell 的注入形状先把口子留好，
-  // 117c 起的管家对话（取数、切壳后关设置、消息时间戳）直接接在这三个上，不必再动组合根。
+  // 117a 留的三个口子：取数、关设置（从设置里打开一条线程时先关它，见 settings.setOpenThread）、
+  // 消息时间戳，不必再动组合根。
   api = async () => null,
   state = null,
   t = key => key, tCount,
@@ -487,7 +487,7 @@ export function createStewardShellDomain({
   });
   // 123-M2（37 号文 §3.6）：定时任务展开的最近几次里，点产出线程在【如意内】打开它（不给路径）。
   // 迟绑定 setter —— 上面那一行构造被 steward-settings.static 逐字钉着。
-  settings.setOpenThread(sessionId => { if (isNextLook() && isStewardMode()) globalThis.document.dispatchEvent(new CustomEvent(STEWARD_OPEN_THREAD_EVENT, { detail: { sessionId, asked: true } })); else void openSession(sessionId); });   // in his view that is the column: the thread takes the place of the page it was pressed in
+  settings.setOpenThread(sessionId => { const go = () => { if (isNextLook() && isStewardMode()) globalThis.document.dispatchEvent(new CustomEvent(STEWARD_OPEN_THREAD_EVENT, { detail: { sessionId, asked: true } })); else void openSession(sessionId); }; if (byId('settingsModal')?.classList.contains('hidden') !== false || closeSettings(go) !== false) go(); });   // the settings would cover it: they close first (and ask, if something is not saved). In his view a thread takes the place of the page it was pressed in
   // 121-K5：工作台视角的线程头（§2.5）。它接替 117g 的「2.0 视窗返回带」：不发取数请求，只读
   // state 与左栏已经取回来的那一行（迟绑定句柄 —— board 在它之后才构造），控件是同一份 chips 工厂。
   let boardHandle = null;

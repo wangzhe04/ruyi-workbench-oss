@@ -18,6 +18,7 @@ import { furnishAnswers } from './look-answers.js';
 const doc = globalThis.document;
 const $ = id => doc.getElementById(id);
 export const RAIL_REDRAW = 'ruyi:rail';   // the list is to be drawn again
+export const USAGE_EVENT = 'ruyi:usage';   // show what was used: that page stands beside a thread, so app.js goes to the workbench first
 
 function furnish() {
   const moves = createMoves(doc), { later, make, named, word, add, move, set, listen } = moves, frame = $('appFrame'), rail = $('sidebar');
@@ -53,7 +54,7 @@ function furnish() {
   const used = make('button', 'look-word look-used', { type: 'button', id: 'railUsedBtn', 'data-i18n-attr': 'title:' + 'rail.usedOpen' }, make('span', '', { id: 'railUsedToday' })), bars = icon('chart', 16);
   if (bars) used.prepend(bars);
   stopAll.hidden = true; foot.append(make('div', 'look-use', {}, used, live)); later(() => { live.remove(); stopAll.remove(); });
-  listen(used, 'click', () => $('railPocket').querySelector('[data-pocket="doctor"]')?.click());
+  listen(used, 'click', () => doc.dispatchEvent(new Event(USAGE_EVENT)));
   move($('stewardStopBtn'), foot);
   const doors = make('div', 'look-doors'), gear = $('appGearBtn'), menu = $('appGearMenu'), settings = $('openSettingsBtn'), pocket = $('railPocket'), board = $('railBoardBtn');
   foot.append(doors);
@@ -100,7 +101,7 @@ function furnish() {
   }, true);
   // Something was chosen: the talk is what one wants to see now. Menus, headings and the search keep the sheet open.
   listen($('railList'), 'click', event => { if (event.target.closest('li.steward-board-thread') && !event.target.closest('.steward-board-more, .steward-board-actions')) sheet(false); });
-  listen(rail, 'click', event => { if (event.target.closest('.lens-btn, #newSessionBtn, #openSettingsBtn, .rail-pocket-item')) sheet(false); });
+  listen(rail, 'click', event => { if (event.target.closest('.lens-btn, #newSessionBtn, #openSettingsBtn, #railUsedBtn, .rail-pocket-item')) sheet(false); });
 
   furnishTalk(moves);
   furnishAnswers(moves);

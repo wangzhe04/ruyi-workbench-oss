@@ -143,6 +143,14 @@ function lists(ids) {
       await fx.escape(); await fx.escape(); await until(`document.getElementById('settingsModal').classList.contains('hidden')`);
     }
 
+    /* a thread out of Settings, and what was used */
+    await fx.resize(1440, 900); await fx.setLens('steward'); await sleep(400);
+    await fx.evaluate(`document.getElementById('openSettingsBtn').click(), true`); await until(`document.querySelector('.look-settings')`); await fx.evaluate(`document.querySelector('#settingsTabs [data-stab="steward"]').click(), true`);
+    await until(`document.querySelector('#cfgStewardGroupDecisions .look-log-thread')`); await fx.evaluate(`document.querySelector('#cfgStewardGroupDecisions .look-log-thread').click(), true`);
+    ok(await until(`document.getElementById('settingsModal').classList.contains('hidden') && document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`), 'T1 a thread that is pressed in the log in Settings is seen: Settings close and it stands beside the talk');
+    await fx.evaluate(`document.getElementById('railUsedBtn').click(), true`);
+    ok(await until(`document.documentElement.dataset.shellMode === 'classic' && document.getElementById('tab-usage').checkVisibility({ visibilityProperty: true })`) && !(await seen()).settings, 'T2 what was used today opens the page of what was used, out of his view as well');
+
     /* the old look */
     await fx.resize(1440, 900); await open('#lookHis-memory'); await at('memory');
     await fx.evaluate(`import('/js/look.js').then(look => { look.applyLook(false); return true; })`);
