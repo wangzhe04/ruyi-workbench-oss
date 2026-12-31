@@ -189,7 +189,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 4.0 preview: views/hyperlink.css adds split view, editable timelines and Bézier controls. views/settings.css and views/steward-conversation.css handle the backup list and actual routing receipts. Restoring these sheets at HEAD reproduces b2bdfb8d…
 // 4.0 preview: views/hyperlink.css enlarges the curve beside the viewport. Restoring the previous sheet reproduces 5904460b… D51 and F3 detect the change.
 // 4.0 思考档位：views/settings.css 加 .effort-*（服务商卡片里的档位下拉和「改档位」）。其余层未动。（前值 287f4add…，替回 HEAD 已复现）
-const LEGACY_STYLES_SHA256 = '66590dfa8d903dfb2eef4cdee7314fb75afff82e2fa7752de06109a67c961358';
+// 4.0 卡顿：会让浏览器把整页样式重算一遍的 :has() 换成脚本放的类（js/page-marks.js），改了 layout.css、views/hyperlink.css、views/migration.css；views/steward-avatar.css 的眨眼不再是 infinite，两轮之间歇着。
+// 将这四层替回 HEAD 复现前值 66590dfa…（算法自证已做）。单独改坏一条规则，D51、F3 和 next-look 均拒绝。
+const LEGACY_STYLES_SHA256 = '0f715370b1312db492b23565b71aeb43ad6d7abe79e9b586a0aba48054e8158c';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

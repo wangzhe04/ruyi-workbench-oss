@@ -60,7 +60,7 @@ export function furnishStewardPages({ later, make, add, listen }, menu) {
   function giveBack() { lent?.back(); lent = agreed = null; }
   const load = quiet => { if (agreed) void agreed.load('', quiet); else if (lent) void own.load(now); };
   function paint() {
-    pane.hidden = !now; shell.classList.toggle('has-page', Boolean(now));
+    pane.hidden = !now; shell.classList.toggle('has-page', Boolean(now)); $('appBody')?.classList.toggle('has-his', Boolean(now));
     for (const [section, word] of words) word.setAttribute('aria-expanded', String(section === now));
     if (now) pane.setAttribute('aria-labelledby', words.get(now).id);
   }
@@ -120,6 +120,6 @@ export function furnishStewardPages({ later, make, add, listen }, menu) {
   listen(globalThis, 'i18n:change', () => { if (agreed) void agreed.load('', true); });
   const translate = () => { for (const node of [nav, inMenu]) applyTranslations(node); };
   live = { page: () => now, show, shut, renew: () => { if (lent && body.scrollTop < 40 && !body.contains(doc.activeElement)) load(true); } };   // not under the eyes or the hands of the person
-  later(() => { arrival.disconnect(); swap.disconnect(); count.disconnect(); sizes?.disconnect(); now = ''; giveBack(); shell.classList.remove('has-page'); live = null; });
+  later(() => { arrival.disconnect(); swap.disconnect(); count.disconnect(); sizes?.disconnect(); now = ''; giveBack(); shell.classList.remove('has-page'); $('appBody')?.classList.remove('has-his'); live = null; });
   tell(); translate();
 }

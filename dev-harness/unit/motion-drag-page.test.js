@@ -40,7 +40,7 @@ async function page({ frame = 30, answer, storage = new Map(), ref = 'a', sessio
   const root = { querySelector: el }, matrix = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
   let person, lanes = 0;
   const deps = { ...await load('motion-drag-model.js'), ...await load('motion-drag-gizmo.js'), ...await load('motion-stage-data.js'), ...await load('motion-stage-body.js'), ...await load('motion-stage-math.js'),
-    ...await load('motion-drag-timeline.js'), ...await load('motion-drag-curves.js'),
+    ...await load('motion-drag-timeline.js'), ...await load('motion-drag-curves.js'), ...await load('page-marks.js'),
     ...await load('motion-drag-brief.js'), getLocale: () => 'zh-CN',
     projectCopyButton(_, output, alive, brief) { return deps.button('', () => { if (alive()) output.textContent = brief(); }); },
     api, apiErrorInfo: e => e, window, document, localStorage, el, t: (k, v) => k + JSON.stringify(v || {}), text: String,

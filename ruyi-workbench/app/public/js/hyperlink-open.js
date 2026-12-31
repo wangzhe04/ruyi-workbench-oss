@@ -107,7 +107,7 @@ function windowControls(frame) {
       for (const player of box.querySelectorAll('.ms,.hl-player')) player.dispatchEvent(new Event('hl:pause'));
       for (const media of box.querySelectorAll('audio,video')) if (!media.paused) media.pause();
     }
-    mode=next; backdrop.dataset.window=mode;
+    mode=next; backdrop.dataset.window=mode; document.body.classList?.toggle('has-hl-dock',mode==='dock');
     backdrop.classList.toggle('modal-backdrop',!floating());
     box.setAttribute('aria-modal',String(!floating()));
     if (mode==='dock') size(width); else document.body.style.removeProperty?.('--hl-dock-width');
@@ -117,7 +117,7 @@ function windowControls(frame) {
   head.addEventListener('dblclick',e=>{ if (!e.target.closest('button')) set(mode==='min'?previous:mode==='max'?'normal':'max'); });
   backdrop.addEventListener('hl:edit',()=>{ if (!explicit && mode==='normal') set('max',false); });
   frame.restore=()=>{ if (mode==='min') set(previous); else if (mode==='dock') set('max'); else return false; return true; };
-  frame.onClose(()=>document.body.style.removeProperty?.('--hl-dock-width'));
+  frame.onClose(()=>{ document.body.style.removeProperty?.('--hl-dock-width'); document.body.classList?.remove('has-hl-dock'); });
   label();
   return label;
 }

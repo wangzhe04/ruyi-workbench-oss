@@ -36,23 +36,25 @@
 /* 换到新状态时，旁边的记号落下来（.is-arriving、.pulse、.shake、.is-nudged 播完由 steward-avatar.js 摘掉）。 */
 .steward-avatar.is-arriving .sa-sign { animation: sa-arrive .32s var(--ease-out) 1; }
 
+/* 会重复的动作：这里只写动的那一段，和它前面先等多久；播完由 steward-avatar.js 按 --sa-every（一轮多少毫秒）排下一轮。
+   写成 infinite 的话，不动的那几秒浏览器也照样每一帧重算一次样式（4.0：空闲 10 秒重算 1400 多次）。 */
 /* 就绪、在听：只是偶尔眨一下眼。 */
-.steward-avatar[data-state="idle"] .sa-eye { animation: sa-blink 9.6s ease-in-out infinite; }
-.steward-avatar[data-state="listening"] .sa-eye { animation: sa-blink 7.2s ease-in-out infinite; }
+.steward-avatar[data-state="idle"] .sa-eye { animation: sa-blink .384s ease-in-out 4.608s 1; --sa-every: 9600; }
+.steward-avatar[data-state="listening"] .sa-eye { animation: sa-blink .288s ease-in-out 3.456s 1; --sa-every: 7200; }
 
 /* 在想：身旁的小卷轻轻抬一下。 */
-.steward-avatar[data-state="thinking"] .sa-sign { animation: sa-lift 4.8s ease-in-out .32s infinite; }
-.steward-avatar[data-state="thinking"].is-arriving .sa-sign { animation: sa-arrive .32s var(--ease-out) 1, sa-lift 4.8s ease-in-out .32s infinite; }
-.steward-avatar[data-state="thinking"] .sa-eye { animation: sa-blink 9.6s ease-in-out 2.4s infinite; }
+.steward-avatar[data-state="thinking"] .sa-sign { animation: sa-lift .6s ease-in-out .32s 1; --sa-every: 4800; }
+.steward-avatar[data-state="thinking"].is-arriving .sa-sign { animation: sa-arrive .32s var(--ease-out) 1, sa-lift .6s ease-in-out .32s 1; }
+.steward-avatar[data-state="thinking"] .sa-eye { animation: sa-blink .384s ease-in-out 7.008s 1; --sa-every: 9600; }
 
 /* 在做：眼睛沿着手里那一行看过去。 */
-.steward-avatar[data-state="working"] .sa-look { animation: sa-read 4.8s ease-in-out infinite; }
+.steward-avatar[data-state="working"] .sa-look { animation: sa-read .6s ease-in-out 0s 1; --sa-every: 4800; }
 
 /* 等你：看一眼身旁那点金，隔一会儿再慢慢眨一下眼。进入这一态时，金点一次性跳一下（.pulse）。 */
-.steward-avatar[data-state="waiting_you"] .sa-look { animation: sa-look 9.6s ease-in-out 1.3s infinite; }
-.steward-avatar[data-state="waiting_you"] .sa-sign { animation: sa-gold 9.6s ease-in-out 1.3s infinite; }
-.steward-avatar[data-state="waiting_you"] .sa-eye { animation: sa-slow-blink 9.6s ease-in-out 1.3s infinite; }
-.steward-avatar[data-state="waiting_you"].pulse .sa-sign { animation: sa-pulse .3s var(--ease-out) 1, sa-gold 9.6s ease-in-out 1.3s infinite; }
+.steward-avatar[data-state="waiting_you"] .sa-look { animation: sa-look .6s ease-in-out 1.3s 1; --sa-every: 9600; }
+.steward-avatar[data-state="waiting_you"] .sa-sign { animation: sa-gold .6s ease-in-out 1.3s 1; --sa-every: 9600; }
+.steward-avatar[data-state="waiting_you"] .sa-eye { animation: sa-slow-blink .6s ease-in-out 6.1s 1; --sa-every: 9600; }
+.steward-avatar[data-state="waiting_you"].pulse .sa-sign { animation: sa-pulse .3s var(--ease-out) 1, sa-gold .6s ease-in-out 1.3s 1; }
 
 /* 出错：进入这一态时摇一下头（.shake），之后不动。 */
 .steward-avatar[data-state="error"].shake .sa-figure { animation: sa-shake .4s var(--ease-out) 1; }
@@ -67,12 +69,12 @@
 .steward-avatar.is-nudged { animation: sa-nod .6s var(--ease-out) 1; }
 
 @keyframes sa-arrive { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-@keyframes sa-blink { 0%, 48%, 52%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.15); } }
-@keyframes sa-slow-blink { 0%, 50%, 56.25%, 100% { transform: scaleY(1); } 53.13% { transform: scaleY(.2); } }
-@keyframes sa-lift { 0%, 12.5%, 100% { transform: translateY(0); } 6.25% { transform: translateY(calc(var(--sa-step) * -2.2)); } }
-@keyframes sa-read { 0%, 12.5%, 100% { transform: translateX(0); } 6.25% { transform: translateX(calc(var(--sa-step) * 2.4)); } }
-@keyframes sa-look { 0%, 6.25%, 100% { transform: none; } 3.13% { transform: translate(calc(var(--sa-step) * 2.6), calc(var(--sa-step) * -1.7)); } }
-@keyframes sa-gold { 0%, 6.25%, 100% { transform: none; } 3.13% { transform: translateY(calc(var(--sa-step) * -2.2)) scale(1.12); } }
+@keyframes sa-blink { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.15); } }
+@keyframes sa-slow-blink { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.2); } }
+@keyframes sa-lift { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(calc(var(--sa-step) * -2.2)); } }
+@keyframes sa-read { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(calc(var(--sa-step) * 2.4)); } }
+@keyframes sa-look { 0%, 100% { transform: none; } 50% { transform: translate(calc(var(--sa-step) * 2.6), calc(var(--sa-step) * -1.7)); } }
+@keyframes sa-gold { 0%, 100% { transform: none; } 50% { transform: translateY(calc(var(--sa-step) * -2.2)) scale(1.12); } }
 @keyframes sa-pulse { from { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } to { transform: scale(1); opacity: 1; } }
 @keyframes sa-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-2.4px); } 75% { transform: translateX(2.4px); } }
 @keyframes sa-nod { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(2px); } }

@@ -712,7 +712,7 @@ export function createStewardSettingsDomain({
       // F5a：字形是【电源符】，已停机时同一枚加一道斜杠 —— 停的是管家，不是某一条线程。
       if (id === 'stewardStopBtn') paintIconButton(node, stopped ? 'powerOff' : 'power', label);
       else node.textContent = label;
-      node.dataset.stopped = stopped ? 'true' : 'false';
+      node.dataset.stopped = stopped ? 'true' : 'false'; node.classList?.toggle('is-off', byId('cfgStewardEnabled')?.checked !== true);   // css/looks/next.css
       node.title = label;
       node.setAttribute('aria-label', label);
     }
@@ -1842,7 +1842,7 @@ export function createStewardSettingsDomain({
     // push：别的窗口改的（thread-head.js settingsHeard）。这一页上的开关也跟着换：开着的确认和盾牌菜单收起来，里面的理由可能不成立了。
     try { doc().addEventListener(CONFIG_CHANGED_EVENT, event => { renderShield(); if (event?.detail?.source === 'push') { hidePermissionConfirm(); if (shieldOpen) closeShield(); fillRights(); } if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
 
-    onChange('cfgStewardEnabled', event => toggleEnabled(event.target.checked === true));
+    onChange('cfgStewardEnabled', event => { renderRunState(); return toggleEnabled(event.target.checked === true).finally(renderRunState); });
     const shellBtn = byId('cfgStewardShellBtn');
     if (shellBtn) shellBtn.onclick = () => switchToStewardShell();
     for (const id of ['cfgStewardStopBtn', 'stewardStopBtn']) {
