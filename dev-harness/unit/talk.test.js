@@ -297,7 +297,7 @@ test('one line for several things: the named sentence keeps its buttons, the oth
 
 test('a talk that began with Ruyi in front ends with it; one that began with the name goes on for a minute', async () => {
   const p = page(); await p.it.listen(); await p.say('把标题改短'); p.front = false; await p.say('旁边的人在说话'); assert.equal(p.did('aim').length, 1); assert.equal(p.did('here').length, 1); await p.say('如意，再加粗'); await p.say('再加一行'); assert.equal(p.did('here').length, 3);
-  const left = page(); await left.it.listen(); await left.it.hold(); const held = { id: 1, at: 1 }; left.events().start(held); left.events().held(held); left.it.release(); left.events().end(held, '按住说的'); await left.settle(); await left.say('如意，加一行'); assert.equal(left.did('here').length, 2); left.front = false; left.it.paint(); assert.equal(left.edge.state, 'name', 'held or named here, and then another program came in front'); await left.say('旁边的人在说话'); assert.equal(left.did('here').length, 2);
+  const left = page(); await left.it.listen(); await left.it.hold(); const held = { id: 1, at: 1 }; left.events().start(held); left.events().held(held); left.it.release(); left.events().end(held, '按住说的'); await left.settle(); left.front = false; left.it.paint(); assert.equal(left.edge.state, 'name', 'held here'); left.front = true; await left.say('如意，加一行'); assert.equal(left.did('here').length, 2); left.front = false; await left.pass(16000); left.it.paint(); assert.equal(left.edge.state, 'name', 'held or named here, and then another program came in front'); await left.say('旁边的人在说话'); assert.equal(left.did('here').length, 2);
   await p.pass(61000); await p.say('不是跟它说的'); assert.equal(p.did('here').length, 3);
 });
 
