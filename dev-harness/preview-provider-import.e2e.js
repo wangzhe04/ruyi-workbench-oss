@@ -99,7 +99,7 @@ async function besideSpeech(helper, env, service) {
   got.length = 0; config = { providers: [speech] };
   const first = await run(), second = await run();
   server.close();
-  ok(first.code === 0 && got.length === 1 && got[0].providers.length === 3 && !Object.hasOwn(got[0], 'requireEmptyProviders'), '语音组件自己登记的那一条不挡导入');
+  ok(first.code === 0 && got.length === 1 && got[0].providers.length === 3 && got[0].requireEmptyProviders === true, '语音组件自己登记的那一条不挡导入');
   ok(second.code === 1 && second.text.includes('未覆盖') && got.length === 1, '有语音组件时，重复导入也不会覆盖连接');
 }
 check().catch(error => t.fail(error.code || error.name)).finally(async () => {
