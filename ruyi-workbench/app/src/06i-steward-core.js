@@ -3303,6 +3303,7 @@ function threadVisible(head, input) {
 //           acquireTurnSlot({sessionId,title,cwd,config,signal,onEvent}) -> {granted, release}
 //             (回合开始处申请;开关关或管家会话根本不调它)
 //           arbiterWait(sessionId) -> {lock?}|{budget?}|{slot?}|null(喂给 06i 的 waitReasonFor,同步只读)
+//           arbiterSince(sessionId) -> number(4.0: since when it stands in the queue, 0 = it does not; read by 13e for the list)
 //           cancelQueuedTurn(sessionId) -> boolean(/api/stop 把【还在排队】的回合也停掉)
 //           arbiterRefresh() -> boolean(POST /api/config 落盘后唤醒队列,让改上限即时生效;170-4:管家两次尝试之间的等待也到此为止)
 //           appendUserStop(sessionId,{stopped,queuedStopped}) -> Promise<boolean>

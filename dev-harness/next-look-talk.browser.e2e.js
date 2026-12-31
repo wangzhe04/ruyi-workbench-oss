@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const fs = require('node:fs'), path = require('node:path');
 require('./lib/self-isolate-home.js');
 // 3.5 面6 in a real browser: the line above the talk, the box below it and its two sentences, in the new look.
 //   A one line of 48 px, also for a long name; the menu of the name does what the three rows of today did; 过程 and 成果 open and shut the right side
@@ -32,7 +33,12 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     /* ═════ A the line and its menu ═════ */
     const line = await on(`const head = $('threadHead').getBoundingClientRect(), talk = $('messages').getBoundingClientRect(), name = $('threadNameBtn').getBoundingClientRect(), box = document.querySelector('.chat-pane .composer-box').getBoundingClientRect(), side = $('lookProcessBtn').getBoundingClientRect(); return { high: head.height, below: talk.top - head.top, left: name.left + 8 - box.left, right: name.right - box.right, clear: side.left - name.right, cut: $('sessionTitle').scrollWidth > $('sessionTitle').clientWidth }`);
     ok(line.high === 48 && line.below === 48 && line.left === 0 && line.right <= 8 && line.clear >= 24 && line.cut, `A1 48 pixels above the talk, a long name is cut inside the column and touches nothing (${JSON.stringify(line)})`);
-    ok(await on(`return [...$('threadHead').querySelectorAll('button, input, select, [role="button"]')].filter(node => node.checkVisibility()).length`) === 1, 'A2 one thing to press in it: the name');
+    ok(await on(`return [...$('threadHead').querySelectorAll('button, input, select, [role="button"]')].filter(node => node.checkVisibility()).map(node => node.id).join()`) === 'threadNameBtn,lookFolderBtn', 'A2 two things to press in it: the name and the folder');
+    // What the thread is at, its folder and its branch stand beside the name; the branch is read from the files of git.
+    const git = path.join(fx.work, '翻译', '.git'); fs.mkdirSync(git); fs.writeFileSync(path.join(git, 'HEAD'), 'ref: refs/heads/feature/preise\n'); await page.run('翻译', '好'); await press('翻译'); await shown('翻译');
+    const beside = () => on(`return [...document.querySelectorAll('.look-here > *')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join('|')`);
+    ok(await fx.waitForEval(`document.getElementById('lookBranch').checkVisibility() || null`, 100) && /^(做完了 · \d+ 秒\|)?翻译\|feature\/preise$/.test(await beside()), `A2b beside the name: how it went, the folder, the branch (${await beside()})`);
+    await press('首页'); await shown('首页'); ok(await fx.waitForEval(`document.getElementById('lookBranch').hidden || null`, 100), 'A2c a folder without git has no branch');
     await fx.evaluate(`document.getElementById('threadNameBtn').focus(), true`); await fx.enter(); await sleep(150);
     const lines = await on(`return [...$('threadMenu').querySelectorAll('button, input')].filter(node => node.checkVisibility()).map(node => node.id || node.dataset.act)`);
     ok(lines.join() === 'rename,pin,threadStewardWatch,threadBackToStewardBtn,another,folder,changeFolder,crew,save,remove' && await on(`return document.activeElement.dataset.act === 'rename' && $('threadMenu').querySelector('.look-full').textContent === ${JSON.stringify(LONG)}`), `A3 Enter opens its menu with the whole name on top (${lines})`);
@@ -83,6 +89,8 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     await fx.escape(); ok(await on(`return document.activeElement.dataset.chip === 'model'`), 'C3b Esc shuts it and gives the keyboard back');
     await menuOf('model'); await open('model'); await fx.evaluate(`document.querySelector('.look-say .look-quiet').click(), true`); await sleep(200);
     ok(await on(`const window = document.querySelector('.popover .ctx-pop'), r = window?.getBoundingClientRect(); return Boolean(r) && r.height > 100 && r.left >= 400 && r.bottom <= innerHeight`), 'C4 how much room is left: the window of today, above the box'); await fx.escape(); ok(await on(`return document.activeElement.dataset.chip === 'model'`), 'C4b and back');
+    const room = await on(`const left = $('lookRoomBtn'); left.click(); return left.checkVisibility() ? left.innerText : ''`); await sleep(200); const opens = await on(`return Boolean(document.querySelector('.popover .ctx-pop'))`); await fx.escape();
+    ok(/^上下文剩 \d+%$/.test(room) && opens && await on(`return document.activeElement.id === 'lookRoomBtn'`), `C4c the same from what is left of the context, at the right end of that line (${room})`);
     const saved = async () => (await fx.request('GET', '/api/sessions/' + ids['检查']))?.json?.session?.permissionMode || '';
     await menuOf('permission'); await open('permission'); await fx.evaluate(`document.querySelector('.look-say [data-permission-mode="bypass"]').click(), true`); await sleep(100);
     ok(await on(`return document.querySelector('.look-say [data-kind="permission"]').innerText.includes(${JSON.stringify(zh['look.rights.bypass.ask.plain'])}) && document.activeElement.dataset.confirm === 'cancel'`) && await saved() === '', 'C5 the level that asks nothing is asked about first, and the careful answer has the keyboard');

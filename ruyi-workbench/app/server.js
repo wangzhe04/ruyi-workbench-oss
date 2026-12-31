@@ -2357,6 +2357,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },
   { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
   { m: 'POST', p: '/api/session/seen', auth: 'token' },   // 13cd
+  { m: 'GET', p: '/api/session/branch', auth: 'token' },   // 13bt: which branch stands checked out in the folder of a thread
   { m: 'GET', p: '/api/session/second-folder', auth: 'token' },   // 13ca. The path itself never comes in a request: the person picks it in a window of Windows
   { m: 'POST', p: '/api/session/second-folder', auth: 'token' },
   // Clears many threads at once: the token from everybody, like the other routes that change much. Before the prefix below.
@@ -60303,6 +60304,7 @@ function threadVisible(head, input) {
 //           acquireTurnSlot({sessionId,title,cwd,config,signal,onEvent}) -> {granted, release}
 //             (回合开始处申请;开关关或管家会话根本不调它)
 //           arbiterWait(sessionId) -> {lock?}|{budget?}|{slot?}|null(喂给 06i 的 waitReasonFor,同步只读)
+//           arbiterSince(sessionId) -> number(4.0: since when it stands in the queue, 0 = it does not; read by 13e for the list)
 //           cancelQueuedTurn(sessionId) -> boolean(/api/stop 把【还在排队】的回合也停掉)
 //           arbiterRefresh() -> boolean(POST /api/config 落盘后唤醒队列,让改上限即时生效;170-4:管家两次尝试之间的等待也到此为止)
 //           appendUserStop(sessionId,{stopped,queuedStopped}) -> Promise<boolean>
@@ -111216,6 +111218,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
     });
   }
   if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/session/second-folder') return ThreadHooks.secondFolder(req, res);
+  if (req.method === 'GET' && pathname === '/api/session/branch') return ThreadHooks.branch(req, res);
   if (req.method === 'POST' && pathname === '/api/session/seen') return ThreadHooks.seen(req, res);
   if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
@@ -111703,7 +111706,8 @@ async function buildMissionCard(head, runs, opts = {}) {
     turnSeq: Math.max(0, Number(head.turnSeq) || 0),
     ...(Number.isSafeInteger(head.seenTurnSeq) ? { seenTurnSeq: head.seenTurnSeq } : {}),   // 3.5: absent = seen (02 sessionStampSeenRound)
     lastTurn: head.stewardLastTurn && typeof head.stewardLastTurn === 'object'
-      ? { seq: Math.max(0, Number(head.stewardLastTurn.seq) || 0), ok: head.stewardLastTurn.ok !== false, aborted: head.stewardLastTurn.aborted === true }
+      ? { seq: Math.max(0, Number(head.stewardLastTurn.seq) || 0), ok: head.stewardLastTurn.ok !== false, aborted: head.stewardLastTurn.aborted === true,
+        ...(head.stewardLastTurn.errorClass && head.stewardLastTurn.ok !== true ? { errorClass: String(head.stewardLastTurn.errorClass).slice(0, 60) } : {}) }
       : null,
     activeTurn: opts.persistent ? false : activeChildren.has(head.id), // 75c:live overlay 不写进可重建持久索引
     ...(opts.persistent ? {} : { execution: sessionExecutionSnapshot(head.id) }),
@@ -114315,6 +114319,14 @@ function pretenderIndexMeta(index) {
   };
 }
 
+// Since when it is so (4.0): the question was asked, the turn stands in line, the turn began. '' when nothing goes on. The page counts on from here.
+function liveSince(asksYou, pending, sessionId) {
+  const asked = asksYou && pending.find(iv => String(iv.id || '') === asksYou.interventionId)?.requestedAt;
+  const at = asked || StewardHooks.arbiterSince?.(sessionId) || activeChildren.get(sessionId)?.startedAt;
+  const ms = typeof at === 'number' ? at : Date.parse(at || '');
+  return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : '';
+}
+
 // overlayAt:批量调用方(GET /api/missions、聚合装配)传入同一个「叠加时刻」,省掉逐行 nowIso();不传则各取各的(其余调用方不变)。
 function overlayMissionCard(slice, overlayAt) {
   const card = slice && slice.card;
@@ -114372,6 +114384,7 @@ function overlayMissionCard(slice, overlayAt) {
     liveTail,
     seatedBy,
     activeTurn,
+    since: liveSince(asksYou, pending, slice.sessionId),
     execution: sessionExecutionSnapshot(slice.sessionId),
     queued,
     asksYou,
@@ -123172,6 +123185,9 @@ function stewardArbiterWait(sessionId) {
   return null;
 }
 
+// Since when its turn stands in line, 0 when none does (13e, the list on the left).
+const stewardArbiterSince = sessionId => stewardArbiter.queue.find(entry => !entry.cancelled && entry.sessionId === sessionId)?.enqueuedAt || 0;
+
 // 插队:把排队中的这一条提到队首,下一个释放出来的并发位就归它(§8.10「提升优先级」)。
 // 不预留、不抢占 —— 已经在跑的回合不会因为别人插队被打断。
 function stewardArbiterPrioritize(sessionId) {
@@ -127511,6 +127527,7 @@ Object.assign(StewardHooks, {
   // 挂上去就是没人用的钩子(= 死代码)。
   acquireTurnSlot: stewardAcquireTurnSlot,
   arbiterWait: stewardArbiterWait,
+  arbiterSince: stewardArbiterSince,
   cancelQueuedTurn: stewardCancelQueuedTurn,
   // 121-K5:用户在界面上手按的停止也记一行决策日志(33 号文 §0 的不对称)。挂法与上一行同款,
   // 消费者只有 13 的 POST /api/stop —— 它拼在 13h 之前,经 06i 的命名空间调,零新增前向边。
@@ -128275,6 +128292,29 @@ async function threadFolderGitTop(from) {
     if (await fsp.lstat(path.join(dir, '.git')).then(() => true, error => !['ENOENT', 'ENOTDIR'].includes(error.code))) return dir;
     if ((up = path.dirname(dir)) === dir) return '';
   }
+}
+// GET /api/session/branch?sessionId=  -> { ok, branch }  the line above the talk (4.0). Two small files are read and no program is started: '' without a
+// repository, or when they cannot be read. No branch checked out: the first seven signs of the commit.
+ThreadHooks.branch = async function branch(req, res) {
+  if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+  const id = safeSessionId(new URL(req.url, 'http://x').searchParams.get('sessionId'));
+  if (!id) return send(res, apiSessionIdInvalid());
+  const head = await readSessionHeadResilient(id).catch(() => null);
+  if (!head) return send(res, apiSessionNotFound());
+  return send(res, json({ ok: true, branch: await threadFolderBranch(head.cwd) }));
+};
+async function threadFolderBranch(cwd) {
+  const from = normalizeCwd(cwd || ''), net = /^[\\/]{2}/;
+  if (!from || net.test(from)) return '';   // a share that sleeps would hold the answer for half a minute
+  try {
+    const top = await threadFolderGitTop(from); if (!top) return '';
+    const mark = path.join(top, '.git'), text = async file => { const open = await fsp.open(file, 'r'); try { const some = Buffer.alloc(4096); return some.toString('utf8', 0, (await open.read(some, 0, 4096, 0)).bytesRead); } finally { await open.close(); } };
+    const own = (await fsp.stat(mark)).isDirectory() ? mark : path.resolve(top, /^gitdir:\s*(.+?)\s*$/m.exec(await text(mark))?.[1] || '');
+    if (net.test(own)) return '';
+    const says = await text(path.join(own, 'HEAD'));
+    const name = (/^ref: refs\/heads\/(.+?)\s*$/m.exec(says)?.[1] || /^[0-9a-f]{40,64}\b/.exec(says)?.[0].slice(0, 7) || '').replace(/[\p{Cc}\p{Cf}]/gu, '').slice(0, 200);
+    return name === '.invalid' ? '' : name;   // that is what stands there when git keeps its names in another form (reftable)
+  } catch { return ''; }
 }
 async function threadFolderCopy({ top, hookFlags }, dir, slug) {
   // `add` runs the filters of the person's git (files in git-lfs need them), but no hooks: nobody expects them from this button.

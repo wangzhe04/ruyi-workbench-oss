@@ -30660,6 +30660,7 @@
         "flushPretenderPersist",
         "getPretenderProjectionIndex",
         "getPretenderProjectionIndexShared",
+        "liveSince",
         "markPretenderIndexDirty",
         "overlayMissionCard",
         "paginatePretenderProjection",
@@ -30937,6 +30938,13 @@
           "symbol": "stewardAsksYouForThread",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -36183,6 +36191,7 @@
         "stewardArbiterRetryDelayMs",
         "stewardArbiterScheduleDrain",
         "stewardArbiterSetWait",
+        "stewardArbiterSince",
         "stewardArbiterStarvationBump",
         "stewardArbiterStarveThresholdMs",
         "stewardArbiterStarvedHead",
@@ -39094,6 +39103,13 @@
         },
         {
           "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterSince",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
           "symbol": "stewardArbiterState",
           "kinds": [
             "call"
@@ -40057,6 +40073,7 @@
       "file": "13bt-thread-folder.js",
       "layer": "unclassified",
       "provides": [
+        "branch",
         "elsewhere",
         "threadCopyBefore",
         "threadCopyBegan",
@@ -40067,6 +40084,7 @@
         "threadCopyMove",
         "threadCopyOurs",
         "threadCopyPlace",
+        "threadFolderBranch",
         "threadFolderContinue",
         "threadFolderCopy",
         "threadFolderFail",
@@ -40089,6 +40107,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionNotFound",
           "kinds": [
             "call"
           ]
@@ -40119,6 +40144,13 @@
           "symbol": "path",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -40157,6 +40189,13 @@
           ]
         },
         {
+          "provider": "01-config.js",
+          "symbol": "tokenOk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01e-permission-modes.js",
           "symbol": "permissionModeFrom",
           "kinds": [
@@ -40187,6 +40226,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "openThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadResilient",
           "kinds": [
             "call"
           ]

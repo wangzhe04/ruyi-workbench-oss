@@ -349,7 +349,7 @@ export function createThreadHead({
     const id = session ? String(session.id || '') : '';
     const row = rowOf(id);
     renderIdentity(row);
-    renderStewardBand(row); paintTalk(row, another); if (state?.config) modelLine.paint();
+    renderStewardBand(row); paintTalk(row, another, row ? stewardThreadStateOf(row) : '', usedRoom); if (state?.config) modelLine.paint();
     const last = lastSaid.get(id); if (session && session !== fed && last && Date.now() - last.at < LATE_MS && String(session.updatedAt || '') <= last.updatedAt) put(session, last);
     fed = session; chips.setSession(session);
     // 128f-⑫（审计 C）：chip 上「跟随全局」那一档显示的是全局默认，设置页存完、引导向导存完（组合根 onEngineConfigChanged → 本函数）

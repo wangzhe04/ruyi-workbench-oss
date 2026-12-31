@@ -631,6 +631,9 @@ function stewardArbiterWait(sessionId) {
   return null;
 }
 
+// Since when its turn stands in line, 0 when none does (13e, the list on the left).
+const stewardArbiterSince = sessionId => stewardArbiter.queue.find(entry => !entry.cancelled && entry.sessionId === sessionId)?.enqueuedAt || 0;
+
 // 插队:把排队中的这一条提到队首,下一个释放出来的并发位就归它(§8.10「提升优先级」)。
 // 不预留、不抢占 —— 已经在跑的回合不会因为别人插队被打断。
 function stewardArbiterPrioritize(sessionId) {

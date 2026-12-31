@@ -4,7 +4,8 @@
 // things, one seat. The place is 48 px high and always there, so nothing moves when somebody knocks.
 //   who    what waits for the person (whoever has less than 30 s left first, then first come, first served), a reminder, what failed, what is done. Of the last two only what
 //          happened while this page is open: what is older stands in the list on the left. What stands in front of the person already does not knock
-//   more   "3 more" counts only those that wait for the person; behind it stand all of them, each with how long it has waited
+//   count  "等你 3" (4.0): so many wait for the person; behind it stand all of them, each with how long it has waited
+//   next   下一件, Ctrl+J: the line goes on to the next one that waits; with the card open the card does. Only one: it is answered
 //   away   收起 puts one away. It stays in the list on the left, and it knocks once more when its last 30 seconds begin
 // whoKnocks and moreWords: no page, held by unit/knock.test.js.
 import { closePopover, popover } from './popover.js';
@@ -46,7 +47,7 @@ const long = waitTime;
 // on(): the new look. place() → where the line stands now, or null. answer(id): the card above the box. open(sessionId). redraw(): paint again.
 export function createKnock({ on, place, answer, open, redraw, focusComposer, uncover }) {
   const press = createPressGuard(), away = new Set(), before = new Map(), line = el('div', 'look-knock'), list = el('div', 'look-queue');
-  let rows = [], cards = [], actCard = () => {}, said = '', quiet = null, fresh = null, drawn = '', shown = [], first = true;
+  let rows = [], cards = [], actCard = () => {}, said = '', quiet = null, fresh = null, drawn = '', shown = [], first = true, every = [], cursor = '', passed = '', inCard = '';
   line.setAttribute('role', 'status'); list.hidden = true; list.setAttribute('role', 'group');
 
   // What a thread has come to: known since the page opened, or news.
@@ -96,14 +97,15 @@ export function createKnock({ on, place, answer, open, redraw, focusComposer, un
   function paint(who, card = '') {
     const seat = place(); if (!seat) { line.remove(); return; }
     if (line.parentNode !== seat) { if (!list.hidden) closePopover(); seat.append(line); drawn = ''; }
-    shown = who.filter(one => one.key !== card); const top = card ? null : shown[0], count = moreWords(card ? shown : shown.slice(1)), facts = JSON.stringify([said, document.documentElement.lang, card, shown.map(one => [one.key, one.name, one.says, one.mark, one.does, one.until, one.left > 0 && one.left <= LAST])]);
+    every = who; inCard = card; shown = who.filter(one => one.key !== card); if (!shown.some(one => one.key === cursor) || shown[0]?.soon && shown[0].key !== passed) cursor = '';   // whoever has only seconds left goes before, unless the person has gone on from there
+    const top = card ? null : shown.find(one => one.key === cursor) || shown[0], waits = shown.filter(one => one.mark === 'wait').length, asks = top?.mark === 'wait', count = asks ? null : moreWords(card ? shown : shown.slice(1)), facts = JSON.stringify([said, document.documentElement.lang, card, top?.key, shown.map(one => [one.key, one.name, one.says, one.mark, one.does, one.until, one.left > 0 && one.left <= LAST])]);
     if (facts !== drawn) {
       const active = line.contains(document.activeElement) ? document.activeElement.dataset.focus : ''; drawn = facts; line.replaceChildren(); line.classList.toggle('is-empty', !said && !top); press.changed();
       if (said) line.append(el('span', 'look-knock-says', said));
       else if (top) {
         // Only the last minute is spoken of here; the list says it of all of them. Nobody wants to hear every second.
         const left = top.left && top.left <= LAST ? el('span', 'look-knock-left') : null; if (left) { left.dataset.until = String(top.until); left.setAttribute('aria-hidden', 'true'); }
-        line.append(...[sign(top.mark), named(top.name), words('look-knock-says', sentence(top)), left, moreButton(count), later(top), act(top), button(t('look.side.shut'), 'look-knock-shut', 'shut', () => shut(top))].filter(Boolean));
+        line.append(...[sign(top.mark), asks ? waiting(waits) : null, named(top.name), words('look-knock-says', sentence(top)), left, moreButton(count), later(top), act(top), asks && waits > 1 ? nextButton() : null, button(t('look.side.shut'), 'look-knock-shut', 'shut', () => shut(top))].filter(Boolean));
         line.lastChild.title = t(top.card ? 'look.side.shut' : 'look.knock.shutHint');
       }
       if (active) {
@@ -114,10 +116,23 @@ export function createKnock({ on, place, answer, open, redraw, focusComposer, un
     }
     for (const node of [line, list]) for (const one of node.querySelectorAll('[data-until]')) { const text = t('look.knock.left', { time: long(Number(one.dataset.until) - Date.now()) }); if (one.textContent !== text) one.textContent = text; }
   }
+  // How many wait. With others behind it one can open them; alone it is only said.
+  function waiting(n) { const words = t('look.knock.waiting', { n }); if (shown.length < 2) return el('span', 'look-knock-count', words); const node = moreButton(['look.knock.waiting', n]); node.classList.add('look-knock-count'); return node; }
+  // Leafing does nothing that has to be guarded against a press too much: it takes every one, also right after the line has changed.
+  function nextButton() { const node = button(t('look.knock.next'), 'look-knock-next', 'next', () => {}); node.onclick = () => { next(); }; node.append(el('kbd', '', 'Ctrl+J')); node.setAttribute('aria-keyshortcuts', 'Control+J'); return node; }
+  // → true: something was done.
+  function next() {
+    const all = every.filter(one => one.mark === 'wait'); if (!all.length) return false;
+    const now = inCard || cursor || all[0].key, from = all.findIndex(one => one.key === now) + 1, others = [...all.slice(from), ...all.slice(0, from)].filter(one => one.key !== now), after = others[0] || all[0], go = one => { closePopover(); if (one.does === 'answer') answer(one.key); else if (one.card) actCard(one.key, 'go'); else open(one.sessionId); };
+    // A card is open: the next one that can be answered in its place, else the next one is opened.
+    if (inCard) { if (!others.length) return false; go(others.find(one => one.does === 'answer') || after); return true; }
+    if (all.length === 1) { go(all[0]); return true; }
+    passed = shown[0]?.soon ? shown[0].key : ''; cursor = after.key; redraw(); line.querySelector('.look-word.act')?.focus({ preventScroll: true }); return true;
+  }
   function moreButton(count = moreWords(shown)) { if (!count) return null; const node = button(t(count[0], { n: count[1] }), 'look-knock-more', 'more', openList); node.setAttribute('aria-haspopup', 'true'); node.setAttribute('aria-expanded', String(!list.hidden)); return node; }
 
   return Object.freeze({
-    paint, moreButton, rows: () => rows,
+    paint, moreButton, next, rows: () => rows,
     // A card without a thread: the person's own reminder, or a word of the steward.
     who: (asks, here, work) => whoKnocks({ asks, rows, cards: cards.map(card => (card.sessionId ? card : { ...card, name: t(card.kind === 'reminder' ? 'look.knock.reminder' : 'shell.lens.steward') })), here, work, away }),
     origin: id => rows.find(row => row.sessionId === id)?.origin || '',

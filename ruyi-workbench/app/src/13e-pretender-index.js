@@ -804,6 +804,14 @@ function pretenderIndexMeta(index) {
   };
 }
 
+// Since when it is so (4.0): the question was asked, the turn stands in line, the turn began. '' when nothing goes on. The page counts on from here.
+function liveSince(asksYou, pending, sessionId) {
+  const asked = asksYou && pending.find(iv => String(iv.id || '') === asksYou.interventionId)?.requestedAt;
+  const at = asked || StewardHooks.arbiterSince?.(sessionId) || activeChildren.get(sessionId)?.startedAt;
+  const ms = typeof at === 'number' ? at : Date.parse(at || '');
+  return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : '';
+}
+
 // overlayAt:批量调用方(GET /api/missions、聚合装配)传入同一个「叠加时刻」,省掉逐行 nowIso();不传则各取各的(其余调用方不变)。
 function overlayMissionCard(slice, overlayAt) {
   const card = slice && slice.card;
@@ -861,6 +869,7 @@ function overlayMissionCard(slice, overlayAt) {
     liveTail,
     seatedBy,
     activeTurn,
+    since: liveSince(asksYou, pending, slice.sessionId),
     execution: sessionExecutionSnapshot(slice.sessionId),
     queued,
     asksYou,

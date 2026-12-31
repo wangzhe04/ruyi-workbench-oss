@@ -398,6 +398,7 @@ Object.assign(StewardHooks, {
   // 挂上去就是没人用的钩子(= 死代码)。
   acquireTurnSlot: stewardAcquireTurnSlot,
   arbiterWait: stewardArbiterWait,
+  arbiterSince: stewardArbiterSince,
   cancelQueuedTurn: stewardCancelQueuedTurn,
   // 121-K5:用户在界面上手按的停止也记一行决策日志(33 号文 §0 的不对称)。挂法与上一行同款,
   // 消费者只有 13 的 POST /api/stop —— 它拼在 13h 之前,经 06i 的命名空间调,零新增前向边。

@@ -266,6 +266,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
     });
   }
   if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/session/second-folder') return ThreadHooks.secondFolder(req, res);
+  if (req.method === 'GET' && pathname === '/api/session/branch') return ThreadHooks.branch(req, res);
   if (req.method === 'POST' && pathname === '/api/session/seen') return ThreadHooks.seen(req, res);
   if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
@@ -753,7 +754,8 @@ async function buildMissionCard(head, runs, opts = {}) {
     turnSeq: Math.max(0, Number(head.turnSeq) || 0),
     ...(Number.isSafeInteger(head.seenTurnSeq) ? { seenTurnSeq: head.seenTurnSeq } : {}),   // 3.5: absent = seen (02 sessionStampSeenRound)
     lastTurn: head.stewardLastTurn && typeof head.stewardLastTurn === 'object'
-      ? { seq: Math.max(0, Number(head.stewardLastTurn.seq) || 0), ok: head.stewardLastTurn.ok !== false, aborted: head.stewardLastTurn.aborted === true }
+      ? { seq: Math.max(0, Number(head.stewardLastTurn.seq) || 0), ok: head.stewardLastTurn.ok !== false, aborted: head.stewardLastTurn.aborted === true,
+        ...(head.stewardLastTurn.errorClass && head.stewardLastTurn.ok !== true ? { errorClass: String(head.stewardLastTurn.errorClass).slice(0, 60) } : {}) }
       : null,
     activeTurn: opts.persistent ? false : activeChildren.has(head.id), // 75c:live overlay 不写进可重建持久索引
     ...(opts.persistent ? {} : { execution: sessionExecutionSnapshot(head.id) }),

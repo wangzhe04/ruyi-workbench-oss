@@ -1,15 +1,17 @@
 'use strict';
 
 import { applyTranslations } from './i18n.js';
+import { icon } from './icons.js';
 import { createMoves } from './look-moves.js';
 import { furnishTalk } from './look-talk.js';
 import { furnishAnswers } from './look-answers.js';
 
 // Where things stand on the left in the new look (3.5 面1, 面2). Nothing is drawn twice: the buttons of index.html are MOVED, with their ids, their listeners and their menus, and every
 // step is noted, so that the old page comes back exactly as it was (next-look.browser.e2e.js compares the two).
-//   top     the two views as words, "new task", and one word that becomes the search field
+//   top     how many run, wait for the person, stand in line and failed (4.0, rail-rows.js: a number that is pressed shows only these)
+//           the two views as words, search, "new task"; the search field takes the place of that line
 //   middle  the list (rail-rows.js)
-//   foot    how many run and "stop all" · More: what stood in the gear menu and at the foot of the list · Settings
+//   foot    what was used today · "stop all" while something runs · the board · More: what stood in the gear menu and at the foot of the list · Settings
 //   under the steward's box     what new tasks may do without asking (it stood in the top line, which is gone)
 //   in a window as narrow as a phone the list is a sheet over the talk, opened by one word; "stop all" stands in the top line then
 // The line above the talk and the box below it: js/look-talk.js.
@@ -24,10 +26,13 @@ function furnish() {
   rail.classList.replace('task-rail', 'look-rail'); later(() => rail.classList.replace('look-rail', 'task-rail'));
 
   /* the top of the list */
-  const search = rail.querySelector('.search-wrap'), box = $('sessionSearch'), seek = word('railSeekBtn', 'rail.seek');
-  const views = add(make('div', 'look-views'), rail, rail.firstChild), begin = add(make('div', 'look-make'), rail, views.nextSibling);
-  move($('lensSeg'), views); move($('newSessionBtn'), begin); add(seek, begin);
-  add(make('span', 'look-preview-label', { 'data-i18n': 'app.badge.preview40' }), views);
+  const search = rail.querySelector('.search-wrap'), box = $('sessionSearch'), seek = make('button', 'icon-btn look-seek', { type: 'button', id: 'railSeekBtn', 'data-i18n-attr': named('rail.seek') });
+  const glass = icon('search', 16); if (glass) seek.append(glass);
+  const counts = add(make('div', 'look-counts', { id: 'railCounts', role: 'group', 'data-i18n-attr': 'aria-label:' + 'rail.counts' }), rail, rail.firstChild), nav = add(make('div', 'look-nav'), rail, counts.nextSibling);
+  const views = make('div', 'look-views'), begin = make('div', 'look-make'); nav.append(views, begin);
+  move($('lensSeg'), views); add(seek, begin); move($('newSessionBtn'), begin);
+  // The workbench comes first here: it is where one is most of the time.
+  move(views.querySelector('[data-lens="classic"]'), $('lensSeg'), views.querySelector('[data-lens="steward"]'));
   const shut = add(make('button', 'icon-btn look-shut', { type: 'button', id: 'railSeekCloseBtn', 'data-i18n-attr': named('rail.seekClose') }, '×'), search, box.nextSibling);
   const seeking = open => {
     if (rail.classList.contains('is-seeking') === open) return;
@@ -38,25 +43,28 @@ function furnish() {
     if (inside) seek.focus();
   };
   later(() => rail.classList.remove('is-seeking'));
+  listen(counts, 'click', () => seeking(false), true);   // while one looks for something there is no other list
   listen(seek, 'click', () => seeking(true)); listen(shut, 'click', () => seeking(false));
   listen(box, 'keydown', event => { if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); event.stopPropagation(); seeking(false); } });
   listen(search, 'focusout', event => { if (!box.value && event.relatedTarget && !search.contains(event.relatedTarget)) seeking(false); });
 
   /* the foot */
-  const foot = add(make('div', 'look-foot'), rail), stopAll = word('railStopAllBtn', 'rail.stopAll'), live = make('div', 'look-live', { id: 'railLive', hidden: '' }, make('span', '', { id: 'railLiveCount' }), stopAll, make('small', '', { 'data-i18n': 'rail.quitStops' }));
-  stopAll.hidden = true; foot.append(live); later(() => { live.remove(); stopAll.remove(); });
+  const foot = add(make('div', 'look-foot'), rail), stopAll = word('railStopAllBtn', 'rail.stopAll'), live = make('div', 'look-live', { id: 'railLive', hidden: '' }, make('span', '', { id: 'railLiveCount' }), stopAll);
+  const used = make('button', 'look-word look-used', { type: 'button', id: 'railUsedBtn', 'data-i18n-attr': 'title:' + 'rail.usedOpen' }, make('span', '', { id: 'railUsedToday' })), bars = icon('chart', 16);
+  if (bars) used.prepend(bars);
+  stopAll.hidden = true; foot.append(make('div', 'look-use', {}, used, live)); later(() => { live.remove(); stopAll.remove(); });
+  listen(used, 'click', () => $('railPocket').querySelector('[data-pocket="doctor"]')?.click());
   move($('stewardStopBtn'), foot);
   const doors = make('div', 'look-doors'), gear = $('appGearBtn'), menu = $('appGearMenu'), settings = $('openSettingsBtn'), pocket = $('railPocket'), board = $('railBoardBtn');
   foot.append(doors);
-  move(gear.closest('.app-gear-wrap'), doors); move(settings, doors); set(settings, 'role', null);
+  move(board, doors); move(gear.closest('.app-gear-wrap'), doors); add(make('span', 'look-preview-label', { 'data-i18n': 'app.badge.preview40' }), doors); move(settings, doors); set(settings, 'role', null);
+  add(make('span', 'look-word', { 'data-i18n': 'look.board' }), board); for (const name of ['title', 'aria-label']) set(board, name, ''); set(board, 'data-i18n-attr', named('look.board'));
   add(make('span', 'look-word', { 'data-i18n': 'common.more' }), gear);
   for (const name of ['title', 'aria-label']) set(gear, name, '');
   set(gear, 'data-i18n-attr', named('common.more'));
   move(pocket, menu, menu.firstChild); set(pocket, 'role', 'group'); set(pocket, 'data-item-role', 'menuitem');
   for (const item of pocket.children) item.setAttribute('role', 'menuitem');
   later(() => { for (const item of pocket.children) item.removeAttribute('role'); });
-  move(board, menu, pocket.nextSibling); set(board, 'data-i18n-attr', named('look.board')); set(board, 'role', 'menuitemcheckbox'); set(board, 'aria-checked', board.getAttribute('aria-pressed') || 'false'); set(board, 'aria-pressed', null);
-  later(() => board.setAttribute('aria-pressed', String(frame.classList.contains('rail-board'))));
   let wide = frame.classList.contains('rail-board');
   const width = new MutationObserver(() => { const now = frame.classList.contains('rail-board'); if (now !== wide) { wide = now; doc.dispatchEvent(new CustomEvent(RAIL_REDRAW)); } });
   width.observe(frame, { attributes: true, attributeFilter: ['class'] }); later(() => width.disconnect());
@@ -78,7 +86,7 @@ function furnish() {
   later(() => sheet(false));
   const narrow = globalThis.matchMedia?.('(max-width: 760px)');
   // While something runs, the word that stops it is in sight: here the foot of the list is not, so it stands beside the count above.
-  const seat = () => { const inside = stopAll.contains(doc.activeElement); if (narrow?.matches) $('appTopbar').querySelector('.tb-right').append(stopAll); else live.insertBefore(stopAll, live.lastElementChild); if (inside) stopAll.focus(); };
+  const seat = () => { const inside = stopAll.contains(doc.activeElement); if (narrow?.matches) $('appTopbar').querySelector('.tb-right').append(stopAll); else live.append(stopAll); if (inside) stopAll.focus(); };
   seat();
   if (narrow) listen(narrow, 'change', () => { seat(); if (!narrow.matches) sheet(false); });
   listen(box, 'input', () => { if (box.value) { if (narrow?.matches) sheet(true); seeking(true); } });   // also when the command palette puts a word into it
@@ -98,6 +106,7 @@ function furnish() {
   furnishAnswers(moves);
   if (box.value) seeking(true);
   for (const node of [rail, opener, stopAll, words]) applyTranslations(node);
+  doc.dispatchEvent(new CustomEvent(RAIL_REDRAW));   // the numbers and the use of today have a place now
   return moves.back;
 }
 

@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 205,
-    "providedSymbols": 6271,
-    "requiredSymbols": 6479,
+    "providedSymbols": 6275,
+    "requiredSymbols": 6485,
     "edges": 1462,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -30962,6 +30962,7 @@
         "flushPretenderPersist",
         "getPretenderProjectionIndex",
         "getPretenderProjectionIndexShared",
+        "liveSince",
         "markPretenderIndexDirty",
         "overlayMissionCard",
         "paginatePretenderProjection",
@@ -31239,6 +31240,13 @@
           "symbol": "stewardAsksYouForThread",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -36503,6 +36511,7 @@
         "stewardArbiterRetryDelayMs",
         "stewardArbiterScheduleDrain",
         "stewardArbiterSetWait",
+        "stewardArbiterSince",
         "stewardArbiterStarvationBump",
         "stewardArbiterStarveThresholdMs",
         "stewardArbiterStarvedHead",
@@ -39424,6 +39433,13 @@
         },
         {
           "provider": "13n-steward-arbiter.js",
+          "symbol": "stewardArbiterSince",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13n-steward-arbiter.js",
           "symbol": "stewardArbiterState",
           "kinds": [
             "call"
@@ -40395,6 +40411,7 @@
       "layer": "unclassified",
       "note": "A turn that waits for its folder goes to work in another one: an empty folder or a git worktree (155, 3.4; called only through ThreadHooks)",
       "provides": [
+        "branch",
         "elsewhere",
         "threadCopyBefore",
         "threadCopyBegan",
@@ -40405,6 +40422,7 @@
         "threadCopyMove",
         "threadCopyOurs",
         "threadCopyPlace",
+        "threadFolderBranch",
         "threadFolderContinue",
         "threadFolderCopy",
         "threadFolderFail",
@@ -40427,6 +40445,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionNotFound",
           "kinds": [
             "call"
           ]
@@ -40457,6 +40482,13 @@
           "symbol": "path",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -40495,6 +40527,13 @@
           ]
         },
         {
+          "provider": "01-config.js",
+          "symbol": "tokenOk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01e-permission-modes.js",
           "symbol": "permissionModeFrom",
           "kinds": [
@@ -40525,6 +40564,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "openThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadResilient",
           "kinds": [
             "call"
           ]
@@ -64393,8 +64439,10 @@
       "from": "13bt-thread-folder.js",
       "to": "00-boot.js",
       "symbols": [
+        "URL",
         "apiFailure",
         "apiSessionIdInvalid",
+        "apiSessionNotFound",
         "fs",
         "fsp",
         "json",
@@ -64410,7 +64458,8 @@
         "readConfig",
         "readJsonBody",
         "safeSessionId",
-        "send"
+        "send",
+        "tokenOk"
       ],
       "direction": "backward"
     },
@@ -64431,6 +64480,7 @@
         "isUntitledSessionTitle",
         "loadSession",
         "openThread",
+        "readSessionHeadResilient",
         "sessionAutoTitle",
         "sessionDisplayTitle",
         "sessionGoneError",
@@ -65943,6 +65993,7 @@
       "from": "13e-pretender-index.js",
       "to": "06i-steward-core.js",
       "symbols": [
+        "StewardHooks",
         "stewardAsksYouForThread",
         "stewardThreadTurnQueued",
         "stewardWatchedThread",
@@ -66302,6 +66353,7 @@
         "stewardAcquireTurnSlot",
         "stewardArbiterPrioritize",
         "stewardArbiterRefresh",
+        "stewardArbiterSince",
         "stewardArbiterState",
         "stewardArbiterWait",
         "stewardArbiterWorkTogether",

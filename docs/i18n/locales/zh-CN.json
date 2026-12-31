@@ -6524,10 +6524,10 @@
   ,"rail.pocket.new": "新"
   ,"rail.pocket.newHint": "24 小时内有更新"
   ,"rail.word.wait": "等你"
-  ,"rail.word.run": "在跑"
-  ,"rail.word.queue": "在排队"
+  ,"rail.word.run": "运行"
+  ,"rail.word.queue": "排队"
   ,"rail.word.done": "做完了"
-  ,"rail.word.fail": "没做成"
+  ,"rail.word.fail": "失败"
   ,"rail.word.stopped": "停下了"
   ,"rail.rowName": "{{title}}，{{word}}"
   ,"rail.addTo": "在「{{task}}」里再开一个"
@@ -6535,7 +6535,6 @@
   ,"rail.liveCount": "{{n}} 件在跑"
   ,"rail.liveSteward": "管家在忙"
   ,"rail.stopAll": "全部停下"
-  ,"rail.quitStops": "退出如意，就都停下"
   ,"rail.stopping": "正在停…"
   ,"rail.stoppedAll": "停下了 {{n}} 件，做好的都还在"
   ,"rail.stoppedSome": "停下了 {{n}} 件。没停下来：{{names}}"
@@ -9191,7 +9190,7 @@
   ,"look.box.more": "接着说"
   ,"look.box.midway": "想到什么就补一句"
   ,"look.box.stop": "停下"
-  ,"look.box.place": "放在「{{name}}」里"
+  ,"look.box.place": "文件夹：{{name}}"
   ,"look.box.tasks": "一键任务和技能"
   ,"look.box.helpers": "请帮手一起做"
   ,"look.voice.ready": "在准备，马上就能说 {{time}}"
@@ -9566,5 +9565,19 @@
   "effort.edit": "改档位",
   "effort.which": "{{model}} 的档位",
   "effort.auto": "恢复自动",
-  "effort.none": "没有档位"
+  "effort.none": "没有档位",
+  "rail.counts": "按状态看任务",
+  "rail.noneNow": "现在没有「{{word}}」的任务。",
+  "rail.thinking": "思考中",
+  "rail.used": "今日用量",
+  "rail.usedToday": "今日用量 {{n}}",
+  "rail.usedOpen": "看用量",
+  "look.time.s": "{{n}} 秒",
+  "look.time.m": "{{n}} 分",
+  "look.time.h": "{{n}} 小时",
+  "look.time.d": "{{n}} 天",
+  "look.room.left": "上下文剩 {{pct}}%",
+  "look.thread.branch": "分支：{{name}}",
+  "look.knock.waiting": "等你 {{n}}",
+  "look.knock.next": "下一件"
 }

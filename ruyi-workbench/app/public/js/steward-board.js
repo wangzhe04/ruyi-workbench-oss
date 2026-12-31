@@ -18,7 +18,7 @@ import { createQuickSwitchChips, doc, byId, el, clear, chipsWorthPrinting, write
 // threadStateOf() 的返回值原样递进去，`needs_you`/`'stopped'` 的字面量计数一个没变（M6 锁）。
 import { icon, missionStateIcon } from './icons.js';
 import { stewardThreadRunAction, stewardThreadStop } from './steward-drawer.js';
-import { createFront, createQuietRail } from './rail-rows.js';   // the list of the new look (3.5)
+import { createFront, createQuietRail, focusBeside } from './rail-rows.js';   // the list of the new look (3.5)
 import { LOOK_EVENT, isNextLook } from './look.js';
 import { RAIL_REDRAW } from './look-places.js';
 import { talkOnScreen } from './thread-opening.js';
@@ -52,7 +52,7 @@ import { stewardErrorCode, stewardQueuedWaitLabel, stewardThreadHueFor,
 // 与焦点卡元信息一行、对话流卡头【同一个】实现（stewardAgoLabel → Intl.RelativeTimeFormat）——修前印的是
 // elapsedLabel 的时长写法「0s 前有动静」。单开一条 import 行：上面那行被 steward-board.static 逐字钉着。
 import { stewardAgoLabel } from './steward-conversation.js';
-import { stewardThreadToolLabel } from './steward-drawer.js';   // 走查 S-14：在跑行第二行的工具名走抽屉那张人话表（单开一行，同 D4 的理由）
+import { stewardThreadToolLabel } from './steward-drawer.js'; import { turnErrorView } from './turn-error.js';   // 走查 S-14：在跑行第二行的工具名走抽屉那张人话表（单开一行，同 D4 的理由）
 import { stewardEngineReady } from './steward-conversation.js';   // 走查 U12：空态按「接没接模型」说两种话
 // 33 号文 §4（M3-a）：危险操作确认四套收一套。本看板的「停掉占用者」修前走原生 globalThis.confirm
 // （全站唯一跳出式浮层：不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套。
@@ -201,6 +201,17 @@ export function railRunningLine(row, { t, ago }) {
   const agoText = ago(String(tail.updatedAt || (row && row.updatedAt) || ''));
   return agoText ? t('rail.liveToolAgo', { tool: label, ago: agoText }) : label;
 }
+
+// The same in the new look, without the time of the last output: which tool, and how far the thread's own list has come.
+export function quietDoing(row, t) {
+  const tool = String(row?.liveTail?.tool || ''), { done = 0, total = 0 } = row?.acceptance || {};
+  return [tool ? stewardThreadToolLabel(tool, t) : t('rail.thinking'), total > 0 ? `${done}/${total}` : ''].filter(Boolean).join(' ');
+}
+// Which tasks of the list on the left are folded: kept in this browser.
+const FOLDED_KEY = 'wcw.railFolded', foldedJobs = {
+  read() { try { const all = JSON.parse(localStorage.getItem(FOLDED_KEY) || '[]'); return Array.isArray(all) ? all.filter(id => typeof id === 'string') : []; } catch { return []; } },
+  write(all) { try { localStorage.setItem(FOLDED_KEY, JSON.stringify(all)); } catch { /* it is folded until the page is loaded again */ } },
+};
 
 // 并发上限只有管家的仲裁会执行：管家关着时这一格按不动，悬停说明为什么（设置页那一格同此，steward-settings.js）。
 function limitNeedsSteward(input, state, t) {
@@ -873,8 +884,6 @@ export function createStewardBoard({
           aggregateState: String(row.aggregateState || ''),
           threadCount: Number(row.threadCount) || 0,
           acceptance: row.acceptance || { done: 0, total: 0 },
-          budget: row.budget || {},
-          cost: row.cost || {},
           // 121-K4：左栏行要的三样事实。来源与「最后动静」取【领头那一条】（行序由服务端排好，
           // 见 renderRail 的注）；这里不做任何排序，也不推第二套聚合。
           origin: '',
@@ -1477,7 +1486,7 @@ export function createStewardBoard({
     if (!scope) return null;
     const key = railFocusKey(active);
     const same = [...scope.root.querySelectorAll(active.tagName)].filter(node => railFocusKey(node) === key);
-    return { node: active, kind: scope.kind, id: scope.id, key, tag: active.tagName, index: Math.max(0, same.indexOf(active)) };
+    return { node: active, at: scope.kind === 'g' ? -1 : [...host.querySelectorAll('li.steward-board-thread')].indexOf(scope.root), kind: scope.kind, id: scope.id, key, tag: active.tagName, index: Math.max(0, same.indexOf(active)) };
   }
   function railFocusRestore(host, snap) {
     if (!snap || snap.node.isConnected) return false;
@@ -1487,7 +1496,7 @@ export function createStewardBoard({
     let root = null;
     if (snap.kind === 'g') root = [...host.querySelectorAll('.rail-group')].find(node => String(node.dataset.group || '') === snap.id) || null;
     else root = [...host.querySelectorAll('li.steward-board-thread')].find(node => (snap.kind === 's' ? node.dataset.sessionId : (node.dataset.sessionId ? '' : node.dataset.missionId)) === snap.id) || null;
-    if (!root) return false;
+    if (!root) return snap.at >= 0 && quietRail.on() && focusBeside(host, snap.at);
     const same = [...root.querySelectorAll(snap.tag)].filter(node => railFocusKey(node) === snap.key);
     const target = same[snap.index] || same[0]
       || root.querySelector(snap.kind === 'g' ? '.rail-gh-toggle' : '.steward-board-thread-title');
@@ -1503,13 +1512,12 @@ export function createStewardBoard({
     // 128f-⑫ 续：行内菜单开着（或在开的路上）时先不重画这一栏，记一笔；菜单一收就补（见 railInteractionLive 头注）。
     if (railInteractionLive()) { railRenderDeferred = true; return 0; }
     railRenderDeferred = false;
-    const host = byId('railList');
-    if (!host) return 0;
+    const host = byId('railList'); if (!host) return 0;
     railRenderedSelected = railSelectedId();
     const focusSnap = railFocusSnapshot(host);
     const filter = railFilter();
     if (!filter) { railSearch = null; toldNothing = ''; } else if (railSearch?.query !== filter.query) railSearch = { query: filter.query, shut: new Set() };
-    hitRows.load(filter);
+    hitRows.load(filter); if (filter) quietRail.showAll();   // one looks for something: in all of them
     const stamp = railLocaleStamp();
     if (stamp !== railStamp) { railStamp = stamp; railUnits = new Map(); railSections = new Map(); }
     const railCount = byId('railCount');
@@ -1569,7 +1577,9 @@ export function createStewardBoard({
   // 正在搜索：两组（rail-search.js），一条线程一行。
   const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
   const front = createFront({ byId, isStewardMode, drawer, talk: () => talkOnScreen(state), pinned: () => pinnedId });   // whose talk stands in front of the person
-  const queueText = wait => (wait ? stewardWaitText(wait, t) : ''), quietRail = createQuietRail({ el, t, byId, more: () => hitRows.rows(), line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo, activity: (row, mark) => (mark === 'queue' ? queueText(row.wait) : railSubLine(row, 'running')),
+  const queueText = wait => (wait ? stewardWaitText(wait, t) : ''), quietRail = createQuietRail({ el, t, byId, more: () => hitRows.rows(), line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo, activity: (row, mark) => (mark === 'queue' ? queueText(row.wait) : mark === 'wait' ? railSubLine(row, threadStateOf(row)) : quietDoing(row, t)),
+    trouble: row => { const view = row.lastTurn?.errorClass && turnErrorView({ errorClass: row.lastTurn.errorClass }); return view ? t(view.titleKey, { provider: (state.config?.providers || []).find(one => one.id === sessionForRow(row).engineRoute?.providerId)?.label || t('error.turn.thisProvider') }) : row.lastSay; },
+    used: async () => { const { totals } = await api('/api/usage/summary?range=today'); return totals.inTok + totals.outTok; }, keep: foldedJobs,
     looking: front.shown, reach: front.reach, missed: id => { if (!isStewardMode()) talkMissed(id); }, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, stopSteward) });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
@@ -2212,6 +2222,7 @@ export function createStewardBoard({
     // 这一行被就地改了：它那一件的签名作废，下一次 renderRail 按行重建它（见 renderRail 头注）。
     const unit = railUnits.get(railUnitBySession.get(sid) || '');
     if (unit) unit.sig = '';
+    quietRail.live(host, row);
     const text = railSubLine(row, threadStateOf(row));
     let line = host.querySelector('.steward-board-sub');
     if (!text) { if (line) line.remove(); return true; }

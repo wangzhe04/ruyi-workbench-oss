@@ -53,12 +53,12 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
 
     /* ═════ A ═════ */
     const before = await places(), empty = await line(); w.run(DUTY, '两问'); await asked(DUTY); await knocks(DUTY); await sleep(300); await shot('one');
-    const one = await line(); ok(empty === null && one.text.join('|') === `${DUTY}|1 月 2 日谁值班？|${zh['look.knock.answer']}|${zh['look.side.shut']}` && one.mark === 'wait' && one.high === 36, `A1 whose it is, what it asks, answer, put away (${JSON.stringify(one)})`);
+    const one = await line(); ok(empty === null && one.text.join('|') === `等你 1|${DUTY}|1 月 2 日谁值班？|${zh['look.knock.answer']}|${zh['look.side.shut']}` && one.mark === 'wait' && one.high === 36, `A1 how many wait, whose it is, what it asks, answer, put away (${JSON.stringify(one)})`);
     const after = await places(); ok(after === before && await corner() === 0 && await piece(`return document.activeElement.id + $('promptInput').value`) === 'promptInput顺便把南京那两家老客户', `A2 nothing has moved, nothing stands in the corner, and one writes on (${after === before ? after : before + ' → ' + after})`);
 
     /* ═════ B ═════ */
     w.run(SCAN, '删大'); await asked(SCAN); w.run(HOME, '图'); await asked(HOME); await knocks('还有 2 件'); w.run(PAGES, '好');
-    await until(`document.querySelector('#railList li[data-session-id="${ids[PAGES]}"] .rail-word')?.dataset.word === 'done'`); await sleep(800); const more = await piece(`return document.querySelector('.look-knock-more').textContent`); ok(more === '还有 2 件', `B1 one more is done: it is not counted (${more})`);
+    await until(`document.querySelector('#railList li[data-session-id="${ids[PAGES]}"] .rail-word')?.dataset.word === 'done'`); await sleep(800); const more = await piece(`return document.querySelector('.look-knock-more').textContent`); ok(more === '等你 3', `B1 one more is done: it is not counted (${more})`);
     await click('.look-knock-more'); await sleep(200); await shot('list'); const rows = await piece(`return [...document.querySelectorAll('.look-queue > *')].map(row => row.tagName === 'HR' ? '—' : [row.querySelector('.rail-mark').dataset.mark, row.querySelector('.look-queue-name').textContent, row.querySelector('.look-queue-when').textContent.replace(/\\d+/, 'n'), row.querySelector('button').textContent].join())`);
     ok(rows.join(' | ') === [`wait,${DUTY},等了 n 秒,回答`, `wait,${SCAN},等了 n 秒,回答`, `wait,${HOME},等了 n 秒,回答`, '—', `done,${PAGES},做完了,去看`].join(' | '), `B2 all of them, in the order in which they came, and how long each has waited (${rows.join(' | ')})`);
     const over = await piece(`const r = document.querySelector('.look-queue').getBoundingClientRect(), k = document.querySelector('.look-knock').getBoundingClientRect(), says = [...document.querySelectorAll('.look-queue-says')].map(node => node.textContent); return { clear: Math.round(k.top - r.bottom), says: says[1] }`); ok(over.clear >= 0 && over.says === '要删掉「大录像.bin」，可能无法恢复', `B3 it lies above the line, and says of a deletion that it cannot be brought back (${JSON.stringify(over)})`);
@@ -76,14 +76,14 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
     await until(`!card && document.activeElement === $('promptInput')`); await fx.enter();
     ok(await piece(`return $('promptInput').value === '顺便把南京那两家老客户'`), 'C2b the next Enter leaves the original draft unsent');
     ok(await knocks(`${DUTY}：答了「李明」`, 100) && /1 月 2 日谁值班？: 陈晓/.test(await heard('李明')), 'C3 what came of it is said in the same place'); await shot('said');
-    ok(await knocks(SCAN, 150) && (await line()).text.includes('还有 1 件') && await piece(`return document.activeElement.id + $('promptInput').value`) === 'promptInput顺便把南京那两家老客户', 'C4 then the next one knocks; the words in the box are still there, and so is the keyboard');
+    ok(await knocks(SCAN, 150) && (await line()).text.includes('等你 2') && await piece(`return document.activeElement.id + $('promptInput').value`) === 'promptInput顺便把南京那两家老客户', 'C4 then the next one knocks; the words in the box are still there, and so is the keyboard');
 
     /* ═════ D ═════ */
     await fx.resize(375, 780); await sleep(700);
     ok(await piece(`const shut = document.querySelector('.look-knock-shut'), r = shut.getBoundingClientRect(); shut.focus();
       return document.querySelector('.look-knock .act').checkVisibility() && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === shut`), 'D0 at 375 Close is reachable beside Answer');
     await fx.enter(); await sleep(90); await fx.enter();
-    ok(await knocks(HOME) && (await line()).text.includes('2 件做完了') && (await pending()).length === 2 && await piece(`return document.querySelector('#railList li[data-session-id="${ids[SCAN]}"] .rail-word').dataset.word`) === 'wait', 'D1 put away: the next one knocks, nothing was answered, and in the list on the left it still waits; what is done is counted as such');
+    ok(await knocks(HOME) && (await line()).text.includes('等你 1') && (await pending()).length === 2 && await piece(`return document.querySelector('#railList li[data-session-id="${ids[SCAN]}"] .rail-word').dataset.word`) === 'wait', 'D1 put away: the next one knocks, nothing was answered, and in the list on the left it still waits; what is done is not counted');
     ok(await piece(`return document.activeElement === $('promptInput') && $('promptInput').value === '顺便把南京那两家老客户'`), 'D1a Enter twice on Close keeps the draft');
     await fx.resize(1440, 900);
     await sleep(700); await click('.look-knock-shut'); await knocks(PAGES); const done = await line(); ok(done.mark === 'done' && done.text[1].startsWith('做完了') && done.text.includes(zh['look.knock.go']), `D2 what is done, and the way there (${done.text.join('|')})`); await shot('done');

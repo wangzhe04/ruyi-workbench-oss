@@ -283,10 +283,11 @@ export function createAskSeats(own) {
   narrow?.addEventListener('change', () => repaint()); doc.addEventListener('ruyi:thread-shown', () => repaint()); doc.addEventListener(LOOK_EVENT, () => own.queue().redraw());
   doc.addEventListener('keydown', event => {
     if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key?.toLowerCase() !== 'j' || event.isComposing || event.defaultPrevented) return;
-    if (!isNextLook() || !steward() || opened || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-menu:not([hidden]), .look-queue:not([hidden])')) return;
-    const name = feed?.querySelector('.look-return-wait:not(.past) .look-return-name');
-    if (!visible(name)) return;
-    event.preventDefault(); name.focus();
+    if (!isNextLook() || doc.querySelector('.modal-backdrop:not(.hidden)')) return;
+    if (doc.querySelector('.popover, .look-menu:not([hidden])')) return;   // something lies open over the page: first that
+    const name = steward() ? feed?.querySelector('.look-return-wait:not(.past) .look-return-name') : null;
+    if (!opened && visible(name) && !doc.querySelector('.look-queue:not([hidden])')) { event.preventDefault(); name.focus(); return; }
+    if (knock.next()) event.preventDefault();
   });
   globalThis.addEventListener('i18n:change', () => { if (isNextLook()) repaint(); });
   if (globalThis.MutationObserver) {

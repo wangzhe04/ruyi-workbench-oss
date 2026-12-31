@@ -110,7 +110,7 @@ const { ok } = t;
     const address = '/api/sessions/' + ids['旧事一'];
     const service = reasoningEffort => fx.request('POST', '/api/config', { providerChange: { id: 'fake', fields: { reasoningEffort } } });
     await service('medium');
-    ok(await ask(ids['旧事二']) === 'medium' && await ask(next.id) === 'high', 'E2a old threads still follow their service, inherited choices stay put');
+    const follows = [await ask(ids['旧事二']), await ask(next.id)]; ok(follows.join() === 'medium,high', `E2a old threads still follow their service, inherited choices stay put (${follows})`);
     await go('旧事二'); await open('model'); await service('low');
     ok(await until('model', ' · Low') && await on(`return document.querySelector('.look-say [data-kind="model"]').hidden`),
       'E2b a service change in another window closes the stale menu and updates a thread following that service');

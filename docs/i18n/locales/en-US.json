@@ -6523,19 +6523,18 @@
   ,"rail.pocket.doctor": "Health · usage"
   ,"rail.pocket.new": "New"
   ,"rail.pocket.newHint": "Updated within 24 hours"
-  ,"rail.word.wait": "your turn"
-  ,"rail.word.run": "running"
-  ,"rail.word.queue": "in line"
-  ,"rail.word.done": "done"
-  ,"rail.word.fail": "failed"
-  ,"rail.word.stopped": "stopped"
+  ,"rail.word.wait": "Waiting"
+  ,"rail.word.run": "Running"
+  ,"rail.word.queue": "Queued"
+  ,"rail.word.done": "Done"
+  ,"rail.word.fail": "Failed"
+  ,"rail.word.stopped": "Stopped"
   ,"rail.rowName": "{{title}}, {{word}}"
   ,"rail.addTo": "Start another one in “{{task}}”"
   ,"rail.earlierCount": "Earlier, {{n}}"
   ,"rail.liveCount": "{{n}} running"
   ,"rail.liveSteward": "The steward is at work"
   ,"rail.stopAll": "Stop all"
-  ,"rail.quitStops": "Quitting Ruyi stops everything"
   ,"rail.stopping": "Stopping…"
   ,"rail.stoppedAll": "{{n}} stopped; what was finished is kept"
   ,"rail.stoppedSome": "{{n}} stopped. Not stopped: {{names}}"
@@ -9191,7 +9190,7 @@
   ,"look.box.more": "Say more"
   ,"look.box.midway": "Add whatever comes to mind"
   ,"look.box.stop": "Stop"
-  ,"look.box.place": "in “{{name}}”"
+  ,"look.box.place": "Folder: {{name}}"
   ,"look.box.tasks": "Ready-made tasks"
   ,"look.box.helpers": "Ask helpers to join"
   ,"look.voice.ready": "Getting ready {{time}}"
@@ -9566,5 +9565,19 @@
   "effort.edit": "Edit levels",
   "effort.which": "Levels of {{model}}",
   "effort.auto": "Automatic",
-  "effort.none": "No levels"
+  "effort.none": "No levels",
+  "rail.counts": "Tasks by state",
+  "rail.noneNow": "{{word}}: none right now.",
+  "rail.thinking": "Thinking",
+  "rail.used": "Used today",
+  "rail.usedToday": "Used today {{n}}",
+  "rail.usedOpen": "Open usage",
+  "look.time.s": "{{n}}s",
+  "look.time.m": "{{n}}m",
+  "look.time.h": "{{n}}h",
+  "look.time.d": "{{n}}d",
+  "look.room.left": "{{pct}}% context left",
+  "look.thread.branch": "Branch: {{name}}",
+  "look.knock.waiting": "{{n}} waiting",
+  "look.knock.next": "Next"
 }
