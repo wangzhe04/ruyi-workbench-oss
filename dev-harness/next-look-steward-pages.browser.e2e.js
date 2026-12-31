@@ -21,6 +21,7 @@ function lists(ids) {
   const row = (seq, days, tool, thread, basis) => ({ seq, at: at(days, 11), tool, targetSessionId: thread, permissionMode: 'acceptEdits', basis, args: {}, undoRef: null, costUsd: 0.5 });
   const answers = {
     '/api/scheduler/tasks': { tasks: [task('a', '复查合同到期日，再把快到期的三份单独列出来发给我看一眼'), task('b', '月底备份', { state: { enabled: false } })] },
+    '/api/scheduler/tasks/a/runs': { runs: [{ at: at(-1, 9), outcome: 'succeeded', sessionId: ids['检查'] }] },
     '/api/steward/agreements': { entries: [{ id: '1', kind: 'wish', text: '发邮件前先给我看草稿', at: at(-2, 10), note: '' }] },
     '/api/steward/decisions': { rows: [row(3, 0, 'steward_decide', ids['首页'], { delegation: { categories: ['outbound_send'], riskNote: '只发给本人' } }), row(2, -1, 'steward_thread_new', ids['翻译'], { auto: true }), row(1, -9, 'steward_thread_new', ids['检查'], { auto: true })], total: 3 },
     '/api/steward/memory': { groups: { profile: [{ id: 'p', text: '管三条产品线', state: 'active', confidence: 0.8, useCount: 3, isNew: true }], preference: [], habit: [], focus: [], policy: [] }, counts: { isNew: 1, total: 1 } },
@@ -151,6 +152,10 @@ function lists(ids) {
     await fx.evaluate(`document.getElementById('railUsedBtn').click(), true`);
     ok(await until(`document.documentElement.dataset.shellMode === 'classic' && document.getElementById('tab-usage').checkVisibility({ visibilityProperty: true })`) && !(await seen()).settings, 'T2 what was used today opens the page of what was used, out of his view as well');
 
+    await fx.setLens('steward'); await sleep(400); await fx.resize(375, 812); await sleep(300); await fx.evaluate(`document.getElementById('railUsedBtn').click(), true`);
+    ok(await until(`document.documentElement.dataset.shellMode === 'classic' && document.getElementById('tab-usage').checkVisibility({ visibilityProperty: true }) && document.activeElement.id === 'lookShutBtn' && document.activeElement.checkVisibility({ visibilityProperty: true })`), 'T3 as narrow as a phone the keyboard stands on the way back out of that page');
+    await fx.evaluate(`document.getElementById('lookShutBtn').click(), true`); await sleep(300);
+
     /* the old look */
     await fx.resize(1440, 900); await open('#lookHis-memory'); await at('memory');
     await fx.evaluate(`import('/js/look.js').then(look => { look.applyLook(false); return true; })`);
@@ -158,6 +163,11 @@ function lists(ids) {
     ok((await homes()).join() === before.join() && !(await read(() => document.querySelector('#lookHisWords, #lookHis, .look-his-menu, .has-page'))), 'O1 back in the old look all of it is in Settings again');
     await fx.evaluate(`document.querySelector('[data-pocket="agreed"]').click(), true`);
     ok(await until(`document.querySelector('.modal-backdrop:not(.hidden) .steward-agreed-item')`), 'O2 what was agreed opens in its window, as before');
+    await fx.escape(); await until(`!document.querySelector('.modal-backdrop:not(.hidden)')`); await fx.setLens('steward'); await sleep(500);
+    await fx.evaluate(`document.getElementById('openSettingsBtn').click(), true`); await until(`!document.getElementById('settingsModal').classList.contains('hidden')`); await fx.evaluate(`document.querySelector('#settingsTabs [data-stab="steward"]').click(), true`);
+    await until(`document.querySelectorAll('#cfgStewardGroupSchedule .steward-schedule-row').length === 2`); await fx.evaluate(`[...document.querySelectorAll('.steward-schedule-row')][0].querySelectorAll('.steward-schedule-act')[3].click(), true`);
+    await until(`document.querySelector('.steward-schedule-run-open')`); await fx.evaluate(`document.querySelector('.steward-schedule-run-open').click(), true`);
+    ok(await until(`document.getElementById('settingsModal').classList.contains('hidden') && document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`), 'O2b a thread out of the recent runs of a task is seen in the old look, too');
     ok(PAGES.every(name => zh['look.his.' + name]), 'O3 every page has a name');
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }

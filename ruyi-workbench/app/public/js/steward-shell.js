@@ -12,7 +12,6 @@ import { createQuietCard } from './quiet-card.js';
 import { createStewardDecisions } from './steward-decisions.js';
 import { agreementsPage, openAgreements } from './steward-agreements.js';
 import { STEWARD_OPEN_THREAD_EVENT } from './steward-conversation.js';
-import { isNextLook } from './look.js';
 import { bindStewardPages, openStewardPage, renewStewardPage, shutStewardPage } from './look-steward.js';   // the new look: his pages stand in the column beside the talk
 import { bindOldTalks } from './steward-old-talks.js';
 import { showStewardRetry } from './steward-retry-line.js';
@@ -487,7 +486,7 @@ export function createStewardShellDomain({
   });
   // 123-M2（37 号文 §3.6）：定时任务展开的最近几次里，点产出线程在【如意内】打开它（不给路径）。
   // 迟绑定 setter —— 上面那一行构造被 steward-settings.static 逐字钉着。
-  settings.setOpenThread(sessionId => { const go = () => { if (isNextLook() && isStewardMode()) globalThis.document.dispatchEvent(new CustomEvent(STEWARD_OPEN_THREAD_EVENT, { detail: { sessionId, asked: true } })); else void openSession(sessionId); }; if (byId('settingsModal')?.classList.contains('hidden') !== false || closeSettings(go) !== false) go(); });   // the settings would cover it: they close first (and ask, if something is not saved). In his view a thread takes the place of the page it was pressed in
+  settings.setOpenThread(sessionId => { const go = () => { if (isStewardMode()) globalThis.document.dispatchEvent(new CustomEvent(STEWARD_OPEN_THREAD_EVENT, { detail: { sessionId, asked: true } })); else void openSession(sessionId); }; if (byId('settingsModal')?.classList.contains('hidden') !== false || closeSettings(go) !== false) go(); });   // the settings would cover it: they close first (and ask, if something is not saved). In his view a thread takes the place of the page it was pressed in
   // 121-K5：工作台视角的线程头（§2.5）。它接替 117g 的「2.0 视窗返回带」：不发取数请求，只读
   // state 与左栏已经取回来的那一行（迟绑定句柄 —— board 在它之后才构造），控件是同一份 chips 工厂。
   let boardHandle = null;
