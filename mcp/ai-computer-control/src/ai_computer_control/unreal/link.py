@@ -59,7 +59,7 @@ class Link:
         self.host, self.port, self.path = host, port, path
         self.session = self.version = None
         self.about = {}
-        self._numbers = itertools.count(1)
+        self._numbers, self._dropped = itertools.count(1), set()
 
     # ── One question ──
     def _post(self, body, timeout, number=None):
@@ -122,6 +122,7 @@ class Link:
         return next(self._numbers)
 
     def give_up(self, number):
+        self._dropped.add(number)
         try:
             self._post({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": number, "reason": "stopped by the person"}}, 3)
         except (Gone, _NoSession):
@@ -136,6 +137,8 @@ class Link:
             result = self.ask("tools/call", params, timeout, number)
         except _NoSession:      # the server was started again: the question was not looked at
             self.open()
+            if number in self._dropped:      # the person has stopped Ruyi meanwhile
+                raise Gone("nobody waits for this any more") from None
             result = self.ask("tools/call", params, timeout, number)
         rows = [one for one in result.get("content") or [] if isinstance(one, dict)]
         text = "\n".join(str(one.get("text", "")) for one in rows if one.get("type") == "text")

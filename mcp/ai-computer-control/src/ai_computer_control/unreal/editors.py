@@ -177,13 +177,13 @@ def _setting(editor, name, files=("Saved/Config/WindowsEditor/EditorPerProjectUs
     for one in files if editor.project else ():
         try:
             with open(os.path.join(editor.folder, one), "rb") as f:
-                raw = f.read()
+                raw = f.read(4_000_000)
         except OSError:
             continue
         text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", "replace")
-        found = re.findall(rf"^\s*{re.escape(name)}\s*=\s*(.*?)\s*$", text, re.MULTILINE)
-        if found:
-            return found[-1].strip('"')
+        found = re.findall(rf"^[ \t]*{re.escape(name)}[ \t]*=(.*)$", text, re.MULTILINE)
+        if found and found[-1].strip():
+            return found[-1].strip().strip('"')
     return ""
 
 

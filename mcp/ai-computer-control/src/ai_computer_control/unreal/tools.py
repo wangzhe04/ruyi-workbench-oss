@@ -301,9 +301,12 @@ class Row:
         finally:      # whatever has happened: the editor gets its setting back, and how the start went stays the answer
             worker = threading.Thread(target=lambda: back.append(self._as_before(setting + "o.set_editor_property('game_gets_mouse_control', True)")), name="ruyi-unreal", daemon=True)
             worker.start()
-            worker.join(0 if stopped else 10)
+            until, stops = time.monotonic() + (0 if stopped else 10), HANDS.stops
+            while worker.is_alive() and time.monotonic() < until and HANDS.stops == stops:      # nor does the person wait for it who stops Ruyi just now
+                worker.join(0.02)
             if back != [True]:
-                self.more["mouse_setting"] = "\"Game Gets Mouse Control\" was on, was switched off for the start, and could not be switched on again yet; Ruyi goes on trying for a minute. Nothing of it is saved"
+                self.more["mouse_setting"] = ("\"Game Gets Mouse Control\" was on, was switched off for the start, and could not be switched on again" + (
+                    " yet; Ruyi goes on trying for a minute." if worker.is_alive() else ".") + " It is not saved: after the next start of the editor it is on, or the person switches it on (Editor Preferences, Play)")
 
     def _as_before(self, code):
         """True when the editor has done it. Not over _ask: this has to be done also when the person has stopped Ruyi, and doing it twice changes nothing."""
@@ -364,7 +367,12 @@ class Row:
 
     def _hand(self, name, request, begun=False):
         """`begun`: an earlier part of this step has already done something."""
-        said = self._ask(f"{HAND}.{name}", {"request": request})
+        try:
+            said = self._ask(f"{HAND}.{name}", {"request": request})
+        except (Refused, Gone) as e:
+            if not begun:
+                raise
+            raise Short("gone" if isinstance(e, Gone) else "busy" if str(e).startswith(SLOW) else "refused", _cut(str(e), 1200), acted=True) from e
         if said.get("result") != "Handled":      # Refused: the engine has sent nothing
             raise Short("not_taken", said.get("errorMessage") or "nothing at this place took it", acted=begun or said.get("result") != "Refused")
 
@@ -439,7 +447,7 @@ class Row:
             try:
                 self._time_for(0)
                 SHARE.controls(_window(self.one))
-                HANDS.check()
+                HANDS.wanted()      # also when the stop was allowed again meanwhile
                 begun = True
                 self.done.append({"step": at, "did": _kind(step), **self.one_step(step)})
             except Short as e:

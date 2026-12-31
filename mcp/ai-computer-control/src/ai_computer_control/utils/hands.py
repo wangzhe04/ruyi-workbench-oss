@@ -274,7 +274,7 @@ class Hands:
         self._key = self._chosen = None         # the key that works now, and the one the person chose
         self._borrowed = False                  # another process of this server holds it for all
         self._note = None
-        self._last = self._looked = self._since = self._broken = float("-inf")
+        self._last = self._looked = self._heard = self._since = self._broken = float("-inf")
         self._busy = self._restores = 0
         self._restored = threading.Event()
         self._restored.set()
@@ -935,12 +935,19 @@ class Hands:
         call = _CALL.get()
         return self.stops if call is None else call["stops"]
 
+    def _hear(self):
+        """Whoever waits looks for a stop that the workbench has written, when the watching thread does not run because the stop key is off."""
+        if self._watcher is None and self._acting > 0 and time.monotonic() - self._heard > 0.1:
+            self._heard = time.monotonic()
+            self._look(True)
+
     def sleep(self, seconds):
         """time.sleep that ends with Stopped when the person stops Ruyi."""
         began, end = self._began(), time.perf_counter() + seconds
         while True:
             if self.stops != began:
                 raise Stopped(self._stopped or "key")
+            self._hear()
             left = end - time.perf_counter()
             if left <= 0:
                 return
@@ -952,6 +959,7 @@ class Hands:
         while True:
             if self.stops != began:
                 raise Stopped(self._stopped or "key")
+            self._hear()
             left = end - time.perf_counter()
             if left <= 0:
                 return

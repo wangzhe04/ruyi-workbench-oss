@@ -123,7 +123,8 @@ test('automatic mode asks before assets of an Unreal project are deleted, and le
   const asks = step => app.nativeToolGate('auto', 'exec', full('unreal_do'), { steps: [{ play: 'viewport' }, step] });
   const behavior = step => { const said = asks(step); return said?.behavior || said; };
   for (const step of [{ python: "unreal.EditorAssetLibrary.delete_directory('/Game/Maps')" }, { python: "s.delete_loaded_assets(rows)" }, { python: "x.delete_asset ('/Game/A')" },
-    { tool: 'EditorToolset.AssetToolset.Delete', args: { paths: ['/Game/A'] } }, { tool: 'UnrealEd.EditorAssetSubsystem.DeleteDirectory', args: {} }]) assert.equal(behavior(step), 'ask', JSON.stringify(step));
+    { tool: 'EditorToolset.AssetToolset.Delete', args: { paths: ['/Game/A'] } }, { tool: 'UnrealEd.EditorAssetSubsystem.DeleteDirectory', args: {} },
+    { tool: 'FileSystemToolset.FileSystemToolset.DeleteFile', args: { path: 'C:/a' } }, { python: 'unreal.EditorAssetLibrary.consolidate_assets(a, b)' }]) assert.equal(behavior(step), 'ask', JSON.stringify(step));
   for (const step of [{ press: 'W' }, { python: "unreal.EditorAssetLibrary.load_asset('/Game/A')" }, { python: 'def delete_assets(rows): pass' }, { tool: 'EditorToolset.AssetToolset.Find', args: {} }, { console: 'stat fps' }]) assert.equal(behavior(step), 'allow', JSON.stringify(step));
 });
 

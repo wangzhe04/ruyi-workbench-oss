@@ -39,9 +39,9 @@ class Lab:
         by = {row.pid: row for row in rows}
         editors.psutil = types.SimpleNamespace(process_iter=lambda _what: iter(rows), Process=by.__getitem__, Error=KeyError, CONN_LISTEN="LISTEN")
 
-    def again(self, on=False):
+    def again(self, on=False, **settings):
         """The hands as in a new process, so also after a stop."""
-        self.fake, self.desk = together(on=on)
+        self.fake, self.desk = together(on=on, **settings)
         self.window = self.desk.add("Lab - Unreal Editor", "UnrealEditor.exe", 4000, cls="UnrealWindow", rect=(300, 300, 1200, 700))
         self.desk.at = self.desk.word
 
@@ -184,6 +184,15 @@ def test_start_ends():
         check(out["needs"] == "server" and not waiting.is_set(), "the file of an engine that is not installed on this computer is not run")
     finally:
         editors._remote_module, editors.FIND_S, editors.HELLO_S = old
+
+
+def test_settings():
+    print("the settings of a project")
+    project = Project(settings="ServerUrlPath=\r\nServerPortNumber = \"8123\" \r\n; Other=1\r\n" + "\n" * 300_000)
+    one = editors.Editor(1, 1.0, project.exe, [], project.file)
+    began = time.monotonic()
+    said = [editors._setting(one, name) for name in ("ServerUrlPath", "ServerPortNumber", "Other", "Nothing")]
+    check(said == ["", "8123", "", ""] and time.monotonic() - began < 1, f"an empty one is empty and not the next line, and many empty lines cost nothing {said}")
 
 
 def test_switched_on():
@@ -376,6 +385,17 @@ def test_menu():
     lab.engine.hands.clear()
     do({"type": "NameBox", "text": "", "enter": True})
     check([one[2] for one in lab.engine.hands] == ["Ctrl+A", "BackSpace", "Enter"], "an empty field, and Enter")
+    press = lab.engine.tools["WidgetExecutor.WidgetExecutorSubsystem.PressKey"]
+    old, tools.ROW_S = tools.ROW_S, 3.0
+
+    def busy_after(args):
+        if args["request"]["key"] == "BackSpace":
+            raise ValueError("Not run: the editor is busy")
+        return press(args)
+    lab.engine.tools["WidgetExecutor.WidgetExecutorSubsystem.PressKey"] = busy_after
+    out = do({"type": "NameBox", "text": ""})
+    check(out["stopped"]["why"] == "busy" and out["stopped"]["acted"], "busy in the middle of a step: something of it is done")
+    lab.engine.tools["WidgetExecutor.WidgetExecutorSubsystem.PressKey"], tools.ROW_S = press, old
     check(tools.unreal_look(menu=True)["menu"][0] == 'button "Start game" (StartButton)', "the whole menu to read")
     lab.engine.tools["WidgetFinder.WidgetFinderSubsystem.GetServiceStatus"] = lambda a: {"bRunning": True, "widgetCount": 0}      # so it is while the window is minimized
     out = do({"click": "Quit"})
@@ -427,6 +447,31 @@ def test_mouse_setting():
         time.sleep(0.01)
     check(done[0].get("stopped_by_person") and "goes on trying" in done[0].get("mouse_setting", "") and now["on"], "stopped during the start: it comes back behind the answer, and the answer says so")
     lab.again()
+    # Stopped while the setting comes back, and allowed again before that is over: the next step belongs to the row that was stopped.
+    lab.engine.tools["EditorToolset.EditorAppToolset.StartPIE"], lab.engine.playing = begins, False
+    lab.engine.asked.clear()
+    seen.clear()
+    done.clear()
+    back = lab.engine.python["_control', True)"]
+    lab.engine.python["_control', True)"] = lambda: (seen.set(), time.sleep(1.5), back())[2]
+    worker = threading.Thread(target=lambda: done.append(mcp._tool_manager.get_tool("unreal_do").fn(steps=[{"play": "viewport"}, {"stop": True}])))
+    worker.start()
+    seen.wait(5)
+    began = time.monotonic()
+    HANDS.let_go("key")
+    HANDS._stopped = None
+    worker.join(5)
+    check(done[0].get("stopped_by_person") and time.monotonic() - began < 1 and not lab.engine.calls("StopPIE") and [row["did"] for row in done[0]["done"]] == ["play"], f"stopped while it comes back: at once, and nothing more is sent ({done[0].get('left')})")
+    end = time.monotonic() + 4
+    while not now["on"] and time.monotonic() < end:
+        time.sleep(0.01)
+    check(now["on"], "and it is back all the same")
+    lab.engine.python["_control', True)"] = lambda: "Nobody" and 1 / 0
+    lab.again()
+    lab.engine.playing = False
+    out = do({"play": "viewport"})
+    check(out["ok"] and "goes on trying" not in out["mouse_setting"] and "after the next start" in out["mouse_setting"], "an editor that refuses it: the answer says what is so, and no more")
+    lab.engine.python["_control', True)"] = back
     now.update(on=False)
     lab.engine.tools["EditorToolset.EditorAppToolset.StartPIE"] = begins
     lab.engine.tools["EditorToolset.EditorAppToolset.IsPIERunning"], lab.engine.playing = lambda a: lab.engine.playing, False
@@ -516,6 +561,39 @@ def test_stop_key():
     os.replace(path + ".tmp", path)
     worker.join(4)
     check(done and done[0].get("stopped_by_person") and time.monotonic() - began < 1 and not lab.engine.calls("StopPIE"), "a spoken stop reaches a row that sends no key and no click")
+    for what in ("with the stop key switched off", "stopped and allowed again in the middle"):
+        off = "off" in what
+        lab.again(**({"stop_key": "off"} if off else {}))
+        seen.clear()
+        done.clear()
+        worker = threading.Thread(target=lambda: done.append(mcp._tool_manager.get_tool("unreal_do").fn(steps=[{"python": "long"}, {"stop": True}])))
+        worker.start()
+        seen.wait(5)
+        began = time.monotonic()
+        check(bool(HANDS._watcher) is not off, f"{what}: {'no thread listens' if off else 'a thread listens'}")
+        path = os.path.join(HANDS._home, "hands-stopped.json")
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"why": "person", "said": True, "key": "", "at": time.time(), "kept": True}, f)
+        os.replace(path + ".tmp", path)
+        if not off:
+            time.sleep(0.25)
+            os.remove(path)
+        worker.join(4)
+        check(done and done[0].get("stopped_by_person") and time.monotonic() - began < 1 and not lab.engine.calls("StopPIE"), "the row ends all the same")
+    # The editor's server was started again, and the stop comes while the line is made anew: the question does not go out after the answer.
+    lab.again()
+    link = lines.Link(lab.engine.port)
+    link.open()
+    lab.engine.sessions.clear()
+    lab.engine.asked.clear()
+    lab.engine.hello_s = 0.6
+    number = link.number()
+    threading.Timer(0.2, lambda: link.give_up(number)).start()
+    try:
+        link.tool("EditorToolset.EditorAppToolset.StopPIE", number=number)
+        check(False, "a question that was given up is not sent")
+    except lines.Gone:
+        check(not lab.engine.asked, "a question that was given up is not sent")
 
 
 def test_whose():
@@ -630,4 +708,4 @@ def test_registered():
 
 
 if __name__ == "__main__":
-    front.WINDOWS and run(test_line, test_which, test_slow, test_start_ends, test_switched_on, test_play, test_kept, test_time, test_short, test_wrong, test_menu, test_mouse_setting, test_front, test_busy, test_stop_key, test_whose, test_log, test_tools_of_the_engine, test_pictures, test_registered)
+    front.WINDOWS and run(test_line, test_which, test_slow, test_start_ends, test_settings, test_switched_on, test_play, test_kept, test_time, test_short, test_wrong, test_menu, test_mouse_setting, test_front, test_busy, test_stop_key, test_whose, test_log, test_tools_of_the_engine, test_pictures, test_registered)
