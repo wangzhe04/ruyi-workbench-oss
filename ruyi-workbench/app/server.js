@@ -33591,6 +33591,15 @@ function providerCallIsTransient(call) {
   const status0 = Number((/^\s*HTTP (\d{3})\b/.exec(he0) || [])[1]);
   return Boolean(call && (call.transportError || call.failoverStatus || PROVIDER_TRANSIENT_STATUSES.has(status0)) && !providerOutOfCredit(he0));
 }
+// 服务答了,但拒绝这把密钥、这个账号、这种客户端('refused'),或者账号没有余额('credit'):把同一发再问它一次没有用,
+// 换一家或换个模型可能就行。别的失败交回 ''。只给管家的备选列表用(09)。凡是 403 都算,有的服务商用它回内容审核;
+// 参数被拒(400 / 422)、模型不存在(404)不算,照旧停在原来那家。
+function providerRefusal(call) {
+  if (!call || call.hadOutput === true) return '';
+  const said = String(call.httpError || '');
+  if (providerOutOfCredit(said)) return 'credit';
+  return call.clientRestricted === true || /^\s*HTTP 40[13]\b/.test(said) ? 'refused' : '';
+}
 // 408 与 5xx 里「再发一次多半就好」的几种;520–524 是 Cloudflare 报的源站不可达 / 超时。
 const PROVIDER_TRANSIENT_STATUSES = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 529]);
 // 没有余额:各家状态码不一(OpenAI 429 insufficient_quota、DeepSeek 402、Anthropic 400、阿里 / 火山 400·403),等多久都不会好,不重试。
@@ -34676,7 +34685,8 @@ function decodeAnthropicCompletion(j, opts) {
 }
 // 流中的 error 事件:还没吐出任何内容时按 HTTP 状态口径报(overloaded → 529、限流 → 429、api_error → 500,
 // 04h providerCallIsTransient 据此走瞬时重试);已经吐过内容就不带状态码 —— 重试会让界面上的内容重放一遍。
-const ANTHROPIC_STREAM_ERROR_STATUS = { overloaded_error: 529, rate_limit_error: 429, api_error: 500, request_too_large: 413 };
+const ANTHROPIC_STREAM_ERROR_STATUS = { overloaded_error: 529, rate_limit_error: 429, api_error: 500, request_too_large: 413,
+  authentication_error: 401, billing_error: 402, permission_error: 403 };
 function anthropicClientRestriction(error) {
   const detail = String(error || '');
   const only = /\bonly (?:authorized|allowed|supported|available|valid|enabled|permitted|intended|usable|supports?|for)(?: for| with| in| by| the| use| from){0,5} claude[\s_-]*code\b|\bclaude[\s_-]*code(?: (?:client|cli))?[\s_-]+only\b/i;
@@ -35126,6 +35136,8 @@ const OPENAI_STREAM_ERROR_STATUS = Object.freeze({
   rate_limit_exceeded: 429, rate_limit_error: 429, insufficient_quota: 429,
   server_error: 500, internal_error: 500, service_unavailable: 503, overloaded: 503,
   context_length_exceeded: 400, invalid_request_error: 400,
+  invalid_api_key: 401, authentication_error: 401, permission_error: 403, permission_denied: 403, access_denied: 403,
+  insufficient_balance: 402, billing_error: 402, Arrearage: 402,
 });
 function providerWireStreamErrorText(err, emitted, label) {
   const e = err && typeof err === 'object' ? err : { message: err == null ? '' : String(err) };
@@ -68686,7 +68698,10 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000, withS
     if (!res.ok) return { ok: false, status: res.status, error: 'HTTP ' + res.status + (raw ? ': ' + providerScrubSecrets(raw, provider).replace(/\s+/g, ' ').slice(0, 300) : '') };
     let payload = null; try { payload = providerCleanFailure(JSON.parse(raw), headers); } catch { payload = null; }
     const decoded = payload ? wire.decodeCompletion(payload, { requestModel: model }) : null;
-    if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
+    if (decoded && decoded.failed) {   // a 200 answer can hold a 401 or 403: the reader sorts both by the same number
+      const error = String(decoded.failureText || 'provider error').slice(0, 300), status = Number(/^HTTP (\d{3})\b/.exec(error)?.[1]);
+      return { ok: false, ...(status ? { status } : {}), error };
+    }
     // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
     const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
     const sample = withSample && decoded?.text && redact(providerScrubSecrets(decoded.text, provider)).replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -71196,7 +71211,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     if (d.usage) markUsage(d.usage);
     if (d.failureText) {
       const failure = { text: d.text, reasoning: d.reasoning, finishReason: 'error', toolCalls: [], httpError: redact(String(d.failureText).slice(0, 500)), providerResponseId: d.responseId };
-      if ((d.hadOutput || d.text || d.reasoning || d.toolCalls?.length) && providerCallIsTransient(failure)) failure.hadOutput = true;
+      if ((d.hadOutput || d.text || d.reasoning || d.toolCalls?.length) && (providerCallIsTransient(failure) || providerRefusal(failure))) failure.hadOutput = true;
       return withPictures(failure);
     }
     // E6: surface reasoning before content, matching the streaming order (a non-streaming endpoint's reasoning
@@ -71333,7 +71348,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     for (const tc of calls) tc.rawArgs += ' …';
     if (!calls.length) out.httpError = 'stream ended unexpectedly (a piece of it could not be read)';
   }
-  if (out.httpError && out.toolCalls?.some(tc => !tc.serverSide || tc.item?.status !== 'completed') && providerCallIsTransient(out)) out.hadOutput = true;
+  if (out.httpError && out.toolCalls?.some(tc => !tc.serverSide || tc.item?.status !== 'completed') && (providerCallIsTransient(out) || providerRefusal(out))) out.hadOutput = true;
   return out.httpError ? withPictures(out) : out;
 }
 
@@ -78421,7 +78436,7 @@ async function nextStewardBackup(queue, session, provider, call) {
   while (queue.length) {
     const next = queue.shift();
     if (permitted.some(entry => equal(entry.provider, next.provider))) {
-      return { ...next, status: Number(/^HTTP (\d{3})\b/.exec(call.httpError)?.[1]) || 0 };
+      return { ...next, status: Number(/^HTTP (\d{3})\b/.exec(call.httpError)?.[1]) || 0, reason: providerRefusal(call) || 'unavailable' };
     }
   }
   return null;
@@ -78788,7 +78803,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
       if (call.httpError) {
         if (canSwitch && !said.text && !said.thinking &&
             !said.step?.text && !said.step?.thinking && !call.toolCalls?.length && !call.text && !call.reasoning &&
-            !recovery && providerCallIsTransient(call)) {
+            !recovery && (providerCallIsTransient(call) || providerRefusal(call))) {
           alternate = await nextStewardBackup(backups, session, provider, call);
           if (alternate) break;
         }
@@ -79230,8 +79245,8 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
 
   if (alternate && end.ok && !ctrl?.signal.aborted && reg.state === 'running' && !executionOwner?.signal?.aborted) {
     const from = provider.id, to = alternate.provider.id;
-    onEvent({ type: 'failover', scope: 'steward', from, to, fromProtocol: apiStyle, protocol: providerWireProtocol(alternate.provider).id, model: alternate.provider.model, status: alternate.status, reason: 'unavailable' });
-    logEvent({ kind: 'steward_provider_fallback', sessionId: session.id, traceId: activeTraceId, from, to, model: alternate.provider.model });
+    onEvent({ type: 'failover', scope: 'steward', from, to, fromProtocol: apiStyle, protocol: providerWireProtocol(alternate.provider).id, model: alternate.provider.model, status: alternate.status, reason: alternate.reason });
+    logEvent({ kind: 'steward_provider_fallback', sessionId: session.id, traceId: activeTraceId, from, to, model: alternate.provider.model, reason: alternate.reason });
     ({ provider, config } = alternate);
     agentWorkspace = null;
     continue;
@@ -125511,7 +125526,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     const label = id => stewardSanitizeText(config.providers?.find(p => p.id === id)?.label || id).slice(0, 120);
     const protocol = value => ['responses', 'chat', 'anthropic'].includes(value) ? value : '';
     switches.push({ from: label(evt.from), to: label(evt.to), providerId: String(evt.to).slice(0, 120), model: stewardSanitizeText(evt.model).slice(0, 160),
-      fromProtocol: protocol(evt.fromProtocol), protocol: protocol(evt.protocol), status: Number(evt.status) || 0 });
+      fromProtocol: protocol(evt.fromProtocol), protocol: protocol(evt.protocol), status: Number(evt.status) || 0,
+      ...(['refused', 'credit'].includes(evt.reason) ? { reason: evt.reason } : {}) });
   };
   const run = (async () => {
     try {

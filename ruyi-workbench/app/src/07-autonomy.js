@@ -119,7 +119,10 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000, withS
     if (!res.ok) return { ok: false, status: res.status, error: 'HTTP ' + res.status + (raw ? ': ' + providerScrubSecrets(raw, provider).replace(/\s+/g, ' ').slice(0, 300) : '') };
     let payload = null; try { payload = providerCleanFailure(JSON.parse(raw), headers); } catch { payload = null; }
     const decoded = payload ? wire.decodeCompletion(payload, { requestModel: model }) : null;
-    if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
+    if (decoded && decoded.failed) {   // a 200 answer can hold a 401 or 403: the reader sorts both by the same number
+      const error = String(decoded.failureText || 'provider error').slice(0, 300), status = Number(/^HTTP (\d{3})\b/.exec(error)?.[1]);
+      return { ok: false, ...(status ? { status } : {}), error };
+    }
     // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
     const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
     const sample = withSample && decoded?.text && redact(providerScrubSecrets(decoded.text, provider)).replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -2629,7 +2632,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     if (d.usage) markUsage(d.usage);
     if (d.failureText) {
       const failure = { text: d.text, reasoning: d.reasoning, finishReason: 'error', toolCalls: [], httpError: redact(String(d.failureText).slice(0, 500)), providerResponseId: d.responseId };
-      if ((d.hadOutput || d.text || d.reasoning || d.toolCalls?.length) && providerCallIsTransient(failure)) failure.hadOutput = true;
+      if ((d.hadOutput || d.text || d.reasoning || d.toolCalls?.length) && (providerCallIsTransient(failure) || providerRefusal(failure))) failure.hadOutput = true;
       return withPictures(failure);
     }
     // E6: surface reasoning before content, matching the streaming order (a non-streaming endpoint's reasoning
@@ -2766,7 +2769,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     for (const tc of calls) tc.rawArgs += ' …';
     if (!calls.length) out.httpError = 'stream ended unexpectedly (a piece of it could not be read)';
   }
-  if (out.httpError && out.toolCalls?.some(tc => !tc.serverSide || tc.item?.status !== 'completed') && providerCallIsTransient(out)) out.hadOutput = true;
+  if (out.httpError && out.toolCalls?.some(tc => !tc.serverSide || tc.item?.status !== 'completed') && (providerCallIsTransient(out) || providerRefusal(out))) out.hadOutput = true;
   return out.httpError ? withPictures(out) : out;
 }
 

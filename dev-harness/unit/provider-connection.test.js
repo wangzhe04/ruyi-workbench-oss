@@ -344,6 +344,16 @@ test('a failed test has a code of its own for each reason, also for a certificat
       assert.deepEqual([denied.code, denied.errorClass, denied.request?.status, denied.others], [code, 'provider_misconfigured', 403, undefined]);
       assert.doesNotMatch(JSON.stringify(denied), /synthetic-private/);
     }
+    // Some gateways send their refusal with status 200. The kind of the error in the body stands for the status then.
+    for (const [apiStyle, error, code, status] of [
+      ['anthropic', { type: 'permission_error', message: clauses[0][0] }, 'provider.test_organization_blocked', 403],
+      ['chat', { code: 'invalid_api_key', message: 'Missing API key header' }, 'provider.test_key_place', 401],
+    ]) {
+      replies([200, '{"data":[{"id":"m"}]}'], [200, JSON.stringify({ type: 'error', error })]);
+      const denied = await ProviderCheck.test({ ...provider, apiStyle });
+      assert.deepEqual([denied.code, denied.errorClass, denied.request?.status], [code, 'provider_misconfigured', status], apiStyle);
+      assert.doesNotMatch(JSON.stringify(denied), /synthetic-private/);
+    }
     for (const text of ['Missing API key', 'Authorization header is required', 'no api-key header', '缺少认证请求头', '未提供密钥']) { replies([401, text]); assert.deepEqual(await got(), ['provider.test_key_place', 'provider_misconfigured', 401], text); }
     replies([200, '{"data":[{"id":"m"}]}'], [404, '{"error":"no route"}']); assert.deepEqual(await got(), ['provider.test_not_found', 'provider_misconfigured', 404]);
     replies([200, '{"data":[{"id":"m"},{"id":"n"}]}'], [404, '{"error":"model m does not exist"}']); const reply = await ProviderCheck.test(provider);

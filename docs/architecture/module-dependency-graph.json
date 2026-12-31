@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 204,
-    "providedSymbols": 6263,
-    "requiredSymbols": 6472,
+    "providedSymbols": 6264,
+    "requiredSymbols": 6474,
     "edges": 1456,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -5452,6 +5452,7 @@
         "providerOutOfCredit",
         "providerPostJsonOnce",
         "providerRedirected",
+        "providerRefusal",
         "providerRequestHeaders",
         "providerResponsesBase",
         "providerRetryAfterMs",
@@ -13791,6 +13792,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerRetryAfterMs",
           "kinds": [
             "call"
@@ -16707,6 +16715,13 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerRefusal",
           "kinds": [
             "call"
           ]
@@ -57689,6 +57704,7 @@
         "providerConnectionReset",
         "providerFetch",
         "providerModelPostOnce",
+        "providerRefusal",
         "providerRetryAfterMs",
         "providerScrubSecrets",
         "providerThrownErrorText",
@@ -58519,6 +58535,7 @@
       "symbols": [
         "providerBaseWithV1",
         "providerCallIsTransient",
+        "providerRefusal",
         "providerThrownErrorText"
       ],
       "direction": "backward"

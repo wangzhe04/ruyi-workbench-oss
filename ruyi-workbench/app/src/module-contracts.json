@@ -5346,6 +5346,7 @@
         "providerOutOfCredit",
         "providerPostJsonOnce",
         "providerRedirected",
+        "providerRefusal",
         "providerRequestHeaders",
         "providerResponsesBase",
         "providerRetryAfterMs",
@@ -13551,6 +13552,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerRetryAfterMs",
           "kinds": [
             "call"
@@ -16459,6 +16467,13 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerRefusal",
           "kinds": [
             "call"
           ]

@@ -298,6 +298,15 @@ function providerCallIsTransient(call) {
   const status0 = Number((/^\s*HTTP (\d{3})\b/.exec(he0) || [])[1]);
   return Boolean(call && (call.transportError || call.failoverStatus || PROVIDER_TRANSIENT_STATUSES.has(status0)) && !providerOutOfCredit(he0));
 }
+// 服务答了,但拒绝这把密钥、这个账号、这种客户端('refused'),或者账号没有余额('credit'):把同一发再问它一次没有用,
+// 换一家或换个模型可能就行。别的失败交回 ''。只给管家的备选列表用(09)。凡是 403 都算,有的服务商用它回内容审核;
+// 参数被拒(400 / 422)、模型不存在(404)不算,照旧停在原来那家。
+function providerRefusal(call) {
+  if (!call || call.hadOutput === true) return '';
+  const said = String(call.httpError || '');
+  if (providerOutOfCredit(said)) return 'credit';
+  return call.clientRestricted === true || /^\s*HTTP 40[13]\b/.test(said) ? 'refused' : '';
+}
 // 408 与 5xx 里「再发一次多半就好」的几种;520–524 是 Cloudflare 报的源站不可达 / 超时。
 const PROVIDER_TRANSIENT_STATUSES = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 529]);
 // 没有余额:各家状态码不一(OpenAI 429 insufficient_quota、DeepSeek 402、Anthropic 400、阿里 / 火山 400·403),等多久都不会好,不重试。

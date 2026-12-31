@@ -255,6 +255,8 @@ const OPENAI_STREAM_ERROR_STATUS = Object.freeze({
   rate_limit_exceeded: 429, rate_limit_error: 429, insufficient_quota: 429,
   server_error: 500, internal_error: 500, service_unavailable: 503, overloaded: 503,
   context_length_exceeded: 400, invalid_request_error: 400,
+  invalid_api_key: 401, authentication_error: 401, permission_error: 403, permission_denied: 403, access_denied: 403,
+  insufficient_balance: 402, billing_error: 402, Arrearage: 402,
 });
 function providerWireStreamErrorText(err, emitted, label) {
   const e = err && typeof err === 'object' ? err : { message: err == null ? '' : String(err) };

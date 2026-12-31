@@ -941,6 +941,7 @@ test('dispatch and backup receipts keep the same routes on live delivery and aft
   const frame = {
     switches: [
       { from: 'Gateway A', fromProtocol: 'chat', to: 'Gateway B', protocol: 'responses', model: 'gpt-5.4', status: 429 },
+      { from: 'Gateway X', to: 'Gateway Y', status: 403, reason: 'refused' }, { from: 'Gateway Y', to: 'Gateway Z', status: 429, reason: 'credit' }, { from: 'Gateway Z', to: 'Gateway B', status: 401 },
       { from: 'Gateway B', fromProtocol: 'responses', to: 'Gateway C', protocol: 'anthropic', model: 'claude-sonnet-4-6', status: 503 },
     ],
     actions: [
@@ -962,6 +963,7 @@ test('dispatch and backup receipts keep the same routes on live delivery and aft
   const live = read();
   assert.match(live.summary, /HTTP 503.*服务暂不可用.*Gateway C · claude-sonnet-4-6 · Anthropic Messages/);
   assert.match(live.switches[0], /Gateway A · Chat Completions · HTTP 429 请求限流 → Gateway B · gpt-5\.4 · Responses API/);
+  assert.match(live.switches.slice(1, 4).join('|'), /HTTP 403 拒绝访问.*\|.*HTTP 429 余额不足.*\|.*HTTP 401 拒绝访问/);
   assert.equal(live.actions.length, 3);
   assert.match(live.actions[0], /新开线程.*本次请求已受理.*强档 · work-api · vendor\/model:free/);
   assert.match(live.actions[1], /开线程去查.*本次请求已受理.*快速档 · quick-api · quick-v2/);

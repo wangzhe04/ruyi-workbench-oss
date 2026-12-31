@@ -1594,7 +1594,7 @@
                     <label id="cfgStewardFallbackTitle" for="cfgStewardFallbackProvider" data-i18n="settings.steward.fallback.title">管家备用模型</label>
                     <span class="field-help muted" id="cfgStewardFallbackCount"></span>
                   </div>
-                  <p class="field-help muted" id="cfgStewardFallbackHint" data-i18n="settings.steward.fallback.hint">每轮先试主模型。连接失败、限流或服务暂不可用时，按顺序把本轮对话上下文发给备选服务商。最多 8 组。带附件、已开始回答或已调用工具时不切换。</p>
+                  <p class="field-help muted" id="cfgStewardFallbackHint" data-i18n="settings.steward.fallback.hint">每轮先试主模型。连接失败、限流、服务暂不可用、拒绝访问或余额不足时，按顺序把本轮对话上下文发给备选服务商。最多 8 组。带附件、已开始回答或已调用工具时不切换。</p>
                   <div id="cfgStewardFallbackList" role="list" aria-labelledby="cfgStewardFallbackTitle" aria-describedby="cfgStewardFallbackKeys"></div>
                   <p class="field-help muted" id="cfgStewardFallbackKeys" data-i18n="settings.steward.fallback.keys" hidden>聚焦一行中的按钮，按 Alt + ↑ / ↓ 调整顺序。</p>
                   <div class="steward-fallback-pick">

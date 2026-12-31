@@ -647,7 +647,8 @@ function decodeAnthropicCompletion(j, opts) {
 }
 // 流中的 error 事件:还没吐出任何内容时按 HTTP 状态口径报(overloaded → 529、限流 → 429、api_error → 500,
 // 04h providerCallIsTransient 据此走瞬时重试);已经吐过内容就不带状态码 —— 重试会让界面上的内容重放一遍。
-const ANTHROPIC_STREAM_ERROR_STATUS = { overloaded_error: 529, rate_limit_error: 429, api_error: 500, request_too_large: 413 };
+const ANTHROPIC_STREAM_ERROR_STATUS = { overloaded_error: 529, rate_limit_error: 429, api_error: 500, request_too_large: 413,
+  authentication_error: 401, billing_error: 402, permission_error: 403 };
 function anthropicClientRestriction(error) {
   const detail = String(error || '');
   const only = /\bonly (?:authorized|allowed|supported|available|valid|enabled|permitted|intended|usable|supports?|for)(?: for| with| in| by| the| use| from){0,5} claude[\s_-]*code\b|\bclaude[\s_-]*code(?: (?:client|cli))?[\s_-]+only\b/i;

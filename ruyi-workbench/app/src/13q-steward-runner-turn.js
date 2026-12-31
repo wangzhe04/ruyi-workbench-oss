@@ -279,7 +279,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     const label = id => stewardSanitizeText(config.providers?.find(p => p.id === id)?.label || id).slice(0, 120);
     const protocol = value => ['responses', 'chat', 'anthropic'].includes(value) ? value : '';
     switches.push({ from: label(evt.from), to: label(evt.to), providerId: String(evt.to).slice(0, 120), model: stewardSanitizeText(evt.model).slice(0, 160),
-      fromProtocol: protocol(evt.fromProtocol), protocol: protocol(evt.protocol), status: Number(evt.status) || 0 });
+      fromProtocol: protocol(evt.fromProtocol), protocol: protocol(evt.protocol), status: Number(evt.status) || 0,
+      ...(['refused', 'credit'].includes(evt.reason) ? { reason: evt.reason } : {}) });
   };
   const run = (async () => {
     try {

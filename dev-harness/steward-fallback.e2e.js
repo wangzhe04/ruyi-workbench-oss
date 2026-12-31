@@ -12,8 +12,24 @@ const t = createRunner('STEWARD FALLBACK'), { ok } = t;
 const first = [], second = [], middle = [];
 const reply = say => JSON.stringify({ say, why: '测试', acts: [], actions: [] });
 let scenario, app, backup, primary, standby;
+// The service answers, but not for this key, account or client. It gets one request; then the next choice of the list is asked.
+// Some services say it with another status, or inside a 200 answer: [status, error, status in the receipt, reason].
+const REFUSED = {
+  auth: [401, { message: 'Invalid API key' }, 401, 'refused'], organization: [403, { message: 'Your organization does not have access to this model' }, 403, 'refused'],
+  restricted: [403, { message: 'Not a Claude Code client' }, 403, 'refused'], credit: [402, { message: 'Payment required' }, 402, 'credit'],
+  quota: [429, { code: 'insufficient_quota', message: 'You exceeded your current quota' }, 429, 'credit'], arrears: [400, { code: 'Arrearage', message: 'Access denied' }, 400, 'credit'],
+  inside: [200, { code: 'access_denied', message: 'denied' }, 403, 'refused'], balance: [200, { code: 'insufficient_balance', message: 'denied' }, 402, 'credit'],
+};
+// What the model did before it was refused must not be asked for a second time.
+const WORKED = { status: 'failed', error: { code: 'insufficient_quota', message: 'no quota' }, output: [{ type: 'function_call', call_id: 'c1', name: 'steward_state', arguments: '{}', status: 'completed' }] };
 
 async function responses(req, res) {
+  if (req.url.includes('/messages')) {   // the Messages route: a gateway that lets only Claude Code in, and says so with a 400
+    first.push({ scenario });
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'This credential is only authorized for use with Claude Code' } }));
+    return;
+  }
   if (!req.url.endsWith('/responses')) { res.writeHead(404); res.end(); return; }
   let raw = '';
   req.setEncoding('utf8');
@@ -40,9 +56,10 @@ async function responses(req, res) {
     return;
   }
   const bad = scenario === 'invalid';
-  if (scenario === 'auth' || scenario === 'restricted') {
-    res.writeHead(scenario === 'auth' ? 401 : 403, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: { message: scenario === 'auth' ? 'Invalid API key' : 'Not a Claude Code client' } }));
+  const refused = REFUSED[scenario.replace('plain-', '')];
+  if (refused || scenario === 'worked') {
+    res.writeHead(refused ? refused[0] : 200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(refused ? { error: refused[1], ...(refused[0] === 200 ? { status: 'failed' } : {}) } : WORKED));
     return;
   }
   res.writeHead(bad ? 400 : 503, { 'content-type': 'application/json' });
@@ -66,7 +83,7 @@ async function main() {
   });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     configSchema: 13, activeProvider: 'primary', permissionMode: 'default', defaultWorkspace: cwd, workspaces: [cwd],
-    providers: [provider('primary', 'responses', primary.url), provider('busy', 'chat', standby.url), provider('backup', 'chat', backup.url)],
+    providers: [provider('primary', 'responses', primary.url), provider('claude', 'anthropic', primary.url), provider('busy', 'chat', standby.url), provider('backup', 'chat', backup.url)],
     stewardEnabledV1: true, stewardProviderId: 'primary', stewardModel: 'primary-chosen', stewardMaxTurnsPerHour: 100,
     stewardFallbacksV1: [{ providerId: 'missing' }, { providerId: 'busy' }, { providerId: 'backup', model: 'backup-chosen' }],
     stewardWorkspaceRoot: path.join(home, 'Ruyi'), stewardThreadBriefV1: false, autoImportMcpServers: false,
@@ -112,11 +129,19 @@ async function main() {
   ok(triedOnlyPrimary() && !ordinary.result?.ok, 'B2 普通线程遇到同样的 503 不使用管家备选');
   const invalid = await ask('invalid');
   ok(triedOnlyPrimary() && !invalid.ok, 'B3 400 请求错误不切换');
-  for (const scenarioName of ['auth', 'restricted']) {
+  const count = rows => rows.filter(r => r.scenario === scenario).length;
+  for (const [scenarioName, [, , status, reason]] of Object.entries(REFUSED)) {
     const refused = await ask(scenarioName);
-    ok(!refused.ok && triedOnlyPrimary() && !refused.switches && refused.providerId === 'primary',
-      '主服务拒绝访问不会向备选重发 ' + scenarioName);
+    ok(refused.ok && refused.say === '备选模型回复' && count(first) === 1 && count(middle) === 1 && count(second) === 1
+      && refused.switches?.map(s => s.status).join(',') === status + ',429' && refused.switches[0].from === 'primary'
+      && refused.switches[0].reason === reason && !('reason' in refused.switches[1]),
+    '主服务拒绝访问时只问它一次，然后按顺序试备选，并记下原因 ' + scenarioName);
   }
+  const worked = await ask('worked');
+  ok(triedOnlyPrimary() && !worked.ok && !worked.switches, '回体里已有工具动作时，没有余额也不换备选');
+  scenario = 'plain-organization';
+  const plain = await app.runSessionTurn({ sessionId: session.id, message: 'RUYI_TEST_ordinary_refused', cwd, onEvent() {} });
+  ok(triedOnlyPrimary() && !plain.result?.ok, '普通线程被拒绝访问时不用管家的备选');
   const failed = await ask('last-failed');
   const failure = (await app.loadSession('steward')).messages.findLast(m => m.role === 'assistant');
   ok(!failed.ok && failed.providerId === 'backup' && failed.switches?.length === 2
@@ -140,6 +165,18 @@ async function main() {
     const declined = await ask(change);
     ok(!declined.ok && !declined.switches && triedOnlyPrimary(), 'C2 等待主服务时撤销或更改备选，不重发至旧地址或新增目标 ' + change);
   }
+  const before = await app.readConfig();
+  await app.writeConfig({ ...before, stewardProviderId: 'claude', stewardModel: 'claude-default', stewardFallbacksV1: [{ providerId: 'backup' }] }, before);
+  const only = await ask('claude-only');
+  ok(only.ok && count(first) === 1 && count(second) === 1 && only.switches?.[0]?.status === 400 && only.switches[0].reason === 'refused' && only.switches[0].fromProtocol === 'anthropic',
+    '服务商用 400 说只许 Claude Code 使用时，也换备选');
+  const claude = await app.readConfig();
+  await app.writeConfig({ ...claude, stewardProviderId: 'primary', stewardModel: 'primary-chosen' }, claude);
+  const without = await app.readConfig();
+  await app.writeConfig({ ...without, stewardFallbacksV1: [] }, without);
+  const alone = await ask('organization');
+  ok(!alone.ok && !alone.switches && alone.providerId === 'primary'
+    && first.filter(r => r.scenario === 'organization').length === 2, '没有备选时 403 不重试，照旧报给用户');
   const updated = await app.readConfig();
   await app.writeConfig({ ...updated, stewardFallbacksV1: [{ providerId: 'backup' }] }, updated);
   const stopped = await ask('cancel');

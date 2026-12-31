@@ -2075,7 +2075,7 @@ async function nextStewardBackup(queue, session, provider, call) {
   while (queue.length) {
     const next = queue.shift();
     if (permitted.some(entry => equal(entry.provider, next.provider))) {
-      return { ...next, status: Number(/^HTTP (\d{3})\b/.exec(call.httpError)?.[1]) || 0 };
+      return { ...next, status: Number(/^HTTP (\d{3})\b/.exec(call.httpError)?.[1]) || 0, reason: providerRefusal(call) || 'unavailable' };
     }
   }
   return null;
@@ -2442,7 +2442,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
       if (call.httpError) {
         if (canSwitch && !said.text && !said.thinking &&
             !said.step?.text && !said.step?.thinking && !call.toolCalls?.length && !call.text && !call.reasoning &&
-            !recovery && providerCallIsTransient(call)) {
+            !recovery && (providerCallIsTransient(call) || providerRefusal(call))) {
           alternate = await nextStewardBackup(backups, session, provider, call);
           if (alternate) break;
         }
@@ -2884,8 +2884,8 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
 
   if (alternate && end.ok && !ctrl?.signal.aborted && reg.state === 'running' && !executionOwner?.signal?.aborted) {
     const from = provider.id, to = alternate.provider.id;
-    onEvent({ type: 'failover', scope: 'steward', from, to, fromProtocol: apiStyle, protocol: providerWireProtocol(alternate.provider).id, model: alternate.provider.model, status: alternate.status, reason: 'unavailable' });
-    logEvent({ kind: 'steward_provider_fallback', sessionId: session.id, traceId: activeTraceId, from, to, model: alternate.provider.model });
+    onEvent({ type: 'failover', scope: 'steward', from, to, fromProtocol: apiStyle, protocol: providerWireProtocol(alternate.provider).id, model: alternate.provider.model, status: alternate.status, reason: alternate.reason });
+    logEvent({ kind: 'steward_provider_fallback', sessionId: session.id, traceId: activeTraceId, from, to, model: alternate.provider.model, reason: alternate.reason });
     ({ provider, config } = alternate);
     agentWorkspace = null;
     continue;

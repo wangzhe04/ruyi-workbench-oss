@@ -141,9 +141,12 @@ function receiptName(value, t) {
     ? name : t('stewardShell.chat.routeHidden');
 }
 
-function switchReason(status, t) {
+function switchReason(step, t) {
+  const status = step?.status, refusal = step?.reason || (status === 402 ? 'credit' : [401, 403].includes(status) ? 'refused' : '');
   if (!Number.isInteger(status) || status < 400 || status > 599) return t('stewardShell.chat.offlineBackup');
-  const reason = status === 429 ? t('stewardShell.chat.backupRateLimit')
+  const reason = refusal === 'credit' ? t('stewardShell.chat.backupCredit')
+    : refusal === 'refused' ? t('stewardShell.chat.backupRefused')
+    : status === 429 ? t('stewardShell.chat.backupRateLimit')
     : status === 408 || status === 504 ? t('stewardShell.chat.backupTimeout')
     : status >= 500 ? t('stewardShell.chat.backupUnavailable') : '';
   return ['HTTP ' + status, reason].filter(Boolean).join(' ');
@@ -154,7 +157,7 @@ function appendProviderSwitches(row, reply, t, failed = false) {
   const protocol = id => isProviderApiStyle(id) ? t(providerApiStyleMeta(id).labelKey) : '';
   const trail = reply.switches.slice(0, 8).map(step => ({
     from: receiptName(step?.from, t), to: receiptName(step?.to, t), model: receiptName(step?.model, t),
-    fromProtocol: protocol(step?.fromProtocol), protocol: protocol(step?.protocol), why: switchReason(step?.status, t),
+    fromProtocol: protocol(step?.fromProtocol), protocol: protocol(step?.protocol), why: switchReason(step, t),
   })).filter(step => step.from && step.to);
   const last = trail.at(-1);
   if (!last) return;
