@@ -284,7 +284,7 @@ _TOOLSET_MODULES = {
     "browser":   ["browser"],
     "filesystem": ["filesystem", "editing", "image_tools"],
     "shell":     ["shell"],
-    "uia":       ["uia", "ui_step"],
+    "uia":       ["uia", "ui_step", "ui_steps"],
     "ocr":       ["ocr"],
     "vision":    ["vision", "capture"],
     "macro":     ["record", "batch"],

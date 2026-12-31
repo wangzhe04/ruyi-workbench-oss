@@ -47,7 +47,7 @@ function accRegisteredToolNames() {
 
 test('[G1] 名单里的每个名字都是 ACC 真实注册的工具;三族互不相交', () => {
   const real = accRegisteredToolNames();
-  assert.equal(real.size, 109, `ACC 工具总数变了(got ${real.size}):先核对能力总闸名单要不要跟着增删`);
+  assert.equal(real.size, 110, `ACC 工具总数变了(got ${real.size}):先核对能力总闸名单要不要跟着增删`);
   assert.equal(require('../../facts.json').accTools, real.size, 'facts.json 的 accTools 应与桌面工具总数一致');
   const all = [...F.command, ...F.desktop, ...F.dispatcher];
   assert.equal(new Set(all).size, all.length, '名单里有重复名字');
@@ -58,7 +58,7 @@ test('[G1] 名单里的每个名字都是 ACC 真实注册的工具;三族互不
   // 归类边界(注释里写了理由的几个):读图片文件的 OCR、只读进程表、通知弹窗不在名单里
   for (const n of ['ocr_image', 'ocr_available_languages', 'list_processes', 'message_box', 'show_notification', 'get_system_info', 'read_document', 'browser_screenshot'])
     assert.ok(!all.includes(n), `${n} 不该进名单`);
-  for (const n of ['ui_step', 'ocr_find_text', 'get_clipboard_image', 'set_clipboard_image', 'macro_list', 'record_start']) assert.ok(F.desktop.includes(n), `${n} 应在桌面族`);
+  for (const n of ['ui_step', 'ui_steps', 'ocr_find_text', 'get_clipboard_image', 'set_clipboard_image', 'macro_list', 'record_start']) assert.ok(F.desktop.includes(n), `${n} 应在桌面族`);
 });
 
 test('[G2] 判据矩阵:桌面族与原生 desktop_screenshot 逐格同判;命令族只看命令闸;转调器任一闸关就关', () => {
