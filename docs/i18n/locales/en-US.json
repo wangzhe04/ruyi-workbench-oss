@@ -9109,9 +9109,6 @@
   ,"look.side.noHistory": "Could not load change history."
   ,"look.side.missing": "The file can’t be read at this location."
   ,"look.side.back": "Back"
-  ,"look.side.folder": "Folder"
-  ,"look.side.memory": "Remembered"
-  ,"look.side.record": "Full record"
   ,"look.side.seconds": "{{seconds}} s"
   ,"look.side.time": "{{minutes}} min {{seconds}} s"
   ,"look.side.helpers": "Helpers"
@@ -9523,5 +9520,10 @@
   "look.fresh.folders": "Recent folders",
   "look.fresh.more": "More",
   "look.fresh.fewer": "Less",
-  "workspace.switch.newDefault": "New tasks will begin in {{directory}}"
+  "workspace.switch.newDefault": "New tasks will begin in {{directory}}",
+  "look.his.schedule": "Schedule",
+  "look.his.agreed": "Agreed",
+  "look.his.decisions": "Log",
+  "look.his.memory": "Memory",
+  "look.side.steps": "Steps"
 }

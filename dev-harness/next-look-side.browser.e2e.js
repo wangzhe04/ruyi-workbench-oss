@@ -55,7 +55,7 @@ function sample() {
 function geometry() {
   const box = selector => document.querySelector(selector).getBoundingClientRect();
   const pane = box('#toolPane'), bar = box('#lookSides'), talk = box('.chat-pane .composer-box');
-  const labels = [...document.querySelectorAll('#lookSides button, .look-book button, .look-facts button')]
+  const labels = [...document.querySelectorAll('#lookSides button, .tool-pane > .tool-tabs button, .look-book button, .look-facts button')]
     .filter(node => node.checkVisibility({ visibilityProperty: true }));
   const wrong = labels.filter(node => {
     const r = node.getBoundingClientRect();
@@ -163,9 +163,10 @@ function scrollSheet() {
             count: document.querySelectorAll('.look-steps li').length,
             text: document.querySelector('.look-overview').innerText,
             links: [...document.querySelectorAll('.look-facts button')].map(node => node.dataset.page),
+            tabs: [...document.querySelectorAll('.tool-pane > .tool-tabs button')].filter(node => node.getClientRects().length).map(node => (node.dataset.tab || 'steps') + (node.getAttribute('aria-selected') === 'true' ? '*' : '')),
           }));
           ok(facts.count === 2 && facts.text.includes(words['tools.verb.file_read']) && !facts.text.includes('$') &&
-            facts.links.join() === 'files,memory,audit,agent-runs,usage', id + ' steps without a cost, and all detail pages');
+            facts.links.join() === 'agent-runs' && facts.tabs.join() === 'steps*,files,audit,usage,memory', id + ' steps without a cost, and all detail pages ' + JSON.stringify(facts));
           for (const [name, view] of [['Results', results], ['Details', process]]) {
             const min = Math.min(...view.colours.map(([fg, bg]) => contrast(fg, bg, {}, bg)));
             ok(view.clear && view.header && !view.wrong.length && min >= 4.5, id + ' ' + name + ' positions, opaque header, names, sizes and contrast ' +
@@ -183,10 +184,17 @@ function scrollSheet() {
               return solid;
             });
             ok(covered, id + ' scrolled content cannot show or receive clicks through the top 48 pixels');
-            await enter('.look-facts [data-page="files"]');
-            ok(await wait("document.activeElement.matches('.look-back') && document.getElementById('tab-files').getClientRects().length > 0"), 'Folder opens the file tree');
-            await fx.enter();
-            ok(await wait("document.activeElement.matches('.look-facts [data-page=files]')"), 'Back returns to the folder link');
+            await read(() => { document.querySelector('.look-steps-tab').focus(); return true; });
+            await fx.key('ArrowRight', { keyCode: 39 });
+            ok(await wait("document.activeElement.matches('[data-tab=files][aria-selected=true]') && document.getElementById('tab-files').getClientRects().length > 0 && !document.querySelector('.look-steps').getClientRects().length"), 'The arrow opens the file tree beside the steps');
+            await fx.key('End', { keyCode: 35 });
+            ok(await wait("document.activeElement.matches('[data-tab=memory][aria-selected=true]') && document.querySelectorAll('.tool-pane > .tool-tabs [aria-selected=true]').length === 1"), 'End opens the last page');
+            await fx.key('Home', { keyCode: 36 });
+            ok(await wait("document.activeElement.matches('.look-steps-tab[aria-selected=true]') && document.querySelector('.look-steps').getClientRects().length > 0 && !document.querySelector('.tool-section.active').getClientRects().length"), 'Home returns to the steps');
+            await enter('.look-facts [data-page="agent-runs"]');
+            ok(await wait("document.activeElement.matches('[data-tab=agent-runs][aria-selected=true]') && document.getElementById('tab-agent-runs').getClientRects().length > 0"), 'The workflows open with a tab of their own');
+            await enter('.look-steps-tab');
+            ok(await read(() => !document.querySelector('[data-tab=agent-runs]').getClientRects().length && !document.querySelector('.look-back').getClientRects().length), 'and it goes with them');
           }
           await fx.escape();
           const returned = await wait("document.getElementById('lookShutBtn').hidden && document.activeElement.id === '" + (width === 375 ? 'threadNameBtn' : 'lookProcessBtn') + "'");

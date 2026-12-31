@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 205(精确 180 / 前缀 13 / 正则 12),ROUTE_AUTH 194 条,生成于 2026-12-31T04:22:06.150Z。
+> 判定点 205(精确 180 / 前缀 13 / 正则 12),ROUTE_AUTH 194 条,生成于 2026-12-31T05:01:22.710Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -251,8 +251,8 @@
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
 | POST | `/api/scheduler/tasks/preview` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks.e2e.js, scheduler-api.e2e.js, scheduler.e2e.js 等 5 件 |
-| GET | `/api/scheduler/tasks` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 30 件 |
-| POST | `/api/scheduler/tasks` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 30 件 |
+| GET | `/api/scheduler/tasks` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 31 件 |
+| POST | `/api/scheduler/tasks` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 31 件 |
 | * | `/api/scheduler/tasks/:taskId` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 21 件 |
 | * | `/api/scheduler/tasks/:taskId` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 21 件 |
 | POST | `/api/scheduler/tasks/:taskId/run-now` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | activity-record.e2e.js, desktop-stop-key.e2e.js, model-choice.browser.e2e.js 等 21 件 |
@@ -290,13 +290,13 @@
 | POST | `/api/steward/stop` | exact | token self | 13g-steward.js · `handleStewardApiRoutes` | data-backup-waiting.e2e.js, steward-agreements.e2e.js, steward-events.static.e2e.js 等 6 件 |
 | GET | `/api/steward/state` | exact | token self | 13g-steward.js · `handleStewardApiRoutes` | data-backup-waiting.e2e.js, early-clicks.browser.e2e.js, mission-index-late-materialize.e2e.js 等 16 件 |
 | GET | `/api/steward/inbox` | exact | token self | 13g-steward.js · `handleStewardApiRoutes` | quiet-card-snooze.browser.e2e.js, steward-events.static.e2e.js, steward-inbox.e2e.js 等 6 件 |
-| GET | `/api/steward/memory` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | action-feedback.static.e2e.js, privacy-text-export.e2e.js, rail-pocket.browser.e2e.js 等 9 件 |
+| GET | `/api/steward/memory` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | action-feedback.static.e2e.js, next-look-steward-pages.browser.e2e.js, privacy-text-export.e2e.js 等 10 件 |
 | GET | `/api/steward/memory/export` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | privacy-text-export.e2e.js, steward-memory.e2e.js |
 | POST | `/api/steward/memory/edit` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | steward-memory.e2e.js, steward-settings.static.e2e.js, steward-settings-kept.test.js |
 | POST | `/api/steward/memory/veto` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | steward-memory.e2e.js, steward-settings.static.e2e.js, steward-journals.test.js |
 | POST | `/api/steward/memory/restore` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | steward-memory.e2e.js, steward-settings.static.e2e.js |
 | POST | `/api/steward/memory/clear` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | action-feedback.static.e2e.js, steward-memory.e2e.js, steward-settings.static.e2e.js |
-| GET | `/api/steward/decisions` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | steward-decisions.e2e.js, steward-settings.e2e.js, steward-settings.static.e2e.js 等 7 件 |
+| GET | `/api/steward/decisions` | exact | token | 13g-steward.js · `handleStewardApiRoutes` | next-look-steward-pages.browser.e2e.js, steward-decisions.e2e.js, steward-settings.e2e.js 等 8 件 |
 | GET | `/api/steward/delivery` | exact | token | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | hyperlink-late-jobs.e2e.js, steward-delivery-history.browser.e2e.js, steward-delivery.browser.e2e.js 等 5 件 |
 | GET | `/api/steward/arbiter` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | focus-rail.browser.e2e.js, net-token-replay.static.e2e.js, session-stop-execution.e2e.js 等 16 件 |
 | POST | `/api/steward/arbiter/together` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | — |
@@ -307,7 +307,7 @@
 | POST | `/api/steward/visit` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | first-screen-cls.browser.e2e.js, hyperlink-works.browser.e2e.js, next-look-return.browser.e2e.js 等 14 件 |
 | POST | `/api/steward/act` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | artifacts.e2e.js, classic-window-live-steer.e2e.js, event-stream-client.browser.e2e.js 等 42 件 |
 | POST | `/api/steward/message` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | classic-window-live-steer.e2e.js, event-stream.e2e.js, foreign-turn-busy-guard.e2e.js 等 25 件 |
-| GET | `/api/steward/agreements` | exact | token self | 13o1-steward-agreements.js · `handleStewardAgreementRoutes` | steward-agreements.browser.e2e.js, steward-agreements.e2e.js, steward-agreements.test.js |
+| GET | `/api/steward/agreements` | exact | token self | 13o1-steward-agreements.js · `handleStewardAgreementRoutes` | next-look-steward-pages.browser.e2e.js, steward-agreements.browser.e2e.js, steward-agreements.e2e.js 等 4 件 |
 | POST | `/api/steward/agreements/remove` | exact | token self | 13o1-steward-agreements.js · `handleStewardAgreementRoutes` | steward-agreements.browser.e2e.js, steward-agreements.e2e.js, steward-agreements.test.js |
 
 ## 域路由委派(handleApi → 域 handler)

@@ -10,7 +10,10 @@ import { createStewardBoard, STEWARD_FOCUS_THREAD_EVENT } from './steward-board.
 import { createThreadHead } from './thread-head.js';
 import { createQuietCard } from './quiet-card.js';
 import { createStewardDecisions } from './steward-decisions.js';
-import { openAgreements } from './steward-agreements.js';
+import { agreementsPage, openAgreements } from './steward-agreements.js';
+import { STEWARD_OPEN_THREAD_EVENT } from './steward-conversation.js';
+import { isNextLook } from './look.js';
+import { bindStewardPages, openStewardPage, renewStewardPage, shutStewardPage } from './look-steward.js';   // the new look: his pages stand in the column beside the talk
 import { bindOldTalks } from './steward-old-talks.js';
 import { showStewardRetry } from './steward-retry-line.js';
 import { showStewardSpent } from './steward-away.js';
@@ -347,7 +350,7 @@ export function createStewardShellDomain({
     if (!eventStream || typeof eventStream.on !== 'function') return false;
     eventStream.on('connection', payload => { streamConnected = Boolean(payload && payload.connected); });
     streamConnected = typeof eventStream.isConnected === 'function' ? eventStream.isConnected() === true : false;
-    eventStream.on('steward.say', () => { if (isStewardMode()) pollStewardState(); });
+    eventStream.on('steward.say', () => { if (isStewardMode()) pollStewardState(); }); eventStream.on('steward.say', renewStewardPage);
     stewardRest.bind(eventStream); quietCard.bind(eventStream); threadHead.follow(eventStream); // 121-K6a：安静卡订阅 inbox.appended（§4.3），零新请求路
     return true;
   }
@@ -484,7 +487,7 @@ export function createStewardShellDomain({
   });
   // 123-M2（37 号文 §3.6）：定时任务展开的最近几次里，点产出线程在【如意内】打开它（不给路径）。
   // 迟绑定 setter —— 上面那一行构造被 steward-settings.static 逐字钉着。
-  settings.setOpenThread(sessionId => { void openSession(sessionId); });
+  settings.setOpenThread(sessionId => { if (isNextLook() && isStewardMode()) globalThis.document.dispatchEvent(new CustomEvent(STEWARD_OPEN_THREAD_EVENT, { detail: { sessionId, asked: true } })); else void openSession(sessionId); });   // in his view that is the column: the thread takes the place of the page it was pressed in
   // 121-K5：工作台视角的线程头（§2.5）。它接替 117g 的「2.0 视窗返回带」：不发取数请求，只读
   // state 与左栏已经取回来的那一行（迟绑定句柄 —— board 在它之后才构造），控件是同一份 chips 工厂。
   let boardHandle = null;
@@ -498,7 +501,7 @@ export function createStewardShellDomain({
     const id = String(sessionId || '');
     const fire = () => {
       if (!id) return;
-      try { globalThis.document.dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail: { sessionId: id } })); }
+      shutStewardPage(); try { globalThis.document.dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail: { sessionId: id } })); }
       catch { /* 无 CustomEvent 的宿主 */ }
     };
     if (isStewardMode()) { fire(); return 'steward'; }
@@ -540,7 +543,7 @@ export function createStewardShellDomain({
     // 谁坐着，五样事实的唯一来源就是那批行（线程头因此零取数）。
     onRowsChanged: () => { threadHead.render(); syncPresenceFromBoard(); },
   });
-  boardHandle = board; const stewardRest = createStewardRest({ api, state, settings, board, conversation });
+  bindStewardPages({ canEnter: canEnterSteward, enter: () => applyShellMode('steward', { focus: false }), agreed: () => agreementsPage({ api, t }), load: settings.loadSection, settle: () => board.syncNow(), away: () => { if (drawer.isOpen() && drawer.mountMode() !== 'docked') drawer.closeDrawer({ focusComposer: false }); } }); boardHandle = board; const stewardRest = createStewardRest({ api, state, settings, board, conversation });
   // 121-K6a（34 号文 §4.3）：安静卡。与线程头同一手法——不发第二发 /api/missions，问左栏已经取回来
   // 的那一行要任务名与色号（missionRowOf 迟绑定到 boardHandle，此刻 board 已经赋过值）；「去看」用
   // 组合根那一个 openSession（工作台视角本就在，不必再切视角）。事件订阅见下面 bindEventStream()。
@@ -709,7 +712,7 @@ export function createStewardShellDomain({
     // 原样通过 —— 既有断言只加不改。
     settings,
     fillStewardSettings: () => settings.fillStewardSettings(),
-    openStewardPanel: (section, providerId) => section === 'agreed' ? openAgreements({ api, t }) : settings.openPanel(section, providerId),
+    openStewardPanel: (section, providerId) => openStewardPage(section) ? section : section === 'agreed' ? openAgreements({ api, t }) : settings.openPanel(section, providerId),
     // 117g/117h：看板与 2.0 视窗子域（组合根一行不加；它们的依赖全在本文件内注入）。
     board,
     threadHead,

@@ -76,6 +76,7 @@ const PAYLOAD_FILES = [
   'app/public/js/look-talk.js',
   'app/public/js/look-time.js',
   'app/public/js/look-side.js',
+  'app/public/js/look-steward.js',
   'app/public/js/look-results.js',
   'app/public/js/look-works.js',
   'app/public/js/look-work-line.js',

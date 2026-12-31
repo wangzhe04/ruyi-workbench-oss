@@ -21,6 +21,7 @@ import { stewardThreadRunAction, stewardThreadStop } from './steward-drawer.js';
 import { createFront, createQuietRail, focusBeside } from './rail-rows.js';   // the list of the new look (3.5)
 import { LOOK_EVENT, isNextLook } from './look.js';
 import { RAIL_REDRAW } from './look-places.js';
+import { shutStewardPage, stewardPageOpen } from './look-steward.js';   // one of his pages stands in the right column
 import { talkOnScreen } from './thread-opening.js';
 import { stewardStopControl } from './steward-drawer.js';
 import { stewardReason, stewardStopReceiptText } from './steward-conversation.js';
@@ -1724,7 +1725,7 @@ export function createStewardBoard({
     if (!syncNow({ focusRequest: true }) && drawer && typeof drawer.openThread === 'function') {
       // 2026-09-24：右栏是用户【收起】的 → 不强行展开、也不退回覆盖式抽屉 —— 只让窄条亮一颗点
       // （sideFresh），钉子照记：用户点开窄条时看到的就是这一条。窄屏（<1000）仍走覆盖式打开。
-      if (sideCollapsedActive()) { sideFresh = true; renderSideStrip(); }
+      if (sideCollapsedActive()) { sideFresh ||= sideCollapsedPref; renderSideStrip(); }   // a page of his in the column is no strip
       else drawer.openThread(pinnedId);
     }
     return pinnedId;
@@ -1744,7 +1745,7 @@ export function createStewardBoard({
   // 宽度只管开、不管关：滑出来之后窗口变窄或变宽，那个记号还在，工作台里会让工具栏盖住对话。
   let slidOut = false;
   function slideSide(open) {
-    const frame = byId('appFrame');
+    if (open) shutStewardPage(); const frame = byId('appFrame');
     if (!frame || (open && (!wideEnough() || stripAllowed())) || frame.classList.contains('side-open') === open) return false;
     byId('appSideToggleBtn')?.click();
     slidOut = open;
@@ -1786,7 +1787,7 @@ export function createStewardBoard({
     return globalThis.matchMedia(`(min-width: ${STEWARD_SIDE_STRIP_MIN_WIDTH}px)`).matches;
   }
   function sideCollapsed() {
-    return sideCollapsedPref && stripAllowed();
+    return stewardPageOpen() || (sideCollapsedPref && stripAllowed());
   }
   // 「此刻右栏是用户收着的」：管家视角 ＋ 够宽 ＋ 偏好为收起。focusThread 与抽屉的事件门都问它。
   function sideCollapsedActive() {

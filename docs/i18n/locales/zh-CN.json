@@ -9109,9 +9109,6 @@
   ,"look.side.noHistory": "没能读取改动记录。"
   ,"look.side.missing": "无法读取原处的文件。"
   ,"look.side.back": "返回"
-  ,"look.side.folder": "文件夹"
-  ,"look.side.memory": "记得的"
-  ,"look.side.record": "全部记录"
   ,"look.side.seconds": "{{seconds}} 秒"
   ,"look.side.time": "{{minutes}} 分 {{seconds}} 秒"
   ,"look.side.helpers": "帮手"
@@ -9523,5 +9520,10 @@
   "look.fresh.folders": "最近的文件夹",
   "look.fresh.more": "更多",
   "look.fresh.fewer": "收起",
-  "workspace.switch.newDefault": "新任务以后默认在 {{directory}}"
+  "workspace.switch.newDefault": "新任务以后默认在 {{directory}}",
+  "look.his.schedule": "定时",
+  "look.his.agreed": "约定",
+  "look.his.decisions": "流水",
+  "look.his.memory": "记忆",
+  "look.side.steps": "步骤"
 }

@@ -793,11 +793,11 @@ test('The live pane ignores a late history response, keeps one preview, and retu
     assert.ok(pane.querySelector('.look-course .muted'));
     snapshot = null; refresh();
     assert.equal(pane.querySelector('.look-steps li').textContent, 'read');
-    pane.querySelector('[data-page="files"]').click();
+    pane.querySelector('[data-page="agent-runs"]').click();
     assert.equal(pane.dataset.sideView, 'tool');
     pane.querySelector('.look-back').click();
     assert.equal(pane.dataset.sideView, 'process');
-    assert.equal(document.activeElement.dataset.page, 'files');
+    assert.equal(document.activeElement.dataset.page, 'agent-runs');
     side.returnFocus();
     assert.equal(document.activeElement, process);
     side.show('result'); await tick();

@@ -1103,11 +1103,33 @@ export function createStewardSettingsDomain({
     all.value = '';
     select.appendChild(all);
     for (const sessionId of [...new Set(decisionRows.map(row => String(row.targetSessionId || '')).filter(Boolean))]) {
-      const option = el('option', '', sessionId);
+      const option = el('option', '', isNextLook() ? threadName(sessionId) : sessionId);
       option.value = sessionId;
       select.appendChild(option);
     }
     select.value = [...select.options].some(option => option.value === previous) ? previous : '';
+  }
+
+  const threadName = id => threadShownTitle(state?.sessions?.find(row => String(row.id) === id), id);
+  // The new look: a list under the days. The rights of the thread are in the details.
+  function logRows(host, rows) {
+    let day = '', list = null;
+    const midnight = at => new Date(at).setHours(0, 0, 0, 0);
+    for (const row of rows) {
+      const at = new Date(String(row.at || '')), known = !Number.isNaN(at.getTime()), ago = known ? Math.round((midnight(Date.now()) - midnight(at)) / 86400000) : -1;
+      const head = !known ? '' : ago === 0 ? t('session.today') : ago === 1 ? t('look.shelf.yesterday') : at.toLocaleDateString(lang() || undefined, { month: 'long', day: 'numeric' });
+      if (!list || head !== day) { day = head; host.appendChild(el('h5', '', head)); list = host.appendChild(el('ul', 'look-log')); }
+      const item = el('li'), what = el('div', 'look-log-what', toolLabel(row.tool)), thread = String(row.targetSessionId || ''), said = basisText(row, t), basis = said === t('settings.steward.decisions.basisAuto') ? '' : said, acts = el('span', 'look-log-acts');
+      item.dataset.decisionSeq = String(row.seq || 0); item.dataset.thread = thread;
+      item.append(el('time', '', known ? at.toLocaleTimeString(lang() || undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : ''), what);
+      if (row.tool === 'steward_config_set' && row.undoRef?.receipt) appendSettingsReceipt(what, { ok: true, receipt: row.undoRef.receipt, undoRef: row.undoRef }, { t, api: call, refresh: loadDecisions });
+      if (thread) { const go = button('look-log-thread', threadName(thread), () => { if (typeof openThreadHandler === 'function') openThreadHandler(thread); }); go.title = go.textContent; item.append(go); }
+      if (basis) item.append(el('p', 'steward-decision-basis', basis));
+      const more = button('look-log-more', t('settings.steward.decisions.details'), () => { more.setAttribute('aria-expanded', String(words.hidden)); words.hidden = !words.hidden; });
+      const words = el('p', 'steward-decision-basis', [!basis && said, permissionText(row.permissionMode), decisionDetail(row)].filter(Boolean).join(' · ')); words.hidden = true; more.setAttribute('aria-expanded', 'false');
+      if (undoTarget(row)) acts.append(button('steward-decision-btn', t('settings.steward.decisions.undo'), () => undoDecision(row)));
+      acts.append(more); item.append(acts, words); list.appendChild(item);
+    }
   }
 
   function renderDecisions() {
@@ -1119,6 +1141,7 @@ export function createStewardSettingsDomain({
       host.appendChild(el('p', 'steward-decisions-empty', t(decisionRows.length ? 'palette.empty' : 'settings.steward.decisions.empty')));   // 有流水、只是没有合这个条件的
       return;
     }
+    if (isNextLook()) { logRows(host, rows); return; }
     const table = el('table');
     const head = el('tr');
     for (const key of ['at', 'what', 'thread', 'permission', 'basis', 'undo']) {
@@ -1330,8 +1353,8 @@ export function createStewardSettingsDomain({
     head.appendChild(chip);
     if (task.target?.steward === true) head.appendChild(el('span', 'field-help muted', t('settings.steward.schedule.bySteward')));
     else if (task.payload?.kind === 'prompt' || task.payload?.kind === 'playbook') {
-      const key = permissionLabelKey(savedSchedulePermission(task)) || 'settings.steward.schedule.permission.global';
-      head.appendChild(el('span', 'field-help muted', t('settings.steward.schedule.permission.saved', { mode: t(key) })));
+      const own = permissionLabelKey(savedSchedulePermission(task)), key = own || 'settings.steward.schedule.permission.global';
+      if (own || !isNextLook()) head.appendChild(el('span', 'field-help muted', t('settings.steward.schedule.permission.saved', { mode: t(key) })));
     }
     if (task.payload?.kind === 'playbook') head.appendChild(el('span', 'field-help muted', task.payload.template.title));
     if (state.queuedOccurrence || state.inFlightSnapshot) head.appendChild(el('span', 'field-help muted', t('settings.steward.schedule.waitingCopy')));
@@ -2086,6 +2109,8 @@ export function createStewardSettingsDomain({
       catch { return false; }   // 推送是旁路：订不上也不能影响这一页能用
       return true;
     },
+    // One of the three lists, read again, wherever it stands (js/look-steward.js).
+    loadSection: section => ({ schedule: loadSchedule, decisions: loadDecisions, memory: loadMemory })[section]?.(),
     // 真夹具的确定性刷新口（本块没有计时器：只在打开页签、按刷新、做完一个动作这三个时刻刷）。
     loadSchedule,
   });

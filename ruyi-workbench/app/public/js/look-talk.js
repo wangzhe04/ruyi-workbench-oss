@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { closePopover, popover } from './popover.js';
 import { questions } from './thread-say.js';
 import { furnishSide } from './look-side.js';
+import { furnishStewardPages } from './look-steward.js';
 import { sinceOf, spanOf } from './look-time.js';
 import { ROW_WORDS, rowWord } from './rail-rows.js';
 
@@ -98,7 +99,8 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   } };
 }
 
-function stewardName({ later, make, add, move, listen }) {
+function stewardName(moves) {
+  const { later, make, add, move, listen } = moves;
   const narrow = globalThis.matchMedia?.('(max-width: 760px)');
   const header = $('stewardHeader'), anchor = add(make('div', 'look-steward-name'), header, header.firstChild);
   const name = make('button', 'look-name', { type: 'button', 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'lookStewardMenu' }, make('strong', '', { 'data-i18n': 'shell.lens.steward' }));
@@ -106,6 +108,7 @@ function stewardName({ later, make, add, move, listen }) {
   const menu = make('div', 'look-menu', { id: 'lookStewardMenu', role: 'dialog', hidden: '', 'data-i18n-attr': 'aria-label:shell.lens.steward' });
   anchor.append(name, menu);
   for (const node of [header.querySelector('.steward-header-text'), $('stewardSpent'), $('stewardDecisionsBtn'), $('stewardNewConversation'), $('stewardOldTalks'), $('stewardUpNext')]) move(node, menu);
+  furnishStewardPages(moves, menu);
   const kept = [...menu.children];
   listen(name, 'click', () => popover(name, () => menu.append(...kept), { layer: { mount: anchor, node: menu },
     onOpen: () => { name.setAttribute('aria-expanded', 'true'); $('stewardDecisionsBtn').focus(); }, onClose: () => name.setAttribute('aria-expanded', 'false') }));

@@ -589,7 +589,7 @@
 :root[data-look="next"] .steward-shield-menu { top: auto; right: auto; bottom: calc(100% + 4px); left: 0; padding: 8px; width: min(368px, 86vw); }
 
 /* ==== 6b the right side: the same words, without the boxes round them ==== */
-:root[data-look="next"] .tool-pane .tool-tabs { border: 0; background: none; padding: 0; margin: 0 -8px 16px; gap: 0; }
+:root[data-look="next"] .tool-pane .tool-tabs { border: 0; background: none; padding: 0; margin: 0 -8px 8px; gap: 0; }
 :root[data-look="next"] .tool-pane > .tool-tabs { background: var(--look-side); }
 :root[data-look="next"] .tool-pane .tool-tabs button { position: relative; min-height: var(--tap-min); border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: var(--muted); }
 :root[data-look="next"] .tool-pane .tool-tabs button:hover { background: var(--look-hover); color: var(--ink); }
@@ -951,7 +951,7 @@
 }
 :root[data-look="next"] #lookSides .look-side { padding-inline: 8px; white-space: nowrap; }
 :root[data-look="next"] .tool-pane { scroll-padding-top: var(--look-head); }
-:root[data-look="next"] .tool-pane > .tool-tabs { top: var(--look-head); }
+:root[data-look="next"] .tool-pane > .tool-tabs { top: -4px; }   /* the page counts its padding, which is the line above and 4px */
 @container frame (min-width: 1120px) {
   :root[data-look="next"][data-shell-mode="classic"] .app-body {
     --look-lane: min(608px, calc(100vw - var(--rail-w) - 340px));
@@ -982,18 +982,35 @@
 }
 :root[data-look="next"] .app-shell.tools-open ~ .drawer-backdrop { display: none; }
 :root[data-look="next"] .tool-pane[data-side-view] { gap: 0; padding: calc(var(--look-head) + 4px) 28px 12px; font-size: var(--fs-sm); }
-:root[data-look="next"] .tool-pane:not([data-side-view="tool"]) > :is(.look-back, .tool-tabs, .tool-section),
+:root[data-look="next"] .tool-pane[data-side-view="result"] > .tool-tabs,
+:root[data-look="next"] .app-shell[data-half="process"] .look-back,
+:root[data-look="next"] .app-shell[data-half="result"] .look-steps-tab,
+:root[data-look="next"] .tool-pane .tool-tabs button[data-tab="agent-runs"]:not(.active),
+:root[data-look="next"] .tool-pane[data-side-view="process"] .tool-tabs button[data-tab="agent-runs"],
+:root[data-look="next"] .tool-pane:not([data-side-view="tool"]) > :is(.look-back, .tool-section),
 :root[data-look="next"] .tool-pane:not([data-side-view="process"]) > .look-overview,
 :root[data-look="next"] .tool-pane:not([data-side-view="result"]) > .look-book { display: none; }
-:root[data-look="next"] .tool-pane[data-side-view="tool"] { padding-inline: 16px; }
+:root[data-look="next"] .tool-pane .tool-tabs { display: flex; flex-wrap: wrap; }
+:root[data-look="next"] .tool-pane .tool-tabs button { flex: none; padding: 0 8px; font-size: var(--fs-sm); }
+:root[data-look="next"] .tool-pane .tool-tabs .tool-tab-mark { display: none; }
+:root[data-look="next"] .tool-pane[data-side-view] .tool-tabs button[role="tab"]::after { left: 8px; right: 8px; }
+/* The page of today marks the files while the steps are shown; here a tab is what aria-selected says. */
+:root[data-look="next"] .tool-pane .tool-tabs button:not([aria-selected="true"]) { color: var(--muted); font-weight: 400; }
+:root[data-look="next"] .tool-pane .tool-tabs button:not([aria-selected="true"])::after { content: none; }
+:root[data-look="next"] .tool-pane .look-steps-tab[aria-selected="true"] { color: var(--look-full); font-weight: 700; }
+:root[data-look="next"] .tool-pane .look-steps-tab[aria-selected="true"]::after { content: ""; position: absolute; bottom: 0; box-sizing: border-box; height: 5px; border: solid var(--accent); border-width: 2px 0 1px; }
 :root[data-look="next"] .tool-pane .look-back { flex: none; align-self: flex-start; margin-bottom: 8px; color: var(--accent); }
 :root[data-look="next"] .tool-pane[data-side-view="result"] { overflow: hidden; }
 :root[data-look="next"] .look-sum { display: flex; gap: 0 10px; flex-wrap: wrap; align-items: baseline; padding: 6px 0; line-height: 23px; color: var(--muted); }
 :root[data-look="next"] .look-sum strong { color: var(--look-full); }
-:root[data-look="next"] .look-steps { list-style: none; padding: 0; margin: 0 0 12px; counter-reset: step; }
-:root[data-look="next"] .look-steps li { display: grid; grid-template-columns: var(--step-width, 24px) minmax(0, 1fr); padding-block: 5px; line-height: 22px; counter-increment: step; overflow-wrap: anywhere; }
-:root[data-look="next"] .look-steps li::before { content: counter(step); color: var(--muted); }
-:root[data-look="next"] .look-steps li.is-running { color: var(--look-full); font-weight: 700; }
+:root[data-look="next"] .look-steps { list-style: none; padding: 0; margin: 0 0 12px; }
+:root[data-look="next"] .look-steps li { display: flex; align-items: center; gap: 8px; min-height: 32px; line-height: 22px; }
+:root[data-look="next"] .look-steps li > b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--ink); }
+:root[data-look="next"] .look-steps li.is-running > b { color: var(--look-full); font-weight: 700; }
+:root[data-look="next"] .look-steps li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
+:root[data-look="next"] .look-steps li > small { flex: none; margin-left: auto; color: var(--muted); }
+:root[data-look="next"] .look-steps li > small.is-lost { color: var(--danger-fg); }
+:root[data-look="next"] .look-steps .rail-mark[data-mark="done"]::before { background: var(--muted); }
 :root[data-look="next"] .look-course:not(:empty) + .look-facts { border-top: 1px solid var(--line); padding-top: 8px; }
 :root[data-look="next"] .look-facts .look-word { display: grid; grid-template-columns: minmax(68px, auto) minmax(0, 1fr) 12px; align-items: center; margin-inline: -8px; padding: 4px 8px; width: calc(100% + 16px); text-align: left; white-space: normal; color: var(--muted); }
 :root[data-look="next"] .look-facts span + span { color: var(--ink); overflow-wrap: anywhere; }
@@ -1071,16 +1088,191 @@
 :root[data-look="next"] .look-links { display: grid; padding: 4px; }
 :root[data-look="next"] .look-links .look-word { text-align: left; }
 @container frame (max-width: 1359px) {
-  :root[data-look="next"] .tool-pane[data-side-view]:not([data-side-view="tool"]) { padding-inline: 20px; }
+  :root[data-look="next"] .tool-pane[data-side-view] { padding-inline: 20px; }
   :root[data-look="next"] .look-preview :is(.look-page, .fp-md, .fp-body-wrap > .fp-body) { padding: 20px 20px 32px; }
   :root[data-look="next"] .look-index { margin-inline: -12px; }
 }
 @container frame (max-width: 760px) {
-  :root[data-look="next"] .app-shell .tool-pane[data-side-view]:not([data-side-view="tool"]) { padding-inline: 24px; }
+  :root[data-look="next"] .app-shell .tool-pane[data-side-view] { padding-inline: 24px; }
 }
 /* The lane reserves the same width before the shelf opens. Keep the wider setting and the resize handle. */
 @container frame (min-width: 1440px) {
   :root[data-look="next"][data-shell-mode="classic"] .app-body:not(:has(.rp-wide, .right-resizing)) { --side-w: min(420px, calc(var(--beside) - 24px)); }
+}
+/* The pages of 过程: no boxes, no second headings, no words that explain them, one scroll bar for all. */
+:root[data-look="next"] .tool-pane :is(.pane-section-head > div:first-child, .debug-head > label, .workspace-assist, .changes-hint, .memory-search > span, .memory-empty-mark) { display: none; }
+:root[data-look="next"] .tool-pane[data-side-view="tool"] .tool-section { position: relative; font-size: var(--fs-sm); }
+:root[data-look="next"] .tool-pane :is(.pane-section-head, .debug-head) { justify-content: flex-end; gap: 4px; margin: 0 -8px 4px 0; }
+:root[data-look="next"] .tool-pane :is(.pane-section-head, .debug-head, .memory-project-menu) button { border: 0; background: none; box-shadow: none; padding: 0 8px; font-size: var(--fs-xs); color: var(--muted); }
+:root[data-look="next"] .tool-pane :is(.pane-section-head, .debug-head) button:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .tool-pane :is(.pane-section-head, .debug-head) button.primary { color: var(--accent); }
+:root[data-look="next"] .tool-pane :is(.file-tree, .audit-list, .usage-panel, .artifacts-list) { border: 0; border-radius: 0; background: none; max-height: none; overflow: visible; font-size: var(--fs-sm); }
+:root[data-look="next"] .tool-pane #tab-files > .pane-section-head { position: absolute; top: 0; right: 0; margin: 0 -8px 0 0; }
+:root[data-look="next"] .tool-pane .ws-fav-chips { padding-right: 56px; }
+:root[data-look="next"] .tool-pane .file-tree-root { padding: 6px 56px 6px 0; }
+:root[data-look="next"] .tool-pane .ftree-row { padding: 3px 6px 3px 0; min-height: 30px; box-sizing: border-box; border-radius: var(--r-sm); }
+:root[data-look="next"] .tool-pane .ftree-row:hover { background: var(--look-hover); }
+:root[data-look="next"] .tool-pane .ftree-children { border-left-style: solid; }
+:root[data-look="next"] #tab-audit .debug-head { float: right; margin: 0 -8px 0 0; }
+:root[data-look="next"] #tab-audit .audit-filters { margin: 0 0 4px; }
+:root[data-look="next"] #tab-audit.active { display: flow-root; }
+:root[data-look="next"] .tool-pane .audit-filters .mini-select { max-width: 100%; margin: 0 0 0 -8px; border-color: transparent; background-color: transparent; }
+:root[data-look="next"] .tool-pane .audit-filters .mini-select:hover { background-color: var(--look-hover); }
+:root[data-look="next"] .tool-pane .audit-intro { margin: 12px 0 0; font-size: var(--fs-xs); }
+:root[data-look="next"] .tool-pane .act-row { gap: 0 8px; padding: 8px 0; }
+:root[data-look="next"] .tool-pane .act-row .act-what { line-height: 22px; }
+:root[data-look="next"] .tool-pane .audit-head { padding: 8px 0; }
+:root[data-look="next"] .tool-pane .audit-head:hover { background: var(--look-hover); }
+:root[data-look="next"] #tab-usage .debug-head { justify-content: stretch; margin-left: -8px; }
+:root[data-look="next"] #tab-usage .row-actions { display: flex; flex-wrap: wrap; flex: 1; justify-content: space-between; }
+:root[data-look="next"] .tool-pane .usage-range { border: 0; border-radius: 0; }
+:root[data-look="next"] .tool-pane .debug-head .usage-range-btn { border: 0; border-radius: var(--r-sm); }
+:root[data-look="next"] .tool-pane .debug-head .usage-range-btn.active { color: var(--look-full); background: var(--look-on); }
+:root[data-look="next"] .tool-pane .usage-panel { gap: 16px; }
+:root[data-look="next"] .tool-pane :is(.usage-agg, .usage-group, .usage-empty) { padding: 0; border: 0; background: none; box-shadow: none; }
+:root[data-look="next"] .tool-pane .usage-agg-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:root[data-look="next"] .tool-pane .usage-group-title { margin-bottom: 2px; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
+:root[data-look="next"] .tool-pane .usage-bar-row { padding: 4px 0; }
+:root[data-look="next"] .tool-pane .usage-bar-name { font-weight: 400; }
+:root[data-look="next"] .tool-pane .usage-bar-svg { height: 3px; }
+:root[data-look="next"] .tool-pane .memory-project-info { padding-right: 96px; }
+:root[data-look="next"] #tab-memory > .memory-toolbox-head { position: absolute; top: -4px; right: 0; margin: 0 -8px 0 0; }
+:root[data-look="next"] .tool-pane .memory-overview { margin: 0 0 8px; padding: 0; border: 0; background: none; }
+:root[data-look="next"] .tool-pane .memory-overview-top { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: var(--fs-xs); }
+:root[data-look="next"] .tool-pane .memory-metric { display: flex; align-items: baseline; gap: 4px; padding: 0; border: 0; background: none; }
+:root[data-look="next"] .tool-pane .memory-metric > * { display: inline; margin: 0; font-size: var(--fs-xs); font-weight: 400; }
+:root[data-look="next"] .tool-pane .memory-metric strong { order: 1; color: var(--ink); }
+:root[data-look="next"] .tool-pane .memory-filter { display: flex; gap: 0; margin-left: -8px; padding: 0; border: 0; background: none; }
+:root[data-look="next"] .tool-pane .memory-filter button { min-height: 32px; padding: 0 8px; border: 0; background: none; box-shadow: none; }
+:root[data-look="next"] .tool-pane .memory-filter button:hover { background: var(--look-hover); }
+:root[data-look="next"] .tool-pane .memory-filter button.active { color: var(--look-full); background: var(--look-on); font-weight: 400; }
+:root[data-look="next"] .tool-pane .memory-toolbox-list { gap: 0; }
+:root[data-look="next"] .tool-pane .memory-card { padding: 8px 0; overflow: visible; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; opacity: 1; transform: none; }
+:root[data-look="next"] .tool-pane .memory-card-title h4 { margin: 0; font-size: var(--fs-sm); }
+:root[data-look="next"] .tool-pane .memory-card-scope { font-weight: 400; }
+:root[data-look="next"] .tool-pane .memory-card-summary { margin-top: 2px; }
+:root[data-look="next"] .tool-pane .memory-card-meta { margin-top: 2px; }
+:root[data-look="next"] .tool-pane .memory-card-actions { margin: 0 -8px; padding: 0; border: 0; gap: 0; }
+:root[data-look="next"] .tool-pane .memory-card-actions button { min-height: 32px; padding: 0 8px; border: 0; background: none; font-size: var(--fs-xs); color: var(--muted); }
+:root[data-look="next"] .tool-pane .memory-card-actions button:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .tool-pane .memory-empty { min-height: 0; padding: 12px 0; border: 0; align-items: flex-start; text-align: left; }
+
+/* ==== 8a the steward's four pages: the same column, the same line above it (js/look-steward.js) ==== */
+:root[data-look="next"][data-shell-mode="classic"] .look-his-words { display: none; }
+:root[data-look="next"] .look-his[hidden] { display: none; }
+:root[data-look="next"] .look-his-words .look-side { flex: none; white-space: nowrap; }
+:root[data-look="next"] .look-his-words small { color: var(--muted); font-weight: 400; }
+:root[data-look="next"] .look-his-words small:not(:empty) { margin-left: 4px; }
+:root[data-look="next"] .look-his-words [data-page="memory"] small:not(:empty) { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); font-size: 0; vertical-align: 3px; }   /* "new", read aloud */
+:root[data-look="next"] .look-his-shut { display: none; flex: none; margin-left: auto; height: 36px; min-height: 36px; padding: 0 8px; }
+:root[data-look="next"] .has-page > .look-his-words .look-his-shut { display: block; }
+:root[data-look="next"] .has-page > .steward-side { display: none; }
+:root[data-look="next"] .look-his { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-top: var(--look-head); background: var(--look-side); border-left: 1px solid var(--line); }
+:root[data-look="next"][data-theme="dark"] .look-his { border-color: transparent; }
+:root[data-look="next"] .look-his-body { container: his / inline-size; flex: 1; min-height: 0; overflow: auto; padding: 4px 28px 16px; font-size: var(--fs-sm); scrollbar-width: thin; }
+:root[data-look="next"] .look-his-menu { display: none; }
+/* they stand in the line above, so the menu of the list does not say them again */
+:root[data-look="next"][data-shell-mode="steward"] .rail-pocket-item:is([data-pocket="schedule"], [data-pocket="agreed"], [data-pocket="decisions"], [data-pocket="memory"]) { display: none; }
+@container frame (min-width: 1181px) {
+  :root[data-look="next"][data-shell-mode="steward"] .app-body:has(.steward-shell.has-page > .look-his:not([hidden])) { --side-now: var(--side-w); }
+  :root[data-look="next"] .steward-shell:is(.has-page, :has(> .steward-side:not([hidden], [data-collapsed="1"]))) > .look-his-words { top: 0; right: 0; left: auto; width: var(--side-w); height: var(--look-head); padding: 6px 8px 6px 16px; pointer-events: auto; }
+  :root[data-look="next"] .steward-shell:has(> .steward-side:not([hidden], [data-collapsed="1"])) > .look-his-words .look-his-shut { display: block; }
+  :root[data-look="next"] .steward-side:not([data-collapsed="1"]) { padding-top: var(--look-head); }
+  :root[data-look="next"] .steward-side:not([data-collapsed="1"]) > .steward-side-bar { display: none; }
+}
+@container frame (max-width: 1359px) {
+  :root[data-look="next"] .look-his-body { padding-inline: 20px; }
+  :root[data-look="next"] .look-his-words .look-side { padding-inline: 6px; }
+  :root[data-look="next"]:lang(en) .tool-pane .tool-tabs button { padding: 0 5px; font-size: var(--fs-xs); }
+}
+@container frame (min-width: 1181px) and (max-width: 1359px) {
+  :root[data-look="next"]:lang(en) .steward-shell > .look-his-words { padding-inline: 10px 4px; }
+  :root[data-look="next"]:lang(en) .look-his-words > .look-word { padding-inline: 5px; font-size: var(--fs-xs); }
+  :root[data-look="next"]:lang(en) .look-his-words [data-page="schedule"] small { display: none; }
+}
+/* No room beside the talk: the page lies over it, below the line with the words. The box stays in sight; as narrow as a phone the page takes all of it. */
+@container frame (max-width: 1180px) {
+  :root[data-look="next"] .look-his-words { left: auto; right: 12px; }
+  :root[data-look="next"] .has-page > .look-his-words { top: 0; right: 0; left: 0; height: var(--look-head); padding: 6px 16px; background: var(--look-side); pointer-events: auto; }
+  :root[data-look="next"] .look-his { position: absolute; grid-area: auto; inset: 0 0 var(--his-clear, 112px); z-index: 31; border: 0; }
+  :root[data-look="next"] .look-his-body > * { max-width: 640px; }
+  :root[data-look="next"] .has-page > .steward-stage > :not(.steward-composer, .look-words, .steward-status) { visibility: hidden; }   /* the keyboard does not go below the page */
+  :root[data-look="next"] .side-open .steward-shell:not(.has-page) > .look-his-words { display: none; }   /* a thread lies there, with its own way out */
+}
+@container frame (max-width: 999px) {
+  :root[data-look="next"] .steward-shell[data-drawer="open"]:not(.has-page) > .look-his-words { display: none; }
+}
+@container frame (min-width: 1000px) and (max-width: 1180px) {
+  :root[data-look="next"] .steward-stage > .steward-header { max-width: none; }
+  :root[data-look="next"] .steward-shell:not(.has-page) > .look-his-words { right: 64px; }
+}
+@container frame (max-width: 760px) {
+  :root[data-look="next"] .steward-shell:not(.has-page) > .look-his-words { display: none; }
+  :root[data-look="next"] .has-page > .steward-stage { visibility: hidden; }
+  :root[data-look="next"] .look-his { bottom: 0; }
+  :root[data-look="next"] .look-his-menu { display: block; margin-top: 8px; }
+}
+/* What stands in them. A row is one or two lines; what can be done with it appears where the pointer or the keyboard is. */
+:root[data-look="next"] .look-his-body > #cfgStewardNote { position: sticky; top: -4px; z-index: 2; margin: 0; padding: 4px 0; background: var(--look-side); }
+:root[data-look="next"] .look-his-body > #cfgStewardNote:empty { display: none; }
+:root[data-look="next"] .look-his-body .steward-settings-group { position: relative; margin: 0; padding: 0; border: 0; }
+:root[data-look="next"] .look-his-body > .steward-settings-group > :is(.settings-subhead, .prov-hint), :root[data-look="next"] .look-his-body :is(#cfgStewardScheduleRefreshBtn, #cfgStewardDecisionsRefreshBtn, #cfgStewardMemoryRefreshBtn) { display: none; }
+:root[data-look="next"] .look-his-body :is(.steward-settings-row, .steward-schedule-actions, .steward-memory-meta, .look-log, .steward-agreed-actions) button { min-height: 28px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); }
+:root[data-look="next"] .look-his-body :is(.steward-settings-row, .steward-schedule-actions, .steward-memory-meta, .look-log, .steward-agreed-actions) button:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .look-his-body .steward-settings-row { gap: 4px 8px; margin: 0; }
+:root[data-look="next"] .look-his-body #cfgStewardScheduleNewBtn { margin-left: -8px; min-height: 36px; color: var(--accent); font-size: var(--fs-sm); }
+:root[data-look="next"] .look-his-body .steward-schedule-list { gap: 0; margin: 0; }
+:root[data-look="next"] .look-his-body .steward-schedule-row { position: relative; gap: 0; min-width: 0; padding: 8px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+:root[data-look="next"] .look-his-body .steward-schedule-head { display: flex; gap: 0 8px; line-height: 22px; }
+:root[data-look="next"] .look-his-body .steward-schedule-name { flex: 1 1 calc(100% - 120px); white-space: normal; overflow-wrap: anywhere; color: var(--look-full); }
+:root[data-look="next"] .look-his-body .steward-schedule-when { order: 1; max-width: 112px; }
+:root[data-look="next"] .look-his-body .steward-schedule-head > :not(.steward-schedule-name, .steward-schedule-when) { order: 3; margin: 0; font-size: var(--fs-xs); color: var(--muted); }
+:root[data-look="next"] .look-his-body .steward-schedule-head::after { content: ""; order: 2; flex: 0 0 100%; }
+:root[data-look="next"] .look-his-body .steward-schedule-badge { padding: 0; border: 0; }
+:root[data-look="next"] .look-his-body .steward-schedule-head > .steward-schedule-badge:is([data-outcome="failed"], [data-outcome="unknown"]) { color: var(--danger-fg); }
+:root[data-look="next"] .look-his-body .steward-schedule-head > .steward-schedule-badge[data-outcome="needs_you"] { color: var(--accent); }
+:root[data-look="next"] .look-his-body [data-enabled="false"] .steward-schedule-name { color: var(--muted); }
+:root[data-look="next"] .look-his-body .steward-schedule-actions { gap: 0; margin-left: -8px; }
+:root[data-look="next"] .look-his-body .steward-schedule-runs { padding: 4px 0 4px 12px; border-left: 2px solid var(--line); }
+:root[data-look="next"] .look-his-body .steward-schedule-runs[hidden] { display: none; }
+:root[data-look="next"] .look-his-body .steward-schedule-form { padding: 0 0 16px; }
+:root[data-look="next"] .look-his-body .field-grid { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
+:root[data-look="next"] .look-his-body .steward-agreed-item { gap: 8px; }
+:root[data-look="next"] .look-his-body .steward-agreed:not(.is-empty) > p.muted { display: none; }
+:root[data-look="next"] .look-his-body .steward-agreed :is(h3, h4), :root[data-look="next"] .look-his-body .steward-memory-group-title, :root[data-look="next"] .look-his-body .steward-decisions h5 { margin: 12px 0 2px; font-size: var(--fs-xs); font-weight: 400; line-height: 24px; color: var(--muted); }
+:root[data-look="next"] .look-his-body .steward-memory-panel, :root[data-look="next"] .look-his-body .steward-memory-group { gap: 0; margin: 0; }
+:root[data-look="next"] .look-his-body .steward-memory-empty { margin: 0; }
+:root[data-look="next"] .look-his-body .steward-memory-item { position: relative; gap: 0; padding: 6px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; opacity: 1; }
+:root[data-look="next"] .look-his-body .steward-memory-text { field-sizing: content; min-height: 0; margin: 0 -7px; width: calc(100% + 14px); padding: 2px 6px; resize: none; line-height: 22px; box-shadow: none; }
+:root[data-look="next"] .look-his-body .steward-memory-text:focus-visible { box-shadow: var(--ring); }
+:root[data-look="next"] .look-his-body [data-state="vetoed"] .steward-memory-text { color: var(--muted); text-decoration: line-through; }
+:root[data-look="next"] .look-his-body .steward-memory-meta { gap: 0 10px; min-height: 28px; }
+:root[data-look="next"] .look-his-body .steward-memory-expired { border: 0; background: none; padding: 0; }
+:root[data-look="next"] .look-his-body #cfgStewardGroupMemory > .steward-settings-row { margin: 8px -8px 0; }
+:root[data-look="next"] .look-his-body > #cfgStewardGroupMemory > .prov-hint { display: block; margin: 16px 0 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--fs-xs); }
+:root[data-look="next"] .look-his-body .steward-settings-filter { flex: 1 1 130px; min-width: 0; margin: 0; }
+:root[data-look="next"] .look-his-body .steward-settings-filter > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:root[data-look="next"] .look-his-body .steward-settings-filter > :is(select, input) { width: 100%; min-height: 32px; height: 32px; padding: 0 8px; font-size: var(--fs-xs); }
+:root[data-look="next"] .look-his-body .steward-decisions { overflow: visible; }
+:root[data-look="next"] .look-log { list-style: none; margin: 0; padding: 0; }
+:root[data-look="next"] .look-log li { position: relative; display: grid; grid-template-columns: 5ch fit-content(64%) minmax(4.5em, 1fr); align-items: baseline; gap: 0 8px; padding: 5px 0; border-top: 1px solid var(--line); line-height: 24px; }
+:root[data-look="next"] .look-log time { color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+:root[data-look="next"] .look-log-what { min-width: 0; color: var(--look-full); overflow-wrap: anywhere; }
+:root[data-look="next"] .look-log-what:not(:has(+ .look-log-thread)) { grid-column: 2 / -1; }
+:root[data-look="next"] .look-log .look-log-thread { justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+:root[data-look="next"] .look-log :is(p, .look-log-acts) { grid-column: 2 / -1; margin: 0; }
+:root[data-look="next"] .look-log p { font-size: var(--fs-xs); line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
+:root[data-look="next"] .look-log p[hidden] { display: none; }
+:root[data-look="next"] .look-his-body #cfgStewardDecisionsMoreBtn { align-self: start; justify-self: start; margin: 4px 0 0 -8px; border: 0; background: none; font-size: var(--fs-xs); color: var(--ink-2); }
+@media (hover: hover) {
+  :root[data-look="next"] .look-log .look-log-acts { position: absolute; right: -8px; bottom: 5px; padding-left: 8px; background: var(--look-side); opacity: 0; }
+  :root[data-look="next"] .look-log .look-log-acts { top: 3px; bottom: auto; }
+  :root[data-look="next"] .look-his-body .steward-memory-item:not(:hover, :focus-within) .steward-memory-meta > button { position: absolute; right: 0; bottom: 6px; opacity: 0; }
+  :root[data-look="next"] .look-log li:is(:hover, :focus-within) .look-log-acts { opacity: 1; }
+  @container his (min-width: 280px) {   /* they fit into one line only here */
+    :root[data-look="next"] .look-his-body .steward-schedule-actions { position: absolute; right: -8px; bottom: 5px; padding-left: 8px; background: var(--look-side); opacity: 0; }
+    :root[data-look="next"] .look-his-body .steward-schedule-row:is(:hover, :focus-within) .steward-schedule-actions { opacity: 1; }
+  }
 }
 :root[data-look="next"] .look-book.has-works > :is(.look-index, .look-desk),
 :root[data-look="next"] .look-book.has-works .look-actions > :not(.look-side-more),

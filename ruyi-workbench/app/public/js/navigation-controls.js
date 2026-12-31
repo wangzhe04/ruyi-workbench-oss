@@ -1189,7 +1189,7 @@ function exitRightFullscreen() {
 }
 // §2.8 软提示:切到监控/用量页签且当前是基准档(392px)时,一次性建议 480(不强切;localStorage 记忆已提示过)。
 function maybeSuggestWideRight(tab) {
-  if ((tab !== 'agent-runs' && tab !== 'usage') || isNarrow()) return;
+  if ((tab !== 'agent-runs' && tab !== 'usage') || isNarrow() || isNextLook()) return;
   if ((state._rightTier || '392') !== '392') return;
   try { if (localStorage.getItem('wcw.rightWidthHintShown') === '1') return; localStorage.setItem('wcw.rightWidthHintShown', '1'); } catch { /* ignore */ }
   toast(t("toast.widenPanelHint"));
