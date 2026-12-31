@@ -122,8 +122,11 @@ def test_any_arrangement():
             s = chance.choice(here.screens)
             width, height = chance.randrange(1, s.right - s.left), chance.randrange(1, s.bottom - s.top)
             piece = chance.randrange(s.left, s.right - width), chance.randrange(s.top, s.bottom - height), width, height
+            if chance.random() < 0.5:      # one that reaches over an edge of the lent screen, or just does not
+                piece = lent.left + chance.randrange(-40, 40), lent.top + chance.randrange(-40, 40), lent.right - lent.left - chance.randrange(80), lent.bottom - lent.top - chance.randrange(80)
+                width, height = piece[2:]
             x, y, w, h = desk.rows[given]["rect"]
-            may = s == lent or x <= piece[0] and y <= piece[1] and piece[0] + width <= x + w and piece[1] + height <= y + h
+            may = lent.left <= piece[0] and lent.top <= piece[1] and piece[0] + width <= lent.right and piece[1] + height <= lent.bottom or x <= piece[0] and y <= piece[1] and piece[0] + width <= x + w and piece[1] + height <= y + h
             count["pictures"] += 1
             if (refused(SHARE.sees, piece, here) is None) != may:
                 wrong.append(("picture", piece, lent.rect))
