@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 function catalog() {
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/model-catalog.js'), 'utf8');
-  return vm.runInNewContext(source.replace(/^export /gm, '') + '\n({ providerModels, publishProviderModels, bindModelSelect, refreshModelSelects, agentModels, publishAgentModels })');
+  return vm.runInNewContext(source.replace(/^export /gm, '') + '\n({ providerModels, modelName, publishProviderModels, bindModelSelect, refreshModelSelects, agentModels, publishAgentModels })');
 }
 function select(value = '') {
   return { value, isConnected: true, children: [], ownerDocument: { createElement: () => ({}) },
@@ -67,4 +67,22 @@ test('Claude and Kimi discoveries stay separate and detached controls are releas
   node.isConnected = false;
   c.publishAgentModels('claude', [{ id: 'next' }]);
   assert.deepEqual(ids(node), ['', 'claude-model']);
+});
+
+test('the names of a service are read once, and again after each change of its lists', () => {
+  const c = catalog();
+  let walks = 0;
+  const counted = rows => new Proxy(rows, { get(list, key) { if (key === Symbol.iterator) walks += 1; return Reflect.get(list, key); } });
+  const own = { id: 'a', label: 'A', baseUrl: 'https://a', model: 'x', models: counted([{ id: 'x', label: 'X' }]) };
+  const other = { id: 'b', label: 'B', baseUrl: 'https://b', model: 'y', models: counted([{ id: 'y', label: 'Y' }]) };
+  const said = () => c.modelName([own, other], { engine: 'openai', providerId: 'a', model: 'x' }).text;
+  for (let i = 0; i < 100; i += 1) assert.equal(said(), 'X');
+  assert.equal(walks, 2, 'a hundred lines walk each list once');
+  other.models.push({ id: 'x2', label: 'X' }); assert.equal(said(), 'X · A', 'one more in the same list');
+  other.hiddenModels = ['x2']; assert.equal(said(), 'X');
+  other.hiddenModels = []; assert.equal(said(), 'X · A');
+  other.models = [{ id: 'y', label: 'Y' }]; assert.equal(said(), 'X', 'another list');
+  c.publishProviderModels(other, [{ id: 'x', label: 'X' }]); assert.equal(said(), 'X · A', 'a list that was fetched');
+  other.enabled = false; assert.equal(said(), 'X');
+  own.models = [{ id: 'x', label: 'New X' }]; assert.equal(said(), 'New X');
 });

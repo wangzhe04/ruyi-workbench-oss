@@ -412,7 +412,7 @@
 :root[data-look="next"] .look-say .steward-chip[aria-expanded="true"] { background: var(--look-on); }
 :root[data-look="next"] .look-say .steward-chip-key { display: none; }
 :root[data-look="next"] .look-say .steward-chip-value { flex: 0 1 auto; min-width: 0; color: inherit; font-weight: 400; }
-:root[data-look="next"] .look-say .steward-chip-value:has(.look-model-name) { display: flex; }
+:root[data-look="next"] .look-say .steward-chip-value.has-model-name { display: flex; white-space: pre; }
 :root[data-look="next"] .look-model-name { min-width: 2em; overflow: hidden; text-overflow: ellipsis; }
 :root[data-look="next"] .look-say .steward-chip::after { content: ""; flex: none; width: 5px; height: 5px; margin: -3px 3px 0; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
 :root[data-look="next"] .look-say .steward-chip[disabled] { opacity: 1; }

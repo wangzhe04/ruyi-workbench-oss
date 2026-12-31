@@ -964,10 +964,13 @@ export function createStewardBoard({
     sessionCache.set(id, now);
     return now;
   }
-  // 这一行的 chip 喂当前会话（chip 就地重画自己的字），并回答「这一拍印不印」。新建行与复用行都走这里。
+  // 这一行的 chip 喂当前会话，并回答「这一拍印不印」；只有要印的才重画自己的字。新建行与复用行都走这里。
   function railRowChips(row, chipHost) {
-    chipsFor(String(row.sessionId || '')).setSession(sessionForRow(row));
-    return chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost);
+    const chips = chipsFor(String(row.sessionId || ''));
+    chips.setSession(sessionForRow(row), false);   // 判据读它画上去的 .is-pinned，所以先喂
+    const worth = chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost);
+    if (worth) chips.setSession(sessionForRow(row));
+    return worth;
   }
 
   // F5a：动作 = 图标 ＋ 原来那句人话（不做纯图标 —— 停止／回退这类动作不该让人靠猜）。

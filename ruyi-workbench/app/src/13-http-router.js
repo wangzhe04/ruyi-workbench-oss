@@ -471,6 +471,7 @@ async function handleApi(req, res, pathname) {
       ...conversationStatus,
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
+      claudeLedgerSource: claudeLedgerSource(config),
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
       detectedClaudePath: detectClaudePath(),
       agentCliDrivers: offeredAgentClis().map(d => ({ ...d, path: selectedAgentCli({ ...config, agentCliType: d.id }).detected })),
@@ -2192,7 +2193,7 @@ async function buildModelHint(config, provider) {
   // 用户点名别家(「交给 X 去做」)时要知道有这么一家、叫什么:修前只能去翻配置文件或猜。
   const others = findChatProvider(config, '').list.filter(p => p.id !== (provider && provider.id)).slice(0, 8)
     .map(p => providerName(p).replace(/\s+/g, ' ') + ':' + ((Array.isArray(p.models) ? p.models : []).slice(0, 4).map(m => String((m && m.id) || m)).join(', ') || p.model || '未列模型'));
-  const othersText = others.length ? '\n\n其他配置好的服务商(用户点名才用,providerId 写名字即可):' + others.join(';') : '';
+  const othersText = others.length ? '\n\n其他配置好的服务商(用户点名才用，同名模型请同时写 providerId 和 model，providerId 优先写服务商 ID):' + others.join(';') : '';
   if (openaiModels.length + claudeModels.length < 2) return othersText;   // 只有一个可用的,没什么可选
   if (openaiModels.length) parts.push('OpenAI 引擎节点(engine:openai)可选' + (provList.length ? '(服务商 ' + providerName(provider).replace(/\s+/g, ' ') + ')' : '') + ':\n' + openaiModels.slice(0, 40).map(fmt).join('\n'));
   if (claudeModels.length) parts.push('Claude 引擎节点(engine:claude)可选:\n' + claudeModels.map(fmt).join('\n'));

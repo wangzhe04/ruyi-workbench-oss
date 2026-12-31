@@ -15,6 +15,19 @@ const crew = (state, more = {}) => ({ type: 'agent_workflow', state, id: 'run', 
 const team = row => row.querySelector('.crew-card'), inside = host => host.querySelector('.subagent-body').children.filter(node => node.matches('.subagent-card')), status = card => card.querySelector('.sa-status').textContent, title = card => card.querySelector('summary').children[1].textContent;
 const click = node => node.querySelector('summary').click();
 
+test('live and stored helpers keep the service that answered', async () => {
+  const config = two.state.config;
+  config.providers = ['A', 'B'].map(id => ({ id, label: 'Service ' + id, models: [{ id: 'shared', label: 'Qwen' }] }));
+  try {
+    const { row, message } = await two.turn([helper('a', { engine: 'openai', model: 'shared', providerId: 'B' }), helped('a'), says('好')]);
+    for (const view of [row, two.rowOf(message)]) {
+      const line = view.querySelector('.subagent-card .sa-status');
+      assert.match(line.textContent, /Qwen · Service B/);
+      assert.match(line.title, /Qwen · Service B · shared/);
+    }
+  } finally { config.providers = []; }
+});
+
 test('a heartbeat and a final verdict on the same node count once', async () => {
   const run = await two.begin(crew('start'));
   await run.hear(crew('heartbeat', { completedNodes: 1, totalNodes: 2 }));

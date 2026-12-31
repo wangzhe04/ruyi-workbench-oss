@@ -149,6 +149,10 @@ function planFailedNodeRetry(run, args, config, session) {
   if (nextEngine === 'claude' && provider) return retryNodeProblem('invalid_retry', 'Claude CLI 不能指定 OpenAI 服务商。');
   const providerId = nextEngine === 'openai' ? (named && named.id) || provider?.trim() || from.provider || run.providerId || (from.engine === 'claude' ? config.activeProvider : '') : '';
   const endpoint = resolveProvider(config, providerId);
+  if (node.savedService && providerId === from.provider && nextEngine === 'openai' && !model) {
+    const error = savedModelProblem(config, providerId, from.model);
+    if (error) return retryNodeProblem('provider_unavailable', error);
+  }
   if (nextEngine === 'openai' && !providerBaseWithV1(endpoint?.baseUrl))
     return retryNodeProblem('provider_unavailable', '重试指定的服务商不可用。');
   // Never send the old endpoint's model (or the global preferred model) to a new endpoint.
@@ -172,6 +176,10 @@ function planFailedNodeRetry(run, args, config, session) {
     if (!reset.includes(n.id) || n.wait || ['vote', 'dedupe', 'coverage', 'propagate'].includes(n.gate?.mode)) continue;
     const route = n === node ? next : { engine: n.engine || 'openai', provider: n.engine === 'claude' ? '' : n.providerId || run.providerId || '', model: (n.staleModel ? '' : n.model) || '' };
     if (route.engine === 'openai') {
+      if (n !== node && n.savedService) {
+        const error = savedModelProblem(config, route.provider, route.model);
+        if (error) return retryNodeProblem('provider_unavailable', error);
+      }
       const p = resolveProvider(config, route.provider);
       if (!providerBaseWithV1(p?.baseUrl)) return retryNodeProblem('provider_unavailable', '节点 ' + n.id + ' 的原服务商不可用。');
       route.model ||= defaultModel(p);
@@ -310,6 +318,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       n.retryHistory = [...(n.retryHistory || []), record];
       for (const route of retryPlan.scope.routes) {
         const member = nodes.find(item => item.id === route.nodeId);
+        if (member.providerId !== route.provider || member.model !== route.model) delete member.savedService;
         member.engine = route.engine; member.providerId = route.provider; member.model = route.model; delete member.staleModel;
       }
       if (taskAmend) n.retryAmendment = taskAmend; else delete n.retryAmendment;
@@ -424,7 +433,13 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       // just to run the DAG. role.models.claude/openai are each read for their OWN engine — previously
       // this only ever read role.models.openai, so a Claude-side per-role model was silently ignored.
       const engine = raw.engine === 'claude' || raw.engine === 'openai' ? raw.engine : defaultRoute.engine;
-      const own = engine === 'openai' && raw.providerId ? resolveProvider(config, raw.providerId) : null;   // 起跑前定好的服务商(08 planNodeProviders)
+      const own = engine === 'openai' && raw.providerId ? resolveProvider(config, raw.providerId) : null;
+      // A role may have changed since the provider confirmation. Never acquire a new destination here.
+      const inheritsRole = !raw.model || raw.model === 'inherit';
+      if (engine === 'openai' && ((raw.providerId && !own) || (inheritsRole && !raw.providerId && role?.providerId)) && !nodeCallsNoModel(wait, gate)) {
+        const problem = unavailableAgentModel(config, raw.providerId || role.providerId, inheritsRole ? role?.models?.openai : raw.model);
+        return { ok: false, reason: 'provider_unavailable', error: problem.message, problem, startedCount: 0 };
+      }
       const roleModel = role && role.models && (engine === 'claude' ? (role.models.claude !== 'inherit' && role.models.claude) : role.models.openai);
       // 52x: openai 节点用子 agent 优先端点(跨 provider)挑模型,与运行时 subProvider 一致,防 tier 用主 provider 池挑模型送 subProvider 跑 404
       const matProvider = own || (engine === 'openai' ? (defaultRoute.provider || provider) : provider);
@@ -432,7 +447,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       // 首选服务商用不了、换回了对话自己的那家:只有首选那家才有的模型名也跟着作废,不能发给这一家。
       if (!own && engine === 'openai' && defaultRoute.fallbackReason && !providerListsModel(matProvider, nodeModel) && providerListsModel(resolveProvider(config, config.subagentPreferredProvider), nodeModel)) nodeModel = '';
       if (own && !nodeModel) nodeModel = String(own.subagentModel || own.model || (own.models && own.models[0] && (own.models[0].id || own.models[0])) || '');
-      nodes.push({ id, task, wait, roleId, roleLabel: role && role.label || '', roleSnapshot: role || null, dependsOn: [...new Set((Array.isArray(raw.dependsOn) ? raw.dependsOn : []).map(v => String(v || '').trim()).filter(Boolean))], reportedDependsOn: [...new Set((Array.isArray(raw.reportedDependsOn) ? raw.reportedDependsOn : []).map(v => String(v || '').trim()).filter(Boolean))], resources: resourceSpecs.map(r => (r.mode === 'read' ? 'read:' : '') + r.label), isolationMode: wait || raw.isolation === 'none' ? 'none' : (raw.isolation === 'worktree' || (!raw.isolation && role && role.isolation === 'worktree')) ? 'worktree' : defaultAgentIsolation(config), toolTier: explicitTier || (role && role.toolTier) || 'read', engine, ...(own ? { providerId: own.id } : {}), model: nodeModel, adaptiveIters: engine === 'openai' && (raw.maxIters == null || raw.maxIters === ''), maxIters: engine === 'claude' && raw.maxIters == null ? claudeSubAgentTurnBudget(undefined, role) : engine === 'claude' && Number(raw.maxIters) === 0 ? 0 : Math.min(1000, Math.max(1, Number(raw.maxIters || (role && role.budgets && role.budgets[engine])) || 100)), outputSchema, gate, failurePolicy, dependencyPolicy: raw.dependencyPolicy === 'all_settled' ? 'all_settled' : 'all_success', degradedPolicy, maxRetries: Math.max(0, Math.min(5, Math.round(Number(raw.maxRetries) || 0))), retryFallback: raw.retryFallback === 'continue' ? 'continue' : 'block', minSuccessfulToolCalls: Math.max(0, Math.min(20, Math.round(Number(raw.minSuccessfulToolCalls) || 0))), condition: normalizeWorkflowCondition(raw.condition), loop: normalizeWorkflowLoop(raw.loop), position: raw.position && typeof raw.position === 'object' ? { x: Number(raw.position.x) || 0, y: Number(raw.position.y) || 0 } : null, context: nodeContext, replan: raw.replan === true, status: 'queued', attempts: 0, loopIteration: 0, noProgressCount: 0, progressFingerprint: '', result: '', structuredResult: null, schemaErrors: [], confidence: null, error: '', startedAt: null, completedAt: null, waitingForResources: [], progressLog: [] });
+      nodes.push({ id, task, wait, roleId, roleLabel: role && role.label || '', roleSnapshot: role || null, dependsOn: [...new Set((Array.isArray(raw.dependsOn) ? raw.dependsOn : []).map(v => String(v || '').trim()).filter(Boolean))], reportedDependsOn: [...new Set((Array.isArray(raw.reportedDependsOn) ? raw.reportedDependsOn : []).map(v => String(v || '').trim()).filter(Boolean))], resources: resourceSpecs.map(r => (r.mode === 'read' ? 'read:' : '') + r.label), isolationMode: wait || raw.isolation === 'none' ? 'none' : (raw.isolation === 'worktree' || (!raw.isolation && role && role.isolation === 'worktree')) ? 'worktree' : defaultAgentIsolation(config), toolTier: explicitTier || (role && role.toolTier) || 'read', engine, ...(own ? { providerId: own.id } : {}), ...(own && raw.savedService ? { savedService: true } : {}), model: nodeModel, adaptiveIters: engine === 'openai' && (raw.maxIters == null || raw.maxIters === ''), maxIters: engine === 'claude' && raw.maxIters == null ? claudeSubAgentTurnBudget(undefined, role) : engine === 'claude' && Number(raw.maxIters) === 0 ? 0 : Math.min(1000, Math.max(1, Number(raw.maxIters || (role && role.budgets && role.budgets[engine])) || 100)), outputSchema, gate, failurePolicy, dependencyPolicy: raw.dependencyPolicy === 'all_settled' ? 'all_settled' : 'all_success', degradedPolicy, maxRetries: Math.max(0, Math.min(5, Math.round(Number(raw.maxRetries) || 0))), retryFallback: raw.retryFallback === 'continue' ? 'continue' : 'block', minSuccessfulToolCalls: Math.max(0, Math.min(20, Math.round(Number(raw.minSuccessfulToolCalls) || 0))), condition: normalizeWorkflowCondition(raw.condition), loop: normalizeWorkflowLoop(raw.loop), position: raw.position && typeof raw.position === 'object' ? { x: Number(raw.position.x) || 0, y: Number(raw.position.y) || 0 } : null, context: nodeContext, replan: raw.replan === true, status: 'queued', attempts: 0, loopIteration: 0, noProgressCount: 0, progressFingerprint: '', result: '', structuredResult: null, schemaErrors: [], confidence: null, error: '', startedAt: null, completedAt: null, waitingForResources: [], progressLog: [] });
     }
     for (const node of nodes) {
       const missing = node.dependsOn.filter(id => !ids.has(id));
@@ -1592,7 +1607,7 @@ function legacySpawnToOrchestrateArgs(args) {
   // 旧模型常把任务写在 prompt / description 里(Claude Code Task 工具的字段名):修前只认 task,于是零节点启动,
   // 还配着一句「本次已按单节点代理执行」的说明。
   const out = { task: a.task != null ? a.task : (a.prompt != null ? a.prompt : a.description), background: a.background === true };
-  for (const k of ['role', 'agentKey', 'toolTier', 'maxIters', 'model', 'resources']) if (a[k] != null) out[k] = a[k];
+  for (const k of ['role', 'agentKey', 'toolTier', 'maxIters', 'model', 'providerId', 'resources']) if (a[k] != null) out[k] = a[k];
   return out;
 }
 const LEGACY_SPAWN_NOTE = 'spawn_agent 已并入 orchestrate_agents(本次已按单节点代理执行)。下次请直接调用 orchestrate_agents({task, role?, background?});多代理依赖请在同一次调用的 nodes 里用 dependsOn 表达。';
@@ -1664,7 +1679,15 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   const gone = run.kind !== 'existing_thread_relay' && sessionServiceGone(config, parentSession);
   if (gone) return { ok: false, reason: 'service_gone', error: { code: gone.code, params: {}, message: gone.message } };
   const { provider, moved, released } = runServiceOf(run, config, parentSession);
-  if (!retryRequest) releaseRunPins(released, provider);
+  // Never release a service picked in a role or template as though it were an inferred default.
+  if (!retryRequest) {
+    for (const node of run.nodes || []) {
+      if (!node.savedService || node.wait || (node.status === 'succeeded' && (!retryNodeId || (!retryCascade && node.id !== retryNodeId)))) continue;
+      const error = savedModelProblem(config, node.providerId, node.model);
+      if (error) return retryNodeProblem('provider_unavailable', error);
+    }
+    releaseRunPins(released, provider);
+  }
   let retryPlan;
   if (retryRequest) {
     retryPlan = planFailedNodeRetry(run, retryRequest.args, config, parentSession);

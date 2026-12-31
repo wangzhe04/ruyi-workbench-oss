@@ -11,6 +11,7 @@
   "changes.reviewRestore.unavailable": "The historical snapshot or the current file could not be read completely.",
   "changes.returnToSession": "Switch back to the thread where you opened this file.",
   "changes.pathOriginUnknown": "This turn did not record the file’s directory.",
+  "modelMenu.followsService": "{{model}} · follows the service in use",
   "modelMenu.endpointProtocolMismatch": "{{endpoint}} has {{model}} as its default. Configure {{protocol}} on that endpoint or choose a compatible provider in the model menu.",
   "workspaceGroup.title": "Workspace collaboration group",
   "workspaceGroup.scope": "Join the same group in each thread that should share work in this folder. Members see recent Workbench file operations and relative paths. Sensitive names are hidden. Membership ends when you leave or restart the Workbench.",
@@ -6049,7 +6050,7 @@
   ,"stewardShell.chips.changed": "Changed."
   ,"stewardShell.chips.changeFailed": "Could not change it: {{error}}"
   ,"stewardShell.chips.switchTakesEffect": "Takes effect on the next turn; a turn already running is not interrupted and keeps the one it started with."
-  ,"stewardShell.chips.searchLabel": "Search models"
+  ,"stewardShell.chips.searchLabel": "Search models or services"
   ,"stewardShell.chips.groupRecent": "Recently used"
   ,"stewardShell.chips.groupNonText": "These look like non-text endpoints (guessed from the name, so the guess can be wrong)"
   ,"stewardShell.chips.noMatch": "No model matches that."
@@ -8836,6 +8837,7 @@
   ,"acts.connector.left_in_kimi.unnamed": "A connector was changed in the settings of Kimi Code, so it was left alone."
   ,"error.code.modelEngineRetired": "Ruyi no longer starts {{engine}}, so it cannot be chosen. Choose another model; to keep using Kimi models, enter their key under AI services."
   ,"error.code.modelThreadRetired": "Nothing was started. This thread used to be answered by {{engine}}, and Ruyi no longer starts that program. Choose a model above the input box, then try again."
+  ,"error.code.agentRunServiceUnavailable": "{{model}} from {{service}} cannot be used: the service is no longer in the settings, or it has no address or no model. Choose another service or model."
   ,"error.code.agentRunServiceGone": "The model service this crew used was removed from the settings. Choose an AI service for this thread, then press \"Resume incomplete nodes\"."
   ,"error.code.modelServiceGone": "The model service of this thread is no longer in the settings. Choose a model for it and try again."
   ,"error.code.modelNotChosen": "Nothing was started, because no model is chosen. Connect an AI service or choose a model above the input box, then try again."

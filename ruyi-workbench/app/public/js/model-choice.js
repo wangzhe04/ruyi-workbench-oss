@@ -10,6 +10,7 @@
 //   modelCardBody(...)              the same thing in the list of what waits for the person
 //   modelRows(...)                  the rows of Ctrl+K
 import { AGENT_CLI_DEFAULT_ID, agentCliMeta, agentCliRetired, agentCliShown, normalizeAgentCliType } from './agent-cli-registry.js';
+import { enabledServices, serviceName } from './model-catalog.js';
 import { providerModelChoices } from './model-protocol-selection.js';
 import { chatProviders, el, stewardChatProviders, stewardModelTarget } from './util.js';
 
@@ -140,8 +141,12 @@ export function modelCardBody(iv, { t, openThread, dismiss }) {
 // uses it, and in a thread that it answers. models: those of the program, as the server lists them; its first one, without a name, is the default.
 export function modelRows({ t, config, session, models, now, run }) {
   const key = session?.id ? 'palette.useHere' : 'palette.useForNew', ready = modelStateOf(session, config) === 'ready', program = agentCliMeta(AGENT_CLI_DEFAULT_ID).label;
-  const row = (providerId, engine, id, label) => ({ group: 'models', keywords: 'engine model 引擎 模型', label: t(key, { engine, model: id ? label || id : t('palette.defaultModel') }),
+  const row = (providerId, engine, id, label) => ({ group: 'models', keywords: ['engine model 引擎 模型', providerId, id].join(' '),
+    modelId: label && label !== id ? id : '',
+    modelTitle: [label || id || t('palette.defaultModel'), engine, label && label !== id && id].filter(Boolean).join(' · '),
+    label: t(key, { engine, model: id ? label || id : t('palette.defaultModel') }),
     hint: ready && now.providerId === providerId && now.model === id ? t('palette.current') : '', run: () => run(providerId, id) });
   const own = agentCliShown(config) || ready && threadRouteOf(session)?.engine === 'agent' ? (models?.length ? models : [{ id: '' }]).map(one => row('', program, one.id || '', one.label)) : [];
-  return [...own, ...providerModelChoices(chatProviders(config)).map(({ provider, model }) => row(provider.id, provider.label || provider.id, model.id, model.label))];
+  const services = enabledServices(chatProviders(config));
+  return [...own, ...providerModelChoices(services).map(({ provider, model }) => row(provider.id, serviceName(services, provider), model.id, model.label))];
 }

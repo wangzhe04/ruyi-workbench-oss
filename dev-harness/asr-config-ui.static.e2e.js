@@ -285,9 +285,9 @@ assert.ok(voiceJs.includes("if (info && info.code === 'asr.upstream' && (status 
     'isSpeechOnlyProvider: 判据＝模型清单非空且每个模型都带语音识别标记（asr 或 asr-stream；133d 真机：只提供流式的 asr-stream 组件曾被列进对话端点候选；混用的服务商不受影响）');
   assert.ok(wizardJs.includes('asArray(c.providers).filter(p => p && !isSpeechOnlyProvider(p))'), '新手向导:「已有对话引擎」不把只做语音的服务商算进去');
   for (const [file, needle, label] of [
-    ['model-choice.js', '...providerModelChoices(chatProviders(config)).map(', '命令面板的引擎／模型候选'],
-    ['navigation-controls.js', 'models: () => chatProviders(state.config).filter', '压缩模型选择器'],
-    ['steward-chips.js', 'for (const provider of chatProviders(config())) {', '线程头引擎菜单'],
+    ['model-choice.js', 'const services = enabledServices(chatProviders(config));', '命令面板的引擎／模型候选'],
+    ['navigation-controls.js', 'const services = enabledServices(chatProviders(state.config));', '压缩模型选择器'],
+    ['steward-chips.js', 'const services = () => enabledServices(chatProviders(config()));', '线程头引擎菜单'],
     ['agent-roles.js', 'const providers = chatProviders(state.config);', '子代理首选端点'],
     ['util.js', 'return chatProviders(config).filter(p => !Array.isArray(p.models) || !p.models.length', '管家过滤仅语音或向量的端点'],
     ['steward-settings.js', 'const providers = stewardChatProviders(config());', '管家端点选择'],
@@ -295,6 +295,7 @@ assert.ok(voiceJs.includes("if (info && info.code === 'asr.upstream' && (status 
     ['steward-conversation.js', 'const providers = stewardChatProviders(config).filter(p => stewardChatService(p)', '管家首项备选与普通候选'],
     ['steward-conversation.js', 'stewardChatProviders(cfg).some(p => p.id === id && stewardChatService(p) && !stewardModelTarget(p, cfg.stewardModel).nonChat)', '管家检查当前端点和混合端点的已选模型'],
   ]) assert.ok(js(file).includes(needle), '只做语音的服务商不进对话候选: ' + label + '（' + file + '）');
+  assert.ok(js('model-choice.js').includes('providerModelChoices(services).map(') && js('navigation-controls.js').includes('return services.flatMap(provider =>') && js('steward-chips.js').includes('for (const provider of services())'), '模型候选、压缩模型和引擎菜单使用过滤后的对话服务');
   // 反向:语音识别自己的选择器不许被这条过滤掉 —— 它列的正是这些模型。
   assert.ok(!/asrCapableOptions[\s\S]{0,400}chatProviders/.test(providersJs), '语音识别选择器仍按 caps 含 asr 列候选,不经 chatProviders');
 }

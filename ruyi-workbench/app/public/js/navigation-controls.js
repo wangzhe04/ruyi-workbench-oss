@@ -2,7 +2,7 @@
 import { isNextLook, LOOK_EVENT } from './look.js';
 import { openLookSettings } from './look-settings.js';
 import { helpersItem, SIDE_DRAWER } from './look-talk.js';
-import { providerModels, bindModelSelect } from './model-catalog.js';
+import { providerModels, bindModelSelect, modelName, enabledServices, serviceName } from './model-catalog.js';
 import { providerForSelectedModel } from './model-protocol-selection.js';
 import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.js';
 
@@ -225,6 +225,10 @@ function renderPalette() {
     const item = el('div', `palette-item ${selected ? 'sel' : ''}`);
     item.id = 'paletteItem' + i; item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(selected));
     if (a.state) item.dataset.state = a.state;
+    if (a.modelTitle) {
+      item.title = a.modelTitle;
+      item.setAttribute('aria-label', [a.label, a.modelId, a.hint].filter(Boolean).join(' · '));
+    }
     item.append(el('span', 'p-label', a.label), el('span', 'p-hint', a.hint));
     item.onclick = () => { closeModal('paletteModal'); a.run(); };
     list.appendChild(item);
@@ -294,8 +298,8 @@ function switchModel(providerId, modelId) { return setEngineModel(providerId, mo
 async function setEngineModel(providerId, modelId, scope) {
   let pid = providerId || '';
   if (pid && pid !== 'claude-cli' && modelId) {
-    const { provider, protocol } = providerForSelectedModel(chatProviders(state.config), pid, modelId);
-    if (!provider) { toast(t('modelMenu.noProtocolEndpoint', { model: modelId, protocol }), 'err'); return; }
+    const { provider, protocol } = providerForSelectedModel(enabledServices(chatProviders(state.config)), pid, modelId);
+    if (!provider || provider.id !== pid) { toast(t('modelMenu.noProtocolEndpoint', { model: modelName(chatProviders(state.config), { model: modelId, providerId: pid }).full, protocol }), 'err'); return; }
     pid = provider.id;
   }
   const agentMeta = currentEngineMeta();
@@ -317,7 +321,7 @@ async function setEngineModel(providerId, modelId, scope) {
     }
   }
   state.shownUsage = null;
-  const routeKey = `${pid || 'agent'}\u0000${modelId || ''}`;
+  const routeKey = JSON.stringify([engineRoute.engine, engineRoute.providerId || engineRoute.agentCliType, modelId || '']);
   // The previous /api/status and usage row belong to the old route. Clear only the resolved denominator;
   // the numerator remains useful and ctxWindow now rejects a route-mismatched usage limit.
   if (state.status) state.status.contextWindowResolved = null;
@@ -334,14 +338,15 @@ async function setEngineModel(providerId, modelId, scope) {
     api(statusUrl).then(fresh => {
       const nowMeta = currentEngineMeta();
       const nowPid = isProviderMode() ? String(nowMeta.providerId || '') : '';
-      if (`${nowPid || 'agent'}\u0000${currentModelId() || ''}` !== routeKey) return;
+      if (JSON.stringify([nowPid ? 'openai' : 'agent', nowPid || nowMeta.agentCliType, currentModelId() || '']) !== routeKey) return;
       if (state.status) state.status.contextWindowResolved = fresh && fresh.contextWindowResolved;
       updateContextMeter();
     }).catch(() => {});
   }
   refreshModels(); // silent enrich for the newly-active engine
   const provider = (state.config?.providers || []).find(p => p.id === pid);
-  const chosen = { engine: provider ? provider.label || provider.id : agentCliMeta(engineRoute.agentCliType).label, model: modelId || t('provider.defaultModel') };
+  const name = modelName(chatProviders(state.config), engineRoute, t('provider.defaultModel'));
+  const chosen = { engine: provider ? name.service : agentCliMeta(engineRoute.agentCliType).label, model: name.label };
   if (scope === 'new' || first) toast(t(first ? 'palette.switched.first' : 'palette.switched.new', chosen), 'ok');
   else toast(t('palette.switched.thread', chosen), 'ok', { label: t('stewardShell.chips.setAsDefault'), onClick: () => { void setEngineModel(providerId, modelId, 'new'); } });
 }
@@ -544,7 +549,11 @@ function openContextPopover() {
         read: fmtTokens(cache.read), input: fmtTokens(cache.input), pct: ratio, calls: cache.calls,
       })));
     }
-    wrap.appendChild(el('div', 'ctx-pop-src muted', `${t('ctx.currentModel', {model: currentModelId() || t('common.default')})} · ${t('ctx.limitSource', {src: srcLabel})}`));
+    const currentName = modelName(chatProviders(state.config), { ...currentEngineMeta(), model: currentModelId() }, t('common.default'));
+    const source = el('div', 'ctx-pop-src muted', `${t('ctx.currentModel', { model: currentName.text })} · ${t('ctx.limitSource', {src: srcLabel})}`);
+    source.title = currentName.full;
+    source.setAttribute('aria-label', source.textContent.replace(currentName.text, () => currentName.full));
+    wrap.appendChild(source);
     // v1.4.1: 端点未报告真实上限时(名称推测),明确提示可能不准 + 手动锁定仅对当前模型生效。
     if (manual <= 0 && srcLabel === t('ctx.sourceLabel.guessed')) {
       wrap.appendChild(el('div', 'ctx-pop-hint muted', t('ctx.pop.hint')));
@@ -591,8 +600,13 @@ function openContextPopover() {
     const selectedProvider = String(state.config?.compactProviderId || '');
     const selectedModel = String(state.config?.compactModel || '');
     bindModelSelect(compactSelect, {
-      models: () => chatProviders(state.config).filter(p => p.enabled !== false).flatMap(provider =>
-        providerModels(provider).map(model => ({ id: provider.id + String.fromCharCode(31) + model.id, label: (provider.label || provider.id) + ' / ' + model.label }))),
+      models: () => {
+        const services = enabledServices(chatProviders(state.config));
+        return services.flatMap(provider => {
+          const service = serviceName(services, provider);
+          return providerModels(provider).map(model => ({ id: provider.id + String.fromCharCode(31) + model.id, label: service + ' / ' + model.label }));
+        });
+      },
       value: selectedProvider && selectedModel ? selectedProvider + String.fromCharCode(31) + selectedModel : '',
       emptyLabel: defaultName, labelOnly: true,
     });

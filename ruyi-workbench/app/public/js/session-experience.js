@@ -9,6 +9,7 @@ import { validExecutionSnapshot } from './run-health.js';
 import { $, el, fileBasename, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta, agentCliShown, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
+import { modelName } from './model-catalog.js';
 import { modelStateOf } from './model-choice.js';
 import { icon } from './icons.js';
 import { buildRuyiMark } from './brand-mark.js';
@@ -1906,7 +1907,10 @@ function buildEmptyState() {
   const vis = engineVisual(meta);
   const engLine = el('div', 'empty-engine');
   const dot = el('span', 'empty-eng-dot'); dot.style.background = vis.colorVar;
-  engLine.append(dot, el('span', '', t('emptyState.currentEngine', { engine: engineLabel(), model: currentModelId() || t('provider.defaultModel') })));
+  const name = modelName(chatProviders(state.config), { ...meta, model: currentModelId() }, t('provider.defaultModel'));
+  engLine.append(dot, el('span', '', t('emptyState.currentEngine', { engine: name.service || engineLabel(), model: name.label })));
+  engLine.title = name.full;
+  engLine.setAttribute('aria-label', name.full);
   wrap.appendChild(engLine);
   const folder = fileBasename(state.currentSession?.cwd || state.config?.defaultWorkspace || '');
   wrap.appendChild(el('p', '', folder ? t('emptyState.descriptionIn', { folder }) : t('emptyState.description')));

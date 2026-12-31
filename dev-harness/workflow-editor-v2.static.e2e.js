@@ -17,7 +17,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
 
 // ───────────── A1 模型下拉（核心：为特定职位指派更强模型） ─────────────
 ok(/function engineModelOptions\(eng\)/.test(src), 'A1 engineModelOptions 按引擎产出模型列表');
-ok(/eng==='openai'[\s\S]{0,120}activeProviderObj\(\)/.test(src), 'A1 openai 引擎取当前激活 provider 的 models');
+ok(src.includes('fillServiceModels(model, chatProviders(state.config)') && src.includes('node.providerId = providerId'), 'A1 openai 引擎按服务列出模型，保存选中的服务');
 ok(/state\.config\.knownModels/.test(src) && /state\.config\.extraModels/.test(src), 'A1 claude 引擎取 config.knownModels + extraModels');
 ok(/function rebuildModelOptions\(resetForeign\)/.test(src), 'A1 rebuildModelOptions 跟随引擎联动重建选项(对抗轮P3:换引擎重置外来模型)');
 ok(/inh\.value='';[\s\S]{0,80}t\('workflow\.canvas\.inherit'\)/.test(src) &&
@@ -35,7 +35,7 @@ ok(/t\('workflow\.canvas\.currentEffect\.node'\)/.test(src) &&
   zh['workflow.canvas.currentEffect.role'].startsWith('当前生效：角色默认') &&
   zh['workflow.canvas.currentEffect.global'].startsWith('当前生效：全局默认'), 'A1 有效继承链 hint 三态（节点/角色/全局）');
 ok(/function roleModelFor\(roleId,eng\)/.test(src) && /function globalModelFor\(eng\)/.test(src), 'A1 继承链解析：角色默认 / 全局默认 各有解析器');
-ok(/node\.model\s*=\s*engine\.value\s*\?\s*modelVal\s*:\s*''/.test(src), 'A1 保存回写 node.model（引擎为自动时清空）');
+ok(/node\.model\s*=\s*engine\.value\s*\?\s*modelVal\s*:\s*inheritedModel/.test(src) && src.includes("!node.engine && !node.providerId ? node.model || '' : ''"), 'A1 保存回写 node.model（切到自动时清空，旧模板原有的自动模型保留）');
 
 // ───────────── A2 补三字段：质量门 / 迭代预算 / 工具权限 ─────────────
 ok(/\['cross_review',t\('workflow\.gate\.crossReview'\)\]/.test(src) &&
@@ -79,7 +79,7 @@ ok(/\.wf-insp-group\s*\{[^}]*margin-bottom:\s*var\(--sp-4\)/.test(css), 'A4 组�
 // ───────────── B1 节点卡 v2：引擎徽标 + 模型名 + 质量门标 ─────────────
 ok(/const badge=agentEngineBadge\(node\.engine\)/.test(src), 'B1 节点卡复用 agentEngineBadge（替代 engineTag 文本拼接）');
 ok(!/const engineTag=node\.engine==='claude'\?' · Claude CLI'/.test(src), 'B1 旧 engineTag 文本拼接已移除');
-ok(/wf-node-model'[\s\S]{0,80}stewardShortTitle\(node\.model, 18\)/.test(src), 'B1 有 node.model 时第二行 mono 显示模型名（截 18 字；33 号文 §4 改走 util.js 的唯一截短口径，按码点数不再切半代理对）');
+ok(/wf-node-model'[\s\S]{0,80}stewardShortTitle\(name\.text, 18\)/.test(src), 'B1 有 node.model 时第二行 mono 显示模型名（截 18 字；33 号文 §4 改走 util.js 的唯一截短口径，按码点数不再切半代理对）');
 ok(/el\('span','wf-node-gate','⚖'\)/.test(src), 'B1 有 gate 时显示 ⚖ 小标');
 ok(/\.workflow-node-card\.selected\s*\{[^}]*var\(--elev-2\)/.test(css), 'B1 选中态 box-shadow 升 var(--elev-2)');
 

@@ -76,6 +76,24 @@ test('[C] 读卡把颜色原样带回', async () => {
   assert.equal(srv.normalizeAgentRole(row, { source: 'global' }).color, 'green');
 });
 
+test('a role keeps its model and service across editing and normalization', async () => {
+  const { readRoleCard, roleEqualsBuiltin } = await loadRoles();
+  const { openPage } = require('../lib/page-dom');
+  const page = openPage(), field = page.add('select', 'model');
+  const { fillServiceModels } = await page.load('model-catalog.js');
+  const providers = ['A', 'B'].map(id => ({ id, label: 'Gateway', models: [{ id: 'same', label: 'Qwen' }] }));
+  const words = (_, params) => params.model + ' · follows the service in use';
+  fillServiceModels(field, providers, { model: 'same' }, 'Default', words);
+  assert.equal(field.options.find(o => o.value === field.value).textContent, 'same · follows the service in use');
+  field.value = field.options.find(o => o.textContent === 'Qwen · Gateway (B)').value;
+  const card = { dataset: {}, querySelector: sel => sel.includes('openaiModel') ? field : { value: sel.includes('"id"') ? 'test' : '' } };
+  const draft = readRoleCard(card), saved = srv.normalizeAgentRole(draft);
+  assert.deepEqual([saved.providerId, saved.models.openai], ['B', 'same']);
+  assert.equal(roleEqualsBuiltin(draft, [{ ...draft, providerId: 'A' }]), false);
+  fillServiceModels(field, providers.slice(0, 1), { providerId: 'B', model: 'same' }, 'Default', words);
+  assert.equal(readRoleCard(card).providerId, 'B', 'a missing service survives an unrelated edit');
+});
+
 test('[M] 前端草稿合并:空颜色让位给内置色,非空覆盖照常生效', async () => {
   const { mergeRoleDraft } = await loadRoles();
   const base = { id: 'worker', color: 'green', models: { openai: '', claude: 'inherit' }, budgets: { openai: 100, claude: 100 } };
