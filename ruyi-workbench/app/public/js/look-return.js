@@ -2,6 +2,7 @@
 
 import { inPictures, isPlain, modeOfQuestion, optionsOf, questionsOf } from './ask-words.js';
 import { getLocale, t } from './i18n.js';
+import { clockOf, spanOf } from './look-time.js';
 import { orderQueue, promptDeadline } from './prompt-queue.js';
 import { ROW_WORDS } from './rail-rows.js';
 import { settleAwayRequest } from './steward-away.js';
@@ -57,11 +58,11 @@ export function returnGroups(visit, list, rows, now = Date.now(), receipts = [])
     }
     const result = { ...row, mark, word: row.state === 'review' ? ROW_WORDS.review : ROW_WORDS[mark || 'stopped'], said: row.said || one?.says };
     if (answered.has(row.sessionId)) answered.set(row.sessionId, result);
-    else (mark === 'fail' ? failed : mark === 'run' || mark === 'queue' ? running : done).push(result);
+    else (mark === 'fail' || row.state === 'stopped' ? failed : mark === 'run' || mark === 'queue' ? running : done).push(result);
   }
   // A receipt keeps its place and carries the result instead of adding a second row for the thread.
   const kept = receipts.map(row => ({ ...row, outcome: answered.get(row.sessionId) }));
-  return [orderQueue(pending, now).concat(kept), [...failed, ...done], running];
+  return [orderQueue(pending, now).concat(kept), failed, running, done];   // what needs a hand first, what is over last
 }
 
 const say = (key, params) => t('look.return.' + key, params);
@@ -234,7 +235,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
       if (!group.length) { piles[index]?.node.remove(); piles[index] = null; continue; }
       if (!piles[index]) {
         const node = el('div', 'look-return-group');
-        node.setAttribute('role', 'group'); node.setAttribute('aria-label', t(['stewardShell.away.waiting', 'stewardShell.away.threads', 'mission.state.running'][index]));
+        node.setAttribute('role', 'group'); node.setAttribute('aria-label', t(['stewardShell.away.waiting', 'rail.word.stopped', 'mission.state.running', 'stewardShell.away.threads'][index]));
         box.insertBefore(node, piles.slice(index + 1).find(Boolean)?.node || null);
         piles[index] = { node, entries: [] };
       }
@@ -258,7 +259,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
       set(title, name); title.title = name; title.setAttribute('aria-label', label(name, t('rail.word.wait')));
       node.setAttribute('aria-label', name);
     }
-    outcomes = [...(piles[1]?.entries || []), ...(piles[2]?.entries || [])];
+    outcomes = piles.slice(1).flatMap(pile => pile?.entries || []);
     title.setAttribute('role', 'heading'); title.setAttribute('aria-level', '2');
   }
 
@@ -274,12 +275,14 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
       const words = mark === 'done' && key !== ROW_WORDS.review && stewardReadableContent(said || '') ||
         (mark === 'wait' && said) || (current && ['run', 'queue'].includes(mark) && live.says) || word;
       const description = label(name, word) + (words === word ? '' : ' ' + words);
-      outcome.mark = mark; outcome.review = key === ROW_WORDS.review;
+      outcome.mark = mark; outcome.review = key === ROW_WORDS.review; outcome.since = ['run', 'queue'].includes(mark) ? live?.began || 0 : current && live.since || Date.parse(row.updatedAt) || 0;
       if (one.getAttribute('aria-label') === description && one.dataset.mark === mark) continue;
       one.dataset.mark = mark; one.setAttribute('aria-label', description);
-      one.replaceChildren(sign(mark), textOf('look-return-name', name), textOf('look-return-line', words));
+      one.replaceChildren(sign(mark), textOf('look-return-name', name), textOf('look-return-line', words), outcome.at = el('span', 'look-return-at'));
       if (mark !== 'run' && mark !== 'queue') one.append(el('span', 'look-return-go', t('look.knock.go')));
     }
+    const going = page?.piles[2];   // a line keeps its place when it is over: from then on the group is no longer the one of what runs
+    if (going) going.node.setAttribute('aria-label', t(going.entries.every(one => ['run', 'queue'].includes(one.mark)) ? 'mission.state.running' : 'stewardShell.away.threads'));
     for (const slot of slots) {
       const { outcome, sessionId, requestedAt } = slot.row;
       let live = rail.get(sessionId);
@@ -289,6 +292,15 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
       if (!slot.row.id && !slot.past && live.state !== 'wait') settle(slot);
       slot.live = live;
       if (slot.past) slot.dot.dataset.mark = live.state === 'wait' ? '' : live.state;
+    }
+  }
+
+  // At the end of each line: how long it has been going on, or when it was over.
+  function updateTimes(now) {
+    for (const { at, mark, since, node } of outcomes) {
+      if (!at) continue;
+      set(at, !since ? '' : !['run', 'queue'].includes(mark) ? clockOf(since, now) : now - since < 60000 ? '' : spanOf(now - since, t));
+      if (node.getAttribute('aria-description') !== at.textContent) node.setAttribute('aria-description', at.textContent);
     }
   }
 
@@ -333,6 +345,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
     if (!mounted) mount(list);
     const all = rows();
     if (lastRows !== all) { lastRows = all; updateThreads(all); }
+    updateTimes(Date.now());
     const live = new Map(list.map(item => [item.id, item])), deadlines = new Map();
     for (const slot of slots) {
       const { node, row, line, time, fold } = slot;
