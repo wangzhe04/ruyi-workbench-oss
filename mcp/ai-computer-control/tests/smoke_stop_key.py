@@ -583,7 +583,7 @@ def test_takeover():
     head = lambda kind: hands_win.struct.pack("<II", kind, 0) + bytes(hands_win._RAW_HEAD - 8)
     moved = lambda dx, dy, extra=0, buttons=0, flags=0: head(0) + hands_win.struct.pack("<HHHHIiiI", flags, 0, buttons, 0, 0, dx, dy, extra)
     pressed = lambda up, extra=0: head(1) + hands_win.struct.pack("<HHHHII", 30, up, 0, 0x41, 0x100, extra)
-    check(heard(moved(3, -4)) == [7] and heard(moved(0, 0, buttons=1)) == [1000] and heard(pressed(0)) == [1000], "an event without the signature is the person's")
+    check(heard(moved(3, -4)) == [7] and heard(moved(0, 0, buttons=1)) == [hands.BUTTON] and heard(pressed(0)) == [hands.KEY], "an event without the signature is the person's")
     check(heard(moved(300, 4, hands.SIGNATURE)) == heard(pressed(0, hands.SIGNATURE)) == [], "an event with the signature is Ruyi's")
     check(heard(moved(0, 0)) == heard(pressed(1)) == [], "a key that goes up, and a movement by nothing, say nothing")
 

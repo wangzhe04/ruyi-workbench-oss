@@ -14,6 +14,7 @@ from functools import partial
 from ai_computer_control.server import mcp
 from ai_computer_control.utils import changes, front, screens, uia_rows
 from ai_computer_control.utils.hands import HANDS, Late, Term, adopt
+from ai_computer_control.utils.sharing import SHARE
 
 try:
     import uiautomation as auto  # type: ignore
@@ -558,6 +559,7 @@ def _write_value(ctrl, text: str, sure=lambda *_: None, real=True) -> str:
                       + "; nothing was written", hint=_CLICK_AND_TYPE)
     if not real:
         raise Refused("this field takes text only from the real keyboard; nothing was written", needs="the real keyboard")
+    SHARE.bringing(window)
     _do(ctrl.SetFocus, sure)
     end = time.monotonic() + _FOCUS_S
     while not (there := has_keyboard(ctrl, kind)) and time.monotonic() < end:
@@ -663,6 +665,7 @@ class Look:
         self.pid = self.target = 0
         self.line = None
 
+    brings = False      # the act gives the control the keyboard, and with it brings its window to the front
     real = True         # the real mouse and keyboard may be used when the control has no other way
     done = None         # what should become true; None: any change
     limit = changes.LIMIT_S
@@ -691,6 +694,7 @@ class Look:
                 raise Refused(f"the control is no longer in the chosen window; {so}")
             if not front.WINDOWS.enabled(self.window):
                 raise Refused(f"a dialog holds this window now; {so}")
+        (SHARE.bringing if self.brings else SHARE.controls)(self.target or self.window)
 
     def eyes(self):
         def reader(control, before=None):
@@ -774,6 +778,9 @@ def _click_center(ctrl, rect, arrangement, look):
     before the button goes down, because a menu may have opened under the pointer or the list have moved on."""
     from ai_computer_control.utils import pointer
     x, y, window = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2, _read(lambda: _window_of(ctrl)) or 0
+
+    if window:
+        SHARE.real(window)
 
     def free():
         if not window:
@@ -940,7 +947,7 @@ def _carry_out(act: str, ctrl, text: str, info: dict, look) -> dict:
     if act == "set_value":
         return _fill(ctrl, text, info, look)
     if act == "focus":
-        term = Term()
+        term, look.brings = Term(), True
         took = _run_bounded(lambda: _do(ctrl.SetFocus, look.sure), _ACTION_TIMEOUT_S, term=term)
         if took is _TIMEOUT_SENTINEL:
             return {"error": _timeout_note("SetFocus()") if term.begun else _SILENT, "control": info}

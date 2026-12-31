@@ -9,6 +9,7 @@ import pyautogui
 
 from ai_computer_control.utils import front, screens
 from ai_computer_control.utils.hands import HANDS, adopt_pyautogui
+from ai_computer_control.utils.sharing import SHARE
 
 adopt_pyautogui(pyautogui)      # every event gets Ruyi's signature and obeys the stop key
 
@@ -16,12 +17,16 @@ NEAR = 2        # so many pixels beside the place still count as there
 
 
 def refusal(what, *points, arrangement=None):
-    """Why nothing may be sent to these points, or None. `arrangement` is the number that came with them."""
+    """Why nothing may be sent to these points, or None. `arrangement` is the number that came with them. Raises NotYours when the window there
+    was not handed over (sharing.py)."""
     here = screens.now()
     no = screens.outdated(arrangement, here)
-    if no or not here.screens:
+    no = no or here.screens and next((screens.nowhere(what, x, y, here) for x, y in points if not here.at(x, y)), None)
+    if no:
         return no
-    return next((screens.nowhere(what, x, y, here) for x, y in points if not here.at(x, y)), None)
+    for point in points:
+        SHARE.real(under(*point))
+    return None
 
 
 def where():

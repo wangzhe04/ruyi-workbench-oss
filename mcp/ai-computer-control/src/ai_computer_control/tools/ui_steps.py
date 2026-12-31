@@ -20,7 +20,7 @@ from ai_computer_control.tools import ui_step as single
 from ai_computer_control.tools import uia
 from ai_computer_control.utils import front, uia_rows
 from ai_computer_control.utils.errors import exc_text
-from ai_computer_control.utils.hands import HANDS, Stopped
+from ai_computer_control.utils.hands import HANDS, NotYours, Stopped
 
 MOST = 10                   # steps of one call; then somebody looks before the next ones
 _KEYS = {"name", "control_type", "automation_id", "window", "action", "text", "expect", "nth"}
@@ -142,7 +142,7 @@ class _Row:
                         elif undone:
                             short = "undone", f"step {undone[0]} does not hold any more: {undone[1]}"
                 except Stopped as e:
-                    stopped, short = e, ("stopped", "")
+                    stopped, short = e, ("not_yours" if isinstance(e, NotYours) else "stopped", "")
                 except Exception as e:  # noqa: BLE001 — the row says how far it came
                     out, short = {"error": exc_text(e)}, ("failed", exc_text(e))
                 begun = term.begun

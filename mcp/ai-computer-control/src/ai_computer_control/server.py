@@ -54,6 +54,7 @@ from mcp.server.fastmcp import FastMCP
 
 from ai_computer_control.utils.errors import exc_text, hint_for
 from ai_computer_control.utils.hands import HANDS, Stopped
+from ai_computer_control.utils.sharing import SHARE
 
 VERSION = "1.10.0"
 
@@ -226,9 +227,9 @@ def tool(*d_args, audit: bool = False, **d_kwargs):
                 t0 = time.monotonic()
                 try:
                     seen = screens.before(tool_name)
-                    with HANDS.call(tool_name) as call:
-                        out = HANDS.tell(screens.stamp(_normalize(await fn(*args, **kwargs), tool_name), seen), call)
-                except Stopped as e:   # the person pressed the stop key
+                    with HANDS.call(tool_name) as call, SHARE.step(tool_name) as done:
+                        out = HANDS.tell(done(screens.stamp(_normalize(await fn(*args, **kwargs), tool_name), seen)), call)
+                except Stopped as e:   # the person pressed the stop key, or what it needs belongs to them
                     out = HANDS.answer(e)
                 except Exception as e:  # noqa: BLE001 — clean envelope, never a protocol error
                     out = _fail_envelope(e, tool_name)
@@ -240,9 +241,9 @@ def tool(*d_args, audit: bool = False, **d_kwargs):
                 t0 = time.monotonic()
                 try:
                     seen = screens.before(tool_name)
-                    with HANDS.call(tool_name) as call:
-                        out = HANDS.tell(screens.stamp(_normalize(fn(*args, **kwargs), tool_name), seen), call)
-                except Stopped as e:   # the person pressed the stop key
+                    with HANDS.call(tool_name) as call, SHARE.step(tool_name) as done:
+                        out = HANDS.tell(done(screens.stamp(_normalize(fn(*args, **kwargs), tool_name), seen)), call)
+                except Stopped as e:   # the person pressed the stop key, or what it needs belongs to them
                     out = HANDS.answer(e)
                 except Exception as e:  # noqa: BLE001 — clean envelope, never a protocol error
                     out = _fail_envelope(e, tool_name)
@@ -384,9 +385,11 @@ HIDDEN_TOOLS: list[str] = _apply_hidden_tools()
 def main():
     """Run the MCP server."""
     try:
+        SHARE.refresh()   # from now on it is known which windows the person uses
         mcp.run(transport="stdio")
     finally:
         HANDS.close()   # nothing stays held down
+        SHARE.close()
 
 
 if __name__ == "__main__":
