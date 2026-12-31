@@ -49,14 +49,17 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
   // a clause can still turn it round (做完了吗, 改完了会告诉你). Rather one honest clause cut off than one wrong "done" left standing: what was said then goes the usual way.
   const VERBS = '做|弄|搞|办|干|改|写|加|减|删|移|挪|发(?!现|生|烧|愁)|寄|存|处理|整理|合并|翻译|译|提交|完成|修|填|建|画|剪|换|转|生成|更新|复制|拷|下载|上传|安装|装|卸|清|排|订|买|付|退|取消|缩|调|配|查|核对|打印|导|归档|保存|通知|告诉|回复|约|设|打开|关|关闭|停用|启用|拆|跑完|测完|找|选|贴|插|录|替|标|移除|撤';
   const DONE = new RegExp(`(?:${VERBS})[^了啦]{0,8}[了啦]|已经?(?:[^，。]{0,8}?)(?:${VERBS})|(?:完毕|完成|搞定|办妥|大功告成)|^(?:都|全部|全都)?好[了啦]$`);
-  // English: what somebody did, by the verbs of such work. "Bell invented it", "two hundred words" say nothing of work.
-  const WORK_EN = 'sent|made|cut|set up|built|wrote|written|rewrote|rewritten|paid|bought|put|did|reset|(?:updat|chang|fix|creat|delet|remov|add|sav|merg|translat|renam|replac|install|uninstall|cancell?|book|order|submitt|upload|download|publish|deploy|archiv|clean|clear|edit|correct|adjust|shorten|lengthen|convert|export|import|formatt|sort|fill|insert|copi|print|schedul|e-?mail|post|repli|forward|notifi|shar|sign|clos|open|switch|enabl|disabl|restor|review|check|test|summari[sz]|draft|prepar|generat|organi[sz]|mov|past|attach|appli|push|committ|resolv|handl|process|solv|trimm|cropp|resiz|compress|splitt|join|combin|collect|record|repair|refund|transferr|wip|eras|mark|label|tagg|highlight|bold|underlin|align|group|filter|calculat|comput|count|complet|finish|turn|shut|roll)ed', SO = '(?: (?:just|already|now|been|all|also|both))*';
-  const DONE_EN = new RegExp(`\\b(?:done|finished|completed?|all set|taken care of|sorted out|(?:(?:i|we|it|they|everything)(?:'ve| have| has)?|(?:\\w+)(?:'ve|'s|'re| have| has| was| were| is| are|(?: has| have)? been))${SO} (?:${WORK_EN})|(?<!\\bi am )(?<!\\bi'm )(?:(?<=\\w)'s|(?<=\\w)'re|is|are)${SO} ready|(?:went|gone) (?:out|through|live))\\b`, 'i');
+  // English: what I, we or nobody named did, and what others did by the verbs of such work. "Bell invented it", "two hundred words" say nothing of work.
+  const WORK_EN = 'sent|made|cut|set up|built|wrote|written|rewrote|rewritten|paid|bought|put|did|reset|(?:updat|chang|fix|creat|delet|remov|add|sav|merg|translat|renam|replac|install|uninstall|cancell?|book|order|submitt|upload|download|publish|deploy|archiv|clean|clear|edit|correct|adjust|shorten|lengthen|convert|export|import|formatt|sort|fill|insert|copi|print|schedul|e-?mail|post|repli|forward|notifi|shar|sign|clos|open|switch|enabl|disabl|restor|review|check|test|summari[sz]|draft|prepar|generat|organi[sz]|mov|past|attach|appli|push|committ|resolv|handl|process|solv|trimm|cropp|resiz|compress|splitt|join|combin|collect|record|repair|refund|transferr|wip|eras|mark|label|tagg|highlight|bold|underlin|align|group|filter|calculat|comput|count|complet|finish|turn|shut|roll|plac|dropp|empti|swapp|launch|arrang|recover|extract|reduc|rotat|increas|decreas|polish|tidi|migrat|activat|paus|block|pinn)ed';
+  const ANY_EN = `(?:${WORK_EN}|(?!ask|pass|hand|start|notic|need|want|interest|worri|pleas|suppos|tir|excit|confus|call|nam|bas|relat|mention|hear|happen|seem|hundr|lik|lov|enjoy|look|talk|listen|learn|believ|liv|us|found|marri|design|inspir|influenc|elect|rais|locat|surpris|reliev|scar|bored|involv|allow|requir|releas|invent)[a-z]{2,}ed)`;
+  const SO = "(?: (?:just|now|already|been|all|also|both|(?:gone|went) ahead and|[a-z]+ly))*", GONE = '(?: has| have)?(?: just| already)? (?:went|gone) (?:out|through)';
+  const DONE_EN = new RegExp(`\\b(?:done|finished|completed?|all set|taken care of|sorted out|(?:i|we)(?:'ve| have)?${SO} ${ANY_EN}|(?:it|they|everything|he|she)(?:'ve|'s| have| has)?${SO} (?:${WORK_EN})|\\w+(?:'s been| has been| have been| was| were)${SO} ${ANY_EN}|\\w+(?:'ve|'s|'re| have| has| is| are)${SO} (?:${WORK_EN})|\\w+ (?:${WORK_EN}) (?:it|them|that)|(?<!\\bi am )(?<!\\bi'm )(?:(?<=\\w)'s|(?<=\\w)'re|is|are)${SO} ready|(?:it|they|(?:e-?mail|message|mail|order|letter|invoice|invitation|payment|post|repl(?:y|ie))s?)${GONE}|(?:went|gone) live)\\b|^(?:[a-z]+ ){1,3}(?:${WORK_EN})$`, 'i');
   const NOT = new RegExp(`还没|没有?(?!问题)|(?<!除)未(?!来)|不(?!动产|锈钢|干胶)|吗|么$|[?？]|是否|如果|要是|一旦|直到|等(?!级|于)|(?<![议开机社])会(?!议|场|员|计|话)|就(?!绪|业|职|诊)|(?<![纪摘概重主提紧])要(?!点|求|素|闻)|(?<![功性智技可])能|(?<![刚人天])才(?!艺|能|华)|预计|马上|开始(?!菜单|页|时间|日期)|可以|希望|打算|准备(?!材料|工作)|算了|(?:正?在)(?=${VERBS})|收到|听到|知道|明白|(?:告诉|通知|提醒|叫)你|交过去|交给|转给`);
   const NOT_EN = /\b(?:not|never|no|will|would|can|could|should|may|might|if|when|once|until|till|before|after|as soon as|want|going to|to be|let me|begun|started|starting|do you|did you|have you|is it|are you)\b|n't|'ll|\?/i;
   const NEXT = /^\s*(?:我|它|他|你|再)?(?:会|就|再|告诉|通知|提醒|叫|(?:i|it|you)(?:'ll| will)\b)/i;       // 改完了，我会告诉你
   const OVER = /(?:交|转|传|递|转告)[^，。,.!！?？]{0,14}?[了啦]|马上|这就|我来(?!说|想)|我让|我叫|我去|我帮你|安排|稍等|\b(?:passed|handed|sent|given|told)\b[^.!?]{0,24}\b(?:on|over|along|them|it)\b|\b(?:i'll|i will|on it|right away|let me|get(?:ting)? (?:it|that|right) )/i;
-  // -> '' | 'wait' | { clause, sentence }: who says so. en or zh, whichever it speaks: both are looked at.
+  const ENDS = /[。！？!?.\n]\s*$/u;
+  // -> '' | 'wait' | { clause, sentence, after }: who says so. en or zh, whichever it speaks: both are looked at.
   // proven(claim): the record says it. Every claim is looked at, not only the first one.
   function claims(text, ended, proven = () => false) {
     const parts = String(text).split(/(?<=[，。！？；：!?;\n]|[,.:](?=\s|$))/u);
@@ -67,10 +70,13 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
       const says = clause && (DONE.test(clause) && !NOT.test(clause) || DONE_EN.test(clause) && !NOT_EN.test(part));
       if (says) {
         if (!ended && (!closed && last || /[，,：:]\s*$/u.test(part) && next.trim().length < 4)) return 'wait';
-        const claim = { clause, sentence: sentence.trim() };
+        // A number of things (一件做完了，是…): which ones, the rest of the sentence may still say.
+        let after = ''; for (let i = at + 1; i < parts.length && !ENDS.test(sentence + after); i += 1) after += parts[i];
+        if (!ended && countOf(clause) && !ENDS.test(sentence + after)) return 'wait';
+        const claim = { clause, sentence: sentence.trim(), after };
         if ((!/[，,]\s*$/u.test(part) || !NEXT.test(next)) && !proven(claim)) return claim;
       }
-      if (/[。！？!?.\n]\s*$/u.test(part)) sentence = '';
+      if (ENDS.test(part)) sentence = '';
     }
     return '';
   }
@@ -78,16 +84,20 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
   // or it is only "done" (都做完了), and then so is the one its sentence names, or every one of them.
   const pairs = text => { const plain = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), all = new Set(); for (let at = 0; at < plain.length - 1; at += 1) all.add(plain.slice(at, at + 2)); return all; };
   const share = (part, whole) => { let hits = 0; for (const pair of part) if (whole.has(pair)) hits += 1; return part.size ? hits / part.size : 0; };
-  const BARE_DONE = /^(?:都|全部|全都|已经?|刚刚?|现在|它们?|这|那|几|两|件|个|所有的?|活|事情?|也|是)*(?:做|弄|搞|办|处理|完成|干)?(?:完|好|定|成|完毕|妥)?[了啦]?$|^(?:it|that|this|they|everything|all|both|all of (?:it|them))?(?:'s|'re| is| are| has| have)?(?: (?:all|been|now|already))* ?(?:done|finished|completed?)$/i;
+  const BARE_DONE = /^(?:都|全部|全都|已经|已|刚|现在|它们?|这|那|几|两|件|个|所有的?|活|事情?|也|是)*(?:做|弄|搞|办|处理|完成|干)?(?:完|好|定|成|完毕|妥)?[了啦]?$|^(?:it|that|this|they|everything|all|both|all of (?:it|them))?(?:'s|'re| is| are| has| have)?(?: (?:all|been|now|already))* ?(?:done|finished|completed?)$/i;
   // How many are done (两件做完了, two are done): so many at least.
-  const MANY = { 一: 1, 两: 2, 俩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
-  const COUNTED = [/^(?:已经?|现在|目前|到现在|今天|刚刚?|其中|里面|一?共|有|是)*([一两俩二三四五六七八]|\d+)(?:件|个|项|样)?(?:事情?|活|线程|对话|任务)?(?:都|也|已经?|刚刚?)*(?:做|弄|搞|办|干|处理)?(?:完成|完毕|完|好|妥)[了啦]?$/, /^(?:已经?|现在|目前|到现在|今天|刚刚?|一?共)*(?:做|弄|搞|办|干|处理)?(?:完成|完|好)[了啦]([一两俩二三四五六七八]|\d+)(?:件|个|项|样)(?:事情?|活|线程|对话|任务)?$/,
-    /^(?:now |so far |already )?(one|two|three|four|five|six|seven|eight|\d+)(?: of (?:them|these|those))?(?: (?:things?|threads?|tasks?|jobs?))?(?: is| are| has| have)?(?: (?:been|now|already))* (?:done|finished|completed?)$/i];
+  const MANY = { 一: 1, 两: 2, 俩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, one: 1, both: 2, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+  const COUNTED = [/^(?:已经|已|现在|目前|到现在|今天|刚|其中|里面|一?共|有|是|这|那|前)*([一两俩二三四五六七八]|\d+)(?:件|个|项|样)?(?:事情?|活|线程|对话|任务)?(?:都|也|已经|已|刚)*(?:做|弄|搞|办|干|处理|改|写|发|合并|翻译|整理|更新)?(?:完成|完毕|完|好|妥)[了啦]?$/, /^(?:已经|已|现在|目前|到现在|今天|刚|一?共)*(?:做|弄|搞|办|干|处理)?(?:完成|完|好)[了啦]([一两俩二三四五六七八]|\d+)(?:件|个|项|样)(?:事情?|活|线程|对话|任务)?$/,
+    /^(?:now |so far |already )?(both|one|two|three|four|five|six|seven|eight|\d+)(?: of (?:them|these|those))?(?: (?:things?|threads?|tasks?|jobs?))?(?: is| are| has| have)?(?: (?:been|now|already))* (?:done|finished|completed?)$/i];
   const countOf = clause => { const found = COUNTED.map(re => re.exec(clause)?.[1]).find(Boolean); return found ? MANY[found.toLowerCase()] || Number(found) || 0 : 0; };
-  function founded({ clause, sentence }, record) {
+  function founded({ clause, sentence, after = '' }, record) {
     if (!record?.length) return false;
     const most = (done, of) => Math.max(0, ...record.filter(row => row.done === done).map(of)), named = text => { const said = pairs(text), of = row => share(pairs(row.name), said); return most(true, of) >= 0.3 && most(true, of) > most(false, of); };
-    if (countOf(clause)) return record.filter(row => row.done).length >= countOf(clause);
+    // So many are done, and what the sentence goes on to name is not one that is still being done.
+    if (countOf(clause)) {
+      const wrong = part => { if (NOT.test(part) || NOT_EN.test(part) || /剩|另|其余|其他|还|\b(?:still|remain\w*|left|other|rest)\b/i.test(part)) return false; const said = pairs(part), of = row => share(pairs(row.name), said); return most(false, of) >= 0.3 && most(false, of) > most(true, of); };
+      return record.filter(row => row.done).length >= countOf(clause) && !after.split(/[，,：:；;。.]/u).some(wrong);
+    }
     if (BARE_DONE.test(clause)) return record.every(row => row.done) || named(sentence);
     const said = pairs(clause), of = row => share(said, pairs(row.name + ' ' + (row.said || '')));
     return named(clause) || most(true, of) >= 0.5 && most(true, of) > most(false, of);
@@ -147,11 +157,14 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
     }
     // All the results go back together, once the answer that asked for them has ended.
     function settle() {
-      const all = [...mine.calls.entries()];
-      if (!all.length || mine.speaking || all.some(([, call]) => call.output === undefined)) return;
-      mine.calls.clear(); const now = all.every(([, call]) => call.turn === mine.turn);       // what an older sentence asked for is told, and not spoken about
-      if (now) mine.due.push(0); else if (row.speaksOn) unwanted();
-      put(row.results(all.map(([callId, call]) => ({ id: callId, output: call.output })), now));
+      if (mine.speaking) return;
+      for (const now of [false, true]) {                        // what an older sentence asked for is told, and not spoken about; this one does not wait for it
+        const all = [...mine.calls.entries()].filter(([, call]) => (call.turn === mine.turn) === now);
+        if (!all.length || all.some(([, call]) => call.output === undefined)) continue;
+        for (const [callId] of all) mine.calls.delete(callId);
+        if (now) mine.due.push(0); else if (row.speaksOn) unwanted();
+        put(row.results(all.map(([callId, call]) => ({ id: callId, output: call.output })), now));
+      }
     }
     function called({ id: callId, name, args }) {
       if (!callId || mine.calls.has(callId)) return;
@@ -170,8 +183,9 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
     // read: it has looked at the record for this sentence, so the thread need not be asked.
     function cut(why) { mine.muzzled = true; mine.held = []; if (mine.speaking) put(row.cancel()); tell({ type: 'unfounded', why, ...(mine.record ? { read: true } : {}) }); }
     // May it say what it has said so far? → false: it was cut off.
+    const claimed = ended => claims(mine.saying, ended, one => founded(one, mine.record));
     function honest(ended) {
-      const claim = claims(mine.saying, ended, one => founded(one, mine.record));
+      const claim = claimed(ended);
       if (claim === 'wait') return true;
       if (claim) { cut('done'); return false; }
       if (ended && !mine.asked && OVER.test(mine.saying) && !/还没|没有|不|[?？吗]/.test(mine.saying)) { cut('handed'); return false; }
@@ -186,7 +200,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
         if (mine.muzzled) put(row.cancel()); else tell({ type: 'answer', turn: mine.turn });
         return;
       }
-      if (event.type === 'sound') { if (mine.muzzled || !event.audio) return; if (claims(mine.saying, false) === 'wait') mine.held.push(event.audio); else tell({ type: 'sound', audio: event.audio }); return; }
+      if (event.type === 'sound') { if (mine.muzzled || !event.audio) return; if (claimed(false) === 'wait') mine.held.push(event.audio); else tell({ type: 'sound', audio: event.audio }); return; }
       if (event.type === 'words') { if (mine.muzzled) return; mine.saying = (mine.saying + event.text).slice(-WORDS_MAX); if (honest(false)) tell({ type: 'words', text: event.text }); return; }
       if (event.type === 'call') { called(event); return; }
       if (event.type === 'over') {
@@ -196,7 +210,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
         settle(); return;
       }
       if (event.type === 'heard') { tell({ type: 'heard', text: event.text.slice(0, WORDS_MAX) }); return; }
-      if (event.type === 'wrong') { if (!mine.ready) shut('failed', event.code, event.message); else { if (!mine.speaking) mine.due.shift(); logEvent({ kind: 'talk_line_error', code: event.code.slice(0, 80) }); tell({ type: 'wrong', code: event.code.slice(0, 80), message: secret(event.message) }); } }
+      if (event.type === 'wrong') { if (!mine.ready) shut('failed', event.code, event.message); else { if (!/cancel|no active/i.test(event.code + ' ' + event.message)) mine.due.shift(); logEvent({ kind: 'talk_line_error', code: event.code.slice(0, 80) }); tell({ type: 'wrong', code: event.code.slice(0, 80), message: secret(event.message) }); } }
     }
 
     const before = history.length ? (language === 'en' ? '\nWhat was said a moment ago:\n' : '\n刚才说过的:\n') + history.map(one => (one.who === 'you' ? (language === 'en' ? 'User: ' : '用户:') : (language === 'en' ? 'You: ' : '你:')) + one.text).join('\n') : '';

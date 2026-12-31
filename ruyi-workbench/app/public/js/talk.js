@@ -15,7 +15,7 @@ import { afterStop, bare, calledBy, firstSentences, isEcho, isHard, saysNo, says
 
 export const TALK_TIMES = Object.freeze({ used: 120000, talk: 60000, called: 15000, hand: 3000, pale: 8000, note: 6000, answer: 6000, strangers: 3 });
 const QUIETLY = ['idle', 'long', 'left', 'replaced', 'changed'];   // the line was shut because nobody needed it: no trouble
-const ONE_SECOND = 16000, MM = /^(?:好的?|行|收到|嗯+|没问题|明白|知道|ok|okay|sure|gotit|right|alright|yes)?(?:呀|啊|的|了|呢|吧|我)*$/iu;   // so far it has only said yes to it
+const ONE_SECOND = 16000, MM = /^(?:好|行|收到|嗯|没问题|明白|知道|的|了|呀|啊|呢|吧|嘞|ok(?:ay)?|sure|gotit|right|alright|yes)*(?:我|我(?:来|去|让|叫|帮|给|安排|马上|这就).*|(?:马上|这就|立刻|安排).*|i|let|(?:ill|iwill|letme).*)?$/iu;   // so far it has only said yes to it, or that it will
 
 // ears(local, on) → talk-ear.js. ear() → { local, name, sounds } | null: what can hear on this computer. cloud(): another service was chosen for speech.
 // place() → { kind: thread|steward|new, id, title, turn, runs }: turn and runs of the thread in view. rows() → [{ sessionId, name, mark, says, turn }]. waits(id) → what stands open there: 'permission', 'hard' (a question
@@ -402,10 +402,10 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     // What comes back over the line, of the sentence that is asked about now (js/talk-line.js drops the rest).
     called(call) { const one = asking || before; if (!one) return; answered(one); one.called = true; if (one.words === undefined) one.calls.push(call); else void carryOut(one, call); },
     said(words, over) {
-      const one = asking, whose = one || before;                                  // before: the next sentence has begun, and it still speaks to the last one
+      const one = asking;
       if (one && over && !words && !one.called) { instead(one); return; }        // it had nothing to say to it
       if (one && words) answered(one);
-      if (whose) { whose.reply = words; whose.over = over; }
+      if (one) one.over = over; if (one || before) (one || before).reply = words;       // before: the next sentence has begun, and it still speaks to the last one
       // It has only talked. Whoever wanted something done hands the words on with one press.
       const acts = over && one && !one.called && !one.handed && one.words !== undefined ? [{ label: t('talk.handOn'), run: () => { instead(one); } }] : [];
       if (words) { clearWords(); note({ text: t('talk.says', { name: config().liveTalkName, words }), news: true, lasts: !over, ms: acts.length ? TALK_TIMES.pale * 2 : undefined, acts }); }
@@ -414,7 +414,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     // It said that something is done, or handed over, and that is not so: it was cut off. What was said to it goes the usual way.
     // After it has read the record for a question, the thread is not asked the same thing: one press does that.
     unfounded(why, read = false) {
-      const one = asking, stays = one && read && !one.called && !one.handed;
+      const one = asking || before, stays = one && read && !one.called && !one.handed;
       if (one) one.cutOff = why !== 'handed';
       if (why !== 'handed') note({ text: t('talk.byRecord'), ...(stays ? { acts: [{ label: t('talk.handOn'), run: () => { instead(one); } }] } : {}) });
       if (stays) { answered(one); one.over = true; clearWords(); later(speak, 0); } else if (one && !one.called) { answered(one); instead(one); }
