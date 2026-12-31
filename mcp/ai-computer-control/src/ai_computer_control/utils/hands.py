@@ -405,6 +405,11 @@ class Hands:
         """The question for sharing.py before an event, or None when it has no say."""
         return question if self.share is not None and (self.share.on or self.share.presenting) else None
 
+    def sent_by_call(self):
+        """How much was sent before the running call of a tool. None: no tool runs here."""
+        call = _CALL.get()
+        return call and call["sent"]
+
     def holds(self):
         """The keys and buttons that Ruyi holds down now."""
         return set(self._held)
@@ -670,7 +675,7 @@ class Hands:
                 self.born  # noqa: B018 — looked up now, so that a press does not wait for it
                 self._show()
                 self._release_stuck()
-                self.windows.watch_input(not self._stopped and (self._acting > 0 and (self._pause or self._together()) or self._together() and self._all_ears()))
+                self.windows.watch_input(not self._stopped and (self._acting > 0 and (self._pause or self._together()) or self._together() and (self._all_ears() or self.share.shares())))
                 if self._key and not self._borrowed:
                     self.board.hold(self._me, self._key)
                 for message in self.windows.messages(TICK_MS):
@@ -751,10 +756,14 @@ class Hands:
         if self._together():
             if weight == TALK:
                 self._half = None
-            if weight < 0 or self._stopped or self.sent == self._period or weight >= BUTTON and self.share.talking(weight):
+            if weight < 0 or self._stopped or weight >= BUTTON and self.share.talking(weight):
                 return
             if idle and (weight < BUTTON or not self._all_ears()):
+                if weight in (BUTTON, KEY):
+                    self.share.felt(weight)
                 self._moves = []
+                return
+            if self.sent == self._period:
                 return
             if weight == MODIFIER:
                 self._half = self._half or now
@@ -795,12 +804,14 @@ class Hands:
         """`whose`: asks sharing.py whether the person has handed over what this event goes to, and raises NotYours."""
         if time.monotonic() - self._looked > 0.1:
             self._look()
+            if self.share is not None:
+                self.share.refresh()      # also in the middle of a long text: the person may have begun to present
         self._follow()      # after the look, which may allow an old stop: what was already waiting at the last press is dropped
         self.wanted()
         if whose:
             try:
                 whose()
-            except NotYours:
+            except (NotYours, Exception):
                 with self._lock:
                     self._release()      # Ctrl does not stay down when the letter after it was not allowed any more
                 raise
@@ -970,7 +981,7 @@ class Hands:
         if name not in ACTS and name not in _LASTING:
             yield None
             return
-        call = _CALL.get() or {"stops": self.stops, "at": ticks()}
+        call = _CALL.get() or {"stops": self.stops, "at": ticks(), "sent": self.sent}
         token, term = _CALL.set(call), Term()
         within = _TERM.set(term)
         lasting = 0 if name == "launch_application" else 1      # it may wait for a console program for minutes

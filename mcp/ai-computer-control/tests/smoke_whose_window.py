@@ -4,6 +4,8 @@ no window of anybody is touched.
 Run: python -X utf8 tests/smoke_whose_window.py [test_…]
 """
 
+import json
+import os
 import time
 import types
 
@@ -13,7 +15,7 @@ from program_fakes import Control
 from smoke_changes import mouse_on
 from ai_computer_control.server import mcp
 from ai_computer_control.tools import application, dialog, keyboard, mouse, ui_step as single, ui_steps, uia, window as windows
-from ai_computer_control.utils import hands
+from ai_computer_control.utils import hands, wincap
 
 
 def tool(which, **args):
@@ -351,7 +353,7 @@ def test_locked():
     application._resolve_executable = lambda path: "C:\\x\\notepad.exe"
     application._find_window_for_pid = lambda pid, t: None
     try:
-        for what, state in (("shut the pointer into its window", {"box": (0, 0, 800, 600)}), ("taken the pointer away on a full screen", {"vanished": True})):
+        for what, state in (("shut the pointer into its window", {"box": (0, 0, 800, 600)}), ("shut it into the lower right corner", {"box": (1500, 700, 99999, 99999)}), ("taken the pointer away on a full screen", {"vanished": True})):
             fake, desk = together()
             give(desktop=True)
             game = desk.add("MyGame", "UnrealEditor.exe", 60, rect=(0, 0, 2560, 1440))
@@ -377,6 +379,188 @@ def test_locked():
         check(keyboard.press_key("a")["ok"], "nor one that was left hidden, in a window that does not fill the screen")
     finally:
         application.subprocess.Popen, application._resolve_executable, application._find_window_for_pid, dialog.ctypes = old
+
+
+def test_hears_the_person():
+    print("the person clicks or types in a window that was given, whatever the pointer did before")
+    for how, moved in (("clicks", (3, 2)), ("clicks", (60, 40)), ("clicks", (400, 300)), ("goes", (400, 300))):
+        fake, desk = together()
+        years(desk)
+        give(windows=[window(desk, desk.sheet)])
+        SHARE.refresh()
+        desk.at = desk.sheet
+        fake.at = 1150 - moved[0], 400 - moved[1]
+        SHARE.glance()
+        time.sleep(0.05)
+        HANDS.at = sharing.ticks() - 0.7      # Ruyi did something shortly before
+        getattr(desk, how)(desk.sheet)
+        SHARE.glance()
+        check(SHARE.whose(desk.sheet) == "person", f"{how}, after a movement of {moved}: theirs")
+        row = json.load(open(os.path.join(HANDS._home, "hands-back.json"), encoding="utf-8"))["windows"]
+        check([(one["handle"], one["pid"]) for one in row] == [(desk.sheet, 40)], "and noted for the others")
+    home = HANDS._home
+    _, desk = together(home=home)
+    give(windows=[window(desk, desk.sheet), window(desk, desk.mail)])
+    SHARE.refresh()
+    check(SHARE.whose(desk.sheet) in ("person", "unknown") and SHARE.whose(desk.mail) == "given", f"another process of this component knows it as well {SHARE.whose(desk.sheet)}")
+    fake, desk = together()
+    give(windows=[window(desk, desk.word)])
+    keyboard.press_key("a")
+    time.sleep(0.06)
+    check(fake.ears, "the ear of the stop key listens between two steps as long as a window is given")
+    fake.person(5, 5, hands.BUTTON)
+    time.sleep(0.06)
+    check(not HANDS.halted and keyboard.press_key("a").get("held_back") == "window", "it hears the click: no stop, but the next key does not go into that window")
+    fake, desk = together()
+    give(windows=[window(desk, desk.sheet)])
+    SHARE.refresh()
+    desk.gone(desk.sheet)
+    SHARE.glance()
+    check(json.load(open(os.path.join(HANDS._home, "hands-back.json"), encoding="utf-8"))["windows"][0]["handle"] == desk.sheet, "a window that is gone is noted, too")
+    fake, desk = together()
+    years(desk)
+    give(windows=[window(desk, desk.sheet)])
+    SHARE.refresh()
+    give()
+    SHARE.refresh()
+    check(SHARE.whose(desk.sheet) == "person", "taken back in Ruyi: the person's, not free")
+
+
+def test_nothing_touched():
+    print("what was refused has changed nothing")
+    fake, desk = together()
+    clip, old = ["a picture of the person"], (keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._InputMethod)
+    asked = []
+    keyboard.pyperclip.copy, keyboard.pyperclip.paste = clip.append, lambda: clip[-1]
+    keyboard._InputMethod = lambda: asked.append(1)
+    try:
+        outs = [tool("type_text", text="你好"), tool("type_text", text="abc")]
+        check(all(out.get("held_back") == "window" for out in outs) and clip == ["a picture of the person"] and not asked, f"neither the clipboard nor the input method {clip}")
+    finally:
+        keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._InputMethod = old
+    ended = []
+
+    class Process:
+        pid = 10
+
+        def __init__(self, pid):
+            pass
+
+        def name(self):
+            return "WINWORD.EXE"
+
+        def kill(self):
+            ended.append(1)
+    old = application.psutil.Process, application._request_close
+    application.psutil.Process, application._request_close = Process, lambda proc: ended.append(2)
+    try:
+        for more in ({}, {"force": True}):
+            check(tool("kill_process", pid=10, **more).get("held_back") == "window" and not ended, f"the person's Word is not ended {more}")
+        SHARE.mine[SHARE._key(desk.word)] = 0
+        SHARE.used.clear()
+        desk.at = desk.mail
+        tool("kill_process", pid=10, force=True)
+        check(ended == [1], "a program of Ruyi's is")
+    finally:
+        application.psutil.Process, application._request_close = old
+    for name in ("hands-given.json", "hands.json", "HANDS-back.json"):
+        path = os.path.join(HANDS._home, name)
+        outs = [tool("write_file", path=path, content="{}", allow_protected=True, append=True), tool("delete_file", path=path, allow_protected=True), tool("copy_file", source=__file__, destination=path, allow_protected=True)]
+        check(all(out["ok"] is False and "only the person" in out["error"] for out in outs), f"{name}: no tool writes what the person allows {[out.get('error') for out in outs]}")
+    check(tool("write_file", path=os.path.join(HANDS._home, "notes.txt"), content="x")["ok"], "other files there it does")
+    out = tool("act_and_verify", action={"type": "key", "key": "a"}, settle_ms=0)
+    check(out.get("held_back") == "window" and out.get("window", {}).get("handle") == desk.at, f"a refusal inside another answer is told at the top {out.get('held_back')}")
+
+
+def test_not_by_itself():
+    print("windows that come up beside Ruyi's work")
+    fake, desk = together()
+    years(desk)
+    desk.at = desk.mail
+    SHARE.mine[SHARE._key(desk.sheet)] = 0
+    with SHARE.step("ui_step") as done:
+        SHARE.controls(desk.sheet)
+        chat, ask = desk.add("Somebody", "chat.exe", 88), desk.add("Save changes?", "WINWORD.EXE", 10, owner=desk.word)
+        done({"ok": True})
+    check([SHARE.whose(one) for one in (chat, ask)] == ["free", "person"] or SHARE.whose(chat) != "ruyi" and SHARE.whose(ask) != "ruyi", f"a chat window and a question of the person's program are not Ruyi's {[SHARE.whose(one) for one in (chat, ask)]}")
+    fake, desk = together()
+    years(desk)
+    with SHARE.step("launch_application") as done:
+        SHARE.popping(starts=True)
+        SHARE.started()
+        done({"ok": True})
+    book = desk.add("Report - Excel", "EXCEL.EXE", 40)
+    desk.at = book
+    SHARE.glance()
+    check(SHARE.whose(book) == "ruyi" and desk.at == desk.word, "a document that Ruyi has opened in a program that ran already is, and it goes behind")
+    fake, desk = together()
+    years(desk)
+    with SHARE.step("launch_application") as done:
+        SHARE.popping(starts=True)
+        SHARE.started(700)
+        done({"ok": True})
+    HANDS._created = lambda pid: 9999.0
+    late = desk.add("Something else", "other.exe", 700)
+    desk.at = late
+    SHARE.glance()
+    check(SHARE.whose(late) != "ruyi", "another program that has got the same number later is not")
+
+
+def test_person_fetches():
+    print("Ruyi's program is behind, and the person goes to another window of the same program")
+    fake, desk = together()
+    years(desk)
+    theirs = desk.add("Mine - Excel", "EXCEL.EXE", 40, rect=(900, 0, 500, 800))
+    desk.at = desk.word
+    SHARE.mine[SHARE._key(desk.sheet)] = 0
+    for _ in range(3):
+        with SHARE.step("ui_step") as done:
+            SHARE.controls(desk.sheet)
+            done({"ok": True})
+        SHARE.glance()
+        time.sleep(0.05)
+        HANDS.at = float("-inf")
+        desk.switches(theirs)
+        SHARE.glance()
+        check(desk.at == theirs and desk.brought == [], "Alt+Tab: it stays in front, after each step")
+        desk.at = desk.word
+        SHARE.glance()
+    for what in ("stopped", "locked"):
+        fake, desk = together()
+        years(desk)
+        SHARE.mine[SHARE._key(desk.sheet)] = 0
+        with SHARE.step("ui_step") as done:
+            SHARE.controls(desk.sheet)
+            done({"ok": True})
+        desk.at = desk.sheet
+        if what == "stopped":
+            HANDS._stopped = "key"
+        else:
+            desk.box = (900, 0, 1400, 800)
+        SHARE.glance()
+        check(desk.brought == [], f"{what}: Ruyi changes nothing about what is in front")
+        HANDS._stopped = None
+
+
+def test_small_ones_stay():
+    print("a picture of a window that stands in the taskbar")
+    opened, old = [], (wincap._find_hwnd, wincap._is_minimized, wincap._restore, wincap._window_rect)
+    fake, desk = together()
+    wincap._find_hwnd, wincap._is_minimized, wincap._restore, wincap._window_rect = lambda title: (desk.sheet, "Book1"), lambda h: True, opened.append, lambda h: (0, 0, 0, 0)
+    try:
+        out = tool("window_screenshot", title_substring="Book1")
+        check("minimized" in out.get("error", "") and "hand it over" in out.get("hint", "") and not opened, f"the person's is not opened for it {out.get('error')}")
+        SHARE.mine[SHARE._key(desk.sheet)] = 0
+        desk.small_ones.add(desk.sheet)
+        tool("window_screenshot", title_substring="Book1")
+        check(opened == [desk.sheet] and SHARE.before, "Ruyi's own is, and it goes back there")
+        for settings, expected in (({"on": True, "presenting": True}, []), ({"on": False}, [desk.sheet])):
+            opened.clear()
+            together(**settings)
+            tool("window_screenshot", title_substring="Book1")
+            check(opened == expected, f"{settings}: {'opened as before' if expected else 'not opened'}")
+    finally:
+        wincap._find_hwnd, wincap._is_minimized, wincap._restore, wincap._window_rect = old
 
 
 def test_small_windows():
@@ -409,4 +593,4 @@ def test_small_windows():
 
 if __name__ == "__main__":
     run(test_whose, test_time_away, test_identity, test_taken_back, test_every_tool, test_row_and_mouse, test_windows_of_ruyi, test_launch, test_front_given_back,
-        test_two_in_one_window, test_locked, test_small_windows)
+        test_two_in_one_window, test_locked, test_hears_the_person, test_nothing_touched, test_not_by_itself, test_person_fetches, test_small_ones_stay, test_small_windows)

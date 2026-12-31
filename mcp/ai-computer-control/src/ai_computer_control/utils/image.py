@@ -203,6 +203,7 @@ def _grab(here, region, monitor):
 
     region, info = _wanted(here, region, monitor)
     if region is None:
+        SHARE.sees(here.main.rect if here.main else (0, 0, 1, 1), here)
         img = ImageGrab.grab()
         info["origin"] = {"x": 0, "y": 0}
         return img, info

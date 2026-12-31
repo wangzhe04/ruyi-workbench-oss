@@ -15,6 +15,7 @@ import time
 from ctypes import wintypes
 
 from ai_computer_control.utils import screens
+from ai_computer_control.utils.sharing import SHARE
 
 _user32 = ctypes.windll.user32
 _gdi32 = ctypes.windll.gdi32
@@ -309,6 +310,9 @@ def capture_window(title_substring: str, restore_minimized: bool = True, disambi
 
     restored = False
     if _is_minimized(hwnd):
+        if restore_minimized and not SHARE.unfolds(hwnd):
+            return {"ok": False, "minimized": True, "matched_title": matched, "error": f"window '{matched}' is minimized, so it has no capturable content",
+                    "hint": "It is not opened for a picture, because it is the person's, or because they are presenting. Ask them to open it or to hand it over."}
         if not restore_minimized:
             return {"ok": False, "minimized": True, "matched_title": matched,
                     "error": f"window '{matched}' is minimized, so it has no capturable content",

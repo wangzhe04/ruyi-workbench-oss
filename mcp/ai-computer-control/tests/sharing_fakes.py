@@ -7,7 +7,7 @@ import time
 
 import front_fakes
 from ai_computer_control.utils import sharing
-from ai_computer_control.utils.hands import ticks
+from ai_computer_control.utils.hands import BUTTON, ticks
 from ai_computer_control.utils.sharing import SHARE
 from stop_key_fakes import HANDS, FakeWindows, fresh
 
@@ -24,7 +24,7 @@ class Desk(front_fakes.Desk):
         self.sheet = self.add("Book1 - Excel", "EXCEL.EXE", 40, rect=(900, 0, 500, 800))
         self.rows[self.word]["rect"], self.rows[self.mail]["rect"] = (0, 0, 800, 800), (0, 900, 800, 400)
         self.bar = self.add("", "explorer.exe", 50, cls="Shell_TrayWnd", rect=(0, 1392, 2560, 48))
-        self.touched = float("-inf")
+        self.touched, self.down = float("-inf"), set()
         self.small_ones, self.large_ones, self.put_there = set(), set(), []
         self.at = self.word
 
@@ -65,6 +65,12 @@ class Desk(front_fakes.Desk):
     def hidden(self):
         return self.vanished
 
+    def pressed(self, *keys):
+        """Like Windows: what was pressed is told once."""
+        found = self.down & set(keys)
+        self.down -= found
+        return bool(found)
+
     def writes(self):
         return self.caret
 
@@ -103,12 +109,25 @@ class Desk(front_fakes.Desk):
         left, top, width, height = self.rows[handle]["rect"]
         HANDS.windows.at = left + width // 2, top + height // 2
         self.at, self.touched = handle, ticks()
+        self.down.add(1)
+        return self
+
+    def clicks(self, handle):
+        """The same as the ear of the stop key hears it (hands_win.py), between two steps of Ruyi."""
+        self.goes(handle)
+        HANDS._moved(BUTTON)
+        return self
+
+    def switches(self, handle):
+        """The person goes to this window with Alt+Tab."""
+        self.at, self.touched = handle, ticks()
+        self.down |= {0x12, 0x09}
         return self
 
 
-def together(on=True, fake=None, **settings):
+def together(on=True, fake=None, home=None, **settings):
     """The hands as in a new process, on a computer that is shared. The thread that glances does not run: the tests say when it is looked."""
-    fake = fresh(fake or FakeWindows(), sharing=on, **settings)
+    fake = fresh(fake or FakeWindows(), home, sharing=on, **settings)
     desk = front_fakes.plug(Desk())
     HANDS._created = lambda pid: 1000.0 + pid
     SHARE.__init__(desk)
@@ -124,10 +143,18 @@ def window(desk, handle, **more):
 
 def give(desktop=False, windows=(), **more):
     """What the workbench writes when the person hands something over. Each call replaces all that was said before."""
-    row = {"desktop": {"at": time.time() - 60} if desktop else None, "windows": list(windows), **more}
+    row = {"desktop": desktop if isinstance(desktop, dict) else {"at": time.time() - 60} if desktop else None, "windows": list(windows), **more}
     path = os.path.join(HANDS._home, "hands-given.json")
     with open(path + ".tmp", "w", encoding="utf-8") as f:
         json.dump(row, f)
+    os.replace(path + ".tmp", path)
+
+
+def choose(**settings):
+    """The person changes the settings while the component runs."""
+    path = os.path.join(HANDS._home, "hands.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(settings, f)
     os.replace(path + ".tmp", path)
 
 

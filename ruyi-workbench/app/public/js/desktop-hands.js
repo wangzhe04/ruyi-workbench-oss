@@ -19,20 +19,21 @@ async function answer(buttons, body, path = '/api/desktop-hands/give') {
   try { const out = await api(path, { method: 'POST', body: JSON.stringify(body) }); if (out.share) showShare(out.share); if (body.what && body.what !== 'no' && body.what !== 'back') toast(t('desktopShare.given'), 'ok'); }
   catch (error) { for (const one of buttons) one.disabled = false; toast(t('toast.error', { p1: apiErrText(error) }), 'err'); }
 }
-const title = one => one.title || one.process || '';
+const title = one => [one.title, one.process].filter(Boolean).join(' · ');
 export function shareLine(share) {
-  const ask = share?.ask, no = { label: 'desktopShare.no', body: { what: 'no' } }, back = part => ({ label: 'desktopShare.back', body: { what: 'back', part } });
-  if (ask?.what === 'window') return { text: t('desktopShare.askWindow', { title: title(ask.window || {}) }), buttons: [{ label: 'desktopShare.give', body: { what: 'window' } }, no] };
-  if (ask?.what === 'desktop') return { text: t('desktopShare.askDesktop'), buttons: [{ label: 'desktopShare.give', body: { what: 'desktop' } }, no] };
-  if (ask?.what === 'screen') return { text: t('desktopShare.askScreen'), buttons: [...ask.screens.map(one => ({ label: 'desktopShare.lend', values: { size: `${one.width}×${one.height}` }, body: { what: 'screen', screen: one.id } })), no] };
+  const ask = share?.ask, n = ask?.n, no = { label: 'desktopShare.no', body: { what: 'no', n } }, back = part => ({ label: 'desktopShare.back', body: { what: 'back', part } });
+  if (ask?.what === 'window') return { text: t('desktopShare.askWindow', { title: title(ask.window || {}) }), buttons: [{ label: 'desktopShare.give', body: { what: 'window', n } }, no] };
+  if (ask?.what === 'desktop') return { text: t('desktopShare.askDesktop'), buttons: [{ label: 'desktopShare.give', body: { what: 'desktop', n } }, no] };
+  if (ask?.what === 'screen') return { text: t('desktopShare.askScreen'), buttons: [...ask.screens.map(one => ({ label: 'desktopShare.lend', values: { size: `${one.width}×${one.height}` }, body: { what: 'screen', screen: one.id, n } })), no] };
   if (ask?.what === 'lost') return { text: t('desktopShare.lost'), buttons: [back('screen')] };
-  if (ask?.what === 'old') return { text: t('desktopShare.old'), buttons: [{ label: 'desktopShare.seen', body: { what: 'no' } }] };
+  if (ask?.what === 'old') return { text: t('desktopShare.old'), buttons: [{ label: 'desktopShare.seen', body: { what: 'no', n } }] };
   if (share?.presenting) return { text: t('desktopShare.presenting'), buttons: [{ label: 'desktopShare.presented', body: { desktopPresenting: false }, path: '/api/config' }] };
   if (share?.desktop) return { text: t('desktopShare.hasDesktop'), buttons: [back('desktop')] };
   if (share?.windows?.length) return { text: t('desktopShare.hasWindows', { titles: share.windows.map(title).join(t('desktopShare.and')) }), buttons: [back('windows')] };
   return null;
 }
 function showShare(share) {
+  if (state.status?.desktopHands) state.status.desktopHands.share = share;      // while the person presents, no balloon comes up either (quiet-card.js)
   const bar = $('desktopShareBar'), line = shareLine(share);
   if (!bar) return;
   bar.classList.toggle('hidden', !line);

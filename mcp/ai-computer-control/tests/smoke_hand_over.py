@@ -118,11 +118,11 @@ def test_between_two_steps():
     give(windows=[window(desk, desk.word)])
     keyboard.press_key("a")
     time.sleep(0.06)
-    desk.at = desk.mail
-    fake.ears = True
+    desk.at, fake.at = desk.mail, (100, 1000)
     fake.person(hands.KEY, hands.BUTTON, hands.MODIFIER)
     time.sleep(0.06)
-    check(not HANDS.halted and fake.ears is False, "with a single window in Ruyi's hands the person types on in another one: that stops nothing")
+    SHARE.glance()
+    check(not HANDS.halted and fake.ears and SHARE.whose(desk.word) == "given", "with a single window in Ruyi's hands the person types on in another one: that stops nothing")
     desk.at = desk.word
     looked()
     at, out, came = during(lambda: keyboard.type_text("x" * 60, use_clipboard=False), lambda: fake.person(hands.KEY))
@@ -353,6 +353,28 @@ def test_forgotten():
         sharing.ticks = now
 
 
+def test_while_ruyi_runs():
+    print("the rules end with the Ruyi that has set them, and an old gift does not count")
+    alive, old = {4321}, sharing.runs
+    sharing.runs = lambda pid, since=None: pid in alive and since == 1000.5
+    try:
+        for word in ("sharing", "presenting"):
+            fake, _ = together(on=word == "sharing", **({"presenting": True} if word == "presenting" else {}), by=4321, by_since=1000.5)
+            check(keyboard.press_key("a").get("held_back") == ("desktop" if word == "sharing" else "presenting") or keyboard.press_key("a").get("held_back") == "window", f"{word}: while it runs")
+            alive.clear()
+            SHARE._runs = float("-inf"), True
+            check(keyboard.press_key("a")["ok"], f"{word}: it is closed, and other programs use the component as they always did")
+            alive.add(4321)
+            SHARE._runs = float("-inf"), False
+            check(keyboard.press_key("a").get("held_back"), f"{word}: it runs again")
+    finally:
+        sharing.runs = old
+    check(sharing.runs(os.getpid()) and not sharing.runs(os.getpid(), 5.0) and not sharing.runs(2 ** 22 + 1), "a number that belongs to another process by now is not it")
+    fake, _ = together()
+    give(desktop={"at": 5.0})
+    check(keyboard.press_key("a").get("held_back"), "a file from last week hands nothing over")
+
+
 def test_back_to_the_person():
     print("the person was typing, and Ruyi needs the keyboard in a window that it was given")
     fake, desk = together()
@@ -394,4 +416,4 @@ def test_back_to_the_person():
 
 if __name__ == "__main__":
     run(test_only_when_asked, test_one_touch, test_between_two_steps, test_talking_to_ruyi, test_a_few_then_a_look, test_the_person_is_busy, test_ruyis_own_window,
-        test_released_when_refused, test_put_back, test_forgotten, test_back_to_the_person)
+        test_released_when_refused, test_put_back, test_forgotten, test_while_ruyi_runs, test_back_to_the_person)

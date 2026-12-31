@@ -8,6 +8,7 @@ import psutil
 from ai_computer_control.server import mcp
 from ai_computer_control.tools.safety import is_critical_process
 from ai_computer_control.tools.shell import _clip_text, _decode, _default_console_encoding, _DEFAULT_OUTPUT_CHARS
+from ai_computer_control.utils import front
 from ai_computer_control.utils.errors import exc_text
 from ai_computer_control.utils.sharing import SHARE
 
@@ -408,6 +409,11 @@ def kill_process(
         dict with 'success'/'killed', plus 'skipped' (critical) and 'needs_confirm' when relevant.
     """
     def _close(targets, skipped):
+        if SHARE.refresh() and os.name == "nt":      # a program that the person has not handed over is not ended either
+            pids = {info["pid"] for _, info in targets}
+            for handle in SHARE.windows.tops():
+                if front.WINDOWS.process(handle) in pids and front.framed(handle):
+                    SHARE.controls(handle, closing=True)
         killed, running, pending, windowless = [], [], [], []
         for proc, info in targets:
             try:

@@ -162,6 +162,7 @@ export function createQuietCard({
   // 「去看」＝换焦点／选中该会话；从管家视角点的（提醒两个视角都出），组合根那一头顺带切到工作台。
   openSession = async () => {},
   notifySettingsOf = () => readNotifySettings(),
+  presentingOf = () => false,     // others can see the screen (desktop-hands.js): the card stays in Ruyi's own window, no balloon
   notificationApi = globalThis.Notification,
   now = () => Date.now(),
 } = {}) {
@@ -366,7 +367,7 @@ export function createQuietCard({
   }
 
   function maybeNotify(entry) {
-    if (notified.has(entry.key)) return;
+    if (notified.has(entry.key) || presentingOf()) return;
     notified.add(entry.key);
     const settings = notifySettingsOf();
     if (settings.enabled !== true) return;

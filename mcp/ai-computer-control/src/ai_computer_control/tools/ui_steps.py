@@ -29,9 +29,9 @@ _BOX = 30                   # a window with at most so many controls is a questi
 _PRESSED = frozenset({"Button", "SplitButton", "Hyperlink", "MenuItem", "Image", "Custom", "Text", "Pane", "Group"})
 # What cannot be taken back. Rather once too often: the row ends before it, and the same press in a call of its own goes through.
 _FINAL = re.compile(
-    r"\b(send|deletes?|remove|erase|discard|don.?t save|uninstall|pay|pay now|buy|purchase|donate|check ?out|submit|publish|transfer|unsubscribe|overwrite|"
+    r"\b(send|deletes?|remove|erase|discard|don.?t save|uninstall|pay|pay now|buy|purchase|donate|check ?out|submit|publish|transfer|unsubscribe|overwrite|replace|"
     r"(?:place|confirm) (?:the |my |your )?order|order now|empty (?:the )?(?:recycle bin|trash)|format (?:disk|drive))\b|^post\b"
-    r"|发送|发出|发布|发表|删除|移除|清空|付款|支付|购买|下单|结算|转账|汇款|提交|卸载|格式化|覆盖|不保存|放弃|注销|退订|退款", re.IGNORECASE)
+    r"|发送|发出|发布|发表|删除|移除|清空|付款|支付|购买|下单|结算|转账|汇款|提交|卸载|格式化|覆盖|替换|不保存|放弃|注销|退订|退款", re.IGNORECASE)
 _YES = re.compile(r"^\W*(yes|ok|okay|confirm|continue|proceed|是|是的|好|好的|确定|确认|继续)\b", re.IGNORECASE)
 
 

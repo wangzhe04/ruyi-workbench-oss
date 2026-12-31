@@ -65,6 +65,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       }
       // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
+      await DesktopHandsHooks.ready?.(config);   // 13by: whether the desktop component asks the person first, when they want that
       const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.deny || [])];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。

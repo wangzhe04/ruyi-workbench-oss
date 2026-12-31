@@ -13,11 +13,11 @@ import types
 from PIL import Image, ImageGrab
 
 from stop_key_fakes import HANDS, check, downs, hands, run
-from sharing_fakes import SHARE, Desk, give, program, sharing, together, window
+from sharing_fakes import SHARE, Desk, choose, give, program, sharing, together, window
 from screens_fakes import MAIN, TABLE, invented, plug
 import front_fakes
 from ai_computer_control.server import mcp
-from ai_computer_control.tools import audio, keyboard, mouse, ocr, ui_step as single
+from ai_computer_control.tools import audio, browser, keyboard, mouse, ocr, screen, ui_step as single
 from ai_computer_control.utils import screens
 from ai_computer_control.utils.image import grab_screen
 
@@ -96,7 +96,7 @@ def test_any_arrangement():
             SHARE.used, SHARE.clock = {(theirs, 10): 0.0}, 0.0
             row = {"screen": {"id": lent.id, "arrangement": here.number}, "windows": [{"handle": given, "pid": 20, "at": 1}]}
             SHARE._row = row
-            SHARE._understand()
+            SHARE._understand(None)
             for _ in range(12):
                 s = chance.choice(here.screens)
                 point = chance.randrange(s.left, s.right), chance.randrange(s.top, s.bottom)
@@ -228,13 +228,13 @@ def test_pictures():
         lent = lend(windows=[window(desk, desk.sheet)])
         box = (lent.left, lent.top, lent.right, lent.bottom)
         for name, args in (("screenshot", {}), ("screenshot", {"monitor": "all"}), ("screenshot", {"monitor": "1"}), ("observe", {"include_uia": False, "include_ocr": False}), ("ocr_screen", {}),
-                           ("find_on_screen", {"image_path": "x.png"}), ("act_and_verify", {"action": {"type": "wait"}, "settle_ms": 0})):
+                           ("act_and_verify", {"action": {"type": "wait"}, "settle_ms": 0})):
             taken.clear()
             try:
                 out = tool(name, **args)
             except TypeError as e:
                 out = {"error": str(e)}
-            check(taken != [] and all(one == box for one in taken) or name == "find_on_screen" and not taken or name == "act_and_verify" and all(one == box for one in taken), f"{name} {args}: {set(taken) or 'none'} {out.get('error', '')[:80]}")
+            check(taken != [] and all(one == box for one in taken) or name == "act_and_verify" and all(one == box for one in taken), f"{name} {args}: {set(taken) or 'none'} {out.get('error', '')[:80]}")
         shot = tool("screenshot")
         check(shot["origin"] == {"x": -1920, "y": 360} and shot["monitor"] == lent.number and "person's" in shot["not_shown"] and "other_monitors" not in shot, f"the answer says which one it is {shot['origin']}")
         taken.clear()
@@ -242,11 +242,24 @@ def test_pictures():
         check(tool("screenshot_region", x=950, y=100, width=100, height=100)["ok"], "a piece of a window that was given is")
         SHARE.used[SHARE._key(desk.mail)] = SHARE.clock
         check(refused(SHARE.shows, desk.mail) == "not_lent" and refused(SHARE.shows, desk.sheet) is None, "and pictures of single windows go by the same rule")
+        read = []
+        old_reads = screen.pyautogui.locateOnScreen, screen.pyautogui.pixel
+        screen.pyautogui.locateOnScreen = lambda *a, **k: read.append(a)
+        screen.pyautogui.pixel = lambda *a: read.append(a) or (1, 2, 3)
+        try:
+            outs = [tool("find_on_screen", template_path="x.png"), tool("get_pixel_color", x=5, y=5), tool("wait_for_pixel", x=5, y=5, color_hex="#010203", timeout_ms=50)]
+            check([out.get("held_back") for out in outs] == ["not_lent"] * 3 and not read, f"no tool that looks past the pictures reads the person's screen {outs} {read}")
+            check(tool("get_pixel_color", x=-1000, y=700)["hex"] == "#010203", "a point of the lent one it does")
+        finally:
+            screen.pyautogui.locateOnScreen, screen.pyautogui.pixel = old_reads
         give(desktop=True, screen={"id": lent.id, "arrangement": screens.now().number})
         check(tool("screenshot", monitor="0")["ok"], "with the whole desktop in its hands it may look everywhere")
         plug(MAIN, again=False)
         give(screen={"id": lent.id, "arrangement": 1})
-        check(tool("screenshot")["ok"], "the lent screen is gone: a look is a look as before")
+        taken.clear()
+        check(tool("screenshot").get("held_back") == "screen" and tool("ocr_screen").get("held_back") == "screen" and not taken, "the lent screen is gone: the person's is not looked at instead")
+        give()
+        check(tool("screenshot")["ok"], "taken back: a look is a look as before")
     finally:
         ImageGrab.grab, (ocr._AVAILABLE, ocr._run_ocr_loader) = old, reads
 
@@ -328,8 +341,32 @@ def test_presenting():
         pc.desk.rows[pc.window]["rect"] = (-1500, 500, 800, 600)
         out = single.ui_step(name="Save", window=pc.window)
         check(out["ok"] and pc.save.pressed == 1 and HANDS.windows.log == [], f"on the lent screen, without the mouse: goes on {out.get('error', '')}")
+    fake, _ = together(on=False, presenting=True)
+    opened, old = [], (browser._system_open, browser._AVAILABLE, browser._ensure_browser)
+
+    async def launched(mode):
+        opened.append(mode)
+        raise RuntimeError("started")
+    browser._system_open, browser._AVAILABLE, browser._ensure_browser = lambda *a: opened.append(a), True, launched
+    try:
+        check(tool("browser_open", url="https://x/").get("held_back") == "presenting" and tool("browser_open", url="https://x/", mode="managed").get("held_back") == "presenting" and not opened, "no page in the person's browser, and no browser of its own")
+    finally:
+        browser._system_open, browser._AVAILABLE, browser._ensure_browser = old
     fake, _ = together(on=False)
-    check(keyboard.press_key("a")["ok"] and any(fake.labels), "switched off again: as always")
+    keyboard.press_key("a")
+    check(any(fake.labels), "switched off again: as always")
+    old = sharing.GLANCE_S
+    try:
+        sharing.GLANCE_S = 0.02
+        done = {}
+        thread = threading.Thread(target=lambda: done.update(out=tool("type_text", text="x" * 90, use_clipboard=False)))
+        thread.start()
+        time.sleep(0.4)
+        choose(presenting=True)
+        thread.join(6)
+        check(done["out"].get("held_back") == "presenting" and 0 < done["out"]["characters"] < 90 and "Nothing more was done" in done["out"]["error"] and done["out"]["rest"], f"it begins in the middle of a long text: that ends there, with what is left {done["out"]}")
+    finally:
+        sharing.GLANCE_S = old
 
 
 if __name__ == "__main__":

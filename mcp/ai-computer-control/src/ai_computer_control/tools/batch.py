@@ -16,7 +16,7 @@ _NON_BATCHABLE = {"batch_actions", "macro_run", "ui_steps"}
 _BRINGS = (ACTS | {"wait_for_window", "run_command", "browser_open", "browser_navigate", "browser_click", "browser_type", "browser_execute_js",
                    "browser_switch_tab", "browser_close"}) \
     - {"type_text", "press_key", "hotkey", "set_clipboard", "set_clipboard_image", "mouse_move", "mouse_scroll", "scroll_at", "move_window",
-       "resize_window", "set_window_topmost"}
+       "resize_window", "set_window_topmost"} - _NON_BATCHABLE
 
 
 def _verified_action(args):

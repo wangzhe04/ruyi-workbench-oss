@@ -11,7 +11,8 @@ import pyautogui
 import pyperclip
 from ai_computer_control.server import mcp
 from ai_computer_control.utils import front
-from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, NotSent, Stopped, adopt_pyautogui
+from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, NotSent, NotYours, Stopped, adopt_pyautogui
+from ai_computer_control.utils.sharing import SHARE
 
 adopt_pyautogui(pyautogui)
 
@@ -313,6 +314,7 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
         route_clipboard, reason = _route_clipboard(text, use_clipboard)
         try:
             with front.kept(text=True, named=window) as place:
+                SHARE.typing()      # before the clipboard or the input method is touched
                 out = (_pasted if route_clipboard else _lettered)(text, interval, reason, sent)
         except front.Moved as e:
             return _broken_off(e, text, **sent)
@@ -320,7 +322,9 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
             place.stay()
         return place.tell(out)
     except Stopped as e:
-        e.more = {**_displaced(sent["displaced"]), **_uncertain_paste(sent, text)}
+        done = sent["characters"] if isinstance(e, NotYours) else 0
+        e.more = {**_displaced(sent["displaced"]), **_uncertain_paste(sent, text),
+                  **({"characters": done, "of": len(text), **({"rest": text[done:]} if len(text) - done <= front.REST else {"rest_begins": text[done:done + 60]})} if done else {})}
         raise
     except Exception as e:  # noqa: BLE001
         arrived = _uncertain_paste(sent, text)
