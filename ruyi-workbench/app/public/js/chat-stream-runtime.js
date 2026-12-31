@@ -266,6 +266,14 @@ function finishToolStatus(card, evt, t) {
   }
 }
 
+// Enter with no thread open: the thread just made owns what was sent, before its page is announced. The pictures may take a while, or fail, and meanwhile
+// the person may write something else. Words that a deleted thread left in the box are meant now as well (goesAlong, js/composer-drafts.js).
+function belongsTo(id, { typed, composer, tray, draft, words, trayGoesTo }) {
+  if (typed) words?.goesAlong?.();
+  if (composer) words?.sending(id, draft);
+  if (tray) trayGoesTo(id);
+  return id;
+}
 export function createChatStreamRuntime(deps = {}) {
   const {
     $, api, apiErrText,
@@ -821,11 +829,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (!state.currentSession) {
         const created = await newSession();
         if (!created || state.currentSession?.id !== created.id) return;
-        // Before the page of the new thread is announced: the pictures below may take a while, or fail, and meanwhile the person may write something else.
-        home = created.id;
-        if (typed) words?.goesAlong?.();
-        if (composer) words?.sending(home, draft);
-        if (tray) trayGoesTo(home);
+        home = belongsTo(created.id, { typed, composer, tray, draft, words, trayGoesTo });
       }
       const imageSessionId = state.currentSession.id, imageSelection = sessionSelectionSeq();
       try { await prepareProtectedImages(files, imageSessionId); }

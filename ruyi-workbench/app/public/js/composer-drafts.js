@@ -510,9 +510,7 @@ export function createComposerDrafts({
   const keepers = text => Object.entries(drafts).filter(([, { text: kept }]) => kept.endsWith(text) || text.length > MAX_CHARS && kept === prefix(text)).map(([id]) => id);
   const takeBox = () => { held = false; save(); };
   const line = input.closest?.('.composer') && workLine(input,speaksFor,{ resolve, choose, onChange: tell => watchers.add(tell) });
-  // Enter with no thread open: what stands in the box is meant now, also the words that a deleted thread left there. It goes along into the one that is made.
-  const goesAlong = () => { left = ''; };
-  const own = Object.freeze({ keepers, takeBox, restore, show, write, save, goesAlong, wordsAhead: () => wordsAhead(creating, input), checkAhead, capture, snapshot, choose, resolve, beforeInput, catalogue, line, ...receipts, fly, landed, loose, queued, seen, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  const own = Object.freeze({ keepers, takeBox, restore, show, write, save, goesAlong: () => { left = ''; }, wordsAhead: () => wordsAhead(creating, input), checkAhead, capture, snapshot, choose, resolve, beforeInput, catalogue, line, ...receipts, fly, landed, loose, queued, seen, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
   input[composer] = own;
   return own;
 }
