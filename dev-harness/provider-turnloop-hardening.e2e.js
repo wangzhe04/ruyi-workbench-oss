@@ -400,7 +400,7 @@ try {
     const said = evs => evs.filter(e => e.type === 'assistant_delta').map(e => e.text).join('');
     const effortId = await pinned('effort', 'fake-effort');
     const p1 = await stream({ message: 'SCN-P1 你好', sessionId: effortId }), p2 = await stream({ message: 'SCN-P2 再来', sessionId: effortId });
-    ok(p1.find(e => e.type === 'result')?.ok === true && /强度回答/.test(said(p1)) && /思考强度「xhigh」/.test(said(p1)) && scnRequests('P1').at(-1).tools.length > 0, `P1 去掉被拒的思考强度后答完,工具还在,正文说了一行(实得 ${JSON.stringify(said(p1))})`);
+    ok(p1.find(e => e.type === 'result')?.ok === true && /强度回答/.test(said(p1)) && /\[思考档位 xhigh 不可用，已用模型默认\]/.test(said(p1)) && scnRequests('P1').at(-1).tools.length > 0, `P1 去掉被拒的思考强度后答完,工具还在,正文说了一行(实得 ${JSON.stringify(said(p1))})`);
     ok(scnRequests('P2').length === 1 && !scnRequests('P2')[0].body.reasoning_effort && said(p2) === '强度回答', 'P2 下一回合直接不带它,也不再提');
     const plainId = await pinned('notools', 'fake-notools');
     const n1 = await stream({ message: 'SCN-N1 你好', sessionId: plainId }), n2 = await stream({ message: 'SCN-N2 再来', sessionId: plainId });
