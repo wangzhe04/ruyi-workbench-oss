@@ -468,8 +468,10 @@
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
         "CLAUDE_THINKING_EFFORTS",
+        "THINKING_LEVELS",
         "agentCliRetired",
         "agentCliRetiredError",
+        "cleanModelEfforts",
         "isAgentCliType",
         "isClaudeCodeRoute",
         "normalizeAgentCliType",
@@ -1252,6 +1254,13 @@
           "symbol": "CLAUDE_THINKING_EFFORTS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "cleanModelEfforts",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -5539,6 +5548,20 @@
         "EffortLevels"
       ],
       "requires": [
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "cleanModelEfforts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "THINKING_LEVELS",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "04i-provider-anthropic.js",
           "symbol": "normalizeAnthropicThinking",
@@ -12203,6 +12226,13 @@
         },
         {
           "provider": "01f-agent-cli-types.js",
+          "symbol": "cleanModelEfforts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
           "symbol": "isClaudeCodeRoute",
           "kinds": [
             "call"
@@ -12253,6 +12283,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "ToolboxHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
           "kinds": [
             "read"
           ]
@@ -16606,6 +16643,13 @@
           ]
         },
         {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "05-claude-engine.js",
           "symbol": "activeOpenAiProvider",
           "kinds": [
@@ -19219,6 +19263,13 @@
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -38185,6 +38236,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
           "kinds": [
             "read"
           ]

@@ -9579,5 +9579,16 @@
   "look.room.left": "{{pct}}% context left",
   "look.thread.branch": "Branch: {{name}}",
   "look.knock.waiting": "{{n}} waiting",
-  "look.knock.next": "Next"
+  "look.knock.next": "Next",
+  "models.col.use": "For",
+  "models.col.service": "Provider",
+  "models.col.model": "Model",
+  "models.col.level": "Level",
+  "models.col.from": "From",
+  "models.from.all": "Default",
+  "models.from.own": "Own",
+  "models.from.follow": "Follows",
+  "models.level.of": "Level for {{name}}",
+  "models.level.service": "{{level}} (default)",
+  "models.why": "About {{name}}"
 }

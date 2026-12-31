@@ -9579,5 +9579,16 @@
   "look.room.left": "上下文剩 {{pct}}%",
   "look.thread.branch": "分支：{{name}}",
   "look.knock.waiting": "等你 {{n}}",
-  "look.knock.next": "下一件"
+  "look.knock.next": "下一件",
+  "models.col.use": "用途",
+  "models.col.service": "服务商",
+  "models.col.model": "模型",
+  "models.col.level": "档位",
+  "models.col.from": "来源",
+  "models.from.all": "全局默认",
+  "models.from.own": "单独指定",
+  "models.from.follow": "跟随",
+  "models.level.of": "{{name}}的档位",
+  "models.level.service": "{{level}}（默认）",
+  "models.why": "关于「{{name}}」"
 }

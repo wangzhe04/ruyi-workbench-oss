@@ -1355,7 +1355,7 @@ function stewardApplyThreadTier(session, tier, config, picked) {
   let route = picked || decided.found
     ? normalizeSessionEngineRoute({ engine: 'openai', providerId: (picked || decided).providerId, model: (picked || decided).model })
     : null;
-  if (route) session.engineRoute = route;
+  if (route) { session.engineRoute = route; if (!picked && EffortLevels.ofRole(config, decided.tier)) session.threadEffort = EffortLevels.ofRole(config, decided.tier); }
   else {
     if (decided.fallback) logEvent({ kind: 'steward_thread_model_fallback', tier: decided.tier, providerId: decided.providerId, sessionId: session.id });
     // 133d:那一档没配 → 不留给全局缺省(可能是 Agent CLI),按 06i 的顺序挑一个 OpenAI 兼容端点。

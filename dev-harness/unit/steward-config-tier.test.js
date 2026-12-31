@@ -108,7 +108,7 @@ const EXPECTED = {
   boundedReadSchedulerV1: 'confirm', boundedReadConcurrencyV1: 'confirm', metaToolHintsV1: 'confirm', actionArgumentModelViewV1: 'confirm',
   enableMcpDropIn: 'confirm', shellSessionMax: 'confirm', autoCompactThreshold: 'confirm', subagentMaxConcurrent: 'confirm',
   subagentMaxPerTurn: 'confirm', subagentPreferredProvider: 'confirm', subagentPreferredModel: 'confirm', stewardEnabledV1: 'confirm',
-  stewardThreadBriefV1: 'confirm', stewardThreadModels: 'confirm', stewardFallbacksV1: 'confirm', threadIndexRecent: 'confirm', stewardAutoActions: 'confirm',
+  stewardThreadBriefV1: 'confirm', stewardThreadModels: 'confirm', modelEfforts: 'confirm', stewardFallbacksV1: 'confirm', threadIndexRecent: 'confirm', stewardAutoActions: 'confirm',
   quietCardSnoozeMinutes: 'confirm', schedulerEnabledV1: 'confirm', schedulerAskWaitMinutes: 'confirm', agentWorkflowMaxNodes: 'confirm',
   agentNodeWrapUpMs: 'confirm', agentTaskPoolPolicy: 'confirm', agentTaskPoolAutoCap: 'confirm', usageBudget: 'confirm',
   claudePricing: 'confirm',

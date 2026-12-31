@@ -3087,6 +3087,9 @@ function mergeAgentRole(base, override, source) {
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
 const CLAUDE_THINKING_EFFORTS = Object.freeze(['', 'low', 'medium', 'high', 'xhigh', 'max']);
+// 4.0: the names of the levels of thinking there are, and config.modelEfforts, the level of each role with a model of its own ('' = none chosen). What it does: 04ic.
+const THINKING_LEVELS = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const cleanModelEfforts = raw => Object.fromEntries(Object.entries(Object(raw)).filter(([role, level]) => ['steward', 'strong', 'fast', 'subagent'].includes(role) && (level === '' || THINKING_LEVELS.includes(level))));
 const AGENT_CLI_TYPES = Object.freeze({
   claude: Object.freeze({
     id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument', retired: false,
@@ -5259,6 +5262,7 @@ function defaultConfig() {
     // its native compactor, while an OpenAI-compatible provider uses its active model.
     compactProviderId: '',
     compactModel: '',
+    modelEfforts: {},   // 4.0: { steward | strong | fast | subagent: level }, only for a role with a model of its own (04ic)
     // Conversation limits are route/model scoped; never use the selected summarizer's window here.
     contextWindowOverrides: {},
     maxTurns: '',
@@ -6585,6 +6589,7 @@ function normalizeConfig(raw, opts = {}) {
   // The selected compactor is deliberately independent from activeProvider/model so switching chat
   // engines does not silently change a user's preferred local summarizer. Missing providers are retained
   // as an empty/default selection instead of guessing another endpoint.
+  { const clean = cleanModelEfforts(config.modelEfforts); if (JSON.stringify(clean) !== JSON.stringify(config.modelEfforts)) { config.modelEfforts = clean; changed = true; } }
   for (const key of ['compactProviderId', 'compactModel']) {
     const clean = typeof config[key] === 'string' ? config[key].trim().slice(0, 400) : '';
     if (clean !== config[key]) { config[key] = clean; changed = true; }
@@ -34879,8 +34884,9 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
 //   any other service (a gateway, this computer)  Low / High / Max. A level saved before stays as it is and is sent (`takes`): nobody knows that it is wrong.
 //                                                 A Claude there, spoken to in the way of Anthropic, never has more than the model itself has
 //   provider.effortChoices[model]                  what the person has set for one model: goes before both; an empty list means no levels
+// config.modelEfforts[role] is the level of a role that has a model of its own (Settings, who uses which model): it goes before the one of the service.
 const EffortLevels = (() => {
-  const ORDER = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+  const ORDER = THINKING_LEVELS;
   const FIVE = 'low medium high xhigh max', SIX = 'none ' + FIVE, FOUR = 'none low medium high xhigh', COMMON = 'low high max';
   // [name of the model, its levels, the one it uses when none is sent ('' = not documented)]. First match, on the lowercase name without a vendor in front.
   // `takes`: not sure about these; what was saved before is sent, too.
@@ -34948,6 +34954,8 @@ const EffortLevels = (() => {
     const at = ORDER.indexOf(wanted), high = ORDER.indexOf('high'), far = level => Math.abs(ORDER.indexOf(level) - at) + Math.abs(ORDER.indexOf(level) - high) / 10;
     return row.levels.filter(level => level !== 'none').sort((a, b) => far(a) - far(b))[0] || '';
   }
+  const ofRole = (config, role) => (config?.newLook && cleanModelEfforts(config.modelEfforts)[role]) || '';   // chosen in the new look, so it works only there
+  const asRole = (provider, config, role) => (provider && ofRole(config, role) ? { ...provider, reasoningEffort: ofRole(config, role) } : provider);
   // What stands in config.json: only names of the table, in its order.
   function cleanChoices(raw) {
     const out = {};
@@ -34957,7 +34965,7 @@ const EffortLevels = (() => {
     }
     return out;
   }
-  return Object.freeze({ ORDER, CLI, UNKNOWN, rules, match, of, settle, cleanChoices });
+  return Object.freeze({ ORDER, CLI, UNKNOWN, rules, match, of, settle, cleanChoices, ofRole, asRole });
 })();
 
 // 04i-provider-wire.js - 58 号方案:服务商线协议登记表(批 1 chat / responses;批 2 anthropic,编解码住 04i-provider-anthropic.js)。
@@ -59875,7 +59883,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 管家仍不能自己动,只能递按钮。schedulerEnabledV1 同理(它关掉 = 用户答应过的定时承诺一起停)。
   'schedulerEnabledV1', 'schedulerAskWaitMinutes', 'quietCardSnoozeMinutes',
   // 132b:管家自己的注意力面与执行主体 —— 117l D7／121-K3／123-N2 原本 forbidden;同上,改 confirm(用户按钮)。
-  'threadIndexRecent', 'stewardThreadModels', 'stewardFallbacksV1', 'newThreadEngine',
+  'threadIndexRecent', 'stewardThreadModels', 'modelEfforts', 'stewardFallbacksV1', 'newThreadEngine',
   // 132b:钱与账。
   'usageBudget', 'claudePricing',
   'autoResumeClaudeSessions',
@@ -60042,6 +60050,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['quietCardSnoozeMinutes', '安静卡「稍后」推迟多少分钟', 'Quiet-card snooze minutes'],
   ['threadIndexRecent', '管家总览里看最近多少条线程', 'How many recent threads the steward overview shows'],
   ['stewardThreadModels', '管家新开线程按档用的端点/模型(strong/fast)', 'Endpoint/model per tier for steward-opened threads (strong/fast)'],
+  ['modelEfforts', '管家、复杂任务、简单任务、子代理各自的思考档位(steward/strong/fast/subagent)', 'Thinking level of the steward, hard tasks, simple tasks and helpers (steward/strong/fast/subagent)'],
   ['stewardFallbacksV1', '管家下一回合起，主服务失败时按顺序尝试备选，可能将对话上下文发送给其他服务。最多 8 组不重复的 {providerId, model}，只用已配置的对话服务和模型，model 留空表示服务默认，[] 清空。须用户按按钮确认。', 'Starting next steward turn, failures may send conversation context to other services in this order. Up to 8 distinct {providerId, model} pairs from configured chat services and models. Empty model uses the service default. [] clears the list. Requires a button press.'],
   ['newThreadEngine', '新线程引擎来源:last(跟上次)/ global(跟全局)', 'New-thread engine: last / global'],
   ['usageBudget', '用量预算与提醒阈值', 'Usage budget and warning thresholds'],
@@ -67677,6 +67686,11 @@ async function applyConfigPatch(rawBody, options = {}) {
     }
     if (first) body.providers = [...existing, ...body.providers];
     const merged = { ...current, ...body, ...chosenModelIn(body, current), lastThreadEffort: current.lastThreadEffort }; settleClaudeCode(body, merged);
+    // One role at a time; a level nobody knows changes nothing. `main` is the level a new thread begins with; it is also written when a thread gets another one, so it has its own place.
+    if (Object.hasOwn(body, 'modelEfforts')) {
+      const given = Object(body.modelEfforts); merged.modelEfforts = { ...current.modelEfforts, ...cleanModelEfforts(given) };
+      if (given.main === '' || EffortLevels.ORDER.includes(given.main)) merged.lastThreadEffort = given.main || null;
+    }
     if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
@@ -77006,7 +77020,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const progress = () => ({ completedNodes: nodes.filter(n => n.completedAt && terminal(n)).length, totalNodes: nodes.length });
   const providerForNode = n => {
     if (n.engine === 'claude') return provider;
-    const pinned = n.providerId ? resolveProvider(config, n.providerId) : resolveProvider(config, run.providerId) || provider;
+    // The service that is set for helpers has their level (config.modelEfforts), on every way here: a retry, a resumed run, the repair of JSON.
+    const chosen = resolveProvider(config, n.providerId || run.providerId), pinned = n.providerId ? chosen : (chosen && chosen.id === config.subagentPreferredProvider ? EffortLevels.asRole(chosen, config, 'subagent') : chosen) || provider;
     // Auxiliary calls (JSON repair) read provider.model directly.
     const model = modelForNode(n);
     return pinned && model ? { ...pinned, model } : pinned;
@@ -85261,7 +85276,7 @@ async function runSessionTurn(input) {
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
-      const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0, effort = threadTurnEffort(config, applySessionEffort(session), provider);
+      const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0, effort = threadTurnEffort(config, applySessionEffort(session), provider) ?? (session.id === STEWARD_SESSION_ID && config.stewardProviderId && EffortLevels.ofRole(config, 'steward') || undefined);   // the steward's own level counts when he has a model of his own (Settings, who uses which model)
       assertSessionExecutionOwner(session.id, settleEntry);
       lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
       // 第27f波:标记本会话处于无人值守回合(供 CLI 桥的权限超时→存档暂停判定;provider 路径用闭包 driverAuto)。serial 回合,进出平衡。
@@ -126732,7 +126747,7 @@ function stewardApplyThreadTier(session, tier, config, picked) {
   let route = picked || decided.found
     ? normalizeSessionEngineRoute({ engine: 'openai', providerId: (picked || decided).providerId, model: (picked || decided).model })
     : null;
-  if (route) session.engineRoute = route;
+  if (route) { session.engineRoute = route; if (!picked && EffortLevels.ofRole(config, decided.tier)) session.threadEffort = EffortLevels.ofRole(config, decided.tier); }
   else {
     if (decided.fallback) logEvent({ kind: 'steward_thread_model_fallback', tier: decided.tier, providerId: decided.providerId, sessionId: session.id });
     // 133d:那一档没配 → 不留给全局缺省(可能是 Agent CLI),按 06i 的顺序挑一个 OpenAI 兼容端点。

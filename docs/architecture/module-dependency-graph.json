@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 205,
-    "providedSymbols": 6275,
-    "requiredSymbols": 6485,
-    "edges": 1462,
+    "providedSymbols": 6277,
+    "requiredSymbols": 6493,
+    "edges": 1467,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -496,8 +496,10 @@
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
         "CLAUDE_THINKING_EFFORTS",
+        "THINKING_LEVELS",
         "agentCliRetired",
         "agentCliRetiredError",
+        "cleanModelEfforts",
         "isAgentCliType",
         "isClaudeCodeRoute",
         "normalizeAgentCliType",
@@ -1294,6 +1296,13 @@
           "symbol": "CLAUDE_THINKING_EFFORTS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "cleanModelEfforts",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -5651,6 +5660,20 @@
         "EffortLevels"
       ],
       "requires": [
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "cleanModelEfforts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "THINKING_LEVELS",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "04i-provider-anthropic.js",
           "symbol": "normalizeAnthropicThinking",
@@ -12435,6 +12458,13 @@
         },
         {
           "provider": "01f-agent-cli-types.js",
+          "symbol": "cleanModelEfforts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
           "symbol": "isClaudeCodeRoute",
           "kinds": [
             "call"
@@ -12485,6 +12515,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "ToolboxHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
           "kinds": [
             "read"
           ]
@@ -16856,6 +16893,13 @@
           ]
         },
         {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "05-claude-engine.js",
           "symbol": "activeOpenAiProvider",
           "kinds": [
@@ -19473,6 +19517,13 @@
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -38518,6 +38569,13 @@
           ]
         },
         {
+          "provider": "04ic-effort-levels.js",
+          "symbol": "EffortLevels",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06b-prompt-registry.js",
           "symbol": "getPromptPack",
           "kinds": [
@@ -53898,6 +53956,7 @@
         "AGENT_CLI_TYPES",
         "CLAUDE_THINKING_EFFORTS",
         "agentCliRetired",
+        "cleanModelEfforts",
         "isAgentCliType",
         "isClaudeCodeRoute",
         "normalizeAgentCliType"
@@ -55145,6 +55204,15 @@
       "to": "04i-provider-wire.js",
       "symbols": [
         "providerWireProtocol"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04ic-effort-levels.js",
+      "to": "01f-agent-cli-types.js",
+      "symbols": [
+        "THINKING_LEVELS",
+        "cleanModelEfforts"
       ],
       "direction": "backward"
     },
@@ -57502,6 +57570,7 @@
         "AGENT_CLI_DEFAULT_TYPE",
         "agentCliRetired",
         "agentCliRetiredError",
+        "cleanModelEfforts",
         "isClaudeCodeRoute"
       ],
       "direction": "backward"
@@ -57531,6 +57600,14 @@
         "ToolboxHooks",
         "invalidateMcpRuntime",
         "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "06k-config-patch.js",
+      "to": "04ic-effort-levels.js",
+      "symbols": [
+        "EffortLevels"
       ],
       "direction": "backward"
     },
@@ -58704,6 +58781,14 @@
     },
     {
       "from": "09-workflow.js",
+      "to": "04ic-effort-levels.js",
+      "symbols": [
+        "EffortLevels"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "09-workflow.js",
       "to": "05-claude-engine.js",
       "symbols": [
         "activeOpenAiProvider",
@@ -59370,6 +59455,14 @@
         "providerReasoningEffort",
         "providerWireContextExceeded",
         "providerWireProtocol"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10-context-governance.js",
+      "to": "04ic-effort-levels.js",
+      "symbols": [
+        "EffortLevels"
       ],
       "direction": "backward"
     },
@@ -68646,6 +68739,14 @@
         "questionNeedsCard",
         "stopSession",
         "turnSettlers"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13q-steward-runner-turn.js",
+      "to": "04ic-effort-levels.js",
+      "symbols": [
+        "EffortLevels"
       ],
       "direction": "backward"
     },

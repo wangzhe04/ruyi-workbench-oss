@@ -1,7 +1,7 @@
 'use strict';
 import { stewardExemptCategoryLabel } from './permission-summary.js';
 import { bindModelSelect, fillProviderSelect, providerModels } from './model-catalog.js';
-import { unroutedRoute } from './model-choice.js';
+import { stewardThreadRoute } from './model-choice.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { appendSettingsReceipt } from './steward-settings-receipt.js';
 
@@ -283,31 +283,9 @@ function localStamp(at) {
   return new Date(when.getTime() - when.getTimezoneOffset() * 60000).toISOString().replace('T', ' ').slice(0, 19);
 }
 
-// 02 先给新线程选路由，13q 保留可用的对话路由，其余情况才进入 06i 的管家回退顺序。
 function stewardThreadDefault(cfg, t) {
-  const providers = stewardChatProviders(cfg).filter(p => p.id && p.enabled !== false
-    && p.id !== 'claude-cli' && !p.id.startsWith('toolbox-'));
-  const resolve = route => {
-    const provider = route && providers.find(p => p.id === route.providerId);
-    if (!provider) return null;
-    const { model, nonChat } = stewardModelTarget(provider, route.model);
-    return nonChat ? null : { provider, model };
-  };
-  const inherited = unroutedRoute(cfg);
-  const global = resolve({ providerId: cfg.activeProvider });
-  const current = inherited === undefined ? global : resolve(inherited);
-  const last = cfg.lastUsedEngineRoute;
-  const selected = current || resolve({ providerId: cfg.stewardProviderId, model: cfg.stewardModel })
-    || global || (last?.engine === 'openai' && resolve(last));
-  // 上次用的是 CLI 时，只有服务端知道它还在不在。若两种结果不同，不预告具体服务。
-  if (inherited?.engine === 'agent' && global && (selected.provider !== global.provider || selected.model !== global.model)) {
-    return t('settings.steward.threadModels.auto');
-  }
-  if (!selected && inherited === null) return t('settings.steward.fallback.noPrimary');
-  const target = selected || resolve({ providerId: providers.find(p => !stewardModelTarget(p).nonChat)?.id });
-  if (!target) return t('settings.steward.fallback.unavailable');
-  const { provider, model } = target;
-  return [provider.label || provider.id, model].filter(Boolean).join(' · ');
+  const target = stewardThreadRoute(cfg);
+  return target.provider ? [target.provider.label || target.provider.id, target.model].filter(Boolean).join(' · ') : t(target.said);
 }
 
 function nonChatReason(t, kind, model) {

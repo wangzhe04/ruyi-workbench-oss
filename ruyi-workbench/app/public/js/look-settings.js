@@ -6,6 +6,7 @@ import { icon } from './icons.js';
 import { LOOK_EVENT, isNextLook } from './look.js';
 import { createMoves } from './look-moves.js';
 import { settingsLines } from './look-settings-lines.js';
+import { modelTable } from './model-table.js';
 import { findSettings } from './look-settings-search.js';
 
 const lines = [
@@ -66,7 +67,7 @@ function land(node) {
 
 // A visit lasts until the dialog closes. The tab panels stay mounted (including their unsaved forms).
 // Only immediate controls travel to a line. Restore them before looking up a field or navigating.
-export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
+export function openLookSettings(modal, state, switchTab, onWritten, refresh, save) {
   const visit = createMoves(), { listen, add, later } = visit;
   const head = modal.querySelector('.modal-head'), main = modal.querySelector('.settings-main');
   const page = add(el('div', 'look-settings'), main.parentElement, main);
@@ -260,7 +261,8 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     const after = [...results.children].map(node => node.textContent).join('\0');
     (after === before && results.children[active] || search).focus();
   }
-  const repaint = () => { paint(); refreshResults(); };
+  const table = modelTable({ visit, state, save });
+  const repaint = () => { paint(); refreshResults(); table(); };
   listen(modal, 'settings:panels', panels);
   listen(document, CONFIG_CHANGED_EVENT, event => {
     const lang = state.config?.locale;

@@ -19,6 +19,9 @@
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
 const CLAUDE_THINKING_EFFORTS = Object.freeze(['', 'low', 'medium', 'high', 'xhigh', 'max']);
+// 4.0: the names of the levels of thinking there are, and config.modelEfforts, the level of each role with a model of its own ('' = none chosen). What it does: 04ic.
+const THINKING_LEVELS = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const cleanModelEfforts = raw => Object.fromEntries(Object.entries(Object(raw)).filter(([role, level]) => ['steward', 'strong', 'fast', 'subagent'].includes(role) && (level === '' || THINKING_LEVELS.includes(level))));
 const AGENT_CLI_TYPES = Object.freeze({
   claude: Object.freeze({
     id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument', retired: false,

@@ -529,7 +529,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const progress = () => ({ completedNodes: nodes.filter(n => n.completedAt && terminal(n)).length, totalNodes: nodes.length });
   const providerForNode = n => {
     if (n.engine === 'claude') return provider;
-    const pinned = n.providerId ? resolveProvider(config, n.providerId) : resolveProvider(config, run.providerId) || provider;
+    // The service that is set for helpers has their level (config.modelEfforts), on every way here: a retry, a resumed run, the repair of JSON.
+    const chosen = resolveProvider(config, n.providerId || run.providerId), pinned = n.providerId ? chosen : (chosen && chosen.id === config.subagentPreferredProvider ? EffortLevels.asRole(chosen, config, 'subagent') : chosen) || provider;
     // Auxiliary calls (JSON repair) read provider.model directly.
     const model = modelForNode(n);
     return pinned && model ? { ...pinned, model } : pinned;

@@ -6,8 +6,9 @@
 //   any other service (a gateway, this computer)  Low / High / Max. A level saved before stays as it is and is sent (`takes`): nobody knows that it is wrong.
 //                                                 A Claude there, spoken to in the way of Anthropic, never has more than the model itself has
 //   provider.effortChoices[model]                  what the person has set for one model: goes before both; an empty list means no levels
+// config.modelEfforts[role] is the level of a role that has a model of its own (Settings, who uses which model): it goes before the one of the service.
 const EffortLevels = (() => {
-  const ORDER = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+  const ORDER = THINKING_LEVELS;
   const FIVE = 'low medium high xhigh max', SIX = 'none ' + FIVE, FOUR = 'none low medium high xhigh', COMMON = 'low high max';
   // [name of the model, its levels, the one it uses when none is sent ('' = not documented)]. First match, on the lowercase name without a vendor in front.
   // `takes`: not sure about these; what was saved before is sent, too.
@@ -75,6 +76,8 @@ const EffortLevels = (() => {
     const at = ORDER.indexOf(wanted), high = ORDER.indexOf('high'), far = level => Math.abs(ORDER.indexOf(level) - at) + Math.abs(ORDER.indexOf(level) - high) / 10;
     return row.levels.filter(level => level !== 'none').sort((a, b) => far(a) - far(b))[0] || '';
   }
+  const ofRole = (config, role) => (config?.newLook && cleanModelEfforts(config.modelEfforts)[role]) || '';   // chosen in the new look, so it works only there
+  const asRole = (provider, config, role) => (provider && ofRole(config, role) ? { ...provider, reasoningEffort: ofRole(config, role) } : provider);
   // What stands in config.json: only names of the table, in its order.
   function cleanChoices(raw) {
     const out = {};
@@ -84,5 +87,5 @@ const EffortLevels = (() => {
     }
     return out;
   }
-  return Object.freeze({ ORDER, CLI, UNKNOWN, rules, match, of, settle, cleanChoices });
+  return Object.freeze({ ORDER, CLI, UNKNOWN, rules, match, of, settle, cleanChoices, ofRole, asRole });
 })();

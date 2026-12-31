@@ -5307,7 +5307,7 @@ async function runSessionTurn(input) {
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
-      const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0, effort = threadTurnEffort(config, applySessionEffort(session), provider);
+      const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0, effort = threadTurnEffort(config, applySessionEffort(session), provider) ?? (session.id === STEWARD_SESSION_ID && config.stewardProviderId && EffortLevels.ofRole(config, 'steward') || undefined);   // the steward's own level counts when he has a model of his own (Settings, who uses which model)
       assertSessionExecutionOwner(session.id, settleEntry);
       lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
       // 第27f波:标记本会话处于无人值守回合(供 CLI 桥的权限超时→存档暂停判定;provider 路径用闭包 driverAuto)。serial 回合,进出平衡。

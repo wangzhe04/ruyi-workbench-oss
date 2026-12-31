@@ -9,16 +9,17 @@ import { EFFORT_ORDER, effortName, providerEffort } from './thread-effort.js';
 //   model() → the model it is about now; changed(what) after each change: 'level' or 'levels'
 //   saved() → the same service as it is saved. The levels were given for that address and protocol: as long as the draft has others the common three stand
 //             here, and which levels a model has cannot be said yet
+//   label(), empty(row) → the name of the list, and what its first entry (none chosen) says; fix(true): these levels cannot be edited (a program on this computer)
 const AIMED = ['baseUrl', 'apiStyle', 'anthropicThinking'];
-export function effortField({ provider, saved = () => provider, model = () => provider.model || provider.models?.[0]?.id || '', changed = () => {} }) {
+export function effortField({ provider, saved = () => provider, model = () => provider.model || provider.models?.[0]?.id || '', changed = () => {}, label = () => t('provider.reasoningEffort'), empty = () => t('provider.reasoningEffort.default') }) {
   const node = el('div', 'effort-field'), pick = el('select', 'prov-effort-select'), none = el('span', 'effort-none muted'), open = el('button', 'file-label effort-open'), edit = el('div', 'effort-edit');
-  pick.setAttribute('aria-label', t('provider.reasoningEffort')); open.type = 'button'; edit.hidden = true; edit.setAttribute('role', 'group');
-  let off = false;
+  open.type = 'button'; edit.hidden = true; edit.setAttribute('role', 'group');
+  let off = false, fixed = false;
   function paint() {
     const id = model(), was = saved(), sure = Boolean(was) && AIMED.every(key => (provider[key] || '') === (was[key] || '')), { row, levels, current } = providerEffort(sure ? provider : { ...provider, effortRules: null }, id);
-    pick.replaceChildren(...['', ...levels].map(value => { const one = el('option', '', value ? effortName(row, value) : t('provider.reasoningEffort.default')); one.value = value; return one; }));
-    pick.value = current; pick.disabled = off; pick.hidden = !levels.length; none.hidden = Boolean(levels.length); none.textContent = t('effort.none');
-    open.textContent = t('effort.edit'); open.hidden = !id || !sure; open.setAttribute('aria-expanded', String(!edit.hidden)); if (open.hidden) edit.hidden = true;
+    pick.replaceChildren(...['', ...levels].map(value => { const one = el('option', '', value ? effortName(row, value) : empty(row)); one.value = value; return one; }));
+    pick.setAttribute('aria-label', label()); pick.value = current; pick.disabled = off; pick.hidden = !levels.length; none.hidden = Boolean(levels.length); none.textContent = t('effort.none');
+    open.textContent = t('effort.edit'); open.title = t('effort.which', { model: id }); open.hidden = !id || !sure || fixed; open.setAttribute('aria-expanded', String(!edit.hidden)); if (open.hidden) edit.hidden = true;
     if (edit.hidden) return;
     edit.setAttribute('aria-label', t('effort.which', { model: id }));
     const focus = edit.contains(document.activeElement) ? document.activeElement.dataset.level ?? 'auto' : null;
@@ -36,7 +37,8 @@ export function effortField({ provider, saved = () => provider, model = () => pr
     paint(); changed('levels');
   }
   pick.onchange = () => { provider.reasoningEffort = pick.value; changed('level'); };
+  node.addEventListener('keydown', event => { if (event.key !== 'Escape' || event.isComposing || edit.hidden) return; event.preventDefault(); event.stopPropagation(); edit.hidden = true; paint(); open.focus(); });
   open.onclick = () => { edit.hidden = !edit.hidden; paint(); if (!edit.hidden) edit.querySelector('input').focus(); };
   node.append(pick, none, open, edit); paint();
-  return { node, paint, enable(on) { off = !on; pick.disabled = off; } };
+  return { node, paint, fix(on) { fixed = on; }, enable(on) { off = !on; pick.disabled = off; } };
 }

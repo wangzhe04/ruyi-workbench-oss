@@ -32,12 +32,15 @@ export const providerEffort = (provider, model = provider?.model || provider?.mo
   return { row, levels: effortLevels(row, current), current };
 };
 
+// Thinking is switched off at this service: no level is sent, whoever asks.
+export const thinkingOff = provider => Boolean(provider?.anthropicThinking === 'off' && providerApiStyleMeta(provider.apiStyle).anthropicOptions);
+
 // Match threadTurnEffort. A saved empty string means the model default even on a service set to high.
 // → { off } thinking is switched off at this service, or { row, levels, current: the level that is sent, shown: the level that works (the default of the model, too), refused, providerMode }
 export function effortForThread(session, route, config) {
   const providerMode = route.engine === 'openai';
   const provider = providerMode ? config.providers?.find(one => one.id === route.providerId) : null;
-  if (provider?.anthropicThinking === 'off' && providerApiStyleMeta(provider.apiStyle).anthropicOptions) return { off: true };
+  if (thinkingOff(provider)) return { off: true };
   const model = route.model || (providerMode ? provider?.model || provider?.models?.[0]?.id : config.model) || '';
   const row = providerMode ? effortRow(provider?.effortRules, model, provider?.effortChoices) : effortRow(config.agentEffortRules?.[normalizeAgentCliType(route.agentCliType)], model);
   const saved = EFFORT_ORDER.includes(session?.threadEffort) || session?.threadEffort === '' ? session.threadEffort : (providerMode ? provider?.reasoningEffort : config.claudeThinkingEffort) || '';

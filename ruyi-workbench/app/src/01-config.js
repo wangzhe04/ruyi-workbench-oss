@@ -59,6 +59,7 @@ function defaultConfig() {
     // its native compactor, while an OpenAI-compatible provider uses its active model.
     compactProviderId: '',
     compactModel: '',
+    modelEfforts: {},   // 4.0: { steward | strong | fast | subagent: level }, only for a role with a model of its own (04ic)
     // Conversation limits are route/model scoped; never use the selected summarizer's window here.
     contextWindowOverrides: {},
     maxTurns: '',
@@ -1385,6 +1386,7 @@ function normalizeConfig(raw, opts = {}) {
   // The selected compactor is deliberately independent from activeProvider/model so switching chat
   // engines does not silently change a user's preferred local summarizer. Missing providers are retained
   // as an empty/default selection instead of guessing another endpoint.
+  { const clean = cleanModelEfforts(config.modelEfforts); if (JSON.stringify(clean) !== JSON.stringify(config.modelEfforts)) { config.modelEfforts = clean; changed = true; } }
   for (const key of ['compactProviderId', 'compactModel']) {
     const clean = typeof config[key] === 'string' ? config[key].trim().slice(0, 400) : '';
     if (clean !== config[key]) { config[key] = clean; changed = true; }
