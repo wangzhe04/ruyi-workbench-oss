@@ -1522,7 +1522,7 @@ export function createStewardSettingsDomain({
     for (const row of rows) {
       const sessionId = String((row && row.sessionId) || '');
       if (!sessionId) continue;
-      const option = el('option', '', String(row.missionTitle || row.title || sessionId));
+      const option = el('option', '', (row.missionTitle || row.title ? threadShownTitle({ title: row.missionTitle || row.title }, t('session.untitled')) : sessionId));
       option.value = sessionId;
       select.appendChild(option);
     }

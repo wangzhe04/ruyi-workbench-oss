@@ -1199,7 +1199,8 @@
   "session.searchContinue": "Continue search",
   "session.searchPreparing": "Preparing the search index. Available keyword results appear first.",
   "session.searchPreparingCoverage": "Indexing ({{indexed}}/{{total}}). Showing keyword matches first.",
-  "session.searchPreviewEmpty": "No keyword matches in the available data yet. Preparing the search index.",
+  "session.searchPreviewEmpty": "Nothing found yet. Still looking.",
+  "session.searchIndexing": "Nothing found yet. Building the index ({{indexed}} / {{total}}).",
   "session.searchWords": "Contains these words",
   "session.searchRelated": "May be related",
   "session.searchRelatedRow": "May be related: {{title}}",
@@ -6470,7 +6471,7 @@
   ,"rail.word.stopped": "Stopped"
   ,"rail.rowName": "{{title}}, {{word}}"
   ,"rail.addTo": "Start another one in “{{task}}”"
-  ,"rail.earlierCount": "Earlier, {{n}}"
+  ,"rail.earlierCount": "{{n}} earlier"
   ,"rail.liveCount": "{{n}} running"
   ,"rail.liveSteward": "The steward is at work"
   ,"rail.stopAll": "Stop all"

@@ -1,6 +1,7 @@
 'use strict';
 
-import { threadLastTurnFailed } from './thread-facts.js';
+import { agentCliMeta } from './agent-cli-registry.js';
+import { threadLastTurnFailed, threadShownTitle } from './thread-facts.js';
 import { isNextLook } from './look.js';
 import { icon } from './icons.js';
 import { clockOf, sinceOf } from './look-time.js';
@@ -48,16 +49,18 @@ const WEEK = 7 * 86400000, IN_SIGHT = 8;
 const latest = (a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
 const rested = (group, now) => !group.live && !group.pinned && now - (Date.parse(group.updatedAt) || 0) > WEEK;
 // kept: what this function gave last time, or null when the page opens (or a new day begins while nobody looks). groups: { missionId, updatedAt, live, pinned }.
+// older: loaded from behind the page's first part (createOlder); it belongs under "earlier", however lately it was used.
 // The first time: used last stands on top, and what has rested for a week lies under "earlier", but at least eight stay in sight. After that nothing moves by
 // itself: what is new comes on top; what lies under "earlier" and is used again comes on top, once.
 export function keepPlaces(kept, groups, now = Date.now()) {
   if (!kept) {
     const sorted = [...groups].sort(latest);
-    return { order: sorted.map(one => one.missionId), earlier: new Set(sorted.filter((one, at) => at >= IN_SIGHT && rested(one, now)).map(one => one.missionId)), used: new Map(sorted.map(one => [one.missionId, one.updatedAt])) };
+    return { order: sorted.map(one => one.missionId), earlier: new Set(sorted.filter((one, at) => one.older || at >= IN_SIGHT && rested(one, now)).map(one => one.missionId)), used: new Map(sorted.map(one => [one.missionId, one.updatedAt])) };
   }
   const here = new Map(groups.map(one => [one.missionId, one])), known = new Set(kept.order), earlier = new Set(kept.earlier), used = new Map(kept.used);
-  const added = groups.filter(one => !known.has(one.missionId)).sort(latest), late = added.filter(one => rested(one, now)), front = added.filter(one => !rested(one, now));
-  for (const id of kept.earlier) { const one = here.get(id); if (one && (one.live || (one.updatedAt !== kept.used.get(id) && !rested(one, now)))) { earlier.delete(id); front.push(one); } }
+  const under = one => one.older || rested(one, now);
+  const added = groups.filter(one => !known.has(one.missionId)).sort(latest), late = added.filter(under), front = added.filter(one => !under(one));
+  for (const id of kept.earlier) { const one = here.get(id); if (one && (one.live || (one.updatedAt !== kept.used.get(id) && !under(one)))) { earlier.delete(id); front.push(one); } }
   const moved = new Set(front.map(one => one.missionId));
   for (const one of late) earlier.add(one.missionId);
   for (const one of added) used.set(one.missionId, one.updatedAt);
@@ -71,6 +74,80 @@ export function standing(places, groups) {
 }
 // The threads of one task are its steps: in the order in which they were begun, which never changes.
 export const byBirth = rows => [...rows].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.sessionId || '').localeCompare(String(b.sessionId || '')));
+
+// The name of the service (or of the command line program) that answers by this route; '' when nobody knows.
+export function serviceOf(route, config, t) {
+  if (!route) return '';
+  if (route.engine !== 'openai') return agentCliMeta(route.agentCliType).label;
+  const provider = (config?.providers || []).find(one => one && one.id === route.providerId);
+  return String(provider?.label || provider?.id || '');
+}
+
+/* ═════ the threads behind the first part ═════ */
+// The server gives the threads it counts as current and says how many more there are. The list asks for them part by part, and by name for one that was opened by
+// another way. What was asked stays asked while the page lives, so a list that is read anew after an event has them again.
+export const OLDER_PART = 60;
+export function createOlder() {
+  let asked = 0, left = 0;
+  const kept = new Set();
+  return {
+    query: () => (asked ? '&older=' + asked : '') + (kept.size ? '&with=' + encodeURIComponent([...kept].join(',')) : ''),
+    told(number) { left = Math.max(0, Number(number) || 0); },
+    left: () => left,
+    asked: () => asked,
+    more() { asked += OLDER_PART; },
+    // → true when it is a new name. The last sixty are kept: the server takes no more at once.
+    keep(id) {
+      const name = String(id || '');
+      if (!name || kept.has(name)) return false;
+      kept.add(name); if (kept.size > OLDER_PART) kept.delete(kept.values().next().value);
+      return true;
+    },
+  };
+}
+
+/* ═════ in sight ═════ */
+// A thread that is opened from elsewhere (an answer card, Ctrl+K, search, a notice) is brought into sight. Not when its own line was pressed, not while the
+// person's hand is in the list, and nothing moves when the line is seen already. → 'absent': the list has no line for it (yet).
+const HAND = 1500;
+export function createReveal({ now = () => Date.now() } = {}) {
+  let done = '', hand = -HAND;
+  const heard = new WeakSet();
+  const inSight = (node) => {
+    const box = node.getBoundingClientRect();
+    for (let up = node.parentElement; up; up = up.parentElement) {
+      if (up.scrollHeight <= up.clientHeight) continue;
+      const frame = up.getBoundingClientRect();
+      if (box.top < frame.top || box.bottom > frame.bottom) return false;
+    }
+    return true;
+  };
+  return {
+    seen(id) { done = String(id || ''); },   // pressed in the list, or not opened by the person at all
+    forget() { done = ''; hand = -HAND; },  // the list shows something else (a search): look again when it is back
+    touched() { hand = now(); },
+    // After a drawing of the list: listen for the person's hand, then bring the opened one into sight. own: nobody opened it, the steward picked it.
+    // missing(id): there is no line for it although the rows are read (ready) — ask for it by name.
+    show(host, id, { own = false, ready = true, missing = () => {} } = {}) {
+      const pane = host.parentNode;
+      if (pane?.addEventListener && !heard.has(pane)) { heard.add(pane); for (const kind of ['wheel', 'keydown', 'pointerdown', 'touchmove']) pane.addEventListener(kind, () => this.touched(), { capture: true, passive: true }); }
+      if (own) this.seen(id);
+      else if (this.to(host, id) === 'absent' && ready) missing(id);
+    },
+    to(host, id) {
+      const name = String(id || '');
+      if (!name) { done = ''; return ''; }
+      if (name === done) return '';
+      const line = [...host.querySelectorAll('li.steward-board-thread[data-session-id]')].find(node => node.dataset.sessionId === name);
+      if (!line) return 'absent';
+      if (!line.getClientRects().length) return '';   // the list is not on the screen
+      done = name;
+      if (now() - hand < HAND || inSight(line)) return '';
+      line.scrollIntoView({ block: 'nearest' });
+      return name;
+    },
+  };
+}
 
 /* ═════ finished, and nobody has looked yet ═════ */
 // The server keeps it with the thread (row.seenTurnSeq, the last round that stood in front of the person), so every window and both views say the same. A round is
@@ -153,7 +230,8 @@ export function focusBeside(host, at) {
   if (typeof node?.focus !== 'function') return false;
   node.focus({ preventScroll: true }); return true;
 }
-export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, activity = () => '', trouble = () => '', used = async () => null, keep = null, looking = () => '', reach = () => Infinity, missed = () => {}, pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null, more = () => [] }) {
+export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, activity = () => '', trouble = () => '', used = async () => null, keep = null, looking = () => '', reach = () => Infinity, missed = () => {}, pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null, more = () => [], older = null, loadOlder = () => {} }) {
+  let fresh = null;   // the lines that "earlier" had when more was asked for: the first one that is new gets the keyboard
   let only = '', inside = '', kept = '', folded = new Set(keep?.read() || []), asked = 0;
   let places = null, day = '', open = false, sections = new Map(), rowsNow = [], stopping = false, told = '', quiet = false, stewardBusy = false;
   // Refused: this thread is asked for again in a second, then in two, four, … up to a minute, and not in between, whatever is typed; pressing its line begins
@@ -225,19 +303,39 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     if (entry.add.title !== add) { entry.add.title = add; entry.add.setAttribute('aria-label', add); }
     return entry;
   }
-  function earlierPart(count) {
-    const entry = part('earlier', one => { one.head = el('div', 'rail-gh'); one.toggle = el('button', 'rail-gh-toggle'); one.toggle.type = 'button'; one.toggle.onclick = () => { open = !open; repaint(); }; one.head.append(one.toggle); });
-    const text = t('rail.earlierCount', { n: count });
+  // count: the lines under "earlier" and those the server still has. own: of the former, none was asked for part by part, so opening it asks for the first part.
+  function earlierPart(count, own) {
+    const entry = part('earlier', one => {
+      one.head = el('div', 'rail-gh'); one.toggle = el('button', 'rail-gh-toggle'); one.toggle.type = 'button'; one.head.append(one.toggle);
+      one.tail = el('button', 'rail-gh-toggle rail-older'); one.tail.type = 'button';
+    });
+    entry.toggle.onclick = () => { open = !open; if (open && own) ask(entry); repaint(); };
+    entry.tail.onclick = () => ask(entry);
+    const text = t('rail.earlierCount', { n: count }), tail = older?.left() ? t('rail.earlierCount', { n: older.left() }) : '';
     if (entry.toggle.textContent !== text) entry.toggle.textContent = text;
+    if (tail && entry.tail.textContent !== tail) entry.tail.textContent = tail;
     entry.toggle.setAttribute('aria-expanded', String(open));
     return entry;
+  }
+  function ask(entry) {
+    if (!older?.left()) return;
+    fresh = new Set([...entry.list.querySelectorAll('li.steward-board-thread[data-session-id]')].map(node => node.dataset.sessionId));
+    older.more(); loadOlder();
+  }
+  function arrived(entry) {
+    if (!fresh || !entry) return;
+    const line = [...entry.list.querySelectorAll('li.steward-board-thread[data-session-id]')].find(node => !fresh.has(node.dataset.sessionId));
+    if (!line) return;
+    fresh = null;
+    const active = globalThis.document?.activeElement;   // somebody who went elsewhere meanwhile is left there
+    if (!active || active === globalThis.document.body || entry.section.contains(active)) line.querySelector('.steward-board-thread-title')?.focus({ preventScroll: true });
   }
 
   // groups: the tasks of steward-board.js, each with its lines. Several threads: the name of the task and its lines below. One thread: a line without a heading; those that follow
   // each other form one part. Returns what the board keeps for the focus and for the live line (units), and the parts.
   function paint(host, groups, selected, rows) {
     rowsNow = rows;
-    const tasks = groups.map(group => ({ ...group, rows: byBirth(group.rows), live: group.rows.some(row => ['needs_you', 'running'].includes(stateOf(row))), pinned: group.rows.some(pinnedOf) }));
+    const tasks = groups.map(group => ({ ...group, rows: byBirth(group.rows), live: group.rows.some(row => ['needs_you', 'running'].includes(stateOf(row))), pinned: group.rows.some(pinnedOf), older: group.rows.every(row => row.older === true) }));
     places = keepPlaces(places, tasks); day ||= new Date().toDateString();
     leaves(String(selected || ''), rows);
     const { front, earlier } = standing(places, tasks), units = new Map(), parts = [], next = new Map();
@@ -245,7 +343,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     // still shows what a bold name asks one to look at (waits, has failed, has ended and nobody has seen it), and the thread one is in.
     const shows = row => !only || kindOf(row) === only || String(row.sessionId) === kept, stays = row => String(row.sessionId) === String(selected || '') || wordOf(row).need || wordOf(row).mark === 'wait' || kindOf(row) === 'fail';
     const linesOf = (group, rows = group.rows.filter(shows)) => rows.map(row => { const [key, unit] = line({ ...group, key: row.sessionId, rows: [row] }, selected); units.set(key, unit); return dress(unit.nodes[0], row, selected); });
-    const put = (key, entry, nodes) => { reconcile(entry.list, nodes); reconcile(entry.section, [entry.head, entry.list].filter(Boolean)); next.set(key, entry); parts.push(entry.section); };
+    const put = (key, entry, nodes, tail = null) => { reconcile(entry.list, nodes); reconcile(entry.section, [entry.head, entry.list, tail].filter(Boolean)); next.set(key, entry); parts.push(entry.section); };
     let loose = null, runs = 0;
     const flush = () => { if (loose) { const key = 'loose:' + runs++; put(key, part(key, () => {}), loose); loose = null; } };
     for (const group of only ? [...front, ...earlier] : front) {
@@ -253,13 +351,15 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
       if (group.rows.length > 1 || group.threadCount > 1) { flush(); put('m:' + group.missionId, jobPart(group, only ? group.rows.filter(shows).length : group.rows.length), linesOf(group, group.rows.filter(row => shows(row) && (only || !folded.has(group.missionId) || stays(row))))); } else (loose ||= []).push(...linesOf(group));
     }
     flush();
-    if (earlier.length && !only) {
+    const left = older?.left() || 0;
+    if ((earlier.length || left) && !only) {
       // Closed, it still shows the thread one is in: else nothing on the left says where one is.
       const all = earlier.flatMap(group => group.rows.map(row => [group, row])), inside = all.filter(([, row]) => open || String(row.sessionId) === String(selected || ''));
-      put('earlier', earlierPart(all.length), inside.flatMap(([group, row]) => linesOf({ ...group, rows: [row] })));
+      const entry = earlierPart(all.length + left, !older?.asked() && all.every(([, row]) => row.older === true));
+      put('earlier', entry, inside.flatMap(([group, row]) => linesOf({ ...group, rows: [row] })), open && left && all.length ? entry.tail : null);
     }
     if (only && !parts.length) { const none = part('none', one => { one.head = el('p', 'steward-board-empty', ''); }); none.head.textContent = t('rail.noneNow', { word: t(COUNTED[only]) }); put('none', none, []); }
-    reconcile(host, parts); sections = next; tick();
+    reconcile(host, parts); sections = next; arrived(next.get('earlier')); tick();
     return { units, sections: new Map(next), printed: tasks.length };
   }
 
@@ -273,10 +373,11 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   }
 
   /* ───── the four numbers on top ───── */
+  const sumsOf = rows => { const sums = { run: 0, wait: 0, queue: 0, fail: 0 }; for (const row of rows) { const kind = kindOf(row); if (kind) sums[kind] += 1; } return sums; };
   // They count what the list on the left knows, so they and the lines never differ. Pressed: only these threads; pressed again, or when one looks for something: all.
   function count(rows) {
     const host = byId('railCounts'); if (!host) return;
-    const sums = { run: 0, wait: 0, queue: 0, fail: 0 }; for (const row of rows) { const kind = kindOf(row); if (kind) sums[kind] += 1; }
+    const sums = sumsOf(rows);
     if (!host.firstChild) for (const kind of Object.keys(sums)) {
       const one = el('button', 'look-count'); one.type = 'button'; one.dataset.kind = kind; one.append(el('span', ''), el('strong', ''));
       one.onclick = () => { only = only === kind ? '' : kind; kept = ''; count(rowsNow); repaint(); }; host.append(one);
@@ -332,7 +433,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   const tell = (text, of = 'threads') => { told = text ? of : ''; note(text); };
   const say = (text, of) => { tell(text, of); if (byId('stewardBoardNote')?.checkVisibility?.({ visibilityProperty: true }) === false) toast(text); };
   function foot(rows) {
-    rowNews.hear(rows, row => {
+    rowNews.hear(rows.filter(row => row.older !== true), row => {
       const state = stateOf(row), shown = rowWord(row, state, known.has(row));
       // A read receipt clears the rail mark. The report still needs the actual result.
       const current = shown.word ? shown : rowWord(row, state);
@@ -371,7 +472,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
       const { stopped, left, steward: him } = await stopEverything(running, calls);
       if (him === 'stopped') stewardBusy = false;
       await afterStop();
-      const names = left.map(row => row.displayTitle || row.title || row.sessionId).concat(him === 'left' ? t('shell.lens.steward') : []);
+      const names = left.map(row => threadShownTitle(row, t('session.untitled'))).concat(him === 'left' ? t('shell.lens.steward') : []);
       const text = names.length ? t('rail.stoppedSome', { n: stopped, names: names.join(t('common.listSeparator')) }) : stopped ? t('rail.stoppedAll', { n: stopped }) : '';
       say(him === 'stopped' ? t(text ? 'rail.andSteward' : 'rail.stoppedSteward', { text }) : text || t('rail.nothingRuns'), him === 'stopped' ? 'steward' : 'threads');
       return { stopped, left, steward: him };
@@ -380,6 +481,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
 
   return Object.freeze({
     on, dress, paint, look, watch, foot, steward, stopAll,
+    sums: sumsOf,   // the board says the same numbers as the ones on top (steward-board.js)
     // The line of a thread at work is filled in place, the list is not drawn again (steward-board.js, paintRailLive).
     live(li, row) { if (on() && kindOf(row)) second(li, about(row, wordOf(row).mark)); },
     showAll() { if (only) { only = ''; count(rowsNow); } },

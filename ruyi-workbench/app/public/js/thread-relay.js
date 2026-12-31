@@ -2,6 +2,7 @@
 import { state } from './state.js';
 import { api, apiErrorInfo, wcwToken } from './net.js';
 import { el, toast } from './util.js';
+import { threadShownTitle } from './thread-facts.js';
 import { hasTranslation, t } from './i18n.js';
 
 // A bounded sequence, with a fresh, explicit delivery review between steps.
@@ -18,7 +19,7 @@ export async function openThreadRelay({ buildModal, openExistingThread = async (
   const field = (label, input) => { const wrap = el('label', 'workflow-field'); wrap.append(el('span', '', label), input); return wrap; };
   const choose = value => {
     const select = document.createElement('select');
-    for (const row of sessions) { const option = document.createElement('option'); option.value = row.id; option.textContent = (row.title || t('relay.untitled')) + ' · ' + row.id; select.append(option); }
+    for (const row of sessions) { const option = document.createElement('option'); option.value = row.id; option.textContent = threadShownTitle({ title: row.title }, t('relay.untitled')) + ' · ' + row.id; select.append(option); }
     select.value = sessions.some(row => row.id === value) ? value : sessions[0]?.id || ''; return select;
   };
   const source = choose(rootId), review = el('section', 'thread-relay-review'), steps = el('div', 'thread-relay-steps');

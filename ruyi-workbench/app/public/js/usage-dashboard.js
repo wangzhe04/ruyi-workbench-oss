@@ -3,6 +3,7 @@
 // EC-D 第61波：用量看板领域（缓存、范围筛选、聚合与 SVG 图表）。
 import { api } from './net.js';
 import { $, el, fmtTokens, toast } from './util.js';
+import { threadShownTitle } from './thread-facts.js';
 import { getLocale, t } from './i18n.js';
 
 export function createUsageDashboardDomain({
@@ -135,7 +136,7 @@ function usageGroup(title, list, kind) {
 }
 function usageEntryName(e, kind) {
   if (kind === 'engine') return engineDisplayName(e.engine);
-  if (kind === 'session') return e.title || e.sessionId || t('usage.session.unnamed');
+  if (kind === 'session') return e.title ? threadShownTitle({ title: e.title }, t('usage.session.unnamed')) : e.sessionId || t('usage.session.unnamed');
   return e.label || e.provider || t('usage.provider.unknown');
 }
 function usageBar(entry, tok, max, kind) {

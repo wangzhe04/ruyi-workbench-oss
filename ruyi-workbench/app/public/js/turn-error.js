@@ -65,6 +65,15 @@ export function turnErrorKind(errorClass, text, { local = false } = {}) {
   return '';
 }
 
+// The head or the advice of such a card, with the name of the service in it. A Chinese name, and the word that stands for an unknown one, take no space beside
+// the Chinese words around them ("公司中转站的余额", "服务商的余额"); a Latin name keeps it. In English the word for an unknown one is small inside a sentence.
+const CHINESE = '[\\u3400-\\u9fff\\uff00-\\uffef「」]';
+const CHINESE_GAP = new RegExp(`(?<=${CHINESE}) (?=${CHINESE})`, 'g');
+export function turnSentence(t, key, name) {
+  const unknown = t('error.turn.thisProvider'), text = t(key, { provider: name || unknown }).replace(CHINESE_GAP, '');
+  return name ? text : text.replace(new RegExp(`(?<=\\S )${unknown}`), unknown.toLowerCase());
+}
+
 // 没认出来（工具出错、计划被否决……）就返回 null，调用方沿用原来的类别文案。
 export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', local = false, questionOmitted = false } = {}) {
   const split = splitTurnFailure(raw);

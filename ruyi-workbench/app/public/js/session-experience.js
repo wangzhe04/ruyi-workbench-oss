@@ -34,7 +34,7 @@ import {
 import { ARTIFACT_KIND_ICON, isTextishPath, absolute, hasEntry, summaryChanges, summaryPath, summaryPathKey, summarySources, remainingOperation, sessionAfterRollback } from './artifact-changes.js';
 import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
 import { closePopover } from './popover.js';
-import { namedProviderId, turnErrorView } from './turn-error.js';
+import { namedProviderId, turnErrorView, turnSentence } from './turn-error.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { createTranscriptRows, decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
@@ -996,11 +996,11 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
   if (view) {
     const card = el('div', 'error-card turn-error-card');
     card.dataset.kind = view.kind;
-    const params = { provider: view.provider || provider?.label || t('error.turn.thisProvider') };
+    const name = view.provider || provider?.label || '';
     const head = el('div', 'error-card-head');
-    head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t(view.titleKey, params)));
+    head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', turnSentence(t, view.titleKey, name)));
     const body = el('div', 'error-card-body');
-    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed, offer, failed));
+    body.append(el('div', 'error-card-next', turnSentence(t, view.nextKey, name)), turnErrorButtons(view, progressed, offer, failed));
     if (view.detail) body.append(errorDetail(view.detail));
     card.append(head, body);
     return card;

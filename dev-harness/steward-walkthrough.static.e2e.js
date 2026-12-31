@@ -526,7 +526,7 @@ const ok = (condition, label) => {
     // 121-K6b：那句回落搬进 missionName()，落点从「① 事项行」换成【卡头的面包屑】（§2.6，只在
     // 多线程任务时出现）；末级回落从 missionId 改成空串 —— 界面上永远不该出现内部 id，读不到
     // 名字就整段不出面包屑。判据本身一个字没松：仍然是 missionTitle > displayTitle > title。
-    ok(/String\(root\.missionTitle \|\| root\.displayTitle \|\| root\.title \|\| ''\)/.test(drawer)
+    ok(/threadShownTitle\(\{ displayTitle: root\.missionTitle \|\| root\.displayTitle, title: root\.title \}/.test(drawer)
       && /function missionName\(\)/.test(drawer),
       'H4 抽屉的任务名读行里的 missionTitle（显式容器＝用户起的名；派生＝那条线程的显示名）');
 

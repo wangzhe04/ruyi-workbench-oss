@@ -1992,3 +1992,10 @@
   :root[data-look="next"] .look-return-risk { margin-left: 4px; }
   :root[data-look="next"] .steward-composer { padding: 7px; min-height: 52px; }
 }
+
+/* 4.0 the list on the left: what was found, the older threads, and the line that is brought into sight */
+:root[data-look="next"] .rail-list .rail-search-mark { background: var(--accent-soft); color: var(--ink); font-weight: 600; border-radius: 2px; }
+:root[data-look="next"] .rail-list .rail-search-snippet { overflow-wrap: anywhere; }
+:root[data-look="next"] .rail-list .rail-group[data-group^="search"] .rail-word[data-word="when"] { display: none; }
+:root[data-look="next"] .rail-list li.steward-board-thread { scroll-margin-block: 28px; }
+:root[data-look="next"] .rail-list .steward-board-service { align-self: center; }

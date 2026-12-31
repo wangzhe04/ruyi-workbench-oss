@@ -915,7 +915,7 @@ export function createStewardDrawer({
     const missionId = String((missionRow && missionRow.missionId) || '');
     if (!missionId) return '';
     const root = missionRows.find(row => String(row.sessionId) === missionId) || missionRow || null;
-    return root ? String(root.missionTitle || root.displayTitle || root.title || '') : '';
+    return root && (root.missionTitle || root.displayTitle || root.title) ? threadShownTitle({ displayTitle: root.missionTitle || root.displayTitle, title: root.title }, t('session.untitled')) : '';
   }
 
   // ── ③ 线程页签 ──────────────────────────────────────────────────────────────
@@ -1080,7 +1080,7 @@ export function createStewardDrawer({
       const raw = String((session && session.title) || (missionRow && missionRow.title) || '');
       // 117u-G1：卡头是一行，长名字会被省略号截住 —— 所以没有「原话」可挂时改挂显示名本身，
       // 而不是把 title 摘掉：截断了却连 hover 都看不到全名，是把信息弄丢。
-      if (raw && raw !== titleNode.textContent) titleNode.title = raw;
+      if (raw && raw !== titleNode.textContent) titleNode.title = `${titleNode.textContent}\n${raw}`;   // the whole name first, then the words it came from
       else if (titleNode.textContent) titleNode.title = titleNode.textContent;
       else titleNode.removeAttribute('title');
     }
@@ -1545,7 +1545,7 @@ export function createStewardDrawer({
       const item = el('li');
       const dot = el('span', 'steward-drawer-dot');
       dot.dataset.state = threadStateOf(row);
-      item.append(dot, doc().createTextNode(` ${String(row.displayTitle || row.title || row.sessionId)} · ${stateLabel(threadStateOf(row))}`));
+      item.append(dot, doc().createTextNode(` ${threadShownTitle(row, t('session.untitled'))} · ${stateLabel(threadStateOf(row))}`));
       list.appendChild(item);
     }
   }

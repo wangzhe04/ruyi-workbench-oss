@@ -1199,7 +1199,8 @@
   "session.searchContinue": "继续搜索",
   "session.searchPreparing": "正在准备搜索索引，先显示目前可用的关键词结果。",
   "session.searchPreparingCoverage": "正在建索引（{{indexed}} / {{total}}），先显示关键词结果。",
-  "session.searchPreviewEmpty": "目前可用范围内暂无关键词命中，正在准备搜索索引。",
+  "session.searchPreviewEmpty": "暂时没找到，还在接着找。",
+  "session.searchIndexing": "暂时没找到，正在建索引（{{indexed}} / {{total}}）。",
   "session.searchWords": "包含这些词",
   "session.searchRelated": "可能相关",
   "session.searchRelatedRow": "可能相关：{{title}}",
@@ -6470,7 +6471,7 @@
   ,"rail.word.stopped": "停下了"
   ,"rail.rowName": "{{title}}，{{word}}"
   ,"rail.addTo": "在「{{task}}」里再开一个"
-  ,"rail.earlierCount": "更早，{{n}} 件"
+  ,"rail.earlierCount": "更早的 {{n}} 条"
   ,"rail.liveCount": "{{n}} 件在跑"
   ,"rail.liveSteward": "管家在忙"
   ,"rail.stopAll": "全部停下"

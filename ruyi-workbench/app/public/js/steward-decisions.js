@@ -1,6 +1,7 @@
 'use strict';
 import { describePermission, permissionPlainSummary, permissionPreviewText, isCommandTool, permissionTierMeta, clipText } from './permission-summary.js';
 import { el } from './util.js';
+import { threadShownTitle } from './thread-facts.js';
 import { buildModal } from './modal.js';
 import { askedBy, namedQuestion } from './direct-question.js';
 import { modelCardBody, modelCardSays } from './model-choice.js';
@@ -21,7 +22,7 @@ export function groupStewardDecisions(items) {
   const groups = new Map();
   for (const item of items) {
     const id = item.missionId || item.sessionId;
-    if (!groups.has(id)) groups.set(id, { id, title: item.missionTitle || item.title || '', items: [] });
+    if (!groups.has(id)) groups.set(id, { id, title: threadShownTitle({ title: item.missionTitle || item.title }, ''), items: [] });
     groups.get(id).items.push(item);
   }
   return [...groups.values()];
@@ -201,7 +202,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
     const risk = el('div', 'steward-decision-risk');
     r.describe = () => {
       const current = r.iv;
-      source.textContent = current.title || t('session.untitled');
+      source.textContent = threadShownTitle({ title: current.title }, t('session.untitled'));
       headline.textContent = modelCardSays(current, t) || clipText(current.questionSummary || current.planSummary || current.replanSummary || current.task || '', 160);
       if (current.type !== 'permission' || !current.toolName) return;
       if (onCard(current)) {

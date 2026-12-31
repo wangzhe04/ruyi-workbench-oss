@@ -751,6 +751,7 @@ async function buildMissionCard(head, runs, opts = {}) {
     // 117p-S2(30 号文 §8.3):五态判据需要的两个卡片字段 —— 都只是会话头已有字段的投影,不新增
     // 持久化来源(与 lastSay / displayTitle 同一条纪律)。缺了它们,两份五态抄写件只能把 turnSeq
     // 硬编码成 0,于是「跑过回合但头上没有 mission 账本」的管家线程永远落不进 done/stopped。
+    ...missionCardRoute(head),
     turnSeq: Math.max(0, Number(head.turnSeq) || 0),
     ...(Number.isSafeInteger(head.seenTurnSeq) ? { seenTurnSeq: head.seenTurnSeq } : {}),   // 3.5: absent = seen (02 sessionStampSeenRound)
     lastTurn: head.stewardLastTurn && typeof head.stewardLastTurn === 'object'
@@ -779,6 +780,12 @@ async function buildMissionCard(head, runs, opts = {}) {
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),
   };
+}
+
+// Who answers this thread, from its own route. A thread without one has no word here: the page then names nobody rather than the service of the settings.
+function missionCardRoute(head) {
+  const route = inferSessionEngineRoute(head);
+  return route ? { engineRoute: { ...route } } : {};
 }
 
 function missionHealthRuns(sessionId, runs, includeLive = true) {
@@ -1083,7 +1090,7 @@ function overlayMissionAggregateFields(card, row) {
 // (会话, 13e 切片的 sourceStamp, interventionRevision) 进程内缓存 —— sourceStamp 覆盖会话头与 run 来源，任一变了键就变；
 // live 层每次照常叠加。上限 256 条、按插入序淘汰；只缓存成功算出的卡，不缓存「读不到」。
 const missionSearchHitCardCache = new Map();
-const MISSION_SEARCH_HIT_CARD_CACHE_MAX = 256;
+const MISSION_SEARCH_HIT_CARD_CACHE_MAX = 5000;   // the list reads its older threads through this, again with every refresh: below their number nothing is kept at all
 async function missionCardForSearchHit(slice, overlayAt) {
   const sid = String((slice && slice.sessionId) || '');
   if (!sid) return null;
@@ -1110,6 +1117,31 @@ async function missionCardForSearchHit(slice, overlayAt) {
     }
   }
   return overlayMissionCard({ ...slice, card }, overlayAt);
+}
+
+// The threads behind the page of the list: those without a card (outside the window of 13e) and those past the limit, the newest first. The list loads them part
+// by part (?older=N) and keeps the ones somebody opened by another way (?with=a,b). left: how many are still not there. Nothing is written back to the index.
+async function missionOlderRows({ index, aggregate, missions, shown, asked, keep, overlayAt }) {
+  const onPage = new Set(shown.map(row => String(row.sessionId || '')));
+  const pool = missions.filter(row => !onPage.has(String(row.sessionId || ''))).map(row => ({ sid: String(row.sessionId || ''), at: String(row.updatedAt || ''), row }));
+  const slices = new Map(index.sessions.map(row => [String(row.sessionId || ''), row]));
+  for (const [sid, group] of aggregate.rowBySessionId) {
+    const slice = slices.get(sid);
+    if (!slice || slice.card || sid === STEWARD_SESSION_ID || slice.kind === 'orphan') continue;
+    const thread = group.threads.find(one => one.sessionId === sid);
+    pool.push({ sid, at: String((thread && thread.updatedAt) || ''), slice, group });
+  }
+  pool.sort((a, b) => b.at.localeCompare(a.at) || a.sid.localeCompare(b.sid));
+  const chosen = pool.filter((one, at) => at < asked || keep.has(one.sid)), rows = [];
+  for (const one of chosen) {
+    let row = one.row;
+    if (!row) {
+      const card = await missionCardForSearchHit(one.slice, overlayAt);
+      row = card && overlayMissionAggregateFields(card, one.group.derived ? undefined : one.group);
+    }
+    if (row) rows.push({ ...row, older: true });
+  }
+  return { rows, left: pool.length - chosen.length };
 }
 
 async function handleMissionsApiRoutes(req, res, pathname) {
@@ -1187,12 +1219,18 @@ async function handleMissionsApiRoutes(req, res, pathname) {
     // 普通行(无代号)一个字节不变、标签也不变。
     const displayed = await PrivacyGateway.displayLabelsStamped(paged.items, row => row.sessionId);
     // 用量修订号挂在【最后】一段:前面三段(修订号 - 在场覆盖 - 行指纹)的段位有测试按位读(steward-thread-order ⑪)。
-    const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || '') + (displayed.stamp ? '-d' + displayed.stamp : ''), paged.page);
-    paged.items = displayed.rows;
+    const params = new URL(req.url, 'http://x').searchParams;
+    const keep = new Set(String(params.get('with') || '').split(',').map(id => safeSessionId(id.trim())).filter(Boolean).slice(0, 60));
+    const older = paged.page.offset ? { rows: [], left: 0 } : await missionOlderRows({ index, aggregate, missions, shown: paged.items, asked: Math.max(0, Math.floor(Number(params.get('older')) || 0)), keep, overlayAt });
+    if (older.rows.length) older.rows = await PrivacyGateway.displayLabels(older.rows, row => row.sessionId);
+    const olderStamp = older.rows.length || older.left ? '-o' + older.left + '.' + (older.rows.length ? pretenderHash(older.rows.map(({ freshness, ...row }) => row)) : '') : '';
+    const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || '') + (displayed.stamp ? '-d' + displayed.stamp : '') + olderStamp, paged.page);
+    paged.items = displayed.rows.concat(older.rows);
     if (pretenderNotModified(req, etag)) return send(res, { status: 304, headers: { etag }, body: '' });
     return send(res, json({
       ok: true,
       missions: paged.items,
+      older: older.left,
       page: paged.page,
       nextCursor: paged.page.nextCursor,
       projectionRevision: index.missionsRevision,
