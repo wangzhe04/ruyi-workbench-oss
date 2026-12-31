@@ -393,7 +393,7 @@ async function schedulerDispatchBrief(task, live) {
   return lines.join('\n');
 }
 async function schedulerChooseDispatch({ task, live, config, occurrenceKey }) {
-  const auto = config.stewardAutoActions && typeof config.stewardAutoActions === 'object' ? config.stewardAutoActions : {};
+  const auto = stewardSwitches(config);
   if (config.stewardEnabledV1 !== true || auto.schedule === false || schedulerDispatchAsks.has(task.id)) return null;
   const last = live.state.lastRoute, fresh = last && schedulerClockNow() - Date.parse(last.at) < 24 * 3600000;
   if (fresh && live.state.lastResult === 'succeeded' && schedulerMinGapMinutes(task.schedule, schedulerClockNow()) < SCHEDULER_DISPATCH_REUSE_MIN

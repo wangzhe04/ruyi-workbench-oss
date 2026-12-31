@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 205(精确 180 / 前缀 13 / 正则 12),ROUTE_AUTH 194 条,生成于 2026-12-31T14:06:04.954Z。
+> 判定点 205(精确 180 / 前缀 13 / 正则 12),ROUTE_AUTH 194 条,生成于 2026-12-31T15:41:37.601Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -305,7 +305,7 @@
 | POST | `/api/steward/reset` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | protocol-cache-prefix.e2e.js, steward-conversation.static.e2e.js, steward-new-conversation.browser.e2e.js 等 4 件 |
 | GET | `/api/steward/talks` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | steward-long-run.e2e.js, steward-new-conversation.browser.e2e.js, steward-talk-kept.test.js |
 | POST | `/api/steward/visit` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | first-screen-cls.browser.e2e.js, hyperlink-works.browser.e2e.js, next-look-return.browser.e2e.js 等 14 件 |
-| POST | `/api/steward/act` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | artifacts.e2e.js, classic-window-live-steer.e2e.js, event-stream-client.browser.e2e.js 等 42 件 |
+| POST | `/api/steward/act` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | artifacts.e2e.js, classic-window-live-steer.e2e.js, event-stream-client.browser.e2e.js 等 43 件 |
 | POST | `/api/steward/message` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | classic-window-live-steer.e2e.js, event-stream.e2e.js, foreign-turn-busy-guard.e2e.js 等 25 件 |
 | GET | `/api/steward/agreements` | exact | token self | 13o1-steward-agreements.js · `handleStewardAgreementRoutes` | next-look-steward-pages.browser.e2e.js, steward-agreements.browser.e2e.js, steward-agreements.e2e.js 等 4 件 |
 | POST | `/api/steward/agreements/remove` | exact | token self | 13o1-steward-agreements.js · `handleStewardAgreementRoutes` | steward-agreements.browser.e2e.js, steward-agreements.e2e.js, steward-agreements.test.js |

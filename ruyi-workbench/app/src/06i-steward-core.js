@@ -1999,6 +1999,79 @@ function stewardExemptDelegationVerdict(delegationFacts) {
   return { delegable: true, blockedBy: null, categories, taintBy: null };
 }
 
+// ── 4.0: how far the steward may go, one setting (stewardRightsV1) with three levels ─────────────────────────────
+// The person agreed to this table (2026-12-31); the settings page shows it, and stewardRight below is the only place that reads a decision
+// out of it. One line for each kind of act, one word for each level (careful, usual, free):
+//   do      he does it                          ask      he asks first                  never    not possible
+//   said    when the person asked for it        grounds  only with grounds (13k)        away     when the person is away, by the rules (13l)
+//   listed  only folders that are registered    told     does it and tells afterwards
+//   lasting asks before what lasts (13g)        undo     asks before what cannot be undone
+const STEWARD_RIGHTS = Object.freeze(Object.fromEntries(Object.entries({
+  said: ['do', 'do', 'do'],                  // the person says so: open a thread, pass words on, stop, try again
+  carry: ['ask', 'do', 'do'],                // the person is away: try a failed one again, go on with unfinished work, open or feed a thread
+  answer: ['ask', 'grounds', 'do'],          // the person is away: answer what a thread asks
+  allow: ['ask', 'away', 'do'],              // say yes for the person to a change of files or a command
+  model: ['ask', 'never', 'do'],             // give a thread another model
+  memory: ['ask', 'never', 'do'],            // choose the memories of a thread
+  shelve: ['ask', 'never', 'do'],            // put a thread away, or into another task
+  own: ['never', 'never', 'do'],             // change files and run commands himself, without a thread
+  folder: ['ask', 'said', 'listed'],         // give a thread another folder
+  settings: ['ask', 'said', 'told'],         // change the settings of Ruyi
+  widen: ['ask', 'said', 'said'],            // let a thread do more than now
+  read: ['ask', 'lasting', 'undo'],          // no act: what holds for all of them once he has read a web page or a file from outside in this turn
+}).map(([act, words]) => [act, Object.freeze(words)])));
+function stewardRightsLevel(config) {
+  const level = config && config.stewardRightsV1;
+  return STEWARD_RIGHTS_LEVELS.includes(level) ? level : 'usual';
+}
+// The level the gates of his tools go by. 'careful' is complete. The gates that 'free' opens are not there yet: until all of them are, a stored
+// 'free' counts as 'usual' at every gate, so that nothing stands half open.
+const STEWARD_FREE_HAND_READY = false;
+function stewardRightsGate(config) {
+  const level = stewardRightsLevel(config);
+  return level === 'free' && !STEWARD_FREE_HAND_READY ? 'usual' : level;
+}
+// May he do this now? 'do' | 'ask' | 'never', and at 'usual' 'rules': what held before there was a choice decides on, where it stands
+// (stewardMayAct, STEWARD_RUN_TIGHTENING, STEWARD_TAINT_GATED_TOOLS, stewardExemptDelegationVerdict, stewardConfigTierFor).
+// The facts come from the program, never from the model or from anything he has read. What is not known counts against him:
+//   pressed     the person pressed the button for exactly this
+//   said        the person asked for exactly this in this message, checked by the server (13p1). That check says no in a turn that has read something from outside
+//   present     the person has just spoken to him (trigger 'user')
+//   held        the person stopped it, looks after it alone, or it was agreed to leave it (06i stewardStoppedTarget, stewardWatch false, 13o1)
+//   viewing     the person has this question open
+//   tainted     he has read something from outside in this turn (13j)
+//   cannotUndo, outward, secret, self    the four things that need the person's yes each time, at every level: gone for good; mail, publishing,
+//               pushing, paying; passwords, keys, accounts, a protection switched off; more rights for himself
+function stewardRight(act, level, facts) {
+  const f = facts && typeof facts === 'object' ? facts : {}, at = STEWARD_RIGHTS_LEVELS.indexOf(level);
+  const words = act !== 'read' && Object.hasOwn(STEWARD_RIGHTS, act) ? STEWARD_RIGHTS[act] : null;
+  if (!words || at < 0) return 'ask';
+  if (words[at] === 'never') return 'never';
+  if (f.pressed === true) return 'do';
+  if (f.cannotUndo || f.outward || f.secret || f.self) return 'ask';
+  if ((f.held || f.viewing) && f.said !== true) return 'ask';
+  if (level === 'usual') return 'rules';
+  const word = act === 'said' || act === 'carry' ? STEWARD_RIGHTS[f.present === true ? 'said' : 'carry'][at] : words[at];
+  if (level === 'careful') return word === 'do' && !f.tainted ? 'do' : 'ask';
+  return word === 'said' && f.said !== true ? 'ask' : 'do';
+}
+// The single switches as they count now. careful: all off. usual: as they are. free: on, except those the person has switched off since choosing it.
+function stewardSwitches(config, level = stewardRightsGate(config)) {
+  const c = config && typeof config === 'object' ? config : {};
+  if (level === 'usual') return { ...Object(c.stewardAutoActions), stewardExemptDelegationV1: c.stewardExemptDelegationV1 === true };
+  const off = level === 'free' ? Object(c.stewardRightsOffV1) : STEWARD_RIGHTS_SWITCHES;
+  return Object.fromEntries(STEWARD_RIGHTS_SWITCHES.map(name => [name, Array.isArray(off) && !off.includes(name)]));
+}
+// Which switches count as switched off at 'free' after a change of the settings (06k). Choosing 'free' begins with none; a switch that is said to be
+// off in the same change, or later, is off, also when it was off already. The switches themselves are stored as always and count again at 'usual'.
+function stewardSwitchesOff(patch, current, level) {
+  if (level !== 'free') return [];
+  const off = new Set(stewardRightsLevel(current) === 'free' && Array.isArray(current.stewardRightsOffV1) ? current.stewardRightsOffV1 : []);
+  const told = { ...Object(patch && patch.stewardAutoActions), ...(Object.hasOwn(Object(patch), 'stewardExemptDelegationV1') ? { stewardExemptDelegationV1: patch.stewardExemptDelegationV1 } : {}) };
+  for (const name of STEWARD_RIGHTS_SWITCHES) if (Object.hasOwn(told, name)) { if (told[name] === false) off.add(name); else off.delete(name); }
+  return STEWARD_RIGHTS_SWITCHES.filter(name => off.has(name));
+}
+
 // 委托书(§3.5「委派」/§11.1 第 9 项)。中和与 stewardSanitizeText 同源,区别只有一条:保留换行
 // (委托书补充是多行结构化文本,折行会毁掉可读性)。尖括号 -> 全角尖括号,防伪造围栏标记(128f 起不再是方括号,理由见上)。
 function stewardSanitizeBlock(value) {
@@ -2892,6 +2965,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   // 127 波 2-quater B2(拍板 2「默认开,设置可关,管家自己改不了」):代批开关。**不是 confirm** —— confirm 档
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
+  'stewardRightsV1', 'stewardRightsOffV1',                               // 4.0: how far he may go. Not even by a button that he offers: only the person, in the settings
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
   'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
@@ -3303,6 +3377,7 @@ function threadVisible(head, input) {
 //           agreementsBlock(config, rows) -> string(13o 每次请求都带;rows = 线程总览行)
 //           agreementActs(acts) -> acts(13q 出按钮前:改他定下的事的那几枚,字、原话由程序写;已经收掉的不画;动一条先别动的线程的,写明只做这一步)
 //           agreementsHeard(ctx, config) -> 回执行(13q 回合之后:他整条消息就是一句放开,管家没收的由程序收)
+//           rightStops(tool,args,ctx,config) -> null | a refusal (13g; 4.0: the level of his rights; 13l asks it for steward_decide)
 //           holdStops(tool,args,ctx,config) -> null | 拒绝信封(13g 每个工具都过;13t 选线程时也问)
 //           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdNeed(那一句) -> agreed_hold | agreed_unread(清单读不出来)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
 //           agreementsDue()(13i 每拍之后:有没有哪一条到日子了,收掉的「先别动」有没有还没回去看的)、agreementsTold(events)(13m:这一批处理完了)

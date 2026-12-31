@@ -434,6 +434,8 @@
         "PERMISSION_MODES",
         "PERMISSION_MODES_REQUIRING_CONFIRM",
         "PERMISSION_MODE_ALIASES",
+        "STEWARD_RIGHTS_LEVELS",
+        "STEWARD_RIGHTS_SWITCHES",
         "agentRoleIsUntrusted",
         "agentRoleParentMode",
         "annotateAgentRoleEffective",
@@ -1212,6 +1214,20 @@
         {
           "provider": "01e-permission-modes.js",
           "symbol": "PERMISSION_MODES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_LEVELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_SWITCHES",
           "kinds": [
             "read"
           ]
@@ -10012,6 +10028,7 @@
         "STEWARD_EXEMPT_TAINT_CATEGORIES",
         "STEWARD_EXEMPT_TOOL_PATTERNS",
         "STEWARD_EYES_CHARS",
+        "STEWARD_FREE_HAND_READY",
         "STEWARD_ID_OPAQUE_RE",
         "STEWARD_ID_SESSION_RE",
         "STEWARD_KNOWN_WORKSPACE_LIMITS",
@@ -10034,6 +10051,7 @@
         "STEWARD_QUICK_ANSWER_CHARS",
         "STEWARD_QUICK_KIND",
         "STEWARD_QUICK_QUESTION_CHARS",
+        "STEWARD_RIGHTS",
         "STEWARD_RUN_INCOMPLETE_STATUSES",
         "STEWARD_SAY_SENTENCE_ENDS",
         "STEWARD_SAY_TRIMMED_NOTE",
@@ -10130,6 +10148,9 @@
         "stewardPermissionRank",
         "stewardPermissionTarget",
         "stewardPlaybookMissingInputs",
+        "stewardRight",
+        "stewardRightsGate",
+        "stewardRightsLevel",
         "stewardRunIncomplete",
         "stewardRuyiOwnedPath",
         "stewardSamePath",
@@ -10170,6 +10191,8 @@
         "stewardStateLabel",
         "stewardStoppedRefusal",
         "stewardStoppedTarget",
+        "stewardSwitches",
+        "stewardSwitchesOff",
         "stewardTaintToolCall",
         "stewardTaintToolName",
         "stewardTermJaccard",
@@ -10193,6 +10216,20 @@
         "waitReasonFor"
       ],
       "requires": [
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_LEVELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_SWITCHES",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "02d-session-overrides.js",
           "symbol": "stewardWatchOf",
@@ -12176,6 +12213,13 @@
           ]
         },
         {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_LEVELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01f-agent-cli-types.js",
           "symbol": "AGENT_CLI_DEFAULT_TYPE",
           "kinds": [
@@ -12321,6 +12365,20 @@
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitchesOff",
+          "kinds": [
+            "call"
           ]
         }
       ]
@@ -33136,6 +33194,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardRight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardRuyiOwnedPath",
           "kinds": [
             "call"
@@ -33172,6 +33244,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardStoppedTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitches",
           "kinds": [
             "call"
           ]
@@ -34518,6 +34597,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitches",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardTermJaccard",
           "kinds": [
             "call"
@@ -35211,6 +35297,7 @@
         "STEWARD_DECISION_TOOLS",
         "STEWARD_STRING_AS_ARRAY",
         "STEWARD_TAINT_GATED_TOOLS",
+        "STEWARD_TOOL_ACTS",
         "THREAD_READS_MAX",
         "handleStewardApiRoutes",
         "noteChangedThreadReads",
@@ -35226,8 +35313,11 @@
         "stewardMemoryPanelRestore",
         "stewardMemoryPanelRow",
         "stewardPanelFailure",
+        "stewardRightStops",
         "stewardTaintGateApplies",
+        "stewardToolAct",
         "stewardToolHandler",
+        "stewardToolTightens",
         "stewardWithTurnTrigger",
         "threadSearchByWords",
         "threadSearchTool"
@@ -35285,6 +35375,13 @@
         {
           "provider": "01-config.js",
           "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
           "kinds": [
             "call"
           ]
@@ -35364,6 +35461,20 @@
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsGate",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -35662,6 +35773,13 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "threadRelationsIndex",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13l-steward-ops.js",
+          "symbol": "STEWARD_RUN_TIGHTENING",
           "kinds": [
             "read"
           ]
@@ -36943,6 +37061,7 @@
       "layer": "transport",
       "provides": [
         "STEWARD_ACT_VERBS",
+        "STEWARD_CAREFUL_SAY",
         "STEWARD_EXEMPT_FENCE_CLOSE",
         "STEWARD_EXEMPT_FENCE_OPEN",
         "STEWARD_EXEMPT_OPEN_THREAD_LABEL",
@@ -37214,6 +37333,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardRight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeBlock",
           "kinds": [
             "call"
@@ -37236,6 +37369,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardStoppedTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitches",
           "kinds": [
             "call"
           ]
@@ -38178,6 +38318,20 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardPendingOneLine",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsGate",
           "kinds": [
             "call"
           ]
@@ -42322,6 +42476,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardStoppedTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitches",
           "kinds": [
             "call"
           ]

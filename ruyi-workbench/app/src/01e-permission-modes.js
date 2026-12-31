@@ -14,6 +14,9 @@ const PERMISSION_MODE_ALIASES = { bypassPermissions: 'bypass' };
 // 被放开」,不是防止用户收紧)。含 CLI 原生内部名 bypassPermissions,即使它不在 PERMISSION_MODES 里
 // (白名单会先把它挡成 400)——名单按语义列全,不依赖另一张表的取值范围。
 const PERMISSION_MODES_REQUIRING_CONFIRM = Object.freeze(['auto', 'bypass', 'bypassPermissions']);
+// How far the steward may go, one setting with three levels (the table is in 06i STEWARD_RIGHTS), and the single switches below it.
+const STEWARD_RIGHTS_LEVELS = Object.freeze(['careful', 'usual', 'free']);
+const STEWARD_RIGHTS_SWITCHES = Object.freeze(['retry', 'resume', 'relay', 'newThread', 'answer', 'continueUnfinished', 'schedule', 'stewardExemptDelegationV1']);
 
 // 116-2a(27 号文 §3.3「线程权限即管家边界」):权限档的三层解析。纯函数,零副作用,零 I/O。
 // 优先级【固定】,高 → 低:

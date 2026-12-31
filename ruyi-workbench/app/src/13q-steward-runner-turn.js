@@ -513,7 +513,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
       // 也没把它做成按钮交给用户 —— 就先不报「留给你」,把它带一个 nudge 标记排回队头,让下一回合专门表态
       // (13p 给这种行加一句点名要求)。每条最多追问一次:追问那一回合还不表态,照旧报「留给你」。
       const proposed = acts.some(act => act && act.tool === 'steward_decide' && act.args && String(act.args.interventionId || '') === interventionId);
-      if (!proposed && !stewardDecideAttempted(interventionId) && !stewardDecideNudged.has(interventionId)) {
+      if (stewardRight('allow', stewardRightsGate(config)) !== 'ask' && !proposed && !stewardDecideAttempted(interventionId) && !stewardDecideNudged.has(interventionId)) {
         stewardDecideNudged.add(interventionId);
         if (stewardDecideNudged.size > 512) stewardDecideNudged.delete(stewardDecideNudged.values().next().value);
         nudges.push({ ...evt, payload: { ...payload, nudge: true } });

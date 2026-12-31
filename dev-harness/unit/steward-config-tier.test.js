@@ -140,6 +140,8 @@ const EXPECTED = {
   trustSystemCertificates: 'forbidden', networkProxyMode: 'forbidden', networkProxyUrl: 'forbidden', networkProxyBypass: 'forbidden',
   capabilityProbeUrl: 'forbidden', residentSkills: 'forbidden', recentWorkspaces: 'forbidden', onboarding: 'forbidden',
   workspaces: 'forbidden', allowOutsideWorkspace: 'forbidden', stewardExemptDelegationV1: 'forbidden', stewardWorkspaceRoot: 'forbidden',
+  // 4.0: how far the steward may go, and the switches that count as off at 'free'. Only the person changes them, in the settings; not even a button of the steward does.
+  stewardRightsV1: 'forbidden', stewardRightsOffV1: 'forbidden',
   stewardContextBudgetTokens: 'forbidden', agentRoleOverrides: 'forbidden', searchBackend: 'forbidden', appendSystemPrompt: 'forbidden',
   additionalDirectories: 'forbidden', subagentBudgetMigrated: 'forbidden', searchBackendMigrated: 'forbidden',
   // W2 迁移中心:importAgentInstructions 决定「别的 CLI 的指令文件进不进每轮的核心记忆」—— 提示词注入面,

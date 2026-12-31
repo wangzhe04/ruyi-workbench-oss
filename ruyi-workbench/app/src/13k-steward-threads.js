@@ -858,7 +858,7 @@ function stewardUnattendedByModel(ctx) {
 }
 // 无人值守(inbox)触发时线程族的自理清单闸:relay 没勾选就只提议。
 function stewardRelayAutoAllowed(config) {
-  const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
+  const auto = stewardSwitches(config);
   return auto.relay === true;
 }
 
@@ -968,7 +968,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   if (delegation.error) return stewardFail('invalid_request', delegation.error, { reason: 'delegation_unavailable' });
   // 新线程还没有目标线程可判权限,所以这里只有清单这一道闸;新线程自己的权限由全局默认档决定。
   if (stewardUnattendedByModel(ctx)) {
-    const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
+    const auto = stewardSwitches(config);
     if (auto.newThread === false) {
       return stewardFail('propose_required', '「自己新开线程」已经关掉,无人值守时只能把它作为提议交给用户,不要重试', {
         reason: 'self_serve_off', tool: 'steward_thread_new',
@@ -1281,7 +1281,7 @@ async function stewardAnswerGate(o) {
   }
   // ③ 自理清单。独立一格 answer,**不搭在 relay 上** —— 「事项内自动交接」与「替我回答」是两件事,
   //    一格两权的话用户勾的时候看不见第二个(默认关,见 01-config 的 DEF_AA)。
-  const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
+  const auto = stewardSwitches(config);
   if (auto.answer !== true) {
     return stewardFail('propose_required',
       '「替我回答线程的提问」没有勾选,这一句只能作为提议交给你,不要重试', {
@@ -1660,11 +1660,12 @@ async function stewardImplThreadPermission(args, ctx, config) {
   // 放宽(档位变松、开桌面):用户亲手按下、或在这条消息里亲口要的才做,其余一律变成按钮。「完全不问」只认亲手按。
   const widening = (hasMode && target !== current && !stewardMayTightenTo(current, target)) || (hasDesktop && capsArg.desktop === true);
   if (widening && !(ctx && ctx.userPressed === true)) {
-    const check = ['bypass', 'bypassPermissions'].includes(target) ? { asked: false } : await StewardHooks.userAskedFor(ctx, args.userQuote ?? '', { kind: 'widen', sessionId, mode: hasMode && target !== current ? target : '', desktop: hasDesktop && capsArg.desktop === true });
+    const words = stewardRight('widen', stewardRightsGate(config), { said: true }) !== 'ask';   // do his words do, or only the button?
+    const check = !words || ['bypass', 'bypassPermissions'].includes(target) ? { asked: false } : await StewardHooks.userAskedFor(ctx, args.userQuote ?? '', { kind: 'widen', sessionId, mode: hasMode && target !== current ? target : '', desktop: hasDesktop && capsArg.desktop === true });
     // 核对的一两秒里他在菜单上改了档位:以他刚改的为准。
     const now = check.asked ? await stewardReadSessionHead(sessionId) : head, moved = check.asked && (!now || stewardThreadPermissionMode(now, config) !== current || sessionDesktopToolsOf(now) !== sessionDesktopToolsOf(head));
     if (!check.asked || moved) return stewardFail('propose_required', moved ? '刚才核对的时候,用户改了这条线程的权限;按他改的来,要再改就作为提议交给他' : '给线程放宽权限要用户点头:他在这条消息里亲口要的就带 userQuote 直接做,否则把它作为提议交给他',
-      { reason: 'confirm_required', ...(check.answered === false ? { unanswered: true } : {}), ...(moved ? { changedMeanwhile: true } : {}), askable: ctx?.trigger === 'user' && !['bypass', 'bypassPermissions'].includes(target), sessionId, permissionMode: current, ...(hasMode ? { requested: target } : {}), ...(hasDesktop ? { capabilities: { desktop: capsArg.desktop } } : {}) });
+      { reason: 'confirm_required', ...(check.answered === false ? { unanswered: true } : {}), ...(moved ? { changedMeanwhile: true } : {}), askable: ctx?.trigger === 'user' && words && !['bypass', 'bypassPermissions'].includes(target), sessionId, permissionMode: current, ...(hasMode ? { requested: target } : {}), ...(hasDesktop ? { capabilities: { desktop: capsArg.desktop } } : {}) });
   }
   const wantDesktop = hasDesktop ? capsArg.desktop === true : null;
   const previous = sessionPermissionModeOf(head);            // 档位轴的会话级旧值(null = 之前跟着全局走)

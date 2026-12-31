@@ -2755,6 +2755,9 @@ const PERMISSION_MODE_ALIASES = { bypassPermissions: 'bypass' };
 // 被放开」,不是防止用户收紧)。含 CLI 原生内部名 bypassPermissions,即使它不在 PERMISSION_MODES 里
 // (白名单会先把它挡成 400)——名单按语义列全,不依赖另一张表的取值范围。
 const PERMISSION_MODES_REQUIRING_CONFIRM = Object.freeze(['auto', 'bypass', 'bypassPermissions']);
+// How far the steward may go, one setting with three levels (the table is in 06i STEWARD_RIGHTS), and the single switches below it.
+const STEWARD_RIGHTS_LEVELS = Object.freeze(['careful', 'usual', 'free']);
+const STEWARD_RIGHTS_SWITCHES = Object.freeze(['retry', 'resume', 'relay', 'newThread', 'answer', 'continueUnfinished', 'schedule', 'stewardExemptDelegationV1']);
 
 // 116-2a(27 号文 §3.3「线程权限即管家边界」):权限档的三层解析。纯函数,零副作用,零 I/O。
 // 优先级【固定】,高 → 低:
@@ -5496,6 +5499,10 @@ function defaultConfig() {
     // 正文命中永久豁免而停下来问时,管家在十道闸(06i stewardExemptDelegationVerdict)全过、并写下理由的前提下
     // 替用户放行。**默认开**(用户拍板),设置页可关;管家自己改不了(06i 的 forbidden 档,不是 confirm)。
     stewardExemptDelegationV1: true,
+    // 4.0: how far the steward may go: careful / usual / free. 'usual' is what he did before there was a choice. Only the person changes it (06k, 06i).
+    stewardRightsV1: 'usual',
+    // The single switches that the person has switched off since choosing 'free'. The switches themselves keep what was chosen for 'usual'; 06k keeps this list.
+    stewardRightsOffV1: [],
     // 第 117 波 117l(27 号文 §11.9 D7;用户 2026-09-07 走查第 7 条「设置的管家页里可以默认配置新开线程
     // 的端点和模型:一个针对复杂任务的强模型、一个简单任务的快速模型」):管家新开线程时按 tier 选端点。
     // 两档都留空 = 全部跟随全局主端点(= 116a 起的既有行为,存量用户零变化)。判定单点在 06i 的
@@ -6593,6 +6600,14 @@ function normalizeConfig(raw, opts = {}) {
   {
     const b = config.stewardExemptDelegationV1 !== false;
     if (b !== config.stewardExemptDelegationV1) { config.stewardExemptDelegationV1 = b; changed = true; }
+  }
+  // 4.0: a level nobody knows is 'usual', never 'free'. The list belongs to 'free' alone.
+  {
+    const level = STEWARD_RIGHTS_LEVELS.includes(config.stewardRightsV1) ? config.stewardRightsV1 : 'usual';
+    if (level !== config.stewardRightsV1) { config.stewardRightsV1 = level; changed = true; }
+    const given = level === 'free' && Array.isArray(config.stewardRightsOffV1) ? config.stewardRightsOffV1 : [];
+    const off = STEWARD_RIGHTS_SWITCHES.filter(name => given.includes(name));
+    if (JSON.stringify(off) !== JSON.stringify(config.stewardRightsOffV1)) { config.stewardRightsOffV1 = off; changed = true; }
   }
   // 第 117 波 117l(27 号文 §11.9 D7):新开线程的两档端点/模型。形状归一 —— 缺键补空、非对象整体回默认、
   // 未知键丢弃;providerId ≤120、model ≤160(与 stewardProviderId/stewardModel 同一口径),两者都 trim。
@@ -58771,6 +58786,79 @@ function stewardExemptDelegationVerdict(delegationFacts) {
   return { delegable: true, blockedBy: null, categories, taintBy: null };
 }
 
+// ── 4.0: how far the steward may go, one setting (stewardRightsV1) with three levels ─────────────────────────────
+// The person agreed to this table (2026-12-31); the settings page shows it, and stewardRight below is the only place that reads a decision
+// out of it. One line for each kind of act, one word for each level (careful, usual, free):
+//   do      he does it                          ask      he asks first                  never    not possible
+//   said    when the person asked for it        grounds  only with grounds (13k)        away     when the person is away, by the rules (13l)
+//   listed  only folders that are registered    told     does it and tells afterwards
+//   lasting asks before what lasts (13g)        undo     asks before what cannot be undone
+const STEWARD_RIGHTS = Object.freeze(Object.fromEntries(Object.entries({
+  said: ['do', 'do', 'do'],                  // the person says so: open a thread, pass words on, stop, try again
+  carry: ['ask', 'do', 'do'],                // the person is away: try a failed one again, go on with unfinished work, open or feed a thread
+  answer: ['ask', 'grounds', 'do'],          // the person is away: answer what a thread asks
+  allow: ['ask', 'away', 'do'],              // say yes for the person to a change of files or a command
+  model: ['ask', 'never', 'do'],             // give a thread another model
+  memory: ['ask', 'never', 'do'],            // choose the memories of a thread
+  shelve: ['ask', 'never', 'do'],            // put a thread away, or into another task
+  own: ['never', 'never', 'do'],             // change files and run commands himself, without a thread
+  folder: ['ask', 'said', 'listed'],         // give a thread another folder
+  settings: ['ask', 'said', 'told'],         // change the settings of Ruyi
+  widen: ['ask', 'said', 'said'],            // let a thread do more than now
+  read: ['ask', 'lasting', 'undo'],          // no act: what holds for all of them once he has read a web page or a file from outside in this turn
+}).map(([act, words]) => [act, Object.freeze(words)])));
+function stewardRightsLevel(config) {
+  const level = config && config.stewardRightsV1;
+  return STEWARD_RIGHTS_LEVELS.includes(level) ? level : 'usual';
+}
+// The level the gates of his tools go by. 'careful' is complete. The gates that 'free' opens are not there yet: until all of them are, a stored
+// 'free' counts as 'usual' at every gate, so that nothing stands half open.
+const STEWARD_FREE_HAND_READY = false;
+function stewardRightsGate(config) {
+  const level = stewardRightsLevel(config);
+  return level === 'free' && !STEWARD_FREE_HAND_READY ? 'usual' : level;
+}
+// May he do this now? 'do' | 'ask' | 'never', and at 'usual' 'rules': what held before there was a choice decides on, where it stands
+// (stewardMayAct, STEWARD_RUN_TIGHTENING, STEWARD_TAINT_GATED_TOOLS, stewardExemptDelegationVerdict, stewardConfigTierFor).
+// The facts come from the program, never from the model or from anything he has read. What is not known counts against him:
+//   pressed     the person pressed the button for exactly this
+//   said        the person asked for exactly this in this message, checked by the server (13p1). That check says no in a turn that has read something from outside
+//   present     the person has just spoken to him (trigger 'user')
+//   held        the person stopped it, looks after it alone, or it was agreed to leave it (06i stewardStoppedTarget, stewardWatch false, 13o1)
+//   viewing     the person has this question open
+//   tainted     he has read something from outside in this turn (13j)
+//   cannotUndo, outward, secret, self    the four things that need the person's yes each time, at every level: gone for good; mail, publishing,
+//               pushing, paying; passwords, keys, accounts, a protection switched off; more rights for himself
+function stewardRight(act, level, facts) {
+  const f = facts && typeof facts === 'object' ? facts : {}, at = STEWARD_RIGHTS_LEVELS.indexOf(level);
+  const words = act !== 'read' && Object.hasOwn(STEWARD_RIGHTS, act) ? STEWARD_RIGHTS[act] : null;
+  if (!words || at < 0) return 'ask';
+  if (words[at] === 'never') return 'never';
+  if (f.pressed === true) return 'do';
+  if (f.cannotUndo || f.outward || f.secret || f.self) return 'ask';
+  if ((f.held || f.viewing) && f.said !== true) return 'ask';
+  if (level === 'usual') return 'rules';
+  const word = act === 'said' || act === 'carry' ? STEWARD_RIGHTS[f.present === true ? 'said' : 'carry'][at] : words[at];
+  if (level === 'careful') return word === 'do' && !f.tainted ? 'do' : 'ask';
+  return word === 'said' && f.said !== true ? 'ask' : 'do';
+}
+// The single switches as they count now. careful: all off. usual: as they are. free: on, except those the person has switched off since choosing it.
+function stewardSwitches(config, level = stewardRightsGate(config)) {
+  const c = config && typeof config === 'object' ? config : {};
+  if (level === 'usual') return { ...Object(c.stewardAutoActions), stewardExemptDelegationV1: c.stewardExemptDelegationV1 === true };
+  const off = level === 'free' ? Object(c.stewardRightsOffV1) : STEWARD_RIGHTS_SWITCHES;
+  return Object.fromEntries(STEWARD_RIGHTS_SWITCHES.map(name => [name, Array.isArray(off) && !off.includes(name)]));
+}
+// Which switches count as switched off at 'free' after a change of the settings (06k). Choosing 'free' begins with none; a switch that is said to be
+// off in the same change, or later, is off, also when it was off already. The switches themselves are stored as always and count again at 'usual'.
+function stewardSwitchesOff(patch, current, level) {
+  if (level !== 'free') return [];
+  const off = new Set(stewardRightsLevel(current) === 'free' && Array.isArray(current.stewardRightsOffV1) ? current.stewardRightsOffV1 : []);
+  const told = { ...Object(patch && patch.stewardAutoActions), ...(Object.hasOwn(Object(patch), 'stewardExemptDelegationV1') ? { stewardExemptDelegationV1: patch.stewardExemptDelegationV1 } : {}) };
+  for (const name of STEWARD_RIGHTS_SWITCHES) if (Object.hasOwn(told, name)) { if (told[name] === false) off.add(name); else off.delete(name); }
+  return STEWARD_RIGHTS_SWITCHES.filter(name => off.has(name));
+}
+
 // 委托书(§3.5「委派」/§11.1 第 9 项)。中和与 stewardSanitizeText 同源,区别只有一条:保留换行
 // (委托书补充是多行结构化文本,折行会毁掉可读性)。尖括号 -> 全角尖括号,防伪造围栏标记(128f 起不再是方括号,理由见上)。
 function stewardSanitizeBlock(value) {
@@ -59664,6 +59752,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   // 127 波 2-quater B2(拍板 2「默认开,设置可关,管家自己改不了」):代批开关。**不是 confirm** —— confirm 档
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
+  'stewardRightsV1', 'stewardRightsOffV1',                               // 4.0: how far he may go. Not even by a button that he offers: only the person, in the settings
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
   'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
@@ -60075,6 +60164,7 @@ function threadVisible(head, input) {
 //           agreementsBlock(config, rows) -> string(13o 每次请求都带;rows = 线程总览行)
 //           agreementActs(acts) -> acts(13q 出按钮前:改他定下的事的那几枚,字、原话由程序写;已经收掉的不画;动一条先别动的线程的,写明只做这一步)
 //           agreementsHeard(ctx, config) -> 回执行(13q 回合之后:他整条消息就是一句放开,管家没收的由程序收)
+//           rightStops(tool,args,ctx,config) -> null | a refusal (13g; 4.0: the level of his rights; 13l asks it for steward_decide)
 //           holdStops(tool,args,ctx,config) -> null | 拒绝信封(13g 每个工具都过;13t 选线程时也问)
 //           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdNeed(那一句) -> agreed_hold | agreed_unread(清单读不出来)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
 //           agreementsDue()(13i 每拍之后:有没有哪一条到日子了,收掉的「先别动」有没有还没回去看的)、agreementsTold(events)(13m:这一批处理完了)
@@ -67419,6 +67509,12 @@ async function applyConfigPatch(rawBody, options = {}) {
       });
     }
   }
+  // 4.0: how far the steward may go is set by the person alone, by the page's own request (by: 'you'): not by the steward, not by a button that he
+  // offers ('you:steward'), nor by whoever does not say who it is.
+  if (Object.hasOwn(body, 'stewardRightsV1')) {
+    if (options.by !== 'you') throw Object.assign(new Error('how far the steward may go is changed by the person in the settings only'), { code: 'steward.forbidden', apiCode: 'steward.forbidden', statusCode: 403 });
+    if (!STEWARD_RIGHTS_LEVELS.includes(body.stewardRightsV1)) throw Object.assign(new Error(`stewardRightsV1 must be one of ${STEWARD_RIGHTS_LEVELS.join(' / ')}`), { code: 'api.body_invalid', apiCode: 'api.body_invalid', statusCode: 400 });
+  }
   // 117n-M2:整段「读 current -> merge -> 落盘」搬进 mutateConfig 的临界区。外部契约与顺序不变
   // (确认门仍在读之前、三路同步仍在写之后),变的只是这段临界区不再能被并发的另一次配置改动
   //  穿插 —— 此前 /api/config 与 storage/policy、agent-roles、连接器启停彼此吞字段。
@@ -67441,6 +67537,11 @@ async function applyConfigPatch(rawBody, options = {}) {
       if (given.main === '' || EffortLevels.ORDER.includes(given.main)) merged.lastThreadEffort = given.main || null;
     }
     if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
+    if (body.stewardRightsV1 === 'free' && stewardRightsLevel(current) !== 'free' && !confirmed) {
+      throw Object.assign(new Error('giving the steward a free hand requires an explicit confirm:true'), { code: 'permission.confirm_required', statusCode: 409, permissionMode: '' });
+    }
+    // Worked out here, whatever the request says about the list itself.
+    merged.stewardRightsOffV1 = stewardSwitchesOff(body, current, stewardRightsLevel(merged));
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
@@ -118024,7 +118125,7 @@ function stewardUnattendedByModel(ctx) {
 }
 // 无人值守(inbox)触发时线程族的自理清单闸:relay 没勾选就只提议。
 function stewardRelayAutoAllowed(config) {
-  const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
+  const auto = stewardSwitches(config);
   return auto.relay === true;
 }
 
@@ -118134,7 +118235,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   if (delegation.error) return stewardFail('invalid_request', delegation.error, { reason: 'delegation_unavailable' });
   // 新线程还没有目标线程可判权限,所以这里只有清单这一道闸;新线程自己的权限由全局默认档决定。
   if (stewardUnattendedByModel(ctx)) {
-    const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
+    const auto = stewardSwitches(config);
     if (auto.newThread === false) {
       return stewardFail('propose_required', '「自己新开线程」已经关掉,无人值守时只能把它作为提议交给用户,不要重试', {
         reason: 'self_serve_off', tool: 'steward_thread_new',
@@ -118447,7 +118548,7 @@ async function stewardAnswerGate(o) {
   }
   // ③ 自理清单。独立一格 answer,**不搭在 relay 上** —— 「事项内自动交接」与「替我回答」是两件事,
   //    一格两权的话用户勾的时候看不见第二个(默认关,见 01-config 的 DEF_AA)。
-  const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
+  const auto = stewardSwitches(config);
   if (auto.answer !== true) {
     return stewardFail('propose_required',
       '「替我回答线程的提问」没有勾选,这一句只能作为提议交给你,不要重试', {
@@ -118826,11 +118927,12 @@ async function stewardImplThreadPermission(args, ctx, config) {
   // 放宽(档位变松、开桌面):用户亲手按下、或在这条消息里亲口要的才做,其余一律变成按钮。「完全不问」只认亲手按。
   const widening = (hasMode && target !== current && !stewardMayTightenTo(current, target)) || (hasDesktop && capsArg.desktop === true);
   if (widening && !(ctx && ctx.userPressed === true)) {
-    const check = ['bypass', 'bypassPermissions'].includes(target) ? { asked: false } : await StewardHooks.userAskedFor(ctx, args.userQuote ?? '', { kind: 'widen', sessionId, mode: hasMode && target !== current ? target : '', desktop: hasDesktop && capsArg.desktop === true });
+    const words = stewardRight('widen', stewardRightsGate(config), { said: true }) !== 'ask';   // do his words do, or only the button?
+    const check = !words || ['bypass', 'bypassPermissions'].includes(target) ? { asked: false } : await StewardHooks.userAskedFor(ctx, args.userQuote ?? '', { kind: 'widen', sessionId, mode: hasMode && target !== current ? target : '', desktop: hasDesktop && capsArg.desktop === true });
     // 核对的一两秒里他在菜单上改了档位:以他刚改的为准。
     const now = check.asked ? await stewardReadSessionHead(sessionId) : head, moved = check.asked && (!now || stewardThreadPermissionMode(now, config) !== current || sessionDesktopToolsOf(now) !== sessionDesktopToolsOf(head));
     if (!check.asked || moved) return stewardFail('propose_required', moved ? '刚才核对的时候,用户改了这条线程的权限;按他改的来,要再改就作为提议交给他' : '给线程放宽权限要用户点头:他在这条消息里亲口要的就带 userQuote 直接做,否则把它作为提议交给他',
-      { reason: 'confirm_required', ...(check.answered === false ? { unanswered: true } : {}), ...(moved ? { changedMeanwhile: true } : {}), askable: ctx?.trigger === 'user' && !['bypass', 'bypassPermissions'].includes(target), sessionId, permissionMode: current, ...(hasMode ? { requested: target } : {}), ...(hasDesktop ? { capabilities: { desktop: capsArg.desktop } } : {}) });
+      { reason: 'confirm_required', ...(check.answered === false ? { unanswered: true } : {}), ...(moved ? { changedMeanwhile: true } : {}), askable: ctx?.trigger === 'user' && words && !['bypass', 'bypassPermissions'].includes(target), sessionId, permissionMode: current, ...(hasMode ? { requested: target } : {}), ...(hasDesktop ? { capabilities: { desktop: capsArg.desktop } } : {}) });
   }
   const wantDesktop = hasDesktop ? capsArg.desktop === true : null;
   const previous = sessionPermissionModeOf(head);            // 档位轴的会话级旧值(null = 之前跟着全局走)
@@ -119451,6 +119553,8 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   if (!missionId || !interventionId || !action) return stewardFail('invalid_request', 'missionId, interventionId and action are required');
   if (args.payload?.action !== undefined && args.payload.action !== action) return stewardFail('payload_invalid', 'payload.action');
   if (!probe) stewardNoteDecideAttempt(interventionId);
+  const stops = StewardHooks.rightStops('steward_decide', args, ctx, config);   // 4.0: how far he may go (13g)
+  if (stops) return stops;
   const head = await stewardReadSessionHead(missionId);
   if (!head || !head.id) return stewardFail('not_found', 'mission or intervention not found');
   const current = (await readInterventions(missionId).catch(() => [])).find(iv => iv && String(iv.id) === interventionId);
@@ -119595,7 +119699,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
       });
     }
     const verdict = stewardExemptDelegationVerdict({
-      enabled: config && config.stewardExemptDelegationV1 === true,
+      enabled: stewardSwitches(config).stewardExemptDelegationV1 === true,
       liveMode: liveTurn.live ? liveTurn.mode : '',
       watched: stewardWatchedThread(head, String(head.id), String(head.missionId || head.id)),
       origin: threadOriginOf(head),
@@ -121383,6 +121487,42 @@ function stewardTaintGateApplies(toolName, args, ctx) {
   return true;
 }
 
+// ── 4.0: how far he may go (06i STEWARD_RIGHTS) ──
+// Which line of the table a tool stands on. What is not here goes by its own rules at every level: whatever only reads, his own notes, what was
+// agreed with the person (13o1), a word to the person (notify), and a draft that nobody has stored.
+const STEWARD_TOOL_ACTS = Object.freeze({
+  ...Object.fromEntries(['steward_thread_new', 'steward_quick_ask', 'steward_thread_continue', 'steward_thread_note', 'steward_thread_rename', 'steward_thread_prioritize',
+    'steward_thread_stop', 'steward_run_action', 'steward_skill_toggle', 'steward_thread_permission', 'steward_schedule_create', 'steward_schedule_pause',
+    'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete'].map(tool => [tool, 'carry'])),
+  steward_thread_workspace: 'folder', steward_config_set: 'settings', steward_decide: 'allow',
+});
+// Letting a thread do more is judged in 13k: only there it is known whether a level is more or less than now. Changing the rules of privacy goes by the
+// person's own words in this very message, at every level (13l).
+function stewardToolAct(toolName, args, present) {
+  if (toolName === 'steward_config_set' && args.privacy != null) return '';
+  if (toolName === 'steward_thread_permission' && typeof args.capabilities?.watch === 'boolean') return '';   // who looks after a thread: the person's word alone (13k)
+  if (toolName !== 'steward_decide') return Object.hasOwn(STEWARD_TOOL_ACTS, toolName) ? STEWARD_TOOL_ACTS[toolName] : '';
+  const action = String(args.action || '').toLowerCase();
+  if (stewardToolTightens(toolName, args)) return 'carry';
+  return action !== 'answer' ? 'allow' : present ? 'carry' : 'answer';   // his answer passed on is a word passed on; that it is his own is checked in 13k stewardAnswerGate
+}
+// These only make less happen: a page that he has read does not stand in the way of "stop".
+function stewardToolTightens(toolName, args) {
+  const action = String(args.action || '').toLowerCase();
+  return ['steward_thread_stop', 'steward_schedule_pause', 'steward_thread_prioritize'].includes(toolName)
+    || toolName === 'steward_run_action' && STEWARD_RUN_TIGHTENING.includes(action) || toolName === 'steward_decide' && ['deny', 'reject'].includes(action);
+}
+// null: go on, the rules of the tool itself follow. Otherwise the step goes to the person as a button. A question whether the button would work (13p) is answered as if it were pressed.
+function stewardRightStops(toolName, args, ctx, config) {
+  const present = stewardUserDirected(ctx), act = stewardToolAct(toolName, args, present);
+  if (!act) return null;
+  const right = stewardRight(act, stewardRightsGate(config), { pressed: ctx?.userPressed === true || ctx?.probe === true, present,
+    tainted: !stewardToolTightens(toolName, args) && stewardTurnTaintedBy(ctx).length > 0 });
+  if (right === 'do' || right === 'rules') return null;
+  const sessionId = safeSessionId(args.sessionId || args.missionId);
+  return stewardFail('propose_required', '用户把管家权限放在「谨慎」,这一步要先问他', { reason: 'confirm_required', right: act, button: [toolName, sessionId, args.interventionId, args.id].filter(Boolean).join(' '), ...(sessionId ? { sessionId } : {}) });
+}
+
 // 17 个工具共用的门控壳:开关 -> 身份 -> 实现 -> 异常兜底。单一判定点(12 的 handler 不重复判断)。
 // Receipt producers have a separate admission policy from taint gates: even a
 // tightening action must authenticate its journal before changing business state.
@@ -121453,6 +121593,8 @@ function stewardToolHandler(toolName, impl) {
       }
       const held = await StewardHooks.holdStops?.(toolName, clean, turnCtx, config);   // 170-6:说好了先别动的线程
       if (held) return held;
+      const stops = toolName === 'steward_decide' ? null : stewardRightStops(toolName, clean, turnCtx, config);   // 4.0; steward_decide asks it in 13l, where a yes that was stopped is remembered
+      if (stops) return stops;
       if (STEWARD_DECISION_TOOLS.has(toolName)) await stewardPreflightDecision();
       if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask' || toolName === 'steward_thread_continue')) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
@@ -121692,6 +121834,7 @@ async function noteChangedThreadReads(session) {
 // 消费者(13-http-router 的路由链、13-http-router 的关服收尾、116c 的管家工具 handler)全程只看
 // StewardHooks.*,从不直接依赖 13g —— 这就是「不新增前向边」的落地方式。
 Object.assign(StewardHooks, {
+  rightStops: stewardRightStops,
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
   threadHistorySearch: (args, ctx) => threadSearchTool('threads_search', { includeClosed: true, ...args }, ctx),
@@ -123767,6 +123910,7 @@ function stewardParseReply(text, locale) {
 //   ② 目标线程权限:在 13g 的工具实现内部由 stewardMayAct + 永久豁免清单判 —— 本文件不复制那套判据,
 //      拿到 propose_required 就降级成一个按钮。这样「能不能做」永远只有一处定义。
 // ────────────────────────────────────────────────────────────────────────────
+const STEWARD_CAREFUL_SAY = '用户把管家权限放在「谨慎」,先问他';   // 4.0
 async function stewardTargetPermission(args, config) {
   const sid = args && args.sessionId ? safeSessionId(args.sessionId) : (args && args.missionId ? safeSessionId(args.missionId) : '');
   if (!sid) return '';
@@ -123777,7 +123921,7 @@ async function stewardTargetPermission(args, config) {
 // 自理清单判定。trigger==='user' 时用户就在跟前(这一句话就是授权),清单只约束【无人值守】的
 // 收件箱回合 —— 这与 §3.3「管家的主动行为收进勾选清单」是同一件事:用户没在说话时才叫「主动」。
 async function stewardSelfServeAllows(tool, args, config, trigger, ctx) {
-  const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
+  const auto = stewardSwitches(config);
   // ── 129c 污染规则(31 号文 §1 红线 4)—— 排在所有分支【最前面】。哪些动作受它管、哪些放开,判据只有 13g
   // stewardTaintGateApplies 一处(2026-12-22 起派活类放开,标记随线程走),与模型直调走的是同一张表。
   // 为什么连管家记忆也挡(它下面那一行本来是「记忆自由」):记忆的来源闸只核对
@@ -123788,6 +123932,7 @@ async function stewardSelfServeAllows(tool, args, config, trigger, ctx) {
     return { allowed: false, reason: `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手` };
   }
   if (trigger === 'user') return { allowed: true };
+  if (stewardRight('carry', stewardRightsGate(config)) === 'ask') return { allowed: true };   // 4.0: on his own he does none of it; the tool says so itself and leaves a button (13g stewardRightStops)
   if (['steward_memory_write', 'steward_memory_veto', 'steward_agreement'].includes(tool)) return { allowed: true }; // 管家记忆自由(§3.5);说好的事由 13o1 自己核对
   if (tool === 'steward_thread_continue') {
     // 129g:目标此刻挂着一道给用户的提问时,这不是「递话」,是【代答】—— 归 answer 那一格管,
@@ -124173,7 +124318,7 @@ function stewardHourWindowFull(config, now) {
 }
 
 async function stewardSelfServeGate(plan, config) {
-  const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
+  const auto = stewardSwitches(config);
   const key = stewardSelfServeKey(plan.sessionId, plan.runId);
   const entry = stewardSelfServeEntry(key);
   const now = Date.now();
@@ -124210,6 +124355,7 @@ async function stewardSelfServeGate(plan, config) {
   if (stoppedWhich) return { allowed: false, reason: stewardStoppedRefusal(stoppedWhich) };
   const held = await StewardHooks.holdReason?.(plan.sessionId);   // 170-6
   if (held) return { allowed: false, reason: held + ',只能提议', why: StewardHooks.holdNeed(held) };
+  if (stewardRight('carry', stewardRightsGate(config)) === 'ask') return { allowed: false, reason: STEWARD_CAREFUL_SAY, why: 'confirm_required' };
   const mode = await stewardTargetPermission(plan.args, config);
   if (plan.intent === 'retry') {
     if (auto.retry !== true) return { allowed: false, reason: '「失败自动重试」没有勾选,只能提议' };
@@ -124375,8 +124521,9 @@ async function stewardContinueUnfinishedGate(plan, config) {
   const deny = (reason, extra) => ({ allowed: false, reason, facts, brief, ...(extra || {}) });
   const held = await StewardHooks.holdReason?.(sid);   // 170-6:用户说过先别动它
   if (held) return deny(held + ',只能提议', { why: StewardHooks.holdNeed(held) });
+  if (stewardRight('carry', stewardRightsGate(config)) === 'ask') return deny(STEWARD_CAREFUL_SAY, { why: 'confirm_required' });
 
-  const auto = (config && config.stewardAutoActions && typeof config.stewardAutoActions === 'object') ? config.stewardAutoActions : {};
+  const auto = stewardSwitches(config);
   if (auto.continueUnfinished === false) return deny('「任务没做完时自动续上」没有勾选,只能提议');
   const hourFull = stewardHourWindowFull(config, now);
   if (hourFull) return deny(`本小时管家的动作已经到上限(${hourFull.limit}),这件事只能提议`);
@@ -124708,7 +124855,7 @@ async function stewardInboxMessage(events, config, selfServeNotes, round = false
   const headlines = rows.map(row => stewardEventLine(row, sid => titles.get(sid) || ''));
   const bodies = rows.map(row => stewardDeliverableBlock(row, titles.get(safeSessionId(row && row.sessionId)) || ''));
   // 127 波 2-quater B1 ③:豁免命令摘录块(没有 exempt 的行是空串,消息与修前逐字节相同)。
-  const exemptBlocks = rows.map(row => stewardExemptCommandBlock(row, titles.get(safeSessionId(row && row.sessionId)) || '', !!(config && config.stewardExemptDelegationV1 === true)));
+  const exemptBlocks = rows.map(row => stewardExemptCommandBlock(row, titles.get(safeSessionId(row && row.sessionId)) || '', stewardSwitches(config).stewardExemptDelegationV1 === true));
   // 107-S1 ⑤:question / plan / 任务池三类 needs_you 的不可信标注行(其余行是空串,消息与修前逐字节相同)。
   const untrustedNotes = rows.map(row => stewardUntrustedSummaryNote(row, titles.get(safeSessionId(row && row.sessionId)) || ''));
   // 2026-10:追问行(与豁免摘录块同级、永不丢)。
@@ -125520,7 +125667,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
       // 也没把它做成按钮交给用户 —— 就先不报「留给你」,把它带一个 nudge 标记排回队头,让下一回合专门表态
       // (13p 给这种行加一句点名要求)。每条最多追问一次:追问那一回合还不表态,照旧报「留给你」。
       const proposed = acts.some(act => act && act.tool === 'steward_decide' && act.args && String(act.args.interventionId || '') === interventionId);
-      if (!proposed && !stewardDecideAttempted(interventionId) && !stewardDecideNudged.has(interventionId)) {
+      if (stewardRight('allow', stewardRightsGate(config)) !== 'ask' && !proposed && !stewardDecideAttempted(interventionId) && !stewardDecideNudged.has(interventionId)) {
         stewardDecideNudged.add(interventionId);
         if (stewardDecideNudged.size > 512) stewardDecideNudged.delete(stewardDecideNudged.values().next().value);
         nudges.push({ ...evt, payload: { ...payload, nudge: true } });
@@ -129663,7 +129810,7 @@ function eventStreamOnActiveChildEvent(reg, evt) {
 
 // What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
 // By name, one by one: nothing else of the settings goes over this line, no key and no address.
-const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
 const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -132174,7 +132321,7 @@ async function schedulerDispatchBrief(task, live) {
   return lines.join('\n');
 }
 async function schedulerChooseDispatch({ task, live, config, occurrenceKey }) {
-  const auto = config.stewardAutoActions && typeof config.stewardAutoActions === 'object' ? config.stewardAutoActions : {};
+  const auto = stewardSwitches(config);
   if (config.stewardEnabledV1 !== true || auto.schedule === false || schedulerDispatchAsks.has(task.id)) return null;
   const last = live.state.lastRoute, fresh = last && schedulerClockNow() - Date.parse(last.at) < 24 * 3600000;
   if (fresh && live.state.lastResult === 'succeeded' && schedulerMinGapMinutes(task.schedule, schedulerClockNow()) < SCHEDULER_DISPATCH_REUSE_MIN

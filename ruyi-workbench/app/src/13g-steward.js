@@ -229,6 +229,42 @@ function stewardTaintGateApplies(toolName, args, ctx) {
   return true;
 }
 
+// ── 4.0: how far he may go (06i STEWARD_RIGHTS) ──
+// Which line of the table a tool stands on. What is not here goes by its own rules at every level: whatever only reads, his own notes, what was
+// agreed with the person (13o1), a word to the person (notify), and a draft that nobody has stored.
+const STEWARD_TOOL_ACTS = Object.freeze({
+  ...Object.fromEntries(['steward_thread_new', 'steward_quick_ask', 'steward_thread_continue', 'steward_thread_note', 'steward_thread_rename', 'steward_thread_prioritize',
+    'steward_thread_stop', 'steward_run_action', 'steward_skill_toggle', 'steward_thread_permission', 'steward_schedule_create', 'steward_schedule_pause',
+    'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete'].map(tool => [tool, 'carry'])),
+  steward_thread_workspace: 'folder', steward_config_set: 'settings', steward_decide: 'allow',
+});
+// Letting a thread do more is judged in 13k: only there it is known whether a level is more or less than now. Changing the rules of privacy goes by the
+// person's own words in this very message, at every level (13l).
+function stewardToolAct(toolName, args, present) {
+  if (toolName === 'steward_config_set' && args.privacy != null) return '';
+  if (toolName === 'steward_thread_permission' && typeof args.capabilities?.watch === 'boolean') return '';   // who looks after a thread: the person's word alone (13k)
+  if (toolName !== 'steward_decide') return Object.hasOwn(STEWARD_TOOL_ACTS, toolName) ? STEWARD_TOOL_ACTS[toolName] : '';
+  const action = String(args.action || '').toLowerCase();
+  if (stewardToolTightens(toolName, args)) return 'carry';
+  return action !== 'answer' ? 'allow' : present ? 'carry' : 'answer';   // his answer passed on is a word passed on; that it is his own is checked in 13k stewardAnswerGate
+}
+// These only make less happen: a page that he has read does not stand in the way of "stop".
+function stewardToolTightens(toolName, args) {
+  const action = String(args.action || '').toLowerCase();
+  return ['steward_thread_stop', 'steward_schedule_pause', 'steward_thread_prioritize'].includes(toolName)
+    || toolName === 'steward_run_action' && STEWARD_RUN_TIGHTENING.includes(action) || toolName === 'steward_decide' && ['deny', 'reject'].includes(action);
+}
+// null: go on, the rules of the tool itself follow. Otherwise the step goes to the person as a button. A question whether the button would work (13p) is answered as if it were pressed.
+function stewardRightStops(toolName, args, ctx, config) {
+  const present = stewardUserDirected(ctx), act = stewardToolAct(toolName, args, present);
+  if (!act) return null;
+  const right = stewardRight(act, stewardRightsGate(config), { pressed: ctx?.userPressed === true || ctx?.probe === true, present,
+    tainted: !stewardToolTightens(toolName, args) && stewardTurnTaintedBy(ctx).length > 0 });
+  if (right === 'do' || right === 'rules') return null;
+  const sessionId = safeSessionId(args.sessionId || args.missionId);
+  return stewardFail('propose_required', '用户把管家权限放在「谨慎」,这一步要先问他', { reason: 'confirm_required', right: act, button: [toolName, sessionId, args.interventionId, args.id].filter(Boolean).join(' '), ...(sessionId ? { sessionId } : {}) });
+}
+
 // 17 个工具共用的门控壳:开关 -> 身份 -> 实现 -> 异常兜底。单一判定点(12 的 handler 不重复判断)。
 // Receipt producers have a separate admission policy from taint gates: even a
 // tightening action must authenticate its journal before changing business state.
@@ -299,6 +335,8 @@ function stewardToolHandler(toolName, impl) {
       }
       const held = await StewardHooks.holdStops?.(toolName, clean, turnCtx, config);   // 170-6:说好了先别动的线程
       if (held) return held;
+      const stops = toolName === 'steward_decide' ? null : stewardRightStops(toolName, clean, turnCtx, config);   // 4.0; steward_decide asks it in 13l, where a yes that was stopped is remembered
+      if (stops) return stops;
       if (STEWARD_DECISION_TOOLS.has(toolName)) await stewardPreflightDecision();
       if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask' || toolName === 'steward_thread_continue')) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
@@ -538,6 +576,7 @@ async function noteChangedThreadReads(session) {
 // 消费者(13-http-router 的路由链、13-http-router 的关服收尾、116c 的管家工具 handler)全程只看
 // StewardHooks.*,从不直接依赖 13g —— 这就是「不新增前向边」的落地方式。
 Object.assign(StewardHooks, {
+  rightStops: stewardRightStops,
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
   threadHistorySearch: (args, ctx) => threadSearchTool('threads_search', { includeClosed: true, ...args }, ctx),

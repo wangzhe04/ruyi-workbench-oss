@@ -437,6 +437,10 @@ function defaultConfig() {
     // 正文命中永久豁免而停下来问时,管家在十道闸(06i stewardExemptDelegationVerdict)全过、并写下理由的前提下
     // 替用户放行。**默认开**(用户拍板),设置页可关;管家自己改不了(06i 的 forbidden 档,不是 confirm)。
     stewardExemptDelegationV1: true,
+    // 4.0: how far the steward may go: careful / usual / free. 'usual' is what he did before there was a choice. Only the person changes it (06k, 06i).
+    stewardRightsV1: 'usual',
+    // The single switches that the person has switched off since choosing 'free'. The switches themselves keep what was chosen for 'usual'; 06k keeps this list.
+    stewardRightsOffV1: [],
     // 第 117 波 117l(27 号文 §11.9 D7;用户 2026-09-07 走查第 7 条「设置的管家页里可以默认配置新开线程
     // 的端点和模型:一个针对复杂任务的强模型、一个简单任务的快速模型」):管家新开线程时按 tier 选端点。
     // 两档都留空 = 全部跟随全局主端点(= 116a 起的既有行为,存量用户零变化)。判定单点在 06i 的
@@ -1534,6 +1538,14 @@ function normalizeConfig(raw, opts = {}) {
   {
     const b = config.stewardExemptDelegationV1 !== false;
     if (b !== config.stewardExemptDelegationV1) { config.stewardExemptDelegationV1 = b; changed = true; }
+  }
+  // 4.0: a level nobody knows is 'usual', never 'free'. The list belongs to 'free' alone.
+  {
+    const level = STEWARD_RIGHTS_LEVELS.includes(config.stewardRightsV1) ? config.stewardRightsV1 : 'usual';
+    if (level !== config.stewardRightsV1) { config.stewardRightsV1 = level; changed = true; }
+    const given = level === 'free' && Array.isArray(config.stewardRightsOffV1) ? config.stewardRightsOffV1 : [];
+    const off = STEWARD_RIGHTS_SWITCHES.filter(name => given.includes(name));
+    if (JSON.stringify(off) !== JSON.stringify(config.stewardRightsOffV1)) { config.stewardRightsOffV1 = off; changed = true; }
   }
   // 第 117 波 117l(27 号文 §11.9 D7):新开线程的两档端点/模型。形状归一 —— 缺键补空、非对象整体回默认、
   // 未知键丢弃;providerId ≤120、model ≤160(与 stewardProviderId/stewardModel 同一口径),两者都 trim。

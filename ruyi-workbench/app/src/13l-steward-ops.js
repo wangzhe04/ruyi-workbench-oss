@@ -288,6 +288,8 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   if (!missionId || !interventionId || !action) return stewardFail('invalid_request', 'missionId, interventionId and action are required');
   if (args.payload?.action !== undefined && args.payload.action !== action) return stewardFail('payload_invalid', 'payload.action');
   if (!probe) stewardNoteDecideAttempt(interventionId);
+  const stops = StewardHooks.rightStops('steward_decide', args, ctx, config);   // 4.0: how far he may go (13g)
+  if (stops) return stops;
   const head = await stewardReadSessionHead(missionId);
   if (!head || !head.id) return stewardFail('not_found', 'mission or intervention not found');
   const current = (await readInterventions(missionId).catch(() => [])).find(iv => iv && String(iv.id) === interventionId);
@@ -432,7 +434,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
       });
     }
     const verdict = stewardExemptDelegationVerdict({
-      enabled: config && config.stewardExemptDelegationV1 === true,
+      enabled: stewardSwitches(config).stewardExemptDelegationV1 === true,
       liveMode: liveTurn.live ? liveTurn.mode : '',
       watched: stewardWatchedThread(head, String(head.id), String(head.missionId || head.id)),
       origin: threadOriginOf(head),

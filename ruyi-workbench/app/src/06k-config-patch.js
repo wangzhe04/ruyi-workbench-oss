@@ -89,6 +89,12 @@ async function applyConfigPatch(rawBody, options = {}) {
       });
     }
   }
+  // 4.0: how far the steward may go is set by the person alone, by the page's own request (by: 'you'): not by the steward, not by a button that he
+  // offers ('you:steward'), nor by whoever does not say who it is.
+  if (Object.hasOwn(body, 'stewardRightsV1')) {
+    if (options.by !== 'you') throw Object.assign(new Error('how far the steward may go is changed by the person in the settings only'), { code: 'steward.forbidden', apiCode: 'steward.forbidden', statusCode: 403 });
+    if (!STEWARD_RIGHTS_LEVELS.includes(body.stewardRightsV1)) throw Object.assign(new Error(`stewardRightsV1 must be one of ${STEWARD_RIGHTS_LEVELS.join(' / ')}`), { code: 'api.body_invalid', apiCode: 'api.body_invalid', statusCode: 400 });
+  }
   // 117n-M2:整段「读 current -> merge -> 落盘」搬进 mutateConfig 的临界区。外部契约与顺序不变
   // (确认门仍在读之前、三路同步仍在写之后),变的只是这段临界区不再能被并发的另一次配置改动
   //  穿插 —— 此前 /api/config 与 storage/policy、agent-roles、连接器启停彼此吞字段。
@@ -111,6 +117,11 @@ async function applyConfigPatch(rawBody, options = {}) {
       if (given.main === '' || EffortLevels.ORDER.includes(given.main)) merged.lastThreadEffort = given.main || null;
     }
     if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
+    if (body.stewardRightsV1 === 'free' && stewardRightsLevel(current) !== 'free' && !confirmed) {
+      throw Object.assign(new Error('giving the steward a free hand requires an explicit confirm:true'), { code: 'permission.confirm_required', statusCode: 409, permissionMode: '' });
+    }
+    // Worked out here, whatever the request says about the list itself.
+    merged.stewardRightsOffV1 = stewardSwitchesOff(body, current, stewardRightsLevel(merged));
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
