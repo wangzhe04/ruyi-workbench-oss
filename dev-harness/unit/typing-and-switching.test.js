@@ -22,7 +22,7 @@ async function draftBox(storage = memory(), tooLong, tabStorage = null, cameBack
   const doc = document.createElement('div'), input = box(), now = { id: '' };
   let drafts; try { drafts = createComposerDrafts({ input, currentId: () => now.id, storage, tooLong, tabStorage, cameBack, documentRef: doc }); } finally { globalThis.addEventListener = was; }
   const say = (name, detail) => doc.dispatchEvent(Object.assign(new Event(name), { detail }));
-  return { drafts, input, storage, say, window: name => listeners.get(name)?.(), elsewhere: (value, key = 'wcw.drafts') => listeners.get('storage')({ key, newValue: JSON.stringify(value) }),
+  return { drafts, input, storage, now, say, window: name => listeners.get(name)?.(), elsewhere: (value, key = 'wcw.drafts') => listeners.get('storage')({ key, newValue: JSON.stringify(value) }),
     go: (id, created = false) => { now.id = id; say('ruyi:thread-shown', { created }); }, disk: () => JSON.parse(storage.map.get('wcw.drafts') || '{}'), boot: () => storage.map.get('wcw.draft') ?? null };
 }
 
@@ -42,6 +42,18 @@ test('reload during New keeps A intact and offers the pending text once in the n
   assert.deepEqual([after.input.value, after.disk()], ['replacement', { A: 'original', B: 'replacement' }]);
   const again = await reload(after, tab); again.go('B'); again.say('ruyi:thread-creating'); again.go('C', true);
   assert.equal(again.input.value, '');
+});
+
+test('the first sentence of all leaves before the box belongs to its new thread: the box is emptied then, later words stay', async () => {
+  for (const [later, stays] of [['', ''], [' and more', 'and more']]) {
+    const f = await draftBox(); type(f.input, 'first of all');
+    f.say('ruyi:thread-creating'); f.now.id = 'N';
+    const draft = { text: 'first of all', attachments: [], work: undefined };
+    f.drafts.sending('N', draft); f.drafts.fly('N', draft, 0);
+    if (later) type(f.input, 'first of all' + later);
+    f.go('N', true); await tick();
+    f.window('pagehide'); assert.deepEqual([f.input.value, f.disk().N || ''], [stays, stays]);
+  }
 });
 
 test('cancelling New keeps the original draft and the replacement once', async () => {

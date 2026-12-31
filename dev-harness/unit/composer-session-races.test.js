@@ -375,16 +375,6 @@ test('automatic creation superseded by a selection does not send into that selec
   assert.equal(fx.streams.length, 0); assert.equal(fx.nodes.promptInput.value, 'original');
 });
 
-test('the first sentence of all makes its thread and goes out once the box belongs to that thread', async () => {
-  let handed = null; const over = deferred();
-  const fx = fixture({ newSession: async () => { handed = over.promise; fx.state.currentSession = { id: 'N', messages: [] }; return fx.state.currentSession; }, threadBeingCreated: () => handed });
-  fx.choose(null); fx.nodes.promptInput.value = 'original';
-  void fx.runtime.sendPrompt(); await tick();
-  assert.equal(fx.streams.length, 0, 'the box still holds words for no thread, nobody could empty it');
-  handed = null; over.resolve({ id: 'N' }); await tick();
-  assert.deepEqual(fx.streams.map(stream => [stream.body.sessionId, stream.body.message]), [['N', 'original']]);
-});
-
 test('a protected image being edited blocks steer without consuming the draft', async () => {
   const fx = fixture();
   fx.state.config.privacyModeV1 = 'basic';

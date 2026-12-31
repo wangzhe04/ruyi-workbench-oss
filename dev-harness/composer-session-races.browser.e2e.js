@@ -315,6 +315,25 @@ const { ok } = runner;
     const wentOut = Boolean(await fx.waitForEval(`[...document.querySelectorAll('#messages .message.user, #messages .msg.user')].some(n => n.textContent.includes('first of all')) ? 1 : null`));
     page = await snapshot(); const left = await fx.evaluate(`[window.state.attachments.length, JSON.parse(localStorage.getItem('wcw.drafts') || '{}')[window.state.currentSession.id] || '']`);
     ok(wentOut && page.draft === '' && left[0] === 0 && left[1] === '', `E17 一条线程都没有时发出第一句：框和附件都清空（${JSON.stringify([wentOut, page.draft, left])}）`);
+    // The thread in front is deleted while words and a file for it still stand there: what is in sight goes with the next Enter.
+    const gone = async () => { const id = await fx.evaluate('window.state.currentSession.id'); await fx.request('DELETE', '/api/sessions/' + id);
+      await fx.evaluate(`(() => { window.state.currentSession = null; document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id: '${id}' } })); return true; })()`); };
+    holdCreates = false; holdList = false; holdOpen = null;
+    await fx.cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/sessions', requestStage: 'Response' }, { urlPattern: '*/api/chat/say', requestStage: 'Request' }] });
+    await fx.waitForEval('!window.state.streaming ? 1 : null'); await addFile('left.txt'); await focus(); await type('with the file'); await gone();
+    sentBefore = streams.length; await focus(); await enter(); await until(() => streams.length > sentBefore);
+    const emptied = Boolean(await fx.waitForEval(`document.getElementById('promptInput').value === '' && !window.state.attachments.length ? 1 : null`));
+    ok(streams.at(-1).message === 'with the file' && (streams.at(-1).attachments || []).map(f => f.name).join() === 'left.txt' && emptied, 'E18 线程删掉时还摆着的字和附件，回车一起发出去，框和附件都清空');
+    // Enter with no thread, "New" and Enter again while that one is still being made: the words go out once.
+    await fx.waitForEval('!window.state.streaming ? 1 : null'); await gone();
+    for (const row of (await fx.request('GET', '/api/sessions')).json.sessions) await fx.request('DELETE', '/api/sessions/' + row.id);
+    await fx.reload(); await fx.waitForEval(`window.state.config && !window.state.currentSession ? 1 : null`);
+    sentBefore = streams.length; creates.length = 0; holdCreates = true;
+    await focus(); await type('one two'); await enter(); await until(() => creates.length === 1);
+    await fx.evaluate("(document.getElementById('newSessionBtn').click(), true)"); await until(() => creates.length === 2); await focus(); await enter();
+    holdCreates = false; for (const item of creates) { await fx.cdp.send('Fetch.continueRequest', { requestId: item.id }); await sleep(200); }
+    await until(() => streams.length > sentBefore); await sleep(300);
+    ok(streams.slice(sentBefore).map(body => body.message).join('|') === 'one two' && (await snapshot()).draft === '', 'E19 第一条还在建时又按「新建」再回车：那句话只发一次，框清空');
     ok(fx.exceptions.length === 0, '页面无未捕获异常: ' + fx.exceptions.join(' | '));
   } catch (error) { runner.fail(error.stack || error); }
   finally { if (fx) await fx.close({ keepRoot: false }); }

@@ -476,9 +476,10 @@ export function createComposerDrafts({
     draftOf, snapshot, write, choose, holds });
   function fly(id, draft, seq) {
     if (!id || !draft.text && !draft.attachments.length) return '';
-    const key = flight.leave(id, draft, seq);
-    receipts.gone(id, draft); flownAt = Date.now();
-    keep(id, draftOf(id));
+    const key = flight.leave(id, draft, seq), empty = () => { receipts.gone(id, draft); keep(id, draftOf(id)); };
+    flownAt = Date.now();
+    // 一条线程都没有时的第一句：线程刚建好，框和托盘要到它摆出来那一拍才归它；两处都换过手再清。
+    if (id === String(currentId() || '') && id !== owner) afterShow.push(() => { void Promise.resolve().then(empty); }); else empty();
     return key;
   }
   const landed = (id, key) => flight.landed(id, key);
