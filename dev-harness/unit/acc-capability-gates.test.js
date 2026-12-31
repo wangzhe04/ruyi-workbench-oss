@@ -51,7 +51,7 @@ test('[G1] 名单里的每个名字都是 ACC 真实注册的工具;三族互不
   assert.equal(require('../../facts.json').accTools, real.size, 'facts.json 的 accTools 应与桌面工具总数一致');
   const all = [...F.command, ...F.desktop, ...F.dispatcher];
   assert.equal(new Set(all).size, all.length, '名单里有重复名字');
-  assert.equal(all.length, 56);
+  assert.equal(all.length, 57);
   const missing = all.filter(n => !real.has(n));
   assert.deepEqual(missing, [], `名单里有 ACC 不存在的名字:${missing.join(', ')}`);
   for (const k of ['command', 'desktop', 'dispatcher']) assert.ok(Object.isFrozen(F[k]), `${k} 族应冻结`);
