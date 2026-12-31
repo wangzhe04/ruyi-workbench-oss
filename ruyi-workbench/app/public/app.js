@@ -1009,7 +1009,7 @@ function bindEvents() {
   bindLook({ state, t });
   bindStewardShell(); // 117a：管家壳骨架与「回到工作台视角」
   bindNotifySettings({ t }); // 121-K1：「提醒」设置块（本机偏好与系统通知授权；投递归 K6 的安静卡）
-  const showUsage = () => { openToolPane(); switchTab('usage'); }; document.addEventListener(USAGE_EVENT, () => { applyShellMode('classic', { focus: false }); showUsage(); });
+  const showUsage = () => { openToolPane(); switchTab('usage'); }; document.addEventListener(USAGE_EVENT, () => { showUsage(); applyShellMode('classic', { focus: matchMedia('(max-width: 760px)').matches, focusAnchors: { classic: 'lookShutBtn' } }); });   // as narrow as a phone the page covers the word that was pressed
   bindRailPocket({ api, state, t, eventStream, openStewardPanel: section => stewardShellDomain.openStewardPanel(section), openUsage: showUsage, openDoctor: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); }, isStewardMode: () => document.documentElement.getAttribute('data-shell-mode') === 'steward' }); // 121-K7：口袋四项（§2.3／§7.2；「体检 · 用量」两视角两条路）
   bindMigrationCenter({ openIntegrations: () => { openModal('settingsModal'); switchSettingsTab('migration', true); } }); // W2：迁移中心（2026-10 起有自己的页签 #stab-migration）；首启卡两视角都出
   // sidebar
