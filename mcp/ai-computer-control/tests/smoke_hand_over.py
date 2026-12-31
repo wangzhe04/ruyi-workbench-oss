@@ -188,14 +188,14 @@ def test_a_few_then_a_look():
     fake, _ = together()
     give(desktop=True)
     done = [keyboard.press_key("a") for _ in range(sharing.BLIND + 1)]
-    check(all(out["ok"] for out in done[:-1]) and done[-1].get("held_back") == "look" and len(fake.log) == 2 * sharing.BLIND, f"after {sharing.BLIND} steps the next one is not sent")
+    check(all(out["ok"] for out in done[:-1]) and done[-1].get("held_back") == "look_first" and len(fake.log) == 2 * sharing.BLIND, f"after {sharing.BLIND} steps the next one is not sent")
     check("screenshot" in done[-1]["error"], "the answer says what to do")
     looked()
     check(keyboard.press_key("a")["ok"], "after a look it goes on")
     with SHARE.step("screenshot") as after:
         after({"ok": False, "error": "x"})
     SHARE.blind = sharing.BLIND
-    check(keyboard.press_key("a").get("held_back") == "look", "a look that failed is none")
+    check(keyboard.press_key("a").get("held_back") == "look_first", "a look that failed is none")
 
     looked()
     out = tool("batch_actions", actions=[{"tool": "press_key", "args": {"key": "a"}}] * (sharing.BLIND + 3), on_error="continue")
@@ -310,6 +310,68 @@ def test_put_back():
     check(fake.at == before and desk.at == desk.mail, "the process ends: put back as well")
 
 
+def test_forgotten():
+    print("the workbench never says that it is over")
+    fake, desk = together()
+    give(desktop=True)
+    keyboard.press_key("a")
+    now, real = sharing.ticks, sharing.ticks
+    sharing.ticks = lambda: real() + hands.HANDED_S - 5
+    try:
+        SHARE.glance()
+        check(SHARE.desktop, "minutes later it still holds")
+        sharing.ticks = lambda: real() + hands.HANDED_S + 5
+        SHARE.glance()
+        SHARE._stamps = None
+        SHARE.refresh()
+        looked()
+        check(not SHARE.desktop and keyboard.press_key("a").get("held_back") == "window", "ten minutes without a step, and it has ended by itself")
+        path = os.path.join(HANDS._home, "hands-given.json")
+        give(desktop=True, note="again")
+        check(os.path.exists(path) and SHARE.refresh() and SHARE.desktop, "handed over anew, it holds again")
+    finally:
+        sharing.ticks = now
+
+
+def test_back_to_the_person():
+    print("the person was typing, and Ruyi needs the keyboard in a window that it was given")
+    fake, desk = together()
+    give(windows=[window(desk, desk.sheet)])
+    desk.types(ago=5)
+
+    def step():
+        SHARE.bringing(desk.sheet)
+        desk.at = desk.sheet
+        return keyboard.press_key("a")
+    check(step()["ok"], "it rests for some seconds: Ruyi takes the front and types")
+    SHARE.glance()
+    check(desk.at == desk.sheet, "not at once: the next step may follow")
+    time.sleep(sharing.SOON_S + 0.1)
+    HANDS._busy += 1
+    SHARE.glance()
+    check(desk.at == desk.sheet, "nor while a batch waits between two steps")
+    HANDS._busy -= 1
+    SHARE.glance()
+    check(desk.at == desk.word, "then the person's window is in front again, before they type on")
+    out = keyboard.press_key("b")
+    check(out.get("held_back") == "window" and "batch_actions" in out.get("hint", ""), "a single key now would go into their window: refused, with the way to do it")
+    fake, desk = together()
+    give(windows=[window(desk, desk.sheet)])
+    desk.types(ago=sharing.AWAY_S + 5)
+    step()
+    time.sleep(sharing.SOON_S + 0.1)
+    SHARE.glance()
+    check(desk.at == desk.sheet, "nobody was typing: it may stay until the work is over")
+    fake, desk = together()
+    give(desktop=True)
+    desk.types(ago=5)
+    mouse.mouse_click(1000, 100)
+    desk.at = desk.sheet
+    SHARE.before["since"] = HANDS.at = -1e9
+    SHARE.glance()
+    check(desk.at == desk.sheet and SHARE.before, "with the whole desktop in its hands the front stays, however long the model thinks: its next key is meant for that window")
+
+
 if __name__ == "__main__":
     run(test_only_when_asked, test_one_touch, test_between_two_steps, test_talking_to_ruyi, test_a_few_then_a_look, test_the_person_is_busy, test_ruyis_own_window,
-        test_released_when_refused, test_put_back)
+        test_released_when_refused, test_put_back, test_forgotten, test_back_to_the_person)

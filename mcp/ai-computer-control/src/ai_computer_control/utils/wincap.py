@@ -305,6 +305,7 @@ def capture_window(title_substring: str, restore_minimized: bool = True, disambi
         hwnd, matched = _find_hwnd(title_substring)
     if not hwnd:
         return {"ok": False, "found": False, "error": f"no visible window matches '{title_substring}'"}
+    SHARE.shows(hwnd)
 
     restored = False
     if _is_minimized(hwnd):

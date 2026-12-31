@@ -321,12 +321,13 @@ def _verified(action, region, settle_ms, save_shots, return_image, arrangement) 
         action["arrangement"] = arrangement
     here = screens.now()
     # The pictures show the whole desktop, whatever screen the action is on; `origin` is the place of their first pixel.
-    origin = here.box[:2] if here.box else (0, 0)
+    lent = screens.lent(here)      # or only the one that was lent to Ruyi
+    origin = lent.rect[:2] if lent else here.box[:2] if here.box else (0, 0)
     # Determine a region of interest. Explicit region wins; otherwise narrow to the action locus so a
     # small real change is distinguishable from ambient churn (and from "nothing happened").
     region_tuple = None
     region_auto = None
-    acted_on = here.main
+    acted_on = lent or here.main
     atype = str(action.get("type") or "").lower()
     clicked = atype == "click" and action.get("x") is not None and action.get("y") is not None
     if clicked:

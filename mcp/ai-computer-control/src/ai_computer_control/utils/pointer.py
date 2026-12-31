@@ -25,7 +25,7 @@ def refusal(what, *points, arrangement=None):
     if no:
         return no
     for point in points:
-        SHARE.real(under(*point))
+        SHARE.real(under(*point), point)
     return None
 
 

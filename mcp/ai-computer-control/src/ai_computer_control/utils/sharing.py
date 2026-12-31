@@ -19,12 +19,22 @@ What that allows
   The whole desktop can be handed over, too, until the person or the workbench ends it.
   When a program has locked the mouse (a game, a test run in an editor), nothing takes mouse, keyboard or the front from it.
 
+A screen for Ruyi
+  With two screens the person can lend one. It is known by its device and holds for this arrangement of the screens only (screens.py): when one is
+  unplugged, moved, turned or scaled, Ruyi stops and says so, and does not go on on another screen. On the lent one the real mouse may be used in
+  Ruyi's own windows; what a program of Ruyi's opens elsewhere is moved there; and pictures show this screen and what was given, nothing else.
+
+"I am presenting"
+  Windows does not say which screen others can see. So while the person presents, nothing comes up, sounds, moves or gets the front anywhere, but on the
+  lent screen what needs no mouse goes on. This holds without `sharing`, too.
+
 A few steps, then a look
   After BLIND calls with the real mouse or keyboard without a look at the screen, the next one is refused until somebody has looked.
 
 Afterwards
   The pointer, the window in front, and windows that were small in the taskbar go back to where they were, unless the person has done something
-  since. A window that comes to the front by itself while Ruyi works beside the person goes back behind at once. What was moved or sized on purpose stays.
+  since. When the person was at work, that happens as soon as the call is over: they go on typing, and would type into Ruyi's window. When the whole
+  desktop was handed over, it happens at the end. A window that comes to the front by itself while Ruyi works beside the person goes back behind at once. What was moved or sized on purpose stays.
 
 All times are ticks() (hands.py), but for `at` in hands-given.json: that one is written by another program, and is the time of day.
 """
@@ -39,7 +49,7 @@ from contextvars import ContextVar
 from ctypes import wintypes as w
 
 from ai_computer_control.utils import front, screens
-from ai_computer_control.utils.hands import ACTS, HANDS, NotYours, ticks
+from ai_computer_control.utils.hands import ACTS, HANDED_S, HANDS, NotYours, ticks
 
 USED_S = 300.0              # a window that the person has used so shortly ago is still theirs
 AWAY_S = 60.0               # without any input for so long, nobody may be at the computer, and the time of USED_S stands still
@@ -49,6 +59,7 @@ WAIT_S = 10.0               # and so long it waits for that
 BLIND = 8                   # calls with the real mouse or keyboard until somebody has to look
 GLANCE_S = 0.5              # how often it is looked which window is in front
 BACK_S = 60.0               # after so long without a further act everything is put back
+SOON_S = 1.5                # and after so long when the person was at work before: their next key must not land in Ruyi's window
 LATE_S, LATE_START_S = 3.0, 60.0       # so long after an act, and after the start of a program, a window that comes to the front by itself goes back behind
 NEAR = 25                   # pixels: a movement within them may be the trembling of a table
 LOCK_S = 0.1                # so long the answer to the question whether a program has locked the mouse is good
@@ -70,9 +81,19 @@ _SAYS = {
     "busy": "The person is using the mouse or the keyboard right now. Nothing was done. Do something that needs neither, or try again a little later.",
     "locked": "A program has locked the mouse (a game, or a test run in an editor): mouse, keyboard and the front belong to it. Nothing was done. Do what needs none "
               "of them, note down the rest, and do it when the program has let go.",
-    "look": f"{BLIND} steps with the real mouse or keyboard were sent without a look. Nothing more was done. Look at the screen (screenshot, observe, ui_inspect), "
+    "look_first": f"{BLIND} steps with the real mouse or keyboard were sent without a look. Nothing more was done. Look at the screen (screenshot, observe, ui_inspect), "
             "compare it with what you expected, then go on.",
+    "screen": "The screen that was lent to Ruyi is gone, or the screens were rearranged. Nothing was done, and nothing goes on on the person's screen instead. Say so: the "
+              "person lends a screen again, or takes it back, in Ruyi.",
+    "not_lent": "That is the person's screen or window. They have lent you another screen: pictures show that one, and windows that were given to you. Leave out region and "
+                "monitor to see it. If you have to see something else, ask the person for it.",
+    "presenting": "The person is presenting: others may see the screen. Nothing may come up, sound or move there. Nothing was done. Do what shows nothing (files, commands), "
+                  "or wait until the person says that it is over.",
 }
+
+
+_TOGETHER = ("The front goes back to the person after each call. When you need the real keyboard in a window that was given to you, put focus_window and the keys into one "
+             "batch_actions.")
 
 
 class _LastInput(ctypes.Structure):
@@ -91,7 +112,8 @@ class Windows:
         self._u, self._k = u, k
         self._each = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
         u.EnumWindows.argtypes = [self._each, w.LPARAM]
-        for name in ("IsWindowVisible", "IsIconic"):
+        u.SetWindowPos.argtypes = [w.HWND, w.HWND, *[ctypes.c_int] * 4, w.UINT]
+        for name in ("IsWindowVisible", "IsIconic", "IsZoomed"):
             getattr(u, name).argtypes = [w.HWND]
         u.ShowWindow.argtypes = [w.HWND, ctypes.c_int]
         u.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
@@ -132,6 +154,12 @@ class Windows:
         self._u.GetWindowRect(handle, ctypes.byref(box))
         return box.left, box.top, box.right - box.left, box.bottom - box.top
 
+    def put(self, handle, x, y, width, height):
+        self._u.SetWindowPos(handle, None, x, y, width, height, 0x0004 | 0x0010 | 0x0200)      # NOZORDER | NOACTIVATE | NOOWNERZORDER
+
+    def large(self, handle):
+        return bool(self._u.IsZoomed(handle))
+
     def tops(self):
         """All windows that can be seen or stand in the taskbar."""
         found = []
@@ -169,14 +197,27 @@ def parent(pid):
         return 0
 
 
+def fitted(rect, work):
+    """x, y, width, height of a window that lies in `work` (left, top, right, bottom) completely, moved as little as possible, and made smaller only
+    when it has to be."""
+    x, y, width, height = rect
+    left, top, right, bottom = work
+    width, height = min(width, right - left), min(height, bottom - top)
+    return min(max(x, left), right - width), min(max(y, top), bottom - height), width, height
+
+
 class Sharing:
     def __init__(self, windows=None, hands=HANDS):
         self._windows, self.hands, self._lock = windows, hands, threading.RLock()
-        self.on = False
+        self.on = self.presenting = False
+        self.screen = None                      # {"id", "arrangement"}: the screen that was lent, whether it is still there or not
+        self._offered = None                    # the arrangement in which it was said that there is a screen to lend
+        self._settled = set()                   # windows that were moved to it once
         self._row, self._unread = {}, None      # hands-given.json as it was last read, and since when it cannot be read
         self._stamps = None
         self.gifts = {}                         # window -> what stands about it in hands-given.json
         self.desktop = None                     # the time of day at which the whole desktop was handed over
+        self._began = self._forgotten = None    # when this process saw that first, and the one that has ended by itself since
         self._since = self._glanced = ticks()   # since when this process watches
         self.clock = 0.0                        # seconds that the person was at the computer since then
         self._person = float("-inf")            # the last input that was not ours
@@ -206,7 +247,7 @@ class Sharing:
 
     # ── What the person has said ──────────────────────────────────────────────────────────────────────────────────────
     def refresh(self):
-        """Reads the two files when they have changed. Called before each act, and from the thread that glances."""
+        """Reads the two files when they have changed. Called before each act, and from the thread that glances. False: nothing here has a say."""
         stamps = []
         for name in ("hands.json", "hands-given.json"):
             try:
@@ -215,11 +256,11 @@ class Sharing:
             except OSError:
                 stamps.append(None)
         if stamps == self._stamps:
-            return self.on
+            return self.on or self.presenting
         with self._lock:
             chosen, given, self._stamps = self.hands._read("hands.json"), self.hands._read("hands-given.json"), stamps
             if chosen != {}:      # {}: somebody has the file for a moment. What it said last holds, and the next look asks again
-                self.on = bool(chosen) and chosen.get("sharing") is True
+                self.on, self.presenting = (bool(chosen) and chosen.get(name) is True for name in ("sharing", "presenting"))
             if given == {} and stamps[1]:
                 self._unread = self._unread or ticks()
                 given = self._row if ticks() - self._unread < 2 else {}
@@ -232,11 +273,15 @@ class Sharing:
         if self.on and not self._thread:
             self._thread = threading.Thread(target=self._glances, name="ruyi-sharing", daemon=True)
             self._thread.start()
-        return self.on
+        return self.on or self.presenting
 
     def _understand(self):
         desktop = self._row.get("desktop")
-        self.desktop = _number(desktop.get("at")) if isinstance(desktop, dict) else None
+        at = _number(desktop.get("at")) if isinstance(desktop, dict) else None
+        if at != self.desktop:
+            self.desktop, self._began = at if at != self._forgotten else None, ticks()
+        screen = self._row.get("screen")
+        self.screen = screen if isinstance(screen, dict) and screen.get("id") else None
         self.gifts = {}
         rows = self._row.get("windows")
         for row in rows if isinstance(rows, list) else ():
@@ -284,6 +329,8 @@ class Sharing:
         """Which window is in front, and whether the person does something in it."""
         with self._lock:
             now, person = ticks(), self.person()
+            if self.desktop and now - max(self.hands.at, self._began) > HANDED_S and not self.hands.busy:
+                self.desktop, self._forgotten = None, self.desktop      # nobody has listened to the person for so long
             if now - person < AWAY_S:
                 self.clock += min(max(0.0, now - self._glanced), 2.0)      # not the time in which the computer has slept
             handle, at = front.WINDOWS.front(), self.windows.pointer()
@@ -301,7 +348,7 @@ class Sharing:
                 key = self._key(one)
                 if key not in self.mine and not self._given(one):
                     self.used[key] = self.clock
-            if self.before and (now - max(self.hands.at, self.before["since"]) > BACK_S or self.before["desktop"] and not self.desktop):
+            if self.before and self._done(now):
                 self.put_back()
 
     def _moved_in(self, at, handle):
@@ -344,6 +391,64 @@ class Sharing:
         """For list_windows: whose it is, in a word that a model understands."""
         return {"own": "ruyi_chat", "given": "given_to_you", "ruyi": "yours", "free": "free"}.get(self.whose(handle), "person")
 
+    # ── The screen that was lent ──────────────────────────────────────────────────────────────────────────────────────
+    def lent(self, here=None):
+        """The screen for Ruyi. None when there is none, and when it was lent in another arrangement."""
+        if not self.on or not self.screen:
+            return None
+        here = here or screens.now()
+        return here.called(self.screen["id"]) if here.number == self.screen.get("arrangement") else None
+
+    def only(self, here=None):
+        """The one screen that a look means."""
+        return None if self.desktop else self.lent(here)
+
+    def _lies_there(self, handle, point=None):
+        """The window lies on the lent screen, and so does the point in it that is meant."""
+        lent = self.lent()
+        if not lent or not handle:
+            return False
+        rect = self.windows.rect(front.WINDOWS.around(handle))
+        return lent.shared(rect) >= 0.9 * max(1, rect[2] * rect[3]) and (point is None or lent.has(*point))
+
+    def sees(self, rect, here):
+        """Before a picture of this part of the desktop is taken. With a lent screen: that one, and windows that were given."""
+        lent = self.only(here)
+        if not lent or lent.shared(rect) >= rect[2] * rect[3]:
+            return
+        for handle, _ in self.gifts:
+            if front.WINDOWS.exists(handle) and self._given(handle):
+                left, top, width, height = self.windows.rect(handle)
+                if left <= rect[0] and top <= rect[1] and rect[0] + rect[2] <= left + width and rect[1] + rect[3] <= top + height:
+                    return
+        self.refuse("not_lent")
+
+    def shows(self, handle):
+        """Before a picture of this window is taken."""
+        if self.refresh() and self.only() and not self._lies_there(handle) and self.whose(handle) in ("person", "unknown", "free"):
+            self.refuse("not_lent", handle)
+
+    def _settle(self, handle):
+        """A window of Ruyi's that has come up on another screen goes to the lent one. Once: when the person moves it, it stays where they put it."""
+        lent, key = self.lent(), self._key(handle)
+        if not lent or key in self._settled or self.windows.small(handle) or self.windows.large(handle) or not front.framed(handle):
+            return
+        self._settled.add(key)
+        for _ in range(2):      # a program may give itself another size on a screen with another scaling
+            rect = self.windows.rect(handle)
+            there = fitted(rect, lent.work)
+            if there == rect:
+                return
+            self.windows.put(handle, *there)
+
+    def _offer(self, out):
+        """There is a second screen, and nobody was asked yet whether Ruyi may have it. The workbench asks once; the model does not have to do anything."""
+        here = screens.now()
+        if self.on and len(here.screens) > 1 and not self.screen and self._offered != here.number:
+            self._offered = here.number
+            out["screens_to_lend"] = {"arrangement": here.number, "screens": [{"id": s.id, "index": s.number, "width": s.right - s.left, "height": s.bottom - s.top, "x": s.left, "y": s.top}
+                                                                              for s in here.screens if not s.primary]}
+
     # ── What may be done ──────────────────────────────────────────────────────────────────────────────────────────────
     def refuse(self, why, handle=0, **more):
         words = _SAYS[why]
@@ -361,10 +466,14 @@ class Sharing:
         """Before a control is pressed or written, or a window is moved or closed: without the mouse, and without taking the front from the person."""
         if not self.refresh():
             return
+        self._stage(handle)
+        if not self.on:
+            return
         self.glance()
         whose = self.whose(handle)
         if whose == "own":
             self.refuse("own")
+        self._screen_there(whose)
         if whose not in ("given", "ruyi") and (closing or whose != "free"):
             self.refuse("window", handle, whose=whose)
         if handle and front.WINDOWS.front() in self._chain(handle) and ticks() - self.person() < QUIET_S:
@@ -377,15 +486,30 @@ class Sharing:
         self._keep, self._late, self._there = self._keep_front(), ticks() + seconds, set(self.windows.tops())
         self._returned = set()
 
-    def real(self, handle):
+    def _stage(self, handle=0):
+        """While the person presents nothing is done where others may see it."""
+        if self.presenting and not self._lies_there(handle):
+            self.refuse("presenting")
+
+    def _screen_there(self, whose):
+        """A screen was lent, and it is not there any more as it was: what Ruyi did there does not go on elsewhere."""
+        if self.screen and whose != "given" and not self.lent():
+            self.refuse("screen")
+
+    def real(self, handle, point=None):
         """Before the pointer goes to this window, so that it does not go there in vain."""
         if self.refresh():
-            self.glance()
-            self._real(handle)
+            self._stage()
+            if self.on:
+                self.glance()
+                self._real(handle, point=point)
 
     def bringing(self, handle):
         """Before a window is brought to the front or gets the keyboard."""
         if not self.refresh():
+            return
+        self._stage()
+        if not self.on:
             return
         self.glance()
         self._real(handle)
@@ -396,6 +520,9 @@ class Sharing:
 
     def keys(self, vk=0):
         """Before a key goes down. It would arrive in the window in front, or, with the Windows key or Alt+Tab, in Windows itself."""
+        self._stage()
+        if not self.on:
+            return
         held = {name[1] for name in self.hands.holds() if name[0] == "key"}
         whole = vk in _WIN or held & {*_WIN} or held & {*_ALT} and vk in (_TAB, _ESC) or held & {*_CTRL} and vk == _ESC
         self._real(front.WINDOWS.front(), whole=bool(whole))
@@ -403,24 +530,33 @@ class Sharing:
 
     def button(self):
         """Before a button goes down or the wheel turns."""
-        self._real(front.WINDOWS.under(*self.windows.pointer()))
+        self._stage()
+        if not self.on:
+            return
+        at = self.windows.pointer()
+        self._real(front.WINDOWS.under(*at), point=at)
         self._begin()
 
     def pointer(self):
         """Before the pointer is moved: it may pass over everything, but only on its way to something that was given."""
-        if not self.desktop and not any(front.WINDOWS.exists(handle) and self._given(handle) for handle, _ in self.gifts):
-            self.refuse("desktop")
+        self._stage()
+        if not self.on:
+            return
+        if not self.desktop and not self.lent() and not any(front.WINDOWS.exists(handle) and self._given(handle) for handle, _ in self.gifts):
+            self.refuse("screen" if self.screen else "desktop")
         self._lock_of(0)
         self._begin()
 
-    def _real(self, handle, whole=False):
+    def _real(self, handle, whole=False, point=None):
         whose = self.whose(handle) if handle else "person"
         if whose == "own":
             self.refuse("own")
-        if not self.desktop and (whole or whose != "given"):
+        self._screen_there(whose)
+        if not self.desktop and (whole or whose != "given" and not (whose == "ruyi" and self._lies_there(handle, point))):
             if whole or not handle or front.WINDOWS.class_name(handle) in front._SHELL:
                 self.refuse("desktop")
-            self.refuse("window", handle, whose=whose)
+            more = {"hint": _TOGETHER} if self.gifts or self.lent() else {}
+            self.refuse("window", handle, whose=whose, **more)
         self._lock_of(handle)
 
     def _begin(self):
@@ -428,7 +564,7 @@ class Sharing:
         if self.hands.sent != _step.get()["sent"]:
             return
         if self.blind >= BLIND:
-            self.refuse("look")
+            self.refuse("look_first")
         self._quiet(QUIET_S)
         self._keep = 0
         self._remember()
@@ -465,10 +601,19 @@ class Sharing:
     def popping(self, starts=False):
         """Before something comes up on the screen by itself: a message, or, with `starts`, a program."""
         if self.refresh():
+            self._stage()
+            if not self.on:
+                return
             self.glance()
             self._lock_of(0)
             if starts:
+                self._screen_there("")
                 self._acts(LATE_START_S)
+
+    def sounding(self):
+        """Before a sound."""
+        if self.refresh():
+            self._stage()
 
     def started(self, pid=None):
         """Ruyi has started this process, or is about to open a document: then nobody says which process will show it."""
@@ -491,7 +636,7 @@ class Sharing:
     def step(self, name):
         """Yields what completes the answer: which windows came up, whether the front was given back, and how many steps were done without a look."""
         acts, looks = name in ACTS, name in screens.SEES or name in _LOOKS
-        if not (acts or looks or name in ("batch_actions", "macro_run")) or not self.refresh():
+        if not (acts or looks or name in ("batch_actions", "macro_run")) or not self.refresh() or not self.on:
             yield lambda out: out
             return
         outer, own = _step.get(), {"sent": self.hands.sent}
@@ -516,6 +661,8 @@ class Sharing:
                     self.blind = 0
             elif not inside and name not in ACTS and self._seen == sent:
                 self.blind = 0
+        if looks and out.get("ok"):
+            self._offer(out)
         if acts:
             new = self._came_up(own)
             if new:
@@ -531,6 +678,7 @@ class Sharing:
             for handle in self.windows.tops():
                 if handle not in own["tops"] and front.framed(handle) and (alone or self._related(handle)) and not self.own(handle):
                     self.mine[self._key(handle)] = ticks()
+                    self._settle(handle)
                     new.append(handle)
         return new
 
@@ -569,6 +717,7 @@ class Sharing:
                 return False
             if handle not in self._there:
                 self.mine[key] = ticks()
+                self._settle(handle)
         if key in self._returned or self._moved_in(at, handle):
             self._keep = 0
             self._touched(handle)
@@ -580,10 +729,18 @@ class Sharing:
         """How it was before Ruyi took the mouse or the front."""
         with self._lock:
             if not self.before:
-                self.before = {"front": front.WINDOWS.front(), "pointer": self.windows.pointer(), "small": [], "since": ticks(), "desktop": bool(self.desktop)}
+                self.before = {"front": front.WINDOWS.front(), "pointer": self.windows.pointer(), "small": [], "since": ticks(), "desktop": bool(self.desktop),
+                               "busy": ticks() - self.person() < AWAY_S}
             self.before["since"] = ticks()
             if handle and self.windows.small(handle):
                 self.before["small"].append(handle)
+
+    def _done(self, now):
+        if self.hands.busy:
+            return False
+        if self.before["desktop"]:
+            return not self.desktop
+        return now - max(self.hands.at, self.before["since"]) > (SOON_S if self.before["busy"] else BACK_S)
 
     def put_back(self):
         """The pointer, the window in front, and what was small. Not when the person has done something since, or has stopped Ruyi: then it is as they want it."""
@@ -612,7 +769,7 @@ class Sharing:
         while True:
             time.sleep(GLANCE_S)
             try:
-                if not self.refresh():
+                if not self.refresh() or not self.on:
                     with self._lock:
                         self._thread = None
                     return
@@ -629,3 +786,4 @@ def _number(value):
 _NO_STEP = {"sent": -1, "inside": False}
 _step: ContextVar = ContextVar("ruyi_sharing_step", default=_NO_STEP)      # of the running tool call: Hands.sent when it began
 SHARE = HANDS.share = Sharing()
+screens.lent = SHARE.only

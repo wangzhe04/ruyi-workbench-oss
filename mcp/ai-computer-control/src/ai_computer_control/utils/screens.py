@@ -310,11 +310,16 @@ def short(screens):
     return [{"index": s.number, "x": s.left, "y": s.top, "width": s.right - s.left, "height": s.bottom - s.top} for s in screens]
 
 
+def lent(here):  # noqa: ARG001 — sharing.py puts its own in this place
+    """The screen that the person has lent to Ruyi. Then a look means this one, and the others are the person's."""
+    return None
+
+
 def beside(shown, here):
     """What an answer that knows only the screen `shown` has to say when there are more. Without it a model that has clicked on another one
     reads "nothing happened" and clicks again. It says the same to everybody: one process serves many threads, and who acted where is known
     to the thread itself."""
-    if not shown or len(here.screens) < 2:
+    if not shown or len(here.screens) < 2 or lent(here):
         return {}
     return {"other_monitors": short(s for s in here.screens if s.device != shown.device),
             "not_shown": f"Only monitor {shown.number} was looked at. If you did something on another one, look there before you repeat it: "

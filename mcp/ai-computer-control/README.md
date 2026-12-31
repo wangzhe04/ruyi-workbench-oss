@@ -95,6 +95,19 @@
   - 不用真鼠标、真键盘。只能那样做的控件也停下来说明。`ui_step`、`ui_invoke` 退到真鼠标、真键盘时，回答里用 `used` 写明。
   - 写错的调用（步数太多、没有名字、不认识的参数）一步也不做。不能放进 `batch_actions`。
   - 行为锁：`tests/smoke_ui_steps.py`。
+- **和人共用一张桌面**（4.0，`utils/sharing.py`）：
+  - 只在工作台往 `hands.json` 写了 `sharing: true` 时起作用。没有它，除了停止键，什么都不拦：别的程序里没有地方能点「交给如意」。
+  - 人交出什么，由工作台写进 `hands-given.json`：`{desktop: {at}, windows: [{handle, pid, born, at}], screen: {id, arrangement}}`。
+    这边只读，没有工具能改它。`at` 是交出的时刻，`born` 是那个进程启动的时刻，免得 Windows 把同一个号给了别的窗口。
+  - 窗口归人、归如意、交出来的、空着的，四种。不确定就算人的：组件刚启动时，看得见的窗口都先算人的。
+    「最近五分钟」只算人在电脑前的时间，人走开了不算。
+  - 空着的窗口可以按控件、填内容；关窗口要是如意自己的或交出来的；真鼠标、真键盘、把窗口叫到前面，都要交出来。
+  - 不该动时不发任何事件，回答带 `held_back`：`window`、`desktop`、`screen` 要人交出来；`busy` 人正在用；`locked` 有程序锁住了鼠标；
+    `look_first` 先看一眼；`presenting` 人在演示；`own` 是如意自己的窗口；`not_lent` 那是人的屏。`window` 里写明是哪个窗口。
+  - 交出来以后一直在听：人按键、点鼠标就停，动鼠标只在如意正动手时算。说话键写在 `hands.json` 的 `talk_key`（虚拟键码的列表），只比对，不记。
+  - 窗口自己跳到前面，会放回后面，一次动作里每个窗口只放一次；第二次出现在前面，就当是人叫出来的。
+  - `presenting: true` 不需要 `sharing`。Windows 说不准别人看到的是哪块屏，所以除了借来的那块，哪里都不动。
+  - 行为锁：`tests/smoke_hand_over.py`、`tests/smoke_whose_window.py`、`tests/smoke_lent_screen.py`（三千多种随机排列）。
 - **几块屏幕**（2026-12 追加，`utils/screens.py`、`utils/pointer.py`）：
   - 只有一种单位：整个桌面上的真实像素。主屏从 (0, 0) 开始，它左边和上边的屏幕是负数。进程一启动就对 Windows 声明「每块屏幕按自己的像素看」，抢在 pyautogui 前面；以前两块屏缩放不同时，Windows 会悄悄换算其中一部分坐标，点击就偏。
   - 认屏幕认设备本身。`index` 还是从 0 数起，但跟着设备走：别的屏幕插上、拔掉，它不变；拔掉的那块报「不在了」，不会指到别的屏幕上。`monitor=` 也可以给 `list_monitors` 里的 `screen`（型号加四位字符）。
@@ -283,6 +296,7 @@ ai-computer-control/
 │   │   └── image_tools.py    # image_info / image_resize（v1.8）
 │   └── utils/
 │       ├── screens.py     # 屏幕在哪、是哪一块、位置还算不算数
+│       ├── sharing.py     # 窗口、鼠标键盘、屏幕现在归谁
 │       ├── pointer.py     # 指针到位了才点
 │       └── image.py       # 截图与编码（含 encode_with_budget 截图预算）
 ├── installer/

@@ -390,9 +390,18 @@ class Hands:
     def halted(self):
         return bool(self._stopped)
 
+    @property
+    def busy(self):
+        """A tool that acts, or waits, is running."""
+        return self._busy > 0
+
     def _together(self):
         """The person and Ruyi share the desktop by the rules of sharing.py."""
         return self.share is not None and self.share.on
+
+    def _asks(self, question):
+        """The question for sharing.py before an event, or None when it has no say."""
+        return question if self.share is not None and (self.share.on or self.share.presenting) else None
 
     def holds(self):
         """The keys and buttons that Ruyi holds down now."""
@@ -724,9 +733,14 @@ class Hands:
             text = self._words["beside" if self._together() and self.sent == self._period else "on"].format(key=KEYS[self._key][0])
         else:
             text = self._words["plain" if self._chosen == "off" else "nokey"]
+        if self.share is not None and self.share.presenting:
+            text = ""      # others may see the screen
         if text != self._shown:
             self._shown = text
-            self.windows.show(text)
+            if text:
+                self.windows.show(text)
+            else:
+                self.windows.hide()
 
     # ── The person takes over ─────────────────────────────────────────────────────────────────────────────────────────
     def _moved(self, weight):
@@ -789,7 +803,7 @@ class Hands:
     def key(self, vk, scan, flags):
         vk &= 0xFF
         up, name = flags & KEYUP, ("key", vk) if vk else ("key", 0, scan)
-        self._ready(self._together() and not up and (lambda: self.share.keys(vk)))
+        self._ready(None if up else self._asks(lambda: self.share.keys(vk)))
         if not up:
             self._not_the_stop_key(vk)
             self._wait_for_fingers()
@@ -810,7 +824,7 @@ class Hands:
                 self._hold(name, (vk, scan, flags | KEYUP))
 
     def mouse(self, flags, dx, dy, data):
-        self._ready(self._together() and flags & (0x1800 | sum(down for down, _ in _BUTTONS)) and self.share.button)      # a button goes down, or the wheel turns
+        self._ready(self._asks(lambda: self.share.button()) if flags & (0x1800 | sum(down for down, _ in _BUTTONS)) else None)      # a button goes down, or the wheel turns
         if flags & ~0xC001:   # more than a move
             self._wait_for_fingers()
         pressed = getattr(self._aim, "click", None)
@@ -831,7 +845,7 @@ class Hands:
                     self._hold(("button", down), (up, 0, 0, data if down == 0x80 else 0))
 
     def move(self, x, y):
-        self._ready(self._together() and self.share.pointer)
+        self._ready(self._asks(lambda: self.share.pointer()))
         with self._lock:
             self.wanted()
             self.sent, self.at = self.sent + 1, ticks()

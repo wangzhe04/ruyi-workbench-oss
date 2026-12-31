@@ -42,7 +42,7 @@ CI_SUBSET = ("smoke_registry", "smoke_stdio", "smoke_async_contracts", "smoke_to
              "smoke_envelope", "smoke_action_tools", "smoke_fetch_transport", "smoke_office_read_v2",
              "smoke_desktop_edges", "smoke_fetch_pinning", "smoke_stop_key", "smoke_stop_key_together", "smoke_screens",
              "smoke_screens_tools", "smoke_front", "smoke_changes", "smoke_ui_step", "smoke_ui_steps", "smoke_right_target",
-             "smoke_hand_over", "smoke_whose_window", "regressions")
+             "smoke_hand_over", "smoke_whose_window", "smoke_lent_screen", "regressions")
 
 TIMEOUT_S = 300
 

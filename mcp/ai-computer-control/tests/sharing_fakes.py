@@ -25,7 +25,7 @@ class Desk(front_fakes.Desk):
         self.rows[self.word]["rect"], self.rows[self.mail]["rect"] = (0, 0, 800, 800), (0, 900, 800, 400)
         self.bar = self.add("", "explorer.exe", 50, cls="Shell_TrayWnd", rect=(0, 1392, 2560, 48))
         self.touched = float("-inf")
-        self.small_ones = set()
+        self.small_ones, self.large_ones, self.put_there = set(), set(), []
         self.at = self.word
 
     def add(self, *args, rect=(0, 0, 0, 0), **kwargs):
@@ -73,6 +73,13 @@ class Desk(front_fakes.Desk):
 
     def tops(self):
         return [handle for handle in self.rows if self.exists(handle)]
+
+    def put(self, handle, x, y, width, height):
+        self.put_there.append(handle)
+        self.rows[handle]["rect"] = (x, y, width, height)
+
+    def large(self, handle):
+        return handle in self.large_ones
 
     def small(self, handle):
         return handle in self.small_ones
