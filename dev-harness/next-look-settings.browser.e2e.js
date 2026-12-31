@@ -165,6 +165,16 @@ function narrowRows() {
     await enter('.look-settings-notice button');
     ok(await wait("document.querySelector('.look-settings-notice').hidden && document.activeElement.id === 'lookSettingsSearch'"),
       'retry reads the settings and returns to search');
+    // The flat pages draw every line as a grid: what is hidden has to stay so, in the form of a schedule as well, whose fields come and go with the kind.
+    const astray = await on(`return (async () => {
+      const seen = [], look = where => { for (const node of document.querySelectorAll('#settingsBody [hidden]')) if (node.getClientRects().length) seen.push(where + ' ' + (node.id || node.className)); };
+      for (const tab of document.querySelectorAll('#settingsTabs [data-stab]')) { if (!tab.getClientRects().length && tab.closest('[hidden], .hidden')) continue; tab.click(); await new Promise(done => setTimeout(done, 60)); look(tab.dataset.stab); }
+      document.querySelector('#settingsTabs [data-stab="steward"]').click(); await new Promise(done => setTimeout(done, 60)); const form = document.getElementById('cfgStewardScheduleForm'); if (form.hidden) document.querySelector('#cfgStewardGroupSchedule button').click();
+      const kind = form.querySelector('select'), fields = {}; for (const { value } of kind.options) { kind.value = value; kind.dispatchEvent(new Event('change', { bubbles: true })); look('schedule ' + value); fields[value] = [...form.querySelectorAll('.field-block')].filter(node => node.getClientRects().length).length; }
+      return { seen, fields, title: document.querySelector('.look-settings-title').textContent, tab: document.querySelector('#settingsTabs [data-stab="steward"]').textContent }; })();`);
+    ok(!astray.seen.length && astray.fields.monthly > 5 && astray.fields.cron < astray.fields.monthly && astray.title.trim() === astray.tab.trim(), 'hidden settings stay hidden on every page ' + JSON.stringify(astray));
+    await on("document.querySelector('.look-settings-seek').click(); return true");
+    ok(await wait("document.activeElement.id === 'lookSettingsSearch' && document.getElementById('settingsModal').classList.contains('look-overview')"), 'the search in the head of a page leads to the one that finds');
     await fx.escape();
     ok(fx.exceptions.length === 0, 'no page errors ' + fx.exceptions.slice(0, 3).join(' | '));
   } catch (error) { t.fail('fatal: ' + (error.stack || error)); }

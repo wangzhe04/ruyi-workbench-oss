@@ -1217,24 +1217,24 @@
 :root[data-look="next"] .look-his-body > #cfgStewardNote:empty { display: none; }
 :root[data-look="next"] .look-his-body .steward-settings-group { position: relative; margin: 0; padding: 0; border: 0; }
 :root[data-look="next"] .look-his-body > .steward-settings-group > :is(.settings-subhead, .prov-hint), :root[data-look="next"] .look-his-body :is(#cfgStewardScheduleRefreshBtn, #cfgStewardDecisionsRefreshBtn, #cfgStewardMemoryRefreshBtn) { display: none; }
-:root[data-look="next"] .look-his-body :is(.steward-settings-row, .steward-schedule-actions, .steward-memory-meta, .look-log, .steward-agreed-actions) button { min-height: 28px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); }
-:root[data-look="next"] .look-his-body :is(.steward-settings-row, .steward-schedule-actions, .steward-memory-meta, .look-log, .steward-agreed-actions) button:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .look-his-body :is(.steward-settings-row, .steward-agreed-actions) button, :root[data-look="next"] :is(.look-his-body, .steward-settings-group) :is(.steward-schedule-actions, .steward-memory-meta, .look-log) button { min-height: 28px; margin: 0; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; font-size: var(--fs-xs); font-weight: 400; color: var(--ink-2); }
+:root[data-look="next"] .look-his-body :is(.steward-settings-row, .steward-agreed-actions) button:hover, :root[data-look="next"] :is(.look-his-body, .steward-settings-group) :is(.steward-schedule-actions, .steward-memory-meta, .look-log) button:hover { background: var(--look-hover); color: var(--ink); }
 :root[data-look="next"] .look-his-body .steward-settings-row { gap: 4px 8px; margin: 0; }
 :root[data-look="next"] .look-his-body #cfgStewardScheduleNewBtn { margin-left: -8px; min-height: 36px; color: var(--accent); font-size: var(--fs-sm); }
 :root[data-look="next"] .look-his-body .steward-schedule-list { gap: 0; margin: 0; }
-:root[data-look="next"] .look-his-body .steward-schedule-row { position: relative; gap: 0; min-width: 0; padding: 8px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
-:root[data-look="next"] .look-his-body .steward-schedule-head { display: flex; gap: 0 8px; line-height: 22px; }
-:root[data-look="next"] .look-his-body .steward-schedule-name { flex: 1 1 calc(100% - 120px); white-space: normal; overflow-wrap: anywhere; color: var(--look-full); }
-:root[data-look="next"] .look-his-body .steward-schedule-when { order: 1; max-width: 112px; }
-:root[data-look="next"] .look-his-body .steward-schedule-head > :not(.steward-schedule-name, .steward-schedule-when) { order: 3; margin: 0; font-size: var(--fs-xs); color: var(--muted); }
-:root[data-look="next"] .look-his-body .steward-schedule-head::after { content: ""; order: 2; flex: 0 0 100%; }
-:root[data-look="next"] .look-his-body .steward-schedule-badge { padding: 0; border: 0; }
-:root[data-look="next"] .look-his-body .steward-schedule-head > .steward-schedule-badge:is([data-outcome="failed"], [data-outcome="unknown"]) { color: var(--danger-fg); }
-:root[data-look="next"] .look-his-body .steward-schedule-head > .steward-schedule-badge[data-outcome="needs_you"] { color: var(--accent); }
-:root[data-look="next"] .look-his-body [data-enabled="false"] .steward-schedule-name { color: var(--muted); }
-:root[data-look="next"] .look-his-body .steward-schedule-actions { gap: 0; margin-left: -8px; }
-:root[data-look="next"] .look-his-body .steward-schedule-runs { padding: 4px 0 4px 12px; border-left: 2px solid var(--line); }
-:root[data-look="next"] .look-his-body .steward-schedule-runs[hidden] { display: none; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-row { position: relative; gap: 0; min-width: 0; padding: 8px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-head { display: flex; gap: 0 8px; line-height: 22px; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-name { flex: 1 1 calc(100% - 120px); white-space: normal; overflow-wrap: anywhere; color: var(--look-full); }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-when { order: 1; max-width: 112px; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-head > :not(.steward-schedule-name, .steward-schedule-when) { order: 3; margin: 0; font-size: var(--fs-xs); color: var(--muted); }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-head::after { content: ""; order: 2; flex: 0 0 100%; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-badge { padding: 0; border: 0; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-head > .steward-schedule-badge:is([data-outcome="failed"], [data-outcome="unknown"]) { color: var(--danger-fg); }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-head > .steward-schedule-badge[data-outcome="needs_you"] { color: var(--accent); }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) [data-enabled="false"] .steward-schedule-name { color: var(--muted); }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-actions { gap: 0; margin-left: -8px; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-runs { padding: 4px 0 4px 12px; border-left: 2px solid var(--line); }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-schedule-runs[hidden] { display: none; }
 :root[data-look="next"] .look-his-body .steward-schedule-form { padding: 0 0 16px; }
 :root[data-look="next"] .look-his-body .field-grid { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); }
 :root[data-look="next"] .look-his-body .steward-agreed-item { gap: 8px; }
@@ -1242,12 +1242,12 @@
 :root[data-look="next"] .look-his-body .steward-agreed :is(h3, h4), :root[data-look="next"] .look-his-body .steward-memory-group-title, :root[data-look="next"] .look-his-body .steward-decisions h5 { margin: 12px 0 2px; font-size: var(--fs-xs); font-weight: 400; line-height: 24px; color: var(--muted); }
 :root[data-look="next"] .look-his-body .steward-memory-panel, :root[data-look="next"] .look-his-body .steward-memory-group { gap: 0; margin: 0; }
 :root[data-look="next"] .look-his-body .steward-memory-empty { margin: 0; }
-:root[data-look="next"] .look-his-body .steward-memory-item { position: relative; gap: 0; padding: 6px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; opacity: 1; }
-:root[data-look="next"] .look-his-body .steward-memory-text { field-sizing: content; min-height: 0; margin: 0 -7px; width: calc(100% + 14px); padding: 2px 6px; resize: none; line-height: 22px; box-shadow: none; }
-:root[data-look="next"] .look-his-body .steward-memory-text:focus-visible { box-shadow: var(--ring); }
-:root[data-look="next"] .look-his-body [data-state="vetoed"] .steward-memory-text { color: var(--muted); text-decoration: line-through; }
-:root[data-look="next"] .look-his-body .steward-memory-meta { gap: 0 10px; min-height: 28px; }
-:root[data-look="next"] .look-his-body .steward-memory-expired { border: 0; background: none; padding: 0; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-memory-item { position: relative; gap: 0; padding: 6px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; opacity: 1; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-memory-text { field-sizing: content; min-height: 0; margin: 0 -7px; width: calc(100% + 14px); padding: 2px 6px; resize: none; line-height: 22px; box-shadow: none; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-memory-text:focus-visible { box-shadow: var(--ring); }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) [data-state="vetoed"] .steward-memory-text { color: var(--muted); text-decoration: line-through; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-memory-meta { gap: 0 10px; min-height: 28px; }
+:root[data-look="next"] :is(.look-his-body, .steward-settings-group) .steward-memory-expired { border: 0; background: none; padding: 0; }
 :root[data-look="next"] .look-his-body #cfgStewardGroupMemory > .steward-settings-row { margin: 8px -8px 0; }
 :root[data-look="next"] .look-his-body > #cfgStewardGroupMemory > .prov-hint { display: block; margin: 16px 0 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--fs-xs); }
 :root[data-look="next"] .look-his-body .steward-settings-filter { flex: 1 1 130px; min-width: 0; margin: 0; }
@@ -1265,8 +1265,8 @@
 :root[data-look="next"] .look-log p[hidden] { display: none; }
 :root[data-look="next"] .look-his-body #cfgStewardDecisionsMoreBtn { align-self: start; justify-self: start; margin: 4px 0 0 -8px; border: 0; background: none; font-size: var(--fs-xs); color: var(--ink-2); }
 @media (hover: hover) {
-  :root[data-look="next"] .look-log .look-log-acts { position: absolute; right: -8px; bottom: 5px; padding-left: 8px; background: var(--look-side); opacity: 0; }
-  :root[data-look="next"] .look-log .look-log-acts { top: 3px; bottom: auto; }
+  :root[data-look="next"] .look-log .look-log-acts { position: absolute; right: 4px; top: 3px; padding-left: 8px; background: var(--bg); opacity: 0; }
+  :root[data-look="next"] .look-his-body .look-log-acts { right: -8px; background: var(--look-side); }
   :root[data-look="next"] .look-his-body .steward-memory-item:not(:hover, :focus-within) .steward-memory-meta > button { position: absolute; right: 0; bottom: 6px; opacity: 0; }
   :root[data-look="next"] .look-log li:is(:hover, :focus-within) .look-log-acts { opacity: 1; }
   @container his (min-width: 280px) {   /* they fit into one line only here */
@@ -1508,16 +1508,16 @@
 :root[data-look="next"] .agent-runs-subnav { display: none; }
 :root[data-look="next"] .app-shell:not([data-half="result"]) .tool-pane > .tool-tabs button:is([data-tab="usage"], [data-tab="audit"]) { display: inline-flex; justify-content: center; }
 :root[data-look="next"] #settingsModal:has(.look-settings) { --settings-rail: var(--look-rail); padding: 0; background: transparent; animation: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-:root[data-look="next"] #settingsModal:has(.look-settings) > .modal { width: min(100%, 1000px); height: 100%; max-height: none; background: var(--bg); animation: none; border-radius: 0; box-shadow: none; }
-:root[data-look="next"] #settingsModal:not(.look-overview):has(.look-settings) { background: var(--look-side); }
+:root[data-look="next"] #settingsModal:has(.look-settings) > .modal { width: min(100%, 1120px); height: 100%; max-height: none; background: var(--bg); animation: none; border-radius: 0; box-shadow: none; }
+:root[data-look="next"] #settingsModal:not(.look-overview):has(.look-settings) { background: var(--bg); }
 :root[data-look="next"] #settingsModal:not(.look-overview) .modal-head:has(.look-settings-back) { flex: none; height: var(--look-head); padding: 0 12px; }
-:root[data-look="next"] .look-settings-back + h3 { display: none; }
+:root[data-look="next"] .look-settings-back ~ h3 { display: none; }
 :root[data-look="next"] .look-settings-back::before { content: "‹"; margin-right: 8px; }
 :root[data-look="next"] #settingsModal:not(.look-overview) .look-settings { display: none; }
 :root[data-look="next"] #settingsModal.look-overview { --settings-left: max(16px, (100vw - 672px) / 2 - var(--settings-rail)); padding-left: var(--settings-rail); }
 :root[data-look="next"] #settingsModal.look-overview > .modal { width: 100%; }
 :root[data-look="next"]:has(#settingsModal.look-overview:not(.hidden)) #openSettingsBtn { background: var(--look-on); color: var(--look-full); }
-:root[data-look="next"] #settingsModal.look-overview :is(.settings-main, .modal-foot, .look-settings-back) { display: none; }
+:root[data-look="next"] #settingsModal.look-overview :is(.settings-main, .modal-foot, .look-settings-back, .look-settings-seek) { display: none; }
 :root[data-look="next"] #settingsModal.look-overview .modal-head { flex: none; margin-left: var(--settings-left); width: min(672px, 100% - var(--settings-left) - 16px); height: var(--look-head); padding: 0; border: 0; }
 :root[data-look="next"] #settingsModal.look-overview h3 { display: block; color: var(--look-full); font-size: var(--look-fs-head); }
 :root[data-look="next"] #settingsModal.look-overview .modal-head button { width: var(--tap-min); height: var(--tap-min); margin-right: calc(32px - var(--tap-min) / 2); }
@@ -1576,6 +1576,47 @@
   :root[data-look="next"] .look-settings-line, :root[data-look="next"] .look-settings-detail { padding-inline: 8px; }
   :root[data-look="next"] .look-settings-line { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   :root[data-look="next"] #settingsModal .look-settings-detail .field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The pages behind it (4.0): no cards. A title, the names of its parts, and one line for each setting: what it is on the left, the control on the right. */
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-main { border-inline: 1px solid var(--line); border-top: 1px solid var(--line); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .modal-head:has(.look-settings-back) { border: 0; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .look-settings-seek { display: flex; align-items: center; gap: 8px; flex: 0 1 420px; min-width: 0; min-height: 36px; margin: 0 16px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); color: var(--muted); font: 400 var(--fs-sm) var(--font); text-align: left; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .look-settings-seek:hover { border-color: var(--ink-2); color: var(--ink); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .look-settings-seek > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .modal-foot { flex: none; min-height: 48px; padding: 6px 24px; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) #settingsTabs.settings-tabs { background: var(--look-side); }
+@media (min-width: 641px) { :root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) #settingsTabs.settings-tabs { flex-basis: 200px; padding: 16px 12px; } }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) #settingsBody { padding: 24px 40px 48px; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .look-settings-title { margin: 0 0 8px; font-size: var(--look-fs-ask); line-height: 1.35; font-weight: 600; color: var(--look-full); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-jumplist { top: -24px; margin: 0 -8px 16px; padding: 4px 0; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) #settingsBody > .settings-tab :is(.settings-section, .steward-settings-group, .settings-fold, .migration-center, .asr-settings, .asr-lexicon, .toolbox-settings) { margin: 0 0 28px; padding: 0; border: 0; border-radius: 0; background: none; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) #settingsBody > .settings-tab :is(.settings-subhead, .settings-fold > summary) { font-size: var(--look-fs-head); line-height: 28px; color: var(--look-full); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block:not([hidden]):has(> label[for]):has(> :is(input, select)):not(:has(> :is(textarea, button, .adv-row))) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); column-gap: 16px; align-items: center; min-height: 44px; margin: 0; padding: 4px 0; border-top: 1px solid var(--line); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block:not([hidden]):has(> label[for]):has(> :is(input, select)):not(:has(> :is(textarea, button, .adv-row))) > label { grid-area: 1 / 1; margin: 0; font-size: var(--fs-sm); color: var(--ink); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block:not([hidden]):has(> label[for]):has(> :is(input, select)):not(:has(> :is(textarea, button, .adv-row))) > :is(input, select) { grid-area: 1 / 2; height: 36px; min-height: 36px; padding-block: 0; font-size: var(--fs-sm); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block:not([hidden]):has(> label[for]):has(> input[type="number"]):not(:has(> :is(textarea, button, .adv-row))) { grid-template-columns: minmax(0, 1fr) 112px; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block:not([hidden]):has(> label[for]) > input[type="number"] { justify-self: end; width: 112px; text-align: right; font-variant-numeric: tabular-nums; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block:not([hidden]):has(> label[for]):has(> :is(input, select)):not(:has(> :is(textarea, button, .adv-row))) > .field-help { grid-column: 1; margin: 0; padding-bottom: 4px; font-size: var(--fs-xs); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block > label:has(> input[type="checkbox"]) { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ink); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block > label > input[type="checkbox"] { flex: none; width: auto; margin: 0; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-row:not([hidden]):has(> .check + .field-help:last-child) { display: block; margin: 0; padding: 10px 0; border-top: 1px solid var(--line); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-row > .check { gap: 8px; font-size: var(--fs-sm); color: var(--ink); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-row > .check > input { margin: 0; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-row > .check + .field-help:last-child, :root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block:not([hidden]):has(> label:first-child > input[type="checkbox"]) > .field-help { margin: 2px 0 0 24px; padding: 0; font-size: var(--fs-xs); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block:not([hidden]):has(> label:first-child > input[type="checkbox"]) { margin: 0; padding: 10px 0; border-top: 1px solid var(--line); }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .prov-conn-head { grid-template-columns: minmax(7em, max-content) minmax(0, 1fr) auto; }
+:root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .notify-settings { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+@media (max-width: 760px) {
+  :root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-main { border-inline: 0; }
+  :root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) #settingsTabs.settings-tabs { padding: 8px; }
+  :root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) #settingsBody { padding: 16px 16px 32px; }
+  :root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-jumplist { top: -16px; }
+  :root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab button { max-width: 100%; }
+  :root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .btn { height: auto; white-space: normal; }
+  :root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block:not([hidden]):has(> label[for]):has(> :is(input, select)):not(:has(> :is(textarea, button, .adv-row, input[type="number"]))) { grid-template-columns: minmax(0, 1fr); row-gap: 4px; padding: 8px 0; }
+  :root[data-look="next"] #settingsModal:has(.look-settings):not(.look-overview) .settings-tab .field-block:not([hidden]):has(> label[for]):has(> :is(input, select)):not(:has(> :is(textarea, button, .adv-row, input[type="number"]))) > * { grid-area: auto; }
 }
 
 /* who uses which model, as a table (4.0, js/model-table.js): what for, service, model, level, where the choice comes from; what explains a line stands behind its question mark */

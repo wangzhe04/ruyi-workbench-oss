@@ -127,6 +127,21 @@ function lists(ids) {
     await fx.setLens('classic'); await sleep(400); await fx.evaluate(`document.querySelector('[data-pocket="schedule"]').focus(), document.querySelector('[data-pocket="schedule"]').click(), true`); await at('schedule'); await fx.escape();
     ok(await until(`document.getElementById('lookHis').hidden && document.activeElement !== document.body && document.activeElement.checkVisibility({ visibilityProperty: true })`), 'N5 opened from the list, which is away now, the keyboard still has a place');
 
+    /* the same lists in Settings */
+    for (const width of [1440, 375]) {
+      await fx.resize(width, 812); await fx.evaluate(`document.getElementById('openSettingsBtn').click(), true`); await until(`document.querySelector('.look-settings')`);
+      await fx.evaluate(`document.querySelector('#settingsTabs [data-stab="steward"]').click(), true`);
+      await until(`document.querySelectorAll('#cfgStewardGroupSchedule .steward-schedule-row').length === 2 && document.querySelectorAll('#cfgStewardGroupDecisions .look-log li').length === 3 && document.querySelector('#cfgStewardGroupMemory .steward-memory-item')`); await sleep(200);
+      const there = await read(() => {
+        const body = document.getElementById('settingsBody'), log = document.querySelector('.steward-decisions').getBoundingClientRect().right, all = selector => [...body.querySelectorAll(selector)];
+        const now = { astray: all('[hidden]').filter(node => node.getClientRects().length).map(node => node.id || node.className), wide: body.scrollWidth - body.clientWidth, cut: all('.look-log-acts button').filter(node => node.getBoundingClientRect().right > log).length,
+          cards: all('.steward-schedule-row, .steward-memory-item').filter(node => getComputedStyle(node).borderLeftWidth !== '0px').length };
+        body.scrollTop = 900; now.far = body.scrollTop > 0; document.querySelector('#settingsTabs [data-stab="general"], #settingsTabs [data-stab="basic"]').click(); now.top = body.scrollTop; return now;
+      });
+      ok(!there.astray.length && there.wide === 0 && !there.cut && !there.cards && there.far && there.top === 0, `S ${width} they are lines there as well: nothing hidden shows, nothing is cut off, and the next page begins at its top (${JSON.stringify(there)})`);
+      await fx.escape(); await fx.escape(); await until(`document.getElementById('settingsModal').classList.contains('hidden')`);
+    }
+
     /* the old look */
     await fx.resize(1440, 900); await open('#lookHis-memory'); await at('memory');
     await fx.evaluate(`import('/js/look.js').then(look => { look.applyLook(false); return true; })`);

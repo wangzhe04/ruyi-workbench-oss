@@ -77,6 +77,9 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
   const all = button('', () => go('basic'), 'look-word look-settings-all');
   const glyph = icon('search', 16); if (glyph) bar.append(glyph);
   bar.append(search); page.append(bar, count, results, list, all);
+  // The search stands at the top of every page of the settings: from there it leads back to the one that shows what it finds.
+  const seek = add(button('', () => { home(false); search.select(); }, 'look-settings-seek'), head, back.nextSibling), said = el('span'); seek.append(...[icon('search', 16), said].filter(Boolean));
+  const body = $('settingsBody'), title = add(el('h2', 'look-settings-title'), body, body.firstChild), named = () => write(title, main.querySelector('#settingsTabs button[data-stab].active')?.textContent.trim() || '');
   const rows = new Map();
   let expanded = null, moves = null, origin = all, reopen = null, top = 0;
   const overview = () => modal.classList.contains('look-overview');
@@ -105,7 +108,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
       reopen = expanded?.detail.contains(active) ? { row: expanded, link: [...expanded.detail.querySelectorAll('.look-settings-links button')].indexOf(active) } : null;
       fold();
     } else cancelPermission();
-    modal.classList.remove('look-overview');
+    modal.classList.remove('look-overview'); queueMicrotask(named);   // this is said before the page has changed
   }
   function go(tab, target) {
     panels();
@@ -192,7 +195,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
   function paint() {
     if (!isNextLook()) return;
     write(back, t('look.settings.back')); write(all, t('look.settings.all'));
-    search.placeholder = t('look.settings.find'); search.setAttribute('aria-label', search.placeholder);
+    search.placeholder = t('look.settings.find'); search.setAttribute('aria-label', search.placeholder); write(said, search.placeholder); seek.setAttribute('aria-label', search.placeholder);
     const notification = $('notifyStatus').dataset.summary;
     const info = settingsLines(state.config, state.status, { t, tCount, getLocale, notification,
       stopped: $('cfgStewardStopBtn').dataset.stopped === 'true', backup: t($('dataBackupSettings').dataset.summary || 'common.loading') });
@@ -261,8 +264,8 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
     (after === before && results.children[active] || search).focus();
   }
   const table = modelTable({ visit, state, save });
-  const repaint = () => { paint(); refreshResults(); table(); };
-  listen(modal, 'settings:panels', panels);
+  const repaint = () => { named(); paint(); refreshResults(); table(); };
+  listen(modal, 'settings:panels', () => { panels(); body.scrollTop = 0; });   // another page begins at its title
   listen(document, CONFIG_CHANGED_EVENT, event => {
     const lang = state.config?.locale;
     if (event.detail?.source === 'status' && lang && lang !== 'auto' && lang !== getLocale()) void setLocale(lang);
