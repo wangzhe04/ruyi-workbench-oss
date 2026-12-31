@@ -275,6 +275,7 @@ async function probeDesktopMcp(config) {
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
     if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13by); the capability list says so
+    if (diag?.version) DesktopHandsHooks.knowsSharing = typeof diag.stop_key?.sharing === 'boolean';   // 13by: before 4.0 it does not ask whose a window is
     return out;
   } catch { return out; }
 }

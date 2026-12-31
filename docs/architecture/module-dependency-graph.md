@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 205 | 6261 | 6479 | 1466 | 66 | 0 | 1 |
+| 205 | 6261 | 6481 | 1466 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -108,7 +108,7 @@
 | 90 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
 | 91 | `05b-cli-turn-prep.js` | engine | 9 | 9 | 3 |
 | 92 | `05-claude-engine.js` | engine | 96 | 160 | 32 |
-| 93 | `06-provider-engine.js` | engine | 187 | 97 | 21 |
+| 93 | `06-provider-engine.js` | engine | 187 | 98 | 21 |
 | 94 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 95 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 96 | `06da-memory-folders.js` | unclassified | 32 | 0 | 0 |
@@ -190,7 +190,7 @@
 | 172 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 173 | `13cc-claude-code-use.js` | unclassified | 2 | 46 | 9 |
 | 174 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
-| 175 | `13by-desktop-hands.js` | unclassified | 1 | 28 | 8 |
+| 175 | `13by-desktop-hands.js` | unclassified | 1 | 29 | 8 |
 | 176 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 177 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
 | 178 | `13cb-motion-drag.js` | unclassified | 3 | 27 | 9 |
@@ -519,7 +519,7 @@
 | `05b-cli-turn-prep.js` | `02-session-store.js` | backward | `loadSession`, `mutateSession`, `wordsWereNotRead`, `wordsWereRead` |
 | `05b-cli-turn-prep.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt` |
 | `05b-cli-turn-prep.js` | `10-context-governance.js` | forward | `agentConversationContextMeta`, `lastSessionContextTokens`, `runAgentExternalCompact` |
-| `06-provider-engine.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `DEFAULT_PORT`, `EventStreamHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `RuyiHyperLink`, `VERSION`, `WorkDataMaintenanceHooks`, `bookAuxUsage`, `cachedInputTokensFromUsage`, `cp`, `crypto`, `dataRoot`, `externalRoot`, `fsp`, `isPkg`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `text` |
+| `06-provider-engine.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `DEFAULT_PORT`, `DesktopHandsHooks`, `EventStreamHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `RuyiHyperLink`, `VERSION`, `WorkDataMaintenanceHooks`, `bookAuxUsage`, `cachedInputTokensFromUsage`, `cp`, `crypto`, `dataRoot`, `externalRoot`, `fsp`, `isPkg`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `text` |
 | `06-provider-engine.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
 | `06-provider-engine.js` | `00c-program-start.js` | backward | `programToStart` |
 | `06-provider-engine.js` | `01-config.js` | backward | `RUNTIME`, `atomicWriteJson`, `desktopMcpDetectionPending`, `ensureDesktopMcpWarm`, `isStorageFailure`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonForUpdate`, `safeSessionId`, `storageFailure` |
@@ -1241,7 +1241,7 @@
 | `13bx-kimi-leftovers.js` | `04-permission-runtime.js` | backward | `logEvent`, `resolveExternalMcpServers` |
 | `13bx-kimi-leftovers.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID` |
 | `13by-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path`, `safeJsonParse` |
-| `13by-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `lastGoodConfig`, `send` |
+| `13by-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `lastGoodConfig`, `readJsonBody`, `send` |
 | `13by-desktop-hands.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `13by-desktop-hands.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `IRREVERSIBLE_LEDGER_MAX`, `irreversibleToolKind`, `unwrapToolInvokeCall` |
 | `13by-desktop-hands.js` | `03-bridge-guard.js` | backward | `BRIDGED_STEP_LIST_ARGS`, `isDesktopComponentTool` |

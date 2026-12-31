@@ -68,6 +68,8 @@ function defaultConfig() {
     allowDesktopTools: true,
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
+    desktopSharing: false,            // 4.0: windows, mouse and keyboard are the person's until they hand them over (13by; utils/sharing.py of the component)
+    desktopPresenting: false,         // 4.0: others may see the screen: nothing comes up, sounds or moves there
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
     // UI language preference. `auto` is resolved to the browser language on first successful UI boot,
@@ -873,9 +875,10 @@ function settleRetiredDefaults(config, explicit) {
 
 // What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
 function normalizeDesktopStop(config) {
-  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc', pause = config.desktopPauseOnPerson === true;
-  if (config.desktopStopKey === key && config.desktopPauseOnPerson === pause) return false;
-  Object.assign(config, { desktopStopKey: key, desktopPauseOnPerson: pause });
+  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc';
+  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])) };
+  if (Object.keys(clean).every(name => config[name] === clean[name])) return false;
+  Object.assign(config, clean);
   return true;
 }
 

@@ -22,7 +22,8 @@ The person takes over (a setting, off as shipped)
   allows it again, but the work of the model is not ended.
 
 Handed over (sharing.py, when the workbench has switched it on)
-  The same always holds, and between two steps as well: a key or a button of the person ends it, a movement only while a tool acts. What does not
+  The same always holds, and with the whole desktop in Ruyi's hands between two steps as well: a key or a button of the person ends it, a movement
+  only while a tool acts. What does not
   count is talking to Ruyi: the talk key, and what is typed or clicked in Ruyi's own window. For the talk key the number of the key is compared,
   and kept nowhere.
 
@@ -371,7 +372,8 @@ class Hands:
     def status(self):
         """For diagnostics(): that this version has a stop key, and which one works at the moment."""
         chosen = self.settings()
-        return {"chosen": chosen["key"], "pause_on_person": chosen["pause"], "active": self._key, "stopped": self._stopped or None}
+        return {"chosen": chosen["key"], "pause_on_person": chosen["pause"], "active": self._key, "stopped": self._stopped or None,
+                "sharing": self._together()}
 
     # ── The end of all input ──────────────────────────────────────────────────────────────────────────────────────────
     def let_go(self, why="key"):
@@ -668,7 +670,7 @@ class Hands:
                 self.born  # noqa: B018 — looked up now, so that a press does not wait for it
                 self._show()
                 self._release_stuck()
-                self.windows.watch_input(not self._stopped and (self._pause and self._acting > 0 or self._together() and self.sent > self._period))
+                self.windows.watch_input(not self._stopped and (self._acting > 0 and (self._pause or self._together()) or self._together() and self._all_ears()))
                 if self._key and not self._borrowed:
                     self.board.hold(self._me, self._key)
                 for message in self.windows.messages(TICK_MS):
@@ -751,10 +753,13 @@ class Hands:
                 self._half = None
             if weight < 0 or self._stopped or self.sent == self._period or weight >= BUTTON and self.share.talking(weight):
                 return
+            if idle and (weight < BUTTON or not self._all_ears()):
+                self._moves = []
+                return
             if weight == MODIFIER:
                 self._half = self._half or now
                 return
-            idle = idle and weight < BUTTON
+            idle = False
         elif not self._pause or self._stopped or weight < 0:
             idle = True
         if idle:
@@ -764,6 +769,11 @@ class Hands:
         if sum(row[1] for row in self._moves) >= MOVED:
             self._moves = []
             self._took_over()
+
+    def _all_ears(self):
+        """Between two steps a key or a button counts when the whole desktop was handed over, or Ruyi holds something down. With a single window the
+        person works on in the others meanwhile; what they do in that one, sharing.py sees."""
+        return self.sent > self._period and bool(self.share.desktop or self._held)
 
     def _half_pressed(self):
         """Ctrl, Alt, Shift or the Windows key went down alone. With another key it has counted already, and as a part of the talk key it does not."""

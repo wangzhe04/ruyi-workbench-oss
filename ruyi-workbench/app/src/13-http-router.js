@@ -741,7 +741,7 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13by)
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/{resume,give}(13by)
   if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;

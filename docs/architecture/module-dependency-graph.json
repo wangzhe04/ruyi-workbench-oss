@@ -5,7 +5,7 @@
   "summary": {
     "modules": 205,
     "providedSymbols": 6261,
-    "requiredSymbols": 6479,
+    "requiredSymbols": 6481,
     "edges": 1466,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -9348,6 +9348,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DEFAULT_PORT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
           "kinds": [
             "read"
           ]
@@ -44376,6 +44383,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "send",
           "kinds": [
             "call"
@@ -56624,6 +56638,7 @@
         "AGENT_LIMITS",
         "APP_NAME",
         "DEFAULT_PORT",
+        "DesktopHandsHooks",
         "EventStreamHooks",
         "OVERLAY_ID",
         "RUYI_EVENTS",
@@ -64920,6 +64935,7 @@
       "symbols": [
         "atomicWriteJson",
         "lastGoodConfig",
+        "readJsonBody",
         "send"
       ],
       "direction": "backward"

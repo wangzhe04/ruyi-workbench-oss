@@ -402,11 +402,12 @@ foreach ($v in $vars) {
 
 ### 2.3 桌面控制 v1.10.0
 
-桌面控制（原名 ai-computer-control）沿用原有的服务 ID 和安装目录。工作台通过两种方式接入本机的桌面控制 MCP（截图 / 控窗 / OCR / UIA / 键鼠 / 浏览器 / 读写 Office / **write_pdf 中文字体链导出 PDF** 等，共 109 个工具）。
+桌面控制（原名 ai-computer-control）沿用原有的服务 ID 和安装目录。工作台通过两种方式接入本机的桌面控制 MCP（截图 / 控窗 / OCR / UIA / 键鼠 / 浏览器 / 读写 Office / **write_pdf 中文字体链导出 PDF** 等，共 110 个工具）。
 
 - **供给 Claude CLI**：生成 `.mcp.json` 时把 `ai-computer-control` 与启用的 `externalMcpServers` 一并写入，CLI 原生调用。
 - **在 Claude 线程里关掉**：「允许执行命令」「允许操作桌面」、线程头上的桌面开关和桌面控制本身的开关，都随每一回合的启动参数（`--disallowedTools`）交给 Claude，它自己起的子代理也一样。关掉「允许执行命令」时，Claude 自带的 Bash、PowerShell 也一起拿掉。班组里的 Claude 节点只有执行档才用得上这个组件，角色文件里点名写了它的工具也一样。`~/.claude.json` 里的登记归用户，如意登记过一次就不再改；所以在如意以外直接用 Claude Code 时，后来改的开关不起作用。反过来，如果登记那一刻开关是关着的，那份登记会一直少这些工具：重新打开开关以后，「设置 → 通用 → 权限与安全」的两个开关下面会说少了哪些，点「重新写入」就补回来。如意只在你点的时候才写，只补这些工具，登记里别的内容不变；登记里有如意不会写的字段（说明有人手改过）时，这一句不出现，要自己改。配置中的服务 ID 必须是 `ai-computer-control`，用别的名字自己登记的一份不受影响。回合跑到一半才关的，如意经标准输入告诉正在跑的 Claude Code（控制消息 `apply_flag_settings`；改权限档用 `set_permission_mode`），从它的下一次工具调用起算；已经起来的命令不会被收走。Claude Code 太旧不认这两条，或者引擎用的是 legacy 模式（标准输入已经关上）时，要到下一回合才算，线程里会说明，要马上停就点「停止」。
 - **停止键**（3.4）：键由桌面控制自己占，只在它动鼠标键盘期间和之后 20 秒；`config.json` 的 `desktopStopKey` 可取 `ctrl-alt-esc`（出厂）、`ctrl-alt-backspace`、`pause`、`off`；`desktopPauseOnPerson`（出厂 `false`）打开后，人动了鼠标或键盘它也停手。组件的数据目录（`%LOCALAPPDATA%\ai-computer-control\data`）里有两个小文件：`hands.json` 是选的设置；`hands-stopped.json` 在，就表示人按过停止键（或动过手）、还没点「让它继续」，用这个目录的桌面组件都不动。如意开着时把它删掉不算放开，一秒内会写回来，要点页面上的「让它继续」。停手期间如意被彻底卸载、不再打开的，要手动删掉 `hands-stopped.json`，别的客户端才能再用这个组件动桌面。
+- **先交给它，它才动**（4.0，出厂关着）：`desktopSharing` 打开后，窗口、鼠标和键盘都先归人，要在页面上点「交给如意」才归它；`desktopPresenting` 是「我在演示」。工作台把两项写进 `hands.json`，把人交出来的写进同一个目录的 `hands-given.json`：窗口记着编号、进程和那个进程启动的时刻，借出的屏幕记着设备和排列编号。组件只读这个文件，没有工具能改它。整张桌面用到那一回合结束为止；窗口留到人自己用它、点「拿回来」或如意重新启动；借出的屏幕留到人收回。如意管家不能改这两项。只对如意自己用的桌面控制起作用，别的程序用这个组件时不变；组件还是 4.0 以前的，如意不动桌面，并说明要更新。
 - **供给 Provider 引擎**：开关 `bridgeExternalToolsToProvider` 打开时，同一批工具经**进程内 MCP stdio 客户端**桥接进原生工具循环。
 
 自动探测 `detectDesktopMcp()`：认 `ai-computer-control` 仓库（存在 `src/ai_computer_control/server.py`），优先读 `AI_COMPUTER_CONTROL_HOME`，找到即用 `python -X utf8 -m ai_computer_control.server` 启动。config：`desktopMcp { enabled, command, args, cwd, autodetect }`。
@@ -613,7 +614,7 @@ node dev-harness\<name>.e2e.js      # 判定行形如 "<NAME> E2E: ALL PASS"
 ```powershell
 cd ai-computer-control
 pip install -e .                        # 或用 requirements_offline.txt 离线装
-python -X utf8 tests\smoke_registry.py  # 工具注册（109 个工具）
+python -X utf8 tests\smoke_registry.py  # 工具注册（110 个工具）
 python -X utf8 tests\smoke_stdio.py     # stdio 两种启动各全量（关键回归）
 python -X utf8 tests\smoke_v13.py       # 语义 / 审计 / 降级
 ```

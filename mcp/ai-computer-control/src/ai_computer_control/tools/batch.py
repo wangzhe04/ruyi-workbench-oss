@@ -238,6 +238,9 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
                              "results": results})
     if astray:
         out["error"] = f"the batch ended at step {i} ({name}), and nothing after it was sent: {astray}"
+    last = results[-1].get("result") if results else None
+    if isinstance(last, dict) and last.get("held_back"):      # the workbench asks the person for it
+        out.update({key: last[key] for key in ("held_back", "window", "hint") if key in last})
     if results and isinstance(results[-1].get("result"), dict) and results[-1]["result"].get("stopped_by_person"):
         out.update(HANDS.answer(Stopped("person" if results[-1]["result"].get("person_took_over") else "key")))
     return out

@@ -143,7 +143,7 @@ test('the settings beside the mark survive a file that cannot be read for a mome
   // It stays unreadable: then what the person chose is known here.
   await api.readConfig(); put({ at: at + 1, kept: true }); hands.status();
   refusals = 1e6; await hands.resume(); refusals = 0;
-  assert.deepEqual(choice(), { stop_key: 'ctrl-alt-esc', pause_on_person: false, ...(choice().lang ? { lang: choice().lang } : {}), allowed: at + 1 });
+  assert.deepEqual(choice(), { stop_key: 'ctrl-alt-esc', pause_on_person: false, sharing: false, presenting: false, ...(choice().lang ? { lang: choice().lang } : {}), allowed: at + 1 });
   // Another Ruyi lifted it, and at this look nobody can read that: the stop is not written again.
   put({ at: at + 2, kept: true }); hands.status(); fs.writeFileSync(CHOICE, JSON.stringify({ ...MINE, allowed: at + 2 })); fs.rmSync(FILE);
   refusals = 1; assert.equal(hands.status().stopped?.why, 'key', 'as it was known'); await sleep(60); assert.equal(file(), null);

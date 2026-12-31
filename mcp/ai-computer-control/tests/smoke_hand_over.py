@@ -114,6 +114,26 @@ def test_between_two_steps():
         check(not fake.keyboard, "for a single window it ends with the time of the stop key")
     finally:
         hands.AFTER_S = old
+    fake, desk = together()
+    give(windows=[window(desk, desk.word)])
+    keyboard.press_key("a")
+    time.sleep(0.06)
+    desk.at = desk.mail
+    fake.ears = True
+    fake.person(hands.KEY, hands.BUTTON, hands.MODIFIER)
+    time.sleep(0.06)
+    check(not HANDS.halted and fake.ears is False, "with a single window in Ruyi's hands the person types on in another one: that stops nothing")
+    desk.at = desk.word
+    looked()
+    at, out, came = during(lambda: keyboard.type_text("x" * 60, use_clipboard=False), lambda: fake.person(hands.KEY))
+    check(out.get("person_took_over") is True and came - at < LIMIT, "in the middle of a step it does, wherever it is")
+    go_on()
+    looked()
+    keyboard.key_down("shift")
+    time.sleep(0.06)
+    fake.person(hands.KEY)
+    time.sleep(0.1)
+    check(HANDS.halted and not downs(fake.events()), "and while Ruyi holds a key down, which would change what the person types")
 
 
 def test_talking_to_ruyi():
@@ -199,7 +219,7 @@ def test_a_few_then_a_look():
 
     looked()
     out = tool("batch_actions", actions=[{"tool": "press_key", "args": {"key": "a"}}] * (sharing.BLIND + 3), on_error="continue")
-    check(out["ok"] is False and out["completed"] == sharing.BLIND and "without a look" in out["error"], "a batch ends there too, also with on_error=continue")
+    check(out["ok"] is False and out["completed"] == sharing.BLIND and "without a look" in out["error"] and out["held_back"] == "look_first", "a batch ends there too, also with on_error=continue")
 
     real, batch.mcp._tool_manager.get_tool("screenshot").fn = batch.mcp._tool_manager.get_tool("screenshot").fn, _picture
     try:

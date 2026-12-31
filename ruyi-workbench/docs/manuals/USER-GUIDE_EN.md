@@ -379,6 +379,17 @@ General).
 - What has left already cannot be taken back, for example a "Send" that was just clicked.
 - RCC has to be updated together with this version of Ruyi; an older component has no stop key.
 
+### You do your work, Ruyi does its own: hand over first
+
+Switch on "Use windows, mouse and keyboard only when I hand them over" under Settings → General → Permissions & safety → Stop key. As shipped it is off, and everything is as before.
+
+- **Whose a window is**: the one in front of you is yours, and so are those you used in the last minutes. What Ruyi opens is Ruyi's until you use it. When Ruyi needs one of yours, a line at the top of the page asks. Click "Hand over", then tell Ruyi to go on.
+- **Mouse and keyboard**: Ruyi asks for them, too. Once it has them, a key or a click of yours stops it at once, and it goes on only after you click "Let it go on". Typing in Ruyi's own window does not count. When the turn is over they are yours again, and the pointer and the windows are back where they were.
+- **Taking back**: click or type in the window you handed over, or click "Take back".
+- **A second screen**: Ruyi asks once whether you want to lend it. It then looks at that one only, works there, and puts what it opens there. When you unplug or move it, Ruyi stops and says so; it does not go on on your screen.
+- **While a game or a test run has locked the mouse**, Ruyi touches neither mouse nor keyboard and shows no windows.
+- **I am presenting**: switch it on while others can see your screen. Ruyi shows no windows, makes no sound and touches nothing on your screen.
+
 ## 5. Settings
 
 Steward setting receipts show actual values, scope and effective timing in chat and the activity ledger. Simple settings that require no confirmation offer guarded undo: later changes to the same value block the old undo. If a response is unconfirmed, check current settings before submitting again. Other settings can be reviewed and changed in Settings.
