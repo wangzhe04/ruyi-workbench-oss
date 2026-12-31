@@ -44,9 +44,9 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   }
   const skips = () => config().liveTalkUnnamed === 'skip';
   // Is every sentence taken now, or only one that begins with the name?
-  // A talk goes on for a minute without the name. With another program in front only one that began with it, or with the hand on the microphone.
+  // A talk goes on for a minute without the name. With another program in front only one that began there, with the name: what was said here before does not count.
   const attends = () => !away && (now() < calledUntil || !skips() && (now() < talkUntil && (named || front()) || front() && now() - used < TALK_TIMES.used));
-  const talking = (byName = false) => { named = byName || named && now() < talkUntil; talkUntil = now() + TALK_TIMES.talk; away = false; strangers = 0; };
+  const talking = (byName = false) => { named = !front() && (byName || named && now() < talkUntil); talkUntil = now() + TALK_TIMES.talk; away = false; strangers = 0; };
   const nameOf = to => (to.kind === 'steward' ? t('talk.steward') : to.kind === 'new' ? t('talk.newTask') : to.title || t('session.untitled'));
 
   function paint() {
