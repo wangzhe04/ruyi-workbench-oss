@@ -3,8 +3,8 @@
 require('./lib/self-isolate-home');
 // Exercise the shipped helper, full server, round-trip status and persistence.
 // Both installations and all connection details are disposable fixtures.
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
-const { spawnSync } = require('node:child_process');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), http = require('node:http');
+const { spawnSync, execFile } = require('node:child_process');
 const { home, serve, SERVER } = require('./lib/data-backup-server');
 const { releaseEnvironment } = require('./lib/release-checks');
 const { createRunner } = require('./lib/harness');
@@ -64,6 +64,36 @@ async function check() {
     && current.permissionMode === before.config.permissionMode && fs.readFileSync(source, 'utf8') === bytes, '只保留连接，接口不回显敏感值，来源和权限不变');
   const again = run('--apply');
   ok(again.code === 1 && again.text.includes('未覆盖') && (await state()).config.providers.length === 3, '重复导入不会覆盖连接');
+  await child.stop();
+  child = null;
+  await besideSpeech(helper, env, service);
+}
+// A speech component puts itself into the list as soon as it runs, also before the first import. A stand-in for the
+// server, because a component that is not installed is taken out of a real list again (04f).
+async function besideSpeech(helper, env, service) {
+  const speech = { ...service('toolbox-asr-shim', 'chat'), model: 'voice', models: [{ id: 'voice', caps: ['asr'] }] };
+  let config = { providers: [speech] };
+  const got = [], server = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const part of req) raw += part;
+    if (req.url === '/api/config') {
+      const body = JSON.parse(raw);
+      got.push(body);
+      config = { ...body, providers: [...body.providers, speech] };
+    }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(req.url === '/api/bootstrap' ? { token: 'stand-in' } : { previewChannel: '4.0', dataRoot: data, config }));
+  });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  const port = String(server.address().port);
+  fs.writeFileSync(cli, helper.replaceAll('18440', port));
+  fs.writeFileSync(path.join(data, 'runtime.json'), JSON.stringify({ port: Number(port), token: 'stand-in' }));
+  const run = () => new Promise(done => execFile(process.execPath, [cli, '--apply', source], { cwd: files, env, windowsHide: true, timeout: 20000 },
+    (error, out, err) => done({ code: error ? error.code : 0, text: String(out) + String(err) })));
+  const first = await run(), second = await run();
+  server.close();
+  ok(first.code === 0 && got.length === 1 && got[0].providers.length === 3 && !Object.hasOwn(got[0], 'requireEmptyProviders'), '语音组件自己登记的那一条不挡导入');
+  ok(second.code === 1 && second.text.includes('未覆盖') && got.length === 1, '有语音组件时，重复导入也不会覆盖连接');
 }
 check().catch(error => t.fail(error.code || error.name)).finally(async () => {
   if (child) await child.stop();
