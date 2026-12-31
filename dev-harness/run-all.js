@@ -503,7 +503,11 @@ async function main() {
       // A file that never ends is named after twelve minutes instead of holding the whole run (lib/unit-watchdog.cjs).
       const unitArgs = ['--test', '--test-timeout=600000', '--require', path.join(HARNESS, 'lib', 'unit-watchdog.cjs'), ...(parallelIdx >= 0 ? ['--test-concurrency=' + PARALLEL] : []), unitGlob];
       // The default limit of 1 MiB is close to what the whole suite prints; beyond it a passing run would count as failed.
-      const u = cp.spawnSync(process.execPath, unitArgs, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+      // Components and the semantic model that are installed on this computer do not belong to a test: every file that loads the
+      // server started them and then waited up to 100 seconds for them to end. A test that needs components sets its own folder.
+      const unitEnv = { ...process.env, RUYI_TOOLBOX_HOME: process.env.RUYI_TOOLBOX_HOME || path.join(os.tmpdir(), 'ruyi-unit-no-components') };
+      for (const name of ['RUYI_SEMANTIC_GEMMA2_ROOT', 'RUYI_SEMANTIC_GEMMA2_LOCK_SHA256']) delete unitEnv[name];
+      const u = cp.spawnSync(process.execPath, unitArgs, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: unitEnv });
       fs.writeFileSync(path.join(HARNESS, 'last-unit-run.log'), String(u.stdout || '') + String(u.stderr || ''));
       const tail = String(u.stdout + u.stderr).split(/\r?\n/).filter(l => /^(?:#|ℹ) (pass|fail|tests|skipped)\b/.test(l));
       if (u.status !== 0) {
