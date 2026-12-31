@@ -187,8 +187,7 @@ def list_windows() -> dict:
     """List all visible windows with their titles, handles, and positions.
 
     Returns:
-        dict with 'ok' and 'windows' list containing window info. While the person and you share the desktop also 'whose': act only on
-        'yours', 'free' and 'given_to_you'.
+        'windows'. On a shared desktop each has 'whose': act on 'yours', 'free', 'given_to_you' only.
     """
     try:
         windows, sharing = [], SHARE.refresh()
