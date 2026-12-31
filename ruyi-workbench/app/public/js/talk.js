@@ -13,7 +13,7 @@
 // Everything it touches is handed in: held by unit/talk.test.js without a page, by live-talk.browser.e2e.js in one.
 import { afterStop, bare, calledBy, firstSentences, isEcho, isHard, saysNo, saysStop, saysWrong, saysYes } from './talk-words.js';
 
-export const TALK_TIMES = Object.freeze({ used: 120000, talk: 60000, called: 15000, hand: 3000, pale: 8000, note: 6000, answer: 6000, strangers: 3 });
+export const TALK_TIMES = Object.freeze({ used: 120000, talk: 60000, called: 15000, hand: 3000, pale: 8000, note: 6000, answer: 6000, page: 250, strangers: 3 });
 const QUIETLY = ['idle', 'long', 'left', 'replaced', 'changed'];   // the line was shut because nobody needed it: no trouble
 const ONE_SECOND = 16000, MM = /^(?:好|行|收到|嗯|没问题|明白|知道|的|了|呀|啊|呢|吧|嘞|ok(?:ay)?|sure|gotit|right|alright|yes)*(?:我|我(?:来|去|让|叫|帮|给|安排|马上|这就).*|(?:马上|这就|立刻|安排).*|i|let|(?:ill|iwill|letme).*)?$/iu;   // so far it has only said yes to it, or that it will
 
@@ -27,7 +27,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   front = () => true, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms), drop = clearTimeout, keep = () => {}, others = () => {}, setup = () => {}, open = () => {}, show = () => {}, errText = error => String(error?.message || error) }) {
   let listener = null, mine = null, listening = false, holding = false, starting = null, since = 0;
   let used = now(), talkUntil = 0, calledUntil = 0, named = false, away = false, strangers = 0, echoes = 0, chosen = null, chosenAt = '';
-  let paling = null, looking = null, chain = Promise.resolve(), generation = 0, lastVoice = now(), deafUntil = 0;
+  let paling = null, looking = null, waiting = null, chain = Promise.resolve(), generation = 0, lastVoice = now(), deafUntil = 0;
   const pending = new Set();                // sentences that were named and have some seconds left. shown: the one whose line stands above the box
   let shown = null;
   const unfinished = new Set();             // sentences whose words have not come yet, or that nobody has been given yet
@@ -304,7 +304,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
         return 'given';
       }
       // The list may be some seconds behind; the thread in view is known better. Without that the end of the last turn would be told as the end of this one.
-      if (to.id) { const row = rows().find(one_ => one_.sessionId === to.id); given.set(to.id, { turn: Math.max(row?.turn || 0, inView && at.turn || 0), runs: inView && at.runs !== undefined ? at.runs : row?.mark === 'run' }); }
+      if (to.id) { const row = rows().find(one_ => one_.sessionId === to.id); given.set(to.id, { turn: Math.max(row?.turn || 0, inView && at.turn || 0), runs: inView && at.runs !== undefined ? at.runs : row?.mark === 'run', last: inView ? reader.last() : undefined }); }
       if (no) { const got = await other(to.id, words, { begun: one.at, no: true }); given.delete(to.id); if (got?.said) note({ text: got.said }); return 'given'; }
       if (inView) { await here(words, one.at, problem => comesBack(words, problem)); return 'given'; }
       await other(to.id, words, { begun: one.at });
@@ -373,9 +373,12 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     for (const [id, was] of [...given]) {
       const row = rows().find(one => one.sessionId === id);
       if (!row || !['done', 'fail', 'wait', 'review', 'stopped'].includes(row.mark) || row.turn <= was.turn && !was.runs) continue;
+      const inView = key(place()) === `thread:${id}`, answer = inView && was.last !== undefined && ['done', 'review'].includes(row.mark) ? reader.last() : '';
+      // The list may know it before the page has written the answer: the last one on the page is still the one from before.
+      if (answer && answer === was.last && (was.looked = (was.looked || 0) + 1) <= 40) { drop(waiting); waiting = later(news, TALK_TIMES.page); continue; }
       given.delete(id);
-      const inView = key(place()) === `thread:${id}`, about = t({ fail: 'talk.failed', wait: 'talk.asks', stopped: 'talk.stopped', review: 'talk.review' }[row.mark] || 'talk.done', { name: row.name });
-      if (inView && ['done', 'review'].includes(row.mark)) say('', { key: reader.last() });
+      const about = t({ fail: 'talk.failed', wait: 'talk.asks', stopped: 'talk.stopped', review: 'talk.review' }[row.mark] || 'talk.done', { name: row.name });
+      if (answer && answer !== was.last) say('', { key: answer });
       else say([about, row.mark === 'fail' ? '' : firstSentences(row.says, 2)].filter(Boolean).join('\n'));
     }
     paint();

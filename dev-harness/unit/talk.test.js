@@ -9,7 +9,7 @@ before(async () => { ({ createTalk } = await import(pathToFileURL(path.resolve(_
 
 const ROWS = [{ sessionId: 'a', name: '三张表', mark: 'done', says: '', turn: 3 }, { sessionId: 'b', name: '产品页翻译', mark: 'run', says: '', turn: 5 }];
 function page({ config = {}, local = true, cloud = false, place = { kind: 'thread', id: 'a', title: '三张表' }, aimed = { to: 'here' }, waits = '', letGo = false, fails = false, reads = '', service = false } = {}) {
-  const log = [], timers = []; let time = 1e6, front = true, reading = reads, on = null, ear_ = null, answers = null, rows = ROWS.map(row => ({ ...row })), line = null, words = '', edge = null, ways = null, kept = '';
+  const log = [], timers = []; let time = 1e6, front = true, reading = reads, on = null, ear_ = null, answers = null, rows = ROWS.map(row => ({ ...row })), line = null, words = '', edge = null, ways = null, kept = '', last = 'before';
   const wire = Object.fromEntries(['begin', 'feed', 'drop', 'cancel', 'answer', 'shut'].map(name => [name, (...args) => { log.push(['line ' + name, ...args.map(arg => (arg?.length > 9 ? arg.length : arg))]); }])); wire.finish = () => { log.push(['line finish']); return true; };
   const out = name => (...args) => { log.push([name, ...args]); if (fails) throw Object.assign(new Error('refused'), { status: 409 }); };
   const it = createTalk({ config: () => ({ liveTalk: true, liveTalkWay: 'live', liveTalkName: '如意', liveTalkUnnamed: 'look', liveTalkAloud: 'results', ...config }),
@@ -18,14 +18,14 @@ function page({ config = {}, local = true, cloud = false, place = { kind: 'threa
     line: () => wire, cloud: () => cloud, place: () => place, rows: () => rows, waits: () => waits,
     here: async words_ => out('here')(words_), other: async (id, words_, more) => { if (more?.no) log.push(['no']); out('other')(id, words_); }, steward: (words_, fresh) => { out('steward')(words_, fresh); return Promise.resolve(answers ? answers() : { say: '好的。都在跑。第三句。第四句。' }); },
     aim: async body => { log.push(['aim', body.message, body.sessionId || '', body.sure]); return typeof aimed === 'function' ? aimed() : aimed; }, quiet: async () => { log.push(['quiet']); return letGo; },
-    reader: { reading: () => Boolean(reading), heard: () => reading, hush: () => { const was = reading; reading = ''; if (was) log.push(['hush']); return was ? { was } : null; }, resume: mark => { reading = mark.was; log.push(['resume']); }, words: text => { reading = text; log.push(['say', text]); }, answer: (key, n) => { reading = key; log.push(['read', key, n]); }, last: () => 'last-key' },
+    reader: { reading: () => Boolean(reading), heard: () => reading, hush: () => { const was = reading; reading = ''; if (was) log.push(['hush']); return was ? { was } : null; }, resume: mark => { reading = mark.was; log.push(['resume']); }, words: text => { reading = text; log.push(['say', text]); }, answer: (key, n) => { reading = key; log.push(['read', key, n]); }, last: () => last },
     face: { edge: info => { edge = info; }, words: (text, { pale } = {}) => { if (text !== null) words = text; edge && (edge.pale = pale); }, note: says => { line = says; }, targets: (all, pick) => { ways = { all, pick }; }, keep: text => { kept = text; log.push(['box', text]); } },
     t: (key, args) => key + (args?.name ? ':' + args.name : ''), front: () => front, now: () => time, later: (run, ms) => { const one = { run, at: time + ms }; timers.push(one); return one; }, drop: one => { const i = timers.indexOf(one); if (i >= 0) timers.splice(i, 1); },
     keep: yes => log.push(['keep', yes]), setup: () => log.push(['setup']), open: id => log.push(['open', id]), show: id => log.push(['show', id]) });
   const settle = async () => { for (let i = 0; i < 8; i += 1) await new Promise(done => setImmediate(done)); };
   let id = 0;
   return { it, log, settle, get line() { return line; }, get words() { return words; }, get edge() { return edge; }, get ways() { return ways; }, get kept() { return kept; },
-    set place(next) { place = next; }, set front(next) { front = next; }, set rows(next) { rows = next; }, set service(next) { service = next; }, set waits(next) { waits = next; }, set steward(next) { answers = next; }, set aimed(next) { aimed = next; }, set reading(next) { reading = next; },
+    set place(next) { place = next; }, set front(next) { front = next; }, set rows(next) { rows = next; }, set last(next) { last = next; }, set service(next) { service = next; }, set waits(next) { waits = next; }, set steward(next) { answers = next; }, set aimed(next) { aimed = next; }, set reading(next) { reading = next; },
     async say(text, { partial = null, ...more } = {}) { const one = { id: id += 1, at: time, ...more }; on.start(one); on.sound(one, new Float32Array(100)); if (partial !== null) on.words(one, partial, { settled: true }); on.end(one, text); await settle(); return one; },
     events: () => on, async pass(ms) { time += ms; for (const one of timers.splice(0).filter(one_ => { if (one_.at <= time) return true; timers.push(one_); return false; })) one.run(); await settle(); },
     press: async label => { const act = line.acts.find(one => one.label === label); line = null; act.run(); await settle(); }, did: name => log.filter(row => row[0] === name).map(row => row.slice(1)) };
@@ -135,7 +135,7 @@ test('what could not be given to anybody is in the box again', async () => {
 
 test('"done" is said from the rows of the threads, once, and never into what the person is saying', async () => {
   const p = page(); await p.it.listen(); await p.say('把标题改短'); p.it.news(); assert.deepEqual(p.did('read'), [], 'the old end of the thread is not the new one');
-  p.rows = [{ ...ROWS[0], mark: 'run', turn: 4 }, ROWS[1]]; p.it.news(); p.rows = [{ ...ROWS[0], turn: 4 }, ROWS[1]]; p.it.news(); p.it.news(); assert.deepEqual(p.did('read'), [['last-key', 3]]);
+  p.rows = [{ ...ROWS[0], mark: 'run', turn: 4 }, ROWS[1]]; p.it.news(); p.rows = [{ ...ROWS[0], turn: 4 }, ROWS[1]]; p.last = 'last-key'; p.it.news(); p.it.news(); assert.deepEqual(p.did('read'), [['last-key', 3]]);
   const q = page({ aimed: { to: 'thread', id: 'b', by: 'name' } }); await q.it.listen(); await q.say('产品页翻译，短一点'); await q.pass(3100); q.reading = ''; q.it.voice(false); await q.pass(1);
   q.rows = [ROWS[0], { ...ROWS[1], mark: 'fail', turn: 5, says: '' }]; q.it.news(); assert.equal(q.did('say').at(-1)[0], 'talk.failed:产品页翻译', 'it was running when the words came');
   const none = page({ config: { liveTalkAloud: 'none' } }); await none.it.listen(); await none.say('x改短'); none.rows = [{ ...ROWS[0], turn: 4 }]; none.it.news(); assert.deepEqual(none.did('read'), []);
@@ -169,7 +169,7 @@ test('what it asks for is done with the words of the person, and never before th
 });
 
 test('it cannot say yes, "stop" does not go through it, and an echo is taken back', async () => {
-  const p = page({ service: true, waits: 'permission' }); await p.it.listen(); await p.say('可以，删吧'); assert.deepEqual(p.did('here'), []); assert.equal(p.line.text, 'talk.waitsForYes'); assert.equal(wired(p), '', 'an open card is dealt with here');
+  const p = page({ service: true, waits: 'permission' }); await p.it.listen(); await p.say('可以，删吧'); assert.deepEqual(p.did('here'), []); assert.equal(p.line.text, 'talk.pressYes'); assert.equal(wired(p), '', 'an open card is dealt with here');
   p.it.called({ id: 'c', name: 'ask_confirm' }); await p.settle(); assert.deepEqual(p.did('here'), []);
   const q = page({ service: true, letGo: true }); await q.it.listen(); await q.say('停', { partial: '停' }); assert.equal(wired(q), 'cancel', 'its sound has not left this computer'); assert.deepEqual(q.did('quiet'), [[]]);
   q.it.called({ id: 'late', name: 'start_work' }); await q.pass(5000); assert.deepEqual(q.did('steward'), [], 'what comes after "stop" is not done');
@@ -301,5 +301,6 @@ test('a talk that began with Ruyi in front ends with it; one that began with the
 });
 
 test('the list is some seconds behind: the end of the last turn is not told as the end of this one', async () => {
-  const p = page({ place: { kind: 'thread', id: 'a', title: '三张表', turn: 4, runs: false } }); await p.it.listen(); await p.say('把标题改短'); p.rows = [{ ...ROWS[0], turn: 4, mark: 'done' }]; p.it.news(); assert.deepEqual(p.did('read'), [], 'turn 4 was there before'); p.rows = [{ ...ROWS[0], turn: 5, mark: 'done' }]; p.it.news(); assert.deepEqual(p.did('read'), [['last-key', 3]]);
+  const p = page({ place: { kind: 'thread', id: 'a', title: '三张表', turn: 4, runs: false } }); await p.it.listen(); await p.say('把标题改短'); p.rows = [{ ...ROWS[0], turn: 4, mark: 'done' }]; p.it.news(); assert.deepEqual(p.did('read'), [], 'turn 4 was there before'); p.rows = [{ ...ROWS[0], turn: 5, mark: 'done' }]; p.it.news(); await p.pass(1000); assert.deepEqual(p.did('read'), [], 'the list knows it before the page has written the answer'); p.last = 'last-key'; await p.pass(300); assert.deepEqual(p.did('read'), [['last-key', 3]]);
+  const never = page({ place: { kind: 'thread', id: 'a', title: '三张表', turn: 4, runs: false } }); await never.it.listen(); await never.say('把标题改短'); never.rows = [{ ...ROWS[0], turn: 5, mark: 'done', says: '改短了。' }]; never.it.news(); for (let i = 0; i < 42; i += 1) await never.pass(300); assert.deepEqual([never.did('read').length, never.did('say').length], [0, 1], 'it is never written: what the list says is read');
 });

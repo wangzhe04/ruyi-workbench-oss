@@ -39,7 +39,7 @@ test('what the loudspeakers have just said is an echo, a lone "stop" never is', 
 });
 
 test('yes, no, and "wrong one"', () => {
-  for (const text of ['好的。', '可以', '删吧', '删除吧', '确认', '同意', 'OK', 'Go ahead!', '嗯', '发吧', '没问题']) { assert.equal(words.saysYes(text), true, text); assert.equal(words.saysNo(text), false, text); }
+  for (const text of ['好的。', '可以', '删吧', '删除吧', '确认', '同意', 'OK', 'Go ahead!', '嗯', '发吧', '没问题', '好的删吧', '可以，发吧', '嗯，好的', '对对对']) { assert.equal(words.saysYes(text), true, text); assert.equal(words.saysNo(text), false, text); }
   for (const text of ['不要', '不删', '先别删', '别发', '算了吧', '不行', '取消', 'No.', "Don't", '不可以']) { assert.equal(words.saysNo(text), true, text); assert.equal(words.saysYes(text), false, text); }
   for (const text of ['好的那就把标题改短', '不要用红色', '可以看看南京吗', '不错']) { assert.equal(words.saysNo(text), false, text); assert.equal(words.saysYes(text), false, text); }
   for (const text of ['不对', '错了', '不是给它的', '先别交', '算了']) assert.equal(words.saysWrong(text), true, text);

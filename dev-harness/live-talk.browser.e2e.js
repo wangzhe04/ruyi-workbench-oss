@@ -92,14 +92,14 @@ const provider = async ctx => {
     ok(await saidIn('翻译', '日文那版标题太长了') && !JSON.stringify(await talkOf('首页')).includes('日文那版'), 'D3 three seconds later it has the sentence, and the thread in view never heard of it');
     await sleep(500); await talk.say('翻译，这句说错了', { quiet: 1150 }); await lineIs('翻译'); await talk.say('不对'); await sleep(2500); ok(!await saidNow('翻译', '这句说错了'), 'D4 "wrong" in time takes it back');
     looks.thread = 'B'; looks.steward = 'X'; await talk.say('晚上吃什么呢'); ok(await lineIs(zh['talk.notMine']) && !JSON.stringify(await talkOf('首页')).includes('晚上吃什么'), 'D5 for nobody: nothing happens'); await shot('talk-6-nobody');
-    looks.thread = 'M'; await talk.say('删掉旧的那份'); ok(await fx.waitForEval(`document.querySelector('.look-card, .look-ask')?.checkVisibility() || window.__voice && ${JSON.stringify(ids['首页'])} && document.body.innerText.includes('del old.txt') || null`, 150), 'D6 the thread asks for leave to delete');
+    looks.thread = 'M'; await talk.say('删掉旧的那份'); ok(await fx.waitForEval(`document.querySelector('.look-asked')?.checkVisibility() && document.body.innerText.includes('Remove-Item old.txt') || null`, 150), 'D6 the thread asks for leave to delete');
     const decided = async () => ((await fx.request('GET', '/api/interventions?status=pending'))?.json, looks.turns.length), was = await decided();
     await talk.say('好的删吧'); ok(await lineIs(zh['talk.pressYes']) && await decided() === was && fs.existsSync(path.join(fx.work, '首页')), 'D7 a spoken yes only points at the card'); await shot('talk-7-card');
     await talk.say('不要'); ok(await fx.waitForEval(`!window.state.streaming || null`, 200), 'D8 a spoken no is taken'); await sleep(300);
 
     /* ═════ E the name, a reload, other windows ═════ */
-    await fx.evaluate(`window.dispatchEvent(new Event('blur')); Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false }), true`); await sleep(5200);
-    ok((await edge()).includes('叫「如意」再说'), `E1 another program is in front: only the name (${await edge()})`); const names = looks.asked.length; await shot('talk-8-name');
+    await fx.evaluate(`Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false }); window.dispatchEvent(new Event('blur')), true`);
+    ok(await fx.waitForEval(`document.querySelector('.talk-edge')?.innerText.includes('叫「如意」再说') || null`, 100), `E1 another program is in front: only the name (${await edge()})`); const names = looks.asked.length; await shot('talk-8-name');
     await talk.say('这句不是跟它说的'); ok(looks.asked.length === names && !await on(`return Boolean(q('.talk-words')?.textContent)`) && !JSON.stringify(await talkOf('首页')).includes('不是跟它说的'), 'E2 what is said without it is not looked at, not shown, not kept');
     await talk.say('茹意，加一行合计'); ok(await saidIn('首页', '加一行合计') && !JSON.stringify(await talkOf('首页')).includes('茹意'), 'E3 the name as the recognizer wrote it, and the words behind it'); await idle();
     await fx.evaluate(`delete document.hasFocus, true`);

@@ -64,7 +64,7 @@ export function isEcho(text, read) {
 }
 
 // While an action waits for a yes. A yes is never given by voice, it only shows the card; a plain no counts.
-export const YES = /^(?:好|好的|行|可以|是|是的|对|嗯|允许|同意|批准|确认|确定|没问题|去吧|来吧|(?:都)?(?:删|发|付|交|提交|执行|运行|继续|做)(?:除|送|款)?|yes|yeah|yep|ok|okay|sure|allow|approve|goahead|doit|confirm|deleteit|sendit)(?:吧|了|啊|呀|的|掉|它|please)*$/u;
+export const YES = /^(?:(?:好|行|可以|是|对|嗯|允许|同意|批准|确认|确定|没问题|去吧|来吧|都?(?:删|发|付|交|提交|执行|运行|继续|做)(?:除|送|款)?|yes|yeah|yep|ok(?:ay)?|sure|allow|approve|goahead|doit|confirm|deleteit|sendit)(?:吧|了|啊|呀|的|掉|它|please)*)+$/u;
 const NO = /^(?:不|不行|不要|不用|不可以|不允许|不同意|别|先别|先不|算了|取消|拒绝|(?:不|别|不要|先别|先不)(?:删|发|付|交|提交|执行|运行|做|动)(?:除|送|款)?|no|nope|dont|donot|cancel|deny|reject|never|leaveit)(?:吧|了|啊|呀|它|掉|please|thanks)*$/u;
 export const saysYes = text => YES.test(bare(text));   // 13p1 has the same list for what is said to the steward
 export const saysNo = text => NO.test(bare(text));
