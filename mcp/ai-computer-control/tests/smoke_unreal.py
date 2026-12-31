@@ -5,6 +5,7 @@ Run: python -X utf8 tests/smoke_unreal.py [test_…]
 
 import base64
 import io
+import json
 import os
 import sys
 import threading
@@ -502,6 +503,19 @@ def test_stop_key():
     lab.engine.asked.clear()
     out = mcp._tool_manager.get_tool("unreal_do").fn(steps=[{"stop": True}])
     check(out.get("stopped_by_person") and not lab.engine.asked, "after it nothing is sent")
+    lab.again()      # and a stop that the workbench writes into its file, because the person has said it
+    seen.clear()
+    done.clear()
+    worker = threading.Thread(target=lambda: done.append(mcp._tool_manager.get_tool("unreal_do").fn(steps=[{"python": "long"}, {"stop": True}])))
+    worker.start()
+    seen.wait(5)
+    began = time.monotonic()
+    path = os.path.join(HANDS._home, "hands-stopped.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"why": "person", "said": True, "key": "", "at": time.time(), "kept": True}, f)
+    os.replace(path + ".tmp", path)
+    worker.join(4)
+    check(done and done[0].get("stopped_by_person") and time.monotonic() - began < 1 and not lab.engine.calls("StopPIE"), "a spoken stop reaches a row that sends no key and no click")
 
 
 def test_whose():

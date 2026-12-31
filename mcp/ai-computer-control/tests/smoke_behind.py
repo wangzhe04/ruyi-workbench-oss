@@ -4,6 +4,8 @@ is sent to a real one, no event leaves this process.
 Run: python -X utf8 tests/smoke_behind.py [test_…]
 """
 
+import json
+import os
 import sys
 import threading
 import time
@@ -149,6 +151,21 @@ def test_stop():
     check([row[1] for row in post.sent] == [DOWN, UP], "and the key does not stay down")
     out = mcp._tool_manager.get_tool("mouse_click").fn(x=300, y=250, behind=game)
     check(out.get("stopped_by_person") and len(post.sent) == 2, "after it nothing is sent")
+    print("a stop that the workbench writes, for example because the person has said it")
+    fake, desk, game, post = computer()
+    done.clear()
+    worker = threading.Thread(target=lambda: done.append(mcp._tool_manager.get_tool("press_key").fn(key="w", behind=game, seconds=20)))
+    worker.start()
+    end = time.monotonic() + 3
+    while not post.sent and time.monotonic() < end:
+        time.sleep(0.005)
+    began = time.monotonic()
+    path = os.path.join(HANDS._home, "hands-stopped.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"why": "person", "said": True, "key": "", "at": time.time(), "kept": True}, f)
+    os.replace(path + ".tmp", path)
+    worker.join(5)
+    check(done and done[0].get("stopped_by_person") and time.monotonic() - began < 0.6 and [row[1] for row in post.sent] == [DOWN, UP], f"the key that is held goes up at once ({time.monotonic() - began:.2f} s)")
 
 
 def test_whose():

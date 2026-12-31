@@ -542,9 +542,10 @@ class Hands:
         except Exception:  # noqa: BLE001
             return None
 
-    def _look(self):
+    def _look(self, watcher=False):
         """What the file says now. Kept by the workbench: until it is deleted. Otherwise as long as its writer lives."""
-        self._looked = time.monotonic()
+        if not watcher:      # what is sent looks for itself, and at more than this file (_ready)
+            self._looked = time.monotonic()
         # All this before the file: what was filed by now is in it, or has been allowed since.
         began, stood, stops, filed = self.stops, self._filed, self.board.stops, self.board.filed(self.folder)
         row = self._note_row()
@@ -657,7 +658,7 @@ class Hands:
 
     def _watch(self, chosen):
         lang = chosen["lang"] if chosen["lang"] in _TEXT else "zh" if self.windows.speaks_chinese() else "en"
-        self._chosen, self._pause, self._words, self._shown, retry = chosen["key"], chosen["pause"], _TEXT[lang], None, 0.0
+        self._chosen, self._pause, self._words, self._shown, retry, looked = chosen["key"], chosen["pause"], _TEXT[lang], None, 0.0, 0.0
         self._period, self._half, self._talk = self.sent, None, chosen["talk"]
         self.windows.talk = self._talk
         try:
@@ -686,6 +687,9 @@ class Hands:
                         self._moved(message)
                 self._half_pressed()
                 self._follow()
+                if self._acting > 0 and time.monotonic() - looked > 0.1:      # a stop that the workbench has written, also while a key is held or an editor is waited for, when nothing is sent
+                    looked = time.monotonic()
+                    self._look(True)
                 if self._over() and self._end():
                     return
         except Exception as e:  # noqa: BLE001 — without this thread there is no stop key; an event some seconds later tries again
