@@ -44,7 +44,8 @@ async function seed({ home, work }) {
   for (const entry of [used(1, { cost: 1.2, currency: 'CNY', costTrusted: true }), used(8), used(9.2)]) fs.appendFileSync(path.join(home, 'usage', entry.ts.slice(0, 7) + '.jsonl'), JSON.stringify(entry) + '\n');
 }
 
-const FEED = `(() => { const feed = document.getElementById('stewardFeed'); return feed && feed.querySelector('.steward-away') ? { text: feed.innerText, reports: feed.querySelectorAll('.steward-away').length,
+// The page of the steward is laid out unseen first ([data-boot]); its innerText is empty until it shows.
+const FEED = `(() => { const feed = document.getElementById('stewardFeed'); return feed && feed.querySelector('.steward-away') && feed.checkVisibility({ visibilityProperty: true }) ? { text: feed.innerText, reports: feed.querySelectorAll('.steward-away').length,
   own: [...feed.querySelectorAll('.steward-msg-user .steward-say')].map(node => node.textContent), earlier: feed.querySelector('.steward-earlier > button')?.textContent || '', rows: feed.querySelectorAll('.steward-earlier-rows > *').length, wide: feed.scrollWidth - feed.clientWidth,
   spent: document.getElementById('stewardSpent').innerText, threads: [...feed.querySelectorAll('.steward-away-thread')].map(node => node.title), top: Math.round(feed.querySelector('.steward-away').getBoundingClientRect().top - feed.getBoundingClientRect().top) } : null; })()`;
 const words = locale => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbench', 'app', 'public', 'locales', locale + '.json'), 'utf8'));

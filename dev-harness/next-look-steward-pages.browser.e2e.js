@@ -135,12 +135,21 @@ function lists(ids) {
       const there = await read(() => {
         const body = document.getElementById('settingsBody'), log = document.querySelector('.steward-decisions').getBoundingClientRect().right, all = selector => [...body.querySelectorAll(selector)];
         const now = { astray: all('[hidden]').filter(node => node.getClientRects().length).map(node => node.id || node.className), wide: body.scrollWidth - body.clientWidth, cut: all('.look-log-acts button').filter(node => node.getBoundingClientRect().right > log).length,
-          cards: all('.steward-schedule-row, .steward-memory-item').filter(node => getComputedStyle(node).borderLeftWidth !== '0px').length };
+          cards: all('.steward-schedule-row, .steward-memory-item').filter(node => getComputedStyle(node).borderLeftWidth !== '0px').length,
+          unmarked: all('.steward-schedule-actions button, .steward-memory-meta button, .look-log button').filter(node => { node.focus(); return !node.matches(':focus-visible') || getComputedStyle(node).boxShadow === 'none'; }).length };
         body.scrollTop = 900; now.far = body.scrollTop > 0; document.querySelector('#settingsTabs [data-stab="general"], #settingsTabs [data-stab="basic"]').click(); now.top = body.scrollTop; return now;
       });
-      ok(!there.astray.length && there.wide === 0 && !there.cut && !there.cards && there.far && there.top === 0, `S ${width} they are lines there as well: nothing hidden shows, nothing is cut off, and the next page begins at its top (${JSON.stringify(there)})`);
+      ok(!there.astray.length && there.wide === 0 && !there.cut && !there.cards && !there.unmarked && there.far && there.top === 0, `S ${width} they are lines there as well: nothing hidden shows, nothing is cut off, the keyboard can be seen, and the next page begins at its top (${JSON.stringify(there)})`);
       await fx.escape(); await fx.escape(); await until(`document.getElementById('settingsModal').classList.contains('hidden')`);
     }
+
+    /* a thread out of Settings, and what was used */
+    await fx.resize(1440, 900); await fx.setLens('steward'); await sleep(400);
+    await fx.evaluate(`document.getElementById('openSettingsBtn').click(), true`); await until(`document.querySelector('.look-settings')`); await fx.evaluate(`document.querySelector('#settingsTabs [data-stab="steward"]').click(), true`);
+    await until(`document.querySelector('#cfgStewardGroupDecisions .look-log-thread')`); await fx.evaluate(`document.querySelector('#cfgStewardGroupDecisions .look-log-thread').click(), true`);
+    ok(await until(`document.getElementById('settingsModal').classList.contains('hidden') && document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`), 'T1 a thread that is pressed in the log in Settings is seen: Settings close and it stands beside the talk');
+    await fx.evaluate(`document.getElementById('railUsedBtn').click(), true`);
+    ok(await until(`document.documentElement.dataset.shellMode === 'classic' && document.getElementById('tab-usage').checkVisibility({ visibilityProperty: true })`) && !(await seen()).settings, 'T2 what was used today opens the page of what was used, out of his view as well');
 
     /* the old look */
     await fx.resize(1440, 900); await open('#lookHis-memory'); await at('memory');

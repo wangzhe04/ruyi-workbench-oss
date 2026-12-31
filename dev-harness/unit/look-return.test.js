@@ -403,6 +403,15 @@ test('an empty return and a running turn that ends before the next visit', async
   assert.equal(button.querySelector('.look-return-line').textContent, 'All done');
 });
 
+test('a group is no longer called by what a line in it was', async () => {
+  await i18n.setLocale('en-US');
+  const { row, refresh } = show({ away: { threads: [thread('now', 'running'), thread('cut', 'stopped')] } }), names = () => row.querySelectorAll('.look-return-group').map(one => one.getAttribute('aria-label')), t = i18n.t;
+  const rail = (now, cut) => refresh([], [{ sessionId: 'now', state: now, word: 'rail.word.' + now }, { sessionId: 'cut', state: cut, word: 'rail.word.' + (cut || 'stopped') }]);
+  rail('run', 'fail'); assert.deepEqual(names(), [t('rail.word.stopped'), t('mission.state.running')]);
+  rail('done', 'fail'); assert.deepEqual(names(), [t('rail.word.stopped'), t('stewardShell.away.threads')]);
+  rail('run', 'run'); assert.deepEqual(names(), [t('stewardShell.away.threads'), t('mission.state.running')]);
+});
+
 test('each line ends with how long it has been going on, or when it was over', async () => {
   await i18n.setLocale('en-US'); const { spanOf, clockOf } = await page.load('look-time.js');
   const now = Date.now(), { row, refresh } = show({ threads: [thread('now', 'running')] }), at = () => row.querySelector('.look-return-at').textContent;

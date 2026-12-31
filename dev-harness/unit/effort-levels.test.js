@@ -12,7 +12,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-effort-levels-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 const app = require('../lib/server-internals').loadServerInternals(['EffortLevels', 'applyProviderReasoningEffort', 'normalizeConfig', 'defaultConfig', 'configForPage', 'maskProviders', 'unmaskSecrets',
-  'rememberProviderRejections', 'providerWireProtocol', 'providerDroppedNotices', 'AGENT_CLI_ADAPTERS', 'AGENT_CLI_TYPES']);
+  'rememberProviderRejections', 'providerWireProtocol', 'providerDroppedNotices', 'AGENT_CLI_ADAPTERS', 'AGENT_CLI_TYPES', 'resolveSummaryCallPolicy', 'runSubAgentCore', 'readConfig']);
 const { EffortLevels: levels } = app;
 const page = import('../../ruyi-workbench/app/public/js/thread-effort.js');
 const at = (baseUrl, more = {}) => ({ id: 'p', baseUrl, ...more }), has = (provider, model) => { const { levels: names, standard } = levels.of(provider, model); return [names.join(' '), standard]; };
@@ -96,6 +96,28 @@ test('what the service refuses: the level when it speaks of it, in every way; ne
   // It named the level, but the same words came again without it: the level was innocent. Nothing is noted, nobody is told.
   const twice = 'reasoning and tool_choice do not go together', { ctx } = tries('chat', chat, twice, twice);
   assert.deepEqual(app.providerDroppedNotices(ctx.dropped, 'zh'), []); assert.equal(Boolean(app.rememberProviderRejections('https://says.example/v1', 'm', ctx.dropped)), false);
+});
+
+test('the small calls aside (the name of a thread) send a level the model has as well, and never one above low', () => {
+  const sent = (reasoningEffort, model, baseUrl = 'https://api.openai.com/v1', more) => { const { reasoning } = app.resolveSummaryCallPolicy(at(baseUrl, { reasoningEffort, ...more }), model, 'responses', 'aux'); return reasoning.mode === 'effort' ? reasoning.value : reasoning.mode; };
+  assert.deepEqual([sent('minimal', 'gpt-6-sol'), sent('low', 'gpt-6-sol'), sent('low', 'gpt-4.1'), sent('high', 'gpt-6-sol')], ['low', 'low', 'omit', 'omit']);
+  assert.deepEqual([sent('minimal', 'm', 'https://relay.example/v1'), sent('low', 'm', 'https://relay.example/v1', { effortChoices: { m: ['high', 'max'] } })], ['minimal', 'omit']);
+});
+
+test('a helper says in the language of the page that its level was refused', async () => {
+  const http = require('node:http'), chunk = body => 'data: ' + JSON.stringify(body) + '\n\n';
+  const server = http.createServer((req, res) => { let raw = ''; req.on('data', part => { raw += part; }); req.on('end', () => {
+    if (JSON.parse(raw || '{}').reasoning_effort) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'Unsupported value: reasoning_effort' } })); }
+    res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: 'Done.' } }] }) + chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n'); }); });
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  try {
+    const config = await app.readConfig(), provider = at(`http://127.0.0.1:${server.address().port}/v1`, { name: 'fake', apiStyle: 'chat', apiKey: 'test-only', reasoningEffort: 'max' });
+    for (const [locale, words] of [['en-US', "[Thinking level max is not available here. The model's default was used.]"], ['zh-CN', '[思考档位 max 不可用，已用模型默认]']]) {
+      const notes = [], model = 'm-' + locale;
+      const done = await app.runSubAgentCore({ parentSession: { id: 'sess_h', cwd: root }, provider, config: { ...config, locale }, model, task: 'Say done.', toolTier: 'read', maxIters: 3, onEvent: event => event.note && notes.push(event.note), subagentId: 'sub-1', depth: 1 });
+      assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300)); assert.deepEqual(notes.filter(note => /Thinking|思考档位/.test(note)), [words]);
+    }
+  } finally { server.closeAllConnections?.(); await new Promise(done => server.close(done)); }
 });
 
 test('the levels set for a model are kept clean, and an empty map leaves no trace', () => {

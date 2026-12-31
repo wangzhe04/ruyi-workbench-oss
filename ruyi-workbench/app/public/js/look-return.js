@@ -281,8 +281,11 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
       one.replaceChildren(sign(mark), textOf('look-return-name', name), textOf('look-return-line', words), outcome.at = el('span', 'look-return-at'));
       if (mark !== 'run' && mark !== 'queue') one.append(el('span', 'look-return-go', t('look.knock.go')));
     }
-    const going = page?.piles[2];   // a line keeps its place when it is over: from then on the group is no longer the one of what runs
-    if (going) going.node.setAttribute('aria-label', t(going.entries.every(one => ['run', 'queue'].includes(one.mark)) ? 'mission.state.running' : 'stewardShell.away.threads'));
+    // A line keeps its place when its thread goes on or is over: from then on the group is no longer what it was called.
+    for (const [index, marks, name] of [[1, ['fail', ''], 'rail.word.stopped'], [2, ['run', 'queue'], 'mission.state.running']]) {
+      const pile = page?.piles[index];
+      if (pile) pile.node.setAttribute('aria-label', t(pile.entries.every(one => marks.includes(one.mark || '')) ? name : 'stewardShell.away.threads'));
+    }
     for (const slot of slots) {
       const { outcome, sessionId, requestedAt } = slot.row;
       let live = rail.get(sessionId);

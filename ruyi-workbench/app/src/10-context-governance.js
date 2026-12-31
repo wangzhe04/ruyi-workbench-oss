@@ -2164,8 +2164,9 @@ function summaryPolicyTiers(stage, rule) {
 // 那是刻意调低的(gpt-5.x 的 minimal、混合模型的 none = 不想),不发反而回到服务端缺省档(gpt-5 是 medium),辅助调用更慢更贵,
 // 还更容易撞上 60 s 超时;修前辅助调用本来就发这一档,端点认它。高于 low 的一律不发。摘要阶段仍按未知模型不发(与修前一致)。
 const SUMMARY_AUX_USER_LOW_EFFORTS = new Set(['none', 'minimal', 'low']);
-function summaryAuxUnknownModelEffort(provider) {
-  const effort = providerReasoningEffort(provider);
+// 发的是档位表里这个模型真有的那一档(与主回合同一条 settle),表里最近的一档高于 low 时照旧不发。
+function summaryAuxUnknownModelEffort(provider, model, style) {
+  const wanted = providerReasoningEffort(provider), effort = SUMMARY_AUX_USER_LOW_EFFORTS.has(wanted) ? EffortLevels.settle(EffortLevels.of(provider, model, style), wanted) : '';
   return SUMMARY_AUX_USER_LOW_EFFORTS.has(effort) ? { mode: 'effort', value: effort } : { mode: 'omit' };
 }
 function resolveSummaryCallPolicy(provider, model, apiStyle, stage) {
@@ -2175,7 +2176,7 @@ function resolveSummaryCallPolicy(provider, model, apiStyle, stage) {
   const key = summaryCallPolicyKey(provider, model, normalizedStyle);
   const cached = SUMMARY_CALL_CAP_CACHE.get(key) || {};
   const reasoning = cached.reasoningUnsupported ? { mode: 'omit' }
-    : (!modelRule && normalizedStage === 'aux' ? summaryAuxUnknownModelEffort(provider) : summaryEffortFromRule(modelRule, normalizedStage === 'aux'));
+    : (!modelRule && normalizedStage === 'aux' ? summaryAuxUnknownModelEffort(provider, model, normalizedStyle) : summaryEffortFromRule(modelRule, normalizedStage === 'aux'));
   const configuredField = modelRule && modelRule.output && modelRule.output[normalizedStyle];
   const outputField = cached.outputUnsupported ? '' : (typeof configuredField === 'string' ? configuredField : '');
   const tiers = summaryPolicyTiers(normalizedStage, modelRule);
