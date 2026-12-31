@@ -1870,8 +1870,6 @@
   "skills.title": "Skills library",
   "skills.toast.disabled": "Disabled skill: {{name}}",
   "skills.toast.enabled": "Enabled skill: {{name}}",
-  "skills.toast.maxEnabled": "You can enable at most {{count}} skills at once",
-  "skills.toast.maxResident": "You can keep at most {{count}} resident skills",
   "skills.toast.playbookMissing": "This playbook’s data is missing",
   "skills.toast.removeFailed": "Could not remove skill: {{reason}}",
   "skills.toast.removedUnavailable": "Removed unavailable skill: {{id}}",
@@ -6981,11 +6979,10 @@
   ,"settings.skills.templates.hint": "Use the command palette to \"Save current input as template\" and insert via \"Template → name\"."
   ,"settings.skills.loading": "Loading…"
   ,"settings.skills.skills.loadFailed": "Could not load the skills: {{reason}}"
-  ,"settings.skills.skills.residentCount": "{{count}} of {{max}} always on"
+  ,"settings.skills.skills.residentCount": "{{count}} always on"
   ,"settings.skills.skills.empty": "No skills yet. Place custom skills at <data-dir>/skills/<name>/SKILL.md."
   ,"settings.skills.skills.resident": "Always on"
   ,"settings.skills.skills.residentLabel": "Keep skill “{{name}}” always on"
-  ,"settings.skills.skills.residentFull": "{{max}} skills are already always on; turn one off before turning this one on"
   ,"settings.skills.skills.deleteLabel": "Delete skill “{{name}}”"
   ,"settings.skills.skills.ghostDesc": "This skill can no longer be found (it may have been deleted, or only exists in another working folder), but it still takes up an always-on slot."
   ,"settings.skills.skills.ghostRemoveLabel": "Remove “{{id}}” from the always-on list"
@@ -7833,7 +7830,6 @@
   ,"settings.catalog.agentSubWorkspacesV1": "Separate folders for helpers"
   ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers run their commands in the project folder: the second one waits until the first has run for 5 seconds; Git, installing and building take turns."
   ,"error.code.agentRolesSameId": "Nothing was saved: the roles “{{one}}” and “{{other}}” would get the same ID ({{id}}), and only one of them can be kept. Give one of them another ID and save again."
-  ,"error.code.agentRolesTooMany": "Nothing was saved: there can be {{max}} roles at most, and there are {{count}}. Delete some and save again."
   ,"error.code.agentFolderRunning": "This helper is still running. Try again when it has stopped."
   ,"error.code.agentFolderGone": "The folder of this helper no longer exists."
   ,"error.code.agentFolderIncomplete": "The folder of this helper is not complete: some files could not be read when the data was backed up or converted. Merging it could delete files in the project, so nothing was merged. “Open folder” on the card shows what it wrote."
@@ -8265,7 +8261,6 @@
   ,"error.code.mcpManifestMissing": "This folder has no valid ruyi-mcp.json."
   ,"error.code.mcpManifestInvalid": "The entry is not complete: it needs at least an id, and a start command or an address."
   ,"error.code.mcpIdReserved": "Ids that begin with toolbox- are kept for add-on components. Please choose another one."
-  ,"error.code.mcpTooMany": "There can be 10 connectors at most. Remove one before you import another."
   ,"error.code.mcpNothingToImport": "There is no connector in it that can be imported. Nothing was changed."
   ,"error.code.mcpConnectorOff": "The connector “{{id}}” is switched off or not in the list any more."
   ,"error.code.overlayZipInvalid": "This update package was not found. Please choose a .zip file again."

@@ -189,21 +189,21 @@ async function runImportFolder(port) {
       && rawDiskR.externalMcpServers.find(s => s.id === 'remote-mcp')?.headers === ''
       && physicalHasNoSecrets(['super-secret-token-123456', R_BEARER]), '① Windows 主配置、备份和凭据库无 env/header 明文');
 
-    // ⑤ 超 10 条被拒:填满到 10(含 demo-mcp), 再导入第 11 个不同 id → 拒。
-    // 直接写 config 到 10 条, 重启不便;改为连续导入 9 个新文件夹凑到 10, 第 11 个拒。
-    for (let i = 0; i < 9; i++) {
+    // ⑤ 不限个数(到 2026-12-31 为止第 11 个会被拒):再连着导入十来个,一个不少。
+    for (let i = 0; i < 12; i++) {
       const f = path.join(HOME, 'extra-' + i);
       fs.mkdirSync(f, { recursive: true });
       fs.writeFileSync(path.join(f, 'ruyi-mcp.json'), JSON.stringify({ id: 'extra-' + i, command: 'python' }, null, 2));
       await postJson(port, '/api/mcp/import-folder', { path: f }, hdr);
     }
     const diskFull = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
-    ok((diskFull.externalMcpServers || []).length === 10, '⑤ 已填满到 10 条');
+    ok((diskFull.externalMcpServers || []).filter(s => /^extra-/.test(s.id)).length === 12, '⑤ 连着导入的 12 条都在');
     const f11 = path.join(HOME, 'overflow');
     fs.mkdirSync(f11, { recursive: true });
     fs.writeFileSync(path.join(f11, 'ruyi-mcp.json'), JSON.stringify({ id: 'overflow-one', command: 'node' }, null, 2));
     const r11 = await postJson(port, '/api/mcp/import-folder', { path: f11 }, hdr);
-    ok(r11.status === 200 && r11.json && r11.json.ok === false && r11.json.error?.code === 'mcp.too_many' && /上限/.test(r11.json.error?.message || ''), '⑤ 超 10 条 → 结构化上限错误');
+    const diskMore = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
+    ok(r11.status === 200 && r11.json && r11.json.ok !== false && diskMore.externalMcpServers.length === diskFull.externalMcpServers.length + 1 && diskMore.externalMcpServers.some(s => s.id === 'overflow-one'), '⑤ 再来一条照样存下(不限个数)');
   } catch (e) { console.log('ERROR [import] ' + (e && e.message || e)); out.fail++; }
   finally {
     configReader?.close();

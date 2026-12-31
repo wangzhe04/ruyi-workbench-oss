@@ -88,7 +88,6 @@ const CredentialRecovery = ((cryptoApi) => {
             if (Array.isArray(value)) {
               const merged = new Map((Array.isArray(next[key]) ? next[key] : []).map(row => [row.id, row]));
               for (const row of value) merged.set(row.id, row);
-              if (merged.size > (key === 'providers' ? 20 : 10)) fail('capacity');
               next[key] = [...merged.values()];
             } else next[key] = value;
           }

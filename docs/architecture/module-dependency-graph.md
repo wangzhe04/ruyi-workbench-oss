@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 205 | 6264 | 6479 | 1466 | 66 | 0 | 1 |
+| 205 | 6261 | 6479 | 1466 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -30,7 +30,7 @@
 | 12 | `01m-privacy-regex.js` | foundation | 1 | 1 | 1 |
 | 13 | `01j-local-crypto.js` | foundation | 1 | 0 | 0 |
 | 14 | `01w-provider-connection.js` | foundation | 3 | 0 | 0 |
-| 15 | `01-config.js` | foundation | 248 | 87 | 15 |
+| 15 | `01-config.js` | foundation | 247 | 87 | 15 |
 | 16 | `01k-credential-vault.js` | foundation | 1 | 8 | 4 |
 | 17 | `01l-credential-recovery.js` | foundation | 2 | 13 | 3 |
 | 18 | `01p-work-data-store.js` | foundation | 1 | 0 | 0 |
@@ -59,7 +59,7 @@
 | 41 | `04l-mcp-protocol.js` | foundation | 1 | 0 | 0 |
 | 42 | `04n-component-tools.js` | foundation | 1 | 0 | 0 |
 | 43 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
-| 44 | `04-permission-runtime.js` | foundation | 264 | 82 | 24 |
+| 44 | `04-permission-runtime.js` | foundation | 262 | 82 | 24 |
 | 45 | `04-desktop-shell.js` | foundation | 1 | 15 | 5 |
 | 46 | `04f-toolbox-services.js` | foundation | 40 | 25 | 5 |
 | 47 | `04h-provider-http.js` | foundation | 32 | 3 | 3 |

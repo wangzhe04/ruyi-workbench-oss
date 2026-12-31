@@ -12,10 +12,10 @@ const STEWARD_UPLOAD_IDS_FIELD = {
 };
 const STEWARD_THREAD_RESOURCE_FIELDS = {
   attachmentIds: STEWARD_UPLOAD_IDS_FIELD,
-  requiredSkills: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 64 }, description: '用户明确要求使用的技能 id，自动并入 skills，首轮须实际读取。缺失或有歧义时先说明，不得替换。' },
-  requiredMcpServers: { type: 'array', maxItems: 32, items: { type: 'string', minLength: 1 }, description: '用户明确要求使用的 MCP id，须真实成功调用。仅明确限定范围时另传 mcpServers，禁止越权或无关调用。' },
-  skills: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 64 }, description: '本线程首轮起额外启用的技能 id，常驻技能保留。需用户按确认按钮，放入 acts。' },
-  mcpServers: { type: 'array', maxItems: 32, items: { type: 'string', minLength: 1 }, description: '本线程服务商回合只接入这些已启用的桥接 MCP 服务器 id。省略沿用默认，空数组禁用桥接。原生工具和权限不变。' },
+  requiredSkills: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, description: '用户明确要求使用的技能 id，自动并入 skills，首轮须实际读取。缺失或有歧义时先说明，不得替换。' },
+  requiredMcpServers: { type: 'array', items: { type: 'string', minLength: 1 }, description: '用户明确要求使用的 MCP id，须真实成功调用。仅明确限定范围时另传 mcpServers，禁止越权或无关调用。' },
+  skills: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, description: '本线程首轮起额外启用的技能 id，常驻技能保留。需用户按确认按钮，放入 acts。' },
+  mcpServers: { type: 'array', items: { type: 'string', minLength: 1 }, description: '本线程服务商回合只接入这些已启用的桥接 MCP 服务器 id。省略沿用默认，空数组禁用桥接。原生工具和权限不变。' },
 };
 const MCP_TOOLS = [
   ...adaptiveMetaToolSchemas(true),
@@ -1545,7 +1545,7 @@ const MCP_TOOLS = [
       type: 'object', additionalProperties: false, required: ['sessionId', 'skills'],
       properties: {
         sessionId: { type: 'string', minLength: 1, description: '目标线程 id。' },
-        skills: { type: 'array', items: { type: 'string' }, description: '要启用的技能 id 全集(整份替换;传空数组 = 全关)。最多 8 个。' },
+        skills: { type: 'array', items: { type: 'string' }, description: '要启用的技能 id 全集(整份替换;传空数组 = 全关)。' },
       },
     },
   },
@@ -1638,7 +1638,7 @@ const MCP_TOOLS = [
         id: { type: 'string', minLength: 1, description: '定时任务 id。' },
         sessionId: { type: 'string', description: '可选。这一次接着哪条已有线程做(要空闲);不给就新开一条。任务自己指定了线程时以任务为准。' },
         note: { type: 'string', maxLength: 4000, description: '可选。附在任务原文后面的补充:上次做到哪、这次接着什么、避开什么。' },
-        skills: { type: 'array', items: { type: 'string' }, maxItems: 8, description: '可选。新开线程时启用的技能 id(steward_skills 查)。' },
+        skills: { type: 'array', items: { type: 'string' }, description: '可选。新开线程时启用的技能 id(steward_skills 查)。' },
         tier: { type: 'string', enum: ['strong', 'fast'], description: '可选。新开线程时的模型档。' },
         basis: { type: 'object', description: '可选。依据(事件 seq/记忆 id)' },
       },

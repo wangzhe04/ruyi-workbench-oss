@@ -1,6 +1,6 @@
 // 81-P1: Immutable encrypted credential records; config holds typed references, never vault plaintext.
 const CredentialVault = ((cryptoApi) => {
-  const MAX = Object.freeze({ bytes: 8 * 1024 * 1024, records: 1024, value: 65536, slots: 256 });
+  const MAX = Object.freeze({ bytes: 8 * 1024 * 1024, records: 16384, value: 65536, slots: 4096 });
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
   const fail = (suffix, details) => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503, ...details }); };
@@ -310,13 +310,13 @@ const CredentialVault = ((cryptoApi) => {
       let repaired = false;
       if (raw.credentialRefsV1.slots.length > MAX.slots) fail('reference_invalid');
       const servers = raw.externalMcpServers, live = raw.credentialRefsV1.slots;
-      const missing = live.map(ref => /^\/externalMcpServers\/([0-9])\/url$/.exec(ref?.pointer))
+      const missing = live.map(ref => /^\/externalMcpServers\/([0-9]+)\/url$/.exec(ref?.pointer))
         .filter(Boolean).map(match => Number(match[1])).sort((a, b) => a - b);
       const gaps = [];
       // Pre-vault sanitizers discard every HTTP/SSE connection whose URL was
       // encrypted as ''. Rebuild the original indices before checking bindings.
       if (legacy && missing.length && Array.isArray(servers) && !servers.some(s => s?.url === '')) {
-        if (servers.length + missing.length > 10 || new Set(missing).size !== missing.length) fail('reference_invalid');
+        if (new Set(missing).size !== missing.length) fail('reference_invalid');
         let previous;
         try { previous = JSON.parse(await host.backups.read('config.json.prev')); } catch { /* no usable witness */ }
         const old = previous?.externalMcpServers;
@@ -399,7 +399,6 @@ const CredentialVault = ((cryptoApi) => {
       for (const { index, value } of edits) {
         const provider = raw.providers[index];
         if (provider.apiKey === value) continue;
-        if (raw.providers.length >= 20) fail('recovery_provider_limit');
         let suffix = 1, id;
         do { id = 'vault-recovered-' + index + '-' + suffix++; } while (raw.providers.some(p => p.id === id));
         raw.providers.push({ ...structuredClone(provider), id, label: String(provider.label || provider.id).slice(0, 45) + '（原凭据库）' });

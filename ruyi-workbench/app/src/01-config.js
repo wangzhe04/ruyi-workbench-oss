@@ -554,18 +554,8 @@ function defaultConfig() {
 // 117w-W1 提交②(27 号文 §11.19.2):workspaces[].note 的字数上限。备注是给管家的候选表投影用的
 // 一句话标签(「股票资料」「客户合同」),不是说明文档 —— 80 字够写清楚,又不至于把到访层撑爆。
 const WORKSPACE_NOTE_MAX = 80;
-// 117w-W1④(27 号文 §11.19.8 债表第一行的裁决):workspaces[] 的行数上限。
-// 20 是 UI 时代手工加文件夹的上限:那时表只会被人一行一行地敲进去,20 已经够多了。117w-W1②
-// 起工作台【自己】会往表里追加行(省略 cwd 时在 Ruyi 根下派生子工作区并登记),表因此会自己长
-// —— 20 那道帽子于是从「够用的上限」变成一把静默的刀:用户手上已有 20 个工作区时,派生出来的
-// 那一行会在下一次 normalizeConfig 时被截掉,而目录已经建好、线程照跑,cwd 于是指向一个【表外】
-// 目录,再拿它当 cwd 会被 13k 拒。「目录建了、行没了」是最坏的形状。
-// 抬到 64 的两条理由:① 派生根在 ~/Ruyi 下,是 Ruyi 自己的地盘,在那里放宽是有意的;
-// ② 06i 的 STEWARD_WORKSPACE_TABLE_MAX(候选表投影的行数上限)保持 20 不动 —— 表能长到 21..64
-// 行之后,13o 那句「…另有 N 个工作区未列出」才在【生产形状】下可达、可测。
-// W7 起派生不再往 workspaces[] 追加(改登记进 stewardManagedWorkspaces),13k 那道「派生前帽检查」
-// 随之退役;64 保持不动 —— 存量用户的表可能已经长过 20,改回去会截掉他们的行。
-const WORKSPACE_TABLE_CAP = 64;
+// workspaces[] 不限行数。以前先后有过 20 和 64 两道帽子,超出的行在下一次 normalizeConfig 时悄悄没了,而目录和线程都还在 ——
+// 用户 2026-12-31:自己的东西不要写死个数。给模型看的候选表另有自己的行数(06i STEWARD_WORKSPACE_TABLE_MAX),超出的折叠成一句「…另有 N 个」。
 // W7:如意自己开的文件夹那张表(stewardManagedWorkspaces)的行数上限。满了从【最老】的那一行起丢 ——
 // 不像 workspaces[] 那样拒开线程:这张表用户在界面上看不见、也清不了,拒只会让管家卡死。被挤掉的
 // 目录还在磁盘上,线程照常能用,只是不再出现在管家的已知工作区清单里。
@@ -1064,7 +1054,7 @@ function normalizeConfig(raw, opts = {}) {
   // 旧配置里残留时在这里剥掉,不报错、也不被「设置保存」写回(投影与盘面不同 → 读盘那次落一遍清理后的配置)。
   if (Object.prototype.hasOwnProperty.call(config, 'killPortOnStart')) delete config.killPortOnStart;
   if (Object.hasOwn(config, 'agentEffortRules')) delete config.agentEffortRules;   // made for the page (05 configForPage), sent back by one that posts all it has
-  // v0.5: providers (native OpenAI-compatible engines). Sanitize each, drop malformed, dedupe by id, cap count.
+  // v0.5: providers (native OpenAI-compatible engines). Sanitize each, drop malformed, dedupe by id. As many as the person has: a count that cuts the list loses their keys.
   {
     const rawArr = ProviderConnection.join(config);   // providers[].connection from the row beside it (01w)
     const seen = new Set();
@@ -1073,7 +1063,7 @@ function normalizeConfig(raw, opts = {}) {
       const sp = sanitizeProvider(p);
       if (sp && !seen.has(sp.id)) { seen.add(sp.id); clean.push(sp); }
     }
-    config.providers = clean.slice(0, 20);
+    config.providers = clean;
     if (!Array.isArray(raw && raw.providers) || JSON.stringify(config.providers) !== JSON.stringify(raw.providers)) changed = true;
   }
   if (typeof config.activeProvider !== 'string') { config.activeProvider = ''; changed = true; }
@@ -1168,7 +1158,7 @@ function normalizeConfig(raw, opts = {}) {
     if (JSON.stringify(b) !== JSON.stringify(config.browserAutomation)) { config.browserAutomation = b; changed = true; }
     else config.browserAutomation = b;
   }
-  // v0.7d: externalMcpServers — sanitize each, drop malformed, dedupe by id, cap 10.
+  // v0.7d: externalMcpServers — sanitize each, drop malformed, dedupe by id. No count.
   {
     const rawArr = Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [];
     const seen = new Set();
@@ -1177,7 +1167,7 @@ function normalizeConfig(raw, opts = {}) {
       const ss = sanitizeExternalMcpServer(s);
       if (ss && !seen.has(ss.id)) { seen.add(ss.id); clean.push(ss); }
     }
-    config.externalMcpServers = clean.slice(0, 10);
+    config.externalMcpServers = clean;
     if (!Array.isArray(raw && raw.externalMcpServers) || JSON.stringify(config.externalMcpServers) !== JSON.stringify(raw.externalMcpServers)) changed = true;
   }
   // autoImportClaudeCodeMcp: 布尔,默认 true(显式 !== false 才为 true)。dismissedMcpIds: 字符串数组,去重 + 截 50。
@@ -1190,7 +1180,7 @@ function normalizeConfig(raw, opts = {}) {
       const s = String(typeof x === 'string' ? x : (x && x.id) || '').trim().slice(0, 64);
       if (s && !seen.has(s)) { seen.add(s); cleanIds.push(s); }
     }
-    config.dismissedMcpIds = cleanIds.slice(0, 50);
+    config.dismissedMcpIds = cleanIds;
     if (!Array.isArray(raw && raw.dismissedMcpIds) || JSON.stringify(config.dismissedMcpIds) !== JSON.stringify(raw.dismissedMcpIds)) changed = true;
   }
   // W2 迁移中心:importAgentInstructions 布尔(显式 !== false 才为 true);migrationSeenKeys 字符串数组,去重 + 每条截 200 + 留最新 300。
@@ -1397,7 +1387,6 @@ function normalizeConfig(raw, opts = {}) {
       const source = String(typeof rawSkill === 'object' && rawSkill ? rawSkill.source || '' : '').trim();
       if (!SKILL_ID_RE.test(id) || seen.has(id)) continue;
       seen.add(id); clean.push({ id, source: ['builtin', 'user', 'project', 'claude-code', 'claude-plugin', 'kimi', 'codex', 'second-folder'].includes(source) ? source : '' });   // every origin of 12 loadSkillRegistry
-      if (clean.length >= 8) break;
     }
     if (JSON.stringify(clean) !== JSON.stringify(config.residentSkills)) { config.residentSkills = clean; changed = true; }
     else config.residentSkills = clean;
@@ -1471,7 +1460,7 @@ function normalizeConfig(raw, opts = {}) {
       if (note) entry.note = note;
       clean.push(entry);
     };
-    for (const e of rawArr) { pushWs(e); if (clean.length >= WORKSPACE_TABLE_CAP) break; }
+    for (const e of rawArr) pushWs(e);
     // W7:如意自己开的文件夹不留在常用工作区里(迁出),用户亲手加回去的算他的(收编)。见 normalizeStewardManagedWorkspaces。
     {
       const split = normalizeStewardManagedWorkspaces(config, clean);
@@ -1709,7 +1698,6 @@ function normalizeConfig(raw, opts = {}) {
       const role = normalizeAgentRole(rawRole, { source: 'global' });
       if (!role || seen.has(role.id)) continue;
       seen.add(role.id); clean.push(role);
-      if (clean.length >= 32) break;
     }
     if (JSON.stringify(clean) !== JSON.stringify(config.agentRoleOverrides)) { config.agentRoleOverrides = clean; changed = true; }
     else config.agentRoleOverrides = clean;
@@ -1750,7 +1738,7 @@ function normalizeConfig(raw, opts = {}) {
   if (typeof config.appendSystemPrompt !== 'string') { config.appendSystemPrompt = ''; changed = true; }
   else if (config.appendSystemPrompt.length > 8000) { config.appendSystemPrompt = config.appendSystemPrompt.slice(0, 8000); changed = true; }
   if (!Array.isArray(config.additionalDirectories) || config.additionalDirectories.some(a => typeof a !== 'string')) {
-    config.additionalDirectories = Array.isArray(config.additionalDirectories) ? config.additionalDirectories.filter(a => typeof a === 'string').slice(0, 20) : [];
+    config.additionalDirectories = Array.isArray(config.additionalDirectories) ? config.additionalDirectories.filter(a => typeof a === 'string') : [];
     changed = true;
   }
   // 128a:显式键集合与落盘投影。读盘语义下,raw 里出现、归一化后不等于当前默认的已知键 = 显式
@@ -2960,7 +2948,6 @@ async function autoImportClaudeCodeMcp(config) {
         const ids = [];
         for (const raw of servers) {
           if (classifyAgentMcpCandidate(raw, src.origin, view, managedKimi).status !== 'importable') continue;
-          if (list.length >= 10) break; // 上限:list 已含 existing+added(归一化也 cap 10,这里先停避免白加后被丢)
           // 122-§2.6:打来源标记。这一条是「从 Claude Code(或 Codex / Kimi)导进来的」,反向同步据此跳过它 ——
           // 否则用户在那边删掉一个连接器,下次启动 Ruyi 又把它写回去(§13.17 真机 ~/.claude.json 被夹具污染三次,
           // 病根就是这条闭环)。import-folder / import-config 是用户主动导,不打标。

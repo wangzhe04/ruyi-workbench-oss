@@ -549,7 +549,6 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['该文件夹缺少有效的 ruyi-mcp.json 清单', 'mcp.manifest_missing'],
   ['清单无效:至少需要 id 与 command 两个字段', 'mcp.manifest_invalid'],
   ['toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id', 'mcp.id_reserved'],
-  ['外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入', 'mcp.too_many'],
   ['没有可导入的条目', 'mcp.nothing_to_import'],
   ['请提供 overlay zip 包的绝对路径', 'overlay.zip_invalid'],
   ['zip 包不存在或不是 .zip 文件', 'overlay.zip_invalid'],
@@ -5614,18 +5613,8 @@ function defaultConfig() {
 // 117w-W1 提交②(27 号文 §11.19.2):workspaces[].note 的字数上限。备注是给管家的候选表投影用的
 // 一句话标签(「股票资料」「客户合同」),不是说明文档 —— 80 字够写清楚,又不至于把到访层撑爆。
 const WORKSPACE_NOTE_MAX = 80;
-// 117w-W1④(27 号文 §11.19.8 债表第一行的裁决):workspaces[] 的行数上限。
-// 20 是 UI 时代手工加文件夹的上限:那时表只会被人一行一行地敲进去,20 已经够多了。117w-W1②
-// 起工作台【自己】会往表里追加行(省略 cwd 时在 Ruyi 根下派生子工作区并登记),表因此会自己长
-// —— 20 那道帽子于是从「够用的上限」变成一把静默的刀:用户手上已有 20 个工作区时,派生出来的
-// 那一行会在下一次 normalizeConfig 时被截掉,而目录已经建好、线程照跑,cwd 于是指向一个【表外】
-// 目录,再拿它当 cwd 会被 13k 拒。「目录建了、行没了」是最坏的形状。
-// 抬到 64 的两条理由:① 派生根在 ~/Ruyi 下,是 Ruyi 自己的地盘,在那里放宽是有意的;
-// ② 06i 的 STEWARD_WORKSPACE_TABLE_MAX(候选表投影的行数上限)保持 20 不动 —— 表能长到 21..64
-// 行之后,13o 那句「…另有 N 个工作区未列出」才在【生产形状】下可达、可测。
-// W7 起派生不再往 workspaces[] 追加(改登记进 stewardManagedWorkspaces),13k 那道「派生前帽检查」
-// 随之退役;64 保持不动 —— 存量用户的表可能已经长过 20,改回去会截掉他们的行。
-const WORKSPACE_TABLE_CAP = 64;
+// workspaces[] 不限行数。以前先后有过 20 和 64 两道帽子,超出的行在下一次 normalizeConfig 时悄悄没了,而目录和线程都还在 ——
+// 用户 2026-12-31:自己的东西不要写死个数。给模型看的候选表另有自己的行数(06i STEWARD_WORKSPACE_TABLE_MAX),超出的折叠成一句「…另有 N 个」。
 // W7:如意自己开的文件夹那张表(stewardManagedWorkspaces)的行数上限。满了从【最老】的那一行起丢 ——
 // 不像 workspaces[] 那样拒开线程:这张表用户在界面上看不见、也清不了,拒只会让管家卡死。被挤掉的
 // 目录还在磁盘上,线程照常能用,只是不再出现在管家的已知工作区清单里。
@@ -6124,7 +6113,7 @@ function normalizeConfig(raw, opts = {}) {
   // 旧配置里残留时在这里剥掉,不报错、也不被「设置保存」写回(投影与盘面不同 → 读盘那次落一遍清理后的配置)。
   if (Object.prototype.hasOwnProperty.call(config, 'killPortOnStart')) delete config.killPortOnStart;
   if (Object.hasOwn(config, 'agentEffortRules')) delete config.agentEffortRules;   // made for the page (05 configForPage), sent back by one that posts all it has
-  // v0.5: providers (native OpenAI-compatible engines). Sanitize each, drop malformed, dedupe by id, cap count.
+  // v0.5: providers (native OpenAI-compatible engines). Sanitize each, drop malformed, dedupe by id. As many as the person has: a count that cuts the list loses their keys.
   {
     const rawArr = ProviderConnection.join(config);   // providers[].connection from the row beside it (01w)
     const seen = new Set();
@@ -6133,7 +6122,7 @@ function normalizeConfig(raw, opts = {}) {
       const sp = sanitizeProvider(p);
       if (sp && !seen.has(sp.id)) { seen.add(sp.id); clean.push(sp); }
     }
-    config.providers = clean.slice(0, 20);
+    config.providers = clean;
     if (!Array.isArray(raw && raw.providers) || JSON.stringify(config.providers) !== JSON.stringify(raw.providers)) changed = true;
   }
   if (typeof config.activeProvider !== 'string') { config.activeProvider = ''; changed = true; }
@@ -6228,7 +6217,7 @@ function normalizeConfig(raw, opts = {}) {
     if (JSON.stringify(b) !== JSON.stringify(config.browserAutomation)) { config.browserAutomation = b; changed = true; }
     else config.browserAutomation = b;
   }
-  // v0.7d: externalMcpServers — sanitize each, drop malformed, dedupe by id, cap 10.
+  // v0.7d: externalMcpServers — sanitize each, drop malformed, dedupe by id. No count.
   {
     const rawArr = Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [];
     const seen = new Set();
@@ -6237,7 +6226,7 @@ function normalizeConfig(raw, opts = {}) {
       const ss = sanitizeExternalMcpServer(s);
       if (ss && !seen.has(ss.id)) { seen.add(ss.id); clean.push(ss); }
     }
-    config.externalMcpServers = clean.slice(0, 10);
+    config.externalMcpServers = clean;
     if (!Array.isArray(raw && raw.externalMcpServers) || JSON.stringify(config.externalMcpServers) !== JSON.stringify(raw.externalMcpServers)) changed = true;
   }
   // autoImportClaudeCodeMcp: 布尔,默认 true(显式 !== false 才为 true)。dismissedMcpIds: 字符串数组,去重 + 截 50。
@@ -6250,7 +6239,7 @@ function normalizeConfig(raw, opts = {}) {
       const s = String(typeof x === 'string' ? x : (x && x.id) || '').trim().slice(0, 64);
       if (s && !seen.has(s)) { seen.add(s); cleanIds.push(s); }
     }
-    config.dismissedMcpIds = cleanIds.slice(0, 50);
+    config.dismissedMcpIds = cleanIds;
     if (!Array.isArray(raw && raw.dismissedMcpIds) || JSON.stringify(config.dismissedMcpIds) !== JSON.stringify(raw.dismissedMcpIds)) changed = true;
   }
   // W2 迁移中心:importAgentInstructions 布尔(显式 !== false 才为 true);migrationSeenKeys 字符串数组,去重 + 每条截 200 + 留最新 300。
@@ -6457,7 +6446,6 @@ function normalizeConfig(raw, opts = {}) {
       const source = String(typeof rawSkill === 'object' && rawSkill ? rawSkill.source || '' : '').trim();
       if (!SKILL_ID_RE.test(id) || seen.has(id)) continue;
       seen.add(id); clean.push({ id, source: ['builtin', 'user', 'project', 'claude-code', 'claude-plugin', 'kimi', 'codex', 'second-folder'].includes(source) ? source : '' });   // every origin of 12 loadSkillRegistry
-      if (clean.length >= 8) break;
     }
     if (JSON.stringify(clean) !== JSON.stringify(config.residentSkills)) { config.residentSkills = clean; changed = true; }
     else config.residentSkills = clean;
@@ -6531,7 +6519,7 @@ function normalizeConfig(raw, opts = {}) {
       if (note) entry.note = note;
       clean.push(entry);
     };
-    for (const e of rawArr) { pushWs(e); if (clean.length >= WORKSPACE_TABLE_CAP) break; }
+    for (const e of rawArr) pushWs(e);
     // W7:如意自己开的文件夹不留在常用工作区里(迁出),用户亲手加回去的算他的(收编)。见 normalizeStewardManagedWorkspaces。
     {
       const split = normalizeStewardManagedWorkspaces(config, clean);
@@ -6769,7 +6757,6 @@ function normalizeConfig(raw, opts = {}) {
       const role = normalizeAgentRole(rawRole, { source: 'global' });
       if (!role || seen.has(role.id)) continue;
       seen.add(role.id); clean.push(role);
-      if (clean.length >= 32) break;
     }
     if (JSON.stringify(clean) !== JSON.stringify(config.agentRoleOverrides)) { config.agentRoleOverrides = clean; changed = true; }
     else config.agentRoleOverrides = clean;
@@ -6810,7 +6797,7 @@ function normalizeConfig(raw, opts = {}) {
   if (typeof config.appendSystemPrompt !== 'string') { config.appendSystemPrompt = ''; changed = true; }
   else if (config.appendSystemPrompt.length > 8000) { config.appendSystemPrompt = config.appendSystemPrompt.slice(0, 8000); changed = true; }
   if (!Array.isArray(config.additionalDirectories) || config.additionalDirectories.some(a => typeof a !== 'string')) {
-    config.additionalDirectories = Array.isArray(config.additionalDirectories) ? config.additionalDirectories.filter(a => typeof a === 'string').slice(0, 20) : [];
+    config.additionalDirectories = Array.isArray(config.additionalDirectories) ? config.additionalDirectories.filter(a => typeof a === 'string') : [];
     changed = true;
   }
   // 128a:显式键集合与落盘投影。读盘语义下,raw 里出现、归一化后不等于当前默认的已知键 = 显式
@@ -8020,7 +8007,6 @@ async function autoImportClaudeCodeMcp(config) {
         const ids = [];
         for (const raw of servers) {
           if (classifyAgentMcpCandidate(raw, src.origin, view, managedKimi).status !== 'importable') continue;
-          if (list.length >= 10) break; // 上限:list 已含 existing+added(归一化也 cap 10,这里先停避免白加后被丢)
           // 122-§2.6:打来源标记。这一条是「从 Claude Code(或 Codex / Kimi)导进来的」,反向同步据此跳过它 ——
           // 否则用户在那边删掉一个连接器,下次启动 Ruyi 又把它写回去(§13.17 真机 ~/.claude.json 被夹具污染三次,
           // 病根就是这条闭环)。import-folder / import-config 是用户主动导,不打标。
@@ -9569,7 +9555,7 @@ const sessionWriteChains = new Map();
 
 // 81-P1: Immutable encrypted credential records; config holds typed references, never vault plaintext.
 const CredentialVault = ((cryptoApi) => {
-  const MAX = Object.freeze({ bytes: 8 * 1024 * 1024, records: 1024, value: 65536, slots: 256 });
+  const MAX = Object.freeze({ bytes: 8 * 1024 * 1024, records: 16384, value: 65536, slots: 4096 });
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
   const fail = (suffix, details) => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503, ...details }); };
@@ -9879,13 +9865,13 @@ const CredentialVault = ((cryptoApi) => {
       let repaired = false;
       if (raw.credentialRefsV1.slots.length > MAX.slots) fail('reference_invalid');
       const servers = raw.externalMcpServers, live = raw.credentialRefsV1.slots;
-      const missing = live.map(ref => /^\/externalMcpServers\/([0-9])\/url$/.exec(ref?.pointer))
+      const missing = live.map(ref => /^\/externalMcpServers\/([0-9]+)\/url$/.exec(ref?.pointer))
         .filter(Boolean).map(match => Number(match[1])).sort((a, b) => a - b);
       const gaps = [];
       // Pre-vault sanitizers discard every HTTP/SSE connection whose URL was
       // encrypted as ''. Rebuild the original indices before checking bindings.
       if (legacy && missing.length && Array.isArray(servers) && !servers.some(s => s?.url === '')) {
-        if (servers.length + missing.length > 10 || new Set(missing).size !== missing.length) fail('reference_invalid');
+        if (new Set(missing).size !== missing.length) fail('reference_invalid');
         let previous;
         try { previous = JSON.parse(await host.backups.read('config.json.prev')); } catch { /* no usable witness */ }
         const old = previous?.externalMcpServers;
@@ -9968,7 +9954,6 @@ const CredentialVault = ((cryptoApi) => {
       for (const { index, value } of edits) {
         const provider = raw.providers[index];
         if (provider.apiKey === value) continue;
-        if (raw.providers.length >= 20) fail('recovery_provider_limit');
         let suffix = 1, id;
         do { id = 'vault-recovered-' + index + '-' + suffix++; } while (raw.providers.some(p => p.id === id));
         raw.providers.push({ ...structuredClone(provider), id, label: String(provider.label || provider.id).slice(0, 45) + '（原凭据库）' });
@@ -10368,7 +10353,6 @@ const CredentialRecovery = ((cryptoApi) => {
             if (Array.isArray(value)) {
               const merged = new Map((Array.isArray(next[key]) ? next[key] : []).map(row => [row.id, row]));
               for (const row of value) merged.set(row.id, row);
-              if (merged.size > (key === 'providers' ? 20 : 10)) fail('capacity');
               next[key] = [...merged.values()];
             } else next[key] = value;
           }
@@ -15501,7 +15485,7 @@ function normalizeSession(raw) {
   // 第26波b: 任务账本(MissionSpec)。默认 null(无任务)。旧会话无此键 → 保持 null。
   if (session.mission !== null && session.mission !== undefined && typeof session.mission !== 'object') { session.mission = null; changed = true; }
   if (session.mission === undefined) { session.mission = null; changed = true; }
-  // v1 技能体系: 会话启用的技能数组(上限 8)。P2-2: 元素为 {id, source} 对象 —— source 锁定「启用当时的注册表
+  // v1 技能体系: 会话启用的技能数组(不限个数)。P2-2: 元素为 {id, source} 对象 —— source 锁定「启用当时的注册表
   // 来源」(builtin/user/project),据此在解析时校验来源未被调包(防换 cwd 后同 id 项目技能静默顶替内置技能)。
   // 向后兼容: 旧裸字符串 id 视为 {id, source:''}(source 空 = 宽松匹配一次),本次 normalize 即固化为对象结构。
   {
@@ -15514,7 +15498,6 @@ function normalizeSession(raw) {
       if (!SKILL_ID_RE.test(id) || seenIds.has(id)) continue;
       seenIds.add(id);
       cleaned.push({ id, source });
-      if (cleaned.length >= 8) break;
     }
     if (JSON.stringify(cleaned) !== JSON.stringify(session.skills)) { session.skills = cleaned; changed = true; }
   }
@@ -29857,9 +29840,8 @@ function reconcileMcpEntryFingerprint(entry) {
 //   • import-folder 走「持久化」路径 —— 把清单写进 config.externalMcpServers(删条目=卸载,重启保留)。
 //   • drop-in 走「运行时合并」路径 —— 绝不写回 config;存在性由文件夹本身表达,删文件夹即卸载。
 //   两者互不覆盖:id 冲突时 config 里的显式条目(含 import-folder 写入的)优先,drop-in 跳过并审计一条 warn。
-// cwd 缺省 = 清单所在文件夹(与 import-folder 同语义)。drop-in 数量上限 10。
+// cwd 缺省 = 清单所在文件夹(与 import-folder 同语义)。放几个就认几个。
 // 同步 I/O(readdirSync/readFileSync):调用点是请求期且频繁,故加 2s 缓存;扫描量小(≤两目录各 ≤10 子文件夹)。
-const MCP_DROPIN_MAX = 10;
 let _dropInCache = { at: 0, list: null };
 const MCP_DROPIN_CACHE_MS = 2000;
 function mcpDropInDirs() {
@@ -29869,7 +29851,7 @@ function mcpDropInDirs() {
   ];
 }
 // 扫描并返回清洗后的 drop-in 条目数组 [{id,label,command,args,cwd,env,enabled,_dropInSource}]。纯读盘,不改 config。
-// 坏清单(缺失/超限/解析失败/清洗后无效)静默跳过(审计一条 warn),绝不抛。总数封顶 MCP_DROPIN_MAX。
+// 坏清单(缺失/超限/解析失败/清洗后无效)静默跳过(审计一条 warn),绝不抛。
 function scanMcpDropIns() {
   const now = Date.now();
   if (_dropInCache.list && (now - _dropInCache.at) < MCP_DROPIN_CACHE_MS) return _dropInCache.list;
@@ -29880,7 +29862,6 @@ function scanMcpDropIns() {
     try { subdirs = fs.readdirSync(root, { withFileTypes: true }); }
     catch { continue; } // mcp/ 目录不存在 → 正常,跳过
     for (const ent of subdirs) {
-      if (out.length >= MCP_DROPIN_MAX) break;
       const folder = path.join(root, ent.name);
       // 链进来的连接器目录(符号链接 / junction)也认:Dirent 对链接不报目录,stat 跟随一次(hunt2-mcp,同 readSkillDir)。
       if (!ent.isDirectory()) {
@@ -29904,7 +29885,6 @@ function scanMcpDropIns() {
       seen.add(cleaned.id);
       out.push({ ...cleaned, _dropInSource: source, _dropInFolder: folder });
     }
-    if (out.length >= MCP_DROPIN_MAX) break;
   }
   _dropInCache = { at: now, list: out };
   return out;
@@ -29920,8 +29900,7 @@ function invalidateMcpDropInCache() { _dropInCache = { at: 0, list: null }; }
 // 威胁模型(26 号文 §4「localCommand 只能来自配置文件,不接受 API 写入」的延续):命令【只来自磁盘上的登记文件】,
 // 如意没有任何 HTTP 途径写它;登记目录与 config.json 同一信任域(能写这里的人本来就能改 externalMcpServers 里的命令)。
 // 校验从严、坏文件一律当「没装」并审计一条,绝不抛、绝不打断启动:绝对路径且存在、不经 shell、不展开变量、不拼接参数。
-// 同步 I/O + 2s 缓存(与 drop-in 同理:resolveExternalMcpServers 在请求期频繁调)。上限 20 个组件、单文件 32 KB。
-const TOOLBOX_COMPONENT_MAX = 20;
+// 同步 I/O + 2s 缓存(与 drop-in 同理:resolveExternalMcpServers 在请求期频繁调)。单文件 32 KB，组件个数不限。
 const TOOLBOX_PROVIDES_TYPES = new Set(['asr', 'asr-stream']);   // 现在认识的能力;不认识的 type 跳过(向前兼容:组件可以先登记、如意后支持)。asr-stream:130(51 号文)
 let _toolboxCache = { at: 0, list: null };
 const _toolboxSkipLogged = new Set();
@@ -30099,7 +30078,6 @@ function scanToolboxComponents() {
   let files = [];
   try { files = fs.readdirSync(dir, { withFileTypes: true }); } catch { files = []; }   // 目录不存在 = 没装 toolbox,常态
   for (const ent of files) {
-    if (out.length >= TOOLBOX_COMPONENT_MAX) break;
     if (!ent.isFile() || !ent.name.endsWith('.json')) continue;
     const file = path.join(dir, ent.name);
     let raw = null;
@@ -71449,10 +71427,10 @@ function projectAgentRoleFile(cwd) { return path.join(path.resolve(cwd), '.ruyi'
 async function readProjectAgentRoles(cwd, opts = {}) {
   const file = projectAgentRoleFile(cwd);
   try {
-    const st = await fsp.stat(file); if (!st.isFile() || st.size > 512 * 1024) return [];
+    const st = await fsp.stat(file); if (!st.isFile() || st.size > 16 * 1024 * 1024) return [];
     const parsed = opts.forEdit ? await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' }) || null : safeJsonParse(await readForUpdate(file), null);
     const rawRoles = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.roles) ? parsed.roles : []);
-    return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32);
+    return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean);
   } catch (error) {
     // forEdit:设置页的编辑器整份存回。读不了却显示成「没有角色」,下一次保存就把原来的全盖掉。
     if (opts.forEdit && isStorageFailure(error)) throw error;
@@ -71471,7 +71449,7 @@ async function readClaudeProjectAgentRoles(cwd) {
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return []; }
   const out = [];
-  for (const file of files.filter(f => /\.md$/i.test(f)).slice(0, 32)) {
+  for (const file of files.filter(f => /\.md$/i.test(f))) {
     try {
       const raw = await fsp.readFile(path.join(dir, file), 'utf8'); if (raw.length > 128 * 1024) continue;
       const m = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n([\s\S]*)$/m.exec(raw); if (!m) continue;
@@ -71512,7 +71490,7 @@ async function projectCwdDirectoryFailure(cwd) {
   return apiFailure('project.cwd_not_directory', {}, '工作文件夹不存在或不是目录,无法保存项目级配置', 400);
 }
 const projectRolesShape = value => Array.isArray(value) || typeof value === 'object' && (value.roles === undefined || Array.isArray(value.roles));
-// 存不下的那几份说出来,一份都不悄悄丢:两个角色算出同一个 id,或者多过 32 个(修前后一个盖掉前一个、第 33 个不见了,页面都说「已保存」)。null = 都存得下。
+// 存不下的那几份说出来,一份都不悄悄丢:两个角色算出同一个 id(修前后一个盖掉前一个,页面却说「已保存」)。个数不限。null = 都存得下。
 function agentRolesRefused(rows, scope) {
   const names = new Map();
   for (const raw of rows) {
@@ -71522,14 +71500,14 @@ function agentRolesRefused(rows, scope) {
     if (names.has(role.id)) return apiFailure('agent_roles.same_id', { one: names.get(role.id), other: name, id: role.id }, `two roles have the same ID "${role.id}": ${names.get(role.id)} and ${name}; nothing was saved`, 400);
     names.set(role.id, name);
   }
-  return names.size > 32 ? apiFailure('agent_roles.too_many', { max: 32, count: names.size }, 'at most 32 roles; nothing was saved', 400) : null;
+  return null;
 }
 async function saveProjectAgentRoles(cwd, roles) {
   const file = projectAgentRoleFile(cwd), dir = path.dirname(file);
   // 这份文件在用户的项目里,多半是手写的:写错了读不懂时不许盖掉(编辑器此刻显示的是空)。
   await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' });
   await fsp.mkdir(dir, { recursive: true });
-  const payload = { schemaVersion: 1, roles: roles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32) };
+  const payload = { schemaVersion: 1, roles: roles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean) };
   await atomicWriteJson(file, payload);   // 25.1 收编
   return payload.roles;
 }
@@ -104866,10 +104844,10 @@ const STEWARD_UPLOAD_IDS_FIELD = {
 };
 const STEWARD_THREAD_RESOURCE_FIELDS = {
   attachmentIds: STEWARD_UPLOAD_IDS_FIELD,
-  requiredSkills: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 64 }, description: '用户明确要求使用的技能 id，自动并入 skills，首轮须实际读取。缺失或有歧义时先说明，不得替换。' },
-  requiredMcpServers: { type: 'array', maxItems: 32, items: { type: 'string', minLength: 1 }, description: '用户明确要求使用的 MCP id，须真实成功调用。仅明确限定范围时另传 mcpServers，禁止越权或无关调用。' },
-  skills: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 64 }, description: '本线程首轮起额外启用的技能 id，常驻技能保留。需用户按确认按钮，放入 acts。' },
-  mcpServers: { type: 'array', maxItems: 32, items: { type: 'string', minLength: 1 }, description: '本线程服务商回合只接入这些已启用的桥接 MCP 服务器 id。省略沿用默认，空数组禁用桥接。原生工具和权限不变。' },
+  requiredSkills: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, description: '用户明确要求使用的技能 id，自动并入 skills，首轮须实际读取。缺失或有歧义时先说明，不得替换。' },
+  requiredMcpServers: { type: 'array', items: { type: 'string', minLength: 1 }, description: '用户明确要求使用的 MCP id，须真实成功调用。仅明确限定范围时另传 mcpServers，禁止越权或无关调用。' },
+  skills: { type: 'array', items: { type: 'string', minLength: 1, maxLength: 64 }, description: '本线程首轮起额外启用的技能 id，常驻技能保留。需用户按确认按钮，放入 acts。' },
+  mcpServers: { type: 'array', items: { type: 'string', minLength: 1 }, description: '本线程服务商回合只接入这些已启用的桥接 MCP 服务器 id。省略沿用默认，空数组禁用桥接。原生工具和权限不变。' },
 };
 const MCP_TOOLS = [
   ...adaptiveMetaToolSchemas(true),
@@ -106399,7 +106377,7 @@ const MCP_TOOLS = [
       type: 'object', additionalProperties: false, required: ['sessionId', 'skills'],
       properties: {
         sessionId: { type: 'string', minLength: 1, description: '目标线程 id。' },
-        skills: { type: 'array', items: { type: 'string' }, description: '要启用的技能 id 全集(整份替换;传空数组 = 全关)。最多 8 个。' },
+        skills: { type: 'array', items: { type: 'string' }, description: '要启用的技能 id 全集(整份替换;传空数组 = 全关)。' },
       },
     },
   },
@@ -106492,7 +106470,7 @@ const MCP_TOOLS = [
         id: { type: 'string', minLength: 1, description: '定时任务 id。' },
         sessionId: { type: 'string', description: '可选。这一次接着哪条已有线程做(要空闲);不给就新开一条。任务自己指定了线程时以任务为准。' },
         note: { type: 'string', maxLength: 4000, description: '可选。附在任务原文后面的补充:上次做到哪、这次接着什么、避开什么。' },
-        skills: { type: 'array', items: { type: 'string' }, maxItems: 8, description: '可选。新开线程时启用的技能 id(steward_skills 查)。' },
+        skills: { type: 'array', items: { type: 'string' }, description: '可选。新开线程时启用的技能 id(steward_skills 查)。' },
         tier: { type: 'string', enum: ['strong', 'fast'], description: '可选。新开线程时的模型档。' },
         basis: { type: 'object', description: '可选。依据(事件 seq/记忆 id)' },
       },
@@ -106869,7 +106847,6 @@ function sessionSkillRecords(registry, skills) {
     if (!entry) continue;
     byId.delete(id);
     cleaned.push({ id, source: entry.source || '' });
-    if (cleaned.length >= 8) break;
   }
   return cleaned;
 }
@@ -109409,7 +109386,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const cleaned = sanitizeExternalMcpServer(withCwd);
     if (!cleaned) return send(res, json({ ok: false, error: '清单无效:至少需要 id 与 command 两个字段', template: MANIFEST_TEMPLATE }));
     // 117n-M2:读-改-写整段进 mutateConfig 的临界区(此前裸 readConfig -> writeConfig,与并发的
-    // 设置保存/启停互相吞字段)。上限判定也搬进锁内 —— 用锁外快照判 10 条上限本身就是竞态。
+    // 设置保存/启停互相吞字段)。撞名判定也在锁内。
     const imp = await mutateConfig(async (config) => {
       const list = Array.isArray(config.externalMcpServers) ? config.externalMcpServers.slice() : [];
       const existingIdx = list.findIndex(s => s && s.id === cleaned.id);
@@ -109421,7 +109398,6 @@ async function handleMcpApiRoutes(req, res, pathname) {
       }
       else {
         if (isToolboxServerId(cleaned.id)) return { abort: 'reserved' };
-        if (list.length >= 10) return { abort: 'limit' };
         list.push(cleaned);
       }
       config.externalMcpServers = list;
@@ -109430,7 +109406,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       return { value: updated };
     }, { by: 'you' });
     if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
-    if (!imp.ok) return send(res, json({ ok: false, error: imp.value === 'reserved' ? 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' : '外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入' }));
+    if (!imp.ok) return send(res, json({ ok: false, error: 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' }));
     const next = imp.config; const updated = imp.value;
     // hunt2-mcp:同 id 覆盖导入 = 用户修好了这条连接器;旧进程 / 在途启动 / 失败冷却按 id 记账,不作废就还是旧的。
     invalidateMcpRuntime(cleaned.id);
@@ -109480,10 +109456,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
           list[idx] = next; updated.push(srv.id);
         }
         else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, code: 'mcp.id_reserved', reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
-        else {
-          if (list.length >= 10) { skipped.push({ id: srv.id, code: 'mcp.too_many', reason: '外部 MCP 数量已达上限(10)' }); continue; }
-          list.push(srv); added.push(srv.id);
-        }
+        else { list.push(srv); added.push(srv.id); }
       }
       if (!added.length && !updated.length) return { abort: { skipped } };
       config.externalMcpServers = list;
@@ -118101,7 +118074,6 @@ async function stewardThreadResources(args, ctx, config, cwdPick) {
   if (plan?.fail) return plan.fail;
   if (selection.requiredSkills?.length) selection.skills = [...new Set([...(selection.skills || []), ...selection.requiredSkills])];
   const requiredMcp = selection.requiredMcpServers || [];
-  if (selection.skills?.length > 8 || requiredMcp.length > 32) return stewardFail('invalid_request', '指定的资源数量超出上限，请拆分任务');
   if (selection.mcpServers && requiredMcp.some(id => !selection.mcpServers.includes(id))) {
     return stewardFail('invalid_request', '指定 MCP 不在允许范围内，不能静默替换或放宽限制', { reason: 'mcp_scope_conflict' });
   }

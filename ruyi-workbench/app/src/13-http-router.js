@@ -230,7 +230,6 @@ function sessionSkillRecords(registry, skills) {
     if (!entry) continue;
     byId.delete(id);
     cleaned.push({ id, source: entry.source || '' });
-    if (cleaned.length >= 8) break;
   }
   return cleaned;
 }

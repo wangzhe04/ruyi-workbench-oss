@@ -82,7 +82,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const cleaned = sanitizeExternalMcpServer(withCwd);
     if (!cleaned) return send(res, json({ ok: false, error: '清单无效:至少需要 id 与 command 两个字段', template: MANIFEST_TEMPLATE }));
     // 117n-M2:读-改-写整段进 mutateConfig 的临界区(此前裸 readConfig -> writeConfig,与并发的
-    // 设置保存/启停互相吞字段)。上限判定也搬进锁内 —— 用锁外快照判 10 条上限本身就是竞态。
+    // 设置保存/启停互相吞字段)。撞名判定也在锁内。
     const imp = await mutateConfig(async (config) => {
       const list = Array.isArray(config.externalMcpServers) ? config.externalMcpServers.slice() : [];
       const existingIdx = list.findIndex(s => s && s.id === cleaned.id);
@@ -94,7 +94,6 @@ async function handleMcpApiRoutes(req, res, pathname) {
       }
       else {
         if (isToolboxServerId(cleaned.id)) return { abort: 'reserved' };
-        if (list.length >= 10) return { abort: 'limit' };
         list.push(cleaned);
       }
       config.externalMcpServers = list;
@@ -103,7 +102,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       return { value: updated };
     }, { by: 'you' });
     if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
-    if (!imp.ok) return send(res, json({ ok: false, error: imp.value === 'reserved' ? 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' : '外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入' }));
+    if (!imp.ok) return send(res, json({ ok: false, error: 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' }));
     const next = imp.config; const updated = imp.value;
     // hunt2-mcp:同 id 覆盖导入 = 用户修好了这条连接器;旧进程 / 在途启动 / 失败冷却按 id 记账,不作废就还是旧的。
     invalidateMcpRuntime(cleaned.id);
@@ -153,10 +152,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
           list[idx] = next; updated.push(srv.id);
         }
         else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, code: 'mcp.id_reserved', reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
-        else {
-          if (list.length >= 10) { skipped.push({ id: srv.id, code: 'mcp.too_many', reason: '外部 MCP 数量已达上限(10)' }); continue; }
-          list.push(srv); added.push(srv.id);
-        }
+        else { list.push(srv); added.push(srv.id); }
       }
       if (!added.length && !updated.length) return { abort: { skipped } };
       config.externalMcpServers = list;

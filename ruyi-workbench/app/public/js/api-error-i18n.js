@@ -45,7 +45,7 @@ const API_ERROR_I18N = {
 // 隐私网关与凭据库的码不在这里：它们走 privacy-failure.js 的 FAILURES（同一张表也给聊天里的隐私卡片用）。
 const CODE_COPY = new Set([
   'overlay.tool_missing', 'overlay.restricted', 'overlay.locked', 'overlay.zip_changed',
-  'agent_roles.same_id', 'agent_roles.too_many',
+  'agent_roles.same_id',
   'model.engine_retired', 'model.thread_retired', 'model.not_chosen', 'model.service_gone', 'agent_run.service_gone',   // nobody to answer (13bw, 02e, 09)
   'provider.connection_invalid',
   'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',
@@ -109,7 +109,7 @@ const CODE_COPY = new Set([
   // 3.3:以前只有服务端那句中文的(00-boot LEGACY_API_ERROR_CODES 给的码,和几条路由直接给的)。
   'thread.turn_running', 'agent_run.still_running', 'agent_run.delete_running', 'agent_run.already_ended', 'agent_run.proposal_gone', 'agent_run.proposal_handled',
   'steer.not_in_queue', 'steer.cannot_take_back', 'workspace.not_allowed', 'file.missing', 'file.explorer_failed', 'file.link_folder_unknown', 'mcp.folder_invalid',
-  'mcp.manifest_missing', 'mcp.manifest_invalid', 'mcp.id_reserved', 'mcp.named_twice', 'mcp.too_many', 'editor.file_deleted', 'editor.not_text', 'mcp.nothing_to_import', 'mcp.connector_off', 'overlay.zip_invalid',
+  'mcp.manifest_missing', 'mcp.manifest_invalid', 'mcp.id_reserved', 'mcp.named_twice', 'editor.file_deleted', 'editor.not_text', 'mcp.nothing_to_import', 'mcp.connector_off', 'overlay.zip_invalid',
   'overlay.unpack_failed', 'overlay.not_a_package', 'overlay.tool_failed', 'agent_workflow.invalid', 'agent_workflow.too_many_nodes', 'agent_workflow.text_too_long',
   // 3.3:以前只有服务端那句英文的(同一张表,和 13 的两条压缩路由)。
   'compact.nothing_yet', 'compact.no_model', 'compact.service_gone', 'compact.failed', 'session.turn_gone', 'agent_run.not_found', 'agent_run.not_running',

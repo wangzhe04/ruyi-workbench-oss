@@ -549,7 +549,6 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['该文件夹缺少有效的 ruyi-mcp.json 清单', 'mcp.manifest_missing'],
   ['清单无效:至少需要 id 与 command 两个字段', 'mcp.manifest_invalid'],
   ['toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id', 'mcp.id_reserved'],
-  ['外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入', 'mcp.too_many'],
   ['没有可导入的条目', 'mcp.nothing_to_import'],
   ['请提供 overlay zip 包的绝对路径', 'overlay.zip_invalid'],
   ['zip 包不存在或不是 .zip 文件', 'overlay.zip_invalid'],

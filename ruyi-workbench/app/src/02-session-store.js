@@ -2837,7 +2837,7 @@ function normalizeSession(raw) {
   // 第26波b: 任务账本(MissionSpec)。默认 null(无任务)。旧会话无此键 → 保持 null。
   if (session.mission !== null && session.mission !== undefined && typeof session.mission !== 'object') { session.mission = null; changed = true; }
   if (session.mission === undefined) { session.mission = null; changed = true; }
-  // v1 技能体系: 会话启用的技能数组(上限 8)。P2-2: 元素为 {id, source} 对象 —— source 锁定「启用当时的注册表
+  // v1 技能体系: 会话启用的技能数组(不限个数)。P2-2: 元素为 {id, source} 对象 —— source 锁定「启用当时的注册表
   // 来源」(builtin/user/project),据此在解析时校验来源未被调包(防换 cwd 后同 id 项目技能静默顶替内置技能)。
   // 向后兼容: 旧裸字符串 id 视为 {id, source:''}(source 空 = 宽松匹配一次),本次 normalize 即固化为对象结构。
   {
@@ -2850,7 +2850,6 @@ function normalizeSession(raw) {
       if (!SKILL_ID_RE.test(id) || seenIds.has(id)) continue;
       seenIds.add(id);
       cleaned.push({ id, source });
-      if (cleaned.length >= 8) break;
     }
     if (JSON.stringify(cleaned) !== JSON.stringify(session.skills)) { session.skills = cleaned; changed = true; }
   }

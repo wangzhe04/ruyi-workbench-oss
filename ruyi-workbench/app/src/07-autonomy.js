@@ -2967,10 +2967,10 @@ function projectAgentRoleFile(cwd) { return path.join(path.resolve(cwd), '.ruyi'
 async function readProjectAgentRoles(cwd, opts = {}) {
   const file = projectAgentRoleFile(cwd);
   try {
-    const st = await fsp.stat(file); if (!st.isFile() || st.size > 512 * 1024) return [];
+    const st = await fsp.stat(file); if (!st.isFile() || st.size > 16 * 1024 * 1024) return [];
     const parsed = opts.forEdit ? await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' }) || null : safeJsonParse(await readForUpdate(file), null);
     const rawRoles = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.roles) ? parsed.roles : []);
-    return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32);
+    return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean);
   } catch (error) {
     // forEdit:设置页的编辑器整份存回。读不了却显示成「没有角色」,下一次保存就把原来的全盖掉。
     if (opts.forEdit && isStorageFailure(error)) throw error;
@@ -2989,7 +2989,7 @@ async function readClaudeProjectAgentRoles(cwd) {
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return []; }
   const out = [];
-  for (const file of files.filter(f => /\.md$/i.test(f)).slice(0, 32)) {
+  for (const file of files.filter(f => /\.md$/i.test(f))) {
     try {
       const raw = await fsp.readFile(path.join(dir, file), 'utf8'); if (raw.length > 128 * 1024) continue;
       const m = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n([\s\S]*)$/m.exec(raw); if (!m) continue;
@@ -3030,7 +3030,7 @@ async function projectCwdDirectoryFailure(cwd) {
   return apiFailure('project.cwd_not_directory', {}, '工作文件夹不存在或不是目录,无法保存项目级配置', 400);
 }
 const projectRolesShape = value => Array.isArray(value) || typeof value === 'object' && (value.roles === undefined || Array.isArray(value.roles));
-// 存不下的那几份说出来,一份都不悄悄丢:两个角色算出同一个 id,或者多过 32 个(修前后一个盖掉前一个、第 33 个不见了,页面都说「已保存」)。null = 都存得下。
+// 存不下的那几份说出来,一份都不悄悄丢:两个角色算出同一个 id(修前后一个盖掉前一个,页面却说「已保存」)。个数不限。null = 都存得下。
 function agentRolesRefused(rows, scope) {
   const names = new Map();
   for (const raw of rows) {
@@ -3040,14 +3040,14 @@ function agentRolesRefused(rows, scope) {
     if (names.has(role.id)) return apiFailure('agent_roles.same_id', { one: names.get(role.id), other: name, id: role.id }, `two roles have the same ID "${role.id}": ${names.get(role.id)} and ${name}; nothing was saved`, 400);
     names.set(role.id, name);
   }
-  return names.size > 32 ? apiFailure('agent_roles.too_many', { max: 32, count: names.size }, 'at most 32 roles; nothing was saved', 400) : null;
+  return null;
 }
 async function saveProjectAgentRoles(cwd, roles) {
   const file = projectAgentRoleFile(cwd), dir = path.dirname(file);
   // 这份文件在用户的项目里,多半是手写的:写错了读不懂时不许盖掉(编辑器此刻显示的是空)。
   await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' });
   await fsp.mkdir(dir, { recursive: true });
-  const payload = { schemaVersion: 1, roles: roles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32) };
+  const payload = { schemaVersion: 1, roles: roles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean) };
   await atomicWriteJson(file, payload);   // 25.1 收编
   return payload.roles;
 }

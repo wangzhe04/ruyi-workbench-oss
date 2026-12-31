@@ -2381,9 +2381,8 @@ function reconcileMcpEntryFingerprint(entry) {
 //   • import-folder 走「持久化」路径 —— 把清单写进 config.externalMcpServers(删条目=卸载,重启保留)。
 //   • drop-in 走「运行时合并」路径 —— 绝不写回 config;存在性由文件夹本身表达,删文件夹即卸载。
 //   两者互不覆盖:id 冲突时 config 里的显式条目(含 import-folder 写入的)优先,drop-in 跳过并审计一条 warn。
-// cwd 缺省 = 清单所在文件夹(与 import-folder 同语义)。drop-in 数量上限 10。
+// cwd 缺省 = 清单所在文件夹(与 import-folder 同语义)。放几个就认几个。
 // 同步 I/O(readdirSync/readFileSync):调用点是请求期且频繁,故加 2s 缓存;扫描量小(≤两目录各 ≤10 子文件夹)。
-const MCP_DROPIN_MAX = 10;
 let _dropInCache = { at: 0, list: null };
 const MCP_DROPIN_CACHE_MS = 2000;
 function mcpDropInDirs() {
@@ -2393,7 +2392,7 @@ function mcpDropInDirs() {
   ];
 }
 // 扫描并返回清洗后的 drop-in 条目数组 [{id,label,command,args,cwd,env,enabled,_dropInSource}]。纯读盘,不改 config。
-// 坏清单(缺失/超限/解析失败/清洗后无效)静默跳过(审计一条 warn),绝不抛。总数封顶 MCP_DROPIN_MAX。
+// 坏清单(缺失/超限/解析失败/清洗后无效)静默跳过(审计一条 warn),绝不抛。
 function scanMcpDropIns() {
   const now = Date.now();
   if (_dropInCache.list && (now - _dropInCache.at) < MCP_DROPIN_CACHE_MS) return _dropInCache.list;
@@ -2404,7 +2403,6 @@ function scanMcpDropIns() {
     try { subdirs = fs.readdirSync(root, { withFileTypes: true }); }
     catch { continue; } // mcp/ 目录不存在 → 正常,跳过
     for (const ent of subdirs) {
-      if (out.length >= MCP_DROPIN_MAX) break;
       const folder = path.join(root, ent.name);
       // 链进来的连接器目录(符号链接 / junction)也认:Dirent 对链接不报目录,stat 跟随一次(hunt2-mcp,同 readSkillDir)。
       if (!ent.isDirectory()) {
@@ -2428,7 +2426,6 @@ function scanMcpDropIns() {
       seen.add(cleaned.id);
       out.push({ ...cleaned, _dropInSource: source, _dropInFolder: folder });
     }
-    if (out.length >= MCP_DROPIN_MAX) break;
   }
   _dropInCache = { at: now, list: out };
   return out;
@@ -2444,8 +2441,7 @@ function invalidateMcpDropInCache() { _dropInCache = { at: 0, list: null }; }
 // 威胁模型(26 号文 §4「localCommand 只能来自配置文件,不接受 API 写入」的延续):命令【只来自磁盘上的登记文件】,
 // 如意没有任何 HTTP 途径写它;登记目录与 config.json 同一信任域(能写这里的人本来就能改 externalMcpServers 里的命令)。
 // 校验从严、坏文件一律当「没装」并审计一条,绝不抛、绝不打断启动:绝对路径且存在、不经 shell、不展开变量、不拼接参数。
-// 同步 I/O + 2s 缓存(与 drop-in 同理:resolveExternalMcpServers 在请求期频繁调)。上限 20 个组件、单文件 32 KB。
-const TOOLBOX_COMPONENT_MAX = 20;
+// 同步 I/O + 2s 缓存(与 drop-in 同理:resolveExternalMcpServers 在请求期频繁调)。单文件 32 KB，组件个数不限。
 const TOOLBOX_PROVIDES_TYPES = new Set(['asr', 'asr-stream']);   // 现在认识的能力;不认识的 type 跳过(向前兼容:组件可以先登记、如意后支持)。asr-stream:130(51 号文)
 let _toolboxCache = { at: 0, list: null };
 const _toolboxSkipLogged = new Set();
@@ -2623,7 +2619,6 @@ function scanToolboxComponents() {
   let files = [];
   try { files = fs.readdirSync(dir, { withFileTypes: true }); } catch { files = []; }   // 目录不存在 = 没装 toolbox,常态
   for (const ent of files) {
-    if (out.length >= TOOLBOX_COMPONENT_MAX) break;
     if (!ent.isFile() || !ent.name.endsWith('.json')) continue;
     const file = path.join(dir, ent.name);
     let raw = null;

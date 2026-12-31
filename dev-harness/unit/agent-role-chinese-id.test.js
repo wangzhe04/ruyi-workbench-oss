@@ -26,10 +26,13 @@ test('107: a role named in Chinese is saved with its text, for everything and fo
     for (const scope of ['global', 'project']) {
       const twice = await call('POST', '/api/agent-roles', { scope, cwd: root, roles: [{ id: 'C++', prompt: 'a' }, { id: 'c', label: '写 C 的', prompt: 'b' }] });
       assert.equal(twice.ok, false, scope); assert.equal(twice.error.code, 'agent_roles.same_id'); assert.deepEqual([twice.error.params.one, twice.error.params.other], ['c (C++)', '写 C 的 (c)']);
-      const many = await call('POST', '/api/agent-roles', { scope, cwd: root, roles: Array.from({ length: 33 }, (_, i) => ({ id: 'r' + i, prompt: 'x' })) }); assert.equal(many.error.code, 'agent_roles.too_many');
       assert.equal((await call('GET', '/api/agent-roles?edit=1&cwd=' + encodeURIComponent(root)))[scope + 'Roles'].length, 5, 'what was there is still there');
     }
     assert.ok((await app.getAgentRoleLibrary(root, await app.readConfig())).some(role => role.prompt === '逐句核对数字'), 'helpers can be given this role');
+    for (const scope of ['global', 'project']) {
+      const many = await call('POST', '/api/agent-roles', { scope, cwd: root, roles: Array.from({ length: 33 }, (_, i) => ({ id: 'r' + i, prompt: 'x' })) }); assert.equal(many.ok, true, 'as many as somebody wants');
+      assert.equal((await call('GET', '/api/agent-roles?edit=1&cwd=' + encodeURIComponent(root)))[scope + 'Roles'].length, 33, 'all of them are there');
+    }
   } finally { server.closeAllConnections(); server.close(); }
 });
 

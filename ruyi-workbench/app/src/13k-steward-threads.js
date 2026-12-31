@@ -910,7 +910,6 @@ async function stewardThreadResources(args, ctx, config, cwdPick) {
   if (plan?.fail) return plan.fail;
   if (selection.requiredSkills?.length) selection.skills = [...new Set([...(selection.skills || []), ...selection.requiredSkills])];
   const requiredMcp = selection.requiredMcpServers || [];
-  if (selection.skills?.length > 8 || requiredMcp.length > 32) return stewardFail('invalid_request', '指定的资源数量超出上限，请拆分任务');
   if (selection.mcpServers && requiredMcp.some(id => !selection.mcpServers.includes(id))) {
     return stewardFail('invalid_request', '指定 MCP 不在允许范围内，不能静默替换或放宽限制', { reason: 'mcp_scope_conflict' });
   }

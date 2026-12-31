@@ -571,7 +571,6 @@ async function confirmDeleteSkill(entry, { afterDelete = null } = {}) {
   }
 }
 
-const RESIDENT_SKILL_MAX = 8; // 常驻技能上限(设置页「技能与模板」的开关锁也读它)
 let residentSkillTogglePending = false;
 async function toggleResidentSkill(entry) {
   if (residentSkillTogglePending) return;
@@ -580,7 +579,6 @@ async function toggleResidentSkill(entry) {
   let next = current.filter(x => (typeof x === 'string' ? x : x && x.id) !== entry.id);
   if (!on) {
     if (entry.available === false) return;
-    if (next.length >= RESIDENT_SKILL_MAX) { toast(t('skills.toast.maxResident', { count: RESIDENT_SKILL_MAX }), 'err'); return; }
     next.push({ id: entry.id, source: entry.source || '' });
   }
   residentSkillTogglePending = true;
@@ -638,7 +636,7 @@ function buildPlaybookRow(s, i) {
   };
   return it;
 }
-// 启用/停用一个技能:更新 session.skills 并 POST 落盘。上限 8;不可用技能拒启用。
+// 启用/停用一个技能:更新 session.skills 并 POST 落盘。不限个数;不可用技能拒启用。
 function toggleSkill(entry) {
   if (!state.currentSession) { toast(t('skills.toast.selectSession'), 'err'); return; }
   skillToggles.enqueue(entry.id, session => doToggleSkill(entry, session));
@@ -649,7 +647,7 @@ async function doToggleSkill(entry, session) {
   if (!on && entry.available === false) { toast(skillDisplayUnavailableReason(entry) || t('skills.toast.unavailable'), 'err'); return false; }
   let next;
   if (on) next = cur.filter(x => x !== entry.id);
-  else { if (cur.length >= 8) { toast(t('skills.toast.maxEnabled', { count: 8 }), 'err'); return false; } next = cur.concat(entry.id); }
+  else next = cur.concat(entry.id);
   try {
     const r = await api('/api/session/skills', { method: 'POST', body: JSON.stringify({ sessionId: session.id, skills: next }) });
     session.skills = (r && Array.isArray(r.skills)) ? r.skills : next.map(id => ({ id, source: '' }));
@@ -1497,7 +1495,6 @@ async function openMemoryEditModal(m) {
 
   // 设置页「技能与模板」(settings-skills.js)要用的那几件:显示名/说明/来源、常驻判据与开关、删除确认,都是上面同一份实现。
   const settingsSkillsApi = Object.freeze({
-    RESIDENT_SKILL_MAX,
     confirmDeleteSkill,
     refreshSkillRegistry,
     residentSkillIds,

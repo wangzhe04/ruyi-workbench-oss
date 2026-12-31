@@ -1870,8 +1870,6 @@
   "skills.title": "技能库",
   "skills.toast.disabled": "已停用技能：{{name}}",
   "skills.toast.enabled": "已启用技能：{{name}}",
-  "skills.toast.maxEnabled": "最多同时启用 {{count}} 个技能",
-  "skills.toast.maxResident": "最多可常驻 {{count}} 个技能",
   "skills.toast.playbookMissing": "该任务当前不可用",
   "skills.toast.removeFailed": "移除失败：{{reason}}",
   "skills.toast.removedUnavailable": "已移除失效技能：{{id}}",
@@ -6981,11 +6979,10 @@
   ,"settings.skills.templates.hint": "在命令面板用「把当前输入存为模板」保存，选「模板 → 名称」填入"
   ,"settings.skills.loading": "正在读取…"
   ,"settings.skills.skills.loadFailed": "技能列表读取失败：{{reason}}"
-  ,"settings.skills.skills.residentCount": "已常驻 {{count}} / {{max}} 个"
+  ,"settings.skills.skills.residentCount": "已常驻 {{count}} 个"
   ,"settings.skills.skills.empty": "暂无技能，按 数据目录/skills/技能名/SKILL.md 放入文件夹即可识别"
   ,"settings.skills.skills.resident": "常驻"
   ,"settings.skills.skills.residentLabel": "让技能「{{name}}」常驻"
-  ,"settings.skills.skills.residentFull": "已经有 {{max}} 个常驻技能了，先关掉一个再开这个"
   ,"settings.skills.skills.deleteLabel": "删除技能「{{name}}」"
   ,"settings.skills.skills.ghostDesc": "这个技能已经找不到了（可能被删除，或只在别的工作文件夹里才有），但还占着一个常驻名额。"
   ,"settings.skills.skills.ghostRemoveLabel": "把「{{id}}」从常驻名单里移除"
@@ -7833,7 +7830,6 @@
   ,"settings.catalog.agentSubWorkspacesV1": "助手各用各的文件夹"
   ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们都在项目文件夹里运行命令，后一条等前一条跑过 5 秒，Git、安装和编译一条接一条。"
   ,"error.code.agentRolesSameId": "没有保存：角色「{{one}}」和「{{other}}」存下来是同一个 ID（{{id}}），只能留一个。给其中一个换个 ID 再保存。"
-  ,"error.code.agentRolesTooMany": "没有保存：角色最多 {{max}} 个，现在有 {{count}} 个。删掉几个再保存。"
   ,"error.code.agentFolderRunning": "这个助手还在运行，等它停下再试。"
   ,"error.code.agentFolderGone": "这个助手的文件夹已经不在了。"
   ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。卡片上的「打开文件夹」能看到它写过的内容。"
@@ -8265,7 +8261,6 @@
   ,"error.code.mcpManifestMissing": "这个文件夹里没有能用的 ruyi-mcp.json 清单。"
   ,"error.code.mcpManifestInvalid": "清单不完整：至少要有标识（id），以及启动命令或地址。"
   ,"error.code.mcpIdReserved": "以 toolbox- 开头的标识留给扩展组件用，请换一个。"
-  ,"error.code.mcpTooMany": "连接器最多 10 个，已经满了。请先移除一个再导入。"
   ,"error.code.mcpNothingToImport": "里面没有可以导入的连接器，什么都没有改动。"
   ,"error.code.mcpConnectorOff": "连接器「{{id}}」没有启用，或者已经不在清单里了。"
   ,"error.code.overlayZipInvalid": "没有找到这个更新包。请重新选一个 .zip 文件。"

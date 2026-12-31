@@ -152,7 +152,7 @@ export const SETTINGS_CATALOG = Object.freeze([
   // ── Agent CLI ──
   {
     id: 'setcatCliDirs', tab: 'claude', titleKey: 'settings.catalog.cliDirs.title', hintKey: 'settings.catalog.cliDirs.hint',
-    fields: [{ key: 'additionalDirectories', type: 'lines', maxItems: 20, rows: 3, fallback: [] }],
+    fields: [{ key: 'additionalDirectories', type: 'lines', rows: 3, fallback: [] }],
   },
   // ── 联网搜索 ──
   // 设置「网络」:管整个如意的两件事(服务端 11h)。needs:运行的 Node 没有那个函数时这一行不出现(/api/status 的 network)。
@@ -512,7 +512,7 @@ export function catalogStoredValue(field, input) {
     case 'select': return (field.options || []).includes(input) ? input : field.fallback;
     case 'lines': {
       const items = String(input || '').split('\n').map(s => s.trim()).filter(Boolean);
-      return [...new Set(items)].slice(0, field.maxItems || 50);
+      return [...new Set(items)];
     }
     case 'text':
     case 'textarea': {

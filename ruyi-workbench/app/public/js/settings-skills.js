@@ -40,12 +40,11 @@ export function residentGhostIds(rows, residentIds) {
 }
 
 // 依赖不可用或名额已满时禁止新增，已常驻的仍能关闭以释放名额。
-export function residentSwitchState(entry, residentIds, max) {
+export function residentSwitchState(entry, residentIds) {
   const ids = Array.isArray(residentIds) ? residentIds : [];
   const on = ids.includes(entry && entry.id);
   const unavailable = Boolean(entry) && entry.available === false;
-  const locked = !on && ids.length >= max;
-  return { on, unavailable, locked, disabled: (!on && unavailable) || locked };
+  return { on, unavailable, disabled: !on && unavailable };
 }
 
 // 「内置」与「用户存的」一键任务分开。服务端给每条标了 builtin（true=只来自内置、没有用户文件）；
@@ -149,7 +148,6 @@ export function createSettingsSkillsDomain({
   let seq = 0;                       // open() 的代号：迟到的旧回包不覆盖新页面
   const busy = new Set();            // 在途动作（防双击）
 
-  const residentMax = () => Number(skills.RESIDENT_SKILL_MAX) || 8;
   const residentIds = () => (typeof skills.residentSkillIds === 'function' ? skills.residentSkillIds() : []);
 
   function body(kind) {
@@ -233,20 +231,19 @@ export function createSettingsSkillsDomain({
     const rows = skillRows(registry);
     const ids = residentIds();
     const ghosts = residentGhostIds(rows, ids);
-    const max = residentMax();
-    host.appendChild(note(t('settings.skills.skills.residentCount', { count: ids.length, max }), 'setskill-count'));
+    host.appendChild(note(t('settings.skills.skills.residentCount', { count: ids.length }), 'setskill-count'));
     if (!rows.length && !ghosts.length) {
       host.appendChild(empty(t('settings.skills.skills.empty')));
     } else {
       const list = make(doc, 'div', 'setskill-list');
-      for (const entry of rows) list.appendChild(skillRow(entry, ids, max));
+      for (const entry of rows) list.appendChild(skillRow(entry, ids));
       for (const id of ghosts) list.appendChild(ghostRow(id));
       host.appendChild(list);
     }
     host.appendChild(skillsActions());
   }
 
-  function skillRow(entry, ids, max) {
+  function skillRow(entry, ids) {
     const name = skills.skillDisplayName(entry);
     const node = row(entry.available === false ? 'is-unavailable' : '');
     node.dataset.skillId = entry.id;
@@ -259,7 +256,7 @@ export function createSettingsSkillsDomain({
         void skills.confirmDeleteSkill(entry, { afterDelete: fresh => { if (Array.isArray(fresh)) { registry = fresh; registryError = ''; } else { void reloadSkills(); } renderSkills(); } });
       }, t('settings.skills.skills.deleteLabel', { name })));
     }
-    const sw0 = residentSwitchState(entry, ids, max);
+    const sw0 = residentSwitchState(entry, ids);
     const label = make(doc, 'label', 'setskill-switchlabel');
     label.appendChild(make(doc, 'span', '', t('settings.skills.skills.resident')));
     const sw = make(doc, 'input', 'setskill-switch setcat-switch');   // setcat-switch：与设置页其他拨钮同一个样子
@@ -268,7 +265,6 @@ export function createSettingsSkillsDomain({
     sw.setAttribute('aria-label', t('settings.skills.skills.residentLabel', { name }));
     sw.checked = sw0.on;
     sw.disabled = sw0.disabled;
-    if (sw0.locked) label.title = t('settings.skills.skills.residentFull', { max });
     sw.addEventListener('change', async () => {
       sw.disabled = true;
       // toggleResidentSkill 是把存着的状态翻个面：别处已经改成开关上的样子时，再翻一次就反了，只重画。
