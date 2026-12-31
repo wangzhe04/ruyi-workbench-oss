@@ -205,9 +205,9 @@ test('[H5c] providerRawCompletion:远端未知模型上用户压低的推理档�
     assert.equal(body.reasoning_effort, sent, `chat ${effort || '(default)'}`);
     assert.ok(!('max_tokens' in body), '未知模型不发输出上限');
   }
-  // A model with levels of its own gets the nearest one that it has (04ic): gpt-5 knows minimal, gpt-5.6 does not.
-  for (const [model, sent] of [['gpt-5', 'minimal'], ['gpt-5.6-h5c', 'low']]) {
-    const r = await run([{ status: 200, body: RESP_OK }], () => providerRawCompletion({ ...P.C, id: 'h5c-resp-' + model, model, reasoningEffort: 'minimal' }, RAW_HIST));
+  // Where the table (04ic) knows the levels, the nearest one that exists is sent: gpt-5 has minimal, gpt-5.6 and DeepSeek do not.
+  for (const [baseUrl, model, sent] of [['https://api.openai.com/v1', 'gpt-5', 'minimal'], ['https://api.openai.com/v1', 'gpt-5.6-h5c', 'low'], [P.C.baseUrl, 'unknown-h5c', 'low']]) {
+    const r = await run([{ status: 200, body: RESP_OK }], () => providerRawCompletion({ ...P.C, baseUrl, id: 'h5c-resp-' + model, model, reasoningEffort: 'minimal' }, RAW_HIST));
     assert.deepEqual(JSON.parse(r.calls[0].body).reasoning, { effort: sent }, `responses ${model}`);
   }
 });
