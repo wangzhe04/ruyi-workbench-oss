@@ -1439,7 +1439,7 @@ function normalizeConfig(raw, opts = {}) {
   // flags default true (read !== false / write !== false / execute !== false). One-time seed (schema < 10)
   // from defaultWorkspace + recentWorkspaces lives in CONFIG_MIGRATIONS (to:10), which runs just above and
   // leaves the seed rows in config.workspaces for this block to cleanse. Cleanse: trimmed string path (≤1000), boolean flags, case-insensitive de-dupe,
-  // capped at WORKSPACE_TABLE_CAP rows (117w-W1④ raised it 20 -> 64; see that constant for why).
+  // no limit on the number of rows (see the note after WORKSPACE_NOTE_MAX).
   // defaultWorkspace is kept in sync with the highest-priority (first) workspace for backward compat.
   {
     const rawArr = Array.isArray(config.workspaces) ? config.workspaces : [];

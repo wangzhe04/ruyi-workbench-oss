@@ -114,7 +114,7 @@ test('a helper says in the language of the page that its level was refused', asy
     const config = await app.readConfig(), provider = at(`http://127.0.0.1:${server.address().port}/v1`, { name: 'fake', apiStyle: 'chat', apiKey: 'test-only', reasoningEffort: 'max' });
     for (const [locale, words] of [['en-US', "[Thinking level max is not available here. The model's default was used.]"], ['zh-CN', '[思考档位 max 不可用，已用模型默认]']]) {
       const notes = [], model = 'm-' + locale;
-      const done = await app.runSubAgentCore({ parentSession: { id: 'sess_h', cwd: root }, provider, config: { ...config, locale }, model, task: 'Say done.', toolTier: 'read', maxIters: 3, onEvent: event => event.note && notes.push(event.note), subagentId: 'sub-1', depth: 1 });
+      const done = await app.runSubAgentCore({ parentSession: { id: 'sess_h', cwd: root }, provider, config: { ...config, desktopMcp: { enabled: false, autodetect: false }, locale }, model, task: 'Say done.', toolTier: 'read', maxIters: 3, onEvent: event => event.note && notes.push(event.note), subagentId: 'sub-1', depth: 1 });
       assert.equal(done.ok, true, JSON.stringify(done).slice(0, 300)); assert.deepEqual(notes.filter(note => /Thinking|思考档位/.test(note)), [words]);
     }
   } finally { server.closeAllConnections?.(); await new Promise(done => server.close(done)); }

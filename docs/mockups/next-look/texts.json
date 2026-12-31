@@ -692,8 +692,8 @@
  {
   "key": "settings.catalog.cliDirs.hint",
   "do": "keep",
-  "zh": "Claude Code 等命令行引擎在工作文件夹外可额外读写的文件夹，每行一个绝对路径，最多 20 个。",
-  "en": "Extra folders CLI engines like Claude Code can read and write outside the working folder. One absolute path per line, up to 20."
+  "zh": "Claude Code 等命令行引擎在工作文件夹外可额外读写的文件夹，每行一个绝对路径。",
+  "en": "Extra folders CLI engines like Claude Code can read and write outside the working folder. One absolute path per line."
  },
  {
   "key": "settings.catalog.experiments.hint",

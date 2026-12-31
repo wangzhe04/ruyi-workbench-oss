@@ -17,8 +17,8 @@
 //   ⑤ 四个 offer 面各自都有 isStewardToolName 门(源码正则锁 + 真实调用回环)。
 //   ⑥ 五态判据与前端 public/js/mission-state.js 机械对账(分支顺序与关键字面量逐条相同)——
 //      06i 的服务端副本是抄写件,不是第二套状态机。
-//   ⑪ 117w-W1④:workspaces[] 的行数帽子一处定义(01-config WORKSPACE_TABLE_CAP)、清洗块两支
-//      循环各读一次、代码行零裸字面量;W7 起派生登记进 stewardManagedWorkspaces,13k 那道派生前
+//   ⑪ workspaces[] 没有行数帽子(用户 2026-12-31:自己的东西不写死个数;先后有过 20 与 64):常量零残留、
+//      清洗块与播种条的代码行里没有截断;W7 起派生登记进 stewardManagedWorkspaces,13k 那道派生前
 //      帽检查退役(零残留),如意那张表满员从最老的一行起丢。
 const fs = require('fs');
 const os = require('os');
@@ -563,38 +563,29 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   ok(/row\.write === false/.test(body), '⑩ 只读标的判据写死 `write === false`(缺字段的老配置默认可写,不能反过来)');
 }
 
-// ⑪ 117w-W1④(27 号文 §11.19.8 债表第一行):workspaces[] 的行数帽子【一处定义、两处读】。
-// 被钉的事实:01-config 的清洗块里两支循环(原始数组那一支、从 defaultWorkspace + recentWorkspaces
-// 播种那一支)都读同一个 WORKSPACE_TABLE_CAP,清洗块的【代码行】里零裸字面量帽子。
-// 为什么要钉:修前那两处是两个各自写死的 `>= 20`,谁只改一处,配置就会出现「原始数组能存 64 行、
-// 播种只播 20 行」这种谁也说不清的形状。行为层(steward-tools.e2e P1/P1b)只走得到第一支
-// —— 播种那一支要 configSchema < 10 且表为空才可达,那一半靠这里的源码锁。
+// ⑪ workspaces[] 不限行数。帽子先是 20、后来 64,超出的行在下一次读配置时悄悄没了,目录和线程却都还在;
+// 用户 2026-12-31 定:自己的东西不写死个数。行为层在 steward-tools.e2e P1/P1b(原始数组那一支)与
+// unit/no-count-on-own-things;播种那一支(configSchema < 10 且表为空)只有这里看得到,所以源码锁留着。
 {
   const src01 = read('01-config.js');
-  const defs = (src01.match(/const WORKSPACE_TABLE_CAP = /g) || []).length;
-  ok(defs === 1, `⑪ WORKSPACE_TABLE_CAP 在 01-config 只定义一次(got ${defs})`);
-  const others = srcFiles.filter(f => f !== '01-config.js' && /const WORKSPACE_TABLE_CAP/.test(read(f)));
-  ok(others.length === 0, '⑪ 没有第二个模块另立同名常量' + (others.length ? ' → ' + others.join(',') : ''));
-  // 清洗块切片:从 workspaces 那段块注释起,到 `config.workspaces = clean;` 落定为止(两支循环都在里面)。
+  const left = srcFiles.filter(f => /WORKSPACE_TABLE_CAP/.test(read(f)));
+  ok(left.length === 0, '⑪ 行数帽子的常量在全 src 零残留' + (left.length ? ' → ' + left.join(',') : ''));
+  const codeOnly = text => text.split(/\r?\n/).filter(line => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
+  const CUTS = /\.length\s*>=?\s*[\w.]+|\.slice\(0,/;
+  // 清洗块切片:从 workspaces 那段块注释起,到 `config.workspaces = clean;` 落定为止。备注的字数上限(note)不算行数。
   const wsStart = src01.indexOf('// v2.7 (workspace permissions): workspaces');
   const wsEnd = src01.indexOf('config.workspaces = clean;', wsStart);
   const wsBlock = (wsStart < 0 || wsEnd < 0) ? '' : src01.slice(wsStart, wsEnd);
-  ok(!!wsBlock, '⑪ 取到 01-config 的 workspaces 清洗块');
-  // 只看【代码行】:块注释里为了讲清来历会写「20 -> 64」,那不是帽子。
-  const wsCode = wsBlock.split(/\r?\n/).filter(line => !/^\s*(\/\/|\*|\/\*)/.test(line));
-  // 架构还债批 2 B1:播种那一支搬进了 CONFIG_MIGRATIONS 的 to:10 —— 它只把种子行放进 config.workspaces,
-  // 与原始行走【同一支】循环、同一个帽子;所以清洗块里现在只剩一处读,而迁移那一条里不许另立帽子。
-  const capReads = wsCode.filter(line => line.includes('WORKSPACE_TABLE_CAP')).length;
-  ok(capReads === 1, `⑪ 清洗块唯一那支循环读一次同一个常量(原始行与 to:10 种子行共用,got ${capReads})`);
+  const wsCode = codeOnly(wsBlock);
+  const cut = wsCode.split('\n').filter(line => CUTS.test(line) && !line.includes('WORKSPACE_NOTE_MAX'));
+  ok(/clean\.push\(entry\)/.test(wsCode), '⑪ 取到 01-config 的 workspaces 清洗块');
+  ok(cut.length === 0, '⑪ 清洗块的代码行里没有按个数截断' + (cut.length ? ' → ' + JSON.stringify(cut) : ''));
   const migStart = src01.indexOf('const CONFIG_MIGRATIONS = ');
   const seedStart = migStart < 0 ? -1 : src01.indexOf('to: 10,', migStart);
   const seedEnd = seedStart < 0 ? -1 : src01.indexOf('to: 12,', seedStart);
-  const seedCode = (seedStart < 0 || seedEnd < 0) ? '' : src01.slice(seedStart, seedEnd).split(/\r?\n/).filter(line => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
-  ok(!!seedCode && /config\.workspaces = seed\./.test(seedCode), '⑪ 取到 CONFIG_MIGRATIONS 的 to:10 播种条,它把种子行交给清洗块');
-  ok(!!seedCode && !/WORKSPACE_TABLE_CAP|\.length >= \d|\.slice\(0,/.test(seedCode), '⑪ to:10 播种条不另立帽子(截断只在清洗块那一处)');
-  const bareCaps = wsCode.filter(line => /clean\.length >= \d/.test(line));
-  ok(bareCaps.length === 0, '⑪ 清洗块代码行里零裸字面量帽子' + (bareCaps.length ? ' → ' + JSON.stringify(bareCaps) : ''));
-  ok(!/\bWORKSPACE_TABLE_CAP\b\s*=\s*20\b/.test(src01), '⑪ 反向:常量没被悄悄改回 20');
+  const seedCode = (seedStart < 0 || seedEnd < 0) ? '' : codeOnly(src01.slice(seedStart, seedEnd));
+  ok(/config\.workspaces = seed\./.test(seedCode), '⑪ 取到 CONFIG_MIGRATIONS 的 to:10 播种条,它把种子行交给清洗块');
+  ok(!!seedCode && !CUTS.test(seedCode), '⑪ to:10 播种条也不截断');
 
   // W7 重钉:117w-W1④ 那道「派生前帽检查」(stewardWorkspaceTableFull,一处实现三处调用)【退役】。
   // 理由(事实变了,不是放宽):派生出来的目录从这一刀起登记进如意自己那张表 stewardManagedWorkspaces,

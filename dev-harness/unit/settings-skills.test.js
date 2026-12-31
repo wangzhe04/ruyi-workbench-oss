@@ -34,17 +34,13 @@ describe('技能：skillRows / residentGhostIds / residentSwitchState', () => {
     assert.deepStrictEqual(residentGhostIds(null, ['x']), ['x']);
   });
 
-  it('开关：满额或不可用时不能新增，已开启的仍能关闭', async () => {
+  it('开关：个数不限，只有不可用的不能新增，已开启的仍能关闭', async () => {
     const { residentSwitchState } = await loadModule();
-    const full = ['1', '2', '3', '4', '5', '6', '7', '8'];
-    assert.deepStrictEqual(residentSwitchState({ id: 'x' }, ['1'], 8), { on: false, unavailable: false, locked: false, disabled: false });
-    assert.deepStrictEqual(residentSwitchState({ id: 'x' }, full, 8), { on: false, unavailable: false, locked: true, disabled: true });
-    assert.deepStrictEqual(residentSwitchState({ id: '3' }, full, 8), { on: true, unavailable: false, locked: false, disabled: false });
-    const unavailable = residentSwitchState({ id: 'x', available: false }, [], 8);
-    assert.strictEqual(unavailable.disabled, true);
-    assert.strictEqual(unavailable.locked, false);
-    assert.deepStrictEqual(residentSwitchState({ id: '3', available: false }, full, 8),
-      { on: true, unavailable: true, locked: false, disabled: false });
+    const many = Array.from({ length: 30 }, (_, i) => String(i));
+    assert.deepStrictEqual(residentSwitchState({ id: 'x' }, many), { on: false, unavailable: false, disabled: false }, '开了 30 个还能再开');
+    assert.deepStrictEqual(residentSwitchState({ id: '3' }, many), { on: true, unavailable: false, disabled: false });
+    assert.deepStrictEqual(residentSwitchState({ id: 'x', available: false }, []), { on: false, unavailable: true, disabled: true });
+    assert.deepStrictEqual(residentSwitchState({ id: '3', available: false }, many), { on: true, unavailable: true, disabled: false });
   });
 });
 

@@ -6498,7 +6498,7 @@ function normalizeConfig(raw, opts = {}) {
   // flags default true (read !== false / write !== false / execute !== false). One-time seed (schema < 10)
   // from defaultWorkspace + recentWorkspaces lives in CONFIG_MIGRATIONS (to:10), which runs just above and
   // leaves the seed rows in config.workspaces for this block to cleanse. Cleanse: trimmed string path (≤1000), boolean flags, case-insensitive de-dupe,
-  // capped at WORKSPACE_TABLE_CAP rows (117w-W1④ raised it 20 -> 64; see that constant for why).
+  // no limit on the number of rows (see the note after WORKSPACE_NOTE_MAX).
   // defaultWorkspace is kept in sync with the highest-priority (first) workspace for backward compat.
   {
     const rawArr = Array.isArray(config.workspaces) ? config.workspaces : [];
@@ -56822,10 +56822,8 @@ const STEWARD_DIGEST_LIMITS = Object.freeze({ lastSayChars: 200, lineChars: 320,
 //   · 13k 的 cwd 拒绝文案按它列候选末段名(同样带「另有 N 个未列出」)。
 // 提交① 落地时这两处一个 20 一个 8,是一条会咬人的分叉:模型在上下文里看得见 20 行,被拒时只被
 // 提醒其中 8 个,它会合理地推断「另外那 12 个不能用」,然后去编一个新路径。数字必须是同一个。
-// 117w-W1④:这个 20 【保持不动】,动的是 01-config 的 WORKSPACE_TABLE_CAP(20 → 64)。两个数
-// 治的是两件事:64 是「表能存多少行」(工作台自己会往里追加派生行,表必须能长),20 是「一次给
-// 管家看多少行」(到访层的字数预算)。分开之后 21..64 行的表在【生产形状】下真的会折叠,13o 那句
-// 「…另有 N 个工作区未列出」从此可达、可测 —— 在此之前表最多 20 行,那句话永远印不出来。
+// 这个 20 只管「一次给管家看多少行」(到访层的字数预算)。表本身能存多少行没有上限(01-config,
+// 用户 2026-12-31:自己的东西不写死个数),所以超过 20 行时真的会折叠,13o 印「…另有 N 个工作区未列出」。
 const STEWARD_WORKSPACE_TABLE_MAX = 20;
 // W7(用户 2026-09-24「管家需要把工作区和任务联系起来」):到访层的「已知工作区」清单的预算。行数上限
 // 仍读 STEWARD_WORKSPACE_TABLE_MAX(与 13k 的拒绝文案同一个数);每行最多带 3 条最近的线程,线程名截
@@ -106372,7 +106370,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_skill_toggle',
-    description: '设置某条线程启用哪些技能(整份替换,不是增删)。何时用:用户说「这条线程给我开上写文档的技能」,或你判断它缺一件现成的技能。直接生效,不用再问。何时别用:① 管家会话自己没有技能面(steward.forbidden);② 只收注册表里真实存在的技能 id,不存在的会被静默丢掉,最多 8 个。返回 {ok,sessionId,skills}。',
+    description: '设置某条线程启用哪些技能(整份替换,不是增删)。何时用:用户说「这条线程给我开上写文档的技能」,或你判断它缺一件现成的技能。直接生效,不用再问。何时别用:① 管家会话自己没有技能面(steward.forbidden);② 只收注册表里真实存在的技能 id,不存在的会被静默丢掉。返回 {ok,sessionId,skills}。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['sessionId', 'skills'],
       properties: {
@@ -121117,7 +121115,7 @@ async function stewardImplPlaybookDraft(args, ctx, config) {
 }
 
 // 23) steward_skill_toggle —— 与 POST /api/session/skills 共用 setSessionSkillsCore(同一段校验/去重/
-//     截 8/来源锁定/活动回合同步)。直接生效、可撤销(2026-12-22 起不再要用户按一次)。
+//     来源锁定/活动回合同步)。直接生效、可撤销(2026-12-22 起不再要用户按一次)。
 async function stewardImplSkillToggle(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');

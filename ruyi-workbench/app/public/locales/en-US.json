@@ -6737,7 +6737,7 @@
   ,"settings.catalog.scheduler.hint": "Pauses all scheduled tasks without deleting them; turn back on to resume."
   ,"settings.catalog.stewardPace.title": "Steward limits"
   ,"settings.catalog.cliDirs.title": "Additional directories"
-  ,"settings.catalog.cliDirs.hint": "Extra folders CLI engines like Claude Code can read and write outside the working folder. One absolute path per line, up to 20."
+  ,"settings.catalog.cliDirs.hint": "Extra folders CLI engines like Claude Code can read and write outside the working folder. One absolute path per line."
   ,"settings.catalog.networkExtra.title": "More network options"
   ,"settings.catalog.mcpExtra.title": "Ruyi's own tools & connectors"
   ,"settings.catalog.diagnostics.title": "Runtime & indexing"

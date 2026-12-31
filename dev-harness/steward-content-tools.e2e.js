@@ -200,7 +200,7 @@ try {
       r.on('error', () => resolve(null));
       r.write(payload); r.end();
     });
-    // 一份「脏」输入:重复 id、不存在的 id、超过 8 个。两边都要清洗成同一个结果。
+    // 一份「脏」输入:重复 id、不存在的 id、十个真的(个数不限,以前截到 8)。两边都要清洗成同一个结果。
     const dirty = ['skill-1', 'skill-1', 'nope', 'skill-2', 'skill-3', 'skill-4', 'skill-5', 'skill-6', 'skill-7', 'skill-8', 'skill-9', 'skill-10'];
     let routeResult = null;
     for (let i = 0; i < 60 && !routeResult; i++) { routeResult = await post('/api/session/skills', { sessionId: threadId2, skills: dirty }); if (!routeResult) await sleep(150); }
@@ -208,8 +208,8 @@ try {
     const toolResult = await call('steward_skill_toggle', { sessionId: threadId, skills: dirty }, stewardCtx(0, { userPressed: true }));
     ok(toolResult && toolResult.ok === true, 'C2 工具写入成功');
     ok(JSON.stringify(toolResult.skills) === JSON.stringify(routeResult.skills),
-      `C3 两边清洗结果逐字节相同(去重/丢无效 id/截 8/带 source)\n      tool  = ${JSON.stringify(toolResult.skills)}\n      route = ${JSON.stringify(routeResult.skills)}`);
-    ok(toolResult.skills.length === 8, `C4 截 8 生效(got ${toolResult.skills.length})`);
+      `C3 两边清洗结果逐字节相同(去重/丢无效 id/带 source)\n      tool  = ${JSON.stringify(toolResult.skills)}\n      route = ${JSON.stringify(routeResult.skills)}`);
+    ok(toolResult.skills.length === 10, `C4 十个都在,一个没丢(got ${toolResult.skills.length})`);
     ok(!toolResult.skills.some(s => s.id === 'nope'), 'C5 注册表里不存在的 id 被丢掉');
     ok(new Set(toolResult.skills.map(s => s.id)).size === toolResult.skills.length, 'C6 去重生效');
   }
