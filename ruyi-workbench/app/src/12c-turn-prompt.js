@@ -188,10 +188,12 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   let memorySnapshotInvalid = false;
   // Selection of memories a note was made for. Without the turn number, unlike memorySelectionSignature.
   const memoryNoteScope = () => 'memory:' + JSON.stringify([normalizeCwd(session.cwd || workingDir), session.memoriesExplicit === true, session.memories || [], session.memoryExclusions || []]);
-  const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir)));
+  const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir)))
+    && threadMemoryStillGiven(session, entries, memoryExclusionSet(session, workingDir));   // taken back from the thread: it goes out of the request, and out of the older messages that quoted it
   const memorySourcesCurrent = async ({ entries, relations }) => {
     if (!memoryValid(entries)) return false;
-    const current = await Promise.all(entries.map(async entry => {
+    if (entries.some(entry => entry.scope === 'steward') && !await ThreadMemoryHooks.stewardCurrent?.(entries.filter(entry => entry.scope === 'steward'), workingDir)) return false;
+    const current = await Promise.all(entries.filter(entry => entry.scope !== 'steward').map(async entry => {
       try { const stat = await fsp.stat(entry.file); return stat.isFile() && `${stat.size}:${stat.mtimeMs}` === entry.memoryVersion; }
       catch { return false; }
     }));

@@ -4,6 +4,7 @@
 // <workbench-memory>、UI 一律称「工作台记忆」。存储:dataRoot()/memory/{global,project/<projectKey>}/<id>.md。
 // ============================================================================
 Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent, folderHangs: at => !!folderProbe(at)?.open && folderSilent(at) });   // what 06da needs, given from here so that it stays outside the dependency ring
+Object.assign(ThreadMemoryHooks, { idsSince: memoryIdsSince, storedFor: memoryStoredFor });   // the rules of a thread's memories (00e)
 const MEMORY_TYPES = new Set(['preference', 'convention', 'lesson', 'reference']);
 // 2026-09-04(用户拍板「上限才 24…拓展到尽可能大」):下面的 MEMORY_RELEVANCE_MAX（另三个常量已随 3.1 精简删除）不再是硬上限,而是
 // 【调用方没传 config 时的兜底】。真正生效的是 01c 里的五个判定函数(读配置 + 钳位)。
@@ -2501,9 +2502,15 @@ function renderMemoryIndex(entries, engine, config, conflicts, opts) {
   const part = opts && (opts.part === 'core' || opts.part === 'related') ? opts.part : 'all';
   const all = (Array.isArray(entries) ? entries : []).filter(m => m && m.file);
   const core = all.filter(m => m.coreStatus === 'active');
-  const mems = all.filter(m => m.coreStatus !== 'active');
+  const given = part === 'core' ? [] : all.filter(m => m.coreStatus !== 'active' && m.pinned);
+  const mems = all.filter(m => m.coreStatus !== 'active' && !m.pinned);
   const marks = memorySupersededMarks(conflicts);
   const coreSection = part === 'related' ? '' : buildCoreMemoryPromptSection(core, config, marks);
+  if (given.length) {
+    const own = renderGivenMemories(given, engine, config, conflicts), room = memoryIndexCharCap(config) - own.text.length - 1;
+    const rest = mems.length ? renderMemoryIndex(mems, engine, config, conflicts, { part: 'related', room }) : { text: '' };
+    return { text: [coreSection, own.text, rest.text].filter(Boolean).join('\n'), omitted: rest.omitted, givenLeft: own.left };
+  }
   if (part === 'core' || !mems.length) return { text: coreSection };
   const fence = t => neutralizeFenceTag(t, 'workbench-memory'); // P2-8: 单一事实源见 00-boot.js
   const byId = engine !== 'claude';
@@ -2529,7 +2536,7 @@ function renderMemoryIndex(entries, engine, config, conflicts, opts) {
   if (anySuperseded) header += ' ' + pack.memorySupersededNote;
   const OPEN = '\n<workbench-memory>\n', CLOSE = '\n</workbench-memory>', TRUNC = '\n' + pack.memoryTruncated;
   let text = body.join('\n');
-  let budget = memoryIndexCharCap(config) - header.length - OPEN.length - CLOSE.length;
+  let budget = (opts?.room ?? memoryIndexCharCap(config)) - header.length - OPEN.length - CLOSE.length;
   // 上限设得很小时,说明自己就能占满(英文那段一千多字):一条都放不下就换成短的一句,把地方让给条目。
   if (text.length > budget && body[0].length + TRUNC.length > budget) {
     const short = pack.memoryHeaderShort(byId ? 'workbench_memory_read' : 'Read', byId);
@@ -2551,6 +2558,13 @@ function renderMemoryIndex(entries, engine, config, conflicts, opts) {
   }
   const relatedSection = header + OPEN + text + CLOSE;
   return { text: [coreSection, relatedSection].filter(Boolean).join('\n'), omitted };
+}
+
+// What was given to this thread on purpose (00e), before the others and out of the same room.
+function renderGivenMemories(entries, engine, config, conflicts) {
+  const byId = engine !== 'claude', pack = getPromptPack(config && config.locale), marks = memorySupersededMarks(conflicts), tool = byId ? 'workbench_memory_read' : 'Read';
+  return renderThreadMemory(entries, { byId, cap: memoryIndexCharCap(config), clean: text => neutralizeFenceTag(neutralizeFenceTag(String(text || ''), 'workbench-memory'), 'workbench-memory-given'),
+    tag: entry => memorySupersededTag(marks, entry), words: { ...pack.memoryGiven, header: pack.memoryGiven.header(tool, byId), headerShort: pack.memoryGiven.headerShort(tool, byId) } });
 }
 
 // Every matched or newly admitted row must fit even if relation labels grow after
@@ -3202,7 +3216,7 @@ function memoryExclusionSet(session, cwd) {
   for (const raw of (Array.isArray(session && session.memoryExclusions) ? session.memoryExclusions : []).slice(0, MEMORY_EXCLUSION_MAX)) {
     const id = String((raw && raw.id) || '').trim();
     if (!id) continue;
-    const scope = raw && raw.scope === 'global' ? 'global' : 'project';
+    const scope = threadMemoryScope(raw);
     if (scope === 'project' && raw.projectKey && !memoryStoredFor(String(raw.projectKey), curKey)) continue;
     for (const now of scope === 'project' ? memoryIdsSince(id, raw.projectKey || curKey) : [id]) out.add(scope + ':' + now);
   }
@@ -3211,8 +3225,11 @@ function memoryExclusionSet(session, cwd) {
 
 // 会话启用选择:显式设置过(memoriesExplicit)→ 固定使用 session.memories(≤8)；否则项目 + 全局均默认
 // 进入元数据相关性检索，memoryExclusions 仅排除当前会话明确关闭的条目。
+// 4.0:固定选择之外,用户自己给这条线程加的(memoryPins,00e)也算;他拿掉的在哪种方式下都不给。
 function effectiveMemorySelection(session, registry, cwd) {
+  const excluded = memoryExclusionSet(session, cwd);
   if (session && session.memoriesExplicit === true) {
+    const own = threadMemoryLibraryPins(session, excluded, projectKeyForCwd(cwd));
     return (Array.isArray(session.memories) ? session.memories : [])
       .map(m => (m && m.scope !== 'global' && m.projectKey ? { ...m, id: memoryIdsSince(String(m.id || '').trim(), m.projectKey).at(-1) } : m))   // the note it is now, never another one that has its old id
       .map(m => {
@@ -3223,9 +3240,9 @@ function effectiveMemorySelection(session, registry, cwd) {
         if (scope === 'project' && m && m.projectKey) o.projectKey = String(m.projectKey);
         return o;
       })
-      .filter(m => m.id);
+      .filter(m => m.id && !excluded.has(m.scope + ':' + m.id))
+      .concat(own.map(({ id, scope }) => ({ id, scope, pinned: true })));
   }
-  const excluded = memoryExclusionSet(session, cwd);
   return (Array.isArray(registry) ? registry : [])
     .filter(e => e && e.id && !excluded.has(e.scope + ':' + e.id))
     .map(e => ({ id: e.id, scope: e.scope === 'global' ? 'global' : 'project' }));
@@ -3240,9 +3257,10 @@ function eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch,
   const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
   const eligible = [];
   const seen = new Set();
+  let chosen = 0;
   for (const s of sel) {
     const key = s.scope + ':' + s.id;
-    if (seen.has(key)) continue;
+    if (seen.has(key) || explicit && !s.pinned && chosen >= fixedSelectionMax) continue;
     // P3-3: project 条目锁定「启用当时的 projectKey」。换了项目目录(当前 cwd 的 projectKey 与之不符)→ 跳过注入并
     // 通知一次(即便当前项目恰有同 id 记忆也不顶替,防调包)。空 projectKey = 旧数据宽松匹配(下次保存固化)。
     if (s.scope === 'project' && s.projectKey && !memoryStoredFor(s.projectKey, curKey)) {
@@ -3253,8 +3271,7 @@ function eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch,
     const e = byKey.get(key);
     if (!e) continue; // 幽灵 / scope 不匹配 → 跳过注入
     seen.add(key);
-    if (includeExpiredForReview || !memoryIsExpired(e)) eligible.push(e);
-    if (explicit && eligible.length >= fixedSelectionMax) break;
+    if (includeExpiredForReview || !memoryIsExpired(e)) { eligible.push(e); if (!s.pinned) chosen++; }
   }
   return eligible;
 }
@@ -3331,7 +3348,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   const effectiveConfig = config || await readConfig().catch(() => null);
   const explicit = !!(session && session.memoriesExplicit === true);
   const exclusions = explicit ? new Set() : memoryExclusionSet(session, cwd);
-  if (explicit && !effectiveMemorySelection(session, registry, cwd).length) {
+  if (explicit && !effectiveMemorySelection(session, registry, cwd).length && !threadMemoryPins(session, memoryExclusionSet(session, cwd)).length) {
     return { entries: [], coreEntries: [], status: { mode: 'disabled', enabled: false, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } };
   }
   const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
@@ -3350,7 +3367,13 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   const coreKeys = new Set(coreEntries.map(e => e.scope + ':' + e.id));
   // hunt2-mcp:相关记忆在【去掉已激活核心之后】的候选里排 Top-N。修前先在含核心的全集里取 Top-N、再滤核心,
   // 核心条目恰好最相关时名额全被它们占掉,related 变成空,而明明还有匹配的非核心记忆。
-  const nonCore = eligible.filter(e => !coreKeys.has(e.scope + ':' + e.id));
+  // 4.0:专门给这条线程的(00e)每一轮都带,不参加排名、也不占相关条目的名额;已在核心胶囊里的不说第二遍。
+  const pins = threadMemoryLibraryPins(session, memoryExclusionSet(session, cwd), projectKeyForCwd(cwd));
+  const eligibleByKey = new Map(eligible.map(e => [e.scope + ':' + e.id, e]));
+  const pinned = pins.map(({ id, scope, pin }) => ({ entry: eligibleByKey.get(scope + ':' + id), pin })).filter(row => row.entry && !coreKeys.has(row.entry.scope + ':' + row.entry.id))
+    .map(({ entry, pin }) => ({ ...entry, pinned: { by: pin.by, why: pin.why } }));
+  const pinnedKeys = new Set(pinned.map(e => e.scope + ':' + e.id));
+  const nonCore = eligible.filter(e => !coreKeys.has(e.scope + ':' + e.id) && !pinnedKeys.has(e.scope + ':' + e.id));
   let entries, fillKeys = new Set(), semanticStatus, revalidateMemorySemantic;
   const staleResult = () => ({ entries: [], coreEntries: [], status: { mode: 'stale', enabled: true, checked: false, candidateCount: 0, matchCount: 0,
     projectMatches: 0, globalMatches: 0, excludedCount: exclusions.size, coreActiveCount: 0,
@@ -3529,18 +3552,22 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   // 150 号文 S10:先回验、后记使用。修前先 touch 再回验:核心超席位时被命中的候补核心 lastUsedAt 一刷新就挤进
   // 核心席位,回验看到核心集合变了 → 判 stale → 本轮连核心一起清空。usage 只喂下一轮的席位与新鲜度,
   // 本轮披露的集合以回验通过的那一份为准;别人真改了库,回验照样判 stale。
+  // 管家记得的、分给这条线程的那几句(13k1):住在另一份文件里,在回验之前读。
+  const stewardIds = threadMemoryPins(session, memoryExclusionSet(session, cwd)).filter(pin => pin.scope === 'steward');
+  const lent = stewardIds.length && typeof ThreadMemoryHooks.stewardEntries === 'function' ? (await ThreadMemoryHooks.stewardEntries({ pins: stewardIds, cwd, config: effectiveConfig })).filter(row => row.state === 'given').map(row => row.entry) : [];
   if (revalidateMemorySemantic) {
     // 末次回验带上本轮要披露的全部条目(相关 + 核心):逐文件 stat 比对是「披露前对来源的那一次权威复核」。
-    try { await revalidateMemorySemantic([...(entries || []), ...coreEntries]); } catch (error) { if (error?.code !== 'memory_semantic.stale') throw error; return staleFallback(error); }
+    try { await revalidateMemorySemantic([...pinned, ...(entries || []), ...coreEntries]); } catch (error) { if (error?.code !== 'memory_semantic.stale') throw error; return staleFallback(error); }
   }
   await Promise.all([
-    touchMemoryUsage(entries, cwd, 'relevant'),
+    touchMemoryUsage([...pinned, ...entries], cwd, 'relevant'),
     touchMemoryUsage(coreEntries.filter(e => e.type === 'preference' || e.type === 'convention'), cwd, 'core-rule'),
   ]).catch(error => { if (memoryBodyIsWorkDataError(error) || String(error?.code || '').startsWith('privacy.') || error?.memorySemanticGuardFailure === true) throw error; });
   return {
-    entries, coreEntries,
+    entries: pinned.length || lent.length ? [...pinned, ...lent, ...entries] : entries, coreEntries,
     status: {
       mode: explicit ? 'fixed' : 'default', enabled: true, checked: true,
+      ...(pinned.length || lent.length ? { pinnedCount: pinned.length + lent.length } : {}),
       // matchCount 只数真命中;零命中的 preference/convention 默认规则补位另报(ruleFillCount),
       // 修前补位也算「额外匹配」,一句无关的话也报「匹配 1 条」。
       candidateCount: eligible.length, matchCount: entries.filter(e => !fillKeys.has(memoryRetrievalKey(e))).length,

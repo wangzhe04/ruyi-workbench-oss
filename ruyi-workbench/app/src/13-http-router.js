@@ -247,8 +247,8 @@ async function memoryRequestFolder({ cwd, sessionId, projectKey } = {}) {
 const memoryFolderMoved = () => apiFailure('memory.folder_moved', {}, 'this folder uses the notes of another project by now; look at the list again', 409);
 // What a thread keeps about a note that the page names: the note it is now, and which project it means.
 function memorySelectionEntry(raw, folderKey) {
-  const scope = raw && raw.scope === 'global' ? 'global' : 'project', id = String((raw && raw.id) || '').trim();
-  if (scope === 'global') return { id, scope };
+  const scope = threadMemoryScope(raw), id = String((raw && raw.id) || '').trim();
+  if (scope !== 'project') return { id, scope };
   const now = memoryIdsSince(id, MEMORY_KEY_RE.test(String(raw && raw.projectKey || '')) ? raw.projectKey : '').at(-1);
   return { id: now, scope, projectKey: memorySelectionKey(now, folderKey) };
 }
@@ -831,6 +831,7 @@ async function handleApi(req, res, pathname) {
         throw error;
       }
       { const reg = activeChildren.get(session.id); if (reg && reg.session) Object.assign(reg.session, fields); }
+      RUYI_EVENTS.emit('thread.memory', { sessionId: session.id });   // the list of what this thread is given (13k1)
       return false;   // 没有替调用方回过话:调用方接着回成功
     };
     if (body && body.useDefault === true) {
@@ -838,9 +839,9 @@ async function handleApi(req, res, pathname) {
       const excludedSeen = new Set();
       for (const raw of (Array.isArray(body.memoryExclusions) ? body.memoryExclusions : [])) {
         const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
-        if (!known.has(key) || excludedSeen.has(key)) continue;
+        if (!known.has(key) && (entry.scope !== 'steward' || !SKILL_ID_RE.test(entry.id)) || excludedSeen.has(key)) continue;   // one of the steward's (00e) is not in this library
         excludedSeen.add(key);
-        excluded.push(entry);
+        excluded.push(raw.taken === true ? { ...entry, taken: true } : entry);
         if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
       }
       if (await writeMemoryFields({ memories: [], memoriesExplicit: false, memoryExclusions: excluded })) return;
@@ -856,9 +857,10 @@ async function handleApi(req, res, pathname) {
       cleaned.push(entry);
       if (cleaned.length >= memoryFixedSelectionMax(config)) break;
     }
-    // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用
-    if (await writeMemoryFields({ memories: cleaned, memoriesExplicit: true, memoryExclusions: [] })) return;
-    return send(res, json({ ok: true, memories: cleaned, memoriesExplicit: true, memoryExclusions: [] }));
+    // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用。从手选的单子里拿掉的(00e)照旧不给,除非这次又选上了它
+    const off = session.memoriesExplicit === true && cleaned.length ? (session.memoryExclusions || []).filter(row => !seen.has(threadMemoryRowKey(row))) : [];
+    if (await writeMemoryFields({ memories: cleaned, memoriesExplicit: true, memoryExclusions: off })) return;
+    return send(res, json({ ok: true, memories: cleaned, memoriesExplicit: true, memoryExclusions: off }));
   }
   // GET /api/memory?cwd= —— 列表(global + 当前项目组 + 其它组供迁移)。返回记忆条目含绝对文件路径 → 属只读内容型
   // GET,须 tokenOk 自校验(v1.4.6-S1 DNS-rebinding 加固既定模式,同 /api/file/preview;GET 不过 mutating 鉴权块)。
@@ -967,6 +969,7 @@ async function handleApi(req, res, pathname) {
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // 3.4: which project a folder belongs to (13bu). Before the wildcards /api/memory/<id>.
+  if (typeof ThreadMemoryHooks.handleApiRoutes === 'function') { await ThreadMemoryHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   // The relation routes are gone (3.5; the card in the chat writes them through /api/memory/proposal/apply). Their addresses answer 404 here, before the
   // wildcard below: else basename('/api/memory/relations/rel-x') = 'rel-x' and the DELETE takes the memory of that id.

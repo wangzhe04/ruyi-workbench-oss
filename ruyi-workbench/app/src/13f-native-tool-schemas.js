@@ -1157,6 +1157,7 @@ const MCP_TOOLS = [
         tier: { type: 'string', enum: ['strong', 'fast'], description: '可选,缺省 strong。这条线程用哪一档模型:要多步推理、写代码、写长文、跨文件改动的用 strong;查一下、改一行、简单问答用 fast。两档用哪个端点/模型由用户在设置里定。' },
         provider: { type: 'string', description: '可选。用户点名了服务商才填,写名字或 id(见 steward_providers);优先于 tier。' },
         model: { type: 'string', description: '可选。同时点名了模型时填,须是那一家的。' },
+        memories: { type: 'array', maxItems: 12, description: '可选。专门给这条线程的记忆,它每一轮都带着。只给它做这件事用得上、自动找会漏掉的;id 来自你的记忆,不要猜。', items: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', minLength: 1 }, why: { type: 'string', maxLength: 120, description: '一句话说为什么,用户看得到。' } } } },
         brief: {
           type: 'object', additionalProperties: false, required: ['userText'],
           description: '委托书。userText 必填且逐字保留;其余各段是你的补充,对用户可见、可改、可删,不得改写用户意图。',
@@ -1355,6 +1356,30 @@ const MCP_TOOLS = [
         kind: { type: 'string', enum: ['profile', 'preference', 'habit', 'focus', 'policy'], description: '可选。只看某一类。' },
         limit: { type: 'integer', minimum: 1, maximum: 50, default: 20, description: '返回条数上限,夹取到 1..50,默认 20。' },
         includeVetoed: { type: 'boolean', description: '可选。true 时连被否决的条目一起返回(默认 false)。' },
+      },
+    },
+  },
+  {
+    name: 'steward_thread_memories',
+    description: '看一条线程带着哪些记忆:given 是每一轮都给它的(by=person 用户加的 / steward 你分的 / core 每条线程都有的;state 不是 given 就是现在没给上,原因见 state),refusedByUser 是用户说过不给它的。带 query 时另给 candidates:能给它、但还没专门给的(工作台里的笔记和你记得的)。何时用:用户问「这条线程记得什么」,或要用 steward_thread_memory_set 之前。平常不用看:每句话工作台都会自动找相关的记忆。',
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: ['sessionId'],
+      properties: {
+        sessionId: { type: 'string', minLength: 1, description: '线程 id。' },
+        query: { type: 'string', maxLength: 200, description: '可选。找能给它的记忆:写它要做的事里的词。' },
+      },
+    },
+  },
+  {
+    name: 'steward_thread_memory_set',
+    description: '专门给一条已有线程几条记忆,或收回你分的。给了之后它每一轮都带着。何时用:用户说「让那条线程记住……」「别再给它这条」,或它需要一条你知道、而自动找会漏掉的。用户这条消息里亲口要的,带 userQuote 直接做;你自己想到的会回 propose_required,做成按钮。何时别用:不要样样都给;新开线程时用 steward_thread_new 的 memories。用户说过不给的你加不回来,用户自己加的你拿不掉。返回 {ok,given,takenBack,skipped,count}。',
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: ['sessionId'],
+      properties: {
+        sessionId: { type: 'string', minLength: 1, description: '目标线程 id。' },
+        give: { type: 'array', maxItems: 12, description: '要给的。', items: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', minLength: 1, description: '记忆 id,来自 steward_thread_memories 的 candidates 或 steward_memory_search,不要猜。' }, why: { type: 'string', maxLength: 120, description: '一句话说为什么,用户看得到,如「因为这条线程做季报」。' } } } },
+        take: { type: 'array', maxItems: 12, items: { type: 'string' }, description: '要收回的 id,只能是你分的。' },
+        userQuote: { type: 'string', maxLength: 300, description: '用户这条消息里要你这么做的那一段原话,逐字照抄。' },
       },
     },
   },

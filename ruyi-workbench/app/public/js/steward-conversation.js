@@ -83,7 +83,7 @@ const STEWARD_ACT_NAMES = Object.freeze({
   steward_thread_new: 'stewardShell.acts.name.threadNew', steward_thread_continue: 'stewardShell.acts.name.threadContinue', steward_thread_rename: 'stewardShell.acts.name.threadRename',
   steward_thread_workspace: 'stewardShell.acts.name.threadWorkspace', steward_thread_prioritize: 'stewardShell.acts.name.threadPrioritize', steward_thread_stop: 'stewardShell.acts.name.threadStop',
   steward_thread_note: 'stewardShell.acts.name.threadNote', steward_thread_permission: 'stewardShell.acts.name.threadPermission', steward_quick_ask: 'stewardShell.acts.name.quickAsk',
-  steward_memory_write: 'stewardShell.acts.name.memoryWrite', steward_memory_veto: 'stewardShell.acts.name.memoryVeto', steward_agreement: 'stewardShell.acts.name.agreement', steward_config_set: 'stewardShell.acts.name.configSet', steward_skill_toggle: 'stewardShell.acts.name.skillToggle',
+  steward_memory_write: 'stewardShell.acts.name.memoryWrite', steward_memory_veto: 'stewardShell.acts.name.memoryVeto', steward_thread_memory_set: 'stewardShell.acts.name.threadMemory', steward_agreement: 'stewardShell.acts.name.agreement', steward_config_set: 'stewardShell.acts.name.configSet', steward_skill_toggle: 'stewardShell.acts.name.skillToggle',
   steward_schedule_create: 'stewardShell.acts.name.scheduleCreate', steward_schedule_pause: 'stewardShell.acts.name.schedulePause', steward_schedule_resume: 'stewardShell.acts.name.scheduleResume',
   steward_schedule_run_now: 'stewardShell.acts.name.scheduleRunNow', steward_schedule_delete: 'stewardShell.acts.name.scheduleDelete',
 });

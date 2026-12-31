@@ -319,6 +319,12 @@ RUYI_EVENTS.subscribe((name, payload) => {
     eventStreamPublish('inbox.appended', frame);
     return;
   }
+  // What a thread is given to remember has changed (13k1): the page that shows it asks again.
+  if (name === 'thread.memory') {
+    const sessionId = safeSessionId(data.sessionId);
+    if (sessionId && !eventStreamIsStewardSession(sessionId)) eventStreamPublish(name, { sessionId });
+    return;
+  }
   // 一张记忆候选卡在等用户确认(10b,回合收尾之后)。只带标识;开着这条线程的页面自己去取卡。
   if (name === 'memory.proposal') {
     const sessionId = safeSessionId(data.sessionId);

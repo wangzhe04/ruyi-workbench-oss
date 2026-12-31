@@ -1080,7 +1080,8 @@ async function stewardImplThreadNew(args, ctx, config) {
     // 117l D7:按任务复杂度选档(缺省 strong)—— 跟着同一次落盘走,零额外写。
     tiered = StewardHooks.applyThreadTier(session, args.tier, config, picked);
   };
-  const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources, { kind: 'mission', titleSource, workspaceTitle: args.title, dress,
+  let remembers = null; const dressAll = async session => { await dress(session); remembers = await ThreadMemoryHooks.forNewThread?.(session, args.memories, ctx, config).catch(() => null) || null; };   // 13k1: what it is given to remember from the start
+  const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources, { kind: 'mission', titleSource, workspaceTitle: args.title, dress: dressAll,
     title: args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined });
   // 116g:显式指定了事项就写反向索引(事项文件不存在 = 「未归类」,missionIndexAdd 自身 no-op ——
   // 新会话的 missionId === sessionId 那条常规路径永远不会凭空建出一个事项文件)。
@@ -1113,6 +1114,7 @@ async function stewardImplThreadNew(args, ctx, config) {
       cwdSource,
       ...selection,
       ...(delegation.steps ? { steps: delegation.steps.length } : {}),
+      ...(remembers?.given.length ? { memories: remembers.given.map(row => row.id) } : {}),
       // 129h:跑过 playbook 的那一次,行动流水要看得出来是【哪一个】、正文有多长 ——
       // 「管家自己起了一条线程」与「管家按你存下的那个流程起了一条线程」是两件事。
       ...(pbResolved ? { playbookId: pbResolved.id, playbookChars: pbResolved.text.length } : {}),
@@ -1132,7 +1134,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     ...selection,
     briefTruncated: composed.truncated, tier: tiered.tier, engine: tiered.engine, undoRef,
     ...(delegation.steps ? { delegation: { kind: 'ordered_steps', steps: delegation.steps, coordinatorSessionId: session.id, status: 'accepted' } } : {}),
-    ...(pbResolved ? { playbook: { id: pbResolved.id, title: pbResolved.title, chars: pbResolved.text.length } } : {}),
+    ...(pbResolved ? { playbook: { id: pbResolved.id, title: pbResolved.title, chars: pbResolved.text.length } } : {}), ...(remembers ? { memories: remembers } : {}),
   };
 }
 

@@ -63,6 +63,7 @@ const CSS_PAYLOAD_GROUPS = Object.freeze([
   // .quiet-card classes). Appended last for the same reason.
   'css/views/migration.css',
   'css/views/hyperlink.css',
+  'css/views/thread-memory.css',
 ]);
 const CSS_ROUTES = Object.freeze(CSS_PAYLOAD_GROUPS.flatMap(group => Array.isArray(group) ? group : [group]));
 // The new look (3.5 面1) stands behind all of them and is NOT part of the payload below: every rule of it is held under :root[data-look="next"] (next-look.static), so the pin
@@ -189,7 +190,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 4.0 preview: views/hyperlink.css adds split view, editable timelines and Bézier controls. views/settings.css and views/steward-conversation.css handle the backup list and actual routing receipts. Restoring these sheets at HEAD reproduces b2bdfb8d…
 // 4.0 preview: views/hyperlink.css enlarges the curve beside the viewport. Restoring the previous sheet reproduces 5904460b… D51 and F3 detect the change.
 // 4.0 思考档位：views/settings.css 加 .effort-*（服务商卡片里的档位下拉和「改档位」）。其余层未动。（前值 287f4add…，替回 HEAD 已复现）
-const LEGACY_STYLES_SHA256 = '66590dfa8d903dfb2eef4cdee7314fb75afff82e2fa7752de06109a67c961358';
+// 4.0 线程的记忆：多了一层 views/thread-memory.css（右栏「这条线程用的记忆」和那枚「记忆 3」）。其余层未动，拿掉这一层即前值 66590dfa…。
+const LEGACY_STYLES_SHA256 = 'a8a7ca8cc22d3da6b5998049c9e6a5a6a17d4ed3227465bfc42d43b37aa94972';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

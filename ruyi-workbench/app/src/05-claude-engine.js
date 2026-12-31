@@ -564,6 +564,7 @@ async function runClaudeTurn({
     }
   }
   memoryTurnCheck ??= buildMemoryCheckPrompt(memoryPreflight.status, config, true);
+  { const taken = resumeActive ? threadMemoryTaken(session) : []; if (taken.length) memoryTurnCheck += '\n' + getPromptPack(config && config.locale).memoryTaken(taken.join(', ')); }   // 00e
   const currentUserEnvelope = `<current_user_message>\n${basePrompt}\n</current_user_message>`;
   // 回执 + 相关记忆索引(memoryTurnCheck)都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
   const turnMemoryEnvelope = !slashCommand && memoryTurnCheck ? memoryTurnCheck + '\n\n' + currentUserEnvelope : currentUserEnvelope;

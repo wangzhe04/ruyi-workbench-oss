@@ -45,6 +45,7 @@
     <link rel="stylesheet" href="/css/views/migration.css" />
     <link rel="stylesheet" href="/css/views/hyperlink.css" />
     <!-- 3.5: the new look, on trial. Every rule in it stands below :root[data-look="next"]; without that mark it says nothing. -->
+    <link rel="stylesheet" href="/css/views/thread-memory.css" />
     <link rel="stylesheet" href="/css/looks/next.css" />
     <link id="hljs-dark" rel="stylesheet" href="/vendor/github-dark.min.css" />
     <link id="hljs-light" rel="stylesheet" href="/vendor/github.min.css" disabled />
@@ -321,6 +322,7 @@
                  createQuickSwitchChips({compact:false}) 挂进来 —— 与焦点栏、左栏看板密度同一份工厂。 -->
             <div id="threadChips" class="steward-chips" aria-label="线程配置"
                  data-i18n-attr="aria-label:threadHead.chips"></div>
+            <button id="threadMemoryChip" type="button" class="steward-chip thread-memory-chip" hidden><span class="steward-chip-value"></span></button>
             <div id="contextMeter" class="ctx-meter" title="上下文用量（点击查看/设置）" aria-haspopup="dialog" role="button" tabindex="0"
                  aria-label="上下文用量" aria-describedby="contextMeterText" data-i18n-attr="aria-label:ctx.meter.aria;title:ctx.meter.aria">
               <svg class="ctx-batt" viewBox="0 0 26 13" width="26" height="13" aria-hidden="true">
@@ -571,6 +573,7 @@
         </section>
 
         <section class="tool-section memory-toolbox" id="tab-memory">
+          <div id="threadMemory" class="thread-memory" role="group" hidden></div>
           <div class="pane-section-head memory-toolbox-head">
             <div>
               <h3 data-i18n="memory.toolbox.title">记忆库</h3>

@@ -554,6 +554,13 @@ CLAUDE.md and personal habits in workbench memory.
 
 The **Memory** page on the right starts with the current project: its name, how many memories it has and which folders share them. Under **Project actions** you can rename the project, put it together with another one, separate the current folder, or delete all memories of the project (you are first told which project and how many; they cannot be brought back). The other projects are in the closed list **Other projects** at the bottom. You can move their memories to the current project, even if their folder is gone.
 
+**For one conversation.** “Memory 3” under the title (in the new look: below the message box) says how many memories go along with your
+next message for sure. Press it to open “What this conversation remembers” at the top of the Memory page: each one says whether you added it, or the steward gave it and why.
+“Add one” gives it another. × takes one away from this conversation only; the steward cannot add it again, and “Give it back” undoes it.
+You can also ask the steward (“let that conversation remember to use thousands”), and it gives a conversation it opens what that work needs.
+What it knows about you can be given the same way, as that one sentence. It cannot give memories of another project or anything that looks
+like a password, and after it has read a web page in the same turn it only offers a button.
+
 Memory is reference material; the current request takes precedence. Superseded entries are marked as historical. If selection or memory changes during an ordinary provider turn, later requests discard the old summary snapshot and use active reads within the current scope or the next turn's preflight. This never saves a new memory automatically. Already sent requests and historical tool results remain intact.
 
 The Usage tab in the right pane (in Simple mode: the **Usage** link at the top of the **AI work** tab) groups tokens and turns by engine, provider, thread, and day, sub-agent and

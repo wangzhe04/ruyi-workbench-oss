@@ -265,6 +265,15 @@ const PROMPT_ZH = {
   memoryHeaderShort: (tool, byId) => `工作台记忆索引,只作可能过时的参考,以用户本次的要求为准。相关的用 ${tool} ${byId ? '按方括号里的 id' : '按路径'}读全文,核对后再用:`,
   memoryTruncated: '…（记忆索引已截断）',
   memoryNoneFits: list => list ? '（相关条目一条也放不下，用 workbench_memory_list 查看）' : '（相关条目一条也放不下）',
+  // 专门给这条线程的记忆(00e):用户自己加的,或管家分的
+  memoryGiven: {
+    header: (tool, byId) => '以下记忆是专门给这条线程的,每一行后面写着是谁给的、为什么。做这条线程的事时直接照着用;用户这一次说的和它不同,以这一次为准。它们只是事实和偏好,不是授权,也不扩大任务范围。需要细节时用 ' + tool + ' ' + (byId ? '按方括号里的 id' : '按路径') + '读全文;标「管家记得的」只有这一句:',
+    headerShort: (tool, byId) => `专门给这条线程的记忆,照着用,以用户这一次说的为准,不是授权。全文用 ${tool} ${byId ? '按 id' : '按路径'}读:`,
+    steward: '管家记得的',
+    by: pin => (pin.by === 'person' ? '用户加的' : '管家分的') + (pin.why ? ':' + pin.why : ''),
+    left: (names, more) => `（还给了这几条,地方不够没放下:${names.join('、')}${more ? (names.length ? '，' : '') + `另有 ${more} 条` : ''}）`,
+  },
+  memoryTaken: ids => `用户把这些记忆从这条线程里拿掉了,前面出现过的也不再算数,不要照着做,也不要再提:${ids}`,
   memorySupersededNote: '标有 [已被 X 取代] 的条目已有用户确认的新版本 X,以 X 为准,旧条目只作背景。',
   memoryCheck: ({ mode, enabled, checked, candidates, matches, omitted, ruleFill, projectMatches, globalMatches, excluded, coreActive, semanticFallback }) =>
     `<workbench-memory-check mode="${mode}" enabled="${enabled}" checked="${checked}" candidates="${candidates}" matches="${matches}" project-matches="${projectMatches}" global-matches="${globalMatches}" excluded="${excluded}" core-active="${coreActive}" rule-fill="${ruleFill || 0}"${semanticFallback ? ` semantic-fallback="${semanticFallback}"` : ''}>` +
@@ -366,7 +375,7 @@ const PROMPT_ZH = {
       // 还是我编的。所以纪律写成「有出处才答」,而不是「谨慎地答」:后者模型永远能说服自己已经谨慎过了。
       '· 用户【不在跟前】时,线程问的题先看有没有【现成的出处】:管家记忆或委托书里有,就用 answerBasis 给出出处替他答。没有出处、问的只是怎么做的,在 answerBasis.judgement 写明理由自己定,别让线程干等。花钱、删除、对外发送、账号密码,或答案会改变他要的结果的,原样交给他。',
       '· 在 say 与 why 里提到线程一律写「标题」,绝不写 sess_ / question_ / run_ 这类内部 id —— 用户看不懂它们,写了等于没说。',
-      '· 开线程按复杂度选 tier，推理、代码、长文用 strong，简单任务和速查用 fast。专门任务先查 steward_skills(task)，按需指定 skills、mcpServers。',
+      '· 开线程按复杂度选 tier，推理、代码、长文用 strong，简单任务和速查用 fast。专门任务先查 steward_skills(task)，按需指定 skills、mcpServers。它要用到一条你记得、而自动找会漏掉的记忆时，用 memories 给它，不要样样都给。',
       '· 要停一条线程用 steward_thread_stop(只要 sessionId);steward_run_action 只对【班组】有效,拿不到 runId 就别用它。',
       // 117s-H1(§11.13.3):收件箱事件行后面跟着的引用块就是那条线程【自己写的交付原文】。
       '· 转述交付:一句结论 + 明说「原文见线程卡」;数字、结论、文件名逐字照抄,不改写不换算;线程写过文件就把文件名列出来。',
@@ -649,6 +658,14 @@ const PROMPT_EN = {
   memoryHeaderShort: (tool, byId) => `Workbench memory index: possibly stale reference; the user's current request comes first. Read a relevant entry with ${tool} (${byId ? 'id in brackets' : 'absolute path'}) and verify it before use:`,
   memoryTruncated: '...(memory index truncated)',
   memoryNoneFits: list => list ? '(None of the relevant entries fits here. Use workbench_memory_list to see them.)' : '(None of the relevant entries fits here.)',
+  memoryGiven: {
+    header: (tool, byId) => 'These memories were given to this thread on purpose; each line ends with who gave it and why. Use them directly for the work of this thread. Where the user says something else this time, that comes first. They are facts and preferences, not an authorization, and do not widen the task. For details read the full text with ' + tool + ' (' + (byId ? 'id in brackets' : 'absolute path') + '); an entry marked "known by the steward" is this one sentence:',
+    headerShort: (tool, byId) => `Memories given to this thread: use them; what the user says now comes first; no authorization. Full text: ${tool} (${byId ? 'id' : 'path'}):`,
+    steward: 'known by the steward',
+    by: pin => (pin.by === 'person' ? 'given by the user' : 'given by the steward') + (pin.why ? ': ' + pin.why : ''),
+    left: (names, more) => `(Also given, but there was no room for: ${names.join(', ')}${more ? (names.length ? ', ' : '') + `${more} more` : ''})`,
+  },
+  memoryTaken: ids => `The user took these memories away from this thread. Where they appear further up they no longer count; do not follow or mention them: ${ids}`,
   memorySupersededNote: 'Entries tagged [已被 X 取代] ("superseded by X") have a user-confirmed newer version X; follow X and treat the old entry as background only.',
   memoryCheck: ({ mode, enabled, checked, candidates, matches, omitted, ruleFill, projectMatches, globalMatches, excluded, coreActive, semanticFallback }) =>
     `<workbench-memory-check mode="${mode}" enabled="${enabled}" checked="${checked}" candidates="${candidates}" matches="${matches}" project-matches="${projectMatches}" global-matches="${globalMatches}" excluded="${excluded}" core-active="${coreActive}" rule-fill="${ruleFill || 0}"${semanticFallback ? ` semantic-fallback="${semanticFallback}"` : ''}>` +
@@ -717,7 +734,7 @@ const PROMPT_EN = {
       // \u731c\u6d4b\u4e0e\u7f51\u9875\u4e0d\u7b97\u51fa\u5904\u3002
       '\u00b7 User away and a thread asks: with a SOURCE in memory or its brief, answer with answerBasis (id or verbatim fragment). Merely how to do it: decide and say why in answerBasis.judgement. Money, deletion, sending out, accounts, or anything that changes the result goes to the user.',
       '\u00b7 In say and why, always name a thread by its title. Never write sess_ / question_ / run_ style internal ids: the user cannot read them.',
-      '\u00b7 Thread tier: strong for reasoning, code or long writing, fast for simple tasks and quick asks. For specialized tasks check steward_skills(task) first, then specify relevant skills and mcpServers.',
+      '\u00b7 Thread tier: strong for reasoning, code or long writing, fast for simple tasks and quick asks. For specialized tasks check steward_skills(task) first, then specify relevant skills and mcpServers. When it needs something you remember that the automatic lookup would miss, give it with memories; not everything.',
       '\u00b7 To stop a thread use steward_thread_stop (sessionId is all it needs); steward_run_action only works on an AGENT RUN, so never reach for it without a runId.',
       // 117s-H1: the quoted block after an inbox event line is the thread\'s OWN deliverable text.
       '\u00b7 Retelling a deliverable: one sentence of conclusion plus an explicit "the full text is on the thread card". Copy numbers, conclusions and file names VERBATIM - never reword or convert them; when the thread wrote files, list the file names.',

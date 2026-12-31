@@ -217,7 +217,7 @@ function stewardArgTypeProblems(toolName, args) {
 // 改设置、写记忆、放行请求、建长期反复跑的任务仍要按 —— 它们改的是以后的规矩。
 const STEWARD_TAINT_GATED_TOOLS = new Set([
   'steward_config_set', 'steward_memory_write', 'steward_schedule_create', 'steward_schedule_resume',
-  'steward_thread_continue', 'steward_decide',
+  'steward_thread_continue', 'steward_decide', 'steward_thread_memory_set',
 ]);
 function stewardTaintGateApplies(toolName, args, ctx) {
   if (!STEWARD_TAINT_GATED_TOOLS.has(toolName)) return false;
@@ -235,7 +235,7 @@ function stewardTaintGateApplies(toolName, args, ctx) {
 const STEWARD_DECISION_TOOLS = new Set([
   'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_workspace',
   'steward_thread_permission', 'steward_thread_note', 'steward_thread_prioritize', 'steward_thread_stop',
-  'steward_decide', 'steward_run_action', 'steward_memory_write', 'steward_memory_veto', 'steward_agreement', 'steward_notify',
+  'steward_decide', 'steward_run_action', 'steward_memory_write', 'steward_memory_veto', 'steward_thread_memory_set', 'steward_agreement', 'steward_notify',
   'steward_config_set', 'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
 ]);

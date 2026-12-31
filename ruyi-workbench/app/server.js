@@ -2122,6 +2122,135 @@ const { UserFolders, VcRuntime, withoutHomePath } = (() => {
   return { UserFolders, VcRuntime: Object.freeze({ FILES: VC_FILES, missing }), withoutHomePath };
 })();
 
+// Which memories a thread is given for sure (4.0). Beside the automatic selection of 06d a thread can have pins:
+//   memoryPins: [{ id, scope: 'global' | 'project' | 'steward', projectKey?, by: 'person' | 'steward', why, at }]
+// The rules, in this one place for the prompt (06d), the page and the steward (13k1):
+//   · a pinned memory goes along with every turn, before those that are found by the words of the message; it does not take their place.
+//   · what the person took away from the thread (memoryExclusions) is never given, whoever pinned it. Only the person takes it back.
+//   · the steward pins and unpins his own. He does not unpin what the person pinned, and pins nothing where the person has switched memory off for the
+//     thread or has chosen by hand what it gets (memoriesExplicit).
+//   · scope 'steward': one entry of what the steward knows about the person (13j). The thread gets the text, never the store.
+//   · whether a memory may be seen at all (deleted, run out, note of another project) is decided by 06d and 13k1, not here.
+// A thread without pins has no such field and is stored as before. Older versions leave the field alone.
+// Pure functions with no edge to any other module: 02, 05 and 06d use them, and what they need of the folders (06da) is bound late.
+const ThreadMemoryHooks = {};   // idsSince, storedFor: 06da. stewardEntries({ pins, cwd, config }), stewardCurrent(entries, cwd), forNewThread(session, wanted, ctx, config), handleApiRoutes: 13k1
+const THREAD_MEMORY_PINS_MAX = 64;
+// A memory as a thread names it: a note of the library for all projects or for one, or one entry of what the steward knows about the person.
+// Older versions write the last kind back as a note of a project without its key; no such note has been stored since the key is there.
+function threadMemoryScope(raw) {
+  if (raw && (raw.scope === 'global' || raw.scope === 'steward')) return raw.scope;
+  return raw && !raw.projectKey && /^smem_[0-9a-f]{16}$/.test(String(raw.id || '')) ? 'steward' : 'project';
+}
+const threadMemoryRowKey = row => threadMemoryScope(row) + ':' + String((row && row.id) || '').trim();
+const threadMemoryWhy = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/, '');
+// 'off': the person has switched memory off for this thread. 'fixed': the person has chosen the list by hand. 'auto': looked up for each message.
+function threadMemoryMode(session) {
+  if (!session || session.memoriesExplicit !== true) return 'auto';
+  return Array.isArray(session.memories) && session.memories.length ? 'fixed' : 'off';
+}
+// What had been given and was taken back by the person. Claude Code keeps its conversation itself: the sentence still stands further up there, so the next
+// turns say that it does not count any more. By id: the sentence itself is not said again.
+const threadMemoryTaken = session => (threadMemoryMode(session) === 'off' ? [] : (Array.isArray(session && session.memoryExclusions) ? session.memoryExclusions : []).filter(row => row && row.taken === true).map(row => row.id).slice(-20));
+function cleanThreadMemoryPins(list, idRule) {
+  const pins = [], seen = new Set();
+  for (const raw of (Array.isArray(list) ? list : [])) {
+    const id = String((raw && typeof raw === 'object' && raw.id) || '').trim(), scope = threadMemoryScope(raw), key = scope + ':' + id;
+    if (!idRule.test(id) || seen.has(key)) continue;
+    seen.add(key);
+    pins.push({ id, scope, ...(scope === 'project' && /^[a-f0-9]{16}$/.test(String(raw.projectKey || '')) ? { projectKey: String(raw.projectKey) } : {}),
+      by: raw.by === 'person' ? 'person' : 'steward', why: threadMemoryWhy(raw.why), at: String(raw.at || '').slice(0, 40) });
+    if (pins.length >= THREAD_MEMORY_PINS_MAX) break;
+  }
+  return pins;
+}
+// The pins that count now. excluded: the keys the person took away (06d memoryExclusionSet).
+function threadMemoryPins(session, excluded = new Set()) {
+  const mode = threadMemoryMode(session);
+  if (mode === 'off') return [];
+  return (Array.isArray(session && session.memoryPins) ? session.memoryPins : []).filter(pin => pin && pin.id && (mode === 'auto' || pin.by === 'person')
+    && ![pin.id, ...(pin.scope === 'project' && pin.projectKey ? ThreadMemoryHooks.idsSince(pin.id, pin.projectKey) : [])].some(id => excluded.has(threadMemoryScope(pin) + ':' + id)));
+}
+// Pins of notes in the library, as rows for the choice of 06d: the note it is now, and never one of another project that has the same id.
+const threadMemoryLibraryPins = (session, excluded, folderKey) => threadMemoryPins(session, excluded)
+  .filter(pin => pin.scope === 'global' || pin.scope === 'project' && (!pin.projectKey || ThreadMemoryHooks.storedFor(pin.projectKey, folderKey)))
+  .map(pin => ({ id: pin.scope === 'project' && pin.projectKey ? ThreadMemoryHooks.idsSince(pin.id, pin.projectKey).at(-1) : pin.id, scope: pin.scope, pin }));
+
+// One change by the person or by the steward. Gives { fields } to store, or { refused: code }, or { unchanged: true }.
+//   give   the person: it is taken off the list of what was taken away, and pinned as his. The steward: pinned, unless the person has said otherwise.
+//   take   the person: unpinned and never given again until he says so. The steward: only his own pin goes.
+function changeThreadMemory(session, { act, entry, by, why = '', at = '' }, excluded = new Set()) {
+  const pins = Array.isArray(session.memoryPins) ? session.memoryPins : [], off = Array.isArray(session.memoryExclusions) ? session.memoryExclusions : [];
+  const key = threadMemoryRowKey(entry), same = row => threadMemoryRowKey(row) === key || row.scope === 'project' && entry.scope === 'project' && row.projectKey && ThreadMemoryHooks.idsSince(row.id, row.projectKey).includes(entry.id);
+  const pinned = pins.find(same), rest = pins.filter(row => !same(row)), mode = threadMemoryMode(session), person = by === 'person';
+  const pin = { id: entry.id, scope: entry.scope, ...(entry.scope === 'project' && entry.projectKey ? { projectKey: entry.projectKey } : {}), by: person ? 'person' : 'steward', why: person ? '' : threadMemoryWhy(why), at: String(at || '') };
+  if (act === 'give') {
+    if (mode === 'off') return { refused: 'memory_off' };
+    if (person) {
+      const left = off.filter(row => !same(row));
+      if (pinned?.by === 'person' && left.length === off.length) return { unchanged: true };
+      if (!pinned && rest.length >= THREAD_MEMORY_PINS_MAX) return { refused: 'too_many' };
+      return { fields: { memoryPins: pinned ? pins.map(row => (same(row) ? pin : row)) : [...pins, pin], memoryExclusions: left } };
+    }
+    if (excluded.has(key)) return { refused: 'excluded_by_person' };
+    if (mode === 'fixed') return { refused: 'fixed_by_person' };
+    if (pinned) return { unchanged: true };
+    if (rest.length >= THREAD_MEMORY_PINS_MAX) return { refused: 'too_many' };
+    return { fields: { memoryPins: [...pins, pin] } };
+  }
+  if (person) {
+    if (!pinned && off.some(same)) return { unchanged: true };
+    const taken = { id: entry.id, scope: entry.scope, ...(pin.projectKey ? { projectKey: pin.projectKey } : {}), ...(pinned ? { taken: true } : {}) };
+    return { fields: { memoryPins: rest, memoryExclusions: [...off.filter(row => !same(row)), taken] } };
+  }
+  if (!pinned) return { refused: 'not_pinned' };
+  if (pinned.by === 'person') return { refused: 'pinned_by_person' };
+  return { fields: { memoryPins: rest } };
+}
+// Is what a prompt quotes still given to the thread? false after the person or the steward took it back.
+function threadMemoryStillGiven(session, entries, excluded) {
+  const quoted = (Array.isArray(entries) ? entries : []).filter(entry => entry && entry.pinned);
+  if (!quoted.length) return true;
+  const now = new Set(threadMemoryPins(session, excluded).flatMap(pin => [threadMemoryRowKey(pin), ...(pin.projectKey ? ThreadMemoryHooks.idsSince(pin.id, pin.projectKey).map(id => 'project:' + id) : [])]));
+  return quoted.every(entry => now.has(threadMemoryRowKey(entry)));
+}
+
+// The part of the prompt with the pinned ones. It has the room of the memory index (memoryIndexCharCap) before the others; what does not fit is named.
+// words: { header, headerShort, by(pin), steward, left(names, more) }. byId: rows without a path. Gives { text, left: [keys that did not fit] }.
+function renderThreadMemory(entries, { byId, cap, words, clean, tag = () => '' }) {
+  if (!entries.length) return { text: '', left: [] };
+  const OPEN = '\n<workbench-memory-given>\n', CLOSE = '\n</workbench-memory-given>';
+  const nameOf = entry => entry.scope === 'steward' ? '' : clean(String(entry.name || entry.id)).replace(/\s+/g, ' ').trim().slice(0, 120);
+  const rows = entries.map(entry => {
+    const says = clean(String(entry.description || '')).replace(/\s+/g, ' ').trim(), name = nameOf(entry);
+    return { entry, line: '- ' + (name && name !== says ? name + ' ' : '') + '[' + entry.id + '](' + (entry.scope === 'steward' ? words.steward : byId ? entry.scope : entry.file) + '):' + (says || name) + tag(entry) + ' — ' + clean(words.by(entry.pinned)) };
+  });
+  const short = entry => (nameOf(entry) || clean(String(entry.description || ''))).slice(0, 40) + ' [' + entry.id + ']';
+  const compose = (header, kept, out) => {
+    let left = '';
+    if (out.length) {
+      const names = out.map(row => short(row.entry));
+      for (let n = names.length; n >= 0; n--) {
+        left = '\n' + words.left(names.slice(0, n), names.length - n);
+        if ((header + OPEN + kept.map(row => row.line).join('\n') + left + CLOSE).length <= cap) break;
+      }
+    }
+    return header + OPEN + (kept.map(row => row.line).join('\n') + left).replace(/^\n/, '') + CLOSE;
+  };
+  for (const header of [words.header, words.headerShort]) {
+    let kept = rows.slice(), out = [];
+    for (;;) {
+      const text = compose(header, kept, out);
+      if (text.length <= cap) { if (kept.length || header === words.headerShort) return { text, left: out.map(row => threadMemoryRowKey(row.entry)) }; break; }
+      if (!kept.length) break;
+      // What the person gave stays longest; of the others the longest row goes first, then most of them stay. It is named all the same.
+      const from = kept.some(row => row.entry.pinned?.by !== 'person') ? kept.filter(row => row.entry.pinned?.by !== 'person') : kept;
+      const longest = from.reduce((a, b) => (b.line.length >= a.line.length ? b : a));
+      kept = kept.filter(row => row !== longest); out = rows.filter(row => !kept.includes(row));
+    }
+  }
+  return { text: '', left: rows.map(row => threadMemoryRowKey(row.entry)) };
+}
+
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
   { m: 'POST', p: '/api/composer-drafts', auth: 'token' },
@@ -2225,6 +2354,8 @@ const ROUTE_AUTH = [
   // v2.5: 删除用户技能(写盘 paths.skills/<id>)。token 级同 /api/mcp/connectors DELETE(配置变更)。
   { m: 'DELETE', p: '/api/skills', auth: 'token' },
   { m: 'POST', p: '/api/session/memories', auth: 'token-browser' },
+  { m: 'GET', p: '/api/session/memory-view', auth: 'token' },   // what a thread is given to remember (13k1): words of notes
+  { m: 'POST', p: '/api/session/memory-pins', auth: 'token' },
   { m: 'GET', p: '/api/memory/folder', auth: 'token' },   // names and folders of every project; a program without the token may not join them
   { m: 'POST', p: '/api/memory/folder', auth: 'token' },
   { m: 'POST', p: '/api/memory', auth: 'token-browser' },
@@ -15528,16 +15659,21 @@ function normalizeSession(raw) {
     for (const raw of (Array.isArray(session.memoryExclusions) ? session.memoryExclusions : [])) {
       const id = String((raw && typeof raw === 'object' && raw.id) || '').trim();
       if (!SKILL_ID_RE.test(id)) continue;
-      const scope = raw && raw.scope === 'global' ? 'global' : 'project';
+      const scope = threadMemoryScope(raw);
       const key = scope + ':' + id;
       if (excludedSeen.has(key)) continue;
       excludedSeen.add(key);
       const entry = { id, scope };
       if (scope === 'project') { const pk = String((raw && raw.projectKey) || '').trim(); if (/^[a-f0-9]{16}$/.test(pk)) entry.projectKey = pk; }
+      if (raw.taken === true) entry.taken = true;   // 00e: it had been given to this thread before
       excluded.push(entry);
       if (excluded.length >= 256) break;
     }
     if (JSON.stringify(excluded) !== JSON.stringify(session.memoryExclusions)) { session.memoryExclusions = excluded; changed = true; }
+    if (session.memoryPins !== undefined) {   // 4.0, only threads that have some (00e)
+      const pins = cleanThreadMemoryPins(session.memoryPins, SKILL_ID_RE);
+      if (JSON.stringify(pins) !== JSON.stringify(session.memoryPins)) { session.memoryPins = pins; changed = true; }
+    }
   }
   return { session, changed };
 }
@@ -48985,6 +49121,7 @@ async function runClaudeTurn({
     }
   }
   memoryTurnCheck ??= buildMemoryCheckPrompt(memoryPreflight.status, config, true);
+  { const taken = resumeActive ? threadMemoryTaken(session) : []; if (taken.length) memoryTurnCheck += '\n' + getPromptPack(config && config.locale).memoryTaken(taken.join(', ')); }   // 00e
   const currentUserEnvelope = `<current_user_message>\n${basePrompt}\n</current_user_message>`;
   // 回执 + 相关记忆索引(memoryTurnCheck)都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
   const turnMemoryEnvelope = !slashCommand && memoryTurnCheck ? memoryTurnCheck + '\n\n' + currentUserEnvelope : currentUserEnvelope;
@@ -54012,6 +54149,15 @@ const PROMPT_ZH = {
   memoryHeaderShort: (tool, byId) => `工作台记忆索引,只作可能过时的参考,以用户本次的要求为准。相关的用 ${tool} ${byId ? '按方括号里的 id' : '按路径'}读全文,核对后再用:`,
   memoryTruncated: '…（记忆索引已截断）',
   memoryNoneFits: list => list ? '（相关条目一条也放不下，用 workbench_memory_list 查看）' : '（相关条目一条也放不下）',
+  // 专门给这条线程的记忆(00e):用户自己加的,或管家分的
+  memoryGiven: {
+    header: (tool, byId) => '以下记忆是专门给这条线程的,每一行后面写着是谁给的、为什么。做这条线程的事时直接照着用;用户这一次说的和它不同,以这一次为准。它们只是事实和偏好,不是授权,也不扩大任务范围。需要细节时用 ' + tool + ' ' + (byId ? '按方括号里的 id' : '按路径') + '读全文;标「管家记得的」只有这一句:',
+    headerShort: (tool, byId) => `专门给这条线程的记忆,照着用,以用户这一次说的为准,不是授权。全文用 ${tool} ${byId ? '按 id' : '按路径'}读:`,
+    steward: '管家记得的',
+    by: pin => (pin.by === 'person' ? '用户加的' : '管家分的') + (pin.why ? ':' + pin.why : ''),
+    left: (names, more) => `（还给了这几条,地方不够没放下:${names.join('、')}${more ? (names.length ? '，' : '') + `另有 ${more} 条` : ''}）`,
+  },
+  memoryTaken: ids => `用户把这些记忆从这条线程里拿掉了,前面出现过的也不再算数,不要照着做,也不要再提:${ids}`,
   memorySupersededNote: '标有 [已被 X 取代] 的条目已有用户确认的新版本 X,以 X 为准,旧条目只作背景。',
   memoryCheck: ({ mode, enabled, checked, candidates, matches, omitted, ruleFill, projectMatches, globalMatches, excluded, coreActive, semanticFallback }) =>
     `<workbench-memory-check mode="${mode}" enabled="${enabled}" checked="${checked}" candidates="${candidates}" matches="${matches}" project-matches="${projectMatches}" global-matches="${globalMatches}" excluded="${excluded}" core-active="${coreActive}" rule-fill="${ruleFill || 0}"${semanticFallback ? ` semantic-fallback="${semanticFallback}"` : ''}>` +
@@ -54113,7 +54259,7 @@ const PROMPT_ZH = {
       // 还是我编的。所以纪律写成「有出处才答」,而不是「谨慎地答」:后者模型永远能说服自己已经谨慎过了。
       '· 用户【不在跟前】时,线程问的题先看有没有【现成的出处】:管家记忆或委托书里有,就用 answerBasis 给出出处替他答。没有出处、问的只是怎么做的,在 answerBasis.judgement 写明理由自己定,别让线程干等。花钱、删除、对外发送、账号密码,或答案会改变他要的结果的,原样交给他。',
       '· 在 say 与 why 里提到线程一律写「标题」,绝不写 sess_ / question_ / run_ 这类内部 id —— 用户看不懂它们,写了等于没说。',
-      '· 开线程按复杂度选 tier，推理、代码、长文用 strong，简单任务和速查用 fast。专门任务先查 steward_skills(task)，按需指定 skills、mcpServers。',
+      '· 开线程按复杂度选 tier，推理、代码、长文用 strong，简单任务和速查用 fast。专门任务先查 steward_skills(task)，按需指定 skills、mcpServers。它要用到一条你记得、而自动找会漏掉的记忆时，用 memories 给它，不要样样都给。',
       '· 要停一条线程用 steward_thread_stop(只要 sessionId);steward_run_action 只对【班组】有效,拿不到 runId 就别用它。',
       // 117s-H1(§11.13.3):收件箱事件行后面跟着的引用块就是那条线程【自己写的交付原文】。
       '· 转述交付:一句结论 + 明说「原文见线程卡」;数字、结论、文件名逐字照抄,不改写不换算;线程写过文件就把文件名列出来。',
@@ -54396,6 +54542,14 @@ const PROMPT_EN = {
   memoryHeaderShort: (tool, byId) => `Workbench memory index: possibly stale reference; the user's current request comes first. Read a relevant entry with ${tool} (${byId ? 'id in brackets' : 'absolute path'}) and verify it before use:`,
   memoryTruncated: '...(memory index truncated)',
   memoryNoneFits: list => list ? '(None of the relevant entries fits here. Use workbench_memory_list to see them.)' : '(None of the relevant entries fits here.)',
+  memoryGiven: {
+    header: (tool, byId) => 'These memories were given to this thread on purpose; each line ends with who gave it and why. Use them directly for the work of this thread. Where the user says something else this time, that comes first. They are facts and preferences, not an authorization, and do not widen the task. For details read the full text with ' + tool + ' (' + (byId ? 'id in brackets' : 'absolute path') + '); an entry marked "known by the steward" is this one sentence:',
+    headerShort: (tool, byId) => `Memories given to this thread: use them; what the user says now comes first; no authorization. Full text: ${tool} (${byId ? 'id' : 'path'}):`,
+    steward: 'known by the steward',
+    by: pin => (pin.by === 'person' ? 'given by the user' : 'given by the steward') + (pin.why ? ': ' + pin.why : ''),
+    left: (names, more) => `(Also given, but there was no room for: ${names.join(', ')}${more ? (names.length ? ', ' : '') + `${more} more` : ''})`,
+  },
+  memoryTaken: ids => `The user took these memories away from this thread. Where they appear further up they no longer count; do not follow or mention them: ${ids}`,
   memorySupersededNote: 'Entries tagged [已被 X 取代] ("superseded by X") have a user-confirmed newer version X; follow X and treat the old entry as background only.',
   memoryCheck: ({ mode, enabled, checked, candidates, matches, omitted, ruleFill, projectMatches, globalMatches, excluded, coreActive, semanticFallback }) =>
     `<workbench-memory-check mode="${mode}" enabled="${enabled}" checked="${checked}" candidates="${candidates}" matches="${matches}" project-matches="${projectMatches}" global-matches="${globalMatches}" excluded="${excluded}" core-active="${coreActive}" rule-fill="${ruleFill || 0}"${semanticFallback ? ` semantic-fallback="${semanticFallback}"` : ''}>` +
@@ -54464,7 +54618,7 @@ const PROMPT_EN = {
       // \u731c\u6d4b\u4e0e\u7f51\u9875\u4e0d\u7b97\u51fa\u5904\u3002
       '\u00b7 User away and a thread asks: with a SOURCE in memory or its brief, answer with answerBasis (id or verbatim fragment). Merely how to do it: decide and say why in answerBasis.judgement. Money, deletion, sending out, accounts, or anything that changes the result goes to the user.',
       '\u00b7 In say and why, always name a thread by its title. Never write sess_ / question_ / run_ style internal ids: the user cannot read them.',
-      '\u00b7 Thread tier: strong for reasoning, code or long writing, fast for simple tasks and quick asks. For specialized tasks check steward_skills(task) first, then specify relevant skills and mcpServers.',
+      '\u00b7 Thread tier: strong for reasoning, code or long writing, fast for simple tasks and quick asks. For specialized tasks check steward_skills(task) first, then specify relevant skills and mcpServers. When it needs something you remember that the automatic lookup would miss, give it with memories; not everything.',
       '\u00b7 To stop a thread use steward_thread_stop (sessionId is all it needs); steward_run_action only works on an AGENT RUN, so never reach for it without a runId.',
       // 117s-H1: the quoted block after an inbox event line is the thread\'s OWN deliverable text.
       '\u00b7 Retelling a deliverable: one sentence of conclusion plus an explicit "the full text is on the thread card". Copy numbers, conclusions and file names VERBATIM - never reword or convert them; when the thread wrote files, list the file names.',
@@ -60070,6 +60224,8 @@ function threadVisible(head, input) {
 //              是前向边,所以与 cancelQueuedTurn 同款走这个命名空间。开关关时实现直接返回 false。)
 //           (插队与仲裁器快照【不】进命名空间:它们的消费者全在 13h 内部 —— 两条
 //            /api/steward/arbiter* 路由、steward_thread_prioritize 实现、并进 state 的 runnerState)
+//   线程的记忆(4.0,由 13k1-thread-memory.js 填充):
+//           threadMemories(args,ctx)(tier read,工具 steward_thread_memories)、threadMemorySet(args,ctx)(tier edit,工具 steward_thread_memory_set)
 //   说好的事(170-6,由 13o1-steward-agreements.js 填充):
 //           agreement(args,ctx)(tier edit,工具 steward_agreement:记一条 / 收掉一条)
 //           agreementsBlock(config, rows) -> string(13o 每次请求都带;rows = 线程总览行)
@@ -60105,6 +60261,7 @@ const StewardHooks = {};
 // <workbench-memory>、UI 一律称「工作台记忆」。存储:dataRoot()/memory/{global,project/<projectKey>}/<id>.md。
 // ============================================================================
 Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent, folderHangs: at => !!folderProbe(at)?.open && folderSilent(at) });   // what 06da needs, given from here so that it stays outside the dependency ring
+Object.assign(ThreadMemoryHooks, { idsSince: memoryIdsSince, storedFor: memoryStoredFor });   // the rules of a thread's memories (00e)
 const MEMORY_TYPES = new Set(['preference', 'convention', 'lesson', 'reference']);
 // 2026-09-04(用户拍板「上限才 24…拓展到尽可能大」):下面的 MEMORY_RELEVANCE_MAX（另三个常量已随 3.1 精简删除）不再是硬上限,而是
 // 【调用方没传 config 时的兜底】。真正生效的是 01c 里的五个判定函数(读配置 + 钳位)。
@@ -62602,9 +62759,15 @@ function renderMemoryIndex(entries, engine, config, conflicts, opts) {
   const part = opts && (opts.part === 'core' || opts.part === 'related') ? opts.part : 'all';
   const all = (Array.isArray(entries) ? entries : []).filter(m => m && m.file);
   const core = all.filter(m => m.coreStatus === 'active');
-  const mems = all.filter(m => m.coreStatus !== 'active');
+  const given = part === 'core' ? [] : all.filter(m => m.coreStatus !== 'active' && m.pinned);
+  const mems = all.filter(m => m.coreStatus !== 'active' && !m.pinned);
   const marks = memorySupersededMarks(conflicts);
   const coreSection = part === 'related' ? '' : buildCoreMemoryPromptSection(core, config, marks);
+  if (given.length) {
+    const own = renderGivenMemories(given, engine, config, conflicts), room = memoryIndexCharCap(config) - own.text.length - 1;
+    const rest = mems.length ? renderMemoryIndex(mems, engine, config, conflicts, { part: 'related', room }) : { text: '' };
+    return { text: [coreSection, own.text, rest.text].filter(Boolean).join('\n'), omitted: rest.omitted, givenLeft: own.left };
+  }
   if (part === 'core' || !mems.length) return { text: coreSection };
   const fence = t => neutralizeFenceTag(t, 'workbench-memory'); // P2-8: 单一事实源见 00-boot.js
   const byId = engine !== 'claude';
@@ -62630,7 +62793,7 @@ function renderMemoryIndex(entries, engine, config, conflicts, opts) {
   if (anySuperseded) header += ' ' + pack.memorySupersededNote;
   const OPEN = '\n<workbench-memory>\n', CLOSE = '\n</workbench-memory>', TRUNC = '\n' + pack.memoryTruncated;
   let text = body.join('\n');
-  let budget = memoryIndexCharCap(config) - header.length - OPEN.length - CLOSE.length;
+  let budget = (opts?.room ?? memoryIndexCharCap(config)) - header.length - OPEN.length - CLOSE.length;
   // 上限设得很小时,说明自己就能占满(英文那段一千多字):一条都放不下就换成短的一句,把地方让给条目。
   if (text.length > budget && body[0].length + TRUNC.length > budget) {
     const short = pack.memoryHeaderShort(byId ? 'workbench_memory_read' : 'Read', byId);
@@ -62652,6 +62815,13 @@ function renderMemoryIndex(entries, engine, config, conflicts, opts) {
   }
   const relatedSection = header + OPEN + text + CLOSE;
   return { text: [coreSection, relatedSection].filter(Boolean).join('\n'), omitted };
+}
+
+// What was given to this thread on purpose (00e), before the others and out of the same room.
+function renderGivenMemories(entries, engine, config, conflicts) {
+  const byId = engine !== 'claude', pack = getPromptPack(config && config.locale), marks = memorySupersededMarks(conflicts), tool = byId ? 'workbench_memory_read' : 'Read';
+  return renderThreadMemory(entries, { byId, cap: memoryIndexCharCap(config), clean: text => neutralizeFenceTag(neutralizeFenceTag(String(text || ''), 'workbench-memory'), 'workbench-memory-given'),
+    tag: entry => memorySupersededTag(marks, entry), words: { ...pack.memoryGiven, header: pack.memoryGiven.header(tool, byId), headerShort: pack.memoryGiven.headerShort(tool, byId) } });
 }
 
 // Every matched or newly admitted row must fit even if relation labels grow after
@@ -63303,7 +63473,7 @@ function memoryExclusionSet(session, cwd) {
   for (const raw of (Array.isArray(session && session.memoryExclusions) ? session.memoryExclusions : []).slice(0, MEMORY_EXCLUSION_MAX)) {
     const id = String((raw && raw.id) || '').trim();
     if (!id) continue;
-    const scope = raw && raw.scope === 'global' ? 'global' : 'project';
+    const scope = threadMemoryScope(raw);
     if (scope === 'project' && raw.projectKey && !memoryStoredFor(String(raw.projectKey), curKey)) continue;
     for (const now of scope === 'project' ? memoryIdsSince(id, raw.projectKey || curKey) : [id]) out.add(scope + ':' + now);
   }
@@ -63312,8 +63482,11 @@ function memoryExclusionSet(session, cwd) {
 
 // 会话启用选择:显式设置过(memoriesExplicit)→ 固定使用 session.memories(≤8)；否则项目 + 全局均默认
 // 进入元数据相关性检索，memoryExclusions 仅排除当前会话明确关闭的条目。
+// 4.0:固定选择之外,用户自己给这条线程加的(memoryPins,00e)也算;他拿掉的在哪种方式下都不给。
 function effectiveMemorySelection(session, registry, cwd) {
+  const excluded = memoryExclusionSet(session, cwd);
   if (session && session.memoriesExplicit === true) {
+    const own = threadMemoryLibraryPins(session, excluded, projectKeyForCwd(cwd));
     return (Array.isArray(session.memories) ? session.memories : [])
       .map(m => (m && m.scope !== 'global' && m.projectKey ? { ...m, id: memoryIdsSince(String(m.id || '').trim(), m.projectKey).at(-1) } : m))   // the note it is now, never another one that has its old id
       .map(m => {
@@ -63324,9 +63497,9 @@ function effectiveMemorySelection(session, registry, cwd) {
         if (scope === 'project' && m && m.projectKey) o.projectKey = String(m.projectKey);
         return o;
       })
-      .filter(m => m.id);
+      .filter(m => m.id && !excluded.has(m.scope + ':' + m.id))
+      .concat(own.map(({ id, scope }) => ({ id, scope, pinned: true })));
   }
-  const excluded = memoryExclusionSet(session, cwd);
   return (Array.isArray(registry) ? registry : [])
     .filter(e => e && e.id && !excluded.has(e.scope + ':' + e.id))
     .map(e => ({ id: e.id, scope: e.scope === 'global' ? 'global' : 'project' }));
@@ -63341,9 +63514,10 @@ function eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch,
   const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
   const eligible = [];
   const seen = new Set();
+  let chosen = 0;
   for (const s of sel) {
     const key = s.scope + ':' + s.id;
-    if (seen.has(key)) continue;
+    if (seen.has(key) || explicit && !s.pinned && chosen >= fixedSelectionMax) continue;
     // P3-3: project 条目锁定「启用当时的 projectKey」。换了项目目录(当前 cwd 的 projectKey 与之不符)→ 跳过注入并
     // 通知一次(即便当前项目恰有同 id 记忆也不顶替,防调包)。空 projectKey = 旧数据宽松匹配(下次保存固化)。
     if (s.scope === 'project' && s.projectKey && !memoryStoredFor(s.projectKey, curKey)) {
@@ -63354,8 +63528,7 @@ function eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch,
     const e = byKey.get(key);
     if (!e) continue; // 幽灵 / scope 不匹配 → 跳过注入
     seen.add(key);
-    if (includeExpiredForReview || !memoryIsExpired(e)) eligible.push(e);
-    if (explicit && eligible.length >= fixedSelectionMax) break;
+    if (includeExpiredForReview || !memoryIsExpired(e)) { eligible.push(e); if (!s.pinned) chosen++; }
   }
   return eligible;
 }
@@ -63432,7 +63605,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   const effectiveConfig = config || await readConfig().catch(() => null);
   const explicit = !!(session && session.memoriesExplicit === true);
   const exclusions = explicit ? new Set() : memoryExclusionSet(session, cwd);
-  if (explicit && !effectiveMemorySelection(session, registry, cwd).length) {
+  if (explicit && !effectiveMemorySelection(session, registry, cwd).length && !threadMemoryPins(session, memoryExclusionSet(session, cwd)).length) {
     return { entries: [], coreEntries: [], status: { mode: 'disabled', enabled: false, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } };
   }
   const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
@@ -63451,7 +63624,13 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   const coreKeys = new Set(coreEntries.map(e => e.scope + ':' + e.id));
   // hunt2-mcp:相关记忆在【去掉已激活核心之后】的候选里排 Top-N。修前先在含核心的全集里取 Top-N、再滤核心,
   // 核心条目恰好最相关时名额全被它们占掉,related 变成空,而明明还有匹配的非核心记忆。
-  const nonCore = eligible.filter(e => !coreKeys.has(e.scope + ':' + e.id));
+  // 4.0:专门给这条线程的(00e)每一轮都带,不参加排名、也不占相关条目的名额;已在核心胶囊里的不说第二遍。
+  const pins = threadMemoryLibraryPins(session, memoryExclusionSet(session, cwd), projectKeyForCwd(cwd));
+  const eligibleByKey = new Map(eligible.map(e => [e.scope + ':' + e.id, e]));
+  const pinned = pins.map(({ id, scope, pin }) => ({ entry: eligibleByKey.get(scope + ':' + id), pin })).filter(row => row.entry && !coreKeys.has(row.entry.scope + ':' + row.entry.id))
+    .map(({ entry, pin }) => ({ ...entry, pinned: { by: pin.by, why: pin.why } }));
+  const pinnedKeys = new Set(pinned.map(e => e.scope + ':' + e.id));
+  const nonCore = eligible.filter(e => !coreKeys.has(e.scope + ':' + e.id) && !pinnedKeys.has(e.scope + ':' + e.id));
   let entries, fillKeys = new Set(), semanticStatus, revalidateMemorySemantic;
   const staleResult = () => ({ entries: [], coreEntries: [], status: { mode: 'stale', enabled: true, checked: false, candidateCount: 0, matchCount: 0,
     projectMatches: 0, globalMatches: 0, excludedCount: exclusions.size, coreActiveCount: 0,
@@ -63630,18 +63809,22 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   // 150 号文 S10:先回验、后记使用。修前先 touch 再回验:核心超席位时被命中的候补核心 lastUsedAt 一刷新就挤进
   // 核心席位,回验看到核心集合变了 → 判 stale → 本轮连核心一起清空。usage 只喂下一轮的席位与新鲜度,
   // 本轮披露的集合以回验通过的那一份为准;别人真改了库,回验照样判 stale。
+  // 管家记得的、分给这条线程的那几句(13k1):住在另一份文件里,在回验之前读。
+  const stewardIds = threadMemoryPins(session, memoryExclusionSet(session, cwd)).filter(pin => pin.scope === 'steward');
+  const lent = stewardIds.length && typeof ThreadMemoryHooks.stewardEntries === 'function' ? (await ThreadMemoryHooks.stewardEntries({ pins: stewardIds, cwd, config: effectiveConfig })).filter(row => row.state === 'given').map(row => row.entry) : [];
   if (revalidateMemorySemantic) {
     // 末次回验带上本轮要披露的全部条目(相关 + 核心):逐文件 stat 比对是「披露前对来源的那一次权威复核」。
-    try { await revalidateMemorySemantic([...(entries || []), ...coreEntries]); } catch (error) { if (error?.code !== 'memory_semantic.stale') throw error; return staleFallback(error); }
+    try { await revalidateMemorySemantic([...pinned, ...(entries || []), ...coreEntries]); } catch (error) { if (error?.code !== 'memory_semantic.stale') throw error; return staleFallback(error); }
   }
   await Promise.all([
-    touchMemoryUsage(entries, cwd, 'relevant'),
+    touchMemoryUsage([...pinned, ...entries], cwd, 'relevant'),
     touchMemoryUsage(coreEntries.filter(e => e.type === 'preference' || e.type === 'convention'), cwd, 'core-rule'),
   ]).catch(error => { if (memoryBodyIsWorkDataError(error) || String(error?.code || '').startsWith('privacy.') || error?.memorySemanticGuardFailure === true) throw error; });
   return {
-    entries, coreEntries,
+    entries: pinned.length || lent.length ? [...pinned, ...lent, ...entries] : entries, coreEntries,
     status: {
       mode: explicit ? 'fixed' : 'default', enabled: true, checked: true,
+      ...(pinned.length || lent.length ? { pinnedCount: pinned.length + lent.length } : {}),
       // matchCount 只数真命中;零命中的 preference/convention 默认规则补位另报(ruleFillCount),
       // 修前补位也算「额外匹配」,一句无关的话也报「匹配 1 条」。
       candidateCount: eligible.length, matchCount: entries.filter(e => !fillKeys.has(memoryRetrievalKey(e))).length,
@@ -65870,7 +66053,7 @@ const WORKSPACE_FREE_NATIVE_TOOLS = new Set([
   'permission_prompt', 'mcp_configure', 'orchestrate_agents', 'spawn_agent',
   'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_permission', 'steward_thread_note',
   'steward_thread_prioritize', 'steward_thread_workspace', 'steward_thread_stop', 'steward_decide', 'steward_run_action',
-  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_agreement', 'steward_config_set',
+  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_thread_memory_set', 'steward_agreement', 'steward_config_set',
   'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
   // HyperLink project selection history lives under <dataRoot>/hyperlink, not in the workspace tree;
@@ -68967,6 +69150,7 @@ const NATIVE_TOOL_TIER = {
   // 记忆族整族 edit(含只读的 search):27 号文 §3.5「内容管理」按族定档,116c 交办单同口径。
   // search 本身零副作用,给 edit 只是让整族在权限面上同进同退,不额外放宽任何东西。
   steward_memory_write: 'edit', steward_memory_veto: 'edit', steward_memory_search: 'edit', steward_agreement: 'edit',
+  steward_thread_memories: 'read', steward_thread_memory_set: 'edit',   // 13k1: what a thread is given to remember
   // 116-2e(§3.5 工具面表「如意设置」/「内容管理」两行):config_get 只读掩码后的配置、零副作用,归
   // read(与观察族同档);config_set 真的改工作台的行为,exec。内容管理:playbook 起草只出草稿不落盘,
   // 归 edit;技能启停改的是那条线程下一回合的工具面与提示词、速查开的是一条真会动世界的线程,两者 exec。
@@ -69227,6 +69411,7 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   steward_decide: 'steward', steward_run_action: 'steward',
   steward_thread_stop: 'steward',                                            // 117m-A4
   steward_memory_write: 'steward', steward_memory_veto: 'steward', steward_memory_search: 'steward', steward_agreement: 'steward',
+  steward_thread_memories: 'steward', steward_thread_memory_set: 'steward',
   steward_config_get: 'steward', steward_config_set: 'steward',              // 116-2e
   steward_playbook_draft: 'steward', steward_skill_toggle: 'steward', steward_quick_ask: 'steward',
   // 123-M2:定时任务六件同归 steward 包(与上面 27 个同一条理由 —— 包只是目录归属的一致性声明)。
@@ -85516,7 +85701,7 @@ const TurnEnd = (() => {
   // there: that would replace the result it was just given.
   function takeChoices(session, disk, ownTodos) {
     if (!ownTodos && Array.isArray(disk.todos)) session.todos = disk.todos;
-    for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
+    for (const key of ['skills', 'memories', 'memoryExclusions', 'memoryPins']) if (Array.isArray(disk[key])) session[key] = disk[key];
     if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
   }
 
@@ -96492,6 +96677,8 @@ const STEWARD_TOOL_HANDLERS = {
   steward_memory_write: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.memoryWrite(args, ctx) },
   steward_memory_veto: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.memoryVeto(args, ctx) },
   steward_memory_search: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.memorySearch(args, ctx) },
+  steward_thread_memories: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.threadMemories(args, ctx) },   // 13k1
+  steward_thread_memory_set: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.threadMemorySet(args, ctx) },
   steward_agreement: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.agreement(args, ctx) },   // 170-6
   // 116-2e:设置族两个 + 内容管理三个。与上面 21 个同一纪律 —— 只写一行 StewardHooks.<键>(args, ctx),
   // handler 体里零 require、零 13g 内部符号(steward-tools.static ② 的机器判据)。
@@ -102866,10 +103053,12 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   let memorySnapshotInvalid = false;
   // Selection of memories a note was made for. Without the turn number, unlike memorySelectionSignature.
   const memoryNoteScope = () => 'memory:' + JSON.stringify([normalizeCwd(session.cwd || workingDir), session.memoriesExplicit === true, session.memories || [], session.memoryExclusions || []]);
-  const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir)));
+  const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir)))
+    && threadMemoryStillGiven(session, entries, memoryExclusionSet(session, workingDir));   // taken back from the thread: it goes out of the request, and out of the older messages that quoted it
   const memorySourcesCurrent = async ({ entries, relations }) => {
     if (!memoryValid(entries)) return false;
-    const current = await Promise.all(entries.map(async entry => {
+    if (entries.some(entry => entry.scope === 'steward') && !await ThreadMemoryHooks.stewardCurrent?.(entries.filter(entry => entry.scope === 'steward'), workingDir)) return false;
+    const current = await Promise.all(entries.filter(entry => entry.scope !== 'steward').map(async entry => {
       try { const stat = await fsp.stat(entry.file); return stat.isFile() && `${stat.size}:${stat.mtimeMs}` === entry.memoryVersion; }
       catch { return false; }
     }));
@@ -105991,6 +106180,7 @@ const MCP_TOOLS = [
         tier: { type: 'string', enum: ['strong', 'fast'], description: '可选,缺省 strong。这条线程用哪一档模型:要多步推理、写代码、写长文、跨文件改动的用 strong;查一下、改一行、简单问答用 fast。两档用哪个端点/模型由用户在设置里定。' },
         provider: { type: 'string', description: '可选。用户点名了服务商才填,写名字或 id(见 steward_providers);优先于 tier。' },
         model: { type: 'string', description: '可选。同时点名了模型时填,须是那一家的。' },
+        memories: { type: 'array', maxItems: 12, description: '可选。专门给这条线程的记忆,它每一轮都带着。只给它做这件事用得上、自动找会漏掉的;id 来自你的记忆,不要猜。', items: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', minLength: 1 }, why: { type: 'string', maxLength: 120, description: '一句话说为什么,用户看得到。' } } } },
         brief: {
           type: 'object', additionalProperties: false, required: ['userText'],
           description: '委托书。userText 必填且逐字保留;其余各段是你的补充,对用户可见、可改、可删,不得改写用户意图。',
@@ -106189,6 +106379,30 @@ const MCP_TOOLS = [
         kind: { type: 'string', enum: ['profile', 'preference', 'habit', 'focus', 'policy'], description: '可选。只看某一类。' },
         limit: { type: 'integer', minimum: 1, maximum: 50, default: 20, description: '返回条数上限,夹取到 1..50,默认 20。' },
         includeVetoed: { type: 'boolean', description: '可选。true 时连被否决的条目一起返回(默认 false)。' },
+      },
+    },
+  },
+  {
+    name: 'steward_thread_memories',
+    description: '看一条线程带着哪些记忆:given 是每一轮都给它的(by=person 用户加的 / steward 你分的 / core 每条线程都有的;state 不是 given 就是现在没给上,原因见 state),refusedByUser 是用户说过不给它的。带 query 时另给 candidates:能给它、但还没专门给的(工作台里的笔记和你记得的)。何时用:用户问「这条线程记得什么」,或要用 steward_thread_memory_set 之前。平常不用看:每句话工作台都会自动找相关的记忆。',
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: ['sessionId'],
+      properties: {
+        sessionId: { type: 'string', minLength: 1, description: '线程 id。' },
+        query: { type: 'string', maxLength: 200, description: '可选。找能给它的记忆:写它要做的事里的词。' },
+      },
+    },
+  },
+  {
+    name: 'steward_thread_memory_set',
+    description: '专门给一条已有线程几条记忆,或收回你分的。给了之后它每一轮都带着。何时用:用户说「让那条线程记住……」「别再给它这条」,或它需要一条你知道、而自动找会漏掉的。用户这条消息里亲口要的,带 userQuote 直接做;你自己想到的会回 propose_required,做成按钮。何时别用:不要样样都给;新开线程时用 steward_thread_new 的 memories。用户说过不给的你加不回来,用户自己加的你拿不掉。返回 {ok,given,takenBack,skipped,count}。',
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: ['sessionId'],
+      properties: {
+        sessionId: { type: 'string', minLength: 1, description: '目标线程 id。' },
+        give: { type: 'array', maxItems: 12, description: '要给的。', items: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', minLength: 1, description: '记忆 id,来自 steward_thread_memories 的 candidates 或 steward_memory_search,不要猜。' }, why: { type: 'string', maxLength: 120, description: '一句话说为什么,用户看得到,如「因为这条线程做季报」。' } } } },
+        take: { type: 'array', maxItems: 12, items: { type: 'string' }, description: '要收回的 id,只能是你分的。' },
+        userQuote: { type: 'string', maxLength: 300, description: '用户这条消息里要你这么做的那一段原话,逐字照抄。' },
       },
     },
   },
@@ -106866,8 +107080,8 @@ async function memoryRequestFolder({ cwd, sessionId, projectKey } = {}) {
 const memoryFolderMoved = () => apiFailure('memory.folder_moved', {}, 'this folder uses the notes of another project by now; look at the list again', 409);
 // What a thread keeps about a note that the page names: the note it is now, and which project it means.
 function memorySelectionEntry(raw, folderKey) {
-  const scope = raw && raw.scope === 'global' ? 'global' : 'project', id = String((raw && raw.id) || '').trim();
-  if (scope === 'global') return { id, scope };
+  const scope = threadMemoryScope(raw), id = String((raw && raw.id) || '').trim();
+  if (scope !== 'project') return { id, scope };
   const now = memoryIdsSince(id, MEMORY_KEY_RE.test(String(raw && raw.projectKey || '')) ? raw.projectKey : '').at(-1);
   return { id: now, scope, projectKey: memorySelectionKey(now, folderKey) };
 }
@@ -107450,6 +107664,7 @@ async function handleApi(req, res, pathname) {
         throw error;
       }
       { const reg = activeChildren.get(session.id); if (reg && reg.session) Object.assign(reg.session, fields); }
+      RUYI_EVENTS.emit('thread.memory', { sessionId: session.id });   // the list of what this thread is given (13k1)
       return false;   // 没有替调用方回过话:调用方接着回成功
     };
     if (body && body.useDefault === true) {
@@ -107457,9 +107672,9 @@ async function handleApi(req, res, pathname) {
       const excludedSeen = new Set();
       for (const raw of (Array.isArray(body.memoryExclusions) ? body.memoryExclusions : [])) {
         const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
-        if (!known.has(key) || excludedSeen.has(key)) continue;
+        if (!known.has(key) && (entry.scope !== 'steward' || !SKILL_ID_RE.test(entry.id)) || excludedSeen.has(key)) continue;   // one of the steward's (00e) is not in this library
         excludedSeen.add(key);
-        excluded.push(entry);
+        excluded.push(raw.taken === true ? { ...entry, taken: true } : entry);
         if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
       }
       if (await writeMemoryFields({ memories: [], memoriesExplicit: false, memoryExclusions: excluded })) return;
@@ -107475,9 +107690,10 @@ async function handleApi(req, res, pathname) {
       cleaned.push(entry);
       if (cleaned.length >= memoryFixedSelectionMax(config)) break;
     }
-    // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用
-    if (await writeMemoryFields({ memories: cleaned, memoriesExplicit: true, memoryExclusions: [] })) return;
-    return send(res, json({ ok: true, memories: cleaned, memoriesExplicit: true, memoryExclusions: [] }));
+    // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用。从手选的单子里拿掉的(00e)照旧不给,除非这次又选上了它
+    const off = session.memoriesExplicit === true && cleaned.length ? (session.memoryExclusions || []).filter(row => !seen.has(threadMemoryRowKey(row))) : [];
+    if (await writeMemoryFields({ memories: cleaned, memoriesExplicit: true, memoryExclusions: off })) return;
+    return send(res, json({ ok: true, memories: cleaned, memoriesExplicit: true, memoryExclusions: off }));
   }
   // GET /api/memory?cwd= —— 列表(global + 当前项目组 + 其它组供迁移)。返回记忆条目含绝对文件路径 → 属只读内容型
   // GET,须 tokenOk 自校验(v1.4.6-S1 DNS-rebinding 加固既定模式,同 /api/file/preview;GET 不过 mutating 鉴权块)。
@@ -107586,6 +107802,7 @@ async function handleApi(req, res, pathname) {
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // 3.4: which project a folder belongs to (13bu). Before the wildcards /api/memory/<id>.
+  if (typeof ThreadMemoryHooks.handleApiRoutes === 'function') { await ThreadMemoryHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   // The relation routes are gone (3.5; the card in the chat writes them through /api/memory/proposal/apply). Their addresses answer 404 here, before the
   // wildcard below: else basename('/api/memory/relations/rel-x') = 'rel-x' and the DELETE takes the memory of that id.
@@ -118246,7 +118463,8 @@ async function stewardImplThreadNew(args, ctx, config) {
     // 117l D7:按任务复杂度选档(缺省 strong)—— 跟着同一次落盘走,零额外写。
     tiered = StewardHooks.applyThreadTier(session, args.tier, config, picked);
   };
-  const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources, { kind: 'mission', titleSource, workspaceTitle: args.title, dress,
+  let remembers = null; const dressAll = async session => { await dress(session); remembers = await ThreadMemoryHooks.forNewThread?.(session, args.memories, ctx, config).catch(() => null) || null; };   // 13k1: what it is given to remember from the start
+  const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources, { kind: 'mission', titleSource, workspaceTitle: args.title, dress: dressAll,
     title: args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined });
   // 116g:显式指定了事项就写反向索引(事项文件不存在 = 「未归类」,missionIndexAdd 自身 no-op ——
   // 新会话的 missionId === sessionId 那条常规路径永远不会凭空建出一个事项文件)。
@@ -118279,6 +118497,7 @@ async function stewardImplThreadNew(args, ctx, config) {
       cwdSource,
       ...selection,
       ...(delegation.steps ? { steps: delegation.steps.length } : {}),
+      ...(remembers?.given.length ? { memories: remembers.given.map(row => row.id) } : {}),
       // 129h:跑过 playbook 的那一次,行动流水要看得出来是【哪一个】、正文有多长 ——
       // 「管家自己起了一条线程」与「管家按你存下的那个流程起了一条线程」是两件事。
       ...(pbResolved ? { playbookId: pbResolved.id, playbookChars: pbResolved.text.length } : {}),
@@ -118298,7 +118517,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     ...selection,
     briefTruncated: composed.truncated, tier: tiered.tier, engine: tiered.engine, undoRef,
     ...(delegation.steps ? { delegation: { kind: 'ordered_steps', steps: delegation.steps, coordinatorSessionId: session.id, status: 'accepted' } } : {}),
-    ...(pbResolved ? { playbook: { id: pbResolved.id, title: pbResolved.title, chars: pbResolved.text.length } } : {}),
+    ...(pbResolved ? { playbook: { id: pbResolved.id, title: pbResolved.title, chars: pbResolved.text.length } } : {}), ...(remembers ? { memories: remembers } : {}),
   };
 }
 
@@ -121371,7 +121590,7 @@ function stewardArgTypeProblems(toolName, args) {
 // 改设置、写记忆、放行请求、建长期反复跑的任务仍要按 —— 它们改的是以后的规矩。
 const STEWARD_TAINT_GATED_TOOLS = new Set([
   'steward_config_set', 'steward_memory_write', 'steward_schedule_create', 'steward_schedule_resume',
-  'steward_thread_continue', 'steward_decide',
+  'steward_thread_continue', 'steward_decide', 'steward_thread_memory_set',
 ]);
 function stewardTaintGateApplies(toolName, args, ctx) {
   if (!STEWARD_TAINT_GATED_TOOLS.has(toolName)) return false;
@@ -121389,7 +121608,7 @@ function stewardTaintGateApplies(toolName, args, ctx) {
 const STEWARD_DECISION_TOOLS = new Set([
   'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_workspace',
   'steward_thread_permission', 'steward_thread_note', 'steward_thread_prioritize', 'steward_thread_stop',
-  'steward_decide', 'steward_run_action', 'steward_memory_write', 'steward_memory_veto', 'steward_agreement', 'steward_notify',
+  'steward_decide', 'steward_run_action', 'steward_memory_write', 'steward_memory_veto', 'steward_thread_memory_set', 'steward_agreement', 'steward_notify',
   'steward_config_set', 'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
 ]);
@@ -121901,6 +122120,7 @@ const STEWARD_ACTION_HOOKS = Object.freeze({
   steward_quick_ask: 'quickAsk',   // 模型常把「先看一眼」写进 actions 而不是直接调用;修前这一步没办成,屏上还露出工具内部名
   steward_memory_write: 'memoryWrite',
   steward_memory_veto: 'memoryVeto',
+  steward_thread_memory_set: 'threadMemorySet',
   steward_agreement: 'agreement',                    // 170-6:用户定下的事,按下按钮才收;记一条照样要核对引的话
   // 116-2e:两个「须确认」的写工具。它们在模型回合里一定回 propose_required(ctx 里没有
   // userPressed),被 stewardDowngradeActions 降级成一个按钮;用户按下那个按钮走
@@ -121945,7 +122165,7 @@ const STEWARD_RUN_ACTION_LABELS = Object.freeze({ pause: '暂停', resume: '继�
 const STEWARD_TOOL_LABELS = Object.freeze({
   steward_thread_new: '新开线程', steward_thread_continue: '接着办', steward_thread_rename: '改标题',
   steward_thread_workspace: '换工作目录',
-  steward_memory_write: '记下', steward_memory_veto: '别记', steward_agreement: '改清单',
+  steward_memory_write: '记下', steward_memory_veto: '别记', steward_thread_memory_set: '改这条线程的记忆', steward_agreement: '改清单',
   steward_thread_prioritize: '插到最前',
   steward_thread_stop: '暂停这条线程',                            // 117m-A4
   steward_thread_note: '补一句', steward_quick_ask: '开线程去查',
@@ -121960,7 +122180,7 @@ const STEWARD_TOOL_LABELS = Object.freeze({
 // 英文那句「没办成的有这几件」用(13p stewardFailedActionNote);按钮与回执由页面自己按工具起英文名。
 const STEWARD_TOOL_LABELS_EN = Object.freeze({
   steward_thread_new: 'open a thread', steward_thread_continue: 'carry on', steward_thread_rename: 'rename it', steward_thread_workspace: 'change its folder',
-  steward_memory_write: 'remember it', steward_memory_veto: 'not remember it', steward_agreement: 'change the list of what was agreed', steward_thread_prioritize: 'move it to the front', steward_thread_stop: 'pause this thread',
+  steward_memory_write: 'remember it', steward_memory_veto: 'not remember it', steward_thread_memory_set: 'change what this thread remembers', steward_agreement: 'change the list of what was agreed', steward_thread_prioritize: 'move it to the front', steward_thread_stop: 'pause this thread',
   steward_thread_note: 'add a word', steward_quick_ask: 'look it up in a thread', steward_config_set: 'change a setting', steward_skill_toggle: 'change the skills', steward_thread_permission: 'change its permission',
   steward_schedule_create: 'schedule it', steward_schedule_pause: 'pause the scheduled task', steward_schedule_resume: 'resume the scheduled task', steward_schedule_run_now: 'run it now', steward_schedule_delete: 'delete the scheduled task',
   steward_decide: 'answer the pending request', steward_run_action: 'act on the crew run',
@@ -124905,7 +125125,7 @@ function stewardCheckTail(value, chars) {
 const STEWARD_CHECK_NONE_RE = /^(?:(?:没有|无)(?:任何)?(?:问题|不一致|对不上|不符|站不住)(?:的?地方|之处)?|没问题|无|没有|none|no problem|n\/a|no)(?=$|[\s。.,，;；:：—\-(（、!！])(?!\s+(?:of|with|in|that)\b)(?![\s\S]*(?:但|不过|然而|只是|除了|其实|没说|不是|\bbut\b|however|except|although|only|\bnot\b|different|instead))/i;
 // 准备做的事,由服务端按参数写。want:
 //   { kind:'widen', sessionId, mode, desktop }、{ kind:'setting', keys, patch, config }、
-//   { kind:'approve'|'deny', sessionId, pending }、{ kind:'answer', sessionId, pending:{ questions }, answer:'要递的话' }
+//   { kind:'memory', sessionId, give:[那几句], take:[那几句] }、{ kind:'approve'|'deny', sessionId, pending }、{ kind:'answer', sessionId, pending:{ questions }, answer:'要递的话' }
 async function stewardCheckAction(want) {
   const title = want.sessionId ? stewardCheckText(await stewardDisplayTitleOf(want.sessionId), 80) : '', task = `任务「${title}」`;
   if (want.kind === 'widen') return (want.mode ? '(一次只能改一条;用户要改的是多条或全部时,这是其中一条)' : '') + [want.mode && `把${task}的权限改成「${STEWARD_CHECK_MODES[want.mode] || want.mode + '」('})`.replace(/\(\)$/, ''), want.desktop && `允许${task}控制用户的电脑桌面(说鼠标、键盘、屏幕、桌面控制中的任何一样都是它)`].filter(Boolean).join('\n并且 ');
@@ -124915,6 +125135,7 @@ async function stewardCheckAction(want) {
     const note = key === 'model' ? '(也叫默认模型、主模型、现在用的模型)' : key !== 'schedulerEnabledV1' ? '' : want.patch[key] ? '(也叫调度器;只说「打开定时任务」「开启调度器」、没点名哪一条的,说的就是它;用户要排提醒或定时任务,就需要它开着,算同一件事)' : '(也叫调度器;关掉后所有定时任务都不跑。只停某一条任务不是它)';
     return `把设置「${stewardCheckText(stewardConfigHelpFor(key, 'zh').split(/[;；]/)[0], 120) || key}」(内部名 ${key})从 ${plain(want.config[key])} 改成 ${plain(want.patch[key])}${note}`;
   }).join('\n并且 ');
+  if (want.kind === 'memory') return [[want.give, `让${task}记住(以后它每一轮都带着)`], [want.take, `不再让${task}带着`]].filter(([list]) => list.length).map(([list, says]) => says + ':' + list.map(text => `「${stewardCheckText(text, 160)}」`).join('、')).join('\n并且 ');
   if (want.kind === 'answer') {
     const asked = (want.pending?.questions || []).filter(Boolean).map(one => `${stewardCheckText(one.question || one.header, 300)}${!one.from && (one.options || []).length ? ' 选项:' + one.options.map((option, i) => `${i + 1}. ${stewardCheckText(option?.label ?? option, 80)}`).join(' ') : ''}`);
     return `${task}在问:${asked.join('\n另一题:') || '(题目读不到)'}${stewardCheckAsked(want.pending)}\n把答案「${stewardCheckText(want.answer, STEWARD_CHECK_ANSWER_CHARS)}」告诉这项任务`;
@@ -128010,7 +128231,7 @@ async function threadFolderSuccessor(sessionId, folder, config) {
   if (old.privacyHistoryV1) old = { ...old, messages: (await PrivacyGateway.restoreHistory(old.id, { messages: old.messages, providerHistory: [] })).messages };
   const title = (stewardSpeaksEnglish(config) ? 'Continues: ' : '接着：') + sessionDisplayTitle(old);
   const next = await openThread({ by: old.createdBy === 'steward' ? 'steward' : 'user', title, cwd: folder.cwd, messages: old.messages, engineRoute: old.engineRoute, threadEffort: old.threadEffort ?? null, shape(made) {
-    for (const key of ['engineRouteScope', 'permissionMode', 'desktopTools', 'skills', 'memories', 'memoriesExplicit', 'memoryExclusions', 'stewardTaint']) if (old[key] !== undefined) made[key] = structuredClone(old[key]);
+    for (const key of ['engineRouteScope', 'permissionMode', 'desktopTools', 'skills', 'memories', 'memoriesExplicit', 'memoryExclusions', 'memoryPins', 'stewardTaint']) if (old[key] !== undefined) made[key] = structuredClone(old[key]);
     // An import forgets who said a sentence (02 sanitizeImportedSessionMessages). Here it stays known: what the steward or a notice said is not the person's word.
     made.messages = old.messages.map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
     made.relatedSessionId = old.id;
@@ -129442,6 +129663,201 @@ async function stewardAwayReport(away, config) {
 
 Object.assign(StewardHooks, { awayReport: stewardAwayReport, spent: stewardSpent });
 
+// What a thread is given to remember (4.0): the list for the page, one change by the person, and what the steward knows about the person for a thread.
+// The rules are in 00e. Everybody else calls this file through ThreadMemoryHooks, and so it stays outside the ring of modules.
+//
+// An entry of the steward's own memory for a thread: he keeps it in his store (13j), the thread keeps only its id, and each turn is given the sentence as it is
+// then. Not given: an entry that was vetoed, has run out, belongs to another project, looks like a password, or any while the steward is switched off.
+async function stewardKnowsFor(cwd) {
+  const here = stewardMemoryScopeOf(cwd);
+  return new Map((await stewardReadMemoryStore()).entries.map(found => [found.id, { found, state: found.state !== 'active' ? 'vetoed' : memoryIsExpired(found) ? 'expired'
+    : !stewardMemoryScopeMatches(found, here) || !here && found.scope ? 'other_project' : memoryProposalLooksSensitive({ body: found.text }) ? 'sensitive' : 'given' }]));
+}
+async function stewardEntriesForThread({ pins, cwd, config }) {
+  if (!pins.length) return [];
+  const on = config && config.stewardEnabledV1 === true, known = on ? await stewardKnowsFor(cwd) : new Map();
+  return pins.map(pin => {
+    const { found, state } = known.get(pin.id) || { state: on ? 'gone' : 'steward_off' }, no = state => ({ pin, state, entry: null, text: ['vetoed', 'expired'].includes(state) ? found.text : '' });   // of another project, or like a password: not even its words
+    if (state !== 'given') return no(state);
+    return { pin, state: 'given', text: found.text, entry: { id: found.id, scope: 'steward', name: '', description: found.text, type: found.kind, file: 'steward:' + found.id, core: false, coreStatus: 'library',
+      memoryVersion: found.updatedAt + ':' + found.text, expiresAt: found.expiresAt, createdAt: found.createdAt, updatedAt: found.updatedAt, pinned: { by: pin.by, why: pin.why } } };
+  });
+}
+// Are the sentences that a prompt quotes still the ones he keeps?
+async function stewardEntriesCurrent(entries, cwd) {
+  const rows = await stewardEntriesForThread({ pins: entries.map(entry => ({ id: entry.id, ...entry.pinned })), cwd, config: await readConfig() }).catch(() => []);
+  return rows.length === entries.length && rows.every((row, i) => row.state === 'given' && row.entry.memoryVersion === entries[i].memoryVersion);
+}
+
+// The list of one thread as its next turn has it. count: what goes along whatever the message says - the pinned ones that fit, the core ones, and in a list
+// chosen by hand every one of it. What is found by the words of the message comes on top and cannot be known before.
+async function threadMemoryView(session, config, withChoices = false) {
+  const cwd = normalizeCwd(session.cwd, config.defaultWorkspace), mode = threadMemoryMode(session), folderKey = projectKeyForCwd(cwd);
+  const registry = await loadMemoryRegistry(cwd), byKey = new Map(registry.map(entry => [entry.scope + ':' + entry.id, entry])), sealed = new Set(registry.sealed || []);
+  const excluded = memoryExclusionSet(session, cwd), eligible = eligibleMemoryEntries(session, registry, cwd, config), eligibleKeys = new Set(eligible.map(entry => entry.scope + ':' + entry.id));
+  const says = entry => ({ id: entry.id, scope: entry.scope, title: entry.name || entry.id, text: entry.description || '' });
+  const core = mode === 'off' ? [] : (await resolveCoreMemoryState(cwd, eligible.filter(entry => entry.core), config)).active, coreKeys = new Set(core.map(entry => entry.scope + ':' + entry.id));
+  const lent = await stewardEntriesForThread({ pins: (session.memoryPins || []).filter(pin => pin.scope === 'steward'), cwd, config });
+  const counted = new Set(threadMemoryPins(session, excluded).map(threadMemoryRowKey)), rows = [], give = [];
+  for (const pin of session.memoryPins || []) {
+    const own = pin.scope === 'steward' ? lent.find(row => row.pin.id === pin.id) : null, id = pin.scope === 'project' && pin.projectKey ? memoryIdsSince(pin.id, pin.projectKey).at(-1) : pin.id, key = pin.scope + ':' + id;
+    if (excluded.has(key) || excluded.has(threadMemoryRowKey(pin))) continue;
+    const here = pin.scope !== 'project' || !pin.projectKey || memoryStoredFor(pin.projectKey, folderKey), entry = here ? byKey.get(key) : null;
+    const state = own ? own.state : !here ? 'other_project' : !entry ? sealed.has(key) ? 'sealed' : 'gone' : memoryIsExpired(entry) ? 'expired' : 'given';
+    const row = { ...(own ? { id: pin.id, scope: 'steward', title: own.text, text: '' } : entry ? says(entry) : { id, scope: pin.scope, title: id, text: '' }), by: pin.by, why: pin.why, at: pin.at,
+      state: state === 'given' && !counted.has(threadMemoryRowKey(pin)) ? 'resting' : state };
+    rows.push(row);
+    if (row.state === 'given' && !coreKeys.has(key)) give.push({ row, entry: own ? own.entry : { ...entry, pinned: { by: pin.by, why: pin.why } } });
+  }
+  const left = give.length ? new Set(renderGivenMemories(give.map(one => one.entry), activeOpenAiProvider(configForSessionEngineRoute(config, session)) ? 'openai' : 'claude', config, null).left) : new Set();
+  for (const one of give) if (left.has(threadMemoryRowKey(one.entry))) one.row.state = 'no_room';
+  const listed = new Set(rows.map(threadMemoryRowKey));
+  if (mode === 'fixed') for (const entry of eligible) if (!listed.has(entry.scope + ':' + entry.id)) { listed.add(entry.scope + ':' + entry.id); rows.push({ ...says(entry), by: 'person', why: '', at: '', state: 'given' }); }
+  for (const entry of core) if (!listed.has(entry.scope + ':' + entry.id)) rows.push({ ...says(entry), by: 'core', why: '', at: '', state: 'given' });
+  const lentOff = await stewardEntriesForThread({ pins: (session.memoryExclusions || []).filter(row => threadMemoryScope(row) === 'steward'), cwd, config });
+  const off = [...excluded].map(key => { const at = key.indexOf(':'), scope = key.slice(0, at), id = key.slice(at + 1), entry = byKey.get(key), own = lentOff.find(row => row.pin.id === id); return scope === 'steward' ? own?.text ? { id, scope, title: own.text, text: '' } : null : entry ? says(entry) : null; }).filter(Boolean);
+  const shown = new Set([...rows, ...off].map(threadMemoryRowKey));
+  const choices = withChoices && mode !== 'off' ? (await threadMemoryChoices(cwd, config)).filter(row => !shown.has(threadMemoryRowKey(row))).slice(0, 500).map(row => ({ id: row.id, scope: row.scope, title: row.name || row.description, text: row.name ? row.description : '' })) : null;
+  return { ok: true, sessionId: session.id, ...(choices ? { choices } : {}), fields: { memories: session.memories || [], memoriesExplicit: session.memoriesExplicit === true, memoryExclusions: session.memoryExclusions || [] }, mode, count: rows.filter(row => row.state === 'given').length, rows, excluded: off, lookedUp: mode === 'auto' && eligibleKeys.size > 0 };
+}
+
+// One change, stored the way every choice of a thread is stored (13 /api/session/memories): on the disk, and in the turn that runs.
+// Gives { ok, unchanged? } or { ok: false, refused }. `change` as in 00e.
+async function storeThreadMemory(sessionId, change, cwd) {
+  let outcome = null, written;
+  try { written = await mutateSession(sessionId, fresh => {
+    outcome = changeThreadMemory(fresh, { ...change, at: nowIso() }, memoryExclusionSet(fresh, cwd));
+    if (!outcome.fields) return { abort: true };
+    Object.assign(fresh, outcome.fields);
+  }, { writer: 'thread_memory' }); } catch (error) { if (error?.code === 'session.rewound_during_write') return { ok: false, refused: 'changed_meanwhile' }; throw error; }
+  if (!outcome) return { ok: false, refused: 'not_found' };
+  if (!outcome.fields) return outcome.refused ? { ok: false, refused: outcome.refused } : { ok: true, unchanged: true };
+  if (!written.session) return { ok: false, refused: 'not_found' };
+  const live = activeChildren.get(sessionId); if (live && live.session) Object.assign(live.session, outcome.fields);
+  RUYI_EVENTS.emit('thread.memory', { sessionId });
+  return { ok: true };
+}
+
+// ── The two tools of the steward ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// May he do it now? In this ONE place; the rights of the steward (three levels) will decide here.
+//   'do'   the person pressed the button, or he opens the thread himself and gives it what it needs from the start.
+//   'ask'  the person has to ask for it in this very message (checked apart, 13p1), else it becomes a button.
+// What he read from outside in the same turn is held before this: 13g STEWARD_TAINT_GATED_TOOLS, and for a new thread stewardMemoriesForNewThread.
+const stewardMemoryAct = (config, ctx) => (ctx && (ctx.userPressed === true || ctx.opening === true) ? 'do' : 'ask');
+const STEWARD_MEMORY_SKIPPED = Object.freeze({ excluded_by_person: '用户说过不给这条线程,只有他自己能在线程的「记忆」里点「还是给它」', pinned_by_person: '这是用户自己加的,你拿不掉', not_pinned: '本来就没有专门给它',
+  fixed_by_person: '这条线程的记忆是用户亲手选定的,你不能加', memory_off: '用户把这条线程的记忆关掉了', too_many: '这条线程的记忆已经满了', not_found: '没有这条记忆,或者它过期了、是别的项目的、像密码', not_changed: '已经是这样了', changed_meanwhile: '这条线程刚被撤回过,没有改成' });
+
+async function stewardThreadToRemember(args, config) {
+  const sessionId = safeSessionId(args.sessionId);
+  if (!sessionId) return { fail: stewardFail('not_found', 'invalid sessionId') };
+  const own = () => ({ fail: stewardFail('steward.forbidden', 'the steward has a memory of its own: steward_memory_search') });
+  if (sessionId === STEWARD_SESSION_ID) return own();
+  const head = await stewardReadSessionHead(sessionId);
+  if (!head || !head.id) return { fail: stewardFail('not_found', `thread ${sessionId} not found`) };
+  if (stewardRawKind(head) === 'steward') return own();
+  const session = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
+  return session ? { head, session, cwd: normalizeCwd(session.cwd, config.defaultWorkspace) } : { fail: stewardFail('not_found', `thread ${sessionId} not found`) };
+}
+// Everything that this thread could be given: notes for all projects and of its own project, and what the steward knows that fits here.
+async function threadMemoryChoices(cwd, config) {
+  const notes = (await loadMemoryRegistry(cwd)).filter(entry => !memoryIsExpired(entry));
+  return [...notes.map(({ id, scope, name, description }) => ({ id, scope, name: name || id, description: description || '' })),
+    ...(config.stewardEnabledV1 === true ? [...(await stewardKnowsFor(cwd)).values()] : []).filter(row => row.state === 'given').map(({ found }) => ({ id: found.id, scope: 'steward', name: '', description: found.text }))];
+}
+const threadMemorySays = row => stewardSanitizeText([row.name, row.description].filter(Boolean).join(':')).slice(0, 200);
+// What he asked for, against the thread as it is: the changes that may be made, and why the others may not.
+function planThreadMemory(session, cwd, choices, { give = [], take = [] }) {
+  const steps = [], skipped = [], excluded = memoryExclusionSet(session, cwd), folderKey = projectKeyForCwd(cwd), draft = { ...session };
+  const look = (act, id, why) => {
+    const row = choices.find(one => one.id === id && one.scope === 'project') || choices.find(one => one.id === id), pin = (session.memoryPins || []).find(one => one.id === id);
+    if (act === 'give' && !row || act === 'take' && !row && !pin) return skipped.push({ id, reason: 'not_found' });
+    const entry = act === 'take' && pin ? pin : row.scope === 'steward' ? { id, scope: 'steward' } : memorySelectionEntry({ id, scope: row.scope }, folderKey);
+    const outcome = changeThreadMemory(draft, { act, entry, by: 'steward', why }, excluded);
+    if (!outcome.fields) return skipped.push({ id, reason: outcome.refused || 'not_changed' });
+    Object.assign(draft, outcome.fields); steps.push({ act, entry, why, says: row ? threadMemorySays(row) : id });
+  };
+  for (const row of (Array.isArray(give) ? give : []).slice(0, 12)) look('give', String((row && row.id) || ''), sessionTextPrefix(stewardSanitizeText(String((row && row.why) || '')).replace(/\s+/g, ' ').trim(), 120));
+  for (const id of (Array.isArray(take) ? take : []).slice(0, 12)) look('take', String(id || ''), '');
+  return { steps, skipped: skipped.map(row => ({ ...row, note: STEWARD_MEMORY_SKIPPED[row.reason] || '' })), pins: draft.memoryPins };
+}
+
+async function stewardImplThreadMemories(args, ctx, config) {
+  const { fail, session, cwd } = await stewardThreadToRemember(args, config);
+  if (fail) return fail;
+  const view = await threadMemoryView(session, config), query = String(args.query || '').trim(), taken = new Set([...view.rows, ...view.excluded].map(threadMemoryRowKey));
+  const found = query ? rankRelevantMemoriesScored((await threadMemoryChoices(cwd, config)).filter(row => !taken.has(threadMemoryRowKey(row))), query).filter(row => row.shared > 0).slice(0, 12).map(row => ({ id: row.entry.id, scope: row.entry.scope, says: threadMemorySays(row.entry) })) : [];
+  return { ok: true, sessionId: session.id, mode: view.mode, count: view.count,
+    given: view.rows.map(row => ({ id: row.id, scope: row.scope, says: threadMemorySays({ name: row.title, description: row.text }), by: row.by, ...(row.why ? { why: stewardSanitizeText(row.why) } : {}), state: row.state })),
+    refusedByUser: view.excluded.map(row => ({ id: row.id, says: threadMemorySays({ name: row.title, description: row.text }) })), ...(query ? { query, candidates: found } : {}) };
+}
+
+async function stewardImplThreadMemorySet(args, ctx, config) {
+  const { fail, head, session, cwd } = await stewardThreadToRemember(args, config);
+  if (fail) return fail;
+  const notMine = stewardNotHandedOver(head, session.id, ctx);
+  if (notMine) return notMine;
+  const { steps, skipped } = planThreadMemory(session, cwd, await threadMemoryChoices(cwd, config), args);
+  if (!steps.length) return skipped.length ? stewardFail('not_changed', '什么都没改,原因见 skipped。如实告诉用户,不要重试', { sessionId: session.id, skipped }) : stewardFail('invalid_request', 'give or take is required');
+  if (stewardMemoryAct(config, ctx) === 'ask') {
+    const says = act => steps.filter(step => step.act === act).map(step => step.says), check = await StewardHooks.userAskedFor(ctx, args.userQuote ?? '', { kind: 'memory', sessionId: session.id, give: says('give'), take: says('take') });
+    if (!check.asked) return stewardFail('propose_required', '改一条已有线程的记忆要用户点头:他在这条消息里亲口要的就带 userQuote 直接做,否则把它作为按钮交给他,不要重试',
+      { reason: 'confirm_required', ...(check.answered === false ? { unanswered: true } : {}), askable: ctx?.trigger === 'user', sessionId: session.id });
+  }
+  const before = (session.memoryPins || []).map(({ id, scope, by }) => ({ id, scope, by })), given = [], takenBack = [];
+  for (const step of steps) {   // each against the thread as it is stored now: the person may have changed it meanwhile
+    const done = await storeThreadMemory(session.id, { act: step.act, entry: step.entry, by: 'steward', why: step.why }, cwd);
+    if (!done.ok) skipped.push({ id: step.entry.id, reason: done.refused, note: STEWARD_MEMORY_SKIPPED[done.refused] || '' });
+    else (step.act === 'give' ? given : takenBack).push({ id: step.entry.id, says: step.says });
+  }
+  if (!given.length && !takenBack.length) return stewardFail('not_changed', '什么都没改,原因见 skipped。如实告诉用户,不要重试', { sessionId: session.id, skipped });
+  const undoRef = { kind: 'thread_memory', sessionId: session.id, before };
+  stewardAppendDecision({ tool: 'steward_thread_memory_set', pressed: ctx?.userPressed, args: { give: given.map(row => row.id), take: takenBack.map(row => row.id) }, targetSessionId: session.id,
+    permissionMode: stewardThreadPermissionMode(head, config), mayAct: 'user', undoRef, basis: stewardBasisOf(args) });
+  return { ok: true, sessionId: session.id, given, takenBack, ...(skipped.length ? { skipped } : {}), count: (await threadMemoryView(await loadSession(session.id), config)).count, undoRef };
+}
+
+// He opens a thread (13k): what he gives it from the start. Never a reason not to open it: what may not be given is only named in the receipt.
+async function stewardMemoriesForNewThread(session, wanted, ctx, config) {
+  if (!Array.isArray(wanted) || !wanted.length) return null;
+  if (!(ctx && ctx.userPressed === true) && stewardTurnTaintedBy(ctx).length) return { given: [], skipped: wanted.slice(0, 12).map(row => ({ id: String((row && row.id) || ''), reason: 'read_from_outside', note: '这一回合读过外部内容,没有替这条线程加记忆' })) };
+  if (stewardMemoryAct(config, { ...ctx, opening: true }) !== 'do') return null;
+  const cwd = normalizeCwd(session.cwd, config.defaultWorkspace), plan = planThreadMemory(session, cwd, await threadMemoryChoices(cwd, config), { give: wanted }), at = nowIso();
+  if (plan.steps.length) session.memoryPins = plan.pins.map(pin => (pin.at ? pin : { ...pin, at }));
+  return { given: plan.steps.map(step => ({ id: step.entry.id, says: step.says })), ...(plan.skipped.length ? { skipped: plan.skipped } : {}) };
+}
+
+Object.assign(StewardHooks, {
+  threadMemories: stewardToolHandler('steward_thread_memories', stewardImplThreadMemories),
+  threadMemorySet: stewardToolHandler('steward_thread_memory_set', stewardImplThreadMemorySet),
+});
+ThreadMemoryHooks.forNewThread = stewardMemoriesForNewThread;
+ThreadMemoryHooks.stewardEntries = stewardEntriesForThread;
+ThreadMemoryHooks.stewardCurrent = stewardEntriesCurrent;
+ThreadMemoryHooks.handleApiRoutes = async function handleThreadMemoryApiRoutes(req, res, pathname) {
+  if (req.method === 'GET' && pathname === '/api/session/memory-view') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const query = new URL(req.url, 'http://x').searchParams, session = await loadSession(String(query.get('sessionId') || '')).catch(() => null);
+    if (!session) return send(res, apiSessionNotFound());
+    return send(res, json(await threadMemoryView(session, await readConfig(), query.get('choices') === '1')));
+  }
+  if (req.method === 'POST' && pathname === '/api/session/memory-pins') {
+    const body = await readJsonBody(req) || {}, session = await loadSession(String(body.sessionId || '')).catch(() => null), act = String(body.action || '');
+    if (!session) return send(res, apiSessionNotFound());
+    if (!['give', 'take'].includes(act) || !SKILL_ID_RE.test(String(body.id || ''))) return send(res, apiFailure('memory.thread_change_invalid', {}, 'action must be give or take, and id a memory', 400));
+    const config = await readConfig(), cwd = normalizeCwd(session.cwd, config.defaultWorkspace), scope = threadMemoryScope({ id: body.id, scope: body.scope, projectKey: body.scope === 'project' ? 'x' : '' });
+    const entry = scope === 'steward' ? { id: String(body.id), scope } : memorySelectionEntry({ id: body.id, scope }, projectKeyForCwd(cwd));
+    if (act === 'give') {
+      const there = scope === 'steward' ? (await stewardEntriesForThread({ pins: [{ id: entry.id, by: 'person', why: '' }], cwd, config }))[0].state === 'given'
+        : (await loadMemoryRegistry(cwd)).some(row => row.scope === entry.scope && row.id === entry.id && !memoryIsExpired(row));
+      if (!there) return send(res, apiFailure('memory.not_for_thread', {}, 'this memory is gone, has run out or belongs to another project', 404));
+    }
+    const done = await storeThreadMemory(session.id, { act, entry, by: 'person' }, cwd);
+    if (done.refused === 'changed_meanwhile') return send(res, apiFailure('session.rewound_during_write', {}, 'the thread was rewound meanwhile', 409));
+    if (!done.ok) return send(res, done.refused === 'not_found' ? apiSessionNotFound() : apiFailure(done.refused === 'memory_off' ? 'memory.thread_off' : 'memory.thread_full', {}, done.refused === 'memory_off' ? 'memory is switched off for this thread' : 'this thread has as many memories as it can hold', 409));
+    return send(res, json(await threadMemoryView(await loadSession(session.id), config, body.choices === true)));
+  }
+};
+
 // ============================================================================
 // 第 121 波 K2a(34 号文 §6.1「一条推送:GET /api/events/stream(SSE)」):事件流。
 //
@@ -129761,6 +130177,12 @@ RUYI_EVENTS.subscribe((name, payload) => {
       })).filter(o => o.id && o.label);
     }
     eventStreamPublish('inbox.appended', frame);
+    return;
+  }
+  // What a thread is given to remember has changed (13k1): the page that shows it asks again.
+  if (name === 'thread.memory') {
+    const sessionId = safeSessionId(data.sessionId);
+    if (sessionId && !eventStreamIsStewardSession(sessionId)) eventStreamPublish(name, { sessionId });
     return;
   }
   // 一张记忆候选卡在等用户确认(10b,回合收尾之后)。只带标识;开着这条线程的页面自己去取卡。
