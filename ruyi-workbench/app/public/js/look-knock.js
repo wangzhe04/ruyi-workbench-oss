@@ -8,6 +8,7 @@
 //   next   下一件, Ctrl+J: the line goes on to the next one that waits; with the card open the card does. Only one: it is answered
 //   away   收起 puts one away. It stays in the list on the left, and it knocks once more when its last 30 seconds begin
 // whoKnocks and moreWords: no page, held by unit/knock.test.js.
+import { noteOpeners } from './look-fresh.js';
 import { closePopover, popover } from './popover.js';
 import { t } from './i18n.js';
 import { createPressGuard } from './prompt-press.js';
@@ -59,7 +60,7 @@ export function createKnock({ on, place, answer, open, redraw, focusComposer, un
       return { sessionId: id, origin: String(row.origin || ''), name: String(row.displayTitle || row.title || ''), mark: need || mark === 'wait' ? mark : '', kind: String(row.asksYou?.kind || ''), news, turn: Math.max(0, Number(row.turnSeq) || 0), since: Date.parse(row.updatedAt) || 0,
         state: mark, word, says: mark === 'wait' ? stewardAskText(row.asksYou, t) : mark === 'done' ? String(row.lastSay || '') : activity || '' };
     });
-    if (rows.length) first = false; redraw();   // an empty list is one that has not been read yet
+    noteOpeners(rows); if (rows.length) first = false; redraw();   // an empty list is one that has not been read yet
   };
   cardNews.hear = (all, act) => {
     cards = all; actCard = act; if (!on()) return;

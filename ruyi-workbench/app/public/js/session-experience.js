@@ -43,6 +43,8 @@ import { createThreadCopies } from './thread-copies.js';
 import { folderNoteLine, undoLimits } from './folder-wait.js';
 import { openAnswer, presentTranscript, rememberSummary, refreshSummary } from './look-answers.js';
 import { createThreadOpening, roundsHeld } from './thread-opening.js';
+import { isNextLook } from './look.js';
+import { freshPage, redrawFresh } from './look-fresh.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
@@ -467,7 +469,7 @@ async function refreshSessions() {
   const res = await api('/api/sessions');
   if (seq !== refreshSessionsSeq) return;
   state.sessions = res.sessions || [];
-  renderSessions();
+  renderSessions(); redrawFresh();
 }
 // 128f（c3a3585 全量里 workbench-thread-head 的偶发，负载复现取证）：打开会话【后发先至】。开机那一发 openSession(B)
 // 在负载下还没回来，用户已经点了 C；C 先回来、页面画成 C，B 晚到又把 state.currentSession 与标题写回 B ——
@@ -1896,9 +1898,9 @@ function buildEmptyState() {
   // v1.0-S3 (A): 首跑引导变体 —— 会话空 && 无最近工作区时渲染，否则走常规空状态。
   // 引导走完了就不再说「第一步」：还没开过线程也直接给平常的起始页。
   if (isFirstRun() && !state.config?.onboarding?.completedAt) return buildFirstRunState();
+  if (isNextLook()) return freshPage({ state, first: buildEmptyCTA, choose: setWorkspace, ready: () => $('skillBtn')?.click(), open: id => openSession(id).catch(error => { toast(apiErrText(error), 'err'); void refreshSessions(); }) });
   const wrap = el('div', 'empty-state');
-  wrap.appendChild(buildRuyiLogo());
-  wrap.appendChild(el('h2', '', t('emptyState.title')));
+  wrap.append(buildRuyiLogo(), el('h2', '', t('emptyState.title')));
   // Engine line: "当前引擎：{engineLabel} · {model}" with a colored engine dot.
   const meta = currentEngineMeta();
   const vis = engineVisual(meta);
@@ -1922,8 +1924,7 @@ function buildEmptyState() {
 // createElement/textContent（禁 innerHTML）。
 function buildFirstRunState() {
   const wrap = el('div', 'empty-state onboard');
-  wrap.appendChild(buildRuyiLogo());
-  wrap.appendChild(el('h2', '', t('onboarding.title')));
+  wrap.append(buildRuyiLogo(), el('h2', '', t('onboarding.title')));
   wrap.appendChild(el('p', '', t('onboarding.description')));
   // 118a: 首跑卡的主行动是走一遍向导(语言/引擎/密钥/文件夹/安全档/试跑),拖放区与引擎卡留作老手直达路径。
   const guideBtn = el('button', 'primary onboard-start-guide', t('onboarding.wizard.start'));
@@ -1977,6 +1978,7 @@ async function loadPlaybooks(isRetry) {
   // 重取:卡片没变就不动 DOM;变了只换任务卡那一段(首屏其余部分与焦点不跟着重建)。
   if (JSON.stringify([state.playbooks, playbooksPending]) === before) return;
   const wrap = box.querySelector('.empty-state');
+  if (redrawFresh()) return;
   const old = wrap.querySelector('.pb-section');
   const next = buildPlaybookSection();
   if (old && next) { old.parentNode.insertBefore(next, old); old.remove(); }

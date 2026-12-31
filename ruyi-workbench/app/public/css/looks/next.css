@@ -548,6 +548,29 @@
 
 :root[data-look="next"] .steward-board-empty > .steward-board-btn { display: none; }   /* the same button stands above: New task */
 :root[data-look="next"] .empty-state { max-width: var(--look-lane); margin-left: 0; }
+/* a new task (4.0, js/look-fresh.js): it stands above the box, where one writes */
+:root[data-look="next"] #messages:has(> .look-fresh) { display: flex; flex-direction: column; }
+:root[data-look="next"] .look-fresh { width: 100%; margin: auto 0 0; padding: 32px 0 16px; text-align: left; }
+:root[data-look="next"] .look-fresh::before, :root[data-look="next"] .look-fresh::after { content: none; }
+:root[data-look="next"] .look-fresh > h2 { margin: 0 0 16px; font-size: var(--look-fs-ask); line-height: 1.35; font-weight: 600; color: var(--ink); }
+:root[data-look="next"] .look-fresh > .empty-cta { margin: 0 0 16px; }
+:root[data-look="next"] .look-fresh-list { display: flex; flex-direction: column; margin: 0 -8px; }
+:root[data-look="next"] .look-fresh-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 28%) 56px; gap: 12px; align-items: center; min-height: 40px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); text-align: left; font-size: var(--fs-base); }
+:root[data-look="next"] .look-fresh-row[hidden] { display: none; }
+:root[data-look="next"] :is(.look-fresh-row, .look-fresh-folder):hover { background: var(--look-hover); }
+:root[data-look="next"] .look-fresh-name, :root[data-look="next"] :is(.look-fresh-place, .look-fresh-folder) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-look="next"] .look-fresh-place { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
+:root[data-look="next"] .look-fresh-when { text-align: right; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+:root[data-look="next"] .look-fresh-folders { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px -8px 0; }
+:root[data-look="next"] .look-fresh-folder { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; min-height: var(--tap-min); padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-sm); color: var(--ink-2); }
+:root[data-look="next"] .look-fresh-folder[aria-pressed="true"] { background: var(--look-on); color: var(--ink); }
+:root[data-look="next"] .look-fresh :is(.look-fresh-place, .look-fresh-folder) .ic { flex: none; }
+:root[data-look="next"] .look-fresh-foot { display: flex; gap: 4px; margin: 8px -12px 0; }
+:root[data-look="next"] .look-fresh-foot .look-word { color: var(--muted); }
+@container frame (max-width: 760px) {
+  :root[data-look="next"] .look-fresh-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; }
+  :root[data-look="next"] .look-fresh-place { display: none; }
+}
 :root[data-look="next"] :is(.empty-engine, .health-summary-chip, .load-earlier) { border: 0; border-radius: var(--r-sm); background: var(--panel-2); }
 :root[data-look="next"] .pb-card { border: 0; box-shadow: none; }
 :root[data-look="next"] button.pb-card:hover { transform: none; box-shadow: none; background: var(--look-hover); }

@@ -1114,6 +1114,7 @@ globalThis.document?.addEventListener(LOOK_EVENT, () => {
   restoreToolsCollapsed();
   restoreRightWidth();
   if (!isNextLook()) refreshActiveTool();
+  if (document.querySelector('#messages .empty-state')) updateEngineDependentUI();   // the page of a new task is another one there
 });
 // Ensure the tool pane is visible (used by "open MCP inspector" / "体检" entry points), respecting
 // which mechanism applies at the current width.

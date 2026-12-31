@@ -9590,5 +9590,10 @@
   "models.from.follow": "Follows",
   "models.level.of": "Level for {{name}}",
   "models.level.service": "{{level}} (default)",
-  "models.why": "About {{name}}"
+  "models.why": "About {{name}}",
+  "look.fresh.ask": "What needs doing?",
+  "look.fresh.folders": "Recent folders",
+  "look.fresh.more": "More",
+  "look.fresh.fewer": "Less",
+  "workspace.switch.newDefault": "New tasks will begin in {{directory}}"
 }

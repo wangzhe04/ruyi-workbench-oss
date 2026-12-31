@@ -9590,5 +9590,10 @@
   "models.from.follow": "跟随",
   "models.level.of": "{{name}}的档位",
   "models.level.service": "{{level}}（默认）",
-  "models.why": "关于「{{name}}」"
+  "models.why": "关于「{{name}}」",
+  "look.fresh.ask": "要做什么？",
+  "look.fresh.folders": "最近的文件夹",
+  "look.fresh.more": "更多",
+  "look.fresh.fewer": "收起",
+  "workspace.switch.newDefault": "新任务以后默认在 {{directory}}"
 }
