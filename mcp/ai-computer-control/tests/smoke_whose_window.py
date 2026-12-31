@@ -209,7 +209,7 @@ def test_every_tool():
     finally:
         windows.win32gui, windows.ctypes, windows.win32process = old
     left = hands.ACTS - {*acts} - {"mouse_click", "mouse_move", "mouse_drag", "mouse_scroll", "scroll_at", "type_text", "press_key", "hotkey", "key_down", "key_up", "ui_invoke", "ui_step",
-                                   "ui_steps", "ocr_click", "vision_click", "act_and_verify", "launch_application", "set_clipboard", "set_clipboard_image"}
+                                   "ui_steps", "ocr_click", "vision_click", "act_and_verify", "launch_application", "set_clipboard", "set_clipboard_image", "unreal_do"}      # unreal_do: smoke_unreal
     check(not left, f"no tool that acts has been forgotten here {sorted(left)}")
 
 
@@ -546,7 +546,7 @@ def test_small_ones_stay():
     print("a picture of a window that stands in the taskbar")
     opened, old = [], (wincap._find_hwnd, wincap._is_minimized, wincap._restore, wincap._window_rect)
     fake, desk = together()
-    wincap._find_hwnd, wincap._is_minimized, wincap._restore, wincap._window_rect = lambda title: (desk.sheet, "Book1"), lambda h: True, opened.append, lambda h: (0, 0, 0, 0)
+    wincap._find_hwnd, wincap._is_minimized, wincap._restore, wincap._window_rect = lambda title: (desk.sheet, "Book1"), lambda h: True, lambda h: opened.append(h) or True, lambda h: (0, 0, 0, 0)
     try:
         out = tool("window_screenshot", title_substring="Book1")
         check("minimized" in out.get("error", "") and "hand it over" in out.get("hint", "") and not opened, f"the person's is not opened for it {out.get('error')}")

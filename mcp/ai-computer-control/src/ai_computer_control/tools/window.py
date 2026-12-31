@@ -268,19 +268,27 @@ def _is_maximized(hwnd: int) -> bool:
     return win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED   # win32gui has no IsZoomed
 
 
-def _unmaximize_if_needed(hwnd: int) -> None:
+def _came_up(was_small: bool) -> dict:
+    """The answer when a program fetches its window to the front by itself."""
+    return {"ok": False, "minimized": True, "error": "this window comes to the front by itself when it is opened, and would take the keyboard from the person; it stays minimized and nothing was changed" if was_small else
+            "this window came to the front by itself as soon as it was no longer maximized, and would have taken the keyboard from the person, so it was minimized; it was not moved or resized. The person can open it again"}
+
+
+def _unmaximize_if_needed(hwnd: int) -> bool:
     """Clear maximized/minimized state so MoveWindow can actually reposition/resize the window. Neither this nor MoveWindow gives it the
-    keyboard or puts it in front of the window the person works in."""
+    keyboard or puts it in front of the window the person works in. False: its program would, so it stays minimized."""
     try:
         if not win32gui.IsWindowVisible(hwnd):   # restoring would show a window that its program hides
-            return
+            return True
         for _ in range(2):   # a window that was maximized before it was minimized comes back maximized first
             if _is_maximized(hwnd) or win32gui.IsIconic(hwnd):
-                wincap._restore(hwnd)
+                if not wincap._restore(hwnd):
+                    return False
         if _is_maximized(hwnd) or win32gui.IsIconic(hwnd):   # a program that goes its own way: then as it always was
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
     except Exception:
         pass
+    return True
 
 
 def _monitor_of(rect: dict) -> dict:
@@ -314,7 +322,9 @@ def resize_window(
         if not hwnd:
             return {"ok": False, "error": f"Window not found: {title or handle}"}
         SHARE.controls(hwnd)
-        _unmaximize_if_needed(hwnd)
+        small = bool(win32gui.IsIconic(hwnd))
+        if not _unmaximize_if_needed(hwnd):
+            return _came_up(small)
         rect = win32gui.GetWindowRect(hwnd)
         win32gui.MoveWindow(hwnd, rect[0], rect[1], width, height, True)
         actual = _rect_dict(hwnd)
@@ -345,7 +355,9 @@ def move_window(
         if not hwnd:
             return {"ok": False, "error": f"Window not found: {title or handle}"}
         SHARE.controls(hwnd)
-        _unmaximize_if_needed(hwnd)
+        small = bool(win32gui.IsIconic(hwnd))
+        if not _unmaximize_if_needed(hwnd):
+            return _came_up(small)
         rect = win32gui.GetWindowRect(hwnd)
         width = rect[2] - rect[0]
         height = rect[3] - rect[1]

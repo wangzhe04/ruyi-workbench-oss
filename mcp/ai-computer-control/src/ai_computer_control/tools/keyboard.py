@@ -10,7 +10,7 @@ from ctypes import wintypes
 import pyautogui
 import pyperclip
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import front
+from ai_computer_control.utils import behind as background, front
 from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, NotSent, NotYours, Stopped, adopt_pyautogui
 from ai_computer_control.utils.sharing import SHARE
 
@@ -446,13 +446,15 @@ def _pressed(parts: list[str], window=None, **said) -> dict:
 
 
 @mcp.tool(audit=True)
-def press_key(key: str, window: str | int | None = None) -> dict:
+def press_key(key: str, window: str | int | None = None, behind: str | int | None = None, seconds: float = 0) -> dict:
     """Press a single key or key combination.
 
     Args:
         key: Key name (e.g. "enter", "tab", "escape", "f5", "delete")
              or combination with + (e.g. "ctrl+c", "alt+f4", "ctrl+shift+s").
         window: As in type_text.
+        behind: As in mouse_click. Single keys only.
+        seconds: Hold it so long, at most 30 (with 'behind' only).
 
     Returns:
         'ok', the key and the 'window' that got it.
@@ -463,6 +465,10 @@ def press_key(key: str, window: str | int | None = None) -> dict:
         if bad:
             return {"ok": False, "error": f"unknown key name(s): {bad}. Use names like enter, tab, esc, "
                                           f"space, f5, ctrl, alt, shift, win, delete, up/down/left/right."}
+        if behind not in (None, ""):
+            return background.key(behind, "+".join(parts), seconds)
+        if seconds:
+            return {"ok": False, "error": "'seconds' works together with 'behind' only; use key_down and key_up for the window in front. Nothing was pressed."}
         return _pressed(parts, window, key=key)
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}

@@ -1205,6 +1205,7 @@ const ACC_DESKTOP_READ_TOOLS = new Set([
   'screenshot', 'screenshot_region', 'window_screenshot', 'observe', 'ocr_screen', 'find_on_screen', 'find_template', 'find_all_templates',
   'wait_for_image', 'wait_for_pixel', 'get_pixel_color', 'get_screen_info', 'list_windows', 'get_active_window', 'get_mouse_position',
   'list_monitors', 'get_dpi_info', 'ui_inspect', 'ui_find', 'wait_for_window', 'wait_for_window_idle', 'get_clipboard', 'get_clipboard_image',
+  'unreal_look',
 ]);
 // ACC 里【不碰桌面】的其余注册名:文件/Office/记忆/网络/进程/浏览器(浏览器另有 browser:<profile> 锁)/发声/诊断。
 const ACC_NON_DESKTOP_TOOLS = new Set([

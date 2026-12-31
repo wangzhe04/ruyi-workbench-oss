@@ -12082,6 +12082,7 @@ const ACC_DESKTOP_WRITE_TOOLS = new Set([
   'focus_window', 'resize_window', 'move_window', 'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
   'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
   'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification',
+  'unreal_do',   // 只在装了虚幻的电脑上有:在编辑器里做几步,不碰键鼠;停止键、演示和独占一样管它
 ]);
 
 // v0.9-S4: keys a bridged/creation tool result may use to report a file it produced (ACC document creation,
@@ -12141,7 +12142,7 @@ const IRREVERSIBLE_NATIVE_KIND = {
 };
 // 桥接(exec 默认)里的已知副作用族 → kind;未列出的桥接 exec 工具不记账(见上「不谎称账全」)。
 const IRREVERSIBLE_BRIDGED_KIND = {
-  run_command: 'exec', kill_process: 'exec', launch_application: 'exec',
+  run_command: 'exec', kill_process: 'exec', launch_application: 'exec', unreal_do: 'exec',
   mouse_click: 'desktop', mouse_move: 'desktop', mouse_drag: 'desktop', mouse_scroll: 'desktop', scroll_at: 'desktop',
   type_text: 'desktop', press_key: 'desktop', hotkey: 'desktop', key_down: 'desktop', key_up: 'desktop', ui_step: 'desktop', ui_steps: 'desktop',
   ui_invoke: 'desktop', ocr_click: 'desktop', vision_click: 'desktop', act_and_verify: 'desktop', batch_actions: 'desktop', macro_run: 'desktop',
@@ -57180,6 +57181,8 @@ const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
     /['"]\/[ck]['"]\s*,\s*['"](?:del|erase)\b/i,
     /(?<![\w$]|\b(?:function|def|func|fn)\s+)(?:unlink|unlinkSync|rm|rmSync)\s*\(/i, /\bos\.remove(?:all|dirs)?\s*\(/i,
     /\bfrom\s+(?:os|shutil)\s+import\b[^\n]*\b(?:remove|unlink|removedirs|rmtree)\b/i,
+    // 虚幻编辑器里删资产或整个内容文件夹(桌面组件的 unreal_do):盘上的文件跟着没了。Python 接口,和按全名叫的引擎工具(EditorToolset.AssetToolset.Delete)。
+    /(?<![\w$]|\b(?:function|def|func|fn)\s+)delete_(?:loaded_)?(?:assets?|directory)\s*\(/i, /\b\w*Asset(?:Tools|Toolset|Subsystem|Library)\.Delete\w*\b/,
     /\[\s*(?:system\.)?io\.file\s*\]\s*::\s*delete\b/i, /::\s*delete(?:file|directory)\s*\(/i, /\.delete\s*\(\s*(?:\$?(?:true|false))?\s*\)/i,
     /\bgit(?:\.exe)?["']?(?:\s+-[cC]\s+(?:[^\s"'-]|"[^"\n]*"|'[^'\n]*')(?:[^\s"']|"[^"\n]*"|'[^'\n]*')*|\s+--?\w[\w-]*(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?)*\s+clean\b(?=[^\n;&|]*\s(?:-[a-z]*f|--force\b))/i,
     // 走查(智能自动不问就丢工作):git 把还没提交的改动整份丢掉,盘上内容与删文件一样回不来。reset --hard、checkout / switch 的 -f、
@@ -65843,6 +65846,7 @@ const ACC_DESKTOP_READ_TOOLS = new Set([
   'screenshot', 'screenshot_region', 'window_screenshot', 'observe', 'ocr_screen', 'find_on_screen', 'find_template', 'find_all_templates',
   'wait_for_image', 'wait_for_pixel', 'get_pixel_color', 'get_screen_info', 'list_windows', 'get_active_window', 'get_mouse_position',
   'list_monitors', 'get_dpi_info', 'ui_inspect', 'ui_find', 'wait_for_window', 'wait_for_window_idle', 'get_clipboard', 'get_clipboard_image',
+  'unreal_look',
 ]);
 // ACC 里【不碰桌面】的其余注册名:文件/Office/记忆/网络/进程/浏览器(浏览器另有 browser:<profile> 锁)/发声/诊断。
 const ACC_NON_DESKTOP_TOOLS = new Set([
@@ -68690,7 +68694,7 @@ function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
 //     · record 全族:record_start 装全局键鼠钩子录下用户的真实输入;macro_list 只列宏文件,但它唯一的用途是喂给 macro_run 回放,随宏族一起关。
 //     名单外的(文件、Office、浏览器自动化、提示音 / 通知弹窗、系统信息、诊断、记忆、fetch)不受影响。
 //   转调器(两个开关【任一】关掉都关):batch_actions / macro_run 按步骤名转调 ACC 实时注册表里的【任意】工具(batch.py
-//     _tool_map,含 run_command / launch_application)—— 只随桌面闸关,它就是命令族的后门;只随命令闸关,反过来也一样。
+//     _tool_map,含 run_command / launch_application)—— 只随桌面闸关,它就是命令族的后门;只随命令闸关,反过来也一样。unreal_do 同理。
 const DESKTOP_MCP_SERVER_ID = 'ai-computer-control';
 const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
   command: Object.freeze(['run_command', 'launch_application', 'kill_process']),
@@ -68709,8 +68713,9 @@ const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
     'observe', 'act_and_verify',                                                                               // observe / act_and_verify
     'record_start', 'record_stop', 'macro_list',                                                               // record
     'get_clipboard', 'set_clipboard', 'get_clipboard_image', 'set_clipboard_image',                            // clipboard
+    'unreal_look',                                                                                             // unreal(只在装了虚幻的电脑上登记)
   ]),
-  dispatcher: Object.freeze(['batch_actions', 'macro_run']),
+  dispatcher: Object.freeze(['batch_actions', 'macro_run', 'unreal_do']),   // unreal_do 能在编辑器里跑 Python 和控制台命令,也能操作游戏
 });
 const ACC_COMMAND_TOOL_NAMES = new Set(ACC_POLICY_TOOL_FAMILIES.command);
 const ACC_DESKTOP_TOOL_NAMES = new Set(ACC_POLICY_TOOL_FAMILIES.desktop);
@@ -69060,7 +69065,7 @@ const BRIDGED_READ_TOOLS = new Set([
   // 不弹窗)。它落回默认 'exec':read/edit 子代理拿不到,非 bypass 模式点击前弹窗。纯只读文本定位仍可用 ocr_screen/
   // ocr_image(返回全部词+坐标)或 find_on_screen/find_template(模板匹配,无 click、均无 audit → 仍是 read)。
   'find_template', 'find_all_templates', 'find_on_screen',
-  'ui_inspect', 'ui_find', 'diagnostics', 'version_info', 'safety_info', 'audit_tail',
+  'ui_inspect', 'ui_find', 'unreal_look', 'diagnostics', 'version_info', 'safety_info', 'audit_tail',
   'read_file', 'file_info', 'clipboard_get', 'clipboard_read', 'get_clipboard',
   // 审计 A10:ACC 里其余【纯读、不点不敲不写】的工具(逐个对过 tools/*.py 的签名)。修前它们落到默认 exec,default 模式下
   // 每次调用都弹窗 —— 而 screenshot 不弹,推荐的「一步感知」observe(截图+UIA+OCR)反而每次弹。
@@ -69348,6 +69353,7 @@ const BRIDGED_TOOL_NAME_TERMS = Object.freeze({
   sequential: ['逐步'], thinking: ['思考', '推理'], diagnostics: ['诊断', '自检'], audit: ['审计日志', '审计'],
   safety: ['安全'], version: ['版本'], ui: ['控件', '界面'],
   'ui step': ['操作控件', '点按钮', '按下按钮', '填输入框'],
+  unreal: ['虚幻', '虚幻引擎', '虚幻编辑器'], 'unreal do': ['虚幻试玩', '操作虚幻', '虚幻里按键'], 'unreal look': ['虚幻日志', '看虚幻', '虚幻画面'],
 });
 // 通用动词与修饰词:只跟上表的词拼成整句,自己撑不起别名(否则「删除」会成为 delete_file 的整句别名,任何带「删除」的查询都加分)。
 const BRIDGED_TOOL_NAME_MODIFIERS = Object.freeze({
@@ -134302,7 +134308,7 @@ const DesktopHands = (() => {
     catch (error) { return error.code === 'ENOENT' ? null : undefined; }
   };
   // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
-  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click']);
+  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click', 'unreal_do']);
   let stopped = null, note = null;         // what the page hears: { why, key, at }, and the file that belongs to it
   let lifts = 0, lifting = null;           // how often a stop was lifted, and the lifting that is under way
   let keeping = null, unkept = false;      // the writing of the file that is under way, and whether the last one failed
@@ -134348,7 +134354,7 @@ const DesktopHands = (() => {
     return stopped;
   }
   const status = () => ({ stopped: look(), share: shared() });
-  const tell = news => RUYI_EVENTS.emit('desktop.hands', { stopped, share: shared(), ...news });
+  const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
     keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; }, error => {
@@ -134594,7 +134600,7 @@ const DesktopHands = (() => {
   let ask = null, asks = 0;                // what Ruyi was refused last: { n, what: 'window' | 'desktop' | 'lost' | 'old', window, sessionId }. The page sends the number back
   let offer = null;                        // { n, what: 'screen', screens, arrangement }: a second screen that nobody was asked about. It waits until nothing else is asked
   let overAt = -Infinity;                  // when the desktop went back to the person because the work was over
-  let told = '';                           // what the page heard last
+  let told = '';                           // what the pages heard last by the event. Somebody who only reads the state changes nothing here
   const users = new Set();                 // the turns and helpers that have used the desktop since it was handed over
   const stamp = () => Date.now() / 1000, sharing = () => lastGoodConfig?.desktopSharing === true;
   const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
@@ -134632,7 +134638,6 @@ const DesktopHands = (() => {
     const asked = ask || offer;
     const row = !strict() ? { on: false, presenting } : { on: sharing(), presenting, ...(!sharing() ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
       ask: asked && { n: asked.n, what: asked.what, sessionId: asked.sessionId || '', ...(asked.window ? { window: named(asked.window) } : {}), ...(asked.screens ? { screens: asked.screens } : {}) } };
-    told = JSON.stringify(row);
     return row;
   }
   // One change after the other. `quiet`: nobody has to hear of it. The component reads the file before each act and twice a second.

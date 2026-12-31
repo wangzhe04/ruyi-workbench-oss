@@ -38,7 +38,7 @@ const DesktopHands = (() => {
     catch (error) { return error.code === 'ENOENT' ? null : undefined; }
   };
   // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
-  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click']);
+  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click', 'unreal_do']);
   let stopped = null, note = null;         // what the page hears: { why, key, at }, and the file that belongs to it
   let lifts = 0, lifting = null;           // how often a stop was lifted, and the lifting that is under way
   let keeping = null, unkept = false;      // the writing of the file that is under way, and whether the last one failed
@@ -84,7 +84,7 @@ const DesktopHands = (() => {
     return stopped;
   }
   const status = () => ({ stopped: look(), share: shared() });
-  const tell = news => RUYI_EVENTS.emit('desktop.hands', { stopped, share: shared(), ...news });
+  const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
     keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; }, error => {
@@ -330,7 +330,7 @@ const DesktopHands = (() => {
   let ask = null, asks = 0;                // what Ruyi was refused last: { n, what: 'window' | 'desktop' | 'lost' | 'old', window, sessionId }. The page sends the number back
   let offer = null;                        // { n, what: 'screen', screens, arrangement }: a second screen that nobody was asked about. It waits until nothing else is asked
   let overAt = -Infinity;                  // when the desktop went back to the person because the work was over
-  let told = '';                           // what the page heard last
+  let told = '';                           // what the pages heard last by the event. Somebody who only reads the state changes nothing here
   const users = new Set();                 // the turns and helpers that have used the desktop since it was handed over
   const stamp = () => Date.now() / 1000, sharing = () => lastGoodConfig?.desktopSharing === true;
   const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
@@ -368,7 +368,6 @@ const DesktopHands = (() => {
     const asked = ask || offer;
     const row = !strict() ? { on: false, presenting } : { on: sharing(), presenting, ...(!sharing() ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
       ask: asked && { n: asked.n, what: asked.what, sessionId: asked.sessionId || '', ...(asked.window ? { window: named(asked.window) } : {}), ...(asked.screens ? { screens: asked.screens } : {}) } };
-    told = JSON.stringify(row);
     return row;
   }
   // One change after the other. `quiet`: nobody has to hear of it. The component reads the file before each act and twice a second.

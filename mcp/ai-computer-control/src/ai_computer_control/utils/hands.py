@@ -96,10 +96,11 @@ ACTS = frozenset({
     "mouse_click", "mouse_move", "mouse_drag", "mouse_scroll", "scroll_at", "type_text", "press_key", "hotkey", "key_down", "key_up",
     "ui_invoke", "ui_step", "ui_steps", "ocr_click", "vision_click", "act_and_verify", "focus_window", "resize_window", "move_window", "minimize_window",
     "maximize_window", "close_window", "set_window_topmost", "launch_application", "set_clipboard", "set_clipboard_image",
+    "unreal_do",
 })
 # These act without sending an event of their own, so the hands go on before they start; for the others the first event does it.
 _HANDS_FIRST = frozenset({"ui_invoke", "ui_step", "ui_steps", "focus_window", "resize_window", "move_window", "minimize_window", "maximize_window",
-                          "close_window", "set_window_topmost"})
+                          "close_window", "set_window_topmost", "unreal_do"})
 # Tools that a stop ends early although they send nothing themselves.
 _APART = frozenset({"launch_application", "set_clipboard", "set_clipboard_image"})      # act, but neither with the mouse nor with keys
 _LASTING = frozenset({"batch_actions", "macro_run", "wait", "wait_for_pixel", "wait_for_image", "wait_for_window", "wait_for_window_idle",

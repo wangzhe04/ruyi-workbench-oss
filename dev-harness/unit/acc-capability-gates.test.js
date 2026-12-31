@@ -29,8 +29,8 @@ const ACC_ID = 'ai-computer-control';
 const F = H.ACC_POLICY_TOOL_FAMILIES;
 const accBridge = toolName => ({ serverId: ACC_ID, toolName });
 
-function accRegisteredToolNames() {
-  const dir = path.join(repo, 'mcp', 'ai-computer-control', 'src', 'ai_computer_control', 'tools');
+const TOOLS = path.join(repo, 'mcp', 'ai-computer-control', 'src', 'ai_computer_control', 'tools');
+function accRegisteredToolNames(dir = TOOLS) {
   const names = new Set();
   for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.py'))) {
     const lines = fs.readFileSync(path.join(dir, f), 'utf8').split(/\r?\n/);
@@ -51,8 +51,12 @@ test('[G1] 名单里的每个名字都是 ACC 真实注册的工具;三族互不
   assert.equal(require('../../facts.json').accTools, real.size, 'facts.json 的 accTools 应与桌面工具总数一致');
   const all = [...F.command, ...F.desktop, ...F.dispatcher];
   assert.equal(new Set(all).size, all.length, '名单里有重复名字');
-  assert.equal(all.length, 57);
-  const missing = all.filter(n => !real.has(n));
+  assert.equal(all.length, 59);
+  // 虚幻编辑器的两件(unreal/tools.py)只在装了虚幻的电脑上登记(server.main),所以不算进人人都有的 110 件。
+  const unreal = accRegisteredToolNames(path.join(TOOLS, '../unreal'));
+  assert.deepEqual([...unreal].sort(), ['unreal_do', 'unreal_look']);
+  assert.ok(F.dispatcher.includes('unreal_do') && F.desktop.includes('unreal_look'), 'unreal_do 能跑 Python,命令和桌面两个开关任一关掉都关');
+  const missing = all.filter(n => !real.has(n) && !unreal.has(n));
   assert.deepEqual(missing, [], `名单里有 ACC 不存在的名字:${missing.join(', ')}`);
   for (const k of ['command', 'desktop', 'dispatcher']) assert.ok(Object.isFrozen(F[k]), `${k} 族应冻结`);
   // 归类边界(注释里写了理由的几个):读图片文件的 OCR、只读进程表、通知弹窗不在名单里

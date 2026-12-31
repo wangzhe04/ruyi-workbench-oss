@@ -605,7 +605,7 @@ def test_every_sender():
                     and "adopt_pyautogui(pyautogui)" not in text:
                 direct.append(name)
     check(direct == [], f"every module that acts sends through hands.py {direct}")
-    check(hands.ACTS | hands._LASTING <= {t.name for t in server.mcp._tool_manager.list_tools()}, "the lists of tools name tools that exist")
+    check((hands.ACTS | hands._LASTING) - {"unreal_do"} <= {t.name for t in server.mcp._tool_manager.list_tools()}, "the lists of tools name tools that exist (unreal_do only on a computer with Unreal: smoke_unreal)")
 
 
 if __name__ == "__main__":

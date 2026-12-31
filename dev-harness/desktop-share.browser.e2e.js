@@ -57,7 +57,8 @@ const { ok } = t;
 
     fs.writeFileSync(at('answer.json'), JSON.stringify({ ok: false, held_back: 'desktop', error: 'x' }));
     await until(() => ev(`!document.getElementById('sendBtn').disabled`)); await say('and now with the mouse');
-    ok(await until(() => calls() === 2, 20000) && /^如意想用你的鼠标和键盘/.test(await until(() => ev(bar)) || ''), 'D1 mouse and keyboard are asked for in the same way');
+    await until(() => calls() === 2, 20000); const wants = await until(async () => { const now = await ev(bar); return /^如意想用你的鼠标和键盘/.test(now || '') && now; });
+    ok(wants, `D1 mouse and keyboard are asked for in the same way (${calls()} calls, ${wants || await ev(bar)}, ${await ev(`document.getElementById('sendBtn').disabled + ' ' + document.getElementById('promptInput').value`)})`);
     ok(await press('不用') && await until(async () => await ev(bar) === null) && !read('hands-given.json')?.desktop, 'D2 "no" hands nothing over');
     ok(!(fx.exceptions || []).length, `X no uncaught error (${JSON.stringify(fx.exceptions || []).slice(0, 300)})`);
   } catch (error) { ok(false, 'the test ran to its end: ' + (error?.stack || error)); }

@@ -464,7 +464,7 @@ def test_window():
         (IG, "grab", fake_grab),
         (wincap, "_find_hwnd", lambda t: (77, "Calculator")),
         (wincap, "_is_minimized", lambda h: state["min"]),
-        (wincap, "_restore", lambda h: restored.append(h)),
+        (wincap, "_restore", lambda h: restored.append(h) or True),
         (wincap, "_window_rect", lambda h: (100, 50, 500, 350)),
         (wincap, "_frame_rect", lambda h, fb: (107, 50, 493, 343)),
         (wincap, "_covered", lambda h, box: 0.0), (wincap, "_stretch", lambda h, box: 1.0),

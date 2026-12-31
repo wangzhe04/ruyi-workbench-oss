@@ -39,6 +39,9 @@
 
 **共计 110 个工具**（v1.10.0；总数与分组由注册表实测导出，`tests/smoke_registry.py` 钉死）
 
+装了虚幻引擎的电脑上另有两个：`unreal_look`（编辑器和正在试玩的游戏现在怎样）和 `unreal_do`（在里面做几步）。不动鼠标、键盘和前台窗口，
+编辑器可以在别的窗口后面。没装虚幻的电脑上没有这两个，也没有它们的说明。实测数字和做法见 [docs/unreal.md](docs/unreal.md)。
+
 ### v1.9.1 中文 OCR 硬化 + 工具超时/卡死修复（如意工作台第86波，随 Escapade 2.4.1 发布）
 
 - **OCR 中文乱码根治**：`lang` 现接受友好别名并归一化到 Windows.Media.Ocr 实际装包的 BCP-47 标签（`zh`/`chinese`/`zh-CN` -> `zh-Hans-CN`，`zh-TW`/`zh-Hant` -> `zh-Hant-TW`），不再因裸 `zh` 静默回退英文引擎把中文识别成乱码；zh-CN 系统在未指定 `lang` 时自动优先中文引擎；新增 `ocr_available_languages` 工具列出已装 OCR 语言包；小图 LANCZOS 放大提质；结果带 `lang_used`/`lang_fallback`/`confidence`/`upscaled` 透明字段。
@@ -108,6 +111,14 @@
   - 窗口自己跳到前面，会放回后面，一次动作里每个窗口只放一次；第二次出现在前面，就当是人叫出来的。
   - `presenting: true` 不需要 `sharing`。Windows 说不准别人看到的是哪块屏，所以除了借来的那块，哪里都不动。
   - 行为锁：`tests/smoke_hand_over.py`、`tests/smoke_whose_window.py`、`tests/smoke_lent_screen.py`（三千多种随机排列）。
+- **只发给一个窗口**（4.0，`utils/behind.py`）：
+  - `mouse_click`、`press_key` 的 `behind` 写窗口的标题或编号：点击和按键作为消息只给它，它可以被挡住，光标和前台都不动。给游戏和自己画界面的程序用，
+    有名字的控件还是用 `ui_step`。
+  - 按键最长 30 秒，点击最多 3 次；被 Windows 放大的窗口不点。按键把窗口关掉了，回答里写 `closed`。
+  - 程序听不听，从外面看不出来，所以回答总要人再看一眼。带 Ctrl、Alt、Shift 的组合键发不了：程序会去问系统那些键按着没有。
+  - 停止键、归属、演示这些规矩和别的工具一样管它。按着的键，停下来时一定松开。
+  - 截图和移动窗口不再让别的窗口抢走前台：打开以后自己跳到前面的程序，马上重新最小化，并说明原因。
+  - 行为锁：`tests/smoke_behind.py`。
 - **几块屏幕**（2026-12 追加，`utils/screens.py`、`utils/pointer.py`）：
   - 只有一种单位：整个桌面上的真实像素。主屏从 (0, 0) 开始，它左边和上边的屏幕是负数。进程一启动就对 Windows 声明「每块屏幕按自己的像素看」，抢在 pyautogui 前面；以前两块屏缩放不同时，Windows 会悄悄换算其中一部分坐标，点击就偏。
   - 认屏幕认设备本身。`index` 还是从 0 数起，但跟着设备走：别的屏幕插上、拔掉，它不变；拔掉的那块报「不在了」，不会指到别的屏幕上。`monitor=` 也可以给 `list_monitors` 里的 `screen`（型号加四位字符）。

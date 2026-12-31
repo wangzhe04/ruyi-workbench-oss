@@ -8,6 +8,7 @@ const ACC_DESKTOP_WRITE_TOOLS = new Set([
   'focus_window', 'resize_window', 'move_window', 'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
   'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
   'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification',
+  'unreal_do',   // 只在装了虚幻的电脑上有:在编辑器里做几步,不碰键鼠;停止键、演示和独占一样管它
 ]);
 
 // v0.9-S4: keys a bridged/creation tool result may use to report a file it produced (ACC document creation,
@@ -67,7 +68,7 @@ const IRREVERSIBLE_NATIVE_KIND = {
 };
 // 桥接(exec 默认)里的已知副作用族 → kind;未列出的桥接 exec 工具不记账(见上「不谎称账全」)。
 const IRREVERSIBLE_BRIDGED_KIND = {
-  run_command: 'exec', kill_process: 'exec', launch_application: 'exec',
+  run_command: 'exec', kill_process: 'exec', launch_application: 'exec', unreal_do: 'exec',
   mouse_click: 'desktop', mouse_move: 'desktop', mouse_drag: 'desktop', mouse_scroll: 'desktop', scroll_at: 'desktop',
   type_text: 'desktop', press_key: 'desktop', hotkey: 'desktop', key_down: 'desktop', key_up: 'desktop', ui_step: 'desktop', ui_steps: 'desktop',
   ui_invoke: 'desktop', ocr_click: 'desktop', vision_click: 'desktop', act_and_verify: 'desktop', batch_actions: 'desktop', macro_run: 'desktop',

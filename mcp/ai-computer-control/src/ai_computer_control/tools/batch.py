@@ -10,7 +10,7 @@ from ai_computer_control.utils import front, screens
 from ai_computer_control.utils.hands import ACTS, HANDS, Stopped
 
 # Tools that must never be invoked from inside a batch (prevents recursion / round-trip storms).
-_NON_BATCHABLE = {"batch_actions", "macro_run", "ui_steps"}
+_NON_BATCHABLE = {"batch_actions", "macro_run", "ui_steps", "unreal_do"}
 # After one of these steps another window may be in front because the step has brought it there or was waiting for it. All others type, look or
 # work elsewhere: the keys after them still belong to the window that got the letters.
 _BRINGS = (ACTS | {"wait_for_window", "run_command", "browser_open", "browser_navigate", "browser_click", "browser_type", "browser_execute_js",

@@ -55,6 +55,18 @@ test('the settings reach the component; as shipped both are off, and only true s
   await call(() => { assert.equal(read('hands.json').sharing, true); return { ok: true }; }, 'press_key');
 });
 
+test('a change of the settings reaches the page, also when somebody has read the state just before', async () => {
+  settings(); page.length = 0;
+  for (const on of [true, false]) {
+    api.__eval('on => { lastGoodConfig = { ...lastGoodConfig, desktopPresenting: on }; }')(on);
+    assert.equal(hands.status().share.presenting, on);      // the settings are in force before it is said that they are written, and any page may ask meanwhile
+    api.RUYI_EVENTS.emit('config.written', {});
+    assert.equal(page.at(-1)?.share.presenting, on);
+  }
+  const heard = page.length; api.RUYI_EVENTS.emit('config.written', {});
+  assert.equal(page.length, heard, 'nothing new, nothing said');
+});
+
 test('a window: the person is asked, and only a click hands it over', async () => {
   settings(); turn();
   assert.equal((await call(HELD)).held_back, 'window', 'the model gets the answer as it is');

@@ -119,6 +119,14 @@ test('the stop key: while the desktop is off limits it is refused, and the turn 
   app.turnSettlers.delete('s');
 });
 
+test('automatic mode asks before assets of an Unreal project are deleted, and lets the rest through', () => {
+  const asks = step => app.nativeToolGate('auto', 'exec', full('unreal_do'), { steps: [{ play: 'viewport' }, step] });
+  const behavior = step => { const said = asks(step); return said?.behavior || said; };
+  for (const step of [{ python: "unreal.EditorAssetLibrary.delete_directory('/Game/Maps')" }, { python: "s.delete_loaded_assets(rows)" }, { python: "x.delete_asset ('/Game/A')" },
+    { tool: 'EditorToolset.AssetToolset.Delete', args: { paths: ['/Game/A'] } }, { tool: 'UnrealEd.EditorAssetSubsystem.DeleteDirectory', args: {} }]) assert.equal(behavior(step), 'ask', JSON.stringify(step));
+  for (const step of [{ press: 'W' }, { python: "unreal.EditorAssetLibrary.load_asset('/Game/A')" }, { python: 'def delete_assets(rows): pass' }, { tool: 'EditorToolset.AssetToolset.Find', args: {} }, { console: 'stat fps' }]) assert.equal(behavior(step), 'allow', JSON.stringify(step));
+});
+
 test('the record of what cannot be taken back', () => {
   for (const name of ['ui_step', 'ui_steps']) assert.equal(app.irreversibleToolKind(full(name)), 'desktop');
   // Every tool that takes the desktop for itself leaves a line. To bring a window to the front changes nothing in it.
@@ -138,6 +146,7 @@ test('each tool of the component stands in one list of the lease, and only in on
   const names = fs.readdirSync(tools).filter(file => file.endsWith('.py')).flatMap(file =>
     [...fs.readFileSync(path.join(tools, file), 'utf8').matchAll(/^@mcp\.tool\b[^\n]*\n(?:async )?def (\w+)/gm)].map(found => found[1]));
   assert.ok(names.length > 100 && names.includes('ui_step') && names.includes('ui_steps'));
+  names.push('unreal_look', 'unreal_do');   // only on a computer with an Unreal Editor (unreal/tools.py)
   const lists = [app.ACC_DESKTOP_WRITE_TOOLS, app.ACC_DESKTOP_READ_TOOLS, app.ACC_NON_DESKTOP_TOOLS];
   assert.deepEqual(names.filter(name => lists.filter(list => list.has(name)).length !== 1 && name !== 'ocr_find_text'), []);
 });

@@ -314,7 +314,7 @@ def _active_modules() -> list[str]:
             continue
         if name in _TOOLSET_MODULES:
             mods.extend(_TOOLSET_MODULES[name])
-        else:
+        elif name != "unreal":      # _add_unreal
             unknown.append(name)
     if unknown:
         import sys as _sys
@@ -382,8 +382,29 @@ def _apply_hidden_tools() -> list[str]:
 HIDDEN_TOOLS: list[str] = _apply_hidden_tools()
 
 
+def _add_unreal() -> bool:
+    """The two tools for the Unreal Editor (unreal/), only on a computer that has one: nobody else gets to read about them. Asked when the server
+    starts and not at the import, so that the list of the tools that everybody has is the same everywhere. ACC_TOOLSETS can name them ("unreal"),
+    ACC_HIDE_TOOLS can hide them."""
+    raw = [p.strip().lower() for p in _os.environ.get("ACC_TOOLSETS", "").split(",") if p.strip()]
+    if raw and "unreal" not in raw:
+        return False
+    try:
+        from ai_computer_control.unreal import editors
+        if not editors.installed():
+            return False
+        _importlib.import_module("ai_computer_control.unreal.tools")
+    except Exception as e:  # noqa: BLE001 — everything else works without them
+        _LOAD_ERRORS["unreal"] = exc_text(e)
+        print(f"[Ruyi Computer Control] the tools for Unreal are unavailable: {_LOAD_ERRORS['unreal']}", file=sys.stderr)
+        return False
+    HIDDEN_TOOLS.extend(name for name in _apply_hidden_tools() if name not in HIDDEN_TOOLS)
+    return True
+
+
 def main():
     """Run the MCP server."""
+    _add_unreal()
     try:
         SHARE.refresh()   # from now on it is known which windows the person uses
         mcp.run(transport="stdio")
