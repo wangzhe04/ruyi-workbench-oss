@@ -255,7 +255,7 @@ export function createAskSeats(own) {
     return cards.take(item, message, no);
   };
   questions.box = () => words;
-  questions.asks = sessionId => { const item = isNextLook() && first(sessionId); return !item ? '' : item.type !== 'question' ? 'permission' : isHard(JSON.stringify(questionsOf(item.payload))) ? 'hard' : 'question'; };
+  questions.asks = sessionId => { const item = isNextLook() && first(sessionId); return !item ? '' : item.type !== 'question' ? 'permission' : isHard(questionsOf(item.payload)) ? 'hard' : 'question'; };
   // A separate message to this thread can answer only a single, visible, free-text question.
   questions.visible = (sessionId, begun) => {
     if (!isNextLook()) return null;

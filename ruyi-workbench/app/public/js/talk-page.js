@@ -41,7 +41,7 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
     open: async (history, tell) => { const response = await apiRaw('/api/talk/line', { method: 'POST', body: JSON.stringify({ history }) }); if (!response.ok) throw new Error(await response.text()); await readNdjsonStream(response.body, row => { if (row.trim()) tell(JSON.parse(row)); }, () => {}); },
     sound: (id, bytes) => api('/api/talk/line/sound?line=' + encodeURIComponent(id), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes }),
     act: (id, act, more = {}) => api('/api/talk/line/act', { method: 'POST', body: JSON.stringify({ line: id, act, ...more }) }),
-    on: { call: call => talk.called(call), words: words => talk.said(words, false), over: words => talk.said(words, true), unfounded: why => talk.unfounded(why), trouble: code => talk.lineFails(code) } });
+    on: { call: call => talk.called(call), words: words => talk.said(words, false), over: words => talk.said(words, true), unfounded: (why, read) => talk.unfounded(why, read), trouble: code => talk.lineFails(code) } });
   const reader = { ...talkReader, reading: () => talkReader.reading() || Boolean(made?.voice.playing()), heard: () => [talkReader.heard(), made?.saying()].filter(Boolean).join(' '),
     hush: () => { const own = talkReader.hush(), service = made?.voice.hush() || null; return own || service ? { own, service } : null; }, resume: mark => { if (mark?.service) made.voice.resume(); else talkReader.resume(mark?.own); } };
   // The thread in view gets a spoken sentence the way it gets a typed one, but the draft in the box has nothing to do with it (chat-stream-runtime.js spoken).

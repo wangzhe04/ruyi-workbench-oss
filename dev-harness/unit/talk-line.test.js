@@ -73,10 +73,10 @@ test('a tool: the page says what became of the words, all results go back togeth
 
 test('who says that something is done, clause by clause', () => {
   const says = (text, ended = true) => { const got = s.LiveTalkHooks.lineClaims(text, ended); return got?.clause ?? got; };
-  for (const text of ['标题已经改好了。', '标题已经改短了。', '标题改短了', '已经改成红色了。', '文件删了。', '邮件已发送。', '邮件寄出了', '订单已支付。', '会议取消了。', '处理完毕。', '完成了！', '好，都弄好了。', '没问题，做好了', '已经把文件删除了。', '邮件发过去了。', '功能做好了。', '刚才改完了。', '要点写好了。',
-    "It's done.", 'Done!', 'All set.', "I've taken care of it.", "I've shortened the title.", 'It has been sent.', 'I just updated the title.', 'The report is finished.']) assert.ok(says(text), text);
+  for (const text of ['标题已经改好了。', '标题已经改短了。', '标题改短了', '已经改成红色了。', '文件删了。', '邮件已发送。', '邮件寄出了', '订单已支付。', '会议取消了。', '处理完毕。', '完成了！', '好，都弄好了。', '没问题，做好了', '已经把文件删除了。', '邮件发过去了。', '功能做好了。', '刚才改完了。', '要点写好了。', '会议纪要写好了。', '会议纪要发出去了。', '摘要改短了。', '概要写好了。', '就业报告写好了。', '不动产合同改好了。',
+    "It's done.", 'Done!', 'All set.', "I've taken care of it.", "I've shortened the title.", 'It has been sent.', 'I just updated the title.', 'The report is finished.', 'The report is ready.', 'Your email went out.', 'The title has been changed.', 'I deleted the old file.', "They're all merged."]) assert.ok(says(text), text);
   for (const text of ['还没有做完。', '你是说做完了吗？', '改完了会告诉你。', '改完了，我会告诉你。', '我已经收到了。', '好，要不要改完了再看', '等它写好了我再说。', '交过去了，已经开始做了。', '已经在改了。', '它刚开始写了。', '预计很快完成。', '做完了告诉你。', '我知道了。', '今天天气不错。', '你想改哪一段？', '好的。', '算了。',
-    'Not done yet.', "When it is done I will tell you.", 'I will change it.', 'Do you want it done today?', 'It has started.', 'I passed it on.', 'What should be changed?', '']) assert.equal(says(text), '', text);
+    'Not done yet.', "When it is done I will tell you.", 'I will change it.', 'Do you want it done today?', 'It has started.', 'I passed it on.', 'What should be changed?', 'Bell invented it in 1876.', "That's two hundred words.", 'It rained yesterday.', 'The speed is forty.', "I'm ready to help.", '你需要改哪一段', '要不要改短了', '']) assert.equal(says(text), '', text);
   assert.equal(says('标题改好了', false), 'wait', 'the clause goes on'); assert.equal(says('标题改好了，', false), 'wait', 'and the next one can turn it round'); assert.equal(says('标题改好了。', false), '标题改好了');
 });
 
@@ -100,6 +100,10 @@ test('progress comes from the record, and what the record calls done may be said
   assert.deepEqual(l.got('over').map(one => one.more), [true, false], 'the first answer only asked, the page waits for the next one');
   const two = [{ name: '三张表', done: true, said: '合好了，120 行，给老王的邮件也发出去了。' }, { name: '产品页翻译', done: false, said: '' }], of = (text, record = two) => s.LiveTalkHooks.lineFounded(s.LiveTalkHooks.lineClaims(text, true), record);
   for (const [text, yes] of [['三张表已经做完了。', true], ['三张表那件，已经做完了。', true], ['给老王的邮件也发出去了。', true], ['产品页翻译做完了。', false], ['都做完了。', false], ['翻译写好了。', false], ['合同已经寄出去了。', false]]) assert.equal(of(text), yes, text);
+  const three = [...two, { name: '周报', done: true, said: '' }];
+  for (const [text, yes] of [['两件做完了，一件还在做。', true], ['有两件做好了。', true], ['目前完成了两件。', true], ['三件都做完了。', false], ['做完了一件。', true], ['Two are done, one is still running.', true], ['Two of them are done.', true], ['Three are done.', false], ['周报做完了。', true]]) assert.equal(of(text, three), yes, text);
+  const all = (text, record) => s.LiveTalkHooks.lineClaims(text, true, one => s.LiveTalkHooks.lineFounded(one, record));
+  assert.equal(all('周报做完了，产品页翻译也做完了。', three).clause, '产品页翻译也做完了', 'every claim is looked at, not only the first'); assert.equal(all('周报做完了，三张表也做完了。', three), '');
   assert.equal(of('都做完了。', [two[0]]), true); assert.equal(of('合同已经寄出去了。', [two[0]]), false, 'something else than what is done'); assert.equal(of('都做完了。', []), false); assert.equal(of('都做完了。', null), false);
 });
 
@@ -113,6 +117,22 @@ test('the next sentence before the last one is through with its tool: one answer
   const l = await line(t, { answer: (turn, says) => { if (turn.ms > 350) { says.words('四点。'); says.done(); return; } if (turn.results.length) { says.words('好，交过去了。'); says.done(); return; } says.call('add_request', { what: 'x' }); says.done(); } });
   await say(l); const call = await l.when('call'); await say(l, 400); await wait(() => l.got('words').length); await l.act('result', { id: call.id, became: 'given' }); await wait(() => l.fake.types().includes('conversation.item.create')); await new Promise(done => setTimeout(done, 60));
   assert.equal(l.got('words').map(one => one.text).join(''), '四点。'); assert.deepEqual(l.got('unfounded'), []); assert.equal(l.fake.types().filter(type => type === 'response.create').length, 2);
+});
+
+test('after a request that was refused, the next sentence has its answer', async t => {
+  const l = await line(t, { refuses: turn => turn.ms <= 350, answer: (_turn, says) => { says.words('四点。'); says.done(); } });
+  await say(l); await l.when('wrong'); await say(l, 400); await l.when('over'); await say(l, 400); await l.when('over', 2); assert.equal(l.got('words').map(one => one.text).join(''), '四点。四点。');
+});
+
+test('doubao: what the last sentence asked for comes back after the next one was said: that one keeps its answer', async t => {
+  let second = null; const l = await line(t, { kind: 'doubao', answer: (turn, says) => { if (turn.results.length) { says.words('旧的'); says.done(); return; } if (turn.ms > 350) { second = says; return; } says.call('add_request', { what: 'x' }); says.done(); } });
+  await say(l); const call = await l.when('call'); await say(l, 400); await wait(() => second); await l.act('result', { id: call.id, became: 'given' }); second.words('四点。'); second.done(); await wait(() => l.got('words').length); await new Promise(done => setTimeout(done, 60));
+  assert.equal(l.got('words').map(one => one.text).join(''), '四点。'); assert.deepEqual(l.got('over').map(one => one.more), [true, false], 'the older call is not one of this answer');
+});
+
+test('it has read the record and still says a wrong "done": cut, and the page knows that it had looked', async t => {
+  const l = await line(t, { answer: (turn, says) => { if (!turn.results.length) says.call('ask_progress'); else says.words('合同已经寄出去了。'); says.done(); } });
+  await say(l); const cut = await l.when('unfounded'); assert.deepEqual([cut.why, cut.read], ['done', true]);
 });
 
 test('protection is switched on, or another service or none is chosen: not one more piece of sound goes out', async t => {
@@ -154,6 +174,6 @@ test('the page: in order, a new line with what was said before, and pieces that 
   tell({ type: 'heard', text: '把标题改短' }); tell({ type: 'answer', turn: 1 }); tell({ type: 'sound', audio: second }); tell({ type: 'sound', audio: second }); assert.deepEqual(started.map(at => at.toFixed(2)), ['0.04', '1.04'], 'without a gap'); assert.equal(voice.playing(), true);
   assert.ok(voice.hush()); assert.equal(voice.playing(), false); tell({ type: 'sound', audio: second }); assert.equal(started.length, 2, 'it waits'); voice.resume(); assert.equal(started.length, 5, 'a knock: it goes on with what was not heard'); assert.deepEqual(changes, [true, false, true]);
   tell({ type: 'words', text: '交过' }); tell({ type: 'words', text: '去了' }); tell({ type: 'over', more: true }); assert.ok(!log.includes('over'), 'it speaks on'); tell({ type: 'over' }); log.length = 0; tell({ type: 'shut', why: 'idle' }); assert.equal(l.on, false); assert.deepEqual(log, ['trouble idle'], 'js/talk.js knows that this is none'); log.length = 0; assert.match(l.saying(), /交过去了/);
-  tell({ type: 'answer', turn: -1 }); l.begin(); await l.idle(); assert.equal(log[0], 'open 把标题改短,交过去了,交过去了', 'the next one knows what was said'); l.answer('c', 'given'); await l.idle(); assert.equal(log.at(-1), 'result given');
+  tell({ type: 'answer', turn: -1 }); const sounds = started.length; tell({ type: 'sound', audio: second }); tell({ type: 'words', text: '旧的' }); assert.equal(started.length, sounds, 'an answer that was taken back is not heard'); assert.doesNotMatch(l.saying(), /旧的/); l.begin(); await l.idle(); assert.equal(log[0], 'open 把标题改短,交过去了,交过去了', 'the next one knows what was said'); l.answer('c', 'given'); await l.idle(); assert.equal(log.at(-1), 'result given');
   l.finish(); await l.idle(); tell({ type: 'answer', turn: 2 }); tell({ type: 'sound', audio: second }); assert.equal(voice.playing(), true); tell({ type: 'unfounded', why: 'done' }); assert.equal(voice.playing(), false); assert.equal(log.at(-1), 'unfounded'); tell({ type: 'shut', why: 'lost', code: 'closed 1006' }); assert.equal(log.at(-1), 'trouble closed 1006'); end();
 });

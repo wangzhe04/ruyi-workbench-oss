@@ -40,6 +40,8 @@ const provider = async ctx => {
     const saidNow = async (title, words) => JSON.stringify((await talkOf(title))?.session?.messages || []).includes(words);
     const edge = () => on(`return q('.talk-edge')?.innerText.replace(/\\s+/g, ' ').trim() || ''`), line = () => on(`return q('.talk-line')?.checkVisibility() ? q('.talk-line').innerText.replace(/\\s+/g, ' ').trim() : ''`);
     const lineIs = part => fx.waitForEval(`document.querySelector('.talk-line')?.innerText.includes(${JSON.stringify(part)}) || null`, 100), idle = () => fx.waitForEval('!window.state.streaming || null', 200);
+    // Answers to what was said before are read to their end.
+    const readOut = async () => { for (let quietFor = 0; quietFor < 10; quietFor += 1) { if (await on('if (!__voice.now) return false; __voice.finish(); return true')) quietFor = 0; await sleep(100); } await on('__voice.said = []; return 1'); };
     const mic = () => on(`$('composerVoiceBtn').click(); return 1`), act = label => on(`const button = [...document.querySelectorAll('.talk-line button')].find(one => one.textContent === ${JSON.stringify(label)}); button?.click(); return Boolean(button)`);
 
     /* ═════ A as shipped ═════ */
@@ -71,12 +73,12 @@ const provider = async ctx => {
     await on(`window.dispatchEvent(new PointerEvent('pointerup')); $('composerVoiceBtn').click(); return 1`);
     ok(await saidIn('首页', '按住说的这句') && looks.asked.length === asked && (await edge()).includes('在听'), 'B10 it was surely meant for the one on the edge: nobody looks at it, and the click at the end does not switch the listening off'); await idle();
     await fx.setLens('steward'); ok(await fx.waitForEval(`document.querySelector('#stewardComposer .talk-edge')?.innerText.includes('管家') || null`, 60), 'B11 on his page it is for the steward'); await shot('talk-3-steward');
-    await talk.say('管家，今天都怎么样了'); ok(await wait(async () => looks.turns.some(words => words.includes('今天都怎么样了')), 60), 'B12 and he gets it');
-    await fx.waitForEval(`window.__voice.now && !(window.__voice.said.length = 0) || null`, 100); await on('__voice.finish(); __voice.finish(); return 1'); await fx.setLens('classic'); await shown('首页'); await sleep(200);
+    await readOut(); await talk.say('管家，今天都怎么样了'); ok(await wait(async () => looks.turns.some(words => words.includes('今天都怎么样了')), 60), 'B12 and he gets it');
+    await fx.waitForEval('window.__voice.said.length > 0 || null', 100); await fx.setLens('classic'); await shown('首页'); await sleep(200);
 
     /* ═════ C stop ═════ */
-    await on('__voice.said = []; __voice.now = null; return 1'); await talk.say('给我念三句');
-    ok(await fx.waitForEval(`window.__voice.said.length >= 1 || null`, 200) && await on(`return __voice.said[0].includes('第一句')`), `C1 what came of it is read aloud (${await on('return __voice.said.join("|")')})`);
+    await readOut(); await on('__voice.said = []; __voice.cancels = 0; return 1'); await talk.say('给我念三句');
+    ok(await fx.waitForEval(`window.__voice.said.some(one => one.includes('第一句')) || null`, 200), `C1 what came of it is read aloud (${await on('return __voice.said.join("|")')})`);
     talk.hears('停'); await talk.loud(true); const hushed = await fx.waitForEval(`window.__voice.cancels > 0 || null`, 20); await sleep(500); await talk.loud(false);
     ok(hushed && await lineIs(zh['talk.silent']), 'C2 silent as soon as somebody speaks, and "停" keeps it silent'); await sleep(1200);
     const quietAt = looks.asked.length; ok(!looks.asked.slice(-1)[0].includes('停') && !JSON.stringify(await talkOf('首页')).includes('"停"'), 'C3 no model and no thread has heard of it'); await shot('talk-4-stop');

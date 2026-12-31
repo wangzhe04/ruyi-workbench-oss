@@ -49,13 +49,16 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
   // a clause can still turn it round (做完了吗, 改完了会告诉你). Rather one honest clause cut off than one wrong "done" left standing: what was said then goes the usual way.
   const VERBS = '做|弄|搞|办|干|改|写|加|减|删|移|挪|发(?!现|生|烧|愁)|寄|存|处理|整理|合并|翻译|译|提交|完成|修|填|建|画|剪|换|转|生成|更新|复制|拷|下载|上传|安装|装|卸|清|排|订|买|付|退|取消|缩|调|配|查|核对|打印|导|归档|保存|通知|告诉|回复|约|设|打开|关|关闭|停用|启用|拆|跑完|测完|找|选|贴|插|录|替|标|移除|撤';
   const DONE = new RegExp(`(?:${VERBS})[^了啦]{0,8}[了啦]|已经?(?:[^，。]{0,8}?)(?:${VERBS})|(?:完毕|完成|搞定|办妥|大功告成)|^(?:都|全部|全都)?好[了啦]$`);
-  const DONE_EN = /\b(?:done|finished|completed?|all set|taken care of|sorted out|(?:i|we|it|that|this|they|everything|\w+)(?:'ve|'s|'re| have| has| was| were| is| are)?(?: (?:just|already|now|been|all))* (?:sent|did|made|cut|set up|built|wrote|written|paid|bought|got (?:it|that)|put|moved|(?!ask|pass|hand|start|notic|need|want|interest|worri|pleas|suppos|tir|excit|confus|call|nam|bas|relat|finish|mention|hear|happen|seem)[a-z]{2,}ed))\b/i;
-  const NOT = new RegExp(`还没|没有?(?!问题)|(?<!除)未|不|吗|么$|[?？]|是否|如果|要是|一旦|直到|等(?!级|于)|(?<![议开机社])会(?!议|场|员|计|话)|就(?!绪)|要(?!点|求|素|闻)|(?<![功性智技可])能|(?<!刚)才|预计|马上|开始|可以|希望|打算|准备|算了|(?:正?在)(?=${VERBS})|收到|听到|知道|明白|(?:告诉|通知|提醒|叫)你|交过去|交给|转给`);
+  // English: what somebody did, by the verbs of such work. "Bell invented it", "two hundred words" say nothing of work.
+  const WORK_EN = 'sent|made|cut|set up|built|wrote|written|rewrote|rewritten|paid|bought|put|did|reset|(?:updat|chang|fix|creat|delet|remov|add|sav|merg|translat|renam|replac|install|uninstall|cancell?|book|order|submitt|upload|download|publish|deploy|archiv|clean|clear|edit|correct|adjust|shorten|lengthen|convert|export|import|formatt|sort|fill|insert|copi|print|schedul|e-?mail|post|repli|forward|notifi|shar|sign|clos|open|switch|enabl|disabl|restor|review|check|test|summari[sz]|draft|prepar|generat|organi[sz]|mov|past|attach|appli|push|committ|resolv|handl|process|solv|trimm|cropp|resiz|compress|splitt|join|combin|collect|record|repair|refund|transferr|wip|eras|mark|label|tagg|highlight|bold|underlin|align|group|filter|calculat|comput|count|complet|finish|turn|shut|roll)ed', SO = '(?: (?:just|already|now|been|all|also|both))*';
+  const DONE_EN = new RegExp(`\\b(?:done|finished|completed?|all set|taken care of|sorted out|(?:(?:i|we|it|they|everything)(?:'ve| have| has)?|(?:\\w+)(?:'ve|'s|'re| have| has| was| were| is| are|(?: has| have)? been))${SO} (?:${WORK_EN})|(?<!\\bi am )(?<!\\bi'm )(?:(?<=\\w)'s|(?<=\\w)'re|is|are)${SO} ready|(?:went|gone) (?:out|through|live))\\b`, 'i');
+  const NOT = new RegExp(`还没|没有?(?!问题)|(?<!除)未(?!来)|不(?!动产|锈钢|干胶)|吗|么$|[?？]|是否|如果|要是|一旦|直到|等(?!级|于)|(?<![议开机社])会(?!议|场|员|计|话)|就(?!绪|业|职|诊)|(?<![纪摘概重主提紧])要(?!点|求|素|闻)|(?<![功性智技可])能|(?<![刚人天])才(?!艺|能|华)|预计|马上|开始(?!菜单|页|时间|日期)|可以|希望|打算|准备(?!材料|工作)|算了|(?:正?在)(?=${VERBS})|收到|听到|知道|明白|(?:告诉|通知|提醒|叫)你|交过去|交给|转给`);
   const NOT_EN = /\b(?:not|never|no|will|would|can|could|should|may|might|if|when|once|until|till|before|after|as soon as|want|going to|to be|let me|begun|started|starting|do you|did you|have you|is it|are you)\b|n't|'ll|\?/i;
   const NEXT = /^\s*(?:我|它|他|你|再)?(?:会|就|再|告诉|通知|提醒|叫|(?:i|it|you)(?:'ll| will)\b)/i;       // 改完了，我会告诉你
   const OVER = /(?:交|转|传|递|转告)[^，。,.!！?？]{0,14}?[了啦]|马上|这就|我来(?!说|想)|我让|我叫|我去|我帮你|安排|稍等|\b(?:passed|handed|sent|given|told)\b[^.!?]{0,24}\b(?:on|over|along|them|it)\b|\b(?:i'll|i will|on it|right away|let me|get(?:ting)? (?:it|that|right) )/i;
   // -> '' | 'wait' | { clause, sentence }: who says so. en or zh, whichever it speaks: both are looked at.
-  function claims(text, ended) {
+  // proven(claim): the record says it. Every claim is looked at, not only the first one.
+  function claims(text, ended, proven = () => false) {
     const parts = String(text).split(/(?<=[，。！？；：!?;\n]|[,.:](?=\s|$))/u);
     let sentence = '';
     for (const [at, part] of parts.entries()) {
@@ -64,7 +67,8 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
       const says = clause && (DONE.test(clause) && !NOT.test(clause) || DONE_EN.test(clause) && !NOT_EN.test(part));
       if (says) {
         if (!ended && (!closed && last || /[，,：:]\s*$/u.test(part) && next.trim().length < 4)) return 'wait';
-        if (!/[，,]\s*$/u.test(part) || !NEXT.test(next)) return { clause, sentence: sentence.trim() };
+        const claim = { clause, sentence: sentence.trim() };
+        if ((!/[，,]\s*$/u.test(part) || !NEXT.test(next)) && !proven(claim)) return claim;
       }
       if (/[。！？!?.\n]\s*$/u.test(part)) sentence = '';
     }
@@ -75,9 +79,15 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
   const pairs = text => { const plain = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), all = new Set(); for (let at = 0; at < plain.length - 1; at += 1) all.add(plain.slice(at, at + 2)); return all; };
   const share = (part, whole) => { let hits = 0; for (const pair of part) if (whole.has(pair)) hits += 1; return part.size ? hits / part.size : 0; };
   const BARE_DONE = /^(?:都|全部|全都|已经?|刚刚?|现在|它们?|这|那|几|两|件|个|所有的?|活|事情?|也|是)*(?:做|弄|搞|办|处理|完成|干)?(?:完|好|定|成|完毕|妥)?[了啦]?$|^(?:it|that|this|they|everything|all|both|all of (?:it|them))?(?:'s|'re| is| are| has| have)?(?: (?:all|been|now|already))* ?(?:done|finished|completed?)$/i;
+  // How many are done (两件做完了, two are done): so many at least.
+  const MANY = { 一: 1, 两: 2, 俩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+  const COUNTED = [/^(?:已经?|现在|目前|到现在|今天|刚刚?|其中|里面|一?共|有|是)*([一两俩二三四五六七八]|\d+)(?:件|个|项|样)?(?:事情?|活|线程|对话|任务)?(?:都|也|已经?|刚刚?)*(?:做|弄|搞|办|干|处理)?(?:完成|完毕|完|好|妥)[了啦]?$/, /^(?:已经?|现在|目前|到现在|今天|刚刚?|一?共)*(?:做|弄|搞|办|干|处理)?(?:完成|完|好)[了啦]([一两俩二三四五六七八]|\d+)(?:件|个|项|样)(?:事情?|活|线程|对话|任务)?$/,
+    /^(?:now |so far |already )?(one|two|three|four|five|six|seven|eight|\d+)(?: of (?:them|these|those))?(?: (?:things?|threads?|tasks?|jobs?))?(?: is| are| has| have)?(?: (?:been|now|already))* (?:done|finished|completed?)$/i];
+  const countOf = clause => { const found = COUNTED.map(re => re.exec(clause)?.[1]).find(Boolean); return found ? MANY[found.toLowerCase()] || Number(found) || 0 : 0; };
   function founded({ clause, sentence }, record) {
     if (!record?.length) return false;
     const most = (done, of) => Math.max(0, ...record.filter(row => row.done === done).map(of)), named = text => { const said = pairs(text), of = row => share(pairs(row.name), said); return most(true, of) >= 0.3 && most(true, of) > most(false, of); };
+    if (countOf(clause)) return record.filter(row => row.done).length >= countOf(clause);
     if (BARE_DONE.test(clause)) return record.every(row => row.done) || named(sentence);
     const said = pairs(clause), of = row => share(said, pairs(row.name + ' ' + (row.said || '')));
     return named(clause) || most(true, of) >= 0.5 && most(true, of) > most(false, of);
@@ -105,7 +115,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
     const { row, provider, model, voice } = picked, language = languageOf(config), id = `line-${count += 1}-${crypto.randomBytes(6).toString('hex')}`;
     const mine = { id, began: Date.now(), heard: Date.now(), ready: false, speaking: false, over: false, calls: new Map(), waiting: [], bytes: 0, picked,
       saying: '', held: [], record: null, asked: 0,      // what it says now, its sound while that may still be a false "done", the record it has read, how many tools it used for this sentence
-      turn: 0, owed: 0, skips: [] };                     // the sentence it answers (the number is the page's), answers that have not begun yet, and those of them that nobody wants any more
+      turn: 0, due: [] };                                // the sentence it answers (the number is the page's), and the answers that have not begun yet, in order: 0, or until when one is skipped that nobody wants any more
     let socket = null, pace = null;
     const secret = text => providerScrubSecrets(String(text || ''), provider).slice(0, 300);
     const out = message => { if (socket?.readyState === 1) socket.send(JSON.stringify(message)); };
@@ -140,7 +150,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
       const all = [...mine.calls.entries()];
       if (!all.length || mine.speaking || all.some(([, call]) => call.output === undefined)) return;
       mine.calls.clear(); const now = all.every(([, call]) => call.turn === mine.turn);       // what an older sentence asked for is told, and not spoken about
-      if (now) mine.owed += 1; else if (row.speaksOn) mute(1);
+      if (now) mine.due.push(0); else if (row.speaksOn) unwanted();
       put(row.results(all.map(([callId, call]) => ({ id: callId, output: call.output })), now));
     }
     function called({ id: callId, name, args }) {
@@ -155,14 +165,15 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
       tell({ type: 'call', turn: mine.turn, id: callId, name, what: what.slice(0, 400) });
     }
     // They are not done, and it is told so. Doubao speaks on after every result (04ig): nobody wants to hear that.
-    function undone(ids) { if (!ids.length) return; if (row.speaksOn) mute(1); put(row.results(ids.map(callId => ({ id: callId, output: language === 'en' ? 'Not done: the user went on speaking.' : '没有做:用户接着说话了。' })), false)); }
-    const mute = more => { mine.owed += more; const until = Date.now() + SKIP_MS; while (mine.skips.length < mine.owed) mine.skips.push(until); };
-    function cut(why) { mine.muzzled = true; mine.held = []; if (mine.speaking) put(row.cancel()); tell({ type: 'unfounded', why }); }
+    function undone(ids) { if (!ids.length) return; if (row.speaksOn) unwanted(); put(row.results(ids.map(callId => ({ id: callId, output: language === 'en' ? 'Not done: the user went on speaking.' : '没有做:用户接着说话了。' })), false)); }
+    const unwanted = () => { mine.due.push(Date.now() + SKIP_MS); }, mute = () => { mine.due = mine.due.map(until => until || Date.now() + SKIP_MS); };
+    // read: it has looked at the record for this sentence, so the thread need not be asked.
+    function cut(why) { mine.muzzled = true; mine.held = []; if (mine.speaking) put(row.cancel()); tell({ type: 'unfounded', why, ...(mine.record ? { read: true } : {}) }); }
     // May it say what it has said so far? → false: it was cut off.
     function honest(ended) {
-      const claim = claims(mine.saying, ended);
+      const claim = claims(mine.saying, ended, one => founded(one, mine.record));
       if (claim === 'wait') return true;
-      if (claim && !founded(claim, mine.record)) { cut('done'); return false; }
+      if (claim) { cut('done'); return false; }
       if (ended && !mine.asked && OVER.test(mine.saying) && !/还没|没有|不|[?？吗]/.test(mine.saying)) { cut('handed'); return false; }
       for (const audio of mine.held.splice(0)) tell({ type: 'sound', audio });
       return true;
@@ -170,8 +181,8 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
     function came(event) {
       if (event.type === 'ready') { if (mine.ready) return; mine.ready = true; clearTimeout(patience); tell({ type: 'ready' }); pump(); return; }
       if (event.type === 'answer') {
-        mine.owed = Math.max(0, mine.owed - 1); mine.speaking = true; mine.saying = ''; mine.held = [];
-        mine.skips = mine.skips.filter(until => until > Date.now()); mine.muzzled = mine.skips.shift() !== undefined;
+        mine.speaking = true; mine.saying = ''; mine.held = [];
+        mine.due = mine.due.filter(until => !until || until > Date.now()); mine.muzzled = Boolean(mine.due.shift());
         if (mine.muzzled) put(row.cancel()); else tell({ type: 'answer', turn: mine.turn });
         return;
       }
@@ -181,11 +192,11 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
       if (event.type === 'over') {
         const was = mine.muzzled; mine.speaking = false; mine.heard = Date.now();
         if (event.usage) appendAsrFixUsage({ provider, model }, { ok: true, usage: event.usage }, 0, 'talk-live');
-        if (!was && (event.cancelled || honest(true))) tell({ type: 'over', cancelled: event.cancelled, more: !event.cancelled && mine.calls.size > 0 });
+        if (!was && (event.cancelled || honest(true))) tell({ type: 'over', cancelled: event.cancelled, more: !event.cancelled && [...mine.calls.values()].some(call => call.turn === mine.turn) });
         settle(); return;
       }
       if (event.type === 'heard') { tell({ type: 'heard', text: event.text.slice(0, WORDS_MAX) }); return; }
-      if (event.type === 'wrong') { if (!mine.ready) shut('failed', event.code, event.message); else { logEvent({ kind: 'talk_line_error', code: event.code.slice(0, 80) }); tell({ type: 'wrong', code: event.code.slice(0, 80), message: secret(event.message) }); } }
+      if (event.type === 'wrong') { if (!mine.ready) shut('failed', event.code, event.message); else { if (!mine.speaking) mine.due.shift(); logEvent({ kind: 'talk_line_error', code: event.code.slice(0, 80) }); tell({ type: 'wrong', code: event.code.slice(0, 80), message: secret(event.message) }); } }
     }
 
     const before = history.length ? (language === 'en' ? '\nWhat was said a moment ago:\n' : '\n刚才说过的:\n') + history.map(one => (one.who === 'you' ? (language === 'en' ? 'User: ' : '用户:') : (language === 'en' ? 'You: ' : '你:')) + one.text).join('\n') : '';
@@ -210,13 +221,13 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
       },
       finish(turn) {
         mine.heard = Date.now(); flush(); if (mine.speaking && !mine.muzzled) { mine.muzzled = true; put(row.cancel()); }
-        mute(0); Object.assign(mine, { turn, record: null, asked: 0 }); mine.owed += 1; put(row.finish());       // mute: whatever is still to come belongs to the last sentence
+        mute(); Object.assign(mine, { turn, record: null, asked: 0 }); mine.due.push(0); put(row.finish());       // mute: whatever is still to come belongs to the last sentence
       },
       drop() { rest = Buffer.alloc(0); put(row.drop()); },
       // The person goes on speaking, or said "stop": what was asked for in that answer is not done, and it is told so. An answer that has not begun yet is cut off when it does.
       cancel() {
         if (mine.speaking && !mine.muzzled) put(row.cancel());
-        mine.muzzled = true; mine.turn = -1; mute(0);
+        mine.muzzled = true; mine.turn = -1; mute();
         const open = [...mine.calls.entries()]; mine.calls.clear(); for (const [, call] of open) clearTimeout(call.timer);
         undone(open.map(([callId]) => callId));
       } });

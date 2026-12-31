@@ -275,6 +275,15 @@ test('with a service that only talks: the words can be handed on with one press;
   const q = page({ service: true }); await q.it.listen(); await q.say('把标题改短'); q.it.said('好的，', false); await q.say('再加粗', { partial: '再' }); assert.deepEqual(q.did('here'), [['把标题改短']]); q.it.called({ id: 'b', name: 'add_request' }); await q.settle(); assert.deepEqual(q.did('here').at(-1), ['再加粗']);
   const r = page({ service: true }); await r.it.listen(); await r.say('把标题改短'); r.it.said('好的，', false); const next = { id: 9, at: 9 }; r.events().start(next); r.events().words(next, '再', { settled: false }); r.it.called({ id: 'a', name: 'add_request' }); await r.settle(); assert.deepEqual(r.did('here'), [['把标题改短']], 'its tool comes while the next one is being spoken');
   const c = page({ service: true }); await c.it.listen(); await c.say('今天天气怎么样'); c.it.said('多云，下午可能有小雨，记得带伞', false); await c.say('再加粗', { partial: '再' }); assert.deepEqual(c.did('here'), [], 'a talk that was interrupted is no work');
+  const short = page({ service: true }); await short.it.listen(); await short.say('几点了'); short.it.said('四点。', false); await short.say('谢谢', { partial: '谢' }); assert.deepEqual(short.did('here'), [], 'a short answer is an answer');
+  const ends = page({ service: true }); await ends.it.listen(); await ends.say('几点了'); ends.it.said('好的', false); const two = { id: 9, at: 9 }; ends.events().start(two); ends.events().words(two, '谢', { settled: false }); ends.it.said('好的', true); ends.events().end(two, '谢谢'); await ends.settle(); assert.ok(!ends.did('here').some(([words]) => words === '几点了'), 'its end comes while the next one is being spoken');
+  const mouse = page({ service: true }); await mouse.it.listen(); await mouse.say('先别动我的鼠标'); mouse.it.called({ id: 'c', name: 'stop' }); await mouse.settle(); await mouse.say('谢谢', { partial: '谢' }); assert.deepEqual(mouse.did('here'), [], 'its tool has done it');
+});
+
+test('after it has read the record, a wrong "done" is cut off and the question does not become work; one press makes it that', async () => {
+  const p = page({ service: true }); await p.it.listen(); await p.say('做得怎么样了'); p.it.said('合同', false); p.it.unfounded('done', true); await p.settle(); assert.deepEqual(p.did('here'), []); assert.equal(p.line.text, 'talk.byRecord');
+  await p.say('谢谢', { partial: '谢' }); assert.deepEqual(p.did('here'), [], 'nor with the next sentence');
+  const q = page({ service: true }); await q.it.listen(); await q.say('做得怎么样了'); q.it.unfounded('done', true); await q.settle(); await q.press('talk.handOn'); assert.deepEqual(q.did('here'), [['做得怎么样了']]);
 });
 
 test('one line for several things: the named sentence keeps its buttons, the other one is asked about afterwards', async () => {

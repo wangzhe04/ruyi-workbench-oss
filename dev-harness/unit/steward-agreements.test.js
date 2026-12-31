@@ -478,6 +478,9 @@ test('[21] a thread that is free again does not live on in the words of a wish; 
   // What a button of the steward's own would write down stands on it.
   const offers = await talks('你说呢', [], [{ label: '好', kind: 'tool', tool: 'steward_agreement', args: { action: 'add', kind: 'hold', sessionId: other, quote: '仓库盘点先别动' } }, { label: '好', kind: 'tool', tool: 'steward_agreement', args: { action: 'add', kind: 'wish', quote: '以后每个月的报表都要另外存一份到共享文件夹里面去，别漏了' } }]);
   assert.deepEqual(offers.acts.map(act => [act.label, act.named]), [['记下：先别动这条线程', true], ['记下：以后每个月的报表都要另外存一份到共享文件夹里面…', true]]);
+  // Live talk: a voice lets nothing go on that he holds back; the same words, written, do.
+  fresh(); await talks('仓库盘点先别动', [add1(other, '仓库盘点先别动')]); const heard = async more => app.StewardHooks.agreementsHeard({ ...await says('仓库盘点可以继续了', more), said: '仓库盘点可以继续了' }, world.config);
+  assert.deepEqual([await heard({ meta: { spoken: true } }), Boolean(await app.StewardHooks.holdReason(other))], [[], true]); assert.deepEqual([(await heard({})).length, await app.StewardHooks.holdReason(other)], [1, '']);
 });
 
 test('[22] the list cannot be read for a moment: nobody says that he has spoken of the thread, and a permission of his that could not be taken down is told', async () => {

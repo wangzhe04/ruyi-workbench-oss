@@ -27,7 +27,7 @@ const provider = async ctx => { const system = String(ctx.messages[0]?.role === 
     const shown_ = async () => (await fx.request('GET', '/api/status')).json.config;
     await fx.request('POST', '/api/config', { providers: [...(await shown_()).providers, { id: 'voice', label: 'Voice', type: 'openai-compat', baseUrl: service.url, apiKey: 'synthetic-voice-key', model: 'x', models: [{ id: 'x', label: 'x' }] }], liveTalkService: 'qwen', liveTalkProviderId: 'voice' });
     await wait(async () => (await fx.request('GET', '/api/talk/ear'))?.json?.local === true, 200);
-    await talk.attach(fx); await fx.setLens('classic'); await press('首页'); await fx.waitForEval(`window.state.currentSession?.id === '${ids['首页']}' || null`, 200);
+    await talk.attach(fx); await fx.setLens('classic'); await fx.waitForEval(`document.querySelector('#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title') ? true : null`, 200); await press('首页'); await fx.waitForEval(`window.state.currentSession?.id === '${ids['首页']}' || null`, 200);
     const messages = async title => JSON.stringify((await fx.request('GET', '/api/sessions/' + ids[title]))?.json?.session?.messages || []), lineIs = part => fx.waitForEval(`document.querySelector('.talk-line')?.innerText.includes(${JSON.stringify(part)}) || null`, 100);
     const shot = async name => { if (SHOTS) fs.writeFileSync(path.join(SHOTS, name + '.png'), await fx.screenshot()); };
 

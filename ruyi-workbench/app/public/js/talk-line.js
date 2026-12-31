@@ -6,7 +6,7 @@
 //   turn                                           every finish has a number, and so has what comes back for it. What belongs to an older one is not heard any more
 //   on.call({ id, name, what })                    a tool. answer(id, became) says what became of it
 //   on.words(text)                                 what it says, so far. on.over()  it has said it
-//   on.unfounded(why)                              it said that something is done, or handed over, and that is not so: it was cut off
+//   on.unfounded(why, read)                        it said that something is done, or handed over, and that is not so: it was cut off. read: after it had looked at the record
 //   on.trouble(code, message)                      no answer will come: the sentence goes the usual way
 //   saying()                                       what it said last, for whoever has to tell its voice from that of the person
 import { TALK_RATE } from './talk-gate.js';
@@ -63,7 +63,7 @@ export function createTalkLine({ open, sound, act, voice, on, aloud = () => true
     if (event.type === 'over') { if (muzzled) return; if (!event.cancelled) remember('ruyi', words); if (event.more) return; voice.expect(false); if (!event.cancelled) on.over(words); return; }   // more: it has asked for something, and speaks on when it has heard what became of it
     if (event.type === 'heard') { remember('you', event.text); return; }
     if (event.type === 'call') { if (event.turn === current) on.call(event); return; }
-    if (event.type === 'unfounded') { if (muzzled) return; muzzled = true; voice.expect(false); voice.hush(); voice.clear(); on.unfounded(event.why); return; }
+    if (event.type === 'unfounded') { if (muzzled) return; muzzled = true; voice.expect(false); voice.hush(); voice.clear(); on.unfounded(event.why, event.read === true); return; }
     if (event.type === 'shut') lost(event.code || event.why, event.message || '');
   }
   function connect() {

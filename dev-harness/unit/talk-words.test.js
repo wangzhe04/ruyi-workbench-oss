@@ -54,8 +54,15 @@ test('the first sentences', () => {
 });
 
 test('a question about what nobody can take back', () => {
-  for (const text of ['要把旧的那份删掉吗', '现在发送给客户？', '付款方式', 'Submit the form?', '覆盖原来的文件', '要把这封邮件发送给客户吗', '发给王总吗', '这几行删不删', '移除旧的版本', '清理缓存', '给它授权吗', '要汇款吗', '撤销上次的改动', '发吗', 'Remove the old one?', 'Send it to Kim?', 'Reset the branch?', 'Discard the changes?', 'Drop the table?', 'Grant access permission?', 'E-mail it now?', '订哪一班机票', '买哪个套餐', '合同现在签吗', '要不要回复客户', '通知大家吗', '旧的丢掉吗', '停用这个账号？', '允许访问吗', '执行这条命令？', 'Order it now?', 'Cancel the booking?', 'Reply to her?', 'Turn off the firewall?', 'Install the update?', 'Go live today?']) assert.equal(words.isHard(text), true, text);
+  for (const text of ['现在给他打电话吗', '转给财务吗', '归档这几份？', '开放端口吗', '改线上配置？', '投简历吗', '拉黑他吗', '解散这个群？', '缓存清了吗', 'Archive it?', 'Accept the terms?', 'Run the script now?', 'Call him?', '要把旧的那份删掉吗', '现在发送给客户？', '付款方式', 'Submit the form?', '覆盖原来的文件', '要把这封邮件发送给客户吗', '发给王总吗', '这几行删不删', '移除旧的版本', '清理缓存', '给它授权吗', '要汇款吗', '撤销上次的改动', '发吗', 'Remove the old one?', 'Send it to Kim?', 'Reset the branch?', 'Discard the changes?', 'Drop the table?', 'Grant access permission?', 'E-mail it now?', '订哪一班机票', '买哪个套餐', '合同现在签吗', '要不要回复客户', '通知大家吗', '旧的丢掉吗', '停用这个账号？', '允许访问吗', '执行这条命令？', 'Order it now?', 'Cancel the booking?', 'Reply to her?', 'Turn off the firewall?', 'Install the update?', 'Go live today?']) assert.equal(words.isHard(text), true, text);
   for (const text of ['用哪一版？甲 乙', '标题用红色还是蓝色', 'Which colour?', '', '开发用哪个框架', '发现的问题放前面吗', '沙发那张图用大的吗', '合并三张表时按哪一列', '先做哪一件', '标签放左边还是右边', '修订到第几版', 'Which order looks better?']) assert.equal(words.isHard(text), false, text);
+});
+
+test('a question as the server keeps it: what it says counts, not what its fields are called', () => {
+  const { loadServerInternals } = require('../lib/server-internals'), { normalizeUserQuestions, stewardVoiceMay } = loadServerInternals(['normalizeUserQuestions', 'stewardVoiceMay']);
+  const asked = (question, labels) => normalizeUserQuestions([{ question, options: labels.map(label => ({ label })) }]), colour = asked('标题用红色还是蓝色？', ['红色', '蓝色']), old = asked('旧的那份怎么办？', ['留着', '删掉']);
+  assert.equal(colour[0].allowOther, true, 'the field that was taken for a word'); assert.equal(words.isHard(colour), false); assert.equal(words.isHard(old), true, 'the word stands in an option');
+  assert.equal(stewardVoiceMay({ kind: 'answer', answer: '红色', pending: { questions: colour } }), true); assert.equal(stewardVoiceMay({ kind: 'answer', answer: '留着', pending: { questions: old } }), false); assert.equal(stewardVoiceMay({ kind: 'answer', answer: '可以', pending: { questions: colour } }), false);
 });
 
 test('a voice answers no more to the steward than it does on the page: it is one list', () => {
