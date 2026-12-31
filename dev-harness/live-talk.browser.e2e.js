@@ -111,5 +111,5 @@ const provider = async ctx => {
     if (fx) { ok(fx.exceptions.length === 0, 'Z no error on the page ' + fx.exceptions.join(' | ')); await fx.close(); }
     talk?.close();
   }
-  t.done();
+  t.done({ exit: true });
 })();

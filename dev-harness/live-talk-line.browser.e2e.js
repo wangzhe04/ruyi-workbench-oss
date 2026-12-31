@@ -54,5 +54,5 @@ const provider = async ctx => { const system = String(ctx.messages[0]?.role === 
     if (fx) { ok(fx.exceptions.length === 0, 'Z no error on the page ' + fx.exceptions.join(' | ')); await fx.close(); }
     await service?.close(); talk?.close();
   }
-  t.done();
+  t.done({ exit: true });
 })();

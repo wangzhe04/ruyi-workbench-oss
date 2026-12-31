@@ -96,5 +96,5 @@ const WAV = Buffer.concat([Buffer.from('RIFF----WAVEfmt '), Buffer.alloc(3000, 7
   } catch (error) { t.fail('the test itself: ' + (error?.stack || error)); } finally {
     killOwnTree(server); await fake.close(); await sleep(300); quiet.close(); loud.close();
   }
-  t.done();
+  t.done({ exit: true });
 })();
