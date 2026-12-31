@@ -37569,6 +37569,7 @@
         "STEWARD_CHECK_OWN",
         "STEWARD_CHECK_TIMEOUT_MS",
         "STEWARD_VOICE_HARD_RE",
+        "STEWARD_VOICE_YES_RE",
         "stewardAnswerRefusal",
         "stewardAskKey",
         "stewardAskRefusals",

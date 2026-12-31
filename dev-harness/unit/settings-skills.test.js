@@ -1,7 +1,7 @@
 // Unit：设置页「技能与模板」（public/js/settings-skills.js）的纯函数部分，零 DOM。
 //
 // 钉的是三段各自的判据：
-//   技能   —— 只列 kind:'skill'；常驻名单里清单已找不到的 id 单列成「失效项」；开关在名额满／技能不可用时锁住。
+//   技能   —— 只列 kind:'skill'；常驻名单里清单已找不到的 id 单列成「失效项」；开关只在技能不可用时锁住。
 //   一键任务 —— builtin:true 只读、其余（含覆盖了内置 id 的用户文件）归用户；改名只换 title、其余字段原样带回、不带运行时字段。
 //   模板   —— localStorage 读回来的东西不可信，按原数组下标改名/改内容/删除，不替人清理其它条目。
 'use strict';
@@ -34,17 +34,13 @@ describe('技能：skillRows / residentGhostIds / residentSwitchState', () => {
     assert.deepStrictEqual(residentGhostIds(null, ['x']), ['x']);
   });
 
-  it('开关：满额或不可用时不能新增，已开启的仍能关闭', async () => {
+  it('开关：个数不限，只有不可用的不能新增，已开启的仍能关闭', async () => {
     const { residentSwitchState } = await loadModule();
-    const full = ['1', '2', '3', '4', '5', '6', '7', '8'];
-    assert.deepStrictEqual(residentSwitchState({ id: 'x' }, ['1'], 8), { on: false, unavailable: false, locked: false, disabled: false });
-    assert.deepStrictEqual(residentSwitchState({ id: 'x' }, full, 8), { on: false, unavailable: false, locked: true, disabled: true });
-    assert.deepStrictEqual(residentSwitchState({ id: '3' }, full, 8), { on: true, unavailable: false, locked: false, disabled: false });
-    const unavailable = residentSwitchState({ id: 'x', available: false }, [], 8);
-    assert.strictEqual(unavailable.disabled, true);
-    assert.strictEqual(unavailable.locked, false);
-    assert.deepStrictEqual(residentSwitchState({ id: '3', available: false }, full, 8),
-      { on: true, unavailable: true, locked: false, disabled: false });
+    const many = Array.from({ length: 30 }, (_, i) => String(i));
+    assert.deepStrictEqual(residentSwitchState({ id: 'x' }, many), { on: false, unavailable: false, disabled: false }, '开了 30 个还能再开');
+    assert.deepStrictEqual(residentSwitchState({ id: '3' }, many), { on: true, unavailable: false, disabled: false });
+    assert.deepStrictEqual(residentSwitchState({ id: 'x', available: false }, []), { on: false, unavailable: true, disabled: true });
+    assert.deepStrictEqual(residentSwitchState({ id: '3', available: false }, many), { on: true, unavailable: true, disabled: false });
   });
 });
 

@@ -214,11 +214,12 @@ async function up(port) { // 117q:预算 50×120ms=6s 小于本机冷启动实�
     ok(apMask && apMask.json && apMask.json.ok === true && ms && ms.env.TOKEN === '' && ms.args[2] === '' && mr && mr.headers.Authorization === ''
       && !cfgMText.includes('••••') && !cfgMText.includes('«redacted»'), 'H13 apply 带掩码的条目 -> 值清空、磁盘零掩码(107-S0b)');
 
-    // apply ≤10 上限(先填到 10,再 apply 新 id -> skip)
-    const fill = Array.from({ length: 8 }, (_, i) => ({ id: 'fill-' + i, label: 'f', command: 'f.exe', args: [], env: {}, cwd: '' }));
+    // 个数不限(2026-12-31 前满 10 个就跳过):填过 10 个以后再接一个,照样接上,前面的一个不少
+    const fill = Array.from({ length: 12 }, (_, i) => ({ id: 'fill-' + i, label: 'f', command: 'f.exe', args: [], env: {}, cwd: '' }));
     await post(WP, '/api/mcp/import-config/apply', { servers: fill }, hdr);
-    const ap3 = await post(WP, '/api/mcp/import-config/apply', { servers: [{ id: 'overflow', label: 'o', command: 'o.exe', args: [], env: {}, cwd: '' }] }, hdr);
-    ok(ap3.json && ap3.json.skipped.some(s => s.id === 'overflow' && /上限/.test(s.reason)), 'H12 apply 超 10 上限 -> skip 带原因');
+    const ap3 = await post(WP, '/api/mcp/import-config/apply', { servers: [{ id: 'one-more', label: 'o', command: 'o.exe', args: [], env: {}, cwd: '' }] }, hdr);
+    const all = (configReader.recover(JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))).externalMcpServers || []).map(s => s.id);
+    ok(ap3.json && ap3.json.ok === true && !ap3.json.skipped.length && all.includes('one-more') && fill.every(s => all.includes(s.id)), `H12 超过 10 个照样接上,一个不少(实得 ${all.length} 个)`);
   } catch (e) { console.log('ERROR ' + (e && e.stack || e)); fail++; }
   finally {
     configReader?.close();

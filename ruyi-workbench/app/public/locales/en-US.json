@@ -1499,7 +1499,7 @@
   "migration.import.entries.one": "{{count}} memory ({{core}} in core)",
   "migration.import.entries.other": "{{count}} memories ({{core}} in core)",
   "migration.import.userModified": "You edited the imported entries; source updates will not overwrite them",
-  "migration.import.mcp": "MCP servers ({{used}} of {{limit}} used)",
+  "migration.import.mcp": "MCP servers ({{used}} already in Ruyi)",
   "migration.import.noMcp": "No MCP configuration was found in other tools.",
   "migration.import.skills": "Skills",
   "migration.import.skillsHint": "Read in place: follows the source, so if the source is deleted it disappears here too. Copy to Ruyi and the copy belongs to Ruyi, independent of the source.",
@@ -6737,7 +6737,7 @@
   ,"settings.catalog.scheduler.hint": "Pauses all scheduled tasks without deleting them; turn back on to resume."
   ,"settings.catalog.stewardPace.title": "Steward limits"
   ,"settings.catalog.cliDirs.title": "Additional directories"
-  ,"settings.catalog.cliDirs.hint": "Extra folders CLI engines like Claude Code can read and write outside the working folder. One absolute path per line, up to 20."
+  ,"settings.catalog.cliDirs.hint": "Extra folders CLI engines like Claude Code can read and write outside the working folder. One absolute path per line."
   ,"settings.catalog.networkExtra.title": "More network options"
   ,"settings.catalog.mcpExtra.title": "Ruyi's own tools & connectors"
   ,"settings.catalog.diagnostics.title": "Runtime & indexing"
@@ -6974,7 +6974,7 @@
   ,"settings.skills.section.skills": "Skills"
   ,"settings.skills.section.playbooks": "One-click tasks"
   ,"settings.skills.section.templates": "Prompt templates"
-  ,"settings.skills.skills.hint": "Skills marked \"Always on\" are loaded into every new thread, up to 8."
+  ,"settings.skills.skills.hint": "Skills marked \"Always on\" are loaded into every new thread."
   ,"settings.skills.playbooks.hint": "Manage saved one-click tasks that can be rerun from the home page."
   ,"settings.skills.templates.hint": "Use the command palette to \"Save current input as template\" and insert via \"Template → name\"."
   ,"settings.skills.loading": "Loading…"

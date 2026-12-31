@@ -13,7 +13,7 @@ const { ok } = runner;
 (async () => {
   let fx;
   const ids = {};
-  const creates = [], lists = [], steers = [], streams = [], cancellations = [];
+  const creates = [], lists = [], steers = [], streams = [], cancellations = [], prepares = [];
   let holdCreates = false, holdList = false, holdOpen = null;   // holdOpen：扣住打开线程的那一发 GET
   const until = async predicate => {
     for (let i = 0; i < 200; i++) { if (predicate()) return true; await sleep(20); }
@@ -53,6 +53,7 @@ const { ok } = runner;
           creates.push({ id, session: body.session });
         } else if (url === '/api/sessions' && method === 'GET' && holdList) lists.push(id);
         else if (holdOpen && method === 'GET' && /^\/api\/sessions\/[^/]+$/.test(url) && event.request.url.includes('view=transcript')) holdOpen.push(id);
+        else if (url === '/api/media/images/prepare') prepares.push(id);
         else if (url === '/api/steer') cancellations.push({ id, body: JSON.parse(event.request.postData), method, url });
         else if (url === '/api/chat/say' && JSON.parse(event.request.postData).whenIdle === 'tell') steers.push({ id, body: JSON.parse(event.request.postData), method, url });
         else {
@@ -334,6 +335,16 @@ const { ok } = runner;
     holdCreates = false; for (const item of creates) { await fx.cdp.send('Fetch.continueRequest', { requestId: item.id }); await sleep(200); }
     await until(() => streams.length > sentBefore); await sleep(300);
     ok(streams.slice(sentBefore).map(body => body.message).join('|') === 'one two' && (await snapshot()).draft === '', 'E19 第一条还在建时又按「新建」再回车：那句话只发一次，框清空');
+    // A picture that has to be prepared first (privacy mode), for the thread that Enter has just made: the preparation fails, later it works.
+    await fx.waitForEval('!window.state.streaming ? 1 : null'); await addFile('shot.png'); await focus(); await type('look at this'); await gone();
+    await fx.evaluate(`(() => { window.state.config.privacyModeV1 = 'basic'; return true; })()`);
+    await fx.cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/sessions', requestStage: 'Response' }, { urlPattern: '*/api/chat/say', requestStage: 'Request' }, { urlPattern: '*/api/media/images/prepare', requestStage: 'Request' }] });
+    prepares.length = 0; sentBefore = streams.length; await focus(); await enter(); await until(() => prepares.length === 1); await sleep(300);
+    await fx.cdp.send('Fetch.fulfillRequest', { requestId: prepares[0], responseCode: 500, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ok: false, error: { code: 'privacy.failed', message: 'no' } })).toString('base64') }); await sleep(300);
+    page = await snapshot(); const still = await fx.evaluate('window.state.attachments.map(f => f.name).join()');
+    ok(page.sid && streams.length === sentBefore && page.draft === 'look at this' && still === 'shot.png', `E20 线程删掉后回车、图没处理成：字和图都还在新线程里（${JSON.stringify([page.draft, still])}）`);
+    await fx.evaluate(`(() => { window.state.config.privacyModeV1 = 'off'; return true; })()`); await focus(); await enter(); await until(() => streams.length > sentBefore);
+    ok(streams.at(-1).message === 'look at this' && (streams.at(-1).attachments || []).map(f => f.name).join() === 'shot.png' && streams.length === sentBefore + 1, 'E21 再按一次回车：字和图一起发出去，只发一次');
     ok(fx.exceptions.length === 0, '页面无未捕获异常: ' + fx.exceptions.join(' | '));
   } catch (error) { runner.fail(error.stack || error); }
   finally { if (fx) await fx.close({ keepRoot: false }); }

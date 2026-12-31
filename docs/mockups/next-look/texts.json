@@ -692,8 +692,8 @@
  {
   "key": "settings.catalog.cliDirs.hint",
   "do": "keep",
-  "zh": "Claude Code 等命令行引擎在工作文件夹外可额外读写的文件夹，每行一个绝对路径，最多 20 个。",
-  "en": "Extra folders CLI engines like Claude Code can read and write outside the working folder. One absolute path per line, up to 20."
+  "zh": "Claude Code 等命令行引擎在工作文件夹外可额外读写的文件夹，每行一个绝对路径。",
+  "en": "Extra folders CLI engines like Claude Code can read and write outside the working folder. One absolute path per line."
  },
  {
   "key": "settings.catalog.experiments.hint",
@@ -738,8 +738,8 @@
  {
   "key": "settings.skills.skills.hint",
   "do": "short",
-  "zh": "开启「常驻」的技能会自动带入每个新线程，最多 8 个",
-  "en": "Skills marked \"Always on\" are loaded into every new thread, up to 8."
+  "zh": "开启「常驻」的技能会自动带入每个新线程",
+  "en": "Skills marked \"Always on\" are loaded into every new thread."
  },
  {
   "key": "settings.skills.playbooks.hint",

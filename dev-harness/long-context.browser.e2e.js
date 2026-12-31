@@ -122,6 +122,7 @@ function seed({home, work}) {
     await check("document.querySelector('.conversation-link-menu:popover-open')?.children.length === 2");
     const reveal = "document.querySelector('.conversation-link-menu button:last-child')";
     assert.match(await ev(reveal + '.textContent'), /资源管理器/);
+    await ev("performance.clearResourceTimings()");   // the browser keeps 250 of them, and the page alone has more
     await ev(reveal + '.click()');
     await check("performance.getEntriesByType('resource').some(e=>e.name.endsWith('/api/file/reveal'))");
     await check("document.body.innerText.includes('这个文件或文件夹已经不在了')");

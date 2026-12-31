@@ -99,6 +99,13 @@ test('a one-time provider import cannot replace services or change the steward a
   a.equal(cfg.activeProvider, won);
   a.equal(Object.hasOwn(f.rawDisk(), 'requireEmptyProviders'), false);
 });
+test('a speech component that put itself into the list does not stand in the way of a one-time import, and stays', async t => {
+  const speech = provider('toolbox-asr-shim', { models: [{ id: 'voice', caps: ['asr'] }], model: 'voice' });
+  const f = fixture(t, { useClaudeCode: false, providers: [speech] });
+  const install = name => f.app.ConfigPatchHooks.applyConfigPatch({ requireEmptyProviders: true, activeProvider: name, providers: [provider(name)] });
+  await install('one'); a.deepEqual((await f.disk()).providers.map(p => p.id).sort(), ['one', 'toolbox-asr-shim']);
+  await a.rejects(install('two'), { statusCode: 409, code: 'config.conflict' }); a.deepEqual((await f.disk()).providers.map(p => p.id).sort(), ['one', 'toolbox-asr-shim']);
+});
 test('a malformed first-service request cannot turn into a replacement list or reuse a speech id', async t => {
   const speech = provider('speech', { models: [{ id: 'asr', caps: ['asr'] }], model: 'asr' });
   const f = fixture(t, { providers: [speech] });

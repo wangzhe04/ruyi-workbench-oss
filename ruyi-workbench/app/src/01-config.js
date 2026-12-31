@@ -150,7 +150,7 @@ function defaultConfig() {
     // Browser target shared with ai-computer-control. `system` opens the user's configured browser and
     // continues via screenshot/UIA/OCR; Playwright-owned Chrome for Testing is an explicit `bundled` choice.
     browserAutomation: { mode: 'system', executable: '', cdpUrl: 'http://127.0.0.1:9222' },
-    // Extra user-defined stdio MCP servers: [{ id,label,command,args:[],cwd,env:{},enabled }]. Capped at 10.
+    // Extra user-defined stdio MCP servers: [{ id,label,command,args:[],cwd,env:{},enabled }]. As many as the person wants.
     externalMcpServers: [],
     // 启动时自动把本机 Claude Code(~/.claude.json 的 mcpServers)中 Ruyi 还没有的 stdio/远程条目映射进
     // externalMcpServers。默认开;关掉则完全不扫。dismissedMcpIds 记录用户已从 Ruyi 删除的 id,自动导入跳过
@@ -1456,7 +1456,7 @@ function normalizeConfig(raw, opts = {}) {
   // flags default true (read !== false / write !== false / execute !== false). One-time seed (schema < 10)
   // from defaultWorkspace + recentWorkspaces lives in CONFIG_MIGRATIONS (to:10), which runs just above and
   // leaves the seed rows in config.workspaces for this block to cleanse. Cleanse: trimmed string path (≤1000), boolean flags, case-insensitive de-dupe,
-  // capped at WORKSPACE_TABLE_CAP rows (117w-W1④ raised it 20 -> 64; see that constant for why).
+  // no limit on the number of rows (see the note after WORKSPACE_NOTE_MAX).
   // defaultWorkspace is kept in sync with the highest-priority (first) workspace for backward compat.
   {
     const rawArr = Array.isArray(config.workspaces) ? config.workspaces : [];
@@ -2930,7 +2930,7 @@ const connectorFileChains = new Map();
 // 启动时自动映射本机 Claude Code 的 MCP(读 ~/.claude.json 的 mcpServers)进 Ruyi 的 externalMcpServers。
 // 与 syncMcpServersToClaude(把 Ruyi 的同步到 Claude)互为逆方向:这里是把 Claude 原生注册的拉回 Ruyi。
 // 安全约束:① 只加 missing(已存在 id 跳过,不覆盖用户在 Ruyi 里的显式配置);② dismissedMcpIds 里的 id 跳过
-// (用户已从 Ruyi 删除,不自动回来);③ unsupported 条目跳过;④ 尊重 ≤10 上限;⑤ 全程 try/catch,失败仅审计不阻断 boot。
+// (用户已从 Ruyi 删除,不自动回来);③ unsupported 条目跳过;④ 全程 try/catch,失败仅审计不阻断 boot。
 // 幂等:第二次启动时已导入的 id 都成 conflict -> 跳过,零写入。
 async function autoImportClaudeCodeMcp(config) {
   try {

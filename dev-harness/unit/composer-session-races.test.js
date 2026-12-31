@@ -368,6 +368,21 @@ test('normal send preflight also recognizes A→B→A and a selection from empty
   }
 });
 
+test('other words typed while the first thread is being prepared stay whole, also when they begin like the ones that leave', async () => {
+  const { createComposerDrafts } = await import('../../ruyi-workbench/app/public/js/composer-drafts.js');
+  const input = Object.assign(new EventTarget(), { value:'' }), storage = require('../lib/page-dom').storage(), page = new EventTarget(), slow = deferred(); let asked = 0;
+  input.dispatchEvent = event => EventTarget.prototype.dispatchEvent.call(input,new Event(event.type));
+  const words = createComposerDrafts({ input, currentId:() => fx.state.currentSession?.id || '', documentRef:page, storage, tabStorage:storage, pause:0 });
+  const fx = fixture({ words, waitForSkillSelection:() => (asked++ ? slow.promise : Promise.resolve(true)) });
+  const say = (name, detail) => page.dispatchEvent(Object.assign(new Event(name),{ detail })), type = text => { input.value = text; input.dispatchEvent(new Event('input')); };
+  fx.nodes.promptInput = input; fx.choose(null); fx.creation = deferred(); type('look');
+  const pending = fx.runtime.sendPrompt(); await tick();
+  say('ruyi:thread-creating'); fx.state.currentSession = { id:'N', messages:[] }; fx.creation.resolve({ id:'N' }); await tick(); say('ruyi:thread-shown',{ created:true });
+  type(''); type('look again'); slow.resolve(true); await tick(); await tick();
+  assert.deepEqual([fx.streams.length,fx.streams[0]?.body.message,input.value],[1,'look','look again']);
+  fx.streams[0].resolve({ channel:'answer',said:'' }); await pending;
+});
+
 test('automatic creation superseded by a selection does not send into that selection', async () => {
   const fx = fixture(); fx.choose(null); fx.creation = deferred();
   const pending = fx.send('original'); await tick(); fx.choose('B');

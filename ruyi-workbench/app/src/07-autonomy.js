@@ -2967,7 +2967,8 @@ function projectAgentRoleFile(cwd) { return path.join(path.resolve(cwd), '.ruyi'
 async function readProjectAgentRoles(cwd, opts = {}) {
   const file = projectAgentRoleFile(cwd);
   try {
-    const st = await fsp.stat(file); if (!st.isFile() || st.size > 16 * 1024 * 1024) return [];
+    // 编辑器不看大小、也不先 stat:太大的、此刻读不了的都不许显示成空的,下一次保存会盖掉它。没有这个文件才是空的。
+    if (!opts.forEdit) { const st = await fsp.stat(file); if (!st.isFile() || st.size > 16 * 1024 * 1024) return []; }
     const parsed = opts.forEdit ? await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' }) || null : safeJsonParse(await readForUpdate(file), null);
     const rawRoles = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.roles) ? parsed.roles : []);
     return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean);
@@ -2991,6 +2992,7 @@ async function readClaudeProjectAgentRoles(cwd) {
   const out = [];
   for (const file of files.filter(f => /\.md$/i.test(f))) {
     try {
+      if ((await fsp.stat(path.join(dir, file))).size > 4 * 128 * 1024) continue;   // 一个字最多四字节:先看大小,不把大文件读进来再丢
       const raw = await fsp.readFile(path.join(dir, file), 'utf8'); if (raw.length > 128 * 1024) continue;
       const m = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n([\s\S]*)$/m.exec(raw); if (!m) continue;
       const fm = {};

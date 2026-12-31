@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-31T14:43:45.608Z",
+  "generatedAt": "2026-12-31T15:25:57.420Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -4488,6 +4488,7 @@
       "domain": "13be-media-image-host.js",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
@@ -4509,6 +4510,7 @@
       "domain": "13be-media-image-host.js",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
@@ -4530,6 +4532,7 @@
       "domain": "13be-media-image-host.js",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",

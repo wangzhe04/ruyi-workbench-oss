@@ -319,7 +319,7 @@ export function createChatStreamRuntime(deps = {}) {
     openThreadBatch = null,
     renderAttachments,
     // F13:发送出去后释放托盘缩略图的 blob URL(组合根注入;缺省空实现)。
-    revokeAttachmentPreview = () => {},
+    revokeAttachmentPreview = () => {}, trayGoesTo = () => {},   // trayGoesTo: what stands there with no thread open goes to the one just made for these words
     renderAutonomyBar,
     renderContextMeter,
     renderCurrentSession,
@@ -808,7 +808,7 @@ export function createChatStreamRuntime(deps = {}) {
       return steerPrompt(draft, composer, options);
     if (sendPreflight) return;
     if (typed && selectedId) words?.sending(selectedId, draft);
-    let prepared, ready;
+    let prepared, ready, home = selectedId;   // home: the thread these words belong to, also the one that is made for them
     sendPreflight = new Promise(resolve => { prepared = resolve; });
     try {
       // Migrate a browser-only manual window before the server decides whether this turn needs compacting.
@@ -824,6 +824,11 @@ export function createChatStreamRuntime(deps = {}) {
       if (!state.currentSession) {
         const created = await newSession();
         if (!created || state.currentSession?.id !== created.id) return;
+        // Before the page of the new thread is announced: the pictures below may take a while, or fail, and meanwhile the person may write something else.
+        home = created.id;
+        if (typed) words?.goesAlong?.();
+        if (composer) words?.sending(home, draft);
+        if (tray) trayGoesTo(home);
       }
       const imageSessionId = state.currentSession.id, imageSelection = sessionSelectionSeq();
       try { await prepareProtectedImages(files, imageSessionId); }
@@ -833,7 +838,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (!await waitForSkillSelection()) return;
       if (state.currentSession?.id !== imageSessionId || sessionSelectionSeq() !== imageSelection) return;
       ready = true;
-    } finally { if (!ready && composer) words?.release?.(selectedId, draft); sendPreflight = null; prepared(); }
+    } finally { if (!ready && composer) words?.release?.(home, draft); sendPreflight = null; prepared(); }
 
     const turnSessionId = state.currentSession.id, turnTitle = state.currentSession.displayTitle || state.currentSession.title || '', begun = composer ? options.begun ?? words.begun(turnSessionId) : options.spoken?.begun;
     // Slash-command/override turns (for example /compact) must neither consume nor inherit the visible toggle.
@@ -843,7 +848,6 @@ export function createChatStreamRuntime(deps = {}) {
     box.querySelector('.empty-state')?.remove();
     if (tray) draft.attachments = files.filter(file => state.attachments.includes(file));
     const sentAttachments = draft.attachments;
-    if (composer && !selectedId) words.sending(turnSessionId, draft);
     if (composer && (words.owns?.(turnSessionId, draft) ?? true)) announceSent(deps, message);
     const flightKey = composer ? words.fly(turnSessionId, draft, state.currentSession.turnSeq) : '', sendId = flightKey || Math.random().toString(36).slice(2);
     if (!composer && tray) {

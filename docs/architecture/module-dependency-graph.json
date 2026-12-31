@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 208,
-    "providedSymbols": 6267,
+    "providedSymbols": 6268,
     "requiredSymbols": 6524,
     "edges": 1488,
     "forwardEdges": 66,
@@ -37897,6 +37897,7 @@
         "STEWARD_CHECK_OWN",
         "STEWARD_CHECK_TIMEOUT_MS",
         "STEWARD_VOICE_HARD_RE",
+        "STEWARD_VOICE_YES_RE",
         "stewardAnswerRefusal",
         "stewardAskKey",
         "stewardAskRefusals",

@@ -898,11 +898,11 @@ function stewardSkillWorkspace(pick, config) {
 
 async function stewardThreadResources(args, ctx, config, cwdPick) {
   const selection = {};
-  for (const [key, max] of [['skills', 8], ['mcpServers', 32], ['requiredSkills', 8], ['requiredMcpServers', 32]]) {
+  for (const key of ['skills', 'mcpServers', 'requiredSkills', 'requiredMcpServers']) {
     const raw = args[key];
     if (raw === undefined) continue;
-    if (!Array.isArray(raw) || raw.length > max || raw.some(id => typeof id !== 'string' || !id.trim())) {
-      return stewardFail('invalid_request', key + ' requires up to ' + max + ' non-empty ids');
+    if (!Array.isArray(raw) || raw.some(id => typeof id !== 'string' || !id.trim())) {
+      return stewardFail('invalid_request', key + ' requires a list of non-empty ids');
     }
     selection[key] = [...new Set(raw.map(id => id.trim()))];
   }

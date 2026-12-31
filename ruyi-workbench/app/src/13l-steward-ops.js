@@ -1956,7 +1956,7 @@ async function stewardImplPlaybookDraft(args, ctx, config) {
 }
 
 // 23) steward_skill_toggle —— 与 POST /api/session/skills 共用 setSessionSkillsCore(同一段校验/去重/
-//     截 8/来源锁定/活动回合同步)。直接生效、可撤销(2026-12-22 起不再要用户按一次)。
+//     来源锁定/活动回合同步)。直接生效、可撤销(2026-12-22 起不再要用户按一次)。
 async function stewardImplSkillToggle(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');

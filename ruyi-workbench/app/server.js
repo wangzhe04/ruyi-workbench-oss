@@ -2831,7 +2831,7 @@ function normalizeAgentRole(raw, opts = {}) {
     },
     openaiTools: strArr(raw.openaiTools || (raw.tools && raw.driver !== 'claude' ? raw.tools : []), 128),
     claudeTools: strArr(raw.claudeTools || (raw.driver === 'claude' ? raw.tools : []), 128),
-    mcpServers: [...new Set(strArr(raw.mcpServers, 32).map(canonicalRuyiMcpServerId))], // 3.0:旧 id win-claude-workbench → ruyi
+    mcpServers: [...new Set(strArr(raw.mcpServers, Infinity).map(canonicalRuyiMcpServerId))], // 3.0:旧 id win-claude-workbench → ruyi
     permissionMode,
     budgets: {
       openai: Math.min(300, Math.max(1, Math.round(Number(budgets0.openai != null ? budgets0.openai : (raw.maxIters || 100))) || 100)),
@@ -5218,7 +5218,7 @@ function defaultConfig() {
     // Browser target shared with ai-computer-control. `system` opens the user's configured browser and
     // continues via screenshot/UIA/OCR; Playwright-owned Chrome for Testing is an explicit `bundled` choice.
     browserAutomation: { mode: 'system', executable: '', cdpUrl: 'http://127.0.0.1:9222' },
-    // Extra user-defined stdio MCP servers: [{ id,label,command,args:[],cwd,env:{},enabled }]. Capped at 10.
+    // Extra user-defined stdio MCP servers: [{ id,label,command,args:[],cwd,env:{},enabled }]. As many as the person wants.
     externalMcpServers: [],
     // 启动时自动把本机 Claude Code(~/.claude.json 的 mcpServers)中 Ruyi 还没有的 stdio/远程条目映射进
     // externalMcpServers。默认开;关掉则完全不扫。dismissedMcpIds 记录用户已从 Ruyi 删除的 id,自动导入跳过
@@ -6524,7 +6524,7 @@ function normalizeConfig(raw, opts = {}) {
   // flags default true (read !== false / write !== false / execute !== false). One-time seed (schema < 10)
   // from defaultWorkspace + recentWorkspaces lives in CONFIG_MIGRATIONS (to:10), which runs just above and
   // leaves the seed rows in config.workspaces for this block to cleanse. Cleanse: trimmed string path (≤1000), boolean flags, case-insensitive de-dupe,
-  // capped at WORKSPACE_TABLE_CAP rows (117w-W1④ raised it 20 -> 64; see that constant for why).
+  // no limit on the number of rows (see the note after WORKSPACE_NOTE_MAX).
   // defaultWorkspace is kept in sync with the highest-priority (first) workspace for backward compat.
   {
     const rawArr = Array.isArray(config.workspaces) ? config.workspaces : [];
@@ -7998,7 +7998,7 @@ const connectorFileChains = new Map();
 // 启动时自动映射本机 Claude Code 的 MCP(读 ~/.claude.json 的 mcpServers)进 Ruyi 的 externalMcpServers。
 // 与 syncMcpServersToClaude(把 Ruyi 的同步到 Claude)互为逆方向:这里是把 Claude 原生注册的拉回 Ruyi。
 // 安全约束:① 只加 missing(已存在 id 跳过,不覆盖用户在 Ruyi 里的显式配置);② dismissedMcpIds 里的 id 跳过
-// (用户已从 Ruyi 删除,不自动回来);③ unsupported 条目跳过;④ 尊重 ≤10 上限;⑤ 全程 try/catch,失败仅审计不阻断 boot。
+// (用户已从 Ruyi 删除,不自动回来);③ unsupported 条目跳过;④ 全程 try/catch,失败仅审计不阻断 boot。
 // 幂等:第二次启动时已导入的 id 都成 conflict -> 跳过,零写入。
 async function autoImportClaudeCodeMcp(config) {
   try {
@@ -9587,7 +9587,7 @@ const CredentialVault = ((cryptoApi) => {
   const fail = (suffix, details) => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503, ...details }); };
   function collision(pointer, reason) {
     // Pointers from disk are untrusted. Include only recognized field names and bounded indices in diagnostics.
-    const safeField = /^\/(?:providers\/\d{1,2}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|networkProxyUrl|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,2}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
+    const safeField = /^\/(?:providers\/\d{1,4}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|networkProxyUrl|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,4}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
     fail('reference_collision', { credentialField: safeField, collisionReason: reason });
   }
   const empty = () => ({ schema: 1, instanceId: '', protectedKey: '', records: [] });
@@ -9742,7 +9742,7 @@ const CredentialVault = ((cryptoApi) => {
     //      references are kept in their own list (credentialWithheldRefsV1), not in a slot, so a value typed
     //      into the old position does not destroy them and undoing the hand edit restores them (4B review v2).
     //      Decryption, integrity and a value typed over a live reference (reference_collision) fail closed as before.
-    const WITHHELD_KEY = 'credentialWithheldRefsV1', WITHHELD_MAX = 32;
+    const WITHHELD_KEY = 'credentialWithheldRefsV1', WITHHELD_MAX = MAX.slots;   // as many as can be in use: a key past the end of this list would be lost
     function hydrate(raw, state, key, report = null) {
       const refs = raw.credentialRefsV1, kept = raw[WITHHELD_KEY];
       delete raw[WITHHELD_KEY];
@@ -9770,7 +9770,7 @@ const CredentialVault = ((cryptoApi) => {
         // reachable but never use these references as relocation candidates.
         if (ref?.detached === true) {
           if (shape !== 'detached,id,pointer' || !id(ref.id) || typeof ref.pointer !== 'string'
-            || !/^\/externalMcpServers\/[0-9]\/(?:url|headers)$/.test(ref.pointer)) fail('reference_invalid');
+            || !/^\/externalMcpServers\/[0-9]+\/(?:url|headers)$/.test(ref.pointer)) fail('reference_invalid');
           const record = state.records.find(row => row.id === ref.id);
           if (!record) fail('reference_missing');
           open(record);
@@ -29868,8 +29868,8 @@ function reconcileMcpEntryFingerprint(entry) {
 //   • drop-in 走「运行时合并」路径 —— 绝不写回 config;存在性由文件夹本身表达,删文件夹即卸载。
 //   两者互不覆盖:id 冲突时 config 里的显式条目(含 import-folder 写入的)优先,drop-in 跳过并审计一条 warn。
 // cwd 缺省 = 清单所在文件夹(与 import-folder 同语义)。放几个就认几个。
-// 同步 I/O(readdirSync/readFileSync):调用点是请求期且频繁,故加 2s 缓存;扫描量小(≤两目录各 ≤10 子文件夹)。
-let _dropInCache = { at: 0, list: null };
+// 同步 I/O(readdirSync/readFileSync):调用点是请求期且频繁,故加 2s 缓存;放得多、扫得久的,缓存按用时的 50 倍留着(400 个约 130 ms,留 6 秒多),扫描至多占百分之二的时间。
+let _dropInCache = { at: 0, list: null, keep: 0 };
 const MCP_DROPIN_CACHE_MS = 2000;
 function mcpDropInDirs() {
   return [
@@ -29881,7 +29881,8 @@ function mcpDropInDirs() {
 // 坏清单(缺失/超限/解析失败/清洗后无效)静默跳过(审计一条 warn),绝不抛。
 function scanMcpDropIns() {
   const now = Date.now();
-  if (_dropInCache.list && (now - _dropInCache.at) < MCP_DROPIN_CACHE_MS) return _dropInCache.list;
+  if (_dropInCache.list && (now - _dropInCache.at) < _dropInCache.keep) return _dropInCache.list;
+  const began = performance.now();
   const out = [];
   const seen = new Set();
   for (const { root, source } of mcpDropInDirs()) {
@@ -29913,11 +29914,11 @@ function scanMcpDropIns() {
       out.push({ ...cleaned, _dropInSource: source, _dropInFolder: folder });
     }
   }
-  _dropInCache = { at: now, list: out };
+  _dropInCache = { at: now, list: out, keep: Math.max(MCP_DROPIN_CACHE_MS, 50 * (performance.now() - began)) };
   return out;
 }
 // 测试可用:强制下次扫描重读盘(e2e 造完清单后调用)。
-function invalidateMcpDropInCache() { _dropInCache = { at: 0, list: null }; }
+function invalidateMcpDropInCache() { _dropInCache = { at: 0, list: null, keep: 0 }; }
 
 // ── ruyi-toolbox 组件登记(用户 2026-09-21:「toolbox 下的都自动识别接入 —— 是 MCP 就自动配上,服务就自动拉起并配置好」)──
 // 两个仓库之间【唯一】的对接面是 ruyi-toolbox 仓的 docs/00-component-registry.md:组件装好后在
@@ -56924,10 +56925,8 @@ const STEWARD_DIGEST_LIMITS = Object.freeze({ lastSayChars: 200, lineChars: 320,
 //   · 13k 的 cwd 拒绝文案按它列候选末段名(同样带「另有 N 个未列出」)。
 // 提交① 落地时这两处一个 20 一个 8,是一条会咬人的分叉:模型在上下文里看得见 20 行,被拒时只被
 // 提醒其中 8 个,它会合理地推断「另外那 12 个不能用」,然后去编一个新路径。数字必须是同一个。
-// 117w-W1④:这个 20 【保持不动】,动的是 01-config 的 WORKSPACE_TABLE_CAP(20 → 64)。两个数
-// 治的是两件事:64 是「表能存多少行」(工作台自己会往里追加派生行,表必须能长),20 是「一次给
-// 管家看多少行」(到访层的字数预算)。分开之后 21..64 行的表在【生产形状】下真的会折叠,13o 那句
-// 「…另有 N 个工作区未列出」从此可达、可测 —— 在此之前表最多 20 行,那句话永远印不出来。
+// 这个 20 只管「一次给管家看多少行」(到访层的字数预算)。表本身能存多少行没有上限(01-config,
+// 用户 2026-12-31:自己的东西不写死个数),所以超过 20 行时真的会折叠,13o 印「…另有 N 个工作区未列出」。
 const STEWARD_WORKSPACE_TABLE_MAX = 20;
 // W7(用户 2026-09-24「管家需要把工作区和任务联系起来」):到访层的「已知工作区」清单的预算。行数上限
 // 仍读 STEWARD_WORKSPACE_TABLE_MAX(与 13k 的拒绝文案同一个数);每行最多带 3 条最近的线程,线程名截
@@ -67532,7 +67531,8 @@ async function applyConfigPatch(rawBody, options = {}) {
     // 设置回执的撤销与提议使用同一写锁比对现值，不能以锁外快照覆盖用户后来改的值。
     const expected = options.expected ? unmaskSecrets(options.expected, current) : null;
     const existing = current.providers || [];
-    if (requireEmpty && existing.length || first && existing.some(p => stewardChatCapableProvider(p) || p.id === first.id)
+    // Speech components put themselves into this list (04f, toolbox-…); they are no service of the person's.
+    if (requireEmpty && existing.some(p => !String(p?.id || '').startsWith('toolbox-')) || first && existing.some(p => stewardChatCapableProvider(p) || p.id === first.id)
       || expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', apiCode: 'config.conflict', statusCode: 409 });
     }
@@ -71530,7 +71530,8 @@ function projectAgentRoleFile(cwd) { return path.join(path.resolve(cwd), '.ruyi'
 async function readProjectAgentRoles(cwd, opts = {}) {
   const file = projectAgentRoleFile(cwd);
   try {
-    const st = await fsp.stat(file); if (!st.isFile() || st.size > 16 * 1024 * 1024) return [];
+    // 编辑器不看大小、也不先 stat:太大的、此刻读不了的都不许显示成空的,下一次保存会盖掉它。没有这个文件才是空的。
+    if (!opts.forEdit) { const st = await fsp.stat(file); if (!st.isFile() || st.size > 16 * 1024 * 1024) return []; }
     const parsed = opts.forEdit ? await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' }) || null : safeJsonParse(await readForUpdate(file), null);
     const rawRoles = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.roles) ? parsed.roles : []);
     return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean);
@@ -71554,6 +71555,7 @@ async function readClaudeProjectAgentRoles(cwd) {
   const out = [];
   for (const file of files.filter(f => /\.md$/i.test(f))) {
     try {
+      if ((await fsp.stat(path.join(dir, file))).size > 4 * 128 * 1024) continue;   // 一个字最多四字节:先看大小,不把大文件读进来再丢
       const raw = await fsp.readFile(path.join(dir, file), 'utf8'); if (raw.length > 128 * 1024) continue;
       const m = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n([\s\S]*)$/m.exec(raw); if (!m) continue;
       const fm = {};
@@ -106475,7 +106477,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_skill_toggle',
-    description: '设置某条线程启用哪些技能(整份替换,不是增删)。何时用:用户说「这条线程给我开上写文档的技能」,或你判断它缺一件现成的技能。直接生效,不用再问。何时别用:① 管家会话自己没有技能面(steward.forbidden);② 只收注册表里真实存在的技能 id,不存在的会被静默丢掉,最多 8 个。返回 {ok,sessionId,skills}。',
+    description: '设置某条线程启用哪些技能(整份替换,不是增删)。何时用:用户说「这条线程给我开上写文档的技能」,或你判断它缺一件现成的技能。直接生效,不用再问。何时别用:① 管家会话自己没有技能面(steward.forbidden);② 只收注册表里真实存在的技能 id,不存在的会被静默丢掉。返回 {ok,sessionId,skills}。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['sessionId', 'skills'],
       properties: {
@@ -106980,7 +106982,7 @@ async function memoryReadFolder(query, config) {
 
 // 第 116 波 116-2e:POST /api/session/skills 的核心,零行为抽出为 setSessionSkillsCore。
 // 为什么抽:`steward_skill_toggle`(§3.5「内容管理」行)必须与路由【共用同一段判据】—— 校验 id 在
-// 注册表里存在且 kind==='skill'、去重、截 8、来源锁定(P2-2 防调包)、活动回合同步(P2-3 防被回合
+// 注册表里存在且 kind==='skill'、去重、来源锁定(P2-2 防调包)、活动回合同步(P2-3 防被回合
 // 收尾覆盖)。管家另写一份等于第二套语义,迟早两边打架。
 // 返回 { ok:true, skills } 或 { ok:false, error:'session not found' }(路由把它翻成 404;
 // 管家工具把它翻成 not_found 稳定信封)。
@@ -107498,7 +107500,7 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: true, skills }));
   }
   // v1 技能体系: 设置本会话启用的技能。body {sessionId, skills:[ids 或 {id}]}。校验 id 存在于注册表且 kind==='skill'、
-  // 去重、截 8,每项落盘为 {id, source}(P2-2 来源锁定),写 session 后回 {ok, skills}。浏览器调用受 uiMutatingRoute
+  // 去重,每项落盘为 {id, source}(P2-2 来源锁定),写 session 后回 {ok, skills}。浏览器调用受 uiMutatingRoute
   // token 门(P3-7,与 /api/sessions 同级);非浏览器 loopback(e2e)仍只走 same-origin。
   if (req.method === 'POST' && pathname === '/api/session/skills') {
     const body = await readJsonBody(req);
@@ -109466,7 +109468,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
   if (await handleMigrationApiRoutes(req, res, pathname)) return true;
   // v1.0.2-S5: 从文件夹导入外部 MCP。POST /api/mcp/import-folder {path}(用户经 /api/pick-folder 选好的绝对
   // 路径)。读该文件夹下 ruyi-mcp.json 清单(≤32KB), 经 sanitizeExternalMcpServer 清洗, 尊重 externalMcpServers
-  // ≤10 上限, id 已存在就先问(409 mcp.id_exists,带新旧命令;{confirm} 是对【这一次】看到的新旧两份点的头,有一份变了就再问), 持久化 config(writeConfig 原子写)并再生成 generateMcpConfig。
+  // id 已存在就先问(409 mcp.id_exists,带新旧命令;{confirm} 是对【这一次】看到的新旧两份点的头,有一份变了就再问), 持久化 config(writeConfig 原子写)并再生成 generateMcpConfig。
   // token 白名单已加; 审计 action 'mcp_import'; 响应附 server(env 值掩码防泄漏)。
   if (req.method === 'POST' && pathname === '/api/mcp/import-folder') {
     const body = await readJsonBody(req);
@@ -109525,7 +109527,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
   }
   // 48c: MCP 配置导入器 v1 -- 从 Claude Code / Codex 配置导入(03 §4.1)。两步:scan(发现+冲突检测) -> apply(勾选写回)。
   //   POST /api/mcp/import-config/scan { paths?: [...] }  -- paths 缺省自动发现 ~/.claude.json + ~/.codex/config.toml
-  //   POST /api/mcp/import-config/apply { servers: [{id,label,command,args,env,cwd}], confirm?: {id: 点头的那一份} }  -- unsupported 跳过,≤10 上限;
+  //   POST /api/mcp/import-config/apply { servers: [{id,label,command,args,env,cwd}], confirm?: {id: 点头的那一份} }  -- unsupported 跳过;
   //   id 已经有了就与从文件夹导入一样先问(409 mcp.id_exists,一次问一个,这一次什么都不写)
   if (req.method === 'POST' && pathname === '/api/mcp/import-config/scan') {
     const body = await readJsonBody(req);
@@ -118166,11 +118168,11 @@ function stewardSkillWorkspace(pick, config) {
 
 async function stewardThreadResources(args, ctx, config, cwdPick) {
   const selection = {};
-  for (const [key, max] of [['skills', 8], ['mcpServers', 32], ['requiredSkills', 8], ['requiredMcpServers', 32]]) {
+  for (const key of ['skills', 'mcpServers', 'requiredSkills', 'requiredMcpServers']) {
     const raw = args[key];
     if (raw === undefined) continue;
-    if (!Array.isArray(raw) || raw.length > max || raw.some(id => typeof id !== 'string' || !id.trim())) {
-      return stewardFail('invalid_request', key + ' requires up to ' + max + ' non-empty ids');
+    if (!Array.isArray(raw) || raw.some(id => typeof id !== 'string' || !id.trim())) {
+      return stewardFail('invalid_request', key + ' requires a list of non-empty ids');
     }
     selection[key] = [...new Set(raw.map(id => id.trim()))];
   }
@@ -121221,7 +121223,7 @@ async function stewardImplPlaybookDraft(args, ctx, config) {
 }
 
 // 23) steward_skill_toggle —— 与 POST /api/session/skills 共用 setSessionSkillsCore(同一段校验/去重/
-//     截 8/来源锁定/活动回合同步)。直接生效、可撤销(2026-12-22 起不再要用户按一次)。
+//     来源锁定/活动回合同步)。直接生效、可撤销(2026-12-22 起不再要用户按一次)。
 async function stewardImplSkillToggle(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
@@ -133084,7 +133086,7 @@ async function migrationScanMcp(config) {
         status: v.status, reason: v.reason, importedOrigin: existing ? String(existing.origin || 'ruyi') : '' });
     }
   }
-  return { sources, servers, limit: 10, used: view.externalMcpServers.length };
+  return { sources, servers, used: view.externalMcpServers.length };
 }
 // ── 技能:活读 vs「复制到如意」(W8)──────────────────────────────────────────────────────────
 // 活读:12 loadSkillRegistry 每次现读外部目录,来源删了技能也跟着没了。复制:整目录拷进 dataRoot/skills/<id>/,
@@ -133516,22 +133518,22 @@ const migrationFollowsRuyi = (item, log) => item.ruyiCopy === true && (log.files
 
 // ── 应用:导入 / 改写老包引用 / 记「看过了」/ 两个开关 ────────────────────────────────────────
 async function migrationImportMcp(list) {
-  const want = (Array.isArray(list) ? list : []).map(x => ({ origin: String(x && x.origin || ''), id: String(x && x.id || '') })).filter(x => x.origin && x.id).slice(0, 20);
+  const want = (Array.isArray(list) ? list : []).map(x => ({ origin: String(x && x.origin || ''), id: String(x && x.id || '') })).filter(x => x.origin && x.id);
   if (!want.length) return { ok: true, added: [], skipped: [] };
   const managedKimi = await kimiMcpManagedIds();
   const sources = new Map(agentMcpImportSources().map(s => [s.origin, s]));
   const r = await mutateConfig(async current => {
     const list2 = Array.isArray(current.externalMcpServers) ? current.externalMcpServers.slice() : [];
-    const added = [], skipped = [];
+    const added = [], skipped = [], found = new Map();   // 一处来源只读一遍:条数不限以后,逐条重读会把服务堵住
     for (const w of want) {
       const src = sources.get(w.origin);
       if (!src) { skipped.push({ ...w, reason: 'unknown-source' }); continue; }
-      const raw = parseMcpConfigFile(src.file).servers.find(s => s.id === w.id);
+      if (!found.has(w.origin)) found.set(w.origin, new Map(parseMcpConfigFile(src.file).servers.map(s => [s.id, s]).reverse()));
+      const raw = found.get(w.origin).get(w.id);
       if (!raw) { skipped.push({ ...w, reason: 'not-found' }); continue; }
       // 显式导入:dismissed 不拦(用户改主意了),其余判据与自动导入相同。
       const v = classifyAgentMcpCandidate(raw, w.origin, { externalMcpServers: list2, dismissedMcpIds: [] }, managedKimi);
       if (v.status !== 'importable') { skipped.push({ ...w, reason: v.status === 'imported' ? 'already-imported' : v.reason }); continue; }
-      if (list2.length >= 10) { skipped.push({ ...w, reason: 'limit' }); continue; }
       const srv = sanitizeExternalMcpServer({ ...raw, origin: w.origin });
       if (!srv) { skipped.push({ ...w, reason: 'invalid' }); continue; }
       list2.push(srv); added.push(srv.id);
@@ -133767,7 +133769,7 @@ async function migrationUndo(body) {
             const list = Array.isArray(cfg.externalMcpServers) ? cfg.externalMcpServers.slice() : [];
             for (const item of f.items || []) {
               if (item.removed) {
-                if (list.some(s => s && s.id === item.serverId) || list.length >= 10) { skipped++; continue; }
+                if (list.some(s => s && s.id === item.serverId)) { skipped++; continue; }
                 list.push(item.removed); restored++;
                 cfg.dismissedMcpIds = (Array.isArray(cfg.dismissedMcpIds) ? cfg.dismissedMcpIds : []).filter(x => x !== item.serverId);
               } else {
