@@ -129,7 +129,7 @@ def test_slow():
 
 def test_start_ends():
     print("starting the server over Python has an end")
-    old = editors._remote_module, editors.FIND_S, editors.HELLO_S
+    old = editors._remote_module, editors.FIND_S, editors.HELLO_S, editors.START_S
     said, waiting = [], threading.Event()
 
     class Remote:
@@ -170,10 +170,11 @@ def test_start_ends():
             time.sleep(1.8)
             check(said == seen, f"and nothing is sent any more ({said})")
         lab.again()
-        editors.FIND_S, Remote.nodes = -14.0, True      # so the whole may take one second
+        editors.FIND_S, editors.START_S, Remote.nodes = 0.5, 0.5, True
+        said.clear()
         began = time.monotonic()
         out = do({"stop": True})
-        check(not out["ok"] and time.monotonic() - began < 4 and "call again" in out["error"], "an editor that hangs does not hold Ruyi")
+        check(said == ["open"] and not out["ok"] and time.monotonic() - began < 2.5 and "call again" in out["error"], "an editor that hangs does not hold Ruyi")
         editors.FIND_S, Remote.nodes = 0.3, False
         out = do({"stop": True})
         check(out["needs"] == "server" and "busy for a minute" in out["error"], "an editor that is not found: the answer says why that can be")
@@ -183,7 +184,7 @@ def test_start_ends():
         out = do({"stop": True})
         check(out["needs"] == "server" and not waiting.is_set(), "the file of an engine that is not installed on this computer is not run")
     finally:
-        editors._remote_module, editors.FIND_S, editors.HELLO_S = old
+        editors._remote_module, editors.FIND_S, editors.HELLO_S, editors.START_S = old
 
 
 def test_settings():
@@ -454,14 +455,14 @@ def test_mouse_setting():
     done.clear()
     back = lab.engine.python["_control', True)"]
     lab.engine.python["_control', True)"] = lambda: (seen.set(), time.sleep(1.5), back())[2]
-    worker = threading.Thread(target=lambda: done.append(mcp._tool_manager.get_tool("unreal_do").fn(steps=[{"play": "viewport"}, {"stop": True}])))
+    worker = threading.Thread(target=lambda: done.append(mcp._tool_manager.get_tool("unreal_do").fn(steps=[{"play": "viewport"}, {"python": "spawn"}])))
     worker.start()
     seen.wait(5)
     began = time.monotonic()
     HANDS.let_go("key")
     HANDS._stopped = None
     worker.join(5)
-    check(done[0].get("stopped_by_person") and time.monotonic() - began < 1 and not lab.engine.calls("StopPIE") and [row["did"] for row in done[0]["done"]] == ["play"], f"stopped while it comes back: at once, and nothing more is sent ({done[0].get('left')})")
+    check(done[0].get("stopped_by_person") and time.monotonic() - began < 1 and not [one for one in lab.engine.calls("execute_python") if one["script"]["content"] == "spawn"] and [row["did"] for row in done[0]["done"]] == ["play"], f"stopped while it comes back: at once, and nothing more is sent ({done[0].get('left')})")
     end = time.monotonic() + 4
     while not now["on"] and time.monotonic() < end:
         time.sleep(0.01)
@@ -607,6 +608,16 @@ def test_whose():
     give(windows=[window(lab.desk, lab.window)])
     lab.desk.types()
     check(tool(steps=[{"play": "viewport"}, {"press": "W"}])["ok"], "handed over, it works also while the person types elsewhere")
+    press = lab.engine.tools["InputToolset.InputToolset.ApplyInput"]
+
+    def meanwhile(args):
+        time.sleep(0.2)      # as close to an input of Ruyi's it would count as that
+        lab.desk.goes(lab.window)
+        return press(args)
+    lab.engine.tools["InputToolset.InputToolset.ApplyInput"] = meanwhile
+    lab.engine.asked.clear()
+    out = tool(steps=[{"press": "W"}, {"press": "W"}, {"stop": True}])
+    check(not out["ok"] and [row["did"] for row in out["done"]] == ["press"] and out["left"] == ["1: press W", "2: stop"] and len(lab.engine.calls("ApplyInput")) == 1, f"the person goes into the editor in the middle of a row: it ends there ({out.get('held_back')})")
     lab = Lab(on=True, )
     SHARE.presenting = True
     from sharing_fakes import choose
@@ -631,11 +642,15 @@ def test_log():
     # Logs of other days and of a second editor lie beside it.
     stale, other = lab.project.log.replace(".log", "_2.log"), lab.project.log.replace(".log", "_3.log")
     begun = time.strftime("Log file open, %m/%d/%y %H:%M:%S\n", time.localtime(lab.process.create_time() + 3))
-    lab.project.write(stale, begun + "[1][  1]LogTemp: of last week\n")
+    lab.project.write(stale, time.strftime("Log file open, %m/%d/%y %H:%M:%S\n", time.localtime(lab.process.create_time())) + "[1][  1]LogTemp: of last week\n")
     os.utime(stale, (100, 100))
     lab.project.write(other, "Log file open, 12/31/26 23:46:44\n[1][  1]LogTemp: of another editor\n")
     lab.project.write(lab.project.log, begun + "[1][  1]LogTemp: mine\n")
-    check(tools.Log(editors.running()[0]).path == lab.project.log, "the log that was begun with this editor")
+    made, tools.os.path.getctime = os.path.getctime, lambda path: lab.process.create_time() if path == other else made(path)      # Windows gives a file that is made again the time of the old one
+    try:
+        check(tools.Log(editors.running()[0]).path == lab.project.log, "the log that was begun with this editor")
+    finally:
+        tools.os.path.getctime = made
     os.remove(stale)
     os.remove(other)
     os.remove(lab.project.log)

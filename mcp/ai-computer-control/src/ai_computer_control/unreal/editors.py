@@ -27,6 +27,7 @@ HOW = (f"Ask the person to type {SWITCH} into the command box (Cmd) at the botto
        "search for \"Auto Start Server\" (Model Context Protocol). Then call again: it is found by itself.")
 HELLO_S = 12.0              # an editor that works on something else needs a while for its first word
 FIND_S = 20.0               # right after its start an editor may show a picture every five seconds, and it answers no faster than that
+START_S = 15.0              # and as long the line to it and the one command may take
 _links = {}      # (process, when it began) -> Link
 
 
@@ -212,7 +213,7 @@ def _start_over_python(editor):
     longer than a while, and once the person has stopped Ruyi it sends nothing more."""
     over = threading.Event()
     try:
-        return watched(lambda: _told(editor, over), limit=FIND_S + 15)
+        return watched(lambda: _told(editor, over), limit=FIND_S + START_S)
     finally:
         over.set()
 
