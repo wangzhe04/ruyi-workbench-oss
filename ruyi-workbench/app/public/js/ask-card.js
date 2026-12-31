@@ -407,10 +407,11 @@ export function createAskCard(own) {
   // Send to the displayed question by id, including any checked options.
   // To a request they say what to do instead: a no with a reason, never a yes. "Yes, go on" would be a no as well, so it is said first, and the same words count when they are sent again.
   // → what is to be said of it ('' = the page shows it itself), or false: these words are not for this piece.
-  async function take(item, words) {
+  // no: they are a plain no, spoken (js/talk.js). There is nothing to misunderstand, so it counts at once.
+  async function take(item, words, no = false) {
     if (item.type !== 'question') {
       const m = mind(item), w = wordsOf(item);
-      if (m.words !== words || !press.settled()) { m.words = words; press.changed(); throw Object.assign(new Error(say('insteadFirst', { no: w.no, yes: w.yes })), { status: 409 }); }
+      if (!no && (m.words !== words || !press.settled())) { m.words = words; press.changed(); throw Object.assign(new Error(say('insteadFirst', { no: w.no, yes: w.yes })), { status: 409 }); }
       if (await decide(item, false, words) !== 'told') throw Object.assign(new Error(say('notTold')), { status: 409 });   // it stays in the box
       return say('toldInstead');
     }

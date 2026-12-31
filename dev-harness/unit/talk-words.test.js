@@ -1,0 +1,68 @@
+'use strict';
+// Live talk: "stop", the name, an echo, yes and no. The odd spellings are what the local recognizers really wrote for a spoken 停 and 如意 (synthetic voice, 2026-12-31).
+const { test, before } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+let words;
+before(async () => { words = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk-words.js')).href); });
+const RUYI = { name: '如意', sounds: { signs: ['如茹儒乳入汝', '意义艺易一忆亿益议医'], latin: 'ruyi' } };
+
+test('stop is stop only when it is the whole utterance, also in the spellings of the recognizer', () => {
+  for (const text of ['停。', '停', 'Ting.', '婷婷', '停停停！', '听一下。', '停一下', '停下来', '停下', '先停', '停吧', '别念了。', '别说了', '不要念了', '闭嘴', '安静一下', '等一下', 'Stop.', 'stop stop', 'ストップ']) assert.equal(words.saysStop(text), true, text);
+  for (const text of ['停车场在哪', '停机时间是几点', '挺好的', '听得见吗', '听说南京下雨了', '停掉周报那件', '把所有的活都停下', '都停下', '别删', '不要', 'stop the report', 'what time does it stop', '', '。']) assert.equal(words.saysStop(text), false, text);
+});
+
+test('the name counts at the beginning, and what sounds like it only before a pause', () => {
+  const rest = text => words.calledBy(text, RUYI)?.rest;
+  assert.equal(rest('如意，打开日历。'), '打开日历。');
+  assert.equal(rest('如意'), '');
+  assert.equal(rest('嘿，如意。帮我看一下'), '帮我看一下');
+  assert.equal(rest('如意打开日历'), '打开日历');
+  assert.equal(rest('茹意，打开日历'), '打开日历');
+  assert.equal(rest('Ru yi, open it'), 'open it');
+  assert.equal(rest('RUYI'), '');
+  for (const text of ['祝你万事如意', '如一既往地好', '如意算盘打得好', '如意的东西', '我说如意，打开日历', '注意，开会了', '汝义不错', 'Ruyiopen', '', '…']) assert.equal(words.calledBy(text, RUYI), null, text);
+  assert.equal(words.calledBy('小如意，走', { name: '小如意', sounds: {} }).rest, '走');
+  assert.equal(words.calledBy('Nova, go on', { name: 'Nova', sounds: { signs: ['n', 'o', 'v', 'a'], latin: '' } }).rest, 'go on');
+  assert.equal(words.calledBy('Novation is good', { name: 'Nova', sounds: {} }), null);
+  assert.equal(words.calledBy('如意，走', { name: '' }), null);
+});
+
+test('what the loudspeakers have just said is an echo, a lone "stop" never is', () => {
+  const read = '三张表合好了，一共 120 行，没有重复单号。停机时间是周五。';
+  assert.equal(words.isEcho('一共120行', read), true);
+  assert.equal(words.isEcho('三张表合好了一共一百二十行没有重复单号', read), true);
+  assert.equal(words.isEcho('停', read), false);
+  assert.equal(words.isEcho('把南京那段写细一点', read), false);
+  assert.equal(words.isEcho('一共多少', ''), false);
+});
+
+test('yes, no, and "wrong one"', () => {
+  for (const text of ['好的。', '可以', '删吧', '删除吧', '确认', '同意', 'OK', 'Go ahead!', '嗯', '发吧', '没问题']) { assert.equal(words.saysYes(text), true, text); assert.equal(words.saysNo(text), false, text); }
+  for (const text of ['不要', '不删', '先别删', '别发', '算了吧', '不行', '取消', 'No.', "Don't", '不可以']) { assert.equal(words.saysNo(text), true, text); assert.equal(words.saysYes(text), false, text); }
+  for (const text of ['好的那就把标题改短', '不要用红色', '可以看看南京吗', '不错']) { assert.equal(words.saysNo(text), false, text); assert.equal(words.saysYes(text), false, text); }
+  for (const text of ['不对', '错了', '不是给它的', '先别交', '算了']) assert.equal(words.saysWrong(text), true, text);
+  assert.equal(words.saysWrong('不对称的那张图删掉'), false);
+});
+
+test('the first sentences', () => {
+  assert.equal(words.firstSentences('一。二！三？四。', 3), '一。\n二！\n三？');
+  assert.equal(words.firstSentences('没有句号的一行\n第二行', 1), '没有句号的一行');
+  assert.equal(words.firstSentences('**\n---\n好了。', 2), '好了。');
+  assert.equal(words.firstSentences('', 3), '');
+});
+
+test('a question about what nobody can take back', () => {
+  for (const text of ['要把旧的那份删掉吗', '现在发送给客户？', '付款方式', 'Submit the form?', '覆盖原来的文件', '要把这封邮件发送给客户吗', '发给王总吗', '这几行删不删', '移除旧的版本', '清理缓存', '给它授权吗', '要汇款吗', '撤销上次的改动', '发吗', 'Remove the old one?', 'Send it to Kim?', 'Reset the branch?', 'Discard the changes?', 'Drop the table?', 'Grant access permission?', 'E-mail it now?', '订哪一班机票', '买哪个套餐', '合同现在签吗', '要不要回复客户', '通知大家吗', '旧的丢掉吗', '停用这个账号？', '允许访问吗', '执行这条命令？', 'Order it now?', 'Cancel the booking?', 'Reply to her?', 'Turn off the firewall?', 'Install the update?', 'Go live today?']) assert.equal(words.isHard(text), true, text);
+  for (const text of ['用哪一版？甲 乙', '标题用红色还是蓝色', 'Which colour?', '', '开发用哪个框架', '发现的问题放前面吗', '沙发那张图用大的吗', '合并三张表时按哪一列', '先做哪一件', '标签放左边还是右边', '修订到第几版', 'Which order looks better?']) assert.equal(words.isHard(text), false, text);
+});
+
+test('a voice answers no more to the steward than it does on the page: it is one list', () => {
+  const { loadServerInternals } = require('../lib/server-internals'), { STEWARD_VOICE_HARD_RE, STEWARD_VOICE_YES_RE } = loadServerInternals(['STEWARD_VOICE_HARD_RE', 'STEWARD_VOICE_YES_RE']);
+  assert.equal(STEWARD_VOICE_HARD_RE.source, words.HARD.source); assert.equal(STEWARD_VOICE_HARD_RE.flags, words.HARD.flags); assert.equal(STEWARD_VOICE_YES_RE.source, words.YES.source); assert.equal(STEWARD_VOICE_YES_RE.flags, words.YES.flags);
+});
+
+test('what comes after a stop', () => {
+  for (const [text, known, left] of [['等一下，把标题改短', false, '把标题改短'], ['停。停。先别发', false, '先别发'], ['停，别念了。', false, ''], ['停', false, ''], ['停车场的那张表', false, '停车场的那张表'], ['把标题改短，停', false, '把标题改短，停'], ['等一下把标题改短', false, '等一下把标题改短'], ['等一下把标题改短', true, '把标题改短'], ['听说你会画图', true, '听说你会画图'], ['Stop, make it shorter', false, 'make it shorter'], ['', false, '']]) assert.equal(words.afterStop(text, known), left, text);
+});

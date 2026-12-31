@@ -1,0 +1,293 @@
+'use strict';
+// Live talk: what becomes of a sentence. The microphone, the voice, the page and the ways out are stand-ins that write down what they were told.
+const { test, before } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+let createTalk;
+before(async () => { ({ createTalk } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk.js')).href)); });
+
+const ROWS = [{ sessionId: 'a', name: '三张表', mark: 'done', says: '', turn: 3 }, { sessionId: 'b', name: '产品页翻译', mark: 'run', says: '', turn: 5 }];
+function page({ config = {}, local = true, cloud = false, place = { kind: 'thread', id: 'a', title: '三张表' }, aimed = { to: 'here' }, waits = '', letGo = false, fails = false, reads = '', service = false } = {}) {
+  const log = [], timers = []; let time = 1e6, front = true, reading = reads, on = null, ear_ = null, answers = null, rows = ROWS.map(row => ({ ...row })), line = null, words = '', edge = null, ways = null, kept = '';
+  const wire = Object.fromEntries(['begin', 'feed', 'drop', 'cancel', 'answer', 'shut'].map(name => [name, (...args) => { log.push(['line ' + name, ...args.map(arg => (arg?.length > 9 ? arg.length : arg))]); }])); wire.finish = () => { log.push(['line finish']); return true; };
+  const out = name => (...args) => { log.push([name, ...args]); if (fails) throw Object.assign(new Error('refused'), { status: 409 }); };
+  const it = createTalk({ config: () => ({ liveTalk: true, liveTalkWay: 'live', liveTalkName: '如意', liveTalkUnnamed: 'look', liveTalkAloud: 'results', ...config }),
+    ears: (isLocal, events) => { on = events; log.push(['ear', isLocal]); let open = false; ear_ = { open: async () => { open = true; log.push(['open mic']); }, get on() { return open; }, mute: () => { if (open) log.push(['mute']); open = false; }, shut: () => { open = false; log.push(['shut']); }, hold: () => log.push(['hold']), release: () => log.push(['release']), speaking: false, guard: false }; return ear_; },
+    ear: async () => ({ local, name: '如意', sounds: { signs: ['如茹', '意义'], latin: 'ruyi' }, line: service ? '千问' : '' }), others: yes => log.push(['others', yes]),
+    line: () => wire, cloud: () => cloud, place: () => place, rows: () => rows, waits: () => waits,
+    here: async words_ => out('here')(words_), other: async (id, words_, more) => { if (more?.no) log.push(['no']); out('other')(id, words_); }, steward: (words_, fresh) => { out('steward')(words_, fresh); return Promise.resolve(answers ? answers() : { say: '好的。都在跑。第三句。第四句。' }); },
+    aim: async body => { log.push(['aim', body.message, body.sessionId || '', body.sure]); return typeof aimed === 'function' ? aimed() : aimed; }, quiet: async () => { log.push(['quiet']); return letGo; },
+    reader: { reading: () => Boolean(reading), heard: () => reading, hush: () => { const was = reading; reading = ''; if (was) log.push(['hush']); return was ? { was } : null; }, resume: mark => { reading = mark.was; log.push(['resume']); }, words: text => { reading = text; log.push(['say', text]); }, answer: (key, n) => { reading = key; log.push(['read', key, n]); }, last: () => 'last-key' },
+    face: { edge: info => { edge = info; }, words: (text, { pale } = {}) => { if (text !== null) words = text; edge && (edge.pale = pale); }, note: says => { line = says; }, targets: (all, pick) => { ways = { all, pick }; }, keep: text => { kept = text; log.push(['box', text]); } },
+    t: (key, args) => key + (args?.name ? ':' + args.name : ''), front: () => front, now: () => time, later: (run, ms) => { const one = { run, at: time + ms }; timers.push(one); return one; }, drop: one => { const i = timers.indexOf(one); if (i >= 0) timers.splice(i, 1); },
+    keep: yes => log.push(['keep', yes]), setup: () => log.push(['setup']), open: id => log.push(['open', id]), show: id => log.push(['show', id]) });
+  const settle = async () => { for (let i = 0; i < 8; i += 1) await new Promise(done => setImmediate(done)); };
+  let id = 0;
+  return { it, log, settle, get line() { return line; }, get words() { return words; }, get edge() { return edge; }, get ways() { return ways; }, get kept() { return kept; },
+    set place(next) { place = next; }, set front(next) { front = next; }, set rows(next) { rows = next; }, set service(next) { service = next; }, set waits(next) { waits = next; }, set steward(next) { answers = next; }, set aimed(next) { aimed = next; }, set reading(next) { reading = next; },
+    async say(text, { partial = null, ...more } = {}) { const one = { id: id += 1, at: time, ...more }; on.start(one); on.sound(one, new Float32Array(100)); if (partial !== null) on.words(one, partial, { settled: true }); on.end(one, text); await settle(); return one; },
+    events: () => on, async pass(ms) { time += ms; for (const one of timers.splice(0).filter(one_ => { if (one_.at <= time) return true; timers.push(one_); return false; })) one.run(); await settle(); },
+    press: async label => { const act = line.acts.find(one => one.label === label); line = null; act.run(); await settle(); }, did: name => log.filter(row => row[0] === name).map(row => row.slice(1)) };
+}
+
+test('a sentence is for the thread in view, after a look at it; on the page of the steward for him', async () => {
+  const p = page(); await p.it.listen(); await p.say('把标题改短一点');
+  assert.deepEqual(p.did('aim'), [['把标题改短一点', 'a', false]]); assert.deepEqual(p.did('here'), [['把标题改短一点']]);
+  assert.equal(p.edge.to, '三张表'); assert.equal(p.edge.state, 'open'); assert.equal(p.words, '');
+  const s = page({ place: { kind: 'steward', id: '', title: '' }, aimed: { to: 'steward' } }); await s.it.listen(); await s.say('今天都怎么样了');
+  assert.deepEqual(s.did('steward'), [['今天都怎么样了', null]]); assert.equal(s.edge.to, 'talk.steward');
+  assert.deepEqual(s.did('say'), [['好的。\n都在跑。\n第三句。']], 'three sentences, no more');
+});
+
+test('held: surely for the one that is written there, no model looks, and the microphone closes again', async () => {
+  const p = page(); await p.it.hold(); assert.equal(p.edge.state, 'held'); assert.deepEqual(p.did('hold'), [[]]);
+  const one = { id: 1, at: 1 }; p.events().start(one); p.it.release(); p.events().end(one, '再加一张图'); await p.settle();
+  assert.deepEqual(p.did('aim'), []); assert.deepEqual(p.did('here'), [['再加一张图']]); assert.deepEqual(p.did('shut'), [[]]); assert.equal(p.edge, null);
+});
+
+test('without a recognizer of this computer it never goes on listening, holding still works', async () => {
+  const p = page({ local: false, cloud: true }); assert.equal(await p.it.listen(), false); assert.equal(p.line.text, 'talk.onlyHeld'); assert.equal(p.it.on, false); assert.deepEqual(p.did('shut'), [[]]);
+  await p.it.hold(); assert.deepEqual(p.did('ear').at(-1), [false]); assert.deepEqual(p.did('hold'), [[]]);
+  const none = page({ local: false }); await none.it.listen(); assert.deepEqual(none.did('setup'), [[]]); assert.deepEqual(none.did('ear'), []);
+});
+
+test('not for this thread: named, three seconds, then it goes there; before that nobody has heard of it', async () => {
+  const p = page({ aimed: { to: 'thread', id: 'b', by: 'steward' } }); await p.it.listen(); await p.say('日文那版标题太长了');
+  assert.equal(p.line.text, 'talk.willMoved:产品页翻译'); assert.deepEqual(p.did('other'), []); assert.deepEqual(p.did('say'), [['talk.sayTo:产品页翻译']]);
+  await p.pass(2900); assert.deepEqual(p.did('other'), []); await p.pass(200); assert.deepEqual(p.did('other'), [['b', '日文那版标题太长了']]); assert.deepEqual(p.did('here'), []);
+
+  for (const [how, what] of [['不对', null], ['停', null], ['talk.stay', 'here'], ['talk.no', null]]) {
+    const q = page({ aimed: { to: 'thread', id: 'b', by: 'steward' } }); await q.it.listen(); await q.say('日文那版标题太长了');
+    if (how.startsWith('talk.')) await q.press(how); else await q.say(how, { partial: how });
+    await q.pass(5000); assert.deepEqual(q.did('other'), [], how); assert.deepEqual(q.did('here').length, what ? 1 : 0, how);
+  }
+  const other = page({ aimed: { to: 'thread', id: 'b', by: 'name' } }); await other.it.listen(); await other.say('产品页翻译，标题短一点'); await other.press('talk.other');
+  assert.deepEqual(other.ways.all.map(row => row.kind + row.id), ['threada', 'steward', 'threadb', 'new']); other.ways.pick(other.ways.all[1]); await other.settle(); assert.deepEqual(other.did('steward').length, 1);
+});
+
+test('two threads fit: it asks, and nobody answers for the person', async () => {
+  const p = page({ aimed: { to: 'ask', ids: ['a', 'b'], by: 'steward' } }); await p.it.listen(); await p.say('标题再短点'); assert.deepEqual(p.line.acts.map(act => act.label), ['三张表', '产品页翻译', 'talk.no']);
+  await p.pass(17000); assert.equal(p.kept, '标题再短点'); assert.deepEqual([...p.did('here'), ...p.did('other')], []);
+  const q = page({ aimed: { to: 'ask', ids: ['a', 'b'], by: 'steward' } }); await q.it.listen(); await q.say('标题再短点'); await q.press('产品页翻译'); assert.deepEqual(q.did('other'), [['b', '标题再短点']]);
+});
+
+test('for nobody: nothing happens, one can say that it was; after three of them only the name counts, a minute of quiet ends that', async () => {
+  const p = page({ aimed: { to: 'nobody', by: 'steward' } }); await p.it.listen(); await p.say('晚上吃什么'); assert.equal(p.line.text, 'talk.notMine:如意'); assert.equal(p.words, '晚上吃什么');
+  await p.pass(8100); assert.equal(p.words, '');
+  await p.say('随便吧'); await p.say('那就吃面'); assert.equal(p.line.text, 'talk.stepsBack:如意'); assert.equal(p.edge.state, 'away');
+  const looked = p.did('aim').length; await p.say('走吧走吧'); assert.equal(p.did('aim').length, looked, 'not even looked at'); assert.equal(p.words, '');
+  await p.say('如意，把标题改短'); assert.deepEqual(p.did('aim').at(-1), ['把标题改短', 'a', true]);
+  const q = page({ aimed: { to: 'nobody', by: 'steward' } }); await q.it.listen(); for (let i = 0; i < 3; i += 1) await q.say('晚上吃什么'); await q.pass(61000); q.it.touched(); await q.say('下一句'); assert.equal(q.did('aim').length, 4);
+  const mine = page({ aimed: { to: 'nobody', by: 'steward' } }); await mine.it.listen(); await mine.say('这个颜色不行'); await mine.press('talk.itWas'); assert.deepEqual(mine.did('aim').at(-1), ['这个颜色不行', 'a', true]);
+});
+
+test('the name: another program is in front, or nobody has touched anything for two minutes', async () => {
+  const p = page(); await p.it.listen(); p.front = false; p.it.paint(); assert.equal(p.edge.state, 'name');
+  await p.say('把标题改短', { partial: '把标题' }); assert.deepEqual(p.did('aim'), []); assert.equal(p.words, '', 'nothing of it is shown');
+  await p.say('茹意，把标题改短', { partial: '茹意，把标题' }); assert.deepEqual(p.did('here'), [['把标题改短']]);
+  await p.say('再加粗'); assert.deepEqual(p.did('here').length, 2, 'for a minute no name is needed');
+  await p.pass(61000); await p.say('这句不算'); assert.deepEqual(p.did('here').length, 2);
+  await p.say('如意'); assert.equal(p.line.text, 'talk.yes'); await p.say('这句算'); assert.deepEqual(p.did('here').length, 3);
+  const still = page(); await still.it.listen(); await still.pass(121000); await still.say('没人动过'); assert.deepEqual(still.did('aim'), []); still.it.touched(); await still.say('动过了'); assert.equal(still.did('aim').length, 1);
+  const skips = page({ config: { liveTalkUnnamed: 'skip' } }); await skips.it.listen(); await skips.say('没叫名字'); assert.deepEqual(skips.did('aim'), []); await skips.say('如意，叫了'); assert.equal(skips.did('here').length, 1);
+});
+
+test('stop: silent at once, no model, no thread; mouse and keyboard are let go; the work goes on', async () => {
+  const p = page({ reads: '第一句。第二句。', letGo: true }); await p.it.listen();
+  const one = { id: 1, at: 1 }; p.events().start(one); assert.deepEqual(p.did('hush'), [[]], 'before a word is understood');
+  p.events().words(one, 'Ting.', { settled: true }); await p.settle(); assert.deepEqual(p.did('quiet'), [[]]); assert.equal(p.line.text, 'talk.letGo');
+  p.events().end(one, '停。'); await p.settle(); assert.deepEqual(p.did('quiet').length, 1, 'once'); assert.deepEqual([...p.did('aim'), ...p.did('here'), ...p.did('resume')], []);
+  const q = page({ reads: '第一句。第二句。' }); await q.it.listen(); await q.say('别念了', { partial: '别念了' }); assert.equal(q.line.text, 'talk.silent'); await q.press('talk.readOn'); assert.deepEqual(q.did('resume'), [[]]);
+  const none = page(); await none.it.listen(); await none.say('停'); assert.equal(none.line.text, 'talk.nothingToStop'); assert.deepEqual(none.did('here'), []);
+  // another program is in front, nobody said the name, and Ruyi moves the mouse there
+  const away = page({ letGo: true }); await away.it.listen(); away.front = false; await away.say('停', { partial: '停' }); assert.deepEqual(away.did('quiet'), [[]]); assert.equal(away.line.text, 'talk.letGo');
+  const room = page(); await room.it.listen(); room.front = false; await room.say('停'); assert.equal(room.line, null, 'nothing to stop, and nobody spoke to it');
+  // while it is being looked at
+  let give; const late = page({ aimed: () => new Promise(done => { give = done; }) }); await late.it.listen(); await late.say('把标题改短'); await late.say('停', { partial: '停' }); give({ to: 'here' }); await late.settle(); assert.deepEqual(late.did('here'), []);
+});
+
+test('its own voice does not stop it for long, and after two times not at all', async () => {
+  const p = page({ reads: '三张表合好了，一共一百二十行。' }); await p.it.listen();
+  await p.say('一共一百二十行'); assert.deepEqual(p.did('resume'), [[]]); assert.deepEqual(p.did('aim'), []);
+  await p.say('三张表合好了'); assert.equal(p.did('hush').length, 2);
+  await p.say('一共一百二十行', { partial: '一共一百' }); assert.equal(p.did('hush').length, 2, 'only words silence it now');
+  await p.say('把南京写细一点', { partial: '把南京' }); assert.equal(p.did('hush').length, 3); assert.equal(p.did('here').length, 1);
+  const knock = page({ reads: '第一句。' }); await knock.it.listen(); const one = { id: 1, at: 1 }; knock.events().start(one); knock.events().nothing(one); assert.deepEqual(knock.did('resume'), [[]], 'a knock on the table');
+});
+
+test('nothing is allowed by voice: a yes only shows the card, a plain no counts, everything else stays with the person', async () => {
+  for (const [said, here, line, kept] of [['删吧', 0, 'talk.pressYes', ''], ['好的', 0, 'talk.pressYes', ''], ['不要', 1, null, ''], ['顺便把标题也改了', 0, 'talk.waitsForYes', '顺便把标题也改了']]) {
+    const p = page({ waits: 'permission' }); await p.it.listen(); await p.say(said);
+    assert.deepEqual(p.did('here'), []); assert.equal(p.did('other').length, here, said); assert.equal(p.did('no').length, here, 'it is marked as a no, so it counts the first time'); assert.equal(p.kept, kept, said); if (line) { assert.equal(p.line.text, line); assert.deepEqual(p.did('show'), [['a']]); } assert.equal(p.did('aim').length, line === 'talk.waitsForYes' ? 1 : 0, said);
+  }
+  const held = page({ waits: 'permission' }); await held.it.hold(); const one = { id: 1, at: 1 }; held.events().start(one); held.it.release(); held.events().end(one, '可以删'); await held.settle(); assert.deepEqual(held.did('here'), [], 'not by holding the key either');
+  const far = page({ waits: 'permission', aimed: { to: 'thread', id: 'b', by: 'name' }, place: { kind: 'steward', id: '', title: '' } }); await far.it.listen(); await far.say('产品页翻译，可以删'); await far.pass(3100);
+  assert.deepEqual(far.did('other'), [], 'nor one that is not in view'); assert.deepEqual(far.did('show'), [['b']]);
+  const asks = page({ waits: 'question' }); await asks.it.listen(); await asks.say('用甲'); assert.deepEqual(asks.did('here'), [['用甲']], 'an answer to its question');
+});
+
+test('what could not be given to anybody is in the box again', async () => {
+  const p = page({ fails: true }); await p.it.listen(); await p.say('把标题改短'); assert.equal(p.kept, '把标题改短'); assert.equal(p.line.text, 'refused');
+  const q = page({ aimed: { to: 'unclear', by: 'thread' } }); await q.it.listen(); await q.say('把标题改短'); assert.equal(q.kept, '把标题改短'); assert.equal(q.line.text, 'talk.unclear');
+  const r = page({ aimed: () => Promise.reject(new Error('offline')) }); await r.it.listen(); await r.say('把标题改短'); assert.equal(r.kept, '把标题改短'); assert.equal(r.line.text, 'offline'); await r.say('如意'); assert.equal(r.line.text, 'talk.yes', 'and it goes on');
+});
+
+test('"done" is said from the rows of the threads, once, and never into what the person is saying', async () => {
+  const p = page(); await p.it.listen(); await p.say('把标题改短'); p.it.news(); assert.deepEqual(p.did('read'), [], 'the old end of the thread is not the new one');
+  p.rows = [{ ...ROWS[0], mark: 'run', turn: 4 }, ROWS[1]]; p.it.news(); p.rows = [{ ...ROWS[0], turn: 4 }, ROWS[1]]; p.it.news(); p.it.news(); assert.deepEqual(p.did('read'), [['last-key', 3]]);
+  const q = page({ aimed: { to: 'thread', id: 'b', by: 'name' } }); await q.it.listen(); await q.say('产品页翻译，短一点'); await q.pass(3100); q.reading = ''; q.it.voice(false); await q.pass(1);
+  q.rows = [ROWS[0], { ...ROWS[1], mark: 'fail', turn: 5, says: '' }]; q.it.news(); assert.equal(q.did('say').at(-1)[0], 'talk.failed:产品页翻译', 'it was running when the words came');
+  const none = page({ config: { liveTalkAloud: 'none' } }); await none.it.listen(); await none.say('x改短'); none.rows = [{ ...ROWS[0], turn: 4 }]; none.it.news(); assert.deepEqual(none.did('read'), []);
+});
+
+test('whoever is picked on the edge gets every sentence until another thread is in view', async () => {
+  const p = page(); await p.it.listen(); p.it.choose({ kind: 'thread', id: 'b', title: '产品页翻译' }); assert.equal(p.edge.to, '产品页翻译'); await p.say('短一点'); assert.deepEqual(p.did('other'), [['b', '短一点']]); assert.deepEqual(p.did('aim'), [['短一点', 'b', false]], 'that thread looks at it, not the one in view');
+  p.place = { kind: 'thread', id: 'c', title: '第三条' }; p.it.moved(); assert.equal(p.edge.to, '第三条'); await p.say('这句给它'); assert.equal(p.did('other').length, 1);
+});
+
+test('the first press asks, later ones listen or stop listening; writing into the box is left alone', async () => {
+  assert.equal(page({ config: { liveTalkWay: 'ask' } }).it.press(), null); assert.equal(page({ config: { liveTalkWay: 'box' } }).it.press(), false);
+  const p = page(); assert.equal(p.it.press(), true); await p.settle(); assert.equal(p.it.on, true); assert.equal(p.it.press(), true); assert.equal(p.it.on, false); assert.deepEqual(p.did('keep'), [[true], [false]]); assert.equal(p.edge, null);
+});
+
+const wired = p => p.log.filter(row => row[0].startsWith('line ')).map(row => row.join(' ').slice(5)).join(', ');
+
+test('a service that answers at once: it hears what is said to Ruyi, answers itself, and nothing enters a thread', async () => {
+  const p = page({ service: true }); await p.it.listen(); assert.equal(p.edge.service, '千问', 'the edge says so all the time'); await p.say('今天天气不错'); assert.equal(wired(p), 'begin, feed 100, finish'); assert.deepEqual(p.did('aim'), []);
+  p.it.said('是啊', false); assert.equal(p.line.text, 'talk.says:如意'); p.it.said('是啊，出去走走？', true); await p.pass(7000); assert.deepEqual([...p.did('here'), ...p.did('aim'), ...p.did('steward')], [], 'an answer came, so nobody else gets the sentence');
+  p.front = false; p.log.length = 0; await p.say('旁边的人在说话', { partial: '旁边的人' }); assert.equal(wired(p), '', 'without the name no sound leaves this computer'); await p.say('如意，几点了', { partial: '如意，几' }); assert.equal(wired(p), 'begin, feed 100, finish', 'with it, also the sound from before the name was understood');
+});
+
+test('what it asks for is done with the words of the person, and never before the sentence has ended', async () => {
+  const p = page({ service: true }); await p.it.listen(); const one = { id: 1, at: 1 }, on = p.events(); on.start(one); on.sound(one, new Float32Array(50)); assert.equal(wired(p), '', 'nothing goes out before its words are known here'); on.words(one, '把标题改短', { settled: true }); on.pause(one); p.it.called({ id: 'c1', name: 'add_request', what: '改标题' }); await p.settle(); assert.deepEqual(p.did('aim'), [], 'half a second of silence is not the end');
+  on.back(one); assert.equal(wired(p), 'begin, feed 50, finish, cancel, begin'); on.pause(one); p.it.called({ id: 'c2', name: 'add_request', what: '改标题加粗' }); on.end(one, '把标题改短，再加粗'); await p.settle();
+  assert.deepEqual(p.did('aim'), [['把标题改短，再加粗', 'a', true]]); assert.deepEqual(p.did('here'), [['把标题改短，再加粗']]); assert.deepEqual(p.did('line answer'), [['c2', 'given']], 'the first call died with the answer it belonged to');
+  p.it.called({ id: 'c3', name: 'start_work', what: 'x' }); await p.settle(); assert.deepEqual(p.did('line answer').at(-1), ['c3', 'given']); assert.equal(p.did('here').length, 1, 'one sentence is handed on once');
+  const other = page({ service: true, aimed: { to: 'thread', id: 'b', by: 'name' } }); await other.it.listen(); await other.say('产品页翻译，短一点'); other.it.called({ id: 'c', name: 'add_request' }); await other.settle(); assert.deepEqual(other.did('line answer'), [['c', 'named']]); assert.deepEqual(other.did('other'), []); await other.pass(3100); assert.equal(other.did('other').length, 1);
+  const fresh = page({ service: true }); await fresh.it.listen(); await fresh.say('订一张票'); fresh.it.called({ id: 'c', name: 'start_work' }); await fresh.settle(); assert.deepEqual(fresh.did('line answer'), [['c', 'named']]); await fresh.press('talk.no'); await fresh.pass(5000); assert.deepEqual(fresh.did('steward'), []); assert.equal(fresh.kept, '订一张票');
+});
+
+test('it cannot say yes, "stop" does not go through it, and an echo is taken back', async () => {
+  const p = page({ service: true, waits: 'permission' }); await p.it.listen(); await p.say('可以，删吧'); assert.deepEqual(p.did('here'), []); assert.equal(p.line.text, 'talk.waitsForYes'); assert.equal(wired(p), '', 'an open card is dealt with here');
+  p.it.called({ id: 'c', name: 'ask_confirm' }); await p.settle(); assert.deepEqual(p.did('here'), []);
+  const q = page({ service: true, letGo: true }); await q.it.listen(); await q.say('停', { partial: '停' }); assert.equal(wired(q), 'cancel', 'its sound has not left this computer'); assert.deepEqual(q.did('quiet'), [[]]);
+  q.it.called({ id: 'late', name: 'start_work' }); await q.pass(5000); assert.deepEqual(q.did('steward'), [], 'what comes after "stop" is not done');
+  const r = page({ service: true, reads: '三张表合好了，一共一百二十行。' }); await r.it.listen(); await r.say('一共一百二十行'); assert.equal(wired(r), ''); assert.deepEqual(r.did('resume'), [[]]);
+});
+
+test('no answer from there: the sentence goes the usual way, and the next ones do for a minute', async () => {
+  for (const how of ['late', 'gone']) {
+    const p = page({ service: true }); await p.it.listen(); await p.say('把标题改短'); assert.deepEqual(p.did('here'), []); if (how === 'late') await p.pass(6100); else { p.it.lineFails('closed 1006'); await p.settle(); }
+    assert.deepEqual(p.did('here'), [['把标题改短']], how); assert.equal(p.edge.service, ''); p.log.length = 0; await p.say('再加粗'); assert.equal(wired(p), ''); assert.equal(p.did('here').length, 1); await p.pass(61000); p.it.touched(); await p.say('加一行'); assert.ok(wired(p).startsWith('begin'));
+  }
+});
+
+/* what an independent review found (2026-12-31) */
+
+test('let go: the microphone is closed at once, what is said after that is nobody\'s; the sentence still arrives', async () => {
+  const p = page({ local: false, cloud: true }); await p.it.hold(); const one = { id: 1, at: 1 }; p.events().start(one); p.it.release(); assert.deepEqual(p.did('mute'), [[]], 'closed before the words are there'); assert.deepEqual(p.did('shut'), []);
+  await p.settle(); assert.deepEqual(p.did('shut'), [], 'the sentence still waits for its words'); p.events().end(one, '把标题改短'); await p.settle(); assert.deepEqual(p.did('here'), [['把标题改短']]); assert.deepEqual(p.did('shut'), [[]]);
+  const again = page(); await again.it.hold(); const first = { id: 1, at: 1 }; again.events().start(first); again.it.release(); await again.it.hold(); assert.equal(again.did('open mic').length, 2); assert.equal(again.did('ear').length, 1, 'the first sentence is not forgotten');
+  again.events().end(first, '第一句'); await again.settle(); assert.deepEqual(again.did('here'), [['第一句']]); assert.deepEqual(again.did('shut'), [], 'it is held again');
+});
+
+test('taken into the hand while something else was heard: surely for Ruyi, and other windows hear nothing', async () => {
+  const p = page(); p.front = false; await p.it.listen(); const one = { id: 1, at: 1 }; p.events().start(one); await p.it.hold(); p.events().held(one); p.it.release(); p.events().end(one, '加一行合计'); await p.settle(); assert.deepEqual(p.did('here'), [['加一行合计']]); assert.deepEqual(p.did('others'), [[true], [false]]);
+  const other = page(); await other.it.listen(); const heard = { id: 1, at: 1 }; other.events().start(heard); other.it.deafen(true); other.events().words(heard, '加一行', { settled: true }); other.events().end(heard, '加一行合计'); await other.settle(); await other.say('再加粗'); other.it.deafen(false); await other.settle();
+  assert.deepEqual([...other.did('aim'), ...other.did('here')], []); await other.say('这句是这里的'); assert.equal(other.did('here').length, 1);
+});
+
+test('what did not arrive stands in the box: refused, or lost after it was taken', async () => {
+  const p = page({ fails: true }); await p.it.listen(); await p.say('把标题改短'); assert.equal(p.kept, '把标题改短'); assert.equal(p.line.text, 'refused');
+  const s = page({ place: { kind: 'steward', id: '', title: '' }, aimed: { to: 'steward' } }); s.steward = () => false; await s.it.listen(); await s.say('都怎么样了'); assert.equal(s.kept, '都怎么样了', 'his line is full'); assert.equal(s.line.text, 'talk.stewardBusy');
+  const far = page({ aimed: { to: 'steward' } }); far.steward = () => null; await far.it.listen(); await far.say('都怎么样了'); assert.equal(far.line.text, 'talk.stewardFailed', 'nobody says that he has it');
+  const wrong = page({ aimed: () => { throw new Error('no answer'); } }); await wrong.it.listen(); await wrong.say('把标题改短'); assert.equal(wrong.kept, '把标题改短'); await wrong.say('再说一句'); assert.equal(wrong.did('aim').length, 2, 'the next one is dealt with');
+});
+
+test('the empty page is left before the words are there: the thread that was opened does not get them', async () => {
+  const p = page({ place: { kind: 'new', id: '', title: '' }, aimed: { to: 'new' } }); await p.it.listen(); const one = { id: 1, at: 1 }; p.events().start(one); p.place = { kind: 'thread', id: 'a', title: '三张表' }; p.events().end(one, '如意，做一份周报'); await p.settle();
+  assert.deepEqual(p.did('here'), []); assert.equal(p.line.text, 'talk.willNew:talk.newTask'); await p.pass(3100); assert.deepEqual(p.did('steward'), [['做一份周报', { missionId: '' }]]);
+  const stays = page({ place: { kind: 'new', id: '', title: '' }, aimed: { to: 'nobody' } }); await stays.it.listen(); await stays.say('晚上吃什么'); assert.deepEqual(stays.did('here'), [], 'an unnamed sentence is looked at on the empty page, too'); assert.equal(stays.did('aim').length, 1);
+  const goes = page({ place: { kind: 'new', id: '', title: '' }, aimed: { to: 'new' } }); await goes.it.listen(); await goes.say('做一份周报'); assert.deepEqual(goes.did('here'), [['做一份周报']]);
+});
+
+test('two sentences for a thread that is not in view: both arrive, each after its own three seconds', async () => {
+  const p = page({ aimed: { to: 'thread', id: 'b', by: 'name' } }); await p.it.listen(); await p.say('产品页翻译，短一点'); await p.pass(1500); await p.say('产品页翻译，再加粗');
+  await p.pass(1600); assert.deepEqual(p.did('other'), [['b', '产品页翻译，短一点']]); assert.equal(p.line.text, 'talk.will:产品页翻译', 'the line of the second is still there'); await p.pass(1500); assert.equal(p.did('other').length, 2);
+  const q = page({ aimed: { to: 'thread', id: 'b', by: 'name' } }); await q.it.listen(); await q.say('产品页翻译，短一点'); await q.say('产品页翻译，再加粗'); await q.say('不对'); await q.pass(5000); assert.deepEqual(q.did('other'), []); assert.deepEqual(q.did('box').map(row => row[0]), ['产品页翻译，短一点', '产品页翻译，再加粗'], 'taken back by voice: the words stay, like with the button');
+  const w = page({ aimed: { to: 'ask', ids: ['a', 'b'], by: 'steward' } }); await w.it.listen(); await w.say('标题再短点'); w.aimed = { to: 'here' }; await w.say('产品页那边呢'); w.aimed = { to: 'ask', ids: ['a', 'b'] }; await w.say('表头呢'); assert.deepEqual(w.did('box'), [['标题再短点']], 'a question whose line is gone gives its words back');
+});
+
+test('with a service: the next sentence before an answer, and each one is handed on once, with its own words', async () => {
+  const p = page({ service: true }); await p.it.listen(); await p.say('把标题改短'); await p.say('产品页也看看', { partial: '产品页' });
+  assert.deepEqual(p.did('here'), [['把标题改短']], 'nothing came for the first one: it goes the usual way'); assert.ok(wired(p).includes('finish, cancel, begin'));
+  p.it.called({ id: 'c', name: 'add_request' }); await p.settle(); assert.deepEqual(p.did('here').at(-1), ['产品页也看看']); await p.pass(7000); assert.equal(p.did('here').length, 2); assert.equal(p.edge.service, '千问', 'the time of a sentence that is over does not end the service');
+  const q = page({ service: true }); await q.it.listen(); await q.say('把标题改短'); await q.say('停', { partial: '停' }); await q.pass(7000); assert.deepEqual(q.did('here'), []); assert.equal(q.edge.service, '千问'); assert.equal(q.kept, '把标题改短');
+  const e = page({ service: true }); await e.it.listen(); await e.say('把标题改短'); e.it.said('', true); await e.settle(); assert.deepEqual(e.did('here'), [['把标题改短']], 'it has said nothing and asked for nothing');
+  const f = page({ service: true }); await f.it.listen(); await f.say('把标题改短'); f.it.said('好，改好了', false); f.it.unfounded('done'); await f.settle(); assert.equal(f.line.text, 'talk.byRecord'); assert.deepEqual(f.did('here'), [['把标题改短']], 'it said "done" and did nothing: the sentence is not lost');
+});
+
+test('the service is taken off in Settings: the line is shut at once, without a word of trouble', async () => {
+  const p = page({ service: true }); await p.it.listen(); await p.say('把标题改短'); p.service = false; await p.it.follow(); assert.ok(wired(p).endsWith('shut')); assert.equal(p.edge.service, ''); p.it.lineFails('left'); await p.settle(); assert.deepEqual(p.did('here'), [['把标题改短']]); assert.notEqual(p.line?.text, 'talk.lineLost');
+});
+
+test('"wait", a breath, and then what is wanted: the rest is a sentence', async () => {
+  const p = page(); await p.it.listen(); await p.say('等一下，把标题改短', { partial: '等一下' }); assert.deepEqual(p.did('quiet'), [[]]); assert.deepEqual(p.did('here'), [['把标题改短']]);
+  const q = page(); await q.it.listen(); await q.say('停，别念了。'); assert.deepEqual(q.did('here'), []); await q.say('停车场的那张表加一列'); assert.deepEqual(q.did('here'), [['停车场的那张表加一列']]);
+});
+
+test('what the record says: waits for review, stopped, done are three things', async () => {
+  for (const [mark, text] of [['review', 'talk.review'], ['stopped', 'talk.stopped'], ['done', 'talk.done']]) {
+    const p = page({ aimed: { to: 'thread', id: 'b', by: 'name' } }); await p.it.listen(); await p.say('产品页翻译，短一点'); await p.pass(3100); p.rows = [{ ...ROWS[1], mark, says: '日文版还差一段。', turn: 6 }]; p.reading = ''; p.it.news(); assert.ok(p.did('say').at(-1)[0].startsWith(text + ':产品页翻译'), mark);
+  }
+});
+
+test('an open question: a sentence without the name is looked at first; about something dangerous no voice answers, not even with a no', async () => {
+  const p = page({ waits: 'question', aimed: { to: 'nobody' } }); await p.it.listen(); await p.say('第二个吧'); assert.deepEqual(p.did('here'), []); await p.say('如意，第二个'); assert.deepEqual(p.did('here'), [['第二个']]);
+  const h = page({ waits: 'hard' }); await h.it.listen(); for (const words of ['不要', '可以', '如意，不要']) await h.say(words); assert.deepEqual([...h.did('here'), ...h.did('other')], []); assert.equal(h.line.text, 'talk.pressYes'); assert.deepEqual(h.did('show').at(-1), ['a']);
+});
+
+test('too long for one piece: the rest belongs to the same sentence', async () => {
+  const p = page(); p.front = false; await p.it.listen(); const one = await p.say('如意，先说第一段'); await p.pass(20000); p.front = false; const rest = await p.say('后面还有第二段', { goesOn: one });
+  assert.deepEqual(p.did('aim').map(row => [row[0], row[2]]), [['先说第一段', true], ['后面还有第二段', true]]); assert.equal(rest.goesOn, null);
+});
+
+test('its own voice, or somebody who uses the same words', async () => {
+  const p = page({ reads: '要把标题改短吗？' }); await p.it.listen(); await p.say('把标题改短', { voiceEnd: 9000 }); assert.deepEqual(p.did('here'), []); assert.deepEqual(p.did('resume'), [[]]);
+  const q = page({ reads: '要把标题改短吗？' }); await q.it.listen(); await q.say('把标题改短', { voiceEnd: 26000 }); assert.deepEqual(q.did('here'), [['把标题改短']], 'it was silent after a moment, and somebody went on');
+  const r = page(); await r.it.listen(); const one = { id: 9, at: 1 }; r.events().start(one); r.reading = '三张表合好了，一共一百二十行。'; r.events().words(one, '一共', { settled: false }); r.reading = ''; r.events().end(one, '一共一百二十行'); await r.settle(); assert.deepEqual(r.did('here'), [], 'also what it began to say later');
+});
+
+test('pressed again: what was just being said stands in the box, what had ended still goes', async () => {
+  const p = page(); await p.it.listen(); const ended = { id: 1, at: 1 }, open = { id: 2, at: 2 }; p.events().start(ended); p.events().end(ended, '把标题改短'); p.events().start(open); p.events().words(open, '再加', { settled: false }); assert.equal(p.it.press(), true); assert.deepEqual(p.did('mute'), [[]]); p.events().end(open, '再加一行'); await p.settle();
+  assert.deepEqual(p.did('here'), [['把标题改短']]); assert.deepEqual(p.did('box'), [['再加一行']]); assert.deepEqual(p.did('shut'), [[]]); assert.equal(p.edge, null);
+});
+
+/* what the second look at the fixes found */
+
+test('an answer by voice to an open question: neither a yes nor anything that cannot be taken back', async () => {
+  for (const words of ['如意，都删掉吧', '如意，可以', '如意，好的', '如意，发给他']) { const p = page({ waits: 'question' }); await p.it.listen(); await p.say(words); assert.deepEqual([...p.did('here'), ...p.did('other')], [], words); assert.equal(p.line.text, 'talk.pressYes'); assert.deepEqual(p.did('show'), [['a']]); }
+});
+
+test('with a service that only talks: the words can be handed on with one press; cut off after "all right", they are handed on', async () => {
+  const p = page({ service: true }); await p.it.listen(); await p.say('把标题改短'); p.it.said('标题是哪一份的？', true); assert.deepEqual(p.line.acts.map(act => act.label), ['talk.handOn']); await p.press('talk.handOn'); assert.deepEqual(p.did('here'), [['把标题改短']]);
+  const q = page({ service: true }); await q.it.listen(); await q.say('把标题改短'); q.it.said('好的，', false); await q.say('再加粗', { partial: '再' }); assert.deepEqual(q.did('here'), [['把标题改短']]); q.it.called({ id: 'b', name: 'add_request' }); await q.settle(); assert.deepEqual(q.did('here').at(-1), ['再加粗']);
+  const r = page({ service: true }); await r.it.listen(); await r.say('把标题改短'); r.it.said('好的，', false); const next = { id: 9, at: 9 }; r.events().start(next); r.events().words(next, '再', { settled: false }); r.it.called({ id: 'a', name: 'add_request' }); await r.settle(); assert.deepEqual(r.did('here'), [['把标题改短']], 'its tool comes while the next one is being spoken');
+  const c = page({ service: true }); await c.it.listen(); await c.say('今天天气怎么样'); c.it.said('多云，下午可能有小雨，记得带伞', false); await c.say('再加粗', { partial: '再' }); assert.deepEqual(c.did('here'), [], 'a talk that was interrupted is no work');
+});
+
+test('one line for several things: the named sentence keeps its buttons, the other one is asked about afterwards', async () => {
+  const p = page({ aimed: { to: 'thread', id: 'b', by: 'name' } }); await p.it.listen(); await p.say('等一下，产品页翻译短一点'); assert.equal(p.line.text, 'talk.will:产品页翻译', 'not covered by what became of the stop');
+  p.aimed = { to: 'nobody', by: 'steward' }; await p.say('晚上吃什么'); assert.equal(p.line.text, 'talk.will:产品页翻译'); await p.pass(3100); assert.equal(p.did('other').length, 1); assert.equal(p.line.text, 'talk.notMine:如意');
+  const q = page({ aimed: { to: 'thread', id: 'b', by: 'name' } }); await q.it.listen(); await q.say('产品页翻译，短一点'); q.it.leave({ remember: false, atOnce: true }); await q.pass(5000); assert.deepEqual(q.did('other'), []); assert.equal(q.kept, '产品页翻译，短一点', 'switched off: nothing goes out any more');
+});
+
+test('a talk that began with Ruyi in front ends with it; one that began with the name goes on for a minute', async () => {
+  const p = page(); await p.it.listen(); await p.say('把标题改短'); p.front = false; await p.say('旁边的人在说话'); assert.equal(p.did('aim').length, 1); assert.equal(p.did('here').length, 1); await p.say('如意，再加粗'); await p.say('再加一行'); assert.equal(p.did('here').length, 3);
+  await p.pass(61000); await p.say('不是跟它说的'); assert.equal(p.did('here').length, 3);
+});
+
+test('the list is some seconds behind: the end of the last turn is not told as the end of this one', async () => {
+  const p = page({ place: { kind: 'thread', id: 'a', title: '三张表', turn: 4, runs: false } }); await p.it.listen(); await p.say('把标题改短'); p.rows = [{ ...ROWS[0], turn: 4, mark: 'done' }]; p.it.news(); assert.deepEqual(p.did('read'), [], 'turn 4 was there before'); p.rows = [{ ...ROWS[0], turn: 5, mark: 'done' }]; p.it.news(); assert.deepEqual(p.did('read'), [['last-key', 3]]);
+});

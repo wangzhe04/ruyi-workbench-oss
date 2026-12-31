@@ -195,6 +195,13 @@ const PAYLOAD_FILES = [
   'app/public/js/skills-memory.js',
   'app/public/js/provider-settings.js',
   'app/public/js/provider-connection.js', // 3.4: how a service is connected (address as it is, parameters, headers, place of the key).
+  'app/public/js/talk.js', // 4.0: live talk; app.js imports talk-page.js, that one the others.
+  'app/public/js/talk-ear.js',
+  'app/public/js/talk-face.js',
+  'app/public/js/talk-gate.js',
+  'app/public/js/talk-line.js',
+  'app/public/js/talk-page.js',
+  'app/public/js/talk-words.js',
   'app/public/js/desktop-hands.js', // 3.4: the line after the stop key; app.js and provider-settings.js import it.
   'app/public/js/data-backup-settings.js', // 3.2: backup, restore, moving the data back.
   'app/public/js/work-data-maintenance-gate.js', // 151 phase 1 U3: composer gate while work-data maintenance runs.

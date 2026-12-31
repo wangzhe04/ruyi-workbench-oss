@@ -127,6 +127,18 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'memoryIndexCharCapV1', type: 'number', min: 500, max: 100000, step: 500, unitKey: 'settings.catalog.unit.chars', fallback: 16000 },
     ],
   },
+  // ── 语音 ──
+  {
+    id: 'setcatTalk', tab: 'voice', titleKey: 'settings.catalog.talk.title', hintKey: 'settings.catalog.talk.hint',   // js/talk-page.js
+    fields: [
+      { key: 'liveTalk', type: 'toggle', level: 'basic', fallback: false },
+      { key: 'liveTalkWay', type: 'select', level: 'basic', options: ['ask', 'live', 'box'], optionKeyPrefix: 'settings.catalog.talkWay.', fallback: 'ask', dependsOn: { key: 'liveTalk', equals: true } },
+      { key: 'liveTalkName', type: 'text', level: 'basic', maxLength: 12, fallback: '如意', dependsOn: { key: 'liveTalk', equals: true } },
+      { key: 'liveTalkUnnamed', type: 'select', level: 'basic', options: ['look', 'skip'], optionKeyPrefix: 'settings.catalog.talkUnnamed.', fallback: 'look', dependsOn: { key: 'liveTalk', equals: true } },
+      { key: 'liveTalkAloud', type: 'select', level: 'basic', options: ['results', 'none'], optionKeyPrefix: 'settings.catalog.talkAloud.', fallback: 'results', dependsOn: { key: 'liveTalk', equals: true } },
+      { key: 'liveTalkService', type: 'select', level: 'basic', options: ['off', 'qwen', 'doubao'], optionKeyPrefix: 'settings.catalog.talkService.', fallback: 'off', dependsOn: { key: 'liveTalk', equals: true } },
+    ],
+  },
   // ── 管家 ──
   {
     id: 'setcatScheduler', tab: 'steward', titleKey: 'settings.catalog.scheduler.title', hintKey: 'settings.catalog.scheduler.hint',

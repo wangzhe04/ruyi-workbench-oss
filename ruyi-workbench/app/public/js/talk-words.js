@@ -1,0 +1,83 @@
+'use strict';
+// Live talk (4.0): what the words mean that the page itself has to understand. No page, no request, no model: held by unit/talk-words.test.js.
+// The recognizer writes what it hears, so a word is taken together with the signs that sound like it. That is why "stop" counts only when it is
+// the whole utterance, and the name only at the beginning.
+
+export const bare = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+// 停, and what 停 was written as (measured: 听 挺 婷婷 Ting). 停车场, 停机时间, 挺好的 are something else: there more follows.
+const STOP = '^(?:先|快|你)?(?:'
+  + '[停听挺厅婷庭廷亭]{1,5}|(?:ting){1,5}'
+  + '|[停听](?:一|1)?下(?:来|子)?|停[住止掉]|[停听]一[停听]|打住|住[口嘴]|闭嘴|安静(?:一下|点)?|等(?:一)?等|等(?:一)?下|慢着'
+  + '|(?:别|不要|不用|甭)(?:再)?(?:念|说|讲|读)(?:了)?|够了'
+  + '|(?:stop){1,4}|stopit|stoptalking|stopreading|bequiet|quiet|silence|shutup|holdon|enough|ストップ|スト)'
+  + '(?:吧|了|啊|呀|啦|哦|please|now)?';
+const STOPS = new RegExp(STOP + '$', 'u'), STOP_FIRST = new RegExp(STOP + '\\s*', 'iu'), ALIKE = /^(?:[听挺厅婷庭廷亭]+|(?:ting)+)\s*$/iu;
+export const saysStop = text => STOPS.test(bare(text));
+// 等一下，把标题改短 -> 把标题改短. '' when there is nothing else in it, the whole text when it does not begin with a stop.
+// known: a stop with a pause after it was heard already, so it counts without a mark, too.
+export function afterStop(text, known = false) {
+  let rest = String(text || '').trim();
+  if (saysStop(rest)) return '';
+  for (let part; (part = /^([^，。,.!！?？;；、\n]+)[，。,.!！?？;；、\s]+/u.exec(rest)) && saysStop(part[1]);) { rest = rest.slice(part[0].length).trim(); known = false; if (saysStop(rest)) return ''; }
+  const head = known ? STOP_FIRST.exec(rest)?.[0] || '' : '';
+  return head && !ALIKE.test(head) ? rest.slice(head.length).replace(/^[\s\p{P}]+/u, '') : rest;      // 听说… is no 停 with something after it
+}
+
+// name: as it was chosen. sounds: { signs: ['如茹…', '意义…'], latin: 'ruyi' } (13ce soundsOf). -> null | { rest }
+// A sign that only sounds like the name counts when a pause follows it (the recognizer writes a mark there): 如一既往 is no call.
+const GOES_ON = /^(?:的|算盘|郎君|金箍棒|棒|吉祥|鸡|门|坊|斋|宝|之|地|不如意)/u;   // 如意算盘 and the like
+const LEAD = /^[\s\p{P}\p{S}]*(?:(?:嘿|喂|诶|哎|嗨|hey|hi|ok)[\s\p{P}]*)?/iu;
+const PAUSE = /^(?:[\s\p{P}\p{S}]+|$)/u;
+export function calledBy(text, { name = '', sounds = {} } = {}) {
+  const line = String(text || ''), head = LEAD.exec(line)[0].length, wanted = [...String(name).trim()];
+  if (!wanted.length) return null;
+  let at = head, exact = true;
+  for (const [i, sign] of wanted.entries()) {
+    const heard = line[at];
+    if (heard === undefined) { at = -1; break; }
+    if (heard.toLowerCase() !== sign.toLowerCase()) {
+      if (!String(sounds.signs?.[i] || '').includes(heard)) { at = -1; break; }
+      exact = false;
+    }
+    at += 1;
+  }
+  if (at < 0 && sounds.latin) {   // Ruyi, ru yi
+    const spelled = new RegExp(`^${[...sounds.latin].join('\\s?')}(?![\\p{L}\\p{N}])`, 'iu').exec(line.slice(head));
+    if (spelled) { at = head + spelled[0].length; exact = true; }
+  }
+  if (at < 0) return null;
+  const after = line.slice(at), latin = /[a-z0-9]$/i.test(line.slice(0, at));
+  if (!PAUSE.test(after) && (!exact || latin || GOES_ON.test(after))) return null;
+  return { rest: after.replace(/^[\s\p{P}\p{S}]+/u, '').trim() };
+}
+
+// Is this Ruyi's own voice, heard by the microphone? read: what was read aloud a moment ago.
+export function isEcho(text, read) {
+  const said = bare(text), own = bare(read);
+  if (said.length < 2 || !own) return false;
+  if (own.includes(said)) return true;
+  if (said.length < 6) return false;
+  let hit = 0;
+  for (let i = 0; i < said.length - 1; i += 1) if (own.includes(said.slice(i, i + 2))) hit += 1;
+  return hit / (said.length - 1) >= 0.65;
+}
+
+// While an action waits for a yes. A yes is never given by voice, it only shows the card; a plain no counts.
+export const YES = /^(?:好|好的|行|可以|是|是的|对|嗯|允许|同意|批准|确认|确定|没问题|去吧|来吧|(?:都)?(?:删|发|付|交|提交|执行|运行|继续|做)(?:除|送|款)?|yes|yeah|yep|ok|okay|sure|allow|approve|goahead|doit|confirm|deleteit|sendit)(?:吧|了|啊|呀|的|掉|它|please)*$/u;
+const NO = /^(?:不|不行|不要|不用|不可以|不允许|不同意|别|先别|先不|算了|取消|拒绝|(?:不|别|不要|先别|先不)(?:删|发|付|交|提交|执行|运行|做|动)(?:除|送|款)?|no|nope|dont|donot|cancel|deny|reject|never|leaveit)(?:吧|了|啊|呀|它|掉|please|thanks)*$/u;
+export const saysYes = text => YES.test(bare(text));   // 13p1 has the same list for what is said to the steward
+export const saysNo = text => NO.test(bare(text));
+// While a sentence waits to go to a thread that is not in view.
+export const saysWrong = text => /^(?:不对|不是|错了|别交|不交|先别交|等等|不是给它的?|不是它|wrong|notthatone)(?:了|啊|呀|吧)*$/u.test(bare(text)) || saysNo(text);
+
+// The first sentences of an answer: what is read aloud by itself.
+export function firstSentences(text, most = 3) {
+  const rows = String(text || '').match(/[^。！？!?\n]+(?:[。！？!?]+["”』」）)]*|\n|$)/gu) || [];
+  return rows.map(row => row.trim()).filter(row => /[\p{L}\p{N}]/u.test(row)).slice(0, most).join('\n');
+}
+
+// A question that is about something nobody takes back, or that somebody else gets to see: a voice does not answer it, it takes a hand on the card, as for a
+// permission. Rather one question too many than one too few. The same list as STEWARD_VOICE_HARD_RE in src/13p1: unit/talk-words.test.js compares them.
+export const HARD = /删|移除|清[空理除掉]|抹|销毁|格式化|覆盖|替换|重置|还原|回滚|撤[销回]|丢|扔|[去拿]掉|注销|关[机闭掉]|停[用掉]|禁用|下线|重启|终止|杀掉|付|买|(?<![修装校])订|充值|续费|[扣缴交]费|[扣转汇打退缴]款|退[订货票]|转账|提现|取消|安装|卸载|上线|发布|公开|分享|共享|上传|推送|提交|写入|执行|寄|回复|答复|通知|告诉|转告|回邮件|(?<![开研沙头理突出启激并])发(?![现生展音票型烧挥觉愁光热])|合并(?:到|进|请求|分支)|授权|权限|允许|同意|密码|(?<![标书])签(?!到)|\b(?:delet|eras|wip(?:e|ing)|remov|discard|reset|revert|roll(?:ing)? ?back|drop|purg|trash|clean(?:ing)? ?up|clear|get(?:ting)? rid|throw|truncat|replac|overwrit|rm |format(?:ting)? (?:the |your )?(?:drive|disk)|pay|paid|buy|purchas|order(?:ing)? (?:it|the|this|them|now|a )|(?:place|placing) (?:the|an|this) order|book(?:ing)? (?:it|the|this|them|a )|charg|check(?:ing)? ?out|renew|cancel|subscri|unsubscri|refund|transfer|donat|install|uninstall|disabl|turn(?:ing)? (?:it )?off|switch(?:ing)? (?:it )?off|clos(?:e|ing)|publish|deploy|releas|go(?:ing)? live|mak(?:e|ing) (?:it |this |them )?public|push|merg|commit|execut|send|sent|e-?mail|repl(?:y|ies)|forward|tweet|messag|post(?:ing)? (?:it|this|to)|submit|upload|shar(?:e|ing)|grant|allow|authori[sz]|permission|password|sign(?:ing)?\b|reboot|restart|shut(?:ting)? ?down|kill|terminat)\w*/i;
+export const isHard = text => HARD.test(String(text || ''));

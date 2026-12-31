@@ -62,6 +62,9 @@ const ROUTER_FILES = [
   '13bv-provider-check.js',
   // 3.4: the person allows the desktop again after the stop key (over DesktopHandsHooks of 00-boot).
   '13by-desktop-hands.js',
+  // 4.0: live talk (over LiveTalkHooks of 00-boot).
+  '13ce-live-talk.js',
+  '13cf-talk-line.js',
   '13bp-data-backup-host.js',
   '13bu-memory-folders.js',
 ];

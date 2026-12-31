@@ -7,6 +7,7 @@
 //   the column    the steward's view: what the thread beside him asks
 //   the line      above the box, for all other threads (js/look-knock.js); from there one comes to the card
 // Nothing opens by itself, nothing takes the keyboard, and Esc shuts the card and answers nothing.
+import { isHard } from './talk-words.js';
 import { createAskCard } from './ask-card.js';
 import { isPlain, modeOfQuestion, onlyYou, questionsOf } from './ask-words.js';
 import { icon } from './icons.js';
@@ -232,7 +233,7 @@ export function createAskSeats(own) {
     if (last?.id === id) last.at = Date.now();
   }
   // A queued question can be old when it first appears. Check the visible step before accepting a draft.
-  questions.take = async (sessionId, message, begun, hasFiles = false) => {
+  questions.take = async (sessionId, message, begun, hasFiles = false, no = false) => {
     if (!isNextLook()) return false;
     if (!target || target.item.sessionId !== sessionId) {
       const ended = lastByThread.get(sessionId);
@@ -251,9 +252,10 @@ export function createAskSeats(own) {
         if (Date.now() - target.warned < PRESS_SETTLE_MS) throw Object.assign(new Error(t('error.code.threadWaitsAnswer')), { status: 409 });
       }
     }
-    return cards.take(item, message);
+    return cards.take(item, message, no);
   };
   questions.box = () => words;
+  questions.asks = sessionId => { const item = isNextLook() && first(sessionId); return !item ? '' : item.type !== 'question' ? 'permission' : isHard(JSON.stringify(questionsOf(item.payload))) ? 'hard' : 'question'; };
   // A separate message to this thread can answer only a single, visible, free-text question.
   questions.visible = (sessionId, begun) => {
     if (!isNextLook()) return null;

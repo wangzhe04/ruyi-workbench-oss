@@ -61,6 +61,7 @@ import { createStewardShellDomain } from './js/steward-shell.js'; // 117a
 import { bindNotifySettings } from './js/notify-policy.js'; // 121-K1
 import { bindRailPocket } from './js/rail-pocket.js'; // 121-K7：左栏栏底的口袋（§2.3 末段）
 import { createComposerVoice, syncComposerVoices, COMPOSER_VOICE_SETUP_EVENT } from './js/composer-voice.js'; // 127-⑦ 输入框麦克风；128f-⑭ 没配语音识别时是待开启的灰钮
+import { mountTalk } from './js/talk-page.js'; let liveTalk = null; // 4.0: live talk, off until it is switched on
 import { bindMigrationCenter } from './js/migration-center.js'; // W2：迁移中心（集成页签末尾的区块 ＋ 两视角的首启卡）
 // 117a/121-K1: the shell-mode controller and the steward domain are each other's injected dependency
 // (the controller owns the single applyShellMode; the steward owns admission + fail-closed recovery).
@@ -213,7 +214,7 @@ const {
   focusAsrSettings,
 } = createProviderSettingsDomain({
   apiErrText, visibleThreadId,
-  onEngineConfigChanged: () => { renderThreadHead(); syncComposerVoices(); },   // 121-K5：全局配置变了 -> 线程头那组 chip 重画；127-⑦：两枚麦克风按 ASR 配置重判建／拆
+  onEngineConfigChanged: () => { renderThreadHead(); syncComposerVoices(); void liveTalk?.follow(); },   // 121-K5：全局配置变了 -> 线程头那组 chip 重画；127-⑦：两枚麦克风按 ASR 配置重判建／拆
   refreshMcpOps: probe => refreshMcpOps(probe),   // 128f-⑫（审计 D）
   updateAgentTeamButton: () => updateAgentTeamButton(),
   applyTheme: theme => applyTheme(theme),
@@ -1075,6 +1076,7 @@ function bindEvents() {
   });
   $('sendBtn').onclick = () => pageStart.sendTyped();
   createComposerVoice({ state, t, privacyFailure, privacyVoiceFailure, id: 'composerVoiceBtn', input: () => $('promptInput'), anchor: () => $('sendBtn') }); // 127-⑦：只回填不发送
+  liveTalk = mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, saveConfig: saveConfigPartial, steward: (text, opts) => stewardShellDomain.conversation.sendToSteward(text, { ...opts, spoken: true }), openThread: id => (id ? openInWorkbench(id) : applyShellMode('steward')) });
   // 128f-⑭：两个视角的待开启麦克风都派这一帧。定位排在 openModal 自己那一拍「聚焦第一个可交互件」（setTimeout 0）之后，否则被它抢走。
   document.addEventListener(COMPOSER_VOICE_SETUP_EVENT, () => { openModal('settingsModal'); switchSettingsTab('voice', true); setTimeout(() => { focusAsrSettings(); }, 0); });
   $('agentTeamBtn').onclick = toggleAgentTeamTurn;

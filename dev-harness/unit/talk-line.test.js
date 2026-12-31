@@ -1,0 +1,159 @@
+'use strict';
+// Live talk with a service that answers at once: the table of the services (04ig), the line on the server (13cf) against a stand-in over a real WebSocket,
+// and the page's end of it (public/js/talk-line.js). No real service is called.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), { pathToFileURL } = require('node:url');
+process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-talk-line-'));
+const { loadServerInternals } = require('../lib/server-internals');
+const { startFakeTalk } = require('../lib/fake-talk-service');
+const s = loadServerInternals(['TalkWire', 'LiveTalkHooks', 'readConfig', 'writeConfig', 'mutateConfig', 'createSession', 'saveSession', 'readUsageRows', 'pendingPermissions', 'STEWARD_THREAD_STATE_RULES']);
+const wait = async (test_, ms = 5000) => { for (const end = Date.now() + ms; ;) { const got = await test_(); if (got || Date.now() > end) return got; await new Promise(done => setTimeout(done, 10)); } };
+let base, routes;
+before(async () => {
+  base = { ...(await s.readConfig()), liveTalk: true, activeProvider: 'a', providers: [] };
+  routes = http.createServer((req, res) => { void s.LiveTalkHooks.handleApiRoutes(req, res, new URL(req.url, 'http://x').pathname); });
+  await new Promise(done => routes.listen(0, '127.0.0.1', done));
+});
+after(() => { routes.closeAllConnections(); routes.close(); });
+
+const provider = (id, baseUrl, more = {}) => ({ id, label: id, type: 'openai-compat', baseUrl, apiKey: 'sk-secret-key', model: 'm', models: [{ id: 'm', label: 'm' }], ...more });
+async function line(t, options = {}, config = {}) {
+  const fake = await startFakeTalk({ kind: 'qwen', ...options }), kind = options.kind || 'qwen';
+  await s.writeConfig({ ...base, liveTalkService: kind, liveTalkProviderId: 'talk', providers: [provider('talk', fake.url)], ...config });
+  const call = async (route, body, type = 'application/json') => { const got = await fetch(`http://127.0.0.1:${routes.address().port}/api/talk/line${route}`, { method: 'POST', headers: { 'content-type': type }, body: Buffer.isBuffer(body) ? body : JSON.stringify(body) }); return { status: got.status, json: await got.json() }; };
+  const stop = new AbortController(), response = await fetch(`http://127.0.0.1:${routes.address().port}/api/talk/line`, { method: 'POST', body: JSON.stringify({ history: options.history || [] }), signal: stop.signal }), events = [];
+  if (response.status !== 200) { await fake.close(); return { status: response.status, json: await response.json(), fake }; }
+  const reading = (async () => { let text = ''; for await (const chunk of response.body) { text += Buffer.from(chunk); for (let i; (i = text.indexOf('\n')) >= 0;) { events.push(JSON.parse(text.slice(0, i))); text = text.slice(i + 1); } } events.push({ type: 'ended' }); })().catch(() => {});
+  const got = type => events.filter(one => one.type === type), first = await wait(() => got('line')[0]);
+  t.after(async () => { stop.abort(); await reading; await fake.close(); });
+  return { fake, events, got, stop, call, act: (act, more) => call('/act', { line: first.id, act, ...more }), sound: ms => call('/sound?line=' + first.id, Buffer.alloc(ms * 32, 1), 'application/octet-stream'), first, when: (type, count = 1) => wait(() => got(type).length >= count && got(type)[count - 1]) };
+}
+const say = async (l, ms = 300) => { await l.act('begin'); await l.sound(ms); await l.act('finish', { turn: l.turn = (l.turn || 0) + 1 }); };
+
+test('every service has a whole row, and two of them say the same things', () => {
+  assert.deepEqual(s.TalkWire.kinds, ['qwen', 'doubao']);
+  const keys = Object.keys(s.TalkWire.of('qwen')).sort();
+  for (const kind of s.TalkWire.kinds) { const row = s.TalkWire.of(kind); assert.deepEqual(Object.keys(row).sort(), keys, kind); assert.ok(row.label.zh && row.label.en); assert.match(row.address('https://x.example/v1', 'm'), /^wss:\/\/x\.example\//); assert.equal(row.address('ftp://x', 'm'), ''); assert.equal(row.address('', 'm'), ''); assert.match(row.address('http://far.example', 'm'), /^wss:/, 'never open over the net'); }
+  for (const kind of ['', 'off', 'constructor', '__proto__', null, 7]) assert.equal(s.TalkWire.of(kind), null);
+  const qwen = s.TalkWire.of('qwen'); assert.equal(qwen.model('dashscope.aliyuncs.com'), 'qwen3.5-omni-flash-realtime'); assert.equal(qwen.model('ws1.cn-beijing.maas.aliyuncs.com'), 'qwen3.8-omni-flash-realtime'); assert.equal(qwen.mine('evil-aliyuncs.com'), false);
+  assert.deepEqual(s.TalkWire.read(qwen, { type: 'something.new' }), []); assert.deepEqual(s.TalkWire.read(qwen, null), []);
+});
+
+test('the key that is there already is found by the address; no key, or protection before sending: no line', async () => {
+  const pick = config => s.LiveTalkHooks.chosenLine({ ...base, ...config }), ali = provider('ali', 'https://dashscope.aliyuncs.com/compatible-mode/v1');
+  assert.equal(pick({ liveTalkService: 'qwen', providers: [provider('x', 'https://api.example/v1'), ali] }).provider.id, 'ali'); assert.equal(pick({ liveTalkService: 'doubao', providers: [ali] }), null);
+  assert.equal(pick({ liveTalkService: 'off', providers: [ali] }), null); assert.equal(pick({ liveTalkService: 'qwen', providers: [{ ...ali, apiKey: '' }] }), null); assert.equal(pick({ liveTalkService: 'qwen', privacyModeV1: 'enhanced', providers: [ali] }), null);
+});
+
+for (const kind of ['qwen', 'doubao']) test(kind + ': a sentence, an answer with sound, and the key stays here', async t => {
+  const l = await line(t, { kind, answer: (turn, says) => { says.words('嗯，'); says.sound(100); says.words(turn.ms + ' 毫秒。'); says.done(); }, history: [{ who: 'you', text: '早上说过的话' }, { who: 'ruyi', text: '好' }] });
+  assert.equal(l.first.service, kind === 'qwen' ? '千问' : '豆包'); await say(l, 430); await l.when('over');
+  assert.equal(l.got('words').map(one => one.text).join(''), '嗯，430 毫秒。'); assert.equal(Buffer.from(l.got('sound')[0].audio, 'base64').length, 4800); assert.equal(l.got('heard')[0].text, '听到了');
+  const head = l.fake.opened[0].headers; assert.equal(kind === 'qwen' ? head.authorization : head['x-api-key'], (kind === 'qwen' ? 'Bearer ' : '') + 'sk-secret-key'); assert.ok(!JSON.stringify(l.events).includes('secret'));
+  const session = l.fake.received[0].session, tools = JSON.stringify(session.tools); assert.equal(session.tools.length, 5); for (const name of ['start_work', 'add_request', 'ask_progress', 'stop', 'ask_confirm']) assert.ok(tools.includes(`"${name}"`), name);
+  assert.match(session.instructions, /早上说过的话/); assert.match(session.instructions, /不许说做完了/);
+  if (kind === 'qwen') { assert.equal(session.turn_detection, null, 'when a sentence ends is known here'); assert.deepEqual(l.fake.types().slice(-3), ['input_audio_buffer.append', 'input_audio_buffer.commit', 'response.create']); }
+  else { assert.equal(l.fake.types()[1], 'input_audio_mute.commit', 'a closed microphone is told'); assert.equal(l.fake.types().at(-1), 'input_audio_mute.commit'); assert.ok(l.fake.received.filter(one => one.type.endsWith('append')).every(one => Buffer.from(one.audio, 'base64').length <= 640), 'twenty milliseconds each'); }
+});
+
+test('sound that comes before the service is ready is not lost, a dropped sentence is taken back', async t => {
+  const l = await line(t, { answer: (turn, says) => { says.words(String(turn.ms)); says.done(); } });
+  await l.act('begin'); await l.sound(200); await l.act('drop'); await say(l, 260); await l.when('over');
+  assert.equal(l.got('words')[0].text, '260'); assert.ok(l.fake.types().includes('input_audio_buffer.clear'));
+});
+
+test('a tool: the page says what became of the words, all results go back together, then it speaks on', async t => {
+  const l = await line(t, { answer: (turn, says) => { if (turn.results.length) { says.words(turn.results.join('|')); says.done(); return; } says.call('add_request', { what: '标题改短' }); says.call('ask_confirm', { what: '删除' }); says.call('delete_everything'); says.done(); } });
+  await say(l); await l.when('call', 2); assert.deepEqual(l.got('call').map(one => one.name), ['add_request', 'ask_confirm'], 'what is no tool never reaches the page');
+  const [add, ask] = l.got('call'); assert.equal((await l.act('result', { id: add.id, became: 'given' })).json.ok, true); assert.equal((await l.act('result', { id: add.id, became: 'press' })).json.ok, false, 'once'); assert.equal(l.got('words').length, 0);
+  await l.act('result', { id: ask.id, became: '用户已经同意了' }); const said = (await l.when('words')).text;
+  assert.match(said, /已经开始,还没有做完/); assert.match(said, /没有这个工具/); assert.ok(!said.includes('用户已经同意'), 'only the words of the table');
+});
+
+test('who says that something is done, clause by clause', () => {
+  const says = (text, ended = true) => { const got = s.LiveTalkHooks.lineClaims(text, ended); return got?.clause ?? got; };
+  for (const text of ['标题已经改好了。', '标题已经改短了。', '标题改短了', '已经改成红色了。', '文件删了。', '邮件已发送。', '邮件寄出了', '订单已支付。', '会议取消了。', '处理完毕。', '完成了！', '好，都弄好了。', '没问题，做好了', '已经把文件删除了。', '邮件发过去了。', '功能做好了。', '刚才改完了。', '要点写好了。',
+    "It's done.", 'Done!', 'All set.', "I've taken care of it.", "I've shortened the title.", 'It has been sent.', 'I just updated the title.', 'The report is finished.']) assert.ok(says(text), text);
+  for (const text of ['还没有做完。', '你是说做完了吗？', '改完了会告诉你。', '改完了，我会告诉你。', '我已经收到了。', '好，要不要改完了再看', '等它写好了我再说。', '交过去了，已经开始做了。', '已经在改了。', '它刚开始写了。', '预计很快完成。', '做完了告诉你。', '我知道了。', '今天天气不错。', '你想改哪一段？', '好的。', '算了。',
+    'Not done yet.', "When it is done I will tell you.", 'I will change it.', 'Do you want it done today?', 'It has started.', 'I passed it on.', 'What should be changed?', '']) assert.equal(says(text), '', text);
+  assert.equal(says('标题改好了', false), 'wait', 'the clause goes on'); assert.equal(says('标题改好了，', false), 'wait', 'and the next one can turn it round'); assert.equal(says('标题改好了。', false), '标题改好了');
+});
+
+test('"done" is cut off unless the record has just said so, and "handed over" when nothing was', async t => {
+  const says = async text => { const l = await line(t, { answer: (_turn, says_) => { says_.sound(20); for (const part of text.match(/.{1,3}/gu)) says_.words(part); says_.sound(20); says_.done(); } }); await say(l); await wait(() => l.got('unfounded').length || l.got('over').length); return l; };
+  for (const [text, why] of [['好的，标题已经改好了。', 'done'], ['周报做完了', 'done'], ['Done!', 'done'], ['好，交过去了。', 'handed'], ['好的，马上改。', 'handed'], ['行，我让它改。', 'handed'], ['Sure, I will change it.', 'handed']]) {
+    const l = await says(text); assert.equal(l.got('unfounded')[0]?.why, why, text); assert.equal(l.got('over').length, 0, text); if (why === 'done') assert.equal(l.got('sound').length, 1, 'the sound of it is held back: ' + text);
+  }
+  for (const text of ['还没有做完。', '你是说做完了吗？', '改完了会告诉你。', '今天天气不错。']) { const l = await says(text); assert.deepEqual(l.got('unfounded'), [], text); assert.equal(l.got('sound').length, 2, text); }
+});
+
+test('after a tool it may say that it was handed over', async t => {
+  const l = await line(t, { answer: (turn, says) => { if (!turn.results.length) says.call('add_request', { what: 'x' }); else says.words('好，交过去了。'); says.done(); } }); await say(l); const call = await l.when('call'); assert.equal(call.turn, 1); await l.act('result', { id: call.id, became: 'given' }); await l.when('words'); await l.when('over', 2); assert.deepEqual(l.got('unfounded'), []);
+});
+
+test('progress comes from the record, and what the record calls done may be said — of that one', async t => {
+  const done = await s.createSession({ title: '三张表', cwd: os.tmpdir() }); Object.assign(done, { turnSeq: 1, messages: [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: '合好了，120 行。', turnSeq: 1 }] }); await s.saveSession(done);
+  const record = await s.LiveTalkHooks.lineProgress('zh'); assert.deepEqual(record.record.map(row => [row.name, row.done]), [['三张表', true]], record.text); assert.match(record.text, /做完了/);
+  const l = await line(t, { answer: (turn, says) => { if (!turn.results.length) { says.call('ask_progress'); says.done(); return; } assert.match(turn.results[0], /三张表/); says.words('三张表已经做完了。'); says.done(); } });
+  await say(l); await l.when('over', 2); assert.equal(l.got('words').map(one => one.text).join(''), '三张表已经做完了。'); assert.equal(l.got('unfounded').length, 0); assert.equal(l.got('call').length, 0, 'the page has nothing to do with it');
+  assert.deepEqual(l.got('over').map(one => one.more), [true, false], 'the first answer only asked, the page waits for the next one');
+  const two = [{ name: '三张表', done: true, said: '合好了，120 行，给老王的邮件也发出去了。' }, { name: '产品页翻译', done: false, said: '' }], of = (text, record = two) => s.LiveTalkHooks.lineFounded(s.LiveTalkHooks.lineClaims(text, true), record);
+  for (const [text, yes] of [['三张表已经做完了。', true], ['三张表那件，已经做完了。', true], ['给老王的邮件也发出去了。', true], ['产品页翻译做完了。', false], ['都做完了。', false], ['翻译写好了。', false], ['合同已经寄出去了。', false]]) assert.equal(of(text), yes, text);
+  assert.equal(of('都做完了。', [two[0]]), true); assert.equal(of('合同已经寄出去了。', [two[0]]), false, 'something else than what is done'); assert.equal(of('都做完了。', []), false); assert.equal(of('都做完了。', null), false);
+});
+
+test('taken back before the answer has begun: it is cut off when it does, and the next sentence gets its own', async t => {
+  let first = null; const l = await line(t, { answer: (turn, says) => { if (turn.ms > 350) { says.words('现在'); says.done(); } else first = says; }, late: 60 });
+  await say(l); await l.act('cancel'); await wait(() => first); await wait(() => l.fake.types().includes('response.cancel')); first.words('旧的'); first.call('start_work', { what: 'x' }); await say(l, 400); await wait(() => l.got('words').length);
+  assert.equal(l.got('words').map(one => one.text).join(''), '现在'); assert.deepEqual(l.got('call'), []); assert.deepEqual(l.got('answer').map(one => one.turn), [2]);
+});
+
+test('the next sentence before the last one is through with its tool: one answer each, and the old result is not spoken about', async t => {
+  const l = await line(t, { answer: (turn, says) => { if (turn.ms > 350) { says.words('四点。'); says.done(); return; } if (turn.results.length) { says.words('好，交过去了。'); says.done(); return; } says.call('add_request', { what: 'x' }); says.done(); } });
+  await say(l); const call = await l.when('call'); await say(l, 400); await wait(() => l.got('words').length); await l.act('result', { id: call.id, became: 'given' }); await wait(() => l.fake.types().includes('conversation.item.create')); await new Promise(done => setTimeout(done, 60));
+  assert.equal(l.got('words').map(one => one.text).join(''), '四点。'); assert.deepEqual(l.got('unfounded'), []); assert.equal(l.fake.types().filter(type => type === 'response.create').length, 2);
+});
+
+test('protection is switched on, or another service or none is chosen: not one more piece of sound goes out', async t => {
+  for (const change of [config => { config.liveTalkService = 'off'; }, config => { config.liveTalk = false; }, config => { config.privacyModeV1 = 'enhanced'; }, config => { config.providers[0].apiKey = 'another'; }]) {
+    const l = await line(t, {}); await l.when('ready'); await l.act('begin'); assert.equal((await l.sound(200)).status, 200); const before_ = l.fake.sound();
+    const config = structuredClone(await s.readConfig()); change(config); await s.writeConfig(config); assert.equal((await l.sound(200)).status, 410, String(change)); assert.equal((await l.when('shut')).why, 'changed'); assert.equal((await l.act('finish', { turn: 1 })).status, 410); assert.equal(l.fake.sound(), before_);
+  }
+});
+
+test('speaking on, or "stop": silent, and what was asked for in that answer is not done', async t => {
+  const l = await line(t, { answer: (turn, says) => { if (turn.ms > 350) { says.words('现在'); says.done(); return; } if (turn.results.length) return; says.words('我'); says.call('start_work', { what: 'x' }); says.words('这就'); } });
+  await say(l); await l.when('call'); await l.act('cancel'); await wait(() => l.fake.types().includes('response.cancel'));
+  const before_ = l.fake.types().length; await wait(() => l.fake.types().includes('conversation.item.create')); assert.match(l.fake.received.find(one => one.type === 'conversation.item.create').item.output, /没有做/); assert.ok(before_);
+  assert.equal(l.fake.types().filter(type => type === 'response.create').length, 1, 'it is not asked to speak'); assert.equal((await l.act('result', { id: l.got('call')[0].id, became: 'given' })).json.ok, false);
+  await say(l, 400); await wait(() => l.got('words').some(one => one.text === '现在')); assert.ok(l.got('words').some(one => one.text === '现在'));
+});
+
+test('the service refuses, is silent, or goes away: it is said, and the line is shut', async t => {
+  const no = await line(t, { refuse: 401 }); const shut = await no.when('shut'); assert.equal(shut.why, 'failed'); assert.ok(!JSON.stringify(shut).includes('secret')); await no.when('ended'); assert.equal((await no.act('begin')).status, 410);
+  const lost = await line(t, { answer: (_turn, says) => { says.words('嗯'); } }); await say(lost); await lost.when('words'); lost.fake.drop(); assert.equal((await lost.when('shut')).why, 'lost');
+  const off = await line(t, {}, { liveTalk: false }); assert.equal(off.status, 409); assert.equal((await line(t, {}, { liveTalkService: 'off' })).status, 409); assert.equal((await line(t, {}, { privacyModeV1: 'enhanced' })).status, 409);
+});
+
+test('a page that is gone, and a second line, shut the first one', async t => {
+  const one = await line(t, {}); await one.when('ready'); one.stop.abort(); await wait(() => one.call('/act', { line: one.first.id, act: 'begin' }).then(got => got.status === 410)); assert.equal((await one.act('begin')).status, 410);
+  const two = await line(t, {}); const three = await line(t, {}); assert.equal((await two.when('shut')).why, 'replaced'); assert.equal((await three.act('begin')).status, 200);
+});
+
+test('the page: in order, a new line with what was said before, and pieces that wait while somebody speaks', async () => {
+  const { createTalkLine, createTalkVoice } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk-line.js')).href);
+  const log = [], started = [], changes = []; let tell, end, time = 0;
+  class Context { get currentTime() { return time; } state = 'running'; createBuffer(_c, length) { return { length, copyToChannel() {} }; } createBufferSource() { const one = { connect() {}, start: at => started.push(at), stop() { log.push('silent'); } }; return one; } }
+  const voice = createTalkVoice({ Context, changed: on => changes.push(on) });
+  const l = createTalkLine({ voice, open: (history, on) => { log.push('open ' + history.map(one => one.text)); tell = on; setTimeout(() => on({ type: 'line', id: 'L' }), 5); return new Promise(done => { end = done; }); }, sound: async (id, bytes) => { await new Promise(done => setTimeout(done, 5)); log.push(id + ' ' + bytes.byteLength); }, act: async (id, act, more) => { log.push(act + (more ? ' ' + (more.became || more.turn) : '')); },
+    on: { call: one => log.push('call ' + one.name), words: text => log.push('says ' + text), over: () => log.push('over'), trouble: code => log.push('trouble ' + code), unfounded: () => log.push('unfounded') } });
+  l.begin(); l.feed(new Float32Array(3200)); l.feed(new Float32Array(100)); assert.equal(l.finish(), true); await l.idle(); assert.deepEqual(log, ['open ', 'begin', 'L 6400', 'L 200', 'finish 1']); log.length = 0;
+  const second = Buffer.alloc(48000, 1).toString('base64');
+  tell({ type: 'answer', turn: 7 }); tell({ type: 'sound', audio: second }); tell({ type: 'call', turn: 7, name: 'stop' }); assert.deepEqual([started.length, log.length], [0, 0], 'an answer to something else');
+  tell({ type: 'heard', text: '把标题改短' }); tell({ type: 'answer', turn: 1 }); tell({ type: 'sound', audio: second }); tell({ type: 'sound', audio: second }); assert.deepEqual(started.map(at => at.toFixed(2)), ['0.04', '1.04'], 'without a gap'); assert.equal(voice.playing(), true);
+  assert.ok(voice.hush()); assert.equal(voice.playing(), false); tell({ type: 'sound', audio: second }); assert.equal(started.length, 2, 'it waits'); voice.resume(); assert.equal(started.length, 5, 'a knock: it goes on with what was not heard'); assert.deepEqual(changes, [true, false, true]);
+  tell({ type: 'words', text: '交过' }); tell({ type: 'words', text: '去了' }); tell({ type: 'over', more: true }); assert.ok(!log.includes('over'), 'it speaks on'); tell({ type: 'over' }); log.length = 0; tell({ type: 'shut', why: 'idle' }); assert.equal(l.on, false); assert.deepEqual(log, ['trouble idle'], 'js/talk.js knows that this is none'); log.length = 0; assert.match(l.saying(), /交过去了/);
+  tell({ type: 'answer', turn: -1 }); l.begin(); await l.idle(); assert.equal(log[0], 'open 把标题改短,交过去了,交过去了', 'the next one knows what was said'); l.answer('c', 'given'); await l.idle(); assert.equal(log.at(-1), 'result given');
+  l.finish(); await l.idle(); tell({ type: 'answer', turn: 2 }); tell({ type: 'sound', audio: second }); assert.equal(voice.playing(), true); tell({ type: 'unfounded', why: 'done' }); assert.equal(voice.playing(), false); assert.equal(log.at(-1), 'unfounded'); tell({ type: 'shut', why: 'lost', code: 'closed 1006' }); assert.equal(log.at(-1), 'trouble closed 1006'); end();
+});
