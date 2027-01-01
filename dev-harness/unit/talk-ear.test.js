@@ -32,6 +32,11 @@ test('the sentence so far is heard while it is spoken, again after a short silen
   assert.ok(e.asked.every(row => row.last === false));
 });
 
+test('heard while the last syllable was fading: settled as soon as the short silence has come, not only at the end', async () => {
+  const e = ear({ answer: () => '等一下' }); await e.it.open(); await e.quiet(300); await e.voice(520); await e.quiet(360);
+  assert.equal(e.asked.length, 1, JSON.stringify(e.asked)); assert.deepEqual(e.log, ['start', 'words:等一下', 'words:等一下!']); await e.quiet(900); assert.deepEqual(e.log.slice(3), ['pause', 'end:等一下']);
+});
+
 test('a slow recognizer is asked less often, and never twice at once', async () => {
   const e = ear({ took: 900 }); await e.it.open(); await e.quiet(200); await e.voice(4000); await e.quiet(1200);
   for (let i = 1; i < e.asked.length - 1; i += 1) assert.ok(e.asked[i].at - e.asked[i - 1].at >= 2600, JSON.stringify(e.asked));

@@ -18,7 +18,7 @@ test('a sentence is a sentence, and what was read aloud is no stop', () => {
 
 test('what is said after the stop is kept', () => {
   assert.equal(afterStopWhileReading('120等一下，先把标题改短', READ, true), '先把标题改短'); assert.equal(afterStopWhileReading('合计停一下把标题改短', READ, true), '把标题改短');
-  assert.equal(afterStopWhileReading('等一下，先把标题改短', READ, false), '先把标题改短'); assert.equal(afterStopWhileReading('120等一下。', READ, false), ''); assert.equal(afterStopWhileReading('把标题改短', READ, false), '把标题改短');
+  assert.equal(afterStopWhileReading('等一下，先把标题改短', READ, false), '先把标题改短'); assert.equal(afterStopWhileReading('120等一下。', READ, false), ''); assert.equal(afterStopWhileReading('把标题改短', READ, false), '把标题改短'); assert.equal(afterStopWhileReading('一下先把标题改短。', READ, true), '先把标题改短。');
 });
 
 test('a scrap under its own voice is no sentence for a thread; a yes, a no and a short order are', () => {
