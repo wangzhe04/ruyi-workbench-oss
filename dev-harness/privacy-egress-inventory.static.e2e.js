@@ -38,6 +38,8 @@ for (const [what, source, expected, file] of [
   ['a part of a module', "import { connect as open } from 'node:net'; import { lookup } from 'dns'; function ask() { lookup(name); }", 'ask#lookup'],
   ['a helper of Ruyi', 'function ask() { return providerFixCompletion(provider, model, messages); }', 'ask#providerFixCompletion'],
   ['a helper of Ruyi that is handed on', 'function make() { return run({ getAsset: httpGetGuarded, url }); }', 'make#httpGetGuarded'],
+  ['a helper in a choice', 'function make() { return load(ok ? httpGetGuarded : local); }', 'make#httpGetGuarded'],
+  ['a helper inside a function that is exported', 'module.exports = { run() { return load({ getAsset: httpGetGuarded }); } };', 'run#httpGetGuarded'],
   ['Python', 'def ask(url):\n    """urlopen() is not used"""\n    # urlopen(url)\n    return urllib.request.urlopen(url)\n', 'ask#urlopen', 'x.py'],
   ['C#', 'var client = new HttpClient();', '#HttpClient', 'x.cs'],
   ['PowerShell', 'Invoke-WebRequest -Uri $url -OutFile $file', '#Invoke-WebRequest', 'x.ps1'],

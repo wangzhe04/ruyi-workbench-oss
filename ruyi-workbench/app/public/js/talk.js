@@ -50,10 +50,10 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const talking = (one, byName = false) => { named = !one.front && (byName || named && now() < talkUntil); talkUntil = now() + TALK_TIMES.talk; away = false; strangers = 0; };
   const nameOf = to => (to.kind === 'steward' ? t('talk.steward') : to.kind === 'new' ? t('talk.newTask') : to.title || t('session.untitled'));
 
-  let beat = null;                          // while it is on, the edge is drawn again every five seconds (the minutes, and whether the name is needed). Off, nothing runs
+  let beat = null, begun = -1;                          // while it is on, the edge is drawn again every five seconds (the minutes, and whether the name is needed). Off, nothing runs
   function paint() {
-    const to = target(), on = listening || holding || Boolean(starting); drop(beat); beat = on ? later(paint, 5000) : null;
-    face.edge(!on ? null : { to: nameOf(to), state: holding ? 'held' : starting ? 'starting' : attends() ? 'open' : away ? 'away' : 'name',
+    const to = target(), on = listening || holding; drop(beat); beat = on ? later(paint, 5000) : null;
+    face.edge(!on && (!starting || generation !== begun) ? null : { to: nameOf(to), state: holding ? 'held' : starting ? 'starting' : attends() ? 'open' : away ? 'away' : 'name',
       minutes: listening ? Math.floor((now() - since) / 60000) : 0, name: config().liveTalkName, service: service() ? mine.line : '' });
   }
 
@@ -61,7 +61,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   async function start() {
     if (listener?.on) return true;
     if (starting) return starting;
-    const age = generation;
+    const age = begun = generation;
     starting = (async () => {
       let made = listener;                 // closed a moment ago, and still busy with what was said
       if (!made) {
@@ -100,7 +100,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (remember) keep(false);
     listening = false; talkUntil = calledUntil = 0;
     if (starting && !holding) generation += 1;
-    if (atOnce) { unfinished.clear(); takeBack(); clearWords(); drop(waiting); waiting = null; if (!holding) shut(); }
+    if (atOnce) { if (holding) { holding = false; others(false); } unfinished.clear(); takeBack(); clearWords(); drop(waiting); waiting = null; shut(); }
     else { for (const one of unfinished) if (!one.done) one.aside = true; if (!holding) listener?.release(); rest(); }
     for (const one of [before, asking]) cutShort(one);
     asking = before = null;
@@ -436,7 +436,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       if (words && (one || before)) (one || before).cutOff = false;                // it speaks again, and nothing of that was cut off
       if (one && words) answered(one);
       if (one) one.over = over; else if (before) before.ended = over; if (one || before) (one || before).reply = words;       // before: the next sentence has begun, and it still speaks to the last one
-      if (words) replied(one, words, over);
+      if (words) replied(one || before, words, over);                              // whoever said the sentence before can still hand it on
       if (over) later(speak, 0);
     },
     // It said that something is done, or handed over, and that is not so: it was cut off. What was said to it goes the usual way.

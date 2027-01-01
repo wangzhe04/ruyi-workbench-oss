@@ -9592,7 +9592,7 @@
   "settings.catalog.liveTalkAloud.hint": "The first three sentences of what came of your words. It never talks over you.",
   "settings.catalog.talkAloud.results": "Results",
   "settings.catalog.talkAloud.none": "Nothing",
-  "error.code.talkOff": "Live talk is off. Switch it on in Settings, Voice.",
+  "error.code.talkOff": "Live talk is off. Switch it on in Settings → Speech recognition.",
   "error.code.talkNoEar": "There is no speech recognition on this computer, so Ruyi cannot go on listening. Install a speech component first.",
   "error.code.talkTooLong": "That was too long for one go. Pause for a moment and go on.",
   "talk.byRecord": "It was about to say done, but the record does not say so. Trust the list.",

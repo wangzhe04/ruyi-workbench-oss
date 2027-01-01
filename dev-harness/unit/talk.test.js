@@ -8,12 +8,12 @@ let createTalk;
 before(async () => { ({ createTalk } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk.js')).href)); });
 
 const ROWS = [{ sessionId: 'a', name: '三张表', mark: 'done', says: '', turn: 3 }, { sessionId: 'b', name: '产品页翻译', mark: 'run', says: '', turn: 5 }];
-function page({ config = {}, local = true, cloud = false, place = { kind: 'thread', id: 'a', title: '三张表' }, aimed = { to: 'here' }, waits = '', letGo = false, fails = false, reads = '', service = false } = {}) {
+function page({ config = {}, local = true, cloud = false, place = { kind: 'thread', id: 'a', title: '三张表' }, aimed = { to: 'here' }, waits = '', letGo = false, fails = false, reads = '', service = false, opens = async () => {} } = {}) {
   const log = [], timers = []; let time = 1e6, front = true, reading = reads, on = null, ear_ = null, answers = null, rows = ROWS.map(row => ({ ...row })), line = null, words = '', edge = null, ways = null, kept = '', last = 'before';
   const wire = Object.fromEntries(['begin', 'feed', 'drop', 'cancel', 'answer', 'shut'].map(name => [name, (...args) => { log.push(['line ' + name, ...args.map(arg => (arg?.length > 9 ? arg.length : arg))]); }])); wire.finish = () => { log.push(['line finish']); return true; };
   const out = name => (...args) => { log.push([name, ...args]); if (fails) throw Object.assign(new Error('refused'), { status: 409 }); };
   const it = createTalk({ config: () => ({ liveTalk: true, liveTalkWay: 'live', liveTalkName: '如意', liveTalkUnnamed: 'look', liveTalkAloud: 'results', ...config }),
-    ears: (isLocal, events) => { on = events; log.push(['ear', isLocal]); let open = false; ear_ = { open: async () => { open = true; log.push(['open mic']); }, get on() { return open; }, mute: () => { if (open) log.push(['mute']); open = false; }, shut: () => { open = false; log.push(['shut']); }, hold: () => log.push(['hold']), release: () => log.push(['release']), speaking: false, guard: false }; return ear_; },
+    ears: (isLocal, events) => { on = events; log.push(['ear', isLocal]); let open = false; ear_ = { open: async () => { await opens(); open = true; log.push(['open mic']); }, get on() { return open; }, mute: () => { if (open) log.push(['mute']); open = false; }, shut: () => { open = false; log.push(['shut']); }, hold: () => log.push(['hold']), release: () => log.push(['release']), speaking: false, guard: false }; return ear_; },
     ear: async () => ({ local, name: '如意', sounds: { signs: ['如茹', '意义'], latin: 'ruyi' }, line: service ? '千问' : '' }), others: yes => log.push(['others', yes]),
     line: () => wire, cloud: () => cloud, place: () => place, rows: () => rows, waits: () => waits,
     here: async words_ => out('here')(words_), other: async (id, words_, more) => { if (more?.no) log.push(['no']); out('other')(id, words_); }, steward: (words_, fresh) => { out('steward')(words_, fresh); return Promise.resolve(answers ? answers() : { say: '好的。都在跑。第三句。第四句。' }); },
@@ -333,10 +333,13 @@ test('"all right" came quickly and the person went on: the whole sentence is no 
 
 test('off, no clock runs; on, the edge is drawn again every five seconds', async () => {
   const p = page(); p.it.paint(); assert.equal(p.clocks, 0); await p.it.listen(); assert.equal(p.clocks, 1); await p.pass(61000); assert.equal(p.edge.minutes, 1); await p.pass(60000); assert.equal(p.edge.minutes, 2); p.it.leave(); assert.equal(p.edge, null); await p.pass(5000); assert.equal(p.clocks, 0);
+  const held = page(); await held.it.hold(); held.it.leave({ remember: false, atOnce: true }); assert.equal(held.edge, null); assert.deepEqual([held.did('shut').length, held.clocks, held.did('others').at(-1)], [1, 0, [false]], 'switched off while the microphone is in the hand');
+  let yes; const slow = page({ opens: () => new Promise(done => { yes = done; }) }); const begun = slow.it.listen(); await slow.settle(); assert.equal(slow.edge.state, 'starting'); slow.it.leave({ remember: false, atOnce: true }); assert.deepEqual([slow.edge, slow.clocks], [null, 0], 'switched off before the browser had given the microphone'); yes(); await begun; assert.equal(slow.edge, null); assert.ok(slow.did('shut').length);
 });
 
 test('an answer that came to its end while the next sentence was spoken was not cut short; after one that was cut off, the next answer is shown', async () => {
   const p = page({ service: true }); await p.it.listen(); await p.say('几点了'); p.it.said('现在', false); const next = { id: 9, at: 9 }; p.events().start(next); p.events().words(next, '谢', { settled: false }); p.it.said('现在四点。', true); p.events().end(next, '谢谢'); await p.settle(); assert.deepEqual([...p.did('box'), ...p.did('here')], []);
+  const m = page({ service: true }); await m.it.listen(); await m.say('把标题改短'); m.it.said('我', false); const more = { id: 9, at: 9 }; m.events().start(more); m.events().words(more, '再', { settled: false }); m.it.said('我明白了。', true); assert.deepEqual(m.line.acts.map(act => act.label), ['talk.handOn'], 'whoever said it can still hand it on'); await m.press('talk.handOn'); m.events().end(more, '再加粗'); await m.settle(); assert.equal(m.did('here').filter(([words]) => words === '把标题改短').length, 1); assert.deepEqual(m.did('box'), []);
   const q = page({ service: true }); await q.it.listen(); await q.say('做得怎么样了'); q.it.called({ id: 'a', name: 'ask_progress' }); q.it.unfounded('done', false); await q.settle(); q.it.said('周报还在做。', true); assert.equal(q.line.text, 'talk.says:如意');
   const s_ = await withService('好的，'); await s_.say('停', { partial: '停' }); assert.ok(has(s_, 'box')); assert.equal(s_.line.text, 'talk.takenBack', 'and it says so');
 });

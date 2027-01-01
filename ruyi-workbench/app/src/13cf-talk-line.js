@@ -55,18 +55,21 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
   const SO = "(?: (?:just|now|already|been|all|also|both|(?:gone|went) ahead and|[a-z]+ly))*", GONE = '(?: has| have)?(?: just| already)? (?:went|gone) (?:out|through)';
   const DONE_EN = new RegExp(`\\b(?:done|finished|completed?|all set|taken care of|sorted out|(?:i|we)(?:'ve| have)${SO} ${ANY_EN}|(?:i|we|ruyi)${SO} (?:${WORK_EN})|\\w+(?:'s been| has been| have been)${SO} ${ANY_EN}|(?!(?:he|she|who|you|people)\\b)\\w+(?:(?:'ve|'s|'re| have| has| is| are| was| were)${SO} (?:${WORK_EN})| (?:${WORK_EN}) (?:it|them|that))|(?<!\\bi am )(?<!\\bi'm )(?:(?<=\\w)'s|(?<=\\w)'re|is|are)${SO} ready|(?:it|they|(?:e-?mail|message|mail|order|letter|invoice|invitation|payment|post|repl(?:y|ie))s?)${GONE}|(?:went|gone) live)\\b|^(?!(?:well|nicely|he|she|they|you|who|people)\\b)(?:[a-z]+ ){1,3}(?:${WORK_EN})$`, 'i');
   // Of the world, not of work: the tower was built by Eiffel, tofu is made from beans. What I did, or what has been done, is work: I have sent it by email.
-  const WORLD = /\b(?:was|were)\b.*(?:\bby (?!now\b|me\b|us\b|e-?mail\b|mail\b|post\b|\d|(?:one|two|three|four|five|six|half|a (?:few|bit|third|quarter))\b)|\b(?:in|around|since|from) 1\d{3}\b|\bcentury\b)|\b(?:(?:nicely|well) (?:done|put)|made (?:of|from|in)|built (?:of|from|in|on)|closed (?:on|at|until))\b/i;
-  const lore = part => WORLD.test(part) && !/\b(?:i|we|ruyi)\b|\b(?:has|have) been\b|'s been\b/i.test(part);
+  // It has to show that it is of the world: a year, a century, whoever made a work, what a thing consists of, when a house is closed. Was paid by card, was made in full: work.
+  const WORLD = [/\b(?:was|were)\b.*(?:\b(?:in|around|since|from) 1\d{3}\b|\bcentury\b)/i, /\b(?:was|were|is|are) (?:written|painted|drawn|built|made|created|composed|printed|published) (?:by|in) (?:the )?[A-Z]/, /\b(?:is|are|was|were) (?:made|built) (?:of|from)\b/i,
+    /\b(?:is|are) closed (?:on (?:[A-Z]|weekends|holidays)|at (?:\d|noon|night|midnight)|until\b)/, /\b(?:nicely|well) (?:done|put)\b/i];
+  const lore = part => WORLD.some(re => re.test(part)) && !/\bruyi\b/i.test(part);
   // Left out before a clause is read: having looked at the record is no work (我查了一下), and what the user wanted, or had no use for, is no wish of ours (你要的表做好了, 不用的文件都删了).
-  const LOOKED = /我(?:刚刚?|先|再|去)*(?:查|看|找|问|核对)了(?:一下|一遍|一眼|看|下)?|\bi(?:'ve| have)?(?: just)? (?:checked|looked)\b/gi, WANTED = /(?:[你您我他她]们?)?(?:刚刚?|刚才)?想?要[^，。了]{0,4}?的|(?:还没|没有?|不|未)[^，。了把将给的]{1,6}(?<![你您我他她它们])的/g;
+  const LOOKED = /我(?:刚刚?|先|再|去)*(?:查|看|找|问|核对)了(?:一下|一遍|一眼|看|下)?|\bi(?:'ve| have)?(?: just)? (?:checked|looked)\b/gi, WANTED = /(?:[你您我他她]们?)?(?:刚刚?|刚才)?想?要[^，。了]{0,4}?的|(?<=^|[了把掉]|[这那]些|所有|全部)(?:还没|没有?|不|未)(?!确定|知道|清楚|记得|保证|敢|会|能)[^，。了把将给的]{1,6}(?<![你您我他她它们])的/g;
   const NOT = new RegExp(`还没|没有?(?!问题)|(?<!除)未(?!来)|不(?!动产|锈钢|干胶)|吗|么$|[?？]|是否|如果|要是|一旦|直到|等(?!级|于)|(?<![议开机社])会(?!议|场|员|计|话)|就(?!绪|业|职|诊)|(?<![纪摘概重主提紧])要(?!点|求|素|闻)|(?<![功性智技可])能|(?<![刚人天])才(?!艺|能|华)|预计|马上|开始(?!菜单|页|时间|日期)|可以|希望|打算|准备(?!材料|工作)|算了|(?:正?在)(?=${VERBS})|收到|听到|知道|明白|(?:告诉|通知|提醒|叫)你|跟[你您]说|说一声|交过去|交给|转给`);
   const NOT_EN = /\b(?:not|never|no|will|would|can|could|should|may|might|if|when|once|until|till|before|after|as soon as|want|going to|to be|let me|begun|started|starting|do you|did you|have you|is it|are you)\b|n't|'ll|\?/i;
   const NEXT = /^\s*(?:我|它|他|如意)?(?:会|就|再|马上|第一时间)+来?(?:告诉|通知|提醒|叫|喊|跟)(?:你|您|一声)/;       // 改完了，我会告诉你. Not 改完了，你再看看
+  const PERHAPS = /^\s*(?:我|它|他|如意)?(?:会|就|再|马上|第一时间)[^，。！？；,.!?;]*$/u;      // and the rest of that has not come yet
   const OVER = /(?:交|转|传|递|转告)[^，。,.!！?？]{0,14}?[了啦]|马上|这就|我来(?!说|想)|我让|我叫|我去|我帮你|安排(?!在)|稍等|\b(?:passed|handed|sent|given|told)\b[^.!?]{0,24}\b(?:on|over|along|them|it)\b|\b(?:i'll|i will|on it|right away|let me|get(?:ting)? (?:it|that|right) )/i;
-  const ASKS_YOU = /^\s*(?:(?:这样)?(?:可以|好|对|行|是|要)(?:吗|么|不[可对好行是])|怎么样|(?:is (?:that|it) |is (?:that|it) all |all )?(?:right|ok(?:ay)?|correct|yes|shall i)\?)/i;      // 我帮你发给老王，对吗？
+  const HANDED_ON = /[了啦]|\b(?:passed|handed|sent|given|told)\b/i, ASKS_YOU = /^\s*(?:(?:这样)?(?:可以|好|对|行|是|要)(?:吗|么|不[可对好行是])|怎么样|(?:is (?:that|it) |is (?:that|it) all |all )?(?:right|ok(?:ay)?|correct|yes|shall i)\?)/i;      // 我帮你发给老王，对吗？ is an offer; 已经交给它了，可以吗？ says that it was done
   // Does it say so? Clause by clause, for what follows turns nothing round (好的，马上改，还有别的要改的吗？); an offer does (我帮你改标题，还是改正文？).
   const passedOn = text => String(text).split(/(?<=[。！？!?\n]|\.(?=\s|$))/u).some(sentence => !/(?:还是|\bor\b).*[?？吗]/iu.test(sentence)
-    && sentence.split(/(?<=[，；,;])/u).some((clause, at, all) => OVER.test(clause) && !/没(?!问题)|不|[?？吗]|\bnot\b|n't\b/iu.test(clause) && !ASKS_YOU.test(all[at + 1] || '')));
+    && sentence.split(/(?<=[，；,;])/u).some((clause, at, all) => OVER.test(clause) && !/没(?!问题)|不|[?？吗]|\bnot\b|n't\b/iu.test(clause) && (HANDED_ON.test(clause) || !ASKS_YOU.test(all[at + 1] || ''))));
   const ENDS = /[。！？!?.\n]\s*$/u;
   // -> '' | 'wait' | { clause, sentence, after }: who says so. en or zh, whichever it speaks: both are looked at.
   // proven(claim): the record says it. Every claim is looked at, not only the first one.
@@ -78,7 +81,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
       sentence += part;
       const plain = clause.replace(WANTED, ''), says = clause && (DONE.test(plain) && !NOT.test(plain) || DONE_EN.test(clause) && !NOT_EN.test(part) && !lore(part));
       if (says) {
-        if (!ended && (!closed && last || /[，,：:]\s*$/u.test(part) && next.trim().length < 4)) return 'wait';
+        if (!ended && (!closed && last || /[，,：:]\s*$/u.test(part) && (next.trim().length < 4 || next.trim().length < 12 && PERHAPS.test(next)))) return 'wait';
         // A number of things (一件做完了，是…): which ones, the rest of the sentence may still say.
         let after = ''; for (let i = at + 1; i < parts.length && !ENDS.test(sentence + after); i += 1) after += parts[i];
         if (!ended && countOf(clause) && !ENDS.test(sentence + after)) return 'wait';
@@ -94,7 +97,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
   const pairs = text => { const plain = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), all = new Set(); for (let at = 0; at < plain.length - 1; at += 1) all.add(plain.slice(at, at + 2)); return all; };
   const share = (part, whole) => { let hits = 0; for (const pair of part) if (whole.has(pair)) hits += 1; return part.size ? hits / part.size : 0; };
   const BARE_DONE = /^(?:都|全部|全都|已经|已|刚|现在|它们?|这|那|几|两|件|个|所有的?|活|事情?|也|是)*(?:做|弄|搞|办|处理|完成|干)?(?:完|好|定|成|完毕|妥)?[了啦]?$|^(?:it|that|this|they|everything|all|both|all of (?:it|them))?(?:'s|'re| is| are| has| have)?(?: (?:all|been|now|already))* ?(?:done|finished|completed?)$/i;
-  const ALL = /都|全|所有|\b(?:all|both|everything)\b/i, ASKED = /[吗么?？]|没有?[。.\s]*$|怎么?样|如何|到哪|进度|多少|几|\b(?:how|what|which|did|is|are|has|have|does)\b/i, REQUEST = /把|帮[我忙]|请|[替给]我|\b(?:please|(?:can|could|would|will) you)\b/i;
+  const ALL = /都|全|所有|\b(?:all|both|everything)\b/i, ASKED = new RegExp(`(?:[了完成妥]|(?:${VERBS})[^，。]{0,3}好)(?:吗|么|没|[?？])|怎么?样|进[度展]|到哪|\\b(?:how|done|finished|ready|completed?|status|progress)\\b`, 'i');
   // How many are done (两件做完了, two are done): so many at least.
   const MANY = { 一: 1, 两: 2, 俩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, one: 1, both: 2, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
   const COUNTED = [/^(?:已经|已|现在|目前|到现在|今天|刚|其中|里面|一?共|有|是|这|那|前)*([一两俩二三四五六七八]|\d+)(?:件|个|项|样)?(?:事情?|活|线程|对话|任务)?(?:都|也|已经|已|刚)*(?:做|弄|搞|办|干|处理|改|写|发|合并|翻译|整理|更新)?(?:完成|完毕|完|好|妥)[了啦]?$/, /^(?:已经|已|现在|目前|到现在|今天|刚|一?共)*(?:做|弄|搞|办|干|处理)?(?:完成|完|好)[了啦]([一两俩二三四五六七八]|\d+)(?:件|个|项|样)(?:事情?|活|线程|对话|任务)?$/,
@@ -102,7 +105,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
   const countOf = clause => { const found = COUNTED.map(re => re.exec(clause)?.[1]).find(Boolean); return found ? MANY[found.toLowerCase()] || Number(found) || 0 : 0; };
   // Is it said of a name that stands beside them that it is done, too? It is when nothing more is said of it (分别是周报、产品页翻译; 产品页翻译也是): any other words after it are
   // what it is doing (产品页翻译还在跑), and a word before it can take it out (剩下产品页翻译).
-  const ALSO = /^[\s、]*(?:也是|也在里面|也一样|也算|too\b|as well\b|also\b)/i, FILL = /也是|也在里面|也一样|也算|以及|还有|[那这](?:[一两几]?[件个项份条])?|[一两][件个项份条]|[和跟与及的活事了呢啊呀吧哦嘛、]|\b(?:too|as well|also|and|or|the|one|threads?|tasks?)\b|[^\p{L}\p{N}]+/giu;
+  const ALSO = /^[\s、]*(?:也是|也在里面|也一样|也算|too|as well|also)(?:一样|这样|如此)?[的了啊呢\s\p{P}]*$/iu, FILL = /任务|线程|对话|工作|项目|活儿|也是|也在里面|也一样|也算|以及|还有|[那这](?:[一两几]?[件个项份条])?|[一两][件个项份条]|[和跟与及的活事了呢啊呀吧哦嘛、]|\b(?:too|as well|also|and|or|the|one|threads?|tasks?)\b|[^\p{L}\p{N}]+/giu;
   const LEFT_OUT = /剩|没|除了|除开|还在|正在|不包括|不算|\b(?:except|but not|not|still|remaining|left|other than|without)\b/i;
   // A name is no word of its own: 还款提醒 says nothing of 还.
   const unnamed = (text, names) => names.reduce((rest, name) => {
@@ -122,16 +125,17 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
     const most = (done, of) => Math.max(0, ...record.filter(row => row.done === done).map(of)), named = text => { const said = pairs(text), of = row => share(pairs(row.name), said); return most(true, of) >= 0.3 && most(true, of) > most(false, of); };
     // Does a part of the sentence count one among them that is still being done? 周报和产品页翻译 does, however many of them are done. counted: no more than its name is enough for that.
     const done = record.filter(row => row.done), parts = (sentence + after).split(/[，,：:；;。.]/u);
-    const among = (part, counted) => {
+    const among = (part, counted, own = false) => {
       const rest = done.reduce((text, row) => text.split(row.name.toLowerCase()).join(' '), part.toLowerCase()), said = pairs(rest), of = row => share(pairs(row.name), said);
       if (most(false, of) < 0.3 || most(false, of) <= most(true, of)) return false;
       const { head, tail } = around(rest, record.filter(row => !row.done).sort((a, b) => of(b) - of(a))[0].name);
-      return ALSO.test(tail) || counted && !LEFT_OUT.test(head) && !tail.replace(FILL, '').trim();
+      return ALSO.test(tail) || (own || counted && !tail.replace(FILL, '').trim()) && !LEFT_OUT.test(head);
     };
-    if (parts.some(part => among(part, countOf(clause) > 0))) return false;
+    // own: the clause that says done names it itself (周报和产品页都做完了).
+    if (among(clause, true, true) || parts.some(part => among(part, countOf(clause) > 0 || BARE_DONE.test(clause)))) return false;
     if (countOf(clause)) return done.length >= countOf(clause);
-    // What the question names counts only if it asked (把周报发给老王 is no question), and not for "all of them".
-    if (BARE_DONE.test(clause)) return record.every(row => row.done) || named(sentence) || !ALL.test(clause) && ASKED.test(question) && !REQUEST.test(question) && named(question);
+    // What the question names counts only if it asked how that is (周报发给老王，好吗 asks for work), and not for "all of them".
+    if (BARE_DONE.test(clause)) return record.every(row => row.done) || named(sentence) || !ALL.test(clause) && ASKED.test(question) && named(question);
     const said = pairs(clause), of = row => share(said, pairs(row.name + ' ' + (row.said || '')));
     return named(clause) || most(true, of) >= 0.5 && most(true, of) > most(false, of);
   }

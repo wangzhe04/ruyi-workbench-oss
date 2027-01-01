@@ -9592,7 +9592,7 @@
   "settings.catalog.liveTalkAloud.hint": "说出来的话有了结果，念前三句。你说话时它不插嘴。",
   "settings.catalog.talkAloud.results": "结果",
   "settings.catalog.talkAloud.none": "什么也不念",
-  "error.code.talkOff": "实时对话没有打开。请在「设置 → 语音」里打开。",
+  "error.code.talkOff": "实时对话没有打开。请在「设置 → 语音识别」里打开。",
   "error.code.talkNoEar": "这台电脑上没有本机的语音识别，不能一直听着。请先装一个语音识别组件。",
   "error.code.talkTooLong": "一口气说得太长了。停一下再接着说。",
   "talk.byRecord": "它想说做完了，但记录里还没有。以左边的列表为准。",
