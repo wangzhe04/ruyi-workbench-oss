@@ -1183,6 +1183,8 @@
   "session.threadBatch.empty": "There are no pending proposals or other threads in the current workspace.",
   "session.delete": "Delete",
   "session.delete.failed": "Could not delete the thread: {{reason}}",
+  "session.goneElsewhere": "“{{thread}}” has been deleted.",
+  "session.goneElsewhere.words": "“{{thread}}” has been deleted. What you wrote is still in the box; you can copy it into another thread.",
   "session.new": "New thread",
   "session.untitled": "Untitled thread",
   "session.meta.folder": "Working in “{{name}}”",
@@ -5094,6 +5096,7 @@
   "workspace.switch.worksStay": "Works made with HyperLink in the old folder “{{directory}}” stay there. The ones this thread made still open from the works window. To go on with them, switch back.",
   "workspace.switchTitle": "Switch workspace",
   "workspace.switchConfirmQuestion": "Switch the workspace to “{{name}}”?",
+  "workspace.switchConfirmThread": "Change the folder of “{{thread}}” to “{{name}}”?",
   "workspace.multipleMatches": "Found several folders named “{{name}}”. Choose one:",
   "ctx.tooltip.locked": "Locked at {{win}} (click battery → \"Auto\" to revert)",
   "error.toolFailed.next": "Check tool configuration and retry",
@@ -5716,6 +5719,8 @@
   ,"turnActivity.notice.resumeRecovery": "Reopening the engine session"
   ,"turnActivity.notice.cliRightsKept": "{{p1}} cannot take the change of permission or switch during this turn: until the turn ends it goes on as it began, and the next turn follows the new setting. To end it now, press Stop."
   ,"turnActivity.notice.cliRightsRefuses": "{{p1}} now follows the stricter permission. It cannot ask you during this turn, so it refuses the steps that need your yes. From the next turn on it asks you."
+  ,"turnActivity.notice.cliCheckRules": "{{p1}} did not take up the check before each change in this turn. Its own rules still hold the read only folder, but where it need not ask you, a path written in another way may get past them."
+  ,"turnActivity.notice.cliCheckBare": "{{p1}} did not take up the check before each change in this turn. Where it need not ask you, it can still change the read only folder."
   ,"turnActivity.notice.subagentStalled": "A member has made no move for {{p1}} rounds"
   ,"turnActivity.notice.adaptiveToolBudget": "Member tool steps changed from {{p1}} to {{p2}}"
   ,"turnActivity.tool.budgetSoft": "past the {{p1}}s soft budget, still waiting"
@@ -8972,6 +8977,7 @@
   ,"secondFolder.inside": "The thread’s own folder lies in “{{name}}”, so that one does not count on its own."
   ,"secondFolder.own": "“{{name}}” is now the working folder."
   ,"secondFolder.insideRead": "The thread’s own folder lies in “{{name}}” and can be changed. File tools change nothing else in it."
+  ,"secondFolder.insideClaude": "Claude Code still can, in “Smart auto” and “Fully automatic”."
   ,"secondFolder.claudeBeside": "Claude Code threads that share this folder do not wait for each other here."
   ,"secondFolder.makeReadOnly": "Make read only"
   ,"secondFolder.allowEdit": "Allow changes …"
@@ -9289,6 +9295,7 @@
   ,"look.level.workspaces": "Folders are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow reading and writing outside these folders\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
   ,"look.level.bridge": "Forward Claude Code permission requests except at “Asks before risky steps” and “Never asks”"
   ,"look.level.sure": "Loosening permissions or enabling desktop tools needs a second confirmation, so this change was not applied. Confirm in the dialog and try again."
+  ,"look.level.second": "Claude Code still can when it decides itself and at “Never asks”."
   ,"look.level.first": "Asks before risky steps (new-install default)"
   ,"look.level.firstSure": "Use “Asks before risky steps”?"
   ,"look.level.firstYes": "Yes, use it"

@@ -709,6 +709,7 @@ async function handleApi(req, res, pathname) {
     const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
+    await awaitDesktopMcpKnown(config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
     // 安全走查 S3:项目来源的角色带上【有效档位】标注(effectivePermissionMode / effectiveToolTier / roleClamped),按全局默认档夹;
     // 角色自己声明的 permissionMode / toolTier 原样不动(设置页编辑器按它存回)。真正起跑时按那条线程的实际档再夹一次。

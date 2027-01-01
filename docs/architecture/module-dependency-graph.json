@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 209,
-    "providedSymbols": 6461,
-    "requiredSymbols": 6709,
-    "edges": 1504,
+    "providedSymbols": 6482,
+    "requiredSymbols": 6717,
+    "edges": 1505,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -687,6 +687,7 @@
         "atomicWriteJson",
         "authorizeRoute",
         "autoImportClaudeCodeMcp",
+        "awaitDesktopMcpKnown",
         "beginBootCliPathProbes",
         "bootCliPathProbes",
         "bootCliPathProbesPending",
@@ -767,6 +768,7 @@
         "desktopPythonDiskCachePath",
         "desktopPythonDiskEntryFresh",
         "desktopPythonPicker",
+        "desktopPythonSearches",
         "desktopPythonSelectionPlan",
         "desktopPythonSelectionStore",
         "detectClaudePath",
@@ -839,6 +841,8 @@
         "readJsonForUpdate",
         "readPlainTail",
         "readUserJsonObjectForMerge",
+        "redetectClaudePath",
+        "refreshAgentCliPaths",
         "refreshInBackground",
         "rememberClaudeLauncher",
         "requestIsLoopback",
@@ -850,6 +854,7 @@
         "safeSessionId",
         "sameMcpEntry",
         "sanitizeLastUsedEngineRoute",
+        "searchDesktopPython",
         "selectedAgentCli",
         "send",
         "sendError",
@@ -1246,6 +1251,13 @@
           "symbol": "batchSafeSpawn",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "CMD_EXE_LINE_LIMIT",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -3498,10 +3510,10 @@
         "BRIDGED_STEP_LIST_ARGS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
-        "CLI_CHECK_FAILED",
-        "CLI_OWN_DATA",
-        "CLI_PLACE_UNKNOWN",
-        "CLI_SETTINGS",
+        "CLI_FAST_MS",
+        "CLI_REASONS",
+        "CLI_SIDE_AGAIN_MS",
+        "CLI_SIDE_MS",
         "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
@@ -3556,10 +3568,18 @@
         "buildOpenSpawn",
         "buildRevealSpawn",
         "classifyCodeEditorExecutable",
+        "claudeSettingAt",
         "cleanupExternalDiffCache",
+        "cliDisk",
+        "cliDiskCall",
+        "cliHeldByConnector",
         "cliHeldPlace",
         "cliHeldWrite",
+        "cliLookUps",
+        "cliReason",
+        "cliSays",
         "cliShareUnknown",
+        "cliSpellings",
         "cliWriteCheck",
         "cliWritePaths",
         "cliWriteTarget",
@@ -3588,7 +3608,6 @@
         "invalidFileName",
         "isAutoLoadedLaunchConfigPath",
         "isBrowserDocumentTarget",
-        "isClaudeSetting",
         "isDesktopComponentTool",
         "isOsCriticalPath",
         "isProgramFilePath",
@@ -3641,6 +3660,7 @@
         "resolvePreferredCodeEditor",
         "resolveWorkspace",
         "sensitiveFileIdentities",
+        "setsHooks",
         "statTimed",
         "stewardAssignmentReceipt",
         "stripWin32VerbatimPrefix",
@@ -3648,6 +3668,7 @@
         "switchedOffWriteFolder",
         "uncHostAndPath",
         "uncIsLocalHost",
+        "uncWorkspaceRootNames",
         "userHomeFolders",
         "userHomePersistenceHit",
         "userHomePersistenceTargets",
@@ -4484,6 +4505,7 @@
         "classifyMcpError",
         "claudeProviderTailSince",
         "claudeResumeRouteKey",
+        "claudeTaskNews",
         "claudeTaskNotificationTag",
         "clearPendingPermissions",
         "clearPendingPlans",
@@ -4909,6 +4931,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "bridgedEnvKeyStripped",
           "kinds": [
             "call"
@@ -4968,13 +4997,6 @@
           "symbol": "DurableJsonStore",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "ensureDesktopMcpWarm",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -7932,11 +7954,14 @@
         "CLAUDE_CHECK_ANSWER_MS",
         "CLAUDE_CHECK_ID",
         "CLAUDE_CHECK_SECONDS",
-        "CLAUDE_COMMAND_MS",
         "CLAUDE_CONTROL_WAIT_MS",
+        "CLAUDE_GONE_MS",
         "CLAUDE_NEXT_MS",
+        "CLAUDE_QUIET_MS",
+        "CLAUDE_READY_MS",
         "CLAUDE_REST_MS",
-        "CLAUDE_SILENT_MS",
+        "CLAUDE_STILL_MS",
+        "CLAUDE_STOP_MS",
         "claudeControl",
         "claudeWorkLeft",
         "claudeWriteCheck",
@@ -8043,6 +8068,7 @@
         "ASR_FIX_SYSTEM_MERGE",
         "ASR_FIX_SYSTEM_TEXT",
         "CLAUDE_ENDPOINT_PRESETS",
+        "CLAUDE_RIGHTS_HOST",
         "KEY_MASK_PREFIX",
         "MCP_ARG_REDACTED_MARK",
         "MCP_START_FIELDS",
@@ -8063,6 +8089,8 @@
         "asrFixSanity",
         "asrHyperlinkReceipt",
         "asrUsesDashscopeNative",
+        "claudeAnswer",
+        "claudeCheckSaid",
         "claudeExtraDirs",
         "collectDisplayUrlRestores",
         "configForPage",
@@ -8427,6 +8455,14 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "writeToChild",
           "kinds": [
             "call"
@@ -8724,6 +8760,13 @@
           "symbol": "claudeResumeRouteKey",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "claudeTaskNews",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -9684,14 +9727,7 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "desktopMcpDetectionPending",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "ensureDesktopMcpWarm",
+          "symbol": "awaitDesktopMcpKnown",
           "kinds": [
             "call"
           ]
@@ -12692,13 +12728,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "invalidateAgentCliPathCaches",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "mutateConfig",
           "kinds": [
             "call"
@@ -12707,6 +12736,13 @@
         {
           "provider": "01-config.js",
           "symbol": "normalizeConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "refreshAgentCliPaths",
           "kinds": [
             "call"
           ]
@@ -14051,8 +14087,7 @@
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         },
         {
@@ -14405,6 +14440,20 @@
           "symbol": "EffortLevels",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "CLAUDE_RIGHTS_HOST",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "claudeCheckSaid",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -22596,6 +22645,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "bootCliPathProbesPending",
           "kinds": [
             "call"
@@ -27636,6 +27692,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "beginBootCliPathProbes",
           "kinds": [
             "call"
@@ -29540,6 +29603,13 @@
         {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
           "kinds": [
             "call"
           ]
@@ -45772,6 +45842,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "lastGoodConfig",
           "kinds": [
             "read"
@@ -55670,6 +55747,7 @@
       "from": "01-config.js",
       "to": "01d-win-cmdline.js",
       "symbols": [
+        "CMD_EXE_LINE_LIMIT",
         "batchSafeSpawn",
         "isBatchLauncher",
         "launchOptions",
@@ -56579,6 +56657,7 @@
         "BROWSER_AUTOMATION_MODES",
         "DurableJsonStore",
         "RUNTIME",
+        "awaitDesktopMcpKnown",
         "bridgedEnvKeyStripped",
         "bundledNodeExe",
         "claudeKeepsConnector",
@@ -56586,7 +56665,6 @@
         "connectorsToClis",
         "desktopMcpDetectionPending",
         "detectDesktopMcp",
-        "ensureDesktopMcpWarm",
         "generateMcpConfig",
         "lastGoodConfig",
         "mutateConfig",
@@ -58155,6 +58233,7 @@
         "prepareAgentCliSpawn",
         "readConfig",
         "selectedAgentCli",
+        "send",
         "writeToChild"
       ],
       "direction": "backward"
@@ -58276,6 +58355,7 @@
         "buildClaudeRecoveryHistory",
         "claudeProviderTailSince",
         "claudeResumeRouteKey",
+        "claudeTaskNews",
         "clearPendingPermissions",
         "clearPendingQuestions",
         "componentUpdateNote",
@@ -58561,8 +58641,7 @@
       "symbols": [
         "RUNTIME",
         "atomicWriteJson",
-        "desktopMcpDetectionPending",
-        "ensureDesktopMcpWarm",
+        "awaitDesktopMcpKnown",
         "isStorageFailure",
         "keepDamagedCopy",
         "readConfig",
@@ -59347,9 +59426,9 @@
         "connectorsToClis",
         "ensureDesktopMcpWarm",
         "generateMcpConfig",
-        "invalidateAgentCliPathCaches",
         "mutateConfig",
         "normalizeConfig",
+        "refreshAgentCliPaths",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings"
       ],
@@ -59773,6 +59852,15 @@
       "to": "04ic-effort-levels.js",
       "symbols": [
         "EffortLevels"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "07-autonomy.js",
+      "to": "05-claude-engine.js",
+      "symbols": [
+        "CLAUDE_RIGHTS_HOST",
+        "claudeCheckSaid"
       ],
       "direction": "backward"
     },
@@ -62097,6 +62185,7 @@
         "agentCliLauncherOk",
         "agentCliLauncherOkSoon",
         "atomicWriteJson",
+        "awaitDesktopMcpKnown",
         "bootCliPathProbesPending",
         "bundledNodeExe",
         "commandForSelfMcp",
@@ -63612,6 +63701,7 @@
         "atomicWriteJson",
         "authorizeRoute",
         "autoImportClaudeCodeMcp",
+        "awaitDesktopMcpKnown",
         "beginBootCliPathProbes",
         "bootCliPathProbesPending",
         "contentTypeFor",
@@ -65456,6 +65546,7 @@
       "to": "01-config.js",
       "symbols": [
         "atomicWriteJson",
+        "awaitDesktopMcpKnown",
         "buildUserEnvelope",
         "claudeDesktopEntryGap",
         "claudeKeepsConnector",
@@ -66880,6 +66971,7 @@
       "to": "01-config.js",
       "symbols": [
         "atomicWriteJson",
+        "awaitDesktopMcpKnown",
         "lastGoodConfig",
         "readJsonBody",
         "send"
@@ -72917,6 +73009,7 @@
     "07-autonomy.js->02-session-store.js",
     "07-autonomy.js->03-bridge-guard.js",
     "07-autonomy.js->04-permission-runtime.js",
+    "07-autonomy.js->05-claude-engine.js",
     "07-autonomy.js->06-provider-engine.js",
     "07-autonomy.js->08-agent-runs.js",
     "07-autonomy.js->09d-token-estimation.js",

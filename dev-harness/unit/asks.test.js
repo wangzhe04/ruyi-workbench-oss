@@ -554,6 +554,19 @@ for (const ended of [false, true]) test('held Enter cannot confirm an old draft 
   if (ended) assert.equal(results[1], false);
 });
 
+test('a question under the results of the thread is not answered by what is written about a result: it comes into sight, and the words wait', async context => {
+  const { seats, questions } = await composerPage(context), doc = page.document, shell = doc.querySelector('.app-shell');
+  const item = question([{ question: 'Which colour?' }]); seats.paint([item]); later(2000);
+  const asked = doc.querySelector('#messages > .look-asking'); asked.checkVisibility = () => !shell.classList.contains('tools-open');   // css/looks/next.css: visibility, not display
+  shell.classList.add('tools-open'); doc.getElementById('closeToolPaneBtn').onclick = () => shell.classList.remove('tools-open');
+  const words = 'make the title larger';
+  assert.deepEqual(questions.visible('s', clock), [], 'nor is its number given for a message of another box');
+  await assert.rejects(questions.take('s', words, clock), { status: 409 });
+  assert.equal(said.length, 0); assert.ok(!shell.classList.contains('tools-open'), 'now it is seen');
+  await assert.rejects(questions.take('s', words, clock), { status: 409 }, 'a second press in the same moment'); assert.equal(said.length, 0);
+  later(700); await questions.take('s', words, clock); assert.deepEqual(said.map(([, body]) => body.answers[0].answer), [[words]], 'seen, and sent again: an answer');
+});
+
 test('the repeat guard leaves line breaks, composition and the old look alone', async context => {
   await composerPage(context);
   const field = page.document.getElementById('stewardComposerInput');
