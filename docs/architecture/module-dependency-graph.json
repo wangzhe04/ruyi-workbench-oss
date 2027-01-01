@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 205,
-    "providedSymbols": 6261,
-    "requiredSymbols": 6479,
+    "providedSymbols": 6267,
+    "requiredSymbols": 6482,
     "edges": 1466,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -4245,6 +4245,7 @@
         "BRIDGED_CATALOG_INCOMPLETE_TTL_MS",
         "BRIDGED_CATALOG_SCAN_TIMEOUT_MS",
         "BRIDGED_ENTRY_START_TIMEOUT_MS",
+        "BRIDGED_FIRST_START_WAIT_MS",
         "BRIDGED_INCOMPLETE_RESCAN_WAIT_MS",
         "BRIDGED_TOOL_TIMEOUTS",
         "BRIDGED_TOOL_TIMEOUT_DEFAULT_MS",
@@ -4325,6 +4326,8 @@
         "bridgedToolCallTimeoutMs",
         "bridgedToolFunctionName",
         "bridgedToolTimeoutMs",
+        "bridgedToolsForTurn",
+        "bridgedToolsSince",
         "bridgedTurnCatalogs",
         "buildBridgedCatalog",
         "buildClaudeRecoveryHistory",
@@ -4366,6 +4369,7 @@
         "enabledToolboxComponents",
         "endLiveChild",
         "extendUserQuestion",
+        "firstStartWaits",
         "flushWorkbenchLogs",
         "formatQuestionGuidance",
         "getBridgedClient",
@@ -4391,6 +4395,7 @@
         "lastResolvedDesktopEntry",
         "lastSuccessfulClaudeModel",
         "latestLogFile",
+        "liveBridgedTools",
         "logEvent",
         "logFileIdentity",
         "logLineToHandOn",
@@ -4466,6 +4471,7 @@
         "resolveBridge",
         "resolveExternalMcpServers",
         "resolveExternalMcpServersForTurn",
+        "resolveServerById",
         "revalidateSessionExecutionPermission",
         "runAutomaticInterventionDecision",
         "safeMcpInventory",
@@ -4503,6 +4509,13 @@
         "writeWorkbenchLogChunks"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "AwakeTime",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "cp",
@@ -7361,7 +7374,7 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "resolveExternalMcpServers",
+          "symbol": "resolveServerById",
           "kinds": [
             "call"
           ]
@@ -27150,6 +27163,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "desktopMcpAutodetectWanted",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "desktopMcpDetectionPending",
           "kinds": [
             "call"
@@ -29299,6 +29319,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "resolveExternalMcpServers",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveServerById",
           "kinds": [
             "call"
           ]
@@ -54633,6 +54660,7 @@
       "from": "04-permission-runtime.js",
       "to": "00-boot.js",
       "symbols": [
+        "AwakeTime",
         "DesktopLifetimeHooks",
         "InternalMcpHooks",
         "OVERLAY_ID",
@@ -55851,7 +55879,7 @@
         "mcpShortHash",
         "mcpToolAllowed",
         "normalizeMcpToolResult",
-        "resolveExternalMcpServers",
+        "resolveServerById",
         "sanitizeServerId",
         "scanToolboxComponents",
         "toolboxMcpEntry"
@@ -61658,6 +61686,7 @@
         "beginBootCliPathProbes",
         "bootCliPathProbesPending",
         "contentTypeFor",
+        "desktopMcpAutodetectWanted",
         "desktopMcpDetectionPending",
         "detectClaudePath",
         "detectDesktopMcp",
@@ -63572,6 +63601,7 @@
         "redact",
         "resolveBridge",
         "resolveExternalMcpServers",
+        "resolveServerById",
         "sanitizeFsSegmentName",
         "scanMcpSources"
       ],

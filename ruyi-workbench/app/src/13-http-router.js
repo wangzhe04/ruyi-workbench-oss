@@ -484,7 +484,9 @@ async function handleApi(req, res, pathname) {
         // 同步 spawnSync 逐个探候选,把整个进程钉住 ~2 s —— e2e 每件的首个 /api/status 正是这一处。
         await ensureDesktopMcpWarm(config);
         const enabled = !!(config.desktopMcp && config.desktopMcp.enabled);
-        const detected = detectDesktopMcp();
+        // Switched off, with a command of its own, or not to be searched for: then nothing was asked ahead, and asking here would block the
+        // server for every Python of this computer, up to 5 s each. The components of Ruyi start in just these seconds.
+        const detected = desktopMcpAutodetectWanted(config) ? detectDesktopMcp() : null;
         const resolved = resolveExternalMcpServers(config).find(s => s.id === 'ai-computer-control') || null;
         return {
           enabled,
@@ -2004,7 +2006,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   //   变成「首屏那一两个请求优先」。下面这条历史记录留着,是为了说明这段延迟当初为什么长这样。
   //   【诚实标注·旧】这只解决「起跑那一刻」:探针开跑之后那 2 s 里到达的请求照样要等。要彻底,得把
   //   detectDesktopMcp/pickPython 改成 async spawn —— 36 号文 §2.5 已把它登记为本刀不做的后续项。
-  // /api/status 里 generateMcpConfig/detectDesktopMcp 也仍是同步路径 —— 首个请求最多付一次探针,这是接受的。
+  // /api/status 不再同步探:探测在飞时只报 probing,不需要找 Python 的设置一次也不问(desktop-probe-status.e2e)。
   const BOOT_PROBE_WARMUP_MS = 500;
   setTimeout(() => setImmediate(() => {
     const work=()=>warmWorkbenchServices(config);

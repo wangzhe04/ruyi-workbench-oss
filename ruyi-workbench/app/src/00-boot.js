@@ -641,7 +641,24 @@ const AwakeTime = (() => {
   const since = at => {
     watch(); const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0);
   };
-  return Object.freeze({ since, watch });
+  // Calls done() when this program was awake for so many milliseconds, for a limit on the answer of somebody else. What blocks this program for
+  // seconds, or the sleep of the computer, would otherwise use the limit up: the timers go off first then, and the answer that has long been
+  // in the pipe is read second (2027-01-01: a component had answered and was ended for being silent). So the time is counted in pieces, a piece
+  // that comes late counts twice its length at most, and before done() what has arrived is read. Gives back what calls it off.
+  function after(ms, done) {
+    const piece = Math.min(1000, Math.max(1, ms / 8));
+    let left = ms, timer = null, off = false;
+    const next = () => {
+      const began = Date.now();
+      timer = setTimeout(() => {
+        left -= Math.min(2 * piece, Math.max(piece, Date.now() - began));
+        if (left > 0) next(); else setImmediate(() => { if (!off) done(); });
+      }, Math.min(piece, left));
+    };
+    next();
+    return () => { off = true; clearTimeout(timer); };
+  }
+  return Object.freeze({ since, watch, after });
 })();
 
 // 路径段解码:decodeURIComponent 遇到坏的百分号编码(如 `%zz`)会抛 URIError,落到顶层就是 500 + http_unhandled。

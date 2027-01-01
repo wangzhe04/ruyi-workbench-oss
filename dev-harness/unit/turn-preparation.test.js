@@ -39,7 +39,7 @@ app.__eval(`record => {
     if (s.id === 'sess_skills') throw Object.assign(new Error('skills failed'), { code: 'work_data.read_failed' });
     return [];
   };
-  collectBridgedToolsForTurn = async () => { record('bridge'); return { tools: [], route: {} }; };
+  collectBridgedToolsForTurn = async (_, options) => { globalThis.askedForTools = options; record('bridge'); return { tools: [], route: {} }; };
   buildOpenAiTools = () => { record('native'); return [{ function: { name: 'scratchpad_write' } }]; };
   createToolLoadingState = (_c, _m, _a, tools) => ({ current: () => tools, frozenNames: () => ['scratchpad_write'] });
   TurnParts.createTurnPrompt = async p => {
@@ -130,6 +130,13 @@ test('interrupted tool history without a cursor is repaired before the new messa
   assert.equal(session.providerHistory[1].tool_call_id, call.id);
   assert.equal(call.function.arguments, '{}');
   assert.deepEqual(session.messages.map(row => row.source), [undefined, 'repair', 'repair', 'mission-driver']);
+});
+test('the turn asks for the tools of the connectors that its thread uses, and hands Stop on', async t => {
+  t.after(() => { delete globalThis.askedForTools; });
+  await begin('sess_plan', { mcpServers: ['mine'] }).done.catch(() => {});
+  const { only, signal } = globalThis.askedForTools;
+  assert.deepEqual(only, ['mine']);
+  assert.ok(signal instanceof AbortSignal && !signal.aborted);
 });
 test('the save precedes acknowledgement and a delayed skill refusal wins over the earlier rejection', async () => {
   const { session, done } = begin('sess_skills');
