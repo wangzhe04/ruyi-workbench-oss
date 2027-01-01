@@ -341,18 +341,21 @@ export function toastDurationMs(msg, kind = '') {
   return Math.min(15000, Math.max(6000, 3200 + length * 80));
 }
 // toast 通知(依赖同文件 el/$;宿主 #toastTray 在 index.html)。kind 只认 ok / err / warn(见 tool-pane.css 的 .toast.*)。
-// action: { label, onClick } puts one button behind the text.
+// action: { label, onClick } puts one button behind the text, a list of them several.
 export function toast(msg, kind = '', action = null) {
-  const t = el('div', `toast ${kind}`, action ? '' : msg);
-  if (action) {
-    const go = el('button', 'btn btn-sm', action.label);
-    go.type = 'button';
-    go.onclick = () => { t.remove(); action.onClick(); };
+  const actions = [].concat(action || []), t = el('div', `toast ${kind}`, actions.length ? '' : msg);
+  if (actions.length) {
     t.classList.add('has-action');
-    t.append(el('span', '', msg), go);
+    t.append(el('span', '', msg));
+  }
+  for (const { label, onClick } of actions) {
+    const go = el('button', 'btn btn-sm', label);
+    go.type = 'button';
+    go.onclick = () => { t.remove(); onClick(); };
+    t.append(go);
   }
   $('toastTray').appendChild(t);
-  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, action ? 9000 : toastDurationMs(msg, kind));
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, actions.length ? 9000 : toastDurationMs(msg, kind));
 }
 // 窄窗口（≤980）里左栏的搜索框不在屏上：从 Ctrl+K「在所有线程里找」留下的词看不见，自己放掉，不然左栏一直少着线程。
 // 框看得见时不动它。回 true = 放掉了（框的 input 事件会把左栏重画）。

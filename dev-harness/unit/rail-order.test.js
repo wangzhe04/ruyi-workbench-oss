@@ -93,6 +93,14 @@ test('under the hand: the thread that one has just opened comes to its place, an
   assert.deepEqual(show(enter(plan, next, 'c')), ['d:0: a T[b c]']); assert.deepEqual(show(enter(plan, next, 'n')), ['d:0: a T[b] n']); const waits = enter(plan, next, 'w'); assert.deepEqual(show(waits), ['d:0: a T[b]', 'now: w']); assert.ok(waits.two.has('w')); assert.deepEqual(show(plan), ['d:0: a T[b]']); assert.equal(enter(plan, next, 'nobody'), plan);
 });
 
+test('under the hand: a thread that begins to wait comes to the end of what is now, also out of a folded task; the others keep their order', async () => {
+  const { place, wake, idsIn } = await load(), base = [fact('r', 3, { kind: 'run' }), fact('a', 5), fact('b', 6, { task: 'm', title: 'T' }), fact('c', 7, { task: 'm', title: 'T' })], plan = place(base, { now: NOW });
+  const next = place([...base.slice(0, 2), fact('b', 1, { task: 'm', title: 'T', kind: 'wait' }), base[3]], { now: NOW }), woken = wake(plan, next, 'b'); assert.deepEqual(show(woken), ['now: r b', 'd:0: a T[c]']); assert.ok(woken.two.has('b')); assert.deepEqual(show(plan), ['now: r', 'd:0: a T[c b]']);
+  const last = wake(woken, place([...base.slice(0, 2), ...['b', 'c'].map(id => fact(id, 1, { task: 'm', title: 'T', kind: 'wait' }))], { now: NOW }), 'c'); assert.deepEqual(show(last), ['now: r b c', 'd:0: a T[]'], 'the line of the task stays where it is'); assert.equal(new Set(idsIn(last)).size, 4);
+  const none = place([fact('a', 5)], { now: NOW }), one = place([fact('a', 5), fact('n', 0, { kind: 'wait' })], { now: NOW }); assert.deepEqual(show(wake(none, one, 'n')), ['now: n', 'd:0: a']);
+  assert.equal(wake(none, place([fact('n', 0, { kind: 'wait' })], { now: NOW, only: 'run' }), 'n'), none, 'only what runs is shown: the number on top says it');
+});
+
 test('taken away: the thread goes, a task or a part without any goes with it, and the others stay', async () => {
   const { place, without } = await load(), plan = place([fact('a', 5), fact('b', 6, { task: 'm', title: 'T' }), fact('c', 1500)], { now: NOW });
   assert.deepEqual(show(without(plan, id => id === 'b')), ['d:0: a', 'd:1: c']); assert.deepEqual(show(without(plan, id => id === 'c')), ['d:0: a T[b]']);

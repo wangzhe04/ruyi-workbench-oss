@@ -28,10 +28,11 @@ const failed = row => {
 };
 // state: the one of thread-facts/mission-state (needs_you, running, done, review, stopped, …), never worked out again here. seen: somebody has looked at it since.
 // → { mark: wait|run|queue|done|fail|'', word: a key of the texts|'', need: true when something there is for the person (the line is bold) }
+// lastRun.review: its crew stands still until the person has looked at a result: that waits for him like a question.
 // review: the round is over, but the thread's own list of what must be true is not fulfilled. The head of the thread says so with the same word, and it stays until it is accepted.
 export function rowWord(row, state, seen = false) {
   const say = (mark, word, need = false) => ({ mark, word: ROW_WORDS[word], need });
-  if (state === 'needs_you') return say('wait', 'wait', true);
+  if (state === 'needs_you' || row.lastRun?.review === true) return say('wait', 'wait', true);
   if (state === 'running') { const reason = String(row.wait?.reason || ''); return row.queued === true || (reason && reason !== 'user') ? say('queue', 'queue') : say('run', 'run'); }
   if (state === 'review') return say('done', 'review', !seen);
   if (state === 'done' && !seen) return say('done', 'done', true);
@@ -221,11 +222,12 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
 
   // What the numbers on top say of a thread: run | wait | queue | fail | ''.
   const wordOf = row => rowWord(row, stateOf(row), known.has(row)), kindOf = row => { const { mark, need } = wordOf(row), kind = countedAs(mark, need); return kind === 'fail' && row.older === true ? '' : kind; };   // what came with an older part is no news
-  const aboutOf = (row, mark) => (mark === 'fail' ? trouble(row) : ['run', 'wait', 'queue'].includes(mark) ? activity(row, mark) : '');
-  const isLive = row => Boolean(row) && isLiveState(stateOf(row)), ownTask = row => (row.derived === true ? '' : String(row.missionId || ''));
+  const aboutOf = (row, mark) => (mark === 'fail' ? trouble(row) : mark === 'wait' && row.lastRun?.review ? t('rail.crewReview') : ['run', 'wait', 'queue'].includes(mark) ? activity(row, mark) : '');
+  const isLive = row => Boolean(row) && (isLiveState(stateOf(row)) || row.lastRun?.review === true), ownTask = row => (row.derived === true ? '' : String(row.missionId || ''));
   // What was put away stands in place of the list while one looks at it (「更多」 → 「已归档」).
   const away = createAway({ read: more => calls.archived(more), changed: () => { if (away.rows()) only = kept = ''; list.apply(); count(rowsNow); repaint(); } });
-  const rowOf = id => list.rowOf(id) || more().find(row => String(row.sessionId) === id) || null;
+  // What the page heard last of a thread comes first. While one searches the list is not drawn, and its own rows are those from before.
+  const rowOf = id => { const is = row => String(row.sessionId) === id; return rowsNow.find(is) || more().find(is) || list.rowOf(id); };
   const pick = createRailPick({ el, t, byId, calls, toast, fail, isLive, works: on, isAway: () => Boolean(away.rows()), rowOf, nameOf: id => threadShownTitle(rowOf(id) || {}, t('session.untitled')), chosen: li => list.spoken(li), taskOf: ownTask,
     tasks: () => [...new Map([...rowsNow].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).filter(ownTask).map(row => [ownTask(row), { id: ownTask(row), title: threadShownTitle({ title: row.missionTitle }, t('session.untitled')) }])).values()],
     apply: () => list.apply(), refresh: afterStop });
@@ -367,7 +369,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     // A line found by search looks like the others, and can be chosen like them.
     dress: (li, row, selected, guess = false) => list.dress(li, row, selected, { guess }), searched: host => list.settle(host),
     // What the menu of a line has besides: begin to choose, put away (or back, among those that were).
-    menu: () => [['rail.pick.start', 'pick', 'check'], away.rows() ? ['rail.pick.back', 'archive', 'back'] : ['rail.pick.archive', 'archive', 'archive']], does: (action, id) => (action === 'pick' ? pick.toggle(id) : void pick.put([id], !away.rows())),
+    menu: () => [['rail.pick.start', 'pick', 'check'], away.rows() ? ['rail.pick.back', 'archive', 'back'] : ['rail.pick.archive', 'archive', 'archive']], does: (action, id) => (action === 'pick' ? pick.toggle(id) : void pick.put([id], !away.rows(), true)),
     sums: sumsOf,   // the board says the same numbers as the ones on top (steward-board.js)
     // The line of a thread at work is filled in place, the list is not drawn again (steward-board.js, paintRailLive).
     live(li, row) { if (on()) list.live(li, row); },
