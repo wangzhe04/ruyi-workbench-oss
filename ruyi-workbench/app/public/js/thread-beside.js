@@ -70,10 +70,10 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
     if (came) stood = ''; else if (!wanted) stood = open();
     // It may be on its way already: pressed, sent away and pressed again, or opened in the workbench a moment ago. Then that one is waited for.
     const opening = state.openingThread, coming = !wanted && opening?.id === id ? opening.done : null, there = wanted ? wanted === id : !opening && open() === id;
-    if (!there) { wanted = id; typed = ''; if (!stood) veil(true); }
+    if (!there) { wanted = id; typed = ''; late = false; if (!stood) veil(true); }
     mark(true);
     if (there) {
-      if (late && focus) void Promise.resolve().then(() => openSession(id)).catch(() => {});   // somebody wants this one: the late one does not take its place any more
+      if (late && focus && !wanted) void Promise.resolve().then(() => openSession(id)).catch(() => {});   // somebody wants this one: the late one does not take its place any more
       if (came && focus) land(at); return Promise.resolve(true);
     }
     return Promise.resolve().then(() => coming || openSession(id)).then(() => open() === id, error => { toast(apiErrText(error), 'err'); return false; }).then(ok => {
@@ -112,7 +112,8 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   // js/thread-opening.js. Another thread is opened from elsewhere, or one has taken too long and the workbench goes back to the one before: the one asked for here is not waited for any more.
   // Where none stood before there is nothing to go back to: its name stays, and it is waited for.
   const letGo = () => { typed = ''; if (wanted) { wanted = ''; veil(false); } };
-  doc.addEventListener('ruyi:thread-creating', letGo); doc.addEventListener('ruyi:thread-shown', () => { late = false; });
+  doc.addEventListener('ruyi:thread-creating', () => { const was = wanted; letGo(); if (was) moved(open()); });   // the board does not hold it any more, either
+  doc.addEventListener('ruyi:thread-shown', () => { late = false; });
   doc.addEventListener('ruyi:thread-opening', ({ detail }) => { const id = String(detail?.id || ''); if (!isNextLook() || id === wanted) return; letGo(); if (id && state.openingThread?.id === id) moved(id); });
   doc.addEventListener('ruyi:thread-slow', event => {
     if (!wanted || stood || !threadBeside()) { late = true; return; }
@@ -121,9 +122,9 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   });
   // Without room for both it lies over his talk. Who goes over to him, or begins something new with him, wants him; and in a window that gets narrower it goes unless the person is at it.
   let his = isStewardMode(); const away = () => { if (tight?.matches && isNextLook() && threadBeside()) mark(false); };
-  onSight(() => { const now = isStewardMode(); if (now && !his) away(); if (now !== his) under = typed = picking = ''; his = now; if (!threadBeside()) veil(false); });
+  onSight(() => { const now = isStewardMode(); if (now && !his) away(); if (now !== his) under = typed = picking = ''; his = now; if (!threadBeside()) veil(false); else if (wanted && !stood) veil(true); });
   doc.addEventListener(STEWARD_NEW_THREAD_EVENT, away, true);
-  doc.addEventListener('click', ({ target }) => { if (isStewardMode() && target?.closest?.('#lensSeg [data-lens="steward"]')) away(); }, true);   // his word is pressed while a thread lies over his talk
+  doc.addEventListener('click', ({ target }) => { if (isStewardMode() && target?.closest?.('#lensSeg [data-lens="steward"]')) { away(); under = ''; } }, true);   // his word is pressed while a thread lies over his talk
   tight?.addEventListener?.('change', () => { const at = doc.activeElement; if (!shell.contains(at) && (!person || $('stewardShell').contains(at))) away(); });
   doc.addEventListener(LOOK_EVENT, () => { wanted = ''; veil(false); if (isNextLook()) { if (drawer.isOpen()) drawer.closeDrawer(); } else mark(false); });
   doc.addEventListener('keydown', event => {

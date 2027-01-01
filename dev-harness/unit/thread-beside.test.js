@@ -51,7 +51,7 @@ test('a thread that cannot be read: nothing stands there, or the one of before',
 });
 
 test('the workbench goes over to another thread, or has none any more: the board hears of it', async () => {
-  const mine = one; await one.openThread('a'); one.setMoved(id => { moved.push(id); if (!id && mine === one) mine.away(); });
+  const mine = one, told = moved; await one.openThread('a'); one.setMoved(id => { told.push(id); if (!id && mine === one) mine.away(); });
   state.currentSession = { id: 'd' }; tell('ruyi:thread-shown'); assert.deepEqual(moved, ['d']);
   $('threadNameBtn').focus(); state.currentSession = null; tell('ruyi:thread-gone');
   assert.deepEqual([moved.at(-1), one.isOpen(), closed.length], ['', false, 0], 'gone is not shut by the person: he may put the next one there');
@@ -121,6 +121,14 @@ test('one that took too long is given up; who then presses the one that stands t
   page.document.dispatchEvent(new CustomEvent('ruyi:thread-slow', { cancelable: true, detail: { id: 'b' } })); page.document.dispatchEvent(new CustomEvent('ruyi:thread-opening', { detail: { id: 'a' } })); state.openingThread = null; tell('ruyi:thread-not-created');
   await one.openThread('a', { focus: false }); await settle(); assert.deepEqual([...opening.keys()], ['b'], 'nobody has pressed anything');
   await one.openThread('a'); await settle(); assert.deepEqual([...opening.keys()], ['b', 'a'], 'asked for again: what was asked for before counts no more');
+  void one.openThread('c'); await settle(); const read = opening.get('c'); const twice = one.openThread('c'); await settle(); assert.equal(opening.get('c'), read, 'the next one, pressed twice, is read once');
+  read.done(); await twice; await settle(); assert.deepEqual([one.currentSessionId(), moved.includes('')], ['c', false]);
+});
+
+test('a walk through the workbench while a thread is read: its talk is not taken for the one that stood in the workbench', async () => {
+  void one.openThread('b'); await settle(); steward = false; page.lens('classic'); assert.equal($('messages').style.opacity, '', 'there it is in sight');
+  steward = true; page.lens('steward'); assert.deepEqual([one.currentSessionId(), $('messages').style.opacity], ['b', '0']);
+  steward = false; page.lens('classic'); tell('ruyi:thread-creating'); assert.equal(moved.at(-1), 'a', 'a new one is made: the board does not hold the one that was being read');
 });
 
 test('words typed in the workbench are an old draft beside him, and a box to tick is no writing', async () => {
@@ -149,6 +157,7 @@ test('his word is pressed while a thread lies over his talk: he is there', async
   const word = page.document.querySelector('#lensSeg [data-lens="steward"]');
   await one.openThread('a'); word.click(); assert.equal(one.isOpen(), true, 'with room for both nothing is in the way');
   page.width = 1100; word.click(); assert.equal(one.isOpen(), false);
+  await one.openThread('a'); one.away(); word.click(); assert.equal(await one.openThread('a', { focus: false }), false, 'also when it is pressed while a page of his is open');
 });
 
 test('a page of his takes its place for a while; shutting it says so', async () => {
