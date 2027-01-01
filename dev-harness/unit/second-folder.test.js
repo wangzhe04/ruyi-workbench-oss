@@ -95,7 +95,7 @@ test('gone, moved, or suddenly around the own folder: it counts for nothing, and
   fs[process.platform === 'win32' ? 'rmdirSync' : 'unlinkSync'](t.second); fs.renameSync(away, t.second); assert.equal(state(), 'ok'); assert.equal(await t.may(file), true);
   await F.readOnly(t.session.id); const within = { ...t.session, cwd: make('t' + count, 'more', 'work') };
   assert.equal(state(within), 'inside'); assert.equal((await S.guardFileToolPath(path.join(within.cwd, 'x.txt'), { session: within, config: t.config, effectivePermissionMode: 'default' }, { tool: 'file_write', write: true })).ok, true, 'the own folder is never held');
-  assert.deepEqual(F.forClaude(within, t.config, [t.second]), { dirs: [], deny: [] });
+  assert.deepEqual(F.forClaude(within, t.config, [t.second]), { dirs: [], deny: [], hold: true }, 'no rule can leave out the own folder: Claude Code asks Ruyi (05a)');
   const link = path.join(root, 'picked' + count), real = make('t' + count, 'real'); fs.symlinkSync(real, link, 'junction'); await F.remove(t.session.id, t.second); await F.add(t.session.id, link);
   assert.deepEqual([F.view(t.session, t.config).path, F.view(t.session, t.config).real, await t.may(path.join(link, 'x')), await t.may(path.join(real, 'x'))], [link, real, true, true]);
   fs[process.platform === 'win32' ? 'rmdirSync' : 'unlinkSync'](link); fs.symlinkSync(home, link, 'junction'); assert.equal(await t.may(path.join(link, 'x')), false, 'the link leads elsewhere now: the folder that was given stays the same');
@@ -114,7 +114,7 @@ test('the own folder moves into a read only one: only the own folder may be chan
   const around = { ...t.session, cwd: path.dirname(t.second) }; assert.deepEqual([look(around), await may(around, path.join(t.second, 'old.txt'), 'bypass')], [['ok', undefined, 'read'], false], 'the other way round it stays closed as a whole');
   // The model hears it; Claude Code is not given the folder, so what it asks about there is refused.
   for (const [locale, said] of [['zh-CN', /工作目录在它里面，可以改；里面别的地方不能改/], ['en-US', /working directory lies in it and may be changed, everything else in it may not/]]) assert.match(F.note(within, t.config, S.getPromptPack(locale).toolProtocol), said);
-  assert.deepEqual(F.forClaude(within, t.config), { dirs: [], deny: [] }); const claude = { session: within, sessionId: within.id, config: t.config };
+  assert.deepEqual(F.forClaude(within, t.config), { dirs: [], deny: [], hold: true }); const claude = { session: within, sessionId: within.id, config: t.config };
   assert.match((await S.cliWriteTarget({ file_path: path.join(t.second, 'old.txt') }, claude, 'cli_write')).refusal?.error || '', /additional folder/); assert.deepEqual(await S.cliWriteTarget({ file_path: path.join(work, 'x.txt') }, claude, 'cli_write'), {});
   // Switched off in the settings: the same.
   const off = settings({ workspaces: [{ path: t.second, read: true, write: false, execute: true }] }); await F.add(t.session.id, t.second); assert.deepEqual(look(within, off), ['inside', true, 'edit']);
@@ -179,8 +179,8 @@ test('Claude Code: the folder with --add-dir, read only as a rule for its file t
   await F.readOnly(t.session.id);
   const { dirs, deny } = F.forClaude(t.session, t.config), named = process.platform === 'win32' ? '//' + t.second[0].toLowerCase() + t.second.slice(2).replaceAll('\\', '/') : '/' + t.second;
   assert.deepEqual([dirs, deny], [[t.second], [`Edit(${named}/**)`]]); assert.ok((await args())[(await args()).indexOf('--disallowedTools') + 1].endsWith(deny[0]));
-  const shut = settings({ workspaces: [{ path: t.second, read: false, write: true, execute: true }] }); assert.deepEqual([F.view(t.session, shut).state, F.forClaude(t.session, shut)], ['closed', { dirs: [], deny }], 'reading switched off as well: read only stays');
-  fs.renameSync(t.second, t.second + '-x'); assert.deepEqual(F.forClaude(t.session, t.config), { dirs: [], deny }, 'not there just now'); fs.renameSync(t.second + '-x', t.second); await F.add(t.session.id, t.second); assert.deepEqual(F.forClaude(t.session, shut), { dirs: [], deny: [] });
+  const shut = settings({ workspaces: [{ path: t.second, read: false, write: true, execute: true }] }); assert.deepEqual([F.view(t.session, shut).state, F.forClaude(t.session, shut)], ['closed', { dirs: [], deny, hold: true }], 'reading switched off as well: read only stays');
+  fs.renameSync(t.second, t.second + '-x'); assert.deepEqual(F.forClaude(t.session, t.config), { dirs: [], deny, hold: true }, 'not there just now'); fs.renameSync(t.second + '-x', t.second); await F.add(t.session.id, t.second); assert.deepEqual(F.forClaude(t.session, shut), { dirs: [], deny: [] });
   const odd = make('t' + count, 'old (1), [x]! 资料 & more'); await F.add(t.session.id, odd); await F.readOnly(t.session.id, odd); assert.match(F.forClaude(t.session, t.config).deny[0], /\/old \?1\?\? \?x\?\? 资料 \? more\/\*\*\)$/, 'signs that mean something in a rule');
   // A turn that runs: read only and taken away reach it as rules; what it never had needs none.
   const said = [], rights = () => ({ mode: 'default', off: F.forClaude(t.session, t.config, [odd]).deny }), began = rights();

@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 205,
-    "providedSymbols": 6265,
-    "requiredSymbols": 6492,
-    "edges": 1466,
+    "providedSymbols": 6285,
+    "requiredSymbols": 6496,
+    "edges": 1467,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -3383,6 +3383,10 @@
         "BRIDGED_STEP_LIST_ARGS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
+        "CLI_CHECK_FAILED",
+        "CLI_OWN_DATA",
+        "CLI_PLACE_UNKNOWN",
+        "CLI_SETTINGS",
         "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
@@ -3438,6 +3442,11 @@
         "buildRevealSpawn",
         "classifyCodeEditorExecutable",
         "cleanupExternalDiffCache",
+        "cliHeldPlace",
+        "cliHeldWrite",
+        "cliShareUnknown",
+        "cliWriteCheck",
+        "cliWritePaths",
         "cliWriteTarget",
         "codeEditorLabel",
         "componentPlaces",
@@ -3459,10 +3468,12 @@
         "guardWorkspacePath",
         "hasDesktopMcpServer",
         "homeRealpathSync",
+        "hostIsThisComputer",
         "installedCodeEditorCandidates",
         "invalidFileName",
         "isAutoLoadedLaunchConfigPath",
         "isBrowserDocumentTarget",
+        "isClaudeSetting",
         "isDesktopComponentTool",
         "isOsCriticalPath",
         "isProgramFilePath",
@@ -3673,6 +3684,13 @@
           ]
         },
         {
+          "provider": "00b-ruyi-names.js",
+          "symbol": "RUYI_MCP_SERVER_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "00c-program-start.js",
           "symbol": "programToStart",
           "kinds": [
@@ -3740,6 +3758,13 @@
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "bridgedWriteRelativePathArg",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -3865,7 +3890,8 @@
           "provider": "04-permission-runtime.js",
           "symbol": "isEquivalentDesktopAccServer",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -7788,8 +7814,17 @@
       "layer": "engine",
       "note": "3.3:回合中途改了权限档或关了命令/桌面开关时告诉正在跑的 Claude Code 进程(followCliRights/followClaudeRights);该用什么、事件总线、日志都由调用方传进来;零出边,不进任何环",
       "provides": [
+        "CLAUDE_CHECK_ANSWER_MS",
+        "CLAUDE_CHECK_ID",
+        "CLAUDE_CHECK_SECONDS",
+        "CLAUDE_COMMAND_MS",
         "CLAUDE_CONTROL_WAIT_MS",
+        "CLAUDE_NEXT_MS",
+        "CLAUDE_REST_MS",
+        "CLAUDE_SILENT_MS",
         "claudeControl",
+        "claudeWorkLeft",
+        "claudeWriteCheck",
         "followClaudeRights",
         "followCliRights"
       ],
@@ -8474,6 +8509,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "buildDeliveryRevisionPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteCheck",
           "kinds": [
             "call"
           ]
@@ -13561,6 +13603,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "buildDeliveryRevisionPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteCheck",
           "kinds": [
             "call"
           ]
@@ -54486,6 +54535,14 @@
     },
     {
       "from": "03-bridge-guard.js",
+      "to": "00b-ruyi-names.js",
+      "symbols": [
+        "RUYI_MCP_SERVER_ID"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "03-bridge-guard.js",
       "to": "00c-program-start.js",
       "symbols": [
         "programToStart",
@@ -54533,6 +54590,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "BRIDGED_WRITE_PATH_ARGS",
+        "bridgedWriteRelativePathArg",
         "collectBridgedWriteTargets",
         "journalConfirmAfterImages",
         "journalCurrentFileImage",
@@ -56458,6 +56516,7 @@
         "SecondFolderHooks",
         "buildAttachmentPrompt",
         "buildDeliveryRevisionPrompt",
+        "cliWriteCheck",
         "cwdWarning",
         "normalizeCwd",
         "stewardAssignmentReceipt"
@@ -57816,6 +57875,7 @@
         "WriteBoundaryHooks",
         "buildAttachmentPrompt",
         "buildDeliveryRevisionPrompt",
+        "cliWriteCheck",
         "existsExecutableAsync",
         "guardFileToolPath",
         "guardWorkspacePath",
