@@ -10034,12 +10034,14 @@
         "STEWARD_EYES_CHARS",
         "STEWARD_GOES_OUT",
         "STEWARD_GOES_TO",
+        "STEWARD_GOES_TO_CODE",
         "STEWARD_ID_OPAQUE_RE",
         "STEWARD_ID_SESSION_RE",
         "STEWARD_KNOWN_WORKSPACE_LIMITS",
         "STEWARD_LAST_SAY_CHARS",
         "STEWARD_MEMORY_KINDS",
         "STEWARD_MEMORY_LIMITS",
+        "STEWARD_NAMES_A_PLACE",
         "STEWARD_NEUTRAL_GT",
         "STEWARD_NEUTRAL_LT",
         "STEWARD_NOTIFY_KINDS",
@@ -10155,7 +10157,6 @@
         "stewardMayAct",
         "stewardMayTightenTo",
         "stewardMemoryTerms",
-        "stewardOnlyNamed",
         "stewardOpenAiFallback",
         "stewardPaidCall",
         "stewardPaidSubmissionReason",
@@ -10230,6 +10231,8 @@
         "stewardTrimSayAtSentence",
         "stewardTurnTaint",
         "stewardWatchedThread",
+        "stewardWithoutMessage",
+        "stewardWithoutNames",
         "stewardWordsOfName",
         "stewardWorkspaceLabels",
         "stewardWorkspaceRootFor",
@@ -31728,7 +31731,9 @@
         "stewardFolderClaims",
         "stewardFolderTaken",
         "stewardFreelyStops",
+        "stewardHeardBefore",
         "stewardLastAssistantText",
+        "stewardLastingHeard",
         "stewardLaunchReceipt",
         "stewardLiveTurnPermissionMode",
         "stewardMarkTurnReadThreads",
@@ -32266,6 +32271,13 @@
         {
           "provider": "13i-steward-inbox.js",
           "symbol": "stewardPresenceRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardUserDirected",
           "kinds": [
             "call"
           ]
@@ -35116,6 +35128,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardHeardBefore",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardLiveTurnPermissionMode",
           "kinds": [
             "call"
@@ -35746,6 +35765,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardLastingHeard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardMarkTurnReadThreads",
           "kinds": [
             "call"
@@ -35810,13 +35836,6 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardThreadsOutside",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardTurnHeardOutside",
           "kinds": [
             "call"
           ]
@@ -37632,6 +37651,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardLastingHeard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardPickedRoute",
           "kinds": [
             "call"
@@ -37654,13 +37680,6 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardThreadPermissionMode",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardTurnHeardOutside",
           "kinds": [
             "call"
           ]

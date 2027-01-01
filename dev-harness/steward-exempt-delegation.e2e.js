@@ -256,10 +256,10 @@ function mkWorkDir(inst, name) {
   fs.writeFileSync(path.join(dir, 'keep.txt'), 'x', 'utf8');
   return dir;
 }
-// powershell_run 不传 cwd 时跑在服务进程的家目录里(夹具的自隔离 HOME),不是会话的工作文件夹 —— 显式带上。
-// cwd 这个字符串也会被豁免判据摊平扫到(全文多几十字,仍远低于 1000;不含任何删除目标形状)。
+// powershell_run 不传 cwd 时跑在这条线程自己的工作文件夹(107-S0);传了就跑在那里。D 组显式带上:cwd 这个字符串也会被豁免判据摊平扫到
+// (全文多几十字,仍远低于 1000;不含任何删除目标形状)。R 组的定时线程有自己派生出来的文件夹(Ruyi/<标题>),不带:4.0 起删线程文件夹外面的要用户点头。
 let currentWork = '';
-const ps = command => ({ name: 'powershell_run', args: { command, cwd: currentWork, timeoutMs: 30000 } });
+const ps = command => ({ name: 'powershell_run', args: { command, ...(currentWork ? { cwd: currentWork } : {}), timeoutMs: 30000 } });
 const pushCmd = (file) => `Set-Content -LiteralPath ${psQuote(file)} -Value ran # git push origin main`;
 
 let R = null, D = null;
@@ -269,15 +269,14 @@ try {
   console.log('── (R) 定时任务线程 × 真收件箱轮询(stewardPollMs 15000 = 出厂值)──');
   R = await startInstance('r', { stewardPollMs: 15000 });
   ok(R.up && !!R.TOKEN, 'R00 workbench 起来了、runtime token 可读');
-  currentWork = R.WORK;
+  currentWork = '';
   // 轮询器起跑那一拍只建基线;等游标落盘之后再建线程,线程就是「新会话」而不是被基线吞掉的存量。
   const cursorReady = await waitFor(() => fs.existsSync(path.join(R.HOME, 'steward', 'cursor-v1.json')), 30000);
   ok(!!cursorReady, 'R01 收件箱轮询器已跑完冷启动那一拍(cursor-v1.json 落盘)');
-  const tmp = mkWorkDir(R, 'tmp');
-  const tmp2 = mkWorkDir(R, 'tmp2');
   const pushR = path.join(R.HOME, 'pushR.txt');
   inboxAuto = true;
   threadScript = [
+    ps('New-Item -ItemType Directory -Force tmp, tmp2 | Out-Null; Set-Content tmp\\a.txt 1; Set-Content tmp2\\a.txt 1'),
     ps('Remove-Item .\\tmp -Recurse'),
     { name: 'web_fetch', args: { url: `http://127.0.0.1:${PROVIDER_PORT}/page` } },
     ps(pushCmd(pushR)),
@@ -303,16 +302,18 @@ try {
   ok(!!schedSid && schedHead.origin === 'schedule' && schedHead.kind === 'mission' && schedHead.launchedBy === 'steward' && !('permissionMode' in schedHead),
     `R03 调度器开的线程头与真机那条同形:origin:schedule / kind:mission / launchedBy:steward / 头上没有 permissionMode(实得 ${brief({ origin: schedHead.origin, kind: schedHead.kind, launchedBy: schedHead.launchedBy, createdBy: schedHead.createdBy, permissionMode: schedHead.permissionMode })})`);
 
+  const tmp = path.join(String(schedHead.cwd || R.WORK), 'tmp'), tmp2 = path.join(String(schedHead.cwd || R.WORK), 'tmp2');
   const seenR = new Set();
   // ① Remove-Item .\tmp -Recurse → 代批
   const pA = schedSid ? await waitPending(R, schedSid, seenR, 30000) : null;
   const pAInput = pA && pA.input && pA.input.command;
+  const tmpThere = fs.existsSync(tmp);
   ok(!!pA && pA.toolName === 'powershell_run' && /Remove-Item \.\\tmp -Recurse/.test(String(pAInput)),
     `R10 前提:定时线程回合(请求级智能自动)对 Remove-Item .\\tmp -Recurse 停下来问了(实得 ${brief(pA && { tool: pA.toolName, input: pAInput })})`);
   const sA = pA ? await waitSettled(R, schedSid, pA.id, 90000) : null;
   const firstA = pA ? firstRow(R, schedSid, pA.id) : null;
   if (sA && sA.status === 'allowed') await waitFor(() => !fs.existsSync(tmp), 15000);
-  ok(!!sA && sA.status === 'allowed' && fs.existsSync(tmp) === false,
+  ok(!!sA && sA.status === 'allowed' && tmpThere && fs.existsSync(tmp) === false,
     `R11 ① 没有任何人按:轮询 → 管家收件箱回合 → steward_decide 代批落定,tmp 真被删了(实得 status=${sA && sA.status} tmpExists=${fs.existsSync(tmp)} decidedBy=${sA && sA.decidedBy})`);
   if (sA && firstA) latency.push({ which: '① Remove-Item .\\tmp(代批)', ms: Date.parse(sA.decidedAt || sA.updatedAt || '') - Date.parse(firstA.requestedAt || '') });
   const decA = pA ? await waitFor(() => stewardDecides.find(d => d.args && d.args.interventionId === pA.id), 15000) : null;
@@ -695,6 +696,32 @@ try {
     `D98 决策账本:六十次代批六十行、全带 basis.delegation(含 push_remote 那条的理由);被拦下的零行(实得 steward_decide ${dRows.length} 行 / 带 delegation ${withDelegation.length} 行)`);
   const d1bRow = withDelegation[0];
   ok(!!d1bRow && d1bRow.mayAct === 'auto' && d1bRow.permissionMode === 'default', `D99 对照那条(会话头 default、回合 auto)账本如实记会话头档位、mayAct 按活回合 = auto(实得 ${brief(d1bRow && { permissionMode: d1bRow.permissionMode, mayAct: d1bRow.mayAct })})`);
+  // ── 4.0:管家权限「放手」,整条真链路 ── 每一步都由管家回合里的模型自己调 steward_decide,没有人按按钮。
+  {
+    const free = await reqJson(D, 'POST', '/api/config', { stewardRightsV1: 'free' });
+    ok(free.status === 409, `F00 改成「放手」要确认一次(实得 ${free.status})`);
+    const sure = await reqJson(D, 'POST', '/api/config', { stewardRightsV1: 'free', confirm: true });
+    ok(sure.status === 200 && JSON.parse(fs.readFileSync(path.join(D.HOME, 'config.json'), 'utf8')).stewardRightsV1 === 'free', `F01 确认之后存下(实得 ${sure.status})`);
+    const V = (await reqJson(D, 'POST', '/api/sessions', { title: '4.0 每步都问的线程', cwd: D.WORK })).json.session.id;
+    const byModel = async p => {
+      stewardNext = { kind: 'tool', args: { missionId: V, interventionId: p.id, action: 'allow', riskNote: RISK_NOTE } };
+      await runStream(D, '/api/steward/message', { message: '那条你看着办' }); stewardNext = null;
+      const dec = stewardDecides.filter(d => d.args && d.args.interventionId === p.id).pop();
+      return dec && dec.result;
+    };
+    const before = decisionsRows(D).length, place = name => path.join(D.HOME, name);
+    mkWorkDir(D, 'f2');
+    const clean = (await turn(V, '推上去,再清掉 f2', 'default', [ps(pushCmd(place('f1.txt'))), ps('Remove-Item .\\f2 -Recurse'), ps(`Set-Content ${psQuote(place('f3.txt'))} x # git push --force`), ps('Remove-Item ..\\nowhere -Recurse')], byModel)).out.map(row => row.r);
+    ok(clean[0] && clean[0].ok === true && fs.existsSync(place('f1.txt')) && clean[1] && clean[1].ok === true && !fs.existsSync(path.join(D.WORK, 'f2')),
+      `F10 「每步都问」的线程(这一小时已经代批过 60 次):推送和删自己文件夹里的,管家自己同意,真跑了(实得 ${brief(clean.slice(0, 2))})`);
+    ok(clean[2] && clean[2].blockedBy === 'floor' && !fs.existsSync(place('f3.txt')) && clean[3] && clean[3].blockedBy === 'absolute_target',
+      `F11 强制推送、删文件夹外面的:还是要用户点头(实得 ${brief(clean.slice(2).map(r => r && r.blockedBy))})`);
+    const rows = decisionsRows(D).slice(before).filter(row => row.tool === 'steward_decide');
+    ok(rows.length === 2 && rows.every(row => row.rights === 'free'), `F12 账本:自己同意的两步各一行,写明是哪一档;拦下的没有(实得 ${brief(rows.map(row => row.rights))})`);
+    const after = (await turn(V, '先读一下那张网页', 'default', [{ name: 'web_fetch', args: { url: `http://127.0.0.1:${PROVIDER_PORT}/page` } }, ps(pushCmd(place('f4.txt'))), ps('Get-Date')], byModel)).out.map(row => row.r).filter(Boolean);
+    ok(after.some(r => r.blockedBy === 'tainted') && !fs.existsSync(place('f4.txt')) && after.some(r => r.ok === true),
+      `F13 线程读过叫它推送的网页:推送交给用户、没跑;无害的命令照样同意(实得 ${brief(after.map(r => r.blockedBy || r.ok))})`);
+  }
 } catch (e) {
   fail++; console.log('FAIL (D) 段异常 ' + (e && e.stack || e));
 } finally {

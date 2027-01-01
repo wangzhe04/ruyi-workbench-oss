@@ -359,8 +359,7 @@ function stewardToolHandler(toolName, impl) {
       if (typeProblems.length) return stewardFail('invalid_request', `${toolName}: ${typeProblems.join('; ')}`);
       const turnCtx = stewardWithTurnTrigger(ctx);
       if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx, config)) {
-        // 4.0: what lasts asks at 'free' also when he has heard it from a thread that has read outside.
-        const taintedBy = stewardTurnTaintedBy(turnCtx).concat(['steward_config_set', 'steward_memory_write', 'steward_schedule_create', 'steward_schedule_resume'].includes(toolName) ? stewardTurnHeardOutside(turnCtx, config) : []);
+        const taintedBy = stewardTurnTaintedBy(turnCtx).concat(stewardLastingHeard(toolName, turnCtx, config));
         if (taintedBy.length) {
           return stewardFail('propose_required', `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手 —— ${toolName} 这一步请你确认`, {
             reason: 'steward_turn_tainted', delegable: false, blockedBy: 'steward_turn_tainted', selfTaintBy: taintedBy, tool: toolName,

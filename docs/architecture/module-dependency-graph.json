@@ -4,12 +4,12 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 205,
-    "providedSymbols": 6313,
-    "requiredSymbols": 6528,
-    "edges": 1469,
-    "forwardEdges": 66,
+    "providedSymbols": 6318,
+    "requiredSymbols": 6530,
+    "edges": 1470,
+    "forwardEdges": 67,
     "duplicateProvides": 0,
-    "stronglyConnectedComponents": 1
+    "stronglyConnectedComponents": 2
   },
   "modules": [
     {
@@ -10250,12 +10250,14 @@
         "STEWARD_EYES_CHARS",
         "STEWARD_GOES_OUT",
         "STEWARD_GOES_TO",
+        "STEWARD_GOES_TO_CODE",
         "STEWARD_ID_OPAQUE_RE",
         "STEWARD_ID_SESSION_RE",
         "STEWARD_KNOWN_WORKSPACE_LIMITS",
         "STEWARD_LAST_SAY_CHARS",
         "STEWARD_MEMORY_KINDS",
         "STEWARD_MEMORY_LIMITS",
+        "STEWARD_NAMES_A_PLACE",
         "STEWARD_NEUTRAL_GT",
         "STEWARD_NEUTRAL_LT",
         "STEWARD_NOTIFY_KINDS",
@@ -10371,7 +10373,6 @@
         "stewardMayAct",
         "stewardMayTightenTo",
         "stewardMemoryTerms",
-        "stewardOnlyNamed",
         "stewardOpenAiFallback",
         "stewardPaidCall",
         "stewardPaidSubmissionReason",
@@ -10446,6 +10447,8 @@
         "stewardTrimSayAtSentence",
         "stewardTurnTaint",
         "stewardWatchedThread",
+        "stewardWithoutMessage",
+        "stewardWithoutNames",
         "stewardWordsOfName",
         "stewardWorkspaceLabels",
         "stewardWorkspaceRootFor",
@@ -32036,7 +32039,9 @@
         "stewardFolderClaims",
         "stewardFolderTaken",
         "stewardFreelyStops",
+        "stewardHeardBefore",
         "stewardLastAssistantText",
+        "stewardLastingHeard",
         "stewardLaunchReceipt",
         "stewardLiveTurnPermissionMode",
         "stewardMarkTurnReadThreads",
@@ -32574,6 +32579,13 @@
         {
           "provider": "13i-steward-inbox.js",
           "symbol": "stewardPresenceRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardUserDirected",
           "kinds": [
             "call"
           ]
@@ -35430,6 +35442,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardHeardBefore",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardLiveTurnPermissionMode",
           "kinds": [
             "call"
@@ -36062,6 +36081,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardLastingHeard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardMarkTurnReadThreads",
           "kinds": [
             "call"
@@ -36126,13 +36152,6 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardThreadsOutside",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardTurnHeardOutside",
           "kinds": [
             "call"
           ]
@@ -37956,6 +37975,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardLastingHeard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardPickedRoute",
           "kinds": [
             "call"
@@ -37978,13 +38004,6 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardThreadPermissionMode",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardTurnHeardOutside",
           "kinds": [
             "call"
           ]
@@ -66561,6 +66580,7 @@
         "stewardClampInt",
         "stewardDecisionsRead",
         "stewardFail",
+        "stewardLastingHeard",
         "stewardMarkTurnReadThreads",
         "stewardMemoryScopeLabel",
         "stewardMutateMemory",
@@ -66571,7 +66591,6 @@
         "stewardReadSessionHead",
         "stewardRightsNow",
         "stewardThreadsOutside",
-        "stewardTurnHeardOutside",
         "stewardTurnTaintedBy"
       ],
       "direction": "backward"
@@ -67291,6 +67310,14 @@
       "direction": "backward"
     },
     {
+      "from": "13j-steward-tool-base.js",
+      "to": "13k-steward-threads.js",
+      "symbols": [
+        "stewardUserDirected"
+      ],
+      "direction": "forward"
+    },
+    {
       "from": "13k-steward-threads.js",
       "to": "00-boot.js",
       "symbols": [
@@ -67981,6 +68008,7 @@
         "stewardFail",
         "stewardFillQuestionIds",
         "stewardFreelyStops",
+        "stewardHeardBefore",
         "stewardLiveTurnPermissionMode",
         "stewardMarkTurnTainted",
         "stewardMemoryScopeMatches",
@@ -68793,11 +68821,11 @@
         "stewardAppendDecision",
         "stewardFail",
         "stewardLastAssistantText",
+        "stewardLastingHeard",
         "stewardPickedRoute",
         "stewardQuickThread",
         "stewardReadSessionHead",
         "stewardThreadPermissionMode",
-        "stewardTurnHeardOutside",
         "stewardTurnTaintedBy"
       ],
       "direction": "backward"
@@ -70932,6 +70960,11 @@
       "13e-pretender-index.js",
       "13f-native-tool-schemas.js",
       "13s-scheduler.js"
+    ],
+    [
+      "13aa-steward-delivery.js",
+      "13j-steward-tool-base.js",
+      "13k-steward-threads.js"
     ]
   ],
   "cycleEdgeKeys": [
@@ -71135,6 +71168,7 @@
     "13-http-router.js->13e-pretender-index.js",
     "13-http-router.js->13f-native-tool-schemas.js",
     "13-http-router.js->13s-scheduler.js",
+    "13aa-steward-delivery.js->13j-steward-tool-base.js",
     "13b-api-domain-routes.js->00-boot.js",
     "13b-api-domain-routes.js->01-config.js",
     "13b-api-domain-routes.js->02-session-store.js",
@@ -71163,6 +71197,9 @@
     "13e-pretender-index.js->08-agent-runs.js",
     "13e-pretender-index.js->13d-core-domain-routes.js",
     "13f-native-tool-schemas.js->07-autonomy.js",
+    "13j-steward-tool-base.js->13k-steward-threads.js",
+    "13k-steward-threads.js->13aa-steward-delivery.js",
+    "13k-steward-threads.js->13j-steward-tool-base.js",
     "13s-scheduler.js->00-boot.js",
     "13s-scheduler.js->01-config.js",
     "13s-scheduler.js->02-session-store.js",
@@ -71236,6 +71273,7 @@
     "13-http-router.js->13d-core-domain-routes.js",
     "13-http-router.js->13e-pretender-index.js",
     "13-http-router.js->13s-scheduler.js",
-    "13d-core-domain-routes.js->13e-pretender-index.js"
+    "13d-core-domain-routes.js->13e-pretender-index.js",
+    "13j-steward-tool-base.js->13k-steward-threads.js"
   ]
 }

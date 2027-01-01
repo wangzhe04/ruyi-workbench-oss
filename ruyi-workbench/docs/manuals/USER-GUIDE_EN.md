@@ -854,7 +854,9 @@ Settings → **Steward** → **Steward's rights** (4.0, new look). The default i
 - **Careful**: what you ask for is done. What the steward wants to do by itself, and also approving a thread's request,
   changing a thread's folder, changing settings and letting a thread do more, becomes a button for you. Everything under
   "Adjust one by one" is off and cannot be pressed.
-- **As now**: the same as before. The next two parts describe this level.
+- **As now**: the same as before; the next two parts describe this level. One thing is stricter: a forced push, deleting
+  outside the thread's folder and reading keys were sometimes approved by the steward. Now these always need your yes, as
+  listed below.
 - **Free hand**: when a thread stops to ask, the steward says yes for you, also for threads that ask at every step, and
   whether you are there or not. It answers a thread's questions without needing grounds, and it changes a thread's folder
   and the settings (not rights and connectors) without asking first. Afterwards it tells you in one line of its answer and writes it into the action
@@ -869,8 +871,8 @@ button that it offers.
   repository or a database, formatting. Also shutting down and changes to the registry.
 - Mail, and messages sent through a connector.
 - Payments and paid generation.
-- Reading passwords and keys, signing in and changing accounts, switching off a protection such as the firewall or the
-  check of certificates.
+- Reading passwords and keys, signing in and changing accounts, giving others access, switching off a protection such as
+  the firewall or the check of certificates.
 - A command that cannot be read whole.
 - The steward's own rights, and switching a thread to "Never asks".
 - While you are away: creating, deleting or running a scheduled task early.
@@ -887,7 +889,9 @@ rights.** At Free hand:
 - Once a thread has read a web page, it needs your yes for a plan, to delete, push, send, go online, install or close
   programs, and to change something through a connector.
 - Once the steward has read what such a thread wrote, the same steps of other threads need your yes as well, and so do
-  changing a setting, remembering something and creating a scheduled task. This still holds in the next turn.
+  changing a setting, remembering something and creating a scheduled task.
+- All this holds up to and with the turn in which you next say something. A setting or a memory that you ask for yourself in
+  that turn is done.
 
 At Free hand the steward also says yes to `git push`, to publishing a package and to requests that go out. If you do not want
 that, untick "Let the steward approve some requests under its rules" under "Adjust one by one"; the rest stays as it is.
