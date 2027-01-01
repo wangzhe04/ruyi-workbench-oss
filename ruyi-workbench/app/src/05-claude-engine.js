@@ -28,11 +28,12 @@
 // ============================================================================
 // 主回合的 Claude 进程跟着此刻的权限走(05a)。它没带权限问话工具起的(智能自动 / 全自动),改严之后问不了人,只会拒 —— 也要说清楚。
 // second: what this process was started with for the second folder of the thread (03ab forClaude). A folder that the thread has no longer is denied.
+// second.off: the tools that were switched off when its arguments were made (buildArgs). Much is waited for between that and its start, and what changes meanwhile is news to it.
 // helpers(): those at work now, { id, call }. What only a process with something read only does hangs on guarded() of 05a; for every other one nothing here is new.
 function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] }, helpers, silence }) {
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
   let asksRuyi = false, bare = false; const mine = () => activeChildren.get(session.id) === reg;
-  const rights = (mode, now, folder) => { asksRuyi ||= folder.hold === true; bare = folder.bare === true; return { mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny], hold: folder.hold }; };
+  const rights = (mode, now, folder) => { asksRuyi ||= folder.hold === true; bare = folder.bare === true; return { mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...(folder.off || claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] })), ...folder.deny], hold: folder.hold }; };
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
   // What the page is told. level: it is about the level, not about a switch. asked: the thread has another level, the process has not answered yet (that takes up to ten seconds). kept: it does not take it.
   // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
@@ -105,7 +106,8 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
       await DesktopHandsHooks.ready?.(config);   // 13by: whether the desktop component asks the person first, when they want that
-      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.line || second?.deny || [])];
+      const off = claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }); if (second) second.off = off;   // followClaudeTurn goes by what it was started with
+      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...off, ...(second?.line || second?.deny || [])];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
       args.push(...(second?.args || []));
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。

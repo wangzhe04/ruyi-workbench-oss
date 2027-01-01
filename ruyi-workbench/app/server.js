@@ -49642,11 +49642,12 @@ function unheardWords(session, slashCommand) {
 // ============================================================================
 // 主回合的 Claude 进程跟着此刻的权限走(05a)。它没带权限问话工具起的(智能自动 / 全自动),改严之后问不了人,只会拒 —— 也要说清楚。
 // second: what this process was started with for the second folder of the thread (03ab forClaude). A folder that the thread has no longer is denied.
+// second.off: the tools that were switched off when its arguments were made (buildArgs). Much is waited for between that and its start, and what changes meanwhile is news to it.
 // helpers(): those at work now, { id, call }. What only a process with something read only does hangs on guarded() of 05a; for every other one nothing here is new.
 function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] }, helpers, silence }) {
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
   let asksRuyi = false, bare = false; const mine = () => activeChildren.get(session.id) === reg;
-  const rights = (mode, now, folder) => { asksRuyi ||= folder.hold === true; bare = folder.bare === true; return { mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny], hold: folder.hold }; };
+  const rights = (mode, now, folder) => { asksRuyi ||= folder.hold === true; bare = folder.bare === true; return { mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...(folder.off || claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] })), ...folder.deny], hold: folder.hold }; };
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
   // What the page is told. level: it is about the level, not about a switch. asked: the thread has another level, the process has not answered yet (that takes up to ten seconds). kept: it does not take it.
   // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
@@ -49719,7 +49720,8 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
       await DesktopHandsHooks.ready?.(config);   // 13by: whether the desktop component asks the person first, when they want that
-      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.line || second?.deny || [])];
+      const off = claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }); if (second) second.off = off;   // followClaudeTurn goes by what it was started with
+      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...off, ...(second?.line || second?.deny || [])];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
       args.push(...(second?.args || []));
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。
@@ -73267,16 +73269,16 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
   return { mode: 'dontAsk', tools: base.filter(t => ceiling.includes(t)), deny, capped: true };
 }
 // 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
-function claudeHelperRights({ config, parentSession, role, tier, roleMode, given, second = { dirs: [], deny: [] } }) {
+function claudeHelperRights({ config, parentSession, role, tier, roleMode, given, second = { dirs: [], deny: [] }, off }) {
   const modeNow = helperPermissionMode(parentSession, config, given);
   let bare = false;
-  const rights = (mode, now) => {
+  const rights = (mode, now, closed) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
     const folders = SecondFolderHooks.forClaude(parentSession, now, second.dirs, second.named); bare = folders.bare === true;
-    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...folders.deny])], hold: folders.hold };
+    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...(closed || claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })), ...folders.deny])], hold: folders.hold };
   };
-  return { began: rights(given, config), bare: () => bare, wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); },
+  return { began: rights(given, config, off), bare: () => bare, wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); },
     check: cliWriteCheck(config, [], async () => ({ session: parentSession, sessionId: parentSession?.id, config: await configAtCall(config, parentSession), given: second.dirs })) };
 }
 
@@ -73380,7 +73382,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const requestedMode = permModeOverride === 'plan' ? 'plan' : (roleMode || permModeOverride || config.permissionMode || 'default');
   const grant = claudeSubagentPermission(requestedMode, tier, role && role.claudeTools);
   const second = await claudeFolderRules(SecondFolderHooks.forClaude(parentSession, config), subagentId, cmdLineBudgetFor(fakeClaude ? process.execPath : claude));   // the second folder of the thread (03ab) belongs to its helpers as well
-  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default', second });
   const effMode = grant.mode;
 
   // Keep the print-mode process input channel open. Claude's documented stream-json input accepts additional
@@ -73394,7 +73395,10 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
   // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
   await DesktopHandsHooks.ready?.(config);
-  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.line])];
+  // Asked once, for the arguments and for what it is told later (05a), or the two say different things about the desktop tools.
+  const off = claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] });
+  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default', second, off });
+  const denied = [...new Set([...grant.deny, ...off, ...second.line])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
   const turnBudget = claudeSubAgentTurnBudget(maxIters, role);

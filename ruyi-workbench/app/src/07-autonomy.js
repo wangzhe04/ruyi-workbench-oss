@@ -3135,16 +3135,16 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
   return { mode: 'dontAsk', tools: base.filter(t => ceiling.includes(t)), deny, capped: true };
 }
 // 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
-function claudeHelperRights({ config, parentSession, role, tier, roleMode, given, second = { dirs: [], deny: [] } }) {
+function claudeHelperRights({ config, parentSession, role, tier, roleMode, given, second = { dirs: [], deny: [] }, off }) {
   const modeNow = helperPermissionMode(parentSession, config, given);
   let bare = false;
-  const rights = (mode, now) => {
+  const rights = (mode, now, closed) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
     const folders = SecondFolderHooks.forClaude(parentSession, now, second.dirs, second.named); bare = folders.bare === true;
-    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...folders.deny])], hold: folders.hold };
+    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...(closed || claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })), ...folders.deny])], hold: folders.hold };
   };
-  return { began: rights(given, config), bare: () => bare, wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); },
+  return { began: rights(given, config, off), bare: () => bare, wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); },
     check: cliWriteCheck(config, [], async () => ({ session: parentSession, sessionId: parentSession?.id, config: await configAtCall(config, parentSession), given: second.dirs })) };
 }
 
@@ -3248,7 +3248,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const requestedMode = permModeOverride === 'plan' ? 'plan' : (roleMode || permModeOverride || config.permissionMode || 'default');
   const grant = claudeSubagentPermission(requestedMode, tier, role && role.claudeTools);
   const second = await claudeFolderRules(SecondFolderHooks.forClaude(parentSession, config), subagentId, cmdLineBudgetFor(fakeClaude ? process.execPath : claude));   // the second folder of the thread (03ab) belongs to its helpers as well
-  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default', second });
   const effMode = grant.mode;
 
   // Keep the print-mode process input channel open. Claude's documented stream-json input accepts additional
@@ -3262,7 +3261,10 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
   // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
   await DesktopHandsHooks.ready?.(config);
-  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.line])];
+  // Asked once, for the arguments and for what it is told later (05a), or the two say different things about the desktop tools.
+  const off = claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] });
+  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default', second, off });
+  const denied = [...new Set([...grant.deny, ...off, ...second.line])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
   const turnBudget = claudeSubAgentTurnBudget(maxIters, role);
