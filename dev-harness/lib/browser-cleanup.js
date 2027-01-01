@@ -5,17 +5,29 @@ const cp = require('child_process');
 // Chromium may leave breakaway utility processes behind after taskkill /T. Those processes keep the
 // temporary profile locked and, across the full suite, eventually prevent new Node/Edge processes from
 // starting. Match only Ruyi-owned test profiles; never touch a user's normal browser profile.
+// With a folder: every browser on it. Without one: only what nobody drives any more, on the whole computer -
+// the test that started the browser is gone (or the browser itself is, and its helpers are left). Several
+// worktrees run their tests at the same time, and a run that begins must not close the browsers of another.
 function stopRuyiTestBrowsers(profileDir = '') {
   if (process.platform !== 'win32') return 0;
   const script = [
     "$needle=[Environment]::GetEnvironmentVariable('RUYI_TEST_BROWSER_PROFILE')",
     '$count=0',
     'for($pass=0;$pass -lt 3;$pass++){',
-    "  $items=@(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' OR Name='chrome.exe'\" | Where-Object {",
+    '  $all=@(Get-CimInstance Win32_Process)',
+    "  $items=@($all | Where-Object { $_.Name -eq 'msedge.exe' -or $_.Name -eq 'chrome.exe' } | Where-Object {",
     '    if(-not $_.CommandLine){ return $false }',
     "    if($needle){ return $_.CommandLine.Contains($needle) }",
     "    return $_.CommandLine -match '--user-data-dir=.*[\\\\/](?:ruyi-|wcw-)'",
     '  })',
+    '  if(-not $needle -and $items.Count){',
+    '    $born=@{}; foreach($p in $all){ $born[[int]$p.ProcessId]=$p.CreationDate }',
+    "    $dir={ if($args[0] -match '--user-data-dir=\"?(.+?)(?:\"|\\s--|\\s/|\\s*$)'){ $Matches[1].TrimEnd('\\','/').ToLower() } else { '' } }",
+    '    $driven=@{}',
+    // The browser itself has no --type=. A parent that is younger than it only has the old number again.
+    "    foreach($p in $items){ if($p.CommandLine -notmatch '\\s--type='){ $from=$born[[int]$p.ParentProcessId]; if($from -and $from -le $p.CreationDate){ $driven[(& $dir $p.CommandLine)]=1 } } }",
+    '    $items=@($items | Where-Object { -not $driven.ContainsKey((& $dir $_.CommandLine)) })',
+    '  }',
     '  if(-not $items.Count){ break }',
     '  $count += $items.Count',
     '  $items | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
