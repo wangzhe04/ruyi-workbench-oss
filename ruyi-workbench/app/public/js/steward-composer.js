@@ -11,7 +11,7 @@ import { privacyComposerMenuItem } from './privacy-settings.js';
 import { stewardShortTitle } from './util.js';
 import { fmtTime, fileBasename } from './util.js';
 import { threadShownTitle } from './thread-facts.js';
-import { stewardThreadStateOf } from './steward-drawer.js';
+import { stewardThreadStateOf } from './steward-drawer.js'; import { isNextLook } from './look.js';
 import { autoGrow, fmtBytes, growTyped } from './util.js';   // 133e：输入框随内容长高（与工作台 #promptInput 同一个 autoGrow）；附件 pill 的体积
 // 127-⑦（45 号文 §2-quinquies）：输入行里发送键前那枚麦克风。录音计时器、转写与回填全住 composer-voice.js ——
 // 本文件「恰好一处 setTimeout、零 setInterval」的纪律（I3/I4）因此一个字不用动。
@@ -341,7 +341,7 @@ export function createStewardComposer({
   // 一处读回车：列表开着时归列表，框里的就发送。
   function keyTaken(event) {
     const enter = isSubmitEnter(event);
-    const taken = targetList.key(event, enter);
+    const taken = isNextLook() && targetList.key(event, enter);   // 今天的界面：回车就是发送，列表只用鼠标点
     if (taken === 'left') closePicker(true);   // 焦点照常往下走
     else if (taken) return true;
     if (!enter || event.target !== byId('stewardComposerInput')) return false;
@@ -420,7 +420,7 @@ export function createStewardComposer({
   // Tab 在「如意 → 各候选线程」间循环（§8.8）。只在已经手选目标或列表开着时才接管，Shift+Tab 永远是正常的
   // 反向焦点移动 —— 键盘用户必须能离开输入框。
   function cycleTarget() {
-    if ((picked && picked.deliverySource) || creatingNew() || !picked) return false;
+    if ((picked && picked.deliverySource) || creatingNew() || !picked && (isNextLook() || !targetList.isOpen())) return false;
     const rows = candidates();
     if (!rows.length) return false;
     const ring = [null, ...rows];
@@ -699,6 +699,7 @@ export function createStewardComposer({
     input.addEventListener('input', () => {
       begunAt = String(input.value || '').trim() ? begunAt || Date.now() : 0;
       growTyped(input);                                       // 133e：多打几行就长高（上限在 CSS max-height），不再只见一行
+      if (!isNextLook()) { if (!picked && !creatingNew() && input.value.endsWith('@')) openPicker(); return; }
       const typed = picked || creatingNew() ? null : targetList.heard(input);
       if (typed) openPicker(typed); else closePicker();
     });
@@ -714,7 +715,7 @@ export function createStewardComposer({
       // 33 号文 §4：回车发送的判据（Enter ＋ 非 Shift ＋ 非输入法组合中）全仓只有 steward-chips.js
       // 一份；这个监听器还兼管 Esc 与 Tab，所以读判据、不换整框接线。
       if (event.key === 'Escape') { closePicker(true); return; }
-      if (event.key === 'Tab' && !event.shiftKey && !open && cycleTarget()) event.preventDefault();
+      if (event.key === 'Tab' && !event.shiftKey && (!open || !isNextLook()) && cycleTarget()) event.preventDefault();
     });
     renderChip();
     return true;

@@ -1994,7 +1994,18 @@ function press(key, more = {}, node = page.input) { const event = new Event('key
 const threads = (...titles) => ({ ok: true, sessions: titles.map((title, i) => ({ id: 'sess_' + i, title, cwd: 'C:/work/Plans', updatedAt: new Date(Date.parse('2026-12-20T00:00:00Z') - i * 1000).toISOString() })) });
 const sent = () => page.posts.map(post => post.message);
 
+const nextLook = () => document.documentElement.setAttribute('data-look', 'next');   // the page of each test is a new one
+test('"@" in the look of today: the list opens at the sign, and Enter sends what stands in the box, to the steward', async () => {
+  page.sessions = threads('第 3 季度', 'Weekly');
+  page.input.focus(); type('看看 @'); await tick(); assert.deepEqual([list().hidden, options().length], [false, 3]);
+  type('看看 @季'); await tick(); assert.equal(options().length, 3, 'no search while writing');
+  assert.equal(press('ArrowDown').defaultPrevented, false); press('Enter'); await tick();
+  assert.deepEqual([sent(), page.input.value, page.target(), list().hidden], [['看看 @季'], '', t('stewardShell.compose.targetSteward'), true]);
+  type('叫 @'); await tick(); options().find(option => option.textContent.includes('Weekly')).click(); assert.match(page.target(), /Weekly/); assert.equal(page.input.value, '叫 @', 'chosen with the mouse, the words stay as they are');
+});
+
 test('"@" that is no mention: nothing is cut from the words and they go to the steward', async () => {
+  nextLook();
   page.sessions = threads('第 3 季度', 'x.com and qq.com', '3 个');
   page.input.focus(); type('@'); await tick(); assert.equal(options().length, 4, 'the threads are known'); press('Escape'); type(''); await tick();
   const said = ['会议改到 9 点 @ 3', '单价 5 @ 3 个', '"me"@x.com', '发给张三@qq.com', '写信到 me@x.com', '@第 3 季度', '叫 @3 个 人来'];
@@ -2008,6 +2019,7 @@ test('"@" that is no mention: nothing is cut from the words and they go to the s
 });
 
 test('"@" and words right behind it mark the first thread that fits; after a space a row is taken only when the arrows have chosen it', async () => {
+  nextLook();
   page.sessions = threads('第 3 季度', '财务 材料');
   page.input.focus(); type('看看 @季'); await tick();
   assert.equal(markedRow(), '第 3 季度');
@@ -2020,6 +2032,7 @@ test('"@" and words right behind it mark the first thread that fits; after a spa
 });
 
 test('Enter that ends a composition belongs to the input method, with either sign of it', async () => {
+  nextLook();
   page.sessions = threads('第 3 季度');
   for (const sign of [{ isComposing: true }, { keyCode: 229 }]) {
     page.input.focus(); type('看 @季'); await tick();
@@ -2030,6 +2043,7 @@ test('Enter that ends a composition belongs to the input method, with either sig
 });
 
 test('the list is read anew while it is open: the marked thread stays marked, or none is', async () => {
+  nextLook();
   let give; page.sessions = threads('Early', 'Late', 'Other');
   page.input.focus(); type('@'); await tick(); press('Escape'); type(''); await tick();
   const first = markedRow;
@@ -2044,6 +2058,7 @@ test('the list is read anew while it is open: the marked thread stays marked, or
 });
 
 test('opened with the button: the present receiver is marked, words close the list, Tab passes by', async () => {
+  nextLook();
   page.sessions = threads('Weekly', 'Budget');
   const steward = t('stewardShell.compose.targetSteward'), chip = document.getElementById('stewardTarget');
   page.composer.openPicker(); await tick();
@@ -2060,6 +2075,7 @@ test('opened with the button: the present receiver is marked, words close the li
 });
 
 test('the list closes under somebody who is typing without moving the keyboard: an input method would lose its letters', async () => {
+  nextLook();
   page.sessions = threads('Weekly');
   const chip = document.getElementById('stewardTarget'), moved = [], { focus } = chip;
   chip.focus = function (...how) { moved.push('chip'); return focus.apply(this, how); };
@@ -2073,6 +2089,7 @@ test('the list closes under somebody who is typing without moving the keyboard: 
 });
 
 test('Escape holds for this "@" until it is deleted; where no thread fits a sentence, no list stands over it', async () => {
+  nextLook();
   page.sessions = threads('第 3 季度', 'Weekly');
   page.input.focus(); type('把 @季'); await tick(); assert.equal(list().hidden, false);
   press('Escape'); await tick(); assert.equal(document.activeElement, page.input);
@@ -2088,6 +2105,7 @@ test('Escape holds for this "@" until it is deleted; where no thread fits a sent
 });
 
 test('words that came back into the box while the list was open are not cut in the wrong place', async () => {
+  nextLook();
   page.sessions = threads('Weekly', 'Budget');
   page.input.focus(); type('ask @Bud'); await tick();
   page.composer.giveBack({ text: 'first sentence', attachments: [], note: '' });
@@ -2097,6 +2115,7 @@ test('words that came back into the box while the list was open are not cut in t
 });
 
 test('a screen reader hears that the list has opened, which row is marked and how many there are', async () => {
+  nextLook();
   page.sessions = threads('Weekly', 'Budget');
   const said = () => ['role', 'aria-expanded', 'aria-autocomplete', 'aria-controls', 'aria-haspopup'].map(name => page.input.getAttribute(name));
   page.input.focus(); type('@'); await tick();
@@ -2108,6 +2127,7 @@ test('a screen reader hears that the list has opened, which row is marked and ho
 });
 
 test('whole names: the row says name and folder in full, and the receiver keeps what tells two of one name apart', async () => {
+  nextLook();
   page.sessions = threads('Weekly', 'Weekly', 'Budget');
   page.input.focus(); type('@Week'); await tick();
   const names = options().map(row => row.querySelector('.steward-target-name').textContent);
@@ -2120,6 +2140,7 @@ test('whole names: the row says name and folder in full, and the receiver keeps 
 });
 
 test('three thousand threads: a hundred rows are drawn, the rest when somebody scrolls or goes there, and a move touches two rows', async () => {
+  nextLook();
   page.sessions = threads(...Array.from({ length: 3000 }, (_, i) => 'thread ' + i));
   page.input.focus(); type('@'); await tick();
   assert.equal(options().length, 100); assert.equal(options()[1].getAttribute('aria-setsize'), '3001');
