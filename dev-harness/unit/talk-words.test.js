@@ -16,7 +16,7 @@ test('stop is stop only when it is the whole utterance, also in the spellings of
 });
 
 test('what the recognizer makes of a stop may be a word as well: it counts alone, and only while something of Ruyi reads aloud or works', () => {
-  for (const text of ['停ing。', 'Ting.', '婷。', '婷婷', '平。', '挺', '听一下。', '助手。', 'T.', '别懂。', '别走。', '别躲。', 'Ping.', '平ing。']) { assert.equal(words.saysStop(text), false, text); assert.equal(words.saysStop(text, true), true, text); }
+  for (const text of ['停ing。', 'Ting.', '婷。', '婷婷', '平。', '挺', '听一下。', '助手。', 'T.', '别懂。', '别董。', '别走。', '别躲。', 'Ping.', '平ing。']) { assert.equal(words.saysStop(text), false, text); assert.equal(words.saysStop(text, true), true, text); }
   assert.equal(words.nearlyCalledStop('如隐停。', RUYI), true, 'the name with one sign wrong'); for (const text of ['茹意别动', '如影婷。', '如it婷。', '如一婷。']) assert.equal(words.nearlyCalledStop(text, RUYI), true, text);
   for (const text of ['如隐打开日历', '马上停', '停', '如意', '']) assert.equal(words.nearlyCalledStop(text, RUYI), false, text); for (const text of ['如何急停', '如何暂停', '如果停', '如意，不要停', '如意别停']) assert.equal(words.nearlyCalledStop(text, RUYI), false, text);
 });
