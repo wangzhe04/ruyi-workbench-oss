@@ -5,6 +5,7 @@ require('./lib/self-isolate-home.js');
 //   A 「做了 17 步」: one press gives every step in one flat list, one more press what a step was given and what came back; a step that failed says why at once
 //   B the same rows at the right, while the turn runs and after it, and what is open there stays open
 //   C a very long output: the press does not hold up the page
+//   P the progress: one quiet line among the steps, while the turn runs and after it; no card and no step of its own
 //   D Escape, one layer after the other; the page of today gets its cards back as they were
 // RUYI_SHOT_DIR=<folder>: pictures of it.
 const fs = require('fs'), path = require('path');
@@ -14,8 +15,9 @@ const { contrast } = require('./lib/css-colour');
 const { en, zh } = require('./lib/next-look-page');
 
 const t = createRunner('NEXT LOOK STEPS BROWSER'), { ok } = t;
-const q = JSON.stringify, LONG = '合并三季度销售明细', HUGE = '读一份很大的表';
-const call = (name, input) => ({ name, input }), read = file => call('file_read', { path: file }), say = text => ({ text });
+const q = JSON.stringify, LONG = '合并三季度销售明细', HUGE = '读一份很大的表', PLAN = '逐笔核对三季度回款';
+const GOALS = ['流水和订单都读进来', '120 笔回款逐笔对上', '对不上的写明原因', '一页小结'], JOBS = ['按订单号匹配', '金额差一分以内算对上', '对不上的列成表'];
+const call = (name, input) => ({ name, input }), plan = (...states) => call('todo_write', { items: JOBS.map((text, i) => ({ text, status: states[i] || 'pending' })) }), reach = id => call('mission_update', { milestones: [{ id, status: 'done' }] }), read = file => call('file_read', { path: file }), say = text => ({ text });
 // Seventeen steps, as in the walk through the page: four folds, one of them with a step that fails.
 const script = work => ({
   [LONG]: [say('先看看有哪些表。'), call('file_list', { path: work }), read(path.join(work, '华东.csv')), read(path.join(work, '华南.csv')), read(path.join(work, '华北.csv')),
@@ -23,6 +25,7 @@ const script = work => ({
     say('去年的格式找不到，按二季度的来。'), read(path.join(work, '华东.csv')), read(path.join(work, '华南.csv')), read(path.join(work, '华北.csv')),
     say('南京和合肥降得最多，再查一下是哪些客户没续单。'), ...['华东.csv', '华南.csv', '华北.csv', '二季度.csv', '客户名单.csv'].map(one => read(path.join(work, one))), call('file_write', { path: path.join(work, '小结.md'), content: '# 三季度\n' }),
     { wait: 'end' }, say('三季度销售额 1,633 万元，环比增长 0.4%。\n\n三张表共 120 笔订单，没有重复。')],
+  [PLAN]: [plan('in_progress'), reach('m1'), read(path.join(work, '华东.csv')), read(path.join(work, '华南.csv')), plan('done', 'in_progress'), { wait: 'first' }, say('先对华东的。'), read(path.join(work, '华北.csv')), reach('m2'), plan('done', 'done', 'in_progress'), { wait: 'second' }, say('前两步对完了，还差对不上的那几笔。')],
   [HUGE]: [read(path.join(work, '流水.txt')), say('看完了。')],
 });
 const doors = {}, closed = name => new Promise(go => { doors[name] = go; }), at = {};
@@ -48,14 +51,15 @@ async function provider(ctx) {
       for (const name of ['华东', '华南', '华北', '二季度', '客户名单']) fs.writeFileSync(path.join(f.work, name + '.csv'), '城市,客户,金额\n' + Array.from({ length: 40 }, (_, i) => `南京,${name}客户${i},${i * 100}`).join('\n'));
       fs.writeFileSync(path.join(f.work, '流水.txt'), Array.from({ length: 12000 }, (_, i) => `第 ${i} 笔 2026-09-30 华东 南京 云川机电 12,000.00 元 已到账`).join('\n'));
       scripts = script(f.work);
-      for (const title of [LONG, HUGE]) ids[title] = (await f.request('POST', '/api/sessions', { title, cwd: f.work }))?.json?.session?.id;
+      for (const title of [LONG, HUGE, PLAN]) ids[title] = (await f.request('POST', '/api/sessions', { title, cwd: f.work }))?.json?.session?.id;
+      await f.request('POST', '/api/mission', { sessionId: ids[PLAN], action: 'start', mission: { goal: PLAN, milestones: GOALS.map((desc, i) => ({ id: 'm' + (i + 1), desc })) } });
     } });
     const on = body => fx.evaluate(`(() => { const $ = id => document.getElementById(id), all = (kind, host = document) => [...host.querySelectorAll(kind)], seen = node => Boolean(node?.checkVisibility()); ${body} })()`);
     const until = async (body, tries = 300) => { for (let i = 0; i < tries; i++) { const got = await on(body); if (got) return got; await sleep(50); } return null; };
     const hit = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await fx.cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(60); };
     // A real press in the middle of what is seen of it.
     const press = async (selector, i = 0) => { const where = await on(`const node = all(${q(selector)}).filter(seen).at(${i}); if (!node) return null; node.scrollIntoView({ block: 'nearest' }); const r = node.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 60), r.top + Math.min(r.height / 2, 16)]`); if (where) await hit(...where); return Boolean(where); };
-    const dir = process.env.RUYI_SHOT_DIR, shot = async name => { if (!dir) return; fs.mkdirSync(dir, { recursive: true }); await sleep(250); fs.writeFileSync(path.join(dir, name + '.png'), await fx.screenshot()); };
+    const dir = process.env.RUYI_SHOT_DIR, shot = async name => { if (!dir) return; fs.mkdirSync(dir, { recursive: true }); await sleep(250); let png = null; for (let i = 0; i < 4 && !png; i++) png = await fx.screenshot().catch(() => sleep(500)); if (png) fs.writeFileSync(path.join(dir, name + '.png'), png); };
     const shots = async (name, widths = [1440, 1100, 375]) => {
       if (dir) for (const theme of ['light', 'dark']) for (const width of widths) { await on(`document.documentElement.dataset.theme = '${theme}'; return 1`); await fx.resize(width, width > 400 ? 900 : 740); await shot(`${name}-${width}-${theme}`); }
       await on(`document.documentElement.dataset.theme = 'light'; return 1`); await fx.resize(1440, 900);
@@ -121,6 +125,27 @@ async function provider(ctx) {
     await press('#lookProcessBtn'); await until(`return Boolean(document.querySelector('${SIDE}'))`); const second = await time(SIDE + ' > .look-step');
     ok(second < 400 && await on(`return Boolean(document.querySelector('${SIDE} .tool-card[open]'))`), `C2 the same at the right: ${second} ms`);
     await shots('long-output', [1440]);
+
+    /* ═════ P the progress ═════ */
+    await open(PLAN); await ask(PLAN);
+    // What is seen of the steps of the turn that runs: the words of a line, or the heading of a fold.
+    const live = () => on(`return all('#messages .live-turn .turn-narrative > *, #messages .message:last-child .turn-narrative > *').filter(seen).map(node => node.dataset.lookPlan ? '「' + node.dataset.lookPlan + '」' : node.innerText.split('\\n')[0].trim()).filter((one, i, list) => one && list.indexOf(one) === i)`);
+    await until(`return window.state.currentSession.todos?.[1]?.status === 'in_progress'`); await until(`return !document.querySelector('#messages .tc-statusbar.running')`); await sleep(400);
+    let lines = await live(), quiet = lines.filter(one => one.startsWith('「'));
+    ok(quiet.length === 1 && quiet[0] === `「进度 1/4 · ${JOBS[1]}」` && !lines.some(one => one.includes(zh['narrative.mission']) || one.includes(zh['tools.verb.todo_write'])), `P1 while it runs: one quiet line, no card of the milestones and no row about what is planned (${q(lines)})`);
+    const calm = await on(`const line = all('#messages [data-look-plan]').filter(seen).filter(node => node.matches('.tool-card, .tool-group, .narrative-mission'))[0], style = getComputedStyle(line), r = line.getBoundingClientRect(); return { border: style.borderLeftWidth, ground: style.backgroundColor, high: r.height, ink: getComputedStyle(line.querySelector('summary, .narrative-state-head')).color }`);
+    ok(calm.border === '0px' && /, 0\)$/.test(calm.ground) && calm.high === 32 && contrast(calm.ink, '#fff', {}, '#fff') >= 4.5, `P2 no box and no colour (${q(calm)})`);
+    await shots('progress-live'); doors.first(); await until(`return window.state.currentSession.todos?.[2]?.status === 'in_progress'`); await sleep(500);
+    lines = await live(); quiet = lines.filter(one => one.startsWith('「'));
+    ok(quiet.length === 1 && quiet[0] === `「进度 2/4 · ${JOBS[2]}」`, `P3 it moves on, and is still one (${q(lines)})`);
+    doors.second(); await until(`return !window.state.streaming && Boolean(document.querySelector('${LINE}'))`); await sleep(1500);
+    ok(await on(`return document.querySelector('${LINE}').innerText.trim()`) === zh['look.answer.done.other'].replace('{{count}}', 3) && (await live()).join() === '先对华东的。,前两步对完了，还差对不上的那几笔。', `P4 the answer: three steps of work, and nothing else between its words (${q(await live())})`);
+    await press(LINE); const told = kind => on(`return all('${kind}').filter(seen).map(row => row.innerText.replace(/\\s+/g, ' ').trim())`), rows = await told(STEPS);
+    ok(q(rows) === q([`进度 ${JOBS[0]}`, '读取文件 华东.csv', '读取文件 华南.csv', `进度 ${JOBS[1]}`, '读取文件 华北.csv', `进度 2/4 ${JOBS[2]}`]), `P5 in the list each change of it is one quiet row (${q(rows)})`);
+    if (!await on(`return seen(document.querySelector('${SIDE}'))`)) await press('#lookProcessBtn'); await until(`return seen(document.querySelector('${SIDE}'))`); await sleep(300);
+    ok(q(await told(SIDE)) === q(rows) && (await on(`return document.querySelector('#toolPane .look-sum strong').textContent`)) === zh['chat.processDone.other'].replace('{{count}}', 3), `P6 the same at the right, with the same number (${q(await told(SIDE))})`);
+    ok(await on(`return document.getElementById('toolPane').textContent.split(${q(JOBS[0])}).length <= 3`), 'P7 and the list of what is planned stands there once');
+    await press(STEPS + ' > .look-step', 5); ok(await on(`return all('${STEPS}')[5].querySelectorAll('.tool-card[open]').length === 2`), 'P8 a press on it: what was written'); await shots('progress-done'); await press('#lookShutBtn');
 
     /* ═════ English ═════ */
     await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('en-US'))`); await sleep(300); await open(LONG); await press(LINE); ok(await on(`return all('${STEPS} small').map(node => node.textContent).join()`) === en['audit.bit.failed'], 'E1 in English (' + await on(`return all('${STEPS} small').map(node => node.textContent).join()`) + ')'); await shots('open-english', [1440]);

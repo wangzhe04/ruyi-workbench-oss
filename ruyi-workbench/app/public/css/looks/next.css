@@ -267,6 +267,11 @@
 :root[data-look="next"] .messages .turn-activity .ta-notices { margin: 0; flex-shrink: 1; white-space: nowrap; overflow: hidden; }
 :root[data-look="next"] .messages .turn-activity .ta-menu { top: 100%; bottom: auto; }
 :root[data-look="next"] .messages.has-ask .turn-activity { display: none; }
+:root[data-look="next"] .messages [data-look-plan=""] { display: none; }
+:root[data-look="next"] .messages :is(.tool-card, .tool-group, .narrative-mission)[data-look-plan]:not([data-look-plan=""]) { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+:root[data-look="next"] .messages :is(summary, .narrative-state-head)[data-look-plan]:not([data-look-plan=""]) { display: flex; min-height: 32px; margin: 0 -8px; padding: 0 8px; border-radius: var(--r-sm); font-size: var(--look-fs-note); font-weight: 400; color: var(--muted); }
+:root[data-look="next"] .messages :is(summary, .narrative-state-head)[data-look-plan]::before { content: attr(data-look-plan); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-look="next"] .messages [data-look-plan] > :is(summary, .narrative-state-head) > *, :root[data-look="next"] .messages [data-look-plan] > .tc-statusbar { display: none; }
 :root[data-look="next"] .messages .look-progress::after { content: ""; position: absolute; inset: 100% 0 auto; height: 8px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
 :root[data-look="next"] .messages .look-lead { display: block; color: var(--look-full); font-size: var(--look-fs-lead); line-height: 32px; }
 :root[data-look="next"] .messages .look-lead:not(:last-child) { margin-bottom: 4px; }
@@ -1043,13 +1048,13 @@
 :root[data-look="next"] .look-sum { display: flex; gap: 0 10px; flex-wrap: wrap; align-items: baseline; padding: 6px 0; line-height: 23px; color: var(--muted); }
 :root[data-look="next"] .look-sum strong { color: var(--look-full); }
 :root[data-look="next"] .look-steps { list-style: none; padding: 0; margin: 0 0 12px; }
-:root[data-look="next"] :is(.look-step, .look-tasks > li) { display: flex; align-items: center; gap: 8px; min-height: 32px; line-height: 22px; }
-:root[data-look="next"] :is(.look-step, .look-tasks > li) > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
+:root[data-look="next"] .look-step > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
 /* One step: what it was, and why it failed. A press opens its card below it; the heading of that card would say the same once more. */
-:root[data-look="next"] .look-step { flex-wrap: wrap; width: calc(100% + 16px); margin: 0 -8px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font-size: var(--look-fs-note); text-align: left; cursor: pointer; }
+:root[data-look="next"] .look-step { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; width: calc(100% + 16px); margin: 0 -8px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font-size: var(--look-fs-note); line-height: 22px; text-align: left; cursor: pointer; }
 :root[data-look="next"] .look-step:disabled { cursor: default; opacity: 1; }
 :root[data-look="next"] .look-step:not(:disabled):hover { background: var(--look-hover); }
 :root[data-look="next"] .look-step > b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--ink); }
+:root[data-look="next"] .is-quiet > .look-step > b { color: var(--muted); }
 :root[data-look="next"] .is-running > .look-step > b { color: var(--look-full); font-weight: 700; }
 :root[data-look="next"] .look-step > small { flex: none; margin-left: auto; color: var(--muted); }
 :root[data-look="next"] .look-step > small.is-lost { color: var(--danger-fg); }

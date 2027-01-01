@@ -2,7 +2,7 @@
 import { describeTurnNotice } from './turn-activity.js';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder, errorSegmentFacts } from './turn-segments.js';
-import { placeActivity, presentMessage } from './look-answers.js';
+import { placeActivity, presentMessage, quietLive } from './look-answers.js';
 import { createFailureCard } from './turn-error.js';
 import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
@@ -407,7 +407,7 @@ export function createChatStreamRuntime(deps = {}) {
   // Words and thoughts while they are written, and when a stretch of them is finished: turn-words.js.
   const turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure });
   const { handleSubagentEvent, handleAgentWorkflowEvent, endCrew, reportCrew } = createLiveCrew({ el, t, wrapPreWithCopy, keepPlace });
-  const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
+  const compactLast = live => { compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace }); quietLive(live.main); };
   const { startLiveTextSegment, addWords, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
     writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });
   function registerNarrativeTool(live, evt, card) {
@@ -415,7 +415,7 @@ export function createChatStreamRuntime(deps = {}) {
     const anchorId = turnToolAnchorId(evt.id, (Number(live.turn.initialTurnSeq) || 0) + 1);   // as in the thread, once it stands there
     if (anchorId !== 'turn-tool-') card.d.id = anchorId;
     card.d.traceId = evt.traceId;
-    live.steps.add(evt.id, card.d, { anchorId, tc: { id: evt.id, name: evt.name, input: evt.input } });
+    live.steps.add(evt.id, card.d, { anchorId, tc: { id: evt.id, name: evt.name, input: evt.input } }); quietLive(live.main);
   }
   // The row of a turn that runs, and what is known of it. whole: it hears the turn from its beginning. (What a row keeps once it is over:
   // turn-row.js.)
@@ -1259,7 +1259,7 @@ export function createChatStreamRuntime(deps = {}) {
     sealLiveTextSegment(live);
     const card = segment.type === 'question' ? narrativeQuestionCard(segment) : narrativeSemanticCard(segment);
     live.narrative.appendChild(card);
-    if (key) { live.semanticCards.set(key, card); live.semanticData.set(key, { ...segment }); }
+    if (key) { live.semanticCards.set(key, card); live.semanticData.set(key, { ...segment }); } quietLive(live.main);
     return card;
   }
   function updateLiveSemanticCard(live, key, segment) {
@@ -1271,7 +1271,7 @@ export function createChatStreamRuntime(deps = {}) {
     const fresh = merged.type === 'question' ? narrativeQuestionCard(merged) : narrativeSemanticCard(merged);
     old.replaceWith(fresh);
     live.semanticCards.set(normalizedKey, fresh);
-    live.semanticData.set(normalizedKey, merged);
+    live.semanticData.set(normalizedKey, merged); quietLive(live.main);
   }
 
   function handleStreamLine(line, live, main, streamSessionId) {

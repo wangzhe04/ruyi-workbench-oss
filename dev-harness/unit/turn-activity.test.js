@@ -73,6 +73,13 @@ describe('turn-activity: 阶段判定', () => {
     assert.deepEqual([tool.name, stepIndex, toolCalls], ['file_read', 1, 2]);
   });
 
+  it('the notes of the progress are no steps of the work', async () => {
+    const { createTurnActivity } = await loadModule();
+    const activity = createTurnActivity({ now: clock().now }), use = (id, name, input) => { activity.consume({ type: 'tool_use', id, name, input }); const { stepIndex, workIndex } = activity.snapshot(); activity.consume({ type: 'tool_result', id }); return [stepIndex, workIndex]; };
+    assert.deepEqual([use('a', 'todo_write'), use('b', 'file_read'), use('c', 'mcp__workbench__mission_update'), use('d', 'tool_invoke_edit', { name: 'todo_write' }), use('e', 'file_list')], [[1, 0], [2, 1], [3, 0], [4, 0], [5, 2]]);
+    assert.deepEqual([activity.snapshot().toolCalls, activity.snapshot().workIndex], [5, 2]);
+  });
+
   it('子代理自己的 tool_use 不计主线步数', async () => {
     const { createTurnActivity } = await loadModule();
     const activity = createTurnActivity({ now: clock().now });

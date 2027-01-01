@@ -111,6 +111,23 @@ test('A very long output shows its beginning, all of it on request, and is copie
   assert.equal(other.querySelector('.tc-res-more'), null);
 });
 
+const todo = (...states) => ({ name: 'todo_write', input: { items: states.map((status, i) => ({ text: 'Job ' + (i + 1), status })) } }), reach = id => ({ name: 'mission_update', input: { milestones: [{ id, status: 'done' }] } });
+test('What is written about the progress is one quiet line in the steps, however many calls it took', async () => {
+  const page = installPage(); await cards(page);
+  const { quietPlans } = await page.load('look-steps.js'), { tellsPlan } = await page.load('turn-activity.js');
+  const step = (call, i) => ({ key: i, verb: call.name, state: 'done', call, plan: tellsPlan(call), signature: 'done', cards: () => [call.name + i] }), read = { name: 'file_read', input: { path: 'a' } };
+  const lines = (calls, goals) => quietPlans(calls.map(step), goals).map(row => [row.verb, row.about, row.cards?.().join()]);
+  assert.deepEqual(lines([todo('done', 'in_progress', 'pending'), read, todo('done', 'done', 'in_progress'), todo('completed', 'completed', 'done'), read]),
+    [['Progress 1/3', 'Job 2', 'todo_write0'], ['file_read', undefined, 'file_read1'], ['Progress 3/3', '', 'todo_write2,todo_write3'], ['file_read', undefined, 'file_read4']], 'without a task what is planned is counted');
+  assert.deepEqual(lines([todo('in_progress', 'pending'), reach('m1'), read, reach('m2'), todo('done', 'in_progress')], { done: 2, total: 4 }),
+    [['Progress', 'Job 1', 'todo_write0,mission_update1'], ['file_read', undefined, 'file_read2'], ['Progress 2/4', 'Job 2', 'mission_update3,todo_write4']], 'with a task its milestones; only the last number is known');
+  assert.deepEqual([{ name: 'mcp__workbench__todo_write' }, { name: 'tool_invoke_edit', input: { name: 'todo_write', arguments: {} } }, { name: 'tool_invoke_edit', input: { name: 'file_edit' } }, { name: 'todo_write_backup' }, {}, null].map(tellsPlan),
+    ['todo_write', 'todo_write', '', '', '', '']);
+  assert.deepEqual(lines([{ name: 'tool_invoke_edit', input: { name: 'todo_write', arguments: todo('done').input } }]), [['Progress 1/1', '', 'tool_invoke_edit0']]);
+  const failed = quietPlans([{ ...step(todo('done'), 0), plan: '', state: 'error' }]);
+  assert.equal(failed[0].state, 'error', 'a call that failed is a step like any other');
+});
+
 // An answer as the thread has stored it, on a small page.
 async function answer(context, message) {
   const page = installPage(), { toolCard, thinkingPanel } = await cards(page);
@@ -175,6 +192,43 @@ test('A message that is drawn anew keeps its list open, the open step and the ke
   assert.equal(main.querySelector('.look-steps, [data-look-step]'), null);
   assert.deepEqual(order(), Array.from({ length: 9 }, (_, i) => 'c' + i));
   assert.ok(main.querySelector('.narrative-process-group .tool-card[data-step="c2"]')?.open);
+});
+
+const planned = () => {
+  const call = (id, one, result = { ok: true }) => ({ id, result, ...one }), tool = id => ({ type: 'tool', id: 's' + id, toolCallId: id, status: 'done' });
+  return { id: 'm', role: 'assistant', turnSeq: 1, createdAt: '2027-01-01T08:00:00.000Z', traceId: 't', content: 'Done.', toolCalls: [call('a', todo('in_progress', 'pending')), call('b', reach('m1')), call('c', { name: 'file_read', input: { path: 'D:/x.csv' } }), call('d', todo('done', 'in_progress'))],
+    segments: [tool('a'), tool('b'), { type: 'mission', id: 'g', missionId: 'g', completed: 1, total: 4, status: 'updated' }, tool('c'), tool('d'), { type: 'text', id: 'y', text: 'Done.' }] };
+};
+test('The card of the milestones and the notes of what is planned do not stand in the answer any more, and are no steps of it', async context => {
+  const { main, moves } = await answer(context, planned()), card = main.querySelector('.narrative-mission');
+  assert.ok('lookStep' in card.dataset); assert.match(main.querySelector('.look-progress button').textContent, /^Done, 1 step/);
+  main.querySelector('.look-progress button').click();
+  assert.deepEqual(main.querySelector('.look-steps').children.map(row => row.textContent), ['Progress 1/4 Job 1', 'file_read x.csv', 'Progress Job 2']);
+  main.querySelector('.look-step').click();
+  assert.equal(main.querySelector('.look-steps').firstChild.querySelectorAll('.tool-card[open]').length, 2, 'all that was written can still be read');
+  moves.back();
+  assert.ok(!('lookStep' in card.dataset)); assert.equal(main.querySelectorAll('.tool-card').length, 4);
+});
+
+test('While a turn runs, what was said last about the progress is one line in its place; a card that somebody reads is left alone', async context => {
+  const { main, box, load } = await answer(context, planned()).then(page => ({ ...page, box: page.main.parentNode.parentNode }));
+  const { quietLive } = await load('look-answers.js'), { createStateCards } = await load('turn-pieces.js'), { createLiveSteps } = await load('turn-folds.js'), { el } = await load('util.js'), { t, tCount } = await load('i18n.js'), { toolCard } = await cards({ load });
+  const row = el('article', 'message assistant live-turn'), host = el('div', 'msg-main'), narrative = el('div', 'turn-narrative'); row.append(host); host.append(narrative); box.append(row);
+  const { narrativeSemanticCard } = createStateCards({ el, t, tCount, humanizeToolName: name => name }), steps = createLiveSteps(narrative, { el, label: count => count + ' done' });
+  const write = (id, one, status = 'done') => { const card = toolCard({ id, ...one, status: 'running' }); steps.add(id, card.d); card.status.textContent = status; card.status.classList.add(status === 'done' ? 'ok' : 'err'); card.statusbar.className = 'tc-statusbar ok'; steps.settle(id, status); return card.d; };
+  const shown = () => narrative.children.map(node => node.dataset.lookPlan ?? node.className.split(' ')[0]);
+  const first = write(1, todo('in_progress', 'pending')); quietLive(host);
+  assert.deepEqual(shown(), ['Progress 0/2 · Job 1']); assert.equal(first.querySelector('summary').dataset.lookPlan, 'Progress 0/2 · Job 1');
+  write(2, reach('m1')); const mission = narrativeSemanticCard({ type: 'mission', missionId: 'g', completed: 1, total: 4, status: 'updated' }); narrative.append(mission); quietLive(host);
+  assert.deepEqual(shown(), ['', 'Progress 1/4 · Job 1'], 'two notes in one fold that holds nothing else, then the card of the milestones');
+  write(3, { name: 'file_read', input: { path: 'a' } }); write(4, todo('done', 'in_progress')); quietLive(host);
+  assert.deepEqual(shown(), ['', 'Progress 1/4 · Job 2', 'tool-group'], 'the last note lies in a fold with other work: the line stands where it was, and says what is new');
+  write(41, todo('done', 'done')); quietLive(host);
+  assert.deepEqual(shown(), ['', 'Progress 1/4', 'tool-group'], 'one more joins that fold, and none stands beside it');
+  const lost = write(5, todo('done', 'done'), 'error'); quietLive(host);
+  assert.equal(lost.dataset.lookPlan, undefined, 'one that failed is seen as it is');
+  narrative.replaceChildren(); const open = write(6, todo('pending')); open.open = true; quietLive(host); write(7, { name: 'file_read', input: {} }, 'error'); write(8, todo('done')); quietLive(host);
+  assert.equal(shown()[0], 'Progress 0/1', 'it is open: it stays'); assert.equal(shown().at(-1), 'Progress 1/1');
 });
 
 test('The steps at the right open as well, and stay open when the turn ends', async context => {

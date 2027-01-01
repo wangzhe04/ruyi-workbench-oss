@@ -1,8 +1,9 @@
 'use strict';
 
 import { t, tCount, getLocale } from './i18n.js';
-import { aboutStep, createStepList, whyFailed } from './look-steps.js';
+import { aboutStep, createStepList, quietPlans, whyFailed } from './look-steps.js';
 import { countSide, resultBook, sideFiles } from './look-results.js';
+import { tellsPlan } from './turn-activity.js';
 import { putChildren } from './turn-row.js';
 
 // How long a thread has to be at rest before its results are counted: the end of a turn changes the talk twice, and who pages through threads does not wait for each.
@@ -34,8 +35,10 @@ function course(session, turn, snapshot) {
     : { segments: Array.from(live?.folds?.values() || []).flatMap(fold => fold.snapshot()) });
   const helpers = live?.helpers?.size ? Array.from(live.helpers.values(), card => card.facts)
     : Array.isArray(message?.segments) ? message.segments.filter(step => step?.type === 'subagent') : [];
+  // What its work on a task came to: a running turn has it with its cards.
+  const task = live?.semanticData ? [...live.semanticData.values()].findLast(one => one.type === 'mission') : message?.segments?.findLast?.(one => one?.type === 'mission');
   const durationMs = running ? (turn?.startedAt ? Date.now() - turn.startedAt : null) : last?.spent?.durationMs ?? last?.usage?.durationMs;
-  return { calls: callsOf(message), helpers, running, durationMs, truncated: Boolean(snapshot?.truncated || turn?.shortened) };
+  return { calls: callsOf(message), goals: task ? { done: Number(task.completed) || 0, total: Number(task.total) || 0 } : null, helpers, running, durationMs, truncated: Boolean(snapshot?.truncated || turn?.shortened) };
 }
 
 function helperSummary(helpers) {
@@ -102,11 +105,12 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     // A card that is to say nothing of how it went asks for no status: the card of a stored step finds that out from its result.
     const card = () => [own.toolCard({ ...call, name, isError: status === 'error', ...(call.result === undefined ? { status: status || 'done' } : { status: undefined }) }).d];
     return { key: call.id ? 'id ' + call.id : `${i} ${name} ${file}`, verb: own.humanizeToolName(name), about: file, title: call.input?.path || call.input?.file_path || file, state: status || 'done',
-      why: status === 'error' ? whyFailed(call.result) : '', cards: own.toolCard ? card : null, signature: `${status} ${call.result === undefined}` };
+      why: status === 'error' ? whyFailed(call.result) : '', cards: own.toolCard ? card : null, signature: `${status} ${call.result === undefined}`,
+      call: { ...call, name }, plan: ['error', 'cancelled'].includes(status) ? '' : tellsPlan({ ...call, name }) };
   }
   function steps(updateLinks = false) {
     const turn = live();
-    const { calls, helpers: crew, running, durationMs, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.()), steps = calls.map(([step]) => step);
+    const { calls, goals, helpers: crew, running, durationMs, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.());
     wasRunning = running;
     const note = helperSummary(crew);
     if (updateLinks || note !== helpers) { helpers = note; links(); }
@@ -114,31 +118,21 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const meta = [];
     if (seconds !== null) meta.push(seconds < 60 ? t('look.side.seconds', { seconds })
       : t('look.side.time', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }));
-    const tasks = Array.isArray(session()?.todos) ? session().todos.filter(Boolean) : [];
-    const key = JSON.stringify([steps, running, truncated, Boolean(meta.length), tasks]), time = meta.join(' · ');
+    const key = JSON.stringify([calls.map(([step]) => step), goals, running, truncated, Boolean(meta.length)]), time = meta.join(' · ');
     if (signature === key) {
       if (elapsed.textContent !== time) elapsed.textContent = time;
       return;
     }
     signature = key;
     elapsed = make('span', '', {}, time);
-    const current = !truncated && steps.findLastIndex(step => step.status === 'running') + 1;
+    const rows = calls.map(([step, call], i) => rowOf(step, call, i, running)), work = rows.filter(row => !row.plan), current = !truncated && work.findLastIndex(row => row.state === 'running') + 1;
     const summary = running ? (current ? t('look.side.running', { n: current }) : t('rail.group.running'))
-      : steps.length ? tCount('chat.processDone', steps.length) : t('look.side.noSteps');
+      : work.length ? tCount('chat.processDone', work.length) : rows.length ? t('look.side.steps') : t('look.side.noSteps');
     // The rows stay the same ones: what is open in the list stays open while the turn goes on, and when it has become the stored answer.
     if (listed !== owner + language) { listed = owner + language; list = createStepList(); }
-    list.paint(calls.map(([step, call], i) => rowOf(step, call, i, running)));
+    list.paint(quietPlans(rows, goals));
     putChildren(history, [make('div', 'look-sum', {}, make('strong', '', {}, summary), elapsed),
-      ...(truncated ? [make('p', 'muted', {}, t('chat.liveTurn.truncated'))] : []), ...(steps.length ? [list.node] : [])]);
-    // The task list of the thread, also when all of it is done.
-    if (tasks.length) {
-      const done = tasks.filter(task => task.status === 'done').length, all = make('ol', 'look-steps look-tasks');
-      for (const task of tasks) {
-        const mark = task.status === 'done' ? 'done' : task.status === 'in_progress' && running ? 'run' : '';
-        all.append(make('li', '', {}, make('i', 'rail-mark', { 'data-mark': mark, 'aria-hidden': 'true' }), make('span', '', {}, task.text || '')));
-      }
-      history.append(make('div', 'look-sum', {}, make('strong', '', {}, t('stepBar.progress', { done, total: tasks.length }))), all);
-    }
+      ...(truncated ? [make('p', 'muted', {}, t('chat.liveTurn.truncated'))] : []), ...(rows.length ? [list.node] : [])]);
   }
   // Who helped, or where helpers are sent out: the one page that is not among the tabs.
   function links() {

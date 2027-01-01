@@ -5,8 +5,8 @@ import { el, fileBasename } from './util.js';
 import { icon } from './icons.js';
 import { popover, popoverAnchor, closePopover } from './popover.js';
 import { createMoves } from './look-moves.js';
-import { formatElapsedMs } from './turn-activity.js';
-import { aboutStep, createStepList, whyFailed } from './look-steps.js';
+import { formatElapsedMs, tellsPlan } from './turn-activity.js';
+import { aboutStep, createStepList, planLine, quietPlans, whyFailed } from './look-steps.js';
 import { personAt } from './turn-folds.js';
 import { focusInSight } from './turn-row.js';
 
@@ -70,17 +70,21 @@ function mark(kind) {
 
 // The steps in their order, also those that lie in a fold or in the record of a stretch. (The index of the turn names the same ones again.)
 const flat = parts => parts.flatMap(part => (part.matches('.turn-record') ? [] : part.matches('.tool-group, .narrative-process-group') ? flat([...part.lastElementChild.children]) : [part]));
+const planOf = card => (card.matches('.tool-card') && !card.querySelector('.tc-status.err') ? tellsPlan(card.shown) : '');   // one that failed is a step like any other
+const partsOf = main => [...main.children].flatMap(node => (node.matches('.turn-narrative') ? [...node.children] : [node]));
+const goalsOf = nodes => nodes.findLast(node => node.goals)?.goals;
 function stepOf(node, key) {
-  const step = { key, node, state: 'quiet', cards: () => [node], open: node.open === true };
+  const step = { key, nodes: [node], state: 'quiet', cards: () => [node], open: node.open === true };
   if (node.matches('.thinking')) {
     const body = node.querySelector('.think-body')?.textContent.trim() || '';
     return { ...step, verb: t('chat.thinkingProcess'), about: body.slice(0, 200).split('\n')[0], title: '' };
   }
+  if (node.goals) return { ...step, plan: 'task', cards: null };
   const textOf = kind => node.querySelector(kind)?.textContent || '';
   if (!node.matches('.tool-card')) return { ...step, verb: textOf('.narrative-state-title') || node.textContent, said: textOf('.narrative-state-pill'), cards: null };
   const call = { ...node.shown, ...node.call }, word = node.querySelector('.tc-status.err')?.textContent, { path, file_path: file } = call.input || {};
   const cut = call.status === 'cancelled' || word === t('status.stopped') || Boolean(node.querySelector('.tc-statusbar.running'));
-  return { ...step, state: cut ? 'cancelled' : word === undefined ? 'done' : 'error', said: cut || word === t('status.error') ? '' : word,
+  return { ...step, call, plan: planOf(node), state: cut ? 'cancelled' : word === undefined ? 'done' : 'error', said: cut || word === t('status.error') ? '' : word,
     verb: textOf('.tc-verb') || textOf('.tc-name') || t('tools.verb.unknown'), about: aboutStep(call.input) || textOf('.tc-arg'), title: path || file || node.querySelector('.tc-arg')?.title,
     why: !cut && node.querySelector('.tc-statusbar.err') ? whyFailed(call.result) : '' };
 }
@@ -93,13 +97,13 @@ function processLine(main, moves, interrupted) {
     line.append(mark('run'), t('status.running'));
     return;
   }
-  const parts = [...main.children].flatMap(node => node.matches('.turn-narrative') ? [...node.children] : [node])
-    .filter(node => node.matches('.thinking, .tool-group, .tool-card, .narrative-process-group, .turn-record'));
+  const parts = partsOf(main)
+    .filter(node => node.matches('.thinking, .tool-group, .tool-card, .narrative-process-group, .turn-record') || node.goals && !node.querySelector('.state-error'));
   if (!parts.length) return;
-  const n = parts.reduce((count, part) => count + (part.matches('.tool-card') ? 1 : part.querySelectorAll('.tool-card').length), 0);
+  const nodes = flat(parts), goals = goalsOf(nodes), n = nodes.filter(node => node.matches('.tool-card') && !planOf(node)).length;
   const failed = parts.reduce((count, part) => count + part.querySelectorAll('.tc-status.err').length, 0);
   const done = n && !failed && !interrupted;
-  let words = n ? tCount('chat.processDone', n) : t('chat.thinkingProcess');
+  let words = n ? tCount('chat.processDone', n) : nodes.some(node => node.matches('.thinking')) ? t('chat.thinkingProcess') : planLine(nodes.filter(planOf).map(node => node.shown), goals).verb;
   if (done) words = tCount('look.answer.done', n);
   else if (main.querySelector(stopped)) words = n ? tCount('look.answer.stopped', n) : words + ' · ' + t('status.stopped');
   else if (failed) words += ' · ' + tCount('chat.processDone.failed', failed);
@@ -111,7 +115,7 @@ function processLine(main, moves, interrupted) {
   if (done) line.append(mark('done'));
   button.append(icon('caret', 12));
   line.append(button);
-  const notices = [], nodes = flat(parts);
+  const notices = [];
   // Folder warnings are inserted after the tool card is assembled. Keep the originals in the steps.
   queueMicrotask(() => {
     if (line.parentElement !== main) return;
@@ -125,13 +129,15 @@ function processLine(main, moves, interrupted) {
   const active = document.activeElement, was = kept.get(row), open = was ? was.open : parts.some(personAt), within = parts.some(part => part.contains(active));
   kept.delete(row);
   for (const part of parts) moves.set(part, 'data-look-step', '');
+  for (const node of main.querySelectorAll('[data-look-plan]')) node.removeAttribute('data-look-plan');
   let list = null, steps = [];
   const show = expanded => {
     button.setAttribute('aria-expanded', String(expanded));
     if (expanded && !list) {
       list = createStepList({ move: moves.move, later: moves.later });
       list.node.id = 'look-steps-' + ++serial;
-      steps = nodes.map(stepOf);
+      const all = nodes.map(stepOf);
+      steps = quietPlans(all.some(step => step.plan === 'mission_update') ? all.filter(step => step.plan !== 'task') : all, goals);
       if (steps.length === 1) steps[0].open = true;   // nothing to choose from
       moves.add(list.node, main, (notices.at(-1) || line).nextSibling);
       list.paint(steps);
@@ -142,8 +148,8 @@ function processLine(main, moves, interrupted) {
   show(open);
   if (within && !was?.line) {
     // In what a step shows, the keyboard stays where it is. The heading of a card or of a fold is not to be seen here: its row stands for it.
-    const at = steps.find(step => step.node.contains(active)) || steps[was?.step];
-    if (!at?.node.contains(active) || active.parentNode === at.node || document.activeElement !== active) (at ? list.row(at.key).head : button).focus({ preventScroll: true });
+    const at = steps.find(step => step.nodes.some(node => node.contains(active))) || steps.find(step => step.key === was?.step);
+    if (!at?.nodes.some(node => node.contains(active) && active.parentNode !== node) || document.activeElement !== active) (at ? list.row(at.key).head : button).focus({ preventScroll: true });
   } else if (was?.line) button.focus({ preventScroll: true });
   // Before the message is drawn anew its cards go back. The keyboard goes with them, and comes back with them.
   leaving.set(row, () => {
@@ -151,7 +157,7 @@ function processLine(main, moves, interrupted) {
     kept.set(row, { open: button.getAttribute('aria-expanded') === 'true', line: at === button, step: step?.key });
     return () => {
       if (step && at.isConnected) at.focus({ preventScroll: true });
-      if (step && document.activeElement !== at) focusInSight(step.node); else if (at === button) focusInSight(parts[0]);
+      if (step && document.activeElement !== at) focusInSight(step.nodes[0]); else if (at === button) focusInSight(parts[0]);
     };
   });
   moves.later(() => leaving.delete(row));
@@ -172,6 +178,25 @@ function processLine(main, moves, interrupted) {
     if (inner && inner.parentNode.parentNode !== list.node) { inner.open = false; inner.querySelector('summary')?.focus(); }
     else if (!list.escape(event.target)) { show(false); button.focus(); }
   });
+}
+
+// While a turn runs its cards stay where the stream has put them. What they say about the progress is one quiet line where it was said last; the others, and a
+// fold that holds nothing else, are out of sight (css/looks/next.css). `seen`: nothing of it has changed since.
+const seen = new WeakMap();
+export function quietLive(main) {
+  if (!box || !main) return;
+  const count = kind => main.getElementsByClassName(kind), goals = count('narrative-mission')[0]?.goals, parts = partsOf(main), now = JSON.stringify([parts.length, count('tool-card').length, count('err').length, goals]);
+  if (seen.get(main) === now) return;
+  seen.set(main, now);
+  const told = parts.filter(part => part.goals && !part.querySelector('.state-error') || planOf(part) || part.matches('.tool-group') && flat([part]).every(planOf)), last = told.at(-1);
+  for (const node of main.querySelectorAll('[data-look-plan]')) if (!told.includes(node.matches('summary, .narrative-state-head') ? node.parentNode : node)) node.removeAttribute('data-look-plan');
+  if (!last) return;
+  const line = planLine(flat(parts).filter(planOf).map(card => card.shown), goals), words = [line.verb, line.about].filter(Boolean).join(' · ');
+  for (const node of told) {
+    if (node !== last && personAt(node)) continue;   // he is reading in it
+    node.dataset.lookPlan = node === last ? words : '';
+    node.querySelector('summary, .narrative-state-head').dataset.lookPlan = node.dataset.lookPlan;
+  }
 }
 
 // Copy uses its original disclosure source. The other commands still belong to the message,
@@ -426,7 +451,8 @@ export function placeActivity(bar, main, snapshot, view) {
   }
   dot.classList.add('rail-mark');
   dot.dataset.mark = snapshot.phase === 'waiting_you' ? 'wait' : 'run';
-  if (snapshot.phase === 'calling_tool' && snapshot.stepIndex) view.head = t('look.answer.step', { n: snapshot.stepIndex }) + ' ' + view.action;
+  const step = snapshot.workIndex ?? snapshot.stepIndex;
+  if (snapshot.phase === 'calling_tool' && step) view.head = t('look.answer.step', { n: step }) + ' ' + view.action;
   bar.title = view.text;
   const clock = bar.querySelector('.ta-parts');
   clock.dataset.elapsed = formatElapsedMs(snapshot.turnElapsedMs);

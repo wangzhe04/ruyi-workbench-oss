@@ -15,6 +15,10 @@
 //   · TURN_ACTIVITY_CONSUMED / TURN_ACTIVITY_IGNORED 两张表的并集必须等于服务端事件全集,
 //     由 dev-harness/progress-events.static.e2e.js 机械对账;新增服务端事件而不登记 => 红。
 
+// 模型记下「计划做什么、做到哪了」的那两个工具（也可能包在 tool_invoke_* 里）。新界面里进度在线程名旁边，它们不算一步活。
+const PLANS = /(?:^|__)(todo_write|mission_update)$/;
+export const tellsPlan = call => (PLANS.exec(call?.name) || (/(?:^|__)tool_invoke_/.test(call?.name) ? PLANS.exec(call.input?.name) : null))?.[1] || '';
+
 // 阶段优先级从高到低。同一时刻可能有多个事实成立(例如既在等资源又有活动工具),
 // 取用户最需要知道的那一个:要不要我动手 > 上下文在重建 > 卡在等资源 > 班组在跑 > 工具在跑 > 模型在想。
 export const TURN_ACTIVITY_PHASES = Object.freeze([
@@ -111,6 +115,7 @@ function blankState() {
     lastEventAt: 0,
     lastOutputAt: 0,
     toolCalls: 0,
+    plans: 0,   // tellsPlan
     tools: new Map(),          // toolUseId -> { name, startedAt, elapsedMs, budget, deadlineMs, warnMs }
     pending: new Map(),        // key -> { kind, id, label }
     resourceWaits: new Map(),        // { resources: [], blockers: [], subagentId }
@@ -219,7 +224,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         touchOutput(at);
         state.writing = false;
         if (evt.subagentId) break; // 班组内部的工具调用不计主线步数,由 orchestrating 概括
-        state.toolCalls += 1;
+        state.toolCalls += 1; if (tellsPlan(evt)) state.plans += 1;
         // 没有 id 就只计步数、不登记活动工具:tool_result 同样没 id，登了就注销不掉，
         // 阶段会一直卡在「正在调用工具」直到回合结束。两个引擎实际都带 id，这只是不给自己埋雷。
         const toolKey = String(evt.id || '');
@@ -227,6 +232,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         state.tools.set(toolKey, {
           name: String(evt.name || ''),
           stepIndex: state.toolCalls,
+          workIndex: tellsPlan(evt) ? 0 : state.toolCalls - state.plans,
           startedAt: at,
           elapsedMs: 0,
           budget: '',
@@ -485,6 +491,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
       sinceLastOutputMs: state.turnActive ? Math.max(0, stamp - state.lastOutputAt) : 0,
       toolCalls: state.toolCalls,
       stepIndex: activeTool?.stepIndex ?? state.toolCalls,
+      workIndex: activeTool?.workIndex ?? state.toolCalls - state.plans,   // 不算记进度的那几次；0：正在做的就是它
       tool: activeTool ? { name: activeTool.name, elapsedMs: toolElapsedMs, budget: activeTool.budget } : null,
       waiting: pending.length ? { ...pending[pending.length - 1] } : null,
       resourceWait: state.resourceWaits.size ? { ...state.resourceWaits.values().next().value } : null,

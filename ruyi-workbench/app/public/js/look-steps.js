@@ -39,6 +39,32 @@ export function whyFailed(result) {
   return signs.slice(0, MAX_WHY).join('') + (signs.length > MAX_WHY ? '…' : '');
 }
 
+// What is planned and how far it is stands beside the name of the thread (progress-list.js). Among the steps it is one quiet line, 「进度 1/4」, however
+// many calls in a row it took, and no step of the work. A call that failed is a step like any other.
+// calls: those of one line. goals: { done, total } of the milestones after them; null: the turn works on a task, and nobody has kept what they were then; undefined: no task,
+// then what is planned is counted.
+const plannedIn = call => { const input = /tool_invoke_/.test(call?.name) ? call.input?.arguments : call?.input, items = input?.items || input?.todos; return Array.isArray(items) ? items.filter(Boolean) : []; };
+export function planLine(calls, goals) {
+  const items = plannedIn(calls.findLast(call => plannedIn(call).length)), are = words => items.filter(one => words.test(String(one.status || '')));
+  const count = goals || (goals === undefined && items.length ? { done: are(/^(?:done|completed?|finished)$/i).length, total: items.length } : null), [now] = are(/^(?:in[_ -]?progress|doing|active)$/i);
+  return { verb: count ? t('look.progress.title', count) : t('look.progress.name'), about: String(now?.text || now?.content || now?.title || '').slice(0, 200) };
+}
+// step.plan: which of the two tools it was (js/turn-activity.js tellsPlan), if it did not fail.
+export function quietPlans(steps, goals = null) {
+  const task = Boolean(goals?.total), last = task && (steps.findLast(step => step.plan === 'mission_update') || steps.findLast(step => step.plan)), rows = [];
+  for (const step of steps) {
+    if (!step.plan) rows.push(step);
+    else if (rows.at(-1)?.plans) rows.at(-1).plans.push(step);
+    else rows.push({ plans: [step] });
+  }
+  return rows.map(row => {
+    if (!row.plans) return row;
+    const { plans } = row, able = plans.filter(step => step.cards);
+    return { key: 'plan ' + plans[0].key, state: 'quiet', ...planLine(plans.map(step => step.call), !task ? undefined : plans.includes(last) ? goals : null), nodes: plans.flatMap(step => step.nodes || []), open: able.some(step => step.open),
+      signature: plans.map(step => step.signature).join(), cards: able.length ? () => able.flatMap(step => step.cards()) : null };
+  });
+}
+
 // A very long text in a small box is laid out as a whole, and the page waits for that. Its beginning is enough until somebody asks for the rest.
 function shorten(card, later) {
   for (const pre of card.querySelectorAll('pre')) {
@@ -113,7 +139,7 @@ function createRow({ later, move }) {
       if (said) part('small', mark === 'fail' ? 'is-lost' : '', said);
       if (step.cards) head.append(icon('caret', 12));
       if (why) part('em', '', why, why);
-      node.classList.toggle('is-running', state === 'running');
+      node.classList.toggle('is-running', state === 'running'); node.classList.toggle('is-quiet', state === 'quiet');
       head.disabled = !step.cards;
       if (step.cards) { head.setAttribute('aria-controls', node.id); head.setAttribute('aria-expanded', String(isOpen())); }
     }
