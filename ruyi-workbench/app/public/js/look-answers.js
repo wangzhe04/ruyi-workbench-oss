@@ -202,11 +202,11 @@ function processLine(main, moves, interrupted) {
 let seen = new WeakMap();
 export function quietLive(main) {
   if (!box || !main) return;
-  const count = kind => main.getElementsByClassName(kind), card = count('narrative-mission')[0], goals = card?.goals, parts = partsOf(main), was = seen.get(main);
-  const now = JSON.stringify([parts.length, count('tool-card').length, count('err').length, count('running').length]);
-  if (was?.now === now && was.card === card) return;
+  const count = kind => main.getElementsByClassName(kind), card = count('narrative-mission')[0], goals = card?.goals, parts = partsOf(main), was = seen.get(main), all = count('tool-card'), ends = [card, all[0], all[all.length - 1]];   // a turn that is seen as snapshots loses its first steps
+  const now = JSON.stringify([parts.length, all.length, count('err').length, count('running').length]);
+  if (was?.now === now && ends.every((node, i) => node === was.ends[i])) return;
   const told = parts.filter(part => part.goals && !part.querySelector('.state-error') || planOf(part) || part.matches('.tool-group') && flat([part]).every(planOf)), last = told.at(-1);
-  seen.set(main, { now, card, told: told.length });
+  seen.set(main, { now, ends, told: told.length });
   if (!told.length && !was?.told) return;
   for (const node of main.querySelectorAll('[data-look-plan]')) if (!told.includes(node.matches('summary, .narrative-state-head') ? node.parentNode : node)) node.removeAttribute('data-look-plan');
   if (!last) return;
@@ -500,12 +500,13 @@ export function openAnswer(messages, release) {
 
 // Wait for the transcript to restore open steps and focus, but finish before it restores scroll.
 /* the same message, the same failure */
+const ONE_TIME = /\breq(?:uest)?[ _-]?id\W*[\w-]+|\breq_\w+|\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b|\b[\da-f]{20,}\b|\b\d{10,}\b/gi;
 // What an answer failed of, when it holds nothing else: no words, no step of work.
 function failureOf(row) {
   const said = row.matches('.assistant') && row.drawn?.message, card = said && row.querySelector('.error-card');
   if (!card || said.toolCalls?.length || said.segments?.some(one => one?.type !== 'error') || turnTouched(said.turnSummary)) return '';
-  // What the service said, without the number it gives to each request.
-  return [card.dataset.kind, ...['.error-card-title', '.error-card-next', '.error-card-raw'].map(part => card.querySelector(part)?.textContent.replaceAll(/\b(?=[\w-]*\d)[\w-]{8,}\b/g, ''))].join('\n');
+  // What the service said, without the number that each request has.
+  return [card.dataset.kind, ...['.error-card-title', '.error-card-next', '.error-card-raw'].map(part => card.querySelector(part)?.textContent.replaceAll(ONE_TIME, ''))].join('\n');
 }
 const askedIn = row => row?.matches('.user') && row.drawn?.message && !row.drawn.message.steered ? JSON.stringify([row.drawn.message.content, (row.drawn.message.attachments || []).map(one => one?.id || one?.path || one?.name)]) : '';
 // A message that was tried again and failed in the same way stands there once, with its last failure, and how often it was tried.

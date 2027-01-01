@@ -89,9 +89,9 @@ export function turnSentence(t, key, name) {
 }
 
 // 没认出来（工具出错、计划被否决……）就返回 null，调用方沿用原来的类别文案。
-export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', local = false, questionOmitted = false, another = false } = {}) {
+export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', local = false, questionOmitted = false, another = false, codes = another } = {}) {
   const split = splitTurnFailure(raw);
-  const kind = turnErrorKind(errorClass, split.text, { local, codes: another });
+  const kind = turnErrorKind(errorClass, split.text, { local, codes });
   if (!kind) return null;
   const elsewhere = another && ELSEWHERE.has(kind);   // another: this page has a list of models to open
   return {

@@ -258,9 +258,10 @@ function markSummaryRowsReverted(card, { reverted = [], failed = [] }, revealArt
 // since, be it in the same words. The card stands there a moment before its turn is over.
 export function tryElsewhere(openList, words, send) {
   const now = () => { const said = (state.currentSession?.messages || []).filter(one => one?.role === 'user'); return JSON.stringify([state.currentSession?.id, said.length, said.at(-1)?.content]); }, then = now();
+  const model = () => { const { engine, providerId, agentCliType, model: name } = state.currentSession?.engineRoute || {}; return JSON.stringify([engine, providerId, agentCliType, name]); };
   openList({ words, then: async () => {
-    for (let i = 0; i < 100 && state.streaming && now() === then; i++) await new Promise(go => setTimeout(go, 100));
-    if (!state.streaming && now() === then) send();
+    const chosen = model(); while (state.streaming && now() === then) await new Promise(go => setTimeout(go, 100));
+    if (now() === then && model() === chosen) send();
   } });
 }
 export function createSessionExperienceDomain({

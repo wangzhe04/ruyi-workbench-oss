@@ -102,6 +102,7 @@ function handOver(old, fresh) {
   const spots = cards => cards.flatMap(card => [...card.querySelectorAll('pre, .copy-code')]), from = spots(old), to = spots(fresh), down = from.map(box => box.scrollTop);
   const now = document.getSelection?.(), held = from.indexOf(document.activeElement), { anchorOffset, focusOffset } = now || {};
   const marked = now?.rangeCount && !now.isCollapsed && now.anchorNode === now.focusNode ? from.findIndex(box => box.firstChild && box.firstChild === now.anchorNode) : -1, said = from[marked]?.textContent;
+  from.forEach((box, i) => { if (asked.has(box) && to[i]?.textContent === box.textContent) asked.add(to[i]); });   // all of it was asked for
   return () => {
     to.forEach((box, i) => { if (down[i]) box.scrollTop = down[i]; });
     if (marked >= 0 && to[marked]?.textContent === said) now.setBaseAndExtent(to[marked].firstChild, anchorOffset, to[marked].firstChild, focusOffset);
@@ -166,7 +167,7 @@ function createRow({ later, move }) {
       if (step.cards) { head.setAttribute('aria-controls', node.id); head.setAttribute('aria-expanded', String(isOpen())); }
     }
     if (isOpen() && step.cards) fill();
-    if (cards) step.settled?.(cards);
+    if (cards && made === step.signature) step.settled?.(cards);   // those of a row that is shut can be older
   }
   return { node, head, update, show, isOpen };
 }

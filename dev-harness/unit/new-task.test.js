@@ -9,6 +9,7 @@ const page = installPage();
 const empty = (id, more = {}) => ({ id, title: 'New session', messageCount: 0, updatedAt: '2027-01-01T08:00:00.000Z', kind: 'quick_ask', ...more });
 
 async function desk(sessions = [], current = null, own = {}) {
+  page.api = async url => ({ session: { ...sessions.find(one => url === '/api/sessions/' + one.id), messages: [] } });
   const { state } = await page.load('state.js'), { createNewTask } = await page.load('new-task.js'), did = [];
   Object.assign(state, { sessions, currentSession: current, newTask: false, streaming: false, openingThread: null, sessionRemoval: null, displayTitles: new Map() });
   return { state, did, press: createNewTask({ blank: () => { did.push('blank'); state.currentSession = null; state.newTask = true; }, open: id => { did.push('open ' + id); state.currentSession = { ...sessions.find(one => one.id === id), messages: [] }; }, focus: () => did.push('focus'), openedBy: id => (id === 'his' ? 'steward' : ''), ...own }) };
@@ -33,8 +34,10 @@ test('a thread that somebody has named, pinned, planned or opened for the person
 });
 
 test('what the list says of a thread can be old: one that has been written in meanwhile is not taken, and neither is one that is being deleted', async () => {
-  const rows = [empty('b')], { did, press, state } = await desk(rows, { id: 'a', messages: [{}] }, { open: id => { did.push('open ' + id); state.currentSession = { ...rows[0], messages: [{ role: 'user', content: 'x' }] }; } });
-  await press(); assert.deepEqual(did, ['open b', 'blank', 'focus']);
+  const rows = [empty('b')], { did, press } = await desk(rows, { id: 'a', messages: [{}] });
+  page.api = async () => ({ session: { ...rows[0], messages: [{ role: 'user', content: 'x' }] } }); await press(); assert.deepEqual(did.splice(0), ['blank', 'focus'], 'it is not even opened: what is typed meanwhile is for the new task');
+  const away = await desk(rows, { id: 'a', messages: [{}] }); page.api = async () => { throw new Error('404'); }; await away.press(); assert.deepEqual(away.did, ['blank', 'focus'], 'deleted in another window');
+  const late = await desk(rows, { id: 'a', messages: [{}] }, { open: async () => { throw new Error('404'); } }); await late.press(); assert.deepEqual(late.did, ['blank', 'focus']);
   const gone = await desk(rows, { id: 'a', messages: [{}] }); gone.state.sessionRemoval = { pending: new Set(['b']), done: new Set() }; await gone.press(); assert.deepEqual(gone.did, ['blank', 'focus']);
   const left = await desk(rows, { id: 'a', messages: [{}] }, { open: () => { left.state.currentSession = { id: 'c', messages: [{}] }; } }); await left.press(); assert.deepEqual(left.did, [], 'another one was chosen meanwhile: the keyboard is left alone');
 });
@@ -45,30 +48,33 @@ test('pressed while another thread is being opened it stays with the new task', 
 });
 
 test('the message waits for what is being chosen; what could not be saved holds it back once', async () => {
-  const { choicesSaved, choosing } = await page.load('new-task.js'); assert.equal(await choicesSaved(), true);
-  let done; const work = new Promise(yes => { done = yes; }); choosing(work); let sent = null; const wait = choicesSaved().then(ok => { sent = ok; }); await new Promise(go => setTimeout(go, 5)); assert.equal(sent, null);
-  done({ id: 'N' }); await wait; assert.equal(sent, true); choosing(Promise.resolve(null)); assert.equal(await choicesSaved(), false); assert.equal(await choicesSaved(), true);
-  await assert.rejects(choosing(Promise.reject(new Error('no')))); assert.equal(await choicesSaved(), true);
+  const { choicesSaved, choosing } = await page.load('new-task.js'), { state } = await page.load('state.js'); Object.assign(state, { currentSession: { id: 'N' }, newTask: false }); assert.equal(await choicesSaved(), true);
+  let done; const work = new Promise(yes => { done = yes; }); choosing('N', work); assert.equal(await choicesSaved('other'), true, 'a message to another thread does not wait'); let sent = null; const wait = choicesSaved().then(ok => { sent = ok; }); await new Promise(go => setTimeout(go, 5)); assert.equal(sent, null);
+  done({ id: 'N' }); await wait; assert.equal(sent, true); choosing('N', Promise.resolve(null)); assert.equal(await choicesSaved(), false); assert.equal(await choicesSaved(), true);
+  await assert.rejects(choosing('N', Promise.reject(new Error('no')))); await new Promise(go => setTimeout(go, 0)); assert.equal(await choicesSaved(), true); state.currentSession = null;
 });
 
 test('a choice whose thread was given up for another one does not reach that one', async () => {
-  const { createQuickSwitchChips } = await page.load('steward-chips.js'), asked = [], state = { config: { permissionMode: 'default', providers: [] } }; let give;
-  const chips = createQuickSwitchChips({ state, t: key => key, offers: () => true, make: () => new Promise(yes => { give = yes; }), api: async (url, options) => { asked.push(url, options?.body); return { ok: true, session: { id: 'B' } }; } });
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { choicesSaved, choosing } = await page.load('new-task.js'), asked = [], state = { config: { permissionMode: 'default', providers: [] } }; let give;
+  const chips = createQuickSwitchChips({ state, t: key => key, offers: () => 'new-task', choosing, make: () => new Promise(yes => { give = yes; }), api: async (url, options) => { asked.push(url, options?.body); return { ok: true, session: { id: 'B' } }; } });
   const host = page.add('div'), choose = async (made, shown) => {
     chips.setSession(null); chips.open('permission'); host.querySelector('[data-permission-mode="plan"]').click(); chips.setSession(shown); give(made); await new Promise(go => setTimeout(go, 10));
   };
-  chips.mount(host); await choose(null, { id: 'B' }); await choose({ id: 'N' }, { id: 'B' }); assert.deepEqual(asked, []); await choose({ id: 'N' }, { id: 'N' }); assert.equal(asked[0], '/api/sessions/N');
+  // Who sends at once asks beforehand: what comes of the choice is known to that message, however fast it fails.
+  chips.mount(host); chips.setSession(null); chips.open('permission'); host.querySelector('[data-permission-mode="plan"]').click(); const saved = choicesSaved('new-task'); give(null); assert.equal(await saved, false);
+  await choose(null, { id: 'B' }); await choose({ id: 'N' }, { id: 'B' }); assert.deepEqual(asked, []); await choose({ id: 'N' }, { id: 'N' }); assert.equal(asked[0], '/api/sessions/N');
 });
 
-test('a folder for the new task never becomes the folder of all new threads, and the message waits until the thread has it', async () => {
+test('a folder for the new task never becomes the folder of all new threads, and the message waits until the thread has it', async context => {
   const { createWorkspacePreferencesDomain } = await page.load('workspace-preferences.js'), { bindNewTask, choicesSaved } = await page.load('new-task.js'), { state } = await page.load('state.js'), did = [];
-  page.fromIndex();
+  page.fromIndex(); document.documentElement.dataset.look = 'next'; context.after(() => { delete document.documentElement.dataset.look; });
   Object.assign(state, { config: { defaultWorkspace: 'C:\\usual', workspaces: [{ path: 'C:\\usual' }] }, currentSession: null, newTask: true, chosenWorkspace: '' }); let patched;
   const { setWorkspace } = createWorkspacePreferencesDomain({ saveConfigPartial: async patch => { did.push(patch.defaultWorkspace); return true; }, patchSession: (id, patch) => { did.push(id + ' ' + patch.cwd); return new Promise(yes => { patched = yes; }); } });
   bindNewTask(async () => null); assert.equal((await setWorkspace('C:\\other')).ok, false); assert.deepEqual([did, state.chosenWorkspace], [[], ''], 'another thread was opened meanwhile');
   await new Promise(go => setTimeout(go, 0));
-  bindNewTask(async () => { state.newTask = false; return state.currentSession = { id: 'N' }; }); const chosen = setWorkspace('C:\\other'); let sends = false; void choicesSaved().then(ok => { sends = ok; });
-  await new Promise(go => setTimeout(go, 10)); assert.deepEqual([did, sends], [['N C:\\other'], false]); patched({}); assert.equal((await chosen).ok, true); await new Promise(go => setTimeout(go, 0)); assert.deepEqual([did, sends], [['N C:\\other', 'C:\\usual'], true]); state.currentSession = null;
+  bindNewTask(async () => { state.newTask = false; return state.currentSession = { id: 'N' }; }); const chosen = setWorkspace('C:\\other'); let sends = false; await new Promise(go => setTimeout(go, 0)); void choicesSaved().then(ok => { sends = ok; });
+  await new Promise(go => setTimeout(go, 10)); assert.deepEqual([did, sends], [['N C:\\other'], false]); patched({}); assert.equal((await chosen).ok, true); await new Promise(go => setTimeout(go, 0)); assert.deepEqual([did, sends], [['N C:\\other', 'C:\\usual'], true]);
+  void setWorkspace('C:\\third'); let later = false; void choicesSaved().then(ok => { later = ok; }); await new Promise(go => setTimeout(go, 10)); assert.equal(later, false, 'the thread is there, the folder is not'); patched({}); await new Promise(go => setTimeout(go, 10)); assert.equal(later, true); state.currentSession = null;
 });
 
 test('a message is tried again with the chosen model once its turn is over, and not when anything was said since, be it in the same words', async () => {
@@ -76,6 +82,7 @@ test('a message is tried again with the chosen model once its turn is over, and 
   const choose = async (then, meanwhile = () => {}) => { meanwhile(); const over = then(); await new Promise(go => setTimeout(go, 20)); state.streaming = false; await over; return sent; };
   const open = messages => { Object.assign(state, { streaming: false, currentSession: { id: 'A', messages } }); let then; tryElsewhere(own => { then = own.then; }, 'x', () => { sent += 1; }); return then; };
   assert.equal(await choose(open([said('look')])), 1); assert.equal(await choose(open([said('look')]), () => { state.streaming = true; }), 2, 'the card was there before the turn was over');
+  assert.equal(await choose(open([said('look')]), () => { state.streaming = true; setTimeout(() => { state.currentSession.engineRoute = { model: 'm3' }; }, 5); }), 2, 'another model was chosen while it waited');
   assert.equal(await choose(open([said('look')]), () => { state.currentSession.messages.push({ role: 'assistant' }, said('look')); }), 2); assert.equal(await choose(open([said('look')]), () => { state.currentSession = { id: 'B', messages: [said('look')] }; }), 2); state.currentSession = null;
 });
 

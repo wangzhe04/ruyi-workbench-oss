@@ -7,13 +7,13 @@ import { tellsPlan } from './turn-activity.js';
 import { putChildren } from './turn-row.js';
 import { bindDisclosureSource } from './disclosure-source.js';
 
-// What a step was given and what came back, as a number: the same one for the same content, without writing a large one out at every look.
-const ofObject = new WeakMap(), ofText = new Map(); let numbers = 0;
+// What a step was given and what came back, as a number: the same one for the same content, without writing a large one out at every look. Only what was there
+// at the last look (begun with a new `seen`) is kept.
+const asText = new WeakMap(); let before = new Map(), seen = before, numbers = 0;
 function numberOf(value) {
-  if (typeof value === 'string') { if (!ofText.has(value)) ofText.set(value, ++numbers); return ofText.get(value); }
-  if (!value || typeof value !== 'object') return String(value);
-  if (!ofObject.has(value)) ofObject.set(value, numberOf(JSON.stringify(value)));
-  return ofObject.get(value);
+  if (value && typeof value === 'object') { if (!asText.has(value)) asText.set(value, JSON.stringify(value)); value = asText.get(value); }
+  if (typeof value !== 'string') return String(value);
+  const number = seen.get(value) ?? before.get(value) ?? ++numbers; seen.set(value, number); return number;
 }
 // A copy asks the program for what is stored (js/disclosure-source.js), so a card has to know where its words come from, as it does in the answer.
 function sourceOf(session, message) {
@@ -21,7 +21,7 @@ function sourceOf(session, message) {
   return call => ({ sessionId: session.id, messageIndex: session.messages.indexOf(message), messageIdentity: { id: message.id || '', role: message.role, createdAt: message.createdAt || '', turnSeq: message.turnSeq ?? null },
     messageSnapshot: snapshot ??= JSON.stringify(message), toolIndex: message.toolCalls.indexOf(call), toolId: call.id, toolName: call.name });
 }
-const textOf = value => (typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+const textOf = value => (value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value, null, 2));   // as the card writes it
 
 // How long a thread has to be at rest before its results are counted: the end of a turn changes the talk twice, and who pages through threads does not wait for each.
 const REST_MS = 700;
@@ -123,12 +123,12 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const card = () => [own.toolCard({ ...call, name, isError: status === 'error', ...(call.result === undefined ? { status: status || 'done' } : { status: undefined }) }).d];
     return { key: call.id ? 'id ' + call.id : `${i} ${name} ${file}`, verb: own.humanizeToolName(name), about: file, title: call.input?.path || call.input?.file_path || file, state: lost ? 'error' : status || 'done', said: lost ? t('hl.qualityFail') : '',
       why: status === 'error' ? whyFailed(call.result) : '', cards: own.toolCard ? card : null, signature: [status, call.inputPreview, numberOf(call.input), numberOf(call.result)].join(' '),
-      settled: source && call.input !== undefined && (([node]) => {
+      settled: source ? ([node]) => {
         const [input, result] = node.querySelectorAll('.tc-detail > .tc-pre-wrap > pre'), where = source(call);
         if (where.toolIndex < 0) return;
-        if (input) bindDisclosureSource(input, { ...where, slot: 'tool-input' }, textOf(call.input));
+        if (input && call.input !== undefined) bindDisclosureSource(input, { ...where, slot: 'tool-input' }, textOf(call.input));
         if (result && call.result !== undefined) bindDisclosureSource(result, { ...where, slot: 'tool-result' }, textOf(call.result));
-      }),
+      } : undefined,
       call: { ...call, name }, plan: ['error', 'cancelled'].includes(status) ? '' : tellsPlan({ ...call, name }) };
   }
   function steps(updateLinks = false) {
@@ -141,6 +141,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const meta = [];
     if (seconds !== null) meta.push(seconds < 60 ? t('look.side.seconds', { seconds })
       : t('look.side.time', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }));
+    before = seen; seen = new Map();
     const key = JSON.stringify([calls.map(([step, call]) => [step, call.id, call.inputPreview, numberOf(call.input), numberOf(call.result)]), goals, running, truncated, Boolean(meta.length)]), time = meta.join(' · ');
     if (signature === key && from === stored) {
       if (elapsed.textContent !== time) elapsed.textContent = time;
@@ -152,7 +153,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const summary = running ? (current ? t('look.side.running', { n: current }) : t('rail.group.running'))
       : work.length ? tCount('chat.processDone', work.length) : rows.length ? t('look.side.steps') : t('look.side.noSteps');
     // The rows stay the same ones: what is open in the list stays open while the turn goes on, and when it has become the stored answer.
-    if (listed !== owner + language) { listed = owner + language; list = createStepList(); ofText.clear(); }
+    if (listed !== owner + language) { listed = owner + language; list = createStepList(); }
     list.paint(quietPlans(rows, goals));
     putChildren(history, [make('div', 'look-sum', {}, make('strong', '', {}, summary), elapsed),
       ...(truncated ? [make('p', 'muted', {}, t('chat.liveTurn.truncated'))] : []), ...(rows.length ? [list.node] : [])]);

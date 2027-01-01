@@ -1,18 +1,18 @@
 'use strict';
 
 // EC-D：主题、界面密度、工作区选择与最近工作区领域。
-import { state } from './state.js'; import { choosing, newTaskOpen, threadForTask } from './new-task.js';
+import { state } from './state.js'; import { isNextLook } from './look.js'; import { choosing, draftId, newTaskOpen, threadForTask } from './new-task.js';
 import { api } from './net.js';
 import { $, el, toast, visibleFavoriteWorkspaces, stripWrappingQuotes, looksAbsolutePath } from './util.js';   // 两个纯判定住 util.js：顶栏粘贴路径与设置页「添加/默认工作文件夹」共用同一口径
 import { workspaceKey, untouchedHomeWorkspace, pathMiddleEllipsis } from './util.js';   // 走查 P1：路径等价判据（与设置页同一份）、首跑默认「整个用户目录」的判定、长路径中间省略
 import { t } from './i18n.js';
 import { icon } from './icons.js';
 
-// A folder for the new task on the page (new-task.js): its first message waits until the thread has it. If that thread could not be made, or another one was opened
-// meanwhile, nothing is changed: the folder was meant for this task, not for all that come.
+// A folder for the thread on the page: in the new look a message waits until the thread has it. For a new task (new-task.js) the thread is made for it. If that could
+// not be done, or another one was opened meanwhile, nothing is changed: the folder was meant for this task, not for all that come.
 function folderForTask({ alsoDefault = false }, choose) {
-  const forTask = !alsoDefault && newTaskOpen(), work = choose(forTask);
-  if (forTask) choosing(work.then(result => result.ok || result.sessionChanged));
+  const forTask = !alsoDefault && newTaskOpen(), id = !alsoDefault && isNextLook() && draftId(), work = choose(forTask);
+  if (id) choosing(id, work.then(result => result.ok || result.sessionChanged));
   return work;
 }
 

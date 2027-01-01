@@ -125,6 +125,8 @@ test('A card that is drawn anew when its step is done gives the person the same 
   const step = (state, result) => [{ key: 'a', verb: 'run', state, signature: state, cards: () => [toolCard({ name: 'run', input: { command: 'x\n'.repeat(90) }, result, ...(state === 'running' ? { status: 'running' } : {}) }).d] }];
   list.paint(step('running')); list.node.querySelector('button').click(); const before = list.node.querySelector('.copy-code'); before.focus();
   list.paint(step('done', 'rows')); const after = list.node.querySelector('.copy-code'); assert.ok(after !== before && document.activeElement === after); assert.match(list.node.textContent, /rows/);
+  const much = (state, result) => [{ ...step(state, result)[0], key: 'm', cards: () => [toolCard({ name: 'run', input: { command: 'x'.repeat(30000) }, result, ...(state === 'running' ? { status: 'running' } : {}) }).d] }];
+  list.paint(much('running')); list.node.querySelector('button').click(); list.node.querySelector('.tc-res-more').click(); list.paint(much('done', 'rows')); assert.ok(list.node.querySelector('pre').textContent.length > 30000, 'asked for once, it is not taken back'); list.paint([]);
   const shut = toolCard({ name: 'run', input: {}, result: 'x' }).d, inner = shut.querySelector('.tc-detail'); inner.open = false;
   list.paint([{ key: 'b', verb: 'run', state: 'done', cards: () => [shut], open: true }]); assert.equal(inner.open, true); while (undo.length) undo.pop()(); assert.equal(inner.open, false, 'the look of today has it as it was');
 });
@@ -256,6 +258,7 @@ test('While a turn runs, what was said last about the progress is one line in it
   assert.deepEqual(shown(), ['', '', '', 'tool-card', 'Progress 1/4 · Job 2'], 'the note goes into no fold: the line is where it was said last');
   write(41, todo('done', 'done')); write(42, { name: 'file_read', input: { path: 'b' } }); write(43, { name: 'file_read', input: { path: 'c' } }); quietLive(host);
   assert.deepEqual(shown(), ['', '', '', 'tool-card', '', 'Progress 1/4', 'tool-group']); assert.equal(narrative.lastElementChild.querySelector('.tg-label').textContent, '2 done', 'a fold counts the work');
+  narrative.children[3].remove(); const next = toolCard({ id: 45, ...todo('done', 'done', 'done'), result: { ok: true } }); narrative.append(next.d); quietLive(host); assert.equal(next.d.dataset.lookPlan, 'Progress 1/4', 'a turn that is seen as snapshots: as many steps as before, and others'); next.d.remove(); narrative.insertBefore(el('i'), narrative.children[3]); quietLive(host);
   const again = narrativeSemanticCard({ type: 'mission', missionId: 'g', completed: 1, total: 4, status: 'updated' }); mission.replaceWith(again); quietLive(host); assert.equal(again.dataset.lookPlan, '', 'the same card, drawn anew');
   const late = toolCard({ id: 44, ...todo('done', 'done', 'done'), status: 'running' }); steps.add(44, late.d); again.goals = null; again.remove(); quietLive(host); assert.equal(shown().at(-1), 'Progress 2/2', 'it is not written yet'); late.d.remove();
   const lost = write(5, todo('done', 'done'), 'error'); quietLive(host);
@@ -293,4 +296,9 @@ test('The steps at the right open as well, and stay open when the turn ends', as
   assert.match(row.querySelector('.tc-body').textContent, /new rows/); assert.doesNotMatch(row.querySelector('.tc-body').textContent, /Locked/);
   talk.messages.push({ role: 'assistant', turnSeq: 3, toolCalls: [{ id: 'one', name: 'read', input: { path: 'C:/a/big.csv' }, result: { ok: true, quality_gate: 'fail' } }] }); again();
   assert.equal(row.querySelector('.rail-mark').dataset.mark, 'fail'); assert.match(head.textContent, /Quality/i); assert.equal(row.querySelector('em'), null);
+  // A call without words, one without a value, and a line of the progress that is shut while another call joins it.
+  talk.messages.push({ role: 'assistant', turnSeq: 4, toolCalls: [{ id: 'one', name: 'read', result: null }] }); again();
+  assert.equal(disclosureSourceFor(row.querySelectorAll('pre')[1]).document, ''); assert.equal(disclosureSourceFor(row.querySelectorAll('pre')[0]), null);
+  const notes = n => Array.from({ length: n }, (_, i) => ({ id: 'n' + i, ...todo('done'), result: { ok: true } })); talk.messages.push({ role: 'assistant', turnSeq: 5, toolCalls: notes(1) }); again();
+  const line = pane.querySelector('.look-steps .look-step'); line.click(); line.click(); talk.messages.push({ role: 'assistant', turnSeq: 6, toolCalls: notes(2) }); again(); line.click(); assert.equal(pane.querySelectorAll('.look-steps .tool-card').length, 2);
 });

@@ -709,7 +709,7 @@ export function createQuickSwitchChips({
   //   appendTail(menu, { route, close, redraw }) -> void（强度选择器、刷新、管理服务商…；
   //   redraw 供「刷新模型列表」使用：候选来源换了就在原菜单上重画，不把选择界面关掉）
   // 不注入就一件都不出现（抽屉与左栏看板密度维持原样）。
-  modelMenuExtras = null, offers = () => false, make = async () => null, choosing = work => work,   // offers: a new task is on the page, which gets its thread with the first choice (make). choosing: a message waits for it (new-task.js)
+  modelMenuExtras = null, offers = () => '', make = async () => null, choosing = (id, work) => work,   // offers: a new task is on the page (its id), which gets its thread with the first choice (make). choosing: a message waits for it (new-task.js)
   // 121 走查1-⑤：回执写到哪儿由宿主说了算（见下面 note()）。不传就是原来那条路
   // （写 #stewardDrawerNote，管家两处宿主用的就是它）。
   noteSink = null, quiet = () => null,   // quiet: what stands in the new look (3.5) instead of the names and menus of this file (js/quiet-choices.js)
@@ -778,9 +778,9 @@ export function createQuickSwitchChips({
   // 只有一个函数；抽屉与 117g/117h 都不许自己再写一条。
   // The answer is about the thread it was asked for: another one may be on the page by then (these chips are used for one after the other), and then neither they nor their host take it
   // for that one. And when two changes were on their way, the older answer does not undo what the newer one said.
-  let changesAsked = 0, changeAnswered = 0;
+  let changesAsked = 0, changeAnswered = 0, routesAsked = 0;
   async function patchSession(patch, receipt = '') {
-    if (!sessionId && offers()) { const made = await make(); if (!made || made.id !== sessionId) return null; } const id = sessionId, turn = ++changesAsked, wasNone = patch.engineRoute && unroutedRoute(config()) === null; if (!id) return null;
+    if (!sessionId && offers()) return choosing(offers(), make().then(made => (made && made.id === sessionId ? patchSession(patch, receipt) : null))); const id = sessionId, turn = ++changesAsked, wasNone = patch.engineRoute && unroutedRoute(config()) === null; if (!id) return null;
     const failed = error => {
       if (!receipt || id === sessionId && turn >= changeAnswered) note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
       return null;
@@ -789,7 +789,7 @@ export function createQuickSwitchChips({
       const asking = api(`/api/sessions/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify(patch.engineRoute ? { ...patch, engineRouteScope: 'thread' } : patch),
-      }); choosing(Promise.resolve(asking).then(answer => answer?.ok === true, () => false)); const response = await asking;
+      }); choosing(id, Promise.resolve(asking).then(answer => answer?.ok === true, () => false)); const response = await asking;
       if (!response || response.ok !== true) return failed(response?.error || 'failed');
       const saved = response.session || { ...(id === sessionId ? session : null), id }, first = patch.engineRoute && noteFirstChoice(config(), saved.engineRoute, wasNone);
       if (turn < changeAnswered) return saved; else { changeAnswered = turn; if (response.choicesAt) saved.choicesAt = response.choicesAt; }
@@ -942,7 +942,7 @@ export function createQuickSwitchChips({
       route = { ...route, providerId: provider.id };
     }
     const then = picked?.then; closeMenu();
-    const saving = patchSession({ engineRoute: route }), asked = changesAsked; return saving.then(saved => { if (saved && asked === changesAsked) then?.(saved); return saved; });   // not when another was chosen after it
+    const turn = ++routesAsked; return patchSession({ engineRoute: route }).then(saved => { if (saved && turn === routesAsked) then?.(saved); return saved; });   // not when another was chosen after it
   }
 
   // API candidates can cross configured endpoints. CLI choices remain local to their engine.

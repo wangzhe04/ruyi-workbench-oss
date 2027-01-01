@@ -349,7 +349,7 @@ export function createChatStreamRuntime(deps = {}) {
     settlePrompt = () => {},
     state,
     syncContextWindowManual = async () => {},
-    waitForSkillSelection = async () => true, threadCommands = () => null,   // 155 F20：管家视角里停止 / 压缩落到右栏那条（null = 工作台视角）
+    waitForSkillSelection = async () => true, choicesSaved = async () => true, threadCommands = () => null,   // 155 F20：管家视角里停止 / 压缩落到右栏那条（null = 工作台视角）
     switchSettingsTab,
     t,
     thinkingPanel,
@@ -793,7 +793,7 @@ export function createChatStreamRuntime(deps = {}) {
   let sendPreflight;
   async function sendPrompt(overrideText, options = {}) {
     const typed = overrideText == null, again = () => sendPrompt(overrideText, options), creating = typed ? threadBeingCreated() : null;
-    if (creating) return sendOnceThere(deps, creating, $('promptInput').value, again);
+    if (creating) return sendOnceThere(deps, Promise.all([creating, choicesSaved()]).then(([there, saved]) => saved && there), $('promptInput').value, again);
     const copying = typed ? threadBeingCopied() : null;
     if (copying) return await copying ? again() : undefined;
     // 点了另一条线程、它还没打开就回车：不发给手上这条。打开以后框里正好就是这几个字才发（它自己还有草稿的，人没看见过合起来的样子）。

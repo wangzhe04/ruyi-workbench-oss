@@ -330,7 +330,7 @@ const {
   updateSendBtn, followed,
 } = createChatStreamRuntime({
   showBackgroundShell: (sid, id) => backgroundTray.showShell(sid, id),
-  sendTyped: () => pageStart.sendTyped(), waitForSkillSelection: async () => await choicesSaved() && waitForSkillSelection(), threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
+  sendTyped: () => pageStart.sendTyped(), choicesSaved, waitForSkillSelection: async () => await choicesSaved() && waitForSkillSelection(), threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
   openThreadBatch: (...args) => openThreadBatchModal(...args), stopsApart,
   $,
   api,

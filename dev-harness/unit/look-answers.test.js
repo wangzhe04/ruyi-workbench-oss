@@ -901,7 +901,8 @@ test('Only the same failure of the same message is put together, and only one th
     stackFailures(host); return [host.querySelectorAll('.look-again').length, host.querySelector('.look-tries')?.textContent];
   };
   assert.deepEqual(tried({ raw: 'no such tool' }, { raw: 'no such tool' }), [2, 'Tried 2 times']);
-  assert.deepEqual(tried({ raw: 'no (request 20270101-ab12cd)' }, { raw: 'no (request 20270101-ef34ab)' })[0], 2, 'the number of the request is another one each time');
+  for (const id of [n => `request id: 20270101-ab${n}`, n => `req_ab12${n}`, n => `8f14e45f-ceea-467f-a0e6-00000000000${n}`, n => `179${n}0000000`]) assert.deepEqual(tried({ raw: `no (${id(1)})` }, { raw: `no (${id(2)})` })[0], 2, 'the number of the request is another one each time: ' + id(1));
+  assert.deepEqual(tried({ raw: 'Model gpt-4o-mini unavailable' }, { raw: 'Model gpt-4-turbo unavailable' }), [0, undefined], 'another model');
   assert.deepEqual(tried({ raw: 'no such tool' }, { raw: 'the picture is too large' }), [0, undefined], 'another reason is another failure'); assert.deepEqual(tried({ raw: 'x' }, { raw: 'x', words: 'y' }), [0, undefined]);
   assert.deepEqual(tried({ raw: 'x', summary: { filesChanged: [{ path: 'a.txt' }] } }, { raw: 'x' }), [0, undefined], 'what it did before it failed stays in sight');
 });
