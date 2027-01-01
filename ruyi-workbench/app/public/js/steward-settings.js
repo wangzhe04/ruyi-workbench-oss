@@ -53,6 +53,7 @@ import { apiErrorInfo } from './net.js';
 // 40 号文 P0①：危险动作的确认件与文案键都住 js/confirm-panel.js（33 号文 §4「四套收一套」的那一份）。
 // 本文件只调，不自己拼键、更不用 globalThis.confirm（119 波已把原生框清零）。
 import { confirmDanger } from './confirm-panel.js';
+import { showStewardSwitches } from './steward-rights.js';
 
 // 第117波 117e：管家设置（27 号文 §5 117e 行 / §8.6「权限的界面表达」/ §4「面板」/ §11.1 拍板 6·7）。
 //
@@ -1753,17 +1754,7 @@ export function createStewardSettingsDomain({
     try {
       if (box) box.checked = c.stewardEnabledV1 === true;
       renderRunState(); renderPermissionSelect(); renderShield(); limitsNeedSteward(['cfgStewardGlobalMaxTurnsPerHour', 'cfgStewardMaxParallelThreads'].map(byId), c.stewardEnabledV1 === true);
-      const auto = (c.stewardAutoActions && typeof c.stewardAutoActions === 'object') ? c.stewardAutoActions : {};
-      const retry = byId('cfgStewardAutoRetry'); if (retry) retry.checked = auto.retry !== false;
-      const relay = byId('cfgStewardAutoRelay'); if (relay) relay.checked = auto.relay === true;
-      const newThread = byId('cfgStewardAutoNewThread'); if (newThread) newThread.checked = auto.newThread !== false;
-      // 129g：代答默认【关】，所以判的是 === true（与 relay 同向，与 retry/newThread 反向）。
-      const answer = byId('cfgStewardAutoAnswer'); if (answer) answer.checked = auto.answer === true;
-      const sched = byId('cfgStewardAutoSchedule'); if (sched) sched.checked = auto.schedule !== false;
-      const cont = byId('cfgStewardAutoContinue'); if (cont) cont.checked = auto.continueUnfinished !== false;
-      const resume = byId('cfgStewardAutoResume'); if (resume) resume.value = RESUME_TO_SELECT[String(auto.resume)] || '';
-      // 127 波 2-quater B2：管家代批。默认开（缺字段 = 开），与上面那一格同方向：判 !== false。
-      const exemptDelegation = byId('cfgStewardExemptDelegation'); if (exemptDelegation) exemptDelegation.checked = c.stewardExemptDelegationV1 !== false;
+      showStewardSwitches(c, byId);   // 4.0：按管家权限的档位，此刻真正算数的那几格（js/steward-rights.js）
     } finally { seeding = false; }
   }
 

@@ -54,7 +54,7 @@ import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLoo
 import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js'; import { bindDesktopHands } from './js/desktop-hands.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
-import { confirmDanger } from './js/confirm-panel.js'; import { createMemoryFolderLine } from './js/memory-folder-line.js'; import { createSecondFolder } from './js/second-folder.js';
+import { confirmDanger } from './js/confirm-panel.js'; import { createMemoryFolderLine } from './js/memory-folder-line.js'; import { createSecondFolder } from './js/second-folder.js'; import { createThreadMemory } from './js/thread-memory.js';
 import { STEWARD_NEW_THREAD_EVENT } from './js/steward-board.js'; // 121-K4：左栏「＋ 新任务」派的那一条
 import { isProtectedImage } from './js/protected-image-state.js';
 import { createStewardShellDomain } from './js/steward-shell.js'; // 117a
@@ -580,7 +580,7 @@ const {
   newSession: () => newSession(),
   patchSession: (id, patch) => patchSession(id, patch),
   loadFileTree: () => loadFileTree(),
-  popover: (...args) => popover(...args), folderShown: () => { secondFolder.soon(); return memoryFolderLine.refresh(); }, oneMoreFolder: close => secondFolder.choice(close),
+  popover: (...args) => popover(...args), folderShown: () => { secondFolder.soon(); void threadMemory.refresh(); return memoryFolderLine.refresh(); }, oneMoreFolder: close => secondFolder.choice(close),
 }); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() }), secondFolder = createSecondFolder({ host: $('secondFolderLine'), apiErrText,
   newSession: () => newSession({ focus: false }), removeSession: id => removeSession(id), pickWorkspace: anchor => pickWorkspace(anchor),
   moved: () => { renderCurrentSession(); void refreshSessions(); if (document.querySelector('.tool-tabs button.active')?.dataset.tab === 'files') void loadFileTree(); },
@@ -800,12 +800,13 @@ async function handleDrop(e) {
 // 工作台（2.0 的「它正在跑」卡）—— 两视角共用同一条，绝不各开一条（在场信号按连接计，多开一条
 // 服务端就以为你同时坐在两个地方，§4.3 的打扰纪律会跟着错）。
 // 在场信号的两个读口：视角读 data-shell-mode（全仓唯一的视角状态源），会话读 state.currentSession。
+const threadMemory = createThreadMemory({ chip: $('threadMemoryChip'), host: $('threadMemory'), open: () => { openToolPane(); switchTab('memory'); }, apiErrText, changed: () => refreshMemoryViews() });
 const eventStream = createEventStream({
   lensProvider: () => (document.documentElement.getAttribute('data-shell-mode') === 'steward' ? 'steward' : 'classic'),
   sessionIdProvider: () => String((state.currentSession && state.currentSession.id) || ''),
 });
 setAgentRunsEventStream(eventStream);
-bindDesktopHands(eventStream); secondFolder.follow(eventStream); bindPromptQueueEvents(eventStream); // 135:有线程在等你的推送一到,「等你处理」队列立刻对账
+bindDesktopHands(eventStream); secondFolder.follow(eventStream); threadMemory.follow(eventStream); bindPromptQueueEvents(eventStream); // 135:有线程在等你的推送一到,「等你处理」队列立刻对账
 // 135c:当前线程的后台任务条(输入框上沿)＋别的线程在左栏的「⟳N」标记。「去班组看」切到班组画布。
 const backgroundTray = createBackgroundTray({
   api, t, el, toast, confirmDanger, keepPlace, toolLabel: name => humanizeToolName(name),

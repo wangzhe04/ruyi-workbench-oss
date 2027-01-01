@@ -8743,6 +8743,48 @@
   ,"error.api.memoryProjectChanged": "The number of memories has changed (now {{count}}); nothing was deleted. Look again first."
   ,"error.api.memoryProjectPartlyDeleted": "{{left}} memories are held by another program and were not deleted; the others are gone. Close it and try again."
   ,"error.api.memoryFolderSlow": "The folder “{{name}}” does not answer at the moment, so it is not known yet which project it belongs to. Nothing was saved; try again shortly."
+  ,"threadMemory.title": "What this conversation remembers"
+  ,"threadMemory.add": "Add one"
+  ,"threadMemory.addDone": "Done"
+  ,"threadMemory.take": "Not for this conversation"
+  ,"threadMemory.takeName": "Not for this conversation: {{title}}"
+  ,"threadMemory.back": "Give it back"
+  ,"threadMemory.backName": "Give it back: {{title}}"
+  ,"threadMemory.off": "You said not for this conversation. The steward will not add it again."
+  ,"threadMemory.unnamed": "A memory whose text is not shown"
+  ,"threadMemory.by.person": "Added by you"
+  ,"threadMemory.by.steward": "Given by the steward"
+  ,"threadMemory.by.stewardWhy": "Given by the steward · {{why}}"
+  ,"threadMemory.by.core": "In every conversation"
+  ,"threadMemory.fromSteward": "Known by the steward"
+  ,"threadMemory.state.noRoom": "Too many to fit. It only sees the name."
+  ,"threadMemory.state.expired": "Expired, so it is not given."
+  ,"threadMemory.state.gone": "No longer in the library."
+  ,"threadMemory.state.otherProject": "Belongs to another project, so it is not given."
+  ,"threadMemory.state.vetoed": "You told the steward not to keep this, so it is not given."
+  ,"threadMemory.state.stewardOff": "The steward is off, so it is not given."
+  ,"threadMemory.state.sensitive": "Looks like it holds a password, so it is not given."
+  ,"threadMemory.state.sealed": "Cannot be read right now, so it is not given."
+  ,"threadMemory.state.resting": "You chose the memories of this conversation yourself, so this one waits."
+  ,"threadMemory.chip": "Memory {{count}}"
+  ,"threadMemory.chip.none": "Memory"
+  ,"threadMemory.chip.off": "Memory off"
+  ,"threadMemory.chipHint": "What goes along with your next message for sure. Open to see which."
+  ,"threadMemory.offNote": "Memory is off for this conversation. Nothing goes along."
+  ,"threadMemory.fixedNote": "You chose these yourself. Nothing else is looked up."
+  ,"threadMemory.emptyNote": "Nothing given on purpose yet. What fits your words is looked up by itself."
+  ,"threadMemory.moreNote": "These always go along. What else fits your words is looked up by itself."
+  ,"threadMemory.search": "Find a memory"
+  ,"threadMemory.noneFound": "Nothing found."
+  ,"threadMemory.noneLeft": "There is nothing else to give."
+  ,"threadMemory.moreFound": "{{count}} more. Type a few more letters."
+  ,"threadMemory.said.taken": "No longer given: {{title}}"
+  ,"threadMemory.said.back": "Given again: {{title}}"
+  ,"threadMemory.said.added": "Given: {{title}}"
+  ,"error.api.memoryThreadChange": "That step was not understood. Nothing changed."
+  ,"error.api.memoryNotForThread": "This memory is gone, has expired, or belongs to another project, so this conversation cannot have it."
+  ,"error.api.memoryThreadOff": "Memory is switched off for this conversation. Switch it on first, then add one."
+  ,"error.api.memoryThreadFull": "This conversation has as many memories as it can hold. Take some away first."
   ,"error.api.memoryFolderMoved": "This folder uses the memory of another project by now. Nothing was changed; look at the list again."
   ,"error.api.memoryFolderNotOpen": "No conversation works in this folder."
   ,"provider.connection.asks": "Will actually request: "
@@ -8958,6 +9000,9 @@
   ,"stewardShell.agreed.keep": "Keep"
   ,"stewardShell.agreed.gone": "It is off the list."
   ,"error.code.stewardAgreementNotFound": "This entry is not on the list any more."
+  ,"settings.steward.tool.threadMemory": "Changed what a conversation remembers"
+  ,"stewardShell.acts.name.threadMemory": "Change what it remembers"
+  ,"acts.steward.steward_thread_memory_set": "Changed what a conversation is given to remember."
   ,"settings.steward.tool.agreement": "Changed “What we agreed”"
   ,"stewardShell.acts.name.agreement": "Change “What we agreed”"
   ,"stewardShell.acts.need.agreed_hold": "You said to leave this thread alone, so this is up to you."
@@ -9542,6 +9587,80 @@
   "look.his.decisions": "Log",
   "look.his.memory": "Memory",
   "look.side.steps": "Steps",
+  "memory.staysAway.one": "After restoring, the {{count}} memory you took away from this conversation by itself stays away. To bring it back, press “Give it back” under “What this conversation remembers”.",
+  "memory.staysAway.other": "After restoring, the {{count}} memories you took away from this conversation one by one stay away. To bring one back, press “Give it back” under “What this conversation remembers”.",
+  "memory.toast.defaultsRestoredBut.one": "The automatic choice is back. The {{count}} you took away stays away.",
+  "memory.toast.defaultsRestoredBut.other": "The automatic choice is back. The {{count}} you took away stay away.",
+  "error.api.memoryThreadOffFull": "You have already taken {{max}} memories away from this conversation, that is the most. Delete what you do not need from the library, or switch memory off for this conversation.",
+  "threadMemory.state.memoryOff": "Memory is off for this conversation, so this one waits.",
+  "threadMemory.showAll": "Show all {{count}}",
+  "threadMemory.showFew": "Show fewer",
+  "stewardShell.acts.memoryField.give": "Give it",
+  "stewardShell.acts.memoryField.take": "Take back",
+  "settings.steward.group.rights": "Steward's rights",
+  "settings.steward.rights.level.careful": "Careful",
+  "settings.steward.rights.level.usual": "As now",
+  "settings.steward.rights.level.free": "Free hand",
+  "settings.steward.rights.said": "When you say so: open a thread, pass words on, stop, try again",
+  "settings.steward.rights.carry": "While you are away: try again, go on with unfinished work",
+  "settings.steward.rights.answer": "While you are away: answer what a thread asks",
+  "settings.steward.rights.allow": "Say yes for you to file changes and commands",
+  "settings.steward.rights.model": "Give a thread another model",
+  "settings.steward.rights.memory": "Choose a thread's memories",
+  "settings.steward.rights.shelve": "Archive, move to a task",
+  "settings.steward.rights.own": "Change files and run commands without a thread",
+  "settings.steward.rights.folder": "Give a thread another folder",
+  "settings.steward.rights.settings": "Change Ruyi's settings",
+  "settings.steward.rights.widen": "Let a thread do more",
+  "settings.steward.rights.read": "After the steward has read something from outside",
+  "settings.steward.rights.heard": "A thread has read a web page and asks for your yes",
+  "settings.steward.rights.ask": "Asks you",
+  "settings.steward.rights.do": "Does it",
+  "settings.steward.rights.never": "Cannot",
+  "settings.steward.rights.carry.some": "Asks about what you switched off",
+  "settings.steward.rights.answer.grounds": "With grounds, or when it is only about how. Asks for threads on “Asks every step” and “Plan first”",
+  "settings.steward.rights.answer.do": "Answers",
+  "settings.steward.rights.allow.rules": "By the rules. Asks for threads on “Asks every step”",
+  "settings.steward.rights.allow.mildRules": "By the rules. Asks for threads on “Asks every step”, and to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.allow.do": "Says yes",
+  "settings.steward.rights.allow.mild": "Says yes. Asks to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.folder.auto": "On its own for threads on “Asks before risky steps”. Others when you say so",
+  "settings.steward.rights.folder.listed": "On its own, only among your saved workspaces",
+  "settings.steward.rights.settings.small": "Small ones on its own. Others when you say so",
+  "settings.steward.rights.settings.told": "On its own, and tells you. Asks about rights and connectors",
+  "settings.steward.rights.widen.said": "When you say so",
+  "settings.steward.rights.read.lasting": "Asks to approve, answer, change settings, remember, schedule",
+  "settings.steward.rights.read.undo": "Asks when it cannot be undone, and to answer, change settings, remember, schedule",
+  "settings.steward.rights.heard.outward": "Asks to push, send or go online",
+  "settings.steward.rights.heard.danger": "Asks about a plan, and to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.always": "Always needs your yes",
+  "settings.steward.rights.always.gone": "What cannot be brought back: emptying the trash, deleting outside the thread’s folder, a forced push, deleting a database, formatting. Also shutting down and the registry",
+  "settings.steward.rights.always.mail": "Mail, and messages sent through a connector",
+  "settings.steward.rights.always.pay": "Payments, paid generation",
+  "settings.steward.rights.always.secret": "Passwords, keys, accounts, switching protection off",
+  "settings.steward.rights.always.self": "The steward's own rights, a thread that asks nothing",
+  "settings.steward.rights.always.schedule": "While you are away: creating, deleting or running a scheduled task early",
+  "settings.steward.rights.always.note": "This is about what a thread stops to ask. On “Asks before risky steps” it reads a key without stopping, on “Never asks” it never stops. It goes by how a command is written, and some are not recognized.",
+  "settings.steward.rights.single": "Adjust one by one",
+  "settings.steward.rights.freeTitle": "Change to “Free hand”?",
+  "settings.steward.rights.freeDoes": "The steward says yes for you to file changes and commands, also to delete, push, publish and send. It answers questions and changes settings, and tells you afterwards.",
+  "settings.steward.rights.freeStill": "What is listed under “Always needs your yes” still comes to you.",
+  "settings.steward.rights.freeOk": "Free hand",
+  "settings.steward.rights.failed": "The table could not be read",
+  "stewardShell.chat.himself.allow": "Said yes to one step for you",
+  "stewardShell.chat.himself.allowFor": "Said yes to one step for you · thread “{{title}}”",
+  "stewardShell.chat.himself.answer": "Answered a question for you",
+  "stewardShell.chat.himself.answerFor": "Answered a question for you · thread “{{title}}”",
+  "stewardShell.chat.himself.folder": "Changed the folder",
+  "stewardShell.chat.himself.folderFor": "Changed the folder · thread “{{title}}”",
+  "look.settings.rights.careful": "Steward on, asks you first.",
+  "look.settings.rights.free": "Steward on, with a free hand.",
+  "look.rights.nodsFree": "The steward says yes for you (Free hand in Settings)",
+  "settings.steward.rights.always.unread": "Commands that cannot be read whole",
+  "settings.steward.rights.single.careful": "On “Careful” all of these ask you first",
+  "settings.steward.rights.single.free": "On “Free hand” what you switch off asks you first",
+  "look.rights.nods.free": "File changes and commands, also deleting, pushing, sending and installing. Asks you once the thread has read a web page.",
+  "settings.steward.rights.heard.risky": "Asks to delete, push, send, go online, install or close programs",
   "rail.now": "Now",
   "rail.day.today": "Today",
   "rail.day.yesterday": "Yesterday",

@@ -4,7 +4,7 @@
 // 子任务是另一件事,顺带也让 preflight 不给没注入的条目记 use。走 parentSession:会话级排除 / 固定选择 / 关闭记忆同样管着子代理。
 Object.assign(SubAgentMemoryHooks, {
   async coreSnapshot({ parentSession, workingDir, task, config }) {
-    const preflight = await resolveMemoryPreflight(parentSession, workingDir, String(task || ''), undefined, { ...config, memoryRelevanceMaxV1: 0 }, {});
+    const preflight = await resolveMemoryPreflight(await threadWithMemoriesNow(parentSession), workingDir, String(task || ''), undefined, { ...config, memoryRelevanceMaxV1: 0 }, {});
     const entries = Array.isArray(preflight.coreEntries) ? preflight.coreEntries : [];
     return { entries, conflicts: entries.length ? await buildMemoryConflictMap(workingDir).catch(() => null) : null };
   },
@@ -1107,7 +1107,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         (node.retryAmendment ? `本次重试补充说明：\n${node.retryAmendment}\n\n` : '');
       const evidenceInstruction = `\n\n【R1 可引用证据】\n${formatNodeEvidencePrompt(run, node)}`;
       const nodeMemoryQuery = [contextText, node.context, node.task].filter(Boolean).join('\n');
-      const nodeMemory = await resolveMemoryPreflight(parentSession, wfCwd, nodeMemoryQuery, undefined, config, { cliType: node.engine === 'claude' ? 'claude' : '', signal: localCtrl?.signal }).catch(error => {
+      const nodeMemory = await resolveMemoryPreflight(await threadWithMemoriesNow(parentSession), wfCwd, nodeMemoryQuery, undefined, config, { cliType: node.engine === 'claude' ? 'claude' : '', signal: localCtrl?.signal }).catch(error => {
         if (memoryPreflightMustPropagate(error)) throw error;
         return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, coreActiveCount: 0 } };
       });

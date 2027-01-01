@@ -19,6 +19,7 @@ const API_ERROR_I18N = {
   'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.proposal_gone': 'error.api.memoryProposalGone', 'memory.move_conflict': 'error.api.memoryMoveConflict',
   'memory.folder_damaged': 'error.api.memoryFolderDamaged', 'memory.project_gone': 'error.api.memoryProjectGone', 'memory.folder_has_notes': 'error.api.memoryFolderHasNotes', 'memory.folder_alone': 'error.api.memoryFolderAlone',
   'memory.project_changed': 'error.api.memoryProjectChanged', 'memory.project_partly_deleted': 'error.api.memoryProjectPartlyDeleted', 'memory.folder_not_open': 'error.api.memoryFolderNotOpen', 'memory.folder_slow': 'error.api.memoryFolderSlow', 'memory.folder_moved': 'error.api.memoryFolderMoved',
+  'memory.thread_change_invalid': 'error.api.memoryThreadChange', 'memory.not_for_thread': 'error.api.memoryNotForThread', 'memory.thread_off': 'error.api.memoryThreadOff', 'memory.thread_off_full': 'error.api.memoryThreadOffFull', 'memory.thread_full': 'error.api.memoryThreadFull',
   'checkpoint.not_found': 'error.api.checkpointNotFound',
   'checkpoint.nothing_left': 'error.api.checkpointNothingLeft',
   'checkpoint.reference_invalid': 'error.api.checkpointReferenceInvalid',

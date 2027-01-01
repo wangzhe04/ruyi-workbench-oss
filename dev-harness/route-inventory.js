@@ -64,6 +64,7 @@ const ROUTER_FILES = [
   '13by-desktop-hands.js',
   '13bp-data-backup-host.js',
   '13bu-memory-folders.js',
+  '13k1-thread-memory.js',
 ];
 const ROUTE_AUTH_FILE = '01b-route-auth.js';
 
@@ -118,6 +119,7 @@ const DOMAIN_BY_FILE = {
   '13bv-provider-check.js': 'provider-check',
   '13bp-data-backup-host.js': 'data-backup',
   '13bu-memory-folders.js': 'memory-folders',
+  '13k1-thread-memory.js': 'thread-memory',
 };
 
 // ─────────────────────────────────────────────────────────────────────────────

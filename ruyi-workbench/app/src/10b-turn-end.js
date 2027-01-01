@@ -29,7 +29,7 @@ const TurnEnd = (() => {
   // there: that would replace the result it was just given.
   function takeChoices(session, disk, ownTodos) {
     if (!ownTodos && Array.isArray(disk.todos)) for (const key of ['todos', 'todosAt', 'todosFor']) session[key] = disk[key];
-    for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
+    for (const key of ['skills', 'memories', 'memoryExclusions', 'memoryPins']) if (Array.isArray(disk[key])) session[key] = disk[key];
     if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
   }
 

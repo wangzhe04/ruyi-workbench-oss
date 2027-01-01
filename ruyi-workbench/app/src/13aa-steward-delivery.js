@@ -198,3 +198,34 @@ StewardHooks.deliveryRevisionGuard = stewardDeliveryRevisionGuard;
 StewardHooks.inspectDeliveryFile = stewardDeliveryInspect;
 StewardHooks.validateDeliveryReference = stewardValidateDeliveryReference;
 StewardHooks.handleDeliveryApiRoutes = handleStewardDeliveryApiRoutes;
+
+// 一条线程做出来的文件(绝对路径,新的在前)。与交付卡同一份清单:每一回合的摘要过 13aa stewardDeliveryFiles(产物与改动合并)。
+// 收件箱的文件名(给回合号,只取那一回合)与「读交付文件」(不给,取整条线程)都用它 —— 名字对得上,管家照着收件箱里的路径就能读。
+// 导入来的回合不是本机做的,不算。同一个文件在改动账里常有两行:工具写的相对写法与检查点记的绝对路径;有绝对的就不拿相对的去拼。
+// 只有相对写法时按【那一回合自己的文件夹】拼(摘要上的 cwd,02 buildTurnSummary 记):线程换过文件夹之后,拿现在的文件夹去拼会指到
+// 一个同名的、不是它做的文件上。读文件那一路更严:老摘要没记文件夹的不认,做完又删掉的也不认(那个位置后来放的是别的东西)。
+const STEWARD_DELIVERABLE_FILES_MAX = 20, STEWARD_PRODUCED_FILES_MAX = 50;
+function stewardProducedFiles(session, turnSeq) {
+  const only = Math.max(0, Number(turnSeq) || 0), max = only ? STEWARD_DELIVERABLE_FILES_MAX : STEWARD_PRODUCED_FILES_MAX;
+  const absolute = p => path.isAbsolute(p) || path.win32.isAbsolute(p), fold = p => p.replace(/[\\/]+/g, '/').replace(/^(?:\.\/)+/, '').toLowerCase();
+  const out = [], gone = new Set();
+  for (const row of [...(Array.isArray(session && session.messages) ? session.messages : [])].reverse()) {
+    const summary = row && row.role === 'assistant' && !row.meta?.imported && row.turnSummary;
+    if (!summary || only && Number(row.turnSeq) !== only) continue;
+    const rows = key => (Array.isArray(summary[key]) ? summary[key] : []).filter(one => one && typeof one.path === 'string' && one.path.trim());
+    const full = [...rows('artifacts'), ...rows('filesChanged')].filter(one => absolute(one.path)).map(one => fold(one.path));
+    const base = String(summary.cwd || (only ? session.cwd : '') || '');
+    const keep = one => absolute(one.path) || base && !full.some(known => known.endsWith('/' + fold(one.path)));
+    const list = (artifacts, filesChanged) => stewardDeliveryFiles({ artifacts: artifacts.filter(keep), filesChanged: filesChanged.filter(keep) }, base);
+    if (!only) for (const file of list([], rows('filesChanged').filter(one => one.op === 'delete'))) {
+      // 同一回合里删了又重新做出来的(先删旧报告,再由连接器写一份):产物里有它、收尾时也还在,就不算删掉。
+      const again = list(rows('artifacts'), []).some(one => stewardSamePath(one.path, file.path));
+      const seen = (summary.deliveryEvidence?.files || []).find(one => stewardSamePath(one && one.path, file.path));
+      if (!again || seen && seen.status === 'missing') gone.add(fold(file.path));
+    }
+    for (const file of list(rows('artifacts'), rows('filesChanged'))) {
+      if (out.length < max && !gone.has(fold(file.path)) && !out.some(known => stewardSamePath(known, file.path))) out.push(file.path);
+    }
+  }
+  return out;
+}

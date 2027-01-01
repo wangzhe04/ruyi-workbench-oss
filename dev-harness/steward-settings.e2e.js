@@ -620,6 +620,18 @@ try {
       result => result.json && result.json.config && result.json.config.stewardExemptDelegationV1 === true, token);
     ok(Boolean(on), 'E2d 再勾上 → stewardExemptDelegationV1 === true');
   }
+  // 4.0: how far the steward may go, over the real requests. The page's own request sets it, a free hand only with a yes; a button of the steward never does.
+  {
+    const set = patch => request(appPort, 'POST', '/api/config', patch, token), now = async () => (await cfg()).stewardRightsV1;
+    ok(await now() === 'usual', 'E2e the level is "usual" where nobody has chosen one');
+    const bare = await set({ stewardRightsV1: 'free' }), bad = await set({ stewardRightsV1: 'everything', confirm: true });
+    ok(bare.status === 409 && JSON.stringify(bare.json).includes('permission.confirm_required') && bad.status === 400 && await now() === 'usual', `E2f a free hand without a yes and a level that nobody knows are refused, nothing is stored (${bare.status}, ${bad.status}: ${JSON.stringify(bad.json)})`);
+    const pressed = await request(appPort, 'POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_config_set', args: { patch: { stewardRightsV1: 'free' } }, confirm: true } }, token);
+    ok(JSON.stringify(pressed.json).includes('steward.forbidden') && await now() === 'usual', `E2g pressing a button that the steward offers does not change it (${pressed.status} ${JSON.stringify(pressed.json).slice(0, 200)})`);
+    const careful = await set({ stewardRightsV1: 'careful' }), rename = await request(appPort, 'POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_config_set', args: { patch: { outputStyle: 'concise' } } } }, token);
+    ok(careful.status === 200 && await now() === 'careful' && rename.json && rename.json.ok === true && (await cfg()).outputStyle === 'concise', `E2h "careful" is stored, and the button that the person presses still does its work there (${JSON.stringify(rename.json).slice(0, 200)})`);
+    ok((await set({ stewardRightsV1: 'free', confirm: true })).status === 200 && await now() === 'free' && (await set({ stewardRightsV1: 'usual', outputStyle: 'detailed' })).status === 200 && await now() === 'usual', 'E2i free with a yes, and back');
+  }
 
   /* ═════════ ⑤ 并发上限 ═════════ */
   console.log('── ⑤ 并发上限即时生效 ──');

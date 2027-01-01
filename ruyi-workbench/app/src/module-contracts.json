@@ -312,6 +312,36 @@
       ]
     },
     {
+      "file": "00e-thread-memory.js",
+      "layer": "bootstrap",
+      "provides": [
+        "THREAD_MEMORY_OFF_MAX",
+        "THREAD_MEMORY_PINS_MAX",
+        "ThreadMemoryHooks",
+        "changeThreadMemory",
+        "cleanThreadMemoryPins",
+        "renderThreadMemory",
+        "threadMemoryKeyNow",
+        "threadMemoryKeyWas",
+        "threadMemoryLibraryKeys",
+        "threadMemoryLibraryPins",
+        "threadMemoryMark",
+        "threadMemoryMode",
+        "threadMemoryOffAfter",
+        "threadMemoryOther",
+        "threadMemoryPinKey",
+        "threadMemoryPinned",
+        "threadMemoryPins",
+        "threadMemoryRowKey",
+        "threadMemoryScope",
+        "threadMemoryStillGiven",
+        "threadMemoryTaken",
+        "threadMemoryWhy",
+        "threadMemoryWithdrawn"
+      ],
+      "requires": []
+    },
+    {
       "file": "01b-route-auth.js",
       "layer": "foundation",
       "provides": [
@@ -435,6 +465,8 @@
         "PERMISSION_MODES",
         "PERMISSION_MODES_REQUIRING_CONFIRM",
         "PERMISSION_MODE_ALIASES",
+        "STEWARD_RIGHTS_LEVELS",
+        "STEWARD_RIGHTS_SWITCHES",
         "agentProviderId",
         "agentRoleIsUntrusted",
         "agentRoleParentMode",
@@ -1215,6 +1247,20 @@
         {
           "provider": "01e-permission-modes.js",
           "symbol": "PERMISSION_MODES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_LEVELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_SWITCHES",
           "kinds": [
             "read"
           ]
@@ -2641,6 +2687,27 @@
           "symbol": "zlib",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "cleanThreadMemoryPins",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "THREAD_MEMORY_OFF_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryScope",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -7986,6 +8053,13 @@
           ]
         },
         {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryWithdrawn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "agentCliLauncherUsable",
           "kinds": [
@@ -9980,12 +10054,16 @@
         "STEWARD_AUTO_ASK_EGRESS_PATTERNS",
         "STEWARD_AUTO_ASK_INDIRECT_PATTERNS",
         "STEWARD_AUTO_ASK_PROSE_TOOLS",
+        "STEWARD_AWAY_CODE",
+        "STEWARD_AWAY_PLACE",
         "STEWARD_BRIEF_CLOSE",
         "STEWARD_BRIEF_LIMITS",
         "STEWARD_BRIEF_OPEN",
         "STEWARD_BRIEF_TRUNCATED",
         "STEWARD_CATALOG_DESC_CHARS",
         "STEWARD_CATALOG_ROWS",
+        "STEWARD_CODE_SERVERS",
+        "STEWARD_CONFIG_FREE_ASKS",
         "STEWARD_CONFIG_HELP",
         "STEWARD_CONFIG_PRESS_ONLY",
         "STEWARD_CONFIG_SECRET_PATTERN",
@@ -9993,6 +10071,7 @@
         "STEWARD_CONFIG_TIER_CONFIRM",
         "STEWARD_CONFIG_TIER_FORBIDDEN_NOTE",
         "STEWARD_CONFIG_TIER_FREE",
+        "STEWARD_CONNECTOR_READS",
         "STEWARD_DATAROOT_CHILD",
         "STEWARD_DATAROOT_GENERATION",
         "STEWARD_DATAROOT_MARK",
@@ -10034,31 +10113,44 @@
         "STEWARD_EXEMPT_TAINT_CATEGORIES",
         "STEWARD_EXEMPT_TOOL_PATTERNS",
         "STEWARD_EYES_CHARS",
+        "STEWARD_GOES_OUT",
+        "STEWARD_GOES_TO",
+        "STEWARD_GOES_TO_CODE",
         "STEWARD_ID_OPAQUE_RE",
         "STEWARD_ID_SESSION_RE",
         "STEWARD_KNOWN_WORKSPACE_LIMITS",
         "STEWARD_LAST_SAY_CHARS",
         "STEWARD_MEMORY_KINDS",
         "STEWARD_MEMORY_LIMITS",
+        "STEWARD_NAMES_A_PLACE",
         "STEWARD_NEUTRAL_GT",
         "STEWARD_NEUTRAL_LT",
         "STEWARD_NOTIFY_KINDS",
         "STEWARD_NOTIFY_TEXT_CHARS",
         "STEWARD_NOTIFY_WINDOW_MS",
+        "STEWARD_PATH_KEY_RE",
         "STEWARD_PATH_MOVE_RE",
         "STEWARD_PATH_TOKENS",
         "STEWARD_PERMISSION_LABELS",
         "STEWARD_PERMISSION_MODE",
         "STEWARD_PERMISSION_RANK",
         "STEWARD_PERMISSION_VERBS",
+        "STEWARD_PERSONS_OWN",
+        "STEWARD_PERSONS_OWN_SAY",
+        "STEWARD_PERSONS_OWN_TOOLS",
         "STEWARD_PLAYBOOK_CLOSE",
         "STEWARD_PLAYBOOK_OPEN",
         "STEWARD_QUICK_ANSWER_CHARS",
         "STEWARD_QUICK_KIND",
         "STEWARD_QUICK_QUESTION_CHARS",
+        "STEWARD_RIGHTS",
+        "STEWARD_RIGHTS_ALWAYS",
+        "STEWARD_RIGHTS_NEW",
+        "STEWARD_RIGHTS_NOTES",
         "STEWARD_RUN_INCOMPLETE_STATUSES",
         "STEWARD_SAY_SENTENCE_ENDS",
         "STEWARD_SAY_TRIMMED_NOTE",
+        "STEWARD_SECRET_KEY_RE",
         "STEWARD_SESSION_ID",
         "STEWARD_SESSION_TITLE",
         "STEWARD_SHELL_ALL_DIALECTS",
@@ -10078,8 +10170,10 @@
         "STEWARD_SHELL_STDIN_DIALECT",
         "STEWARD_SHELL_TOOL_DIALECTS",
         "STEWARD_STATE_LABELS",
+        "STEWARD_STILL_HERE",
         "STEWARD_STOPPED_SAY",
         "STEWARD_TAINT_TOOL_NAMES",
+        "STEWARD_TAKES_IN",
         "STEWARD_THREAD_STATE_ORDER",
         "STEWARD_THREAD_STATE_RULES",
         "STEWARD_TOOL_PREFIX",
@@ -10101,15 +10195,18 @@
         "stewardAutoAskReason",
         "stewardAutoAskScanIncomplete",
         "stewardAutoAskSensitiveKind",
+        "stewardCallPlaces",
         "stewardChatCapableProvider",
         "stewardChatModelAllowed",
         "stewardClipSay",
         "stewardComposeRelay",
+        "stewardConfigFreely",
         "stewardConfigHelpFor",
         "stewardConfigTierFor",
         "stewardCoveringLastTurn",
         "stewardCwdFirst",
         "stewardDataRootReached",
+        "stewardDeletesAway",
         "stewardExemptAbsoluteDeleteTarget",
         "stewardExemptBareName",
         "stewardExemptBridgedArgs",
@@ -10134,9 +10231,12 @@
         "stewardExemptToolNameHit",
         "stewardFallbackProposal",
         "stewardForeignProjection",
+        "stewardGoesOut",
+        "stewardHasSecretField",
         "stewardHasText",
         "stewardHelperPlace",
         "stewardHumanizeIds",
+        "stewardIsConnector",
         "stewardMayAct",
         "stewardMayTightenTo",
         "stewardMemoryTerms",
@@ -10151,12 +10251,17 @@
         "stewardPermissionPlain",
         "stewardPermissionRank",
         "stewardPermissionTarget",
+        "stewardPersonsOwn",
         "stewardPlaybookMissingInputs",
+        "stewardRight",
+        "stewardRightsLevel",
+        "stewardRightsShown",
         "stewardRunIncomplete",
         "stewardRuyiOwnedPath",
         "stewardSamePath",
         "stewardSanitizeBlock",
         "stewardSanitizeText",
+        "stewardSentAway",
         "stewardShellBacktickEnd",
         "stewardShellBlankInert",
         "stewardShellCmdIfEnd",
@@ -10192,6 +10297,8 @@
         "stewardStateLabel",
         "stewardStoppedRefusal",
         "stewardStoppedTarget",
+        "stewardSwitches",
+        "stewardSwitchesOff",
         "stewardTaintToolCall",
         "stewardTaintToolName",
         "stewardTermJaccard",
@@ -10207,6 +10314,10 @@
         "stewardTrimSayAtSentence",
         "stewardTurnTaint",
         "stewardWatchedThread",
+        "stewardWithoutLocalData",
+        "stewardWithoutMessage",
+        "stewardWithoutNames",
+        "stewardWordsOfName",
         "stewardWorkspaceLabels",
         "stewardWorkspaceRootFor",
         "threadOriginOf",
@@ -10215,6 +10326,20 @@
         "waitReasonFor"
       ],
       "requires": [
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_LEVELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_SWITCHES",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "02d-session-overrides.js",
           "symbol": "stewardWatchOf",
@@ -10343,6 +10468,7 @@
         "memoryCardSame",
         "memoryCardTargets",
         "memoryConfigBytes",
+        "memoryConflictTag",
         "memoryCoreLine",
         "memoryCoreScore",
         "memoryDraftFromObject",
@@ -10361,6 +10487,7 @@
         "memoryHaystackHasTerm",
         "memoryIsExpired",
         "memoryItemWriteChains",
+        "memoryLibraryChanged",
         "memoryLibraryWriteGeneration",
         "memoryLinkIds",
         "memoryLinkRefused",
@@ -10458,6 +10585,7 @@
         "recordMemoryProposalUsage",
         "removeAgentInstructionEntries",
         "renderAgentInstructionMemory",
+        "renderGivenMemories",
         "renderMemoryIndex",
         "replayPendingMemoryProposal",
         "resolveCoreMemoryState",
@@ -10471,6 +10599,7 @@
         "splitAgentInstructionText",
         "syncAgentInstructionImports",
         "syncAgentInstructionImportsUnlocked",
+        "threadWithMemoriesNow",
         "toolMemoryProposalAlreadyPending",
         "touchMemoryUsage",
         "unavailableMemoryReview",
@@ -10583,6 +10712,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "safeJsonParse",
           "kinds": [
             "call",
@@ -10615,6 +10751,69 @@
           "symbol": "WorkDataMaintenanceHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "renderThreadMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "THREAD_MEMORY_OFF_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "ThreadMemoryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryKeyNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryLibraryKeys",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryLibraryPins",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryPinned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryPins",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryScope",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -10965,7 +11164,8 @@
           "provider": "06da-memory-folders.js",
           "symbol": "memoryIdsSince",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -11000,7 +11200,8 @@
           "provider": "06da-memory-folders.js",
           "symbol": "memoryStoredFor",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -12198,6 +12399,13 @@
           ]
         },
         {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_LEVELS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01f-agent-cli-types.js",
           "symbol": "AGENT_CLI_DEFAULT_TYPE",
           "kinds": [
@@ -12343,6 +12551,20 @@
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitchesOff",
+          "kinds": [
+            "call"
           ]
         }
       ]
@@ -16800,6 +17022,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "resolveMemoryPreflight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "threadWithMemoriesNow",
           "kinds": [
             "call"
           ]
@@ -24535,6 +24764,20 @@
           ]
         },
         {
+          "provider": "00e-thread-memory.js",
+          "symbol": "ThreadMemoryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryStillGiven",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
@@ -26404,6 +26647,7 @@
         "stopAllActiveTurnsSync",
         "tierModelForNode",
         "warmWorkbenchServices",
+        "writeSessionMemories",
         "writeStartError"
       ],
       "requires": [
@@ -26780,6 +27024,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
           "kinds": [
             "read"
@@ -26900,6 +27151,27 @@
         {
           "provider": "00d-this-computer.js",
           "symbol": "withoutHomePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "ThreadMemoryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryOffAfter",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryScope",
           "kinds": [
             "call"
           ]
@@ -31505,6 +31777,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
           "kinds": [
             "call"
@@ -31730,6 +32009,7 @@
         "hyperlinkWorksStayedIn",
         "stewardAngleNote",
         "stewardAnswerAsOwn",
+        "stewardAnswerBefore",
         "stewardAppendDecision",
         "stewardAttachmentNames",
         "stewardBasisOf",
@@ -31759,7 +32039,10 @@
         "stewardFoldWorkspacePath",
         "stewardFolderClaims",
         "stewardFolderTaken",
+        "stewardFreelyStops",
+        "stewardHeardBefore",
         "stewardLastAssistantText",
+        "stewardLastingHeard",
         "stewardLaunchReceipt",
         "stewardLiveTurnPermissionMode",
         "stewardMarkTurnReadThreads",
@@ -31795,6 +32078,7 @@
         "stewardReadMemoryStore",
         "stewardReadSessionHead",
         "stewardRepeatedMessage",
+        "stewardRightsNow",
         "stewardSaidByUser",
         "stewardSearchRowForModel",
         "stewardSearchTimedOut",
@@ -31805,10 +32089,13 @@
         "stewardTaintThread",
         "stewardTaintUndeliverable",
         "stewardThreadPermissionMode",
+        "stewardThreadsOutside",
         "stewardToolCallLine",
         "stewardToolCallText",
         "stewardToolCallVerdict",
         "stewardTurnAssistantText",
+        "stewardTurnHeardNow",
+        "stewardTurnHeardOutside",
         "stewardTurnKeyOf",
         "stewardTurnQuotaRefund",
         "stewardTurnQuotaTake",
@@ -31873,6 +32160,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
           "kinds": [
             "read"
           ]
@@ -32201,6 +32495,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardGoesOut",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
           "kinds": [
             "read"
@@ -32209,6 +32510,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardMemoryTerms",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
           "kinds": [
             "call"
           ]
@@ -32289,7 +32597,9 @@
       "file": "13aa-steward-delivery.js",
       "layer": "unclassified",
       "provides": [
+        "STEWARD_DELIVERABLE_FILES_MAX",
         "STEWARD_DELIVERY_LIMITS",
+        "STEWARD_PRODUCED_FILES_MAX",
         "handleStewardDeliveryApiRoutes",
         "stewardCaptureDelivery",
         "stewardDeliveryFiles",
@@ -32299,6 +32609,7 @@
         "stewardDeliveryRevisionGuard",
         "stewardDeliveryRows",
         "stewardDeliverySource",
+        "stewardProducedFiles",
         "stewardValidateDeliveryReference"
       ],
       "requires": [
@@ -32555,6 +32866,13 @@
           ]
         },
         {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSamePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardFail",
           "kinds": [
@@ -32574,10 +32892,8 @@
       "file": "13k-steward-threads.js",
       "layer": "transport",
       "provides": [
-        "STEWARD_DELIVERABLE_FILES_MAX",
         "STEWARD_LAUNCH_META",
         "STEWARD_MEDIATED_PERMISSION_WAIT_MS",
-        "STEWARD_PRODUCED_FILES_MAX",
         "STEWARD_SEARCH_RELATED_MAX",
         "prepareModelThreadBatch",
         "stewardAnswerBasisOf",
@@ -32615,7 +32931,6 @@
         "stewardNotHandedOver",
         "stewardPendingExecutionSummary",
         "stewardPendingRecord",
-        "stewardProducedFiles",
         "stewardQuickClose",
         "stewardRecentUserRequest",
         "stewardRecordFailedLaunch",
@@ -32698,6 +33013,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "ThreadMemoryHooks",
           "kinds": [
             "read"
           ]
@@ -33257,6 +33579,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardRight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardRuyiOwnedPath",
           "kinds": [
             "call"
@@ -33293,6 +33629,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardStoppedTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitches",
           "kinds": [
             "call"
           ]
@@ -33411,7 +33754,7 @@
         },
         {
           "provider": "13aa-steward-delivery.js",
-          "symbol": "stewardDeliveryFiles",
+          "symbol": "stewardProducedFiles",
           "kinds": [
             "call"
           ]
@@ -34450,6 +34793,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_PERSONS_OWN_SAY",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
             "read"
@@ -34486,6 +34836,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardChatModelAllowed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardConfigFreely",
           "kinds": [
             "call"
           ]
@@ -34597,6 +34954,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardPersonsOwn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardSamePath",
           "kinds": [
             "call"
@@ -34633,6 +35004,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardStoppedTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitches",
           "kinds": [
             "call"
           ]
@@ -34843,6 +35221,13 @@
         {
           "provider": "13-http-router.js",
           "symbol": "setSessionSkillsCore",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13aa-steward-delivery.js",
+          "symbol": "stewardProducedFiles",
           "kinds": [
             "call"
           ]
@@ -35066,6 +35451,20 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFreelyStops",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardHeardBefore",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardLiveTurnPermissionMode",
           "kinds": [
             "call"
@@ -35213,6 +35612,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardTurnHeardOutside",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardTurnKeyOf",
           "kinds": [
             "call"
@@ -35283,13 +35689,6 @@
         },
         {
           "provider": "13k-steward-threads.js",
-          "symbol": "stewardProducedFiles",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
           "symbol": "stewardResolveThreadCwd",
           "kinds": [
             "call"
@@ -35332,6 +35731,8 @@
         "STEWARD_DECISION_TOOLS",
         "STEWARD_STRING_AS_ARRAY",
         "STEWARD_TAINT_GATED_TOOLS",
+        "STEWARD_TELLING_TOOLS",
+        "STEWARD_TOOL_ACTS",
         "THREAD_READS_MAX",
         "handleStewardApiRoutes",
         "noteChangedThreadReads",
@@ -35347,8 +35748,13 @@
         "stewardMemoryPanelRestore",
         "stewardMemoryPanelRow",
         "stewardPanelFailure",
+        "stewardRightStops",
+        "stewardRunsElsewhere",
         "stewardTaintGateApplies",
+        "stewardToolAct",
         "stewardToolHandler",
+        "stewardToolTightens",
+        "stewardUndoable",
         "stewardWithTurnTrigger",
         "threadSearchByWords",
         "threadSearchTool"
@@ -35373,6 +35779,13 @@
           "symbol": "nowIso",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -35412,6 +35825,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "send",
           "kinds": [
             "call"
@@ -35432,6 +35852,20 @@
           ]
         },
         {
+          "provider": "03-bridge-guard.js",
+          "symbol": "pathWithinRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "realpathForContainment",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -35443,6 +35877,13 @@
           "symbol": "logEvent",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -35482,9 +35923,44 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptBareName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptCallTree",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsShown",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -35495,10 +35971,24 @@
           ]
         },
         {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSentAway",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "nativeToolSchema",
           "kinds": [
             "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "shellSessions",
+          "kinds": [
             "read"
           ]
         },
@@ -35598,6 +36088,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardLastingHeard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardMarkTurnReadThreads",
           "kinds": [
             "call"
@@ -35648,6 +36145,20 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardRightsNow",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardThreadsOutside",
           "kinds": [
             "call"
           ]
@@ -35783,6 +36294,13 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "threadRelationsIndex",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13l-steward-ops.js",
+          "symbol": "STEWARD_RUN_TIGHTENING",
           "kinds": [
             "read"
           ]
@@ -36772,6 +37290,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeBlock",
           "kinds": [
             "call"
@@ -36780,6 +37305,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitches",
           "kinds": [
             "call"
           ]
@@ -37064,6 +37596,7 @@
       "layer": "transport",
       "provides": [
         "STEWARD_ACT_VERBS",
+        "STEWARD_CAREFUL_SAY",
         "STEWARD_EXEMPT_FENCE_CLOSE",
         "STEWARD_EXEMPT_FENCE_OPEN",
         "STEWARD_EXEMPT_OPEN_THREAD_LABEL",
@@ -37071,6 +37604,7 @@
         "STEWARD_SHOWN_LABELS",
         "stewardActVerb",
         "stewardAlignActs",
+        "stewardAskedStepBlock",
         "stewardButtonArgs",
         "stewardCircuitCheck",
         "stewardContinuationOnly",
@@ -37106,6 +37640,7 @@
         "stewardShortenNotice",
         "stewardShortenNotices",
         "stewardShowAnswerAct",
+        "stewardShowMemoryAct",
         "stewardStampReply",
         "stewardTargetPermission",
         "stewardTriggerStamp",
@@ -37135,6 +37670,13 @@
           "symbol": "nowIso",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "ThreadMemoryHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -37335,6 +37877,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardRight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeBlock",
           "kinds": [
             "call"
@@ -37357,6 +37913,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardStoppedTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitches",
           "kinds": [
             "call"
           ]
@@ -37413,6 +37976,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardLastAssistantText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardLastingHeard",
           "kinds": [
             "call"
           ]
@@ -37655,6 +38225,7 @@
       "layer": "unclassified",
       "provides": [
         "STEWARD_ANSWER_HARD_RE",
+        "STEWARD_ANSWER_PERSONS_RE",
         "STEWARD_CHECK_ANSWER_CHARS",
         "STEWARD_CHECK_ASKED",
         "STEWARD_CHECK_BASIS",
@@ -37663,7 +38234,9 @@
         "STEWARD_CHECK_MODES",
         "STEWARD_CHECK_NONE_RE",
         "STEWARD_CHECK_OWN",
+        "STEWARD_CHECK_PERSONS",
         "STEWARD_CHECK_TIMEOUT_MS",
+        "stewardAnswerNeedsPerson",
         "stewardAnswerRefusal",
         "stewardAskKey",
         "stewardAskRefusals",
@@ -37802,9 +38375,23 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptHits",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardPersonsOwn",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -37871,6 +38458,7 @@
       "provides": [
         "STEWARD_ACT_ATTEMPT_LIMITS",
         "STEWARD_EARLIER_PAGE",
+        "STEWARD_HIMSELF_SAY",
         "STEWARD_PASSING_ERRORS",
         "STEWARD_REFUSALS_BEFORE_SPLIT",
         "STEWARD_RELAY_SETTLE_WAIT_MS",
@@ -37899,6 +38487,7 @@
         "stewardFoldQuietRound",
         "stewardForgetAttempt",
         "stewardHeldBack",
+        "stewardHimselfLabel",
         "stewardHoldViewedEvents",
         "stewardInboxDebounceMs",
         "stewardInboxRetryCounts",
@@ -38305,6 +38894,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardRight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
           "kinds": [
             "call",
@@ -38503,6 +39106,20 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardThreadsOutside",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardTurnHeardNow",
           "kinds": [
             "call"
           ]
@@ -41473,6 +42090,452 @@
       ]
     },
     {
+      "file": "13k1-thread-memory.js",
+      "layer": "unclassified",
+      "provides": [
+        "STEWARD_MEMORY_SKIPPED",
+        "handleThreadMemoryApiRoutes",
+        "planThreadMemory",
+        "stewardEntriesCurrent",
+        "stewardEntriesForThread",
+        "stewardImplThreadMemories",
+        "stewardImplThreadMemorySet",
+        "stewardKnowsFor",
+        "stewardMemoriesForNewThread",
+        "stewardMemoriesLeftOut",
+        "stewardMemoriesWithMessage",
+        "stewardMemoryAct",
+        "stewardMemoryActShows",
+        "stewardMemoryNotAsked",
+        "stewardMemorySkipped",
+        "stewardStoreSteps",
+        "stewardThreadToRemember",
+        "storeThreadMemories",
+        "threadForMemory",
+        "threadMemoryChoices",
+        "threadMemoryEntry",
+        "threadMemoryKnown",
+        "threadMemorySays",
+        "threadMemoryView"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionNotFound",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SKILL_ID_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "changeThreadMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "THREAD_MEMORY_OFF_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "ThreadMemoryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryKeyWas",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryLibraryKeys",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryPinKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryPinned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryPins",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryRowKey",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryScope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "tokenOk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "mutateSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTextPrefix",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "normalizeSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "normalizeCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "activeOpenAiProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "buildMemoryConflictMap",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "eligibleMemoryEntries",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "loadMemoryRegistry",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryExclusionSet",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryIsExpired",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryProposalLooksSensitive",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "rankRelevantMemoriesScored",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "renderGivenMemories",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "resolveCoreMemoryState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryStoredFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "projectKeyForCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "memorySelectionEntry",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13g-steward.js",
+          "symbol": "stewardToolHandler",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardAppendDecision",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardBasisOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardMemoryScopeMatches",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardMemoryScopeOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardRawKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadMemoryStore",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardThreadPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardTurnTaintedBy",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardNotHandedOver",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13r-event-stream.js",
       "layer": "transport",
       "provides": [
@@ -41491,6 +42554,7 @@
         "eventStreamIsStewardSession",
         "eventStreamLastRowSig",
         "eventStreamLiveLastAt",
+        "eventStreamMemoryTimer",
         "eventStreamOnActiveChildEvent",
         "eventStreamPruneLiveTable",
         "eventStreamPublish",
@@ -42443,6 +43507,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardStoppedTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSwitches",
           "kinds": [
             "call"
           ]

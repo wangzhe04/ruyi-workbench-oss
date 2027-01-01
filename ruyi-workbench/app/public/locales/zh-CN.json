@@ -8743,6 +8743,48 @@
   ,"error.api.memoryProjectChanged": "记忆的条数变了（现在 {{count}} 条），什么都没删。请看过再删。"
   ,"error.api.memoryProjectPartlyDeleted": "有 {{left}} 条被别的程序占着没删掉，其余已删。关掉那个程序再试一次。"
   ,"error.api.memoryFolderSlow": "文件夹「{{name}}」暂时没有回应，还不知道它属于哪个项目，所以这条没有保存。稍后再试。"
+  ,"threadMemory.title": "这条线程用的记忆"
+  ,"threadMemory.add": "加一条"
+  ,"threadMemory.addDone": "加好了"
+  ,"threadMemory.take": "不给这条线程"
+  ,"threadMemory.takeName": "不给这条线程：{{title}}"
+  ,"threadMemory.back": "还是给它"
+  ,"threadMemory.backName": "还是给它：{{title}}"
+  ,"threadMemory.off": "你说过不给这条线程，管家不会再加"
+  ,"threadMemory.unnamed": "一条看不到内容的记忆"
+  ,"threadMemory.by.person": "你加的"
+  ,"threadMemory.by.steward": "管家分的"
+  ,"threadMemory.by.stewardWhy": "管家分的 · {{why}}"
+  ,"threadMemory.by.core": "每条线程都有"
+  ,"threadMemory.fromSteward": "管家记得的"
+  ,"threadMemory.state.noRoom": "太多了，放不下。它只看到了名字。"
+  ,"threadMemory.state.expired": "过期了，没有给它。"
+  ,"threadMemory.state.gone": "记忆库里已经没有这条了。"
+  ,"threadMemory.state.otherProject": "是别的项目的，没有给它。"
+  ,"threadMemory.state.vetoed": "你叫管家别记这条，所以没有给它。"
+  ,"threadMemory.state.stewardOff": "管家关着，没有给它。"
+  ,"threadMemory.state.sensitive": "里面像有密码，没有给它。"
+  ,"threadMemory.state.sealed": "现在读不出来，没有给它。"
+  ,"threadMemory.state.resting": "这条线程的记忆是你自己选定的，这条先不给。"
+  ,"threadMemory.chip": "记忆 {{count}}"
+  ,"threadMemory.chip.none": "记忆"
+  ,"threadMemory.chip.off": "记忆关着"
+  ,"threadMemory.chipHint": "下一句话一定会带上的记忆。点开看是哪几条。"
+  ,"threadMemory.offNote": "这条线程关掉了记忆，什么都不带。"
+  ,"threadMemory.fixedNote": "这几条是你自己选定的。别的记忆不会再自动找。"
+  ,"threadMemory.emptyNote": "还没有专门给它的。说到什么，工作台会自己找相关的记忆。"
+  ,"threadMemory.moreNote": "这些每次都带上。说到别的事，工作台还会自己找相关的。"
+  ,"threadMemory.search": "找一条记忆"
+  ,"threadMemory.noneFound": "没有找到。"
+  ,"threadMemory.noneLeft": "没有别的记忆可以给它了。"
+  ,"threadMemory.moreFound": "还有 {{count}} 条，再多写几个字。"
+  ,"threadMemory.said.taken": "不再给这条线程：{{title}}"
+  ,"threadMemory.said.back": "又给了这条线程：{{title}}"
+  ,"threadMemory.said.added": "给了这条线程：{{title}}"
+  ,"error.api.memoryThreadChange": "这一步没看懂，什么都没改。"
+  ,"error.api.memoryNotForThread": "这条记忆已经不在、过期了，或者是别的项目的，不能给这条线程。"
+  ,"error.api.memoryThreadOff": "这条线程关掉了记忆。先在记忆里打开，再给它加。"
+  ,"error.api.memoryThreadFull": "这条线程的记忆已经满了，先拿掉几条。"
   ,"error.api.memoryFolderMoved": "这个文件夹现在用的是另一个项目的记忆，所以什么都没改。请再看一眼列表。"
   ,"error.api.memoryFolderNotOpen": "没有线程在这个文件夹里干活。"
   ,"provider.connection.asks": "实际会请求："
@@ -8958,6 +9000,9 @@
   ,"stewardShell.agreed.keep": "留着"
   ,"stewardShell.agreed.gone": "已经拿掉了。"
   ,"error.code.stewardAgreementNotFound": "这一条已经不在清单里了。"
+  ,"settings.steward.tool.threadMemory": "改线程的记忆"
+  ,"stewardShell.acts.name.threadMemory": "改这条线程的记忆"
+  ,"acts.steward.steward_thread_memory_set": "改了一条线程带着的记忆。"
   ,"settings.steward.tool.agreement": "改「说好的事」"
   ,"stewardShell.acts.name.agreement": "改「说好的事」"
   ,"stewardShell.acts.need.agreed_hold": "你说过先别动这条线程，要动由你按。"
@@ -9542,6 +9587,80 @@
   "look.his.decisions": "流水",
   "look.his.memory": "记忆",
   "look.side.steps": "步骤",
+  "memory.staysAway.one": "恢复后，你从这条线程一条一条拿掉的 {{count}} 条仍然不给。要再给它，在「这条线程用的记忆」里点「还是给它」。",
+  "memory.staysAway.other": "恢复后，你从这条线程一条一条拿掉的 {{count}} 条仍然不给。要再给它，在「这条线程用的记忆」里点「还是给它」。",
+  "memory.toast.defaultsRestoredBut.one": "已恢复默认检索。你拿掉的 {{count}} 条仍然不给。",
+  "memory.toast.defaultsRestoredBut.other": "已恢复默认检索。你拿掉的 {{count}} 条仍然不给。",
+  "error.api.memoryThreadOffFull": "这条线程已经拿掉了 {{max}} 条记忆，不能再多了。先把不要的从记忆库里删掉，或给它关掉记忆。",
+  "threadMemory.state.memoryOff": "这条线程的记忆关着，先不给。",
+  "threadMemory.showAll": "全部显示，共 {{count}} 条",
+  "threadMemory.showFew": "收起",
+  "stewardShell.acts.memoryField.give": "给它记住",
+  "stewardShell.acts.memoryField.take": "不再给它",
+  "settings.steward.group.rights": "管家权限",
+  "settings.steward.rights.level.careful": "谨慎",
+  "settings.steward.rights.level.usual": "照现在",
+  "settings.steward.rights.level.free": "放手",
+  "settings.steward.rights.said": "你开口时：开线程、递话、停下、重试",
+  "settings.steward.rights.carry": "你不在时：失败重试、接着做没做完的",
+  "settings.steward.rights.answer": "你不在时：回答线程的提问",
+  "settings.steward.rights.allow": "替你同意改文件、跑命令",
+  "settings.steward.rights.model": "给线程换模型",
+  "settings.steward.rights.memory": "给线程分记忆",
+  "settings.steward.rights.shelve": "归档、移到任务",
+  "settings.steward.rights.own": "自己改文件、跑命令，不用开线程",
+  "settings.steward.rights.folder": "换线程的文件夹",
+  "settings.steward.rights.settings": "改如意的设置",
+  "settings.steward.rights.widen": "放宽线程的权限",
+  "settings.steward.rights.read": "管家读过外面的内容以后",
+  "settings.steward.rights.heard": "线程读过网页以后，它要你同意的",
+  "settings.steward.rights.ask": "先问你",
+  "settings.steward.rights.do": "自己做",
+  "settings.steward.rights.never": "做不了",
+  "settings.steward.rights.carry.some": "关掉的先问你",
+  "settings.steward.rights.answer.grounds": "有依据或只是做法才答；「每步都问」「先出计划」的先问你",
+  "settings.steward.rights.answer.do": "自己答",
+  "settings.steward.rights.allow.rules": "按规则；「每步都问」的先问你",
+  "settings.steward.rights.allow.mildRules": "按规则；「每步都问」的，还有删除、推送、外发、联网、装卸、关程序，先问你",
+  "settings.steward.rights.allow.do": "自己同意",
+  "settings.steward.rights.allow.mild": "自己同意；删除、推送、外发、联网、装卸、关程序先问你",
+  "settings.steward.rights.folder.auto": "「危险的才问」的自己换；别的你开口才换",
+  "settings.steward.rights.folder.listed": "自己换，只在常用工作区里挑",
+  "settings.steward.rights.settings.small": "小的自己改；别的你开口才改",
+  "settings.steward.rights.settings.told": "自己改，改完告诉你；权限和连接器先问你",
+  "settings.steward.rights.widen.said": "你开口才放",
+  "settings.steward.rights.read.lasting": "批准、答题、改设置、记东西、定时先问你",
+  "settings.steward.rights.read.undo": "撤不回的、答题、改设置、记东西、定时先问你",
+  "settings.steward.rights.heard.outward": "推送、外发、联网先问你",
+  "settings.steward.rights.heard.danger": "计划、删除、推送、外发、联网、装卸、关程序先问你",
+  "settings.steward.rights.always": "哪一档都要你点头",
+  "settings.steward.rights.always.gone": "找不回来的：清空回收站、删线程文件夹外面的、强制推送、删数据库、格式化。还有关机、改注册表",
+  "settings.steward.rights.always.mail": "发邮件，用连接器发消息",
+  "settings.steward.rights.always.pay": "付款、花钱的生成",
+  "settings.steward.rights.always.secret": "密码、密钥、账号、关掉保护",
+  "settings.steward.rights.always.self": "管家自己的权限，线程改成「什么都不问」",
+  "settings.steward.rights.always.schedule": "你不在时：新建、删掉、提前跑定时任务",
+  "settings.steward.rights.always.note": "说的是线程停下来问的。「危险的才问」的线程读密钥不会停，「什么都不问」的从不停。看的是命令怎么写，有认不出的。",
+  "settings.steward.rights.single": "单独调整",
+  "settings.steward.rights.freeTitle": "换成「放手」？",
+  "settings.steward.rights.freeDoes": "管家替你同意线程改文件、跑命令，也包括删文件、推送、发布、外发；自己答提问、改设置，做完告诉你。",
+  "settings.steward.rights.freeStill": "上面「哪一档都要你点头」的，还是先问你。",
+  "settings.steward.rights.freeOk": "换成放手",
+  "settings.steward.rights.failed": "权限表没读出来",
+  "stewardShell.chat.himself.allow": "替你同意了一步",
+  "stewardShell.chat.himself.allowFor": "替你同意了一步 · 线程「{{title}}」",
+  "stewardShell.chat.himself.answer": "替你答了一个问题",
+  "stewardShell.chat.himself.answerFor": "替你答了一个问题 · 线程「{{title}}」",
+  "stewardShell.chat.himself.folder": "换了文件夹",
+  "stewardShell.chat.himself.folderFor": "换了文件夹 · 线程「{{title}}」",
+  "look.settings.rights.careful": "管家开着，做事先问你。",
+  "look.settings.rights.free": "管家开着，放手让他做。",
+  "look.rights.nodsFree": "管家替你点头，设置里选了放手",
+  "settings.steward.rights.always.unread": "看不全的命令",
+  "settings.steward.rights.single.careful": "现在是「谨慎」，这些都先问你",
+  "settings.steward.rights.single.free": "现在是「放手」，关掉的先问你",
+  "look.rights.nods.free": "改文件、跑命令，也包括删除、推送、外发、联网、装卸。线程读过网页后先问你。",
+  "settings.steward.rights.heard.risky": "删除、推送、外发、联网、装卸、关程序先问你",
   "rail.now": "现在",
   "rail.day.today": "今天",
   "rail.day.yesterday": "昨天",

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T03:04:50.352Z",
+  "generatedAt": "2027-01-01T04:10:44.633Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -21,14 +21,15 @@
       "ruyi-workbench/app/src/13bv-provider-check.js",
       "ruyi-workbench/app/src/13by-desktop-hands.js",
       "ruyi-workbench/app/src/13bp-data-backup-host.js",
-      "ruyi-workbench/app/src/13bu-memory-folders.js"
+      "ruyi-workbench/app/src/13bu-memory-folders.js",
+      "ruyi-workbench/app/src/13k1-thread-memory.js"
     ]
   },
   "summary": {
-    "routeAuthEntries": 195,
-    "decisionPoints": 206,
+    "routeAuthEntries": 198,
+    "decisionPoints": 209,
     "byKind": {
-      "exact": 181,
+      "exact": 184,
       "prefix": 13,
       "regex": 12
     },
@@ -482,6 +483,18 @@
       "m": "POST",
       "p": "/api/session/memories",
       "auth": "token-browser",
+      "prefix": false
+    },
+    {
+      "m": "GET",
+      "p": "/api/session/memory-view",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/session/memory-pins",
+      "auth": "token",
       "prefix": false
     },
     {
@@ -1170,6 +1183,12 @@
     },
     {
       "m": "GET",
+      "p": "/api/steward/rights",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "GET",
       "p": "/api/scheduler/tasks",
       "auth": "token",
       "prefix": false
@@ -1371,6 +1390,7 @@
         "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-rights.browser.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
         "dev-harness\\steward-settings.e2e.js",
@@ -1443,6 +1463,7 @@
         "dev-harness\\protocol-cache-prefix.e2e.js",
         "dev-harness\\provider-protocol-display.browser.e2e.js",
         "dev-harness\\service-match.browser.e2e.js",
+        "dev-harness\\thread-memory-given.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
         "dev-harness\\unit\\page-words.test.js"
       ]
@@ -1768,6 +1789,7 @@
         "dev-harness\\steward-provider-handoff.e2e.js",
         "dev-harness\\steward-read-routing.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-rights.browser.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
         "dev-harness\\steward-settings.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
@@ -1777,6 +1799,7 @@
         "dev-harness\\thread-arbiter.e2e.js",
         "dev-harness\\thread-batch.e2e.js",
         "dev-harness\\thread-follow.browser.e2e.js",
+        "dev-harness\\thread-memory-given.browser.e2e.js",
         "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
@@ -1801,6 +1824,7 @@
         "dev-harness\\unit\\settings-catalog.test.js",
         "dev-harness\\unit\\settings-forms.test.js",
         "dev-harness\\unit\\settings-not-read-yet.test.js",
+        "dev-harness\\unit\\steward-free-hand.test.js",
         "dev-harness\\ux-walkthrough.browser.e2e.js",
         "dev-harness\\vision-loop.e2e.js",
         "dev-harness\\voice-learn.e2e.js",
@@ -2025,6 +2049,8 @@
         "dev-harness\\memory-batch-card.browser.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
+        "dev-harness\\thread-memory-given.browser.e2e.js",
+        "dev-harness\\thread-memory-given.e2e.js",
         "dev-harness\\unit\\memory-projects-sealed.test.js",
         "dev-harness\\unit\\one-sealed-file.test.js",
         "dev-harness\\unit\\session-memory-cap.test.js",
@@ -2059,6 +2085,8 @@
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
+        "dev-harness\\thread-memory-given.browser.e2e.js",
+        "dev-harness\\thread-memory-given.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
@@ -2233,6 +2261,8 @@
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
+        "dev-harness\\thread-memory-given.browser.e2e.js",
+        "dev-harness\\thread-memory-given.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
@@ -2319,6 +2349,8 @@
         "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
+        "dev-harness\\thread-memory-given.browser.e2e.js",
+        "dev-harness\\thread-memory-given.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
@@ -3306,6 +3338,7 @@
         "dev-harness\\thread-arbiter.e2e.js",
         "dev-harness\\thread-batch.e2e.js",
         "dev-harness\\thread-commission.browser.e2e.js",
+        "dev-harness\\thread-memory-given.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\thread-pages.browser.e2e.js",
         "dev-harness\\thread-relay-nested.e2e.js",
@@ -7261,6 +7294,23 @@
     },
     {
       "kind": "exact",
+      "path": "/api/steward/rights",
+      "file": "13g-steward.js",
+      "handler": "handleStewardApiRoutes",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "steward",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\steward-rights.browser.e2e.js",
+        "dev-harness\\unit\\steward-free-hand.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/steward/decisions",
       "file": "13g-steward.js",
       "handler": "handleStewardApiRoutes",
@@ -7492,6 +7542,7 @@
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
+        "dev-harness\\steward-settings.e2e.js",
         "dev-harness\\steward-stop-receipts.browser.e2e.js",
         "dev-harness\\steward-stop-respected.e2e.js",
         "dev-harness\\steward-thread-title.e2e.js",
@@ -7500,6 +7551,7 @@
         "dev-harness\\thread-arbiter.e2e.js",
         "dev-harness\\thread-commission.browser.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
+        "dev-harness\\thread-memory-given.browser.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
@@ -7546,6 +7598,40 @@
         "dev-harness\\thread-batch.e2e.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\steward-say-stream.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/session/memory-view",
+      "file": "13k1-thread-memory.js",
+      "handler": "stewardMemoriesWithMessage",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "thread-memory",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\thread-memory-given.browser.e2e.js",
+        "dev-harness\\thread-memory-given.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/session/memory-pins",
+      "file": "13k1-thread-memory.js",
+      "handler": "stewardMemoriesWithMessage",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "thread-memory",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\thread-memory-given.browser.e2e.js",
+        "dev-harness\\thread-memory-given.e2e.js"
       ]
     },
     {

@@ -2891,16 +2891,21 @@ function normalizeSession(raw) {
     for (const raw of (Array.isArray(session.memoryExclusions) ? session.memoryExclusions : [])) {
       const id = String((raw && typeof raw === 'object' && raw.id) || '').trim();
       if (!SKILL_ID_RE.test(id)) continue;
-      const scope = raw && raw.scope === 'global' ? 'global' : 'project';
+      const scope = threadMemoryScope(raw);
       const key = scope + ':' + id;
       if (excludedSeen.has(key)) continue;
       excludedSeen.add(key);
       const entry = { id, scope };
       if (scope === 'project') { const pk = String((raw && raw.projectKey) || '').trim(); if (/^[a-f0-9]{16}$/.test(pk)) entry.projectKey = pk; }
+      if (raw.taken === true) entry.taken = true;   // 00e: it had been given to this thread before
       excluded.push(entry);
-      if (excluded.length >= 256) break;
+      if (excluded.length >= THREAD_MEMORY_OFF_MAX) break;
     }
     if (JSON.stringify(excluded) !== JSON.stringify(session.memoryExclusions)) { session.memoryExclusions = excluded; changed = true; }
+    if (session.memoryPins !== undefined) {   // 4.0, only threads that have some (00e)
+      const pins = cleanThreadMemoryPins(session.memoryPins, SKILL_ID_RE);
+      if (JSON.stringify(pins) !== JSON.stringify(session.memoryPins)) { session.memoryPins = pins; changed = true; }
+    }
   }
   return { session, changed };
 }

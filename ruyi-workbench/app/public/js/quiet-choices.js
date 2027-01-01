@@ -7,6 +7,7 @@ import { enabledServices, modelName, serviceName, shortServiceName } from './mod
 import { chatProviders } from './util.js';
 import { icon } from './icons.js';
 import { modelStateOf } from './model-choice.js';
+import { stewardRightsLevel, stewardSwitchesNow } from './steward-rights.js';
 import { effortForThread, effortName } from './thread-effort.js';
 
 // The two sentences under the box of the new look (3.5 面6), and the menu behind each: which model and how long it thinks; what it asks about.
@@ -20,7 +21,9 @@ const ROWS = 5;                                       // so many models are in s
 const itself = (session, config) => activeCliRoute(resolveEngineRoute(session, config));
 const OWN = Object.freeze({ auto: 'auto.self', 'auto.you': 'auto.self', 'auto.hint': 'auto.self.hint', 'plan.hint': 'plan.self.hint', 'bypass.ask': 'bypass.self.ask' });
 // The steward says yes in somebody's place only when he is on, when it is allowed in Settings, and when nobody has told him to leave this thread alone.
-const nodding = config => config?.stewardEnabledV1 === true && config?.stewardExemptDelegationV1 === true;
+const nodding = config => config?.stewardEnabledV1 === true && stewardSwitchesNow(config).stewardExemptDelegationV1 === true;
+// With a free hand (4.0) he answers also for the threads that ask at every step, Claude Code's as well.
+const freeHand = (session, config) => config?.stewardEnabledV1 === true && stewardRightsLevel(config) === 'free' && session?.stewardWatch !== false;
 export const mayNod = (session, config) => nodding(config) && session?.stewardWatch !== false && !itself(session, config);
 export const levelOf = (session, config) => { const mode = String(session?.permissionMode || config?.permissionMode || 'default'); return LEVELS.includes(mode) ? mode : 'default'; };
 // A name that is too long loses its middle: the beginning says what it is, the end which one.
@@ -155,7 +158,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
   const ways = session => {
     const nods = mayNod(session, config()), table = el('span', 'look-ways');
     if (itself(session, config())) { table.classList.add('is-text'); table.textContent = t('look.rights.auto.self.what'); return table; }
-    for (const [name, words] of [['does', 'does.what'], ...(nods ? [['nods', 'nods.what'], ['waits', 'waits.what']] : [['waits', 'waits.all']])]) table.append(el('span', 'look-way', t(`look.rights.${name}`)), el('span', '', t(`look.rights.${words}`)));
+    for (const [name, words] of [['does', 'does.what'], ...(nods ? [['nods', freeHand(session, config()) ? 'nods.free' : 'nods.what'], ['waits', 'waits.what']] : [['waits', 'waits.all']])]) table.append(el('span', 'look-way', t(`look.rights.${name}`)), el('span', '', t(`look.rights.${words}`)));
     table.append(el('span', 'look-way-note', t('look.rights.waits.note'))); return table;
   };
   function rightsMenu(menu, own) {
@@ -170,16 +173,17 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     // engine than the one at work.
     const besides = together([(saidForGood(config(), resolveEngineRoute(session, config())) || waived()) && t('look.rights.waived'), runs() && (cliRuns() ?? itself(session, config())) && t('look.rights.running.cli'), turnsTo(session) && t('look.rights.running.other')]); if (besides) menu.append(el('p', 'look-note', besides));
     // "Yes for you" has a meaning at one level only, and not for Claude Code: there the line and its way into Settings.
-    const nods = level === 'auto' && !itself(session, config()), change = () => { own.close(); openSettings('steward'); field(config().stewardEnabledV1 === true ? 'cfgStewardExemptDelegation' : 'cfgStewardEnabled'); };
+    const free = freeHand(session, config()), nods = level === 'auto' ? !itself(session, config()) : free && ['default', 'acceptEdits'].includes(level);
+    const change = () => { own.close(); openSettings('steward'); field(config().stewardEnabledV1 !== true ? 'cfgStewardEnabled' : stewardRightsLevel(config()) === 'usual' ? 'cfgStewardExemptDelegation' : 'cfgStewardRights'); };
     // Back to what new tasks have: always there for a thread that has a level of its own, and it says which level that is now. In one state this
     // makes eight things to press (risky steps, another default): the approved menu has the way into Settings and "new tasks, too" there, and nowhere else can a thread be told to follow again.
     const wide = followAsks(session, config()), whole = []; if (mine) whole.push(button('look-act', t('look.rights.follow', { level: rights(session, usual) }) + (wide ? '…' : ''), () => { if (wide) ask(menu, own, wide, 'follow'); else { own.close(); own.patch({ permissionMode: null }); } }));
     if (mine && usual !== level) whole.push(button('look-act', t('look.rights.everywhere'), () => ask(menu, own, level, 'all')));
-    menu.append(el('hr'), ...(nods ? [line(el('span', '', t(nodding(config()) ? 'look.rights.nodsOn' : 'look.rights.nodsOff')), button('look-act', t('look.rights.change'), change))] : []), line(el('span', '', t(mine ? 'look.rights.own' : 'look.rights.follows')), ...whole));
+    menu.append(el('hr'), ...(nods ? [line(el('span', '', t(free ? 'look.rights.nodsFree' : nodding(config()) ? 'look.rights.nodsOn' : 'look.rights.nodsOff')), button('look-act', t('look.rights.change'), change))] : []), line(el('span', '', t(mine ? 'look.rights.own' : 'look.rights.follows')), ...whole));
     own.focus(menu.querySelector('[aria-checked="true"]'));
   }
   // The page of the steward in Settings is long: go to the switch itself.
-  const field = id => setTimeout(() => { const node = globalThis.document?.getElementById(id); node?.scrollIntoView({ block: 'center' }); node?.focus({ preventScroll: true }); }, 0);
+  const field = id => setTimeout(() => { const node = globalThis.document?.getElementById(id), fold = node?.closest('details'); if (fold) fold.open = true; node?.scrollIntoView({ block: node.matches('section') ? 'start' : 'center' }); (node?.matches('section') ? node.querySelector('[data-level][aria-pressed="true"]') : node)?.focus({ preventScroll: true }); }, 0);
   const choose = (own, level, sure = false) => { own.close(); own.patch({ permissionMode: level, ...(sure ? { confirm: true } : {}) }); };
   // The two levels that ask least are asked about first, in the page of today and here; the program wants to be told that somebody was (13d).
   // 'all': new tasks are to begin with it, too. Then every level is asked about: threads without a level of their own change with it (01e, 02d), and what is said is about the engine new tasks begin with.

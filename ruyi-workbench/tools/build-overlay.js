@@ -64,6 +64,7 @@ const PAYLOAD_FILES = [
   'app/public/js/thread-follow.js',
   'app/public/js/memory-folder-line.js',
   'app/public/js/second-folder.js',
+  'app/public/js/thread-memory.js',
   'app/public/js/model-choice.js',
   'app/public/js/claude-code-use.js',
   'app/public/js/long-connections.js',
@@ -99,6 +100,7 @@ const PAYLOAD_FILES = [
   'app/public/js/thread-effort.js',
   'app/public/js/effort-field.js',
   'app/public/js/model-table.js',
+  'app/public/js/steward-rights.js',   // 4.0: how far the steward may go, as a table, and the single switches as they count now
   'app/public/js/look-fresh.js',
   'app/public/js/steward-rest.js',   // "stop all" and "wake" in the new look: the steward's own part
   'app/public/js/rail-hand.js',
@@ -371,6 +373,7 @@ const PAYLOAD_FILES = [
   'app/public/css/views/background-tray.css', // 135c
   'app/public/css/views/migration.css', // W2 迁移中心
   'app/public/css/views/hyperlink.css',
+  'app/public/css/views/thread-memory.css',
   'app/public/css/looks/next.css', // 3.5: the new look
   'app/public/styles.css',
   'app/public/vendor/marked.min.js',
