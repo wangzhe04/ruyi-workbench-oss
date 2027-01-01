@@ -37,7 +37,7 @@ async function cliMissionService(bodyOrQ, { method = 'POST', trusted = false, ow
     const rewoundReply = error => (apiFailure(error.code, {}, error.message, 409));
     if (method !== 'POST') return (json({ ok: false, error: 'method not allowed' }, 405));
     const action = String(bodyOrQ.action || 'update');
-    const emitMission = () => { ownerCheck(); const reg = ownerReg || activeChildren.get(sessionId); if (reg && reg.onEvent) { try { reg.onEvent({ type: 'mission', mission: session.mission }); } catch { /* stream gone */ } } };
+    const emitMission = () => { ownerCheck(); const reg = ownerReg || activeChildren.get(sessionId); if (reg && reg.onEvent) { try { reg.onEvent({ type: 'mission', mission: reg.session?.mission || session.mission }); } catch { /* stream gone */ } } };
     if (action === 'stop') {
       const result = await missionControlCommand(sessionId, 'stop'); ownerCheck();
       return (json(result.body, result.status));
@@ -47,7 +47,7 @@ async function cliMissionService(bodyOrQ, { method = 'POST', trusted = false, ow
       const checkConfig = await readConfig(); ownerCheck();
       const cwd = normalizeCwd(session.cwd, checkConfig.defaultWorkspace);
       const baseGen = Number(session.rewindGen) || 0;
-      const results = [];
+      const results = [], asked = new Map((session.mission?.milestones || []).map(m => [m.id, JSON.stringify(m.check)]));
       for (const m of ((session.mission && session.mission.milestones) || [])) {
         const r = await evaluateMissionCheck(m.check, cwd); ownerCheck();
         results.push({ id: m.id, checkType: m.check ? m.check.type : 'none', result: r });
@@ -57,16 +57,19 @@ async function cliMissionService(bodyOrQ, { method = 'POST', trusted = false, ow
       let written;
       try {
         written = await mutateSession(sessionId, async fresh => { ownerCheck();
+          if (fresh.mission?.createdAt !== session.mission?.createdAt) return { abort: 'mission_replaced' };   // the checks were those of the task before
           for (const m of ((fresh.mission && fresh.mission.milestones) || [])) {
             const r = byId.get(m.id);
-            if (!r) continue;
+            if (!r || JSON.stringify(m.check) !== asked.get(m.id)) continue;   // another check stands there by now: that one has not been run
             recordMissionCheckResult(m, r);   // 124-P1:落章(唯一写入口在 02);done 不回退的既有语义不变
             if (r.pass && bodyOrQ.autoMark !== false && m.status !== 'done') { m.status = 'done'; m.evidence = String(r.detail || '机器验收通过').slice(0, MISSION_MAX_TEXT); }
             if (!r.pass && m.status === 'done') { /* 不自动回退 done → 避免抖动;仅 report */ }
           }
           if (fresh.mission) fresh.mission.updatedAt = nowIso();
           resultBefore = String(fresh.mission && fresh.mission.result && fresh.mission.result.status || '');
-          await maybeFinalizeMission(fresh, 'check'); ownerCheck(); // 第72波:全 done 盖 complete 章
+          // An end that the task got while the checks were running (停下) is not theirs to take back.
+          if (fresh.mission?.result?.finishedAt === session.mission?.result?.finishedAt) await maybeFinalizeMission(fresh, 'check'); // 第72波:全 done 盖 complete 章
+          ownerCheck();
         }, { writer: 'mission_check', expectGen: baseGen });
       } catch (error) {
         if (error && error.code === 'session.rewound_during_write') return rewoundReply(error);
@@ -74,6 +77,7 @@ async function cliMissionService(bodyOrQ, { method = 'POST', trusted = false, ow
       }
       ownerCheck();
     if (!written.session) return (apiSessionNotFound());
+      if (written.value === 'mission_replaced') return (apiFailure('mission.replaced', {}, MISSION_REPLACED, 409));
       session = written.session;
       if (session.mission) {
         const resultAfter = String(session.mission.result && session.mission.result.status || '');
@@ -135,31 +139,12 @@ async function cliMissionService(bodyOrQ, { method = 'POST', trusted = false, ow
       ownerCheck(); if (revision) session.mission.changeSeq = revision;
     }
     emitMission();
-    // C4 (75a-3): sync the mission change to the active turn's in-memory session, so the provider round-tail
-    // saveSession (09:1924) doesn't cover back this route mutation. provider engine updates mission in-process
-    // (09:1719) and saves only at round-tail; without sync the turn's stale in-memory mission clobbers the
-    // route mutation. 'update' applies the patch (merge via applyMissionUpdate, preserving in-process
-    // mission_update changes); start/stop/check replace (full-state action). claude engine re-reads at 05:765
-    // instead (its mission_update loops back to disk), so it doesn't need this sync.
-    ownerCheck();
-    { const reg = ownerReg || activeChildren.get(sessionId); if (reg && reg.session && reg.session !== session) {
-      if (action === 'update' && reg.session.mission) {
-        reg.session.mission = applyMissionUpdate(reg.session.mission, bodyOrQ.patch || bodyOrQ, trusted);
-        if (bodyOrQ.autoMode != null) reg.session.mission.autoMode = ['off', 'until-done', 'supervised'].includes(bodyOrQ.autoMode) ? bodyOrQ.autoMode : reg.session.mission.autoMode;
-        // 第97波对抗复审(B2):本路由已把磁盘权威侧落盘(含 maybeFinalizeMission 盖的 complete/stopped 章
-        // 与归档的 resultHistory);reg 内存侧只是 applyMissionUpdate 深拷旧值,result/resultHistory 仍是旧的。
-        // 若不同步,09/provider 回合收尾 saveSession(reg.session)会用陈旧内存覆盖磁盘,新章与归档整条丢失。
-        // 同步磁盘权威的 result 与 resultHistory(归档历史是追加语义,以磁盘为准)。
-        reg.session.mission.result = session.mission && session.mission.result || null;
-        reg.session.mission.resultHistory = Array.isArray(session.mission && session.mission.resultHistory) ? session.mission.resultHistory.slice(-10) : [];
-        if (session.mission && session.mission.result && session.mission.result.status === 'complete' && resultBefore !== 'complete') {
-          Object.defineProperty(reg.session, '__missionFinalizeHow', { value: 'update', writable: true, configurable: true, enumerable: false });
-        }
-      } else {
-        reg.session.mission = session.mission;
-        if (action === 'start') reg.session.kind = 'mission';
-      }
-    } }
+    // The running turn has heard of the change already, in the write chain (02 progressWritten). What is left is to tell it that this update
+    // completed the task: the result is written anew at its end, with the answer of that turn in it (10b).
+    const live = (ownerReg || activeChildren.get(sessionId))?.session;
+    if (action === 'update' && live && live !== session && session.mission?.result?.status === 'complete' && resultBefore !== 'complete') {
+      Object.defineProperty(live, '__missionFinalizeHow', { value: 'update', writable: true, configurable: true, enumerable: false });
+    }
     return (json({ ok: true, mission: session.mission }));
 
 }

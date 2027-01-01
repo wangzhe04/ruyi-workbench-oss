@@ -246,7 +246,7 @@ export function furnishTalk(moves) {
     facts(); progress.paint(); paintSides();
   }
   const box = furnishBox(moves, own);
-  live = { paint: (now, state, room) => { if (state !== undefined) phase = state; box.knows(room); paint(now); box.paint(session()); }, run: (on, stop) => { side.running(on); progress.paint(); return box.run(on, stop); } };
+  live = { paint: (now, state, room) => { if (state !== undefined) phase = state; box.knows(room); paint(now); box.paint(session()); }, run: (on, stop) => { side.running(on); progress.runs(); return box.run(on, stop); } };
   later(() => { live = null; });
   for (const node of translated) if (node !== name) applyTranslations(node);
   if (acts) paint();

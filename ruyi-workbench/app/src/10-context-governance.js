@@ -5218,7 +5218,7 @@ async function runSessionTurn(input) {
   let settleResolve = null;
   const settleEntry = {
     promise: new Promise(r => { settleResolve = r; }), startedAt: Date.now(), source, requestMeta: body.requestMeta || null,
-    driverRunId, sessionId: session.id, phase: 'starting', cancelRequested: false, signal: executionAbort.signal,
+    driverRunId, sessionId: session.id, session, phase: 'starting', cancelRequested: false, signal: executionAbort.signal,
     turnSeqAtStart: Number(session.turnSeq) || 0, sendId: body.sendId,
     userWords: [...overtaken, ...userWords],
     authority: source === 'scheduler' && typeof body.executionAuthority?.assertCurrent === 'function' && typeof body.executionAuthority?.revalidate === 'function' ? body.executionAuthority : null,
@@ -5361,7 +5361,7 @@ async function runSessionTurn(input) {
     if (session.mission && session.mission.autoMode === 'until-done') {
       await runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens: () => lastTurnTokens,
         getLastResult: () => lastResult,
-        isAlive: () => !disconnectHandled && !finished && !turnStopped && !settleEntry.cancelRequested, ownsSession: () => turnSettlers.get(session.id) === settleEntry });
+        isAlive: () => !disconnectHandled && !finished && !turnStopped && !settleEntry.cancelRequested && !settleEntry.noMore, ownsSession: () => turnSettlers.get(session.id) === settleEntry, executionOwner: settleEntry });
     }
   } catch (err) {
     // 116h:排队中被取消 -> 与「被 /api/stop 停掉」同一条语义(process/stopped),不是错误信封。

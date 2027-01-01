@@ -17,7 +17,8 @@ Object.assign(RuyiHyperLink, (() => {
   function entryFor(module, config, ctx) {
     if (!module?.server || ctx?.rlinkDenied?.includes(module.server)) return null;
     if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(module.server)) return null;
-    return resolveExternalMcpServers(config).find(e => e.id === module.server && e._toolbox === module.component) || null;
+    const entry = resolveServerById(config, module.server);
+    return entry?._toolbox === module.component ? entry : null;
   }
   // Receipts belong to a studio, not to the command that starts it. A new variable, a moved interpreter or an upgrade
   // that links its studio to the old folder must not hide the history of a project.
@@ -538,7 +539,7 @@ Object.assign(RuyiHyperLink, (() => {
     }
     const entry = module && entryFor(module, ctx.config, ctx);
     // A connector of the user with the same id is not the component.
-    if (!module || !entry && resolveExternalMcpServers(ctx.config).some(e => e.id === server && !e._toolbox)) return client.callTool(name, input, undefined, { signal, ask: ctx?.ask, stopped: ctx?.stopped });
+    if (!module || !entry && [resolveServerById(ctx.config, server)].some(e => e && !e._toolbox)) return client.callTool(name, input, undefined, { signal, ask: ctx?.ask, stopped: ctx?.stopped });
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const [clean,work]=HyperLinkNames.apart(input), { rlinkWait, rlinkBrief, ...requested } = clean || {};
     if (work) ctx={...ctx,work};

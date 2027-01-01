@@ -336,7 +336,10 @@ function appendLiveTail(reg, evt) {
       row.status = evt.isError ? 'error' : 'done';
       break;
     }
-  } else return;
+  } else {
+    if (type === 'todo' || type === 'mission') notifyActiveChildTaps(reg, evt);   // not part of the tail, but news for whoever watches
+    return;
+  }
   tail.lastKind = type;
   if (!tail.startedAt) tail.startedAt = Number.isFinite(reg.startedAt) ? new Date(reg.startedAt).toISOString() : at;
   tail.updatedAt = at;
@@ -354,7 +357,7 @@ function appendLiveTail(reg, evt) {
 //   ① appendLiveTail 末尾 —— 尾巴真的变过之后才通知(thread.live 要的正是这份尾巴);
 //   ② installActiveChildEventFanout 包装的 reg.onEvent —— 桥接/MCP 那一路的事件。
 // 两条路对同一个事件可能各通知一次(桥接事件会先进 reg.onEvent 再落到本地包装),订阅者按会话
-// 节流,重复不产生第二条帧;宁可多通知一次,也不要因为「猜哪条路会到」而漏。
+// 节流(todo / mission 不节流,按「是不是同一次改动」认),重复不产生第二条帧;宁可多通知一次,也不要因为「猜哪条路会到」而漏。
 //
 // 三条纪律:
 //   ① 引擎自己那个订阅者(05:491 / 09:1389 装的 reg.onEvent)行为【逐字不变】且【第一个收到】——
@@ -469,7 +472,7 @@ function registerSessionExecutionChild(sessionId, reg, owner) {
   reg.executionOwner = owner || null;
   activeChildren.set(sessionId, reg);
   // Event listeners may synchronously request cancellation when registration is announced.
-  if (owner) owner.phase = 'running';
+  if (owner) Object.assign(owner, { phase: 'running', ending: false });
   assertSessionExecutionOwner(sessionId, owner);
 }
 function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'stopped', by = '') {
@@ -956,7 +959,7 @@ const questionNeedsCard = question => Boolean(question?.from);
 // that it may ask. meanwhile(work): what the call holds is free while somebody thinks (09).
 function connectorQuestions(client, { session, config, owner, attended, signal, onEvent, context, id, open, meanwhile = work => work() }) {
   if (!attended || owner?.source !== 'http' || session.kind === 'steward') return undefined;
-  const entry = resolveExternalMcpServers(config).find(row => row.id === client.id);
+  const entry = resolveServerById(config, client.id);
   const direct = { name: entry?.label || client.id, address: mcpAddressShown(client) };
   let fields = 0, silent = false;
   const ask = async (questions, check, page) => {
@@ -1426,7 +1429,7 @@ const ManagedMcp = (() => {
     for (let tries = 0; tries < 8; tries++) {
       const generation = configReadGeneration, config = await readConfig();
       assertState(state);
-      if (generation === configReadGeneration) return { generation, entry: resolveExternalMcpServers(config).find(item => item.id === client.id) };
+      if (generation === configReadGeneration) return { generation, entry: resolveServerById(config, client.id) };
     }
     fail('privacy.mcp_recipient_changed');
   }
@@ -1522,9 +1525,8 @@ const ManagedMcp = (() => {
     if (!args || typeof args.serverId !== 'string' || !['list', 'templates', 'read'].includes(args.operation)) fail('privacy.mcp_resource_invalid');
     const guard = PrivacyGateway.disclosurePolicyGuard();
     const config = await readConfig(); guard();
-    await awaitDesktopMcpKnown(config); guard();
-    if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(args.serverId)
-      || !resolveExternalMcpServers(config).some(entry => entry.id === args.serverId)) fail('privacy.mcp_resource_unknown');
+    const entry = await findServerById(config, args.serverId); guard();
+    if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(args.serverId) || !entry) fail('privacy.mcp_resource_unknown');
     const client = await getBridgedClient(args.serverId, config); guard(); assertState(state);
     if (!client) fail('privacy.mcp_resource_unavailable');
     if (!client.capabilities?.resources) fail('privacy.mcp_resource_unsupported');
@@ -1616,7 +1618,7 @@ class McpStdioClient {
     this._discarding = false;    // 超长行:丢弃到下一个换行
     this._lineMax = MCP_STDIO_LINE_MAX_CHARS;
     this._nextId = 1;
-    this._pending = new Map();   // rpc id -> { resolve, timer }
+    this._pending = new Map();   // rpc id -> { resolve, reject, cleanup }
     this._abandoned = new Set(); // 已停止/超时、对端还没答复的 tools/call;没有别的调用在等时就杀进程树
     this._calls = 0;             // 进行中的 callTool,含收到答复后的复核
     this._heardAt = 0;           // 最近一次收到对端完整一行的时刻
@@ -1655,17 +1657,17 @@ class McpStdioClient {
       const abandon = error => { if (written && method === 'tools/call') this._abandoned.add(id); return Object.assign(error, { mcpId: id, mcpSentAt: sentAt }); };
       let abortHandler = null;
       const cleanup = () => {
-        clearTimeout(timer);
+        stopClock();
         if (signal && abortHandler) signal.removeEventListener('abort', abortHandler);
       };
-      const timer = setTimeout(() => {
+      const stopClock = AwakeTime.after(Math.max(1000, timeoutMs), () => {
         this._pending.delete(id);
         // 47b 桥 cancel 契约:tools/call 超时先按 MCP 标准发 notifications/cancelled(对端若实现协作式取消
         // 可收手);真正的兜底是 callTool catch 里的 kill 进程树(ACC 侧不响应取消也不留僵尸执行)。
         if (method === 'tools/call') { try { this._notify('notifications/cancelled', { requestId: id, reason: 'timeout' }); } catch { /* best-effort */ } }
         cleanup();
         reject(abandon(mcpBridgeError(`mcp ${method} timed out`, 'timeout')));
-      }, Math.max(1000, timeoutMs));
+      });
       abortHandler = () => {
         if (!this._pending.has(id)) return;
         this._pending.delete(id);
@@ -1673,7 +1675,7 @@ class McpStdioClient {
         cleanup();
         reject(abandon(mcpBridgeError(`mcp ${method} aborted by user steer`, 'abort')));
       };
-      this._pending.set(id, { resolve, reject, timer, cleanup });
+      this._pending.set(id, { resolve, reject, cleanup });
       if (signal) {
         signal.addEventListener('abort', abortHandler, { once: true });
         if (signal.aborted) { abortHandler(); return; }
@@ -1744,7 +1746,9 @@ class McpStdioClient {
     const asked = Date.now();
     const question = this.wire.stateless ? { method: 'server/discover', params: this.wire.params() } : { method: 'ping' };
     try { this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: this._nextId++, ...question }) + '\n', 'utf8'); } catch { /* a closed pipe stays silent */ }
-    while (!this.dead && this._heardAt < asked && Date.now() - asked < waitMs) await new Promise(resolve => setTimeout(resolve, 50));
+    let over = false; const stopClock = AwakeTime.after(waitMs, () => { over = true; });
+    while (!this.dead && this._heardAt < asked && !over) await new Promise(resolve => setTimeout(resolve, 50));
+    stopClock();
     if (this._heardAt >= asked) return false;
     if (!this.dead) this.kill();
     return true;
@@ -2660,6 +2664,24 @@ function dropStrayToolboxClients(config) {
   for (const id of running) if (!keep.has(id)) invalidateMcpRuntime(id);
 }
 
+// One connector by its id, the same as in the whole list. The desktop component stays out of it where it makes no difference: asking for it may
+// start a search for its Python, one program after the other (a running server searches in the background; any other process stands still).
+// It matters for itself, and for a connector that is the same program and gives way to it.
+function resolveServerById(config, id) {
+  const find = from => resolveExternalMcpServers(from).find(entry => entry.id === id) || null;
+  const entry = id === 'ai-computer-control' ? null : find({ ...config, desktopMcp: null });
+  return id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry) ? find(config) : entry;
+}
+// For a caller that can wait: while the Python of the desktop component is still looked for, only what depends on the answer waits for it.
+async function findServerById(config, id) {
+  if (id !== 'ai-computer-control') {
+    const entry = resolveServerById({ ...config, desktopMcp: null }, id);
+    if (!isEquivalentDesktopAccServer(entry)) return entry;
+  }
+  await awaitDesktopMcpKnown(config);
+  return resolveServerById(config, id);
+}
+
 // Merge the desktop MCP (detected/explicit) + user externalMcpServers (enabled) into one list of
 // {id,label,command,args,cwd,env}. desktopMcp always uses id 'ai-computer-control'.
 // v1.1-W2 (T2): also merges drop-in connectors scanned from <repo>/mcp/*/ and <dataRoot>/mcp/*/ (runtime
@@ -3260,7 +3282,7 @@ async function getMcpClient(entry) {
   const gen = (mcpClientGen.get(entry.id) || 0);
   const p = (async () => {
     // 组件可能在这一轮开始之后被停用(或打开了隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
-    if (entry._toolbox && !resolveExternalMcpServers(await readConfig()).some(e => e.id === entry.id)) return null;
+    if (entry._toolbox && !resolveServerById(await readConfig(), entry.id)) return null;
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
     // keptAs before the start: the list belongs to the program that is started now, whatever replaces it meanwhile.
     if (entry._toolbox) Object.assign(client, { toolbox: true, hyperlink: RuyiHyperLink.speaks(entry.id), keptAs: keptToolsKey(entry) });
@@ -3302,10 +3324,7 @@ function killAllMcpClients() {
 async function getBridgedClient(serverId, config) {
   const live = mcpClients.get(serverId);
   if (live && !live.dead) return live;
-  const current = config || await readConfig();
-  await awaitDesktopMcpKnown(current);
-  const list = resolveExternalMcpServers(current);
-  const entry = (list || []).find(s => s.id === serverId);
+  const entry = await findServerById(config || await readConfig(), serverId);
   if (!entry || (!entry.command && !entry.url)) return null; // 49c:远程条目无 command,认 url
   return getMcpClient(entry);
 }
@@ -3508,11 +3527,12 @@ async function collectBridgedTools(config, force = false, resolvedEntries = null
   if (!force && sameKeyInflight) return sameKeyInflight.promise;
   const scanState = { collected: new Array(entries.length).fill(undefined) };
   const promise = collectBridgedToolsScan(config, entries, cacheKey, scanState, bridgedCatalogGeneration);
-  if (!force) bridgedCatalogInflights.set(cacheKey, { key: cacheKey, promise, entries, scanState, startedAt: Date.now() });
+  // turnWaited: 回合至多陪这次扫描等到这一刻,从扫描起跑算(collectBridgedToolsForTurn)。
+  if (!force) bridgedCatalogInflights.set(cacheKey, { key: cacheKey, promise, entries, scanState, turnWaited: new Promise(resolve => AwakeTime.after(BRIDGED_TURN_WAIT_MS, resolve)) });
   try { return await promise; }
   finally { if (bridgedCatalogInflights.get(cacheKey)?.promise === promise) bridgedCatalogInflights.delete(cacheKey); }
 }
-const bridgedCatalogInflights = new Map();   // key -> { key, promise, entries, scanState, startedAt }:同一 key 的目录扫描在飞时共用
+const bridgedCatalogInflights = new Map();   // key -> { key, promise, entries, scanState, turnWaited }:同一 key 的目录扫描在飞时共用
 // 残缺目录也短暂缓存 1 s:吸收紧挨着的一串调用,又不耽误慢起来的 MCP 在下一次(>1 s 后)被补进目录。
 const BRIDGED_CATALOG_INCOMPLETE_TTL_MS = 1000;
 // 150 S4:provider 回合入口的桥接目录 —— 先用旧值、后台刷新;慢 MCP 只在回合边界补进工具表。
@@ -3559,9 +3579,41 @@ function cachedBridgedCatalog(key) {
   const hit = bridgedCatalogCache.value && bridgedCatalogCache.key === key ? bridgedCatalogCache : bridgedTurnCatalogs.get(key);
   return hit && hit.value ? hit : null;
 }
-async function collectBridgedToolsForTurn(config) {
+// How many tools of a catalogue belong to a program that runs; the others are from a kept list.
+const liveBridgedTools = catalog => Object.values(catalog.route).filter(target => !target.kept).length;
+// A catalogue that lacks a connector is used again for a second. Has the connector come since? What runs now tells, nobody is asked. null, as in a
+// scan: it does not run and nobody is starting it, so it keeps no prefix. One that ended meanwhile stays listed, the next call starts it again.
+// Not so a list from the last time (kept) whose component did not come up.
+function bridgedToolsSince(before, entries, config) {
+  const there = entries.map(entry => { const list = cachedMcpTools(entry); return list ? { entry, list } : mcpClientPending.has(entry.id) ? undefined : null; });
+  const now = buildBridgedCatalog(entries, there, { partial: true, config }), servers = new Set(Object.values(now.route).map(target => target.serverId));
+  return liveBridgedTools(now) > liveBridgedTools(before) && Object.values(before.route).every(target => target.kept || servers.has(target.serverId)) ? now : before;
+}
+// A component that Ruyi starts and that has never given its list (just installed, or a new version): the model would hear nothing of it in the
+// whole first turn, and on a busy computer a program needs more than 1.5 s to start. So a turn that may use it waits longer: all turns together
+// this long for each program, whatever comes of it. Later starts need no waiting: the kept list is there, and the first call waits for the component.
+const BRIDGED_FIRST_START_WAIT_MS = Number(process.env.WCW_BRIDGED_FIRST_START_WAIT_MS) || 5000;   // env 仅为测试缝
+const firstStartWaits = new Map();   // KeptToolLists.keyOf -> over when nobody waits for this program any more
+// only: the connectors that the thread uses, when it does not use all. signal: Stop ends this longer wait.
+async function collectBridgedToolsForTurn(config, { only, signal } = {}) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
-  const entries = resolveExternalMcpServersForTurn(config);
+  const entries = resolveExternalMcpServersForTurn(config), catalog = await bridgedToolsForTurn(config, entries), waits = [];
+  for (const entry of entries) {
+    if (!entry._toolbox || !mcpClientPending.has(entry.id) || Array.isArray(only) && !only.includes(entry.id)) continue;
+    const key = keptToolsKey(entry);
+    if (!key || KeptToolLists.of(entry.id, key)) continue;
+    if (!firstStartWaits.has(key)) firstStartWaits.set(key, new Promise(resolve => AwakeTime.after(BRIDGED_FIRST_START_WAIT_MS, resolve)));
+    waits.push(Promise.race([mcpClientPending.get(entry.id), firstStartWaits.get(key)]));
+  }
+  if (!waits.length) return catalog;
+  let stop = null;
+  const stopped = new Promise(resolve => { stop = resolve; });
+  if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
+  await Promise.race([Promise.allSettled(waits), stopped]);
+  signal?.removeEventListener('abort', stop);
+  return bridgedToolsSince(catalog, entries, config);
+}
+async function bridgedToolsForTurn(config, entries) {
   const cacheKey = bridgedCatalogKey(entries, config);
   const cached = cachedBridgedCatalog(cacheKey);
   if (cached && cached.incomplete && Date.now() >= cached.expiresAt) {
@@ -3576,12 +3628,12 @@ async function collectBridgedToolsForTurn(config) {
     rescan.catch(() => null);
     const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true, config }) : null;
     // 数的是活着的工具。旧目录里有留着的清单时,一样多也用新的:那个组件这会儿可能已经来了,也可能起不来了。
-    const live = catalog => Object.values(catalog.route).filter(target => !target.kept).length, before = live(cached.value);
-    return partial && (live(partial) > before || live(partial) === before && before < cached.value.tools.length) ? partial : cached.value;
+    const now = partial ? liveBridgedTools(partial) : -1, before = liveBridgedTools(cached.value);
+    return now > before || now === before && before < cached.value.tools.length ? partial : cached.value;
   }
   if (cached) {
     if (Date.now() >= cached.expiresAt) void collectBridgedTools(config, false, entries).catch(() => null);
-    return cached.value;
+    return cached.incomplete ? bridgedToolsSince(cached.value, entries, config) : cached.value;
   }
   if (entries.some(e => e.id === 'ai-computer-control')) {
     const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)), config);
@@ -3593,10 +3645,9 @@ async function collectBridgedToolsForTurn(config) {
   }
   const promise = collectBridgedTools(config, false, entries);
   const inflight = bridgedCatalogInflights.get(cacheKey) || null;
-  let timer = null;
   // 预算按【这次扫描起跑】算,不是按回合到达算:开机预热那一趟早已起跑时,回合只等它剩下的那一段(每个 MCP 合计至多这么久)。
-  const waitMs = inflight ? Math.max(0, BRIDGED_TURN_WAIT_MS - (Date.now() - inflight.startedAt)) : BRIDGED_TURN_WAIT_MS;
-  const settled = await Promise.race([promise, new Promise(resolve => { timer = setTimeout(() => resolve(null), waitMs); })]).finally(() => clearTimeout(timer));
+  // 服务自己卡住的时间不算:卡住时起的组件,醒来以后照样有这么久(AwakeTime.after)。
+  const settled = await Promise.race([promise, ...(inflight ? [inflight.turnWaited] : [])]);
   if (settled) return settled;
   promise.catch(() => null);
   return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true, config }) : { tools: [], route: {} };
@@ -3725,10 +3776,11 @@ async function collectBridgedToolsScan(config, entries, cacheKey, scanState = { 
       let client = null;
       try {
         // 每 entry 的 getMcpClient(内含 start 握手)跑在独立 race 里:挂起桩最多占自身预算,不影响并行中的其余 MCP。
+        let stopClock = null;
         client = await Promise.race([
           getMcpClient(entry),
-          new Promise(res => setTimeout(() => res('__timeout__'), BRIDGED_ENTRY_START_TIMEOUT_MS)),
-        ]);
+          new Promise(res => { stopClock = AwakeTime.after(BRIDGED_ENTRY_START_TIMEOUT_MS, () => res('__timeout__')); }),
+        ]).finally(() => stopClock());
       } catch { client = null; }
       if (!client || client === '__timeout__') { incomplete = true; collected[index] = null; return; }   // 审计 A3:没扫全的目录不缓存
       let list;
@@ -3737,9 +3789,9 @@ async function collectBridgedToolsScan(config, entries, cacheKey, scanState = { 
     }));
   })();
   // 整体时限兜底:超时后返回当前已收集的部分(可能缺慢 MCP 的工具,但探测本身不再被拖死)。
-  let scanDone = false;
+  let scanDone = false, stopClock = null;
   try {
-    await Promise.race([scan.then(() => { scanDone = true; }), new Promise(res => setTimeout(res, BRIDGED_CATALOG_SCAN_TIMEOUT_MS))]);
+    await Promise.race([scan.then(() => { scanDone = true; }), new Promise(res => { stopClock = AwakeTime.after(BRIDGED_CATALOG_SCAN_TIMEOUT_MS, res); })]).finally(() => stopClock());
   } catch { /* 并行收集失败不阻断 —— 返回已收集部分 */ }
   if (!scanDone) incomplete = true;
   const value = buildBridgedCatalog(entries, collected, { config });

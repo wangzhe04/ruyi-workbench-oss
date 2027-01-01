@@ -1995,6 +1995,17 @@
       "requires": []
     },
     {
+      "file": "02i-progress-ledger.js",
+      "layer": "foundation",
+      "provides": [
+        "MISSION_MAX_MILESTONES",
+        "ProgressLedger",
+        "missionAllDone",
+        "missionTally"
+      ],
+      "requires": []
+    },
+    {
       "file": "02-session-store.js",
       "layer": "foundation",
       "provides": [
@@ -2025,8 +2036,8 @@
         "MISSION_DEFAULT_MAX_TURNS",
         "MISSION_EMPTY_LEDGER_VIEW",
         "MISSION_MAX_CONSTRAINTS",
-        "MISSION_MAX_MILESTONES",
         "MISSION_MAX_TEXT",
+        "MISSION_REPLACED",
         "MISSION_STALL_LIMIT",
         "MISSION_STALL_SIGNAL_WINDOW_MS",
         "SESSION_AUTO_SUMMARY_CHARS",
@@ -2122,6 +2133,7 @@
         "committedRewindGen",
         "compactInterventionJournal",
         "compactMemoryCheckForMessage",
+        "completeMission",
         "createMissionContainer",
         "createSession",
         "createSessionFullTextSource",
@@ -2152,6 +2164,7 @@
         "foldersAsked",
         "followupAcceptanceCriterion",
         "forgetSessionRows",
+        "headBeforeWrite",
         "healStalePendingSegments",
         "importedTurns",
         "inAgentWorkspace",
@@ -2263,7 +2276,6 @@
         "maybeFinalizeMission",
         "mendMissionLists",
         "mergeMissionAcceptance",
-        "mergeMissionBeforeSave",
         "missionAcceptanceItemView",
         "missionAttachThread",
         "missionBudgetRemaining",
@@ -2292,6 +2304,7 @@
         "missionSignalThrottleAllow",
         "missionSignalThrottleAt",
         "missionSplitThreads",
+        "missionStands",
         "missionThreadsNow",
         "missionsDir",
         "moveThreadToMission",
@@ -2326,6 +2339,7 @@
         "pendingSessionIndex",
         "plainSessionJournalText",
         "planSessionBodyAppend",
+        "progressWritten",
         "providerHistoryToolCalls",
         "publishStagedFileExclusive",
         "readBodyBackupStamp",
@@ -2344,6 +2358,7 @@
         "readSessionRouteHead",
         "readSessionScratchpad",
         "readSessionV1BackupRecord",
+        "rearmMission",
         "rebaseStaleSessionBody",
         "rebuildSessionHead",
         "rebuildSessionIndex",
@@ -2500,6 +2515,7 @@
         "sessionStampPlace",
         "sessionStampSchedulerTurn",
         "sessionStampSeenRound",
+        "sessionTaskOnDisk",
         "sessionTextPrefix",
         "sessionTitleOverrides",
         "sessionTodosSignature",
@@ -2511,6 +2527,7 @@
         "setSessionIndexRebuildScanHookForTest",
         "setSessionPrefixCache",
         "settleIntervention",
+        "settleTurnForMission",
         "shownBySecond",
         "sortSessionMetas",
         "stampTurnMemoryCheck",
@@ -3224,6 +3241,34 @@
           "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02i-progress-ledger.js",
+          "symbol": "MISSION_MAX_MILESTONES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02i-progress-ledger.js",
+          "symbol": "missionAllDone",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02i-progress-ledger.js",
+          "symbol": "missionTally",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02i-progress-ledger.js",
+          "symbol": "ProgressLedger",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -4343,6 +4388,7 @@
         "BRIDGED_CATALOG_INCOMPLETE_TTL_MS",
         "BRIDGED_CATALOG_SCAN_TIMEOUT_MS",
         "BRIDGED_ENTRY_START_TIMEOUT_MS",
+        "BRIDGED_FIRST_START_WAIT_MS",
         "BRIDGED_INCOMPLETE_RESCAN_WAIT_MS",
         "BRIDGED_TOOL_TIMEOUTS",
         "BRIDGED_TOOL_TIMEOUT_DEFAULT_MS",
@@ -4423,6 +4469,8 @@
         "bridgedToolCallTimeoutMs",
         "bridgedToolFunctionName",
         "bridgedToolTimeoutMs",
+        "bridgedToolsForTurn",
+        "bridgedToolsSince",
         "bridgedTurnCatalogs",
         "buildBridgedCatalog",
         "buildClaudeRecoveryHistory",
@@ -4465,6 +4513,8 @@
         "enabledToolboxComponents",
         "endLiveChild",
         "extendUserQuestion",
+        "findServerById",
+        "firstStartWaits",
         "flushWorkbenchLogs",
         "formatQuestionGuidance",
         "getBridgedClient",
@@ -4490,6 +4540,7 @@
         "lastResolvedDesktopEntry",
         "lastSuccessfulClaudeModel",
         "latestLogFile",
+        "liveBridgedTools",
         "logEvent",
         "logFileIdentity",
         "logLineToHandOn",
@@ -4565,6 +4616,7 @@
         "resolveBridge",
         "resolveExternalMcpServers",
         "resolveExternalMcpServersForTurn",
+        "resolveServerById",
         "revalidateSessionExecutionPermission",
         "runAutomaticInterventionDecision",
         "safeMcpInventory",
@@ -4602,6 +4654,13 @@
         "writeWorkbenchLogChunks"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "AwakeTime",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "cp",
@@ -7376,7 +7435,7 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "resolveExternalMcpServers",
+          "symbol": "resolveServerById",
           "kinds": [
             "call"
           ]
@@ -11766,6 +11825,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "whileSessionHeld",
           "kinds": [
             "call"
           ]
@@ -20221,13 +20294,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "mergeMissionBeforeSave",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "noteOthersInFolder",
           "kinds": [
             "call"
@@ -25870,6 +25936,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "rearmMission",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
           "kinds": [
             "call"
@@ -27489,6 +27562,13 @@
         {
           "provider": "01-config.js",
           "symbol": "contentTypeFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "desktopMcpAutodetectWanted",
           "kinds": [
             "call"
           ]
@@ -29366,13 +29446,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "awaitDesktopMcpKnown",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "buildUserEnvelope",
           "kinds": [
             "call"
@@ -29570,6 +29643,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "collectBridgedTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "findServerById",
           "kinds": [
             "call"
           ]
@@ -30670,6 +30750,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionBriefOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionDiskWriteSeqOf",
           "kinds": [
             "call"
           ]
@@ -43561,6 +43648,7 @@
         "eventStreamLiveLastAt",
         "eventStreamMemoryTimer",
         "eventStreamOnActiveChildEvent",
+        "eventStreamProgressTold",
         "eventStreamPruneLiveTable",
         "eventStreamPublish",
         "eventStreamRights",
@@ -48453,6 +48541,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "MISSION_MAX_TEXT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "MISSION_REPLACED",
           "kinds": [
             "read"
           ]

@@ -221,7 +221,7 @@ async function main(job) {
   wrap('memorySelectionSignature', '__turnRecorder.looked()');
   wrap('applyProviderReasoningEffort', '__turnRecorder.built(a[0])');
   app.__eval('{ const real = toolCall; toolCall = async (...a) => { const ended = __turnRecorder.begins(); try { return await __turnRecorder.instead(...a) || await real(...a); } finally { ended(); } }; }');
-  app.__eval('{ const real = collectBridgedToolsForTurn; collectBridgedToolsForTurn = async config => __turnRecorder.lab() || real(config); }');
+  app.__eval('{ const real = collectBridgedToolsForTurn; collectBridgedToolsForTurn = async (...a) => __turnRecorder.lab() || real(...a); }');
   const openLab = () => ({ id: 'lab', command: 'lab', args: [], tools: LAB, dead: false, kill() { this.dead = true; }, async callTool(name, args, ms, { ask } = {}) {
     note('connector', { name, args, mayAsk: Boolean(ask), taken: taken() });
     if (name === 'write_file') fs.writeFileSync(args.path, args.content);
