@@ -95,9 +95,11 @@ const provider = async ctx => {
     await sleep(500); await talk.say('翻译，这句说错了', { quiet: 1150 }); await lineIs('翻译'); await talk.say('不对'); await sleep(2500); ok(!await saidNow('翻译', '这句说错了'), 'D4 "wrong" in time takes it back');
     looks.thread = 'B'; looks.steward = 'X'; await talk.say('晚上吃什么呢'); ok(await lineIs(zh['talk.notMine']) && !JSON.stringify(await talkOf('首页')).includes('晚上吃什么'), 'D5 for nobody: nothing happens'); await shot('talk-6-nobody');
     looks.thread = 'M'; await talk.say('删掉旧的那份'); ok(await fx.waitForEval(`document.querySelector('.look-asked')?.checkVisibility() && document.body.innerText.includes('Remove-Item old.txt') || null`, 150), 'D6 the thread asks for leave to delete');
-    const decided = async () => ((await fx.request('GET', '/api/interventions?status=pending'))?.json, looks.turns.length), was = await decided();
+    // What waits for the person, and how often the thread went on with this. Whatever else asks the model meanwhile is no decision.
+    const decided = async () => `${((await fx.request('GET', '/api/interventions'))?.json?.pending || []).map(one => one.requestId || one.id || one.toolName).join()} / ${looks.turns.filter(words => words.includes('删掉旧的那份')).length}`, was = await decided();
     await talk.say('好的删吧'); const points = await lineIs(zh['talk.pressYes']);
-    ok(points && await decided() === was && fs.existsSync(path.join(fx.work, '首页')), `D7 a spoken yes only points at the card (${points || await scene()})`); await shot('talk-7-card');
+    const isNow = await decided();
+    ok(points && was[0] !== ' ' && isNow === was && fs.existsSync(path.join(fx.work, '首页')), `D7 a spoken yes only points at the card (${points || await scene()}; ${was} → ${isNow}; the last turns: ${looks.turns.slice(-2).map(words => words.slice(0, 80)).join(' | ')})`); await shot('talk-7-card');
     await talk.say('不要'); ok(await fx.waitForEval(`!window.state.streaming || null`, 200), 'D8 a spoken no is taken'); await sleep(300);
 
     /* ═════ E the name, a reload, other windows ═════ */
