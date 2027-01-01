@@ -25,11 +25,16 @@ export function afterStop(text, known = false) {
 }
 
 // name: as it was chosen. sounds: { signs: ['如茹…', '意义…'], latin: 'ruyi' } (13ce soundsOf). -> null | { rest }
-// A sign that only sounds like the name counts when a pause follows it (the recognizer writes a mark there): 如一既往 is no call.
+// A sign that only sounds like the name counts when a pause follows it (the recognizer writes a mark there) or a request: 如易帮我… is one, 如一既往 is no call.
 const GOES_ON = /^(?:的|算盘|郎君|金箍棒|棒|吉祥|鸡|门|坊|斋|宝|之|地|不如意)/u;   // 如意算盘 and the like
 const LEAD = /^[\s\p{P}\p{S}]*(?:(?:嘿|喂|诶|哎|嗨|hey|hi|ok)[\s\p{P}]*)?/iu;
-const PAUSE = /^(?:[\s\p{P}\p{S}]+|$)/u;
-export function calledBy(text, { name = '', sounds = {} } = {}) {
+const PAUSE = /^(?:[\s\p{P}\p{S}]+|$)/u, ASKS = /^(?:帮我|帮忙|给我|把|请|打开)/u;
+// within: the person called into the talk of somebody else (talk-gate.js, near): so many signs of that may stand in front, and some of it under the name, so no pause is asked for.
+export function calledBy(text, { name = '', sounds = {}, within = 0 } = {}) {
+  for (let skip = 0; skip < within; skip += 1) { const got = calledAt([...String(text || '')].slice(skip).join(''), { name, sounds, near: true }); if (got) return got; }
+  return calledAt(text, { name, sounds });
+}
+function calledAt(text, { name, sounds, near = false }) {
   const line = String(text || ''), head = LEAD.exec(line)[0].length, wanted = [...String(name).trim()];
   if (!wanted.length) return null;
   let at = head, exact = true;
@@ -48,7 +53,7 @@ export function calledBy(text, { name = '', sounds = {} } = {}) {
   }
   if (at < 0) return null;
   const after = line.slice(at), latin = /[a-z0-9]$/i.test(line.slice(0, at));
-  if (!PAUSE.test(after) && (!exact || latin || GOES_ON.test(after))) return null;
+  if (!PAUSE.test(after) && (!exact && !near && !ASKS.test(after) || latin || GOES_ON.test(after))) return null;
   return { rest: after.replace(/^[\s\p{P}\p{S}]+/u, '').trim() };
 }
 

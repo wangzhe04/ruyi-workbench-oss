@@ -123,6 +123,11 @@ test('keys, a fan, music: what the recognizer writes for them is no sentence, an
   const asked = page({ reads: '要不要我把图也换掉？' }); await asked.it.listen(); await asked.say('嗯。'); assert.equal(asked.did('here').length, 1, 'behind a question it is an answer');
 });
 
+test('it is not called by what only sounded like a call at first, nor by its own voice', async () => {
+  const p = page({ config: { liveTalkUnnamed: 'skip' } }); await p.it.listen(); await p.say('如意郎君在哪里', { partial: '如意。' }); assert.deepEqual([...p.did('aim'), ...p.did('here')], []);
+  const q = page({ reads: '如意，你的表做好了。' }); await q.it.listen(); await q.say('如意，你的表做好了'); assert.deepEqual([...q.did('aim'), ...q.did('here')], []); assert.deepEqual(q.did('resume'), [[]]);
+});
+
 test('its own voice does not stop it for long, and after two times not at all', async () => {
   const p = page({ reads: '三张表合好了，一共一百二十行。' }); await p.it.listen();
   await p.say('一共一百二十行'); assert.deepEqual(p.did('resume'), [[]]); assert.deepEqual(p.did('aim'), []);

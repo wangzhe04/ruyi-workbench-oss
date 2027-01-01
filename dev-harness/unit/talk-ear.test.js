@@ -85,7 +85,7 @@ test('closed at once, and the sentence that had ended still gets its words; open
 });
 
 test('taken into the hand: what had just begun belongs to it, a radio does not', async () => {
-  const held = []; for (const ms of [400, 3000]) { const e = ear(); let one = null; await e.it.open(); await e.voice(ms); e.it.hold(); await e.voice(400); held.push(e.log.filter(row => row === 'start').length); e.it.release(); await settle(); await settle(); one = e.log.filter(row => row.startsWith('end')).length; assert.equal(one, ms === 400 ? 1 : 2, JSON.stringify(e.log)); }
+  const held = []; for (const ms of [400, 3000]) { const e = ear(); let one = null; await e.it.open(); for (let left = ms; left > 0; left -= 400) { if (left < ms) await e.quiet(80); await e.voice(Math.min(left, 400)); } e.it.hold(); await e.voice(400); held.push(e.log.filter(row => row === 'start').length); e.it.release(); await settle(); await settle(); one = e.log.filter(row => row.startsWith('end')).length; assert.equal(one, ms === 400 ? 1 : 2, JSON.stringify(e.log)); }
   assert.deepEqual(held, [1, 2]);
 });
 

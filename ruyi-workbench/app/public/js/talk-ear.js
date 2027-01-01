@@ -17,7 +17,7 @@
 import { resampleTo16k, wavBlobFromPcm } from './composer-voice.js';
 import { TALK_RATE, createTalkGate } from './talk-gate.js';
 
-const LULL_MS = 200, FIRST_MS = 700, AGAIN_MS = 500, FAILS = 3, JUST_MS = 1200;
+const LULL_MS = 200, FIRST_MS = 400, AGAIN_MS = 500, FAILS = 3, JUST_MS = 900;
 
 export function createTalkEar({ hear, on, partial = true, media = globalThis.navigator?.mediaDevices, Context = globalThis.AudioContext, now = () => performance.now() }) {
   const gate = createTalkGate();
@@ -63,7 +63,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
   function react(events) {
     for (const event of events) {
       if (one && event.type === 'end') pass(event.audio);
-      if (event.type === 'start') { one = { id: count += 1, at: Date.now(), covered: 0, tried: 0, text: '', passed: 0, goesOn: event.goesOn ? ended.at(-1) || null : null }; asked = now(); on.start?.(one); }
+      if (event.type === 'start') { one = { id: count += 1, at: Date.now(), covered: 0, tried: 0, text: '', passed: 0, near: event.near === true, goesOn: event.goesOn ? ended.at(-1) || null : null }; asked = now(); on.start?.(one); }
       else if (!one) continue;
       else if (event.type === 'pause') on.pause?.(one);
       else if (event.type === 'back') on.back?.(one);
@@ -111,7 +111,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
     // What had just begun belongs to it; what has been going on for longer (a radio, somebody else) does not.
     hold() { if (one && gate.length > JUST_MS) react(gate.release()); gate.hold(); if (one) on.held?.(one); },
     release() { react(gate.release()); },
-    set guard(yes) { gate.guard = yes; },
+    set guard(yes) { gate.guard = yes; }, set apart(yes) { gate.apart = yes; },
     echoed(was) { gate.echoed(was.loud); },
     get on() { return Boolean(stream); },
     get speaking() { return gate.open; },

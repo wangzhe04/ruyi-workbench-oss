@@ -270,7 +270,7 @@ function speakNext(now) {
   const utterance = new SpeechSynthesisUtterance(chunk.text);
   heardLast = { text: `${now.chunks[now.index - 2]?.text || ''} ${chunk.text}`, at: Date.now() };
   utterance.voice = voice; utterance.lang = voice.lang; utterance.rate = now.rate;
-  utterance.onstart = () => { clearTimeout(now.late); now.late = setTimeout(() => failReading(now), START_WAIT_MS + chunk.text.length * CHAR_WAIT_MS / now.rate); };
+  utterance.onstart = () => { if (reading === now) readingNews.changed(true); clearTimeout(now.late); now.late = setTimeout(() => failReading(now), START_WAIT_MS + chunk.text.length * CHAR_WAIT_MS / now.rate); };
   utterance.onend = () => { clearTimeout(now.late); speakNext(now); };
   utterance.onerror = () => failReading(now);          // 自己停的时候 reading 已经换掉，走不到提示
   now.spoken = utterance;                               // 留着它：没人引用时浏览器会提前回收，onend 不来

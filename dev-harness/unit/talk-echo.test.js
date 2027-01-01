@@ -8,7 +8,7 @@ before(async () => { ({ stopWhileReading, afterStopWhileReading, scrap } = await
 const READ = '第三季度的合计是一百二十万元，比上个季度多了百分之八。增长主要来自华东和华南两个大区。';
 
 test('its own voice stands in front of the stop, and it is a stop all the same', () => {
-  for (const text of ['120等一下。', '合计停一下。', '合计是停一下。', '100万别念了。', '第三，停一下。', '第三，等一下。', '停。', '等一下。', '三停。', '合计平。', '120瓶。', '一庭。', '婷ing.', '停ing。', '别点了。', '别你了。', '别野了。', '是120等一下。', '100停以下。', '一下。', '一频。', '点点了。']) assert.notEqual(stopWhileReading(text, READ), null, text);
+  for (const text of ['120等一下。', '合计停一下。', '合计是停一下。', '100万别念了。', '第三，停一下。', '第三，等一下。', '停。', '等一下。', '三停。', '合计平。', '120瓶。', '一庭。', '婷ing.', '停ing。', '别点了。', '别你了。', '别野了。', '是120等一下。', '100停以下。', '一下。', '一频。', '点点了。', '年年了。', '别脸了。']) assert.notEqual(stopWhileReading(text, READ), null, text);
 });
 
 test('a sentence is a sentence, and what was read aloud is no stop', () => {

@@ -75,3 +75,10 @@ test('a voice answers no more to the steward than it does on the page: it is one
 test('what comes after a stop', () => {
   for (const [text, known, left] of [['等一下，把标题改短', false, '把标题改短'], ['停。停。先别发', false, '先别发'], ['停，别念了。', false, ''], ['停', false, ''], ['停车场的那张表', false, '停车场的那张表'], ['把标题改短，停', false, '把标题改短，停'], ['等一下把标题改短', false, '等一下把标题改短'], ['等一下把标题改短', true, '把标题改短'], ['听说你会画图', true, '听说你会画图'], ['Stop, make it shorter', false, 'make it shorter'], ['', false, '']]) assert.equal(words.afterStop(text, known), left, text);
 });
+
+test('the name behind a sign or two of somebody else, and only when the person called into their talk', () => {
+  const ruyi = { name: '如意', sounds: { signs: ['如茹儒', '意义易懿'], latin: 'ruyi' } };
+  for (const text of ['天如意帮我把标题改短', '昨天如懿帮我把标题改短']) { assert.equal(words.calledBy(text, ruyi), null, text); assert.deepEqual(words.calledBy(text, { ...ruyi, within: 4 }), { rest: '帮我把标题改短' }, text); }
+  assert.deepEqual(words.calledBy('如易帮我把标题改短', ruyi), { rest: '帮我把标题改短' }, 'a request right behind it'); assert.equal(words.calledBy('如一既往地支持', ruyi), null);
+  assert.equal(words.calledBy('我昨天觉得如意不错', { ...ruyi, within: 4 }), null); assert.equal(words.calledBy('是如意算盘', { ...ruyi, within: 4 }), null);
+});

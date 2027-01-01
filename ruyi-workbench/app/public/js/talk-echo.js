@@ -6,7 +6,7 @@ import { afterStop, bare, numbers, saysNo, saysStop, saysYes } from './talk-word
 
 const NUMBER = /^[\d零〇一二两三四五六七八九十百千万亿点]+$/u;      // it says 一百二十万, and that is written 120
 // One syllable as it was written for 停 (measured: 平 瓶 一庭 一频 停ing 婷ing), 等一下 without its beginning, and 别念了 (别点了 别你了 别年了 别野了 点点了 接定了).
-const NEARLY = /^(?:[一食]?[停庭婷廷亭挺听平瓶评屏苹凭萍频](?:ing)?|[别点接][念年你点定野]了|[停庭婷廷亭提]?[一以]下)$/u;
+const NEARLY = /^(?:[一食]?[停庭婷廷亭挺听平瓶评屏苹凭萍频](?:ing)?|[别点接年][念年你点定野脸面]了|[停庭婷廷亭提]?[一以]下)$/u;
 const short = text => saysStop(text) || NEARLY.test(text);
 
 // Is this the beginning of what was heard, and is it only its own voice?
