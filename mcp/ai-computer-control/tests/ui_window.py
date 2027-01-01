@@ -2,7 +2,7 @@
 without being activated) and stays at the bottom of the pile. Not a test itself.
 
   python ui_window.py <title> <number of further buttons> <milliseconds until it answers> [fields]
-fields: two fields more, one of several lines and a list that folds out, and the window writes down what it is told of them.
+fields: a field of several lines, a list that folds out and one with lines to choose, and the window writes down what it is told of them.
 Its handle is the first line it prints. It ends when stdin is closed.
 """
 
@@ -76,7 +76,7 @@ def pressed(number, top):
 
 @PROC
 def proc(handle, message, wp, lp):
-    if message == 0x0111 and wp & 0xFFFF in (401, 402):
+    if message == 0x0111 and wp & 0xFFFF in (401, 402, 403):
         heard.append(f"{wp & 0xFFFF}:{wp >> 16:x}")
         u.SetWindowTextW(here["heard"], "heard " + " ".join(heard[-4:]))
         return 0
@@ -118,6 +118,10 @@ if sys.argv[4:] == ["fields"]:
     u.SendMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPCWSTR]
     for city in ("Oslo", "Paris", "Rome"):
         u.SendMessageW(place, 0x0143, 0, city)
+    lines = child(top, "LISTBOX", "#403", (80, 110, 180), 403, 0x00810001)
+    u.SetWindowPos(lines, None, 0, 0, 180, 70, 0x0006)
+    for line in ("Everything", "Paper", "Lamps"):
+        u.SendMessageW(lines, 0x0180, 0, line)
     here["heard"] = child(top, "STATIC", "heard nothing", (480, 84, 300), 302)
     heard.clear()
 print(top, flush=True)

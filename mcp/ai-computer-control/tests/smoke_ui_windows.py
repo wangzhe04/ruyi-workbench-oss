@@ -151,9 +151,13 @@ def test_told():
     with Window(extra=0, fields=True) as w:
         told = lambda: [m["name"] for m in uia.ui_find(name="heard ", window_title=w.title).get("matches", [])]
         out = step(w, "Notes", control_type="Edit", action="set_value", text="tomorrow at three")
+        held = [m.get("value") for m in uia.ui_find(name="Notes", control_type="Edit", window_title=w.title)["matches"]] + ["value" in m for m in uia.ui_find(name="Save", window_title=w.title)["matches"]]
+        check(held[:1] == ["tomorrow at three"] and not any(held[1:]), f"and what stands in it can be read, to change a part {held}")
         check(out["ok"] and out.get("confirmed") is True and "401:300" in str(told()), f"a field of several lines {out.get('error', '')} {told()}")
         out = step(w, "Place", control_type="ComboBox", action="set_value", text="Rome")
         check(out["ok"] and out.get("confirmed") is True and "402:9 402:1" in str(told()), f"a list that folds out {out.get('error', '')} {told()}")
+        out = step(w, "Lamps", control_type="ListItem")
+        check(out["ok"] and "403:1" in str(told()), f"a line of a list {out.get('error', '')} {told()}")
         out = step(w, "Place", control_type="ComboBox", action="set_value", text="Nowhere")
         check(out["ok"] is False and str(told()).count("402:1") == 1, f"what is not in the list is refused, and the program hears nothing {out.get('error', '')} {told()}")
 

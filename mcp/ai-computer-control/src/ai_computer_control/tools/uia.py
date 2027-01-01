@@ -422,18 +422,18 @@ def ui_find(name: str | None = None, control_type: str | None = None, automation
     """Find controls by name / control type / automation id within a window.
 
     Args:
-        name: Substring of the control name (case-insensitive).
+        name: Part of the control name (case-insensitive).
         control_type: Substring of the control type, e.g. "Button", "Edit".
         automation_id: Exact automation id.
         window_title: Substring of the window title; omit for the foreground window.
-        max_results: Stop after this many matches.
+        max_results: Stop after so many matches.
         max_depth: Tree depth limit (default 8).
-        visible_only: Skip offscreen / zero-size controls.
-        enabled_only: Skip disabled controls.
+        visible_only: Skip offscreen / empty controls.
+        enabled_only: Skip disabled ones.
 
     Returns:
         dict with 'matches': [{name,type,automation_id,center}] (click via center; disabled -> enabled:false,
-        offscreen -> offscreen:true), 'nodes_scanned', and 'truncated' (+ 'truncated_by') when a limit cut the
+        offscreen -> offscreen:true; fields: 'value', set_value replaces it), 'nodes_scanned', and 'truncated' (+ 'truncated_by') when a limit cut the
         search short.
     """
     if not _AVAILABLE:
@@ -448,7 +448,7 @@ def ui_find(name: str | None = None, control_type: str | None = None, automation
     if err:
         return err
     try:   # property reads are cross-process COM calls too: bound them like the walk
-        matches = _run_bounded(lambda: [_node(c, include_state=True) for c in found["controls"]],
+        matches = _run_bounded(lambda: [{**_node(c, include_state=True), **_holds(c)} for c in found["controls"]],
                                _READ_TIMEOUT_S)
     except Exception as e:  # noqa: BLE001
         return {"error": f"{type(e).__name__}: {e}"}
@@ -500,6 +500,14 @@ def _read_back_value(ctrl):
     return None, None
 
 
+def _holds(ctrl) -> dict:
+    """What stands in a field, for whoever wants to change a part of it: set_value writes the whole. Nothing of a password, and not without end."""
+    if _kind(ctrl) not in _TYPED or _read(lambda: bool(ctrl.IsPassword)) is not False:
+        return {}
+    value, _ = _read_back_value(ctrl)
+    return {} if value is None else {"value": value[:_HOLDS], **({"value_cut": len(value)} if len(value) > _HOLDS else {})}
+
+
 def _norm_text(v: str) -> str:
     return v.replace("\r\n", "\n").replace("\r", "\n")
 
@@ -536,6 +544,7 @@ _CANNOT_OLD = (_CANNOT, -2147467263, -2147352573)
 _NO_FIELD = frozenset({"Text", "Button", "SplitButton", "CheckBox", "RadioButton", "Hyperlink", "Image", "Menu", "MenuBar", "MenuItem", "Tab", "TabItem", "ToolBar",
                        "StatusBar", "TitleBar", "ToolTip", "ScrollBar", "Thumb", "Separator", "ProgressBar", "Header", "HeaderItem", "Window"})
 _TYPED = frozenset({"Edit", "ComboBox", "Document", "Spinner"})
+_HOLDS = 4000                # characters of a field in the answer of ui_find
 _WITH_FIELD = frozenset({"ComboBox", "Spinner"})      # the keyboard is in the one field inside of it. A line of a table has several fields, and buttons
 _FOCUS_S = 0.5              # so long a program may need until the keyboard is in the field
 
@@ -579,10 +588,12 @@ def _write_value(ctrl, text: str, sure=lambda *_: None, real=True) -> str:
     return "sendkeys"
 
 
-def _told_of(ctrl, kind, text):
-    """Two plain Windows controls keep quiet when they are filled from outside: a field of several lines, and a list that folds out. The text stands there, but
-    the program goes by the old one: it does not ask to save, and uses what was chosen before. So it is told what it hears when a person does it."""
-    handle = kind in ("Edit", "Document", "ComboBox") and _read(lambda: ctrl.NativeWindowHandle)
+def _told_of(ctrl, kind, text=""):
+    """Three plain Windows controls keep quiet when they are used from outside: a field of several lines, a list that folds out, and a list whose line is chosen.
+    The text stands there, but the program goes by the old one: it does not ask to save, and uses what was chosen before. So it is told what it hears when a
+    person does it."""
+    owner = ctrl.GetParentControl() if kind == "ListItem" else ctrl
+    handle = kind in ("Edit", "Document", "ComboBox", "ListItem") and _read(lambda: owner.NativeWindowHandle)
     if not handle:
         return
     name, style = front.WINDOWS.class_name(handle).upper(), front.WINDOWS.styles(handle)[0]
@@ -590,6 +601,8 @@ def _told_of(ctrl, kind, text):
         front.WINDOWS.tell(handle, 0x0300)
     elif (name == "COMBOBOX" or ".COMBOBOX." in name) and style & 0x0003 == 0x0003 and _confirm_set_value(ctrl, text)["confirmed"]:      # CBS_DROPDOWNLIST -> CBN_SELENDOK, CBN_SELCHANGE
         front.WINDOWS.tell(handle, 9)
+        front.WINDOWS.tell(handle, 1)
+    elif (name == "LISTBOX" or ".LISTBOX." in name) and style & 0x0001:      # LBS_NOTIFY -> LBN_SELCHANGE
         front.WINDOWS.tell(handle, 1)
 
 
@@ -895,7 +908,7 @@ def _switch(act: str, ctrl, name, how, state, wanted, info: dict, look) -> dict:
         return None if now is _TIMEOUT_SENTINEL else now
     done = (lambda: wanted(before, _read(lambda: state(pattern)))) if before is not None else None
     try:
-        _, tmo = _act_and_look(lambda: _do(how(pattern), look.sure), f"{act.capitalize()}()", look, done)
+        _, tmo = _act_and_look(lambda: (_do(how(pattern), look.sure), act == "select" and _read(lambda: _told_of(ctrl, _kind(ctrl)))), f"{act.capitalize()}()", look, done)
     except Refused:
         raise
     except Exception as e:  # noqa: BLE001
