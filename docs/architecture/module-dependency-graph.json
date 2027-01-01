@@ -5,7 +5,7 @@
   "summary": {
     "modules": 214,
     "providedSymbols": 6674,
-    "requiredSymbols": 6911,
+    "requiredSymbols": 6910,
     "edges": 1558,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -48586,13 +48586,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "readBody",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -69402,7 +69395,6 @@
       "from": "13ce-live-talk.js",
       "to": "01-config.js",
       "symbols": [
-        "readBody",
         "readConfig",
         "readJsonBody",
         "safeSessionId",

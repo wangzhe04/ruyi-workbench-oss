@@ -82,8 +82,12 @@ const { McpStdioClient, detectDesktopMcp, desktopMcpFromInstalledRoot, desktopPy
     ok(typeof det.command === 'string' && det.command.length > 0, 'detected.command is a non-empty string');
     ok(Array.isArray(det.args), 'detected.args is an array');
     ok(det.via === 'python-module' || det.via === 'console-script', 'detected.via is a known strategy (' + det.via + ')');
+    // A console script is taken when no Python answered in its five seconds (a busy computer): there is no Python to describe then.
+    if (det.via === 'console-script') console.log('SKIP python source and capability: the component was found as a console script');
+    else {
     ok(typeof det.pythonSource === 'string' && det.pythonSource.length > 0, 'detected python source is surfaced for diagnosis (' + det.pythonSource + ')');
     ok(det.pythonCapability === 'full' || det.pythonCapability === 'core', 'detected Python capability is surfaced (' + det.pythonCapability + ')');
+    }
   }
   // resolveExternalMcpServers with an autodetect desktopMcp should surface id ai-computer-control.
   const resolved = resolveExternalMcpServers({ desktopMcp: { enabled: true, command: '', args: [], cwd: '', autodetect: true }, externalMcpServers: [] });

@@ -232,7 +232,7 @@ try {
     }
     const gAcc = ((globalServers || {})['ai-computer-control'] || {}).env || {};
     const gExt = ((globalServers || {})['ext-mcp'] || {}).env || {};
-    ok(gAcc.ACC_HIDE_TOOLS === 'batch_actions,kill_process,launch_application,macro_run,run_command' && !('ACC_HIDE_TOOLS' in gExt),
+    ok(gAcc.ACC_HIDE_TOOLS === 'batch_actions,kill_process,launch_application,macro_run,run_command,unreal_do' && !('ACC_HIDE_TOOLS' in gExt),
       `A10 全局 MCP 配置的 ACC 条目按全局闸带 ACC_HIDE_TOOLS,外部条目不带(got ${JSON.stringify(gAcc.ACC_HIDE_TOOLS)})`);
   });
 

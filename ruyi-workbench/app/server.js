@@ -105587,11 +105587,13 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     const entries = [...again.coreEntries, ...again.entries], relations = entries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '', same = !memorySnapshotInvalid && relations === memorySnapshotRelations && ThreadMemoryHooks.selectedSame(entries, enabledMemoryEntries, again.status, promptMemoryStatus);
     memoryLibrary = memorySnapshotLibrary = again.library; memorySnapshotSelection = selection;
     if (same) return;   // somebody has written something else into the library: what stands here stays as it is, to the letter
+    // Thinking of earlier answers is left out only when something that had been given may be gone: a look-up that came too late gave nothing.
+    const had = enabledMemoryEntries.length;
     enabledMemoryEntries = entries; memorySnapshotRelations = relations;
     promptMemoryEntries = enabledMemoryEntries; promptMemoryConflicts = enabledMemoryEntries.length ? await buildMemoryConflictMap(workingDir).catch(() => new Map()) : null; promptMemoryStatus = again.status;
     memorySnapshotInvalid = false;
     memoryTurnTail = buildMemoryTurnSection(promptMemoryEntries, 'openai', config, promptMemoryConflicts, promptMemoryStatus);
-    if (cachePrompt) cachePrompt.replayThinking = false;
+    if (cachePrompt && had) cachePrompt.replayThinking = false;
     renderPromptLayers();
   };
   const invalidateMemoryPromptScope = () => {
@@ -105603,7 +105605,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
       excludedCount: memoryExclusionSet(session, workingDir).size, coreActiveCount: 0 };
     memoryTurnTail = buildMemoryTurnSection([], 'openai', config, null, status);
     promptMemoryEntries = []; promptMemoryConflicts = null; promptMemoryStatus = status;
-    if (cachePrompt) cachePrompt.replayThinking = false;
+    if (cachePrompt && enabledMemoryEntries.length) cachePrompt.replayThinking = false;
     renderPromptLayers();
   };
   const lastCheck = () => {
@@ -140009,7 +140011,7 @@ N  a new piece of work that none of them does
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/talk/quiet') {
-      const again = (await readBody(req))?.lifts;
+      const again = (await readJsonBody(req)).lifts;
       send(res, json({ ok: true, ...await DesktopHandsHooks.quiet?.(Number.isInteger(again) ? again : undefined) }));
       return true;
     }

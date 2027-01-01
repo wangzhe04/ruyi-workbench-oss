@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 214 | 6674 | 6911 | 1558 | 66 | 0 | 1 |
+| 214 | 6674 | 6910 | 1558 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -203,7 +203,7 @@
 | 185 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
 | 186 | `13ce-service-states.js` | unclassified | 1 | 8 | 4 |
 | 187 | `13cg-thread-archive.js` | unclassified | 10 | 40 | 7 |
-| 188 | `13ce-live-talk.js` | unclassified | 1 | 27 | 11 |
+| 188 | `13ce-live-talk.js` | unclassified | 1 | 26 | 11 |
 | 189 | `13cf-talk-line.js` | unclassified | 0 | 18 | 10 |
 | 190 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 191 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
@@ -1340,7 +1340,7 @@
 | `13cd-thread-seen.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13cd-thread-seen.js` | `13e-pretender-index.js` | backward | `markPretenderIndexDirty` |
 | `13ce-live-talk.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `LiveTalkHooks`, `apiFailure`, `apiSessionIdInvalid`, `json` |
-| `13ce-live-talk.js` | `01-config.js` | backward | `readBody`, `readConfig`, `readJsonBody`, `safeSessionId`, `send` |
+| `13ce-live-talk.js` | `01-config.js` | backward | `readConfig`, `readJsonBody`, `safeSessionId`, `send` |
 | `13ce-live-talk.js` | `02e-session-engine-route.js` | backward | `inferSessionEngineRoute`, `unroutedThreadRoute` |
 | `13ce-live-talk.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13ce-live-talk.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `logEvent` |

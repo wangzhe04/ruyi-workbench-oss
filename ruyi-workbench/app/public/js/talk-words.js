@@ -14,8 +14,8 @@ const STOP = '^(?:先|快|你)?(?:'      // the longer ones first: 停手把表�
   + '|(?:stop){1,4}|stopit|stoptalking|stopreading|bequiet|quiet|silence|shutup|holdon|enough|pause|freeze|dontmove|donttouch(?:it|that|anything)?|handsoff|ストップ|スト'
   + `|[${LIKE}]{0,4}停[停${LIKE}]{0,4}(?![车机电产业留顿用牌靠泊工课火]))` + END;
 const STOPS = new RegExp(STOP + '$', 'u'), NOTS = new RegExp(`^${NOT}${END}$`, 'u'), STOP_FIRST = new RegExp(STOP + '\\s*', 'iu');
-// What the recognizer also makes of 停 and 住手 (measured: 听 挺 婷 婷婷 平 平下 Ting Ping 停ing 平ing 助手 T; of 别动: 别懂 别走 别躲). That may as well be a word, so it counts only while something of Ruyi reads aloud or works.
-const MAYBE = new RegExp(`^(?:先|快|你)?(?:[${LIKE}]{1,5}|[停平${LIKE}]{0,4}(?:[tp]?ing){1,5}|[${LIKE}平](?:一|1)?下(?:来|子)?|听一[停听]|平|助手|t|别[懂冻洞走躲])${END}$`, 'u');
+// What the recognizer also makes of 停 and 住手 (measured: 听 挺 婷 婷婷 平 平下 Ting Ping 停ing 平ing 助手 T; of 别动: 别懂 别董 别走 别躲). That may as well be a word, so it counts only while something of Ruyi reads aloud or works.
+const MAYBE = new RegExp(`^(?:先|快|你)?(?:[${LIKE}]{1,5}|[停平${LIKE}]{0,4}(?:[tp]?ing){1,5}|[${LIKE}平](?:一|1)?下(?:来|子)?|听一[停听]|平|助手|t|别[懂董冻洞栋东冬咚走躲])${END}$`, 'u');
 // atWork: something of Ruyi reads aloud or works now.
 export const saysStop = (text, atWork = false) => { const said = bare(text); return STOPS.test(said) || NOTS.test(said) || atWork && MAYBE.test(said); };
 const CLAUSE = /^([^，。,.!！?？;；、…—～~\n]+)[，。,.!！?？;；、…—～~\s]+/u;

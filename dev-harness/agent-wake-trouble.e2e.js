@@ -61,7 +61,7 @@ const until = async (fn, ms) => { const end = Date.now() + ms; for (;;) { const 
 (async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-wake-trouble-'));
   const fake = await startFakeProvider({ handler: handle }); port = await getFreePort();
-  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ configSchema: 12, permissionMode: 'bypass', toolLoadingMode: 'full', defaultWorkspace: home, stewardEnabledV1: false,
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ configSchema: 12, permissionMode: 'bypass', toolLoadingMode: 'full', defaultWorkspace: home, stewardEnabledV1: false, desktopMcp: { enabled: false, autodetect: false },   // a helper waits for the desktop tools of this computer: 15 s on a fresh data folder, as long as P1 waits to be woken
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }], activeProvider: 'fake' }));
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(port)], { cwd: WB, windowsHide: true, stdio: 'ignore',
     env: { ...process.env, RUYI_HOME: home, WCW_TURN_IDLE_MS: '2500', WCW_TEST_AGENT_WAKE_RETRY_MS: '1200' } });
