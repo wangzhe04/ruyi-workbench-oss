@@ -5908,6 +5908,8 @@
   ,"stewardShell.acts.confirmBody": "如意要替你改下面这几项。按下「确认」才会生效："
   ,"stewardShell.acts.ask": "{{action}}「{{about}}」？"
   ,"stewardShell.chat.errInThread": "请在那条线程里处理。"
+  ,"stewardShell.chat.newBelow": "有新的话"
+  ,"stewardShell.chat.actionAnswered": "你已经答过：{{tool}}"
   ,"stewardShell.acts.need.confirm_required": "这一步要你点一下才生效。"
   ,"stewardShell.acts.need.self_serve_off": "这类事在设置里没有交给管家自己做，要你点一下。"
   ,"stewardShell.acts.need.target_permission": "这条任务的权限要求你亲自点。"

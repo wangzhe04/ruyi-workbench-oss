@@ -184,12 +184,18 @@ function recordedLaunch(row) {
     && !!result.sessionId && (result.ok === true || uncertainLaunch(row.tool, result));
 }
 
-// 被挡下来、同时给了按钮的那几件，屏上只留按钮：再写一行「没有做，要你在设置里确认」是自相矛盾。去线程里看的那一枚另算（留着回执，换一句话说）。
-const actTarget = item => String(item?.sessionId || item?.args?.sessionId || item?.args?.missionId || item?.result?.sessionId || '');
-export function stewardUnofferedActions(actions, acts) {
-  const offered = action => action?.result?.error === 'propose_required'
-    && (Array.isArray(acts) ? acts : []).some(act => act?.kind === 'tool' && act.tool === action.tool && actTarget(act) === actTarget(action));
-  return (Array.isArray(actions) ? actions : []).filter(action => !offered(action));
+// 一件被挡下来的事，屏上正好画着它自己的那一枚按钮（同一个工具、同样的参数），就只留按钮：再写一行「没有做，要你点」是自相矛盾。
+// 拿不准的两样都留着 —— 挡下来的事一件也不能不说：参数不一样的是另一件；没画出来的（超过六枚、本机记不住按过没有）不算有按钮；
+// 「去线程里看」不是它的按钮，那一行换一句话说。press：按下去做的不是它刚才想做的那一步（服务端给的，13o1）。answered：按钮他已经按过、答过了，那一行照实说，不再叫他去点。
+const plainArgs = args => { const { userQuote, ...rest } = args || {}; return JSON.stringify(rest, (_, value) => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value)); };
+export function stewardUnofferedActions(actions, drawn, answered = []) {
+  const among = (acts, action) => action?.result?.error === 'propose_required' && action.result.reason !== 'permanently_exempt'
+    && acts.some(act => act?.kind === 'tool' && act.tool === action.tool && plainArgs(act.args) === plainArgs(action.result.press || action.args));
+  return (Array.isArray(actions) ? actions : []).filter(action => !among(drawn, action)).map(action => (among(answered, action) ? { ...action, answered: true } : action));
+}
+// 一条回复里真画得出来的那几枚：画按钮的（renderActs）和决定哪几行不写的读同一份。
+function actsDrawn(acts, reply, visible = () => true) {
+  return (Array.isArray(acts) ? acts : []).filter((act, index) => visible(act, index) && !hasLaunchReceipt(reply, act, index)).slice(0, STEWARD_ACTS_MAX);
 }
 
 function launchProposal(act) {
@@ -1620,8 +1626,7 @@ export function createStewardConversation({
   }
   const actLabel = act => { const own = permissionActText(act, state, t); return own ? own.label : serverActText(act, t); };
   function renderActs(row, acts, onSettled, visible = () => true, reply = null) {
-    const shown = (act, index) => visible(act, index) && !hasLaunchReceipt(reply, act, index);
-    const said = Array.isArray(acts) ? acts : [], list = said.filter(shown).slice(0, STEWARD_ACTS_MAX);
+    const said = Array.isArray(acts) ? acts : [], list = actsDrawn(said, reply, visible);
     if (!row || !list.length) return null;
     const drawn = list.filter(act => act && act.kind === 'tool').map(act => said.indexOf(act));
     // 每样东西一组：线程的组头写明是哪条，按下一枚只落定这一组，别的组留着。只有一枚、又只是去看线程时不加组头。
@@ -2462,7 +2467,7 @@ export function createStewardConversation({
     }
     const node = row.querySelector('.steward-say');
     finishSay(row, node);   // F4：与 appendSteward 同一处定型（流式那一路只在终态跑这一次）
-    const actions = reply.circuit || reply.error ? reply.actions : stewardUnofferedActions(reply.actions, reply.acts);
+    const actions = reply.circuit || reply.error ? reply.actions : stewardUnofferedActions(reply.actions, actsDrawn(reply.acts, reply));
     if (node) row.appendChild(attachWhy(node, reply.why, actionWhyLines(actions)));
     // 124-P3：回执上可见层。排在 ※ 之后、按钮行之前 —— 它说的是【已经发生的事】，
     // 按钮说的是【你还可以做的事】，先读完发生了什么再看还能做什么。
@@ -2585,7 +2590,7 @@ export function createStewardConversation({
       const stopReceipt = row.tool === 'steward_thread_stop' ? stewardStopReceiptOf(row.result) : null;
       const state = stopReceipt ? (stopReceipt.ok ? 'done' : (stopReceipt.outcome === 'failed' ? 'failed' : 'no_receipt'))
         : stewardActionReceiptState(row.result);
-      out.push({ state, text: receiptText(row, state), ...(stopReceipt ? { stopOutcome: stopReceipt.outcome } : {}) });
+      out.push({ state: row.answered ? 'answered' : state, text: receiptText(row, state), ...(stopReceipt ? { stopOutcome: stopReceipt.outcome } : {}) });
     }
     return out;
   }
@@ -2594,6 +2599,7 @@ export function createStewardConversation({
     if (uncertainLaunch(row.tool, result)) return t('stewardShell.chat.launchUnconfirmed');
     const launch = launchReceiptText(row.tool, result, t);
     if (launch) return launch;
+    if (row.answered) return t('stewardShell.chat.actionAnswered', { tool: toolLabelOf(row) });
     if (settingsReceiptOf(result)) return settingsReceiptText(result.receipt, t); if (row.tool === 'steward_agreement' && state === 'done' && result.kind) return agreedReceiptText(result, t);
     // 三态各自的那半句。failed 那一档仍然把后端的错误人话原样带出来（诚实优先，不归一成一句）。
     const stateText = row.tool === 'steward_thread_stop' ? stewardStopReceiptText(stewardStopReceiptOf(result), t)
@@ -3073,15 +3079,19 @@ export function createStewardConversation({
       // 同一个原因连着失败几次（密钥不对时每条线程收工都会试一次）只说一遍。
       if (!failedLaunches.length && failure && failure.signature === lastFailureKind) { inboxSource = null; inboxTurnSeq = 0; continue; }
       lastFailureKind = failure ? failure.signature : '';
+      // 落盘的按钮哪几枚还画：见下面 renderActs 那一段。
+      const pressed = stamp ? pressedActs() : null, answered = (act, index) => Boolean(pressed?.[stampAt]?.includes(index)) || hasLaunchReceipt(stamp, act, index);
+      const open = (act, index) => isNavigationAct(act) || Boolean(pressed && act && act.kind === 'tool' && !answered(act, index));
+      const actions = stamp ? stewardUnofferedActions(stamp.actions, actsDrawn(stamp.acts, stamp, open), Array.isArray(stamp.acts) ? stamp.acts.filter(answered) : []) : failedLaunches;
       const row = appendSteward(failure ? '' : String((stamp && stamp.say) || stewardReadableContent(message.content) || (stamp ? '' : t('stewardShell.chat.unreadable'))), stamp ? stamp.why : '',
-        actionWhyLines(stamp ? stewardUnofferedActions(stamp.actions, stamp.acts) : failedLaunches));
+        actionWhyLines(actions));
       // 124-P3：回放这条路也要有可见回执 —— 刷新一次页面就看不见「它到底做成了没有」，
       // 等于兜底只兜了一半（与 123-P1 ① 那条 contractIncomplete 回执同一条纪律）。
       // 落盘的章正是第三态 no_receipt 的用武之地：老回合／被截断的行可能压根没有 result。
       appendProviderSwitches(row, stamp || message, t, !!failure);
       if (failedLaunches.length) appendActionReceipts(row, failedLaunches, true);
       if (failure && row) paintFailure(row, null, failure, null, failedLaunches);
-      if (stamp) appendActionReceipts(row, stewardUnofferedActions(stamp.actions, stamp.acts));
+      if (stamp) appendActionReceipts(row, actions);
       if (row && stampAt) row.dataset.createdAt = stampAt;   // 123-N1 ③：给这一行盖上身份
       // 117s-C：只有 trigger==='inbox' 的回合才加小头。落盘的 stamp 里【没有】来源线程 id
       // （13h 只盖了 'user'/'inbox' 这一个字面量），所以来源取自上一条收件箱消息；它也没有时
@@ -3124,9 +3134,7 @@ export function createStewardConversation({
       // 在这里管「回放要不要重画」，判据是同一个 isNavigationAct，不新造第二张表。
       // 3.2.1：要你按一下才办的那几枚（tool）也回来 —— 管家先开口的那条、离开看了一眼工作台再回来的那条，字还写着「按一下」，
       // 按钮却没了。按过没有由 pressedActs 记着；「知道了」这类表态照旧不重画。
-      const pressed = stamp ? pressedActs() : null;
-      if (stamp) renderActs(row, stamp.acts, null, (act, index) => isNavigationAct(act)
-        || Boolean(pressed && act && act.kind === 'tool' && !(pressed[stampAt] || []).includes(index)), stamp);
+      if (stamp) renderActs(row, stamp.acts, null, open, stamp);
       // 123-P1 ①：契约不完整那一轮的灰字系统回执，回放这条路也要有（live 在 finishReply 里）。
       // 用户刷新一次页面就看不见「这一轮它什么都没做」，等于兜底只兜了一半。
       if (stamp && stamp.contractIncomplete === true) appendContractReceipt(row);

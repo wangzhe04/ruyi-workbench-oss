@@ -38,7 +38,7 @@ async function world(server = {}) {
     press: (label, within = feed) => within.querySelectorAll('.steward-act').findLast(button => button.textContent === label).click() };
   const answers = {
     '/api/steward/visit': () => page.visit || ({ ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], digest: { items: [] } }),
-    '/api/sessions': () => ({ ok: true, sessions: [{ id: 'sess_T', title: 'Weekly' }, { id: 'sess_B', title: 'Budget' }] }),
+    '/api/sessions': () => page.sessions || ({ ok: true, sessions: [{ id: 'sess_T', title: 'Weekly' }, { id: 'sess_B', title: 'Budget' }] }),
     '/api/upload': body => ({ ok: true, file: { id: 'f1', name: body.name, size: 3, path: 'x' } }),
     '/api/steward/act': body => (body.checkAttempt ? { ok: true, window: { serverInstanceId: 's', issuedAt: 1, expiresAt: 2 } }
       : page.act ? page.act(body) : { ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'turn', undoRef: { kind: 'turn', rewindTargetTurnSeq: 3, execution: { serverInstanceId: 's', driverRunId: 'd' } } } }),
@@ -98,7 +98,7 @@ async function move() {
 const AWAY = { from: '2026-12-25T18:00:00.000Z', to: '2026-12-26T06:00:00.000Z', unread: [], threads: [], threadsMore: 0, did: [], still: [], tasks: [], upcoming: 0 };
 const isBack = (startedAt, more = {}) => ({ ok: true, newVisit: true, visit: { startedAt }, archive: { archived: 0 }, away: AWAY, pending: [], threads: [], ...more });
 const reports = () => page.feed.children.flatMap((row, index) => (row.querySelector('.steward-away') ? [index] : []));
-function type(text) { page.input.value = text; page.input.dispatchEvent(new Event('input', { bubbles: true })); }
+function type(text) { page.input.value = text; page.input.setSelectionRange(text.length); page.input.dispatchEvent(new Event('input', { bubbles: true })); }
 async function say(text) { type(text); void page.composer.submit(); await tick(); }
 async function pick(title) {
   document.getElementById('stewardTarget').click(); await tick();
@@ -1780,4 +1780,48 @@ test('coming to the page shows the greeting first; a look at the workbench keeps
   await tick(1);
   leave(); await back();
   assert.equal(feed.scrollTop, end(), 'who was at the end is at the end again');
+});
+
+// ── No refusal disappears ─────────────────────────────────────────────────────────────────────────────────────────────────
+const held = (tool, args, reason = 'confirm_required') => ({ tool, args, label: args.name || tool, result: { ok: false, error: 'propose_required', reason } });
+const offer = (tool, args, more = {}) => ({ kind: 'tool', tool, args, label: args.name || tool, need: 'confirm_required', ...more });
+const notDone = (row = page.feed.lastElementChild) => row.querySelectorAll('[data-receipt="action"]').map(line => line.textContent);
+async function answered(frame) { page.streams.length = 0; await say('go on'); page.streams[0].reply(frame); await tick(); return page.feed.lastElementChild; }
+
+test('a refusal is left out only for its own button: another request of the same thread, and one that he must never answer himself, still say so', async () => {
+  const one = { sessionId: 'sess_T', interventionId: 'iv_a', decision: 'allow' }, other = { ...one, interventionId: 'iv_b' };
+  let row = await answered({ actions: [held('steward_decide', one, 'permanently_exempt'), held('steward_decide', other)], acts: [offer('steward_decide', other), OPEN] });
+  assert.equal(notDone(row).length, 1, 'the first one is only to be had in the thread');
+  row = await answered({ actions: [held('steward_decide', one, 'permanently_exempt')], acts: [offer('steward_decide', one)] });
+  assert.equal(notDone(row).length, 1, 'what he may never do is said in any case');
+  row = await answered({ actions: [held('schedule_delete', { taskId: 'a', name: 'A' }), held('schedule_delete', { taskId: 'b', name: 'B' })], acts: [offer('schedule_delete', { taskId: 'a', name: 'A' })] });
+  assert.equal(notDone(row).length, 1); assert.match(notDone(row)[0], /B/);
+  // The same words of the person on one side only, and another order of the keys: it is the same request.
+  row = await answered({ actions: [held('schedule_delete', { taskId: 'a', name: 'A', userQuote: 'away with it' })], acts: [offer('schedule_delete', { name: 'A', taskId: 'a' })] });
+  assert.deepEqual(notDone(row), []);
+  // A button of the server that does another thing than what was refused (end the agreement): it belongs to it.
+  const over = { action: 'end', id: 'agr_1' }, stays = held('steward_agreement', { action: 'add', kind: 'wish', quote: 'x' }, 'agreed_wish'); stays.result.press = over;
+  row = await answered({ actions: [stays], acts: [offer('steward_agreement', over, { named: true })] });
+  assert.deepEqual(notDone(row), []);
+});
+
+test('eight things held back and room for six buttons: the other two have their line', async () => {
+  const all = Array.from({ length: 8 }, (_, i) => ({ name: 'T' + i, title: 'T' + i, message: 'x' }));
+  const row = await answered({ actions: all.map(args => held('steward_thread_new', args)), acts: all.map(args => offer('steward_thread_new', args)) });
+  assert.equal(page.buttons(row).length, 6);
+  assert.equal(notDone(row).length, 2); assert.match(notDone(row).join(), /T6.*T7/);
+});
+
+test('coming back: a button that is drawn stands for its line, one that was pressed says so, and where nothing can be remembered the lines stand', async () => {
+  const at = new Date().toISOString(), a = { taskId: 'a', name: 'A' }, b = { taskId: 'b', name: 'B' };
+  page.history.push(stored(at, { actions: [held('schedule_delete', a), held('schedule_delete', b)], acts: [offer('schedule_delete', a), offer('schedule_delete', b)] }));
+  await open();
+  assert.deepEqual([notDone(), page.buttons()], [[], ['A', 'B']]);
+  localStorage.setItem('wcw.stewardPressedActs', JSON.stringify({ [at]: [0] })); await open();
+  assert.deepEqual([notDone(), page.buttons()], [[t('stewardShell.chat.actionAnswered', { tool: 'A' })], ['B']]);
+  const { getItem } = localStorage;
+  localStorage.getItem = () => { throw new Error('blocked'); };
+  try { await open(); } finally { localStorage.getItem = getItem; }
+  assert.equal(page.buttons().length, 0);
+  assert.equal(notDone().length, 2, 'no buttons: both lines');
 });

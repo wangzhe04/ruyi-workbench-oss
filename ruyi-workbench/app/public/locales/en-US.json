@@ -5908,6 +5908,8 @@
   ,"stewardShell.acts.confirmBody": "Ruyi wants to change the following for you. Nothing happens until you confirm:"
   ,"stewardShell.acts.ask": "{{action}}: “{{about}}”?"
   ,"stewardShell.chat.errInThread": "Please do this in that thread."
+  ,"stewardShell.chat.newBelow": "New words below"
+  ,"stewardShell.chat.actionAnswered": "You already answered this: {{tool}}"
   ,"stewardShell.acts.need.confirm_required": "This takes effect once you press it."
   ,"stewardShell.acts.need.self_serve_off": "Settings do not let the steward do this by itself, so it needs your press."
   ,"stewardShell.acts.need.target_permission": "This task’s permission level needs you to press it."
