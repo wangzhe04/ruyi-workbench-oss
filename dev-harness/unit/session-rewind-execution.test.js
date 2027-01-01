@@ -342,7 +342,7 @@ test('launch registration captures only its own event and resolves unavailable i
   const source = read('src/13k-steward-threads.js');
   let input;
   const done = deferred();
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ StewardHooks: {}, DesktopHandsHooks: {}, STEWARD_SESSION_ID: 'steward',
     stewardLaunchingTurns: new Set(), runSessionTurn: value => { input = value; return done.promise; },
     logEvent() {}, stewardRecordFailedLaunch: async () => {}, STEWARD_LAUNCH_META: { launchedBy: 'steward' },
   });
@@ -365,7 +365,7 @@ test('delegated turn and outcome keep their admission after the calling turn set
   const gate = WorkDataMaintenance.create({ owns: () => true, pause() {}, resume() {}, snapshot: () => ({ dirty: 0, busy: {} }) });
   const done = deferred();
   let running, recorded = 0, ran = false;
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ StewardHooks: {}, DesktopHandsHooks: {}, STEWARD_SESSION_ID: 'steward',
     WorkDataMaintenanceHooks: gate, stewardLaunchingTurns: new Set(), logEvent() {}, STEWARD_LAUNCH_META: { launchedBy: 'steward' },
     runSessionTurn: async () => {
       await done.promise;
@@ -395,7 +395,7 @@ test('delegated turn and outcome keep their admission after the calling turn set
 
 test('words the user typed in the drawer are launched without the steward marks; relayed words keep them', async () => {
   const inputs = [];
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ StewardHooks: {}, DesktopHandsHooks: {}, STEWARD_SESSION_ID: 'steward',
     stewardLaunchingTurns: new Set(), runSessionTurn: async value => { inputs.push(value); return { ok: true, ran: true }; },
     logEvent() {}, stewardRecordFailedLaunch: async () => {}, STEWARD_LAUNCH_META: { launchedBy: 'steward' },
   });

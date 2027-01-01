@@ -146,6 +146,7 @@ test('a voice hands over neither a window nor the mouse: it is told where to pre
   for (const text of ['可以', '交给你了', '好的，交给如意吧', '你用吧']) {
     const p = page({ hands: 'a' }); await p.it.listen(); await p.say(text); assert.equal(p.line.text, 'talk.giveByHand', text); assert.deepEqual([...p.did('aim'), ...p.did('here')], [], text); assert.deepEqual(p.did('say'), [['talk.giveByHand']]);
   }
+  const named = page({ hands: 'a', config: { liveTalkWay: 'ask' } }); await named.it.listen(); await named.pass(200000); await named.say('如意，交给你了'); assert.equal(named.line.text, 'talk.giveByHand', 'by its name, also when nothing was heard of it before the end'); assert.deepEqual(named.did('here'), []);
   const p = page({ hands: 'a' }); await p.it.listen(); await p.say('把标题改短一点'); assert.equal(p.did('here').length, 1, 'anything else goes its way');
   for (const hands of ['', 'b']) { const q = page({ hands }); await q.it.listen(); await q.say('交给你了'); assert.equal(q.did('here').length, 1, 'here nothing waits'); }
 });

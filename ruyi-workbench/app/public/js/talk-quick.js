@@ -50,7 +50,7 @@ export function createTalkQuick({ times, config, t, face, line, chosen, waits, s
   // The five things it can ask for. The words that are handed on are those of the person, not its own.
   async function carryOut(one, { id, name }) {
     const tell = became => one.line?.answer(id, became), to = one.to;
-    if (name === 'stop') { takeBack(); tell('quiet'); const letGo = await Promise.resolve(quiet()).catch(() => false); if (letGo) note({ text: t('talk.letGo') }); return; }
+    if (name === 'stop') { takeBack(); tell('quiet'); const letGo = await Promise.resolve(quiet()).catch(() => false); if (letGo) note({ text: t(letGo === 'late' ? 'talk.stopLate' : 'talk.letGo') }); return; }
     if (name === 'ask_confirm') { const open_ = to.kind === 'thread' && ['permission', 'hard'].includes(waits(to.id)); if (open_) { show(to.id); note({ text: t('talk.pressYes') }); } tell(open_ ? 'press' : 'none'); return; }
     if (one.handed) { tell('given'); return; }            // one sentence is handed on once
     one.handed = true; clearWords();

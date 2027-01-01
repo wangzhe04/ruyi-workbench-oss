@@ -534,6 +534,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   // 角色库/路由预检里的 await 期间线程可能被删除。复检与注册在同一同步段,删除必能看见并停止已注册的 run。
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0, runId };
   if (dispatch) dispatch.assert(dispatchFence);
+  runtime.spoken = turnSettlers.get(run.sessionId)?.spoken === true;      // 13by: what the person has said aloud counts for the helpers of that turn, too, also when it has ended
   activeAgentRuns.set(runId, runtime);
   // 已登记为运行中:launchPersistedAgentRun 等的就是这一刻(见那边的注释)。
   if (!retryPlan && typeof onRegistered === 'function') { try { onRegistered(); } catch { /* 回调失败不影响运行 */ } }

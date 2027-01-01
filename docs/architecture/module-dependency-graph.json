@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 213,
-    "providedSymbols": 6548,
-    "requiredSymbols": 6810,
+    "providedSymbols": 6551,
+    "requiredSymbols": 6814,
     "edges": 1531,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -10548,6 +10548,7 @@
         "STEWARD_EXEMPT_TAINT_CATEGORIES",
         "STEWARD_EXEMPT_TOOL_PATTERNS",
         "STEWARD_EYES_CHARS",
+        "STEWARD_FINAL_ASKED",
         "STEWARD_FINAL_PRESS",
         "STEWARD_GOES_OUT",
         "STEWARD_GOES_TO",
@@ -10708,6 +10709,7 @@
         "stewardPressedLabel",
         "stewardPressedWords",
         "stewardPresses",
+        "stewardPressesByName",
         "stewardRight",
         "stewardRightsLevel",
         "stewardRightsShown",
@@ -10751,6 +10753,7 @@
         "stewardSingleDeleteLocate",
         "stewardSingleDeleteTest",
         "stewardSpokenPress",
+        "stewardSpokenTurns",
         "stewardStateLabel",
         "stewardStoppedRefusal",
         "stewardStoppedTarget",
@@ -17336,6 +17339,13 @@
           "symbol": "stopSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -30568,6 +30578,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
@@ -39486,6 +39503,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -46389,6 +46413,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSpokenTurns",
           "kinds": [
             "read"
           ]
@@ -61409,7 +61440,8 @@
         "resolveBridge",
         "revalidateSessionExecutionPermission",
         "sessionBridgedCatalog",
-        "stopSession"
+        "stopSession",
+        "turnSettlers"
       ],
       "direction": "backward"
     },
@@ -67824,7 +67856,8 @@
       "symbols": [
         "StewardHooks",
         "stewardExemptJsonArg",
-        "stewardExemptStepInput"
+        "stewardExemptStepInput",
+        "stewardSpokenTurns"
       ],
       "direction": "backward"
     },
@@ -68786,6 +68819,7 @@
         "AGENT_LIMITS",
         "ActivityHooks",
         "CliBusinessHooks",
+        "DesktopHandsHooks",
         "DocumentReadingHooks",
         "EventStreamHooks",
         "MemorySemanticHooks",
@@ -71976,6 +72010,7 @@
       "from": "13q-steward-runner-turn.js",
       "to": "00-boot.js",
       "symbols": [
+        "DesktopHandsHooks",
         "OVERLAY_ID",
         "RUYI_EVENTS",
         "WorkDataMaintenanceHooks",

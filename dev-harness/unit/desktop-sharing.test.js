@@ -219,13 +219,45 @@ test('with live talk the windows are the person\'s while a turn runs in which th
   assert.equal((await call({ ok: true }, 'ui_step', 'typed')).ok, true); assert.equal(hands.status().share.on, false);
   turn('a'); await hands.spoken('a'); assert.deepEqual(rule(), [true, true, true], 'it stands in the file before the first step');
   turn('b'); await hands.spoken('b'); turnSettlers.delete('a'); await sleep(700); assert.equal(rule()[0], true, 'two at once: until the last one has ended');
-  activeAgentRuns.set('r', { run: { sessionId: 'b' } }); await sleep(400); turnSettlers.delete('b'); await sleep(700); assert.equal(rule()[0], true, 'a helper of that turn goes on');
-  activeAgentRuns.clear(); assert.ok(await until(() => String(rule()) === 'false,true,true'), 'and then it is put back, whatever has ended them');
+  // Helpers in the background: the one of this turn outlives it (one that begins later has the mark from 09); one of an earlier turn in the same thread has nothing to do with it.
+  Object.assign(turn('h'), { turnSeqAtStart: 4 }); activeAgentRuns.set('mine', { run: { sessionId: 'h', turnSeq: 5 } }); activeAgentRuns.set('older', { run: { sessionId: 'h', turnSeq: 4 } });
+  await hands.spoken('h'); turnSettlers.clear(); await sleep(700); assert.equal(rule()[0], true, 'a helper of that turn goes on'); assert.deepEqual([...activeAgentRuns.values()].map(live => live.spoken === true), [true, false]);
+  activeAgentRuns.delete('mine'); assert.ok(await until(() => String(rule()) === 'false,true,true'), 'and then it is put back, whatever has ended them');
   turn('c'); await hands.spoken('c'); settings({ ...TALK, liveTalk: false }); assert.ok(await until(() => String(rule()) === 'false,false,false'), 'live talk switched off in the middle');
   for (const [more, want] of [[{ desktopSharingInTalk: false }, false], [{ newLook: false }, false], [{ liveTalk: false }, false], [{ liveTalk: false, desktopSharing: true }, true], [{ desktopSharing: true, desktopSharingInTalk: false }, true]]) {
     settings({ ...TALK, ...more }); await until(() => rule()[0] === want); assert.equal(rule()[0], want, JSON.stringify(more));
   }
   turnSettlers.clear(); settings({ ...TALK, desktopSharing: true }); assert.ok(await until(() => rule()[0]), 'whoever switched it on themselves has it always');
+});
+
+test('the first spoken words find out whether the component knows the rule, before they are handed on; and a file that could not be written is written later', async () => {
+  settings(TALK); turn(); hands.knowsSharing = undefined; let asks = 0;
+  const undo = api.__eval(`ask => { const was = [awaitDesktopMcpKnown, resolveExternalMcpServers, getMcpClient, atomicWriteJson];
+    awaitDesktopMcpKnown = async () => {}; resolveExternalMcpServers = () => [{ id: DESKTOP_MCP_SERVER_ID }]; getMcpClient = async () => ({ callTool: async () => { ask(); return { version: '4', stop_key: { sharing: false } }; } });
+    return () => { [awaitDesktopMcpKnown, resolveExternalMcpServers, getMcpClient, atomicWriteJson] = was; }; }`)(() => { asks += 1; });
+  try {
+    await hands.spoken('s'); assert.deepEqual([asks, hands.knowsSharing, rule()[0]], [1, true, true]);
+    const fails = api.__eval(`count => { const write = atomicWriteJson; atomicWriteJson = async (file, ...rest) => { if (/hands\.json$/.test(file) && count.left-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return write(file, ...rest); }; }`), count = { left: 2 };
+    fails(count); turnSettlers.clear(); assert.ok(await until(() => count.left < 0 && rule()[0] === false, 5000), 'put back at the third try');
+    // And a turn that begins before that does not go by the rule of the one that has just ended.
+    turn('a'); await hands.spoken('a'); assert.equal(rule()[0], true); turnSettlers.clear(); turn('typed'); await hands.ready(); assert.equal(rule()[0], false);
+  } finally { undo(); }
+});
+
+test('an answer to a question that was said counts as said, before the turn goes on with it', async () => {
+  const log = [], undo = api.__eval(`log => { const was = [decideIntervention, stewardRelayChannelFor, DesktopHandsHooks.spoken]; decideIntervention = async () => { log.push('answered'); return { status: 200, body: { ok: true } }; };
+    stewardRelayChannelFor = () => ({ channel: 'answer', questionId: 'q', questions: [{ question: 'which?' }] }); DesktopHandsHooks.spoken = async id => { log.push('spoken ' + id); };
+    pendingQuestions.set('q', { sessionId: 'sess_a', questions: [{ question: 'which?' }] });
+    return () => { [decideIntervention, stewardRelayChannelFor, DesktopHandsHooks.spoken] = was; pendingQuestions.delete('q'); }; }`)(log);
+  try {
+    for (const spoken of [undefined, true]) {
+      const out = await api.__eval('spoken => stewardRelayDeliver({ sessionId: "sess_a", message: "the second", person: true, asked: ["q"], spoken })')(spoken); assert.equal(out.ok, true, JSON.stringify(out)); assert.deepEqual(log.splice(0), spoken ? ['spoken sess_a', 'answered'] : ['answered']);
+      const req = Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify({ sessionId: 'sess_a', questionId: 'q', answers: [{ question: 'which?', answer: ['x'] }], spoken }))]), { method: 'POST', headers: { 'content-type': 'application/json' } });
+      await api.__eval('req => { send = () => true; return handleInterventionApiRoutes(req, {}, "/api/chat/answer"); }')(req).catch(error => assert.fail(error)); assert.deepEqual(log.splice(0), spoken ? ['spoken sess_a', 'answered'] : ['answered']);
+    }
+  } finally { undo(); }
+  Object.assign(turn('sess_a'), { turnSeqAtStart: 6 }); const said = api.__eval('turnWasSpoken'), row = turnSeq => ({ id: 'sess_a', turnSeq, messages: [{ role: 'user', turnSeq }] }); assert.equal(said(row(7)), false);
+  await hands.spoken('sess_a'); assert.deepEqual([said(row(6)), said(row(7)), said(row(8))], [false, true, false], 'and the buttons go by it, in this turn');
 });
 
 test('what the spoken turn has asked for can be given after it has ended, and holds for the next one', async () => {

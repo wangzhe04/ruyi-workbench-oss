@@ -44,6 +44,7 @@ const DesktopHands = (() => {
   let keeping = null, unkept = false;      // the writing of the file that is under way, and whether the last one failed
   let ended = Promise.resolve();           // until the turns of the last press have been told to stop
   let silent = '';                         // our component that is stopped, but whose file never came
+  let filed = 0;                           // `at` of the stop that surely stands in the file
 
   // A stop that nobody kept ends with the program that wrote it; the component clears such a file away itself. undefined: not known yet.
   // While a server runs it keeps every stop within a second. So this is about a file from before, and the number in it may belong to
@@ -67,10 +68,12 @@ const DesktopHands = (() => {
   // Only a file that was read is a stop. Only the button ends one, here or in another Ruyi with the same folder: when the file has gone in
   // any other way it is written again. Until then, mostly for less than a second, the components may act.
   let guessed = 0;                         // `at` of a stop that was made out of an answer (heard): the file of that press is older, when it can be read after all
-  function look() {
+  // `got`: { row } when it was read already (seen).
+  function look(got) {
     if (lifting) return stopped;
-    const row = read(stopFile()), over = row === undefined ? undefined : row === null || isOver(row);
+    const row = got ? got.row : read(stopFile()), over = row === undefined ? undefined : row === null || isOver(row);
     if (over === false) {
+      filed = Number(row.at);
       const person = row.why === 'person', other = !!note && Number(row.at) > 0 && Number(row.at) !== note.at && !(note.at === guessed && Number(row.at) < guessed);
       if (!row.kept) silent = '';
       if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; early = new WeakMap(); }   // ours was lifted elsewhere, this is the next one
@@ -97,34 +100,35 @@ const DesktopHands = (() => {
   // A reading that hangs is not waited for: then what is known counts, and nothing else is asked of that file now. → whether it has answered.
   async function seen() {
     let limit;
-    const row = hanging ? undefined : await Promise.race([readAside(stopFile()).then(got => got === undefined ? null : got), new Promise(resolve => { limit = setTimeout(resolve, HANG_MS); })]);
+    const got = hanging ? undefined : await Promise.race([readAside(stopFile()).then(row => ({ row })), new Promise(resolve => { limit = setTimeout(resolve, HANG_MS); })]);
     clearTimeout(limit);
-    if (row !== undefined && !lifting) look();
-    return row !== undefined;
+    if (got) look(got);
+    return Boolean(got);
   }
-  const atOnce = row => { const part = `${stopFile()}.${process.pid}.said`; try { fs.writeFileSync(part, JSON.stringify(row)); fs.renameSync(part, stopFile()); } catch { /* keep() tries it again, and says so when it cannot */ } };
+  const atOnce = row => { const part = `${stopFile()}.${process.pid}.said`; try { fs.writeFileSync(part, JSON.stringify(row)); fs.renameSync(part, stopFile()); filed = row.at; } catch { /* keep() tries it again, and says so when it cannot */ } };
   const EARLY_MS = 120000;
   let early = new WeakMap();      // turn or helper -> when the word was said
-  // → { letGo, lifts }. again: how often Ruyi had been allowed to go on when the word was said. The page says it once more when the thread has taken the sentence
+  // → { letGo, lifts, late }. late: the stop holds here, and after two seconds the disk still has not taken the file by which the component goes: nobody can
+  // say that it has let go. again: how often Ruyi had been allowed to go on when the word was said. The page says it once more when the thread has taken the sentence
   // before it, and by then the person may have pressed the button.
   async function quiet(again) {
-    let answers = await seen(); if (lifting) { await lifting.catch(() => {}); answers = await seen(); }      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
+    let answers = await seen(); if (lifting) { await soon(lifting); answers = await seen(); }      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
     const none = { letGo: false, lifts };
     if (again !== undefined && again !== lifts) return none;
     if (stopped) {
       if (stopped.why !== 'person' || stopped.said) return none;
       note = { ...note, said: true }; stopped = { ...stopped, said: true };      // the hands were touched before: now it is said as well, and only the button ends it
-      await written(); keep(); tell();
+      await soon(keeping); keep(); tell();
     } else if (!inUse()) { for (const one of working()) early.set(one, now()); return none; } else {
       const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
-      if (answers) atOnce(row); else void fsp.writeFile(`${stopFile()}.${process.pid}.said`, JSON.stringify(row)).then(() => fsp.rename(`${stopFile()}.${process.pid}.said`, stopFile())).catch(() => {});      // slow, or it hangs: nobody waits for it
+      if (answers) atOnce(row);
       pressed(row);
     }
-    await written();
-    return { letGo: !unkept, lifts };
+    if (filed !== note?.at) await soon(keeping);
+    const there = !note || filed === note.at;
+    return { letGo: there, lifts, ...(there ? {} : { late: true }) };
   }
-  // The disk may hang as well. The stop holds here in any case, and keep() goes on.
-  const written = () => Promise.race([Promise.resolve(keeping), pause(2000)]);
+  const soon = work => Promise.race([Promise.resolve(work).catch(() => {}), pause(2000)]);      // the disk may hang
   // 13k: a turn that the steward starts while the turn in which he heard the word still runs. The word was said to both.
   function follows(sessionId, from) {
     const one = turnSettlers.get(sessionId), at = early.get(turnSettlers.get(from));
@@ -133,7 +137,8 @@ const DesktopHands = (() => {
   const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
-    keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; }, error => {
+    const { at } = note || {};
+    keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; filed = at; }, error => {
       if (!unkept) logEvent({ kind: 'desktop_stop_not_kept', error: String(error?.code || error).slice(0, 200) });
       unkept = true;
     }).finally(() => { keeping = null; });
@@ -176,8 +181,10 @@ const DesktopHands = (() => {
     tell();
   }
   async function lift() {
-    await keeping;
+    const was = note, another = () => Boolean(note) && (note.at !== was?.at || Boolean(note.said) !== Boolean(was?.said));      // stopped once more while the disk was waited for: that was not allowed
+    await keeping; if (another()) return;
     if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: note.at } : row);
+    if (another()) return;
     const there = read(stopFile());   // somebody may have pressed again meanwhile: that is another stop, and the next look finds it
     if (!(there && note && !there.kept && Number(there.at) > note.at)) await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
     // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
@@ -322,7 +329,7 @@ const DesktopHands = (() => {
     if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config)) return work(input);
     const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, who = (sessionId || '') + ' ' + (runId || '');
     // The settings as they are now: `ctx.config` is from the beginning of the turn. With one of the rules on nothing is done before they stand in the file.
-    if (strict() || talks(lastGoodConfig) && speaks()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
+    if (strict() || talks(lastGoodConfig) && speaks() || stands && !sharing()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
     const old = unsure() && (acts(bridge.toolName, input) || SHOWS.has(bridge.toolName)) && !refusal() && { ok: false, held_back: 'old_component',
       error: '用户要求先交出来才能动桌面(或正在演示),而装着的桌面控制没有说它懂这个规矩(多半是旧版),所以没有动。告诉用户更新桌面控制,或在「设置 → 通用 → 权限与安全」里关掉这一项。' };
     if (old) { wants(old, sessionId); return old; }
@@ -389,13 +396,15 @@ const DesktopHands = (() => {
   const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: holds(config), sharing_watch: talks(config) || undefined, presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
     // The two rules hold while this program runs: without it there is nobody whom the person could hand something, and other programs use the component, too.
     ...(holds(config) || talks(config) || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
+  let stands, unwritten = false;           // the rule as the file has it, as far as it is known; whether the last writing failed
   const choose = change => (choosing = choosing.then(async () => {
-    if (!fs.existsSync(folder())) { if (!strict()) return; await fsp.mkdir(folder(), { recursive: true }); }      // the component makes it when it starts, and would find no rules in it
+    if (!fs.existsSync(folder())) { if (!strict()) { stands = false; return; } await fsp.mkdir(folder(), { recursive: true }); }      // the component makes it when it starts, and would find no rules in it
     let row = read(choiceFile());
     for (let i = 0; i < 5 && row === undefined; i++) { await pause(20); row = read(choiceFile()); }   // somebody has it for a moment
     const want = change(row);
     if (JSON.stringify(row) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
-  }).catch(error => logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) })));
+    unwritten = false; if (want && 'sharing' in want) stands = want.sharing;
+  }).catch(error => { stands = undefined; if (!unwritten) logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) }); unwritten = true; }));
   const apply = config => config?.desktopStopKey ? choose(row => ({ ...row, ...chosen(config) })) : choosing;
   RUYI_EVENTS.subscribe(name => {
     if (name !== 'config.written') return;
@@ -416,22 +425,26 @@ const DesktopHands = (() => {
   // runs in which the person has spoken: what was typed, and what runs at night, is not held up by the windows they have left. And only with a component that
   // knows the rule: with an older one everything goes on as without it, and the settings say so (shared: old). Whoever has switched it on themselves has it always.
   const talks = config => config?.liveTalk === true && config.newLook === true && config.desktopSharing !== true && config.desktopSharingInTalk !== false;
-  function speaks() {
-    for (const live of activeAgentRuns.values()) if (turnSettlers.get(live?.run?.sessionId)?.spoken) live.spoken = true;      // a helper in the background outlives the turn
-    return working().some(one => one?.spoken === true);
-  }
+  const speaks = () => working().some(one => one?.spoken === true);      // also a helper in the background that outlives the turn: 09 gives it the mark of its turn
   const holds = config => config?.desktopSharing === true || talks(config) && DesktopHandsHooks.knowsSharing === true && speaks();
   const sharing = () => holds(lastGoodConfig);
   const mayGive = () => lastGoodConfig?.desktopSharing === true || talks(lastGoodConfig) && DesktopHandsHooks.knowsSharing === true;      // what waits for the person, and what they gave, outlasts the turn
   // 10, a turn begins with a sentence that was said, and 13b, one is said into a turn that runs. The end of the last such turn is looked for: whatever ends it, the file is put back.
-  let ending = null;
+  // And as long as the file says something else than what holds, it is written again. The words do not wait longer than three seconds for it.
+  let ending = null, heeding = false;
   const heed = () => apply(lastGoodConfig).then(() => { if (told !== JSON.stringify(shared())) tell(); });
+  function mind() {
+    if (heeding) return;
+    if (stands !== sharing()) { heeding = true; void heed().finally(() => { heeding = false; }); } else if (!speaks()) { clearInterval(ending); ending = null; }
+  }
   async function spoken(sessionId) {
     const one = turnSettlers.get(sessionId);
     if (!one || one.spoken) return;
-    one.spoken = true;
-    if (!ending) { ending = setInterval(() => { if (speaks()) return; clearInterval(ending); ending = null; void heed(); }, 300); ending.unref?.(); }
-    await heed();
+    one.spoken = true; stewardSpokenTurns.set(sessionId, (one.turnSeqAtStart || 0) + 1);
+    for (const live of activeAgentRuns.values()) if (live?.run?.sessionId === sessionId && live.run.turnSeq > one.turnSeqAtStart) live.spoken = true;      // those of this turn, and none of an earlier one
+    if (!ending) { ending = setInterval(mind, 300); ending.unref?.(); }
+    await Promise.race([ready(lastGoodConfig), pause(3000)]);
+    if (told !== JSON.stringify(shared())) tell();
   }
   const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
   // A title comes from a page or a document: without characters that nobody sees or that turn the direction, and never without the name of the program.
@@ -451,6 +464,7 @@ const DesktopHands = (() => {
   };
   let asking = null;
   async function ready(config) {
+    if (stands !== sharing()) await heed();      // the spoken turn has just ended, and this one does not go by its rule
     const byVoice = !strict() && talks(lastGoodConfig) && speaks();
     if (!strict() && !(byVoice && DesktopHandsHooks.knowsSharing === undefined)) return;
     await apply(lastGoodConfig);

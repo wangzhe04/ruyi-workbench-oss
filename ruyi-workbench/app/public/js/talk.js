@@ -166,7 +166,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     quick.hangUp(one); one.kept = null; clearWords();
     const next = quick.toBox() || waits_; quick.service()?.cancel();
     Promise.resolve(quiet(one.letGo === true)).then(letGo => {
-      const says = perhaps && !letGo ? null : letGo ? { text: t('talk.letGo') } : read ? { text: t('talk.silent'), acts: read.service ? [] : [{ label: t('talk.readOn'), run: () => reader.resume(read) }] } : next ? { text: t('talk.takenBack') } : one.open ? { text: t('talk.nothingToStop') } : null;
+      const says = perhaps && !letGo ? null : letGo ? { text: t(letGo === 'late' ? 'talk.stopLate' : 'talk.letGo') } : read ? { text: t('talk.silent'), acts: read.service ? [] : [{ label: t('talk.readOn'), run: () => reader.resume(read) }] } : next ? { text: t('talk.takenBack') } : one.open ? { text: t('talk.nothingToStop') } : null;
       if (says) note({ ...says, news: true });
     }, () => {});
   }
@@ -214,7 +214,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     deaf(one) {
       if (one.deaf || one.stopped) return;
       hush(one); one.letGo = works();      // understood late as a stop, it is this one, and not a second one after the person has said to go on
-      Promise.resolve(one.letGo && quiet()).then(letGo => note({ text: t(letGo ? 'talk.deafLetGo' : 'talk.deaf'), news: true }), () => {});
+      Promise.resolve(one.letGo && quiet()).then(letGo => note({ text: t(letGo === 'late' ? 'talk.stopLate' : letGo ? 'talk.deafLetGo' : 'talk.deaf'), news: true }), () => {});
     },
     // All of it was switched off before the words of this sentence came back: they stand in the box, if it was for Ruyi, in the place of the first half when that stands there already.
     late(one, text) { const call = heardBy(text, one), words = stopOf(one, text, behind(call, text)).rest; if (one.aside && !one.done && !one.deaf && words.length > (one.boxed || '').length && (one.open || call) && !isEcho(text, one.read)) { face.keep(words, one.boxed); one.boxed = words; } },
@@ -253,7 +253,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (!sure && !wentOn && !one.alone && one.hushed && scrap(words, one.read) && !asked) { one.mark = one.hushed; one.hushed = null; quick.hangUp(one); doubt(words); return; }
     echoes = 0;
     // Ruyi waits for a window or the mouse. A voice hands nothing over: it may be misheard, and it may be somebody else's.
-    if (one.open && hands(one.to) && (saysYes(words) || handsOver(words)) && !(one.to.kind === 'thread' && waits(one.to.id))) {
+    if (hands(one.to) && (saysYes(words) || handsOver(words)) && !(one.to.kind === 'thread' && waits(one.to.id))) {
       const text = t('talk.giveByHand', { button: t('desktopShare.give') }); quick.hangUp(one); clearWords(); note({ text, news: true }); say(text); return;
     }
     const how = { sure, held: one.held };

@@ -159,7 +159,7 @@ export function createAskCard(own) {
     if (m.taken && !typed && !calm()) await new Promise(go => setTimeout(go, TAKEN_MS));
     if (memory.get(item.id) !== m) return false;
     if (at + 1 < all.length) { Object.assign(m, { at: at + 1, sending: false, taken: '', text: '' }); m.chosen.clear(); own.changed({ stepped: item }); return true; }
-    try { await sendAnswer(own.api, item, m.given.slice(0, all.length)); }
+    try { await sendAnswer(own.api, item, m.given.slice(0, all.length), m.spoken ? { spoken: true } : {}); }
     catch (error) {
       Object.assign(m, { sending: false, taken: '' });
       const message = failed(item, error); repaint();
@@ -408,7 +408,7 @@ export function createAskCard(own) {
   // To a request they say what to do instead: a no with a reason, never a yes. "Yes, go on" would be a no as well, so it is said first, and the same words count when they are sent again.
   // → what is to be said of it ('' = the page shows it itself), or false: these words are not for this piece.
   // no: they are a plain no, spoken (js/talk.js). There is nothing to misunderstand, so it counts at once.
-  async function take(item, words, no = false) {
+  async function take(item, words, no = false, spoken = false) {
     if (item.type !== 'question') {
       const m = mind(item), w = wordsOf(item);
       if (!no && (m.words !== words || !press.settled())) { m.words = words; press.changed(); throw Object.assign(new Error(say('insteadFirst', { no: w.no, yes: w.yes })), { status: 409 }); }
@@ -421,6 +421,7 @@ export function createAskCard(own) {
     if (!isPlain(all) || mode !== 'text' && now.allowOther === false) throw refused(t('error.code.threadChooseOnCard'));
     if (words.length > 4000) throw refused(t('error.code.threadAnswerTooLong', { maxChars: 4000 }));
     const chosen = mode === 'multiple' ? optionsOf(now).filter(one => m.chosen.has(one.id)) : [];
+    m.spoken ||= spoken;      // one answer of several that was said, and the turn goes on with it: 13by
     const last = m.at + 1 === all.length; if (!await settle(item, chosen, words, true)) throw refused(t('toast.answerNotDelivered'));
     return last ? say('toldYes', { name: own.title(item) }) : '';
   }

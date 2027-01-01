@@ -2182,6 +2182,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     if (body.isError !== true && answerNeedsCard(body, normalizedAnswer, entry.questions)) {
       return send(res, apiFailure('thread.choose_on_card', {}, '它在等你在卡片上作答,光打字它收不到,还没有发出去。', 409));
     }
+    if (body.spoken === true) await DesktopHandsHooks.spoken?.(sessionId);      // 13by: before the turn goes on with it
     const result = await decideIntervention({
       missionId: sessionId,
       interventionId: questionId,

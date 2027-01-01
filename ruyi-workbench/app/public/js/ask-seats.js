@@ -205,7 +205,7 @@ export function createAskSeats(own) {
     if (last?.id === id) last.at = Date.now();
   }
   // A queued question can be old when it first appears. Check the visible step before accepting a draft.
-  questions.take = async (sessionId, message, begun, hasFiles = false, no = false) => {
+  questions.take = async (sessionId, message, begun, hasFiles = false, no = false, spoken = false) => {
     if (!isNextLook()) return false;
     if (!target || target.item.sessionId !== sessionId) {
       const ended = lastByThread.get(sessionId);
@@ -226,7 +226,7 @@ export function createAskSeats(own) {
         if (Date.now() - target.warned < PRESS_SETTLE_MS) throw Object.assign(new Error(t('error.code.threadWaitsAnswer')), { status: 409 });
       }
     }
-    return cards.take(item, message, no);
+    return cards.take(item, message, no, spoken);
   };
   function unseen(message) {
     if (doc.querySelector('.app-shell')?.classList.contains('tools-open')) $('closeToolPaneBtn')?.click();

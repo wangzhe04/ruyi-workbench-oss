@@ -1525,6 +1525,7 @@ async function stewardRelayDeliver(input) {
     if (normalizedAnswer.content !== spoken) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
       channel: 'answer', reason: 'answer_too_long', maxChars: normalizedAnswer.content.length,
     });
+    if (o.person ? o.spoken === true : StewardHooks.currentTurnSpoken?.()) await DesktopHandsHooks.spoken?.(sid);      // 13by: before the turn goes on with it
     const result = await decideIntervention({
       missionId: sid,
       interventionId: decided.questionId,

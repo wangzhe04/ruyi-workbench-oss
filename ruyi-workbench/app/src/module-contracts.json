@@ -10326,6 +10326,7 @@
         "STEWARD_EXEMPT_TAINT_CATEGORIES",
         "STEWARD_EXEMPT_TOOL_PATTERNS",
         "STEWARD_EYES_CHARS",
+        "STEWARD_FINAL_ASKED",
         "STEWARD_FINAL_PRESS",
         "STEWARD_GOES_OUT",
         "STEWARD_GOES_TO",
@@ -10486,6 +10487,7 @@
         "stewardPressedLabel",
         "stewardPressedWords",
         "stewardPresses",
+        "stewardPressesByName",
         "stewardRight",
         "stewardRightsLevel",
         "stewardRightsShown",
@@ -10529,6 +10531,7 @@
         "stewardSingleDeleteLocate",
         "stewardSingleDeleteTest",
         "stewardSpokenPress",
+        "stewardSpokenTurns",
         "stewardStateLabel",
         "stewardStoppedRefusal",
         "stewardStoppedTarget",
@@ -17080,6 +17083,13 @@
           "symbol": "stopSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -30262,6 +30272,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
@@ -39152,6 +39169,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -46019,6 +46043,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSpokenTurns",
           "kinds": [
             "read"
           ]

@@ -354,6 +354,13 @@ test('a later question can reuse the same path for a different picture', async (
   assert.equal(previews.length, 4);
 });
 
+test('one answer of several that was said marks what is sent', async () => {
+  for (const spoken of [false, true]) {
+    const item = question([{ id: 'a', question: 'One?' }, { id: 'b', question: 'Two?' }]), sent = [], c = await card(item, { api: async (url, { body }) => { sent.push(JSON.parse(body)); return { ok: true, delivered: true }; } });
+    await c.cards.take(item, 'A', false, spoken); later(700); await c.cards.take(item, 'B'); assert.deepEqual(sent.map(row => row.spoken), [spoken ? true : undefined]);
+  }
+});
+
 test('a question with only a header uses the header of the current step in the report', async () => {
   const item = question([{ header: 'First', options: ['A'] }, { header: 'Second', options: ['B'] }]);
   const c = await card(item);
