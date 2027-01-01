@@ -2238,9 +2238,9 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
     retiredImages = input.append(withImages, withImages ? await VisualPipeline.buildUserContentParts(historyPrompt, attachments) : historyPrompt);
     if (visionOn) await VisualPipeline.fitRetainedImages(session.providerHistory);
 
-    // A mission can start in another window before this save. Merge it inside the write chain before acknowledging reverts.
+    // Saved before the reverts are acknowledged.
     assertSessionExecutionOwner(session.id, executionOwner);
-    await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+    await saveSession(session, { executionOwner });
     arguments[0].brokeOff = brokeOff;
     if (revertNoticeSeqs.length) await journalRevertNoticesAck(session.id, revertNoticeSeqs).catch(() => {});
     await AgentLoopHooks.dispatchAgentLoopHooks('onTurnStart', {
@@ -2974,7 +2974,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
   }
   const errorClass = end.planRejected === 'expired' ? 'plan_expired' : TurnParts.turnErrorClass(end);
   if (activeChildren.get(session.id) === reg) {
-    activeChildren.delete(session.id);
+    activeChildren.delete(session.id); if (executionOwner) executionOwner.ending = true;   // the answer is there: whoever stops the task now only waits for it (02 settleTurnForMission)
     clearPendingPermissions(session.id, 'turn ended');
     clearPendingQuestions(session.id, 'turn ended');
     clearPendingPlans(session.id, 'turn ended'); // v0.9-S5: settle any lingering plan promise (defensive)
@@ -3010,7 +3010,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownTodos: true, ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
+    ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
     logRows: statistics.totalsRow(wasStopped ? 'stopped' : (end.ok ? 'completed' : 'error'), routeChange()),
   });
   return;

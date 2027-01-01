@@ -15,20 +15,17 @@ const TurnEnd = (() => {
   }
 
   // The page and the programs of a command-line engine write to disk while the turn runs, and this copy of the conversation is
-  // older. What they changed is read again before the last save, or that save would take it back. todos: a provider turn
-  // (todo_write runs in this process) and a Kimi turn that wrote a plan have the newer ones here (`ownTodos`).
-  async function readChanges(session, ownTodos) {
+  // older. What they changed is read again before the last save, or that save would take it back. Not the task and its steps: the running
+  // turn hears of every change of those at once (02 progressWritten), and the save puts them together by their own rule (02i).
+  async function readChanges(session) {
     try {
       const disk = await whileSessionHeld(async () => { const found = await loadSession(session.id); if (!found) await refuseHeldSession(session.id); return found; });
       if (!disk) return;
-      takeChoices(session, disk, ownTodos);
-      mergeMissionBeforeSave(session, disk);
+      takeChoices(session, disk);
     } catch { /* keep what is in memory */ }
   }
-  // Taken once more within the last save, which can have waited for a held file. The ledger of the task is not merged again
-  // there: that would replace the result it was just given.
-  function takeChoices(session, disk, ownTodos) {
-    if (!ownTodos && Array.isArray(disk.todos)) for (const key of ['todos', 'todosAt', 'todosFor']) session[key] = disk[key];
+  // Taken once more within the last save, which can have waited for a held file.
+  function takeChoices(session, disk) {
     for (const key of ['skills', 'memories', 'memoryExclusions', 'memoryPins']) if (Array.isArray(disk[key])) session[key] = disk[key];
     if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
   }
@@ -49,7 +46,7 @@ const TurnEnd = (() => {
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
   // nothingSent: the model was never asked (09 endUnprepared), so a repetition does nothing twice. If it could not be saved, the class says that
   // too: the words added meanwhile are gone from the queue and stand only on the screen.
-  // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b-cli-turn-prep unheardWords), recovered (the summary that replaced a lost native history was used),
+  // ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b-cli-turn-prep unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   // The safety check of the model declined the question, and the turn did nothing. In what the model is given next it would have every
   // later message declined, too. The person still sees it in the conversation.
@@ -59,6 +56,7 @@ const TurnEnd = (() => {
     return at >= 0;
   }
   async function finish(turn) {
+    if (turn.executionOwner) turn.executionOwner.ending = true;   // whoever wants it stopped only has to wait now (02 settleTurnForMission)
     const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped, endedAt = Date.now();
     const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
     if (turn.unheard && turn.text) onEvent({ type: 'assistant_delta', text: turn.text });
@@ -88,9 +86,9 @@ const TurnEnd = (() => {
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
     session.summary = sessionAutoSummary(turn.failureSaysAll && note || turn.summaryText || text) || session.summary || '';
-    await readChanges(session, turn.ownTodos);
-    // A task that this turn completed gets its result here: after the message, which the result quotes, and after the ledger
-    // on disk was merged, which would replace the result again.
+    await readChanges(session);
+    // A task that this turn completed gets its result here: after the message, which the result quotes, and after what others changed
+    // in it was read, a stop above all.
     const how = session.__missionFinalizeHow;
     if (how) {
       delete session.__missionFinalizeHow;
@@ -98,7 +96,7 @@ const TurnEnd = (() => {
     }
     // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
     let unsaved = null, end = { ok, errorClass, error };
-    const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner, takeFromHead: head => takeChoices(session, head, turn.ownTodos) }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
+    const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner, takeFromHead: head => takeChoices(session, head) }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
     // The answer could not be written down. What the turn did has happened all the same: the class says so, and so neither the
     // scheduler nor the steward does it again by itself (06j schedulerMayHaveExecuted).
     if (unsaved && turn.nothingSent) end = { ok: false, errorClass: 'launch_error:not_saved', error };
@@ -130,7 +128,7 @@ const TurnEnd = (() => {
   // so there is nothing to sum up, and what the thread was still to be told waits for the next turn.
   async function refuse(turn) {
     const { session, onEvent, text, errorClass, error } = turn, segments = createTurnSegmentBuilder();
-    if (turn.executionOwner) turn.executionOwner.did = { how: 'none' };
+    if (turn.executionOwner) Object.assign(turn.executionOwner, { did: { how: 'none' }, ending: true });
     // The reason stands beside the sentence, so that a reload draws the card with the way to the settings as well. Which provider it
     // was stands there too: the person may use another one by the time the card is clicked.
     const said = [{ type: 'assistant_delta', text }, { type: 'turn_failed', error, errorClass, providerId: turn.who.providerId, ...turn.result }];

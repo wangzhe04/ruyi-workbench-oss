@@ -7,7 +7,8 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   09-workflow 从「路由把会话读进内存」到「activeChildren.set(reg)」之间隔着 providerHistory 同步、
 //   配对/参数自愈、turnSeq 落盘、onTurnStart 钩子与 captureWorkspaceTurnBaseline —— 落在这一段里的 start
 //   已经写进磁盘却谁也同步不进回合内存,回合收尾 saveSession(内存 session)把整本账本盖回「没有」。
-// 修法:回合收尾落盘前做落盘前合并(02 的 mergeMissionBeforeSave,三个引擎共用)。
+// 修法:每一存在写链内按一条规则合账本(02i-progress-ledger.js)。规则本身与每一个危险的时刻由 unit/progress-writers.test.js 确定地钉;
+// 本件在真服务、真时序上量。
 //
 // 判据(§2.4):`POST /api/chat/stream` 之后 0／50／200 ms 三个时点各发一次 start,回合结束后
 //   `GET /api/sessions/:id` 的 mission.milestones 非空、startedTurnSeq 与 start 那一刻 API 自己回的
@@ -19,8 +20,6 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // 所以这里用一个「慢回合」的 fake provider 把窗口撑开。
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
-const { readServerSource } = require('./src-reader');
-const { functionBlock } = require('./lib/source-slice');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -153,6 +152,17 @@ fs.promises.readFile = async function (file, ...rest) {
       ok(greens === ROUNDS, `start @${delayMs}ms：${ROUNDS} 轮账本全在（实得 ${greens}/${ROUNDS}）${notes.length ? ' | ' + notes.join(' ; ') : ''}`);
     }
 
+    // ── 瞄准回合收尾那一存:start 落在「收尾重读磁盘」与「最后一存」之间,修前 40 次丢 4 次。回合约在 SLOW_MS 后收尾,按 2 ms 一格扫过那一段。
+    const late = [];
+    for (let batch = 0; batch < 8; batch++) await Promise.all(Array.from({ length: 5 }, async (_, i) => {
+      const at = SLOW_MS + 20 + (batch * 5 + i) * 2, sid = (await requestJson(WB_PORT, '/api/sessions', { title: 'late-' + at, cwd: WORK }, token)).json.session.id;
+      const turn = streamChat({ sessionId: sid, message: '说一句' }, token);
+      await sleep(at); await requestJson(WB_PORT, '/api/mission', { action: 'start', sessionId: sid, mission: MISSION_INPUT }, token); await turn;
+      const now = (await requestJson(WB_PORT, `/api/sessions/${encodeURIComponent(sid)}`, null, token)).json.session;
+      if (now.mission?.milestones?.length !== 2 || now.kind !== 'mission') late.push(at + 'ms');
+    }));
+    ok(late.length === 0, `start 落在回合收尾前后,40 次账本全在${late.length ? '(丢了 ' + late.join(' ') + ')' : ''}`);
+
     // ── 停下的那一存也在同一条读改写链里:「停下」与改会话头的写者(置顶;回合被停掉后写自己的成败账走的是同一个入口)同时到,两边都在。
     //    修前任务控制是链外整份存盘,后存的盖掉先存的:不是「已停止」的章没了,就是另一边的改动没了。
     const both = (await requestJson(WB_PORT, '/api/sessions', { title: '同时', cwd: WORK }, token)).json.session.id, lost = [];
@@ -173,23 +183,6 @@ fs.promises.readFile = async function (file, ...rest) {
     const kept = (await requestJson(WB_PORT, '/api/sessions/' + both, null, token)).json.session;
     ok(stop.status === 200 && kept.mission?.result?.status === 'stopped' && kept.mission.autoMode === 'off' && kept.messages.length >= 2, `正文被占着时停下:写得进会话头,正文没动(${stop.status} ${kept.mission?.autoMode} ${kept.mission?.result?.status || '没有章'},${kept.messages.length} 条)`);
 
-    // ── 钉点(静态):上面那五组是【时序】判据 —— 竞态窗口在快机器上只有几十毫秒宽,窗口没被命中时它们
-    //    也会绿。故把修法的形状另外钉死一遍,防「窗口漂了 → 断言从此永远绿」这种假绿。
-    const src = readServerSource();
-    ok(/function mergeMissionBeforeSave\(session, onDisk\)/.test(src), 's 02 落盘前合并是【一个共用函数】(三引擎同一份语义)');
-    ok(/if \(!disk\) return false;/.test(src) && /if \(diskSeq <= memSeq\) return false;/.test(src)
-      && /String\(disk\.createdAt \|\| ''\) !== String\(mem\.createdAt \|\| ''\)/.test(src),
-    's 02 合并三支:磁盘无账本不动／内存不比磁盘旧不动／换了另一本账本以磁盘为准');
-    ok(/session\.mission = applyMissionUpdate\(disk, \{/.test(src), 's 02 同一本账本时以磁盘为底、用 applyMissionUpdate 语义重放内存增量');
-    ok(/async function saveSession\(session, opts\)/.test(src) && /if \(opts && opts\.mergeMissionFromDisk\)/.test(src)
-      && /mergeMissionBeforeSave\(session, onDiskHead\)/.test(src),
-    's 02 saveSession 的落盘前合并在【写链内】重读头(链外读+写中间还能插进路由那一存)');
-    ok(['runClaudeTurn', 'runOpenAiTurn'].every(name => {
-      const turn = functionBlock(src, name);
-      return turn && (turn.match(/await saveSession\(session, \{ mergeMissionFromDisk: true, executionOwner \}\);/g) || []).length === 1;
-    }), 's 09／05 两处【起跑存】都带落盘前合并和执行所有者');
-    ok((src.match(/mergeMissionBeforeSave\(session, disk\);/g) || []).length === 1 && (src.match(/await SessionExecutionHooks\.endTurn\(/g) || []).length === 3,   // the third: a turn that broke off while it was prepared (09 endUnprepared)
-      's 两个引擎共用一份收尾(10b),【收尾存】前的合并只有那一处');
   } finally {
     kill(wb); await new Promise(r => provider.close(r));
     await sleep(200);
