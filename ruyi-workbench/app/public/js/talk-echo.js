@@ -2,7 +2,7 @@
 // Live talk (4.0): what was heard while Ruyi was reading aloud. The microphone brings a little of its own voice, too, and the recognizer writes that down in front of
 // the words of the person: 合计停一下, 120等一下. Alone that would be a sentence for a thread. read: what was read aloud while it was spoken. Held by unit/talk-echo.test.js.
 // A stop that is missed is the worst that can happen here, and a pause that nobody wanted is cheap: so while it reads, a stop is recognized by less than otherwise.
-import { afterStop, bare, numbers, saysNo, saysStop, saysYes } from './talk-words.js';
+import { afterStop, bare, numbers, saysNo, saysStop, saysYes, signs } from './talk-words.js';
 
 const NUMBER = /^[\d零〇一二两三四五六七八九十百千万亿点]+$/u;      // it says 一百二十万, and that is written 120
 // One syllable as it was written for 停 (measured: 平 瓶 一庭 一频 停ing 婷ing), 等一下 without its beginning, and 别念了 (别点了 别你了 别年了 别野了 点点了 接定了).
@@ -20,17 +20,27 @@ function own(head, read) {
 //   ''       none. rest: all of it
 // What stands as a whole in the text that was read is no stop: 很好听. known: a stop was heard in it before, with a pause behind it.
 export function heardStop(text, read, known = false) {
-  const whole = String(text || '').trim(), from = bare(read), said = [...bare(whole)]; if (saysStop(whole)) return { stop: 'sure', rest: '' };
-  const cut = line => { const left = afterStop(line, known); return left === line ? null : left.replace(/^(?:[一1]下子?[\s\p{P}]*|[a-z]{1,4}\W*$)/u, ''); };       // 停一下把标题改短, 停ing
+  const whole = String(text || '').trim(), from = bare(read), said = [...bare(whole)];
+  const COUNT = /\d[\d点万亿]*/gu, count = numbers(signs(read)), rest_ = count.replace(COUNT, '');
+  const itself = head => { if (own(bare(head), from)) return true; const mine = numbers(signs(head)), all = mine.match(COUNT); return Boolean(all) && all.every(one => count.includes(one)) && own(mine.replace(COUNT, ''), rest_); };        // 合计120万 of 合计是一百二十万
+  if (saysStop(whole)) return { stop: 'sure', rest: '' };
+  const cut = line => { const left = afterStop(line, known); return left === line ? null : /停ing\W*$/u.test(line) ? '' : left.replace(/^[一1]下子?[\s\p{P}]*/u, ''); };       // 停一下把标题改短, 停ing
   let rest = cut(whole); if (rest !== null) return { stop: 'sure', rest };
   if (!from || !said.length || from.includes(said.join('')) && said.length > 1) return { stop: '', rest: whole };
   const line = [...whole];
-  for (let at = 1; at <= Math.min(10, line.length - 1); at += 1) { if (!own(bare(line.slice(0, at).join('')), from)) break; rest = cut(line.slice(at).join('').replace(/^[\s\p{P}]+/u, '')); if (rest !== null) return { stop: 'sure', rest }; }
-  const ends = is => { for (let at = Math.max(0, said.length - 10); at < said.length; at += 1) if (is(said.slice(at).join('')) && own(said.slice(0, at).join(''), from)) return true; return false; };
+  for (let at = 1; at <= Math.min(10, line.length - 1); at += 1) { if (!itself(line.slice(0, at).join(''))) continue; rest = cut(line.slice(at).join('').replace(/^[\s\p{P}]+/u, '')); if (rest !== null) return { stop: 'sure', rest }; }
+  if (said.length > 4 && itself(whole)) return { stop: '', rest: whole };        // 建议下周专门看一下: all of it was read
+  const ends = is => { for (let at = Math.max(0, said.length - 10); at < said.length; at += 1) if (is(said.slice(at).join('')) && itself(said.slice(0, at).join(''))) return true; return false; };
   if (ends(saysStop)) return { stop: 'sure', rest: '' };
   if (ends(end => NEARLY.test(end))) return { stop: 'perhaps', rest: '' };
   return { stop: '', rest: known ? whole.replace(/^[一1]下子?[\s\p{P}]*(?=.)/u, '') : whole };        // the 等 of 等一下 was under its own voice
 }
-// A scrap: a word or two, or numbers that it was just saying. Somebody said something, and what it was is lost under its own voice. It was perhaps a stop, so it stays
-// silent; no thread gets 20万 as a sentence, and the words stay on the page for the person to decide.
-export function scrap(text, read) { const said = bare(text), from = bare(read); return Boolean(said && from) && !saysYes(text) && !saysNo(text) && ([...said].length <= 2 || [...said].length <= 6 && own(said, from)); }
+// Cut off in the middle, its own voice is written down wrong: 既要整 of 纪要整理, 各大区 of 两个大区. Half of the signs are still those that were read.
+export function resembles(text, read) { const said = [...bare(text)], from = bare(read); return said.length > 0 && said.filter(sign => from.includes(sign)).length * 2 >= said.length; }
+// A scrap: a word or two, numbers that it was just saying, or up to five signs that resemble what it was saying. Somebody said something, and what it was is lost under its own
+// voice. It was perhaps a stop, so it stays silent; no thread gets 20万 as a sentence, and the words stay on the page for the person to decide.
+// above: so many times as loud as its own voice is here. From three on it hardly was that voice. 0: not known, then three signs are few, too.
+export function scrap(text, read, above = 0) {
+  const said = bare(text), from = bare(read), many = [...said].length; if (!said || !from || saysYes(text) || saysNo(text)) return false;
+  return many <= (above ? 2 : 3) || many <= 6 && own(said, from) || many <= 5 && above < 3 && resembles(text, read);
+}

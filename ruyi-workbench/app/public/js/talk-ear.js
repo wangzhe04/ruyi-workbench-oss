@@ -7,6 +7,7 @@
 //   on.start(one)                       somebody began
 //   on.words(one, text, { settled })    what one can read by now. settled: all that was said so far is in it, and there is a short silence
 //   on.sound(one, samples)              what was said since the last time, 16 kHz (js/talk-line.js)
+//   on.slow(yes)                        the words do not come: the component is being started again, that takes up to a quarter of a minute
 //   on.pause(one), on.back(one)         the sentence looks finished; it goes on
 //   on.end(one, text)                   finished, with its words. '' when nothing was understood
 //   on.nothing(one)                     it was no word
@@ -20,7 +21,7 @@ import { TALK_RATE, createTalkGate } from './talk-gate.js';
 
 const LULL_MS = 200, FIRST_MS = 400, AGAIN_MS = 500, FAILS = 3, JUST_MS = 900;
 
-export function createTalkEar({ hear, on, partial = true, media = globalThis.navigator?.mediaDevices, Context = globalThis.AudioContext, now = () => performance.now() }) {
+export function createTalkEar({ hear, on, slowMs = 2500, partial = true, media = globalThis.navigator?.mediaDevices, Context = globalThis.AudioContext, now = () => performance.now() }) {
   const gate = createTalkGate();
   let stream = null, context = null, source = null, processor = null, opening = null, opened = 0, age = 0, count = 0, one = null, took = 0, asked = 0, busy = false, fails = 0;
   const ended = [];   // sentences whose words have not come yet, in order
@@ -64,7 +65,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
   function react(events) {
     for (const event of events) {
       if (one && event.type === 'end') pass(event.audio);
-      if (event.type === 'start') { one = { id: count += 1, at: Date.now(), covered: 0, settled: 0, tried: 0, text: '', passed: 0, near: event.near === true, goesOn: event.goesOn ? ended.at(-1) || null : null }; asked = now(); on.start?.(one); }
+      if (event.type === 'start') { one = { id: count += 1, at: Date.now(), covered: 0, settled: 0, tried: 0, text: '', passed: 0, near: event.near === true, late: event.late || '', goesOn: event.goesOn ? ended.at(-1) || null : null }; asked = now(); on.start?.(one); }
       else if (!one) continue;
       else if (event.type === 'pause') on.pause?.(one);
       else if (event.type === 'back') on.back?.(one);
@@ -91,7 +92,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
     if (!mine) return;
     const upTo = first ? first.voiceEnd : gate.voiceEnd, audio = first ? first.audio : gate.audio;
     busy = true; asked = now();
-    const began = now(), life = age;
+    const began = now(), life = age; let slow = false; const clock = partial && setTimeout(() => { slow = true; on.slow?.(true); }, slowMs);
     try {
       const text = written(String(await hear(wavBlobFromPcm(audio, TALK_RATE), { last: Boolean(first), one: mine }) || '').trim());
       if (life !== age) { if (text) on.late?.(mine, text); return; }        // shut meanwhile: this had been sent already
@@ -103,7 +104,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
       if (first) { ended.shift(); on.end?.(first, '', error); }
       else mine.tried = upTo;            // not heard: at the end it is asked for again
       if ((fails += 1) >= FAILS) return void lose(error);
-    } finally { if (life === age) busy = false; }
+    } finally { clearTimeout(clock); if (slow) on.slow?.(false); if (life === age) busy = false; }
     void work();
   }
   function finish(was) { on.end?.(was, was.text); }

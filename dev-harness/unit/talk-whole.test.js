@@ -30,7 +30,12 @@ test('its own voice, louder than it was known to be, cuts the reading once; from
 });
 
 test('four times as loud as its own voice is a person, also with words that are being read', async () => {
-  const p = await page(); p.read('标题已经改短了。都在第二页。'); await p.sound(2400, 0.02, ''); await p.sound(480, 0.12, '都在第二页'); await p.sound(1400, 0.002); await settle(); assert.equal(p.did('resume').length, 0); assert.deepEqual(p.did('aim').map(row => row[1]), ['都在第二页']);
+  const p = await page(); p.read('标题已经改短了。都在第二页。'); await p.sound(4800, 0.02, ''); await p.sound(480, 0.12, '都在第二页'); await p.sound(1400, 0.002); await settle(); assert.equal(p.did('resume').length, 0); assert.deepEqual(p.did('aim').map(row => row[1]), ['都在第二页']);
+});
+
+test('its own voice comes back nearly as loud as the person: two cuts at most, and a stop is heard without shouting', async () => {
+  const p = await page(); await p.sound(960, 0.08, '把标题改短'); await p.sound(1600, 0.002); p.log.length = 0; p.read('标题已经改短了。都在第二页。'); await p.sound(9600, 0.05, '标题已经改短了'); assert.ok(p.did('cut').length <= 2, `${p.did('cut').length}`); assert.deepEqual(p.did('aim'), []);
+  await p.sound(480, 0.08, '标题已经改短了停'); await p.sound(1400, 0.002); assert.equal(p.did('quiet').length, 1); assert.equal(p.did('resume').length, p.did('cut').length - 1);
 });
 
 test('another program is in front and somebody talks: a loud call into it arrives, without what the other one said', async () => {
