@@ -908,8 +908,17 @@ def _switch(act: str, ctrl, name, how, state, wanted, info: dict, look) -> dict:
         now = _run_bounded(lambda: _read(lambda: state(pattern)), min(_STATE_S, _ACTION_TIMEOUT_S))
         return None if now is _TIMEOUT_SENTINEL else now
     done = (lambda: wanted(before, _read(lambda: state(pattern)))) if before is not None else None
+
+    def do():
+        _do(how(pattern), look.sure)
+        if act == "select" and _read(lambda: _kind(ctrl)) == "RadioButton" and _read(lambda: state(pattern)) == "not selected":
+            # WinForms says yes to the choice of a round button and does nothing. What a click on it does is its other way, and to choose it twice is to choose it once.
+            old = _read(lambda: ctrl.GetLegacyIAccessiblePattern())
+            _ = old and _do(partial(old.DoDefaultAction, waitTime=0), look.sure)
+        elif act == "select":
+            _read(lambda: _told_of(ctrl, _kind(ctrl)))
     try:
-        _, tmo = _act_and_look(lambda: (_do(how(pattern), look.sure), act == "select" and _read(lambda: _told_of(ctrl, _kind(ctrl)))), f"{act.capitalize()}()", look, done)
+        _, tmo = _act_and_look(do, f"{act.capitalize()}()", look, done)
     except Refused:
         raise
     except Exception as e:  # noqa: BLE001

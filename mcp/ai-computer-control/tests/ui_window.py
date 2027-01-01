@@ -1,8 +1,9 @@
 """A small window of plain Windows controls, to be looked at and pressed by smoke_ui_windows.py. It never takes the keyboard (WS_EX_NOACTIVATE, shown
 without being activated) and stays at the bottom of the pile. Not a test itself.
 
-  python ui_window.py <title> <number of further buttons> <milliseconds until it answers> [fields]
+  python ui_window.py <title> <number of further buttons> <milliseconds until it answers> [fields] [usual]
 fields: a field of several lines, a list that folds out and one with lines to choose, and the window writes down what it is told of them.
+usual: a window like any other, which can be activated. Only for a desktop that nobody sees (test_usual).
 Its handle is the first line it prints. It ends when stdin is closed.
 """
 
@@ -40,7 +41,7 @@ def child(parent, kind, text, at, number, style=0):
 
 
 def window(name, x, y, width, height):
-    handle = u.CreateWindowExW(0x08000000 | 0x80, "RuyiSmokeWindow", name, 0x00CF0000, x, y, width, height, None, None, inst, None)
+    handle = u.CreateWindowExW(0 if "usual" in sys.argv[4:] else 0x08000000 | 0x80, "RuyiSmokeWindow", name, 0x00CF0000, x, y, width, height, None, None, inst, None)
     u.ShowWindow(handle, 4)
     u.SetWindowPos(handle, C.c_void_p(1), 0, 0, 0, 0, 0x0013)
     return handle
@@ -109,7 +110,7 @@ child(top, "BUTTON", "Continue", (420, 40, 80), 107, 0x00010000)
 here["status"] = child(top, "STATIC", "not saved", (10, 44, 300), 301)
 for at in range(extra):
     child(top, "BUTTON", f"Item {at + 1}", (10 + at % 8 * 108, 76 + at // 8 * 26, 104), 1000 + at, 0x00010000)
-if sys.argv[4:] == ["fields"]:
+if "fields" in sys.argv[4:]:
     child(top, "STATIC", "Notes", (10, 80, 60), 2)
     child(top, "EDIT", "#401", (80, 80, 180), 401, 0x00810004)
     child(top, "STATIC", "Place", (280, 80, 60), 3)

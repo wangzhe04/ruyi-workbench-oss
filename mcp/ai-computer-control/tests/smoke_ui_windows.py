@@ -68,6 +68,27 @@ foreach ($file in 'a.txt', 'b.txt', 'c.txt') { $line = New-Object Windows.Contro
 """
 
 
+# A usual window, made with WinForms like many small programs: it can be activated, so only for a desktop that nobody sees (test_usual).
+_FORMS = """
+Add-Type -AssemblyName System.Windows.Forms
+$w = New-Object Windows.Forms.Form; $w.Text = 'TITLE'; $w.Width = 700; $w.Height = 420
+$said = New-Object Windows.Forms.Label; $said.Text = 'done 0'; $said.SetBounds(10, 340, 300, 24); $w.Controls.Add($said); $script:n = 0
+$did = { $script:n++; $said.Text = "done $($script:n)" }
+$button = New-Object Windows.Forms.Button; $button.Text = 'Save'; $button.SetBounds(10, 40, 90, 26); $button.Add_Click($did); $w.Controls.Add($button)
+$box = New-Object Windows.Forms.CheckBox; $box.Text = 'Agree'; $box.SetBounds(110, 40, 90, 26); $box.Add_CheckedChanged($did); $w.Controls.Add($box)
+$one = New-Object Windows.Forms.RadioButton; $one.Text = 'Fast'; $one.SetBounds(210, 40, 90, 26); $one.Add_CheckedChanged($did); $w.Controls.Add($one)
+$field = New-Object Windows.Forms.TextBox; $field.AccessibleName = 'Name'; $field.SetBounds(10, 80, 180, 26); $field.Add_TextChanged($did); $w.Controls.Add($field)
+$place = New-Object Windows.Forms.ComboBox; $place.AccessibleName = 'Place'; $place.DropDownStyle = 'DropDownList'; [void]$place.Items.AddRange(@('Oslo', 'Paris', 'Rome')); $place.SetBounds(210, 80, 120, 26)
+$place.Add_SelectedIndexChanged($did); $w.Controls.Add($place)
+$list = New-Object Windows.Forms.ListBox; $list.AccessibleName = 'Kinds'; [void]$list.Items.AddRange(@('Everything', 'Paper', 'Lamps')); $list.SetBounds(10, 120, 180, 80); $list.Add_SelectedIndexChanged($did); $w.Controls.Add($list)
+$tabs = New-Object Windows.Forms.TabControl; $tabs.SetBounds(10, 210, 380, 110); [void]$tabs.TabPages.Add('First'); [void]$tabs.TabPages.Add('Second'); $tabs.Add_SelectedIndexChanged($did); $w.Controls.Add($tabs)
+$menu = New-Object Windows.Forms.MenuStrip; $top = $menu.Items.Add('Sort'); [void]$top.DropDownItems.Add('By price', $null, $did); $w.Controls.Add($menu); $w.MainMenuStrip = $menu
+$end = New-Object Windows.Forms.Timer; $end.Interval = 120000; $end.Add_Tick({ $w.Close() }); $end.Start()
+$w.Add_Shown({ [Console]::Out.WriteLine([int64]$w.Handle); [Console]::Out.Flush() })
+[void]$w.ShowDialog()
+"""
+
+
 def check(cond, msg):
     print(f"  [{'ok  ' if cond else 'FAIL'}] {msg}")
     if not cond:
@@ -75,13 +96,13 @@ def check(cond, msg):
 
 
 class Window:
-    def __init__(self, extra=90, delay=0, wpf=False, lines=False, fields=False):
-        self.title, self.wpf = f"Ruyi smoke {os.getpid()} {time.time_ns() % 100000}", wpf
-        if wpf:
-            script = _WPF.replace("TITLE", self.title).replace("DELAY", str(max(1, delay))).replace("LIST\n", _LIST if lines else "\n")
+    def __init__(self, extra=90, delay=0, wpf=False, lines=False, fields=False, forms=False, usual=False):
+        self.title, self.wpf = f"Ruyi smoke {os.getpid()} {time.time_ns() % 100000}", wpf or forms
+        if wpf or forms:
+            script = (_FORMS if forms else _WPF).replace("TITLE", self.title).replace("DELAY", str(max(1, delay))).replace("LIST\n", _LIST if lines else "\n")
             cmd = ["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode()]
         else:
-            cmd = [sys.executable, "-X", "utf8", os.path.join(_ROOT, "tests", "ui_window.py"), self.title, str(extra), str(delay), *(["fields"] if fields else [])]
+            cmd = [sys.executable, "-X", "utf8", os.path.join(_ROOT, "tests", "ui_window.py"), self.title, str(extra), str(delay), *(["fields"] if fields else []), *(["usual"] if usual else [])]
         self.process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
         self.handle = int(self.process.stdout.readline())
         time.sleep(1.5 if wpf else 0.3)
@@ -155,6 +176,70 @@ def test_unfocused():
         left = e
     # The windows of this test can never take the keyboard, so they do not show it. A usual one (WinForms) in the background: 2.0 s for each act with it, 0.003 s without.
     check(left == 0 and uia_rows.client().IUIAutomation is own.IUIAutomation, f"Windows does not give the focus by itself ({left!r})")
+
+
+def test_usual():
+    print("windows that could come to the front, on a desktop that nobody sees")
+    import msvcrt
+    import win32con
+    import win32event
+    import win32process
+    import win32service
+    name = f"RuyiSmoke{os.getpid()}"
+    desk = win32service.CreateDesktop(name, 0, 0x10000000, None)      # what is started there stays there: nobody's front window, keyboard or pointer can be taken
+    with tempfile.TemporaryFile() as out:
+        how = win32process.STARTUPINFO()
+        how.lpDesktop, how.dwFlags, how.hStdOutput, how.hStdError = name, win32con.STARTF_USESTDHANDLES, msvcrt.get_osfhandle(out.fileno()), msvcrt.get_osfhandle(out.fileno())
+        os.set_handle_inheritable(how.hStdOutput, True)
+        run, thread, _, _ = win32process.CreateProcess(None, subprocess.list2cmdline([sys.executable, "-X", "utf8", os.path.abspath(__file__), "there"]), None, None, True, win32con.CREATE_NO_WINDOW, None, None, how)
+        thread.Close()
+        if win32event.WaitForSingleObject(run, 150000):
+            win32process.TerminateProcess(run, 9)
+        code = win32process.GetExitCodeProcess(run)
+        out.seek(0)
+        said = out.read().decode("utf-8", "replace")
+    rows = [line for line in said.splitlines() if line.startswith("  [")]
+    desk.CloseDesktop()
+    print("\n".join(rows))
+    check(code == 0 and len(rows) > 15, f"all of it has been done there ({len(rows)}, {code}) {said[-600:] if code else ''}")
+
+
+def there():
+    """Runs on that desktop. Windows gives no window the front there, but a program that was made active has an active window and a focus."""
+    import ctypes
+    from ctypes import wintypes as w_
+    user = ctypes.windll.user32
+
+    class Info(ctypes.Structure):
+        _fields_ = [("size", w_.DWORD), ("flags", w_.DWORD), *[(name, w_.HWND) for name in ("active", "focus", "capture", "menu", "moved", "caret")], ("rect", w_.RECT)]
+
+    def active(window):
+        row = Info(ctypes.sizeof(Info))
+        user.GetGUIThreadInfo(user.GetWindowThreadProcessId(w_.HWND(window), None), ctypes.byref(row))
+        return row.active or 0, row.focus or 0
+    do, took = uia._do, []
+
+    def timed(how, sure):
+        def call():
+            began = time.perf_counter()
+            try:
+                return how()
+            finally:
+                took.append((time.perf_counter() - began) * 1000)
+        return do(call, sure)
+    uia._do = timed
+    plain = [("Save", {}), ("Agree", {}), ("Name", dict(action="set_value", text="Ada")), ("Notes", dict(action="set_value", text="Ada", control_type="Edit")),
+             ("Place", dict(action="set_value", text="Rome", control_type="ComboBox")), ("Lamps", dict(control_type="ListItem"))]
+    forms = [("Save", {}), ("Agree", {}), ("Fast", {}), ("Name", dict(action="set_value", text="Ada")), ("Place", dict(action="set_value", text="Rome", control_type="ComboBox")),
+             ("Lamps", dict(control_type="ListItem")), ("Second", dict(control_type="TabItem")), ("Sort", dict(control_type="MenuItem"))]
+    for kind, acts, how in (("plain", plain, dict(extra=0, fields=True, usual=True)), ("WinForms", forms, dict(forms=True))):
+        with Window(**how) as w:
+            for name, more in acts:
+                took[:], was = [], active(w.handle)
+                out = step(w, name, **more)
+                now = active(w.handle)
+                # The call itself takes some milliseconds. Two seconds are the time for which Windows tries to fetch a window to the front.
+                check(out.get("ok") and out.get("seen") and took and max(took) < 1000, f"{kind}: {out.get('control', name)} {more.get('action', '')} ({step.took:.0f} ms, the call {sum(took):.0f}), {'another focus within it' if now != was else 'its focus stays'}{'' if out.get('seen') else ' ' + str(out)[:300]}")
 
 
 def test_told():
@@ -277,8 +362,8 @@ def test_slow():
 
 
 if __name__ == "__main__":
-    tests = {test.__name__: test for test in (test_plain, test_unfocused, test_told, test_labels, test_drawn, test_lines, test_place, test_failing, test_slow)}
-    for name in sys.argv[1:] or tests:
+    tests = {test.__name__: test for test in (test_plain, test_unfocused, test_usual, test_told, test_labels, test_drawn, test_lines, test_place, test_failing, test_slow)}
+    for name in [] if sys.argv[1:] == ["there"] and not there() else sys.argv[1:] or tests:
         tests[name]()
     print("\nOK" if not _FAILURES else f"\nFAILED: {len(_FAILURES)} assertion(s)\n" + "\n".join("  - " + m for m in _FAILURES))
     raise SystemExit(1 if _FAILURES else 0)
