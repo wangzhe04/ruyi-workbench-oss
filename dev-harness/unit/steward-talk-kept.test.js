@@ -1825,3 +1825,80 @@ test('coming back: a button that is drawn stands for its line, one that was pres
   assert.equal(page.buttons().length, 0);
   assert.equal(notDone().length, 2, 'no buttons: both lines');
 });
+
+// ── The place in the talk ─────────────────────────────────────────────────────────────────────────────────────────────────
+async function longVisit() {
+  page.visit = { ...isBack('2026-12-26T06:00:00.000Z'), newVisit: false };
+  for (let i = 0; i < 30; i++) page.history.push(stored(`2026-12-26T06:${10 + i}:00.000Z`, { say: 'line ' + i }));
+  await open(); await tick(1);
+  return () => page.feed.scrollHeight - page.feed.clientHeight;
+}
+test('leaving while he answers: the place belongs to that one return, later ones have their own', async () => {
+  const end = await longVisit(), { feed } = page;
+  type('and the rest?'); void page.composer.submit(); await tick();
+  feed.scrollTop = 120; await tick(1);
+  leave(); await back();
+  assert.equal(feed.scrollTop, 120);
+  feed.scrollTop = end(); await tick(1);
+  page.streams[0].reply(); await tick();
+  leave(); await back();
+  assert.equal(feed.scrollTop, end(), 'read to the end meanwhile');
+  // A visit that cannot be fetched uses the place up as well.
+  feed.scrollTop = 120; await tick(1); leave();
+  const { visit } = page; page.visit = Promise.reject(new Error('no answer')); await back(); page.visit = visit;
+  assert.equal(feed.scrollTop, 120);
+  feed.scrollTop = end(); await tick(1); leave(); await back();
+  assert.equal(feed.scrollTop, end());
+});
+
+test('a new conversation has its place, too, from the first look away', async () => {
+  page.reset = { ok: true, startedAt: '2026-12-27T06:00:00.000Z', visit: { startedAt: '2026-12-27T06:00:00.000Z' } };
+  document.getElementById('stewardNewConversation').click(); await tick();
+  assert.ok(page.calls.some(([route]) => route === '/api/steward/reset'));
+  page.visit = { ...isBack('2026-12-27T06:00:00.000Z'), newVisit: false };
+  for (let i = 0; i < 30; i++) page.history.push(stored(`2026-12-27T06:${10 + i}:00.000Z`, { say: 'line ' + i }));
+  await page.conversation.appendSince('2026-12-27T06:00:00.000Z'); await tick(1);
+  page.feed.scrollTop = 80; await tick(1); page.feed.scrollTop = 60; await tick(1);
+  leave(); await back();
+  assert.equal(page.feed.scrollTop, 60);
+});
+
+test('new words below the place they came back to are announced at the edge, and the button leads to the first of them', async context => {
+  const end = await longVisit(), { feed } = page;
+  // One below the other, as tall as what is in them.
+  const rowsOf = () => feed.children, tall = row => (row.below().length + 1) * 20;
+  const every = Object.getPrototypeOf(feed), before = every.getBoundingClientRect;
+  context.after(() => { every.getBoundingClientRect = before; });
+  every.getBoundingClientRect = function () {
+    if (this === feed) return { top: 0, bottom: 200, height: 200, width: 600 };
+    const at = rowsOf().indexOf(this); if (at < 0) return { top: 0, bottom: 20, height: 20, width: 600 };
+    const top = rowsOf().slice(0, at).reduce((sum, row) => sum + tall(row), 0) - feed.scrollTop;
+    return { top, bottom: top + tall(this), height: tall(this), width: 600 };
+  };
+  const sign = () => document.querySelector('.steward-new-below');
+  const news = (at, text) => page.history.push(stored(`2026-12-26T07:${at}:00.000Z`, { say: text, trigger: { kind: 'inbox', sessionId: 'sess_T', title: 'Weekly', turnSeq: 1 } }));
+  feed.scrollTop = 60; await tick(1);
+  leave(); await back();
+  assert.equal(sign(), null, 'nothing has come');
+  leave(); news('10', 'the first new one'); news('11', 'the second'); await back(); await tick(2);
+  assert.equal(feed.scrollTop, 60, 'the place stays');
+  assert.equal(sign()?.textContent, t('stewardShell.chat.newBelow'));
+  const first = rowsOf().find(row => row.textContent.includes('the first new one'));
+  assert.ok(first.getBoundingClientRect().top > 200);
+  sign().click(); await tick(2);
+  assert.ok(first.getBoundingClientRect().top < 200 && feed.scrollTop > 60, 'it is in sight');
+  assert.equal(sign(), null);
+  // By itself, while somebody reads further up; whoever scrolls there alone needs no button any more. At the end nothing is announced.
+  feed.scrollTop = 60; await tick(1); news('12', 'by itself');
+  await page.conversation.appendSince('2026-12-26T07:11:00.000Z'); await tick(2);
+  assert.ok(sign());
+  feed.scrollTop = end(); await tick(2);
+  assert.equal(sign(), null);
+  news('13', 'and one more'); await page.conversation.appendSince('2026-12-26T07:12:00.000Z'); await tick(2);
+  assert.ok(sign() === null && feed.scrollTop >= end());
+  // A new conversation has nothing below.
+  feed.scrollTop = 0; await tick(1); news('14', 'the last one'); await page.conversation.appendSince('2026-12-26T07:13:00.000Z'); await tick(2);
+  assert.ok(sign());
+  page.reset = { ok: true, startedAt: '2026-12-26T08:00:00.000Z' }; document.getElementById('stewardNewConversation').click(); await tick();
+  assert.equal(sign(), null);
+});

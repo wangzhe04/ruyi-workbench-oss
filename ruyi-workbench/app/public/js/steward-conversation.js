@@ -17,7 +17,7 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 // 「SVG 路径只许住在 icons.js」——所以本文件一条 path 都不写，只按名字取件（steward-board /
 // steward-drawer / steward-settings 三个消费方走的也是这条 import，不是第二份路径常量）。
 import { icon } from './icons.js';
-import { answeredBefore, awayReport, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
+import { answeredBefore, awayReport, feedPlace, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
 import { isNextLook, LOOK_EVENT } from './look.js';
 import { presentReturn, refreshReturn, returnInUse } from './look-return.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
@@ -1195,15 +1195,6 @@ function engineProblemSay(info, state, t) {
   return !stewardEngineOffer(cfg) ? t('stewardShell.chat.needModel') : t(settingsChoose(cfg) ? 'stewardShell.chat.engineUnsupported' : 'stewardShell.chat.chooseModel');
 }
 
-// 来到这一页先看到问候那一行（等你的几件就在它下面）；同一次到访里回来的，原来在哪还在哪。回 true = 摆了位置，false = 照旧在末尾。
-function placeArrival(feed, greeting, held) {
-  if (held) feed.scrollTop = held.place;
-  else if (!greeting || [...feed.children].some(row => row.classList.contains('steward-msg-user') && row.dataset.sentAt)) return false;   // 没有问候可看，或他已经开口了
-  else if (feed.querySelector('.steward-msg') === greeting) feed.scrollTop = 0;   // 上头只有「看更早的对话」：连它一起露着
-  else greeting.scrollIntoView({ block: 'start' });
-  return true;
-}
-
 export function createStewardConversation({
   api = async () => null,
   state = null,
@@ -1401,23 +1392,7 @@ export function createStewardConversation({
     return null;
   }
 
-  // 人在不在末尾，只听对话流自己的滚动（同 chat-scroll.js）：往上挪一点就是要往上读，回到末尾附近又跟着走。不在改动之前去量 ——
-  // 输入框长高几行，对话流就矮了几行，这时没有滚动事件，量出来却像是人往上翻过，此后的话与按钮全落在看不见的地方。
-  let atEnd = true, placeSeen = 0;
-  function toEnd() {
-    const feed = feedEl();
-    if (!feed) return;
-    feed.scrollTop = feed.scrollHeight;
-    atEnd = true;
-    placeSeen = feed.scrollTop;
-  }
-  function follow() { if (atEnd) toEnd(); }
-  function noteScroll() {
-    const feed = feedEl(), left = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-    if (feed.scrollTop < placeSeen && left > 1) atEnd = false;
-    else if (left < 40) atEnd = true;
-    placeSeen = feed.scrollTop;
-  }
+  const place = feedPlace({ feedEl, t }), { toEnd, follow } = place;   // 人在对话流的哪儿、离开时停在哪、回来时底下有没有新的话（steward-away.js）
 
   const { rowCame, rowPressed, sinceReturn, placeAmong } = rowsOfPage();
   let feedRowRevision = 0, around = [], rowPlace = null;   // around：重画时留在屏上的几行；rowPlace：下一行排在谁前面（平时都空着，排在最后）
@@ -3209,6 +3184,7 @@ export function createStewardConversation({
     if (!messages.length) return 0;
     const rendered = renderHistorySince(messages, since);
     if (!rendered) return 0;
+    place.came(since);
     // W2-1 同款：这一轮里管家自己开／续的线程，追加完就直接展示（收件箱回合尤其需要 ——
     // 用户根本没在跟管家说话，屏幕上得自己把结果摆出来）。
     let lastStamp = null;
@@ -3220,16 +3196,15 @@ export function createStewardConversation({
     return rendered;
   }
 
-  // lain：这一页画过的那次到访；left：离开管家页那一刻人在哪（藏起来的滚动区读不到、也记不对，resetConversation 当场记下）。
-  let lain = '', left = null;
+  let lain = '';   // 这一页画过的那次到访
 
   // 这一次到访的页面：「你不在的时候」在最上面，这一次说过的话接在下面，最上头是看更早的。stays 说哪几行不拿走：记录里的话按时间排在它们之间。
-  function layVisit(visit, messages, stays, keepReport = false) {
+  function layVisit(visit, messages, stays, keepReport = false, lastSeen = '') {
     const feed = feedEl(), pending = Array.isArray(visit.pending) ? visit.pending : [], { keep, open } = visitRows([...feed.children], row => ![digestRow, firstRunRow, cardRow].includes(row) && !(row.dataset.quiet && messages.some(m => m?.createdAt === row.dataset.createdAt)) && stays(row)), goes = row => !keep.has(row) && !(keepReport && row === digestRow);   // 巡检那行灰字一行顶记录里的好几条：记录里有的就整行重画，不留着再数一遍
     visitStartedAt = String((visit.visit && visit.visit.startedAt) || '');   // 画上了才算：没画成的，下一次一动再来
-    const held = lain && lain === visitStartedAt ? left || { atEnd, place: feed.scrollTop } : null;
-    lain = visitStartedAt; left = null;
-    if (held) atEnd = held.atEnd;
+    lastSeen ||= place.back();
+    const held = lain && lain === visitStartedAt ? place.now() : null;
+    lain = visitStartedAt;
     pickerThreads = Array.isArray(visit.threads) ? visit.threads : []; setPresence({ pendingCount: pending.length });
     clearFeed(goes); giveBackUndelivered(messages, goes); resealThreads();
     // 走查 #2：一条线程、一件事都没有（全新安装、走完向导回来）时不说「你回来了。没有新事」，仍是首跑那条自我介绍 ＋ 示例 ＋ 引导入口。
@@ -3247,8 +3222,8 @@ export function createStewardConversation({
     if (visit.earlier) { const box = offerEarlier(); if (open) box?.querySelector('button')?.click(); }   // 刚按开过：新框直接展开，不让人再按一次
     moveAvatarTo([...feed.querySelectorAll('.steward-msg-ruyi')].at(-1));
     restoreHandOffs();
-    if (held?.atEnd && held.place > 0) toEnd();   // 停在 0 = 那时一屏就装下了，不算「跟着末尾」
-    else if (placeArrival(feed, [digestRow, firstRunRow].find(row => row?.isConnected), held)) { atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40; placeSeen = feed.scrollTop; }
+    place.drawn([digestRow, firstRunRow].find(row => row?.isConnected), held);
+    place.came(held ? lastSeen : '');
   }
 
   async function enterVisit() {
@@ -3257,7 +3232,7 @@ export function createStewardConversation({
     // 配置还没到（开机头一拍就在管家视角）：这一次不算到访过，配置到了那一拍再来（steward-shell.js syncStewardShellAvailability）。
     if (!(state && state.config && state.config.stewardEnabledV1 === true)) { entered = false; return null; }
     if (!syncEngineGate()) { renderEngineGate(); return null; }
-    const request = ++visitRevision, stale = () => activeVisit !== request || generation !== conversationGeneration || resetBusy; setActiveVisit(request);   // a return can overtake the visit before it: only the latest request owns the report
+    const lastSeen = place.back(), request = ++visitRevision, stale = () => activeVisit !== request || generation !== conversationGeneration || resetBusy; setActiveVisit(request);   // a return can overtake the visit before it: only the latest request owns the report
     try {
       // 页面自己打开的（窗口没有焦点）：照样画，但不算你来过；你一动，下面的 cameBack 会再报一次。
       const visit = await api('/api/steward/visit', { method: 'POST', body: JSON.stringify(doc().hasFocus() ? {} : { here: false }) });
@@ -3270,7 +3245,7 @@ export function createStewardConversation({
       if (visitStartedAt && preserveFeed()) { restoreHandOffs(); return visit; }
       const messages = (history && history.session && Array.isArray(history.session.messages)) ? history.session.messages : [];
       lastRenderedAt = '';   // 117j W2-4：整屏重画,水位跟着归零——renderHistorySince 会把它重新推上去
-      layVisit(visit, messages, row => sinceReturn(row, visit));   // 每次画都留住回来以后做的；记录里已有的行由 createdAt 认，不画两遍
+      layVisit(visit, messages, row => sinceReturn(row, visit), false, lastSeen);   // 每次画都留住回来以后做的；记录里已有的行由 createdAt 认，不画两遍
       return visit;
     } catch (error) {
       if (stale() || preserveFeed()) return null;
@@ -3397,10 +3372,10 @@ export function createStewardConversation({
       const result = await api('/api/steward/reset', { method: 'POST', body: '{}' });
       if (!result?.ok) throw new Error(JSON.stringify({ ok: false, error: result?.error }));   // 与 api() 抛的同形：码留着
       clearFeed();
-      visitStartedAt = String(result.startedAt || '');
+      lain = visitStartedAt = String(result.startedAt || '');
       lastRenderedAt = visitStartedAt;
       entered = true;
-      appendSteward(t('stewardShell.chat.newConversationDone'), '');
+      appendSteward(t('stewardShell.chat.newConversationDone'), ''); place.came('');
       if (!unsent.length) composerNote('');
     } catch (error) {
       composerNote(t('stewardShell.chat.newConversationFailed') + ' ' + stewardReason(error, t) + (waits ? ' ' + t('stewardShell.chat.handOffDraftBusy') : ''));
@@ -3418,7 +3393,7 @@ export function createStewardConversation({
       if (digestRow?.isConnected && digestVisit) presentReturn(digestRow, digestVisit, openReturnThread, isNextLook());
       if (!engineGated) syncWelcomePreview();
     });
-    feedEl()?.addEventListener('scroll', noteScroll, { passive: true }); keepEndInView(feedEl(), toEnd);
+    feedEl()?.addEventListener('scroll', place.scrolled, { passive: true }); keepEndInView(feedEl(), toEnd);
     feedEl()?.addEventListener('click', event => { if (event.target.closest?.('button')) rowPressed(event.target.closest('.steward-msg')); }, true);   // 哪一枚都算：回执里的「撤回」、交付卡上的也是
     const avatar = byId('stewardAvatar');
     if (avatar) {
@@ -3545,7 +3520,7 @@ export function createStewardConversation({
     enterVisit,
     ensureVisit,
     syncEngineGate,   // 走查 #1：config 每次刷新由 steward-shell 先调它，再调 ensureVisit
-    resetConversation: () => { left ||= { atEnd, place: placeSeen }; resetConversation(); },
+    resetConversation: () => { place.leave(lastRenderedAt); resetConversation(); },
     sendToSteward,
     streaming: () => streaming,   // 这一页自己正画着一条回话：steward-shell.js 就不再从记录里补
     sendQueueFull,   // 走查 S-13

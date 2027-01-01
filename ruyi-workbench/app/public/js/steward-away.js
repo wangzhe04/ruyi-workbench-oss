@@ -205,3 +205,68 @@ export function rowsOfPage() {
     placeAmong: (rows, at) => rows.find(row => (Date.parse(row.dataset.createdAt) || came.get(row)) > Date.parse(at)) || null,
   };
 }
+
+// ── Where the person is in the talk ─────────────────────────────────────────────────────────────────────────────────────────
+// Whoever is at the end goes along with what is added; whoever reads further up stays there. Only the scrolling of the feed itself tells which: when the box
+// below grows by some lines the feed gets lower without a scroll event, and measured then it would look as if they had gone up.
+// Back from the workbench they are where they were, and when something came meanwhile that is out of sight, a word at the lower edge says so and leads to it.
+export function feedPlace({ feedEl, t }) {
+  let atEnd = true, seen = 0;
+  let left = null;               // where they were when they left. A hidden feed has no place, so it is noted at that moment and used up by the return
+  let news = null, mark = '', sign = null;   // the first new row they have not seen; the time of the last one before it
+  const below = row => row.getBoundingClientRect().top > feedEl().getBoundingClientRect().bottom - 24;
+  function toEnd() {
+    const feed = feedEl();
+    if (!feed) return;
+    feed.scrollTop = feed.scrollHeight;
+    atEnd = true; seen = feed.scrollTop;
+  }
+  function goTo(top) { const feed = feedEl(); feed.scrollTop = top; seen = feed.scrollTop; }
+  function show() {
+    if (!news?.isConnected || !below(news)) { news = null; mark = ''; sign?.remove(); return; }
+    sign ||= button('steward-new-below', t('stewardShell.chat.newBelow'), () => {
+      if (news) goTo(feedEl().scrollTop + news.getBoundingClientRect().top - feedEl().getBoundingClientRect().top - 12);
+      show(); byId('stewardComposerInput')?.focus({ preventScroll: true });
+    });
+    sign.dataset.i18n = 'stewardShell.chat.newBelow';
+    if (!sign.isConnected) byId('stewardComposer')?.prepend(sign);
+  }
+  return {
+    toEnd,
+    follow() { if (atEnd) toEnd(); },
+    scrolled() {
+      const feed = feedEl(), rest = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+      if (feed.scrollTop < seen && rest > 1) atEnd = false;
+      else if (rest < 40) atEnd = true;
+      seen = feed.scrollTop;
+      if (news) show();
+    },
+    // last: the time of the newest row on the page. Told again and again while they are away; the first time counts.
+    leave(last) { left ||= { atEnd, place: seen, last: mark || last }; },
+    // They are here again, before anything is asked of the server: from now on only what is on the screen counts, for they may scroll at once.
+    back() {
+      const was = left;
+      if (!was || !feedEl()?.clientHeight) return '';
+      left = null; atEnd = was.atEnd;
+      if (atEnd && was.place > 0) toEnd(); else goTo(was.place);   // 0: everything was in sight, that is not "at the end"
+      return was.last;
+    },
+    now: () => ({ atEnd, place: feedEl().scrollTop }),
+    // A visit has been drawn. held: it is the one they were in, and where. Else the greeting comes first, what waits stands right below it.
+    drawn(greeting, held) {
+      const feed = feedEl();
+      if (held?.atEnd && held.place > 0) { toEnd(); return; }
+      if (held) feed.scrollTop = held.place;
+      else if (!greeting || [...feed.children].some(row => row.classList.contains('steward-msg-user') && row.dataset.sentAt)) return;   // no greeting, or they have begun to talk
+      else if (feed.querySelector('.steward-msg') === greeting) feed.scrollTop = 0;   // above it stands only "earlier talk": that is in sight, too
+      else greeting.scrollIntoView({ block: 'start' });
+      atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40; seen = feed.scrollTop;
+    },
+    // Something was added, or all of it was taken away ('' then). since: the time of the last row they had.
+    came(since) {
+      mark ||= since || '';
+      if (mark && !news?.isConnected) news = [...feedEl().children].find(row => row.classList.contains('steward-msg-ruyi') && String(row.dataset.createdAt || '') > mark) || null;
+      show();
+    },
+  };
+}

@@ -436,6 +436,28 @@
 .steward-target-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steward-target-clear { flex: 0 0 auto; opacity: 0.6; }
 
+/* 回来时停在原来那一处，底下又有新的话：输入区上沿正中一枚小药丸，按一下带过去。「不在」就是不在 DOM 里（steward-away.js feedPlace）。 */
+.steward-new-below {
+  position: absolute;
+  bottom: calc(100% + var(--sp-2));
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  min-height: 30px;
+  padding: 0 var(--sp-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.steward-new-below:hover { background: var(--panel-2); border-color: var(--accent); }
+.steward-new-below:focus-visible { outline: none; box-shadow: var(--ring); }
+
 .steward-target-picker {
   position: absolute;
   bottom: 100%;
@@ -480,7 +502,7 @@
 .steward-target-option[aria-selected="true"] { background: var(--panel-3); }
 .steward-target-name, .steward-target-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steward-target-name { flex: 1 1 auto; min-width: 0; }
-.steward-target-folder { flex: 0 1 auto; max-width: 40%; color: var(--muted); }
+.steward-target-folder { flex: 0 4 auto; min-width: 4.5em; max-width: 40%; text-align: end; color: var(--muted); }   /* 放不下时文件夹先让，名字后让；整份都在悬停提示里 */
 .steward-target-option:focus-visible { outline: none; box-shadow: var(--ring); }
 
 /* 输入框右侧的两枚圆键：「+」（133e 起是真按钮：添加文件／另起一件的小浮层）与发送键。语音输入是 127-⑦ 的独立麦克风键，

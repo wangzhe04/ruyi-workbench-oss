@@ -512,6 +512,7 @@
 :root[data-look="next"] .steward-status { grid-row: 7; }
 :root[data-look="next"] .look-words { grid-row: 6; display: flex; align-items: center; height: 40px; margin-left: -8px; }
 :root[data-look="next"] .steward-composer { margin-bottom: 0; }
+:root[data-look="next"] .steward-new-below { bottom: calc(100% + 56px); }   /* above the line with what has knocked */
 :root[data-look="next"] .steward-say { font-size: var(--fs-base); line-height: var(--lh-body); }
 /* His word begins with one larger sentence. When he greets it is the largest on the page; what he asks for stands below it. */
 :root[data-look="next"] .steward-say > .is-lead { font: 400 var(--look-fs-lead)/1.6 var(--font); color: var(--look-full); }
@@ -1196,7 +1197,7 @@
   :root[data-look="next"] .has-page > .look-his-words { top: 0; right: 0; left: 0; height: var(--look-head); padding: 6px 16px; background: var(--look-side); pointer-events: auto; }
   :root[data-look="next"] .look-his { position: absolute; grid-area: auto; inset: 0 0 var(--his-clear, 112px); z-index: 31; border: 0; }
   :root[data-look="next"] .look-his-body > * { max-width: 640px; }
-  :root[data-look="next"] .has-page > .steward-stage > :not(.steward-composer, .look-words, .steward-status) { visibility: hidden; }   /* the keyboard does not go below the page */
+  :root[data-look="next"] .has-page > .steward-stage > :not(.steward-composer, .look-words, .steward-status), :root[data-look="next"] .has-page .steward-new-below { visibility: hidden; }   /* the keyboard does not go below the page */
   :root[data-look="next"] .side-open .steward-shell:not(.has-page) > .look-his-words { display: none; }   /* a thread lies there, with its own way out */
 }
 @container frame (max-width: 999px) {
