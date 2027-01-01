@@ -10541,6 +10541,7 @@
         "accMemoryImportStore",
         "addMemoryRelation",
         "addMemoryRelations",
+        "agentInstructionBelow",
         "agentInstructionChain",
         "agentInstructionImportFile",
         "agentInstructionImportStore",
@@ -10634,6 +10635,7 @@
         "memoryLossCount",
         "memoryLosses",
         "memoryLossesSince",
+        "memoryLostIs",
         "memoryMaintenanceAllowed",
         "memoryMaintenanceRevision",
         "memoryMapLimit",
@@ -10684,6 +10686,7 @@
         "memoryToolLibraryCurrentFast",
         "memoryToolLibrarySnapshot",
         "memoryToolLibraryVersion",
+        "memoryToolRead",
         "memoryToolRelations",
         "memoryToolSupersededStatus",
         "memoryUnlinkFailedText",
@@ -40522,6 +40525,7 @@
       "file": "13bu-memory-folders.js",
       "layer": "unclassified",
       "provides": [
+        "MEMORY_PAIR_SHOWS",
         "MEMORY_PROJECT_NAME_MAX",
         "aboutMemoryFolder",
         "bothMemoryRelationFiles",
@@ -40726,6 +40730,13 @@
           "symbol": "fmVal",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "MEMORY_NOTE_CHANGED",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -42950,6 +42961,13 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "MEMORY_KEY_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "memoryProjectKey",
           "kinds": [
             "call"
@@ -43427,6 +43445,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "memoryLossesSince",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryLostIs",
           "kinds": [
             "call"
           ]

@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 210,
-    "providedSymbols": 6576,
-    "requiredSymbols": 6801,
+    "providedSymbols": 6580,
+    "requiredSymbols": 6804,
     "edges": 1530,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -10761,6 +10761,7 @@
         "accMemoryImportStore",
         "addMemoryRelation",
         "addMemoryRelations",
+        "agentInstructionBelow",
         "agentInstructionChain",
         "agentInstructionImportFile",
         "agentInstructionImportStore",
@@ -10854,6 +10855,7 @@
         "memoryLossCount",
         "memoryLosses",
         "memoryLossesSince",
+        "memoryLostIs",
         "memoryMaintenanceAllowed",
         "memoryMaintenanceRevision",
         "memoryMapLimit",
@@ -10904,6 +10906,7 @@
         "memoryToolLibraryCurrentFast",
         "memoryToolLibrarySnapshot",
         "memoryToolLibraryVersion",
+        "memoryToolRead",
         "memoryToolRelations",
         "memoryToolSupersededStatus",
         "memoryUnlinkFailedText",
@@ -40858,6 +40861,7 @@
       "layer": "unclassified",
       "note": "3.4 忆3: use another project's notes, merge, separate, rename, delete; the moving of notes between projects and its continuation after a crash; GET/POST /api/memory/folder (called only through MemoryFolderHooks)",
       "provides": [
+        "MEMORY_PAIR_SHOWS",
         "MEMORY_PROJECT_NAME_MAX",
         "aboutMemoryFolder",
         "bothMemoryRelationFiles",
@@ -41062,6 +41066,13 @@
           "symbol": "fmVal",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "MEMORY_NOTE_CHANGED",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -43300,6 +43311,13 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "MEMORY_KEY_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "memoryProjectKey",
           "kinds": [
             "call"
@@ -43779,6 +43797,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "memoryLossesSince",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryLostIs",
           "kinds": [
             "call"
           ]
@@ -67404,6 +67429,7 @@
       "from": "13bu-memory-folders.js",
       "to": "06d-memory-domain.js",
       "symbols": [
+        "MEMORY_NOTE_CHANGED",
         "addMemoryRelations",
         "cleanMemoryDate",
         "dropMemoryRelations",
@@ -70361,6 +70387,7 @@
       "from": "13k1-thread-memory.js",
       "to": "06da-memory-folders.js",
       "symbols": [
+        "MEMORY_KEY_RE",
         "memoryProjectKey",
         "memoryStoredFor",
         "projectKeyForCwd"
@@ -70522,6 +70549,7 @@
         "memoryLibraryFor",
         "memoryLossCount",
         "memoryLossesSince",
+        "memoryLostIs",
         "memoryRetrievalKey",
         "resolveMemoryPreflight",
         "threadWithMemoriesNow"

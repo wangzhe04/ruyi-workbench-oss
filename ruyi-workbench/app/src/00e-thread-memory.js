@@ -167,7 +167,7 @@ const threadMemoryCalled = (row, rows) => (rows.some(other => other.id === row.i
 function threadMemoryWithdrawn(session, checked, pack, { gone = [], library = null, counts = () => false } = {}) {
   const taken = threadMemoryTaken(session), names = rows => [...new Set(rows.map(row => {
     const now = library?.byKey.get(threadMemoryRowKey(row)), name = threadMemoryCalled(row, [...taken, ...gone, ...(library?.byId.get(row.id) || [])]);
-    return now && counts(now) ? pack.memoryFormer(name) : name;   // by that name there is one that counts
+    return now && counts(now) && threadMemoryOne(row, library) !== now ? pack.memoryFormer(name) : name;   // by that name there is another one that counts
   }))].join(', ');
   return [checked && threadMemoryMode(session) !== 'off' && Array.isArray(session.memoryPins) ? pack.memoryWithdrawn : '', taken.length ? pack.memoryTaken(names(taken)) : '', gone.length ? pack.memoryOutdated(names(gone)) : ''].filter(Boolean).join('\n');
 }

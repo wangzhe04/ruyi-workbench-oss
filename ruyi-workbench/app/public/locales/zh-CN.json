@@ -8761,7 +8761,7 @@
   ,"threadMemory.by.stewardWhy": "管家分的 · {{why}}"
   ,"threadMemory.by.core": "每条线程都有"
   ,"threadMemory.fromSteward": "管家记得的"
-  ,"threadMemory.state.noRoom": "太多了，放不下。它只看到了名字。"
+  ,"threadMemory.state.noRoom": "太多了，放不下。它最多只看到名字。"
   ,"threadMemory.state.expired": "过期了，没有给它。"
   ,"threadMemory.state.gone": "记忆库里已经没有这条了。"
   ,"threadMemory.state.otherProject": "是别的项目的，没有给它。"

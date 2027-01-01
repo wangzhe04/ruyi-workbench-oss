@@ -131,7 +131,7 @@ async function memoryLentNow(session, library, cwd) {
 // the thread are others, one of its notes was written over or is gone, the steward has changed what he knows, or one of them has run out. notes: those that can be given here; without it, all there are.
 function memoryWatch(session, notes) {
   const stored = () => threadMemoryStored.get(session?.id), then = stored(), losses = memoryLossCount, told = stewardMemoryWriteEpoch, at = Date.now();
-  const lost = () => { const since = memoryLossesSince(losses), own = since?.length && notes ? new Set(notes().map(note => note.id)) : null; return !since || since.some(one => !own || own.has(one.id)); };
+  const lost = () => { const since = memoryLossesSince(losses), own = since?.length && notes ? notes() : null; return !since || since.some(one => !own || own.some(note => memoryLostIs(one, note))); };
   return () => stored() !== then || lost() || stewardMemoryWriteEpoch !== told && (session?.memoryPins || []).some(pin => pin?.scope === 'steward') || (notes?.() || []).some(note => memoryIsExpired(note) && !memoryIsExpired(note, at));
 }
 // send(check, without): puts a request together and sends it; check is called right before it goes out (04h providerModelPostOnce), for each try of it. If
@@ -146,51 +146,58 @@ async function sendWithThreadMemory(session, guard, send, notes) {
   }
 }
 
-// For a summary: { view(rows), current(), check() }. A summary takes minutes, with several requests, and stands in the conversation from then on. If the person took
-// a memory away meanwhile, no further request goes out (check), and what was written is thrown away (current), or the note would come back with it; that as well if
-// a note that was read was deleted, moved out of the project or has run out meanwhile. What else is written into the library is no matter.
+// For a summary: { view(rows), current(), ready(), check() }. A summary takes minutes, with several requests, and stands in the conversation from then on. If the person took
+// a memory away meanwhile, no further request goes out (ready, and right before it check), and what was written is thrown away (current), or the note would come back with it; that as well if
+// a note that was read was deleted, moved out of the project or has run out meanwhile. What else is written into the library is no matter. ready looks at the files as well.
 async function memoryForSummary(owner, history) {
   if (!owner?.id) return null;
   const thread = await threadWithMemoriesNow(owner), cwd = normalizeCwd(owner.cwd, (await readConfig()).defaultWorkspace), now = () => cleanThreadMemory(applyThreadMemory(thread));
   const answers = [...memoryAnswersIn(history).answers.values()], ids = new Set(answers.flatMap(({ call, row }) => [...memoryIdsNamed(row.content), String(call.args?.id || '')]));
-  let library = await memoryLibraryNow(Object.assign(memoryLibraryFor([], cwd), answers.length ? {} : memoryAskedNow(null), { asked: new Set() }), cwd), then = now(), sent = null, notes = [];
+  let library = await memoryLibraryNow(Object.assign(memoryLibraryFor([], cwd), answers.length ? {} : memoryAskedNow(null), { asked: new Set() }), cwd), then = now(), sent = null, notes = [], over = false;
   const stays = () => !threadMemoryLess(then, now());
   const view = rows => { then = now(); sent = { rows, out: sendableMemoryRows(thread, library, rows, history) }; notes = [...ids].flatMap(id => library.byId.get(id) || []).filter(note => !memoryIsExpired(note)); return sent.out; };
   // Right before a request there is no time to read: is one of these notes gone?
-  const gone = () => { const losses = memoryLossesSince(library.lossesAt); return !losses || losses.some(one => one.gone && (ids.has(one.id) || notes.some(note => note.id === one.id))); };
-  const current = async () => {
+  const gone = () => { const losses = memoryLossesSince(library.lossesAt); return !losses || losses.some(one => one.gone && (notes.some(note => memoryLostIs(one, note)) || ids.has(one.id) && !library.byId.has(one.id))); };
+  const same = async () => {
     if (!stays()) return false;
     if (!answers.length || !sent) return true;
     library = await memoryLibraryNow(library, cwd, history); const { rows, out } = sent;
     return stays() && view(rows).every((row, i) => row.content === out[i].content);
   };
-  return { current, check: () => { if (!stays() || answers.length && sent && (gone() || notes.some(note => memoryIsExpired(note)))) throw new Error(SUMMARY_MEMORY_TAKEN.error); }, view };
+  const current = async () => !over && !(over = !await same());   // once in vain, always in vain: what was sent before is in it
+  return { current, ready: async () => { if (!await current()) throw new Error(SUMMARY_MEMORY_TAKEN.error); }, check: () => { if (!stays() || answers.length && sent && (gone() || notes.some(note => memoryIsExpired(note)))) throw new Error(SUMMARY_MEMORY_TAKEN.error); }, view };
 }
 
 // Who was looked up is there still, at this very moment: nobody has taken it away or deleted it, and it has not run out.
 const memoryCounts = (session, library) => {
   const gate = threadMemoryGate(applyThreadMemory(session), library), losses = library.lossesAt === undefined ? [] : memoryLossesSince(library.lossesAt);
-  return entry => Boolean(losses) && !losses.some(one => one.gone && one.id === entry.id) && gate(entry) && !memoryIsExpired(entry);
+  return entry => Boolean(losses) && !losses.some(one => one.gone && memoryLostIs(one, entry)) && gate(entry) && !memoryIsExpired(entry);
 };
 
 // ── What a conversation of Claude Code was given ──
 // It keeps it (00e). So that one that is deleted later, has run out or was withdrawn can be named, it is noted which ones those were, the last ones of them: with
-// the thread for as long as that conversation goes on (claudeMemoryTold). keep(rows): where it is noted.
-const MEMORY_TOLD_MAX = 128;
-const memoryToldRows = rows => cleanThreadMemoryRows(rows, Infinity, threadMemoryScope);
+// the thread for as long as that conversation goes on (claudeMemoryTold). keep(rows): where it is noted. lent: it had this one because the steward gave it; if he takes
+// it back, it is still one of the library, but it was withdrawn. Reading it with a tool does not change that (read).
+const MEMORY_TOLD_MAX = 256;
+const memoryToldRows = rows => cleanThreadMemoryRows(rows, Infinity, threadMemoryScope, raw => (raw.lent === true ? { lent: true } : {}));
 function memoryTold(rows, keep = () => {}) {
   const told = new Map(memoryToldRows(rows).map(row => [threadMemoryOwnKey(row), row]));
-  return { rows: () => [...told.values()], add: entries => {
-    for (const row of memoryToldRows(entries.map(memoryRowOf))) { const key = threadMemoryOwnKey(row); told.delete(key); told.set(key, row); }
+  const add = (entries, read = false) => {
+    for (const entry of entries) for (const row of memoryToldRows([{ ...memoryRowOf(entry), lent: entry.scope !== 'steward' && entry.pinned?.by === 'steward' }])) { const key = threadMemoryOwnKey(row), was = told.get(key); told.delete(key); told.set(key, read && was?.lent ? was : row); }
     for (const key of told.keys()) { if (told.size <= MEMORY_TOLD_MAX) break; told.delete(key); }
     keep([...told.values()]);
-  } };
+  };
+  return { rows: () => [...told.values()], add, read: entries => add(entries, true) };
 }
-// Which of these may the thread not have any more? lent: the ids of the steward's that are given now, null if that is not known. What cannot be read at this moment is not gone.
-function memoriesGone(rows, session, library, lent) {
+// Which of these may the thread not have any more? given: the keys of what it is given now; knowsHis: of the steward's sentences as well. What cannot be read at this moment is not gone.
+function memoriesGone(rows, session, library, given, knowsHis = true) {
   const thread = applyThreadMemory(session); if (library.unread || threadMemoryMode(thread) === 'off') return [];
   const counts = memoryCounts(thread, library);
-  return rows.filter(row => { if (row.scope === 'steward') return lent && !lent.has(row.id); const note = threadMemoryOne(row, library); return !(note && counts(note)) && !library.sealed.has(threadMemoryRowKey(row)); });
+  return rows.filter(row => {
+    if (row.scope === 'steward') return knowsHis && !given.has(threadMemoryRowKey(row));
+    const note = threadMemoryOne(row, library);
+    return note && counts(note) ? row.lent === true && !given.has(memoryRetrievalKey(note)) : !library.sealed.has(threadMemoryRowKey(row));
+  });
 }
 const memoryLinksText = map => JSON.stringify([map, map?.supersededBy], (_, value) => (value instanceof Map || value instanceof Set ? [...value] : value));
 
@@ -228,11 +235,11 @@ async function memoryForHelper({ parentSession, cwd, config, task = '', words = 
   const changed = () => { const now = look(), is = threadMemoryMode(thread) + Boolean(library.unread), same = is === looked && now.length === given.length && now.every((entry, i) => entry === given[i]); given = now; looked = is; if (same) return false; text = null; return true; };
   const had = memoryTold([]), pack = getPromptPack(config && config.locale); let heard = null;
   const says = () => {
-    const gone = memoriesGone(had.rows(), thread, library, new Set(given.filter(entry => entry.scope === 'steward').map(entry => entry.id)));
+    const gone = memoriesGone(had.rows(), thread, library, new Set(given.map(memoryRetrievalKey)));
     return [note(), threadMemoryWithdrawn({}, false, pack, { gone, library, counts: memoryCounts(thread, library) })].filter(Boolean).join('\n');
   };
   return {
-    handed: () => { if (!words) return; had.add(given); heard = says(); },
+    handed: () => { if (!words) return; had.add(given); heard = says(); }, read: had.read,
     news: async () => {
       if (heard === null) return null;
       await refresh(); changed(); const now = says(), has = given; if (now === heard) return null;
@@ -265,7 +272,7 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
   let told = stewardMemoryWriteEpoch;   // as what the steward knows was when his sentences were looked at
   const had = memoryTold(resumed ? session.claudeMemoryTold : [], rows => { session.claudeMemoryTold = rows; });
   // Those that it was given and may not have any more; not those that the person took away, they are named as such.
-  const gone = () => { const taken = threadMemoryTaken(applyThreadMemory(session)); return memoriesGone(had.rows(), session, library, stewardMemoryWriteEpoch === told ? new Set(now.entries.filter(entry => entry.scope === 'steward').map(entry => entry.id)) : null).filter(row => !taken.some(one => threadMemoryLevel(one, row, library.folderKey) > 0)); };
+  const gone = () => { const taken = threadMemoryTaken(applyThreadMemory(session)); return memoriesGone(had.rows(), session, library, new Set([...now.coreEntries, ...now.entries].map(memoryRetrievalKey)), stewardMemoryWriteEpoch === told).filter(row => !taken.some(one => threadMemoryLevel(one, row, library.folderKey) > 0)); };
   const noLonger = checked => threadMemoryWithdrawn(applyThreadMemory(session), checked, pack, { gone: gone(), library, counts: counts() });
   const counts = () => { const there = memoryCounts(session, library); return entry => there(entry) && (entry.scope !== 'steward' || stewardMemoryWriteEpoch === told); };
   // The two texts as they are at this moment, and by what it is seen whether they are others now (is). Nothing waits in here.
@@ -287,8 +294,8 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
     core, index: text => { const fresh = texts().core; return fresh === core ? text : core && text.includes(core) ? text.replace(core, () => fresh) : [text, fresh].filter(Boolean).join('\n\n'); },
     refresh,
     // While it works: a word that is put in, or the answer to its question, takes along what is different since the last time it was told; null if nothing is.
-    // handed(): the message has gone out. told(): so has this. read(note): it has read this one with a tool.
-    handed: () => { heard = texts(); had.add(heard.left); }, read: note => had.add([note]),
+    // handed(bare): the message has gone out; bare: as a command, without a word of them, so the first word after it takes them all along. told(): so has this. read(notes): it has read these with a tool.
+    handed: bare => { heard = texts(); if (bare) heard = { ...heard, core: '', is: '' }; else had.add(heard.left); }, read: had.read,
     news: async () => {
       if (!heard) return null;
       await refresh(); const fresh = texts(); if (fresh.is === heard.is) return null;

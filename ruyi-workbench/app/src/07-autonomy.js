@@ -3366,6 +3366,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
         }
       }
       const memory = stepMemory ? await ThreadMemoryHooks.forHelper({ parentSession, config, cliType: 'claude', signal: ctrl?.signal, ...stepMemory }) : null; await memory?.refresh();   // 13k2: as it is after all the waiting, also that for the search
+      if (internalMcpGrant) internalMcpGrant.memoryRead = memory?.read;
       // Recheck after a potentially long resource wait, adjacent to spawn.
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
@@ -3384,7 +3385,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     let stdinClosed = false, begun = false;
     const gone = () => letGo !== leaveIt || killed, leaveIt = letGo = () => { if (!rights.guarded()) return false; rights.dispose(); return true; };
     const rights = followClaudeRights(CLAUDE_RIGHTS_HOST, { ...liveRights, write: message => { if (stdinClosed || begun && rights.guarded() && gone()) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
-      onCheck: claudeCheckSaid(parentSession?.id, onEvent, liveRights.bare, { subagentId }), silence: idleLimitMs, more: () => drainSteers() > 0, onStuck: done => { if (done) killChildTree(child.pid); else onAbort(); },
+      onCheck: claudeCheckSaid(parentSession?.id, onEvent, liveRights.bare, { subagentId }), silence: idleLimitMs, more: () => drainSteers() > 0 || saying !== null, onStuck: done => { if (done) killChildTree(child.pid); else onAbort(); },
       onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state: 'kept', subagentId }) });
     let saying = null, ending = false;
     const closeStdin = () => {
@@ -3416,11 +3417,11 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       return steers.length;
     };
     const first = () => { begun = true; memory?.changed(); try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + (memory ? memory.into(String(taskForAttempt || '')) : String(taskForAttempt || '')))) + '\n', 'utf8'); memory?.handed(); } catch { /* ignore */ } };
-    if (!rights.guarded()) first(); else void rights.ready().then(() => {   // no work before it is sure that it asks
+    if (!rights.guarded()) first(); else void rights.ready().then(() => memory?.refresh()).then(() => {   // no work before it is sure that it asks; that can last some seconds
       if (stdinClosed || gone()) return;
       try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return onAbort(); }
       first();
-    });
+    }, onAbort);
     // Polling is intentionally local to this child attempt. It supports both a user steering a live node and
     // the scheduler's automatic wrap-up instruction; queued messages are consumed in order and acknowledged
     // through the same subagent_steered event as Provider nodes.

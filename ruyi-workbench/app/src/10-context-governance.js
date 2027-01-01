@@ -2976,6 +2976,7 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
       ? (extraSignal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' ? AbortSignal.any([ctrl.signal, extraSignal]) : ctrl.signal)
       : (extraSignal || undefined);
     try {
+      await econCtx?.beforeRequest?.();
       const res = await providerModelPostOnce({ url: chatUrl, headers, body: bodyObj, signal: mergedSignal, assertRequest: econCtx?.assertRequest });   // 13k2: right before each request
       if (!res || !res.ok) {
         let d = ''; if (res) { try { d = await res.text(); } catch { /* ignore */ } }
@@ -3085,7 +3086,7 @@ async function providerSummaryCallCore(provider, history, opts) {
       ...(opts.auxCtx.traceId ? { traceId: String(opts.auxCtx.traceId) } : {}),
       ...(opts.auxCtx.subagentId ? { subagentId: String(opts.auxCtx.subagentId) } : {}),
       trigger: String(opts.auxCtx.trigger || 'summary'),
-      ...(opts.auxCtx.assertRequest ? { assertRequest: opts.auxCtx.assertRequest } : {}),
+      ...(opts.auxCtx.assertRequest ? { assertRequest: opts.auxCtx.assertRequest, beforeRequest: opts.auxCtx.beforeRequest } : {}),
     } : { trigger: 'summary' }),
   };
   // 116f: opts.promptOverride —— 调用方指定的摘要 prompt(唯一使用者:管家会话的 steward.visitNotes)。
@@ -3288,7 +3289,7 @@ async function providerSummaryCall(provider, history, opts) {
   history=await sealObservationHistoryReferences(opts?.privacyHistoryOwner?.id||opts?.auxCtx?.sessionId||'',history);
   if(summaryStopSignal(opts)?.aborted)return summaryStoppedResult();
   history = summaryTranscript(memory ? memory.view(history) : history);
-  const sc = await providerSummaryCallCore(provider, history, memory ? { ...opts, auxCtx: { ...opts.auxCtx, assertRequest: memory.check } } : opts);
+  const sc = await providerSummaryCallCore(provider, history, memory ? { ...opts, auxCtx: { ...opts.auxCtx, assertRequest: memory.check, beforeRequest: memory.ready } } : opts);
   // 失败发生在回合被停之后 = 是停止取消了它(fetch 的 AbortError 会被 singleSummaryCall 记成超时/兄弟块失败):统一标
   // aborted,调用方据此不把它算成「摘要服务坏了」(不进冷却、不武装滞回水位)。
   if ((!sc || !sc.ok) && summaryStopSignal(opts) && summaryStopSignal(opts).aborted) return { ...(sc || {}), ...summaryStoppedResult() };
@@ -3328,7 +3329,7 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
   // 这条路沿用主对话的思考强度。最高的两档写一份摘要要想很久,非流式等着会超时:照旧另起一次,用摘要自己的低档。
   const { body } = prepared;
   if (/^(?:xhigh|max)$/.test(String(body?.reasoning_effort || body?.reasoning?.effort || body?.output_config?.effort || ''))) return null;
-  const ctx = { econ: await economicsShadowEnabledCached(), ...auxCtx, trigger: auxCtx.trigger + '_prefix', summaryStage: 'single', assertRequest };
+  const ctx = { econ: await economicsShadowEnabledCached(), ...auxCtx, trigger: auxCtx.trigger + '_prefix', summaryStage: 'single', assertRequest, beforeRequest: memory?.ready };
   const sc = await singleSummaryCall(provider, [], model, ctx, instruction, signal, config, { ...prepared, promptTokensEst });
   if (signal?.aborted) return { ...sc, ...summaryStoppedResult() };
   if (!sc.ok || !validateStructuredSummary(sc.summary)) return { ...sc, ok: false, error: sc.error || 'structured summary validation failed' };

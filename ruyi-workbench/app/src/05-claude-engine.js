@@ -58,10 +58,12 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
     // Its input ends: not if it was stopped or replaced meanwhile; then it is killed, and hears no refusal any more.
     end: close => live.end(() => { if (!live.guarded() || mine() && reg.state === 'running') close(); }),
     // Its first message, once it is sure that it asks. What the person puts in until then waits behind it (01 writeToChild).
-    first(send) {
+    // before: what it takes along is looked up once more, for that can last some seconds.
+    first(send, before = async () => {}) {
       if (!live.guarded()) return send();
       reg.early = [];
-      void live.ready().then(() => { const words = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
+      void live.ready().then(before).then(() => true, () => false).then(fine => { const words = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
+        if (!fine) return void stopSession(session.id, 'relay_dispatch_refused');
         try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return void stopSession(session.id, 'relay_dispatch_refused'); }   // switched on meanwhile
         send(); for (const one of words) if (reg.state === 'running') writeToChild(session.id, one); });
     } };
@@ -883,13 +885,13 @@ async function runClaudeTurn({
   } else if (adapter.promptViaStdin) {
     child.stdin.write(deliveredPrompt, 'utf8');
     child.stdin.end();
-  } else child.stdin.end(); memory.handed();
+  } else child.stdin.end(); memory.handed(slashCommand);
   } catch (error) {
     // A synchronous post-spawn callback may invalidate the fence. Retire through
     // the original stop/exit path so listeners, leases and timers still settle.
     logEvent({ kind: 'relay_dispatch_refused', sessionId: session.id, code: String(error.code || 'io') });
     stopSession(session.id, 'relay_dispatch_refused');
-  } });
+  } }, () => memory.refresh());
 
   const stderrDecodeStream = {};   // hunt2-engines#8:一条 stderr 一个解码状态,块边界切开的汉字不再被误判成 GB18030
   child.stderr.on('data', chunk => {

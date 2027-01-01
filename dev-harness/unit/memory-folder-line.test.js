@@ -86,10 +86,10 @@ test('one line, once per folder; a message means "leave it"; joining, putting to
   line.sent(); await settle(); assert.equal(host.classList.contains('hidden'), true); assert.equal(posts.at(-1).action, 'dismiss');
 
   answer = { ...answer, hint: 'merge', project: { ...HERE, count: 2 }, candidate: X, projects: [X] }; cwd = 'C:\\b'; await line.refresh(); await press(buttons()[0]);
-  const select = document.querySelector('.modal select'); select.value = 'here'; await press(document.querySelector('.modal-foot .primary')); assert.deepEqual([posts.at(-1).action, posts.at(-1).drop], ['merge', [{ side: 'there', id: 'b' }]]);
+  const select = document.querySelector('.modal select'); select.value = 'here'; await press(document.querySelector('.modal-foot .primary')); assert.deepEqual([posts.at(-1).action, posts.at(-1).drop], ['merge', [{ side: 'there', id: 'b', pair: similar[0] }]]);
 
   similar = [{ here: note('a'), there: note('b') }, { here: note('c'), there: note('b') }]; left = 2; cwd = 'C:\\b2'; await line.refresh(); await press(buttons()[0]); const two = document.querySelectorAll('.modal select'); two[0].value = 'here'; two[1].value = 'there'; await press(document.querySelector('.modal-foot .primary'));
-  assert.deepEqual(posts.at(-1).drop, [{ side: 'here', id: 'c' }], 'what one choice keeps no other one throws away'); assert.match(document.getElementById('toastTray').textContent, /还有 2 条/, 'what is held by another program is said'); left = 0;
+  assert.deepEqual(posts.at(-1).drop, [{ side: 'here', id: 'c', pair: similar[1] }], 'what one choice keeps no other one throws away'); assert.match(document.getElementById('toastTray').textContent, /还有 2 条/, 'what is held by another program is said'); left = 0;
 
   answer = { ...answer, hint: '', project: { ...X, folders: [{}, {}] }, projects: [HERE] }; await line.panel(); assert.deepEqual([lasting.classList.contains('hidden'), !!lasting.querySelector('.memory-project-menu'), /repo/.test(lasting.textContent)], [false, true, true], 'in the library the way out and the way in stay, long after the line has gone');
   const action = word => [...lasting.querySelectorAll('button')].find(node => node.textContent.includes(word));

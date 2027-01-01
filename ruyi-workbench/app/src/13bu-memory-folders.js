@@ -55,10 +55,10 @@ async function writeMemoryNote(key, id, text) {
   try { await fsp.mkdir(memoryGroupDir(key), { recursive: true }); await keepMemoryNoteHere(key, id); await memoryBodyStore(memoryGroupDir(key), id).write(text); } finally { memoryLibraryWriteGeneration++; }
 }
 async function unlinkMemoryNote(key, id) {
-  memoryNoteLost(id);
+  memoryNoteLost(id, memoryGroupDir(key));
   try { await fsp.unlink(path.join(memoryGroupDir(key), id + '.md')); return true; }
   catch (error) { return isMissing(error); }
-  finally { memoryNoteLost(id); MemorySemanticHooks.changed?.(memoryGroup(key), memoryRetrievalKey({ scope: 'project', id })); }
+  finally { memoryNoteLost(id, memoryGroupDir(key)); MemorySemanticHooks.changed?.(memoryGroup(key), memoryRetrievalKey({ scope: 'project', id })); }
 }
 // What each of these notes is called over there, where that is not its own id. An id is free there when no other of ours has it or gets
 // it, and nothing is there, or the same note. known: what was set aside for them before. The same answer after a crash. Where one of the
@@ -287,8 +287,10 @@ async function removeMemoryRelationFile(key) {
     try { await fsp.unlink(file); } catch (error) { if (!isMissing(error)) throw error; } finally { memoryLibraryWriteGeneration++; }
   });
 }
+// What the person sees of two that are alike, and sends back with what is to go: if one of the two is another one by then, or gone, nothing is put together.
+const MEMORY_PAIR_SHOWS = Object.freeze(['id', 'name', 'description', 'createdAt', 'updatedAt']);
 async function similarMemoryNotes(from, to) {
-  const there = await memoryNotesOf(to), show = note => ({ id: note.id, name: note.name, description: note.description, updatedAt: note.updatedAt });
+  const there = await memoryNotesOf(to), show = note => Object.fromEntries(MEMORY_PAIR_SHOWS.map(key => [key, note[key]]));
   return (await memoryNotesOf(from)).flatMap(here => { const like = findMemoryProposalDuplicate(here, there, null)?.existing; return like ? [{ here: show(here), there: show(like) }] : []; });
 }
 // The person has chosen for this folder. An earlier name of it (same file number) where it is no longer found is past: after the next
@@ -331,6 +333,8 @@ const memoryFolderActions = {
   async merge({ cwd, folder, key, target, body }) {
     if (!target || target === key) return memoryFolderRefusal('memory.project_gone', 'this project no longer exists');
     const drop = (Array.isArray(body.drop) ? body.drop : []).filter(row => row && SKILL_ID_RE.test(String(row.id || '')) && ['here', 'there'].includes(row.side)), about = await aboutMemoryFolder(cwd);
+    const has = { here: await memoryNotesOf(key), there: await memoryNotesOf(target) }, still = pair => ['here', 'there'].every(side => has[side].some(note => MEMORY_PAIR_SHOWS.every(name => String(note[name] || '') === String(pair[side]?.[name] || ''))));
+    if (!drop.every(row => !row.pair || still(row.pair))) return { ...MEMORY_NOTE_CHANGED };
     const ids = await memoryNoteIds(key), taken = await memoryIdsTaken(key, target, ids);
     if ((await memoryLinksForMove(key).catch(memorySealedAs([]))).length) await memoryLinksForMove(target);   // refused here, or not at all
     // The one step that decides. Before it nothing has changed, after it everything belongs to the target, wherever it still lies.

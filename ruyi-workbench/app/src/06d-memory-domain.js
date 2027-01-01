@@ -176,17 +176,19 @@ const MEMORY_ENTRY_HEADER = new WeakMap();
 // 快照令牌里带着它,所以进程内任何一次写都必然让令牌变 —— 不依赖文件系统时间戳的粒度。meta.json 不进注册表,
 // 不推世代(它的原子写照样推目录 mtime,最多让下一次回验多走一次完整重读)。
 let memoryLibraryWriteGeneration = 0;
-// Which notes were written over or are gone, by id, the last ones of them: who is about to send something looks here, for then there is no time to read (13k2).
+// Which notes were written over or are gone, by id and folder (dir), the last ones of them: who is about to send something looks here, for then there is no time to read (13k2).
 // gone: it does not count any more - deleted, moved away, or it has run out with these words.
 // Said before it is done and once more afterwards, like the generation.
 const MEMORY_LOSSES_KEPT = 400, memoryLosses = []; let memoryLossCount = 0;
-function memoryNoteLost(id, gone = true) {
-  memoryLibraryWriteGeneration++; memoryLossCount++; memoryLosses.push({ id, gone });
+function memoryNoteLost(id, dir, gone = true) {
+  memoryLibraryWriteGeneration++; memoryLossCount++; memoryLosses.push({ id, dir, gone });
   if (memoryLosses.length > MEMORY_LOSSES_KEPT) memoryLosses.shift();
 }
 // A folder belongs to another project now (06da): each note can have come or gone with that, so nobody can say which.
 MemoryFolderHooks.projectsMoved = () => { memoryLibraryWriteGeneration++; memoryLossCount += MEMORY_LOSSES_KEPT + 1; };
-// Since that count: [{ id, gone }], or null if that is too long ago to say.
+// Was it this one? Another project can have a note of the same id. One that does not know where it lies (file) can be any of them.
+const memoryLostIs = (one, note) => one.id === note.id && (!note.file || one.dir === path.dirname(note.file));
+// Since that count: [{ id, dir, gone }], or null if that is too long ago to say.
 const memoryLossesSince = count => (memoryLossCount - count > memoryLosses.length ? null : memoryLosses.slice(memoryLosses.length - (memoryLossCount - count)));
 let memoryUsageWriteGeneration = 0;
 async function memoryMapLimit(items, limit, work) {
@@ -473,7 +475,7 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   // A group that a folder has turned away from: what is saved here belongs to those who stayed, also after 3.3 has dropped `folder:`.
   // Not if the folder has separated since `dir` was chosen: then the note is its own, and follows it.
   if (scope === 'project') await withMemoryFolders(() => (memoryProjectKey(cwd) === path.basename(dir) ? keepMemoryNoteHere(path.basename(dir), id) : null));
-  const writes = () => (hadPrev ? memoryNoteLost(id, memoryIsExpired({ expiresAt })) : memoryLibraryWriteGeneration++); writes(); try { await memoryBodyStore(dir, id).write(content); } finally { writes(); }
+  const writes = () => (hadPrev ? memoryNoteLost(id, dir, memoryIsExpired({ expiresAt })) : memoryLibraryWriteGeneration++); writes(); try { await memoryBodyStore(dir, id).write(content); } finally { writes(); }
   if (scope === 'project' && !hadPrev) await forgetMemoryRename(path.basename(dir), id);
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id}));
   memoryLibraryChanged();
@@ -523,10 +525,10 @@ async function deleteMemoryUnlocked(id, scope, cwd, shown) {
   // 修前 .catch(() => {}) 把 unlink 失败吞掉、照样回 ok:true —— Windows 上文件被占用(EBUSY)/只读(EPERM)/无权限(EACCES)时,
   // 前端提示「已删除」,列表一刷新条目又回来了,用量旁账却已被清掉。现在:只有 ENOENT(access 之后被别处删掉了,目标已达成)当成功;
   // 其余失败如实回 ok:false(不动用量状态,记忆还在),前端 deleteMemoryRow 已按 !ok / 非 2xx 弹「删除失败」。
-  memoryNoteLost(safe);
-  try { await fsp.unlink(file); memoryNoteLost(safe); }
+  memoryNoteLost(safe, dir);
+  try { await fsp.unlink(file); memoryNoteLost(safe, dir); }
   catch (error) {
-    memoryNoteLost(safe);
+    memoryNoteLost(safe, dir);
     if (!(error && error.code === 'ENOENT')) return { ok: false, unlinkFailed: true, error: memoryUnlinkFailedText(error) };
   }
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id:safe}));
@@ -870,6 +872,11 @@ async function removeAgentInstructionEntries(key, record, keepIds = []) {
   return ids.size;
 }
 
+// What stands in an entry without the headings of its sections; what stands between code fences is no heading.
+function agentInstructionBelow(text) {
+  let fence = false;
+  return String(text || '').replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').split('\n').filter(line => { if (/^\s*(```|~~~)/.test(line)) fence = !fence; return fence || !/^\s*#{1,3}\s+\S/.test(line); }).join(' ').replace(/\s+/g, ' ').trim();
+}
 async function writeAgentInstructionEntries(src, read, displayPath, written = () => {}) {
   const importedAt = nowIso();
   const plan = planAgentInstructionEntries(src, read, displayPath);
@@ -877,10 +884,10 @@ async function writeAgentInstructionEntries(src, read, displayPath, written = ()
   const entries = [];
   for (const entry of plan) {
     // The same section, written again: it stays the same note (createdAt), so what a thread chose or refused still means it. Another section under that number does not.
-    // By its heading, or by what stands below it: a section that only got another heading is the same one.
-    const text = await memoryBodyStore(memoryGlobalDir(), entry.id).read().catch(() => ''), was = parseFrontmatter(text || ''), below = body => String(body || '').replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').replace(/^\s*#{1,3}\s+\S.*/, '').replace(/\s+/g, ' ').trim();
+    // By its heading, or by what stands below it: a section that only got another heading is the same one. Short ones share an entry, each with its own heading.
+    const text = await memoryBodyStore(memoryGlobalDir(), entry.id).read().catch(() => ''), was = parseFrontmatter(text || ''), below = agentInstructionBelow;
     const content = renderAgentInstructionMemory(entry, src, read, importedAt, (was.name === fmVal(entry.name) || below(text) && below(text) === below(entry.body)) && cleanMemoryDate(was.createdat) ? was.createdat : importedAt);
-    memoryNoteLost(entry.id, false); try { await memoryBodyStore(memoryGlobalDir(), entry.id).write(content); } finally { memoryNoteLost(entry.id, false); }
+    memoryNoteLost(entry.id, memoryGlobalDir(), false); try { await memoryBodyStore(memoryGlobalDir(), entry.id).write(content); } finally { memoryNoteLost(entry.id, memoryGlobalDir(), false); }
     entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core }); written(entries[entries.length - 1]);
   }
   memoryLibraryChanged();
@@ -1082,6 +1089,7 @@ async function listWorkbenchMemories(args, ctx) {
   if (!await context.current() || !await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, registry) || !await context.current()
     || registry.some(e => memoryIsExpired(e))) return { ok: false, error: 'memory context changed or unavailable' };
   if(semanticCheck){try{await semanticCheck('finish',registry);}catch(error){if(error?.code==='memory_semantic.stale')return {ok:false,error:'memory context changed or unavailable'};throw error;}}
+  memoryToolRead(ctx, session, registry);
   return { ok: true, query, scope, count: registry.length, core: coreState.stats,...(semantic?{semantic}:{}),
     ...(query?{matchedCount:matched?.length||0,ruleFillCount:registry.length-(matched?.length||0)}:{}),
     memories: registry.map(m => ({ id: m.id, scope: m.scope, ...memoryWhose(m, cwd), name: m.name, description: m.description, type: m.type,
@@ -1090,9 +1098,11 @@ async function listWorkbenchMemories(args, ctx) {
       ...memoryToolSupersededStatus(m, superseded, eligible),...(semanticMatches?.has(memoryRetrievalKey(m))?{retrieval:semanticMatches.get(memoryRetrievalKey(m))}:{}) })) };
 }
 
-// What a memory tool gives back stands in the conversation from then on. If only a day is known of a note, the answer names its project: another one can have a
-// note of the same id and day, and the thread can go over to that (13k2).
-const memoryWhose = (note, cwd) => (note.scope === 'project' && threadMemoryDay(threadMemoryBorn(note.createdAt)) ? { projectKey: memoryProjectKey(cwd) } : {});
+// What a memory tool gives back stands in the conversation from then on. If only a day is known of a note, or not even that, the answer names its project: another
+// one can have a note of the same id and day, and the thread can go over to that (13k2).
+const memoryWhose = (note, cwd) => { const born = threadMemoryBorn(note.createdAt); return note.scope === 'project' && (!born || threadMemoryDay(born)) ? { projectKey: memoryProjectKey(cwd) } : {}; };
+// A program that keeps its conversation itself has read these (13k2). memoryRead: of the step that asked (07); otherwise it is the turn of the thread.
+const memoryToolRead = (ctx, session, notes) => { if (ctx?.memoryLiveRead === true) (ctx.memoryRead || activeChildren.get(session?.id)?.memoryRead)?.(notes); };
 async function readWorkbenchMemory(args, ctx) {
   const context = await resolveWorkbenchMemoryReadContext(ctx);
   if (!context.valid()) return { ok: false, error: 'memory context changed or unavailable' };
@@ -1115,7 +1125,7 @@ async function readWorkbenchMemory(args, ctx) {
   if (item.ok) {
     Object.assign(item.memory, memoryWhose(item.memory, cwd), memoryToolSupersededStatus(item.memory, superseded, eligible), await memoryToolRelations(selected, eligible, cwd));
     await touchMemoryUsage([item.memory], cwd, 'read');
-    activeChildren.get(session?.id)?.memoryRead?.(selected);   // it stands in the conversation of Claude Code from now on (13k2)
+    memoryToolRead(ctx, session, [selected]);
   }
   if (!await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, [selected]) || !await context.current() || item.ok && memoryIsExpired(item.memory)) return { ok: false, error: 'memory context changed or unavailable' };
   return item;
@@ -1843,7 +1853,7 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
     throw error;
   }
   // 原件删不掉就把刚写的那份撤回(同 moveMemoryScope),如实回失败:修前照样回 ok:true,同一条记忆从此两处各一份。
-  const held = await fsp.unlink(srcFile).then(() => null, error => (error.code === 'ENOENT' ? null : error)).finally(() => { memoryNoteLost(safe); });
+  const held = await fsp.unlink(srcFile).then(() => null, error => (error.code === 'ENOENT' ? null : error)).finally(() => { memoryNoteLost(safe, path.dirname(srcFile)); });
   if (held) {
     memoryLibraryWriteGeneration++;
     await fsp.unlink(dest).catch(() => {}).finally(() => { memoryLibraryWriteGeneration++; });

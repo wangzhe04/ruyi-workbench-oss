@@ -8761,7 +8761,7 @@
   ,"threadMemory.by.stewardWhy": "Given by the steward · {{why}}"
   ,"threadMemory.by.core": "In every conversation"
   ,"threadMemory.fromSteward": "Known by the steward"
-  ,"threadMemory.state.noRoom": "Too many to fit. It only sees the name."
+  ,"threadMemory.state.noRoom": "Too many to fit. At most it sees the name."
   ,"threadMemory.state.expired": "Expired, so it is not given."
   ,"threadMemory.state.gone": "No longer in the library."
   ,"threadMemory.state.otherProject": "Belongs to another project, so it is not given."

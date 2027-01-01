@@ -402,7 +402,7 @@ test('actual nested toolCall cannot bypass node scope through a typed proxy and 
  Object.assign(f.context,{PrivacyGateway:{active:()=>false,assertSupported:()=>{},assertToolChannel:()=>{},withExecution:async(name,args,ctx,run)=>run(args)},TOOL_HANDLERS:handlers,NATIVE_COMMAND_TOOL_NAMES:new Set(),NATIVE_DESKTOP_TOOL_NAMES:new Set(),nativeToolDisabledByPolicy:()=>'',unknownToolError:()=>Error('unknown'),normalizeMetaToolArgs:(name,args)=>args,validateNativeToolArgs:()=>null,normalizeToolInvokeArgs:args=>args,toolInvokeMissingNameResult:()=>null});
  vm.runInContext('var resolveFileToolPath=async p=>p,realpathForContainment=async p=>p,nativeReadStamp=async()=>"",nativeReadStampOf=()=>"",rememberNativeRead=()=>{},tellLostStores=result=>result;'+functionBlock(read('12-tool-dispatch.js'),'nativeReaderOf')+'\n'+functionBlock(read('12-tool-dispatch.js'),'toolCall'),f.context);
  const token=grant.definition.env.RUYI_INTERNAL_MCP_CAP;assert.ok(last(await f.request(token,rpc('tool_invoke_exec',{name:'todo_write'}))).error);assert.equal(effects,0);
- await f.request(token,rpc('file_read'));assert.ok(issued);await assert.rejects(f.context.toolCall('file_read',{},issued),/internal_mcp.unavailable/);
+ await f.request(token,rpc('file_read'));assert.ok(issued);const noted=[];grant.memoryRead=notes=>noted.push(notes);issued.memoryRead('read in the step');assert.deepEqual(noted,['read in the step']);await assert.rejects(f.context.toolCall('file_read',{},issued),/internal_mcp.unavailable/);
 });
 
 test('consumer discovery writer and pure relay reader agree on stable base when active generation differs',async()=>{

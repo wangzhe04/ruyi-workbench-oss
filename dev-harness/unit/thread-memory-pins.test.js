@@ -12,6 +12,7 @@ const app = require('../lib/server-internals').loadServerInternals(NAMES, { with
 fs.mkdirSync(app.paths.logs, { recursive: true });
 const CONFIG = { configSchema: 7, stewardEnabledV1: true, defaultWorkspace: root, activeProvider: 'fake', providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'fake' }] };
 fs.writeFileSync(app.paths.config, JSON.stringify(CONFIG));
+runner.before(() => app.__eval('readConfig')());   // as at the start of the app: the first reading of it settles what may be sent
 runner.after(async () => { await app.flushWorkbenchLogs({ allowFailure: true }); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const test = (name, body) => runner.test(name, { timeout: 60000 }, body);
 
@@ -327,7 +328,33 @@ test('a section of an imported file that only gets another heading stays the sam
   const wait = () => new Promise(done => setTimeout(done, 5)); await write('# Style\n\nShort words.\n'); const [first] = await born(); assert.ok(first); await wait(); await write('# How to write\n\nShort  words.\n'); assert.deepEqual(await born(), [first]); await wait(); await write('# How to write\n\nShort words, and few.\n'); assert.deepEqual(await born(), [first], 'the heading is the same'); await wait(); await write('# Tests\n\nRun them all.\n'); assert.notEqual((await born())[0], first);
   // What looks like a heading in the middle of it is a word of the text.
   const code = (head, line) => `# ${head}\n\n\`\`\`cpp\n# include <${line}>\n\`\`\`\n`; await wait(); await write(code('Build', 'vector')); const [build] = await born(); await wait(); await write(code('Compile', 'vector')); assert.deepEqual(await born(), [build]); await wait(); await write(code('Mathematics', 'cmath')); assert.notEqual((await born())[0], build);
+  // Short ones stand in one entry, each with its own heading.
+  const both = (one, other) => `# ${one}\n\nShort sentences.\n\n# ${other}\n\nUse digits.\n`; await wait(); await write(both('Style', 'Numbers')); const [pair, ...more] = await born(); assert.equal(more.length, 0); await wait(); await write(both('Writing', 'Formatting')); assert.deepEqual(await born(), [pair]); await wait(); await write(both('Talk', 'Money').replace('digits', 'words')); assert.notEqual((await born())[0], pair);
   for (const row of (await app.loadMemoryRegistry(root)).filter(one => one.id.startsWith('agentmd-'))) await app.deleteMemory(row.id, 'global', root);
+});
+
+test('two projects are put together and one of two that are alike is to go: if one of the two is another one by now, or gone, nothing is done', async () => {
+  const wait = () => new Promise(done => setTimeout(done, 5)), made = async () => { const [a, b] = [folder(), folder()]; for (const [cwd, id] of [[a, 'left'], [b, 'right']]) await save(cwd, id, { name: 'How we write', description: 'short sentences everywhere', body: 'Write short sentences everywhere.' }); const { similar } = await ask('/api/memory/folder', { cwd: a, action: 'preview', project: app.projectKeyForCwd(b) }); assert.equal(similar.length, 1, JSON.stringify(similar)); return { a, b, pair: similar[0] }; };
+  const ids = async cwd => (await app.loadMemoryRegistry(cwd)).filter(row => row.scope === 'project').map(row => row.id).sort(), go = ({ a, b, pair }) => ask('/api/memory/folder', { cwd: a, action: 'merge', project: app.projectKeyForCwd(b), drop: [{ side: 'there', id: pair.there.id, pair }] });
+  const fine = await made(); assert.equal((await go(fine)).ok, true); assert.deepEqual(await ids(fine.a), ['left']);
+  const other = await made(); await app.deleteMemory('right', 'project', other.b); await wait(); await save(other.b, 'right', { description: 'something else entirely' }); let no = await go(other); assert.deepEqual([no.status, no.error?.code], [409, 'memory.note_changed']); assert.deepEqual([await ids(other.a), await ids(other.b)], [['left'], ['right']]);
+  const gone = await made(); await app.deleteMemory('left', 'project', gone.a); no = await go(gone); assert.deepEqual([no.status, no.error?.code], [409, 'memory.note_changed']); assert.deepEqual([await ids(gone.a), await ids(gone.b)], [[], ['right']]);
+  const edited = await made(); await wait(); await save(edited.b, 'right', { name: 'How we write', description: 'long ones, by now' }); assert.equal((await go(edited)).status, 409); assert.deepEqual(await ids(edited.b), ['right']);
+});
+
+test('a list chosen by hand is sent back as it is: each row still means its note, also one that went to all projects before its project was put together with another one', async () => {
+  const wait = () => new Promise(done => setTimeout(done, 5)), [a, b] = [folder(), folder()], of = async (id, scope = 'project') => (await app.loadMemoryRegistry(a)).find(row => row.id === id && row.scope === scope); for (const id of ['x', 'y']) await save(a, id, { type: 'preference', description: 'the first ' + id }); await save(b, 'x', { description: 'of b' });
+  const old = (await app.createSession({ title: 'old', cwd: a })).id, now = (await app.createSession({ title: 'now', cwd: a })).id, key = app.projectKeyForCwd(a), rows = async born => Promise.all(['x', 'y'].map(async id => ({ id, scope: 'project', projectKey: key, ...(born ? { born: (await of(id)).createdAt } : {}) })));
+  for (const [id, born] of [[old, false], [now, true]]) await app.mutateSession(id, async live => { Object.assign(live, { memories: await rows(born), memoriesExplicit: true }); }, { saveOpts: { threadMemory: true } });
+  const moved = await app.moveMemoryScope({ id: 'x', scope: 'global', type: 'preference', name: 'Name x', description: 'the first x', body: 'Text x' }, 'project', a); assert.equal(moved.ok, true, JSON.stringify(moved)); await wait(); await save(a, 'x', { description: 'the second x' }); const merged = await app.changeMemoryFolder(a, { action: 'merge', project: app.projectKeyForCwd(b) }); assert.equal(merged.ok, true, JSON.stringify(merged));
+  const means = async id => (await next(await app.loadSession(id), a)).entries.map(row => row.description).sort();
+  for (const id of [old, now]) { const before = await means(id); assert.deepEqual(before, ['the first x', 'the first y'], id === old ? 'from before 4.0' : ''); const { fields } = await ask('/api/session/memory-view?sessionId=' + id), sent = await ask('/api/session/memories', { sessionId: id, memories: fields.memories, rev: fields.memoryRevision }); assert.deepEqual([sent.ok, sent.leftOut], [true, undefined], JSON.stringify(sent)); assert.deepEqual(await means(id), before); } await app.deleteMemory('x', 'global', a);
+});
+
+test('the list of a thread is of one moment: what is stored while it is put together is not half in it, so a list made from it is refused', async () => {
+  const cwd = folder(), made = await app.createSession({ title: 'one moment', cwd }); await save(cwd, 'rule', { type: 'preference', core: true }); await app.mutateSession(made.id, live => { live.engineRoute = { engine: 'claude', agentCliType: 'claude' }; live.claudeSessionId = 'c1'; live.turnSeq = 1; }); const session = await app.__eval('threadForMemory')(made.id), rule = (await app.loadMemoryRegistry(cwd)).find(row => row.id === 'rule');
+  app.__eval('globalThis.__reads = loadMemoryRegistry; loadMemoryRegistry = async (...args) => { const got = await globalThis.__reads(...args), then = globalThis.__then; globalThis.__then = null; await then?.(); return got; }'); let view; try { app.__eval('globalThis').__then = () => store(made.id, { act: 'take', entry: { id: 'rule', scope: 'project', born: rule.createdAt }, by: 'person' }, cwd); view = await app.threadMemoryView(session, CONFIG); } finally { app.__eval('loadMemoryRegistry = globalThis.__reads'); }
+  assert.deepEqual([view.rows.map(row => row.id), view.fields.memoryExclusions], [['rule'], []]); const sent = await ask('/api/session/memories', { sessionId: made.id, memories: view.rows.map(({ id, scope, born }) => ({ id, scope, born })), rev: view.fields.memoryRevision }); assert.deepEqual([sent.status, (await app.loadSession(made.id)).memoryExclusions.length], [409, 1]);
 });
 
 test('a folder of memories that cannot be read at this moment is no empty one: nothing is given, and it says so; one file that is held by another program is not gone', async () => {

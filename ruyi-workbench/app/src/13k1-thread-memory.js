@@ -63,7 +63,7 @@ async function threadMemoryView(session, config, withChoices = false) {
   // claudeMemoryTold (13k2): what this conversation was given; also one that was deleted since. The turn that runs knows it first.
   const talk = activeChildren.get(session.id)?.session || session, told = Array.isArray(talk.claudeMemoryTold) ? talk.claudeMemoryTold : [];
   const stillKnows = engine === 'claude' && Boolean(talk.claudeSessionId) && Number(talk.turnSeq) > 0 && (mode !== 'auto' || threadMemoryTaken(session).length > 0 || session.memoryPins?.length === 0
-    || ThreadMemoryHooks.goneOf(told, session, library, new Set(lent.filter(row => row.state === 'given' && given.has(row.pin)).map(row => row.pin.id))).length > 0
+    || ThreadMemoryHooks.goneOf(told, { ...session, id: '' }, library, goes).length > 0   // without its id: as it was when the rest of this was looked up
     || rows.some(row => row.by !== 'core' && !['given', 'resting', 'no_room', 'by_itself', 'sealed'].includes(row.state)));
   return { ok: true, sessionId: session.id, ...(choices ? { choices } : {}), fields: threadMemoryAnswer(session, library, away), mode, projectKey: memoryProjectKey(cwd), count: rows.filter(row => row.state === 'given').length, rows, excluded: off, lookedUp: mode === 'auto' && !library.unread && sure.eligible.length > 0, stillKnows };
 }
@@ -109,7 +109,7 @@ async function storeThreadMemories(sessionId, changes, cwd, registry, { rev, who
 const memoryPlanSince = () => ({ losses: memoryLossCount, told: stewardMemoryWriteEpoch });
 function memoryPlanMoved(since, steps) {
   const lost = memoryLossesSince(since.losses);
-  return !lost || steps.some(({ entry }) => entry && (threadMemoryScope(entry) === 'steward' ? stewardMemoryWriteEpoch !== since.told : lost.some(one => one.id === entry.id)));
+  return !lost || steps.some(({ entry }) => entry && (threadMemoryScope(entry) === 'steward' ? stewardMemoryWriteEpoch !== since.told : lost.some(one => one.id === entry.id)));   // a row does not say in which folder it lies: rather once too often
 }
 // A note of the library as a thread keeps it.
 const threadMemoryRowOf = (note, cwd) => (threadMemoryScope(note) === 'steward' ? { id: note.id, scope: 'steward' } : { ...memorySelectionEntry({ id: note.id, scope: note.scope }, projectKeyForCwd(cwd)), ...(note.born || note.createdAt ? { born: note.born || note.createdAt } : {}) });
@@ -165,14 +165,14 @@ function threadMemorySaysApart(choices) {
 // that was looked at; nothing is looked up by its id again later. bound: instead of names the steps of such a plan, to see what would become of them now.
 function planThreadMemory({ session, cwd, registry }, choices, { give = [], take = [], bound = [] }) {
   const steps = [], skipped = [], library = memoryLibraryFor(registry, cwd), draft = { ...session }, says = threadMemorySaysApart(choices);
-  const noteOf = row => (threadMemoryScope(row) === 'steward' ? null : threadMemoryOne(row, library)), choiceOf = row => { const note = noteOf(row), key = note ? note.scope + ':' + note.id : threadMemoryRowKey(row); return choices.find(one => one.scope + ':' + one.id === key); };
+  const noteOf = row => (threadMemoryScope(row) === 'steward' ? null : threadMemoryOne(row, library)), choiceOf = row => { const note = noteOf(row) || threadMemoryScope(row) === 'steward' && row; return note && choices.find(one => threadMemoryRowKey(one) === threadMemoryRowKey(note)); };   // one that is not there any more has no words here, and not those of another one at its place
   const look = (act, entry, row, id, why) => {
     if (!entry) return skipped.push({ id, reason: 'not_found' });
     const outcome = changeThreadMemory(draft, { act, entry, by: 'steward', why }, library);
     if (!outcome.fields) return skipped.push({ id, reason: outcome.refused || 'not_changed' });
     Object.assign(draft, outcome.fields); steps.push({ act, entry, why, version: row ? row.version : '', says: row ? says(row) : id });
   };
-  for (const step of bound) { const row = choiceOf(step.entry); look(step.act, step.act === 'take' ? step.entry : row && threadMemoryRowOf(row, cwd), row, step.entry.id, step.why); }
+  for (const step of bound) { const row = choiceOf(step.entry); if (row || step.act === 'take' && !stewardMemoriesNamed(choices, step.says).length) look(step.act, step.act === 'take' ? step.entry : threadMemoryRowOf(row, cwd), row, step.says, step.why); }
   for (const one of give) {
     const rows = stewardMemoriesNamed(choices, one.id), row = rows[0]; if (rows.length > 1) { skipped.push({ id: one.id, reason: 'two_of_that_id', rows }); continue; }
     const said = sessionTextPrefix(stewardSanitizeText(one.why).replace(/\s+/g, ' ').trim(), 120), secret = said && memoryProposalLooksSensitive({ body: one.why });
@@ -182,8 +182,8 @@ function planThreadMemory({ session, cwd, registry }, choices, { give = [], take
   for (const id of take) {
     // Each is called as its note is called now. The name that it was given by counts only where nothing else has it, and not with a place before it.
     const all = session.memoryPins || [], is = pin => noteOf(pin) || pin, shown = all.filter(pin => stewardMemoriesNamed([is(pin)], id).length), there = stewardMemoriesNamed(choices, id).length > 0, pins = shown.length || there || id.includes(':') ? shown : stewardMemoriesNamed(all, id);
-    // His own first: the person may have added the other one of that name. Of his own the one that is there, before one that was deleted.
-    const mine = pins.filter(one => one.by === 'steward'), live = mine.filter(one => one.scope === 'steward' || noteOf(one)), his = live.length ? live : mine.slice(0, 1), pin = his[0] || pins[0];
+    // His own first: the person may have added the other one of that name. Of his own the one that is there; one that was deleted only if nothing else has that name by now.
+    const mine = pins.filter(one => one.by === 'steward'), live = mine.filter(one => one.scope === 'steward' || noteOf(one)), his = live.length || there ? live : mine.slice(0, 1), pin = his[0] || pins.find(one => one.by !== 'steward');
     if (new Set(his.map(one => threadMemoryRowKey(is(one)))).size > 1) { skipped.push({ id, reason: 'two_of_that_id', rows: his.map(one => choiceOf(one) || is(one)) }); continue; }
     if (!pin && there) { skipped.push({ id, reason: 'not_pinned' }); continue; }
     look('take', pin, pin && choiceOf(pin), id, '');
@@ -395,7 +395,7 @@ async function threadMemoryListRoute(req, res) {
   const config = await readConfig(), cwd = normalizeCwd(session.cwd, config.defaultWorkspace), registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }), library = memoryLibraryFor(registry, cwd);
   const auto = body.useDefault === true, seen = new Set(), rows = [], leftOut = [];
   for (const raw of (Array.isArray(auto ? body.memoryExclusions : body.memories) ? auto ? body.memoryExclusions : body.memories : [])) {
-    const named = memorySelectionEntry(raw, projectKeyForCwd(cwd)); if (named.scope === 'project' && /^[a-f0-9]{16}$/.test(String(raw?.projectKey || ''))) named.projectKey = raw.projectKey; if (raw?.born) named.born = String(raw.born);   // the note of another project is not the one of that id here
+    const placed = raw?.scope === 'project' && MEMORY_KEY_RE.test(String(raw.projectKey || '')), named = placed ? { id: String(raw.id || '').trim(), scope: 'project', projectKey: raw.projectKey } : memorySelectionEntry(raw, projectKeyForCwd(cwd)); if (raw?.born) named.born = String(raw.born);   // with its project it is a row as the thread has it: looked up as it is, for the note can have gone elsewhere before its id was given away (00e)
     const key = threadMemoryRowKey(named), own = threadMemoryOwnKey(named), note = named.scope === 'steward' ? null : threadMemoryOne(named, library);
     if (seen.has(own)) continue;
     seen.add(own);
