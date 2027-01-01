@@ -40,6 +40,8 @@ const provider = async ctx => {
     const saidNow = async (title, words) => JSON.stringify((await talkOf(title))?.session?.messages || []).includes(words);
     const edge = () => on(`return q('.talk-edge')?.innerText.replace(/\\s+/g, ' ').trim() || ''`), line = () => on(`return q('.talk-line')?.checkVisibility() ? q('.talk-line').innerText.replace(/\\s+/g, ' ').trim() : ''`);
     const lineIs = part => fx.waitForEval(`document.querySelector('.talk-line')?.innerText.includes(${JSON.stringify(part)}) || null`, 100), idle = () => fx.waitForEval('!window.state.streaming || null', 200);
+    // When something did not come: what the component heard, who was asked and what the page shows, so that a slow computer can be told from a lost sentence.
+    const scene = async () => JSON.stringify({ clips: talk.clips(), asked: looks.asked.slice(-2), turns: looks.turns.slice(-2), page: await on(`return { edge: q('.talk-edge')?.innerText, line: q('.talk-line')?.innerText, words: q('.talk-words')?.textContent, box: $('promptInput').value, streaming: window.state.streaming, said: __voice.said, now: __voice.now?.text, front: document.hasFocus(), last: [...document.querySelectorAll('.chat-pane .message')].at(-1)?.innerText.slice(0, 80), rows: [...document.querySelectorAll('#railList li')].map(one => one.innerText.replace(/\\s+/g, ' ').slice(0, 60)) }`) });
     // Answers to what was said before are read to their end.
     const readOut = async () => { for (let quietFor = 0; quietFor < 10; quietFor += 1) { if (await on('if (!__voice.now) return false; __voice.finish(); return true')) quietFor = 0; await sleep(100); } await on('__voice.said = []; return 1'); };
     const mic = () => on(`$('composerVoiceBtn').click(); return 1`), act = label => on(`const button = [...document.querySelectorAll('.talk-line button')].find(one => one.textContent === ${JSON.stringify(label)}); button?.click(); return Boolean(button)`);
@@ -78,7 +80,7 @@ const provider = async ctx => {
 
     /* ═════ C stop ═════ */
     await readOut(); await on('__voice.said = []; __voice.cancels = 0; return 1'); await talk.say('给我念三句');
-    ok(await fx.waitForEval(`window.__voice.said.some(one => one.includes('第一句')) || null`, 200), `C1 what came of it is read aloud (${await on('return __voice.said.join("|")')})`);
+    ok(await fx.waitForEval(`window.__voice.said.some(one => one.includes('第一句')) || null`, 200), `C1 what came of it is read aloud (${await on('return __voice.said.length > 0') || await scene()})`);
     talk.hears('停'); await talk.loud(true); const hushed = await fx.waitForEval(`window.__voice.cancels > 0 || null`, 20); await sleep(500); await talk.loud(false);
     ok(hushed && await lineIs(zh['talk.silent']), 'C2 silent as soon as somebody speaks, and "停" keeps it silent'); await sleep(1200);
     const quietAt = looks.asked.length; ok(!looks.asked.slice(-1)[0].includes('停') && !JSON.stringify(await talkOf('首页')).includes('"停"'), 'C3 no model and no thread has heard of it'); await shot('talk-4-stop');
@@ -94,7 +96,8 @@ const provider = async ctx => {
     looks.thread = 'B'; looks.steward = 'X'; await talk.say('晚上吃什么呢'); ok(await lineIs(zh['talk.notMine']) && !JSON.stringify(await talkOf('首页')).includes('晚上吃什么'), 'D5 for nobody: nothing happens'); await shot('talk-6-nobody');
     looks.thread = 'M'; await talk.say('删掉旧的那份'); ok(await fx.waitForEval(`document.querySelector('.look-asked')?.checkVisibility() && document.body.innerText.includes('Remove-Item old.txt') || null`, 150), 'D6 the thread asks for leave to delete');
     const decided = async () => ((await fx.request('GET', '/api/interventions?status=pending'))?.json, looks.turns.length), was = await decided();
-    await talk.say('好的删吧'); ok(await lineIs(zh['talk.pressYes']) && await decided() === was && fs.existsSync(path.join(fx.work, '首页')), 'D7 a spoken yes only points at the card'); await shot('talk-7-card');
+    await talk.say('好的删吧'); const points = await lineIs(zh['talk.pressYes']);
+    ok(points && await decided() === was && fs.existsSync(path.join(fx.work, '首页')), `D7 a spoken yes only points at the card (${points || await scene()})`); await shot('talk-7-card');
     await talk.say('不要'); ok(await fx.waitForEval(`!window.state.streaming || null`, 200), 'D8 a spoken no is taken'); await sleep(300);
 
     /* ═════ E the name, a reload, other windows ═════ */
