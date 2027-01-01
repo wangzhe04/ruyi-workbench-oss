@@ -2038,7 +2038,8 @@ function stewardDataRootPatterns(root = dataRoot()) {
 StewardHooks.dataRootOther = () => { stewardDataRootPatterns(); return stewardDataRootMemo; };
 StewardHooks.dataRootPatterns = stewardDataRootPatterns;   // 用的人在 06i(stewardAutoAskSensitiveKind),它不引用 00-boot 的 path / os / dataRoot
 StewardHooks.paidTool = name => RuyiHyperLink.paidTool(name);   // 同上:06i stewardPaidSubmissionReason 问的「这个组件工具要不要花钱」
-function nativeToolGate(mode, tier, toolName, input, resolve = null) {
+// spoken:这一回合里有开口说的话(06i turnWasSpoken)。话会听错,所以按「删除」「发送」这样的按钮先问一次。
+function nativeToolGate(mode, tier, toolName, input, resolve = null, spoken = false) {
   // v1.4.3: accept both 'bypass' (internal) and 'bypassPermissions' (CLI-native) as full-bypass
   if (mode === 'bypass' || mode === 'bypassPermissions') return 'allow';
   // 安全走查 S1:联网请求看起来带了载荷 → 除 bypass 以外所有档位(含 plan、read 档)先确认;走既有的权限请求,不另造一套。
@@ -2061,7 +2062,7 @@ function nativeToolGate(mode, tier, toolName, input, resolve = null) {
     // 安全走查 S2:网络外发与读数据根密钥文件(06i stewardAutoAskSensitiveKind)同样停下来问;命令类工具才扫,编排类的任务描述文字不扫。
     // 第三波(复核 #4):摊平文本超出扫描窗口的(窗口之后没人看过)同样问 —— 见 06i stewardAutoAskScanIncomplete。
     return (payloadAsk === 'ask' || stewardToolPermanentlyExempt(toolName, input) || stewardAutoAskIndirect(input) || stewardAutoAskSensitiveKind(toolName, input) !== ''
-      || stewardAutoAskScanIncomplete(toolName, input) || httpRequestInternalTargetReason(toolName, input) !== '') ? 'ask' : 'allow';
+      || spoken && stewardSpokenPress(toolName, input) || stewardAutoAskScanIncomplete(toolName, input) || httpRequestInternalTargetReason(toolName, input) !== '') ? 'ask' : 'allow';
   }
   return 'ask';
 }

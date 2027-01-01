@@ -1451,14 +1451,14 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           if (!interactivePermissions) return;
           if (ctrl && ctrl.signal.aborted) { state.blocked = true; throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' }); }
           state.mode = modeNow();
-          const now = nativeToolGate(state.mode, ntier, tc.name, args, routeOf);
+          const now = nativeToolGate(state.mode, ntier, tc.name, args, routeOf, turnWasSpoken(parentSession));
           if (now === 'block' || (now === 'ask' && !state.approved)) { state.blocked = true; throw new Error('delegation permission changed before execution'); }
         };
         // 等的时候档位可能变了,轮到时再判一次;还放行的也按新档执行(state.mode 随调用交给工具)。
         const recheckAfterWait = (tc, ntier, args, state) => {
           recheckPermission(tc, ntier, args, state);
           const now = modeNow();
-          if (!state.approved && now !== state.mode && nativeToolGate(now, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${now}')`);
+          if (!state.approved && now !== state.mode && nativeToolGate(now, ntier, tc.name, args, routeOf, turnWasSpoken(parentSession)) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${now}')`);
           state.mode = now;
         };
         // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。
@@ -1572,7 +1572,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // ONLY when the plan was approved this turn, else the parent's own config.permissionMode.
             // 安全走查 S3:角色自带档(项目来源的先夹到不高于父档)排在 permModeOverride / 父线程实时档前面的优先级逐字不变 —— 只是项目角色那一档不再能比父档宽。
             state.mode = modeNow();
-            let gate = nativeToolGate(state.mode, ntier, tc.name, args, routeOf);
+            let gate = nativeToolGate(state.mode, ntier, tc.name, args, routeOf, turnWasSpoken(parentSession));
             const recheck = () => recheckPermission(tc, ntier, args, state);
             // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的工具在分发点拒绝(原生工具由下面的 toolCall 按 ctx 判,
             // 会话覆盖取 parentSession —— 这里取同一个,两边同口径)。
@@ -1584,7 +1584,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               // The same card as in the main turn (07 askAboutCall), worked out with what the call itself gets below.
               const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) },
-                routeOf, gateNow: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf), stopped: () => Boolean(ctrl && ctrl.signal.aborted),
+                routeOf, gateNow: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf, turnWasSpoken(parentSession)), stopped: () => Boolean(ctrl && ctrl.signal.aborted),
                 put: helperQuestion({ waits: onPermissionWait, session: parentSession, config, name: tc.name, tier: ntier, onEvent: evt => onEvent({ ...evt, subagentId }), signal: ctrl && ctrl.signal }) }));
               if (ctrl && ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
               expired = asked.refusal;

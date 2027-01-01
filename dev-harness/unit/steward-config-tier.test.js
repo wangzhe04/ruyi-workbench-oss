@@ -133,7 +133,7 @@ const EXPECTED = {
   stewardManagedWorkspaces: 'forbidden',
   configSchema: 'forbidden', configExplicitKeysV1: 'forbidden', credentialEncryptionV1: 'forbidden', workDataEncryptionV1: 'forbidden', privacyModeV1: 'forbidden', privacyTechnicalV1: 'forbidden', privacyRulesV1: 'forbidden', privacyPolicyRecoveryRequiredV1: 'forbidden', version: 'forbidden', lastUsedEngineRoute: 'forbidden', lastThreadEffort: 'forbidden',
   claudePath: 'forbidden', defaultWorkspace: 'forbidden', extraClaudeArgs: 'forbidden',
-  allowCommandTools: 'forbidden', allowDesktopTools: 'forbidden', desktopStopKey: 'forbidden', desktopPauseOnPerson: 'forbidden', desktopSharing: 'forbidden', desktopPresenting: 'forbidden',
+  allowCommandTools: 'forbidden', allowDesktopTools: 'forbidden', desktopStopKey: 'forbidden', desktopPauseOnPerson: 'forbidden', desktopSharing: 'forbidden', desktopSharingInTalk: 'forbidden', desktopPresenting: 'forbidden',
   liveTalk: 'forbidden', liveTalkWay: 'forbidden', liveTalkName: 'forbidden', liveTalkUnnamed: 'forbidden', liveTalkAloud: 'forbidden', liveTalkService: 'forbidden', liveTalkProviderId: 'forbidden', liveTalkModel: 'forbidden', liveTalkVoice: 'forbidden', mcpCommandMode: 'forbidden', permissionBridge: 'forbidden',
   autonomyAutoResume: 'forbidden', modelsApiKey: 'forbidden', claudeAuthMode: 'forbidden', providers: 'forbidden',
   desktopMcp: 'forbidden', autoImportClaudeCodeMcp: 'forbidden', bridgeExternalToolsToProvider: 'forbidden', summarySingleShotMaxTokensV1: 'forbidden',

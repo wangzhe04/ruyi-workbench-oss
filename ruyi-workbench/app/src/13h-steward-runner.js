@@ -428,6 +428,7 @@ Object.assign(StewardHooks, {
   // (既有 e2e 全部手工往 ctx 里塞 trigger,所以这个缺口一直没被照到。)
   // 补法放在 13g 的 stewardToolHandler 一处(42 个工具的唯一咽喉),它经本口取真值;
   // inflight 在回合本体开跑【前】同步认领、收尾时清空,所以工具循环期间它就是当前回合的那一个。
+  currentTurnSpoken: () => stewardRunnerRuntime.inflight?.spoken === true,
   currentTurnTrigger: () => (stewardRunnerRuntime.inflight ? String(stewardRunnerRuntime.inflight.kind || '') : ''),
   recoverWatchedThreads: stewardCatchUpAfterStart,   // 170-3:没做完的线程 + 上次收到了却没处理的事
   currentTurnContext: () => {

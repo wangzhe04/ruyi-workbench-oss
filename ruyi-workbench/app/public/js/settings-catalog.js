@@ -17,6 +17,7 @@
 // number 的 scale：落盘值 = 显示值 × scale（分钟→毫秒 60000、秒→毫秒 1000、百分比→比例 0.01）。
 // zeroOff：0 表示「不设／关闭」，不受 min 约束（服务端同样把 0 当关闭）。
 // dependsOn：{ key, equals } —— 依赖项不满足时控件置灰（不隐藏：用户要看得见「还有这么一项」）。
+// inTalk：开着「跟如意说话」时这一项算打开，直到用户自己关掉；那一笔记在这个键里，关掉说话就回到原来的样子（服务端 01-config desktopIsShared）。
 // path：嵌套键（如 searchBackend.fallbackToBuiltin），写盘时连同父对象的现值一起回传。
 const MIN = 60000;
 const SEC = 1000;
@@ -57,7 +58,7 @@ export const SETTINGS_CATALOG = Object.freeze([
     fields: [
       { key: 'desktopStopKey', type: 'select', options: ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'], optionKeyPrefix: 'settings.catalog.stopKey.', fallback: 'ctrl-alt-esc' },
       { key: 'desktopPauseOnPerson', type: 'toggle', fallback: false },
-      { key: 'desktopSharing', type: 'toggle', fallback: false },
+      { key: 'desktopSharing', type: 'toggle', fallback: false, inTalk: 'desktopSharingInTalk' },
       { key: 'desktopPresenting', type: 'toggle', fallback: false },
     ],
   },
@@ -489,12 +490,13 @@ function readPath(config, field) {
   return node;
 }
 
+const countsInTalk = (field, config) => Boolean(field.inTalk) && config?.liveTalk === true && config?.newLook === true;
 // 落盘值（config 里的）→ 控件上显示的值。
 export function catalogDisplayValue(field, config) {
   const raw = readPath(config || {}, field);
   const value = raw === undefined || raw === null ? field.fallback : raw;
   switch (field.type) {
-    case 'toggle': return value === true;
+    case 'toggle': return value === true || countsInTalk(field, config) && config[field.inTalk] !== false;
     case 'number': {
       const n = Number(value);
       if (!Number.isFinite(n)) return '';
@@ -540,6 +542,7 @@ export function catalogStoredValue(field, input) {
 
 // 一次写盘的补丁。嵌套键连同父对象现值一起回传（POST /api/config 是顶层浅合并，只送子键会把兄弟字段冲掉）。
 export function catalogPatch(field, stored, config) {
+  if (countsInTalk(field, config)) return stored ? { [field.inTalk]: true } : { [field.key]: false, [field.inTalk]: false };
   if (!field.path || field.path.length < 2) {
     const patch = { [field.key]: stored };
     for (const key of Array.isArray(field.alsoWrites) ? field.alsoWrites : []) patch[key] = stored;   // 150 U10：合并开关

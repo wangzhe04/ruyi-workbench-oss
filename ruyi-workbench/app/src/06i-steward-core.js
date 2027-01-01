@@ -304,7 +304,7 @@ const STEWARD_EXEMPT_NAME_CARVEOUTS = Object.freeze(['shell_send', 'keyboard_sen
 // 独立的表(见下),它只给删数据那一条命中加底线标记,不改变什么算豁免。
 const STEWARD_EXEMPT_CATEGORY_LABELS = Object.freeze({
   delete_data: '删数据', system_change: '改系统', install: '装卸载', outbound_send: '对外发送', push_remote: '推送远端', network: '访问外部网络',
-  close_program: '关程序',
+  close_program: '关程序', spend_money: '花钱',
 });
 const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
   // ① 删除数据 / 格式化(不判「在不在工作夹里」:开始跑之前判不准,一律按最坏情况算)
@@ -918,17 +918,34 @@ function stewardExemptStructuredClose(call) {
   return /^(?:kill|stop|terminate|end)_(?:process(?:es)?|programs?|app(?:lication)?s?)$/i.test(stewardExemptBareName(call && call.name))
     && args.pid == null && args.processId == null && args.name != null;
 }
-// 4.0:在别的程序里按一个收不回的按钮(不保存、删除、发送、付款)。智能自动答应过「删数据、对外发送会停下来问」,以前只看命令和文件工具:
-// 说一句「不保存」,没存的字就没了。只认按钮上的字,只认按下去;填字、展开、选一行不算。字表跟桌面控制 ui_steps.py 的 _FINAL 走(它在一串步骤里碰到就停),
-// 少了「替换、覆盖、注销、退订」这几个常是菜单名的。底线:管家不代批。
+// 4.0:智能自动下,在别的程序里按哪些按钮要先问人(用户 2027-01-01 定)。以前只看命令和文件工具:说一句「不保存」,没存的字就没了。一张表,两栏,要改只改这里:
+//   always  没了就是没了,或者要花钱:哪一回合都先问。管家不代批(底线)
+//   spoken  收得回,或者用户说过不用每次问(发送、提交、删除):只有回合里有开口说的话时才问 —— 话会听错。管家照权限那张表来,和别处一样
+// 只认按钮上的字,只认按下去;填字、展开、选一行不算。桌面控制 ui_steps.py 的 _FINAL 在一串步骤里碰到同样的字就停,两栏它都要认得。
 const STEWARD_FINAL_PRESS = Object.freeze([
-  ['delete_data', /删除(?!线)|移除|清空|格式化|不保存|放弃|卸载|\b(?:deletes?|remove|erase|discard|don.?t save|uninstall)\b/i],
-  ['outbound_send', /发送|发出|发布|发表|提交|付款|支付|购买|下单|结算|转账|汇款|退款|\b(?:send|submit|publish|pay|pay now|buy|purchase|donate|check ?out|transfer|(?:place|confirm) (?:the |my |your )?order|order now)\b|^post\b/i],
+  { category: 'delete_data',
+    always: /不保存|清空|永久删除|彻底删除|格式化|抹掉|放弃|\b(?:don.?t save|discard|empty|wipe|erase|delete (?:forever|permanently)|permanently delete|format (?:disk|drive))\b/i,
+    spoken: /删除(?!线)|移除|卸载|\b(?:deletes?|remove|uninstall)\b/i },
+  { category: 'spend_money',
+    always: /付款|支付|购买|下单|结算|转账|汇款|充值|续费|退款|\b(?:pay|buy|purchase|donate|check ?out|transfer (?:money|funds)|(?:place|confirm) (?:the |my |your )?order|order now)\b/i,
+    spoken: null },
+  { category: 'outbound_send',
+    always: null,
+    spoken: /发送|发出|发布|发表|提交|\b(?:send|submit|publish)\b|^post\b/i },
 ]);
-function stewardExemptFinalPress(call) {
+function stewardPressedWords(call) {
   const tool = stewardExemptBareName(call && call.name), args = call && call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {};
-  const press = ['ui_step', 'ui_invoke'].includes(tool) && /^(?:invoke|click|press|)$/i.test(String(args.action ?? '').trim()), words = String((press ? args.name : tool === 'ocr_click' ? args.text : '') ?? '').slice(0, 200);
-  return STEWARD_FINAL_PRESS.find(([, what]) => what.test(words))?.[0] || '';
+  const press = ['ui_step', 'ui_invoke'].includes(tool) && /^(?:invoke|click|press|)$/i.test(String(args.action ?? '').trim());
+  return String((press ? args.name : tool === 'ocr_click' ? args.text : '') ?? '').slice(0, 200);
+}
+const stewardExemptFinalPress = call => STEWARD_FINAL_PRESS.find(row => row.always?.test(stewardPressedWords(call)))?.category || '';
+// 07 nativeToolGate:这一回合里有开口说的话(turnWasSpoken)。
+const stewardSpokenPress = (toolName, input) => stewardExemptCallTree(String(toolName ?? ''), input).calls.some(call => STEWARD_FINAL_PRESS.some(row => row.spoken?.test(stewardPressedWords(call))));
+// 一个回合里有没有开口说的话:开头那一句,或者中途插进来的。13br 给说出来的话盖上 meta.spoken。
+function turnWasSpoken(session) {
+  const rows = Array.isArray(session?.messages) ? session.messages : [];
+  for (let at = rows.length - 1; at >= 0 && (rows[at]?.turnSeq === undefined || rows[at].turnSeq === session.turnSeq); at -= 1) if (rows[at]?.role === 'user' && rows[at].turnSeq === session.turnSeq && rows[at].meta?.spoken === true) return true;
+  return false;
 }
 function stewardExemptBareName(toolName) {
   return String(toolName == null ? '' : toolName).replace(/^.*__/, '');
@@ -3204,7 +3221,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'claudePath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
   'desktopStopKey', 'desktopPauseOnPerson',                              // 停止键与「你一动它就停手」(13by):人用来停下如意的,如意自己不能改、不能关
-  'desktopSharing', 'desktopPresenting',                                 // 窗口、鼠标键盘归谁,和「我在演示」(13by):同上
+  'desktopSharing', 'desktopSharingInTalk', 'desktopPresenting',                                 // 窗口、鼠标键盘归谁,和「我在演示」(13by):同上
   'liveTalk', 'liveTalkWay', 'liveTalkName', 'liveTalkUnnamed', 'liveTalkAloud', 'liveTalkService', 'liveTalkProviderId', 'liveTalkModel', 'liveTalkVoice',   // 实时对话(13ce):话筒什么时候开着、叫什么名字才听,只由人定
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
@@ -3644,6 +3661,7 @@ function threadVisible(head, input) {
 //             (117s-G:通道判定本身也上命名空间 —— 13d 的 GET /api/sessions/:id 要把 channel 投影成
 //              信封上的 relay 键,经典壳据此决定「发送 / 插话 / 先别发」。递话判据全仓仍只有这一份)
 //           currentTurnTrigger() -> 'user' | 'inbox' | ''(同步只读,零文件读)
+//           currentTurnSpoken() -> 这一回合是不是用户开口说的
 //             (129g:此刻正在跑的那个管家回合是谁触发的。消费者是 13g 的 stewardToolHandler ——
 //              09-workflow 造的工具循环 ctx 里【没有】trigger,不补的话所有按 trigger 分档的闸
 //              在「模型直接调工具」这条调用面上整个失灵。13g -> 13h 是前向边,故走这里)

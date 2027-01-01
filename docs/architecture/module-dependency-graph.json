@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 211,
-    "providedSymbols": 6441,
-    "requiredSymbols": 6727,
-    "edges": 1520,
+    "providedSymbols": 6448,
+    "requiredSymbols": 6735,
+    "edges": 1524,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -744,6 +744,7 @@
         "decodeClaudeCliStream",
         "decodeClaudeCliText",
         "defaultConfig",
+        "desktopIsShared",
         "desktopMcpAutodetectWanted",
         "desktopMcpCacheMissed",
         "desktopMcpCacheOnlyDepth",
@@ -3609,6 +3610,7 @@
         "resolveExecCwd",
         "resolvePreferredCodeEditor",
         "resolveWorkspace",
+        "saidMeta",
         "sensitiveFileIdentities",
         "statTimed",
         "stewardAssignmentReceipt",
@@ -10416,6 +10418,7 @@
         "STEWARD_EXEMPT_TAINT_CATEGORIES",
         "STEWARD_EXEMPT_TOOL_PATTERNS",
         "STEWARD_EYES_CHARS",
+        "STEWARD_FINAL_PRESS",
         "STEWARD_GOES_OUT",
         "STEWARD_GOES_TO",
         "STEWARD_GOES_TO_CODE",
@@ -10519,6 +10522,7 @@
         "stewardExemptCommandInput",
         "stewardExemptDelegationVerdict",
         "stewardExemptExcerpt",
+        "stewardExemptFinalPress",
         "stewardExemptHits",
         "stewardExemptIndirectConstruction",
         "stewardExemptInnerCalls",
@@ -10557,6 +10561,7 @@
         "stewardPermissionTarget",
         "stewardPersonsOwn",
         "stewardPlaybookMissingInputs",
+        "stewardPressedWords",
         "stewardRight",
         "stewardRightsLevel",
         "stewardRightsShown",
@@ -10598,6 +10603,7 @@
         "stewardSingleDeleteLeafTexts",
         "stewardSingleDeleteLocate",
         "stewardSingleDeleteTest",
+        "stewardSpokenPress",
         "stewardStateLabel",
         "stewardStoppedRefusal",
         "stewardStoppedTarget",
@@ -10627,6 +10633,7 @@
         "threadOriginOf",
         "threadVisible",
         "turnResultStopped",
+        "turnWasSpoken",
         "waitReasonFor"
       ],
       "requires": [
@@ -14521,6 +14528,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardSpokenPress",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardToolPermanentlyExempt",
           "kinds": [
             "call"
@@ -15763,6 +15777,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnWasSpoken",
           "kinds": [
             "call"
           ]
@@ -19734,6 +19755,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "threadTurnEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "saidMeta",
           "kinds": [
             "call"
           ]
@@ -26214,6 +26242,13 @@
           ]
         },
         {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnWasSpoken",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -29652,6 +29687,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "saidMeta",
           "kinds": [
             "call"
           ]
@@ -40594,6 +40636,13 @@
           ]
         },
         {
+          "provider": "03-bridge-guard.js",
+          "symbol": "saidMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "redact",
           "kinds": [
@@ -45719,6 +45768,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "desktopIsShared",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "lastGoodConfig",
           "kinds": [
             "read"
@@ -48418,6 +48474,13 @@
         {
           "provider": "06f-autonomy-grants.js",
           "symbol": "consumeGrant",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnWasSpoken",
           "kinds": [
             "call"
           ]
@@ -59943,6 +60006,7 @@
         "stewardExemptHits",
         "stewardExemptScanInput",
         "stewardPaidSubmissionReason",
+        "stewardSpokenPress",
         "stewardToolPermanentlyExempt"
       ],
       "direction": "backward"
@@ -60335,7 +60399,8 @@
         "stewardAutoAskReason",
         "stewardHelperPlace",
         "stewardRunIncomplete",
-        "stewardSanitizeText"
+        "stewardSanitizeText",
+        "turnWasSpoken"
       ],
       "direction": "backward"
     },
@@ -61341,6 +61406,14 @@
         "sessionEngineRouteFromConfig",
         "sessionModelRefusal",
         "threadTurnEffort"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10-context-governance.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "saidMeta"
       ],
       "direction": "backward"
     },
@@ -63362,7 +63435,8 @@
       "from": "12e-turn-tools.js",
       "to": "06i-steward-core.js",
       "symbols": [
-        "isStewardToolName"
+        "isStewardToolName",
+        "turnWasSpoken"
       ],
       "direction": "backward"
     },
@@ -64727,6 +64801,14 @@
     },
     {
       "from": "13ae-cli-business-services.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "turnWasSpoken"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ae-cli-business-services.js",
       "to": "07-autonomy.js",
       "symbols": [
         "AGENT_RUN_TERMINAL",
@@ -65624,6 +65706,14 @@
     },
     {
       "from": "13b-api-domain-routes.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "saidMeta"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13b-api-domain-routes.js",
       "to": "03a-attachment-text.js",
       "symbols": [
         "attachmentHead",
@@ -66224,6 +66314,14 @@
         "saveTurnFinalSession",
         "sessionAutoTitle",
         "threadWork"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13br-thread-say.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "saidMeta"
       ],
       "direction": "backward"
     },
@@ -67006,6 +67104,7 @@
       "to": "01-config.js",
       "symbols": [
         "atomicWriteJson",
+        "desktopIsShared",
         "lastGoodConfig",
         "readJsonBody",
         "send"
@@ -73217,6 +73316,7 @@
     "10-context-governance.js->00-boot.js",
     "10-context-governance.js->01-config.js",
     "10-context-governance.js->02-session-store.js",
+    "10-context-governance.js->03-bridge-guard.js",
     "10-context-governance.js->04-permission-runtime.js",
     "10-context-governance.js->05-claude-engine.js",
     "10-context-governance.js->06-provider-engine.js",
@@ -73279,6 +73379,7 @@
     "13b-api-domain-routes.js->00-boot.js",
     "13b-api-domain-routes.js->01-config.js",
     "13b-api-domain-routes.js->02-session-store.js",
+    "13b-api-domain-routes.js->03-bridge-guard.js",
     "13b-api-domain-routes.js->04-permission-runtime.js",
     "13b-api-domain-routes.js->05-claude-engine.js",
     "13b-api-domain-routes.js->06-provider-engine.js",

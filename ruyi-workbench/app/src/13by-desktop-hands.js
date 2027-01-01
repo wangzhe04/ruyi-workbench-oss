@@ -346,9 +346,9 @@ const DesktopHands = (() => {
 
   // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
   let choosing = Promise.resolve();
-  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: config.desktopSharing === true, presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
+  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: desktopIsShared(config), presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
     // The two rules hold while this program runs: without it there is nobody whom the person could hand something, and other programs use the component, too.
-    ...(config.desktopSharing === true || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
+    ...(desktopIsShared(config) || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
   const choose = change => (choosing = choosing.then(async () => {
     if (!fs.existsSync(folder())) { if (!strict()) return; await fsp.mkdir(folder(), { recursive: true }); }      // the component makes it when it starts, and would find no rules in it
     let row = read(choiceFile());
@@ -371,7 +371,7 @@ const DesktopHands = (() => {
   let overAt = -Infinity;                  // when the desktop went back to the person because the work was over
   let told = '';                           // what the pages heard last by the event. Somebody who only reads the state changes nothing here
   const users = new Set();                 // the turns and helpers that have used the desktop since it was handed over
-  const stamp = () => Date.now() / 1000, sharing = () => lastGoodConfig?.desktopSharing === true;
+  const stamp = () => Date.now() / 1000, sharing = () => desktopIsShared(lastGoodConfig);
   const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
   // A title comes from a page or a document: without characters that nobody sees or that turn the direction, and never without the name of the program.
   const clean = (text, most) => String(text || '').replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, most);

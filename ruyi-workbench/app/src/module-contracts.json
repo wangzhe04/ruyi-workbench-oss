@@ -700,6 +700,7 @@
         "decodeClaudeCliStream",
         "decodeClaudeCliText",
         "defaultConfig",
+        "desktopIsShared",
         "desktopMcpAutodetectWanted",
         "desktopMcpCacheMissed",
         "desktopMcpCacheOnlyDepth",
@@ -3531,6 +3532,7 @@
         "resolveExecCwd",
         "resolvePreferredCodeEditor",
         "resolveWorkspace",
+        "saidMeta",
         "sensitiveFileIdentities",
         "statTimed",
         "stewardAssignmentReceipt",
@@ -10196,6 +10198,7 @@
         "STEWARD_EXEMPT_TAINT_CATEGORIES",
         "STEWARD_EXEMPT_TOOL_PATTERNS",
         "STEWARD_EYES_CHARS",
+        "STEWARD_FINAL_PRESS",
         "STEWARD_GOES_OUT",
         "STEWARD_GOES_TO",
         "STEWARD_GOES_TO_CODE",
@@ -10299,6 +10302,7 @@
         "stewardExemptCommandInput",
         "stewardExemptDelegationVerdict",
         "stewardExemptExcerpt",
+        "stewardExemptFinalPress",
         "stewardExemptHits",
         "stewardExemptIndirectConstruction",
         "stewardExemptInnerCalls",
@@ -10337,6 +10341,7 @@
         "stewardPermissionTarget",
         "stewardPersonsOwn",
         "stewardPlaybookMissingInputs",
+        "stewardPressedWords",
         "stewardRight",
         "stewardRightsLevel",
         "stewardRightsShown",
@@ -10378,6 +10383,7 @@
         "stewardSingleDeleteLeafTexts",
         "stewardSingleDeleteLocate",
         "stewardSingleDeleteTest",
+        "stewardSpokenPress",
         "stewardStateLabel",
         "stewardStoppedRefusal",
         "stewardStoppedTarget",
@@ -10407,6 +10413,7 @@
         "threadOriginOf",
         "threadVisible",
         "turnResultStopped",
+        "turnWasSpoken",
         "waitReasonFor"
       ],
       "requires": [
@@ -14275,6 +14282,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardSpokenPress",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardToolPermanentlyExempt",
           "kinds": [
             "call"
@@ -15515,6 +15529,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnWasSpoken",
           "kinds": [
             "call"
           ]
@@ -19476,6 +19497,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "threadTurnEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "saidMeta",
           "kinds": [
             "call"
           ]
@@ -25924,6 +25952,13 @@
           ]
         },
         {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnWasSpoken",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -29352,6 +29387,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "saidMeta",
           "kinds": [
             "call"
           ]
@@ -40258,6 +40300,13 @@
           ]
         },
         {
+          "provider": "03-bridge-guard.js",
+          "symbol": "saidMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "redact",
           "kinds": [
@@ -45351,6 +45400,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "desktopIsShared",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "lastGoodConfig",
           "kinds": [
             "read"
@@ -48028,6 +48084,13 @@
         {
           "provider": "06f-autonomy-grants.js",
           "symbol": "consumeGrant",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnWasSpoken",
           "kinds": [
             "call"
           ]

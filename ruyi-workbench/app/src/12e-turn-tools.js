@@ -483,12 +483,12 @@ function createToolGate({ session, config, reg, bridgedRoute }) {
   // 本来就不经这道闸问人,45 号文 §2-quater.1 取证 10)。
   reg.effectivePermissionMode = effectivePermissionModeNow;
   const gateWithLiveMode = (gateTier, gateToolName, gateInput) => {
-    const snapshotGate = nativeToolGate(config.permissionMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name));
+    const snapshotGate = nativeToolGate(config.permissionMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name), turnWasSpoken(session));
     const effectiveMode = effectivePermissionModeNow();
     // 实效档与快照档相同 = 判定必然相同(同一个纯函数同一组入参),直接用快照的判定 —— 与修前
     // 「请求级 / 没改过 → 快照」以及「改过但改回同一档 → 判定不变、不记事件」两条路逐字等价。
     if (effectiveMode === config.permissionMode) return snapshotGate;
-    const liveGate = nativeToolGate(effectiveMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name));
+    const liveGate = nativeToolGate(effectiveMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name), turnWasSpoken(session));
     // 只在换档【真的改变了这一步的判定】时记一条观测事件,每回合最多一条(方便下次对账,不刷屏)。
     if (liveGate !== snapshotGate && !permissionModeLiveLogged) {
       permissionModeLiveLogged = true;

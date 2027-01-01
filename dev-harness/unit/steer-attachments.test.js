@@ -30,10 +30,19 @@ function backend(t, kind = 'openai') {
     functionBlock(read('07-autonomy.js'), 'steerQueueFull') + '\n' + functionBlock(read('01-config.js'), 'buildUserEnvelope') + '\n' + steering + '\n' +
     functionBlock(read('07-autonomy.js'), 'drainSteerQueue') + '\n' + functionBlock(read('02c-turn-segments.js'), 'createTurnSegmentBuilder'), c);
   reg.onEvent = event => events.push(event);
-  vm.runInContext(functionBlock(bridge, 'buildDeliveryRevisionPrompt') + '\n' + functionBlock(read('05b-cli-turn-prep.js'), 'unheardWords'), c);
+  vm.runInContext(functionBlock(bridge, 'saidMeta') + '\n' + functionBlock(bridge, 'buildDeliveryRevisionPrompt') + '\n' + functionBlock(read('05b-cli-turn-prep.js'), 'unheardWords'), c);
   reg.buildSteerAttachmentPrompt = (files, meta) => c.buildAttachmentPrompt(files) + c.buildDeliveryRevisionPrompt(meta);
   return { c, reg, session, regs, attachment, events, writes };
 }
+
+test('a sentence that was said is marked where it stands, in both engines, and a typed one is not', async t => {
+  for (const kind of ['openai','claude']) {
+    const h = backend(t,kind);
+    for (const [text, spoken] of [['typed', undefined], ['said', true], ['not a mark', 'yes']]) await h.c.steerSessionCore({ sessionId:h.session.id, text, spoken });
+    if (kind === 'openai') await h.c.drainSteerQueue(h.reg,h.session,h.reg.onEvent);
+    assert.deepEqual(h.session.messages.map(row => row.meta?.spoken), [undefined, true, undefined], kind);
+  }
+});
 
 test('a work reference survives a stop or an unreadable attachment without rewriting the words', async t => {
   const workRef = { ref:'rlink:' + 'c'.repeat(32) + ':2', name:'Wave', number:3, version:2 };

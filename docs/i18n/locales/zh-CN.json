@@ -6350,6 +6350,7 @@
   ,"settings.steward.decisions.exemptCategory.outboundSend": "对外发送"
   ,"settings.steward.decisions.exemptCategory.pushRemote": "推送远端"
   ,"settings.steward.decisions.exemptCategory.closeProgram": "关程序"
+  ,"settings.steward.decisions.exemptCategory.spendMoney": "花钱"
   ,"settings.steward.tool.threadNew": "新开线程"
   ,"settings.steward.tool.threadContinue": "接着办"
   ,"settings.steward.tool.threadRename": "改标题"
@@ -8929,7 +8930,7 @@
   ,"error.code.desktopNothingAsked": "如意已经不需要这个了，或者设置刚关掉。"
   ,"error.code.desktopGiveFailed": "没有记下来（{{code}}），什么都没交给如意。请再点一次。"
   ,"settings.catalog.desktopSharing": "窗口、鼠标和键盘先交给它，它才动"
-  ,"settings.catalog.desktopSharing.hint": "你面前的窗口和最近几分钟用过的窗口都归你。如意要用时会问，你点「交给如意」它才动；你一碰它就停手，做完放回原处。有第二块屏幕时可以借给它。关掉就全部收回，跟以前一样。"
+  ,"settings.catalog.desktopSharing.hint": "你面前的窗口和最近几分钟用过的窗口都归你。如意要用时会问，你点「交给如意」它才动；你一碰它就停手，做完放回原处。有第二块屏幕时可以借给它。打开「跟如意说话」时这一项自动打开；你自己关掉，它就不问，直接动你的窗口。"
   ,"settings.catalog.desktopPresenting": "我在演示"
   ,"settings.catalog.desktopPresenting.hint": "别人看得到你的屏幕时打开。如意不弹窗、不出声，不动你屏幕上的东西；借给它的那块屏幕上，不用鼠标的活照做。"
   ,"capability.noStopKey": "（旧组件，没有停止键）"
@@ -9663,7 +9664,7 @@
   "settings.catalog.talk.title": "实时对话",
   "settings.catalog.talk.hint": "新版界面里可用。",
   "settings.catalog.liveTalk": "跟如意说话",
-  "settings.catalog.liveTalk.hint": "打开后，按住话筒说一句，松开就交给上面写着的那一个。说「停」，它就闭嘴。",
+  "settings.catalog.liveTalk.hint": "打开后，按住话筒说一句，松开就交给上面写着的那一个。说「停」，它就闭嘴。说话时，碰你自己的窗口之前先问你一次。",
   "settings.catalog.liveTalkWay": "点一下话筒",
   "settings.catalog.liveTalkWay.hint": "一直听着，要有本机的语音识别组件。",
   "settings.catalog.talkWay.ask": "第一次点的时候问我",

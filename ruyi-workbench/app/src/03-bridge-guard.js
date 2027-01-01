@@ -2172,6 +2172,10 @@ function stewardAssignmentReceipt(session, seq) {
   return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到这件事的线程。原话中让管家开线程、交办、转交本轮附件，都已经做完，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
 }
 
+// What stands at the words of a person: the piece of work they are about, and that they were said and not typed.
+function saidMeta({ workRef, spoken } = {}) {
+  return workRef === undefined && spoken !== true ? undefined : { ...(workRef === undefined ? {} : { workRef }), ...(spoken === true ? { spoken: true } : {}) };
+}
 function buildDeliveryRevisionPrompt(meta) {
   if (meta?.workRef && !meta.imported) return '\n\n[Work reference] ' + JSON.stringify(meta.workRef);
   const { sessionId, turnSeq, files } = meta?.revisionOf || {};

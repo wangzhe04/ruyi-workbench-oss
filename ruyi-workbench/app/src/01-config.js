@@ -69,6 +69,7 @@ function defaultConfig() {
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
     desktopSharing: false,            // 4.0: windows, mouse and keyboard are the person's until they hand them over (13by; utils/sharing.py of the component)
+    desktopSharingInTalk: true,       // ... and with live talk switched on they are, without being asked for, until the person switches that off (desktopIsShared)
     desktopPresenting: false,         // 4.0: others may see the screen: nothing comes up, sounds or moves there
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
@@ -886,11 +887,14 @@ function settleRetiredDefaults(config, explicit) {
 // What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
 function normalizeDesktopStop(config) {
   const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc';
-  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])) };
+  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])), desktopSharingInTalk: config.desktopSharingInTalk !== false };
   if (Object.keys(clean).every(name => config[name] === clean[name])) return false;
   Object.assign(config, clean);
   return true;
 }
+
+// A word is misheard now and then, and a voice is no hand. So while live talk is on, Ruyi asks before it touches a window of the person. js/settings-catalog.js shows the same.
+const desktopIsShared = config => config?.desktopSharing === true || config?.liveTalk === true && config?.newLook === true && config?.desktopSharingInTalk !== false;
 
 function normalizeLiveTalk(config) {
   const oneOf = (value, all) => (all.includes(value) ? value : all[0]);

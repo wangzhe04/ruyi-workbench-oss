@@ -209,6 +209,15 @@ test('the person goes on with their own work right after the end: nothing has to
   assert.ok(hands.status().stopped, 'without sharing it is as before');
 });
 
+test('with live talk switched on the windows are the person\'s, unless they switched that off themselves', async () => {
+  const on = more => { settings({ desktopSharing: false, newLook: true, ...more }); return hands.status().share.on; };
+  assert.equal(api.normalizeConfig(null).config.desktopSharingInTalk, true); assert.equal(api.normalizeConfig({ desktopSharingInTalk: false }).config.desktopSharingInTalk, false);
+  assert.deepEqual([on({ liveTalk: false }), on({ liveTalk: true }), on({ liveTalk: true, desktopSharingInTalk: false }), on({ liveTalk: true, newLook: false }), on({ liveTalk: false, desktopSharing: true })], [false, true, false, false, true]);
+  on({ liveTalk: true }); assert.ok(await until(() => read('hands.json').sharing === true && read('hands.json').by === process.pid), 'the component hears it');
+  turn(); assert.equal((await call(HELD, 'ui_step')).held_back, 'window'); assert.equal(hands.status().share.ask?.what, 'window', 'and the page asks');
+  on({ liveTalk: false }); assert.ok(await until(() => read('hands.json').sharing === false), 'live talk off: as before');
+});
+
 test('a stop that was spoken stays, also right after the end of the work: only the button lifts it', async () => {
   const person = more => fs.writeFileSync(at('hands-stopped.json'), JSON.stringify({ why: 'person', key: '', at: Date.now() / 1000, pid: 1, ...more }));
   for (const word of ['spoken here', 'spoken to another Ruyi', 'spoken right after a touch']) {
