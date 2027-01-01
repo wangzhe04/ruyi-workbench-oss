@@ -497,7 +497,7 @@ has eight groups from top to bottom:
 
 The model the steward uses (blank follows the main model, but the steward cannot run when the main model runs on a
 command-line engine, and the page says which setting to change) is chosen under Settings → Models & Services →
-Model assignment; its hourly turn cap and how many threads may run at once are under Settings →
+Model assignment, and in the new look also with the model name after "Steward:" below his box; its hourly turn cap and how many threads may run at once are under Settings →
 General → Usage & limits; and the default permission level for new threads is under Settings → General →
 Permissions & safety (the top-bar shield is the same setting). **Switching to Smart auto or Fully automatic always
 asks you to confirm again** (each with its own explanation); Settings, the top-bar shield and a thread header's

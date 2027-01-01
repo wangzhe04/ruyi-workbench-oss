@@ -581,7 +581,17 @@
 :root[data-look="next"] :is(.steward-status-line, .steward-status-needsyou) { display: none; }
 /* what a new task may do without asking, in words, under his box */
 :root[data-look="next"] .look-words { font-size: var(--fs-xs); color: var(--muted); }
-:root[data-look="next"] .look-words > span { padding-left: 8px; }
+:root[data-look="next"] .look-words > span { padding-left: 8px; flex: none; }
+/* the model of the steward: words, with the list lying on them unseen */
+:root[data-look="next"] .look-words > .look-steward-model { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }
+:root[data-look="next"] .look-words > .look-steward-model[hidden] { display: none; }
+:root[data-look="next"] .look-steward-model > span:first-child { flex: none; }
+:root[data-look="next"] .look-pick { position: relative; display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; height: 28px; padding: 0 8px 0 4px; border-radius: var(--r-sm); }
+:root[data-look="next"] .look-pick:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .look-pick > select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: inherit; appearance: none; background: none; color: transparent; cursor: pointer; }
+:root[data-look="next"] .look-pick > select :is(option, optgroup) { background: var(--panel); color: var(--ink); }
+:root[data-look="next"] .look-pick-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+:root[data-look="next"] .look-pick > .ic { flex: none; }
 :root[data-look="next"] .steward-shield { height: 28px; min-height: 28px; padding: 0 8px 0 4px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
 :root[data-look="next"] .steward-shield:is(:hover, [aria-expanded="true"]) { background: var(--look-hover); color: var(--ink); }
 :root[data-look="next"] .steward-shield[data-permission="bypass"] { color: var(--danger-fg); }

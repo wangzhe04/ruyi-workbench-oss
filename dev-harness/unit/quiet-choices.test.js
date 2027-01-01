@@ -392,3 +392,24 @@ test('an empty list retains exact effort and refresh can bring back a searchable
   assert.ok(menu.querySelector('[data-model-id="entry-99"]') && !menu.querySelector('[data-model-id="entry-98"]'));
   chips.closeMenu();
 });
+
+test('under the box of the steward stands the model he answers with, named as in a thread, and a choice there is saved with its service', async () => {
+  const { bindStewardModel } = await page.load('look-steward-model.js'), { CONFIG_CHANGED_EVENT } = await page.load('util.js');
+  const at = (id, more) => ({ id, label: 'Relay', baseUrl: `https://${id}.example/v1`, type: 'openai-compat', model: 'qwen', models: [{ id: 'qwen', label: 'Qwen' }, { id: 'ear', caps: ['asr'] }], ...more });
+  const state = { config: { ...FRESH, activeProvider: 'one', providers: [at('one'), at('two', { models: [{ id: 'qwen', label: 'Qwen' }, { id: 'big', label: 'Big' }] }), at('claude-cli'), at('off', { enabled: false })] } };
+  const sent = []; let saves = true;
+  const seat = page.add('span', '', 'look-steward-model'); seat.hidden = true;
+  bindStewardModel({ state, t, save: async patch => { sent.push(patch); if (saves) { Object.assign(state.config, patch); page.document.dispatchEvent(new Event(CONFIG_CHANGED_EVENT)); } return saves; } });
+  const select = seat.querySelector('select'), words = () => seat.querySelector('.look-pick-words').textContent, whole = () => seat.querySelector('.look-pick').title, chosen = () => select.options.find(one => one.value === select.value).textContent;
+  assert.equal(seat.hidden, false); assert.equal(select.getAttribute('aria-label'), zh['settings.steward.model']);
+  assert.ok(words().startsWith('Qwen · ') && whole() === 'Qwen · Relay (one.example) · qwen', words() + ' / ' + whole());
+  assert.equal(chosen(), zh['settings.steward.providerFollow'] + ' · Qwen · Relay (one.example)', 'nothing chosen: the model of the chats, and which one that is');
+  assert.deepEqual(select.options.slice(1).map(one => one.textContent), ['Qwen · Relay (one.example)', 'Qwen · Relay (two.example)', 'Big · Relay (two.example)'], 'no ears, nothing that is switched off');
+  const pick = async value => { select.value = value; select.dispatchEvent(new Event('change')); await page.wait(5); };
+  await pick('["two","big"]');
+  assert.deepEqual([sent, words(), whole()], [[{ stewardProviderId: 'two', stewardModel: 'big' }], 'Big', 'Big · Relay (two.example) · big']);
+  saves = false; await pick('["one","qwen"]');
+  assert.deepEqual([words(), chosen()], ['Big', 'Big · Relay (two.example)'], 'not saved: the list shows what holds');
+  saves = true; await pick(''); assert.deepEqual(sent.at(-1), { stewardProviderId: '', stewardModel: '' });
+  state.config.providers = []; page.document.dispatchEvent(new Event(CONFIG_CHANGED_EVENT)); assert.equal(words(), zh['modelChoice.noneShort']);
+});
