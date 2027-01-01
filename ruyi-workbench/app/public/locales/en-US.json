@@ -5094,6 +5094,7 @@
   "workspace.switch.worksStay": "Works made with HyperLink in the old folder “{{directory}}” stay there. The ones this thread made still open from the works window. To go on with them, switch back.",
   "workspace.switchTitle": "Switch workspace",
   "workspace.switchConfirmQuestion": "Switch the workspace to “{{name}}”?",
+  "workspace.switchConfirmThread": "Switch the workspace of “{{thread}}” to “{{name}}”?",
   "workspace.multipleMatches": "Found several folders named “{{name}}”. Choose one:",
   "ctx.tooltip.locked": "Locked at {{win}} (click battery → \"Auto\" to revert)",
   "error.toolFailed.next": "Check tool configuration and retry",

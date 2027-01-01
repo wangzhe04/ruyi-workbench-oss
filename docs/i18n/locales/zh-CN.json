@@ -5094,6 +5094,7 @@
   "workspace.switch.worksStay": "在旧文件夹「{{directory}}」里做的 HyperLink 作品留在那边。这条线程自己做的，在「作品」窗口里照样能打开；要接着改，换回旧文件夹。",
   "workspace.switchTitle": "切换工作文件夹",
   "workspace.switchConfirmQuestion": "将工作目录切换到「{{name}}」？",
+  "workspace.switchConfirmThread": "将线程「{{thread}}」的工作目录切换到「{{name}}」？",
   "workspace.multipleMatches": "找到多个名为「{{name}}」的文件夹，请选择：",
   "ctx.tooltip.locked": "手动锁定上限 {{win}}（点击电量表→「自动」可改回自动推断）",
   "error.toolFailed.next": "请检查工具配置并重试",

@@ -44,8 +44,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   // Several signs of one change come close together.
   const soon = () => { timer ||= setTimeout(() => { timer = 0; void refresh(); }, 150); };
   // Everything is about the thread it was pressed for; its answer is only shown if that thread is still open.
-  async function act(action, view, node) {
-    const id = here();
+  async function act(action, view, node, id = here()) {
     if (!id) return null;
     held = holds();   // a button that cannot be pressed loses the keyboard
     if (node) node.disabled = true;
@@ -75,19 +74,20 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
     const { session } = await api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript');
     if (session?.updatedAt === updatedAt && !session.messages?.length && untouched()) await removeSession(id);
   }
-  async function add(dropped = false) {
+  // thread: the one they were dropped on. Left out, the one whose name is on the page.
+  async function add(dropped = false, thread = String(state.openingThread?.id || here())) {
     if (picking) { toast(t('error.code.secondFolderWindowOpen')); return; }
     picking = true;
     let unused = null;
     try {
-      if (!here()) {
+      if (!thread) {
         const made = await newSession();
         if (!made || here() !== made.id) return;
-        unused = [made.id, made.updatedAt];
+        unused = [made.id, made.updatedAt]; thread = made.id;
       }
-      const { id, title, displayTitle } = state.currentSession;
+      const id = thread, { title, displayTitle } = [state.currentSession, ...(state.sessions || [])].find(row => row?.id === id) || {};
       toast(t(dropped ? 'secondFolder.drop' : 'workspace.picker.opening'));
-      const answer = await act('add');
+      const answer = await act('add', null, null, id);
       if (unused && !answer?.cwd && !answer?.added?.length) await dropUnused(...unused).catch(() => {});
       if (!answer || answer.cancelled) return;
       const selected = (answer.folders || []).filter(view => answer.added?.includes(view.path));
