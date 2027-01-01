@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 209(精确 184 / 前缀 13 / 正则 12),ROUTE_AUTH 198 条,生成于 2027-01-01T04:46:44.482Z。
+> 判定点 209(精确 184 / 前缀 13 / 正则 12),ROUTE_AUTH 198 条,生成于 2027-01-01T06:09:50.009Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -243,7 +243,7 @@
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
-| POST | `/api/provider/test` | exact | token | 13bv-provider-check.js · `ProviderCheck` | anthropic-gateway-setup.e2e.js, anthropic-provider-setup.browser.e2e.js, audit-w23.e2e.js 等 17 件 |
+| POST | `/api/provider/test` | exact | token | 13bv-provider-check.js · `ProviderCheck` | anthropic-gateway-setup.e2e.js, anthropic-provider-setup.browser.e2e.js, audit-w23.e2e.js 等 18 件 |
 | POST | `/api/provider/address` | exact | token | 13bv-provider-check.js · `ProviderCheck` | provider-gateway.e2e.js, first-service.test.js, provider-connection-page.test.js |
 
 ## scheduler(7)
