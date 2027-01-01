@@ -65,7 +65,7 @@ import { createHitRows, createRailSearch, nameGuess, railSearchFilter, searchLin
 // 121 走查1-②：行尾那枚「⋯」点开的是【同一份】动作表，开合走两壳共用的浮层原语（layer 模式：
 // 不新建 .popover、不外挂 body，节点与挂载点都是行上现成的那两个）—— Esc／点外／同一时刻只允许
 // 一张菜单／焦点归还锚点全部现成，不在本模块写第二套开合。chip 菜单走的也是它（steward-chips.js）。
-import { popover, closePopover, popoverAnchor } from './popover.js';
+import { popover, closePopover, popoverAnchor } from './popover.js'; import { workbenchInSight } from './beside.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍）。名字不在本文件
 // 里各写一遍 —— 事件名 `thread.needs_you` 里那个词不是五态，不该进 B5／M6／N3 那本「五态字面量」账。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -277,6 +277,14 @@ function railMoreButton(item, actions, t, afterClose) {
 
 // The list knows of a round that the open talk does not have: whoever reads it (session-experience.js; the right side reads by itself) shall read it again.
 const talkMissed = id => doc()?.dispatchEvent(new CustomEvent('ruyi:talk-missed', { detail: { id } }));
+// The new look: the column of today stays shut, and the thread that is held beside the steward is the workbench itself (js/thread-beside.js). True: one stands there.
+function holdBeside(drawer, column, steward, id, focus) {
+  column.hidden = true; delete column.dataset.collapsed;
+  if (!steward) return false;   // it is held while the person is in the workbench, and stands there again afterwards
+  if (!id || stewardPageOpen()) { drawer.away(); return false; }
+  if (focus || !drawer.isOpen() || drawer.currentSessionId() !== id) void drawer.openThread(id, { focus });   // focus: somebody has pressed it, also when it stands there already
+  return true;
+}
 // What the foot of the new list, its "seen" and several threads chosen at once (rail-pick.js) ask of the service.
 function quietCalls(api, t, stopSteward, removeThreads) {
   const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) }), member = (action, sessionId, task, from) => post(`/api/missions/${encodeURIComponent(task)}/threads`, { action, sessionId, ...(from ? { from } : {}) });
@@ -373,7 +381,7 @@ export function createStewardBoard({
     host.dataset.projectionRevision = boardReadQuality.missions.projectionRevision || '';
     host.dataset.builtAt = boardReadQuality.missions.builtAt || '';
   }
-  let pinnedId = '';                // 用户显式选过的线程（steward:open-thread / focus-thread / 看板行）
+  let pinnedId = '', personAsked = false;                // 用户显式选过的线程（steward:open-thread / focus-thread / 看板行）
   let pinnedListed = '';            // 钉着的这一条在行里出现过（currentFocusId 用它分清「较早的」与「删掉的」）
   // 117r-D2（用户第八轮走查①）：这一钉还没被【行】核实过。派进来一个焦点／打开事件时置位，
   // 焦点事件那一刷跑完就清（verifyPinnedRow 的 finally）—— 见 currentFocusId 的头注。
@@ -1629,7 +1637,7 @@ export function createStewardBoard({
   const queueText = wait => (wait ? stewardWaitText(wait, t) : ''), quietRail = createQuietRail({ el, t, byId, more: () => hitRows.rows(), line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo, activity: (row, mark) => (mark === 'queue' ? queueText(row.wait) : mark === 'wait' ? railSubLine(row, threadStateOf(row)) : quietDoing(row, t)),
     trouble: row => { const view = row.lastTurn?.errorClass && turnErrorView({ errorClass: row.lastTurn.errorClass }); return view ? turnSentence(t, view.titleKey, serviceName(sessionForRow(row).engineRoute)) : row.lastSay; },
     used: async () => { const { totals } = await api('/api/usage/summary?range=today'); return totals.inTok + totals.outTok; }, removed: id => Boolean(removalOf()?.done.has(id)), fail: failNote,
-    looking: front.shown, reach: front.reach, missed: id => { if (!isStewardMode()) talkMissed(id); }, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, t, stopSteward, removeThreads), older, loadOlder });
+    looking: front.shown, reach: front.reach, missed: id => { if (workbenchInSight()) talkMissed(id); }, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, t, stopSteward, removeThreads), older, loadOlder });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
     const bySession = new Map();
@@ -1769,8 +1777,8 @@ export function createStewardBoard({
   // 117s-B（用户第九轮走查①④）：本函数是全模块唯一的「有人【请求】聚焦这条线程」入口（焦点／
   // 打开事件、行标题、行上的「打开」四条路都经它），所以强刷那一刷只挂在这里 —— 判据与理由写在
   // syncNow 的头注里。
-  function focusThread(sessionId, auto = false) {
-    front.put(sessionId, auto); pinnedId = String(sessionId || '');
+  function focusThread(sessionId, auto = false, asked = !auto) { if (isNextLook() && !asked && (sideCollapsedPref || !stripAllowed())) return '';   // not by itself where the person has shut it, or where it would lie over the talk
+    front.put(sessionId, auto); pinnedId = String(sessionId || ''); personAsked = asked;
     if (auto) reveal.seen(pinnedId);
     if (!syncNow({ focusRequest: true }) && drawer && typeof drawer.openThread === 'function') {
       // 2026-09-24：右栏是用户【收起】的 → 不强行展开、也不退回覆盖式抽屉 —— 只让窄条亮一颗点
@@ -1795,7 +1803,7 @@ export function createStewardBoard({
   // 宽度只管开、不管关：滑出来之后窗口变窄或变宽，那个记号还在，工作台里会让工具栏盖住对话。
   let slidOut = false;
   function slideSide(open) {
-    if (open) shutStewardPage(); const frame = byId('appFrame');
+    if (open) shutStewardPage(); if (isNextLook()) return false; const frame = byId('appFrame');
     if (!frame || (open && (!wideEnough() || stripAllowed())) || frame.classList.contains('side-open') === open) return false;
     byId('appSideToggleBtn')?.click();
     slidOut = open;
@@ -2037,7 +2045,7 @@ export function createStewardBoard({
     return true;
   }
 
-  function currentFocusId() {
+  function currentFocusId() { if (isNextLook()) return pinnedId;   // the new look: what the workbench shows beside him, and nothing that the page chose by itself (js/thread-beside.js)
     // 117r-D2（用户第八轮走查①）：「rows 里没有它」不等于它不存在，只等于【看板还没去问过】——
     // rows 是上一趟 GET /api/missions 的快照，管家刚建出来的那条线程一定不在里面。原来这道门
     // 会把刚钉上的新线程否掉、回落去自动挑【别的】那条，挑不出来还会把 #stewardNow 整块收起并
@@ -2081,7 +2089,7 @@ export function createStewardBoard({
     // 修前这件事靠「进管家视角后第一发取行恰好是 200」蒙着：在场一变 ETag 就变、那一发重画了左栏；在场回执那一发先把
     // 这个变化取走之后，后面都是 304，洞就露出来了。本函数是焦点落地的唯一一处，所以在这里对账：焦点与左栏上次画的选中
     // 不一样就重画左栏（工作台视角那一侧 openRow 本来就会重画）。
-    if (isStewardMode() && railRenderedSelected !== null && focusId !== railRenderedSelected) renderRail();
+    if (isStewardMode() && railRenderedSelected !== null && focusId !== railRenderedSelected) renderRail(); if (isNextLook()) return holdBeside(drawer, now, isStewardMode(), focusId, focusRequest && personAsked);
     // 2026-09-24：三态。「有可看的」（管家视角 ＋ 够宽 ＋ 有焦点）之上再问一次用户偏好 ——
     // 收起时那一栏不 hidden（窄条要在），但抽屉那一份照「没接住」处理：关掉 docked、回 overlay 挂法，
     // 表也随之停（抽屉零后台活动的纪律不因为藏在 44px 后面就破例）。
@@ -2148,7 +2156,7 @@ export function createStewardBoard({
     // （记本机偏好，syncNow 不会再按自动挑选把它顶回来）。修前这里只松开钉子、随即被自动挑选
     // 换成另一条重新停靠 —— 用户看到的就是「关不掉」。窄条不成立的那一档（1000–1180 的抽屉带）
     // 保留旧语义：松开钉子，焦点回落自动挑选。
-    if (stripAllowed()) { setSideCollapsed(true); return true; }
+    if (isNextLook()) front.put(pinnedId = ''); if (stripAllowed()) { setSideCollapsed(true); return true; }
     if (slidOut || quietRail.on()) slideSide(false);   // also when opened from the header
     front.put(pinnedId = '');
     syncNow();
@@ -2394,7 +2402,7 @@ export function createStewardBoard({
 
     if (drawer && typeof drawer.setOnClosed === 'function') {
       // 关掉 docked 那一份（×／Esc／「交回管家」）＝ 松开用户钉的焦点（见 closeNow 的头注）。
-      drawer.setOnClosed(mount => { if (mount === 'docked' && !suppressCloseRecord) closeNow(); });
+      drawer.setOnClosed(mount => { if (mount === 'docked' && !suppressCloseRecord) closeNow(); }); drawer.setMoved?.(id => { if (isNextLook() && pinnedId && pinnedId !== id) { front.put(pinnedId = id); syncNow(); } });
     }
     if (drawer && typeof drawer.setOpenGate === 'function') {
       // 2026-09-24：右栏被用户收着时，抽屉自己那两条事件路（steward:open-thread／focus-thread）不许把
@@ -2423,9 +2431,9 @@ export function createStewardBoard({
       const focusFrom = event => {
         const id = event && event.detail && event.detail.sessionId;
         if (!id || drawer?.yields?.(event.detail)) return;
-        pinnedUnverified = true; if (quietRail.on() && event.detail.asked && sideCollapsedActive()) setSideCollapsed(false, { sync: false });
-        if (event.type === STEWARD_OPEN_THREAD_EVENT || event.detail.asked) slideSide(true);   // asked：人点了「来自线程」那枚小头
-        focusThread(id, event.detail.auto === true);   // auto: the steward's own doing, not opened by the person
+        const asked = event.type === STEWARD_OPEN_THREAD_EVENT || Boolean(event.detail.asked); pinnedUnverified = true; if (quietRail.on() && asked && sideCollapsedPref) setSideCollapsed(false, { sync: false });
+        if (asked) slideSide(true);   // asked：人点了「来自线程」那枚小头
+        focusThread(id, event.detail.auto === true, asked);   // auto: the steward's own doing, not opened by the person
         void verifyPinnedRow();
       };
       document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT, focusFrom);
@@ -2467,7 +2475,7 @@ export function createStewardBoard({
 
   // 进壳：刷一次行与仲裁面（一次性，不起计时器），状态行随即有真数字，「现在这一件」随即就位。
   async function enterSteward() {
-    const missionId = newThreadAfterSwitch; newThreadAfterSwitch = '';
+    const missionId = newThreadAfterSwitch; newThreadAfterSwitch = ''; if (isNextLook()) syncNow();   // the thread that stood beside him stands there at once
     if (missionId) newThread(missionId);   // 从工作台按「＋ 线程」过来的
     await refreshBoard();
     syncPolling();

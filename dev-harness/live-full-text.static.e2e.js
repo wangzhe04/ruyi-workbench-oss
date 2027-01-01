@@ -106,7 +106,7 @@ ok(/const LIVE_TURN_POLL_MS = 3000;/.test(experience), 'C5 节拍 3s');
   const body = start >= 0 ? experienceCode.slice(start, experienceCode.indexOf('\n}', start) + 2) : '';
   ok(/liveTurnVisible\(\)/.test(body), 'C6 开表前提之一:这张气泡确实该画');
   ok(/doc\.hidden/.test(body), 'C7 开表前提之二:页面可见');
-  ok(/data-shell-mode/.test(body), 'C8 开表前提之三:人在经典壳里(管家壳有它自己的节拍,零后台活动)');
+  ok(/return workbenchInSight\(\);/.test(body), 'C8 开表前提之三:工作台在屏上(自己的视角里,或新样子里站在管家旁边;否则零后台活动,js/beside.js)');
 }
 {
   const start = experienceCode.indexOf('function liveTurnVisible()');

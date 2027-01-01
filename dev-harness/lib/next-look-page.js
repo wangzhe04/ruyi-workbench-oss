@@ -22,6 +22,9 @@ const provider = async ctx => {
 };
 const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[data-session-id]')].filter(li => li.getClientRects().length).map(li => { const title = li.querySelector('.steward-board-thread-title'), mark = li.querySelector('.rail-mark'), word = li.querySelector('.rail-word'), box = li.getBoundingClientRect(), list = document.getElementById('railList'); return { id: li.dataset.sessionId, name: title.textContent, said: title.getAttribute('aria-label'), mark: mark?.dataset.mark || '', kind: word?.dataset.word || '', word: word?.textContent || '', y: Math.round(box.top + list.scrollTop), bold: li.classList.contains('is-need'), marks: [...li.querySelectorAll('.steward-tcard-dot, .steward-tcard-bar, .rail-origin, .steward-board-pill, .steward-health-badge')].filter(node => node.getClientRects().length).length }; })`;
 
+// The thread beside the steward is the workbench itself, standing at the right of his talk or over it (js/thread-beside.js): the id of that thread, or ''.
+const BESIDE = `(document.documentElement.matches('[data-shell-mode="steward"][data-beside]') && document.getElementById('promptInput').checkVisibility({ visibilityProperty: true }) ? window.state.currentSession?.id || '' : '')`;
+
 async function openNextLookPage({ ok, prefix, config = {}, observeRequest }) {
   const ids = {};
   const fx = await startBrowserFixture({ ok, prefix, width: 1280, height: 800, provider: ctx => { observeRequest?.(ctx.body); return provider(ctx); }, config: { theme: 'light', uiMode: undefined, ...config },
@@ -37,10 +40,10 @@ async function openNextLookPage({ ok, prefix, config = {}, observeRequest }) {
   const run = (title, message) => fx.request('POST', '/api/chat/stream', { sessionId: ids[title], message, cwd: path.join(fx.work, title) }, 600000);
   const lines = () => fx.evaluate(LINES), line = async title => (await lines()).find(one => one.id === ids[title]);
   const until = (title, kind) => fx.waitForEval(`(${LINES}).some(one => one.id === '${ids[title]}' && one.kind === '${kind}') || null`, 300);
-  // The list comes after the page; on a busy computer that is a matter of seconds.
+  // The list comes after the page, on a busy computer seconds after it. A thread that was read has gone back into its task, and where that is folded a hand unfolds it first.
   const press = async title => {
     const row = `document.querySelector('#railList li[data-session-id="${ids[title]}"] .steward-board-thread-title')`;
-    await fx.waitForEval(`${row} ? 1 : null`, 300); return fx.evaluate(`${row}.click(), true`);
+    await fx.waitForEval(`${row} ? 1 : (document.querySelector('.rail-job-fold[aria-expanded="false"]')?.click(), null)`, 300); return fx.evaluate(`${row}.click(), true`);
   };
   const steward = async () => (await fx.request('GET', '/api/sessions/steward'))?.json?.execution?.phase || '', state = async () => (await fx.request('GET', '/api/steward/state'))?.json || {};
   const wait = async (what, tries = 100) => { for (let i = 0; i < tries; i++) { const got = await what(); if (got) return got; await sleep(100); } return null; };
@@ -49,4 +52,4 @@ async function openNextLookPage({ ok, prefix, config = {}, observeRequest }) {
   return { fx, ids, run, lines, line, until, press, steward, state, wait, hit };
 }
 
-module.exports = { LINES, en, his, openNextLookPage, zh };
+module.exports = { BESIDE, LINES, en, his, openNextLookPage, zh };
