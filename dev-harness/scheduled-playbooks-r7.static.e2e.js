@@ -31,7 +31,7 @@ async function runCase(state, advance, ok) {
       functionBlock(read('03-bridge-guard.js'),'normalizeCwd'), constBlock(store,'workspaceAttributionOwners'), constBlock(store,'isNetworkPlace'),
       functionBlock(store,'workspaceBaselinePathKey'), functionBlock(store,'workspaceRootsShared'), functionBlock(store,'registerWorkspaceAttribution'), functionBlock(store,'turnRows'), functionBlock(store,'secondRows'), functionBlock(store,'worksInFolders'),
     ].join('\n');
-    const owner = vm.runInContext(ownerHelpers + '\nconst overtaken = [], userWords = [];\n' + register + '\nsettleEntry', c.context, { timeout: 1000 });
+    const owner = vm.runInContext(ownerHelpers + '\nconst overtaken = [], userWords = [], previousOwner = null;\n' + register + '\nsettleEntry', c.context, { timeout: 1000 });
     assert.equal(c.context.turnSettlers.get('sess_cold'), owner); assert.equal(owner.turnSeqAtStart, 2);
     await c.api.schedulerRecover(rows); const pending = (await c.head()).stewardLastTurn;
     assert.equal(pending.scheduler.state, 'pending'); assert.equal((await c.api.schedulerReadFireRows()).at(-1).turnSeq, 2);
