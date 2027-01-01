@@ -362,11 +362,13 @@ let stewardStopRequestSequence = 0;
 function stewardStopTargetKey(sessionId, execution) {
   return JSON.stringify([String(sessionId || ''), execution && execution.serverInstanceId || stewardStopServerInstanceId, execution === null ? null : execution && execution.driverRunId, execution === undefined ? 'unknown' : 'known']);
 }
+// Every line of the list has such a button, and all of them are gone through whenever a thread is opened: only what is another is written.
 export function stewardStopControl(button, sessionId, translate, feedbackHost = null, expectedExecution) {
   if (!button) return;
-  button.dataset.stewardStopSession = String(sessionId || '');
+  const put = (node, name, value) => { if (node[name] !== value) node[name] = value; };
+  put(button.dataset, 'stewardStopSession', String(sessionId || ''));
   const key = stewardStopTargetKey(sessionId, expectedExecution);
-  button.dataset.stewardStopTarget = key;
+  put(button.dataset, 'stewardStopTarget', key);
   let receipt = stewardStopReceipts.get(key);
   if (expectedExecution === null) {
     // Idle may still show the last request as history; a new active identity never inherits it.
@@ -375,7 +377,7 @@ export function stewardStopControl(button, sessionId, translate, feedbackHost = 
       if (priorSession === String(sessionId || '') && priorEpoch === stewardStopServerInstanceId && (!receipt || prior.requestOrder > receipt.requestOrder)) receipt = prior;
     }
   }
-  button.disabled = Boolean(receipt && receipt.outcome === 'pending');
+  put(button, 'disabled', Boolean(receipt && receipt.outcome === 'pending'));
   const control = stewardStopControls.get(button);
   let feedback = control && control.feedback;
   if (!feedback || !feedback.hasAttribute('data-stop-receipt')) {
@@ -387,10 +389,10 @@ export function stewardStopControl(button, sessionId, translate, feedbackHost = 
     else button.after(feedback);
   }
   stewardStopControls.set(button, { translate, feedback, expectedExecution });
-  feedback.dataset.stopOutcome = receipt ? receipt.outcome : '';
-  feedback.textContent = receipt ? translate('stewardShell.stop.receipt', { result: stewardStopReceiptText(receipt, translate) }) : '';
-  feedback.title = receipt ? new Date(receipt.requestedAt).toLocaleString(getLocale()) : '';
-  feedback.hidden = !receipt;
+  put(feedback.dataset, 'stopOutcome', receipt ? receipt.outcome : '');
+  put(feedback, 'textContent', receipt ? translate('stewardShell.stop.receipt', { result: stewardStopReceiptText(receipt, translate) }) : '');
+  put(feedback, 'title', receipt ? new Date(receipt.requestedAt).toLocaleString(getLocale()) : '');
+  put(feedback, 'hidden', !receipt);
 }
 
 function stewardPublishStopReceipt(key, receipt) {
