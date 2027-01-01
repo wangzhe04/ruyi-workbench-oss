@@ -454,6 +454,8 @@ async function startBrowserFixture(opts = {}) {
   // A target can advertise appUrl while its committed document is still about:blank.
   // Explicit navigation binds readiness to the application document itself.
   try {
+    // The page loads more than the 250 resources that the browser notes by default: tests that ask which requests were made would see none of the later ones.
+    await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: 'performance.setResourceTimingBufferSize(10000)' });
     const navigation = await fx.cdp.send('Page.navigate', { url: appUrl });
     if (navigation.errorText) throw new Error('Browser navigation failed: ' + navigation.errorText);
   } catch (error) {
