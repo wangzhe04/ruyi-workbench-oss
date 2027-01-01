@@ -8,7 +8,7 @@ const ClaudeCodeUse = (() => {
   const SHARED = new Set(['claudeThinkingEffort', 'extraClaudeArgs']);   // shared with Kimi Code
 
   function inSettings(config) {
-    if (config.activeProvider === 'claude-cli' || process.env.CLAUDE_CLI_PATH || process.env.WCW_FAKE_CLAUDE) return true;   // the last one is a test that has put a program in its place
+    if (config.activeProvider === 'claude-cli' || isClaudeCodeRoute(config.newThreadRoute) || process.env.CLAUDE_CLI_PATH || process.env.WCW_FAKE_CLAUDE) return true;   // the last one is a test that has put a program in its place
     const base = defaultConfig(), set = new Set(config.configExplicitKeysV1), other = key => JSON.stringify(config[key] ?? null) !== JSON.stringify(base[key] ?? null);
     const last = config.lastUsedEngineRoute, kimi = Boolean(retiredTypeOf(config));
     if (isClaudeCodeRoute(last) && (last.model || !config.activeProvider && ['activeProvider', 'agentCliType'].some(key => set.has(key)))) return true;   // chosen, and an empty default said so

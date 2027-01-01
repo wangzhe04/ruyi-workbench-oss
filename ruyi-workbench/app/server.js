@@ -43,6 +43,7 @@ const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
 const SessionExecutionHooks = {};
 const ThreadRelayHooks = {};
 const ActivityHooks = {}; // 10c: the record of what was done. Every place that does something worth knowing tells it there
+const ServiceStateHooks = {}; // 13ce: how each model service did the last time it was asked
 const SharedResources = {}; // 06ga: one running program used by several agents in turn
 const ThreadWorkspace = {}; // Bound in the composition root, after file receipts and privacy are available.
 // A review ticket names one exact checkpoint and the bytes displayed for it.
@@ -5292,7 +5293,8 @@ function defaultConfig() {
     // 123-N2(用户 2026-09-13 真机:「新开线程会默认开 Kimi code cli,我希望改成默认上一次用的」):
     // 新线程的缺省引擎【不再写死跟全局】。'last' = 跟「上一次用的」(见 lastUsedEngineRoute),
     // 'global' = 老行为(跟 activeProvider / agentCliType / model 那三项全局设置)。默认 'last'。
-    newThreadEngine: 'last',      // last | global
+    // 'fixed' (4.0) = always the one in newThreadRoute, whatever a thread has used since and whatever the settings name for work in the background.
+    newThreadEngine: 'last', newThreadRoute: null,      // last | global | fixed
     // 「上一次用的引擎路由」。**只记用户自己的选择与用户自己发起的回合**(线程头切引擎 = 02 的
     // applySessionMetaPatch;工作台发起的回合 = 10 的 runSessionTurn source==='http'),管家/调度器
     // 派出去的回合一概不记 —— 那不是用户的意思表示。形状与会话头上的 engineRoute 逐字一致
@@ -5912,6 +5914,23 @@ function sanitizeLastUsedEngineRoute(rawRoute) {
   return null;
 }
 
+// The model that new threads are fixed to. A service that is gone, a retired program or one that was put away cannot answer them: then they begin
+// with the last one used again, as if nothing had been fixed. A model that was taken off the list of its service gives way to the one the service has now.
+// A version before 4.0 does not know 'fixed': it writes 'last' and leaves the route where it is. Here whoever chooses 'last' takes the route away with it
+// (06k settleNewTaskModel), so the two together mean that the person has been back in such a version, and the choice holds again.
+function settleNewThreadRoute(config) {
+  const was = JSON.stringify([config.newThreadEngine, config.newThreadRoute ?? null]);
+  if (config.newThreadEngine === 'last' && config.newThreadRoute) config.newThreadEngine = 'fixed';
+  const fixed = config.newThreadEngine === 'fixed' ? sanitizeLastUsedEngineRoute(config.newThreadRoute) : null;
+  const service = fixed?.engine === 'openai' ? config.providers.find(p => p.id === fixed.providerId) : null, gone = service?.hiddenModels || [];
+  if (fixed?.model && gone.includes(fixed.model)) fixed.model = gone.includes(service.model) ? '' : service.model || '';
+  const there = fixed && (fixed.engine === 'openai' ? Boolean(service)
+    : !agentCliRetired(fixed.agentCliType) && !(config.useClaudeCode === false && isClaudeCodeRoute(fixed)));
+  config.newThreadRoute = there ? fixed : null;
+  if (config.newThreadEngine === 'fixed' && !there) config.newThreadEngine = 'last';
+  return JSON.stringify([config.newThreadEngine, config.newThreadRoute]) !== was;
+}
+
 // ── 128a(48 号文 §2):配置只落「改过的键」 ─────────────────────────────────────────────────────
 // 修前 normalizeConfig 是 { ...defaultConfig(), ...raw },而任一次写盘都把【整份合并配置】落下去 ⇒ 装过一次的
 // 机器上每个键都写着当年的默认值,此后产品改任何默认值,存量安装一个也吃不到(107-T1 只能靠一次性迁移补三个键;
@@ -6209,7 +6228,7 @@ function normalizeConfig(raw, opts = {}) {
     changed = true;
   }
   // 123-N2:新线程缺省引擎的两个字段。
-  if (!['last', 'global'].includes(config.newThreadEngine)) {
+  if (!['last', 'global', 'fixed'].includes(config.newThreadEngine)) {
     config.newThreadEngine = 'last';
     changed = true;
   }
@@ -6335,6 +6354,7 @@ function normalizeConfig(raw, opts = {}) {
   if (config.activeProvider && config.activeProvider !== 'claude-cli' && !config.providers.some(p => p.id === config.activeProvider)) {
     config.activeProvider = ''; changed = true;
   }
+  if (settleNewThreadRoute(config)) changed = true;
   // Generation is opt-in. A missing endpoint never falls back to the chat provider.
   {
     const routes = {}, profiles = new Map();
@@ -7810,6 +7830,7 @@ function mutateConfig(mutator, options = {}) {
     const repairStamp = configRepairStamps.get(current);
     const next = await writeConfig(Object.prototype.hasOwnProperty.call(d, 'next') ? d.next : current, before,
       repairStamp ? { ...options, credentialRepairStamp: repairStamp } : options);
+    ServiceStateHooks.saved?.(before, next);
     ActivityHooks.settingsChanged(before, next, options.by || 'ruyi');   // by: who wants it, when it is not Ruyi by itself
     return { ok: true, config: next, value: d.value };
   });
@@ -12237,13 +12258,17 @@ function inferSessionEngineRoute(session) {
   return null;
 }
 
+// What new threads begin with when it does not follow the settings: the one model they are fixed to (4.0), or the one that was used last.
+const newThreadChoice = config => normalizeSessionEngineRoute(config && (config.newThreadEngine === 'fixed' ? config.newThreadRoute
+  : config.newThreadEngine === 'last' ? config.lastUsedEngineRoute : null));
+
 // What a thread without a route of its own goes by. Such a thread was made while no model was chosen, or is older than routes.
 // The order is that of new threads (02 newSessionEngineRoute): where they follow the last choice, so does this one.
-//   a route     the model that was chosen last in some thread
+//   a route     the model that new threads are fixed to, or the one that was chosen last in some thread
 //   undefined   the settings, as they are
 //   null        no model is chosen: new threads began with a retired program until now, and nobody has chosen another one since
 function unroutedThreadRoute(config) {
-  const last = config && config.newThreadEngine === 'last' ? normalizeSessionEngineRoute(config.lastUsedEngineRoute) : null;
+  const last = newThreadChoice(config);
   if (last && agentCliRetired(last.agentCliType)) return null;
   if (last && (last.engine !== 'openai' || (config.providers || []).some(item => item && item.id === last.providerId))) return last;
   return modelChoiceOf(config) ? undefined : null;
@@ -12305,7 +12330,7 @@ function sessionServiceGone(config, session) {
   if (!route || route.engine !== 'openai' || (config.providers || []).some(item => item && item.id === route.providerId && item.type === 'openai-compat')) return null;
   return Object.assign(new Error('这条线程用的模型服务已经不在设置里。给它选一个模型再试'), { code: 'model.service_gone', statusCode: 409 });
 }
-const retiredTypeOf = config => [config.lastUsedEngineRoute && config.lastUsedEngineRoute.agentCliType, config.agentCliType].find(agentCliRetired);
+const retiredTypeOf = config => [config.newThreadRoute && config.newThreadRoute.agentCliType, config.lastUsedEngineRoute && config.lastUsedEngineRoute.agentCliType, config.agentCliType].find(agentCliRetired);
 
 // 02f-turn-effect-kinds.js - 架构还债批 3·B: 从 02-session-store.js 搬出的回合摘要工具分类表与不可逆操作账分类(纯数据+纯函数;buildTurnSummary 仍在 02;纯搬家,零行为变更)。
 const TURN_SUMMARY_FILE_TOOLS = new Set(['file_write', 'file_edit', 'file_delete']);
@@ -15669,7 +15694,7 @@ function lastUsedEngineRouteUsable(route, config) {
 //   ① 显式入参 engineRoute(POST /api/sessions 的请求体带的,或进程内调用方指定的)——
 //      「这一条线程就要这个」压过一切;
 //   ② 从导入进来的消息里推断 —— 导入历史对话时沿用它原来的引擎(既有行为);
-//   ③ newThreadEngine === 'last' 且 lastUsedEngineRoute 【仍可用】→ 用它(本波新增);
+//   ③ newThreadEngine === 'last' 且 lastUsedEngineRoute 【仍可用】→ 用它(本波新增);'fixed'(4.0)时是 newThreadRoute 那一个(02e newThreadChoice);
 //   ④ 全局设置 —— 老行为,同时也是 ③ 的回落去处。一个模型都没选过时是 null:线程不带路由。
 // ③ 因「不可用」回落到 ④ 时必须留痕:用户明明设了「跟上次用的」却拿到别的引擎,不记一条
 // 审计事件就无从解释。**「还没有上一次」不算回落**(那是首次使用,不记)。
@@ -15678,8 +15703,7 @@ function lastUsedEngineRouteUsable(route, config) {
 function newSessionEngineRouteNeedsCliPaths(config, explicitRoute, initialMessages) {
   if (normalizeSessionEngineRoute(explicitRoute)) return false;
   if (inferSessionEngineRoute({ messages: initialMessages })) return false;
-  if (!config || config.newThreadEngine !== 'last') return false;
-  const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
+  const last = newThreadChoice(config);
   return !!last && last.engine !== 'openai' && !agentCliRetired(last.agentCliType);
 }
 function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId) {
@@ -15692,8 +15716,7 @@ function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId
   // Nor while it is still being looked for who uses Claude Code (13cc): such a thread goes by the settings, as they are and as they will be.
   if (MigrationHooks.claudeCodeSought?.() && isClaudeCodeRoute(sessionEngineRouteFromConfig(configForSessionEngineRoute(config, null)))) return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
-  if (!config || config.newThreadEngine !== 'last') return fromGlobal;
-  const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
+  const last = newThreadChoice(config);
   if (!last) return fromGlobal;
   if (lastUsedEngineRouteUsable(last, config)) return last;
   logEvent({
@@ -22140,7 +22163,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'model-sight.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'model-sight.json', 'service-states.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -60707,7 +60730,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 管家仍不能自己动,只能递按钮。schedulerEnabledV1 同理(它关掉 = 用户答应过的定时承诺一起停)。
   'schedulerEnabledV1', 'schedulerAskWaitMinutes', 'quietCardSnoozeMinutes',
   // 132b:管家自己的注意力面与执行主体 —— 117l D7／121-K3／123-N2 原本 forbidden;同上,改 confirm(用户按钮)。
-  'threadIndexRecent', 'stewardThreadModels', 'modelEfforts', 'stewardFallbacksV1', 'newThreadEngine',
+  'threadIndexRecent', 'stewardThreadModels', 'modelEfforts', 'stewardFallbacksV1', 'newThreadEngine', 'newThreadRoute',
   'autoResumeClaudeSessions',
   // 170-11:有线程在跑时不让电脑自动睡 —— 费电,而且是这台电脑的事,由用户按。
   'keepComputerAwake',
@@ -60786,7 +60809,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
   ['useClaudeCode', '新线程能否选择这台电脑上的 Claude Code。已经用它的线程照旧。', 'Offer Claude Code for new threads. Threads already using it keep it.'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
-  ['activeProvider', '对话主端点:claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过', 'Main endpoint: claude-cli = the command line engine, else a providers[].id; empty = nobody chose'],
+  ['activeProvider', '后台杂事用哪家(旧界面叫对话主模型):管家、语音改错没单独选模型时用它;claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过。改它,新任务也一起换;只换新任务用的,改 newThreadRoute', 'Service for background work ("main model" in the old look): the steward and dictation fixes use it when they have none of their own; claude-cli = the command line engine, else a providers[].id; empty = nobody chose. Changing it changes what new tasks use, too; for new tasks alone change newThreadRoute'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],
   ['compactProviderId', '上下文压缩用哪个端点;空 = 跟随主端点', 'Endpoint used for context compaction; empty = main'],
   ['compactModel', '上下文压缩用哪个模型', 'Model used for context compaction'],
@@ -60882,7 +60905,8 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardThreadModels', '管家新开线程按档用的端点/模型(strong/fast)', 'Endpoint/model per tier for steward-opened threads (strong/fast)'],
   ['modelEfforts', '管家、复杂任务、简单任务、子代理各自的思考档位(steward/strong/fast/subagent)', 'Thinking level of the steward, hard tasks, simple tasks and helpers (steward/strong/fast/subagent)'],
   ['stewardFallbacksV1', '管家下一回合起，主服务失败时按顺序尝试备选，可能将对话上下文发送给其他服务。最多 8 组不重复的 {providerId, model}，只用已配置的对话服务和模型，model 留空表示服务默认，[] 清空。须用户按按钮确认。', 'Starting next steward turn, failures may send conversation context to other services in this order. Up to 8 distinct {providerId, model} pairs from configured chat services and models. Empty model uses the service default. [] clears the list. Requires a button press.'],
-  ['newThreadEngine', '新线程引擎来源:last(跟上次)/ global(跟全局)', 'New-thread engine: last / global'],
+  ['newThreadEngine', '新任务用哪个模型(设置里「新任务用」):last = 上次用的 / fixed = 固定用 newThreadRoute 那一个(改那一项就行)/ global = 和后台杂事一样(activeProvider)', 'What new tasks use ("New tasks" in Settings): last = the last one used / fixed = always newThreadRoute (changing that key is enough) / global = the same as background work (activeProvider)'],
+  ['newThreadRoute', '新任务固定用的那一个:{engine:"openai",providerId,model};只在 newThreadEngine 是 fixed 时有', 'The one new tasks are fixed to: {engine:"openai",providerId,model}; only while newThreadEngine is fixed'],
   ['autoResumeClaudeSessions', '自动续接 Claude CLI 会话', 'Auto-resume Claude CLI sessions'],
 ].map(([k, zh, en]) => [k, Object.freeze([zh, en])])));
 function stewardConfigHelpFor(key, lang) {
@@ -68503,6 +68527,29 @@ function firstProviderUntouched(current) {
   return current.useClaudeCode !== true && !current.activeProvider && current.lastUsedEngineRoute == null
     && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
 }
+// What new tasks begin with (02e newThreadChoice), after a save that may name a model. `background`: the row for work in the background (4.0).
+//   somebody says 'last' or 'global'   nothing is fixed any more, and the route goes (01 settleNewThreadRoute); a route alone fixes them to it
+//   the row for the background         new tasks go on as before. Where they went by it in part, because nobody has used a model yet or because their route
+//                                      names a service without a model, that part is written down before it changes
+//   any other choice of a model        is one for both, as in the old look: where new tasks are fixed to a model, they are fixed to this one now
+function settleNewTaskModel(body, background, current, merged) {
+  const given = key => Object.hasOwn(body, key);
+  if (given('newThreadEngine') && body.newThreadEngine !== 'fixed') merged.newThreadRoute = null;
+  else if (body.newThreadRoute) merged.newThreadEngine = 'fixed';
+  const own = !given('newThreadEngine') && !given('newThreadRoute');
+  if (background) {
+    const by = unroutedThreadRoute(current);
+    if (!own || by === null || current.newThreadEngine === 'global') return;
+    const route = by || sessionEngineRouteFromConfig(current), service = (current.providers || []).find(p => p.id === route?.providerId);
+    if (route) merged[current.newThreadEngine === 'fixed' ? 'newThreadRoute' : 'lastUsedEngineRoute'] = { ...route, model: route.model || service?.model || '' };
+  } else if (['activeProvider', 'agentCliType', 'model'].some(given)) {
+    // An explicit choice includes choosing the current one again. Its route is written in this same write: with two locks the save of a first service
+    // could slip between the choice and what is remembered of it.
+    const chosen = sessionEngineRouteFromConfig(normalizeConfig(merged).config);
+    rememberLastUsedEngineRouteInConfig(merged, chosen);
+    if (own && chosen && merged.newThreadEngine === 'fixed') merged.newThreadRoute = chosen;
+  }
+}
 async function applyConfigPatch(rawBody, options = {}) {
   // 116-3 B1(会话/权限口径子审查):把全局默认权限切到「全自动」此前【没有服务端门】——
   // §8.6 那条二次确认只由界面出,任何别的调用方(脚本、117 壳、管家自己)一个 POST 就能把全局
@@ -68513,6 +68560,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   const confirmed = raw.confirm === true;
   const body = { ...raw };
   delete body.confirm;
+  const background = body.backgroundOnly === true; delete body.backgroundOnly;   // 4.0: the row for work in the background; new tasks go on with what they use
   delete body.usedProviderIds;       // kept by 01 itself: an older window that sends all it has must not free an id
   delete body.providerConnections;   // how config.json holds providers[].connection (01w), not a setting of its own
   // Only the authenticated HTTP route can convey this request-only intent via options.
@@ -68679,12 +68727,7 @@ async function applyConfigPatch(rawBody, options = {}) {
         logEvent({ kind: merged.providers.length === 0 ? 'config_providers_cleared' : 'config_providers_shrunk', before: current.providers.length, after: merged.providers.length, lost, backup: backupName });
       }
     }
-    // An explicit global engine choice includes choosing the current CLI again.
-    // Commit its canonical remembered route in this same write: two locks could
-    // otherwise let a first-provider save slip between choice and memory.
-    if (['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))) {
-      rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig(normalizeConfig(merged).config));
-    }
+    settleNewTaskModel(body, background, current, merged);
     return { next: merged, value: current };
   }, { by });
   const next = patched.config;
@@ -85939,7 +85982,7 @@ async function runSessionTurn(input) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
     const override = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
-    const predicted = override || (storedConfig.newThreadEngine === 'last' && normalizeSessionEngineRoute(storedConfig.lastUsedEngineRoute)) || sessionEngineRouteFromConfig(storedConfig);
+    const predicted = override || newThreadChoice(storedConfig) || sessionEngineRouteFromConfig(storedConfig);
     if (!activeOpenAiProvider(configForSessionEngineRoute(storedConfig, { engineRoute: predicted }))) {
       endProvisionalCliPaths();
       return runSessionTurn(body);
@@ -86864,6 +86907,7 @@ const TurnEnd = (() => {
     logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok: end.ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass: end.errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
     for (const row of turn.logRows || []) logEvent({ ...row, durationMs: Date.now() - turn.startedAt });
     ActivityHooks.turnDid(turn, summary, { ...end, unsaved: !!unsaved });
+    ServiceStateHooks.turnEnded?.(turn, { ok, errorClass, error });
     // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
     const { reason = '', tierOf } = ok && kept && turn.incomplete || {};
     onEvent({ type: 'result', ok: end.ok, exitCode, aborted: stopped, error: end.error, errorClass: end.errorClass,
@@ -86885,6 +86929,7 @@ const TurnEnd = (() => {
     await saveSession(session, { executionOwner: turn.executionOwner });
     for (const event of said) onEvent(event);
     await tellHooks(turn, { ok: false, stopped: false, errorClass, error, toolCalls: 0 });
+    ServiceStateHooks.turnEnded?.(turn, { ok: false, errorClass, error });
     onEvent({ type: 'result', ok: false, ...turn.result });
   }
 
@@ -108419,6 +108464,7 @@ async function handleApi(req, res, pathname) {
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES, claudeLedgerSource: claudeLedgerSource(config),
       ...conversationStatus,
+      serviceStates: ServiceStateHooks.view?.(config) || {},   // 13ce: what is known of them, nobody is asked
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
@@ -122283,7 +122329,7 @@ async function stewardImplNotify(args, ctx, config) {
 // 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
 function stewardSettingScope(key) {
   if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
-  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
+  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'newThreadRoute', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
   if (['stewardProviderId', 'stewardModel', 'stewardFallbacksV1'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
   if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
   if (['questionTimeoutMs', 'permissionTimeoutMs'].includes(key)) return { scope: 'application', effective: 'next_wait', note: '读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置。' };
@@ -131516,7 +131562,7 @@ function eventStreamOnActiveChildEvent(reg, evt) {
 
 // What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
 // By name, one by one: nothing else of the settings goes over this line, no key and no address.
-const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'newThreadRoute', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
 const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -135819,7 +135865,7 @@ const ClaudeCodeUse = (() => {
   const SHARED = new Set(['claudeThinkingEffort', 'extraClaudeArgs']);   // shared with Kimi Code
 
   function inSettings(config) {
-    if (config.activeProvider === 'claude-cli' || process.env.CLAUDE_CLI_PATH || process.env.WCW_FAKE_CLAUDE) return true;   // the last one is a test that has put a program in its place
+    if (config.activeProvider === 'claude-cli' || isClaudeCodeRoute(config.newThreadRoute) || process.env.CLAUDE_CLI_PATH || process.env.WCW_FAKE_CLAUDE) return true;   // the last one is a test that has put a program in its place
     const base = defaultConfig(), set = new Set(config.configExplicitKeysV1), other = key => JSON.stringify(config[key] ?? null) !== JSON.stringify(base[key] ?? null);
     const last = config.lastUsedEngineRoute, kimi = Boolean(retiredTypeOf(config));
     if (isClaudeCodeRoute(last) && (last.model || !config.activeProvider && ['activeProvider', 'agentCliType'].some(key => set.has(key)))) return true;   // chosen, and an empty default said so
@@ -136001,7 +136047,7 @@ const ProviderCheck = (() => {
       return proxy ? say('provider.test_unreachable_proxy', '连不上端点(' + detail + ')。这台电脑设了代理(' + proxy + '),这次没有走它。要走它试试吗?', { errorClass: 'network_down', proxy, setting: 'networkProxyMode' })
         : say('provider.test_unreachable', '连不上端点(' + detail + '):检查网络与 Base URL,内网端点确认可达', { errorClass: 'network_down' });
     }
-    return { ok: false, code: 'provider.test_failed', error: detail, detail, request };
+    return { ok: false, code: 'provider.test_failed', errorClass: /\bHTTP 429\b/.test(e) ? 'rate_limited' : 'provider_error', error: detail, detail, request };
   }
   function proxyInUse(url) {
     try { return String((typeof ProviderCheckHooks.proxyInUse === 'function' && ProviderCheckHooks.proxyInUse(url)) || ''); } catch { return ''; }
@@ -136100,7 +136146,9 @@ const ProviderCheck = (() => {
       if (res.destroyed || signal.aborted) return true;
       const result = refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey, body.sample === true, signal)
         : await test(service, body.single === true, body.sample === true, signal, body.completionOnly === true));
-      if (!signal.aborted) send(res, json(result));
+      if (signal.aborted) return true;
+      if (!refused && body.otherPlaces !== true) await ServiceStateHooks.tested?.(service, result);
+      send(res, json(result));
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/provider/address') {
@@ -137473,6 +137521,78 @@ ThreadHooks.seen = async function threadSeen(req, res) {
   return send(res, json({ ok: true, ...(wrote || there ? {} : { busy: true }) }));
 };
 
+// 13ce-service-states.js - 4.0: how each model service did the last time it was asked, for the line of a service in the settings ("works" / "trouble").
+//
+// Nobody asks a service for this. Three things tell it: the end of a turn that it answered (10b), "test the connection" (13bv) and a change of its
+// settings (01), after which what was known of the old address or key is forgotten. A service nobody has heard of has no word.
+// data/service-states.json holds the id of the service, yes or no, the class of the failure with the number of the HTTP answer, and the time.
+// Nothing refers to this module; it fills ServiceStateHooks (00-boot).
+const ServiceStates = (() => {
+  // Failures of the service itself. A tool, a plan or a question that the model declined say nothing about it.
+  const FAULTS = new Set(['provider_misconfigured', 'provider_error', 'provider_no_credit', 'network_down', 'rate_limited']);
+  const KEEP_MS = 60 * 60000;   // the same answer again is written down once an hour at most
+  const ID = /^[^\u0000-\u001f]{1,120}$/;
+  const row = value => value && typeof value === 'object' && typeof value.ok === 'boolean' ? { ok: value.ok, at: String(value.at || '').slice(0, 40),
+    ...(!value.ok && FAULTS.has(value.errorClass) ? { errorClass: value.errorClass } : {}), ...(!value.ok && Number.isInteger(value.status) && value.status > 99 && value.status < 600 ? { status: value.status } : {}) } : null;
+  const store = DurableJsonStore.create({
+    id: 'service-states', file: () => path.join(paths.data, 'service-states.json'), schemaVersion: 1, quarantine: false,   // damaged: nothing is known
+    defaultValue: () => ({ schema: 1, services: {} }),
+    sanitize: value => ({ schema: 1, services: Object.fromEntries(Object.entries(Object(value?.services)).filter(([id]) => ID.test(id)).map(([id, one]) => [id, row(one)]).filter(([, one]) => one)) }),
+    capacity: [{ path: 'services', max: 200 }],
+  });
+  // Held by another program for a moment: the store gives an empty one that is not its own. Nothing is written over the file then.
+  const write = (from, services) => (store.readSync() === from ? store.write({ schema: 1, services }) : Promise.resolve()).catch(error => logEvent({ kind: 'service_state_not_kept', code: String(error?.code || error?.name || 'error').slice(0, 80) }));
+  function told(id, ok, errorClass = '', error = '') {
+    if (!id || !ID.test(id) || !ok && !FAULTS.has(errorClass)) return;
+    const status = Number(/\bHTTP (\d{3})\b/.exec(String(error || ''))?.[1]), next = row({ ok, at: nowIso(), errorClass, status }), kept = store.readSync(), was = kept.services[id];
+    if (was && was.ok === next.ok && was.errorClass === next.errorClass && was.status === next.status && Date.now() - Date.parse(was.at) < KEEP_MS) return;
+    return write(kept, { ...kept.services, [id]: next });
+  }
+  // A person who stopped the turn, a model that declined the question, a loop that was ended and an answer that could not be saved say nothing about
+  // the service. Nor does a turn that began before its address or key was changed: it was answered, or not, by what stood there then.
+  const changedAt = new Map();   // id -> when what a request is made of was last changed
+  function turnEnded(turn, { ok, errorClass, error }) {
+    const id = turn.who?.providerId;
+    if (turn.stopped || turn.declined || turn.idleMs || ok && errorClass || turn.startedAt <= changedAt.get(id)) return;
+    return told(id, ok === true, errorClass, error);
+  }
+
+  // What decides whether an answer of before still holds: everything a request is made of, but for the model.
+  const asked = service => JSON.stringify([service.baseUrl, service.apiKey, normalizeProviderApiStyle(service.apiStyle), service.connection, service.extraHeaders, service.extraBaseUrls]);
+  const drafts = new Map();   // id -> { as, at, ok, errorClass, error }: a test of what is not saved yet. It counts once, with the save
+  async function tested(service, result) {
+    if (!service?.id || !result || result.code === 'provider.test_needs_model') return;
+    const found = { as: asked(service), at: nowIso(), ok: result.ok === true, errorClass: result.errorClass, error: result.detail || result.error };
+    const saved = ((await readConfig()).providers || []).find(one => one.id === service.id);
+    if (!saved || asked(saved) !== found.as) drafts.set(service.id, found);
+    else { drafts.delete(service.id); return told(service.id, found.ok, found.errorClass, found.error); }
+  }
+  function saved(before, after) {
+    const was = new Map((before.providers || []).map(one => [one.id, one])), is = new Map((after.providers || []).map(one => [one.id, one])), kept = store.readSync(), services = { ...kept.services };
+    let changed = false;
+    for (const [id, old] of was) if (is.has(id) && asked(old) !== asked(is.get(id))) changedAt.set(id, Date.now());
+    for (const id of Object.keys(services)) {
+      const now = is.get(id), old = was.get(id);
+      if (now && (!old || asked(old) === asked(now) && (services[id].ok || old.model === now.model))) continue;
+      delete services[id]; changed = true;
+    }
+    for (const [id, service] of is) {
+      const found = drafts.get(id);
+      if (!found || found.as !== asked(service) || was.has(id) && asked(was.get(id)) === found.as) continue;
+      drafts.delete(id);
+      const next = row({ ok: found.ok, at: found.at, errorClass: found.errorClass, status: Number(/\bHTTP (\d{3})\b/.exec(String(found.error || ''))?.[1]) });
+      if (next.ok || next.errorClass) { services[id] = next; changed = true; }
+    }
+    if (changed) return write(kept, services);
+  }
+  const view = config => { const known = store.readSync().services; return Object.fromEntries((config.providers || []).filter(one => Object.hasOwn(known, one.id)).map(one => [one.id, known[one.id]])); };
+  // What is said here is of use, never needed: nothing that goes wrong in it may reach a turn, a test or a save.
+  const failed = error => logEvent({ kind: 'service_state_failed', code: String(error?.code || error?.name || 'error').slice(0, 80) });
+  const quietly = (work, otherwise) => (...given) => { try { const done = work(...given); return typeof done?.catch === 'function' ? done.catch(failed) : done; } catch (error) { failed(error); return otherwise; } };
+  return Object.freeze({ turnEnded: quietly(turnEnded), tested: quietly(tested), saved: quietly(saved), view: quietly(view, {}) });
+})();
+Object.assign(ServiceStateHooks, ServiceStates);
+
 // 13cg-thread-archive.js - 4.0: what the person does with threads from the list on the left: put them away and back, and delete them.
 //
 // One rule for all of it: whether a thread may be touched is asked here and not in the page (what the page shows is older than the click), and asked again in
@@ -138091,6 +138211,7 @@ PrivacyCore.configHooks.handleApiRoutes = async (req, res, pathname) => {
         if (typeof body.providerId !== 'string' || !nativeProviders(current).some(provider => provider.id === body.providerId)) throw Object.assign(new Error(), { code: 'privacy.provider_invalid' });
         current.activeProvider = body.providerId;
         current.lastUsedEngineRoute = sessionEngineRouteFromConfig(current);
+        if (current.newThreadEngine === 'fixed') current.newThreadRoute = current.lastUsedEngineRoute;
         return {};
       }), { waitMs: PRIVACY_IDLE_WAIT_MS, signal: requestGone }); reply({ ok: true });
     } else if (req.method === 'POST' && pathname === '/api/privacy/backup/export') {

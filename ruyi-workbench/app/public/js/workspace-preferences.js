@@ -7,6 +7,7 @@ import { $, el, toast, visibleFavoriteWorkspaces, stripWrappingQuotes, looksAbso
 import { workspaceKey, untouchedHomeWorkspace, pathMiddleEllipsis } from './util.js';   // 走查 P1：路径等价判据（与设置页同一份）、首跑默认「整个用户目录」的判定、长路径中间省略
 import { t } from './i18n.js';
 import { icon } from './icons.js';
+import { folderName } from './folder-names.js';
 
 // A folder for the thread on the page: in the new look a message waits until the thread has it. For a new task (new-task.js) the thread is made for it. If that could
 // not be done, or another one was opened meanwhile, nothing is changed: the folder was meant for this task, not for all that come.
@@ -277,7 +278,7 @@ function favoriteList() {
   });
 }
 function workspaceShortName(p) {
-  const s = String(p || '');
+  const s = String(p || ''); if (s && isNextLook()) return folderName(s, [...favoriteList().map(w => w.path), ...recentOnlyWorkspaces()]);   // 新界面：同名的两个文件夹带上一级
   return s ? (s.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || s) : '';
 }
 async function persistWorkspaces(ws, defaultPath) {
