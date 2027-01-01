@@ -46790,6 +46790,13 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "ToolboxHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04j-hanzi-pinyin.js",
           "symbol": "HanziPinyin",
           "kinds": [

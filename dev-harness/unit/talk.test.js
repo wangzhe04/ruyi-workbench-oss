@@ -123,6 +123,14 @@ test('a stop is heard at once, whatever is on its way: also one whose words come
   const s = page(); await s.it.listen(); await s.say('停车场在哪里', { partial: '停' }); assert.deepEqual(s.did('here'), [['停车场在哪里']], 'the recognizer thought better of it');
 });
 
+test('somebody spoke and the recognizer does not answer: it may have been a stop, so the hands are let go, and that is said', async () => {
+  for (const [letGo, said] of [[true, 'talk.deafLetGo'], [false, 'talk.deaf']]) {
+    const p = page({ letGo, reads: '第一句。' }); await p.it.listen(); const one = { id: 90, at: 1 }; p.events().start(one); p.events().deaf(one); await p.settle();
+    assert.deepEqual(p.did('quiet'), [[]]); assert.equal(p.line.text, said); assert.equal(p.did('hush').length, 1);
+    p.events().end(one, '把标题改短一点'); await p.settle(); assert.deepEqual(p.did('here'), [['把标题改短一点']], 'understood late, it goes its way');
+  }
+});
+
 test('after a stop it does not read on by itself', async () => {
   const p = page({ reads: '第一句。第二句。' }); await p.it.listen(); await p.say('', { partial: '停' }); assert.deepEqual(p.did('quiet'), [[]]); assert.deepEqual(p.did('resume'), []);
   await p.press('talk.readOn'); assert.equal(p.did('resume').length, 1, 'the button does');

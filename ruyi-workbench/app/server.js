@@ -33458,6 +33458,7 @@ function startToolboxService(component) {
       entry.state = entry.stopping ? 'stopped' : (was === 'starting' ? 'failed' : 'exited');
       if (!entry.stopping) entry.error = 'exit ' + (code === null ? String(signal || '') : code);
       logEvent({ kind: 'toolbox_service', action: entry.stopping ? 'stop' : 'exit', id: component.id, pid: entry.pid, code, signal: signal || '' });
+      if (entry.state === 'exited') ToolboxHooks.gone?.(toolboxProviderId(component.id));
     });
     logEvent({ kind: 'toolbox_service', action: 'spawn', id: component.id, pid: entry.pid, port, command: path.basename(component.run.command) });
     const deadline = Date.now() + TOOLBOX_HEALTH_DEADLINE_MS;
@@ -137786,6 +137787,14 @@ const LiveTalk = (() => {
     const rank = row => (row.provider.id === 'toolbox-asr-stream' ? 0 : row.provider.id === config.asrProviderId ? 1 : 2);
     return heard.sort((a, b) => rank(a) - rank(b))[0] || null;
   }
+
+  // What hears has died. Until it runs again nobody can say "stop", so it is not left to the next sentence to start it. One that keeps dying is started once in half a minute.
+  let revived = -Infinity;
+  ToolboxHooks.gone = async id => {
+    const config = await readConfig().catch(() => null);
+    if (!isOn(config) || ear(config)?.provider.id !== id || performance.now() - revived < 30000) return;
+    revived = performance.now(); await ToolboxHooks.ensureForProvider?.(id)?.catch(() => {});
+  };
 
   // Which signs are read like those of the name. A recognizer writes what it hears: 茹意, 如义.
   const known = new Map();

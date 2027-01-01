@@ -5,7 +5,7 @@
   "summary": {
     "modules": 211,
     "providedSymbols": 6448,
-    "requiredSymbols": 6735,
+    "requiredSymbols": 6736,
     "edges": 1524,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -47172,6 +47172,13 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "ToolboxHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04j-hanzi-pinyin.js",
           "symbol": "HanziPinyin",
           "kinds": [
@@ -67842,6 +67849,7 @@
       "from": "13ce-live-talk.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "ToolboxHooks",
         "logEvent"
       ],
       "direction": "backward"

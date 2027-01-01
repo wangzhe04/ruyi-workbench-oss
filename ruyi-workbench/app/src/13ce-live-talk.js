@@ -28,6 +28,14 @@ const LiveTalk = (() => {
     return heard.sort((a, b) => rank(a) - rank(b))[0] || null;
   }
 
+  // What hears has died. Until it runs again nobody can say "stop", so it is not left to the next sentence to start it. One that keeps dying is started once in half a minute.
+  let revived = -Infinity;
+  ToolboxHooks.gone = async id => {
+    const config = await readConfig().catch(() => null);
+    if (!isOn(config) || ear(config)?.provider.id !== id || performance.now() - revived < 30000) return;
+    revived = performance.now(); await ToolboxHooks.ensureForProvider?.(id)?.catch(() => {});
+  };
+
   // Which signs are read like those of the name. A recognizer writes what it hears: 茹意, 如义.
   const known = new Map();
   function soundsOf(name) {

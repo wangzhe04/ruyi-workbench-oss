@@ -11,6 +11,7 @@ const text = process.env.FAKE_REC_TEXT || 'heard', redirect = process.env.FAKE_R
 const name = process.env.FAKE_REC_NAME || 'fake-local-recognizer', asked = new WeakSet(); let clips = 0;
 const server = http.createServer((req, res) => {
   const answer = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+  if (req.url === '/die') process.exit(3);       // it crashes
   if (req.url === '/health') asked.add(req.socket);
   if (req.url === '/health' && process.env.FAKE_REC_HANGUP) res.setHeader('connection', 'close');
   if (req.url === '/health' && clips && process.env.FAKE_REC_ODD) return answer(200, process.env.FAKE_REC_ODD === 'long' ? { pad: 'x'.repeat(100000), ok: true, component: name, version: '1.0.0' } : { ok: false, loading: true });

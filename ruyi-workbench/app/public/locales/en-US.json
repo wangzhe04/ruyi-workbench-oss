@@ -9629,6 +9629,8 @@
   "talk.lost": "The speech recognition does not answer. Press the microphone to try again.",
   "talk.elsewhere": "Another window of Ruyi is listening now, this one has stopped.",
   "talk.letGo": "Mouse and keyboard are free. The work goes on.",
+  "talk.deafLetGo": "Speech recognition does not answer. That may have been a stop, so mouse and keyboard were let go.",
+  "talk.deaf": "Speech recognition does not answer and is being started again. This sentence is carried out once it is understood.",
   "talk.silent": "Silent.",
   "talk.readOn": "Read on",
   "talk.takenBack": "Not sent.",

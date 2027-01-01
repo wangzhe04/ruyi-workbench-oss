@@ -268,6 +268,7 @@ function startToolboxService(component) {
       entry.state = entry.stopping ? 'stopped' : (was === 'starting' ? 'failed' : 'exited');
       if (!entry.stopping) entry.error = 'exit ' + (code === null ? String(signal || '') : code);
       logEvent({ kind: 'toolbox_service', action: entry.stopping ? 'stop' : 'exit', id: component.id, pid: entry.pid, code, signal: signal || '' });
+      if (entry.state === 'exited') ToolboxHooks.gone?.(toolboxProviderId(component.id));
     });
     logEvent({ kind: 'toolbox_service', action: 'spawn', id: component.id, pid: entry.pid, port, command: path.basename(component.run.command) });
     const deadline = Date.now() + TOOLBOX_HEALTH_DEADLINE_MS;

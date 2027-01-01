@@ -8,13 +8,13 @@ let createTalkEar;
 before(async () => { ({ createTalkEar } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk-ear.js')).href)); });
 const settle = () => new Promise(done => setImmediate(done));
 
-function ear({ answer = () => 'words', partial = true, took = 100, media } = {}) {
+function ear({ answer = () => 'words', partial = true, took = 100, media, wait } = {}) {
   let time = 0, processor = null, stopped = 0; const log = [], asked = [], track = Object.assign(new EventTarget(), { stop() { stopped += 1; } });
   class Context { constructor() { this.sampleRate = 16000; this.state = 'running'; } createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createScriptProcessor() { processor = { connect() {}, disconnect() {}, onaudioprocess: null }; return processor; } async close() {} async resume() {} }
   const on = Object.fromEntries(['start', 'pause', 'back', 'nothing'].map(name => [name, () => log.push(name)]));
   on.words = (_one, text, { settled }) => log.push(`words:${text}${settled ? '!' : ''}`); on.end = (_one, text, error) => log.push(`end:${text}${error ? '#' + error.message : ''}`); on.lost = error => log.push('lost:' + error.message);
-  on.late = (_one, text) => log.push('late:' + text);
-  const it = createTalkEar({ on, partial, now: () => time, media: media || { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) }, Context,
+  on.late = (_one, text) => log.push('late:' + text); on.deaf = () => log.push('deaf');
+  const it = createTalkEar({ on, partial, wait, now: () => time, media: media || { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) }, Context,
     hear: async (wav, more) => { asked.push({ ms: Math.round((wav.size - 44) / 32), last: more.last, at: time }); time += took; return answer(asked.length); } });
   const play = async (ms, loud) => { for (let left = ms; left > 0; left -= 40) { time += 40; const block = Float32Array.from({ length: 640 }, (_, i) => Math.sin(i / 3) * loud * 1.414); processor?.onaudioprocess?.({ inputBuffer: { getChannelData: () => block } }); await settle(); } };
   return { it, log, asked, track, voice: ms => play(ms, 0.08), quiet: ms => play(ms, 0.002), get stopped() { return stopped; } };
@@ -54,6 +54,15 @@ test('one failure costs one sentence, three in a row close the microphone and sa
   for (let i = 0; i < 3; i += 1) { await e.voice(500); await e.quiet(1300); await settle(); }
   assert.equal(e.log.filter(row => row === 'end:#no answer').length, 3); assert.equal(e.log.at(-1), 'lost:no answer');
   assert.equal(e.it.on, false); assert.equal(e.stopped, 1);
+});
+
+test('the recognizer hangs or has died: that is told once for each sentence, and what comes late is still heard', async () => {
+  let give; const clocks = [], e = ear({ wait: (run, ms) => { clocks.push({ run, ms }); }, answer: n => (n === 1 ? new Promise(done => { give = done; }) : '停') }); await e.it.open();
+  await e.quiet(300); await e.voice(700); assert.equal(e.asked.length, 1); assert.ok(!e.log.includes('deaf')); assert.ok(clocks[0].ms >= 1000 && clocks[0].ms <= 3000);
+  clocks[0].run(); clocks[0].run(); assert.equal(e.log.filter(row => row === 'deaf').length, 1); give('停'); await settle(); await e.quiet(1300); assert.equal(e.log.at(-1), 'end:停');
+  const gone = ear({ answer: () => { throw new Error('no answer'); } }); await gone.it.open(); await gone.quiet(300); await gone.voice(600); await gone.quiet(1300); await settle();
+  assert.equal(gone.log.filter(row => row === 'deaf').length, 1); assert.ok(gone.log.indexOf('deaf') < gone.log.indexOf('end:#no answer'));
+  const far = ear({ partial: false, answer: () => { throw new Error('no answer'); } }); await far.it.open(); await far.voice(500); await far.quiet(1300); await settle(); assert.ok(!far.log.includes('deaf'), 'a service on the net takes its time');
 });
 
 test('the microphone is pulled out', async () => {

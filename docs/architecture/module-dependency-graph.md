@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 211 | 6448 | 6735 | 1524 | 66 | 0 | 1 |
+| 211 | 6448 | 6736 | 1524 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -200,7 +200,7 @@
 | 182 | `13cc-turn-pictures.js` | unclassified | 6 | 26 | 14 |
 | 183 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
 | 184 | `13cg-thread-archive.js` | unclassified | 4 | 29 | 5 |
-| 185 | `13ce-live-talk.js` | unclassified | 1 | 26 | 11 |
+| 185 | `13ce-live-talk.js` | unclassified | 1 | 27 | 11 |
 | 186 | `13cf-talk-line.js` | unclassified | 0 | 18 | 10 |
 | 187 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 188 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
@@ -1333,7 +1333,7 @@
 | `13ce-live-talk.js` | `01-config.js` | backward | `readBody`, `readConfig`, `readJsonBody`, `safeSessionId`, `send` |
 | `13ce-live-talk.js` | `02e-session-engine-route.js` | backward | `inferSessionEngineRoute`, `unroutedThreadRoute` |
 | `13ce-live-talk.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `13ce-live-talk.js` | `04-permission-runtime.js` | backward | `logEvent` |
+| `13ce-live-talk.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `logEvent` |
 | `13ce-live-talk.js` | `04j-hanzi-pinyin.js` | backward | `HanziPinyin` |
 | `13ce-live-talk.js` | `05-claude-engine.js` | backward | `providerFixCompletion`, `resolveProvider`, `transcribeAudioViaProvider` |
 | `13ce-live-talk.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardOpenAiFallback`, `stewardThreadStateFromCard` |

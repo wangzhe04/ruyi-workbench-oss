@@ -12,15 +12,16 @@
 //   on.nothing(one)                     it was no word
 //   on.held(one)                        the microphone was taken into the hand while this one had just begun
 //   on.lost(error)                      the microphone or the recognizer is gone
+//   on.deaf(one)                        the recognizer of this computer does not answer, or not in time: nobody knows what was said. Once for each sentence
 // one: { id, at } and whatever the listener writes on it in on.start. goesOn: the one before, when this is the rest of a sentence that was too long for one piece.
 // echoed(one): that was the voice of Ruyi. mute(): the microphone is closed, the sentences that have ended still get their words. shut(): all of it is over.
 import { written } from './talk-words.js';
 import { resampleTo16k, wavBlobFromPcm } from './composer-voice.js';
 import { TALK_RATE, createTalkGate } from './talk-gate.js';
 
-const LULL_MS = 200, FIRST_MS = 400, AGAIN_MS = 500, FAILS = 3, JUST_MS = 900;
+const LULL_MS = 200, FIRST_MS = 400, AGAIN_MS = 500, FAILS = 3, JUST_MS = 900, DEAF_MS = 2500;      // it answers in 0.1 to 0.4 s
 
-export function createTalkEar({ hear, on, partial = true, media = globalThis.navigator?.mediaDevices, Context = globalThis.AudioContext, now = () => performance.now() }) {
+export function createTalkEar({ hear, on, partial = true, media = globalThis.navigator?.mediaDevices, Context = globalThis.AudioContext, now = () => performance.now(), wait = setTimeout }) {
   const gate = createTalkGate();
   let stream = null, context = null, source = null, processor = null, opening = null, opened = 0, age = 0, count = 0, one = null, took = 0, asked = 0, busy = false, fails = 0;
   const ended = [];   // sentences whose words have not come yet, in order
@@ -91,7 +92,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
     if (!mine) return;
     const upTo = first ? first.voiceEnd : gate.voiceEnd, audio = first ? first.audio : gate.audio;
     busy = true; asked = now();
-    const began = now(), life = age;
+    const began = now(), life = age, deaf = () => { if (partial && life === age && !mine.unheard) { mine.unheard = true; on.deaf?.(mine); } }, late = wait(deaf, DEAF_MS);
     try {
       const text = written(String(await hear(wavBlobFromPcm(audio, TALK_RATE), { last: Boolean(first), one: mine }) || '').trim());
       if (life !== age) { if (text) on.late?.(mine, text); return; }        // shut meanwhile: this had been sent already
@@ -100,10 +101,11 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
       if (!first && !mine.gone) words(mine, mine === one ? lull() && gate.voiceEnd <= upTo : upTo >= mine.voiceEnd);
     } catch (error) {
       if (life !== age) return;
+      deaf();
       if (first) { ended.shift(); on.end?.(first, '', error); }
       else mine.tried = upTo;            // not heard: at the end it is asked for again
       if ((fails += 1) >= FAILS) return void lose(error);
-    } finally { if (life === age) busy = false; }
+    } finally { clearTimeout(late); if (life === age) busy = false; }
     void work();
   }
   function finish(was) { on.end?.(was, was.text); }

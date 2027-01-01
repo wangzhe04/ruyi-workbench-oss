@@ -200,6 +200,11 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       chain = chain.then(() => take(one, text, error)).catch(problem => { if (text) comesBack(text, problem); else note({ text: errText(problem) }); }).finally(() => { unfinished.delete(one); one.part = null; speak(); paint(); }).catch(() => {});   // one sentence that goes wrong is one sentence
       rest();
     },
+    // Somebody spoke, and the recognizer of this computer has died or hangs. It may have been a stop, so mouse and keyboard are let go: a wrong one costs a press.
+    deaf(one) {
+      if (one.deaf || one.stopped) return;
+      hush(one); Promise.resolve(quiet()).then(letGo => note({ text: t(letGo ? 'talk.deafLetGo' : 'talk.deaf'), news: true }), () => {});
+    },
     // All of it was switched off before the words of this sentence came back: they stand in the box, if it was for Ruyi, in the place of the first half when that stands there already.
     late(one, text) { const call = heardBy(text, one), words = stopOf(one, text, behind(call, text)).rest; if (one.aside && !one.done && !one.deaf && words.length > (one.boxed || '').length && (one.open || call) && !isEcho(text, one.read)) { face.keep(words, one.boxed); one.boxed = words; } },
     lost(error) {
