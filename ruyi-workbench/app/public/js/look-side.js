@@ -4,6 +4,9 @@ import { t, tCount, getLocale } from './i18n.js';
 import { fileBasename } from './util.js';
 import { countSide, resultBook, sideFiles } from './look-results.js';
 
+// How long a thread has to be at rest before its results are counted: the end of a turn changes the talk twice, and who pages through threads does not wait for each.
+const REST_MS = 700;
+
 // No file: what else tells two steps of one kind apart, in one line.
 const inWords = input => String([input?.description, input?.command, input?.query, input?.pattern, input?.url].find(one => typeof one === 'string' && one.trim()) || '').trim().split('\n')[0].slice(0, 200);
 
@@ -87,11 +90,12 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     });
     later(() => { for (const tab of tabs.querySelectorAll('button')) { tab.removeAttribute('tabindex'); tab.setAttribute('aria-selected', String(tab.classList.contains('active'))); } });
   }
-  let mode = '', shown = '', owner, language, number, counting, timer, signature, opener, elapsed, helpers = '', latest, cwd;
-  const book = resultBook({ make, button, acts, session, detail, count: n => { number = n; paint(); } });
+  let mode = '', shown = '', owner, language, number, due = true, counting, timer, signature, opener, elapsed, helpers = '', latest, cwd;
+  const book = resultBook({ make, button, acts, session, detail, count: n => { number = n; due = false; paint(); } });
+  const counted = new Map();   // the number of every thread that was counted, and what it looked like then: opening it again asks nothing
   add(book.host, pane, overview);
   set(pane, 'aria-labelledby', 'lookProcessBtn');
-  later(() => { clearInterval(timer); book.destroy(); delete pane.dataset.sideView; });
+  later(() => { clearInterval(timer); clearTimeout(counting); book.destroy(); delete pane.dataset.sideView; });
   const live = () => acts()?.activeTurns.get(session()?.id);
   let wasRunning = false;
   function steps(updateLinks = false) {
@@ -128,7 +132,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     history.append(make('div', 'look-sum', {}, make('strong', '', {}, summary), elapsed));
     if (truncated) history.append(make('p', 'muted', {}, t('chat.liveTurn.truncated')));
     if (steps.length) history.append(list);
-    // The task list of the thread: the strip above the talk goes away when all is done, here it stays.
+    // The task list of the thread, also when all of it is done.
     if (tasks.length) {
       const done = tasks.filter(task => task.status === 'done').length, all = make('ol', 'look-steps look-tasks');
       for (const task of tasks) {
@@ -159,7 +163,8 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   });
   let pendingRefresh;
   function refresh(event) {
-    number = counting = undefined;
+    if (!event.detail?.quiet) number = undefined;
+    due = true; counted.clear();
     book.invalidate();
     pendingRefresh = event;
     paint();
@@ -181,6 +186,22 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   function tally(talk) {
     return talk && acts() ? sideFiles(talk, acts().results(talk)).length : 0;
   }
+  // While the list is shut the number is read the same way as the list reads it, once, when the thread has come to rest.
+  const stampOf = talk => JSON.stringify([talk.updatedAt, talk.messages.length, talk.cwd]);
+  function countLater() {
+    clearTimeout(counting);
+    counting = setTimeout(async () => {
+      const talk = session(), own = acts();
+      if (!due || !own || !talk?.id || owner !== talk.id || shown === 'result') { counting = 0; return; }
+      if (live() || own.sideSnapshot?.()) { countLater(); return; }
+      const mine = counting, stamp = stampOf(talk), n = await countSide(own, talk).catch(() => null);
+      const still = session();
+      if (n === null || mine !== counting || !due || still?.id !== talk.id || stampOf(still) !== stamp) return;   // what changes the talk asks anew
+      number = n; due = false;
+      counted.set(talk.id, { stamp, n });
+      paint();
+    }, REST_MS);
+  }
   function draw(on, which) {
     const talk = session(), page = on && acts() ? mode || which : '';
     const requested = pendingRefresh;
@@ -188,7 +209,8 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const changed = owner !== talk?.id || language !== getLocale();
     const last = talk?.messages?.at(-1), updated = latest !== last || cwd !== talk?.cwd;
     latest = last; cwd = talk?.cwd;
-    if (changed || updated) number = counting = undefined;
+    if (changed) number = undefined;
+    if (changed || updated) due = true;
     if (pane.getAttribute('aria-labelledby') !== anchor(which).id) pane.setAttribute('aria-labelledby', anchor(which).id);
     if (changed || page !== shown) {
       if (shown === 'result') book.clear();
@@ -210,12 +232,13 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
       if (page === 'result') book.load(Boolean(requested), !requested || requested.detail?.quiet);
       if (page === 'process') steps(true);
     }
-    // While the list is shut the number is read the same way as the list reads it; until then, what the talk itself holds.
-    if (number === undefined && !counting && page !== 'result' && talk?.id && talk.messages?.length && acts()) {
-      const asked = counting = {};
-      countSide(acts(), talk).then(n => { if (counting === asked && number === undefined) { number = n; paint(); } }).catch(() => {});
+    if (due && page !== 'result' && talk?.id && talk.messages?.length && acts()) {
+      const known = changed && counted.get(talk.id);
+      if (known?.stamp === stampOf(talk)) { number = known.n; due = false; clearTimeout(counting); }
+      else if (changed || updated || requested || !counting) countLater();
     }
-    return number ?? tally(talk);
+    // Until it has been counted, what was known last and what the talk itself holds.
+    return due ? Math.max(number ?? 0, tally(talk)) : number;
   }
   return { show, paint: draw, returnFocus, running: book.running };
 }

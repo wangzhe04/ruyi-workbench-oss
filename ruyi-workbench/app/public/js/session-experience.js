@@ -573,7 +573,7 @@ function renderStepBar(todos) {
   // No turn runs and the list is not all done: the model stopped updating it. Say so instead of showing
   // "已完成 0/4" with a "current" step as if work went on.
   const id = state.currentSession && state.currentSession.id;
-  const idle = !state.streaming && !(id && activeTurns.has(id)) && !liveTurnRuns(); if (idle && done === items.length) bar.classList.add('hidden');   // all done and the turn is over: the list stands under 过程 (look-side.js)
+  const idle = !state.streaming && !(id && activeTurns.has(id)) && !liveTurnRuns();
   const stale = idle && done < items.length;
   bar.classList.toggle('stale', stale);
   const sum = $('stepBarSummary');

@@ -309,9 +309,8 @@ function scrollSheet() {
     ok(await wait("document.querySelectorAll('.look-file').length === 2 && document.getElementById('lookResultBtn').textContent === " + JSON.stringify(en['look.side.results'].replace('{{n}}', '2'))),
       'The list holds as many as the word says');
     await fx.escape();
-    // All steps done and no turn running: the strip over the talk goes, the list stays under Process.
+    // All steps done and no turn running: the whole list stands under Process.
     await fx.evaluate("import('/js/i18n.js').then(m => m.setLocale('zh-CN')).then(() => true)");
-    ok(await wait("document.getElementById('stepBar').classList.contains('hidden')"), 'A finished task list leaves no strip over the talk');
     await enter('#lookProcessBtn');
     ok(await wait("document.querySelectorAll('.look-tasks li').length === 2 && document.querySelector('.look-tasks').textContent.includes('核对数字')"), 'The finished list is under Process');
     await fx.escape();

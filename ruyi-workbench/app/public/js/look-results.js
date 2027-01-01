@@ -5,6 +5,7 @@ import { absolute, summaryChanges, summaryPathKey, summarySources } from './arti
 import { fileBasename, toast } from './util.js';
 import { confirmDanger } from './confirm-panel.js';
 import { cut } from './look-moves.js';
+import { apiErrorInfo } from './net.js';
 import { buildModal } from './modal.js';
 import { popover, popoverAnchor, closePopover } from './popover.js';
 
@@ -86,9 +87,26 @@ export async function readSide(own, id, talk) {
   ]);
   return { groups, journal };
 }
+// The number while the list is shut. The history of the files is a long read for the server, so a talk without a single tool does not ask for it, and the works
+// (HyperLink, Motion) are asked for only where one of their tools was used. Answers null when something could not be read: that is no number to keep.
+const callsOf = message => [...(message?.toolCalls || []), ...(message?.segments || []).filter(step => step?.type === 'tool')];
 export async function countSide(own, talk) {
-  const { groups, journal } = await readSide(own, talk.id, talk);
-  return sideFiles(talk, groups, journal?.entries || []).length;
+  const messages = talk.messages || [], calls = messages.flatMap(callsOf);
+  // A turn that broke off before its answer may have written files as well.
+  const silent = !calls.length && messages.every((message, i) => message?.role === 'user' ? messages[i + 1]?.role === 'assistant' : !message?.checkpoints?.length && !message?.turnSummary?.filesChanged?.length);
+  const [{ groups, journal }, works] = await Promise.all([
+    readSide(own, silent ? '' : talk.id, talk),
+    calls.some(call => /(^|__)(hyperlink|motion|media)/.test(call?.name)) ? countWorks(own, talk.id) : 0,
+  ]);
+  return works === null || !silent && !Array.isArray(journal?.entries) ? null : sideFiles(talk, groups, journal?.entries || []).length + works;
+}
+// As look-works.js counts them for the head of the list.
+async function countWorks(own, sessionId) {
+  try {
+    const [{ collectSeries }, data] = await Promise.all([import('./hyperlink-versions.js'),
+      own.api('/api/hyperlink/project', { method: 'POST', body: JSON.stringify({ series: true, threadOnly: true, limit: 1, action: 'library', sessionId }) })]);
+    return data?.ok ? collectSeries(data.series.filter(work => work?.here === true)).works.length : 0;
+  } catch (error) { return [403, 404].includes(error?.status) || /^rlink\.(disabled|home|changed)$/.test(apiErrorInfo(error).code) ? 0 : null; }   // switched off, or not for this thread: there are none
 }
 
 function sameComparison(row, fresh) {
