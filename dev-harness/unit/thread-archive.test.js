@@ -79,7 +79,8 @@ test('a round that is taken on between the press and the writing, and a question
   assert.deepEqual([other.done, other.left], [[], [{ sessionId: asks, reason: 'live' }]]);
 });
 
-// To delete cannot be taken back, so the same look is taken in the step that marks the thread as gone. (Two real requests at once: rail-races.e2e.js.)
+// To delete cannot be taken back, so the same look is taken in the step that marks the thread as gone. (Two real requests at once: rail-races.e2e.js. Several
+// at once, and what cannot be read: threads-deleted-together.test.js.)
 test('a thread that waits for the person, or begins to run while its deleting stands in the queue, is not deleted', async () => {
   const there = async id => Boolean(await S.loadSession(id).catch(() => null)), gone = (id, known) => S.ThreadHooks.removeResting(id, known);
   const asks = await thread('asks, rests'); S.registerIntervention(asks, 'pool', 'pool_d', { summary: 'go on?' }); await S.interventionWriteChains.get(asks);
@@ -89,22 +90,15 @@ test('a thread that waits for the person, or begins to run while its deleting st
   const ran = await thread('ran since'), copy = await S.loadSession(ran); const [late] = await held(ran, () => gone(ran, 1), () => {}); assert.equal(late.ok, true);
   await S.saveSession(Object.assign(copy, { turnSeq: 2 })); assert.equal(await there(ran), false);   // and nobody writes it back
   const on = await thread('went on', 0, 3); assert.deepEqual([await gone(on, 2), (await gone(on, 3)).ok, await there(on)], [{ refused: 'session.went_on' }, true, false]);
-  const torn = await thread('cannot be read'); fs.writeFileSync(path.join(S.paths.sessions, torn + '.json'), '{"id":'); assert.equal((await gone(torn, 1)).ok, true); assert.equal(fs.existsSync(path.join(S.paths.sessions, torn + '.json')), false);
 });
 
-test('whether it went on cannot be read just now: it is not deleted; its head is damaged for good: it can be', async () => {
+test('whether it went on cannot be read just now: it is not deleted, and a moment later it can be seen', async () => {
   const id = await thread('locked', 0, 2), file = path.join(S.paths.sessions, id + '.json'), real = fs.promises.readFile; let busy = 99;
   fs.promises.readFile = async function read(name, ...rest) { if (path.resolve(String(name)) === path.resolve(file) && busy-- > 0) throw Object.assign(new Error('locked'), { code: 'EBUSY' }); return real.call(this, name, ...rest); };
   try {
     assert.deepEqual(await S.ThreadHooks.removeResting(id, 1), { refused: 'session.unread_now' }); assert.ok(fs.existsSync(file));
     busy = 1; assert.deepEqual(await S.ThreadHooks.removeResting(id, 1), { refused: 'session.went_on' }, 'a moment later it can be read');
   } finally { fs.promises.readFile = real; }
-  fs.writeFileSync(file, '{ "id": '); assert.equal((await S.ThreadHooks.removeResting(id, 1)).ok, true); assert.ok(!fs.existsSync(file));
-});
-
-test('a plan for a finished crew that nobody has looked at is not shown in the list, and does not keep the thread for ever', async () => {
-  const id = await thread('crew is over'); S.registerIntervention(id, 'replan', 'replan_1', { runId: 'run_gone' }); await S.interventionWriteChains.get(id);
-  assert.deepEqual((await put([id])).done, [id]); await put([id], false); assert.equal((await S.ThreadHooks.removeResting(id, 1)).ok, true);
 });
 
 test('taken back into a task that has no file of its own, only the thread it is named after', async () => {

@@ -57,6 +57,7 @@
         "SKILL_ID_RE",
         "SemanticFailurePolicy",
         "SemanticRuntimeHooks",
+        "ServiceStateHooks",
         "SessionExecutionHooks",
         "SessionFullTextHooks",
         "SharedResources",
@@ -642,6 +643,7 @@
         "atomicWriteJson",
         "authorizeRoute",
         "autoImportClaudeCodeMcp",
+        "awaitDesktopMcpKnown",
         "beginBootCliPathProbes",
         "bootCliPathProbes",
         "bootCliPathProbesPending",
@@ -722,6 +724,7 @@
         "desktopPythonDiskCachePath",
         "desktopPythonDiskEntryFresh",
         "desktopPythonPicker",
+        "desktopPythonSearches",
         "desktopPythonSelectionPlan",
         "desktopPythonSelectionStore",
         "detectClaudePath",
@@ -794,6 +797,8 @@
         "readJsonForUpdate",
         "readPlainTail",
         "readUserJsonObjectForMerge",
+        "redetectClaudePath",
+        "refreshAgentCliPaths",
         "refreshInBackground",
         "rememberClaudeLauncher",
         "requestIsLoopback",
@@ -805,6 +810,7 @@
         "safeSessionId",
         "sameMcpEntry",
         "sanitizeLastUsedEngineRoute",
+        "searchDesktopPython",
         "selectedAgentCli",
         "send",
         "sendError",
@@ -813,6 +819,7 @@
         "sessionPath",
         "sessionWriteChains",
         "sessionsDirOwnWriteSeq",
+        "settleNewThreadRoute",
         "settleRetiredDefaults",
         "spawnProbeAsync",
         "staticBase",
@@ -1056,6 +1063,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SessionFullTextHooks",
           "kinds": [
             "read"
@@ -1193,6 +1207,13 @@
           "symbol": "batchSafeSpawn",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "CMD_EXE_LINE_LIMIT",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -1856,6 +1877,7 @@
         "inferSessionEngineRoute",
         "isModelRefusal",
         "modelChoiceOf",
+        "newThreadChoice",
         "normalizeSessionEngineRoute",
         "retiredTypeOf",
         "sessionEngineRouteFromConfig",
@@ -2017,6 +2039,7 @@
         "SESSION_MUTATE_STALE_REPLAYS",
         "SESSION_NOTES_MAX_CHARS",
         "SESSION_RECENT_REQUEST_CHARS",
+        "SESSION_ROUND_FIELDS",
         "SESSION_SCRATCHPAD_LIMITS",
         "SESSION_SCRATCHPAD_SCHEMA",
         "SESSION_STORAGE_VERSION",
@@ -2090,8 +2113,10 @@
         "createMissionContainer",
         "createSession",
         "createSessionFullTextSource",
+        "crewIsAtIt",
         "danglingTurnState",
         "deleteSession",
+        "deleteSessionNow",
         "demoteSessionBodyRecord",
         "detectDanglingTurn",
         "dirSize",
@@ -2103,6 +2128,7 @@
         "evaluateMissionCheck",
         "evictSessionBodyStateOverflow",
         "finalizeMissionAfterTurn",
+        "finishSessionRemovals",
         "flushSessionIndex",
         "flushSessionIndexSync",
         "foldInterventionJournalText",
@@ -2218,9 +2244,11 @@
         "loadSession",
         "loadSessionDamagedHead",
         "loadSessionV1Backup",
+        "lookAtSessionHead",
         "markInterruptedInterventions",
         "markSessionDeleted",
         "maybeFinalizeMission",
+        "mendMissionLists",
         "mergeMissionAcceptance",
         "missionAcceptanceItemView",
         "missionAttachThread",
@@ -2242,6 +2270,8 @@
         "missionDissolveEmpty",
         "missionIndexAdd",
         "missionIndexRemove",
+        "missionListBehind",
+        "missionListsBehind",
         "missionMergeInto",
         "missionProgressDigest",
         "missionRollbackTarget",
@@ -2249,6 +2279,7 @@
         "missionSignalThrottleAt",
         "missionSplitThreads",
         "missionStands",
+        "missionThreadsNow",
         "missionsDir",
         "moveThreadToMission",
         "mutateSession",
@@ -2323,6 +2354,7 @@
         "rememberLastUsedEngineRoute",
         "rememberLastUsedEngineRouteInConfig",
         "rememberSessionRows",
+        "removeSessionFiles",
         "removeSessionToolImages",
         "repairMissionChangeTornTail",
         "repairProviderHistoryPairing",
@@ -2369,7 +2401,9 @@
         "sessionBodyState",
         "sessionBodyText",
         "sessionBriefOf",
+        "sessionCatchUpRound",
         "sessionDeleteTombstones",
+        "sessionDeletions",
         "sessionDiskIdsExpectedInIndex",
         "sessionDiskWriteSeq",
         "sessionDiskWriteSeqOf",
@@ -2383,6 +2417,7 @@
         "sessionFullTextSourceSerialValue",
         "sessionFullTextSourceSerialWatched",
         "sessionGoneError",
+        "sessionGonePath",
         "sessionHasCrew",
         "sessionHasTurn",
         "sessionHeadFront",
@@ -2440,6 +2475,7 @@
         "sessionRewindAdmissions",
         "sessionRewindGenHighWater",
         "sessionRewoundError",
+        "sessionRoundHighWater",
         "sessionRowIsProxy",
         "sessionSaveIsTombstoned",
         "sessionSchedulerTurnMatches",
@@ -2471,7 +2507,9 @@
         "stampTurnMemoryCheck",
         "stewardWatchNoteFrom",
         "stopMissionAgentRuns",
+        "stopSessionForDeletion",
         "storesInFolder",
+        "takeSessionHead",
         "tellThreadChoices",
         "threadMoveChains",
         "threadWork",
@@ -3068,6 +3106,13 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "newThreadChoice",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
@@ -3432,10 +3477,10 @@
         "BRIDGED_STEP_LIST_ARGS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
-        "CLI_CHECK_FAILED",
-        "CLI_OWN_DATA",
-        "CLI_PLACE_UNKNOWN",
-        "CLI_SETTINGS",
+        "CLI_FAST_MS",
+        "CLI_REASONS",
+        "CLI_SIDE_AGAIN_MS",
+        "CLI_SIDE_MS",
         "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
@@ -3490,10 +3535,18 @@
         "buildOpenSpawn",
         "buildRevealSpawn",
         "classifyCodeEditorExecutable",
+        "claudeSettingAt",
         "cleanupExternalDiffCache",
+        "cliDisk",
+        "cliDiskCall",
+        "cliHeldByConnector",
         "cliHeldPlace",
         "cliHeldWrite",
+        "cliLookUps",
+        "cliReason",
+        "cliSays",
         "cliShareUnknown",
+        "cliSpellings",
         "cliWriteCheck",
         "cliWritePaths",
         "cliWriteTarget",
@@ -3522,7 +3575,6 @@
         "invalidFileName",
         "isAutoLoadedLaunchConfigPath",
         "isBrowserDocumentTarget",
-        "isClaudeSetting",
         "isDesktopComponentTool",
         "isOsCriticalPath",
         "isProgramFilePath",
@@ -3575,6 +3627,7 @@
         "resolvePreferredCodeEditor",
         "resolveWorkspace",
         "sensitiveFileIdentities",
+        "setsHooks",
         "statTimed",
         "stewardAssignmentReceipt",
         "stripWin32VerbatimPrefix",
@@ -3582,6 +3635,7 @@
         "switchedOffWriteFolder",
         "uncHostAndPath",
         "uncIsLocalHost",
+        "uncWorkspaceRootNames",
         "userHomeFolders",
         "userHomePersistenceHit",
         "userHomePersistenceTargets",
@@ -4394,6 +4448,7 @@
         "classifyMcpError",
         "claudeProviderTailSince",
         "claudeResumeRouteKey",
+        "claudeTaskNews",
         "claudeTaskNotificationTag",
         "clearPendingPermissions",
         "clearPendingPlans",
@@ -4819,6 +4874,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "bridgedEnvKeyStripped",
           "kinds": [
             "call"
@@ -4878,13 +4940,6 @@
           "symbol": "DurableJsonStore",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "ensureDesktopMcpWarm",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -7750,11 +7805,14 @@
         "CLAUDE_CHECK_ANSWER_MS",
         "CLAUDE_CHECK_ID",
         "CLAUDE_CHECK_SECONDS",
-        "CLAUDE_COMMAND_MS",
         "CLAUDE_CONTROL_WAIT_MS",
+        "CLAUDE_GONE_MS",
         "CLAUDE_NEXT_MS",
+        "CLAUDE_QUIET_MS",
+        "CLAUDE_READY_MS",
         "CLAUDE_REST_MS",
-        "CLAUDE_SILENT_MS",
+        "CLAUDE_STILL_MS",
+        "CLAUDE_STOP_MS",
         "claudeControl",
         "claudeWorkLeft",
         "claudeWriteCheck",
@@ -7857,6 +7915,7 @@
         "ASR_FIX_SYSTEM_MERGE",
         "ASR_FIX_SYSTEM_TEXT",
         "CLAUDE_ENDPOINT_PRESETS",
+        "CLAUDE_RIGHTS_HOST",
         "KEY_MASK_PREFIX",
         "MCP_ARG_REDACTED_MARK",
         "MCP_START_FIELDS",
@@ -7877,6 +7936,8 @@
         "asrFixSanity",
         "asrHyperlinkReceipt",
         "asrUsesDashscopeNative",
+        "claudeAnswer",
+        "claudeCheckSaid",
         "claudeExtraDirs",
         "collectDisplayUrlRestores",
         "configForPage",
@@ -7999,6 +8060,13 @@
           "symbol": "dataRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -8230,6 +8298,14 @@
           "symbol": "selectedAgentCli",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call",
+            "read"
           ]
         },
         {
@@ -8531,6 +8607,13 @@
           "symbol": "claudeResumeRouteKey",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "claudeTaskNews",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -9348,6 +9431,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "EventStreamHooks",
           "kinds": [
             "read"
@@ -9482,14 +9572,7 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "desktopMcpDetectionPending",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "ensureDesktopMcpWarm",
+          "symbol": "awaitDesktopMcpKnown",
           "kinds": [
             "call"
           ]
@@ -12394,7 +12477,8 @@
         "applyConfigPatch",
         "chosenModelIn",
         "firstProviderUntouched",
-        "settleClaudeCode"
+        "settleClaudeCode",
+        "settleNewTaskModel"
       ],
       "requires": [
         {
@@ -12469,13 +12553,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "invalidateAgentCliPathCaches",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "mutateConfig",
           "kinds": [
             "call"
@@ -12484,6 +12561,13 @@
         {
           "provider": "01-config.js",
           "symbol": "normalizeConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "refreshAgentCliPaths",
           "kinds": [
             "call"
           ]
@@ -12575,6 +12659,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
           "kinds": [
             "call"
           ]
@@ -13159,6 +13250,13 @@
           "symbol": "dataRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -13804,8 +13902,7 @@
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         },
         {
@@ -14158,6 +14255,20 @@
           "symbol": "EffortLevels",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "CLAUDE_RIGHTS_HOST",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "claudeCheckSaid",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -19474,6 +19585,13 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "newThreadChoice",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
@@ -20038,6 +20156,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
           "kinds": [
             "read"
           ]
@@ -22288,6 +22413,13 @@
           "symbol": "atomicWriteJson",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -27170,6 +27302,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SessionExecutionHooks",
           "kinds": [
             "read"
@@ -27312,6 +27451,13 @@
         {
           "provider": "01-config.js",
           "symbol": "autoImportClaudeCodeMcp",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
           "kinds": [
             "call"
           ]
@@ -27657,6 +27803,13 @@
           "symbol": "ProviderCheckHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "finishSessionRemovals",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -29217,6 +29370,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "buildUserEnvelope",
           "kinds": [
             "call"
@@ -30270,6 +30430,13 @@
           "symbol": "createMissionContainer",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "crewIsAtIt",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -45127,6 +45294,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "mutateConfig",
           "kinds": [
@@ -45369,9 +45543,23 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "awaitDesktopMcpKnown",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "lastGoodConfig",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -45432,7 +45620,21 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "getMcpClient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "invalidateMcpRuntime",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "isEquivalentDesktopAccServer",
           "kinds": [
             "call"
           ]
@@ -45447,6 +45649,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "requestSessionExecutionStop",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
           "kinds": [
             "call"
           ]
@@ -45482,6 +45691,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "DESKTOP_MCP_SERVER_ID",
           "kinds": [
             "read"
           ]
@@ -46396,20 +46612,105 @@
       ]
     },
     {
+      "file": "13ce-service-states.js",
+      "layer": "unclassified",
+      "provides": [
+        "ServiceStates"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "normalizeProviderApiStyle",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13cg-thread-archive.js",
       "layer": "unclassified",
       "provides": [
         "THREADS_ARCHIVED_AT_ONCE",
+        "THREADS_REMOVED_AT_ONCE",
+        "decisionStillOpen",
+        "decisionsOf",
+        "markIfResting",
+        "removeMany",
         "removeResting",
         "threadArchive",
+        "threadReason",
         "threadsNow"
       ],
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "apiFailure",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -46456,6 +46757,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "tokenOk",
           "kinds": [
             "call"
@@ -46470,9 +46778,30 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "crewIsAtIt",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "deleteSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "forgetSessionRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "INTERVENTION_TERMINAL",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -46481,6 +46810,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "lookAtSessionHead",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -46499,7 +46835,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "readInterventions",
+          "symbol": "readInterventionsWithMeta",
           "kinds": [
             "call"
           ]
@@ -46513,13 +46849,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "SESSION_HEAD_READ_RETRIES",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "sessionAsksNow",
           "kinds": [
             "call"
@@ -46528,6 +46857,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionAtWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyPaths",
           "kinds": [
             "call"
           ]
@@ -46569,9 +46905,23 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionSeenHighWater",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "ThreadHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -46584,6 +46934,20 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardCardIsLive",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "readAgentRunSnapshot",
           "kinds": [
             "call"
           ]

@@ -194,6 +194,14 @@ test('seen: the workbench with the crew instead of the talk shows no conversatio
   is.right = { id: 'a', turnSeq: 7 }; assert.equal(front.reach(), 7);
 });
 
+test('seen: what is drawn is asked of the browser only while something is new there, and then once', async t => {
+  const { createFront } = await load(), { options } = frontPage(), byId = options.byId; let asked = 0;
+  const front = createFront({ ...options, byId: id => { const node = byId(id); return node && { ...node, checkVisibility: () => { asked += 1; return node.checkVisibility(); } }; } });
+  const done = { sessionId: 'w', state: 'done', turnSeq: 4, seenTurnSeq: 4 }, { rail, posted } = await quietRail(t, { rows: [done], looking: front.shown });
+  rail.look(); rail.look(); assert.equal(asked, 0, 'the person has seen it already'); Object.assign(done, { turnSeq: 5 }); rail.look(); rail.look(); await later(); assert.deepEqual([asked, posted], [1, [['w', 5]]]);
+  Object.assign(done, { state: 'running', turnSeq: 6 }); rail.look(); assert.equal(asked, 1, 'it works');
+});
+
 test('seen: a thread that the steward himself puts on the right is not one that the person opened, until he touches it', async () => {
   const { createFront } = await load();
   const { is, inside, options } = frontPage({ steward: true }), front = createFront(options);

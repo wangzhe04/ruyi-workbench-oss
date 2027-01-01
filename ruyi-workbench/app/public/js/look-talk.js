@@ -66,7 +66,7 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   /* below it */
   const below = add(make('div', 'look-say'), composer, box.nextSibling);
   const left = own(make('button', 'look-word look-room', { type: 'button', id: 'lookRoomBtn', 'data-i18n-attr': 'title:ctx.plain.hint', hidden: '' })); let byHand = false; listen(left, 'click', () => { byHand = true; $('contextMeter').click(); });
-  const chips = move($('threadChips'), below); move($('threadMemoryChip'), below); move($('agentTeamBtn'), below); move($('contextMeter'), below); below.append(left); set($('contextMeter'), 'tabindex', '-1'); set($('contextMeter'), 'aria-hidden', 'true');
+  const chips = move($('threadChips'), below), memories = move($('threadMemoryChip'), below), book = icon('book', 14); if (memories && book) add(book, memories, memories.firstChild); move($('agentTeamBtn'), below); move($('contextMeter'), below); below.append(left); set($('contextMeter'), 'tabindex', '-1'); set($('contextMeter'), 'aria-hidden', 'true');
   const seat = first => { const [one, two] = [first, first === 'model' ? 'permission' : 'model'].map(kind => chips.querySelector(`[data-chip="${kind}"]`)?.parentNode); if (one && two && one.nextSibling !== two) chips.insertBefore(one, two); };   // the model is spoken of first here
   later(() => seat('permission'));
   listen($('contextMeter'), 'focus', () => { (byHand && !left.hidden ? left : below.querySelector('[data-chip="model"]'))?.focus(); byHand = false; });   // its window is opened from here or from the menu of the model; when it shuts, the keyboard is there again
@@ -183,9 +183,11 @@ export function furnishTalk(moves) {
     another, folder, item('look.thread.changeFolder', () => $('workspacePicker').onclick(name), 'changeFolder'), item('navigation.crew', () => $('mainViewTabCanvas').click(), 'crew'), item('look.side.process', () => toggle('process'), 'process'), line(),
     item('look.thread.save', () => acts.save('md'), 'save'), remove);
   const kept = [...menu.childNodes];
+  // Is all of the name there above? Asked only for the open menu that says it again: asking makes the browser lay out the page, and this was asked three times for every thread that is opened.
+  const fits = () => { full.hidden = title.scrollWidth <= title.clientWidth && title.textContent.length <= 14; };
   listen(name, 'click', () => {
     if (!menu.hidden) { closePopover(); return; }
-    paint(row);
+    paint(row); fits();
     popover(name, () => { menu.append(...kept); return null; }, { layer: { mount: wrap, node: menu },
       onOpen: () => { name.setAttribute('aria-expanded', 'true'); menu.querySelector('[data-act="rename"]').focus(); }, onClose: () => name.setAttribute('aria-expanded', 'false') });
   });
@@ -237,7 +239,7 @@ export function furnishTalk(moves) {
   function paint(now = null) {
     row = now || (row && String(row.sessionId || '') === id() ? row : null);
     const talk = session(), words = title.textContent;
-    name.disabled = !talk; full.textContent = words; full.hidden = title.scrollWidth <= title.clientWidth && words.length <= 14;
+    name.disabled = !talk; if (full.textContent !== words) full.textContent = words; if (!menu.hidden) fits();
     const says = t(talk?.pinned ? 'look.thread.unpin' : 'look.thread.pin'); if (pin.firstChild.textContent !== says) { pin.firstChild.dataset.i18n = talk?.pinned ? 'look.thread.unpin' : 'look.thread.pin'; pin.firstChild.textContent = says; }
     another.hidden = !row?.missionId; where.textContent = $('workspacePicker').querySelector('.wp-name').textContent; folder.title = $('workspacePicker').title;
     if (known !== id()) { known = id(); tree.hidden = true; if (!menu.hidden) closePopover(); }

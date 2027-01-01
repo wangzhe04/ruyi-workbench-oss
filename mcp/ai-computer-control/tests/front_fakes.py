@@ -65,7 +65,7 @@ class Desk:
         return bool(handle) and self.rows[handle].get("administrator", False)
 
     def process(self, handle):
-        return self.rows[handle]["inside"] or self.rows[handle]["pid"]
+        return (self.rows[handle]["inside"] or self.rows[handle]["pid"]) if self.exists(handle) else 0
 
     def program(self, pid):
         return next((r"C:\Program Files\X" + "\\" + r["program"] for r in self.rows.values() if pid in (r["pid"], r["inside"])), "")

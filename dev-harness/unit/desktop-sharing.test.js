@@ -1,0 +1,307 @@
+'use strict';
+// What the person hands over to Ruyi (13by, 4.0): when they are asked, what is written for the component, and when it ends. The real functions, an
+// invented data folder of the component and invented turns. No component runs here; its side is in mcp/ai-computer-control/tests/smoke_hand_over.py,
+// smoke_whose_window.py and smoke_lent_screen.py.
+require('../lib/self-isolate-home');
+const { test, afterEach } = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { pathToFileURL } = require('node:url');
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-share-')), at = name => path.join(DIR, name);
+process.env.WCW_DATA_DIR = DIR;
+const api = require('../lib/server-internals').loadServerInternals(['DesktopHandsHooks', 'turnSettlers', 'activeAgentRuns', 'RUYI_EVENTS', 'normalizeConfig'], { withEval: true });
+const { DesktopHandsHooks: hands, turnSettlers, activeAgentRuns } = api, APP = path.resolve(__dirname, '../../ruyi-workbench/app');
+api.__eval('logEvent = () => {}');
+api.__eval('requestSessionExecutionStop = () => ({ ok: true, stopped: true, alreadyRequested: true })');
+const settings = more => { api.__eval('more => { lastGoodConfig = { desktopStopKey: "ctrl-alt-esc", desktopSharing: true, ...more }; }')(more); api.RUYI_EVENTS.emit('config.written', {}); };
+hands.knowsSharing = true;
+const page = []; api.RUYI_EVENTS.subscribe((name, row) => { if (name === 'desktop.hands') page.push(row); });
+const read = name => { try { return JSON.parse(fs.readFileSync(at(name), 'utf8')); } catch { return null; } }, given = () => read('hands-given.json');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Long, for a busy computer: one look at the files that took 0.2 s makes the next one come 4 s later (13by next()).
+const until = async (what, ms = 15000) => { for (const end = performance.now() + ms; performance.now() < end; await sleep(5)) { const got = await what(); if (got) return got; } return null; };
+async function click(body) {      // like the page: with the number of the question that is on it
+  body = { n: hands.status().share?.ask?.n, ...body };
+  let out; const req = Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', headers: { 'content-type': 'application/json' } });
+  api.__eval('take => { send = (res, answer) => take(answer); }')(answer => { out = answer; });
+  assert.equal(await hands.handleApiRoutes(req, {}, '/api/desktop-hands/give'), true);
+  const text = out.body ?? out.payload ?? out;
+  return { status: out.status || out.statusCode || 200, ...(typeof text === 'string' || Buffer.isBuffer(text) ? JSON.parse(String(text)) : text) };
+}
+const call = (answer, tool = 'ui_step', sessionId = 's') => hands.around({ serverId: 'ai-computer-control', toolName: tool }, { x: 1 }, { sessionId }, async () => typeof answer === 'function' ? answer() : answer);
+const WINDOW = { handle: 4711, pid: 40, born: 1010.25, title: 'Book1 - Excel', process: 'EXCEL.EXE' }, HELD = { ok: false, held_back: 'window', window: WINDOW, error: 'x' };
+const turn = (id = 's') => { const owner = {}; turnSettlers.set(id, owner); return owner; };
+
+afterEach(async () => { hands.knowsSharing = true; settings(); await hands.resume(); await click({ what: 'back' }).catch(() => {}); turnSettlers.clear(); activeAgentRuns.clear(); settings(); await sleep(20); page.length = 0; });
+
+test('the settings reach the component; as shipped both are off, and only true switches them on', async () => {
+  assert.deepEqual(['desktopSharing', 'desktopPresenting'].map(key => api.normalizeConfig(null).config[key]), [false, false]);
+  for (const wrong of ['true', 1, null, {}]) assert.equal(api.normalizeConfig({ desktopSharing: wrong, desktopPresenting: wrong }).config.desktopSharing, false);
+  settings({ desktopPresenting: true });
+  assert.ok(await until(() => read('hands.json')?.sharing === true && read('hands.json').presenting === true && read('hands.json').stop_key === 'ctrl-alt-esc'));
+  settings({ desktopSharing: false });
+  assert.ok(await until(() => read('hands.json')?.sharing === false && read('hands.json').presenting === false));
+  assert.equal('by' in read('hands.json'), false, 'without the rules nobody has to live for them');
+  settings();
+  assert.ok(await until(() => read('hands.json').by === process.pid));
+  assert.ok(Math.abs(read('hands.json').by_since - (Date.now() / 1000 - process.uptime())) <= 2, 'the rules hold while this program runs');
+  // A turn that runs has the settings from its beginning. They do not come back into the file with its next call.
+  settings({ desktopSharing: false }); turn(); await until(() => read('hands.json').sharing === false);
+  await hands.around({ serverId: 'ai-computer-control', toolName: 'press_key' }, {}, { sessionId: 's', config: { desktopStopKey: 'pause', desktopSharing: true } }, async () => {
+    assert.deepEqual([read('hands.json').sharing, read('hands.json').stop_key], [false, 'ctrl-alt-esc']); return { ok: true };
+  });
+  // The first step after the person has switched it on: the component knows it before the step.
+  settings();
+  await call(() => { assert.equal(read('hands.json').sharing, true); return { ok: true }; }, 'press_key');
+  // In a new installation there is no folder yet.
+  fs.rmSync(DIR, { recursive: true, force: true });
+  await call(() => { assert.equal(read('hands.json').sharing, true); return { ok: true }; }, 'press_key');
+});
+
+test('a change of the settings reaches the page, also when somebody has read the state just before', async () => {
+  settings(); page.length = 0;
+  for (const on of [true, false]) {
+    api.__eval('on => { lastGoodConfig = { ...lastGoodConfig, desktopPresenting: on }; }')(on);
+    assert.equal(hands.status().share.presenting, on);      // the settings are in force before it is said that they are written, and any page may ask meanwhile
+    api.RUYI_EVENTS.emit('config.written', {});
+    assert.equal(page.at(-1)?.share.presenting, on);
+  }
+  const heard = page.length; api.RUYI_EVENTS.emit('config.written', {});
+  assert.equal(page.length, heard, 'nothing new, nothing said');
+});
+
+test('a window: the person is asked, and only a click hands it over', async () => {
+  settings(); turn();
+  assert.equal((await call(HELD)).held_back, 'window', 'the model gets the answer as it is');
+  const { n, ...ask } = hands.status().share.ask;
+  assert.ok(n > 0);
+  assert.deepEqual(ask, { what: 'window', sessionId: 's', window: { title: 'Book1 - Excel', process: 'EXCEL.EXE' } });
+  assert.equal(page.at(-1).share.ask.what, 'window', 'the page hears it at once');
+  assert.equal(given()?.windows?.length || 0, 0, 'nothing is handed over by asking');
+  assert.equal(turnSettlers.get('s').desktopRefused, undefined, 'and it is no stop');
+  const out = await click({ what: 'window', window: { handle: 1, pid: 1, title: 'another one' } });
+  assert.equal(out.ok, true);
+  const [row, ...rest] = given().windows;
+  assert.deepEqual([row.handle, row.pid, row.born, rest.length], [4711, 40, 1010.25, 0], 'the window that Ruyi was refused, whatever the page names');
+  assert.ok(Math.abs(row.at - Date.now() / 1000) < 5);
+  assert.deepEqual([out.share.ask, out.share.windows], [null, [{ title: 'Book1 - Excel', process: 'EXCEL.EXE' }]]);
+  assert.equal((await click({ what: 'window' })).status, 409, 'a second click finds nothing to hand over');
+  await call(HELD); await click({ what: 'window' });
+  assert.equal(given().windows.length, 1, 'the same window again: once in the list');
+  turnSettlers.clear(); await sleep(250);
+  assert.equal(given().windows.length, 1, 'it stays when the turn is over');
+  await click({ what: 'back', part: 'windows' });
+  assert.deepEqual(given().windows, []);
+  await call(HELD); await click({ what: 'no' });
+  assert.equal(hands.status().share.ask, null);
+  assert.deepEqual(given().windows, [], '"no" hands nothing over');
+});
+
+test('a call of a command-line engine asks as well, and so does the last step of a batch', async () => {
+  settings(); turn();
+  hands.turnEvent({ id: 's' }, { type: 'tool_use', id: '1', name: 'mcp__ai-computer-control__press_key', input: { key: 'a' } });
+  hands.turnEvent({ id: 's' }, { type: 'tool_result', id: '1', content: [{ type: 'text', text: JSON.stringify({ ok: false, held_back: 'desktop', error: 'x' }) }] });
+  assert.equal(hands.status().share.ask.what, 'desktop');
+  await click({ what: 'no' });
+  await hands.around({ serverId: 'ai-computer-control', toolName: 'batch_actions' }, { actions: [{ tool: 'press_key', args: { key: 'a' } }] }, { sessionId: 's' }, async () => ({ ok: false, held_back: 'window', window: WINDOW }));
+  assert.equal(hands.status().share.ask.window.title, 'Book1 - Excel');
+  await click({ what: 'no' }); await call({ ok: false, held_back: 'not_lent', window: WINDOW }, 'window_screenshot');
+  assert.equal(hands.status().share.ask.what, 'window', 'a window beside the lent screen that it wants to see: the same question');
+  for (const other of [{ ok: false, held_back: 'busy' }, { ok: false, held_back: 'look_first' }, { ok: false, held_back: 'window', window: null }, { ok: false, held_back: 'window', window: { handle: '1', pid: 2 } }]) {
+    await click({ what: 'no' }); await call(other); assert.equal(hands.status().share.ask, null, JSON.stringify(other));
+  }
+});
+
+test('the click means what is on the page', async () => {
+  settings(); turn();
+  await call(HELD); const seen = hands.status().share.ask;
+  await call({ ...HELD, window: { ...WINDOW, handle: 9, title: 'Bank' } });
+  assert.notEqual(hands.status().share.ask.n, seen.n);
+  assert.equal((await click({ what: 'window', n: seen.n })).status, 409, 'another question has come meanwhile: the click was not meant for that');
+  assert.equal((await click({ what: 'desktop' })).status, 409, 'the whole desktop was not what it asked for');
+  assert.equal((await click({ what: 'window', n: undefined })).status, 409);
+  assert.deepEqual([given()?.windows?.length || 0, given()?.desktop ?? null], [0, null]);
+  await call({ ...HELD, window: { ...WINDOW, handle: 9, title: 'Bank' } });
+  const n = hands.status().share.ask.n; await call({ ...HELD, window: { ...WINDOW, handle: 9, title: 'Bank' } });
+  assert.equal(hands.status().share.ask.n, n, 'the same question again stays the same');
+  await call({ ...HELD, window: { ...WINDOW, title: 'A\u202Etxt.exe\u0007 ' + 'x'.repeat(300), process: 'chrome.exe' } });
+  const { title, process: program } = hands.status().share.ask.window;
+  assert.deepEqual([/[\p{C}]/u.test(title), title.length <= 120, program], [false, true, 'chrome.exe'], 'a page cannot hide which program it is');
+
+  // It cannot be written: the question stays, and the person hears of it.
+  await call(HELD); fs.writeFileSync(at('hands-given.json'), '{}'); const name = path.join(DIR, 'hands-given.json');
+  const rename = fs.promises.rename; fs.promises.rename = async (from, to) => { if (to === name) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return rename(from, to); };
+  let failed; try { failed = await click({ what: 'window' }); } finally { fs.promises.rename = rename; }
+  assert.equal(failed.status, 500); assert.equal(hands.status().share.ask.what, 'window'); assert.deepEqual(hands.status().share.windows, []);
+  assert.equal((await click({ what: 'window' })).ok, true, 'the next click hands it over');
+});
+
+test('a window that the person has used again, or that is gone', async () => {
+  settings(); turn(); hands.serve(); await sleep(50);
+  await call(HELD); await click({ what: 'window' });
+  await call({ ...HELD, window: { ...WINDOW, handle: 5, title: 'Notes' } }); await click({ what: 'window' });
+  fs.writeFileSync(at('hands-back.json'), JSON.stringify({ windows: [null, { handle: 4711, pid: 40, at: 5 }, { handle: 5, pid: 41, at: Date.now() / 1000 + 1 }] }));
+  await sleep(300); assert.equal(given().windows.length, 2, 'an old note, or one for another program, takes nothing back');
+  fs.writeFileSync(at('hands-back.json'), JSON.stringify({ windows: [{ handle: 4711, pid: 40, at: Date.now() / 1000 + 1 }] }));
+  assert.ok(await until(() => given().windows.length === 1), 'the component has noticed it: the page does not go on saying that Ruyi has it');
+  assert.ok(await until(() => page.at(-1).share.windows.length === 1));      // it hears of it right after the file is written
+  assert.deepEqual([page.at(-1).share.windows.map(one => one.title), given().windows[0].handle], [['Notes'], 5]);
+});
+
+test('two Ruyis with one folder', async () => {
+  const other = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { windowsHide: true, stdio: 'ignore' });
+  try {
+    settings();
+    const theirs = { desktop: { at: Date.now() / 1000, by: other.pid }, windows: [{ handle: 1, pid: 2, by: other.pid, at: Date.now() / 1000 }, { handle: 3, pid: 4, by: 2 ** 22 + 1, at: 1 }], screen: null, asked: [] };
+    fs.writeFileSync(at('hands-given.json'), JSON.stringify(theirs));
+    hands.serve(); await sleep(150);
+    assert.deepEqual([given().desktop?.by, given().windows.map(one => one.handle)], [other.pid, [1]], 'what the other one was given stays; what is left of one that has ended goes');
+    turn(); await call({ ok: true }, 'press_key'); turnSettlers.clear(); await sleep(250);
+    assert.equal(given().desktop?.by, other.pid, 'nor does it end with a turn of ours');
+    fs.writeFileSync(at('hands-stopped.json'), JSON.stringify({ why: 'person', key: '', at: Date.now() / 1000, pid: 1 }));
+    await sleep(300); assert.ok(hands.status().stopped, 'and a touch while the other one works is a stop');
+  } finally { other.kill(); await new Promise(done => other.once('exit', done)); }
+});
+
+test('the desktop: for one piece of work, and it ends with the turn that used it', async () => {
+  settings(); turn();
+  await call({ ok: false, held_back: 'desktop' });
+  assert.equal((await click({ what: 'desktop' })).share.desktop, true);
+  assert.ok(given().desktop.at > 0);
+  turnSettlers.clear(); await sleep(250);
+  assert.ok(given().desktop, 'the turn that asked is over: the next one is to use it');
+  turn(); await call({ ok: true }, 'press_key'); await sleep(250);
+  assert.ok(given().desktop, 'while it runs');
+  turn('other');
+  turnSettlers.delete('s');
+  assert.ok(await until(() => given().desktop === null), 'over with that turn, whatever others do');
+  assert.ok(await until(() => page.at(-1).share.desktop === false), 'and the page hears it, right after the file is written');
+
+  // a touch of the person: told to go on, the next turn has it again
+  await call({ ok: false, held_back: 'desktop' }); await click({ what: 'desktop' });
+  const first = given().desktop.at; turn(); await call({ ok: true }, 'press_key');
+  fs.writeFileSync(at('hands-stopped.json'), JSON.stringify({ why: 'person', key: '', at: Date.now() / 1000, pid: 1 }));
+  assert.ok(await until(() => hands.status().stopped)); turnSettlers.clear(); await sleep(250);
+  assert.ok(given().desktop, 'stopped, but not taken back');
+  await hands.resume();
+  assert.ok(await until(() => given().desktop?.at > first));
+  await sleep(250); assert.ok(given().desktop);
+
+  // the stop key takes it back
+  fs.writeFileSync(at('hands-stopped.json'), JSON.stringify({ why: 'key', key: 'Pause', at: Date.now() / 1000, pid: 1 }));
+  assert.ok(await until(() => hands.status().stopped)); assert.ok(await until(() => given().desktop === null));
+});
+
+test('the person goes on with their own work right after the end: nothing has to be allowed again', async () => {
+  settings(); turn();
+  await call({ ok: false, held_back: 'desktop' }); await click({ what: 'desktop' }); await call({ ok: true }, 'press_key'); turnSettlers.clear();
+  assert.ok(await until(() => given().desktop === null && page.at(-1).share.desktop === false)); page.length = 0;
+  fs.writeFileSync(at('hands-stopped.json'), JSON.stringify({ why: 'person', key: '', at: Date.now() / 1000, pid: 1 }));
+  hands.status();
+  assert.ok(await until(() => !fs.existsSync(at('hands-stopped.json')) && !hands.status().stopped));
+  assert.ok(page.every(row => !row.stopped), 'and the page shows nothing');
+  turn(); await call({ ok: true }, 'press_key');
+  fs.writeFileSync(at('hands-stopped.json'), JSON.stringify({ why: 'person', key: '', at: Date.now() / 1000, pid: 1 }));
+  await sleep(200);
+  assert.ok(hands.status().stopped, 'with a turn at work it is a stop');
+  await hands.resume(); turnSettlers.clear(); page.length = 0; await sleep(20);
+  settings({ desktopSharing: false });
+  fs.writeFileSync(at('hands-stopped.json'), JSON.stringify({ why: 'person', key: '', at: Date.now() / 1000, pid: 1 }));
+  await sleep(200);
+  assert.ok(hands.status().stopped, 'without sharing it is as before');
+});
+
+test('a second screen: asked once for each arrangement', async () => {
+  settings(); turn();
+  const offer = { ok: true, arrangement: 123456, screens_to_lend: { arrangement: 123456, screens: [{ id: 'DEL41A8-1a2b', index: 1, width: 1920, height: 1080, x: -1920, y: 0 }] } };
+  await call(offer, 'screenshot');
+  assert.equal(hands.status().share.ask.screens[0].id, 'DEL41A8-1a2b');
+  assert.equal((await click({ what: 'screen', screen: 'ANOTHER' })).status, 409);
+  await click({ what: 'screen', screen: 'DEL41A8-1a2b' });
+  assert.deepEqual([given().screen.id, given().screen.arrangement], ['DEL41A8-1a2b', 123456]);
+  await call({ ok: false, held_back: 'screen' });
+  assert.equal(hands.status().share.ask.what, 'lost', 'it was unplugged: said, with the way to take it back');
+  await click({ what: 'back', part: 'screen' });
+  assert.deepEqual([given().screen, hands.status().share.ask], [null, null], 'one click, and the line is gone');
+  await call(offer, 'screenshot'); await click({ what: 'no' }); await call(offer, 'screenshot');
+  assert.equal(hands.status().share.ask, null, '"no" holds for these screens');
+  await call({ ...offer, screens_to_lend: { ...offer.screens_to_lend, arrangement: 654321 } }, 'screenshot');
+  assert.equal(hands.status().share.ask.what, 'screen', 'other screens: asked again');
+  // Something else is asked first, and the look was that of a command-line engine: the offer comes after it.
+  await click({ what: 'no' }); await call(HELD);
+  hands.turnEvent({ id: 's' }, { type: 'tool_use', id: '9', name: 'mcp__ai-computer-control__screenshot', input: {} });
+  hands.turnEvent({ id: 's' }, { type: 'tool_result', id: '9', content: [{ type: 'text', text: JSON.stringify({ ...offer, screens_to_lend: { ...offer.screens_to_lend, arrangement: 777777 } }) }] });
+  assert.equal(hands.status().share.ask.what, 'window'); await click({ what: 'no' });
+  assert.equal(hands.status().share.ask?.what, 'screen');
+  await click({ what: 'screen', screen: 'DEL41A8-1a2b' });
+  assert.equal(hands.looks().held_back, 'not_lent', 'the picture of the workbench itself shows all screens');
+  settings({ desktopSharing: false });
+  assert.ok(await until(() => given().screen === null), 'switched off: the screen is the person\'s again'); assert.equal(hands.looks(), null);
+});
+
+test('what does not go through the component, what is off, and a new start', async () => {
+  settings(); turn();
+  assert.equal(hands.begin('s').held_back, 'desktop', 'the keys of the workbench itself cannot be told from those of the person');
+  assert.equal(turnSettlers.get('s').desktopRefused, undefined);
+  settings({ desktopSharing: false, desktopPresenting: true }); assert.equal(hands.begin('s').held_back, 'presenting');
+  assert.equal(hands.shows().held_back, 'presenting', 'nor does the workbench open a document or a page');
+  settings(); assert.equal(hands.shows(), null);
+  settings({ desktopSharing: false }); assert.equal(hands.begin('s'), null);
+  await call(HELD); assert.equal(hands.status().share.ask, undefined);
+  settings(); await call(HELD); await click({ what: 'window' }); await call({ ok: false, held_back: 'desktop' }); await click({ what: 'desktop' });
+  settings({ desktopSharing: false });
+  assert.ok(await until(() => given().desktop === null && !given().windows.length), 'switched off: everything is taken back');
+  fs.writeFileSync(at('hands-given.json'), JSON.stringify({ desktop: { at: 1 }, windows: [{ handle: 1, pid: 1 }], screen: { id: 'S', arrangement: 1 }, asked: [7] }));
+  hands.serve();
+  assert.ok(await until(() => given().desktop === null && !given().windows.length && given().screen?.id === 'S' && given().asked[0] === 7), 'a new start takes back what nobody remembers');
+});
+
+test('an older component does not know the rules: it does not act, instead of acting without asking', async () => {
+  settings(); turn(); hands.knowsSharing = false;
+  assert.equal((await call(() => assert.fail('never reaches the component'))).held_back, 'old_component');
+  assert.equal(hands.status().share.ask.what, 'old');
+  assert.equal((await call({ ok: true, arrangement: 123456 }, 'screenshot')).ok, true, 'looking is as before');
+  assert.deepEqual(['press_key', 'message_box', 'launch_application', 'browser_open', 'screenshot'].map(name => hands.denied().includes(name)), [true, true, true, true, false], 'a command-line engine calls it by itself: it does not get these tools');
+  const switched = config => api.__eval('claudeSwitchedOffTools')(config, true);
+  assert.ok(switched(api.normalizeConfig(null).config).some(name => /__press_key$/.test(name)));
+  await click({ what: 'no' });
+  delete hands.knowsSharing; api.__eval('getMcpClient = async () => { throw new Error("no component"); }');
+  assert.equal((await call(() => assert.fail('nobody knows whether it asks'))).held_back, 'old_component');
+  api.__eval('getMcpClient = async () => ({ callTool: async () => ({ ok: true, version: "3", stop_key: { key: "Pause" } }) })');
+  api.__eval('resolveExternalMcpServers = () => [{ id: DESKTOP_MCP_SERVER_ID }]');
+  assert.equal((await call(() => assert.fail('one from before 4.0'))).held_back, 'old_component');
+  delete hands.knowsSharing; api.__eval('getMcpClient = async () => ({ callTool: async () => ({ ok: true, version: "4", stop_key: { key: "Pause", sharing: true } }) })');
+  assert.equal((await call({ ok: true })).ok, true, 'it says that it knows them');
+  assert.deepEqual(hands.denied(), []); assert.ok(!switched(api.normalizeConfig(null).config).some(name => /__press_key$/.test(name)));
+  hands.knowsSharing = false; settings({ desktopSharing: false }); assert.equal((await call({ ok: true })).ok, true, 'without the rules it works as it always did'); assert.deepEqual(hands.denied(), []);
+  api.__eval('getMcpClient = async () => ({ callTool: async () => ({ ok: true, version: "3" }) })');
+  settings({ desktopSharing: false, desktopPresenting: true });
+  assert.deepEqual([(await call(null, 'message_box')).held_back, hands.status().share.ask?.what], ['old_component', 'old'], 'the same while the person presents');
+});
+
+test('the line on the page: what is asked goes before what Ruyi has', async () => {
+  global.document ??= { getElementById: () => null, documentElement: {}, createElement: () => ({}), addEventListener() {} };
+  global.localStorage ??= { getItem: () => null, setItem() {} }; global.window ??= global; global.location ??= { search: '', hash: '', href: 'http://x/' };
+  const { shareLine } = await import(pathToFileURL(path.join(APP, 'public/js/desktop-hands.js')).href);
+  const on = more => ({ on: true, presenting: false, desktop: false, windows: [], screen: null, ask: null, ...more });
+  assert.equal(shareLine(null), null); assert.equal(shareLine(on()), null); assert.equal(shareLine(on({ screen: { id: 'S' } })), null, 'a lent screen alone is quiet');
+  assert.deepEqual(shareLine(on({ desktop: true, ask: { what: 'window', n: 7, window: { title: 'A' } } })).buttons.map(b => b.body), [{ what: 'window', n: 7 }, { what: 'no', n: 7 }]);
+  assert.ok(shareLine(on({ ask: { what: 'window', n: 1, window: { title: 'A', process: 'b.exe' } } })).text.length > 0);
+  const source0 = fs.readFileSync(path.join(APP, 'public/js/desktop-hands.js'), 'utf8'); assert.match(source0, /\[one\.title, one\.process\]/, 'the title never hides the program');
+  assert.deepEqual(shareLine(on({ ask: { what: 'lost', n: 3 } })).buttons.map(b => b.body), [{ what: 'back', part: 'screen' }]);
+  assert.equal(shareLine({ on: false, presenting: true, ask: { what: 'old', n: 4 } }).buttons[0].body.n, 4);
+  assert.deepEqual(shareLine(on({ ask: { what: 'screen', n: 8, screens: [{ id: 'S', width: 1, height: 2 }] } })).buttons.map(b => b.body), [{ what: 'screen', screen: 'S', n: 8 }, { what: 'no', n: 8 }]);
+  assert.deepEqual(shareLine(on({ desktop: true })).buttons[0].body, { what: 'back', part: 'desktop' });
+  assert.deepEqual(shareLine(on({ windows: [{ title: 'A' }] })).buttons[0].body, { what: 'back', part: 'windows' });
+  assert.deepEqual(shareLine({ on: false, presenting: true }).buttons[0], { label: 'desktopShare.presented', body: { desktopPresenting: false }, path: '/api/config' });
+  const zh = JSON.parse(fs.readFileSync(path.join(APP, 'public/locales/zh-CN.json'), 'utf8'));
+  const source = fs.readFileSync(path.join(APP, 'public/js/desktop-hands.js'), 'utf8');
+  for (const [, key] of source.matchAll(/'(desktopShare\.[a-zA-Z]+)'/g)) assert.ok(zh[key], key);
+});
+
+test('both sides mean the same: the reasons, the files and their fields', () => {
+  const python = fs.readFileSync(path.resolve(__dirname, '../../mcp/ai-computer-control/src/ai_computer_control/utils/sharing.py'), 'utf8');
+  const server = fs.readFileSync(path.join(APP, 'src/13by-desktop-hands.js'), 'utf8');
+  for (const text of ['hands-given.json', 'hands-back.json', 'by_since', 'held_back', 'screens_to_lend', 'arrangement', 'sharing', 'presenting', 'desktop', 'windows', 'screen', 'handle', 'pid', 'born']) {
+    assert.ok(python.includes(text), 'component: ' + text); assert.ok(server.includes(text), 'workbench: ' + text);
+  }
+  for (const why of ['window', 'desktop', 'screen', 'presenting']) assert.match(python, new RegExp(`^ {4}"${why}": `, 'm'), why);
+});

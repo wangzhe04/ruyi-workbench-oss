@@ -1,5 +1,6 @@
 """Application launch and process management tools."""
 
+import json
 import os
 import shlex
 import subprocess
@@ -8,7 +9,9 @@ import psutil
 from ai_computer_control.server import mcp
 from ai_computer_control.tools.safety import is_critical_process
 from ai_computer_control.tools.shell import _clip_text, _decode, _default_console_encoding, _DEFAULT_OUTPUT_CHARS
+from ai_computer_control.utils import front
 from ai_computer_control.utils.errors import exc_text
+from ai_computer_control.utils.sharing import SHARE
 
 
 def _split_args(args: str) -> list[str]:
@@ -242,6 +245,9 @@ def launch_application(
         dict with success, pid, name; plus window {hwnd,title,rect} and ready when a window was found. A bad
         launch gives {success: False, ...} or {error: ...}.
     """
+    if str(path).strip(' "').lower().endswith(".uproject") and mcp._tool_manager.get_tool("unreal_do"):      # started this way its windows take the front for a minute
+        return {"error": f"Nothing was started. unreal_do opens a project behind the other windows: {{\"open\": {json.dumps(path)}}}. To show it to the person, focus_window afterwards."}
+    SHARE.popping(starts=True)
     exe = _resolve_executable(path)
     try:
         ready_timeout = max(0.0, min(float(ready_timeout), 60.0))  # bounded: never poll for windows forever
@@ -265,6 +271,7 @@ def launch_application(
             _scheme = _document_scheme(path)
             if _scheme and _scheme not in ("http", "https", "file"):
                 return {"error": "refused to open scheme " + repr(_scheme) + " via shell association; only http(s)/file and plain paths are allowed"}
+            SHARE.started()
             os.startfile(target)  # raises FileNotFoundError on a bad path -> real error, not false success
         except Exception as e:  # noqa: BLE001
             return {"error": f"could not open '{path}': {type(e).__name__}: {e}"}
@@ -287,6 +294,7 @@ def launch_application(
         )
     except Exception as e:  # noqa: BLE001 — bad path / permission / bad args
         return {"error": f"failed to launch '{path}': {exc_text(e)}"}
+    SHARE.started(proc.pid)
 
     if wait:
         try:
@@ -404,6 +412,11 @@ def kill_process(
         dict with 'success'/'killed', plus 'skipped' (critical) and 'needs_confirm' when relevant.
     """
     def _close(targets, skipped):
+        if SHARE.refresh() and os.name == "nt":      # a program that the person has not handed over is not ended either
+            pids = {info["pid"] for _, info in targets}
+            for handle in SHARE.windows.tops():
+                if front.WINDOWS.process(handle) in pids and front.framed(handle):
+                    SHARE.controls(handle, closing=True)
         killed, running, pending, windowless = [], [], [], []
         for proc, info in targets:
             try:
