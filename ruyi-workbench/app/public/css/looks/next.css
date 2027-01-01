@@ -1777,7 +1777,8 @@
   :root[data-look="next"] .look-menu { left: 4px; }
   :root[data-look="next"] .app-shell .tool-pane { width: 100%; border-left: 0; }
   :root[data-look="next"][data-shell-mode="classic"] .app-frame.has-tools-open .app-topbar { visibility: hidden; }
-  :root[data-look="next"] .look-here, :root[data-look="next"] .look-progress-btn > .look-state:not([data-mark="wait"]), :root[data-look="next"] .look-progress-btn > .look-state:not([data-mark="wait"]) + .look-rest:empty + .look-sep { display: none; }
+  :root[data-look="next"] .look-here.is-waiting { flex: none; }
+  :root[data-look="next"] .look-here:not(.is-waiting), :root[data-look="next"] .look-here.is-waiting > .look-fact, :root[data-look="next"] .look-progress-btn > .look-state:not([data-mark="wait"]), :root[data-look="next"] .look-progress-btn > .look-state:not([data-mark="wait"]) + .look-rest:empty + .look-sep { display: none; }
   :root[data-look="next"] .look-say > .look-room:not(.is-low) { display: none; }
   :root[data-look="next"] .look-knock-next kbd { display: none; }
   :root[data-look="next"] .look-say .steward-chip-wrap:has([data-chip="model"]) { flex: 0 1 auto; min-width: 84px; max-width: 190px; }

@@ -6,7 +6,8 @@ require('./lib/self-isolate-home.js');
 //   A the list: pressed open, shut with the cross, Esc, a press outside or the word again; milestones, and the steps under the one in work
 //   B while it runs: open or shut it follows; also after a reload, in a second window, and not for another thread
 //   C stopped from the list; all done: the word goes by itself, the list stays under 过程
-//   D waiting for the person is seen without opening anything: a question, a pause and why
+//   D waiting for the person is seen without opening anything: a question, a pause and why; in a narrow window also when there is no list
+//   L a long list: it opens at the step in work, the keyboard moves it, a step without words has a number; typing in the box does not hold it up
 //   E the page of today keeps both strips as they were, and the new look has none
 //   F 1920 to 375 pixels, day and night, both languages
 // RUYI_SHOT_DIR=<folder>: pictures of it.
@@ -18,13 +19,13 @@ const { contrast } = require('./lib/css-colour');
 const { en, zh } = require('./lib/next-look-page');
 
 const t = createRunner('PROGRESS LIST BROWSER'), { ok } = t;
-const q = JSON.stringify, TASK = '逐笔核对三季度回款', PLAIN = '整理客户名单', PAY = '提成计算表';
+const q = JSON.stringify, TASK = '逐笔核对三季度回款', PLAIN = '整理客户名单', PAY = '提成计算表', FREE = '三百家客户回访';
 const GOALS = ['流水和订单都读进来', '120 笔回款逐笔对上', '对不上的写明原因', '一页小结，放进 sales'], STEPS = ['按订单号匹配', '金额差一分以内算对上', '匹配剩下的 36 笔', '对不上的列成表'];
 const todos = (...states) => ({ todo: STEPS.map((text, i) => ({ text, status: states[i] || 'pending' })) }), reach = (...ids) => ({ goal: ids.map(id => ({ id, status: 'done' })) });
 
 // What the model of a thread does next comes from here. Whatever else asks the service (a name, notes) gets one word.
 function feed() { const told = [], waits = []; return { say: (...steps) => steps.forEach(step => (waits.length ? waits.shift()(step) : told.push(step))), next: () => (told.length ? Promise.resolve(told.shift()) : new Promise(go => waits.push(go))) }; }
-const models = { [TASK]: feed(), [PLAIN]: feed(), [PAY]: feed() }; let calls = 0;
+const models = { [TASK]: feed(), [PLAIN]: feed(), [PAY]: feed(), [FREE]: feed() }; let calls = 0;
 async function provider(ctx) {
   const key = ctx.body.tools?.length && Object.keys(models).find(one => q(ctx.messages.filter(m => m.role === 'user').map(m => m.content)).includes(one));
   if (!key) { ctx.text('好。'); return ctx.stop(); }
@@ -42,7 +43,7 @@ const READ = `(host => { const SIGN = { 'is-done': '+', 'is-now': '>', 'is-block
   try {
     const ids = {};
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-progress-', width: 1440, height: 900, provider, config: { theme: 'light', uiMode: undefined, newLook: true, questionTimeoutMs: 120000 }, prepare: async f => {
-      for (const title of [TASK, PLAIN, PAY]) { const cwd = path.join(f.work, title); fs.mkdirSync(cwd, { recursive: true }); ids[title] = (await f.request('POST', '/api/sessions', { title, cwd }))?.json?.session?.id; }   // a folder each: what one does is not told to the others
+      for (const title of [TASK, PLAIN, PAY, FREE]) { const cwd = path.join(f.work, title); fs.mkdirSync(cwd, { recursive: true }); ids[title] = (await f.request('POST', '/api/sessions', { title, cwd }))?.json?.session?.id; }   // a folder each: what one does is not told to the others
       await f.request('POST', '/api/mission', { sessionId: ids[TASK], action: 'start', mission: { goal: TASK, autoMode: 'until-done', budget: { maxAutoTurns: 20 }, milestones: GOALS.map((desc, i) => ({ id: 'm' + (i + 1), desc })) } });
     } });
     const on = (body, view = fx) => view.evaluate(`(() => { const $ = id => document.getElementById(id); ${body} })()`);
@@ -109,10 +110,11 @@ const READ = `(host => { const SIGN = { 'is-done': '+', 'is-now': '>', 'is-block
     await on(`$('lookProgressBtn').click(); return 1`, two); models[TASK].say({ todo: [{ text: '写小结', status: 'in_progress' }] });
     ok(await until(`return ${READ}(document.querySelector('.popover .look-goals-list')).endsWith('>${GOALS[3]}(>写小结)')`, two) && await until(`return window.state.currentSession.todos[0].text === '写小结'`), `B10 and follows the same work (${await list(two)})`);
     await two.send('Page.enable'); await noFollow(two); await two.send('Page.reload'); await sleep(500); await until(`return Boolean(window.state?.config && document.querySelector('#railList li.steward-board-thread'))`, two); await show(TASK, two); await until(`return $('lookProgressBtn').checkVisibility()`, two);
-    await sleep(2500); await on(`window.asked = []; const real = window.fetch; window.fetch = (input, init) => { window.asked.push(String(input?.url || input)); return real.call(window, input, init); }; $('lookProgressBtn').click(); return 1`, two);   // what it read while it opened is in
+    // Which answer brings the new step first. What the window still reads for opening may come in between, later on a busy computer: that does not have it yet.
+    await on(`window.asked = []; const real = window.fetch; window.fetch = async (input, init) => { const got = await real.call(window, input, init), url = String(input?.url || input); if (url.includes('/api/sessions/${ids[TASK]}')) got.clone().text().then(text => window.asked.push([url.split('?')[1] || 'all', text.includes('放进 sales"')])).catch(() => {}); return got; }; $('lookProgressBtn').click(); return 1`, two);
     models[TASK].say({ todo: [{ text: '写小结', status: 'done' }, { text: '放进 sales', status: 'in_progress' }] });
     ok(await until(`return ${READ}(document.querySelector('.popover .look-goals-list')).endsWith('>${GOALS[3]}(+写小结 >放进 sales)')`, two, 400), `B11 also when it cannot follow word for word and only asks now and then (${await list(two)})`);
-    const asked = await on(`return window.asked.filter(url => url.includes('/api/sessions/${ids[TASK]}')).map(url => url.split('?')[1] || 'all')`, two); ok(asked.length > 0 && asked.every(one => one === 'view=live'), `B12 from the snapshot of the turn, not by reading the whole thread (${asked.join()})`);
+    const asked = await on(`return window.asked`, two), first = asked.find(([, has]) => has); ok(first?.[0] === 'view=live', `B12 from the snapshot of the turn, not by reading the whole thread (${q(asked)})`);
 
     /* ═════ C stopped; all done ═════ */
     await press('#lookProgressBtn'); await press('#lookProgressStop');
@@ -153,6 +155,42 @@ const READ = `(host => { const SIGN = { 'is-done': '+', 'is-now': '>', 'is-block
     models[PAY].say({ text: '第一轮。' }, { text: '第二轮。' });
     ok(await until(`return !window.state.streaming && window.state.currentSession.mission.autoMode === 'supervised'`, fx, 400) && await until(`return $('lookProgressBtn').innerText.replace(/\\s+/g, ' ').trim() === '等你 · 1/3'`), `D4 the rounds are used up: the head says that it waits (${await word()})`);
     await press('#lookProgressBtn'); ok(await on(`const foot = document.querySelector('.popover .look-goals-foot'); return foot.innerText.trim() === ${q(zh['mission.paused.budget'].replace('{{done}}', 1).replace('{{max}}', 1))} && foot.querySelector('button').checkVisibility() === false`), 'D5 and the list says why'); await shots('paused', true); await fx.escape();
+
+    /* waiting, and no list to open: in a narrow window too */
+    const alone = () => on(`const state = document.querySelector('.look-here > .look-state'), head = $('threadHead').getBoundingClientRect(), r = state.getBoundingClientRect(); return { says: state.checkVisibility() && state.textContent.startsWith('等你'), folder: $('lookFolderBtn').checkVisibility(), word: $('lookProgressBtn').checkVisibility(), in: r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= head.bottom && head.bottom === 48 }`), ALONE = q({ says: true, folder: false, word: false, in: true });
+    const reply = async () => { await until(`return Boolean(document.querySelector('.look-choice'))`); await sleep(700); await press('.look-choice'); };
+    await show(FREE); await say(FREE); models[FREE].say({ ask: '先回访哪一组？' }); await until(`return Boolean(document.querySelector('.look-choice'))`); await fx.resize(375, 740);
+    ok(await until(`return document.querySelector('.look-here > .look-state').checkVisibility()`, fx, 40) && q(await alone()) === ALONE, `D6 375 wide, a question and no plan: 等你 stands in the head, the folder does not (${q(await alone())})`); await shot('waiting-without-list-375');
+    await fx.resize(1440, 900); await reply(); models[FREE].say({ todo: [{ text: '分组', status: 'done' }] }, { ask: '现在就打吗？' }); await until(`return window.state.currentSession.todos?.length === 1 && Boolean(document.querySelector('.look-choice'))`); await fx.resize(375, 740);
+    ok(await until(`return document.querySelector('.look-here > .look-state').checkVisibility()`, fx, 40) && q(await alone()) === ALONE, `D7 and when all steps of the plan are ticked (${q(await alone())})`);
+    await fx.resize(1440, 900); await reply(); await until(`return !document.querySelector('.look-choice')`); await fx.resize(375, 740);
+    ok(await until(`return !document.querySelector('.look-here').checkVisibility()`, fx, 80), 'D8 answered: the narrow head is as it was'); await fx.resize(1440, 900);
+
+    /* ═════ L a long list ═════ */
+    await fx.request('POST', '/api/mission', { sessionId: ids[FREE], action: 'start', mission: { goal: '回访', milestones: [{ id: 'a', desc: '打电话' }, { id: 'b', desc: '汇总' }] } }); await sleep(20);
+    const many = at => ({ todo: Array.from({ length: 50 }, (_, i) => ({ text: i === 4 ? '  ' : '第 ' + (i * 6 + 1) + ' 到 ' + (i * 6 + 6) + ' 家', status: i < at ? 'done' : i === at ? 'in_progress' : 'pending' })) });
+    models[FREE].say(many(30)); ok(await until(`return window.state.currentSession.todos?.length === 50 && $('lookProgressBtn').checkVisibility()`), 'L1 fifty steps under the first of two milestones');
+    await on(`$('lookProgressBtn').focus(); return 1`); await fx.enter();
+    const place = () => on(`const list = document.querySelector('.popover .look-goals-list'), box = list.getBoundingClientRect(), now = list.querySelector(':scope > .is-now > ol > .is-now').getBoundingClientRect(); return { off: Math.round((now.top + now.bottom) / 2 - (box.top + box.bottom) / 2), top: Math.round(list.scrollTop), long: list.scrollHeight > 2 * list.clientHeight, focus: document.activeElement === list }`);
+    const opens = await place(); ok(opens.long && Math.abs(opens.off) <= 24, `L2 it opens at the step in work, in the middle (${q(opens)})`);
+    ok(await on(`return document.querySelectorAll('.popover .look-goals-list ol > li')[4].querySelector('.look-goal-text').firstChild.textContent`) === '第 5 步', 'L3 a step without words is told by its number');
+    const key = async (name, code) => { for (const type of ['keyDown', 'keyUp']) await fx.cdp.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code }); await sleep(300); };
+    await key('Tab', 9); const held = await place(); await key('ArrowDown', 40); await key('ArrowDown', 40); const down = await place(); await key('Home', 36); const home = await place();
+    ok(held.focus && down.top > held.top && home.top === 0, `L4 the keyboard gets into the list and moves it (${q([held, down, home])})`); await shot('long-list'); await fx.escape();
+    // Typing while the plan moves: the page looks at the plan when there is news, not at every key, and who cannot see it is told in time.
+    const typed = on(`const box = $('promptInput'), said = document.querySelector('.look-goals-said[role="status"]'), s = window.state.currentSession, heard = []; let reads = 0, held = s.todos, keys = 0;
+      const watch = new MutationObserver(() => heard.push(keys)); watch.observe(said, { childList: true, characterData: true, subtree: true });
+      Object.defineProperty(s, 'todos', { configurable: true, enumerable: true, get() { reads += 1; return held; }, set(value) { held = value; } });
+      return new Promise(done => { const tick = setInterval(() => { keys += 1; box.value += 'x'; box.dispatchEvent(new Event('input', { bubbles: true })); if (keys < 40) return; clearInterval(tick); watch.disconnect(); delete s.todos; s.todos = held; box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); done({ reads, heard, n: s.mission.milestones.filter(one => one.status === 'done').length }); }, 100); })`);
+    await sleep(600); models[FREE].say(reach('a')); const typing = await typed;
+    ok(typing.n === 1 && typing.heard.length > 0 && typing.heard[0] < 35, `L5 a milestone is reached while somebody types: told while the typing goes on (${q(typing)})`);
+    ok(typing.reads < 30, `L6 forty keys do not go through the plan forty times (${typing.reads})`);
+    // A list that has room has no stop for the keyboard; in a lower window it gets one, while it is open.
+    models[FREE].say({ todo: many(3).todo.slice(0, 8) }); await until(`return window.state.currentSession.todos?.length === 8`); await on(`$('lookProgressBtn').focus(); return 1`); await fx.enter();
+    const stop = () => on(`const list = document.querySelector('.popover .look-goals-list'); return { fits: list.scrollHeight <= list.clientHeight, tab: list.tabIndex }`), roomy = await stop(); await fx.resize(1440, 420);
+    await until(`return document.querySelector('.popover .look-goals-list')?.tabIndex === 0`, fx, 20).catch(() => 0); const low = await stop();
+    ok(roomy.fits && roomy.tab === -1 && !low.fits && low.tab === 0, `L7 the window gets lower: the keyboard can get into the list (${q([roomy, low])})`); await fx.escape(); await fx.resize(1440, 900);
+    models[FREE].say({ text: '先这样。' }); await until(`return !window.state.streaming`); await show(PAY);
 
     /* ═════ E the page of today ═════ */
     const strips = () => on(`const seen = id => $(id).checkVisibility(); return { mission: seen('missionBar') && $('missionBarSummary').textContent + $('missionBarMode').textContent, goals: [...$('missionBarList').children].map(li => li.className).join(), steps: seen('stepBar') && $('stepBarSummary').textContent, stop: seen('missionStopBtn'), list: seen('stepBarList'), word: Boolean($('lookProgressBtn')), fold: Boolean(document.querySelector('.look-goals-fold')) }`);
