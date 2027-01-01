@@ -5,23 +5,30 @@
 
 export const bare = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
-// 停, and what 停 was written as (measured: 听 挺 婷婷 Ting). 停车场, 停机时间, 挺好的 are something else: there more follows.
-const STOP = '^(?:先|快|你)?(?:'
-  + '[停听挺厅婷庭廷亭]{1,5}|(?:ting){1,5}'
-  + '|[停听](?:一|1)?下(?:来|子)?|停[住止掉]|[停听]一[停听]|打住|住[口嘴]|闭嘴|安静(?:一下|点)?|等(?:一)?等|等(?:一)?下|慢着'
+// 停, and everything else with which one stops somebody whose hands are at work. Alone, or before a pause (等一下，把标题改短): 停车场, 停机时间 and 别动那个文件夹 are something else.
+// Rather one stop too many than one too few: a wrong one costs a press, a missed one costs what the hands do meanwhile.
+const LIKE = '听挺厅婷庭廷亭', NOT = '(?:先|快|都|你)*(?:别|不要|不许|不准|甭)(?:再|乱)?(?:(?:动|弄|点|按|碰|搞|敲)(?:手|它)?了?|(?:写|打|打字|做|干|改)了)', END = '(?:吧|了|啊|呀|啦|哦|please|now)?';
+const STOP = `^(?:先|快|你)?(?:[${LIKE}]{0,4}停[停${LIKE}]{0,4}`
+  + '|停(?:一|1)?下(?:来|子)?|[停住收]手|停[住止掉]|停一停|暂停(?:一下)?|打住|住[口嘴]|闭嘴|安静(?:一下|点)?|稍等(?:一下)?|等(?:一)?等|等(?:一)?下|慢着'
   + '|(?:别|不要|不用|甭)(?:再)?(?:念|说|讲|读)(?:了)?|够了'
-  + '|(?:stop){1,4}|stopit|stoptalking|stopreading|bequiet|quiet|silence|shutup|holdon|enough|ストップ|スト)'
-  + '(?:吧|了|啊|呀|啦|哦|please|now)?';
-const STOPS = new RegExp(STOP + '$', 'u'), STOP_FIRST = new RegExp(STOP + '\\s*', 'iu'), ALIKE = /^(?:[听挺厅婷庭廷亭]+|(?:ting)+)\s*$/iu;
-export const saysStop = text => STOPS.test(bare(text));
-// 等一下，把标题改短 -> 把标题改短. '' when there is nothing else in it, the whole text when it does not begin with a stop.
+  + '|(?:stop){1,4}|stopit|stoptalking|stopreading|bequiet|quiet|silence|shutup|holdon|enough|pause|freeze|dontmove|donttouch(?:it|that|anything)?|handsoff|ストップ|スト)' + END;
+const STOPS = new RegExp(STOP + '$', 'u'), NOTS = new RegExp(`^${NOT}${END}$`, 'u'), STOP_FIRST = new RegExp(STOP + '\\s*', 'iu');
+// What the recognizer also makes of 停 and 住手 (measured: 听 挺 婷 婷婷 平 Ting 停ing 助手). That may as well be a word, so it counts only while something of Ruyi reads aloud or works.
+const MAYBE = new RegExp(`^(?:先|快|你)?(?:[${LIKE}]{1,5}|[停${LIKE}]{0,4}(?:ting|ing){1,5}|听(?:一|1)?下(?:来|子)?|听一[停听]|平|助手)${END}$`, 'u');
+// atWork: something of Ruyi reads aloud or works now.
+export const saysStop = (text, atWork = false) => { const said = bare(text); return STOPS.test(said) || NOTS.test(said) || atWork && MAYBE.test(said); };
+const CLAUSE = /^([^，。,.!！?？;；、\n]+)[，。,.!！?？;；、\s]+/u;
+// Does it begin with a stop, with a pause after it or nothing?
+export const stopsFirst = (text, atWork = false) => { const line = String(text || '').trim(), part = CLAUSE.exec(line); return saysStop(line, atWork) || Boolean(part) && saysStop(part[1], atWork); };
+// 等一下，把标题改短 -> 把标题改短. '' when there is nothing else in it, the whole text when it does not begin with a stop, and also when what follows belongs to
+// the word itself: 别动，那个文件夹我自己来 without its beginning would ask for the opposite.
 // known: a stop with a pause after it was heard already, so it counts without a mark, too.
-export function afterStop(text, known = false) {
+export function afterStop(text, known = false, atWork = false) {
   let rest = String(text || '').trim();
-  if (saysStop(rest)) return '';
-  for (let part; (part = /^([^，。,.!！?？;；、\n]+)[，。,.!！?？;；、\s]+/u.exec(rest)) && saysStop(part[1]);) { rest = rest.slice(part[0].length).trim(); known = false; if (saysStop(rest)) return ''; }
+  if (saysStop(rest, atWork)) return '';
+  for (let part; (part = CLAUSE.exec(rest)) && saysStop(part[1], atWork) && !NOTS.test(bare(part[1]));) { rest = rest.slice(part[0].length).trim(); known = false; if (saysStop(rest, atWork)) return ''; }
   const head = known ? STOP_FIRST.exec(rest)?.[0] || '' : '';
-  return head && !ALIKE.test(head) ? rest.slice(head.length).replace(/^[\s\p{P}]+/u, '') : rest;      // 听说… is no 停 with something after it
+  return head ? rest.slice(head.length).replace(/^[\s\p{P}]+/u, '') : rest;
 }
 
 // name: as it was chosen. sounds: { signs: ['如茹…', '意义…'], latin: 'ruyi' } (13ce soundsOf). -> null | { rest }
@@ -50,6 +57,12 @@ export function calledBy(text, { name = '', sounds = {} } = {}) {
   const after = line.slice(at), latin = /[a-z0-9]$/i.test(line.slice(0, at));
   if (!PAUSE.test(after) && (!exact || latin || GOES_ON.test(after))) return null;
   return { rest: after.replace(/^[\s\p{P}\p{S}]+/u, '').trim() };
+}
+
+// 如隐停: the name with one sign wrong, and a stop right behind it. For the same moments as what may be a stop (atWork).
+export function nearlyCalledStop(text, { name = '', sounds = {} } = {}) {
+  const said = [...bare(text)], wanted = [...bare(name)], right = wanted.filter((sign, i) => said[i] === sign || String(sounds.signs?.[i] || '').includes(said[i] || ' ')).length;
+  return wanted.length > 1 && right >= wanted.length - 1 && saysStop(said.slice(wanted.length).join(''));
 }
 
 // Is this Ruyi's own voice, heard by the microphone? read: what was read aloud a moment ago.

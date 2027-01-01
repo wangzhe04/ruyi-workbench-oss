@@ -108,6 +108,21 @@ test('stop: silent at once, no model, no thread; mouse and keyboard are let go; 
   let give; const late = page({ aimed: () => new Promise(done => { give = done; }) }); await late.it.listen(); await late.say('把标题改短'); await late.say('停', { partial: '停' }); give({ to: 'here' }); await late.settle(); assert.deepEqual(late.did('here'), []);
 });
 
+test('a stop in other words, and what the recognizer makes of one: the latter only while something of Ruyi reads aloud or works', async () => {
+  for (const text of ['别动', '先别动', '住手', '别弄了', '如意，别动']) { const p = page({ letGo: true }); await p.it.listen(); await p.say(text, { partial: text }); assert.deepEqual(p.did('quiet'), [[]], text); assert.deepEqual([...p.did('aim'), ...p.did('here')], [], text); }
+  // Another thread works (b in ROWS), or nothing does.
+  for (const text of ['停ing。', '助手。', '婷。', '平。', '如隐停。']) {
+    const works = page({ letGo: true, place: { kind: 'thread', id: 'a', title: '三张表' } }); await works.it.listen(); await works.say(text, { partial: text }); assert.deepEqual(works.did('quiet'), [[]], text); assert.deepEqual(works.did('aim'), [], text);
+    const rests = page(); rests.rows = [{ sessionId: 'a', name: '三张表', mark: 'done', says: '', turn: 3 }]; await rests.it.listen(); await rests.say(text, { partial: text }); assert.deepEqual(rests.did('quiet'), [], text);
+    const reads = page({ reads: '第一句。第二句。' }); reads.rows = []; await reads.it.listen(); await reads.say(text, { partial: text }); assert.deepEqual(reads.did('quiet'), [[]], text);
+  }
+  // It opens the sentence: it stops, and what belongs to the word is not cut off from it.
+  const p = page({ letGo: true }); await p.it.listen(); await p.say('别动，那个文件夹我自己来', { partial: '别动' }); assert.deepEqual(p.did('quiet'), [[]]); assert.deepEqual(p.did('here').map(row => row[0]), ['别动，那个文件夹我自己来']);
+  const inside = page(); await inside.it.listen(); await inside.say('别动那个文件夹里的东西'); assert.deepEqual(inside.did('quiet'), []); assert.deepEqual(inside.did('here').map(row => row[0]), ['别动那个文件夹里的东西']);
+  // Where a yes or no is waited for, it is a no besides.
+  const asked = page({ waits: 'permission', letGo: true }); await asked.it.listen(); await asked.say('别动', { partial: '别动' }); assert.deepEqual(asked.did('quiet'), [[]]); assert.deepEqual([asked.did('no').length, asked.did('other').at(-1)], [1, ['a', '别动']]);
+});
+
 test('its own voice does not stop it for long, and after two times not at all', async () => {
   const p = page({ reads: '三张表合好了，一共一百二十行。' }); await p.it.listen();
   await p.say('一共一百二十行'); assert.deepEqual(p.did('resume'), [[]]); assert.deepEqual(p.did('aim'), []);
