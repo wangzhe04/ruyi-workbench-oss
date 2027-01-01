@@ -9568,4 +9568,14 @@
   "look.his.decisions": "流水",
   "look.his.memory": "记忆",
   "look.side.steps": "步骤"
+  ,"memory.staysAway.one": "恢复后，你从这条线程一条一条拿掉的 {{count}} 条仍然不给。要再给它，在「这条线程用的记忆」里点「还是给它」。"
+  ,"memory.staysAway.other": "恢复后，你从这条线程一条一条拿掉的 {{count}} 条仍然不给。要再给它，在「这条线程用的记忆」里点「还是给它」。"
+  ,"memory.toast.defaultsRestoredBut.one": "已恢复默认检索。你拿掉的 {{count}} 条仍然不给。"
+  ,"memory.toast.defaultsRestoredBut.other": "已恢复默认检索。你拿掉的 {{count}} 条仍然不给。"
+  ,"error.api.memoryThreadOffFull": "这条线程已经拿掉了 {{max}} 条记忆，不能再多了。先把不要的从记忆库里删掉，或给它关掉记忆。"
+  ,"threadMemory.state.memoryOff": "这条线程的记忆关着，先不给。"
+  ,"threadMemory.showAll": "全部显示，共 {{count}} 条"
+  ,"threadMemory.showFew": "收起"
+  ,"stewardShell.acts.memoryField.give": "给它记住"
+  ,"stewardShell.acts.memoryField.take": "不再给它"
 }

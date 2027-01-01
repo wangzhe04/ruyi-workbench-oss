@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 207,
-    "providedSymbols": 6290,
-    "requiredSymbols": 6547,
-    "edges": 1487,
+    "providedSymbols": 6315,
+    "requiredSymbols": 6562,
+    "edges": 1488,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -335,19 +335,29 @@
       "layer": "bootstrap",
       "note": "4.0: which memories a thread is given for sure (pins of the person and of the steward, what the person took away) and the part of the prompt for them; pure functions, no edge to any other module",
       "provides": [
+        "THREAD_MEMORY_OFF_MAX",
         "THREAD_MEMORY_PINS_MAX",
         "ThreadMemoryHooks",
         "changeThreadMemory",
         "cleanThreadMemoryPins",
         "renderThreadMemory",
+        "threadMemoryKeyNow",
+        "threadMemoryKeyWas",
+        "threadMemoryLibraryKeys",
         "threadMemoryLibraryPins",
+        "threadMemoryMark",
         "threadMemoryMode",
+        "threadMemoryOffAfter",
+        "threadMemoryOther",
+        "threadMemoryPinKey",
+        "threadMemoryPinned",
         "threadMemoryPins",
         "threadMemoryRowKey",
         "threadMemoryScope",
         "threadMemoryStillGiven",
         "threadMemoryTaken",
-        "threadMemoryWhy"
+        "threadMemoryWhy",
+        "threadMemoryWithdrawn"
       ],
       "requires": []
     },
@@ -2728,6 +2738,13 @@
           "symbol": "cleanThreadMemoryPins",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "THREAD_MEMORY_OFF_MAX",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -8211,7 +8228,7 @@
         },
         {
           "provider": "00e-thread-memory.js",
-          "symbol": "threadMemoryTaken",
+          "symbol": "threadMemoryWithdrawn",
           "kinds": [
             "call"
           ]
@@ -10582,6 +10599,7 @@
         "memoryCardSame",
         "memoryCardTargets",
         "memoryConfigBytes",
+        "memoryConflictTag",
         "memoryCoreLine",
         "memoryCoreScore",
         "memoryDraftFromObject",
@@ -10600,6 +10618,7 @@
         "memoryHaystackHasTerm",
         "memoryIsExpired",
         "memoryItemWriteChains",
+        "memoryLibraryChanged",
         "memoryLibraryWriteGeneration",
         "memoryLinkIds",
         "memoryLinkRefused",
@@ -10711,6 +10730,7 @@
         "splitAgentInstructionText",
         "syncAgentInstructionImports",
         "syncAgentInstructionImportsUnlocked",
+        "threadWithMemoriesNow",
         "toolMemoryProposalAlreadyPending",
         "touchMemoryUsage",
         "unavailableMemoryReview",
@@ -10823,6 +10843,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "safeJsonParse",
           "kinds": [
             "call",
@@ -10866,6 +10893,13 @@
         },
         {
           "provider": "00e-thread-memory.js",
+          "symbol": "THREAD_MEMORY_OFF_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
           "symbol": "ThreadMemoryHooks",
           "kinds": [
             "read"
@@ -10873,7 +10907,28 @@
         },
         {
           "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryKeyNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryLibraryKeys",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryLibraryPins",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryPinned",
           "kinds": [
             "call"
           ]
@@ -17068,6 +17123,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "resolveMemoryPreflight",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "threadWithMemoriesNow",
           "kinds": [
             "call"
           ]
@@ -26700,6 +26762,7 @@
         "stopAllActiveTurnsSync",
         "tierModelForNode",
         "warmWorkbenchServices",
+        "writeSessionMemories",
         "writeStartError"
       ],
       "requires": [
@@ -27209,7 +27272,7 @@
         },
         {
           "provider": "00e-thread-memory.js",
-          "symbol": "threadMemoryRowKey",
+          "symbol": "threadMemoryOffAfter",
           "kinds": [
             "call"
           ]
@@ -32183,6 +32246,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
           "kinds": [
             "read"
           ]
@@ -37439,6 +37509,7 @@
         "stewardShortenNotice",
         "stewardShortenNotices",
         "stewardShowAnswerAct",
+        "stewardShowMemoryAct",
         "stewardStampReply",
         "stewardTargetPermission",
         "stewardTriggerStamp",
@@ -37468,6 +37539,13 @@
           "symbol": "nowIso",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "ThreadMemoryHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -41842,10 +41920,19 @@
         "stewardImplThreadMemorySet",
         "stewardKnowsFor",
         "stewardMemoriesForNewThread",
+        "stewardMemoriesLeftOut",
+        "stewardMemoriesWithMessage",
         "stewardMemoryAct",
+        "stewardMemoryActShows",
+        "stewardMemoryNotAsked",
+        "stewardMemorySkipped",
+        "stewardStoreSteps",
         "stewardThreadToRemember",
-        "storeThreadMemory",
+        "storeThreadMemories",
+        "threadForMemory",
         "threadMemoryChoices",
+        "threadMemoryEntry",
+        "threadMemoryKnown",
         "threadMemorySays",
         "threadMemoryView"
       ],
@@ -41908,6 +41995,13 @@
         },
         {
           "provider": "00e-thread-memory.js",
+          "symbol": "THREAD_MEMORY_OFF_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
           "symbol": "ThreadMemoryHooks",
           "kinds": [
             "read"
@@ -41915,7 +42009,35 @@
         },
         {
           "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryKeyWas",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryLibraryKeys",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryPinKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryPinned",
           "kinds": [
             "call"
           ]
@@ -41993,9 +42115,9 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "symbol": "readSessionRouteHead",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -42008,6 +42130,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -42029,6 +42158,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "activeOpenAiProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "buildMemoryConflictMap",
           "kinds": [
             "call"
           ]
@@ -42085,13 +42221,6 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "resolveCoreMemoryState",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06da-memory-folders.js",
-          "symbol": "memoryIdsSince",
           "kinds": [
             "call"
           ]
@@ -42245,6 +42374,7 @@
         "eventStreamIsStewardSession",
         "eventStreamLastRowSig",
         "eventStreamLiveLastAt",
+        "eventStreamMemoryTimer",
         "eventStreamOnActiveChildEvent",
         "eventStreamPruneLiveTable",
         "eventStreamPublish",
@@ -54638,6 +54768,7 @@
       "from": "02-session-store.js",
       "to": "00e-thread-memory.js",
       "symbols": [
+        "THREAD_MEMORY_OFF_MAX",
         "cleanThreadMemoryPins",
         "threadMemoryScope"
       ],
@@ -56792,7 +56923,7 @@
       "from": "05-claude-engine.js",
       "to": "00e-thread-memory.js",
       "symbols": [
-        "threadMemoryTaken"
+        "threadMemoryWithdrawn"
       ],
       "direction": "backward"
     },
@@ -57435,6 +57566,7 @@
       "to": "00-boot.js",
       "symbols": [
         "MemorySemanticHooks",
+        "RUYI_EVENTS",
         "SKILL_ID_RE",
         "WorkDataMaintenanceHooks",
         "agentCliHomes",
@@ -57460,9 +57592,13 @@
       "from": "06d-memory-domain.js",
       "to": "00e-thread-memory.js",
       "symbols": [
+        "THREAD_MEMORY_OFF_MAX",
         "ThreadMemoryHooks",
         "renderThreadMemory",
+        "threadMemoryKeyNow",
+        "threadMemoryLibraryKeys",
         "threadMemoryLibraryPins",
+        "threadMemoryPinned",
         "threadMemoryPins",
         "threadMemoryScope"
       ],
@@ -59274,7 +59410,8 @@
         "buildMemoryConflictMap",
         "buildMemoryTurnSection",
         "filterMemoryForNativeCli",
-        "resolveMemoryPreflight"
+        "resolveMemoryPreflight",
+        "threadWithMemoriesNow"
       ],
       "direction": "backward"
     },
@@ -62217,7 +62354,7 @@
       "to": "00e-thread-memory.js",
       "symbols": [
         "ThreadMemoryHooks",
-        "threadMemoryRowKey",
+        "threadMemoryOffAfter",
         "threadMemoryScope"
       ],
       "direction": "backward"
@@ -67237,6 +67374,7 @@
       "to": "00-boot.js",
       "symbols": [
         "ActivityHooks",
+        "RUYI_EVENTS",
         "apiFailure",
         "decodeTextFileBytes",
         "fs",
@@ -67811,9 +67949,14 @@
       "from": "13k1-thread-memory.js",
       "to": "00e-thread-memory.js",
       "symbols": [
+        "THREAD_MEMORY_OFF_MAX",
         "ThreadMemoryHooks",
         "changeThreadMemory",
+        "threadMemoryKeyWas",
+        "threadMemoryLibraryKeys",
         "threadMemoryMode",
+        "threadMemoryPinKey",
+        "threadMemoryPinned",
         "threadMemoryPins",
         "threadMemoryRowKey",
         "threadMemoryScope"
@@ -67836,9 +67979,9 @@
       "from": "13k1-thread-memory.js",
       "to": "02-session-store.js",
       "symbols": [
-        "SESSION_LOAD_OMIT_PROVIDER",
         "loadSession",
         "mutateSession",
+        "readSessionRouteHead",
         "sessionTextPrefix"
       ],
       "direction": "backward"
@@ -67847,7 +67990,8 @@
       "from": "13k1-thread-memory.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
-        "configForSessionEngineRoute"
+        "configForSessionEngineRoute",
+        "normalizeSessionEngineRoute"
       ],
       "direction": "backward"
     },
@@ -67879,6 +68023,7 @@
       "from": "13k1-thread-memory.js",
       "to": "06d-memory-domain.js",
       "symbols": [
+        "buildMemoryConflictMap",
         "eligibleMemoryEntries",
         "loadMemoryRegistry",
         "memoryExclusionSet",
@@ -67894,7 +68039,6 @@
       "from": "13k1-thread-memory.js",
       "to": "06da-memory-folders.js",
       "symbols": [
-        "memoryIdsSince",
         "memoryStoredFor",
         "projectKeyForCwd"
       ],
@@ -68961,6 +69105,14 @@
         "EventStreamHooks",
         "crypto",
         "nowIso"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13p-steward-runner-actions.js",
+      "to": "00e-thread-memory.js",
+      "symbols": [
+        "ThreadMemoryHooks"
       ],
       "direction": "backward"
     },

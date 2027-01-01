@@ -1192,6 +1192,7 @@ const MCP_TOOLS = [
         sessionId: { type: 'string', minLength: 1, description: '目标线程 id(不能是管家自己的会话)。' },
         message: { type: 'string', minLength: 1, description: '原话直递。运行中插话最多32000字符，回答提问最多12000字符，超限不发送。' },
         attachmentIds: STEWARD_UPLOAD_IDS_FIELD,
+        memories: { type: 'array', maxItems: 12, description: '可选。随这句话专门给它的记忆,以后每一轮都带着。写法同 steward_thread_new;这是已有的线程,所以只给用户这条消息里亲口要它记住的,别的会留在回执的 memories.skipped 里,话照样递到。', items: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', minLength: 1 }, why: { type: 'string', maxLength: 120, description: '一句话说为什么,用户看得到。' } } } },
         deliverySource: { type: 'object', description: '用户从交付卡继续修改时的来源,原样传递;过时则拒绝。', required: ['turnSeq', 'sourceStamp', 'fileStamp', 'latestTurnSeq'], properties: { turnSeq: { type: 'integer', minimum: 1 }, sourceStamp: { type: 'string' }, fileStamp: { type: 'string' }, latestTurnSeq: { type: 'integer', minimum: 1 } } },
         attachments: { type: 'array', maxItems: 12, description: '本次用户上传的附件记录(id/name)。仅目标空闲、可起新回合时支持;执行中、排队或待决时拒绝整次递送,不丢附件,等空闲再试。服务端重新核对文件存在及上传目录,不使用传入 path。', items: { type: 'object', required: ['id', 'name'], properties: { id: { type: 'string' }, name: { type: 'string' } } } },
         answerBasis: {
@@ -1372,7 +1373,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_thread_memory_set',
-    description: '专门给一条已有线程几条记忆,或收回你分的。给了之后它每一轮都带着。何时用:用户说「让那条线程记住……」「别再给它这条」,或它需要一条你知道、而自动找会漏掉的。用户这条消息里亲口要的,带 userQuote 直接做;你自己想到的会回 propose_required,做成按钮。何时别用:不要样样都给;新开线程时用 steward_thread_new 的 memories。用户说过不给的你加不回来,用户自己加的你拿不掉。返回 {ok,given,takenBack,skipped,count}。',
+    description: '专门给一条已有线程几条记忆,或收回你分的。给了之后它每一轮都带着。何时用:用户说「让那条线程记住……」「别再给它这条」,或它需要一条你知道、而自动找会漏掉的。用户这条消息里亲口要的,带 userQuote 直接做;你自己想到的会回 propose_required,做成按钮。何时别用:不要样样都给;新开线程、或正要递一句话时,用 steward_thread_new / steward_thread_continue 的 memories。用户说过不给的你加不回来,用户自己加的你拿不掉。返回 {ok,given,takenBack,skipped,count}。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['sessionId'],
       properties: {

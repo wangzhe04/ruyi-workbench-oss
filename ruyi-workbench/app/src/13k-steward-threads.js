@@ -1394,7 +1394,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const basis = stewardBasisOf(args);
   // 129g:代答闸的回调。只在通道真的落到 'answer' 时被 13q 叫到;gate.used 是【核实过】的依据,
   // 放行后原样进决策账本 —— 账本记的是「服务端核住了什么」,不是「模型说它有什么」。
-  const gate = { args, ctx, config, head, sessionId, permissionMode, used: null, byHand: ctx?.userPressed === true }, taint = stewardCarryTaint(ctx);
+  const gate = { args, ctx, config, head, sessionId, permissionMode, used: null, byHand: ctx?.userPressed === true }, taint = stewardCarryTaint(ctx), remembers = await ThreadMemoryHooks.withMessage?.(sessionId, args.memories, ctx, config) || null;   // the last: what the thread is given to remember along with this message (13k1)
   // title 用【显示名】(116-5b 单点),不拿 id 冒充标题;turn 通道的启动仍是 13g 自己的
   // stewardLaunchTurn(同一个 requestMeta、同一本决策日志)—— 13h 只决定「走哪条」。
   const delivered = await StewardHooks.relayDeliver({
@@ -1403,7 +1403,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
     answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)), answeredBy: () => gate.used ? 'steward' : 'you:steward',
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
-      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
+      await remembers?.store(); const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
@@ -1417,7 +1417,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
       return { undoRef };
     },
   });
-  if (delivered && delivered.ok === false) return delivered;
+  if (delivered && delivered.ok === false) return remembers ? { ...delivered, memories: remembers.receipt } : delivered; await remembers?.store();   // the words went into a turn that runs, or wait: then it has them from the next turn on
   // 只有开了【新回合】的那一支(turn)才有可回退的锚点。答提问(answer)与插话(steer)都落在一个已有的回合里:
   // 修前 answer 交回的 undoRef 没有回合号,前端「撤回」按 0+1 回退 = 把整条线程从第 1 回合起删光;steer 交回的
   // 锚点指着正在跑的那一回合,撤回先停掉用户的回合再回退失败。这两支一律不给撤回锚点(kind:'none')。
@@ -1427,7 +1427,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   stewardAppendDecision({
     tool: 'steward_thread_continue', pressed: ctx?.userPressed,
     // 117l D2:走的哪条通道进决策日志 —— 行动流水里「答了一道提问」与「开了一个新回合」是两件事。
-    args: { messageChars: message.length, channel: String(delivered && delivered.channel || 'turn') },
+    args: { messageChars: message.length, channel: String(delivered && delivered.channel || 'turn'), ...(remembers?.receipt.given.length ? { memories: remembers.receipt.given.map(row => row.id) } : {}) },
     targetSessionId: sessionId,
     permissionMode,
     // 116-3 P0-2:写【真实】判定值,不再是硬编码 'auto' —— 决策日志要能事后对账
@@ -1438,7 +1438,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
     // 看见凭什么。没走代答(用户原话直递 / 别的通道)时 gate.used 为 null,basis 一字不变。
     basis: gate.used ? { ...basis, ...(gate.used.memoryIds.length ? { memoryIds: gate.used.memoryIds } : {}), ...(gate.used.briefRef ? { briefRef: gate.used.briefRef } : {}), answeredFor: 'user' } : basis,
   });
-  return { ok: true, sessionId, ...stewardLaunchReceipt(sessionId, attachments), ...(delivered && typeof delivered === 'object' ? delivered : {}), undoRef: finalUndoRef };
+  return { ok: true, sessionId, ...stewardLaunchReceipt(sessionId, attachments), ...(delivered && typeof delivered === 'object' ? delivered : {}), ...(remembers ? { memories: remembers.receipt } : {}), undoRef: finalUndoRef };
 }
 
 async function stewardImplThreadBatchProposal(args, ctx) {

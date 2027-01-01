@@ -6,7 +6,8 @@ const runner = require('node:test'), assert = require('node:assert/strict'), fs 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-pins-')));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
 const NAMES = ['paths', 'flushWorkbenchLogs', 'saveMemory', 'projectKeyForCwd', 'memoryExclusionSet', 'resolveMemoryPreflight', 'buildMemoryTurnSection', 'normalizeSession', 'changeThreadMemory', 'threadMemoryPins',
-  'threadMemoryStillGiven', 'threadMemoryTaken', 'threadMemoryView', 'storeThreadMemory', 'stewardMutateMemory', 'createSession', 'loadSession', 'mutateSession', 'getPromptPack', 'RUYI_EVENTS'];
+  'threadMemoryStillGiven', 'threadMemoryTaken', 'threadMemoryWithdrawn', 'threadMemoryOffAfter', 'threadMemoryView', 'storeThreadMemories', 'loadMemoryRegistry', 'moveMemoryScope', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
+  'buildMemoryConflictMap', 'memoryProjectDir', 'SubAgentMemoryHooks', 'activeChildren', 'readSessionRouteHead', 'renderGivenMemories', 'stewardMutateMemory', 'createSession', 'loadSession', 'mutateSession', 'getPromptPack', 'RUYI_EVENTS'];
 const app = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true });
 fs.mkdirSync(app.paths.logs, { recursive: true });
 const CONFIG = { configSchema: 7, stewardEnabledV1: true, defaultWorkspace: root, activeProvider: 'fake', providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'fake' }] };
@@ -21,6 +22,9 @@ const SMEM = n => 'smem_' + String(n).padStart(16, '0');
 const knows = rows => app.stewardMutateMemory(store => { const at = new Date().toISOString(); store.entries = rows.map(row => ({ kind: 'preference', confidence: 0.6, sourceSessionId: '', sourceSeq: 0, createdAt: at, updatedAt: at, lastUsedAt: '', useCount: 0, state: 'active', mergedFrom: [], expiresAt: '', scope: '', ...row })); return { persist: true, result: true }; });
 const pin = (id, by = 'steward', more = {}) => ({ id, scope: 'project', by, why: '', at: '', ...more });
 const next = async (session, cwd, says = 'something else entirely', config = CONFIG) => { const got = await app.resolveMemoryPreflight(session, cwd, says, undefined, config); return { ...got, ids: got.entries.map(row => row.id), text: app.buildMemoryTurnSection(got.entries, 'openai', config, null, got.status) }; };
+
+// As the page and the steward store one change: { ok, unchanged? } or the reason.
+const store = async (id, change, cwd) => { const done = await app.storeThreadMemories(id, [change], cwd, await app.loadMemoryRegistry(cwd)), one = done.ok ? done.results[0] : done; return one.refused || (one.unchanged ? 'same' : 'ok'); };
 
 test('what is stored: clean rows, one line of reason, no field on a thread without pins; an old thread and an older version', () => {
   const plain = { id: 'a', messages: [] }; app.normalizeSession(plain); assert.equal('memoryPins' in plain, false);
@@ -103,21 +107,115 @@ test('what the steward knows about the person: the sentence, not the store; neve
 });
 
 test('taken back while the prompt is made, and what Claude Code is told about it', () => {
-  const quoted = [{ id: 'note', scope: 'global', pinned: { by: 'steward' } }, { id: 'found', scope: 'global' }], held = { memoryPins: [{ id: 'note', scope: 'global', by: 'steward' }] };
+  const quoted = [{ id: 'note', scope: 'global', pinned: { by: 'steward', of: 'global:note' } }, { id: 'found', scope: 'global' }], held = { memoryPins: [{ id: 'note', scope: 'global', by: 'steward' }] };
   assert.equal(app.threadMemoryStillGiven(held, quoted, new Set()), true); assert.equal(app.threadMemoryStillGiven({ memoryPins: [] }, quoted, new Set()), false); assert.equal(app.threadMemoryStillGiven(held, quoted, new Set(['global:note'])), false);
   assert.equal(app.threadMemoryStillGiven({}, [quoted[1]], new Set()), true);
-  const done = app.changeThreadMemory(held, { act: 'take', entry: { id: 'note', scope: 'global' }, by: 'person' }, new Set()); assert.deepEqual(app.threadMemoryTaken(done.fields), ['note']);
-  const never = app.changeThreadMemory({}, { act: 'take', entry: { id: 'other', scope: 'global' }, by: 'person' }, new Set()); assert.deepEqual(app.threadMemoryTaken(never.fields), [], 'it had not been given for sure');
+  const take = (session, id) => app.threadMemoryTaken(app.changeThreadMemory(session, { act: 'take', entry: { id, scope: 'global' }, by: 'person' }, new Set()).fields);
+  assert.deepEqual(take({ ...held, turnSeq: 2 }, 'note'), ['note']); assert.deepEqual(take({ turnSeq: 2 }, 'other'), ['other'], 'a core one, or one that was only found: it stands further up as well'); assert.deepEqual(take({}, 'other'), [], 'nothing was said yet');
+  // Whatever else ends a gift: the steward takes his back, the note is deleted, vetoed, has run out, he is switched off.
+  for (const locale of ['zh-CN', 'en-US']) { const pack = app.getPromptPack(locale), say = (session, checked = true) => app.threadMemoryWithdrawn(session, checked, pack);
+    assert.equal(say({ memoryPins: [] }), pack.memoryWithdrawn); assert.match(pack.memoryWithdrawn, /收回|withdrawn/); assert.equal(say({}), '', 'a thread that never had one'); assert.equal(say({ memoryPins: [] }, false), '', 'the library could not be read');
+    assert.equal(say({ memoryPins: [], memoriesExplicit: true, memories: [] }), ''); assert.equal(say({ memoryPins: [], memoryExclusions: [{ id: 'note', scope: 'global', taken: true }] }), pack.memoryWithdrawn + '\n' + pack.memoryTaken('note')); }
 });
 
 test('stored like every choice of a thread, and the open page hears of it', async () => {
   const cwd = folder(); await save(cwd, 'note'); const session = await app.createSession({ title: 'T', cwd }), heard = [], stop = app.RUYI_EVENTS.subscribe((name, data) => { if (name === 'thread.memory') heard.push(data.sessionId); });
   const entry = { id: 'note', scope: 'project', projectKey: app.projectKeyForCwd(cwd) };
-  assert.deepEqual(await app.storeThreadMemory(session.id, { act: 'give', entry, by: 'steward', why: 'w' }, cwd), { ok: true });
-  assert.deepEqual(await app.storeThreadMemory(session.id, { act: 'give', entry, by: 'steward' }, cwd), { ok: true, unchanged: true });
+  assert.equal(await store(session.id, { act: 'give', entry, by: 'steward', why: 'w' }, cwd), 'ok');
+  assert.equal(await store(session.id, { act: 'give', entry, by: 'steward' }, cwd), 'same');
   const kept = await app.loadSession(session.id); assert.deepEqual(kept.memoryPins.map(row => [row.id, row.by, row.why, row.projectKey]), [['note', 'steward', 'w', entry.projectKey]]); assert.ok(Date.parse(kept.memoryPins[0].at));
-  assert.deepEqual(await app.storeThreadMemory(session.id, { act: 'take', entry, by: 'person' }, cwd), { ok: true });
-  assert.deepEqual(await app.storeThreadMemory(session.id, { act: 'give', entry, by: 'steward' }, cwd), { ok: false, refused: 'excluded_by_person' });
+  assert.equal(await store(session.id, { act: 'take', entry, by: 'person' }, cwd), 'ok');
+  assert.equal(await store(session.id, { act: 'give', entry, by: 'steward' }, cwd), 'excluded_by_person');
   assert.deepEqual(heard, [session.id, session.id]); if (typeof stop === 'function') stop();
   const view = await app.threadMemoryView(await app.loadSession(session.id), CONFIG); assert.deepEqual([view.count, view.rows.length, view.excluded.map(row => row.id)], [0, 0, ['note']]);
+});
+
+// ── found by the review of 4.0 ──
+test('what was taken away stays away whatever the memory window sends; only choosing it anew, or "give it back", brings it back', () => {
+  const key = 'a'.repeat(16), row = (id, more = {}) => ({ id, scope: 'project', projectKey: key, ...more }), [a, b, c] = ['a', 'b', 'c'].map(id => row(id)), gone = row('a', { taken: true }), ids = rows => rows.map(one => one.id).join();
+  const after = (session, sent) => ids(app.threadMemoryOffAfter({ turnSeq: 3, ...session }, sent)), hand = { memoriesExplicit: true, memories: [a, b], memoryExclusions: [gone] };
+  assert.equal(after(hand, { rows: [a, b, c] }), 'a', 'c is switched on, and the window still counts a'); assert.equal(after(hand, { rows: [a] }), 'a', 'b is switched off'); assert.equal(after(hand, { rows: [b, c] }), 'a', 'the window of this version leaves it out');
+  assert.equal(after({ ...hand, memories: [b] }, { rows: [b, a] }), '', 'a was not in the list: it is chosen anew'); assert.equal(after(hand, { rows: [a, b] }), '', 'nothing else has changed: then it is a that was switched on');
+  assert.equal(after({ ...hand, memories: [a, b, c], memoryExclusions: [gone, c] }, { rows: [b, a] }), 'c', 'of two that were taken away one is chosen anew');
+  assert.equal('memoryPins' in app.changeThreadMemory({}, { act: 'take', entry: a, by: 'person' }, new Set()).fields, false, 'a thread that never had pins gets no such field');
+  assert.equal(after(hand, { rows: [] }), 'a', 'memory is switched off for this thread'); assert.equal(after({ memoryExclusions: [gone] }, { rows: [] }), 'a');
+  assert.equal(after({ memoriesExplicit: true, memories: [], memoryExclusions: [gone] }, { useDefault: true, rows: [] }), 'a', '"restore", from off'); assert.equal(after(hand, { useDefault: true, rows: [b] }), 'a,b', '"restore", from a list by hand');
+  assert.equal(after({ memoryExclusions: [gone, b] }, { useDefault: true, rows: [b] }), 'b', 'the switches of the window in the automatic choice, as before'); assert.equal(after({ memoryExclusions: [gone] }, { useDefault: true, rows: [] }), '');
+  assert.deepEqual(app.threadMemoryOffAfter({ turnSeq: 3, memoryExclusions: [gone] }, { useDefault: true, rows: [a, b] }).map(one => one.taken), [true, true], 'and Claude Code is told of each');
+  assert.equal(after({ ...hand, memoryExclusions: [row('a', { projectKey: 'b'.repeat(16) })] }, { rows: [a, b] }), 'a', 'a note of another project with the same id is another note');
+});
+
+test('a helper in the background asks the thread as it is now, not as it was when the turn began', async () => {
+  const cwd = folder(); await save(cwd, 'given'); await save(cwd, 'zeb', { description: 'zebra stripes' }); await save(cwd, 'always', { type: 'preference', core: true });
+  const made = await app.createSession({ title: 'T', cwd }), entry = id => ({ id, scope: 'project', projectKey: app.projectKeyForCwd(cwd) }); await store(made.id, { act: 'give', entry: entry('given'), by: 'steward' }, cwd);
+  const old = await app.loadSession(made.id), now = async () => { const session = await app.__eval('threadWithMemoriesNow')(old); return [(await next(session, cwd, 'zebra stripes')).ids.join(), (await app.SubAgentMemoryHooks.coreSnapshot({ parentSession: old, workingDir: cwd, task: 'x', config: CONFIG })).entries.map(row => row.id).join()]; };
+  assert.deepEqual(await now(), ['given,zeb', 'always']); for (const id of ['given', 'zeb', 'always']) assert.equal(await store(made.id, { act: 'take', entry: entry(id), by: 'person' }, cwd), 'ok');
+  assert.deepEqual(await now(), ['', '']); assert.equal(old.memoryPins.length, 1, 'the old copy is left alone');
+  const live = { ...old, memoryExclusions: [] }; app.activeChildren.set(made.id, { session: live }); try { assert.equal(await app.__eval('threadWithMemoriesNow')(old), live, 'a turn is running: its thread'); } finally { app.activeChildren.delete(made.id); }
+  const none = { id: 'sess_nowhere' }; assert.equal(await app.__eval('threadWithMemoriesNow')(none), none);
+  const src = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/09-workflow.js'), 'utf8'); assert.equal(src.split('resolveMemoryPreflight(').length, src.split('resolveMemoryPreflight(await threadWithMemoriesNow(parentSession)').length, 'each step of a run asks this way');
+});
+
+test('a note that is moved from its project to all projects, or back, is still the same one: taken away, or given', async () => {
+  const cwd = folder(), other = folder(); await save(cwd, 'moved', { description: 'zebra stripes' }); await save(cwd, 'kept', { description: 'nothing of that' }); const at = app.projectKeyForCwd(cwd);
+  const session = { id: 't', cwd, messages: [], turnSeq: 1, memoryExclusions: [{ id: 'moved', scope: 'project', projectKey: at }], memoryPins: [pin('kept', 'steward', { projectKey: at })] };
+  assert.deepEqual((await next(session, cwd, 'zebra stripes')).ids, ['kept']);
+  for (const id of ['moved', 'kept']) assert.equal((await app.moveMemoryScope({ id, scope: 'global', type: 'lesson', name: 'Name ' + id, description: id === 'moved' ? 'zebra stripes' : 'nothing of that', body: 'x' }, 'project', cwd)).ok, true);
+  assert.deepEqual((await next(session, cwd, 'zebra stripes')).ids, ['kept'], 'the one stays away, the other stays given'); assert.deepEqual((await next({ ...session, memoriesExplicit: true, memories: [{ id: 'moved', scope: 'global' }] }, cwd)).ids, []);
+  const view = await app.threadMemoryView(session, CONFIG); assert.deepEqual([view.count, view.rows.map(row => [row.scope, row.id, row.state]), view.excluded.map(row => [row.scope, row.id])], [1, [['global', 'kept', 'given']], [['global', 'moved']]]);
+  const registry = await app.loadMemoryRegistry(cwd), off = app.memoryExclusionSet(session, cwd, registry), change = (act, id, by) => app.changeThreadMemory(session, { act, entry: { id, scope: 'global', was: 'project:' + id }, by }, off);
+  assert.equal(change('give', 'moved', 'steward').refused, 'excluded_by_person'); assert.deepEqual(change('give', 'moved', 'person').fields.memoryExclusions, []); assert.deepEqual(change('take', 'kept', 'person').fields.memoryPins, []);
+  // Another project that has a note with this id of its own: that one is another note.
+  await save(other, 'moved', { description: 'zebra stripes' }); assert.deepEqual((await next({ ...session, memoryPins: [] }, other, 'zebra stripes')).ids.sort(), ['moved', 'moved']);
+});
+
+test('more than 256 cannot be kept away one by one: said, not forgotten', async () => {
+  const entry = id => ({ id, scope: 'global' }), off = Array.from({ length: 256 }, (_, i) => entry('n' + i)), take = memoryExclusions => app.changeThreadMemory({ memoryExclusions }, { act: 'take', entry: entry('one-more'), by: 'person' }, new Set());
+  assert.equal(take(off).refused, 'too_many_off'); assert.equal(take(off.slice(1)).fields.memoryExclusions.length, 256);
+});
+
+test('two that contradict each other, and one that was replaced, say so also when they are given on purpose', async () => {
+  const cwd = folder(), config = { ...CONFIG }; for (const id of ['a1', 'b1', 'new', 'old']) await save(cwd, id);
+  for (const [type, from, to] of [['contradicts', 'a1', 'b1'], ['supersedes', 'new', 'old']]) { const made = await app.proposeMemoryRelation({ type, from, to, scope: 'project' }, cwd); assert.equal((await app.confirmMemoryRelation(made.relation.id, cwd)).ok, true); }
+  const session = { id: 't', cwd, messages: [], memoryPins: ['a1', 'b1', 'old'].map(id => pin(id)) }, got = await next(session, cwd), conflicts = await app.buildMemoryConflictMap(cwd), text = app.buildMemoryTurnSection(got.entries, 'openai', config, conflicts, got.status);
+  assert.match(text, /\[a1\]\(project\):says a1 \[冲突:见 b1\] — /); assert.match(text, /\[b1\]\(project\):says b1 \[冲突:见 a1\] — /); assert.match(text, /\[old\]\(project\):says old \[已被 new 取代\] — /);
+  const note = app.getPromptPack('zh-CN').memorySupersededNote; assert.equal(text.split(note).length, 2, 'what the mark means is said once'); assert.ok(!app.buildMemoryTurnSection(got.entries.filter(row => row.id !== 'old'), 'openai', config, conflicts, got.status).includes(note));
+  // The page measures with the same marks: where one fits only without them, both say that it does not fit.
+  for (const id of ['l1', 'l2', 'l3', 'l4']) await save(cwd, id, { description: id.repeat(70) }); const many = { ...session, memoryPins: [...session.memoryPins, ...['l1', 'l2', 'l3', 'l4'].map(id => pin(id))] }, rows = (await next(many, cwd)).entries.filter(row => row.pinned);
+  const left = (cap, marks) => app.renderGivenMemories(rows, 'openai', { ...config, memoryIndexCharCapV1: cap }, marks).left.length, cap = Array.from({ length: 1500 }, (_, i) => 500 + i).find(size => left(size, conflicts) !== left(size, null));
+  assert.ok(cap, 'there is such a size'); const at = { ...config, memoryIndexCharCapV1: cap }, sent = left(cap, conflicts); assert.equal((await app.threadMemoryView(many, at)).rows.filter(row => row.state === 'no_room').length, sent);
+});
+
+test('the page can find each of them, however many there are; the head of the thread is enough for the list', async () => {
+  const cwd = folder(); await save(cwd, 'first'); const dir = app.memoryProjectDir(cwd), sample = fs.readFileSync(path.join(dir, 'first.md'), 'utf8'); for (let i = 0; i < 620; i++) fs.writeFileSync(path.join(dir, 'n' + i + '.md'), sample.replaceAll('first', i === 619 ? 'needle ' + 'x'.repeat(400) : 'n' + i));
+  const made = await app.createSession({ title: 'T', cwd }); await app.mutateSession(made.id, fresh => { fresh.engineRoute = { engine: 'openai', providerId: 'fake', model: 'fake' }; }, { writer: 'test' });
+  const view = await app.threadMemoryView(await app.readSessionRouteHead(made.id), CONFIG, true); assert.equal(view.choices.filter(row => row.scope === 'project').length, 621); const needle = view.choices.find(row => row.title.includes('needle')); assert.ok(needle && (needle.title + needle.text).length <= 320, 'long texts are cut');
+  let whole = 0; globalThis.__whole = () => { whole++; }; app.__eval('(real => { loadSession = (...args) => { globalThis.__whole(); return real(...args); }; })(loadSession)');
+  const head = await app.__eval('threadForMemory')(made.id); assert.deepEqual([head.id, whole], [made.id, 0]); assert.equal(await app.__eval('threadForMemory')('sess_nowhere'), null);
+  await app.mutateSession(made.id, fresh => { delete fresh.engineRoute; fresh.messages.push({ role: 'assistant', content: 'x', turnSeq: 1, engine: 'openai', providerId: 'fake', model: 'fake' }); }, { writer: 'test' }); const file = await app.readSessionRouteHead(made.id); whole = 0;
+  const old = await app.__eval('threadForMemory')(made.id); assert.equal(old.id, made.id); assert.equal(whole, file.engineRoute ? 0 : 1, 'a thread from before each one kept its service is read whole');
+});
+
+test('only the sentences that are asked for are looked through for passwords', async () => {
+  await knows(Array.from({ length: 40 }, (_, i) => ({ id: SMEM(i + 1), text: 'sentence ' + i }))); let looked = 0; globalThis.__looked = () => { looked++; };
+  app.__eval('(real => { memoryProposalLooksSensitive = (...args) => { globalThis.__looked(); return real(...args); }; })(memoryProposalLooksSensitive)');
+  const rows = await app.__eval('stewardEntriesForThread')({ pins: [{ id: SMEM(3), scope: 'steward', by: 'steward' }], cwd: root, config: CONFIG }); assert.deepEqual([rows.length, rows[0].state, looked], [1, 'given', 1]);
+  assert.equal(await app.__eval('stewardEntriesCurrent')([rows[0].entry], root), true); assert.equal(looked, 2);
+});
+
+test('the open page hears of a change in the library and in what the steward knows; several changes of a thread are one', async () => {
+  const cwd = folder(), heard = [], stop = app.RUYI_EVENTS.subscribe((name, data) => { if (name === 'thread.memory') heard.push(data.sessionId || ''); }), count = async work => { heard.length = 0; await work(); return heard.join() || heard.length; };
+  assert.equal(await count(() => save(cwd, 'one')), 1); await save(cwd, 'two'); assert.equal(await count(() => app.deleteMemory('one', 'project', cwd)), 1); assert.equal(await count(() => knows([{ id: SMEM(1), text: 'x' }])), 1);
+  await save(cwd, 'three'); const made = await app.createSession({ title: 'T', cwd }), registry = await app.loadMemoryRegistry(cwd), give = id => ({ act: 'give', entry: { id, scope: 'project' }, by: 'steward' });
+  let writes = 0; globalThis.__writes = () => { writes++; }; app.__eval('(real => { mutateSession = (...args) => { globalThis.__writes(); return real(...args); }; })(mutateSession)');
+  assert.equal(await count(async () => { const done = await app.storeThreadMemories(made.id, [give('two'), give('three'), give('two')], cwd, registry); assert.deepEqual(done.results.map(row => Object.keys(row)[0]), ['fields', 'fields', 'unchanged']); assert.equal(done.session.memoryPins.length, 2); }), made.id); assert.equal(writes, 1);
+  if (typeof stop === 'function') stop();
+});
+
+test('a summary is asked to leave the memories out: it stays, they can be taken away', async () => {
+  for (const locale of ['zh-CN', 'en-US']) {
+    let asked = ''; const owner = {}; app.__eval('summaryRequestBuilders').set(owner, ({ instruction }) => { asked = instruction; return null; });
+    const config = { ...CONFIG, locale, summaryPromptI18nV1: true }; assert.equal(await app.__eval('prefixSummaryCall')(owner, CONFIG.providers[0], [], { model: 'fake', config, auxCtx: { trigger: 'test' }, upto: 0 }), null);
+    assert.match(asked, app.__eval('summaryPromptIsEnglish')(config) ? /Leave out what stands in <workbench-memory/ : /写在 <workbench-memory…> 几段里的是工作台记忆[^\n]*不要写进摘要/);
+  }
 });

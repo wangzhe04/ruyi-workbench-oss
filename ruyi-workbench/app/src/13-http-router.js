@@ -386,6 +386,27 @@ async function sendFilePlayback(res, q, real) {
   } finally { await handle.close(); }
 }
 
+// POST /api/session/memories 的落盘:128b 起三个字段一起走 mutateSession(撤回插在中间时在新读的副本上重放,不被闸静默丢掉还回 ok)。
+// 4.0:哪些照旧不给(00e threadMemoryOffAfter),按落盘那一刻的线程算 —— 另一个窗口刚拿掉的一条也算在内;结果写回 fields。
+// 回 true = 已经替调用方回过话(线程没了、刚被撤回、拿掉的太多);false = 存好了,调用方接着回成功。
+async function writeSessionMemories(res, sessionId, fields, sent) {
+  const no = answer => { send(res, answer); return true; };
+  try {
+    const written = await mutateSession(sessionId, fresh => {
+      fields.memoryExclusions = threadMemoryOffAfter(fresh, sent);
+      if (fields.memoryExclusions.length > MEMORY_EXCLUSION_MAX) return { abort: true };
+      Object.assign(fresh, fields);
+    }, { writer: 'session_memories' });
+    if (fields.memoryExclusions?.length > MEMORY_EXCLUSION_MAX) return no(apiFailure('memory.thread_off_full', { max: MEMORY_EXCLUSION_MAX }, 'no more memories can be kept from this thread one by one', 409));
+    if (!written.session) return no(apiSessionNotFound());
+  } catch (error) {
+    if (error && error.code === 'session.rewound_during_write') return no(apiFailure(error.code, {}, error.message, 409));
+    throw error;
+  }
+  const live = activeChildren.get(sessionId); if (live && live.session) Object.assign(live.session, fields);
+  RUYI_EVENTS.emit('thread.memory', { sessionId });   // the list of what this thread is given (13k1)
+  return false;
+}
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -821,19 +842,6 @@ async function handleApi(req, res, pathname) {
     const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const known = new Set([...registry.map(e => e.scope + ':' + e.id), ...(registry.sealed || [])]);   // 是密文、没列出来的也还在:选过的留着
     const projKey = projectKeyForCwd(cwd); // P3-3: 权威 projectKey(取自 session.cwd),给 project 条目落盘锁定来源
-    // 128b:三个字段一起走 mutateSession 落盘(撤回插在中间时在新读的副本上重放,不被闸静默丢掉还回 ok)。
-    const writeMemoryFields = async fields => {
-      try {
-        const written = await mutateSession(session.id, fresh => { Object.assign(fresh, fields); }, { writer: 'session_memories' });
-        if (!written.session) { send(res, apiSessionNotFound()); return true; }
-      } catch (error) {
-        if (error && error.code === 'session.rewound_during_write') { send(res, apiFailure(error.code, {}, error.message, 409)); return true; }
-        throw error;
-      }
-      { const reg = activeChildren.get(session.id); if (reg && reg.session) Object.assign(reg.session, fields); }
-      RUYI_EVENTS.emit('thread.memory', { sessionId: session.id });   // the list of what this thread is given (13k1)
-      return false;   // 没有替调用方回过话:调用方接着回成功
-    };
     if (body && body.useDefault === true) {
       const excluded = [];
       const excludedSeen = new Set();
@@ -841,11 +849,11 @@ async function handleApi(req, res, pathname) {
         const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
         if (!known.has(key) && (entry.scope !== 'steward' || !SKILL_ID_RE.test(entry.id)) || excludedSeen.has(key)) continue;   // one of the steward's (00e) is not in this library
         excludedSeen.add(key);
-        excluded.push(raw.taken === true ? { ...entry, taken: true } : entry);
-        if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
+        excluded.push(entry);
       }
-      if (await writeMemoryFields({ memories: [], memoriesExplicit: false, memoryExclusions: excluded })) return;
-      return send(res, json({ ok: true, memories: [], memoriesExplicit: false, memoryExclusions: excluded }));
+      const fields = { memories: [], memoriesExplicit: false };
+      if (await writeSessionMemories(res, session.id, fields, { useDefault: true, rows: excluded })) return;
+      return send(res, json({ ok: true, ...fields }));
     }
     const cleaned = [];
     const seen = new Set();
@@ -857,10 +865,10 @@ async function handleApi(req, res, pathname) {
       cleaned.push(entry);
       if (cleaned.length >= memoryFixedSelectionMax(config)) break;
     }
-    // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用。从手选的单子里拿掉的(00e)照旧不给,除非这次又选上了它
-    const off = session.memoriesExplicit === true && cleaned.length ? (session.memoryExclusions || []).filter(row => !seen.has(threadMemoryRowKey(row))) : [];
-    if (await writeMemoryFields({ memories: cleaned, memoriesExplicit: true, memoryExclusions: off })) return;
-    return send(res, json({ ok: true, memories: cleaned, memoriesExplicit: true, memoryExclusions: off }));
+    // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用。一条一条拿掉过的(00e)照旧不给,除非这次又选上了它
+    const fields = { memories: cleaned, memoriesExplicit: true };
+    if (await writeSessionMemories(res, session.id, fields, { rows: cleaned })) return;
+    return send(res, json({ ok: true, ...fields }));
   }
   // GET /api/memory?cwd= —— 列表(global + 当前项目组 + 其它组供迁移)。返回记忆条目含绝对文件路径 → 属只读内容型
   // GET,须 tokenOk 自校验(v1.4.6-S1 DNS-rebinding 加固既定模式,同 /api/file/preview;GET 不过 mutating 鉴权块)。

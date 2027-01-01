@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-31T15:50:18.007Z",
+  "generatedAt": "2027-01-01T01:27:46.291Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -2034,6 +2034,7 @@
         "dev-harness\\memory-batch-card.browser.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
+        "dev-harness\\thread-memory-given.browser.e2e.js",
         "dev-harness\\thread-memory-given.e2e.js",
         "dev-harness\\unit\\memory-projects-sealed.test.js",
         "dev-harness\\unit\\one-sealed-file.test.js",
@@ -2333,6 +2334,8 @@
         "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
+        "dev-harness\\thread-memory-given.browser.e2e.js",
+        "dev-harness\\thread-memory-given.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
@@ -7514,7 +7517,7 @@
       "kind": "exact",
       "path": "/api/session/memory-view",
       "file": "13k1-thread-memory.js",
-      "handler": "stewardMemoriesForNewThread",
+      "handler": "stewardMemoriesWithMessage",
       "methods": [
         "GET"
       ],
@@ -7531,7 +7534,7 @@
       "kind": "exact",
       "path": "/api/session/memory-pins",
       "file": "13k1-thread-memory.js",
-      "handler": "stewardMemoriesForNewThread",
+      "handler": "stewardMemoriesWithMessage",
       "methods": [
         "POST"
       ],
@@ -7540,6 +7543,7 @@
       "domain": "thread-memory",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\thread-memory-given.browser.e2e.js",
         "dev-harness\\thread-memory-given.e2e.js"
       ]
     },

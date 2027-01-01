@@ -12,6 +12,7 @@ require('./lib/self-isolate-home');
 //   G10 同一条线程的几枚:只有互为另一个答案的(同一条请求的放行与拒绝、同一项设置的两个值、「先不用」)一起落定,「去线程里看」一直在;
 //   G11 英文界面里,改线程权限的按钮、确认行、回执都是英文;G12 替用户答提问的按钮先摆出题目与答案,确认键叫「就这么答」;
 //   G13 线程在等一个选择、话递不进去:说清要在卡片上选,按钮换成打开这条线程。
+//   G14 改一条线程的记忆:先逐条摆出给它记住哪句、不再给它哪句,取消就一个请求都不发;不说成「放行」。
 const fs = require('fs');
 const path = require('path');
 const { createRunner } = require('./lib/harness');
@@ -161,6 +162,10 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     ok(got.sent === 1 && got.acts.join() === '去线程里看', `G12b 点了才递出去,同一道题的另一个答案跟着收起(${JSON.stringify(got)})`);
     got = await lab([decide('收盘价', 'q1', 'answer', { confirm: 'decide' })], '收盘价', { ok: true }, 'cancel');
     ok(got.panel && got.sent === 0, `G12c 服务端说要先问、却没给明细时也先问(${JSON.stringify(got.panel)})`);
+
+    const remembers = [['give', '数字用千为单位 (因为这条线程做季报)'], ['take', '页面用蓝色']].map(([key, value]) => ({ labelKey: 'stewardShell.acts.memoryField.' + key, label: '', value }));
+    got = await lab([tool('改这条线程的记忆', 'steward_thread_memory_set', { give: [{ id: 'units' }], take: ['blue'] }, { confirmFields: remembers, confirmItems: remembers.map(f => f.value) })], '改这条线程的记忆', { ok: true }, 'cancel');
+    ok(got.panel && got.sent === 0 && got.panel.labels.join() === '给它记住,不再给它' && got.panel.values[0] === remembers[0].value && !/放行/.test(got.panel.title + got.panel.text), `G14 给线程记住什么,按下去之前逐条看得到(${JSON.stringify(got.panel)})`);
 
     await ev(`import('/js/i18n.js').then(m => m.setLocale('en-US'))`);
     const wide = (label, args, items) => tool(label, 'steward_thread_permission', args, { confirmItems: items });

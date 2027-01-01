@@ -2888,7 +2888,7 @@ function normalizeSession(raw) {
       if (scope === 'project') { const pk = String((raw && raw.projectKey) || '').trim(); if (/^[a-f0-9]{16}$/.test(pk)) entry.projectKey = pk; }
       if (raw.taken === true) entry.taken = true;   // 00e: it had been given to this thread before
       excluded.push(entry);
-      if (excluded.length >= 256) break;
+      if (excluded.length >= THREAD_MEMORY_OFF_MAX) break;
     }
     if (JSON.stringify(excluded) !== JSON.stringify(session.memoryExclusions)) { session.memoryExclusions = excluded; changed = true; }
     if (session.memoryPins !== undefined) {   // 4.0, only threads that have some (00e)

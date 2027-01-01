@@ -113,6 +113,7 @@ function eventStreamViewingFrom(raw) {
 // ────────────────────────────────────────────────────────────────────────────
 const eventStreamStateBusy = new Set();
 const eventStreamStateAgain = new Map();        // sessionId -> 补跑那一趟是不是显式的(显式 OR 隐式 = 显式)
+let eventStreamMemoryTimer = null;              // several changes of the library in a row are one message
 const eventStreamLastRowSig = new Map();        // sessionId -> 上一次发出去的那一行签名(隐式那一路据此去重)
 const EVENT_STREAM_ROW_SIG_MAX = 2048;          // 签名表容量上限(长跑进程里只增不减的防线;满了整表清空,代价是多推一次)
 async function eventStreamEmitThreadState(sessionId, opts = {}) {
@@ -319,10 +320,12 @@ RUYI_EVENTS.subscribe((name, payload) => {
     eventStreamPublish('inbox.appended', frame);
     return;
   }
-  // What a thread is given to remember has changed (13k1): the page that shows it asks again.
+  // What a thread is given to remember has changed (13k1): the page that shows it asks again. Without a thread: something in the library or in the memory of
+  // the steward has, and any thread may have it. An import writes many in a row; that is one message.
   if (name === 'thread.memory') {
     const sessionId = safeSessionId(data.sessionId);
-    if (sessionId && !eventStreamIsStewardSession(sessionId)) eventStreamPublish(name, { sessionId });
+    if (sessionId) { if (!eventStreamIsStewardSession(sessionId)) eventStreamPublish(name, { sessionId }); return; }
+    if (!eventStreamMemoryTimer) (eventStreamMemoryTimer = setTimeout(() => { eventStreamMemoryTimer = null; eventStreamPublish(name, {}); }, 150)).unref();
     return;
   }
   // 一张记忆候选卡在等用户确认(10b,回合收尾之后)。只带标识;开着这条线程的页面自己去取卡。

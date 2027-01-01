@@ -191,7 +191,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 4.0 preview: views/hyperlink.css enlarges the curve beside the viewport. Restoring the previous sheet reproduces 5904460b… D51 and F3 detect the change.
 // 4.0 思考档位：views/settings.css 加 .effort-*（服务商卡片里的档位下拉和「改档位」）。其余层未动。（前值 287f4add…，替回 HEAD 已复现）
 // 4.0 线程的记忆：多了一层 views/thread-memory.css（右栏「这条线程用的记忆」和那枚「记忆 3」）。其余层未动，拿掉这一层即前值 66590dfa…。
-const LEGACY_STYLES_SHA256 = 'a8a7ca8cc22d3da6b5998049c9e6a5a6a17d4ed3227465bfc42d43b37aa94972';
+// 4.0 线程的记忆（复核）：只动 views/thread-memory.css——名单套一层 .thread-memory-body、「全部显示」那枚、点「记忆 N」时标题不落到页签底下。替回修前的这一层即前值 a8a7ca8c…。
+const LEGACY_STYLES_SHA256 = '9ec0276955a5a00810a8f4be372527ea807e57f8c34a8a0d96e49dbe2a0ee664';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

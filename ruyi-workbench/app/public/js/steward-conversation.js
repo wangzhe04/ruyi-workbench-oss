@@ -126,7 +126,7 @@ function settingActText(act, t) {
 
 // 放行前逐项列出的那份清单（服务端给）。工具那一行给的是内部名，换成界面别处用的同一个人话名，没有才显示原名。
 function decideFields(act, humanizeToolName) {
-  const rows = act && act.confirm === 'decide' && Array.isArray(act.confirmFields) ? act.confirmFields : [];
+  const rows = act && Array.isArray(act.confirmFields) ? act.confirmFields : [];
   return rows.length ? rows.map(row => row && row.labelKey === 'stewardShell.acts.decideField.tool' ? { ...row, value: humanizeToolName(String(row.value || '')) } : row) : null;
 }
 

@@ -474,8 +474,11 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
     ok(/\['bypass', 'bypassPermissions'\]\.includes\(target\) \? \{ asked: false \} : await StewardHooks\.userAskedFor\(ctx, args\.userQuote \?\? '', \{ kind: 'widen'/.test(body),
       '⑦ 「完全不问」只认亲手按;其余放宽还认用户在这条消息里的原话');
   }
-  ok(judged(read('13k1-thread-memory.js')).split('userPressed').length === 3 && !/userPressed:|userPressed = /.test(read('13k1-thread-memory.js')) && functionBlock(read('13k1-thread-memory.js'), 'stewardMemoriesForNewThread').includes('ctx.userPressed === true'),
-    '⑦ 13k1 只在两处读它:能不能现在就改(stewardMemoryAct)、读过外部内容后给不给新线程;自己从不置');
+  {
+    const src = read('13k1-thread-memory.js'), before = name => { const body = functionBlock(src, name); return body.indexOf('stewardTurnTaintedBy(ctx).length') > 0 && !body.includes('userPressed'); };
+    ok(judged(src).split('userPressed').length === 2 && /^const stewardMemoryAct = .*ctx\.userPressed === true/m.test(src) && !/userPressed:|userPressed = /.test(src) && before('stewardMemoriesForNewThread') && before('stewardMemoriesWithMessage'),
+      '⑦ 13k1 只在一处读它:能不能现在就改(stewardMemoryAct);读过外部内容后,随新线程、随一句话带的记忆一律不给,按下的按钮也放宽不了;自己从不置');
+  }
   ok(judged(read('13o1-steward-agreements.js')).split('userPressed').length === 3 && functionBlock(read('13o1-steward-agreements.js'), 'stewardHoldStops').includes("ctx?.userPressed === true) return null;")
     && functionBlock(read('13o1-steward-agreements.js'), 'stewardAgreementEnd').includes('if (!pressed && (!heard || entry.saidAt !== about.saidAt)) return no(stewardAgreementStays(entry, ctx, until));'),
     '⑦ 13o1 只读两处:按下的按钮不受「先别动」拦;他定下的事,按下才收(字由 stewardAgreementActs 写),别的一概不放宽');

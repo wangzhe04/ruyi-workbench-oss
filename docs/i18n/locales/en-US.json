@@ -9568,4 +9568,14 @@
   "look.his.decisions": "Log",
   "look.his.memory": "Memory",
   "look.side.steps": "Steps"
+  ,"memory.staysAway.one": "After restoring, the {{count}} memory you took away from this conversation by itself stays away. To bring it back, press “Give it back” under “What this conversation remembers”."
+  ,"memory.staysAway.other": "After restoring, the {{count}} memories you took away from this conversation one by one stay away. To bring one back, press “Give it back” under “What this conversation remembers”."
+  ,"memory.toast.defaultsRestoredBut.one": "The automatic choice is back. The {{count}} you took away stays away."
+  ,"memory.toast.defaultsRestoredBut.other": "The automatic choice is back. The {{count}} you took away stay away."
+  ,"error.api.memoryThreadOffFull": "You have already taken {{max}} memories away from this conversation, that is the most. Delete what you do not need from the library, or switch memory off for this conversation."
+  ,"threadMemory.state.memoryOff": "Memory is off for this conversation, so this one waits."
+  ,"threadMemory.showAll": "Show all {{count}}"
+  ,"threadMemory.showFew": "Show fewer"
+  ,"stewardShell.acts.memoryField.give": "Give it"
+  ,"stewardShell.acts.memoryField.take": "Take back"
 }

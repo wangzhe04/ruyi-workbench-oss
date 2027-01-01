@@ -557,9 +557,11 @@ The **Memory** page on the right starts with the current project: its name, how 
 **For one conversation.** “Memory 3” under the title (in the new look: below the message box) says how many memories go along with your
 next message for sure. Press it to open “What this conversation remembers” at the top of the Memory page: each one says whether you added it, or the steward gave it and why.
 “Add one” gives it another. × takes one away from this conversation only; the steward cannot add it again, and “Give it back” undoes it.
+Switching memory off for the whole conversation and on again does not bring back what you took away one by one.
 You can also ask the steward (“let that conversation remember to use thousands”), and it gives a conversation it opens what that work needs.
+With a message to a conversation that is there already, it passes on only what you asked it to remember this time.
 What it knows about you can be given the same way, as that one sentence. It cannot give memories of another project or anything that looks
-like a password, and after it has read a web page in the same turn it only offers a button.
+like a password, and after it has read a web page in the same turn it only offers a button, which shows each sentence before anything is given.
 
 Memory is reference material; the current request takes precedence. Superseded entries are marked as historical. If selection or memory changes during an ordinary provider turn, later requests discard the old summary snapshot and use active reads within the current scope or the next turn's preflight. This never saves a new memory automatically. Already sent requests and historical tool results remain intact.
 

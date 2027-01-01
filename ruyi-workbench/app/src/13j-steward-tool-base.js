@@ -441,6 +441,7 @@ function stewardMutateMemory(mutator) {
         store.updatedAt = nowIso();
         await stewardMemoryStore.write(store);
       } finally { stewardMemoryWriteEpoch++; }
+      RUYI_EVENTS.emit('thread.memory', {});   // a thread may have been given one of them (13k1)
     }
     return outcome ? outcome.result : null;
   });

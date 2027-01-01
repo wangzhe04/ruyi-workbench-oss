@@ -273,6 +273,7 @@ const PROMPT_ZH = {
     by: pin => (pin.by === 'person' ? '用户加的' : '管家分的') + (pin.why ? ':' + pin.why : ''),
     left: (names, more) => `（还给了这几条,地方不够没放下:${names.join('、')}${more ? (names.length ? '，' : '') + `另有 ${more} 条` : ''}）`,
   },
+  memoryWithdrawn: '前面的回合里专门给过这条线程、而这一回合的清单和核心记忆里都没有的记忆,已经收回,不要照着做,也不要再提。',
   memoryTaken: ids => `用户把这些记忆从这条线程里拿掉了,前面出现过的也不再算数,不要照着做,也不要再提:${ids}`,
   memorySupersededNote: '标有 [已被 X 取代] 的条目已有用户确认的新版本 X,以 X 为准,旧条目只作背景。',
   memoryCheck: ({ mode, enabled, checked, candidates, matches, omitted, ruleFill, projectMatches, globalMatches, excluded, coreActive, semanticFallback }) =>
@@ -665,6 +666,7 @@ const PROMPT_EN = {
     by: pin => (pin.by === 'person' ? 'given by the user' : 'given by the steward') + (pin.why ? ': ' + pin.why : ''),
     left: (names, more) => `(Also given, but there was no room for: ${names.join(', ')}${more ? (names.length ? ', ' : '') + `${more} more` : ''})`,
   },
+  memoryWithdrawn: 'A memory that was given to this thread on purpose in an earlier turn, and stands neither in the list of this turn nor among the core memories, has been withdrawn: do not follow or mention it.',
   memoryTaken: ids => `The user took these memories away from this thread. Where they appear further up they no longer count; do not follow or mention them: ${ids}`,
   memorySupersededNote: 'Entries tagged [已被 X 取代] ("superseded by X") have a user-confirmed newer version X; follow X and treat the old entry as background only.',
   memoryCheck: ({ mode, enabled, checked, candidates, matches, omitted, ruleFill, projectMatches, globalMatches, excluded, coreActive, semanticFallback }) =>

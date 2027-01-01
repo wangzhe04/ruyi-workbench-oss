@@ -6,6 +6,7 @@ require('./lib/self-isolate-home.js');
 //       after "take" it is in no message of the next request, not in the older ones either; "give" brings it back.
 //   [C] Claude Code: the same in the envelope of the turn. Its own transcript keeps the older turn, so the next one says that this memory does not count any more.
 //   [R] the two routes: token, unknown ids, another project's note, the count.
+//   [W] the memory window, which sends whole lists: what was taken away one by one stays away when another one is switched on, and over off and on again.
 const cp = require('child_process'), fs = require('fs'), http = require('http'), os = require('os'), path = require('path');
 const { killOwnTree } = require('./lib/kill-own-tree'), { getFreePort } = require('./free-port.js'), { createRunner } = require('./lib/harness'), { startFakeProvider, textFrames } = require('./lib/fake-openai-provider');
 const WB = path.resolve(__dirname, '..', 'ruyi-workbench'), FAKE_CLAUDE = path.join(WB, 'tools', 'fake-claude.js');
@@ -67,6 +68,16 @@ const give = (wb, sessionId, action, more = {}) => wb.api('POST', '/api/session/
     ok((await P.api('POST', '/api/session/memories', { sessionId: sid, memories: [], memoriesExplicit: true })).ok && codeOf(await give(P, sid, 'give')) === 'memory.thread_off', 'R4 memory is switched off for this thread: that stays');
     const off = await P.api('GET', '/api/session/memory-view?sessionId=' + sid); ok(off.mode === 'off' && off.count === 0 && off.rows[0].state === 'resting', 'R5 the page sees that what was given rests: ' + JSON.stringify(off).slice(0, 300));
     await P.say('seventh zebra', WORK, sid); ok(asked('seventh zebra') && !all(asked('seventh zebra')).includes('[house-style]'), 'R6 and nothing of it is sent, in the older messages neither');
+    // ════════ [W] ════════
+    for (const id of ['second-note', 'third-note']) await P.api('POST', '/api/memory', { memory: { ...NOTE, id, name: id, description: 'about ' + id }, cwd: WORK });
+    const wid = idOf(await P.say('first yak', WORK)), list = (...ids) => ids.map(id => ({ id, scope: 'project' })), window_ = body => P.api('POST', '/api/session/memories', { sessionId: wid, ...body }), away = answer => (answer.memoryExclusions || []).map(row => row.id).join();
+    await window_({ memories: list(NOTE.id, 'second-note') }); const cut = await give(P, wid, 'take'); ok(cut.mode === 'fixed' && cut.rows.map(row => row.id).join() === 'second-note' && cut.excluded[0].id === NOTE.id, 'W1 taken out of a list chosen by hand');
+    const more = await window_({ memories: list(NOTE.id, 'second-note', 'third-note') }); ok(more.ok && away(more) === NOTE.id, 'W2 another one is switched on by a page that still counts the first: ' + JSON.stringify(more).slice(0, 300)); await P.say('second yak', WORK, wid);
+    ok(last(asked('second yak')).includes('[third-note]') && !all(asked('second yak')).includes('[house-style]'), 'W4 and is not in the request');
+    const shut = await window_({ memories: [] }); ok(shut.ok && away(shut) === NOTE.id, 'W5 memory off for this thread: it is remembered'); const back = await window_({ useDefault: true, memoryExclusions: [] }); ok(back.ok && back.memoriesExplicit === false && away(back) === NOTE.id, 'W6 "restore" brings back the automatic choice, not this one: ' + JSON.stringify(back).slice(0, 300));
+    await P.say('third yak quarterly-figures-in-thousands House style?', WORK, wid); ok(asked('third yak') && !all(asked('third yak')).includes('[house-style]'), 'W7 and asking by its words does not find it');
+    const shown = await P.api('GET', '/api/session/memory-view?sessionId=' + wid); ok(shown.mode === 'auto' && shown.excluded.map(row => row.id).join() === NOTE.id, 'W8 the list names it, with its own "give it back"'); ok((await give(P, wid, 'give')).excluded.length === 0, 'W9 which brings it back');
+    const many = await window_({ useDefault: true, memoryExclusions: Array.from({ length: 257 }, (_, i) => ({ id: 'smem_' + String(i).padStart(16, '0'), scope: 'steward' })) }); ok(many.status === 409 && codeOf(many) === 'memory.thread_off_full', 'W10 more than can be kept is refused, not cut: ' + JSON.stringify(many).slice(0, 200));
     P.stop();
 
     // ════════ [C] ════════
@@ -80,6 +91,10 @@ const give = (wb, sessionId, action, more = {}) => wb.api('POST', '/api/session/
     ok((await give(C, csid, 'take')).count === 0, 'C4 taken away'); const three = await turn('third zebra');
     ok(three.includes('third zebra') && !three.includes(MARK) && /用户把这些记忆从这条线程里拿掉了[^\n]*house-style/.test(three), 'C5 not there any more, and the turn says that it does not count: ' + three.slice(0, 400));
     ok((await give(C, csid, 'give')).count === 1, 'C6 given again'); const four = await turn('fourth zebra'); ok(four.includes(MARK) && !four.includes('拿掉了'), 'C7 there again');
+    ok((await C.api('DELETE', '/api/memory/' + NOTE.id, { scope: 'project', cwd: WORK })).ok, 'C8 the note is deleted from the library'); const five = await turn('fifth zebra');
+    ok(five.includes('fifth zebra') && !five.includes(MARK) && /专门给过这条线程[^\n]*已经收回/.test(five), 'C9 nobody took it away from the thread, and still the turn says that it does not count any more: ' + five.slice(0, 400));
+    ok((await C.api('POST', '/api/memory', { memory: { ...NOTE, id: 'found-by-words', name: 'Giraffe', description: 'giraffe colours' }, cwd: WORK })).ok, 'C10 another note'); const six = await turn('sixth giraffe colours'); ok(six.includes('[found-by-words]'), 'C11 found by the words of the message');
+    await give(C, csid, 'take', { id: 'found-by-words' }); const seven = await turn('seventh giraffe colours'); ok(!seven.includes('giraffe colours —') && !seven.includes('[found-by-words](') && /拿掉了[^\n]*found-by-words/.test(seven), 'C12 taken away although it was only found: the turn says so, too: ' + seven.slice(0, 400));
   } catch (error) {
     t.fail('fatal: ' + (error && error.stack || error));
   } finally {

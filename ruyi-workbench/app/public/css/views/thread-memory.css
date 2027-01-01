@@ -1,10 +1,12 @@
 /* What this thread is given to remember (js/thread-memory.js): the top of 过程 → 记忆, and the chip under the box. */
-.thread-memory { display: grid; gap: 4px; margin: 0 0 16px; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+.thread-memory { margin: 0 0 16px; padding: 0 0 12px; border-bottom: 1px solid var(--line); scroll-margin-top: 120px; }   /* the tabs above it stay in place: pressing the chip must not put the title under them */
 .thread-memory[hidden] { display: none; }
+.thread-memory-body { display: grid; gap: 4px; }
 .thread-memory-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
 .thread-memory-head h4 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
 .thread-memory-link { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; font: inherit; font-size: var(--fs-xs); color: var(--ink-2); cursor: pointer; }
 .thread-memory-plus { margin-right: -8px; }
+.thread-memory-all { justify-self: start; margin-left: -8px; }
 .thread-memory-list, .thread-memory-choices { display: grid; margin: 0; padding: 0; list-style: none; }
 .thread-memory-list > li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px 0; border-top: 1px solid var(--line); }
 .thread-memory-list > li:first-child { border-top: 0; }
