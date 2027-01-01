@@ -367,7 +367,7 @@ async function startBrowserFixture(opts = {}) {
   ok(Boolean(fx.token), 'F0b runtime token 可读');
   try {
     if (offered) {
-      for (const end = Date.now() + 90000; !offered.includes(opts.waitForTool) && Date.now() < end; await sleep(200)) {
+      for (const end = Date.now() + 90000; !offered.includes(opts.waitForTool) && Date.now() < end; await sleep(2000)) {      // not more often: 120 turns an hour are allowed, and the test itself needs some
         offered.length = 0;
         const sessionId = (await fx.request('POST', '/api/sessions', { title: 'warm up', cwd: work })).json?.session?.id;
         await fx.request('POST', '/api/chat/stream', { sessionId, message: 'ready?', cwd: work }, 60000);

@@ -8,7 +8,7 @@ let createTalk;
 before(async () => { ({ createTalk } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk.js')).href)); });
 
 const ROWS = [{ sessionId: 'a', name: '三张表', mark: 'done', says: '', turn: 3 }, { sessionId: 'b', name: '产品页翻译', mark: 'run', says: '', turn: 5 }];
-function page({ config = {}, local = true, cloud = false, place = { kind: 'thread', id: 'a', title: '三张表' }, aimed = { to: 'here' }, waits = '', letGo = false, fails = false, reads = '', service = false, opens = async () => {}, unsaid } = {}) {
+function page({ taken, config = {}, local = true, cloud = false, place = { kind: 'thread', id: 'a', title: '三张表' }, aimed = { to: 'here' }, waits = '', letGo = false, fails = false, reads = '', service = false, opens = async () => {}, unsaid } = {}) {
   const log = [], timers = []; let time = 1e6, front = true, reading = reads, on = null, ear_ = null, answers = null, rows = ROWS.map(row => ({ ...row })), line = null, words = '', edge = null, ways = null, kept = '', last = 'before';
   const wire = Object.fromEntries(['begin', 'feed', 'drop', 'cancel', 'answer', 'shut'].map(name => [name, (...args) => { log.push(['line ' + name, ...args.map(arg => (arg?.length > 9 ? arg.length : arg))]); }])); wire.finish = () => { log.push(['line finish']); return true; };
   const out = name => (...args) => { log.push([name, ...args]); if (fails) throw Object.assign(new Error('refused'), { status: 409 }); };
@@ -16,7 +16,7 @@ function page({ config = {}, local = true, cloud = false, place = { kind: 'threa
     ears: (isLocal, events) => { on = events; log.push(['ear', isLocal]); let open = false; ear_ = { open: async () => { await opens(); open = true; log.push(['open mic']); }, get on() { return open; }, mute: () => { if (open) log.push(['mute']); open = false; }, shut: () => { open = false; log.push(['shut']); }, hold: () => log.push(['hold']), release: () => log.push(['release']), speaking: false, guard: false }; return ear_; },
     ear: async () => ({ local, name: '如意', sounds: { signs: ['如茹', '意义'], latin: 'ruyi' }, line: service ? '千问' : '' }), others: yes => log.push(['others', yes]),
     line: () => wire, cloud: () => cloud, place: () => place, rows: () => rows, waits: () => waits,
-    here: async words_ => out('here')(words_), other: async (id, words_, more) => { if (more?.no) log.push(['no']); out('other')(id, words_); }, steward: (words_, fresh) => { out('steward')(words_, fresh); return Promise.resolve(answers ? answers() : { say: '好的。都在跑。第三句。第四句。' }); },
+    here: async words_ => { out('here')(words_); await taken?.(); }, other: async (id, words_, more) => { if (more?.no) log.push(['no']); out('other')(id, words_); }, steward: (words_, fresh) => { out('steward')(words_, fresh); return Promise.resolve(answers ? answers() : { say: '好的。都在跑。第三句。第四句。' }); },
     aim: async body => { log.push(['aim', body.message, body.sessionId || '', body.sure]); return typeof aimed === 'function' ? aimed() : aimed; }, quiet: async () => { log.push(['quiet']); return letGo; },
     reader: { reading: () => Boolean(reading), heard: () => reading, hush: () => { const was = reading; reading = ''; if (was) log.push(['hush']); return was ? { was } : null; }, resume: mark => { reading = mark.was; log.push(['resume']); }, words: text => { reading = text; log.push(['say', text]); }, answer: (key, n) => { reading = key; log.push(['read', key, n]); }, last: () => last },
     face: { edge: info => { edge = info; }, words: (text, { pale } = {}) => { if (text !== null) words = text; edge && (edge.pale = pale); }, note: says => { line = says; }, targets: (all, pick) => { ways = { all, pick }; }, keep: (text, half) => { kept = text; log.push(half ? ['box', text, half] : ['box', text]); } },
@@ -106,6 +106,12 @@ test('stop: silent at once, no model, no thread; mouse and keyboard are let go; 
   const room = page(); await room.it.listen(); room.front = false; await room.say('停'); assert.equal(room.line, null, 'nothing to stop, and nobody spoke to it');
   // while it is being looked at
   let give; const late = page({ aimed: () => new Promise(done => { give = done; }) }); await late.it.listen(); await late.say('把标题改短'); await late.say('停', { partial: '停' }); give({ to: 'here' }); await late.settle(); assert.deepEqual(late.did('here'), []);
+});
+
+test('"stop" before the thread has taken the sentence: there is no turn yet that could be stopped, so it is said once more', async () => {
+  let take; const p = page({ taken: () => new Promise(done => { take = done; }) }); await p.it.listen(); await p.say('把长清单都勾上'); assert.equal(p.did('here').length, 1);
+  await p.say('停', { partial: '停' }); assert.equal(p.did('quiet').length, 1); take(); await p.settle(); assert.equal(p.did('quiet').length, 2);
+  const q = page(); await q.it.listen(); await q.say('把长清单都勾上'); await q.say('停', { partial: '停' }); assert.equal(q.did('quiet').length, 1, 'once is enough when the thread has it');
 });
 
 test('a stop in other words, and what the recognizer makes of one: the latter only while something of Ruyi reads aloud or works', async () => {

@@ -34,6 +34,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const looking = new Set();                // requests that ask whom a sentence is for
   const unfinished = new Set();             // sentences whose words have not come yet, or that nobody has been given yet
   const given = new Map(), toSay = [];      // threads that work on something that was said; what is to be read aloud once nobody speaks
+  const underWay = new Set();               // sentences that a thread has not taken yet: its turn does not exist, so a "stop" said now is said again once it does
 
   /* ═════ who hears it, and when ═════ */
   const key = at => `${at.kind}:${at.id || ''}`;
@@ -146,7 +147,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   // What is said about it is no more than news: a sentence that was just named keeps its line.
   function stop(one) {
     const read = reader.hush() || one.hushed, waits_ = above.waits || looking.size > 0 || toSay.length > 0; toSay.length = 0;
-    takeBack(); for (const look of looking) look.over = true; one.soFar = '';
+    takeBack(); for (const look of looking) look.over = true; for (const trip of underWay) trip.stop = true; one.soFar = '';
     quick.hangUp(one); one.kept = null; clearWords();
     const next = quick.toBox() || waits_; quick.service()?.cancel();
     Promise.resolve(quiet()).then(letGo => {
@@ -252,6 +253,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (asks === 'hard' || asks === 'permission' && !no) { show(to.id); if (!yes) face.keep(words); note({ text: t(yes || asks === 'hard' ? 'talk.pressYes' : 'talk.waitsForYes') }); return 'press'; }
     const toNew = to.kind === 'new' && (to.aside || at.kind !== 'new');
     if (toNew && !to.aside) return elsewhere({ kind: 'new', id: '', aside: true }, words, one, false);      // the empty page is not in view any more: what is there now does not get it
+    const trip = {}; underWay.add(trip);
     try {
       if (to.kind === 'steward' || toNew) {
         const reply = Promise.resolve(steward(words, toNew ? { missionId: '' } : null)), go = () => open('');
@@ -270,7 +272,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       await other(to.id, words, { begun: one.at });
       note({ text: t('talk.given', { name: nameOf(to) }), news: true, acts: [{ label: t('look.knock.go'), run: () => open(to.id) }] });
       return 'given';
-    } catch (problem) { given.delete(to.id); comesBack(words, problem); return 'refused'; }
+    } catch (problem) { given.delete(to.id); comesBack(words, problem); return 'refused'; } finally { underWay.delete(trip); if (trip.stop) Promise.resolve(quiet()).catch(() => {}); }
   }
 
   // Nobody knows whether it was said to Ruyi, or it surely was not: nothing happens. The words stay for some seconds.
