@@ -6,6 +6,7 @@ require('./lib/self-isolate-home.js');
 //   B the same rows at the right, while the turn runs and after it, and what is open there stays open
 //   C a very long output: the press does not hold up the page
 //   P the progress: one quiet line among the steps, while the turn runs and after it; no card and no step of its own
+//   S the grey line under an answer: when, how long, who; seen without a pointer, one for each answer
 //   D Escape, one layer after the other; the page of today gets its cards back as they were
 // RUYI_SHOT_DIR=<folder>: pictures of it.
 const fs = require('fs'), path = require('path');
@@ -146,6 +147,13 @@ async function provider(ctx) {
     ok(q(await told(SIDE)) === q(rows) && (await on(`return document.querySelector('#toolPane .look-sum strong').textContent`)) === zh['chat.processDone.other'].replace('{{count}}', 3), `P6 the same at the right, with the same number (${q(await told(SIDE))})`);
     ok(await on(`return document.getElementById('toolPane').textContent.split(${q(JOBS[0])}).length <= 3`), 'P7 and the list of what is planned stands there once');
     await press(STEPS + ' > .look-step', 5); ok(await on(`return all('${STEPS}')[5].querySelectorAll('.tool-card[open]').length === 2`), 'P8 a press on it: what was written'); await shots('progress-done'); await press('#lookShutBtn');
+
+    /* ═════ S the grey line ═════ */
+    const sign = () => on(`const nodes = all('#messages .look-sign').filter(seen), r = nodes[0]?.getBoundingClientRect(), more = all('#messages .message.assistant .look-more').at(-1).getBoundingClientRect(); return { words: nodes.map(node => node.textContent), high: r?.height, beside: r && Math.abs(r.top - more.top) < 2, ink: r && getComputedStyle(nodes[0]).color, bare: nodes[0]?.closest('.msg-actions') && getComputedStyle(nodes[0].closest('.msg-actions')).opacity }`);
+    let line = await sign();
+    ok(line.words.length === 1 && /^\d{1,2}:\d\d · \d+ (秒|分) · Fake$/.test(line.words[0]) && line.high === 32 && line.beside && line.bare === '1' && contrast(line.ink, '#fff', {}, '#fff') >= 4.5, `S1 when it was there, how long it took, which model; the service is not named, there is only one (${q(line)})`);
+    await open(LONG); line = await sign(); ok(line.words.length === 1 && !line.beside && line.high === 32, `S2 an answer with files has it below them (${q(line)})`); await shots('files-and-line');
+    const was = line.words[0]; await fx.cdp.send('Page.reload'); await sleep(1500); await until(`return Boolean(document.querySelector('#railList li[data-session-id="${ids[LONG]}"]'))`); await open(LONG); await until(`return all('#messages .look-sign').some(seen)`); ok((await sign()).words.join() === was, `S3 the same when it is read again from what is stored (${q(await sign())})`);
 
     /* ═════ English ═════ */
     await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('en-US'))`); await sleep(300); await open(LONG); await press(LINE); ok(await on(`return all('${STEPS} small').map(node => node.textContent).join()`) === en['audit.bit.failed'], 'E1 in English (' + await on(`return all('${STEPS} small').map(node => node.textContent).join()`) + ')'); await shots('open-english', [1440]);

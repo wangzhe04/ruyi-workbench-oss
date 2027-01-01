@@ -873,3 +873,18 @@ test('Empty results, a hundred long names and explicit file folding stay local t
     assert.equal(reloaded.querySelector('.turn-summary-body').hidden, true);
   } finally { moves.back(); }
 });
+
+test('The grey line says what is known of an answer, and no more', async () => {
+  const page = installPage(); await (await page.load('i18n.js')).setLocale('en-US');
+  const { signOf } = await page.load('look-answers.js'), now = new Date(2026, 11, 31, 18, 0).getTime(), at = new Date(2026, 11, 31, 14, 32).toISOString();
+  const deep = { id: 'deepseek', label: 'DeepSeek', model: 'deepseek-chat', models: [] }, kimi = { id: 'kimi', label: 'Kimi', model: 'kimi-k3', models: [{ id: 'kimi-k3', label: 'Kimi K3' }] };
+  const line = (message, ...providers) => signOf({ createdAt: at, ...message }, { providers }, now), by = { engine: 'openai', providerId: 'deepseek', providerLabel: 'DeepSeek', model: 'deepseek-chat' };
+  assert.equal(line({ ...by, spent: { durationMs: 42300 } }, deep, kimi), '14:32 · 42s · deepseek-chat · DeepSeek');
+  assert.equal(line({ ...by, usage: { durationMs: 180000 } }, deep), '14:32 · 3m · deepseek-chat', 'one service needs no name; an old answer has its time with the use');
+  assert.equal(line({ ...by }, deep, { ...kimi, enabled: false }, { id: 'toolbox-asr', label: 'Speech', model: 'x' }), '14:32 · deepseek-chat', 'switched off, or not for talking: not counted');
+  assert.equal(line({ ...by, providerLabel: 'Relay' }, kimi), '14:32 · deepseek-chat · Relay', 'a service that is gone is named as the answer kept it');
+  assert.equal(line({ engine: 'openai', providerId: 'kimi', model: 'kimi-k3' }, deep, kimi), '14:32 · Kimi K3 · Kimi');
+  assert.equal(line({ source: 'provider:deepseek', spent: { durationMs: 100 } }, deep), '14:32', 'an answer of an old version that names nobody');
+  assert.equal(line({ engine: 'claude', model: 'sonnet' }, deep), '14:32 · sonnet · Claude Code'); assert.equal(line({ engine: 'claude', agentCliType: 'kimi' }), '14:32 · Kimi Code');
+  assert.equal(line({ source: 'fallback' }, deep), '14:32'); assert.equal(line({ createdAt: new Date(2026, 11, 30, 9, 5).toISOString() }, deep), '12/30 9:05'); assert.equal(line({ createdAt: '' }, deep), '');
+});

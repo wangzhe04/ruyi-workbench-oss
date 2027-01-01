@@ -235,7 +235,9 @@
 :root[data-look="next"] .messages .msg-actions { position: static; display: flex; flex: none; flex-wrap: wrap; gap: 4px; margin: 4px 0 4px -6px; padding: 0; background: none; border: 0; box-shadow: none; opacity: 1; pointer-events: auto; }
 /* No :has() above a part that is named by :not(), :first-child or * alone: the browser cannot look such a part up, and one such rule in any sheet makes it style the whole page anew
    at every small change anywhere (45 ms each, 4.0). So a mark is set where the script puts the part in place. */
-:root[data-look="next"] .messages .msg-actions.has-look-more > :not([data-look-copy], .look-more, .is-reading) { display: none; }
+:root[data-look="next"] .messages .msg-actions.has-look-more > :not([data-look-copy], .look-more, .look-sign, .is-reading) { display: none; }
+:root[data-look="next"] .look-sign { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--look-fs-note); line-height: 32px; white-space: nowrap; }
+:root[data-look="next"] .msg-actions > .look-sign { flex: 1 1 0; order: 1; }
 :root[data-look="next"] .messages .user .msg-actions { position: absolute; left: auto; top: 100%; right: -6px; margin-block: 0; opacity: 0; pointer-events: none; }
 :root[data-look="next"] .messages .user .msg-main { max-width: 100%; }
 :root[data-look="next"] .messages .user:is(:hover, :focus-within, :has(.look-more[aria-expanded="true"])) .msg-actions { opacity: 1; pointer-events: auto; background: var(--bg); }

@@ -1,7 +1,12 @@
 'use strict';
 
 import { t, tCount } from './i18n.js';
-import { el, fileBasename } from './util.js';
+import { chatProviders, el, fileBasename } from './util.js';
+import { state } from './state.js';
+import { agentCliMeta } from './agent-cli-registry.js';
+import { answererOf } from './model-choice.js';
+import { providerModels } from './model-catalog.js';
+import { momentOf, spanOf } from './look-time.js';
 import { icon } from './icons.js';
 import { popover, popoverAnchor, closePopover } from './popover.js';
 import { createMoves } from './look-moves.js';
@@ -219,7 +224,7 @@ function actions(main, bar, moves) {
   moves.later(() => { if (popoverAnchor() === more) closePopover(); });
   more.onclick = () => popover(more, close => {
     const menu = el('div', 'look-answer-menu');
-    for (const node of main.querySelectorAll(':scope > .msg-head, :scope > .usage-line')) {
+    for (const node of main.querySelectorAll(main.querySelector('.look-sign') ? ':scope > .usage-line' : ':scope > .msg-head, :scope > .usage-line')) {
       const info = el('div');
       if (node.matches('.msg-head')) info.textContent = [...node.children].map(child => child.textContent).join(' · ');
       else for (const child of node.childNodes) info.append(child.cloneNode(true));
@@ -504,6 +509,34 @@ export function stackFailures(host) {
   }
 }
 
+/* the grey line under an answer */
+// Who answered: the model by its name here, and the service where there is more than one. An answer keeps the name its service had then.
+function whoAnswered(message, config) {
+  const who = answererOf(message), services = chatProviders(config).filter(one => one.id && one.enabled !== false && one.id !== 'claude-cli' && !one.id.startsWith('toolbox-'));
+  if (!who) return [];
+  const service = who.engine === 'openai' ? services.find(one => one.id === who.providerId) : null, model = providerModels(service).find(one => one.id === who.model)?.label || who.model || '';
+  const name = service || who.engine === 'openai' ? message.providerLabel || service?.label || who.providerId : agentCliMeta(who.agentCliType).label;
+  return [model, (!service || services.length > 1 || !model) && name !== model && name];
+}
+// Only what is known: when it was there, how long it took, who it was.
+export function signOf(message, config, now) {
+  const took = message.spent?.durationMs ?? message.usage?.durationMs;
+  return [momentOf(message.createdAt, now), took >= 500 && spanOf(took, t), ...whoAnswered(message, config)].filter(Boolean).join(' · ');
+}
+// One for each answer, also when it lies in several rows: under the last of them.
+function signAnswers(host) {
+  const rows = [...host.children].filter(row => row.matches('.message.assistant')), turnOf = row => row?.drawn?.message?.turnSeq ?? row?.turnSeq;
+  rows.forEach((row, i) => {
+    const message = row.drawn?.message, main = row.querySelector('.msg-main'), bar = main?.querySelector('.msg-actions'), goesOn = turnOf(row) !== undefined && turnOf(row) === turnOf(rows[i + 1]);
+    const words = message && bar && !goesOn ? signOf(message, state.config) : ''; let node = main?.querySelector('.look-sign');
+    if (!words) { node?.remove(); return; }
+    if (!node) node = el('div', 'look-sign');
+    // Beside the two buttons of the answer; below them where they stand with the files.
+    const seat = bar.parentNode === main ? bar : main; if (node.parentNode !== seat || node.nextSibling) seat.append(node);
+    if (node.textContent !== words) { node.textContent = words; node.title = words; }
+  });
+}
+
 export function presentTranscript(messages) {
   if (!box || box !== messages) return;
   // A thread switch removes the live row before the activity renderer looks up its one shared bar.
@@ -511,7 +544,7 @@ export function presentTranscript(messages) {
   for (const row of box.children) {
     if (!row.dataset.turnOf || row.dataset.live || row.querySelector(':scope > .msg-main > .msg-actions')) presentMessage(row);
   }
-  stackFailures(box);
+  stackFailures(box); signAnswers(box);
 }
 
 export function furnishAnswers(moves) {
@@ -533,7 +566,7 @@ export function furnishAnswers(moves) {
   moves.later(() => {
     observer.disconnect();
     if (runningBar) placeActivity(runningBar, null, {});
-    for (const row of box.children) { releaseMessage(row); row.classList.remove('look-again'); row.querySelector('.look-tries')?.remove(); }
+    for (const row of box.children) { releaseMessage(row); row.classList.remove('look-again'); for (const node of row.querySelectorAll('.look-tries, .look-sign')) node.remove(); }
     box = null;
   });
 }

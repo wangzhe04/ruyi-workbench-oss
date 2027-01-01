@@ -74,6 +74,8 @@ const unknown = { status: 400, json: { error: { message: 'Model Not Exist', type
     const got = asked(rich);
     ok(got.length === 1 && got[0].includes(LINE) && got[0].includes(FILE) && asked(poor).length === 2, `C5 the one that is chosen gets the same message with its file, once (${q(got).slice(0, 300)})`);
     ok(await on(`return $('promptInput').value === '还没写完的一句' && all('#attachmentTray .attachment-pill').length === 0 && all('#messages .message.assistant').at(-1).textContent.includes('三张表合并好了')`), 'C6 it is answered, and what was being written is still in the box');
+    const signs = await on(`return all('#messages .look-sign').filter(seen).map(node => node.textContent)`);
+    ok(signs.length === 2 && / · deepseek-chat · DeepSeek$/.test(signs[0]) && / · kimi-k3 · Kimi$/.test(signs[1]), `C7 the grey line names the service, now that there are several (${q(signs)})`);
     await shots('another-answered'); await on(`const box = $('promptInput'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); return 1`);
 
     /* ═════ D other failures ═════ */
