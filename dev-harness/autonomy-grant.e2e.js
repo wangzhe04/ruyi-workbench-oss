@@ -73,7 +73,7 @@ ok(/const grantHit = consumeGrant\(\{ id: sessionId \}, String\(body\.toolName \
 // auto 档就还是老口径 —— 同一个「全自动」在两个引擎下行为不一。天花板语义一字未改：
 // 仍是「只有闸门判 ask 才允许授权书降级」。下面三条比旧那一条强：除了钉住复检本身，
 // 还钉住它【吃到了工具名与入参】且 auto 档判 allow 时不得再弹一次窗。
-ok(src.includes("const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});"),
+ok(src.includes("const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {}, null, turnWasSpoken(reg?.session));"),
   'S4 CLI 桥的闸门判定吃到工具名与入参(与原生主 gate 同口径)');
 // 代码走查 C5：CLI 报的是 Claude 名(Edit/Write/Bash)。修前按原生表查，一律落成 exec —— 「改文件不问」档在 CLI 引擎下不生效、弹窗徽标也错。
 ok(/const bridgeTier = Object\.prototype\.hasOwnProperty\.call\(CLI_TOOL_TIER, /.test(src) && !/const bridgeTier = nativeToolTier\(/.test(src),
