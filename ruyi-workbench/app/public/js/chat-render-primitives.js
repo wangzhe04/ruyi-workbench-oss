@@ -1048,7 +1048,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 'cancelled'：被停在半路的一步（落盘后由静态叙事传进来），与流式收尾 finalizeLive 画的一样：「已停止」。
     const stopped = liveStatus === 'cancelled', isError = tc.isError === true || liveStatus === 'error' || stopped;
     const statusbar = el('div', 'tc-statusbar' + (settled ? (isError ? ' err' : ' ok') : ' running'));
-    d.appendChild(statusbar);
+    d.appendChild(statusbar); d.shown = tc;   // js/look-answers.js stepOf
     const sum = el('summary');
     // v0.7d: bridged desktop-control tools carry the ai_computer_control__ prefix — badge them with 🖥.
     const isDesktopTool = typeof tc.name === 'string' && tc.name.startsWith('ai_computer_control__'); // v3 (§2.15): tc-icon emoji → 线性 SVG(monitor/wrench)

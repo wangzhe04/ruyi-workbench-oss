@@ -2116,3 +2116,119 @@ test('a failure of the steward names the service as the person calls it, and rea
   assert.match(await shown({}), /^服务商的余额用完了/);
   try { words = en; assert.match(await shown({}), /^The provider has no credit left/); assert.match(await shown({ providerId: 'relay-1' }), /^公司中转站 has no credit left/); } finally { words = zh; }
 });
+
+// Where one is in the talk (steward-away.js feedPlace): the greeting stays in front of whoever has come to it, whoever is at the end stays at the end. The feed is
+// a row of numbers here; what the browser does by itself (a hidden feed has no size, and resized() is told when it has one again) the test does.
+const HIGH = 400;
+async function feedOf(tall) {
+  const { feedPlace } = await load('steward-away.js');
+  const greeting = { classList: { contains: () => false }, dataset: {}, isConnected: true };
+  let top = 0;
+  const feed = { clientHeight: HIGH, scrollHeight: Math.max(tall, HIGH), children: [greeting], querySelector: () => greeting, get scrollTop() { return top; }, set scrollTop(to) { top = Math.max(0, Math.min(to, this.scrollHeight - this.clientHeight)); } };
+  const place = feedPlace({ feedEl: () => feed, t });
+  return { feed, place, greeting, grow: to => { feed.scrollHeight = Math.max(to, HIGH); } };
+}
+
+test('back from the workbench to a report that has grown meanwhile: the greeting is still in front', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.follow();                      // the report is drawn once more, all of it in sight
+  place.leave('');
+  grow(760);                           // three requests have come into it
+  place.back();
+  place.resized();                     // the feed has its size again
+  assert.equal(feed.scrollTop, 0);
+  place.follow();                      // a row comes below before the server has answered
+  assert.equal(feed.scrollTop, 0);
+  place.drawn(greeting, place.now());  // and the visit is drawn again
+  place.resized();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('the pictures of the report come late, then the window gets narrower: the greeting is still in front', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.follow();
+  grow(760);
+  place.resized();
+  assert.equal(feed.scrollTop, 0);
+  grow(860);                           // a word of his own comes below: the sign at the lower edge tells of it
+  place.follow();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('whoever is gone before the first visit is drawn finds the greeting in front', async () => {
+  const { feed, place, greeting, grow } = await feedOf(0);
+  place.leave('');
+  place.follow();
+  place.drawn(greeting, null);
+  grow(760);
+  place.back();
+  place.resized();
+  place.drawn(greeting, place.now());
+  place.resized();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('a talk that was all in sight when one left: back in the middle of the answer, one goes along with it', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();                       // the person has said something, and it all still fits
+  place.leave('');
+  grow(700);                           // the answer grows while they are in the workbench
+  place.back();
+  place.resized();
+  assert.equal(feed.scrollTop, 300);
+  grow(900);
+  place.follow();
+  assert.equal(feed.scrollTop, 500);
+});
+
+test('a talk that was all in sight is drawn again with more in it: one goes along with it', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();
+  const held = place.now();
+  grow(700);
+  place.drawn(greeting, held);
+  assert.equal(feed.scrollTop, 300);
+});
+
+test('a visit without a greeting can be drawn again', async context => {
+  const before = globalThis.ResizeObserver, seen = [];
+  globalThis.ResizeObserver = class { disconnect() {} observe(node) { if (!node) throw new TypeError('not an element'); seen.push(node); } };
+  context.after(() => { globalThis.ResizeObserver = before; });
+  const { place, greeting } = await feedOf(300);
+  place.drawn(undefined, { atEnd: false, greeted: false, place: 0 });
+  place.drawn(greeting, null);
+  assert.deepEqual(seen, [greeting]);
+});
+
+test('whoever has begun to talk, or has left at the end, stays at the end', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();                       // the person has said something
+  grow(760);
+  place.resized();
+  assert.equal(feed.scrollTop, 360);
+  place.leave('');
+  grow(900);
+  place.back();
+  place.resized();
+  assert.equal(feed.scrollTop, 500);
+  grow(1000);
+  place.follow();
+  assert.equal(feed.scrollTop, 600);
+});
+
+test('whoever has read further up finds the same place again', async () => {
+  const { feed, place, greeting, grow } = await feedOf(900);
+  place.drawn(greeting, null);
+  feed.scrollTop = 90;
+  place.scrolled();
+  place.leave('');
+  grow(1200);
+  place.back();
+  place.follow();
+  assert.equal(feed.scrollTop, 90);
+});

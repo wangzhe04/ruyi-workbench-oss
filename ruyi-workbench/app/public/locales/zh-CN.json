@@ -9713,5 +9713,11 @@
   "look.progress.blocked": "卡住了",
   "look.progress.auto": "自动往下做，第 {{n}} 轮，最多 {{max}} 轮",
   "look.progress.autoFirst": "自动往下做，最多 {{max}} 轮",
-  "look.progress.stop": "停下"
+  "look.progress.stop": "停下",
+  "error.turn.another": "换个模型再试",
+  "error.turn.anotherOn": "换个模型接着做",
+  "error.turn.pick": "选一个，这句话再发给它",
+  "error.turn.pickOn": "选一个，让它接着做",
+  "error.turn.tries": "试了 {{n}} 次",
+  "error.turn.credit.elsewhere": "换个模型，或到服务商那里充值。等待不会恢复。"
 }
