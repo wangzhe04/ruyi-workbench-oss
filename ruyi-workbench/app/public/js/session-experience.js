@@ -6,6 +6,8 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api, apiErrorInfo } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
+import { createThreadRemoval } from './thread-removal.js';
+import { draftsOf } from './composer-drafts.js';
 import { $, el, fileBasename, showShort, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta, agentCliShown, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
@@ -274,9 +276,6 @@ export function tryElsewhere(openList, words, send) {
     if (now() === then && model() === chosen) send();
   } });
 }
-
-// A single thread was not deleted because it is at work, and the page has said so. Who deletes it once more within a minute means it.
-const toldNotDeleted = new Map(), toldLately = id => { const at = toldNotDeleted.get(id); toldNotDeleted.delete(id); return Date.now() - at < 60000; };
 
 export function createSessionExperienceDomain({
   openChangeDiff = null,
@@ -1197,38 +1196,9 @@ async function patchSession(id, patch) {
   renderCurrentSession();
   return saved;
 }
-// 128f-⑫（用户 2026-09-19「删除线程没有及时的界面反馈，要点别处才刷新消失」）：删除要有三拍反馈 ——
-// 点下去这一行立刻变灰（请求在飞）；服务端删完立刻不画（不等 /api/missions）；删不掉就恢复原样并说清原因。
-// 修前三拍都没有：请求在飞时行一动不动；删完左栏按旧行重画（管家视角还不补拉）；失败是一个没人接的 rejection。
-// 状态记在 state.sessionRemoval（左栏那一份渲染 steward-board.js 读它，见 removalOf 头注）。
-function sessionRemoval() {
-  if (!state.sessionRemoval || !(state.sessionRemoval.pending instanceof Set) || !(state.sessionRemoval.done instanceof Set)) {
-    state.sessionRemoval = { pending: new Set(), done: new Set() };
-  }
-  return state.sessionRemoval;
-}
-// After one thread, or several (many), are gone: the lists again, and in the new look a place for the next task where the open one was.
-async function afterRemoval() { await refreshSessions(); if (!state.currentSession && isNextLook() && sessionOpenPending !== sessionOpenSeq) await createThread({ blank: true, focus: false }, {}); else renderCurrentSession(); }
-// many: one of several (rail-pick.js), whoever asked says what came of it and reads the lists again. resting, turnSeq: only while it rests, and only if it has
-// not gone on since this round; the service looks at it again (13cg). → true, or the code of what stood in the way
-async function removeSession(id, { many = false, resting = false, turnSeq } = {}) {
-  const removal = sessionRemoval();
-  removal.pending.add(id);
-  renderSessions();
-  try {
-    await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'DELETE' }, body: JSON.stringify(resting && (many || !toldLately(id)) ? { resting, turnSeq } : {}) });
-  } catch (e) {
-    removal.pending.delete(id);
-    renderSessions(); const code = apiErrorInfo(e).code || 'failed', stays = ['session.at_work', 'session.went_on', 'session.unread_now'].includes(code);
-    if (!many) { if (stays) toldNotDeleted.set(id, Date.now()); toast(stays ? apiErrText(e) : t('session.delete.failed', { reason: apiErrText(e) }), stays ? '' : 'err'); if (stays) void refreshSessions().catch(() => {}); }
-    return code;
-  }
-  removal.pending.delete(id);
-  removal.done.add(id);
-  if (state.currentSession?.id === id) { state.currentSession = null; syncEventStreamPresence(); }  document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id } }));   // 走查 S-04：当前会话没了，在场信号别停在已删的线程上
-  if (!many) await afterRemoval();
-  return true;
-}
+// 删除（一条、几条）在 thread-removal.js。Afterwards the lists again, and in the new look a place for the next task where the open one was.
+const { sessionRemoval, threadGone, removeSession, removeThreads } = createThreadRemoval({ api, t, toast, state, apiErrText, refresh: () => refreshSessions(), render: () => renderSessions(), syncPresence: () => syncEventStreamPresence(),
+  after: async () => { if (!state.currentSession && isNextLook() && sessionOpenPending !== sessionOpenSeq) await createThread({ blank: true, focus: false }, {}); else renderCurrentSession(); } });
 
 async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gone：点开的那份提案已经处理完，或早就不在了
   const call = payload => api('/api/session/thread-batch', {method:'POST',body:JSON.stringify(payload)});
@@ -1263,8 +1233,7 @@ async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gon
           const reasonKey={'thread_batch.target_busy':'busy','thread_batch.target_changed':'changed','thread_batch.target_unavailable':'unavailable'}[row.reason]||'failed';
           body.append(el('p','',t('session.threadBatch.result',{title:item.oldTitle,status:t('session.threadBatch.'+(applied?'applied':reasonKey))})));
           if(applied&&row.action==='delete'){
-            sessionRemoval().done.add(row.sessionId);
-            if(state.currentSession?.id===row.sessionId){state.currentSession=null;syncEventStreamPresence();}  document.dispatchEvent(new CustomEvent('ruyi:thread-gone',{detail:{id:row.sessionId}}));   // 与 removeSession 同一声：草稿与附件跟着走
+            threadGone(row.sessionId);
           }
         }
         go.remove();close.textContent=t('common.close');
@@ -1317,7 +1286,8 @@ async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gon
 // Two threads can be "current": the one of the workbench, and in the steward's view the one that the list marks and
 // the column shows (state.threadsInUse, steward-board.js, which also names the threads the list calls running).
 function threadsToKeep() {
-  return [state.currentSession?.id, ...(typeof state.threadsInUse === 'function' ? state.threadsInUse() : [])].filter(Boolean).map(String);
+  const drafts = draftsOf($('promptInput'));   // and what has words or files that nobody has received yet
+  return [state.currentSession?.id, ...(typeof state.threadsInUse === 'function' ? state.threadsInUse() : []), ...state.sessions.map(one => one?.id).filter(id => id && drafts?.unsent(id))].filter(Boolean).map(String);
 }
 async function openBulkCleanupModal() {
   // The server deletes by its own list. Threads opened elsewhere (by the steward, in another window) must be in the number too.
@@ -1358,7 +1328,7 @@ async function openBulkCleanupModal() {
       const removal = sessionRemoval();   // 128f-⑫：删掉的那些立刻不画（同 removeSession）
       for (const deletedId of (Array.isArray(r.deleted) ? r.deleted : [])) removal.done.add(String(deletedId));
       await refreshSessions();
-      toast(tCount('session.bulkCleanup.success', r.deletedCount || 0), 'ok');
+      toast([tCount('session.bulkCleanup.success', r.deletedCount || 0), r.skipped?.waiting ? t('session.bulkCleanup.kept', { n: r.skipped.waiting }) : ''].filter(Boolean).join(t('rail.pick.and')), 'ok');
     } catch (e) {
       go.disabled = false; go.textContent = tCount('session.bulkCleanup.action', count);
       toast(t('session.bulkCleanup.failed', { reason: apiErrText(e) }), 'err');
@@ -2183,7 +2153,7 @@ function buildEmptyCTA() {
     openOnboardingWizard,
     openPlaybookModal,
     openSession,
-    patchSession, removeSession, afterRemoval, pushLiveTurn, turnCut: cutTurns.cut,
+    patchSession, removeSession, removeThreads, pushLiveTurn, turnCut: cutTurns.cut,
     sideSnapshot: () => liveTurnRuns() ? liveTurnNarrative || { toolCalls: liveTurnTail?.tools, truncated: liveTurnTail?.truncated } : null,
     previewGrant,
     refreshPlaybooks,

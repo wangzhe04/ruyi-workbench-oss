@@ -1,22 +1,25 @@
 'use strict';
 import { icon } from './icons.js';
 import { closePopover, popover } from './popover.js';
+import { buildModal } from './modal.js';
 import { inSight, menuKeys } from './rail-hand.js';
 
 // Several threads at once (4.0, the list on the left in the new look). A press with Ctrl, or on the small box that stands in place of the mark, chooses a
 // thread; with Shift all from the last one to this one. While something is chosen a press chooses, and a bar takes the place of the foot: put away, move to
-// a task, delete. What runs, stands in line or waits for the person is neither put away nor deleted, and the page names what was left.
-// The page leaves out what it knows to be at work; the service decides (13cg-thread-archive.js), for what the page knows is older than the press. Each answer
-// says what was really changed, and only that is taken back.
-//   calls   archive(ids, away) → { done, same, left: [{ sessionId, reason: live|gone|busy }] }   sure(names) → is the person sure
-//           remove([{ id, turnSeq }]) → { gone: [id], stays: [{ id, reason: session.at_work|session.went_on|… }] }   turnSeq: the last round this page knew of
+// a task, delete. Only what is certainly at rest is touched, and only what was looked at is deleted: what runs, waits for the person, went on since, has words
+// that were not sent or cannot be read stays, and the page says which ones and why. One of those goes in its own menu. The service decides
+// (13cg-thread-archive.js), for what the page knows is older than the press; words that were not sent are known here alone. Each answer says what was really
+// changed, and only that is taken back.
+//   calls   archive(ids, away, alone) → { done, same, left: [{ sessionId, reason }] }   sure(names) → is the person sure   unsent(id) → words or files nobody has received
+//           remove([{ id, turnSeq }]) → { gone: [id], stays: [{ id, reason }] }   turnSeq: the last round this page knew of   (the reasons: 13cg)
 //           attach(id, task, from), detach(id, task) → { changed, previousMissionId }   make(title) → the id of the new task   dissolve(task, title): if it is empty and still has this name
 //   rows    rowOf(id), nameOf(id), isLive(row), tasks() → [{ id, title }], taskOf(row) → its task or ''
 //   chosen  (li) a line was chosen or let go: what it says aloud
+const STAYS = { live: 'left', asks: 'asks', draft: 'draft', unseen: 'unseen', went_on: 'wentOn', unread: 'unread', damaged: 'damaged', gone: 'gone' }, AGAIN = ['unread', 'failed', 'notDone'], NAMED = 3;
 const NOT_HERE = '.steward-board-more, .steward-board-actions, .steward-board-chips, .rail-job-add, .popover', AT_ONCE = 200;
 export function createRailPick({ el, t, byId, rowOf = () => null, nameOf = id => id, isLive = () => false, tasks = () => [], taskOf = () => '', calls = {}, apply = () => {}, refresh = async () => {}, toast = () => {}, fail = () => {}, works = () => true, isAway = () => false, chosen = () => {} }) {
   const picked = new Set();
-  let from = '', bar = null, busy = false, heard = null;
+  let from = '', bar = null, busy = null, heard = null;
   const host = () => byId('railList'), rail = () => host()?.closest?.('.look-rail') || null;
 
   /* ───── choosing ───── */
@@ -38,7 +41,8 @@ export function createRailPick({ el, t, byId, rowOf = () => null, nameOf = id =>
   // The bar had the keyboard and is gone, or its buttons rested meanwhile: to the bar that is there now, or to the list.
   function home() {
     const at = globalThis.document.activeElement; if (at && at !== globalThis.document.body && at.isConnected && !at.disabled) return;
-    (bar?.querySelector('button') || host()?.querySelector('.steward-board-thread [tabindex="0"]'))?.focus({ preventScroll: true });
+    const there = [...(host()?.querySelectorAll('.steward-board-thread-title, .rail-job-fold') || [])].filter(inSight);   // not the small box: with nothing chosen it is not to be seen
+    (bar?.querySelector('button') || there.find(node => node.getAttribute('tabindex') === '0') || there[0])?.focus({ preventScroll: true });
   }
   function clear() {
     if (!picked.size) return false;
@@ -78,52 +82,72 @@ export function createRailPick({ el, t, byId, rowOf = () => null, nameOf = id =>
       side.append(bar);
     }
     const text = t('rail.pick.count', { n: picked.size }); if (bar.firstChild.textContent !== text) bar.firstChild.textContent = text;
-    for (const node of bar.querySelectorAll('button')) node.disabled = busy;
+    for (const node of bar.querySelectorAll('button')) node.disabled = Boolean(busy);
   }
 
   /* ───── what is done with them ───── */
-  const live = ids => ids.filter(id => isLive(rowOf(id)));
-  // What came of it: [key, ids] with the names of the first three. A name is taken before anything is done: afterwards its line may be gone.
-  const teller = ids => { const names = new Map(ids.map(id => [id, nameOf(id)])); return (...parts) => parts.filter(([, some]) => some.length).map(([key, some, more]) => t('rail.pick.' + key, { n: some.length, names: some.slice(0, 3).map(id => names.get(id) || '').filter(Boolean).join(t('common.listSeparator')) + (some.length > 3 ? ' …' : ''), ...more })).join(t('rail.pick.and')); };
-  // One thing at a time: a second press while the first is on its way does nothing.
-  async function once(work) {
-    if (busy) return; const inside = ours(); busy = true; draw();
-    try { await work(); } catch (error) { fail(error); } finally { busy = false; draw(); if (inside) home(); }
+  // Says what came of it: [key, ids] each, what was done first and then what stayed, with the first three names; all of them in a window when there are more.
+  // A name is taken before anything is done: afterwards its line may be gone.
+  const teller = (ids, hint = '') => {   // hint: what the person can do about one that stayed
+    const names = new Map(ids.map(id => [id, nameOf(id)])), listed = some => some.map(id => names.get(id) || '').filter(Boolean);
+    return (did, stays, undo = null) => {
+      const what = ([key, some, more]) => t('rail.pick.' + key, { n: some.length, ...more }), rest = stays.filter(([, some]) => some.length), bad = rest.some(([key]) => AGAIN.includes(key));
+      const text = [...did.filter(([, some]) => some.length).map(what), ...rest.map(part => t('rail.pick.named', { what: what(part), names: listed(part[1].slice(0, NAMED)).join(t('common.listSeparator')) + (part[1].length > NAMED ? ' …' : '') }))].join(t('rail.pick.and'));
+      const which = rest.some(([, some]) => some.length > NAMED) && { label: t('rail.pick.which'), onClick: () => window_(rest.map(part => [what(part), listed(part[1])]), hint) };
+      if (text) toast(text, bad ? 'err' : '', [undo, which].filter(Boolean));
+    };
+  };
+  function window_(parts, hint) {
+    const body = el('div', 'confirm-body'), shut = el('button', '', t('common.close')); shut.type = 'button';
+    for (const [title, names] of parts) { const list = el('ul', 'confirm-list'); for (const name of names) list.append(el('li', '', name)); body.append(el('p', '', title), list); }
+    if (hint) body.append(el('p', 'muted', hint)); const modal = buildModal({ title: t('rail.pick.stayed'), body, foot: shut }); shut.onclick = () => modal.close();
   }
+  // left: [{ id, reason }] → [[key, ids]], one for each reason; other: the word for what just did not work.
+  function sorted(left, other) { const all = new Map(); for (const { id, reason } of left) { const key = STAYS[reason] || other; all.set(key, [...(all.get(key) || []), id]); } return [...all]; }
+  const again = stays => stays.filter(([key]) => AGAIN.includes(key)).flatMap(([, ids]) => ids);
+  // One thing at a time. A second press in the bar while the first is on its way does nothing, its buttons rest; "undo" stands elsewhere and waits for its turn.
+  async function once(work, waits = false) {
+    while (busy) { if (!waits) return; await busy; }
+    const inside = ours(); busy = (async () => { try { await work(); } catch (error) { fail(error); } })(); draw();
+    await busy; busy = null; draw(); if (inside) home();
+  }
+  const undo = work => ({ label: t('rail.pick.undo'), onClick: () => void once(work, true) });
   // These are done with; what did not work stays chosen, for another press. What the person chose meanwhile stays, too.
   const settle = async (ids, failed = []) => { for (const id of ids) if (!failed.includes(id)) picked.delete(id); changed(); apply(); await refresh(); apply(); };
-  const put = (ids, away) => once(async () => {
-    const tell = teller(ids), left = away ? live(ids) : [], go = ids.filter(id => !left.includes(id)), done = [], same = [], failed = [];
-    for (let at = 0; at < go.length; at += AT_ONCE) {
-      const part = go.slice(at, at + AT_ONCE);
-      try { const got = await calls.archive(part, away); done.push(...got.done); same.push(...got.same || []); for (const { sessionId, reason } of got.left) if (reason !== 'gone') (reason === 'live' ? left : failed).push(sessionId); }
-      catch (error) { failed.push(...go.slice(at)); if (!done.length) fail(error); break; }
+  async function archive(ids, away, alone = false) {
+    const tell = teller(ids), done = [], same = [], left = [];
+    for (let at = 0; at < ids.length; at += AT_ONCE) {
+      const part = ids.slice(at, at + AT_ONCE);
+      try { const got = await calls.archive(part, away, alone); done.push(...got.done); same.push(...got.same || []); left.push(...got.left.filter(one => one.reason !== 'gone').map(one => ({ id: one.sessionId, reason: one.reason }))); }
+      catch (error) { left.push(...ids.slice(at).map(id => ({ id, reason: 'failed' }))); if (!done.length) fail(error); break; }
     }
-    if (go.length) await settle(ids, failed);
-    const text = tell([away ? 'archived' : 'returned', done.length || left.length || failed.length ? done : same], ['left', left], ['notDone', failed]);
-    if (text) toast(text, failed.length ? 'err' : '', away && done.length ? { label: t('rail.pick.undo'), onClick: () => void put(done, false) } : null);
-  });
+    const stays = sorted(left, 'notDone'); await settle(ids, again(stays));
+    tell([[away ? 'archived' : 'returned', done], [away ? 'already' : 'alreadyBack', same]], stays, away && done.length ? undo(() => archive(done, false)) : null);
+  }
+  const put = (ids, away, alone = false) => once(() => archive(ids, away, alone));
   const remove = ids => once(async () => {
-    const tell = teller(ids), left = live(ids), go = ids.filter(id => !left.includes(id)), known = go.map(id => ({ id, turnSeq: rowOf(id)?.turnSeq }));
-    if (!go.length) return toast(tell(['left', left]));
+    const tell = teller(ids, t('rail.pick.alone')), why = id => (isLive(rowOf(id)) ? 'live' : calls.unsent(id) ? 'draft' : '');
+    if (ids.some(id => isLive(rowOf(id)))) await refresh();   // perhaps only this page does not know yet that it has ended
+    let go = ids.filter(id => !why(id)); const left = ids.filter(why).map(id => ({ id, reason: why(id) }));
+    if (!go.length) return tell([], sorted(left, 'failed'));
+    const known = new Map(go.map(id => [id, rowOf(id)?.turnSeq]));   // as it stood when the person was asked
     if (!await calls.sure(go.map(nameOf))) return;
-    const { gone, stays } = await calls.remove(known), why = { 'session.at_work': left, 'session.went_on': [] }, failed = [];
-    for (const { id, reason } of stays) (why[reason] || failed).push(id);
-    await settle(ids, failed);
-    toast(tell(['deleted', gone], ['left', left], ['wentOn', why['session.went_on']], ['failed', failed]), failed.length ? 'err' : '');
+    const late = go.filter(calls.unsent); left.push(...late.map(id => ({ id, reason: 'draft' }))); go = go.filter(id => !late.includes(id));   // something was written in another window meanwhile
+    const { gone, stays } = go.length ? await calls.remove(go.map(id => ({ id, turnSeq: known.get(id) }))) : { gone: [], stays: [] }, kept = sorted([...left, ...stays], 'failed');
+    await settle(ids, again(kept)); tell([['deleted', gone]], kept);
   });
   // fresh: the task was made for this. Nothing got into it, or all was taken back: it goes again.
   async function move(ids, task, title, fresh = false) {
     const tell = teller(ids), moved = [], failed = [];
     for (const id of ids) try { const got = await calls.attach(id, task); if (got.changed) moved.push([id, got.previousMissionId]); } catch { failed.push(id); }
     if (fresh && !moved.length) await calls.dissolve(task, title).catch(() => {});
-    await settle(ids, failed); if (!moved.length && !failed.length) return;
-    toast(tell(['moved', moved.map(([id]) => id), { task: title }], ['notDone', failed]), failed.length ? 'err' : '', moved.length ? { label: t('rail.pick.undo'), onClick: () => void once(async () => {
+    await settle(ids, failed);
+    tell([['moved', moved.map(([id]) => id), { task: title }]], [['notDone', failed]], moved.length ? undo(async () => {
       const back = [], stuck = [];
       for (const [id, before] of moved) try { if ((await (before && before !== id ? calls.attach(id, before, task) : calls.detach(id, task))).changed) back.push(id); } catch { stuck.push(id); }
       if (fresh) await calls.dissolve(task, title).catch(() => {});
-      await settle([]); const text = tell(['movedBack', back], ['notDone', stuck]); if (text) toast(text, stuck.length ? 'err' : '');
-    }) } : null);
+      await settle([]); tell([['movedBack', back]], [['notDone', stuck]]);
+    }) : null);
   }
   // Which task: those that are there, the one used last first, and a new one by its name.
   function choose(anchor) {

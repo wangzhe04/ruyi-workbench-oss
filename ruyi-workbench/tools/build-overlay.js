@@ -116,6 +116,7 @@ const PAYLOAD_FILES = [
   'app/public/js/rail-list.js',
   'app/public/js/rail-order.js',
   'app/public/js/rail-pick.js',
+  'app/public/js/thread-removal.js',
   'app/public/js/rail-rows.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',

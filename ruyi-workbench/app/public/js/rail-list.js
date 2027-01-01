@@ -4,7 +4,7 @@ import { popover } from './popover.js';
 import { clockOf, sinceOf } from './look-time.js';
 import { threadShownTitle } from './thread-facts.js';
 import { createHand, createKeys, menuKeys } from './rail-hand.js';
-import { PART, IN_SIGHT, dayOf, enter, folderKey, folderNames, grow, idsIn, needFolder, place, without, worstOf } from './rail-order.js';
+import { PART, IN_SIGHT, dayOf, enter, folderKey, folderNames, grow, idsIn, needFolder, place, wake, without, worstOf } from './rail-order.js';
 
 // The list on the left in the new look (4.0), drawn: 「now」 on top, below it by day or by folder; a task is one line that opens; each thread in one place
 // (rail-order.js). While the person's hand is in the list (rail-hand.js) the lines stay where they are and only what they say changes.
@@ -134,6 +134,16 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
     if (!active || active === globalThis.document.body || active.classList?.contains('rail-older')) first.querySelector('.steward-board-thread-title')?.focus({ preventScroll: true });
   }
 
+  // A line comes in above the one that the hand is on: the list is moved by as much, so that this one stays under the hand, if the new one is in sight even so.
+  function steady(host) {
+    const lines = () => [...host.querySelectorAll('li.steward-board-thread')], held = lines().find(li => { try { return li.matches(':hover') || li.contains(globalThis.document.activeElement); } catch { return false; } }), was = held?.getBoundingClientRect().top;
+    return id => {
+      let pane = held?.isConnected ? host : null; while (pane && !(pane.scrollHeight > pane.clientHeight && /auto|scroll/.test(globalThis.getComputedStyle(pane).overflowY))) pane = pane.parentElement;
+      const by = pane ? held.getBoundingClientRect().top - was : 0; if (!(by > 0)) return;
+      const fresh = lines().find(li => li.dataset.sessionId === id); pane.scrollTop += by; if (fresh.getBoundingClientRect().top < pane.getBoundingClientRect().top) pane.scrollTop -= by;
+    };
+  }
+
   /* ───── the whole list ───── */
   // groups: the tasks of steward-board.js with their rows. only, kept: one of the numbers on top is pressed. own: the steward opened this thread, not the person.
   function paint(host, groups, selected, { only = '', kept = '', own = false } = {}) {
@@ -144,6 +154,7 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
       known.set(id, { row, group });
       facts.push({ id, task: several ? group.missionId : '', title: group.title, folder, name: threadShownTitle(row, ''), at: Date.parse(row.updatedAt) || 0, since: Date.parse(row.since) || 0, born: row.createdAt, pinned: pinnedOf(row), older: row.older === true, kind: kindOf(row) || (word.mark === 'done' && word.need && row.older !== true ? 'done' : '') });
     }
+    let rose = '';   // the last one that began to wait while the hand was in the list
     const of = new Map(facts.map(fact => [fact.id, fact])), there = new Set(plan ? idsIn(plan) : []);
     names = folderNames(facts.map(fact => fact.folder)); where = put || view.by === 'folder' || only ? new Set() : needFolder(facts, view.where);
     // The person opened a thread that lies in a task: the task is open. He may fold it again; then only this thread stands beneath it.
@@ -156,10 +167,12 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
       if (more) { plan = grow(plan, next(), { may: id => { const fact = of.get(id); return fact.older || !fact.kind && dayOf(fact.at, now) === 3; }, isOpen: task => open.has(task) }); more = Boolean(older?.waits()); }
       if (of.has(here) && !there.has(here) && !idsIn(plan).includes(here)) plan = enter(plan, next(), here);
       plan = without(plan, id => !of.has(id) && (removed(id) || !before.has(id)));
+      const inView = new Set(plan.parts.flatMap(part => part.entries).flatMap(one => (!one.task ? [one.id] : open.has(one.task) ? one.ids : [here])));
+      for (const fact of facts) if (fact.kind === 'wait' && !inView.has(fact.id)) { const woken = wake(plan, next(), fact.id); if (woken !== plan) { plan = woken; rose = fact.id; } }
     }
     anew = false; for (const id of idsIn(plan)) if (!known.has(id)) known.set(id, before.get(id));   // gone meanwhile, by another page: it stays until the hand is away
 
-    const units = new Map(), map = new Map(), all = [];
+    const still = rose ? steady(host) : () => {}, units = new Map(), map = new Map(), all = [];
     const thread = (id, kid = false) => {
       const { row, group } = known.get(id), [key, unit] = line({ ...group, key: id, rows: [row] }, selected); units.set(key, unit);
       return dress(unit.nodes[0], row, selected, { kid, two: plan.two.has(id), gone: !of.has(id), task: group.rows.length > 1 || group.threadCount > 1 ? group.title : '' });
@@ -170,7 +183,7 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
       const entry = heading(map, { ...part, only }), nodes = [];
       for (const one of part.entries) {
         if (!one.task) { nodes.push(thread(one.id)); continue; }
-        nodes.push(taskLine(map, one, jobs.get(one.task) || [], Math.max(...one.ids.map(id => Date.parse(known.get(id).row.updatedAt) || 0))));
+        nodes.push(taskLine(map, one, jobs.get(one.task) || [], Math.max(0, ...(one.ids.length ? one.ids.map(id => Date.parse(known.get(id).row.updatedAt) || 0) : (jobs.get(one.task) || []).map(fact => fact.at)))));
         for (const id of one.ids) if (open.has(one.task) || id === here) nodes.push(thread(id, true));
       }
       if (entry.head) { const end = part.kind === 'away' ? entry.head.lastChild : part === seat ? button : null; reconcile(entry.head, [entry.name, end].filter(Boolean)); }
@@ -179,6 +192,7 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
     if (only && !all.length || put && (!put.length || away.state() === 'failed')) all.push(instead(map, only));
     const end = only ? null : put ? tail(0, map, away) : tail(plan.hidden, map); if (end) all.push(end);
     hand.draws(() => { reconcile(host, all); if (had && order.isConnected) order.focus({ preventScroll: true }); });
+    still(rose);
     sections = map; keys.settle(host, here); arrived(host); pick.draw();
     return { units, sections: new Map(map) };
   }
