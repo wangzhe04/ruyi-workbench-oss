@@ -902,6 +902,8 @@
 :root[data-look="next"] .rail-job-add { position: absolute; z-index: 1; right: 6px; top: calc((var(--look-row) - 24px) / 2); width: 24px; height: 24px; min-height: 0; padding: 0; font-size: var(--fs-sm); opacity: 0; }
 :root[data-look="next"] .rail-job:is(:hover, :focus-within) .rail-job-add { opacity: 1; }
 :root[data-look="next"] .rail-older { display: flex; align-items: center; gap: 4px; width: 100%; height: var(--look-row); min-height: 0; padding: 0 10px 0 34px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--look-fs-note); font-weight: 400; color: var(--ink-2); text-align: left; }
+:root[data-look="next"] .rail-full { margin: 0; padding: 8px 10px 8px 34px; font-size: var(--look-fs-note); color: var(--muted); }   /* so many are older that only the search has them */
+:root[data-look="next"] .rail-list .steward-board-empty > .look-word { margin-left: 8px; }
 :root[data-look="next"] .rail-older:hover { background: var(--look-hover); color: var(--ink); }
 :root[data-look="next"] .app-frame.rail-board .rail-older { padding-left: 8px; }
 :root[data-look="next"] .rail-gh-toggle { min-height: 28px; padding: 0 8px; border-radius: var(--r-sm); font-weight: 400; color: var(--muted); }
@@ -987,11 +989,11 @@
 
 /* several at once: the bar stands where the foot is */
 :root[data-look="next"] .look-rail.is-picking > .look-foot { display: none; }
-:root[data-look="next"] .look-pick { order: 2; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin: 0 4px; padding: 8px 0; border-top: 1px solid var(--line); }
-:root[data-look="next"] .look-pick-count { margin-right: auto; padding-left: 4px; font-size: var(--look-fs-note); font-weight: 600; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
-:root[data-look="next"] .look-pick > button { min-height: 32px; padding: 0 7px; font-size: var(--look-fs-note); white-space: nowrap; color: var(--ink); }
-:root[data-look="next"] .look-pick > .look-danger { color: var(--danger-fg); }
-:root[data-look="next"] .look-pick > .icon-btn { display: inline-grid; place-items: center; width: 32px; padding: 0; border: 0; background: none; color: var(--ink-2); }
+:root[data-look="next"] .rail-picks { order: 2; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin: 0 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+:root[data-look="next"] .rail-picks-count { margin-right: auto; padding-left: 4px; font-size: var(--look-fs-note); font-weight: 600; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+:root[data-look="next"] .rail-picks > button { min-height: 32px; padding: 0 7px; font-size: var(--look-fs-note); white-space: nowrap; color: var(--ink); }
+:root[data-look="next"] .rail-picks > .look-danger { color: var(--danger-fg); }
+:root[data-look="next"] .rail-picks > .icon-btn { display: inline-grid; place-items: center; width: 32px; padding: 0; border: 0; background: none; color: var(--ink-2); }
 /* by time or by folder; which task */
 :root[data-look="next"] .rail-pop { min-width: 176px; }
 :root[data-look="next"] .look-list > .look-item { min-height: 36px; font-size: var(--fs-sm); text-align: left; }
@@ -1597,8 +1599,8 @@
   :root[data-look="next"] .look-nav .lens-btn[aria-pressed="true"]::after { left: 6px; right: 6px; }
   :root[data-look="next"] .look-seek { width: 28px; }
   :root[data-look="next"] #newSessionBtn { padding: 0 2px; gap: 4px; font-size: var(--look-fs-note); }
-  :root[data-look="next"] .look-pick-count { flex: 1 0 calc(100% - 40px); order: -2; }   /* in two rows: how many and the end of it, then what is done with them */
-  :root[data-look="next"] .look-pick > .icon-btn { order: -1; }
+  :root[data-look="next"] .rail-picks-count { flex: 1 0 calc(100% - 40px); order: -2; }   /* in two rows: how many and the end of it, then what is done with them */
+  :root[data-look="next"] .rail-picks > .icon-btn { order: -1; }
 }
 @container frame (width < 1120px) {
   :root[data-look="next"] .app-body { --rail-w: max(224px, calc(var(--beside) - 24px)); }

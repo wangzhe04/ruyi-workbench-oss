@@ -70,12 +70,27 @@ test('one number alone: its threads in one list; the one that was opened there s
 
 test('under the hand: more of the old ones come to the end of their part, and nothing that stands there moves', async () => {
   const { place, grow, idsIn } = await load(), old = Array.from({ length: 120 }, (_, n) => fact('o' + n, (10 + n) * DAY, n % 7 ? {} : { task: 'm' + (n % 3), title: 't' })), before = [fact('r', 3, { kind: 'run' }), fact('a', 20), ...old];
-  const plan = place(before, { now: NOW });
+  const plan = place(before, { now: NOW }), may = id => id.startsWith('o');
   // Meanwhile one has finished, one waits and one is new; and the person asks for more.
-  const next = place([fact('r', 3), fact('a', 1, { kind: 'wait' }), fact('n', 0), ...old], { now: NOW, limit: 100 }), more = grow(plan, next);
+  const next = place([fact('r', 3), fact('a', 1, { kind: 'wait' }), fact('n', 0), ...old], { now: NOW, limit: 100 }), more = grow(plan, next, { may });
   for (const [at, part] of plan.parts.entries()) part.entries.forEach((entry, n) => { const now = more.parts[at].entries[n]; assert.equal(now.id, entry.id); if (entry.ids) assert.deepEqual(now.ids.slice(0, entry.ids.length), entry.ids); });
   const ids = idsIn(more); assert.equal(new Set(ids).size, ids.length); assert.ok(ids.length > idsIn(plan).length + 50); assert.equal(more.hidden, next.hidden); assert.deepEqual(more.two, plan.two);
-  assert.equal(show(more)[0], 'now: r'); assert.ok(show(more)[1].startsWith('d:0: a'));
+  assert.equal(show(more)[0], 'now: r'); assert.ok(show(more)[1].startsWith('d:0: a')); assert.ok(!ids.includes('n'), 'the new one was not asked for: it comes when the hand has gone');
+  // A task that stands open keeps its lines: its older threads come later, and are counted as still to come.
+  const task = [fact('t1', 5, { task: 'm', title: 'T' })], now = place(task, { now: NOW }), then = place([...task, fact('t2', 30 * DAY, { task: 'm', title: 'T' })], { now: NOW });
+  assert.deepEqual(show(grow(now, then)), ['d:0: T[t1 t2]']); const held = grow(now, then, { isOpen: id => id === 'm' }); assert.deepEqual([show(held), held.hidden], [['d:0: T[t1]'], 1]);
+});
+
+test('under the hand, by folder: what was asked for stands behind everything, and not in the folders further up', async () => {
+  const { place, grow, idsIn } = await load(), here = [fact('a', 5, { folder: 'D:/a' }), fact('b', 6, { folder: 'D:/b' })], old = [fact('x', 20 * DAY, { folder: 'D:/a' }), fact('y', 21 * DAY, { folder: 'D:/b' }), fact('z', 22 * DAY, { folder: 'D:/a' })];
+  const plan = place(here, { now: NOW, by: 'folder' }), more = grow(plan, place([...here, ...old], { now: NOW, by: 'folder' })); assert.deepEqual(idsIn(more).slice(0, 2), ['a', 'b']);
+  assert.deepEqual(show(more).slice(1), ['f:d:/a: a', 'f:d:/b: b', 'f:d:/a+: x z', 'f:d:/b+: y']); const again = grow(more, place([...here, ...old, fact('w', 23 * DAY, { folder: 'D:/a' })], { now: NOW, by: 'folder' })); assert.deepEqual(show(again).at(-1), 'f:d:/a++: w'); assert.equal(new Set(again.parts.map(part => part.key)).size, again.parts.length);
+});
+
+test('under the hand: the thread that one has just opened comes to its place, and nothing else does', async () => {
+  const { place, enter } = await load(), plan = place([fact('a', 5), fact('b', 6, { task: 'm', title: 'T' })], { now: NOW });
+  const next = place([fact('a', 5, { kind: 'run' }), fact('b', 6, { task: 'm', title: 'T' }), fact('c', 1, { task: 'm', title: 'T' }), fact('n', 0), fact('w', 0, { kind: 'wait' })], { now: NOW, here: 'c' });
+  assert.deepEqual(show(enter(plan, next, 'c')), ['d:0: a T[b c]']); assert.deepEqual(show(enter(plan, next, 'n')), ['d:0: a T[b] n']); const waits = enter(plan, next, 'w'); assert.deepEqual(show(waits), ['d:0: a T[b]', 'now: w']); assert.ok(waits.two.has('w')); assert.deepEqual(show(plan), ['d:0: a T[b]']); assert.equal(enter(plan, next, 'nobody'), plan);
 });
 
 test('taken away: the thread goes, a task or a part without any goes with it, and the others stay', async () => {
@@ -101,5 +116,5 @@ test('a thread says its folder when another one begins like it in another folder
 });
 
 test('what was put away is one list, newest first', async () => {
-  const { place } = await load(); assert.deepEqual(show(place([fact('a', 9000), fact('b', 20, { task: 'm', title: 'T' })], { now: NOW, by: 'away' })), ['away: b a']);
+  const { place } = await load(); assert.deepEqual(show(place([fact('a', 9000), fact('b', 20, { task: 'm', title: 'T' })], { now: NOW, by: 'away' })), ['away: b a']); assert.deepEqual(show(place([], { now: NOW, by: 'away' })), ['away:'], 'its heading has the way back, so it is there without any, too');
 });

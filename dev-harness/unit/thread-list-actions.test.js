@@ -329,3 +329,29 @@ test('a repaint looks up a model name only for the lines that print it', async (
   assert.match(rowOf('b').querySelector('[data-chip="model"]').textContent, /Model M/, 'a line with a choice of its own says it');
   assert.equal(rowOf('a').querySelector('[data-chip="model"]'), null);
 });
+
+// The new look leaves many threads out of the list (folded, older). What goes on in one of them is no reason to draw all the others again, twice a second;
+// and the session of a row is looked up, not searched for in all the sessions.
+test('new look: a thread without a line that says something does not draw the whole list each time; one drawing reads each session a few times', async () => {
+  const heard = [], says = (sessionId, iterations) => heard.forEach(work => work({ sessionId, tool: 'bash', iterations }));
+  document.documentElement.setAttribute('data-look', 'next'); page.add('button', 'railArchivedBtn'); let reads = 0; const N = 120;
+  try {
+    const rows = Array.from({ length: N }, (_, at) => row('s' + at, { seenTurnSeq: 2, updatedAt: old(at) }));
+    const sessions = rows.map(item => { const one = session(item.sessionId, { title: item.title }); delete one.id; return Object.defineProperty(one, 'id', { enumerable: true, get() { reads += 1; return item.sessionId; } }); });
+    await open({ rows, sessions }); board.setEventStream({ on: (name, work) => { if (name === 'thread.live') heard.push(work); } }); assert.ok(rowOf('s0')); assert.equal(rowOf('s100'), null, 'older, and not asked for'); assert.ok(heard.length);
+    document.dispatchEvent(new globalThis.CustomEvent('ruyi:rail')); await page.wait(5); reads = 0; board.syncRail(); board.renderRail(); const once = reads; assert.ok(once <= N * 8, `${once} reads for ${N} sessions`);
+    says('s100', 1); await page.wait(20); says('s100', 1); reads = 0; for (let n = 2; n < 12; n += 1) says('s100', n); assert.equal(reads, 0, `${reads} reads for ten words`);
+  } finally { document.documentElement.removeAttribute('data-look'); }
+});
+
+// The list does not change while a menu is open. So a thread may have begun to run although its line says that it rests: "delete" is then meant for a resting one.
+test('"Delete" means the thread as its line shows it: one at rest is deleted only if it still rests, and once more if the person insists', async () => {
+  await open({ rows: [row('a', { title: 'Letter' }), row('b', { activeTurn: true, aggregateState: 'running' })] }); const domain = await sessions(); void domain;
+  const answer = page.api, asked = () => page.calls.filter(one => one.method === 'DELETE').map(one => [one.url.split('/').pop(), one.body]), remove = async id => { openMenu(id); rowOf(id).querySelector('[data-session-action="delete"]').click(); await page.wait(30); document.body.click(); await page.wait(10); };
+  page.api = (url, options) => { const body = JSON.parse(options.body || '{}'); return options.headers?.['x-http-method'] === 'DELETE' && body.resting ? new Response(JSON.stringify({ ok: false, error: { code: 'session.at_work', params: {}, message: 'at work' } }), { status: 409, headers: { 'content-type': 'application/json' } }) : answer(url, options); };
+  openMenu('a'); server.rows = [row('a', { title: 'Letter', activeTurn: true, aggregateState: 'running' }), server.rows[1]]; await board.refreshBoard(); await page.wait(10);
+  rowOf('a').querySelector('[data-session-action="delete"]').click(); await page.wait(30);
+  assert.deepEqual(asked(), [['a', { resting: true, turnSeq: 2 }]]); assert.ok(rowOf('a')); assert.match(document.getElementById('toastTray').textContent, /session.at_work/);
+  document.body.click(); await page.wait(10); await remove('b'); assert.deepEqual(asked().at(-1), ['b', {}], 'this one is shown running: it is meant');
+  await remove('a'); assert.deepEqual(asked().at(-1), ['a', {}], 'the person was told, and insists');
+});

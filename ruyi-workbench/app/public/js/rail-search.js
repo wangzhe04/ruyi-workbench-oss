@@ -110,8 +110,8 @@ export function nameGuess(t, row) {
 }
 
 // pieces：{ el, t, unit(group, hit), section(key, count, open), isOpen(key), reconcile(parent, nodes), repaint(), narrow() }，都由 steward-board.js 给。
-// narrow()：左栏只剩一列点（≤980）。「再看几条」摆不下，猜的那几条就全画出来。
-export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repaint, narrow = () => false }) {
+// narrow()：左栏只剩一列点（≤980）。「再看几条」摆不下，猜的那几条就全画出来。plain()：旧界面，还在建索引时照旧两组都摆着。
+export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repaint, narrow = () => false, plain = () => false }) {
   let more = '';   // 点过「再看几条」的那个查询词
 
   // 一句话，内容变了才改字：组里的行不跟着重建。
@@ -142,7 +142,7 @@ export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repa
     const { words, related, total } = filter.sections;
     // 什么都还没找到、索引还在建：上面那一句（session-experience.js）已经说了建到哪里，这里不再说第二遍，也不摆空的两组。
     const state = filter.state;
-    const building = !words.length && !related.length && (state.loading || state.continuing || (state.lexicalPreview && !state.canResume)) && state.coverage?.complete !== true && state.coverage?.phase !== 'paused';
+    const building = !plain() && !words.length && !related.length && (state.loading || state.continuing || (state.lexicalPreview && !state.canResume)) && state.coverage?.complete !== true && state.coverage?.phase !== 'paused';
     if (building) { reconcile(host, []); return { units, sections, count: 0, nothing: '' }; }
     put('searchWords', words, total, shown => (shown ? (total > words.length ? t('session.searchWordsMore', { shown: words.length, total }) : '') : say(wordsNotice(filter.state, words.length, filter.gone))));
     if (asked || related.length) {
