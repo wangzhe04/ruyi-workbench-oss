@@ -172,6 +172,16 @@ class Windows:
         self._u.GetClassNameW(handle, text, 256)
         return text.value
 
+    def base(self, handle):
+        """Which plain Windows control it is, also when a program gave it a name of its own (TMemo): as the control itself says it (OBJID_QUERYCLASSNAMEIDX). None: none of them, or it says nothing."""
+        said = ctypes.c_size_t()
+        self._u.SendMessageTimeoutW(w.HWND(handle), 0x003D, w.WPARAM(0), w.LPARAM(ctypes.c_int(0xFFFFFFF4).value), 2, 300, ctypes.byref(said))
+        return said.value - 65536 if 65536 <= said.value < 65600 else None
+
+    def turn(self, handle, page):
+        """Another page of a plain tab control (TCM_SETCURFOCUS): the control asks and tells its program itself, as when a person clicks. Without waiting for a program that hangs."""
+        return bool(self._u.SendMessageTimeoutW(w.HWND(handle), 0x1330, w.WPARAM(page), w.LPARAM(0), 2, 5000, ctypes.byref(ctypes.c_size_t())))
+
     def tell(self, handle, what):
         """What a plain Windows control says to the window around it when a person has used it (WM_COMMAND). It is not waited for: the program may open a box."""
         above = self._u.GetAncestor(handle, 1)

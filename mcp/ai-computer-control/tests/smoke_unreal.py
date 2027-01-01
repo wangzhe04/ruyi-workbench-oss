@@ -1123,6 +1123,8 @@ def test_stop_key():
     row.link = types.SimpleNamespace(tool=lambda *a: (tried.append(time.monotonic()), time.sleep(0.05), (_ for _ in ()).throw(tools.Gone("x")))[2])
     began = time.monotonic()
     check(row._as_before("1", began + 0.3) is False and time.monotonic() - began < 2 and tried, f"an editor that does not answer is not asked any more once the key would be up by itself: it could be the next game by then ({len(tried)})")
+    tried.clear()
+    check(row._as_before("1", time.monotonic() - 1) is False and len(tried) == 1, "and once it is asked in any case, also when the word comes just as the time is over")
     for what in ("with the stop key switched off", "stopped and allowed again in the middle"):
         off = "off" in what
         lab.again(**({"stop_key": "off"} if off else {}))

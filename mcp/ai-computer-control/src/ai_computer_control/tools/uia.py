@@ -531,7 +531,7 @@ def _confirm_set_value(ctrl, text: str) -> dict:
     a, b = _norm_text(value), _norm_text(text)
     if source == "text_pattern":  # document ranges often carry a trailing newline
         a, b = a.rstrip("\n"), b.rstrip("\n")
-    if a == b:
+    if a == b or a == b + "\n" and "RICHEDIT" in str(_read(lambda: ctrl.ClassName)).upper():      # a RichEdit always ends its text with a line end of its own
         return {"confirmed": True, "read_back_via": source}
     return {"confirmed": False, "read_back_via": source, "actual": value}
 
@@ -589,6 +589,18 @@ def _write_value(ctrl, text: str, sure=lambda *_: None, real=True) -> str:
     return "sendkeys"
 
 
+def _turned(ctrl):
+    """Another page of a plain tab control. When it is chosen through the accessibility interface, only the tab looks chosen: the program hears nothing and shows the page before."""
+    tabs = ctrl.GetParentControl()
+    handle = tabs.NativeWindowHandle
+    pages = [one for one in tabs.GetChildren() if _kind(one) == "TabItem"]
+    where = lambda one: (one.Name, str(one.BoundingRectangle))      # those of WinForms have no number of their own (GetRuntimeId is empty)
+    at = [n for n, one in enumerate(pages) if where(one) == where(ctrl)]
+    if len(at) != 1 or front.WINDOWS.base(handle) != 15 or front.WINDOWS.styles(handle)[0] & 0x0100:      # TCS_BUTTONS: there only the focus would go to it
+        return None
+    return lambda: front.WINDOWS.turn(handle, at[0])
+
+
 def _told_of(ctrl, kind, sure, text=""):
     """Three plain Windows controls keep quiet when they are used from outside: a field of several lines, a list that folds out, and a list whose line is chosen.
     The text stands there, but the program goes by the old one: it does not ask to save, and uses what was chosen before. So it is told what it hears when a
@@ -600,12 +612,15 @@ def _told_of(ctrl, kind, sure, text=""):
     if not handle:
         return
     name, style = front.WINDOWS.class_name(handle).upper(), front.WINDOWS.styles(handle)[0]
-    if (name == "EDIT" or ".EDIT." in name) and style & 0x0004:      # ES_MULTILINE -> EN_CHANGE
+    which = front.WINDOWS.base(handle)
+    if (which == 4 or name == "EDIT" or ".EDIT." in name) and style & 0x0004:      # ES_MULTILINE -> EN_CHANGE
         tell(0x0300)
-    elif (name == "COMBOBOX" or ".COMBOBOX." in name) and style & 0x0003 == 0x0003 and _confirm_set_value(ctrl, text)["confirmed"]:      # CBS_DROPDOWNLIST -> CBN_SELENDOK, CBN_SELCHANGE
+    elif (which == 5 or name == "COMBOBOX" or ".COMBOBOX." in name) and style & 0x0003 != 0x0003:      # words can be typed into it -> CBN_EDITCHANGE
+        tell(5)
+    elif (which == 5 or name == "COMBOBOX" or ".COMBOBOX." in name) and _confirm_set_value(ctrl, text)["confirmed"]:      # CBS_DROPDOWNLIST -> CBN_SELENDOK, CBN_SELCHANGE
         tell(9)
         tell(1)
-    elif (name == "LISTBOX" or ".LISTBOX." in name) and style & 0x0001:      # LBS_NOTIFY -> LBN_SELCHANGE
+    elif (which == 0 or name == "LISTBOX" or ".LISTBOX." in name) and style & 0x0001:      # LBS_NOTIFY -> LBN_SELCHANGE
         tell(1)
 
 
@@ -912,7 +927,7 @@ def _switch(act: str, ctrl, name, how, state, wanted, info: dict, look) -> dict:
     done = (lambda: wanted(before, _read(lambda: state(pattern)))) if before is not None else None
 
     def do():
-        _do(how(pattern), look.sure)
+        _do((_read(partial(_turned, ctrl)) if act == "select" and _kind(ctrl) == "TabItem" else None) or how(pattern), look.sure)
         if act == "select" and _read(lambda: _kind(ctrl)) == "RadioButton" and _read(lambda: state(pattern)) == "not selected":
             # WinForms says yes to the choice of a round button and does nothing. What a click on it does is its other way, and to choose it twice is to choose it once.
             old = _read(lambda: ctrl.GetLegacyIAccessiblePattern())

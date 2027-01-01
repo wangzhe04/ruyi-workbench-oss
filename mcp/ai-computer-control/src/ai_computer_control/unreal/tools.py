@@ -563,7 +563,7 @@ class Row:
     def _as_before(self, code, until=float("inf")):
         """True when the editor has done it. Not over _ask: this has to be done also when the person has stopped Ruyi, and doing it twice changes nothing."""
         end = min(time.monotonic() + 60, until)
-        while time.monotonic() < end:
+        while True:      # once in any case: the word may come just when the time is over
             try:
                 self.link.tool(f"{PYTHON}.execute_python", {"script": {"content": code, "language": "Python"}}, 20)
                 return True
@@ -572,8 +572,9 @@ class Row:
                     return False
             except Gone:
                 pass
+            if time.monotonic() + 1 >= end:
+                return False
             time.sleep(1)
-        return False
 
     def _stop(self, step):
         if not self._ask(f"{APP}.IsPIERunning"):

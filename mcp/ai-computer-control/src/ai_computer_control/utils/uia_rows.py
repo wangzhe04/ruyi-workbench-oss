@@ -78,7 +78,7 @@ def client():
 
 def plain(words):
     """Of the class of the plain field of Windows: with several lines it is a Document for the interface that leaves the focus alone, and was an Edit before."""
-    return (words or "").upper() == "EDIT"
+    return (words or "").upper() == "EDIT" or "RICHEDIT20" in (words or "").upper()      # also those of WinForms
 
 
 def _kind(get):

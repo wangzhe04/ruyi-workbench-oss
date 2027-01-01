@@ -12,7 +12,7 @@ PRESSED = frozenset({"Button", "SplitButton", "Hyperlink", "MenuItem", "Image", 
 # Rather once too often: a row of steps ends before it, and the same press in a call of its own goes through. The longer ones first: what is found is also told.
 WORDS = re.compile(
     r"\b(deletes? (?:permanently|forever)|permanently deletes?|send|deletes?|remove|erase|wipe|discard|don.?t save|uninstall|pay|pay now|buy|purchase|donate|check ?out|submit|publish|"
-    r"transfer|unsubscribe|overwrite|replace|(?:place|confirm) (?:the |my |your )?order|order now|empty (?:the )?(?:recycle bin|trash)|empty|format (?:disk|drive))\b|^post\b"
+    r"transfer|unsubscribe|overwrite|replace|(?:place|confirm|complete|submit) (?:the |my |your )?(?:order|purchase|payment)|order now|refund|renew|top up|empty (?:the )?(?:recycle bin|trash)|empty|format (?:disk|drive))\b|^post\b"
     r"|永久删除|彻底删除|发送|发出|发布|发表|删除|移除|清空|付款|支付|购买|下单|结算|转账|汇款|充值|续费|提交|卸载|抹掉|格式化|覆盖|替换|不保存|放弃|注销|退订|退款", re.IGNORECASE)
 _YES = re.compile(r"^\W*(yes|ok|okay|confirm|continue|proceed|是|是的|好|好的|确定|确认|继续)\b", re.IGNORECASE)
 _NO = re.compile(r"^\W*(no|否|不|不用|不要)\b", re.IGNORECASE)

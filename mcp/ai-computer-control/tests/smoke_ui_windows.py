@@ -248,12 +248,15 @@ def there():
              ("Lamps", dict(control_type="ListItem")), ("Second", dict(control_type="TabItem")), ("Sort", dict(control_type="MenuItem"))]
     for kind, acts, how in (("plain", plain, dict(extra=0, fields=True, usual=True)), ("WinForms", forms, dict(forms=True))):
         with Window(**how) as w:
+            said = lambda w=w: next((m["name"] for m in uia.ui_find(name="done ", window_title=w.title).get("matches", [])), "")
             for name, more in acts:
-                took[:], was = [], active(w.handle)
+                took[:], was, count = [], active(w.handle), said()
                 out = step(w, name, **more)
                 now = active(w.handle)
                 # The call itself takes some milliseconds. Two seconds are the time for which Windows tries to fetch a window to the front.
                 check(out.get("ok") and out.get("seen") and took and max(took) < 1000, f"{kind}: {out.get('control', name)} {more.get('action', '')} ({step.took:.0f} ms, the call {sum(took):.0f}), {'another focus within it' if now != was else 'its focus stays'}{'' if out.get('seen') else ' ' + str(out)[:300]}")
+                if kind == "WinForms" and name != "Sort":      # the program says itself whether it has heard of it; a page that only looks chosen is none
+                    check(said() != count, f"{kind}: and the program has heard of it ({name}: {count} -> {said()})")
 
 
 def test_told():
