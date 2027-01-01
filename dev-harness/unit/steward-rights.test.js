@@ -21,7 +21,7 @@ const s = require('../lib/server-internals').loadServerInternals(['STEWARD_RIGHT
 const LEVELS = ['careful', 'usual', 'free'];
 const AGREED = {
   said: ['do', 'do', 'do'], carry: ['ask', 'do', 'do'], answer: ['ask', 'grounds', 'do'], allow: ['ask', 'rules', 'do'],
-  model: ['ask', 'never', 'do'], memory: ['ask', 'never', 'do'], shelve: ['ask', 'never', 'do'], own: ['never', 'never', 'do'],
+  model: ['ask', 'never', 'do'], memory: ['ask', 'said', 'do'], shelve: ['ask', 'never', 'do'], own: ['never', 'never', 'do'],
   folder: ['ask', 'auto', 'listed'], settings: ['ask', 'small', 'told'], widen: ['ask', 'said', 'said'], read: ['ask', 'lasting', 'undo'], heard: ['ask', 'outward', 'danger'],
 };
 const ACTS = Object.keys(AGREED).filter(act => !['read', 'heard'].includes(act));
@@ -38,7 +38,7 @@ test('every act at every level, with every combination of the facts', () => {
   // The same rules in other words: first what is not possible, then the person's own press, then what always asks, then the level.
   const should = (act, level, f) => {
     const ownWork = act === 'own';
-    if (ownWork && level !== 'free' || ['model', 'memory', 'shelve'].includes(act) && level === 'usual') return 'never';
+    if (ownWork && level !== 'free' || ['model', 'shelve'].includes(act) && level === 'usual') return 'never';
     if (f.pressed) return 'do';
     if (f.always) return 'ask';
     if (!f.said && (f.held || f.viewing)) return 'ask';

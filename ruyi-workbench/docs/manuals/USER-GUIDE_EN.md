@@ -888,26 +888,33 @@ Settings → **Steward** → **Steward's rights** (4.0, new look). The default i
 - **Careful**: what you ask for is done. What the steward wants to do by itself, and also approving a thread's request,
   changing a thread's folder, changing settings and letting a thread do more, becomes a button for you. Everything under
   "Adjust one by one" is off and cannot be pressed.
-- **As now**: the same as before; the next two parts describe this level. One thing is stricter: a forced push, deleting
-  outside the thread's folder and reading keys were sometimes approved by the steward. Now these always need your yes, as
+- **As now**: the same as before; the next two parts describe this level. One thing is stricter: a forced push, publishing a
+  package, deleting outside the thread's folder, reading keys and a command too long to be seen whole were sometimes approved by the steward. Now these always need your yes, as
   listed below.
 - **Free hand**: when a thread stops to ask, the steward says yes for you, also for threads that ask at every step, and
   whether you are there or not. It answers a thread's questions without needing grounds, and it changes a thread's folder
   and the settings (not rights and connectors) without asking first. Afterwards it tells you in one line of its answer and writes it into the action
-  log, with the way back where there is one. Everything under "Adjust one by one" is on, and you can switch off single items.
+  log, with the way back where there is one. Everything under "Adjust one by one" is on, and you can switch off single items. When you leave
+  Free hand and choose it again, they are all on again.
+
+In the table, "when you ask" means a turn that a message of yours began, and "while you are away" a turn that the steward began
+by itself (a look at its time, a thread that reports). It does not matter whether you sit at the computer.
+
+You also see what did not go through. Whatever the steward did, wanted to do or was refused in a turn has a line or a button
+under the answer that names the thread, also when the turn failed or you stopped it.
 
 Going to Free hand asks you once. Going back does not. **Only you can change this.** The steward cannot, and neither can a
 button that it offers.
 
 **What always needs your yes, at every level:**
 
-- What cannot be brought back: emptying the trash, deleting outside the thread's folder, a forced push, deleting a
-  repository or a database, formatting. Also shutting down and changes to the registry.
+- What cannot be brought back: emptying the trash, deleting outside the thread's folder, a forced push, publishing
+  a package, deleting a repository or a database, formatting. Also shutting down and changes to the registry.
 - Mail, and messages sent through a connector.
 - Payments and paid generation.
 - Reading passwords and keys, signing in and changing accounts, giving others access, switching off a protection such as
   the firewall or the check of certificates.
-- A command that cannot be read whole.
+- A command that cannot be read whole: put together or encoded, or so long that the steward sees only its beginning.
 - The steward's own rights, and switching a thread to "Never asks".
 - While you are away: creating, deleting or running a scheduled task early.
 
@@ -918,16 +925,18 @@ is written, and some ways of writing are not recognized.
 **What a web page, a file, a mail or a thread says is never taken for your instruction, and never gives the steward more
 rights.** At Free hand:
 
-- Once the steward has read a web page or a file, it asks you in that turn before anything that cannot be undone, and before
-  answering a question, changing a setting, remembering something or creating a scheduled task.
-- Once a thread has read a web page, it needs your yes for a plan, to delete, push, send, go online, install or close
-  programs, and to change something through a connector.
-- Once the steward has read what such a thread wrote, the same steps of other threads need your yes as well, and so do
-  changing a setting, remembering something and creating a scheduled task.
-- All this holds up to and with the turn in which you next say something. A setting or a memory that you ask for yourself in
-  that turn is done.
+- In the turn in which the steward has read a web page or a file, it asks you before anything that cannot be undone, and before
+  stopping a thread, answering a question, changing a setting, remembering something, or creating or deleting a scheduled task.
+  If your message asked for stopping a thread or deleting a scheduled task, it does so directly.
+- Once a thread has read a web page, it needs your yes to push, send or go online. Threads on "Asks every step" and "Changes
+  files freely" also need it for a plan, to delete, install or close programs, and to change something through a connector.
+- Once the steward has read a web page, or what such a thread wrote, threads on "Asks every step" and "Changes files freely"
+  need your yes for the same steps until you next say something.
+- After you have spoken again, the steward goes on as usual.
 
-At Free hand the steward also says yes to `git push`, to publishing a package and to requests that go out. If you do not want
+Whatever the steward does by itself at Usual, it also does by itself at Free hand.
+
+At Free hand the steward also says yes to an ordinary `git push` or `docker push` and to requests that go out. If you do not want
 that, untick "Let the steward approve some requests under its rules" under "Adjust one by one"; the rest stays as it is.
 
 ### What the steward does directly and what needs your click
@@ -954,7 +963,7 @@ check says no, you get a button. The check can be wrong, so sometimes you still 
 clearly asked for.
 
 **After the steward read external content.** In that turn, changing settings, writing memory and approving requests become
-buttons. Opening threads and passing on messages go on as usual, but when such a thread wants to send something out, push to
+buttons, and it stops a thread or deletes a scheduled task only if your message asked for it. Opening threads and passing on messages go on as usual, but when such a thread wants to send something out, push to
 a remote or reach the internet, it still waits for you.
 
 **When a thread asks a question while you are away**, the steward answers only in two cases:
@@ -985,9 +994,8 @@ that button for you within the rules**, so a scheduled task does not sit blocked
    of you (the permission dialog, the pending-items tray or the right pane), the steward stays out of it** — that one
    waits for your own hand until you minimize it or have been away for more than a minute.
 4. **Not one** of the matched rules is a floor item (floor items are listed below).
-5. The command text was **scanned in full** and is no longer than **the 1,200 characters the steward can actually
-   see** — what it receives is a 1,200-character excerpt of the command, so a command that is too long, a scan that
-   was truncated, or an excerpt that was itself cut off all block delegation: **it may not approve what it
+5. The command text was **scanned in full** and **the steward sees all of it** (up to 6,000 characters, so a long command
+   of 4,000 fits). A longer one, or one whose scan was cut off, blocks delegation: **it may not approve what it
    cannot see**.
 6. The command contains no **concatenation, encoding, or evaluation** — indirect constructions such as
    `& ('shut' + 'down')`, which spell a keyword out at run time. The rules cannot tell what such a command really

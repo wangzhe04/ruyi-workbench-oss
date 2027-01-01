@@ -124,14 +124,15 @@ async function goesOn(session) {
   window(1000000); session.kind = 'steward'; await app.saveSession(session);
   assert.equal((await app.runStewardTurn({ trigger: 'user', message: '现在到哪一步了' })).ok, true);
   const before = asked.findLast(row => !row.summary).text, live = await app.loadSession('steward');
+  const from = Number(live.turnSeq) || 0;   // the count only goes up (02 sessionRoundHighWater): a copy with a lower one would be taken for an old copy
   for (let i = 0; i < 40; i++) for (const [role, content] of [['user', filler + i], ['assistant', '好。' + filler]]) {
-    live.messages.push({ role, content, turnSeq: 100 + i, createdAt: new Date().toISOString(), ...(role === 'user' ? { meta: { origin: 'inbox' } } : {}) }); live.providerHistory.push({ role, content });
+    live.messages.push({ role, content, turnSeq: from + 1 + i, createdAt: new Date().toISOString(), ...(role === 'user' ? { meta: { origin: 'inbox' } } : {}) }); live.providerHistory.push({ role, content });
   }
-  live.turnSeq = 140; live.providerHistoryCursor = live.messages.length; await app.saveSession(live); window(32000);
+  live.turnSeq = from + 40; live.providerHistoryCursor = live.messages.length; await app.saveSession(live); window(32000);
   assert.equal((await app.runStewardTurn({ trigger: 'user', message: '继续' })).ok, true); assert.ok(asked.some(row => row.summary), 'there was a summary');
   return { before, after: asked.findLast(row => !row.summary).text };
 }
-const talk = async (...rows) => { await app.stewardArchiveConversation({}, new Date().toISOString(), { reset: true }); return Object.assign(await app.loadSession('steward'), { messages: rows.map(([role, content, hoursAgo, turnSeq, more]) => ({ role, content, turnSeq, createdAt: new Date(Date.now() - hoursAgo * 3600000).toISOString(), ...more })), turnSeq: 9 }); };
+const talk = async (...rows) => { await app.stewardArchiveConversation({}, new Date().toISOString(), { reset: true }); const live = await app.loadSession('steward'); return Object.assign(live, { messages: rows.map(([role, content, hoursAgo, turnSeq, more]) => ({ role, content, turnSeq, createdAt: new Date(Date.now() - hoursAgo * 3600000).toISOString(), ...more })), turnSeq: Math.max(9, Number(live.turnSeq) || 0) }); };
 
 test('[7] the talk is kept for 24 hours: after the clearing the model knows the wishes of this morning, before and after a summary', async () => {
   const mine = WISHES.slice(0, 3), session = await talk(['user', '前天说的', 48, 1], ['assistant', '好。', 48, 1], ...mine.flatMap((wish, i) => [['user', wish, 3, 2 + i], ['assistant', '记住了。', 3, 2 + i]]));

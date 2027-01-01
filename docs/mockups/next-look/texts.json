@@ -386,14 +386,14 @@
  {
   "key": "settings.steward.group.permissionHint",
   "do": "keep",
-  "zh": "新线程默认使用此权限档，每条线程可随时单独改。管家代你答复的范围也由此档决定。",
-  "en": "Default permission tier for new threads; each thread can override it anytime. Also governs how much the steward may answer on your behalf."
+  "zh": "新线程默认使用此权限档，每条线程可随时单独改。管家权限是「照现在」时，他代你答复的范围也由此档决定。",
+  "en": "Default permission tier for new threads; each thread can override it anytime. While the steward's rights are at \"As now\", it also governs how much the steward may answer on your behalf."
  },
  {
   "key": "settings.steward.group.autoHint",
   "do": "keep",
-  "zh": "仅对「改文件不问」及更高权限的线程生效，「每步都问」的线程一律只提议、不自动执行。",
-  "en": "Applies only to threads at \"Edit files without asking\" or higher. \"Ask me every step\" threads receive suggestions only."
+  "zh": "「每步都问」和「只做计划」的线程，回答提问和同意操作仍先问你，其余照做。",
+  "en": "For threads on \"Ask me every step\" and \"Plan only\", answers and approvals still come to you. The rest goes ahead."
  },
  {
   "key": "settings.steward.auto.retryHint",
@@ -416,8 +416,8 @@
  {
   "key": "settings.steward.auto.newThreadHint",
   "do": "short",
-  "zh": "定时任务到点或任务接力时自动新建线程，无需确认",
-  "en": "Opens new threads automatically for scheduled runs and task hand-offs."
+  "zh": "你不在时，需要就自己新开一条线程接着做，关闭则仅提议",
+  "en": "While you are away, opens a new thread when the work needs one; suggests only when off."
  },
  {
   "key": "settings.steward.auto.answerHint",
@@ -762,8 +762,8 @@
  {
   "key": "settings.steward.auto.scheduleHint",
   "do": "short",
-  "zh": "未绑线程时由管家决定续跑或新开，管家未响应则自动新开",
-  "en": "When a task is not tied to a thread, the steward decides whether to continue one or open a new one. If the steward does not respond, a new thread is opened."
+  "zh": "没指定线程的任务，由管家决定续跑或新开。关掉或管家没回应，就按排好的自己新开一条。都不会问你。",
+  "en": "When a task is not tied to a thread, the steward continues one or opens a new one. If this is off, or the steward does not respond, the task opens its own as planned. Neither asks you."
  },
  {
   "key": "settings.steward.auto.continueUnfinishedHint",

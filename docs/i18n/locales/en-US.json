@@ -6120,12 +6120,12 @@
   ,"settings.steward.failed": "That did not go through: {{error}}"
   ,"settings.steward.shieldTitle": "Default permission for new threads: {{mode}}"
   ,"settings.steward.group.permission": "Default permission for new threads"
-  ,"settings.steward.group.permissionHint": "Default permission tier for new threads; each thread can override it anytime. Also governs how much the steward may answer on your behalf."
+  ,"settings.steward.group.permissionHint": "Default permission tier for new threads; each thread can override it anytime. While the steward's rights are at \"As now\", it also governs how much the steward may answer on your behalf."
   ,"settings.steward.defaultPermission": "Default permission"
   ,"settings.steward.permissionSaved": "Saved value: {{value}}"
   ,"settings.steward.permissionUnknown": "This value is outside the four settings; it is shown as-is and nothing was rewritten."
   ,"settings.steward.group.auto": "What the steward may do on its own"
-  ,"settings.steward.group.autoHint": "Applies only to threads at \"Edit files without asking\" or higher. \"Ask me every step\" threads receive suggestions only."
+  ,"settings.steward.group.autoHint": "For threads on \"Ask me every step\" and \"Plan only\", answers and approvals still come to you. The rest goes ahead."
   ,"settings.steward.auto.retry": "Retry once after a failure"
   ,"settings.steward.auto.retryHint": "Retries once on transient thread failures, then asks you if it fails again."
   ,"settings.steward.auto.resume": "Resume after a restart"
@@ -6136,7 +6136,7 @@
   ,"settings.steward.auto.relay": "Hand off within a task"
   ,"settings.steward.auto.relayHint": "Passes conclusions to the next thread in the same task automatically; suggests only when off."
   ,"settings.steward.auto.newThread": "Open a new thread when needed"
-  ,"settings.steward.auto.newThreadHint": "Opens new threads automatically for scheduled runs and task hand-offs."
+  ,"settings.steward.auto.newThreadHint": "While you are away, opens a new thread when the work needs one; suggests only when off."
   ,"settings.steward.auto.answer": "Answer a thread's question for you while you are away"
   ,"settings.steward.auto.answerHint": "Answers verbatim when covered by memory or your brief. For open implementation choices, the steward decides and marks the decision as its own. Questions involving money, deletion, external sends, accounts, or passwords always go to you. Every answer given on your behalf is written to the activity log."
   ,"settings.steward.auto.exemptDelegation": "Let the steward approve some requests under its rules"
@@ -6621,6 +6621,13 @@
   ,"stewardShell.chat.errSecret": "This looks like a password or key, so it was not saved."
   ,"stewardShell.chat.errAttachment": "The attachment was not passed on. Please upload it again and retry."
   ,"stewardShell.chat.errNoReason": "The reason is not clear. Try again, or look at the thread."
+  ,"stewardShell.chat.errAskChanged": "It is no longer waiting for this. The button did nothing."
+  ,"stewardShell.chat.actionAbout": "{{text}} ({{about}})"
+  ,"stewardShell.chat.actionMore": "{{count}} more need your yes and have no button here: {{list}}. Tell me which one to do."
+  ,"stewardShell.chat.actionMoreAnd": ", "
+  ,"stewardShell.acts.need.persons_own": "This kind of thing is always yours to decide."
+  ,"stewardShell.acts.need.shown_in_part": "This step is long and the steward sees only part of it, so it is yours to decide."
+  ,"stewardShell.acts.need.changed_meanwhile": "You have just changed what the steward may do, so this one asks first."
   ,"stewardShell.chat.errHandled": "This request has already been handled."
   ,"stewardShell.chat.errNotSaved": "It could not be saved, so nothing took effect. You can try again."
   ,"stewardShell.chat.actUnconfirmed": "No execution receipt was received. Check the result before trying again to avoid duplicates."
@@ -7030,7 +7037,7 @@
   ,"settings.skills.templates.deleteBody": "Delete the template “{{name}}”? This cannot be undone."
   ,"settings.skills.templates.deleted": "Deleted template “{{name}}”"
   ,"settings.steward.auto.schedule": "Let the steward decide where a scheduled task runs"
-  ,"settings.steward.auto.scheduleHint": "When a task is not tied to a thread, the steward decides whether to continue one or open a new one. If the steward does not respond, a new thread is opened."
+  ,"settings.steward.auto.scheduleHint": "When a task is not tied to a thread, the steward continues one or opens a new one. If this is off, or the steward does not respond, the task opens its own as planned. Neither asks you."
   ,"settings.steward.auto.continueUnfinished": "Keep an unfinished thread going on its own"
   ,"settings.steward.auto.continueUnfinishedHint": "Continues when the plan is unfinished or the thread shows an unfinished task. The number of repeats is limited, and it stops when nothing moves on."
   ,"settings.steward.tool.continueStopped": "Unfinished, no more auto-continue"
@@ -9300,7 +9307,7 @@
   ,"look.level.first": "Asks before risky steps (new-install default)"
   ,"look.level.firstSure": "Use “Asks before risky steps”?"
   ,"look.level.firstYes": "Yes, use it"
-  ,"look.level.group": "This list only applies to threads at “Changes files freely” or above. Threads that ask every step only ever get a suggestion.",
+  ,"look.level.group": "For threads on “Asks every step” and “Plan first”, answers and approvals still come to you. The rest goes ahead.",
   "settings.steward.memory.manual": "Edited by you",
   "settings.steward.memory.unknown": "Source unknown",
   "settings.steward.memory.delete": "Delete",
@@ -9658,17 +9665,18 @@
   "settings.steward.rights.allow.mildRules": "By the rules. Asks for threads on “Asks every step”, and to delete, push, send, go online, install or close programs",
   "settings.steward.rights.allow.do": "Says yes",
   "settings.steward.rights.allow.mild": "Says yes. Asks to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.memory.said": "Gives them to new threads; to others when you say so",
   "settings.steward.rights.folder.auto": "On its own for threads on “Asks before risky steps”. Others when you say so",
   "settings.steward.rights.folder.listed": "On its own, only among your saved folders",
   "settings.steward.rights.settings.small": "Small ones on its own. Others when you say so",
   "settings.steward.rights.settings.told": "On its own, and tells you. Asks about rights and connectors",
   "settings.steward.rights.widen.said": "When you say so",
-  "settings.steward.rights.read.lasting": "Asks to approve, answer, change settings, remember, schedule",
-  "settings.steward.rights.read.undo": "Asks when it cannot be undone, and to answer, change settings, remember, schedule",
+  "settings.steward.rights.read.lasting": "Asks to approve, answer, stop a thread, change settings, remember, schedule",
+  "settings.steward.rights.read.undo": "Asks when it cannot be undone, and to answer, stop a thread, change settings, remember, schedule",
   "settings.steward.rights.heard.outward": "Asks to push, send or go online",
-  "settings.steward.rights.heard.danger": "Asks about a plan, and to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.heard.danger": "Asks to push, send or go online; for threads not on “Asks before risky steps” also about a plan, and to delete, install or close programs",
   "settings.steward.rights.always": "Always needs your yes",
-  "settings.steward.rights.always.gone": "What cannot be brought back: emptying the trash, deleting outside the thread’s folder, a forced push, deleting a database, formatting. Also shutting down and the registry",
+  "settings.steward.rights.always.gone": "What cannot be brought back: emptying the trash, deleting outside the thread’s folder, a forced push, publishing a package, deleting a database, formatting. Also shutting down and the registry",
   "settings.steward.rights.always.mail": "Mail, and messages sent through a connector",
   "settings.steward.rights.always.pay": "Payments, paid generation",
   "settings.steward.rights.always.secret": "Passwords, keys, accounts, switching protection off",
@@ -9677,10 +9685,12 @@
   "settings.steward.rights.always.note": "This is about what a thread stops to ask. On “Asks before risky steps” it reads a key without stopping, on “Never asks” it never stops. It goes by how a command is written, and some are not recognized.",
   "settings.steward.rights.single": "Adjust one by one",
   "settings.steward.rights.freeTitle": "Change to “Free hand”?",
-  "settings.steward.rights.freeDoes": "The steward says yes for you to file changes and commands, also to delete, push, publish and send. It answers questions and changes settings, and tells you afterwards.",
+  "settings.steward.rights.freeDoes": "The steward says yes for you to file changes and commands, also to delete, push and send. It answers questions and changes settings, and tells you afterwards.",
   "settings.steward.rights.freeStill": "What is listed under “Always needs your yes” still comes to you.",
+  "settings.steward.rights.freeAll": "All the switches under “Adjust one by one” are turned on.",
   "settings.steward.rights.freeOk": "Free hand",
   "settings.steward.rights.failed": "The table could not be read",
+  "settings.steward.rights.notSaved": "Not saved. Still on “{{level}}”",
   "stewardShell.chat.himself.allow": "Said yes to one step for you",
   "stewardShell.chat.himself.allowFor": "Said yes to one step for you · thread “{{title}}”",
   "stewardShell.chat.himself.answer": "Answered a question for you",
@@ -9691,11 +9701,13 @@
   "look.settings.rights.free": "Steward on, with a free hand.",
   "look.settings.size": "Make the whole page larger or smaller: Ctrl and +, Ctrl and -",
   "look.rights.nodsFree": "The steward says yes for you (Free hand in Settings)",
+  "look.rights.nodsFreeLess": "The steward says yes for you, but not to delete, push, send, go online, install or close programs",
   "settings.steward.rights.always.unread": "Commands that cannot be read whole",
-  "settings.steward.rights.single.careful": "On “Careful” all of these ask you first",
-  "settings.steward.rights.single.free": "On “Free hand” what you switch off asks you first",
-  "look.rights.nods.free": "File changes and commands, also deleting, pushing, sending and installing. Asks you once the thread has read a web page.",
+  "settings.steward.rights.single.careful": "On “Careful” all of these ask you first, except the one for scheduled tasks",
+  "settings.steward.rights.single.free": "On “Free hand” what you switch off asks you first, except the one for scheduled tasks. Choosing “Free hand” again later turns all of them back on.",
+  "look.rights.nods.free": "File changes and commands, also deleting, pushing, sending, going online and installing. Asks you once the thread has read a web page.",
   "settings.steward.rights.heard.risky": "Asks to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.heard.riskyPlan": "Asks to delete, push, send, go online, install or close programs; for threads not on “Asks before risky steps” also about a plan",
   "rail.now": "Now",
   "rail.day.today": "Today",
   "rail.day.yesterday": "Yesterday",
