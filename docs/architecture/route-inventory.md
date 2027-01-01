@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 218(精确 193 / 前缀 13 / 正则 12),ROUTE_AUTH 207 条,生成于 2027-01-01T12:43:23.018Z。
+> 判定点 218(精确 193 / 前缀 13 / 正则 12),ROUTE_AUTH 207 条,生成于 2027-01-01T13:33:34.088Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -39,9 +39,9 @@
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
-| GET | `/api/talk/ear` | exact | token | 13ce-live-talk.js · `LiveTalk` | live-talk-line.browser.e2e.js, live-talk.browser.e2e.js, live-talk.e2e.js |
-| POST | `/api/talk/hear` | exact | token | 13ce-live-talk.js · `LiveTalk` | live-talk.e2e.js |
-| POST | `/api/talk/aim` | exact | token | 13ce-live-talk.js · `LiveTalk` | live-talk.browser.e2e.js, live-talk.e2e.js |
+| GET | `/api/talk/ear` | exact | token | 13ce-live-talk.js · `LiveTalk` | live-talk-line.browser.e2e.js, live-talk.browser.e2e.js, live-talk.e2e.js 等 4 件 |
+| POST | `/api/talk/hear` | exact | token | 13ce-live-talk.js · `LiveTalk` | live-talk.e2e.js, talk-page.test.js |
+| POST | `/api/talk/aim` | exact | token | 13ce-live-talk.js · `LiveTalk` | live-talk.browser.e2e.js, live-talk.e2e.js, talk-page.test.js |
 | POST | `/api/talk/quiet` | exact | token | 13ce-live-talk.js · `LiveTalk` | desktop-stop-key.e2e.js, live-talk.e2e.js |
 
 ## 13cf-talk-line.js(3)
