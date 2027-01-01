@@ -17,7 +17,7 @@
 import { resampleTo16k, wavBlobFromPcm } from './composer-voice.js';
 import { TALK_RATE, createTalkGate } from './talk-gate.js';
 
-const LULL_MS = 200, FIRST_MS = 700, AGAIN_MS = 500, FAILS = 3, JUST_MS = 1200;
+const LULL_MS = 200, FIRST_MS = 400, AGAIN_MS = 500, FAILS = 3, JUST_MS = 900;
 
 export function createTalkEar({ hear, on, partial = true, media = globalThis.navigator?.mediaDevices, Context = globalThis.AudioContext, now = () => performance.now() }) {
   const gate = createTalkGate();
@@ -63,19 +63,21 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
   function react(events) {
     for (const event of events) {
       if (one && event.type === 'end') pass(event.audio);
-      if (event.type === 'start') { one = { id: count += 1, at: Date.now(), covered: 0, tried: 0, text: '', passed: 0, goesOn: event.goesOn ? ended.at(-1) || null : null }; asked = now(); on.start?.(one); }
+      if (event.type === 'start') { one = { id: count += 1, at: Date.now(), covered: 0, settled: 0, tried: 0, text: '', passed: 0, near: event.near === true, goesOn: event.goesOn ? ended.at(-1) || null : null }; asked = now(); on.start?.(one); }
       else if (!one) continue;
       else if (event.type === 'pause') on.pause?.(one);
       else if (event.type === 'back') on.back?.(one);
       else if (event.type === 'nothing') { const was = one; one = null; on.nothing?.(was); }
       else if (event.type === 'end') { Object.assign(one, { audio: event.audio, voiceEnd: event.voiceEnd, loud: event.loud, above: event.above, cut: event.cut }); ended.push(one); one = null; }
     }
-    if (one) pass(null);
+    if (one) { pass(null); if (one.text && one.settled < one.covered && lull() && gate.voiceEnd <= one.covered) words(one, true); }
     void work();
   }
   // What has come since the last time; at the end of a sentence from its whole sound.
   function pass(all) { const more = all ? all.subarray(one.passed) : gate.since(one.passed); if (more.length) { one.passed += more.length; on.sound?.(one, more); } }
   const lull = () => gate.quietFor >= LULL_MS;
+  // Heard while the last syllable was still fading: when the short silence has come and nothing was added, the same words are settled. A "stop" does not wait for the end.
+  function words(mine, settled) { if (settled) mine.settled = mine.covered; on.words?.(mine, mine.text, { settled }); }
   // Something to hear in the sentence that is being spoken: a short silence after new words, or it has gone on for a while.
   const due = () => partial && one && gate.voiceEnd > Math.max(one.covered, one.tried) && (lull() || gate.length >= FIRST_MS && now() - asked >= Math.max(AGAIN_MS, took * 3));
 
@@ -94,7 +96,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
       if (life !== age) { if (text) on.late?.(mine, text); return; }        // shut meanwhile: this had been sent already
       took = now() - began; fails = 0;
       mine.covered = upTo; mine.text = text;
-      if (!first) on.words?.(mine, text, { settled: mine === one ? lull() && gate.voiceEnd <= upTo : upTo >= mine.voiceEnd });
+      if (!first) words(mine, mine === one ? lull() && gate.voiceEnd <= upTo : upTo >= mine.voiceEnd);
     } catch (error) {
       if (life !== age) return;
       if (first) { ended.shift(); on.end?.(first, '', error); }
@@ -111,7 +113,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
     // What had just begun belongs to it; what has been going on for longer (a radio, somebody else) does not.
     hold() { if (one && gate.length > JUST_MS) react(gate.release()); gate.hold(); if (one) on.held?.(one); },
     release() { react(gate.release()); },
-    set guard(yes) { gate.guard = yes; },
+    set guard(yes) { gate.guard = yes; }, set apart(yes) { gate.apart = yes; },
     echoed(was) { gate.echoed(was.loud); },
     get on() { return Boolean(stream); },
     get speaking() { return gate.open; },

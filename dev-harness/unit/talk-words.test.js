@@ -89,3 +89,10 @@ test('a stop that opens the sentence is one, in the middle of it it is not', () 
   for (const text of ['把标题改短，停', '别动那个文件夹', '停车场，左边那个', '停ing，把标题改短', '']) assert.equal(words.stopsFirst(text), false, text);
   assert.equal(words.stopsFirst('停ing，把标题改短', true), true);
 });
+
+test('the name behind a sign or two of somebody else, and only when the person called into their talk', () => {
+  const ruyi = { name: '如意', sounds: { signs: ['如茹儒', '意义易懿'], latin: 'ruyi' } };
+  for (const text of ['天如意帮我把标题改短', '昨天如懿帮我把标题改短']) { assert.equal(words.calledBy(text, ruyi), null, text); assert.deepEqual(words.calledBy(text, { ...ruyi, within: 4 }), { rest: '帮我把标题改短' }, text); }
+  assert.deepEqual(words.calledBy('如易帮我把标题改短', ruyi), { rest: '帮我把标题改短' }, 'a request right behind it'); assert.equal(words.calledBy('如一既往地支持', ruyi), null);
+  assert.equal(words.calledBy('我昨天觉得如意不错', { ...ruyi, within: 4 }), null); assert.equal(words.calledBy('是如意算盘', { ...ruyi, within: 4 }), null);
+});

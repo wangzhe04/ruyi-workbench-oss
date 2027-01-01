@@ -6,7 +6,7 @@ import { afterStop, bare, numbers, saysNo, saysStop, saysYes } from './talk-word
 
 const NUMBER = /^[\d零〇一二两三四五六七八九十百千万亿点]+$/u;      // it says 一百二十万, and that is written 120
 // One syllable as it was written for 停 (measured: 平 瓶 一庭 一频 停ing 婷ing), 等一下 without its beginning, and 别念了 (别点了 别你了 别年了 别野了 点点了 接定了).
-const NEARLY = /^(?:[一食]?[停庭婷廷亭挺听平瓶评屏苹凭萍频](?:ing)?|[别点接][念年你点定野]了|[停庭婷廷亭提]?[一以]下)$/u;
+const NEARLY = /^(?:[一食]?[停庭婷廷亭挺听平瓶评屏苹凭萍频](?:ing)?|[别点接年][念年你点定野脸面]了|[停庭婷廷亭提]?[一以]下)$/u;
 const short = text => saysStop(text, true) || NEARLY.test(text);
 
 // Is this the beginning of what was heard, and is it only its own voice?
@@ -28,7 +28,7 @@ export function afterStopWhileReading(text, read, known, atWork = Boolean(read))
   const rest = cut(whole); if (!known || rest !== null) return rest ?? whole;
   const from = bare(read), line = [...whole];
   for (let at = 1; at <= Math.min(10, line.length - 1); at += 1) { if (!own(bare(line.slice(0, at).join('')), from)) break; const left = cut(line.slice(at).join('').replace(/^[\s\p{P}]+/u, '')); if (left !== null) return left; }
-  return whole;
+  return whole.replace(/^[一1]下子?[\s\p{P}]*(?=.)/u, '');        // the 等 of 等一下 was under its own voice
 }
 // A scrap: a word or two, or numbers that it was just saying. Somebody said something, and what it was is lost under its own voice. It was perhaps a stop, so it stays
 // silent; no thread gets 20万 as a sentence, and the words stay on the page for the person to decide.

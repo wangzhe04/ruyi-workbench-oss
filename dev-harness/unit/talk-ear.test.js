@@ -32,6 +32,11 @@ test('the sentence so far is heard while it is spoken, again after a short silen
   assert.ok(e.asked.every(row => row.last === false));
 });
 
+test('heard while the last syllable was fading: settled as soon as the short silence has come, not only at the end', async () => {
+  const e = ear({ answer: () => '等一下' }); await e.it.open(); await e.quiet(300); await e.voice(520); await e.quiet(360);
+  assert.equal(e.asked.length, 1, JSON.stringify(e.asked)); assert.deepEqual(e.log, ['start', 'words:等一下', 'words:等一下!']); await e.quiet(900); assert.deepEqual(e.log.slice(3), ['pause', 'end:等一下']);
+});
+
 test('a slow recognizer is asked less often, and never twice at once', async () => {
   const e = ear({ took: 900 }); await e.it.open(); await e.quiet(200); await e.voice(4000); await e.quiet(1200);
   for (let i = 1; i < e.asked.length - 1; i += 1) assert.ok(e.asked[i].at - e.asked[i - 1].at >= 2600, JSON.stringify(e.asked));
@@ -85,7 +90,7 @@ test('closed at once, and the sentence that had ended still gets its words; open
 });
 
 test('taken into the hand: what had just begun belongs to it, a radio does not', async () => {
-  const held = []; for (const ms of [400, 3000]) { const e = ear(); let one = null; await e.it.open(); await e.voice(ms); e.it.hold(); await e.voice(400); held.push(e.log.filter(row => row === 'start').length); e.it.release(); await settle(); await settle(); one = e.log.filter(row => row.startsWith('end')).length; assert.equal(one, ms === 400 ? 1 : 2, JSON.stringify(e.log)); }
+  const held = []; for (const ms of [400, 3000]) { const e = ear(); let one = null; await e.it.open(); for (let left = ms; left > 0; left -= 400) { if (left < ms) await e.quiet(80); await e.voice(Math.min(left, 400)); } e.it.hold(); await e.voice(400); held.push(e.log.filter(row => row === 'start').length); e.it.release(); await settle(); await settle(); one = e.log.filter(row => row.startsWith('end')).length; assert.equal(one, ms === 400 ? 1 : 2, JSON.stringify(e.log)); }
   assert.deepEqual(held, [1, 2]);
 });
 
