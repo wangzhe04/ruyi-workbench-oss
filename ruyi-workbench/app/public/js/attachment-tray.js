@@ -224,7 +224,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     state.uploading = pendingUploads.length;
     renderAttachments();
     for (let i = 0; i < list.length; i++) {
-      const slot = slots[i], file = await list[i];   // 浏览器当场给不出的那种（page-drop.js）：占位先放下，它是给谁的就定了
+      const slot = slots[i], file = typeof list[i].then === 'function' ? await list[i] : list[i];   // 浏览器当场给不出的那种（page-drop.js）：占位先放下，它是给谁的就定了
       if (!file) { if (!slot.cancelled) toast(t('toast.uploadFail', { p1: slot.name }), 'err'); settleSlot(slot); continue; }
       const slow = IMAGE_NAME_RE.test(String(file.name || '')) ? setTimeout(() => { slot.slow = true; if (trayOf(slot)) renderAttachments(); }, SLOW_PICTURE_MS) : null;
       try {
