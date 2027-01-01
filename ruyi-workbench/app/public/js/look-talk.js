@@ -9,6 +9,7 @@ import { furnishStewardPages } from './look-steward.js';
 import { sinceOf, spanOf } from './look-time.js';
 import { ROW_WORDS, rowWord } from './rail-rows.js';
 import { furnishProgress } from './progress-list.js';
+import { onSight, threadBeside } from './beside.js';
 
 // The line above the talk and the box below it in the new look (3.5 面6). As in js/look-places.js nothing is drawn twice: what index.html has is moved, with its id and its listeners.
 //   the line     the name with its menu, what the thread is at, for how long and how far (js/progress-list.js), its folder and branch (4.0); at the right 过程
@@ -25,6 +26,8 @@ let acts = null, live = null, begin = () => {};   // begin: another thread in th
 // state: the thread that is open. results: what it has made. The others are what a menu of the thread can do; they are those of the page of today. app.js hands them over once.
 export function bindTalk(own) { acts = own; live?.paint(); }
 export const SIDE_DRAWER = '(width < 1120px)';
+// The right side of a thread lies over its talk: in a narrow window, and always beside the steward.
+export const sideLiesOver = () => threadBeside() || Boolean(globalThis.matchMedia?.(SIDE_DRAWER).matches);
 // js/thread-head.js: the thread or what is known about it has changed. row: its line in the list on the left, or null.
 // state: what the thread is at (needs_you, running, …, js/mission-state.js). room: how much of the context is used, in percent, or null when nobody knows.
 export function paintTalk(row = null, another = null, state = '', room = () => null) { if (another) begin = another; live?.paint(row, state, room); }
@@ -168,7 +171,7 @@ export function furnishTalk(moves) {
   menu.append(full, item('look.thread.rename', () => acts.rename(name, session()), 'rename'), pin);
   move($('threadStewardBand'), menu);
   const watch = $('threadStewardWatch'), watched = own(watch.nextElementSibling); later(() => applyTranslations(watched)); set(watch, 'role', 'menuitemcheckbox'); set(watched, 'data-i18n', 'look.thread.watch');
-  menu.append(line(),
+  menu.append(item('stewardShell.chat.openInWorkbench', () => doc.querySelector('#lensSeg [data-lens="classic"]').click(), 'workbench'), line(),
     another, folder, item('look.thread.changeFolder', () => $('workspacePicker').onclick(name), 'changeFolder'), item('navigation.crew', () => $('mainViewTabCanvas').click(), 'crew'), item('look.side.process', () => toggle('process'), 'process'), line(),
     item('look.thread.save', () => acts.save('md'), 'save'), remove);
   const kept = [...menu.childNodes];
@@ -192,7 +195,7 @@ export function furnishTalk(moves) {
   const sides = own(add(make('div', 'look-sides', { id: 'lookSides' }, process, result, shut), shell, pane)), tabs = pane.querySelector('.tool-tabs');
   for (const node of [process, result]) node.setAttribute('aria-controls', 'toolPane');
   const narrow = globalThis.matchMedia?.(SIDE_DRAWER);
-  const open = () => (narrow?.matches ? shell.classList.contains('tools-open') : !shell.classList.contains('tools-collapsed'));
+  const open = () => shell.classList.contains('tools-open') || !sideLiesOver() && !shell.classList.contains('tools-collapsed');
   const page = () => tabs.querySelector('button.active')?.dataset.tab || '', half = () => (RESULTS.includes(page()) ? 'result' : 'process');
   const side = furnishSide(moves, { pane, session, open, half, acts: () => acts, paint: () => paintSides() });
   const progress = furnishProgress(moves, { at, stands, overview: pane.querySelector('.look-overview'), name, acts: () => acts });
@@ -204,25 +207,24 @@ export function furnishTalk(moves) {
     if (!open()) $('toggleToolsBtn').click();
     (which === 'result' ? result : process).focus({ preventScroll: true });
   };
-  listen(process, 'click', () => toggle('process')); listen(result, 'click', () => toggle('result')); listen(shut, 'click', close);
+  listen(process, 'click', () => toggle('process')); listen(result, 'click', () => toggle('result')); listen(shut, 'click', () => { if (open()) close(); else $('stewardSideToggleBtn').click(); });   // beside the steward the same word then shuts the thread itself
   // Measured, for the name and the top line of a narrow window have to end before them, in every language. On the frame: the top line does not stand inside of the shell.
   const measured = (name, wide) => { if (frame.style.getPropertyValue(name) !== wide) frame.style.setProperty(name, wide); };
   const paintSides = () => {
-    const on = open(), now = half(); shut.hidden = !on;
+    const on = open(), now = half(); shut.hidden = !on && !threadBeside(); sides.classList.toggle('is-open', on);
     if (shell.dataset.half !== now) shell.dataset.half = now;
     process.setAttribute('aria-expanded', String(on && now === 'process')); result.setAttribute('aria-expanded', String(on && now === 'result'));
     const n = side.paint(on, now), says = n ? t('look.side.results', { n }) : t('look.side.result');
     if (result.textContent !== says) result.textContent = says;
-    const wide = `${sides.lastElementChild.hidden ? result.offsetLeft + result.offsetWidth : 0}px`; if (!on) measured('--look-sides', wide);   // so much of the line they take
+    const end = shut.hidden ? result : shut, wide = `${end.offsetLeft + end.offsetWidth}px`; if (!on) measured('--look-sides', wide);   // so much of the line they take
     const stop = doc.querySelector('.app-topbar #railStopAllBtn'); if (stop) measured('--look-stop', `${stop.offsetWidth}px`);
   };
   const look = new MutationObserver(paintSides); look.observe(shell, { attributes: true, attributeFilter: ['class'] }); look.observe(tabs, { attributes: true, attributeFilter: ['class'], subtree: true });
   const sizes = globalThis.ResizeObserver ? new ResizeObserver(paintSides) : null; for (const node of [process, result, doc.querySelector('#railStopAllBtn')]) if (node) sizes?.observe(node);
   later(() => { look.disconnect(); sizes?.disconnect(); delete shell.dataset.half; for (const name of ['--look-sides', '--look-stop']) frame.style.removeProperty(name); if (!frame.getAttribute('style')) frame.removeAttribute('style'); });
-  if (narrow) listen(narrow, 'change', () => {
-    if (!narrow.matches) shell.classList.remove('tools-open');
-    paintSides();
-  });
+  const settle = () => { if (!sideLiesOver()) shell.classList.remove('tools-open'); paintSides(); };
+  if (narrow) listen(narrow, 'change', settle);
+  later(onSight(() => { if (!sideLiesOver() && shell.classList.contains('tools-open')) shell.classList.remove('tools-collapsed'); settle(); }));   // open beside the steward: open in the workbench as well
 
   function paint(now = null) {
     row = now || (row && String(row.sessionId || '') === id() ? row : null);

@@ -1,5 +1,6 @@
 'use strict';
 import { preserveListFocus } from './util.js';
+import { workbenchInSight } from './beside.js';
 
 // background-tray.js — 线程内「后台任务」条（135c，用户 2026-09-23：会话内的后台任务进度也要有类似
 // 「等你处理」的显示，但要做点小差别，而且只在对应线程下显示那个线程的）。
@@ -105,7 +106,7 @@ export function createBackgroundTray({
   openCrew = () => {}, keepPlace = () => {},   // keepPlace: before a card in the thread changes its height, for who reads below it (chat-scroll.js)
   toast = () => {},
   toolLabel = name => name,
-  shellMode = () => document.documentElement.dataset.shellMode || 'classic',
+  shellMode = () => (workbenchInSight() ? 'classic' : 'steward'),
   now = () => Date.now(),
   doc = () => document,
 } = {}) {

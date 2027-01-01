@@ -499,7 +499,7 @@ export function stewardAcceptanceText(group, translate, keys) {
 
 // 右栏此刻该不该留在这条线程上：正摆着一件要你决定的事，或你正在它的框里写、正在它的卡片上选。看板不替你换（staysPut）；
 // 管家自己换的（事件带 auto）也不换（yields）。同一个事件有两处监听，问到的要是同一个答案：先问到的那一处记在事件上。
-function stayRule(open, pendingType, busy) {
+export function stayRule(open, pendingType, busy) {
   const staysPut = () => Boolean(open() && (['permission', 'question', 'plan', 'pool'].includes(String(pendingType() || '')) || busy()));
   return { staysPut, yields: detail => Boolean(detail?.auto && (detail.stays ??= staysPut())) };
 }

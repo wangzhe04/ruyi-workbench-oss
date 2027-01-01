@@ -769,7 +769,7 @@ function chooseWorkspaceMatch(name, matches) {
 // file list when the entry API is unavailable (older/edge browsers).
 async function handleDrop(e) {
   // 在异步读取文件条目之前确定托盘，切换视角不能把文件转投到另一个输入框。
-  const attach = document.documentElement.getAttribute('data-shell-mode') !== 'steward' ? uploadFiles
+  const attach = document.documentElement.getAttribute('data-shell-mode') !== 'steward' || e.target?.closest?.('.app-shell') ? uploadFiles
     : e.target?.closest?.('#stewardDrawer') ? stewardShellDomain.drawer.addFiles : stewardShellDomain.composer.addFiles;
   const items = e.dataTransfer && e.dataTransfer.items ? [...e.dataTransfer.items] : [];
   const entries = items.map(item => ({ item, entry: item.webkitGetAsEntry?.() })).filter(pair => pair.entry);
@@ -1080,7 +1080,7 @@ function bindEvents() {
 
   // composer
   const ta = $('promptInput');
-  ta.addEventListener('input', () => { composerEditSequence++; growTyped(ta); updateSendBtn(true); }); stewardShellDomain.drawer.connectThread({ drawMemory: renderMemoryProposalResult, drafts, trayAt, filesGone, errText: apiErrText, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
+  ta.addEventListener('input', () => { composerEditSequence++; growTyped(ta); updateSendBtn(true); }); stewardShellDomain.connectThread({ drawMemory: renderMemoryProposalResult, drafts, trayAt, filesGone, errText: apiErrText, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); pageStart.sendTyped(); }
   });

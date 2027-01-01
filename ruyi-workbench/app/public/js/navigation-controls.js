@@ -1,7 +1,7 @@
 'use strict';
 import { isNextLook, LOOK_EVENT } from './look.js';
 import { openLookSettings } from './look-settings.js';
-import { helpersItem, SIDE_DRAWER } from './look-talk.js';
+import { helpersItem, SIDE_DRAWER, sideLiesOver } from './look-talk.js';
 import { providerModels, bindModelSelect } from './model-catalog.js';
 import { providerForSelectedModel } from './model-protocol-selection.js';
 import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.js';
@@ -1264,7 +1264,7 @@ function initRightResize() {
 
 function inOverview() { return isNextLook() && $('toolPane')?.dataset.sideView !== 'tool'; }
 // Both entries use the same drawer threshold. Only a desktop choice persists.
-function isNarrow() { return window.matchMedia(isNextLook() ? SIDE_DRAWER : '(max-width: 1180px)').matches; }
+function isNarrow() { return isNextLook() ? sideLiesOver() : window.matchMedia('(max-width: 1180px)').matches; }
 const sideKey = name => (isNextLook() ? 'wcw.next.' : 'wcw.') + name;
 function rememberTools(shell) {
   try { localStorage.setItem(sideKey('toolsCollapsed'), shell.classList.contains('tools-collapsed') ? '1' : '0'); } catch {}

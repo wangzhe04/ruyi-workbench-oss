@@ -50,7 +50,7 @@ import { missionRest, paintProgress, takeProgress } from './progress-list.js';  
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
 import { searchMessageIndex, sessionSearchNotices } from './session-search-state.js';
-import { createSessionSearch } from './session-search.js';
+import { createSessionSearch } from './session-search.js'; import { onSight, workbenchInSight } from './beside.js';
 
 // 走查 S-11：run 的终态有 succeeded／failed／timed_out／cancelled／partial／stopped／interrupted 七种，而文案键修前只有前四种 ——
 // 其余三种显示成「[chat.background.partial]」，还一律红色。颜色按「这对用户意味着什么」分：成功＝绿、部分完成＝黄（warn）、
@@ -1406,8 +1406,7 @@ function liveTurnPollable() {
   if (liveStreamConnected) return false;
   const doc = globalThis.document || null;
   if (!doc || doc.hidden) return false;
-  const mode = (doc.documentElement && doc.documentElement.getAttribute('data-shell-mode')) || 'classic';
-  return mode === 'classic';
+  return workbenchInSight();
 }
 // 全模块唯一的 setInterval／clearInterval 都在这里（抄 steward-drawer.js 的 syncPolling 写法）：
 // 开关只有一处，条件只有 liveTurnPollable() 一条，别处一律只调这个函数。
@@ -1430,9 +1429,7 @@ let currentChangedWhileAway = false;
 async function pushLiveTurn(sessionId, missed = false) {
   const id = String(state.currentSession?.id || '');
   if (!id || String(sessionId || '') !== id) return false;
-  const doc = globalThis.document || null;
-  const mode = (doc && doc.documentElement && doc.documentElement.getAttribute('data-shell-mode')) || 'classic';
-  if (mode !== 'classic') { currentChangedWhileAway = true; return false; }
+  if (!workbenchInSight()) { currentChangedWhileAway = true; return false; }
   if (activeTurns.has(id) || state.streaming) return false;
   if (liveTurnPushBusy) { liveTurnPushAgain = true; return false; }
   liveTurnPushBusy = true;
@@ -1498,14 +1495,11 @@ function bindLiveEventStream() {
       void pushLiveTurn(data && data.sessionId);
     });
   }
-  const docEl = globalThis.document && globalThis.document.documentElement;
-  if (docEl && typeof globalThis.MutationObserver === 'function') {
-    new globalThis.MutationObserver(() => {
-      if (docEl.getAttribute('data-shell-mode') !== 'classic') { if (follow.leave()) currentChangedWhileAway = true; return; } if (!currentChangedWhileAway) return;
+  onSight(() => {
+      if (!workbenchInSight()) { if (follow.leave()) currentChangedWhileAway = true; return; } if (!currentChangedWhileAway) return;
       currentChangedWhileAway = false;
       void reloadCurrentSessionAfterAway();
-    }).observe(docEl, { attributes: true, attributeFilter: ['data-shell-mode'] });
-  }
+  });
   return true;
 }
 // 切回工作台时重读当前会话（只在离开期间真的来过它的推送时才走到这里）。自己的流在跑就不动：那一张正在实时画。

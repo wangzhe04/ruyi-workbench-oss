@@ -20,6 +20,7 @@ import { askedBy, askIntro, declineButton, oneAnswer, protectedNotice } from './
 import { drawQuestion } from './form-fields.js';
 import { answerFailed, sendAnswer } from './ask-card.js';
 import { createAskSeats } from './ask-seats.js';
+import { threadBeside } from './beside.js';
 
 // 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。
 function shownQuestions(queue) {
@@ -113,7 +114,7 @@ export function createInteractionPromptsDomain({
 const askDrafts = new Map();   // qid -> { [questionId]: { selected: [optionId], otherChecked, otherText, text } }
 // 3.5 新界面：同一条队列，画法和位置换成 ask-seats.js（对话末尾、框上面的卡片、管家右栏）。旧界面照旧走下面两个 render*。
 const seats = createAskSeats({
-  api, state, activeTurns, engine: engineLabel, drafts: askDrafts, canAlways, queue: () => promptQueue, column: openDrawerSession, open: id => { openThread(id); }, errorText: apiErrText,
+  api, state, activeTurns, engine: engineLabel, drafts: askDrafts, canAlways, queue: () => promptQueue, open: id => { openThread(id); }, errorText: apiErrText,
   describe: item => describePermission(item), toolName: name => humanizeToolName(name), title: item => sessionTitleOf(item.sessionId) || item.title || '', folder: item => threadFolderOf(item.sessionId), attending: () => viewingTracker.attending(),
   decide: (item, behavior, extra) => tell(item.id, behavior, extra), pending: (sid, payload) => pendingGrant(sid, payload),
   lasting: (item, { thread, always }) => lastingYes(item, thread, always),
@@ -190,8 +191,8 @@ function viewingCandidates() {
   if (decisionList) return [...decisionList.querySelectorAll('details.steward-decision[open]:not([data-phase=success]):not([data-phase=settled])')].map(row => row.dataset.sessionId);
   const ids = promptQueue.viewingSessionIds();
   const drawer = document.getElementById('stewardDrawer');
-  const sid = drawer && !drawer.hidden && document.documentElement.getAttribute('data-shell-mode') === 'steward' ? String(drawer.dataset.sessionId || '') : '';
-  if (sid && (!seats.on() || !drawer.closest('[inert]') && drawer.checkVisibility({ visibilityProperty: true })) && promptQueue.queuedSessionIds().includes(sid)) ids.unshift(sid);
+  const sid = threadBeside() ? String(state.currentSession?.id || '') : drawer && !drawer.hidden && document.documentElement.getAttribute('data-shell-mode') === 'steward' ? String(drawer.dataset.sessionId || '') : '';
+  if (sid && promptQueue.queuedSessionIds().includes(sid)) ids.unshift(sid);
   return ids;
 }
 let viewingStream = null;
