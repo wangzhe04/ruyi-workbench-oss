@@ -436,13 +436,15 @@
 .steward-target-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steward-target-clear { flex: 0 0 auto; opacity: 0.6; }
 
-/* 回来时停在原来那一处，底下又有新的话：输入区上沿正中一枚小药丸，按一下带过去。「不在」就是不在 DOM 里（steward-away.js feedPlace）。 */
+/* 回来时停在原来那一处，底下又有新的话：对话流下沿正中一枚小药丸，按一下带过去（steward-away.js feedPlace）。与对话流同在一格，
+   不占高度，也碰不到它下面的敲门条、卡片和输入区。 */
+.steward-feed, .steward-new-below { grid-column: 1; }
 .steward-new-below {
-  position: absolute;
-  bottom: calc(100% + var(--sp-2));
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
+  grid-row: 3;
+  align-self: end;
+  justify-self: center;
   z-index: 8;
+  margin-bottom: var(--sp-2);
   min-height: 30px;
   padding: 0 var(--sp-3);
   font: inherit;

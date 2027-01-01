@@ -212,33 +212,41 @@ export function rowsOfPage() {
 // Back from the workbench they are where they were, and when something came meanwhile that is out of sight, a word at the lower edge says so and leads to it.
 export function feedPlace({ feedEl, t }) {
   let atEnd = true, seen = 0;
+  let greeted = false;           // they have come, the greeting is in front of them, and nothing has moved since
   let left = null;               // where they were when they left. A hidden feed has no place, so it is noted at that moment and used up by the return
   let news = null, mark = '', sign = null;   // the first new row they have not seen; the time of the last one before it
+  const rest = () => { const feed = feedEl(); return feed.scrollHeight - feed.scrollTop - feed.clientHeight; };
   const below = row => row.getBoundingClientRect().top > feedEl().getBoundingClientRect().bottom - 24;
   function toEnd() {
     const feed = feedEl();
     if (!feed) return;
     feed.scrollTop = feed.scrollHeight;
-    atEnd = true; seen = feed.scrollTop;
+    atEnd = true; greeted = false; seen = feed.scrollTop;
   }
   function goTo(top) { const feed = feedEl(); feed.scrollTop = top; seen = feed.scrollTop; }
   function show() {
     if (!news?.isConnected || !below(news)) { news = null; mark = ''; sign?.remove(); return; }
     sign ||= button('steward-new-below', t('stewardShell.chat.newBelow'), () => {
       if (news) goTo(feedEl().scrollTop + news.getBoundingClientRect().top - feedEl().getBoundingClientRect().top - 12);
+      atEnd = rest() < 40; greeted = false;
       show(); byId('stewardComposerInput')?.focus({ preventScroll: true });
     });
     sign.dataset.i18n = 'stewardShell.chat.newBelow';
-    if (!sign.isConnected) byId('stewardComposer')?.prepend(sign);
+    if (!sign.isConnected) feedEl().after(sign);
   }
   return {
     toEnd,
     follow() { if (atEnd) toEnd(); },
+    // The feed has got lower or narrower and its end was in sight (util.js keepEndInView). Under the greeting that is no wish to see the end.
+    resized() { if (!greeted) toEnd(); },
     scrolled() {
-      const feed = feedEl(), rest = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-      if (feed.scrollTop < seen && rest > 1) atEnd = false;
-      else if (rest < 40) atEnd = true;
-      seen = feed.scrollTop;
+      const feed = feedEl();
+      if (feed.scrollTop !== seen) {   // the same place: that was the page itself, which has said already whether it is the end
+        greeted = false;
+        if (feed.scrollTop < seen && rest() > 1) atEnd = false;
+        else if (rest() < 40) atEnd = true;
+        seen = feed.scrollTop;
+      }
       if (news) show();
     },
     // last: the time of the newest row on the page. Told again and again while they are away; the first time counts.
@@ -260,7 +268,7 @@ export function feedPlace({ feedEl, t }) {
       else if (!greeting || [...feed.children].some(row => row.classList.contains('steward-msg-user') && row.dataset.sentAt)) return;   // no greeting, or they have begun to talk
       else if (feed.querySelector('.steward-msg') === greeting) feed.scrollTop = 0;   // above it stands only "earlier talk": that is in sight, too
       else greeting.scrollIntoView({ block: 'start' });
-      atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40; seen = feed.scrollTop;
+      atEnd = rest() < 40; greeted = !held || held.place === 0; seen = feed.scrollTop;
     },
     // Something was added, or all of it was taken away ('' then). since: the time of the last row they had.
     came(since) {

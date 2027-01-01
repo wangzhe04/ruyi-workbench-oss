@@ -3393,7 +3393,7 @@ export function createStewardConversation({
       if (digestRow?.isConnected && digestVisit) presentReturn(digestRow, digestVisit, openReturnThread, isNextLook());
       if (!engineGated) syncWelcomePreview();
     });
-    feedEl()?.addEventListener('scroll', place.scrolled, { passive: true }); keepEndInView(feedEl(), toEnd);
+    feedEl()?.addEventListener('scroll', place.scrolled, { passive: true }); keepEndInView(feedEl(), place.resized);
     feedEl()?.addEventListener('click', event => { if (event.target.closest?.('button')) rowPressed(event.target.closest('.steward-msg')); }, true);   // 哪一枚都算：回执里的「撤回」、交付卡上的也是
     const avatar = byId('stewardAvatar');
     if (avatar) {

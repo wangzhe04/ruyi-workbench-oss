@@ -1896,11 +1896,31 @@ test('new words below the place they came back to are announced at the edge, and
   assert.equal(sign(), null);
   news('13', 'and one more'); await page.conversation.appendSince('2026-12-26T07:12:00.000Z'); await tick(2);
   assert.ok(sign() === null && feed.scrollTop >= end());
+  // Led to the last lines by the button, they are at the end: what comes next is followed.
+  feed.scrollTop = 0; await tick(1); news('14', 'near the end'); await page.conversation.appendSince('2026-12-26T07:13:00.000Z'); await tick(2);
+  sign().click(); await tick(2); assert.equal(feed.scrollTop, end());
+  news('15', 'right after'); await page.conversation.appendSince('2026-12-26T07:14:00.000Z'); await tick(2);
+  assert.ok(sign() === null && feed.scrollTop >= end(), 'followed');
   // A new conversation has nothing below.
-  feed.scrollTop = 0; await tick(1); news('14', 'the last one'); await page.conversation.appendSince('2026-12-26T07:13:00.000Z'); await tick(2);
+  feed.scrollTop = 0; await tick(1); news('16', 'the last one'); await page.conversation.appendSince('2026-12-26T07:15:00.000Z'); await tick(2);
   assert.ok(sign());
   page.reset = { ok: true, startedAt: '2026-12-26T08:00:00.000Z' }; document.getElementById('stewardNewConversation').click(); await tick();
   assert.equal(sign(), null);
+});
+
+test('the greeting stays in front of whoever has just come, also when the box below grows and the page is hardly longer than the window', async () => {
+  const sized = []; globalThis.ResizeObserver = class { constructor(run) { this.run = run; } observe(node) { if (node === page.feed) sized.push(this.run); } disconnect() {} };
+  page.visit = { ...isBack('2026-12-26T06:00:00.000Z'), newVisit: false };
+  await open();
+  const { feed } = page, lower = async height => { feed.clientHeight = height; sized.at(-1)(); await tick(5); }, end = () => feed.scrollHeight - feed.clientHeight;
+  feed.scrollTop = 0; await lower(feed.scrollHeight - 10);
+  page.visit = { ...isBack('2026-12-27T06:00:00.000Z'), newVisit: false }; leave(); await back(); await tick(5);
+  assert.ok(end() > 0 && end() < 40 && feed.scrollTop === 0, `${end()} ${feed.scrollTop}`);
+  await lower(feed.clientHeight - 30);
+  assert.equal(feed.scrollTop, 0, 'nothing has moved but the edge below');
+  feed.scrollTop = end(); await tick(1);
+  await lower(feed.clientHeight - 30);
+  assert.equal(feed.scrollTop, end(), 'who has gone to the end stays there');
 });
 
 // ── The list behind "@" ───────────────────────────────────────────────────────────────────────────────────────────────────
