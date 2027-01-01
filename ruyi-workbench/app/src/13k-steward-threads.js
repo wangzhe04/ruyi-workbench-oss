@@ -939,7 +939,7 @@ async function stewardThreadResources(args, ctx, config, cwdPick) {
 }
 
 // 普通交办和速查共用同一条创建路径,与你自己开线程是同一个入口(02 openThread;身份那几格由它的表给)。资源、工作区和配额
-// 通过校验后才建目录。派生工作区需要真实会话 id，和技能、桥接范围、dress 补的格一起随第二次落盘。
+// 通过校验后才建目录。派生工作区需要真实会话 id，和技能、桥接范围、dress 补的格一起随那一次落盘。
 async function stewardCreateThreadSession(pick, config, resources, { title, workspaceTitle, kind, titleSource, dress }) {
   if (pick.owned) await fsp.mkdir(pick.cwd, { recursive: true }).catch(() => {});
   let cwdSource = pick.source;
@@ -1082,9 +1082,10 @@ async function stewardImplThreadNew(args, ctx, config) {
     tiered = StewardHooks.applyThreadTier(session, args.tier, config, picked);
   };
   const again = await ThreadMemoryHooks.pressedStale?.('steward_thread_new', args, ctx, config); if (again) return again;   // after all that took its time, and before there is a thread
-  let remembers = null; const dressAll = async session => { await dress(session); remembers = await ThreadMemoryHooks.forNewThread?.(session, args, ctx, config, { userSaid }).catch(() => null) || null; };   // 13k1: what it is given to remember from the start
-  const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources, { kind: 'mission', titleSource, workspaceTitle: args.title, dress: dressAll,
-    title: args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined });
+  let remembers = null; const dressAll = async session => { await dress(session); remembers = await ThreadMemoryHooks.forNewThread?.(session, args, ctx, config, { userSaid }).catch(() => null) || null; if (remembers?.stale) throw remembers; };   // 13k1: what it is given to remember from the start
+  const { session, cwdSource, stale: late } = await stewardCreateThreadSession(cwdPick, config, resources, { kind: 'mission', titleSource, workspaceTitle: args.title, dress: dressAll,
+    title: args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined }).catch(thrown => { if (thrown?.stale) return thrown; throw thrown; });
+  if (late) return late;
   // 116g:显式指定了事项就写反向索引(事项文件不存在 = 「未归类」,missionIndexAdd 自身 no-op ——
   // 新会话的 missionId === sessionId 那条常规路径永远不会凭空建出一个事项文件)。
   if (requestedMissionId) await missionIndexAdd(requestedMissionId, session.id);

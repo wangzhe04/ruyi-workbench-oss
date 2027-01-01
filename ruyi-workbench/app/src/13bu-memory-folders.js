@@ -36,10 +36,16 @@ function memoryTextNotedIn(text, folder) {
   const lines = head[2].split(/\r?\n/).filter(line => !/^\s*folder\s*:/i.test(line));
   return head[1] + (folder ? [...lines, 'folder: ' + folder] : lines).join(head[3]) + head[3] + head[4] + text.slice(head[0].length);
 }
+// The one that is left of two with the same words: it has been written first at two times, and is both of them for a thread that was given one (00e).
+function memoryTextAlsoBorn(text, other) {
+  const head = parseFrontmatter(text), from = parseFrontmatter(other), born = memoryAlsoBorn([head.alsoborn, from.alsoborn, from.createdat].filter(Boolean).join(' ')).filter(at => at !== cleanMemoryDate(head.createdat));
+  const lines = text.replace(/^(\uFEFF?---[\s\S]*?)\r?\nalsoBorn:[^\r\n]*/i, '$1');
+  return born.length ? lines.replace(/^(\uFEFF?---[ \t]*(\r?\n))/, (all, open, end) => open + 'alsoBorn: ' + born.join(' ') + end) : text;
+}
 // Is this the same note twice (a move that was cut off, or the same file taken over in two checkouts)?
 function sameMemoryNote(a, b) {
   const left = parseFrontmatter(a), right = parseFrontmatter(b);
-  return (!!left.createdat && left.createdat === right.createdat) || (left.name === right.name && memoryNoteBody(a) === memoryNoteBody(b));
+  return (!!left.createdat && left.createdat === right.createdat) || (left.name === right.name && (left.description || '') === (right.description || '') && memoryNoteBody(a) === memoryNoteBody(b));
 }
 async function writeMemoryNote(key, id, text) {
   memoryLibraryWriteGeneration++;
@@ -87,7 +93,8 @@ async function moveMemoryNotes(from, to, ids, renamed) {
         if (text === undefined) break;
         const folder = memoryNotedIn(text, from), next = memoryTextNotedIn(text, folder === to ? '' : folder), there = await memoryNoteText(to, target);
         // Both sides have it: the later version stays.
-        if (there === undefined || String(parseFrontmatter(text).updatedat || '') > String(parseFrontmatter(there).updatedat || '')) await writeMemoryNote(to, target, next);
+        const ours = there === undefined || String(parseFrontmatter(text).updatedat || '') > String(parseFrontmatter(there).updatedat || ''), left = there === undefined ? next : ours ? memoryTextAlsoBorn(next, there) : memoryTextAlsoBorn(there, next);
+        if (ours || left !== there) await writeMemoryNote(to, target, left);
         const now = await stamp(id);
         if (now === 'missing') { if (there === undefined) await unlinkMemoryNote(to, target); break; }   // deleted by the user meanwhile
         if (now !== before) continue;                                                                      // edited meanwhile: take the new text

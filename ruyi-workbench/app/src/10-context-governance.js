@@ -1480,7 +1480,7 @@ function observationToolNames(history) {
     batch.clear();
     if (message?.role !== 'assistant' || !Array.isArray(message.tool_calls)) continue;
     for (const call of message.tool_calls) {
-      if (call?.id && call.function?.name) batch.set(String(call.id), historyToolName(call.function));
+      if (call?.id && call.function?.name) batch.set(String(call.id), memoryToolOf(call.function)?.name || historyToolName(call.function));   // also one that was called through another tool
     }
   }
   return out;
@@ -1908,7 +1908,7 @@ function evaporateHistory(history, opts) {
     }
     if (m.pinned) continue;  // C1b:显式锚定的关键信息不蒸发(预留接口:当前无消息级设置点——session.pinned 是 UI 固定会话,不在此;生效的锚定是下行写操作自动保留)
     if (/"op"\s*:\s*"(create|modify|delete|move|copy)"/.test(m.content)) continue;  // C1b:写操作关键变更自动保留(回滚/审计依赖,不蒸发)
-    m.content = EVAPORATED_PREFIX + m.content.slice(0, 120) + ']';
+    m.content = EVAPORATED_PREFIX + (memoryToolBehind(history, i) ? 'workbench_memory' : m.content.slice(0, 120)) + ']';   // of a memory nothing: its words would outlive it, and nobody could say whose they are (13k2)
     count++;
   }
   // 126-111e:上面那一趟只动 boundary 之前(冷区,已经缩过)。重复读取真正还在占位置的地方是

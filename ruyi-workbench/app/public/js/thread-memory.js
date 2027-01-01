@@ -18,7 +18,7 @@ const keyOf = row => [row.scope, row.projectKey, row.id, row.state === 'gone' &&
 // the one that was looked up last counts, in whatever order they arrive.
 let latest = { id: '', at: 0 };
 export function threadMemoryIsNewest(sessionId, fields) {
-  const at = Number(fields?.memoryAsOf) || 0; if (at && latest.id === sessionId && at < latest.at) return false;
+  const at = Number(fields?.memoryAsOf) || 0; if (at && latest.id === sessionId && at < latest.at) return false;   // each one is asked, also one that was overtaken by a later question: it can have looked last
   if (at) latest = { id: sessionId, at }; return true;
 }
 
@@ -33,15 +33,15 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
   const button = (cls, text, run) => { const node = el('button', cls, text); node.type = 'button'; node.disabled = busy; node.onclick = run; return node; };
   const url = more => '/api/session/memory-view?' + new URLSearchParams({ sessionId: thread(), ...more });
 
-  function take(answer) {
-    if (!threadMemoryIsNewest(answer.sessionId, answer.fields)) return void refresh();   // the library knows a newer state by now
+  function take(answer, again = true) {
+    if (!threadMemoryIsNewest(answer.sessionId, answer.fields)) return again ? void refresh() : undefined;   // the library knows a newer state by now
     view = answer; choices = answer.choices || choices; draw(); changed(answer);
   }
   async function refresh() {
     const now = thread(), mine = ++seq; late = null;
     if (view && view.sessionId !== now) { view = null; adding = false; words = ''; choices = []; shown = LIST_STEP; all = false; touched = ''; tell(''); draw(); }
     if (!now) return draw();
-    try { const got = await api(url(adding ? { choices: '1' } : {})); if (mine === seq && thread() === now) take(got); } catch (error) { if (mine === seq) { if (error?.status === 404) view = null; draw(); } }   // no line: what was there last stays, and the keyboard in it
+    try { const got = await api(url(adding ? { choices: '1' } : {})); if (thread() === now) take(got, mine === seq); } catch (error) { if (mine === seq) { if (error?.status === 404) view = null; draw(); } }   // no line: what was there last stays, and the keyboard in it
   }
   const buttonOf = row => `[data-key="${CSS.escape(keyOf(row))}"] button`;
   // The list is drawn anew with every answer, also while somebody goes through it with the keyboard: the same place in the new one.
@@ -49,10 +49,10 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
   // focusOn: where the keyboard goes on; the button that was pressed is gone by then.
   async function change(action, row, says, focusOn) {
     const now = thread(); if (busy || !now) return;
-    const from = placeOf(document.activeElement); busy = true; draw(); const mine = ++seq;
+    const from = placeOf(document.activeElement); busy = true; draw(); ++seq;
     try {
       const got = await api('/api/session/memory-pins', { method: 'POST', body: JSON.stringify({ sessionId: now, action, id: row.id, scope: row.scope, projectKey: row.projectKey, born: row.born, choices: adding }) });
-      busy = false; if (mine !== seq || thread() !== now) return void refresh();
+      busy = false; if (thread() !== now) return void refresh();
       touched = keyOf(row); wants = focusOn; take(got); tell(says); catchUp();
     } catch (error) { busy = false; wants = from; toast(apiErrText(error), 'err'); void refresh(); }   // nothing was done: the keyboard goes back to where it was
   }

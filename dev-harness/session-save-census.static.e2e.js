@@ -17,7 +17,7 @@ const codeLines = text => text.split('\n').map(l => l.replace(/\/\/.*$/, ''));
 
 // ① 普查:各模块 saveSession( 的调用个数(128b 之后)。
 const CENSUS = {
-  '02-session-store.js': 10,     // 回合外的存储层自身:updateSessionMeta ×2、loadSession 自愈 ×2、v1 回退、createSession、openThread(补齐之后那一存)、撤回、mutateSession;任务控制已改走 mutateSession(停下的章曾被刚收尾的回合盖掉);
+  '02-session-store.js': 9,      // 回合外的存储层自身:updateSessionMeta ×2、loadSession 自愈 ×2、v1 回退、keepNewSession(新线程只存一次,补齐之后)、撤回、mutateSession;任务控制已改走 mutateSession(停下的章曾被刚收尾的回合盖掉);
                                  // + saveTurnFinalSession(三个引擎回合收尾那一存的共用出口,带回合代数闸 —— 被更新的回合顶替过就丢,审计 t4)
   '05-claude-engine.js': 2,      // runClaudeTurn 自存(收尾与「没能开始」都在 10b)
   '06e-mission-domain.js': 6,    // 驱动器自存(拿着聊天流那份对象;撤回后由 sessionObjectIsStale 收手);hunt2-steward ⑤ 收手时降 supervised 那一存同属回合自存(仍归本回合、不陈旧才存)

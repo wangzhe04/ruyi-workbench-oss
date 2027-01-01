@@ -451,7 +451,7 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
           deliver(evt);
         };
         route.triedUrl = cand.chatUrl;
-        return workspaceNews.send(assertRequest, (readNews, mayGo) => ThreadMemoryHooks.sendWith(session, mayGo, async guard => { await prompt.refreshMemory(); return openAiStreamOnce({ chatUrl: cand.chatUrl, headers,
+        return workspaceNews.send(assertRequest, (readNews, mayGo) => ThreadMemoryHooks.sendWith(session, mayGo, async (guard, without) => { await prompt.refreshMemory(without); return openAiStreamOnce({ chatUrl: cand.chatUrl, headers,
           body: await buildRequestBody(readNews, assertRequest ? undefined : cand.chatUrl), ctrl, onEvent: onStepEvent, markUsage: usage.mark, rawSeqRef, touch,
           recordings: preparedToolMedia.recordings,
           protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard }); })).then(folderNews.sent);

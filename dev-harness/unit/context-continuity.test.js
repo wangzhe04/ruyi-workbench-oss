@@ -113,7 +113,7 @@ function turns() {
     toolLoading: { current: () => [], directory: () => '', savedDirectory: () => '' } };
   const turn = async (entries = []) => {
     const status = { enabled: true, checked: true, matchCount: entries.length, candidateCount: entries.length, projectMatches: entries.length };
-    s.__eval('resolveMemoryPreflight = async () => (' + JSON.stringify({ entries, status }) + ')');
+    s.__eval('resolveMemoryPreflight = async (session, cwd) => { const found = ' + JSON.stringify({ entries, status }) + '; return { ...found, library: Object.assign(memoryLibraryFor(found.entries, cwd), memoryAskedNow(session)) }; }');
     const prompt = await s.createTurnPrompt(args), request = s.createTurnRequest({ ...args, prompt });
     await request.refreshNotes('turn_start');
     await prompt.refreshMemory();

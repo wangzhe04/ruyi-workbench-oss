@@ -330,11 +330,11 @@
         "settleThreadMemory",
         "threadMemoryAway",
         "threadMemoryBest",
+        "threadMemoryBorn",
         "threadMemoryFind",
         "threadMemoryGate",
         "threadMemoryGiven",
         "threadMemoryIsHere",
-        "threadMemoryJoined",
         "threadMemoryLess",
         "threadMemoryLevel",
         "threadMemoryLibrary",
@@ -2105,6 +2105,7 @@
         "detectDanglingTurn",
         "dirSize",
         "disarmMissionInHead",
+        "draftSession",
         "dropInterventionSessionState",
         "dropSessionBodyState",
         "dropSessionNotesFrom",
@@ -2214,6 +2215,7 @@
         "journalWriteIndex",
         "journalWriteTargetUnchanged",
         "journalWriteTargetWitness",
+        "keepNewSession",
         "keepSessionRows",
         "keepTodos",
         "kindForPath",
@@ -2739,13 +2741,6 @@
           "symbol": "THREAD_MEMORY_FIELDS",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00e-thread-memory.js",
-          "symbol": "threadMemoryJoined",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -10433,6 +10428,7 @@
         "MEMORY_HEAD_CACHE",
         "MEMORY_HEAD_CACHE_MAX",
         "MEMORY_LASTING_HABIT_RE",
+        "MEMORY_LOSSES_KEPT",
         "MEMORY_METADATA_READ_CAP",
         "MEMORY_PERSONAL_PREFERENCE_RE",
         "MEMORY_PROJECT_ONLY_RE",
@@ -10506,9 +10502,11 @@
         "listWorkbenchMemories",
         "loadMemoryRegistry",
         "loadSendMemoryRegistry",
+        "memoryAlsoBorn",
         "memoryAnswerInWords",
         "memoryAnswerJson",
         "memoryApplySupersessions",
+        "memoryAskedNow",
         "memoryAutoGlobalAllowed",
         "memoryBatchItemKey",
         "memoryBodyIsWorkDataError",
@@ -10545,10 +10543,14 @@
         "memoryLibraryWriteGeneration",
         "memoryLinkIds",
         "memoryLinkRefused",
+        "memoryLossCount",
+        "memoryLosses",
+        "memoryLossesSince",
         "memoryMaintenanceAllowed",
         "memoryMaintenanceRevision",
         "memoryMapLimit",
         "memoryMovedFrom",
+        "memoryNoteLost",
         "memoryPathStamp",
         "memoryProjectDir",
         "memoryProjectMetaStore",
@@ -40348,6 +40350,7 @@
         "memoryNotesToTake",
         "memoryRenames",
         "memorySealedAs",
+        "memoryTextAlsoBorn",
         "memoryTextNotedIn",
         "moveMemoryNotes",
         "moveMemoryUsage",
@@ -40490,6 +40493,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "cleanMemoryDate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "dropMemoryRelations",
           "kinds": [
             "call"
@@ -40505,6 +40515,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "fmVal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryAlsoBorn",
           "kinds": [
             "call"
           ]
@@ -42823,18 +42840,23 @@
       "layer": "unclassified",
       "provides": [
         "MEMORY_ANSWER_WITHHELD",
+        "SEND_AGAIN_FOR_MEMORY",
         "SLASH_NOTICE_ROOM",
+        "bornIn",
         "memoriesNamedIn",
         "memoryAnswerParsed",
         "memoryAnswersIn",
-        "memoryEntriesStand",
         "memoryForClaude",
         "memoryForHelper",
         "memoryForSummary",
         "memoryIdsIn",
         "memoryIsKeptFrom",
+        "memoryLentNow",
+        "memoryLentOf",
         "memoryLibraryNow",
+        "memoryLibraryUnread",
         "memorySelectedAgain",
+        "memorySelectedSame",
         "memoryStatusOf",
         "sendWithThreadMemory",
         "sendableMemoryRows"
@@ -43003,6 +43025,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "memoryAskedNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "memoryIsExpired",
           "kinds": [
             "call"
@@ -43017,8 +43046,23 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "memoryLibraryWriteGeneration",
+          "symbol": "memoryLossCount",
           "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryLossesSince",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryRetrievalKey",
+          "kinds": [
+            "call",
             "read"
           ]
         },
@@ -43066,7 +43110,7 @@
         },
         {
           "provider": "13k1-thread-memory.js",
-          "symbol": "stewardEntriesCurrent",
+          "symbol": "stewardEntriesForThread",
           "kinds": [
             "call"
           ]

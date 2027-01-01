@@ -27,6 +27,8 @@ function threadMemoryScope(raw) {
 const threadMemoryRowKey = row => threadMemoryScope(row) + ':' + String((row && row.id) || '').trim();
 // Two notes can have one id, in two projects or one after the other: a thread may have a row for each of them.
 const threadMemoryOwnKey = row => [threadMemoryRowKey(row), (row && row.projectKey) || '', (row && row.born) || ''].join('|');
+// When a note was written first, in one spelling: a file written by hand can have "2026-01-01", and a move writes it out in full.
+const threadMemoryBorn = value => { const text = String(value || ''), at = text.length === 24 && text.endsWith('Z') ? NaN : Date.parse(text); return Number.isFinite(at) ? new Date(at).toISOString() : text; };
 const threadMemoryWhy = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/, '');
 // 'off': the person has switched memory off for this thread. 'fixed': the person has chosen the list by hand. 'auto': looked up for each message.
 function threadMemoryMode(session) {
@@ -39,7 +41,7 @@ function cleanThreadMemoryRows(list, max, scopeOf, more = () => ({})) {
   for (const raw of (Array.isArray(list) ? list : [])) {
     const id = String((raw && typeof raw === 'object' && raw.id) || '').trim(), scope = scopeOf(raw);
     if (!THREAD_MEMORY_ID.test(id)) continue;
-    const projectKey = String(raw.projectKey || '').trim(), born = String(raw.born || '');
+    const projectKey = String(raw.projectKey || '').trim(), born = threadMemoryBorn(raw.born);
     const row = { id, scope, ...(scope === 'project' && /^[a-f0-9]{16}$/.test(projectKey) ? { projectKey } : {}), ...(scope !== 'steward' && /^[0-9T:.Z+-]{10,40}$/.test(born) ? { born } : {}), ...more(raw) }, key = threadMemoryOwnKey(row);
     if (seen.has(key)) continue;
     seen.add(key); rows.push(row);
@@ -67,15 +69,16 @@ function putThreadMemory(session, fields) {
 // "all projects". A row keeps that as `born`, and with it the note is known wherever it is now. Rows from before 4.0 have none, for them the place has to do:
 // where it stands, or where it stood before it was moved (movedFrom, 06d).
 //   4  the same note, known to have left the place that the row names: the one that stands there now is not meant    3  the same note
-//   2  the one that stands at that place now, though it is another one, written later under the same id
+//   2  the one that stands at that place now, or stood there before it was moved, though it is another one, written later under the same id
 //   1  one of that id at another place, and when it was written is not known: perhaps it was moved there    0  another note
 // To give takes 3, to keep away 1. note: { id, scope, projectKey?, born? }, or an entry of the library. folderKey: the folder of the thread.
 function threadMemoryLevel(row, note, folderKey) {
-  const scope = threadMemoryScope(row), at = threadMemoryScope(note), id = String(row.id || ''), home = note.projectKey || folderKey, noteBorn = note.born || note.createdAt;
+  const scope = threadMemoryScope(row), at = threadMemoryScope(note), id = String(row.id || ''), home = note.projectKey || folderKey, noteBorn = threadMemoryBorn(note.born || note.createdAt), rowBorn = threadMemoryBorn(row.born);
   if (scope === 'steward' || at === 'steward') return scope === at && id === note.id ? 3 : 0;
-  const both = Boolean(row.born && noteBorn), same = both && row.born === noteBorn, was = note.movedFrom || [];
+  const both = Boolean(rowBorn && noteBorn), same = both && (rowBorn === noteBorn || (note.alsoBorn || []).includes(rowBorn)), was = note.movedFrom || [];
   const ids = scope === 'project' || same ? ThreadMemoryHooks.idsSince(id, row.projectKey || folderKey) : [id];
-  if (!both && was.some(from => from.scope === scope && ids.includes(from.id) && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, from.projectKey)))) return 4;
+  const stood = was.some(from => from.scope === scope && ids.includes(from.id) && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, from.projectKey)));
+  if (stood && !same) return both ? 2 : 4;
   // An older answer can still have the id that it had before two folders were joined; and a note can have been moved first and have got its new id there.
   if (!ids.includes(note.id)) return same && (ThreadMemoryHooks.idsSince(note.id, home).includes(id) || was.some(from => from.id === id)) ? 3 : 0;
   if (same) return 3;
@@ -129,7 +132,7 @@ function threadMemoryGiven(session, lib, away = threadMemoryAway(session, lib)) 
 // May these still stand in what is sent for the thread? Asked again right before each request, also of what went out with an older one.
 // Gives a function: entry - a row of a prompt (06d), or what a memory tool gave back (13k1) - to true or false.
 function threadMemoryGate(session, lib) {
-  const mode = threadMemoryMode(session); if (mode === 'off') return () => false;
+  const mode = threadMemoryMode(session); if (mode === 'off' || lib.unread) return () => false;   // unread: it cannot be read at this moment (13k2)
   const away = threadMemoryAway(session, lib), given = threadMemoryGiven(session, lib, away), pinned = new Set(given.map(({ pin }) => threadMemoryOwnKey(pin)));
   const off = (session.memoryExclusions || []).filter(row => row && row.id).map(row => ({ row, least: threadMemoryBest(row, lib, 1) }));
   const listed = mode === 'fixed' ? [...(session.memories || []), ...given.map(({ pin }) => pin)].map(row => ({ row, least: threadMemoryBest(row, lib, 3) })) : null;
@@ -140,14 +143,6 @@ function threadMemoryGate(session, lib) {
     if (off.some(({ row, least }) => threadMemoryLevel(row, entry, lib.folderKey) >= least)) return false;
     return !listed || listed.some(({ row, least }) => threadMemoryLevel(row, entry, lib.folderKey) >= least);
   };
-}
-// A thread that is being opened (02 openThread): what it gets from the start, and what has been changed in it by then - the pages know it since it was stored
-// first. Nothing of either is lost; where they do not agree, the later word of the person goes before.
-function threadMemoryJoined(start, now) {
-  const first = cleanThreadMemory(start), later = cleanThreadMemory(now), without = (rows, others) => (rows || []).filter(row => !others.some(other => threadMemorySameRow(row, other)));
-  const chosen = later.memoriesExplicit ? later : first, given = [...(later.memoryPins || []), ...later.memories];
-  const off = [...later.memoryExclusions, ...without(first.memoryExclusions, [...later.memoryExclusions, ...given])], pins = [...(later.memoryPins || []), ...without(first.memoryPins, [...(later.memoryPins || []), ...off])];
-  return cleanThreadMemory({ memories: without(chosen.memories, off), memoriesExplicit: chosen.memoriesExplicit, memoryExclusions: off, ...(first.memoryPins || later.memoryPins ? { memoryPins: pins } : {}) });
 }
 // Has something been taken from the thread between these two states of it? More of it is no matter: what was sent before is still right then.
 function threadMemoryLess(then, now) {

@@ -4848,7 +4848,7 @@ async function retireBodyBackup(bp, restored = false) {
 }
 // What the thread is given to remember (00e) as it stands on the disk. null: there is no such thread yet, and what the new one brings along counts.
 async function threadMemoryOnDisk(id) {
-  try { return cleanThreadMemory(JSON.parse(await readSessionHeadText(id))); }
+  try { const head = JSON.parse(await readSessionHeadText(id)); return sessionHeadIsOf(head, id) ? cleanThreadMemory(head) : threadMemoryStored.get(id) || null; }   // a damaged one says nothing about them
   catch (error) { if (error?.code === 'ENOENT') { threadMemoryStored.delete(id); return null; } return threadMemoryStored.get(id) || null; }
 }
 async function saveSession(session, opts) {
@@ -5024,9 +5024,7 @@ async function saveSession(session, opts) {
     if (effort !== undefined && effort !== headEffort) payload = JSON.stringify(applySessionEffort(JSON.parse(payload), effort), null, 2);
     // What the thread is given to remember has one writer (opts.threadMemory: 13k1 storeThreadMemories, and who opens the thread). Every other save - a turn, a
     // compaction, a rewind - holds a copy from before and keeps what stands on the disk now.
-    // opening: the pages know the thread since it was stored first, and the person can have changed something by now.
-    const stored = ownMemory && !opts.opening ? null : await threadMemoryOnDisk(id);
-    const memory = ownMemory && stored ? threadMemoryJoined(ownMemory, stored) : ownMemory || stored;
+    const memory = ownMemory || await threadMemoryOnDisk(id);
     if (memory) {
       if (JSON.stringify(THREAD_MEMORY_FIELDS.map(key => memory[key])) !== headMemory) { const head = JSON.parse(payload); putThreadMemory(head, memory); payload = JSON.stringify(head, null, 2); }
       putThreadMemory(session, memory);
@@ -5310,13 +5308,25 @@ function sanitizeImportedSessionMessages(raw) {
 // 没有回合号的旧格式按第几句数(02 rewindSession 与页面 turnSeqForUserMessage 都这样认),所以至少数到旧话的句数。离谱的大数不算。
 const importedTurns = messages => messages.reduce((top, m) => Math.max(top, ...[m.turnSeq, m.turnSummary?.turnSeq].filter(n => Number.isSafeInteger(n) && n < 1e9)), messages.filter(m => m.role === 'user').length);
 
-async function createSession({ title, cwd, origin, engineRoute, threadEffort, identity }) {
+async function createSession(options) {
+  return keepNewSession(await draftSession(options));
+}
+// It is stored, and from here on the pages know it.
+async function keepNewSession(session) {
+  await saveSession(session);
+  // 121-K2a(§6.1 第 4 条):新线程。missionId 在 3.0 里建会话时 == 自己的 id(见 draftSession),
+  // 真正归到别的任务是后来 missionAttachThread 的事(它自己派 thread.adopted)。
+  RUYI_EVENTS.emit('thread.created', { sessionId: session.id, missionId: String(session.missionId || ''), title: String(session.title || '') });
+  return session;
+}
+// A new thread that nobody knows yet: it has its id, and nothing of it is on the disk.
+async function draftSession({ title, cwd, origin, engineRoute, threadEffort, identity }) {
   // The New Thread button can be used while cold-start CLI discovery is in flight.
   // Only route selection below needs to wait, and only when reusing a previous CLI.
   if (bootCliPathProbesPending() && !cliPathsScopeEntered()) {
     const options = arguments[0];
     return runWithProvisionalCliPaths(async () => {
-      try { return await createSession(options); } finally { endProvisionalCliPaths(); }
+      try { return await draftSession(options); } finally { endProvisionalCliPaths(); }
     });
   }
   const id = makeId('sess');
@@ -5379,10 +5389,6 @@ async function createSession({ title, cwd, origin, engineRoute, threadEffort, id
   // 修前新会话头缺这几个键,第一次 loadSession 判 changed → load_normalize 回写 —— 光是「点开看一眼」就把
   // updatedAt 推到现在,这条会话跳到列表最上面(rail-session-search 浏览器件在 Windows CI 上偶发红的根因)。
   normalizeSession(session);
-  await saveSession(session);
-  // 121-K2a(§6.1 第 4 条):新线程。missionId 在 3.0 里建会话时 == sessionId(见上面那一行),
-  // 真正归到别的任务是后来 missionAttachThread 的事(它自己派 thread.adopted)。
-  RUYI_EVENTS.emit('thread.created', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || '') });
   return session;
 }
 
@@ -5410,16 +5416,15 @@ const THREAD_OPENERS = Object.freeze({
   schedule: Object.freeze({ origin: 'schedule', launchedBy: 'steward', createdBy: 'steward' }),
 });
 // titleSource  名字是谁起的;'' = 标题只是把原话抄了一遍,等自动起名。缺省按 createSession(给了名字就是人起的)。
-// shape        建好之后、交给别人之前要补的格(文件夹、技能、委托书、档位)。它要真实的线程编号,所以在第一次落盘之后跑,跑完再存一次。
+// shape        建好之后、交给别人之前要补的格(文件夹、技能、委托书、档位、给它记住什么)。它要真实的线程编号,编号在 draftSession 里就有了;
+//              全部补齐才落盘一次、才告诉页面:中间那一会儿没有人能改到一条半成品,补到一半出了错也不会留下一条空线程。
 async function openThread({ by, title, cwd, messages, engineRoute, threadEffort, kind, titleSource, shape }) {
   if (!Object.hasOwn(THREAD_OPENERS, by)) throw new Error('openThread: unknown opener ' + String(by));
   const { origin, ...opener } = THREAD_OPENERS[by];
   const identity = { ...opener, ...(kind ? { kind } : {}), ...(titleSource === undefined ? {} : { titleSource }) };
-  const session = await createSession({ title, cwd, messages, engineRoute, threadEffort, origin, identity });
-  if (shape) {
-    await shape(session);
-    await saveSession(session, { threadMemory: true, opening: true });   // what it is given to remember from the start (13k1) is set there, too
-  }
+  const session = await draftSession({ title, cwd, messages, engineRoute, threadEffort, origin, identity });
+  if (shape) await shape(session);
+  await keepNewSession(session);
   MemorySemanticHooks.opened?.(session);
   return session;
 }

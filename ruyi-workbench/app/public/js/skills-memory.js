@@ -17,6 +17,8 @@ function redrawMemorySwitches(draw) {
   draw(); const next = key ? $('memoryList')?.querySelector(`[data-key="${CSS.escape(key)}"] .skill-toggle`) : null;
   switchPressed = next?.disabled ? key : ''; if (next && !next.disabled) next.focus({ preventScroll: true });
 }
+// Nothing was done: the button is there as before, and the keyboard on it, unless somebody is somewhere else by now.
+function switchGivenBack(button) { if (!button) return; button.disabled = false; const at = document.activeElement; if (button.isConnected && (!at || at === document.body)) button.focus({ preventScroll: true }); }
 
 // 点选一条命令时往输入框里插什么。内置命令(随包 offline-toolkit)两种引擎都插展开后的任务模板:Claude Code 里
 // 它们只以插件命令 `/offline-toolkit:<id>` 存在,而且只有跑过 install-workbench.ps1 装上插件才有;裸 `/<id>` 永远
@@ -742,10 +744,10 @@ function threadMemoryChanged(answer) { const was = JSON.stringify(memorySwitches
 async function loadMemoryData(seq) {
   const asked = memoryListUrl(currentWorkspace());
   try {
-    const r = await api(asked);
+    const r = await api(asked); takeThreadMemory(r?.thread);   // also of a question that was overtaken: it can have looked last
     if (seq !== memoryLoadSeq || memoryListUrl(currentWorkspace()) !== asked) return;   // another thread by now: its own answer fills the list
     memoryRegistry = (r && r.memories) || [];
-    memoryCurrentProjectKey = (r && r.projectKey) || ''; takeThreadMemory(r?.thread);
+    memoryCurrentProjectKey = (r && r.projectKey) || '';
     memoryCoreStats = (r && r.core) || null;
     memoryLimits = (r && r.limits) || null; memoryListAsked = asked;
     return r;
@@ -994,7 +996,7 @@ async function disableMemoryForSession(btn) {
     await changeThreadMemory(session, 'off');
     toast(t('memory.toast.sessionDisabled'));
     renderMemoryViews();
-  } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); if (btn) btn.disabled = false; }
+  } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); switchGivenBack(btn); }
 }
 async function restoreDefaultMemoryPolicy(btn) {
   const session = state.currentSession; if (!session) return;
@@ -1003,7 +1005,7 @@ async function restoreDefaultMemoryPolicy(btn) {
     await changeThreadMemory(session, 'auto');
     const { away } = memorySwitches(); toast(away ? tCount('memory.toast.defaultsRestoredBut', away) : t('memory.toast.defaultsRestored'));
     renderMemoryViews();
-  } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); if (btn) btn.disabled = false; }
+  } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); switchGivenBack(btn); }
 }
 async function removeGhostMemory(m) {
   const session = state.currentSession;

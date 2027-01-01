@@ -176,6 +176,15 @@ const MEMORY_ENTRY_HEADER = new WeakMap();
 // 快照令牌里带着它,所以进程内任何一次写都必然让令牌变 —— 不依赖文件系统时间戳的粒度。meta.json 不进注册表,
 // 不推世代(它的原子写照样推目录 mtime,最多让下一次回验多走一次完整重读)。
 let memoryLibraryWriteGeneration = 0;
+// Which notes were written over or are gone, by id, the last ones of them: who is about to send something looks here, for then there is no time to read (13k2).
+// Said before it is done and once more afterwards, like the generation.
+const MEMORY_LOSSES_KEPT = 400, memoryLosses = []; let memoryLossCount = 0;
+function memoryNoteLost(id, gone = true) {
+  memoryLibraryWriteGeneration++; memoryLossCount++; memoryLosses.push({ id, gone });
+  if (memoryLosses.length > MEMORY_LOSSES_KEPT) memoryLosses.shift();
+}
+// Since that count: [{ id, gone }], or null if that is too long ago to say.
+const memoryLossesSince = count => (memoryLossCount - count > memoryLosses.length ? null : memoryLosses.slice(memoryLosses.length - (memoryLossCount - count)));
 let memoryUsageWriteGeneration = 0;
 async function memoryMapLimit(items, limit, work) {
   const out = new Array(items.length);
@@ -281,7 +290,7 @@ async function readMemoryDir(dir, scope) {
       expiresAt: cleanMemoryDate(fm.expiresat),
       sourceSessionId: fm.sourcesessionid || '',
       sourceRunId: fm.sourcerunid || '',
-      ...(fm.movedfrom ? { movedFrom: memoryMovedFrom(fm.movedfrom) } : {}),
+      ...(fm.movedfrom ? { movedFrom: memoryMovedFrom(fm.movedfrom) } : {}), ...(fm.alsoborn ? { alsoBorn: memoryAlsoBorn(fm.alsoborn) } : {}),
     };
     out.set(id, entry);
     if (cacheKey) {
@@ -365,7 +374,7 @@ async function readMemoryItem(id, scope, cwd, opts = {}) {
   const body = raw.replace(/^\uFEFF/, '').replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '');   // 记事本存过的开头带 BOM:修前整段头部都留在正文里
   const type = MEMORY_TYPES.has(fm.type) ? fm.type : 'reference';
   return { ok: true, memory: { id: safe, scope, name: fm.name || safe, description: fm.description || '', type, body,
-    createdAt: fm.createdat || '', updatedAt: fm.updatedat || fm.createdat || '', ...(opts.origin && fm.movedfrom ? { movedFrom: fm.movedfrom } : {}),
+    createdAt: fm.createdat || '', updatedAt: fm.updatedat || fm.createdat || '', ...(opts.origin && fm.movedfrom ? { movedFrom: fm.movedfrom } : {}), ...(opts.origin && fm.alsoborn ? { alsoBorn: fm.alsoborn } : {}),
     ...(opts.confirmation && fm.confirmation ? { confirmation: fm.confirmation } : {}),
     core: fmBool(fm.core, false),
     coreSummary: (fm.coresummary || fm.description || '').slice(0, CORE_MEMORY_SUMMARY_CAP),
@@ -379,6 +388,8 @@ async function readMemoryItem(id, scope, cwd, opts = {}) {
 // opts.createdAt:换作用域(moveMemoryScope)时沿用原条目的创建时间 —— 只对「目标位置还没有文件」的新写生效,覆盖已有文件仍以盘上的为准。
 // opts.movedFrom:它原来在哪里。线程里 4.0 之前存下的行只记着地方,靠它认出搬走的那一条(00e threadMemoryLevel)。
 const memoryMovedFrom = text => String(text || '').split(' ').map(one => /^(global|project):([a-f0-9]{16})?:([A-Za-z0-9_-]{1,64})$/.exec(one)).filter(Boolean).slice(-6).map(([, scope, projectKey, id]) => ({ scope, id, ...(projectKey ? { projectKey } : {}) }));
+// opts.alsoBorn: the same words were written down twice and one is left of the two (13bu): when the others were written first. Who was given one of those has this one.
+const memoryAlsoBorn = text => [...new Set(String(text || '').split(' ').map(cleanMemoryDate).filter(Boolean))].slice(-6);
 function saveMemory(mem, cwd, opts = {}) {
   const id = String(mem?.id || '').trim() || makeId('mem');
   return runKeyedChain(memoryItemWriteChains, id, () => saveMemoryUnlocked({ ...mem, id }, cwd, opts));
@@ -439,6 +450,7 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   if (opts.confirmation) fmLines.push('confirmation: ' + opts.confirmation);
   const movedFrom = memoryMovedFrom([prevFm.movedfrom, opts.movedFrom].filter(Boolean).join(' '));
   if (movedFrom.length) fmLines.push('movedFrom: ' + movedFrom.map(from => [from.scope, from.projectKey || '', from.id].join(':')).join(' '));
+  const alsoBorn = memoryAlsoBorn([prevFm.alsoborn, opts.alsoBorn].filter(Boolean).join(' ')); if (alsoBorn.length) fmLines.push('alsoBorn: ' + alsoBorn.join(' '));
   if (reviewAfter) fmLines.push('reviewAfter: ' + reviewAfter);
   if (expiresAt) fmLines.push('expiresAt: ' + expiresAt);
   if (m.sourceSessionId) fmLines.push('sourceSessionId: ' + fmVal(String(m.sourceSessionId)).slice(0, 120));
@@ -455,7 +467,7 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   // A group that a folder has turned away from: what is saved here belongs to those who stayed, also after 3.3 has dropped `folder:`.
   // Not if the folder has separated since `dir` was chosen: then the note is its own, and follows it.
   if (scope === 'project') await withMemoryFolders(() => (memoryProjectKey(cwd) === path.basename(dir) ? keepMemoryNoteHere(path.basename(dir), id) : null));
-  memoryLibraryWriteGeneration++; try { await memoryBodyStore(dir, id).write(content); } finally { memoryLibraryWriteGeneration++; }
+  const writes = () => (hadPrev ? memoryNoteLost(id, false) : memoryLibraryWriteGeneration++); writes(); try { await memoryBodyStore(dir, id).write(content); } finally { writes(); }
   if (scope === 'project' && !hadPrev) await forgetMemoryRename(path.basename(dir), id);
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id}));
   memoryLibraryChanged();
@@ -493,10 +505,10 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
   // 修前 .catch(() => {}) 把 unlink 失败吞掉、照样回 ok:true —— Windows 上文件被占用(EBUSY)/只读(EPERM)/无权限(EACCES)时,
   // 前端提示「已删除」,列表一刷新条目又回来了,用量旁账却已被清掉。现在:只有 ENOENT(access 之后被别处删掉了,目标已达成)当成功;
   // 其余失败如实回 ok:false(不动用量状态,记忆还在),前端 deleteMemoryRow 已按 !ok / 非 2xx 弹「删除失败」。
-  memoryLibraryWriteGeneration++;
-  try { await fsp.unlink(file); memoryLibraryWriteGeneration++; }
+  memoryNoteLost(safe);
+  try { await fsp.unlink(file); memoryNoteLost(safe); }
   catch (error) {
-    memoryLibraryWriteGeneration++;
+    memoryNoteLost(safe);
     if (!(error && error.code === 'ENOENT')) return { ok: false, unlinkFailed: true, error: memoryUnlinkFailedText(error) };
   }
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id:safe}));
@@ -539,7 +551,7 @@ async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
   }
   const oldKey = memoryUsageKey({ scope: from, id }, cwd), newKey = memoryUsageKey({ scope: toScope, id }, cwd);
   const prevUsage = (await readMemoryUsageState({ update: true })).entries[oldKey] || null;   // deleteMemory 会清掉旧键,先取走
-  const saved = resume ? dup : await saveMemoryUnlocked({ ...m, id, scope: toScope }, cwd, { ...opts, createdAt: src.memory.createdAt,
+  const saved = resume ? dup : await saveMemoryUnlocked({ ...m, id, scope: toScope }, cwd, { ...opts, createdAt: src.memory.createdAt, alsoBorn: src.memory.alsoBorn,
     movedFrom: [src.memory.movedFrom, from + ':' + (from === 'project' ? path.basename(memoryProjectDir(cwd)) : '') + ':' + id].filter(Boolean).join(' ') });
   if (!saved.ok) return saved;
   const removed = await deleteMemoryUnlocked(id, from, cwd);
@@ -848,7 +860,7 @@ async function writeAgentInstructionEntries(src, read, displayPath, written = ()
     // The same section, written again: it stays the same note (createdAt), so what a thread chose or refused still means it. Another section under that number does not.
     const was = await memoryBodyStore(memoryGlobalDir(), entry.id).read().then(parseFrontmatter, () => ({}));
     const content = renderAgentInstructionMemory(entry, src, read, importedAt, was.name === fmVal(entry.name) && cleanMemoryDate(was.createdat) ? was.createdat : importedAt);
-    memoryLibraryWriteGeneration++; try { await memoryBodyStore(memoryGlobalDir(), entry.id).write(content); } finally { memoryLibraryWriteGeneration++; }
+    memoryNoteLost(entry.id, false); try { await memoryBodyStore(memoryGlobalDir(), entry.id).write(content); } finally { memoryNoteLost(entry.id, false); }
     entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core }); written(entries[entries.length - 1]);
   }
   memoryLibraryChanged();
@@ -1408,10 +1420,10 @@ function memoryProposalDuplicateFailure(dup, proposal) {
   if (dup && dup.existing && dup.existing.id) {
     const ex = dup.existing;
     if (ex.scope === 'project' && proposal && proposal.scope === 'global') {
-      return { duplicate: true, promotable: true, existingId: ex.id, existingScope: ex.scope, existingName: ex.name,
+      return { duplicate: true, promotable: true, existingId: ex.id, existingScope: ex.scope, existingName: ex.name, existingCreatedAt: ex.createdAt || '',
         error: `a similar memory already exists in project scope: id=${ex.id} ("${String(ex.name || '').slice(0, 80)}"). To make it global call workbench_memory_revise {id:"${ex.id}", scope:"project", newScope:"global", reason}; do not propose a new one.` };
     }
-    return { duplicate: true, existingId: ex.id, existingScope: ex.scope, existingName: ex.name,
+    return { duplicate: true, existingId: ex.id, existingScope: ex.scope, existingName: ex.name, existingCreatedAt: ex.createdAt || '',
       error: `same or very similar memory already exists: id=${ex.id} (${ex.scope}, "${String(ex.name || '').slice(0, 80)}"). To change it call workbench_memory_revise {id:"${ex.id}", scope:"${ex.scope}", ...}; do not propose a new one.` };
   }
   return { duplicate: true, error: 'same or very similar memory was already reviewed in this session (accepted or dismissed earlier); not proposing it again' };
@@ -1807,7 +1819,7 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
     throw error;
   }
   // 原件删不掉就把刚写的那份撤回(同 moveMemoryScope),如实回失败:修前照样回 ok:true,同一条记忆从此两处各一份。
-  const held = await fsp.unlink(srcFile).then(() => null, error => (error.code === 'ENOENT' ? null : error)).finally(() => { memoryLibraryWriteGeneration++; });
+  const held = await fsp.unlink(srcFile).then(() => null, error => (error.code === 'ENOENT' ? null : error)).finally(() => { memoryNoteLost(safe); });
   if (held) {
     memoryLibraryWriteGeneration++;
     await fsp.unlink(dest).catch(() => {}).finally(() => { memoryLibraryWriteGeneration++; });
@@ -3226,6 +3238,8 @@ function rankMemoriesForRecallDetailed(registry, query, limit, config) {
 
 // What the person took away from this thread, as the keys of the notes in the library now (00e). registry: without it only the steward's count for sure.
 const memoryLibraryFor = (registry, cwd) => threadMemoryLibrary(registry, projectKeyForCwd(cwd));
+// Taken down before anything is read, and kept on the library that was read then: how new it is, and which state of the thread it was asked for (13k2).
+const memoryAskedNow = session => ({ at: memoryLibraryWriteGeneration, lossesAt: memoryLossCount, fields: threadMemoryStored.get(session?.id) });
 function memoryExclusionSet(session, cwd, registry) { return threadMemoryAway(session, memoryLibraryFor(registry, cwd)); }
 
 // 会话启用选择:显式设置过(memoriesExplicit)→ 固定使用 session.memories(≤8)；否则项目 + 全局均默认
@@ -3359,7 +3373,7 @@ async function memorySureEntries(session, registry, cwd, config, { cliType = '',
 // 那个 CLI 自己会读的导入条目(agentmd-claude-md-* 之类)在【算核心预算之前】就摘掉:修前摘在调用点、预算之后,
 // 重复条目先把核心名额占满、又被丢弃,用户自己的核心记忆反倒被挤出去。
 async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, config = null, options = {}) {
-  let registry = []; const at = memoryLibraryWriteGeneration;
+  let registry = []; const asked = memoryAskedNow(session);
   // 150 号文 S2:默认检索模式的回验基线令牌必须在读注册表【之前】取;固定选择不做语义回验,不取。
   const snapshotBase = session && session.memoriesExplicit === true ? null : await memorySnapshotToken(cwd);
   try { registry = await loadSendMemoryRegistry(cwd, snapshotBase, config); } catch (error) {
@@ -3377,7 +3391,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   // 核心条目恰好最相关时名额全被它们占掉,related 变成空,而明明还有匹配的非核心记忆。
   // 4.0:专门给这条线程的(00e)每一轮都带,不参加排名、也不占相关条目的名额;已在核心胶囊里的不说第二遍。
   const { library, away: off, given, eligible, core: coreEntries, pinned, others: nonCore } = await memorySureEntries(session, registry, cwd, effectiveConfig, { cliType: nativeCli, onSourceMismatch });
-  library.at = at;   // how new it is (13k2 memoryLibraryNow)
+  Object.assign(library, asked);
   const exclusions = explicit ? new Set() : off;
   if (explicit && !given.length && !effectiveMemorySelection(session, registry, cwd).length) {
     return { entries: [], coreEntries: [], library, status: { mode: 'disabled', enabled: false, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } };
@@ -3579,6 +3593,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     touchMemoryUsage([...pinned, ...entries], cwd, 'relevant'),
     touchMemoryUsage(coreEntries.filter(e => e.type === 'preference' || e.type === 'convention'), cwd, 'core-rule'),
   ]).catch(error => { if (memoryBodyIsWorkDataError(error) || String(error?.code || '').startsWith('privacy.') || error?.memorySemanticGuardFailure === true) throw error; });
+  library.fills = new Set([...fillKeys]);   // those that came without a word in common: whoever selects again (13k2) counts them in the same way
   return {
     entries: pinned.length || lent.length ? [...pinned, ...lent, ...entries] : entries, coreEntries, library,
     status: {

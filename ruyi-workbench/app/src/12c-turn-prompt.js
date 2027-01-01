@@ -192,7 +192,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   const memoryNoteScope = () => 'memory:' + JSON.stringify([normalizeCwd(session.cwd || workingDir), session.memoriesExplicit === true, session.memories || [], session.memoryExclusions || []]);
   // May the thread have them as it is now? Whatever it was given by: on purpose, as a core memory, or found by the words. What was taken back goes out of the
   // request, and out of the older messages that quoted it.
-  let memoryLibrary = memoryPreflight.library || memoryLibraryFor([], workingDir);
+  let memoryLibrary = memoryPreflight.library || memoryLibraryFor([], workingDir), memorySnapshotLibrary = memoryLibrary;
   const memoryGate = () => threadMemoryGate(applyThreadMemory(session), memoryLibrary);
   const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir))) && entries.every(memoryGate());
   const memorySourcesCurrent = async ({ entries, relations }) => {
@@ -206,19 +206,24 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     const edges = await readConfirmedSupersedeEdges(workingDir).catch(() => null);
     return !!edges && JSON.stringify(edges) === relations;
   };
-  const refreshMemoryPromptScope = async () => {
+  // without: this request goes without any memory (13k2 sendWith).
+  const refreshMemoryPromptScope = async (without = false) => {
     if (stewardVolatile) return;
-    memoryLibrary = await ThreadMemoryHooks.libraryNow(memoryLibrary, workingDir, session.providerHistory); applyThreadMemory(session);
+    memoryLibrary = without ? ThreadMemoryHooks.libraryUnread(workingDir) : await ThreadMemoryHooks.libraryNow(memoryLibrary, workingDir, session.providerHistory); applyThreadMemory(session);
     if (keepsNotes) { await dropStaleTurnNotes(session.id, memorySourcesCurrent); countKeptNotes(); }
-    let changed = memorySnapshotInvalid || memorySelectionNow() !== memorySnapshotSelection;
+    if (memoryLibrary.unread) return invalidateMemoryPromptScope();
+    let changed = memorySnapshotInvalid || memoryLibrary !== memorySnapshotLibrary || memorySelectionNow() !== memorySnapshotSelection || await ThreadMemoryHooks.lentNow(session, memoryLibrary, workingDir) !== ThreadMemoryHooks.lentOf(enabledMemoryEntries);
     if (!changed && enabledMemoryEntries.length) changed = !await memorySourcesCurrent({ entries: enabledMemoryEntries, relations: memorySnapshotRelations });
     if (!changed && memorySelectionNow() === memorySnapshotSelection) return;
     // What the thread has for sure is looked up again, and what was found for this message stays as far as it may (13k2). No new search by its words.
-    const selection = memorySelectionNow(), again = await ThreadMemoryHooks.selectedAgain({ session, cwd: workingDir, config, was: enabledMemoryEntries, signal: ctrl?.signal || executionOwner?.signal });
-    if (!again) return invalidateMemoryPromptScope();
-    enabledMemoryEntries = [...again.coreEntries, ...again.entries]; memoryLibrary = again.library; memorySnapshotRelations = await memoryRelationsNow();
+    const selection = memorySelectionNow(), again = await ThreadMemoryHooks.selectedAgain({ session, cwd: workingDir, config, was: enabledMemoryEntries, fills: memorySnapshotLibrary.fills, signal: ctrl?.signal || executionOwner?.signal });
+    if (!again) { memoryLibrary = ThreadMemoryHooks.libraryUnread(workingDir); return invalidateMemoryPromptScope(); }
+    const entries = [...again.coreEntries, ...again.entries], relations = entries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '', same = !memorySnapshotInvalid && relations === memorySnapshotRelations && ThreadMemoryHooks.selectedSame(entries, enabledMemoryEntries);
+    memoryLibrary = memorySnapshotLibrary = again.library; memorySnapshotSelection = selection;
+    if (same) return;   // somebody has written something else into the library: what stands here stays as it is, to the letter
+    enabledMemoryEntries = entries; memorySnapshotRelations = relations;
     promptMemoryEntries = enabledMemoryEntries; promptMemoryConflicts = enabledMemoryEntries.length ? await buildMemoryConflictMap(workingDir).catch(() => new Map()) : null; promptMemoryStatus = again.status;
-    memorySnapshotSelection = selection; memorySnapshotInvalid = false;
+    memorySnapshotInvalid = false;
     memoryTurnTail = buildMemoryTurnSection(promptMemoryEntries, 'openai', config, promptMemoryConflicts, promptMemoryStatus);
     if (cachePrompt) cachePrompt.replayThinking = false;
     renderPromptLayers();
