@@ -5,6 +5,7 @@
 import { createWordsInFlight, sameFiles } from './words-in-flight.js';
 import { sharedWork, workFor } from './work-reference.js';
 import { workLine } from './look-work-line.js';
+import { NEW_TASK } from './new-task.js';
 
 const record = (text = '', work, attachments = []) => ({ text, attachments, work });
 const unpack = row => typeof row === 'string' ? record(row) : record(row?.text, row?.work);
@@ -367,10 +368,10 @@ export function createComposerDrafts({
     if (id === owner) return;
     const ahead = creating?.to === id ? wordsAhead(creating, input) : '';
     if (ahead) { const was = creating; creating = null; keep(owner, was.text); owner = id; put(takeAhead(was, ahead)); return; }
-    const from = owner, box = String(input.value || '');
+    let from = owner; const box = String(input.value || '');
     const made = event?.detail?.created && creating?.owner === from ? creating : null;
-    const held = made ? box : rejoin();
-    owner = id;
+    const held = made ? box : rejoin(), task = made && from === NEW_TASK ? drafts[from] || record() : null;   // the new task gets its thread: what was written for it goes along
+    if (task) { keep(from, '', false, {}); from = ''; if (task.work !== undefined) drafts[id] = record(drafts[id]?.text, task.work); } owner = id;
     creating = null;
     const stale = left && held === left; left = '';
     if (!from && held && !stale) { const text = joinedDraft(drafts, boot, id, held, keepers); boot = ''; if (text === held) keep(id, held); else put(text); return; }   // 开线程之前写的（或开机恢复的）：跟着进来
@@ -454,7 +455,7 @@ export function createComposerDrafts({
     return workFor(text, { ...shelf, pinned, removed:pinned === null, byRef:catalogues.get(id) });
   }
   function capture(id, text, attachments, source = line) {
-    const pin = drafts[id]?.work;
+    const pin = drafts[id ||= owner === NEW_TASK ? owner : id]?.work;
     return record(text.trim(), pin === null ? null : source?.read(id,text) ?? (pin && resolve(id,text).work), attachments);
   }
   function choose(id, work) {

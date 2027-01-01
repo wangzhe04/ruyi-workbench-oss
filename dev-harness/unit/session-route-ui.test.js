@@ -102,7 +102,7 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
     $: id => id === 'promptInput' ? input : null,
     window: { addEventListener: (_, listener) => { handle = listener; } },
     document: { documentElement: { getAttribute: () => mode }, dispatchEvent: () => { fresh++; }, querySelector: () => openWindow },
-    CustomEvent: Event, STEWARD_NEW_THREAD_EVENT: 'steward:new-thread',
+    CustomEvent: Event, STEWARD_NEW_THREAD_EVENT: 'steward:new-thread', isNextLook: () => false,
     newSession: async options => { created++; options?.onSelected?.(); },
     captureAttachmentCleanup: () => () => { cleared++; }, autoGrow() {},
     drafts: { forNew: () => writingForNew },
@@ -135,7 +135,7 @@ test('thread state updates the streaming title without replacing conversation me
   const listeners = new Map(), messages = [{ role: 'assistant', content: 'live text' }];
   const state = { streaming: true, displayTitles: new Map(), currentSession: { id: 'sess_live', title: 'Untitled', messages } };
   const facts = fs.readFileSync(path.join(publicDir, 'js', 'thread-facts.js'), 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '');
-  const ctx = { Map, t: key => key, state, $: () => node, eventStream: { on: (name, fn) => listeners.set(name, fn), isConnected: () => true }, EVENT_STREAM_INSTANCE_EVENT: 'server.instance', sessionExecutionReadSeq: 0, sessionExecutionNeedsRefresh: false, EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: ['thread.state'], syncLivePolling() {}, pushLiveTurn() {}, liveStreamConnected: false };
+  const ctx = { Map, t: key => key, newTaskOpen: () => false, state, $: () => node, eventStream: { on: (name, fn) => listeners.set(name, fn), isConnected: () => true }, EVENT_STREAM_INSTANCE_EVENT: 'server.instance', sessionExecutionReadSeq: 0, sessionExecutionNeedsRefresh: false, EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: ['thread.state'], syncLivePolling() {}, pushLiveTurn() {}, liveStreamConnected: false };
   vm.runInNewContext(facts + '\n' + functionBlock(source, 'paintSessionTitle') + '\n' + code + '\nbindLiveEventStream();', ctx);
   listeners.get('thread.state')({ sessionId: 'sess_live', title: 'Generated title' });
   assert.equal(node.textContent, 'Generated title');
@@ -154,7 +154,7 @@ function watchHeadFixture(api, refreshRows) {
   const notices = [], store = new Map();
   nodes.promptInput = { value: '', dispatchEvent() {} };
   const ctx = {
-    elementById: (page, id) => page.getElementById(id) || null, createQuickSwitchChips: () => ({ setSession() {} }), createModelLine: () => ({ paint() {}, sent() {} }), createQuietChoices: () => null, isNextLook: () => false, usedRoom: () => null, stewardThreadStateOf: () => '', paintTalk() {}, chatProviders: () => [], doc: () => ({ getElementById: id => nodes[id] }), byId: id => nodes[id] || null,
+    elementById: (page, id) => page.getElementById(id) || null, createQuickSwitchChips: () => ({ setSession() {} }), createModelLine: () => ({ paint() {}, sent() {} }), createQuietChoices: () => null, isNextLook: () => false, newTaskOpen: () => false, threadForTask: async () => null, usedRoom: () => null, stewardThreadStateOf: () => '', paintTalk() {}, chatProviders: () => [], doc: () => ({ getElementById: id => nodes[id] }), byId: id => nodes[id] || null,
     localStorage: { removeItem: key => store.delete(key) }, Event, rerenderAllQuickSwitchChips() {}, stewardBandKey: () => '', toast: key => notices.push(key), apiErrText: value => value };
   const factory = vm.runInNewContext(source.slice(source.indexOf('export function createThreadHead')).replace('export ', '') + '\ncreateThreadHead', ctx);
   const head = factory({ api, refreshRows, state, missionRowOf: id => rows[id] });

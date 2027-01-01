@@ -429,7 +429,7 @@ Provider fields (normalized by `sanitizeProvider`):
 | `reasoning` | Reasoning-chain switch |
 | `contextWindow` | Context window size (used by automatic compaction) |
 | `systemPrompt` | Provider-layer addition to the system prompt |
-| `subagentModel` | Model for sub-agents (empty means the main model) |
+| `subagentModel` | Model for sub-agents (empty means the default model of this provider, `model`) |
 | `temperature` / `extraHeaders` | Sampling temperature / extra request headers (names regardless of case; they replace a built-in header of the same name; the key and each value may have up to 8,192 characters, more is refused) |
 | `connection` | How the service is connected (3.4): `exact` takes the address as it is, `query` holds address parameters, `auth` says where the key goes (`bearer`, `x-api-key`, `api-key`, `header` with `authHeader`, `none`), `plainHeaders` names the headers whose values are no secrets. The API uses this field; `config.json` keeps it in the top-level key `providerConnections`, by service id, so that an older version leaves it in place. A save without this field keeps the saved connection as long as no address is new; with a new address it starts from nothing |
 

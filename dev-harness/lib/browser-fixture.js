@@ -90,6 +90,22 @@ async function startProvider(port, script) {
   return server;
 }
 
+// A command had no answer: is the browser gone, does the page hang, or does it only draw no more pictures (then whoever waits for requestAnimationFrame waits for ever)?
+async function whyNoAnswer(url) {
+  const ask = (params, ms) => new Promise(resolve => {
+    const socket = new WebSocket(url), end = word => { clearTimeout(timer); try { socket.close(); } catch { /* gone */ } resolve(word); }, timer = setTimeout(() => end('silent'), ms);
+    socket.addEventListener('open', () => socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params })));
+    socket.addEventListener('message', event => { try { if (JSON.parse(String(event.data)).id === 1) end('answers'); } catch { /* not ours */ } });
+    socket.addEventListener('error', () => end('closed'));
+  });
+  const browser = await fetch(new URL(url).origin.replace(/^ws/, 'http') + '/json/version', { signal: AbortSignal.timeout(5000) }).then(r => r.ok, () => false);
+  if (!browser) return '浏览器已经没了';
+  const page = await ask({ expression: '1' }, 5000);
+  if (page !== 'answers') return '浏览器还在，页面不答话(脚本停不下来，或它的进程没了)：' + page;
+  const draws = await ask({ expression: 'new Promise(done => requestAnimationFrame(() => done(1)))', awaitPromise: true }, 5000);
+  return draws === 'answers' ? '浏览器和页面都还好，是这一句自己没有等到结果' : '页面答话，但不再画新的一帧，等 requestAnimationFrame 的都等不到';
+}
+
 class CdpClient {
   constructor(url) { this.url = url; this.nextId = 1; this.pending = new Map(); this.socket = null; this.listeners = new Map(); this.gone = ''; }
   connect() {
@@ -147,7 +163,8 @@ class CdpClient {
       const timer = setTimeout(() => {
         if (!this.pending.has(id)) return;
         this.pending.delete(id);
-        reject(new Error('CDP 命令超时(' + timeoutMs + ' ms):' + method + ' —— 浏览器多半已经没了'));
+        const about = method + (params.expression ? ' ' + String(params.expression).replace(/\s+/g, ' ').slice(0, 160) : '');
+        whyNoAnswer(this.url).then(why => reject(new Error('CDP 命令超时(' + timeoutMs + ' ms):' + about + ' —— ' + why)));
       }, timeoutMs);
       const settle = fn => value => { clearTimeout(timer); fn(value); };
       this.pending.set(id, { resolve: settle(resolve), reject: settle(reject) });

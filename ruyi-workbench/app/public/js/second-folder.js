@@ -72,7 +72,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   async function dropUnused(id, updatedAt) {
     const untouched = () => here() === id && empty() && !state.attachments?.length && !state.uploading && !document.getElementById('promptInput')?.value.trim();
     if (!untouched()) return;
-    const { session } = await api('/api/sessions/' + encodeURIComponent(id));
+    const { session } = await api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript');
     if (session?.updatedAt === updatedAt && !session.messages?.length && untouched()) await removeSession(id);
   }
   async function add(dropped = false) {

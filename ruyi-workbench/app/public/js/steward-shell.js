@@ -17,6 +17,7 @@ import { bindOldTalks } from './steward-old-talks.js';
 import { showStewardRetry } from './steward-retry-line.js';
 import { showStewardSpent } from './steward-away.js';
 import { createStewardRest } from './steward-rest.js';
+import { bindStewardModel } from './look-steward-model.js';
 import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
@@ -94,7 +95,7 @@ export function createStewardShellDomain({
   now = () => new Date(),
   // 121-K4：左栏搜索（Ctrl+K）的后端内容搜索结果快照（session-experience 算好的 { query, results }）。
   // 缺省返回 null＝没有后端命中，左栏回落到按标题子串过滤（见 steward-board.js 的 railFilter）。
-  searchState = () => null,
+  searchState = () => null, removeThreads = async () => [],
   // 117d：抽屉的「2.0 视窗」要「切到经典壳并选中该会话」，openSession 是经典壳既有的那一个
   // （session-experience.js 导出，preview-shell 的 openSelectedInClassic 用的也是它）。
   openSession = async () => {},
@@ -537,7 +538,7 @@ export function createStewardShellDomain({
     openSession, stopSteward: () => stewardRest.stop(),
     // 121-K4：左栏搜索（Ctrl+K）读 2.0 那条内容搜索的结果快照。去抖与请求仍住 session-experience，
     // 这里只是把它的读口接上 —— 左栏不发第二发请求。
-    searchState,
+    searchState, removeThreads,
     // 117g/121-K5：左栏拿到新的一批行就让线程头重画 —— 任务名、线程数、来源、管家盯没盯、
     // 谁坐着，五样事实的唯一来源就是那批行（线程头因此零取数）。
     onRowsChanged: () => { threadHead.render(); syncPresenceFromBoard(); },
@@ -681,7 +682,7 @@ export function createStewardShellDomain({
       globalThis.document.addEventListener(STEWARD_NEW_THREAD_EVENT,
         event => composer.markNewInMission(event && event.detail && event.detail.missionId));
     }
-    settings.bindStewardSettings();       // 117e：设置页控件 + 头部盾牌与常驻停机键
+    settings.bindStewardSettings(); bindStewardModel({ state, t, save: saveConfigPartial });   // 117e：设置页控件 + 头部盾牌与常驻停机键；他用的模型
     threadHead.bindThreadHead();          // 121-K5：工作台线程头（一套 chip / 任务 › 线程 / 管家条）
     board.bindStewardBoard();             // 117h：一行状态 / 看板 / 「现在这一件」
     decisions.bind();

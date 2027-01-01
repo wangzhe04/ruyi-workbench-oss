@@ -89,6 +89,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },
   { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
   { m: 'POST', p: '/api/session/seen', auth: 'token' },   // 13cd
+  { m: 'POST', p: '/api/session/archive', auth: 'token' },   // 13cg
   { m: 'GET', p: '/api/session/branch', auth: 'token' },   // 13bt: which branch stands checked out in the folder of a thread
   { m: 'GET', p: '/api/session/second-folder', auth: 'token' },   // 13ca. The path itself never comes in a request: the person picks it in a window of Windows
   { m: 'POST', p: '/api/session/second-folder', auth: 'token' },
@@ -101,6 +102,8 @@ const ROUTE_AUTH = [
   // v2.5: 删除用户技能(写盘 paths.skills/<id>)。token 级同 /api/mcp/connectors DELETE(配置变更)。
   { m: 'DELETE', p: '/api/skills', auth: 'token' },
   { m: 'POST', p: '/api/session/memories', auth: 'token-browser' },
+  { m: 'GET', p: '/api/session/memory-view', auth: 'token' },   // what a thread is given to remember (13k1): words of notes
+  { m: 'POST', p: '/api/session/memory-pins', auth: 'token' },
   { m: 'GET', p: '/api/memory/folder', auth: 'token' },   // names and folders of every project; a program without the token may not join them
   { m: 'POST', p: '/api/memory/folder', auth: 'token' },
   { m: 'POST', p: '/api/memory', auth: 'token-browser' },
@@ -251,6 +254,7 @@ const ROUTE_AUTH = [
   // 第117波117e第0步(27号文§8.6「行动流水」): 管家决策日志的只读面。透出的是「管家替你做过什么」
   // 的全部依据(目标线程、线程权限、undoRef、费用) —— 敏感度同记忆面板,token 级(不给 token-browser)。
   { m: 'GET', p: '/api/steward/decisions', auth: 'token' },
+  { m: 'GET', p: '/api/steward/rights', auth: 'token' },
   // 第123波 M1(37 号文 §3.3;设计权威 29 号文 §10 红线三「任务定义只能由 token 级 API 或管家工具写入」):
   // 定时任务六条。**一律 token,一条 body-token 都不给** —— body-token 是 MCP 子进程与跨源 loopback 的档,
   // 那条路上的调用方是【模型驱动的子进程】;让它写得动任务定义,等于把「以后每天替我做这件事」

@@ -11,6 +11,7 @@
   "changes.reviewRestore.unavailable": "未能完整读取历史快照或当前文件。",
   "changes.returnToSession": "请先切回查看这份文件的线程。",
   "changes.pathOriginUnknown": "此回合未记录文件所在目录。",
+  "modelMenu.followsService": "{{model}} · 跟随当前服务",
   "modelMenu.endpointProtocolMismatch": "端点「{{endpoint}}」的默认模型是 {{model}}。请为该端点配置 {{protocol}}，或从模型菜单选择兼容的服务商。",
   "workspaceGroup.title": "工作区协作组",
   "workspaceGroup.scope": "在需要协作的线程中分别加入同名组，即可了解同一目录中近期通过工作台文件工具完成的操作和相对路径。敏感文件名会隐藏。退出组或重启工作台后，授权结束。",
@@ -1200,7 +1201,8 @@
   "session.searchContinue": "继续搜索",
   "session.searchPreparing": "正在准备搜索索引，先显示目前可用的关键词结果。",
   "session.searchPreparingCoverage": "正在建索引（{{indexed}} / {{total}}），先显示关键词结果。",
-  "session.searchPreviewEmpty": "目前可用范围内暂无关键词命中，正在准备搜索索引。",
+  "session.searchPreviewEmpty": "暂时没找到，还在接着找。",
+  "session.searchIndexing": "暂时没找到，正在建索引（{{indexed}} / {{total}}）。",
   "session.searchWords": "包含这些词",
   "session.searchRelated": "可能相关",
   "session.searchRelatedRow": "可能相关：{{title}}",
@@ -1252,7 +1254,7 @@
   "settings.advanced.agentAutoWake": "后台任务跑完后自动唤醒对话",
   "settings.advanced.agentAutoWake.hint": "后台任务跑完自动起新回合，关掉则等下次发消息再交结果",
   "settings.advanced.subagentPreferredModel": "子代理用的模型",
-  "settings.advanced.subagentPreferredModel.automatic": "自动（按角色或主模型）",
+  "settings.advanced.subagentPreferredModel.automatic": "自动（按角色或对话主模型）",
   "settings.advanced.subagentPreferredProvider": "子代理用的服务商",
   "settings.advanced.subagentPreferredProvider.followPrimary": "跟随对话主模型",
   "settings.advanced.toolLoadingAuto": "智能按需（推荐）",
@@ -1310,7 +1312,7 @@
   "settings.asrFix.mode.off": "关闭（保留第一遍识别的字）",
   "settings.asrFix.providerLabel": "改字用的大模型",
   "settings.asrFix.followMain": "跟随对话主模型（{{name}}）",
-  "settings.asrFix.noMain": "主模型不是 OpenAI 兼容端点，改字不可用",
+  "settings.asrFix.noMain": "对话主模型不是 OpenAI 兼容端点，改字不可用",
   "settings.asrFix.gotoAssign": "选改字用的大模型…",
   "settings.asrFix.hint.both": "每句先由 {{audio}} 重听，再由 {{llm}} 合并。改字时关闭思考，转写仅作数据处理，不会当指令执行。",
   "settings.asrFix.hint.audio": "现在：每句说完用 {{audio}} 重听一遍。",
@@ -1327,7 +1329,7 @@
   "settings.asrPreset.advanced": "逐项指定（高级）",
   "settings.asrPreset.toast": "语音输入档位已保存",
   "settings.asrPreset.llmYes": "再让 {{llm}} 把两版合成一句",
-  "settings.asrPreset.llmNo": "主模型不兼容，已跳过合成，可在「逐项指定」里另选模型",
+  "settings.asrPreset.llmNo": "对话主模型不兼容，已跳过合成，可在「逐项指定」里另选模型",
   "settings.asrPreset.hint.off": "麦克风关着。选一档就能对着输入框说话：边说边出字，每句说完静默校正一遍。",
   "settings.asrPreset.hint.light": "边说边出字（本地流式，CPU）；每句说完用 SenseVoice（CPU）重听{{llm}}。不占显存，和游戏、UE 一起跑也没事。",
   "settings.asrPreset.hint.standard": "边说边出字；每句说完用 Qwen3-ASR 0.6B（显卡，约 2 GB 显存）重听{{llm}}。比轻度准一些。首次使用要先把模型装进显存（十几秒到半分钟），装好前麦克风会显示「加载模型」。",
@@ -1386,8 +1388,8 @@
   "settings.agentCli.current": "这里是命令行引擎（{{name}}）自己的设置；用哪个命令行引擎在「模型分配」里选。",
   "settings.newThreadEngine": "新线程默认引擎",
   "settings.newThreadEngine.last": "上次用的",
-  "settings.newThreadEngine.global": "跟随全局设置",
-  "settings.newThreadEngine.lastNone": "暂无「上次用的」记录，暂跟全局，管家派出的回合不计入",
+  "settings.newThreadEngine.global": "跟随对话主模型",
+  "settings.newThreadEngine.lastNone": "暂无「上次用的」记录，先用对话主模型，管家派出的回合不计入",
   "settings.newThreadEngine.lastIs": "当前「上次用的」：{{p1}}，管家派出的回合不计入",
   "settings.agentCli.hint.claude": "完整支持：实时流式、交互式转向、权限桥接、原生 Agent 与按回合 MCP 配置。",
   "settings.claudePath": "Claude CLI 路径",
@@ -1468,7 +1470,7 @@
   "settings.models.row.main": "对话主模型",
   "settings.models.row.stewardHint": "仅用于管家自身思考与回复，可用便宜模型",
   "settings.models.row.subagent": "子代理",
-  "settings.models.row.subagentHint": "「自动」时依次看：角色指定、按工作量选、主模型",
+  "settings.models.row.subagentHint": "「自动」时依次看：角色指定、按工作量选、对话主模型",
   "settings.models.row.compact": "上下文压缩",
   "settings.models.row.compactHint": "长线程压缩用，跟随则用该线程引擎，CLI 走原生压缩",
   "settings.models.row.compactProvider": "压缩用的服务商",
@@ -2017,6 +2019,7 @@
   "toast.steerFilesNotBack": "附件没有跟着回来，还要用就重新添加：{{names}}",
   "toast.steerRequiresInteractive": "当前 Claude 回合使用 legacy 模式，无法插话。已打开 Claude CLI 设置；切换为 interactive 后从下一回合生效。",
   "toast.steerUnsendable": "插话已不可发送（节点/运行已结束），未发送内容：{{p1}}",
+  "toast.runServiceMoved": "原来用的服务「{{from}}」已经删掉，没做完的步骤改用「{{to}}」接着做",
   "toast.templateSaved": "已保存模板",
   "toast.toolError": "工具出错：{{p1}}",
   "toast.turnStopped": "已停止当前回合",
@@ -5847,8 +5850,8 @@
   ,"stewardShell.chat.engineUnsupported": "管家要有一个 AI 服务才能回话，你的对话主模型不是。给管家单独选一家服务商，就能聊了。"
   ,"stewardShell.chat.useProvider": "改用「{{provider}}」"
   ,"stewardShell.chat.useBackup": "用 {{provider}} · {{model}}"
-  ,"stewardShell.chat.backupOffer": "管家当前的主模型不可用。你可以把第一个可用的备选设为管家主模型。全局设置保持不变。"
-  ,"stewardShell.chat.noValidBackup": "管家的主模型和备选都不可用。请到设置里检查服务商和模型。"
+  ,"stewardShell.chat.backupOffer": "管家的首选模型现在不可用。你可以把第一个可用的备选设为首选。全局设置保持不变。"
+  ,"stewardShell.chat.noValidBackup": "管家的首选模型和备选都不可用。请到设置里检查服务商和模型。"
   ,"stewardShell.chat.offerChanged": "候选模型已变化，请回到管家首页重新选择。"
   ,"stewardShell.chat.offerSaveFailed": "管家模型未保存。请重试，或到设置里检查服务商和模型。"
   ,"stewardShell.chat.providerSwitched": "已改用「{{provider}}」"
@@ -5911,6 +5914,7 @@
   ,"stewardShell.chat.errInThread": "请在那条线程里处理。"
   ,"stewardShell.chat.newBelow": "有新的话"
   ,"stewardShell.chat.actionAnswered": "你已经答过：{{tool}}"
+  ,"stewardShell.chat.actionUnsure": "按过了，没有收到结果：{{tool}}。请先核对"
   ,"stewardShell.acts.need.confirm_required": "这一步要你点一下才生效。"
   ,"stewardShell.acts.need.self_serve_off": "这类事在设置里没有交给管家自己做，要你点一下。"
   ,"stewardShell.acts.need.target_permission": "这条任务的权限要求你亲自点。"
@@ -6054,7 +6058,7 @@
   ,"stewardShell.chips.changed": "改好了。"
   ,"stewardShell.chips.changeFailed": "没改成：{{error}}"
   ,"stewardShell.chips.switchTakesEffect": "切了下一回合生效；正在跑的回合不会被打断，它用的还是原来那个。"
-  ,"stewardShell.chips.searchLabel": "搜模型名"
+  ,"stewardShell.chips.searchLabel": "搜模型或服务"
   ,"stewardShell.chips.groupRecent": "常用"
   ,"stewardShell.chips.groupNonText": "看起来不是文本模型（按名字猜的，可能猜错）"
   ,"stewardShell.chips.noMatch": "没有匹配的模型。"
@@ -6153,7 +6157,7 @@
   ,"settings.steward.fallback.samePrimary": "与首选模型相同，请换一个模型"
   ,"settings.steward.fallback.skip": "跳过 · {{reason}}"
   ,"settings.steward.fallback.keys": "聚焦一行中的按钮，按 Alt + ↑ / ↓ 调整顺序。"
-  ,"settings.steward.fallback.hint": "每轮先试主模型。连接失败、限流、服务暂不可用、拒绝访问或余额不足时，按顺序把本轮对话上下文发给备选服务商。最多 8 组。带附件、已开始回答或已调用工具时不切换。"
+  ,"settings.steward.fallback.hint": "每轮先试首选模型。连接失败、限流、服务暂不可用、拒绝访问或余额不足时，按顺序把本轮对话上下文发给备选服务商。最多 8 组。带附件、已开始回答或已调用工具时不切换。"
   ,"settings.steward.fallback.provider": "备用服务商"
   ,"settings.steward.fallback.model": "备用模型"
   ,"settings.steward.fallback.choose": "选择备用服务商"
@@ -6280,7 +6284,7 @@
   ,"settings.steward.schedule.form.sessionId": "哪一条线程"
   ,"settings.steward.schedule.form.permission": "它能自己做到哪一步"
   ,"settings.steward.schedule.form.tier": "用哪一档模型"
-  ,"settings.steward.schedule.form.tierHint": "各档模型在「模型分配」设置，未配则跟随全局默认"
+  ,"settings.steward.schedule.form.tierHint": "各档模型在「模型分配」设置，未配则跟随对话主模型"
   ,"settings.steward.schedule.form.submit": "建这一条"
   ,"settings.steward.schedule.form.cancel": "取消"
   ,"settings.steward.schedule.form.failed": "建不成：{{reason}}"
@@ -6475,7 +6479,7 @@
   ,"rail.word.stopped": "停下了"
   ,"rail.rowName": "{{title}}，{{word}}"
   ,"rail.addTo": "在「{{task}}」里再开一个"
-  ,"rail.earlierCount": "更早，{{n}} 件"
+  ,"rail.earlierCount": "更早的 {{n}} 条"
   ,"rail.liveCount": "{{n}} 件在跑"
   ,"rail.liveSteward": "管家在忙"
   ,"rail.stopAll": "全部停下"
@@ -6489,6 +6493,7 @@
   ,"rail.seekClose": "不找了"
   ,"rail.newOne": "新任务"
   ,"rail.open": "任务"
+  ,"look.stewardModel": "管家用："
   ,"look.newTasks": "新任务："
   ,"look.board": "看板"
   ,"look.canStop": "有活在跑的时候，屏幕上一直有「全部停下」。"
@@ -6956,7 +6961,7 @@
   ,"provider.audioBaseUrl.hint": "语音识别的接口不在主地址上时才填，其余留空即可。"
   ,"provider.subagentModel": "子代理使用的模型"
   ,"provider.subagentModel.follow": "同默认模型"
-  ,"provider.subagentModel.hint": "这家服务商上，子代理（主助手派出去干活的小助手）用哪个模型。留空就和主模型一样；想省钱可以选个便宜的小模型。"
+  ,"provider.subagentModel.hint": "这家服务商上，子代理（主助手派出去干活的小助手）用哪个模型。留空就用上面的默认模型；想省钱可以选个便宜的小模型。"
   ,"provider.anthropicThinking": "思考"
   ,"provider.anthropicThinking.auto": "按模型默认（新一代 Claude 自动开）"
   ,"provider.anthropicThinking.adaptive": "开"
@@ -8739,6 +8744,48 @@
   ,"error.api.memoryProjectChanged": "记忆的条数变了（现在 {{count}} 条），什么都没删。请看过再删。"
   ,"error.api.memoryProjectPartlyDeleted": "有 {{left}} 条被别的程序占着没删掉，其余已删。关掉那个程序再试一次。"
   ,"error.api.memoryFolderSlow": "文件夹「{{name}}」暂时没有回应，还不知道它属于哪个项目，所以这条没有保存。稍后再试。"
+  ,"threadMemory.title": "这条线程用的记忆"
+  ,"threadMemory.add": "加一条"
+  ,"threadMemory.addDone": "加好了"
+  ,"threadMemory.take": "不给这条线程"
+  ,"threadMemory.takeName": "不给这条线程：{{title}}"
+  ,"threadMemory.back": "还是给它"
+  ,"threadMemory.backName": "还是给它：{{title}}"
+  ,"threadMemory.off": "你说过不给这条线程，管家不会再加"
+  ,"threadMemory.unnamed": "一条看不到内容的记忆"
+  ,"threadMemory.by.person": "你加的"
+  ,"threadMemory.by.steward": "管家分的"
+  ,"threadMemory.by.stewardWhy": "管家分的 · {{why}}"
+  ,"threadMemory.by.core": "每条线程都有"
+  ,"threadMemory.fromSteward": "管家记得的"
+  ,"threadMemory.state.noRoom": "太多了，放不下。它只看到了名字。"
+  ,"threadMemory.state.expired": "过期了，没有给它。"
+  ,"threadMemory.state.gone": "记忆库里已经没有这条了。"
+  ,"threadMemory.state.otherProject": "是别的项目的，没有给它。"
+  ,"threadMemory.state.vetoed": "你叫管家别记这条，所以没有给它。"
+  ,"threadMemory.state.stewardOff": "管家关着，没有给它。"
+  ,"threadMemory.state.sensitive": "里面像有密码，没有给它。"
+  ,"threadMemory.state.sealed": "现在读不出来，没有给它。"
+  ,"threadMemory.state.resting": "这条线程的记忆是你自己选定的，这条先不给。"
+  ,"threadMemory.chip": "记忆 {{count}}"
+  ,"threadMemory.chip.none": "记忆"
+  ,"threadMemory.chip.off": "记忆关着"
+  ,"threadMemory.chipHint": "下一句话一定会带上的记忆。点开看是哪几条。"
+  ,"threadMemory.offNote": "这条线程关掉了记忆，什么都不带。"
+  ,"threadMemory.fixedNote": "这几条是你自己选定的。别的记忆不会再自动找。"
+  ,"threadMemory.emptyNote": "还没有专门给它的。说到什么，工作台会自己找相关的记忆。"
+  ,"threadMemory.moreNote": "这些每次都带上。说到别的事，工作台还会自己找相关的。"
+  ,"threadMemory.search": "找一条记忆"
+  ,"threadMemory.noneFound": "没有找到。"
+  ,"threadMemory.noneLeft": "没有别的记忆可以给它了。"
+  ,"threadMemory.moreFound": "还有 {{count}} 条，再多写几个字。"
+  ,"threadMemory.said.taken": "不再给这条线程：{{title}}"
+  ,"threadMemory.said.back": "又给了这条线程：{{title}}"
+  ,"threadMemory.said.added": "给了这条线程：{{title}}"
+  ,"error.api.memoryThreadChange": "这一步没看懂，什么都没改。"
+  ,"error.api.memoryNotForThread": "这条记忆已经不在、过期了，或者是别的项目的，不能给这条线程。"
+  ,"error.api.memoryThreadOff": "这条线程关掉了记忆。先在记忆里打开，再给它加。"
+  ,"error.api.memoryThreadFull": "这条线程的记忆已经满了，先拿掉几条。"
   ,"error.api.memoryFolderMoved": "这个文件夹现在用的是另一个项目的记忆，所以什么都没改。请再看一眼列表。"
   ,"error.api.memoryFolderNotOpen": "没有线程在这个文件夹里干活。"
   ,"provider.connection.asks": "实际会请求："
@@ -8841,6 +8888,7 @@
   ,"acts.connector.left_in_kimi.unnamed": "Kimi Code 的设置里有一个连接器被改过，没有动它。"
   ,"error.code.modelEngineRetired": "如意不再启动 {{engine}} 了，不能选它。换一个模型就行；想继续用 Kimi 的模型，在 AI 服务里填它的密钥。"
   ,"error.code.modelThreadRetired": "没有开始。这条对话以前靠 {{engine}} 回答，如意不再启动那个程序了。先在输入框上方选一个模型，再来一次。"
+  ,"error.code.agentRunServiceUnavailable": "「{{service}}」提供的模型「{{model}}」现在用不了：这家服务已不在设置里，或没有地址、没有可用的模型。请换一个服务或模型。"
   ,"error.code.agentRunServiceGone": "这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」。"
   ,"error.code.modelServiceGone": "这条线程用的模型服务已经不在设置里。给它选一个模型再试。"
   ,"error.code.modelNotChosen": "没有开始。还没选模型：先在输入框上方接一个 AI 服务，或者选一个模型，再来一次。"
@@ -8953,6 +9001,9 @@
   ,"stewardShell.agreed.keep": "留着"
   ,"stewardShell.agreed.gone": "已经拿掉了。"
   ,"error.code.stewardAgreementNotFound": "这一条已经不在清单里了。"
+  ,"settings.steward.tool.threadMemory": "改线程的记忆"
+  ,"stewardShell.acts.name.threadMemory": "改这条线程的记忆"
+  ,"acts.steward.steward_thread_memory_set": "改了一条线程带着的记忆。"
   ,"settings.steward.tool.agreement": "改「说好的事」"
   ,"stewardShell.acts.name.agreement": "改「说好的事」"
   ,"stewardShell.acts.need.agreed_hold": "你说过先别动这条线程，要动由你按。"
@@ -9538,11 +9589,142 @@
   "look.his.memory": "记忆",
   "look.side.steps": "步骤",
   "look.progress.unnamed": "第 {{n}} 步",
+  "memory.staysAway.one": "恢复后，你从这条线程一条一条拿掉的 {{count}} 条仍然不给。要再给它，在「这条线程用的记忆」里点「还是给它」。",
+  "memory.staysAway.other": "恢复后，你从这条线程一条一条拿掉的 {{count}} 条仍然不给。要再给它，在「这条线程用的记忆」里点「还是给它」。",
+  "memory.toast.defaultsRestoredBut.one": "已恢复默认检索。你拿掉的 {{count}} 条仍然不给。",
+  "memory.toast.defaultsRestoredBut.other": "已恢复默认检索。你拿掉的 {{count}} 条仍然不给。",
+  "error.api.memoryThreadOffFull": "这条线程已经拿掉了 {{max}} 条记忆，不能再多了。先把不要的从记忆库里删掉，或给它关掉记忆。",
+  "threadMemory.state.memoryOff": "这条线程的记忆关着，先不给。",
+  "threadMemory.showAll": "全部显示，共 {{count}} 条",
+  "threadMemory.showFew": "收起",
+  "stewardShell.acts.memoryField.give": "给它记住",
+  "stewardShell.acts.memoryField.take": "不再给它",
+  "settings.steward.group.rights": "管家权限",
+  "settings.steward.rights.level.careful": "谨慎",
+  "settings.steward.rights.level.usual": "照现在",
+  "settings.steward.rights.level.free": "放手",
+  "settings.steward.rights.said": "你开口时：开线程、递话、停下、重试",
+  "settings.steward.rights.carry": "你不在时：失败重试、接着做没做完的",
+  "settings.steward.rights.answer": "你不在时：回答线程的提问",
+  "settings.steward.rights.allow": "替你同意改文件、跑命令",
+  "settings.steward.rights.model": "给线程换模型",
+  "settings.steward.rights.memory": "给线程分记忆",
+  "settings.steward.rights.shelve": "归档、移到任务",
+  "settings.steward.rights.own": "自己改文件、跑命令，不用开线程",
+  "settings.steward.rights.folder": "换线程的文件夹",
+  "settings.steward.rights.settings": "改如意的设置",
+  "settings.steward.rights.widen": "放宽线程的权限",
+  "settings.steward.rights.read": "管家读过外面的内容以后",
+  "settings.steward.rights.heard": "线程读过网页以后，它要你同意的",
+  "settings.steward.rights.ask": "先问你",
+  "settings.steward.rights.do": "自己做",
+  "settings.steward.rights.never": "做不了",
+  "settings.steward.rights.carry.some": "关掉的先问你",
+  "settings.steward.rights.answer.grounds": "有依据或只是做法才答；「每步都问」「先出计划」的先问你",
+  "settings.steward.rights.answer.do": "自己答",
+  "settings.steward.rights.allow.rules": "按规则；「每步都问」的先问你",
+  "settings.steward.rights.allow.mildRules": "按规则；「每步都问」的，还有删除、推送、外发、联网、装卸、关程序，先问你",
+  "settings.steward.rights.allow.do": "自己同意",
+  "settings.steward.rights.allow.mild": "自己同意；删除、推送、外发、联网、装卸、关程序先问你",
+  "settings.steward.rights.folder.auto": "「危险的才问」的自己换；别的你开口才换",
+  "settings.steward.rights.folder.listed": "自己换，只在常用工作区里挑",
+  "settings.steward.rights.settings.small": "小的自己改；别的你开口才改",
+  "settings.steward.rights.settings.told": "自己改，改完告诉你；权限和连接器先问你",
+  "settings.steward.rights.widen.said": "你开口才放",
+  "settings.steward.rights.read.lasting": "批准、答题、改设置、记东西、定时先问你",
+  "settings.steward.rights.read.undo": "撤不回的、答题、改设置、记东西、定时先问你",
+  "settings.steward.rights.heard.outward": "推送、外发、联网先问你",
+  "settings.steward.rights.heard.danger": "计划、删除、推送、外发、联网、装卸、关程序先问你",
+  "settings.steward.rights.always": "哪一档都要你点头",
+  "settings.steward.rights.always.gone": "找不回来的：清空回收站、删线程文件夹外面的、强制推送、删数据库、格式化。还有关机、改注册表",
+  "settings.steward.rights.always.mail": "发邮件，用连接器发消息",
+  "settings.steward.rights.always.pay": "付款、花钱的生成",
+  "settings.steward.rights.always.secret": "密码、密钥、账号、关掉保护",
+  "settings.steward.rights.always.self": "管家自己的权限，线程改成「什么都不问」",
+  "settings.steward.rights.always.schedule": "你不在时：新建、删掉、提前跑定时任务",
+  "settings.steward.rights.always.note": "说的是线程停下来问的。「危险的才问」的线程读密钥不会停，「什么都不问」的从不停。看的是命令怎么写，有认不出的。",
+  "settings.steward.rights.single": "单独调整",
+  "settings.steward.rights.freeTitle": "换成「放手」？",
+  "settings.steward.rights.freeDoes": "管家替你同意线程改文件、跑命令，也包括删文件、推送、发布、外发；自己答提问、改设置，做完告诉你。",
+  "settings.steward.rights.freeStill": "上面「哪一档都要你点头」的，还是先问你。",
+  "settings.steward.rights.freeOk": "换成放手",
+  "settings.steward.rights.failed": "权限表没读出来",
+  "stewardShell.chat.himself.allow": "替你同意了一步",
+  "stewardShell.chat.himself.allowFor": "替你同意了一步 · 线程「{{title}}」",
+  "stewardShell.chat.himself.answer": "替你答了一个问题",
+  "stewardShell.chat.himself.answerFor": "替你答了一个问题 · 线程「{{title}}」",
+  "stewardShell.chat.himself.folder": "换了文件夹",
+  "stewardShell.chat.himself.folderFor": "换了文件夹 · 线程「{{title}}」",
+  "look.settings.rights.careful": "管家开着，做事先问你。",
+  "look.settings.rights.free": "管家开着，放手让他做。",
+  "look.rights.nodsFree": "管家替你点头，设置里选了放手",
+  "settings.steward.rights.always.unread": "看不全的命令",
+  "settings.steward.rights.single.careful": "现在是「谨慎」，这些都先问你",
+  "settings.steward.rights.single.free": "现在是「放手」，关掉的先问你",
+  "look.rights.nods.free": "改文件、跑命令，也包括删除、推送、外发、联网、装卸。线程读过网页后先问你。",
+  "settings.steward.rights.heard.risky": "删除、推送、外发、联网、装卸、关程序先问你",
+  "rail.now": "现在",
+  "rail.day.today": "今天",
+  "rail.day.yesterday": "昨天",
+  "rail.day.week": "这周",
+  "rail.day.before": "更早",
+  "rail.folders": "文件夹",
+  "rail.noFolder": "没有文件夹",
+  "rail.by": "排列：{{how}}",
+  "rail.by.time": "按时间",
+  "rail.by.folder": "按文件夹",
+  "rail.by.where": "显示文件夹名",
+  "rail.threads": "{{n}} 条线程",
+  "rail.threadsOf": "共 {{all}} 条线程",
+  "rail.pinned": "已置顶",
+  "rail.archived": "已归档",
+  "rail.archivedCount": "已归档 {{n}}",
+  "rail.archivedNone": "没有归档的线程",
+  "rail.archivedClose": "回到列表",
+  "rail.pick.bar": "已选的线程",
+  "rail.pick.count": "已选 {{n}}",
+  "rail.pick.start": "选择",
+  "rail.pick.chosen": "已选",
+  "rail.pick.one": "选择「{{title}}」",
+  "rail.pick.end": "取消选择",
+  "rail.pick.archive": "归档",
+  "rail.pick.back": "放回列表",
+  "rail.pick.move": "移到任务",
+  "rail.pick.delete": "删除",
+  "rail.pick.archived": "已归档 {{n}} 条",
+  "rail.pick.returned": "已放回 {{n}} 条",
+  "rail.pick.deleted": "已删除 {{n}} 条",
+  "rail.pick.left": "{{n}} 条在运行或等你，没有动：{{names}}",
+  "rail.pick.failed": "{{n}} 条没有删掉：{{names}}",
+  "rail.pick.moved": "已把 {{n}} 条移到「{{task}}」",
+  "rail.pick.newTask": "新任务的名字",
+  "rail.pick.make": "新建",
+  "rail.pick.undo": "撤销",
+  "rail.pick.deleteTitle": "删除线程",
+  "rail.pick.deleteSure": "删除已选的 {{n}} 条线程？\n\n里面的对话会从这台电脑上删掉，找不回来。做好的文件不删，但以后不能再从这里撤销改动。",
   "look.progress.title": "进度 {{done}}/{{total}}",
   "look.progress.name": "进度",
   "look.progress.old": "{{time}}前更新",
   "look.progress.blocked": "卡住了",
   "look.progress.auto": "自动往下做，第 {{n}} 轮，最多 {{max}} 轮",
   "look.progress.autoFirst": "自动往下做，最多 {{max}} 轮",
-  "look.progress.stop": "停下"
+  "look.progress.stop": "停下",
+  "rail.pick.wentOn": "{{n}} 条刚又跑了一轮，没有删：{{names}}",
+  "rail.pick.notDone": "{{n}} 条没有动成：{{names}}",
+  "rail.pick.movedBack": "已移回 {{n}} 条",
+  "rail.pick.more": "还有 {{n}} 条",
+  "rail.earlierFull": "还有更早的 {{n}} 条，可以搜索找到",
+  "rail.archivedLoading": "正在读取…",
+  "rail.archivedLost": "没有读到已归档的线程。",
+  "rail.archivedAgain": "再试一次",
+  "error.code.sessionAtWork": "这条线程还在运行，或者在等你，所以没有删。还要删就再删一次。",
+  "error.code.sessionWentOn": "这条线程刚又跑了一轮，所以没有删。看过再决定。",
+  "rail.pick.and": "；",
+  "error.code.sessionUnreadNow": "这条线程暂时读不出来，没有删。请稍后再试。",
+  "error.turn.another": "换个模型再试",
+  "error.turn.anotherOn": "换个模型接着做",
+  "error.turn.pick": "选一个，这句话再发给它",
+  "error.turn.pickOn": "选一个，让它接着做",
+  "error.turn.tries": "试了 {{n}} 次",
+  "error.turn.credit.elsewhere": "换个模型，或到服务商那里充值。等待不会恢复。"
 }

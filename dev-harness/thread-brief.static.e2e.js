@@ -158,10 +158,12 @@ const runner = ['13m-steward-runner-base.js', '13n-steward-arbiter.js', '13o-ste
   ok(judging.length === 0,
     `③ public/ 下零处读 titleSource,显示名一律读服务端 displayTitle(实得 ${JSON.stringify(judging)})`);
   // 管家壳四个消费点只读服务端算好的 displayTitle。
-  for (const [rel, needle] of [
-    ['js/steward-board.js', 'row.displayTitle || row.title || sessionId'],
-    ['js/steward-drawer.js', 'row.displayTitle || row.title || row.sessionId'],
-  ]) ok(readPub(rel).includes(needle), `③ ${rel} 只读服务端算好的 displayTitle`);
+  // 在那一个函数里找,不在整个文件里找:同一句写法别处也有,整文件找就认不出这两处自己改了主意。
+  for (const [rel, name, needle] of [
+    ['js/steward-board.js', 'renderNowThread', 'threadShownTitle({ ...row, sessionId }'],
+    ['js/steward-board.js', 'renderThreadRow', 'threadShownTitle({ ...row, sessionId }'],
+    ['js/steward-drawer.js', 'renderRelay', 'threadShownTitle(row,'],
+  ]) ok(functionBlock(readPub(rel), name).includes(needle), `③ ${rel} ${name} 只读服务端算好的 displayTitle`);
   ok(readPub('js/steward-drawer.js').includes('displayTitle = String(sessionRes.displayTitle'),
     '③ 抽屉标题读 GET /api/sessions/:id 信封里的 displayTitle,不自己拼');
 }

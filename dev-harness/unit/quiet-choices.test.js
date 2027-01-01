@@ -140,6 +140,10 @@ test('the menu of the rights: seven things to press, two hundred words, and a qu
   const allowed = (usual, session) => 7 + (JSON.parse(session).permissionMode === 'auto' && usual !== 'auto' ? 1 : 0);
   assert.ok(most.every(([buttons, words, usual, session]) => buttons <= allowed(usual, session) && words <= 200), JSON.stringify(most.filter(([buttons, words, usual, session]) => buttons > allowed(usual, session) || words > 200)));
   const off = await open({ stewardEnabledV1: false }, { permissionMode: 'auto' }); off.draw('permission'); assert.ok(!off.text().includes(zh['look.rights.nods.what']) && off.text().includes(zh['look.rights.nodsOff']), 'the steward is switched off: nobody says yes for you');
+  // With a free hand (4.0) the steward answers also where every step is asked about; who is told to leave a thread alone does not.
+  const free = { stewardRightsV1: 'free', stewardRightsOffV1: [], stewardExemptDelegationV1: false }, says = async (config, session) => { const one = await open(config, session); one.draw('permission'); return [one.text().includes(zh['look.rights.nodsFree']), one.text().includes(zh['look.rights.nods.free']), one.text().includes(zh['look.rights.nods.what'])]; };
+  assert.deepEqual([await says(free, { permissionMode: 'auto' }), await says(free, { permissionMode: 'default' }), await says(free, { permissionMode: 'plan' }), await says(free, { permissionMode: 'default', stewardWatch: false }), await says({ stewardRightsV1: 'careful' }, { permissionMode: 'auto' })],
+    [[true, true, false], [true, false, false], [false, false, false], [false, false, false], [false, false, false]]);
   const calm = await open(); assert.equal(calm.say('permission'), '每步都问'); calm.draw('permission'); assert.ok(calm.text().includes(zh['look.rights.follows']));
   calm.press('危险的才问'); assert.ok([t('look.rights.ask', { level: zh['look.rights.auto'] }), zh['look.rights.waits.what'], zh['look.rights.waits.note'], zh['look.rights.answers'], zh['look.rights.auto.undo']].every(words => calm.text().includes(words)) && !calm.did.length, calm.text()); calm.press('就这样'); assert.deepEqual(calm.did.at(-1), ['patch', { permissionMode: 'auto', confirm: true }]);
   const alone = await open({}, { permissionMode: 'auto', stewardWatch: false }); alone.draw('permission');
@@ -305,6 +309,62 @@ test('the menu has the levels of this model by their own names, and says which o
   assert.equal(shortName('qwen3-235b-a22b-thinking-2507'), 'qwen3-235b-a22b…ing-2507'); assert.equal(shortName('DeepSeek V3'), 'DeepSeek V3');
 });
 
+test('only the service used recently joins the five suggestions for a shared model ID', async () => {
+  const { createQuietChoices } = await page.load('quiet-choices.js');
+  const providers = ['p', 'q'].map(id => ({ id, label: id.toUpperCase(), model: 'first' }));
+  const choices = createQuietChoices({ state: { config: { ...FRESH, activeProvider: 'p', providers } }, t });
+  const menu = page.document.createElement('div');
+  page.add('div', '', 'look-say').append(menu);
+  const candidates = ['first', 'a', 'b', 'c', 'd', 'shared'].map(id => ({ id, label: id, group: 'p', groupLabel: 'P' }));
+  candidates.push({ id: 'shared', label: 'shared', group: 'q', groupLabel: 'Q' });
+  const own = { session: () => ({ id: 's' }), options: () => candidates, usage: () => [{ engine: 'openai', provider: 'q', model: 'shared', turns: 1, lastAt: new Date().toISOString() }], focus() {} };
+  choices.menu('model', menu, own);
+  assert.deepEqual(menu.querySelectorAll('[data-model-id="shared"]').map(row => row.dataset.providerId), ['q']);
+});
+
+test('the quiet sentence needs a service only for shared display names', async () => {
+  const providers = ['p', 'q'].map((id, i) => ({ id, label: 'Gateway', model: 'm' + (i + 1), models: [{ id: 'm' + (i + 1), label: 'Qwen' }] }));
+  const own = await open({ providers });
+  assert.equal(own.say('model'), 'Qwen · Gateway (p)');
+  assert.equal(own.chip.dataset.modelTitle, 'Qwen · Gateway (p) · m1');
+  providers[1].enabled = false;
+  assert.deepEqual([own.say('model'), own.chip.dataset.modelTitle], ['Qwen', 'Qwen · Gateway · m1']);
+});
+
+test('beside its service a long name is short enough for both, and the effort follows after a space', async () => {
+  const label = 'deepseek-v3.2-reasoner-20261101', at = (id, name) => ({ id, label: name, baseUrl: 'https://' + id + '.example', model: 'm', models: [{ id: 'm', label }], effortChoices: { m: ['low', 'high'] } });
+  const providers = [at('p', 'OpenRouter'), at('q', 'Other')];
+  const own = await open({ providers }, { threadEffort: 'high' });
+  assert.equal(own.say('model'), 'deeps…20261101 · OpenRouter · High');
+  assert.equal(own.chip.dataset.modelTitle, label + ' · OpenRouter · m · High');
+  assert.equal(own.chip.dataset.modelName, 'deeps…20261101', 'only the name of the model gives way');
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { createQuietChoices } = await page.load('quiet-choices.js');
+  const state = { config: { ...FRESH, activeProvider: 'p', providers } }, said = createQuietChoices({ state, t }), host = page.add('div');
+  const chips = createQuickSwitchChips({ quiet: () => said, api: async () => null, t, state });
+  chips.mount(host); chips.setSession({ id: 's', threadEffort: 'high' });
+  const value = host.querySelector('[data-chip="model"] .steward-chip-value');
+  assert.equal(value.textContent, 'deeps…20261101 · OpenRouter · High');
+  assert.ok(value.classList.contains('has-model-name'), 'the look keeps the spaces between the two parts by this class');
+  providers[1].enabled = false; providers[0].models = [{ id: 'm', label: 'V3' }]; providers[0].label = 'm';
+  chips.setSession({ id: 's' });
+  assert.deepEqual([value.textContent, value.classList.contains('has-model-name'), value.children.length], ['V3', false, 0], 'a short sentence is one piece');
+});
+
+test('a list that is opened for something tells once what was chosen in it, also the one in use; opened as always, or shut, it tells nothing', async () => {
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { createQuietChoices } = await page.load('quiet-choices.js');
+  const provider = { id: 'p', label: 'P', model: 'm1', baseUrl: 'https://p.example', models: ['m1', 'm2'].map(id => ({ id, label: id })) }, state = { config: { activeProvider: 'p', providers: [provider] } }, host = page.add('div', '', 'look-say'), told = [];
+  let refuse = false; const chips = createQuickSwitchChips({ state, t, quiet: () => said, api: async (url, options) => (refuse ? { ok: false, error: 'x' } : { ok: true, session: { id: 'thread', ...JSON.parse(options?.body || '{}') } }) }), said = createQuietChoices({ t, state });
+  chips.mount(host); chips.setSession({ id: 'thread', engineRoute: { engine: 'openai', providerId: 'p', model: 'm1' } });
+  const menu = host.querySelector('[data-kind="model"]'), purpose = { words: 'Try it with', then: saved => told.push(saved.engineRoute.model) }, choose = async id => { menu.querySelector(`[data-model-id="${id}"]`).click(); await new Promise(go => setTimeout(go, 0)); };
+  chips.open('model', purpose); assert.ok(menu.textContent.startsWith('Try it with')); await choose('m2'); assert.deepEqual(told.splice(0), ['m2']);
+  chips.open('model', purpose); await choose('m2'); assert.deepEqual(told.splice(0), ['m2'], 'the one in use: it is to be tried with that');
+  chips.open('model', purpose); chips.closeMenu(); chips.open('model'); assert.ok(menu.textContent.startsWith(t('look.model.title'))); await choose('m1'); assert.deepEqual(told, [], 'the purpose is gone with the list it was for');
+  // Behind "all models" it still says what for, and the thread that follows the usual model is a choice like any other.
+  chips.open('model', purpose); assert.equal(menu.getAttribute('aria-label'), 'Try it with'); menu.querySelector('[data-chip-action="all"]').click(); assert.ok(menu.textContent.startsWith('Try it with'));
+  menu.querySelector('[data-model-follow]').click(); await new Promise(go => setTimeout(go, 5)); assert.deepEqual(told.splice(0), ['']); chips.open('model'); assert.equal(menu.getAttribute('aria-label'), null); chips.closeMenu();
+  refuse = true; chips.open('model', purpose); await choose('m2'); assert.deepEqual(told, [], 'not saved: nothing is done with it');
+});
+
 test('a service default stays linked and names containing a comma keep their case', async () => {
   const { createQuickSwitchChips } = await page.load('steward-chips.js'), { createQuietChoices } = await page.load('quiet-choices.js');
   const label = 'Model, XL ' + 'long'.repeat(24), provider = { id: 'p', label: 'P', model: 'm99', baseUrl: 'https://p.example', models: [] };
@@ -350,4 +410,25 @@ test('an empty list retains exact effort and refresh can bring back a searchable
   const search = menu.querySelector('input'); search.value = 'entry-99'; search.oninput();
   assert.ok(menu.querySelector('[data-model-id="entry-99"]') && !menu.querySelector('[data-model-id="entry-98"]'));
   chips.closeMenu();
+});
+
+test('under the box of the steward stands the model he answers with, named as in a thread, and a choice there is saved with its service', async () => {
+  const { bindStewardModel } = await page.load('look-steward-model.js'), { CONFIG_CHANGED_EVENT } = await page.load('util.js');
+  const at = (id, more) => ({ id, label: 'Relay', baseUrl: `https://${id}.example/v1`, type: 'openai-compat', model: 'qwen', models: [{ id: 'qwen', label: 'Qwen' }, { id: 'ear', caps: ['asr'] }], ...more });
+  const state = { config: { ...FRESH, activeProvider: 'one', providers: [at('one'), at('two', { models: [{ id: 'qwen', label: 'Qwen' }, { id: 'big', label: 'Big' }] }), at('claude-cli'), at('off', { enabled: false })] } };
+  const sent = []; let saves = true;
+  const seat = page.add('span', '', 'look-steward-model'); seat.hidden = true;
+  bindStewardModel({ state, t, save: async patch => { sent.push(patch); if (saves) { Object.assign(state.config, patch); page.document.dispatchEvent(new Event(CONFIG_CHANGED_EVENT)); } return saves; } });
+  const select = seat.querySelector('select'), words = () => seat.querySelector('.look-model-words').textContent, whole = () => seat.querySelector('.look-model-pick').title, chosen = () => select.options.find(one => one.value === select.value).textContent;
+  assert.equal(seat.hidden, false); assert.equal(select.getAttribute('aria-label'), zh['settings.steward.model']);
+  assert.ok(words().startsWith('Qwen · ') && whole() === 'Qwen · Relay (one.example) · qwen', words() + ' / ' + whole());
+  assert.equal(chosen(), zh['settings.steward.providerFollow'] + ' · Qwen · Relay (one.example)', 'nothing chosen: the model of the chats, and which one that is');
+  assert.deepEqual(select.options.slice(1).map(one => one.textContent), ['Qwen · Relay (one.example)', 'Qwen · Relay (two.example)', 'Big · Relay (two.example)'], 'no ears, nothing that is switched off');
+  const pick = async value => { select.value = value; select.dispatchEvent(new Event('change')); await page.wait(5); };
+  await pick('["two","big"]');
+  assert.deepEqual([sent, words(), whole()], [[{ stewardProviderId: 'two', stewardModel: 'big' }], 'Big', 'Big · Relay (two.example) · big']);
+  saves = false; await pick('["one","qwen"]');
+  assert.deepEqual([words(), chosen()], ['Big', 'Big · Relay (two.example)'], 'not saved: the list shows what holds');
+  saves = true; await pick(''); assert.deepEqual(sent.at(-1), { stewardProviderId: '', stewardModel: '' });
+  state.config.providers = []; page.document.dispatchEvent(new Event(CONFIG_CHANGED_EVENT)); assert.equal(words(), zh['modelChoice.noneShort']);
 });

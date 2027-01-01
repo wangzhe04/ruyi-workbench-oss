@@ -26,7 +26,8 @@
 // 最早的运行,被说成停工或收工的依据就是错的那一次。代价同前:升级后首次读全量重建一次。
 // 3.5:9 -> 10。置顶的线程一直有卡片(165 号文 102 点)。
 // 4.0: 10 -> 11. The slices of older versions carry amounts of money in their usage.
-const PRETENDER_INDEX_SCHEMA = 11;
+// 11 -> 12: a card says who answers its thread (engineRoute).
+const PRETENDER_INDEX_SCHEMA = 12;
 const PRETENDER_INDEX_DIR = '.pretender';
 const PRETENDER_INDEX_FILE = 'projection-index.json';
 const PRETENDER_PAGE_DEFAULT = 100;

@@ -921,6 +921,28 @@ test('the number of the results is asked for once, when a thread has come to res
   } finally { moves.back(); pane.remove(); }
 });
 
+test('a file taken back in the open list or in another window leaves no trace in the talk: the number known before is not shown again', async () => {
+  const { createMoves } = await page.load('look-moves.js'), { furnishSide } = await page.load('look-side.js');
+  for (const id of ['lookProcessBtn', 'lookResultBtn']) if (!document.getElementById(id)) page.add('button', id);
+  const moves = createMoves(), pane = page.add('aside', 'takenPane'), file = (name, turnSeq) => ({ path: 'C:/R/' + name, op: 'create', turnSeq, entrySeq: 0, currentBytes: 3 });
+  const talkOf = id => ({ id, updatedAt: '1', cwd: 'C:/R', messages: [{ role: 'user', content: 'x' }, { role: 'assistant', toolCalls: [{ name: 'file_write' }], content: '' }] }), talks = { a: talkOf('a'), b: talkOf('b') };
+  let talk = talks.a, now, shows = '', asked = 0, entries = [file('a.txt', 1), file('b.txt', 2), file('c.txt', 3)];
+  const actions = { results: () => [], activeTurns: new Map(), state: {}, humanizeToolName: name => name, switchTab() {}, sideSnapshot: () => null, artifactGroupsOf: async () => [], isTextishPath: () => true, sorry: assert.fail,
+    async renderFilePreviewInto() {}, async openChangeDiff() { return true; }, api: async url => { if (url.startsWith('/api/checkpoints')) asked += 1; return { entries }; } };
+  const paint = () => { now = side.paint(Boolean(shows), shows || 'process'); };
+  const side = furnishSide(moves, { pane, session: () => talk, open: () => Boolean(shows), half: () => shows || 'process', acts: () => actions, paint });
+  const rest = (ms = 900) => new Promise(resolve => { setTimeout(resolve, ms); });
+  const lookAway = async () => { talk = talks.b; paint(); await rest(50); talk = talks.a; paint(); await rest(); return now; };
+  try {
+    paint(); await rest(); assert.equal(now, 3);
+    shows = 'result'; paint(); await rest(200);
+    entries = entries.slice(0, 2); talk.messages[1] = structuredClone(talk.messages[1]); paint(); await rest(200); assert.equal(now, 2, 'taken back here');
+    shows = ''; paint(); assert.equal(await lookAway(), 2);
+    asked = 0; assert.equal(await lookAway(), 2); assert.equal(asked, 0, 'known already');
+    entries = entries.slice(0, 1); globalThis.dispatchEvent(new Event('focus')); assert.equal(await lookAway(), 1, 'taken back in another window');
+  } finally { moves.back(); pane.remove(); }
+});
+
 test('the old look has no Process to hold a finished task list: its strip stays over the talk', async () => {
   const { createSessionExperienceDomain } = await page.load('session-experience.js');
   const bar = page.add('div', 'stepBar'), sum = page.add('div', 'stepBarSummary', '', bar); page.add('ul', 'stepBarList', '', bar);

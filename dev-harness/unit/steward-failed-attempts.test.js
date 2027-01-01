@@ -72,7 +72,7 @@ test('[2d] a thread was made and its start not confirmed: the next attempt reads
 
 test('[2e] which tools of the steward only look: a new one has to be put into this list or it counts as having done something', () => {
   assert.deepEqual(Object.keys(app.NATIVE_TOOL_TIER).filter(name => name.startsWith('steward_') && app.stewardOnlyLooks(name)).sort(), ['audit_tail', 'config_get', 'file_read', 'health', 'inbox_read', 'memory_search', 'missions',
-    'playbooks', 'providers', 'runs_status', 'schedule_list', 'self_status', 'skills', 'thread_artifact_read', 'thread_read', 'thread_status', 'threads_search', 'usage', 'web_fetch', 'web_search'].map(name => 'steward_' + name));
+    'playbooks', 'providers', 'runs_status', 'schedule_list', 'self_status', 'skills', 'thread_artifact_read', 'thread_memories', 'thread_read', 'thread_status', 'threads_search', 'usage', 'web_fetch', 'web_search'].map(name => 'steward_' + name));
 });
 
 test('[2c] a person speaks while a failed attempt is being taken out: every event waits once', async () => {

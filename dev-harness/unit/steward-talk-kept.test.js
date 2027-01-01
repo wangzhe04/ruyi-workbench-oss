@@ -1221,6 +1221,9 @@ test('on the English page a button says what it really does, and the words of th
       row('steward_decide', { action: 'allow' }, { ok: true, exemptDelegation: { categories: ['delete_data', 'outbound_send'], labels: ['删除数据', '对外发送'] } }, { label: '代批「删除数据」「对外发送」 · 线程「Backup」', about: 'Backup' })] });
     assert.match(receipts[0], /Done: Deny /); assert.match(receipts[1], /Done: Stop /); assert.match(receipts[2], /Delete this scheduled task/); assert.doesNotMatch(receipts[2], /Deleted/);
     assert.match(receipts[3], /Approved for you: .+, .+ · thread “Backup”/); assert.doesNotMatch(receipts[3], /\p{Script=Han}/u);
+    // 4.0: what he did by himself with a free hand, in the language of the page.
+    const { receipts: himself } = await drawn({ actions: [row('steward_decide', { action: 'allow' }, { ok: true, byHimself: 'allow' }, { label: '替你同意了一步 · 线程「Backup」', about: 'Backup' }), row('steward_thread_continue', {}, { ok: true, byHimself: 'answer' }, { label: '替你答了一个问题 · 线程「Backup」' }), row('steward_thread_workspace', {}, { ok: true, byHimself: 'folder' }, { label: '换了文件夹' })] });
+    assert.match(himself[0], /Said yes to one step for you · thread “Backup”/); assert.match(himself[1], /Answered a question for you · thread “Backup”/); assert.match(himself[2], /Changed the folder/); assert.doesNotMatch(himself.join(), /\p{Script=Han}/u);
     // A receipt about the permission says what was changed; one from before the thread's name was sent along still names it.
     const { receipts: more } = await drawn({ actions: [row('steward_thread_permission', { sessionId: 'sess_T', capabilities: { watch: false } }, { ok: true }), row('steward_thread_permission', { sessionId: 'sess_T', permissionMode: 'plan' }, { ok: true }),
       { tool: 'steward_decide', args: { action: 'allow' }, label: '代批「删除数据」 · 线程「Backup」', result: { ok: true, exemptDelegation: { categories: ['delete_data'], labels: ['删除数据'] } } }] });
@@ -1826,6 +1829,37 @@ test('coming back: a button that is drawn stands for its line, one that was pres
   assert.equal(notDone().length, 2, 'no buttons: both lines');
 });
 
+test('pressed without a success, or only looked at: the page that comes back does not say that it was answered', async () => {
+  const at = new Date().toISOString(), a = { taskId: 'a', name: 'A' }, unsure = [t('stewardShell.chat.actionUnsure', { tool: 'A' })];
+  page.history.push(stored(at, { actions: [held('schedule_delete', a)], acts: [offer('schedule_delete', a, { confirmItems: ['A'] })] }));
+  const agree = async () => { document.querySelectorAll('[data-confirm="ok"]').at(-1).click(); await tick(); };
+  for (const act of [() => ({ ok: true, kind: 'tool', result: { ok: false, error: 'not_found' } }), () => { throw new Error('the line is down'); }, () => new Promise(() => {})]) {
+    localStorage.removeItem('wcw.stewardPressedActs'); await open();
+    page.act = act; page.press('A'); await tick();
+    // The question whether he really wants it is open, nothing has been sent: closing the page here is no answer.
+    const asked = page.calls.filter(([route]) => route === '/api/steward/act').length;
+    assert.equal(localStorage.getItem('wcw.stewardPressedActs'), null);
+    await agree(); assert.equal(page.calls.filter(([route]) => route === '/api/steward/act').length, asked + 1);
+    await open();
+    assert.deepEqual([notDone(), page.buttons()], [unsure, []]);
+    assert.equal(page.feed.lastElementChild.querySelector('[data-receipt="action"]').dataset.receiptState, 'no_receipt');
+  }
+  localStorage.removeItem('wcw.stewardPressedActs'); await open(); page.act = null;
+  page.press('A'); await tick(); await agree(); await open();
+  assert.deepEqual([notDone(), page.buttons()], [[t('stewardShell.chat.actionAnswered', { tool: 'A' })], []]);
+});
+
+test('the question "really?" stands open here while another window does it: it is not done twice', async () => {
+  const at = new Date().toISOString(), a = { taskId: 'a', name: 'A' };
+  page.history.push(stored(at, { actions: [held('schedule_delete', a)], acts: [offer('schedule_delete', a, { confirmItems: ['A'] })] }));
+  await open(); page.press('A'); await tick();
+  localStorage.setItem('wcw.stewardPressedActs', JSON.stringify({ [at]: [0] }));
+  document.querySelector('[data-confirm="ok"]').click(); await tick();
+  assert.equal(page.calls.some(([route]) => route === '/api/steward/act'), false);
+  assert.ok(page.feed.lastElementChild.textContent.includes(t('stewardShell.chat.errHandled')));
+  assert.deepEqual(JSON.parse(localStorage.getItem('wcw.stewardPressedActs')), { [at]: [0] }, 'what the other window noted stays');
+});
+
 // ── The place in the talk ─────────────────────────────────────────────────────────────────────────────────────────────────
 async function longVisit() {
   page.visit = { ...isBack('2026-12-26T06:00:00.000Z'), newVisit: false };
@@ -1888,9 +1922,13 @@ test('new words below the place they came back to are announced at the edge, and
   sign().click(); await tick(2);
   assert.ok(first.getBoundingClientRect().top < 200 && feed.scrollTop > 60, 'it is in sight');
   assert.equal(sign(), null);
-  // By itself, while somebody reads further up; whoever scrolls there alone needs no button any more. At the end nothing is announced.
-  feed.scrollTop = 60; await tick(1); news('12', 'by itself');
+  // A round in which he had nothing to say leaves a grey line: no new words.
+  feed.scrollTop = 60; await tick(1); page.history.push(stored('2026-12-26T07:11:30.000Z', { say: '', quiet: 1, trigger: { kind: 'inbox' } }));
   await page.conversation.appendSince('2026-12-26T07:11:00.000Z'); await tick(2);
+  assert.deepEqual([feed.lastElementChild.dataset.quiet, sign()], ['1', null]);
+  // By itself, while somebody reads further up; whoever scrolls there alone needs no button any more. At the end nothing is announced.
+  news('12', 'by itself');
+  await page.conversation.appendSince('2026-12-26T07:11:30.000Z'); await tick(2);
   assert.ok(sign());
   feed.scrollTop = end(); await tick(2);
   assert.equal(sign(), null);
@@ -1902,8 +1940,8 @@ test('new words below the place they came back to are announced at the edge, and
   news('15', 'right after'); await page.conversation.appendSince('2026-12-26T07:14:00.000Z'); await tick(2);
   assert.ok(sign() === null && feed.scrollTop >= end(), 'followed');
   // A new conversation has nothing below.
-  feed.scrollTop = 0; await tick(1); news('16', 'the last one'); await page.conversation.appendSince('2026-12-26T07:15:00.000Z'); await tick(2);
-  assert.ok(sign());
+  feed.scrollTop = 0; await tick(1); news('16', 'the last one'); words = en;
+  try { await page.conversation.appendSince('2026-12-26T07:15:00.000Z'); await tick(2); assert.equal(sign()?.textContent, en['stewardShell.chat.newBelow'], 'in the language of now'); } finally { words = zh; }
   page.reset = { ok: true, startedAt: '2026-12-26T08:00:00.000Z' }; document.getElementById('stewardNewConversation').click(); await tick();
   assert.equal(sign(), null);
 });
@@ -1996,6 +2034,19 @@ test('opened with the button: the present receiver is marked, words close the li
   chip.click(); await tick(); assert.equal(markedRow(), 'Weekly');
 });
 
+test('the list closes under somebody who is typing without moving the keyboard: an input method would lose its letters', async () => {
+  page.sessions = threads('Weekly');
+  const chip = document.getElementById('stewardTarget'), moved = [], { focus } = chip;
+  chip.focus = function (...how) { moved.push('chip'); return focus.apply(this, how); };
+  page.composer.openPicker(); await tick(); type('n'); await tick();
+  assert.deepEqual([list().hidden, moved, document.activeElement === page.input], [true, [], true]);
+  type('@Wee'); await tick(); assert.equal(list().hidden, false); type('@Wee ni'); await tick();
+  assert.deepEqual([list().hidden, moved], [true, []]);
+  // Opened from the button and shut there, the keyboard goes back to the button.
+  type(''); chip.focus(); chip.click(); await tick(); chip.click(); await tick();
+  assert.deepEqual([list().hidden, document.activeElement === chip], [true, true]);
+});
+
 test('Escape holds for this "@" until it is deleted; where no thread fits a sentence, no list stands over it', async () => {
   page.sessions = threads('第 3 季度', 'Weekly');
   page.input.focus(); type('把 @季'); await tick(); assert.equal(list().hidden, false);
@@ -2064,4 +2115,120 @@ test('a failure of the steward names the service as the person calls it, and rea
   assert.match(await shown({ providerId: 'gone-1' }), /^gone-1 的余额用完了/, 'removed since: its id is all there is');
   assert.match(await shown({}), /^服务商的余额用完了/);
   try { words = en; assert.match(await shown({}), /^The provider has no credit left/); assert.match(await shown({ providerId: 'relay-1' }), /^公司中转站 has no credit left/); } finally { words = zh; }
+});
+
+// Where one is in the talk (steward-away.js feedPlace): the greeting stays in front of whoever has come to it, whoever is at the end stays at the end. The feed is
+// a row of numbers here; what the browser does by itself (a hidden feed has no size, and resized() is told when it has one again) the test does.
+const HIGH = 400;
+async function feedOf(tall) {
+  const { feedPlace } = await load('steward-away.js');
+  const greeting = { classList: { contains: () => false }, dataset: {}, isConnected: true };
+  let top = 0;
+  const feed = { clientHeight: HIGH, scrollHeight: Math.max(tall, HIGH), children: [greeting], querySelector: () => greeting, get scrollTop() { return top; }, set scrollTop(to) { top = Math.max(0, Math.min(to, this.scrollHeight - this.clientHeight)); } };
+  const place = feedPlace({ feedEl: () => feed, t });
+  return { feed, place, greeting, grow: to => { feed.scrollHeight = Math.max(to, HIGH); } };
+}
+
+test('back from the workbench to a report that has grown meanwhile: the greeting is still in front', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.follow();                      // the report is drawn once more, all of it in sight
+  place.leave('');
+  grow(760);                           // three requests have come into it
+  place.back();
+  place.resized();                     // the feed has its size again
+  assert.equal(feed.scrollTop, 0);
+  place.follow();                      // a row comes below before the server has answered
+  assert.equal(feed.scrollTop, 0);
+  place.drawn(greeting, place.now());  // and the visit is drawn again
+  place.resized();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('the pictures of the report come late, then the window gets narrower: the greeting is still in front', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.follow();
+  grow(760);
+  place.resized();
+  assert.equal(feed.scrollTop, 0);
+  grow(860);                           // a word of his own comes below: the sign at the lower edge tells of it
+  place.follow();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('whoever is gone before the first visit is drawn finds the greeting in front', async () => {
+  const { feed, place, greeting, grow } = await feedOf(0);
+  place.leave('');
+  place.follow();
+  place.drawn(greeting, null);
+  grow(760);
+  place.back();
+  place.resized();
+  place.drawn(greeting, place.now());
+  place.resized();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('a talk that was all in sight when one left: back in the middle of the answer, one goes along with it', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();                       // the person has said something, and it all still fits
+  place.leave('');
+  grow(700);                           // the answer grows while they are in the workbench
+  place.back();
+  place.resized();
+  assert.equal(feed.scrollTop, 300);
+  grow(900);
+  place.follow();
+  assert.equal(feed.scrollTop, 500);
+});
+
+test('a talk that was all in sight is drawn again with more in it: one goes along with it', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();
+  const held = place.now();
+  grow(700);
+  place.drawn(greeting, held);
+  assert.equal(feed.scrollTop, 300);
+});
+
+test('a visit without a greeting can be drawn again', async context => {
+  const before = globalThis.ResizeObserver, seen = [];
+  globalThis.ResizeObserver = class { disconnect() {} observe(node) { if (!node) throw new TypeError('not an element'); seen.push(node); } };
+  context.after(() => { globalThis.ResizeObserver = before; });
+  const { place, greeting } = await feedOf(300);
+  place.drawn(undefined, { atEnd: false, greeted: false, place: 0 });
+  place.drawn(greeting, null);
+  assert.deepEqual(seen, [greeting]);
+});
+
+test('whoever has begun to talk, or has left at the end, stays at the end', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();                       // the person has said something
+  grow(760);
+  place.resized();
+  assert.equal(feed.scrollTop, 360);
+  place.leave('');
+  grow(900);
+  place.back();
+  place.resized();
+  assert.equal(feed.scrollTop, 500);
+  grow(1000);
+  place.follow();
+  assert.equal(feed.scrollTop, 600);
+});
+
+test('whoever has read further up finds the same place again', async () => {
+  const { feed, place, greeting, grow } = await feedOf(900);
+  place.drawn(greeting, null);
+  feed.scrollTop = 90;
+  place.scrolled();
+  place.leave('');
+  grow(1200);
+  place.back();
+  place.follow();
+  assert.equal(feed.scrollTop, 90);
 });

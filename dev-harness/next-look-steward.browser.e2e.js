@@ -82,7 +82,7 @@ const { ok } = t;
       const tab = document.getElementById('stewardPageTabArtifacts'), chips = document.getElementById('stewardDrawerChips');
       return { head: document.getElementById('stewardDrawerHead')?.innerText || d.innerText.slice(0, 200), tab: tab.textContent, chips: chips.innerText,
         row: document.querySelector('#railList li[data-session-id="${ids['检查']}"] .rail-word')?.textContent || '', engine: seen(chips.querySelector('[data-chip="engine"]')) }; })()`);
-    ok(side.tab === zh['look.side.result'] && side.row === zh['rail.word.stopped'] && side.head.includes(side.row) && !side.head.includes('已停工'), `S1 the thread beside him says the same words as the list and the workbench (${JSON.stringify(side)})`);
+    ok(side.tab === zh['look.side.result'] && side.row.startsWith(zh['rail.word.stopped'] + ' ') && side.head.includes(zh['rail.word.stopped']) && !side.head.includes('已停工'), `S1 the thread beside him says the same words as the list and the workbench (${JSON.stringify(side)})`);
     ok(!side.engine && !/Chat Completions|引擎/.test(side.chips) && side.chips.includes('Fake'), `S2 model and service in one line, as under the box of the workbench (${JSON.stringify(side.chips)})`);
     await fx.evaluate(`document.getElementById('stewardDrawerCloseBtn').click(), true`); await sleep(300);
     for (let i = 1; i <= 12; i++) await fx.request('POST', '/api/sessions', { title: '材料 ' + String(i).padStart(2, '0'), cwd: path.join(fx.work, i === 12 ? '财务' : '翻译') });
@@ -110,6 +110,12 @@ const { ok } = t;
     await type('把 @材'); ok((await box()).on.includes('材料'), 'M6 words right behind "@" mark the first thread that fits');
     await fx.escape(); await type('料'); await sleep(200);
     ok(!(await box()).open && await fx.evaluate(`document.activeElement.id === 'stewardComposerInput'`), 'M7 Escape shuts the list, also for the letters that follow, and the box keeps the keyboard');
+    await clear();
+    // A real composition: the list, opened with the button, shuts at the first letter, and the letters go on in the box.
+    await fx.evaluate(`(() => { const input = document.getElementById('stewardComposerInput'); window.broken = []; for (const name of ['blur', 'compositionend']) input.addEventListener(name, () => window.broken.push(name)); document.getElementById('stewardTarget').click(); input.focus(); return true; })()`); await sleep(400);
+    const stood = (await box()).open; for (const text of ['n', 'ni']) { await fx.cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); await sleep(150); }
+    const composing = { ...await box(), broken: await fx.evaluate('window.broken.join()') }; await type('你');
+    ok(stood && !composing.open && composing.value === 'ni' && !composing.broken && (await box()).value === '你', `M9 the list shuts while letters are being composed, and the composition goes on (${JSON.stringify([stood, composing.open, composing.value, composing.broken, (await box()).value])})`);
     await clear();
     // Threads with a 3 in their names are there (材料 03); these two are no mention.
     for (const words of ['会议改到 9 点 @ 3', '发给张三@qq.com']) {

@@ -312,7 +312,7 @@ function scrollSheet() {
     // All steps done and no turn running: the whole list stands under Process.
     await fx.evaluate("import('/js/i18n.js').then(m => m.setLocale('zh-CN')).then(() => true)");
     await enter('#lookProcessBtn');
-    ok(await wait("document.querySelectorAll('.look-tasks li').length === 2 && document.querySelector('.look-tasks').textContent.includes('核对数字')"), 'The finished list is under Process');
+    ok(await wait("document.querySelectorAll('.look-goals-fold:not([hidden]) li').length === 2 && document.querySelector('.look-goals-fold').textContent.includes('核对数字') && document.getElementById('toolPane').textContent.split('核对数字').length === 2"), 'The finished list is under Process, once');
     await fx.escape();
     ok(!fx.exceptions.length, 'No browser errors ' + fx.exceptions.slice(0, 3).join(' | '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }

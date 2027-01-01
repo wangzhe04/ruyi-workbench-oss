@@ -660,6 +660,8 @@ async function shellSend(args, ctx) {
   const input = shellInputForPowerShell(args.input ?? '', { raw: args.raw === true, tail: shellSliceFrom(sess, Math.max(0, startCursor - 400)).output });
   if (sess.running && sess.child.stdin && sess.child.stdin.writable) {
     shellWorks(sess, ctx, args.input, startCursor);
+    // 4.0: where it has gone since it began, for whoever is asked about a later deletion in it (13g stewardRunsElsewhere).
+    if (/\b(?:cd|chdir|pushd|push-location|set-location|sl)\b/i.test(args.input ?? '')) sess.went = `${sess.went || ''}\n${args.input}`.slice(-4000);
     try { sess.child.stdin.write(input + '\n'); }
     catch (e) { return { ok: false, error: `写入失败: ${e && e.message ? e.message : e}` }; }
   } else {

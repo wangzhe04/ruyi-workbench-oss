@@ -14,6 +14,7 @@ import { changesFrom, normalizeTurnSegments } from './turn-narrative.js';
 import { createStateCards, createSteerSegment, createTurnPieces } from './turn-pieces.js';
 import { createWordsWriter } from './turn-words.js';
 import { folderNoteLine } from './folder-wait.js';
+import { quietLive, standsAlone } from './look-answers.js';
 
 // One message of a thread that cannot be drawn must not take the others with it: a sentence stands in its place, and its words as they are.
 function guardStoredMessage(draw, { messageShell, el, t }) {
@@ -326,8 +327,8 @@ export function createChatStaticRenderer(deps = {}) {
   // this page hears. false: there is nothing to be seen of it yet.
   function renderRunningTurn(host, msg, moving) {
     const { pieces } = turnPieces(msg, { idScope: 'live', over: false }); let narrative = host.querySelector('.turn-narrative');
-    if (!narrative) { narrative = el('div', 'turn-narrative'); narrative.steps = createLiveSteps(narrative, { el, label: count => tCount('tool.group.completed', count), moving }); host.append(narrative); }
-    growPieces(narrative, pieces, { steps: narrative.steps, compact: () => compactNarrativeProcessRuns(narrative, { moving }) });
+    if (!narrative) { narrative = el('div', 'turn-narrative'); narrative.steps = createLiveSteps(narrative, { el, label: count => tCount('tool.group.completed', count), moving, apart: standsAlone }); host.append(narrative); }
+    growPieces(narrative, pieces, { steps: narrative.steps, compact: () => compactNarrativeProcessRuns(narrative, { moving }) }); quietLive(host);
     return pieces.length > 0;
   }
 

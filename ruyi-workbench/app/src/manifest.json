@@ -19,6 +19,10 @@
       "note": "3.5 机1: what is different on a real computer: where Windows keeps Desktop, Documents and Downloads (UserFolders), whether the Visual C++ runtime that onnxruntime.dll loads is there (VcRuntime), a text without the home folder of the user (withoutHomePath); its only outgoing edge is 00c"
     },
     {
+      "file": "00e-thread-memory.js",
+      "note": "4.0: which memories a thread is given for sure (pins of the person and of the steward, what the person took away) and the part of the prompt for them; pure functions, no edge to any other module"
+    },
+    {
       "file": "01b-route-auth.js",
       "note": "110-2a: 从 01-config.js 搬出 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)"
     },
@@ -678,6 +682,10 @@
       "note": "plan 170-9: the report 'while you were away', put together from the inbox, the list of actions, the runs of scheduled tasks and the usage ledger, by no model; what the steward itself has spent (called only through StewardHooks)"
     },
     {
+      "file": "13k1-thread-memory.js",
+      "note": "4.0: what a thread is given to remember, for the page and later for the tools of the steward: GET /api/session/memory-view, POST /api/session/memory-pins, and single entries of the steward's memory for a thread (called only through ThreadMemoryHooks)"
+    },
+    {
       "file": "13r-event-stream.js",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)"
     },
@@ -728,6 +736,10 @@
     {
       "file": "13cd-thread-seen.js",
       "note": "3.5: the page says that a round of a thread was seen (head field seenTurnSeq); fills ThreadHooks.seen"
+    },
+    {
+      "file": "13cg-thread-archive.js",
+      "note": "4.0: threads that the person put away from the list, and back (head field archivedTurnSeq); fills ThreadHooks.archive"
     },
     {
       "file": "13ab-privacy-api.js",

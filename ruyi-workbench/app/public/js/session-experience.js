@@ -3,12 +3,13 @@
 // EC-D：会话侧栏、任务/授权状态、历史渲染、空态与 Playbook 领域。
 import { rememberDisplayTitle, sessionHeadTitle } from './thread-facts.js';
 import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from './state.js';
-import { api } from './net.js';
+import { api, apiErrorInfo } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, fileBasename, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
+import { $, el, fileBasename, showShort, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta, agentCliShown, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
+import { enabledServices, modelName, serviceName } from './model-catalog.js';
 import { modelStateOf } from './model-choice.js';
 import { icon } from './icons.js';
 import { buildRuyiMark } from './brand-mark.js';
@@ -34,7 +35,7 @@ import {
 import { ARTIFACT_KIND_ICON, isTextishPath, absolute, hasEntry, summaryChanges, summaryPath, summaryPathKey, summarySources, remainingOperation, sessionAfterRollback } from './artifact-changes.js';
 import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
 import { closePopover } from './popover.js';
-import { namedProviderId, turnErrorView } from './turn-error.js';
+import { namedProviderId, turnErrorView, turnSentence } from './turn-error.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { createTranscriptRows, decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
@@ -43,7 +44,7 @@ import { createThreadCopies } from './thread-copies.js';
 import { folderNoteLine, undoLimits } from './folder-wait.js';
 import { openAnswer, presentTranscript, rememberSummary, refreshSummary } from './look-answers.js';
 import { createThreadOpening, roundsHeld } from './thread-opening.js';
-import { isNextLook } from './look.js';
+import { isNextLook } from './look.js'; import { NEW_TASK, newTaskOpen } from './new-task.js';
 import { freshPage, redrawFresh } from './look-fresh.js';
 import { missionRest, paintProgress, takeProgress } from './progress-list.js';   // the two strips below as one list, in the new look
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
@@ -254,6 +255,29 @@ function markSummaryRowsReverted(card, { reverted = [], failed = [] }, revealArt
   refreshSummary(card);
 }
 
+// "Current engine: <service> · <model>" of the empty page; the id of the model where its name does not say it.
+function engineInWords(route, engine) {
+  const name = modelName(chatProviders(state.config), route, t('provider.defaultModel')), words = el('span');
+  const shown = t('emptyState.currentEngine', { engine: name.service || engine, model: name.label });
+  showShort(words, shown, route.model && route.model !== name.label ? `${shown} · ${route.model}` : shown);
+  words.title = name.full;
+  return words;
+}
+
+// The list of models, opened to try a message again: the one that is chosen gets it, once. Not when another thread is open by then, or anything was said in this one
+// since, be it in the same words. The card stands there a moment before its turn is over.
+export function tryElsewhere(openList, words, send) {
+  const now = () => { const said = (state.currentSession?.messages || []).filter(one => one?.role === 'user'); return JSON.stringify([state.currentSession?.id, said.length, said.at(-1)?.content]); }, then = now();
+  const model = () => { const { engine, providerId, agentCliType, model: name } = state.currentSession?.engineRoute || {}; return JSON.stringify([engine, providerId, agentCliType, name]); };
+  openList({ words, then: async () => {
+    const chosen = model(); while (state.streaming && now() === then) await new Promise(go => setTimeout(go, 100));
+    if (now() === then && model() === chosen) send();
+  } });
+}
+
+// A single thread was not deleted because it is at work, and the page has said so. Who deletes it once more within a minute means it.
+const toldNotDeleted = new Map(), toldLately = id => { const at = toldNotDeleted.get(id); toldNotDeleted.delete(id); return Date.now() - at < 60000; };
+
 export function createSessionExperienceDomain({
   openChangeDiff = null,
   rememberMessagesStamp = () => {}, wordsSeen = () => {}, headSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // headSeen：手里换了一份线程，线程头与框下面那两句跟着重画（thread-head.js）。 follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
@@ -263,7 +287,7 @@ export function createSessionExperienceDomain({
   // 连接时读 ?lens=&sessionId=，所以换会话＝重连，这是唯一的写口）。
   eventStream = null,
   privacyFailure = () => null, openPrivacySettings = () => {},
-  openSessionEngine = () => {},
+  openSessionEngine = () => {}, openSessionModel = () => {},
   apiErrText = error => String(error && error.message || error || ''),
   // 118a-fix: 手册正文的落 DOM 与高亮。组合根透进来的就是 chat-render-primitives 那一份已消毒管线,
   // 阅读器不另造解析器,也不自己拼 HTML。
@@ -331,7 +355,7 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   apiErrText,
   getLocale, setLocale, tCount, autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)),
   commandLine: () => { if (!agentCliShown(state.config)) return null; const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
-  providerDraftFromPreset,
+  providerDraftFromPreset, serviceName: provider => serviceName(enabledServices(chatProviders(state.config)), provider),
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
   pickWorkspace: opts => pickWorkspaceNative(opts),
@@ -393,7 +417,7 @@ function renderSessions(opts) {
     // U11:一条按状态互斥的说明(准备中／超时已暂停可继续／部分覆盖可继续／完成),判据在 session-search-state.js。
     // 修前这里几条判据各自 push,于是「先显示关键词结果」与「本次搜索超时」同屏、英文叠成五行压住列表。
     const searchCurrent = sessionSearch.current().query === sessionSearchQuery();
-    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(searchNoticeText) : [];
+    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current(), { plain: !isNextLook() }).map(searchNoticeText) : [];
     coverageNode.textContent = lines.join(' ');
     coverageNode.hidden = !lines.length;
   }
@@ -444,7 +468,7 @@ function bindRailSessionActions() {
         openThreadWorkspaceGroup({session, api, t, el, buildModal, toast, apiErrText})).catch(e => toast(apiErrText(e), 'err'));
       return;
     }
-    if (action === 'delete' && confirm(t('session.delete.ask', { title: sessionHeadTitle(state.displayTitles, session, '') || t('session.untitled') }))) removeSession(id);
+    if (action === 'delete' && confirm(t('session.delete.ask', { title: sessionHeadTitle(state.displayTitles, session, '') || t('session.untitled') }))) removeSession(id, button.dataset.resting === undefined ? {} : { resting: true, turnSeq: Number(button.dataset.resting || NaN) });
   });
   return true;
 }
@@ -492,7 +516,7 @@ async function openSession(id, opts = {}) {
     if (seq !== sessionOpenSeq || executionRead !== sessionExecutionReadSeq || res?.session?.id !== id) return;   // 已经有更新的一次「换会话」了，这一发晚到的回包不许再写回去
     const prevId = state.currentSession?.id;
     const switchedSession = prevId !== id; if (switchedSession) threadCopies.keep(state.currentSession);
-    state.currentSession = res.session;
+    state.currentSession = res.session; state.newTask = false;
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     rememberMessagesStamp(res.session.messages, res.messagesStamp);
     currentChangedWhileAway = false;   // 128f-⑫：刚整份读过，「离开期间动过」那一笔作废
@@ -964,7 +988,7 @@ function retryLastTurn() {
 function turnErrorButtons(view, progressed, offer, providerId = '') {
   const buttons = {
     fixKey: { label: t('error.turn.fixKey'), run: () => openProviderKey(providerId) },
-    providers: { label: t('error.turn.openProviders'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
+    providers: { label: t('error.turn.openProviders'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } }, another: { label: t(progressed ? 'error.turn.anotherOn' : 'error.turn.another'), act: 'another', run: () => tryElsewhere(openSessionModel, t(progressed ? 'error.turn.pickOn' : 'error.turn.pick'), () => buttons.retry.run()) },
     // 这一轮已经做过事（跑过工具）就接着做，别把同一句话从头再发一遍。
     retry: progressed
       ? { label: t('error.turn.resume'), act: 'resume', run: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }) }   // 托盘里的附件是给他正在写的那一条的
@@ -986,15 +1010,15 @@ function turnErrorButtons(view, progressed, offer, providerId = '') {
 function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false, questionOmitted = false, offer = null } = {}) {   // offer：别处借这张卡时只摆这几枚钮（管家的右栏：不摆「重试」，那按的是工作台中间那条对话）
   const privacy = privacyFailure(rawError) || unnamedPrivacyFailure(rawError);
   const { failed, provider } = failedProvider(state.config?.providers || [], { providerId, raw: privacy ? '' : rawError, currentEngineMeta });
-  const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, questionOmitted, local: isLocalEndpointUrl(provider?.baseUrl) });
+  const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, questionOmitted, local: isLocalEndpointUrl(provider?.baseUrl), another: isNextLook() });
   if (view) {
     const card = el('div', 'error-card turn-error-card');
     card.dataset.kind = view.kind;
-    const params = { provider: view.provider || provider?.label || t('error.turn.thisProvider') };
+    const name = view.provider || provider && serviceName(state.config.providers, provider) || '';
     const head = el('div', 'error-card-head');
-    head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t(view.titleKey, params)));
+    head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', turnSentence(t, view.titleKey, name)));
     const body = el('div', 'error-card-body');
-    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed, offer, failed));
+    body.append(el('div', 'error-card-next', turnSentence(t, view.nextKey, name)), turnErrorButtons(view, progressed, offer, failed));
     if (view.detail) body.append(errorDetail(view.detail));
     card.append(head, body);
     return card;
@@ -1144,20 +1168,20 @@ async function createThread(options, making) {
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 标题留空，首轮结束后自动命名。
-  const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
+  const res = options.blank ? { session: null } : await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });   // blank: the page of a new task, which has no thread yet (new-task.js)
   if (seq !== sessionOpenSeq) return null;
   invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
-  state.currentSession = res.session; making.selected = true;
+  state.currentSession = res.session; state.newTask = options.blank === true; making.selected = true;
   options.onSelected?.();
   state.resumable = null; // fresh session never dangles
-  try { localStorage.setItem('wcw.lastSession', res.session.id); } catch { /* ignore */ }
+  try { localStorage.setItem('wcw.lastSession', res.session?.id || NEW_TASK); } catch { /* ignore */ }
   syncEventStreamPresence(); // 走查 S-04：新建也换了「坐在哪条线程」，在场信号要跟着重连（openSession 那一路有，这里补）
   resetThreadChanges();
   updateEngineDependentUI();
   renderCurrentSession();
   renderResumeBanner();
   syncStreamingUi();
-  announceThreadShown(true);
+  announceThreadShown(!options.blank);
   if (options.focus !== false) $('promptInput').focus();
   void refreshSessions().catch(error => toast(apiErrText(error), 'err'));
   return res.session;
@@ -1183,23 +1207,26 @@ function sessionRemoval() {
   }
   return state.sessionRemoval;
 }
-async function removeSession(id) {
+// After one thread, or several (many), are gone: the lists again, and in the new look a place for the next task where the open one was.
+async function afterRemoval() { await refreshSessions(); if (!state.currentSession && isNextLook() && sessionOpenPending !== sessionOpenSeq) await createThread({ blank: true, focus: false }, {}); else renderCurrentSession(); }
+// many: one of several (rail-pick.js), whoever asked says what came of it and reads the lists again. resting, turnSeq: only while it rests, and only if it has
+// not gone on since this round; the service looks at it again (13cg). → true, or the code of what stood in the way
+async function removeSession(id, { many = false, resting = false, turnSeq } = {}) {
   const removal = sessionRemoval();
   removal.pending.add(id);
   renderSessions();
   try {
-    await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'DELETE' } });
+    await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'DELETE' }, body: JSON.stringify(resting && (many || !toldLately(id)) ? { resting, turnSeq } : {}) });
   } catch (e) {
     removal.pending.delete(id);
-    renderSessions();
-    toast(t('session.delete.failed', { reason: apiErrText(e) }), 'err');
-    return false;
+    renderSessions(); const code = apiErrorInfo(e).code || 'failed', stays = ['session.at_work', 'session.went_on', 'session.unread_now'].includes(code);
+    if (!many) { if (stays) toldNotDeleted.set(id, Date.now()); toast(stays ? apiErrText(e) : t('session.delete.failed', { reason: apiErrText(e) }), stays ? '' : 'err'); if (stays) void refreshSessions().catch(() => {}); }
+    return code;
   }
   removal.pending.delete(id);
   removal.done.add(id);
   if (state.currentSession?.id === id) { state.currentSession = null; syncEventStreamPresence(); }  document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id } }));   // 走查 S-04：当前会话没了，在场信号别停在已删的线程上
-  await refreshSessions();
-  renderCurrentSession();
+  if (!many) await afterRemoval();
   return true;
 }
 
@@ -1642,7 +1669,7 @@ function paintSessionTitle(session = state.currentSession) {
   const node = $('sessionTitle');
   if (!node) return;
   const opening = state.openingThread; if (opening && opening.id !== state.currentSession?.id) session = opening.row;
-  const shown = sessionHeadTitle(state.displayTitles, session, t('session.untitled'));   // 没有线程（刚删掉）时也回到「未命名线程」，不留着上一条的名字
+  const shown = sessionHeadTitle(state.displayTitles, session, t(newTaskOpen() && !session ? 'rail.newOne' : 'session.untitled'));   // 没有线程（刚删掉）时也回到「未命名线程」，不留着上一条的名字
   if (node.textContent !== shown) node.textContent = shown;
   node.title = session ? shown : ''; const id = String(state.currentSession?.id || ''); if (node.dataset && node.dataset.threadId !== id) node.dataset.threadId = id;
 }
@@ -1809,10 +1836,10 @@ function engineReadiness() {
   const providerReady = providers.length > 0;
   if (isProviderMode()) {
     const p = activeProviderObj();
-    if (p) return { ready: true, name: p.label || p.id };
+    if (p) return { ready: true, name: serviceName(providers, p) };
   }
   if (cliReady) return { ready: true, name: cliLabel };
-  if (providerReady && !nobody) { const p = providers[0]; return { ready: true, name: (p && (p.label || p.id)) || t('onboarding.engine.providerFallback') }; }
+  if (providerReady && !nobody) { const p = providers[0]; return { ready: true, name: (p && serviceName(providers, p)) || t('onboarding.engine.providerFallback') }; }
   return { ready: false, name: '' };
 }
 // v1.0-S3 (A2): 大拖放引导区 —— 点击走既有 pickWorkspace()；拖拽走既有的 shell 级 drop 处理（v0.9-S3 已实现，
@@ -1900,7 +1927,7 @@ function buildEmptyState() {
   const vis = engineVisual(meta);
   const engLine = el('div', 'empty-engine');
   const dot = el('span', 'empty-eng-dot'); dot.style.background = vis.colorVar;
-  engLine.append(dot, el('span', '', t('emptyState.currentEngine', { engine: engineLabel(), model: currentModelId() || t('provider.defaultModel') })));
+  engLine.append(dot, engineInWords({ ...meta, model: currentModelId() }, engineLabel()));
   wrap.appendChild(engLine);
   const folder = fileBasename(state.currentSession?.cwd || state.config?.defaultWorkspace || '');
   wrap.appendChild(el('p', '', folder ? t('emptyState.descriptionIn', { folder }) : t('emptyState.description')));
@@ -2132,7 +2159,7 @@ function buildEmptyCTA() {
   } else {
     const p = activeProviderObj();
     if (p && !(p.apiKey && String(p.apiKey).trim()) && !providerKeyOptional(p)) {   // 本地端点（ollama／lmstudio／127.0.0.1…）本来就不要密钥：不催
-      const b = el('button', 'primary empty-cta', t('emptyState.configureProviderKey', { provider: p.label || p.id }));
+      const b = el('button', 'primary empty-cta', t('emptyState.configureProviderKey', { provider: serviceName(state.config.providers, p) }));
       b.onclick = () => { openModal('settingsModal'); switchSettingsTab('providers'); };
       return b;
     }
@@ -2153,7 +2180,7 @@ function buildEmptyCTA() {
     isFirstRun,
     noteDisplayTitle: (id, title) => rememberDisplayTitle(state.displayTitles, id, title),
     loadAutonomyGrants,
-    newSession,
+    newSession, blankTask: options => (options?.restore && sessionChoices ? null : newTaskOpen() && state.openingThread ? (sessionOpenSeq += 1, threadOpening.begin(undefined)) : createThread({ focus: false, ...options, blank: true }, {})),
     threadBeingCreated, threadBeingOpened: threadOpening.waiting,
     sessionSelectionSeq: () => sessionOpenSeq, threadOnItsWay: () => sessionOpenPending === sessionOpenSeq,   // chosen, not here yet
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,
@@ -2162,7 +2189,7 @@ function buildEmptyCTA() {
     openOnboardingWizard,
     openPlaybookModal,
     openSession,
-    patchSession, removeSession, pushLiveTurn, turnCut: cutTurns.cut,
+    patchSession, removeSession, afterRemoval, pushLiveTurn, turnCut: cutTurns.cut,
     sideSnapshot: () => liveTurnRuns() ? liveTurnNarrative || { toolCalls: liveTurnTail?.tools, truncated: liveTurnTail?.truncated } : null,
     previewGrant,
     refreshPlaybooks,

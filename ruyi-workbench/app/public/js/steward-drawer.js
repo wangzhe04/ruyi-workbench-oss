@@ -42,7 +42,7 @@ import { stewardThreadHueFor, stewardThreadStateKey, stewardAgoLabel, stewardDel
 // 与 3.0 的看板行同一份。本文件原来那一处 export function pausableRunOf 就地改成 re-export ——
 // 看板/抽屉的既有 import 面（`{ stewardThreadRunAction, stewardThreadStop }` + pausableRunOf）
 // 一个字都不用动。
-import { pausableRunOf, runControlAction, runTextKeys } from './run-state.js';
+import { pausableRunOf, runControlAction, runMovedText, runTextKeys } from './run-state.js';
 export { pausableRunOf };
 // 33 号文 §4（M3-a）：危险操作确认四套收一套 —— 本抽屉「整单回退」修前走原生 globalThis.confirm
 // （不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套（建在 js/modal.js 上，
@@ -362,11 +362,13 @@ let stewardStopRequestSequence = 0;
 function stewardStopTargetKey(sessionId, execution) {
   return JSON.stringify([String(sessionId || ''), execution && execution.serverInstanceId || stewardStopServerInstanceId, execution === null ? null : execution && execution.driverRunId, execution === undefined ? 'unknown' : 'known']);
 }
+// Every line of the list has such a button, and all of them are gone through whenever a thread is opened: only what is another is written.
 export function stewardStopControl(button, sessionId, translate, feedbackHost = null, expectedExecution) {
   if (!button) return;
-  button.dataset.stewardStopSession = String(sessionId || '');
+  const put = (node, name, value) => { if (node[name] !== value) node[name] = value; };
+  put(button.dataset, 'stewardStopSession', String(sessionId || ''));
   const key = stewardStopTargetKey(sessionId, expectedExecution);
-  button.dataset.stewardStopTarget = key;
+  put(button.dataset, 'stewardStopTarget', key);
   let receipt = stewardStopReceipts.get(key);
   if (expectedExecution === null) {
     // Idle may still show the last request as history; a new active identity never inherits it.
@@ -375,7 +377,7 @@ export function stewardStopControl(button, sessionId, translate, feedbackHost = 
       if (priorSession === String(sessionId || '') && priorEpoch === stewardStopServerInstanceId && (!receipt || prior.requestOrder > receipt.requestOrder)) receipt = prior;
     }
   }
-  button.disabled = Boolean(receipt && receipt.outcome === 'pending');
+  put(button, 'disabled', Boolean(receipt && receipt.outcome === 'pending'));
   const control = stewardStopControls.get(button);
   let feedback = control && control.feedback;
   if (!feedback || !feedback.hasAttribute('data-stop-receipt')) {
@@ -387,10 +389,10 @@ export function stewardStopControl(button, sessionId, translate, feedbackHost = 
     else button.after(feedback);
   }
   stewardStopControls.set(button, { translate, feedback, expectedExecution });
-  feedback.dataset.stopOutcome = receipt ? receipt.outcome : '';
-  feedback.textContent = receipt ? translate('stewardShell.stop.receipt', { result: stewardStopReceiptText(receipt, translate) }) : '';
-  feedback.title = receipt ? new Date(receipt.requestedAt).toLocaleString(getLocale()) : '';
-  feedback.hidden = !receipt;
+  put(feedback.dataset, 'stopOutcome', receipt ? receipt.outcome : '');
+  put(feedback, 'textContent', receipt ? translate('stewardShell.stop.receipt', { result: stewardStopReceiptText(receipt, translate) }) : '');
+  put(feedback, 'title', receipt ? new Date(receipt.requestedAt).toLocaleString(getLocale()) : '');
+  put(feedback, 'hidden', !receipt);
 }
 
 function stewardPublishStopReceipt(key, receipt) {
@@ -933,7 +935,7 @@ export function createStewardDrawer({
     const missionId = String((missionRow && missionRow.missionId) || '');
     if (!missionId) return '';
     const root = missionRows.find(row => String(row.sessionId) === missionId) || missionRow || null;
-    return root ? String(root.missionTitle || root.displayTitle || root.title || '') : '';
+    return root && (root.missionTitle || root.displayTitle || root.title) ? threadShownTitle({ displayTitle: root.missionTitle || root.displayTitle, title: root.title }, t('session.untitled')) : '';
   }
 
   // ── ③ 线程页签 ──────────────────────────────────────────────────────────────
@@ -1098,7 +1100,7 @@ export function createStewardDrawer({
       const raw = String((session && session.title) || (missionRow && missionRow.title) || '');
       // 117u-G1：卡头是一行，长名字会被省略号截住 —— 所以没有「原话」可挂时改挂显示名本身，
       // 而不是把 title 摘掉：截断了却连 hover 都看不到全名，是把信息弄丢。
-      if (raw && raw !== titleNode.textContent) titleNode.title = raw;
+      if (raw && raw !== titleNode.textContent) titleNode.title = `${titleNode.textContent}\n${raw}`;   // the whole name first, then the words it came from
       else if (titleNode.textContent) titleNode.title = titleNode.textContent;
       else titleNode.removeAttribute('title');
     }
@@ -1563,7 +1565,7 @@ export function createStewardDrawer({
       const item = el('li');
       const dot = el('span', 'steward-drawer-dot');
       dot.dataset.state = threadStateOf(row);
-      item.append(dot, doc().createTextNode(` ${String(row.displayTitle || row.title || row.sessionId)} · ${stateLabel(threadStateOf(row), row)}`));
+      item.append(dot, doc().createTextNode(` ${threadShownTitle(row, t('session.untitled'))} · ${stateLabel(threadStateOf(row), row)}`));
       list.appendChild(item);
     }
   }
@@ -1950,7 +1952,7 @@ export function createStewardDrawer({
     if (!run || !runControlAction(run)) { note(t(runTextKeys('v3').noPausableRun)); return; }
     const result = await stewardThreadRunAction({ api, sessionId, runId: run.id, action });
     if (!result || result.ok !== true) { failNote(result && result.error); return; }
-    await refreshOnce();
+    if (result.serviceMoved) note(runMovedText(result, t)); await refreshOnce();
   }
 
   // 121-K6b（§2.6 排队那一段的两枚按钮）。

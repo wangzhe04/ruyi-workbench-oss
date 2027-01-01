@@ -11,10 +11,12 @@ import { showStewardFigure } from './steward-avatar.js';
 // 在工作台视角是 display:none 的），工作台这一侧走全站那一份 toast —— 与退役前 2.0 模型弹层
 // 的收尾（navigation-controls.js setEngineModel 末尾那一发 toast）是同一个位置、同一种材质。
 import { announceConfigChanged, chatProviders, elementById, toast } from './util.js';
+import { threadShownTitle } from './thread-facts.js';
+import { followServices } from './model-catalog.js';
 import { createModelLine } from './model-choice.js';
 import { paintTalk } from './look-talk.js';   // the one line of the new look (3.5)
 import { createQuietChoices } from './quiet-choices.js';   // and the two sentences under its box
-import { isNextLook } from './look.js';
+import { isNextLook } from './look.js'; import { NEW_TASK, choosing, newTaskOpen, threadForTask } from './new-task.js';
 // 走查 S-05：交接写失败要说人话（请求抛的是整段 JSON／「Failed to fetch」）
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -123,6 +125,7 @@ export function createThreadHead({
   // The settings were saved, maybe in another window: what a thread without choices of its own goes by, and whether the steward may say yes (config.written, 13r).
   function settingsHeard(frame) {
     const rights = frame?.rights, config = state?.config; if (!rights || !config) return false;
+    followServices(() => state.config || {}, frame.efforts);
     const news = Object.keys(rights).filter(key => JSON.stringify(rights[key]) !== JSON.stringify(config[key]));
     for (const key of news) config[key] = rights[key];
     const providers = new Map(config.providers?.map(provider => [provider.id, provider]));
@@ -143,7 +146,7 @@ export function createThreadHead({
     tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false,
     late: () => byId('turnActivityBar')?.dataset.rights || '', cliRuns: () => ({ cli: true, openai: false })[byId('turnActivityBar')?.dataset.engine] ?? null, waived: () => byId('threadConsent')?.hidden === false || Boolean(byId('autonomyBarList')?.querySelector('.autonomy-grant')) });
   const chips = createQuickSwitchChips({
-    quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras,
+    quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras, offers: () => newTaskOpen() && NEW_TASK, make: threadForTask, choosing: (id, work) => (isNextLook() ? choosing(id, work) : work),
     // 走查 S-05：chips 的失败回执带 kind==='err'，别再把「没改成」套成功样式的 toast。
     noteSink: (text, kind) => toast(text, kind === 'err' ? 'err' : 'ok'),
     onChanged: session => {
@@ -311,7 +314,7 @@ export function createThreadHead({
     // threadCount —— 左栏按 missionId 归组用的就是这一份事实，不在这里数第二遍。
     const mission = byId('threadMission');
     if (mission) {
-      const title = row ? String(row.missionTitle || '') : '';
+      const title = row && row.missionTitle ? threadShownTitle({ title: row.missionTitle }, t('session.untitled')) : '';
       const many = Boolean(row) && Number(row.threadCount || 0) > 1 && Boolean(title);
       mission.textContent = many ? title : '';
       mission.hidden = !many;

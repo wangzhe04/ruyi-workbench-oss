@@ -45,6 +45,7 @@
     <link rel="stylesheet" href="/css/views/migration.css" />
     <link rel="stylesheet" href="/css/views/hyperlink.css" />
     <!-- 3.5: the new look, on trial. Every rule in it stands below :root[data-look="next"]; without that mark it says nothing. -->
+    <link rel="stylesheet" href="/css/views/thread-memory.css" />
     <link rel="stylesheet" href="/css/looks/next.css" />
     <link id="hljs-dark" rel="stylesheet" href="/vendor/github-dark.min.css" />
     <link id="hljs-light" rel="stylesheet" href="/vendor/github.min.css" disabled />
@@ -321,6 +322,7 @@
                  createQuickSwitchChips({compact:false}) 挂进来 —— 与焦点栏、左栏看板密度同一份工厂。 -->
             <div id="threadChips" class="steward-chips" aria-label="线程配置"
                  data-i18n-attr="aria-label:threadHead.chips"></div>
+            <button id="threadMemoryChip" type="button" class="steward-chip thread-memory-chip" hidden><span class="steward-chip-value"></span></button>
             <div id="contextMeter" class="ctx-meter" title="上下文用量（点击查看/设置）" aria-haspopup="dialog" role="button" tabindex="0"
                  aria-label="上下文用量" aria-describedby="contextMeterText" data-i18n-attr="aria-label:ctx.meter.aria;title:ctx.meter.aria">
               <svg class="ctx-batt" viewBox="0 0 26 13" width="26" height="13" aria-hidden="true">
@@ -571,6 +573,7 @@
         </section>
 
         <section class="tool-section memory-toolbox" id="tab-memory">
+          <div id="threadMemory" class="thread-memory" role="group" hidden></div>
           <div class="pane-section-head memory-toolbox-head">
             <div>
               <h3 data-i18n="memory.toolbox.title">记忆库</h3>
@@ -1470,7 +1473,7 @@
                       <option value="strong" data-i18n="settings.steward.schedule.tier.strong">复杂任务 · 强模型</option>
                       <option value="fast" data-i18n="settings.steward.schedule.tier.fast">简单任务 · 快速模型</option>
                     </select>
-                    <p class="field-help muted" data-i18n="settings.steward.schedule.form.tierHint">各档模型在「模型分配」设置，未配则跟随全局默认</p>
+                    <p class="field-help muted" data-i18n="settings.steward.schedule.form.tierHint">各档模型在「模型分配」设置，未配则跟随对话主模型</p>
                   </div>
                 </div>
                 <p class="field-help muted" id="cfgStewardScheduleFormError" role="status"></p>
@@ -1554,7 +1557,7 @@
                   <div class="model-assign-pick">
                     <select id="cfgNewThreadEngine">
                       <option value="last" data-i18n="settings.newThreadEngine.last">上次用的</option>
-                      <option value="global" data-i18n="settings.newThreadEngine.global">跟随全局设置</option>
+                      <option value="global" data-i18n="settings.newThreadEngine.global">跟随对话主模型</option>
                     </select>
                   </div>
                 </div>
@@ -1574,7 +1577,7 @@
                     <label id="cfgStewardFallbackTitle" for="cfgStewardFallbackProvider" data-i18n="settings.steward.fallback.title">管家备用模型</label>
                     <span class="field-help muted" id="cfgStewardFallbackCount"></span>
                   </div>
-                  <p class="field-help muted" id="cfgStewardFallbackHint" data-i18n="settings.steward.fallback.hint">每轮先试主模型。连接失败、限流、服务暂不可用、拒绝访问或余额不足时，按顺序把本轮对话上下文发给备选服务商。最多 8 组。带附件、已开始回答或已调用工具时不切换。</p>
+                  <p class="field-help muted" id="cfgStewardFallbackHint" data-i18n="settings.steward.fallback.hint">每轮先试首选模型。连接失败、限流、服务暂不可用、拒绝访问或余额不足时，按顺序把本轮对话上下文发给备选服务商。最多 8 组。带附件、已开始回答或已调用工具时不切换。</p>
                   <div id="cfgStewardFallbackList" role="list" aria-labelledby="cfgStewardFallbackTitle" aria-describedby="cfgStewardFallbackKeys"></div>
                   <p class="field-help muted" id="cfgStewardFallbackKeys" data-i18n="settings.steward.fallback.keys" hidden>聚焦一行中的按钮，按 Alt + ↑ / ↓ 调整顺序。</p>
                   <div class="steward-fallback-pick">
@@ -1610,7 +1613,7 @@
                 <div class="model-assign-row settings-expert-only" data-assign="subagent">
                   <div class="model-assign-label">
                     <label for="cfgSubagentPreferredProvider" data-i18n="settings.models.row.subagent">子代理</label>
-                    <p class="field-help muted" data-i18n="settings.models.row.subagentHint">「自动」时依次看：角色指定、按工作量选、主模型</p>
+                    <p class="field-help muted" data-i18n="settings.models.row.subagentHint">「自动」时依次看：角色指定、按工作量选、对话主模型</p>
                   </div>
                   <div class="model-assign-pick">
                     <select id="cfgSubagentPreferredProvider" aria-label="子代理用的服务商" data-i18n-attr="aria-label:settings.advanced.subagentPreferredProvider"></select>

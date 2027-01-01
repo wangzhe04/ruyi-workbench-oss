@@ -19,6 +19,7 @@ const API_ERROR_I18N = {
   'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.proposal_gone': 'error.api.memoryProposalGone', 'memory.move_conflict': 'error.api.memoryMoveConflict',
   'memory.folder_damaged': 'error.api.memoryFolderDamaged', 'memory.project_gone': 'error.api.memoryProjectGone', 'memory.folder_has_notes': 'error.api.memoryFolderHasNotes', 'memory.folder_alone': 'error.api.memoryFolderAlone',
   'memory.project_changed': 'error.api.memoryProjectChanged', 'memory.project_partly_deleted': 'error.api.memoryProjectPartlyDeleted', 'memory.folder_not_open': 'error.api.memoryFolderNotOpen', 'memory.folder_slow': 'error.api.memoryFolderSlow', 'memory.folder_moved': 'error.api.memoryFolderMoved',
+  'memory.thread_change_invalid': 'error.api.memoryThreadChange', 'memory.not_for_thread': 'error.api.memoryNotForThread', 'memory.thread_off': 'error.api.memoryThreadOff', 'memory.thread_off_full': 'error.api.memoryThreadOffFull', 'memory.thread_full': 'error.api.memoryThreadFull',
   'checkpoint.not_found': 'error.api.checkpointNotFound',
   'checkpoint.nothing_left': 'error.api.checkpointNothingLeft',
   'checkpoint.reference_invalid': 'error.api.checkpointReferenceInvalid',
@@ -47,7 +48,7 @@ const API_ERROR_I18N = {
 const CODE_COPY = new Set([
   'overlay.tool_missing', 'overlay.restricted', 'overlay.locked', 'overlay.zip_changed',
   'agent_roles.same_id',
-  'model.engine_retired', 'model.thread_retired', 'model.not_chosen', 'model.service_gone', 'agent_run.service_gone',   // nobody to answer (13bw, 02e, 09)
+  'model.engine_retired', 'model.thread_retired', 'model.not_chosen', 'model.service_gone', 'agent_run.service_gone', 'agent_run.service_unavailable',   // nobody to answer (13bw, 02e, 09, 08)
   'provider.connection_invalid',
   'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',
   'data_backup.password_invalid', 'data_backup.password_wrong', 'data_backup.password_needed', 'data_backup.still_busy', 'data_backup.directory_invalid',
@@ -108,6 +109,7 @@ const CODE_COPY = new Set([
   'second_folder.missing', 'second_folder.changed', 'second_folder.limit', 'second_folder.network', 'second_folder.drive', 'second_folder.home', 'second_folder.protected', 'second_folder.gone', 'second_folder.own', 'second_folder.around', 'second_folder.read_off', 'second_folder.window_open', 'second_folder.window_failed',   // 3.4: a second folder for a thread (13ca)
   'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
   // 3.3:以前只有服务端那句中文的(00-boot LEGACY_API_ERROR_CODES 给的码,和几条路由直接给的)。
+  'session.at_work', 'session.went_on', 'session.unread_now',   // 4.0: to be deleted only while it rests (13cg)
   'thread.turn_running', 'agent_run.still_running', 'agent_run.delete_running', 'agent_run.already_ended', 'agent_run.proposal_gone', 'agent_run.proposal_handled',
   'steer.not_in_queue', 'steer.cannot_take_back', 'workspace.not_allowed', 'file.missing', 'file.explorer_failed', 'file.link_folder_unknown', 'mcp.folder_invalid',
   'mcp.manifest_missing', 'mcp.manifest_invalid', 'mcp.id_reserved', 'mcp.named_twice', 'editor.file_deleted', 'editor.not_text', 'mcp.nothing_to_import', 'mcp.connector_off', 'overlay.zip_invalid',

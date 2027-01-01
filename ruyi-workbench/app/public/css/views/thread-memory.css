@@ -1,0 +1,29 @@
+/* What this thread is given to remember (js/thread-memory.js): the top of 过程 → 记忆, and the chip under the box. */
+.thread-memory { margin: 0 0 16px; padding: 0 0 12px; border-bottom: 1px solid var(--line); scroll-margin-top: 120px; }   /* the tabs above it stay in place: pressing the chip must not put the title under them */
+.thread-memory[hidden] { display: none; }
+.thread-memory-body { display: grid; gap: 4px; }
+.thread-memory-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.thread-memory-head h4 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
+.thread-memory-link { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; font: inherit; font-size: var(--fs-xs); color: var(--ink-2); cursor: pointer; }
+.thread-memory-plus { margin-right: -8px; }
+.thread-memory-all { justify-self: start; margin-left: -8px; }
+.thread-memory-list, .thread-memory-choices { display: grid; margin: 0; padding: 0; list-style: none; }
+.thread-memory-list > li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px 0; border-top: 1px solid var(--line); }
+.thread-memory-list > li:first-child { border-top: 0; }
+.thread-memory-text { display: grid; flex: 1 1 auto; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.thread-memory-text > p, .thread-memory-text > del { margin: 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--ink); }
+.thread-memory-more { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-xs); line-height: 1.5; color: var(--ink-2); }
+.thread-memory-text > small { font-size: var(--fs-xs); line-height: 1.5; color: var(--muted); }
+.thread-memory-list > .is-off del, .thread-memory-list > .is-out > .thread-memory-text > p { color: var(--muted); }
+.thread-memory-x { display: inline-grid; flex: none; place-items: center; width: 32px; height: 32px; min-height: 32px; margin: -4px -8px 0 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; color: var(--muted); cursor: pointer; }
+.thread-memory-link:hover, .thread-memory-x:hover, .thread-memory-choices button:hover { background: var(--panel-2); color: var(--ink); }
+.thread-memory :is(button, input):focus-visible { outline: none; box-shadow: var(--ring); }
+.thread-memory-add { display: grid; gap: 4px; padding: 0 0 8px; }
+.thread-memory-add > input { width: 100%; min-height: 36px; box-sizing: border-box; }
+.thread-memory-choices { max-height: 280px; overflow-y: auto; }
+.thread-memory-choices button { display: grid; gap: 2px; width: 100%; min-height: 36px; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: none; box-shadow: none; font: inherit; font-size: var(--fs-sm); font-weight: 400; text-align: left; overflow-wrap: anywhere; color: var(--ink); cursor: pointer; }
+.thread-memory-choices small, .thread-memory-choices > .muted { font-size: var(--fs-xs); color: var(--muted); }
+.thread-memory-choices > .muted { padding: 6px 8px; }
+.thread-memory-note { margin: 4px 0 0; font-size: var(--fs-xs); line-height: 1.5; color: var(--muted); }
+.thread-memory-chip { flex: none; white-space: nowrap; }
+.thread-memory-chip[hidden] { display: none; }

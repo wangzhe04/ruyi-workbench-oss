@@ -64,6 +64,7 @@ const PAYLOAD_FILES = [
   'app/public/js/thread-follow.js',
   'app/public/js/memory-folder-line.js',
   'app/public/js/second-folder.js',
+  'app/public/js/thread-memory.js',
   'app/public/js/model-choice.js',
   'app/public/js/claude-code-use.js',
   'app/public/js/long-connections.js',
@@ -77,8 +78,11 @@ const PAYLOAD_FILES = [
   'app/public/js/look-talk.js',
   'app/public/js/progress-list.js',
   'app/public/js/look-time.js',
+  'app/public/js/new-task.js',
   'app/public/js/look-side.js',
+  'app/public/js/look-steps.js',
   'app/public/js/look-steward.js',
+  'app/public/js/look-steward-model.js',
   'app/public/js/look-results.js',
   'app/public/js/look-works.js',
   'app/public/js/look-work-line.js',
@@ -98,8 +102,13 @@ const PAYLOAD_FILES = [
   'app/public/js/thread-effort.js',
   'app/public/js/effort-field.js',
   'app/public/js/model-table.js',
+  'app/public/js/steward-rights.js',   // 4.0: how far the steward may go, as a table, and the single switches as they count now
   'app/public/js/look-fresh.js',
   'app/public/js/steward-rest.js',   // "stop all" and "wake" in the new look: the steward's own part
+  'app/public/js/rail-hand.js',
+  'app/public/js/rail-list.js',
+  'app/public/js/rail-order.js',
+  'app/public/js/rail-pick.js',
   'app/public/js/rail-rows.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
@@ -219,6 +228,7 @@ const PAYLOAD_FILES = [
   // 58 号方案批 1:前端服务商线协议登记表(provider-settings 静态 import)—— 漏登记即离线包白屏(43e 同款)。
   'app/public/js/provider-api-styles.js',
   'app/public/js/agent-workflows.js',
+  'app/public/js/workflow-node-model.js',
   // 32 号文 §4：2.0 顶栏模型弹层与 3.0 管家壳的模型菜单行【共用】的构造件 —— 两壳都在 import，
   // 漏登记即离线包白屏（43e 同款事故）。
   'app/public/js/model-menu.js',
@@ -365,6 +375,7 @@ const PAYLOAD_FILES = [
   'app/public/css/views/background-tray.css', // 135c
   'app/public/css/views/migration.css', // W2 迁移中心
   'app/public/css/views/hyperlink.css',
+  'app/public/css/views/thread-memory.css',
   'app/public/css/looks/next.css', // 3.5: the new look
   'app/public/styles.css',
   'app/public/vendor/marked.min.js',

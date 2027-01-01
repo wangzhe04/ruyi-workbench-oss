@@ -22,6 +22,14 @@ export function elementById(page, id) {
 }
 export const $ = id => elementById(document, id);
 export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+// Short for the eye, whole for a screen reader: many of them leave out an aria-label on a plain span or div. The hidden words come first, so that
+// they stand where the line begins and not behind what the line cuts off.
+export function showShort(node, shown, whole) {
+  if (shown === whole) { node.textContent = shown; return; }
+  const seen = el('span', '', shown), said = el('span', 'sr-only', whole); seen.setAttribute('aria-hidden', 'true');
+  said.style.userSelect = 'none';   // somebody who copies the line gets what is seen, once
+  node.replaceChildren(said, seen);
+}
 // Preserve a keyboard user's place across a synchronous list rebuild. Never move
 // focus when they were typing or interacting elsewhere.
 export function preserveListFocus(list, fallback) {
@@ -295,16 +303,17 @@ export function stewardShortTitle(title, max = STEWARD_TITLE_MAX) {
 
 // 模型写的一句短话当纯文字显示时（管家页的行、敲门条），把 Markdown 的记号拿掉、折成一行。只给模型写的话用：要你点头的那几句里
 // 是文件名、命令和路径，人照着它拿主意，一个字都不改。话里夹着的也一样：反引号里的原样留着，__init__.py、*重要*.txt、**kwargs、
-// x**2、src/**/*.js 这种认不准是不是记号的都不动；宁可留下一个星号，也不改名字。话可能从中间截断过，中文前头落单的 ** 也拿掉。
+// x**2、src/**/*.js 这种认不准是不是记号的都不动；宁可留下一个星号，也不改名字。贴着英文、数字、右括号的（用 React**重写**了、**Kimi**/**Claude**）
+// 开头是中文、或者一对接一对的才算。话可能从中间截断过，一行里只有一个 ** 又在中文前头的也拿掉；不成对地拿，会只剩半边。
 // 每一段都限了长：一长行横线、一长串星号不会把页面算到停住。
 const MARKS = Object.freeze({
   fence: /^[ \t]*```[^\n]*\n([\s\S]*?)(?:^[ \t]*```[ \t]*$|(?![\s\S]))/gm,
   code: /(?<!`)(`{1,2})([^`\n]+)\1(?!`)/g,
   link: /(?<![\w\])])!?\[([^\]\n]{0,200})\]\((?=[^)\n]{0,200}[/.#:])[^)\n]{0,2000}\)(?!\.?\w)/g,
-  bold: /(?<![\w*~/\\.)\]])(\*{2,3}|~~)(?=[^\s*~/\\.])((?:(?!\*\*|~~)[^\n]){0,400}?[^\s*~/\\])\1(?![\w*~/\\]|\.\w)/g,
+  bold: /(?:(?<![\w*~/\\.)\]])|(?<![*~/\\])(?=(?:\*{2,3}|~~)[\u3400-\u9fff「『（《“])|(?<=\w\*\*\/))(\*{2,3}|~~)(?=[^\s*~/\\.])((?:(?!\*\*|~~)[^\n]){0,400}?[^\s*~/\\])\1(?![\w*~\\]|\.\w|\/(?![\u3400-\u9fff]|\*\*\w))/g,
   under: /(?<=^|[\s，。；：、！？（])__(?=[^\s_])((?:(?!__)[^\n]){0,400}?[^\s_])__(?=$|[\s，。；：、！？）,;!?]|\.(?!\w))/gm,
   slant: /(?<![\w*/\\.)\]])\*(?=[^\s*/\\.])([^*\n]{0,400}?[^\s*/\\])\*(?![\w*/\\]|\.\w)/g,
-  cut: /(?<![\w*/\\.)\]])\*\*(?=[^\s\w*/\\.])(?![^\n]*?\*\*)/g,
+  cut: /(?<![\w*/\\.)\]])\*\*(?=[^\s\w*/\\.])/,
 });
 export function plainMarks(text) {
   const kept = [], keep = words => '\0' + (kept.push(words) - 1) + '\0';
@@ -319,7 +328,7 @@ export function plainMarks(text) {
     .replace(MARKS.bold, '$2')
     .replace(MARKS.under, (all, words) => (/^[!-~]+$/.test(words) ? all : words))   // __init__、__dirname 是名字
     .replace(MARKS.slant, '$1')
-    .replace(MARKS.cut, '')
+    .split('\n').map(line => (line.indexOf('**') === line.lastIndexOf('**') ? line.replace(MARKS.cut, '') : line)).join('\n')
     .replace(/\s+/g, ' ').trim()
     .replace(/\0(\d+)\0/g, (_, at) => kept[at]);
 }

@@ -2,9 +2,23 @@
 
 // EC-D 第60波：Workbench DAG 领域（视图状态、原生 Claude Agent 投影、画布与右板）。
 import { state } from './state.js';
-import { $, el, fmtTokens, toast } from './util.js';
+import { agentCliMeta } from './agent-cli-registry.js';
+import { modelName } from './model-catalog.js';
+import { $, el, fmtTokens, showShort, toast, chatProviders } from './util.js';
 import { getLocale, t } from './i18n.js';
 import { appendReadHealth, appendRunBlockingReasons, appendRunFaults, hasReadNotice, readQualitySignature } from './run-health.js';
+
+// The model of a step with its service, on the card and in the details.
+function wbModelName(run, node) {
+  if (!node.attemptModel && !node.model) return null;
+  const route = node.engine === 'claude' ? { agentCliLabel: agentCliMeta('claude').label } : { providerId: node.providerId || run.providerId };
+  return modelName(chatProviders(state.config), { ...route, model: node.attemptModel || node.model });
+}
+function wbNodeModel(run, node, tag, cls) {
+  const name = wbModelName(run, node), line = el(tag, cls);
+  showShort(line, name.text, name.full); line.title = name.full;
+  return line;
+}
 
 export function createWorkbenchDomain({
   agentRunActive = new Set(),
@@ -687,7 +701,8 @@ function wbBuildNode(run, node, p) {
   card.setAttribute('role', 'button'); card.tabIndex = 0;
   card.setAttribute('aria-pressed', node.id === wbState.selectedNodeId ? 'true' : 'false');
   card.title = `${wbNodeName(run, node)} · ${agentRunStatusLabel(disp)}\n${node.task || node.id}`;
-  card.setAttribute('aria-label', t('workflow.node.ariaLabel', { id: String(node.id), status: agentRunStatusLabel(disp) }));
+  // The card is one button with a name of its own, so what stands in it is not read: the model belongs to that name.
+  card.setAttribute('aria-label', [t('workflow.node.ariaLabel', { id: String(node.id), status: agentRunStatusLabel(disp) }), wbModelName(run, node)?.full].filter(Boolean).join(' · '));
   // 头:状态徽标 + 标题(角色名,放不下尾部省略) + 同名区分小签(不收缩,见 wbNodeTag) + 引擎徽标
   const hd = el('div', 'wb-node-hd');
   hd.appendChild(el('span', 'wb-badge', agentStatusIcon(disp)));
@@ -702,7 +717,7 @@ function wbBuildNode(run, node, p) {
   const plog = Array.isArray(node.progressLog) ? node.progressLog : [];
   const last = plog.length ? plog[plog.length - 1] : null;
   // Keep the compact card to three lines; the inspector always exposes the full model.
-  if (node.model && !(last && last.text && node.status !== 'succeeded' && node.status !== 'skipped')) card.appendChild(el('div', 'wb-node-model', node.model));
+  if ((node.attemptModel || node.model) && !(last && last.text && node.status !== 'succeeded' && node.status !== 'skipped')) card.appendChild(wbNodeModel(run, node, 'div', 'wb-node-model'));
   const activeState = node.status === 'running' || node.status === 'waiting_resource';
   if (last && last.text && node.status !== 'succeeded' && node.status !== 'skipped') {
     const act = el('div', `wb-node-act${(disp === 'rejected' || disp === 'waiting_resource' || disp === 'failed') ? ' warn' : ''}`);
@@ -890,7 +905,7 @@ function wbNodeDetailBody(run, node) {
   const top = el('div', 'wb-det-top');
   top.appendChild(el('span', 'wb-det-title', wbNodeName(run, node)));
   const eng = agentEngineBadge(node.engine); if (eng) { eng.classList.add('wb-eng-inline'); top.appendChild(eng); }
-  if (node.model) top.appendChild(el('span', 'wb-det-model num', node.model));
+  if (node.attemptModel || node.model) top.appendChild(wbNodeModel(run, node, 'span', 'wb-det-model num'));
   box.appendChild(top);
   // 状态行 + 计时
   const strow = el('div', 'wb-det-row');

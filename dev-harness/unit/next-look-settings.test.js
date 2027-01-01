@@ -653,3 +653,9 @@ test('a search typed before late-mounted backup fields unhide refreshes when loa
     document.activeElement = document.body;
   }
 });
+
+test('the line of the services tells two of the same name apart', () => {
+  const at = id => ({ id, label: 'Relay', baseUrl: `https://${id}.example/v1`, type: 'openai-compat', model: 'm', models: [{ id: 'm' }] });
+  const { services } = settingsLines({ ...config, newThreadEngine: 'global', activeProvider: 'two', providers: [at('one'), at('two')] }, { version: '3.5.0' }, { ...i18n, notification: 'OFF', backup: 'OK' });
+  assert.ok(services.includes('Relay (two.example)') && !services.includes('one.example'), services);
+});

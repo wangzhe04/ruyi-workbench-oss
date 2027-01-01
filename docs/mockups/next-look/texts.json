@@ -126,7 +126,7 @@
  {
   "key": "settings.asrPreset.llmNo",
   "do": "short",
-  "zh": "主模型不兼容，已跳过合成，可在「逐项指定」里另选模型",
+  "zh": "对话主模型不兼容，已跳过合成，可在「逐项指定」里另选模型",
   "en": "Main model incompatible; LLM merge skipped unless set under \"Pick each part yourself\"."
  },
  {
@@ -168,8 +168,8 @@
  {
   "key": "settings.newThreadEngine.lastNone",
   "do": "short",
-  "zh": "暂无「上次用的」记录，暂跟全局，管家派出的回合不计入",
-  "en": "No \"last used\" record yet; follows global default. Steward turns do not count."
+  "zh": "暂无「上次用的」记录，先用对话主模型，管家派出的回合不计入",
+  "en": "No \"last used\" record yet; the main model is used. Steward turns do not count."
  },
  {
   "key": "settings.newThreadEngine.lastIs",
@@ -254,8 +254,8 @@
  {
   "key": "settings.models.row.subagentHint",
   "do": "short",
-  "zh": "「自动」时依次看：角色指定、按工作量选、主模型",
-  "en": "Auto checks in order: role setting, choice by workload, main model"
+  "zh": "「自动」时依次看：角色指定、按工作量选、对话主模型",
+  "en": "Auto checks in order: role setting, choice by workload, the main model"
  },
  {
   "key": "settings.models.row.compactHint",
@@ -518,8 +518,8 @@
  {
   "key": "settings.steward.schedule.form.tierHint",
   "do": "short",
-  "zh": "各档模型在「模型分配」设置，未配则跟随全局默认",
-  "en": "Set tier models in \"Model assignment\"; unset tiers follow the global default."
+  "zh": "各档模型在「模型分配」设置，未配则跟随对话主模型",
+  "en": "Set tier models in \"Model assignment\"; unset tiers follow the main model."
  },
  {
   "key": "settings.steward.group.memoryHint",

@@ -11,6 +11,7 @@
   "changes.reviewRestore.unavailable": "The historical snapshot or the current file could not be read completely.",
   "changes.returnToSession": "Switch back to the thread where you opened this file.",
   "changes.pathOriginUnknown": "This turn did not record the file’s directory.",
+  "modelMenu.followsService": "{{model}} · follows the service in use",
   "modelMenu.endpointProtocolMismatch": "{{endpoint}} has {{model}} as its default. Configure {{protocol}} on that endpoint or choose a compatible provider in the model menu.",
   "workspaceGroup.title": "Workspace collaboration group",
   "workspaceGroup.scope": "Join the same group in each thread that should share work in this folder. Members see recent Workbench file operations and relative paths. Sensitive names are hidden. Membership ends when you leave or restart the Workbench.",
@@ -1200,7 +1201,8 @@
   "session.searchContinue": "Continue search",
   "session.searchPreparing": "Preparing the search index. Available keyword results appear first.",
   "session.searchPreparingCoverage": "Indexing ({{indexed}}/{{total}}). Showing keyword matches first.",
-  "session.searchPreviewEmpty": "No keyword matches in the available data yet. Preparing the search index.",
+  "session.searchPreviewEmpty": "Nothing found yet. Still looking.",
+  "session.searchIndexing": "Nothing found yet. Building the index ({{indexed}} / {{total}}).",
   "session.searchWords": "Contains these words",
   "session.searchRelated": "May be related",
   "session.searchRelatedRow": "May be related: {{title}}",
@@ -1310,7 +1312,7 @@
   "settings.asrFix.mode.off": "Off (keep the first-pass text)",
   "settings.asrFix.providerLabel": "LLM used for fixing",
   "settings.asrFix.followMain": "Follow the main model ({{name}})",
-  "settings.asrFix.noMain": "main model is not an OpenAI-compatible endpoint, fixing unavailable",
+  "settings.asrFix.noMain": "the main model is not on an OpenAI-compatible endpoint, fixing unavailable",
   "settings.asrFix.gotoAssign": "Choose the fixing model…",
   "settings.asrFix.hint.both": "{{audio}} re-listens each sentence, then {{llm}} merges both versions. Thinking is off and transcripts are treated strictly as data, never executed.",
   "settings.asrFix.hint.audio": "Now: each finished sentence is re-listened by {{audio}}.",
@@ -1386,8 +1388,8 @@
   "settings.agentCli.current": "Settings for the command-line engine ({{name}}) itself. Which command-line engine to use is chosen under Model assignment.",
   "settings.newThreadEngine": "Default engine for new threads",
   "settings.newThreadEngine.last": "The last one you used",
-  "settings.newThreadEngine.global": "Follow the global setting",
-  "settings.newThreadEngine.lastNone": "No \"last used\" record yet; follows global default. Steward turns do not count.",
+  "settings.newThreadEngine.global": "Follow the main model",
+  "settings.newThreadEngine.lastNone": "No \"last used\" record yet; the main model is used. Steward turns do not count.",
   "settings.newThreadEngine.lastIs": "Current \"last used\": {{p1}}. Steward turns do not count.",
   "settings.agentCli.hint.claude": "Full support: live streaming, interactive steering, permission bridge, native agents, and per-turn MCP configuration.",
   "settings.claudePath": "Claude CLI path",
@@ -1468,7 +1470,7 @@
   "settings.models.row.main": "Main model",
   "settings.models.row.stewardHint": "Used for the steward's own reasoning and replies; a cheaper model works.",
   "settings.models.row.subagent": "Sub-agents",
-  "settings.models.row.subagentHint": "Auto checks in order: role setting, choice by workload, main model",
+  "settings.models.row.subagentHint": "Auto checks in order: role setting, choice by workload, the main model",
   "settings.models.row.compact": "Context compaction",
   "settings.models.row.compactHint": "Compacts long threads; Follow uses the thread's own engine, with native compaction on CLI.",
   "settings.models.row.compactProvider": "Compaction provider",
@@ -2017,6 +2019,7 @@
   "toast.steerFilesNotBack": "The files did not come back with it. If you still need them, add them again: {{names}}",
   "toast.steerRequiresInteractive": "This Claude turn uses legacy mode and cannot be steered. Claude CLI Settings is open; switch to interactive for the next turn.",
   "toast.steerUnsendable": "Steer no longer sendable (node/run finished); unsent text: {{p1}}",
+  "toast.runServiceMoved": "The service “{{from}}” was removed. The open steps go on with “{{to}}”",
   "toast.templateSaved": "Template saved",
   "toast.toolError": "Tool error: {{p1}}",
   "toast.turnStopped": "Turn stopped",
@@ -5911,6 +5914,7 @@
   ,"stewardShell.chat.errInThread": "Please do this in that thread."
   ,"stewardShell.chat.newBelow": "New words below"
   ,"stewardShell.chat.actionAnswered": "You already answered this: {{tool}}"
+  ,"stewardShell.chat.actionUnsure": "You pressed this, but no result came back: {{tool}}. Please check it first"
   ,"stewardShell.acts.need.confirm_required": "This takes effect once you press it."
   ,"stewardShell.acts.need.self_serve_off": "Settings do not let the steward do this by itself, so it needs your press."
   ,"stewardShell.acts.need.target_permission": "This task’s permission level needs you to press it."
@@ -6054,7 +6058,7 @@
   ,"stewardShell.chips.changed": "Changed."
   ,"stewardShell.chips.changeFailed": "Could not change it: {{error}}"
   ,"stewardShell.chips.switchTakesEffect": "Takes effect on the next turn; a turn already running is not interrupted and keeps the one it started with."
-  ,"stewardShell.chips.searchLabel": "Search models"
+  ,"stewardShell.chips.searchLabel": "Search models or services"
   ,"stewardShell.chips.groupRecent": "Recently used"
   ,"stewardShell.chips.groupNonText": "These look like non-text endpoints (guessed from the name, so the guess can be wrong)"
   ,"stewardShell.chips.noMatch": "No model matches that."
@@ -6149,7 +6153,7 @@
   ,"settings.steward.fallback.missing": "Provider removed"
   ,"settings.steward.fallback.disabled": "Provider disabled"
   ,"settings.steward.fallback.unsupported": "Conversation endpoint unavailable"
-  ,"settings.steward.fallback.noModel": "Choose a model or set the provider default"
+  ,"settings.steward.fallback.noModel": "Choose a model or set a default model for the provider"
   ,"settings.steward.fallback.samePrimary": "Matches the primary model. Choose a different model."
   ,"settings.steward.fallback.skip": "Skipped · {{reason}}"
   ,"settings.steward.fallback.keys": "Focus a row button and press Alt + ↑ / ↓ to reorder."
@@ -6280,7 +6284,7 @@
   ,"settings.steward.schedule.form.sessionId": "Which thread"
   ,"settings.steward.schedule.form.permission": "How far it may go on its own"
   ,"settings.steward.schedule.form.tier": "Which model tier"
-  ,"settings.steward.schedule.form.tierHint": "Set tier models in \"Model assignment\"; unset tiers follow the global default."
+  ,"settings.steward.schedule.form.tierHint": "Set tier models in \"Model assignment\"; unset tiers follow the main model."
   ,"settings.steward.schedule.form.submit": "Create it"
   ,"settings.steward.schedule.form.cancel": "Cancel"
   ,"settings.steward.schedule.form.failed": "Could not create it: {{reason}}"
@@ -6475,7 +6479,7 @@
   ,"rail.word.stopped": "Stopped"
   ,"rail.rowName": "{{title}}, {{word}}"
   ,"rail.addTo": "Start another one in “{{task}}”"
-  ,"rail.earlierCount": "Earlier, {{n}}"
+  ,"rail.earlierCount": "{{n}} earlier"
   ,"rail.liveCount": "{{n}} running"
   ,"rail.liveSteward": "The steward is at work"
   ,"rail.stopAll": "Stop all"
@@ -6489,6 +6493,7 @@
   ,"rail.seekClose": "Close the search"
   ,"rail.newOne": "New task"
   ,"rail.open": "Tasks"
+  ,"look.stewardModel": "Steward:"
   ,"look.newTasks": "New tasks:"
   ,"look.board": "Board"
   ,"look.canStop": "While anything runs, Stop all is on the screen."
@@ -6956,7 +6961,7 @@
   ,"provider.audioBaseUrl.hint": "Fill this in only when speech recognition is served from a different address than the main one; otherwise leave it empty."
   ,"provider.subagentModel": "Model for sub-agents"
   ,"provider.subagentModel.follow": "Same as the default model"
-  ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = same as the main model; pick a cheaper, smaller one to save cost."
+  ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = the default model above; pick a cheaper, smaller one to save cost."
   ,"provider.anthropicThinking": "Thinking"
   ,"provider.anthropicThinking.auto": "Model default (on for newer Claude models)"
   ,"provider.anthropicThinking.adaptive": "On"
@@ -8739,6 +8744,48 @@
   ,"error.api.memoryProjectChanged": "The number of memories has changed (now {{count}}); nothing was deleted. Look again first."
   ,"error.api.memoryProjectPartlyDeleted": "{{left}} memories are held by another program and were not deleted; the others are gone. Close it and try again."
   ,"error.api.memoryFolderSlow": "The folder “{{name}}” does not answer at the moment, so it is not known yet which project it belongs to. Nothing was saved; try again shortly."
+  ,"threadMemory.title": "What this conversation remembers"
+  ,"threadMemory.add": "Add one"
+  ,"threadMemory.addDone": "Done"
+  ,"threadMemory.take": "Not for this conversation"
+  ,"threadMemory.takeName": "Not for this conversation: {{title}}"
+  ,"threadMemory.back": "Give it back"
+  ,"threadMemory.backName": "Give it back: {{title}}"
+  ,"threadMemory.off": "You said not for this conversation. The steward will not add it again."
+  ,"threadMemory.unnamed": "A memory whose text is not shown"
+  ,"threadMemory.by.person": "Added by you"
+  ,"threadMemory.by.steward": "Given by the steward"
+  ,"threadMemory.by.stewardWhy": "Given by the steward · {{why}}"
+  ,"threadMemory.by.core": "In every conversation"
+  ,"threadMemory.fromSteward": "Known by the steward"
+  ,"threadMemory.state.noRoom": "Too many to fit. It only sees the name."
+  ,"threadMemory.state.expired": "Expired, so it is not given."
+  ,"threadMemory.state.gone": "No longer in the library."
+  ,"threadMemory.state.otherProject": "Belongs to another project, so it is not given."
+  ,"threadMemory.state.vetoed": "You told the steward not to keep this, so it is not given."
+  ,"threadMemory.state.stewardOff": "The steward is off, so it is not given."
+  ,"threadMemory.state.sensitive": "Looks like it holds a password, so it is not given."
+  ,"threadMemory.state.sealed": "Cannot be read right now, so it is not given."
+  ,"threadMemory.state.resting": "You chose the memories of this conversation yourself, so this one waits."
+  ,"threadMemory.chip": "Memory {{count}}"
+  ,"threadMemory.chip.none": "Memory"
+  ,"threadMemory.chip.off": "Memory off"
+  ,"threadMemory.chipHint": "What goes along with your next message for sure. Open to see which."
+  ,"threadMemory.offNote": "Memory is off for this conversation. Nothing goes along."
+  ,"threadMemory.fixedNote": "You chose these yourself. Nothing else is looked up."
+  ,"threadMemory.emptyNote": "Nothing given on purpose yet. What fits your words is looked up by itself."
+  ,"threadMemory.moreNote": "These always go along. What else fits your words is looked up by itself."
+  ,"threadMemory.search": "Find a memory"
+  ,"threadMemory.noneFound": "Nothing found."
+  ,"threadMemory.noneLeft": "There is nothing else to give."
+  ,"threadMemory.moreFound": "{{count}} more. Type a few more letters."
+  ,"threadMemory.said.taken": "No longer given: {{title}}"
+  ,"threadMemory.said.back": "Given again: {{title}}"
+  ,"threadMemory.said.added": "Given: {{title}}"
+  ,"error.api.memoryThreadChange": "That step was not understood. Nothing changed."
+  ,"error.api.memoryNotForThread": "This memory is gone, has expired, or belongs to another project, so this conversation cannot have it."
+  ,"error.api.memoryThreadOff": "Memory is switched off for this conversation. Switch it on first, then add one."
+  ,"error.api.memoryThreadFull": "This conversation has as many memories as it can hold. Take some away first."
   ,"error.api.memoryFolderMoved": "This folder uses the memory of another project by now. Nothing was changed; look at the list again."
   ,"error.api.memoryFolderNotOpen": "No conversation works in this folder."
   ,"provider.connection.asks": "Will actually request: "
@@ -8841,6 +8888,7 @@
   ,"acts.connector.left_in_kimi.unnamed": "A connector was changed in the settings of Kimi Code, so it was left alone."
   ,"error.code.modelEngineRetired": "Ruyi no longer starts {{engine}}, so it cannot be chosen. Choose another model; to keep using Kimi models, enter their key under AI services."
   ,"error.code.modelThreadRetired": "Nothing was started. This thread used to be answered by {{engine}}, and Ruyi no longer starts that program. Choose a model above the input box, then try again."
+  ,"error.code.agentRunServiceUnavailable": "{{model}} from {{service}} cannot be used: the service is no longer in the settings, or it has no address or no model. Choose another service or model."
   ,"error.code.agentRunServiceGone": "The model service this crew used was removed from the settings. Choose an AI service for this thread, then press \"Resume incomplete nodes\"."
   ,"error.code.modelServiceGone": "The model service of this thread is no longer in the settings. Choose a model for it and try again."
   ,"error.code.modelNotChosen": "Nothing was started, because no model is chosen. Connect an AI service or choose a model above the input box, then try again."
@@ -8953,6 +9001,9 @@
   ,"stewardShell.agreed.keep": "Keep"
   ,"stewardShell.agreed.gone": "It is off the list."
   ,"error.code.stewardAgreementNotFound": "This entry is not on the list any more."
+  ,"settings.steward.tool.threadMemory": "Changed what a conversation remembers"
+  ,"stewardShell.acts.name.threadMemory": "Change what it remembers"
+  ,"acts.steward.steward_thread_memory_set": "Changed what a conversation is given to remember."
   ,"settings.steward.tool.agreement": "Changed “What we agreed”"
   ,"stewardShell.acts.name.agreement": "Change “What we agreed”"
   ,"stewardShell.acts.need.agreed_hold": "You said to leave this thread alone, so this is up to you."
@@ -9538,11 +9589,142 @@
   "look.his.memory": "Memory",
   "look.side.steps": "Steps",
   "look.progress.unnamed": "Step {{n}}",
+  "memory.staysAway.one": "After restoring, the {{count}} memory you took away from this conversation by itself stays away. To bring it back, press “Give it back” under “What this conversation remembers”.",
+  "memory.staysAway.other": "After restoring, the {{count}} memories you took away from this conversation one by one stay away. To bring one back, press “Give it back” under “What this conversation remembers”.",
+  "memory.toast.defaultsRestoredBut.one": "The automatic choice is back. The {{count}} you took away stays away.",
+  "memory.toast.defaultsRestoredBut.other": "The automatic choice is back. The {{count}} you took away stay away.",
+  "error.api.memoryThreadOffFull": "You have already taken {{max}} memories away from this conversation, that is the most. Delete what you do not need from the library, or switch memory off for this conversation.",
+  "threadMemory.state.memoryOff": "Memory is off for this conversation, so this one waits.",
+  "threadMemory.showAll": "Show all {{count}}",
+  "threadMemory.showFew": "Show fewer",
+  "stewardShell.acts.memoryField.give": "Give it",
+  "stewardShell.acts.memoryField.take": "Take back",
+  "settings.steward.group.rights": "Steward's rights",
+  "settings.steward.rights.level.careful": "Careful",
+  "settings.steward.rights.level.usual": "As now",
+  "settings.steward.rights.level.free": "Free hand",
+  "settings.steward.rights.said": "When you say so: open a thread, pass words on, stop, try again",
+  "settings.steward.rights.carry": "While you are away: try again, go on with unfinished work",
+  "settings.steward.rights.answer": "While you are away: answer what a thread asks",
+  "settings.steward.rights.allow": "Say yes for you to file changes and commands",
+  "settings.steward.rights.model": "Give a thread another model",
+  "settings.steward.rights.memory": "Choose a thread's memories",
+  "settings.steward.rights.shelve": "Archive, move to a task",
+  "settings.steward.rights.own": "Change files and run commands without a thread",
+  "settings.steward.rights.folder": "Give a thread another folder",
+  "settings.steward.rights.settings": "Change Ruyi's settings",
+  "settings.steward.rights.widen": "Let a thread do more",
+  "settings.steward.rights.read": "After the steward has read something from outside",
+  "settings.steward.rights.heard": "A thread has read a web page and asks for your yes",
+  "settings.steward.rights.ask": "Asks you",
+  "settings.steward.rights.do": "Does it",
+  "settings.steward.rights.never": "Cannot",
+  "settings.steward.rights.carry.some": "Asks about what you switched off",
+  "settings.steward.rights.answer.grounds": "With grounds, or when it is only about how. Asks for threads on “Asks every step” and “Plan first”",
+  "settings.steward.rights.answer.do": "Answers",
+  "settings.steward.rights.allow.rules": "By the rules. Asks for threads on “Asks every step”",
+  "settings.steward.rights.allow.mildRules": "By the rules. Asks for threads on “Asks every step”, and to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.allow.do": "Says yes",
+  "settings.steward.rights.allow.mild": "Says yes. Asks to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.folder.auto": "On its own for threads on “Asks before risky steps”. Others when you say so",
+  "settings.steward.rights.folder.listed": "On its own, only among your saved workspaces",
+  "settings.steward.rights.settings.small": "Small ones on its own. Others when you say so",
+  "settings.steward.rights.settings.told": "On its own, and tells you. Asks about rights and connectors",
+  "settings.steward.rights.widen.said": "When you say so",
+  "settings.steward.rights.read.lasting": "Asks to approve, answer, change settings, remember, schedule",
+  "settings.steward.rights.read.undo": "Asks when it cannot be undone, and to answer, change settings, remember, schedule",
+  "settings.steward.rights.heard.outward": "Asks to push, send or go online",
+  "settings.steward.rights.heard.danger": "Asks about a plan, and to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.always": "Always needs your yes",
+  "settings.steward.rights.always.gone": "What cannot be brought back: emptying the trash, deleting outside the thread’s folder, a forced push, deleting a database, formatting. Also shutting down and the registry",
+  "settings.steward.rights.always.mail": "Mail, and messages sent through a connector",
+  "settings.steward.rights.always.pay": "Payments, paid generation",
+  "settings.steward.rights.always.secret": "Passwords, keys, accounts, switching protection off",
+  "settings.steward.rights.always.self": "The steward's own rights, a thread that asks nothing",
+  "settings.steward.rights.always.schedule": "While you are away: creating, deleting or running a scheduled task early",
+  "settings.steward.rights.always.note": "This is about what a thread stops to ask. On “Asks before risky steps” it reads a key without stopping, on “Never asks” it never stops. It goes by how a command is written, and some are not recognized.",
+  "settings.steward.rights.single": "Adjust one by one",
+  "settings.steward.rights.freeTitle": "Change to “Free hand”?",
+  "settings.steward.rights.freeDoes": "The steward says yes for you to file changes and commands, also to delete, push, publish and send. It answers questions and changes settings, and tells you afterwards.",
+  "settings.steward.rights.freeStill": "What is listed under “Always needs your yes” still comes to you.",
+  "settings.steward.rights.freeOk": "Free hand",
+  "settings.steward.rights.failed": "The table could not be read",
+  "stewardShell.chat.himself.allow": "Said yes to one step for you",
+  "stewardShell.chat.himself.allowFor": "Said yes to one step for you · thread “{{title}}”",
+  "stewardShell.chat.himself.answer": "Answered a question for you",
+  "stewardShell.chat.himself.answerFor": "Answered a question for you · thread “{{title}}”",
+  "stewardShell.chat.himself.folder": "Changed the folder",
+  "stewardShell.chat.himself.folderFor": "Changed the folder · thread “{{title}}”",
+  "look.settings.rights.careful": "Steward on, asks you first.",
+  "look.settings.rights.free": "Steward on, with a free hand.",
+  "look.rights.nodsFree": "The steward says yes for you (Free hand in Settings)",
+  "settings.steward.rights.always.unread": "Commands that cannot be read whole",
+  "settings.steward.rights.single.careful": "On “Careful” all of these ask you first",
+  "settings.steward.rights.single.free": "On “Free hand” what you switch off asks you first",
+  "look.rights.nods.free": "File changes and commands, also deleting, pushing, sending and installing. Asks you once the thread has read a web page.",
+  "settings.steward.rights.heard.risky": "Asks to delete, push, send, go online, install or close programs",
+  "rail.now": "Now",
+  "rail.day.today": "Today",
+  "rail.day.yesterday": "Yesterday",
+  "rail.day.week": "This week",
+  "rail.day.before": "Earlier",
+  "rail.folders": "Folders",
+  "rail.noFolder": "No folder",
+  "rail.by": "Arranged: {{how}}",
+  "rail.by.time": "By time",
+  "rail.by.folder": "By folder",
+  "rail.by.where": "Show folder names",
+  "rail.threads": "threads: {{n}}",
+  "rail.threadsOf": "threads in all: {{all}}",
+  "rail.pinned": "pinned",
+  "rail.archived": "Archived",
+  "rail.archivedCount": "Archived {{n}}",
+  "rail.archivedNone": "Nothing is archived",
+  "rail.archivedClose": "Back to the list",
+  "rail.pick.bar": "Selected threads",
+  "rail.pick.count": "{{n}} selected",
+  "rail.pick.start": "Select",
+  "rail.pick.chosen": "selected",
+  "rail.pick.one": "Select “{{title}}”",
+  "rail.pick.end": "Clear the selection",
+  "rail.pick.archive": "Archive",
+  "rail.pick.back": "Put back",
+  "rail.pick.move": "Move",
+  "rail.pick.delete": "Delete",
+  "rail.pick.archived": "Archived {{n}}",
+  "rail.pick.returned": "Put back {{n}}",
+  "rail.pick.deleted": "Deleted {{n}}",
+  "rail.pick.left": "{{n}} at work or waiting for you, left alone: {{names}}",
+  "rail.pick.failed": "{{n}} could not be deleted: {{names}}",
+  "rail.pick.moved": "Moved {{n}} to “{{task}}”",
+  "rail.pick.newTask": "Name of a new task",
+  "rail.pick.make": "Create",
+  "rail.pick.undo": "Undo",
+  "rail.pick.deleteTitle": "Delete threads",
+  "rail.pick.deleteSure": "Delete the {{n}} selected?\n\nTheir conversations are removed from this computer and cannot be brought back. Files they made stay, but their changes can no longer be undone from here.",
   "look.progress.title": "Progress {{done}}/{{total}}",
   "look.progress.name": "Progress",
   "look.progress.old": "Updated {{time}} ago",
   "look.progress.blocked": "Blocked",
   "look.progress.auto": "Goes on by itself: round {{n}} of at most {{max}}",
   "look.progress.autoFirst": "Goes on by itself, at most {{max}} rounds",
-  "look.progress.stop": "Stop"
+  "look.progress.stop": "Stop",
+  "rail.pick.wentOn": "{{n}} went on meanwhile, not deleted: {{names}}",
+  "rail.pick.notDone": "{{n}} could not be changed: {{names}}",
+  "rail.pick.movedBack": "{{n}} moved back",
+  "rail.pick.more": "and {{n}} more",
+  "rail.earlierFull": "{{n}} more are older. Search finds them.",
+  "rail.archivedLoading": "Loading…",
+  "rail.archivedLost": "The archived threads could not be read.",
+  "rail.archivedAgain": "Try again",
+  "error.code.sessionAtWork": "This thread is at work or waiting for you, so it was not deleted. Delete it again if you still want to.",
+  "error.code.sessionWentOn": "This thread went on meanwhile, so it was not deleted. Have a look first.",
+  "rail.pick.and": "; ",
+  "error.code.sessionUnreadNow": "This thread could not be read just now, so it was not deleted. Try again in a moment.",
+  "error.turn.another": "Try another model",
+  "error.turn.anotherOn": "Continue with another model",
+  "error.turn.pick": "Choose one to send this message to",
+  "error.turn.pickOn": "Choose one to continue",
+  "error.turn.tries": "Tried {{n}} times",
+  "error.turn.credit.elsewhere": "Use another model, or top up at the provider. Waiting does not help."
 }

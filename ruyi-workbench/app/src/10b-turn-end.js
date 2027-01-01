@@ -26,7 +26,7 @@ const TurnEnd = (() => {
   }
   // Taken once more within the last save, which can have waited for a held file.
   function takeChoices(session, disk) {
-    for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
+    for (const key of ['skills', 'memories', 'memoryExclusions', 'memoryPins']) if (Array.isArray(disk[key])) session[key] = disk[key];
     if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
   }
 

@@ -353,6 +353,19 @@ test('a CLI model cannot launch helpers that could not use their rights; the wor
  }
 });
 
+test('a service that is gone is refused with a code for the page and a sentence for the model, and the plan knows who starts the crew',async()=>{
+ const problem={code:'agent_run.service_unavailable',params:{service:'B',model:'m'},message:'m from B'};
+ for(const envelope of [true,false]){
+  const f=fixture(),g=f.acquire(),engines=[];g.reg.kind='claude';
+  Object.assign(f.context,{resolveProvider:()=>({id:'provider',model:'model'}),activeOpenAiProvider:()=>null,detectClaudePath:()=>'',existsExecutableAsync:async()=>true,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,
+   resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,unroutedThreadRoute:()=>undefined,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),getAgentRoleLibrary:async()=>[],
+   planNodeProviders:(nodes,options)=>{engines.push(options.parentEngine);return{error:problem.message,problem};}});
+  const reply=JSON.parse(plain(await f.context.cliAgentLaunchService({token:'ordinary',sessionId:'sid',task:'work',envelope},{ownerReg:g.reg,ownerCheck:()=>{},trusted:false})).body);
+  assert.deepEqual([reply.reason,envelope?reply.error.message||reply.error:reply.error],['provider_unavailable',envelope?'m from B':problem],JSON.stringify(reply));
+  assert.deepEqual(engines,['claude']);
+ }
+});
+
 test('relay shell handlers retain MCP refusal and scratchpad retains main-turn restriction',async()=>{
  const source=read('12-tool-dispatch.js');
  for(const name of ['shell_start','shell_poll','shell_kill']){

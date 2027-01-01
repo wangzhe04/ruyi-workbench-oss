@@ -3,8 +3,11 @@
 import { agentCliMeta } from './agent-cli-registry.js';
 import { getLocale } from './i18n.js';
 import { activeCliRoute, answers, button, clear, el, followAsks, looksNonTextModel, newTasksSay, otherKindSays, resolveEngineRoute, saidForGood, stewardModelMenuView, together } from './steward-chips.js';
+import { enabledServices, modelName, serviceName, shortServiceName } from './model-catalog.js';
+import { chatProviders } from './util.js';
 import { icon } from './icons.js';
 import { modelStateOf } from './model-choice.js';
+import { stewardRightsLevel, stewardSwitchesNow } from './steward-rights.js';
 import { effortForThread, effortName } from './thread-effort.js';
 
 // The two sentences under the box of the new look (3.5 面6), and the menu behind each: which model and how long it thinks; what it asks about.
@@ -18,11 +21,15 @@ const ROWS = 5;                                       // so many models are in s
 const itself = (session, config) => activeCliRoute(resolveEngineRoute(session, config));
 const OWN = Object.freeze({ auto: 'auto.self', 'auto.you': 'auto.self', 'auto.hint': 'auto.self.hint', 'plan.hint': 'plan.self.hint', 'bypass.ask': 'bypass.self.ask' });
 // The steward says yes in somebody's place only when he is on, when it is allowed in Settings, and when nobody has told him to leave this thread alone.
-const nodding = config => config?.stewardEnabledV1 === true && config?.stewardExemptDelegationV1 === true;
+const nodding = config => config?.stewardEnabledV1 === true && stewardSwitchesNow(config).stewardExemptDelegationV1 === true;
+// With a free hand (4.0) he answers also for the threads that ask at every step, Claude Code's as well.
+const freeHand = (session, config) => config?.stewardEnabledV1 === true && stewardRightsLevel(config) === 'free' && session?.stewardWatch !== false;
 export const mayNod = (session, config) => nodding(config) && session?.stewardWatch !== false && !itself(session, config);
 export const levelOf = (session, config) => { const mode = String(session?.permissionMode || config?.permissionMode || 'default'); return LEVELS.includes(mode) ? mode : 'default'; };
 // A name that is too long loses its middle: the beginning says what it is, the end which one.
 export const shortName = (name, most = 24) => { const all = [...String(name || '')]; return all.length <= most ? all.join('') : `${all.slice(0, most - 9).join('')}…${all.slice(-8).join('')}`; };
+// With the service beside it the name of a model has less room; the whole of it is in the tooltip.
+export const shortModel = name => ({ model: shortName(name.label, name.ambiguous ? 14 : 24), from: name.ambiguous ? ' · ' + name.shortService(text => shortName(text, 14)) : '' });
 const here = provider => { try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(String(provider?.baseUrl || '')).hostname); } catch { return false; } };
 
 export function createQuietChoices({ t, state, openSettings = () => {}, api = async () => null, toast = () => {}, tidy = () => {}, room = () => null, showRoom = () => {}, runs = () => false, late = () => '', cliRuns = () => null, waived = () => false }) {
@@ -47,7 +54,8 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     };
     return { ...choice, save };
   }
-  const engineName = route => (route.engine === 'openai' ? String(providerOf(route.providerId)?.label || route.providerId) : agentCliMeta(route.agentCliType).label);
+  const serviceOf = id => (providerOf(id) ? serviceName(enabledServices(chatProviders(config())), providerOf(id)) : String(id));
+  const engineName = route => (route.engine === 'openai' ? serviceOf(route.providerId) : agentCliMeta(route.agentCliType).label);
   const line = (...children) => { const node = el('div', 'look-line'); node.append(...children); return node; };
   const heading = kind => {
     const node = el('h4', 'look-head'), aside = el('span', 'look-aside', t(`look.${kind}.${runs() ? 'scopeNext' : 'scope'}`));
@@ -70,13 +78,14 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
       return late() === 'asked' ? t('look.rights.telling', { level: says }) : late() || level === 'auto' && turnsTo(session) ? t('look.rights.next', { level: says }) : says;
     }
     if (kind !== 'model' || modelStateOf(session, config()) !== 'ready') return null;
-    const route = answering(session), name = own.options(route).find(is(route))?.label || route.model || engineName(route);
+    const route = answering(session), selected = own.options(route).find(is(route));
+    const name = modelName(chatProviders(config()), { ...route, modelLabel: selected?.label, agentCliLabel: route.engine === 'agent' ? engineName(route) : '' }, engineName(route));
     const choice = effortForThread(session, route, config());
     const think = choice.off ? t('look.think.off') : choice.shown && effortName(choice.row, choice.shown), says = model => (think ? t('look.model.sentence', { model, think }) : model);
-    const full = says(name), model = shortName(name);
+    const full = says(name.full), { model, from } = shortModel(name);
     if (chip.dataset.modelTitle !== full) chip.dataset.modelTitle = full;
     if (chip.dataset.modelName !== model) chip.dataset.modelName = model;
-    return says(model);
+    return says(model + from);
   }
 
   /* which model, how long it thinks, how much room is left */
@@ -104,10 +113,10 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
   }
   function modelMenu(menu, own) {
     const session = own.session(), route = answering(session);
-    menu.append(heading('model'));
+    const purpose = own.purpose?.(); if (purpose) menu.setAttribute('aria-label', purpose.words); else menu.removeAttribute('aria-label'); menu.append(purpose ? el('h4', 'look-head', purpose.words) : heading('model'));
     // In sight: the one in use, the usual one, what was used last, then the first of the list, in the order of the list.
     const current = is(route), usual = is(answering(null)), candidates = own.options(route);
-    const all = candidates.filter(one => one.id && (!looksNonTextModel(one.id) || current(one))), key = one => one.group + '\n' + one.id;
+    const all = candidates.filter(one => one.id && (!looksNonTextModel(one.id) || current(one))), key = one => JSON.stringify([route.engine, one.group, one.id]);
     const last = stewardModelMenuView({ options: all, usage: own.usage() }).recent, seen = new Set(), names = new Map();
     for (const one of all) {
       const name = shortName(one.label, 30);
@@ -122,19 +131,18 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
       if (!seen.delete(key(one))) continue;
       const name = shortName(one.label, 30), same = names.get(name).filter(other => other !== one);
       let detail = '';
-      if (same.some(other => other.group === one.group)) detail = one.id;
-      else if (same.some(other => shortName(other.groupLabel, 18) === shortName(one.groupLabel, 18))) detail = one.group;
-      else if (same.length) detail = one.groupLabel;
+      if (same.some(other => other.group === one.group)) detail = same.some(other => other.group !== one.group) ? one.id + ' · ' + one.groupLabel : one.id;
+      else if (same.length) detail = providerOf(one.group) ? shortServiceName(enabledServices(chatProviders(config())), providerOf(one.group), text => shortName(text, 18)) : one.groupLabel;
       const local = route.engine === 'openai' && here(providerOf(one.group));
       const aside = detail ? shortName(detail, 18) : usual(one) ? t('look.model.usual') : local ? t('look.model.here') : '';
       const row = option(name, { on: current(one), aside,
-        run: () => current(one) ? own.close() : own.pick(route.engine === 'openai' ? { engine: 'openai', providerId: one.group, model: one.id } : { ...route, model: one.id }) });
+        run: () => current(one) && !purpose ? own.close() : own.pick(route.engine === 'openai' ? { engine: 'openai', providerId: one.group, model: one.id } : { ...route, model: one.id }) });
       row.title = [...new Set([one.label, one.id, one.groupLabel, detail].filter(Boolean))].join(' · ');
       row.setAttribute('aria-label', aside && !detail ? row.title + ' · ' + aside : row.title);
-      row.dataset.modelId = one.id; menu.append(row);
+      row.dataset.providerId = one.group; row.dataset.modelId = one.id; menu.append(row);
     }
     const more = option(t('look.model.all'), { run: () => {
-      clear(menu); menu.classList.add('is-all'); own.old('model', menu); own.place(menu);
+      clear(menu); menu.classList.add('is-all'); if (purpose) menu.append(el('h4', 'look-head', purpose.words)); own.old('model', menu); own.place(menu);
       (menu.querySelector('input') || menu.querySelector('.steward-chip-option'))?.focus();
     } });
     more.dataset.chipAction = 'all';
@@ -150,7 +158,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
   const ways = session => {
     const nods = mayNod(session, config()), table = el('span', 'look-ways');
     if (itself(session, config())) { table.classList.add('is-text'); table.textContent = t('look.rights.auto.self.what'); return table; }
-    for (const [name, words] of [['does', 'does.what'], ...(nods ? [['nods', 'nods.what'], ['waits', 'waits.what']] : [['waits', 'waits.all']])]) table.append(el('span', 'look-way', t(`look.rights.${name}`)), el('span', '', t(`look.rights.${words}`)));
+    for (const [name, words] of [['does', 'does.what'], ...(nods ? [['nods', freeHand(session, config()) ? 'nods.free' : 'nods.what'], ['waits', 'waits.what']] : [['waits', 'waits.all']])]) table.append(el('span', 'look-way', t(`look.rights.${name}`)), el('span', '', t(`look.rights.${words}`)));
     table.append(el('span', 'look-way-note', t('look.rights.waits.note'))); return table;
   };
   function rightsMenu(menu, own) {
@@ -165,16 +173,17 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     // engine than the one at work.
     const besides = together([(saidForGood(config(), resolveEngineRoute(session, config())) || waived()) && t('look.rights.waived'), runs() && (cliRuns() ?? itself(session, config())) && t('look.rights.running.cli'), turnsTo(session) && t('look.rights.running.other')]); if (besides) menu.append(el('p', 'look-note', besides));
     // "Yes for you" has a meaning at one level only, and not for Claude Code: there the line and its way into Settings.
-    const nods = level === 'auto' && !itself(session, config()), change = () => { own.close(); openSettings('steward'); field(config().stewardEnabledV1 === true ? 'cfgStewardExemptDelegation' : 'cfgStewardEnabled'); };
+    const free = freeHand(session, config()), nods = level === 'auto' ? !itself(session, config()) : free && ['default', 'acceptEdits'].includes(level);
+    const change = () => { own.close(); openSettings('steward'); field(config().stewardEnabledV1 !== true ? 'cfgStewardEnabled' : stewardRightsLevel(config()) === 'usual' ? 'cfgStewardExemptDelegation' : 'cfgStewardRights'); };
     // Back to what new tasks have: always there for a thread that has a level of its own, and it says which level that is now. In one state this
     // makes eight things to press (risky steps, another default): the approved menu has the way into Settings and "new tasks, too" there, and nowhere else can a thread be told to follow again.
     const wide = followAsks(session, config()), whole = []; if (mine) whole.push(button('look-act', t('look.rights.follow', { level: rights(session, usual) }) + (wide ? '…' : ''), () => { if (wide) ask(menu, own, wide, 'follow'); else { own.close(); own.patch({ permissionMode: null }); } }));
     if (mine && usual !== level) whole.push(button('look-act', t('look.rights.everywhere'), () => ask(menu, own, level, 'all')));
-    menu.append(el('hr'), ...(nods ? [line(el('span', '', t(nodding(config()) ? 'look.rights.nodsOn' : 'look.rights.nodsOff')), button('look-act', t('look.rights.change'), change))] : []), line(el('span', '', t(mine ? 'look.rights.own' : 'look.rights.follows')), ...whole));
+    menu.append(el('hr'), ...(nods ? [line(el('span', '', t(free ? 'look.rights.nodsFree' : nodding(config()) ? 'look.rights.nodsOn' : 'look.rights.nodsOff')), button('look-act', t('look.rights.change'), change))] : []), line(el('span', '', t(mine ? 'look.rights.own' : 'look.rights.follows')), ...whole));
     own.focus(menu.querySelector('[aria-checked="true"]'));
   }
   // The page of the steward in Settings is long: go to the switch itself.
-  const field = id => setTimeout(() => { const node = globalThis.document?.getElementById(id); node?.scrollIntoView({ block: 'center' }); node?.focus({ preventScroll: true }); }, 0);
+  const field = id => setTimeout(() => { const node = globalThis.document?.getElementById(id), fold = node?.closest('details'); if (fold) fold.open = true; node?.scrollIntoView({ block: node.matches('section') ? 'start' : 'center' }); (node?.matches('section') ? node.querySelector('[data-level][aria-pressed="true"]') : node)?.focus({ preventScroll: true }); }, 0);
   const choose = (own, level, sure = false) => { own.close(); own.patch({ permissionMode: level, ...(sure ? { confirm: true } : {}) }); };
   // The two levels that ask least are asked about first, in the page of today and here; the program wants to be told that somebody was (13d).
   // 'all': new tasks are to begin with it, too. Then every level is asked about: threads without a level of their own change with it (01e, 02d), and what is said is about the engine new tasks begin with.

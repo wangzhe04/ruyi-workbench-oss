@@ -1,5 +1,5 @@
 'use strict';
-import { bindModelSelect, providerModels, agentModels, fillProviderSelect } from './model-catalog.js';
+import { bindModelSelect, readServiceModel, agentModels, fillProviderSelect } from './model-catalog.js';
 
 // EC-D 第61波：Agent 角色设置领域（库加载、草稿编辑、保存与子代理偏好选择）。
 import { state } from './state.js';
@@ -19,7 +19,7 @@ export function roleColorCss(value) {
 }
 // 草稿合并（内置角色 ＋ 全局覆盖）：空颜色不盖掉内置角色的颜色。修前 {...base, ...override} 让存盘时带出的 color:'' 把内置的蓝/绿/橙…抹成无色。
 export function mergeRoleDraft(base, override) {
-  const merged = { ...base, ...override, models: { ...(base.models || {}), ...(override.models || {}) }, budgets: { ...(base.budgets || {}), ...(override.budgets || {}) } };
+  const merged = { ...base, ...override, providerId: override.providerId, models: { ...(base.models || {}), ...(override.models || {}) }, budgets: { ...(base.budgets || {}), ...(override.budgets || {}) } };
   const color = String(override.color || '').trim() || String(base.color || '').trim();
   if (color) merged.color = color; else delete merged.color;
   return merged;
@@ -30,6 +30,7 @@ function splitRoleList(value) { return String(value || '').split(/[\n,]/).map(s 
 export function readRoleCard(card) {
   const field = name => card.querySelector(`[data-role-field="${name}"]`);
   const colorField = field('color');
+  const { providerId, model } = readServiceModel(field('openaiModel').value);
   const budgetInput = { openai: field('openaiBudget'), claude: field('claudeBudget') };
   const budgetValue = input => Number(input.value) || Number(input.dataset?.defaultBudget) || 100;
   return {
@@ -38,7 +39,8 @@ export function readRoleCard(card) {
     description: field('description').value.trim(),
     prompt: field('prompt').value.trim(),
     toolTier: field('toolTier').value,
-    models: { openai: field('openaiModel').value.trim(), claude: field('claudeModel').value.trim() || 'inherit' },
+    ...(providerId ? { providerId } : {}),
+    models: { openai: model, claude: field('claudeModel').value.trim() || 'inherit' },
     openaiTools: splitRoleList(field('openaiTools').value),
     claudeTools: splitRoleList(field('claudeTools').value),
     mcpServers: splitRoleList(field('mcpServers').value),
@@ -66,6 +68,7 @@ function roleComparable(role) {
     id: text(r.id), label: text(r.label), description: text(r.description), prompt: text(r.prompt),
     toolTier: String(r.toolTier || 'read'), permissionMode: String(r.permissionMode || 'inherit'), isolation: String(r.isolation || 'none'),
     color: String(r.color || '').trim(),
+    providerId: text(r.providerId),
     models: { openai: text(r.models && r.models.openai), claude: text(r.models && r.models.claude) || 'inherit' },
     budgets: { openai: Number(r.budgets && r.budgets.openai) || 100, claude: Number(r.budgets && r.budgets.claude) || 100 },
     budgetOverrides: { openai: r.budgetOverrides?.openai === true, claude: r.budgetOverrides?.claude === true },
@@ -104,12 +107,14 @@ function captureAgentRoleDraft() {
   return agentRoleDraft;
 }
 function roleInput(field, value, type = 'text') { const input = document.createElement('input'); input.type = type; input.value = value == null ? '' : value; input.dataset.roleField = field; return input; }
-function roleModelSelect(field, value) {
+function roleModelSelect(field, value, providerId = '') {
   const select = document.createElement('select'); select.dataset.roleField = field;
-  bindModelSelect(select, {
-    models: () => field === 'claudeModel' ? agentModels('claude', state.status?.models || [])
-      : providerModels(chatProviders(state.config).find(p => p.id === (state.config.subagentPreferredProvider || state.config.activeProvider)) || chatProviders(state.config)[0]),
-    value, emptyValue: field === 'claudeModel' ? 'inherit' : '', emptyLabel: () => t('role.permInherit'),
+  bindModelSelect(select, field === 'claudeModel' ? {
+    models: () => agentModels('claude', state.status?.models || []),
+    value, emptyValue: 'inherit', emptyLabel: () => t('role.permInherit'),
+  } : {
+    services: () => chatProviders(state.config), t,
+    value: value ? JSON.stringify([providerId, value]) : '', emptyLabel: () => t('role.permInherit'),
   });
   return select;
 }
@@ -166,7 +171,7 @@ function renderAgentRoleEditors() {
       roleField(t('role.permissions'), roleSelect('permissionMode', role.permissionMode || 'inherit', [['inherit',t('role.permInherit')],['default',t('role.permConfirm')],['acceptEdits',t('role.permAutoEdit')],['dontAsk',t('role.permDeny')],['plan',t('role.permReadOnly')],['auto',t('role.permSmart')],['bypass',t('role.permSkip')]])),
       roleField(t('role.color'), roleColorControl(role.color, role.builtin, value => { dot.style.backgroundColor = roleColorCss(value); dot.classList.toggle('is-empty', !value); })),
       roleField(t('role.isolation'), roleSelect('isolation', role.isolation || 'none', [['none',t('role.noIsolation')],['worktree','Git worktree']])),
-      roleField(t('role.openaiModel'), roleModelSelect('openaiModel', role.models?.openai || '')),
+      roleField(t('role.openaiModel'), roleModelSelect('openaiModel', role.models?.openai || '', role.providerId)),
       claudeOnly(roleField(t('role.claudeModel'), roleModelSelect('claudeModel', role.models?.claude || 'inherit'))),
       roleField(t('role.openaiIter'), budgetInput('openai')),
       claudeOnly(roleField(t('role.claudeRounds'), budgetInput('claude'))),
