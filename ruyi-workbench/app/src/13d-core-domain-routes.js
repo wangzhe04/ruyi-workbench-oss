@@ -269,6 +269,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/session/branch') return ThreadHooks.branch(req, res);
   if (req.method === 'POST' && pathname === '/api/session/seen') return ThreadHooks.seen(req, res);
   if (req.method === 'POST' && pathname === '/api/session/archive') return ThreadHooks.archive(req, res);
+  if (req.method === 'POST' && pathname === '/api/session/remove') return ThreadHooks.removeMany(req, res);
   if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const body=await readJsonBody(req);
@@ -381,7 +382,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
       const known = askedView === 'transcript' && !deltaKey && !displayPrivate && deltaQuery?.get('transcriptStamp');
       if (sinceRaw == null && (askedView === 'live' || known)) {
-        const head = sessionEnvelopeLiveParts(id).live ? await readSessionHeadResilient(id) : null;
+        const writtenAt = sessionDiskWriteSeqOf(id), head = sessionEnvelopeLiveParts(id).live ? await readSessionHeadResilient(id) : null;
         const matches = !known || head && known === transcriptTag(await sessionEnvelopeStamp(id));
         const liveParts = sessionEnvelopeLiveParts(id); // The turn can finish during either read.
         if (liveParts.live && matches && head && typeof head === 'object') {
@@ -394,7 +395,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ok: true, view: 'live', execution, executionObservation, sendId: liveParts.sendId,
             session: { id, updatedAt: String(head.updatedAt || ''), turnSeq, messageCount: count(head.messageCount, head.messages), providerHistoryCount: historyLength },
             resumable: { dangling: false, kind: null, turnSeq, historyLength, live: true },
-            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq), progress: sessionProgress(head, activeChildren.get(id)?.session),
+            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq), progress: sessionProgress(head, activeChildren.get(id)?.session, writtenAt),
           }, { 'cache-control': 'no-store' });
         }
       }
@@ -697,6 +698,7 @@ function missionRunDigest(r, includeLive = true, includeGraph = false) {
     live: !!live, paused: !!(live && live.paused), resumeTier: src.resumeTier || '',
     health: agentRunHealth(src, !!live),
     totalTokens: Number(src.totalTokens) || 0,
+    ...(src.pendingReview && (live ? live.paused : src.status === 'paused') ? { review: true } : {}),   // it stands still until the person has looked at a result
   };
   if (includeGraph) Object.assign(digest, missionRunGraph(src, live));
   return digest;
@@ -1142,7 +1144,7 @@ function missionsWithoutCard(index, aggregate) {
     const slice = slices.get(sid);
     if (!slice || slice.card || sid === STEWARD_SESSION_ID || slice.kind === 'orphan') continue;
     const thread = group.threads.find(one => one.sessionId === sid);
-    const live = sessionHasTurn(sid) || sessionHasCrew(sid, crew => !crew.paused) || sessionAsksNow(sid, interventionShown) || (slice.interventions || []).some(one => one?.status === 'pending' && interventionShown(one));
+    const live = sessionHasTurn(sid) || sessionHasCrew(sid, crewIsAtIt) || sessionAsksNow(sid, interventionShown) || (slice.interventions || []).some(one => one?.status === 'pending' && interventionShown(one));
     bare.push({ sid, at: String((thread && thread.updatedAt) || ''), slice, group, live, archived: thread?.archived === true && !live });
   }
   return bare;
@@ -1157,7 +1159,7 @@ async function missionPoolRow(one, overlayAt) {
 // archivedMark changes when one of them is another, has another name or went on: a page that shows them reads them again then, also when their number is the same.
 // ?archived=only gives the newest 500, &older=N so many more.
 const MISSION_ARCHIVED_PART = 500;
-const missionIsAway = row => row.archived === true && !stewardCardIsLive(row);
+const missionIsAway = row => row.archived === true && !stewardCardIsLive(row) && !row.lastRun?.review;
 const missionArchivedMark = (put, index) => { const stamps = new Map(index.sessions.map(row => [row.sessionId, row.sourceStamp])); return pretenderHash(put.map(one => [one.sid, stamps.get(one.sid) || ''])); };
 
 async function handleMissionsApiRoutes(req, res, pathname) {

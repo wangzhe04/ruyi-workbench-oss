@@ -30,7 +30,7 @@ before(async () => {
   app = loadServerInternals(['createSession', 'loadSession', 'runSessionTurn', 'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks', 'normalizeGrant', 'autonomyGrants', 'readConfig',
     'decideIntervention', 'normalizeQuestionAnswer', 'resourceLeases', 'mcpClients', 'buildBridgedCatalog', 'flushWorkbenchLogs'], { withEval: true });
   global.__rareSteps = { log: record => logged.push(record), hang: null, lab: null };
-  app.__eval('{ const real = collectBridgedToolsForTurn; collectBridgedToolsForTurn = async config => __rareSteps.lab || real(config); }');
+  app.__eval('{ const real = collectBridgedToolsForTurn; collectBridgedToolsForTurn = async (...a) => __rareSteps.lab || real(...a); }');
   app.__eval('{ const real = logEvent; logEvent = record => { __rareSteps.log(record); return real(record); }; }');
   app.__eval('{ const real = toolCall; toolCall = async (name, args, ctx) => { if (String(args?.path || "").endsWith("hang.txt")) await __rareSteps.hang(); return real(name, args, ctx); }; }');
   app.AgentLoopHooks.registerAgentLoopHook({ id: 'rare-steps', preToolCall: ctx => { hooks.push(['before', ctx.toolCallId, ctx.disposition]); }, postToolCall: ctx => { hooks.push(['after', ctx.toolCallId, ctx.disposition]); } });

@@ -50,14 +50,14 @@ async function moved({ sessionId, cwd }, from) {   // a thread that waited for i
   if (state.currentSession?.id !== from) return; if (sessionId !== from) return state.openingThread || threadOnItsWay() || threadBeingCreated() ? undefined : openSession(sessionId);   // the person may look at another thread by now, or have chosen one
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker(); }
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
-import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLook } from './js/look.js'; import { stewardInSight, threadBeside } from './js/beside.js'; import { NEW_TASK, bindNewTask, choicesSaved, createNewTask, draftId } from './js/new-task.js'; import { openerOf } from './js/look-fresh.js'; import { bindPageMarks } from './js/page-marks.js'; import { USAGE_EVENT } from './js/look-places.js'; import { bindTalk, stopsApart } from './js/look-talk.js'; // 121-K4
+import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLook } from './js/look.js'; import { stewardInSight, threadBeside } from './js/beside.js'; import { NEW_TASK, bindNewTask, choicesSaved, createNewTask, draftId, newTaskOpen, threadForTask } from './js/new-task.js'; import { openerOf } from './js/look-fresh.js'; import { bindPageMarks } from './js/page-marks.js'; import { USAGE_EVENT } from './js/look-places.js'; import { bindTalk, stopsApart } from './js/look-talk.js'; // 121-K4
 import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js'; import { bindDesktopHands } from './js/desktop-hands.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
 import { confirmDanger } from './js/confirm-panel.js'; import { createMemoryFolderLine } from './js/memory-folder-line.js'; import { createSecondFolder } from './js/second-folder.js'; import { createThreadMemory } from './js/thread-memory.js';
 import { STEWARD_NEW_THREAD_EVENT } from './js/steward-board.js'; // 121-K4：左栏「＋ 新任务」派的那一条
 import { isProtectedImage } from './js/protected-image-state.js';
-import { createStewardShellDomain } from './js/steward-shell.js'; // 117a
+import { createStewardShellDomain } from './js/steward-shell.js'; import { createPageDrop } from './js/page-drop.js'; // 117a
 import { bindNotifySettings } from './js/notify-policy.js'; // 121-K1
 import { bindRailPocket } from './js/rail-pocket.js'; // 121-K7：左栏栏底的口袋（§2.3 末段）
 import { createComposerVoice, syncComposerVoices, COMPOSER_VOICE_SETUP_EVENT } from './js/composer-voice.js'; // 127-⑦ 输入框麦克风；128f-⑭ 没配语音识别时是待开启的灰钮
@@ -242,7 +242,7 @@ function attachReferenceFrame(file, sessionId) {
   if (sessionId && sessionId !== state.currentSession?.id) return;
   return uploadFiles([file]);
 }
-const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), filesOf: id => filesOf(id), filesGone: (...args) => filesGone(...args), filesBack: (...args) => filesBack(...args), tooLong: () => toast(t('composer.draftTooLong')), currentId: draftId, boxHeld: true, cameBack: (id, files, partial) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); if (here && !state.streaming) renderCurrentSession(); toast(partial ? t('chat.filesBroughtBack') : here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, trayGoesTo, filesOf, filesWaiting, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureUploads, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), filesOf: id => filesOf(id), filesWaiting: id => filesWaiting(id), filesGone: (...args) => filesGone(...args), filesBack: (...args) => filesBack(...args), tooLong: () => toast(t('composer.draftTooLong')), currentId: draftId, boxHeld: true, cameBack: (id, files, partial) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); if (here && !state.streaming) renderCurrentSession(); toast(partial ? t('chat.filesBroughtBack') : here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, trayGoesTo, filesOf, filesWaiting, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureUploads, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -331,7 +331,7 @@ const {
   updateSendBtn, followed,
 } = createChatStreamRuntime({
   showBackgroundShell: (sid, id) => backgroundTray.showShell(sid, id),
-  sendTyped: () => pageStart.sendTyped(), choicesSaved, waitForSkillSelection: async () => await choicesSaved() && waitForSkillSelection(), threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
+  sendTyped: () => pageStart.sendTyped(), choicesSaved, waitForSkillSelection: async () => (await Promise.all([choicesSaved(), waitForSkillSelection()])).every(Boolean) && waitForSkillSelection(), threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
   openThreadBatch: (...args) => openThreadBatchModal(...args), stopsApart,
   $,
   api,
@@ -367,7 +367,7 @@ const {
   messageShell,
   buildNarrativeSteerSegment: (...args) => buildNarrativeSteerSegment(...args), narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
-  newSession: (...args) => newSession(...args),
+  newSession: (...args) => threadToCome(...args),
   sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(), threadBeingOpened: () => threadBeingOpened(), threadBeingCopied: () => ownCopy.waiting(),
   openModal: (...args) => openModal(...args),
   pushRawEvent: (...args) => pushRawEvent(...args),
@@ -433,7 +433,7 @@ const {
     get: sessionId => activeTurns.get(sessionId),
     has: sessionId => activeTurns.has(sessionId),
   },
-  newSession: () => newSession(),
+  newSession: () => threadToCome(),
   openToolPane: () => openToolPane(),
   openExistingThread: id => openSession(id),
   scheduleRender: live => scheduleRender(live),
@@ -583,7 +583,7 @@ const {
   loadFileTree: () => loadFileTree(),
   popover: (...args) => popover(...args), folderShown: () => { secondFolder.soon(); void threadMemory.refresh(); return memoryFolderLine.refresh(); }, oneMoreFolder: close => secondFolder.choice(close),
 }); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() }), secondFolder = createSecondFolder({ host: $('secondFolderLine'), apiErrText,
-  newSession: () => newSession({ focus: false }), removeSession: id => removeSession(id), pickWorkspace: anchor => pickWorkspace(anchor),
+  newSession: () => (newTaskOpen() ? threadForTask() : threadToCome({ focus: false })), making: () => threadBeingCreated(), removeSession: (...args) => removeSession(...args), pickWorkspace: anchor => pickWorkspace(anchor),
   moved: () => { renderCurrentSession(); void refreshSessions(); if (document.querySelector('.tool-tabs button.active')?.dataset.tab === 'files') void loadFileTree(); },
   report: messages => {
     if (messages.length === 1) return toast(messages[0], 'err');
@@ -679,123 +679,8 @@ function attachmentImageUrl(att) {
   return pictureUrls(`${id}/${name}`, () => fetch(`/api/upload/content?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`, { headers: authHeaders() })
     .then(res => { if (!res.ok) throw new Error(String(res.status)); return res.blob(); }));
 }
-/* ---------------- v0.9-S3 (C3): folder-drag → set workspace ---------------- */
-// The browser never gives a dropped folder's absolute path (webkitGetAsEntry → name + child names only).
-// So we read the folder's name + first-level child names (≤50) as a FINGERPRINT and POST it to the server,
-// which searches its candidate roots for the real directory. handleDrop below splits dropped items: files
-// go to the existing attachment flow; directories go here.
-const DROP_CHILDREN_CAP = 50;
-// Read up to DROP_CHILDREN_CAP first-level child names of a FileSystemDirectoryEntry (readEntries yields in
-// batches, so loop until it returns [] — but stop at the cap). Names only; XSS-safe by construction.
-function readDirEntryChildren(dirEntry) {
-  return new Promise(resolve => {
-    const reader = dirEntry.createReader();
-    const names = [];
-    const readBatch = () => {
-      reader.readEntries(entries => {
-        if (!entries.length || names.length >= DROP_CHILDREN_CAP) { resolve(names.slice(0, DROP_CHILDREN_CAP)); return; }
-        for (const e of entries) names.push(e.name);
-        readBatch();
-      }, () => resolve(names.slice(0, DROP_CHILDREN_CAP)));
-    };
-    readBatch();
-  });
-}
-// Resolve a folder fingerprint → server search → drive the UI: unique hit (1 match, or only one with score ≥0.95) →
-// confirm bar; multiple → chooser; zero → toast + highlight the top-bar picker.
-async function resolveDroppedFolder(name, children) {
-  let r;
-  try { r = await api('/api/workspace/resolve', { method: 'POST', body: JSON.stringify({ name, children }) }); }
-  catch (e) { toast(t("toast.locateFolderFail", { p1: apiErrText(e) }), 'err'); return; }
-  const matches = (r && Array.isArray(r.matches)) ? r.matches : [];
-  if (!matches.length) {
-    // v1.0.2 返修二:浏览器安全模型拿不到拖入文件夹的完整路径,指纹搜索对深层目录(如 Videos\…\子目录)
-    // 天然无解 —— 失败时别只闪图标,直接把选择弹层(含粘贴路径输入)送到手边,兜底一步可达。
-    toast(t("toast.dragPathLost", { p1: name }), 'err');
-    flashWorkspacePicker();
-    pickWorkspace();
-    return;
-  }
-  // Unique when there is exactly one match, or only one is a near-certain fingerprint (score ≥0.95). Of a folder and its copy the user says which.
-  if (matches.length === 1 || (matches[0].score >= 0.95 && matches[1].score < 0.95)) {
-    confirmWorkspaceSwitch(name, matches[0].path);
-    return;
-  }
-  chooseWorkspaceMatch(name, matches);
-}
-// Briefly ring the top-bar picker so a zero-hit user knows where the fallback lives.
-function flashWorkspacePicker() {
-  const btn = $('workspacePicker'); if (!btn) return;
-  btn.classList.add('wp-flash');
-  setTimeout(() => btn.classList.remove('wp-flash'), 2400);
-}
-// Confirm bar「将工作目录切换到 <名>?」[切换][取消] + a secondary「设为默认工作区」. Uses buildModal (the
-// dynamic-modal helper) — a lightweight, dismissible sheet. Default action = switch the current session cwd.
-function confirmWorkspaceSwitch(name, dir) {
-  const body = el('div', 'ws-confirm');
-  body.appendChild(el('p', 'ws-confirm-q', t('workspace.switchConfirmQuestion', { name: String(name) })));
-  body.appendChild(el('code', 'ws-confirm-path', dir)); // textContent via el → XSS-safe
-  const defWrap = el('label', 'ws-confirm-def');
-  const defChk = el('input'); defChk.type = 'checkbox';
-  defWrap.append(defChk, document.createTextNode(t('workspace.setDefault')));
-  body.appendChild(defWrap);
-  const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';
-  const cancel = el('button', '', t('common.cancel'));
-  const go = el('button', 'primary', t('workspace.switchBtn'));
-  foot.append(cancel, go);
-  const modal = buildModal(t('workspace.switchTitle'), body, foot);
-  cancel.onclick = () => modal.close();
-  go.onclick = async () => { modal.close(); await setWorkspace(dir, { alsoDefault: defChk.checked }); };
-}
-// Multiple candidates → a chooser list (score-ranked, server already sorted DESC). Click one to switch.
-function chooseWorkspaceMatch(name, matches) {
-  const body = el('div', 'ws-confirm');
-  body.appendChild(el('p', 'ws-confirm-q', t('workspace.multipleMatches', { name: String(name) })));
-  const list = el('div', 'ws-match-list');
-  for (const m of matches) {
-    const item = el('button', 'ws-match-item');
-    item.append(el('code', 'ws-match-path', m.path), el('span', 'ws-match-score', t('common.relevance') + Math.round(m.score * 100) + '%'));
-    item.onclick = async () => { modal.close(); await setWorkspace(m.path); };
-    list.appendChild(item);
-  }
-  body.appendChild(list);
-  const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';
-  const cancel = el('button', '', t('common.cancel'));
-  foot.append(cancel);
-  const modal = buildModal(t('workspace.chooseTitle'), body, foot);
-  cancel.onclick = () => modal.close();
-}
-// The unified drop handler. Splits dropped items via webkitGetAsEntry: files → attachment flow (existing),
-// directories → fingerprint → resolve. Mixed drops handle both, independently. Falls back to the plain
-// file list when the entry API is unavailable (older/edge browsers).
-async function handleDrop(e) {
-  // 在异步读取文件条目之前确定托盘，切换视角不能把文件转投到另一个输入框。
-  const attach = document.documentElement.getAttribute('data-shell-mode') !== 'steward' || e.target?.closest?.('.app-shell') ? uploadFiles
-    : e.target?.closest?.('#stewardDrawer') ? stewardShellDomain.drawer.addFiles : stewardShellDomain.composer.addFiles;
-  const items = e.dataTransfer && e.dataTransfer.items ? [...e.dataTransfer.items] : [];
-  const entries = items.map(item => ({ item, entry: item.webkitGetAsEntry?.() })).filter(pair => pair.entry);
-  if (!entries.length) {
-    // No entry API → treat everything as files (legacy behavior).
-    if (e.dataTransfer?.files?.length) void attach([...e.dataTransfer.files]);
-    return;
-  }
-  const fileEntries = entries.filter(({ entry }) => entry.isFile);
-  const dirEntries = entries.map(({ entry }) => entry).filter(en => en.isDirectory);
-  // 先同步取 File，让托盘在用户下一次按发送前标记上传中；老宿主保留条目回退。
-  if (fileEntries.length) {
-    const files = fileEntries.map(({ item }) => item.getAsFile?.());
-    if (files.every(Boolean)) void attach(files);
-    else {
-      const loaded = await Promise.all(fileEntries.map(({ entry }, i) => files[i] || new Promise(res => entry.file(res, () => res(null)))));
-      void attach(loaded.filter(Boolean));
-    }
-  }
-  if (dirEntries.length > 1) return secondFolder.add(true);
-  for (const dir of dirEntries) {
-    const children = await readDirEntryChildren(dir);
-    await resolveDroppedFolder(dir.name, children);
-  }
-}
+const handleDrop = createPageDrop({ api, state, apiErrText, buildModal, setWorkspace: (dir, options) => setWorkspace(dir, options), pickWorkspace: () => pickWorkspace(), secondFolder, uploadFiles,
+  shell: () => stewardShellDomain, openThread: visibleThreadId });   // a folder or files let go on the page
 
 // 121-K2b（34 号文 §6.2）：事件流。组合根持【一条】连接，注入管家壳（左栏／焦点／对话流）与
 // 工作台（2.0 的「它正在跑」卡）—— 两视角共用同一条，绝不各开一条（在场信号按连接计，多开一条
@@ -833,7 +718,7 @@ const {
   openOnboardingWizard,
   openPlaybookModal,
   openSession,
-  patchSession, removeSession, afterRemoval, pushLiveTurn, turnCut, sideSnapshot,
+  patchSession, removeSession, removeThreads, pushLiveTurn, turnCut, sideSnapshot,
   previewGrant,
   refreshPlaybooks,
   refreshSessions,
@@ -946,7 +831,7 @@ const stewardShellDomain = createStewardShellDomain({
     updateContextMeter();
     if (state.status) renderStatusLine();
   },
-  removeThreads: async threads => { const gone = [], stays = []; for (const { id, turnSeq } of threads) { const got = await removeSession(id, { many: true, resting: true, turnSeq }); if (got === true) gone.push(id); else stays.push({ id, reason: got }); } await afterRemoval().catch(() => {}); return { gone, stays }; },   // several at once (js/rail-pick.js)
+  removeThreads: threads => removeThreads(threads),   // several at once (js/rail-pick.js)
   searchState: () => sessionSearchSnapshot(), // 121-K4：左栏搜索（Ctrl+K）读 113b 的结果快照
   saveConfigPartial, openSettingsTab: (tab, providerId = '') => (tab === 'providers' ? openProviderKey(providerId) : (openModal('settingsModal'), switchSettingsTab(tab || 'steward', true))), // 117e
   // 117s-C（走查⑦「输出要支持 markdown、制图」）：全仓唯一的 markdown＋XSS 净化路径（trusted innerHTML
@@ -980,7 +865,8 @@ const appFrame = createAppFrame({
     return focus === current || (pending && focus === pending) ? focus : '';
   },
 });
-const { bindAppFrame } = appFrame; const newTask = createNewTask({ blank: () => { hushComposer(); return blankTask(); }, open: id => openSession(id), focus: () => $('promptInput')?.focus(), waits: () => Boolean(drafts.snapshot(NEW_TASK, []).text || filesWaiting(NEW_TASK)), openedBy: openerOf }); bindNewTask(() => threadBeingCreated() || newSession({ focus: false }).catch(error => { toast(apiErrText(error), 'err'); return null; }));
+const { bindAppFrame } = appFrame; const newTask = createNewTask({ blank: () => { hushComposer(); return blankTask(); }, open: id => openSession(id), focus: () => $('promptInput')?.focus(), waits: () => Boolean(drafts.snapshot(NEW_TASK, []).text || filesWaiting(NEW_TASK)), begun: id => drafts.unsent(id), openedBy: openerOf }); bindNewTask(() => threadToCome({ focus: false }).catch(error => { toast(apiErrText(error), 'err'); return null; }));
+async function threadToCome(options) { return threadBeingCreated() || newSession(options); }   // no thread is open: the one that is being made, for whoever asked first, or a new one; two would take it from each other
 
 // ── 121-K4（34 号文 §2.3）：左栏那枚「＋」的两义 ──────────────────────────────────
 // 同一枚按钮（#newSessionBtn），两视角两种含义：
@@ -1127,7 +1013,7 @@ function bindEvents() {
   shell.addEventListener('dragenter', e => { if (!dragHasFiles(e)) return; e.preventDefault(); dragDepth++; $('dropHint').classList.remove('hidden'); });
   shell.addEventListener('dragover', e => { if (!dragHasFiles(e)) return; e.preventDefault(); });
   shell.addEventListener('dragleave', e => { if (!dragHasFiles(e)) return; e.preventDefault(); if (--dragDepth <= 0) { dragDepth = 0; $('dropHint').classList.add('hidden'); } });
-  // v0.9-S3 (C3): drop splits into files (attachments) + folders (workspace fingerprint) — see handleDrop.
+  // v0.9-S3 (C3): drop splits into files (attachments) + folders (workspace fingerprint) — see js/page-drop.js.
   shell.addEventListener('drop', e => { if (!dragHasFiles(e)) return; e.preventDefault(); dragDepth = 0; $('dropHint').classList.add('hidden'); handleDrop(e); });
 
   // tool pane

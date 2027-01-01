@@ -432,7 +432,7 @@ async function buildStewardSystemPrompt(session, config, ctx) {
     } catch { /* 预选失败仍可按实际目标工作区查询。 */ }
   }
   // 上一条回复里没办成的动作:它自己的历史里只有「办好了」那句话,不告诉它,下一回合还会当成办好了。
-  const undone = (stewardRunnerRuntime.lastReply?.actions || []).filter(row => row?.result?.ok === false && row.result.error !== 'propose_required');
+  const undone = (stewardRunnerRuntime.lastReply?.actions || []).filter(row => row?.result?.ok === false && row.result.error !== 'propose_required' && !row.told);   // told (13p): he called the tool himself and saw what it said
   if (undone.length) parts.push((english ? 'Your last reply listed actions that did NOT go through. Do not treat them as done; fix the arguments and call the tool directly if the user still wants them:\n' : '你上一条回复里列的这些动作没有办成。不要当成已经办好；用户还要的话，改对参数直接调用工具：\n')
     + undone.slice(0, 4).map(row => `- ${row.tool} ${JSON.stringify(row.args || {}).slice(0, 400)} → ${stewardSanitizeText(row.result.error)}: ${stewardSanitizeText(row.result.message).slice(0, 240)}`).join('\n'));
   parts.push(pack.steward.memoryCapture({ sessionId: session.id, turnSeq: Math.max(0, Number(session.turnSeq) || 0) }));

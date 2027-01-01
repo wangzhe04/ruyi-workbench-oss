@@ -95,7 +95,7 @@ test('gone, moved, or suddenly around the own folder: it counts for nothing, and
   fs[process.platform === 'win32' ? 'rmdirSync' : 'unlinkSync'](t.second); fs.renameSync(away, t.second); assert.equal(state(), 'ok'); assert.equal(await t.may(file), true);
   await F.readOnly(t.session.id); const within = { ...t.session, cwd: make('t' + count, 'more', 'work') };
   assert.equal(state(within), 'inside'); assert.equal((await S.guardFileToolPath(path.join(within.cwd, 'x.txt'), { session: within, config: t.config, effectivePermissionMode: 'default' }, { tool: 'file_write', write: true })).ok, true, 'the own folder is never held');
-  assert.deepEqual(F.forClaude(within, t.config, [t.second]), { dirs: [], deny: [], hold: true }, 'no rule can leave out the own folder: Claude Code asks Ruyi (05a)');
+  assert.deepEqual(F.forClaude(within, t.config, [t.second]), { dirs: [], deny: [], hold: true, bare: true }, 'no rule can leave out the own folder: Claude Code asks Ruyi (05a)');
   const link = path.join(root, 'picked' + count), real = make('t' + count, 'real'); fs.symlinkSync(real, link, 'junction'); await F.remove(t.session.id, t.second); await F.add(t.session.id, link);
   assert.deepEqual([F.view(t.session, t.config).path, F.view(t.session, t.config).real, await t.may(path.join(link, 'x')), await t.may(path.join(real, 'x'))], [link, real, true, true]);
   fs[process.platform === 'win32' ? 'rmdirSync' : 'unlinkSync'](link); fs.symlinkSync(home, link, 'junction'); assert.equal(await t.may(path.join(link, 'x')), false, 'the link leads elsewhere now: the folder that was given stays the same');
@@ -114,7 +114,7 @@ test('the own folder moves into a read only one: only the own folder may be chan
   const around = { ...t.session, cwd: path.dirname(t.second) }; assert.deepEqual([look(around), await may(around, path.join(t.second, 'old.txt'), 'bypass')], [['ok', undefined, 'read'], false], 'the other way round it stays closed as a whole');
   // The model hears it; Claude Code is not given the folder, so what it asks about there is refused.
   for (const [locale, said] of [['zh-CN', /工作目录在它里面，可以改；里面别的地方不能改/], ['en-US', /working directory lies in it and may be changed, everything else in it may not/]]) assert.match(F.note(within, t.config, S.getPromptPack(locale).toolProtocol), said);
-  assert.deepEqual(F.forClaude(within, t.config), { dirs: [], deny: [], hold: true }); const claude = { session: within, sessionId: within.id, config: t.config };
+  assert.deepEqual(F.forClaude(within, t.config), { dirs: [], deny: [], hold: true, bare: true }); const claude = { session: within, sessionId: within.id, config: t.config };
   assert.match((await S.cliWriteTarget({ file_path: path.join(t.second, 'old.txt') }, claude, 'cli_write')).refusal?.error || '', /additional folder/); assert.deepEqual(await S.cliWriteTarget({ file_path: path.join(work, 'x.txt') }, claude, 'cli_write'), {});
   // Switched off in the settings: the same.
   const off = settings({ workspaces: [{ path: t.second, read: true, write: false, execute: true }] }); await F.add(t.session.id, t.second); assert.deepEqual(look(within, off), ['inside', true, 'edit']);
@@ -181,12 +181,12 @@ test('Claude Code: the folder with --add-dir, read only as a rule for its file t
   assert.deepEqual([dirs, deny], [[t.second], [`Edit(${named}/**)`]]); assert.ok((await args())[(await args()).indexOf('--disallowedTools') + 1].endsWith(deny[0]));
   const shut = settings({ workspaces: [{ path: t.second, read: false, write: true, execute: true }] }); assert.deepEqual([F.view(t.session, shut).state, F.forClaude(t.session, shut)], ['closed', { dirs: [], deny, hold: true }], 'reading switched off as well: read only stays');
   fs.renameSync(t.second, t.second + '-x'); assert.deepEqual(F.forClaude(t.session, t.config), { dirs: [], deny, hold: true }, 'not there just now'); fs.renameSync(t.second + '-x', t.second); await F.add(t.session.id, t.second); assert.deepEqual(F.forClaude(t.session, shut), { dirs: [], deny: [] });
-  const odd = make('t' + count, 'old (1), [x]! 资料 & more'); await F.add(t.session.id, odd); await F.readOnly(t.session.id, odd); assert.match(F.forClaude(t.session, t.config).deny[0], /\/old \?1\?\? \?x\?\? 资料 \? more\/\*\*\)$/, 'signs that mean something in a rule');
+  const odd = make('t' + count, 'old (1), [x]! 资料 & more'); await F.add(t.session.id, odd); await F.readOnly(t.session.id, odd); assert.match(F.forClaude(t.session, t.config).deny[0], /\/old \\\(1\\\), \\\[x\\\]! 资料 & more\/\*\*\)$/, 'brackets mean something in a rule');
   // A turn that runs: read only and taken away reach it as rules; what it never had needs none.
   const said = [], rights = () => ({ mode: 'default', off: F.forClaude(t.session, t.config, [odd]).deny }), began = rights();
   const live = S.followClaudeRights({ events: S.RUYI_EVENTS, log() {}, id: () => 'c' + said.length }, { began, wanted: async () => rights(), write(message) { said.push(message.request.settings.permissions.deny); setImmediate(() => live.hear({ type: 'control_response', response: { request_id: message.request_id, subtype: 'success' } })); }, onMissed() { said.push('missed'); } });
   const heard = async n => { for (let i = 0; i < 100 && said.length < n; i++) await new Promise(go => setTimeout(go, 10)); return said[n - 1]; };
-  await F.add(t.session.id, odd); assert.deepEqual(await heard(1), []); await F.readOnly(t.session.id, odd); assert.deepEqual(await heard(2), began.off); await F.remove(t.session.id, odd); const last = await heard(3); assert.deepEqual(last.map(rule => rule.slice(0, 5)), ['Edit(', 'Read(']); live.close();
+  await F.add(t.session.id, odd); assert.deepEqual(await heard(1), []); await F.readOnly(t.session.id, odd); assert.deepEqual(await heard(2), began.off); await F.remove(t.session.id, odd); const last = await heard(3); assert.deepEqual(last.map(rule => rule.slice(0, 5)), ['Edit(', 'Read(']); live.dispose();
 });
 
 test('a command that names the folder or starts there reserves it; the model is told in the language of the page', async () => {
@@ -540,6 +540,21 @@ test('the thread that the press made goes again when there is no folder, unless 
   assert.equal(await press(closed, { meanwhile: () => { state.currentSession = { id: 'other', messages: [] }; } }), '', 'the person is somewhere else');
 });
 
+test('a thread that is being made for something else is taken, not a second one, and it stays without a folder', async () => {
+  const { openPage } = require('../lib/page-dom'), at = '2027-01-01T00:00:00.000Z', gone = []; let more = {}, chosen = null;
+  let reading = () => {}, fails = false, no = false;
+  const page = openPage({ api: (url, { body }) => { if (body) { if (fails) throw new Error('the connection is gone'); if (no) return Response.json({ ok: false, error: { code: 'second_folder.own', message: 'refused', params: { path: 'C:/main' } } }, { status: 409 }); if (chosen) choosing('new', chosen); return { ok: true, folders: [], cancelled: true }; } if (url.startsWith('/api/sessions/')) reading(); return url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'new', updatedAt: at, messages: [], ...more } } : { ok: true, folders: [] }; } });
+  for (const id of ['promptInput', 'toastTray']) document.getElementById(id)?.remove(); page.add('div', 'toastTray'); page.add('textarea', 'promptInput'); const host = page.add('div', 'secondFolderLine');
+  const { state } = await page.load('state.js'), { createSecondFolder } = await page.load('second-folder.js'), { choosing } = await page.load('new-task.js'); Object.assign(state, { config: { defaultWorkspace: 'C:/main' }, attachments: [], uploading: 0 });
+  const press = async making => { gone.length = 0; state.currentSession = null; await createSecondFolder({ host, making: () => making, newSession: async () => (state.currentSession = { id: 'new', cwd: 'C:/main', updatedAt: at, messages: [] }), removeSession: async (id, how) => { gone.push([id, how]); state.currentSession = null; } }).add(); return gone; };
+  assert.deepEqual(await press(null), [['new', { resting: true, turnSeq: 0 }]], 'made here: it goes, unless it is at work by then'); assert.deepEqual(await press(Promise.resolve()), [], 'a model was being chosen for it');
+  more = { memoryPins: [{ id: 'm' }] }; assert.deepEqual(await press(null), [], 'a memory was given to it'); more = {};
+  chosen = new Promise(() => {}); assert.deepEqual(await press(null), [], 'a model is on its way to it'); chosen = null;
+  reading = () => choosing('new', Promise.resolve({})); assert.deepEqual(await press(null), [], 'chosen while the thread was looked at'); reading = () => {};
+  fails = true; assert.deepEqual(await press(null), [], 'no answer: a folder can have been added'); fails = false; assert.equal((await press(null)).length, 1);
+  no = true; assert.equal((await press(null)).length, 1, 'the service said no: there is none');
+});
+
 test('the line: how many were added, the keyboard stays in it when one goes, and after an error it is read again', async () => {
   const { openPage, tick } = require('../lib/page-dom'), page = openPage({ api: () => ({ ok: true }) }), row = name => ({ name, path: 'C:/' + name, state: 'ok', edit: true });
   let folders = [], answer = null; page.api = async (url, { body } = {}) => { const { action, path: at } = body || {}; if (answer && action) return Response.json(answer, { status: 409 }); if (action === 'add') folders = ['one', 'two', 'three'].map(row); if (action === 'remove') folders = folders.filter(item => item.path !== at); return Response.json({ ok: true, folders, ...(action === 'add' ? { added: folders.map(item => item.path) } : {}) }); };
@@ -553,6 +568,9 @@ test('the line: how many were added, the keyboard stays in it when one goes, and
   // A turn that begins or ends does not close the explanation that is open: a press on "read only" would hit nothing.
   host.querySelector('.folder-name').click(); assert.ok(document.querySelector('.popover .wp-pop'));
   for (const running of [true, false]) { state.streaming = running; await line.refresh(); await settle(); assert.ok(document.querySelector('.popover .wp-pop'), 'still open, running: ' + running); assert.equal(host.querySelector('.current').disabled, running); }
+  // Its own folder lies in a read only one. The last Claude Code did not take up the check before each change: the line says so, and no more once one has.
+  const own = { name: 'big', path: 'C:/big', state: 'inside', held: true, edit: false }, caution = async view => { folders = [view]; await line.refresh(); await settle(); return host.querySelector('.folder-caution').textContent; }, were = folders;
+  assert.doesNotMatch(await caution(own), /Claude Code/); assert.match(await caution({ ...own, open: true }), /里面别的地方，改文件的工具都不能动。 「智能自动」和「全自动」时，Claude Code 仍然能改。$/); assert.doesNotMatch(await caution(own), /Claude Code/); folders = were; await line.refresh(); await settle();
   answer = { ok: false, error: { code: 'second_folder.missing', params: {}, message: 'x' } }; folders = folders.slice(1);   // another page took it away
   await gone('one'); await new Promise(go => setTimeout(go, 250)); await settle(); assert.deepEqual([...host.querySelectorAll('.folder-label')].map(node => node.textContent), ['main', 'two', 'three']);
 });

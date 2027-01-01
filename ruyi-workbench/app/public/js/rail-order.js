@@ -3,6 +3,7 @@
 //   place      the whole order, as it is when nobody's hand is in the list
 //   grow       the order somebody has before him and what he asked for besides: nothing that stands there moves
 //   enter      the same, and one thread more, where it belongs: the one that the person has just opened
+//   wake       the same, and one thread that begins to wait for the person: it does not wait for the hand to go
 //   without    the same order without some of its threads
 // A fact is one thread: { id, task, title, folder, name, at, since, born, kind, pinned, older }.
 //   task, title   the task it belongs to when that has several threads, else ''
@@ -100,6 +101,13 @@ export function enter(plan, next, id) {
   const parts = copied(plan), part = next.parts.find(one => one.entries.some(entry => entry.id === id || entry.ids?.includes(id))), entry = part?.entries.find(one => one.id === id || one.ids?.includes(id)); if (!entry) return plan;
   const job = entry.ids && parts.flatMap(one => one.entries).find(one => one.task === entry.task), to = parts.find(one => one.key === part.key);
   if (job) job.ids.push(id); else if (to) to.entries.push(entry.ids ? { ...entry, ids: [id] } : entry); else parts.push({ ...part, entries: [entry.ids ? { ...entry, ids: [id] } : entry] });
+  return { ...plan, parts, two: new Set([...plan.two, ...(next.two.has(id) ? [id] : [])]) };
+}
+// It comes in at the end of 「now」 (or of the one kind that is shown), also out of a task that is folded; every other line stays where it is among the others.
+export function wake(plan, next, id) {
+  const part = next.parts.find(one => one.entries.some(entry => entry.id === id)), parts = copied(plan); if (!part) return plan;
+  for (const { entries } of parts) for (const entry of entries) if (entry.ids) entry.ids = entry.ids.filter(one => one !== id);   // the line of the task stays, also when this was its last one
+  const to = parts.find(one => one.key === part.key); if (to) to.entries.push({ id }); else parts.unshift({ ...part, entries: [{ id }] });
   return { ...plan, parts, two: new Set([...plan.two, ...(next.two.has(id) ? [id] : [])]) };
 }
 export function without(plan, gone) {

@@ -192,7 +192,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const id = String((body && body.id) || '').trim();
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     const config = await readConfig();
-    const entry = resolveExternalMcpServers(config).find(e => e.id === id);
+    const entry = await findServerById(config, id);
     if (!entry) return send(res, apiFailure('mcp.connector_off', { id }, '连接器不在当前启用清单内(可能已禁用或未配置): ' + id, 404));
     const health = await probeMcpConnector(entry, { timeoutMs: Math.max(2000, Number(body.timeoutMs) || 10000) });
     logEvent({ kind: 'mcp_connector_probe', id, status: health.status, category: health.category || null });
@@ -486,7 +486,8 @@ async function steerSessionCore(input) {
     reg.claudeSteerChars = (reg.claudeSteerChars || 0) + text.length;
     // 持久呈现(与 provider drain 同形):插话入会话正文 + steered 事件,静态重渲染可见、刷新不丢。
     if (reg.session) {
-      reg.session.messages.push({ role: 'user', content: text, ...(meta ? { meta } : {}), ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
+      const row = { role: 'user', content: text, ...(meta ? { meta } : {}), ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() };
+      reg.session.messages.push(row); reg.putIn?.(row, steerId, envelope);   // whether it was read: 05a
       try { await saveSession(reg.session); } catch { /* best-effort(回合末还会保存) */ }
     }
     try { if (reg.onEvent) reg.onEvent({ type: 'steered', steerId, text, work: meta?.workRef, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }

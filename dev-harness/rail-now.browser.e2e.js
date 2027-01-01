@@ -54,6 +54,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     await leave(); ok(Boolean(await until(`names('now')[0] === '清理重复的扫描件' && names('now').includes('提成计算表') && !names('now').includes('上线检查')`)), 'when the mouse leaves, each goes to its place ' + await ev(`return names('now')`));
     await change(fx, { 0: 'wait', 4: 'run', 9: 'quiet' }); await until(`names('now')[0] === '首页改版：标题和首屏'`);
 
+    /* ── 3b. but one that begins to wait is there at once, also out of a folded task; the line under the mouse stays under it ── */
+    await point(title(10)); const held = `Math.round(line('${idOf(10)}').getBoundingClientRect().top)`, stood = await ev(`return ${held}`); ok(!await ev(`return Boolean(line('${idOf(15)}'))`), 'its task is folded');
+    await change(fx, { 15: 'wait' }); ok(Boolean(await until(`line('${idOf(15)}') && side(line('${idOf(15)}')).startsWith('等你') && names('now').at(-1) === '论文第三章翻译'`)), 'a thread in a folded task asks something: it stands on top now ' + await ev(`return names('now')`));
+    const moved = await ev(`let pane = rail; while (pane && !/auto|scroll/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement; return { by: ${held} - ${stood}, over: line('${idOf(10)}').matches(':hover'), pane: [pane?.id || pane?.className, pane?.scrollTop, pane?.scrollHeight, pane?.clientHeight] }`); ok(Math.abs(moved.by) < 2 && moved.over, 'the line under the mouse is still under it ' + JSON.stringify(moved));
+    await change(fx, { 15: 'quiet' }); await leave(); await until(`!names('now').includes('论文第三章翻译')`);
+
     /* ── 4. a failed one that was looked at goes back to its day ── */
     await press(title(3)); await until(`txt(document.getElementById('sessionTitle')) === '论文第四章翻译'`);
     ok(Boolean(await until(`txt(document.querySelector('.look-count[data-kind="fail"] strong')) === '0'`, 400)), 'looked at, it is no longer counted'); ok(await ev(`return names('now').includes('论文第四章翻译')`), 'it stays while the mouse is there');
@@ -83,8 +89,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     ok(await head() === '论文第四章翻译', 'choosing opens nothing');
 
     /* ── 8. put away, and back ── */
-    await press(title(10)); await press(title(6)); await press('.rail-picks [data-pick="archive"]');
-    ok(Boolean(await until(`!line('${idOf(9)}') && !line('${idOf(10)}') && !document.querySelector('.rail-picks')`)), 'put away: they are gone from the list'); ok(Boolean(await until(`line('${idOf(6)}') && toasts().includes('已归档 2 条') && toasts().includes('1 条在运行或等你')`)), 'what runs is left, and that is said ' + await ev(`return toasts()`));
+    await press(title(10)); await press('.rail-picks [data-pick="archive"]');
+    ok(Boolean(await until(`!line('${idOf(9)}') && !line('${idOf(10)}') && !document.querySelector('.rail-picks')`)), 'put away: they are gone from the list'); ok(Boolean(await until(`toasts().includes('已归档 2 条')`)), 'and that is said ' + await ev(`return toasts()`));   // what runs stays: the service says so (rail-real)
     await undo('已归档 2 条'); ok(Boolean(await until(`line('${idOf(9)}') && line('${idOf(10)}')`)), 'taken back at once');
     await press(title(9), CTRL); await press('.rail-picks [data-pick="archive"]'); await until(`!line('${idOf(9)}')`); await leave();
     ok(Boolean(await until(`txt(document.getElementById('railArchivedBtn')) === '已归档 1'`)), '「更多」 says how many were put away ' + await ev(`return txt(document.getElementById('railArchivedBtn'))`));

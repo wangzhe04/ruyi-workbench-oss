@@ -15,7 +15,7 @@ import { t } from './i18n.js';
 import { prepareProtectedImages, releaseImagePreviews, discardProtectedImage, isProtectedImage } from './protected-image-state.js';
 import { openImageRegionEditor } from './image-region-editor.js';
 import { pictureWordsNote } from './picture-words.js';
-import { NEW_TASK, newTaskOpen } from './new-task.js';
+import { NEW_TASK } from './new-task.js';
 export { prepareProtectedImages } from './protected-image-state.js';
 
 const IMAGE_NAME_RE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
@@ -34,7 +34,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     origins.set(copy, original(file));
     return copy;
   }
-  let owner = null;            // 屏上这一份是谁的；null = 还没打开过线程
+  let owner = null;            // 屏上这一份是谁的；null = 手上没有线程
   let pendingUploads = [];     // 「上传中…」占位 { name, size, controller, cancelled },与 state.uploading 同步
   function revokeAttachmentPreview(record) {
     releaseImagePreviews(record);
@@ -107,6 +107,11 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     if (id === owner) return;
     if (event?.detail?.created && owner === '') owner = null;   // the new task gets its thread: what was added for it goes along (new-task.js)
     if (ahead?.to === id) moveAhead(); else ahead = null;
+    if (id && since.length && !event?.detail?.created) {   // added for a thread that went, and another one comes: for the next task
+      const held = keptFor(''), is = one => since.includes(one.record || one) || since.some(slot => slot.record === one);
+      held.attachments.push(...state.attachments.filter(is)); held.uploads.push(...pendingUploads.filter(is)); state.attachments = state.attachments.filter(one => !is(one)); pendingUploads = pendingUploads.filter(one => !is(one));
+    }
+    since = [];
     const mine = kept.get(id) || { attachments: [], uploads: [] };
     kept.delete(id);
     if (owner === null) {   // 右栏可能已经替它带上了附件
@@ -128,22 +133,30 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   // 那个事件会先到，把留下的当成不带走的丢掉，字发了、图没有。
   function trayGoesTo(id) {
     if (owner || !id) return;
-    owner = null; left = [];
+    owner = null; left = since = [];
     showThreadTray();
   }
   globalThis.document?.addEventListener('ruyi:thread-shown', showThreadTray);
   // 一条线程被删了：它的附件跟着走，与 composer-drafts.js 对它的字同一条规矩。它若正在眼前，托盘里的（left）先留着，只是不带进下一条线程；
   // 之后新加的才归接下来打开的那一条（修前它们记在已删的线程名下，再也打不开）。
-  let left = [];
+  let left = [], since = [];   // since: added after "delete" was pressed
   function letGo(tray, gone) {
     for (const slot of tray.uploads.filter(slot => gone.includes(slot))) { slot.cancelled = true; slot.controller.abort(); tray.uploads.splice(tray.uploads.indexOf(slot), 1); }
     const records = gone.map(item => item.record || item);
     for (const record of tray.attachments.filter(record => records.includes(record))) { revokeAttachmentPreview(record); tray.attachments.splice(tray.attachments.indexOf(record), 1); }
   }
+  // "Delete" was pressed on these (thread-removal.js, new look): what is added after that is for what comes next, like the words.
+  const before = new Map();
+  globalThis.document?.addEventListener('ruyi:thread-leaves', event => { for (const id of event.detail.ids) before.set(id, [...trayAtHand(id).attachments, ...trayAtHand(id).uploads]); });
   globalThis.document?.addEventListener('ruyi:thread-gone', event => {
-    const id = String(event.detail?.id || ''), tray = kept.get(id);
-    if (id && id === owner) { moveAhead(); owner = null; left = [...state.attachments, ...pendingUploads]; }
-    else if (tray) { kept.delete(id); letGo(tray, [...tray.attachments, ...tray.uploads]); }
+    const id = String(event.detail?.id || ''), tray = kept.get(id), had = before.get(id)?.flatMap(one => [one, one.record]); before.delete(id);
+    const gone = ({ attachments, uploads }) => [...attachments, ...uploads].filter(one => !had || had.includes(one));
+    if (id && id === owner) { moveAhead(); owner = null; left = gone({ attachments: state.attachments, uploads: pendingUploads }); since = [...state.attachments, ...pendingUploads].filter(one => !left.includes(one)); }
+    else if (tray) {
+      kept.delete(id); letGo(tray, gone(tray)); if (!tray.attachments.length && !tray.uploads.length) return;
+      const next = owner === '' ? { attachments: state.attachments, uploads: pendingUploads } : keptFor('');
+      next.attachments.push(...tray.attachments); next.uploads.push(...tray.uploads); state.uploading = pendingUploads.length; renderAttachments();
+    }
   });
   // 传完的那一刻人可能已经在别的线程：落进它出发时那条线程的托盘。
   const trayOf = slot => [{ attachments: state.attachments, uploads: pendingUploads }, ...kept.values()].find(tray => tray.uploads.includes(slot));
@@ -184,7 +197,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   globalThis.document?.addEventListener('ruyi:thread-opening', event => {
     moveAhead();
     const to = String(event.detail?.id || '');
-    if ((owner || newTaskOpen()) && to && to !== owner && !captures.size) ahead = { to, id: owner, records: new Set(state.attachments), uploads: new Set(pendingUploads) };
+    if (to && to !== owner && !captures.size) ahead = { to, id: owner, records: new Set(state.attachments), uploads: new Set(pendingUploads) };
   });
   globalThis.document?.addEventListener('ruyi:thread-creating', moveAhead);
   function captureAttachmentCleanup() {
@@ -224,7 +237,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     state.uploading = pendingUploads.length;
     renderAttachments();
     for (let i = 0; i < list.length; i++) {
-      const file = list[i], slot = slots[i];
+      const slot = slots[i], file = typeof list[i].then === 'function' ? await list[i] : list[i];   // 浏览器当场给不出的那种（page-drop.js）：占位先放下，它是给谁的就定了
+      if (!file) { if (!slot.cancelled) toast(t('toast.uploadFail', { p1: slot.name }), 'err'); settleSlot(slot); continue; }
       const slow = IMAGE_NAME_RE.test(String(file.name || '')) ? setTimeout(() => { slot.slow = true; if (trayOf(slot)) renderAttachments(); }, SLOW_PICTURE_MS) : null;
       try {
         if (slot.cancelled) continue;

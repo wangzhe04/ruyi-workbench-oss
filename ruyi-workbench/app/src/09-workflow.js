@@ -258,6 +258,26 @@ function takeRetryRoute(node, route) {
   node.engine = route.engine; node.providerId = route.provider; node.model = route.model; delete node.staleModel;
 }
 
+// What a person says to the steps of a run while they work. drain: for the program that asks. again: this attempt has failed and the step begins anew, with a program that knows nothing of it,
+// so that one is told the same, with a word that it was said before. over: the step has ended, and nobody has asked for what still waits.
+// Ruyi's own word to come to an end stands behind them (kept: how many a person said) and is for the program that is at work then.
+const STEER_AGAIN = '(这句话是上一次尝试时说的,这一步现在重新开始) ';
+function nodeSteerDesk(run, runtime) {
+  const told = new Map(), take = (queues, id) => queues.get(id)?.splice(0) || [];
+  return {
+    begins(id) { runtime.autoSteerQueues.delete(id); told.delete(id); },
+    drain(id) {
+      const said = take(runtime.steerQueues, id);
+      if (said.length) told.set(id, [...(told.get(id) || []), ...said]);
+      return Object.assign([...said, ...take(runtime.autoSteerQueues, id)], { kept: said.length });
+    },
+    again(id) {
+      const said = (told.get(id) || []).map(text => (text.startsWith(STEER_AGAIN) ? text : STEER_AGAIN + text));
+      if (said.length) runtime.steerQueues.set(id, [...said, ...take(runtime.steerQueues, id)]);
+    },
+    over(node) { for (const text of take(runtime.steerQueues, node.id)) recordAgentNodeProgress(run, node, { type: 'subagent_steer_unread', text }); },
+  };
+}
 async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, admissionSignal = parentCtrl?.signal, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup, startedBy = 'assistant' }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
@@ -517,14 +537,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   if (localCtrl && localCtrl.signal && typeof localCtrl.signal.addEventListener === 'function') {
     localCtrl.signal.addEventListener('abort', () => { for (const wake of runtime.resumeWaiters.splice(0)) { try { wake(); } catch { /* ignore */ } } }, { once: true });
   }
-  const drainNodeSteers = nodeId => {
-    const out = [];
-    for (const queues of [runtime.steerQueues, runtime.autoSteerQueues]) {
-      const q = queues.get(nodeId);
-      if (q && q.length) out.push(...q.splice(0, q.length));
-    }
-    return out;
-  };
+  const nodeSteers = nodeSteerDesk(run, runtime);
   // A legitimate first delegation accepts the relay before installing its own
   // workflow owner. Keep the last source/policy/target fence before registration;
   // inherited background work must not keep the parent admission context alive.
@@ -933,7 +946,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
             if (status === 'failed') { node.error = err; node.errorClass = errClass || 'wait_failed'; } else { node.result = detail || ('等待条件已满足: ' + (w.mode || '')); delete node.errorClass; deriveNodeOutputs(node); }
             onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status, waitMode: w.mode, ...progress() });
             appendAgentRunEvent(run, { type: 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status, errorClass: node.errorClass || '', waitMode: w.mode } });
-            if (terminal(node)) dropNodeMail(node.id);
+            if (terminal(node)) { dropNodeMail(node.id); nodeSteers.over(node); }
           };
           // 定时等待只看经过的时长。即使唤醒晚了,也应交给 evalWaitCondition 判定。
           if (w.mode !== 'timer' && (typeof AwakeTime === 'undefined' ? Date.now() - started : AwakeTime.since(started)) > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
@@ -1219,7 +1232,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
                 if (waiting) runtime.permissionWaits.set(node.id, Date.now());
                 else { runtime.permissionWaits.delete(node.id); runtime.lastActivityAt = Date.now(); }
               },
-              getSteer: () => drainNodeSteers(node.id),
+              getSteer: () => nodeSteers.drain(node.id),
               hasPendingInbox: () => [runtime.steerQueues, runtime.autoSteerQueues, runtime.mailQueues].some(queues => queues.get(node.id)?.length),
               // 团队模式 v2 (A/B): 按本节点 id 绑定的投递闭包。propose 仅在池策略非 off 时注入(否则工具不注册);mail 恒注入。
               closeInbox: reason => { if (!node.mailboxClosedReason) node.mailboxClosedReason = reason; dropNodeMail(node.id, node.mailboxClosedReason); },
@@ -1349,7 +1362,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           node.status = 'failed'; node.error = node.warning || '降级输出按策略(fail)判失败'; node.errorClass = 'degraded_fail'; node.degraded = false;
         } else if (pol === 'retry' && !node.degradedRetried) {
           // The degraded attempt was already indexed above; invalidate it before re-queueing.
-          purgeNodeEvidence(run, node.id);
+          purgeNodeEvidence(run, node.id); nodeSteers.again(node.id);
           node.degradedRetried = true; node.degraded = false; node.warning = ''; delete node.mailboxClosedReason; node.status = 'queued'; node.completedAt = null;
           if (!SubWorkspaceHooks.keeps(node.isolation)) { if (node.isolation && node.isolation.path) await cleanupAgentWorktree(node.isolation).catch(() => {}); node.isolation = null; }
           onEvent({ type: 'agent_workflow', state: 'node_degraded_retry', id: runId, nodeId: node.id });
@@ -1378,7 +1391,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       }
       if (node.status === 'failed' && node.failurePolicy === 'retry' && node.attempts <= node.maxRetries && !runtime.stopRequested && !runAborted()) {
         // R1 对抗轮修:清掉本节点【旧 attempt】的证据再重试(旧 attempt 可能已失败/中止,残留 digest 污染校验)。
-        purgeNodeEvidence(run, node.id);
+        purgeNodeEvidence(run, node.id); nodeSteers.again(node.id);
         node.retryErrors = [...(Array.isArray(node.retryErrors) ? node.retryErrors : []), node.error].slice(-5);
         // A HyperLink job still running is not a failed step: the retry resumes it instead of resubmitting.
         const rlinkJobs = rlinkPendingJobIds(node);
@@ -1412,7 +1425,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       // 25.3: 每个 attempt 的落定入事件日志(queued = retry/loop 重排)。
       appendAgentRunEvent(run, { type: node.status === 'queued' ? 'node_requeued' : 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status: node.status, degraded: !!node.degraded, errorClass: node.errorClass || '' } });
       // 团队模式 v2 (B1/P3-1): 本节点若已到终态(非 loop/retry 回 queued),清扫其邮箱未投递邮件(与 blocked/skipped 同款)。
-      if (terminal(node)) dropNodeMail(node.id);
+      if (terminal(node)) { dropNodeMail(node.id); nodeSteers.over(node); }
       await saveAgentRun(run).catch(() => {});   // 对抗轮修: 非致命 —— 节点已执行完,持久化失败不该把结果作废
     };
     // —— 第26波: 连续派发 —— reducer 已选定本步派发清单(含并发上限 + 去在飞,铁律③);外壳只做 async 派发。
@@ -1427,7 +1440,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       node.toolNoProgressCount = 0; // Separate from node.noProgressCount across workflow loop iterations.
       delete node.mailboxClosedReason; node.status = 'running'; node.attempts += 1; node.startedAt = nowIso(); delete node.toolEvidence;
       delete node.modelStartedAt; delete node.wrapUpRequestedAt; delete node.wrapUpDeadlineAt; delete node.wrapUpForcedAt; delete node.wrapUpForcedReason;
-      runtime.autoSteerQueues.delete(node.id);
+      nodeSteers.begins(node.id);
       startedCount += 1; dispatched += 1;
       appendAgentRunEvent(run, { type: 'node_start', nodeId: node.id, attemptId: node.attempts }); // 25.3
       let flight;
@@ -1472,7 +1485,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     p.status = 'expired'; p.decidedBy = p.decidedBy || 'auto'; p.decidedAt = nowIso();
     settleIntervention(run.sessionId, p.id, 'expired', { type: 'pool', runId: run.id, decidedBy: p.decidedBy, note: 'run finalized' });
   }
-  // 收尾时把所有还未投递的邮件标 dropped(目标从未 drain,如被 skip/block 的节点)——诚实标记。
+  // 收尾时把所有还未投递的邮件标 dropped(目标从未 drain,如被 skip/block 的节点)——诚实标记。插话同理。
+  for (const node of nodes) nodeSteers.over(node);
   try { for (const [, q] of runtime.mailQueues) for (const m of q) { if (m && m.entry && !m.entry.deliveredAt && !m.entry.dropped) { m.entry.dropped = true; m.entry.dropReason = 'workflow_closed'; m.entry.droppedAt = nowIso(); } } } catch {}
   // 团队模式 v2 (A3/A5.4): 物化的任务池帮手节点缺省 failurePolicy:'continue'——它失败是"接受的降级"(帮手没帮上),
   // 不该把本来成功的 run 拉成 partial(设计 A3 明示)。故把 fromPool && continue 的非成功节点排除出失败统计。范围仅限
@@ -1780,7 +1794,7 @@ function appendDisplayMessagesToProviderHistory(session, start) {
     if (m.role === 'user') {
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
-      session.providerHistory.push({ role: 'user', content: m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
+      session.providerHistory.push({ role: 'user', content: (m.unheard === 'maybe' ? maybeGiven('[用户插话] ') : '') + m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
     } else if (m.steward?.quiet && session.providerHistory.at(-1)?.meta?.origin === 'inbox') {
       session.providerHistory.pop();   // 170-8:管家那边什么都没发生的定时巡检(13q)。撤回之后从对话重建时,几天的巡检不整段搬回来
     } else if (m.role === 'assistant') {
@@ -2238,9 +2252,9 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
     retiredImages = input.append(withImages, withImages ? await VisualPipeline.buildUserContentParts(historyPrompt, attachments) : historyPrompt);
     if (visionOn) await VisualPipeline.fitRetainedImages(session.providerHistory);
 
-    // A mission can start in another window before this save. Merge it inside the write chain before acknowledging reverts.
+    // Saved before the reverts are acknowledged.
     assertSessionExecutionOwner(session.id, executionOwner);
-    await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+    await saveSession(session, { executionOwner });
     arguments[0].brokeOff = brokeOff;
     if (revertNoticeSeqs.length) await journalRevertNoticesAck(session.id, revertNoticeSeqs).catch(() => {});
     await AgentLoopHooks.dispatchAgentLoopHooks('onTurnStart', {
@@ -2272,7 +2286,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
 
-  const { prep, native, initialCaps, enabledSkillEntries, agentRoles } = await TurnParts.prepareAttemptTools({ session, config, provider, model, base, apiStyle, wire, workingDir: projectDir, message, fullPrompt, attachments, onEvent: projectDir ? onEvent : () => {} });
+  const { prep, native, initialCaps, enabledSkillEntries, agentRoles } = await TurnParts.prepareAttemptTools({ session, config, provider, model, base, apiStyle, wire, workingDir: projectDir, message, fullPrompt, attachments, signal: ctrl?.signal, onEvent: projectDir ? onEvent : () => {} });
   const { isStewardTurn, planMode, resourceUsage, skillPageOwner, ownTools, allTools, bridged, schemas, caps, skillSelectionKey, skillSelectionAtLoad } = prep.complete(native);
   const { toolLoading, initialTools, freezeRoute, routeScope, replayFields, routeCalls, settleTools, syncSessionToolSchemaNames, routeChange } = schemas;
   const bridgedRoute = bridged.route;
@@ -2974,7 +2988,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
   }
   const errorClass = end.planRejected === 'expired' ? 'plan_expired' : TurnParts.turnErrorClass(end);
   if (activeChildren.get(session.id) === reg) {
-    activeChildren.delete(session.id);
+    activeChildren.delete(session.id); if (executionOwner) executionOwner.ending = true;   // the answer is there: whoever stops the task now only waits for it (02 settleTurnForMission)
     clearPendingPermissions(session.id, 'turn ended');
     clearPendingQuestions(session.id, 'turn ended');
     clearPendingPlans(session.id, 'turn ended'); // v0.9-S5: settle any lingering plan promise (defensive)
@@ -3010,7 +3024,7 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownTodos: true, ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
+    ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
     logRows: statistics.totalsRow(wasStopped ? 'stopped' : (end.ok ? 'completed' : 'error'), routeChange()),
   });
   return;

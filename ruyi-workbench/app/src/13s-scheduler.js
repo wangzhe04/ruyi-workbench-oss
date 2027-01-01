@@ -1132,7 +1132,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           session = await loadSession(route.sessionId).catch(() => null);
           if (session && (session.kind === 'steward' || session.id === STEWARD_SESSION_ID)) session = null;
           // 管家读过外部内容才写的补充:标记跟着进这条线程(下面起回合时会重新装载它)。
-          if (session && route.taintedBy) await mutateSession(session.id, fresh => fresh.stewardTaint ? { abort: true } : void (fresh.stewardTaint = route.taintedBy), { writer: 'scheduler_taint' });
+          if (session && route.taintedBy) await mutateSession(session.id, fresh => { const mark = stewardTaintJoined(fresh.stewardTaint, route.taintedBy); return mark === fresh.stewardTaint ? { abort: true } : void (fresh.stewardTaint = mark); }, { writer: 'scheduler_taint' });
         }
         if (task.target.mode === 'existing-session' && task.target.sessionId) {
           session = await loadSession(task.target.sessionId).catch(() => null);

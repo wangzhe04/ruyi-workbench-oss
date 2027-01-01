@@ -13,7 +13,7 @@ const temp = path.resolve(os.tmpdir()), root = fs.mkdtempSync(path.join(temp, 'r
 const [data, components, program] = ['data', 'components', 'program'].map(name => path.join(root, name));
 for (const dir of [data, components, program]) fs.mkdirSync(dir);
 Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data), { RUYI_TOOLBOX_HOME: root, RUYI_HYPERLINK: '1',
-  WCW_BRIDGED_TURN_WAIT_MS: '150', WCW_BRIDGED_ENTRY_START_TIMEOUT_MS: '300' });
+  WCW_BRIDGED_TURN_WAIT_MS: '150', WCW_BRIDGED_ENTRY_START_TIMEOUT_MS: '300', WCW_BRIDGED_FIRST_START_WAIT_MS: '1' });   // the longer wait without a list: component-start-while-busy
 const base = { privacyModeV1: 'off', toolbox: { autoDiscover: true, disabled: [] }, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [],
   enableMcpDropIn: false, autoImportMcpServers: false };
 const app = loadServerInternals(['KeptToolLists', 'getMcpClient', 'invalidateMcpRuntime', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'collectBridgedTools',

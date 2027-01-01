@@ -8,73 +8,44 @@ const { loadServerInternals } = require('../lib/server-internals');
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-write-check-'))), make = (...names) => { const at = path.join(root, ...names); fs.mkdirSync(at, { recursive: true }); return at; };
 const data = make('data'), windows = { skip: process.platform !== 'win32' };
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(make('home'), data));
-const S = loadServerInternals(['SecondFolder', 'followClaudeRights', 'cliWriteCheck', 'claudeHelperRights', 'flushWorkbenchLogs', 'AwakeTime']), F = S.SecondFolder;
+const { ownClock, program, settle } = require('../lib/claude-program');
+const S = loadServerInternals(['SecondFolder', 'followClaudeRights', 'claudeTaskNews', 'cliWriteCheck', 'claudeHelperRights', 'flushWorkbenchLogs', 'claudeFolderRules', 'SecondFolderHooks']), F = S.SecondFolder;
 after(async () => { await S.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true }); });
 // Letters are for the whole computer: another test may take one at the same moment.
 const drive = at => [...'QRSTUVWXY'].find(letter => { try { cp.execFileSync('subst', [letter + ':', at], { stdio: 'ignore' }); return true; } catch { return false; } });
 make('data', 'logs');
-const settle = () => new Promise(resolve => setImmediate(resolve));
-
-// A program that takes every request and keeps what it was told.
-function program(check, began = { mode: 'bypassPermissions', off: [] }, takes = true) {
-  const sent = [], logged = [], subscribers = []; let now = began, n = 0;
-  const host = { events: { subscribe: f => { subscribers.push(f); return () => {}; } }, log: row => logged.push(row), id: () => 'ctl' + ++n, since: S.AwakeTime.since };
-  const live = S.followClaudeRights(host, { began, wanted: async () => now, onMissed: () => {}, check,
-    write: message => { sent.push(message); if (message.type === 'control_request') setImmediate(() => live.hear({ type: 'control_response', response: { subtype: takes ? 'success' : 'error', request_id: message.request_id } })); return true; } });
-  return { live, sent, logged, kinds: () => sent.map(m => m.request?.subtype || m.type), becomes: async next => { now = next; for (const f of subscribers) f('session.second_folder'); for (let i = 0; i < 8; i++) await settle(); },
-    asks: async (input, id = 'ask' + ++n) => { assert.equal(live.hear({ type: 'control_request', request_id: id, request: { subtype: 'hook_callback', callback_id: sent[0].request.hooks.PreToolUse[0].hookCallbackIds[0], input } }), true);
-      for (let i = 0; i < 400 && !sent.some(m => m.response?.request_id === id); i++) await new Promise(resolve => setTimeout(resolve, 5)); return sent.find(m => m.response?.request_id === id)?.response; } };
-}
-const plain = judge => ({ tools: 'Write', names: ['Edit', 'Write'], env: { CLAUDE_CODE_SIMPLE: '0' }, failed: 'could not be checked', judge });
-
-test('a thread without anything read only: nothing is registered, nothing is asked, nothing is said at the end', async () => {
-  const at = program(plain(async () => 'no')); await settle(); let shut = 0; at.live.hear({ type: 'system', subtype: 'task_started', task_type: 'local_agent', task_id: 'a' }); at.live.hear({ type: 'result' }); at.live.end(() => shut++); assert.deepEqual([at.sent, shut], [[], 1], 'its input ends at once, as ever'); at.live.close();
-});
+const no = (code, text = code) => ({ code, text }), failed = () => no('check_failed', 'could not be checked'), held = { mode: 'x', off: ['Edit(//c/a/**)'], hold: true };
+const plain = judge => ({ tools: 'Write', names: ['Edit', 'Write'], env: { CLAUDE_CODE_SIMPLE: '0' }, failed, judge });
 
 test('it is registered first and once; when something becomes read only in mid turn, then', async () => {
-  const began = program(plain(async () => ''), { mode: 'x', off: ['Edit(//c/a/**)'], hold: true });
+  const began = program(S, { check: plain(async () => ''), began: held });
   assert.deepEqual(began.kinds(), ['initialize', 'apply_flag_settings'], 'before anything else can be written'); assert.deepEqual(began.sent[1].request.settings, { permissions: { deny: ['Edit(//c/a/**)'] }, env: { CLAUDE_CODE_SIMPLE: '0' } }, 'no settings file can take the question away');
   const [hook] = began.sent[0].request.hooks.PreToolUse; assert.equal(hook.matcher, 'Write'); assert.ok(hook.timeout >= 30 && hook.timeout <= 120);
-  await began.becomes({ mode: 'x', off: ['Edit(//c/b/**)'], hold: true }); assert.deepEqual(began.kinds(), ['initialize', 'apply_flag_settings', 'apply_flag_settings']); began.live.close();
-  const later = program(plain(async () => '')); await later.becomes({ mode: 'bypassPermissions', off: ['Edit(//c/a/**)'], hold: true }); assert.deepEqual(later.kinds(), ['initialize', 'apply_flag_settings', 'apply_flag_settings']); later.live.close();
-  const old = program(plain(async () => ''), { mode: 'x', off: [], hold: true }, false); for (let i = 0; i < 5; i++) await settle(); assert.deepEqual(old.logged.map(row => row.kind), ['cli_write_check_missed'], 'a version that does not know it goes on as before'); old.live.close();
+  await began.becomes({ mode: 'x', off: ['Edit(//c/b/**)'], hold: true }); assert.deepEqual(began.kinds(), ['initialize', 'apply_flag_settings', 'apply_flag_settings']); began.live.dispose();
+  const later = program(S, { check: plain(async () => '') }); await settle(); assert.deepEqual([later.sent, later.live.guarded()], [[], false]); await later.becomes({ mode: 'bypassPermissions', off: ['Edit(//c/a/**)'], hold: true }); assert.deepEqual(later.kinds(), ['initialize', 'apply_flag_settings', 'apply_flag_settings']); assert.equal(later.live.guarded(), true); later.live.dispose();
 });
 
-test('every answer is one that the program takes as a yes or a no: an error would let the change through', async t => {
-  let judge; const at = program(plain((...a) => judge(...a)), { mode: 'x', off: [], hold: true }), no = answer => answer.response.hookSpecificOutput;
-  judge = async () => ''; assert.deepEqual(await at.asks({}), { subtype: 'success', request_id: 'ask3', response: {} });
-  judge = async call => 'not ' + call.tool_name; assert.deepEqual(no(await at.asks({ tool_name: 'Write' })), { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'not Write' });
-  for (const broken of [async () => { throw Error('x'); }, () => { throw Error('x'); }, async () => undefined, async () => ({ ok: true }), async () => null]) { judge = broken; const answer = await at.asks({}); assert.equal(answer.subtype, 'success'); assert.equal(no(answer).permissionDecisionReason, 'could not be checked'); }
-  t.mock.timers.enable({ apis: ['setTimeout'] }); judge = () => new Promise(() => {});
-  at.live.hear({ type: 'control_request', request_id: 'slow', request: { subtype: 'hook_callback', callback_id: 'ruyi-read-only', input: {} } }); t.mock.timers.tick(30000); for (let i = 0; i < 5; i++) await settle();
-  assert.equal(at.sent.at(-1).response.request_id, 'slow'); assert.equal(no(at.sent.at(-1).response).permissionDecisionReason, 'could not be checked', 'it waits for no answer forever'); t.mock.timers.reset();
-  const count = at.sent.length; for (const other of [{ subtype: 'hook_callback', callback_id: 'another' }, { subtype: 'can_use_tool' }]) assert.equal(at.live.hear({ type: 'control_request', request_id: 'y', request: other }), false); assert.equal(at.sent.length, count); at.live.close();
+test('no work before it has confirmed; if it says no, or nothing, the work goes on and it is told', async () => {
+  const time = ownClock(); try {
+    const ready = at => { const got = []; void at.live.ready().then(held => got.push(held)); return got; };
+    const good = program(S, { check: plain(async () => ''), began: held, takes: 'nothing' }), heard = ready(good); await settle(); assert.deepEqual([heard, good.checked], [[], []]); time.pass(3000); await settle(); assert.deepEqual(heard, []); good.respond(good.sent[0], true); await settle(); assert.deepEqual([heard, good.checked, good.logged], [[true], [true], []]); time.pass(120000); assert.deepEqual(good.checked, [true]); good.live.dispose();
+    const old = program(S, { check: plain(async () => ''), began: held, takes: false }), refused = ready(old); await settle(); assert.deepEqual([refused, old.checked, old.logged.map(row => row.kind)], [[false], [false], ['cli_write_check_missed']], 'a version that does not know the request'); time.pass(120000); await settle(); assert.deepEqual(old.checked, [false], 'said once'); old.live.dispose();
+    const silent = program(S, { check: plain(async () => ''), began: held, takes: 'nothing' }), late = ready(silent); await settle(); time.pass(7999); await settle(); assert.deepEqual(late, []); time.pass(1); await settle(); assert.deepEqual([late, silent.checked], [[false], [false]], 'a few seconds, not more'); silent.respond(silent.sent[0], true); await settle(); assert.deepEqual(silent.checked, [false, true], 'it took longer: that is told as well'); silent.live.dispose();
+    const bare = program(S, { check: { ...plain(async () => ''), env: null }, began: held }), never = ready(bare); await settle(); assert.deepEqual([never, bare.checked], [[false], [false]], 'the person switched hooks off: it says yes and asks nothing'); time.pass(120000); bare.live.dispose();
+    const gone = program(S, { check: plain(async () => ''), began: held, takes: 'nothing' }), waits = ready(gone); gone.live.dispose(); await settle(); assert.deepEqual([waits, gone.checked, time.active()], [[false], [], 0], 'it went before it said anything');
+  } finally { time.restore(); }
 });
 
-test('its input ends when it has nothing left to do, and in order: what is open is refused, the tools are taken away, then it ends', async t => {
-  const began = { mode: 'x', off: ['Edit(//c/a/**)'], hold: true }, system = (subtype, more = {}) => ({ type: 'system', subtype, ...more }), state = now => system('session_state_changed', { state: now }), task = (subtype, more = {}) => system(subtype, { task_id: 'h1', ...more }), result = { type: 'result' };
-  const use = (name, input, id = 'u1') => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
-  const at = program(plain(() => new Promise(() => {})), began), order = at.sent.length;
-  at.live.hear({ type: 'control_request', request_id: 'open', request: { subtype: 'hook_callback', callback_id: 'ruyi-read-only', input: {} } });
-  at.live.hear(result); at.live.end(() => at.sent.push('END')); const last = at.sent.slice(order);
-  assert.deepEqual([last[0].response.request_id, last[0].response.response.hookSpecificOutput.permissionDecision], ['open', 'deny'], '2.1.201 would let it through'); assert.deepEqual(last[1].request.settings, { permissions: { deny: ['Edit(//c/a/**)', 'Edit', 'Write'] }, env: { CLAUDE_CODE_SIMPLE: '0' } }); assert.deepEqual(last.slice(2), ['END']); at.live.close();
-
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] }); const pass = ms => { for (; ms > 0; ms -= 5000) { t.mock.timers.tick(Math.min(ms, 5000)); S.AwakeTime.since(Date.now()); } };
-  // what: what it says; a number: so long nothing is heard. -> the steps after which its input had ended.
-  const ends = (...what) => { let shut = 0; const one = program(plain(async () => ''), began), after = []; for (const [n, step] of what.entries()) { if (typeof step === 'number') pass(step); else { one.live.hear(step); if (step === result) one.live.end(() => shut++); } if (shut) after.push(n); } one.live.close(); pass(700000); assert.ok(shut < 2); return { first: after[0], last: one.sent.at(-1).request?.settings }; };
-  const run = state('running'), idle = state('idle'), helper = task('task_started', { task_type: 'local_agent' }), flow = task('task_started', { task_type: 'local_workflow' }), command = task('task_started', { task_type: 'local_bash' }), done = task('task_notification', { status: 'completed' }), killed = task('task_updated', { patch: { status: 'killed' } }), list = n => system('background_tasks_changed', { tasks: Array(n).fill({}) });
-  assert.equal(ends(run, result, 400, idle, 400).first, 4, 'an answer is not the end: a message may have been put in'); assert.equal(ends(run, result, idle, 100, run, 60000, result, idle, 400).first, 8, 'it has read that message');
-  assert.equal(ends(run, flow, result, idle, 500000, task('task_progress'), 500000, done, 60, run, 60000, result, idle, 400).first, 13, '2.1.201: a helper still works, and after it comes one more answer'); assert.equal(ends(run, list(1), helper, result, 500000, done, list(0), run, result, idle, 400).first, 10, '2.1.358');
-  assert.equal(ends(run, helper, result, idle, killed, 4000).first, 5, 'no answer comes after it'); assert.equal(ends(run, command, result, idle, 4000, 2000).first, 5, '2.1.201 itself gives a command five seconds'); assert.equal(ends(run, list(1), command, result, idle, 60000, done, list(0), 60, run, 60000, result, idle, 400).first, 13, '2.1.358 waits for it');
-  const again = use('SendMessage', { to: 'h1', message: 'go on' }); assert.equal(ends(run, helper, done, again, result, idle, 60000, done, 60, run, result, idle, 400).first, 12, 'a helper that has ended is woken, and 2.1.201 does not say so');
-  assert.equal(ends(run, helper, done, again, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'u1', is_error: true }] } }, result, idle, 400).first, 7, 'it was not reached'); assert.equal(ends(run, use('SendMessage', { to: 'nobody' }), result, idle, 400).first, 4);
-  const lost = ends(run, helper, result, idle, 590000, 20000); assert.equal(lost.first, 5, 'nothing heard for ten minutes: not forever'); assert.equal(lost.last.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS, '1000', 'and the program does not wait as long once more'); assert.equal(ends(run, result, idle, 400).last.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS, undefined);
-  // After an answer Ruyi may go on with a message of its own: then what was to end before does not.
-  const goes = program(plain(async () => ''), began); let over = 0; for (const step of [run, helper, result, idle]) goes.live.hear(step); goes.live.end(() => over++); for (const step of [done, run, result, idle]) goes.live.hear(step); pass(60000); assert.equal(over, 0); goes.live.hear(result); goes.live.end(() => over++); goes.live.hear(idle); pass(400); assert.equal(over, 1); goes.live.close();
-  // A version that does not tell its state.
-  assert.equal(ends(result).first, 0); assert.equal(ends(helper, result, 60000, done, 60000, result).first, 5); assert.equal(ends(command, result, 4000, 2000).first, 3);
-  // The computer sleeps for an hour while a helper works.
-  const sleeps = program(plain(async () => ''), began); let shut = 0; for (const step of [run, helper, result, idle]) sleeps.live.hear(step); sleeps.live.end(() => shut++); pass(20000); t.mock.timers.setTime(Date.now() + 3600000); pass(20000); assert.equal(shut, 0, 'the hour does not count'); pass(600000); assert.equal(shut, 1); sleeps.live.close(); t.mock.timers.reset();
+test('every answer is one that the program takes as a yes or a no: an error would let the change through', async () => {
+  let judge; const at = program(S, { check: plain((...a) => judge(...a)), began: held }), denies = answer => answer.response.hookSpecificOutput, say = async input => { const one = at.asks(input); await settle(); return one.answer(); };
+  judge = async () => ''; assert.deepEqual((await say({})).response, {});
+  judge = async call => no('read_only', 'not ' + call.tool_name); assert.deepEqual(denies(await say({ tool_name: 'Write' })), { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'not Write' });
+  for (const broken of [async () => { throw Error('x'); }, () => { throw Error('x'); }, async () => undefined, async () => ({ ok: true }), async () => null, async () => 'a bare sentence']) { judge = broken; const answer = await say({}); assert.equal(answer.subtype, 'success'); assert.equal(denies(answer).permissionDecisionReason, 'could not be checked'); }
+  const time = ownClock(); try {
+    let stopped = false; judge = (_, stop) => new Promise(() => stop.addEventListener('abort', () => { stopped = true; })); const slow = at.asks({}); judge = async () => ''; const quick = at.asks({}); await settle(); assert.ok(quick.answer() && !slow.answer(), 'one that is slow holds up no other');
+    time.pass(20000); await settle(); assert.equal(denies(slow.answer()).permissionDecisionReason, 'could not be checked', 'it waits for no answer forever'); assert.equal(stopped, true, 'and nothing more is looked up for it');
+  } finally { time.restore(); }
+  const count = at.sent.length; for (const other of [{ subtype: 'hook_callback', callback_id: 'another' }, { subtype: 'can_use_tool' }]) assert.equal(at.live.hear({ type: 'control_request', request_id: 'y', request: other }), false); assert.equal(at.sent.length, count); at.live.dispose();
 });
 
 let count = 0;
@@ -82,7 +53,7 @@ async function thread(readOnly = true) {
   const n = 'f' + ++count, main = make(n, 'main'), held = make(n, 'readonlyfolder'), beside = make(n, 'beside'), session = { id: 'sess_check' + count, cwd: main }, config = { permissionMode: 'bypass', workspaces: [] };
   await F.add(session.id, [held, beside]); if (readOnly) await F.readOnly(session.id, held);
   const ctx = { session, sessionId: session.id, config, given: [] }, check = S.cliWriteCheck(config, [], async () => ctx);
-  return { session, config, main, held, beside, ctx, check, says: (file, tool = 'Write', key = 'file_path') => check.judge({ tool_name: tool, tool_input: { [key]: file }, cwd: main }) };
+  return { session, config, main, held, beside, ctx, check, judge: async call => (said => said && said.code + ': ' + said.text)(await check.judge(call)), says: async (file, tool = 'Write', key = 'file_path') => (said => said && said.code + ': ' + said.text)(await check.judge({ tool_name: tool, tool_input: { [key]: file }, cwd: main })) };
 }
 
 test('which tools it is asked about', async () => {
@@ -103,15 +74,15 @@ test('by where the name leads, not by how it is written', windows, async () => {
     for (const at of ways) for (const end of ['\\x.txt', '\\new\\deeper\\x.txt']) assert.match(await t.says(at + end), /read only|drive letter|网络共享/, at + end);
     for (const at of [t.main, t.beside, t.held + '-other', '\\\\?\\' + t.beside, '.', '..\\beside', '..', path.join(root, 'elsewhere')]) assert.equal(await t.says(at + '\\x.txt'), '', at);
     // Without its drive: it counts from the drive the program was started on, and that need not be the one it works on by now.
-    for (const cwd of [second + ':\\', t.main]) assert.match(await t.check.judge({ tool_name: 'Write', tool_input: { file_path: t.held.slice(2) + '\\x.txt' }, cwd }), /read only/, cwd);
-    assert.match(await t.check.judge({ tool_name: 'Write', tool_input: { file_path: 'x.txt' }, cwd: t.held }), /read only/, 'where it works now counts'); assert.match(await t.says(d + ':x.txt'), /cannot be told/);
+    for (const cwd of [second + ':\\', t.main]) assert.match(await t.judge({ tool_name: 'Write', tool_input: { file_path: t.held.slice(2) + '\\x.txt' }, cwd }), /read only/, cwd);
+    assert.match(await t.judge({ tool_name: 'Write', tool_input: { file_path: 'x.txt' }, cwd: t.held }), /read only/, 'where it works now counts'); assert.match(await t.says(d + ':x.txt'), /cannot be told/);
     assert.match(await t.says(letter + ':\\a.ipynb', 'NotebookEdit', 'notebook_path'), /read only/); assert.match(await t.says(letter + ':\\a.txt', 'Edit'), /read only/);
   } finally { for (const at of [letter, second]) cp.execFileSync('subst', [at + ':', '/D']); }
 });
 
 test('what cannot be told, a share and the data of Ruyi: refused; the folder one works in on another computer is free', windows, async () => {
   const t = await thread(), realpath = fs.promises.realpath, asked = [];
-  for (const input of [undefined, {}, { file_path: '' }, { file_path: 7 }]) assert.match(await t.check.judge({ tool_name: 'Write', tool_input: input, cwd: t.main }), /cannot be told/);
+  for (const input of [undefined, {}, { file_path: '' }, { file_path: 7 }]) assert.match(await t.judge({ tool_name: 'Write', tool_input: input, cwd: t.main }), /cannot be told/);
   for (const at of [path.join(data, 'sessions', '_second-folders-v1.json'), path.join(data, 'config.json'), path.join(data, 'generated', 'x.json'), path.join(data, 'checkpoints', 'x')]) assert.match(await t.says(at), /own data/, at);
   for (const at of [path.join(t.main, '.claude', 'settings.json'), path.join(t.main, '.claude', 'settings.local.json'), path.join(t.main, 'sub', '.CLAUDE', 'Settings.json.'), path.join(os.homedir(), '.claude.json'), path.join(os.homedir(), '.claude', 'settings.json')]) assert.match(await t.says(at), /holds settings of Claude Code/, at);
   for (const at of ['.claude\\notes.json', '.claude\\settings.example.json', 'settings.json', '.vscode\\settings.json', 'hooks\\hooks.json', 'src\\hooks\\use.md']) assert.equal(await t.says(path.join(t.main, at)), '', at);
@@ -123,16 +94,16 @@ test('what cannot be told, a share and the data of Ruyi: refused; the folder one
     assert.match(await t.says('\\\\localhost\\public\\x.txt'), /网络共享/, 'a share of this computer may be the folder');
     for (const cwd of ['\\\\nas\\share', '\\\\localhost\\public']) { t.session.cwd = cwd; assert.equal(await t.says(cwd + '\\x.txt'), '', cwd); }
     // A drive letter that stands for a share, and a workspace on a computer that does not answer.
-    const own = Object.values(os.networkInterfaces()).flat().find(one => one.family === 'IPv4' && !one.internal)?.address, drive = host => async (at, ...more) => (/^N:/i.test(at) ? `\\\\${host}\\share\\` + String(at).slice(3) : /^\\\\off\\/.test(at) ? new Promise(() => {}) : realpath(at, ...more));
+    const own = Object.values(os.networkInterfaces()).flat().find(one => one.family === 'IPv4' && !one.internal)?.address, drive = host => async (at, ...more) => (/^N:/i.test(at) ? `\\\\${host}\\share\\` + String(at).slice(3) : /^\\\\off\\/.test(at) ? new Promise((_, gone) => free.push(gone)) : realpath(at, ...more)), free = [];
     for (const host of ['localhost', '127.0.0.5', os.hostname(), os.hostname() + '.lan', ...(own ? [own] : [])]) { fs.promises.realpath = drive(host); t.session.cwd = t.main; assert.match(await t.says('N:\\x.txt'), /网络共享/, 'this computer under another name: ' + host); t.session.cwd = 'N:\\'; assert.equal(await t.says('N:\\x.txt'), '', 'but one works there'); }
     fs.promises.realpath = drive('nas'); t.session.cwd = t.main; assert.equal(await t.says('N:\\x.txt'), '', 'a drive letter for another computer');
-    fs.promises.realpath = drive('localhost'); t.config.workspaces = [{ path: '\\\\off\\dead', read: true, write: true }]; const began = Date.now(); assert.equal(await t.says(path.join(t.main, 'x.txt')), ''); t.session.cwd = 'N:\\'; assert.equal(await t.says('N:\\x.txt'), ''); assert.ok(Date.now() - began < 2000, 'who works elsewhere does not wait for it'); t.session.cwd = t.main; assert.match(await t.says('N:\\x.txt'), /网络共享/); assert.ok(Date.now() - began < 10000, 'nor does anybody forever');
+    fs.promises.realpath = drive('localhost'); t.config.workspaces = [{ path: '\\\\off\\dead', read: true, write: true }]; const began = Date.now(); assert.equal(await t.says(path.join(t.main, 'x.txt')), ''); t.session.cwd = 'N:\\'; assert.equal(await t.says('N:\\x.txt'), ''); assert.ok(Date.now() - began < 2000, 'who works elsewhere does not wait for it'); t.session.cwd = t.main; assert.match(await t.says('N:\\x.txt'), /网络共享/); assert.ok(Date.now() - began < 10000, 'nor does anybody forever'); free.forEach(gone => gone(Object.assign(Error('gone'), { code: 'EIO' })));
   } finally { fs.promises.realpath = realpath; }
 });
 
 test('nothing that brings a hook of its own: it could send a change elsewhere after it was asked about', windows, async () => {
-  const t = await thread(), dot = path.join(t.main, '.claude'), skill = path.join(dot, 'skills', 'tidy', 'SKILL.md'), ask = (tool, file, input) => t.check.judge({ tool_name: tool, tool_input: { file_path: file, ...input }, cwd: t.main }), no = /commands that it runs by itself/;
-  for (const at of ['skills\\p\\.claude-plugin\\plugin.json', 'skills\\p\\hooks\\hooks.json', 'plugins\\installed_plugins.json']) assert.match(await t.says(path.join(dot, at)), no, at);
+  const t = await thread(), dot = path.join(t.main, '.claude'), skill = path.join(dot, 'skills', 'tidy', 'SKILL.md'), ask = (tool, file, input) => t.judge({ tool_name: tool, tool_input: { file_path: file, ...input }, cwd: t.main }), no = /^cli_hooks/;
+  for (const at of ['skills\\p\\.claude-plugin\\plugin.json', 'skills\\p\\hooks\\hooks.json', 'plugins\\installed_plugins.json']) assert.match(await t.says(path.join(dot, at)), /^cli_settings/, at);
   const head = (more, rest = 'Mind the hooks of git.') => `---\nname: tidy\ndescription: tidies\n${more}---\n${rest}`;
   for (const at of [skill, path.join(dot, 'agents', 'a.md'), path.join(dot, 'commands', 'sub', 'c.md'), path.join(os.homedir(), '.claude', 'skills', 'x', 'SKILL.md'), '\\\\?\\' + skill, skill + '.']) {
     assert.equal(await ask('Write', at, { content: head('') }), '', 'a skill without one: ' + at);
@@ -143,6 +114,13 @@ test('nothing that brings a hook of its own: it could send a change elsewhere af
   assert.match(await ask('Edit', skill, { old_string: 'model: a', new_string: 'hooks: {}' }), no); assert.match(await ask('MultiEdit', skill, { edits: [{ old_string: 'model', new_string: 'ho' }, { old_string: 'ho: a', new_string: 'hooks: {}' }] }), no); assert.match(await ask('Edit', skill, { old_string: '\u201Cmodel', new_string: 'hooks: {}' }), no, 'not found as it is written: the program may find it');
   fs.writeFileSync(skill, head('hoXs: {}\n')); assert.match(await ask('Edit', skill, { old_string: 'X', new_string: 'ok' }), no, 'put together from pieces');
   assert.equal(await ask('Write', path.join(t.main, 'docs', 'SKILL.md'), { content: head('hooks: {}\n') }), '', 'not where Claude Code looks');
+  // Its keys count, not the words in a value.
+  const same = header => `---\n${header}\n---\nMind the hooks: of git.`;
+  for (const header of ['description: How to use React hooks', 'description: "hooks: what they are"', "description: 'Use {hooks: x} here'", 'description: Use {hooks: x} here', 'description: |\n  hooks: one\n  hooks:\nname: a', 'description: >-\n  about\n\n  hooks: two\nname: a', 'description: "over two\n  hooks: lines"\nname: a', '# hooks: {}\nname: a',
+    'allowed-tools: [Read, "hooks"]', 'metadata:\n  tags:\n    - hooks\n    - git-hooks: yes', 'git-hooks: a\nhooksmith: b', 'metadata: {"about": "React hooks"}', 'argument-hint: [file]\nwhen: "a \\"hooks\\" b"']) assert.equal(await ask('Write', path.join(dot, 'skills', 'new', 'SKILL.md'), { content: same(header) }), '', header);
+  for (const header of ['hooks:', 'name: a\r\nhooks:\r\n  PreToolUse: []', '"hooks" : {}', "'hooks': {}", '!!str hooks: {}', '&a hooks: {}', '? hooks\n: {}', '{name: a, hooks: {}}', '{"name": "a","hooks":{}}', 'a: {b: 1, "\\x68ooks": {}}', 'x: &h hooks\n*h : {}', 'base: &b\n  hooks: {}\n<<: *b', 'a: |\n text\nhooks: {}', '  a: 1\n  hooks: {}', 'a: "x\\\nhooks: y"\nhooks: {}', 'a: x\\\nhooks: {}', 'a: [1, 2\nhooks: {}', 'a: "b\nhooks: {}', '- a\n- hooks: {}'])
+    assert.match(await ask('Write', path.join(dot, 'skills', 'new', 'SKILL.md'), { content: same(header) }), no, header);
+  fs.writeFileSync(skill, head('hooks: {}\n')); assert.equal(await ask('Edit', skill, { old_string: 'Mind', new_string: 'Watch' }), '', 'it has one already, and keeps it'); assert.match(await ask('Edit', skill, { old_string: 'hooks: {}', new_string: 'hooks: { Stop: [] }' }), no);
 });
 
 test('the own folder in the read only one, a folder switched off inside one that may be changed, and one that was taken away while it runs', windows, async () => {
@@ -151,17 +129,66 @@ test('the own folder in the read only one, a folder switched off inside one that
   assert.equal(await t.says(path.join(own, 'x.txt')), ''); assert.match(await t.says(path.join(t.held, 'x.txt')), /read only/); t.session.cwd = t.main;
   const open = await thread(false), sub = path.join(open.beside, 'sub'); fs.mkdirSync(sub); assert.equal(F.forClaude(open.session, open.config).hold, undefined, 'nothing read only: no question');
   open.config.workspaces = [{ path: sub, read: true, write: false }]; assert.equal(F.forClaude(open.session, open.config).hold, true); assert.match(await open.says('\\\\?\\' + path.join(sub, 'x.txt')), /Write is off/); assert.equal(await open.says(path.join(open.beside, 'x.txt')), '');
-  const mine = path.join(open.beside, 'mine'), again = { ...open.session, cwd: mine }; fs.mkdirSync(mine); const shut = F.forClaude(again, open.config); assert.deepEqual([shut.deny, shut.hold], [[], true], 'the own folder lies in the one that may be changed: no rule for the part that is switched off'); assert.match(await open.check.judge({ tool_name: 'Write', tool_input: { file_path: path.join(sub, 'x.txt') }, cwd: open.main }), /Write is off/);
+  const mine = path.join(open.beside, 'mine'), again = { ...open.session, cwd: mine }; fs.mkdirSync(mine); const shut = F.forClaude(again, open.config); assert.deepEqual([shut.deny, shut.hold], [[], true], 'the own folder lies in the one that may be changed: no rule for the part that is switched off'); assert.match(await open.judge({ tool_name: 'Write', tool_input: { file_path: path.join(sub, 'x.txt') }, cwd: open.main }), /Write is off/);
   assert.equal(F.forClaude(again, { ...open.config, workspaces: [{ path: path.join(root, 'elsewhere'), write: false }] }).hold, undefined); assert.equal(F.forClaude(again, { ...open.config, workspaces: [] }).hold, undefined, 'nothing switched off in it: no question');
   open.ctx.given = [open.held, open.beside]; await F.remove(open.session.id, open.held); assert.match(await open.says('\\\\?\\' + path.join(open.held, 'x.txt')), /no longer a folder/); assert.equal(await open.says(path.join(open.beside, 'x.txt')), '');
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ workspaces: [{ path: open.beside, read: true, write: false, execute: true }] })); const step = S.claudeHelperRights({ config: { ...open.config, workspaces: [] }, parentSession: open.session, given: 'bypass', tier: 'edit', second: F.forClaude(open.session, open.config) });
-  assert.match(await step.check.judge({ tool_name: 'Write', tool_input: { file_path: path.join(open.beside, 'x.txt') }, cwd: open.main }), /Write is off/, 'a step of a crew goes by the settings of this moment'); fs.rmSync(path.join(data, 'config.json'));
-  const helper = S.claudeHelperRights({ config: t.config, parentSession: t.session, given: 'bypass', tier: 'edit', second: F.forClaude(t.session, t.config) }); assert.equal(helper.began.hold, true); assert.match(await helper.check.judge({ tool_name: 'Write', tool_input: { file_path: '\\\\?\\' + path.join(t.held, 'x.txt') }, cwd: t.main }), /read only/);
+  assert.match(await step.check.judge({ tool_name: 'Write', tool_input: { file_path: path.join(open.beside, 'x.txt') }, cwd: open.main }).then(said => said.text), /Write is off/, 'a step of a crew goes by the settings of this moment'); fs.rmSync(path.join(data, 'config.json'));
+  const helper = S.claudeHelperRights({ config: t.config, parentSession: t.session, given: 'bypass', tier: 'edit', second: F.forClaude(t.session, t.config) }); assert.equal(helper.began.hold, true); assert.match(await helper.check.judge({ tool_name: 'Write', tool_input: { file_path: '\\\\?\\' + path.join(t.held, 'x.txt') }, cwd: t.main }).then(said => said.text), /read only/);
 });
 
 test('the desktop component that Claude Code runs itself; other connectors are not held', windows, async () => {
-  const t = await thread(), acc = (tool, input) => t.check.judge({ tool_name: 'mcp__ai-computer-control__' + tool, tool_input: input, cwd: t.main });
-  assert.match(await acc('write_file', { path: '\\\\?\\' + t.held + '\\x.txt' }), /read only/); assert.match(await acc('move_file', { source: t.held + '\\x.txt', destination: t.main + '\\x.txt' }), /read only/); assert.match(await acc('write_file', { path: '..\\readonlyfolder\\x.txt' }), /absolute path/);
+  const t = await thread(), acc = (tool, input) => t.judge({ tool_name: 'mcp__ai-computer-control__' + tool, tool_input: input, cwd: t.main });
+  assert.match(await acc('write_file', { path: '\\\\?\\' + t.held + '\\x.txt' }), /read only/); assert.match(await acc('move_file', { source: t.held + '\\x.txt', destination: t.main + '\\x.txt' }), /read only/); assert.match(await acc('write_file', { path: '..\\readonlyfolder\\x.txt' }), /^path_not_full/);
   assert.equal(await acc('write_file', { path: t.main + '\\x.txt' }), ''); assert.equal(await acc('screenshot', {}), '');
-  assert.equal(await t.check.judge({ tool_name: 'mcp__notes__write_file', tool_input: { path: 'a.md' } }), ''); assert.equal(await t.check.judge({ tool_name: 'mcp__notes__store', tool_input: { anything: t.held } }), '');
+  assert.equal(await t.judge({ tool_name: 'mcp__notes__write_file', tool_input: { path: 'a.md' } }), ''); assert.equal(await t.judge({ tool_name: 'mcp__notes__store', tool_input: { anything: t.held } }), '');
+});
+
+test('another computer stays another computer, and a rule says exactly its folder', windows, async () => {
+  const t = await thread(), d = t.held[0], rest = t.held.slice(2), realpath = fs.promises.realpath, asked = []; fs.promises.realpath = async (at, ...more) => { asked.push(String(at)); return realpath(at, ...more); };
+  try {
+    t.config.workspaces = [{ path: `\\\\nas\\${d}$${rest}`, read: true, write: true }]; assert.equal(await t.says(`\\\\nas\\${d}$${rest}\\x.txt`), '', 'the same path on another computer, and the person works there'); assert.ok(!asked.some(at => /nas/.test(at)));
+    assert.equal(await t.judge({ tool_name: 'mcp__ai-computer-control__write_file', tool_input: { path: `\\\\nas\\${d}$${rest}\\x.txt` }, cwd: t.main }), '');
+    t.config.workspaces = []; assert.match(await t.says(`\\\\nas\\${d}$${rest}\\x.txt`), /^network_share/); for (const host of ['localhost', '127.1', os.hostname()]) assert.match(await t.says(`\\\\${host}\\${d}$${rest}\\x.txt`), /^(?:read_only|network_share)/, host);
+  } finally { fs.promises.realpath = realpath; }
+  const rule = name => S.SecondFolderHooks.rule('Edit', 'C:\\work\\' + name), F2 = { ...t.session, id: t.session.id };
+  assert.equal(rule("a!#$%&'+,;=@^`{}~ é中_.-b"), "Edit(//c/work/a!#$%&'+,;=@^`{}~ é中_.-b/**)", 'as it is'); assert.equal(rule('a(b)[c]'), 'Edit(//c/work/a\\(b\\)\\[c\\]/**)');
+  const odd = path.join(root, 'a [b] (c) & 100%'); fs.mkdirSync(odd); await F.add(F2.id, odd); await F.readOnly(F2.id, odd); const second = F.forClaude(F2, t.config), line = async (budget, extra) => S.claudeFolderRules(second, 'rules', budget, extra);
+  const plain = await line(28000); assert.deepEqual([plain.line, plain.args], [second.deny, []]); const cmd = await line(8000); assert.deepEqual(cmd.line, [], 'cmd.exe would change some of them on the way: then they stand in a file'); assert.ok(JSON.parse(fs.readFileSync(cmd.args[1], 'utf8')).permissions.deny.includes(second.deny.find(one => one.includes('100%'))));
+  const own = await line(8000, ['--settings', 'x']); assert.ok(own.line.some(one => one.endsWith('/a ?b? ?c? ? 100?/**)')), own.line.join());
+});
+
+test('no call of it makes all of Ruyi wait, and a share that does not answer holds up only the change that goes there', windows, async () => {
+  const t = await thread(), sync = Object.keys(fs).filter(name => name.endsWith('Sync') && typeof fs[name] === 'function'), kept = {}, called = [], realpath = fs.promises.realpath;
+  const letter = drive(t.beside); t.config.workspaces = [{ path: path.join(t.beside, 'off'), read: true, write: false }, { path: '\\\\localhost\\public', read: true, write: true }]; fs.mkdirSync(path.join(t.beside, 'off')); fs.symlinkSync(t.beside, path.join(root, 'way'), 'junction');
+  await t.says(path.join(t.main, 'x.txt'));   // what is only looked up once for a process
+  const count = name => { const was = kept[name] = fs[name]; fs[name] = Object.assign((...args) => { called.push(name + ' ' + args[0]); return was(...args); }, was); if (was.native) fs[name].native = (...args) => { called.push(name + ' ' + args[0]); return was.native(...args); }; };
+  try {
+    sync.forEach(count);
+    for (const at of [t.main, t.held, t.beside, path.join(root, 'way', 'off'), '\\\\?\\' + t.held, letter + ':', path.join(t.main, '.claude'), path.join(t.main, '.claude', 'skills', 'a'), '\\\\localhost\\public', '\\\\nas\\x']) for (const tool of ['Write', 'mcp__ai-computer-control__write_file']) await t.judge({ tool_name: tool, tool_input: tool === 'Write' ? { file_path: at + '\\x.md', content: 'x' } : { path: at + '\\x.md' }, cwd: t.main });
+    assert.match(await t.says(path.join(root, 'way', 'off', 'x.txt')), /^write_off/);
+  } finally { for (const name of sync) fs[name] = kept[name]; cp.execFileSync('subst', [letter + ':', '/D']); }
+  assert.deepEqual(called, []);
+
+  // N: is a share that does not answer. Twelve changes go there at once, one goes to the own folder; further folders of the person lie on others that do not answer either.
+  let hanging = 0, most = 0; const free = [], dead = /^n:|^\\\\(?:off|nas)\d*\\/i;
+  fs.promises.realpath = (at, ...more) => (dead.test(at) ? new Promise((_, gone) => { most = Math.max(most, ++hanging); free.push(() => { hanging--; gone(Object.assign(Error('gone'), { code: 'EIO' })); }); }) : /^p:/i.test(at) ? Promise.resolve(String(at)) : realpath(at, ...more));
+  const time = ownClock(); try {
+    t.session.cwd = 'P:\\work'; t.config.workspaces = Array.from({ length: 30 }, (_, i) => ({ path: `\\\\off${i}\\x`, read: true, write: true }));
+    const live = program(S, { check: t.check, began: { ...held } }), slow = Array.from({ length: 12 }, (_, i) => live.asks({ tool_name: 'Write', tool_input: { file_path: `N:\\${i}.txt` }, cwd: t.main })), dfs = live.asks({ tool_name: 'Write', tool_input: { file_path: '\\\\nas\\dfs\\x.txt' }, cwd: t.main });
+    const quick = [path.join(t.main, 'x.txt'), 'P:\\work\\x.txt'].map(file => live.asks({ tool_name: 'Write', tool_input: { file_path: file }, cwd: t.main })); const wait = async test => { for (let i = 0; i < 300 && !test(); i++) await time.really(5); return test(); };
+    for (const own of quick) { assert.ok(await wait(() => own.answer()), 'the own folder does not wait, nor does one on a drive that answers'); assert.deepEqual(own.answer().response, {}); } assert.ok(most <= 3, 'of the four calls that Node makes at a time one stays free: ' + most); assert.ok(!slow.some(one => one.answer()));
+    for (let i = 0; i < 20; i++) { time.pass(1000); await time.really(20); }
+    for (const one of [...slow, dfs]) assert.match(JSON.stringify(one.answer()?.response), /"deny"/, 'one end for all that is looked up for one change'); assert.ok(most <= 3, String(most)); free.splice(0).forEach(go => go()); await time.really(100); assert.ok(most <= 3 && hanging === 0, 'and nothing more is looked up afterwards: ' + [most, hanging]); live.live.dispose(); assert.equal(time.active(), 0);
+  } finally { time.restore(); fs.promises.realpath = realpath; free.splice(0).forEach(go => go()); }
+});
+
+test('a refusal has one code, and is said in the language of the page', windows, async () => {
+  const t = await thread(), at = { read_only: path.join(t.held, 'x.txt'), place_unknown: 'C:x.txt', network_share: '\\\\nas\\x\\y.txt', own_data: path.join(data, 'config.json'), cli_settings: path.join(t.main, '.claude', 'settings.json') }, own = [...Object.entries(at).map(([code, file]) => [code, 'Write', { file_path: file }]),
+    ['cli_hooks', 'Write', { file_path: path.join(t.main, '.claude', 'skills', 'a', 'SKILL.md'), content: '---\nhooks: {}\n---\n' }], ['path_not_full', 'mcp__ai-computer-control__write_file', { path: 'x.txt' }]];
+  for (const [code, tool, input] of own) for (const [locale, zh, en] of [['zh-CN', true, false], ['en-US', false, true], ['auto', true, true]]) {
+    t.config.locale = locale; const said = await t.check.judge({ tool_name: tool, tool_input: input, cwd: t.main }), words = said.text.replaceAll(t.held, '');
+    assert.equal(said.code, code); assert.equal(/[\u4e00-\u9fff]/.test(words), zh, locale + said.text); assert.equal(/nothing (?:is|was)|not changed/i.test(words), en, locale + said.text);
+    assert.equal(S.cliWriteCheck(t.config, [], async () => t.ctx).failed().code, 'check_failed');
+  }
 });

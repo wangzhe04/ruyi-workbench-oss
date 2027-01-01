@@ -246,8 +246,8 @@ function spawnWb() {
     // 收尾只有一份(10b):落盘前先把磁盘账本合并进来,再盖章 —— 反过来的话章会被合并连同 mission 整份换掉。
     // 行为由 unit/turn-end.test.js 在三个引擎上钉;这里只钉先后。
     const end = src.slice(src.indexOf('async function finish(turn) {'));
-    const mergeAt = end.indexOf('await readChanges(session, turn.ownTodos);'), stampAt = end.indexOf('await finalizeMissionAfterTurn(session, how)');
-    ok(mergeAt > 0 && stampAt > mergeAt && /mergeMissionBeforeSave\(session, disk\);/.test(src),
+    const mergeAt = end.indexOf('await readChanges(session);'), stampAt = end.indexOf('await finalizeMissionAfterTurn(session, how)');
+    ok(mergeAt > 0 && stampAt > mergeAt,
       's 收尾先落盘前合并、再盖当前轮 result 章（不沿用上一轮交付，也不被合并盖掉）');
     ok(/result: \(session\.mission && session\.mission\.result\) \|\| null,/.test(src), 's 13d 快照带 result');
     ok(/const fold = foldTurnSummaries\(session\);/.test(src), 's 13d 折叠走 foldTurnSummaries(NaN bug 修复)');
@@ -265,8 +265,7 @@ function spawnWb() {
     // 以及 app.js 里 runPreviewMissionControlTurn 那条 await)随交办台一起退役 —— 它们钉的 DOM 与
     // 函数都已不存在。服务端那一侧(本文件上下文全部 src 断言)一条没动,「归档保留完整正文」这件
     // 用户可见的事仍由上面那条与真回合跑出来的 resultHistory 断言钉着。
-    ok(/reg\.session\.mission\.result = session\.mission && session\.mission\.result \|\| null;/.test(src), 's 13 update 分支把磁盘权威 result 同步回活回合(防回合收尾覆盖丢失新章)');
-    ok(/reg\.session\.mission\.resultHistory = Array\.isArray\(session\.mission && session\.mission\.resultHistory\) \? session\.mission\.resultHistory\.slice\(-10\) : \[\]\;/.test(src), 's 13 update 分支把磁盘权威 resultHistory 同步回活回合');
+    // 路由盖的章和归档的旧章怎么到活回合手里、又怎么不被回合收尾盖掉:unit/progress-writers.test.js 用真回合钉着(02i)。
     ok(/if \(await maybeFinalizeMission\(session, 'driver'\)\)/.test(src), 's 10 驱动器机器验收全 done 补盖 complete 章(收工卡有验收报告)');
 
   } finally {

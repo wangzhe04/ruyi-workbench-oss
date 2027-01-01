@@ -311,6 +311,10 @@ const now = () => (globalThis.performance && typeof globalThis.performance.now =
   ? globalThis.performance.now()
   : Date.now());
 
+// 连同 visibility：窄窗口里线程盖在管家上面时，他那一整块还占着位置，只是看不见（css/looks/next.css）。
+const inSight = node => Boolean(node?.isConnected && (typeof node.checkVisibility !== 'function' || node.checkVisibility({ visibilityProperty: true })));
+// 框里此刻的话归哪条线程：手上的，或刚点的、还没读出来的那条；'' = 还没有线程，或这个框不分线程。
+const aimOf = box => { const drafts = draftsOf(box); return drafts ? drafts.speaksFor() || drafts.coming?.() || '' : ''; };
 // New look (3.5): the microphone never changes its width. What it has to say stands on the upper edge of the box, in words. null: the page of today.
 function edgeWords(phase, time, t) {
   if (globalThis.document?.documentElement?.getAttribute?.('data-look') !== 'next') return null;
@@ -408,7 +412,9 @@ export function createComposerVoice({
   function threadGone(event) {
     if (current && current.thread && event.detail && event.detail.id === current.thread) current.thread = draftsOf(input())?.speaksFor() === '' ? '' : null;
   }
-  try { globalThis.document.addEventListener('ruyi:thread-shown', threadShown); globalThis.document.addEventListener('ruyi:thread-gone', threadGone); } catch { /* 同上 */ }
+  // 对着一条还没读出来的线程开的口，又去点了别的：说过的归先点的那条，与打的字同一条规矩（composer-drafts.js leaveAhead）。
+  function threadOpening({ detail }) { if (current?.coming && current.thread === '' && detail?.id !== current.coming) { current.thread = current.coming; stop(); } }
+  try { globalThis.document.addEventListener('ruyi:thread-opening', threadOpening); globalThis.document.addEventListener('ruyi:thread-shown', threadShown); globalThis.document.addEventListener('ruyi:thread-gone', threadGone); } catch { /* 同上 */ }
 
   function announce(text) {
     if (live) live.textContent = text;
@@ -631,11 +637,12 @@ export function createComposerVoice({
     const blocked = privacyVoiceFailure(state?.config, state?.status);
     if (blocked) { fail(blocked.key); input()?.focus(); return; }
     const mine = ++attempt;
+    const meant = aimOf(input()), astray = () => { if (inSight(button) && (!meant || aimOf(input()) === meant)) return false; cancel(); return true; };   // 说给谁在按下这一刻就定了。等预热、等麦克风、等会话的时候，输入框可能被盖住，也可能换了线程：那就不录了
     errorKey = '';
     phase = 'starting';
     bindEscape(true);
     paint();
-    if (composerVoiceNeedsWarmup(state && state.config) && !(await warmUp(mine))) return;
+    if (composerVoiceNeedsWarmup(state && state.config) && (!(await warmUp(mine)) || astray())) return;
     const afterWarmup = privacyVoiceFailure(state?.config, state?.status);
     if (afterWarmup) { fail(afterWarmup.key); input()?.focus(); return; }
     let media = null;
@@ -648,7 +655,7 @@ export function createComposerVoice({
       if (privacy) input()?.focus();
       return;
     }
-    if (mine !== attempt || phase !== 'starting') { releaseTracks(media); return; }
+    if (mine !== attempt || phase !== 'starting' || astray()) { releaseTracks(media); return; }
     const afterMic = privacyVoiceFailure(state?.config, state?.status);
     if (afterMic) { releaseTracks(media); fail(afterMic.key); input()?.focus(); return; }
     // 一次录音 = 一个 session：各段按先后排队转写（queue 是一条 Promise 链，保证字按说的顺序落进输入框）。
@@ -659,7 +666,7 @@ export function createComposerVoice({
     if (composerVoiceStreamConfigured(state && state.config) && streamCapable()) {
       try { await startStreaming(media, session); }
       catch (error) { const privacy = privacyVoiceFailure(state?.config, state?.status) || privacyFailure(error); if (privacy) { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); session.discard = true; fail(voiceErrorKey(privacy.code)); input()?.focus(); return; } sx = null; try { notify(t('composer.voice.error.streamFallback'), ''); } catch { /* 无托盘宿主 */ } }
-      if (mine !== attempt || phase !== 'starting') { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); return; }
+      if (mine !== attempt || phase !== 'starting' || astray()) { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); return; }
       const afterStream = privacyVoiceFailure(state?.config, state?.status);
       if (afterStream) { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); session.discard = true; fail(afterStream.key); input()?.focus(); return; }
     }
@@ -678,7 +685,7 @@ export function createComposerVoice({
         return;
       }
     }
-    session.thread = draftsOf(input())?.speaksFor();
+    session.thread = draftsOf(input())?.speaksFor(); session.coming = session.thread === '' ? draftsOf(input()).coming?.() : '';
     current = session;
     startedAt = now();
     phase = 'recording';
@@ -921,7 +928,7 @@ export function createComposerVoice({
   function tick() {
     if (phase === 'warming') {
       // 加载中按钮被拆掉／所在视角被收起：不等了（模型在服务端照装，下一次点击就是热的）。否则装好时会替一个看不见的输入框开麦克风。
-      if (!button || !button.isConnected || (typeof button.checkVisibility === 'function' && !button.checkVisibility())) { cancel(); return; }
+      if (!inSight(button)) { cancel(); return; }
       paint();   // 计时走一格
       return;
     }
@@ -934,10 +941,7 @@ export function createComposerVoice({
       return;
     }
     // 按钮已不在屏上（被拆掉、或所在视角被收起）还在录，就是在偷录 —— 当场取消。
-    if (!button || !button.isConnected || (typeof button.checkVisibility === 'function' && !button.checkVisibility())) {
-      cancel();
-      return;
-    }
+    if (!inSight(button)) { cancel(); return; }
     paint();
   }
 

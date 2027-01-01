@@ -143,14 +143,22 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
   const rows = Array.isArray(messages) ? messages : [];
   const activeTurnSeq = Number(options.activeTurnSeq);
   const hasLiveTurn = options.hasLiveTurn === true;
-  const turnsWithSteerSegment = new Set();
+  const inAnswers = new Map(), sentence = (text, attachments) => JSON.stringify([String(text || ''), steerAttachmentKey(attachments || [])]);   // turnSeq -> the sentences that its answer shows
   for (const message of rows) {
-    if (message && message.role === 'assistant' && Array.isArray(message.segments)
-      && message.segments.some(segment => segment && segment.type === 'steer')) {
-      const turnSeq = Number(message.turnSeq != null ? message.turnSeq : message.turnSummary && message.turnSummary.turnSeq);
-      if (Number.isFinite(turnSeq)) turnsWithSteerSegment.add(turnSeq);
-    }
+    const steers = message && message.role === 'assistant' && Array.isArray(message.segments) ? message.segments.filter(segment => segment && segment.type === 'steer') : [];
+    const turnSeq = Number(message?.turnSeq != null ? message.turnSeq : message?.turnSummary && message.turnSummary.turnSeq);
+    if (steers.length && Number.isFinite(turnSeq)) inAnswers.set(turnSeq, [...(inAnswers.get(turnSeq) || []), ...steers.map(segment => sentence(segment.text, segment.attachments))]);
   }
+  // What the model of its turn has not certainly read stands by itself (05b settleWords): unheard, or heardIn once a later turn has read it. In an older thread the answer may have it all the same.
+  const apart = message => message.unheard || message.heardIn;
+  const spare = new Map();   // how often the answer has a sentence beyond the rows that were read
+  const standsAlone = message => {
+    if (!apart(message)) return false;
+    const turnSeq = Number(message.turnSeq), its = sentence(message.content, message.attachments), same = key => key === its, key = turnSeq + its;
+    if (!spare.has(key)) spare.set(key, inAnswers.get(turnSeq).filter(same).length - rows.filter(row => row?.steered && !apart(row) && Number(row.turnSeq) === turnSeq && same(sentence(row.content, row.attachments))).length);
+    spare.set(key, spare.get(key) - 1);
+    return spare.get(key) < 0;
+  };
   // A turn is drawn once. While a live shell draws the turns from `liveFrom` on, their stored answers wait: an answer is written
   // down before the stream of its turn ends, and whoever reads the thread in between has both.
   const liveStart = options.liveFrom > 0 ? rows.findIndex(row => Number(row?.turnSeq) >= options.liveFrom) : -1;
@@ -170,7 +178,7 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
     if (message && message.steered) {
       const turnSeq = Number(message.turnSeq);
       if ((hasLiveTurn && Number.isFinite(activeTurnSeq) && turnSeq === activeTurnSeq)
-        || (Number.isFinite(turnSeq) && turnsWithSteerSegment.has(turnSeq))) continue;
+        || (Number.isFinite(turnSeq) && inAnswers.has(turnSeq) && !standsAlone(message))) continue;
     }
     visible.push({ message, index });
   }

@@ -106,6 +106,9 @@ test('a turn of Claude Code that does not go by the new level yet: the sentence 
   event('refuses', true); one.state.currentSession = { ...a, updatedAt: at(1), engineRoute: byApi }; one.thread.render(); assert.ok(one.says('permission').endsWith(later), one.says('permission')); one.state.currentSession = { ...a }; one.thread.render();
   assert.ok(event('follows', true).endsWith(now)); assert.ok(!told().includes('Claude Code'), 'nor does the line above the box say it any longer');
   event('refuses', true); sayRights(bar, null); assert.ok(one.says('permission').endsWith(now), 'the turn is over');
+  // A read only folder, and a program that does not take up the check before each change: said once, beside what else is said of the level, until it takes it up.
+  const check = (state, bare) => { turn.consume({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: 'Claude Code', state, bare }); return told(); }, bareLine = t('turnActivity.notice.cliCheckBare', { p1: 'Claude Code' }), rulesLine = t('turnActivity.notice.cliCheckRules', { p1: 'Claude Code' });
+  assert.ok(check('unchecked', true).includes(bareLine)); event('follows', true); assert.ok(told().includes(bareLine), 'the level has nothing to do with it'); assert.ok(check('unchecked', false).includes(rulesLine) && !told().includes(bareLine)); assert.ok(!check('checked', false).includes('Claude Code'));
   // While it runs the menu says so beforehand; for a service of one's own it is the next step.
   assert.ok(!one.open('permission').includes(zh['look.rights.running.cli'])); page.document.getElementById('talkStopBtn').hidden = false; assert.ok(one.open('permission').includes(zh['look.rights.running.cli']));
   one.state.currentSession = { ...a, updatedAt: at(2), engineRoute: byApi }; one.thread.render(); assert.ok(!one.open('permission').includes(zh['look.rights.running.cli']), 'nobody has said who is at work: the thread says it');

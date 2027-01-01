@@ -137,7 +137,7 @@ async function threadFolderSuccessor(sessionId, folder, config) {
   const next = await openThread({ by: old.createdBy === 'steward' ? 'steward' : 'user', title, cwd: folder.cwd, messages: old.messages, engineRoute: old.engineRoute, threadEffort: old.threadEffort ?? null, shape(made) {
     for (const key of ['engineRouteScope', 'permissionMode', 'desktopTools', 'skills', 'memories', 'memoriesExplicit', 'memoryExclusions', 'memoryPins', 'stewardTaint']) if (old[key] !== undefined) made[key] = structuredClone(old[key]);
     // An import forgets who said a sentence (02 sanitizeImportedSessionMessages). Here it stays known: what the steward or a notice said is not the person's word.
-    made.messages = old.messages.map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
+    made.messages = old.messages.map(({ unheard, heardIn, heardMaybe, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
     made.relatedSessionId = old.id;
   } });
   folder.secondLost = await SecondFolderHooks.carry?.(old, next, config) || '';   // said by the page, with the answer to the press
@@ -148,7 +148,7 @@ async function threadFolderContinue(entry, folder, config) {
   const { body, session, runBasis } = entry.turn, owner = entry.executionOwner, words = owner.userWords, asked = permissionModeFrom(body.permissionMode);
   const next = await threadFolderSuccessor(session.id, folder, config);
   // No await from here to the launch: a stop or a newer sentence came before this line, or it finds the words in the new thread.
-  if (!stewardArbiterWaits(entry)) { await deleteSession(next.id); return ''; }
+  if (!stewardArbiterWaits(entry)) { await deleteSession(next.id).catch(() => {}); return ''; }   // the new one is empty of work: the worst is one thread too many
   owner.userWords = [];   // from here on they belong to the new thread: the old turn, when it ends, keeps nothing (13br keepWords)
   const launched = stewardLaunchTurn({ sessionId: next.id, message: words.map(said => said.content).filter(Boolean).join('\n\n'), attachments: words.flatMap(said => said.attachments || []), expectedCwd: folder.cwd,
     source: 'http', byUser: true, permissionMode: asked ? permissionModeNow(session.id, { permissionMode: asked, permissionModeFromRequest: true }, runBasis) : '',   // made stricter while it waited: that holds

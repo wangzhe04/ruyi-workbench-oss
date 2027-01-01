@@ -454,7 +454,8 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
     head.mission.changeSeq = revision;
     head.mission.updatedAt = nowIso();
     bumpSessionDiskWriteSeq(sid);   // 头被改写:在此之前读到头的装载不得再回写旧副本
-    await writeSessionHead(sid, JSON.stringify(head, null, 2));
+    try { await writeSessionHead(sid, JSON.stringify(head, null, 2)); } finally { bumpSessionDiskWriteSeq(sid); }   // 前后各一次:写到一半时开读的装载拿到的可能是旧头
+    progressWritten(sid, ProgressLedger.look(head));
     const normalized = normalizeMissionChangePayload(payload);
     await appendMissionChangeRecord(sid, {
       schemaVersion: 1,
@@ -472,6 +473,14 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
 }
+// 头落了盘(写链内):写的那一份记下文件现在怎么说,在跑的那一份也当场听到 —— 它要跑几小时,提示词、驱动器、页面快照看的都是它。
+// 在跑 = 有子进程,或者正在收尾、验收、两个自动回合之间(turnSettlers 里的 owner.session,10 runSessionTurn)。
+function progressWritten(id, now, writer) {
+  const at = sessionDiskWriteSeqOf(id); sessionTaskOnDisk.set(id, now.began);
+  if (writer) ProgressLedger.note(writer, now, at);
+  for (const copy of new Set([activeChildren.get(id)?.session, turnSettlers.get(id)?.session])) if (copy && copy !== writer) ProgressLedger.take(copy, now, at);
+}
+const sessionTaskOnDisk = new Map();   // sessionId -> 头上那个任务的 createdAt(没有任务 = '')。头只有本进程写,所以不用读盘就知道
 // 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。带回调时在写链内发布结果，写入错误交给调用方。
 function changeSessionHead(sessionId, change, onCommit) {
   const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
@@ -479,16 +488,35 @@ function changeSessionHead(sessionId, change, onCommit) {
     const head = JSON.parse(await readSessionHeadText(sid));
     if (change(head) === false) return false;
     bumpSessionDiskWriteSeq(sid);
-    await writeSessionHead(sid, JSON.stringify(head, null, 2));
+    try { await writeSessionHead(sid, JSON.stringify(head, null, 2)); } finally { bumpSessionDiskWriteSeq(sid); }
+    progressWritten(sid, ProgressLedger.look(head));
     onCommit?.();
     return true;
   }).catch(error => { if (onCommit) throw error; return false; });
   sessionWriteChains.set(sid, w);
   return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
+// Only to look, in the same chain: what `look` does (it does not wait for anything) belongs to one step with the reading. It gets { head }, or { trouble }:
+//   busy = it cannot be read at the moment, damaged = there is something else than the head of this thread, missing = there is none
+function lookAtSessionHead(sessionId, look) {
+  const sid = String(sessionId || '');
+  return runKeyedChain(sessionWriteChains, sid, async () => {
+    for (let attempt = 0; ; attempt += 1) {
+      try { const head = JSON.parse(await readSessionHeadText(sid)); return look(sessionHeadIsOf(head, sid) ? { head } : { trouble: 'damaged' }); }
+      catch (error) {
+        const code = String(error?.code || '');
+        if (code === 'ENOENT') return look({ trouble: 'missing' });
+        if (error instanceof SyntaxError || code.startsWith('work_data')) return look({ trouble: 'damaged' });
+        if (attempt >= SESSION_HEAD_READ_RETRIES) return look({ trouble: 'busy' });
+        await new Promise(resolve => setTimeout(resolve, 5 + attempt * 10));
+      }
+    }
+  });
+}
 // 正文正被别的程序占着时整份存不上,头却写得了:只把「不再自动推进」写进头(06e 驱动器收手)。
-const disarmMissionInHead = sessionId => changeSessionHead(sessionId, head => {
-  if (head?.mission?.autoMode !== 'until-done') return false;
+// began: 是哪个任务(它的 createdAt)。头上已经换成后来的那个,就不归这里管。
+const disarmMissionInHead = (sessionId, began) => changeSessionHead(sessionId, head => {
+  if (head?.mission?.autoMode !== 'until-done' || head.mission.createdAt !== began) return false;
   head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
 });
 // 回合跑着的时候改的权限:整份要等回合收尾才存,一个回合可以跑几小时 —— 这期间程序关了、断电了,改严的那一档不能跟着没了。
@@ -1357,13 +1385,8 @@ function isStrictSessionBodyPrefix(entries, record) {
 // 时一并补齐 —— 它会被合法地缩短（被停止的回合弹掉悬空的 user 行、压缩），消息更短才是
 // 「这是一份旧副本」的证据。就地往调用方的数组里补，返回 true 表示补过（头计数要重算）。
 // 两份都读完、逐行核对后才改数组。只补了一份就失败，重试时会认不出旧副本。
-async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) {
+async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory, older = false) {
   const msgRec = state.msg, provRec = state.prov;
-  if (!provRec && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.provider);
-  if (!isStrictSessionBodyPrefix(messages, msgRec)) {
-    if (state.pending && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.messages);
-    return false;
-  }
   const tail = async (file, record, from) => {
     const body = await readSessionBodyFile(state.pending ? file + '.prevbody' : file);
     if (body?.locked) WorkDataStore.refuseSealed();
@@ -1371,6 +1394,17 @@ async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) 
       || body.lines.some((line, i) => !sessionBodyLineMatches(record, i, line))) throw storageFailure('storage.read_failed', file);
     return body.entries.slice(from);
   };
+  if (!provRec && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.provider);
+  if (!isStrictSessionBodyPrefix(messages, msgRec)) {
+    if (state.pending && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.messages);
+    if (!older || !provRec) return false;
+    // A round came since this copy was read, and something in a line from before has changed with it (a word that was said meanwhile is marked as heard). Written
+    // as it is, the copy would take the whole round away. What is stored stands; a line that only the copy has comes after it.
+    const all = await tail(bp.messages, msgRec, 0), history = await tail(bp.provider, provRec, 0), line = m => JSON.stringify([m?.role, m?.createdAt, m?.sendId, m?.backgroundJobId, m?.content]), there = new Set(all.map(line));
+    const own = messages.filter(m => !there.has(line(m))); messages.splice(0, messages.length, ...all, ...own); providerHistory.splice(0, providerHistory.length, ...history);
+    logEvent({ kind: 'session_stale_copy_replaced', sessionId: id, messages: all.length, own: own.length });
+    return true;
+  }
   const newer = await tail(bp.messages, msgRec, messages.length);
   const history = isStrictSessionBodyPrefix(providerHistory, provRec) ? await tail(bp.provider, provRec, providerHistory.length) : [];
   if (state.pending && providerHistory.length + history.length < provRec.count) throw storageFailure('storage.read_failed', bp.provider);
@@ -2029,6 +2063,34 @@ function sessionStampSeenRound(session, owner) {
 // The last round of a thread that was seen since the program began (13cd). Whoever read the thread before that and saves it afterwards (a pin, a new name, a
 // round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
 const sessionSeenHighWater = new Map();
+// The highest round that this process has written for a thread: a round is never taken back (rewinding keeps the number, too). Whoever read the thread before
+// that round and saves it afterwards holds an older number and what the round before had left in the head. saveSession gives him the words that came since
+// (rebaseStaleSessionBody), and here what belongs to them: without the number the thread would count as put away again, and as not gone on since.
+const sessionRoundHighWater = new Map();
+const SESSION_ROUND_FIELDS = ['turnSeq', 'seenTurnSeq', 'stewardLastTurn', 'stewardTaint', 'claudeSessionId', 'claudeSessionRouteKey', 'claudeSessionRequestedModel', 'claudeSessionModel', 'claudeSessionCwd', 'injectedIndexHash'];
+// The head on the disk, if a later round stands there than this copy has; {} if there is none to ask, then what this process remembers counts. undefined: this copy has
+// the latest. null: nobody is ahead of it, so it is no old copy, although the process remembers a later round (sessionOlderFile).
+async function sessionLaterRound(session) {
+  const round = Number(session.turnSeq) || 0;
+  if (!(round < sessionRoundHighWater.get(session.id))) return undefined;
+  const now = safeJsonParse(await readForUpdate(sessionPath(session.id), () => readSessionHeadText(session.id)), null);
+  if (now?.id !== session.id) return {};
+  if (Number(now.turnSeq) > round) return now;
+  sessionOlderFile(now); return null;
+}
+// `now` is the head as it is on the disk, and nobody is writing. If the process remembers a later round or a later rewind than that, an older file was put in the place
+// of this thread's while the program runs (a copy from another day). What came later is not about that file. Taken for a fact it would make an old copy of every save: the
+// model would not get the new words, or nothing would be saved any more, and the new answers would count as seen and the thread as put away.
+function sessionOlderFile(now) {
+  const id = now.id, last = Number(now.turnSeq) || 0, gen = Number(now.rewindGen) || 0, seen = Number(now.seenTurnSeq);
+  if (!(last < sessionRoundHighWater.get(id) || gen < sessionRewindGenHighWater.get(id))) return;
+  if (sessionRoundHighWater.has(id)) sessionRoundHighWater.set(id, last);
+  if (gen) sessionRewindGenHighWater.set(id, gen); else sessionRewindGenHighWater.delete(id);
+  if (sessionSeenHighWater.get(id) > last) if (seen >= 0) sessionSeenHighWater.set(id, seen); else sessionSeenHighWater.delete(id);
+  notePlace(id, { archivedTurnSeq: now.archivedTurnSeq ?? null, missionId: now.missionId });   // for the copies that were read before this moment
+  logEvent({ kind: 'session_older_file_taken', sessionId: id, turnSeq: last, rewindGen: gen });
+}
+function sessionTakeFields(session, now, fields) { for (const field of fields) if (now[field] === undefined) delete session[field]; else session[field] = now[field]; }
 // 4.0: where a thread stands in the list on the left. archivedTurnSeq is the round at which the person put it away (13cg); with its next round it stands in the
 // list again by itself (sessionMeta says which). missionId is the task it belongs to (moveThreadToMission). Both are written into the head at once, also while
 // the thread runs, and noted here: a copy that was read before and is saved later (the running round holds one) takes the note, and does not take it back.
@@ -2450,12 +2512,64 @@ async function removeSessionToolImages(sessionId) {
   }
   return n;
 }
+// The head is what makes a thread. It goes first, in the write chain and in one step (it gets another name), and everything else only after it: if it cannot
+// go, nothing was touched and the thread is there as before. Under its other name it says that the rest still has to follow, also when the program ended in
+// between (finishSessionRemovals, at the next start), and it goes last. -> was there a head
+const sessionGonePath = id => sessionPath(id) + '.gone';
+function takeSessionHead(id) {
+  return runKeyedChain(sessionWriteChains, id, async () => {
+    for (let attempt = 0; ; attempt += 1) {
+      try { await fsp.rename(sessionPath(id), sessionGonePath(id)); return true; }
+      catch (error) {
+        if (error?.code === 'ENOENT') return false;
+        if (attempt >= 5) throw storageFailure('storage.delete_failed', sessionPath(id), error);
+        await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40));
+      }
+    }
+  });
+}
+// Everything that a thread has beside its head. What cannot go at the moment goes at the next start.
+async function removeSessionFiles(id) {
+  const away = file => fsp.unlink(file).then(() => true, error => error?.code === 'ENOENT'), bp = sessionBodyPaths(id), proposalSessionId = safeSessionId(id);
+  await dropDamagedCopies(sessionPath(id));   // first: a damaged copy and the words together would be a thread again (restoreLostSessions)
+  // v1.9 存储 v2:正文/迁移备份/损坏隔离副本一并清(用户删会话 = 删除其全部数据载体)。
+  const gone = await Promise.all([
+    ...[bp.messages, bp.provider, sessionPath(id) + '.v1bak', bp.messages + '.prevbody', bp.messages + '.prevbody.head', bp.provider + '.prevbody', interventionFilePath(id), missionChangeFilePath(id)].map(away),
+    ...[bp.messages, bp.provider].map(file => dropDamagedCopies(file)),
+    // hunt2-P9:会话笔记旁车与每会话 MCP 配置(内含 loopback token 与外部 MCP 的 env)同属这条会话的数据载体。
+    away(sessionNotesPath(id)), away(sessionScratchpadPath(id)),   // C2:会话草稿本旁车
+    ...(proposalSessionId ? ['', '-folders'].map(end => away(path.join(paths.generated, `workbench.mcp.${proposalSessionId}${end}.json`))) : []),
+    proposalSessionId ? away(path.join(paths.memory, 'proposals', proposalSessionId + '.json')) : true,
+    // hunt2 #19:后台任务账本(11 backgroundJobFile,同一 safeSessionId 闸)—— 含命令输出/代理信封,随会话一起删。
+    proposalSessionId ? (EventStreamHooks.deleteBackgroundJobs ? EventStreamHooks.deleteBackgroundJobs(proposalSessionId).then(() => true, () => false) : away(path.join(paths.sessions, 'background-jobs', proposalSessionId + '.json'))) : true,
+  ]);
+  await removeSessionToolImages(id);
+  if (gone.every(one => one !== false)) await away(sessionGonePath(id)); else logEvent({ kind: 'session_delete_unfinished', sessionId: id });
+}
+async function finishSessionRemovals() {
+  for (const name of await fsp.readdir(paths.sessions).catch(() => [])) {
+    const id = name.endsWith('.json.gone') ? name.slice(0, -'.json.gone'.length) : '';
+    if (!id || safeSessionId(id) !== id) continue;
+    // A thread of the same name was made since (the steward's own): what lies there is of the new one. Whether there is one must be certain.
+    const head = await fsp.stat(sessionPath(id)).then(() => 'new', error => error?.code); if (head !== 'new' && head !== 'ENOENT') continue;
+    await (head === 'new' ? fsp.unlink(sessionGonePath(id)) : removeSessionFiles(id)).catch(error => logEvent({ kind: 'session_delete_unfinished', sessionId: id, code: String(error?.code || '') }));
+  }
+}
+// One deletion of a thread at a time. Who asks for the same meanwhile gets the same answer, also that it did not work: else the one that failed would take the
+// mark away from the other, a round could begin, and the other would delete it.
+const sessionDeletions = new Map();
 async function deleteSession(id, { purgeAssociated = false, keepRow = false } = {}) {
   // 不合形/保留名(index、`_` 前缀 …,见 01 safeSessionId)先拒:修前 DELETE /api/sessions/index 一路走到 unlink index.json。
   assertSessionIdForPath(id);
   // hunt2-P2:先立墓碑(同步,先于 stopSession 触发的任何收尾),再等垂死回合 settle 与已在跑的那一截写链
   // 落完,最后才 unlink —— 否则 unlink 与正在进行的 append/头写交错,删完还会剩下半份文件。
   markSessionDeleted(id, purgeAssociated);
+  if (sessionDeletions.has(id)) return sessionDeletions.get(id);
+  const going = deleteSessionNow(id, keepRow); sessionDeletions.set(id, going);
+  try { return await going; } finally { sessionDeletions.delete(id); }
+}
+// Everything of the thread stops, and what it is still writing is written. -> the crews that worked for it
+async function stopSessionForDeletion(id) {
   ThreadWorkspace.leave(id); ThreadWorkspace.forget?.(id);
   // The same stop as POST /api/stop: a turn that is being prepared or waits for a place is not in activeChildren yet, so
   // stopSession alone does not see it, and it would start later and work in a thread that nobody can open any more.
@@ -2482,40 +2596,21 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
     const scratchpadInFlight = sessionScratchpadChains.get(id);
     if (scratchpadInFlight) await scratchpadInFlight.catch(() => {});
   }
-  try { revokeAllGrants(id, 'session-deleted'); } catch { /* best-effort */ } // 第27波:会话销毁 → 授权书全清
-  // 116g:删线程 = 从它所在事项的反向索引里摘掉。**必须在删会话头之前读**(头没了就不知道它属于谁)。
-  // 漏掉这一步不会让读模型说错话(读侧一律与会话头对账,死 id 天然不进任何视图),但会让事项文件里
-  // 留一条永远对不上的 id —— 索引是权威,权威里不该有垃圾。尽力而为,任何失败都不阻断删除。
+  return deletedRunIds;
+}
+async function deleteSessionNow(id, keepRow) {
+  let deletedRunIds, owner = '';
+  // The head cannot go (another program holds it), or something before that did not work: the thread stays, whole, and is no longer marked as gone.
   try {
-    const head = await readMissionSessionHead(id);
-    const owner = head && sessionMissionId(head);
-    if (owner && owner !== id) await missionIndexRemove(owner, id);
-  } catch { /* best-effort: 读侧对账兜底 */ }
-  await dropDamagedCopies(sessionPath(id));   // 先于头:中间断了,启动时不会按坏副本把删掉的会话接回来
-  await fsp.unlink(sessionPath(id)).catch(() => {}); // idempotent
+    deletedRunIds = await stopSessionForDeletion(id);
+    // 116g:删线程 = 从它所在事项的反向索引里摘掉。**必须在删会话头之前读**(头没了就不知道它属于谁)。
+    owner = sessionMissionId(await readMissionSessionHead(id) || {}); await takeSessionHead(id);
+  } catch (error) { sessionDeleteTombstones.delete(id); throw error; }
+  try { revokeAllGrants(id, 'session-deleted'); } catch { /* best-effort */ } // 第27波:会话销毁 → 授权书全清
+  // 漏掉这一步不会让读模型说错话(读侧一律与会话头对账,死 id 天然不进任何视图)。尽力而为,任何失败都不阻断删除。
+  if (owner && owner !== id) await missionIndexRemove(owner, id).catch(() => {});
   if (!keepRow) await forgetSessionRows([id]);
-  // v1.9 存储 v2:正文/迁移备份/损坏隔离副本一并清(用户删会话 = 删除其全部数据载体)。
-  const bp = sessionBodyPaths(id);
-  const proposalSessionId = safeSessionId(id);
-  await Promise.all([
-    fsp.unlink(bp.messages).catch(() => {}),
-    fsp.unlink(bp.provider).catch(() => {}),
-    fsp.unlink(sessionPath(id) + '.v1bak').catch(() => {}),
-    ...[bp.messages, bp.provider].map(file => dropDamagedCopies(file)),
-    fsp.unlink(bp.messages + '.prevbody').catch(() => {}),
-    fsp.unlink(bp.messages + '.prevbody.head').catch(() => {}),
-    fsp.unlink(bp.provider + '.prevbody').catch(() => {}),
-    fsp.unlink(interventionFilePath(id)).catch(() => {}),
-    fsp.unlink(missionChangeFilePath(id)).catch(() => {}),
-    // hunt2-P9:会话笔记旁车与每会话 MCP 配置(内含 loopback token 与外部 MCP 的 env)同属这条会话的数据载体。
-    fsp.unlink(sessionNotesPath(id)).catch(() => {}),
-    fsp.unlink(sessionScratchpadPath(id)).catch(() => {}),   // C2:会话草稿本旁车
-    ...(proposalSessionId ? ['', '-folders'].map(end => fsp.unlink(path.join(paths.generated, `workbench.mcp.${proposalSessionId}${end}.json`)).catch(() => {})) : []),
-    proposalSessionId ? fsp.unlink(path.join(paths.memory, 'proposals', proposalSessionId + '.json')).catch(() => {}) : Promise.resolve(),
-    // hunt2 #19:后台任务账本(11 backgroundJobFile,同一 safeSessionId 闸)—— 含命令输出/代理信封,随会话一起删。
-    proposalSessionId ? (EventStreamHooks.deleteBackgroundJobs ? EventStreamHooks.deleteBackgroundJobs(proposalSessionId) : fsp.unlink(path.join(paths.sessions, 'background-jobs', proposalSessionId + '.json')).catch(() => {})) : Promise.resolve(),
-  ]);
-  await removeSessionToolImages(id);
+  await removeSessionFiles(id);
   dropSessionBodyState(id);
   bumpSessionDiskWriteSeq(id);   // 删除前开读的装载不得把旧副本回写成「复活」的会话
   sessionTitleOverrides.delete(id);
@@ -2523,9 +2618,10 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   sessionEngineRouteScopeOverrides.delete(id);
   sessionEffortOverrides.delete(id);
   sessionPermissionModeOverrides.delete(id); // 116-2a: 会话销毁 = 覆盖表条目一并销毁(否则同名新会话会继承)
-  sessionWatchOverrides.delete(id); sessionPlaceNotes.delete(id);
+  sessionWatchOverrides.delete(id); sessionPlaceNotes.delete(id); sessionRoundHighWater.delete(id); sessionSeenHighWater.delete(id);
   sessionDesktopToolsOverrides.delete(id);   // 117z-E2 提交①: 同上(桌面覆盖绝不能被同名新会话继承)
   dropInterventionSessionState(id);          // 介入记录缓存 + 压实节拍计数:会话没了,内存里的这两份也不留
+  const purgeAssociated = sessionAssociatedSaveIsTombstoned(id);   // also if only the second of two asked for it
   if (purgeAssociated) {
     if (EventStreamHooks.flushSessionAgentRuns) await EventStreamHooks.flushSessionAgentRuns(id, deletedRunIds);
     await Promise.all([
@@ -2558,9 +2654,12 @@ function sessionAsksNow(id, counts = () => true) {
   for (const [key, record] of interventionRecordCache) if (key.startsWith(prefix) && !INTERVENTION_TERMINAL.has(record.status) && counts(record)) return true;
   return false;
 }
-// What the list calls "waits for you" (13d missionPendingCounts). The proposal to plan a finished crew anew is not of it: refused for a reason that is
-// nowhere to be seen, the thread could not be put away or deleted until the next start.
+
+// What the list calls "waits for you" (13d missionPendingCounts): the proposal to plan a finished crew anew is not of it. To put such a thread away or to
+// delete it with others is refused all the same, with a reason of its own (13cg).
 const interventionShown = record => record?.type !== 'replan';
+// A crew is at something: it works, or it stands still until the person has looked at a result (09 degradedPolicy request_review). Else the person has paused it.
+const crewIsAtIt = crew => !crew.paused || Boolean(crew.run.pendingReview);
 
 // Safety-first bulk history cleanup. It can only delete UNPINNED chats, preserves the explicitly
 // supplied chats (one id or a list: the workbench thread and the one open in the steward's column), and
@@ -2570,15 +2669,22 @@ async function bulkDeleteUnpinnedSessions({ preserveSessionId, purgeAssociated =
   const preserveIds = new Set([].concat(preserveSessionId ?? []).map(id => safeSessionId(id)).filter(Boolean));
   const sessions = await listSessions();
   const deleted = [];
-  const skipped = { pinned: 0, preserved: 0, active: 0 };
+  const skipped = { pinned: 0, preserved: 0, active: 0, waiting: 0 };   // waiting: for the person, or that cannot be read, or could not be deleted (13cg)
+  const look = await ThreadHooks.look(sessions.map(meta => meta?.id).filter(Boolean));
   try {
     for (const meta of sessions) {
       if (!meta || !meta.id) continue;
       if (meta.pinned) { skipped.pinned++; continue; }
       if (preserveIds.has(meta.id)) { skipped.preserved++; continue; }
       if (sessionAtWork(meta.id)) { skipped.active++; continue; }
-      await deleteSession(meta.id, { purgeAssociated, keepRow: true });
-      deleted.push(meta.id);
+      // The list is from before the first one went, and there may be thousands: what counts is the head now, in the step that marks the thread as gone.
+      const now = await look(meta.id), kept = await lookAtSessionHead(meta.id, ({ head, trouble }) => {
+        const why = trouble ? 'waiting' : head.pinned === true ? 'pinned' : sessionAtWork(meta.id) ? 'active' : now() ? 'waiting' : '';
+        if (!why) markSessionDeleted(meta.id, purgeAssociated);
+        return why;
+      });
+      if (kept) { skipped[kept]++; continue; }
+      try { await deleteSession(meta.id, { purgeAssociated, keepRow: true }); deleted.push(meta.id); } catch { skipped.waiting++; }
     }
   } finally { await forgetSessionRows(deleted); }   // 一次写完:几千条逐条重写要半分钟;中途停下也要写
   return { ok: true, deleted, deletedCount: deleted.length, skipped, purgedAssociated: Boolean(purgeAssociated) };
@@ -2658,9 +2764,16 @@ const ThreadBatchProposals = (() => {
         if (!saved) throw error('target_unavailable');
       } else {
         await withSessionMutateLock(id, async () => {
-          const head = await readSessionHeadResilient(id);
+          const now = await (await ThreadHooks.look([id]))(id);
+          assertCurrent(await readSessionHeadResilient(id));
           await validateSource();
-          assertCurrent(head);
+          // Once more, in the step that marks it as gone. Something in it waits for the person, or that cannot be read: it stays, too.
+          const kept = await lookAtSessionHead(id, ({ head, trouble }) => {
+            const why = trouble || sessionAtWork(id) || now() ? 'target_busy' : revision(head) !== row.revision ? 'target_changed' : '';
+            if (!why) markSessionDeleted(id);
+            return why;
+          });
+          if (kept) throw error(kept);
           await deleteSession(id);
           try {
             await fsp.stat(sessionPath(id));
@@ -2781,7 +2894,7 @@ function lastUsedEngineRouteUsable(route, config) {
 //   ① 显式入参 engineRoute(POST /api/sessions 的请求体带的,或进程内调用方指定的)——
 //      「这一条线程就要这个」压过一切;
 //   ② 从导入进来的消息里推断 —— 导入历史对话时沿用它原来的引擎(既有行为);
-//   ③ newThreadEngine === 'last' 且 lastUsedEngineRoute 【仍可用】→ 用它(本波新增);
+//   ③ newThreadEngine === 'last' 且 lastUsedEngineRoute 【仍可用】→ 用它(本波新增);'fixed'(4.0)时是 newThreadRoute 那一个(02e newThreadChoice);
 //   ④ 全局设置 —— 老行为,同时也是 ③ 的回落去处。一个模型都没选过时是 null:线程不带路由。
 // ③ 因「不可用」回落到 ④ 时必须留痕:用户明明设了「跟上次用的」却拿到别的引擎,不记一条
 // 审计事件就无从解释。**「还没有上一次」不算回落**(那是首次使用,不记)。
@@ -2790,8 +2903,7 @@ function lastUsedEngineRouteUsable(route, config) {
 function newSessionEngineRouteNeedsCliPaths(config, explicitRoute, initialMessages) {
   if (normalizeSessionEngineRoute(explicitRoute)) return false;
   if (inferSessionEngineRoute({ messages: initialMessages })) return false;
-  if (!config || config.newThreadEngine !== 'last') return false;
-  const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
+  const last = newThreadChoice(config);
   return !!last && last.engine !== 'openai' && !agentCliRetired(last.agentCliType);
 }
 function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId) {
@@ -2804,8 +2916,7 @@ function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId
   // Nor while it is still being looked for who uses Claude Code (13cc): such a thread goes by the settings, as they are and as they will be.
   if (MigrationHooks.claudeCodeSought?.() && isClaudeCodeRoute(sessionEngineRouteFromConfig(configForSessionEngineRoute(config, null)))) return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
-  if (!config || config.newThreadEngine !== 'last') return fromGlobal;
-  const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
+  const last = newThreadChoice(config);
   if (!last) return fromGlobal;
   if (lastUsedEngineRouteUsable(last, config)) return last;
   logEvent({
@@ -2998,12 +3109,11 @@ function keepTodos(session, items) {
   return { items, at: session.todosAt, milestone: session.todosFor };
 }
 // The same for a page that sees a turn only as snapshots (13d, view=live). What earlier rounds of the task came to stays out: it can be long.
-// live: what the running turn has in its hands. Either it or the head on disk is ahead (the turn saves after each round of tools; the MCP child and
-// the page write to the disk), and the page asks as soon as it hears of news: the newer one counts, each for itself.
-function sessionProgress(head, live) {
-  const newer = (a, b, key) => (String(a?.[key] || '') > String(b?.[key] || '') ? a : b);
-  const { todos = [], todosAt, todosFor } = newer(live, head, 'todosAt'), mission = newer(live?.mission, head.mission, 'updatedAt'), { resultHistory, result, ...task } = mission || {};
-  return { todos, todosAt, todosFor, mission: mission ? { ...task, result: result ? { status: result.status } : null } : null };
+// live: what the running turn has in its hands. It is ahead of the head on disk with what it did since its last save, and the head, read when
+// `at` was its write number, can be ahead with what was written before the turn was registered (02i).
+function sessionProgress(head, live, at) {
+  const { todos = [], todosAt, todosFor, mission } = live ? ProgressLedger.view(live, head, at) : head, { resultHistory, result, ...task } = mission || {};
+  return { todos, todosAt, todosFor, mission: mission ? { ...task, result: result ? { status: result.status, finishedAt: result.finishedAt } : null } : null };
 }
 
 // ============================================================================
@@ -3012,7 +3122,6 @@ function sessionProgress(head, live) {
 //  · milestones[].check:机器可判定优先(command 跑进程判退出码/输出、file_exists 判文件在)、'none' 由模型自报;
 //  · budget.maxAutoTurns:无人值守自动续跑硬上限;spent 累计;autoMode:off|until-done|supervised;
 //  · stall:digest K 轮不变即停滞;replans:重规划次数(硬限)。
-const MISSION_MAX_MILESTONES = 16;
 const MISSION_MAX_TEXT = 400;
 const MISSION_MAX_CONSTRAINTS = 12;
 const MISSION_DEFAULT_MAX_TURNS = 12;
@@ -3312,13 +3421,7 @@ async function buildMissionResult(session, opts) {
     how: String(o.how || '').slice(0, 32),
     finishedAt: nowIso(),
     deliverableText,
-    acceptance: {
-      total: ms.length,
-      done: ms.filter(x => x && x.status === 'done').length,
-      blocked: ms.filter(x => x && x.status === 'blocked').length,
-      pending: ms.filter(x => !x || x.status === 'pending').length,
-    },
-    unfinished: ms.filter(x => !x || x.status !== 'done').map(x => ({ id: x && x.id, desc: String((x && x.desc) || '').slice(0, 200), status: (x && x.status) || 'pending' })),
+    ...missionTally(ms),   // acceptance, unfinished
     todosOpen: ((session.todos) || []).filter(t => t && t.status !== 'done').length,
     artifacts: fold.artifacts.slice(0, 50),
     usage: {
@@ -3348,77 +3451,37 @@ function archiveMissionResult(mission) {
   mission.resultHistory = history;
 }
 
+// 盖过章以后账本又改了:章说的不再是它现在的样子,归档清掉。全部做完的那一章留着,回合收尾时照这一回合重写(finalizeMissionAfterTurn)。
+// 谁改账本谁当场调,不留到回合收尾:到那时已经分不清这一章是在改动之前盖的,还是人在回合进行中按的停下。
+function rearmMission(m) {
+  if (!m || !m.result || m.result.status === 'complete' && missionAllDone(m)) return false;
+  archiveMissionResult(m); m.result = null; m.updatedAt = nowIso();
+  return true;
+}
 async function maybeFinalizeMission(session, how) {
   const m = session && session.mission;
   if (!m || !Array.isArray(m.milestones)) return false;
-  const allDone = m.milestones.length > 0 && m.milestones.every(x => x && x.status === 'done');
-  if (allDone) {
-    if (m.result && m.result.status === 'complete') return false; // 已盖章,不重复
-    archiveMissionResult(m); // 旧 stopped 章归档,再盖 complete
-    m.result = await buildMissionResult(session, { status: 'complete', how });
-    m.updatedAt = nowIso();
-    return true;
-  }
-  if (m.result) { archiveMissionResult(m); m.result = null; m.updatedAt = nowIso(); return true; } // 再武装:归档旧章再清
-  return false;
+  const rearmed = rearmMission(m);
+  if (m.result || !missionAllDone(m)) return rearmed;   // 已盖章不重复
+  return await completeMission(session, m, how) || rearmed;
+}
+// 组结果要读盘。在跑的那一份这期间可能听到别人的改动(progressWritten):被停下、多了里程碑、换了任务 —— 那就不是做完了。
+async function completeMission(session, m, how) {
+  const before = m.result?.finishedAt, result = await buildMissionResult(session, { status: 'complete', how });
+  if (session.mission !== m || m.result?.finishedAt !== before || !missionAllDone(m)) return false;
+  m.result = { ...result, ...missionTally(m.milestones) }; m.updatedAt = nowIso();
+  return true;
 }
 
 // A model can mark the last acceptance item done before it emits the final assistant text. In that case the
 // route has already produced a complete result from the previous assistant message. Rebuild that provisional
 // result once the current turn has appended its assistant message; do not archive it as a real prior round.
+// A stop that stands here was pressed after the turn's last change to the task, or that change would have cleared it: it stays.
 async function finalizeMissionAfterTurn(session, how) {
   const mission = session && session.mission;
-  if (mission && mission.result && mission.result.status === 'complete') {
-    mission.result = await buildMissionResult(session, { status: 'complete', how: how || mission.result.how || 'update' });
-    mission.updatedAt = nowIso();
-    return true;
-  }
+  if (mission && mission.result && mission.result.status !== 'complete') return false;
+  if (mission && mission.result) return completeMission(session, mission, how || mission.result.how || 'update');
   return maybeFinalizeMission(session, how);
-}
-
-// ── 122-§2.4:回合收尾的【落盘前合并】(mission) ───────────────────────────────────────────
-// 现象:管家开线程后立刻派第一回合,再 POST /api/mission {action:'start'};回合收尾一存,里程碑账本没了。
-// 病根:/api/mission 落盘后只在 activeChildren.get(sessionId) 命中时才把 mission 同步进活回合内存(C4)。
-// 而 09-workflow 从「路由 loadSession 出会话」到「activeChildren.set(reg)」之间隔着 providerHistory 同步、
-// 配对/参数自愈、turnSeq 落盘、onTurnStart 钩子与 captureWorkspaceTurnBaseline —— 这一整段里到达的 start
-// 已经落了盘,却谁也同步不进回合内存;回合收尾 saveSession(内存 session)把整份 mission 覆盖回「没有」。
-// 修法(与 P2-3「skills/memories 的 pre-save disk-merge」同一形状,三个引擎共用本函数):落盘前重读磁盘,
-//   ① 磁盘有账本而内存没有  → 以磁盘为准(顺带把 start 翻过的 kind:'mission' 接回来);
-//   ② 同一本账本(createdAt 相同)且磁盘 changeSeq 更高 → 以磁盘为底,把本回合内存里的增量
-//      (goal / 里程碑 status·desc·evidence)用 applyMissionUpdate 语义重放上去 —— provider 引擎的
-//      mission_update 是 in-process 改内存的(09),不重放就把本回合的进度丢了;
-//   ③ 其余情况(内存不比磁盘旧,或磁盘换了另一本账本而内存那本已被 start 顶替)保持现状/以磁盘为准。
-// 返回是否改过 session.mission(仅供调用方判断,收尾流程不依赖)。
-function mergeMissionBeforeSave(session, onDisk) {
-  if (!session) return false;
-  const disk = onDisk && onDisk.mission && typeof onDisk.mission === 'object' ? onDisk.mission : null;
-  const mem = session.mission && typeof session.mission === 'object' ? session.mission : null;
-  if (!disk) return false;                       // 磁盘没有账本 -> 内存说了算(与合并前逐字节等价)
-  if (!mem) {                                    // ① 回合中途才被 start:整份接过来
-    session.mission = disk;
-    if (onDisk.kind === 'mission') session.kind = 'mission';
-    return true;
-  }
-  const diskSeq = Number(disk.changeSeq) || 0;
-  const memSeq = Number(mem.changeSeq) || 0;
-  if (diskSeq <= memSeq) return false;           // ③ 内存不比磁盘旧
-  if (String(disk.createdAt || '') !== String(mem.createdAt || '')) {
-    // ③ 磁盘上已经是【另一本】账本(回合中途 start 全量新建):内存那本是被顶替的旧账,不许重放回去。
-    session.mission = disk;
-    if (onDisk.kind === 'mission') session.kind = 'mission';
-    return true;
-  }
-  // ② 同一本账本:以磁盘为底重放内存增量。补丁里【只带】id/status/desc/evidence,绝不带 check ——
-  // 机器验收的定义权只属于磁盘那一份(用户经 header token 设的)。trusted=false 是刻意的:它顺带挡住
-  // 「磁盘刚把 m1 判 done(action:'check' / 用户 UI),内存里那份还是 pending」被重放成回退」。
-  session.mission = applyMissionUpdate(disk, {
-    goal: mem.goal,
-    milestones: (Array.isArray(mem.milestones) ? mem.milestones : []).map(item => ({
-      id: item && item.id, status: item && item.status, desc: item && item.desc, evidence: item && item.evidence,
-    })),
-  }, false);
-  if (onDisk.kind === 'mission') session.kind = 'mission';
-  return true;
 }
 
 // ── 第84波:Mission 控制面单一 command core ───────────────────────────────────────────────
@@ -3505,10 +3568,37 @@ function missionControlView(session, opts = {}) {
   };
 }
 
+// 停下、暂停、接管要先让在跑的那一回合收好尾。子进程没了不等于回合完了:它可能还没起步、在换一个进程重来、在两个自动回合之间 ——
+// 这些都还会往下跑,要叫停;只有已经进了收尾(10b 记 owner.ending)的,等它把最后一存写完就好。
+// 返回 'settled';'replaced' = 在跑的是后来那个任务的回合,什么都没碰;'' = 没有回合在跑。
+// began: 操作是给哪个任务的(它的 createdAt)。只认这一格,不认对象:装载失败时手里拿的就是活回合那一份,它的任务会当场换掉。
+async function settleTurnForMission(sessionId, action, began) {
+  const live = activeChildren.get(sessionId), owner = turnSettlers.get(sessionId);
+  if (!live && (!owner || owner.source === 'mcp-consumer')) return '';
+  if (!missionStands(sessionId, began)) return 'replaced';
+  // 先改活回合持有的同一 Mission 引用,再中止 fetch/子进程。否则 dying turn 的当前轮 settler
+  // resolve 后,until-done driver 可能在控制路由落盘前抢先开启下一轮,Pause 响应仍显示 activeTurn。
+  if (live && live.session && live.session.mission) {
+    live.session.mission.autoMode = action === 'pause' ? 'supervised' : 'off';
+    live.session.mission.updatedAt = nowIso();
+  }
+  if (live) stopSession(sessionId, `mission_${action}`);
+  else if (!owner.ending) owner.cancel?.(`mission_${action}`);
+  else owner.noMore = true;   // 这一轮的回答已经有了,它是答完的;只是不再自动起下一轮(10 isAlive)
+  if (!await waitMissionTurnSettled(sessionId)) logEvent({ kind: 'mission_control_settle_timeout', sessionId, action });
+  return 'settled';
+}
+// 这条线程此刻还是这个任务吗?盘上的头和在跑的那份都要是它。同步回答,紧接着就动手:中间一个字也插不进来。
+// 后来的任务先落盘、再起回合,所以头上还是它,在跑的就不是后来那个的。
+function missionStands(sessionId, began) {
+  const running = activeChildren.get(sessionId)?.session || turnSettlers.get(sessionId)?.session;
+  return [sessionTaskOnDisk.get(sessionId), running?.mission?.createdAt].every(one => !one || one === began);
+}
 async function waitMissionTurnSettled(sessionId) {
   const settler = turnSettlers.get(sessionId);
   if (!settler || !settler.promise) return true;
-  return Promise.race([settler.promise.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 8000))]);
+  let timer; const late = new Promise(resolve => { timer = setTimeout(() => resolve(false), 8000); });
+  return Promise.race([settler.promise.then(() => true), late]).finally(() => clearTimeout(timer));
 }
 
 async function stopMissionAgentRuns(sessionId) {
@@ -3556,6 +3646,7 @@ function cancelModelRunsOfDiscardedTurns(sessionId, discardedTurnSeqs) {
   return cancelled;
 }
 
+const MISSION_REPLACED = '这条线程已经换了新任务，这次操作没有用到它身上';
 function missionControlFailure(reason, status = 409, message = '') {
   return { status, body: { ok: false, reason, error: message || reason } };
 }
@@ -3605,13 +3696,17 @@ async function missionControlCommand(sessionId, rawAction, rawPrompt = '') {
   const ensureMissionLedger = target => {
     if (!target || target.mission) return true;
     if (String(target.kind || '') !== 'mission') return false;
-    target.mission = normalizeMission({ goal: String(target.title || '').slice(0, 2000) }, null);
+    // 这条线程从开头就是这个任务,账本只是现在才写出来:它的开始时刻是线程的,不是现在的(重读后再补一次,补出来的也还是同一个任务)。
+    target.mission = normalizeMission({ goal: String(target.title || '').slice(0, 2000) }, { createdAt: target.createdAt });
     return true;
   };
   if (!session.mission) {
     if (!ensureMissionLedger(session)) return missionControlFailure('mission_missing', 404, 'mission not found');
     logEvent({ kind: 'mission_ledger_seeded', sessionId, action, source: 'mission_control' });
   }
+  // 操作是给【此刻这个】任务的。下面每等一次(回合收尾、停子代理、回退、落盘),都可能有人起了新任务:那就停在那里,新任务一格不动。
+  const given = session.mission.createdAt, same = target => !target?.mission || target.mission.createdAt === given;
+  const replacedByNow = () => missionControlFailure('mission_replaced', 409, { code: 'mission.replaced', params: {}, message: MISSION_REPLACED });
 
   let cpEntries = await journalReadIndex(sessionId).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return []; });
 let runs = await listAgentRuns(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return []; });
@@ -3619,22 +3714,14 @@ let runs = await listAgentRuns(sessionId).catch(error => { if (String(error && e
   const capability = controls.actions[action];
   if (!capability || !capability.enabled) return missionControlFailure(capability && capability.reason || 'unavailable');
 
-  const mustStopTurn = ['pause', 'stop', 'takeover'].includes(action) && activeChildren.has(sessionId);
-  if (mustStopTurn) {
-    // 先改活回合持有的同一 Mission 引用，再中止 fetch/子进程。否则 dying turn 的当前轮 settler
-    // resolve 后，until-done driver 可能在控制路由落盘前抢先开启下一轮，Pause 响应仍显示 activeTurn。
-    const liveTurn = activeChildren.get(sessionId);
-    if (liveTurn && liveTurn.session && liveTurn.session.mission) {
-      liveTurn.session.mission.autoMode = action === 'pause' ? 'supervised' : 'off';
-      liveTurn.session.mission.updatedAt = nowIso();
-    }
-    stopSession(sessionId, `mission_${action}`);
-    const settled = await waitMissionTurnSettled(sessionId);
-    if (!settled) logEvent({ kind: 'mission_control_settle_timeout', sessionId, action });
-    session = await loadSession(sessionId) || session;
+  if (['pause', 'stop', 'takeover'].includes(action)) {
+    const settled = await settleTurnForMission(sessionId, action, given);
+    if (settled === 'settled') session = await loadSession(sessionId) || session;
+    if (settled === 'replaced') return replacedByNow();
     // 重读回来的那份又是磁盘上的 mission:null，在这里再补一次（下面整段直接解引用 mission）。
     ensureMissionLedger(session);
   }
+  if (!missionStands(sessionId, given)) return replacedByNow();   // 停子代理、撤授权、回退都收不回来:动手前最后看一眼
 
   let requiresTurn = false;
   let rollback = null;
@@ -3650,11 +3737,11 @@ let runs = await listAgentRuns(sessionId).catch(error => { if (String(error && e
     mission.autoMode = 'off';
     try { revokeAllGrants(sessionId, 'mission-takeover'); } catch { /* best-effort */ }
   } else if (action === 'stop') {
-    stoppedRuns = await stopMissionAgentRuns(sessionId);
     try { revokeAllGrants(sessionId, 'mission-stop'); } catch { /* best-effort */ }
+    stoppedRuns = await stopMissionAgentRuns(sessionId);
     mission.autoMode = 'off';
-    archiveMissionResult(mission); // 旧 complete 章归档,再盖 stopped
-    mission.result = await buildMissionResult(session, { status: 'stopped', how: 'stop' });
+    // 按下时还没有章(上面的 capability 判过)。现在有了 = 那一回合在被停掉的同时自己把任务做完了:它是做完的,不改说成停下的。
+    if (!mission.result) mission.result = await buildMissionResult(session, { status: 'stopped', how: 'stop' });
   } else if (action === 'retry') {
     for (const item of mission.milestones || []) {
       if (item && item.status === 'blocked') { item.status = 'pending'; item.evidence = ''; }
@@ -3690,6 +3777,7 @@ let runs = await listAgentRuns(sessionId).catch(error => { if (String(error && e
     rollback = await rewindSession(sessionId, targetTurnSeq, true);
     if (!rollback || !rollback.ok) return missionControlFailure('rollback_failed', 409, rollback && rollback.error || 'mission rollback failed');
     session = await loadSession(sessionId) || session;
+    if (!same(session)) return replacedByNow();
     for (const item of session.mission.milestones || []) {
       if (!item) continue;
       item.status = 'pending';
@@ -3700,21 +3788,25 @@ let runs = await listAgentRuns(sessionId).catch(error => { if (String(error && e
     session.mission.autoMode = 'off';
     session.mission.stall = { lastDigest: '', sameCount: 0 };
   }
+  if (!same(session)) return replacedByNow();
   session.mission.updatedAt = nowIso();
   // 128b(48 号文 §2-b):撤回落在 load 与 save 之间(中间还有停子代理、盖章这些慢活)时,裸存盘会被闸静默丢掉、下面照样回 ok:true。
-  // 副作用(停回合、停子代理、撤授权、回退)都已经发生、不能重做;要落盘的只是「账本现在该是什么样」,整份放到新读的副本上。
+  // 副作用(停回合、停子代理、撤授权、回退)都已经发生、不能重做;要落盘的是【这次操作改了账本的哪几格】,放到新读的副本上(02i carry)——
+  // 整份放上去,这期间别人勾上的里程碑就没了;这期间任务换成了另一个,就一格都不放:操作是给原来那个任务的。
   // 这一段走 per-id 读改写链(withSessionMutateLock):被停掉的回合此刻正在写自己的成败账(10b updateSessionMeta),它先读了旧头、
   // 后存,「已停止」的章就没了(实测 24 次里 3 次);反过来整份存盘也会盖掉那笔成败账。
-  const intended = session.mission;
-  let written;
-  try { written = await mutateSession(sessionId, fresh => { fresh.mission = intended; }, { writer: 'mission_control' }); }
+  let written, replaced = false;
+  const put = target => { replaced = !ProgressLedger.carry(session, target); return !replaced; };
+  try { written = await mutateSession(sessionId, fresh => (put(fresh) ? undefined : { abort: 'mission_replaced' }), { writer: 'mission_control' }); }
   catch (error) {
     if (error && error.code === 'session.rewound_during_write') return missionControlFailure('rewound_during_write', 409, error.message);
     throw error;
   }
-  if (written.session) session = written.session;
   // 正文此刻读不了(备份、杀毒软件占着文件):回合已经停了,账本只住会话头,就只写头。线程真没了才是 404。
-  else if (sessionSaveIsTombstoned(session) || !await withSessionMutateLock(sessionId, () => changeSessionHead(sessionId, head => { head.mission = intended; }))) return missionControlFailure('not_found', 404, 'session not found');
+  if (!written.session && (sessionSaveIsTombstoned(session)
+      || !await withSessionMutateLock(sessionId, () => changeSessionHead(sessionId, head => { if (!put(head)) return false; session.mission = head.mission; })) && !replaced)) return missionControlFailure('not_found', 404, 'session not found');
+  if (replaced) return replacedByNow();
+  if (written.session) session = written.session;
   const revision = await bumpMissionChangeSeq(sessionId, {
     type: action === 'stop' ? 'result' : 'progress',
     cursor: { action, ...(rollback ? { targetTurnSeq: controls.rollbackTargetTurnSeq } : {}) },
@@ -3722,8 +3814,7 @@ let runs = await listAgentRuns(sessionId).catch(error => { if (String(error && e
   });
   if (revision) session.mission.changeSeq = revision;
   const reg = activeChildren.get(sessionId);
-  if (reg && reg.session && reg.session !== session) reg.session.mission = session.mission;
-  if (reg && reg.onEvent) { try { reg.onEvent({ type: 'mission', mission: session.mission }); } catch { /* stream gone */ } }
+  if (reg && reg.onEvent) { try { reg.onEvent({ type: 'mission', mission: reg.session?.mission || session.mission }); } catch { /* stream gone */ } }
 
   cpEntries = await journalReadIndex(sessionId).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return []; });
 runs = await listAgentRuns(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return []; });
@@ -3989,9 +4080,9 @@ function noteOthersInFolder(summary, folder, workingDir) {
   return summary;
 }
 
-// 插话的标记。unheard:引擎还没读到(05)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
-const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
-const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
+// 插话的标记。unheard:true 是引擎没有读到;'maybe' 是给过程序、不知道模型读到没有(05a claudePutIn)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用;heardMaybe:那之前就可能给过一次。
+const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { const maybe = row.unheard === 'maybe'; delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) { row.heardIn = turnSeq; if (maybe) row.heardMaybe = true; } } };
+const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = row.heardMaybe ? 'maybe' : true; delete row.heardIn; delete row.heardMaybe; } };
 // 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
 const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL', 'LS', 'TodoWrite', 'SetTodoList', 'AskUserQuestion']);
 const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
@@ -4583,7 +4674,9 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
   }
   const { session, changed } = normalizeSession(parsed);
   if (session.id == null) session.id = id;
+  ProgressLedger.note(session, ProgressLedger.look(session), writeSeqAtRead);
   setSessionPrefixCache(session, session.prefixCache);
+  if (session.id === id && sessionDiskWriteSeqOf(id) === writeSeqAtRead && !sessionWriteChains.has(id)) sessionOlderFile(session);   // read and still so: nobody wrote since, nobody is writing
   // 107-F7b:读到的撤回代数低于进程内高水位 = 这次读恰好落在「撤回已抬水位、它那一存还没落盘」的窗口里
   // (saveSession 抬水位与入链是同一拍,所以此刻撤回那一存一定已经在写链里)。拿着这份旧副本出去的人,
   // 它之后的每一次 save 都会被代数闸丢掉 —— 对撤回【之后】才来读的人,这就是凭空丢数据。所以不交出去:
@@ -4750,7 +4843,7 @@ function rebuildSessionHead(id) {
     if (!permission && !steward) head.permissionMode = 'default';
     const highest = rows => rows.reduce((high, m) => Math.max(high, Number(m?.turnSeq) || 0, Number(m?.turnSummary?.turnSeq) || 0), 0);
     // 下一问的编号不能和说过的、撤回过的任何一轮相同(检查点按它认);撤回代数低于进程里的高水位,之后的每一次保存都会被当成旧副本丢掉。
-    head.turnSeq = Math.max(Number(head.turnSeq) || 0, highest(said.entries), highest(await journalReadIndex(id).catch(() => null) || []));
+    head.turnSeq = Math.max(Number(head.turnSeq) || 0, highest(said.entries), highest(await journalReadIndex(id).catch(() => null) || []), sessionRoundHighWater.get(id) || 0);
     if (sessionRewindGenHighWater.get(id)) head.rewindGen = Math.max(Number(head.rewindGen) || 0, sessionRewindGenHighWater.get(id));
     if (!front.stewardTaint && !steward) head.stewardTaint = { by: 'head_rebuilt', at: nowIso(), turnSeq: head.turnSeq };
     if (!Array.isArray(front.backgroundJobSeen)) head.backgroundJobSeen = said.entries.map(m => m && m.backgroundJobId).filter(Boolean).slice(-100);   // 送到过的后台结果不再送一遍
@@ -4765,7 +4858,7 @@ function rebuildSessionHead(id) {
     if (told && told.corrupt) { await keepDamagedCopy(bp.provider); await fsp.unlink(bp.provider); }
     delete head.messages; delete head.providerHistory;
     Object.assign(head, { storageVersion: SESSION_STORAGE_VERSION, messageCount: said.entries.length + (noted ? 0 : 1), providerHistoryCount: whole ? told.entries.length : 0 });
-    await writeSessionHead(id, JSON.stringify(head, null, 2)); bumpSessionDiskWriteSeq(id);
+    await writeSessionHead(id, JSON.stringify(head, null, 2)); bumpSessionDiskWriteSeq(id); progressWritten(id, ProgressLedger.look(head));
     logEvent({ kind: 'session_head_rebuilt', sessionId: id, messages: said.entries.length, from: [Object.keys(front).length ? 'head' : '', known ? 'list' : ''].filter(Boolean) });
     return 'made';
   });
@@ -4775,7 +4868,7 @@ async function restoreLostSessions() {
   const names = new Set(await fsp.readdir(paths.sessions).catch(() => []));
   for (const name of names) {
     const id = name.endsWith('.json.corrupt') ? name.slice(0, -'.json.corrupt'.length) : '';
-    if (!id || safeSessionId(id) === null || names.has(id + '.json') || !names.has(id + '.messages.ndjson')) continue;
+    if (!id || safeSessionId(id) === null || names.has(id + '.json') || names.has(id + '.json.gone') || !names.has(id + '.messages.ndjson')) continue;
     try { await rebuildSessionHead(id); } catch (error) { logEvent({ kind: 'session_head_rebuild_failed', sessionId: id, code: String((error && error.code) || 'io') }); }
   }
 }
@@ -4806,35 +4899,54 @@ async function loadSessionDamagedHead(id, repaired = 0) {
   dropSessionBodyState(id);
   return loadSessionV1Backup(id, backup, bodies, seenAt);
 }
-// bodies(只在头坏了的时候给):头是最后写的,正文里可能已经有转换之后说的话,哪一份长就用哪一份。旧文件里的回合数与接续位置跟着走 ——
+// bodies(只在头坏了的时候给):头是最后写的,正文里可能已经有转换之后说的话,哪一份长就用哪一份。旧文件之后撤回过的,只认正文:它更短,却是新的。旧文件里的回合数与接续位置跟着走 ——
 // 回合数不跟,下一问会和已经说过的一轮同号,撤回时一起被撤掉;接续位置不跟,下一回合会把转换之后的话再给模型抄一遍。
 async function loadSessionV1Backup(id, record, bodies = [], seenAt) {
   const backup = record === undefined ? await readSessionV1BackupRecord(id) : record;
   if (!backup || backup.unreadable) return null;
   const parsed = safeJsonParse(backup.text, null);
   if (!sessionV1BackupShape(parsed, id)) return null;
+  const rewound = (sessionRewindGenHighWater.get(id) || 0) > (Number(parsed.rewindGen) || 0) && !!bodies[0] && !bodies[0].corrupt && bodies[0].entries.length > 0;
   const longer = (body, own) => body && !body.corrupt && body.entries.length > (own || []).length ? body.entries : null;
   const said = longer(bodies[0], parsed.messages), told = bodies[0] && !bodies[0].corrupt ? longer(bodies[1], parsed.providerHistory) : null;
   if (said) { parsed.messages = said; parsed.turnSeq = said.reduce((high, m) => Math.max(high, Number(m?.turnSeq) || 0, Number(m?.turnSummary?.turnSeq) || 0), Number(parsed.turnSeq) || 0); }
   if (told) { parsed.providerHistory = told; delete parsed.providerHistoryCursor; }
+  if (rewound) {
+    parsed.messages = bodies[0].entries; parsed.providerHistory = bodies[1] && !bodies[1].corrupt ? bodies[1].entries : [];
+    if (parsed.providerHistory.length) delete parsed.providerHistoryCursor; else parsed.providerHistoryCursor = 0;   // 撤回把给模型的那一份清空,下一回合从会话里重抄
+  }
+  // 进程里记着的回合数与撤回代数同此:低于它们,接下来的存盘会被当成旧副本(见 rebuildSessionHead)。
+  parsed.turnSeq = Math.max(Number(parsed.turnSeq) || 0, sessionRoundHighWater.get(id) || 0);
+  if (sessionRewindGenHighWater.get(id)) parsed.rewindGen = Math.max(Number(parsed.rewindGen) || 0, sessionRewindGenHighWater.get(id));
   const { session } = normalizeSession(parsed);
   if (session.id == null) session.id = id;
   Object.defineProperty(session, '__v1bakPending', { value: true, enumerable: false, configurable: true, writable: true });
+  ProgressLedger.note(session, ProgressLedger.look(session), seenAt ?? sessionDiskWriteSeqOf(id));   // 头还在的话,任务与计划条以头为准:备份更旧
   const saved = await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true, ifUnwrittenSince: seenAt, tellSuperseded: true }).catch(error => {
     if (sessionHeadIsWorkDataError(error)) throw error;
   });
   return saved && saved.superseded ? loadSession(id) : session;
 }
 
+// 写头之前在写链内看一眼盘上的头。没有(首存)或坏了 → null。一时读不到(备份、杀毒软件占着)就等,和写头那一步等得一样久;
+// 还读不到就不写:不知道别人写了什么,写下去会盖掉它。
+async function headBeforeWrite(id) {
+  for (let attempt = 0; ; attempt++) {
+    try { return safeJsonParse(await readSessionHeadText(id), null); }
+    catch (error) {
+      if (error?.code === 'ENOENT') return null;
+      if (!SESSION_BODY_READ_TRANSIENT.has(error?.code) || attempt >= 8) throw error;
+      await new Promise(resolve => setTimeout(resolve, 15 + attempt * 20));
+    }
+  }
+}
 // Atomic write: serialize to <id>.json.tmp then rename over the target. rename is atomic within a
 // volume, so a crash mid-write leaves the previous good file intact instead of a truncated one.
 // v1.9 存储 v2(save 侧):头(小)仍 tmp+rename 原子重写;两个正文数组优先 append-only 快路径
 // (前缀逐行 hash 比对,见文件头部「会话存储 v2」块注释),任何前缀变化/状态缺失/上次失败 → 全量重写正文。
-// 122-§2.4:opts.mergeMissionFromDisk —— 落盘前在【写链内】重读磁盘头,把路由刚写的 mission 合并进来
-// (见 mergeMissionBeforeSave)。为什么必须在链内:回合起跑那一存与 POST /api/mission 的那一存是同一条
-// 写链上的两个排队者,「链外先 loadSession 再 saveSession」中间还有若干 await,路由的写可以恰好排到两者
-// 之间 —— 实测 0 ms 时点 5 轮里就有 1 轮这样丢账本。链内重读则:排在我前面的写一定已落盘(读得到),
-// 排在我后面的写一定后落盘(它自己就是权威),两个方向都不丢。只有回合引擎的起跑存传这个旗子。
+// 任务账本与计划条(mission / todos)在【写链内】按一条规则合:先读一眼盘上的头,这份副本自己改过的留下,别人改过的接过来(02i)。
+// 为什么必须在链内:「链外先 loadSession 再 saveSession」中间还有若干 await,别人的写可以恰好排到两者之间(回合起跑那一存实测
+// 0 ms 时点 5 轮里 1 轮这样丢账本,收尾那一存 40 次里 4 次)。链内重读则:排在前面的写一定已落盘(读得到),排在后面的写自己会来读。
 // 107-F7b:撤回代数闸(见 sessionRewindGenHighWater 头注)。三个旗子:
 //   · opts.rewindBump —— 只有 rewindSession 传:在【入写链的同一拍】(下面 ensureDirs 之后那一整段同步代码)
 //     把本对象的 rewindGen 加一并抬高水位;前提是本对象自己不低于水位(低于 = 它本身就是另一次撤回之前的
@@ -4919,7 +5031,7 @@ async function saveSession(session, opts) {
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const providerHistory = Array.isArray(session.providerHistory) ? session.providerHistory : [];
   // 头 = 运行时对象剥掉两个大数组 + 存储标记 + 计数(计数供 listSessions 兜底扫描/sessionMeta 不读正文)。
-  let headEffort, headPlace;
+  let headEffort, headPlace, progress;
   const buildHeadPayload = () => {
     sessionStampPlace(session); headPlace = sessionPlaceNotes.get(id);
     const head = { ...session };
@@ -4943,11 +5055,13 @@ async function saveSession(session, opts) {
       if (hw > cur) head.mission.changeSeq = hw;
     }
     if (Number(head.seenTurnSeq) < sessionSeenHighWater.get(id)) head.seenTurnSeq = sessionSeenHighWater.get(id);
+    progress = ProgressLedger.look(head);
     return JSON.stringify(head, null, 2);
   };
   // Serialize the payload and snapshot the 7 index fields in the SAME synchronous tick, so the background index
   // write reflects EXACTLY what we persist here (no drift if `session` is mutated during the awaits below).
-  // 122-§2.4:mergeMissionFromDisk 命中时,链内合并后按合并结果【重算】这两份快照,两者仍然同一拍取样。
+  // 链内接过别人的改动之后按合并结果【重算】这两份快照,两者仍然同一拍取样。
+  const noted = ProgressLedger.noted(session);
   let payload = buildHeadPayload();
   let metaSnapshot = sessionMeta(session);
   // 第25波 25.1: 写体收编进 atomicWriteJson(唯一 tmp 名防并发互踩 + rename 瞬时锁重试 + 失败清 tmp)。
@@ -4961,21 +5075,11 @@ async function saveSession(session, opts) {
     // 打开后也可能换过文件。写正文前先看头，读不了就不动正文。
     await refuseSealedSessionHead(finalPath);
     headChecked = true;
-    // 122-§2.4:链内落盘前合并 mission(见本函数头注与 mergeMissionBeforeSave)。只读【头文件】就够 ——
-    // mission/kind 都在头上;读不到/解析不了(首存、损坏)一律当「磁盘没有账本」,与不传旗子逐字节等价。
-    if (opts && opts.mergeMissionFromDisk) {
-      let onDiskHead = null;
-      try { onDiskHead = JSON.parse(await readSessionHeadText(id)); } catch { onDiskHead = null; }
-      if (onDiskHead && typeof onDiskHead === 'object' && mergeMissionBeforeSave(session, onDiskHead)) {
-        payload = buildHeadPayload();
-        metaSnapshot = sessionMeta(session);
-      }
-    }
+    // 排队期间别的写者落过盘、或这份副本听到过别人的改动(progressWritten),上面那份快照就旧了,重算。没装载过的对象(新建、导入)照原样写。
     // opts.takeFromHead(盘上此刻的头):回合收尾那一存可能等过被占着的文件(whileSessionHeld),页面这期间改过的选择从头里取。
-    // 必须在链内取:链外读完再排队,排在前面的那一存还会改它。
-    if (opts && opts.takeFromHead) {
-      try { opts.takeFromHead(JSON.parse(await readSessionHeadText(id))); payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); } catch { /* 读不到就用手里的 */ }
-    }
+    const onDisk = noted || opts?.takeFromHead ? await headBeforeWrite(id) : null;
+    if (onDisk) { ProgressLedger.take(session, ProgressLedger.look(onDisk), sessionDiskWriteSeqOf(id)); opts?.takeFromHead?.(onDisk); }
+    if (ProgressLedger.noted(session) !== noted || onDisk && opts?.takeFromHead) { payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); }
     const bp = sessionBodyPaths(id);
     // 懒迁移:legacy 单文件先原样备份 v1bak。必须 COPYFILE_EXCL(已存在则失败被吞)—— v1bak 回退
     // 恢复路径也会走到这里,若允许覆盖会把「 pristine legacy 备份」冲成 v2 头,备份使命直接报废。
@@ -4988,10 +5092,10 @@ async function saveSession(session, opts) {
     // 旧副本补齐：调用方手里的消息是盘上正文的【严格前缀】（更短、逐行相同）= 它装载之后别的写者又追加过，
     // 它自己并没有删消息（有意删的只有撤回 rewindBump 与管家归档 opts.shrinkBody）。以前这里走慢路径，用旧数组
     // 整份重写 —— 别人刚追加的消息全丢。现在先把盘上多出来的尾巴补进它的数组再写：两边的改动都留下。
-    if (state && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory)) {
-      payload = buildHeadPayload();
-      metaSnapshot = sessionMeta(session);
-    }
+    const later = rewindBump ? undefined : await sessionLaterRound(session);
+    const rebased = state && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory, Boolean(later));
+    if (later?.id) { sessionTakeFields(session, later, SESSION_ROUND_FIELDS); logEvent({ kind: 'session_stale_round_kept', sessionId: id, turnSeq: session.turnSeq }); }
+    if (rebased || later !== undefined) { payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); }
     const msgPlan = state && state.bodiesOk ? planSessionBodyAppend(messages, state.msg) : null;
     const provPlan = state && state.bodiesOk ? planSessionBodyAppend(providerHistory, state.prov) : null;
     if (provPlan && (provPlan.appendLines.length || !state.prov.dangling)) {
@@ -5058,7 +5162,8 @@ async function saveSession(session, opts) {
       payload = JSON.stringify(placed, null, 2); sessionStampPlace(session); metaSnapshot.missionId = missionId;
       if (archived) metaSnapshot.archived = true; else delete metaSnapshot.archived;
     }
-    await writeSessionHead(id, payload);
+    await writeSessionHead(id, payload); progressWritten(id, progress, session);   // 当场就说,不等下面的清理:头已经是新的了
+    sessionRoundHighWater.set(id, Math.max(Number(session.turnSeq) || 0, sessionRoundHighWater.get(id) || 0));
     if (opts?.threadEffort !== undefined) sessionEffortOverrides.set(id, effort);
     if (effort !== undefined) session.threadEffort = metaSnapshot.threadEffort = effort;
     // The new body commit retires the snapshots even if cleanup is interrupted.
@@ -5242,7 +5347,7 @@ async function saveTurnFinalSession(session, writer, options = {}) {
 //   · opts.expectGen:「先花几秒算、再落盘」的慢活(压缩、任务核验)在算之前记下 rewindGen,这里新读到的代数
 //     变了(期间撤回过)就不写 —— 基于撤回之前的历史算出来的东西绝不写回去,也不重算(那是调用方的事)。
 // 活回合那一侧的丢失更新(回合收尾存拿着旧对象盖掉这里的改动)不归这里管:路由／权限档／桌面工具靠覆盖表、
-// 任务账本靠收尾存的 mergeMissionFromDisk、元数据补丁靠 updateSessionMeta 的延后通道,各有既有守卫。
+// 任务账本与计划条靠每一存在写链内的合并(02i)、元数据补丁靠 updateSessionMeta 的延后通道,各有既有守卫。
 const SESSION_MUTATE_STALE_REPLAYS = 2;
 function sessionRewoundError(id, writer) {
   return Object.assign(new Error('这条会话在写入期间被撤回过,这次改动没有落盘,请重试'), {
@@ -5324,7 +5429,7 @@ function sanitizeImportedSessionMessages(raw) {
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
     // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b-cli-turn-prep unheardWords)。
-    .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
+    .map(({ unheard, heardIn, heardMaybe, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 
 // 导入的线程接着原来的回合号往下数。从 0 数起的话,新说的一句会和一句旧话同号,撤回它时会从旧话那里截断,整段导入的对话都没了。
@@ -5416,7 +5521,8 @@ function threadWork(w) {
 // ThreadHooks.turnEvent(session, runId, event)   回合的每个事件(10 的 emit);ThreadHooks.follow(req, res) 从中途看一个正在跑的回合。都由 13bs 填。
 // ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
-// ThreadHooks.archive(req, res)  the page puts threads away from its list, or back (13cg).
+// ThreadHooks.archive(req, res)  the page puts threads away from its list, or back (13cg). ThreadHooks.removeMany(req, res)  it deletes several at once.
+// ThreadHooks.look(ids)  what these threads do (13cg threadsNow): whoever deletes several asks it in the step that marks each as gone.
 // ThreadHooks.elsewhere(req, res)  a turn that waits for its folder goes to another one (13bt).
 // ThreadHooks.secondFolder(req, res)  the page gives a thread one more folder, makes it read only, takes it away (13ca).
 const ThreadHooks = {};
@@ -7725,7 +7831,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   const together = messages.slice(cutIndex).filter(m => m && m.role === 'user' && Number(m.turnSeq) === target);
   const sentence = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
   // 插话里引擎没读到的,或者只有这次也撤掉的回合读到过的,随这句话一起还给用户:不然哪里都没有了。
-  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard === true || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
+  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
   // A sequence gap can be a checkpoint explicitly kept in a previous rewind.
   const discarded = new Set();
   let unnumbered = false;
@@ -8288,7 +8394,7 @@ async function missionAttachThread(missionId, sessionId, { from = '' } = {}) {
   if (!moved.ok) return moved;
   // 121-K2a(§6.1 第 4 条):线程改了归属。只在真的变过时派 —— 幂等的重复 attach 不是一件「发生的事」。
   if (moved.changed) RUYI_EVENTS.emit('thread.adopted', { sessionId: sid, missionId: id, title: String((head && head.title) || '') });
-  return { ok: true, missionId: id, sessionId: sid, changed: moved.changed, previousMissionId: moved.before, mission: await readMissionContainer(id) };
+  return { ok: true, missionId: id, sessionId: sid, changed: moved.changed, previousMissionId: moved.before, mission: await readMissionContainer(id).catch(() => container) };
 }
 
 // 4.0: the one place that changes which task a thread belongs to. Head and both indexes go one after another for each thread, so two requests cannot leave
@@ -8297,10 +8403,34 @@ async function missionAttachThread(missionId, sessionId, { from = '' } = {}) {
 //   derived  the task has no file (see missionAttachThread), so there is no list to write
 //   -> { ok, changed, before }   before = where it really was, which is what taking it back needs
 // The new task has it in its list first and the head follows: a task that is taken apart at this moment is missed before anything was changed, and with a
-// thread in its list it is not taken apart any more (missionDissolveEmpty). What counts is the head: a list that is full (500) keeps nobody out.
+// thread in its list it is not taken apart any more (missionDissolveEmpty). What counts is the head: a list that is full (500) keeps nobody out, and one that
+// cannot be written after the head was does not make the move undone. It is mended from the heads with the next move, and wherever a list is asked, the heads
+// are asked, too (missionThreadsNow): also after the program ended between the two.
 const threadMoveChains = new Map();
+const missionListsBehind = new Map();   // id of the task -> its threads of which the list says something else than their heads
+function missionListBehind(id, sid) {
+  missionListsBehind.set(id, (missionListsBehind.get(id) || new Set()).add(sid));
+  logEvent({ kind: 'mission_list_behind', missionId: id, sessionId: sid });
+}
+async function mendMissionLists() {
+  for (const [id, sids] of [...missionListsBehind]) {
+    try { for (const sid of sids) { if (sessionMissionId(await readMissionSessionHead(sid) || {}) !== id) await missionIndexRemove(id, sid); sids.delete(sid); } missionListsBehind.delete(id); }
+    catch { /* with the next move */ }
+  }
+}
+// The threads of a task: those whose head says so. Of those that only its list names, each head is asked; one that cannot be read, or is on its way, counts.
+async function missionThreadsNow(id, listed, metas) {
+  const own = new Set(await reconcileMissionThreads(id, metas));
+  for (const sid of listed) {
+    if (own.has(sid)) continue;
+    const head = await readMissionSessionHead(sid);
+    if (threadMoveChains.has(sid) || (head ? sessionMissionId(head) === id : fs.existsSync(sessionPath(sid)))) own.add(sid);
+  }
+  return [...own];
+}
 function moveThreadToMission(sid, to, action, { from = '', derived = false } = {}) {
   return runKeyedChain(threadMoveChains, sid, async () => {
+    if (missionListsBehind.size) await mendMissionLists();
     let before = '', gone = false, meta = null, missing = false;
     const listed = to !== sid && !derived, had = listed && Boolean((await readMissionContainer(to))?.sessionIds.includes(sid));
     if (listed && !await missionIndexAdd(to, sid)) return missionContainerFail('not_found', 'mission ' + to + ' not found');   // 幂等
@@ -8311,11 +8441,11 @@ function moveThreadToMission(sid, to, action, { from = '', derived = false } = {
     };
     try { await changeSessionHead(sid, change, () => notePlace(sid, { missionId: to })); }
     catch (error) { meta = null; missing = true; gone = error?.code === 'ENOENT'; }
-    if (listed && !meta && before !== to && (before || !had)) await missionIndexRemove(to, sid);   // it did not come
+    if (listed && !meta && before !== to && (before || !had)) await missionIndexRemove(to, sid).catch(() => missionListBehind(to, sid));   // it did not come
     if (gone || missing) return missionContainerFail(gone ? 'session_not_found' : 'not_written', 'thread ' + sid + ' was not moved');
     if (meta) {
       scheduleSessionIndexUpdate(sid, meta); markPretenderIndexDirty(sid, 'source');
-      if (before !== sid) await missionIndexRemove(before, sid);
+      if (before !== sid) await missionIndexRemove(before, sid).catch(() => missionListBehind(before, sid));
       await noteMissionMembership(sid, action, { missionId: action === 'detach' ? before : to, previousMissionId: before });
       RUYI_EVENTS.emit('thread.state', { sessionId: sid });
     }
@@ -8330,7 +8460,7 @@ async function missionDissolveEmpty(missionId, title = '') {
   return withMissionContainerLock(id, async () => {
     const current = await readMissionContainer(id);
     if (!current) return { ok: true, missionId: id, dissolved: false };
-    if (title && current.title !== missionClipText(title, MISSION_CONTAINER_LIMITS.titleChars) || current.sessionIds.length || current.goal || current.acceptance.length || (await reconcileMissionThreads(id)).length) return { ok: true, missionId: id, dissolved: false };
+    if (title && current.title !== missionClipText(title, MISSION_CONTAINER_LIMITS.titleChars) || current.goal || current.acceptance.length || (await missionThreadsNow(id, current.sessionIds)).length) return { ok: true, missionId: id, dissolved: false };
     await fsp.unlink(missionContainerPath(id));
     return { ok: true, missionId: id, dissolved: true };
   });
@@ -8348,8 +8478,8 @@ async function missionDetachThread(missionId, sessionId) {
   if (head.kind === 'steward') return missionContainerFail('invalid_target', 'the steward session is not a thread');
   const moved = await moveThreadToMission(sid, sid, 'detach', { from: id });
   if (!moved.ok) return moved;
-  if (moved.before !== id) await missionIndexRemove(id, sid);                            // 幂等:它早不在这里了,索引里若还留着一条就摘掉
-  return { ok: true, missionId: id, sessionId: sid, changed: moved.changed, previousMissionId: moved.before, mission: await readMissionContainer(id) };
+  if (moved.before !== id) await missionIndexRemove(id, sid).catch(() => missionListBehind(id, sid));   // 幂等:它早不在这里了,索引里若还留着一条就摘掉
+  return { ok: true, missionId: id, sessionId: sid, changed: moved.changed, previousMissionId: moved.before, mission: await readMissionContainer(id).catch(() => container) };
 }
 
 // 合并:from 的全部线程 attach 到 target、验收项按文本去重并入、from 标 archivedAt。
@@ -8364,21 +8494,20 @@ async function missionMergeInto(targetMissionId, fromMissionId) {
   const from = await readMissionContainer(fromId);
   if (!from) return missionContainerFail('not_found', 'mission ' + fromId + ' not found');
 
-  const metas = await listSessions().catch(() => []);
-  const threads = new Set(await reconcileMissionThreads(fromId, metas));
-  for (const sid of from.sessionIds) threads.add(sid);
   const moved = [];
-  for (const sid of threads) {
-    const result = await missionAttachThread(targetId, sid);
-    if (result && result.ok) moved.push(sid);
+  for (const sid of await missionThreadsNow(fromId, from.sessionIds)) {
+    const result = await missionAttachThread(targetId, sid, { from: fromId });   // only if it is still there: it may have gone to a third task meanwhile
+    if (result && result.ok && (result.changed || result.previousMissionId === targetId)) moved.push(sid);
   }
   const merged = await patchMissionContainer(targetId, {
     acceptance: mergeMissionAcceptance((await readMissionContainer(targetId) || target).acceptance, from.acceptance),
   });
-  await archiveMissionContainer(fromId);
+  // A thread that could not be moved still belongs to the old task: with the task put away nobody would see it any more.
+  const left = await missionThreadsNow(fromId, (await readMissionContainer(fromId) || from).sessionIds);
+  if (!left.length) await archiveMissionContainer(fromId);
   logEvent({ kind: 'mission_container_merged', missionId: targetId, fromMissionId: fromId, threads: moved.length });
   return {
-    ok: true, missionId: targetId, fromMissionId: fromId, movedSessionIds: moved,
+    ok: true, missionId: targetId, fromMissionId: fromId, movedSessionIds: moved, leftSessionIds: left,
     mission: (merged && merged.ok ? merged.mission : await readMissionContainer(targetId)),
     archived: await readMissionContainer(fromId),
   };

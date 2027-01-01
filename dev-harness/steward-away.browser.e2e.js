@@ -77,7 +77,8 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
     ok((await fx.evaluate(FEED)).top >= 0, 'A10 a report that is longer than the page is shown from its beginning');
     await shot('zh-375');
 
-    await fx.request('POST', '/api/config', { locale: 'en-US' }); await fx.resize(1280, 900); await fx.reload();
+    // The page keeps the last language it showed and starts in it, and lines that are drawn are not drawn again: so it is told here too, not by the settings alone.
+    await fx.request('POST', '/api/config', { locale: 'en-US' }); await fx.evaluate(`localStorage.setItem('wcw.locale', 'en-US'), true`); await fx.resize(1280, 900); await fx.reload();
     const again = await fx.waitForEval(FEED);
     ok(again && again.reports === 1 && again.text.includes('rounds: 12') && again.text.includes(en['stewardShell.away.stood']), 'B1 a reload does not lose the report; it is there in English');
     ok(!/[\u4e00-\u9fff]/.test(again.text.replace(/“[^”]*”|整理合同清单并按供应商归类|核对供应商报价|写月度分析|半小时巡检|前两家.*?。|第三家.*?。|写到了.*?。/g, '')), 'B2 no Chinese between the names: ' + (again.text.match(/[\u4e00-\u9fff].{0,20}/g) || []).slice(0, 4).join(' | '));
@@ -167,7 +168,9 @@ const move = () => fx.evaluate(`(() => { const real = window.__realNow ||= Date.
     await fx.evaluate('window.__shift = 0, true');
     await fx.evaluate(`${offer}.click(), true`); await fx.waitForEval(`document.querySelector('#stewardFeed .steward-receipt:not([data-receipt])') ? 1 : null`, 200);
     await thread('Ask for a discount'); await fx.waitForEval(`(${page}).rows.some(row => row.includes(${JSON.stringify(handed)})) ? 1 : null`, 200);
-    await move(); await fx.waitForEval(`(${page}).rows.some(row => row.includes('3 h 0 min')) ? 1 : null`, 200); await sleep(800);
+    // The key that sent the sentence may have told the steward already, and move() then says nothing more. The report of three hours is on the page since
+    // before: what shows that the answer has come is that the evening's sentence is gone. On a busy computer that takes some seconds.
+    await move(); await fx.waitForEval(`(${page}).rows.some(row => row.includes('The name is too long')) ? null : 1`, 200); await sleep(800);
     const now = await fx.evaluate(page), stands = ['Ask for a discount', handed, en['stewardShell.chat.actDone'].split('{{')[0]];
     ok(now.reports === 1 && at(now, 'While you were away') === 0 && stands.every(sentence => at(now, sentence) > 0), 'I1 the talk of the evening goes into the archive; the sentence to the thread, its line and the receipt of the button stay under the report: ' + JSON.stringify(now.rows));
     ok(times(now, 'The name is too long') === 0 && now.wide <= 1, 'I2 what was said in the evening is not on the page any more');

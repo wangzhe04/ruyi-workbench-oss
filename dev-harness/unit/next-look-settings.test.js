@@ -316,7 +316,7 @@ test('search finds static choices, no price field, and export format without ind
   const domain = await providerSettings();
   domain.fillSettings();
   const search = key => findSettings(document, i18n.t, i18n.t(key));
-  assert.deepEqual(findSettings(document, i18n.t, 'private-model').map(hit => hit.name), []);
+  for (const own of ['private-model', 'private-name']) assert.deepEqual(findSettings(document, i18n.t, own).map(hit => hit.name), [], own);   // the line of a service carries the name the person gave it
   for (const word of ['单价', '价格', '预算金额', '币种']) assert.deepEqual(findSettings(document, i18n.t, word).map(hit => hit.name), [], word);
   assert.ok(search('settings.storage.exportFormat').some(hit => hit.target.id === 'settingsExportFormat'));
   const style = document.querySelector('.prov-style select');

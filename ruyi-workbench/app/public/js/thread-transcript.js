@@ -88,7 +88,7 @@ export function createThreadTranscript({ renderStaticMessage, highlightIn = () =
     host.dataset.reading = '';
     current = session;
     const messages = Array.isArray(session.messages) ? session.messages : [], start = windowStart(messages), nodes = [];
-    const rows = createTranscriptRows(host, session, renderStaticMessage, { readonly: true, reading: true, prepare, idScope: 'reading', shown: () => current });
+    const rows = createTranscriptRows(host, session, renderStaticMessage, { readonly: true, reading: true, running, prepare, idScope: 'reading', shown: () => current });
     if (start > 0) nodes.push(earlier(start, () => paint(target, session, { running })));
     for (const { message, index } of visibleSessionMessageEntries(messages, start)) {
       const row = rows.draw(message, index);
@@ -127,7 +127,7 @@ export function createTranscriptRows(box, session, render, options = {}) {
       message = held;
       if (!options.reading) session.messages[index] = held;   // action handlers still refer to this object
     }
-    const signature = messageRenderSignature(message, getLocale());
+    const signature = messageRenderSignature(message, getLocale()) + (message?.unheard && !options.running ? ':unread' : '');   // while a turn runs nobody can say so
     if (old?.dataset.renderSignature === signature && (!held || old.drawn.index === index)) return old;
     const before = old || liveRow(message);
     if (before) releaseMessage(before);

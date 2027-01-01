@@ -13,14 +13,15 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
 import { popover } from './popover.js';
+import { choicesMade, ownPlace } from './new-task.js';
 
 export function createSecondFolder({ host, apiErrText = error => String(error?.message || error || ''), isClaude = () => false,
-  pickWorkspace = () => {}, newSession = async () => null, removeSession = async () => {}, moved = () => {}, report = messages => toast(messages.join('\n'), 'err') } = {}) {
+  pickWorkspace = () => {}, newSession = async () => null, making = () => null, removeSession = async () => {}, moved = () => {}, report = messages => toast(messages.join('\n'), 'err') } = {}) {
   let shown = '', folders = [], drawn = '', seq = 0, picking = false, asked = null, timer = 0, held = '';   // asked: closes the open explanation. held: the button that has the keyboard
   const here = () => state.currentSession?.id || '';
   const warnClaude = () => !claudeCodeHidden() || isClaude();
   const say = view => {
-    if (view.held) return t('secondFolder.insideRead', { name: view.name });
+    if (view.held) return t('secondFolder.insideRead', { name: view.name }) + (view.open ? ' ' + t('secondFolder.insideClaude') : '');   // open: its last Claude Code did not take up the check
     if (['gone', 'moved', 'own', 'inside'].includes(view.state)) return t('secondFolder.' + view.state, { name: view.name });
     if (view.state !== 'ok') return t(view.off ? 'secondFolder.readOff' : 'secondFolder.closed', { name: view.name });
     return t(view.edit ? 'secondFolder.edit' : view.off ? 'secondFolder.writeOff' : 'secondFolder.read', { name: view.name });
@@ -44,8 +45,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   // Several signs of one change come close together.
   const soon = () => { timer ||= setTimeout(() => { timer = 0; void refresh(); }, 150); };
   // Everything is about the thread it was pressed for; its answer is only shown if that thread is still open.
-  async function act(action, view, node) {
-    const id = here();
+  async function act(action, view, node, id = here()) {
     if (!id) return null;
     held = holds();   // a button that cannot be pressed loses the keyboard
     if (node) node.disabled = true;
@@ -58,37 +58,38 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       }
       return answer;
     } catch (error) {
-      const path = action === 'add' && apiErrorInfo(error).params?.path;
+      const { code, params } = apiErrorInfo(error), path = action === 'add' && params?.path;
       if (path) report([path + ' · ' + apiErrText(error)]);
       else toast(apiErrText(error), 'err');
       soon();   // another page can have taken it away meanwhile
-      return null;
+      return action === 'add' && String(code).startsWith('second_folder.') ? { cancelled: true } : null;   // the service said no: nothing was added. null: nobody knows
     } finally {
       if (node) { node.disabled = false; if (held && document.activeElement === document.body && node.isConnected) node.focus(); }
       held = '';
     }
   }
   // The thread was made for the folders, and there are none: it goes again, unless the person wrote or chose something for it meanwhile.
-  async function dropUnused(id, updatedAt) {
-    const untouched = () => here() === id && empty() && !state.attachments?.length && !state.uploading && !document.getElementById('promptInput')?.value.trim();
+  async function dropUnused({ id, updatedAt }, choices) {
+    const untouched = () => here() === id && choicesMade() === choices && empty() && !state.attachments?.length && !state.uploading && !document.getElementById('promptInput')?.value.trim();
     if (!untouched()) return;
     const { session } = await api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript');
-    if (session?.updatedAt === updatedAt && !session.messages?.length && untouched()) await removeSession(id);
+    if (session?.updatedAt === updatedAt && !session.messages?.length && !ownPlace(session) && untouched()) await removeSession(id, { resting: true, turnSeq: 0 });
   }
-  async function add(dropped = false) {
+  // thread: the one they were dropped on. Left out, the one whose name is on the page.
+  async function add(dropped = false, thread = String(state.openingThread?.id || here())) {
     if (picking) { toast(t('error.code.secondFolderWindowOpen')); return; }
     picking = true;
-    let unused = null;
+    let unused = null, choices = 0;
     try {
-      if (!here()) {
-        const made = await newSession();
+      if (!thread) {
+        const shared = Boolean(making()); choices = choicesMade(); const made = await newSession();   // shared: something else has asked for it already, a model perhaps, and needs it with or without folders
         if (!made || here() !== made.id) return;
-        unused = [made.id, made.updatedAt];
+        thread = made.id; if (!shared) unused = made;
       }
-      const { id, title, displayTitle } = state.currentSession;
+      const id = thread, { title, displayTitle } = [state.currentSession, ...(state.sessions || [])].find(row => row?.id === id) || {};
       toast(t(dropped ? 'secondFolder.drop' : 'workspace.picker.opening'));
-      const answer = await act('add');
-      if (unused && !answer?.cwd && !answer?.added?.length) await dropUnused(...unused).catch(() => {});
+      const answer = await act('add', null, null, id);
+      if (unused && answer && !answer.cwd && !answer.added?.length) await dropUnused(unused, choices).catch(() => {});   // no answer: there can be a folder
       if (!answer || answer.cancelled) return;
       const selected = (answer.folders || []).filter(view => answer.added?.includes(view.path));
       const names = [...(answer.cwd ? [fileBasename(answer.cwd)] : []), ...selected.map(view => view.name)];

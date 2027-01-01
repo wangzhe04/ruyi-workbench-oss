@@ -216,3 +216,29 @@ test('a broken row leaves a sentence between its neighbours in the transcript', 
   assert.match(host.textContent, /之前.*这条消息无法显示。.*这条消息无法显示。中间.*之后/);
   assert.ok(host.children[1].dataset.messageKey && host.children[1].dataset.renderSignature);
 });
+
+// What was put in and not certainly read (05b) stands by itself and says so. What the answer has heard stands in the answer, once.
+test('a message that was not delivered stands in the thread and says so, as long as no turn runs', async () => {
+  const { createThreadTranscript } = await two.page.load('thread-transcript.js'), host = document.createElement('div'), seq = { turnSeq: 1 };
+  const put = (content, more) => ({ role: 'user', content, steered: true, ...seq, ...more }), answer = (...said) => ({ role: 'assistant', content: '好', ...seq, segments: [{ id: '1', type: 'text', text: '做' }, ...said.map((text, i) => ({ id: 's' + i, type: 'steer', text })), { id: '9', type: 'text', text: '好' }] });
+  const session = { id: 'x', turnSeq: 1, messages: [{ role: 'user', content: '写报告', ...seq }, put('读到的'), put('没读到的', { unheard: true }), put('说不准的', { unheard: 'maybe' }), put('后来读到的', { heardIn: 2 }), answer('读到的')] };
+  const view = createThreadTranscript(two), rows = options => { view.paint(host, session, options); return [...host.children].filter(row => row.matches('.message')).map(row => row.textContent); }, times = (list, word) => list.join('\n').split(word).length - 1;
+  let shown = rows(); assert.equal(shown.length, 5);
+  assert.match(shown[1], /没读到的.*没有送到，下次发消息时会一起发过去。/); assert.match(shown[2], /说不准的.*不确定有没有送到，下次发消息时会再发一次，并说明可能重复。/); assert.match(shown[3], /后来读到的/); assert.doesNotMatch(shown[3] + shown[4], /送到/);
+  assert.match(shown[4], /做.*读到的.*好/); for (const word of ['写报告', '没读到的', '说不准的', '后来读到的']) assert.equal(times(shown, word), 1, word);
+  shown = rows({ running: true }); assert.equal(times(shown, '送到'), 0, 'while a turn runs nobody can say so'); assert.equal(times(rows(), '送到'), 2, 'and afterwards it says so again');
+  // The next turn has read it: the thread comes anew from the server.
+  session.messages = structuredClone(session.messages); delete session.messages[2].unheard; session.messages[2].heardIn = 2; shown = rows(); assert.deepEqual([shown.length, times(shown, '送到')], [5, 1]);
+  // The same words twice, one of them read. And a thread of an older version, whose answer has the sentence though it was read later.
+  session.messages = [put('快点'), put('快点', { unheard: true }), answer('快点')]; shown = rows(); assert.deepEqual([shown.length, times(shown, '快点'), times(shown, '没有送到')], [2, 2, 1]);
+  session.messages = [put('快点', { heardIn: 2 }), answer('快点')]; assert.equal(times(rows(), '快点'), 1);
+  session.messages = [put('快点', { unheard: true }), put('快点', { unheard: true }), answer('快点')]; assert.equal(times(rows(), '快点'), 2);
+});
+
+test('"Retry" on the card of a failure sends the message of the turn, not what was put in after it', async () => {
+  const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), box = document.getElementById('messages') || two.page.add('div', 'messages'), sent = [], before = [...box.children];
+  const row = (name, steered) => { const node = document.createElement('div'), button = document.createElement('button'); node.className = 'message user'; if (steered) node.dataset.steered = 'true'; button.dataset.act = 'retry'; button.onclick = () => sent.push(name); node.append(button); return node; };
+  box.replaceChildren(row('earlier'), row('the message'), row('put in', true));
+  try { createSessionExperienceDomain({}).errorCard('network_down', 'terminated', false, {}).querySelector('[data-act="retry"]').click(); } finally { box.replaceChildren(...before); }
+  assert.deepEqual(sent, ['the message']);
+});

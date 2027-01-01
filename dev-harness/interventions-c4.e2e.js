@@ -4,14 +4,13 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // E2E(第75a波 切片三 / C4):provider 回合内路由突变 mission 不被回合收尾盖回。
 // 覆盖(C4,PLAN §2.3/§4 第75a波):
 //  (a) provider 回合进行中(ask_user 暂停窗口)POST /api/mission update 加里程碑 m2 -> 回合收尾 saveSession
-//      不盖回(13d C4 同步:把路由 mission 变更同步进活动回合内存 session.mission,回合收尾 save 写入)。
+//      不盖回(路由那一存落盘时,活回合手里那一份当场听到;回合自己的每一存在写链内再合一次)。
 //      断言:回合后 mission.milestones 含 m2(若盖回则丢失)。
 //  (b) 对照:update 在回合外(无活动回合)正常落盘(基线,非 C4 路径)。
-//  (c) 静态锁:C4 同步块(action === 'update' && reg.session.mission -> applyMissionUpdate)在 server.js。
+//  谁先写、谁后写、写在哪一刻,由 unit/progress-writers.test.js 逐个钉(02i 那一条规则)。
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const { getFreePort } = require('./free-port.js');
-const { readServerSource } = require('./src-reader');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -84,7 +83,6 @@ function streamWithQuestion(body, token, onAsk) {
 }
 
 (async () => {
-  const src = readServerSource();
   fs.rmSync(HOME, { recursive: true, force: true }); fs.mkdirSync(HOME, { recursive: true });
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     // 116-5a:本件隔离回合/工具/台账,不测线程自动摘要(它有自己的 thread-brief.e2e.js)
@@ -127,12 +125,6 @@ function streamWithQuestion(body, token, onAsk) {
     ok(upd2.status === 200 && upd2.json?.ok === true, '(b) 回合外 POST /api/mission update(加 m3)');
     await sleep(150);
     ok((readMission(sid)?.milestones || []).some(m => m.id === 'm3'), '(b) m3 落盘(回合外 update 基线)');
-
-    // ============ (c) 静态锁 ============
-    console.log('\n── [c] 静态锁 ──');
-    ok(/action === 'update' && reg\.session\.mission/.test(src), 'c 13d C4 同步:update 分支 merge 到活动回合 session.mission');
-    ok(/reg\.session\.mission = applyMissionUpdate\(reg\.session\.mission/.test(src), 'c 13d C4 同步:applyMissionUpdate(合并,保留 in-process mission_update)');
-    ok(/provider round-tail[\s\S]*saveSession \(09:1924\)/.test(src), 'c 13d C4 注释引用 09:1924 回合收尾');
 
   } finally {
     kill(wb); await new Promise(r => provider.close(r)); await sleep(200); fs.rmSync(HOME, { recursive: true, force: true });

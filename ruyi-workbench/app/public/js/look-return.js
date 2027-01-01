@@ -344,7 +344,8 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
     slot.expanded = false;
   }
 
-  function paint(list) {
+  // there: the request that stands in the thread beside him. It is answered there; its line here says so much less, and has its answers back when that thread goes.
+  function paint(list, there = '') {
     if (!active()) return;
     if (!mounted) mount(list);
     const all = rows();
@@ -366,7 +367,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
       const info = item ? rowChoice(item, cards) : { words: pendingWords(row), fold: t('look.knock.go') };
       if (item && slot.expanded == null) slot.expanded = snapshot.folds.get(row.id) ?? Boolean(info.ambiguous || info.pics && slots.length <= 3 && slot === slots[0]);
       if (slot.compact && !info.quick && item) slot.expanded = true;
-      const compact = info.quick && !slot.expanded;
+      const once = Boolean(item) && item.id === there, compact = info.quick && !slot.expanded && !once;
       const words = info.words || t('look.knock.waits'), detail = info.risk || info.nth || '';
       const text = [words, detail].filter(Boolean).join(' ');
       if (line.title !== text || slot.compact !== compact) {
@@ -380,19 +381,19 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
         line.title = text; line.replaceChildren(summary);
         if (detail) line.append(el('span', info.risk ? 'look-return-risk' : 'look-return-time', detail));
       }
-      node.classList.toggle('compact', Boolean(compact)); node.classList.toggle('expanded', !!slot.expanded);
-      fold.hidden = !!compact;
+      node.classList.toggle('compact', Boolean(compact)); node.classList.toggle('expanded', !!slot.expanded && !once);
+      fold.hidden = !!compact || once;
       set(fold, slot.expanded ? t('look.side.shut') : info.fold);
       fold.setAttribute('aria-label', label(nameOf(row), fold.textContent));
       if (item) fold.setAttribute('aria-expanded', String(!!slot.expanded));
-      if (item && (compact || slot.expanded)) {
+      if (item && !once && (compact || slot.expanded)) {
         const piece = cards.draw(slot.card, item, 'row');
         if (piece !== slot.card) { slot.card = piece; node.append(piece); cards.cut(piece); }
         node.classList.toggle('full-question', !!info.full);
         if (compact) for (const b of piece.querySelectorAll('.look-choice')) {
           if (b.title !== b.textContent) { b.title = b.textContent; b.setAttribute('aria-label', b.title); }
         }
-      } else if (slot.card) { slot.card.remove(); slot.card = null; }
+      } else if (slot.card) { if (slot.card.contains(document.activeElement)) slot.title.focus({ preventScroll: true }); slot.card.remove(); slot.card = null; }
     }
     // A later request knocks outside this report. Don't say everything is clear while it waits.
     const parts = greeting(slots, outcomes, list.length || all.some(row => row.mark === 'wait') || page.visit.away?.unread?.includes('threads'));
