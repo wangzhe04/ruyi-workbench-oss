@@ -101,9 +101,10 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   }
 
   // 换到另一条线程：手上的留给原来那条，那条自己的摆出来。还没开线程时加的，归第一条打开的线程。
-  function showThreadTray() {
+  function showThreadTray(event) {
     const id = String(state.currentSession?.id || '');
     if (id === owner) return;
+    if (event?.detail?.created && owner === '') owner = null;   // the new task gets its thread: what was added for it goes along (new-task.js)
     if (ahead?.to === id) moveAhead(); else ahead = null;
     const mine = kept.get(id) || { attachments: [], uploads: [] };
     kept.delete(id);
@@ -125,8 +126,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   // 手上没有线程时按了回车：摆着的（连同已删线程留下的）就是要跟这句话走的，归刚为它开的那条。不等 thread-shown：受保护的图要先处理，
   // 那个事件会先到，把留下的当成不带走的丢掉，字发了、图没有。
   function trayGoesTo(id) {
-    if (owner !== null || !id) return;
-    left = [];
+    if (owner || !id) return;
+    owner = null; left = [];
     showThreadTray();
   }
   globalThis.document?.addEventListener('ruyi:thread-shown', showThreadTray);

@@ -43,7 +43,7 @@ import { createThreadCopies } from './thread-copies.js';
 import { folderNoteLine, undoLimits } from './folder-wait.js';
 import { openAnswer, presentTranscript, rememberSummary, refreshSummary } from './look-answers.js';
 import { createThreadOpening, roundsHeld } from './thread-opening.js';
-import { isNextLook } from './look.js';
+import { isNextLook } from './look.js'; import { NEW_TASK, newTaskOpen } from './new-task.js';
 import { freshPage, redrawFresh } from './look-fresh.js';
 import { missionRest, paintProgress, takeProgress } from './progress-list.js';   // the two strips below as one list, in the new look
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
@@ -497,7 +497,7 @@ async function openSession(id, opts = {}) {
     if (seq !== sessionOpenSeq || executionRead !== sessionExecutionReadSeq || res?.session?.id !== id) return;   // 已经有更新的一次「换会话」了，这一发晚到的回包不许再写回去
     const prevId = state.currentSession?.id;
     const switchedSession = prevId !== id; if (switchedSession) threadCopies.keep(state.currentSession);
-    state.currentSession = res.session;
+    state.currentSession = res.session; state.newTask = false;
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     rememberMessagesStamp(res.session.messages, res.messagesStamp);
     currentChangedWhileAway = false;   // 128f-⑫：刚整份读过，「离开期间动过」那一笔作废
@@ -1149,20 +1149,20 @@ async function createThread(options, making) {
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 标题留空，首轮结束后自动命名。
-  const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
+  const res = options.blank ? { session: null } : await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });   // blank: the page of a new task, which has no thread yet (new-task.js)
   if (seq !== sessionOpenSeq) return null;
   invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
-  state.currentSession = res.session; making.selected = true;
+  state.currentSession = res.session; state.newTask = options.blank === true; making.selected = true;
   options.onSelected?.();
   state.resumable = null; // fresh session never dangles
-  try { localStorage.setItem('wcw.lastSession', res.session.id); } catch { /* ignore */ }
+  try { localStorage.setItem('wcw.lastSession', res.session?.id || NEW_TASK); } catch { /* ignore */ }
   syncEventStreamPresence(); // 走查 S-04：新建也换了「坐在哪条线程」，在场信号要跟着重连（openSession 那一路有，这里补）
   resetThreadChanges();
   updateEngineDependentUI();
   renderCurrentSession();
   renderResumeBanner();
   syncStreamingUi();
-  announceThreadShown(true);
+  announceThreadShown(!options.blank);
   if (options.focus !== false) $('promptInput').focus();
   void refreshSessions().catch(error => toast(apiErrText(error), 'err'));
   return res.session;
@@ -1204,7 +1204,7 @@ async function removeSession(id) {
   removal.done.add(id);
   if (state.currentSession?.id === id) { state.currentSession = null; syncEventStreamPresence(); }  document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id } }));   // 走查 S-04：当前会话没了，在场信号别停在已删的线程上
   await refreshSessions();
-  renderCurrentSession();
+  if (!state.currentSession && isNextLook() && sessionOpenPending !== sessionOpenSeq) await createThread({ blank: true, focus: false }, {}); else renderCurrentSession();
   return true;
 }
 
@@ -1647,7 +1647,7 @@ function paintSessionTitle(session = state.currentSession) {
   const node = $('sessionTitle');
   if (!node) return;
   const opening = state.openingThread; if (opening && opening.id !== state.currentSession?.id) session = opening.row;
-  const shown = sessionHeadTitle(state.displayTitles, session, t('session.untitled'));   // 没有线程（刚删掉）时也回到「未命名线程」，不留着上一条的名字
+  const shown = sessionHeadTitle(state.displayTitles, session, t(newTaskOpen() && !session ? 'rail.newOne' : 'session.untitled'));   // 没有线程（刚删掉）时也回到「未命名线程」，不留着上一条的名字
   if (node.textContent !== shown) node.textContent = shown;
   node.title = session ? shown : ''; const id = String(state.currentSession?.id || ''); if (node.dataset && node.dataset.threadId !== id) node.dataset.threadId = id;
 }
@@ -2158,7 +2158,7 @@ function buildEmptyCTA() {
     isFirstRun,
     noteDisplayTitle: (id, title) => rememberDisplayTitle(state.displayTitles, id, title),
     loadAutonomyGrants,
-    newSession,
+    newSession, blankTask: options => (options?.restore && sessionChoices ? null : createThread({ focus: false, ...options, blank: true }, {})),
     threadBeingCreated, threadBeingOpened: threadOpening.waiting,
     sessionSelectionSeq: () => sessionOpenSeq, threadOnItsWay: () => sessionOpenPending === sessionOpenSeq,   // chosen, not here yet
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,

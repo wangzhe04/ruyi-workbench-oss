@@ -14,7 +14,7 @@ import { announceConfigChanged, chatProviders, elementById, toast } from './util
 import { createModelLine } from './model-choice.js';
 import { paintTalk } from './look-talk.js';   // the one line of the new look (3.5)
 import { createQuietChoices } from './quiet-choices.js';   // and the two sentences under its box
-import { isNextLook } from './look.js';
+import { isNextLook } from './look.js'; import { newTaskOpen, threadForTask } from './new-task.js';
 // 走查 S-05：交接写失败要说人话（请求抛的是整段 JSON／「Failed to fetch」）
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -143,7 +143,7 @@ export function createThreadHead({
     tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false,
     late: () => byId('turnActivityBar')?.dataset.rights || '', cliRuns: () => ({ cli: true, openai: false })[byId('turnActivityBar')?.dataset.engine] ?? null, waived: () => byId('threadConsent')?.hidden === false || Boolean(byId('autonomyBarList')?.querySelector('.autonomy-grant')) });
   const chips = createQuickSwitchChips({
-    quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras,
+    quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras, offers: newTaskOpen, make: threadForTask,
     // 走查 S-05：chips 的失败回执带 kind==='err'，别再把「没改成」套成功样式的 toast。
     noteSink: (text, kind) => toast(text, kind === 'err' ? 'err' : 'ok'),
     onChanged: session => {

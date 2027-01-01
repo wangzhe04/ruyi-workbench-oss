@@ -1,7 +1,7 @@
 'use strict';
 
 // EC-D：主题、界面密度、工作区选择与最近工作区领域。
-import { state } from './state.js';
+import { state } from './state.js'; import { threadForTask } from './new-task.js';
 import { api } from './net.js';
 import { $, el, toast, visibleFavoriteWorkspaces, stripWrappingQuotes, looksAbsolutePath } from './util.js';   // 两个纯判定住 util.js：顶栏粘贴路径与设置页「添加/默认工作文件夹」共用同一口径
 import { workspaceKey, untouchedHomeWorkspace, pathMiddleEllipsis } from './util.js';   // 走查 P1：路径等价判据（与设置页同一份）、首跑默认「整个用户目录」的判定、长路径中间省略
@@ -153,7 +153,7 @@ function pushRecentWorkspace(p) {
 async function setWorkspace(dir, { alsoDefault = false, replaceHomeDefault = false } = {}) {
   dir = trimFolderPath(dir); if (!dir) return { ok: false, error: t('workspace.pathRequired') };
   if (!looksAbsolutePath(dir)) return { ok: false, error: t('workspace.pathAbsoluteRequired') };
-  const target = state.currentSession?.id;
+  const target = (alsoDefault ? state.currentSession : await threadForTask())?.id;
   // The folders so far are in the settings: added to an unread list, this one would replace them all, and become the default one.
   try { await settingsRead(); } catch (e) { const error = t('workspace.switch.failed', { reason: apiErrText(e) }); toast(error, 'err'); return { ok: false, error }; }
   // 走查 U1：还没有线程时（首跑引导「用一个专用文件夹」就是这样）选文件夹 = 以后新线程的默认文件夹。

@@ -709,7 +709,7 @@ export function createQuickSwitchChips({
   //   appendTail(menu, { route, close, redraw }) -> void（强度选择器、刷新、管理服务商…；
   //   redraw 供「刷新模型列表」使用：候选来源换了就在原菜单上重画，不把选择界面关掉）
   // 不注入就一件都不出现（抽屉与左栏看板密度维持原样）。
-  modelMenuExtras = null,
+  modelMenuExtras = null, offers = () => false, make = async () => null,   // offers: a new task is on the page, which gets its thread with the first choice (make)
   // 121 走查1-⑤：回执写到哪儿由宿主说了算（见下面 note()）。不传就是原来那条路
   // （写 #stewardDrawerNote，管家两处宿主用的就是它）。
   noteSink = null, quiet = () => null,   // quiet: what stands in the new look (3.5) instead of the names and menus of this file (js/quiet-choices.js)
@@ -780,7 +780,7 @@ export function createQuickSwitchChips({
   // for that one. And when two changes were on their way, the older answer does not undo what the newer one said.
   let changesAsked = 0, changeAnswered = 0;
   async function patchSession(patch, receipt = '') {
-    const id = sessionId, turn = ++changesAsked, wasNone = patch.engineRoute && unroutedRoute(config()) === null; if (!id) return null;
+    if (!sessionId && offers()) await make(); const id = sessionId, turn = ++changesAsked, wasNone = patch.engineRoute && unroutedRoute(config()) === null; if (!id) return null;
     const failed = error => {
       if (!receipt || id === sessionId && turn >= changeAnswered) note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
       return null;
@@ -1172,9 +1172,9 @@ export function createQuickSwitchChips({
     if (!chip) return;
     const wasOpen = openMenu === chip.menu;
     closeMenu();
-    if (wasOpen || !sessionId) return;
+    if (wasOpen || !sessionId && !offers()) return;
     // 补齐会话级事实再开菜单：不补的话紧凑模式下「跟随全局」与「真的定了档」会长得一模一样。
-    if (typeof hydrate === 'function' && !hydrated.has(sessionId)) {
+    if (typeof hydrate === 'function' && sessionId && !hydrated.has(sessionId)) {
       const id = sessionId;
       hydrated.add(id);
       const full = await Promise.resolve(hydrate(id)).catch(() => null);
@@ -1248,7 +1248,7 @@ export function createQuickSwitchChips({
       if (!quiet()) delete chip.button.dataset.level;
       if (chip.keyLabel && chip.labelKey && chip.keyLabel.textContent !== t(chip.labelKey)) chip.keyLabel.textContent = t(chip.labelKey);
       paintChipValue(chip, sentence ?? valueFor(kind), kind === 'model' && sentence && chip.button.dataset.modelName);
-      chip.button.disabled = !sessionId;
+      chip.button.disabled = !sessionId && !offers();
       chip.button.classList.toggle('is-pinned', kind === 'permission' && Boolean(session && session.permissionMode));
     }
   }
