@@ -148,7 +148,12 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const goOn = one => { if (one.hushed && !one.held && !one.stopped) reader.resume(one.hushed); one.hushed = null; };
   // What is said about it is no more than news: a sentence that was just named keeps its line.
   // A stop counts before the name: somebody called it 婷. In words that are only perhaps one, they stay on the page as well.
-  function stopOf(one, text, words) { return saysStop(text) ? { stop: 'sure', rest: '' } : atWork(one) && !heardBy(text, one) && nearlyCalledStop(text, names()) ? { stop: 'perhaps', rest: '' } : heardStop(words, one.read, one.stopped === true, atWork(one)); }
+  function stopOf(one, text, words) {
+    const call = heardBy(text, one), busy = atWork(one);
+    if (saysStop(text)) return { stop: 'sure', rest: '' };
+    if (busy && (call ? call.rest && saysStop(call.rest, true) : nearlyCalledStop(text, names()))) return { stop: saysStop(call?.rest || '') ? 'sure' : 'perhaps', rest: '' };       // 如意庭, 如影婷
+    return heardStop(words, one.read, one.stopped === true, busy);
+  }
   function stopIn(one, text, words) { const says = stopOf(one, text, words); if (says.stop && !one.stopped) { one.stopped = true; stop(one, says.stop === 'perhaps'); } return says; }
   function stop(one, perhaps) {
     const read = reader.hush() || one.hushed, waits_ = above.waits || looking.size > 0 || toSay.length > 0; toSay.length = 0; one.mark = read;

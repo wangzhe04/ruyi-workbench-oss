@@ -123,6 +123,13 @@ test('a stop is heard at once, whatever is on its way: also one whose words come
   const s = page(); await s.it.listen(); await s.say('停车场在哪里', { partial: '停' }); assert.deepEqual(s.did('here'), [['停车场在哪里']], 'the recognizer thought better of it');
 });
 
+test('the name and a stop in one breath, written as one word', async () => {
+  for (const text of ['如意庭。', '如意停。', '如影婷。']) {
+    const p = page({ letGo: true }); await p.it.listen(); await p.say(text); assert.deepEqual(p.did('quiet'), [[]], text); assert.deepEqual([...p.did('here'), ...p.did('aim')], [], text);      // another thread works
+  }
+  const idle = page(); idle.rows = [ROWS[0]]; await idle.it.listen(); await idle.say('如意庭在哪里'); assert.deepEqual(idle.did('quiet'), []);
+});
+
 test('somebody spoke and the recognizer does not answer: it may have been a stop, so the hands are let go, and that is said', async () => {
   for (const [letGo, said] of [[true, 'talk.deafLetGo'], [false, 'talk.deaf']]) {
     const p = page({ letGo, reads: '第一句。' }); await p.it.listen(); const one = { id: 90, at: 1 }; p.events().start(one); p.events().deaf(one); await p.settle();
