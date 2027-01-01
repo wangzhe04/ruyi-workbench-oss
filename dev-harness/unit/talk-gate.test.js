@@ -86,6 +86,12 @@ test('keys that go on behind a sentence do not prolong it', () => {
   const gate = createTalkGate(), seen = play(gate, quiet(1000), spoken(0.06, 6), keys(4000, 0.08)); assert.equal(kinds(seen), 'start pause end'); assert.ok(seen[2].ms < 3200, `${seen[2].ms}`);
 });
 
+test('a piece says how loud it was against its own voice; with headphones on nothing comes back, so it is somebody', () => {
+  const above = (before, said) => { const gate = createTalkGate(); play(gate, quiet(500)); gate.guard = true; play(gate, ...before); return play(gate, said, quiet(1300)).find(event => event.type === 'end').above; };
+  assert.ok(above([quiet(200), spoken(0.02, 30)], spoken(0.1)) >= 4); assert.ok(above([quiet(200), spoken(0.02, 30)], spoken(0.05)) < 4);
+  assert.ok(above([quiet(4000)], spoken(0.03)) >= 4); assert.equal(above([quiet(1500)], spoken(0.03)), 0, 'not known yet');
+});
+
 test('the first syllable does not lift the bar for the second', () => {
   const gate = createTalkGate(), seen = play(gate, quiet(1000), Float32Array.from([...sound(80, 0.1), ...sound(60, 0.002), ...sound(80, 0.03)]), quiet(1300));
   assert.equal(kinds(seen), 'start pause end');

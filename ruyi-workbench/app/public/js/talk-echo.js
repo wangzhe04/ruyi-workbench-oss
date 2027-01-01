@@ -25,9 +25,10 @@ export function stopWhileReading(text, read) {
 export function afterStopWhileReading(text, read, known) {
   if (stopWhileReading(text, read) !== null) return '';
   const whole = String(text || '').trim(), cut = line_ => { const left = afterStop(line_, known); return left === line_ ? null : left.replace(/^[一1]下子?[\s\p{P}]*/u, ''); };       // 停一下把标题改短
-  const rest = cut(whole); if (!known || rest !== null) return rest ?? whole;
+  const rest = cut(whole); if (rest !== null) return rest;
   const from = bare(read), line = [...whole];
   for (let at = 1; at <= Math.min(10, line.length - 1); at += 1) { if (!own(bare(line.slice(0, at).join('')), from)) break; const left = cut(line.slice(at).join('').replace(/^[\s\p{P}]+/u, '')); if (left !== null) return left; }
+  if (!known) return whole;
   return whole.replace(/^[一1]下子?[\s\p{P}]*(?=.)/u, '');        // the 等 of 等一下 was under its own voice
 }
 // A scrap: a word or two, or numbers that it was just saying. Somebody said something, and what it was is lost under its own voice. It was perhaps a stop, so it stays
