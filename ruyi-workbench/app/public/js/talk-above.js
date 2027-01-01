@@ -4,6 +4,7 @@
 export function createTalkAbove({ times, config, t, face, later, drop, errText, nameOf, choices, say, give, send, talking, mine }) {
   let paling = null, shown = null;          // shown: the one whose line stands above the box
   const pending = new Set();                // sentences that were named and have some seconds left
+  const coming = new Set();                 // sentences whose thread is just being opened
 
   // One line at a time. That of a sentence with some seconds left is not covered by news, and comes back after anything else.
   function note(says) {
@@ -24,8 +25,15 @@ export function createTalkAbove({ times, config, t, face, later, drop, errText, 
   }
   function off(one) { drop(one.timer); pending.delete(one); if (shown === one) { shown = null; face.note(null); face.words(''); one.next?.(); } }
   function lineOf(one, says) { one.line = { ...says, lasts: true }; face.note(one.line); }
+  // The thread is just being opened: until it is there, or is not coming, but not for ever, for the next sentence waits behind this one. → true: taken back meanwhile, the words stand in the box.
+  function there(opened, words) {
+    return new Promise(done => {
+      const end = back => { if (!coming.delete(end)) return; drop(clock); if (back) face.keep(words); done(back); }, clock = later(() => end(false), times.written);
+      coming.add(end); Promise.resolve(opened()).then(() => end(false), () => end(false));
+    });
+  }
   // By voice: all of them. The words stay with the person.
-  function takeBack() { const all = [...pending]; for (const one of all) { off(one); face.keep(one.words); } return all.length > 0; }
+  function takeBack() { const all = [...pending], back = [...coming]; for (const end of back) end(true); for (const one of all) { off(one); face.keep(one.words); } return all.length + back.length > 0; }
   // Not in view: it is named, and three seconds go by.
   function elsewhere(to, words, one, handedBack) {
     const mine_ = wait(words, times.hand, false, () => give(to, words, one));
@@ -52,5 +60,5 @@ export function createTalkAbove({ times, config, t, face, later, drop, errText, 
       acts: [{ label: t('talk.itWas'), run: () => { mine(); send(one, words, { sure: true, held: false }).catch(problem => comesBack(words, problem)); } }, ...more] });
   }
 
-  return { note, clearWords, comesBack, takeBack, elsewhere, which, perhaps, get waits() { return pending.size > 0; }, get taken() { return shown !== null; } };
+  return { note, clearWords, comesBack, takeBack, there, elsewhere, which, perhaps, get waits() { return pending.size + coming.size > 0; }, get taken() { return shown !== null; } };
 }

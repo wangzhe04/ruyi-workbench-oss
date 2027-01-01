@@ -75490,7 +75490,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const iterations = createToolIterationTracker(budgetPolicy);
 
   // Tool set: same capability gating as the parent, filtered to the requested tier, WITHOUT the agent tools (禁嵌套).
-  const caps = await getCapabilities(config).catch(() => null);
+  // A helper begins as a turn does (06, 04): it does not stand still while the desktop component of the computer is looked for or starts.
+  const caps = await capabilitiesForTurn(config).catch(() => null);
   // 团队模式 v2 (A1/B1): propose_task/send_to_agent 仅在工作流子回合(闭包已注入)时注册。propose_task 还要池策略
   // 非 off(runAgentWorkflow 在策略 off 时不传 proposeTask 闭包)。
   const proposeTaskEnabled = typeof proposeTask === 'function';
@@ -75505,7 +75506,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 一刀切不挂桥接面,read 级研究/审查类子代理连 ACC 的只读族(截图/OCR/查找/检查)都拿不到。现按 bridgedToolTier
   // (含 config.bridgedToolTiers 用户覆盖)过滤:read 只带桥接 read 级,edit 加 edit 级,exec 全量(行为不变)。
   let bridged = { tools: [], route: {} };
-  try { bridged = sessionBridgedCatalog(await collectBridgedTools(config), parentSession); } catch { bridged = { tools: [], route: {} }; }
+  // A role that names servers or single tools waits until they are there: without them it could not do its work.
+  try { bridged = sessionBridgedCatalog(await (role?.mcpServers?.length || role?.openaiTools?.some(name => name !== '*') ? collectBridgedTools(config) : collectBridgedToolsForTurn(config)), parentSession); } catch { bridged = { tools: [], route: {} }; }
   // 2026-10 能力总闸补桥接面:被 allowCommandTools / allowDesktopTools 关掉的内置桌面 MCP 工具不 offer —— 与上面 ownTools
   // 同一个 desktopOverride:null(子代理的 offer 面跟随全局)。换新对象,不就地改 collectBridgedTools 的缓存值。
   bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, null), route: bridged.route };
@@ -105587,11 +105589,13 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     const entries = [...again.coreEntries, ...again.entries], relations = entries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '', same = !memorySnapshotInvalid && relations === memorySnapshotRelations && ThreadMemoryHooks.selectedSame(entries, enabledMemoryEntries, again.status, promptMemoryStatus);
     memoryLibrary = memorySnapshotLibrary = again.library; memorySnapshotSelection = selection;
     if (same) return;   // somebody has written something else into the library: what stands here stays as it is, to the letter
+    // Thinking of earlier answers is left out only when something that had been given may be gone: a look-up that came too late gave nothing.
+    const had = enabledMemoryEntries.length;
     enabledMemoryEntries = entries; memorySnapshotRelations = relations;
     promptMemoryEntries = enabledMemoryEntries; promptMemoryConflicts = enabledMemoryEntries.length ? await buildMemoryConflictMap(workingDir).catch(() => new Map()) : null; promptMemoryStatus = again.status;
     memorySnapshotInvalid = false;
     memoryTurnTail = buildMemoryTurnSection(promptMemoryEntries, 'openai', config, promptMemoryConflicts, promptMemoryStatus);
-    if (cachePrompt) cachePrompt.replayThinking = false;
+    if (cachePrompt && had) cachePrompt.replayThinking = false;
     renderPromptLayers();
   };
   const invalidateMemoryPromptScope = () => {
@@ -140025,7 +140029,7 @@ N  a new piece of work that none of them does
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/talk/quiet') {
-      const again = (await readBody(req))?.lifts;
+      const again = (await readJsonBody(req)).lifts;
       send(res, json({ ok: true, ...await DesktopHandsHooks.quiet?.(Number.isInteger(again) ? again : undefined) }));
       return true;
     }

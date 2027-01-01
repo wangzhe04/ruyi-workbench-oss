@@ -115,7 +115,7 @@ test('summary history protection receives the caller stop signal and never enter
   const { api } = fresh(resume => { ctrl.abort(); return setImmediate(resume); });
   const governance = source('10-context-governance.js');
   const summary = vm.runInNewContext(['summaryStopSignal', 'summaryStoppedResult', 'providerSummaryCall'].map(name => functionBlock(governance, name)).join('\n') + '\nproviderSummaryCall;', {
-    PrivacyGateway: api, providerSummaryCallCore: async () => { calls++; return { ok: true }; },
+    PrivacyGateway: api, providerSummaryCallCore: async () => { calls++; return { ok: true }; }, ThreadMemoryHooks: {},
   });
   await api.run('summary-abort', policy(), async () => {
     const owner = {}, history = Array.from({ length: 2000 }, () => ({ role: 'user', content: 'public' })); api.bindHostHistory(owner, history);

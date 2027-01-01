@@ -15743,6 +15743,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "collectBridgedToolsForTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "getBridgedClient",
           "kinds": [
             "call"
@@ -15967,6 +15974,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "capabilitiesForTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "createToolIterationTracker",
           "kinds": [
             "call"
@@ -15975,13 +15989,6 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "deleteOwnFile",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "getCapabilities",
           "kinds": [
             "call"
           ]
@@ -48609,13 +48616,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "readBody",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -61866,6 +61866,7 @@
         "ManagedMcp",
         "bridgedServerUnavailableMessage",
         "collectBridgedTools",
+        "collectBridgedToolsForTurn",
         "getBridgedClient",
         "keptToolArrives",
         "logEvent",
@@ -61947,9 +61948,9 @@
         "appendResponseLanguagePolicy",
         "buildModelExecutionFacts",
         "buildProviderSystemPrompt",
+        "capabilitiesForTurn",
         "createToolIterationTracker",
         "deleteOwnFile",
-        "getCapabilities",
         "ownFileLast",
         "readProjectMemory",
         "resolveToolIterationBudget",
@@ -69425,7 +69426,6 @@
       "from": "13ce-live-talk.js",
       "to": "01-config.js",
       "symbols": [
-        "readBody",
         "readConfig",
         "readJsonBody",
         "safeSessionId",

@@ -45,7 +45,7 @@ fs.mkdirSync(CWD, { recursive: true });
 fs.mkdirSync(CAP_DIR, { recursive: true });
 // config: fake provider active (provider scenarios) + a user append prompt (Claude scenario).
 function writeConfig(activeProvider, append) {
-  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ desktopMcp: { enabled: false, autodetect: false },   // the first list of skills waits for the desktop component of this computer: 15 s on a fresh data folder
     configSchema: 7, version: '1.0.0', permissionMode: 'bypass', engineMode: 'print',
     appendSystemPrompt: append == null ? USER_APPEND_MARKER : append,
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'test-key', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake Model' }] }],

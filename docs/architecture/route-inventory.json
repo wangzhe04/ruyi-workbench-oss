@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T12:43:23.018Z",
+  "generatedAt": "2027-01-01T13:33:34.088Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -4943,7 +4943,8 @@
       "coveredBy": [
         "dev-harness\\live-talk-line.browser.e2e.js",
         "dev-harness\\live-talk.browser.e2e.js",
-        "dev-harness\\live-talk.e2e.js"
+        "dev-harness\\live-talk.e2e.js",
+        "dev-harness\\unit\\talk-page.test.js"
       ]
     },
     {
@@ -4959,7 +4960,8 @@
       "domain": "13ce-live-talk.js",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\live-talk.e2e.js"
+        "dev-harness\\live-talk.e2e.js",
+        "dev-harness\\unit\\talk-page.test.js"
       ]
     },
     {
@@ -4976,7 +4978,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\live-talk.browser.e2e.js",
-        "dev-harness\\live-talk.e2e.js"
+        "dev-harness\\live-talk.e2e.js",
+        "dev-harness\\unit\\talk-page.test.js"
       ]
     },
     {

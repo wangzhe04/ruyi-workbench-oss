@@ -15493,6 +15493,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "collectBridgedToolsForTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "getBridgedClient",
           "kinds": [
             "call"
@@ -15717,6 +15724,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "capabilitiesForTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "createToolIterationTracker",
           "kinds": [
             "call"
@@ -15725,13 +15739,6 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "deleteOwnFile",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "getCapabilities",
           "kinds": [
             "call"
           ]
@@ -48217,13 +48224,6 @@
           "symbol": "LiveTalkHooks",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "readBody",
-          "kinds": [
-            "call"
           ]
         },
         {

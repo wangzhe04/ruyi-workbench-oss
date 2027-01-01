@@ -169,7 +169,7 @@ const apply = async body => request('POST', '/api/migration/apply', body);
     ok(instr('gemini-md').status === 'importable' && !fs.existsSync(path.join(memDir, 'agentmd-gemini-md-1.md')), 'B1b Gemini(非点名三家)只列为可导入,启动期不自动导');
     const mcpRow = (origin, id) => (s1.mcp.servers || []).find(x => x.origin === origin && x.id === id) || {};
     ok(mcpRow('codex', 'codex-fs').status === 'imported' && mcpRow('kimi', 'ruyi-managed').reason === 'ruyi-managed'
-      && mcpRow('claude-code', 'old-bridge').reason === 'ruyi-self', 'B2 MCP 逐项状态与跳过原因');
+      && mcpRow('claude-code', 'old-bridge').reason === 'ruyi-self', 'B2 MCP 逐项状态与跳过原因 ' + JSON.stringify(s1.mcp.servers).slice(0, 900));
     ok((s1.skills || []).some(x => x.id === 'x-codex-skill' && x.source === 'codex'), 'B3 技能来源 codex 列出');
     const refBridge = (s1.refs || []).find(r => r.serverId === 'old-bridge');
     const refAcc = (s1.refs || []).find(r => r.serverId === 'ai-computer-control');
