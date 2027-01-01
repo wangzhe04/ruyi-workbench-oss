@@ -10,7 +10,8 @@
                > .app-shell           工作台视角：中栏 .chat-pane ｜ 右栏 .tool-pane
                > #stewardShell        管家视角：中栏 .steward-stage ｜ 右栏 .steward-side
    两个视角容器的列宽【逐字相同】（都读 var(--right-w)），所以切视角时三栏栅格一动不动（§2.9）。 */
-html, body { overflow: clip; overscroll-behavior: none; }
+/* 外框自己分栏滚动，页面本身不滚。只说有外框的那一页（类写在 index.html 上）：改动对比的独立窗口也读这份样式，它要能往下滚。 */
+html.is-app, body.is-app { overflow: clip; overscroll-behavior: none; }
 #messages, #stewardFeed { overscroll-behavior-y: contain; }
 .app-frame {
   position: relative;

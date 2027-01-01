@@ -4,6 +4,7 @@
 // a :has() is dear: when it stands on something high up (html, body, the frame), or above a part that only :not(), :first-child or * names, every small change anywhere makes the browser
 // style the whole page anew (25 to 45 ms each time, measured with the preview of 4.0). dev-harness/css-whole-page.static.e2e.js keeps such selectors out.
 // An observer tells of a change before the next picture is drawn, as :has() would.
+// But not in the same step, as :has() would: whoever changes a class that is watched here and then gives the keyboard away or measures, waits for a queueMicrotask (look-talk.js, close).
 
 // What matches `places` above `node` wears `mark` until node is taken out of the page, by whomever. `selector` finds one like it.
 export function markAbove(node, mark, places, selector) {
