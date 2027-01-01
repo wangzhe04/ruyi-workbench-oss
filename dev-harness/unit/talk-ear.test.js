@@ -13,6 +13,7 @@ function ear({ answer = () => 'words', partial = true, took = 100, media } = {})
   class Context { constructor() { this.sampleRate = 16000; this.state = 'running'; } createMediaStreamSource() { return { connect() {}, disconnect() {} }; } createScriptProcessor() { processor = { connect() {}, disconnect() {}, onaudioprocess: null }; return processor; } async close() {} async resume() {} }
   const on = Object.fromEntries(['start', 'pause', 'back', 'nothing'].map(name => [name, () => log.push(name)]));
   on.words = (_one, text, { settled }) => log.push(`words:${text}${settled ? '!' : ''}`); on.end = (_one, text, error) => log.push(`end:${text}${error ? '#' + error.message : ''}`); on.lost = error => log.push('lost:' + error.message);
+  on.late = (_one, text) => log.push('late:' + text);
   const it = createTalkEar({ on, partial, now: () => time, media: media || { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) }, Context,
     hear: async (wav, more) => { asked.push({ ms: Math.round((wav.size - 44) / 32), last: more.last, at: time }); time += took; return answer(asked.length); } });
   const play = async (ms, loud) => { for (let left = ms; left > 0; left -= 40) { time += 40; const block = Float32Array.from({ length: 640 }, (_, i) => Math.sin(i / 3) * loud * 1.414); processor?.onaudioprocess?.({ inputBuffer: { getChannelData: () => block } }); await settle(); } };
@@ -70,6 +71,11 @@ test('a browser that does not know how to take out the sound of every program is
 test('one piece that could not be heard: the end is asked for as a whole, nothing is cut short', async () => {
   const e = ear({ answer: n => { if (n === 2) throw new Error('busy'); return ['', '把标题', '', '把标题改短一点'][n] || '把标题改短一点'; } }); await e.it.open(); await e.voice(1300); await e.quiet(300); await e.voice(500); await e.quiet(1300); await settle();
   assert.equal(e.log.at(-1), 'end:把标题改短一点', JSON.stringify(e.log));
+});
+
+test('switched off while the words of a sentence are on their way: they still come, as the words of something that is over', async () => {
+  let answer; const e = ear({ partial: false, answer: () => new Promise(done => { answer = done; }) }); await e.it.open(); e.it.hold(); await e.voice(900); e.it.release(); await settle(); e.it.shut(); answer('把标题改短'); await settle(); await settle(); assert.deepEqual(e.log, ['start', 'late:把标题改短']); assert.equal(e.asked.length, 1);
+  let half; const open = ear({ answer: () => new Promise(done => { half = done; }) }); await open.it.open(); await open.voice(1500); open.it.shut(); half?.('把标'); await settle(); await settle(); assert.ok(!open.log.some(row => row.startsWith('late')), 'what was only being said is none of it');
 });
 
 test('closed at once, and the sentence that had ended still gets its words; opened again, it goes on', async () => {

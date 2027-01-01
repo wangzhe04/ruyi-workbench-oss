@@ -346,8 +346,9 @@ test('switched off: nothing is handed on any more, and everything that nobody ha
   const rest_ = page(); await rest_.it.listen(); const four = { id: 1, at: 1 }; rest_.events().start(four); rest_.events().words(four, '停', { settled: false }); rest_.events().words(four, '停', { settled: true }); rest_.events().words(four, '停，把标题改短', { settled: false }); off(rest_); await only(rest_, '把标题改短', 'what came after a stop');
   const halt = page(); await halt.it.listen(); const five = { id: 1, at: 1 }; halt.events().start(five); halt.events().words(five, '停', { settled: false }); halt.events().words(five, '停', { settled: true }); off(halt); await halt.settle(); assert.deepEqual(halt.did('box'), [], 'a stop is no text');
   const spoken = page(); await spoken.it.hold(); const one = { id: 1, at: 1 }; spoken.events().start(one); spoken.events().words(one, '把标题改短', { settled: false }); off(spoken); spoken.it.release(); await only(spoken, '把标题改短', 'held, and its words were known so far');
+  for (const [known, came, box] of [['', '把标题改短', [['把标题改短']]], ['把标题', '把标题改短', [['把标题']]], ['', '停', []]]) { const p = page(); await p.it.hold(); const late = { id: 1, at: 1 }; p.events().start(late); if (known) p.events().words(late, known, { settled: false }); p.it.release(); off(p); p.events().late(late, came); await p.settle(); assert.deepEqual([p.did('box'), p.did('here')], [box, []], 'the words came back after that: ' + came); }
   const ended = page(); await ended.it.listen(); const two = { id: 1, at: 1 }; ended.events().start(two); ended.events().words(two, '把标题', { settled: false }); ended.events().end(two, '把标题改短'); off(ended); await only(ended, '把标题改短', 'its words had just come');
-  const strange = page({ config: { liveTalkUnnamed: 'skip' } }); await strange.it.listen(); const three = { id: 1, at: 1 }; strange.events().start(three); strange.events().words(three, '晚上吃什么', { settled: false }); off(strange); await strange.settle(); assert.deepEqual(strange.did('box'), [], 'what was said to somebody else is not written down');
+  const strange = page({ config: { liveTalkUnnamed: 'skip' } }); await strange.it.listen(); const three = { id: 1, at: 1 }; strange.events().start(three); strange.events().words(three, '晚上吃什么', { settled: false }); off(strange); strange.events().late(three, '晚上吃什么'); await strange.settle(); assert.deepEqual(strange.did('box'), [], 'what was said to somebody else is not written down');
 });
 
 test('the switch in Settings: all of it ends, also a sentence that only waits for its words', async () => {
@@ -402,4 +403,13 @@ test('waiting for the page to write the answer: by the clock, also for the first
   const off = page({ place: at }); await off.it.listen(); await off.say('把标题改短'); off.rows = done; off.it.news(); off.it.leave({ remember: false, atOnce: true }); off.last = 'key'; await off.pass(300); await off.pass(11000); assert.deepEqual([...off.did('read'), ...off.did('say')], []);
   const away = page({ place: at }); await away.it.listen(); await away.say('把标题改短'); away.place = { kind: 'thread', id: 'b', title: '产品页翻译', turn: 5 }; away.last = 'of b'; away.rows = [done[0], ROWS[1]]; away.it.news(); assert.deepEqual([away.did('read').length, away.did('say').length], [0, 1], 'another thread is in view: its last answer is not this one');
   const other = page({ place: at, aimed: { to: 'thread', id: 'b', by: 'name' } }); await other.it.listen(); await other.say('产品页翻译，短一点'); await other.pass(3100); other.reading = ''; other.place = { kind: 'thread', id: 'b', title: '产品页翻译', turn: 5 }; other.last = 'old of b'; other.rows = [ROWS[0], { ...ROWS[1], turn: 6, mark: 'done', says: '好了。' }]; const before_ = other.did('say').length; other.it.news(); assert.deepEqual([other.did('read').length, other.did('say').length - before_], [0, 1], 'it came into view later: nobody knows what stood there');
+});
+
+test('the look is changed in the same moment: the words stand in the box all the same', async () => {
+  const had = globalThis.document, node = () => new Proxy({ classList: { add() {}, remove() {}, toggle() {} }, style: {}, dataset: {} }, { get: (own, name) => (name in own ? own[name] : name === 'parentNode' ? null : () => null), set: (own, name, value) => { own[name] = value; return true; } });
+  globalThis.document = { createElement: node, createElementNS: node, createTextNode: node, addEventListener() {}, querySelectorAll: () => [] };
+  try {
+    const { createTalkFace } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk-face.js')).href), told = [], box = { value: '写了一半', dispatchEvent: event => told.push(event.type) };
+    createTalkFace({ t: key => key, seat: () => null, field: () => box, onTargets() {} }).keep('把标题改短'); assert.equal(box.value, '写了一半\n把标题改短'); assert.deepEqual(told, ['input']);
+  } finally { globalThis.document = had; }
 });

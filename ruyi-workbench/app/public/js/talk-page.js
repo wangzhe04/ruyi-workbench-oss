@@ -23,9 +23,10 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   const seat = () => {
     if (!isNextLook()) return null;
     const box = atSteward() ? $('stewardComposer') : doc.querySelector('.composer-box'), mic = box?.querySelector('.composer-voice');
-    const above = atSteward() ? $('stewardAbove') : doc.querySelector('.chat-pane .look-above'), field = $(atSteward() ? 'stewardComposerInput' : 'promptInput');
-    return box && mic && above && field ? { box, mic, above, field } : null;
+    const above = atSteward() ? $('stewardAbove') : doc.querySelector('.chat-pane .look-above');
+    return box && mic && above && field() ? { box, mic, above, field: field() } : null;
   };
+  const field = () => $(atSteward() ? 'stewardComposerInput' : 'promptInput');       // there in the classic look, too
   let rows = [], unlock = null;
 
   const place = () => {
@@ -33,7 +34,7 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
     const now = state.currentSession;
     return now?.id ? { kind: 'thread', id: String(now.id), title: String(state.displayTitles?.get(now.id) || now.displayTitle || now.title || ''), turn: Number(now.turnSeq) || 0, runs: Boolean(state.streaming) } : { kind: 'new', id: '', title: '' };
   };
-  const face = createTalkFace({ t, seat, onTargets: anchor => face.targets(talk.choices(), to => talk.choose(to), () => {}, anchor) });
+  const face = createTalkFace({ t, seat, field, onTargets: anchor => face.targets(talk.choices(), to => talk.choose(to), () => {}, anchor) });
   const audio = async (path, wav) => (await api(path, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav })).text;
   // The service that answers at once, when one was chosen (13cf). Its voice and that of Windows are one voice for whoever listens.
   let made = null;
@@ -111,7 +112,7 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   async function follow() {
     if (talk.allow(wanted())) face.leave();
     if (!wanted()) { known = false; return; }
-    if (config().liveTalkWay !== 'live') { if (known || talk.holding) { talk.leave({ remember: false, atOnce: true }); face.leave(); } known = false; return; }
+    if (config().liveTalkWay !== 'live') { if (known) { talk.leave({ remember: false, atOnce: true }); face.leave(); } known = false; return; }
     if (known) { void talk.follow(); return; }
     known = true;
     if (globalThis.localStorage?.getItem(ON_KEY) !== '1') return;

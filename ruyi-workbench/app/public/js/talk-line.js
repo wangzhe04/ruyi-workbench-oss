@@ -94,7 +94,7 @@ export function createTalkLine({ open, sound, act, voice, on, aloud = () => true
     // At once: what still waits to be sent is not sent any more, and a line that was only being opened is shut as soon as it has a name.
     shut() {
       voice.expect(false); voice.hush(); voice.clear(); if (closed) return;
-      const was = id; closed = true; opening = null; id = ''; rest = []; size = 0; current = -1; muzzled = true; giveUp(); if (was) end(was);
+      const was = id; closed = true; opening = null; id = ''; rest = []; size = 0; current = -1; muzzled = true; giveUp(); chain = Promise.resolve(); if (was) end(was);
     },
     voice,
     saying: () => [said.filter(one => one.who === 'ruyi').at(-1)?.text, words].filter(Boolean).join(' '),

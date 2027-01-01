@@ -13,7 +13,7 @@ import { el } from './util.js';
 const LINES = 108;   // three lines of words at most, then the end of them
 
 // seat() → { box, field, mic, above } of the view that is in front, or null.
-export function createTalkFace({ t, seat, onTargets, later = (run, ms) => setTimeout(run, ms), drop = clearTimeout }) {
+export function createTalkFace({ t, seat, field = () => null, onTargets, later = (run, ms) => setTimeout(run, ms), drop = clearTimeout }) {
   const edge = el('div', 'talk-edge'), to = el('button', 'talk-to'), name = el('span', 'talk-name'), state = el('span', 'talk-state'), words = el('div', 'talk-words'), line = el('div', 'talk-line');
   const lead = el('span', 'talk-lead'), down = icon('caret', 12);
   to.type = 'button'; to.setAttribute('aria-haspopup', 'menu'); to.append(name); if (down) to.append(down);
@@ -84,9 +84,9 @@ export function createTalkFace({ t, seat, onTargets, later = (run, ms) => setTim
     note, targets,
     // Words that nobody was given stay with the person: in the box, to be changed and sent by hand.
     keep(text) {
-      const field = seat()?.field; if (!field) return;
-      field.value = [String(field.value || '').trimEnd(), text].filter(Boolean).join('\n');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
+      const into = seat()?.field || field(); if (!into) return;          // the look may have been changed just now: the box is there all the same
+      into.value = [String(into.value || '').trimEnd(), text].filter(Boolean).join('\n');
+      into.dispatchEvent(new Event('input', { bubbles: true }));
     },
     // The first press: what is the microphone to do from now on?
     ways(pick) {

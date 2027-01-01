@@ -106,7 +106,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (atOnce) {
       if (holding) { holding = false; others(false); }
       offs += 1; takeBack(); clearWords(); for (const look of looking) look.over = true;
-      for (const one of unfinished) { one.aside = true; if (!one.done && one.soFar) face.keep(one.soFar); }
+      for (const one of unfinished) { one.aside = true; if (!one.done && one.soFar) { one.boxed = true; face.keep(one.soFar); } }
       for (const one of [before, asking]) if (unsettled(one) && one.words) { drop(one.patience); one.line = null; one.handed = true; face.keep(one.words); }
       unfinished.clear(); drop(waiting); waiting = null; shut();
     }
@@ -189,6 +189,8 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       chain = chain.then(() => take(one, text, error)).catch(problem => { if (text) comesBack(text, problem); else note({ text: errText(problem) }); }).finally(() => { unfinished.delete(one); one.part = null; speak(); paint(); }).catch(() => {});   // one sentence that goes wrong is one sentence
       rest();
     },
+    // All of it was switched off before the words of this sentence came back: they stand in the box, if it was for Ruyi.
+    late(one, text) { const call = heardBy(text), words = afterStop(call ? call.rest : text, one.stopped === true); if (one.aside && !one.done && !one.boxed && !one.deaf && words && (one.open || call) && !isEcho(text, one.read)) face.keep(words); },
     lost(error) { unfinished.clear(); const was = listening || holding; listening = false; if (holding) others(false); shut(); clearWords(); paint(); if (was || error) note({ text: t(micKey(error)) }); },
   };
 

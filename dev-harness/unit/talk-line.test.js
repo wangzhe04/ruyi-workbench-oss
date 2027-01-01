@@ -232,10 +232,11 @@ test('a page that is gone, and a second line, shut the first one', async t => {
 
 test('the page: the line is shut, and what still waited to be sent is not sent', async () => {
   const { createTalkLine } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk-line.js')).href);
-  const log = [], opens = []; const voice = { expect() {}, hush() {}, clear() {}, play() {}, playing: () => false }, l = createTalkLine({ voice, open: (_history, on) => new Promise(done => opens.push({ on, done })), sound: async (id, bytes) => { log.push(id + ' ' + bytes.byteLength); }, act: async (id, act) => { log.push(id + ' ' + act); }, on: { trouble: code => log.push('trouble ' + code), words() {}, over() {}, call() {}, unfounded() {} } });
+  let slow = false; const log = [], opens = []; const voice = { expect() {}, hush() {}, clear() {}, play() {}, playing: () => false }, l = createTalkLine({ voice, open: (_history, on) => new Promise(done => opens.push({ on, done })), sound: async (id, bytes) => { log.push(id + ' ' + bytes.byteLength); }, act: async (id, act) => { log.push(id + ' ' + act); if (id === 'B' && act === 'begin' && slow) await new Promise(() => {}); }, on: { trouble: code => log.push('trouble ' + code), words() {}, over() {}, call() {}, unfounded() {} } });
   const speak = () => { l.begin(); l.feed(new Float32Array(3200)); l.finish(); }, rest = () => new Promise(done => setTimeout(done, 20));
   speak(); l.shut(); assert.equal(l.on, false); await rest(); opens[0].on({ type: 'line', id: 'A' }); await rest(); assert.deepEqual(log, ['A shut'], 'it had no name yet'); log.length = 0;
-  speak(); assert.equal(opens.length, 2); opens[1].on({ type: 'line', id: 'B' }); await rest(); assert.deepEqual(log, ['B begin', 'B 6400', 'B finish'], 'the next one is a line of its own'); log.length = 0; speak(); l.shut(); await rest(); assert.deepEqual(log, ['B shut']); opens[1].done(); await rest(); assert.deepEqual(log, ['B shut']);
+  speak(); assert.equal(opens.length, 2); opens[1].on({ type: 'line', id: 'B' }); await rest(); assert.deepEqual(log, ['B begin', 'B 6400', 'B finish'], 'the next one is a line of its own'); log.length = 0; speak(); l.shut(); await rest(); assert.deepEqual(log, ['B shut']); opens[1].done(); await rest(); assert.deepEqual(log, ['B shut']); log.length = 0;
+  slow = true; speak(); opens[2].on({ type: 'line', id: 'B' }); await rest(); l.shut(); speak(); opens[3].on({ type: 'line', id: 'C' }); await rest(); assert.deepEqual(log, ['B begin', 'B shut', 'C begin', 'C 6400', 'C finish'], 'a request that hangs holds up its own line only');
 });
 
 test('the page: in order, a new line with what was said before, and pieces that wait while somebody speaks', async () => {

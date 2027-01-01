@@ -108,7 +108,13 @@ const provider = async ctx => {
     ok(await on(`const box = q('.chat-pane .composer-box').getBoundingClientRect(), edge = q('.talk-edge').getBoundingClientRect(), words = q('.talk-words').getBoundingClientRect(), send = $('sendBtn').getBoundingClientRect(); return document.documentElement.scrollWidth <= innerWidth && edge.right <= box.right && words.left >= box.left && words.right <= box.right && (words.bottom <= send.top + 1 || words.right <= send.left + 1)`), 'E5 480 pixels, dark: nothing out of the box and nothing over the buttons'); await shot('talk-9-narrow');
     await talk.loud(false); await sleep(1300); await fx.resize(1280, 800);
     await mic(); ok(await fx.waitForEval(`!document.querySelector('.talk-edge') && window.__mic.open === 0 || null`, 40), 'E6 a press ends the listening, and the microphone is closed');
-    await fx.request('POST', '/api/config', { liveTalk: false }); await fx.reload(); await sleep(500); ok(await on(`return !q('.talk-edge') && __mic.asked === 0`), 'E7 switched off: as shipped');
+    await on(`window.state.config.liveTalkWay = 'box'; document.dispatchEvent(new CustomEvent('ruyi:config-changed')); $('promptInput').value = ''; $('composerVoiceBtn').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); return 1`);
+    const held = () => fx.waitForEval(`document.querySelector('.talk-edge')?.innerText.includes('松开就交') && window.__mic.open === 1 || null`, 60); await held(); await on(`document.dispatchEvent(new CustomEvent('ruyi:config-changed')); return 1`); await sleep(200);
+    ok(await held(), 'E7 held: some other setting was changed, and it goes on'); talk.hears('说到一半的这句'); await talk.loud(true); await fx.waitForEval(`document.querySelector('.talk-words')?.textContent.includes('说到一半') || null`, 60);
+    await on(`window.state.config.liveTalk = false; document.dispatchEvent(new CustomEvent('ruyi:config-changed')); return 1`);
+    ok(await fx.waitForEval(`!document.querySelector('.talk-edge') && window.__mic.open === 0 && document.getElementById('promptInput').value === '说到一半的这句' || null`, 60), 'E8 switched off while it is held: the microphone is closed, and what was said stands in the box'); await talk.loud(false);
+    await on(`window.dispatchEvent(new PointerEvent('pointerup')); return 1`); await sleep(1500); ok(!await saidNow('首页', '说到一半的这句'), 'E9 and letting go sends nothing');
+    await fx.request('POST', '/api/config', { liveTalk: false }); await fx.reload(); await sleep(500); ok(await on(`return !q('.talk-edge') && __mic.asked === 0`), 'E10 switched off: as shipped');
   } catch (error) { ok(false, 'the test itself: ' + (error?.stack || error)); } finally {
     if (fx) { ok(fx.exceptions.length === 0, 'Z no error on the page ' + fx.exceptions.join(' | ')); await fx.close(); }
     talk?.close();
