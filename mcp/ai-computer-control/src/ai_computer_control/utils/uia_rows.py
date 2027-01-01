@@ -57,8 +57,8 @@ def without_focus(library):
                 own.AutoSetFocus = 0
                 self.IUIAutomation = own.QueryInterface(self.UIAutomationCore.IUIAutomation)
                 self.ViewWalker = self.IUIAutomation.RawViewWalker
-            except Exception:  # noqa: BLE001 - an older Windows: as before
-                pass
+            except Exception as e:  # noqa: BLE001 - an older Windows: as before
+                print(f"[Ruyi Computer Control] acts in the background may take the keyboard: {type(e).__name__}: {e}", file=sys.stderr)
     library._AutomationClient = Client
     library.DocumentControl.ControlTypeName = property(lambda self: "EditControl" if plain(self.ClassName) else "DocumentControl")
 

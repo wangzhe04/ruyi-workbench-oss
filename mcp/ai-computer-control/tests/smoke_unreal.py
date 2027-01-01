@@ -485,7 +485,8 @@ def test_short():
     check(len(do({"python": "long"})["done"][0]["result"]) < 1700, "a long result is cut, and says how long it was")
     out = do({"tool": "No.Such"})
     check(out["stopped"]["why"] == "refused" and "no tool No.Such" in out["error"], "a tool that the engine does not have")
-    for name in ("WidgetExecutor.WidgetExecutorSubsystem.Hover", "SlateInspectorToolset.SlateInspectorToolset.MouseMove", "WidgetExecutor.WidgetExecutorSubsystem.ActivateWindow", "WidgetExecutor.WidgetExecutorSubsystem.KeyDown"):
+    for name in ("WidgetExecutor.WidgetExecutorSubsystem.Hover", "SlateInspectorToolset.SlateInspectorToolset.MouseMove", "WidgetExecutor.WidgetExecutorSubsystem.ActivateWindow", "WidgetExecutor.WidgetExecutorSubsystem.KeyDown",
+                 "InputToolset.InputToolset.ApplyInput"):
         lab.engine.asked.clear()
         out = do({"tool": name})
         check(out["stopped"]["why"] == "disturbs" and not out["stopped"]["acted"] and not lab.engine.asked, f"{name.rpartition('.')[2]} would move the person's pointer, take the front or leave a key down: it is not sent")
@@ -1118,6 +1119,10 @@ def test_stop_key():
         sent = [one["script"]["content"] for one in lab.engine.calls("execute_python") if "stop_continuous_input_injection_for_action" in one["script"]["content"]]
         check(done and done[0].get("stopped_by_person") and time.monotonic() - began < 2 and any(words in code for code in sent), f"{what} is let go in the engine, which would hold it for 20 s ({len(sent)} asked)")
         over.set()
+    row, tried = tools.Row.__new__(tools.Row), []
+    row.link = types.SimpleNamespace(tool=lambda *a: (tried.append(time.monotonic()), time.sleep(0.05), (_ for _ in ()).throw(tools.Gone("x")))[2])
+    began = time.monotonic()
+    check(row._as_before("1", began + 0.3) is False and time.monotonic() - began < 2 and tried, f"an editor that does not answer is not asked any more once the key would be up by itself: it could be the next game by then ({len(tried)})")
     for what in ("with the stop key switched off", "stopped and allowed again in the middle"):
         off = "off" in what
         lab.again(**({"stop_key": "off"} if off else {}))

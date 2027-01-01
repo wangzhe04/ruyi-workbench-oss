@@ -553,16 +553,16 @@ class Row:
                 self.more["mouse_setting"] = ("\"Game Gets Mouse Control\" was on, was switched off for the start, and could not be switched on again" + (
                     " yet; Ruyi goes on trying for a minute." if worker.is_alive() else ".") + " It is not saved: after the next start of the editor it is on, or the person switches it on (Editor Preferences, Play)")
 
-    def _let_go(self, actions):
+    def _let_go(self, actions, until):
         """The engine holds an input itself until its time is over, and goes on when nobody waits for the answer any more: the player would walk on for up to
-        half a minute after the person has said stop."""
-        worker = threading.Thread(target=lambda: self._as_before(_LET_GO % json.dumps(actions)), name="ruyi-unreal", daemon=True)
+        half a minute after the person has said stop. `until`: then the engine lets go by itself, and a later try could meet the next game."""
+        worker = threading.Thread(target=lambda: self._as_before(_LET_GO % json.dumps(actions), until), name="ruyi-unreal", daemon=True)
         worker.start()
         worker.join(0.5)      # an editor that hangs holds nobody up
 
-    def _as_before(self, code):
+    def _as_before(self, code, until=float("inf")):
         """True when the editor has done it. Not over _ask: this has to be done also when the person has stopped Ruyi, and doing it twice changes nothing."""
-        end = time.monotonic() + 60
+        end = min(time.monotonic() + 60, until)
         while time.monotonic() < end:
             try:
                 self.link.tool(f"{PYTHON}.execute_python", {"script": {"content": code, "language": "Python"}}, 20)
@@ -589,10 +589,11 @@ class Row:
         entries = [{**({"key": {"keyName": _KEYS.get(str(name).lower(), str(name))}} if kind == "press" else {"action": {"refPath": _object(name)}}),
                     "value": value} for name in names]
         world, before = self._world(), _player(self.link, self.end)
+        until = time.monotonic() + seconds + 2
         try:
             said = self._ask(f"{INPUT}.ApplyInput", {"request": {"entries": entries, "durationSeconds": seconds, "world": {"refPath": world}}}, seconds + 30)
         except Stopped:
-            self._let_go([_object(name) for name in names] if kind == "action" else [])
+            self._let_go([_object(name) for name in names] if kind == "action" else [], until)
             raise
         rows = said.get("entries") or []
         heard = [{"input": name, "mapped_to": [one.rpartition(".")[2] for one in row.get("mappedTo") or []], "handled": bool(row.get("handledTicks"))} for name, row in zip(names, rows)]
@@ -754,6 +755,8 @@ class Row:
             raise Short("disturbs", f"{name} can leave a key held down; use {{\"press\": …, \"seconds\": …}}, or {HAND}.PressKey for a control")
         if instead:
             raise Short("disturbs", f"{name} would move the person's pointer or fetch a window to the front; use {instead}")
+        if name.endswith(".ApplyInput"):
+            raise Short("disturbs", "the engine holds such an input itself and would not let go when the person says stop; use {\"press\": …, \"seconds\": …} or {\"action\": …, \"seconds\": …}")
         if name.endswith("execute_python"):
             for words in _texts(step.get("args")):
                 _leaves_alone(words)

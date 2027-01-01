@@ -131,6 +131,24 @@ def test_said_between_two_looks():
     check(done == ["before"] and out == "stopped: person", f"it is not pressed any more: {done} {out}")
 
 
+def test_said_while_a_key_stays_down():
+    for key in ("ctrl_alt_f12", "off"):
+        print(f"a key was pressed down by a call that is over (key_down), and then the person says stop; the stop key: {key}")
+        home = tempfile.mkdtemp(prefix="acc_down_")
+        fake = fresh(home=home, **({"stop_key": "off"} if key == "off" else {}))
+        with HANDS.call("key_down"):
+            HANDS.key(0x10, 0, 0)
+        time.sleep(0.3)
+        check(("key", 0x10) in HANDS._held and not HANDS._acting, "it is down, and no call is at work")
+        with open(note(home) + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"why": "person", "said": True, "key": "", "at": time.time(), "kept": True}, f)
+        began = time.monotonic()
+        os.replace(note(home) + ".tmp", note(home))
+        while HANDS._held and time.monotonic() - began < 2:
+            time.sleep(0.01)
+        check(not HANDS._held and HANDS._stopped == "person", f"it is let go at once ({(time.monotonic() - began) * 1000:.0f} ms) {len(fake.log)}")
+
+
 def test_allowed_again_for_the_others():
     print("after the person lets it go on, in a process that did not take the key")
     first, second, home = two_processes(used_before=True)
@@ -520,5 +538,5 @@ def test_no_shared_memory():
 
 
 if __name__ == "__main__":
-    run(test_two_processes, test_said_between_two_looks, test_allowed_again_for_the_others, test_allowed_again_at_once, test_another_folder, test_file_in_use, test_full_disk,
+    run(test_two_processes, test_said_between_two_looks, test_said_while_a_key_stays_down, test_allowed_again_for_the_others, test_allowed_again_at_once, test_another_folder, test_file_in_use, test_full_disk,
         test_taker_dies, test_first_action_before_the_file, test_paste_elsewhere, test_pressed_again, test_clock, test_reading_the_file, test_no_shared_memory)

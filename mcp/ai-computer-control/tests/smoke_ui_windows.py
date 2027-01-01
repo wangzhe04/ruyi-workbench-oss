@@ -19,7 +19,9 @@ import ai_computer_control.server  # noqa: E402,F401
 from ai_computer_control.tools import uia  # noqa: E402
 from ai_computer_control.tools.ui_step import ui_step  # noqa: E402
 from ai_computer_control.utils import front, screens, uia_rows  # noqa: E402
+from ai_computer_control.utils import hands  # noqa: E402
 from ai_computer_control.utils.hands import HANDS  # noqa: E402
+from ai_computer_control.utils.sharing import SHARE  # noqa: E402
 
 if not uia._AVAILABLE or sys.platform != "win32":
     print("SKIP: uiautomation is not installed")
@@ -183,6 +185,7 @@ def test_usual():
     import msvcrt
     import win32con
     import win32event
+    import win32job
     import win32process
     import win32service
     name = f"RuyiSmoke{os.getpid()}"
@@ -191,7 +194,13 @@ def test_usual():
         how = win32process.STARTUPINFO()
         how.lpDesktop, how.dwFlags, how.hStdOutput, how.hStdError = name, win32con.STARTF_USESTDHANDLES, msvcrt.get_osfhandle(out.fileno()), msvcrt.get_osfhandle(out.fileno())
         os.set_handle_inheritable(how.hStdOutput, True)
-        run, thread, _, _ = win32process.CreateProcess(None, subprocess.list2cmdline([sys.executable, "-X", "utf8", os.path.abspath(__file__), "there"]), None, None, True, win32con.CREATE_NO_WINDOW, None, None, how)
+        run, thread, _, _ = win32process.CreateProcess(None, subprocess.list2cmdline([sys.executable, "-X", "utf8", os.path.abspath(__file__), "there"]), None, None, True, win32con.CREATE_NO_WINDOW | win32con.CREATE_SUSPENDED, None, None, how)
+        job = win32job.CreateJobObject(None, "")      # with this test ends what it has started there, also when it is broken off: nobody could see it and close it
+        limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
+        limits["BasicLimitInformation"]["LimitFlags"] = win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
+        win32job.AssignProcessToJobObject(job, run)
+        win32process.ResumeThread(thread)
         thread.Close()
         if win32event.WaitForSingleObject(run, 150000):
             win32process.TerminateProcess(run, 9)
@@ -206,6 +215,11 @@ def test_usual():
 
 def there():
     """Runs on that desktop. Windows gives no window the front there, but a program that was made active has an active window and a focus."""
+    import win32api
+    import win32service
+    where = win32service.GetUserObjectInformation(win32service.GetThreadDesktop(win32api.GetCurrentThreadId()), win32service.UOI_NAME)
+    if not where.startswith("RuyiSmoke"):
+        raise SystemExit(f"not on {where}: these windows could take the front from whoever works there")
     import ctypes
     from ctypes import wintypes as w_
     user = ctypes.windll.user32
@@ -256,6 +270,31 @@ def test_told():
         check(out["ok"] and "403:1" in str(told()), f"a line of a list {out.get('error', '')} {told()}")
         out = step(w, "Place", control_type="ComboBox", action="set_value", text="Nowhere")
         check(out["ok"] is False and str(told()).count("402:1") == 1, f"what is not in the list is refused, and the program hears nothing {out.get('error', '')} {told()}")
+        field, given = uia.auto.EditControl, []
+        for what, handle, shared, want in (("in front: Enter and more words are meant for it", w.handle, False, 1), ("behind another one", 0, False, 0), ("in front, and the person types there", w.handle, True, 0)):
+            given.clear()
+            field.SetFocus, front.WINDOWS.front = lambda self, *a: given.append(1), lambda handle=handle: handle
+            SHARE.refresh = lambda shared=shared: setattr(SHARE, "on", shared)
+            try:
+                out = step(w, "Name", control_type="Edit", action="set_value", text=f"Ada {want}{handle}{shared}")
+            finally:
+                del field.SetFocus, front.WINDOWS.front, SHARE.refresh
+                SHARE.on = False
+            check(out["ok"] and len(given) == want, f"a field is filled in a window {what}: {'it gets the keyboard' if want else 'the keyboard stays where it is'} {given} {out.get('error', '')}")
+        tell, sent, done = front.WINDOWS.tell, [], uia._do
+
+        def stopped(how, sure):      # "stop" is said when the text stands there
+            if getattr(how, "func", None) is front.WINDOWS.tell:
+                raise hands.Stopped("person")
+            return done(how, sure)
+        uia._do, front.WINDOWS.tell = stopped, lambda *a: sent.append(a)
+        try:
+            step(w, "Notes", control_type="Edit", action="set_value", text="after the stop")
+        except hands.Stopped:
+            pass
+        finally:
+            uia._do, front.WINDOWS.tell = done, tell
+        check(not sent, f"after a stop the program is told nothing more {sent}")
 
 
 def test_labels():

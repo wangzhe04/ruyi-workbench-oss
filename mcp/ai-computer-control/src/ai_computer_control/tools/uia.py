@@ -558,12 +558,12 @@ def _write_value(ctrl, text: str, sure=lambda *_: None, real=True) -> str:
     if kind in _NO_FIELD:      # the old interface would write over the words of a label, and keys would go into whatever field has the keyboard
         raise Refused("these are only words and no field; nothing was written" if kind == "Text" else f"this is a {kind} and no field; nothing was written")
     if _given(_read(lambda: ctrl.GetValuePattern()), text, (_CANNOT,), sure):
-        _read(partial(_told_of, ctrl, kind, text))
+        _read(partial(_told_of, ctrl, kind, sure, text))
         return "value_pattern"
     # No ValuePattern: prefer a non-keystroke setter (no SendKeys syntax parsing, so
     # braces/parens in JSON/code/paths are not corrupted).
     if _given(_read(lambda: ctrl.GetLegacyIAccessiblePattern()), text, _CANNOT_OLD, sure):
-        _read(partial(_told_of, ctrl, kind, text))
+        _read(partial(_told_of, ctrl, kind, sure, text))
         return "legacy_accessible"
     window = _window_of(ctrl) if kind in _TYPED else 0
     if not window:
@@ -589,22 +589,24 @@ def _write_value(ctrl, text: str, sure=lambda *_: None, real=True) -> str:
     return "sendkeys"
 
 
-def _told_of(ctrl, kind, text=""):
+def _told_of(ctrl, kind, sure, text=""):
     """Three plain Windows controls keep quiet when they are used from outside: a field of several lines, a list that folds out, and a list whose line is chosen.
     The text stands there, but the program goes by the old one: it does not ask to save, and uses what was chosen before. So it is told what it hears when a
-    person does it."""
+    person does it. Each notice is an act of its own: after a stop none goes out."""
+    def tell(what):
+        _do(partial(front.WINDOWS.tell, handle, what), sure)
     owner = ctrl.GetParentControl() if kind == "ListItem" else ctrl
     handle = kind in ("Edit", "Document", "ComboBox", "ListItem") and _read(lambda: owner.NativeWindowHandle)
     if not handle:
         return
     name, style = front.WINDOWS.class_name(handle).upper(), front.WINDOWS.styles(handle)[0]
     if (name == "EDIT" or ".EDIT." in name) and style & 0x0004:      # ES_MULTILINE -> EN_CHANGE
-        front.WINDOWS.tell(handle, 0x0300)
+        tell(0x0300)
     elif (name == "COMBOBOX" or ".COMBOBOX." in name) and style & 0x0003 == 0x0003 and _confirm_set_value(ctrl, text)["confirmed"]:      # CBS_DROPDOWNLIST -> CBN_SELENDOK, CBN_SELCHANGE
-        front.WINDOWS.tell(handle, 9)
-        front.WINDOWS.tell(handle, 1)
+        tell(9)
+        tell(1)
     elif (name == "LISTBOX" or ".LISTBOX." in name) and style & 0x0001:      # LBS_NOTIFY -> LBN_SELCHANGE
-        front.WINDOWS.tell(handle, 1)
+        tell(1)
 
 
 _CLICK_AND_TYPE = "Click into the field, look whether the keyboard is there, and use type_text."
@@ -916,7 +918,7 @@ def _switch(act: str, ctrl, name, how, state, wanted, info: dict, look) -> dict:
             old = _read(lambda: ctrl.GetLegacyIAccessiblePattern())
             _ = old and _do(partial(old.DoDefaultAction, waitTime=0), look.sure)
         elif act == "select":
-            _read(lambda: _told_of(ctrl, _kind(ctrl)))
+            _read(lambda: _told_of(ctrl, _kind(ctrl), look.sure))
     try:
         _, tmo = _act_and_look(do, f"{act.capitalize()}()", look, done)
     except Refused:
@@ -957,6 +959,9 @@ def _perform(act: str, ctrl, text: str, info: dict, look=None) -> dict:
         out = _carry_out(act, ctrl, text, info, look)
     except Refused as e:
         return {**e.answer, "control": info}
+    if act == "set_value" and out.get("success") and (not SHARE.on or SHARE.desktop) and look.home() and front.WINDOWS.front() == look.home():
+        # Enter or more words may follow, and are meant for this field. Its window is in front already, and no person types there with whom the desktop is shared.
+        _run_bounded(lambda: _read(lambda: ctrl.HasKeyboardFocus) or _read(lambda: _do(ctrl.SetFocus, look.sure)), _STATE_S)
     if act in ("set_value", "focus") and out.get("success"):
         front.expect(look.home)
     return out
