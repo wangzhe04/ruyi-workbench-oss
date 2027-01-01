@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 211 | 6441 | 6726 | 1520 | 66 | 0 | 1 |
+| 211 | 6447 | 6727 | 1520 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -62,7 +62,7 @@
 | 44 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
 | 45 | `04-permission-runtime.js` | foundation | 262 | 82 | 24 |
 | 46 | `04-desktop-shell.js` | foundation | 1 | 15 | 5 |
-| 47 | `04f-toolbox-services.js` | foundation | 40 | 25 | 5 |
+| 47 | `04f-toolbox-services.js` | foundation | 46 | 26 | 5 |
 | 48 | `04h-provider-http.js` | foundation | 32 | 3 | 3 |
 | 49 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
 | 50 | `04i-provider-anthropic.js` | foundation | 71 | 3 | 3 |
@@ -340,7 +340,7 @@
 | `04-permission-runtime.js` | `06d-memory-domain.js` | forward | `legacyAccMemoryMigrationComplete` |
 | `04-permission-runtime.js` | `13d-core-domain-routes.js` | forward | `decideIntervention` |
 | `04-permission-runtime.js` | `13f-native-tool-schemas.js` | forward | `MCP_TOOLS` |
-| `04f-toolbox-services.js` | `00-boot.js` | backward | `RuyiHyperLink`, `URL`, `WorkDataMaintenanceHooks`, `cp`, `fs`, `http`, `path`, `safeJsonParse` |
+| `04f-toolbox-services.js` | `00-boot.js` | backward | `RuyiHyperLink`, `URL`, `WorkDataMaintenanceHooks`, `cp`, `fs`, `http`, `path`, `safeJsonParse`, `text` |
 | `04f-toolbox-services.js` | `01-config.js` | backward | `mutateConfig`, `readConfig`, `send` |
 | `04f-toolbox-services.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `04f-toolbox-services.js` | `03c-component-rules.js` | backward | `PublishedComponents` |
