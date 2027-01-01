@@ -1869,6 +1869,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   let config = await readConfig(); // Surface credential failures before scanning session history.
   await OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
   void DesktopHandsHooks.apply?.(config); DesktopHandsHooks.serve?.();     // the chosen stop key, for the desktop components, and a stop of theirs
+  await finishSessionRemovals();   // threads that were being deleted when the program ended; before anything reads what is left of them
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); void SessionExecutionHooks.lookAtModelCards?.(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)

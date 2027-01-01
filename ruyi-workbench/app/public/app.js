@@ -717,7 +717,7 @@ const {
   openOnboardingWizard,
   openPlaybookModal,
   openSession,
-  patchSession, removeSession, afterRemoval, pushLiveTurn, turnCut, sideSnapshot,
+  patchSession, removeSession, removeThreads, pushLiveTurn, turnCut, sideSnapshot,
   previewGrant,
   refreshPlaybooks,
   refreshSessions,
@@ -830,7 +830,7 @@ const stewardShellDomain = createStewardShellDomain({
     updateContextMeter();
     if (state.status) renderStatusLine();
   },
-  removeThreads: async threads => { const gone = [], stays = []; for (const { id, turnSeq } of threads) { const got = await removeSession(id, { many: true, resting: true, turnSeq }); if (got === true) gone.push(id); else stays.push({ id, reason: got }); } await afterRemoval().catch(() => {}); return { gone, stays }; },   // several at once (js/rail-pick.js)
+  removeThreads: threads => removeThreads(threads),   // several at once (js/rail-pick.js)
   searchState: () => sessionSearchSnapshot(), // 121-K4：左栏搜索（Ctrl+K）读 113b 的结果快照
   saveConfigPartial, openSettingsTab: (tab, providerId = '') => (tab === 'providers' ? openProviderKey(providerId) : (openModal('settingsModal'), switchSettingsTab(tab || 'steward', true))), // 117e
   // 117s-C（走查⑦「输出要支持 markdown、制图」）：全仓唯一的 markdown＋XSS 净化路径（trusted innerHTML

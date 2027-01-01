@@ -355,3 +355,19 @@ test('"Delete" means the thread as its line shows it: one at rest is deleted onl
   document.body.click(); await page.wait(10); await remove('b'); assert.deepEqual(asked().at(-1), ['b', {}], 'this one is shown running: it is meant');
   await remove('a'); assert.deepEqual(asked().at(-1), ['a', {}], 'the person was told, and insists');
 });
+
+test('a thread that went on, or that cannot be read, is looked at again with each press; a second press while the first is on its way does nothing', async () => {
+  await open({ rows: [row('went', { title: 'Letter' })] }); const domain = await sessions(), bodies = () => page.calls.filter(one => one.method === 'DELETE').map(one => one.body), answer = page.api; let code = 'session.unread_now', go = null;
+  page.api = (url, options) => (options.headers?.['x-http-method'] === 'DELETE' ? (code ? new Response(JSON.stringify({ ok: false, error: { code, params: {}, message: 'no' } }), { status: 409, headers: { 'content-type': 'application/json' } }) : new Promise(done => { go = () => done({ ok: true }); })) : answer(url, options));
+  const press = () => domain.removeSession('went', { resting: true, turnSeq: 2 });
+  assert.equal(await press(), 'session.unread_now'); code = 'session.went_on'; assert.equal(await press(), 'session.went_on'); code = 'session.at_work'; assert.equal(await press(), 'session.at_work');
+  assert.deepEqual(bodies(), Array.from({ length: 3 }, () => ({ resting: true, turnSeq: 2 })), 'none of them is meant as "whatever it does"');
+  code = ''; const first = press(); await page.wait(5); assert.equal(await press(), 'pending'); assert.deepEqual(bodies().slice(3), [{}], 'the person was told that it is at work, and insists'); go(); assert.equal(await first, true);
+});
+
+test('several at once: one request, each thread is gone for itself, and without an answer the list says which are', async () => {
+  const ids = Array.from({ length: 60 }, (_, n) => 't' + n); await open({ rows: ids.map(id => row(id)) }); const domain = await sessions(), gone = [], answer = page.api, heard = event => gone.push(event.detail.id); document.addEventListener('ruyi:thread-gone', heard); let parts = 0;
+  page.api = (url, options) => { if (url !== '/api/session/remove') return answer(url, options); parts += 1; const asked = JSON.parse(options.body).threads.map(one => one.sessionId); server.sessions = server.sessions.filter(one => one.id === 't3' || one.id === 't55' || !asked.includes(one.id)); if (parts === 2) throw new Error('cut off'); return { ok: true, done: asked.filter(id => id !== 't3'), left: [{ sessionId: 't3', reason: 'unseen' }] }; };
+  const got = await domain.removeThreads(ids.map(id => ({ id, turnSeq: 2 }))); document.removeEventListener?.('ruyi:thread-gone', heard);
+  assert.equal(parts, 2); assert.equal(got.gone.length, 58); assert.deepEqual(got.stays, [{ id: 't3', reason: 'unseen' }, { id: 't55', reason: 'failed' }]); assert.deepEqual(new Set(gone), new Set(got.gone)); assert.equal(state.sessionRemoval.pending.size, 0);
+});

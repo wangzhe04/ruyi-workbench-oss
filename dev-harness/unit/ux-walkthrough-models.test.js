@@ -16,7 +16,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const root = path.resolve(__dirname, '..', '..');
-const js = name => import(pathToFileURL(path.join(root, 'ruyi-workbench', 'app', 'public', 'js', name)).href);
+const js = name => import(pathToFileURL(path.join(path.resolve(process.env.RUYI_TEST_PUBLIC || path.join(root, 'ruyi-workbench', 'app', 'public')), 'js', name)).href);   // the page of an older commit, to see a new test fail there
 const catalog = lang => JSON.parse(fs.readFileSync(path.join(root, 'ruyi-workbench/app/public/locales', lang + '.json'), 'utf8'));
 const t = (key, params = {}) => key + (Object.keys(params).length ? JSON.stringify(params) : '');
 
@@ -346,6 +346,11 @@ describe('D 每条线程自己的草稿', () => {
     assert.deepEqual([JSON.parse(f.store.get('wcw.drafts')), f.store.has('wcw.flight')], [{ B: '给 B 的' }, false], '它的草稿和没有定论的话都跟着走');
     f.go('B'); assert.equal(f.input.value, '给 B 的'); f.go('C'); f.type('给 C 的半句'); gone('C'); f.creating(); f.created('N'); assert.equal(f.input.value, '', '新线程是空的');
     f.go('D'); f.type('半句'); gone('D'); f.type('删了以后写的'); f.go('B'); assert.equal(f.input.value, '给 B 的\n删了以后写的'); gone('X'); assert.equal(f.input.value, '给 B 的\n删了以后写的', '删的是别的线程：不动');
+  });
+  it('哪一条还有没人收下的话：框里的、草稿、另一扇窗存下的、在路上的；几条一起删的时候留着它', async () => {
+    const { createComposerDrafts } = await js('composer-drafts.js'), f = make(createComposerDrafts), open = () => ['A', 'B', 'C', 'D', 'E'].filter(id => f.drafts.unsent(id)).join('');
+    f.go('A'); assert.equal(open(), ''); f.type('写到一半'); assert.equal(open(), 'A'); f.go('B'); assert.equal(open(), 'A', '换走了，草稿还在'); const key = f.drafts.fly('B', f.drafts.sending('B', { text: '还在路上', attachments: [] }), 0); assert.equal(open(), 'AB'); f.drafts.landed('B', key); assert.equal(open(), 'A');
+    f.store.set('wcw.drafts', JSON.stringify({ A: '写到一半', C: '另一扇窗里写的', D: '   ' })); assert.equal(open(), 'AC'); f.store.set('wcw.drafts', '{坏的'); assert.equal(open(), 'A');
   });
   it('眼前的线程被删了：附件同此。之后加的归接下来打开的那一条，它自己的不带过去', async () => {
     const had = {}, set = (key, value) => { had[key] = Object.getOwnPropertyDescriptor(globalThis, key); Object.defineProperty(globalThis, key, { configurable: true, writable: true, value }); };
