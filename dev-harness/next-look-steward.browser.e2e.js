@@ -111,6 +111,12 @@ const { ok } = t;
     await fx.escape(); await type('料'); await sleep(200);
     ok(!(await box()).open && await fx.evaluate(`document.activeElement.id === 'stewardComposerInput'`), 'M7 Escape shuts the list, also for the letters that follow, and the box keeps the keyboard');
     await clear();
+    // A real composition: the list, opened with the button, shuts at the first letter, and the letters go on in the box.
+    await fx.evaluate(`(() => { const input = document.getElementById('stewardComposerInput'); window.broken = []; for (const name of ['blur', 'compositionend']) input.addEventListener(name, () => window.broken.push(name)); document.getElementById('stewardTarget').click(); input.focus(); return true; })()`); await sleep(400);
+    const stood = (await box()).open; for (const text of ['n', 'ni']) { await fx.cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); await sleep(150); }
+    const composing = { ...await box(), broken: await fx.evaluate('window.broken.join()') }; await type('你');
+    ok(stood && !composing.open && composing.value === 'ni' && !composing.broken && (await box()).value === '你', `M9 the list shuts while letters are being composed, and the composition goes on (${JSON.stringify([stood, composing.open, composing.value, composing.broken, (await box()).value])})`);
+    await clear();
     // Threads with a 3 in their names are there (材料 03); these two are no mention.
     for (const words of ['会议改到 9 点 @ 3', '发给张三@qq.com']) {
       await type(words); const typed = await box(); await fx.enter();

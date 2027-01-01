@@ -29,9 +29,15 @@ test('what stands in back quotes is a name or a command: the quotes go, nothing 
   assert.equal(plainMarks('共**120**笔，***很重要***，~~旧的~~新的，__重要的事__，先办'), '共120笔，很重要，旧的新的，重要的事，先办');
 });
 
+test('marks that touch a Latin word, a bracket or the next pair go as well, and never one of a pair alone', async () => {
+  const { plainMarks } = await load();
+  for (const [words, shown] of [['用 React**重写**了', '用 React重写了'], ['**Kimi**/**Claude** 都行', 'Kimi/Claude 都行'], ['**12 元**/月', '12 元/月'], ['第(1)**要紧**', '第(1)要紧'], ['Done.**下一步**：看结果', 'Done.下一步：看结果'],
+    ['结果 **未完', '结果 未完'], ['v2.**Q1**：看', 'v2.**Q1**：看'], ['rm a**重要**.log', 'rm a**重要**.log'], ['x**2 和 y**2', 'x**2 和 y**2']]) assert.equal(plainMarks(words), shown);
+});
+
 test('a long line costs no time worth speaking of', async () => {
   const { plainMarks } = await load();
-  for (const words of ['-'.repeat(1500) + 'x', '**中 '.repeat(8000), '*中 '.repeat(8000), ' __中'.repeat(8000), '['.repeat(20000), '[a]('.repeat(8000), '`a ``b '.repeat(8000), '| '.repeat(20000) + 'x', '```\n'.repeat(8000), '>'.repeat(20000)]) {
+  for (const words of ['-'.repeat(1500) + 'x', '**中 '.repeat(8000), '*中 '.repeat(8000), 'a**中 '.repeat(8000), '**a**/'.repeat(8000), ' __中'.repeat(8000), '['.repeat(20000), '[a]('.repeat(8000), '`a ``b '.repeat(8000), '| '.repeat(20000) + 'x', '```\n'.repeat(8000), '>'.repeat(20000)]) {
     const from = performance.now(); plainMarks(words);
     assert.ok(performance.now() - from < 1000, words.slice(0, 8));
   }
