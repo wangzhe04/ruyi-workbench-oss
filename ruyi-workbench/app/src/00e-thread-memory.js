@@ -15,7 +15,7 @@
 //   · whether a memory may be seen at all (deleted, run out, note of another project) is decided by 06d and 13k1, not here.
 // A thread without pins has no such field and is stored as before. Version 3.5 leaves that field alone and drops `born` and `taken` from the others.
 // Pure functions with no edge to any other module: 02, 05 and 06d use them, and what they need of the folders (06da) is bound late.
-const ThreadMemoryHooks = {};   // idsSince, storedFor, stoodAt: 06da. stewardEntries({ pins, cwd, config }), stewardCurrent(entries, cwd), forNewThread(session, args, ctx, config, { userSaid }), withMessage(sessionId, args, ctx, config), bindAct(act, { session, config }), forLibrary(sessionId, registry, cwd), handleApiRoutes(req, res, pathname): 13k1
+const ThreadMemoryHooks = {};   // idsSince, storedFor, stoodAt, keyFor: 06da. stewardEntries({ pins, cwd, config }), stewardCurrent(entries, cwd), forNewThread(session, args, ctx, config, { userSaid }), withMessage(sessionId, args, ctx, config), bindAct(act, { session, config }), forLibrary(sessionId, registry, cwd), handleApiRoutes(req, res, pathname): 13k1
 const THREAD_MEMORY_PINS_MAX = 64, THREAD_MEMORY_OFF_MAX = 256, THREAD_MEMORY_LIST_MAX = 1024;   // the last: 01c MEMORY_FIXED_SELECTION_HARD_MAX
 const THREAD_MEMORY_ID = /^[A-Za-z0-9_-]{1,64}$/, THREAD_MEMORY_FIELDS = Object.freeze(['memories', 'memoriesExplicit', 'memoryExclusions', 'memoryPins']);
 // A memory as a thread names it: a note of the library for all projects or for one, or one entry of what the steward knows about the person.
@@ -81,7 +81,7 @@ function threadMemoryLevel(row, note, folderKey) {
   const both = Boolean(rowBorn && noteBorn), alike = both && (rowBorn === noteBorn || (note.alsoBorn || []).includes(rowBorn)), was = note.movedFrom || [];
   const ids = scope === 'project' || alike ? ThreadMemoryHooks.idsSince(id, row.projectKey || folderKey) : [id], here = scope === at && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, home));
   const stood = was.some(from => from.scope === scope && ids.includes(from.id) && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.stoodAt(id, row.projectKey, from)));   // where this row's own note was, not any project that is one with it by now
-  const newest = scope === 'project' ? ids.at(-1) : id, sure = here && note.id === newest || stood, same = alike && (sure || !threadMemoryDay(rowBorn));   // of two with the same day only the one at this place, or that has left it, is surely meant; after two projects were put together the one of the newest id
+  const newest = scope === 'project' ? ids.at(-1) : id, sure = here && note.id === newest || stood, copy = here && note.id !== newest && ids.includes(note.id), same = alike && (sure || !copy && !threadMemoryDay(rowBorn));   // of two with the same day only the one at this place, or that has left it, is surely meant; after two projects were put together the one of the newest id. copy: ours got another id then, so this is the one of the other project, a copy of it at most
   if (stood && !same) return both ? 2 : 5;
   // An older answer can still have the id that it had before two folders were joined; and a note can have been moved first and have got its new id there.
   if (!ids.includes(note.id)) return alike && (ThreadMemoryHooks.idsSince(note.id, home).includes(id) || was.some(from => from.id === id)) ? same ? sure ? 4 : 3 : 1 : 0;
@@ -238,7 +238,7 @@ function oneThreadMemoryChange(session, { act, entry, rows = [], by = 'person', 
 // list names each note where it is now: version 3.5 goes by the place alone, and another note can stand at the former one.
 function settleThreadMemory(session, lib, gone = []) {
   const learn = row => { const found = row.born || row.scope === 'steward' ? [] : threadMemoryFind(row, lib, 3); return found.length === 1 && found[0].createdAt ? { ...row, born: found[0].createdAt } : row; };
-  const placed = row => { const note = threadMemoryOne(row, lib); return !note || note.scope === row.scope && note.id === row.id ? learn(row) : { id: note.id, scope: note.scope, ...(note.scope === 'project' ? { projectKey: lib.folderKey } : {}), born: note.createdAt || row.born }; };
+  const placed = row => { const note = threadMemoryOne(row, lib); return !note || note.scope === row.scope && note.id === row.id ? learn(row) : { id: note.id, scope: note.scope, ...(note.scope === 'project' ? { projectKey: ThreadMemoryHooks.keyFor(note.id, lib.folderKey) } : {}), born: note.createdAt || row.born }; };
   const away = threadMemoryAway(session, lib), fields = cleanThreadMemory(session), out = new Set(gone.map(threadMemoryOwnKey));
   let list = fields.memories.filter(row => { const note = threadMemoryOne(row, lib); return !out.has(threadMemoryOwnKey(row)) && !(note ? away.has(note.scope + ':' + note.id) : threadMemoryIsHere(row, lib) && away.has(threadMemoryRowKey(row))); });
   // An empty list means "off". With the last one gone, the notes that the person gave besides the list are the list; if there is none, memory is off.

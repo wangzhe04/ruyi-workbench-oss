@@ -147,6 +147,13 @@ test('memory cannot be switched off for the thread, and the list was drawn anew 
   page.api = async (url, options) => { if (!/memory-pins|session\/memories/.test(url)) return real(url, options); await new Promise((_, no) => { fail = () => no(new Error('no line')); }); };
   try { const first = button(); first.focus(); first.click(); await settle(); assert.ok(fail, 'it was asked'); await at.domain.refreshMemoryViews(); await settle(); assert.notEqual(button(), first); document.activeElement?.blur?.(); fail(); await settle(); assert.equal(document.activeElement, button()); } finally { page.api = real; at.restore(); }
 });
+test('an answer that arrives while a word is being put together in the search of the thread window does not take the word away', async () => {
+  const { createThreadMemory } = await page.load('thread-memory.js'), { document } = page, real = page.api; document.body.replaceChildren(); const host = page.add('section', 'threadMemoryHost'), row = id => ({ id, scope: 'project', by: 'person', state: 'given', title: id, text: '' }); state.currentSession = { id: 'sA', messages: [] }; let rev = 1, gate = null, asked = 0;
+  page.api = async url => { if (!/memory-view/.test(url)) return {}; asked++; const answer = { ok: true, sessionId: 'sA', mode: 'auto', count: rev, rows: Array.from({ length: rev }, (_, i) => row('n' + i)), excluded: [], choices: [row('choice')], projectKey: 'a'.repeat(16), fields: { memoryRevision: String(rev) } }; if (gate) await gate; return answer; };
+  try { const window_ = createThreadMemory({ host }); await window_.refresh(); await settle(); await press(host.querySelector('.thread-memory-plus')); const search = host.querySelector('input'); assert.ok(search);
+    let go; gate = new Promise(done => { go = done; }); const waits = window_.refresh(); page.fire(search, 'compositionstart'); search.value = 'ni'; rev = 2; gate = null; go(); await waits; await settle(); assert.equal(host.querySelector('input'), search, 'still the same field'); const before = asked; page.fire(search, 'compositionend'); await settle(); assert.ok(asked > before, 'and it is asked again afterwards'); assert.equal(host.querySelectorAll('[data-key]').length >= 2, true);
+  } finally { page.api = real; }
+});
 test('the two lists agree when a slower read returns after a refresh', async () => {
   const at = await library(), real = page.api;
   let done;

@@ -5,7 +5,7 @@
   "summary": {
     "modules": 211,
     "providedSymbols": 6604,
-    "requiredSymbols": 6817,
+    "requiredSymbols": 6818,
     "edges": 1531,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -11670,6 +11670,13 @@
           "symbol": "memoryProjectOfKey",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memorySelectionKey",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -59899,6 +59906,7 @@
         "memoryNotesExpected",
         "memoryProjectKey",
         "memoryProjectOfKey",
+        "memorySelectionKey",
         "memoryStoodAt",
         "memoryStoredFor",
         "projectKeyForCwd",

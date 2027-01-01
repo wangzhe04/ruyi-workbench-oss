@@ -126,6 +126,11 @@ test('two copies of one note, and somebody has written into one of the files: no
   await yes(copy[1], 'merge', { project: key(copy[0]), drop: [{ side: 'there', id: 'spaeter' }, { side: 'here', id: 'von-hand' }] }); restart(); assert.deepEqual(await ids(copy[0]), ['gleich', 'spaeter', 'von-hand']); assert.deepEqual(says(copy[0], 'von-hand', 'spaeter'), [undefined, 'Neuer']);
 });
 
+test('the same words, and another sentence of the two stands in the prompt as their core: both stay', async () => {
+  const [main, side] = [folder('a'), folder('b')]; for (const [cwd, text] of [[main, 'metrisch'], [side, 'zoll']]) { await save(cwd, 'masse'); const file = path.join(group(cwd), 'masse.md'); fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^(\s*coreSummary\s*:).*$/mi, '$1 ' + text)); } restart();
+  await yes(side, 'merge', { project: key(main) }); restart(); assert.deepEqual((await api.loadMemoryRegistry(main)).filter(row => row.scope === 'project').map(row => row.coreSummary).sort(), ['metrisch', 'zoll']);
+});
+
 test('the question whether to delete all names the notes that were there: as many others by now, and nothing is deleted', async () => {
   const main = folder('a'); await save(main, 'alt'); const ask = async () => { const { count, mark } = (await api.describeMemoryFolder(main)).project; return { projectKey: key(main), keepProject: true, expect: count, mark }; }, first = await ask(); assert.deepEqual(await ask(), first);
   await api.deleteMemory('alt', 'project', main); await save(main, 'neu'); const refused = await say(main, 'delete', first); assert.deepEqual([refused.errorCode, refused.conflict, await ids(main)], ['memory.project_changed', true, ['neu']]);

@@ -11452,6 +11452,13 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "memorySelectionKey",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "memoryStoodAt",
           "kinds": [
             "read"

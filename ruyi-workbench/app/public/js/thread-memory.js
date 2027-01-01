@@ -48,7 +48,7 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
     if (view && view.sessionId !== now) { view = null; adding = false; words = ''; choices = []; shown = LIST_STEP; all = false; touched = ''; tell(''); draw(); }
     if (!now) return draw();
     const whole = adding; if (whole) looking++;
-    try { const got = await api(url(whole ? { choices: '1' } : {})).finally(() => { if (whole) looking--; }); if (thread() === now) take(got, mine === seq); } catch (error) { if (mine === seq) { if (error?.status === 404) view = null; draw(); } }   // no line: what was there last stays, and the keyboard in it
+    try { const got = await api(url(whole ? { choices: '1' } : {})).finally(() => { if (whole) looking--; }); if (thread() === now) { if (composing) (late ||= []).push(''); else take(got, mine === seq); } } catch (error) { if (mine === seq) { if (error?.status === 404) view = null; draw(); } }   // no line: what was there last stays, and the keyboard in it
   }
   const buttonOf = row => `[data-key="${CSS.escape(keyOf(row))}"] button`;
   // The list is drawn anew with every answer, also while somebody goes through it with the keyboard: the same place in the new one.

@@ -50,7 +50,7 @@ function memoryTextAlso(text, other) {
 // byWords: only if they say the same.
 function sameMemoryNote(a, b, byWords = false) {
   const left = parseFrontmatter(a), right = parseFrontmatter(b);
-  if (left.name === right.name && (left.description || '') === (right.description || '') && memoryNoteBody(a) === memoryNoteBody(b)) return true;
+  if (left.name === right.name && ['description', 'coresummary'].every(key => (left[key] || '') === (right[key] || '')) && memoryNoteBody(a) === memoryNoteBody(b)) return true;
   return !byWords && !!left.createdat && left.createdat === right.createdat && !threadMemoryDay(threadMemoryBorn(left.createdat)) && (left.updatedat || '') !== (right.updatedat || '');
 }
 async function writeMemoryNote(key, id, text) {
