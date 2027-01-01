@@ -81,13 +81,13 @@
 :root[data-look="next"] .app-frame.rail-board .app-body { --rail-w: var(--rail-board-w); }
 /* The list has its own class here (look-places.js takes .task-rail away): the rules that turn it into a strip of dots in a narrow window belong to the old page. */
 :root[data-look="next"] .look-rail { grid-column: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 8px; background: var(--look-side); border-right: 1px solid var(--line); view-transition-name: rail; }
-:root[data-look="next"] .tool-pane, :root[data-look="next"] .steward-side { background: var(--look-side); border-left: 1px solid var(--line); }
-:root[data-look="next"][data-theme="dark"] .look-rail, :root[data-look="next"][data-theme="dark"] .tool-pane, :root[data-look="next"][data-theme="dark"] .steward-side { border-color: transparent; }
+:root[data-look="next"] .tool-pane { background: var(--look-side); border-left: 1px solid var(--line); }
+:root[data-look="next"][data-theme="dark"] .look-rail, :root[data-look="next"][data-theme="dark"] .tool-pane { border-color: transparent; }
 :root[data-look="next"][data-theme="dark"] .look-rail { border-right-width: 0; }   /* three grounds part them: nothing on its right stands a pixel in */
 :root[data-look="next"] .app-topbar { background: var(--bg); border-bottom: 0; }
 
 /* where one is: two lines under the word, a strong one and a fine one */
-:root[data-look="next"] :is(.lens-btn[aria-pressed="true"], .wb-mv-tab.active, .steward-drawer-pages [aria-selected="true"], .tool-pane .tool-tabs button.active)::after {
+:root[data-look="next"] :is(.lens-btn[aria-pressed="true"], .wb-mv-tab.active, .tool-pane .tool-tabs button.active)::after {
   content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; box-sizing: border-box; height: 5px; border: solid var(--accent); border-width: 2px 0 1px; background: none; border-radius: 0; box-shadow: none;
 }
 :root[data-look="next"] .lens-seg { border: 0; background: none; padding: 0; display: inline-flex; }
@@ -111,8 +111,7 @@
     --lane-x: max(24px, min(calc(var(--beside) - var(--rail-w)), calc(100vw - var(--rail-w) - var(--right-w) - var(--look-lane) - 24px)));
   }
 }
-:root[data-look="next"][data-shell-mode="classic"] .app-body.has-tools, :root[data-look="next"][data-shell-mode="steward"] .app-body.has-side { --side-now: var(--side-w); }
-:root[data-look="next"][data-shell-mode="steward"] .app-body.has-side.has-side-strip { --side-now: 44px; }
+:root[data-look="next"][data-shell-mode="classic"] .app-body.has-tools { --side-now: var(--side-w); }
 :root[data-look="next"] .app-views > :is(.app-shell, .steward-shell) { grid-template-columns: minmax(0, 1fr) var(--side-now); }
 :root[data-look="next"][data-shell-mode="steward"] .app-views > .steward-shell:has(> .steward-side) { grid-template-columns: minmax(0, 1fr) var(--side-now); }
 :root[data-look="next"] .right-resize-handle { right: var(--side-now); }
@@ -640,24 +639,11 @@
 :root[data-look="next"] .app-shell[data-half="result"] .tool-pane > .tool-tabs button:not([data-tab="artifacts"], [data-tab="changes"]), :root[data-look="next"] .app-shell[data-half="process"] .tool-pane > .tool-tabs button:is([data-tab="artifacts"], [data-tab="changes"]) { display: none; }
 :root[data-look="next"] .workspace-assist { border: 0; background: var(--panel-2); border-radius: var(--r-lg); padding: 12px 16px; }
 :root[data-look="next"] .workspace-assist-mark { box-shadow: none; border-radius: var(--r-sm); }
-:root[data-look="next"] :is(.messages, .steward-drawer, .tool-pane) .md table { width: 100%; }
-/* On the right it has the ground of that side. Where there is no room for a side it lies over the talk, with a ground of its own; the list, or in a window as narrow as a phone the
-   top line, stays in sight beside it: another line can be pressed, and "stop all" too. */
-:root[data-look="next"] .steward-drawer[data-mount="docked"] { background: none; border: 0; box-shadow: none; }
-:root[data-look="next"] .steward-drawer:not([data-mount="docked"]) { inset: 0 0 0 var(--rail-w); width: auto; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--bg); box-shadow: none; }
-:root[data-look="next"] .steward-drawer-pages { border-bottom: 0; }
-:root[data-look="next"] .steward-drawer-pages [role="tab"] { position: relative; border: 0; padding: 0 0 6px; }
-:root[data-look="next"] .steward-drawer-pages [aria-selected="true"] { color: var(--look-full); font-weight: 700; }
-:root[data-look="next"] .steward-drawer-pages button[role="tab"][aria-selected="true"]::after { left: 0; right: 0; }
-:root[data-look="next"] .steward-drawer-ask { border: 0; border-radius: var(--r-lg); background: var(--look-lift); box-shadow: 0 0 0 1px var(--line); }
+:root[data-look="next"] :is(.messages, .tool-pane) .md table { width: 100%; }
 :root[data-look="next"] .steward-drawer-btn:not(.is-primary) { border-color: transparent; background: var(--panel-2); }
 :root[data-look="next"] .steward-drawer-btn:not(.is-primary):hover { background: var(--look-on); }
 :root[data-look="next"] .steward-msg-ruyi.is-thread::after { content: none; }
 :root[data-look="next"] :is(.steward-tcard-bar, .steward-tcard-dot, .steward-thread-dot) { display: none; }   /* a colour says a state here, never which task it is */
-:root[data-look="next"] .steward-drawer-dot { width: 7px; height: 7px; background: var(--line-2); }
-:root[data-look="next"] .steward-drawer-dot[data-state="needs_you"] { background: var(--look-wait); box-shadow: inset 0 0 0 1px var(--look-wait-edge); }
-:root[data-look="next"] .steward-drawer-dot[data-state="running"] { background: var(--ink); }
-:root[data-look="next"] .steward-drawer-dot:is([data-state="done"], [data-state="review"]) { background: var(--muted); }
 :root[data-look="next"] .steward-tcard { border-color: transparent; }
 
 /* ==== 6c what lies on top: questions, Settings, notes ==== */
@@ -684,8 +670,8 @@
 :root[data-look="next"] .look-asked-title small { flex: none; margin-left: auto; font: 400 var(--fs-xs)/1.7 var(--font); letter-spacing: 0; color: var(--muted); }
 /* the sign hangs in the margin, so that all words begin on one line */
 :root[data-look="next"] .look-asked-sign { position: absolute; left: -21px; top: 13px; width: 11px; height: 11px; border-radius: 50%; background: var(--look-wait); box-shadow: inset 0 0 0 1px var(--look-wait-edge); }
-:root[data-look="next"] .look-asked:is([data-at="card"], [data-at="side"]) .look-asked-title { font-size: var(--fs-lg); line-height: 28px; margin-bottom: 4px; }
-:root[data-look="next"] .look-asked:is([data-at="card"], [data-at="side"]) .look-asked-sign { position: static; flex: none; align-self: center; width: 9px; height: 9px; margin: 0 4px; }
+:root[data-look="next"] .look-asked[data-at="card"] .look-asked-title { font-size: var(--fs-lg); line-height: 28px; margin-bottom: 4px; }
+:root[data-look="next"] .look-asked[data-at="card"] .look-asked-sign { position: static; flex: none; align-self: center; width: 9px; height: 9px; margin: 0 4px; }
 :root[data-look="next"] .look-asked-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); line-height: 22px; color: var(--ink-2); }
 :root[data-look="next"] .look-asked-behind { margin: 12px 0 0; font-size: var(--look-fs-note); line-height: 20px; color: var(--muted); }
 /* the choices: one press is the answer. Those with a picture stand side by side, for to choose a picture one has to see it */
@@ -749,16 +735,6 @@
 /* What the piece says the talk does not say a second time, nor does the line above the box. */
 :root[data-look="next"] .messages.has-ask .narrative-state-card:has(> .narrative-state-head > :is(.state-pending, .state-paused)):is(.narrative-question, .narrative-permission) { display: none; }
 :root[data-look="next"] .messages.has-ask ~ .composer .turn-activity { display: none; }
-:root[data-look="next"] .steward-drawer[data-look-asked] :is(#stewardDrawerAsk, #stewardDrawerQuickReplies) { display: none; }
-:root[data-look="next"] .steward-drawer .look-asked { margin: 0 0 16px; }
-:root[data-look="next"] .steward-drawer .look-asked .look-choices.is-pics { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-:root[data-look="next"] .steward-drawer .look-asked .look-choices.is-pics .look-choice { flex-direction: row; align-items: center; gap: 12px; padding: 0; }
-:root[data-look="next"] .steward-drawer .look-asked .look-choices.is-pics .look-pic { flex: none; width: 124px; }
-:root[data-look="next"] .steward-drawer .look-asked .look-choices.is-pics .look-choice-text { padding: 0; }
-:root[data-look="next"] .steward-drawer .look-asked .look-names { grid-template-columns: minmax(0, 1fr); }
-:root[data-look="next"] .steward-drawer .look-asked .look-asked-does { flex-wrap: wrap; }
-:root[data-look="next"] .steward-drawer .look-asked .look-asked-does > .look-pair { width: 100%; }
-:root[data-look="next"] .steward-drawer .look-asked .look-asked-hold { flex-basis: 100%; margin: 0; }
 /* the card: over the talk, 20 px above the box, which keeps its words */
 :root[data-look="next"] .look-above { position: relative; }
 :root[data-look="next"] .look-card { position: absolute; z-index: 30; left: -24px; right: -24px; bottom: 20px; max-height: calc(100vh - var(--look-head) - var(--look-box) - 88px - var(--look-folders, 0px)); overflow: auto; padding: 12px 24px 16px; border-radius: var(--r-lg); background: var(--look-lift); box-shadow: var(--look-shadow); outline: none; animation: look-come var(--dur-2) var(--ease); }
@@ -1205,7 +1181,6 @@
 :root[data-look="next"] .look-his-words [data-page="memory"] small:not(:empty) { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); font-size: 0; vertical-align: 3px; }   /* "new", read aloud */
 :root[data-look="next"] .look-his-shut { display: none; flex: none; margin-left: auto; height: 36px; min-height: 36px; padding: 0 8px; }
 :root[data-look="next"] .has-page > .look-his-words .look-his-shut { display: block; }
-:root[data-look="next"] .has-page > .steward-side { display: none; }
 :root[data-look="next"] .look-his { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-top: var(--look-head); background: var(--look-side); border-left: 1px solid var(--line); }
 :root[data-look="next"][data-theme="dark"] .look-his { border-color: transparent; }
 :root[data-look="next"] .look-his-body { container: his / inline-size; flex: 1; min-height: 0; overflow: auto; padding: 4px 28px 16px; font-size: var(--fs-sm); scrollbar-width: thin; }
@@ -1214,10 +1189,7 @@
 :root[data-look="next"][data-shell-mode="steward"] .rail-pocket-item:is([data-pocket="schedule"], [data-pocket="agreed"], [data-pocket="decisions"], [data-pocket="memory"]) { display: none; }
 @container frame (min-width: 1181px) {
   :root[data-look="next"][data-shell-mode="steward"] .app-frame .app-body.has-his { --side-now: var(--side-w); }
-  :root[data-look="next"] .steward-shell:is(.has-page, :has(> .steward-side:not([hidden], [data-collapsed="1"]))) > .look-his-words { top: 0; right: 0; left: auto; width: var(--side-w); height: var(--look-head); padding: 6px 8px 6px 16px; pointer-events: auto; }
-  :root[data-look="next"] .steward-shell:has(> .steward-side:not([hidden], [data-collapsed="1"])) > .look-his-words .look-his-shut { display: block; }
-  :root[data-look="next"] .steward-side:not([data-collapsed="1"]) { padding-top: var(--look-head); }
-  :root[data-look="next"] .steward-side:not([data-collapsed="1"]) > .steward-side-bar { display: none; }
+  :root[data-look="next"] .has-page > .look-his-words { top: 0; right: 0; left: auto; width: var(--side-w); height: var(--look-head); padding: 6px 8px 6px 16px; pointer-events: auto; }
 }
 @container frame (max-width: 1359px) {
   :root[data-look="next"] .look-his-body { padding-inline: 20px; }
@@ -1236,14 +1208,9 @@
   :root[data-look="next"] .look-his { position: absolute; grid-area: auto; inset: 0 0 var(--his-clear, 112px); z-index: 31; border: 0; }
   :root[data-look="next"] .look-his-body > * { max-width: 640px; }
   :root[data-look="next"] .has-page > .steward-stage > :not(.steward-composer, .look-words, .steward-status) { visibility: hidden; }   /* the keyboard does not go below the page */
-  :root[data-look="next"] .side-open .steward-shell:not(.has-page) > .look-his-words { display: none; }   /* a thread lies there, with its own way out */
-}
-@container frame (max-width: 999px) {
-  :root[data-look="next"] .steward-shell[data-drawer="open"]:not(.has-page) > .look-his-words { display: none; }
 }
 @container frame (min-width: 1000px) and (max-width: 1180px) {
   :root[data-look="next"] .steward-stage > .steward-header { max-width: none; }
-  :root[data-look="next"] .steward-shell:not(.has-page) > .look-his-words { right: 64px; }
 }
 @container frame (max-width: 760px) {
   :root[data-look="next"] .steward-shell:not(.has-page) > .look-his-words { display: none; }
@@ -1761,7 +1728,6 @@
   :root[data-look="next"] .look-open { display: block; color: var(--look-full); font-weight: 700; }
   :root[data-look="next"] .app-frame .app-body { --rail-w: 0px; --look-lane: calc(100vw - 32px); --lane-x: 16px; grid-template-columns: minmax(0, 1fr); padding-top: var(--look-head); }
   :root[data-look="next"] .app-views { grid-column: 1; }
-  :root[data-look="next"] .steward-drawer:not([data-mount="docked"]) { inset: var(--look-head) 0 0; border-left: 0; }
   :root[data-look="next"] .look-rail { position: absolute; z-index: 41; top: var(--look-head); bottom: calc(144px + var(--look-folders, 0px)); border-bottom-right-radius: var(--r-lg); left: 0; width: min(340px, 88vw); border: 0; background: var(--look-lift); box-shadow: var(--look-shadow); clip-path: inset(0 -60px 0 0); transform: translateX(-100%); visibility: hidden; transition: transform var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-base); }
   :root[data-look="next"] .app-frame.rail-open .look-rail { transform: none; visibility: visible; transition: transform var(--dur-base) var(--ease-out), visibility 0s; }
   /* one line for all of it: the word that opens the list, the name, 成果 (过程 is in the menu of the name) */
@@ -2041,6 +2007,3 @@
   :root[data-look="next"] .steward-composer { padding: 7px; min-height: 52px; }
 }
 
-/* The thread beside the steward: one line for model and level as under the box of the workbench, the service inside the model menu. */
-:root[data-look="next"] #stewardDrawerChips :is([data-wrap="engine"], .steward-chip-key) { display: none; }
-:root[data-look="next"] #stewardDrawerChips [data-wrap="model"] { order: -1; }

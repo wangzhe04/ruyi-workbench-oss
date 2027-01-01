@@ -103,7 +103,8 @@ export function createFront({ byId, isStewardMode, talk, pinned, drawer }) {
   let his = '', mine = '';   // his: put there by the steward, not touched by the person yet. mine: the one there that the person touched last
   const drawn = id => Boolean(byId(id)?.checkVisibility?.({ visibilityProperty: true })), holds = (id, target) => Boolean(byId(id)?.contains?.(target));
   const open = () => (drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '');
-  const right = () => drawer?.node?.() || byId('stewardDrawer'), there = () => Boolean(right()?.checkVisibility?.({ visibilityProperty: true }));   // the new look: the workbench itself (thread-beside.js)
+  // The new look: the workbench itself stands there (thread-beside.js), and its talk can be covered by its right side or by the crew. Who shuts it has not looked at it.
+  const right = () => drawer?.node?.() || byId('stewardDrawer'), there = () => drawn(drawer?.node?.() ? 'messages' : 'stewardDrawer');
   return Object.freeze({
     // How far the conversation there goes: its last round. NaN: there is none yet.
     reach: () => Number((isStewardMode() ? drawer?.drawnTalk?.() : talk())?.turnSeq),
@@ -122,7 +123,7 @@ export function createFront({ byId, isStewardMode, talk, pinned, drawer }) {
     touch({ type, target, key, ctrlKey, altKey, metaKey }) {
       const before = his + '|' + mine;
       if (type === 'click') { if (isStewardMode() && !there() && OPENS_THE_RIGHT.some(id => holds(id, target))) his = ''; }
-      else if (right()?.contains?.(target) && (type === 'pointerdown' || !(ctrlKey || altKey || metaKey)) && (type !== 'keydown' || FOR_THE_THREAD.test(key || ''))) { his = ''; mine = open(); }
+      else if (right()?.contains?.(target) && !holds('lookShutBtn', target) && (type === 'pointerdown' || !(ctrlKey || altKey || metaKey)) && (type !== 'keydown' || FOR_THE_THREAD.test(key || ''))) { his = ''; mine = open(); }
       return his + '|' + mine !== before;
     },
   });

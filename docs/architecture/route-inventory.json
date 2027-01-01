@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T02:41:44.416Z",
+  "generatedAt": "2027-01-01T03:48:25.765Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -4978,6 +4978,7 @@
         "dev-harness\\navigation-latency.browser.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\next-look-answers.browser.e2e.js",
+        "dev-harness\\next-look-beside.browser.e2e.js",
         "dev-harness\\next-look-menus.browser.e2e.js",
         "dev-harness\\next-look-restore.browser.e2e.js",
         "dev-harness\\next-look-side.browser.e2e.js",
@@ -5399,6 +5400,7 @@
         "dev-harness\\navigation-latency.browser.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\next-look-answers.browser.e2e.js",
+        "dev-harness\\next-look-beside.browser.e2e.js",
         "dev-harness\\next-look-menus.browser.e2e.js",
         "dev-harness\\next-look-restore.browser.e2e.js",
         "dev-harness\\next-look-side.browser.e2e.js",
@@ -5833,6 +5835,7 @@
         "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\next-look-beside.browser.e2e.js",
         "dev-harness\\next-look-menus.browser.e2e.js",
         "dev-harness\\next-look-side.browser.e2e.js",
         "dev-harness\\next-look-talk.browser.e2e.js",

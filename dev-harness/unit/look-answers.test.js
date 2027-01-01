@@ -872,3 +872,25 @@ test('Empty results, a hundred long names and explicit file folding stay local t
     assert.equal(reloaded.querySelector('.turn-summary-body').hidden, true);
   } finally { moves.back(); }
 });
+
+// Every question to the selection makes the browser lay the whole page out. Beside the steward that took half a second for a thread of 24 rounds.
+test('a thread that is opened asks once whether words are chosen, and chosen words are left alone', async () => {
+  const { add, load } = installPage();
+  const { furnishAnswers, presentTranscript } = await load('look-answers.js');
+  const { createMoves } = await load('look-moves.js');
+  const draw = (chosen = null) => {
+    let questions = 0; const was = document.getSelection;
+    document.body.replaceChildren();
+    const box = add('div', 'messages', 'messages'), moves = createMoves(), lines = [];
+    for (let i = 0; i < 12; i++) {
+      const bubble = add('div', '', 'bubble', add('div', '', 'msg-main', add('article', '', 'message assistant', box))), line = add('p', '', '', bubble);
+      line.append(document.createTextNode('第一句说结果。后面是别的话，说得长一些。')); lines.push(line);
+    }
+    document.getSelection = () => ({ get isCollapsed() { questions += 1; return !chosen; }, containsNode(node) { questions += 1; return node === lines[chosen]; } });
+    try { furnishAnswers(moves); return { questions, led: lines.map(line => line.querySelectorAll('.look-lead').length) }; } finally { moves.back(); document.getSelection = was; }
+  };
+  const plain = draw(), marked = draw(3);
+  assert.equal(plain.questions, 1);
+  assert.ok(plain.led.every(n => n === 1), 'every answer begins with its first sentence');
+  assert.deepEqual(marked.led.map((n, i) => (n ? '' : i)).filter(String), [3], 'the one with the chosen words stays as it is');
+});

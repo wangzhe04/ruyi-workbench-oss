@@ -332,7 +332,7 @@ export function createStewardBoard({
     host.dataset.projectionRevision = boardReadQuality.missions.projectionRevision || '';
     host.dataset.builtAt = boardReadQuality.missions.builtAt || '';
   }
-  let pinnedId = '';                // 用户显式选过的线程（steward:open-thread / focus-thread / 看板行）
+  let pinnedId = '', personAsked = false;                // 用户显式选过的线程（steward:open-thread / focus-thread / 看板行）
   let pinnedListed = '';            // 钉着的这一条在行里出现过（currentFocusId 用它分清「较早的」与「删掉的」）
   // 117r-D2（用户第八轮走查①）：这一钉还没被【行】核实过。派进来一个焦点／打开事件时置位，
   // 焦点事件那一刷跑完就清（verifyPinnedRow 的 finally）—— 见 currentFocusId 的头注。
@@ -1729,7 +1729,7 @@ export function createStewardBoard({
   // 打开事件、行标题、行上的「打开」四条路都经它），所以强刷那一刷只挂在这里 —— 判据与理由写在
   // syncNow 的头注里。
   function focusThread(sessionId, auto = false, asked = !auto) { if (isNextLook() && !asked && (sideCollapsedPref || !stripAllowed())) return '';   // not by itself where the person has shut it, or where it would lie over the talk
-    front.put(sessionId, auto); pinnedId = String(sessionId || '');
+    front.put(sessionId, auto); pinnedId = String(sessionId || ''); personAsked = asked;
     if (!syncNow({ focusRequest: true }) && drawer && typeof drawer.openThread === 'function') {
       // 2026-09-24：右栏是用户【收起】的 → 不强行展开、也不退回覆盖式抽屉 —— 只让窄条亮一颗点
       // （sideFresh），钉子照记：用户点开窄条时看到的就是这一条。窄屏（<1000）仍走覆盖式打开。
@@ -2039,7 +2039,7 @@ export function createStewardBoard({
     // 修前这件事靠「进管家视角后第一发取行恰好是 200」蒙着：在场一变 ETag 就变、那一发重画了左栏；在场回执那一发先把
     // 这个变化取走之后，后面都是 304，洞就露出来了。本函数是焦点落地的唯一一处，所以在这里对账：焦点与左栏上次画的选中
     // 不一样就重画左栏（工作台视角那一侧 openRow 本来就会重画）。
-    if (isStewardMode() && railRenderedSelected !== null && focusId !== railRenderedSelected) renderRail(); if (isNextLook()) return holdBeside(drawer, now, isStewardMode(), focusId, focusRequest);
+    if (isStewardMode() && railRenderedSelected !== null && focusId !== railRenderedSelected) renderRail(); if (isNextLook()) return holdBeside(drawer, now, isStewardMode(), focusId, focusRequest && personAsked);
     // 2026-09-24：三态。「有可看的」（管家视角 ＋ 够宽 ＋ 有焦点）之上再问一次用户偏好 ——
     // 收起时那一栏不 hidden（窄条要在），但抽屉那一份照「没接住」处理：关掉 docked、回 overlay 挂法，
     // 表也随之停（抽屉零后台活动的纪律不因为藏在 44px 后面就破例）。

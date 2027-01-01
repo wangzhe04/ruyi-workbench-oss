@@ -4,6 +4,7 @@ import { BESIDE_MARK, threadBeside } from './beside.js';
 import { isNextLook, LOOK_EVENT } from './look.js';
 import { stayRule } from './steward-drawer.js';
 import { talkOnScreen } from './thread-opening.js';
+import { captureScrollAnchor, restoreScrollAnchor } from './turn-narrative.js';
 import { apiErrText } from './net.js';
 import { toast } from './util.js';
 
@@ -16,13 +17,26 @@ const doc = globalThis.document, $ = id => doc.getElementById(id);
 const OVER = '.modal-backdrop:not(.hidden), .popover, .look-menu:not([hidden]), .look-queue:not([hidden]), .steward-chip-menu:not([hidden]), .steward-shield-menu:not([hidden]), .steward-target-picker:not([hidden]), #appGearMenu:not([hidden]), .app-frame.rail-open, .app-shell.tools-open, .is-actions-open';
 const seen = node => Boolean(node?.isConnected && node.checkVisibility?.({ visibilityProperty: true }));
 
+// The talk is narrower beside him than in the workbench. Who reads in the middle of it stays at the same words; at the end keepEndInView (js/util.js) does it.
+function keepPlace(talk, current) {
+  if (!talk || typeof ResizeObserver !== 'function') return;
+  let place = null, wide = 0, resting = 0;
+  talk.addEventListener('scroll', () => { clearTimeout(resting); resting = setTimeout(() => { place = { id: current(), anchor: captureScrollAnchor(talk) }; }, 120); }, { passive: true });
+  new ResizeObserver(() => {
+    const now = talk.clientWidth, was = wide;
+    if (!now || now === was) return;   // 0: out of sight
+    wide = now;
+    if (was && isNextLook() && place?.id === current() && place.anchor && !place.anchor.atBottom) restoreScrollAnchor(talk, place.anchor);
+  }).observe(talk);
+}
+
 // attach: files for the message of a thread (app.js uploadFiles through the tray of the drawer). openSession: the workbench shows a thread.
 export function createThreadBeside({ drawer, state, isStewardMode, openSession }) {
   const shell = doc?.querySelector('.app-shell'), ask = () => doc.querySelector('#messages > .look-asking .look-asked'), box = () => $('promptInput');
   let opener = null, wanted = '', drafts = null, closed = () => {}, moved = () => {};
   const current = () => String(wanted || state.openingThread?.id || state.currentSession?.id || '');
   const mark = on => { if (doc.documentElement.hasAttribute(BESIDE_MARK) !== on) doc.documentElement.toggleAttribute(BESIDE_MARK, on); if (!on && isStewardMode()) shell?.classList.remove('tools-open'); };
-  const veil = on => { const talk = $('messages'); if (talk) talk.style.visibility = on ? 'hidden' : ''; };   // the thread that the workbench had before was not in sight: it does not flash up
+  const veil = on => { const talk = $('messages'); if (talk) talk.style.opacity = on ? '0' : ''; };   // the thread that the workbench had before was not in sight: it does not flash up
   const writes = () => { const at = doc.activeElement; return Boolean(shell?.contains(at) && /^(INPUT|TEXTAREA)$/.test(at.tagName) && at.value); };
   const { staysPut, yields } = stayRule(threadBeside, () => (ask() ? 'question' : ''), writes);
 
@@ -32,9 +46,9 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   function openThread(sessionId, { focus = true } = {}) {
     const id = String(sessionId || ''), came = !threadBeside(), at = doc.activeElement;
     if (!id || !isStewardMode()) return Promise.resolve(false);
-    if (came && focus && !shell.contains(at)) opener = at?.tabIndex >= 0 ? at : null;
+    if (came && focus && !shell.contains(at)) opener = at?.tabIndex >= 0 ? [at, at.closest('#railList li[data-session-id]')?.dataset.sessionId] : null;
     const there = current() === id;
-    if (!there) { wanted = id; veil(came); }
+    if (!there) { wanted = id; if (came) veil(true); }
     mark(true);
     if (there) { if (came && focus) land(); return Promise.resolve(true); }
     return Promise.resolve().then(() => openSession(id)).then(() => true, error => { toast(apiErrText(error), 'err'); return false; }).then(ok => {
@@ -46,8 +60,9 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   }
   function closeDrawer({ focusComposer = false } = {}) {
     if (!threadBeside()) return false;
-    const at = doc.activeElement, inside = !at || at === doc.body || shell.contains(at), back = opener; opener = null;
+    const at = doc.activeElement, inside = !at || at === doc.body || shell.contains(at), [was, line] = opener || []; opener = null;
     mark(false); closed('docked');
+    const back = seen(was) || !line ? was : doc.querySelector(`#railList li[data-session-id="${CSS.escape(line)}"] .steward-board-thread-title`);   // the list has drawn its line again meanwhile
     if (inside || focusComposer && !seen(at)) (seen(back) ? back : seen($('railOpenBtn')) ? $('railOpenBtn') : $('stewardComposerInput'))?.focus({ preventScroll: true });
     return true;
   }
@@ -65,7 +80,10 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   };
   if (!doc || !shell) return drawer;
 
-  for (const name of ['ruyi:thread-shown', 'ruyi:thread-gone']) doc.addEventListener(name, () => { if (!wanted && !state.openingThread) moved(current()); });
+  keepPlace($('messages'), current);
+  const follow = () => { if (!wanted && !state.openingThread) moved(current()); };   // the workbench has gone over to another thread, or has none any more
+  doc.addEventListener('ruyi:thread-shown', follow);
+  doc.addEventListener('ruyi:thread-gone', () => { const was = isNextLook() && threadBeside(); follow(); if (was && !threadBeside() && (doc.activeElement === doc.body || !seen(doc.activeElement))) $('stewardComposerInput')?.focus({ preventScroll: true }); });
   doc.addEventListener('ruyi:thread-not-created', () => veil(false));   // it takes too long: what the workbench had is there again (js/thread-opening.js)
   doc.addEventListener(LOOK_EVENT, () => { wanted = ''; veil(false); if (isNextLook()) { if (drawer.isOpen()) drawer.closeDrawer(); } else mark(false); });
   doc.addEventListener('keydown', event => {

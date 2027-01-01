@@ -52,10 +52,10 @@ const { ok } = t;
     /* the steward's view: a thread that is shown on the right */
     await rest(); await fx.setLens('steward'); await sleep(500);
     await run('检查', '好');
-    const news = await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['检查']}' && one.bold) || null`, 200), alone = await fx.evaluate(BESIDE);
+    const news = await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['检查']}' && one.bold) || null`, 200), unasked = await fx.evaluate(BESIDE);
     await press('检查');
     const soon = await fx.waitForEval(`${BESIDE} === '${ids['检查']}' && !document.querySelector('#railList li[data-session-id="${ids['检查']}"]').classList.contains('is-need') || null`, 60);   // its talk is there, so it has been seen
-    ok(news && alone === '' && soon, `R1 no thread stands beside him by itself: what is done is news until its line is pressed, and then no longer (${[news, alone, soon]})`);
+    ok(news && unasked === '' && soon, `R1 no thread stands beside him by itself: what is done is news until its line is pressed, and then no longer (${[news, unasked, soon]})`);
     await run('检查', '好'); await sleep(1500);
     ok(!(await line('检查')).bold && !(await line('检查')).kind.includes('done'), `R2 finished while the person has it open on the right: no news (${JSON.stringify(await line('检查'))})`);
 
