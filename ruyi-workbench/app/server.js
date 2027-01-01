@@ -136326,11 +136326,14 @@ const DesktopHands = (() => {
   // true: the file is there, so it is so.
   // The word can also come while the model still thinks about what it was just asked. Then the turns at work remember it: the first step one of them takes on
   // the desktop within two minutes is not taken, and the stop stands. A turn that never gets there goes on, nothing is to be seen of it.
+  // The component goes by the file, and keep() waits until the disk has it, which takes a busy computer some tenths of a second: so it stands there first without.
+  const atOnce = row => { const part = `${stopFile()}.${process.pid}.said`; try { fs.writeFileSync(part, JSON.stringify(row)); fs.renameSync(part, stopFile()); } catch { /* keep() tries it again, and says so when it cannot */ } };
   const EARLY_MS = 120000, early = new WeakMap();      // turn or helper -> when the word was said
   async function quiet() {
     if (look()) return false;
     if (!inUse()) { for (const one of working()) early.set(one, now()); return false; }
-    pressed({ why: 'person', said: true, key: '', at: Date.now() / 1000 });
+    const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
+    atOnce(row); pressed(row);
     await keeping;
     return !unkept;
   }
@@ -136435,7 +136438,8 @@ const DesktopHands = (() => {
     const mine = [activeAgentRuns.get(runId), turnOf(sessionId, runId)].filter(one => early.has(one));
     if (!mine.some(one => now() - early.get(one) < EARLY_MS)) return;
     for (const one of working()) early.delete(one);          // one word is one stop: after the button it is over
-    if (!look()) pressed({ why: 'person', said: true, key: '', at: Date.now() / 1000 });
+    const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
+    if (!look()) { atOnce(row); pressed(row); }
   }
   // The server of a call. All that reach our desktop component are one, together with keyboard_send_keys of our own.
   const DESKTOP = 'desktop', serverOf = (name, config) => isDesktopComponentTool(name, config) ? DESKTOP : name.slice(0, name.lastIndexOf('__'));

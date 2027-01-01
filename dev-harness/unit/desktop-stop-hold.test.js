@@ -159,6 +159,12 @@ test('a second press that is seen before the end of the first one counts as a pr
   stops.length = 0; put({ at: at + 9 }); hands.status(); assert.ok(await until(() => stops.length)); assert.ok(await until(() => file()?.kept && file().at === at + 9));
 });
 
+test('a spoken stop stands in the file at once, before the disk has confirmed it', async () => {
+  turn(); await call({ ok: true }); const word = hands.quiet();
+  assert.deepEqual([file()?.why, file()?.said, file()?.kept], ['person', true, undefined], 'in the same moment: the component goes by this file'); assert.equal(await word, true); assert.equal(file().kept, true, 'and then it is kept');
+  assert.deepEqual(fs.readdirSync(DIR).filter(name => name.endsWith('.said')), []);
+});
+
 test('"stop" is said before the first step: that step is not taken, and nothing is shown until then', async () => {
   const clock = performance.now; let ahead = 0; performance.now = () => clock.call(performance) + ahead;
   const quietly = () => { ahead += 31000; };      // the desktop was last used more than half a minute ago
