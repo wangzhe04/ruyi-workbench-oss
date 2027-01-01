@@ -18,7 +18,8 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 // steward-drawer / steward-settings 三个消费方走的也是这条 import，不是第二份路径常量）。
 import { icon } from './icons.js';
 import { answeredBefore, awayReport, feedPlace, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
-import { isNextLook, LOOK_EVENT } from './look.js'; import { chosenSoFar } from './beside.js';
+import { isNextLook, LOOK_EVENT } from './look.js';
+import { chosenSoFar } from './beside.js';
 import { presentReturn, refreshReturn, returnInUse } from './look-return.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
