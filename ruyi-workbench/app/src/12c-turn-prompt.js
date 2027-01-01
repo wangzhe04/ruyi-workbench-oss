@@ -245,7 +245,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
       excludedCount: memoryExclusionSet(session, workingDir).size, coreActiveCount: 0 };
     memoryTurnTail = buildMemoryTurnSection([], 'openai', config, null, status);
     promptMemoryEntries = []; promptMemoryConflicts = null; promptMemoryStatus = status;
-    if (cachePrompt && enabledMemoryEntries.length) cachePrompt.replayThinking = false;
+    if (cachePrompt) cachePrompt.replayThinking = false;
     renderPromptLayers();
   };
   const lastCheck = () => {
