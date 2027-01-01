@@ -70,6 +70,7 @@ function defaultConfig() {
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
     desktopSharing: false,            // 4.0: windows, mouse and keyboard are the person's until they hand them over (13by; utils/sharing.py of the component)
+    desktopSharingInTalk: true,       // ... and with live talk switched on they are for as long as a turn runs in which the person has spoken (13by talks)
     desktopPresenting: false,         // 4.0: others may see the screen: nothing comes up, sounds or moves there
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
@@ -139,6 +140,12 @@ function defaultConfig() {
     asrFixMode: 'auto',
     asrFixProviderId: '',
     asrFixModel: '',
+    // Live talk (4.0; 13ce, public/js/talk.js), in the new look only. liveTalkWay: what the microphone does ('ask' on the first press | 'box': writes into the
+    // box, as today | 'live': goes on listening). liveTalkUnnamed: what was said without the name ('look': a model looks whether it is for Ruyi | 'skip').
+    // liveTalkAloud: what is read aloud ('results' | 'none').
+    liveTalk: false, liveTalkWay: 'ask', liveTalkName: '如意', liveTalkUnnamed: 'look', liveTalkAloud: 'results',
+    // 13cf: a service that answers at once ('off' | 'qwen' | 'doubao'). '' = its key is that of the service with its address, its usual model and voice.
+    liveTalkService: 'off', liveTalkProviderId: '', liveTalkModel: '', liveTalkVoice: '',
     openaiMaxToolIterations: 100, // 起始工具检查点；持续有进展时按批扩展，不设固定总次数
     // --- v0.7d: external / desktop MCP integration ---
     // Convenience entry for the user's own ai-computer-control desktop MCP (Windows control). When
@@ -898,9 +905,20 @@ function settleRetiredDefaults(config, explicit) {
 // What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
 function normalizeDesktopStop(config) {
   const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc';
-  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])) };
+  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])), desktopSharingInTalk: config.desktopSharingInTalk !== false };
   if (Object.keys(clean).every(name => config[name] === clean[name])) return false;
   Object.assign(config, clean);
+  return true;
+}
+
+function normalizeLiveTalk(config) {
+  const oneOf = (value, all) => (all.includes(value) ? value : all[0]);
+  const name = typeof config.liveTalkName === 'string' ? config.liveTalkName.replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 12) : '';
+  const want = { liveTalk: config.liveTalk === true, liveTalkWay: oneOf(config.liveTalkWay, ['ask', 'box', 'live']), liveTalkName: name || '如意',
+    liveTalkUnnamed: oneOf(config.liveTalkUnnamed, ['look', 'skip']), liveTalkAloud: oneOf(config.liveTalkAloud, ['results', 'none']),
+    liveTalkService: oneOf(config.liveTalkService, ['off', 'qwen', 'doubao']), ...Object.fromEntries(['liveTalkProviderId', 'liveTalkModel', 'liveTalkVoice'].map(key => [key, typeof config[key] === 'string' ? config[key].trim().slice(0, 120) : ''])) };
+  if (Object.keys(want).every(key => config[key] === want[key])) return false;
+  Object.assign(config, want);
   return true;
 }
 
@@ -1402,7 +1420,7 @@ function normalizeConfig(raw, opts = {}) {
     config.compactModel = '';
     changed = true;
   }
-  if (normalizeNetworkSettings(config)) changed = true; if (normalizeDesktopStop(config)) changed = true;
+  if (normalizeNetworkSettings(config)) changed = true; if (normalizeDesktopStop(config)) changed = true; if (normalizeLiveTalk(config)) changed = true;
   // v0.9-S1 (C1): uiMode / outputStyle — cleanse to their enums. An unknown value falls back to the
   // default ('simple' / 'detailed') so a corrupt config can never leave the UI in an undefined density/style.
   // 第36波(v1.7): uiMode 回退值与 defaultConfig 对齐('simple' = 人人可用面是产品默认;此前回退 'pro' 与

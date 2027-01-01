@@ -169,9 +169,9 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     got = await lab([decide('收盘价', 'q1', 'answer', { confirm: 'decide' })], '收盘价', { ok: true }, 'cancel');
     ok(got.panel && got.sent === 0, `G12c 服务端说要先问、却没给明细时也先问(${JSON.stringify(got.panel)})`);
 
-    const remembers = [['give', '数字用千为单位 (因为这条线程做季报)'], ['take', '页面用蓝色']].map(([key, value]) => ({ labelKey: 'stewardShell.acts.memoryField.' + key, label: '', value }));
+    const remembers = [['give', '给它记住', '数字用千为单位 (因为这条线程做季报)'], ['take', '不再给它', '页面用蓝色']].map(([key, label, value]) => ({ labelKey: 'stewardShell.acts.memoryField.' + key, label, value })); remembers.push({ labelKey: 'stewardShell.acts.memoryField.outside', label: '提醒', valueKey: 'stewardShell.acts.memoryOutside', value: 'x' });
     got = await lab([tool('改这条线程的记忆', 'steward_thread_memory_set', { give: [{ id: 'units' }], take: ['blue'] }, { confirmFields: remembers, confirmItems: remembers.map(f => f.value) })], '改这条线程的记忆', { ok: true }, 'cancel');
-    ok(got.panel && got.sent === 0 && got.panel.labels.join() === '给它记住,不再给它' && got.panel.values[0] === remembers[0].value && !/放行/.test(got.panel.title + got.panel.text), `G14 给线程记住什么,按下去之前逐条看得到(${JSON.stringify(got.panel)})`);
+    ok(got.panel && got.sent === 0 && got.panel.labels.join() === '给它记住,不再给它,提醒' && got.panel.values[0] === remembers[0].value && /外部内容|外面/.test(got.panel.values[2]) && !/放行/.test(got.panel.title + got.panel.text), `G14 给线程记住什么,按下去之前逐条看得到(${JSON.stringify(got.panel)})`);
 
     const LINES = "(() => { const row = [...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].filter(r => r.textContent.includes('理好了')).at(-1); return row ? { lines: [...row.querySelectorAll('.steward-receipt')].map(x => x.textContent), acts: row.querySelectorAll('.steward-act').length } : null; })()";
     await ev("document.querySelectorAll('.confirm-panel, .toast').forEach(x => x.remove())"); await say('TOLDALL');
@@ -179,6 +179,9 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     ok(live && live.acts === 6 && live.lines.length === 6 && /^已办：.*对账第三版/.test(live.lines[0]) && /^没有做：.*周报/.test(live.lines[1]) && /^还有 2 件要你点头/.test(live.lines[5]) && !/steward_|sess_/.test(live.lines.join()), `G15a 做成的、被挡回来的、摆不下的都有一行(${JSON.stringify(live)})`);
     if (process.env.ACT_GROUPS_OUT) fs.writeFileSync(path.join(process.env.ACT_GROUPS_OUT, 'told.png'), Buffer.from((await fx.cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     await ev(`import('/js/i18n.js').then(m => m.setLocale('en-US'))`);
+    const inEnglish = [tool('改这条线程的记忆', 'steward_thread_memory_set', { give: [{ id: 'units' }], take: ['blue'] }, { confirmFields: remembers.map((f, i) => ({ ...f, value: f.valueKey ? '中文' : 'words ' + i })), confirmItems: ['中文'] })];
+    got = await lab(null, await ev(`(() => { window.__lab.show(${JSON.stringify(inEnglish)}); return window.__lab.see().acts[0]; })()`), { ok: true }, 'cancel');
+    ok(got.panel && got.panel.labels.length === 3 && !/[\u4e00-\u9fff]/.test(got.panel.labels.join() + got.panel.values.join()), `G14b 英文界面:每一条前面的字和提醒都是英文(${JSON.stringify(got.panel)})`);
     const wide = (label, args, items) => tool(label, 'steward_thread_permission', args, { confirmItems: items });
     got = await lab([wide('权限改成全自动', { permissionMode: 'bypass' }, ['这条任务的权限改成「全自动」'])], 'Switch it to Fully automatic', { ok: true });
     ok(got.panel && !/[\u4e00-\u9fff]/.test((got.panel.title + got.panel.text + got.panel.ok + got.said.join()).replaceAll('周报', '')) && /Fully automatic/.test(got.panel.text) && /周报/.test(got.panel.text), `G11a 英文界面:按钮、确认行、回执都是英文,也写明是哪条线程(${JSON.stringify(got)})`);

@@ -77,6 +77,7 @@ function getJson(port, p, headers) { return new Promise((resolve, reject) => { c
 function getRaw(port, p, headers) { return new Promise(resolve => { const r = http.get({ host: '127.0.0.1', port, path: p, timeout: 6000, headers: headers || {} }, res => { let b = ''; res.on('data', c => (b += c)); res.on('end', () => { let body = null; try { body = JSON.parse(b); } catch { /* non-json */ } resolve({ status: res.statusCode, body }); }); }); r.on('error', () => resolve({ status: 0, body: null })); r.on('timeout', () => { r.destroy(); resolve({ status: 0, body: null }); }); }); }
 // P2-1: content-型 GET(/api/memory, /api/memory/item)现须 tokenOk 自校验;token 落盘 dataRoot()/runtime.json。
 let TOKEN = '';
+const revOf = async id => (await getRaw(WB_PORT, '/api/session/memory-view?sessionId=' + id, { 'x-wcw-token': TOKEN })).body.fields.memoryRevision;   // a whole list is taken only from who has seen the thread as it is
 function readRuntimeToken() { try { return JSON.parse(fs.readFileSync(path.join(HOME, 'runtime.json'), 'utf8')).token || ''; } catch { return ''; } }
 // 117q-P1-33:/health 返回 200(13-http-router.js:1619)不蕴含 runtime.json 已写好(要到 :1777 才生成+落盘)——
 // 单次 readRuntimeToken() 可能抢跑读到空串。第一次启动没有旧值可比,判据是非空即可;预算 300×150ms(与本文件健康轮询同量级)。
@@ -243,7 +244,9 @@ const mkSession = async (cwd) => (await postJson(WB_PORT, '/api/sessions', { cwd
     const sysExcluded = sysOfLastStreamBody();
     ok(!sysExcluded.includes(MARKER_G) && /excluded="1"/.test(sysExcluded), '(5) excluded global memory is omitted and the receipt reports the exclusion');
     const restored = await postJson(WB_PORT, '/api/session/memories', { sessionId: S_C.id, useDefault: true, memoryExclusions: [] });
-    ok(restored.body && restored.body.memoriesExplicit === false && restored.body.memoryExclusions.length === 0, '(5) default project+global retrieval can be restored explicitly');
+    ok(restored.body && restored.body.memoriesExplicit === false && restored.body.memoryExclusions.length === 1, '(5) default retrieval is restored; what was taken away one by one stays away');
+    const allowed = await postJson(WB_PORT, '/api/session/memory-pins', { sessionId: S_C.id, action: 'allow', id: gNote.id, scope: 'global' }, { 'x-wcw-token': TOKEN });
+    ok(allowed.body && allowed.body.fields.memoryExclusions.length === 0, '(5) and is given back by its own step');
     const disabled = await postJson(WB_PORT, '/api/session/memories', { sessionId: S_C.id, memories: [] });
     clearCap();
     await postStream(WB_PORT, { sessionId: S_C.id, message: 'disabled memory check', cwd: PROJ_C });
@@ -273,7 +276,7 @@ const mkSession = async (cwd) => (await postJson(WB_PORT, '/api/sessions', { cwd
     ok(candidates.filter(m => automaticIndex.includes('[' + m.id + '](project)')).length === 64,
       'automatic provider prompt includes 64 of 70 matching memories without a fixed selection');
     const S_trunc = await mkSession(PROJ_TRUNC);
-    await postJson(WB_PORT, '/api/session/memories', { sessionId: S_trunc.id, memories: truncMems.map(m => ({ id: m.id, scope: 'project' })) });
+    await postJson(WB_PORT, '/api/session/memories', { sessionId: S_trunc.id, rev: await revOf(S_trunc.id), memories: truncMems.map(m => ({ id: m.id, scope: 'project' })) });
     clearCap();
     await postStream(WB_PORT, { sessionId: S_trunc.id, message: 'hello trunc', cwd: PROJ_TRUNC });
     const sysT = sysOfLastStreamBody();
@@ -315,7 +318,7 @@ const mkSession = async (cwd) => (await postJson(WB_PORT, '/api/sessions', { cwd
     await saveMem('pk-note', 'project', 'PK in A', MARKER_PK_A + ' the A one', 'A pk body', PROJ_A);
     await saveMem('pk-note', 'project', 'PK in B', MARKER_PK_B + ' the B impostor', 'B pk body', PROJ_B);
     const S_pk = await mkSession(PROJ_A); // session cwd = A → 启用时锁定 projectKey = keyA
-    const enPk = await postJson(WB_PORT, '/api/session/memories', { sessionId: S_pk.id, memories: [{ id: 'pk-note', scope: 'project' }] });
+    const enPk = await postJson(WB_PORT, '/api/session/memories', { sessionId: S_pk.id, rev: await revOf(S_pk.id), memories: [{ id: 'pk-note', scope: 'project' }] });
     ok(enPk.body && enPk.body.ok && enPk.body.memories[0] && enPk.body.memories[0].projectKey === regA.projectKey, 'P3-3: enabling a project memory stamps the current projectKey (lock to source project)');
     clearCap();
     const pkEvents = await postStream(WB_PORT, { sessionId: S_pk.id, message: 'pk turn in B', cwd: PROJ_B }); // 换到 cwd=B
@@ -338,8 +341,8 @@ const mkSession = async (cwd) => (await postJson(WB_PORT, '/api/sessions', { cwd
     const pShared = await saveMem('shared-note', 'project', 'Shared Project', MARKER_P_SHARED + ' the PROJECT one', 'p shared body', PROJ_A);
     ok(gShared && pShared && gShared.file !== pShared.file, '(3) same-id memory can exist in BOTH global and project scope (distinct files)');
     const S_lock = await mkSession(PROJ_A);
-    const enLock = await postJson(WB_PORT, '/api/session/memories', { sessionId: S_lock.id, memories: [{ id: 'shared-note', scope: 'global' }] });
-    ok(enLock.body && enLock.body.ok && JSON.stringify(enLock.body.memories) === JSON.stringify([{ id: 'shared-note', scope: 'global' }]), '(3) explicit enable {shared-note, scope:global} accepted (existence-checked)');
+    const enLock = await postJson(WB_PORT, '/api/session/memories', { sessionId: S_lock.id, rev: await revOf(S_lock.id), memories: [{ id: 'shared-note', scope: 'global' }] });
+    ok(enLock.body && enLock.body.ok && JSON.stringify(enLock.body.memories.map(({ id, scope }) => ({ id, scope }))) === JSON.stringify([{ id: 'shared-note', scope: 'global' }]), '(3) explicit enable {shared-note, scope:global} accepted (existence-checked)');
     clearCap();
     await postStream(WB_PORT, { sessionId: S_lock.id, message: 'lock turn', cwd: PROJ_A });
     const sysLock = sysOfLastStreamBody();
@@ -365,7 +368,7 @@ const mkSession = async (cwd) => (await postJson(WB_PORT, '/api/sessions', { cwd
     // 第35波 P2: 技能/记忆索引改走 stdin <workbench-context>(内容 hash 去重);--append-system-prompt 只留 用户append+政策尾。
     const S_claude = await mkSession(PROJ_A);
     await postJson(WB_PORT, '/api/session/skills', { sessionId: S_claude.id, skills: ['demo-mem-skill'] });
-    await postJson(WB_PORT, '/api/session/memories', { sessionId: S_claude.id, memories: [{ id: aConv.id, scope: 'project' }, { id: aConflict.id, scope: 'project' }] });
+    await postJson(WB_PORT, '/api/session/memories', { sessionId: S_claude.id, rev: await revOf(S_claude.id), memories: [{ id: aConv.id, scope: 'project' }, { id: aConflict.id, scope: 'project' }] });
     writeConfig('', USER_APPEND_MARKER); // switch to Claude engine (activeProvider empty), small user append
     // 109b905 protocol: pin the session route explicitly (global config switch no longer retargets an existing session).
     await patchSessionRoute(WB_PORT, S_claude.id, { engine: 'agent', agentCliType: 'claude', model: '' });

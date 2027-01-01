@@ -489,7 +489,7 @@ for (const kind of ['skills', 'memories']) {
     const oldSession = state.currentSession;
     ctx.after(() => { gate.resolve({ ok: true }); search.remove(); list.remove(); state.currentSession = oldSession; });
     apiHandler = (url, options = {}) => {
-      if (!url.endsWith('/api/session/' + kind)) return { ok: true, [kind]: rows, projectKey: state.currentSession.cwd };
+      if (!url.endsWith('/api/session/' + (skill ? kind : 'memory-pins'))) return { ok: true, [kind]: rows, projectKey: state.currentSession.cwd };
       posts.push(JSON.parse(options.body));
       return posts.length === 1 ? gate.promise : { ok: true };
     };
@@ -513,9 +513,35 @@ for (const kind of ['skills', 'memories']) {
     const { t } = await load('i18n.js');
     assert.deepEqual(toasts().map(item => item.text), [t('session.threadBatch.changed')]);
     if (skill) assert.deepEqual(posts[1].skills, ['one']);
-    else assert.deepEqual(posts[1].memoryExclusions, [{ scope: 'project', id: 'one', projectKey: 'project-b' }]);
+    else assert.deepEqual(posts[1], { sessionId: 'b', action: 'take', id: 'one', scope: 'project', projectKey: 'project-b' });
   });
 }
+
+test('记忆库的开关:一次只送一项改动,显示服务端算好的样子;管家或另一个窗口改了也跟着变', async ctx => {
+  const { state } = await load('state.js'), { t } = await load('i18n.js'), { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const domain = createSkillsMemoryDomain({ currentWorkspace: () => state.currentSession.cwd }), list = document.mount('div', 'memoryList'), oldSession = state.currentSession, posts = [];
+  ctx.after(() => { list.remove(); state.currentSession = oldSession; });
+  const born = '2026-12-01T00:00:00.000Z', rows = ['one', 'two', 'three'].map(id => ({ id, name: id, scope: id === 'three' ? 'global' : 'project', createdAt: born }));
+  let thread = { memories: [], memoriesExplicit: false, memoryExclusions: [{ id: 'old-id', scope: 'project' }], memoryRevision: 'r1', memorySwitches: { all: true, except: ['project:two'], away: 1 } };
+  apiHandler = (url, options = {}) => {
+    if (url.startsWith('/api/memory?')) return { ok: true, memories: rows, projectKey: 'key', limits: { fixedSelectionMax: 64 }, thread: { sessionId: 'a', ...thread } };
+    assert.ok(url.endsWith('/api/session/memory-pins'), '整份名单不再由页面送: ' + url); posts.push(JSON.parse(options.body)); return { ok: true, sessionId: 'a', fields: thread };
+  };
+  const on = () => list.querySelectorAll('.skill-toggle').map(node => node.classList.contains('on')), press = async index => { list.querySelectorAll('.skill-toggle')[index].click(); await flush(); await flush(); };
+  state.currentSession = { id: 'a', cwd: 'here' }; await domain.openMemoryPanel(); assert.deepEqual(on(), [true, true, false], '三条:全局在前;哪一条是拿掉的那条(改过编号)由服务端认');
+  assert.equal(state.currentSession.memoryRevision, 'r1');
+  thread = { ...thread, memoryRevision: 'r2', memorySwitches: { all: true, except: ['project:two', 'project:one'], away: 2 } }; await press(1);
+  assert.deepEqual(posts, [{ sessionId: 'a', action: 'take', id: 'one', scope: 'project', projectKey: 'key', born }]); assert.deepEqual(on(), [true, false, false]);
+  thread = { ...thread, memoryRevision: 'r3', memorySwitches: { all: true, except: ['project:one'], away: 1 } }; await press(2); assert.deepEqual([posts[1].action, posts[1].id, on()], ['allow', 'two', [true, false, true]]);
+  // 不是这一页改的:开关跟着变;别的线程的不理。
+  domain.threadMemoryChanged({ sessionId: 'b', fields: { ...thread, memorySwitches: { all: false, except: [], away: 0 } } }); assert.deepEqual(on(), [true, false, true]);
+  domain.threadMemoryChanged({ sessionId: 'a', fields: { memories: [{ id: 'two', scope: 'project' }, { id: 'gone', scope: 'project' }, { id: 'far', scope: 'project' }], memoriesExplicit: true, memoryExclusions: [], memoryRevision: 'r4', memorySwitches: { all: false, except: ['project:two'], away: 2, gone: [{ id: 'gone', scope: 'project' }, { id: 'far', scope: 'project', projectKey: 'other', elsewhere: true }] } } });
+  assert.deepEqual(on().slice(0, 3), [false, false, true]); assert.ok(list.textContent.includes(t('memory.notInRepo')) && list.textContent.includes(t('memory.sourceChanged'))); assert.equal(state.currentSession.memoriesExplicit, true);
+  thread = { ...thread, memoriesExplicit: true, memorySwitches: { all: false, except: ['project:two'], away: 2 } }; await press(4); assert.deepEqual(posts[2], { sessionId: 'a', action: 'take', id: 'far', scope: 'project', projectKey: 'other' });
+  // 恢复默认、关掉:也各是一项改动,不带名单。
+  list.querySelectorAll('.memory-actions button').at(-1).click(); await flush(); assert.deepEqual(posts[3], { sessionId: 'a', action: 'auto' }); thread = { ...thread, memoriesExplicit: false }; await domain.openMemoryPanel();
+  list.querySelectorAll('.memory-actions button').at(-1).click(); await flush(); assert.deepEqual(posts[4], { sessionId: 'a', action: 'off' });
+});
 
 test('技能库可关闭已经启用但依赖失效的线程与常驻技能，不得重新开启', async ctx => {
   const { state } = await load('state.js');

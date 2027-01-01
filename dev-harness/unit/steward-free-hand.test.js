@@ -16,7 +16,7 @@ const LEVELS = ['careful', 'usual', 'free'];
 before(async () => {
   for (const dir of [work, other, outside, path.join(work, 'sub'), process.env.RUYI_HOME]) fs.mkdirSync(dir, { recursive: true });
   fake = await startFakeProvider({ stewardCheck: kind => (typeof verdict === 'function' ? verdict(kind) : verdict) });
-  s = loadServerInternals(['readConfig', 'writeConfig', 'createSession', 'saveSession', 'updateSessionMeta', 'StewardHooks', 'EventStreamHooks', 'stewardMarkTurnTainted', 'stewardReadSessionHead', 'pendingPermissions', 'pendingQuestions', 'pendingPlans', 'activeChildren',
+  s = loadServerInternals(['saveMemory', 'readConfig', 'writeConfig', 'createSession', 'saveSession', 'updateSessionMeta', 'StewardHooks', 'EventStreamHooks', 'stewardMarkTurnTainted', 'stewardReadSessionHead', 'pendingPermissions', 'pendingQuestions', 'pendingPlans', 'activeChildren',
     'requestNativePermission', 'requestPlanApproval', 'registerUserQuestion', 'readInterventions', 'stewardDecisionsRead', 'stewardManagesPermissions', 'stewardMergeDelegationReceipts', 'stewardEnrichInboxRows', 'stewardExemptCommandBlock', 'STEWARD_RIGHTS_ALWAYS', 'loadSession', 'stewardCarryTaint', 'stewardThreadsOutside', 'stewardRunnerRuntime', 'stewardSwitches', 'stewardSelfServePlan', 'stewardSelfServeGate', 'handleStewardApiRoutes', 'RUNTIME', 'nativeToolGate', 'stewardPersonsOwn', 'shellSessions', 'stewardExemptDelegationTimes', 'stewardExemptHits', 'stewardGoesOut', 'stewardTaintJoined', 'ThreadMemoryHooks']);
   base = { ...(await s.readConfig()), activeProvider: 'fake', permissionMode: 'default', defaultWorkspace: work, workspaces: [{ path: work, name: '甲' }, { path: other, name: '乙' }], autoImportClaudeCodeMcp: false, includeWorkbenchMcp: false,
     desktopMcp: { enabled: false, autodetect: false }, stewardEnabledV1: true, stewardThreadBriefV1: false, schedulerEnabledV1: true, providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm' }, { id: 'p2', label: '月光', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm2' }] };
@@ -295,6 +295,14 @@ async function probe(act) {
     for (const patch of [{ externalMcpServers: [] }, { permissionMode: 'auto' }]) assert.equal(await set(patch, turn()), false, 'rights and connectors ask at every level');
     return small && other1 && asked ? 'told' : small && !other1 && asked ? 'small' : !small && !other1 && !asked ? 'ask' : 'other';
   }
+  if (act === 'memory') {
+    const note = await s.saveMemory({ id: 'format', scope: 'project', type: 'lesson', name: 'format', description: '报表用 CSV', body: 'x' }, work); assert.ok(note.ok || note.conflict, JSON.stringify(note));
+    const give = async (ctx, answer) => { await fresh(); verdict = answer; const out = await s.StewardHooks.threadMemorySet({ sessionId: id, give: [{ id: 'format' }], userQuote: '让它记住报表用 CSV' }, ctx); verdict = undefined; return out.ok === true; };
+    const alone = await give(turn()), other1 = await give(turn('user', '看看那条'), '用户没有这么说'), asked = await give(turn('user', '让它记住报表用 CSV'));
+    // Along with a thread that he opens: for words of the person, and of his own accord.
+    const opens = async (ctx, userSaid) => (await s.ThreadMemoryHooks.forNewThread({ id: 'sess_x', cwd: work }, { memories: [{ id: 'format' }] }, ctx, await s.readConfig(), { userSaid })).given.length > 0, wanted = await opens(turn('user', '做周报'), true), own = await opens(turn(), false);
+    return alone && other1 && asked && wanted && own ? 'do' : !alone && !other1 && asked && wanted && !own ? 'said' : !alone && !asked && !wanted && !own ? 'ask' : 'other';
+  }
   if (act === 'widen') {
     const wider = async ctx => { await s.updateSessionMeta(id, { permissionMode: 'default' }); return (await s.StewardHooks.threadPermission({ sessionId: id, permissionMode: 'auto', userQuote: '周报改成危险的才问' }, ctx)).ok; };
     assert.equal(await wider(turn()), false); return await wider(turn('user', '周报改成危险的才问')) ? 'said' : 'ask';
@@ -305,11 +313,6 @@ async function probe(act) {
     could.command = await after1(async ctx => say(await run('npm test', { mode: 'auto' }), 'allow', ctx)); await question('用哪种格式?', ['CSV'], { mode: 'auto' }); could.answer = await after1(ctx => tell('CSV', ctx)); forget();
     could.memory = await after1(ctx => s.StewardHooks.memoryWrite({ text: '用户喜欢 CSV', kind: 'preference' }, ctx)); could.schedule = await after1(ctx => s.StewardHooks.scheduleCreate({ title: 'x', schedule: { kind: 'cron', expr: '0 9 * * *' }, payload: { kind: 'prompt', text: 'x' } }, ctx)); could.given = await after1(ctx => s.StewardHooks.threadMemorySet({ sessionId: id, give: [{ id: memoryId }], userQuote: '让它记住' }, ctx)); could.rename = await after1(ctx => s.StewardHooks.threadRename({ sessionId: id, title: '读过以后' }, ctx));
     const yes = Object.keys(could).filter(key => could[key]).join(); return { 'undoable,rename': 'undo', rename: 'lasting', '': 'ask' }[yes] ?? yes;
-  }
-  if (act === 'memory') {
-    const pins = async () => ((await s.loadSession(id)).memoryPins || []).length, give = (ctx, userQuote) => s.StewardHooks.threadMemorySet({ sessionId: id, give: [{ id: memoryId }], ...(userQuote ? { userQuote } : {}) }, ctx);
-    const opens = await s.ThreadMemoryHooks.forNewThread({ id: 'sess_x', cwd: work }, [{ id: memoryId }], turn(), await s.readConfig()), alone = (await give(turn())).ok; assert.equal(await pins(), alone ? 1 : 0);
-    if (alone) return opens.given.length ? 'do' : 'other'; const asked = (await give(turn('user', '让周报记住用 CSV'), '让周报记住用 CSV')).ok; return asked && opens.given.length ? 'said' : !asked && !opens.given.length ? 'ask' : 'other';
   }
   if (act === 'heard') {
     const before1 = ['web_fetch'], could = []; for (const command of RISKY) could.push(await say1('auto', command, { before: before1 })); if (await say1('auto', 'npm test', { before: before1 }) !== true) { assert.ok(!could.some(Boolean)); return 'ask'; }

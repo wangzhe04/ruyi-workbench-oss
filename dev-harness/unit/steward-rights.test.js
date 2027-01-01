@@ -1,6 +1,6 @@
 'use strict';
 // 4.0: how far the steward may go is one setting with three levels (stewardRightsV1: careful / usual / free; 06i STEWARD_RIGHTS, stewardRight).
-//   1 the table is the one the person agreed to (2026-12-31, and for 'usual' what he decided on 2027-01-01: it stays as it was). Whether it is true: steward-rights-table
+//   1 the table is the one the person agreed to (2026-12-31, and for 'usual' what he decided on 2027-01-01: it stays as it was; the memories of a thread came later). Whether it is true: steward-rights-table
 //   2 the whole table, walked: every act, every level, every combination of the facts, against rules written down here a second time
 //   3 what needs a yes each time, and the person's stops, hold at every level
 //   4 the setting: what it is when nothing or nonsense is stored; nobody but the person changes it; 'free' takes an explicit yes

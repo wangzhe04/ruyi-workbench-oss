@@ -73,6 +73,7 @@ async function runStewardTurn(input) {
   // 等在后面的那一句话不仅等到回合跑完,还等到 stewardStampReply 把结构化结果盖完章。
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const entry = { kind: trigger, controller, cancelled: '', events, promise: null,
+    ...(trigger === 'user' && opts.spoken === true ? { spoken: true } : {}),   // said, not typed (13ce)
     ...(trigger === 'user' && opts.startNew ? { startNew: opts.startNew } : {}) };   // 这一句之前按了「＋ 线程」或「另起一件」:13o 写进本回合的提示词
   let finishEntry = () => {};
   entry.promise = new Promise(resolve => { finishEntry = () => resolve(); });
@@ -299,7 +300,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         engineRoute: ensured.route,
         // 收件箱回合的这条 user 消息【不是用户本人说的话】:origin 随会话正文落盘,
         // steward_memory_write 的来源校验据此确定性拒绝它(13l stewardSourceUserTexts)。
-        messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : null,
+        messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : entry.spoken ? { spoken: true } : null,
         requestMeta: { steward: true, trigger },
         onEvent: evt => { if (entry.cancelled) stewardAbortInflight(entry); noteSwitch(evt); onEvent(evt); },   // stopped before the round was registered: its first event comes before the model is asked
         signal: controller ? controller.signal : null,
@@ -452,7 +453,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 来安排到点任务的回合:那条任务由调度器起跑,屏上不留「立即运行 / 开线程」的按钮,按了就是第二遍。
   const due = events.some(evt => evt?.payload?.notice === 'dispatch');
   const offered = stewardDowngradeActions(executed, parsedReply.acts, directReceipts, config).filter(act => !(due && ['steward_schedule_run_now', 'steward_thread_new', 'steward_thread_continue', 'steward_quick_ask'].includes(act.tool)));
-  const acts = await stewardAlignActs(await stewardReplaceDeadDecideActs(await (StewardHooks.agreementActs?.(offered) ?? offered), session, config));
+  const acts = await stewardAlignActs(await stewardReplaceDeadDecideActs(await (StewardHooks.agreementActs?.(offered) ?? offered), session, config, actionSession, trigger));
   // 确认面板是给人看的:会话编号换成任务标题(按钮执行的 args 不动)。要放行的命令原文一个字都不换。
   for (const act of acts) if (act.confirmItems && act.confirm !== 'decide') act.confirmItems = await Promise.all(act.confirmItems.map(line => stewardHumanizeSay(line)));
   // 117l D5:say/why 在【这里】过一遍人话化 —— 于是 steward_reply 帧、落盘的 meta、/api/steward/state
@@ -1524,6 +1525,7 @@ async function stewardRelayDeliver(input) {
     if (normalizedAnswer.content !== spoken) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
       channel: 'answer', reason: 'answer_too_long', maxChars: normalizedAnswer.content.length,
     });
+    if (o.person ? o.spoken === true : StewardHooks.currentTurnSpoken?.()) await DesktopHandsHooks.spoken?.(sid);      // 13by: before the turn goes on with it
     const result = await decideIntervention({
       missionId: sid,
       interventionId: decided.questionId,
@@ -1562,7 +1564,7 @@ async function stewardRelayDeliver(input) {
   if (decided.channel === 'steer') {
     const held = typeof o.beforeSteer === 'function' ? await o.beforeSteer() : null;   // 读过外部内容的回合:标记先落到这条线程上
     if (held) return held;
-    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files, workRef: o.workRef } : {}) });
+    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files, workRef: o.workRef, spoken: o.spoken } : { spoken: StewardHooks.currentTurnSpoken?.() }) });
     if (o.person && outcome.kind === 'failure') return stewardFail(outcome.code, outcome.message, { channel: 'steer', params: outcome.detail, status: outcome.status });
     if (o.person && outcome.body.ok !== true) return stewardFail(outcome.body.error.code, outcome.body.error.message, { channel: 'steer' });
     if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
@@ -1756,7 +1758,7 @@ async function stewardRunActOnce(act, config) {
   const typedAsked = raw.typed === true ? (Array.isArray(raw.asked) ? raw.asked.slice(0, 50).map(String) : []) : null;
   const asks = { id: String(raw.asks?.id || ''), version: Math.max(0, Number(raw.asks?.version) || 0) };   // 13p stewardBindAct; a button without it was made for no question
   const scheduleConfirmed = tool === 'steward_schedule_create' && raw.scheduleFullAutoConfirmed === true;
-  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(scheduleConfirmed ? { scheduleConfirmed } : {}), ...(typedAsked ? { typedAsked } : { pressedFor: asks }), ...(actTaint.length ? { actTaint } : {}) });
+  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(scheduleConfirmed ? { scheduleConfirmed } : {}), ...(typedAsked ? { typedAsked } : { pressedFor: asks }), ...(actTaint.length ? { actTaint } : {}), ...(typeof raw.bound?.id === 'string' ? { boundId: raw.bound.id } : {}) });   // boundId: which plan was shown; the plan itself is in his thread (13k1)
   // 按钮【被执行了】就是 ok:true —— 工具自己的稳定信封(propose_required / not_found / version_conflict …)
   // 原样放在 result 里交给界面去说人话。只有 act 本身不合法(未知 kind、非管家工具、开关关)才是 4xx:
   // 把「工具说不行」翻译成 HTTP 错误会让前端分不清「按钮坏了」和「这件事不该这么做」。

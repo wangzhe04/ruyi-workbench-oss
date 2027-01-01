@@ -280,10 +280,12 @@ async function cliQuestionService(body, { method = 'POST', trusted = false, owne
     const reg = ownerReg || activeChildren.get(sessionId);
     if (!reg || !reg.onEvent) return (apiFailure('question.no_active_turn', {}, 'no active UI stream to prompt', 409));
     const config = await readConfig(); ownerCheck();
-    ownerCheck(); const answer = await requestUserQuestion(sessionId, makeId('question'), body.questions, reg.onEvent, config.questionTimeoutMs, reg.questionContext || ''); ownerCheck();
+    // What the thread was given or has lost since it was last told goes along with the answer (13k2 news), as with the question of its own (05).
+    let news = null; ownerCheck(); const answer = await requestUserQuestion(sessionId, makeId('question'), body.questions, reg.onEvent, config.questionTimeoutMs, reg.questionContext || '', { before: async () => { news = await reg.memoryNews?.(); } }); ownerCheck();
+    news?.told(); const memory = news ? { workbenchMemory: news.text } : {};
     return (json(answer && answer.ok
-      ? { ok: true, answers: answer.answers, content: answer.content }
-      : { ok: false, error: (answer && (answer.error || answer.content)) || 'question cancelled' }));
+      ? { ok: true, answers: answer.answers, content: answer.content, ...memory }
+      : { ok: false, error: (answer && (answer.error || answer.content)) || 'question cancelled', ...memory }));
 
 }
 
@@ -357,7 +359,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // 收紧到 default/plan 的线程(或交办卡/定时任务的请求级收紧)经 CLI 桥发来的 edit/exec 请求被静默放行。
     // 登记表上没有这个值(Kimi 等其它引擎)就按会话头 + 全局解析,仍比「只看全局」更紧或相等。
     const bridgeMode = cliThreadMode(reg, config);
-    const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});
+    const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {}, null, turnWasSpoken(reg?.session));
     // auto 档的低风险动作在原生引擎里已经不弹窗了,CLI 桥必须同口径 —— 否则同一个「全自动」在两个引擎
     // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
     // 回合中途改宽的同理:它是按改之前的档来问的(05a 已经告诉它,它不认的那几种由这里放行)。

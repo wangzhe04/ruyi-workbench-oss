@@ -451,9 +451,10 @@ async function steerSessionCore(input) {
   if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '));
   const mode = o.mode == null ? 'queue' : o.mode;
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
-  const reg = activeChildren.get(sessionId);
+  if (o.spoken === true && activeChildren.has(sessionId)) await DesktopHandsHooks.spoken?.(sessionId);   // 13by: from now on the windows are the person's in this turn, and that before the words arrive
+  const reg = activeChildren.get(sessionId);      // no await between this and the queue: the turn may end meanwhile
   if (!reg) return steerRefusal('noLiveTurn');
-  const steerId = makeId('steer'), meta = o.workRef === undefined ? undefined : { workRef: o.workRef };
+  const steerId = makeId('steer'), meta = saidMeta(o);
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -477,12 +478,13 @@ async function steerSessionCore(input) {
         ? (() => { const match = /^data:([^;]+);base64,(.*)$/.exec(part.image_url.url); return { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } }; })()
         : part);
     }
+    const news = await reg.memoryNews?.(); if (news) envelope.message.content.push({ type: 'text', text: news.text });   // the thread was given a memory meanwhile, or one was taken away (13k2)
     if (activeChildren.get(sessionId) !== reg || reg.state !== 'running') return steerRefusal('noLiveTurn');
     if (hasPendingQuestionForSession(sessionId)) return steerRefusal('answerPending');
     if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     const injected = writeToChild(sessionId, envelope);
     if (!injected) return steerRefusal('injectFailed');
-    reg.claudeSteerCount += 1;
+    news?.told(); reg.claudeSteerCount += 1;
     reg.claudeSteerChars = (reg.claudeSteerChars || 0) + text.length;
     // 持久呈现(与 provider drain 同形):插话入会话正文 + steered 事件,静态重渲染可见、刷新不丢。
     if (reg.session) {

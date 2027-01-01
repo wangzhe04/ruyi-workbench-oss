@@ -9,7 +9,7 @@ const runner = require('node:test'), assert = require('node:assert/strict'), fs 
 const maker = require('../lib/sealed-data-maker');
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-sealed-projects-')));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
-const api = require('../lib/server-internals').loadServerInternals(['paths', 'RUNTIME', 'handleApi', 'flushWorkbenchLogs', 'readWorkbenchAudit', 'saveMemory', 'readMemoryItem', 'deleteMemory', 'migrateMemory', 'loadMemoryRegistry', 'projectKeyForCwd',
+const api = require('../lib/server-internals').loadServerInternals(['paths', 'RUNTIME', 'handleApi', 'threadMemoryRev', 'flushWorkbenchLogs', 'readWorkbenchAudit', 'saveMemory', 'readMemoryItem', 'deleteMemory', 'migrateMemory', 'loadMemoryRegistry', 'projectKeyForCwd',
   'proposeMemoryRelation', 'confirmMemoryRelation', 'deleteMemoryRelation', 'readMemoryRelations', 'buildMemoryConflictMap', 'eligibleMemoryEntries', 'commitToolMemoryProposal', 'applyMemoryRelationProposal', 'createSession',
   'mutateSession', 'loadSession', 'describeMemoryFolder', 'changeMemoryFolder', 'touchMemoryUsage', 'readMemoryUsageState'], { withEval: true });
 for (const name of ['detectClaudePath']) api.__eval(name + " = () => ''");
@@ -36,7 +36,7 @@ function seal(cwd, name) {
   return { open() { check(); same.splice(same.indexOf(check), 1); fs.writeFileSync(target, plain); restart(); } };
 }
 async function post(session, more) {   // the thread's choice, as the page sends it
-  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ sessionId: session.id, ...more }))]), { method: 'POST', url: '/api/session/memories', headers: { host: '127.0.0.1:' + api.RUNTIME.port, 'x-wcw-token': 't' }, socket: { remoteAddress: '127.0.0.1' } });
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ sessionId: session.id, rev: api.threadMemoryRev(await api.loadSession(session.id)), ...more }))]), { method: 'POST', url: '/api/session/memories', headers: { host: '127.0.0.1:' + api.RUNTIME.port, 'x-wcw-token': 't' }, socket: { remoteAddress: '127.0.0.1' } });
   let answer; await api.handleApi(req, { writeHead() {}, end(text) { answer = JSON.parse(text); } }, '/api/session/memories'); assert.equal(answer.ok, true, JSON.stringify(answer)); return answer;
 }
 const off = answer => answer.memoryExclusions.map(row => row.id), fixed = answer => answer.memories.map(row => row.id), used = async (session, cwd) => api.eligibleMemoryEntries(await api.loadSession(session.id), await api.loadMemoryRegistry(cwd), cwd, {}).map(row => row.id).sort();
@@ -53,7 +53,7 @@ test('in a second folder of the project: the others are used, what a thread swit
 test('putting together, the unreadable note is ours: everything else moves, it stays and still counts, and it follows when it has been converted', async () => {
   const main = folder('haupt'), side = folder('neben'); await save(main, 'h'); await save(main, 'gleich', 'aus haupt'); for (const id of ['n', 'zu', 'gleich']) await save(side, id, 'aus neben ' + id); await link(side, 'zu', 'n');
   const zu = seal(side, 'zu.md'), gleich = seal(side, 'gleich.md'), session = await api.createSession({ title: 't', cwd: side }), rows = [{ id: 'zu', scope: 'project', projectKey: key(side) }, { id: 'gleich', scope: 'project', projectKey: key(side) }], other = 'gleich-' + key(side).slice(0, 6);
-  await api.mutateSession(session.id, fresh => { Object.assign(fresh, { memories: rows, memoriesExplicit: true }); });
+  await api.mutateSession(session.id, fresh => { Object.assign(fresh, { memories: rows, memoriesExplicit: true }); }, { saveOpts: { threadMemory: true } });
   assert.deepEqual(await yes(side, 'merge', { project: key(main) }), { ok: true, moved: 1, left: 0, sealed: 2 }); restart();
   assert.deepEqual([await list(side), await list(main)], [['gleich', 'h', 'n'], ['gleich', 'h', 'n']]); assert.equal(await body(side, 'gleich'), 'aus haupt'); assert.deepEqual(await used(session, side), [], 'the chosen "gleich" is ours, not the one that has this id there');
   assert.deepEqual(fixed(await post(session, { memories: rows })), ['zu', other], 'what waits is there, under the id it will have'); assert.deepEqual(off(await post(session, { useDefault: true, memoryExclusions: rows })), ['zu', other]);

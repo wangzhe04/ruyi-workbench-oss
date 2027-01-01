@@ -248,7 +248,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
     const { title, cwd, messages, engineRoute } = body && typeof body === 'object' ? body : {};
     // An imported conversation may name a retired program: it was its own. Nobody chooses one for a new thread.
     if (!Array.isArray(messages) || !messages.length) runnableAgentCli(engineRoute?.engine === 'openai' ? '' : engineRoute?.agentCliType);
-    const session = await openThread({ by: 'user', title, cwd, messages, engineRoute });
+    // A conversation that comes back from a file keeps what it must not be given to remember (00e): what was taken away from it, the list chosen by hand, "off". What
+    // the file would give it beyond that - the pins - it does not get: whoever wrote the file would choose what goes along with every message.
+    const kept = Array.isArray(messages) && messages.length && body.memory && typeof body.memory === 'object' ? { ...cleanThreadMemory(body.memory), memoryPins: undefined } : null;
+    const session = await openThread({ by: 'user', title, cwd, messages, engineRoute, ...(kept && (kept.memoriesExplicit || kept.memoryExclusions.length) ? { shape: made => { putThreadMemory(made, kept); } } : {}) });
     return send(res, json({ ok: true, session }));
   }
   if (req.method === 'POST' && pathname === '/api/session/workspace-group') {
@@ -1752,7 +1755,7 @@ async function decideIntervention(command = {}) {
     if (type === 'question') {
       runtimeEntry = pendingQuestions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'question consumer is not live' };
-      return toStatus === 'answered' && await runtimeEntry.check?.(normalizedAnswer) || { ok: true };
+      return toStatus === 'answered' && await runtimeEntry.check?.(normalizedAnswer) || (!/^(?:timeout|clear)_/.test(source) && await runtimeEntry.before?.(), { ok: true });   // an answer that nobody has given takes nothing along
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);
@@ -2182,6 +2185,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     if (body.isError !== true && answerNeedsCard(body, normalizedAnswer, entry.questions)) {
       return send(res, apiFailure('thread.choose_on_card', {}, '它在等你在卡片上作答,光打字它收不到,还没有发出去。', 409));
     }
+    if (body.spoken === true) await DesktopHandsHooks.spoken?.(sessionId);      // 13by: before the turn goes on with it
     const result = await decideIntervention({
       missionId: sessionId,
       interventionId: questionId,

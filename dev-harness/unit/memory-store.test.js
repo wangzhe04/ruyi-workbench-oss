@@ -104,10 +104,10 @@ test('the search by meaning gets the heading of a note and never its text, for e
 
 test('a note that is taken along to another project is whole there before it goes here, and its use is taken along; on a full disk it stays where it is', async () => {
   await save('mit', { body: 'nimm mich mit 😀' }, HERE); await save('bleibt', {}, HERE); for (const id of ['mit', 'bleibt']) await api.touchMemoryUsage([{ id, scope: 'project' }], HERE);
-  const from = api.projectKeyForCwd(HERE), to = api.projectKeyForCwd(THERE), here = fileOf('mit', HERE), there = fileOf('mit', THERE), text = read(here), used = async () => (await api.readMemoryUsageState()).entries;
+  const from = api.projectKeyForCwd(HERE), to = api.projectKeyForCwd(THERE), here = fileOf('mit', HERE), there = fileOf('mit', THERE), text = read(here), whole = text.replace('\n---\n', `\nmovedFrom: project:${from}:mit\n---\n`), used = async () => (await api.readMemoryUsageState()).entries;
   fullFor(there); await assert.rejects(api.migrateMemory('mit', from, THERE), { code: 'ENOSPC' }); disk = null; assert.equal(read(here), text); assert.equal(fs.existsSync(there), false); assert.deepEqual(rests(there), []); assert.deepEqual(Object.keys(await used()).sort(), [`project:${from}:bleibt`, `project:${from}:mit`]);
   let when = null; disk = (what, name) => { if (what === 'unlink' && name === here) when = fs.existsSync(there) && read(there); }; const count = (await used())[`project:${from}:mit`];
-  assert.deepEqual(await api.migrateMemory('mit', from, THERE), { ok: true, id: 'mit', scope: 'project' }); assert.equal(when, text, 'here it goes only when it is whole there'); assert.equal(fs.existsSync(here), false); assert.equal(read(there), text);
+  assert.deepEqual(await api.migrateMemory('mit', from, THERE), { ok: true, id: 'mit', scope: 'project' }); assert.equal(when, whole, 'here it goes only when it is whole there, and it says where it was'); assert.equal(fs.existsSync(here), false); assert.equal(read(there), whole);
   assert.deepEqual(await used(), { [`project:${from}:bleibt`]: (await used())[`project:${from}:bleibt`], [`project:${to}:mit`]: count }); assert.equal(await open('mit', HERE), null); assert.equal((await open('mit', THERE)).body, 'nimm mich mit 😀\n');
   const missing = await api.migrateMemory('mit', from, path.join(root, '项目 丙')); assert.equal(missing.ok, false, 'it is no longer here'); assert.ok(missing.error);
 });

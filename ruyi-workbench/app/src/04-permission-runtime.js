@@ -881,6 +881,7 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   const normalized = normalizeUserQuestions(questions);
   if (!normalized.length) return null;
   const questionContext = normalizeQuestionContext(context);
+  // before(): the one who asks gets ready for the answer, which is then handed over without waiting (05: what it has to hear along with it).
   // check(answer): given by the one who asks; a refusal { ok: false, reason, message, params } is told to the one who answers and nothing is settled (13d).
   // direct { name, address, page }: the answer goes to that service and nowhere else. It is taken only from the window that names
   // it, and neither its words nor anything made from them are kept (13d); what stays is for whom it was.
@@ -897,7 +898,7 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
     if (own) delete question.input;
     question.question = `「${name}」在问你，只能在它的窗口里答 / asks you; answer in its window`;
   }
-  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check, direct: Boolean(origin.direct) };
+  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check, before: origin.before, direct: Boolean(origin.direct) };
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;

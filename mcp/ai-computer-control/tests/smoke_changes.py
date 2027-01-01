@@ -289,6 +289,11 @@ def test_dialogs():
         pc.save.press = lambda: pc.desk.gone(pc.window)
         out, took = timed("invoke", name="Save")
     check(out["ok"] and out.get("closed") is True and took < 0.4, "the window is closed by it")
+    fresh()
+    with Program() as pc:      # on a busy computer it is out of sight for some hundredths before it is gone, and nothing else happens in that time
+        pc.save.press = lambda: (setattr(pc, "hidden", True), pc.later(0.3, lambda: pc.desk.gone(pc.window)))
+        out, took = timed("invoke", name="Save")
+    check(out["ok"] and out.get("closed") is True and took < 0.3, f"a window that is only hidden yet is closed for the person, too ({took:.2f} s, {out.get('closed')})")
 
 
 def test_values():

@@ -25,6 +25,10 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // turn_start 审计行(mode:'unavailable' 如实表示"这一回合没有跑记忆检索"),不能给 undefined。
   // 预检从这里开始，与基线、项目记忆和 playbook 读盘并行。见 12f prepareTurnTools。
   // 项目记忆的结果在预检之后取(它不抛错,取的先后不影响错误传播)。
+  // What the thread is given to remember is taken down before the search, as it is now: a turn can have waited long for its folder, and what is taken away while
+  // the search runs is then noticed by every check below.
+  const memorySelectionNow = () => memorySelectionSignature(applyThreadMemory(session), workingDir) + JSON.stringify(session.memoryPins || []);
+  let memorySnapshotSelection = memorySelectionNow();
   const memoryPreflight = isStewardTurn
     ? { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }
     : await resolveMemoryPreflight(session, workingDir, promptTaskContext,
@@ -33,7 +37,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
       { signal: ctrl?.signal || executionOwner?.signal, executionOwner, executionOwnerCurrent: () => !executionOwner || turnSettlers.get(session.id) === executionOwner, executionOwnerRevalidate: () => revalidateSessionExecutionPermission(session.id, executionOwner) },
     ).catch(error => { if (memoryPreflightMustPropagate(error)) throw error; return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }; });
   const projectMemory = isStewardTurn ? null : await projectMemoryPending;
-  const enabledMemoryEntries = [...(memoryPreflight.coreEntries || []), ...(memoryPreflight.entries || [])];
+  let enabledMemoryEntries = [...(memoryPreflight.coreEntries || []), ...(memoryPreflight.entries || [])];
   // R4-S1:主 Provider 回合把 confirmed contradicts 传进真实 volatile prompt；此前只在单测直调时生效。
   const enabledMemoryConflicts = enabledMemoryEntries.length ? await buildMemoryConflictMap(workingDir).catch(() => new Map()) : null;
   // The folder differs per session. In front, it would keep new sessions from reusing the cached prompt and tools.
@@ -124,7 +128,8 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   const skillChars = Math.min(24000, Math.floor(providerConversationContextWindow(config, provider, model) * 0.12));
   let currentProjectMemory = projectMemory, currentSkillEntries = enabledSkillEntries, currentPlaybookEntries = playbookEntries;
   let promptMemoryEntries = enabledMemoryEntries, promptMemoryConflicts = enabledMemoryConflicts, promptMemoryStatus = memoryPreflight.status;
-  let memoryTurnTail = stewardVolatile ? '' : buildMemoryTurnSection(enabledMemoryEntries, 'openai', config, enabledMemoryConflicts, memoryPreflight.status);
+  const firstTail = stewardVolatile ? { text: '', left: [] } : renderMemoryTurn(enabledMemoryEntries, 'openai', config, enabledMemoryConflicts, memoryPreflight.status), memoryCheck = memoryCheckFitted(memoryPreflight.status, enabledMemoryEntries, firstTail.left);
+  let memoryTurnTail = firstTail.text;
   let turnVolatile, budgetPrompt, budgetPromptFull, stateNotes = [];
   const countKeptNotes = () => {
     const own = memoryTurnTail ? budgetPrompt + '\n\n' + memoryTurnTail : budgetPrompt;
@@ -182,14 +187,15 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // References can contain a 16KB project memory plus skill/catalogue indexes; omitting them delays
   // compaction until the provider rejects the request. renderPromptLayers maintains the complete snapshot.
   // 记忆回合尾部也要计预算(它最多一整个索引上限,默认 6000 字符,可配到 10 万)。上下文治理一律用 budgetPromptFull。
-  // Only invalidate the entry snapshot; no new topic lookup or automatic recall is added here.
-  const memorySnapshotSelection = memorySelectionSignature(session, workingDir);
-  const memorySnapshotRelations = enabledMemoryEntries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '';
-  let memorySnapshotInvalid = false;
+  const memoryRelationsNow = async () => enabledMemoryEntries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '';
+  let memorySnapshotRelations = await memoryRelationsNow(), memorySnapshotInvalid = !isStewardTurn && !memoryPreflight.library && !memoryPreflight.status.checked;   // nothing could be looked up: once more before the first request
   // Selection of memories a note was made for. Without the turn number, unlike memorySelectionSignature.
   const memoryNoteScope = () => 'memory:' + JSON.stringify([normalizeCwd(session.cwd || workingDir), session.memoriesExplicit === true, session.memories || [], session.memoryExclusions || []]);
-  const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir)))
-    && threadMemoryStillGiven(session, entries, memoryExclusionSet(session, workingDir));   // taken back from the thread: it goes out of the request, and out of the older messages that quoted it
+  // May the thread have them as it is now? Whatever it was given by: on purpose, as a core memory, or found by the words. What was taken back goes out of the
+  // request, and out of the older messages that quoted it.
+  let memoryLibrary = memoryPreflight.library || memoryLibraryFor([], workingDir), memorySnapshotLibrary = memoryLibrary;
+  const memoryGate = () => threadMemoryGate(applyThreadMemory(session), memoryLibrary);
+  const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir))) && entries.every(memoryGate());
   const memorySourcesCurrent = async ({ entries, relations }) => {
     if (!memoryValid(entries)) return false;
     if (entries.some(entry => entry.scope === 'steward') && !await ThreadMemoryHooks.stewardCurrent?.(entries.filter(entry => entry.scope === 'steward'), workingDir)) return false;
@@ -201,16 +207,32 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     const edges = await readConfirmedSupersedeEdges(workingDir).catch(() => null);
     return !!edges && JSON.stringify(edges) === relations;
   };
-  const refreshMemoryPromptScope = async () => {
+  // After the answer, which can take minutes (a summary of the conversation with these in front of it): has the thread all of them still? Other words of one are no matter.
+  const memoryStays = async () => {
+    const all = [...enabledMemoryEntries, ...(keepsNotes ? keptTurnNoteEntries(session.id) : [])], his = all.filter(entry => entry.scope === 'steward');   // and those that an older message of it still quotes
+    return memoryValid(all) && (await Promise.all(all.map(entry => entry.scope === 'steward' || fsp.access(entry.file).then(() => true, () => false)))).every(Boolean) && (!his.length || await ThreadMemoryHooks.stewardCurrent?.(his, workingDir) !== false);
+  };
+  // without: this request goes without any memory (13k2 sendWith).
+  const refreshMemoryPromptScope = async (without = false) => {
     if (stewardVolatile) return;
+    memoryLibrary = without ? ThreadMemoryHooks.libraryUnread(workingDir) : await ThreadMemoryHooks.libraryNow(memoryLibrary, workingDir, session.providerHistory); applyThreadMemory(session);
     if (keepsNotes) { await dropStaleTurnNotes(session.id, memorySourcesCurrent); countKeptNotes(); }
-    let changed = memorySelectionSignature(session, workingDir) !== memorySnapshotSelection;
-    if (!changed && !memorySnapshotInvalid && enabledMemoryEntries.length) {
-      changed = !await memorySourcesCurrent({ entries: enabledMemoryEntries, relations: memorySnapshotRelations });
-    }
-    changed = changed || memorySelectionSignature(session, workingDir) !== memorySnapshotSelection;
-    if (!changed && !memorySnapshotInvalid) return;
-    invalidateMemoryPromptScope();
+    if (memoryLibrary.unread) return invalidateMemoryPromptScope();
+    let changed = memorySnapshotInvalid || memoryLibrary !== memorySnapshotLibrary || memorySelectionNow() !== memorySnapshotSelection || await ThreadMemoryHooks.lentNow(session, memoryLibrary, workingDir) !== ThreadMemoryHooks.lentOf(enabledMemoryEntries);
+    if (!changed && enabledMemoryEntries.length) changed = !await memorySourcesCurrent({ entries: enabledMemoryEntries, relations: memorySnapshotRelations });
+    if (!changed && memorySelectionNow() === memorySnapshotSelection) return;
+    // What the thread has for sure is looked up again, and what was found for this message stays as far as it may (13k2). No new search by its words.
+    const selection = memorySelectionNow(), again = await ThreadMemoryHooks.selectedAgain({ session, cwd: workingDir, config, from: memorySnapshotLibrary, asked: memoryLibrary.asked, signal: ctrl?.signal || executionOwner?.signal });
+    if (!again) { memoryLibrary = ThreadMemoryHooks.libraryUnread(workingDir); return invalidateMemoryPromptScope(); }
+    const entries = [...again.coreEntries, ...again.entries], relations = entries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '', same = !memorySnapshotInvalid && relations === memorySnapshotRelations && ThreadMemoryHooks.selectedSame(entries, enabledMemoryEntries, again.status, promptMemoryStatus);
+    memoryLibrary = memorySnapshotLibrary = again.library; memorySnapshotSelection = selection;
+    if (same) return;   // somebody has written something else into the library: what stands here stays as it is, to the letter
+    enabledMemoryEntries = entries; memorySnapshotRelations = relations;
+    promptMemoryEntries = enabledMemoryEntries; promptMemoryConflicts = enabledMemoryEntries.length ? await buildMemoryConflictMap(workingDir).catch(() => new Map()) : null; promptMemoryStatus = again.status;
+    memorySnapshotInvalid = false;
+    memoryTurnTail = buildMemoryTurnSection(promptMemoryEntries, 'openai', config, promptMemoryConflicts, promptMemoryStatus);
+    if (cachePrompt) cachePrompt.replayThinking = false;
+    renderPromptLayers();
   };
   const invalidateMemoryPromptScope = () => {
     memorySnapshotInvalid = true;
@@ -229,14 +251,14 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
       currentSkillEntries = [];
       renderPromptLayers();
     }
-    if (!stewardVolatile && (memorySelectionSignature(session, workingDir) !== memorySnapshotSelection
-      || !memoryValid(enabledMemoryEntries))) invalidateMemoryPromptScope();
-    return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memoryValid,
+    if (!stewardVolatile && (memorySelectionNow() !== memorySnapshotSelection || !memoryValid(enabledMemoryEntries))) invalidateMemoryPromptScope();
+    return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memoryValid, memoryLibrary,
       // 只有回执(条数)、没有引用任何记忆正文时没有来源可失效,重启后也能原样接上(06z saveTurnNotes)。
       memorySources: () => enabledMemoryEntries.length && !memorySnapshotInvalid && !/<\/workbench-memory-check>\s*$/.test(memoryTurnTail) ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null };
   };
-  return { lastCheck, refreshMemory: refreshMemoryPromptScope, refreshSkills: refreshCachePromptScope, refreshPolicy: () => { if (resourceUsage && refreshResourcePolicy()) renderPromptLayers(); },
-    budget: () => budgetPromptFull, recount: () => { if (keepsNotes) countKeptNotes(); }, memoryCheck: memoryPreflight.status, cacheLayers: useCachePromptLayers };
+  const memoryNotes = () => [...memoryLibrary.byKey.values(), ...enabledMemoryEntries];   // those that can stand in a request, for who looks whether one has run out (13k2 memoryWatch)
+  return { lastCheck, memoryNotes, memoryStays, refreshMemory: refreshMemoryPromptScope, refreshSkills: refreshCachePromptScope, refreshPolicy: () => { if (resourceUsage && refreshResourcePolicy()) renderPromptLayers(); },
+    budget: () => budgetPromptFull, recount: () => { if (keepsNotes) countKeptNotes(); }, memoryCheck, cacheLayers: useCachePromptLayers };
 }
 // The request itself: the conversation with everything that belongs to it, in the words of the protocol.
 //   build(withTools, …)             the body of one request. It asks the prompt for its layers only after its last await
@@ -347,12 +369,13 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
       ? new Map(session.actionAudit.map(e => e && e.toolCallId ? [e.toolCallId, e] : null).filter(Boolean))
       : new Map();
-    const referenceHistory = await outboundReferences();
-    const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
-    const viewHistory = route.pictures?.view(actionHistory, cacheEndpoint || route.lastUrl, summary) ?? VisualPipeline.textOnlyHistory(actionHistory);
+    const references = await outboundReferences();
     // Complete reference crypto before the final synchronous selection guards.
     // A revoked skill or memory selection must not survive an intervening await.
-    const { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memorySources, memoryValid } = prompt.lastCheck();
+    const { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memorySources, memoryValid, memoryLibrary } = prompt.lastCheck();
+    const referenceHistory = ThreadMemoryHooks.sendable(session, memoryLibrary, references, session.providerHistory);   // what a memory tool gave back, too (13k2)
+    const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
+    const viewHistory = route.pictures?.view(actionHistory, cacheEndpoint || route.lastUrl, summary) ?? VisualPipeline.textOnlyHistory(actionHistory);
     // 请求体(58 号批 1):消息视图(volatile 布局、recall、session notes)只构建一份,协议差异只剩登记表的
     // encodeMessages / applyTools —— chat 发 messages(+stream_options),Responses 发 instructions + input 项
     // (v1.8:服务端工具项 serverToolItems 接在翻译后的历史之后,DeepSeek 在服务端恢复搜索结果)。
@@ -465,8 +488,12 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
   };
   // 自动压缩要写摘要时,接着上一次请求往下问:工具表、系统提示、历史、推理档都不变,只在末尾多一条指令,服务商按缓存价计前面那一大截
   // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
-  const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => (serverToolItems.length || media().endpoint() ? null
-    : { url: route.lastUrl, headers, body: await build(useTools(), false, null, route.lastUrl, anchors, summary) }));
+  // Since the last request somebody can have deleted a memory: what it is given is looked up again here too. moved: for who sends it, right before that (13k2).
+  const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => {
+    if (serverToolItems.length || media().endpoint()) return null;
+    const moved = ThreadMemoryHooks.watch(session, prompt.memoryNotes); await prompt.refreshMemory();
+    return { url: route.lastUrl, headers, body: await build(useTools(), false, null, route.lastUrl, anchors, summary), moved, stays: prompt.memoryStays };
+  });
   return { build, refreshNotes, budget, budgetRows, forSummaries };
 }
 Object.assign(TurnParts, { createTurnPrompt, createTurnRequest });

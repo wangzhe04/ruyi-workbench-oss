@@ -3,7 +3,7 @@
 // and what its buttons send. What the server does with it: memory-projects.test.js.
 const { test } = require('node:test'), assert = require('node:assert/strict'), { openPage } = require('../lib/page-dom');
 
-const X = { key: 'x'.repeat(16), label: 'repo', name: 'repo', count: 3, folders: [{ path: 'C:\\repo' }] }, HERE = { key: 'h'.repeat(16), label: 'neu', name: 'neu', count: 0, folders: [{ path: 'C:\\neu' }] };
+const X = { key: 'x'.repeat(16), label: 'repo', name: 'repo', mark: 'these', count: 3, folders: [{ path: 'C:\\repo' }] }, HERE = { key: 'h'.repeat(16), label: 'neu', name: 'neu', count: 0, folders: [{ path: 'C:\\neu' }] };
 test('project menu names all folders, counts unread notes, and checks before clearing', async () => {
   const posts = [], project = { ...X, unread: 1, folders: [{ ...X.folders[0], key: X.key }, { ...HERE.folders[0], key: HERE.key }] }; let refuse = '';
   const page = openPage({ api: (_, options) => {
@@ -46,7 +46,7 @@ test('project menu names all folders, counts unread notes, and checks before cle
     '其中 1 条现在读不出来，也会删除。', '2 个文件夹共用这些记忆，删除后哪个都没有了。', '项目名称、文件夹和里面的文件、全局记忆都不动。']);
   await press(find('.modal-foot button')); assert.equal(posts.length, 3, 'cancel is first');
   await choose('删除'); await press(find('.modal-foot .danger'));
-  assert.deepEqual(posts.at(-1), { action: 'delete', expect: 4, keepProject: true, projectKey: X.key, sessionId: 's1', cwd: 'C:\\neu' });
+  assert.deepEqual(posts.at(-1), { action: 'delete', expect: 4, mark: X.mark, keepProject: true, projectKey: X.key, sessionId: 's1', cwd: 'C:\\neu' });
   assert.match(tray.textContent, /已删除「repo」的 4 条记忆/);
   refuse = 'one more by now'; const before = reloads; await choose('删除'); await press(find('.modal-foot .danger')); assert.deepEqual([find('.modal'), reloads], [null, before + 1], 'refused: the question goes and the page is read again'); refuse = ''; posts.pop();
   await choose('删除'); state.currentSession = { id: 's2' }; await press(find('.modal-foot .danger'));
@@ -86,10 +86,10 @@ test('one line, once per folder; a message means "leave it"; joining, putting to
   line.sent(); await settle(); assert.equal(host.classList.contains('hidden'), true); assert.equal(posts.at(-1).action, 'dismiss');
 
   answer = { ...answer, hint: 'merge', project: { ...HERE, count: 2 }, candidate: X, projects: [X] }; cwd = 'C:\\b'; await line.refresh(); await press(buttons()[0]);
-  const select = document.querySelector('.modal select'); select.value = 'here'; await press(document.querySelector('.modal-foot .primary')); assert.deepEqual([posts.at(-1).action, posts.at(-1).drop], ['merge', [{ side: 'there', id: 'b' }]]);
+  const select = document.querySelector('.modal select'); select.value = 'here'; await press(document.querySelector('.modal-foot .primary')); assert.deepEqual([posts.at(-1).action, posts.at(-1).drop], ['merge', [{ side: 'there', id: 'b', pair: similar[0] }]]);
 
   similar = [{ here: note('a'), there: note('b') }, { here: note('c'), there: note('b') }]; left = 2; cwd = 'C:\\b2'; await line.refresh(); await press(buttons()[0]); const two = document.querySelectorAll('.modal select'); two[0].value = 'here'; two[1].value = 'there'; await press(document.querySelector('.modal-foot .primary'));
-  assert.deepEqual(posts.at(-1).drop, [{ side: 'here', id: 'c' }], 'what one choice keeps no other one throws away'); assert.match(document.getElementById('toastTray').textContent, /还有 2 条/, 'what is held by another program is said'); left = 0;
+  assert.deepEqual(posts.at(-1).drop, [{ side: 'here', id: 'c', pair: similar[1] }], 'what one choice keeps no other one throws away'); assert.match(document.getElementById('toastTray').textContent, /还有 2 条/, 'what is held by another program is said'); left = 0;
 
   answer = { ...answer, hint: '', project: { ...X, folders: [{}, {}] }, projects: [HERE] }; await line.panel(); assert.deepEqual([lasting.classList.contains('hidden'), !!lasting.querySelector('.memory-project-menu'), /repo/.test(lasting.textContent)], [false, true, true], 'in the library the way out and the way in stay, long after the line has gone');
   const action = word => [...lasting.querySelectorAll('button')].find(node => node.textContent.includes(word));

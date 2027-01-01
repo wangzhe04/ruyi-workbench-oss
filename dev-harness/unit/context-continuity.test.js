@@ -113,7 +113,7 @@ function turns() {
     toolLoading: { current: () => [], directory: () => '', savedDirectory: () => '' } };
   const turn = async (entries = []) => {
     const status = { enabled: true, checked: true, matchCount: entries.length, candidateCount: entries.length, projectMatches: entries.length };
-    s.__eval('resolveMemoryPreflight = async () => (' + JSON.stringify({ entries, status }) + ')');
+    s.__eval('resolveMemoryPreflight = async (session, cwd) => { const found = ' + JSON.stringify({ entries, status }) + '; return { ...found, library: Object.assign(memoryLibraryFor(found.entries, cwd), memoryAskedNow(session)) }; }');
     const prompt = await s.createTurnPrompt(args), request = s.createTurnRequest({ ...args, prompt });
     await request.refreshNotes('turn_start');
     await prompt.refreshMemory();
@@ -157,7 +157,7 @@ test('an empty memory index cannot recommend a list tool on a request without to
 });
 
 test('a read-only Claude workflow cannot recommend a memory tool from the main session', async () => {
-  const s = load('runAgentWorkflow', 'claudeSubagentPermission');
+  const s = load('runAgentWorkflow', 'claudeSubagentPermission', 'ThreadMemoryHooks');
   const config = { locale: 'en-US', memoryIndexCharCapV1: 500, includeWorkbenchMcp: true, permissionMode: 'default', defaultWorkspace: root };
   const entry = { id: 'lint', scope: 'project', file: path.join(root, 'lint.md'), name: 'n'.repeat(120), description: 'd'.repeat(160) };
   let sent;
@@ -166,13 +166,15 @@ test('a read-only Claude workflow cannot recommend a memory tool from the main s
     buildMemoryConflictMap = async () => new Map()`);
   s.__eval('(entry => { resolveMemoryPreflight = async () => ({ entries: [entry], status: { checked: true, matchCount: 1, projectMatches: 1, candidateCount: 1 } }); })')(entry);
   s.__eval('(f => { runSubAgent = f; })')(async args => { sent = args; return { ok: true, result: 'done' }; });
-  const result = await s.runAgentWorkflow({ parentSession: { id: 'test', cwd: root }, config, onEvent() {}, maxNodes: 1,
+  const result = await s.runAgentWorkflow({ parentSession: { id: 'test', cwd: root, memoriesExplicit: false }, config, onEvent() {}, maxNodes: 1,
     nodes: [{ id: 'review', task: 'lint', engine: 'claude', toolTier: 'read', isolation: 'none' }] });
   assert.equal(result.ok, true, result.error);
   assert.equal(sent.config.includeWorkbenchMcp, true);
   assert.equal(s.claudeSubagentPermission(sent.permModeOverride, sent.toolTier).capped, true);
-  assert.match(sent.task, /None of the relevant entries/);
-  assert.doesNotMatch(sent.task, /workbench_memory_list/);
+  // The step gets its memories when it starts, not when it is planned (13k2).
+  const said = (await s.ThreadMemoryHooks.forHelper({ parentSession: sent.parentSession, config: sent.config, cliType: 'claude', ...sent.stepMemory })).into(sent.task);
+  assert.match(said, /None of the relevant entries/);
+  assert.doesNotMatch(said, /workbench_memory_list/);
 });
 
 test('the project can change after refresh and before encoding a request', async () => {

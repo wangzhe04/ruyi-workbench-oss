@@ -407,6 +407,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
         : (exemptHit.by === 'structured_delete'
           ? `工具 ${safeTool} 这次要删除文件或文件夹,命中了永久豁免清单的「${categoryLabel}」类`
           : exemptHit.by === 'network' ? `工具 ${safeTool} 这次要执行的命令会访问外部网络`
+          : exemptHit.by === 'structured_press' ? `工具 ${safeTool} 这次要在别的程序里按一个收不回的按钮,命中了永久豁免清单的「${categoryLabel}」类`
           : exemptHit.by === 'structured_close' ? `工具 ${safeTool} 这次要按名字关掉程序,命中了永久豁免清单的「${categoryLabel}」类`
           : `工具 ${safeTool} 这次要执行的命令命中了永久豁免清单的「${categoryLabel}」类`));
     const exemptScan = stewardExemptHits(toolName, exemptInput);

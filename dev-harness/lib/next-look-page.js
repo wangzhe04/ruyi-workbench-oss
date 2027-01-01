@@ -10,11 +10,14 @@ const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', 'zh-CN.json')
 
 // 'hang', 'ask', 'late', 'mull' as the whole of what was typed: a thread that goes on for ever, one that asks, one that takes a while, the steward who thinks for ever.
 // hangs: the steward thinks for ever, too, when he is told about the thread 检查. mulls: how often he began to.
-const his = { hangs: false, mulls: 0 };
+// does: { tool, args, back }: in his next answer the steward calls this tool; back is what he gets for it.
+const his = { hangs: false, mulls: 0, does: null };
 const provider = async ctx => {
   const last = [...ctx.messages].reverse().find(message => message && message.role === 'user'), words = typeof last?.content === 'string' ? last.content : (last?.content || []).map(part => part.text || '').join('\n');
   const asks = what => !ctx.answered && new RegExp(`^\\s*${what}\\s*$`, 'm').test(words);   // the line that was typed, not the word somewhere in what a thread hears about others
   if (asks('mull') || (his.hangs && /^- \[\d+\] \S+ · 线程「检查」/m.test(words))) { his.mulls += 1; ctx.text('我想一想。'); await new Promise(resolve => setTimeout(resolve, 600000)); return; }   // the steward: asked by the person, or told about a thread
+  if (his.does && ctx.messages.at(-1)?.role === 'tool') { his.does.back = String(ctx.messages.at(-1).content || ''); his.does = null; }
+  if (his.does && /^\s*do it\s*$/m.test(words)) return ctx.toolCall(his.does.tool, his.does.args);
   if (asks('hang')) { ctx.text('开工了。'); await new Promise(resolve => setTimeout(resolve, 600000)); return; }
   if (asks('ask')) return ctx.toolCall('request_user_input', { questions: [{ id: 'q', header: '首页', question: '用哪一版？', answerMode: 'single', options: [{ id: 'a', label: '甲' }, { id: 'b', label: '乙' }] }] });
   if (asks('late')) await sleep(2500);
@@ -25,9 +28,9 @@ const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[
 // The thread beside the steward is the workbench itself, standing at the right of his talk or over it (js/thread-beside.js): the id of that thread, or ''.
 const BESIDE = `(document.documentElement.matches('[data-shell-mode="steward"][data-beside]') && document.getElementById('promptInput').checkVisibility({ visibilityProperty: true }) ? window.state.currentSession?.id || '' : '')`;
 
-async function openNextLookPage({ ok, prefix, config = {}, observeRequest }) {
+async function openNextLookPage({ ok, prefix, config = {}, observeRequest, provider: own, ...more }) {
   const ids = {};
-  const fx = await startBrowserFixture({ ok, prefix, width: 1280, height: 800, provider: ctx => { observeRequest?.(ctx.body); return provider(ctx); }, config: { theme: 'light', uiMode: undefined, ...config },
+  const fx = await startBrowserFixture({ ok, prefix, width: 1280, height: 800, provider: async ctx => { observeRequest?.(ctx.body); if (await own?.(ctx)) return undefined; return provider(ctx); }, config: { theme: 'light', uiMode: undefined, ...config }, ...more,
     prepare: async f => {
       const make = async (title, cwd = f.work) => (await f.request('POST', '/api/sessions', { title, cwd }))?.json?.session?.id;
       for (const title of ['旧事一', '旧事二', '独自一条']) { ids[title] = await make(title); await f.request('POST', '/api/chat/stream', { sessionId: ids[title], message: '说一句', cwd: f.work }, 60000); }

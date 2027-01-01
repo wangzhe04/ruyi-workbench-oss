@@ -82,6 +82,7 @@
 | [在几家服务商、三种协议之间切换](architecture/provider-switching.md) | 已实现 |
 | [路由](architecture/route-inventory.md) | node dev-harness/route-inventory.js |
 | [模块依赖](architecture/module-dependency-graph.md) | node dev-harness/module-dependency-graph.js --write |
+| [什么会离开这台电脑](architecture/privacy-egress-inventory.md) | node dev-harness/egress-inventory.js |
 | [架构契约快照](architecture/architecture-contract-snapshots.md) | 生成命令见该文页首 |
 | [持久化状态](architecture/durable-state-inventory.md) | 随存储生命周期改动登记，对应静态门核对 |
 | [源码文本锁](architecture/source-text-locks.md) | 随测试锁分类维护 |

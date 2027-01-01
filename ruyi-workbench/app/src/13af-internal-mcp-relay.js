@@ -230,7 +230,9 @@ const InternalMcpRelay = (() => {
             const serialized = JSON.stringify(modelToolView(name, modelResult), null, 2);
             const memoryRead = name === 'workbench_memory_list' || name === 'workbench_memory_read';
             if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('internal_mcp.memory_result_too_large');
-            const text = memoryRead || verbatim ? serialized : truncateToolResult(name, serialized);
+            // What the thread was given meanwhile goes along with the answer of the person, and counts as told: whole as well.
+            const told = name === 'request_user_input' && !!modelResult?.workbenchMemory;
+            const text = memoryRead || told || verbatim ? serialized : truncateToolResult(name, serialized);
             return ({
               content: [{ type: 'text', text }, ...(await VisualPipeline.modelImageParts(images)).map(part => {
                 if (part.type === 'text') return part;
@@ -319,7 +321,7 @@ const InternalMcpRelay = (() => {
           const session = current(grant);
           ctx = { config, session, sessionId: grant.sessionId, turnSeq: session.turnSeq,
             workingDir: grant.nodeContext?.workingDir || session.cwd, signal: controller.signal, mainTurn: false,
-            ...(grant.nodeContext ? { fileReader: grant.tokenHash.toString('hex') } : {}), memoryLiveRead: true, memoryReadOwner: () => { try { check(); return true; } catch { return false; } } };
+            ...(grant.nodeContext ? { fileReader: grant.tokenHash.toString('hex'), memoryRead: notes => grant.memoryRead?.(notes) } : {}), memoryLiveRead: true, memoryReadOwner: () => { try { check(); return true; } catch { return false; } } };
           if (!grant.nodeContext && msg?.method === 'tools/call') {
             ctx.workspaceFiles = ThreadWorkspace.fileReceipts(await ThreadWorkspace.membership(session, ctx.workingDir));
             check();

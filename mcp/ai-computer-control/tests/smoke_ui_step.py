@@ -260,7 +260,7 @@ def test_choice():
         check(out["ok"] is False and "3 controls match" in out["error"] and not any(t.pressed for t in twins), "three of the same name: none is pressed")
         check(out["candidates"] == ["0: Button Delete #900", "1: Button Delete #901", "2: Button Delete #902"], f"and they are listed {out['candidates']}")
         check(step(pc, "Delete", nth=1)["ok"] and [t.pressed for t in twins] == [0, 1, 0], "one is chosen by its number")
-        check(step(pc, automation_id="902")["ok"] and twins[2].pressed == 1, "or by its id")
+        check(step(pc, "Delete", automation_id="902")["ok"] and twins[2].pressed == 1, "or by its id")
         check(step(pc, "Delete", nth=5)["ok"] is False and sum(t.pressed for t in twins) == 2, "a number that is not there")
         out = step(pc, control_type="Button")
         check(out["ok"] is False and "controls match" in out["error"], "only a kind is given, and there are several")
@@ -285,7 +285,8 @@ def test_choice():
             count = pc.count
             out = step(pc, name)
             check(out["ok"] is False and out["candidates"] == [f"0: Button {other}"] and pc.count == count, f"'{name}' is not '{other}': it is asked back when only that one is there")
-            check(step(pc, other)["ok"] and step(pc, name, nth=0)["ok"] and pc.count == count + 2, "the whole name, or its number, is clear")
+            known = name == "name"
+            check(step(pc, other)["ok"] and step(pc, name, nth=0)["ok"] is known and pc.count == count + 1 + known, "the whole name is clear, and its number where the press can be taken back")
         pc.root.kids[:] = [Control(pc, "Button", "* Save and close…", press=pc.saved), pc.save, pc.idle]
         check(step(pc, "Save and")["ok"], "how a name begins is enough")
         pc.root.kids[:] = [pc.save, pc.idle]
@@ -304,6 +305,29 @@ def test_choice():
             module._windows = saved
         pc.desk.at = pc.window
         check(step(pc, "Save", window=None)["window"] == "Document1 - Word", "without a window: the one in front, and the answer names it")
+
+
+def test_final():
+    print("whoever allows the call reads the call: it says which button it presses when that cannot be taken back")
+    fresh()
+    with Program() as pc:
+        for label, given, goes in (("Pay now", {"name": "Pa"}, False), ("Pay now", {"automation_id": "7"}, False), ("Pay now", {"name": "Pay"}, False), ("Pay now", {"name": "pay now", "automation_id": "7"}, True),
+                                   ("Delete permanently", {"name": "Delete"}, False), ("清空(&E)...", {"name": "清空"}, True), ("发送并关闭", {"name": "发送"}, False), ("Paste", {"name": "Pa"}, True), ("Open", {"automation_id": "7"}, True)):
+            one = Control(pc, "Button", label, "7", press=pc.saved)
+            pc.root.kids[:] = [one, pc.idle]
+            out = step(pc, **given)
+            check(out["ok"] is goes and one.pressed == goes, f"{given} for '{label}': {out.get('error', 'pressed')}")
+            check(goes or out["why"] == "say_which" and out["button"] == label and step(pc, out["button"])["ok"] and one.pressed == 1, "the refusal says the name, and with that it is pressed")
+        box = Control(pc, "CheckBox", "Delete for good", "7", ticked=0, press=lambda: setattr(box, "ticked", 1) or pc.report(0x800A, box))
+        pc.root.kids[:] = [box, pc.idle]
+        check(step(pc, automation_id="7")["ok"] and box.ticked == 1, "a box with such words is only a box")
+        for words, press, about in (("确实要永久删除这 3 个项目吗?", "是(Y)", "永久删除"), ("Permanently delete 3 items?", "Yes", "Permanently delete"), ("是否将更改保存到 无标题?", "否(N)", "不保存"), ("Save changes to Untitled?", "No", "don't save"),
+                                    ("是否将更改保存到 无标题?", "是(Y)", ""), ("确实要永久删除这 3 个项目吗?", "否(N)", ""), ("The file is there already.", "OK", "")):
+            one = Control(pc, "Button", press, press=pc.saved)
+            pc.root.kids[:] = [Control(pc, "Text", words), one, pc.idle]
+            out = step(pc, press)
+            check(out["ok"] is not bool(about) and out.get("answers", "") == about, f"'{press}' under '{words}': {out.get('error', 'pressed')}")
+            check(not about or one.pressed == 0 and step(pc, press, answers=about)["ok"] and one.pressed == 1, "it is pressed when the call says what it answers")
 
 
 def test_expected():

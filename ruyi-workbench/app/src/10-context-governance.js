@@ -1331,7 +1331,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
   };
   await check();const fragments=[],seen=new Set();let chars=0,truncated=unique.size>refs.length,missing=0;
   for(const proof of refs){await check();const prefix=proof.prefix,history=await read(proof);if(!history){missing++;continue;}
-    for(let index=0;index<history.length;index++){const item=history[index];if(item?.role!=='tool'||typeof item.content!=='string')continue;
+    for(let index=0;index<history.length;index++){const item=history[index];if(item?.role!=='tool'||typeof item.content!=='string'||memoryToolBehind(history,index))continue;
       const hash=crypto.createHash('sha256').update(item.content).digest('hex').slice(0,16),dedup=hash+'\0'+item.content.length;if(seen.has(dedup))continue;seen.add(dedup);
       const rawRef=prefix+':'+index+':'+hash;
       for(let at=0;at<item.content.length;){if(fragments.length>=256||chars>=1024*1024){truncated=true;break;}
@@ -1480,7 +1480,7 @@ function observationToolNames(history) {
     batch.clear();
     if (message?.role !== 'assistant' || !Array.isArray(message.tool_calls)) continue;
     for (const call of message.tool_calls) {
-      if (call?.id && call.function?.name) batch.set(String(call.id), historyToolName(call.function));
+      if (call?.id && call.function?.name) batch.set(String(call.id), memoryToolOf(call.function)?.name || historyToolName(call.function));   // also one that was called through another tool
     }
   }
   return out;
@@ -1528,7 +1528,8 @@ function isReducedObservationView(content) {
 }
 
 function reduceObservationContent(toolName, content, rawRef, opts) {
-  const recallEnabled = !!(opts && opts.recallEnabled);
+  const ofMemory = /^workbench_memory_/.test(String(toolName || '').replace(/^.+?__/, ''));   // 记忆工具的结果不能回读(13k2):不给引用,让它按此刻重新读
+  const recallEnabled = !ofMemory && !!(opts && opts.recallEnabled);
   // 105a: 仅当 observation_recall 工具生效时在缩减视图里提示回读入口;默认关时文案逐字节不变。
   const recallHint = recallEnabled ? ' · recall=observation_recall(rawRef)' : '';
   const recallInstruction = recallEnabled
@@ -1542,7 +1543,7 @@ function reduceObservationContent(toolName, content, rawRef, opts) {
   if (parsed && typeof parsed === 'object') {
     const reduced = compactObservationValue(parsed, '', 0);
     policy = /shell|powershell|script/i.test(baseName) ? 'shell_structured' : (/search|find|glob|list/i.test(baseName) ? 'search_structured' : (/web|http|fetch|download/i.test(baseName) ? 'network_structured' : 'json_structured'));
-    const meta = { reduced: true, policy, originalChars: original.length, rawRef };
+    const meta = { reduced: true, policy, originalChars: original.length, ...(ofMemory ? { instruction: 'This view is incomplete. Call workbench_memory_read or workbench_memory_list again for the rest.' } : { rawRef }) };
     if (recallEnabled) {
       meta.recall = 'observation_recall(rawRef)';
       meta.instruction = recallInstruction;
@@ -1551,10 +1552,13 @@ function reduceObservationContent(toolName, content, rawRef, opts) {
     else {
       if (reduced && typeof reduced === 'object') reduced._ruyiObservation = meta;
       visible = JSON.stringify(reduced);
+      // A list of memories loses whole rows, so that each text that is left still has its id: by that it is asked whether the thread may still have it (13k2).
+      const rows = baseName === 'workbench_memory_list' && Array.isArray(reduced.memories) ? reduced.memories.filter(row => row?.id) : [], all = parsed.memories?.length;
+      while (visible.length > 6000 && rows.length > 1) { rows.pop(); visible = JSON.stringify({ ...reduced, memories: [...rows, { _ruyiOmittedItems: all - rows.length, _ruyiTotalItems: all }] }); }
     }
   } else {
     policy = 'text_head_tail';
-    visible = `[Ruyi observation reduced · policy=${policy} · originalChars=${original.length} · rawRef=${rawRef}${recallHint}]\n`
+    visible = `[Ruyi observation reduced · policy=${policy} · originalChars=${original.length}${ofMemory ? '' : ' · rawRef=' + rawRef}${recallHint}]\n`
       + (recallInstruction ? `[Recovery instruction: ${recallInstruction}]\n` : '')
       + original.slice(0, OBSERVATION_TEXT_HEAD)
       + `\n[...${Math.max(0, original.length - OBSERVATION_TEXT_HEAD - OBSERVATION_TEXT_TAIL)} chars omitted...]\n`
@@ -1725,6 +1729,7 @@ async function rehydrateObservation(sessionId, rawRef) {
     if (!item || item.role !== 'tool' || typeof item.content !== 'string') return { ok: false, error: 'observation not found' };
     const actual = crypto.createHash('sha256').update(item.content).digest('hex').slice(0, 16);
     if (actual !== m[4]) return { ok: false, error: 'observation hash mismatch' };
+    if (memoryToolBehind(history, Number(m[3]))) return { ok: false, error: 'memory answer' };
     return { ok: true, content: item.content, toolCallId: item.tool_call_id || '', rawRef: String(rawRef) };
   } catch (e) { return { ok: false, error: (e && e.code) || 'rehydrate failed' }; }
 }
@@ -1903,7 +1908,7 @@ function evaporateHistory(history, opts) {
     }
     if (m.pinned) continue;  // C1b:显式锚定的关键信息不蒸发(预留接口:当前无消息级设置点——session.pinned 是 UI 固定会话,不在此;生效的锚定是下行写操作自动保留)
     if (/"op"\s*:\s*"(create|modify|delete|move|copy)"/.test(m.content)) continue;  // C1b:写操作关键变更自动保留(回滚/审计依赖,不蒸发)
-    m.content = EVAPORATED_PREFIX + m.content.slice(0, 120) + ']';
+    m.content = EVAPORATED_PREFIX + (memoryToolBehind(history, i) ? 'workbench_memory' : m.content.slice(0, 120)) + ']';   // of a memory nothing: its words would outlive it, and nobody could say whose they are (13k2)
     count++;
   }
   // 126-111e:上面那一趟只动 boundary 之前(冷区,已经缩过)。重复读取真正还在占位置的地方是
@@ -2971,7 +2976,8 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
       ? (extraSignal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' ? AbortSignal.any([ctrl.signal, extraSignal]) : ctrl.signal)
       : (extraSignal || undefined);
     try {
-      const res = await providerModelPostOnce({ url: chatUrl, headers, body: bodyObj, signal: mergedSignal });
+      await econCtx?.beforeRequest?.();
+      const res = await providerModelPostOnce({ url: chatUrl, headers, body: bodyObj, signal: mergedSignal, assertRequest: econCtx?.assertRequest });   // 13k2: right before each request
       if (!res || !res.ok) {
         let d = ''; if (res) { try { d = await res.text(); } catch { /* ignore */ } }
         const detail = `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 300)) : ''}`;
@@ -3080,6 +3086,7 @@ async function providerSummaryCallCore(provider, history, opts) {
       ...(opts.auxCtx.traceId ? { traceId: String(opts.auxCtx.traceId) } : {}),
       ...(opts.auxCtx.subagentId ? { subagentId: String(opts.auxCtx.subagentId) } : {}),
       trigger: String(opts.auxCtx.trigger || 'summary'),
+      ...(opts.auxCtx.assertRequest ? { assertRequest: opts.auxCtx.assertRequest, beforeRequest: opts.auxCtx.beforeRequest } : {}),
     } : { trigger: 'summary' }),
   };
   // 116f: opts.promptOverride —— 调用方指定的摘要 prompt(唯一使用者:管家会话的 steward.visitNotes)。
@@ -3271,6 +3278,7 @@ async function providerSummaryCallCore(provider, history, opts) {
 // 修前也查、也付修补的钱,而修补稿过不了五节校验,从来没有被采用过。
 async function providerSummaryCall(provider, history, opts) {
   if (!provider) return { ok: false, error: 'configured compaction provider is unavailable' };
+  const memory = await ThreadMemoryHooks.forSummary?.(opts?.memoryOwner, history);   // 13k2: a note that was taken away from the thread does not come into the summary
   if (opts?.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') {
     try { history = await PrivacyGateway.protectHostHistory(opts.privacyHistoryOwner, history, { signal: summaryStopSignal(opts) }); }
     catch (error) {
@@ -3280,17 +3288,19 @@ async function providerSummaryCall(provider, history, opts) {
   }
   history=await sealObservationHistoryReferences(opts?.privacyHistoryOwner?.id||opts?.auxCtx?.sessionId||'',history);
   if(summaryStopSignal(opts)?.aborted)return summaryStoppedResult();
-  history = summaryTranscript(history);
-  const sc = await providerSummaryCallCore(provider, history, opts);
+  history = summaryTranscript(memory ? memory.view(history) : history);
+  const sc = await providerSummaryCallCore(provider, history, memory ? { ...opts, auxCtx: { ...opts.auxCtx, assertRequest: memory.check, beforeRequest: memory.ready } } : opts);
   // 失败发生在回合被停之后 = 是停止取消了它(fetch 的 AbortError 会被 singleSummaryCall 记成超时/兄弟块失败):统一标
   // aborted,调用方据此不把它算成「摘要服务坏了」(不进冷却、不武装滞回水位)。
   if ((!sc || !sc.ok) && summaryStopSignal(opts) && summaryStopSignal(opts).aborted) return { ...(sc || {}), ...summaryStoppedResult() };
-  if (!sc || !sc.ok) return sc;
+  if (!sc || !sc.ok) return memory && !await memory.current() ? { ...(sc || {}), ...SUMMARY_MEMORY_TAKEN } : sc;
   delete sc.taskEvidence;
-  if (opts && opts.promptOverride) return sc;
+  const last = async done => (memory && done.ok && !await memory.current() ? { ...done, ...SUMMARY_MEMORY_TAKEN } : done);
+  if (opts && opts.promptOverride) return last(sc);
   sc.summary = stripSummaryTaskEvidence(sc.summary);
-  return summaryEntityCheckEnabled(opts && opts.config) ? applySummaryEntityCheck(history, sc, opts) : sc;
+  return last(summaryEntityCheckEnabled(opts && opts.config) ? await applySummaryEntityCheck(history, sc, opts) : sc);
 }
+const SUMMARY_MEMORY_TAKEN = Object.freeze({ ok: false, memoryTaken: true, error: 'a memory was taken away from this thread while the summary was written' });
 
 // 会话 → 造「接在上一次请求后面」的摘要请求(09 的提示词拼装段登记;跟着会话对象走,下一回合换新的)。
 const summaryRequestBuilders = new WeakMap();
@@ -3311,17 +3321,23 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
     // 工作台记忆每一轮重新给。写进摘要的话,用户从这条线程拿掉一条之后它还在(4.0)。
     + (en ? '\nLeave out what stands in <workbench-memory...> blocks: the workbench gives those memories anew each turn.'
       : '\n写在 <workbench-memory…> 几段里的是工作台记忆,每一轮都会重新给,不要写进摘要。');
+  const memory = await ThreadMemoryHooks.forSummary?.(session, history);
+  memory?.view(history);
   const prepared = await summaryRequestBuilders.get(session)({ instruction, upto });
   if (!prepared) return null;
+  const assertRequest = () => { memory?.check(); if (prepared.moved?.()) throw new Error(SUMMARY_MEMORY_TAKEN.error); };   // it has the prompt in it, with the memories that stand there
   // 这条路沿用主对话的思考强度。最高的两档写一份摘要要想很久,非流式等着会超时:照旧另起一次,用摘要自己的低档。
   const { body } = prepared;
   if (/^(?:xhigh|max)$/.test(String(body?.reasoning_effort || body?.reasoning?.effort || body?.output_config?.effort || ''))) return null;
-  const ctx = { econ: await economicsShadowEnabledCached(), ...auxCtx, trigger: auxCtx.trigger + '_prefix', summaryStage: 'single' };
+  const ctx = { econ: await economicsShadowEnabledCached(), ...auxCtx, trigger: auxCtx.trigger + '_prefix', summaryStage: 'single', assertRequest, beforeRequest: memory?.ready };
   const sc = await singleSummaryCall(provider, [], model, ctx, instruction, signal, config, { ...prepared, promptTokensEst });
   if (signal?.aborted) return { ...sc, ...summaryStoppedResult() };
+  const kept = async () => (!memory || await memory.current()) && await prepared.stays?.() !== false;   // what the conversation quotes, and what stood in front of it
+  const sealed = await sealObservationHistoryReferences(session.id || '', history), taken = !await kept() || String(sc.error || '').includes(SUMMARY_MEMORY_TAKEN.error);
+  if (taken) return { ...sc, ...SUMMARY_MEMORY_TAKEN };   // also if its request was held back for that, or because one was added: it is no reason against the next one
   if (!sc.ok || !validateStructuredSummary(sc.summary)) return { ...sc, ok: false, error: sc.error || 'structured summary validation failed' };
-  const source = summaryTranscript(await sealObservationHistoryReferences(session.id || '', history));
-  return summaryEntityCheckEnabled(config) ? applySummaryEntityCheck(source, sc, { config, auxCtx }) : sc;
+  const done = summaryEntityCheckEnabled(config) ? await applySummaryEntityCheck(summaryTranscript(memory ? memory.view(sealed) : sealed), sc, { config, auxCtx }) : sc;
+  return await kept() ? done : { ...done, ...SUMMARY_MEMORY_TAKEN };
 }
 
 // v1.4-OSS 用量看板(补): record a compaction summary call as an 'aux' ledger row (kind:'aux', note:'compact').
@@ -3894,7 +3910,7 @@ function buildCompactionToolIndex(history, opts = {}) {
       const size = reducedChars ? Number(reducedChars) : content.length;
       const failed = /"ok"\s*:\s*false/.test(content.slice(0, 400));
       let ref = '';
-      if (canRecall && content) {
+      if (canRecall && content && !memoryToolOf(call.function)) {   // not given a second time: the workbench asks anew what the thread may have
         ref = (content.match(COMPACTION_RAWREF_PATTERN) || [])[0] || '';
         if (!ref && !content.startsWith(EVAPORATED_PREFIX)) ref = `${refPrefix}:${at}:${crypto.createHash('sha256').update(content).digest('hex').slice(0, 16)}`;
         if(ref && !ref.startsWith('history:v2:'))ref=opts.rawRefLookup?.get(ref)||'';
@@ -4397,7 +4413,7 @@ async function runAutoCompaction(ctx) {
         const sc = await prefixSummaryCall(ctx.privacyHistoryOwner, provider, history, { model, config, auxCtx: summaryAuxCtx, signal, targetTokens: pick.plan.prefixSummaryTarget, upto, promptTokensEst: Math.min(before, estimate(history.slice(0, upto))) });
         if (sc?.ok || sc?.aborted) viaPrefix = { ...pick, sc };
         else {
-          prefixSummaryRefused.add(ctx.privacyHistoryOwner);
+          if (!sc?.memoryTaken) prefixSummaryRefused.add(ctx.privacyHistoryOwner);   // a memory was taken away meanwhile: nothing is wrong with this way
           if (sc?.usage) recordCompactUsage(ctx.privacyHistoryOwner, provider, { ...sc, ok: true }); // 没用上也付了钱,照记
           logEvent({ kind: 'auto_compact', mode: 'prefix_summary_fallback', ...logFields, error: String(sc?.error || 'request prefix unavailable').slice(0, 200) });
         }
@@ -4480,6 +4496,7 @@ async function runAutoCompaction(ctx) {
   let sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
     model: compactTarget.model,
     privacyHistoryOwner: ctx.privacyHistoryOwner,
+    memoryOwner: scope === 'subagent' ? { ...ctx.snapshotOwner, ...ctx.memoryAt } : ctx.privacyHistoryOwner,   // memoryAt: a step of a workflow works in a copy of the folder, its memories are those of the folder itself
     config,
     auxCtx: summaryAuxCtx,
     ...(promptOverride ? { promptOverride } : { targetTokens: plan.summaryTarget }),
@@ -4498,7 +4515,7 @@ async function runAutoCompaction(ctx) {
     logEvent({ kind: 'auto_compact', mode: 'summary', ...logFields, ok: false, error: sc && sc.error });
     // L1 也没斩获时同样落水位(= 这次的估算):修前不落,滞回永不武装,摘要端点坏着的时候每个迭代边界、每个回合都再
     // 白等一次摘要超时(最长几分钟)、再报一次失败。历史再涨过「水位 + 余量」才会重试。
-    compactionSummaryFailures.set(summaryKey, Date.now());
+    if (!sc?.memoryTaken) compactionSummaryFailures.set(summaryKey, Date.now());   // the service has done nothing wrong
     holdOff(rearmMargin);
     if (!(promptOverride && rawRefPrefix && (compacted ? estimate() : held) >= window * 0.95)) return compacted ? { compacted, level: 1, before, watermark: estimate() } : { compacted, level: 0, before, watermark: before, summaryFailed: true };
     sc = stewardWithoutSummary(config);
@@ -4569,7 +4586,7 @@ async function runForcedOverflowCompaction(ctx) {
   const plan = CompactionPlan.create({ scope, trigger: 'forced_400', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, overheadTokens, ...(scope === 'main' ? { conversationWindow: true } : {}) });
   const steward = scope === 'main' && ctx.privacyHistoryOwner?.kind === 'steward';
   let sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
-    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx,
+    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, memoryOwner: scope === 'subagent' ? { ...refOwner, ...ctx.memoryAt } : refOwner, auxCtx: summaryAuxCtx,
       ...(steward && typeof StewardHooks.visitNotesPrompt === 'function' ? { promptOverride: String(StewardHooks.visitNotesPrompt(config) || '') } : { targetTokens: plan.summaryTarget }), ...(signal ? { signal } : {}) });
   if (sc && sc.aborted) {
     // 停止取消了强压的摘要:收掉状态条;返回 aborted,调用方不重试(回合已停)。L1 的原地蒸发保留(配对完好)。
@@ -4606,7 +4623,7 @@ async function maybeCompactSubHistory(opts) {
     const budgetPlan = CompactionPlan.create({ scope: 'subagent', trigger: 'auto', history: subHistory, provider, model: subModel, config });
     const parentId = parentSession && parentSession.id ? String(parentSession.id) : '';
     const r = await runAutoCompaction({
-      history: subHistory, privacyHistoryOwner: opts.privacyHistoryOwner, snapshotOwner: parentSession, scope: 'subagent', provider, model: subModel, sys, tools, config,
+      history: subHistory, privacyHistoryOwner: opts.privacyHistoryOwner, snapshotOwner: parentSession, memoryAt: opts.memoryAt, scope: 'subagent', provider, model: subModel, sys, tools, config,
       budget: budgetPlan.budget, window: budgetPlan.window, watermark: state && state.watermark,
       canRecall: opts.canRecall,
       // 快照写进父会话的 checkpoints,但只写带内容哈希的文件名(观察缩减开着时才用得上 rawRef):不带哈希的
@@ -4778,7 +4795,7 @@ async function runProviderCompact(sessionId, opts = {}, privacyBound = false) {
   }
 
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(session, work);
-  const sc = await providerSummaryCall(summaryProvider, work, { model: compactTarget.model, config, privacyHistoryOwner: session, targetTokens: CompactionPlan.summaryTarget(Math.max(0, budgetPlan.budget - overhead)) });
+  const sc = await providerSummaryCall(summaryProvider, work, { model: compactTarget.model, config, privacyHistoryOwner: session, memoryOwner: session, targetTokens: CompactionPlan.summaryTarget(Math.max(0, budgetPlan.budget - overhead)) });
   if (!sc.ok) {
     logEvent({ kind: 'provider_compact', sessionId: session.id, ok: false, provider: summaryProvider?.id || config.compactProviderId, model: compactTarget.model, error: sc.error });
     return { ok: false, error: sc.error };
@@ -5191,7 +5208,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') { activeChildren.get(session.id)?.handOver?.(session); previousOwner.cancel('superseded'); }   // 05: what was put in there
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef !== undefined ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef !== undefined || body.messageMeta?.spoken ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -5214,7 +5231,7 @@ async function runSessionTurn(input) {
     },
   };
   recordSessionExecutionOwner(session.id, settleEntry);
-  ownSettleEntry = settleEntry;
+  ownSettleEntry = settleEntry; if (body.messageMeta?.spoken === true || previousOwner?.spoken || overtaken.some(words => words.meta?.spoken === true)) void DesktopHandsHooks.spoken?.(session.id);   // 13by: for this turn the windows are the person's
   let turnError = '';
   let privacySettingsResult = null;
   // 116h(27 号文 §3.1 116h 行):线程间仲裁的凭据。开关关 / 管家会话时下面那个分支根本不进,
@@ -5744,7 +5761,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
-      messageMeta: typeof body.stillThere === 'function' && body.workRef !== undefined ? { workRef: body.workRef } : undefined,
+      messageMeta: typeof body.stillThere === 'function' ? saidMeta(body) : undefined,
       sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,

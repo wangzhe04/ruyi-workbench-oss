@@ -6,7 +6,7 @@
 // until they are answered. panel() is the lasting entry in the memory library: whose notes these are, separate, use another project's.
 // A question is about the folder and the thread it was asked for (`at`), through preview, choice and answer: by then another thread can be
 // open. Then its window is closed and nothing is sent.
-import { api } from './net.js';
+import { api, apiErrorInfo } from './net.js';
 import { el, toast, pathMiddleEllipsis } from './util.js';
 import { t, tCount } from './i18n.js';
 import { state } from './state.js';
@@ -80,7 +80,7 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
       return result;
     } catch (error) {
       toast(apiErrText(error), 'err');
-      return null;
+      return apiErrorInfo(error).code === 'memory.note_changed' ? { changed: true } : null;
     } finally { if (button) button.disabled = false; }
   }
   const button = (key, run, params, className = 'resume-banner-btn') => {
@@ -163,14 +163,14 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
       await refresh({ again: true });
     });
   }
-  // The number in the question goes along (expect): one memory more or less by now, and nothing is deleted.
+  // The number in the question goes along (expect), and which ones they were (mark): one memory more or less by now, or another one, and nothing is deleted.
   function clearProject(project, at) {
     const count = noteCount(project), name = project.label, body = el('div', 'memory-project-question');
     for (const text of [tCount('memory.project.confirm', count, { name }), project.unread && t('memory.project.confirmUnread', { count: project.unread }),
       project.folders.length > 1 && t('memory.project.confirmShared', { count: project.folders.length }), t('memory.project.confirmStays')]) if (text) body.append(el('p', '', text));
     const { go, close } = ask(t('memory.project.clearTitle', { name }), body, 'common.delete', 'danger', async () => {
       if (gone(at)) return;
-      const done = await act('delete', at, { expect: count, keepProject: true }, go);
+      const done = await act('delete', at, { expect: count, mark: project.mark, keepProject: true }, go);
       close();
       if (!done) return changed();   // the question no longer holds: show what is there now
       toast(t('memory.project.cleared', { name, count: done.deleted }), 'ok');
@@ -251,8 +251,9 @@ export function createMemoryFolderLine({ host, lasting = null, currentWorkspace 
     go.onclick = async () => {
       // One note can stand in several pairs: what is kept in one of them is not thrown away by another.
       const kept = new Set(choices.flatMap(({ pair, select }) => ['here', 'there'].filter(side => select.value === side || select.value === 'both').map(side => side + ' ' + pair[side].id)));
-      const drop = choices.filter(({ select }) => select.value !== 'both').map(({ pair, select }) => { const side = select.value === 'here' ? 'there' : 'here'; return { side, id: pair[side].id }; }).filter(row => !kept.has(row.side + ' ' + row.id));
+      const drop = choices.filter(({ select }) => select.value !== 'both').map(({ pair, select }) => { const side = select.value === 'here' ? 'there' : 'here'; return { side, id: pair[side].id, pair }; }).filter(row => !kept.has(row.side + ' ' + row.id));
       const done = await act('merge', at, { project: project.key, drop }, go);
+      if (done?.changed) { modal.close(); return void merge(project, at); }   // what was shown is not true any more: asked again, with what is there now
       if (!done) return;
       modal.close();
       toast(t('memory.folder.merged', { name, count: done.moved }) + held(done.left), done.left ? '' : 'ok');

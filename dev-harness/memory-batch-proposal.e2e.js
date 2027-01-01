@@ -183,7 +183,7 @@ try {
   const revokeCard = await srv.proposeWorkbenchMemory({ items: [{ op:'delete', id:m1.memory.id, reason:'outdated' }] }, revokeCtx);
   revokeCtx.session.memoriesExplicit = true;
   revokeCtx.session.memories = [];
-  await srv.saveSession(revokeCtx.session);
+  await srv.saveSession(revokeCtx.session, { threadMemory: true });
   const revoked = await srv.applyMemoryRelationProposal(revokeCtx.sessionId, revokeCard.proposalId, PROJ, { accept:[0] });
   ok(!revoked.ok && (await read(m1.memory.id)).ok, 'revoking selection between preview and confirmation keeps the memory intact');
   const blockedPreview = await srv.proposeMemoryFromSession(revokeCtx.sessionId);

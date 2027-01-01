@@ -726,7 +726,9 @@ function stewardToolCallLine(call, cursor = '') {
 function stewardToolCallText(call) {
   const plain = value => typeof value === 'string' ? value : value && typeof value === 'object' && !Array.isArray(value)
     ? Object.entries(value).map(([k, v]) => k + ': ' + (typeof v === 'string' ? v : JSON.stringify(v))).join('\n') : JSON.stringify(value ?? null);
-  return stewardSanitizeBlock(stewardForeignProjection(redact('[参数]\n' + plain(call.input || {}) + '\n[结果]\n' + plain(call.result))));
+  // 记忆工具当时读到的不再给第二遍:那条记忆可能已经从线程里拿掉了。
+  const result = memoryToolOf({ name: call.name, arguments: call.input }) ? '(记忆工具的结果不在这里给,要用就重新调用 workbench_memory_read)' : plain(call.result);
+  return stewardSanitizeBlock(stewardForeignProjection(redact('[参数]\n' + plain(call.input || {}) + '\n[结果]\n' + result)));
 }
 function stewardToolCallVerdict(call) {
   const result = call && call.result;

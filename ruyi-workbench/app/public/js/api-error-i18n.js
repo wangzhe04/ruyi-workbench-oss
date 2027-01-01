@@ -19,7 +19,7 @@ const API_ERROR_I18N = {
   'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.proposal_gone': 'error.api.memoryProposalGone', 'memory.move_conflict': 'error.api.memoryMoveConflict',
   'memory.folder_damaged': 'error.api.memoryFolderDamaged', 'memory.project_gone': 'error.api.memoryProjectGone', 'memory.folder_has_notes': 'error.api.memoryFolderHasNotes', 'memory.folder_alone': 'error.api.memoryFolderAlone',
   'memory.project_changed': 'error.api.memoryProjectChanged', 'memory.project_partly_deleted': 'error.api.memoryProjectPartlyDeleted', 'memory.folder_not_open': 'error.api.memoryFolderNotOpen', 'memory.folder_slow': 'error.api.memoryFolderSlow', 'memory.folder_moved': 'error.api.memoryFolderMoved',
-  'memory.thread_change_invalid': 'error.api.memoryThreadChange', 'memory.not_for_thread': 'error.api.memoryNotForThread', 'memory.thread_off': 'error.api.memoryThreadOff', 'memory.thread_off_full': 'error.api.memoryThreadOffFull', 'memory.thread_full': 'error.api.memoryThreadFull',
+  'memory.thread_change_invalid': 'error.api.memoryThreadChange', 'memory.not_for_thread': 'error.api.memoryNotForThread', 'memory.note_changed': 'error.api.memoryNoteChanged', 'memory.thread_off': 'error.api.memoryThreadOff', 'memory.thread_off_full': 'error.api.memoryThreadOffFull', 'memory.thread_full': 'error.api.memoryThreadFull', 'memory.thread_changed': 'error.api.memoryThreadChanged', 'memory.thread_list_full': 'error.api.memoryThreadListFull',
   'checkpoint.not_found': 'error.api.checkpointNotFound',
   'checkpoint.nothing_left': 'error.api.checkpointNothingLeft',
   'checkpoint.reference_invalid': 'error.api.checkpointReferenceInvalid',
@@ -95,6 +95,7 @@ const CODE_COPY = new Set([
   'work_data.maintenance_not_idle', 'work_data.maintenance_infrastructure_unavailable', 'work_data.maintenance_infrastructure_uncertain',
 
   // 151 阶段 1E：桌面关闭期间的拒收（13ag/13ax 的 apiCode）。
+  'talk.off', 'talk.no_ear', 'talk.too_long', 'talk.no_line', 'talk.line_gone',   // live talk (13ce, 13cf)
   'desktop_lifetime.closing', 'desktop.resume_failed', 'desktop.nothing_asked', 'desktop.give_failed',   // the last three: the stop key, and what is handed to Ruyi (13by)
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
   'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete', 'agent_folder.redirected', 'agent_folder.unreachable',

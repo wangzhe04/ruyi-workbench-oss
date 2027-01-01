@@ -90,7 +90,7 @@ async function library() {
   page.api = async (url, options) => {
     if (options?.body) { sent.push({ url, ...options.body }); if (url === '/api/memory/draft') { await gate; return { ok: true, draft: { name: 'N', description: 'D', body: 'Text', sourceSessionId: 'sA' } }; } return { ok: true }; }
     if (url.startsWith('/api/memory/folder?')) return { project: { ...about(cwd.slice(3)), key: lists[cwd].projectKey }, projects: [{ ...X, key: 'o'.repeat(16), label: 'alt' }] };
-    if (url.startsWith('/api/memory?')) return { ok: true, memories: [], projectKey: lists[cwd].projectKey, otherProjects: [{ projectKey: 'o'.repeat(16), label: 'old name', count: 2, items: [{ id: 'eins', name: 'eins' }, { id: 'zwei', name: 'zwei' }] }] };
+    if (url.startsWith('/api/memory?')) return { ok: true, memories: [], projectKey: lists[cwd].projectKey, otherProjects: [{ projectKey: 'o'.repeat(16), label: 'old name', count: 2, items: [{ id: 'eins', name: 'eins', createdAt: '2026-01-01T00:00:00.000Z' }, { id: 'zwei', name: 'zwei' }] }] };
     return { ok: true };
   };
   let gate = Promise.resolve(), release = () => {};
@@ -130,7 +130,7 @@ test('notes taken over from an earlier project all come to the folder they were 
     assert.equal(await at.byText('#memoryList button', 'memory.migrateToCurrent'), undefined);
     others.open = true;
     await press(await at.byText('#memoryOtherList button', 'memory.migrateToCurrent'));
-    assert.deepEqual(at.sent.filter(row => row.url === '/api/memory/migrate').map(row => [row.id, row.cwd, row.sessionId, row.projectKey]), [['eins', 'C:\\Afold', 'sA', 'a'.repeat(16)], ['zwei', 'C:\\Afold', 'sA', 'a'.repeat(16)]]);
+    assert.deepEqual(at.sent.filter(row => row.url === '/api/memory/migrate').map(row => [row.id, row.cwd, row.sessionId, row.projectKey]), [['eins', 'C:\\Afold', 'sA', 'a'.repeat(16)], ['zwei', 'C:\\Afold', 'sA', 'a'.repeat(16)]]); assert.deepEqual(at.sent.filter(row => row.url === '/api/memory/migrate').map(row => row.shown), [{ createdAt: '2026-01-01T00:00:00.000Z', name: 'eins' }, { createdAt: '', name: 'zwei' }], 'each as the list had it');
   } finally { page.api = real; at.restore(); }
 });
 test('taking notes over stops at the first one when the folder uses another project than the question said', async () => {
@@ -140,6 +140,37 @@ test('taking notes over stops at the first one when the folder uses another proj
   try {
     await press(await at.byText('#memoryOtherList button', 'memory.migrateToCurrent'));
     assert.match(asked, /alt.*Afold/s, 'both projects are named'); assert.equal(at.sent.filter(row => row.url === '/api/memory/migrate').length, 1);
+  } finally { page.api = real; at.restore(); }
+});
+test('memory cannot be switched off for the thread, and the list was drawn anew meanwhile: the keyboard is on the button that stands there now', async () => {
+  const at = await library(), { document } = page; globalThis.confirm = () => true; const button = () => document.querySelector('#memoryList .memory-policy'), real = page.api; let fail = null;
+  page.api = async (url, options) => { if (!/memory-pins|session\/memories/.test(url)) return real(url, options); await new Promise((_, no) => { fail = () => no(new Error('no line')); }); };
+  try { const first = button(); first.focus(); first.click(); await settle(); assert.ok(fail, 'it was asked'); await at.domain.refreshMemoryViews(); await settle(); assert.notEqual(button(), first); document.activeElement?.blur?.(); fail(); await settle(); assert.equal(document.activeElement, button()); } finally { page.api = real; at.restore(); }
+});
+test('an answer that arrives while a word is being put together in the search of the thread window does not take the word away', async () => {
+  const { createThreadMemory } = await page.load('thread-memory.js'), { document } = page, real = page.api; document.body.replaceChildren(); const host = page.add('section', 'threadMemoryHost'), row = id => ({ id, scope: 'project', by: 'person', state: 'given', title: id, text: '' }); state.currentSession = { id: 'sA', messages: [] }; let rev = 1, gate = null;
+  page.api = async url => { if (!/memory-(?:view|pins)/.test(url)) return {}; const answer = { ok: true, sessionId: 'sA', mode: 'auto', count: rev, rows: Array.from({ length: rev }, (_, i) => row('n' + i)), excluded: [], choices: [row('choice')], projectKey: 'a'.repeat(16), fields: { memoryRevision: String(rev) } }; if (gate) await gate; return answer; };
+  try { const window_ = createThreadMemory({ host }); await window_.refresh(); await settle(); await press(host.querySelector('.thread-memory-plus')); const search = host.querySelector('input'); assert.ok(search);
+    const rows = () => [...host.querySelectorAll('.thread-memory-list [data-key]')].length, half = async (work, fails) => { let go; gate = new Promise((done, no) => { go = () => fails ? no(new Error('no line')) : done(); }); const waits = work(); const field = host.querySelector('input'); field.focus(); page.fire(field, 'compositionstart'); field.value = 'ni'; go(); gate = null; await waits; await settle(); assert.equal(host.querySelector('input'), field, 'still the same field'); page.fire(field, 'compositionend'); await settle(); return rows(); };
+    rev = 2; assert.equal(await half(() => window_.refresh()), 2, 'what came meanwhile is shown then'); rev = 3; assert.equal(await half(() => window_.refresh(), true), 2); rev = 3; gate = null; assert.equal(await half(async () => { page.fire(host.querySelector('.thread-memory-choices button'), 'click'); }), 3, 'the answer to a press as well');
+  } finally { page.api = real; }
+});
+test('the newest answer about a thread stays, also when it came while an older one was on its way and the question after that fails', async () => {
+  const { createThreadMemory, showThreadMemory } = await page.load('thread-memory.js'), { document } = page, real = page.api; document.body.replaceChildren(); const host = page.add('section', 'threadMemoryHost'), chip = page.add('button', 'threadMemoryChip'), value = document.createElement('span'); value.className = 'steward-chip-value'; chip.append(value); state.currentSession = { id: 'sN', messages: [] };
+  const answer = (at, left) => ({ ok: true, sessionId: 'sN', mode: 'auto', count: left.length, rows: left.map(id => ({ id, scope: 'project', by: 'person', state: 'given', title: id, text: '' })), excluded: [], projectKey: 'a'.repeat(16), fields: { memoryRevision: 'r' + at, memoryAsOf: at, memorySwitches: {} } }); let go, gate = new Promise(done => { go = done; }), broken = false;
+  page.api = async url => { if (/memory-pins/.test(url)) { await gate; return answer(2, ['n1', 'n2']); } if (!/memory-view/.test(url)) return {}; if (broken) throw new Error('no line'); return answer(1, ['n0', 'n1', 'n2']); };
+  try { const window_ = createThreadMemory({ chip, host }); await window_.refresh(); await settle(); const keys = () => [...host.querySelectorAll('.thread-memory-list [data-key]')].map(node => node.dataset.key.split(':').at(-1)); assert.deepEqual(keys(), ['n0', 'n1', 'n2']); await press(host.querySelector('.thread-memory-list [data-key] button')); broken = true;
+    showThreadMemory(answer(3, ['n2'])); await settle(); go(); await settle(); assert.deepEqual(keys(), ['n2']); assert.match(value.textContent, /1/);
+  } finally { page.api = real; }
+});
+test('a note of all projects is moved into the project of the folder its window was opened for', async () => {
+  const at = await library(), real = page.api; let project = 'a'.repeat(16); const note = { id: 'n', scope: 'global', name: 'N', description: 'd', type: 'lesson' };
+  page.api = async (url, options) => { if (url.startsWith('/api/memory?')) return { ok: true, memories: [note], projectKey: project, otherProjects: [] }; if (url.startsWith('/api/memory/item?')) return { ok: true, memory: { ...note, body: 'Text' } }; if (url === '/api/memory' && options?.body?.memory.name === 'Again') { at.sent.push({ url, ...options.body }); if (options.body.projectKey !== project) throw new Error(JSON.stringify({ ok: false, error: { code: 'memory.folder_moved', message: 'moved' } })); return { ok: true }; } if (url.startsWith('/api/memory/folder?')) return { ok: true, project: { ...X, key: project }, projects: [] }; return real(url, options); };
+  try { await at.domain.refreshMemoryViews(); await settle(); const save = async scope => { await press(await at.byText('#memoryToolboxList button, #memoryList button', 'common.edit')); project = 'z'.repeat(16); await at.domain.refreshMemoryViews(); await settle(); const choice = [...page.document.querySelectorAll('.modal select')].find(node => [...node.options].some(one => one.value === 'global')); choice.value = scope; choice.onchange?.(); await press(await at.byText('.modal button', 'common.save')); project = 'a'.repeat(16); await at.domain.refreshMemoryViews(); await settle(); };
+    await save('project'); await save('global'); assert.deepEqual(at.saved().map(row => [row.memory.scope, row.moveFromScope, row.projectKey]), [['project', 'global', 'a'.repeat(16)], ['global', undefined, undefined]]);
+    // Refused: the window stays and says which project the folder uses by now, the next press goes there.
+    note.name = 'Again'; at.sent.length = 0; await at.domain.refreshMemoryViews(); await settle(); await press(await at.byText('#memoryToolboxList button, #memoryList button', 'common.edit')); project = 'z'.repeat(16); [...page.document.querySelectorAll('.modal select')].find(node => [...node.options].some(one => one.value === 'global')).value = 'project';
+    await press(await at.byText('.modal button', 'common.save')); assert.ok(page.document.querySelector('.modal')); assert.match(page.document.getElementById('toastTray').textContent, /Ziel/); await press(await at.byText('.modal button', 'common.save')); assert.deepEqual(at.saved().map(row => row.projectKey), ['a'.repeat(16), 'z'.repeat(16)]); assert.equal(page.document.querySelector('.modal'), null);
   } finally { page.api = real; at.restore(); }
 });
 test('the two lists agree when a slower read returns after a refresh', async () => {

@@ -61,13 +61,15 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
     end: close => live.end(() => { if (!live.guarded() || mine() && reg.state === 'running') close(); }),
     // Its first message, once it is sure that it asks. What the person puts in until then waits behind it (01 writeToChild).
     // again: what the program before this one was given and has not read (it could not start). It gets that once more, in the same way, and the page has shown it already.
-    first(send) {
+    // before: what it takes along is looked up once more, for that can last some seconds.
+    first(send, before = async () => {}) {
       const go = early => { send();
         for (const { steerId, row } of kept) reg.liveSegments.consume({ type: 'steered', steerId, text: row.content, attachments: row.attachments }, Date.now());
         for (const envelope of [...kept.map(word => word.envelope), ...early]) if (reg.state === 'running' && writeToChild(session.id, envelope)) words.written(envelope); };
       if (!live.guarded()) return go([]);
       reg.early = [];
-      void live.ready().then(() => { const early = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
+      void live.ready().then(before).then(() => true, () => false).then(fine => { const early = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
+        if (!fine) return void stopSession(session.id, 'relay_dispatch_refused');
         try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return void stopSession(session.id, 'relay_dispatch_refused'); }   // switched on meanwhile
         go(early); });
     } };
@@ -393,8 +395,9 @@ async function runClaudeTurn({
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
     { cliType: agentCliType, signal: executionOwner?.signal, executionOwner, executionOwnerCurrent: () => !executionOwner || turnSettlers.get(session.id) === executionOwner, executionOwnerRevalidate: () => revalidateSessionExecutionPermission(session.id, executionOwner) }, // 本 CLI 原生会读的导入条目在核心预算之前摘掉(下面 filterMemoryForNativeCli 保留作兜底)
   ).catch(error => { if (memoryPreflightMustPropagate(error)) throw error; return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }; });
-  // 回执和相关索引一起进每回合信封。索引不可用时只发回执。
-  let memoryTurnCheck;
+  // 回执和相关索引一起进每回合信封。索引不可用时只发回执。起进程之前还要等好几样,发出去的那一刻再问一遍(13k2)。
+  const resumeActive = Boolean(config.autoResumeClaudeSessions && session.claudeSessionId);
+  const memory = await ThreadMemoryHooks.forClaude({ session, cwd: workingDir, config, preflight: memoryPreflight, resumed: resumeActive });
   // cmd8191 防线: 先把与 append/agents 无关的尾部参数(tailArgs)全部定下来,才能精确核算整行剩余预算。
   // (就是原来跟在 append 块后面的 --resume / --add-dir / extraClaudeArgs,内容不变,仅提前收集、最后统一 push。)
   const tailArgs = [];
@@ -540,20 +543,10 @@ async function runClaudeTurn({
     } catch { /* Playbook 索引注入绝不可阻断回合 */ }
     // v2 跨会话记忆: 已启用记忆的紧凑索引。第35波 P2 起与技能索引同走 stdin 一次性注入(原文,不中和);
     // P3-2 的 fits-or-drop 契约由段内构建自带截断(01c memoryIndexCharCap)替代,不再有命令行预算丢弃面。
-    try {
-      // W2 迁移中心:CLI 自己原生会读的全局指令文件(Claude Code 读 ~/.claude/CLAUDE.md、Kimi Code 读
-      // ~/.kimi-code/AGENTS.md)导成的记忆,在【那个】CLI 的回合里不再注入一遍(去重;provider 引擎照常有)。
-      const memEntries = filterMemoryForNativeCli([...(memoryPreflight.coreEntries || []), ...(memoryPreflight.entries || [])], agentCliType);
-      // R4-S1:真实主回合必须把 confirmed contradicts 传进索引构建；此前只有纯函数 e2e 显式传 map，
-      // 线上 Claude 注入漏传，导致关系已确认但提示里看不到冲突标记。
-      const memoryConflicts = memEntries.length ? await buildMemoryConflictMap(workingDir).catch(() => new Map()) : null;
-      // #10:稳定索引(经 hash 去重、resume 时不重发)里只放跨回合稳定的核心胶囊;随每条消息变化的相关记忆索引改拼进每回合信封
-      // (下面 turnMemoryEnvelope,与检索回执同处)。修前相关索引也在 indexSecs 里:召回一变 hash 就变,整块 <workbench-context>
-      // (playbook 索引、记忆指南…≈5KB)带着新的相关列表全量重发进 transcript,旧回合的列表还不标过期。
-      const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core' });
-      if (memSec) indexSecs.push(memSec);
-      memoryTurnCheck = buildMemoryTurnSection(memEntries, 'claude', config, memoryConflicts, memoryPreflight.status);
-    } catch { /* 记忆注入绝不可阻断回合 */ }
+    // #10:稳定索引(经 hash 去重、resume 时不重发)里只放跨回合稳定的核心胶囊;随每条消息变化的相关记忆索引拼进每回合信封
+    // (下面 promptNow,与检索回执同处)。修前相关索引也在 indexSecs 里:召回一变 hash 就变,整块 <workbench-context>
+    // (playbook 索引、记忆指南…≈5KB)带着新的相关列表全量重发进 transcript,旧回合的列表还不标过期。
+    if (memory.core) indexSecs.push(memory.core);
     // 第26波b(两引擎对称): 任务账本 digest 并入 append —— 与 Provider 侧 buildMissionPromptSection 同源,
     // 让 Claude 引擎在长任务里同样知道整体目标与进度。fits-or-drop(同记忆契约,免破坏闭合围栏);% ! 全角中和;
     // 零任务返回 '' → 零注入。meta-guard F 组锁两引擎对称。
@@ -578,7 +571,8 @@ async function runClaudeTurn({
     // The internal skill/workflow/memory hints above are often Chinese. Always reserve the final append
     // segment for the user-facing response-language policy, even when the user configured no custom prompt.
     // appendLimit<=0(预算耗尽)时整段跳过 —— appendTurnPolicies 的 limit<=0 语义是「不限」,绝不可传入。
-    appendSys = appendLimit > 0 ? appendTurnPolicies(appendSys, config, agentTeam, appendLimit, true, promptTaskContext) : '';
+    const taken = slashCommand && appendLimit > 0 ? memory.slash(appendLimit - 400) : '';   // 命令必须占首 token,拿掉了哪些记忆只能在这里说;放最前面,放不下时从尾部裁,裁不到它
+    appendSys = appendLimit > 0 ? [taken, appendTurnPolicies(appendSys, config, agentTeam, appendLimit - (taken && taken.length + 2), true, promptTaskContext)].filter(Boolean).join('\n\n') : '';
     if (appendSys && adapter.appendSystemPromptFlag) args.push(adapter.appendSystemPromptFlag, appendSys);
     else if (appendSys) indexSecs.push(`<ruyi-agent-cli-instructions>\n${appendSys}\n</ruyi-agent-cli-instructions>`);
   }
@@ -594,10 +588,11 @@ async function runClaudeTurn({
   const indexPayload = indexSecs.filter(Boolean).join('\n');
   let indexInjection = '';
   let indexPayloadHash = '';
-  const resumeActive = Boolean(config.autoResumeClaudeSessions && session.claudeSessionId);
+  const indexHashNow = indexPayload && crypto.createHash('sha1').update(indexSecs.filter(Boolean).map(sec => (indexHashOverrides.has(sec) ? indexHashOverrides.get(sec) : sec)).join('\n'), 'utf8').digest('hex').slice(0, 12);
+  // 这一回合不带索引(斜杠命令,或者一条都没有了),而它已经不是上次注入的那一份:变回来时要再给一次,期间它可能听说其中一条已经收回。
+  if ((slashCommand || !indexPayload) && session.injectedIndexHash && session.injectedIndexHash !== indexHashNow) session.injectedIndexHash = null;
   if (indexPayload && !slashCommand) {
-    const hashPayload = indexSecs.filter(Boolean).map(sec => (indexHashOverrides.has(sec) ? indexHashOverrides.get(sec) : sec)).join('\n');
-    indexPayloadHash = crypto.createHash('sha1').update(hashPayload, 'utf8').digest('hex').slice(0, 12);
+    indexPayloadHash = indexHashNow;
     if (!resumeActive || session.injectedIndexHash !== indexPayloadHash) {
       indexInjection = [
         '<workbench-context>',
@@ -610,17 +605,18 @@ async function runClaudeTurn({
       session.injectedIndexHash = indexPayloadHash;
     }
   }
-  memoryTurnCheck = [memoryTurnCheck ?? buildMemoryCheckPrompt(memoryPreflight.status, config, true), resumeActive && threadMemoryWithdrawn(session, memoryPreflight.status.checked, getPromptPack(config && config.locale))].filter(Boolean).join('\n');   // the second: 00e
   const currentUserEnvelope = `<current_user_message>\n${basePrompt}\n</current_user_message>`;
-  // 回执 + 相关记忆索引(memoryTurnCheck)都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
-  const turnMemoryEnvelope = !slashCommand && memoryTurnCheck ? memoryTurnCheck + '\n\n' + currentUserEnvelope : currentUserEnvelope;
   // 代理模式 v2:命令行引擎没有 providerHistory 可在迭代边界注入 —— 后台代理的交付信封在下一回合开头拼进 prompt,
   // 同一张已读表(11 drainAgentEnvelopesText),只投递一次;斜杠命令回合不拼。
   const agentDeliveries = _agentDeliveries ?? ((!slashCommand && EventStreamHooks.drainAgentEnvelopesText) ? await EventStreamHooks.drainAgentEnvelopesText(session) : '');
-  const assembledPrompt = (recoveryHistory || indexInjection || agentDeliveries || (!slashCommand && memoryTurnCheck))
-    ? [recoveryHistory, indexInjection, agentDeliveries, turnMemoryEnvelope].filter(Boolean).join('\n\n')
-    : basePrompt;
-  const fullPrompt = assembledPrompt;
+  // 回执 + 相关记忆索引都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
+  // 准备期间记忆变了:核心那一段按此刻的写,下一回合重新注入。
+  const promptNow = () => {
+    const memoryText = slashCommand ? '' : memory.turn(), index = slashCommand ? '' : memory.index(indexInjection);
+    if (index !== indexInjection || !slashCommand && memory.moved()) session.injectedIndexHash = null;
+    return recoveryHistory || index || agentDeliveries || memoryText
+      ? [recoveryHistory, index, agentDeliveries, memoryText ? memoryText + '\n\n' + currentUserEnvelope : currentUserEnvelope].filter(Boolean).join('\n\n') : basePrompt;
+  };
 
   // cmd8191 防线②: --agents 角色定义吃 append 之后的剩余预算(角色库顺序确定性取舍,放不下的进 omitted 上报)。
   let agentsBudget = 6000;
@@ -694,8 +690,8 @@ async function runClaudeTurn({
     if (args[i - 1] === '-p' || args[i - 1] === '--prompt') return `[prompt ${String(arg).length} chars]`;
     return redact(arg);
   });
-  onEvent({ type: 'meta', command: fakeClaude ? `node ${path.basename(fakeClaude)} (fake)` : claude, args: metaArgs, cwd: workingDir, model: config.model || '(default)', thinkingEffort: adapter.thinkingEffortLabel(config), permissionMode: config.permissionMode, historyRecoveryInjected, indexInjected: Boolean(indexInjection), indexHash: indexPayloadHash || undefined, memoryCheck: memoryPreflight.status, resumeResetReason: resumeResetReason || undefined, resumeRecoveryAttempt: Boolean(_resumeRecoveryAttempt), agentRoles: claudeAgentLibrary.roles.map(r => ({ id: r.id, label: r.label, source: r.source })), agentRolesOmitted: claudeAgentLibrary.omitted, agentDriver: `${agentCliType}-native`, agentCliType, agentCliLabel, experimental: Boolean(cliDriver.experimental), cwdWarning: cwdWarn || undefined, cmdlineGuard: cmdlineGuard.degraded.length ? { budget: cmdlineGuard.budget, lineLen: cmdlineGuard.lineLen, degraded: cmdlineGuard.degraded } : undefined, envBrief: envBrief ? envBrief.fingerprint : undefined });
-  logEvent({ kind: 'turn_start', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude', model: config.model || 'default', promptPack: PROMPT_PACK_VERSION, promptPolicies: { softwareEngineering: softwareEngineeringTaskProfile(promptTaskContext) }, memoryCheck: memoryPreflight.status, promptLen: fullPrompt.length, attachments: (attachments || []).length, fake: Boolean(fakeClaude), resumeRecoveryAttempt: Boolean(_resumeRecoveryAttempt) });
+  onEvent({ type: 'meta', command: fakeClaude ? `node ${path.basename(fakeClaude)} (fake)` : claude, args: metaArgs, cwd: workingDir, model: config.model || '(default)', thinkingEffort: adapter.thinkingEffortLabel(config), permissionMode: config.permissionMode, historyRecoveryInjected, indexInjected: Boolean(indexInjection), indexHash: indexPayloadHash || undefined, memoryCheck: memory.check(memoryPreflight.status), resumeResetReason: resumeResetReason || undefined, resumeRecoveryAttempt: Boolean(_resumeRecoveryAttempt), agentRoles: claudeAgentLibrary.roles.map(r => ({ id: r.id, label: r.label, source: r.source })), agentRolesOmitted: claudeAgentLibrary.omitted, agentDriver: `${agentCliType}-native`, agentCliType, agentCliLabel, experimental: Boolean(cliDriver.experimental), cwdWarning: cwdWarn || undefined, cmdlineGuard: cmdlineGuard.degraded.length ? { budget: cmdlineGuard.budget, lineLen: cmdlineGuard.lineLen, degraded: cmdlineGuard.degraded } : undefined, envBrief: envBrief ? envBrief.fingerprint : undefined });
+  logEvent({ kind: 'turn_start', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude', model: config.model || 'default', promptPack: PROMPT_PACK_VERSION, promptPolicies: { softwareEngineering: softwareEngineeringTaskProfile(promptTaskContext) }, memoryCheck: memoryPreflight.status, promptLen: promptNow().length, attachments: (attachments || []).length, fake: Boolean(fakeClaude), resumeRecoveryAttempt: Boolean(_resumeRecoveryAttempt) });
 
   await fsp.mkdir(workingDir, { recursive: true }).catch(() => {});
 
@@ -710,7 +706,7 @@ async function runClaudeTurn({
   // 再判一次(从这行到 activeChildren.set 全是同步代码,中间没有让出点),保证同会话同一时刻只有一个子进程。
   // Asked before the program starts: from then on until the message is written nothing may wait, or a word that the person puts in overtakes the message.
   let tells = !slashCommand && (interactive || adapter.promptViaStdin), groupView = tells ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null, folderNews = tells ? await ThreadWorkspace.hear(session, workingDir) : null;
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await tellWords(session, heard);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await memory.refresh(); await tellWords(session, heard);
   let spawnFence = null, child; try {
   spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
   assertSessionExecutionOwner(session.id, executionOwner); if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
@@ -721,7 +717,7 @@ async function runClaudeTurn({
   } catch (error) { await tellWords(session, heard, false).catch(() => {}); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
-  const reg = { buildSteerAttachmentPrompt: (files, meta) => buildAttachmentPrompt(files) + buildDeliveryRevisionPrompt(meta), child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
+  const reg = { memoryNews: () => memory.news().catch(() => null), memoryRead: memory.read, buildSteerAttachmentPrompt: (files, meta) => buildAttachmentPrompt(files) + buildDeliveryRevisionPrompt(meta), child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
   // MCP-triggered workflows report progress through the active turn registry rather than through Claude's
   // stdout.  Count those events as activity too; otherwise Claude can be quietly waiting on an active DAG while
   // the parent CLI watchdog mistakes it for an idle process.
@@ -889,7 +885,7 @@ async function runClaudeTurn({
   liveRights.first(() => { try {
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence, true);
   const holds = view => { try { view?.assert(); return view; } catch { return null; } };   // somebody has left the group since, or the protection knows more: not said now
-  const deliveredPrompt = [(groupView = holds(groupView)) && ThreadWorkspace.notice(groupView), (folderNews = holds(folderNews))?.text, fullPrompt].filter(Boolean).join('\n\n');
+  const deliveredPrompt = [(groupView = holds(groupView)) && ThreadWorkspace.notice(groupView), (folderNews = holds(folderNews))?.text, promptNow()].filter(Boolean).join('\n\n');
   if (interactive) {
     // stream-json input: send the user turn as a JSON envelope, keep stdin OPEN for tool_result /
     // AskUserQuestion answers written via /api/chat/answer. Closed when the turn's `result` arrives.
@@ -897,13 +893,13 @@ async function runClaudeTurn({
   } else if (adapter.promptViaStdin) {
     child.stdin.write(deliveredPrompt, 'utf8');
     child.stdin.end();
-  } else child.stdin.end();
+  } else child.stdin.end(); memory.handed(slashCommand);
   } catch (error) {
     // A synchronous post-spawn callback may invalidate the fence. Retire through
     // the original stop/exit path so listeners, leases and timers still settle.
     logEvent({ kind: 'relay_dispatch_refused', sessionId: session.id, code: String(error.code || 'io') });
     stopSession(session.id, 'relay_dispatch_refused');
-  } });
+  } }, () => memory.refresh());
 
   const stderrDecodeStream = {};   // hunt2-engines#8:一条 stderr 一个解码状态,块边界切开的汉字不再被误判成 GB18030
   child.stderr.on('data', chunk => {
@@ -951,8 +947,8 @@ async function runClaudeTurn({
       } else onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input });
       // Interactive: an AskUserQuestion tool_use is ours to answer — surface a modal instead of a plain card.
       if (interactive && isAskUserTool(ev.name)) {
-        registerUserQuestion(session.id, ev.id, (ev.input && ev.input.questions) || ev.input || {}, onEvent, config.questionTimeoutMs,
-          answer => liveRights.here() && writeToChild(session.id, buildUserEnvelope(formatQuestionGuidance(answer))), assistantText);
+        let news = null; registerUserQuestion(session.id, ev.id, (ev.input && ev.input.questions) || ev.input || {}, onEvent, config.questionTimeoutMs,
+          answer => { const gone = liveRights.here() && writeToChild(session.id, buildUserEnvelope([formatQuestionGuidance(answer), news?.text].filter(Boolean).join('\n\n'))); if (gone) news?.told(); return gone; }, assistantText, { before: async () => { news = await reg.memoryNews(); } });
       }
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);
@@ -2408,7 +2404,7 @@ function quickSpeech(config, contentType) {
   const provider = resolveProvider(config, 'toolbox-asr-stream'), model = provider?.models?.find(m => m?.caps?.includes('asr'));
   return model ? { provider, asrModel: model.id } : null;
 }
-async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal, onProcessor }) {
+async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, listening, hyperlink, sessionId, signal, onProcessor }) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
@@ -2445,6 +2441,8 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     return { failure };
   };
   const t0 = Date.now();
+  // 一直开着听的那个组件听一句只要零点几秒。它挂住了就没人听得见「停」,所以不陪它等两分钟:6 秒,加上录音长度的四分之一。
+  const patience = listening && provider.id === 'toolbox-asr-stream' ? 6000 + Math.round((audio?.length || 0) / 128) : 120000;
   const headers = ProviderConnection.headersKeyLast(provider);
   if (rlink) headers['X-Ruyi-HyperLink'] = '1';
   // 显卡正忙:带了这个头,组件最多等 0.3 秒,不带要等 10 秒(ruyi-toolbox docs/11)。refuse = 别算,有更快的替它听;processor = 马上用处理器算。
@@ -2510,7 +2508,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(shim ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(patience), ...(shim ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
@@ -2519,13 +2517,14 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   } catch (err) {
     if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
-    return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
+    if (isTimeout && patience < 120000) void ToolboxHooks.hung?.(provider.id)?.catch(() => {});
+    return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? `ASR 上游超时(${Math.round(patience / 1000)}s)` : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
   } finally { slot?.release(); }
   const durationMs = Date.now() - t0;
   if (quick && upstream.status === 503 && safeJsonParse(upstreamText, null)?.error?.type === 'no_room') {
     // 不是出错。快的那个听不成,再请原来的用处理器听一次,成不成都以那一次为准。
     logEvent({ kind: 'asr_no_room', provider: provider.id, model: asrModel, durationMs });
-    const given = { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal };
+    const given = { audio, contentType, filename, language, prompt, warmup, listening, hyperlink, sessionId, signal };
     const heard = await transcribeAudioViaProvider(quick.provider, quick.asrModel, given).catch(error => ({ failure: error }));
     return heard.failure ? transcribeAudioViaProvider(provider, asrModel, { ...given, onProcessor: true }) : heard;
   }
@@ -2561,7 +2560,8 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     text = parsed.text;
     outLanguage = typeof parsed.language === 'string' && parsed.language.trim() ? parsed.language.trim().slice(0, 40) : '';
   }
-  if (warmup) return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: true };
+  // listening (13ce): the open microphone asks some times a second, and only a component of this computer. No row in the log or the bill for each.
+  if (warmup || listening) return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: true };
   // 记账(26 号文 §1):kind:'aux', note:'asr'。上游带 usage 用真值;否则按字节/文本长度保守估算并
   // 标 estimated:true(估算只是让这条 aux 在看板里有个量级,不是精确账单 —— appendUsageLedger 会
   // 跳过零 token 行,估算同时保证这条支出不凭空消失)。

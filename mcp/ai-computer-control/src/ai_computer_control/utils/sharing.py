@@ -1,7 +1,8 @@
 """Who has which window at the moment, when a person and Ruyi use one desktop together.
 
 These rules hold only when the workbench has written ``sharing: true`` into hands.json, and only while that workbench runs. Without it, as with every
-other client, nothing here says a word: there is no place there where a person could hand something over.
+other client, nothing here says a word: there is no place there where a person could hand something over. With ``sharing_watch: true`` alone they do not hold
+either, but may in a moment (somebody speaks to Ruyi): whose the windows are is looked at all the same.
 
 Whose a window is
   The person's   the one in front, looked at or not; each one that was in front within the last USED_S; and each one of which nobody knows better,
@@ -76,8 +77,8 @@ _LOOKS = frozenset({"ui_step", "ui_steps", "act_and_verify"})      # they tell w
 _FRONTS = frozenset({"focus_window", "maximize_window"})           # to bring a window to the front is what they are for
 _WIN, _ALT, _TAB, _ESC, _CTRL = (0x5B, 0x5C), (0x12, 0xA4, 0xA5), 0x09, 0x1B, (0x11, 0xA2, 0xA3)
 
-_ASK = ("Do not look for another way. Say in plain words what you want to do there; the person hands it over in Ruyi (「交给如意」). Until then do what needs "
-        "nothing of theirs.")
+_ASK = ("Do not look for another way. Say in plain words what you want to do there, and: 请在页面上点一下「交给如意」. Only that press hands it over; a yes in words does not. Until then "
+        "do what needs nothing of theirs.")
 _SAYS = {
     "window": "This window is the person's{why}, and they have not handed it to Ruyi. Nothing was done. " + _ASK,
     "desktop": "This needs the person's mouse, keyboard or desktop, and they have not handed them to Ruyi. Nothing was done. " + _ASK,
@@ -237,10 +238,11 @@ class Sharing:
     def __init__(self, windows=None, hands=HANDS):
         self._windows, self.hands, self._lock = windows, hands, threading.RLock()
         self.on = self.presenting = False
+        self.watching = False                   # the rule does not hold now, and may in a moment: whose the windows are is looked at all the same
         self.screen = None                      # {"id", "arrangement"}: the screen that was lent, whether it is still there or not
         self._offered = None                    # the arrangement in which it was said that there is a screen to lend
         self._settled = set()                   # windows that were moved to it once
-        self._wanted, self._by = (False, False), None      # what the settings say, and which process has written them
+        self._wanted, self._by = (False, False, False), None      # what the settings say, and which process has written them
         self._runs = float("-inf"), True        # whether that one still runs, and when that was asked
         self._row, self._unread = {}, None      # hands-given.json as it was last read, and since when it cannot be read
         self._stamps = None
@@ -295,7 +297,7 @@ class Sharing:
         with self._lock:
             chosen, given, self._stamps = self.hands._read("hands.json"), self.hands._read("hands-given.json"), stamps
             if chosen != {}:      # {}: somebody has the file for a moment. What it said last holds, and the next look asks again
-                self._wanted = tuple(bool(chosen) and chosen.get(name) is True for name in ("sharing", "presenting"))
+                self._wanted = tuple(bool(chosen) and chosen.get(name) is True for name in ("sharing", "presenting", "sharing_watch"))
                 self._by = (int(chosen["by"]), _number(chosen.get("by_since"))) if chosen and _number(chosen.get("by")) else None
                 self._runs = float("-inf"), True
             if given == {} and stamps[1]:
@@ -308,7 +310,12 @@ class Sharing:
             self._row = given or {}
             self._understand(self.hands._read("hands-back.json"))
         self._hold()
-        if (self.on or self.presenting) and not self._thread:
+        if (self.on or self.presenting or self.watching) and not self._thread:
+            if ticks() - self._glanced > USED_S / 10:      # nobody has looked for a while: what was known then says nothing about now
+                with self._lock:
+                    self.clock, self._glanced = 0.0, ticks()
+                    self.used.clear()
+                    self.mine.clear()
             self._thread = threading.Thread(target=self._glances, name="ruyi-sharing", daemon=True)
             self._thread.start()
         return self.on or self.presenting
@@ -317,7 +324,7 @@ class Sharing:
         """Whether one of the two rules holds now."""
         if any(self._wanted) and self._by and ticks() - self._runs[0] > AUTHOR_S:
             self._runs = ticks(), runs(*self._by)
-        self.on, self.presenting = (one and self._runs[1] for one in self._wanted)
+        self.on, self.presenting, self.watching = (one and self._runs[1] for one in self._wanted)
         return self.on or self.presenting
 
     def _understand(self, back):
@@ -928,11 +935,11 @@ class Sharing:
         while True:
             time.sleep(GLANCE_S)
             try:
-                if not self.refresh():
+                if not self.refresh() and not self.watching:
                     with self._lock:
                         self._thread = None
                     return
-                if self.on:
+                if self.on or self.watching:
                     self.glance()
             except Exception as e:  # noqa: BLE001 — what is not known counts as the person's
                 print(f"[Ruyi Computer Control] cannot see which window is in front: {type(e).__name__}: {e}", file=sys.stderr)

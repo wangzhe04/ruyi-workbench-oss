@@ -877,7 +877,7 @@ function accumulateSubAgentUsage(subUsage, u, partialOutput) {
   subUsage.estimated ||= cut;
 }
 
-async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, teamBrief, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles, projectRoot, subWorkspace }, lifecycle) {
+async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, teamBrief, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles, projectRoot, subWorkspace, stepMemory }, lifecycle) {
   const started = Date.now();
   setEstimateBucketsV1(estimateBucketsEnabled(config)); // 105e: 子代理入口刷新分桶镜像(同 runOpenAiTurn)
   // A3-fix: 子代理初始化(首次 getCapabilities 可达 10s+、collectBridgedTools、readProjectMemory)期间不发任何
@@ -982,21 +982,16 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // #15:核心胶囊(用户的「中文回复 / 提交规范」这类每轮都该遵守的偏好)修前到不了子代理 —— 工作流节点(09)会注入,这里不传 memoryEntries。
   // 只带【核心】:相关召回是按主线那句话排的,子任务是另一件事;relevance 压到 0 也顺带让 preflight 不给没注入的条目记 use。
   // 走 parentSession:会话级排除 / 固定选择 / 「关闭记忆」同样管着子代理。失败只是没有胶囊,绝不阻断子任务。
-  let subMemoryCore = [], subMemoryConflicts = null;
-  if (typeof SubAgentMemoryHooks.coreSnapshot === 'function') {
-    try {
-      const snap = await SubAgentMemoryHooks.coreSnapshot({ parentSession, workingDir, task: String(task || ''), config });
-      subMemoryCore = (snap && Array.isArray(snap.entries)) ? snap.entries : [];
-      subMemoryConflicts = (snap && snap.conflicts) || null;
-    } catch { subMemoryCore = []; subMemoryConflicts = null; }
-  }
-  const baseSys = buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, subMemoryCore, undefined, subMemoryConflicts);
+  // 每发一次请求之前都再问一遍(13k2):子代理干活的时候,用户可能把一条记忆从这条线程拿走。工作流的步骤另带与它自己的任务相关的(stepMemory)。
+  const memoryAt = { cwd: stepMemory?.cwd || workingDir }, memory = await ThreadMemoryHooks.forHelper({ parentSession, cwd: workingDir, config, task: String(task || ''), signal: ctrl?.signal, ...stepMemory });
+  const sysWithMemory = () => buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, memory.core(), undefined, memory.conflicts);
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
   const directory = toolLoading.directory();
   // All helpers of one tier share the beginning of the prompt, so the provider reads it from its cache. Role, node id and
   // roster come last.
   const { intro, helperIntro } = ToolDirectoryHooks.getPromptPack(config && config.locale).toolProtocol;
-  const helperSys = helperIntro[tier] ? baseSys.replace(intro, () => helperIntro[tier]) : baseSys;
+  const helperPrompt = () => { const base = sysWithMemory(); return helperIntro[tier] ? base.replace(intro, () => helperIntro[tier]) : base; };
+  let helperSys = helperPrompt();
   // 节点自己的 id 放在最后:同一次运行的节点,前面这段系统提示逐字相同,服务商的前缀缓存才共用得上。
   const systemForResources = resourceInstruction => appendResponseLanguagePolicy(
     '你是子任务执行体。目标:完成被交办的具体任务后,用简洁文本输出最终结论(不要反问,不要请求进一步指示)。\n\n' +
@@ -1011,8 +1006,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   let sys = systemForResources(resourceInstruction);
   const recallOffered = ownTools.some(t => t.function?.name === 'observation_recall');
   const refreshResourceInstruction = () => {
-    const remaining = instructionNow();
-    if (remaining !== resourceInstruction) {
+    const remaining = instructionNow(), fewer = memory.changed();
+    if (fewer) helperSys = helperPrompt();
+    if (fewer || remaining !== resourceInstruction) {
       resourceInstruction = remaining;
       sys = systemForResources(remaining);
     }
@@ -1036,12 +1032,13 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const noToolsNote = '这个模型或服务端点不支持工具调用,这个子代理不能用工具,只能直接作答';
   if (tools.length && !useTools) onEvent({ type: 'subagent_progress', subagentId, note: noToolsNote });
   const buildBody = (includePreparedMedia, readNews) => {
+    refreshResourceInstruction();
     // 与父回合同一个协议(58 号批 1):chat 发 messages,Responses 发 instructions + input 项(system 折进 instructions);
     // v1.8:服务端工具项 subServerToolItems 接在翻译后的历史之后(DeepSeek 在服务端恢复搜索结果)。
     const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(privacyHistoryOwner, subHistory) : subHistory;
     // 系统提示照着工具表写的;一件工具都没有时不说清楚,它会照样「读过」文件、「跑过」命令。
     const system = toolless ? sys + '\n\n本次没有任何工具可用（上文提到的工具都不能调用）。不要声称读过文件、查过资料或运行过命令；任务里离不开工具的部分，直接说明做不到。' : sys;
-    const sentHistory = showFolderNews(pictures.view(privacyHistory, chatUrl), subHistory, readNews);
+    const sentHistory = showFolderNews(pictures.view(memory.view(privacyHistory, subHistory), chatUrl), subHistory, readNews);
     const messages = fitHistoryRows([{ role: 'system', content: system }, ...sentHistory], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());
     if (includePreparedMedia && provider.vision) preparedToolMedia.append(messages);
     if (closing) messages.push(closing); else offered = tools;
@@ -1252,17 +1249,17 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const call = await sendToModel();
     const produced = stepThinking + stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
     if (produced && subUsage.calls === callsBefore) {   // 这一发没有用量帧:按请求体(含工具)与产出估一笔;没有产出就被拒的不记
-      subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory, ...(closing ? [closing] : [])], '', useTools ? offered : []);
+      subUsage.in += estimateHistoryTokens([{ role: 'system', content: sys + memory.note() }, ...subHistory, ...(closing ? [closing] : [])], '', useTools ? offered : []);
       subUsage.out += Math.round(estimateContentTokens(produced)); subUsage.estimated = true;
     }
     return call;
   };
-  const sendToModel = () => preparedToolMedia.send(mediaGuard => workspaceNews.send(mediaGuard, (readNews, assertRequest) =>
+  const sendToModel = () => preparedToolMedia.send(mediaGuard => workspaceNews.send(mediaGuard, (readNews, mayGo) => memory.send(subHistory, mayGo, assertRequest =>
     openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, readNews),
       recordings: preparedToolMedia.recordings,
       ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; else if (evt.type === 'thinking_delta') stepThinking += evt.text; },
       markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
-      allowCompatibilityRetry: !mediaGuard, assertRequest })),
+      allowCompatibilityRetry: !mediaGuard, assertRequest }))),
   () => hasPendingInbox?.() === true || workspaceFiles?.pending() === true,
   async () => { await receiveWorkspaceChanges(); drainInbox(); });
   try {
@@ -1279,7 +1276,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
       await refreshLocalContextProbe(provider, subModel);   // 本机端点:判预算之前按需重探运行时窗口(同主回合;远端不探)
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
-      else if (await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered })) { toolLoading.settle(); tools = toolLoading.current(); }
+      else if (await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys: sys + memory.note(), provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, memoryAt, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered })) { toolLoading.settle(); tools = toolLoading.current(); }
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // v1.4.5: transient-error resilience parity with the parent turn. runOpenAiTurn has streamWithFailover
@@ -1295,7 +1292,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // —— 与主回合(12d)同口径;修前限流窗口还没过就把 3 次重试用光,子代理整个失败。其余结果原样交给下面的分类。
       stopInitBeat(); // A3-fix: 首个模型调用即将发出,initBeat 让位给 openAiStreamOnce 的流式 touch / 工具心跳
       const mediaEndpoint = preparedToolMedia.endpoint();
-      const requestHistory = () => [{ role: 'system', content: String(sys || '') }, ...subHistory];
+      const requestHistory = () => [{ role: 'system', content: sys + memory.note() }, ...subHistory];
       const estimateRequest = () => estimateHistoryTokens(requestHistory(), '', tools);
       const requestTokens = estimateRequest();
       const calibratedRequest = () => calibratedEstimate(provider, subModel, requestHistory(), tools);
@@ -1367,7 +1364,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           const parentTurn = parentSession && parentSession.turnSeq != null ? { turnSeq: Number(parentSession.turnSeq) } : {};
           // 快照 → L1 蒸发 → L2 摘要重播种,与主回合走同一个内核。快照只写带内容哈希的文件名(见 maybeCompactSubHistory)。
           const forced = await runForcedOverflowCompaction({
-            history: subHistory, privacyHistoryOwner, snapshotOwner: parentSession, scope: 'subagent', provider, model: subModel, config,
+            history: subHistory, privacyHistoryOwner, snapshotOwner: parentSession, memoryAt, scope: 'subagent', provider, model: subModel, config,
             canRecall: useTools && recallOffered,
             snapshot: () => (parentId && config.runtimeObservationReducerV1 === true
               ? writeHistorySnapshot(parentId, parentSession.turnSeq, subHistory, true).catch(() => '')
@@ -1451,14 +1448,14 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           if (!interactivePermissions) return;
           if (ctrl && ctrl.signal.aborted) { state.blocked = true; throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' }); }
           state.mode = modeNow();
-          const now = nativeToolGate(state.mode, ntier, tc.name, args, routeOf);
+          const now = nativeToolGate(state.mode, ntier, tc.name, args, routeOf, turnWasSpoken(parentSession));
           if (now === 'block' || (now === 'ask' && !state.approved)) { state.blocked = true; throw new Error('delegation permission changed before execution'); }
         };
         // 等的时候档位可能变了,轮到时再判一次;还放行的也按新档执行(state.mode 随调用交给工具)。
         const recheckAfterWait = (tc, ntier, args, state) => {
           recheckPermission(tc, ntier, args, state);
           const now = modeNow();
-          if (!state.approved && now !== state.mode && nativeToolGate(now, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${now}')`);
+          if (!state.approved && now !== state.mode && nativeToolGate(now, ntier, tc.name, args, routeOf, turnWasSpoken(parentSession)) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${now}')`);
           state.mode = now;
         };
         // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。
@@ -1572,7 +1569,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // ONLY when the plan was approved this turn, else the parent's own config.permissionMode.
             // 安全走查 S3:角色自带档(项目来源的先夹到不高于父档)排在 permModeOverride / 父线程实时档前面的优先级逐字不变 —— 只是项目角色那一档不再能比父档宽。
             state.mode = modeNow();
-            let gate = nativeToolGate(state.mode, ntier, tc.name, args, routeOf);
+            let gate = nativeToolGate(state.mode, ntier, tc.name, args, routeOf, turnWasSpoken(parentSession));
             const recheck = () => recheckPermission(tc, ntier, args, state);
             // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的工具在分发点拒绝(原生工具由下面的 toolCall 按 ctx 判,
             // 会话覆盖取 parentSession —— 这里取同一个,两边同口径)。
@@ -1584,7 +1581,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               // The same card as in the main turn (07 askAboutCall), worked out with what the call itself gets below.
               const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) },
-                routeOf, gateNow: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf), stopped: () => Boolean(ctrl && ctrl.signal.aborted),
+                routeOf, gateNow: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf, turnWasSpoken(parentSession)), stopped: () => Boolean(ctrl && ctrl.signal.aborted),
                 put: helperQuestion({ waits: onPermissionWait, session: parentSession, config, name: tc.name, tier: ntier, onEvent: evt => onEvent({ ...evt, subagentId }), signal: ctrl && ctrl.signal }) }));
               if (ctrl && ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
               expired = asked.refusal;

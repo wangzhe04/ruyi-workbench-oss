@@ -110,3 +110,11 @@ test('nobody else reads these fields, and every component that ships states all 
     assert.deepEqual(plain([rules.stated, rules.faults]), [{ storesText: true, sendsOut: true, licences: true }, []], id);
   }
 });
+test('a recognizer whose registration does not say whether sound leaves is there all the same: live talk names it, and the settings page says what to do', async () => {
+  const { componentLines, oldRecognizer } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/component-rules.js')).href);
+  const one = (said, more = {}) => ({ id: 'asr-stream', kind: 'service', enabled: true, provides: ['asr-stream', 'asr'], rules: plain(Rules.read(said)), ...more }), old = one({});
+  assert.equal(old.rules.sendsOut, true, 'the rule itself: what is not said counts as sending'); assert.equal(oldRecognizer([one({ sendsOut: false }), old]), old);
+  for (const none of [one({ sendsOut: false }), one({ sendsOut: true }), one({}, { enabled: false }), one({}, { withheld: 'version' }), one({}, { provides: ['mcp'], kind: 'mcp' }), one({}, { rules: { ...old.rules, sendsOut: false, known: true } })]) assert.equal(oldRecognizer([none]), null, JSON.stringify(none));
+  assert.equal(oldRecognizer(undefined), null);
+  assert.ok(componentLines(old, key => key).includes('settings.toolbox.rules.updateToListen')); assert.ok(!componentLines(one({ sendsOut: true }), key => key).includes('settings.toolbox.rules.updateToListen'));
+});

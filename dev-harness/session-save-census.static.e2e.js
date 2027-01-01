@@ -17,7 +17,7 @@ const codeLines = text => text.split('\n').map(l => l.replace(/\/\/.*$/, ''));
 
 // ① 普查:各模块 saveSession( 的调用个数(128b 之后)。
 const CENSUS = {
-  '02-session-store.js': 10,     // 回合外的存储层自身:updateSessionMeta ×2、loadSession 自愈 ×2、v1 回退、createSession、openThread(补齐之后那一存)、撤回、mutateSession;任务控制已改走 mutateSession(停下的章曾被刚收尾的回合盖掉);
+  '02-session-store.js': 9,      // 回合外的存储层自身:updateSessionMeta ×2、loadSession 自愈 ×2、v1 回退、keepNewSession(新线程只存一次,补齐之后)、撤回、mutateSession;任务控制已改走 mutateSession(停下的章曾被刚收尾的回合盖掉);
                                  // + saveTurnFinalSession(三个引擎回合收尾那一存的共用出口,带回合代数闸 —— 被更新的回合顶替过就丢,审计 t4)
   '05-claude-engine.js': 2,      // runClaudeTurn 自存(收尾与「没能开始」都在 10b)
   '06e-mission-domain.js': 2,    // 驱动器自存(拿着聊天流那份对象;撤回后由 sessionObjectIsStale 收手),都带本轮的 executionOwner:尽力而为的 save(),与起下一轮、说「做完了」之前必须写成的 putDown()
@@ -63,7 +63,6 @@ function routeBlock(file, marker, lines = 70) {
 const routeMarker = tail => "pathname === '/" + 'api/' + tail + "'";
 const sites = [
   ['13-http-router.js setSessionSkillsCore', fnBody('13-http-router.js', 'async function setSessionSkillsCore('), false],
-  ['13-http-router.js 线程记忆设置的落盘 writeSessionMemories', fnBody('13-http-router.js', 'async function writeSessionMemories('), false],
   ['13ae-cli-business-services.js cliTodoService', functionBlock(read('13ae-cli-business-services.js'), 'cliTodoService'), false],
   ['13ae-cli-business-services.js cliMissionService(check／start／update)', functionBlock(read('13ae-cli-business-services.js'), 'cliMissionService'), true],
   ['10-context-governance.js runProviderCompact', fnBody('10-context-governance.js', 'async function runProviderCompact('), true],
@@ -80,6 +79,10 @@ for (const [label, body, needsExpectGen] of sites) {
   ok(body.length > 0 && uses && bare.length === 0 && (!needsExpectGen || /expectGen/.test(code)),
     `② ${label} 走 mutateSession${needsExpectGen ? '(带 expectGen)' : ''}、没有裸 saveSession(${body.length ? `裸存 ${bare.length} 处` : '没找到函数'})`);
 }
+
+// 线程记忆那四格不整份存:在写链里只改头上的这几格,同时在存的回合不会被它盖回去(02 changeSessionHead)。
+{ const code = codeLines(fnBody('13k1-thread-memory.js', 'async function storeThreadMemories(')).join('\n');
+  ok(/\bchangeSessionHead\(sessionId,/.test(code) && !/\b(?:saveSession|mutateSession)\(/.test(code), '② 13k1-thread-memory.js storeThreadMemories 只在写链里改头上的这几格,不整份存会话'); }
 
 // ③ 原语本身:存盘带 throwIfStale、expectGen 不一致就不写。
 const mutate = fnBody('02-session-store.js', 'async function mutateSession(');

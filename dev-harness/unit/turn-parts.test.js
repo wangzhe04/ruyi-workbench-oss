@@ -73,7 +73,7 @@ test('what others have changed in the folder is told with the request, and holds
   assert.equal(checked, 4, 'both are looked at again');
   assert.match(at.bodies[0].messages[0], /others have changed one\.txt[^]*two\.txt[^]*部分记录不可用/);
   const quiet = sender('quiet'); let guard; await quiet.go(async options => { guard = options.assertRequest; return { text: 'x' }; });
-  assert.deepEqual([quiet.bodies[0].messages, guard], [['task'], undefined]);
+  assert.deepEqual([quiet.bodies[0].messages, guard()], [['task'], undefined], 'nothing that could have moved');
 });
 
 test('the tool result keeps both notices across failover and later requests, until a grant expires or the row is summarised', async () => {

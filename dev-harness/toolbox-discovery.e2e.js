@@ -141,13 +141,13 @@ const saveConfig = patch => reqRaw('POST', '/api/config', Buffer.from(JSON.strin
 const transcribe = () => reqRaw('POST', '/api/audio/transcribe?filename=voice.wav', Buffer.from('RIFF....WAVEfake'), { 'x-wcw-token': TOKEN, 'content-type': 'audio/wav' });
 const component = (st, id) => ((st && st.toolbox && st.toolbox.components) || []).find(c => c.id === id) || null;
 async function waitFor(fn, ms = 30000) { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn().catch(() => null); if (v) return v; await sleep(250); } return null; }
-// 全新配置要等所有服务完成发现并落盘。另一组件的 seen 标记和服务商配置在同一次写入发布。
+// 全新配置:条目在组件起来之前就写进去了(登记的端口),所以「设置里有它」不等于起好了。等它在跑、设置里的地址也已经是它现在的端口。
 function waitForAsrDiscovery() {
   return waitFor(async () => {
     const asr = component(await status(), 'fake-asr');
     if (!asr || asr.state !== 'running') return null;
     const config = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
-    return config.toolbox?.seen?.includes('fake-stream') ? asr : null;
+    return config.toolbox?.seen?.includes('fake-stream') && (config.providers || []).some(p => p.id === 'toolbox-fake-asr' && p.baseUrl === `http://127.0.0.1:${asr.port}/v1`) ? asr : null;
   });
 }
 async function bootWB() {

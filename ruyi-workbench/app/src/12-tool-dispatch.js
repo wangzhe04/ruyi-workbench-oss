@@ -836,7 +836,7 @@ const CORE_TOOL_HANDLERS = {
         // 点明:原件已不可取回、视图里的头尾是仅存的内容、该怎么办(重跑当初那次工具调用)、别重试同一 rawRef。信封 error 码不变。
         const gone = result.error === 'ENOENT'
           ? ' — the raw snapshot is no longer on disk (removed by the checkpoint size cap or the session folder was moved/deleted), so this original cannot be recovered; do not retry the same rawRef. Re-run the original tool call (same query/url/path) to get the content again.'
-          : '';
+          : result.error === 'memory answer' ? ' — what a memory tool gave back is not recalled; call workbench_memory_read or workbench_memory_list again for the memories this thread has now.' : '';
         return { ok: false, error: code, message: `observation recall failed: ${result.error}${gone}` };
       }
       const raw = Number(args && args.maxChars);
@@ -3755,8 +3755,9 @@ function sendKeysTypesText(keys) {
 }
 // 回车以后窗口可能忙上几秒,这时切不回去(超时的消息 Windows 直接丢掉),所以等它这么久;还不行就在结果里说明。
 const SEND_KEYS_BACK_MS = 8000;
-function buildSendKeysScript(sendText, delayMs) {
-  const send = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+// stopFile(13by):用户说了「停」或按了停止键,这个文件就在。等待和看输入法要好几百毫秒到十秒,所以临发之前再看一眼。
+function buildSendKeysScript(sendText, delayMs, stopFile = '') {
+  const keys = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`, send = stopFile ? `if (Test-Path -LiteralPath '${psSingleQuoted(stopFile)}') { 'RUYI-STOPPED' } else { ${keys} }` : keys;
   const shell = '$wshell = New-Object -ComObject wscript.shell';
   const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
   if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
@@ -3892,10 +3893,12 @@ const DESKTOP_TOOL_HANDLERS = {
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
       const delayMs = Number.isFinite(Number(args.delayMs)) ? Math.min(10000, Math.max(0, Number(args.delayMs))) : 200; // b2-P1: 非法值回退默认,不再 NaN 进 PS 脚本
       const sendText = args.literal === true ? sendKeysEscapeLiteral(keys) : keys;
-      const ps = buildSendKeysScript(sendText, delayMs);
+      const ps = buildSendKeysScript(sendText, delayMs, DesktopHandsHooks.stopFile?.());
       // 超时 = 调用方给的(缺省 10s)与「等待 + 5s」取大者,免得最长的等待把自己杀了;signal 接上用户 Stop。
       const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000) + (sendKeysTypesText(sendText) ? 2 * SEND_KEYS_BACK_MS + 8000 : 0);
-      return powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal), '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
+      const sent = await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal);
+      if (String(sent?.stdout).includes('RUYI-STOPPED')) return DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId) || { ok: false, stopped_by_person: true, error: '用户让如意停下了,所以没有按键。' };
+      return powershellMissingOr(sent, '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
   } },
   office_open: { paths: null, guardNote: "第36波录在案:不加读闸(打开不回流模型;exec tier 权限门);v1.4.6-S2 无 shell spawn", handler: async (args, ctx) => {
       // path 为空时 path.resolve('') 是【服务进程的当前目录】—— 修前会把它在资源管理器里打开。

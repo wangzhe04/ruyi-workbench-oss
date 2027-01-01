@@ -488,9 +488,12 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
       '⑦ 「完全不问」只认亲手按;其余放宽还认用户在这条消息里的原话');
   }
   {
-    const src = read('13k1-thread-memory.js'), before = name => { const body = functionBlock(src, name); return body.indexOf('stewardTurnTaintedBy(ctx).length') > 0 && !body.includes('userPressed'); };
-    ok(judged(src).split('userPressed').length === 3 && src.includes("mayAct: ctx?.userPressed === true || stewardMemoryAct(") && /^const stewardMemoryAct = .*ctx\?\.userPressed === true/m.test(src) && !/userPressed:|userPressed = /.test(src) && before('stewardMemoriesForNewThread') && before('stewardMemoriesWithMessage'),
-      '⑦ 13k1 只在两处读它:能不能现在就改(stewardMemoryAct),和流水里写是谁的决定;读过外部内容后,随新线程、随一句话带的记忆一律不给,按下的按钮也放宽不了;自己从不置');
+    // 按下不等于放行:按下的那枚按钮得带着当时写出来的那份清单,清单对不上就一条都不改(stewardPressedPlan)。没按的,一律先问 stewardMemoryNeedsPerson。
+    const src = read('13k1-thread-memory.js'), judge = functionBlock(src, 'stewardMemoryNeedsPerson');
+    const held = name => { const body = functionBlock(src, name); return /const bound = pressed \? await stewardPressedPlan\(/.test(body) && /if \(pressed && !bound\)/.test(body) && /not = (?:pressed \?|!pressed &&)/.test(body) && body.includes('await stewardMemoryNeedsPerson('); };
+    ok(['stewardImplThreadMemorySet', 'stewardMemoriesForNewThread', 'stewardMemoriesWithMessage'].every(held) && judged(src).split('userPressed === true').length === 5 && /stewardPressedPlan\([^\n]*\? null : stewardFail\('memory_changed'/.test(functionBlock(src, 'stewardPressedStale')) && !/userPressed:|userPressed = /.test(src)
+      && !judge.includes('userPressed') && judge.indexOf("if (read) return { reason: 'read_from_outside' }") > 0 && judge.indexOf('if (read)') < judge.indexOf('if (free)') && functionBlock(src, 'stewardMemoryFreely').includes("stewardRight('memory', level, { present, tainted: read || heard })"),
+      '⑦ 13k1 三处照按下的做,都只认按钮上绑着的那份清单,对不上就不改(第四处只会拒绝,在开线程、递话之前);没按的都过同一道判断,读过外部内容排在放手之前;自己从不置');
   }
   ok(judged(read('13o1-steward-agreements.js')).split('userPressed').length === 3 && functionBlock(read('13o1-steward-agreements.js'), 'stewardHoldStops').includes("ctx?.userPressed === true) return null;")
     && functionBlock(read('13o1-steward-agreements.js'), 'stewardAgreementEnd').includes('if (!pressed && (!heard || entry.saidAt !== about.saidAt)) return no(stewardAgreementStays(entry, ctx, until));'),

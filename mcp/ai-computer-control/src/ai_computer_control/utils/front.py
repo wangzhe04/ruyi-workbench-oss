@@ -68,6 +68,7 @@ class Windows:
         u.GetGUIThreadInfo.argtypes = [w.DWORD, ctypes.POINTER(GuiThread)]
         u.IsChild.argtypes = [w.HWND, w.HWND]
         u.GetClassNameW.argtypes = u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+        u.SendNotifyMessageW.argtypes, u.GetDlgCtrlID.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM], [w.HWND]
         u.FindWindowExW.argtypes, u.FindWindowExW.restype = [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR], w.HWND
         k.OpenProcess.argtypes, k.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
         k.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
@@ -170,6 +171,26 @@ class Windows:
         text = ctypes.create_unicode_buffer(256)
         self._u.GetClassNameW(handle, text, 256)
         return text.value
+
+    def base(self, handle):
+        """Which plain Windows control it is, also when a program gave it a name of its own (TMemo): as the control itself says it (OBJID_QUERYCLASSNAMEIDX). None: none of them, or it says nothing."""
+        said = ctypes.c_size_t()
+        self._u.SendMessageTimeoutW(w.HWND(handle), 0x003D, w.WPARAM(0), w.LPARAM(ctypes.c_int(0xFFFFFFF4).value), 2, 300, ctypes.byref(said))
+        return said.value - 65536 if 65536 <= said.value < 65600 else None
+
+    def pages(self, handle):
+        """How many pages a plain tab control has (TCM_GETITEMCOUNT). None: it does not say."""
+        said = ctypes.c_size_t()
+        return said.value if self._u.SendMessageTimeoutW(w.HWND(handle), 0x1304, w.WPARAM(0), w.LPARAM(0), 2, 300, ctypes.byref(said)) else None
+
+    def turn(self, handle, page):
+        """Another page of a plain tab control (TCM_SETCURFOCUS): the control asks and tells its program itself, as when a person clicks. Without waiting for a program that hangs."""
+        return bool(self._u.SendMessageTimeoutW(w.HWND(handle), 0x1330, w.WPARAM(page), w.LPARAM(0), 2, 5000, ctypes.byref(ctypes.c_size_t())))
+
+    def tell(self, handle, what):
+        """What a plain Windows control says to the window around it when a person has used it (WM_COMMAND). It is not waited for: the program may open a box."""
+        above = self._u.GetAncestor(handle, 1)
+        return bool(above and self._u.SendNotifyMessageW(above, 0x0111, self._u.GetDlgCtrlID(handle) & 0xFFFF | what << 16, handle))
 
     def title(self, handle):
         text = ctypes.create_unicode_buffer(512)

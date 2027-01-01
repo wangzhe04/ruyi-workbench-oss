@@ -246,6 +246,8 @@ async function memoryRequestFolder({ cwd, sessionId, projectKey } = {}) {
 }
 const memoryFolderMoved = () => apiFailure('memory.folder_moved', {}, 'this folder uses the notes of another project by now; look at the list again', 409);
 // What a thread keeps about a note that the page names: the note it is now, and which project it means.
+// Which note the person had before them when they pressed (06d memoryIsAsShown).
+const memoryShownIn = body => (typeof body?.shown?.createdAt === 'string' ? { createdAt: body.shown.createdAt, name: String(body.shown.name || '') } : null);
 function memorySelectionEntry(raw, folderKey) {
   const scope = threadMemoryScope(raw), id = String((raw && raw.id) || '').trim();
   if (scope !== 'project') return { id, scope };
@@ -386,27 +388,6 @@ async function sendFilePlayback(res, q, real) {
   } finally { await handle.close(); }
 }
 
-// POST /api/session/memories 的落盘:128b 起三个字段一起走 mutateSession(撤回插在中间时在新读的副本上重放,不被闸静默丢掉还回 ok)。
-// 4.0:哪些照旧不给(00e threadMemoryOffAfter),按落盘那一刻的线程算 —— 另一个窗口刚拿掉的一条也算在内;结果写回 fields。
-// 回 true = 已经替调用方回过话(线程没了、刚被撤回、拿掉的太多);false = 存好了,调用方接着回成功。
-async function writeSessionMemories(res, sessionId, fields, sent) {
-  const no = answer => { send(res, answer); return true; };
-  try {
-    const written = await mutateSession(sessionId, fresh => {
-      fields.memoryExclusions = threadMemoryOffAfter(fresh, sent);
-      if (fields.memoryExclusions.length > MEMORY_EXCLUSION_MAX) return { abort: true };
-      Object.assign(fresh, fields);
-    }, { writer: 'session_memories' });
-    if (fields.memoryExclusions?.length > MEMORY_EXCLUSION_MAX) return no(apiFailure('memory.thread_off_full', { max: MEMORY_EXCLUSION_MAX }, 'no more memories can be kept from this thread one by one', 409));
-    if (!written.session) return no(apiSessionNotFound());
-  } catch (error) {
-    if (error && error.code === 'session.rewound_during_write') return no(apiFailure(error.code, {}, error.message, 409));
-    throw error;
-  }
-  const live = activeChildren.get(sessionId); if (live && live.session) Object.assign(live.session, fields);
-  RUYI_EVENTS.emit('thread.memory', { sessionId });   // the list of what this thread is given (13k1)
-  return false;
-}
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -767,7 +748,8 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
   // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/{resume,give}(13by)
-  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
+  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)
+    || LiveTalkHooks.handleApiRoutes && await LiveTalkHooks.handleApiRoutes(req, res, pathname)) return;   // the last: /api/talk/* (13ce)
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
   // 第70波(EC-E):/api/missions 聚合只读投影,同在 13d。
@@ -835,45 +817,7 @@ async function handleApi(req, res, pathname) {
     logEvent({ kind: 'skill_delete', id }); ActivityHooks.record('you', 'skill', { did: 'removed', name: id });
     return send(res, json({ ok: true, id, removed: true }));
   }
-  // ── v2 跨会话记忆(团队模式 v2 Phase 3, 设计稿 C) ─────────────────────────────────────────────
-  // POST /api/session/memories:memories=固定选择；useDefault=true 恢复项目+全局默认检索，并可携带会话排除项。
-  if (req.method === 'POST' && pathname === '/api/session/memories') {
-    const body = await readJsonBody(req);
-    const session = await loadSession(String(body && body.sessionId || '')).catch(() => null);
-    if (!session) return send(res, apiSessionNotFound());
-    const config = await readConfig();
-    const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
-    const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-    const known = new Set([...registry.map(e => e.scope + ':' + e.id), ...(registry.sealed || [])]);   // 是密文、没列出来的也还在:选过的留着
-    const projKey = projectKeyForCwd(cwd); // P3-3: 权威 projectKey(取自 session.cwd),给 project 条目落盘锁定来源
-    if (body && body.useDefault === true) {
-      const excluded = [];
-      const excludedSeen = new Set();
-      for (const raw of (Array.isArray(body.memoryExclusions) ? body.memoryExclusions : [])) {
-        const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
-        if (!known.has(key) && (entry.scope !== 'steward' || !SKILL_ID_RE.test(entry.id)) || excludedSeen.has(key)) continue;   // one of the steward's (00e) is not in this library
-        excludedSeen.add(key);
-        excluded.push(entry);
-      }
-      const fields = { memories: [], memoriesExplicit: false };
-      if (await writeSessionMemories(res, session.id, fields, { useDefault: true, rows: excluded })) return;
-      return send(res, json({ ok: true, ...fields }));
-    }
-    const cleaned = [];
-    const seen = new Set();
-    for (const raw of (Array.isArray(body && body.memories) ? body.memories : [])) {
-      const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
-      if (!known.has(key) || seen.has(key)) continue; // 只收记忆库里存在的(存在性校验)
-      seen.add(key);
-      // P3-3: project 条目落盘 projectKey(锁定「启用当时的项目组」);global 无此概念。前端如传 projectKey 一律以服务端权威值覆盖。
-      cleaned.push(entry);
-      if (cleaned.length >= memoryFixedSelectionMax(config)) break;
-    }
-    // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用。一条一条拿掉过的(00e)照旧不给,除非这次又选上了它
-    const fields = { memories: cleaned, memoriesExplicit: true };
-    if (await writeSessionMemories(res, session.id, fields, { rows: cleaned })) return;
-    return send(res, json({ ok: true, ...fields }));
-  }
+  // ── v2 跨会话记忆(团队模式 v2 Phase 3, 设计稿 C) ── 一条线程记得什么(POST /api/session/memories 等三条)在 13k1,由下面的 ThreadMemoryHooks.handleApiRoutes 接。
   // GET /api/memory?cwd= —— 列表(global + 当前项目组 + 其它组供迁移)。返回记忆条目含绝对文件路径 → 属只读内容型
   // GET,须 tokenOk 自校验(v1.4.6-S1 DNS-rebinding 加固既定模式,同 /api/file/preview;GET 不过 mutating 鉴权块)。
   // ?cwd= 约束到 fileAllowedRoots,越界静默回退 defaultWorkspace(同 GET /api/skills 的 P3-2)。
@@ -886,10 +830,10 @@ async function handleApi(req, res, pathname) {
     const projectKey = memoryProjectKey(cwd);
     const otherProjects = await listMemoryProjectGroups(projectKey).catch(() => []);
     // A thread keeps the key of its folder; with joined folders several keys mean this project.
-    const projectKeys = [...new Set([projectKeyForCwd(cwd), ...memoryProjectFolders(projectKey), projectKey])];
+    const projectKeys = [...new Set([projectKeyForCwd(cwd), ...memoryProjectFolders(projectKey), projectKey])]; const thread = await ThreadMemoryHooks.forLibrary?.(String(new URL(req.url, 'http://x').searchParams.get('sessionId') || ''), registry, cwd).catch(() => null);   // 13k1: how the switches stand for the open thread
     // limits:前端文案/上限读这里,不再各写一份死数(设置页可调:每回合相关记忆条数、会话固定选择上限)。
     const limits = { relevanceMax: memoryRelevanceMax(config), fixedSelectionMax: memoryFixedSelectionMax(config), coreItemMax: coreMemoryMaxItems(config), coreCharBudget: coreMemoryCharBudget(config) };
-    return send(res, json({ ok: true, memories: coreState.all, core: coreState.stats, limits, projectKey, ...(projectKeys.length > 1 ? { projectKeys } : {}), cwd, otherProjects }));
+    return send(res, json({ ok: true, memories: coreState.all, core: coreState.stats, limits, ...(thread ? { thread } : {}), projectKey, ...(projectKeys.length > 1 ? { projectKeys } : {}), cwd, otherProjects }));
   }
   // GET /api/memory/item?id=&scope=&cwd= —— 读单条记忆全文(编辑回填)。返回文件正文 → 只读内容型 GET,须 tokenOk
   // 自校验(同 /api/memory 与 /api/file/preview 的 DNS-rebinding 加固模式)。
@@ -944,9 +888,9 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req);
     const { cwd, allowed, moved } = await memoryRequestFolder(body);
     if (!allowed || moved) return send(res, allowed ? memoryFolderMoved() : json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // the question named the project it goes to
-    const r = await migrateMemory(String(body && body.id || ''), String(body && body.fromKey || ''), cwd);
+    const r = await migrateMemory(String(body && body.id || ''), String(body && body.fromKey || ''), cwd, memoryShownIn(body));
     // P2-4: 同名冲突返回 409(Conflict),与一般失败 400 区分,供前端汇总「N 条冲突跳过」。
-    return send(res, json(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
+    return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // POST /api/memory/metadata —— 工具箱里的核心/重要性快捷操作。先读原条目再完整保存，正文不丢失；
   // LRU 只据这些元数据调整核心席位，不会在此路由删除或替换任何记忆。
@@ -956,9 +900,8 @@ async function handleApi(req, res, pathname) {
     const scope = body && body.scope === 'global' ? 'global' : 'project';
     if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     if (scope === 'project' && moved) return send(res, memoryFolderMoved());
-    const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
-    const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch);
-    return send(res, json(r, r.ok ? 200 : notFound ? 404 : 400));
+    const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, body && body.patch && typeof body.patch === 'object' ? body.patch : {}, memoryShownIn(body));
+    return send(res, memoryFailureResponse(r, r.ok ? 200 : notFound ? 404 : r.conflict ? 409 : 400));
   }
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。
   if (req.method === 'POST' && pathname === '/api/memory') {
@@ -969,7 +912,7 @@ async function handleApi(req, res, pathname) {
     // (修前只拦 === 'project',缺省 scope 能绕过去,在围栏外的 cwd 下建出项目目录)。换作用域时旧作用域是 project 也要校验。
     const moveFrom = body && (body.moveFromScope === 'global' || body.moveFromScope === 'project') ? body.moveFromScope : '';
     if ((memIn.scope !== 'global' || moveFrom === 'project') && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
-    if (moved && (moveFrom || memIn.scope) !== 'global') return send(res, memoryFolderMoved());   // a new note too: its window names the project it was opened for
+    if (moved && (moveFrom === 'project' || memIn.scope !== 'global')) return send(res, memoryFolderMoved());   // a new note too, and one that comes from all projects: the window names the project it was opened for
     const proposalSourceSessionId = body && body.proposalId ? String(body.sourceSessionId || '') : '';
     const proposalId = body && body.proposalId ? String(body.proposalId || '') : '';
     if (proposalId) {
@@ -977,12 +920,11 @@ async function handleApi(req, res, pathname) {
       return send(res, memoryFailureResponse(result, result.ok ? 200 : result.conflict ? 409 : result.missingProposal ? 404 : 400));
     }
     const toScope = memIn.scope === 'global' ? 'global' : 'project';
-    const r = moveFrom && moveFrom !== toScope && memIn.id ? await moveMemoryScope({ ...memIn, scope: toScope }, moveFrom, cwd) : await saveMemory(memIn, cwd);
+    const r = moveFrom && moveFrom !== toScope && memIn.id ? await moveMemoryScope({ ...memIn, scope: toScope }, moveFrom, cwd, { shown: memoryShownIn(body) }) : await saveMemory(memIn, cwd, { shown: memoryShownIn(body) });
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // 3.4: which project a folder belongs to (13bu). Before the wildcards /api/memory/<id>.
-  if (typeof ThreadMemoryHooks.handleApiRoutes === 'function') { await ThreadMemoryHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
-  if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
+  if (ThreadMemoryHooks.handleApiRoutes && await ThreadMemoryHooks.handleApiRoutes(req, res, pathname)) return; if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   // The relation routes are gone (3.5; the card in the chat writes them through /api/memory/proposal/apply). Their addresses answer 404 here, before the
   // wildcard below: else basename('/api/memory/relations/rel-x') = 'rel-x' and the DELETE takes the memory of that id.
   const relationsGone = () => send(res, apiFailure('api.route_not_found', {}, 'Not found', 404));
@@ -997,8 +939,8 @@ async function handleApi(req, res, pathname) {
     const { cwd, allowed, moved } = await memoryRequestFolder(body);
     if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // 对抗轮 P3: 与保存分支同款 root 校验
     if (scope === 'project' && moved) return send(res, memoryFolderMoved());
-    const r = await deleteMemory(id, scope, cwd);
-    return send(res, json(r, r.ok ? 200 : (r.unlinkFailed ? 500 : 404)));   // 文件还在、删不掉(占用/权限)是 500,不是「找不到」
+    const r = await deleteMemory(id, scope, cwd, memoryShownIn(body));
+    return send(res, memoryFailureResponse(r, r.ok ? 200 : r.unlinkFailed ? 500 : r.conflict ? 409 : 404));   // 文件还在、删不掉(占用/权限)是 500,不是「找不到」
   }
   if (req.method === 'POST' && pathname === '/api/stop') {
     const body = await readJsonBody(req);

@@ -262,7 +262,9 @@ const TIMEOUT_OVERRIDES = {
   'privacy-local-recognition.e2e.js': 300000,
   'toolbox-discovery.e2e.js': 300000,
 };
-function timeoutFor(file) { return TIMEOUT_OVERRIDES[file] || TIMEOUT_MS; }
+// On a computer that does other heavy work at the same time a limit that breaks says nothing about the program: RUYI_E2E_TIME_FACTOR=2.5 makes all of them longer (1 to 4).
+const TIME_FACTOR = Math.min(4, Math.max(1, Number(process.env.RUYI_E2E_TIME_FACTOR) || 1));
+function timeoutFor(file) { return (TIMEOUT_OVERRIDES[file] || TIMEOUT_MS) * TIME_FACTOR; }
 
 // 显式排除清单(不靠文件名猜测,让"为什么跳过"可审计)。判断依据 = 需真 key/真外部子进程:
 //   grep -lE "argv\[2\].*KEY|KEY\s*=\s*process\.argv" *.e2e.js  ->  deepseek-live / deepseek-tools
@@ -482,7 +484,7 @@ async function main() {
 
   console.log(`# Ruyi e2e runner${SHARD ? ` (part ${SHARD})` : ''}`);
   console.log(`# 件数: ${files.length} ran / ${SKIP.size} skipped(live)`);
-  console.log(`# 超时: ${TIMEOUT_MS / 1000}s/件,${PARALLEL > 1 ? `并行(${PARALLEL}路)` : '串行(killOwnTree 收整树)'}`);
+  console.log(`# 超时: ${TIMEOUT_MS * TIME_FACTOR / 1000}s/件,${PARALLEL > 1 ? `并行(${PARALLEL}路)` : '串行(killOwnTree 收整树)'}`);
   console.log(`# Node ${process.version}, platform ${process.platform}`);
   // 27 号文 §11.21.7 债④:夹具一律拿临时家,真机家只以 RUYI_REAL_HOME 的形式传下去(守卫的判据源)。
   // 122 波 §2.7:不再是整轮共用一份 —— 每一件各自 mkdtemp 一份独立临时家,跑完(仅 ok 件)即删,

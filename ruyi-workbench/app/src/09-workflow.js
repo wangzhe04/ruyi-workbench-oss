@@ -1,15 +1,5 @@
 // 110-4a: 节点续点与重规划补丁账本(recordNodeContinuation/REPLAN_*/validateReplanPatch/proposeReplanPatch/applyReplanPatch)抽至 09b-replan-ledger.js。
 
-// 子代理核心胶囊的实现(口住 00-boot 的 SubAgentMemoryHooks,理由见那里)。只取【核心】:relevance 压到 0,相关召回是按主线那句话排的,
-// 子任务是另一件事,顺带也让 preflight 不给没注入的条目记 use。走 parentSession:会话级排除 / 固定选择 / 关闭记忆同样管着子代理。
-Object.assign(SubAgentMemoryHooks, {
-  async coreSnapshot({ parentSession, workingDir, task, config }) {
-    const preflight = await resolveMemoryPreflight(await threadWithMemoriesNow(parentSession), workingDir, String(task || ''), undefined, { ...config, memoryRelevanceMaxV1: 0 }, {});
-    const entries = Array.isArray(preflight.coreEntries) ? preflight.coreEntries : [];
-    return { entries, conflicts: entries.length ? await buildMemoryConflictMap(workingDir).catch(() => null) : null };
-  },
-});
-
 // 节点时限(纯函数;unit/agent-time-limits 经 lib/server-internals 直调,不加 14-main 导出):
 //   wrapUpMs  自动收尾时限 —— config.agentNodeWrapUpMs,出厂 0 = 关闭自动收尾(也就没有下面的宽限与硬上限);设置里以分钟填;
 //   graceMs   催收尾之后的宽限期 —— wrapUpMs/6,夹在 [2, 10] 分钟(设 30 分钟 → 5 分钟);
@@ -547,6 +537,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   // 角色库/路由预检里的 await 期间线程可能被删除。复检与注册在同一同步段,删除必能看见并停止已注册的 run。
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0, runId };
   if (dispatch) dispatch.assert(dispatchFence);
+  runtime.spoken = turnSettlers.get(run.sessionId)?.spoken === true;      // 13by: what the person has said aloud counts for the helpers of that turn, too, also when it has ended
   activeAgentRuns.set(runId, runtime);
   // 已登记为运行中:launchPersistedAgentRun 等的就是这一刻(见那边的注释)。
   if (!retryPlan && typeof onRegistered === 'function') { try { onRegistered(); } catch { /* 回调失败不影响运行 */ } }
@@ -1120,17 +1111,10 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         (node.retryAmendment ? `本次重试补充说明：\n${node.retryAmendment}\n\n` : '');
       const evidenceInstruction = `\n\n【R1 可引用证据】\n${formatNodeEvidencePrompt(run, node)}`;
       const nodeMemoryQuery = [contextText, node.context, node.task].filter(Boolean).join('\n');
-      const nodeMemory = await resolveMemoryPreflight(await threadWithMemoriesNow(parentSession), wfCwd, nodeMemoryQuery, undefined, config, { cliType: node.engine === 'claude' ? 'claude' : '', signal: localCtrl?.signal }).catch(error => {
-        if (memoryPreflightMustPropagate(error)) throw error;
-        return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, coreActiveCount: 0 } };
-      });
-      // 137 集成:Claude 节点跑的是 Claude CLI,它原生读 ~/.claude/CLAUDE.md —— 与主会话同一条去重(W2 迁移中心导入的那份不再重复注入)。
-      const nodeMemoryEntries = filterMemoryForNativeCli([...(nodeMemory.coreEntries || []), ...(nodeMemory.entries || [])], node.engine === 'claude' ? 'claude' : '');
-      const nodeMemoryConflicts = nodeMemoryEntries.length ? await buildMemoryConflictMap(wfCwd).catch(() => new Map()) : null;
-      // runSubAgentCore 已把核心胶囊放进系统提示，只有 Claude 节点需要在任务正文里带上它。启动时才确定节点可用的 MCP，不在这里推荐列表工具。
-      const memoryInstruction = buildMemoryTurnSection(nodeMemoryEntries, node.engine === 'claude' ? 'claude' : 'openai',
-        { ...config, includeWorkbenchMcp: false }, nodeMemoryConflicts, nodeMemory.status, node.engine === 'claude' ? 'all' : 'related');
-      const effectiveTask = contextPrefix + nodeContextPrefix + (priorText ? `${node.task}\n\n以下是前序节点结果，请基于它们继续：\n\n${priorText}` : node.task) + iterationText + continuationText + rlinkPendingText + reliabilityInstruction + throttlingInstruction + toolEvidenceInstruction + qualityInstruction + evidenceInstruction + (memoryInstruction ? '\n\n' + memoryInstruction : '') + schemaInstruction;
+      // 这一步的记忆不写进任务正文:它可能还要排队等资源,跑起来也要好一阵,发出去的那一刻才去取(13k2)。核心胶囊在系统提示里,任务旁边放检索回执和相关索引,
+      // 位置在结构要求之前;Claude 节点没有别的地方放,两样都在这里。启动时才确定节点可用的 MCP,不在这里推荐列表工具。
+      const stepMemory = { words: nodeMemoryQuery, cwd: wfCwd, before: schemaInstruction };
+      const effectiveTask = contextPrefix + nodeContextPrefix + (priorText ? `${node.task}\n\n以下是前序节点结果，请基于它们继续：\n\n${priorText}` : node.task) + iterationText + continuationText + rlinkPendingText + reliabilityInstruction + throttlingInstruction + toolEvidenceInstruction + qualityInstruction + evidenceInstruction + schemaInstruction;
       let place = null;        // 这个助手的子工作区(12b);null = 就在项目文件夹里干活
       let runHelper = null;
       if (runAborted()) return;
@@ -1218,7 +1202,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               ? await ThreadRelayHooks.execute(run, node, nodeCtrl && nodeCtrl.signal, nodeEvent)
               : await runSubAgent({
               parentSession: place ? place.session : parentSession, provider: subProvider, config, engine: node.engine || 'openai',
-              task: helperTask, subWorkspace: place || undefined,
+              task: helperTask, stepMemory, subWorkspace: place || undefined,
               displayTask: node.task, agentKey: node.id,
               workspaceFiles: place ? place.files : projectFiles,
               dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.adaptiveIters ? undefined : node.maxIters, model: modelForNode(node),

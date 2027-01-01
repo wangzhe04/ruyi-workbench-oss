@@ -128,9 +128,9 @@ function settingActText(act, t) {
 }
 
 // 放行前逐项列出的那份清单（服务端给）。工具那一行给的是内部名，换成界面别处用的同一个人话名，没有才显示原名。
-function decideFields(act, humanizeToolName) {
+function decideFields(act, humanizeToolName, t) {
   const rows = act && Array.isArray(act.confirmFields) ? act.confirmFields : [];
-  return rows.length ? rows.map(row => row && row.labelKey === 'stewardShell.acts.decideField.tool' ? { ...row, value: humanizeToolName(String(row.value || '')) } : row) : null;
+  return rows.length ? rows.map(row => row && row.labelKey === 'stewardShell.acts.decideField.tool' ? { ...row, value: humanizeToolName(String(row.value || '')) } : row && /\.memoryField\./.test(row.labelKey) ? { ...row, label: '', ...(row.valueKey ? { value: t(row.valueKey) } : {}) } : row) : null;   // what the program says itself is said in the language of the page; the label of the server is for who reads the act without it
 }
 
 // History can include older, unsanitized records. Only show names, never raw endpoint or authentication data.
@@ -286,7 +286,7 @@ function prepareActConfirmation(act, state, t, humanizeToolName) {
     && !act.args?.target?.steward && ['bypass', 'bypassPermissions'].includes(act.args?.permissionMode);
   if (!fullSchedule) {
     const items = (act.confirmItems?.length && (permissionActText(act, state, t) || settingActText(act, t))?.items) || act.confirmItems;
-    return { schedule: null, items, fields: decideFields(act, humanizeToolName) };
+    return { schedule: null, items, fields: decideFields(act, humanizeToolName, t) };
   }
   // 旧提案也按即将提交的任务快照确认，避免面板打开后更换执行内容。
   const schedule = structuredClone(act);
@@ -295,7 +295,7 @@ function prepareActConfirmation(act, state, t, humanizeToolName) {
     t('settings.steward.schedule.fullAutoAct'), args.title, args.payload.text,
     JSON.stringify(args.schedule), args.cwd, JSON.stringify(args.target), args.tier,
   ].filter(Boolean).map(String);
-  return { schedule, items, fields: decideFields(schedule, humanizeToolName) };
+  return { schedule, items, fields: decideFields(schedule, humanizeToolName, t) };
 }
 
 // 按【真会执行的那一件】起名：只有这两个工具的 args.action 是动作，别的工具里多出来的 action 不算。
@@ -890,7 +890,7 @@ const STEWARD_ACT_ERROR_KEYS = Object.freeze({
   // 「忙」是「在跑，这一步插不进去」，「排队」是「还没轮到它开跑」，用户该做的事也不同
   // （前者等它停，后者等它开跑）。表外落到 errGeneric 时用户看到的是后端那句原文，能懂但不成体系。
   'steward.queued': 'stewardShell.chat.errQueued',
-  version_conflict: 'stewardShell.chat.errConflict',
+  version_conflict: 'stewardShell.chat.errConflict', memory_changed: 'stewardShell.chat.errMemoryChanged',   // 4.0: a button is bound to the notes and the thread as they were shown (13k1)
   agreement_changed: 'stewardShell.chat.errAgreedChanged', agreements_unavailable: 'stewardShell.chat.errAgreedUnavailable', needs_person: 'stewardShell.chat.errAgreedNeedsYou', read_from_outside: 'stewardShell.chat.errAgreedOutside', other_thread: 'stewardShell.chat.errAgreedWhich',
   execution_identity_required: 'stewardShell.chat.errConflict',
   execution_identity_unavailable: 'stewardShell.chat.errConflict',
@@ -1760,7 +1760,7 @@ export function createStewardConversation({
         if (['stewardShell.chat.errHandled', 'stewardShell.chat.errAskChanged'].includes(stewardActErrorKey(result.error))) { actsRow?.parentNode?.querySelector('.steward-act-problem')?.remove(); settleAct(actsRow, btn, message, false); return; }
         showActProblem(actsRow, message); if (btn && ['choose_by_option', 'thread.waits_answer'].includes(stewardErrorCode(result.error))) { btn.replaceWith(launchLink(result.sessionId)); return; }   // 这句话再按也递不进去：那张卡在线程里
         if (btn) {
-          btn.disabled = ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key', 'config.conflict', 'scope_requires_thread', 'agreement_changed'].includes(result.error);
+          btn.disabled = ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key', 'config.conflict', 'scope_requires_thread', 'agreement_changed', 'memory_changed'].includes(result.error);
           if (btn.disabled) btn.classList.remove(STEWARD_PRIMARY_CLASS);
         }
         return;
@@ -2269,10 +2269,14 @@ export function createStewardConversation({
     // 离开壳时正在跑的那条流仍会走到 finally，于是清队列恰好发生在它收尾的那一刻。
     if (!isStewardMode()) {
       // 连同还排在后面的那几行一起摘掉「排队中」—— 它们永远不会被发出去了，留着那枚小标是撒谎。
-      const unsent = [next, ...sendQueue];
-      for (const row of [next, ...sendQueue]) markQueued(row.row, false);
+      // What was said to him from the page of a thread (js/talk.js) still goes: whoever said it was never in this view, and was told that he has it.
+      const all = [next, ...sendQueue], spoken = all.filter(item => item.opts?.spoken), unsent = all.filter(item => !item.opts?.spoken);
+      for (const item of unsent) markQueued(item.row, false);
       sendQueue.length = 0;
       takeBack(unsent);
+      if (!spoken.length) return;
+      sendQueue.push(...spoken.slice(1)); markQueued(spoken[0].row, false);
+      void runSend(spoken[0].message, spoken[0].opts, spoken[0].row);
       return;
     }
     markQueued(next.row, false);
@@ -2339,15 +2343,15 @@ export function createStewardConversation({
 
   async function sendToSteward(text, opts = {}) {
     const message = String(text || '').trim();
-    if (!message || resetBusy) return null;
+    if (!message || resetBusy) return false;   // false: not taken. null: it did not arrive, and its own line says so
     if (streaming) {
-      if (sendQueue.length >= STEWARD_SEND_QUEUE_MAX) { composerNote(t('stewardShell.chat.queueFull')); return null; }
+      if (sendQueue.length >= STEWARD_SEND_QUEUE_MAX) { composerNote(t('stewardShell.chat.queueFull')); return false; }
       const row = appendUser(message);
       markQueued(row, true);
       sendQueue.push({ message, opts: opts || {}, row, since: chosenSoFar() });
       toEnd();
       appendAttachLine(row, opts && opts.attachments);
-      return null;
+      return { queued: true };
     }
     return runSend(message, opts, null);
   }
@@ -2389,7 +2393,7 @@ export function createStewardConversation({
       // 133e：附件（/api/upload 的记录）随这句话一起走，服务端交给管家回合（与工作台 /api/chat/stream 的 attachments 同一条管线）。
       const atts = (opts && Array.isArray(opts.attachments) && opts.attachments.length) ? opts.attachments : null;
       await beforeSend(); const res = await fetch('/api/steward/message', {
-        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}), ...(opts && opts.startNew ? { startNew: opts.startNew } : {}) }),
+        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}), ...(opts && opts.startNew ? { startNew: opts.startNew } : {}), ...(opts && opts.spoken ? { spoken: true } : {}) }),
       });
       if (!res.ok || !res.body) throw new Error(await res.text());
       const takeLine = line => {
@@ -2399,6 +2403,7 @@ export function createStewardConversation({
         let evt = null;
         try { evt = JSON.parse(trimmed); } catch { return; }
         if (!evt || typeof evt !== 'object') return;
+        if (!heard) opts?.taken?.();
         heard = true;
         if (evt.type === 'assistant_delta') applyDelta(String(evt.text || ''));
         else if (STEWARD_TOOL_EVENT_TYPES.includes(evt.type)) {

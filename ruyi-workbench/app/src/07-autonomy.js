@@ -2038,7 +2038,8 @@ function stewardDataRootPatterns(root = dataRoot()) {
 StewardHooks.dataRootOther = () => { stewardDataRootPatterns(); return stewardDataRootMemo; };
 StewardHooks.dataRootPatterns = stewardDataRootPatterns;   // 用的人在 06i(stewardAutoAskSensitiveKind),它不引用 00-boot 的 path / os / dataRoot
 StewardHooks.paidTool = name => RuyiHyperLink.paidTool(name);   // 同上:06i stewardPaidSubmissionReason 问的「这个组件工具要不要花钱」
-function nativeToolGate(mode, tier, toolName, input, resolve = null) {
+// spoken:这一回合里有开口说的话(06i turnWasSpoken)。话会听错,所以按「删除」「发送」这样的按钮先问一次。
+function nativeToolGate(mode, tier, toolName, input, resolve = null, spoken = false) {
   // v1.4.3: accept both 'bypass' (internal) and 'bypassPermissions' (CLI-native) as full-bypass
   if (mode === 'bypass' || mode === 'bypassPermissions') return 'allow';
   // 安全走查 S1:联网请求看起来带了载荷 → 除 bypass 以外所有档位(含 plan、read 档)先确认;走既有的权限请求,不另造一套。
@@ -2061,7 +2062,7 @@ function nativeToolGate(mode, tier, toolName, input, resolve = null) {
     // 安全走查 S2:网络外发与读数据根密钥文件(06i stewardAutoAskSensitiveKind)同样停下来问;命令类工具才扫,编排类的任务描述文字不扫。
     // 第三波(复核 #4):摊平文本超出扫描窗口的(窗口之后没人看过)同样问 —— 见 06i stewardAutoAskScanIncomplete。
     return (payloadAsk === 'ask' || stewardToolPermanentlyExempt(toolName, input) || stewardAutoAskIndirect(input) || stewardAutoAskSensitiveKind(toolName, input) !== ''
-      || stewardAutoAskScanIncomplete(toolName, input) || httpRequestInternalTargetReason(toolName, input) !== '') ? 'ask' : 'allow';
+      || spoken && stewardSpokenPress(toolName, input) || stewardAutoAskScanIncomplete(toolName, input) || httpRequestInternalTargetReason(toolName, input) !== '') ? 'ask' : 'allow';
   }
   return 'ask';
 }
@@ -2168,8 +2169,8 @@ function permissionDisplayTarget(name, input) {
 // 停下来问的理由(删数据 / 关程序 …):判据只有 06i 那一份,弹窗与待决列表按机器键取两种语言的人话。没命中就没有这个字段。
 function permissionExemptCategories(name, tier, input) {
   const target = unwrapToolInvokeCall({ name, input });
-  const keys = stewardExemptHits(target.name, stewardExemptScanInput(tier, target.input)).hits.map(hit => hit.category).filter(Boolean);
-  return keys.length ? { exemptCategories: [...new Set(keys)] } : {};
+  const hits = stewardExemptHits(target.name, stewardExemptScanInput(tier, target.input)).hits, keys = hits.map(hit => hit.category).filter(Boolean);
+  return keys.length ? { exemptCategories: [...new Set(keys)], ...(hits.some(hit => hit.by === 'structured_press') ? { onlyPerson: true } : {}) } : {};      // onlyPerson: the steward never answers this one, and the card says so
 }
 // 随包组件的【改】档工具只往组件自己的文件夹里写:弹窗据此用一句人话说清要做什么,也不再提示「无法自动撤销」。
 // 认的是这一次真要去执行的那条路由(bridge),不是工具名 —— 用户自己的连接器可以叫 toolbox_voice,工具也叫 voice_generate。
@@ -3214,7 +3215,7 @@ function helperSays(text) {
   const said = String(text || ''), kept = said.slice(0, 4000);
   return kept ? { result: kept, ...(kept.length < said.length ? { resultTruncated: true } : {}) } : {};
 }
-async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt }) {
+async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt, stepMemory }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const started = Date.now();
   if (config.useClaudeCode === false && !isClaudeCodeRoute(inferSessionEngineRoute(parentSession))) {
@@ -3368,6 +3369,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
           await atomicWriteJson(mcpConfigPath, raw);
         }
       }
+      const memory = stepMemory ? await ThreadMemoryHooks.forHelper({ parentSession, config, cliType: 'claude', signal: ctrl?.signal, ...stepMemory }) : null; await memory?.refresh();   // 13k2: as it is after all the waiting, also that for the search
+      if (internalMcpGrant) internalMcpGrant.memoryRead = memory?.read;
       // Recheck after a potentially long resource wait, adjacent to spawn.
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
@@ -3386,21 +3389,22 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     let stdinClosed = false, begun = false; const words = claudePutIn(unread);   // 05a
     const gone = () => letGo !== leaveIt || killed, leaveIt = letGo = () => { if (!rights.guarded()) return false; rights.dispose(); return true; };
     const rights = followClaudeRights(CLAUDE_RIGHTS_HOST, { ...liveRights, write: message => { if (stdinClosed || begun && rights.guarded() && gone()) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
-      onCheck: claudeCheckSaid(parentSession?.id, onEvent, liveRights.bare, { subagentId }), silence: idleLimitMs, more: () => drainSteers() > 0, onStuck: done => { if (done) killChildTree(child.pid); else onAbort(); },
+      onCheck: claudeCheckSaid(parentSession?.id, onEvent, liveRights.bare, { subagentId }), silence: idleLimitMs, more: () => drainSteers() > 0 || saying !== null, onStuck: done => { if (done) killChildTree(child.pid); else onAbort(); },
       onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state: 'kept', subagentId }) });
+    let saying = null, ending = false;
     const closeStdin = () => {
-      if (!stdinClosed) rights.end(() => { if (rights.guarded() && gone()) return; stdinClosed = true; try { child.stdin.end(); } catch { /* already closed */ } });
+      ending = true; if (!stdinClosed && !saying) rights.end(() => { if (rights.guarded() && gone()) return; stdinClosed = true; try { child.stdin.end(); } catch { /* already closed */ } });
     };
-    const drainSteers = () => {
-      if (stdinClosed || killed || !begun || typeof getSteer !== 'function') return 0;
-      let steers = [];
-      try { steers = getSteer() || []; } catch { steers = []; }
+    // What the thread was given or lost meanwhile goes along with the words (13k2). That has to be looked up first; until then nothing else goes and its input stays open.
+    const say = news => {
       let delivered = 0;
-      steers.forEach((raw, i) => { const text = String(raw || '').trim(); if (text) words.put({ text, own: i >= steers.kept, envelope: buildUserEnvelope('[编排者插话] ' + text + (steerReminder || '')) }, true); });   // own: a word of Ruyi (09 nodeSteerDesk)
       for (const word of words.waiting()) {   // also what the program before this one was given and has not read
+        if (stdinClosed || killed || settled) return delivered;
         try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return delivered; }
+        const { message } = word.envelope, envelope = news ? { ...word.envelope, message: { ...message, content: [...message.content, { type: 'text', text: news.text }] } } : word.envelope;
         try {
-          child.stdin.write(JSON.stringify(word.envelope) + '\n', 'utf8');
+          child.stdin.write(JSON.stringify(envelope) + '\n', 'utf8');
+          news?.told(); news = null;
           words.written(word.envelope); rights.tookMessage(); delivered += 1;
           lastEventAt = Date.now();
           if (!word.shown) onEvent({ type: 'subagent_steered', subagentId, text: word.text });
@@ -3409,12 +3413,23 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       }
       return delivered;
     };
-    const first = () => { begun = true; try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + String(taskForAttempt || ''))) + '\n', 'utf8'); } catch { /* ignore */ } };
-    if (!rights.guarded()) first(); else void rights.ready().then(() => {   // no work before it is sure that it asks
+    const drainSteers = () => {
+      if (stdinClosed || killed || !begun || typeof getSteer !== 'function') return 0;
+      let steers = [];
+      try { steers = getSteer() || []; } catch { steers = []; }
+      steers.forEach((raw, i) => { const text = String(raw || '').trim(); if (text) words.put({ text, own: i >= steers.kept, envelope: buildUserEnvelope('[编排者插话] ' + text + (steerReminder || '')) }, true); });   // own: a word of Ruyi (09 nodeSteerDesk)
+      const waiting = words.waiting().length;
+      if (!waiting || saying) return 0;
+      if (!memory) return say(null);
+      saying = memory.news().catch(() => null).then(news => { saying = null; say(news); if (ending) closeStdin(); });
+      return waiting;
+    };
+    const first = () => { begun = true; memory?.changed(); try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + (memory ? memory.into(String(taskForAttempt || '')) : String(taskForAttempt || '')))) + '\n', 'utf8'); memory?.handed(); } catch { /* ignore */ } };
+    if (!rights.guarded()) first(); else void rights.ready().then(() => memory?.refresh()).then(() => {   // no work before it is sure that it asks; that can last some seconds
       if (stdinClosed || gone()) return;
       try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return onAbort(); }
       first();
-    });
+    }, onAbort);
     // Polling is intentionally local to this child attempt. It supports both a user steering a live node and
     // the scheduler's automatic wrap-up instruction; queued messages are consumed in order and acknowledged
     // through the same subagent_steered event as Provider nodes.

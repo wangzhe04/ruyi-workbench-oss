@@ -9,16 +9,18 @@ import contextvars
 import sys
 import threading
 import time
+import types
 from functools import partial
 
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import changes, front, screens, uia_rows
+from ai_computer_control.utils import changes, final, front, screens, uia_rows
 from ai_computer_control.utils.hands import HANDS, Late, Term, adopt
 from ai_computer_control.utils.sharing import SHARE
 
 try:
     import uiautomation as auto  # type: ignore
     adopt(sys.modules.get("uiautomation.uiautomation"))   # its clicks and keys carry Ruyi's signature and obey the stop key
+    uia_rows.without_focus(sys.modules["uiautomation.uiautomation"])
     _AVAILABLE = True
     _IMPORT_ERROR = ""
     try:
@@ -422,18 +424,18 @@ def ui_find(name: str | None = None, control_type: str | None = None, automation
     """Find controls by name / control type / automation id within a window.
 
     Args:
-        name: Substring of the control name (case-insensitive).
+        name: Part of the control name (case-insensitive).
         control_type: Substring of the control type, e.g. "Button", "Edit".
         automation_id: Exact automation id.
         window_title: Substring of the window title; omit for the foreground window.
-        max_results: Stop after this many matches.
+        max_results: Stop after so many matches.
         max_depth: Tree depth limit (default 8).
-        visible_only: Skip offscreen / zero-size controls.
-        enabled_only: Skip disabled controls.
+        visible_only: Skip offscreen / empty controls.
+        enabled_only: Skip disabled ones.
 
     Returns:
         dict with 'matches': [{name,type,automation_id,center}] (click via center; disabled -> enabled:false,
-        offscreen -> offscreen:true), 'nodes_scanned', and 'truncated' (+ 'truncated_by') when a limit cut the
+        offscreen -> offscreen:true; fields: 'value', set_value replaces it), 'nodes_scanned', and 'truncated' (+ 'truncated_by') when a limit cut the
         search short.
     """
     if not _AVAILABLE:
@@ -448,7 +450,7 @@ def ui_find(name: str | None = None, control_type: str | None = None, automation
     if err:
         return err
     try:   # property reads are cross-process COM calls too: bound them like the walk
-        matches = _run_bounded(lambda: [_node(c, include_state=True) for c in found["controls"]],
+        matches = _run_bounded(lambda: [{**_node(c, include_state=True), **_holds(c)} for c in found["controls"]],
                                _READ_TIMEOUT_S)
     except Exception as e:  # noqa: BLE001
         return {"error": f"{type(e).__name__}: {e}"}
@@ -500,6 +502,14 @@ def _read_back_value(ctrl):
     return None, None
 
 
+def _holds(ctrl) -> dict:
+    """What stands in a field, for whoever wants to change a part of it: set_value writes the whole. Nothing of a password, and not without end."""
+    if _kind(ctrl) not in _TYPED or _read(lambda: bool(ctrl.IsPassword)) is not False:
+        return {}
+    value, _ = _read_back_value(ctrl)
+    return {} if value is None else {"value": value[:_HOLDS], **({"value_cut": len(value)} if len(value) > _HOLDS else {})}
+
+
 def _norm_text(v: str) -> str:
     return v.replace("\r\n", "\n").replace("\r", "\n")
 
@@ -522,7 +532,7 @@ def _confirm_set_value(ctrl, text: str) -> dict:
     a, b = _norm_text(value), _norm_text(text)
     if source == "text_pattern":  # document ranges often carry a trailing newline
         a, b = a.rstrip("\n"), b.rstrip("\n")
-    if a == b:
+    if a == b or a == b + "\n" and "RICHEDIT" in str(_read(lambda: ctrl.ClassName)).upper():      # a RichEdit always ends its text with a line end of its own
         return {"confirmed": True, "read_back_via": source}
     return {"confirmed": False, "read_back_via": source, "actual": value}
 
@@ -536,6 +546,7 @@ _CANNOT_OLD = (_CANNOT, -2147467263, -2147352573)
 _NO_FIELD = frozenset({"Text", "Button", "SplitButton", "CheckBox", "RadioButton", "Hyperlink", "Image", "Menu", "MenuBar", "MenuItem", "Tab", "TabItem", "ToolBar",
                        "StatusBar", "TitleBar", "ToolTip", "ScrollBar", "Thumb", "Separator", "ProgressBar", "Header", "HeaderItem", "Window"})
 _TYPED = frozenset({"Edit", "ComboBox", "Document", "Spinner"})
+_HOLDS = 4000                # characters of a field in the answer of ui_find
 _WITH_FIELD = frozenset({"ComboBox", "Spinner"})      # the keyboard is in the one field inside of it. A line of a table has several fields, and buttons
 _FOCUS_S = 0.5              # so long a program may need until the keyboard is in the field
 
@@ -548,10 +559,12 @@ def _write_value(ctrl, text: str, sure=lambda *_: None, real=True) -> str:
     if kind in _NO_FIELD:      # the old interface would write over the words of a label, and keys would go into whatever field has the keyboard
         raise Refused("these are only words and no field; nothing was written" if kind == "Text" else f"this is a {kind} and no field; nothing was written")
     if _given(_read(lambda: ctrl.GetValuePattern()), text, (_CANNOT,), sure):
+        _read(partial(_told_of, ctrl, kind, sure, text))
         return "value_pattern"
     # No ValuePattern: prefer a non-keystroke setter (no SendKeys syntax parsing, so
     # braces/parens in JSON/code/paths are not corrupted).
     if _given(_read(lambda: ctrl.GetLegacyIAccessiblePattern()), text, _CANNOT_OLD, sure):
+        _read(partial(_told_of, ctrl, kind, sure, text))
         return "legacy_accessible"
     window = _window_of(ctrl) if kind in _TYPED else 0
     if not window:
@@ -575,6 +588,51 @@ def _write_value(ctrl, text: str, sure=lambda *_: None, real=True) -> str:
         for char in _norm_text(text):
             _type_character(char, 0)      # literal text, never parsed as SendKeys commands
     return "sendkeys"
+
+
+def _turned(ctrl):
+    """Another page of a plain tab control. When it is chosen through the accessibility interface, only the tab looks chosen: the program hears nothing and shows the page before."""
+    tabs = ctrl.GetParentControl()
+    handle = tabs.NativeWindowHandle
+
+    def place():
+        pages = [one for one in tabs.GetChildren() if _kind(one) == "TabItem"]
+        where = lambda one: (one.Name, str(one.BoundingRectangle))      # those of WinForms have no number of their own (GetRuntimeId is empty)
+        at = [n for n, one in enumerate(pages) if where(one) == where(ctrl)]
+        return at[0] if len(at) == 1 and len(pages) == front.WINDOWS.pages(handle) else None      # the control tells its pages by their place only
+
+    def turn():
+        at = place()      # once more, right before: a page may have come or gone
+        if at is None:
+            raise RuntimeError("the pages have changed meanwhile, nothing was done")
+        if not front.WINDOWS.turn(handle, at):
+            raise TimeoutError("the program has not answered yet")
+    if front.WINDOWS.base(handle) != 15 or front.WINDOWS.styles(handle)[0] & 0x0100 or place() is None:      # TCS_BUTTONS: there only the focus would go to it
+        return None
+    return turn
+
+
+def _told_of(ctrl, kind, sure, text=""):
+    """Three plain Windows controls keep quiet when they are used from outside: a field of several lines, a list that folds out, and a list whose line is chosen.
+    The text stands there, but the program goes by the old one: it does not ask to save, and uses what was chosen before. So it is told what it hears when a
+    person does it. Each notice is an act of its own: after a stop none goes out."""
+    def tell(what):
+        _do(partial(front.WINDOWS.tell, handle, what), sure)
+    owner = ctrl.GetParentControl() if kind == "ListItem" else ctrl
+    handle = kind in ("Edit", "Document", "ComboBox", "ListItem") and _read(lambda: owner.NativeWindowHandle)
+    if not handle:
+        return
+    name, style = front.WINDOWS.class_name(handle).upper(), front.WINDOWS.styles(handle)[0]
+    which = front.WINDOWS.base(handle)
+    if (which == 4 or name == "EDIT" or ".EDIT." in name) and style & 0x0004:      # ES_MULTILINE -> EN_CHANGE
+        tell(0x0300)
+    elif (which == 5 or name == "COMBOBOX" or ".COMBOBOX." in name) and style & 0x0003 != 0x0003:      # words can be typed into it -> CBN_EDITCHANGE
+        tell(5)
+    elif (which == 5 or name == "COMBOBOX" or ".COMBOBOX." in name) and _confirm_set_value(ctrl, text)["confirmed"]:      # CBS_DROPDOWNLIST -> CBN_SELENDOK, CBN_SELCHANGE
+        tell(9)
+        tell(1)
+    elif (which == 0 or name == "LISTBOX" or ".LISTBOX." in name) and style & 0x0001:      # LBS_NOTIFY -> LBN_SELCHANGE
+        tell(1)
 
 
 _CLICK_AND_TYPE = "Click into the field, look whether the keyboard is there, and use type_text."
@@ -737,7 +795,7 @@ def _act_and_look(act, what: str, look, done=None, limit=None, held=True):
 def _do(how, sure):
     """The act itself. Right before it the last look at the control, and then whether somebody still waits for it."""
     sure()
-    HANDS.act()
+    HANDS.act(look=True)
     return how()
 
 
@@ -878,8 +936,17 @@ def _switch(act: str, ctrl, name, how, state, wanted, info: dict, look) -> dict:
         now = _run_bounded(lambda: _read(lambda: state(pattern)), min(_STATE_S, _ACTION_TIMEOUT_S))
         return None if now is _TIMEOUT_SENTINEL else now
     done = (lambda: wanted(before, _read(lambda: state(pattern)))) if before is not None else None
+
+    def do():
+        _do((_read(partial(_turned, ctrl)) if act == "select" and _kind(ctrl) == "TabItem" else None) or how(pattern), look.sure)
+        if act == "select" and _read(lambda: _kind(ctrl)) == "RadioButton" and _read(lambda: state(pattern)) == "not selected":
+            # WinForms says yes to the choice of a round button and does nothing. What a click on it does is its other way, and to choose it twice is to choose it once.
+            old = _read(lambda: ctrl.GetLegacyIAccessiblePattern())
+            _ = old and _do(partial(old.DoDefaultAction, waitTime=0), look.sure)
+        elif act == "select":
+            _read(lambda: _told_of(ctrl, _kind(ctrl), look.sure))
     try:
-        _, tmo = _act_and_look(lambda: _do(how(pattern), look.sure), f"{act.capitalize()}()", look, done)
+        _, tmo = _act_and_look(do, f"{act.capitalize()}()", look, done)
     except Refused:
         raise
     except Exception as e:  # noqa: BLE001
@@ -918,9 +985,19 @@ def _perform(act: str, ctrl, text: str, info: dict, look=None) -> dict:
         out = _carry_out(act, ctrl, text, info, look)
     except Refused as e:
         return {**e.answer, "control": info}
+    if act == "set_value" and out.get("success") and (not SHARE.on or SHARE.desktop) and look.home() and front.WINDOWS.front() == look.home():
+        # Enter or more words may follow, and are meant for this field. Its window is in front already, and no person types there with whom the desktop is shared.
+        _run_bounded(lambda: _read(lambda: ctrl.HasKeyboardFocus) or _read(lambda: _do(ctrl.SetFocus, lambda: _still_in_front(look))), _STATE_S)
     if act in ("set_value", "focus") and out.get("success"):
         front.expect(look.home)
     return out
+
+
+def _still_in_front(look):
+    """Asked right before the field gets the keyboard: the program took its time to answer, and the person may have gone to another window or taken the desktop back."""
+    look.sure()
+    if front.WINDOWS.front() != look.home() or SHARE.on and not SHARE.desktop:
+        raise Refused("another window is in front now")
 
 
 def _carry_out(act: str, ctrl, text: str, info: dict, look) -> dict:
@@ -1178,6 +1255,14 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         extra["candidates"] = candidates
         extra["note"] = (f"{total}{'+' if found['more'] else ''} controls matched; this is nth={idx}. "
                          f"Pass `nth` or tighter selectors (automation_id / control_type) to choose another.")
+    refused = action.lower() in ("invoke", "click") and info.get("type", "").removesuffix("Control") in final.PRESSED and final.unsaid(info.get("name", ""), name)
+    if not refused and action.lower() in ("invoke", "click") and final.answers(info.get("name", "")):
+        under = _run_bounded(lambda: _read(lambda: final.unsaid_answer(types.SimpleNamespace(name=info["name"]), uia_rows.sheet(handle, True)[0], "")), _READ_TIMEOUT_S)
+        refused = under if under is not _TIMEOUT_SENTINEL else {"error": _SILENT}
+        if refused and refused.get("answers"):
+            refused["error"] = f"this answers a question about '{refused['answers']}'. Nothing was pressed. If that is what the person wants, use ui_step with answers='{refused['answers']}'."
+    if refused:
+        return {**refused, "control": info, **extra, **report}
     if not actionable:
         extra["warning"] = "the chosen control is disabled or offscreen; the action may have no effect"
     if report["truncated"]:

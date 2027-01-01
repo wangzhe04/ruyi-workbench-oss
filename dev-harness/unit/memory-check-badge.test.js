@@ -27,6 +27,7 @@ test('model reads only the memoryCheck counters and classifies fallback reasons'
   assert.deepEqual(memoryCheckBadgeModel({ enabled: true, checked: false }), { state: 'unavailable' });
   const done = memoryCheckBadgeModel({ enabled: true, checked: true, candidateCount: 7, matchCount: 2, projectMatches: 1, globalMatches: 1, coreActiveCount: 3, ruleFillCount: 1 });
   assert.deepEqual(done, { state: 'done', matches: 2, core: 3, fill: 1, candidates: 7, project: 1, global: 1, fallback: '' });
+  assert.equal(memoryCheckBadgeModel({ enabled: true, checked: true, pinnedCount: 2 }).given, 2);
   for (const reason of ['overloaded', 'timeout', 'partial', 'truncated']) assert.equal(memoryCheckBadgeModel({ enabled: true, checked: true, semantic: { fallback: { reason } } }).fallback, 'keyword', reason);
   assert.equal(memoryCheckBadgeModel({ enabled: true, checked: true, semantic: { fallback: { reason: 'loading' } } }).fallback, 'preparing');
   // 150 号文 S1/S11：运行时不可用与 stale 重算有自己的回执，不再并进「关键词回退」。
@@ -43,6 +44,7 @@ test('badge summary says how many memories were used and whether the search fell
   assert.equal(zh.tagName, 'details'); assert.equal(zh.className, 'memory-check-badge'); assert.equal(zh.dataset.fallback, 'keyword');
   assert.equal(zh.children[0].tagName, 'summary');
   assert.equal(zh.children[0].textContent, '带上了 3 条记忆 · 按关键词找的');
+  for (const [lang, sum, line] of [['zh-CN', '带上了 1 条记忆', /专门给这条线程的 1 条/], ['en-US', /1 memory/, /given to this thread: 1/]]) { const given = renderMemoryCheckBadge({ enabled: true, checked: true, candidateCount: 5, pinnedCount: 1 }, { t: tFor(lang), doc }); assert.match(given.children[0].textContent, new RegExp(sum)); assert.match(given.children[1].textContent, line); }   // given on purpose, and nothing else
   assert.match(zh.children[1].textContent, /已检索 5 条候选/); assert.match(zh.children[1].textContent, /关键词召回/);
   const en = renderMemoryCheckBadge(check, { t: tFor('en-US'), doc });
   assert.equal(en.children[0].textContent, '3 memories used · found by keywords');
@@ -87,6 +89,7 @@ test('the persisted memoryCheck is a whitelisted counter copy: no candidate text
   const full = { mode: 'default', enabled: true, checked: true, candidateCount: 9, matchCount: 2, projectMatches: 1, globalMatches: 1, excludedCount: 4, coreActiveCount: 3, ruleFillCount: 1,
     entries: [{ text: 'SECRET MEMORY BODY' }], semantic: { status: 'stale', mode: 'rerank-only', fallback: { reason: 'stale', method: 'keywords-recomputed', detail: 'C:\\private' } } };
   assert.deepEqual(plain(store.compactMemoryCheckForMessage(full)), { enabled: true, checked: true, candidateCount: 9, matchCount: 2, projectMatches: 1, globalMatches: 1, coreActiveCount: 3, ruleFillCount: 1, semantic: { fallback: { reason: 'stale' } } });
+  assert.equal(store.compactMemoryCheckForMessage({ enabled: true, checked: true, pinnedCount: 2 }).pinnedCount, 2, 'those that were given to the thread are still counted after a reload');
   assert.deepEqual(plain(store.compactMemoryCheckForMessage({ mode: 'disabled', enabled: false, checked: false, candidateCount: 0 })), { enabled: false, checked: false });
   assert.deepEqual(plain(store.compactMemoryCheckForMessage({ enabled: true, checked: true, matchCount: -1, candidateCount: 1.5, semantic: { fallback: { reason: 'Bad Reason!' } } })),
     { enabled: true, checked: true, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, coreActiveCount: 0, ruleFillCount: 0 });

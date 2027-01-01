@@ -282,7 +282,7 @@ function turnParts() {
   if (parts) return parts;
   parts = require('../lib/server-internals').loadServerInternals(['createTurnPrompt', 'createTurnRequest', 'sentPromptPrefixByRoute'], { withEval: true });
   parts.__eval(`{ readConfig = async () => __wireTurn.catalog; readProjectMemory = async () => ({ text: __wireTurn.project }); resolveEnabledSkillEntries = async () => [{ kind: 'skill', id: 's', dir: __wireTurn.skills, description: 'SECRET SKILL' }];
-    loadAllPlaybooks = async () => []; getAgentRoleLibrary = async () => []; getAgentWorkflows = async () => []; buildOrchestrateHint = () => ''; buildMemoryTurnSection = () => __wireTurn.memory;
+    loadAllPlaybooks = async () => []; getAgentRoleLibrary = async () => []; getAgentWorkflows = async () => []; buildOrchestrateHint = () => ''; buildMemoryTurnSection = () => __wireTurn.memory; renderMemoryTurn = () => ({ text: __wireTurn.memory, left: [] });
     resolveMemoryPreflight = async () => ({ entries: [], coreEntries: [], status: { mode: 'test' } });
     sessionNotesInjectEnabled = () => true; readSessionNotes = async () => 'fixture notes'; buildSessionNotesInjectPrompt = () => __wireTurn.notes; buildObservationRecallPrompt = () => __wireTurn.recall;
     readSessionScratchpad = async () => [{}]; buildSessionScratchpadInjectPrompt = () => __wireTurn.scratch; logEvent = () => {}; }`);

@@ -26,8 +26,8 @@ const COMPONENT = 'mcp__ai-computer-control__', click = (id = '1', name = COMPON
 const said = (text, id = '1', more = {}) => ({ type: 'tool_result', id, content: [{ type: 'text', text: typeof text === 'string' ? text : JSON.stringify(text, null, 2) }], ...more });
 const REFUSED = { ok: false, stopped_by_person: true, error: 'The person pressed the stop key.' }, TAKEN = { ...REFUSED, person_took_over: true };
 const says = (...events) => { for (const event of events) hands.turnEvent({ id: 's' }, event); };
-const turn = () => { const owner = {}; turnSettlers.set('s', owner); return owner; };
-const call = (answer, tool = 'mouse_click', serverId = 'ai-computer-control') => hands.around({ serverId, toolName: tool }, { x: 1 }, { sessionId: 's' }, async () => typeof answer === 'function' ? answer() : answer);
+const turn = (id = 's') => { const owner = {}; turnSettlers.set(id, owner); return owner; };
+const call = (answer, tool = 'mouse_click', serverId = 'ai-computer-control', sessionId = 's') => hands.around({ serverId, toolName: tool }, { x: 1 }, { sessionId }, async () => typeof answer === 'function' ? answer() : answer);
 // One read of the file fails, as when a scanner has it.
 const real = fs.readFileSync; let refusals = 0, refusing = FILE;
 fs.readFileSync = function (name, ...rest) { if (refusals && String(name) === refusing) { refusals--; throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); } return real.call(this, name, ...rest); };
@@ -155,6 +155,23 @@ test('the settings beside the mark survive a file that cannot be read for a mome
   assert.equal(hands.status().stopped, null, 'the next look can read it');
 });
 
+test('the disk takes nothing: the stop holds here, and nobody says that the component has let go', async () => {
+  turn(); await call({ ok: true }); let free; const moved = fs.renameSync, undo = api.__eval('gate => { const write = atomicWriteJson; atomicWriteJson = async (...all) => { await gate; return write(...all); }; return () => { atomicWriteJson = write; }; }')(new Promise(go => { free = go; }));
+  fs.renameSync = (from, to) => { if (to === FILE) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); moved(from, to); };
+  try {
+    const out = await hands.quiet(); assert.deepEqual([out.letGo, out.late], [false, true]); assert.equal(hands.status().stopped?.said, true); assert.equal(file(), null);
+  } finally { fs.renameSync = moved; free(); undo(); }
+  assert.ok(await until(() => file()?.said), 'it gets there when the disk takes it');
+});
+
+test('"stop" is said while an earlier stop is being lifted and the disk hangs: the new one stays', async () => {
+  turn(); await call({ ok: true }); put({ why: 'person', kept: true }); assert.ok(hands.status().stopped); let free;
+  const undo = api.__eval('gate => { const write = atomicWriteJson; atomicWriteJson = async (file, ...rest) => { if (/hands\\.json$/.test(file)) await gate; return write(file, ...rest); }; return () => { atomicWriteJson = write; }; }')(new Promise(go => { free = go; }));
+  api.__eval('lastGoodConfig = { desktopStopKey: "ctrl-alt-esc" }');
+  try { const lifting = hands.resume(), from = performance.now(); await hands.quiet(); assert.ok(performance.now() - from < 6000, 'and it does not wait for ever'); free(); await lifting; } finally { undo(); }
+  await sleep(1000); assert.equal(hands.status().stopped?.said, true); assert.equal(file()?.said, true);
+});
+
 test('a second press that is seen before the end of the first one counts as a press', async () => {
   const at = seconds(); put({ at, kept: true }); hands.status(); await sleep(120); turn().usedDesktop = true; stops.length = 0;
   fs.writeFileSync(CHOICE, JSON.stringify({ allowed: at })); put({ at: at + 5 }); hands.status();     // lifted elsewhere, pressed again, one look
@@ -162,6 +179,47 @@ test('a second press that is seen before the end of the first one counts as a pr
   fs.rmSync(FILE); assert.equal(hands.status().stopped?.why, 'key', 'the mark of the first one does not lift the second'); assert.ok(await until(file));
   // The same without a mark: the file was deleted by something else, and the person pressed again within a second.
   stops.length = 0; put({ at: at + 9 }); hands.status(); assert.ok(await until(() => stops.length)); assert.ok(await until(() => file()?.kept && file().at === at + 9));
+});
+
+test('a spoken stop stands in the file at once, before the disk has confirmed it', async () => {
+  turn(); await call({ ok: true }); const moved = fs.renameSync, seen = []; fs.renameSync = (from, to) => { moved(from, to); if (to === FILE) seen.push(file()); };
+  const word = hands.quiet(); try { assert.ok(await until(() => seen.length)); } finally { fs.renameSync = moved; }
+  assert.deepEqual([seen[0].why, seen[0].said, seen[0].kept], ['person', true, undefined], 'the component goes by this file'); assert.equal((await word).letGo, true); assert.ok(await until(() => file()?.kept), 'and then it is kept');
+  assert.deepEqual(fs.readdirSync(DIR).filter(name => name.endsWith('.said')), []);
+});
+
+test('"stop" is said before the first step: that step is not taken, and nothing is shown until then', async () => {
+  const clock = performance.now; let ahead = 0; performance.now = () => clock.call(performance) + ahead;
+  const quietly = () => { ahead += 31000; };      // the desktop was last used more than half a minute ago
+  try {
+    quietly(); turn(); assert.equal((await hands.quiet()).letGo, false); assert.equal(hands.status().stopped, null); assert.equal(file(), null, 'the model still thinks: nothing to let go of');
+    assert.equal((await call(() => assert.fail('never reaches the component'))).stopped_by_person, true);
+    assert.equal(hands.status().stopped.said, true); assert.ok(await until(() => file()?.kept && file().said));
+    await hands.resume(); assert.equal((await call({ ok: true })).ok, true, 'after the button it is over');
+
+    // A command-line engine calls the component itself: the file is there at once.
+    quietly(); turnSettlers.clear(); turn(); await hands.quiet(); says(click()); assert.equal(hands.status().stopped?.said, true); assert.ok(await until(file));
+    // keyboard_send_keys of our own
+    await hands.resume(); quietly(); turnSettlers.clear(); turn(); await hands.quiet(); assert.equal(hands.begin('s').stopped_by_person, true);
+
+    // Not the next turn, not after two minutes, not reading the screen, and not when nothing was at work.
+    await hands.resume(); quietly(); turnSettlers.clear(); turn(); await hands.quiet(); turnSettlers.clear(); turn(); assert.equal((await call({ ok: true })).ok, true, 'a turn that began after the word');
+    quietly(); turnSettlers.clear(); turn(); await hands.quiet(); ahead += 121000; assert.equal((await call({ ok: true })).ok, true, 'long ago');
+    quietly(); turnSettlers.clear(); turn(); await hands.quiet(); assert.equal((await call({ ok: true }, 'screenshot')).ok, true, 'looking is allowed'); assert.equal(hands.status().stopped, null);
+    assert.equal((await call(() => assert.fail('never reaches the component'))).stopped_by_person, true, 'and the word still holds for the first step');
+
+    // The button ends every word that was said before it. One thread heard it before its first step, another was stopped at once, and the person lets Ruyi go on.
+    await hands.resume(); quietly(); turnSettlers.clear(); turn('early'); await hands.quiet(); turn('s'); await call({ ok: true }); assert.equal((await hands.quiet()).letGo, true);
+    await hands.resume(); assert.equal((await call({ ok: true }, 'mouse_click', 'ai-computer-control', 'early')).ok, true, 'nor does it come back from the thread that had not begun');
+    // The page says it once more when the thread has taken the sentence before the word. Was the button pressed in between, it is over.
+    quietly(); turnSettlers.clear(); const first = await hands.quiet(); turn(); await hands.quiet(first.lifts); assert.equal((await call(() => assert.fail('never reaches the component'))).stopped_by_person, true, 'the turn that began after the word');
+    const second = await hands.quiet(); await hands.resume(); turnSettlers.clear(); turn(); assert.equal((await hands.quiet(second.lifts)).letGo, false); assert.equal((await call({ ok: true })).ok, true, 'after the button');
+    // Said while the steward still looks for somebody to do it: it is meant for the turn that he starts afterwards, too, and not for what he does after the next sentence.
+    const does = (answer, id) => call(answer, 'mouse_click', 'ai-computer-control', id);
+    quietly(); turnSettlers.clear(); turn('steward'); await hands.quiet(); turn('t1'); hands.follows('t1', 'steward');
+    assert.equal((await does(() => assert.fail('the first step is not taken'), 't1')).stopped_by_person, true); assert.equal(hands.status().stopped.said, true);
+    await hands.resume(); quietly(); turnSettlers.clear(); turn('steward'); await hands.quiet(); turn('steward'); turn('t2'); hands.follows('t2', 'steward'); assert.equal((await does({ ok: true }, 't2')).ok, true);
+  } finally { performance.now = clock; }
 });
 
 test('a scheduled task: stopped by the key while it ran is no failure, and the person looks first', () => {
@@ -272,6 +330,13 @@ test('a folder that does not answer: two readings wait and no more, nobody else 
   assert.deepEqual(one.heard.slice(from).filter(said => said.stopped), [], 'not for a moment either'); assert.equal(one.file(), null);
   const pressed = one.press(); assert.ok(await goes(() => one.heard.at(-1).stopped)); assert.ok(one.heard.at(-1).at - pressed <= 700, 'and the next press is seen as ever');
   await one.resume();
+}));
+
+test('"stop" is said while the file cannot be read: nobody waits for it, and the stop holds', byHand(async () => {
+  const one = server(); one.hands.serve(); one.hands.begin('s'); one.reads.how = () => HANGS; const still = one.reads.still, from = clock;
+  let out; one.hands.quiet().then(row => { out = row; }); assert.ok(await disk(() => out)); assert.equal(out.letGo, true); assert.equal(one.reads.still, still, 'the program does not stand still for the file');
+  assert.ok(clock - from <= 1000 || one.file(), `after ${clock - from} ms`); assert.equal(one.state(), 'person'); assert.ok(await disk(() => one.file()?.said && one.file().kept), 'and the component gets it as soon as the disk takes it');
+  one.free(); await one.resume();
 }));
 
 test('what a reading says too late is old: another Ruyi has lifted that stop meanwhile', byHand(async () => {

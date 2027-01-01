@@ -118,6 +118,25 @@ test('two projects are put together: every note once, a taken id gets another on
   const back = await yes(side, 'separate', { take: true }); restart(); assert.deepEqual([back.moved, await ids(side), await ids(main)], [3, ['aus-3-3', other(side), 'n-alt'].sort(), ['gleich', 'h1']]); assert.deepEqual([await replaced(side), await used()], [['project:n-alt'], [`project:${key(side)}:${other(side)}`]]);
 });
 
+test('two copies of one note, and somebody has written into one of the files: nobody can say which is the later one, so both stay; the same of two that were saved later, unless the person lets one of them go', async () => {
+  const [main, side] = [folder('a'), folder('b')]; for (const id of ['von-hand', 'gleich', 'spaeter']) { await save(main, id); fs.mkdirSync(group(side), { recursive: true }); fs.copyFileSync(path.join(group(main), id + '.md'), path.join(group(side), id + '.md')); }
+  const at = (cwd, id) => path.join(group(cwd), id + '.md'), edit = (cwd, id, change) => fs.writeFileSync(at(cwd, id), change(fs.readFileSync(at(cwd, id), 'utf8'))); edit(side, 'von-hand', text => text + 'Von Hand dazu.\n'); edit(side, 'spaeter', text => text.replace(/updatedAt: .*/, 'updatedAt: 2099-01-01T00:00:00.000Z') + 'Neuer.\n'); restart();
+  const copy = [folder('kopie-a'), folder('kopie-b')]; for (const [i, cwd] of [main, side].entries()) { const made = copy[i]; await save(made, 'gleich'); for (const name of fs.readdirSync(group(cwd)).filter(one => one.endsWith('.md'))) fs.copyFileSync(path.join(group(cwd), name), path.join(group(made), name)); } restart(); await yes(side, 'merge', { project: key(main) }); restart(); const says = (cwd, ...all) => all.map(id => /Von Hand dazu|Neuer/.exec(fs.readFileSync(at(cwd, id), 'utf8'))?.[0]), set = '-' + key(side).slice(0, 6);
+  assert.deepEqual(await ids(main), ['gleich', 'spaeter', 'spaeter' + set, 'von-hand', 'von-hand' + set].sort()); assert.deepEqual(says(main, 'von-hand', 'von-hand' + set, 'spaeter', 'spaeter' + set), [undefined, 'Von Hand dazu', undefined, 'Neuer']);
+  await yes(copy[1], 'merge', { project: key(copy[0]), drop: [{ side: 'there', id: 'spaeter' }, { side: 'here', id: 'von-hand' }] }); restart(); assert.deepEqual(await ids(copy[0]), ['gleich', 'spaeter', 'von-hand']); assert.deepEqual(says(copy[0], 'von-hand', 'spaeter'), [undefined, 'Neuer']);
+});
+
+test('the same words, and another sentence of the two stands in the prompt as their core: both stay', async () => {
+  const [main, side] = [folder('a'), folder('b')]; for (const [cwd, text] of [[main, 'metrisch'], [side, 'zoll']]) { await save(cwd, 'masse'); const file = path.join(group(cwd), 'masse.md'); fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^(\s*coreSummary\s*:).*$/mi, '$1 ' + text)); } restart();
+  await yes(side, 'merge', { project: key(main) }); restart(); assert.deepEqual((await api.loadMemoryRegistry(main)).filter(row => row.scope === 'project').map(row => row.coreSummary).sort(), ['metrisch', 'zoll']);
+});
+
+test('the question whether to delete all names the notes that were there: as many others by now, and nothing is deleted', async () => {
+  const main = folder('a'); await save(main, 'alt'); const ask = async () => { const { count, mark } = (await api.describeMemoryFolder(main)).project; return { projectKey: key(main), keepProject: true, expect: count, mark }; }, first = await ask(); assert.deepEqual(await ask(), first);
+  await api.deleteMemory('alt', 'project', main); await save(main, 'neu'); const refused = await say(main, 'delete', first); assert.deepEqual([refused.errorCode, refused.conflict, await ids(main)], ['memory.project_changed', true, ['neu']]);
+  const second = await ask(); fs.appendFileSync(path.join(group(main), 'neu.md'), 'Von Hand dazu.\n'); assert.equal((await say(main, 'delete', second)).errorCode, 'memory.project_changed'); assert.equal((await yes(main, 'delete', await ask())).deleted, 1); assert.deepEqual(await ids(main), []);
+});
+
 test('the power goes out in the middle of putting together, at every note: the next start finishes, nothing is lost or there twice', async () => {
   for (let stop = 0; stop < 4; stop++) {
     const { main, side } = await twoProjects(); let steps = 0; const usage = api.__eval('moveMemoryUsage');
@@ -164,7 +183,7 @@ test('separating is cut off at every note, for the first folder and for a joined
 
 test('"keep only this one" for a note that both sides have keeps it, on either side', async () => {
   for (const side of ['there', 'here']) {
-    const a = folder('a'), b = folder('b'); await save(a, 'selbst'); await save(b, 'fern'); for (const cwd of [a, b]) fs.writeFileSync(path.join(group(cwd), 'gleich.md'), '---\nname: Gleich\ncreatedAt: 2026-01-01T00:00:00.000Z\nupdatedAt: 2026-01-0' + (cwd === a ? 1 : 2) + 'T00:00:00.000Z\n---\n\n' + (cwd === a ? 'von a' : 'von b') + '\n'); restart();
+    const a = folder('a'), b = folder('b'); await save(a, 'selbst'); await save(b, 'fern'); for (const cwd of [a, b]) fs.writeFileSync(path.join(group(cwd), 'gleich.md'), '---\nname: Gleich\ncreatedAt: 2026-01-01T08:00:00.000Z\nupdatedAt: 2026-01-0' + (cwd === a ? 1 : 2) + 'T09:00:00.000Z\n---\n\n' + (cwd === a ? 'von a' : 'von b') + '\n'); restart();
     await yes(a, 'merge', { project: key(b), drop: [{ side, id: 'gleich' }] }); assert.deepEqual(await ids(a), ['fern', 'gleich', 'selbst']); assert.equal((await api.readMemoryItem('gleich', 'project', a)).memory.body, side === 'there' ? 'von a\n' : 'von b\n', 'the chosen text, not the later one');
     fs.rmSync(api.paths.memory, { recursive: true }); restart();
   }

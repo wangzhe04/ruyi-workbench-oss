@@ -16,13 +16,13 @@ export function memoryCheckBadgeModel(check) {
   if (!check.checked) return { state: 'unavailable' };
   const reason = check.semantic && check.semantic.fallback ? check.semantic.fallback.reason : undefined;
   return {
-    state: 'done', matches: count(check.matchCount), core: count(check.coreActiveCount), fill: count(check.ruleFillCount),
+    state: 'done', matches: count(check.matchCount), core: count(check.coreActiveCount), fill: count(check.ruleFillCount), ...(count(check.pinnedCount) ? { given: count(check.pinnedCount) } : {}),
     candidates: count(check.candidateCount), project: count(check.projectMatches), global: count(check.globalMatches),
     fallback: Object.hasOwn(OWN_FALLBACK, reason) ? OWN_FALLBACK[reason] : KEYWORD_FALLBACK.has(reason) ? 'keyword' : '',
   };
 }
 
-const usedMemories = model => model.matches + model.core + model.fill;
+const usedMemories = model => model.matches + model.core + model.fill + (model.given || 0);
 const tCount = (t, count) => t(count === 1 ? 'memory.badge.summary.one' : 'memory.badge.summary', { count });
 // 没带上任何记忆、检索也没出岔子（或这条线程本来就关着记忆）：没有要说的，不占一行。
 const nothingToSay = model => model.state === 'disabled' || (model.state === 'done' && !usedMemories(model) && !model.fallback);
@@ -43,7 +43,8 @@ export function memoryCheckDetailLines(model, t) {
   if (model.state === 'unavailable') return [t('memory.check.unavailable')];
   const lines = [t('memory.check.done', { candidates: model.candidates, matches: model.matches, project: model.project, global: model.global })
     + (model.core > 0 ? t('memory.check.core', { core: model.core }) : '')
-    + (model.fill > 0 ? t('memory.check.fill', { fill: model.fill }) : '')];
+    + (model.fill > 0 ? t('memory.check.fill', { fill: model.fill }) : '')
+    + (model.given > 0 ? t('memory.check.given', { given: model.given }) : '')];
   if (DETAIL_LINE[model.fallback]) lines.push(t(DETAIL_LINE[model.fallback]));
   return lines;
 }
