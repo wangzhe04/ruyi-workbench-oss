@@ -133,7 +133,7 @@ const profile = path.join(os.tmpdir(), 'wcw-dom-smoke-profile-' + PORT);
       // 的工厂建出来的（静态 HTML 里 #threadChips 是个空 div），引擎那一枚的值由 /api/status 的
       // 引擎路由现算。121-K5：判据从退役的 #modelChip 的 title 换成它 —— 钉的事实一个字没变：
       // JS boot ＋ API ＋ 渲染这一整条链活着。
-      const chipHost = dom.match(/<div id="threadChips"[\s\S]*?<\/div>\s*<div id="contextMeter"/);
+      const chipHost = dom.match(/<div id="threadChips"[\s\S]*?<div id="contextMeter"/);   // the chip of the remembered things stands between the two
       // 走查 U15:芯片的值带上了 title(英文长值被省略号截断时悬停能看全),span 上多一个属性 —— 正则放宽到允许属性。
       const engineChip = chipHost && chipHost[0].match(/data-chip="engine"[\s\S]*?<span class="steward-chip-value"[^>]*>([^<]*)</);
       ok(!!engineChip && /Claude (?:CLI|Code)|Kimi/.test(engineChip[1]),
