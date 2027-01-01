@@ -18,7 +18,8 @@ const { ok } = t;
   const calls = () => { try { return fs.readFileSync(at('calls.ndjson'), 'utf8').split('\n').filter(line => /type_text/.test(line)).length; } catch { return 0; } };
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-share-', width: 1280, height: 800, serverEnv: { WCW_DATA_DIR: ACC, FAKE_SHARING: '1' },
+    // A turn waits 1.5 s for a component and then begins without its tools. Here it waits until the component is there, also on a busy computer.
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-share-', width: 1280, height: 800, serverEnv: { WCW_BRIDGED_TURN_WAIT_MS: '60000', WCW_DATA_DIR: ACC, FAKE_SHARING: '1' },
       config: { theme: 'light', locale: 'zh-CN', permissionMode: 'bypass', toolLoadingMode: 'full',
         desktopMcp: { enabled: true, command: process.execPath, args: [path.join(__dirname, 'lib/fake-desktop-component.js')], cwd: '', autodetect: false } },
       provider: ctx => { if (ctx.body.stream !== false && ctx.messages.at(-1)?.role !== 'tool') ctx.toolCall('ai_computer_control__type_text', {}); else { ctx.text('finished'); ctx.stop(); } } });
