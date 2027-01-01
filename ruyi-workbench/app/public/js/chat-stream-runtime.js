@@ -894,8 +894,7 @@ export function createChatStreamRuntime(deps = {}) {
       const said = await sayToThread({ sessionId: turnSessionId, message, workRef, sendId, begun, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
         ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
         ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
-      }, { signal: turnAbort.signal });
-      options.spoken?.taken();
+      }, { signal: turnAbort.signal }); options.spoken?.taken();
       if (!said.stream) throw Object.assign(new Error('said'), { said });   // 手上的快照旧了:它在跑或在等回答,话已经递进去了
       turnState.waiting = false;
       // Keep a bounded normalized event log for background replay. Returning to this session while
@@ -1080,13 +1079,12 @@ export function createChatStreamRuntime(deps = {}) {
         const turn = activeTurns.get(sessionId);
         Object.assign(press, { turn, text, observed: new Set() });
         r = await sayToThread({ sessionId, message: text, workRef, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
-        if (r.channel !== 'turn') break;
+        if (r.channel !== 'turn') { options.spoken?.taken(); break; }
         while (sendPreflight && sameSelection()) await sendPreflight;
         // An idle reply for the previous turn says nothing about the one just started.
         if (!sameSelection() || !activeTurns.has(sessionId) || activeTurns.get(sessionId) === turn) break;
       }
       // 排着队、还没被取用的，记在它那一回合上：人去看别的线程再回来，重放的事件里没有它（mountActiveTurn）。
-      if (r.channel !== 'turn') options.spoken?.taken();
       const receipt = acceptSteerReceipt(press, r, ownQueued);
       if (receipt.queued && composer) words.queued?.(sessionId, r.queueId, draft);
       // 旧现场的回包（包括 A→B→A）不画、不重发；但话到了就是到了，那条线程的草稿里不能还留着它。

@@ -11,11 +11,12 @@
 //   yes        while something waits to be allowed, a spoken yes only points at the card
 //   not taken  whatever nobody was given, or did not arrive, stands in the box again
 // Everything it touches is handed in: held by unit/talk.test.js without a page, by live-talk.browser.e2e.js in one.
-import { afterStop, bare, calledBy, firstSentences, isEcho, isHard, saysNo, saysStop, saysWrong, saysYes } from './talk-words.js';
+import { createTalkAbove } from './talk-above.js';
+import { createTalkQuick } from './talk-quick.js';
+import { afterStop, calledBy, firstSentences, isEcho, isHard, saysNo, saysStop, saysWrong, saysYes } from './talk-words.js';
 
 export const TALK_TIMES = Object.freeze({ used: 120000, talk: 60000, called: 15000, hand: 3000, pale: 8000, note: 6000, answer: 6000, page: 250, written: 10000, strangers: 3 });
-const QUIETLY = ['idle', 'long', 'left', 'replaced', 'changed'];   // the line was shut because nobody needed it: no trouble
-const ONE_SECOND = 16000, MM = /^(?:好|行|收到|嗯|没问题|当然|可以|明白|知道|稍等|的|了|呀|啊|呢|吧|嘞|ok(?:ay)?|sure|gotit|right|alright|yes|noproblem|onit)*(?:我|(?:我(?:来(?!自)|去|让|叫|帮|给|先|安排|马上|这就)|马上|这就|立刻|交给我|让[它他她]|安排(?!在)).{0,6}|i|im|let|(?:ill|iwill|letme).{0,8})?$/iu;   // so far it has only said yes to it, or that it will
+const ONE_SECOND = 16000;
 
 // ears(local, on) → talk-ear.js. ear() → { local, name, sounds } | null: what can hear on this computer. cloud(): another service was chosen for speech.
 // place() → { kind: thread|steward|new, id, title, turn, runs }: turn and runs of the thread in view. rows() → [{ sessionId, name, mark, says, turn }]. waits(id) → what stands open there: 'permission', 'hard' (a question
@@ -27,13 +28,9 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   front = () => true, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms), drop = clearTimeout, keep = () => {}, others = () => {}, setup = () => {}, open = () => {}, show = () => {}, errText = error => String(error?.message || error) }) {
   let listener = null, mine = null, listening = false, holding = false, starting = null, since = 0;
   let used = now(), talkUntil = 0, calledUntil = 0, named = false, away = false, strangers = 0, echoes = 0, chosen = null, chosenAt = '';
-  let paling = null, waiting = null, chain = Promise.resolve(), generation = 0, lastVoice = now(), deafUntil = 0;
+  let waiting = null, chain = Promise.resolve(), generation = 0, lastVoice = now(), deafUntil = 0;
   const looking = new Set();                // requests that ask whom a sentence is for
-  const pending = new Set();                // sentences that were named and have some seconds left. shown: the one whose line stands above the box
-  let shown = null;
   const unfinished = new Set();             // sentences whose words have not come yet, or that nobody has been given yet
-  let asking = null, before = null, offered = null, lineRests = 0;       // the sentence that the service answers now, and the one before while the next is being spoken; when it failed, it is left alone for a minute
-  const service = () => (mine?.line && now() >= lineRests ? line() : null);
   const given = new Map(), toSay = [];      // threads that work on something that was said; what is to be read aloud once nobody speaks
 
   /* ═════ who hears it, and when ═════ */
@@ -55,8 +52,14 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   function paint() {
     const to = target(), on = listening || holding; drop(beat); beat = on ? later(paint, 5000) : null;
     face.edge(!on && (!starting || generation !== begun) ? null : { to: nameOf(to), state: holding ? 'held' : starting ? 'starting' : attends() ? 'open' : away ? 'away' : 'name',
-      minutes: listening ? Math.floor((now() - since) / 60000) : 0, name: config().liveTalkName, service: service() ? mine.line : '' });
+      minutes: listening ? Math.floor((now() - since) / 60000) : 0, name: config().liveTalkName, service: quick.service() ? mine.line : '' });
   }
+
+  const above = createTalkAbove({ times: TALK_TIMES, config, t, face, later, drop, errText, nameOf, choices, say, give, send, talking, mine: () => { strangers = 0; } });
+  const { note, clearWords, comesBack, takeBack, elsewhere } = above;
+  // A service that answers at once. handOn: the sentence goes the usual way after all, in its turn; not when live talk was switched off meanwhile.
+  const quick = createTalkQuick({ times: TALK_TIMES, config, t, face, line, chosen: () => Boolean(mine?.line), waits, show, now, later, drop, send, elsewhere, takeBack, clearWords, comesBack, note, quiet, paint, speak,
+    handOn: one => { const was = offs; chain = chain.then(() => (was === offs ? send(one, one.words, one.how) : face.keep(one.words))).catch(problem => comesBack(one.words, problem)); } });
 
   /* ═════ the microphone ═════ */
   async function start() {
@@ -107,14 +110,10 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       if (holding) { holding = false; others(false); }
       offs += 1; takeBack(); clearWords(); for (const look of looking) look.over = true;
       for (const one of unfinished) { one.aside = true; if (!one.done && one.soFar) { one.boxed = one.soFar; face.keep(one.soFar); } }
-      for (const one of [before, asking]) if (unsettled(one) && one.words) { drop(one.patience); one.line = null; one.handed = true; face.keep(one.words); }
-      unfinished.clear(); drop(waiting); waiting = null; shut();
+      quick.toBox(); unfinished.clear(); drop(waiting); waiting = null; shut();
     }
     else { for (const one of unfinished) if (!one.done) one.aside = true; if (!holding) listener?.release(); rest(); }
-    for (const one of [before, asking]) cutShort(one);
-    asking = before = null;
-    if (mine?.line) line()?.shut();
-    paint();
+    quick.leave(); paint();
   }
   async function hold() {
     if (holding) return;
@@ -142,11 +141,10 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const goOn = one => { if (one.hushed && !one.held) reader.resume(one.hushed); one.hushed = null; };
   // What is said about it is no more than news: a sentence that was just named keeps its line.
   function stop(one) {
-    const read = reader.hush() || one.hushed, waits_ = pending.size > 0 || looking.size > 0 || toSay.length > 0; toSay.length = 0;
+    const read = reader.hush() || one.hushed, waits_ = above.waits || looking.size > 0 || toSay.length > 0; toSay.length = 0;
     takeBack(); for (const look of looking) look.over = true; one.soFar = '';
-    hangUp(one); one.kept = null; clearWords();
-    const open_ = [before, asking].filter(unsettled), next = waits_ || open_.length > 0; asking = before = null; service()?.cancel();
-    for (const was of open_) { drop(was.patience); was.line = null; was.handed = true; if (was.words) face.keep(was.words); }
+    quick.hangUp(one); one.kept = null; clearWords();
+    const next = quick.toBox() || waits_; quick.service()?.cancel();
     Promise.resolve(quiet()).then(letGo => {
       const says = letGo ? { text: t('talk.letGo') } : read ? { text: t('talk.silent'), acts: read.service ? [] : [{ label: t('talk.readOn'), run: () => reader.resume(read) }] } : next ? { text: t('talk.takenBack') } : one.open ? { text: t('talk.nothingToStop') } : null;
       if (says) note({ ...says, news: true });
@@ -161,7 +159,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       if (away && now() - lastVoice > TALK_TIMES.talk) { away = false; strangers = 0; }     // a minute of quiet: whoever talked to somebody else has done so
       Object.assign(one, { to: part?.to || target(), front: front(), held: holding, open: holding || part?.open === true || attends(), part, deaf: now() < deafUntil, read: '', kept: [], calls: [] });
       overhear(one);
-      if (one.held && !mine?.local) talkTo(one);
+      if (one.held && !mine?.local) quick.talkTo(one);
       unfinished.add(one); lastVoice = now();
       if (echoes < 2) one.silent = hush(one);         // twice it was Ruyi's own voice: from then on only words silence it
       paint();
@@ -176,14 +174,13 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       if (one.stopped && !(words = afterStop(words, true))) return;
       const echo = isEcho(text, overhear(one));
       if (reader.reading() && !echo) hush(one);
-      if (one.open && !echo) { one.soFar = words; face.words(words, { pale: false }); if (words && !saysStop(words)) talkTo(one); }
+      if (one.open && !echo) { one.soFar = words; face.words(words, { pale: false }); if (words && !saysStop(words)) quick.talkTo(one); }
     },
     // A service hears nothing before the words are known here: no knock, no echo, no "stop", nothing that was said to somebody else.
-    sound(one, samples) { if (one.line) one.line.feed(samples); else if (one.kept && service()) one.kept.push(samples); },
-    // It looks finished: the service begins to think. Nothing that it asks for is done before the sentence has really ended.
-    pause(one) { if (!one.open || one.stopped) return; face.words(null, { pale: true }); if (one.line && one.line.finish()) { one.finished = true; asks(one); } },
-    back(one) { if (!one.open || one.stopped) return; face.words(null, { pale: false }); if (one.finished) { Object.assign(one, { finished: false, answered: false, called: false, over: false, ended: false, reply: '', cutOff: false, calls: [] }); if (asking === one) asking = null; one.line?.cancel(); one.line?.begin(); } },
-    nothing(one) { hangUp(one); unfinished.delete(one); goOn(one); if (one.held) clearWords(); speak(); rest(); },
+    sound(one, samples) { if (one.line) one.line.feed(samples); else if (one.kept && quick.service()) one.kept.push(samples); },
+    pause(one) { if (!one.open || one.stopped) return; face.words(null, { pale: true }); quick.pause(one); },
+    back(one) { if (!one.open || one.stopped) return; face.words(null, { pale: false }); quick.back(one); },
+    nothing(one) { quick.hangUp(one); unfinished.delete(one); goOn(one); if (one.held) clearWords(); speak(); rest(); },
     end(one, text, error) {
       lastVoice = now(); one.done = true;
       chain = chain.then(() => take(one, text, error)).catch(problem => { if (text) comesBack(text, problem); else note({ text: errText(problem) }); }).finally(() => { unfinished.delete(one); one.part = null; speak(); paint(); }).catch(() => {});   // one sentence that goes wrong is one sentence
@@ -194,96 +191,11 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     lost(error) { unfinished.clear(); const was = listening || holding; listening = false; if (holding) others(false); shut(); clearWords(); paint(); if (was || error) note({ text: t(micKey(error)) }); },
   };
 
-  /* ═════ a service that answers at once (js/talk-line.js) ═════ */
-  function talkTo(one) {
-    const to = service(); if (!to || one.line || !one.kept) return;
-    const last = asking; asking = null;
-    if (last && last !== one) { if (last.answered) { cutShort(before); before = last; } else { to.cancel(); instead(last); } }      // the next sentence, and nothing came for the last one: that one goes the usual way
-    one.line = to; to.begin(); for (const part of one.kept) to.feed(part); one.kept = null;
-  }
-  // The sentence was not for it. The one before is the one that is answered again.
-  function hangUp(one) {
-    if (!one.line) return;
-    if (one.finished) one.line.cancel(); else one.line.drop();
-    one.line = null; if (asking === one) asking = null;
-    if (!asking && before) { asking = before; before = null; if (asking.ended) asking.over = true; if (asking.over && !asking.called && !asking.handed) replied(asking); }
-  }
-  // Nobody has it yet, and its answer has not come to an end: it may still have been about to ask for something.
-  // ended: the answer came to its end while the next sentence was being spoken. If that was no more than 好的, nobody has said so to the person.
-  const yesOnly = one => !one.answered || one.words === undefined || MM.test(bare(one.reply)), unsettled = one => Boolean(one) && !one.handed && !one.called && !one.over && !(one.ended && !yesOnly(one));
-  // And now the end will not come any more: the next sentence has begun, or the line is gone. It had said no more than 好的: the sentence goes the usual way. It had begun
-  // to say something: nobody knows what it would have done, so the words stand in the box.
-  function cutShort(one) {
-    if (!unsettled(one)) return false;
-    if (yesOnly(one)) return instead(one);
-    drop(one.patience); one.line = null; one.handed = true; face.keep(one.words);
-    return false;
-  }
-  function asks(one) { const last = before; before = null; asking = one; if (last !== one) cutShort(last); }
-  const answered = one => { one.answered = true; drop(one.patience); };
-  function converse(one, words, how) {
-    talkTo(one); if (!one.line) return false;
-    if (!one.finished && !one.line.finish()) { one.line = null; return false; }
-    Object.assign(one, { finished: true, words, how }); asks(one);
-    if (!one.answered) { face.words(words, { pale: true }); one.patience = later(() => { if (!one.answered && one.line) lineFails('late', one); }, TALK_TIMES.answer); }
-    if (one.over && !one.called) replied(one);                // it was quicker than the recognizer
-    for (const call of one.calls.splice(0)) void carryOut(one, call);
-    return true;
-  }
-  // The five things it can ask for. The words that are handed on are those of the person, not its own.
-  async function carryOut(one, { id, name }) {
-    const tell = became => one.line?.answer(id, became), to = one.to;
-    if (name === 'stop') { takeBack(); tell('quiet'); const letGo = await Promise.resolve(quiet()).catch(() => false); if (letGo) note({ text: t('talk.letGo') }); return; }
-    if (name === 'ask_confirm') { const open_ = to.kind === 'thread' && ['permission', 'hard'].includes(waits(to.id)); if (open_) { show(to.id); note({ text: t('talk.pressYes') }); } tell(open_ ? 'press' : 'none'); return; }
-    if (one.handed) { tell('given'); return; }            // one sentence is handed on once
-    one.handed = true; clearWords();
-    const fresh = name === 'start_work' && to.kind === 'thread' && !to.picked;
-    try { tell(fresh ? elsewhere({ kind: 'new', id: '', aside: true }, one.words, one, false) : await send(one, one.words, { sure: true, held: one.held }) || 'unsure'); }
-    catch (problem) { comesBack(one.words, problem); tell('refused'); }
-  }
-  // What it says stands above the box. When it has only talked, whoever wanted something done hands the words on with one press.
-  function replied(one, words = one.reply, over = true) {
-    const acts = over && one && !one.called && !one.handed && one.words !== undefined ? [{ label: t('talk.handOn'), run: () => { instead(one); } }] : [];
-    clearWords(); offered = acts.length ? one : null; note({ text: one?.cutOff ? t('talk.byRecord') : t('talk.says', { name: config().liveTalkName, words }), news: !one?.cutOff, lasts: !over, ms: acts.length ? TALK_TIMES.pale * 2 : undefined, acts });
-  }
-  // Nothing came of it there: the sentence goes the way it goes without a service. → false when its words are not known yet, or it was handed on.
-  function instead(one) {
-    drop(one.patience); one.line = null; one.kept = null; if (asking === one) asking = null;
-    if (one.words === undefined || one.handed) return false;
-    one.handed = true; if (offered === one) { offered = null; note(null); }           // its button has no more to do
-    const was = offs;
-    chain = chain.then(() => (was === offs ? send(one, one.words, one.how) : face.keep(one.words))).catch(problem => comesBack(one.words, problem));
-    return true;
-  }
-  // The line is gone, or too slow. For a minute the next sentences do without it, too.
-  function lineFails(code, one = asking) {
-    const quietly = QUIETLY.includes(code);
-    if (!quietly) lineRests = now() + TALK_TIMES.talk;
-    if (code === 'late') line()?.cancel();
-    paint();
-    const last = before; before = null;
-    const goesOn = [last, one].map(cutShort).includes(true);
-    if (asking === one) asking = null;
-    if (goesOn) return;
-    if (!quietly && code !== 'late') note({ text: t('talk.lineLost') });
-  }
-
-  /* ═════ the line above the box, and the words in it ═════ */
-  // One line at a time. That of a sentence with some seconds left is not covered by news, and comes back after anything else.
-  function note(says) {
-    if (shown && (!says || says.quiet || says.news)) return;
-    face.note(says);
-    if (shown) { const mine_ = shown; later(() => { if (shown === mine_) face.note(mine_.line); }, 1500); }
-  }
-  function clearWords() { drop(paling); paling = null; if (shown) face.words(shown.words, { pale: true }); else face.words(''); }
-  // It reached nobody: it stands in the box, with the reason.
-  function comesBack(words, problem) { clearWords(); face.keep(words); note({ text: errText(problem) }); }
-
   /* ═════ one sentence ═════ */
   async function take(one, text, error) {
-    if (one.deaf) { hangUp(one); goOn(one); return; }        // said into the microphone of another window
-    if (error) { hangUp(one); clearWords(); goOn(one); note({ text: errText(error) }); return; }
-    if (!text) { hangUp(one); clearWords(); goOn(one); if (one.held) note({ text: t('composer.voice.error.empty') }); return; }
+    if (one.deaf) { quick.hangUp(one); goOn(one); return; }        // said into the microphone of another window
+    if (error) { quick.hangUp(one); clearWords(); goOn(one); note({ text: errText(error) }); return; }
+    if (!text) { quick.hangUp(one); clearWords(); goOn(one); if (one.held) note({ text: t('composer.voice.error.empty') }); return; }
     const call = heardBy(text), sure = one.sure = one.held || Boolean(call) || one.part?.sure === true;
     let words = call ? call.rest : text; const left = afterStop(words, one.stopped === true);
     if (one.stopped || left !== words.trim()) {           // also with another program in front, when Ruyi moves the mouse there
@@ -291,16 +203,16 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       words = left; if (!words) { clearWords(); return; }     // 等一下，把标题改短: the rest is a sentence like any other
     }
     // Its own voice. That was silenced when the piece began, so what goes on for longer is somebody who uses the same words.
-    if (!sure && isEcho(text, one.read) && !(one.silent && one.voiceEnd > ONE_SECOND)) { echoes += 1; hangUp(one); clearWords(); goOn(one); return; }
+    if (!sure && isEcho(text, one.read) && !(one.silent && one.voiceEnd > ONE_SECOND)) { echoes += 1; quick.hangUp(one); clearWords(); goOn(one); return; }
     if (!sure && !one.open) { clearWords(); goOn(one); return; }        // only the name is listened for: whatever else was said is gone
-    if (one.aside) { hangUp(one); clearWords(); if (words) face.keep(words); return; }
+    if (one.aside) { quick.hangUp(one); clearWords(); if (words) face.keep(words); return; }
     if (call) { talking(one, true); calledUntil = now() + TALK_TIMES.called; }
-    if (call && !words) { hangUp(one); clearWords(); note({ text: t('talk.yes') }); return; }     // 如意 — and then nothing: it listens
-    if (pending.size && saysWrong(words)) { hangUp(one); takeBack(); note({ text: t('talk.takenBack') }); return; }
+    if (call && !words) { quick.hangUp(one); clearWords(); note({ text: t('talk.yes') }); return; }     // 如意 — and then nothing: it listens
+    if (above.waits && saysWrong(words)) { quick.hangUp(one); takeBack(); note({ text: t('talk.takenBack') }); return; }
     echoes = 0;
     const how = { sure, held: one.held };
-    if (!(one.to.kind === 'thread' && waits(one.to.id)) && converse(one, words, how)) return;
-    hangUp(one);
+    if (!(one.to.kind === 'thread' && waits(one.to.id)) && quick.converse(one, words, how)) return;
+    quick.hangUp(one);
     await send(one, words, how);
   }
 
@@ -308,7 +220,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   async function send(one, words, { sure, held }) {
     const to = one.to, asks = to.kind === 'thread' ? waits(to.id) : '';
     if (held || sure && (to.picked || to.kind === 'new' || asks) || ['permission', 'hard'].includes(asks) && (saysYes(words) || saysNo(words))) return give(to, words, one);
-    if (!shown) face.words(words, { pale: true }); if (!one.cutOff) note({ text: t('talk.looking'), quiet: true });
+    if (!above.taken) face.words(words, { pale: true }); if (!one.cutOff) note({ text: t('talk.looking'), quiet: true });
     const look = { over: false }; looking.add(look);
     let found;
     try { found = await aim({ message: words, sure, ...(to.kind === 'thread' ? { sessionId: to.id } : {}) }); } finally { looking.delete(look); if (!one.cutOff) note(null); }
@@ -318,7 +230,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (found.to === 'steward') return give({ kind: 'steward', aside: to.kind !== 'steward' || to.aside }, rest_, one);
     if (found.to === 'thread') return elsewhere(named(found.id), rest_, one, found.by === 'steward' && to.kind === 'thread');
     if (found.to === 'new') return elsewhere({ kind: 'new', aside: true }, rest_, one, to.kind === 'thread');
-    if (found.to === 'ask') return which(found.ids.map(named), rest_, one);
+    if (found.to === 'ask') return above.which(found.ids.map(named), rest_, one);
     if (found.to === 'nobody') return stranger(one, words, found.by);
     clearWords(); face.keep(words); note({ text: t('talk.unclear') }); return 'unsure';
   }
@@ -352,46 +264,11 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     } catch (problem) { given.delete(to.id); comesBack(words, problem); return 'refused'; }
   }
 
-  // A sentence that waits some seconds, with its line. A question whose line goes is over: its words go into the box.
-  function wait(words, ms, asks, run) {
-    for (const one of [...pending]) if (one.asks) { off(one); face.keep(one.words); }
-    const one = { words, asks, timer: later(() => { if (!pending.has(one)) return; const next = one.next; one.next = null; off(one); void Promise.resolve(run()).finally(next); }, ms) };
-    pending.add(one); shown = one; face.words(words, { pale: true });
-    return one;
-  }
-  function off(one) { drop(one.timer); pending.delete(one); if (shown === one) { shown = null; face.note(null); face.words(''); one.next?.(); } }
-  function lineOf(one, says) { one.line = { ...says, lasts: true }; face.note(one.line); }
-  // By voice: all of them. The words stay with the person.
-  function takeBack() { const all = [...pending]; for (const one of all) { off(one); face.keep(one.words); } return all.length > 0; }
-  // Not in view: it is named, and three seconds go by.
-  function elsewhere(to, words, one, handedBack) {
-    const mine_ = wait(words, TALK_TIMES.hand, false, () => give(to, words, one));
-    say(t('talk.sayTo', { name: nameOf(to) }));
-    lineOf(mine_, { text: t(to.kind === 'new' ? 'talk.willNew' : handedBack ? 'talk.willMoved' : 'talk.will', { name: nameOf(to) }), acts: [
-      { label: t('talk.other'), run: () => { off(mine_); pick(words, one); } },
-      ...(one.to.kind === 'thread' && one.to.id !== to.id ? [{ label: t('talk.stay'), run: () => { off(mine_); void give(one.to, words, one); } }] : []),
-      { label: t('talk.no'), run: () => { off(mine_); face.keep(words); note({ text: t('talk.takenBack') }); } }] });
-    return 'named';
-  }
-  function which(two, words, one) {
-    talking(one);
-    const mine_ = wait(words, TALK_TIMES.pale * 2, true, () => { face.keep(words); note({ text: t('talk.unclear') }); });
-    lineOf(mine_, { text: t('talk.which'), acts: [...two.map(to => ({ label: nameOf(to), run: () => { off(mine_); void give(to, words, one); } })), { label: t('talk.no'), run: () => { off(mine_); face.keep(words); } }] });
-    return 'unsure';
-  }
-  function pick(words, one) { face.words(words, { pale: true }); face.targets(choices(), to => { void give(to, words, one); }, () => { clearWords(); face.keep(words); }); }
-
   // Nobody knows whether it was said to Ruyi, or it surely was not: nothing happens. The words stay for some seconds.
   function stranger(one, words, why) {
     strangers += 1; goOn(one);
     if (strangers >= TALK_TIMES.strangers) { away = true; talkUntil = 0; clearWords(); note({ text: t('talk.stepsBack', { name: config().liveTalkName }) }); return; }
-    if (shown) { shown.next = () => perhaps(one, words, why); return; }       // the line is taken: it is asked afterwards
-    perhaps(one, words, why);
-  }
-  function perhaps(one, words, why) {
-    face.words(words, { pale: true }); drop(paling); paling = later(clearWords, TALK_TIMES.pale);
-    note({ text: t(why === 'protected' ? 'talk.protected' : why === 'no_model' ? 'talk.noModel' : 'talk.notMine', { name: config().liveTalkName }), ms: TALK_TIMES.pale,
-      acts: [{ label: t('talk.itWas'), run: () => { strangers = 0; send(one, words, { sure: true, held: false }).catch(problem => comesBack(words, problem)); } }] });
+    above.perhaps(one, words, why);
   }
 
   /* ═════ what it says ═════ */
@@ -441,31 +318,11 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     touched() { used = now(); },
     // Ruyi has begun to read aloud, or has stopped.
     voice(reads) { if (listener) listener.guard = reads; if (!reads) later(speak, 0); },
-    // What comes back over the line, of the sentence that is asked about now (js/talk-line.js drops the rest).
-    called(call) { const one = asking || before; if (!one) return; answered(one); one.called = true; if (one.words === undefined) one.calls.push(call); else void carryOut(one, call); },
-    said(words, over) {
-      const one = asking;
-      if (one && over && !words && !one.called) { instead(one); return; }        // it had nothing to say to it
-      if (words && (one || before)) (one || before).cutOff = false;                // it speaks again, and nothing of that was cut off
-      if (one && words) answered(one);
-      if (one) one.over = over; else if (before) before.ended = over; if (one || before) (one || before).reply = words;       // before: the next sentence has begun, and it still speaks to the last one
-      if (words) replied(one || before, words, over);                              // whoever said the sentence before can still hand it on
-      if (over) later(speak, 0);
-    },
-    // It said that something is done, or handed over, and that is not so: it was cut off. What was said to it goes the usual way.
-    // After it has read the record for a question, the thread is not asked the same thing: one press does that.
-    unfounded(why, read = false) {
-      const one = asking || before, done = why !== 'handed';
-      if (one) one.cutOff = done;
-      if (one && done && read && !one.called && !one.handed) { answered(one); one.over = true; replied(one); later(speak, 0); return; }
-      if (done) note({ text: t('talk.byRecord') });
-      if (one && !one.called) { answered(one); instead(one); }
-    },
-    lineFails,
+    called: quick.called, said: quick.said, unfounded: quick.unfounded, lineFails: quick.lineFails,       // what comes back over the line to the service
     // The settings have changed: another service, or none; another name.
     // Is live talk switched on in Settings? When it is not any more, all of it ends at once, also what nobody hears or sees just now. → it has just ended
     allow(yes) { const ends = allowed && !yes; allowed = yes; if (ends) leave({ remember: false, atOnce: true }); return ends; },
-    async follow() { if (!mine) return; const next = await ear().catch(() => null); if (!next || !mine) return; const other_ = mine.line && mine.line !== next.line; mine = { ...mine, name: next.name, sounds: next.sounds, line: next.line }; if (other_) { line()?.shut(); lineFails('left'); } paint(); },
+    async follow() { if (!mine) return; const next = await ear().catch(() => null); if (!next || !mine) return; const other_ = mine.line && mine.line !== next.line; mine = { ...mine, name: next.name, sounds: next.sounds, line: next.line }; if (other_) { line()?.shut(); quick.lineFails('left'); } paint(); },
     // The microphone is held in another window of Ruyi: what is heard here meanwhile is said there.
     deafen(yes) { deafUntil = yes ? now() + TALK_TIMES.talk : 0; if (yes && !holding) for (const one of unfinished) if (!one.done) one.deaf = true; },
     // Another thread is in view. A sentence that has its receiver keeps him: he was named.

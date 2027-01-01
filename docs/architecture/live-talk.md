@@ -28,6 +28,7 @@
         talk-face.js  上边线、框里的字、框上面那一行、话筒的菜单；talk-page.js 把它们接到页面上
 ```
 
+- `talk.js` 把两块交出去：`talk-above.js` 管框上面那一行和等三秒的句子，`talk-quick.js` 管快答服务正在接的那一句。
 - `talk-words.js`、`talk-gate.js`、`04ig-talk-wire.js` 不碰页面、麦克风和请求。
 - `13ce-live-talk.js`、`13cf-talk-line.js` 挂在依赖环外（`LiveTalkHooks`）。
 - 说出口的话走打字的那几条路，权限、排队、提问、发送前保护都不另写一份。
