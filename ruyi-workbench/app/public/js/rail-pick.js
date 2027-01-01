@@ -56,9 +56,9 @@ export function createRailPick({ el, t, byId, rowOf = () => null, isLive = () =>
   function button(key, run, name = '') { const node = el('button', ('look-word ' + name).trim(), t(key)); node.type = 'button'; node.dataset.pick = key.slice(key.lastIndexOf('.') + 1); node.onclick = run; return node; }
   function draw() {
     for (const id of picked) if (!rowOf(id)) picked.delete(id);   // deleted in another window
-    const side = rail(), on = picked.size > 0 && works(); if (!side) return;
-    side.classList.toggle('is-picking', on);
-    if (!on) { bar?.remove(); bar = null; return; }
+    const side = rail(), on = picked.size > 0 && works() && Boolean(side);
+    side?.classList.toggle('is-picking', on);
+    if (!on) { bar?.parentNode?.classList.remove('is-picking'); bar?.remove(); bar = null; return; }   // another look: the list is no longer where it was
     const away = isAway();
     if (!bar || bar.parentNode !== side || bar.dataset.away !== String(away)) {
       bar?.remove(); bar = el('div', 'look-pick'); bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', t('rail.pick.bar')); bar.dataset.away = String(away);

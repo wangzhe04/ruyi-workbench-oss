@@ -59,6 +59,10 @@ test('a chosen thread that another window has deleted is no longer counted', asy
   const one = await several(); one.pick.toggle('a'); one.pick.toggle('b'); one.rows.delete('a'); one.pick.draw(); assert.equal(one.count(), '已选 1'); one.rows.delete('b'); one.pick.draw(); assert.equal(one.count(), '');
 });
 
+test('another look while something is chosen: the bar goes, too', async () => {
+  const one = await several(), side = doc.querySelector('.look-rail'); one.pick.toggle('a'); side.classList.remove('look-rail'); one.pick.clear(); one.pick.draw(); assert.equal(side.querySelector('.look-pick'), null); assert.ok(!side.classList.contains('is-picking'));
+});
+
 test('the hand: the mouse as long as it stands there, the keyboard as long as the focus is inside, the finger a moment longer', async () => {
   const { createHand } = await page.load('rail-hand.js'); let now = 1000, left = 0; const hand = createHand({ leave: () => { left += 1; }, now: () => now }), list = el('div'), inside = el('button'), outside = el('button'); list.append(inside); doc.body.append(list, outside);
   hand.hear(list); assert.equal(hand.on(), false);

@@ -21,12 +21,13 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       toasts = () => $$('.toast').map(txt).join(' | ');`;
     const ev = body => fx.evaluate(`(() => { ${tools} ${body} })()`), until = (expr, tries = 200) => fx.waitForEval(`(() => { ${tools} return (${expr}) || null; })()`, tries);
     const mouse = (type, x, y, modifiers = 0) => fx.cdp.send('Input.dispatchMouseEvent', { type, x, y, modifiers, ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) });
-    const spot = selector => fx.evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (!node) return null; node.scrollIntoView({ block: 'nearest' }); const box = node.getBoundingClientRect(), x = box.left + Math.min(box.width / 2, 90), y = box.top + box.height / 2, hit = document.elementFromPoint(x, y); return { x, y, hit: Boolean(hit) && (node.contains(hit) || hit.contains(node)) }; })()`);
-    const point = async selector => { const at = await spot(selector); if (!at || !at.hit) throw new Error('cannot be pressed: ' + selector); await mouse('mouseMoved', at.x, at.y); return at; };
+    const spot = selector => fx.evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (!node) return null; node.scrollIntoView({ block: 'nearest' }); const box = node.getBoundingClientRect(), x = box.left + Math.min(box.width / 2, 90), y = box.top + box.height / 2, hit = document.elementFromPoint(x, y); return { x, y, hit: Boolean(hit) && !node.disabled && (node.contains(hit) || hit.contains(node)), on: hit?.className || hit?.tagName || '' }; })()`);
+    const point = async selector => { let at = null; for (let i = 0; i < 20 && !at?.hit; i += 1) { if (i) await sleep(100); at = await spot(selector); } if (!at?.hit) throw new Error('cannot be pressed: ' + selector + ' ' + JSON.stringify(at)); await mouse('mouseMoved', at.x, at.y); return at; };   // the page may still be drawing, or what was pressed before is still on its way
     const press = async (selector, modifiers = 0) => { const at = await point(selector); await mouse('mousePressed', at.x, at.y, modifiers); await mouse('mouseReleased', at.x, at.y, modifiers); await sleep(60); };
     const leave = async () => { await mouse('mouseMoved', 900, 420); await sleep(80); }, title = n => `#railList li[data-session-id="${idOf(n)}"] .steward-board-thread-title`, task = name => `#railList li[data-mission-id="${taskId(name)}"] .rail-job-fold`;
+    const undo = async words => { const note = `$$('.toast').find(one => txt(one).includes(${JSON.stringify(words)}))?.querySelector('button')`; await until(note); await ev(`${note}.click(); return 1`); };
     const CTRL = 2, SHIFT = 8, head = () => ev(`return txt(document.getElementById('sessionTitle'))`);
-    await until(`lines().length > 30 && names('now')?.length === 8`);
+    await until(`lines().length > 30 && names('now')?.length === 8 && rail.querySelector('[data-mark="pin"]')`);   // what is pinned is known a moment later
 
     /* ── 1. as on the sample ── */
     const first = await ev(`return { parts: [...rail.children].map(one => one.dataset.group), heads: $$('#railList .rail-day h3').map(txt), now: names('now'), side: lines(part('now')).map(side), more: lines(part('now')).map(li => txt(li.querySelector('.rail-more'))), high: lines(part('now')).map(li => li.getBoundingClientRect().height), today: names('d:0'), order: txt(part('d:0').querySelector('.rail-order')), tail: txt(rail.lastElementChild), counts: txt(document.getElementById('railCounts')) }`);
@@ -83,18 +84,22 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
     /* ── 8. put away, and back ── */
     await press(title(10)); await press(title(6)); await press('.look-pick [data-pick="archive"]');
-    ok(Boolean(await until(`!line('${idOf(9)}') && !line('${idOf(10)}') && !document.querySelector('.look-pick')`)), 'put away: they are gone from the list'); ok(await ev(`return Boolean(line('${idOf(6)}')) && toasts().includes('已归档 2 条') && toasts().includes('1 条在运行或等你')`), 'what runs is left, and that is said ' + await ev(`return toasts()`));
-    await ev(`$$('.toast button').at(-1).click(); return 1`); ok(Boolean(await until(`line('${idOf(9)}') && line('${idOf(10)}')`)), 'taken back at once');
+    ok(Boolean(await until(`!line('${idOf(9)}') && !line('${idOf(10)}') && !document.querySelector('.look-pick')`)), 'put away: they are gone from the list'); ok(Boolean(await until(`line('${idOf(6)}') && toasts().includes('已归档 2 条') && toasts().includes('1 条在运行或等你')`)), 'what runs is left, and that is said ' + await ev(`return toasts()`));
+    await undo('已归档 2 条'); ok(Boolean(await until(`line('${idOf(9)}') && line('${idOf(10)}')`)), 'taken back at once');
     await press(title(9), CTRL); await press('.look-pick [data-pick="archive"]'); await until(`!line('${idOf(9)}')`); await leave();
     ok(Boolean(await until(`txt(document.getElementById('railArchivedBtn')) === '已归档 1' || txt(document.getElementById('railArchivedBtn')) === '已归档 2'`)), '「更多」 says how many were put away ' + await ev(`return txt(document.getElementById('railArchivedBtn'))`));
     await press('#appGearBtn'); await press('#railArchivedBtn'); ok(Boolean(await until(`names('away')?.includes('提成计算表') && rail.children.length === 1`)), 'and shows them'); await leave();
+    const menuOf = n => ev(`return [...line('${idOf(n)}').querySelectorAll('.steward-board-actions [data-action]')].map(one => one.dataset.action + ' ' + txt(one)).filter(one => /^(pick|archive) /.test(one)).join()`);
+    ok(await menuOf(9) === 'pick 选择,archive 放回列表', 'the menu of a line says what it does there ' + await menuOf(9));
     await press(title(9), CTRL); ok(await ev(`return txt(document.querySelector('.look-pick [data-pick="back"]')) === '放回列表'`), 'there one can put them back'); await press('.look-pick [data-pick="back"]'); await until(`!names('away')?.includes('提成计算表')`);
 await leave(); ok(Boolean(await until(`names('d:0')?.includes('提成计算表')`)), 'the last one was put back: the list itself again, and it stands in its day ' + JSON.stringify(await ev(`return [names('away'), names('d:0')]`)));
+    await ev(`document.getElementById('railBoardBtn').click(); return 1`); await until(`document.querySelector('.app-frame.rail-board')`); await sleep(200); await ev(`document.getElementById('railBoardBtn').click(); return 1`); await until(`!document.querySelector('.app-frame.rail-board') && line('${idOf(9)}')`);
+    ok(await menuOf(9) === 'pick 选择,archive 归档', 'the same after a look at the board ' + await menuOf(9));
 
     /* ── 9. to a task ── */
     await press(title(9), CTRL); await press(title(10)); await press('.look-pick [data-pick="move"]'); ok(same(await ev(`return $$('.rail-tasks-menu .look-item').map(txt).sort()`), ['三季度销售', '论文翻译', '合同归档', '官网改版'].sort()), 'the tasks that are there ' + await ev(`return $$('.rail-tasks-menu .look-item').map(txt)`));
     await ev(`$$('.rail-tasks-menu .look-item').find(one => txt(one) === '三季度销售').click(); return 1`); await leave(); ok(Boolean(await until(`txt(rail.querySelector('li[data-mission-id="${taskId('三季度销售')}"] .rail-job-number')) === '4' && !names('d:0').includes('提成计算表')`, 400)), 'two threads are in the task now');
-    await ev(`$$('.toast button').at(-1).click(); return 1`); ok(Boolean(await until(`names('d:0').includes('提成计算表') && txt(rail.querySelector('li[data-mission-id="${taskId('三季度销售')}"] .rail-job-number')) === '2'`, 400)), 'taken back');
+    await undo('移到「三季度销售」'); ok(Boolean(await until(`names('d:0').includes('提成计算表') && txt(rail.querySelector('li[data-mission-id="${taskId('三季度销售')}"] .rail-job-number')) === '2'`, 400)), 'taken back');
 
     /* ── 10. delete ── */
     await press(title(10), CTRL); await press(title(16)); await press(title(5)); await press('.look-pick [data-pick="delete"]'); ok(Boolean(await until(`txt(document.querySelector('.confirm-panel .confirm-body')).includes('2 条')`)), 'it asks once, with the number of those that will go ' + await ev(`return txt(document.querySelector('.confirm-panel'))`));

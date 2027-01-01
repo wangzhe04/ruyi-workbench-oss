@@ -912,6 +912,7 @@
 /* the three dots take the place of a time; a word moves aside for them */
 :root[data-look="next"] .rail-list .steward-board-thread:is(:hover, :focus-within, .is-actions-open) .rail-word { margin-right: 20px; }
 :root[data-look="next"] .rail-list .steward-board-thread-head > .steward-board-more { position: absolute; z-index: 1; right: 6px; top: calc((var(--look-row) - 24px) / 2); width: 24px; height: 24px; margin: 0; }
+:root[data-look="next"] .rail-list .steward-board-thread-head > .steward-board-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }   /* beside the time, not over it */
 /* while one looks for something: below the name, where the words were found */
 :root[data-look="next"] .rail-list .rail-search-snippet { margin: 0; padding: 0 10px 2px 34px; line-height: 20px; color: var(--ink-2); }
 :root[data-look="next"] .rail-list .rail-search-snippet:last-child { padding-bottom: 8px; }
@@ -959,7 +960,7 @@
 
 /* the menus: lifted a little, lines of one height */
 :root[data-look="next"] :is(.app-gear-menu, .popover, .steward-chip-menu, .steward-shield-menu, .steward-menu, .steward-target-picker), :root[data-look="next"] .rail-list .steward-board-thread.is-actions-open .steward-board-actions { background: var(--look-lift); border: 0; border-radius: var(--r-lg); box-shadow: var(--look-shadow); }
-:root[data-look="next"] .rail-list .steward-board-thread.is-actions-open .steward-board-actions { padding: 8px; min-width: 176px; scroll-margin-bottom: 32px; }
+:root[data-look="next"] .rail-list .steward-board-thread.is-actions-open .steward-board-actions { padding: 8px; min-width: 176px; scroll-margin-bottom: 32px; opacity: 1; }
 :root[data-look="next"] .rail-list .steward-board-thread.is-actions-up .steward-board-actions { top: auto; bottom: calc(100% - 8px); }
 :root[data-look="next"] .rail-list .is-actions-open .steward-board-actions .steward-board-btn { min-height: var(--tap-min); padding: 0 12px; gap: 8px; font-size: var(--fs-sm); color: var(--ink); border-radius: var(--r-sm); }
 :root[data-look="next"] .rail-list .is-actions-open .steward-board-actions .steward-board-btn:hover { background: var(--look-hover); }
