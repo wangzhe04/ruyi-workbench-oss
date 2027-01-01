@@ -137,7 +137,7 @@ async function threadFolderSuccessor(sessionId, folder, config) {
   const next = await openThread({ by: old.createdBy === 'steward' ? 'steward' : 'user', title, cwd: folder.cwd, messages: old.messages, engineRoute: old.engineRoute, threadEffort: old.threadEffort ?? null, shape(made) {
     for (const key of ['engineRouteScope', 'permissionMode', 'desktopTools', 'skills', 'memories', 'memoriesExplicit', 'memoryExclusions', 'memoryPins', 'stewardTaint']) if (old[key] !== undefined) made[key] = structuredClone(old[key]);
     // An import forgets who said a sentence (02 sanitizeImportedSessionMessages). Here it stays known: what the steward or a notice said is not the person's word.
-    made.messages = old.messages.map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
+    made.messages = old.messages.map(({ unheard, heardIn, heardMaybe, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
     made.relatedSessionId = old.id;
   } });
   folder.secondLost = await SecondFolderHooks.carry?.(old, next, config) || '';   // said by the page, with the answer to the press

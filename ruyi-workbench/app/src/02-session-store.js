@@ -4080,9 +4080,9 @@ function noteOthersInFolder(summary, folder, workingDir) {
   return summary;
 }
 
-// 插话的标记。unheard:引擎还没读到(05)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
-const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
-const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
+// 插话的标记。unheard:true 是引擎没有读到;'maybe' 是给过程序、不知道模型读到没有(05a claudePutIn)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用;heardMaybe:那之前就可能给过一次。
+const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { const maybe = row.unheard === 'maybe'; delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) { row.heardIn = turnSeq; if (maybe) row.heardMaybe = true; } } };
+const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = row.heardMaybe ? 'maybe' : true; delete row.heardIn; delete row.heardMaybe; } };
 // 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
 const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL', 'LS', 'TodoWrite', 'SetTodoList', 'AskUserQuestion']);
 const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
@@ -5429,7 +5429,7 @@ function sanitizeImportedSessionMessages(raw) {
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
     // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b-cli-turn-prep unheardWords)。
-    .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
+    .map(({ unheard, heardIn, heardMaybe, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 
 // 导入的线程接着原来的回合号往下数。从 0 数起的话,新说的一句会和一句旧话同号,撤回它时会从旧话那里截断,整段导入的对话都没了。
@@ -7831,7 +7831,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   const together = messages.slice(cutIndex).filter(m => m && m.role === 'user' && Number(m.turnSeq) === target);
   const sentence = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
   // 插话里引擎没读到的,或者只有这次也撤掉的回合读到过的,随这句话一起还给用户:不然哪里都没有了。
-  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard === true || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
+  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
   // A sequence gap can be a checkpoint explicitly kept in a previous rewind.
   const discarded = new Set();
   let unnumbered = false;

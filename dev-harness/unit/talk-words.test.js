@@ -109,11 +109,11 @@ test('a call is sure before a pause or a request; names of one sign, English one
 });
 
 test('numbers, written in one way or the other', () => {
-  for (const [text, read] of [['1200000', '一百二十万'], ['12.5%', '百分之十二点五'], ['120万元', '合计一百二十万元']]) assert.equal(words.isEcho(text, read), true, text); assert.equal(words.isEcho('两个', '合计12个'), false);
+  for (const [text, read] of [['1200000', '一百二十万'], ['12.5%', '百分之十二点五'], ['120万元', '合计一百二十万元']]) assert.equal(words.isEcho(text, read), true, text); assert.equal(words.isEcho('两个', '合计12个'), false); assert.equal(words.isEcho('3.5万', '合计35万元'), false); assert.equal(words.isEcho('3.5万', '合计三点五万元'), true);
 });
 
 test('what nobody takes back, in words that were missing', () => {
-  for (const text of ['卖出所有股票', '把合同传真给他', '给小王开通管理员', 'post the announcement', 'make Alice an admin', 'sell it all']) assert.equal(words.isHard(text), true, text); assert.equal(words.saysYes('Go for it'), true); assert.equal(words.isHard('这个卖点写得更短'), false);
+  for (const text of ['传给客户', '把合同传出去', '把合同传至客户群', '给客户传一份合同', '把合同传群里', '把照片传到群里', '销户', '卖出所有股票', '把合同传真给他', '给小王开通管理员', 'post the announcement', 'make Alice an admin', 'sell it all']) assert.equal(words.isHard(text), true, text); assert.equal(words.saysYes('Go for it'), true); assert.equal(words.isHard('这个卖点写得更短'), false);
 });
 
 test('a file name is written, not spoken', () => {

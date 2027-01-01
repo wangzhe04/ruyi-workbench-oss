@@ -9054,13 +9054,17 @@ function normalizeDesktopPythonCandidate(raw) {
   return candidate;
 }
 // ② 「优先 Full、core 兜底、拿到 Full 就收工」这条挑人规则的唯一实现。offer 返回 true = 可以收工。
-function desktopPythonPicker() {
-  let selected = null;
+// last: the one that this program found last. Too slow to answer is not "not there": when it only had no time it stays, until it answers that it
+// cannot do it or its file is gone. Another program in its place would end the component that runs, so the others are not even asked then. Only
+// when it could not do everything (core), one that can is better.
+const sameDesktopPython = (a, b) => Boolean(a && b) && a.command === b.command && JSON.stringify(a.args || []) === JSON.stringify(b.args || []);
+function desktopPythonPicker(last = null) {
+  let selected = null, kept = null;
   let coreFallback = null, slow = false;
   return {
     slow: () => slow && !selected,
     offer(candidate, probed) {
-      if (probed === 'slow') { slow = true; return false; }
+      if (probed === 'slow') { slow = true; if (sameDesktopPython(candidate, last)) kept = last; return kept?.capability === 'full'; }
       const capability = probed === 'core' ? 'core' : (probed ? 'full' : '');
       if (!capability) return false;
       const match = { command: candidate.command, args: Array.isArray(candidate.args) ? candidate.args : [], source: candidate.source || 'unknown', capability };
@@ -9068,12 +9072,13 @@ function desktopPythonPicker() {
       if (!coreFallback) coreFallback = match;
       return false;
     },
-    result() { return selected || coreFallback; },
+    result() { return selected || kept || coreFallback; },
   };
 }
 // ③ 两张缓存的读(命中就不必探)与写。跨进程那张见 DESKTOP_PYTHON_DISK_MISS_CACHE_MS 头注:上一轮
 // (本进程或别的进程)探过同一把键且还在 TTL 内,就照那一轮的答案;命中也写进进程内表,15 s/5 min
 // 内连磁盘都不用读。测试口(options.probe / options.noCache)一律绕过两张表。
+// What another program wrote down is not taken when this one holds a different Python, nor while it is looking itself: then its own answer counts.
 function desktopPythonSelectionPlan(repoRoot, desktopEnv, options = {}) {
   const root = String(repoRoot || '');
   const bypassCache = options.noCache === true || typeof options.probe === 'function';
@@ -9085,19 +9090,19 @@ function desktopPythonSelectionPlan(repoRoot, desktopEnv, options = {}) {
 
   const candidates = Array.isArray(options.candidates) ? options.candidates : desktopPythonCandidates(root);
   const diskCacheId = bypassCache ? '' : desktopPythonDiskCacheId(root, desktopEnv, candidates);
-  const diskHit = diskCacheId ? readDesktopPythonDiskEntry(diskCacheId) : null;
-  if (diskHit) {
+  const diskHit = diskCacheId && !desktopPythonSearches.has(cacheKey) ? readDesktopPythonDiskEntry(diskCacheId) : null, last = cached ? cached.value : null;
+  if (diskHit && (!last || sameDesktopPython(last, diskHit.value))) {
     desktopPythonCache.set(cacheKey, { at: now, value: diskHit.value });
     return { hit: true, value: diskHit.value };
   }
-  return { hit: false, value: null, root, candidates, cacheKey, diskCacheId, bypassCache, at: now };
+  return { hit: false, value: null, last, root, candidates, cacheKey, diskCacheId, bypassCache, at: now };
 }
 function desktopPythonSelectionStore(selectionPlan, picker) {
   const selected = picker.result();
   if (selectionPlan.bypassCache) return selected;
   // 有候选没来得及答:这不是「没有」。只在内存里记一分钟,不写进跨进程的那张表 —— 修前「没有」一记十分钟,重启也不再看。
-  // 一直这么慢的电脑:下一次隔两倍的时间再看,最长还是十分钟。
-  if (picker.slow()) { const slow = (desktopPythonCache.get(selectionPlan.cacheKey)?.slow || 0) + 1, wait = Math.min(DESKTOP_PYTHON_DISK_MISS_CACHE_MS, 30000 * 2 ** slow);
+  // 一直这么慢的电脑:下一次隔两倍的时间再看,最长还是十分钟;手里有一个可用的,最长五分钟,与平常找到的一样。
+  if (picker.slow()) { const slow = (desktopPythonCache.get(selectionPlan.cacheKey)?.slow || 0) + 1, wait = Math.min(selected ? DESKTOP_PYTHON_OK_CACHE_MS : DESKTOP_PYTHON_DISK_MISS_CACHE_MS, 30000 * 2 ** slow);
     desktopPythonCache.set(selectionPlan.cacheKey, { at: Date.now() + wait - (selected ? DESKTOP_PYTHON_OK_CACHE_MS : DESKTOP_PYTHON_MISS_CACHE_MS), value: selected, slow }); return selected; }
   desktopPythonCache.set(selectionPlan.cacheKey, { at: selectionPlan.at, value: selected });
   writeDesktopPythonDiskEntry(selectionPlan.diskCacheId, selected);
@@ -9120,7 +9125,7 @@ function pickPython(repoRoot, desktopEnv, options = {}) {
     return last ? last.value : null;
   }
   const probe = typeof options.probe === 'function' ? options.probe : probeDesktopPython;
-  const picker = desktopPythonPicker();
+  const picker = desktopPythonPicker(selectionPlan.last);
   for (const raw of selectionPlan.candidates) {
     const candidate = normalizeDesktopPythonCandidate(raw);
     if (!candidate) continue;
@@ -9149,7 +9154,7 @@ async function searchDesktopPython(selectionPlan, desktopEnv, options) {
   const testDelay = Number(process.env.WCW_TEST_DESKTOP_PROBE_DELAY_MS) || 0;
   if (testDelay > 0) await new Promise(resolve => setTimeout(resolve, Math.min(testDelay, 60000)));
   const probe = typeof options.probe === 'function' ? options.probe : probeDesktopPythonAsync;
-  const picker = desktopPythonPicker();
+  const picker = desktopPythonPicker(selectionPlan.last);
   for (const raw of selectionPlan.candidates) {
     const candidate = normalizeDesktopPythonCandidate(raw);
     if (!candidate) continue;
@@ -11745,6 +11750,7 @@ function createTurnSegmentBuilder() {
   const segments = [];
   const toolSegments = new Map();
   const toolStarts = new Map();   // when each running tool began
+  const steerSegments = new Map(), leftOut = new Set();
   // 117o-A7:工具参数摘要【与段分开存】—— 落盘的 snapshot() 一个字节都拿不到它(段上不加字段),
   // 只有在途的 liveSnapshot() 会去查。有界:条数与段数同顶,超顶丢最早的。
   const toolPreviews = new Map();
@@ -11931,8 +11937,9 @@ function createTurnSegmentBuilder() {
       //   不再回退为独立 user 行(消除 live↔静态视觉差异)。位置由事件流顺序决定(注入时机点 = pre 文字之后/post 文字之前)。
       //   空文本守卫与 appendText 一致(API 层已拒空文本,此为防御性兜底,防空 steer 段渲染空 bubble)。
       const steerText = String(evt.text || '');
-      if (!steerText.trim()) return;
+      if (!steerText.trim() || leftOut.has(evt.steerId)) return;
       segments.push({ id: nextId(), type: 'steer', text: steerText, ...(Array.isArray(evt.attachments) && evt.attachments.length ? { attachments: evt.attachments } : {}) });
+      if (evt.steerId) steerSegments.set(evt.steerId, segments.at(-1));
       fallbackBatchId = ''; lastEventType = 'steer';
       return;
     }
@@ -12005,7 +12012,9 @@ function createTurnSegmentBuilder() {
     }
     return healed;
   };
-  return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
+  // What was put in and never read stands by itself in the thread (05b settleWords). Its event may still come.
+  const leaveOutSteers = ids => { for (const id of ids) { leftOut.add(id); const at = segments.indexOf(steerSegments.get(id)); if (at >= 0) segments.splice(at, 1); } };
+  return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll, leaveOutSteers };
 }
 
 // What the card of a failed turn needs, from the event that says why (10b).
@@ -17192,9 +17201,9 @@ function noteOthersInFolder(summary, folder, workingDir) {
   return summary;
 }
 
-// 插话的标记。unheard:引擎还没读到(05)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
-const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
-const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
+// 插话的标记。unheard:true 是引擎没有读到;'maybe' 是给过程序、不知道模型读到没有(05a claudePutIn)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用;heardMaybe:那之前就可能给过一次。
+const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { const maybe = row.unheard === 'maybe'; delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) { row.heardIn = turnSeq; if (maybe) row.heardMaybe = true; } } };
+const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = row.heardMaybe ? 'maybe' : true; delete row.heardIn; delete row.heardMaybe; } };
 // 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
 const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL', 'LS', 'TodoWrite', 'SetTodoList', 'AskUserQuestion']);
 const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
@@ -18541,7 +18550,7 @@ function sanitizeImportedSessionMessages(raw) {
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
     // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b-cli-turn-prep unheardWords)。
-    .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
+    .map(({ unheard, heardIn, heardMaybe, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 
 // 导入的线程接着原来的回合号往下数。从 0 数起的话,新说的一句会和一句旧话同号,撤回它时会从旧话那里截断,整段导入的对话都没了。
@@ -20943,7 +20952,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   const together = messages.slice(cutIndex).filter(m => m && m.role === 'user' && Number(m.turnSeq) === target);
   const sentence = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
   // 插话里引擎没读到的,或者只有这次也撤掉的回合读到过的,随这句话一起还给用户:不然哪里都没有了。
-  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard === true || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
+  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
   // A sequence gap can be a checkpoint explicitly kept in a previous rewind.
   const discarded = new Set();
   let unnumbered = false;
@@ -33833,29 +33842,57 @@ function toolboxListenOnce(port) {
 // 只用 Windows 自带的那两个模块,并且指名装入:让 PowerShell 自己去找命令,它头一次会把电脑上装的模块全分析一遍,装得多的要几十秒,
 // 这里就问不出来了。只用 cmdlet,不调 .NET 方法:受限语言模式的电脑上也问得出来。环境只给最少的:别的 PowerShell 留下的 PSModulePath 会让它找错模块。
 // 接管或起一次问一次;之后只看那个进程还在不在(见 toolboxPidAlive)。别的系统上照旧只认名字(回自己的 pid,永远「还在」)。
-const TOOLBOX_OWNER_TIMEOUT_MS = 20000;
-const TOOLBOX_OWNER_SCRIPT = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $PSModuleAutoLoadingPreference = 'None'
+// 谁在监听,问 netstat(0.1 秒)。CIM 里说同一件事的那个类每问一次都把整台电脑的连接走一遍,两千多条时一次要 5 秒,修前一趟问两次:
+// 组件早就答话了,十几秒后才算起来(2027-01-01 实测)。netstat 用不了的电脑上照旧问它。
+// child:我们刚起的那个进程,还在跑。监听的就是它自己时不必再问账户;venv 的 python 是它的子进程,照旧要问。
+const TOOLBOX_OWNER_TIMEOUT_MS = 20000, TOOLBOX_LISTENING_TIMEOUT_MS = 5000;
+const TOOLBOX_OWNER_HEAD = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $PSModuleAutoLoadingPreference = 'None'
 Import-Module Microsoft.PowerShell.Utility, CimCmdlets
 function Listening { @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter 'LocalPort=PORT AND State=2' | Where-Object { '127.0.0.1', '0.0.0.0', '::', '::ffff:127.0.0.1' -contains $_.LocalAddress } | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) }
 function Account($id) { (Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $id) | Invoke-CimMethod -MethodName GetOwnerSid).Sid }
-$mine = Account $PID; $first = @(Listening)
+$mine = Account $PID; $first = @(FIRST)
 if (-not $mine) { exit 3 }
 if (-not $first.Count) { exit 4 }
-foreach ($id in $first) { if ((Account $id) -ne $mine) { exit 4 } }
-if (($first -join ',') -ne (@(Listening) -join ',')) { exit 4 }
-'own ' + $first[0]`;
-async function toolboxOwnListener(port) {
-  if (process.platform !== 'win32') return process.pid;
+foreach ($id in $first) { if ((Account $id) -ne $mine) { exit 4 } }`;
+const TOOLBOX_OWNER_SCRIPT = (port, listening) => TOOLBOX_OWNER_HEAD.replace('PORT', String(Number(port))).replace('FIRST', listening ? listening.map(Number).join(', ') : 'Listening')
+  + (listening ? '' : "\nif (($first -join ',') -ne (@(Listening) -join ',')) { exit 4 }") + "\n'own ' + $first[0]";
+// 只用 Windows 自己文件夹里的程序,环境只给最少的。回 { error, text, whole }。whole:它说的话读完了 —— 如意正忙、超时那一刻它已经正常退出时,
+// Node 会扔掉没读的那半截,却不报错。
+async function toolboxAskWindows(program, args, timeout) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.admitHelper) WorkDataMaintenanceHooks.admitHelper();
   const windows = process.env.SystemRoot || 'C:\\Windows', system = path.join(windows, 'System32'), env = { SystemRoot: windows, WINDIR: windows, PATH: system, PSModulePath: path.join(system, 'WindowsPowerShell', 'v1.0', 'Modules') };
   for (const key of ['SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramData', 'ProgramFiles']) if (process.env[key]) env[key] = process.env[key];
   return new Promise(resolve => {
-    const child = cp.execFile(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', TOOLBOX_OWNER_SCRIPT.replace('PORT', String(Number(port)))],
-      { cwd: system, env, windowsHide: true, timeout: TOOLBOX_OWNER_TIMEOUT_MS, encoding: 'utf8' },
-      (error, stdout) => { const said = /^own (\d+)\s*$/.exec(String(stdout || '')); resolve(!error && said ? Number(said[1]) : error?.code === 4 ? -1 : 0); });
+    const child = cp.execFile(path.join(system, program), args, { cwd: system, env, windowsHide: true, timeout, encoding: 'latin1', maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => resolve({ error, text: String(stdout || ''), whole: child.stdout?.readableEnded === true }));
     if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.trackChild) WorkDataMaintenanceHooks.trackChild(child);
   });
+}
+// 在这个端口上听本机的那几个进程号(从小到大);null = netstat 说不出来。状态那一栏的词各语言不同,不认它:只有监听的那一行对端端口是 0。
+function toolboxListeningRows(text, port) {
+  const rows = String(text).split(/\r?\n/).map(line => /^\s*TCP\s+(\S+):(\d+)\s+\S+:(\d+)\s.*?(\d+)\s*$/.exec(line)).filter(Boolean);
+  if (!rows.length) return null;
+  return [...new Set(rows.filter(row => Number(row[2]) === Number(port) && row[3] === '0' && ['127.0.0.1', '0.0.0.0', '[::]', '[::ffff:127.0.0.1]'].includes(row[1])).map(row => Number(row[4])))].sort((a, b) => a - b);
+}
+async function toolboxListening(port) {
+  // 半截的单子不算:少掉的可能正是别人那一行。这台电脑不许起它(权限、AppLocker)也算说不出来;维护开始了那一种照旧往外抛。
+  const said = await toolboxAskWindows('netstat.exe', ['-ano'], TOOLBOX_LISTENING_TIMEOUT_MS).catch(error => { if (String(error?.syscall || '').startsWith('spawn')) return null; throw error; });
+  return !said || said.error || !said.whole ? null : toolboxListeningRows(said.text, port);
+}
+async function toolboxAskAccount(port, listening) {
+  const { error, text } = await toolboxAskWindows(path.join('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', TOOLBOX_OWNER_SCRIPT(port, listening)], TOOLBOX_OWNER_TIMEOUT_MS);
+  const said = /^own (\d+)\s*$/.exec(text);
+  return !error && said ? Number(said[1]) : error?.code === 4 ? -1 : 0;
+}
+async function toolboxOwnListener(port, child = 0) {
+  if (process.platform !== 'win32') return process.pid;
+  const first = await toolboxListening(port);
+  if (!first) return toolboxAskAccount(port, null);
+  if (!first.length) return -1;
+  if (first.length === 1 && first[0] === child) return child;
+  const whose = await toolboxAskAccount(port, first);
+  if (whose <= 0) return whose;
+  const again = await toolboxListening(port);
+  return !again ? toolboxAskAccount(port, null) : again.join() === first.join() ? whose : -1;
 }
 // 接管来的那个进程还在 = 端口还是它的。不在了,下一个在那里答话的就得从头问起。别的账户的进程问不动(EPERM),也算不在。
 function toolboxPidAlive(pid) { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch { return false; } }
@@ -34051,7 +34088,7 @@ function startToolboxService(component) {
       if (entry.stopping) return entry;
       if ((await toolboxAsk(port, svc.health, svc.component)) === 'ours') {
         // 答话的是我们账户的才算起来了。问不出来时:登记的端口不算,换一个;现挑的端口算(否则 PowerShell 被禁用的电脑上永远用不了)。
-        const whose = await ToolboxHooks.ownListener(port).catch(error => {   // 维护开始了,不许再起帮手:不留一个没人认领的子进程
+        const whose = await ToolboxHooks.ownListener(port, child.exitCode === null && !child.signalCode ? child.pid : 0).catch(error => {   // 维护开始了,不许再起帮手:不留一个没人认领的子进程
           if (!entry.stopping) { entry.child = null; entry.state = 'stopped'; toolboxKillTree(child); }
           throw error;
         });
@@ -34209,8 +34246,12 @@ function reconcileToolbox() {
     for (const [id, entry] of toolboxServices) {
       if (!keep.has(id) && entry.state !== 'stopped') stopToolboxService(id);
     }
-    await Promise.all(enabled.map(c => startToolboxService(c).catch(() => null)));
-    await syncToolboxProviders().catch(err => { logEvent({ kind: 'toolbox_service', action: 'config-sync-failed', error: String(err && err.message || err).slice(0, 200) }); });
+    // 先写进设置,再去起:新装的组件头一次要起好几秒,起好才写的话,那时开着的页面一直当没有它(话筒不会边说边出字),刷新了才有。
+    // 起好之前就用它的,等它起好再发(ensureToolboxServiceForProvider);哪一个有了结果就再写一遍:端口可能换了,
+    // 而别的组件可能还要起很久,不能让旧地址留到那时候。
+    const sync = () => syncToolboxProviders().catch(err => { logEvent({ kind: 'toolbox_service', action: 'config-sync-failed', error: String(err && err.message || err).slice(0, 200) }); });
+    await sync();
+    await Promise.all(enabled.map(c => startToolboxService(c).catch(() => null).then(sync)));
   });
   toolboxReconcileChain = run.catch(() => {});
   return run;
@@ -49844,7 +49885,66 @@ function followClaudeRights(host, { began, wanted, write, onMissed, onTaken, che
   };
 }
 
-// 命令行引擎回合开头的两件事:超过阈值时先压缩,上一回合没读到的插话带进这条消息、交出去之前先在盘上记成读到。
+// ── What the person says while Claude Code works: has its model read it? ──
+// A message that is put in waits in the queue of the program, which gives it to the model with its next request: after the tools of this answer, or in a run of its own after the answer.
+// It does not say which (measured with 2.1.201 and 2.1.358), so this goes by what it does say:
+//   not read  no request that was made after it has been answered.
+//   read      a request was made a good while after it (CLAUDE_TAKES_MS: it has looked at its input since), and the model answers that one. Or one around the same moment, and it has
+//             done all there was and ended by itself: what that request did not hold had a run of its own.
+//   maybe     a request was made around the same moment, or nobody knows when.
+// When it makes a request it says so ("requesting") if it streams its answers. Otherwise that was somewhere between the last result of a tool, or the start of the run, and the answer.
+const CLAUDE_TAKES_MS = 2000, MAYBE_GIVEN = '可能已经给过你一次,照它做过的就不要再做';
+const maybeGiven = text => text.replace(/^\[(用户插话|编排者插话)\]/, `[$1,${MAYBE_GIVEN}]`);
+// again: what the program before this one was given and has not certainly read. It waits like everything that is said before the first message (05 followClaudeTurn first).
+// A word: { envelope, row (in the thread), steerId, at (0: not written yet), state, doubt (a program before this one may have had it) }.
+function claudePutIn(again = []) {
+  const words = []; let next = null, request = null, over = false, spoke = false;   // over: its last run has ended well. spoke: its model has said something
+  function put(given, waits = false) {
+    const word = { ...given, state: 'unread', at: waits ? 0 : Date.now() };
+    words.push(word); if (word.row) word.row.unheard = 'maybe';
+  }
+  for (const word of again) {
+    const envelope = structuredClone(word.envelope), part = envelope.message.content.find(one => one.type === 'text');
+    const doubt = word.state === 'maybe'; if (doubt && part) part.text = maybeGiven(part.text);
+    put({ ...word, envelope, doubt }, true);
+  }
+  function judge(said) {
+    spoke ||= said;
+    for (const word of words) {
+      if (word.state === 'read' || !word.at || (request.made || request.seen) < word.at) continue;
+      word.state = said && (request.first || request.after) - word.at >= CLAUDE_TAKES_MS ? 'read' : 'maybe';
+      if (word.state === 'read' && word.row) delete word.row.unheard;
+    }
+  }
+  return {
+    put, waiting: () => words.filter(word => !word.at),
+    written(envelope) { const word = words.find(one => one.envelope === envelope); if (word) word.at = Date.now(); },
+    hear(evt) {
+      if (!evt || evt.parent_tool_use_id) return;   // a helper of its own
+      const { type, subtype } = evt, parts = Array.isArray(evt.message?.content) ? evt.message.content : [], now = Date.now();
+      const begins = type === 'system' && subtype === 'init';
+      if (type === 'result') over = evt.is_error !== true && (!subtype || subtype === 'success'); else if (begins) over = false;
+      if (begins || type === 'user' && parts.some(part => part?.type === 'tool_result')) next = { after: now };
+      else if (type === 'system' && subtype === 'status' && evt.status === 'requesting') { next ||= { after: 0 }; next.first ||= now; next.made = now; }
+      const starts = type === 'stream_event' && evt.event?.type === 'message_start', whole = type === 'assistant' && parts.length > 0 && evt.message.model !== '<synthetic>';   // that one is a sentence of the program about a failure
+      if (!starts && !whole && !(type === 'stream_event' && /^content_block_/.test(evt.event?.type))) return;
+      const id = starts ? evt.event.message?.id : whole ? evt.message.id : '';
+      // Each part of an answer comes by itself, and the result of its first tool may come before its last part: that is no new answer.
+      if (!request || starts || whole && (id ? id !== request.id : next?.after)) { request = { after: 0, ...next, id, seen: now }; next = null; }
+      judge(!starts);
+    },
+    // The program is gone, or another takes its place. done: it ended by itself. -> what it has not certainly read; the rows say so.
+    left(done) {
+      const open = words.filter(word => word.state !== 'read' && !(done && over && word.state === 'maybe'));
+      for (const word of words) if (word.row) delete word.row.unheard;
+      for (const word of open) { if (word.doubt) word.state = 'maybe'; if (word.row) word.row.unheard = word.state === 'maybe' ? 'maybe' : true; }
+      return open;
+    },
+    spoke: done => spoke || done && over,   // so it has read what came with its first message
+  };
+}
+
+// 命令行引擎回合开头的两件事:超过阈值时先压缩,上一回合没读到的插话带进这条消息。还有回合里插进去的话:模型读到没有,没读到的怎么办。
 // 原来住在 Kimi Code 的桥接里,Claude Code 一直在用;桥接删掉时搬到这里。
 async function replaceSessionObject(target, fresh) {
   if (!target || !fresh) return;
@@ -49907,21 +50007,45 @@ async function maybeAutoCompactAgentSession(session, config, cliAdapter, onEvent
   }
 }
 
-// 引擎处理这几句可能要几分钟。这段时间里服务没了,盘上不能还写着「没读到」:下一条消息会把同一件事再吩咐一遍,邮件就发两次。
-// 所以交出去之前先在盘上去掉标记;到最后都没有回应,再由收尾标回来。只改标记:页面这时写进线程的别的东西都留着。
-async function tellWords(session, rows, told = true) {
-  if (!rows.length) return;
-  const mark = told ? list => wordsWereRead(list, session.turnSeq) : wordsWereNotRead;
-  await mutateSession(session.id, saved => mark(saved.messages.filter(m => m?.steered && rows.some(row => row.createdAt === m.createdAt && row.turnSeq === m.turnSeq && row.content === m.content))), { writer: 'words_told' });
-  mark(rows);
-}
+// ── What the person says while Claude Code works ──
+// `unheard` on such a row (02): true: no model has had it. 'maybe': a program was given it, and nobody knows whether its model had it. While a program has them they stand as 'maybe' on the
+// disk, and what the end of the turn knows takes that place: so nothing is lost if Ruyi itself is gone in between. Both kinds go along with the next message, the second one with a word about it. Which it is: 05a claudePutIn.
 // 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
-// 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了(读过的话再给一遍,事情会做两次);程序自己打出来的话、预算保护的说明不算回应。
-function unheardWords(session, slashCommand) {
-  const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard === true);
-  return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') };
+// 斜杠命令必须在最前面,那一回合不带,留到下一条。程序自己打出来的话、预算保护的说明不算模型的回应。
+// What this turn gives by itself: the words of the program before (putIn), and the message. The person may have sent an unread sentence anew: then the message is that sentence, and it is not said twice.
+const filesOf = row => JSON.stringify((row.attachments || []).map(file => file?.id || file?.path || file?.name));
+function unheardWords(session, slashCommand, { putIn = [], ...sent } = {}) {
+  const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard && !putIn.some(word => word.row === row));
+  const same = row => row.content === sent.message && filesOf(row) === filesOf(sent);
+  const text = rows.filter(row => !same(row)).map(row =>
+    `[用户插话,${row.unheard === true ? '上一回合没有读到' : MAYBE_GIVEN}] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') + (rows.some(row => row.unheard === 'maybe' && same(row)) ? `[下面这句${MAYBE_GIVEN}]\n\n` : '');
+  return { rows, was: new Map(rows.map(row => [row, row.unheard])), text };
 }
-
+// Before the program gets them, and (told false) when it did not start after all. 只改标记:页面这时写进线程的别的东西都留着。
+async function tellWords(session, heard, told = true) {
+  if (!heard.rows.length) return;
+  const mark = (row, as) => { row.unheard = told ? 'maybe' : heard.was.get(as); };
+  await mutateSession(session.id, saved => {
+    for (const m of saved.messages) { const row = m?.steered && heard.rows.find(one => one.createdAt === m.createdAt && one.turnSeq === m.turnSeq && one.content === m.content); if (row) mark(m, row); }
+  }, { writer: 'words_told' });
+  for (const row of heard.rows) mark(row, row);
+}
+// The program is gone. answered: its model has said or done something, so it has read what stood in front of the message. left: what it was given while it worked and has not certainly read: that
+// stands in the thread by itself, not in an answer that knows nothing of it.
+function settleWords(session, heard, answered, left, segments) {
+  for (const row of heard.rows) row.unheard = heard.was.get(row);
+  if (answered) wordsWereRead(heard.rows, session.turnSeq);
+  segments.leaveOutSteers(left.map(word => word.steerId));
+  return left;
+}
+// A newer turn takes the place of this one. Its copy of the thread may have been read before something was put in here, or before that was given to the program: what is known here goes along with it.
+function handOverWords(from, to) {
+  for (const row of from.messages.filter(one => one?.steered)) {
+    const its = to.messages.find(one => one?.steered && one.createdAt === row.createdAt && one.turnSeq === row.turnSeq && one.content === row.content);
+    if (!its) { if (Number(row.turnSeq) === Number(from.turnSeq)) to.messages.push(structuredClone(row)); }
+    else if (row.unheard) its.unheard = row.unheard; else delete its.unheard;
+  }
+}
 
 // ============================================================================
 // 架构还债批 3 A:Agent CLI 适配器。runClaudeTurn 是命令行引擎的回合骨架(Claude Code;Kimi Code 已停用,只剩一行空适配器)。
@@ -49953,11 +50077,12 @@ function unheardWords(session, slashCommand) {
 // ============================================================================
 // 主回合的 Claude 进程跟着此刻的权限走(05a)。它没带权限问话工具起的(智能自动 / 全自动),改严之后问不了人,只会拒 —— 也要说清楚。
 // second: what this process was started with for the second folder of the thread (03ab forClaude). A folder that the thread has no longer is denied.
+// second.off: the tools that were switched off when its arguments were made (buildArgs). Much is waited for between that and its start, and what changes meanwhile is news to it.
 // helpers(): those at work now, { id, call }. What only a process with something read only does hangs on guarded() of 05a; for every other one nothing here is new.
-function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] }, helpers, silence }) {
+function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] }, helpers, silence, again }) {
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
   let asksRuyi = false, bare = false; const mine = () => activeChildren.get(session.id) === reg;
-  const rights = (mode, now, folder) => { asksRuyi ||= folder.hold === true; bare = folder.bare === true; return { mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny], hold: folder.hold }; };
+  const rights = (mode, now, folder) => { asksRuyi ||= folder.hold === true; bare = folder.bare === true; return { mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...(folder.off || claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] })), ...folder.deny], hold: folder.hold }; };
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
   // What the page is told. level: it is about the level, not about a switch. asked: the thread has another level, the process has not answered yet (that takes up to ten seconds). kept: it does not take it.
   // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
@@ -49978,17 +50103,22 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
     onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) settled(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
   });
   const dispose = () => { leave(); live.dispose(); };
-  Object.assign(reg, { tookMessage: live.tookMessage, letGo: () => { if (live.guarded()) dispose(); } });
-  return { ...live, dispose, here: () => !live.guarded() || mine() && reg.state === 'running',   // what comes late from it is not for the one that took its place
+  const words = claudePutIn(again), kept = words.waiting();   // 05a
+  Object.assign(reg, { handOver: to => { words.left(false); handOverWords(session, to); }, putIn: (row, steerId, envelope) => words.put({ row, steerId, envelope }, Boolean(reg.early)), tookMessage: live.tookMessage, letGo: () => { if (live.guarded()) dispose(); } });
+  return { ...live, dispose, left: words.left, spoke: words.spoke, hear: evt => { words.hear(evt); return live.hear(evt); }, here: () => !live.guarded() || mine() && reg.state === 'running',   // what comes late from it is not for the one that took its place
     // Its input ends: not if it was stopped or replaced meanwhile; then it is killed, and hears no refusal any more.
     end: close => live.end(() => { if (!live.guarded() || mine() && reg.state === 'running') close(); }),
     // Its first message, once it is sure that it asks. What the person puts in until then waits behind it (01 writeToChild).
+    // again: what the program before this one was given and has not read (it could not start). It gets that once more, in the same way, and the page has shown it already.
     first(send) {
-      if (!live.guarded()) return send();
+      const go = early => { send();
+        for (const { steerId, row } of kept) reg.liveSegments.consume({ type: 'steered', steerId, text: row.content, attachments: row.attachments }, Date.now());
+        for (const envelope of [...kept.map(word => word.envelope), ...early]) if (reg.state === 'running' && writeToChild(session.id, envelope)) words.written(envelope); };
+      if (!live.guarded()) return go([]);
       reg.early = [];
-      void live.ready().then(() => { const words = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
+      void live.ready().then(() => { const early = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
         try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return void stopSession(session.id, 'relay_dispatch_refused'); }   // switched on meanwhile
-        send(); for (const one of words) if (reg.state === 'running') writeToChild(session.id, one); });
+        go(early); });
     } };
 }
 // The text of a turn so far, and where the answer that is being given begins in it (from; -1: no answer has ended yet). A process with something read only may end several (05a): what one of them says
@@ -50030,7 +50160,8 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
       await DesktopHandsHooks.ready?.(config);   // 13by: whether the desktop component asks the person first, when they want that
-      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.line || second?.deny || [])];
+      const off = claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }); if (second) second.off = off;   // followClaudeTurn goes by what it was started with
+      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...off, ...(second?.line || second?.deny || [])];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
       args.push(...(second?.args || []));
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。
@@ -50162,7 +50293,7 @@ function claudeExtraDirs(session, config, workingDir) {
 }
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
-  _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _agentDeliveries = null, _traceId = '', _workspaceBaseline = null,
+  _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _agentDeliveries = null, _traceId = '', _workspaceBaseline = null, _putIn = [],
 }) {
   assertSessionExecutionOwner(session.id, executionOwner);
   const turnStartedAt = Date.now();
@@ -50221,7 +50352,7 @@ async function runClaudeTurn({
       onEvent({ type: 'resume_recovery', reason: resumeResetReason, automatic: true });
     }
   }
-  const { rows: heard, text: unheard } = unheardWords(session, slashCommand), basePrompt = `${unheard}${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
+  const heard = unheardWords(session, slashCommand, { message, attachments, putIn: _putIn }), basePrompt = `${heard.text}${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // Seed a bounded continuity copy on every normal Claude turn. `--resume` can silently select a fresh
   // native transcript (missing/moved CLI state, upgrades, endpoint/model changes), and that fact is only
   // observable after the prompt has already been sent. A proactive bounded copy is the only side-effect-free
@@ -50654,7 +50785,7 @@ async function runClaudeTurn({
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
   onEvent({ type: 'process', state: 'running', pid: child.pid, interactive });
   const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs); // env is a test seam
-  const liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent, second, silence: idleLimitMs, helpers: () => [...nativeClaudeAgents.values()].map(agent => ({ id: agent.agentId, call: agent.toolUseId })) });
+  const liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent, second, silence: idleLimitMs, again: _putIn, helpers: () => [...nativeClaudeAgents.values()].map(agent => ({ id: agent.agentId, call: agent.toolUseId })) });
 
   // Watchdog: if the child goes idle for too long (e.g. never emits `result`, or blocks on an
   // unanswered prompt), end the turn so the HTTP stream and process can't hang forever.
@@ -51013,7 +51144,7 @@ async function runClaudeTurn({
     }, { interrupted: true });
   }
 
-  const wasStopped = reg.state !== 'running'; if (!(exit.code === 0 && !wasStopped || toolCalls.length || (assistantText.replace(frameError || '\0', '') + thinkingText).trim())) wordsWereNotRead(heard);
+  const wasStopped = reg.state !== 'running', ended = exit.code === 0 && !wasStopped && !liveRights.cut(), putIn = settleWords(session, heard, liveRights.spoke(ended), liveRights.left(ended), turnSegments);
   // Only relinquish the slot AND clear pending prompts if we still own it. A superseding turn may
   // have replaced us; clearing then would wrongly deny the NEW turn's live permission prompt (the
   // superseded turn's own prompts were already cleared at supersede time).
@@ -51047,7 +51178,7 @@ async function runClaudeTurn({
       session, message, attachments, cwd, onEvent: downstreamEvent, config, driverAuto, agentTeam, messageMeta, executionOwner,
       _resumeRecoveryAttempt: true, _recoveryHistoryOverride: crossEngineGap && !slashCommand && !agentRecoverySummary
         ? recoveryCopy(session.messages.slice(0, preTurnCount)) : recoveryHistory, _agentDeliveries: agentDeliveries, _traceId: activeTraceId,
-      _workspaceBaseline: workspaceTurnBaseline,
+      _workspaceBaseline: workspaceTurnBaseline, _putIn: putIn,
     });
   }
   // 第35波 P2: 进程根本没启动(spawn error 或 cmd 拒绝执行)→ prompt 未送达,原生 transcript 不含本轮注入的索引
@@ -73757,16 +73888,16 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
   return { mode: 'dontAsk', tools: base.filter(t => ceiling.includes(t)), deny, capped: true };
 }
 // 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
-function claudeHelperRights({ config, parentSession, role, tier, roleMode, given, second = { dirs: [], deny: [] } }) {
+function claudeHelperRights({ config, parentSession, role, tier, roleMode, given, second = { dirs: [], deny: [] }, off }) {
   const modeNow = helperPermissionMode(parentSession, config, given);
   let bare = false;
-  const rights = (mode, now) => {
+  const rights = (mode, now, closed) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
     const folders = SecondFolderHooks.forClaude(parentSession, now, second.dirs, second.named); bare = folders.bare === true;
-    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...folders.deny])], hold: folders.hold };
+    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...(closed || claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })), ...folders.deny])], hold: folders.hold };
   };
-  return { began: rights(given, config), bare: () => bare, wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); },
+  return { began: rights(given, config, off), bare: () => bare, wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); },
     check: cliWriteCheck(config, [], async () => ({ session: parentSession, sessionId: parentSession?.id, config: await configAtCall(config, parentSession), given: second.dirs })) };
 }
 
@@ -73870,7 +74001,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const requestedMode = permModeOverride === 'plan' ? 'plan' : (roleMode || permModeOverride || config.permissionMode || 'default');
   const grant = claudeSubagentPermission(requestedMode, tier, role && role.claudeTools);
   const second = await claudeFolderRules(SecondFolderHooks.forClaude(parentSession, config), subagentId, cmdLineBudgetFor(fakeClaude ? process.execPath : claude));   // the second folder of the thread (03ab) belongs to its helpers as well
-  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default', second });
   const effMode = grant.mode;
 
   // Keep the print-mode process input channel open. Claude's documented stream-json input accepts additional
@@ -73884,7 +74014,10 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
   // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
   await DesktopHandsHooks.ready?.(config);
-  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.line])];
+  // Asked once, for the arguments and for what it is told later (05a), or the two say different things about the desktop tools.
+  const off = claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] });
+  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default', second, off });
+  const denied = [...new Set([...grant.deny, ...off, ...second.line])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
   const turnBudget = claudeSubAgentTurnBudget(maxIters, role);
@@ -73965,6 +74098,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
 
   // 45c:over_window 重试时的可变任务(缩载);初值 = 原任务。
   let taskForAttempt = task, overWindowShrunk = false;
+  let unread = [];   // what was said to the last program and has not certainly reached its model: the next one is told (05a)
   const theirNotes = await secondNotesFor(parentSession, config, workingDir, true);   // of the second folder; Claude Code does not read them itself
   if (ctrl && ctrl.signal) { if (ctrl.signal.aborted) killed = true; else ctrl.signal.addEventListener('abort', onAbort, { once: true }); }
   // One CLI spawn attempt -> collected exit/output state. Does NOT decide retry; the loop below does.
@@ -74002,7 +74136,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     // Idle watchdog - a wedged CLI must not hang the whole DAG run forever (per-attempt).
     const watchdog = setInterval(() => { if (!killed && AwakeTime.since(lastEventAt) > idleLimitMs) onAbort(); }, 5000);
     child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
-    let stdinClosed = false, begun = false;
+    let stdinClosed = false, begun = false; const words = claudePutIn(unread);   // 05a
     const gone = () => letGo !== leaveIt || killed, leaveIt = letGo = () => { if (!rights.guarded()) return false; rights.dispose(); return true; };
     const rights = followClaudeRights(CLAUDE_RIGHTS_HOST, { ...liveRights, write: message => { if (stdinClosed || begun && rights.guarded() && gone()) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
       onCheck: claudeCheckSaid(parentSession?.id, onEvent, liveRights.bare, { subagentId }), silence: idleLimitMs, more: () => drainSteers() > 0, onStuck: done => { if (done) killChildTree(child.pid); else onAbort(); },
@@ -74015,15 +74149,15 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       let steers = [];
       try { steers = getSteer() || []; } catch { steers = []; }
       let delivered = 0;
-      for (const raw of steers) {
-        const text = String(raw || '').trim();
-        if (!text) continue;
+      steers.forEach((raw, i) => { const text = String(raw || '').trim(); if (text) words.put({ text, own: i >= steers.kept, envelope: buildUserEnvelope('[编排者插话] ' + text + (steerReminder || '')) }, true); });   // own: a word of Ruyi (09 nodeSteerDesk)
+      for (const word of words.waiting()) {   // also what the program before this one was given and has not read
         try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return delivered; }
         try {
-          child.stdin.write(JSON.stringify(buildUserEnvelope('[编排者插话] ' + text + (steerReminder || ''))) + '\n', 'utf8');
-          rights.tookMessage(); delivered += 1;
+          child.stdin.write(JSON.stringify(word.envelope) + '\n', 'utf8');
+          words.written(word.envelope); rights.tookMessage(); delivered += 1;
           lastEventAt = Date.now();
-          onEvent({ type: 'subagent_steered', subagentId, text });
+          if (!word.shown) onEvent({ type: 'subagent_steered', subagentId, text: word.text });
+          word.shown = true;
         } catch { /* the process may have completed between the queue drain and write */ }
       }
       return delivered;
@@ -74062,7 +74196,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       if (!line.trim()) return;
       lastEventAt = Date.now();
       const evt = safeJsonParse(line);
-      if (!evt || rights.hear(evt)) return;
+      words.hear(evt); if (!evt || rights.hear(evt)) return;
       for (const ev of parseClaudeEvent(evt)) {
         if (ev.kind === 'text') {
           assistantText += ev.text;
@@ -74100,6 +74234,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     child.stdout.on('data', chunk => { stdoutFeeder.push(chunk); });
     let settled = false;
     const finish = exitCode => { if (settled) return; settled = true; rights.dispose(); clearInterval(watchdog); clearInterval(steerTimer); closeStdin(); stdoutFeeder.flush(); currentChild = null;
+      unread = words.left(exitCode === 0 && !killed && !rights.cut()).filter(word => !word.own);
       if (gotResult && saidSince()) resultText = [resultText, saidSince()].filter(Boolean).join('\n\n');   // it went while it was still saying something
       resolve({ exitCode, stderrText, assistantText, toolCallCount, resultOk, resultText, gotResult, resultUsage, msgBillInMax, msgBillOutMax }); };
     child.on('error', () => finish(-1));
@@ -74189,6 +74324,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     return { ok: false, error: lastErr || '子代理未产出结论', result: lastFinalText, iters: 1, toolCalls: lastToolCalls };
   } finally {
     ctrl?.signal?.removeEventListener?.('abort', onAbort);
+    for (const { text, state } of unread) onEvent({ type: 'subagent_steer_unread', subagentId, text, maybe: state === 'maybe' });   // nobody is started again
     // v1.4-OSS 用量看板(补): ONE ledger row for the whole node (accumulated across attempts).
     // No parentSession → nothing to anchor a row to; skip. Zero-token rows are
     // dropped inside appendUsageLedger, so the 'CLI 未找到' early-return above (never reaches here anyway) needs
@@ -77672,6 +77808,7 @@ function recordAgentNodeProgress(run, node, evt) {
     else if (evt.state === 'end') text = `子 Agent ${evt.ok ? '完成' : '失败'}${evt.resultChars != null ? ` · ${evt.resultChars} 字` : ''}`;
   } else if (evt.type === 'subagent_progress') { kind = 'gen'; text = evt.note || `生成中 · ${Number(evt.chars) || 0} 字`; }
   else if (evt.type === 'subagent_steered') { text = `${evt.autoWrapUp ? '自动收尾指令' : '插话'} · ${String(evt.text || '').slice(0, 80)}`; }
+  else if (evt.type === 'subagent_steer_unread') { text = `${evt.maybe ? '插话不一定送到了' : '插话没有送到'} · ${String(evt.text || '').slice(0, 80)}`; }
   else if (evt.type === 'subagent_wrapup_forced') { text = '自动收尾宽限期已耗尽 · 已中止本节点'; }
   else if (evt.type === 'subagent_pool_proposed') { text = `提案任务 · ${String(evt.task || '').replace(/\s+/g, ' ').trim().slice(0, 50)}`; }
   else if (evt.type === 'subagent_mail_out') { text = `发消息 → ${evt.target || ''} · ${String(evt.text || '').replace(/\s+/g, ' ').trim().slice(0, 50)}`; }
@@ -78739,6 +78876,26 @@ function takeRetryRoute(node, route) {
   node.engine = route.engine; node.providerId = route.provider; node.model = route.model; delete node.staleModel;
 }
 
+// What a person says to the steps of a run while they work. drain: for the program that asks. again: this attempt has failed and the step begins anew, with a program that knows nothing of it,
+// so that one is told the same, with a word that it was said before. over: the step has ended, and nobody has asked for what still waits.
+// Ruyi's own word to come to an end stands behind them (kept: how many a person said) and is for the program that is at work then.
+const STEER_AGAIN = '(这句话是上一次尝试时说的,这一步现在重新开始) ';
+function nodeSteerDesk(run, runtime) {
+  const told = new Map(), take = (queues, id) => queues.get(id)?.splice(0) || [];
+  return {
+    begins(id) { runtime.autoSteerQueues.delete(id); told.delete(id); },
+    drain(id) {
+      const said = take(runtime.steerQueues, id);
+      if (said.length) told.set(id, [...(told.get(id) || []), ...said]);
+      return Object.assign([...said, ...take(runtime.autoSteerQueues, id)], { kept: said.length });
+    },
+    again(id) {
+      const said = (told.get(id) || []).map(text => (text.startsWith(STEER_AGAIN) ? text : STEER_AGAIN + text));
+      if (said.length) runtime.steerQueues.set(id, [...said, ...take(runtime.steerQueues, id)]);
+    },
+    over(node) { for (const text of take(runtime.steerQueues, node.id)) recordAgentNodeProgress(run, node, { type: 'subagent_steer_unread', text }); },
+  };
+}
 async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, admissionSignal = parentCtrl?.signal, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup, startedBy = 'assistant' }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
@@ -78998,14 +79155,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   if (localCtrl && localCtrl.signal && typeof localCtrl.signal.addEventListener === 'function') {
     localCtrl.signal.addEventListener('abort', () => { for (const wake of runtime.resumeWaiters.splice(0)) { try { wake(); } catch { /* ignore */ } } }, { once: true });
   }
-  const drainNodeSteers = nodeId => {
-    const out = [];
-    for (const queues of [runtime.steerQueues, runtime.autoSteerQueues]) {
-      const q = queues.get(nodeId);
-      if (q && q.length) out.push(...q.splice(0, q.length));
-    }
-    return out;
-  };
+  const nodeSteers = nodeSteerDesk(run, runtime);
   // A legitimate first delegation accepts the relay before installing its own
   // workflow owner. Keep the last source/policy/target fence before registration;
   // inherited background work must not keep the parent admission context alive.
@@ -79415,7 +79565,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
             if (status === 'failed') { node.error = err; node.errorClass = errClass || 'wait_failed'; } else { node.result = detail || ('等待条件已满足: ' + (w.mode || '')); delete node.errorClass; deriveNodeOutputs(node); }
             onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status, waitMode: w.mode, ...progress() });
             appendAgentRunEvent(run, { type: 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status, errorClass: node.errorClass || '', waitMode: w.mode } });
-            if (terminal(node)) dropNodeMail(node.id);
+            if (terminal(node)) { dropNodeMail(node.id); nodeSteers.over(node); }
           };
           // 定时等待只看经过的时长。即使唤醒晚了,也应交给 evalWaitCondition 判定。
           if (w.mode !== 'timer' && (typeof AwakeTime === 'undefined' ? Date.now() - started : AwakeTime.since(started)) > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
@@ -79701,7 +79851,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
                 if (waiting) runtime.permissionWaits.set(node.id, Date.now());
                 else { runtime.permissionWaits.delete(node.id); runtime.lastActivityAt = Date.now(); }
               },
-              getSteer: () => drainNodeSteers(node.id),
+              getSteer: () => nodeSteers.drain(node.id),
               hasPendingInbox: () => [runtime.steerQueues, runtime.autoSteerQueues, runtime.mailQueues].some(queues => queues.get(node.id)?.length),
               // 团队模式 v2 (A/B): 按本节点 id 绑定的投递闭包。propose 仅在池策略非 off 时注入(否则工具不注册);mail 恒注入。
               closeInbox: reason => { if (!node.mailboxClosedReason) node.mailboxClosedReason = reason; dropNodeMail(node.id, node.mailboxClosedReason); },
@@ -79831,7 +79981,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           node.status = 'failed'; node.error = node.warning || '降级输出按策略(fail)判失败'; node.errorClass = 'degraded_fail'; node.degraded = false;
         } else if (pol === 'retry' && !node.degradedRetried) {
           // The degraded attempt was already indexed above; invalidate it before re-queueing.
-          purgeNodeEvidence(run, node.id);
+          purgeNodeEvidence(run, node.id); nodeSteers.again(node.id);
           node.degradedRetried = true; node.degraded = false; node.warning = ''; delete node.mailboxClosedReason; node.status = 'queued'; node.completedAt = null;
           if (!SubWorkspaceHooks.keeps(node.isolation)) { if (node.isolation && node.isolation.path) await cleanupAgentWorktree(node.isolation).catch(() => {}); node.isolation = null; }
           onEvent({ type: 'agent_workflow', state: 'node_degraded_retry', id: runId, nodeId: node.id });
@@ -79860,7 +80010,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       }
       if (node.status === 'failed' && node.failurePolicy === 'retry' && node.attempts <= node.maxRetries && !runtime.stopRequested && !runAborted()) {
         // R1 对抗轮修:清掉本节点【旧 attempt】的证据再重试(旧 attempt 可能已失败/中止,残留 digest 污染校验)。
-        purgeNodeEvidence(run, node.id);
+        purgeNodeEvidence(run, node.id); nodeSteers.again(node.id);
         node.retryErrors = [...(Array.isArray(node.retryErrors) ? node.retryErrors : []), node.error].slice(-5);
         // A HyperLink job still running is not a failed step: the retry resumes it instead of resubmitting.
         const rlinkJobs = rlinkPendingJobIds(node);
@@ -79894,7 +80044,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       // 25.3: 每个 attempt 的落定入事件日志(queued = retry/loop 重排)。
       appendAgentRunEvent(run, { type: node.status === 'queued' ? 'node_requeued' : 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status: node.status, degraded: !!node.degraded, errorClass: node.errorClass || '' } });
       // 团队模式 v2 (B1/P3-1): 本节点若已到终态(非 loop/retry 回 queued),清扫其邮箱未投递邮件(与 blocked/skipped 同款)。
-      if (terminal(node)) dropNodeMail(node.id);
+      if (terminal(node)) { dropNodeMail(node.id); nodeSteers.over(node); }
       await saveAgentRun(run).catch(() => {});   // 对抗轮修: 非致命 —— 节点已执行完,持久化失败不该把结果作废
     };
     // —— 第26波: 连续派发 —— reducer 已选定本步派发清单(含并发上限 + 去在飞,铁律③);外壳只做 async 派发。
@@ -79909,7 +80059,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       node.toolNoProgressCount = 0; // Separate from node.noProgressCount across workflow loop iterations.
       delete node.mailboxClosedReason; node.status = 'running'; node.attempts += 1; node.startedAt = nowIso(); delete node.toolEvidence;
       delete node.modelStartedAt; delete node.wrapUpRequestedAt; delete node.wrapUpDeadlineAt; delete node.wrapUpForcedAt; delete node.wrapUpForcedReason;
-      runtime.autoSteerQueues.delete(node.id);
+      nodeSteers.begins(node.id);
       startedCount += 1; dispatched += 1;
       appendAgentRunEvent(run, { type: 'node_start', nodeId: node.id, attemptId: node.attempts }); // 25.3
       let flight;
@@ -79954,7 +80104,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     p.status = 'expired'; p.decidedBy = p.decidedBy || 'auto'; p.decidedAt = nowIso();
     settleIntervention(run.sessionId, p.id, 'expired', { type: 'pool', runId: run.id, decidedBy: p.decidedBy, note: 'run finalized' });
   }
-  // 收尾时把所有还未投递的邮件标 dropped(目标从未 drain,如被 skip/block 的节点)——诚实标记。
+  // 收尾时把所有还未投递的邮件标 dropped(目标从未 drain,如被 skip/block 的节点)——诚实标记。插话同理。
+  for (const node of nodes) nodeSteers.over(node);
   try { for (const [, q] of runtime.mailQueues) for (const m of q) { if (m && m.entry && !m.entry.deliveredAt && !m.entry.dropped) { m.entry.dropped = true; m.entry.dropReason = 'workflow_closed'; m.entry.droppedAt = nowIso(); } } } catch {}
   // 团队模式 v2 (A3/A5.4): 物化的任务池帮手节点缺省 failurePolicy:'continue'——它失败是"接受的降级"(帮手没帮上),
   // 不该把本来成功的 run 拉成 partial(设计 A3 明示)。故把 fromPool && continue 的非成功节点排除出失败统计。范围仅限
@@ -80262,7 +80413,7 @@ function appendDisplayMessagesToProviderHistory(session, start) {
     if (m.role === 'user') {
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
-      session.providerHistory.push({ role: 'user', content: m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
+      session.providerHistory.push({ role: 'user', content: (m.unheard === 'maybe' ? maybeGiven('[用户插话] ') : '') + m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
     } else if (m.steward?.quiet && session.providerHistory.at(-1)?.meta?.origin === 'inbox') {
       session.providerHistory.pop();   // 170-8:管家那边什么都没发生的定时巡检(13q)。撤回之后从对话重建时,几天的巡检不整段搬回来
     } else if (m.role === 'assistant') {
@@ -87185,7 +87336,7 @@ async function runSessionTurn(input) {
   }
   if (relayAdmission) relayAdmission.assert(); // No await between this fence and registering the original owner.
   const previousOwner = turnSettlers.get(session.id);
-  if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
+  if (previousOwner && typeof previousOwner.cancel === 'function') { activeChildren.get(session.id)?.handOver?.(session); previousOwner.cancel('superseded'); }   // 05: what was put in there
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
   const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef !== undefined || body.messageMeta?.spoken ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
@@ -112152,7 +112303,8 @@ async function steerSessionCore(input) {
     reg.claudeSteerChars = (reg.claudeSteerChars || 0) + text.length;
     // 持久呈现(与 provider drain 同形):插话入会话正文 + steered 事件,静态重渲染可见、刷新不丢。
     if (reg.session) {
-      reg.session.messages.push({ role: 'user', content: text, ...(meta ? { meta } : {}), ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
+      const row = { role: 'user', content: text, ...(meta ? { meta } : {}), ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() };
+      reg.session.messages.push(row); reg.putIn?.(row, steerId, envelope);   // whether it was read: 05a
       try { await saveSession(reg.session); } catch { /* best-effort(回合末还会保存) */ }
     }
     try { if (reg.onEvent) reg.onEvent({ type: 'steered', steerId, text, work: meta?.workRef, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
@@ -127562,7 +127714,7 @@ const STEWARD_ANSWER_PERSONS_RE = /密码|口令|验证码|密钥|付款|支付|
 // 答案本身就在说这几件事的,不劳核对,直接留给用户(小模型看走眼时的最后一道)。
 const STEWARD_ANSWER_HARD_RE = /删除|删掉|清空|格式化|覆盖|付款|支付|购买|下单|转账|卸载|上线|发布|推送|\b(?:delet|eras|wip|overwrit|format (?:the )?(?:drive|disk)|pay|buy|purchas|uninstall|publish|deploy|push)\w*/i;
 // Live talk: what a voice does not answer (public/js/talk-words.js HARD, the same list; unit/talk-words.test.js compares them). Wider than the one above: a voice may have been misheard.
-const STEWARD_VOICE_HARD_RE = /删|移除|清[空理除掉了]|抹|销毁|格式化|覆盖|替换|重置|还原|回滚|撤[销回]|丢|扔|[去拿理]掉|注销|关[机闭掉]|停[用掉]|禁用|下线|重启|终止|杀掉|付|买|下单|下架|捐|报名|预[约定]|结[账帐]|交(?:上去|上来|出去|给)|转[^，。,.]{1,6}给|(?:[转汇]|打(?![开印]))[^，。,.]{0,8}(?:[钱十百千万块元]|\d{2}|卡[上里]|账[上户号])|(?<![修装校])订|充值|续费|[扣缴交]费|[扣转汇打退缴]款|退[订货票]|转账|转给|转发|打给|打电话|归档|端口|线上|投递|投简历|拉黑|解散|提现|取消|安装|卸载|上线|发布|公开|分享|共享|上传|推送|提交|写入|执行|寄|回复|答复|通知|告诉|转告|回邮件|[发打转汇递寄交][^，。,.!?！？]{0,8}(?:给(?!我(?:看|听|讲|念|读|[，。,.!?！？\s]|$))|过去|出去|上去)|给(?!我[发打转])[^，。,.!?！？]{1,8}(?:[转汇递寄]|发(?![现票音])|打(?=$|[，。,.!?！？\s]))|发(?:给|送|往)|(?<![开研启激突])发(?:出|到|一)|(?<![开研沙头突启激]|(?<![一合])并|(?<![整处清管])理|(?<![导输])出)发(?![现生展音票型烧挥觉愁光热])|合并(?:到|进|请求|分支)|授权|权限|管理员|开通|传真|抛售|卖(?![点家相])|允许|同意|密码|(?<![标书])签(?!到)|\b(?:delet|archiv|accept|run(?:ning)? (?:the|this|it|a )|call(?:ing)? (?:him|her|them|the|back)\b|eras|wip(?:e|ing)|remov|discard|reset|revert|roll(?:ing)? ?back|drop|purg|trash|clean(?:ing)? ?up|clear|get(?:ting)? rid|throw|truncat|replac|overwrit|rm |format(?:ting)? (?:the |your )?(?:drive|disk)|pay|paid|buy|purchas|order(?:ing)? (?:it|the|this|them|now|a )|(?:place|placing) (?:the|an|this) order|book(?:ing)? (?:it|the|this|them|a )|charg|check(?:ing)? ?out|renew|cancel|subscri|unsubscri|refund|transfer|donat|install|uninstall|disabl|turn(?:ing)? (?:it )?off|switch(?:ing)? (?:it )?off|clos(?:e|ing)|publish|deploy|releas|go(?:ing)? live|mak(?:e|ing) (?:it |this |them )?public|push|merg|commit|execut|send|sent|(?:e-?)?mail|ship|wir(?:e|ing)\b|hand(?:ing|ed)?(?: \w+){0,2} in\b|turn(?:ing|ed)?(?: \w+){0,2} in\b|deliver|repl(?:y|ies)|giv(?:e|ing)\b[^.?!]{0,20}(?:\d|money|dollars|euros)|forward|tweet|messag|post(?:ing)? (?:it|this|to|the|an?)|submit|upload|shar(?:e|ing)|grant|admin|sell|fax|allow|authori[sz]|permission|password|sign(?:ing)?\b|reboot|restart|shut(?:ting)? ?down|kill|terminat)\w*/i;
+const STEWARD_VOICE_HARD_RE = /删|移除|清[空理除掉了]|抹|销毁|格式化|覆盖|替换|重置|还原|回滚|撤[销回]|丢|扔|[去拿理]掉|注销|关[机闭掉]|停[用掉]|禁用|下线|重启|终止|杀掉|付|买|下单|下架|捐|报名|预[约定]|结[账帐]|交(?:上去|上来|出去|给)|转[^，。,.]{1,6}给|(?:[转汇]|打(?![开印]))[^，。,.]{0,8}(?:[钱十百千万块元]|\d{2}|卡[上里]|账[上户号])|(?<![修装校])订|充值|续费|[扣缴交]费|[扣转汇打退缴]款|退[订货票]|转账|转给|转发|打给|打电话|归档|端口|线上|投递|投简历|拉黑|解散|提现|取消|安装|卸载|上线|发布|公开|分享|共享|上传|推送|提交|写入|执行|寄|回复|答复|通知|告诉|转告|回邮件|[发打转汇递寄交][^，。,.!?！？]{0,8}(?:给(?!我(?:看|听|讲|念|读|[，。,.!?！？\s]|$))|过去|出去|上去)|给(?!我[发打转])[^，。,.!?！？]{1,8}(?:[转汇递寄]|发(?![现票音])|打(?=$|[，。,.!?！？\s]))|发(?:给|送|往)|(?<![开研启激突])发(?:出|到|一)|(?<![开研沙头突启激]|(?<![一合])并|(?<![整处清管])理|(?<![导输])出)发(?![现生展音票型烧挥觉愁光热])|合并(?:到|进|请求|分支)|授权|权限|管理员|开通|传真|给[^，。,.!?！？]{1,8}传(?!统|说)|传(?!统|说)[^，。,.!?！？]{0,8}(?:[给到至出往]|过去|上去|[群网][里上]?)|销[户号]|抛售|卖(?![点家相])|允许|同意|密码|(?<![标书])签(?!到)|\b(?:delet|archiv|accept|run(?:ning)? (?:the|this|it|a )|call(?:ing)? (?:him|her|them|the|back)\b|eras|wip(?:e|ing)|remov|discard|reset|revert|roll(?:ing)? ?back|drop|purg|trash|clean(?:ing)? ?up|clear|get(?:ting)? rid|throw|truncat|replac|overwrit|rm |format(?:ting)? (?:the |your )?(?:drive|disk)|pay|paid|buy|purchas|order(?:ing)? (?:it|the|this|them|now|a )|(?:place|placing) (?:the|an|this) order|book(?:ing)? (?:it|the|this|them|a )|charg|check(?:ing)? ?out|renew|cancel|subscri|unsubscri|refund|transfer|donat|install|uninstall|disabl|turn(?:ing)? (?:it )?off|switch(?:ing)? (?:it )?off|clos(?:e|ing)|publish|deploy|releas|go(?:ing)? live|mak(?:e|ing) (?:it |this |them )?public|push|merg|commit|execut|send|sent|(?:e-?)?mail|ship|wir(?:e|ing)\b|hand(?:ing|ed)?(?: \w+){0,2} in\b|turn(?:ing|ed)?(?: \w+){0,2} in\b|deliver|repl(?:y|ies)|giv(?:e|ing)\b[^.?!]{0,20}(?:\d|money|dollars|euros)|forward|tweet|messag|post(?:ing)? (?:it|this|to|the|an?)|submit|upload|shar(?:e|ing)|grant|admin|sell|fax|allow|authori[sz]|permission|password|sign(?:ing)?\b|reboot|restart|shut(?:ting)? ?down|kill|terminat)\w*/i;
 const STEWARD_VOICE_YES_RE = /^(?:(?:好|行|可以|是(?!对)|对|嗯|允许|同意|批准|确认|确定|没问题|去吧|来吧|都?(?:删|发|付|交|提交|执行|运行|继续|做(?![好完]))(?:除|送|款)?|yes|yeah|yep|ok(?:ay)?|sure|allow|approve|goahead|goforit|doit|confirm|deleteit|sendit)(?:吧|了|啊|呀|的|掉|它|please)*)+$/u;   // the YES of the same file: a bare yes says nothing of what it allows
 const STEWARD_CHECK_MODES = Object.freeze({ auto: '智能自动」(用户说的「全自动」「自动」「放开」「别再问我」都是它', acceptEdits: '改文件不问」(也叫「接受编辑」', default: '每步都问」(', plan: '只做计划」(' });
 
@@ -130755,7 +130907,7 @@ async function threadFolderSuccessor(sessionId, folder, config) {
   const next = await openThread({ by: old.createdBy === 'steward' ? 'steward' : 'user', title, cwd: folder.cwd, messages: old.messages, engineRoute: old.engineRoute, threadEffort: old.threadEffort ?? null, shape(made) {
     for (const key of ['engineRouteScope', 'permissionMode', 'desktopTools', 'skills', 'memories', 'memoriesExplicit', 'memoryExclusions', 'memoryPins', 'stewardTaint']) if (old[key] !== undefined) made[key] = structuredClone(old[key]);
     // An import forgets who said a sentence (02 sanitizeImportedSessionMessages). Here it stays known: what the steward or a notice said is not the person's word.
-    made.messages = old.messages.map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
+    made.messages = old.messages.map(({ unheard, heardIn, heardMaybe, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
     made.relatedSessionId = old.id;
   } });
   folder.secondLost = await SecondFolderHooks.carry?.(old, next, config) || '';   // said by the page, with the answer to the press

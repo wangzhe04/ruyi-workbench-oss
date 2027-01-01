@@ -60,29 +60,57 @@ function toolboxListenOnce(port) {
 // 只用 Windows 自带的那两个模块,并且指名装入:让 PowerShell 自己去找命令,它头一次会把电脑上装的模块全分析一遍,装得多的要几十秒,
 // 这里就问不出来了。只用 cmdlet,不调 .NET 方法:受限语言模式的电脑上也问得出来。环境只给最少的:别的 PowerShell 留下的 PSModulePath 会让它找错模块。
 // 接管或起一次问一次;之后只看那个进程还在不在(见 toolboxPidAlive)。别的系统上照旧只认名字(回自己的 pid,永远「还在」)。
-const TOOLBOX_OWNER_TIMEOUT_MS = 20000;
-const TOOLBOX_OWNER_SCRIPT = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $PSModuleAutoLoadingPreference = 'None'
+// 谁在监听,问 netstat(0.1 秒)。CIM 里说同一件事的那个类每问一次都把整台电脑的连接走一遍,两千多条时一次要 5 秒,修前一趟问两次:
+// 组件早就答话了,十几秒后才算起来(2027-01-01 实测)。netstat 用不了的电脑上照旧问它。
+// child:我们刚起的那个进程,还在跑。监听的就是它自己时不必再问账户;venv 的 python 是它的子进程,照旧要问。
+const TOOLBOX_OWNER_TIMEOUT_MS = 20000, TOOLBOX_LISTENING_TIMEOUT_MS = 5000;
+const TOOLBOX_OWNER_HEAD = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $PSModuleAutoLoadingPreference = 'None'
 Import-Module Microsoft.PowerShell.Utility, CimCmdlets
 function Listening { @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter 'LocalPort=PORT AND State=2' | Where-Object { '127.0.0.1', '0.0.0.0', '::', '::ffff:127.0.0.1' -contains $_.LocalAddress } | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) }
 function Account($id) { (Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $id) | Invoke-CimMethod -MethodName GetOwnerSid).Sid }
-$mine = Account $PID; $first = @(Listening)
+$mine = Account $PID; $first = @(FIRST)
 if (-not $mine) { exit 3 }
 if (-not $first.Count) { exit 4 }
-foreach ($id in $first) { if ((Account $id) -ne $mine) { exit 4 } }
-if (($first -join ',') -ne (@(Listening) -join ',')) { exit 4 }
-'own ' + $first[0]`;
-async function toolboxOwnListener(port) {
-  if (process.platform !== 'win32') return process.pid;
+foreach ($id in $first) { if ((Account $id) -ne $mine) { exit 4 } }`;
+const TOOLBOX_OWNER_SCRIPT = (port, listening) => TOOLBOX_OWNER_HEAD.replace('PORT', String(Number(port))).replace('FIRST', listening ? listening.map(Number).join(', ') : 'Listening')
+  + (listening ? '' : "\nif (($first -join ',') -ne (@(Listening) -join ',')) { exit 4 }") + "\n'own ' + $first[0]";
+// 只用 Windows 自己文件夹里的程序,环境只给最少的。回 { error, text, whole }。whole:它说的话读完了 —— 如意正忙、超时那一刻它已经正常退出时,
+// Node 会扔掉没读的那半截,却不报错。
+async function toolboxAskWindows(program, args, timeout) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.admitHelper) WorkDataMaintenanceHooks.admitHelper();
   const windows = process.env.SystemRoot || 'C:\\Windows', system = path.join(windows, 'System32'), env = { SystemRoot: windows, WINDIR: windows, PATH: system, PSModulePath: path.join(system, 'WindowsPowerShell', 'v1.0', 'Modules') };
   for (const key of ['SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramData', 'ProgramFiles']) if (process.env[key]) env[key] = process.env[key];
   return new Promise(resolve => {
-    const child = cp.execFile(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', TOOLBOX_OWNER_SCRIPT.replace('PORT', String(Number(port)))],
-      { cwd: system, env, windowsHide: true, timeout: TOOLBOX_OWNER_TIMEOUT_MS, encoding: 'utf8' },
-      (error, stdout) => { const said = /^own (\d+)\s*$/.exec(String(stdout || '')); resolve(!error && said ? Number(said[1]) : error?.code === 4 ? -1 : 0); });
+    const child = cp.execFile(path.join(system, program), args, { cwd: system, env, windowsHide: true, timeout, encoding: 'latin1', maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => resolve({ error, text: String(stdout || ''), whole: child.stdout?.readableEnded === true }));
     if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.trackChild) WorkDataMaintenanceHooks.trackChild(child);
   });
+}
+// 在这个端口上听本机的那几个进程号(从小到大);null = netstat 说不出来。状态那一栏的词各语言不同,不认它:只有监听的那一行对端端口是 0。
+function toolboxListeningRows(text, port) {
+  const rows = String(text).split(/\r?\n/).map(line => /^\s*TCP\s+(\S+):(\d+)\s+\S+:(\d+)\s.*?(\d+)\s*$/.exec(line)).filter(Boolean);
+  if (!rows.length) return null;
+  return [...new Set(rows.filter(row => Number(row[2]) === Number(port) && row[3] === '0' && ['127.0.0.1', '0.0.0.0', '[::]', '[::ffff:127.0.0.1]'].includes(row[1])).map(row => Number(row[4])))].sort((a, b) => a - b);
+}
+async function toolboxListening(port) {
+  // 半截的单子不算:少掉的可能正是别人那一行。这台电脑不许起它(权限、AppLocker)也算说不出来;维护开始了那一种照旧往外抛。
+  const said = await toolboxAskWindows('netstat.exe', ['-ano'], TOOLBOX_LISTENING_TIMEOUT_MS).catch(error => { if (String(error?.syscall || '').startsWith('spawn')) return null; throw error; });
+  return !said || said.error || !said.whole ? null : toolboxListeningRows(said.text, port);
+}
+async function toolboxAskAccount(port, listening) {
+  const { error, text } = await toolboxAskWindows(path.join('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', TOOLBOX_OWNER_SCRIPT(port, listening)], TOOLBOX_OWNER_TIMEOUT_MS);
+  const said = /^own (\d+)\s*$/.exec(text);
+  return !error && said ? Number(said[1]) : error?.code === 4 ? -1 : 0;
+}
+async function toolboxOwnListener(port, child = 0) {
+  if (process.platform !== 'win32') return process.pid;
+  const first = await toolboxListening(port);
+  if (!first) return toolboxAskAccount(port, null);
+  if (!first.length) return -1;
+  if (first.length === 1 && first[0] === child) return child;
+  const whose = await toolboxAskAccount(port, first);
+  if (whose <= 0) return whose;
+  const again = await toolboxListening(port);
+  return !again ? toolboxAskAccount(port, null) : again.join() === first.join() ? whose : -1;
 }
 // 接管来的那个进程还在 = 端口还是它的。不在了,下一个在那里答话的就得从头问起。别的账户的进程问不动(EPERM),也算不在。
 function toolboxPidAlive(pid) { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch { return false; } }
@@ -278,7 +306,7 @@ function startToolboxService(component) {
       if (entry.stopping) return entry;
       if ((await toolboxAsk(port, svc.health, svc.component)) === 'ours') {
         // 答话的是我们账户的才算起来了。问不出来时:登记的端口不算,换一个;现挑的端口算(否则 PowerShell 被禁用的电脑上永远用不了)。
-        const whose = await ToolboxHooks.ownListener(port).catch(error => {   // 维护开始了,不许再起帮手:不留一个没人认领的子进程
+        const whose = await ToolboxHooks.ownListener(port, child.exitCode === null && !child.signalCode ? child.pid : 0).catch(error => {   // 维护开始了,不许再起帮手:不留一个没人认领的子进程
           if (!entry.stopping) { entry.child = null; entry.state = 'stopped'; toolboxKillTree(child); }
           throw error;
         });
@@ -436,8 +464,12 @@ function reconcileToolbox() {
     for (const [id, entry] of toolboxServices) {
       if (!keep.has(id) && entry.state !== 'stopped') stopToolboxService(id);
     }
-    await Promise.all(enabled.map(c => startToolboxService(c).catch(() => null)));
-    await syncToolboxProviders().catch(err => { logEvent({ kind: 'toolbox_service', action: 'config-sync-failed', error: String(err && err.message || err).slice(0, 200) }); });
+    // 先写进设置,再去起:新装的组件头一次要起好几秒,起好才写的话,那时开着的页面一直当没有它(话筒不会边说边出字),刷新了才有。
+    // 起好之前就用它的,等它起好再发(ensureToolboxServiceForProvider);哪一个有了结果就再写一遍:端口可能换了,
+    // 而别的组件可能还要起很久,不能让旧地址留到那时候。
+    const sync = () => syncToolboxProviders().catch(err => { logEvent({ kind: 'toolbox_service', action: 'config-sync-failed', error: String(err && err.message || err).slice(0, 200) }); });
+    await sync();
+    await Promise.all(enabled.map(c => startToolboxService(c).catch(() => null).then(sync)));
   });
   toolboxReconcileChain = run.catch(() => {});
   return run;

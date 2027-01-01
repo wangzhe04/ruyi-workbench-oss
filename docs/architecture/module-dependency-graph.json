@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 213,
-    "providedSymbols": 6551,
-    "requiredSymbols": 6814,
-    "edges": 1531,
+    "providedSymbols": 6567,
+    "requiredSymbols": 6819,
+    "edges": 1533,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -854,6 +854,7 @@
         "rewriteClaudeDesktopEntry",
         "runWithProvisionalCliPaths",
         "safeSessionId",
+        "sameDesktopPython",
         "sameMcpEntry",
         "sanitizeLastUsedEngineRoute",
         "searchDesktopPython",
@@ -5436,6 +5437,8 @@
         "TOOLBOX_CONFIRM_TIMEOUT_MS",
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
+        "TOOLBOX_LISTENING_TIMEOUT_MS",
+        "TOOLBOX_OWNER_HEAD",
         "TOOLBOX_OWNER_SCRIPT",
         "TOOLBOX_OWNER_TIMEOUT_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
@@ -5449,6 +5452,8 @@
         "stopToolboxService",
         "syncToolboxProviders",
         "toolboxAsk",
+        "toolboxAskAccount",
+        "toolboxAskWindows",
         "toolboxAssertAnswering",
         "toolboxChildAlive",
         "toolboxDesiredProviders",
@@ -5457,6 +5462,8 @@
         "toolboxHealthForProvider",
         "toolboxKillTree",
         "toolboxListenOnce",
+        "toolboxListening",
+        "toolboxListeningRows",
         "toolboxLocalRecipient",
         "toolboxOwnListener",
         "toolboxPidAlive",
@@ -5515,6 +5522,13 @@
           "symbol": "safeJsonParse",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -8045,11 +8059,15 @@
         "CLAUDE_REST_MS",
         "CLAUDE_STILL_MS",
         "CLAUDE_STOP_MS",
+        "CLAUDE_TAKES_MS",
+        "MAYBE_GIVEN",
         "claudeControl",
+        "claudePutIn",
         "claudeWorkLeft",
         "claudeWriteCheck",
         "followClaudeRights",
-        "followCliRights"
+        "followCliRights",
+        "maybeGiven"
       ],
       "requires": []
     },
@@ -8063,9 +8081,12 @@
         "agentAutoCompactBackingOff",
         "agentAutoCompactFailures",
         "agentAutoCompactTrigger",
+        "filesOf",
+        "handOverWords",
         "maybeAutoCompactAgentSession",
         "noteAgentAutoCompactFailure",
         "replaceSessionObject",
+        "settleWords",
         "tellWords",
         "unheardWords"
       ],
@@ -8082,13 +8103,6 @@
           "symbol": "mutateSession",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "wordsWereNotRead",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -8110,6 +8124,13 @@
           "symbol": "buildDeliveryRevisionPrompt",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
+          "symbol": "MAYBE_GIVEN",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -8706,13 +8727,6 @@
           ]
         },
         {
-          "provider": "02-session-store.js",
-          "symbol": "wordsWereNotRead",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "02c-turn-segments.js",
           "symbol": "createToolGap",
           "kinds": [
@@ -9122,6 +9136,13 @@
         },
         {
           "provider": "05a-cli-live-rights.js",
+          "symbol": "claudePutIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
           "symbol": "followClaudeRights",
           "kinds": [
             "call"
@@ -9129,7 +9150,21 @@
         },
         {
           "provider": "05b-cli-turn-prep.js",
+          "symbol": "handOverWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-cli-turn-prep.js",
           "symbol": "maybeAutoCompactAgentSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-cli-turn-prep.js",
+          "symbol": "settleWords",
           "kinds": [
             "call"
           ]
@@ -14583,6 +14618,13 @@
         },
         {
           "provider": "05a-cli-live-rights.js",
+          "symbol": "claudePutIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
           "symbol": "followClaudeRights",
           "kinds": [
             "call"
@@ -16639,6 +16681,7 @@
         "PROXY_UNWRAP_AGENT_TARGETS",
         "PROXY_UNWRAP_TARGETS",
         "RETIER_SKIP_TARGETS",
+        "STEER_AGAIN",
         "TurnParts",
         "WAIT_AGENTS_DEFAULT_MS",
         "WAIT_AGENTS_MAX_MS",
@@ -16662,6 +16705,7 @@
         "moveRunToService",
         "nextStewardBackup",
         "noToolsToldRoutes",
+        "nodeSteerDesk",
         "nodeWrapUpAction",
         "pendingAgentNodeRetries",
         "pendingIsolationText",
@@ -17505,6 +17549,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "stripUrlUserinfo",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
+          "symbol": "maybeGiven",
           "kinds": [
             "call"
           ]
@@ -57644,7 +57695,8 @@
         "fs",
         "http",
         "path",
-        "safeJsonParse"
+        "safeJsonParse",
+        "text"
       ],
       "direction": "backward"
     },
@@ -59104,8 +59156,7 @@
         "captureTurnFolders",
         "cliWorksInSecond",
         "saveSession",
-        "watchTurnFiles",
-        "wordsWereNotRead"
+        "watchTurnFiles"
       ],
       "direction": "backward"
     },
@@ -59248,6 +59299,7 @@
       "from": "05-claude-engine.js",
       "to": "05a-cli-live-rights.js",
       "symbols": [
+        "claudePutIn",
         "followClaudeRights"
       ],
       "direction": "backward"
@@ -59256,7 +59308,9 @@
       "from": "05-claude-engine.js",
       "to": "05b-cli-turn-prep.js",
       "symbols": [
+        "handOverWords",
         "maybeAutoCompactAgentSession",
+        "settleWords",
         "tellWords",
         "unheardWords"
       ],
@@ -59369,7 +59423,6 @@
       "symbols": [
         "loadSession",
         "mutateSession",
-        "wordsWereNotRead",
         "wordsWereRead"
       ],
       "direction": "backward"
@@ -59380,6 +59433,14 @@
       "symbols": [
         "buildAttachmentPrompt",
         "buildDeliveryRevisionPrompt"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "05b-cli-turn-prep.js",
+      "to": "05a-cli-live-rights.js",
+      "symbols": [
+        "MAYBE_GIVEN"
       ],
       "direction": "backward"
     },
@@ -60676,6 +60737,7 @@
       "from": "07-autonomy.js",
       "to": "05a-cli-live-rights.js",
       "symbols": [
+        "claudePutIn",
         "followClaudeRights"
       ],
       "direction": "backward"
@@ -61506,6 +61568,14 @@
         "memoryPreflightMustPropagate",
         "resolveProvider",
         "stripUrlUserinfo"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "09-workflow.js",
+      "to": "05a-cli-live-rights.js",
+      "symbols": [
+        "maybeGiven"
       ],
       "direction": "backward"
     },

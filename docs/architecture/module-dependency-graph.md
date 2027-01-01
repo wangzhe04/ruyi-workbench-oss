@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 213 | 6551 | 6814 | 1531 | 66 | 0 | 1 |
+| 213 | 6567 | 6819 | 1533 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -31,7 +31,7 @@
 | 13 | `01m-privacy-regex.js` | foundation | 1 | 1 | 1 |
 | 14 | `01j-local-crypto.js` | foundation | 1 | 0 | 0 |
 | 15 | `01w-provider-connection.js` | foundation | 3 | 0 | 0 |
-| 16 | `01-config.js` | foundation | 255 | 92 | 15 |
+| 16 | `01-config.js` | foundation | 256 | 92 | 15 |
 | 17 | `01k-credential-vault.js` | foundation | 1 | 8 | 4 |
 | 18 | `01l-credential-recovery.js` | foundation | 2 | 13 | 3 |
 | 19 | `01p-work-data-store.js` | foundation | 1 | 0 | 0 |
@@ -63,7 +63,7 @@
 | 45 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
 | 46 | `04-permission-runtime.js` | foundation | 270 | 83 | 24 |
 | 47 | `04-desktop-shell.js` | foundation | 1 | 15 | 5 |
-| 48 | `04f-toolbox-services.js` | foundation | 40 | 25 | 5 |
+| 48 | `04f-toolbox-services.js` | foundation | 46 | 26 | 5 |
 | 49 | `04h-provider-http.js` | foundation | 32 | 3 | 3 |
 | 50 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
 | 51 | `04i-provider-anthropic.js` | foundation | 71 | 3 | 3 |
@@ -108,9 +108,9 @@
 | 90 | `04ka-motion-library.js` | unclassified | 1 | 8 | 7 |
 | 91 | `04kb-motion-module.js` | unclassified | 2 | 19 | 14 |
 | 92 | `04kc-media-modules.js` | unclassified | 0 | 8 | 6 |
-| 93 | `05a-cli-live-rights.js` | engine | 16 | 0 | 0 |
-| 94 | `05b-cli-turn-prep.js` | engine | 9 | 9 | 3 |
-| 95 | `05-claude-engine.js` | engine | 99 | 167 | 33 |
+| 93 | `05a-cli-live-rights.js` | engine | 20 | 0 | 0 |
+| 94 | `05b-cli-turn-prep.js` | engine | 12 | 9 | 4 |
+| 95 | `05-claude-engine.js` | engine | 99 | 169 | 33 |
 | 96 | `06-provider-engine.js` | engine | 187 | 97 | 21 |
 | 97 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 98 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
@@ -133,11 +133,11 @@
 | 115 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 116 | `06z-turn-notes.js` | engine | 22 | 0 | 0 |
 | 117 | `07-permission-files.js` | orchestration | 2 | 11 | 5 |
-| 118 | `07-autonomy.js` | orchestration | 193 | 198 | 33 |
+| 118 | `07-autonomy.js` | orchestration | 193 | 199 | 33 |
 | 119 | `08-agent-runs.js` | orchestration | 180 | 205 | 33 |
 | 120 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 121 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
-| 122 | `09-workflow.js` | orchestration | 64 | 269 | 35 |
+| 122 | `09-workflow.js` | orchestration | 66 | 270 | 36 |
 | 123 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 124 | `10-context-governance.js` | orchestration | 305 | 172 | 31 |
 | 125 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
@@ -343,7 +343,7 @@
 | `04-permission-runtime.js` | `06d-memory-domain.js` | forward | `legacyAccMemoryMigrationComplete` |
 | `04-permission-runtime.js` | `13d-core-domain-routes.js` | forward | `decideIntervention` |
 | `04-permission-runtime.js` | `13f-native-tool-schemas.js` | forward | `MCP_TOOLS` |
-| `04f-toolbox-services.js` | `00-boot.js` | backward | `RuyiHyperLink`, `URL`, `WorkDataMaintenanceHooks`, `cp`, `fs`, `http`, `path`, `safeJsonParse` |
+| `04f-toolbox-services.js` | `00-boot.js` | backward | `RuyiHyperLink`, `URL`, `WorkDataMaintenanceHooks`, `cp`, `fs`, `http`, `path`, `safeJsonParse`, `text` |
 | `04f-toolbox-services.js` | `01-config.js` | backward | `mutateConfig`, `readConfig`, `send` |
 | `04f-toolbox-services.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `04f-toolbox-services.js` | `03c-component-rules.js` | backward | `PublishedComponents` |
@@ -506,7 +506,7 @@
 | `05-claude-engine.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_TYPES`, `agentCliRetiredError`, `normalizeAgentCliType`, `runnableAgentCli` |
 | `05-claude-engine.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `05-claude-engine.js` | `01w-provider-connection.js` | backward | `ProviderConnection`, `ProviderConnectionCheck` |
-| `05-claude-engine.js` | `02-session-store.js` | backward | `captureTurnFolders`, `cliWorksInSecond`, `saveSession`, `watchTurnFiles`, `wordsWereNotRead` |
+| `05-claude-engine.js` | `02-session-store.js` | backward | `captureTurnFolders`, `cliWorksInSecond`, `saveSession`, `watchTurnFiles` |
 | `05-claude-engine.js` | `02c-turn-segments.js` | backward | `createToolGap`, `createTurnSegmentBuilder` |
 | `05-claude-engine.js` | `02d-session-overrides.js` | backward | `configAtCall`, `permissionModeNow`, `sessionDesktopToolsOf` |
 | `05-claude-engine.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `cliWriteCheck`, `cwdWarning`, `normalizeCwd`, `stewardAssignmentReceipt` |
@@ -518,8 +518,8 @@
 | `05-claude-engine.js` | `04ib-model-sight.js` | backward | `ModelSight` |
 | `05-claude-engine.js` | `04ic-effort-levels.js` | backward | `EffortLevels` |
 | `05-claude-engine.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
-| `05-claude-engine.js` | `05a-cli-live-rights.js` | backward | `followClaudeRights` |
-| `05-claude-engine.js` | `05b-cli-turn-prep.js` | backward | `maybeAutoCompactAgentSession`, `tellWords`, `unheardWords` |
+| `05-claude-engine.js` | `05a-cli-live-rights.js` | backward | `claudePutIn`, `followClaudeRights` |
+| `05-claude-engine.js` | `05b-cli-turn-prep.js` | backward | `handOverWords`, `maybeAutoCompactAgentSession`, `settleWords`, `tellWords`, `unheardWords` |
 | `05-claude-engine.js` | `06-provider-engine.js` | forward | `appendMemorySection`, `appendTurnPolicies`, `buildBrowserAutomationHint`, `buildPlaybookIndexSection`, `buildPromptTaskContext`, `buildSkillsPromptSection`, `buildToolCustomizationHint`, `engineTranscriptCwd`, `evalPlaybookAvailability`, `fenceSafeSlice`, `getCapabilities`, `loadAllPlaybooks`, `peekCapabilities`, `resolveEngineEnvBrief`, `secondNotesFor`, `softwareEngineeringTaskProfile` |
 | `05-claude-engine.js` | `06b-prompt-registry.js` | forward | `PROMPT_PACK_VERSION`, `getPromptPack` |
 | `05-claude-engine.js` | `06c-agent-loop-hooks.js` | forward | `AgentLoopHooks` |
@@ -529,8 +529,9 @@
 | `05-claude-engine.js` | `08-agent-runs.js` | forward | `buildOrchestrateHint`, `getAgentWorkflows` |
 | `05-claude-engine.js` | `12-tool-dispatch.js` | forward | `effectiveSkillSelection`, `resolveEnabledSkillEntries` |
 | `05-claude-engine.js` | `13-http-router.js` | forward | `buildModelHint`, `discoverModels`, `offlineModelList` |
-| `05b-cli-turn-prep.js` | `02-session-store.js` | backward | `loadSession`, `mutateSession`, `wordsWereNotRead`, `wordsWereRead` |
+| `05b-cli-turn-prep.js` | `02-session-store.js` | backward | `loadSession`, `mutateSession`, `wordsWereRead` |
 | `05b-cli-turn-prep.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt` |
+| `05b-cli-turn-prep.js` | `05a-cli-live-rights.js` | backward | `MAYBE_GIVEN` |
 | `05b-cli-turn-prep.js` | `10-context-governance.js` | forward | `agentConversationContextMeta`, `lastSessionContextTokens`, `runAgentExternalCompact` |
 | `06-provider-engine.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `DEFAULT_PORT`, `DesktopHandsHooks`, `EventStreamHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `RuyiHyperLink`, `VERSION`, `WorkDataMaintenanceHooks`, `bookAuxUsage`, `cachedInputTokensFromUsage`, `cp`, `crypto`, `dataRoot`, `externalRoot`, `fsp`, `isPkg`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `text` |
 | `06-provider-engine.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
@@ -642,7 +643,7 @@
 | `07-autonomy.js` | `04ib-model-sight.js` | backward | `ModelSight` |
 | `07-autonomy.js` | `04ic-effort-levels.js` | backward | `EffortLevels` |
 | `07-autonomy.js` | `05-claude-engine.js` | backward | `CLAUDE_RIGHTS_HOST`, `claudeCheckSaid` |
-| `07-autonomy.js` | `05a-cli-live-rights.js` | backward | `followClaudeRights` |
+| `07-autonomy.js` | `05a-cli-live-rights.js` | backward | `claudePutIn`, `followClaudeRights` |
 | `07-autonomy.js` | `06-provider-engine.js` | backward | `EXPLORATORY_TOOLS`, `TOOL_REQUIRES`, `appendResponseLanguagePolicy`, `resultFingerprint`, `secondNotesFor`, `toolRequirementsMet` |
 | `07-autonomy.js` | `06i-steward-core.js` | backward | `STEWARD_DATAROOT_CHILD`, `STEWARD_DATAROOT_SEP`, `STEWARD_DATAROOT_STATE`, `STEWARD_DATAROOT_TAIL`, `StewardHooks`, `isStewardToolName`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardExemptHits`, `stewardExemptScanInput`, `stewardPaidSubmissionReason`, `stewardSpokenPress`, `stewardToolPermanentlyExempt` |
 | `07-autonomy.js` | `06x-tool-batch.js` | backward | `ToolBatchHooks` |
@@ -708,6 +709,7 @@
 | `09-workflow.js` | `04ib-model-sight.js` | backward | `ModelSight`, `ModelSightHooks` |
 | `09-workflow.js` | `04ic-effort-levels.js` | backward | `EffortLevels` |
 | `09-workflow.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `memoryPreflightMustPropagate`, `resolveProvider`, `stripUrlUserinfo` |
+| `09-workflow.js` | `05a-cli-live-rights.js` | backward | `maybeGiven` |
 | `09-workflow.js` | `06-provider-engine.js` | backward | `buildModelExecutionFacts`, `buildPromptTaskContext`, `repairNodeJsonViaProvider`, `softwareEngineeringTaskProfile` |
 | `09-workflow.js` | `06b-prompt-registry.js` | backward | `PROMPT_EN`, `PROMPT_PACK_VERSION`, `getPromptPack` |
 | `09-workflow.js` | `06c-agent-loop-hooks.js` | backward | `AgentLoopHooks` |

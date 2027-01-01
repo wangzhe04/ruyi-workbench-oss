@@ -220,7 +220,7 @@ const synth = () => globalThis.speechSynthesis;
 let reading = null;   // { key, chunks, index, voices, spoken, watch, late }
 let heardLast = { text: '', at: 0 };
 // Live talk (js/talk.js) wants to know when the voice begins and ends.
-export const readingNews = { changed: () => {} };
+export const readingNews = { changed: () => {} };      // 'soon': asked for, not heard yet. true: it sounds. false
 
 // 这条回答此刻在屏上的那一行（藏起来的视角里那一份不算）。
 function rowFor(key) {
@@ -323,7 +323,7 @@ async function startReading(key, words = answerText(key)) {
 }
 function proceed(now) {
   if (now.key) now.watch = setInterval(() => { if (rowFor(now.key)) keepInReach(now.key); else stopReading(); }, READ_ALOUD_WATCH_MS);
-  readingNews.changed(true);
+  readingNews.changed('soon');
   // 刚停过上一段就立刻交新的，Windows 上会被一起取消掉：等一拍。
   setTimeout(() => speakNext(now), 60);
 }

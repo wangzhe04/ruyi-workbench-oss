@@ -320,6 +320,8 @@
   "chat.rewinding": "Rewinding…",
   "chat.send": "Send",
   "chat.steer": "Steer",
+  "chat.steerUnread": "Not delivered. It goes along with your next message.",
+  "chat.steerMaybe": "It may not have been delivered. It goes along with your next message once more, marked as a possible repeat.",
   "chat.agentWake.one": "{{n}} background task finished — the Workbench woke this conversation so the model can pick up the result",
   "chat.agentWake.other": "{{n}} background tasks finished — the Workbench woke this conversation so the model can pick up the results",
   "chat.notSent": "This message was not sent.",

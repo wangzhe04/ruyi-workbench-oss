@@ -84,7 +84,7 @@ export function createTalkLine({ open, sound, act, voice, on, aloud = () => true
     rest = []; size = 0; next(line => sound(line, bytesOf(whole)));
   }
   return {
-    begin() { connect(); next(line => act(line, 'begin')); },
+    begin(goesOn = false) { connect(); if (!goesOn) { rest = []; size = 0; } next(line => act(line, 'begin')); },
     feed(samples) { if (closed) return; rest.push(samples); size += samples.length; push(false); },
     finish() { if (closed) return false; push(true); const turn = current = turns += 1; muzzled = true; next(line => act(line, 'finish', { turn })); return true; },
     drop() { rest = []; size = 0; if (!closed) next(line => act(line, 'drop')); },

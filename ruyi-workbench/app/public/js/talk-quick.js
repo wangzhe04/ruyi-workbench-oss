@@ -88,7 +88,7 @@ export function createTalkQuick({ times, config, t, face, line, chosen, waits, s
     service, talkTo, hangUp, converse, lineFails,
     // It looks finished: the service begins to think. Nothing that it asks for is done before the sentence has really ended.
     pause(one) { if (one.line && one.line.finish()) { one.finished = true; asks(one); } },
-    back(one) { if (one.finished) { Object.assign(one, { finished: false, answered: false, called: false, over: false, ended: false, reply: '', cutOff: false, calls: [] }); if (asking === one) asking = null; one.line?.cancel(); one.line?.begin(); } },
+    back(one) { if (one.finished) { Object.assign(one, { finished: false, answered: false, called: false, over: false, ended: false, reply: '', cutOff: false, calls: [] }); if (asking === one) asking = null; one.line?.cancel(); one.line?.begin(true); } },
     // "Stop", or live talk was switched off: what nobody has yet stands in the box. → was there something
     toBox() {
       const open_ = [before, asking].filter(unsettled); asking = before = null;
