@@ -121,6 +121,16 @@ except TypeError:
 at = player.get_actor_location() if lasts else at
 del game, player, controller, level
 json.dumps(dict(why=why, **({} if at is None else dict(at=[round(at.x), round(at.y), round(at.z)], left=round(((x - at.x) ** 2 + (y - at.y) ** 2) ** 0.5))), **({} if lasts or why != 'there' else dict(then='the player is gone: the level may have changed'))))"""
+# Keys: the engine lets them all go when the game is asked to listen to keys and menus alike; the mouse is neither caught nor locked by it. Actions: each by its name.
+_LET_GO = """import unreal
+game = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_game_world()
+if game:
+    for n in range(unreal.GameplayStatics.get_num_player_controllers(game)):
+        unreal.WidgetLibrary.set_input_mode_game_and_ui_ex(unreal.GameplayStatics.get_player_controller(game, n), None, unreal.MouseLockMode.DO_NOT_LOCK, False, True)
+for one in unreal.ObjectIterator(unreal.EnhancedInputLocalPlayerSubsystem):
+    for name in %s if 'Default__' not in one.get_path_name() else []:
+        one.stop_continuous_input_injection_for_action(unreal.load_asset(name))
+1"""
 _LINES = re.compile(r"(\A(?:\w+: )?line |File \"<script>\", line )(\d+)")      # as the engine names the lines of a script, and no others
 
 
@@ -543,6 +553,13 @@ class Row:
                 self.more["mouse_setting"] = ("\"Game Gets Mouse Control\" was on, was switched off for the start, and could not be switched on again" + (
                     " yet; Ruyi goes on trying for a minute." if worker.is_alive() else ".") + " It is not saved: after the next start of the editor it is on, or the person switches it on (Editor Preferences, Play)")
 
+    def _let_go(self, actions):
+        """The engine holds an input itself until its time is over, and goes on when nobody waits for the answer any more: the player would walk on for up to
+        half a minute after the person has said stop."""
+        worker = threading.Thread(target=lambda: self._as_before(_LET_GO % json.dumps(actions)), name="ruyi-unreal", daemon=True)
+        worker.start()
+        worker.join(0.5)      # an editor that hangs holds nobody up
+
     def _as_before(self, code):
         """True when the editor has done it. Not over _ask: this has to be done also when the person has stopped Ruyi, and doing it twice changes nothing."""
         end = time.monotonic() + 60
@@ -572,7 +589,11 @@ class Row:
         entries = [{**({"key": {"keyName": _KEYS.get(str(name).lower(), str(name))}} if kind == "press" else {"action": {"refPath": _object(name)}}),
                     "value": value} for name in names]
         world, before = self._world(), _player(self.link, self.end)
-        said = self._ask(f"{INPUT}.ApplyInput", {"request": {"entries": entries, "durationSeconds": seconds, "world": {"refPath": world}}}, seconds + 30)
+        try:
+            said = self._ask(f"{INPUT}.ApplyInput", {"request": {"entries": entries, "durationSeconds": seconds, "world": {"refPath": world}}}, seconds + 30)
+        except Stopped:
+            self._let_go([_object(name) for name in names] if kind == "action" else [])
+            raise
         rows = said.get("entries") or []
         heard = [{"input": name, "mapped_to": [one.rpartition(".")[2] for one in row.get("mappedTo") or []], "handled": bool(row.get("handledTicks"))} for name, row in zip(names, rows)]
         if not any(row["handled"] for row in heard):

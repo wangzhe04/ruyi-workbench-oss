@@ -1102,6 +1102,22 @@ def test_stop_key():
     os.replace(path + ".tmp", path)
     worker.join(4)
     check(done and done[0].get("stopped_by_person") and time.monotonic() - began < 1 and not lab.engine.calls("StopPIE"), "a spoken stop reaches a row that sends no key and no click")
+    for what, step, words in (("a key that is held", {"press": "W", "seconds": 20}, "set_input_mode_game_and_ui_ex"), ("an action", {"action": "/Game/Input/IA_Jump", "seconds": 20}, "/Game/Input/IA_Jump.IA_Jump")):
+        lab.again()      # the engine would hold it to the end
+        lab.engine.playing, over, held = True, threading.Event(), lab.engine._input
+        seen.clear()
+        done.clear()
+        lab.engine.tools["InputToolset.InputToolset.ApplyInput"] = lambda a, held=held, over=over: (seen.set(), over.wait(5), held(a))[2]
+        worker = threading.Thread(target=lambda step=step: done.append(mcp._tool_manager.get_tool("unreal_do").fn(steps=[step])))
+        worker.start()
+        seen.wait(5)
+        lab.engine.asked.clear()
+        began = time.monotonic()
+        HANDS.let_go("key")
+        worker.join(4)
+        sent = [one["script"]["content"] for one in lab.engine.calls("execute_python") if "stop_continuous_input_injection_for_action" in one["script"]["content"]]
+        check(done and done[0].get("stopped_by_person") and time.monotonic() - began < 2 and any(words in code for code in sent), f"{what} is let go in the engine, which would hold it for 20 s ({len(sent)} asked)")
+        over.set()
     for what in ("with the stop key switched off", "stopped and allowed again in the middle"):
         off = "off" in what
         lab.again(**({"stop_key": "off"} if off else {}))
