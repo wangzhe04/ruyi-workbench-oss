@@ -70,6 +70,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
   const visit = createMoves(), { listen, add, later } = visit;
   const head = modal.querySelector('.modal-head'), main = modal.querySelector('.settings-main');
   const page = add(el('div', 'look-settings'), main.parentElement, main);
+  modal.classList.add('has-look'); later(() => modal.classList.remove('has-look'));
   const back = add(button('', () => home(true), 'look-word look-settings-back'), head, head.firstChild);
   const search = el('input'), bar = el('div', 'look-settings-search'), list = el('div'), results = el('div', 'look-settings-results'), count = el('div', 'look-settings-count');
   search.type = 'search'; search.autocomplete = 'off'; search.id = 'lookSettingsSearch';

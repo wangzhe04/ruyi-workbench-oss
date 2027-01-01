@@ -101,8 +101,7 @@ async function main() {
     assert.ok(await fx.waitForEval('Boolean(document.querySelector('+JSON.stringify(rail+' .steward-board-thread-title')+'))'));
     await fx.evaluate('document.querySelector('+JSON.stringify(rail+' .steward-board-thread-title')+').click(); true');
     assert.ok(await fx.waitForEval('Boolean(document.querySelector('+JSON.stringify(rail+'.is-sel')+'))'));
-    // Capture the normal comparison popup to inspect its document; also supports
-    // the ordinary same-page fallback when the browser blocks a popup.
+    // Capture the normal comparison popup to inspect its document.
     await fx.evaluate("window.__reviewOpen=window.open.bind(window); window.open=(...args)=>(window.__reviewPopup=window.__reviewOpen(...args)); document.querySelector('[data-tab=changes]').click(); document.querySelector('#changesRefreshBtn').click(); true");
     const viewFor = name => "Array.from(document.querySelectorAll('#changesList .change-row')).find(row=>row.querySelector('.change-name')?.textContent===" + JSON.stringify(name) + ")?.querySelector('.change-view')";
     const view = viewFor('review.js');
@@ -128,7 +127,8 @@ async function main() {
     assert.match(inline[0], /\+2.*−2.*CRLF.*LF/);
     assert.deepEqual(inline.slice(1), ['old value\t\nnew value','row 3',12,['old','\t','new','旧','新']]);
     t.ok(true,'Separate edits keep their context, focus enters the fold and copied text omits gutters and whitespace symbols');
-    await fx.evaluate(view+'.click(); true');
+    // As a press of the person: without it the browser lets no window open, and the comparison falls back into the page.
+    await fx.cdp.send('Runtime.evaluate',{expression:view+'.click(); true',userGesture:true});
     const panel = '(window.__reviewPopup?.document || document)';
     const reviewButton = panel+'.querySelector("[data-checkpoint-restore=review]")';
     const confirmButton = panel+'.querySelector("[data-checkpoint-restore=confirm]")';
@@ -169,6 +169,12 @@ async function main() {
     const cut = await fx.evaluate('Array.from('+panel+'.querySelectorAll(".cdiff-review-text"),p=>p.scrollWidth-p.clientWidth)');
     assert.ok(cut.length === 2 && cut.every(px=>px <= 1),'both full texts fit their box, cut off '+cut.join(' / ')+' px');
     assert.equal(fs.readFileSync(item.main.path,'utf8'),current);
+    // The window has to scroll by hand: the button that writes the file stands below two full texts. Clicking by script would not notice.
+    const reach = await fx.evaluate(`(() => { const doc = ${panel}, view = doc.defaultView, button = ${confirmButton}, before = button.getBoundingClientRect().top, height = view.innerHeight;
+      view.scrollTo(0, doc.documentElement.scrollHeight); button.scrollIntoView({ block: 'nearest' });
+      const box = button.getBoundingClientRect(), held = [doc.documentElement, doc.body].map(node => view.getComputedStyle(node).overflowY).filter(way => way === 'clip' || way === 'hidden');
+      return { popup: Boolean(window.__reviewPopup), before, height, scrolled: view.scrollY, top: box.top, bottom: box.bottom, held, hit: doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === button }; })()`);
+    assert.ok(reach.popup && reach.before > reach.height && reach.scrolled > 0 && !reach.held.length && reach.bottom <= reach.height && reach.hit, 'the comparison window scrolls down to the button that restores: '+JSON.stringify(reach));
     await fx.evaluate(confirmButton+'.click(); true');
     assert.ok(await fx.waitForEval('!'+confirmButton));
     assert.equal(fs.readFileSync(item.main.path,'utf8'),historical);

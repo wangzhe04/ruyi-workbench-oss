@@ -73,6 +73,7 @@ const PAYLOAD_FILES = [
   'app/public/js/first-service.js',
   'app/public/js/look-moves.js',
   'app/public/js/look-places.js',
+  'app/public/js/page-marks.js',
   'app/public/js/look-talk.js',
   'app/public/js/look-time.js',
   'app/public/js/look-side.js',

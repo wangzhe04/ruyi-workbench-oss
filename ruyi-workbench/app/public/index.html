@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="is-app">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -99,7 +99,7 @@
     <!-- Notes clicks and words until the page listens. No module on purpose: it has to be there before all of them. -->
     <script src="/js/early.js"></script>
   </head>
-  <body>
+  <body class="is-app">
     <!-- 第121波 K4（34 号文 §2.2／§2.3／§7.1）：一台两视的【应用外框】。两个视角是同一台工作台上的
          两个投影，所以顶栏与左栏在外框里【只有一份】：顶栏 46px ＋ 三栏（左栏 268px ｜ 中栏 1fr ｜
          右栏 392px）。中栏与右栏的内容随 :root[data-shell-mode] 换（.app-shell ／ #stewardShell 两个
@@ -199,7 +199,7 @@
         </div>
       </header>
 
-      <div class="app-body" id="appBody">
+      <div class="app-body has-tools" id="appBody">
       <!-- ============ 左栏：任务索引（两视角共用的同一份 DOM；§2.3） ============ -->
       <!-- 2.0 侧栏【就是】这一栏（§2.3 末条）：节点与 id 沿用（#sidebar／#sessionSearch／
            #newSessionBtn），品牌块搬去顶栏、栏底四钮搬进齿轮菜单、折叠钮退役（≤980 由容器查询

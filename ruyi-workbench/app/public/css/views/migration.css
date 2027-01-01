@@ -12,12 +12,12 @@
 }
 /* 首启提示和窄框工具抽屉会占用同一块区域。抽屉收起后恢复这张卡，留给用户处理。 */
 @container frame (max-width: 1180px) {
-  :root[data-shell-mode="classic"]:has(.app-shell.tools-open, .app-frame.side-open) #migrationCardHost {
+  :root[data-shell-mode="classic"] body:is(.has-tools-open, .has-side-open) #migrationCardHost {
     visibility: hidden;
   }
 }
 /* 启动提示条的右端(关闭钮)也在这块区域:一次说一件事,提示条关掉以后这张卡才出来。 */
-:root:has(#startNoticeBar:not(.hidden)) #migrationCardHost { visibility: hidden; }
+body.has-notice #migrationCardHost { visibility: hidden; }
 #migrationCardHost:empty { display: none; }
 #migrationCardHost .quiet-card { pointer-events: auto; }
 .migration-card-dot { background: var(--accent); }

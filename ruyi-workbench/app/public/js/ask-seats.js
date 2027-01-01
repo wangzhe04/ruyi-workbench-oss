@@ -96,7 +96,7 @@ export function createAskSeats(own) {
     const column = $('stewardDrawer'), old = $('stewardDrawerAsk');
     if (!item || !old) {
       if (beside?.isConnected) beside.remove();
-      overview?.remove(); beside = overview = null; column?.removeAttribute('data-look-asked'); return;
+      overview?.remove(); beside = overview = null; column?.removeAttribute('data-look-asked'); column?.removeAttribute('data-look-folded'); return;
     }
     const piece = cards.draw(beside?.dataset.id === item.id ? beside : null, item, 'side');
     if (piece !== beside || !piece.isConnected) {
@@ -105,7 +105,7 @@ export function createAskSeats(own) {
       overview.setAttribute('aria-expanded', 'false');
       overview.onclick = () => {
         const expanded = overview.getAttribute('aria-expanded') !== 'true';
-        overview.setAttribute('aria-expanded', String(expanded));
+        overview.setAttribute('aria-expanded', String(expanded)); column.toggleAttribute('data-look-folded', !expanded);
         overview.textContent = t(expanded ? 'look.side.shut' : 'promptQueue.row.details');
         if (expanded) column.querySelector('.steward-drawer-body').scrollTop = 0;
       };
@@ -113,7 +113,7 @@ export function createAskSeats(own) {
     }
     const word = t(overview.getAttribute('aria-expanded') === 'true' ? 'look.side.shut' : 'promptQueue.row.details');
     if (overview.textContent !== word) overview.textContent = word;
-    column.setAttribute('data-look-asked', item.id);
+    column.setAttribute('data-look-asked', item.id); column.toggleAttribute('data-look-folded', overview.getAttribute('aria-expanded') !== 'true');
   }
   /* ───── the card above the box ───── */
   const above = () => (steward() ? $('stewardAbove') : doc.querySelector('.chat-pane .look-above')), field = () => $(steward() ? 'stewardComposerInput' : 'promptInput');

@@ -150,6 +150,7 @@ function actions(main, bar, moves) {
     moves.set(copy, 'data-look-copy', '');
   }
   moves.add(more, bar);
+  bar.classList.add('has-look-more'); moves.later(() => bar.classList.remove('has-look-more'));   // css/looks/next.css hides the others by it
   moves.later(() => { if (popoverAnchor() === more) closePopover(); });
   more.onclick = () => popover(more, close => {
     const menu = el('div', 'look-answer-menu');
