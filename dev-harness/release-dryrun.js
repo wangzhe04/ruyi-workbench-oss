@@ -193,7 +193,7 @@ const NPM_RUN = process.platform === 'win32'
     function statusOf(name) {
       if (name === 'deepseek-live.e2e.js' || name === 'deepseek-tools.e2e.js') return dsKey ? 'CONFIGURED' : 'UNCONFIGURED';
       if (name === 'desktop-bridge-live.e2e.js') return accVenv ? 'CONFIGURED' : 'UNCONFIGURED';
-      if (name === 'claude-binary-live.e2e.js' || name === 'claude-compact-probe-live.e2e.js') return claudeOnPath ? 'CONFIGURED' : 'UNCONFIGURED';
+      if (['claude-binary-live.e2e.js', 'claude-compact-probe-live.e2e.js', 'claude-read-only-live.e2e.js'].includes(name)) return claudeOnPath ? 'CONFIGURED' : 'UNCONFIGURED';
       if (name === 'compact-quality-live.e2e.js') return providerKeyed ? 'CONFIGURED' : 'UNCONFIGURED';
       return 'UNKNOWN';
     }

@@ -43,6 +43,8 @@ _EXPECTED = {
     "ocr_available_languages",
     # find, act, wait and answer with what changed
     "ui_step",
+    # a few of them in one call, each checked before the next
+    "ui_steps",
 }
 
 
@@ -91,9 +93,9 @@ def main() -> int:
     #    v1.8.2 adds browser_backend_status = 100; v1.8.3 fixes existing, no new = 100;
     #    v1.9 adds 7 eco tools (edit_file/fetch/memory x4/sequential_thinking) = 107;
     #    v1.9.1 adds ocr_available_languages (CJK OCR hardening) = 108;
-    #    ui_step (one whole step in one call) = 109.)
-    if len(names) != 109:
-        failures.append(f"tool count {len(names)} != expected 109 (the last one added is ui_step)")
+    #    ui_step (one whole step in one call) = 109; ui_steps (a few of them, each checked) = 110.)
+    if len(names) != 110:
+        failures.append(f"tool count {len(names)} != expected 110 (the last one added is ui_steps)")
 
     # 3) all expected tools present
     missing = sorted(_EXPECTED - names)

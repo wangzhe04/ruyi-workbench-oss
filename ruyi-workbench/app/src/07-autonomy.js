@@ -223,7 +223,7 @@ function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
 //     · record 全族:record_start 装全局键鼠钩子录下用户的真实输入;macro_list 只列宏文件,但它唯一的用途是喂给 macro_run 回放,随宏族一起关。
 //     名单外的(文件、Office、浏览器自动化、提示音 / 通知弹窗、系统信息、诊断、记忆、fetch)不受影响。
 //   转调器(两个开关【任一】关掉都关):batch_actions / macro_run 按步骤名转调 ACC 实时注册表里的【任意】工具(batch.py
-//     _tool_map,含 run_command / launch_application)—— 只随桌面闸关,它就是命令族的后门;只随命令闸关,反过来也一样。
+//     _tool_map,含 run_command / launch_application)—— 只随桌面闸关,它就是命令族的后门;只随命令闸关,反过来也一样。unreal_do 同理。
 const DESKTOP_MCP_SERVER_ID = 'ai-computer-control';
 const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
   command: Object.freeze(['run_command', 'launch_application', 'kill_process']),
@@ -234,7 +234,7 @@ const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
     'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',                                                  // keyboard
     'list_windows', 'get_active_window', 'focus_window', 'resize_window', 'move_window',                       // window
     'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-    'ui_inspect', 'ui_find', 'ui_invoke', 'ui_step',                                                           // uia / ui_step
+    'ui_inspect', 'ui_find', 'ui_invoke', 'ui_step', 'ui_steps',                                               // uia / ui_step / ui_steps
     'find_template', 'find_all_templates', 'vision_click', 'wait_for_image',                                   // vision
     'ocr_screen', 'ocr_click', 'ocr_find_text',                                                                // ocr(只收读屏的)
     'wait_for_pixel',                                                                                          // sync
@@ -242,8 +242,9 @@ const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
     'observe', 'act_and_verify',                                                                               // observe / act_and_verify
     'record_start', 'record_stop', 'macro_list',                                                               // record
     'get_clipboard', 'set_clipboard', 'get_clipboard_image', 'set_clipboard_image',                            // clipboard
+    'unreal_look',                                                                                             // unreal(只在装了虚幻的电脑上登记)
   ]),
-  dispatcher: Object.freeze(['batch_actions', 'macro_run']),
+  dispatcher: Object.freeze(['batch_actions', 'macro_run', 'unreal_do']),   // unreal_do 能在编辑器里跑 Python 和控制台命令,也能操作游戏
 });
 const ACC_COMMAND_TOOL_NAMES = new Set(ACC_POLICY_TOOL_FAMILIES.command);
 const ACC_DESKTOP_TOOL_NAMES = new Set(ACC_POLICY_TOOL_FAMILIES.desktop);
@@ -277,7 +278,7 @@ function claudeSwitchedOffTools(config, desktopOverride = null, { component = tr
   const own = () => { try { return resolveExternalMcpServers(config).some(entry => entry.id === DESKTOP_MCP_SERVER_ID); } catch { return false; } };   // 用户自己配的同名连接器照用
   const wanted = component && servers.every(list => !Array.isArray(list) || list.includes(DESKTOP_MCP_SERVER_ID)) && (config?.desktopMcp?.enabled !== false || own());
   return [...(config?.allowCommandTools === false ? CLAUDE_COMMAND_TOOLS : []),
-    ...(wanted ? accPolicyHiddenToolNames(config, desktopOverride).map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`) : ['mcp__' + DESKTOP_MCP_SERVER_ID])];
+    ...(wanted ? [...new Set([...accPolicyHiddenToolNames(config, desktopOverride), ...(DesktopHandsHooks.denied?.() || [])])].map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`) : ['mcp__' + DESKTOP_MCP_SERVER_ID])];
 }
 // offer 面:从 [openai fn schema] 里去掉被设置关掉的【桥接】工具(原生工具由 buildOpenAiTools 自己滤)。route 不动 ——
 // 分发面要靠它认出「这是被关掉的 ACC 工具」,回 tool-disabled 而不是 unknown-tool。
@@ -594,7 +595,7 @@ const BRIDGED_READ_TOOLS = new Set([
   // 不弹窗)。它落回默认 'exec':read/edit 子代理拿不到,非 bypass 模式点击前弹窗。纯只读文本定位仍可用 ocr_screen/
   // ocr_image(返回全部词+坐标)或 find_on_screen/find_template(模板匹配,无 click、均无 audit → 仍是 read)。
   'find_template', 'find_all_templates', 'find_on_screen',
-  'ui_inspect', 'ui_find', 'diagnostics', 'version_info', 'safety_info', 'audit_tail',
+  'ui_inspect', 'ui_find', 'unreal_look', 'diagnostics', 'version_info', 'safety_info', 'audit_tail',
   'read_file', 'file_info', 'clipboard_get', 'clipboard_read', 'get_clipboard',
   // 审计 A10:ACC 里其余【纯读、不点不敲不写】的工具(逐个对过 tools/*.py 的签名)。修前它们落到默认 exec,default 模式下
   // 每次调用都弹窗 —— 而 screenshot 不弹,推荐的「一步感知」observe(截图+UIA+OCR)反而每次弹。
@@ -883,6 +884,7 @@ const BRIDGED_TOOL_NAME_TERMS = Object.freeze({
   sequential: ['逐步'], thinking: ['思考', '推理'], diagnostics: ['诊断', '自检'], audit: ['审计日志', '审计'],
   safety: ['安全'], version: ['版本'], ui: ['控件', '界面'],
   'ui step': ['操作控件', '点按钮', '按下按钮', '填输入框'],
+  unreal: ['虚幻', '虚幻引擎', '虚幻编辑器'], 'unreal do': ['虚幻试玩', '操作虚幻', '虚幻里按键'], 'unreal look': ['虚幻日志', '看虚幻', '虚幻画面'],
 });
 // 通用动词与修饰词:只跟上表的词拼成整句,自己撑不起别名(否则「删除」会成为 delete_file 的整句别名,任何带「删除」的查询都加分)。
 const BRIDGED_TOOL_NAME_MODIFIERS = Object.freeze({
@@ -3138,9 +3140,11 @@ function claudeHelperRights({ config, parentSession, role, tier, roleMode, given
   const rights = (mode, now) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
-    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...SecondFolderHooks.forClaude(parentSession, now, second.dirs, second.named).deny])] };
+    const folders = SecondFolderHooks.forClaude(parentSession, now, second.dirs, second.named);
+    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...folders.deny])], hold: folders.hold };
   };
-  return { began: rights(given, config), wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); } };
+  return { began: rights(given, config), wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); },
+    check: cliWriteCheck(config, [], async () => ({ session: parentSession, sessionId: parentSession?.id, config: await configAtCall(config, parentSession), given: second.dirs })) };
 }
 
 // One-shot, session-free Claude CLI turn for a single DAG node: spawns `claude -p` with the node/role's
@@ -3256,6 +3260,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   if (effort) args.push('--effort', effort);
   if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
   // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
+  await DesktopHandsHooks.ready?.(config);
   const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.line])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
@@ -3333,7 +3338,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // kills whichever child is current; the watchdog is per-attempt.
   let killed = false;
   let currentChild = null;
-  const onAbort = () => { killed = true; if (currentChild) { try { currentChild.stdin.end(); } catch { /* ignore */ } killChildTree(currentChild.pid); } };
+  const onAbort = () => { killed = true; if (currentChild) killChildTree(currentChild.pid); };   // its input stays open until then (05a)
   if (ctrl && ctrl.signal) { if (ctrl.signal.aborted) killed = true; else ctrl.signal.addEventListener('abort', onAbort, { once: true }); }
 
   // 45c:over_window 重试时的可变任务(缩载);初值 = 原任务。
@@ -3375,10 +3380,10 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     const watchdog = setInterval(() => { if (!killed && AwakeTime.since(lastEventAt) > idleLimitMs) onAbort(); }, 5000);
     child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
     let stdinClosed = false;
+    const rights = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId, since: AwakeTime.since }, { ...liveRights, write: message => { if (stdinClosed) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
+      onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state: 'kept', subagentId }) });
     const closeStdin = () => {
-      if (stdinClosed) return;
-      stdinClosed = true;
-      try { child.stdin.end(); } catch { /* already closed */ }
+      if (!stdinClosed) rights.end(() => { stdinClosed = true; try { child.stdin.end(); } catch { /* already closed */ } });
     };
     const drainSteers = () => {
       if (stdinClosed || killed || typeof getSteer !== 'function') return 0;
@@ -3422,8 +3427,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     let msgBillInMax = 0, msgBillOutMax = 0;
     // No --include-partial-messages here (a DAG node's aggregated result is all runAgentWorkflow consumes),
     // so parseClaudeEvent only ever emits whole (non-partial) text - no delta/whole dedup needed.
-    const rights = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, { ...liveRights, write: message => { if (stdinClosed) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
-      onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state: 'kept', subagentId }) });
     const consumeLine = line => {
       if (!line.trim()) return;
       lastEventAt = Date.now();

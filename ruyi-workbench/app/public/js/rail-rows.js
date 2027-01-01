@@ -156,13 +156,15 @@ export function createFront({ byId, isStewardMode, talk, pinned, drawer }) {
   let his = '', mine = '';   // his: put there by the steward, not touched by the person yet. mine: the one there that the person touched last
   const drawn = id => Boolean(byId(id)?.checkVisibility?.({ visibilityProperty: true })), holds = (id, target) => Boolean(byId(id)?.contains?.(target));
   const open = () => (drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '');
+  // The new look: the workbench itself stands there (thread-beside.js), and its talk can be covered by its right side or by the crew. Who shuts it has not looked at it.
+  const right = () => drawer?.node?.() || byId('stewardDrawer'), there = () => drawn(drawer?.node?.() ? 'messages' : 'stewardDrawer');
   return Object.freeze({
     // How far the conversation there goes: its last round. NaN: there is none yet.
     reach: () => Number((isStewardMode() ? drawer?.drawnTalk?.() : talk())?.turnSeq),
     shown() {
       if (!isStewardMode()) return drawn('messages') ? String(talk()?.id || '') : '';
       const id = open();
-      return id && (id === pinned() || id === mine) && id !== his && drawn('stewardDrawer') && !['artifacts', 'changes'].includes(byId('stewardDrawer').dataset?.page) ? id : '';
+      return id && (id === pinned() || id === mine) && id !== his && there() && !['artifacts', 'changes'].includes(right().dataset?.page) ? id : '';
     },
     // A thread is about to be held on the right ('': none any more). auto: the steward's own doing. What the person holds there already stays his.
     put(id, auto = false) {
@@ -173,8 +175,8 @@ export function createFront({ byId, isStewardMode, talk, pinned, drawer }) {
     // Something the person does on the page. → true when a thread became his by it. A click counts for one thing only: it opens the shut right side.
     touch({ type, target, key, ctrlKey, altKey, metaKey }) {
       const before = his + '|' + mine;
-      if (type === 'click') { if (isStewardMode() && !drawn('stewardDrawer') && OPENS_THE_RIGHT.some(id => holds(id, target))) his = ''; }
-      else if (holds('stewardDrawer', target) && (type === 'pointerdown' || !(ctrlKey || altKey || metaKey)) && (type !== 'keydown' || FOR_THE_THREAD.test(key || ''))) { his = ''; mine = open(); }
+      if (type === 'click') { if (isStewardMode() && !there() && OPENS_THE_RIGHT.some(id => holds(id, target))) his = ''; }
+      else if (right()?.contains?.(target) && !holds('lookShutBtn', target) && (type === 'pointerdown' || !(ctrlKey || altKey || metaKey)) && (type !== 'keydown' || FOR_THE_THREAD.test(key || ''))) { his = ''; mine = open(); }
       return his + '|' + mine !== before;
     },
   });

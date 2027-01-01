@@ -13,12 +13,12 @@ const { ok } = t;
   const ACC = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-hands-page-')), stopFile = path.join(ACC, 'hands-stopped.json');
   const readJson = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
   const until = async (test, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) { const got = await test(); if (got) return got; } return null; };
-  let fx = null;
+  let fx = null, told = '';
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-stop-key-', width: 1280, height: 800, serverEnv: { WCW_DATA_DIR: ACC },
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-stop-key-', width: 1280, height: 800, waitForTool: 'ai_computer_control__mouse_drag', serverEnv: { WCW_DATA_DIR: ACC },
       config: { theme: 'light', locale: 'zh-CN', permissionMode: 'bypass', toolLoadingMode: 'full',
         desktopMcp: { enabled: true, command: process.execPath, args: [path.join(__dirname, 'lib/fake-desktop-component.js')], cwd: '', autodetect: false } },
-      provider: ctx => { if (ctx.body.stream !== false && !ctx.answered) ctx.toolCall('ai_computer_control__mouse_drag', { duration: 30 }); else { ctx.text('finished'); ctx.stop(); } } });
+      provider: ctx => { const result = (ctx.body.messages || []).filter(one => one.role === 'tool').at(-1); if (result) told = JSON.stringify(result).slice(0, 900); if (ctx.body.stream !== false && !ctx.answered) ctx.toolCall('ai_computer_control__mouse_drag', { duration: 30 }); else { ctx.text('finished'); ctx.stop(); } } });
     const ev = expr => fx.evaluate(expr), bar = `(() => { const b = document.getElementById('desktopHandsBar'); return b && !b.classList.contains('hidden') && b.offsetHeight > 0 ? b.textContent : null; })()`;
 
     // S: the setting
@@ -41,6 +41,7 @@ const { ok } = t;
     await fx.setLens('classic');
     await ev(`(() => { const box = document.getElementById('promptInput'); box.value = 'drag it'; box.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('sendBtn').click(); })()`);
     ok(await until(() => { try { return /mouse_drag/.test(fs.readFileSync(path.join(ACC, 'calls.ndjson'), 'utf8')); } catch { return false; } }, 20000), 'T0 the component drags');
+    if (!fs.existsSync(path.join(ACC, 'calls.ndjson'))) console.log('     the page then: ' + told);
     fs.writeFileSync(path.join(ACC, 'press'), '');
     ok(await fx.waitForEval(`document.querySelector('#messages')?.textContent.includes('你按了停止键，这一轮停在了这里。') ? 1 : null`, 200), 'T1 the thread says in plain words what stopped it');
     const said = await fx.waitForEval(bar, 100);

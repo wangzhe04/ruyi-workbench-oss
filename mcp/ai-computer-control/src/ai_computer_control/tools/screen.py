@@ -7,6 +7,7 @@ import pyautogui
 from ai_computer_control.server import mcp
 from ai_computer_control.utils import screens
 from ai_computer_control.utils.image import capture_fields, encode_with_budget, grab_screen
+from ai_computer_control.utils.sharing import SHARE
 
 
 @mcp.tool()
@@ -181,6 +182,7 @@ def find_on_screen(
         searched; find_template(region=) searches another one.
     """
     exact_note: dict = {}
+    SHARE.looks(screens.now().main)
     try:
         try:
             location = pyautogui.locateOnScreen(template_path, confidence=confidence)

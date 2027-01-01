@@ -56,7 +56,8 @@ ok(modelsTab.includes('id="cfgMainProvider"') && modelsTab.includes('id="cfgNewT
 ok(html.includes('id="newThreadEngineHint"'), '① 说明行的落点 #newThreadEngineHint 存在');
 
 // ── ② 前端两侧都接上了 ────────────────────────────────────────────────────────────────
-ok(/\$\('cfgNewThreadEngine'\)[\s\S]{0,200}c\.newThreadEngine/.test(appjs),
+// 4.0：回填搬进 js/model-new-task.js（新界面里还能固定成某一个模型），它怎么填由 unit/model-table.test.js 跑真函数来钉，这里只看接线。
+ok(/fillNewThreadEngine\(\$\('cfgNewThreadEngine'\), c, t\);/.test(appjs),
   '② 回填:fillSettings 把 config.newThreadEngine 写回这枚 select');
 ok(/newThreadEngine:\s*\$\('cfgNewThreadEngine'\)/.test(appjs),
   '② 保存:设置表单的 patch 里带 newThreadEngine 这个键');

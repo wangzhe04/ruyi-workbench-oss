@@ -3,6 +3,7 @@
 import { CONFIRM_TEXT } from './confirm-panel.js';
 import { getLocale, setWording } from './i18n.js';
 import { placeForLook } from './look-places.js';
+import { FOLDERS, STOPS } from './look-words.js';
 import { CONFIG_CHANGED_EVENT, toast } from './util.js';
 
 // Which of the two looks the page wears: the one of today, or the new one (3.5, 青墨), as long as both exist. There is ONE page. The new look is a mark on
@@ -23,12 +24,24 @@ const NAMES = Object.freeze({
   [`${level}confirmTitle`]: 'look.rights.auto.title', [`${level}confirm3`]: 'look.rights.auto.stops', [`${level}confirm4`]: 'look.rights.auto.logged', [`${level}confirmOk`]: 'look.rights.auto.yes', [`${level}confirmCancel`]: 'look.rights.no',
   [`${level}bypassConfirmTitle`]: 'look.rights.bypass.title', [`${level}bypassConfirm2`]: 'look.rights.bypass.floor', [`${level}bypassConfirm3`]: 'look.rights.bypass.undo', [`${level}bypassConfirmOk`]: 'look.rights.bypass.yes',
   ...Object.fromEntries(['plan', 'default', 'acceptEdits', 'auto'].map(mode => [`permission.mode.${mode}.short`, `look.rights.${mode}`])), 'role.permSmart': 'look.rights.auto',
-  'settings.steward.auto.exemptDelegationHint': 'look.rights.nodsHint', 'settings.steward.group.autoHint': 'look.level.group', 'settings.workspacePerm.hint': 'look.level.workspaces', 'settings.permissionBridge': 'look.level.bridge', 'error.code.permissionConfirmRequired': 'look.level.sure', 'secondFolder.insideClaude': 'look.level.second',
+  'settings.steward.auto.exemptDelegationHint': 'look.rights.nodsHint', 'settings.steward.group.autoHint': 'look.level.group', 'settings.workspacePerm.hint': 'look.level.workspaces', 'settings.permissionBridge': 'look.level.bridge', 'error.code.permissionConfirmRequired': 'look.level.sure',
   'onboarding.drop.description': 'look.level.outside', 'onboarding.wizard.safety.auto.title': 'look.level.first', 'onboarding.wizard.safety.autoConfirm.title': 'look.level.firstSure', 'onboarding.wizard.safety.autoConfirm.ok': 'look.level.firstYes', 'onboarding.wizard.safety.plan.title': 'look.rights.plan', 'onboarding.wizard.safety.default.title': 'look.rights.default', 'onboarding.wizard.safety.acceptEdits.title': 'look.rights.acceptEdits',
 });
 export { NAMES as LEVEL_WORDS };
+// The old look knows one main model, for new threads and for everything else. On the new page a new task has a line of its own (js/model-new-task.js), and what is left of the
+// main model is work in the background. Two things never followed it and say so here: helpers follow their thread, a scheduled task begins like any new one.
+const MODELS = Object.freeze({
+  'settings.newThreadEngine': 'models.new', 'settings.newThreadEngine.lastIs': 'models.new.hint', 'settings.newThreadEngine.lastNone': 'models.new.hint', 'settings.newThreadEngine.global': 'models.background.same',
+  'settings.models.row.main': 'models.background', 'settings.mainEngine.hintLast': 'models.background.hint', 'settings.mainEngine.hintGlobal': 'models.background.hintAll', 'settings.mainEngine.toast': 'models.background.saved',
+  'settings.steward.providerFollow': 'models.background.same', 'settings.asrFix.followMain': 'models.background.sameAs', 'settings.asrFix.noMain': 'models.background.noFix', 'settings.asrPreset.llmNo': 'models.background.noMerge',
+  'stewardShell.chat.engineNeedsOpenAi': 'models.background.stewardNeeds', 'stewardShell.chat.engineUnsupported': 'models.background.stewardCannot',
+  'settings.models.row.subagentHint': 'models.helpers.hint', 'settings.advanced.subagentPreferredModel.automatic': 'models.helpers.auto', 'settings.advanced.subagentPreferredProvider.followPrimary': 'models.helpers.follow',
+  'settings.steward.schedule.tier.global': 'models.schedule.same', 'settings.steward.schedule.form.tierHint': 'models.schedule.hint',
+  'onboarding.wizard.steward.follow': 'models.first.same', 'onboarding.wizard.steward.savedFollow': 'models.first.savedSame', 'onboarding.wizard.steward.hint': 'models.first.hint',
+});
+export { MODELS as MODEL_WORDS };
 const phone = globalThis.matchMedia?.('(max-width: 760px)');
-const ALL = Object.freeze({ ...WORDS, ...NAMES,
+const ALL = Object.freeze({ ...WORDS, ...NAMES, ...MODELS, ...FOLDERS, ...STOPS,
   get 'stewardShell.compose.placeholder'() { return phone?.matches ? 'look.return.boxShort' : 'look.return.box'; },
 });
 const root = () => globalThis.document?.documentElement || null;

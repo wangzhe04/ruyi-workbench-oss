@@ -7,6 +7,7 @@ import win32process
 import ctypes
 from ai_computer_control.server import mcp
 from ai_computer_control.utils import screens, wincap
+from ai_computer_control.utils.sharing import SHARE
 
 
 def _get_window_info(hwnd: int, require_title: bool = True) -> dict | None:
@@ -127,6 +128,7 @@ def _activate(hwnd: int) -> tuple[bool, int]:
     (that would leak into whatever currently has focus / an IME). Returns (focused, foreground_hwnd)
     reflecting the REAL post-state, not merely "the call did not raise".
     """
+    SHARE.fetching(hwnd)
     try:
         if win32gui.IsIconic(hwnd):
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
@@ -186,14 +188,16 @@ def list_windows() -> dict:
     """List all visible windows with their titles, handles, and positions.
 
     Returns:
-        dict with 'ok' and 'windows' list containing window info.
+        'windows'. On a shared desktop each has 'whose': act on 'yours', 'free', 'given_to_you' only.
     """
     try:
-        windows = []
+        windows, sharing = [], SHARE.refresh()
 
         def callback(hwnd, _):
             info = _get_window_info(hwnd)
             if info:
+                if sharing:
+                    info["whose"] = SHARE.tell(hwnd)
                 windows.append(info)
             return True
 
@@ -247,6 +251,7 @@ def focus_window(title: str | None = None, handle: int | None = None, confirm: b
         # b2-P2: 模糊标题多匹配时默认不擅动 —— 与 close_window 同款护栏
         if len(matches) > 1 and not confirm:
             return _needs_confirm("focus", title, matches)
+        SHARE.bringing(hwnd)
 
         focused, fg = _activate(hwnd)
         out = {"ok": True, "focused": focused, "foreground_verified": focused, **(_get_window_info(hwnd, require_title=False) or {})}
@@ -264,19 +269,27 @@ def _is_maximized(hwnd: int) -> bool:
     return win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED   # win32gui has no IsZoomed
 
 
-def _unmaximize_if_needed(hwnd: int) -> None:
+def _came_up(was_small: bool) -> dict:
+    """The answer when a program fetches its window to the front by itself."""
+    return {"ok": False, "minimized": True, "error": "this window comes to the front by itself when it is opened, and would take the keyboard from the person; it stays minimized and nothing was changed" if was_small else
+            "this window came to the front by itself as soon as it was no longer maximized, and would have taken the keyboard from the person, so it was minimized; it was not moved or resized. The person can open it again"}
+
+
+def _unmaximize_if_needed(hwnd: int) -> bool:
     """Clear maximized/minimized state so MoveWindow can actually reposition/resize the window. Neither this nor MoveWindow gives it the
-    keyboard or puts it in front of the window the person works in."""
+    keyboard or puts it in front of the window the person works in. False: its program would, so it stays minimized."""
     try:
         if not win32gui.IsWindowVisible(hwnd):   # restoring would show a window that its program hides
-            return
+            return True
         for _ in range(2):   # a window that was maximized before it was minimized comes back maximized first
             if _is_maximized(hwnd) or win32gui.IsIconic(hwnd):
-                wincap._restore(hwnd)
+                if not wincap._restore(hwnd):
+                    return False
         if _is_maximized(hwnd) or win32gui.IsIconic(hwnd):   # a program that goes its own way: then as it always was
             win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
     except Exception:
         pass
+    return True
 
 
 def _monitor_of(rect: dict) -> dict:
@@ -309,7 +322,10 @@ def resize_window(
         hwnd, matches = _resolve(title, handle)
         if not hwnd:
             return {"ok": False, "error": f"Window not found: {title or handle}"}
-        _unmaximize_if_needed(hwnd)
+        SHARE.controls(hwnd)
+        small = bool(win32gui.IsIconic(hwnd))
+        if not _unmaximize_if_needed(hwnd):
+            return _came_up(small)
         rect = win32gui.GetWindowRect(hwnd)
         win32gui.MoveWindow(hwnd, rect[0], rect[1], width, height, True)
         actual = _rect_dict(hwnd)
@@ -339,7 +355,10 @@ def move_window(
         hwnd, matches = _resolve(title, handle)
         if not hwnd:
             return {"ok": False, "error": f"Window not found: {title or handle}"}
-        _unmaximize_if_needed(hwnd)
+        SHARE.controls(hwnd)
+        small = bool(win32gui.IsIconic(hwnd))
+        if not _unmaximize_if_needed(hwnd):
+            return _came_up(small)
         rect = win32gui.GetWindowRect(hwnd)
         width = rect[2] - rect[0]
         height = rect[3] - rect[1]
@@ -360,6 +379,7 @@ def minimize_window(title: str | None = None, handle: int | None = None) -> dict
         hwnd, matches = _resolve(title, handle)
         if not hwnd:
             return {"ok": False, "error": f"Window not found: {title or handle}"}
+        SHARE.controls(hwnd)
         win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
         out = {"ok": True, "minimized": bool(win32gui.IsIconic(hwnd))}
         out.update(_amb(matches))
@@ -375,6 +395,7 @@ def maximize_window(title: str | None = None, handle: int | None = None) -> dict
         hwnd, matches = _resolve(title, handle)
         if not hwnd:
             return {"ok": False, "error": f"Window not found: {title or handle}"}
+        SHARE.bringing(hwnd)
         win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
         out = {"ok": True, "maximized": _is_maximized(hwnd)}
         out.update(_amb(matches))
@@ -400,6 +421,7 @@ def close_window(title: str | None = None, handle: int | None = None, confirm: b
         # b2-P1: 模糊标题匹配到多个窗口时,默认不擅动 —— 需 confirm=true 或更精确的 title
         if len(matches) > 1 and not confirm:
             return _needs_confirm("close", title, matches)
+        SHARE.controls(hwnd, closing=True)
         _, pid = win32process.GetWindowThreadProcessId(hwnd)
         win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
         closed = False
@@ -452,6 +474,7 @@ def set_window_topmost(
         if not hwnd:
             return {"ok": False, "error": f"Window not found: {title or handle}"}
 
+        (SHARE.bringing if topmost else SHARE.controls)(hwnd)      # on top it lies over what the person works on
         flag = win32con.HWND_TOPMOST if topmost else win32con.HWND_NOTOPMOST
         rect = win32gui.GetWindowRect(hwnd)
         ctypes.windll.user32.SetWindowPos(

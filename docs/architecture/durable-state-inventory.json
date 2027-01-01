@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 91,
+  "count": 92,
   "lifecycleCounts": {
     "dedicated-exemption": 29,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 40
+    "shared-lifecycle": 41
   },
   "entries": [
     {
@@ -975,6 +975,20 @@
       "recovery": "found out again: list of models, name, one try",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "small cache beside the settings; a choice of the person stays in config.json"
+    },
+    {
+      "id": "service-states",
+      "pattern": "<data>/service-states.json",
+      "owner": "13ce-service-states.js",
+      "anchor": "'service-states.json'",
+      "schema": "object / schema 1 (services.<id of a service>: ok, at, and after a failure its class and the number of the HTTP answer; no address, no words of the service)",
+      "writePrimitive": "DurableJsonStore (quarantine:false) -> atomicWriteJson",
+      "corruption": "missing, damaged or of another schema = nothing is known of any service",
+      "capacity": "200 services; written when the outcome changes, otherwise once an hour at most",
+      "cache": "process cache",
+      "recovery": "known again after the next turn or test",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "small cache beside the settings"
     },
     {
       "id": "motion-drag",

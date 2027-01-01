@@ -100,6 +100,8 @@ def _root_only() -> list[str]:
 # Destructive command signatures. Substring/prefix checks on a normalized command string.
 import re
 
+from ai_computer_control.utils.hands import HANDS, NotYours
+
 # NOTE: a substring denylist over an arbitrary shell string is fundamentally bypassable; this is a
 # best-effort floor, not a security boundary. Patterns are order-independent where flags matter.
 _DANGEROUS_CMD = [
@@ -140,9 +142,25 @@ def is_critical_process(name: str | None) -> bool:
     return False
 
 
+def rules_file_reason(path: str) -> str | None:
+    """The person's own say about mouse, keyboard and windows (utils/hands.py, utils/sharing.py). No tool of this component writes it."""
+    try:
+        target, home = (os.path.normcase(os.path.realpath(one)).rstrip(os.sep) for one in (path, HANDS._path("")))
+    except (OSError, ValueError):
+        return None
+    folder, name = os.path.split(target)
+    if target == home or folder == home and name.startswith("hands") and ".json" in name:
+        return f"'{path}' holds what the person has allowed Ruyi on the desktop; only the person changes that, in Ruyi"
+    return None
+
+
 def protected_path_reason(path: str) -> str | None:
     """Return a reason if `path` is a protected system tree (or inside one), a protected root itself,
-    or an ancestor of any protected location; else None."""
+    or an ancestor of any protected location; else None. Ends the call when it is what the person allows on the desktop: allow_protected does not
+    help there."""
+    own = rules_file_reason(path)
+    if own:
+        raise NotYours({"error": f"refused: {own}. Nothing was changed."})
     try:
         target = os.path.normcase(os.path.abspath(os.path.realpath(path)))
     except Exception:

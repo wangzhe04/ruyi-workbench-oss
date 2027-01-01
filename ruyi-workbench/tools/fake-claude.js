@@ -156,6 +156,7 @@ function makeStdin() {
   const queue = [];
   let waiter = null;
   rl.on('line', (line) => {
+    if (line.startsWith('{"type":"control_')) return;   // the workbench speaks to the program itself here, also before the first message; this one plays a version that does not answer
     if (waiter) { const w = waiter; waiter = null; w(line); }
     else queue.push(line);
   });

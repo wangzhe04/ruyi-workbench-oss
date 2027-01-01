@@ -57,6 +57,7 @@
         "SKILL_ID_RE",
         "SemanticFailurePolicy",
         "SemanticRuntimeHooks",
+        "ServiceStateHooks",
         "SessionExecutionHooks",
         "SessionFullTextHooks",
         "SharedResources",
@@ -813,6 +814,7 @@
         "sessionPath",
         "sessionWriteChains",
         "sessionsDirOwnWriteSeq",
+        "settleNewThreadRoute",
         "settleRetiredDefaults",
         "spawnProbeAsync",
         "staticBase",
@@ -1050,6 +1052,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "SemanticRuntimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
           "kinds": [
             "read"
           ]
@@ -1856,6 +1865,7 @@
         "inferSessionEngineRoute",
         "isModelRefusal",
         "modelChoiceOf",
+        "newThreadChoice",
         "normalizeSessionEngineRoute",
         "retiredTypeOf",
         "sessionEngineRouteFromConfig",
@@ -3067,6 +3077,13 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "newThreadChoice",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
@@ -3403,6 +3420,10 @@
         "BRIDGED_STEP_LIST_ARGS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
+        "CLI_CHECK_FAILED",
+        "CLI_OWN_DATA",
+        "CLI_PLACE_UNKNOWN",
+        "CLI_SETTINGS",
         "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
@@ -3458,6 +3479,11 @@
         "buildRevealSpawn",
         "classifyCodeEditorExecutable",
         "cleanupExternalDiffCache",
+        "cliHeldPlace",
+        "cliHeldWrite",
+        "cliShareUnknown",
+        "cliWriteCheck",
+        "cliWritePaths",
         "cliWriteTarget",
         "codeEditorLabel",
         "componentPlaces",
@@ -3479,10 +3505,12 @@
         "guardWorkspacePath",
         "hasDesktopMcpServer",
         "homeRealpathSync",
+        "hostIsThisComputer",
         "installedCodeEditorCandidates",
         "invalidFileName",
         "isAutoLoadedLaunchConfigPath",
         "isBrowserDocumentTarget",
+        "isClaudeSetting",
         "isDesktopComponentTool",
         "isOsCriticalPath",
         "isProgramFilePath",
@@ -3693,6 +3721,13 @@
           ]
         },
         {
+          "provider": "00b-ruyi-names.js",
+          "symbol": "RUYI_MCP_SERVER_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "00c-program-start.js",
           "symbol": "programToStart",
           "kinds": [
@@ -3760,6 +3795,13 @@
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "bridgedWriteRelativePathArg",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -3885,7 +3927,8 @@
           "provider": "04-permission-runtime.js",
           "symbol": "isEquivalentDesktopAccServer",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -7692,8 +7735,17 @@
       "file": "05a-cli-live-rights.js",
       "layer": "engine",
       "provides": [
+        "CLAUDE_CHECK_ANSWER_MS",
+        "CLAUDE_CHECK_ID",
+        "CLAUDE_CHECK_SECONDS",
+        "CLAUDE_COMMAND_MS",
         "CLAUDE_CONTROL_WAIT_MS",
+        "CLAUDE_NEXT_MS",
+        "CLAUDE_REST_MS",
+        "CLAUDE_SILENT_MS",
         "claudeControl",
+        "claudeWorkLeft",
+        "claudeWriteCheck",
         "followClaudeRights",
         "followCliRights"
       ],
@@ -7935,6 +7987,13 @@
           "symbol": "dataRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -8381,6 +8440,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "buildDeliveryRevisionPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteCheck",
           "kinds": [
             "call"
           ]
@@ -9271,6 +9337,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DEFAULT_PORT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
           "kinds": [
             "read"
           ]
@@ -12309,7 +12382,8 @@
         "applyConfigPatch",
         "chosenModelIn",
         "firstProviderUntouched",
-        "settleClaudeCode"
+        "settleClaudeCode",
+        "settleNewTaskModel"
       ],
       "requires": [
         {
@@ -12490,6 +12564,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
           "kinds": [
             "call"
           ]
@@ -13078,6 +13159,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "EventStreamHooks",
           "kinds": [
             "read"
@@ -13571,6 +13659,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "buildDeliveryRevisionPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteCheck",
           "kinds": [
             "call"
           ]
@@ -19382,6 +19477,13 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "newThreadChoice",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
@@ -19946,6 +20048,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
           "kinds": [
             "read"
           ]
@@ -27072,6 +27181,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "SemanticRuntimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
           "kinds": [
             "read"
           ]
@@ -45041,6 +45157,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "mutateConfig",
           "kinds": [
@@ -45290,6 +45413,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "send",
           "kinds": [
             "call"
@@ -45346,7 +45476,21 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "getMcpClient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "invalidateMcpRuntime",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "isEquivalentDesktopAccServer",
           "kinds": [
             "call"
           ]
@@ -45361,6 +45505,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "requestSessionExecutionStop",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
           "kinds": [
             "call"
           ]
@@ -45396,6 +45547,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "DESKTOP_MCP_SERVER_ID",
           "kinds": [
             "read"
           ]
@@ -46303,6 +46461,71 @@
         {
           "provider": "13e-pretender-index.js",
           "symbol": "markPretenderIndexDirty",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13ce-service-states.js",
+      "layer": "unclassified",
+      "provides": [
+        "ServiceStates"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "normalizeProviderApiStyle",
           "kinds": [
             "call"
           ]

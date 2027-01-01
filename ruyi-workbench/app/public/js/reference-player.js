@@ -1,6 +1,7 @@
 import { apiRaw } from './net.js';
 import { $, el, fileBasename, autoGrow, toast } from './util.js';
 import { t } from './i18n.js';
+import { onSight } from './beside.js';
 
 export function canPlayReference(path) {
   return /\.(mp4|webm|mp3|wav|m4a|ogg|flac)$/i.test(path);
@@ -76,7 +77,7 @@ function stopUnseen() {
 }
 if (globalThis.document && globalThis.MutationObserver) {
   document.addEventListener('ruyi:thread-shown', stopUnseen);
-  new MutationObserver(stopUnseen).observe(document.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
+  onSight(stopUnseen);
 }
 
 // An authenticated blob keeps the token out of URLs. Release it when the preview or thread changes.

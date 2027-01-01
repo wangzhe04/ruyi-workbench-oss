@@ -24,7 +24,7 @@ import { createOnboardingWizardDomain, registerOnboardingWizard, shouldShowOnboa
 import { createHelpViewerDomain, registerHelpViewer } from './help-viewer.js';
 // 118b: 体检项的人话映射(纯函数)。首跑卡的「体检摘要」与设置页的体检行读同一张表。
 import { healthSummaryText } from './health-i18n.js';
-import { providerDraftFromPreset } from './provider-settings.js';
+import { providerDraftFromPreset } from './provider-settings.js'; import { nameNewService } from './service-names.js';
 import { normalizeProviderDraftEndpoint, providerTestErrorText } from './provider-settings.js';
 import {
   activeTurnUserIsPersisted,
@@ -53,7 +53,7 @@ import { missionRest, paintProgress, takeProgress } from './progress-list.js';  
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
 import { searchMessageIndex, sessionSearchNotices } from './session-search-state.js';
-import { createSessionSearch } from './session-search.js';
+import { createSessionSearch } from './session-search.js'; import { onSight, workbenchInSight } from './beside.js';
 
 // 走查 S-11：run 的终态有 succeeded／failed／timed_out／cancelled／partial／stopped／interrupted 七种，而文案键修前只有前四种 ——
 // 其余三种显示成「[chat.background.partial]」，还一律红色。颜色按「这对用户意味着什么」分：成功＝绿、部分完成＝黄（warn）、
@@ -354,7 +354,7 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   apiErrText,
   getLocale, setLocale, tCount, autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)),
   commandLine: () => { if (!agentCliShown(state.config)) return null; const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
-  providerDraftFromPreset, serviceName: provider => serviceName(enabledServices(chatProviders(state.config)), provider),
+  providerDraftFromPreset, nameService: nameNewService, serviceName: provider => serviceName(enabledServices(chatProviders(state.config)), provider),
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
   pickWorkspace: opts => pickWorkspaceNative(opts),
@@ -1403,8 +1403,7 @@ function liveTurnPollable() {
   if (liveStreamConnected) return false;
   const doc = globalThis.document || null;
   if (!doc || doc.hidden) return false;
-  const mode = (doc.documentElement && doc.documentElement.getAttribute('data-shell-mode')) || 'classic';
-  return mode === 'classic';
+  return workbenchInSight();
 }
 // 全模块唯一的 setInterval／clearInterval 都在这里（抄 steward-drawer.js 的 syncPolling 写法）：
 // 开关只有一处，条件只有 liveTurnPollable() 一条，别处一律只调这个函数。
@@ -1427,9 +1426,7 @@ let currentChangedWhileAway = false;
 async function pushLiveTurn(sessionId, missed = false) {
   const id = String(state.currentSession?.id || '');
   if (!id || String(sessionId || '') !== id) return false;
-  const doc = globalThis.document || null;
-  const mode = (doc && doc.documentElement && doc.documentElement.getAttribute('data-shell-mode')) || 'classic';
-  if (mode !== 'classic') { currentChangedWhileAway = true; return false; }
+  if (!workbenchInSight()) { currentChangedWhileAway = true; return false; }
   if (activeTurns.has(id) || state.streaming) return false;
   if (liveTurnPushBusy) { liveTurnPushAgain = true; return false; }
   liveTurnPushBusy = true;
@@ -1495,14 +1492,11 @@ function bindLiveEventStream() {
       void pushLiveTurn(data && data.sessionId);
     });
   }
-  const docEl = globalThis.document && globalThis.document.documentElement;
-  if (docEl && typeof globalThis.MutationObserver === 'function') {
-    new globalThis.MutationObserver(() => {
-      if (docEl.getAttribute('data-shell-mode') !== 'classic') { if (follow.leave()) currentChangedWhileAway = true; return; } if (!currentChangedWhileAway) return;
+  onSight(() => {
+      if (!workbenchInSight()) { if (follow.leave()) currentChangedWhileAway = true; return; } if (!currentChangedWhileAway) return;
       currentChangedWhileAway = false;
       void reloadCurrentSessionAfterAway();
-    }).observe(docEl, { attributes: true, attributeFilter: ['data-shell-mode'] });
-  }
+  });
   return true;
 }
 // 切回工作台时重读当前会话（只在离开期间真的来过它的推送时才走到这里）。自己的流在跑就不动：那一张正在实时画。

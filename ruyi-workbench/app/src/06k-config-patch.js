@@ -45,6 +45,29 @@ function firstProviderUntouched(current) {
   return current.useClaudeCode !== true && !current.activeProvider && current.lastUsedEngineRoute == null
     && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
 }
+// What new tasks begin with (02e newThreadChoice), after a save that may name a model. `background`: the row for work in the background (4.0).
+//   somebody says 'last' or 'global'   nothing is fixed any more, and the route goes (01 settleNewThreadRoute); a route alone fixes them to it
+//   the row for the background         new tasks go on as before. Where they went by it in part, because nobody has used a model yet or because their route
+//                                      names a service without a model, that part is written down before it changes
+//   any other choice of a model        is one for both, as in the old look: where new tasks are fixed to a model, they are fixed to this one now
+function settleNewTaskModel(body, background, current, merged) {
+  const given = key => Object.hasOwn(body, key);
+  if (given('newThreadEngine') && body.newThreadEngine !== 'fixed') merged.newThreadRoute = null;
+  else if (body.newThreadRoute) merged.newThreadEngine = 'fixed';
+  const own = !given('newThreadEngine') && !given('newThreadRoute');
+  if (background) {
+    const by = unroutedThreadRoute(current);
+    if (!own || by === null || current.newThreadEngine === 'global') return;
+    const route = by || sessionEngineRouteFromConfig(current), service = (current.providers || []).find(p => p.id === route?.providerId);
+    if (route) merged[current.newThreadEngine === 'fixed' ? 'newThreadRoute' : 'lastUsedEngineRoute'] = { ...route, model: route.model || service?.model || '' };
+  } else if (['activeProvider', 'agentCliType', 'model'].some(given)) {
+    // An explicit choice includes choosing the current one again. Its route is written in this same write: with two locks the save of a first service
+    // could slip between the choice and what is remembered of it.
+    const chosen = sessionEngineRouteFromConfig(normalizeConfig(merged).config);
+    rememberLastUsedEngineRouteInConfig(merged, chosen);
+    if (own && chosen && merged.newThreadEngine === 'fixed') merged.newThreadRoute = chosen;
+  }
+}
 async function applyConfigPatch(rawBody, options = {}) {
   // 116-3 B1(会话/权限口径子审查):把全局默认权限切到「全自动」此前【没有服务端门】——
   // §8.6 那条二次确认只由界面出,任何别的调用方(脚本、117 壳、管家自己)一个 POST 就能把全局
@@ -55,6 +78,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   const confirmed = raw.confirm === true;
   const body = { ...raw };
   delete body.confirm;
+  const background = body.backgroundOnly === true; delete body.backgroundOnly;   // 4.0: the row for work in the background; new tasks go on with what they use
   delete body.usedProviderIds;       // kept by 01 itself: an older window that sends all it has must not free an id
   delete body.providerConnections;   // how config.json holds providers[].connection (01w), not a setting of its own
   // Only the authenticated HTTP route can convey this request-only intent via options.
@@ -221,12 +245,7 @@ async function applyConfigPatch(rawBody, options = {}) {
         logEvent({ kind: merged.providers.length === 0 ? 'config_providers_cleared' : 'config_providers_shrunk', before: current.providers.length, after: merged.providers.length, lost, backup: backupName });
       }
     }
-    // An explicit global engine choice includes choosing the current CLI again.
-    // Commit its canonical remembered route in this same write: two locks could
-    // otherwise let a first-provider save slip between choice and memory.
-    if (['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))) {
-      rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig(normalizeConfig(merged).config));
-    }
+    settleNewTaskModel(body, background, current, merged);
     return { next: merged, value: current };
   }, { by });
   const next = patched.config;

@@ -4,6 +4,7 @@ import time
 
 from ai_computer_control.server import mcp
 from ai_computer_control.utils.hands import HANDS
+from ai_computer_control.utils.sharing import SHARE
 from ai_computer_control.utils.waits import capped_fields, clamp_wait_s
 
 
@@ -42,6 +43,7 @@ async def wait_for_pixel(x: int, y: int, color_hex: str, timeout_ms: int = 10000
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": f"pyautogui not available: {e}"}
 
+    SHARE.looks((int(x), int(y), 1, 1))
     tr, tg, tb = target
     tol = max(0, int(tolerance))
     # b3-P2: poll_ms 钳制到 [10, 5000] —— 0/负值会导致忙轮询空转 CPU,过大则错过瞬时状态。

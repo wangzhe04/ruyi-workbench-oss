@@ -71,7 +71,7 @@ function geometry() {
     document.elementFromPoint(bar.right - 2, bar.top + 2)?.id === 'lookSides' &&
     getComputedStyle(document.getElementById('lookSides')).backgroundColor === getComputedStyle(document.getElementById('toolPane')).backgroundColor;
   const clear = innerWidth >= 1120 ? pane.left >= talk.right + 23 && pane.width >= 268
-    : innerWidth > 760 ? pane.bottom <= talk.top && pane.left === box('.chat-pane').left : pane.left === 0 && pane.bottom === innerHeight;
+    : innerWidth > 760 ? pane.bottom <= talk.top && Math.abs(pane.width - Math.max(360, box('.chat-pane').width / 2)) <= 1 && Boolean(document.elementFromPoint(pane.left - 24, pane.top + 240)?.closest('.chat-pane')) : pane.left === 0 && pane.bottom === innerHeight;
   return { header, clear, wrong, colours, width: pane.width, gap: pane.left - talk.right };
 }
 
@@ -252,7 +252,7 @@ function scrollSheet() {
     ok(await read(() => {
       const pane = document.getElementById('toolPane').getBoundingClientRect();
       return !document.querySelector('.tools-fullscreen') && pane.right <= innerWidth &&
-        pane.left === document.querySelector('.chat-pane').getBoundingClientRect().left;
+        Math.abs(pane.width - Math.max(360, document.querySelector('.chat-pane').getBoundingClientRect().width / 2)) <= 1;
     }), 'A desktop fullscreen panel becomes a drawer within the narrow window');
     await read(() => {
       const talk = window.state.currentSession, path = talk.cwd + '/report.txt';
