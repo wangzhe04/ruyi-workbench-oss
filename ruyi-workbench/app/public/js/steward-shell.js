@@ -550,7 +550,7 @@ export function createStewardShellDomain({
   // 的那一行要任务名与色号（missionRowOf 迟绑定到 boardHandle，此刻 board 已经赋过值）；「去看」用
   // 组合根那一个 openSession（工作台视角本就在，不必再切视角）。事件订阅见下面 bindEventStream()。
   const quietCard = createQuietCard({
-    api, state, t,
+    api, state, t, presentingOf: () => state?.status?.desktopHands?.share?.presenting === true,   // desktop-hands.js
     shellModeOf: () => (isStewardMode() ? 'steward' : 'classic'),
     missionRowOf: sessionId => (boardHandle ? boardHandle.missionRowFor(sessionId) : null),
     // 提醒卡在管家视角里也出：那里点「去看」要切到工作台，只换会话的话屏上什么都不变。

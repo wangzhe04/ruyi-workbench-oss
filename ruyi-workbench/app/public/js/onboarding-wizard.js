@@ -423,7 +423,7 @@ export function createOnboardingWizardDomain({
   apiErrText = error => String((error && error.message) || error || ''),
   getLocale = () => 'zh-CN',
   setLocale = async locale => locale,
-  providerDraftFromPreset = null,
+  providerDraftFromPreset = null, nameService = null,
   // 2026-10:按地址收拾草稿(剥端点后缀、地址明显是 Anthropic / Responses 时补协议)—— 与设置页同一实现,由 provider-settings.js 注入。
   normalizeProviderDraftEndpoint = null,
   // 「测试连接」失败文案:按服务端稳定 code(provider.test_*)取本地化句子,与设置页同一个函数(provider-settings.js 的 providerTestErrorText)。
@@ -929,7 +929,7 @@ export function createOnboardingWizardDomain({
       const reuse = reusableProviderFor(providers, preset && preset.id, form.baseUrl, comparableUrl);
       const draft = reuse ? { ...reuse, models: asArray(reuse.models).map(m => ({ ...m })) } : (typeof providerDraftFromPreset === 'function' ? providerDraftFromPreset(preset, existing) : null);
       if (!draft) return null;
-      draft.baseUrl = form.baseUrl;
+      draft.baseUrl = form.baseUrl; if (!reuse) nameService?.(draft, preset, providers);   // 新界面：名字用地址的主机名
       if (typeof normalizeProviderDraftEndpoint === 'function') normalizeProviderDraftEndpoint(draft);
       if (form.answered && form.answered.baseUrl === form.baseUrl) draft.apiStyle = form.answered.apiStyle;
       if (!reuse || form.apiKey) draft.apiKey = form.apiKey;

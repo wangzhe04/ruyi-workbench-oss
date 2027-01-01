@@ -12,6 +12,7 @@ import { api } from './net.js';
 import { ONBOARDING_VERSION, shouldShowOnboarding } from './onboarding-wizard.js';
 import { failureActions, problemsText, setKeyPlace } from './provider-connection.js';
 import { networkSettingButtons, providerDraftFromPreset, providerTestErrorText } from './provider-settings.js';
+import { nameNewService } from './service-names.js';
 import { chatProviders, CONFIG_CHANGED_EVENT, el } from './util.js';
 
 const words = (name, values) => t('look.first.' + name, values);
@@ -72,7 +73,7 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   const { backdrop } = frame, modal = backdrop.querySelector('.modal');
   const presets = state.status?.providerPresets || [], locals = presets.filter(row => row.keyOptional && row.baseUrl);
   const custom = presets.find(row => !row.keyOptional) || { id: 'openai-compatible' };
-  const draft = preset => providerDraftFromPreset(preset, state.config.providers.map(row => row.id));
+  const draft = preset => nameNewService(providerDraftFromPreset(preset, state.config.providers.map(row => row.id)), preset, state.config.providers);
   let editor, service, pending, origin, collapsed, busy = false, closed = false;
   const paste = el('textarea'), box = el('div', 'first-box');
   const target = el('p', 'first-target');
@@ -176,7 +177,7 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
     collapsed?.restore();
     collapsed = origin = null;
     paste.value = '';
-    service = Object.assign(draft(custom), parsed.draft);
+    service = nameNewService(Object.assign(draft(custom), parsed.draft), custom, state.config.providers);
     return parsed;
   }
   function edit(issue, here = false, unused = []) {
@@ -188,7 +189,7 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
     page.insertBefore(links, simple ? exits : status);
     const changed = () => { say(); editor.conn.ask(); showTarget(service); };
     const compact = !here && !simple && !!service.baseUrl;
-    editor = collapsed || firstFields(service, firstProviderFields, changed, { local: here, presets: locals, switchLocal: useLocal, compact, simple });
+    editor = collapsed || firstFields(service, firstProviderFields, changed, { local: here, presets: locals, switchLocal: useLocal, compact, simple, services: () => state.config.providers });
     collapsed = null;
     editor.local = here;
     const actions = el('div', 'first-actions');

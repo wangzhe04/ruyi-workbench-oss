@@ -738,6 +738,10 @@
       "note": "3.5: the page says that a round of a thread was seen (head field seenTurnSeq); fills ThreadHooks.seen"
     },
     {
+      "file": "13ce-service-states.js",
+      "note": "4.0: how each model service did the last time it was asked, for its line in the settings; fills ServiceStateHooks"
+    },
+    {
       "file": "13cg-thread-archive.js",
       "note": "4.0: threads that the person put away from the list, and back (head field archivedTurnSeq); fills ThreadHooks.archive"
     },

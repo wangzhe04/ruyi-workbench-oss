@@ -11,7 +11,7 @@ import sys
 from ctypes import wintypes as w
 
 from ai_computer_control.utils import screens
-from ai_computer_control.utils.hands import SIGNATURE
+from ai_computer_control.utils.hands import BUTTON, KEY, MODIFIER, SIGNATURE, TALK
 
 _SIZE = ctypes.c_size_t      # ULONG_PTR
 
@@ -162,7 +162,7 @@ class Windows:
 
     def messages(self, ms):
         """Waits up to `ms` and handles what came. "hotkey" for each press of the stop key, a number for each event of the person
-        while watch_input is on: how far the mouse went, or 1000 for a key or a button."""
+        while watch_input is on: how far the mouse went, or BUTTON, KEY, MODIFIER, TALK (hands.py)."""
         self._u.MsgWaitForMultipleObjectsEx(0, None, ms, 0x04FF, 0x0004)
         self._found = found = []
         msg = w.MSG()
@@ -187,25 +187,33 @@ class Windows:
             self._u.DestroyWindow(self._ear)
             self._ear = None
 
+    talk = frozenset()      # the keys with which the person talks to Ruyi
+
     def _heard(self, handle):
-        """One event. Read are: the signature, how far, and whether something went down. Not read: which key."""
+        """One event. Read are: the signature, how far, and whether something went down. Of a key only this is told: a modifier, the talk key, or another."""
         size = w.UINT(ctypes.sizeof(self._raw))
         if self._u.GetRawInputData(handle, 0x10000003, self._raw, ctypes.byref(size), _RAW_HEAD) in (0, 0xFFFFFFFF):
             return
         kind = struct.unpack_from("<I", self._raw, 0)[0]
         if kind == 0:
             flags, _, buttons, _, _, dx, dy, extra = struct.unpack_from("<HHHHIiiI", self._raw, _RAW_HEAD)
-            weight = 1000 if buttons else 8 if flags & 1 else abs(dx) + abs(dy)      # flags & 1: absolute places, as from a remote desktop
+            weight = BUTTON if buttons else 8 if flags & 1 else abs(dx) + abs(dy)      # flags & 1: absolute places, as from a remote desktop
         elif kind == 1:
-            up, extra = struct.unpack_from("<H", self._raw, _RAW_HEAD + 2)[0] & 1, struct.unpack_from("<I", self._raw, _RAW_HEAD + 12)[0]
-            weight = 0 if up else 1000
+            scan, flags, _, vk, _, extra = struct.unpack_from("<HHHHII", self._raw, _RAW_HEAD)
+            weight = 0 if flags & 1 else self._kind(vk, scan, bool(flags & 2))
         else:
             return
         if extra != SIGNATURE and weight:
             self._found.append(weight)
 
-    def anything_down(self):
-        return any(self._u.GetAsyncKeyState(vk) & 0x8000 for vk in range(1, 255))
+    def _kind(self, vk, scan, right):
+        """Raw Input says Ctrl, Alt and Shift without the side; the talk key may be one of them."""
+        side = {0x10: 0xA1 if scan == 0x36 else 0xA0, 0x11: 0xA3 if right else 0xA2, 0x12: 0xA5 if right else 0xA4}.get(vk, vk)
+        return TALK if self.talk & {vk, side} else MODIFIER if side != vk or vk in (0x5B, 0x5C) else KEY
+
+    def anything_down(self, but=frozenset()):
+        both = {0xA0: 0x10, 0xA1: 0x10, 0xA2: 0x11, 0xA3: 0x11, 0xA4: 0x12, 0xA5: 0x12}      # a side of Ctrl, Alt or Shift, and the key without its side
+        return any(self._u.GetAsyncKeyState(vk) & 0x8000 for vk in {*range(1, 255)} - but - {both[vk] for vk in but if vk in both})
 
     # ── the label ──
     # Clicks go through it, it never gets the focus, and it is left out of every picture of the screen, Ruyi's own included.

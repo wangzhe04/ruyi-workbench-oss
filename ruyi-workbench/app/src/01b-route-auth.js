@@ -90,6 +90,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
   { m: 'POST', p: '/api/session/seen', auth: 'token' },   // 13cd
   { m: 'POST', p: '/api/session/archive', auth: 'token' },   // 13cg
+  { m: 'POST', p: '/api/session/remove', auth: 'token' },    // 13cg
   { m: 'GET', p: '/api/session/branch', auth: 'token' },   // 13bt: which branch stands checked out in the folder of a thread
   { m: 'GET', p: '/api/session/second-folder', auth: 'token' },   // 13ca. The path itself never comes in a request: the person picks it in a window of Windows
   { m: 'POST', p: '/api/session/second-folder', auth: 'token' },
@@ -110,6 +111,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'POST', p: '/api/stop', auth: 'token-browser' },
+  { m: 'POST', p: '/api/desktop-hands/give', auth: 'token' },     // 13by: the person hands a window, the desktop or a screen over, or takes it back
   { m: 'POST', p: '/api/desktop-hands/resume', auth: 'token' },   // 13by: after the stop key, the button of the page that lets Ruyi use the desktop again
   { m: 'POST', p: '/api/provider/compact', auth: 'token-browser' },
   { m: 'POST', p: '/api/agent/compact', auth: 'token-browser' },

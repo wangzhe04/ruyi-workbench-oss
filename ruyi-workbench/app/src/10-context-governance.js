@@ -4987,7 +4987,7 @@ async function runSessionTurn(input) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
     const override = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
-    const predicted = override || (storedConfig.newThreadEngine === 'last' && normalizeSessionEngineRoute(storedConfig.lastUsedEngineRoute)) || sessionEngineRouteFromConfig(storedConfig);
+    const predicted = override || newThreadChoice(storedConfig) || sessionEngineRouteFromConfig(storedConfig);
     if (!activeOpenAiProvider(configForSessionEngineRoute(storedConfig, { engineRoute: predicted }))) {
       endProvisionalCliPaths();
       return runSessionTurn(body);

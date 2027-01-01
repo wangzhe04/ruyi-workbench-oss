@@ -45,7 +45,9 @@ const RE = /\b(chat|chats|session|sessions)\b/i;
 let fail = 0;
 const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
 
-const en = JSON.parse(fs.readFileSync(EN_PATH, 'utf8'));
+// What people type into the search of the settings (4.0): these words are looked up and never shown, and they are meant to be the other ones.
+const shown = text => Object.fromEntries(Object.entries(text).filter(([key]) => !key.startsWith('settings.words.')));
+const en = shown(JSON.parse(fs.readFileSync(EN_PATH, 'utf8')));
 const violations = [];
 for (const [key, value] of Object.entries(en)) {
   if (typeof value !== 'string') continue;
@@ -76,7 +78,7 @@ for (const key of ['session.new', 'session.name', 'palette.newSession', 'storage
 // zh-CN 零改动(36 号文 §2.10):本波不碰 zh-CN.json,这里读一次做记录性断言(键集不变才谈得上"零改动",
 // 逐字节比较交给版本控制,这里只钉"键还在、这把锁不认为它被本波波及")。
 const ZH_PATH = path.join(ROOT, 'ruyi-workbench', 'app', 'public', 'locales', 'zh-CN.json');
-const zh = JSON.parse(fs.readFileSync(ZH_PATH, 'utf8'));
+const zh = shown(JSON.parse(fs.readFileSync(ZH_PATH, 'utf8')));
 ok(Object.keys(zh).length === Object.keys(en).length, 'zh-CN 与 en-US 键数仍相等(本波只改值不改键,不会打乱两份目录的键集对齐)');
 
 // One name for each of the models (4.0). 对话主模型 / main model: what the chats use. 默认模型 / default model: what one service uses when nothing else was

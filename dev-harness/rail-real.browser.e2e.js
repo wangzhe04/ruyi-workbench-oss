@@ -3,6 +3,7 @@
 // The list on the left and what really goes on in the service (4.0): here no state is put into the page, rounds run in the service, started by another window.
 //   1 delete several: one of them begins to run while the page still asks "are you sure": it stays, and is named
 //   2 delete in the menu of a line that looks at rest and has just begun to run: it stays; once the page shows it running, delete means it
+//   2b several are deleted: one with words that were not sent and one with an answer that nobody has looked at stay, and a window names them all
 //   3 a wide window: what was put away stands in the list, and the conversation beside it can be used all the while
 //   4 another window puts one back and another one away: the same number, and the page shows the right one
 //   5 a running thread is moved and taken back at once: nothing of it comes back when its round ends
@@ -10,6 +11,7 @@
 //   7 the old look in the middle of a search, and back: it has its own list, with what was put away in it
 // (The moments in the service itself: rail-races.e2e.js.)
 require('./lib/self-isolate-home.js');
+const fs = require('node:fs'), path = require('node:path');
 const { createRunner } = require('./lib/harness');
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
 const { startFakeProvider, textFrames } = require('./lib/fake-openai-provider');
@@ -30,7 +32,7 @@ const t = createRunner('RAIL REAL BROWSER'), { ok } = t;
     // A round that another window begins, and goes on until free.add(mark).
     const round = async (id, mark) => { const done = ask('POST', '/api/chat/stream', { sessionId: id, message: 'HOLD ' + mark }, 120000); for (let n = 0; n < 200; n += 1) { const row = (await ask('GET', '/api/missions?sessionIds=' + id)).json?.missions?.[0]; if (row?.activeTurn === true) return { done }; await sleep(50); } throw new Error('the round did not begin: ' + id); };
     await until(`lines().length > 15`);
-    const [A, B, C, D, X, Y] = [10, 9, 16, 14, 22, 23].map(idOf);
+    const [A, B, C, D, X, Y, A2] = [10, 9, 16, 14, 22, 23, 24].map(idOf);
 
     /* ── 1 ── */
     await ev(`choose('${A}'); choose('${B}'); bar('delete').click(); return 1`); await until(`document.querySelector('.confirm-panel [data-confirm="ok"]')`);
@@ -47,6 +49,13 @@ const t = createRunner('RAIL REAL BROWSER'), { ok } = t;
     await ev(`window.__hang = false; window.fetch = window.__real; document.body.click(); return 1`); await fx.reload(); await ev(`window.confirm = () => true; return 1`); ok(Boolean(await until(`txt(line('${C}')?.querySelector('.rail-word')).startsWith('运行')`)), '2 now the page shows that it runs ' + await ev(`return txt(line('${C}'))`));
     await press(C); ok(Boolean(await until(`!line('${C}')`)) && !await there(C), '2 and delete means it'); free.add('two');
 
+    /* ── 2b ── */
+    const [U, V, W] = [17, 20, 21].map(idOf), head = JSON.parse(fs.readFileSync(path.join(fx.home, 'sessions', V + '.json'), 'utf8')); ok((await ask('POST', '/api/chat/stream', { sessionId: V, message: 'hello' }, 60000)).status === 200 && head.turnSeq === 2, '2b another window has asked something there, and nobody has read the answer');
+    await ev(`line('${U}').querySelector('.steward-board-thread-title').click(); return 1`); await until(`$('sessionTitle').textContent.includes(${JSON.stringify('库存盘点核对')})`); await ev(`const box = $('promptInput'); box.value = 'not sent yet'; box.dispatchEvent(new Event('input', { bubbles: true })); return 1`); await sleep(700);
+    await until(`line('${V}') && txt(line('${V}').querySelector('.rail-word')).startsWith('做完了')`); await ev(`choose('${U}'); choose('${V}'); choose('${W}'); bar('delete').click(); return 1`); ok(Boolean(await until(`txt(document.querySelector('.confirm-panel .confirm-body')).includes('2 条')`)), '2b what was not sent is not even asked about ' + await ev(`return txt(document.querySelector('.confirm-panel'))`));
+    await ev(`document.querySelector('.confirm-panel [data-confirm="ok"]').click(); return 1`); ok(Boolean(await until(`!line('${W}') && line('${U}') && line('${V}') && /已删除 1 条；1 条还有没发出的话，没有删：库存盘点核对；1 条的结果你还没看，没有删：/.test(toasts())`)), '2b each that stayed is named, with the reason ' + await ev(`return toasts()`));
+    ok(!await there(W) && Boolean(await there(U)) && Boolean(await there(V)), '2b for the service, too'); await ev(`if (document.querySelector('.rail-picks')) bar('end').click(); const box = $('promptInput'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); return 1`);
+
     /* ── 3 ── */
     await put([X]); await until(`!$('railArchivedBtn').hidden && !line('${X}')`); await ev(`$('railArchivedBtn').click(); return 1`);
     ok(Boolean(await until(`line('${X}') && lines().length === 1`)), '3 what was put away stands in the list'); ok(await ev(`return !$('appViews').inert && !document.querySelector('.app-frame.rail-open')`), '3 the conversation beside it is not shut off');
@@ -57,7 +66,8 @@ const t = createRunner('RAIL REAL BROWSER'), { ok } = t;
     ok(Boolean(await ev(`const back = document.querySelector('[data-group="away"] .rail-day button'); back?.click(); return Boolean(back)`)) && Boolean(await until(`line('${X}') && !line('${Y}')`)), '4 and the way back');
 
     /* ── 5 ── */
-    await round(D, 'five'); await until(`txt(line('${D}')?.querySelector('.rail-word')).startsWith('运行')`); await ev(`choose('${D}'); bar('move').click(); return 1`); await until(`document.querySelector('.rail-tasks-menu')`);
+    await round(D, 'five'); await until(`txt(line('${D}')?.querySelector('.rail-word')).startsWith('运行')`); await ev(`choose('${D}'); choose('${A2}'); bar('archive').click(); return 1`); ok(Boolean(await until(`line('${D}') && !line('${A2}') && toasts().includes('已归档 1 条；1 条在运行或等你，没有动：差旅标准问答')`)), '5 put away while it runs: it stays, and the service says why ' + await ev(`return toasts()`));
+    await ev(`if (document.querySelector('.rail-picks')) bar('end').click(); choose('${D}'); bar('move').click(); return 1`); await until(`document.querySelector('.rail-tasks-menu')`);
     await ev(`$$('.rail-tasks-menu .look-item').find(one => txt(one) === '三季度销售').click(); return 1`); await until(`$$('.toast').find(one => txt(one).includes('移到「三季度销售」'))`); ok((await there(D)).missionId === taskId('三季度销售'), '5 moved while it runs');
     await ev(`$$('.toast').find(one => txt(one).includes('移到「三季度销售」')).querySelector('button').click(); return 1`); ok(Boolean(await until(`toasts().includes('已移回 1 条')`)), '5 taken back, and that is said'); free.add('five');
     for (let n = 0; n < 200 && !(await there(D)).messages.some(one => one.content === 'finished'); n += 1) await sleep(50); await sleep(700); ok((await there(D)).missionId === D, '5 and it stays so after its round ' + (await there(D)).missionId);

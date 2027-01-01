@@ -2,7 +2,7 @@
 
 import pyautogui
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import pointer
+from ai_computer_control.utils import behind as background, pointer
 from ai_computer_control.utils.hands import HANDS, NotSent, adopt_pyautogui
 
 adopt_pyautogui(pyautogui)   # every event gets Ruyi's signature and obeys the stop key
@@ -59,6 +59,7 @@ def mouse_click(
     clicks: int = 1,
     interval: float = 0.1,
     arrangement: int | None = None,
+    behind: str | int | None = None,
 ) -> dict:
     """Click the mouse at the specified coordinates.
 
@@ -68,16 +69,18 @@ def mouse_click(
         button: "left", "right", or "middle".
         clicks: Number of clicks (1 single, 2 double).
         interval: Seconds between multiple clicks.
-        arrangement: The 'arrangement' number (six digits) that came with the picture or place the coordinates are from.
-            If the screens have changed since, nothing is clicked ('arrangement_changed'): look again. Omitted: the
-            last look counts.
+        arrangement: The number that came with the picture or place the coordinates are from. If the screens have changed
+            since, nothing is clicked ('arrangement_changed'): look again. Omitted: the last look counts.
+        behind: A window (part of its title, or handle) that gets the click as a message, also when covered; pointer and
+            front stay. For games and drawings (else ui_step). Not every program listens: look afterwards.
 
     Returns:
-        dict with 'ok', the requested position, and the ACTUAL cursor position ('actual_x/y', 'reached'); with several
-        monitors also 'monitor', the one that was clicked: check the result there. Targets that no monitor shows (see
-        get_screen_info) are refused, and nothing is clicked unless the cursor landed on the target.
+        'ok', the requested position and the ACTUAL one of the cursor ('actual_x/y', 'reached'); with several monitors
+        'monitor', the one to check. Nothing is clicked where no monitor shows it, or when the cursor did not get there.
     """
     try:
+        if behind not in (None, ""):
+            return background.click(behind, x, y, button, clicks, arrangement)
         # b2-P1: 越界预校验 —— 先于点击拦截,避免「先点后报」在屏边缘真实误点
         return pointer.click(x, y, button=button, clicks=clicks, interval=interval, arrangement=arrangement)
     except Exception as e:  # noqa: BLE001
@@ -95,7 +98,7 @@ def mouse_move(x: int, y: int, duration: float = 0.2, arrangement: int | None = 
         arrangement: See mouse_click.
 
     Returns:
-        dict with 'ok', the requested position, and the ACTUAL position reached.
+        'ok', the requested position and the ACTUAL one.
     """
     try:
         refused = pointer.refusal("move", (x, y), arrangement=arrangement)
@@ -131,8 +134,7 @@ def mouse_drag(
         arrangement: See mouse_click.
 
     Returns:
-        dict with 'ok', start/end positions, and the ACTUAL end position reached. When the cursor does not get to the end,
-        what it holds is brought back to the start and let go there ('ok': false).
+        'ok', start, end and the ACTUAL end. When the cursor does not get there, what it holds is let go at the start ('ok': false).
     """
     try:
         refused = pointer.refusal("drag", (start_x, start_y), (end_x, end_y), arrangement=arrangement)
@@ -182,13 +184,11 @@ def mouse_scroll(
         clicks: Wheel notches, at most 119 (vertically, 120 = one notch in Windows units). Positive = up/right, negative = down/left.
         x: Optional X to scroll at (default: current position).
         y: Optional Y to scroll at (default: current position).
-        direction: "vertical" (default) or "horizontal" (a real WM_MOUSEHWHEEL event; pyautogui's hscroll is a
-            no-op on Windows).
+        direction: "vertical" (default) or "horizontal".
         arrangement: See mouse_click.
 
     Returns:
-        dict with 'ok' and scroll details. With x/y, a target that no monitor shows (see get_screen_info) or a cursor
-        that does not land there is refused BEFORE any wheel event.
+        'ok' and scroll details. With x/y nothing is scrolled where no monitor shows it, or when the cursor did not get there.
     """
     try:
         if x is not None and y is not None:

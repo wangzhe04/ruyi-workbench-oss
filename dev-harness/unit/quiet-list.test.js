@@ -78,6 +78,23 @@ test('the hand is in the list: words change, nothing moves, nobody leaves; when 
   title.blur(); one.host.dispatchEvent(new (globalThis.Event)('focusout')); await new Promise(resolve => setTimeout(resolve, 5)); assert.equal(one.names(), 'b new w'); assert.equal(one.host.querySelector('[data-session-id="w"] .rail-more'), null);
 });
 
+test('the hand is in the list: a thread that begins to wait is there at once, also one in a folded task and a new one', async () => {
+  const quiet = (sessionId, minutes, more) => ({ sessionId, state: 'done', turnSeq: 1, seenTurnSeq: 1, updatedAt: ago(minutes), ...more }), one = await list([{ sessionId: 'r', state: 'running', updatedAt: ago(2) }, quiet('a', 10), quiet('b', 20, { missionId: 'm' }), quiet('c', 21, { missionId: 'm' })]), title = one.host.querySelector('.steward-board-thread-title');
+  title.focus(); title.dispatchEvent(new (globalThis.Event)('keydown', { bubbles: true })); assert.equal(one.names(), 'r a m');
+  Object.assign(one.rows[2], { state: 'needs_you', does: 'Which one?' }); one.draw(); assert.equal(one.names(), 'r b a m'); assert.equal(one.host.querySelector('[data-session-id="b"] .rail-more').textContent, 'Which one?'); assert.equal(one.host.querySelector('.rail-job-number').textContent, '1');
+  one.rows.push({ sessionId: 'n', state: 'needs_you', updatedAt: ago(0) }, quiet('o', 0)); one.draw(); assert.equal(one.names(), 'r b n a m', 'another new one waits for the hand to go'); one.rows[3].state = 'needs_you'; one.draw(); assert.equal(one.names(), 'r b n c a m'); assert.equal(one.numbers(), '运行1 等你3 排队0 失败0');
+  title.blur(); one.host.dispatchEvent(new (globalThis.Event)('focusout')); await new Promise(resolve => setTimeout(resolve, 5)); assert.equal(one.names(), 'n b c r o a');
+});
+
+test('a crew that stands still until the person has looked at a result waits for him', async () => {
+  const one = await list([{ sessionId: 'k', state: 'running', turnSeq: 1, updatedAt: ago(4), lastRun: { review: true, paused: true } }]); assert.deepEqual(one.lines(), [['k', '等你', '班组停下了，等你看一个结果']]); assert.equal(one.numbers(), '运行0 等你1 排队0 失败0');
+});
+
+test('while one searches, what is done with a line goes by what the page heard last of it', async () => {
+  const calls = { asked: [], sure: async () => true, unsent: () => false, remove: async threads => { calls.asked.push(threads); return { gone: threads.map(one => one.id), stays: [] }; } }, one = await list([{ sessionId: 'a', state: 'running', turnSeq: 4, updatedAt: ago(1) }], { calls }), side = el('div', 'look-rail'); doc.body.append(side); side.append(one.host);
+  one.rail.foot([{ sessionId: 'a', state: 'done', turnSeq: 5, updatedAt: ago(0) }]); one.rail.does('pick', 'a'); side.querySelector('[data-pick="delete"]').click(); await later(); assert.deepEqual(calls.asked, [[{ id: 'a', turnSeq: 5 }]]);
+});
+
 test('a line at work changes in place', async () => {
   const one = await list([{ sessionId: 'a', state: 'running', since: ago(2), mission: { done: 1, milestonesTotal: 4 }, updatedAt: ago(1) }]), li = one.host.querySelector('li'), row = one.rows[0];
   one.rail.live(li, { ...row, mission: { done: 2, milestonesTotal: 4 } }); assert.equal(li.querySelector('.rail-word').textContent, '2/4'); assert.ok(li.classList.contains('is-live'));
