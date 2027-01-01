@@ -36,8 +36,8 @@ class Box extends Node {
 const LIVE = { asrProviderId: 'p', asrModel: 'm', asrStreamProviderId: 's', asrStreamModel: 'm', asrFixMode: 'off' };
 const PAUSED = { asrProviderId: 'p', asrModel: 'm' };
 
-// transcript：按停顿切段那一路转写回来的字；correct(text)：第二遍；transcribed / corrected：等到放行才回（deferred）。
-async function voicePage({ config = LIVE, script = [], finish = [], transcript = '', correct = text => text, transcribed = null, corrected = null } = {}) {
+// transcript：按停顿切段那一路转写回来的字；correct(text)：第二遍；transcribed / corrected / microphone：等到放行才回（deferred）。
+async function voicePage({ config = LIVE, script = [], finish = [], transcript = '', correct = text => text, transcribed = null, corrected = null, microphone = null } = {}) {
   const kept = new Map(), set = (key, value) => { kept.set(key, Object.getOwnPropertyDescriptor(globalThis, key)); Object.defineProperty(globalThis, key, { configurable: true, writable: true, value }); };
   const doc = new Node('#document'); doc.body = new Node('body'); doc.activeElement = doc.body; doc.visibilityState = 'visible'; doc.hasFocus = () => true;
   doc.createElement = tag => new Node(tag); doc.createElementNS = (_ns, tag) => new Node(tag); doc.getElementById = () => null; doc.querySelector = () => null; doc.documentElement = new Node('html');
@@ -45,7 +45,7 @@ async function voicePage({ config = LIVE, script = [], finish = [], transcript =
   let processor = null, clock = 0;
   set('document', doc);
   set('isSecureContext', true);
-  set('navigator', { mediaDevices: { getUserMedia: async () => media }, language: 'zh-CN' });
+  set('navigator', { mediaDevices: { getUserMedia: async () => { if (microphone) await microphone; return media; } }, language: 'zh-CN' });
   set('MediaRecorder', class extends EventTarget { static isTypeSupported() { return true; } start() {} stop() { queueMicrotask(() => { const data = new Event('dataavailable'); data.data = new Blob(['x'.repeat(100)]); this.dispatchEvent(data); this.dispatchEvent(new Event('stop')); }); } });
   set('AudioContext', class {
     constructor() { this.sampleRate = 16000; this.state = 'running'; this.destination = {}; }

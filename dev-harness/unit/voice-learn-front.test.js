@@ -213,3 +213,31 @@ place('[G12] 录满三分钟自动结束、麦克风断开：都说出来，认�
   p.track.dispatchEvent(new Event('ended'));
   assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.equal(p.toasts.length, 2); for (const say of catalogs) { assert.match(say[p.toasts[1]], /麦克风|microphone/); assert.doesNotMatch(say[p.toasts[1]], /没有改动|unchanged/, '框里有刚念的字，不能说没有改动'); } assert.equal(p.box.value, '念到一半了');
 });
+place('[G13] 一条线程盖住了管家的输入框（窄窗口里他还占着位置，只是看不见）：不再替看不见的框听着', { script: [P('给管家的')] }, async p => {
+  p.show('A'); await p.click(); await p.hear(); assert.equal(p.voice.phase(), 'recording');
+  p.mic.checkVisibility = ({ visibilityProperty = false } = {}) => !visibilityProperty;
+  assert.ok(await p.until(() => p.voice.phase() === 'idle'), '当场停'); assert.equal(p.box.value, '');
+});
+place('[G14] 乙还没打开时说给乙的，又去点了丙：停录，说过的归乙，丙与原来那条都没有', { script: [P('把合同')], finish: [{ text: '把合同发给客户', startMs: 0, endMs: 1000 }] }, async p => {
+  p.show('A'); p.box.type('甲的草稿'); p.tell('ruyi:thread-opening', { id: 'B' }); await p.click(); await p.hear(); assert.equal(p.box.value, '甲的草稿把合同');
+  p.tell('ruyi:thread-opening', { id: 'C' }); p.show('C');
+  assert.ok(await p.until(() => p.voice.phase() === 'idle'), '换走就停录');
+  assert.deepEqual([p.box.value, p.drafts.draftOf('A'), p.drafts.draftOf('B')], ['', '甲的草稿', '把合同发给客户']);
+});
+place('[G15] 乙打开了：接着说，都归乙', { script: [P('把合同'), P('把合同发给客户')], finish: [{ text: '把合同发给客户', startMs: 0, endMs: 1000 }] }, async p => {
+  p.show('A'); p.tell('ruyi:thread-opening', { id: 'B' }); await p.click(); await p.hear(); p.show('B'); assert.equal(p.voice.phase(), 'recording'); await p.hear(); assert.equal(p.box.value, '把合同发给客户');
+  await p.click(); assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.deepEqual([p.box.value, p.drafts.draftOf('A')], ['把合同发给客户', '']);
+});
+place('[G16] 对着甲说话时点了乙：甲后来的字归甲，给乙打的字归乙', { script: [P('把合同'), P('把合同发给'), P('把合同发给客户')], finish: [{ text: '把合同发给客户', startMs: 0, endMs: 1000 }] }, async p => {
+  p.show('A'); await p.click(); await p.hear(); p.tell('ruyi:thread-opening', { id: 'B' }); await p.hear(); assert.equal(p.box.value, '把合同发给');
+  p.box.type('给乙的'); await p.hear(); p.show('B'); assert.ok(await p.until(() => p.voice.phase() === 'idle'));
+  assert.deepEqual([p.box.value, p.drafts.draftOf('A')], ['给乙的', '把合同发给客户']);
+});
+for (const [what, goes] of [['输入框被盖住', p => { p.mic.checkVisibility = ({ visibilityProperty = false } = {}) => !visibilityProperty; }], ['换了线程', p => p.show('B')], ['点了另一条、还没打开', p => p.tell('ruyi:thread-opening', { id: 'B' })]]) {
+  const wait = gate();
+  place('[G17] 还在等麦克风，' + what + '：不开始录', { microphone: wait.promise, script: [P('给谁的')] }, async p => {
+    let freed = 0; p.track.stop = () => { freed += 1; };
+    p.show('A'); await p.click(); assert.equal(p.voice.phase(), 'starting'); goes(p); wait.open(); await p.sleep(30);
+    assert.deepEqual([p.voice.phase(), freed, p.calls.filter(url => url.endsWith('/sessions')).length], ['idle', 1, 0]);
+  });
+}

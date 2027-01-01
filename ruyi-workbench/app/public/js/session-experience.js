@@ -53,7 +53,7 @@ import { missionRest, paintProgress, takeProgress } from './progress-list.js';  
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
 import { searchMessageIndex, sessionSearchNotices } from './session-search-state.js';
-import { createSessionSearch } from './session-search.js'; import { onSight, workbenchInSight } from './beside.js';
+import { createSessionSearch } from './session-search.js'; import { onSight, workbenchInSight } from './beside.js'; import { createGoneElsewhere } from './gone-elsewhere.js';
 
 // 走查 S-11：run 的终态有 succeeded／failed／timed_out／cancelled／partial／stopped／interrupted 七种，而文案键修前只有前四种 ——
 // 其余三种显示成「[chat.background.partial]」，还一律红色。颜色按「这对用户意味着什么」分：成功＝绿、部分完成＝黄（warn）、
@@ -1197,8 +1197,10 @@ async function patchSession(id, patch) {
   return saved;
 }
 // 删除（一条、几条）在 thread-removal.js。Afterwards the lists again, and in the new look a place for the next task where the open one was.
-const { sessionRemoval, threadGone, removeSession, removeThreads } = createThreadRemoval({ api, t, toast, state, apiErrText, refresh: () => refreshSessions(), render: () => renderSessions(), syncPresence: () => syncEventStreamPresence(),
-  after: async () => { if (!state.currentSession && isNextLook() && sessionOpenPending !== sessionOpenSeq) await createThread({ blank: true, focus: false }, {}); else renderCurrentSession(); } });
+const { sessionRemoval, threadGone, removeSession, removeThreads } = createThreadRemoval({ api, t, toast, state, apiErrText, refresh: () => refreshSessions(), render: () => renderSessions(), syncPresence: () => syncEventStreamPresence(), after: () => afterRemoval() });
+async function afterRemoval() { if (!state.currentSession && isNextLook() && sessionOpenPending !== sessionOpenSeq) await createThread({ blank: true, focus: false }, {}); else renderCurrentSession(); }
+const goneElsewhere = createGoneElsewhere({ here: () => String(state.currentSession?.id || ''), files: () => state.attachments.length + state.uploading > 0, leaving: id => sessionRemoval().pending.has(id) || sessionRemoval().done.has(id),
+  name: id => sessionHeadTitle(state.displayTitles, state.currentSession || { id }, t('session.untitled')), close: id => { threadGone(id); void refreshSessions().then(afterRemoval).catch(() => {}); } });
 
 async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gone：点开的那份提案已经处理完，或早就不在了
   const call = payload => api('/api/session/thread-batch', {method:'POST',body:JSON.stringify(payload)});
@@ -1223,7 +1225,8 @@ async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gon
     go.className=plan.items.some(item=>item.action==='delete')?'danger':'primary';
     go.onclick=async()=>{
       go.disabled=true;
-      const selected=[...picks].filter(([,box])=>box.checked).map(([id])=>id);
+      const selected=[...picks].filter(([,box])=>box.checked).map(([id])=>id), leaving=plan.items.filter(item=>item.action==='delete'&&selected.includes(item.sessionId)).map(item=>item.sessionId);
+      for(const id of leaving)sessionRemoval().pending.add(id);
       try {
         const result=await call({operation:'confirm',id:plan.id,selected,confirm:true}); if (plan.id === proposalId) gone();
         body.replaceChildren();
@@ -1239,6 +1242,7 @@ async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gon
         go.remove();close.textContent=t('common.close');
         await refreshSessions();renderCurrentSession();
       } catch(error){go.disabled=false;showError(error);}
+      finally { for(const id of leaving)sessionRemoval().pending.delete(id); }
     };
   };
   go.disabled=true;
@@ -1362,7 +1366,7 @@ let liveTurnCardEls = null;   // 挂在 DOM 上的那张气泡的构件（就地
 let liveTurnTimer = 0;        // 本模块唯一的 setInterval 句柄（见 syncLivePolling）
 let liveStreamConnected = false; // 121-K2b：推送连着没有（连着就不开表，见 liveTurnPollable）
 let liveTurnPushBusy = false;    // 121-K2b：推送驱动的那一趟在飞（合并、串行；本模块不加第二个计时器）
-let liveTurnPushAgain = false;
+let liveTurnPushAgain = '';   // 还要再来一趟的那条线程：在飞的那一趟可能是上一条的
 
 let sessionExecutionReadSeq = 0;
 let sessionExecutionNeedsRefresh = false;
@@ -1428,10 +1432,10 @@ async function pushLiveTurn(sessionId, missed = false) {
   if (!id || String(sessionId || '') !== id) return false;
   if (!workbenchInSight()) { currentChangedWhileAway = true; return false; }
   if (activeTurns.has(id) || state.streaming) return false;
-  if (liveTurnPushBusy) { liveTurnPushAgain = true; return false; }
+  if (liveTurnPushBusy) { liveTurnPushAgain = id; return false; }
   liveTurnPushBusy = true;
   try { await refreshLiveTurn(missed); } finally { liveTurnPushBusy = false; }
-  if (liveTurnPushAgain) { liveTurnPushAgain = false; return pushLiveTurn(id); }
+  if (liveTurnPushAgain) { const next = liveTurnPushAgain; liveTurnPushAgain = ''; return pushLiveTurn(next); }
   return true;
 }
 function bindLiveEventStream() {
@@ -1443,8 +1447,10 @@ function bindLiveEventStream() {
   });
   eventStream.on('presence.ack', () => {
     listOwed = false; if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
+    else if (sessionOpenPending === null && liveTurnVisible()) void pushLiveTurn(state.currentSession.id);   // 换连接的那一小段里它可能动过，那一帧没人收到：再看一眼。正换线程时不必：换好了还有一次
   });
   // Undo in another window changes an existing answer without advancing the turn.
+  eventStream.on('thread.removed', goneElsewhere);
   eventStream.on('thread.rollback', async data => {
     if (state.openingThread) await threadOpening.waiting();
     if (!data?.sessionId || data.sessionId !== state.currentSession?.id) return;
@@ -1547,7 +1553,7 @@ async function refreshLiveTurn(missed = false) {
   // This read can supersede a rollback transcript even when the turn number stays the same.
   const refreshSide = rollbackPendingId === id || cutTurns.pending(id);
   if (rememberDisplayTitle(state.displayTitles, id, res.displayTitle)) paintSessionTitle();
-  captureLiveTurn(id, res, executionRead); if (isNextLook() && takeProgress(state.currentSession, res.progress || res.session)) paintProgress();
+  captureLiveTurn(id, res, executionRead); if (isNextLook() && !state.streaming && !activeTurns.has(id) && takeProgress(state.currentSession, res.progress || res.session)) paintProgress();   // 自己的流更新
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
   } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || refreshSide || missed && roundsHeld(res.session, res.resumable) > roundsHeld(state.currentSession, state.resumable)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）

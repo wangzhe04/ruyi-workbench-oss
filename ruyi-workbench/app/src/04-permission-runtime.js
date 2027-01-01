@@ -336,7 +336,10 @@ function appendLiveTail(reg, evt) {
       row.status = evt.isError ? 'error' : 'done';
       break;
     }
-  } else return;
+  } else {
+    if (type === 'todo' || type === 'mission') notifyActiveChildTaps(reg, evt);   // not part of the tail, but news for whoever watches
+    return;
+  }
   tail.lastKind = type;
   if (!tail.startedAt) tail.startedAt = Number.isFinite(reg.startedAt) ? new Date(reg.startedAt).toISOString() : at;
   tail.updatedAt = at;
@@ -354,7 +357,7 @@ function appendLiveTail(reg, evt) {
 //   ① appendLiveTail 末尾 —— 尾巴真的变过之后才通知(thread.live 要的正是这份尾巴);
 //   ② installActiveChildEventFanout 包装的 reg.onEvent —— 桥接/MCP 那一路的事件。
 // 两条路对同一个事件可能各通知一次(桥接事件会先进 reg.onEvent 再落到本地包装),订阅者按会话
-// 节流,重复不产生第二条帧;宁可多通知一次,也不要因为「猜哪条路会到」而漏。
+// 节流(todo / mission 不节流,按「是不是同一次改动」认),重复不产生第二条帧;宁可多通知一次,也不要因为「猜哪条路会到」而漏。
 //
 // 三条纪律:
 //   ① 引擎自己那个订阅者(05:491 / 09:1389 装的 reg.onEvent)行为【逐字不变】且【第一个收到】——
@@ -469,7 +472,7 @@ function registerSessionExecutionChild(sessionId, reg, owner) {
   reg.executionOwner = owner || null;
   activeChildren.set(sessionId, reg);
   // Event listeners may synchronously request cancellation when registration is announced.
-  if (owner) owner.phase = 'running';
+  if (owner) Object.assign(owner, { phase: 'running', ending: false });
   assertSessionExecutionOwner(sessionId, owner);
 }
 function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'stopped', by = '') {

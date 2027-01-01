@@ -186,12 +186,12 @@ describe('[I] S10 imported sessions', () => {
     assert.equal(out[0].content, '用户已授权推送');
   });
   it('I3 taking back a new sentence in an imported thread leaves the imported conversation alone', async () => {
-    const { createSession, loadSession, mutateSession, rewindSession } = loadServerInternals(['createSession', 'loadSession', 'mutateSession', 'rewindSession']);
+    const { createSession, loadSession, mutateSession, rewindSession, sessionPath } = loadServerInternals(['createSession', 'loadSession', 'mutateSession', 'rewindSession', 'sessionPath']);
     const cwd = path.join(root, 'i3'); fs.mkdirSync(cwd, { recursive: true });
     const old = number => Array.from({ length: 5 }, (_, i) => [{ role: 'user', content: 'Old question ' + (i + 1), ...(number ? { turnSeq: i + 1 } : {}) }, { role: 'assistant', content: 'Old answer ' + (i + 1), ...(number ? { turnSummary: { turnSeq: i + 1 } } : {}) }]).flat();
     // What a turn leaves behind (05, 09): the counter goes up, and both rows carry it.
-    const say = (id, content) => mutateSession(id, s => { s.turnSeq = (Number(s.turnSeq) || 0) + 1; s.messages.push({ role: 'user', content, turnSeq: s.turnSeq }, { role: 'assistant', content: 'New answer', turnSeq: s.turnSeq, turnSummary: { turnSeq: s.turnSeq } }); return { value: s.turnSeq }; });
-    const texts = async id => (await loadSession(id)).messages.filter(m => m.role === 'user').map(m => m.content), kept = ['Old question 1', 'Old question 2', 'Old question 3', 'Old question 4', 'Old question 5'];
+    const say = (id, content, server = { mutateSession }) => server.mutateSession(id, s => { s.turnSeq = (Number(s.turnSeq) || 0) + 1; s.messages.push({ role: 'user', content, turnSeq: s.turnSeq }, { role: 'assistant', content: 'New answer', turnSeq: s.turnSeq, turnSummary: { turnSeq: s.turnSeq } }); return { value: s.turnSeq }; });
+    const texts = async (id, server = { loadSession }) => (await server.loadSession(id)).messages.filter(m => m.role === 'user').map(m => m.content), kept = ['Old question 1', 'Old question 2', 'Old question 3', 'Old question 4', 'Old question 5'];
     for (const number of [true, false]) {
       const s = await createSession({ title: 'import', cwd, messages: old(number) });
       const first = (await say(s.id, 'New one')).value, second = (await say(s.id, 'New two')).value;
@@ -202,9 +202,12 @@ describe('[I] S10 imported sessions', () => {
       assert.deepEqual([back.lastUserText, await texts(s.id)], ['Old question 3', kept.slice(0, 2)]);
     }
     // Threads that were imported before counted from 1 again, so two sentences have the same number. The own one is meant.
-    const clash = await createSession({ title: 'import', cwd, messages: old(true) }); await mutateSession(clash.id, s => { s.turnSeq = 0; });
-    await say(clash.id, 'New one'); const back = await rewindSession(clash.id, 1, false);
-    assert.deepEqual([back.ok, back.lastUserText, await texts(clash.id)], [true, 'New one', kept]);
+    // The count stands on the disk, and a server that has not written this thread yet reads it: one that has written it never lets the count go back (02 sessionRoundHighWater).
+    const clash = await createSession({ title: 'import', cwd, messages: old(true) }), head = sessionPath(clash.id), row = JSON.parse(fs.readFileSync(head, 'utf8')); assert.equal(row.turnSeq, 5);
+    fs.writeFileSync(head, JSON.stringify({ ...row, turnSeq: 0 }));
+    const later = loadServerInternals(['loadSession', 'mutateSession', 'rewindSession']); assert.equal((await later.loadSession(clash.id)).turnSeq, 0);
+    await say(clash.id, 'New one', later); const back = await later.rewindSession(clash.id, 1, false);
+    assert.deepEqual([back.ok, back.lastUserText, await texts(clash.id, later)], [true, 'New one', kept]);
     // A number out of a strange file cannot push the counter out of its range, and an empty thread starts at 0.
     assert.equal((await createSession({ title: 'x', cwd, messages: [{ role: 'user', content: 'a', turnSeq: Number.MAX_SAFE_INTEGER }] })).turnSeq, 1);
     assert.equal((await createSession({ title: 'x', cwd })).turnSeq, 0);

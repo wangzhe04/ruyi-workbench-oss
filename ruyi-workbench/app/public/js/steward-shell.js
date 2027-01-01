@@ -580,7 +580,7 @@ export function createStewardShellDomain({
   // 工作台里上次打开的那条此刻看不见，停止、压缩、导出、Esc 都不许落到它头上。
   function visibleThreadId() {
     if (isStewardMode()) return beside.isOpen() ? String(beside.currentSessionId() || '') : '';
-    return String(state.currentSession?.id || '');
+    return String(state.openingThread?.id || state.currentSession?.id || '');   // 点了、还没读出来：名字已经是它的
   }
   // 管家视角里停止与压缩的做法（右栏自己那一套，带执行身份与回执）。工作台视角回 null：照旧由对话区那一份做。
   const onVisibleThread = work => () => (visibleThreadId() ? work() : toast(t('toast.noVisibleThread')));

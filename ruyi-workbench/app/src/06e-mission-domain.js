@@ -44,14 +44,31 @@ async function pauseMissionAfterBreak({ session, config, emit, stopped }) {
   const m = session.mission;
   if (m?.autoMode !== 'until-done' || sessionObjectIsStale(session)) return;
   m.autoMode = 'supervised'; m.updatedAt = nowIso();
-  await disarmMissionInHead(session.id);
+  await disarmMissionInHead(session.id, m.createdAt);
   logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: stopped ? 'not_alive' : 'broke_off' });
   emit({ type: 'mission', mission: m, ...(stopped ? {} : { state: 'stuck', reason: missionPausedByPreparation(config) }) });
 }
 const missionPausedByPreparation = config => getPromptPack(config?.locale) === PROMPT_EN
   ? 'Automatic progress paused: the last turn did not start. The reason stands in the thread. Resume when it is dealt with.'
   : '自动推进已暂停：上一轮没有开始，原因写在对话里。处理好之后再继续。';
-async function runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens, getLastResult, isAlive, ownsSession }) {
+// executionOwner: the run that this driver belongs to. What it writes is dropped as soon as another one has the conversation (02 saveSession).
+async function runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens, getLastResult, isAlive, ownsSession, executionOwner }) {
+  const save = () => saveSession(session, executionOwner ? { executionOwner } : undefined);
+  // A task keeps its object (m), whatever the driver hears of it (02i): another object in its place is a later task, and if that one is to be
+  // driven too, the loop begins anew with it. Before a round, and before the word "complete", what there is has to be written down. false: it
+  // is not, so nobody knows whether the task was stopped or is another one by now, and the driver ends here.
+  const putDown = async m => {
+    const error = await whileSessionHeld(() => saveSession(session, { ...(executionOwner ? { executionOwner } : {}), throwIfTurnSuperseded: true, throwIfStale: true })).then(() => null, failure => failure);
+    const overtaken = ['SESSION_TURN_SUPERSEDED', 'SESSION_STALE_SAVE'].includes(error?.code) || sessionSaveIsTombstoned(session) || typeof ownsSession === 'function' && !ownsSession();
+    if (!error && !overtaken) return true;
+    logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: overtaken ? 'overtaken' : 'not_saved' });
+    if (overtaken) return false;
+    m.autoMode = 'supervised'; m.updatedAt = nowIso(); await disarmMissionInHead(session.id, m.createdAt);
+    emit({ type: 'mission', mission: m, state: 'stuck', reason: getPromptPack(config?.locale) === PROMPT_EN
+      ? 'Automatic progress paused: the conversation cannot be written at the moment. Resume when its file is free again.' : '自动推进已暂停：对话文件现在写不进去。等它空出来再继续。' });
+    return false;
+  };
+  const rest = async m => { m.autoMode = 'supervised'; m.updatedAt = nowIso(); await save().catch(() => disarmMissionInHead(session.id, m.createdAt)); return session.mission === m; };
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const allDone = () => (session.mission.milestones.length > 0 && session.mission.milestones.every(m => m.status === 'done'));
   // 每轮:跑机器验收(自动标 done)→ 判完成/预算/停滞 → 决定停或续。
@@ -77,7 +94,7 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
       if (owned && !result?.superseded && !sessionObjectIsStale(session)) {
         m.autoMode = 'supervised'; m.updatedAt = nowIso();
         // 正文还被占着时整份存不上,而会话头写得了:至少把「不再自动推进」写进去,不然线程会一直显示在跑,「继续」也按不了。
-        await saveSession(session).catch(() => disarmMissionInHead(session.id));
+        await save().catch(() => disarmMissionInHead(session.id, m.createdAt));
         logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: blocked ? result.errorClass : 'not_alive' });
         if (blocked) {
           const reason = unprepared ? missionPausedByPreparation(config) : unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
@@ -98,21 +115,26 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
     let checkedAny = false;
     for (const ms of m.milestones) {
       if (ms.status === 'done') continue;
-      const r = await evaluateMissionCheck(ms.check, cwd);
+      if (session.mission !== m || m.autoMode !== 'until-done' || !isAlive()) break;   // a check can take minutes
+      const asked = JSON.stringify(ms.check), r = await evaluateMissionCheck(ms.check, cwd);
       // 124-P1:跑过就落章(02 的 recordMissionCheckResult 是全仓唯一写入口)。驱动器语义一个字不变 ——
       // 标 done 的条件仍然只有 r.pass,落章只是把「机器真的跑过、结果是什么」如实记下来给界面。
-      if (r) { checkedAny = true; recordMissionCheckResult(ms, r); if (r.pass) { ms.status = 'done'; ms.evidence = String(r.detail || '机器验收通过').slice(0, MISSION_MAX_TEXT); } }
+      if (r && JSON.stringify(ms.check) === asked) { checkedAny = true; recordMissionCheckResult(ms, r); if (r.pass) { ms.status = 'done'; ms.evidence = String(r.detail || '机器验收通过').slice(0, MISSION_MAX_TEXT); } }
     }
-    if (checkedAny) { m.updatedAt = nowIso(); await saveSession(session).catch(() => {}); emit({ type: 'mission', mission: m }); }
+    if (checkedAny) { m.updatedAt = nowIso(); await save().catch(() => {}); emit({ type: 'mission', mission: m }); }
+    if (session.mission !== m || m.autoMode !== 'until-done' || !isAlive()) continue;   // stopped, paused, replaced or overtaken in the meantime: the top of the loop knows what to do
 
     // ② 全部完成 → 收尾。
     if (allDone()) {
-      m.autoMode = 'off'; m.updatedAt = nowIso();
       // 第97波对抗复审(B3):机器验收把最后一个里程碑标 done 的路径,模型本轮可能没调 mission_update
       // (无 __missionFinalizeHow),09 回合收尾不会盖 complete 章 → 这里补盖,收工卡才有验收报告。
       // 若 09 已盖(result 存在)maybeFinalizeMission 会直接返回 false,不重复。
       try { if (await maybeFinalizeMission(session, 'driver')) { /* 章已盖,emit 由下方统一发 */ } } catch { /* 盖章失败不阻断收尾 */ }
-      await saveSession(session).catch(() => {}); emit({ type: 'mission', mission: m, state: 'complete' }); return;
+      if (session.mission !== m || m.autoMode !== 'until-done' || !allDone()) continue;   // the result took a while
+      m.autoMode = 'off'; m.updatedAt = nowIso();
+      if (!await putDown(m)) return;
+      if (session.mission !== m || m.result?.status === 'stopped' || !allDone()) continue;   // somebody added a milestone, or another check: the end was taken back with the save, and the "off" with it
+      emit({ type: 'mission', mission: m, state: 'complete' }); return;
     }
 
     // ③ 预算:自动续跑回合数 / token 上限。达上限 → 存档暂停(autoMode→supervised,保留进度,非报错)。
@@ -122,7 +144,7 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
       // budgetExhausted 分子随再武装无限 +1 而分母(started)恒为 1,超支率可 >100%。budgetExhaustedAt 已置 = 本轮耗尽
       // 已记过,不重复落账(下次 start 全新任务时 normalizeMission prev=null 会清掉它,新任务的耗尽正常重记)。
       const firstExhaust = !m.budgetExhaustedAt;
-      m.autoMode = 'supervised'; m.budgetExhaustedAt = m.budgetExhaustedAt || nowIso(); m.updatedAt = nowIso(); await saveSession(session).catch(() => {});
+      m.budgetExhaustedAt = m.budgetExhaustedAt || nowIso(); if (!await rest(m)) continue;
       if (firstExhaust) logEvent({ kind: 'mission_budget_exhausted', sessionId: session.id, autoTurns: m.spent.autoTurns, maxAutoTurns: m.budget.maxAutoTurns, tokens: m.spent.tokens, maxTokens: m.budget.maxTokens });
       emit({ type: 'mission', mission: m, state: 'budget_exhausted', reason: `自动推进预算已用尽(${m.spent.autoTurns}/${m.budget.maxAutoTurns} 回合),已暂停等待你的指示` });
       return;
@@ -133,12 +155,16 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
     if (digest === m.stall.lastDigest) m.stall.sameCount = (Number(m.stall.sameCount) || 0) + 1;
     else { m.stall.lastDigest = digest; m.stall.sameCount = 0; }
     if (m.stall.sameCount >= MISSION_STALL_LIMIT) {
-      m.autoMode = 'supervised'; m.updatedAt = nowIso(); await saveSession(session).catch(() => {});
+      if (!await rest(m)) continue;
       emit({ type: 'mission', mission: m, state: 'stuck', reason: `连续 ${m.stall.sameCount} 个回合无进展,已暂停。你可以补充信息、手动调整里程碑,或结束任务。` });
       return;
     }
 
-    // ⑤ 续跑:构造推进消息(列出未完成里程碑),自动发起下一回合(全额记账,标 driverAuto)。
+    // ⑤ 先存盘,也就听到这期间有没有人动过任务,再说下一轮做什么。这一轮的账随它自己的第一存落盘:没开成的不算。
+    if (!await putDown(m)) return;
+    if (session.mission !== m || m.autoMode !== 'until-done' || !isAlive() || allDone()) continue;
+    m.spent.autoTurns += 1;
+    // 续跑:构造推进消息(列出未完成里程碑),自动发起下一回合(全额记账,标 driverAuto)。
     // 对抗轮 P3: goal/desc 可被模型经 mission_update 写入 —— 扁平化空白后再拼进这条自动 user 消息,
     // 避免 desc 里的换行+指令伪装成额外的用户指令(与 digest 的 fence 纪律一致)。
     const flat = s => String(s || '').replace(/\s+/g, ' ').trim();
@@ -146,10 +172,9 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
     const contMsg = '请继续推进当前任务(Mission)。目标:' + flat(m.goal).slice(0, 300) + '\n未完成的里程碑:\n' +
       pending.map(ms => '- [' + flat(ms.id).slice(0, 64) + '] ' + flat(ms.desc).slice(0, 200)).join('\n') +
       '\n聚焦下一个里程碑,完成后用 mission_update 工具把它标 done 并附证据。若某步确实无法推进,请说明原因。';
-    m.spent.autoTurns += 1;
-    await saveSession(session).catch(() => {});
     emit({ type: 'mission', mission: m, state: 'continue', autoTurn: m.spent.autoTurns });
+    if (executionOwner) executionOwner.ending = false;   // from here on there is a round again that can be called off (02 settleTurnForMission)
     await runTurn(contMsg, true);   // driverAuto=true
-    if (getLastTokens) { try { session.mission.spent.tokens += Number(getLastTokens()) || 0; } catch {} }
+    if (getLastTokens && session.mission?.createdAt === m.createdAt) { try { session.mission.spent.tokens += Number(getLastTokens()) || 0; } catch {} }
   }
 }
