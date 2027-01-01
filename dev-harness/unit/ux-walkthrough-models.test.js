@@ -74,6 +74,18 @@ describe('E 服务商报错的人话', () => {
     }
     assert.equal(turnErrorView({ errorClass: 'network_down', raw: 'fetch failed', local: true }).kind, 'local', '本机端点：说服务没开，不说断网');
   });
+  it('what the service calls its failure goes before its words, and where another model helps that is the first button of the new look', async () => {
+    const { turnErrorView } = await js('turn-error.js');
+    const kind = (status, error, errorClass = 'provider_error') => turnErrorView({ errorClass, raw: `HTTP ${status}: ${JSON.stringify({ error })}` }).kind;
+    assert.deepEqual([kind(400, { code: 'model_not_found', message: 'the key of this project' }), kind(403, { code: 'model_not_found' }, 'provider_misconfigured'), kind(400, { code: 'InvalidApiKey' }), kind(400, { type: 'authentication_error', code: 'invalid_request_error' }),
+      kind(403, { code: 'Arrearage' }), kind(400, { type: 'billing_error' })], ['notFound', 'notFound', 'key', 'key', 'credit', 'credit']);
+    assert.deepEqual([kind(422, { code: 1211, message: 'model_not_found' }), kind(400, { code: null }), kind(500, { type: 'server_error' })], ['rejected', 'rejected', 'server'], 'a code nobody knows says nothing');
+    const actions = (errorClass, raw, more = {}) => turnErrorView({ errorClass, raw, another: true, ...more }).actions;
+    for (const [errorClass, raw, more] of [['provider_no_credit', 'HTTP 402'], ['provider_misconfigured', 'HTTP 401'], ['provider_misconfigured', 'HTTP 404'], ['network_down', 'fetch failed'], ['network_down', 'fetch failed', { local: true }]]) assert.equal(actions(errorClass, raw, more)[0], 'another', raw);
+    for (const [errorClass, raw] of [['rate_limited', 'HTTP 429'], ['provider_error', 'HTTP 500'], ['provider_error', 'HTTP 422'], ['idle_timeout', ''], ['network_down', 'terminated'], ['network_down', 'ETIMEDOUT'], ['launch_error', 'x']]) assert.equal(actions(errorClass, raw)[0], 'retry', raw);
+    assert.ok(!turnErrorView({ errorClass: 'provider_no_credit', raw: 'HTTP 402' }).actions.includes('another'), 'not where nobody asked for it');
+    for (const lang of ['zh-CN', 'en-US']) for (const key of [turnErrorView({ errorClass: 'provider_no_credit', raw: 'HTTP 402', another: true }).nextKey, 'error.turn.another', 'error.turn.anotherOn', 'error.turn.tries']) assert.ok(catalog(lang)[key], key);
+  });
   it('认不出的类别回 null（工具出错、计划被否决），不硬套服务商的说法', async () => {
     const { turnErrorView } = await js('turn-error.js');
     for (const cls of ['tool_error', 'plan_rejected', 'tool_loop', '']) assert.equal(turnErrorView({ errorClass: cls, raw: RAW }), null, cls);

@@ -478,6 +478,32 @@ export function openAnswer(messages, release) {
 }
 
 // Wait for the transcript to restore open steps and focus, but finish before it restores scroll.
+/* the same message, the same failure */
+// What an answer failed of, when it holds nothing else: no words, no step of work.
+function failureOf(row) {
+  const said = row.matches('.assistant') && row.drawn?.message, card = said && row.querySelector('.error-card');
+  if (!card || said.toolCalls?.length || said.segments?.some(one => one?.type !== 'error')) return '';
+  return [card.dataset.kind, ...['.error-card-title', '.error-card-next'].map(part => card.querySelector(part)?.textContent)].join('\n');
+}
+const askedIn = row => row?.matches('.user') && row.drawn?.message && !row.drawn.message.steered ? JSON.stringify([row.drawn.message.content, (row.drawn.message.attachments || []).map(one => one?.id || one?.path || one?.name)]) : '';
+// A message that was tried again and failed in the same way stands there once, with its last failure, and how often it was tried.
+export function stackFailures(host) {
+  const rows = [...host.children].filter(row => row.matches('.message')), again = new Set(), tries = new Map(); let last = null;
+  rows.forEach((row, i) => {
+    const failure = failureOf(row), asked = failure && askedIn(rows[i - 1]);
+    if (!asked) { if (!row.matches('.user')) last = null; return; }
+    const same = last && last.at === i - 2 && last.failure === failure && last.asked === asked;
+    if (same) { again.add(rows[i - 3]); again.add(rows[i - 2]); }
+    last = { at: i, failure, asked, times: same ? last.times + 1 : 1 }; tries.set(row, last.times); if (same) tries.delete(rows[i - 2]);
+  });
+  for (const row of rows) {
+    if (row.classList.contains('look-again') !== again.has(row)) row.classList.toggle('look-again');
+    const times = tries.get(row) || 0, words = times > 1 ? t('error.turn.tries', { n: times }) : ''; let node = row.querySelector('.look-tries');
+    if (words && !node) { node = document.createElement('span'); node.className = 'look-tries'; row.querySelector('.error-card-head').append(node); }
+    if (!words) node?.remove(); else if (node.textContent !== words) node.textContent = words;
+  }
+}
+
 export function presentTranscript(messages) {
   if (!box || box !== messages) return;
   // A thread switch removes the live row before the activity renderer looks up its one shared bar.
@@ -485,6 +511,7 @@ export function presentTranscript(messages) {
   for (const row of box.children) {
     if (!row.dataset.turnOf || row.dataset.live || row.querySelector(':scope > .msg-main > .msg-actions')) presentMessage(row);
   }
+  stackFailures(box);
 }
 
 export function furnishAnswers(moves) {
@@ -506,7 +533,7 @@ export function furnishAnswers(moves) {
   moves.later(() => {
     observer.disconnect();
     if (runningBar) placeActivity(runningBar, null, {});
-    for (const row of box.children) releaseMessage(row);
+    for (const row of box.children) { releaseMessage(row); row.classList.remove('look-again'); row.querySelector('.look-tries')?.remove(); }
     box = null;
   });
 }

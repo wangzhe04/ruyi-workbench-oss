@@ -720,7 +720,7 @@ export function createQuickSwitchChips({
   let sessionId = '';
   let session = null;
   let host = null;
-  let openMenu = null;                 // 同一时刻只允许一个 chip 菜单展开
+  let openMenu = null, picked = null;  // 同一时刻只允许一个 chip 菜单展开. picked: { words, then }, when the menu was opened to do something with what is chosen in it; `then` is called once, when that is saved
   const chips = new Map();             // kind -> { button, value, menu }
 
   // 121-K5 尾部那两件（刷新模型列表／行尾「×」）换掉的是【候选来源】而不是这条线程：数据一变，菜单要
@@ -749,7 +749,7 @@ export function createQuickSwitchChips({
   // 任何一条关闭路径（Esc／点外／自己 close／被下一个浮层顶掉）都到这里：清内容、摘 aria、注销 Esc 层。
   // 焦点归还由 popover 自己做（锚点就是那颗 chip），不必在这里再来一次。
   function forgetOpenMenu() {
-    pendingFocus = null;
+    pendingFocus = null; picked = null;
     redrawModelMenu = null;   // 菜单已收：重画口跟着作废，别让迟到的回调去动一张不在屏幕上的菜单
     const menu = openMenu;
     openMenu = null;
@@ -941,8 +941,8 @@ export function createQuickSwitchChips({
       if (!provider) { note(t('modelMenu.noProtocolEndpoint', { model: route.model, protocol }), 'err'); return; }
       route = { ...route, providerId: provider.id };
     }
-    closeMenu();
-    return patchSession({ engineRoute: route });
+    const then = picked?.then; closeMenu();
+    return patchSession({ engineRoute: route }).then(saved => { if (saved) then?.(saved); return saved; });
   }
 
   // API candidates can cross configured endpoints. CLI choices remain local to their engine.
@@ -1164,10 +1164,10 @@ export function createQuickSwitchChips({
     if (!usageRowsMemo) loadUsageRows(api).catch(() => {});
   }
 
-  const BUILDERS = { permission: buildPermissionMenu, model: buildModelMenu, engine: buildEngineMenu }, own = { session: () => session, options: modelOptions, usage: () => usageRowsMemo, pick: selectModelRoute, patch: patchSession, close: closeMenu, place: placeChipMenu, old: (kind, menu) => BUILDERS[kind](menu), focus: node => { pendingFocus = node; }, again: () => { if (openMenu) redrawChoice(openMenu, () => { quiet()?.menu(openMenu.dataset.kind, openMenu, own); render(); pendingFocus = null; }); }, adopt: next => { if (state) state.config = next; rerenderAllQuickSwitchChips(); announceConfigChanged('chips'); }, sorry: error => note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err') };
+  const BUILDERS = { permission: buildPermissionMenu, model: buildModelMenu, engine: buildEngineMenu }, own = { session: () => session, options: modelOptions, usage: () => usageRowsMemo, pick: selectModelRoute, patch: patchSession, purpose: () => picked, close: closeMenu, place: placeChipMenu, old: (kind, menu) => BUILDERS[kind](menu), focus: node => { pendingFocus = node; }, again: () => { if (openMenu) redrawChoice(openMenu, () => { quiet()?.menu(openMenu.dataset.kind, openMenu, own); render(); pendingFocus = null; }); }, adopt: next => { if (state) state.config = next; rerenderAllQuickSwitchChips(); announceConfigChanged('chips'); }, sorry: error => note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err') };
 
   const hydrated = new Set();
-  async function toggleMenu(kind) {
+  async function toggleMenu(kind, purpose = null) {
     const chip = chips.get(kind);
     if (!chip) return;
     const wasOpen = openMenu === chip.menu;
@@ -1186,7 +1186,7 @@ export function createQuickSwitchChips({
     // 不外挂 body、位置交给 .steward-chip-wrap 那套已定的 CSS（place() 不跑）、关闭只 [hidden]=true
     // 不 remove。容器、类名、data-kind、role、menu.onkeydown 全部留在原地。
     popover(chip.button, () => {
-      if (!quiet()?.menu(kind, chip.menu, own)) BUILDERS[kind](chip.menu);
+      picked = purpose; if (!quiet()?.menu(kind, chip.menu, own)) BUILDERS[kind](chip.menu);
       // 117v-V2：那句说明摆在【开菜单这一处】，不摆进 buildModelMenu／buildEngineMenu ——
       // 紧凑模式（看板行）把引擎收进模型菜单的第一段（buildModelMenu 会调 buildEngineMenu），
       // 摆在两个 builder 里就会在同一张菜单上出两遍。摆在这里天然「一张菜单一句」，
@@ -1323,7 +1323,7 @@ export function createQuickSwitchChips({
   return Object.freeze({
     mount,
     setSession,
-    closeMenu, open: kind => { if (!openMenu) void toggleMenu(kind); },   // the line above the input box (model-choice.js)
+    closeMenu, open: (kind, purpose) => { if (!openMenu) void toggleMenu(kind, purpose); },   // the line above the input box (model-choice.js)
     render,
     // 117g/117h 复用时按需读：当前会话与生效路由（只读快照，不给写口）。
     currentRoute: () => resolveEngineRoute(session, config()),

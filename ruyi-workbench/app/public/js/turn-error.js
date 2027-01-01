@@ -38,6 +38,17 @@ const VIEWS = {
   cut: ['retry'], timeout: ['retry'], network: ['retry'], rate: ['retry'], credit: ['providers'], server: ['retry'],
   rejected: ['retry', 'providers'], declined: ['providers'], idle: ['retry'], launch: ['retry'], launchNotSaved: ['retry'],
 };
+// Here another model helps at once: the first button opens the list of them, and the one that is chosen gets the same message (new look).
+const ELSEWHERE = new Set(['clientOnly', 'organizationBlocked', 'key', 'notFound', 'webpage', 'local', 'network', 'credit', 'declined']);
+// What a service calls its failure, in the body of its answer. It says more than the HTTP status, and both go before any words.
+const CODES = { modelnotfound: 'notFound', modelnotexist: 'notFound', invalidendpointormodelnotfound: 'notFound', invalidapikey: 'key', authenticationerror: 'key',
+  insufficientquota: 'credit', arrearage: 'credit', accountoverdueerror: 'credit', billingerror: 'credit' };
+function codeKind(said) {
+  const at = said.indexOf('{'); if (at < 0) return '';
+  let body = null; try { body = JSON.parse(said.slice(at)); } catch { return ''; }
+  const error = body?.error && typeof body.error === 'object' ? body.error : body;
+  return [error?.code, error?.type].map(code => CODES[typeof code === 'string' ? code.toLowerCase().replace(/[^a-z]/g, '') : '']).find(Boolean) || '';
+}
 export function turnErrorKind(errorClass, text, { local = false } = {}) {
   const cls = String(errorClass || ''), said = String(text || '');
   if (['provider_error', 'provider_misconfigured'].includes(cls)) {
@@ -46,6 +57,7 @@ export function turnErrorKind(errorClass, text, { local = false } = {}) {
     if (/^HTTP 403\b/i.test(said) && /\bThis organization can(?:not|['’]t) receive replies from Claude right now\b/i.test(providerSentence(said))) return 'organizationBlocked';
   }
   if (cls === 'provider_no_credit') return 'credit';
+  if (['provider_error', 'provider_misconfigured'].includes(cls) && codeKind(said)) return codeKind(said);
   if (cls === 'rate_limited') return 'rate';
   if (cls === 'idle_timeout') return 'idle';
   if (cls === 'launch_error') return 'launch';   // 准备时就出错，还没有发给模型
@@ -76,16 +88,17 @@ export function turnSentence(t, key, name) {
 }
 
 // 没认出来（工具出错、计划被否决……）就返回 null，调用方沿用原来的类别文案。
-export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', local = false, questionOmitted = false } = {}) {
+export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', local = false, questionOmitted = false, another = false } = {}) {
   const split = splitTurnFailure(raw);
   const kind = turnErrorKind(errorClass, split.text, { local });
   if (!kind) return null;
+  const elsewhere = another && ELSEWHERE.has(kind);   // another: this page has a list of models to open
   return {
     kind,
     provider: providerLabel || split.provider,
     titleKey: `error.turn.${kind}.title`,
-    nextKey: kind === 'declined' && questionOmitted === true ? 'error.turn.declined.omitted' : `error.turn.${kind}.next`,
-    actions: VIEWS[kind],
+    nextKey: kind === 'declined' && questionOmitted === true ? 'error.turn.declined.omitted' : elsewhere && kind === 'credit' ? 'error.turn.credit.elsewhere' : `error.turn.${kind}.next`,
+    actions: elsewhere ? ['another', ...VIEWS[kind]] : VIEWS[kind],
     detail: kind === 'idle' || kind === 'organizationBlocked' ? '' : providerSentence(split.text),
   };
 }

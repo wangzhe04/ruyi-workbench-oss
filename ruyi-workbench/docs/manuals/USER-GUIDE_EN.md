@@ -610,6 +610,9 @@ before-snapshot are explicitly marked as not automatically reversible and are ne
 **A turn failed and an error card appeared.** The card states the reason and the next step, for example a wrong key, used-up
 credit, an unknown model or too many requests. Waiting does not help when the credit is used up: top it up at the provider
 or choose another one. Expand "Original message" to see the exact text.
+In the new look, when the credit is used up, the key is refused, the model is unknown or the service cannot be reached, the
+first button is "Try another model": choose one, and the same message goes to it with its files. The same failure again stays
+one card, which says "Tried 2 times".
 
 **The conversation is long.** Open the context meter in the thread header and use Compact now. Manual compaction runs in
 the same order as automatic compaction: it saves a snapshot, then folds old tool results (free, and the originals stay

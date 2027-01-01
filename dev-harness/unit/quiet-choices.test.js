@@ -305,6 +305,18 @@ test('the menu has the levels of this model by their own names, and says which o
   assert.equal(shortName('qwen3-235b-a22b-thinking-2507'), 'qwen3-235b-a22b…ing-2507'); assert.equal(shortName('DeepSeek V3'), 'DeepSeek V3');
 });
 
+test('a list that is opened for something tells once what was chosen in it, also the one in use; opened as always, or shut, it tells nothing', async () => {
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { createQuietChoices } = await page.load('quiet-choices.js');
+  const provider = { id: 'p', label: 'P', model: 'm1', baseUrl: 'https://p.example', models: ['m1', 'm2'].map(id => ({ id, label: id })) }, state = { config: { activeProvider: 'p', providers: [provider] } }, host = page.add('div', '', 'look-say'), told = [];
+  let refuse = false; const chips = createQuickSwitchChips({ state, t, quiet: () => said, api: async (url, options) => (refuse ? { ok: false, error: 'x' } : { ok: true, session: { id: 'thread', ...JSON.parse(options?.body || '{}') } }) }), said = createQuietChoices({ t, state });
+  chips.mount(host); chips.setSession({ id: 'thread', engineRoute: { engine: 'openai', providerId: 'p', model: 'm1' } });
+  const menu = host.querySelector('[data-kind="model"]'), purpose = { words: 'Try it with', then: saved => told.push(saved.engineRoute.model) }, choose = async id => { menu.querySelector(`[data-model-id="${id}"]`).click(); await new Promise(go => setTimeout(go, 0)); };
+  chips.open('model', purpose); assert.ok(menu.textContent.startsWith('Try it with')); await choose('m2'); assert.deepEqual(told.splice(0), ['m2']);
+  chips.open('model', purpose); await choose('m2'); assert.deepEqual(told.splice(0), ['m2'], 'the one in use: it is to be tried with that');
+  chips.open('model', purpose); chips.closeMenu(); chips.open('model'); assert.ok(menu.textContent.startsWith(t('look.model.title'))); await choose('m1'); assert.deepEqual(told, [], 'the purpose is gone with the list it was for');
+  refuse = true; chips.open('model', purpose); await choose('m2'); assert.deepEqual(told, [], 'not saved: nothing is done with it');
+});
+
 test('a service default stays linked and names containing a comma keep their case', async () => {
   const { createQuickSwitchChips } = await page.load('steward-chips.js'), { createQuietChoices } = await page.load('quiet-choices.js');
   const label = 'Model, XL ' + 'long'.repeat(24), provider = { id: 'p', label: 'P', model: 'm99', baseUrl: 'https://p.example', models: [] };

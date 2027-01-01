@@ -9542,5 +9542,11 @@
   "look.progress.blocked": "Blocked",
   "look.progress.auto": "Goes on by itself: round {{n}} of at most {{max}}",
   "look.progress.autoFirst": "Goes on by itself, at most {{max}} rounds",
-  "look.progress.stop": "Stop"
+  "look.progress.stop": "Stop",
+  "error.turn.another": "Try another model",
+  "error.turn.anotherOn": "Continue with another model",
+  "error.turn.pick": "Choose one to send this message to",
+  "error.turn.pickOn": "Choose one to continue",
+  "error.turn.tries": "Tried {{n}} times",
+  "error.turn.credit.elsewhere": "Use another model, or top up at the provider. Waiting does not help."
 }

@@ -272,6 +272,9 @@
 :root[data-look="next"] .messages :is(summary, .narrative-state-head)[data-look-plan]:not([data-look-plan=""]) { display: flex; min-height: 32px; margin: 0 -8px; padding: 0 8px; border-radius: var(--r-sm); font-size: var(--look-fs-note); font-weight: 400; color: var(--muted); }
 :root[data-look="next"] .messages :is(summary, .narrative-state-head)[data-look-plan]::before { content: attr(data-look-plan); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-look="next"] .messages [data-look-plan] > :is(summary, .narrative-state-head) > *, :root[data-look="next"] .messages [data-look-plan] > .tc-statusbar { display: none; }
+/* A message that was tried again and failed in the same way stands there once (look-answers.js stackFailures). */
+:root[data-look="next"] .messages > .message.look-again { display: none; }
+:root[data-look="next"] .look-tries { margin-left: auto; color: var(--muted); font-size: var(--look-fs-note); font-weight: 400; white-space: nowrap; }
 :root[data-look="next"] .messages .look-progress::after { content: ""; position: absolute; inset: 100% 0 auto; height: 8px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
 :root[data-look="next"] .messages .look-lead { display: block; color: var(--look-full); font-size: var(--look-fs-lead); line-height: 32px; }
 :root[data-look="next"] .messages .look-lead:not(:last-child) { margin-bottom: 4px; }
