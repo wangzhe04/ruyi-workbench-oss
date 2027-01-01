@@ -467,8 +467,19 @@ that uses this folder acts. Deleting the file while Ruyi runs does not lift the 
 click "Let it go on" in the page. If Ruyi is removed for good while a stop holds, delete `hands-stopped.json` by hand, or
 other clients that use the component stay off the desktop.
 
+**Hand over first (4.0, off as shipped).** With `desktopSharing` the windows, the mouse and the keyboard belong to the person until they click
+"Hand over" in the page; `desktopPresenting` is "I am presenting". The workbench writes both into `hands.json`, and what was handed over into
+`hands-given.json` in the same folder: a window with its number, its process and when that process was started, a lent screen with its device and
+the number of the arrangement of the screens. The component only reads that file, and its own tools cannot change it; a turn that may run commands
+can, so this is no lock. When the person uses a window again, or it is gone, the component notes that in `hands-back.json`. The whole desktop is
+handed over until the end of the turn that uses it; a window until the person uses it, takes it back, or Ruyi is started again; a screen until it is
+taken back or the setting is switched off. The steward cannot change these two settings. While Ruyi runs, other programs that use the same component
+keep to the two rules as well, and there is no place there to click "Hand over": switch the setting off if they are not to be affected. When Ruyi is
+closed the rules no longer hold. With a component from before 4.0, or one that does not say which it is, Ruyi does not act on the desktop, in Claude
+Code threads either, and says that it has to be updated.
+
 RCC (formerly ai-computer-control) is optional. Its server ID and installation folder are unchanged. Install its required Python environment only where desktop/Office control is
-needed. RCC v1.10.0 exposes 109 tools (the exact count is `accTools` in the repository's `facts.json`): screenshots,
+needed. RCC v1.10.0 exposes 110 tools (the exact count is `accTools` in the repository's `facts.json`): screenshots,
 window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint / PDF reading and writing
 (including `write_pdf` with a Chinese-capable font chain) and more. It reaches the workbench two ways:
 
@@ -795,7 +806,7 @@ chaining, resistance to hallucination, parallel format), which is the basis for 
 targeted prompt relief, format self-repair, tighter concurrency or loop-guard thresholds before production.
 
 RCC smoke tests (from `mcp/ai-computer-control`, after `pip install -e .` or an offline install from
-`requirements_offline.txt`): `python -X utf8 tests\smoke_registry.py` (tool registry, 109 tools),
+`requirements_offline.txt`): `python -X utf8 tests\smoke_registry.py` (tool registry, 110 tools),
 `tests\smoke_stdio.py` (both stdio launch forms in full, the key regression) and `tests\smoke_v13.py`
 (semantics, audit, degradation).
 

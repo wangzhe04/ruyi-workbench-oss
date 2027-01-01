@@ -421,6 +421,8 @@ const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
     /['"]\/[ck]['"]\s*,\s*['"](?:del|erase)\b/i,
     /(?<![\w$]|\b(?:function|def|func|fn)\s+)(?:unlink|unlinkSync|rm|rmSync)\s*\(/i, /\bos\.remove(?:all|dirs)?\s*\(/i,
     /\bfrom\s+(?:os|shutil)\s+import\b[^\n]*\b(?:remove|unlink|removedirs|rmtree)\b/i,
+    // 虚幻编辑器里删资产或整个内容文件夹(桌面组件的 unreal_do):盘上的文件跟着没了。Python 接口,和按全名叫的引擎工具(EditorToolset.AssetToolset.Delete)。
+    /(?<![\w$]|\b(?:function|def|func|fn)\s+)(?:delete_(?:loaded_)?(?:assets?|directory)|consolidate_assets)\s*\(/i, /\b\w*(?:Asset(?:Tools|Toolset|Subsystem|Library)|FileSystemToolset)\.Delete\w*\b/,
     /\[\s*(?:system\.)?io\.file\s*\]\s*::\s*delete\b/i, /::\s*delete(?:file|directory)\s*\(/i, /\.delete\s*\(\s*(?:\$?(?:true|false))?\s*\)/i,
     /\bgit(?:\.exe)?["']?(?:\s+-[cC]\s+(?:[^\s"'-]|"[^"\n]*"|'[^'\n]*')(?:[^\s"']|"[^"\n]*"|'[^'\n]*')*|\s+--?\w[\w-]*(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?)*\s+clean\b(?=[^\n;&|]*\s(?:-[a-z]*f|--force\b))/i,
     // 走查(智能自动不问就丢工作):git 把还没提交的改动整份丢掉,盘上内容与删文件一样回不来。reset --hard、checkout / switch 的 -f、
@@ -3221,7 +3223,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 管家仍不能自己动,只能递按钮。schedulerEnabledV1 同理(它关掉 = 用户答应过的定时承诺一起停)。
   'schedulerEnabledV1', 'schedulerAskWaitMinutes', 'quietCardSnoozeMinutes',
   // 132b:管家自己的注意力面与执行主体 —— 117l D7／121-K3／123-N2 原本 forbidden;同上,改 confirm(用户按钮)。
-  'threadIndexRecent', 'stewardThreadModels', 'modelEfforts', 'stewardFallbacksV1', 'newThreadEngine',
+  'threadIndexRecent', 'stewardThreadModels', 'modelEfforts', 'stewardFallbacksV1', 'newThreadEngine', 'newThreadRoute',
   'autoResumeClaudeSessions',
   // 170-11:有线程在跑时不让电脑自动睡 —— 费电,而且是这台电脑的事,由用户按。
   'keepComputerAwake',
@@ -3248,7 +3250,7 @@ function stewardConfigTierNow(key, level) {
 // 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
 function stewardSettingScope(key) {
   if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
-  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
+  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'newThreadRoute', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
   if (['stewardProviderId', 'stewardModel', 'stewardFallbacksV1'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
   if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
   if (['questionTimeoutMs', 'permissionTimeoutMs'].includes(key)) return { scope: 'application', effective: 'next_wait', note: '读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置。' };
@@ -3264,6 +3266,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'claudePath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
   'desktopStopKey', 'desktopPauseOnPerson',                              // 停止键与「你一动它就停手」(13by):人用来停下如意的,如意自己不能改、不能关
+  'desktopSharing', 'desktopPresenting',                                 // 窗口、鼠标键盘归谁,和「我在演示」(13by):同上
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
@@ -3314,7 +3317,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
   ['useClaudeCode', '新线程能否选择这台电脑上的 Claude Code。已经用它的线程照旧。', 'Offer Claude Code for new threads. Threads already using it keep it.'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
-  ['activeProvider', '对话主端点:claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过', 'Main endpoint: claude-cli = the command line engine, else a providers[].id; empty = nobody chose'],
+  ['activeProvider', '后台杂事用哪家(旧界面叫对话主模型):管家、语音改错没单独选模型时用它;claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过。改它,新任务也一起换;只换新任务用的,改 newThreadRoute', 'Service for background work ("main model" in the old look): the steward and dictation fixes use it when they have none of their own; claude-cli = the command line engine, else a providers[].id; empty = nobody chose. Changing it changes what new tasks use, too; for new tasks alone change newThreadRoute'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],
   ['compactProviderId', '上下文压缩用哪个端点;空 = 跟随主端点', 'Endpoint used for context compaction; empty = main'],
   ['compactModel', '上下文压缩用哪个模型', 'Model used for context compaction'],
@@ -3410,7 +3413,8 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardThreadModels', '管家新开线程按档用的端点/模型(strong/fast)', 'Endpoint/model per tier for steward-opened threads (strong/fast)'],
   ['modelEfforts', '管家、复杂任务、简单任务、子代理各自的思考档位(steward/strong/fast/subagent)', 'Thinking level of the steward, hard tasks, simple tasks and helpers (steward/strong/fast/subagent)'],
   ['stewardFallbacksV1', '管家下一回合起，主服务失败时按顺序尝试备选，可能将对话上下文发送给其他服务。最多 8 组不重复的 {providerId, model}，只用已配置的对话服务和模型，model 留空表示服务默认，[] 清空。须用户按按钮确认。', 'Starting next steward turn, failures may send conversation context to other services in this order. Up to 8 distinct {providerId, model} pairs from configured chat services and models. Empty model uses the service default. [] clears the list. Requires a button press.'],
-  ['newThreadEngine', '新线程引擎来源:last(跟上次)/ global(跟全局)', 'New-thread engine: last / global'],
+  ['newThreadEngine', '新任务用哪个模型(设置里「新任务用」):last = 上次用的 / fixed = 固定用 newThreadRoute 那一个(改那一项就行)/ global = 和后台杂事一样(activeProvider)', 'What new tasks use ("New tasks" in Settings): last = the last one used / fixed = always newThreadRoute (changing that key is enough) / global = the same as background work (activeProvider)'],
+  ['newThreadRoute', '新任务固定用的那一个:{engine:"openai",providerId,model};只在 newThreadEngine 是 fixed 时有', 'The one new tasks are fixed to: {engine:"openai",providerId,model}; only while newThreadEngine is fixed'],
   ['autoResumeClaudeSessions', '自动续接 Claude CLI 会话', 'Auto-resume Claude CLI sessions'],
 ].map(([k, zh, en]) => [k, Object.freeze([zh, en])])));
 function stewardConfigHelpFor(key, lang) {

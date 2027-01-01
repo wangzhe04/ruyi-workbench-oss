@@ -17,9 +17,9 @@ async function several(answer = {}) {
   const side = el('div', 'look-rail'), list = el('div'); list.id = 'railList'; side.append(list); doc.body.append(side);
   const ask = (name, ...all) => { calls.push([name, ...all]); return answer[name]?.(...all); };
   const pick = createRailPick({ el, t, byId: id => doc.getElementById(id), rowOf: id => rows.get(id) || null, isLive: row => row?.sessionId === 'r', taskOf: row => row.task || '', tasks: () => [{ id: 'old', title: 'Old' }, { id: 'new', title: 'New' }],
-    refresh: async () => { calls.push(['refresh']); }, toast: (text, kind, action) => said.push({ text, kind, action }), fail: error => said.push({ failed: error.message }),
+    refresh: async () => { calls.push(['refresh']); }, toast: (text, kind, all) => { const by = word => all.find(one => one.label === word) || null; said.push({ text, kind, action: by('撤销'), which: by('看看是哪些') }); }, fail: error => said.push({ failed: error.message }),
     nameOf: id => 'Name ' + id, chosen: li => { spoken.push(li.dataset.sessionId); },
-    calls: { archive: async (go, away) => ask('archive', go, away) || { done: go, same: [], left: [] }, remove: async go => ask('remove', go) || { gone: go.map(one => one.id), stays: [] }, sure: async names => ask('sure', names) ?? true, make: async title => ask('make', title) || 'made', dissolve: async (task, title) => ask('dissolve', task, title),
+    calls: { unsent: id => answer.unsent?.(id) || false, archive: async (go, away, alone) => ask('archive', go, away, ...(alone ? ['alone'] : [])) || { done: go, same: [], left: [] }, remove: async go => ask('remove', go) || { gone: go.map(one => one.id), stays: [] }, sure: async names => ask('sure', names) ?? true, make: async title => ask('make', title) || 'made', dissolve: async (task, title) => ask('dissolve', task, title),
       attach: async (id, task, from) => ask('attach', id, task, ...(from ? [from] : [])) || { changed: true, previousMissionId: rows.get(id)?.task || id }, detach: async (id, task) => ask('detach', id, task) || { changed: true } } });
   for (const id of ids) { const li = el('li', 'steward-board-thread'); li.dataset.sessionId = id; const tick = el('span', 'rail-tick'), name = el('button', 'steward-board-thread-title', id); li.append(tick, name); list.append(li); pick.mark(li); }
   pick.hear(list); pick.draw();
@@ -36,33 +36,46 @@ test('Ctrl begins to choose, then a press alone does; Shift takes all from there
   assert.equal(fire(doc.body, 'keydown', { key: 'Escape' }).defaultPrevented, false, 'nothing is chosen: Escape is for the others');
 });
 
-test('put away: what runs stays and that is said; taken back with one press', async () => {
-  const one = await several(); for (const id of ['a', 'r', 'c']) one.pick.toggle(id);
-  one.bar('archive').click(); await later(); assert.deepEqual(one.calls, [['archive', ['a', 'c'], true], ['refresh']]); assert.match(one.said[0].text, /2 条.*1 条/); assert.equal(one.chosen(), '');
+test('put away: the service says what stays, and that is said; taken back with one press', async () => {
+  const one = await several({ archive: (go, away) => (away ? { done: ['a', 'c'], same: [], left: [{ sessionId: 'r', reason: 'live' }] } : null) }); for (const id of ['a', 'r', 'c']) one.pick.toggle(id);
+  one.bar('archive').click(); await later(); assert.deepEqual(one.calls, [['archive', ['a', 'r', 'c'], true], ['refresh']]); assert.equal(one.said[0].text, '已归档 2 条；1 条在运行或等你，没有动：Name r'); assert.equal(one.chosen(), ''); assert.equal(one.said[0].which, null, 'its name is said already');
   one.said[0].action.onClick(); await later(); assert.deepEqual(one.calls[2], ['archive', ['a', 'c'], false]); assert.equal(one.said[1].action, null);
+  one.pick.put(['b'], true, true); await later(); assert.deepEqual(one.calls.at(-2), ['archive', ['b'], true, 'alone'], 'in its own menu');
 });
 
-test('only what runs is chosen: nothing is asked of the server, and that is said', async () => {
-  const one = await several(); one.pick.toggle('r'); one.bar('archive').click(); await later(); one.bar('delete').click(); await later();
-  assert.deepEqual(one.calls, []); assert.equal(one.said.length, 2); for (const { text } of one.said) assert.match(text, /^1 条/); assert.equal(one.chosen(), 'r');
+test('only what runs is to be deleted: the list is read again, for perhaps it has ended; if not, nobody is asked and that is said', async () => {
+  const one = await several(); one.pick.toggle('r'); one.bar('delete').click(); await later(); assert.deepEqual(one.calls, [['refresh']]); assert.equal(one.said[0].text, '1 条在运行或等你，没有动：Name r'); assert.equal(one.chosen(), 'r');
+});
+
+test('words that were not sent, also those written while the person is asked: such a thread stays', async () => {
+  let asked = false; const one = await several({ unsent: id => id === 'a' || id === 'b' && asked, sure: () => { asked = true; } }); for (const id of ['a', 'b', 'c']) one.pick.toggle(id); one.bar('delete').click(); await later();
+  assert.deepEqual(one.calls, [['sure', ['Name b', 'Name c']], ['remove', [{ id: 'c', turnSeq: undefined }]], ['refresh']]); assert.equal(one.said[0].text, '已删除 1 条；2 条还有没发出的话，没有删：Name a、Name b'); assert.equal(one.said[0].kind, '');
+});
+
+test('each reason is said for itself, and a window has all the names', async () => {
+  const reasons = ['live', 'asks', 'unseen', 'went_on', 'unread', 'damaged', 'failed', 'gone', 'unseen', 'unseen', 'unseen'], one = await several({ remove: go => ({ gone: [], stays: go.map((row, n) => ({ id: row.id, reason: reasons[n] })) }) });
+  for (let n = 0; n < reasons.length; n += 1) { one.rows.set('x' + n, { sessionId: 'x' + n }); one.pick.toggle('x' + n); } one.bar('delete').click(); await later();
+  for (const word of ['1 条在运行或等你', '1 条的班组还有事等你定', '4 条的结果你还没看，没有删：Name x2、Name x8、Name x9 …', '1 条刚又跑了一轮', '1 条暂时读不出来', '1 条的记录坏了', '1 条没有删掉', '1 条已经不在了']) assert.ok(one.said[0].text.includes(word), word);
+  assert.equal(one.said[0].kind, 'err'); assert.equal(one.pick.size(), 2, 'what may work another time stays chosen'); one.said[0].which.onClick();
+  const window_ = doc.querySelector('.modal-backdrop'); assert.ok([...window_.querySelectorAll('li')].some(li => li.textContent === 'Name x10')); assert.match(window_.textContent, /请用它自己的菜单/); window_.querySelector('.modal-foot button, button').click();
 });
 
 test('deleting asks once, with the number of those that go; no: nothing happens; one that could not be deleted is said', async () => {
-  const no = await several({ sure: () => false }); no.pick.toggle('a'); no.pick.toggle('b'); no.pick.toggle('r'); no.bar('delete').click(); await later(); assert.deepEqual(no.calls, [['sure', ['Name a', 'Name b']]]); assert.equal(no.chosen(), 'abr'); doc.body.replaceChildren();
+  const no = await several({ sure: () => false }); no.pick.toggle('a'); no.pick.toggle('b'); no.pick.toggle('r'); no.bar('delete').click(); await later(); assert.deepEqual(no.calls, [['refresh'], ['sure', ['Name a', 'Name b']]]); assert.equal(no.chosen(), 'abr'); doc.body.replaceChildren();
   const yes = await several({ remove: () => ({ gone: ['a'], stays: [{ id: 'b', reason: 'storage.read_failed' }] }) }); yes.rows.get('a').turnSeq = 4; yes.pick.toggle('a'); yes.pick.toggle('b'); yes.bar('delete').click(); yes.bar('delete').click(); await later();
   assert.deepEqual(yes.calls, [['sure', ['Name a', 'Name b']], ['remove', [{ id: 'a', turnSeq: 4 }, { id: 'b', turnSeq: undefined }]], ['refresh']], 'a second press meanwhile does nothing');
   assert.equal(yes.said[0].text, '已删除 1 条；1 条没有删掉：Name b'); assert.equal(yes.said[0].kind, 'err'); assert.equal(yes.chosen(), 'b', 'it stays chosen, for another press');
 });
 
 test('what began to run or went on since: the service left it alone, and the page names it', async () => {
-  const one = await several({ remove: () => ({ gone: ['a'], stays: [{ id: 'b', reason: 'session.at_work' }, { id: 'c', reason: 'session.went_on' }] }) }); for (const id of ['a', 'b', 'c', 'r']) one.pick.toggle(id); one.bar('delete').click(); await later();
+  const one = await several({ remove: () => ({ gone: ['a'], stays: [{ id: 'b', reason: 'live' }, { id: 'c', reason: 'went_on' }] }) }); for (const id of ['a', 'b', 'c', 'r']) one.pick.toggle(id); one.bar('delete').click(); await later();
   assert.equal(one.said[0].text, '已删除 1 条；2 条在运行或等你，没有动：Name r、Name b；1 条刚又跑了一轮，没有删：Name c'); assert.equal(one.said[0].kind, ''); assert.equal(one.chosen(), '');
 });
 
 test('only what this press has put away is taken back; what could not be written stays chosen', async () => {
   const one = await several({ archive: (go, away) => (away ? { done: ['a'], same: ['b'], left: [{ sessionId: 'c', reason: 'live' }, { sessionId: 'd', reason: 'busy' }] } : null) }); for (const id of ['a', 'b', 'c', 'd']) one.pick.toggle(id); one.bar('archive').click(); await later();
-  assert.equal(one.said[0].text, '已归档 1 条；1 条在运行或等你，没有动：Name c；1 条没有动成：Name d'); assert.equal(one.chosen(), 'd'); one.calls.length = 0; one.said[0].action.onClick(); await later(); assert.deepEqual(one.calls[0], ['archive', ['a'], false]);
-  doc.body.replaceChildren(); const other = await several({ archive: () => ({ done: [], same: ['a'], left: [] }) }); other.pick.toggle('a'); other.bar('archive').click(); await later(); assert.deepEqual([other.said[0].text, other.said[0].action, other.chosen()], ['已归档 1 条', null, ''], 'another window had done it: that is said, and not taken back from here');
+  assert.equal(one.said[0].text, '已归档 1 条；1 条本来就已归档；1 条在运行或等你，没有动：Name c；1 条没有动成：Name d'); assert.equal(one.chosen(), 'd'); one.calls.length = 0; one.said[0].action.onClick(); await later(); assert.deepEqual(one.calls[0], ['archive', ['a'], false]);
+  doc.body.replaceChildren(); const other = await several({ archive: () => ({ done: [], same: ['a'], left: [] }) }); other.pick.toggle('a'); other.bar('archive').click(); await later(); assert.deepEqual([other.said[0].text, other.said[0].action, other.chosen()], ['1 条本来就已归档', null, ''], 'another window had done it: this press did not');
 });
 
 test('hundreds at once go in parts; when one part fails, what was done is said and can be taken back, and the others stay chosen', async () => {
@@ -94,8 +107,17 @@ test('Shift begins where this choice began: not where one that is over did, and 
 });
 
 test('what the person chooses while the work is on its way stays chosen, and the keyboard is not lost', async () => {
-  let go; const one = await several({ archive: async ids => { await new Promise(done => { go = done; }); return { done: ids, same: [], left: [] }; } }); one.line('d').querySelector('button').setAttribute('tabindex', '0'); one.pick.toggle('a'); one.bar('archive').focus(); one.bar('archive').click(); await later(); one.pick.toggle('c'); go(); await later(); assert.equal(one.chosen(), 'c'); assert.equal(doc.activeElement, one.bar('archive'));
-  one.bar('archive').click(); await later(); go(); await later(); assert.equal(one.bar('archive'), null); assert.equal(doc.activeElement?.textContent, 'd', 'the bar is gone: back in the list');
+  let go; const one = await several({ archive: async ids => { await new Promise(done => { go = done; }); return { done: ids, same: [], left: [] }; } }); 
+  // As in the page (rail-list.js, rail-hand.js): the box of the line that Tab goes to can be reached, too, but with nothing chosen it is not to be seen.
+  const tick = one.line('d').querySelector('.rail-tick'); tick.checkVisibility = () => one.pick.on(); for (const node of [tick, one.line('d').querySelector('button')]) node.setAttribute('tabindex', '0');
+  one.pick.toggle('a'); one.bar('archive').focus(); one.bar('archive').click(); await later(); one.pick.toggle('c'); go(); await later(); assert.equal(one.chosen(), 'c'); assert.equal(doc.activeElement, one.bar('archive'));
+  one.bar('archive').click(); await later(); go(); await later(); assert.equal(one.bar('archive'), null); assert.equal(doc.activeElement, one.line('d').querySelector('button'), 'the bar is gone: back in the list, on a name that is to be seen');
+});
+
+test('"undo" is pressed while something else is on its way: it waits for its turn', async () => {
+  const go = []; const one = await several({ archive: async ids => { await new Promise(done => go.push(done)); return { done: ids, same: [], left: [] }; } }); one.pick.toggle('a'); one.bar('archive').click(); await later(); go.shift()(); await later(); const { action } = one.said[0];
+  one.pick.toggle('b'); one.bar('archive').click(); await later(); action.onClick(); await later(); assert.equal(go.length, 1, 'one thing at a time'); go.shift()(); await later(); assert.equal(go.length, 1); go.shift()(); await later();
+  assert.deepEqual(one.calls.filter(([name]) => name === 'archive'), [['archive', ['a'], true], ['archive', ['b'], true], ['archive', ['a'], false]]); assert.equal(one.said[2].text, '已放回 1 条');
 });
 
 test('chosen and let go: the line says so at once, each time it changes and not otherwise', async () => {

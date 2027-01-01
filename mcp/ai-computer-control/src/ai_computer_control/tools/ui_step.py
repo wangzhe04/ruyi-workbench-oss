@@ -379,29 +379,43 @@ def ui_step(name: str | None = None, control_type: str | None = None, automation
 
     Returns 'seen' (false: no change noticed; look, do not repeat), 'changed', 'new', 'gone', 'opened' (windows and their controls).
     """
+    return one(name, control_type, automation_id, window, action, text, expect, nth)[0]
+
+
+def one(name=None, control_type=None, automation_id=None, window=None, action="invoke", text="", expect=None, nth=None, real=True, ask=None):
+    """(the answer, the step with its control or None). `real`: the real mouse and keyboard may be used when the control has no other way. `ask`: gets
+    the step right before the act, and gives None or the refusal."""
+    step = None
+
+    def said(out):
+        return out, step
     if not uia._AVAILABLE:
-        return uia._unavailable()
+        return said(uia._unavailable())
     if not any([name, control_type, automation_id]):
-        return {"error": "give name, control_type or automation_id"}
+        return said({"error": "give name, control_type or automation_id"})
     action = (action or "invoke").strip().lower()
     if action not in _ACTIONS:
-        return {"error": f"action must be one of {', '.join(_ACTIONS)}; nothing was done"}
+        return said({"error": f"action must be one of {', '.join(_ACTIONS)}; nothing was done"})
     handle, refused = _window(window)
     if refused:
-        return refused
+        return said(refused)
     step, where = _Step(handle, name, control_type, automation_id, nth, action, expect, text), uia_rows.short(front.WINDOWS.title(handle), front.TITLE)
+    step.real = real
     refused = uia._run_bounded(step.find, uia._READ_TIMEOUT_S)
     if refused is uia._TIMEOUT_SENTINEL:
         uia_rows.forget(handle)      # a thread that nobody waits for may still be at work on it
-        return {"error": f"reading the controls took longer than {uia._READ_TIMEOUT_S} s; nothing was done. The window may not respond.", "window": where}
+        return said({"error": f"reading the controls took longer than {uia._READ_TIMEOUT_S} s; nothing was done. The window may not respond.", "window": where})
     if refused:
         if step.offer:
             uia._keep_offer(handle, step.offer, _offers)
-        return {**refused, "window": where}
+        return said({**refused, "window": where})
     act, control = uia._run_bounded(step.way, uia._READ_TIMEOUT_S), uia_rows.said(step.row, value=False)
     if act is uia._TIMEOUT_SENTINEL:      # what pressing means for it is not known, and it was not always asked to be pressed
         uia_rows.forget(handle)
-        return {"error": f"the control did not say within {uia._READ_TIMEOUT_S} s what it can do; nothing was done", "control": control, "window": where}
+        return said({"error": f"the control did not say within {uia._READ_TIMEOUT_S} s what it can do; nothing was done", "control": control, "window": where})
+    refused = ask and ask(step)
+    if refused:
+        return said({**refused, "control": control, "window": where})
     done = uia._perform(act, step.control, text, control, step)
     did = {"invoke_pattern": "press", "mouse_click_fallback": "click"}.get(done.get("method"), act)
     out = {"did": did, "control": control, "window": where}
@@ -409,17 +423,17 @@ def ui_step(name: str | None = None, control_type: str | None = None, automation
         uia_rows.forget(handle)
         if "does not support" in done["error"]:
             done.pop("hint", None)      # "click on its center": that is another act, and the center is not in this answer
-        return {**{key: value for key, value in done.items() if key not in ("success", "method")}, "window": done.get("window", where)}
+        return said({**{key: value for key, value in done.items() if key not in ("success", "method")}, "window": done.get("window", where)})
     if act == "focus":
-        return {"ok": True, **out}
+        return said({"ok": True, **out})
     told = uia._run_bounded(step.tell, uia._READ_TIMEOUT_S)
     if told is uia._TIMEOUT_SENTINEL:
         told = {"seen": step.came if step.expect else bool(step.watch.changed), "advice": "It was done, but the window did not answer when it was read again. Look before you do it again."}
         uia_rows.forget(handle)
-    for key in ("confirmed", "state", "note"):
+    for key in ("used", "confirmed", "state", "note"):
         if done.get(key) is not None:
             out[key] = done[key]
     if not expect and (done.get("confirmed") or done.get("state") and "advice" not in done):      # the control itself says that it is done
         told["seen"] = True
         told.pop("advice", None)
-    return {"ok": True, **out, **told}
+    return said({"ok": True, **out, **told})

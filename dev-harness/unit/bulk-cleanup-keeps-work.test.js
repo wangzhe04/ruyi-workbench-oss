@@ -28,7 +28,7 @@ test('threads that are still at work are kept: a waiting turn, a crew, a backgro
   try {
     const result = await app.bulkDeleteUnpinnedSessions({ preserveSessionId: open });
     assert.deepEqual(result.deleted, [old]);
-    assert.deepEqual(result.skipped, { pinned: 0, preserved: 1, active: 4 });
+    assert.deepEqual(result.skipped, { pinned: 0, preserved: 1, active: 4, waiting: 0 });
     assert.deepEqual(await left(), new Set([open, engine, queued, crew, shell]));
   } finally {
     app.activeChildren.delete(engine); app.turnSettlers.delete(queued); app.activeAgentRuns.delete('run-1'); app.EventStreamHooks.backgroundShells = shells;

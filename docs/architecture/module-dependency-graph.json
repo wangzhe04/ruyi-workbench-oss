@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 208,
-    "providedSymbols": 6463,
-    "requiredSymbols": 6698,
-    "edges": 1500,
+    "modules": 209,
+    "providedSymbols": 6490,
+    "requiredSymbols": 6734,
+    "edges": 1506,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -69,6 +69,7 @@
         "SKILL_ID_RE",
         "SemanticFailurePolicy",
         "SemanticRuntimeHooks",
+        "ServiceStateHooks",
         "SessionExecutionHooks",
         "SessionFullTextHooks",
         "SharedResources",
@@ -857,6 +858,7 @@
         "sessionPath",
         "sessionWriteChains",
         "sessionsDirOwnWriteSeq",
+        "settleNewThreadRoute",
         "settleRetiredDefaults",
         "spawnProbeAsync",
         "staticBase",
@@ -1094,6 +1096,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "SemanticRuntimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
           "kinds": [
             "read"
           ]
@@ -1922,6 +1931,7 @@
         "inferSessionEngineRoute",
         "isModelRefusal",
         "modelChoiceOf",
+        "newThreadChoice",
         "normalizeSessionEngineRoute",
         "retiredTypeOf",
         "sessionEngineRouteFromConfig",
@@ -2080,6 +2090,7 @@
         "SESSION_MUTATE_STALE_REPLAYS",
         "SESSION_NOTES_MAX_CHARS",
         "SESSION_RECENT_REQUEST_CHARS",
+        "SESSION_ROUND_FIELDS",
         "SESSION_SCRATCHPAD_LIMITS",
         "SESSION_SCRATCHPAD_SCHEMA",
         "SESSION_STORAGE_VERSION",
@@ -2152,8 +2163,10 @@
         "createMissionContainer",
         "createSession",
         "createSessionFullTextSource",
+        "crewIsAtIt",
         "danglingTurnState",
         "deleteSession",
+        "deleteSessionNow",
         "demoteSessionBodyRecord",
         "detectDanglingTurn",
         "dirSize",
@@ -2165,6 +2178,7 @@
         "evaluateMissionCheck",
         "evictSessionBodyStateOverflow",
         "finalizeMissionAfterTurn",
+        "finishSessionRemovals",
         "flushSessionIndex",
         "flushSessionIndexSync",
         "foldInterventionJournalText",
@@ -2279,9 +2293,11 @@
         "loadSession",
         "loadSessionDamagedHead",
         "loadSessionV1Backup",
+        "lookAtSessionHead",
         "markInterruptedInterventions",
         "markSessionDeleted",
         "maybeFinalizeMission",
+        "mendMissionLists",
         "mergeMissionAcceptance",
         "mergeMissionBeforeSave",
         "missionAcceptanceItemView",
@@ -2304,12 +2320,15 @@
         "missionDissolveEmpty",
         "missionIndexAdd",
         "missionIndexRemove",
+        "missionListBehind",
+        "missionListsBehind",
         "missionMergeInto",
         "missionProgressDigest",
         "missionRollbackTarget",
         "missionSignalThrottleAllow",
         "missionSignalThrottleAt",
         "missionSplitThreads",
+        "missionThreadsNow",
         "missionsDir",
         "moveThreadToMission",
         "mutateSession",
@@ -2382,6 +2401,7 @@
         "rememberLastUsedEngineRoute",
         "rememberLastUsedEngineRouteInConfig",
         "rememberSessionRows",
+        "removeSessionFiles",
         "removeSessionToolImages",
         "repairMissionChangeTornTail",
         "repairProviderHistoryPairing",
@@ -2428,7 +2448,9 @@
         "sessionBodyState",
         "sessionBodyText",
         "sessionBriefOf",
+        "sessionCatchUpRound",
         "sessionDeleteTombstones",
+        "sessionDeletions",
         "sessionDiskIdsExpectedInIndex",
         "sessionDiskWriteSeq",
         "sessionDiskWriteSeqOf",
@@ -2442,6 +2464,7 @@
         "sessionFullTextSourceSerialValue",
         "sessionFullTextSourceSerialWatched",
         "sessionGoneError",
+        "sessionGonePath",
         "sessionHasCrew",
         "sessionHasTurn",
         "sessionHeadFront",
@@ -2499,6 +2522,7 @@
         "sessionRewindAdmissions",
         "sessionRewindGenHighWater",
         "sessionRewoundError",
+        "sessionRoundHighWater",
         "sessionRowIsProxy",
         "sessionSaveIsTombstoned",
         "sessionSchedulerTurnMatches",
@@ -2528,7 +2552,9 @@
         "stampTurnMemoryCheck",
         "stewardWatchNoteFrom",
         "stopMissionAgentRuns",
+        "stopSessionForDeletion",
         "storesInFolder",
+        "takeSessionHead",
         "tellThreadChoices",
         "threadMoveChains",
         "threadWork",
@@ -3119,6 +3145,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "newThreadChoice",
           "kinds": [
             "call"
           ]
@@ -8156,6 +8189,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "EventStreamHooks",
           "kinds": [
             "read"
@@ -9497,6 +9537,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DEFAULT_PORT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
           "kinds": [
             "read"
           ]
@@ -12585,7 +12632,8 @@
         "applyConfigPatch",
         "chosenModelIn",
         "firstProviderUntouched",
-        "settleClaudeCode"
+        "settleClaudeCode",
+        "settleNewTaskModel"
       ],
       "requires": [
         {
@@ -12766,6 +12814,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
           "kinds": [
             "call"
           ]
@@ -13360,6 +13415,13 @@
           "symbol": "dataRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -19687,6 +19749,13 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "newThreadChoice",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
@@ -20267,6 +20336,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
           "kinds": [
             "read"
           ]
@@ -27435,6 +27511,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SessionExecutionHooks",
           "kinds": [
             "read"
@@ -27922,6 +28005,13 @@
           "symbol": "ProviderCheckHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "finishSessionRemovals",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -30543,6 +30633,13 @@
           "symbol": "createMissionContainer",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "crewIsAtIt",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -45628,6 +45725,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "mutateConfig",
           "kinds": [
@@ -45879,6 +45983,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "send",
           "kinds": [
             "call"
@@ -45935,7 +46046,21 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "getMcpClient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "invalidateMcpRuntime",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "isEquivalentDesktopAccServer",
           "kinds": [
             "call"
           ]
@@ -45950,6 +46075,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "requestSessionExecutionStop",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
           "kinds": [
             "call"
           ]
@@ -45985,6 +46117,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "DESKTOP_MCP_SERVER_ID",
           "kinds": [
             "read"
           ]
@@ -46909,22 +47048,109 @@
       ]
     },
     {
-      "file": "13cg-thread-archive.js",
+      "file": "13ce-service-states.js",
       "order": 183,
+      "layer": "unclassified",
+      "note": "4.0: how each model service did the last time it was asked, for its line in the settings; fills ServiceStateHooks",
+      "provides": [
+        "ServiceStates"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "ServiceStateHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "normalizeProviderApiStyle",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13cg-thread-archive.js",
+      "order": 184,
       "layer": "unclassified",
       "note": "4.0: threads that the person put away from the list, and back (head field archivedTurnSeq); fills ThreadHooks.archive",
       "provides": [
         "THREADS_ARCHIVED_AT_ONCE",
+        "THREADS_REMOVED_AT_ONCE",
+        "decisionStillOpen",
+        "decisionsOf",
+        "markIfResting",
+        "removeMany",
         "removeResting",
         "threadArchive",
+        "threadReason",
         "threadsNow"
       ],
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "apiFailure",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -46971,6 +47197,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "tokenOk",
           "kinds": [
             "call"
@@ -46985,9 +47218,30 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "crewIsAtIt",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "deleteSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "forgetSessionRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "INTERVENTION_TERMINAL",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -46996,6 +47250,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "lookAtSessionHead",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -47014,7 +47275,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "readInterventions",
+          "symbol": "readInterventionsWithMeta",
           "kinds": [
             "call"
           ]
@@ -47028,13 +47289,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "SESSION_HEAD_READ_RETRIES",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "sessionAsksNow",
           "kinds": [
             "call"
@@ -47043,6 +47297,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionAtWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyPaths",
           "kinds": [
             "call"
           ]
@@ -47084,9 +47345,23 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionSeenHighWater",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "ThreadHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -47099,6 +47374,20 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardCardIsLive",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "readAgentRunSnapshot",
           "kinds": [
             "call"
           ]
@@ -47128,7 +47417,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 184,
+      "order": 185,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -47450,7 +47739,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 185,
+      "order": 186,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -47756,7 +48045,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 186,
+      "order": 187,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -48384,7 +48673,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 187,
+      "order": 188,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -48718,7 +49007,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 188,
+      "order": 189,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -49359,7 +49648,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 189,
+      "order": 190,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -49384,7 +49673,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 190,
+      "order": 191,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -49616,7 +49905,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 191,
+      "order": 192,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -49855,7 +50144,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 192,
+      "order": 193,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -49873,7 +50162,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 193,
+      "order": 194,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -49891,7 +50180,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 194,
+      "order": 195,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -49909,7 +50198,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 195,
+      "order": 196,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -49927,7 +50216,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 196,
+      "order": 197,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -50155,7 +50444,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 197,
+      "order": 198,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -50173,7 +50462,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 198,
+      "order": 199,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -50183,7 +50472,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 199,
+      "order": 200,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -50208,7 +50497,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 200,
+      "order": 201,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -50233,7 +50522,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 201,
+      "order": 202,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -50258,7 +50547,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 202,
+      "order": 203,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -50290,7 +50579,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 203,
+      "order": 204,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -50596,7 +50885,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 204,
+      "order": 205,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -50768,7 +51057,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 205,
+      "order": 206,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -50901,7 +51190,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 206,
+      "order": 207,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -51045,7 +51334,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 207,
+      "order": 208,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -55520,6 +55809,7 @@
         "RuyiHyperLink",
         "SKILL_ID_RE",
         "SemanticRuntimeHooks",
+        "ServiceStateHooks",
         "SessionFullTextHooks",
         "StringDecoder",
         "URL",
@@ -55997,6 +56287,7 @@
       "symbols": [
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
+        "newThreadChoice",
         "normalizeSessionEngineRoute",
         "sessionEngineRouteFromConfig",
         "sessionModelState",
@@ -57999,6 +58290,7 @@
       "to": "00-boot.js",
       "symbols": [
         "AwakeTime",
+        "DesktopHandsHooks",
         "EventStreamHooks",
         "InternalMcpHooks",
         "ObservationRecoveryHooks",
@@ -58426,6 +58718,7 @@
         "AGENT_LIMITS",
         "APP_NAME",
         "DEFAULT_PORT",
+        "DesktopHandsHooks",
         "EventStreamHooks",
         "OVERLAY_ID",
         "RUYI_EVENTS",
@@ -59301,7 +59594,8 @@
       "symbols": [
         "modelChoiceOf",
         "sessionEngineRouteFromConfig",
-        "sessionModelState"
+        "sessionModelState",
+        "unroutedThreadRoute"
       ],
       "direction": "backward"
     },
@@ -59378,6 +59672,7 @@
       "symbols": [
         "AGENT_LIMITS",
         "AwakeTime",
+        "DesktopHandsHooks",
         "EventStreamHooks",
         "InternalMcpHooks",
         "RUYI_EVENTS",
@@ -61116,6 +61411,7 @@
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
         "isModelRefusal",
+        "newThreadChoice",
         "normalizeSessionEngineRoute",
         "sessionEngineRouteFromConfig",
         "sessionModelRefusal",
@@ -61357,6 +61653,7 @@
         "DeliveryHooks",
         "RUYI_EVENTS",
         "RuyiHyperLink",
+        "ServiceStateHooks",
         "SessionExecutionHooks",
         "ThreadWorkspace",
         "appendUsageLedger",
@@ -63432,6 +63729,7 @@
         "RuyiHyperLink",
         "SKILL_ID_RE",
         "SemanticRuntimeHooks",
+        "ServiceStateHooks",
         "SessionExecutionHooks",
         "SubWorkspaceHooks",
         "ThreadRelayHooks",
@@ -63624,6 +63922,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "ThreadHooks",
+        "finishSessionRemovals",
         "flushSessionIndexSync",
         "invalidateSessionIndex",
         "journalBytesImage",
@@ -66550,6 +66849,7 @@
       "from": "13bv-provider-check.js",
       "to": "00-boot.js",
       "symbols": [
+        "ServiceStateHooks",
         "json"
       ],
       "direction": "backward"
@@ -66787,6 +67087,7 @@
       "symbols": [
         "atomicWriteJson",
         "lastGoodConfig",
+        "readJsonBody",
         "send"
       ],
       "direction": "backward"
@@ -66823,9 +67124,12 @@
       "from": "13by-desktop-hands.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "getMcpClient",
         "invalidateMcpRuntime",
+        "isEquivalentDesktopAccServer",
         "logEvent",
         "requestSessionExecutionStop",
+        "resolveExternalMcpServers",
         "sessionExecutionSnapshot",
         "turnSettlers"
       ],
@@ -66844,6 +67148,7 @@
       "from": "13by-desktop-hands.js",
       "to": "07-autonomy.js",
       "symbols": [
+        "DESKTOP_MCP_SERVER_ID",
         "activeAgentRuns"
       ],
       "direction": "backward"
@@ -67474,11 +67779,49 @@
       "direction": "backward"
     },
     {
+      "from": "13ce-service-states.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "ServiceStateHooks",
+        "nowIso",
+        "path",
+        "paths"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-service-states.js",
+      "to": "01-config.js",
+      "symbols": [
+        "DurableJsonStore",
+        "readConfig"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-service-states.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-service-states.js",
+      "to": "04i-provider-wire.js",
+      "symbols": [
+        "normalizeProviderApiStyle"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "13cg-thread-archive.js",
       "to": "00-boot.js",
       "symbols": [
+        "ActivityHooks",
         "RUYI_EVENTS",
         "apiFailure",
+        "fs",
         "json",
         "nowIso"
       ],
@@ -67488,6 +67831,7 @@
       "from": "13cg-thread-archive.js",
       "to": "01-config.js",
       "symbols": [
+        "STORAGE_READ_TRANSIENT",
         "readJsonBody",
         "safeSessionId",
         "send",
@@ -67499,22 +67843,35 @@
       "from": "13cg-thread-archive.js",
       "to": "02-session-store.js",
       "symbols": [
-        "SESSION_HEAD_READ_RETRIES",
+        "INTERVENTION_TERMINAL",
         "ThreadHooks",
         "changeSessionHead",
+        "crewIsAtIt",
         "deleteSession",
+        "forgetSessionRows",
         "interventionShown",
+        "lookAtSessionHead",
         "markSessionDeleted",
         "notePlace",
-        "readInterventions",
+        "readInterventionsWithMeta",
         "scheduleSessionIndexUpdate",
         "sessionAsksNow",
         "sessionAtWork",
+        "sessionBodyPaths",
         "sessionHasCrew",
         "sessionHasTurn",
         "sessionIsArchived",
         "sessionMeta",
-        "sessionSaveIsTombstoned"
+        "sessionSaveIsTombstoned",
+        "sessionSeenHighWater"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cg-thread-archive.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "logEvent"
       ],
       "direction": "backward"
     },
@@ -67524,6 +67881,15 @@
       "symbols": [
         "STEWARD_SESSION_ID",
         "stewardCardIsLive"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cg-thread-archive.js",
+      "to": "07-autonomy.js",
+      "symbols": [
+        "activeAgentRuns",
+        "readAgentRunSnapshot"
       ],
       "direction": "backward"
     },
@@ -67633,6 +67999,7 @@
         "choicesAt",
         "compactInterventionJournal",
         "createMissionContainer",
+        "crewIsAtIt",
         "deleteSession",
         "detectDanglingTurn",
         "foldTurnSummaries",

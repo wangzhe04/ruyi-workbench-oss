@@ -78,7 +78,7 @@ const ProviderCheck = (() => {
       return proxy ? say('provider.test_unreachable_proxy', '连不上端点(' + detail + ')。这台电脑设了代理(' + proxy + '),这次没有走它。要走它试试吗?', { errorClass: 'network_down', proxy, setting: 'networkProxyMode' })
         : say('provider.test_unreachable', '连不上端点(' + detail + '):检查网络与 Base URL,内网端点确认可达', { errorClass: 'network_down' });
     }
-    return { ok: false, code: 'provider.test_failed', error: detail, detail, request };
+    return { ok: false, code: 'provider.test_failed', errorClass: /\bHTTP 429\b/.test(e) ? 'rate_limited' : 'provider_error', error: detail, detail, request };
   }
   function proxyInUse(url) {
     try { return String((typeof ProviderCheckHooks.proxyInUse === 'function' && ProviderCheckHooks.proxyInUse(url)) || ''); } catch { return ''; }
@@ -177,7 +177,9 @@ const ProviderCheck = (() => {
       if (res.destroyed || signal.aborted) return true;
       const result = refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey, body.sample === true, signal)
         : await test(service, body.single === true, body.sample === true, signal, body.completionOnly === true));
-      if (!signal.aborted) send(res, json(result));
+      if (signal.aborted) return true;
+      if (!refused && body.otherPlaces !== true) await ServiceStateHooks.tested?.(service, result);
+      send(res, json(result));
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/provider/address') {

@@ -268,6 +268,9 @@ rest of this guide describes the old look. In the new one these things stand som
 | The windows for questions and permissions | Answer at the end of the conversation. Pick one answer or confirm several. You can enlarge pictures. For a series of questions, you can go back until the last answer sends them together. Type an answer when the box offers that option. Permission requests describe the action and any limits on undoing it. To allow it, click the approval button or focus it and press Space. The keys 1, 2 and Enter cannot grant permission. If you type an alternative, read the prompt before sending again. Sending again declines the step and gives your message as the reason |
 | The list "Needs you" and the quiet cards at the lower right | A line above the box shows reminders and other threads that need you, failed or finished. **Answer** opens a card and keeps your draft in the box. Click the count to see the list. **N more** counts other threads waiting for you. Closing a card leaves the request unanswered. Choose **Later** to set another reminder |
 | One button to send and to stop | Two: **Stop** stands left of the microphone, only while something runs; the round arrow sends. What the microphone is doing is written on the upper edge of the box |
+| The main model and the default engine for new threads, under **Model assignment** | **New tasks** comes first: the one last used, or fixed to one model. **Background work** is below it: the steward and dictation fixes use it when they have no model of their own, and changing it leaves new tasks alone |
+| One card for each model provider | One line each: name, address, number of models, and whether it worked or had trouble the last time it was used. Press a line for its card. A provider you add is called by the host of its address until you give it a name |
+| "Workspace" | Always "folder". Two folders with one name also show the folder each of them is in |
 
 In the new look `Esc` only closes windows; it stops no work. In a window as narrow as a phone the rail becomes the word
 **Tasks** at the upper left, in one line with the name of the thread, **Results** and, while something runs, **Stop all**;
@@ -386,6 +389,17 @@ General).
 - 20 seconds after Ruyi's last action the key belongs to your other programs again. Ruyi knows this one combination only; it neither sees nor stores any other key you press.
 - What has left already cannot be taken back, for example a "Send" that was just clicked.
 - RCC has to be updated together with this version of Ruyi; an older component has no stop key.
+
+### You do your work, Ruyi does its own: hand over first
+
+Switch on "Use windows, mouse and keyboard only when I hand them over" under Settings → General → Permissions & safety → Stop key. As shipped it is off, and everything is as before.
+
+- **Whose a window is**: the one in front of you is yours, and so are those you used in the last minutes. What Ruyi opens is Ruyi's until you use it. When Ruyi needs one of yours, a line at the top of the page asks. Click "Hand over", then tell Ruyi to go on.
+- **Mouse and keyboard**: Ruyi asks for them, too. Once it has them, a key or a click of yours stops it at once, and it goes on only after you click "Let it go on". Typing in Ruyi's own window does not count. When the turn is over they are yours again, and the pointer and the windows are back where they were.
+- **Taking back**: click or type in the window you handed over, or click "Take back".
+- **A second screen**: Ruyi asks once whether you want to lend it. It then looks at that one only, works there, and puts what it opens there. When you unplug or move it, Ruyi stops and says so; it does not go on on your screen.
+- **While a game or a test run has locked the mouse**, Ruyi touches neither mouse nor keyboard and shows no windows.
+- **I am presenting**: switch it on while others can see your screen. Ruyi shows no windows, makes no sound and touches nothing on your screen.
 
 ## 5. Settings
 

@@ -540,6 +540,7 @@ PrivacyCore.configHooks.handleApiRoutes = async (req, res, pathname) => {
         if (typeof body.providerId !== 'string' || !nativeProviders(current).some(provider => provider.id === body.providerId)) throw Object.assign(new Error(), { code: 'privacy.provider_invalid' });
         current.activeProvider = body.providerId;
         current.lastUsedEngineRoute = sessionEngineRouteFromConfig(current);
+        if (current.newThreadEngine === 'fixed') current.newThreadRoute = current.lastUsedEngineRoute;
         return {};
       }), { waitMs: PRIVACY_IDLE_WAIT_MS, signal: requestGone }); reply({ ok: true });
     } else if (req.method === 'POST' && pathname === '/api/privacy/backup/export') {

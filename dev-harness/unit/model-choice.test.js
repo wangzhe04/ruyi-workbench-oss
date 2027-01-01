@@ -18,6 +18,9 @@ const KIMI = { engine: 'agent', agentCliType: 'kimi', model: 'kimi-code/k3' }, C
 const SETTINGS = [];
 for (const activeProvider of ['', 'claude-cli', 'svc']) for (const agentCliType of ['claude', 'kimi']) for (const newThreadEngine of ['last', 'global']) for (const lastUsedEngineRoute of [null, KIMI, CLAUDE, SERVICE, { ...SERVICE, providerId: 'gone' }])
   for (const useClaudeCode of [null, true, false]) SETTINGS.push({ activeProvider, agentCliType, newThreadEngine, lastUsedEngineRoute, useClaudeCode, model: '', providers: [provider] });
+// Fixed to one model (4.0): whatever was used last says nothing then.
+for (const activeProvider of ['', 'claude-cli', 'svc']) for (const agentCliType of ['claude', 'kimi']) for (const newThreadRoute of [null, KIMI, CLAUDE, SERVICE, { ...SERVICE, providerId: 'gone' }]) for (const lastUsedEngineRoute of [null, KIMI, SERVICE])
+  for (const useClaudeCode of [null, true, false]) SETTINGS.push({ activeProvider, agentCliType, newThreadEngine: 'fixed', newThreadRoute, lastUsedEngineRoute, useClaudeCode, model: '', providers: [provider] });
 const said = (...messages) => ({ id: 'sess_x', messages }), FAILED = { role: 'assistant', engine: 'claude', agentCliType: 'claude', source: 'claude-cli', exitCode: 1, content: 'Not logged in' };
 const THREADS = { new: null, 'without a route': said(), kimi: { ...said(), engineRoute: KIMI }, claude: { ...said(), engineRoute: CLAUDE }, service: { ...said(), engineRoute: SERVICE },
   'older, of Kimi': said({ role: 'user', content: 'x' }, { role: 'assistant', engine: 'claude', agentCliType: 'kimi', content: 'y' }), 'older, of Claude Code': said({ role: 'assistant', engine: 'claude', content: 'y' }),
@@ -68,6 +71,63 @@ test('a start of Claude Code that brought no answer says nothing about who answe
     ['its type without an engine', [{ role: 'assistant', agentCliType: 'claude', exitCode: 1, content: '' }], null], ['Kimi Code by the source only', [{ role: 'assistant', engine: 'claude', source: 'kimi-acp', exitCode: 1, content: '' }], 'kimi']]) {
     assert.deepEqual([who(s.inferSessionEngineRoute(said(...messages))), who(threadRouteOf(said(...messages)))], [expected, expected], name);
   }
+});
+
+test('new tasks fixed to one model: that one, whatever a thread has used since; gone with its service', async () => {
+  const other = { ...provider, id: 'other', model: 'three' }, fixed = { engine: 'openai', providerId: 'svc', model: 'two' }, last = { engine: 'openai', providerId: 'other', model: 'three' };
+  const base = { activeProvider: 'other', newThreadEngine: 'fixed', newThreadRoute: fixed, lastUsedEngineRoute: last, providers: [provider, other] }, read = raw => s.normalizeConfig(raw).config;
+  assert.deepEqual(s.newSessionEngineRoute(read(base), null, null, 'sess_n'), fixed);
+  assert.deepEqual(s.inferSessionEngineRoute({ engineRoute: s.sessionEngineRouteFromConfig(s.configForSessionEngineRoute(read(base), said())) }), fixed, 'a thread without a route');
+  const gone = read({ ...base, providers: [other] }); assert.deepEqual([gone.newThreadEngine, gone.newThreadRoute], ['last', null]); assert.deepEqual(s.newSessionEngineRoute(gone, null, null, 'sess_n'), last);
+  for (const [what, raw] of [['no model', { newThreadRoute: null }], ['a retired program', { newThreadRoute: KIMI }], ['Claude Code put away', { newThreadRoute: CLAUDE, useClaudeCode: false }], ['a word nobody knows', { newThreadEngine: 'always', newThreadRoute: null }]]) assert.equal(read({ ...base, ...raw }).newThreadEngine, 'last', what);
+  assert.equal(read({ ...base, newThreadEngine: 'global' }).newThreadRoute, null, 'it does not stay behind');
+  const page = openPage(), { newTaskPatch } = await page.load('model-choice.js');
+  for (const [mode, always, key] of [['last', false, 'lastUsedEngineRoute'], ['last', true, 'newThreadRoute'], ['fixed', false, 'newThreadRoute'], ['global', false, 'newThreadRoute']]) {
+    const patch = newTaskPatch({ activeProvider: 'other', newThreadEngine: mode }, fixed, always); assert.deepEqual([patch[key], Object.hasOwn(patch, 'activeProvider')], [fixed, false], mode);
+    await s.writeConfig(read({ ...base, newThreadEngine: mode, newThreadRoute: mode === 'fixed' ? fixed : null })); const next = await s.applyConfigPatch(patch); assert.deepEqual([next.activeProvider, s.newSessionEngineRoute(next, null, null, 'sess_n')], ['other', fixed], 'the model for the background stays: ' + mode);
+  }
+  assert.equal(newTaskPatch({ activeProvider: '', useClaudeCode: false }, fixed), null, 'nobody has chosen anything yet: one choice for both');
+});
+
+test('the model for work in the background says nothing about new tasks, unless they are the same by choice', async () => {
+  const other = { ...provider, id: 'other', model: 'three' }, last = { engine: 'openai', providerId: 'other', model: 'three' }, set = { activeProvider: 'svc', providerChange: { id: 'svc', fields: { model: 'two' } } };
+  const from = async (raw, patch) => { await s.writeConfig(s.normalizeConfig({ activeProvider: 'other', newThreadEngine: 'last', lastUsedEngineRoute: last, providers: [provider, other], ...raw }).config);
+    const next = await s.applyConfigPatch(patch); assert.ok(!Object.hasOwn(next, 'backgroundOnly')); return [next.activeProvider, s.newSessionEngineRoute(next, null, null, 'sess_n').providerId]; };
+  assert.deepEqual(await from({}, { ...set, backgroundOnly: true }), ['svc', 'other']);
+  assert.deepEqual(await from({}, set), ['svc', 'svc'], 'the old look: one model for both');
+  assert.deepEqual(await from({ newThreadEngine: 'global' }, { ...set, backgroundOnly: true }), ['svc', 'svc']);
+});
+
+test('new tasks go on with the same model when the background gets another one, also where they went by it in part', async () => {
+  const other = { ...provider, id: 'other', model: 'three', models: ['three', 'four'] }, begin = raw => s.writeConfig(s.normalizeConfig({ activeProvider: 'other', newThreadEngine: 'last', lastUsedEngineRoute: null, providers: [provider, other], ...raw }).config);
+  const starts = config => s.newSessionEngineRoute(config, null, null, 'sess_n'), three = { engine: 'openai', providerId: 'other', model: 'three' }, bare = { ...three, model: '' };
+  const another = { activeProvider: 'svc', providerChange: { id: 'svc', fields: { model: 'two' } }, backgroundOnly: true }, sameService = { activeProvider: 'other', providerChange: { id: 'other', fields: { model: 'four' } }, backgroundOnly: true };
+  for (const [what, raw] of [['nobody has used a model yet', {}], ['the last one was a service without a model', { lastUsedEngineRoute: bare }], ['fixed to a service without a model', { newThreadEngine: 'fixed', newThreadRoute: bare }]]) {
+    for (const patch of [another, sameService]) { await begin(raw); assert.deepEqual(starts(await s.applyConfigPatch(patch)), three, what); }
+  }
+});
+
+test('one choice for both, as the old look and the steward make it, holds for new tasks that were fixed to another model', async () => {
+  const other = { ...provider, id: 'other', model: 'three' }, fixed = { engine: 'openai', providerId: 'svc', model: 'two' }, starts = config => s.newSessionEngineRoute(config, null, null, 'sess_n');
+  const begin = raw => s.writeConfig(s.normalizeConfig({ activeProvider: 'svc', newThreadEngine: 'fixed', newThreadRoute: fixed, lastUsedEngineRoute: fixed, providers: [provider, other], ...raw }).config);
+  await begin(); let now = await s.applyConfigPatch({ activeProvider: 'other', providerChange: { id: 'other', fields: { model: 'three' } } });
+  assert.deepEqual([now.newThreadEngine, starts(now)], ['fixed', { engine: 'openai', providerId: 'other', model: 'three' }]);
+  await begin(); now = await s.applyConfigPatch({ autoVerify: false }); assert.deepEqual(starts(now), fixed, 'a save about something else leaves it alone');
+  await begin(); now = await s.applyConfigPatch({ newThreadEngine: 'last' }); assert.deepEqual([now.newThreadEngine, now.newThreadRoute], ['last', null], 'the last one used again');
+  now = await s.applyConfigPatch({ newThreadRoute: fixed }); assert.deepEqual([now.newThreadEngine, now.newThreadRoute], ['fixed', fixed], 'a route alone fixes them');
+});
+
+test('a model that was taken off its service, and a visit to a version that cannot fix one', async () => {
+  const fixed = { engine: 'openai', providerId: 'svc', model: 'two' }, base = { activeProvider: 'svc', newThreadEngine: 'fixed', newThreadRoute: fixed, lastUsedEngineRoute: null }, read = raw => s.normalizeConfig(raw).config;
+  const route = service => read({ ...base, providers: [{ ...provider, ...service }] }).newThreadRoute;
+  assert.deepEqual(route({ models: ['one'], hiddenModels: ['two'] }), { ...fixed, model: 'one' }, 'the model its service has now');
+  assert.deepEqual(route({ models: ['one'] }), fixed, 'a list that does not name it says nothing: lists are not always whole');
+  await s.writeConfig(read({ ...base, providers: [provider] }));
+  const file = path.join(data, 'config.json'), disk = JSON.parse(fs.readFileSync(file, 'utf8')); assert.equal(disk.newThreadEngine, 'fixed');
+  // What a version before 4.0 leaves: 'last' for the word it does not know, and the route it does not know as it was.
+  fs.writeFileSync(file, JSON.stringify({ ...disk, newThreadEngine: 'last' })); s.__eval('invalidateConfigReads()');
+  const back = await s.readConfig(); assert.deepEqual([back.newThreadEngine, back.newThreadRoute], ['fixed', fixed]);
+  assert.equal(read({ ...base, newThreadEngine: 'global', providers: [provider] }).newThreadRoute, null, 'there somebody chose the other way');
 });
 
 test('an answer that names no engine says nothing about who answered: the one before it does', async () => {

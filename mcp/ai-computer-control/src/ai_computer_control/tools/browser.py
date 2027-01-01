@@ -23,6 +23,7 @@ import time
 
 from ai_computer_control.server import mcp
 from ai_computer_control.utils.optional import module_available
+from ai_computer_control.utils.sharing import SHARE
 
 # Optional dependency; probed WITHOUT importing (playwright pulls in greenlet/pyee/...). The real import runs
 # when a session is first started (see _ensure_browser); the server must still start without it.
@@ -134,12 +135,17 @@ async def _ensure_browser(mode: str | None = None):
             "use desktop screenshot + UIA/OCR tools, or choose managed/custom/CDP browser mode"
         )
     if _page is None or _page.is_closed():
+        starts = chosen != "cdp" and (_browser is None or not _browser.is_connected())
+        if starts:      # a browser comes up on the screen
+            SHARE.popping(starts=True)
         if _playwright is None:
             if async_playwright is None:  # first use: the real (lazy) import
                 from playwright.async_api import async_playwright as _ap  # type: ignore
                 async_playwright = _ap
             _playwright = await async_playwright().start()
         if _browser is None or not _browser.is_connected():
+            if starts:
+                SHARE.started()
             try:
                 if chosen == "cdp":
                     endpoint = os.environ.get("ACC_BROWSER_CDP_URL", "http://127.0.0.1:9222").strip()
@@ -169,6 +175,8 @@ def _all_pages():
     if _browser and _browser.is_connected():
         for ctx in _browser.contexts:
             pages.extend(ctx.pages)
+    if _backend == "cdp" and SHARE.refresh() and SHARE.on:
+        pages = [page for page in pages if page in _cdp_pages]      # the other tabs are the person's
     return pages
 
 
@@ -203,7 +211,9 @@ async def browser_open(url: str, new_tab: bool = True, mode: str | None = None) 
     chosen = str(mode or _configured_mode()).strip().lower()
     if chosen not in _MODES:
         return {"error": f"unknown browser mode: {chosen}", "modes": sorted(_MODES)}
+    SHARE.popping(starts=True)
     if chosen == "system":
+        SHARE.started()
         try:
             _system_open(url, new_tab)
             return {
@@ -536,7 +546,8 @@ async def browser_switch_tab(index: int) -> dict:
                 return {"error": f"tab index {index} out of range (0..{len(pages) - 1})", "count": len(pages)}
             _page = pages[int(index)]
             try:
-                await _page.bring_to_front()
+                if not SHARE.refresh():      # the tools do not need it in front, and the person may be at work
+                    await _page.bring_to_front()
             except Exception:
                 pass
             return {"success": True, "index": int(index), "url": _page.url, "title": await _page.title()}

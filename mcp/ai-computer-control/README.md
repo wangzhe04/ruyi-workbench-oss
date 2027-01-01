@@ -25,7 +25,7 @@
 | 批处理 | 2 | batch_actions / macro_run 一次调用跑多步 |
 | 音频提示 | 3 | beep / notify_attention / play_sound |
 | 桌面扩展 | 7 | 像素取色、剪贴板图像读写、显示器枚举、DPI、等待窗口/空闲 |
-| UI Automation (可选) | 4 | ui_inspect / ui_find / ui_invoke / ui_step（找、按、等、只回变化，一次做完；无 uiautomation 时优雅降级） |
+| UI Automation (可选) | 5 | ui_inspect / ui_find / ui_invoke / ui_step（找、按、等、只回变化，一次做完）/ ui_steps（一次几步，步步核对）；无 uiautomation 时优雅降级 |
 | OCR (可选) | 5 | ocr_image / ocr_screen / ocr_click / ocr_find_text / ocr_available_languages（无 winsdk 时降级） |
 | 视觉匹配 (可选) | 4 | find_template / find_all_templates / wait_for_image / vision_click（无 cv2 时降级） |
 | 观察与验证 | 2 | observe（一次拿截图+窗口+UIA+OCR）/ act_and_verify（操作后测量屏幕变化） |
@@ -37,7 +37,10 @@
 | 持久记忆 (v1.9) | 4 | memory_save / memory_read / memory_list / memory_delete（独立存储，腐败隔离） |
 | 推理辅助 (v1.9) | 1 | sequential_thinking（链式思考记录，支持修订/分支） |
 
-**共计 109 个工具**（v1.10.0；总数与分组由注册表实测导出，`tests/smoke_registry.py` 钉死）
+**共计 110 个工具**（v1.10.0；总数与分组由注册表实测导出，`tests/smoke_registry.py` 钉死）
+
+装了虚幻引擎的电脑上另有两个：`unreal_look`（编辑器和正在试玩的游戏现在怎样）和 `unreal_do`（在里面做几步）。不动鼠标、键盘和前台窗口，
+编辑器可以在别的窗口后面。没装虚幻的电脑上没有这两个，也没有它们的说明。实测数字和做法见 [docs/unreal.md](docs/unreal.md)。
 
 ### v1.9.1 中文 OCR 硬化 + 工具超时/卡死修复（如意工作台第86波，随 Escapade 2.4.1 发布）
 
@@ -88,6 +91,34 @@
   - 程序没有及时说出一个控件会什么，就不动手，不拿「按下」顶替要做的事。
   - 只能用鼠标点的控件，上面盖着别的窗口时不点。密码框里的字从不读、也不回。
   - 行为锁：`tests/smoke_ui_step.py`；`tests/smoke_ui_windows.py` 用自己开的小窗口真跑一遍（不进 CI，窗口一直在别的窗口后面）。
+- **一次几步**（4.0，`tools/ui_steps.py`）：
+  - 最多十步，每步就是一次 `ui_step`。做完一步核对一步，第一步对不上就停：该出现的字没出现、格子说不出自己现在是什么、没人提过的窗口弹了出来、前面填好的格子又变了，都算对不上。没有一步会自己重来。
+  - 回答分三份：`done`（做好的，不要再发一遍）、`stopped`（停在哪一步、为什么、动过手没有）、`left`（还剩哪些），加上窗口现在的样子 `there`。
+  - 发送、删除、付款、提交这一类（中英文按钮名，包括「要删除吗」下面的「是」）从不放在中间：前面的都做完，停在它前面，要单独用 `ui_step` 做。
+  - 不用真鼠标、真键盘。只能那样做的控件也停下来说明。`ui_step`、`ui_invoke` 退到真鼠标、真键盘时，回答里用 `used` 写明。
+  - 写错的调用（步数太多、没有名字、不认识的参数）一步也不做。不能放进 `batch_actions`。
+  - 行为锁：`tests/smoke_ui_steps.py`。
+- **和人共用一张桌面**（4.0，`utils/sharing.py`）：
+  - 只在工作台往 `hands.json` 写了 `sharing: true` 时起作用。没有它，除了停止键，什么都不拦：别的程序里没有地方能点「交给如意」。
+  - 人交出什么，由工作台写进 `hands-given.json`：`{desktop: {at}, windows: [{handle, pid, born, at}], screen: {id, arrangement}}`。
+    这边只读，没有工具能改它。`at` 是交出的时刻，`born` 是那个进程启动的时刻，免得 Windows 把同一个号给了别的窗口。
+  - 窗口归人、归如意、交出来的、空着的，四种。不确定就算人的：组件刚启动时，看得见的窗口都先算人的。
+    「最近五分钟」只算人在电脑前的时间，人走开了不算。
+  - 空着的窗口可以按控件、填内容；关窗口要是如意自己的或交出来的；真鼠标、真键盘、把窗口叫到前面，都要交出来。
+  - 不该动时不发任何事件，回答带 `held_back`：`window`、`desktop`、`screen` 要人交出来；`busy` 人正在用；`locked` 有程序锁住了鼠标；
+    `look_first` 先看一眼；`presenting` 人在演示；`own` 是如意自己的窗口；`not_lent` 那是人的屏。`window` 里写明是哪个窗口。
+  - 交出来以后一直在听：人按键、点鼠标就停，动鼠标只在如意正动手时算。说话键写在 `hands.json` 的 `talk_key`（虚拟键码的列表），只比对，不记。
+  - 窗口自己跳到前面，会放回后面，一次动作里每个窗口只放一次；第二次出现在前面，就当是人叫出来的。
+  - `presenting: true` 不需要 `sharing`。Windows 说不准别人看到的是哪块屏，所以除了借来的那块，哪里都不动。
+  - 行为锁：`tests/smoke_hand_over.py`、`tests/smoke_whose_window.py`、`tests/smoke_lent_screen.py`（三千多种随机排列）。
+- **只发给一个窗口**（4.0，`utils/behind.py`）：
+  - `mouse_click`、`press_key` 的 `behind` 写窗口的标题或编号：点击和按键作为消息只给它，它可以被挡住，光标和前台都不动。给游戏和自己画界面的程序用，
+    有名字的控件还是用 `ui_step`。
+  - 按键最长 30 秒，点击最多 3 次；被 Windows 放大的窗口不点。按键把窗口关掉了，回答里写 `closed`。
+  - 程序听不听，从外面看不出来，所以回答总要人再看一眼。带 Ctrl、Alt、Shift 的组合键发不了：程序会去问系统那些键按着没有。
+  - 停止键、归属、演示这些规矩和别的工具一样管它。按着的键，停下来时一定松开。
+  - 截图和移动窗口不再让别的窗口抢走前台：打开以后自己跳到前面的程序，马上重新最小化，并说明原因。
+  - 行为锁：`tests/smoke_behind.py`。
 - **几块屏幕**（2026-12 追加，`utils/screens.py`、`utils/pointer.py`）：
   - 只有一种单位：整个桌面上的真实像素。主屏从 (0, 0) 开始，它左边和上边的屏幕是负数。进程一启动就对 Windows 声明「每块屏幕按自己的像素看」，抢在 pyautogui 前面；以前两块屏缩放不同时，Windows 会悄悄换算其中一部分坐标，点击就偏。
   - 认屏幕认设备本身。`index` 还是从 0 数起，但跟着设备走：别的屏幕插上、拔掉，它不变；拔掉的那块报「不在了」，不会指到别的屏幕上。`monitor=` 也可以给 `list_monitors` 里的 `screen`（型号加四位字符）。
@@ -110,7 +141,7 @@
   - PDF：有页被切时最上层给 `truncated` 和 `cut_pages`，每页给 `total_chars`；没有文字层的页见 `no_text_pages`。
   - 别的程序占着的文件说「正被占用」，不说它坏了。
 - **pyproject 修正**：playwright/uiautomation/python-pptx/matplotlib 等可选依赖移入 extras（`browser`/`uia`/`pptx`/`charts`），硬依赖只剩真必需 9 件——依赖声明与「可选优雅降级」的实际行为对齐；`requirements_offline.txt` 保持全量不受影响。
-- **description 规范**：新工具全部遵守「何时用 + 何时别用 + 参数约定」；`tests/smoke_descriptions.py` 审计 109 件并硬锁新约定。
+- **description 规范**：新工具全部遵守「何时用 + 何时别用 + 参数约定」；`tests/smoke_descriptions.py` 审计 110 件并硬锁新约定。
 - 行为锁：`tests/smoke_v19.py`（53 断言）、`tests/smoke_toolsets.py`、`tests/smoke_descriptions.py`。
 
 ### v1.8.3 评审修复批（如意工作台 v1.7）
@@ -276,6 +307,7 @@ ai-computer-control/
 │   │   └── image_tools.py    # image_info / image_resize（v1.8）
 │   └── utils/
 │       ├── screens.py     # 屏幕在哪、是哪一块、位置还算不算数
+│       ├── sharing.py     # 窗口、鼠标键盘、屏幕现在归谁
 │       ├── pointer.py     # 指针到位了才点
 │       └── image.py       # 截图与编码（含 encode_with_budget 截图预算）
 ├── installer/

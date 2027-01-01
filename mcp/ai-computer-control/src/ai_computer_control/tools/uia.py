@@ -14,6 +14,7 @@ from functools import partial
 from ai_computer_control.server import mcp
 from ai_computer_control.utils import changes, front, screens, uia_rows
 from ai_computer_control.utils.hands import HANDS, Late, Term, adopt
+from ai_computer_control.utils.sharing import SHARE
 
 try:
     import uiautomation as auto  # type: ignore
@@ -539,9 +540,10 @@ _WITH_FIELD = frozenset({"ComboBox", "Spinner"})      # the keyboard is in the o
 _FOCUS_S = 0.5              # so long a program may need until the keyboard is in the field
 
 
-def _write_value(ctrl, text: str, sure=lambda *_: None) -> str:
+def _write_value(ctrl, text: str, sure=lambda *_: None, real=True) -> str:
     """Set a control's value; returns the method used. The next way is only tried when the one before cannot have done anything. `sure`: the last look
-    at the control (Look.sure), before each way, as it can take a while until the control says that it knows it."""
+    at the control (Look.sure), before each way, as it can take a while until the control says that it knows it. `real`: the last way, the real
+    keyboard, may be used."""
     kind = (_read(lambda: ctrl.ControlTypeName) or "").removesuffix("Control")
     if kind in _NO_FIELD:      # the old interface would write over the words of a label, and keys would go into whatever field has the keyboard
         raise Refused("these are only words and no field; nothing was written" if kind == "Text" else f"this is a {kind} and no field; nothing was written")
@@ -555,6 +557,9 @@ def _write_value(ctrl, text: str, sure=lambda *_: None) -> str:
     if not window:
         raise Refused("the control takes no text this way, and " + ("the window around it cannot be found" if kind in _TYPED else f"a {kind or 'control of no known kind'} is no field to type into")
                       + "; nothing was written", hint=_CLICK_AND_TYPE)
+    if not real:
+        raise Refused("this field takes text only from the real keyboard; nothing was written", needs="the real keyboard")
+    SHARE.bringing(window)
     _do(ctrl.SetFocus, sure)
     end = time.monotonic() + _FOCUS_S
     while not (there := has_keyboard(ctrl, kind)) and time.monotonic() < end:
@@ -660,6 +665,8 @@ class Look:
         self.pid = self.target = 0
         self.line = None
 
+    brings = False      # the act gives the control the keyboard, and with it brings its window to the front
+    real = True         # the real mouse and keyboard may be used when the control has no other way
     done = None         # what should become true; None: any change
     limit = changes.LIMIT_S
     every = None        # how often `deeper` is asked while nothing was seen; None: only before the answer that nothing changed
@@ -687,6 +694,7 @@ class Look:
                 raise Refused(f"the control is no longer in the chosen window; {so}")
             if not front.WINDOWS.enabled(self.window):
                 raise Refused(f"a dialog holds this window now; {so}")
+        (SHARE.bringing if self.brings else SHARE.controls)(self.target or self.window)
 
     def eyes(self):
         def reader(control, before=None):
@@ -770,6 +778,9 @@ def _click_center(ctrl, rect, arrangement, look):
     before the button goes down, because a menu may have opened under the pointer or the list have moved on."""
     from ai_computer_control.utils import pointer
     x, y, window = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2, _read(lambda: _window_of(ctrl)) or 0
+
+    if window:
+        SHARE.real(window)
 
     def free():
         if not window:
@@ -936,7 +947,7 @@ def _carry_out(act: str, ctrl, text: str, info: dict, look) -> dict:
     if act == "set_value":
         return _fill(ctrl, text, info, look)
     if act == "focus":
-        term = Term()
+        term, look.brings = Term(), True
         took = _run_bounded(lambda: _do(ctrl.SetFocus, look.sure), _ACTION_TIMEOUT_S, term=term)
         if took is _TIMEOUT_SENTINEL:
             return {"error": _timeout_note("SetFocus()") if term.begun else _SILENT, "control": info}
@@ -948,6 +959,8 @@ def _carry_out(act: str, ctrl, text: str, info: dict, look) -> dict:
 
 def _click(act: str, ctrl, info: dict, look) -> dict:
     """The mouse, for a control that cannot be invoked. A zero/offscreen rect makes the click a silent no-op, so re-check before clicking."""
+    if not look.real:
+        raise Refused("only the real mouse can press this control; nothing was done", needs="the real mouse")
     r = None
     try:
         r, tmo = _bounded_action(lambda: ctrl.BoundingRectangle, "BoundingRectangle read")
@@ -973,7 +986,7 @@ def _click(act: str, ctrl, info: dict, look) -> dict:
     if not sent["ok"]:
         return {**sent, "control": info}
     return {"success": True, "action": act, "control": info, **({"monitor": sent["monitor"]} if "monitor" in sent else {}),
-            "method": "mouse_click_fallback", "verified": False, **_told(look.watch)}
+            "method": "mouse_click_fallback", "used": "the real mouse: this control has no other way to be pressed", "verified": False, **_told(look.watch)}
 
 
 def _fill(ctrl, text: str, info: dict, look) -> dict:
@@ -990,7 +1003,7 @@ def _fill(ctrl, text: str, info: dict, look) -> dict:
         return conf["confirmed"] is True or conf["confirmed"] is None and time.perf_counter() - began > changes.BLIND_S
 
     try:
-        _, tmo = _act_and_look(lambda: how.update(method=_write_value(ctrl, text, look.sure)), "set_value", look, there, look.done and look.limit or 1.0)
+        _, tmo = _act_and_look(lambda: how.update(method=_write_value(ctrl, text, look.sure, look.real)), "set_value", look, there, look.done and look.limit or 1.0)
     except front.Moved as e:
         return {**e.answer("only a part of the text was typed into the field." if HANDS.sent > sent else "nothing was typed into the field."), "control": info}
     except Refused:
@@ -1011,7 +1024,8 @@ def _fill(ctrl, text: str, info: dict, look) -> dict:
                 "actual": conf.get("actual"), "read_back_via": conf.get("read_back_via"),
                 "method": how.get("method"), "control": info}
     out = {"success": True, "action": "set_value", "control": info, "method": how.get("method"),
-           "confirmed": conf["confirmed"], "verified": conf["confirmed"] is True}
+           "confirmed": conf["confirmed"], "verified": conf["confirmed"] is True,
+           **({"used": "the real keyboard: this field takes text in no other way"} if how.get("method") == "sendkeys" else {})}
     for key in ("note", "read_back_via"):
         if conf.get(key):
             out[key] = conf[key]
