@@ -25,12 +25,13 @@ const ONE_SECOND = 16000;
 // unsaid() → { name, run } when a recognizer is here whose registration does not say that nothing leaves this computer; run leads to where it is updated.
 // line(): js/talk-line.js while a service that answers at once was chosen: what is said to Ruyi goes there first, and comes back as one of five calls.
 // here(words, begun, late), other(id, words, { begun, no }), steward(words, fresh), aim(body), quiet(again): the ways out. again: the same word once more, which does nothing when the person has pressed "go on" meanwhile. They throw when the words were not taken; late(error): they were,
-// and did not arrive after all. others(yes): the microphone is held here, other windows are to hear nothing. reader: js/read-aloud.js. face: js/talk-face.js.
+// and did not arrive after all. may(): is live talk switched on, asked before the microphone is opened and once more before it is kept. opened(): waits until the thread that is just
+// being opened is there, or is not coming. others(yes): the microphone is held here, other windows are to hear nothing. reader: js/read-aloud.js. face: js/talk-face.js.
 export function createTalk({ config, ears, ear, cloud = () => false, place, rows = () => [], waits = () => '', hands = () => false, here, other, steward, aim, quiet, reader, face, t, line = () => null,
-  front = () => true, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms), drop = clearTimeout, keep = () => {}, others = () => {}, setup = () => {}, open = () => {}, show = () => {}, unsaid = () => null, errText = error => String(error?.message || error) }) {
+  front = () => true, may = () => true, opened = async () => {}, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms), drop = clearTimeout, keep = () => {}, others = () => {}, setup = () => {}, open = () => {}, show = () => {}, unsaid = () => null, errText = error => String(error?.message || error) }) {
   let listener = null, mine = null, listening = false, holding = false, starting = null, slow = false, soon = false, since = 0;
   let used = now(), talkUntil = 0, calledUntil = 0, named = false, away = false, strangers = 0, echoes = 0, chosen = null, chosenAt = '';
-  let waiting = null, chain = Promise.resolve(), generation = 0, lastVoice = now(), deafUntil = 0, cutAt = -TALK_TIMES.hand, cutWords = '';
+  let waiting = null, chain = Promise.resolve(), generation = 0, lastVoice = now(), deafUntil = 0, cutAt = -TALK_TIMES.hand, cutWords = '', heldAt = '';
   const looking = new Set();                // requests that ask whom a sentence is for
   const unfinished = new Set();             // sentences whose words have not come yet, or that nobody has been given yet
   const given = new Map(), toSay = [];      // threads that work on something that was said; what is to be read aloud once nobody speaks
@@ -66,19 +67,18 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
 
   /* ═════ the microphone ═════ */
   async function start() {
-    if (listener?.on) return true;
-    if (starting && begun === generation) return starting;       // one that was given up meanwhile is not waited for
+    if (!may()) return false; if (listener?.on) return true; if (starting && begun === generation) return starting;       // one that was given up meanwhile is not waited for
     const age = begun = generation;
     const own = starting = (async () => {
       let made = listener;                 // closed a moment ago, and still busy with what was said
       if (!made) {
-        const can = await ear(); if (age !== generation) return false;      // given up before the microphone was asked for
-        mine = can;
+        const can = await ear(); if (age !== generation || !may()) return false;      // given up before the microphone was asked for
+        if (can.on === false) { note({ text: t('error.code.talkOff') }); return false; } mine = can;
         if (!mine?.local && !cloud()) { const old = unsaid(); if (old) oldEar(old); else setup(); return false; }
         made = ears(mine?.local === true, events); made.guard = reader.reading(); echoes = 0;
       }
-      await made.open();
-      if (age !== generation) { if (made !== listener) made.shut(); else if (starting === own) made.mute(); return false; }
+      await made.open(() => age === generation && may());
+      if (age !== generation || !may()) { if (made !== listener) made.shut(); else if (starting === own) made.mute(); return false; }
       listener = made;
       return true;
     })();
@@ -116,7 +116,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     quick.leave(); paint();
   }
   async function hold() {
-    if (holding) return; holding = true; used = now(); hush(null); others(true); paint();
+    if (holding || !may()) return; holding = true; heldAt = key(place()); used = now(); hush(null); others(true); paint();
     const mine_ = holds += 1, ready = await start();
     if (mine_ !== holds) return;                // let go meanwhile, and taken into the hand again: that one counts
     if (!ready || !holding) { if (holding) { holding = false; others(false); } rest(); paint(); return; }
@@ -180,7 +180,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       paint();
     },
     // The microphone was taken into the hand while this was being said.
-    held(one) { Object.assign(one, { held: true, open: true, deaf: false }); paint(); },
+    held(one) { Object.assign(one, { held: true, open: true, deaf: false, to: target() }); paint(); },       // and it is for the box of that microphone
     words(one, text, { settled }) {
       if (!text || one.deaf || !one.held && isNoise(text, Boolean(overhear(one)))) return;
       const call = heardBy(text, one); let words = behind(call, text);
@@ -283,9 +283,11 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   }
 
   // It goes the way of typed words. What is refused comes back into the box, with the reason.
+  // A thread that was just being opened when it was said: it waits for it, for the page still has the one before in its hands. When it does not come, the sentence goes to it by its name.
   async function give(to, words, one) {
+    let at = place(); if (at.opening && key(at) === key(to)) { if (await above.there(opened, words)) { clearWords(); return 'refused'; } at = place(); }
     talking(one, one.held); clearWords();
-    const at = place(), inView = key(at) === key(to), open_ = to.kind === 'thread' ? waits(to.id) : '', yes = saysYes(words), no = open_ === 'permission' && inView && saysNo(words);
+    const inView = key(at) === key(to) && !at.opening, open_ = to.kind === 'thread' ? waits(to.id) : '', yes = saysYes(words), no = open_ === 'permission' && inView && saysNo(words);
     const asks = open_ === 'question' && (yes || isHard(words)) ? 'hard' : open_;        // 都删掉吧 is no answer for a voice either, and a bare yes says nothing of what it allows
     if (asks === 'hard' || asks === 'permission' && !no) { show(to.id); if (!yes) face.keep(words); note({ text: t(yes || asks === 'hard' ? 'talk.pressYes' : 'talk.waitsForYes') }); return 'press'; }
     learn(one);
@@ -377,7 +379,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     // The microphone is held in another window of Ruyi: what is heard here meanwhile is said there.
     deafen(yes) { deafUntil = yes ? now() + TALK_TIMES.talk : 0; if (yes && !holding) for (const one of unfinished) if (!one.done) one.deaf = true; },
     // Another thread is in view. A sentence that has its receiver keeps him: he was named.
-    moved() { clearWords(); paint(); },
+    moved() { if (holding && starting && key(place()) !== heldAt) release(); clearWords(); paint(); },       // the microphone is still being opened for a place that is not in front any more
     get on() { return listening; }, get holding() { return holding; },
     idle: () => chain,
   };
