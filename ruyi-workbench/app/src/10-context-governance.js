@@ -5080,7 +5080,7 @@ async function runSessionTurn(input) {
   // 出现时,盘上与活回合里读到的都已经是清过的。插话(/api/steer)不清:它进的是正在跑的那一回合。
   // 用户在管家右栏亲手打给这条线程的话(13bl → body.byUser)也是他亲口说的,同样清;它的来源也是 'http'。body.byUser 只由进程内给,HTTP 壳不转。
   if ((source === 'http' || source === 'steward' && body.byUser === true) && session.stewardTaint) delete session.stewardTaint;
-  if (source === 'steward' && input.carriedTaint && !session.stewardTaint) session.stewardTaint = input.carriedTaint;   // 13j stewardCarryTaint
+  if (source === 'steward' && input.carriedTaint) session.stewardTaint = stewardTaintJoined(session.stewardTaint, input.carriedTaint);   // 13j stewardCarryTaint
   // 后台代理唤醒的连续计数(见 scheduleAgentWake):不是唤醒自己起的回合(用户亲发、管家派、定时任务)都清零 —— 上限防的是
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
   // 同一个起手点也清「用户叫停过」表:用户重新说话了(或系统起了别的回合),此后后台代理收尾才可以再唤醒这条线程。
@@ -5169,7 +5169,7 @@ async function runSessionTurn(input) {
       taintedBy = stewardTaintInFlight.get(inFlightKey) || '';
       stewardTaintInFlight.delete(inFlightKey);
     }
-    if (evt && session && !session.stewardTaint
+    if (evt && session && (!session.stewardTaint || stewardTaintWeak(session.stewardTaint))
         && (taintedBy
           || (evt.type === 'subagent' && evt.state === 'start')
           || evt.type === 'agent_workflow')) {

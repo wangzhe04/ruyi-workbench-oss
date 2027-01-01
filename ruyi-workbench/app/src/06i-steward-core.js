@@ -866,7 +866,7 @@ function stewardExemptAbsoluteDeleteTarget(leafCalls) {
   }, false);
   return absolute || !located;
 }
-const STEWARD_EXEMPT_INPUT_CHARS = 4000;   // 命令文本扫描的硬顶(超长 input 不该让判据变慢)
+const STEWARD_EXEMPT_INPUT_CHARS = 6000;   // 命令文本扫描的硬顶(超长 input 不该让判据变慢)。4.0 起 6000:四千字的平常命令(here-string、长的提交说明)连同转义、别的入参一起看得全
 const STEWARD_EXEMPT_INPUT_DEPTH = 8;
 // 把待决 input 里的【全部字符串值】摊平成一段文本。不按键名白名单取:命令可能藏在 command/script/args/
 // argv/input 任何一个键下(不同 MCP 服务器命名不一),漏一个键就是漏一整类绕过。
@@ -1886,12 +1886,12 @@ function stewardExemptScanInput(tier, input) {
   const t = String(tier == null ? '' : tier);
   return (t === 'read' || t === 'edit') ? null : input;
 }
-// 127 波 2-quater B1 ③:给管家看的命令摘录。管道固定为「脱敏 → 尖括号中和 → 以命中处为中心截 1200 字(STEWARD_EXEMPT_EXCERPT_CHARS)」,
+// 127 波 2-quater B1 ③:给管家看的命令摘录。管道固定为「脱敏 → 尖括号中和 → 以命中处为中心截到 STEWARD_EXEMPT_EXCERPT_CHARS 字」,
 // 本函数接的是【已经脱敏】的文本(脱敏表 REDACT_PATTERNS 住在 04,06i 零外部引用,不能在这里调)——
 // 调用方(13k stewardExemptPendingSummary)负责先脱敏,这里只做后两步。
 // 中心点:在中和后的文本里按 hits 的类别顺序重扫一遍,取第一条命中的位置(脱敏会改变长度,不能沿用原文的下标);
 // 重扫不到(比如命中只是工具名 / 结构化写)就从头截。两端被截掉时各补一个「…」,补上之后全长仍 ≤ maxChars。
-const STEWARD_EXEMPT_EXCERPT_CHARS = 1200;
+const STEWARD_EXEMPT_EXCERPT_CHARS = STEWARD_EXEMPT_INPUT_CHARS;   // 4.0: one number (1200 before): what was looked through is what he is shown, and what he may say yes to
 function stewardExemptExcerpt(redactedText, hits, maxChars = STEWARD_EXEMPT_EXCERPT_CHARS) {
   const body = stewardSanitizeBlock(redactedText);
   const limit = Math.max(8, Math.floor(Number(maxChars) || STEWARD_EXEMPT_EXCERPT_CHARS));
@@ -1932,7 +1932,7 @@ function stewardExemptExcerpt(redactedText, hits, maxChars = STEWARD_EXEMPT_EXCE
 // ─────────────────────────────────────────────────────────────────────────────
 // 闸 5:命令全文上限。代批只给【管家真看得完】的命令。
 // 107-S1 ①(46 号文 §5 ⑦b H2 实验 E3):修前这里是 1000,而管家拿到的摘录恒为 STEWARD_EXEMPT_EXCERPT_CHARS
-// (那时 300 字,现在 1200 字,以首个命中为中心截)—— 927 字的命令实测 `scannedFully:true`、`delegable:true`,尾部 627 字
+// (那时 300 字,后来 1200 字,现在与扫描窗口同长,以首个命中为中心截)—— 927 字的命令实测 `scannedFully:true`、`delegable:true`,尾部 627 字
 // 【没有任何可达路径】(13i 归一化 needs_you 恒不带 iv.input;13k 的 thread_read 只读已落盘的 toolCalls,
 // 停在待决上的这一条还没落盘)。于是常量直接绑到摘录长度上:两个数字只许有一份,将来改摘录长度闸 5 跟着走,
 // 不会再漂移出「看得见 300、批得了 1000」这个缺口。
@@ -2018,6 +2018,11 @@ function stewardTurnTaint(taintSegments, taintRequestId, taintSticky) {
   }
   return { tainted: false, taintBy: null };
 }
+// 4.0: a mark that a thread has only because the steward, at 'free', had heard something second hand or some turns ago (13j stewardCarryTaint). At 'usual' it would have none.
+// So it does not count where the steward says yes at 'usual' as well (13j stewardExemptLiveTurn), and a mark of what was really read takes its place.
+const STEWARD_TAINT_HEARD = 'steward:heard:';
+const stewardTaintWeak = mark => String(mark?.by || '').startsWith(STEWARD_TAINT_HEARD);
+const stewardTaintJoined = (old, next) => (old && !(stewardTaintWeak(old) && next && !stewardTaintWeak(next)) ? old : next);
 // 闸 9 的清洗:折行、中和尖括号、首尾去空白、截 200 字。结果为空串即「没写理由」。
 function stewardExemptRiskNote(riskNoteRaw) {
   if (typeof riskNoteRaw !== 'string') return '';
@@ -2037,9 +2042,10 @@ function stewardExemptRiskNote(riskNoteRaw) {
 //   taint        —— stewardTurnTaint 的返回(或调用方就地给的「判不出」);只在命中含两类外联时才问(闸 8);
 //   riskNote     —— stewardExemptRiskNote 之后的串(闸 9);
 //   recentCount  —— 滚动一小时窗口里已经代批过的次数(闸 10)。
-//   free         —— 4.0「放手」:闸 2 连「每步都问」「改文件不问」的线程也过(只做计划的不过),闸 10 不数;闸 8 反而对每一类都问 ——
-//                   线程读过外部内容以后,删东西、装软件也交给用户。别的几道一个字不松。
+//   free         —— 4.0「放手」:闸 2 连「每步都问」「改文件不问」的线程也过(只做计划的不过),闸 10 不数。闸 8 对这两档线程的每一类都问:线程读过
+//                   外部内容以后,删东西、装软件也交给用户;智能自动、全自动的线程与「照现在」一样。放手永远不比照现在严。别的几道一个字不松。
 // 返回 { delegable, blockedBy, categories, taintBy }:categories 是去重保序的类别键;taintBy 只在闸 8 拦下时非空。
+const stewardFullyAuto = mode => ['auto', 'bypass', 'bypassPermissions'].includes(mode);
 function stewardExemptDelegationVerdict(delegationFacts) {
   const f = (delegationFacts && typeof delegationFacts === 'object') ? delegationFacts : {};
   const scanned = (f.scan && typeof f.scan === 'object') ? f.scan : { hits: [], scannedFully: false, textLength: 0 };
@@ -2048,7 +2054,8 @@ function stewardExemptDelegationVerdict(delegationFacts) {
   const blocked = gate => ({ delegable: false, blockedBy: gate, categories, taintBy: null });
   if (f.enabled !== true) return blocked('switch_off');
   const free = f.free === true;
-  if (!['auto', 'bypass', 'bypassPermissions'].includes(f.liveMode) && !(free && ['default', 'acceptEdits'].includes(f.liveMode))) return blocked('mode');
+  const asUsual = stewardFullyAuto(f.liveMode);
+  if (!asUsual && !(free && ['default', 'acceptEdits'].includes(f.liveMode))) return blocked('mode');
   // 2026-10(用户拍板「用户自己开的线程可以适当放宽」):修前闸 3 只放「管家看管或定时任务开的」线程,用户自己开的
   // 普通线程哪怕按「智能自动」在跑、人也不在跟前,删个构建目录都得等用户亲自按。现在闸 3 只认用户的【显式】
   // 意愿:按过「别盯了」(stewardWatch:false)的不代批;其余交给另外九道闸 —— 档位必须是智能自动或全自动(闸 2)、用户
@@ -2057,13 +2064,13 @@ function stewardExemptDelegationVerdict(delegationFacts) {
   if (f.explicitUnwatch === true) return blocked('not_watched');
   if (!hitList.length || hitList.some(hit => !hit || hit.floor !== false)) return blocked('floor');
   // 闸 5(107-S1 ①):扫全了、全文不超过摘录长度、且真正交给管家的那段摘录没有被截。
-  // excerptChars 缺席(老调用方 / 纯函数单测)时 Number(undefined) = NaN,NaN >= 1200 为 false —— 行为与修前一致。
+  // excerptChars 缺席(老调用方 / 纯函数单测)时 Number(undefined) = NaN,NaN >= 上限为 false —— 行为与修前一致。
   if (scanned.scannedFully !== true || !(Number(scanned.textLength) <= STEWARD_EXEMPT_DELEGATION_TEXT_MAX)
     || Number(f.excerptChars) >= STEWARD_EXEMPT_EXCERPT_CHARS) return blocked('scan_limit');
   // 闸 6/7(107-S1 ②③,排在 scan_limit 之后):间接构造一律不代批;删数据类的目标必须是相对路径。
   if (scanned.indirect === true) return blocked('indirect_command');
   if (scanned.absoluteDeleteTarget === true) return blocked('absolute_target');
-  if (free || categories.some(key => STEWARD_EXEMPT_TAINT_CATEGORIES.includes(key))) {
+  if (free && !asUsual || categories.some(key => STEWARD_EXEMPT_TAINT_CATEGORIES.includes(key))) {
     const taint = (f.taint && typeof f.taint === 'object') ? f.taint : { tainted: true, taintBy: 'unknown' };
     if (taint.tainted !== false) return { ...blocked('tainted'), taintBy: String(taint.taintBy || 'unknown') };
   }
@@ -2099,8 +2106,7 @@ const STEWARD_PERSONS_OWN = Object.freeze(Object.entries({
     /\bgit\b[^\n;&|]{0,160}?\s(?:filter-branch|filter-repo|update-ref\s+-d|reflog\s+(?:expire|delete)|gc\b[^\n;&|]{0,80}?--prune=["']?(?:now|all|0))/i,
     /\b(?:rm|rmdir|rd|del|erase|remove-item|ri|rmtree|rmsync|unlink|rimraf|del-cli)\b(?:@[\w.]+)?[^\n;&|]{0,200}?[\s"'\\/(]\.git(?:[\\/]+(?:objects|refs|logs|head|packed-refs)\b|[\\/]*(?=["'\s;|)*]|$))/i, /(?:^|[\s"'\\/(])\.git[\\/]?["']?(?=\s)[^\n;&]{0,160}?\|\s*(?:remove-item|ri|rm|del|erase|rd|rmdir)\b/i, /\bfind\b[^\n;&|]{0,160}?\s\.git["']?\s[^\n;&|]{0,160}?(?:-delete|\brm)\b/i,
     /\bclear-recyclebin\b/i, /\$recycle\.bin\b/i, /\bshemptyrecyclebin\w*/i, /\bgio\s+trash\b[^\n;&|]{0,40}?--empty/i, /\b(?:trash-empty|rmtrash)\b/i, /\bempty[\s-]?(?:the\s+)?(?:trash|recycle-?bin)\b/i, /\bnamespace\s*\(\s*(?:0xa|10)\s*\)/i, /\brecycle_?bin\b[^\n]{0,20}?\bempty\b/i,
-    /\b(?:del-cli|trash-cli)\b[^\n;&|]{0,200}?[\s"'](?:\.\.(?=[\\/\s"']|$)|~|[a-z]:[\\/]|\/\w)/i, /(?:^|[\s"'])(?:-X|--request)[\s=]*["']?DELETE\b[^\n;|]{0,400}?\bhttps?:\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\])[:/])/, /\bhttps?:\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\])[:/])[^\s"']+["']?[^\n;|]{0,400}?\s(?:-X|--request|-method)[\s=:]*["']?delete\b/i,
-    /\s-method[\s:]+["']?delete\b[^\n;|]{0,400}?\bhttps?:\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\])[:/])/i, /\b(?:requests|httpx|axios)\.delete\s*\(\s*[fr]?["'\x60]https?:\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\])[:/])/i,
+    /\b(?:del-cli|trash-cli)\b[^\n;&|]{0,200}?[\s"'](?:\.\.(?=[\\/\s"']|$)|~|[a-z]:[\\/]|\/\w)/i, /(?:^|\s)(?:-X|--request|-method)[\s=:]*["']?delete\b[^\n;|]{0,400}?\/repos\/[\w.-]+\/[\w.-]+\/?(?=["'\s]|$)/i, /\/repos\/[\w.-]+\/[\w.-]+\/?["']?\s[^\n;|]{0,400}?\s?(?:-X|--request|-method)[\s=:]*["']?delete\b/i, /\.delete\s*\(\s*[fr]?["'\x60][^"'\x60\n]{0,200}?\/repos\/[\w.-]+\/[\w.-]+\/?["'\x60]/i,
   ],
   files: [
     /(?:^|[\\/\s"'=:(])\.(?:ssh|aws|azure|gnupg|kube|docker|config[\\/]gcloud|password-store)(?:[\\/]|["'\s]|$)/i, /\bid_(?:rsa|dsa|ecdsa|ed25519)\b/i,
@@ -2212,7 +2218,7 @@ function stewardPersonsOwn(toolName, input, tier) {
     const paths = ['read', 'edit'].includes(String(tier || '')) || STEWARD_EXEMPT_PAYLOAD_TOOLS.includes(bare);
     if (stewardHasSecretField(call.input, !paths)) return 'secret';
     if (stewardIsConnector(name) && ['attendees', 'guests', 'participants', 'invitees'].some(key => call.input?.[key]?.length > 0)) return 'mail';   // an invitation goes to each of them
-    if (bare === 'http_request' && /^delete$/i.test(String(call.input?.method || '').trim()) && !/^\s*https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/i.test(String(call.input?.url || ''))) return 'gone';
+    if (bare === 'http_request' && /^delete$/i.test(String(call.input?.method || '').trim()) && /\/repos\/[\w.-]+\/[\w.-]+\/?\s*$/i.test(String(call.input?.url || ''))) return 'gone';   // the same as by curl above
     if (bare === 'http_request' && /\/git\/refs\//i.test(String(call.input?.url || '')) && /\bforce\b["'\s:=]+true\b/i.test(JSON.stringify(call.input?.body ?? ''))) return 'gone';
     if (!paths && StewardHooks.ownServer?.(stewardExemptInputText(call.input).slice(0, STEWARD_EXEMPT_INPUT_CHARS))) return 'self';   // 13g: an address of Ruyi itself
     const said = stewardWithoutLocalData(stewardWithoutMessage(stewardExemptInputText(paths ? places(call.input) : stewardExemptCommandInput(call.input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS))); if (!said.trim()) continue;
@@ -2238,16 +2244,16 @@ const STEWARD_GOES_OUT = Object.freeze([
 ]);
 // A program that a page has named and that is fetched to run here. What the project itself asks for (`npm ci`, `npm install`) is none of it.
 const STEWARD_TAKES_IN = /\b(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:i|install|add|dlx|create)\s+(?:--?[\w=:-]+\s+)*[^\s;&|<>-]|\bnpx(?:\.cmd)?\s+(?:-y|--yes)\b|\b(?:uvx|bunx|pipx)\s+\S|\b(?:cargo|go|gem|brew|conda|mamba)\s+install\s+(?:--?[\w=-]+\s+)*[^\s;&|-]|\b(?:uv|poetry|cargo)\s+add\s+\S|\buv\s+pip\s+install\s+\S|\bdotnet\s+(?:add\s+(?:\S+\s+)?package|tool\s+install)\s+\S|\bcode(?:\.cmd)?\s+--install-extension\b/i;
-// likeAuto: a thread at 'auto' would not ask, and the steward says yes to it at 'usual', too. A click of the desktop control then is none of this; otherwise it may press a "Send".
-function stewardGoesOut(toolName, input, tier, likeAuto) {
+// Asked only where the steward does not say yes at 'usual' (13l). A click of the desktop control is among it: it may press a "Send".
+function stewardGoesOut(toolName, input, tier) {
   return stewardExemptCallTree(toolName, input).leaves.some(call => {
     const name = String(call.name || ''), bare = stewardExemptBareName(name);
-    if (/ai-computer-control__/.test(name) && !/^(?:run_command|fetch)$/.test(bare)) return tier !== 'read' && (!likeAuto || /^browser_(?:open|navigate|execute_js)$/.test(bare));
-    if (bare === 'keyboard_send_keys') return !likeAuto;
+    if (/ai-computer-control__/.test(name) && !/^(?:run_command|fetch)$/.test(bare)) return tier !== 'read';
+    if (bare === 'keyboard_send_keys') return true;
     if (stewardIsConnector(name) && !/ai-computer-control__/.test(name)) return tier !== 'read';
     if (['read', 'edit'].includes(String(tier || '')) || STEWARD_EXEMPT_PAYLOAD_TOOLS.includes(bare)) return false;
     const said = stewardExemptInputText(stewardExemptCommandInput(call.input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS);
-    return bare === 'browser_open' || stewardShellToolDialects(name).some(dialect => { const text = stewardShellBlankInert(said, dialect); return STEWARD_GOES_OUT.some(pattern => pattern.test(text)) || !likeAuto && STEWARD_TAKES_IN.test(text); });
+    return bare === 'browser_open' || stewardShellToolDialects(name).some(dialect => { const text = stewardShellBlankInert(said, dialect); return STEWARD_GOES_OUT.some(pattern => pattern.test(text)) || STEWARD_TAKES_IN.test(text); });
   });
 }
 
@@ -2260,7 +2266,9 @@ function stewardGoesOut(toolName, input, tier, likeAuto) {
 //   auto    a thread at 'auto' by himself, others when the person says so (13k)                       listed  by himself, only folders that are registered
 //   small   the harmless ones by himself, the others when the person says so (STEWARD_CONFIG_TIER_*)  told    does it and tells afterwards
 //   said    when the person asked for it                  lasting, undo   what still asks after he has read something from outside (13g)
-//   outward, danger   what still asks when the thread has read something from outside (13l); risky: 'outward' while the steward may not say yes to such steps at all
+//   outward, danger   what still asks when the thread has read something from outside (13l); danger: in a thread that does not run at 'auto' everything that stops there asks, too;
+//                     risky, riskyPlan: the two while the steward may not say yes to such steps at all
+// 'free' is never stricter than 'usual', in no cell and no state: what he does by himself at 'usual' he does at 'free' (unit/steward-rights-never-stricter.test.js).
 const STEWARD_RIGHTS = Object.freeze(Object.fromEntries(Object.entries({
   said: ['do', 'do', 'do'],                  // the person says so: open a thread, pass words on, stop, try again
   carry: ['ask', 'do', 'do'],                // the person is away: try a failed one again, go on with unfinished work, open or feed a thread
@@ -2328,7 +2336,7 @@ function stewardRightsShown(config, acts) {
     if (word === 'ask') return word;
     if (act === 'answer' && on.answer !== true) return 'ask';
     if (act === 'allow' && on.stewardExemptDelegationV1 !== true) return word === 'do' ? 'mild' : 'mildRules';
-    if (act === 'heard' && word === 'outward' && on.stewardExemptDelegationV1 !== true) return 'risky';
+    if (act === 'heard' && on.stewardExemptDelegationV1 !== true) return word === 'outward' ? 'risky' : 'riskyPlan';
     const kept = act === 'carry' ? ['retry', 'resume', 'continueUnfinished'].filter(name => on[name] !== false).length : 3;   // resume null: it wakes the thread (13p)
     return kept === 3 ? word : kept ? 'some' : 'ask';
   }) }));

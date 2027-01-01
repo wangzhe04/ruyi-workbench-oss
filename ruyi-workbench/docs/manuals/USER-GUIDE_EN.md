@@ -911,14 +911,16 @@ is written, and some ways of writing are not recognized.
 **What a web page, a file, a mail or a thread says is never taken for your instruction, and never gives the steward more
 rights.** At Free hand:
 
-- Once the steward has read a web page or a file, it asks you before anything that cannot be undone, and before stopping a thread,
-  answering a question, changing a setting, remembering something, or creating or deleting a scheduled task.
-- Once a thread has read a web page, it needs your yes for a plan, to delete, push, send, go online, install or close
-  programs, and to change something through a connector.
-- Once the steward has read what such a thread wrote, the same steps of other threads need your yes as well, and so do
-  changing a setting, remembering something and creating a scheduled task.
-- All this holds until you next say something. After that the steward goes on as usual, but what cannot be undone and was not
-  asked for in that message still comes to you.
+- In the turn in which the steward has read a web page or a file, it asks you before anything that cannot be undone, and before
+  stopping a thread, answering a question, changing a setting, remembering something, or creating or deleting a scheduled task.
+  If your message asked for stopping a thread or deleting a scheduled task, it does so directly.
+- Once a thread has read a web page, it needs your yes to push, send or go online. Threads on "Asks every step" and "Changes
+  files freely" also need it for a plan, to delete, install or close programs, and to change something through a connector.
+- Once the steward has read a web page, or what such a thread wrote, threads on "Asks every step" and "Changes files freely"
+  need your yes for the same steps until you next say something.
+- After you have spoken again, the steward goes on as usual.
+
+Whatever the steward does by itself at Usual, it also does by itself at Free hand.
 
 At Free hand the steward also says yes to an ordinary `git push` or `docker push` and to requests that go out. If you do not want
 that, untick "Let the steward approve some requests under its rules" under "Adjust one by one"; the rest stays as it is.
@@ -947,7 +949,7 @@ check says no, you get a button. The check can be wrong, so sometimes you still 
 clearly asked for.
 
 **After the steward read external content.** In that turn, changing settings, writing memory and approving requests become
-buttons. Opening threads and passing on messages go on as usual, but when such a thread wants to send something out, push to
+buttons, and it stops a thread or deletes a scheduled task only if your message asked for it. Opening threads and passing on messages go on as usual, but when such a thread wants to send something out, push to
 a remote or reach the internet, it still waits for you.
 
 **When a thread asks a question while you are away**, the steward answers only in two cases:
@@ -978,9 +980,8 @@ that button for you within the rules**, so a scheduled task does not sit blocked
    of you (the permission dialog, the pending-items tray or the right pane), the steward stays out of it** — that one
    waits for your own hand until you minimize it or have been away for more than a minute.
 4. **Not one** of the matched rules is a floor item (floor items are listed below).
-5. The command text was **scanned in full** and is no longer than **the 1,200 characters the steward can actually
-   see** — what it receives is a 1,200-character excerpt of the command, so a command that is too long, a scan that
-   was truncated, or an excerpt that was itself cut off all block delegation: **it may not approve what it
+5. The command text was **scanned in full** and **the steward sees all of it** (up to 6,000 characters, so a long command
+   of 4,000 fits). A longer one, or one whose scan was cut off, blocks delegation: **it may not approve what it
    cannot see**.
 6. The command contains no **concatenation, encoding, or evaluation** — indirect constructions such as
    `& ('shut' + 'down')`, which spell a keyword out at run time. The rules cannot tell what such a command really

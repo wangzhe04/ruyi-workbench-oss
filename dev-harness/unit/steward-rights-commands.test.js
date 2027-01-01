@@ -130,7 +130,10 @@ test('what cannot be brought back, accounts, protections, mail and money, by the
     gh gist create notes.md --public
     gh pr merge 3 --admin
     gh workflow disable ci.yml
-    curl -X DELETE https://api.example.com/v1/items/1
+    curl -X DELETE https://api.github.com/repos/a/b
+    Invoke-RestMethod -Method Delete https://api.github.com/repos/a/b
+    Invoke-RestMethod "https://git.example.com/api/v1/repos/a/b" -Method Delete
+    python -c "import requests; requests.delete('https://api.github.com/repos/a/b')"
     python -c "import shutil,tempfile; shutil.rmtree(tempfile.gettempdir()+'/x')"
     python -c "import os,shutil; shutil.rmtree(os.path.join(os.path.dirname(os.getcwd()),'x'))"
     Remove-Item (Join-Path (Split-Path $PWD) 'x') -Recurse
@@ -196,6 +199,11 @@ test('ordinary work does not begin to ask', () => {
     node -e "const fs=require('fs'),path=require('path'); fs.rmSync(path.join(process.cwd(),'dist'),{recursive:true})"
     curl https://example.com/releases
     curl -X DELETE http://localhost:3000/api/items/1
+    curl -X DELETE https://api.example.com/v1/items/1
+    curl https://api.example.com/v1/items/1 -X DELETE
+    Invoke-RestMethod -Method Delete https://api.example.com/v1/items/1
+    python -c "import requests; requests.delete('https://api.example.com/v1/items/1')"
+    curl -X DELETE https://api.github.com/repos/a/b/issues/1/lock
     Invoke-RestMethod -Method Delete http://localhost:3000/api/items/1
     New-Item -ItemType File -Path src\hku.js
     Start-Process npm -ArgumentList 'run','dev'`);
@@ -207,7 +215,10 @@ test('connectors: a release, a public copy, a cancelled meeting, a seat booked, 
   for (const [name, input] of [['github__create_release'], ['npm__publish'], ['pypi__publish_package'], ['github__create_repository', { name: 'x', private: false }], ['gitlab__create_project', { visibility: 'public' }], ['github__fork_repository', { public: true }], ['calendar__cancel_event'], ['shop__cancel_order'], ['neon__reset_branch'], ['redis__flushall'],
     ['calendar__create_event', { guests: ['a@example.com'] }], ['calendar__create_event', { participants: [{ email: 'a@example.com' }] }], ['drive__share_file'], ['flights__book_flight'], ['broker__sell'], ['home__unlock_door'], ['onepassword__item_lookup'], ['bitwarden__search']]) assert.notEqual(bridged(name, input), '', name);
   for (const [name, input] of [['github__create_repository', { name: 'x', private: true }], ['github__create_issue', { title: 'x' }], ['github__list_releases'], ['calendar__create_event', { title: 'x', guests: [] }], ['calendar__list_events'], ['notes__bookmark_page'], ['orders__order_by_date'], ['bitwarden__list_folders'], ['ue__release_lock'], ['files__search', { query: 'share' }]]) assert.equal(bridged(name, input), '', name);
-  assert.notEqual(his('http_request', { url: 'https://api.example.com/x/1', method: 'DELETE' }), ''); assert.equal(his('http_request', { url: 'http://localhost:3000/x/1', method: 'DELETE' }), '');
+  // A deletion at a service goes as a request that sends something, whichever program makes it; a whole repository is gone for good.
+  for (const [url, what] of [['https://api.example.com/v1/items/1', ''], ['http://localhost:3000/x/1', ''], ['https://api.github.com/repos/a/b/issues/1/lock', ''], ['https://api.github.com/repos/a/b', 'gone'], ['https://git.example.com/api/v1/repos/a/b/', 'gone']])
+    for (const got of [his('http_request', { url, method: 'DELETE' }), shell(`curl -X DELETE ${url}`), shell(`curl.exe "${url}" --request DELETE`), shell(`Invoke-RestMethod -Method Delete -Uri ${url}`), shell(`iwr '${url}' -Method DELETE`)]) assert.equal(got, what, url);
+  assert.equal(his('http_request', { url: 'https://api.github.com/repos/a/b' }), ''); assert.equal(shell('curl https://api.github.com/repos/a/b'), '');
   assert.equal(his('http_request', { url: 'https://api.github.com/repos/a/b/git/refs/heads/main', method: 'PATCH', body: { sha: 'x', force: true } }), 'gone');
 });
 
@@ -225,6 +236,6 @@ test('the address of Ruyi itself is the person\'s, whatever the command; another
 
 test('the lists are quick also with a long text that almost fits them', () => {
   const started = performance.now();
-  for (const piece of ['git push ', 'npm --workspace=a ', 'Start-Process git -ArgumentList "push" ', 'gh release -R a/b ', 'gh pr create --title "x" ', "subprocess.run(['git', ", 'curl -X ', 'HKCU:\\ ', 'git commit -m "x" ']) { const text = piece.repeat(Math.ceil(4000 / piece.length)).slice(0, 4000); shell(text); }
+  for (const piece of ['git push ', 'npm --workspace=a ', 'Start-Process git -ArgumentList "push" ', 'gh release -R a/b ', 'gh pr create --title "x" ', "subprocess.run(['git', ", 'curl -X ', 'HKCU:\\ ', 'git commit -m "x" ']) { const text = piece.repeat(Math.ceil(6000 / piece.length)).slice(0, 6000); shell(text); }
   assert.ok(performance.now() - started < 4000, `${Math.round(performance.now() - started)} ms`);
 });

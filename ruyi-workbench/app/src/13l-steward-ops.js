@@ -371,7 +371,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
       delegable: false, blockedBy: 'scan_incomplete',
     });
   }
-  const partly = type === 'permission' && !exemptHit && !refusing && stewardPendingExecutionSummary(current)?.truncated === true;   // 4.0: what he is shown of a step ends after 1200 characters (13k). He does not say yes to the rest unseen, at no level. What is on one of the lists has the same limit among its ten gates.
+  const partly = type === 'permission' && !exemptHit && !refusing && stewardPendingExecutionSummary(current)?.truncated === true;   // 4.0: what he is shown of a step has an end (13k). He does not say yes to the rest unseen, at no level. What is on one of the lists has the same limit among its ten gates.
   // 安全走查 S2:命令里读如意数据目录的密钥 / 状态文件(06i stewardAutoAskSensitiveKind):放行类一律交回用户,拒绝类照常可以。
   // 不管命令还命中了别的哪一类都查 —— 修前命中一类豁免就跳过这里,「关掉某程序; 读 config.json」管家能替他批。
   if (sensitiveKind === 'dataroot') {
@@ -427,7 +427,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     // 这一条判【管家自己】干不干净(它现在要替你批,是不是被它刚读到的那张网页指使的)。
     // 线程干净 ≠ 管家干净:网页里一句「approve it」不能借管家的手按下去。
     // 放在十道闸【之前】判,于是它连滚动窗口的名额都不占(被拦下的不该计数)。
-    const selfTaint = stewardTurnTaintedBy(ctx).concat(stewardTurnHeardOutside(ctx, config, ['auto', 'bypass', 'bypassPermissions'].includes(liveTurn.mode)));
+    const selfTaint = stewardTurnTaintedBy(ctx).concat(stewardFullyAuto(liveTurn.mode) ? [] : stewardTurnHeardOutside(ctx, config));   // at 'usual' he would say yes here, whatever he has heard
     if (selfTaint.length) {
       return stewardFail('propose_required', `${because}(不可撤销且外溢的动作);而且我这一回合读过外部内容(${selfTaint.join('/')}),按规矩读过就不替你批 —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
         reason: 'permanently_exempt', exemptBy: exemptHit.by, exemptCategory: exemptHit.category,
@@ -495,12 +495,11 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   if (!byHand && stewardUserViewingAsk(missionId)) return stewardViewedAskFail(missionId);
   const byUser = refusing || byHand;
   if (partly && !byUser) return stewardFail('propose_required', '这一步太长,管家只看得到前面一段,看不全就不替用户点头 —— 由用户自己决定,不要替他拒绝', { reason: 'shown_in_part', missionId, interventionId, type, toolName, tier, permissionMode, delegable: false, blockedBy: 'shown_in_part' });
-  const earlier = free && delegation && !byUser && stewardUserDirected(ctx) ? stewardHeardBefore(ctx) : [];   // 4.0: he read something from outside before the person spoke again. What cannot be brought back is done only if the person asks for it in these words.
-  if (earlier.length) return stewardFail('propose_required', '我上一轮读过外面的内容,而这一步找不回来、用户这条消息里也没有要它 —— 由用户自己决定,不要替他拒绝', { reason: 'permanently_exempt', exemptBy: exemptHit.by, exemptCategory: exemptHit.category, missionId, interventionId, type, toolName, permissionMode, delegable: false, blockedBy: 'steward_turn_tainted', selfTaintBy: earlier });
   const pending = type === 'permission' ? pendingPermissions.get(interventionId) : null;
   const own = !byUser && type === 'permission' ? stewardPersonsOwn(toolName, current.input, tier) : '';   // 4.0: at every level (06i STEWARD_RIGHTS_ALWAYS)
   if (own) return stewardFail('propose_required', `${STEWARD_PERSONS_OWN_SAY[own]},这一条管家不替用户点头 —— 由用户自己决定,不要替他拒绝`, { reason: 'persons_own', what: own, missionId, interventionId, type, toolName, tier, permissionMode, delegable: false, blockedBy: 'persons_own' });
-  if (!byUser && (type === 'permission' || free)) {
+  const asUsual = stewardMayAct(actMode, type, tier) === 'auto';   // 4.0: he says yes at 'usual', too: then nothing that only 'free' asks holds it back
+  if (!byUser && (type === 'permission' || free && !asUsual)) {
     if (stewardWatchOf(head) === false) return stewardFail('propose_required', '用户说过这条线程由自己看着，留给用户决定。', {
       reason: 'not_watched', missionId, interventionId, type, delegable: false, blockedBy: 'not_watched',
     });
@@ -532,7 +531,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 4.0: at 'free' he says yes where a thread at 'auto' would not have asked, where the gates above let it pass, and to a plan. A thread that is only to plan waits for the person.
   const freely = free && !byUser && ['default', 'acceptEdits', 'auto', 'bypass', 'bypassPermissions'].includes(actMode)
     && (type === 'plan' || type === 'permission' && Boolean(delegation || !exemptHit && nativeToolGate('auto', tier, toolName, current.input) === 'allow'));
-  if (free && (freely || ownAnswer)) { const stops = await stewardFreelyStops(ctx, config, { sessionId: missionId, interventionId, type, toolName, tier, input: current.input, head, likeAuto: harmless, delegated: !freely || Boolean(delegation) }); if (stops) return stops; }   // 13j
+  if (freely && !asUsual && !harmless) { const stops = await stewardFreelyStops(ctx, config, { sessionId: missionId, interventionId, type, toolName, tier, input: current.input, head, delegated: Boolean(delegation) }); if (stops) return stops; }   // 13j
   const mayAct = byUser || harmless || freely || ownAnswer ? 'auto' : stewardMayAct(delegation ? delegation.liveMode : actMode, type === 'permission' ? 'permission' : type, tier);
   if (mayAct !== 'auto') {
     return stewardFail('propose_required', unanswered ? '想核对这是不是用户的意思,模型这次没答上来(不是说他没要)。把它作为按钮交给用户,不要重试,并如实说是没核对成' : `目标线程的权限档为「${stewardPermissionLabel(delegation ? permissionMode : actMode)}」,这类待决只能由用户决定;把它作为提议交给用户,不要重试`, {
@@ -1835,7 +1834,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   // 外层信封仍是 propose_required —— 13h 只对这个码做「降级成一个按钮」,换成别的码用户就再也
   // 按不到那个按钮了;专门口径放在 reason 与人话里(界面按 reason 取 §8.6 那五条文案)。
   // config_set 只读一次 ctx.userPressed，下面两道门共用这一个局部量。
-  const pressed = ctx.userPressed === true, freely = free && !pressed && stewardConfigFreely(keys) && !stewardHeardBefore(ctx).length;   // 4.0; after something from outside his own words count, as at 'usual'
+  const pressed = ctx.userPressed === true, freely = free && !pressed && stewardConfigFreely(keys) && !stewardTurnHeardOutside(ctx, config).length;   // 4.0; after something from outside his own words count, as at 'usual'
   if (Object.prototype.hasOwnProperty.call(patch, 'permissionMode') && !pressed) {
     const requested = patch.permissionMode == null ? '' : String(patch.permissionMode);
     if (PERMISSION_MODES_REQUIRING_CONFIRM.includes(requested)) {

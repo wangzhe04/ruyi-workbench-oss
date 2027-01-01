@@ -326,11 +326,11 @@ function stewardNoLonger(toolName, args, ctx, config, now, needs = [], where = {
   return less ? stewardFail('propose_required', '刚才核对的时候,用户改了管家权限或者关掉了这一项;这一步先交给用户,不要重试', { reason: 'changed_meanwhile', ...where }) : null;
 }
 async function stewardStillMay(toolName, args, ctx, config, needs, where) { return stewardNoLonger(toolName, args, ctx, config, await readConfig(), needs, where); }
-// He has read something from outside in this turn. Stopping a thread, and deleting a scheduled task, cannot be taken back: only if the person asks for it in this message.
-async function stewardEndingStops(toolName, args, ctx, config) {
-  const level = stewardRightsLevel(config), stops = level === 'free' && (toolName === 'steward_thread_stop' || toolName === 'steward_run_action' && args.action === 'stop');
-  if (!stops && !(toolName === 'steward_schedule_delete' && level !== 'careful') || ctx?.userPressed === true) return null;
-  const by = [...new Set([...stewardTurnTaintedBy(ctx), ...stewardTurnHeardNow(ctx)])]; if (!by.length) return null;
+// He has read something from outside in this turn himself. Stopping a thread, and deleting a scheduled task, cannot be taken back: only if the person asks for it in this message, at every level.
+// What a thread has told him does not count here: a thread that has read the web and runs away with the money must be stopped.
+async function stewardEndingStops(toolName, args, ctx) {
+  const stops = toolName === 'steward_thread_stop' || toolName === 'steward_run_action' && args.action === 'stop'; if (!stops && toolName !== 'steward_schedule_delete' || ctx?.userPressed === true) return null;
+  const by = stewardTurnTaintedBy(ctx); if (!by.length) return null;
   const title = stops ? '' : (await StewardHooks.scheduleTitle?.(args.id)) || '', check = stewardUserDirected(ctx) && (stops || title) ? await StewardHooks.userAskedFor(ctx, undefined, { kind: stops ? 'stop' : 'unschedule', sessionId: safeSessionId(args.sessionId), title, heard: true }) : { asked: false };
   return check.asked ? null : stewardFail('propose_required', `我这一回合读过外部内容(${by.join('/')}),而这一步撤不回来,用户这条消息里也没有要它。把它作为按钮交给用户,不要重试`, { reason: 'steward_turn_tainted', selfTaintBy: by, tool: toolName, ...(check.answered === false ? { unanswered: true } : {}) });
 }
@@ -397,7 +397,7 @@ function stewardToolHandler(toolName, impl) {
       if (typeProblems.length) return stewardFail('invalid_request', `${toolName}: ${typeProblems.join('; ')}`);
       const turnCtx = stewardWithTurnTrigger(ctx);
       if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx, config)) {
-        const taintedBy = stewardTurnTaintedBy(turnCtx).concat(stewardLastingHeard(toolName, turnCtx, config));
+        const taintedBy = stewardTurnTaintedBy(turnCtx);
         if (taintedBy.length) {
           return stewardFail('propose_required', `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手 —— ${toolName} 这一步请你确认`, {
             reason: 'steward_turn_tainted', delegable: false, blockedBy: 'steward_turn_tainted', selfTaintBy: taintedBy, tool: toolName,
@@ -413,7 +413,7 @@ function stewardToolHandler(toolName, impl) {
       if (held) return held;
       const stops = toolName === 'steward_decide' ? null : stewardRightStops(toolName, clean, turnCtx, config);   // 4.0; steward_decide asks it in 13l, where a yes that was stopped is remembered
       if (stops) return stops;
-      const ends = stewardSwitchStops(toolName, clean, turnCtx, config) || await stewardEndingStops(toolName, clean, turnCtx, config); if (ends) return ends;
+      const ends = stewardSwitchStops(toolName, clean, turnCtx, config) || await stewardEndingStops(toolName, clean, turnCtx); if (ends) return ends;
       if (STEWARD_DECISION_TOOLS.has(toolName)) await stewardPreflightDecision();
       if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask' || toolName === 'steward_thread_continue')) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));

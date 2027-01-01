@@ -143,7 +143,7 @@ function putIv(sessionId, id, extra) {
 test('[D] 管家不代批:看不全的命令(垫 4000 空格 / 嵌套过深)与打本机内网的 http_request', async () => {
   writeCfg(baseCfg());
   craftThread('w4thread', 'auto');
-  putIv('w4thread', 'iv_padded', { toolName: 'script_run', tier: 'exec', input: { language: 'powershell', code: ' '.repeat(4100) + 'git push --force origin main' } });
+  putIv('w4thread', 'iv_padded', { toolName: 'script_run', tier: 'exec', input: { language: 'powershell', code: ' '.repeat(6100) + 'git push --force origin main' } });
   let nested = { command: 'git push --force origin main' };
   for (let i = 0; i < 6; i++) nested = { wrap: nested };
   putIv('w4thread', 'iv_nested', { toolName: 'shell_send', tier: 'exec', input: nested });

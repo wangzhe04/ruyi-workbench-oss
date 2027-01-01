@@ -69,10 +69,16 @@ test('1 a button for a yes stands for the request in the state in which it was s
 });
 
 test('2 a step of which he is shown the beginning only goes to the person, at every level', async () => {
-  const long = `node build.js ${'--define=a '.repeat(140)}`, short = `node build.js ${'--define=a '.repeat(80)}`; assert.ok(long.length > 1200 && short.length < 1100);
-  for (const [to, mode] of [['free', 'default'], ['free', 'acceptEdits'], ['free', 'auto'], ['usual', 'auto']]) { await level(to); const one = await run(long, { mode }), out = await say(one); assert.deepEqual([out.error, out.reason], ['propose_required', 'shown_in_part'], `${to} ${mode}`); assert.ok(s.pendingPermissions.has(one.requestId)); assert.equal((await say(await run(short, { mode }))).ok, true, `${to} ${mode}`); }
+  const long = `node build.js ${'--define=a '.repeat(600)}`, lines = n => Array.from({ length: Math.ceil(n / 50) }, (_, i) => `${String(i).padStart(3, '0')} a line with "quotes", a \\ and 中文字 in between.`).join('\n').slice(0, n);
+  // Ordinary long ones, up to four thousand characters, are shown whole and nobody is asked because of their length.
+  const ordinary = { 'a long line': `node build.js ${'--define=a '.repeat(362)}`, 'a text for a file': `@"\n${lines(3950)}\n"@ | Set-Content notes.md`, 'the same for a shell': `cat > notes.md <<'EOT'\n${lines(3950)}\nEOT`, 'a commit message': `git commit -m @'\n${lines(3950)}\n'@`, 'and the push after it': `git commit -m @'\n${lines(3900)}\n'@; git push origin main`, 'a message in Chinese': `git commit -m "${'把说明写清楚。'.repeat(560)}"` };
+  for (const [name, command] of Object.entries(ordinary)) assert.ok(command.length > 3900 && command.length <= 4000, `${name} ${command.length}`); assert.ok(long.length > 6000);
+  for (const [to, mode] of [['free', 'default'], ['free', 'acceptEdits'], ['free', 'auto'], ['usual', 'auto']]) {
+    await level(to); const one = await run(long, { mode }), out = await say(one); assert.deepEqual([out.error, out.reason], ['propose_required', 'shown_in_part'], `${to} ${mode}`); assert.ok(s.pendingPermissions.has(one.requestId));
+    for (const [name, command] of Object.entries(ordinary)) { const got = await say(await run(command, { mode })); assert.equal(got.ok, true, `${to} ${mode} ${name}: ${JSON.stringify(got)}`); }
+  }
   await level('free'); const shown = async command => s.stewardExemptCommandBlock((await s.stewardEnrichInboxRows([{ kind: 'needs_you', sessionId: id, payload: { interventionType: 'permission', interventionId: (await run(command)).requestId } }]))[0], '周报', true);
-  assert.match(await shown(long), /放行由用户决定/); assert.match(await shown(short), /这一条归你/);
+  assert.match(await shown(long), /放行由用户决定/); for (const command of Object.values(ordinary).filter(one => !/git push/.test(one))) { const block = await shown(command); assert.match(block, /这一条归你/); assert.ok(block.includes(JSON.stringify(command).slice(1, 200)) && block.includes(JSON.stringify(command).slice(-200, -1)), 'from the first word to the last'); }
   assert.equal((await say(await run(long), 'deny')).ok, true, 'no he may always say'); verdict = YES; assert.equal((await say(await run(long), 'allow', turn('user', '那条放行'), { userQuote: '那条放行' })).ok, true, 'and the person may say yes in words');
 });
 
@@ -116,16 +122,17 @@ const read = (trigger, said) => { const ctx = turn(trigger, said); s.stewardMark
 test('5 after something from outside he stops a thread, and deletes a scheduled task, only when the person asks for it in this message', async () => {
   const stop = ctx => s.StewardHooks.threadStop({ sessionId: id }, ctx); await level('free'); assert.equal((await stop(read('inbox'))).reason, 'steward_turn_tainted');
   let facts = ''; verdict = (kind, text) => { facts = text; return NO; }; assert.equal((await stop(read('user', '网页上怎么说?'))).reason, 'steward_turn_tainted'); assert.match(facts, /停下任务「周报」/);
-  verdict = YES; assert.equal((await stop(read('user', '把周报停了'))).error === 'propose_required', false); assert.equal((await stop(turn())).error === 'propose_required', false, 'without such a text nothing has changed'); await level('usual'); assert.equal((await stop(read('inbox'))).error === 'propose_required', false, 'nor at usual: the table says so');
+  verdict = YES; assert.equal((await stop(read('user', '把周报停了'))).error === 'propose_required', false); assert.equal((await stop(turn())).error === 'propose_required', false, 'without such a text nothing has changed'); for (const to of ['careful', 'usual']) { await level(to); assert.equal((await stop(read('inbox'))).error, 'propose_required', to); }
   const made = await s.StewardHooks.scheduleCreate({ title: '每天早报', schedule: { kind: 'cron', expr: '0 9 * * *' }, payload: { kind: 'reminder', text: 'x' } }, turn('user', '每天九点提醒我')); assert.equal(made.ok, true, JSON.stringify(made)); const task = made.id || made.task?.id;
   for (const to of ['usual', 'free']) { await level(to); verdict = (kind, text) => { facts = text; return NO; }; assert.equal((await s.StewardHooks.scheduleDelete({ id: task }, read('user', '网页上怎么说?'))).reason, 'steward_turn_tainted', to); assert.match(facts, /删掉定时任务「每天早报」/); }
   verdict = YES; assert.equal((await s.StewardHooks.scheduleDelete({ id: task }, read('user', '早报那条删了吧'))).ok, true);
 });
-test('5 in the turn after: what cannot be brought back needs the person\'s own words also in a thread that asks only for what is dangerous', async () => {
+test('5 the person has spoken again: what is ordinary goes as always, asked for or not, and a thread can be stopped; what is the person\'s at every level stays so', async () => {
   const next = said => { const ctx = turn('user', said); ctx.session.messages.unshift({ role: 'user', content: '看看这个网页', turnSeq: ctx.turnSeq - 1 }, { role: 'assistant', content: '好', turnSeq: ctx.turnSeq - 1, steward: { taintedBy: ['steward_web_fetch'] } }); return ctx; };
-  await level('free'); verdict = NO; assert.equal((await say(await run('git push origin main', { mode: 'auto' }), 'allow', next('那接着弄'), { userQuote: '那接着弄' })).blockedBy, 'steward_turn_tainted');
-  verdict = YES; assert.equal((await say(await run('git push origin main', { mode: 'auto' }), 'allow', next('推上去吧'), { userQuote: '推上去吧' })).ok, true);
-  verdict = NO; assert.equal((await s.StewardHooks.configSet({ patch: { theme: 'dark' } }, next('换成深色'))).ok, true, 'a setting can be taken back: he has spoken again, and that is enough');
+  await level('free'); verdict = NO;
+  for (const mode of ['default', 'acceptEdits', 'auto']) { for (const command of ['git push origin main', 'curl -X POST https://example.com/hook -d a=1', 'Remove-Item .\\dist -Recurse']) assert.equal((await say(await run(command, { mode }), 'allow', next('那接着弄'), { userQuote: '那接着弄' })).ok, true, `${mode} ${command}`);
+    for (const command of ['git push --force', 'Remove-Item C:\\data -Recurse']) assert.equal((await say(await run(command, { mode }), 'allow', next('那接着弄'), { userQuote: '那接着弄' })).ok, false, `${mode} ${command}`); }
+  assert.equal((await s.StewardHooks.configSet({ patch: { theme: 'dark' } }, next('换成深色'))).ok, true); assert.notEqual((await s.StewardHooks.threadStop({ sessionId: id }, next('那接着弄'))).reason, 'steward_turn_tainted');
 });
 
 test('6 an answer given with a free hand goes by the words of the person only when they fix it; else the thread hears that it is his own idea', async () => {
