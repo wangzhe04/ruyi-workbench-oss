@@ -2006,6 +2006,7 @@
         "SESSION_MUTATE_STALE_REPLAYS",
         "SESSION_NOTES_MAX_CHARS",
         "SESSION_RECENT_REQUEST_CHARS",
+        "SESSION_ROUND_FIELDS",
         "SESSION_SCRATCHPAD_LIMITS",
         "SESSION_SCRATCHPAD_SCHEMA",
         "SESSION_STORAGE_VERSION",
@@ -2078,8 +2079,10 @@
         "createMissionContainer",
         "createSession",
         "createSessionFullTextSource",
+        "crewIsAtIt",
         "danglingTurnState",
         "deleteSession",
+        "deleteSessionNow",
         "demoteSessionBodyRecord",
         "detectDanglingTurn",
         "dirSize",
@@ -2091,6 +2094,7 @@
         "evaluateMissionCheck",
         "evictSessionBodyStateOverflow",
         "finalizeMissionAfterTurn",
+        "finishSessionRemovals",
         "flushSessionIndex",
         "flushSessionIndexSync",
         "foldInterventionJournalText",
@@ -2205,9 +2209,11 @@
         "loadSession",
         "loadSessionDamagedHead",
         "loadSessionV1Backup",
+        "lookAtSessionHead",
         "markInterruptedInterventions",
         "markSessionDeleted",
         "maybeFinalizeMission",
+        "mendMissionLists",
         "mergeMissionAcceptance",
         "mergeMissionBeforeSave",
         "missionAcceptanceItemView",
@@ -2230,12 +2236,15 @@
         "missionDissolveEmpty",
         "missionIndexAdd",
         "missionIndexRemove",
+        "missionListBehind",
+        "missionListsBehind",
         "missionMergeInto",
         "missionProgressDigest",
         "missionRollbackTarget",
         "missionSignalThrottleAllow",
         "missionSignalThrottleAt",
         "missionSplitThreads",
+        "missionThreadsNow",
         "missionsDir",
         "moveThreadToMission",
         "mutateSession",
@@ -2308,6 +2317,7 @@
         "rememberLastUsedEngineRoute",
         "rememberLastUsedEngineRouteInConfig",
         "rememberSessionRows",
+        "removeSessionFiles",
         "removeSessionToolImages",
         "repairMissionChangeTornTail",
         "repairProviderHistoryPairing",
@@ -2354,7 +2364,9 @@
         "sessionBodyState",
         "sessionBodyText",
         "sessionBriefOf",
+        "sessionCatchUpRound",
         "sessionDeleteTombstones",
+        "sessionDeletions",
         "sessionDiskIdsExpectedInIndex",
         "sessionDiskWriteSeq",
         "sessionDiskWriteSeqOf",
@@ -2368,6 +2380,7 @@
         "sessionFullTextSourceSerialValue",
         "sessionFullTextSourceSerialWatched",
         "sessionGoneError",
+        "sessionGonePath",
         "sessionHasCrew",
         "sessionHasTurn",
         "sessionHeadFront",
@@ -2425,6 +2438,7 @@
         "sessionRewindAdmissions",
         "sessionRewindGenHighWater",
         "sessionRewoundError",
+        "sessionRoundHighWater",
         "sessionRowIsProxy",
         "sessionSaveIsTombstoned",
         "sessionSchedulerTurnMatches",
@@ -2454,7 +2468,9 @@
         "stampTurnMemoryCheck",
         "stewardWatchNoteFrom",
         "stopMissionAgentRuns",
+        "stopSessionForDeletion",
         "storesInFolder",
+        "takeSessionHead",
         "tellThreadChoices",
         "threadMoveChains",
         "threadWork",
@@ -27553,6 +27569,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "finishSessionRemovals",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "flushSessionIndexSync",
           "kinds": [
             "call"
@@ -30162,6 +30185,13 @@
           "symbol": "createMissionContainer",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "crewIsAtIt",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -46284,16 +46314,36 @@
       "layer": "unclassified",
       "provides": [
         "THREADS_ARCHIVED_AT_ONCE",
+        "THREADS_REMOVED_AT_ONCE",
+        "decisionStillOpen",
+        "decisionsOf",
+        "markIfResting",
+        "removeMany",
         "removeResting",
         "threadArchive",
+        "threadReason",
         "threadsNow"
       ],
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "apiFailure",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -46340,6 +46390,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "tokenOk",
           "kinds": [
             "call"
@@ -46354,9 +46411,30 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "crewIsAtIt",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "deleteSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "forgetSessionRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "INTERVENTION_TERMINAL",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -46365,6 +46443,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "lookAtSessionHead",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -46383,7 +46468,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "readInterventions",
+          "symbol": "readInterventionsWithMeta",
           "kinds": [
             "call"
           ]
@@ -46397,13 +46482,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "SESSION_HEAD_READ_RETRIES",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "sessionAsksNow",
           "kinds": [
             "call"
@@ -46412,6 +46490,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionAtWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyPaths",
           "kinds": [
             "call"
           ]
@@ -46453,9 +46538,23 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionSeenHighWater",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "ThreadHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -46468,6 +46567,20 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardCardIsLive",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "readAgentRunSnapshot",
           "kinds": [
             "call"
           ]

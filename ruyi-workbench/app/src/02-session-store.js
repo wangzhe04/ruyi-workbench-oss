@@ -486,6 +486,23 @@ function changeSessionHead(sessionId, change, onCommit) {
   sessionWriteChains.set(sid, w);
   return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
+// Only to look, in the same chain: what `look` does (it does not wait for anything) belongs to one step with the reading. It gets { head }, or { trouble }:
+//   busy = it cannot be read at the moment, damaged = there is something else than the head of this thread, missing = there is none
+function lookAtSessionHead(sessionId, look) {
+  const sid = String(sessionId || '');
+  return runKeyedChain(sessionWriteChains, sid, async () => {
+    for (let attempt = 0; ; attempt += 1) {
+      try { const head = JSON.parse(await readSessionHeadText(sid)); return look(sessionHeadIsOf(head, sid) ? { head } : { trouble: 'damaged' }); }
+      catch (error) {
+        const code = String(error?.code || '');
+        if (code === 'ENOENT') return look({ trouble: 'missing' });
+        if (error instanceof SyntaxError || code.startsWith('work_data')) return look({ trouble: 'damaged' });
+        if (attempt >= SESSION_HEAD_READ_RETRIES) return look({ trouble: 'busy' });
+        await new Promise(resolve => setTimeout(resolve, 5 + attempt * 10));
+      }
+    }
+  });
+}
 // 正文正被别的程序占着时整份存不上,头却写得了:只把「不再自动推进」写进头(06e 驱动器收手)。
 const disarmMissionInHead = sessionId => changeSessionHead(sessionId, head => {
   if (head?.mission?.autoMode !== 'until-done') return false;
@@ -1357,13 +1374,8 @@ function isStrictSessionBodyPrefix(entries, record) {
 // 时一并补齐 —— 它会被合法地缩短（被停止的回合弹掉悬空的 user 行、压缩），消息更短才是
 // 「这是一份旧副本」的证据。就地往调用方的数组里补，返回 true 表示补过（头计数要重算）。
 // 两份都读完、逐行核对后才改数组。只补了一份就失败，重试时会认不出旧副本。
-async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) {
+async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory, older = false) {
   const msgRec = state.msg, provRec = state.prov;
-  if (!provRec && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.provider);
-  if (!isStrictSessionBodyPrefix(messages, msgRec)) {
-    if (state.pending && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.messages);
-    return false;
-  }
   const tail = async (file, record, from) => {
     const body = await readSessionBodyFile(state.pending ? file + '.prevbody' : file);
     if (body?.locked) WorkDataStore.refuseSealed();
@@ -1371,6 +1383,17 @@ async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) 
       || body.lines.some((line, i) => !sessionBodyLineMatches(record, i, line))) throw storageFailure('storage.read_failed', file);
     return body.entries.slice(from);
   };
+  if (!provRec && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.provider);
+  if (!isStrictSessionBodyPrefix(messages, msgRec)) {
+    if (state.pending && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.messages);
+    if (!older || !provRec) return false;
+    // A round came since this copy was read, and something in a line from before has changed with it (a word that was said meanwhile is marked as heard). Written
+    // as it is, the copy would take the whole round away. What is stored stands; a line that only the copy has comes after it.
+    const all = await tail(bp.messages, msgRec, 0), history = await tail(bp.provider, provRec, 0), line = m => JSON.stringify([m?.role, m?.createdAt, m?.sendId, m?.backgroundJobId, m?.content]), there = new Set(all.map(line));
+    const own = messages.filter(m => !there.has(line(m))); messages.splice(0, messages.length, ...all, ...own); providerHistory.splice(0, providerHistory.length, ...history);
+    logEvent({ kind: 'session_stale_copy_replaced', sessionId: id, messages: all.length, own: own.length });
+    return true;
+  }
   const newer = await tail(bp.messages, msgRec, messages.length);
   const history = isStrictSessionBodyPrefix(providerHistory, provRec) ? await tail(bp.provider, provRec, providerHistory.length) : [];
   if (state.pending && providerHistory.length + history.length < provRec.count) throw storageFailure('storage.read_failed', bp.provider);
@@ -2029,6 +2052,20 @@ function sessionStampSeenRound(session, owner) {
 // The last round of a thread that was seen since the program began (13cd). Whoever read the thread before that and saves it afterwards (a pin, a new name, a
 // round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
 const sessionSeenHighWater = new Map();
+// The highest round that this process has written for a thread: a round is never taken back (rewinding keeps the number, too). Whoever read the thread before
+// that round and saves it afterwards holds an older number and what the round before had left in the head. saveSession gives him the words that came since
+// (rebaseStaleSessionBody), and here what belongs to them: without the number the thread would count as put away again, and as not gone on since.
+const sessionRoundHighWater = new Map();
+const SESSION_ROUND_FIELDS = ['turnSeq', 'seenTurnSeq', 'stewardLastTurn', 'stewardTaint', 'claudeSessionId', 'claudeSessionRouteKey', 'claudeSessionRequestedModel', 'claudeSessionModel', 'claudeSessionCwd', 'injectedIndexHash'];
+async function sessionCatchUpRound(session) {
+  if (!((Number(session.turnSeq) || 0) < sessionRoundHighWater.get(session.id))) return false;
+  const now = safeJsonParse(await readForUpdate(sessionPath(session.id), () => readSessionHeadText(session.id)), null);
+  if (now?.id !== session.id || !(Number(now.turnSeq) > (Number(session.turnSeq) || 0))) return false;
+  for (const field of SESSION_ROUND_FIELDS) if (now[field] === undefined) delete session[field]; else session[field] = now[field];
+  mergeMissionBeforeSave(session, now);
+  logEvent({ kind: 'session_stale_round_kept', sessionId: session.id, turnSeq: session.turnSeq });
+  return true;
+}
 // 4.0: where a thread stands in the list on the left. archivedTurnSeq is the round at which the person put it away (13cg); with its next round it stands in the
 // list again by itself (sessionMeta says which). missionId is the task it belongs to (moveThreadToMission). Both are written into the head at once, also while
 // the thread runs, and noted here: a copy that was read before and is saved later (the running round holds one) takes the note, and does not take it back.
@@ -2450,12 +2487,64 @@ async function removeSessionToolImages(sessionId) {
   }
   return n;
 }
+// The head is what makes a thread. It goes first, in the write chain and in one step (it gets another name), and everything else only after it: if it cannot
+// go, nothing was touched and the thread is there as before. Under its other name it says that the rest still has to follow, also when the program ended in
+// between (finishSessionRemovals, at the next start), and it goes last. -> was there a head
+const sessionGonePath = id => sessionPath(id) + '.gone';
+function takeSessionHead(id) {
+  return runKeyedChain(sessionWriteChains, id, async () => {
+    for (let attempt = 0; ; attempt += 1) {
+      try { await fsp.rename(sessionPath(id), sessionGonePath(id)); return true; }
+      catch (error) {
+        if (error?.code === 'ENOENT') return false;
+        if (attempt >= 5) throw storageFailure('storage.delete_failed', sessionPath(id), error);
+        await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40));
+      }
+    }
+  });
+}
+// Everything that a thread has beside its head. What cannot go at the moment goes at the next start.
+async function removeSessionFiles(id) {
+  const away = file => fsp.unlink(file).then(() => true, error => error?.code === 'ENOENT'), bp = sessionBodyPaths(id), proposalSessionId = safeSessionId(id);
+  await dropDamagedCopies(sessionPath(id));   // first: a damaged copy and the words together would be a thread again (restoreLostSessions)
+  // v1.9 存储 v2:正文/迁移备份/损坏隔离副本一并清(用户删会话 = 删除其全部数据载体)。
+  const gone = await Promise.all([
+    ...[bp.messages, bp.provider, sessionPath(id) + '.v1bak', bp.messages + '.prevbody', bp.messages + '.prevbody.head', bp.provider + '.prevbody', interventionFilePath(id), missionChangeFilePath(id)].map(away),
+    ...[bp.messages, bp.provider].map(file => dropDamagedCopies(file)),
+    // hunt2-P9:会话笔记旁车与每会话 MCP 配置(内含 loopback token 与外部 MCP 的 env)同属这条会话的数据载体。
+    away(sessionNotesPath(id)), away(sessionScratchpadPath(id)),   // C2:会话草稿本旁车
+    ...(proposalSessionId ? ['', '-folders'].map(end => away(path.join(paths.generated, `workbench.mcp.${proposalSessionId}${end}.json`))) : []),
+    proposalSessionId ? away(path.join(paths.memory, 'proposals', proposalSessionId + '.json')) : true,
+    // hunt2 #19:后台任务账本(11 backgroundJobFile,同一 safeSessionId 闸)—— 含命令输出/代理信封,随会话一起删。
+    proposalSessionId ? (EventStreamHooks.deleteBackgroundJobs ? EventStreamHooks.deleteBackgroundJobs(proposalSessionId).then(() => true, () => false) : away(path.join(paths.sessions, 'background-jobs', proposalSessionId + '.json'))) : true,
+  ]);
+  await removeSessionToolImages(id);
+  if (gone.every(one => one !== false)) await away(sessionGonePath(id)); else logEvent({ kind: 'session_delete_unfinished', sessionId: id });
+}
+async function finishSessionRemovals() {
+  for (const name of await fsp.readdir(paths.sessions).catch(() => [])) {
+    const id = name.endsWith('.json.gone') ? name.slice(0, -'.json.gone'.length) : '';
+    if (!id || safeSessionId(id) !== id) continue;
+    // A thread of the same name was made since (the steward's own): what lies there is of the new one. Whether there is one must be certain.
+    const head = await fsp.stat(sessionPath(id)).then(() => 'new', error => error?.code); if (head !== 'new' && head !== 'ENOENT') continue;
+    await (head === 'new' ? fsp.unlink(sessionGonePath(id)) : removeSessionFiles(id)).catch(error => logEvent({ kind: 'session_delete_unfinished', sessionId: id, code: String(error?.code || '') }));
+  }
+}
+// One deletion of a thread at a time. Who asks for the same meanwhile gets the same answer, also that it did not work: else the one that failed would take the
+// mark away from the other, a round could begin, and the other would delete it.
+const sessionDeletions = new Map();
 async function deleteSession(id, { purgeAssociated = false, keepRow = false } = {}) {
   // 不合形/保留名(index、`_` 前缀 …,见 01 safeSessionId)先拒:修前 DELETE /api/sessions/index 一路走到 unlink index.json。
   assertSessionIdForPath(id);
   // hunt2-P2:先立墓碑(同步,先于 stopSession 触发的任何收尾),再等垂死回合 settle 与已在跑的那一截写链
   // 落完,最后才 unlink —— 否则 unlink 与正在进行的 append/头写交错,删完还会剩下半份文件。
   markSessionDeleted(id, purgeAssociated);
+  if (sessionDeletions.has(id)) return sessionDeletions.get(id);
+  const going = deleteSessionNow(id, keepRow); sessionDeletions.set(id, going);
+  try { return await going; } finally { sessionDeletions.delete(id); }
+}
+// Everything of the thread stops, and what it is still writing is written. -> the crews that worked for it
+async function stopSessionForDeletion(id) {
   ThreadWorkspace.leave(id); ThreadWorkspace.forget?.(id);
   // The same stop as POST /api/stop: a turn that is being prepared or waits for a place is not in activeChildren yet, so
   // stopSession alone does not see it, and it would start later and work in a thread that nobody can open any more.
@@ -2482,40 +2571,21 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
     const scratchpadInFlight = sessionScratchpadChains.get(id);
     if (scratchpadInFlight) await scratchpadInFlight.catch(() => {});
   }
-  try { revokeAllGrants(id, 'session-deleted'); } catch { /* best-effort */ } // 第27波:会话销毁 → 授权书全清
-  // 116g:删线程 = 从它所在事项的反向索引里摘掉。**必须在删会话头之前读**(头没了就不知道它属于谁)。
-  // 漏掉这一步不会让读模型说错话(读侧一律与会话头对账,死 id 天然不进任何视图),但会让事项文件里
-  // 留一条永远对不上的 id —— 索引是权威,权威里不该有垃圾。尽力而为,任何失败都不阻断删除。
+  return deletedRunIds;
+}
+async function deleteSessionNow(id, keepRow) {
+  let deletedRunIds, owner = '';
+  // The head cannot go (another program holds it), or something before that did not work: the thread stays, whole, and is no longer marked as gone.
   try {
-    const head = await readMissionSessionHead(id);
-    const owner = head && sessionMissionId(head);
-    if (owner && owner !== id) await missionIndexRemove(owner, id);
-  } catch { /* best-effort: 读侧对账兜底 */ }
-  await dropDamagedCopies(sessionPath(id));   // 先于头:中间断了,启动时不会按坏副本把删掉的会话接回来
-  await fsp.unlink(sessionPath(id)).catch(() => {}); // idempotent
+    deletedRunIds = await stopSessionForDeletion(id);
+    // 116g:删线程 = 从它所在事项的反向索引里摘掉。**必须在删会话头之前读**(头没了就不知道它属于谁)。
+    owner = sessionMissionId(await readMissionSessionHead(id) || {}); await takeSessionHead(id);
+  } catch (error) { sessionDeleteTombstones.delete(id); throw error; }
+  try { revokeAllGrants(id, 'session-deleted'); } catch { /* best-effort */ } // 第27波:会话销毁 → 授权书全清
+  // 漏掉这一步不会让读模型说错话(读侧一律与会话头对账,死 id 天然不进任何视图)。尽力而为,任何失败都不阻断删除。
+  if (owner && owner !== id) await missionIndexRemove(owner, id).catch(() => {});
   if (!keepRow) await forgetSessionRows([id]);
-  // v1.9 存储 v2:正文/迁移备份/损坏隔离副本一并清(用户删会话 = 删除其全部数据载体)。
-  const bp = sessionBodyPaths(id);
-  const proposalSessionId = safeSessionId(id);
-  await Promise.all([
-    fsp.unlink(bp.messages).catch(() => {}),
-    fsp.unlink(bp.provider).catch(() => {}),
-    fsp.unlink(sessionPath(id) + '.v1bak').catch(() => {}),
-    ...[bp.messages, bp.provider].map(file => dropDamagedCopies(file)),
-    fsp.unlink(bp.messages + '.prevbody').catch(() => {}),
-    fsp.unlink(bp.messages + '.prevbody.head').catch(() => {}),
-    fsp.unlink(bp.provider + '.prevbody').catch(() => {}),
-    fsp.unlink(interventionFilePath(id)).catch(() => {}),
-    fsp.unlink(missionChangeFilePath(id)).catch(() => {}),
-    // hunt2-P9:会话笔记旁车与每会话 MCP 配置(内含 loopback token 与外部 MCP 的 env)同属这条会话的数据载体。
-    fsp.unlink(sessionNotesPath(id)).catch(() => {}),
-    fsp.unlink(sessionScratchpadPath(id)).catch(() => {}),   // C2:会话草稿本旁车
-    ...(proposalSessionId ? ['', '-folders'].map(end => fsp.unlink(path.join(paths.generated, `workbench.mcp.${proposalSessionId}${end}.json`)).catch(() => {})) : []),
-    proposalSessionId ? fsp.unlink(path.join(paths.memory, 'proposals', proposalSessionId + '.json')).catch(() => {}) : Promise.resolve(),
-    // hunt2 #19:后台任务账本(11 backgroundJobFile,同一 safeSessionId 闸)—— 含命令输出/代理信封,随会话一起删。
-    proposalSessionId ? (EventStreamHooks.deleteBackgroundJobs ? EventStreamHooks.deleteBackgroundJobs(proposalSessionId) : fsp.unlink(path.join(paths.sessions, 'background-jobs', proposalSessionId + '.json')).catch(() => {})) : Promise.resolve(),
-  ]);
-  await removeSessionToolImages(id);
+  await removeSessionFiles(id);
   dropSessionBodyState(id);
   bumpSessionDiskWriteSeq(id);   // 删除前开读的装载不得把旧副本回写成「复活」的会话
   sessionTitleOverrides.delete(id);
@@ -2523,9 +2593,10 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   sessionEngineRouteScopeOverrides.delete(id);
   sessionEffortOverrides.delete(id);
   sessionPermissionModeOverrides.delete(id); // 116-2a: 会话销毁 = 覆盖表条目一并销毁(否则同名新会话会继承)
-  sessionWatchOverrides.delete(id); sessionPlaceNotes.delete(id);
+  sessionWatchOverrides.delete(id); sessionPlaceNotes.delete(id); sessionRoundHighWater.delete(id); sessionSeenHighWater.delete(id);
   sessionDesktopToolsOverrides.delete(id);   // 117z-E2 提交①: 同上(桌面覆盖绝不能被同名新会话继承)
   dropInterventionSessionState(id);          // 介入记录缓存 + 压实节拍计数:会话没了,内存里的这两份也不留
+  const purgeAssociated = sessionAssociatedSaveIsTombstoned(id);   // also if only the second of two asked for it
   if (purgeAssociated) {
     if (EventStreamHooks.flushSessionAgentRuns) await EventStreamHooks.flushSessionAgentRuns(id, deletedRunIds);
     await Promise.all([
@@ -2558,9 +2629,12 @@ function sessionAsksNow(id, counts = () => true) {
   for (const [key, record] of interventionRecordCache) if (key.startsWith(prefix) && !INTERVENTION_TERMINAL.has(record.status) && counts(record)) return true;
   return false;
 }
-// What the list calls "waits for you" (13d missionPendingCounts). The proposal to plan a finished crew anew is not of it: refused for a reason that is
-// nowhere to be seen, the thread could not be put away or deleted until the next start.
+
+// What the list calls "waits for you" (13d missionPendingCounts): the proposal to plan a finished crew anew is not of it. To put such a thread away or to
+// delete it with others is refused all the same, with a reason of its own (13cg).
 const interventionShown = record => record?.type !== 'replan';
+// A crew is at something: it works, or it stands still until the person has looked at a result (09 degradedPolicy request_review). Else the person has paused it.
+const crewIsAtIt = crew => !crew.paused || Boolean(crew.run.pendingReview);
 
 // Safety-first bulk history cleanup. It can only delete UNPINNED chats, preserves the explicitly
 // supplied chats (one id or a list: the workbench thread and the one open in the steward's column), and
@@ -2570,15 +2644,22 @@ async function bulkDeleteUnpinnedSessions({ preserveSessionId, purgeAssociated =
   const preserveIds = new Set([].concat(preserveSessionId ?? []).map(id => safeSessionId(id)).filter(Boolean));
   const sessions = await listSessions();
   const deleted = [];
-  const skipped = { pinned: 0, preserved: 0, active: 0 };
+  const skipped = { pinned: 0, preserved: 0, active: 0, waiting: 0 };   // waiting: for the person, or that cannot be read, or could not be deleted (13cg)
+  const look = await ThreadHooks.look(sessions.map(meta => meta?.id).filter(Boolean));
   try {
     for (const meta of sessions) {
       if (!meta || !meta.id) continue;
       if (meta.pinned) { skipped.pinned++; continue; }
       if (preserveIds.has(meta.id)) { skipped.preserved++; continue; }
       if (sessionAtWork(meta.id)) { skipped.active++; continue; }
-      await deleteSession(meta.id, { purgeAssociated, keepRow: true });
-      deleted.push(meta.id);
+      // The list is from before the first one went, and there may be thousands: what counts is the head now, in the step that marks the thread as gone.
+      const now = await look(meta.id), kept = await lookAtSessionHead(meta.id, ({ head, trouble }) => {
+        const why = trouble ? 'waiting' : head.pinned === true ? 'pinned' : sessionAtWork(meta.id) ? 'active' : now() ? 'waiting' : '';
+        if (!why) markSessionDeleted(meta.id, purgeAssociated);
+        return why;
+      });
+      if (kept) { skipped[kept]++; continue; }
+      try { await deleteSession(meta.id, { purgeAssociated, keepRow: true }); deleted.push(meta.id); } catch { skipped.waiting++; }
     }
   } finally { await forgetSessionRows(deleted); }   // 一次写完:几千条逐条重写要半分钟;中途停下也要写
   return { ok: true, deleted, deletedCount: deleted.length, skipped, purgedAssociated: Boolean(purgeAssociated) };
@@ -2658,9 +2739,16 @@ const ThreadBatchProposals = (() => {
         if (!saved) throw error('target_unavailable');
       } else {
         await withSessionMutateLock(id, async () => {
-          const head = await readSessionHeadResilient(id);
+          const now = await (await ThreadHooks.look([id]))(id);
+          assertCurrent(await readSessionHeadResilient(id));
           await validateSource();
-          assertCurrent(head);
+          // Once more, in the step that marks it as gone. Something in it waits for the person, or that cannot be read: it stays, too.
+          const kept = await lookAtSessionHead(id, ({ head, trouble }) => {
+            const why = trouble || sessionAtWork(id) || now() ? 'target_busy' : revision(head) !== row.revision ? 'target_changed' : '';
+            if (!why) markSessionDeleted(id);
+            return why;
+          });
+          if (kept) throw error(kept);
           await deleteSession(id);
           try {
             await fsp.stat(sessionPath(id));
@@ -4775,7 +4863,7 @@ async function restoreLostSessions() {
   const names = new Set(await fsp.readdir(paths.sessions).catch(() => []));
   for (const name of names) {
     const id = name.endsWith('.json.corrupt') ? name.slice(0, -'.json.corrupt'.length) : '';
-    if (!id || safeSessionId(id) === null || names.has(id + '.json') || !names.has(id + '.messages.ndjson')) continue;
+    if (!id || safeSessionId(id) === null || names.has(id + '.json') || names.has(id + '.json.gone') || !names.has(id + '.messages.ndjson')) continue;
     try { await rebuildSessionHead(id); } catch (error) { logEvent({ kind: 'session_head_rebuild_failed', sessionId: id, code: String((error && error.code) || 'io') }); }
   }
 }
@@ -4988,10 +5076,11 @@ async function saveSession(session, opts) {
     // 旧副本补齐：调用方手里的消息是盘上正文的【严格前缀】（更短、逐行相同）= 它装载之后别的写者又追加过，
     // 它自己并没有删消息（有意删的只有撤回 rewindBump 与管家归档 opts.shrinkBody）。以前这里走慢路径，用旧数组
     // 整份重写 —— 别人刚追加的消息全丢。现在先把盘上多出来的尾巴补进它的数组再写：两边的改动都留下。
-    if (state && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory)) {
+    if (state && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory, (Number(session.turnSeq) || 0) < sessionRoundHighWater.get(id))) {
       payload = buildHeadPayload();
       metaSnapshot = sessionMeta(session);
     }
+    if (!rewindBump && await sessionCatchUpRound(session)) { payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); }
     const msgPlan = state && state.bodiesOk ? planSessionBodyAppend(messages, state.msg) : null;
     const provPlan = state && state.bodiesOk ? planSessionBodyAppend(providerHistory, state.prov) : null;
     if (provPlan && (provPlan.appendLines.length || !state.prov.dangling)) {
@@ -5059,6 +5148,7 @@ async function saveSession(session, opts) {
       if (archived) metaSnapshot.archived = true; else delete metaSnapshot.archived;
     }
     await writeSessionHead(id, payload);
+    sessionRoundHighWater.set(id, Math.max(Number(session.turnSeq) || 0, sessionRoundHighWater.get(id) || 0));
     if (opts?.threadEffort !== undefined) sessionEffortOverrides.set(id, effort);
     if (effort !== undefined) session.threadEffort = metaSnapshot.threadEffort = effort;
     // The new body commit retires the snapshots even if cleanup is interrupted.
@@ -5416,7 +5506,8 @@ function threadWork(w) {
 // ThreadHooks.turnEvent(session, runId, event)   回合的每个事件(10 的 emit);ThreadHooks.follow(req, res) 从中途看一个正在跑的回合。都由 13bs 填。
 // ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
-// ThreadHooks.archive(req, res)  the page puts threads away from its list, or back (13cg).
+// ThreadHooks.archive(req, res)  the page puts threads away from its list, or back (13cg). ThreadHooks.removeMany(req, res)  it deletes several at once.
+// ThreadHooks.look(ids)  what these threads do (13cg threadsNow): whoever deletes several asks it in the step that marks each as gone.
 // ThreadHooks.elsewhere(req, res)  a turn that waits for its folder goes to another one (13bt).
 // ThreadHooks.secondFolder(req, res)  the page gives a thread one more folder, makes it read only, takes it away (13ca).
 const ThreadHooks = {};
@@ -8288,7 +8379,7 @@ async function missionAttachThread(missionId, sessionId, { from = '' } = {}) {
   if (!moved.ok) return moved;
   // 121-K2a(§6.1 第 4 条):线程改了归属。只在真的变过时派 —— 幂等的重复 attach 不是一件「发生的事」。
   if (moved.changed) RUYI_EVENTS.emit('thread.adopted', { sessionId: sid, missionId: id, title: String((head && head.title) || '') });
-  return { ok: true, missionId: id, sessionId: sid, changed: moved.changed, previousMissionId: moved.before, mission: await readMissionContainer(id) };
+  return { ok: true, missionId: id, sessionId: sid, changed: moved.changed, previousMissionId: moved.before, mission: await readMissionContainer(id).catch(() => container) };
 }
 
 // 4.0: the one place that changes which task a thread belongs to. Head and both indexes go one after another for each thread, so two requests cannot leave
@@ -8297,10 +8388,34 @@ async function missionAttachThread(missionId, sessionId, { from = '' } = {}) {
 //   derived  the task has no file (see missionAttachThread), so there is no list to write
 //   -> { ok, changed, before }   before = where it really was, which is what taking it back needs
 // The new task has it in its list first and the head follows: a task that is taken apart at this moment is missed before anything was changed, and with a
-// thread in its list it is not taken apart any more (missionDissolveEmpty). What counts is the head: a list that is full (500) keeps nobody out.
+// thread in its list it is not taken apart any more (missionDissolveEmpty). What counts is the head: a list that is full (500) keeps nobody out, and one that
+// cannot be written after the head was does not make the move undone. It is mended from the heads with the next move, and wherever a list is asked, the heads
+// are asked, too (missionThreadsNow): also after the program ended between the two.
 const threadMoveChains = new Map();
+const missionListsBehind = new Map();   // id of the task -> its threads of which the list says something else than their heads
+function missionListBehind(id, sid) {
+  missionListsBehind.set(id, (missionListsBehind.get(id) || new Set()).add(sid));
+  logEvent({ kind: 'mission_list_behind', missionId: id, sessionId: sid });
+}
+async function mendMissionLists() {
+  for (const [id, sids] of [...missionListsBehind]) {
+    try { for (const sid of sids) { if (sessionMissionId(await readMissionSessionHead(sid) || {}) !== id) await missionIndexRemove(id, sid); sids.delete(sid); } missionListsBehind.delete(id); }
+    catch { /* with the next move */ }
+  }
+}
+// The threads of a task: those whose head says so. Of those that only its list names, each head is asked; one that cannot be read, or is on its way, counts.
+async function missionThreadsNow(id, listed, metas) {
+  const own = new Set(await reconcileMissionThreads(id, metas));
+  for (const sid of listed) {
+    if (own.has(sid)) continue;
+    const head = await readMissionSessionHead(sid);
+    if (threadMoveChains.has(sid) || (head ? sessionMissionId(head) === id : fs.existsSync(sessionPath(sid)))) own.add(sid);
+  }
+  return [...own];
+}
 function moveThreadToMission(sid, to, action, { from = '', derived = false } = {}) {
   return runKeyedChain(threadMoveChains, sid, async () => {
+    if (missionListsBehind.size) await mendMissionLists();
     let before = '', gone = false, meta = null, missing = false;
     const listed = to !== sid && !derived, had = listed && Boolean((await readMissionContainer(to))?.sessionIds.includes(sid));
     if (listed && !await missionIndexAdd(to, sid)) return missionContainerFail('not_found', 'mission ' + to + ' not found');   // 幂等
@@ -8311,11 +8426,11 @@ function moveThreadToMission(sid, to, action, { from = '', derived = false } = {
     };
     try { await changeSessionHead(sid, change, () => notePlace(sid, { missionId: to })); }
     catch (error) { meta = null; missing = true; gone = error?.code === 'ENOENT'; }
-    if (listed && !meta && before !== to && (before || !had)) await missionIndexRemove(to, sid);   // it did not come
+    if (listed && !meta && before !== to && (before || !had)) await missionIndexRemove(to, sid).catch(() => missionListBehind(to, sid));   // it did not come
     if (gone || missing) return missionContainerFail(gone ? 'session_not_found' : 'not_written', 'thread ' + sid + ' was not moved');
     if (meta) {
       scheduleSessionIndexUpdate(sid, meta); markPretenderIndexDirty(sid, 'source');
-      if (before !== sid) await missionIndexRemove(before, sid);
+      if (before !== sid) await missionIndexRemove(before, sid).catch(() => missionListBehind(before, sid));
       await noteMissionMembership(sid, action, { missionId: action === 'detach' ? before : to, previousMissionId: before });
       RUYI_EVENTS.emit('thread.state', { sessionId: sid });
     }
@@ -8330,7 +8445,7 @@ async function missionDissolveEmpty(missionId, title = '') {
   return withMissionContainerLock(id, async () => {
     const current = await readMissionContainer(id);
     if (!current) return { ok: true, missionId: id, dissolved: false };
-    if (title && current.title !== missionClipText(title, MISSION_CONTAINER_LIMITS.titleChars) || current.sessionIds.length || current.goal || current.acceptance.length || (await reconcileMissionThreads(id)).length) return { ok: true, missionId: id, dissolved: false };
+    if (title && current.title !== missionClipText(title, MISSION_CONTAINER_LIMITS.titleChars) || current.goal || current.acceptance.length || (await missionThreadsNow(id, current.sessionIds)).length) return { ok: true, missionId: id, dissolved: false };
     await fsp.unlink(missionContainerPath(id));
     return { ok: true, missionId: id, dissolved: true };
   });
@@ -8348,8 +8463,8 @@ async function missionDetachThread(missionId, sessionId) {
   if (head.kind === 'steward') return missionContainerFail('invalid_target', 'the steward session is not a thread');
   const moved = await moveThreadToMission(sid, sid, 'detach', { from: id });
   if (!moved.ok) return moved;
-  if (moved.before !== id) await missionIndexRemove(id, sid);                            // 幂等:它早不在这里了,索引里若还留着一条就摘掉
-  return { ok: true, missionId: id, sessionId: sid, changed: moved.changed, previousMissionId: moved.before, mission: await readMissionContainer(id) };
+  if (moved.before !== id) await missionIndexRemove(id, sid).catch(() => missionListBehind(id, sid));   // 幂等:它早不在这里了,索引里若还留着一条就摘掉
+  return { ok: true, missionId: id, sessionId: sid, changed: moved.changed, previousMissionId: moved.before, mission: await readMissionContainer(id).catch(() => container) };
 }
 
 // 合并:from 的全部线程 attach 到 target、验收项按文本去重并入、from 标 archivedAt。
@@ -8364,21 +8479,20 @@ async function missionMergeInto(targetMissionId, fromMissionId) {
   const from = await readMissionContainer(fromId);
   if (!from) return missionContainerFail('not_found', 'mission ' + fromId + ' not found');
 
-  const metas = await listSessions().catch(() => []);
-  const threads = new Set(await reconcileMissionThreads(fromId, metas));
-  for (const sid of from.sessionIds) threads.add(sid);
   const moved = [];
-  for (const sid of threads) {
-    const result = await missionAttachThread(targetId, sid);
-    if (result && result.ok) moved.push(sid);
+  for (const sid of await missionThreadsNow(fromId, from.sessionIds)) {
+    const result = await missionAttachThread(targetId, sid, { from: fromId });   // only if it is still there: it may have gone to a third task meanwhile
+    if (result && result.ok && (result.changed || result.previousMissionId === targetId)) moved.push(sid);
   }
   const merged = await patchMissionContainer(targetId, {
     acceptance: mergeMissionAcceptance((await readMissionContainer(targetId) || target).acceptance, from.acceptance),
   });
-  await archiveMissionContainer(fromId);
+  // A thread that could not be moved still belongs to the old task: with the task put away nobody would see it any more.
+  const left = await missionThreadsNow(fromId, (await readMissionContainer(fromId) || from).sessionIds);
+  if (!left.length) await archiveMissionContainer(fromId);
   logEvent({ kind: 'mission_container_merged', missionId: targetId, fromMissionId: fromId, threads: moved.length });
   return {
-    ok: true, missionId: targetId, fromMissionId: fromId, movedSessionIds: moved,
+    ok: true, missionId: targetId, fromMissionId: fromId, movedSessionIds: moved, leftSessionIds: left,
     mission: (merged && merged.ok ? merged.mission : await readMissionContainer(targetId)),
     archived: await readMissionContainer(fromId),
   };
