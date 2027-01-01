@@ -128,6 +128,12 @@ test('it is not called by what only sounded like a call at first, nor by its own
   const q = page({ reads: '如意，你的表做好了。' }); await q.it.listen(); await q.say('如意，你的表做好了'); assert.deepEqual([...q.did('aim'), ...q.did('here')], []); assert.deepEqual(q.did('resume'), [[]]);
 });
 
+test('the recognizer is gone in the middle of a sentence: what had been heard of it stands in the box, with the reason', async () => {
+  const p = page(); await p.it.listen(); const one = { id: 1, at: 1 }, on = p.events(); on.start(one); on.words(one, '把封面换成上次那张', { settled: false }); on.end(one, '', new Error('no answer')); await p.settle();
+  assert.equal(p.kept, '把封面换成上次那张'); assert.equal(p.line.text, 'no answer'); assert.deepEqual([...p.did('aim'), ...p.did('here')], []);
+  const q = page(); await q.it.listen(); const two = { id: 1, at: 1 }; q.events().start(two); q.events().words(two, '再把页码补上', { settled: false }); q.events().lost(Object.assign(new Error('x'), { status: 502 })); assert.equal(q.kept, '再把页码补上'); assert.equal(q.line.text, 'talk.lost'); assert.equal(q.it.on, false);
+});
+
 test('its own voice does not stop it for long, and after two times not at all', async () => {
   const p = page({ reads: '三张表合好了，一共一百二十行。' }); await p.it.listen();
   await p.say('一共一百二十行'); assert.deepEqual(p.did('resume'), [[]]); assert.deepEqual(p.did('aim'), []);

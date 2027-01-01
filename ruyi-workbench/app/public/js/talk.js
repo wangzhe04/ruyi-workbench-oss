@@ -155,6 +155,9 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   // What the loudspeakers say while this sentence is spoken, or said when they were cut a moment ago. After they have come to an end by themselves nothing comes back from them.
   function overhear(one) { const says = reader.reading() || now() - cutAt < TALK_TIMES.hand ? reader.heard() : ''; if (says && !one.read.includes(says)) one.read += ' ' + says; return one.read; }
 
+  // The recognizer is gone before the end of the sentence: what had been heard of it stands in the box.
+  function saved(one) { if (one.open && !one.deaf && !one.stopped && one.soFar && !one.boxed) { one.boxed = one.soFar; face.keep(one.soFar); } }
+
   const events = {
     start(one) {
       const part = one.goesOn || null; one.goesOn = null;      // too long for one piece: this is the rest of it
@@ -190,13 +193,13 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     },
     // All of it was switched off before the words of this sentence came back: they stand in the box, if it was for Ruyi, in the place of the first half when that stands there already.
     late(one, text) { const call = heardBy(text, one), words = afterStopWhileReading(call ? call.rest : text, one.read, one.stopped === true); if (one.aside && !one.done && !one.deaf && words.length > (one.boxed || '').length && (one.open || call) && !isEcho(text, one.read)) { face.keep(words, one.boxed); one.boxed = words; } },
-    lost(error) { unfinished.clear(); const was = listening || holding; listening = false; if (holding) others(false); shut(); clearWords(); paint(); if (was || error) note({ text: t(micKey(error)) }); },
+    lost(error) { for (const one of unfinished) saved(one); unfinished.clear(); const was = listening || holding; listening = false; if (holding) others(false); shut(); clearWords(); paint(); if (was || error) note({ text: t(micKey(error)) }); },
   };
 
   /* ═════ one sentence ═════ */
   async function take(one, text, error) {
     if (one.deaf) { quick.hangUp(one); goOn(one); return; }        // said into the microphone of another window
-    if (error) { quick.hangUp(one); clearWords(); goOn(one); note({ text: errText(error) }); return; }
+    if (error) { quick.hangUp(one); clearWords(); goOn(one); saved(one); note({ text: errText(error) }); return; }
     if (!text || !one.held && isNoise(text, Boolean(one.read) && !/[?？]/u.test(one.read) && !(one.to.kind === 'thread' && waits(one.to.id)))) { quick.hangUp(one); clearWords(); goOn(one); if (one.held) note({ text: t('composer.voice.error.empty') }); return; }
     const call = heardBy(text, one), sure = one.sure = one.held || Boolean(call) || one.part?.sure === true;
     let words = call ? call.rest : text; const left = afterStopWhileReading(words, one.read, one.stopped === true);
