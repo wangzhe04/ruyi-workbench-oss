@@ -63,7 +63,7 @@ function routeBlock(file, marker, lines = 70) {
 const routeMarker = tail => "pathname === '/" + 'api/' + tail + "'";
 const sites = [
   ['13-http-router.js setSessionSkillsCore', fnBody('13-http-router.js', 'async function setSessionSkillsCore('), false],
-  ['13-http-router.js 线程记忆设置的落盘 writeSessionMemories', fnBody('13-http-router.js', 'async function writeSessionMemories('), false],
+  ['13k1-thread-memory.js 线程记忆设置的落盘 storeThreadMemories', fnBody('13k1-thread-memory.js', 'async function storeThreadMemories('), false],
   ['13ae-cli-business-services.js cliTodoService', functionBlock(read('13ae-cli-business-services.js'), 'cliTodoService'), false],
   ['13ae-cli-business-services.js cliMissionService(check／start／update)', functionBlock(read('13ae-cli-business-services.js'), 'cliMissionService'), true],
   ['10-context-governance.js runProviderCompact', fnBody('10-context-governance.js', 'async function runProviderCompact('), true],

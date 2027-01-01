@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 209(精确 184 / 前缀 13 / 正则 12),ROUTE_AUTH 198 条,生成于 2027-01-01T04:10:44.633Z。
+> 判定点 209(精确 184 / 前缀 13 / 正则 12),ROUTE_AUTH 198 条,生成于 2027-01-01T05:14:40.587Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -53,7 +53,7 @@
 | POST | `/api/checkpoints/rollback` | exact | token | 13b-api-domain-routes.js · `handleCheckpointApiRoutes` | action-feedback.static.e2e.js, activity-record.e2e.js, agent-sub-workspaces.e2e.js 等 22 件 |
 | POST | `/api/session/rewind` | exact | token | 13b-api-domain-routes.js · `handleCheckpointApiRoutes` | action-feedback.static.e2e.js, activity-record.e2e.js, agent-wake.e2e.js 等 22 件 |
 
-## core-inline(72)
+## core-inline(71)
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
@@ -80,8 +80,7 @@
 | GET | `/api/skills` | exact | token-browser | 13-http-router.js · `handleApi` | audit-w23.e2e.js, meta-guard.e2e.js, migration-center.browser.e2e.js 等 11 件 |
 | POST | `/api/session/skills` | exact | token-browser | 13-http-router.js · `handleApi` | claude-cmdline-guard.e2e.js, index-dedup.e2e.js, ordered-skills.browser.e2e.js 等 11 件 |
 | DELETE | `/api/skills` | exact | token | 13-http-router.js · `handleApi` | audit-w23.e2e.js, meta-guard.e2e.js, migration-center.browser.e2e.js 等 11 件 |
-| POST | `/api/session/memories` | exact | token-browser | 13-http-router.js · `handleApi` | internal-mcp-cli-lifecycle.e2e.js, memory-batch-card.browser.e2e.js, memory-subagent.e2e.js 等 10 件 |
-| GET | `/api/memory` | exact | token self | 13-http-router.js · `handleApi` | action-feedback.static.e2e.js, agent-quality-workflow.e2e.js, agent-workflow-claude-engine.e2e.js 等 27 件 |
+| GET | `/api/memory` | exact | token self | 13-http-router.js · `handleApi` | action-feedback.static.e2e.js, agent-quality-workflow.e2e.js, agent-workflow-claude-engine.e2e.js 等 28 件 |
 | GET | `/api/memory/item` | exact | token self | 13-http-router.js · `handleApi` | internal-mcp-cli-lifecycle.e2e.js, memory-scope-card.browser.e2e.js, memory-scope.e2e.js 等 5 件 |
 | POST | `/api/memory/proposal` | exact | token-browser | 13-http-router.js · `handleApi` | action-feedback.static.e2e.js, memory-auto-proposal-api.e2e.js, memory-batch-proposal.e2e.js 等 6 件 |
 | POST | `/api/memory/proposal/decision` | exact | token-browser | 13-http-router.js · `handleApi` | memory-auto-proposal-api.e2e.js, memory-batch-proposal.e2e.js, frontend-failure-paths.test.js |
@@ -89,7 +88,7 @@
 | POST | `/api/memory/draft` | exact | token-browser | 13-http-router.js · `handleApi` | memory-scope.e2e.js, frontend-failure-paths.test.js, memory-question-place.test.js 等 4 件 |
 | POST | `/api/memory/migrate` | exact | token-browser | 13-http-router.js · `handleApi` | memory-folders.browser.e2e.js, memory-question-place.test.js, workbench-memory.e2e.js |
 | POST | `/api/memory/metadata` | exact | token-browser | 13-http-router.js · `handleApi` | memory-scope.e2e.js, http-input-hardening.test.js, memory-scope-fixes.test.js 等 4 件 |
-| POST | `/api/memory` | exact | token-browser | 13-http-router.js · `handleApi` | action-feedback.static.e2e.js, agent-quality-workflow.e2e.js, agent-workflow-claude-engine.e2e.js 等 27 件 |
+| POST | `/api/memory` | exact | token-browser | 13-http-router.js · `handleApi` | action-feedback.static.e2e.js, agent-quality-workflow.e2e.js, agent-workflow-claude-engine.e2e.js 等 28 件 |
 | GET | `/api/memory/relations` | exact | token | 13-http-router.js · `handleApi` | memory-relations-kept.test.js, workbench-memory.e2e.js |
 | GET | `/api/memory/maintenance` | exact | token | 13-http-router.js · `handleApi` | memory-relations-kept.test.js, workbench-memory.e2e.js |
 | DELETE/POST | `/api/memory/relations/` | prefix | token-browser | 13-http-router.js · `handleApi` | memory-relations-kept.test.js, workbench-memory.e2e.js |
@@ -263,9 +262,9 @@
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
 | POST | `/api/composer-drafts` | exact | token | 13d-core-domain-routes.js · `handleSessionApiRoutes` | port-fallback.e2e.js |
-| GET | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 381 件 |
+| GET | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 382 件 |
 | GET | `/api/sessions/search` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | broken-vc-runtime.e2e.js, one-workbench-frame.browser.e2e.js, rail-session-search.browser.e2e.js 等 12 件 |
-| POST | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 381 件 |
+| POST | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 382 件 |
 | POST | `/api/session/workspace-group` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | thread-workspace-group.browser.e2e.js |
 | GET/POST | `/api/session/second-folder` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | claude-permission-bridge-mode.e2e.js, second-folder-undo.browser.e2e.js, second-folder.browser.e2e.js 等 4 件 |
 | GET | `/api/session/branch` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | — |
@@ -312,12 +311,13 @@
 | GET | `/api/steward/agreements` | exact | token self | 13o1-steward-agreements.js · `handleStewardAgreementRoutes` | next-look-steward-pages.browser.e2e.js, steward-agreements.browser.e2e.js, steward-agreements.e2e.js 等 4 件 |
 | POST | `/api/steward/agreements/remove` | exact | token self | 13o1-steward-agreements.js · `handleStewardAgreementRoutes` | steward-agreements.browser.e2e.js, steward-agreements.e2e.js, steward-agreements.test.js |
 
-## thread-memory(2)
+## thread-memory(3)
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
-| GET | `/api/session/memory-view` | exact | token self | 13k1-thread-memory.js · `stewardMemoriesWithMessage` | thread-memory-given.browser.e2e.js, thread-memory-given.e2e.js |
-| POST | `/api/session/memory-pins` | exact | token | 13k1-thread-memory.js · `stewardMemoriesWithMessage` | thread-memory-given.browser.e2e.js, thread-memory-given.e2e.js |
+| GET | `/api/session/memory-view` | exact | token | 13k1-thread-memory.js · `threadMemoryViewRoute` | internal-mcp-cli-lifecycle.e2e.js, thread-memory-given.browser.e2e.js, thread-memory-given.e2e.js 等 5 件 |
+| POST | `/api/session/memory-pins` | exact | token | 13k1-thread-memory.js · `threadMemoryViewRoute` | thread-memory-given.browser.e2e.js, thread-memory-given.e2e.js, frontend-failure-paths.test.js 等 5 件 |
+| POST | `/api/session/memories` | exact | token-browser | 13k1-thread-memory.js · `threadMemoryViewRoute` | internal-mcp-cli-lifecycle.e2e.js, memory-batch-card.browser.e2e.js, memory-subagent.e2e.js 等 11 件 |
 
 ## 域路由委派(handleApi → 域 handler)
 

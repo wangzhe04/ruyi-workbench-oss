@@ -125,7 +125,7 @@ async function main(job) {
     mode: act => { app.sessionPermissionModeOverrides.set(the.id, act.mode); app.settlePromptsAfterModeChange(the.id); },
     'refuse a save': () => { the.refuseNext = true; },
     'skills off': () => { const reg = live(); if (reg) reg.session.skills = []; },
-    'memories off': () => { const reg = live(); if (reg) Object.assign(reg.session, { memoriesExplicit: true, memories: [] }); },
+    'memories off': () => { if (live()) app.__eval('threadMemoryStored').set(the.id, { memories: [], memoriesExplicit: true, memoryExclusions: [] }); },   // as its one writer leaves it (02 saveSession)
     'memory changes': () => fs.appendFileSync(the.memory.file, '\nIt changed.\n'),
     'commands off': () => fs.writeFileSync(configFile, JSON.stringify({ ...the.config, allowCommandTools: false })),
     'the connector is gone': () => { the.lab.dead = true; },

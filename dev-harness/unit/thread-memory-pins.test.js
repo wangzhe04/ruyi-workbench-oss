@@ -7,7 +7,7 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-pins-')
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
 const NAMES = ['paths', 'RUNTIME', 'handleApi', 'flushWorkbenchLogs', 'saveMemory', 'projectKeyForCwd', 'memoryExclusionSet', 'resolveMemoryPreflight', 'buildMemoryTurnSection', 'normalizeSession', 'changeThreadMemory',
   'threadMemoryGate', 'threadMemoryGiven', 'threadMemoryLibrary', 'threadMemoryTaken', 'threadMemoryWithdrawn', 'threadMemoryRev', 'applyThreadMemory', 'cleanThreadMemory', 'MEMORY_FIXED_SELECTION_HARD_MAX', 'THREAD_MEMORY_LIST_MAX', 'saveSession', 'openThread', 'threadMemoryView', 'storeThreadMemories', 'loadMemoryRegistry', 'moveMemoryScope', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
-  'buildMemoryConflictMap', 'memoryProjectDir', 'SubAgentMemoryHooks', 'activeChildren', 'readSessionRouteHead', 'renderGivenMemories', 'stewardMutateMemory', 'createSession', 'loadSession', 'mutateSession', 'getPromptPack', 'RUYI_EVENTS'];
+  'buildMemoryConflictMap', 'memoryProjectDir', 'activeChildren', 'readSessionRouteHead', 'renderGivenMemories', 'stewardMutateMemory', 'createSession', 'loadSession', 'mutateSession', 'getPromptPack', 'RUYI_EVENTS'];
 const app = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true });
 fs.mkdirSync(app.paths.logs, { recursive: true });
 const CONFIG = { configSchema: 7, stewardEnabledV1: true, defaultWorkspace: root, activeProvider: 'fake', providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'fake' }] };
@@ -186,7 +186,7 @@ test('version 3.5 reads and writes the same thread: it does not hand out what wa
 test('a helper in the background asks the thread as it is now, not as it was when the turn began', async () => {
   const cwd = folder(); await save(cwd, 'given'); await save(cwd, 'zeb', { description: 'zebra stripes' }); await save(cwd, 'always', { type: 'preference', core: true });
   const made = await app.createSession({ title: 'T', cwd }), entry = id => ({ id, scope: 'project', projectKey: app.projectKeyForCwd(cwd) }); await store(made.id, { act: 'give', entry: entry('given'), by: 'steward' }, cwd);
-  const old = await app.loadSession(made.id), now = async () => { const session = await app.__eval('threadWithMemoriesNow')(old); return [(await next(session, cwd, 'zebra stripes')).ids.join(), (await app.SubAgentMemoryHooks.coreSnapshot({ parentSession: old, workingDir: cwd, task: 'x', config: CONFIG })).entries.map(row => row.id).join()]; };
+  const old = await app.loadSession(made.id), now = async () => { const session = await app.__eval('threadWithMemoriesNow')(old); return [(await next(session, cwd, 'zebra stripes')).ids.join(), (await app.__eval('ThreadMemoryHooks').forHelper({ parentSession: old, cwd, task: 'x', config: CONFIG })).core().map(row => row.id).join()]; };
   assert.deepEqual(await now(), ['given,zeb', 'always']); for (const id of ['given', 'zeb', 'always']) assert.equal(await store(made.id, { act: 'take', entry: entry(id), by: 'person' }, cwd), 'ok');
   assert.deepEqual(await now(), ['', '']);
   // Somebody who knows only the id of the thread: read from the disk. A thread that cannot be read gets nothing.

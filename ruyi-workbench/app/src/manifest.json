@@ -682,6 +682,10 @@
       "note": "4.0: what a thread is given to remember, for the page and later for the tools of the steward: GET /api/session/memory-view, POST /api/session/memory-pins, and single entries of the steward's memory for a thread (called only through ThreadMemoryHooks)"
     },
     {
+      "file": "13k2-thread-memory-sending.js",
+      "note": "4.0: what of its memories a thread may still have at the moment something is sent for it: receipts in the place of what a memory tool gave back, the text for a summary, the memories of a helper (called only through ThreadMemoryHooks)"
+    },
+    {
       "file": "13r-event-stream.js",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)"
     },

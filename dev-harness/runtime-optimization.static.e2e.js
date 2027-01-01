@@ -226,7 +226,7 @@ ok(/function projectActionModelView/.test(src) && /ACTION_VIEW_TOOLS = new Set\(
   // 走 VisualPipeline.textOnlyHistory,之后只允许再添一句桌面规则(纯文字),原样 return 回去。
   const pictures = functionBlock(src, 'createPictureSending');
   const noSight = bracedBlock(pictures, 'if (!choice.vision)');
-  ok(build.includes('const referenceHistory = await outboundReferences();')
+  ok(build.includes('const references = await outboundReferences();') && build.includes('const referenceHistory = ThreadMemoryHooks.sendable(session, memoryLibrary, references, session.providerHistory);')
     && /const actionHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;\r?\n\s*const viewHistory = route\.pictures\?\.view\(actionHistory, cacheEndpoint \|\| route\.lastUrl, summary\) \?\? VisualPipeline\.textOnlyHistory\(actionHistory\);/.test(build)
     && noSight.includes('const rows = VisualPipeline.textOnlyHistory(projected);')
     && noSight.includes('return desk && !summary ? deskRule(rows) : rows;'),

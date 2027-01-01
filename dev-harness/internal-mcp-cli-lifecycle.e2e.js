@@ -219,7 +219,8 @@ async function main() {
         const expectedBody = body + '\n';
         check(ownerMemory.ok && ownerMemory.memory?.body === expectedBody, 'owner memory body must equal the complete seed plus its stored final newline');
         const created = await request(port, '/api/sessions', token, { title: 'Real relay ' + scenario, cwd: work }), sid = created.session?.id; check(sid, 'session seed');
-        check((await request(port, '/api/session/memories', token, { sessionId: sid, memories: [{ id: 'relay_full_memory', scope: 'global', enabled: true }] })).ok, 'memory selection');
+        const rev = (await request(port, '/api/session/memory-view?sessionId=' + sid, token)).fields.memoryRevision;
+        check((await request(port, '/api/session/memories', token, { sessionId: sid, rev, memories: [{ id: 'relay_full_memory', scope: 'global', enabled: true }] })).ok, 'memory selection');
         check((await request(port, '/api/mission', token, { sessionId: sid, action: 'start', goal: 'Original relay goal', milestones: [{ id: 'one', desc: 'offline relay work', status: 'pending' }] })).ok, 'mission seed');
         const events = await chat(port, token, sid);
         const readReport = role => {

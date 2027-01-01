@@ -114,14 +114,13 @@ function applySessionEffort(session, chosen = sessionEffortOverrides.get(session
 
 // What a thread is given to remember (00e), as the one writer of it stored it last (02 saveSession with `threadMemory`). Whoever holds a copy of the thread for a
 // while - a turn that waited for its folder, a helper between two requests, a step of a workflow - looks here again before he sends. No row: nothing has been
-// changed since the program was started, and the copy is right. revision: of the four fields; who sends a whole list says from which one he made it.
+// changed since the program was started, and the copy is right.
 const threadMemoryStored = new Map(), THREAD_MEMORY_NONE = Object.freeze({ memories: [], memoriesExplicit: true, memoryExclusions: [] });
 function applyThreadMemory(session) {
   const now = session && threadMemoryStored.get(session.id);
   if (now) putThreadMemory(session, now);
   return session;
 }
-const threadMemoryRev = session => crypto.createHash('sha256').update(JSON.stringify(cleanThreadMemory(session))).digest('hex').slice(0, 16);
 
 // ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──
 // 同意由各扇窗口自己记着(js/thread-consent.js),这里只管「从哪一刻起不算了」:人把线程的档改严、改严全局默认、按了停止。

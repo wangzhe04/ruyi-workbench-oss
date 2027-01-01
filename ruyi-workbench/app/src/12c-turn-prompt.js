@@ -236,7 +236,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     }
     if (!stewardVolatile && (memorySelectionSignature(applyThreadMemory(session), workingDir) !== memorySnapshotSelection
       || !memoryValid(enabledMemoryEntries))) invalidateMemoryPromptScope();
-    return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memoryValid,
+    return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memoryValid, memoryLibrary,
       // 只有回执(条数)、没有引用任何记忆正文时没有来源可失效,重启后也能原样接上(06z saveTurnNotes)。
       memorySources: () => enabledMemoryEntries.length && !memorySnapshotInvalid && !/<\/workbench-memory-check>\s*$/.test(memoryTurnTail) ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null };
   };
@@ -352,12 +352,13 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
       ? new Map(session.actionAudit.map(e => e && e.toolCallId ? [e.toolCallId, e] : null).filter(Boolean))
       : new Map();
-    const referenceHistory = await outboundReferences();
-    const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
-    const viewHistory = route.pictures?.view(actionHistory, cacheEndpoint || route.lastUrl, summary) ?? VisualPipeline.textOnlyHistory(actionHistory);
+    const references = await outboundReferences();
     // Complete reference crypto before the final synchronous selection guards.
     // A revoked skill or memory selection must not survive an intervening await.
-    const { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memorySources, memoryValid } = prompt.lastCheck();
+    const { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memorySources, memoryValid, memoryLibrary } = prompt.lastCheck();
+    const referenceHistory = ThreadMemoryHooks.sendable(session, memoryLibrary, references, session.providerHistory);   // what a memory tool gave back, too (13k2)
+    const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
+    const viewHistory = route.pictures?.view(actionHistory, cacheEndpoint || route.lastUrl, summary) ?? VisualPipeline.textOnlyHistory(actionHistory);
     // 请求体(58 号批 1):消息视图(volatile 布局、recall、session notes)只构建一份,协议差异只剩登记表的
     // encodeMessages / applyTools —— chat 发 messages(+stream_options),Responses 发 instructions + input 项
     // (v1.8:服务端工具项 serverToolItems 接在翻译后的历史之后,DeepSeek 在服务端恢复搜索结果)。

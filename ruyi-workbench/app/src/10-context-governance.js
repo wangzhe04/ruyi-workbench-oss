@@ -1331,7 +1331,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
   };
   await check();const fragments=[],seen=new Set();let chars=0,truncated=unique.size>refs.length,missing=0;
   for(const proof of refs){await check();const prefix=proof.prefix,history=await read(proof);if(!history){missing++;continue;}
-    for(let index=0;index<history.length;index++){const item=history[index];if(item?.role!=='tool'||typeof item.content!=='string')continue;
+    for(let index=0;index<history.length;index++){const item=history[index];if(item?.role!=='tool'||typeof item.content!=='string'||memoryToolBehind(history,index))continue;
       const hash=crypto.createHash('sha256').update(item.content).digest('hex').slice(0,16),dedup=hash+'\0'+item.content.length;if(seen.has(dedup))continue;seen.add(dedup);
       const rawRef=prefix+':'+index+':'+hash;
       for(let at=0;at<item.content.length;){if(fragments.length>=256||chars>=1024*1024){truncated=true;break;}
@@ -1725,6 +1725,7 @@ async function rehydrateObservation(sessionId, rawRef) {
     if (!item || item.role !== 'tool' || typeof item.content !== 'string') return { ok: false, error: 'observation not found' };
     const actual = crypto.createHash('sha256').update(item.content).digest('hex').slice(0, 16);
     if (actual !== m[4]) return { ok: false, error: 'observation hash mismatch' };
+    if (memoryToolBehind(history, Number(m[3]))) return { ok: false, error: 'memory answer' };
     return { ok: true, content: item.content, toolCallId: item.tool_call_id || '', rawRef: String(rawRef) };
   } catch (e) { return { ok: false, error: (e && e.code) || 'rehydrate failed' }; }
 }
@@ -3271,6 +3272,7 @@ async function providerSummaryCallCore(provider, history, opts) {
 // 修前也查、也付修补的钱,而修补稿过不了五节校验,从来没有被采用过。
 async function providerSummaryCall(provider, history, opts) {
   if (!provider) return { ok: false, error: 'configured compaction provider is unavailable' };
+  const memory = await ThreadMemoryHooks.forSummary?.(opts?.memoryOwner, history);   // 13k2: a note that was taken away from the thread does not come into the summary
   if (opts?.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') {
     try { history = await PrivacyGateway.protectHostHistory(opts.privacyHistoryOwner, history, { signal: summaryStopSignal(opts) }); }
     catch (error) {
@@ -3280,17 +3282,19 @@ async function providerSummaryCall(provider, history, opts) {
   }
   history=await sealObservationHistoryReferences(opts?.privacyHistoryOwner?.id||opts?.auxCtx?.sessionId||'',history);
   if(summaryStopSignal(opts)?.aborted)return summaryStoppedResult();
-  history = summaryTranscript(history);
+  history = summaryTranscript(memory ? memory.view(history) : history);
   const sc = await providerSummaryCallCore(provider, history, opts);
   // 失败发生在回合被停之后 = 是停止取消了它(fetch 的 AbortError 会被 singleSummaryCall 记成超时/兄弟块失败):统一标
   // aborted,调用方据此不把它算成「摘要服务坏了」(不进冷却、不武装滞回水位)。
   if ((!sc || !sc.ok) && summaryStopSignal(opts) && summaryStopSignal(opts).aborted) return { ...(sc || {}), ...summaryStoppedResult() };
   if (!sc || !sc.ok) return sc;
   delete sc.taskEvidence;
-  if (opts && opts.promptOverride) return sc;
+  const last = done => (memory && done.ok && !memory.current() ? { ...done, ...SUMMARY_MEMORY_TAKEN } : done);
+  if (opts && opts.promptOverride) return last(sc);
   sc.summary = stripSummaryTaskEvidence(sc.summary);
-  return summaryEntityCheckEnabled(opts && opts.config) ? applySummaryEntityCheck(history, sc, opts) : sc;
+  return last(summaryEntityCheckEnabled(opts && opts.config) ? await applySummaryEntityCheck(history, sc, opts) : sc);
 }
+const SUMMARY_MEMORY_TAKEN = Object.freeze({ ok: false, error: 'a memory was taken away from this thread while the summary was written' });
 
 // 会话 → 造「接在上一次请求后面」的摘要请求(09 的提示词拼装段登记;跟着会话对象走,下一回合换新的)。
 const summaryRequestBuilders = new WeakMap();
@@ -3311,6 +3315,8 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
     // 工作台记忆每一轮重新给。写进摘要的话,用户从这条线程拿掉一条之后它还在(4.0)。
     + (en ? '\nLeave out what stands in <workbench-memory...> blocks: the workbench gives those memories anew each turn.'
       : '\n写在 <workbench-memory…> 几段里的是工作台记忆,每一轮都会重新给,不要写进摘要。');
+  const memory = await ThreadMemoryHooks.forSummary?.(session, history);
+  memory?.view(history);
   const prepared = await summaryRequestBuilders.get(session)({ instruction, upto });
   if (!prepared) return null;
   // 这条路沿用主对话的思考强度。最高的两档写一份摘要要想很久,非流式等着会超时:照旧另起一次,用摘要自己的低档。
@@ -3320,8 +3326,10 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
   const sc = await singleSummaryCall(provider, [], model, ctx, instruction, signal, config, { ...prepared, promptTokensEst });
   if (signal?.aborted) return { ...sc, ...summaryStoppedResult() };
   if (!sc.ok || !validateStructuredSummary(sc.summary)) return { ...sc, ok: false, error: sc.error || 'structured summary validation failed' };
-  const source = summaryTranscript(await sealObservationHistoryReferences(session.id || '', history));
-  return summaryEntityCheckEnabled(config) ? applySummaryEntityCheck(source, sc, { config, auxCtx }) : sc;
+  const sealed = await sealObservationHistoryReferences(session.id || '', history), taken = memory && !memory.current();
+  if (taken) return { ...sc, ...SUMMARY_MEMORY_TAKEN };
+  const done = summaryEntityCheckEnabled(config) ? await applySummaryEntityCheck(summaryTranscript(memory ? memory.view(sealed) : sealed), sc, { config, auxCtx }) : sc;
+  return memory && !memory.current() ? { ...done, ...SUMMARY_MEMORY_TAKEN } : done;
 }
 
 // v1.4-OSS 用量看板(补): record a compaction summary call as an 'aux' ledger row (kind:'aux', note:'compact').
@@ -3894,7 +3902,7 @@ function buildCompactionToolIndex(history, opts = {}) {
       const size = reducedChars ? Number(reducedChars) : content.length;
       const failed = /"ok"\s*:\s*false/.test(content.slice(0, 400));
       let ref = '';
-      if (canRecall && content) {
+      if (canRecall && content && !memoryToolOf(call.function)) {   // not given a second time: the workbench asks anew what the thread may have
         ref = (content.match(COMPACTION_RAWREF_PATTERN) || [])[0] || '';
         if (!ref && !content.startsWith(EVAPORATED_PREFIX)) ref = `${refPrefix}:${at}:${crypto.createHash('sha256').update(content).digest('hex').slice(0, 16)}`;
         if(ref && !ref.startsWith('history:v2:'))ref=opts.rawRefLookup?.get(ref)||'';
@@ -4480,6 +4488,7 @@ async function runAutoCompaction(ctx) {
   let sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
     model: compactTarget.model,
     privacyHistoryOwner: ctx.privacyHistoryOwner,
+    memoryOwner: scope === 'subagent' ? ctx.snapshotOwner : ctx.privacyHistoryOwner,
     config,
     auxCtx: summaryAuxCtx,
     ...(promptOverride ? { promptOverride } : { targetTokens: plan.summaryTarget }),
@@ -4569,7 +4578,7 @@ async function runForcedOverflowCompaction(ctx) {
   const plan = CompactionPlan.create({ scope, trigger: 'forced_400', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, overheadTokens, ...(scope === 'main' ? { conversationWindow: true } : {}) });
   const steward = scope === 'main' && ctx.privacyHistoryOwner?.kind === 'steward';
   let sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
-    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx,
+    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, memoryOwner: refOwner, auxCtx: summaryAuxCtx,
       ...(steward && typeof StewardHooks.visitNotesPrompt === 'function' ? { promptOverride: String(StewardHooks.visitNotesPrompt(config) || '') } : { targetTokens: plan.summaryTarget }), ...(signal ? { signal } : {}) });
   if (sc && sc.aborted) {
     // 停止取消了强压的摘要:收掉状态条;返回 aborted,调用方不重试(回合已停)。L1 的原地蒸发保留(配对完好)。
@@ -4778,7 +4787,7 @@ async function runProviderCompact(sessionId, opts = {}, privacyBound = false) {
   }
 
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(session, work);
-  const sc = await providerSummaryCall(summaryProvider, work, { model: compactTarget.model, config, privacyHistoryOwner: session, targetTokens: CompactionPlan.summaryTarget(Math.max(0, budgetPlan.budget - overhead)) });
+  const sc = await providerSummaryCall(summaryProvider, work, { model: compactTarget.model, config, privacyHistoryOwner: session, memoryOwner: session, targetTokens: CompactionPlan.summaryTarget(Math.max(0, budgetPlan.budget - overhead)) });
   if (!sc.ok) {
     logEvent({ kind: 'provider_compact', sessionId: session.id, ok: false, provider: summaryProvider?.id || config.compactProviderId, model: compactTarget.model, error: sc.error });
     return { ok: false, error: sc.error };

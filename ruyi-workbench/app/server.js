@@ -1547,12 +1547,6 @@ const EventStreamHooks = {};
 // 既有后向边),与 EventStreamHooks 同款。未填充时路由回 503,不会误走别的分支。
 const MigrationHooks = {};
 
-// 子代理的记忆核心胶囊(走查 #15)的延迟绑定口。08-agent-runs 要在子代理系统提示里放用户的核心偏好,但直接引 06d 的
-// resolveMemoryPreflight / buildMemoryConflictMap 会给 08 添一条【环内】新边(06d 已在那个强连通分量里,依赖图的环债上限不许涨)。
-// 所以 08 只读 `SubAgentMemoryHooks.coreSnapshot`(08 → 00-boot 是既有后向边),由 09-workflow 加载时 Object.assign 填实现
-// (09 本来就依赖 06d)。未填充时调用方当「没有胶囊」处理,子任务照跑。契约:coreSnapshot({ parentSession, workingDir, task, config })
-// → Promise<{ entries: 已激活核心条目[], conflicts: Map|null }>,绝不抛(调用方也 try 包着)。
-const SubAgentMemoryHooks = {};
 // 子工作区(12b-agent-sub-workspaces.js)的延迟绑定口：08 / 09 / 13d 只经它调进去，12b 零入边，不进依赖环。
 const SubWorkspaceHooks = {};
 
@@ -12193,14 +12187,13 @@ function applySessionEffort(session, chosen = sessionEffortOverrides.get(session
 
 // What a thread is given to remember (00e), as the one writer of it stored it last (02 saveSession with `threadMemory`). Whoever holds a copy of the thread for a
 // while - a turn that waited for its folder, a helper between two requests, a step of a workflow - looks here again before he sends. No row: nothing has been
-// changed since the program was started, and the copy is right. revision: of the four fields; who sends a whole list says from which one he made it.
+// changed since the program was started, and the copy is right.
 const threadMemoryStored = new Map(), THREAD_MEMORY_NONE = Object.freeze({ memories: [], memoriesExplicit: true, memoryExclusions: [] });
 function applyThreadMemory(session) {
   const now = session && threadMemoryStored.get(session.id);
   if (now) putThreadMemory(session, now);
   return session;
 }
-const threadMemoryRev = session => crypto.createHash('sha256').update(JSON.stringify(cleanThreadMemory(session))).digest('hex').slice(0, 16);
 
 // ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──
 // 同意由各扇窗口自己记着(js/thread-consent.js),这里只管「从哪一刻起不算了」:人把线程的档改严、改严全局默认、按了停止。
@@ -49333,8 +49326,9 @@ async function runClaudeTurn({
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
     { cliType: agentCliType, signal: executionOwner?.signal, executionOwner, executionOwnerCurrent: () => !executionOwner || turnSettlers.get(session.id) === executionOwner, executionOwnerRevalidate: () => revalidateSessionExecutionPermission(session.id, executionOwner) }, // 本 CLI 原生会读的导入条目在核心预算之前摘掉(下面 filterMemoryForNativeCli 保留作兜底)
   ).catch(error => { if (memoryPreflightMustPropagate(error)) throw error; return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }; });
-  // 回执和相关索引一起进每回合信封。索引不可用时只发回执。
-  let memoryTurnCheck;
+  // 回执和相关索引一起进每回合信封。索引不可用时只发回执。起进程之前还要等好几样,发出去的那一刻再问一遍(13k2)。
+  const resumeActive = Boolean(config.autoResumeClaudeSessions && session.claudeSessionId);
+  const memory = await ThreadMemoryHooks.forClaude({ session, cwd: workingDir, config, preflight: memoryPreflight, resumed: resumeActive });
   // cmd8191 防线: 先把与 append/agents 无关的尾部参数(tailArgs)全部定下来,才能精确核算整行剩余预算。
   // (就是原来跟在 append 块后面的 --resume / --add-dir / extraClaudeArgs,内容不变,仅提前收集、最后统一 push。)
   const tailArgs = [];
@@ -49418,6 +49412,7 @@ async function runClaudeTurn({
     // buildStableSystemPrompt;全仓 identityOnly=true 只有 06:997 与 10:1263 两个 provider 侧摘要调用,
     // capabilities.e2e 的身份泄漏守卫查的也是 provider 侧那条 system 首段,与本行无关。
     appendSys += `\n${getPromptPack(config && config.locale).answerShape}`;
+    if (slashCommand && memory.slash()) appendSys += `\n${memory.slash()}`;   // 命令必须占首 token,拿掉了哪些记忆只能在这里说
     // 145-W3:request_user_input(交互模式禁原生 AskUserQuestion)与「按需找工具 tool_search → tool_invoke_*」
     // 两句已并进上面的 <ruyi-environment>(提问的那一句也在里面)。
     // 管家会话不拿那段,两句照旧给它。
@@ -49480,20 +49475,10 @@ async function runClaudeTurn({
     } catch { /* Playbook 索引注入绝不可阻断回合 */ }
     // v2 跨会话记忆: 已启用记忆的紧凑索引。第35波 P2 起与技能索引同走 stdin 一次性注入(原文,不中和);
     // P3-2 的 fits-or-drop 契约由段内构建自带截断(01c memoryIndexCharCap)替代,不再有命令行预算丢弃面。
-    try {
-      // W2 迁移中心:CLI 自己原生会读的全局指令文件(Claude Code 读 ~/.claude/CLAUDE.md、Kimi Code 读
-      // ~/.kimi-code/AGENTS.md)导成的记忆,在【那个】CLI 的回合里不再注入一遍(去重;provider 引擎照常有)。
-      const memEntries = filterMemoryForNativeCli([...(memoryPreflight.coreEntries || []), ...(memoryPreflight.entries || [])], agentCliType);
-      // R4-S1:真实主回合必须把 confirmed contradicts 传进索引构建；此前只有纯函数 e2e 显式传 map，
-      // 线上 Claude 注入漏传，导致关系已确认但提示里看不到冲突标记。
-      const memoryConflicts = memEntries.length ? await buildMemoryConflictMap(workingDir).catch(() => new Map()) : null;
-      // #10:稳定索引(经 hash 去重、resume 时不重发)里只放跨回合稳定的核心胶囊;随每条消息变化的相关记忆索引改拼进每回合信封
-      // (下面 turnMemoryEnvelope,与检索回执同处)。修前相关索引也在 indexSecs 里:召回一变 hash 就变,整块 <workbench-context>
-      // (playbook 索引、记忆指南…≈5KB)带着新的相关列表全量重发进 transcript,旧回合的列表还不标过期。
-      const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core' });
-      if (memSec) indexSecs.push(memSec);
-      memoryTurnCheck = buildMemoryTurnSection(memEntries, 'claude', config, memoryConflicts, memoryPreflight.status);
-    } catch { /* 记忆注入绝不可阻断回合 */ }
+    // #10:稳定索引(经 hash 去重、resume 时不重发)里只放跨回合稳定的核心胶囊;随每条消息变化的相关记忆索引拼进每回合信封
+    // (下面 promptNow,与检索回执同处)。修前相关索引也在 indexSecs 里:召回一变 hash 就变,整块 <workbench-context>
+    // (playbook 索引、记忆指南…≈5KB)带着新的相关列表全量重发进 transcript,旧回合的列表还不标过期。
+    if (memory.core) indexSecs.push(memory.core);
     // 第26波b(两引擎对称): 任务账本 digest 并入 append —— 与 Provider 侧 buildMissionPromptSection 同源,
     // 让 Claude 引擎在长任务里同样知道整体目标与进度。fits-or-drop(同记忆契约,免破坏闭合围栏);% ! 全角中和;
     // 零任务返回 '' → 零注入。meta-guard F 组锁两引擎对称。
@@ -49534,7 +49519,6 @@ async function runClaudeTurn({
   const indexPayload = indexSecs.filter(Boolean).join('\n');
   let indexInjection = '';
   let indexPayloadHash = '';
-  const resumeActive = Boolean(config.autoResumeClaudeSessions && session.claudeSessionId);
   if (indexPayload && !slashCommand) {
     const hashPayload = indexSecs.filter(Boolean).map(sec => (indexHashOverrides.has(sec) ? indexHashOverrides.get(sec) : sec)).join('\n');
     indexPayloadHash = crypto.createHash('sha1').update(hashPayload, 'utf8').digest('hex').slice(0, 12);
@@ -49550,17 +49534,18 @@ async function runClaudeTurn({
       session.injectedIndexHash = indexPayloadHash;
     }
   }
-  memoryTurnCheck = [memoryTurnCheck ?? buildMemoryCheckPrompt(memoryPreflight.status, config, true), resumeActive && threadMemoryWithdrawn(session, memoryPreflight.status.checked, getPromptPack(config && config.locale))].filter(Boolean).join('\n');   // the second: 00e
   const currentUserEnvelope = `<current_user_message>\n${basePrompt}\n</current_user_message>`;
-  // 回执 + 相关记忆索引(memoryTurnCheck)都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
-  const turnMemoryEnvelope = !slashCommand && memoryTurnCheck ? memoryTurnCheck + '\n\n' + currentUserEnvelope : currentUserEnvelope;
   // 代理模式 v2:命令行引擎没有 providerHistory 可在迭代边界注入 —— 后台代理的交付信封在下一回合开头拼进 prompt,
   // 同一张已读表(11 drainAgentEnvelopesText),只投递一次;斜杠命令回合不拼。
   const agentDeliveries = _agentDeliveries ?? ((!slashCommand && EventStreamHooks.drainAgentEnvelopesText) ? await EventStreamHooks.drainAgentEnvelopesText(session) : '');
-  const assembledPrompt = (recoveryHistory || indexInjection || agentDeliveries || (!slashCommand && memoryTurnCheck))
-    ? [recoveryHistory, indexInjection, agentDeliveries, turnMemoryEnvelope].filter(Boolean).join('\n\n')
-    : basePrompt;
-  const fullPrompt = assembledPrompt;
+  // 回执 + 相关记忆索引都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
+  // 准备期间有记忆被拿掉:核心那一段也不带,下一回合重新注入。
+  const promptNow = () => {
+    const memoryText = slashCommand ? '' : memory.turn(), index = memory.still() ? indexInjection : indexInjection.replace(memory.core || '\0', () => '');
+    if (index !== indexInjection) session.injectedIndexHash = null;
+    return recoveryHistory || index || agentDeliveries || memoryText
+      ? [recoveryHistory, index, agentDeliveries, memoryText ? memoryText + '\n\n' + currentUserEnvelope : currentUserEnvelope].filter(Boolean).join('\n\n') : basePrompt;
+  };
 
   // cmd8191 防线②: --agents 角色定义吃 append 之后的剩余预算(角色库顺序确定性取舍,放不下的进 omitted 上报)。
   let agentsBudget = 6000;
@@ -49635,7 +49620,7 @@ async function runClaudeTurn({
     return redact(arg);
   });
   onEvent({ type: 'meta', command: fakeClaude ? `node ${path.basename(fakeClaude)} (fake)` : claude, args: metaArgs, cwd: workingDir, model: config.model || '(default)', thinkingEffort: adapter.thinkingEffortLabel(config), permissionMode: config.permissionMode, historyRecoveryInjected, indexInjected: Boolean(indexInjection), indexHash: indexPayloadHash || undefined, memoryCheck: memoryPreflight.status, resumeResetReason: resumeResetReason || undefined, resumeRecoveryAttempt: Boolean(_resumeRecoveryAttempt), agentRoles: claudeAgentLibrary.roles.map(r => ({ id: r.id, label: r.label, source: r.source })), agentRolesOmitted: claudeAgentLibrary.omitted, agentDriver: `${agentCliType}-native`, agentCliType, agentCliLabel, experimental: Boolean(cliDriver.experimental), cwdWarning: cwdWarn || undefined, cmdlineGuard: cmdlineGuard.degraded.length ? { budget: cmdlineGuard.budget, lineLen: cmdlineGuard.lineLen, degraded: cmdlineGuard.degraded } : undefined, envBrief: envBrief ? envBrief.fingerprint : undefined });
-  logEvent({ kind: 'turn_start', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude', model: config.model || 'default', promptPack: PROMPT_PACK_VERSION, promptPolicies: { softwareEngineering: softwareEngineeringTaskProfile(promptTaskContext) }, memoryCheck: memoryPreflight.status, promptLen: fullPrompt.length, attachments: (attachments || []).length, fake: Boolean(fakeClaude), resumeRecoveryAttempt: Boolean(_resumeRecoveryAttempt) });
+  logEvent({ kind: 'turn_start', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude', model: config.model || 'default', promptPack: PROMPT_PACK_VERSION, promptPolicies: { softwareEngineering: softwareEngineeringTaskProfile(promptTaskContext) }, memoryCheck: memoryPreflight.status, promptLen: promptNow().length, attachments: (attachments || []).length, fake: Boolean(fakeClaude), resumeRecoveryAttempt: Boolean(_resumeRecoveryAttempt) });
 
   await fsp.mkdir(workingDir, { recursive: true }).catch(() => {});
 
@@ -49829,7 +49814,7 @@ async function runClaudeTurn({
   try {
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence, true);
   const holds = view => { try { view?.assert(); return view; } catch { return null; } };   // somebody has left the group since, or the protection knows more: not said now
-  const deliveredPrompt = [(groupView = holds(groupView)) && ThreadWorkspace.notice(groupView), (folderNews = holds(folderNews))?.text, fullPrompt].filter(Boolean).join('\n\n');
+  const deliveredPrompt = [(groupView = holds(groupView)) && ThreadWorkspace.notice(groupView), (folderNews = holds(folderNews))?.text, promptNow()].filter(Boolean).join('\n\n');
   if (interactive) {
     // stream-json input: send the user turn as a JSON envelope, keep stdin OPEN for tool_result /
     // AskUserQuestion answers written via /api/chat/answer. Closed when the turn's `result` arrives.
@@ -54592,6 +54577,7 @@ const PROMPT_ZH = {
   },
   memoryWithdrawn: '前面的回合里专门给过这条线程、而这一回合的清单和核心记忆里都没有的记忆,已经收回,不要照着做,也不要再提。',
   memoryTaken: ids => `用户把这些记忆从这条线程里拿掉了,前面出现过的也不再算数,不要照着做,也不要再提:${ids}`,
+  memoryTakenMany: count => `用户把 ${count} 条记忆从这条线程里拿掉了。前面的回合里给过或读过的工作台记忆这一回合一律不算数,不要照着做,也不要再提。`,
   memorySupersededNote: '标有 [已被 X 取代] 的条目已有用户确认的新版本 X,以 X 为准,旧条目只作背景。',
   memoryCheck: ({ mode, enabled, checked, candidates, matches, omitted, ruleFill, projectMatches, globalMatches, excluded, coreActive, semanticFallback }) =>
     `<workbench-memory-check mode="${mode}" enabled="${enabled}" checked="${checked}" candidates="${candidates}" matches="${matches}" project-matches="${projectMatches}" global-matches="${globalMatches}" excluded="${excluded}" core-active="${coreActive}" rule-fill="${ruleFill || 0}"${semanticFallback ? ` semantic-fallback="${semanticFallback}"` : ''}>` +
@@ -54995,6 +54981,7 @@ const PROMPT_EN = {
   },
   memoryWithdrawn: 'A memory that was given to this thread on purpose in an earlier turn, and stands neither in the list of this turn nor among the core memories, has been withdrawn: do not follow or mention it.',
   memoryTaken: ids => `The user took these memories away from this thread. Where they appear further up they no longer count; do not follow or mention them: ${ids}`,
+  memoryTakenMany: count => `The user took ${count} memories away from this thread. In this turn none of the workbench memories given or read in earlier turns counts; do not follow or mention them.`,
   memorySupersededNote: 'Entries tagged [已被 X 取代] ("superseded by X") have a user-confirmed newer version X; follow X and treat the old entry as background only.',
   memoryCheck: ({ mode, enabled, checked, candidates, matches, omitted, ruleFill, projectMatches, globalMatches, excluded, coreActive, semanticFallback }) =>
     `<workbench-memory-check mode="${mode}" enabled="${enabled}" checked="${checked}" candidates="${candidates}" matches="${matches}" project-matches="${projectMatches}" global-matches="${globalMatches}" excluded="${excluded}" core-active="${coreActive}" rule-fill="${ruleFill || 0}"${semanticFallback ? ` semantic-fallback="${semanticFallback}"` : ''}>` +
@@ -69051,6 +69038,20 @@ function historyToolCall(fn) {
   } catch { return own; }
 }
 function historyToolName(fn) { return historyToolCall(fn).name; }
+// Is it one of the memory tools, called by its own name or through another tool? Gives { name, args }, or null. What those gave back stands in no search and is
+// not given a second time: whether the thread may still have the note is asked where something is sent (13k2).
+function memoryToolOf(fn) {
+  const call = historyToolCall(fn), parse = text => { try { return typeof text === 'string' ? JSON.parse(text) : text; } catch { return null; } };
+  let name = String(call.name).replace(/^.+__/, ''), args = parse(call.arguments);
+  if (name.startsWith('tool_invoke_')) { const inner = normalizeToolInvokeArgs(args); name = String(inner?.name || '').replace(/^.+__/, ''); args = parse(inner?.arguments); }
+  return name.startsWith('workbench_memory_') ? { name, args: args && typeof args === 'object' ? args : {} } : null;
+}
+// The same for one row of a conversation that holds the answer of a tool.
+function memoryToolBehind(rows, index) {
+  const id = String(rows[index]?.tool_call_id || '');
+  for (let i = index - 1; id && i >= 0; i--) { const call = rows[i]?.role === 'assistant' && (rows[i].tool_calls || []).find(row => String(row?.id || '') === id); if (call) return memoryToolOf(call.function); }
+  return null;
+}
 
 // The answer to a tool_call that cannot run: what is wrong and how the likely tool is used.
 function unresolvedToolCall(input, state, bridgedRoute) {
@@ -72620,7 +72621,7 @@ function helperSays(text) {
   const said = String(text || ''), kept = said.slice(0, 4000);
   return kept ? { result: kept, ...(kept.length < said.length ? { resultTruncated: true } : {}) } : {};
 }
-async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt }) {
+async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt, stepMemory }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const started = Date.now();
   if (config.useClaudeCode === false && !isClaudeCodeRoute(inferSessionEngineRoute(parentSession))) {
@@ -72770,6 +72771,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
           await atomicWriteJson(mcpConfigPath, raw);
         }
       }
+      const memory = stepMemory ? await ThreadMemoryHooks.forHelper({ parentSession, config, cliType: 'claude', signal: ctrl?.signal, ...stepMemory }) : null;   // 13k2: as it is after all the waiting
       // Recheck after a potentially long resource wait, adjacent to spawn.
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
@@ -72809,7 +72811,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       }
       return delivered;
     };
-    try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + String(taskForAttempt || ''))) + '\n', 'utf8'); } catch { /* ignore */ }
+    try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + (memory ? memory.into(String(taskForAttempt || '')) : String(taskForAttempt || '')))) + '\n', 'utf8'); } catch { /* ignore */ }
     // Polling is intentionally local to this child attempt. It supports both a user steering a live node and
     // the scheduler's automatic wrap-up instruction; queued messages are consumed in order and acknowledged
     // through the same subagent_steered event as Provider nodes.
@@ -73862,7 +73864,7 @@ function accumulateSubAgentUsage(subUsage, u, partialOutput) {
   subUsage.estimated ||= cut;
 }
 
-async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, teamBrief, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles, projectRoot, subWorkspace }, lifecycle) {
+async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, teamBrief, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles, projectRoot, subWorkspace, stepMemory }, lifecycle) {
   const started = Date.now();
   setEstimateBucketsV1(estimateBucketsEnabled(config)); // 105e: 子代理入口刷新分桶镜像(同 runOpenAiTurn)
   // A3-fix: 子代理初始化(首次 getCapabilities 可达 10s+、collectBridgedTools、readProjectMemory)期间不发任何
@@ -73967,21 +73969,16 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // #15:核心胶囊(用户的「中文回复 / 提交规范」这类每轮都该遵守的偏好)修前到不了子代理 —— 工作流节点(09)会注入,这里不传 memoryEntries。
   // 只带【核心】:相关召回是按主线那句话排的,子任务是另一件事;relevance 压到 0 也顺带让 preflight 不给没注入的条目记 use。
   // 走 parentSession:会话级排除 / 固定选择 / 「关闭记忆」同样管着子代理。失败只是没有胶囊,绝不阻断子任务。
-  let subMemoryCore = [], subMemoryConflicts = null;
-  if (typeof SubAgentMemoryHooks.coreSnapshot === 'function') {
-    try {
-      const snap = await SubAgentMemoryHooks.coreSnapshot({ parentSession, workingDir, task: String(task || ''), config });
-      subMemoryCore = (snap && Array.isArray(snap.entries)) ? snap.entries : [];
-      subMemoryConflicts = (snap && snap.conflicts) || null;
-    } catch { subMemoryCore = []; subMemoryConflicts = null; }
-  }
-  const baseSys = buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, subMemoryCore, undefined, subMemoryConflicts);
+  // 每发一次请求之前都再问一遍(13k2):子代理干活的时候,用户可能把一条记忆从这条线程拿走。工作流的步骤另带与它自己的任务相关的(stepMemory)。
+  const memory = await ThreadMemoryHooks.forHelper({ parentSession, cwd: workingDir, config, task: String(task || ''), signal: ctrl?.signal, ...stepMemory });
+  const sysWithMemory = () => buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, memory.core(), undefined, memory.conflicts);
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
   const directory = toolLoading.directory();
   // All helpers of one tier share the beginning of the prompt, so the provider reads it from its cache. Role, node id and
   // roster come last.
   const { intro, helperIntro } = ToolDirectoryHooks.getPromptPack(config && config.locale).toolProtocol;
-  const helperSys = helperIntro[tier] ? baseSys.replace(intro, () => helperIntro[tier]) : baseSys;
+  const helperPrompt = () => { const base = sysWithMemory(); return helperIntro[tier] ? base.replace(intro, () => helperIntro[tier]) : base; };
+  let helperSys = helperPrompt();
   // 节点自己的 id 放在最后:同一次运行的节点,前面这段系统提示逐字相同,服务商的前缀缓存才共用得上。
   const systemForResources = resourceInstruction => appendResponseLanguagePolicy(
     '你是子任务执行体。目标:完成被交办的具体任务后,用简洁文本输出最终结论(不要反问,不要请求进一步指示)。\n\n' +
@@ -73996,8 +73993,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   let sys = systemForResources(resourceInstruction);
   const recallOffered = ownTools.some(t => t.function?.name === 'observation_recall');
   const refreshResourceInstruction = () => {
-    const remaining = instructionNow();
-    if (remaining !== resourceInstruction) {
+    const remaining = instructionNow(), fewer = memory.changed();
+    if (fewer) helperSys = helperPrompt();
+    if (fewer || remaining !== resourceInstruction) {
       resourceInstruction = remaining;
       sys = systemForResources(remaining);
     }
@@ -74021,12 +74019,13 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const noToolsNote = '这个模型或服务端点不支持工具调用,这个子代理不能用工具,只能直接作答';
   if (tools.length && !useTools) onEvent({ type: 'subagent_progress', subagentId, note: noToolsNote });
   const buildBody = (includePreparedMedia, readNews) => {
+    refreshResourceInstruction();
     // 与父回合同一个协议(58 号批 1):chat 发 messages,Responses 发 instructions + input 项(system 折进 instructions);
     // v1.8:服务端工具项 subServerToolItems 接在翻译后的历史之后(DeepSeek 在服务端恢复搜索结果)。
     const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(privacyHistoryOwner, subHistory) : subHistory;
     // 系统提示照着工具表写的;一件工具都没有时不说清楚,它会照样「读过」文件、「跑过」命令。
     const system = toolless ? sys + '\n\n本次没有任何工具可用（上文提到的工具都不能调用）。不要声称读过文件、查过资料或运行过命令；任务里离不开工具的部分，直接说明做不到。' : sys;
-    const sentHistory = showFolderNews(pictures.view(privacyHistory, chatUrl), subHistory, readNews);
+    const sentHistory = showFolderNews(pictures.view(memory.view(privacyHistory, subHistory), chatUrl), subHistory, readNews);
     const messages = fitHistoryRows([{ role: 'system', content: system }, ...sentHistory], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());
     if (includePreparedMedia && provider.vision) preparedToolMedia.append(messages);
     if (closing) messages.push(closing); else offered = tools;
@@ -74237,7 +74236,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const call = await sendToModel();
     const produced = stepThinking + stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
     if (produced && subUsage.calls === callsBefore) {   // 这一发没有用量帧:按请求体(含工具)与产出估一笔;没有产出就被拒的不记
-      subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory, ...(closing ? [closing] : [])], '', useTools ? offered : []);
+      subUsage.in += estimateHistoryTokens([{ role: 'system', content: sys + memory.note() }, ...subHistory, ...(closing ? [closing] : [])], '', useTools ? offered : []);
       subUsage.out += Math.round(estimateContentTokens(produced)); subUsage.estimated = true;
     }
     return call;
@@ -74264,7 +74263,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
       await refreshLocalContextProbe(provider, subModel);   // 本机端点:判预算之前按需重探运行时窗口(同主回合;远端不探)
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
-      else if (await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered })) { toolLoading.settle(); tools = toolLoading.current(); }
+      else if (await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys: sys + memory.note(), provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered })) { toolLoading.settle(); tools = toolLoading.current(); }
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // v1.4.5: transient-error resilience parity with the parent turn. runOpenAiTurn has streamWithFailover
@@ -74280,7 +74279,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // —— 与主回合(12d)同口径;修前限流窗口还没过就把 3 次重试用光,子代理整个失败。其余结果原样交给下面的分类。
       stopInitBeat(); // A3-fix: 首个模型调用即将发出,initBeat 让位给 openAiStreamOnce 的流式 touch / 工具心跳
       const mediaEndpoint = preparedToolMedia.endpoint();
-      const requestHistory = () => [{ role: 'system', content: String(sys || '') }, ...subHistory];
+      const requestHistory = () => [{ role: 'system', content: sys + memory.note() }, ...subHistory];
       const estimateRequest = () => estimateHistoryTokens(requestHistory(), '', tools);
       const requestTokens = estimateRequest();
       const calibratedRequest = () => calibratedEstimate(provider, subModel, requestHistory(), tools);
@@ -77253,16 +77252,6 @@ function openQuestionShortened(history, options, tailTokens) {
 
 // 110-4a: 节点续点与重规划补丁账本(recordNodeContinuation/REPLAN_*/validateReplanPatch/proposeReplanPatch/applyReplanPatch)抽至 09b-replan-ledger.js。
 
-// 子代理核心胶囊的实现(口住 00-boot 的 SubAgentMemoryHooks,理由见那里)。只取【核心】:relevance 压到 0,相关召回是按主线那句话排的,
-// 子任务是另一件事,顺带也让 preflight 不给没注入的条目记 use。走 parentSession:会话级排除 / 固定选择 / 关闭记忆同样管着子代理。
-Object.assign(SubAgentMemoryHooks, {
-  async coreSnapshot({ parentSession, workingDir, task, config }) {
-    const preflight = await resolveMemoryPreflight(await threadWithMemoriesNow(parentSession), workingDir, String(task || ''), undefined, { ...config, memoryRelevanceMaxV1: 0 }, {});
-    const entries = Array.isArray(preflight.coreEntries) ? preflight.coreEntries : [];
-    return { entries, conflicts: entries.length ? await buildMemoryConflictMap(workingDir).catch(() => null) : null };
-  },
-});
-
 // 节点时限(纯函数;unit/agent-time-limits 经 lib/server-internals 直调,不加 14-main 导出):
 //   wrapUpMs  自动收尾时限 —— config.agentNodeWrapUpMs,出厂 0 = 关闭自动收尾(也就没有下面的宽限与硬上限);设置里以分钟填;
 //   graceMs   催收尾之后的宽限期 —— wrapUpMs/6,夹在 [2, 10] 分钟(设 30 分钟 → 5 分钟);
@@ -78360,17 +78349,10 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         (node.retryAmendment ? `本次重试补充说明：\n${node.retryAmendment}\n\n` : '');
       const evidenceInstruction = `\n\n【R1 可引用证据】\n${formatNodeEvidencePrompt(run, node)}`;
       const nodeMemoryQuery = [contextText, node.context, node.task].filter(Boolean).join('\n');
-      const nodeMemory = await resolveMemoryPreflight(await threadWithMemoriesNow(parentSession), wfCwd, nodeMemoryQuery, undefined, config, { cliType: node.engine === 'claude' ? 'claude' : '', signal: localCtrl?.signal }).catch(error => {
-        if (memoryPreflightMustPropagate(error)) throw error;
-        return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, coreActiveCount: 0 } };
-      });
-      // 137 集成:Claude 节点跑的是 Claude CLI,它原生读 ~/.claude/CLAUDE.md —— 与主会话同一条去重(W2 迁移中心导入的那份不再重复注入)。
-      const nodeMemoryEntries = filterMemoryForNativeCli([...(nodeMemory.coreEntries || []), ...(nodeMemory.entries || [])], node.engine === 'claude' ? 'claude' : '');
-      const nodeMemoryConflicts = nodeMemoryEntries.length ? await buildMemoryConflictMap(wfCwd).catch(() => new Map()) : null;
-      // runSubAgentCore 已把核心胶囊放进系统提示，只有 Claude 节点需要在任务正文里带上它。启动时才确定节点可用的 MCP，不在这里推荐列表工具。
-      const memoryInstruction = buildMemoryTurnSection(nodeMemoryEntries, node.engine === 'claude' ? 'claude' : 'openai',
-        { ...config, includeWorkbenchMcp: false }, nodeMemoryConflicts, nodeMemory.status, node.engine === 'claude' ? 'all' : 'related');
-      const effectiveTask = contextPrefix + nodeContextPrefix + (priorText ? `${node.task}\n\n以下是前序节点结果，请基于它们继续：\n\n${priorText}` : node.task) + iterationText + continuationText + rlinkPendingText + reliabilityInstruction + throttlingInstruction + toolEvidenceInstruction + qualityInstruction + evidenceInstruction + (memoryInstruction ? '\n\n' + memoryInstruction : '') + schemaInstruction;
+      // 这一步的记忆不写进任务正文:它可能还要排队等资源,跑起来也要好一阵,发出去的那一刻才去取(13k2)。核心胶囊在系统提示里,任务旁边放检索回执和相关索引,
+      // 位置在结构要求之前;Claude 节点没有别的地方放,两样都在这里。启动时才确定节点可用的 MCP,不在这里推荐列表工具。
+      const stepMemory = { words: nodeMemoryQuery, cwd: wfCwd, before: schemaInstruction };
+      const effectiveTask = contextPrefix + nodeContextPrefix + (priorText ? `${node.task}\n\n以下是前序节点结果，请基于它们继续：\n\n${priorText}` : node.task) + iterationText + continuationText + rlinkPendingText + reliabilityInstruction + throttlingInstruction + toolEvidenceInstruction + qualityInstruction + evidenceInstruction + schemaInstruction;
       let place = null;        // 这个助手的子工作区(12b);null = 就在项目文件夹里干活
       let runHelper = null;
       if (runAborted()) return;
@@ -78458,7 +78440,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               ? await ThreadRelayHooks.execute(run, node, nodeCtrl && nodeCtrl.signal, nodeEvent)
               : await runSubAgent({
               parentSession: place ? place.session : parentSession, provider: subProvider, config, engine: node.engine || 'openai',
-              task: helperTask, subWorkspace: place || undefined,
+              task: helperTask, stepMemory, subWorkspace: place || undefined,
               displayTask: node.task, agentKey: node.id,
               workspaceFiles: place ? place.files : projectFiles,
               dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.adaptiveIters ? undefined : node.maxIters, model: modelForNode(node),
@@ -82099,7 +82081,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
   };
   await check();const fragments=[],seen=new Set();let chars=0,truncated=unique.size>refs.length,missing=0;
   for(const proof of refs){await check();const prefix=proof.prefix,history=await read(proof);if(!history){missing++;continue;}
-    for(let index=0;index<history.length;index++){const item=history[index];if(item?.role!=='tool'||typeof item.content!=='string')continue;
+    for(let index=0;index<history.length;index++){const item=history[index];if(item?.role!=='tool'||typeof item.content!=='string'||memoryToolBehind(history,index))continue;
       const hash=crypto.createHash('sha256').update(item.content).digest('hex').slice(0,16),dedup=hash+'\0'+item.content.length;if(seen.has(dedup))continue;seen.add(dedup);
       const rawRef=prefix+':'+index+':'+hash;
       for(let at=0;at<item.content.length;){if(fragments.length>=256||chars>=1024*1024){truncated=true;break;}
@@ -82493,6 +82475,7 @@ async function rehydrateObservation(sessionId, rawRef) {
     if (!item || item.role !== 'tool' || typeof item.content !== 'string') return { ok: false, error: 'observation not found' };
     const actual = crypto.createHash('sha256').update(item.content).digest('hex').slice(0, 16);
     if (actual !== m[4]) return { ok: false, error: 'observation hash mismatch' };
+    if (memoryToolBehind(history, Number(m[3]))) return { ok: false, error: 'memory answer' };
     return { ok: true, content: item.content, toolCallId: item.tool_call_id || '', rawRef: String(rawRef) };
   } catch (e) { return { ok: false, error: (e && e.code) || 'rehydrate failed' }; }
 }
@@ -84039,6 +84022,7 @@ async function providerSummaryCallCore(provider, history, opts) {
 // 修前也查、也付修补的钱,而修补稿过不了五节校验,从来没有被采用过。
 async function providerSummaryCall(provider, history, opts) {
   if (!provider) return { ok: false, error: 'configured compaction provider is unavailable' };
+  const memory = await ThreadMemoryHooks.forSummary?.(opts?.memoryOwner, history);   // 13k2: a note that was taken away from the thread does not come into the summary
   if (opts?.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') {
     try { history = await PrivacyGateway.protectHostHistory(opts.privacyHistoryOwner, history, { signal: summaryStopSignal(opts) }); }
     catch (error) {
@@ -84048,17 +84032,19 @@ async function providerSummaryCall(provider, history, opts) {
   }
   history=await sealObservationHistoryReferences(opts?.privacyHistoryOwner?.id||opts?.auxCtx?.sessionId||'',history);
   if(summaryStopSignal(opts)?.aborted)return summaryStoppedResult();
-  history = summaryTranscript(history);
+  history = summaryTranscript(memory ? memory.view(history) : history);
   const sc = await providerSummaryCallCore(provider, history, opts);
   // 失败发生在回合被停之后 = 是停止取消了它(fetch 的 AbortError 会被 singleSummaryCall 记成超时/兄弟块失败):统一标
   // aborted,调用方据此不把它算成「摘要服务坏了」(不进冷却、不武装滞回水位)。
   if ((!sc || !sc.ok) && summaryStopSignal(opts) && summaryStopSignal(opts).aborted) return { ...(sc || {}), ...summaryStoppedResult() };
   if (!sc || !sc.ok) return sc;
   delete sc.taskEvidence;
-  if (opts && opts.promptOverride) return sc;
+  const last = done => (memory && done.ok && !memory.current() ? { ...done, ...SUMMARY_MEMORY_TAKEN } : done);
+  if (opts && opts.promptOverride) return last(sc);
   sc.summary = stripSummaryTaskEvidence(sc.summary);
-  return summaryEntityCheckEnabled(opts && opts.config) ? applySummaryEntityCheck(history, sc, opts) : sc;
+  return last(summaryEntityCheckEnabled(opts && opts.config) ? await applySummaryEntityCheck(history, sc, opts) : sc);
 }
+const SUMMARY_MEMORY_TAKEN = Object.freeze({ ok: false, error: 'a memory was taken away from this thread while the summary was written' });
 
 // 会话 → 造「接在上一次请求后面」的摘要请求(09 的提示词拼装段登记;跟着会话对象走,下一回合换新的)。
 const summaryRequestBuilders = new WeakMap();
@@ -84079,6 +84065,8 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
     // 工作台记忆每一轮重新给。写进摘要的话,用户从这条线程拿掉一条之后它还在(4.0)。
     + (en ? '\nLeave out what stands in <workbench-memory...> blocks: the workbench gives those memories anew each turn.'
       : '\n写在 <workbench-memory…> 几段里的是工作台记忆,每一轮都会重新给,不要写进摘要。');
+  const memory = await ThreadMemoryHooks.forSummary?.(session, history);
+  memory?.view(history);
   const prepared = await summaryRequestBuilders.get(session)({ instruction, upto });
   if (!prepared) return null;
   // 这条路沿用主对话的思考强度。最高的两档写一份摘要要想很久,非流式等着会超时:照旧另起一次,用摘要自己的低档。
@@ -84088,8 +84076,10 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
   const sc = await singleSummaryCall(provider, [], model, ctx, instruction, signal, config, { ...prepared, promptTokensEst });
   if (signal?.aborted) return { ...sc, ...summaryStoppedResult() };
   if (!sc.ok || !validateStructuredSummary(sc.summary)) return { ...sc, ok: false, error: sc.error || 'structured summary validation failed' };
-  const source = summaryTranscript(await sealObservationHistoryReferences(session.id || '', history));
-  return summaryEntityCheckEnabled(config) ? applySummaryEntityCheck(source, sc, { config, auxCtx }) : sc;
+  const sealed = await sealObservationHistoryReferences(session.id || '', history), taken = memory && !memory.current();
+  if (taken) return { ...sc, ...SUMMARY_MEMORY_TAKEN };
+  const done = summaryEntityCheckEnabled(config) ? await applySummaryEntityCheck(summaryTranscript(memory ? memory.view(sealed) : sealed), sc, { config, auxCtx }) : sc;
+  return memory && !memory.current() ? { ...done, ...SUMMARY_MEMORY_TAKEN } : done;
 }
 
 // v1.4-OSS 用量看板(补): record a compaction summary call as an 'aux' ledger row (kind:'aux', note:'compact').
@@ -84662,7 +84652,7 @@ function buildCompactionToolIndex(history, opts = {}) {
       const size = reducedChars ? Number(reducedChars) : content.length;
       const failed = /"ok"\s*:\s*false/.test(content.slice(0, 400));
       let ref = '';
-      if (canRecall && content) {
+      if (canRecall && content && !memoryToolOf(call.function)) {   // not given a second time: the workbench asks anew what the thread may have
         ref = (content.match(COMPACTION_RAWREF_PATTERN) || [])[0] || '';
         if (!ref && !content.startsWith(EVAPORATED_PREFIX)) ref = `${refPrefix}:${at}:${crypto.createHash('sha256').update(content).digest('hex').slice(0, 16)}`;
         if(ref && !ref.startsWith('history:v2:'))ref=opts.rawRefLookup?.get(ref)||'';
@@ -85248,6 +85238,7 @@ async function runAutoCompaction(ctx) {
   let sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
     model: compactTarget.model,
     privacyHistoryOwner: ctx.privacyHistoryOwner,
+    memoryOwner: scope === 'subagent' ? ctx.snapshotOwner : ctx.privacyHistoryOwner,
     config,
     auxCtx: summaryAuxCtx,
     ...(promptOverride ? { promptOverride } : { targetTokens: plan.summaryTarget }),
@@ -85337,7 +85328,7 @@ async function runForcedOverflowCompaction(ctx) {
   const plan = CompactionPlan.create({ scope, trigger: 'forced_400', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, overheadTokens, ...(scope === 'main' ? { conversationWindow: true } : {}) });
   const steward = scope === 'main' && ctx.privacyHistoryOwner?.kind === 'steward';
   let sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
-    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx,
+    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, memoryOwner: refOwner, auxCtx: summaryAuxCtx,
       ...(steward && typeof StewardHooks.visitNotesPrompt === 'function' ? { promptOverride: String(StewardHooks.visitNotesPrompt(config) || '') } : { targetTokens: plan.summaryTarget }), ...(signal ? { signal } : {}) });
   if (sc && sc.aborted) {
     // 停止取消了强压的摘要:收掉状态条;返回 aborted,调用方不重试(回合已停)。L1 的原地蒸发保留(配对完好)。
@@ -85546,7 +85537,7 @@ async function runProviderCompact(sessionId, opts = {}, privacyBound = false) {
   }
 
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.bindHostHistory(session, work);
-  const sc = await providerSummaryCall(summaryProvider, work, { model: compactTarget.model, config, privacyHistoryOwner: session, targetTokens: CompactionPlan.summaryTarget(Math.max(0, budgetPlan.budget - overhead)) });
+  const sc = await providerSummaryCall(summaryProvider, work, { model: compactTarget.model, config, privacyHistoryOwner: session, memoryOwner: session, targetTokens: CompactionPlan.summaryTarget(Math.max(0, budgetPlan.budget - overhead)) });
   if (!sc.ok) {
     logEvent({ kind: 'provider_compact', sessionId: session.id, ok: false, provider: summaryProvider?.id || config.compactProviderId, model: compactTarget.model, error: sc.error });
     return { ok: false, error: sc.error };
@@ -97265,7 +97256,7 @@ const CORE_TOOL_HANDLERS = {
         // 点明:原件已不可取回、视图里的头尾是仅存的内容、该怎么办(重跑当初那次工具调用)、别重试同一 rawRef。信封 error 码不变。
         const gone = result.error === 'ENOENT'
           ? ' — the raw snapshot is no longer on disk (removed by the checkpoint size cap or the session folder was moved/deleted), so this original cannot be recovered; do not retry the same rawRef. Re-run the original tool call (same query/url/path) to get the content again.'
-          : '';
+          : result.error === 'memory answer' ? ' — what a memory tool gave back is not recalled; call workbench_memory_read or workbench_memory_list again for the memories this thread has now.' : '';
         return { ok: false, error: code, message: `observation recall failed: ${result.error}${gone}` };
       }
       const raw = Number(args && args.maxChars);
@@ -103993,7 +103984,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     }
     if (!stewardVolatile && (memorySelectionSignature(applyThreadMemory(session), workingDir) !== memorySnapshotSelection
       || !memoryValid(enabledMemoryEntries))) invalidateMemoryPromptScope();
-    return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memoryValid,
+    return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memoryValid, memoryLibrary,
       // 只有回执(条数)、没有引用任何记忆正文时没有来源可失效,重启后也能原样接上(06z saveTurnNotes)。
       memorySources: () => enabledMemoryEntries.length && !memorySnapshotInvalid && !/<\/workbench-memory-check>\s*$/.test(memoryTurnTail) ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null };
   };
@@ -104109,12 +104100,13 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
       ? new Map(session.actionAudit.map(e => e && e.toolCallId ? [e.toolCallId, e] : null).filter(Boolean))
       : new Map();
-    const referenceHistory = await outboundReferences();
-    const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
-    const viewHistory = route.pictures?.view(actionHistory, cacheEndpoint || route.lastUrl, summary) ?? VisualPipeline.textOnlyHistory(actionHistory);
+    const references = await outboundReferences();
     // Complete reference crypto before the final synchronous selection guards.
     // A revoked skill or memory selection must not survive an intervening await.
-    const { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memorySources, memoryValid } = prompt.lastCheck();
+    const { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memorySources, memoryValid, memoryLibrary } = prompt.lastCheck();
+    const referenceHistory = ThreadMemoryHooks.sendable(session, memoryLibrary, references, session.providerHistory);   // what a memory tool gave back, too (13k2)
+    const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
+    const viewHistory = route.pictures?.view(actionHistory, cacheEndpoint || route.lastUrl, summary) ?? VisualPipeline.textOnlyHistory(actionHistory);
     // 请求体(58 号批 1):消息视图(volatile 布局、recall、session notes)只构建一份,协议差异只剩登记表的
     // encodeMessages / applyTools —— chat 发 messages(+stream_options),Responses 发 instructions + input 项
     // (v1.8:服务端工具项 serverToolItems 接在翻译后的历史之后,DeepSeek 在服务端恢复搜索结果)。
@@ -117754,7 +117746,9 @@ function stewardToolCallLine(call, cursor = '') {
 function stewardToolCallText(call) {
   const plain = value => typeof value === 'string' ? value : value && typeof value === 'object' && !Array.isArray(value)
     ? Object.entries(value).map(([k, v]) => k + ': ' + (typeof v === 'string' ? v : JSON.stringify(v))).join('\n') : JSON.stringify(value ?? null);
-  return stewardSanitizeBlock(stewardForeignProjection(redact('[参数]\n' + plain(call.input || {}) + '\n[结果]\n' + plain(call.result))));
+  // 记忆工具当时读到的不再给第二遍:那条记忆可能已经从线程里拿掉了。
+  const result = memoryToolOf({ name: call.name, arguments: call.input }) ? '(记忆工具的结果不在这里给,要用就重新调用 workbench_memory_read)' : plain(call.result);
+  return stewardSanitizeBlock(stewardForeignProjection(redact('[参数]\n' + plain(call.input || {}) + '\n[结果]\n' + result)));
 }
 function stewardToolCallVerdict(call) {
   const result = call && call.result;
@@ -130828,6 +130822,8 @@ async function threadMemoryView(session, config, withChoices = false) {
   const stillKnows = engine === 'claude' && Boolean(session.claudeSessionId) && Number(session.turnSeq) > 0 && (mode === 'off' || threadMemoryTaken(session).length > 0);
   return { ok: true, sessionId: session.id, ...(choices ? { choices } : {}), fields: threadMemoryAnswer(session, library, away), mode, count: rows.filter(row => row.state === 'given').length, rows, excluded: off, lookedUp: mode === 'auto' && sure.eligible.length > 0, stillKnows };
 }
+// The revision of the four fields: who sends a whole list says from which one he made it.
+const threadMemoryRev = session => crypto.createHash('sha256').update(JSON.stringify(cleanThreadMemory(session))).digest('hex').slice(0, 16);
 // The fields as the page keeps them. memoryRevision: a whole list needs it (00e 'list'). memorySwitches: how the switches of the library stand - which note is meant by
 // what is worked out here and nowhere else. all: each note is on, except these keys; otherwise each is off, except these. away: how many the person took away one by
 // one. gone: rows of a list chosen by hand that lead to no note here, elsewhere: because the thread has another project now.
@@ -131064,7 +131060,7 @@ async function stewardMemoriesWithMessage(sessionId, args, ctx, config) {
 
 Object.assign(StewardHooks, {
   threadMemories: stewardToolHandler('steward_thread_memories', stewardImplThreadMemories),
-  threadMemorySet: stewardToolHandler(STEWARD_MEMORY_SET, stewardImplThreadMemorySet),
+  threadMemorySet: stewardToolHandler('steward_thread_memory_set', stewardImplThreadMemorySet),
 });
 // What the library window needs of the thread it is open for.
 async function threadMemoryForLibrary(sessionId, registry, cwd) {
@@ -131132,6 +131128,144 @@ ThreadMemoryHooks.handleApiRoutes = async function handleThreadMemoryApiRoutes(r
   if (req.method === 'POST' && pathname === '/api/session/memories') { await threadMemoryListRoute(req, res); return true; }
   return false;
 };
+
+// What of the memories a thread may still have at the moment something is sent for it (4.0): a request, one of a helper, the text for a summary.
+// The person can take a memory away while a turn waits for its folder, a helper works or a summary is written. So nobody keeps an answer to this: whoever sends
+// asks again, with no waiting in between. The rules are in 00e. Everybody calls this file through ThreadMemoryHooks, and so it stays outside the ring of modules.
+
+// ── What a memory tool gave back ──
+// The conversation as it is stored is left as it is: in what is sent, a receipt stands in the place of a note that the thread may no longer have. The same number
+// of rows in the same order, so each call keeps its answer; and the same receipt each time, so the beginning of the request stays the same.
+const MEMORY_ANSWER_WITHHELD = JSON.stringify({ ok: false, withheld: true, error: 'This thread no longer has this memory. What was read here does not count any more: do not follow or mention it.' });
+// The notes that an answer names, as rows for the rules. Old answers have no createdAt; then the place has to do (00e).
+function memoriesNamedIn(value, found = [], depth = 0) {
+  if (!value || typeof value !== 'object' || depth > 6) return found;
+  if (Array.isArray(value)) { for (const one of value) memoriesNamedIn(one, found, depth + 1); return found; }
+  for (const [id, scope, born] of [[value.id, value.scope, value.createdAt], [value.targetId, value.targetScope || value.scope, ''], [value.existingId, value.existingScope || value.scope, '']]) {
+    if (typeof id === 'string' && id && (scope === 'global' || scope === 'project')) found.push({ id, scope, ...(value.projectKey ? { projectKey: String(value.projectKey) } : {}), ...(born ? { createdAt: String(born) } : {}) });
+  }
+  for (const one of Object.values(value)) memoriesNamedIn(one, found, depth + 1);
+  return found;
+}
+// Shortened, or the answer of observation_recall with the older answer as text in it.
+const memoryIdsIn = text => [...new Set([...String(text).matchAll(/\\*"id\\*"\s*:\s*\\*"([A-Za-z0-9_-]{1,64})\\*"/g)].map(hit => hit[1]))];
+const memoryIsKeptFrom = session => threadMemoryMode(session) !== 'auto' || (session.memoryExclusions || []).length > 0;
+
+// rows: what is about to be sent; raw: the same rows as they are stored, where the ids can be read whatever the protection of private data made of them.
+function sendableMemoryRows(session, library, rows, raw = rows) {
+  if (!memoryIsKeptFrom(applyThreadMemory(session))) return rows;
+  const gate = threadMemoryGate(session, library), auto = threadMemoryMode(session) === 'auto', calls = new Map(), said = new Map((session.memoryExclusions || []).map(row => [row.id, row]));
+  // Only the id is known: by what stands in the library, else by both places it can have.
+  const may = ref => {
+    if (ref.scope && ref.createdAt) return gate(ref);
+    // No time in it: by what stands there now. If nothing does, the note may have been moved since; then one that was taken away is enough.
+    if (ref.scope) { const there = library.byKey.get(ref.scope + ':' + ref.id); return there ? gate(there) : gate(ref) && !(session.memoryExclusions || []).some(row => threadMemoryLevel(row, ref, library.folderKey) > 0); }
+    const here = library.byId.get(ref.id) || [], places = ['global', 'project'].map(scope => gate({ id: ref.id, scope }));
+    return here.length ? here.every(gate) : auto ? places.every(Boolean) : places.some(Boolean);
+  };
+  const parse = text => { try { const value = JSON.parse(text); return value && typeof value === 'object' ? value : null; } catch { return null; } };
+  const answer = (call, text, shown) => {
+    const value = parse(text);
+    if (call.recall) {
+      const before = value && calls.get(String(value.toolCallId || '')), named = memoryIdsIn(text).filter(id => library.byId.has(id) || said.has(id));
+      return (before && !before.recall ? answer(before, '', '') : '') === MEMORY_ANSWER_WITHHELD || named.some(id => !may({ id })) ? MEMORY_ANSWER_WITHHELD : shown;
+    }
+    if (Array.isArray(value?.memories)) {   // a list loses what it may not have any more, the rest of it stays
+      const stays = value.memories.map(row => memoriesNamedIn(row).every(may)), list = parse(shown);
+      if (stays.every(Boolean)) return shown;
+      if (!Array.isArray(list?.memories) || list.memories.length !== stays.length) return MEMORY_ANSWER_WITHHELD;
+      const memories = list.memories.filter((_, i) => stays[i]);
+      return JSON.stringify({ ...list, ...(Number.isFinite(list.count) ? { count: memories.length } : {}), memories, withheld: stays.length - memories.length });
+    }
+    const named = value ? memoriesNamedIn(value) : [];
+    if (!named.length && (value?.ok === false || !/_(?:read|list)$/.test(call.name))) return shown;   // nothing of a note was given
+    if (!named.length) { named.push(...memoryIdsIn(text).map(id => ({ id }))); const own = String(call.args.id || call.args.targetId || ''); if (own) named.push({ id: own, ...(['global', 'project'].includes(call.args.scope) ? { scope: call.args.scope } : {}) }); }
+    return named.length && named.every(may) ? shown : MEMORY_ANSWER_WITHHELD;   // a list of which only the beginning is left: nobody can say what stood in it
+  };
+  let out = rows;
+  raw.forEach((row, i) => {
+    if (row?.role === 'assistant') for (const call of row.tool_calls || []) calls.set(String(call?.id || ''), memoryToolOf(call?.function) || (historyToolName(call?.function) === 'observation_recall' ? { recall: true } : null));
+    const call = row?.role === 'tool' && calls.get(String(row.tool_call_id || ''));
+    if (!call || typeof row.content !== 'string' || typeof rows[i]?.content !== 'string') return;
+    const content = answer(call, row.content, rows[i].content);
+    if (content === rows[i].content) return;
+    if (out === rows) out = rows.slice();
+    out[i] = { ...rows[i], content };
+  });
+  return out;
+}
+
+// For a summary: { view(rows), current() }. A summary takes minutes and stands in the conversation from then on. If the person took a memory away meanwhile, what
+// was written is thrown away, or the note would come back with it.
+async function memoryForSummary(owner, history) {
+  if (!owner?.id) return null;
+  const thread = await threadWithMemoriesNow(owner), cwd = normalizeCwd(owner.cwd, (await readConfig()).defaultWorkspace);
+  const library = memoryLibraryFor(memoryIsKeptFrom(applyThreadMemory(thread)) ? await loadMemoryRegistry(cwd).catch(() => []) : [], cwd);
+  const now = () => { const rows = sendableMemoryRows(thread, library, history); return JSON.stringify(rows.flatMap((row, i) => (row === history[i] ? [] : [[i, row.content]]))); };
+  let then = now();
+  return { view: rows => { then = now(); return sendableMemoryRows(thread, library, rows, history); }, current: () => now() === then };
+}
+
+// ── What a helper is given ──
+// A helper of a turn gets the core memories of its thread. A step of a workflow gets besides them what fits its own task (words); this stands in the message with
+// the task, before `before`. Claude Code gets all of it there, it has no other place for it.
+// Gives { conflicts, core(), into(task), view(rows, raw), changed(), note() }. changed: looks again, and says whether the texts are others now.
+async function memoryForHelper({ parentSession, cwd, config, task = '', words = '', before = '', cliType = '', signal }) {
+  const thread = await threadWithMemoriesNow(parentSession); let preflight = null;
+  try { preflight = await resolveMemoryPreflight(thread, cwd, words || task, undefined, words ? config : { ...config, memoryRelevanceMaxV1: 0 }, { cliType, signal }); }
+  catch (error) { if (words && memoryPreflightMustPropagate(error)) throw error; }
+  const status = preflight?.status || { mode: 'unavailable', enabled: true, checked: false }, library = preflight?.library || memoryLibraryFor([], cwd), first = new Set(preflight?.coreEntries || []);
+  const found = filterMemoryForNativeCli([...first, ...(words ? preflight?.entries || [] : [])], cliType), conflicts = found.length ? await buildMemoryConflictMap(cwd).catch(() => null) : null;
+  const look = () => { const gate = threadMemoryGate(applyThreadMemory(thread), library); return found.filter(entry => gate(entry) && !memoryIsExpired(entry)); };
+  let given = look(), text = null;
+  const note = () => {
+    if (!words) return '';
+    if (text !== null) return text;
+    const others = given.filter(entry => !first.has(entry)), count = scope => others.filter(entry => entry.scope === scope).length, fewer = given.length < found.length;
+    const now = threadMemoryMode(thread) === 'off' ? { mode: 'disabled', enabled: false, checked: false } : fewer ? { ...status, matchCount: others.length, projectMatches: count('project'), globalMatches: count('global'), coreActiveCount: given.length - others.length } : status;
+    return (text = buildMemoryTurnSection(given, cliType ? 'claude' : 'openai', { ...config, includeWorkbenchMcp: false }, conflicts, now, cliType ? 'all' : 'related'));
+  };
+  const into = task => { const says = note(), at = before ? task.lastIndexOf(before) : -1; return !says ? task : at >= 0 ? task.slice(0, at) + '\n\n' + says + task.slice(at) : task + '\n\n' + says; };
+  return {
+    conflicts, core: () => given.filter(entry => first.has(entry)), note, into,
+    changed: () => { const was = given.length + ':' + threadMemoryMode(thread), now = look(), same = now.length === given.length && now.every((entry, i) => entry === given[i]); given = now; if (same && was === given.length + ':' + threadMemoryMode(thread)) return false; text = null; return true; },
+    view: (rows, raw) => {
+      const sent = sendableMemoryRows(thread, library, rows, raw), at = note() ? sent.findIndex(row => row?.role === 'user') : -1;
+      if (at < 0) return sent;
+      const row = sent[at], content = Array.isArray(row.content) ? [...row.content, { type: 'text', text: '\n\n' + note() }] : into(String(row.content || ''));
+      return sent.map((one, i) => (i === at ? { ...row, content } : one));
+    },
+  };
+}
+
+// ── What Claude Code is given ──
+// The message for it is put together long before the program runs and reads it. Gives { core, turn(), slash(), still() }: the core memories for the part that is
+// sent once, and the rest as it is at the moment of the call. If one of them was taken away since they were looked up, none of them is given in this turn.
+// resumed: it goes on with its own conversation, so it is told what does not count any more (00e). slash: a message that is a command begins with the command and
+// carries nothing; what was taken away is then told beside it, in the system text. That has little room: if the names do not fit, all of the earlier ones are out.
+const SLASH_NOTICE_ROOM = 1600;
+async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
+  const pack = getPromptPack(config && config.locale), library = preflight.library || memoryLibraryFor([], cwd), entries = filterMemoryForNativeCli([...(preflight.coreEntries || []), ...(preflight.entries || [])], 'claude');
+  const off = () => threadMemoryMode(applyThreadMemory(session)) === 'off', nothing = () => buildMemoryCheckPrompt(off() ? { mode: 'disabled', enabled: false } : { mode: 'unavailable', enabled: true }, config, true);
+  const still = () => { const gate = threadMemoryGate(applyThreadMemory(session), library); return entries.every(entry => gate(entry) && !memoryIsExpired(entry)); };
+  let core = '', turn = buildMemoryCheckPrompt(preflight.status, config, true);
+  try {
+    const conflicts = entries.length ? await buildMemoryConflictMap(cwd).catch(() => new Map()) : null;
+    core = buildMemoryPromptSection(entries, 'claude', config, conflicts, { part: 'core' });
+    turn = buildMemoryTurnSection(entries, 'claude', config, conflicts, preflight.status);
+  } catch { core = ''; }   // the memories never stop a turn
+  return {
+    core, still,
+    turn: () => [still() ? turn : nothing(), resumed && threadMemoryWithdrawn(applyThreadMemory(session), preflight.status.checked, pack)].filter(Boolean).join('\n'),
+    slash: () => {
+      if (!resumed) return '';
+      if (off()) return nothing();
+      const taken = threadMemoryWithdrawn(session, false, pack);
+      return taken.length > SLASH_NOTICE_ROOM ? pack.memoryTakenMany(threadMemoryTaken(session).length) : taken;
+    },
+  };
+}
+Object.assign(ThreadMemoryHooks, { sendable: sendableMemoryRows, forSummary: memoryForSummary, forHelper: memoryForHelper, forClaude: memoryForClaude });
 
 // ============================================================================
 // 第 121 波 K2a(34 号文 §6.1「一条推送:GET /api/events/stream(SSE)」):事件流。

@@ -290,6 +290,20 @@ function historyToolCall(fn) {
   } catch { return own; }
 }
 function historyToolName(fn) { return historyToolCall(fn).name; }
+// Is it one of the memory tools, called by its own name or through another tool? Gives { name, args }, or null. What those gave back stands in no search and is
+// not given a second time: whether the thread may still have the note is asked where something is sent (13k2).
+function memoryToolOf(fn) {
+  const call = historyToolCall(fn), parse = text => { try { return typeof text === 'string' ? JSON.parse(text) : text; } catch { return null; } };
+  let name = String(call.name).replace(/^.+__/, ''), args = parse(call.arguments);
+  if (name.startsWith('tool_invoke_')) { const inner = normalizeToolInvokeArgs(args); name = String(inner?.name || '').replace(/^.+__/, ''); args = parse(inner?.arguments); }
+  return name.startsWith('workbench_memory_') ? { name, args: args && typeof args === 'object' ? args : {} } : null;
+}
+// The same for one row of a conversation that holds the answer of a tool.
+function memoryToolBehind(rows, index) {
+  const id = String(rows[index]?.tool_call_id || '');
+  for (let i = index - 1; id && i >= 0; i--) { const call = rows[i]?.role === 'assistant' && (rows[i].tool_calls || []).find(row => String(row?.id || '') === id); if (call) return memoryToolOf(call.function); }
+  return null;
+}
 
 // The answer to a tool_call that cannot run: what is wrong and how the likely tool is used.
 function unresolvedToolCall(input, state, bridgedRoute) {

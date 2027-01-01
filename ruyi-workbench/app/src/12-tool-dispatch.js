@@ -836,7 +836,7 @@ const CORE_TOOL_HANDLERS = {
         // 点明:原件已不可取回、视图里的头尾是仅存的内容、该怎么办(重跑当初那次工具调用)、别重试同一 rawRef。信封 error 码不变。
         const gone = result.error === 'ENOENT'
           ? ' — the raw snapshot is no longer on disk (removed by the checkpoint size cap or the session folder was moved/deleted), so this original cannot be recovered; do not retry the same rawRef. Re-run the original tool call (same query/url/path) to get the content again.'
-          : '';
+          : result.error === 'memory answer' ? ' — what a memory tool gave back is not recalled; call workbench_memory_read or workbench_memory_list again for the memories this thread has now.' : '';
         return { ok: false, error: code, message: `observation recall failed: ${result.error}${gone}` };
       }
       const raw = Number(args && args.maxChars);

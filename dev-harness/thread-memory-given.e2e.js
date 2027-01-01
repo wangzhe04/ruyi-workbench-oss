@@ -6,7 +6,8 @@ require('./lib/self-isolate-home.js');
 //       after "take" it is in no message of the next request, not in the older ones either; "give" brings it back.
 //   [C] Claude Code: the same in the envelope of the turn. Its own transcript keeps the older turn, so the next one says that this memory does not count any more.
 //   [R] the two routes: token, unknown ids, another project's note, the count.
-//   [W] the memory window, which sends whole lists: what was taken away one by one stays away when another one is switched on, and over off and on again.
+//   [W] whole lists, as the memory window of 3.5 sent them: only from who has seen the thread as it is now. What was taken away one by one stays away when another
+//       one is switched on, and over off and on again.
 const cp = require('child_process'), fs = require('fs'), http = require('http'), os = require('os'), path = require('path');
 const { killOwnTree } = require('./lib/kill-own-tree'), { getFreePort } = require('./free-port.js'), { createRunner } = require('./lib/harness'), { startFakeProvider, textFrames } = require('./lib/fake-openai-provider');
 const WB = path.resolve(__dirname, '..', 'ruyi-workbench'), FAKE_CLAUDE = path.join(WB, 'tools', 'fake-claude.js');
@@ -71,8 +72,10 @@ const give = (wb, sessionId, action, more = {}) => wb.api('POST', '/api/session/
     // ════════ [W] ════════
     for (const id of ['second-note', 'third-note']) await P.api('POST', '/api/memory', { memory: { ...NOTE, id, name: id, description: 'about ' + id }, cwd: WORK });
     const wid = idOf(await P.say('first yak', WORK)), list = (...ids) => ids.map(id => ({ id, scope: 'project' })), window_ = body => P.api('POST', '/api/session/memories', { sessionId: wid, ...body }), away = answer => (answer.memoryExclusions || []).map(row => row.id).join();
-    await window_({ memories: list(NOTE.id, 'second-note') }); const cut = await give(P, wid, 'take'); ok(cut.mode === 'fixed' && cut.rows.map(row => row.id).join() === 'second-note' && cut.excluded[0].id === NOTE.id, 'W1 taken out of a list chosen by hand');
-    const more = await window_({ memories: list(NOTE.id, 'second-note', 'third-note') }); ok(more.ok && away(more) === NOTE.id, 'W2 another one is switched on by a page that still counts the first: ' + JSON.stringify(more).slice(0, 300)); await P.say('second yak', WORK, wid);
+    const rev = async () => (await P.api('GET', '/api/session/memory-view?sessionId=' + wid)).fields.memoryRevision, seen = await rev(); ok(codeOf(await window_({ memories: list(NOTE.id) })) === 'memory.thread_changed', 'W0 a list without the thread it was made from: refused');
+    await window_({ memories: list(NOTE.id, 'second-note'), rev: seen }); const cut = await give(P, wid, 'take'); ok(cut.mode === 'fixed' && cut.rows.map(row => row.id).join() === 'second-note' && cut.excluded[0].id === NOTE.id, 'W1 taken out of a list chosen by hand');
+    const more = await window_({ memories: list(NOTE.id, 'second-note', 'third-note'), rev: seen }); ok(more.status === 409 && codeOf(more) === 'memory.thread_changed', 'W2 another one is switched on by a page that still counts the first: refused: ' + JSON.stringify(more).slice(0, 300));
+    const third = await give(P, wid, 'allow', { id: 'third-note' }); ok(third.rows.map(row => row.id).sort().join() === 'second-note,third-note' && away(third.fields) === NOTE.id, 'W3 as one change it is added: ' + JSON.stringify(third.fields)); await P.say('second yak', WORK, wid);
     ok(last(asked('second yak')).includes('[third-note]') && !all(asked('second yak')).includes('[house-style]'), 'W4 and is not in the request');
     const shut = await window_({ memories: [] }); ok(shut.ok && away(shut) === NOTE.id, 'W5 memory off for this thread: it is remembered'); const back = await window_({ useDefault: true, memoryExclusions: [] }); ok(back.ok && back.memoriesExplicit === false && away(back) === NOTE.id, 'W6 "restore" brings back the automatic choice, not this one: ' + JSON.stringify(back).slice(0, 300));
     await P.say('third yak quarterly-figures-in-thousands House style?', WORK, wid); ok(asked('third yak') && !all(asked('third yak')).includes('[house-style]'), 'W7 and asking by its words does not find it');

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T04:10:44.633Z",
+  "generatedAt": "2027-01-01T05:14:40.587Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -2034,31 +2034,6 @@
     },
     {
       "kind": "exact",
-      "path": "/api/session/memories",
-      "file": "13-http-router.js",
-      "handler": "handleApi",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "core-inline",
-      "auth": "token-browser",
-      "coveredBy": [
-        "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
-        "dev-harness\\memory-batch-card.browser.e2e.js",
-        "dev-harness\\memory-subagent.e2e.js",
-        "dev-harness\\session-id-path-guard.e2e.js",
-        "dev-harness\\thread-memory-given.browser.e2e.js",
-        "dev-harness\\thread-memory-given.e2e.js",
-        "dev-harness\\unit\\memory-projects-sealed.test.js",
-        "dev-harness\\unit\\one-sealed-file.test.js",
-        "dev-harness\\unit\\session-memory-cap.test.js",
-        "dev-harness\\workbench-memory.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
       "path": "/api/memory",
       "file": "13-http-router.js",
       "handler": "handleApi",
@@ -2095,6 +2070,7 @@
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
+        "dev-harness\\unit\\thread-memory-pins.test.js",
         "dev-harness\\unit\\thread-own-copy.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
@@ -2271,6 +2247,7 @@
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
+        "dev-harness\\unit\\thread-memory-pins.test.js",
         "dev-harness\\unit\\thread-own-copy.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
@@ -5227,6 +5204,7 @@
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\unit\\thread-effort.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
+        "dev-harness\\unit\\thread-memory-pins.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\unit\\turn-while-it-runs.test.js",
@@ -5650,6 +5628,7 @@
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\unit\\thread-effort.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
+        "dev-harness\\unit\\thread-memory-pins.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\unit\\turn-while-it-runs.test.js",
@@ -7604,24 +7583,27 @@
       "kind": "exact",
       "path": "/api/session/memory-view",
       "file": "13k1-thread-memory.js",
-      "handler": "stewardMemoriesWithMessage",
+      "handler": "threadMemoryViewRoute",
       "methods": [
         "GET"
       ],
-      "selfChecksToken": true,
+      "selfChecksToken": false,
       "methodOverride": false,
       "domain": "thread-memory",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\thread-memory-given.browser.e2e.js",
-        "dev-harness\\thread-memory-given.e2e.js"
+        "dev-harness\\thread-memory-given.e2e.js",
+        "dev-harness\\unit\\thread-memory-pins.test.js",
+        "dev-harness\\workbench-memory.e2e.js"
       ]
     },
     {
       "kind": "exact",
       "path": "/api/session/memory-pins",
       "file": "13k1-thread-memory.js",
-      "handler": "stewardMemoriesWithMessage",
+      "handler": "threadMemoryViewRoute",
       "methods": [
         "POST"
       ],
@@ -7631,7 +7613,36 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\thread-memory-given.browser.e2e.js",
-        "dev-harness\\thread-memory-given.e2e.js"
+        "dev-harness\\thread-memory-given.e2e.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js",
+        "dev-harness\\unit\\thread-memory-pins.test.js",
+        "dev-harness\\workbench-memory.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/session/memories",
+      "file": "13k1-thread-memory.js",
+      "handler": "threadMemoryViewRoute",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "thread-memory",
+      "auth": "token-browser",
+      "coveredBy": [
+        "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
+        "dev-harness\\memory-batch-card.browser.e2e.js",
+        "dev-harness\\memory-subagent.e2e.js",
+        "dev-harness\\session-id-path-guard.e2e.js",
+        "dev-harness\\thread-memory-given.browser.e2e.js",
+        "dev-harness\\thread-memory-given.e2e.js",
+        "dev-harness\\unit\\memory-projects-sealed.test.js",
+        "dev-harness\\unit\\one-sealed-file.test.js",
+        "dev-harness\\unit\\session-memory-cap.test.js",
+        "dev-harness\\unit\\thread-memory-pins.test.js",
+        "dev-harness\\workbench-memory.e2e.js"
       ]
     },
     {

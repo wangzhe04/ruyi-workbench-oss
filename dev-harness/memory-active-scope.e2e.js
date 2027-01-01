@@ -12,7 +12,7 @@ const t = createRunner('MEMORY ACTIVE SCOPE'), { ok } = t;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-memory-active-'));
 const home = path.join(root, 'home'), work = path.join(root, 'work'); fs.mkdirSync(home); fs.mkdirSync(work);
 process.env.RUYI_HOME = home; process.env.WIN_CLAUDE_WORKBENCH_HOME = home;
-const s = loadServerInternals(['saveMemory', 'createSession', 'saveSession', 'listWorkbenchMemories', 'readWorkbenchMemory',
+const s = loadServerInternals(['storeThreadMemories', 'saveMemory', 'createSession', 'saveSession', 'listWorkbenchMemories', 'readWorkbenchMemory',
   'readMemoryItem', 'loadMemoryRegistry', 'projectKeyForCwd', 'proposeMemoryRelation', 'confirmMemoryRelation', 'deleteMemoryRelation', 'activeChildren', 'runSessionTurn', 'loadSession', 'startServer', 'RUNTIME', 'recordSessionExecutionOwner', 'registerSessionExecutionChild', 'turnSettlers', 'InternalMcpRelay'], { withEval: true });
 const config = { defaultWorkspace: work, permissionMode: 'bypass', includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false,
   desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], stewardEnabledV1: false, toolLoadingMode: 'full', subagentMaxPerTurn: 0 };
@@ -63,7 +63,7 @@ const ctx = session => ({ session, sessionId: session.id, turnSeq: session.turnS
       if (mutation === 'turn') s.activeChildren.set(session.id, { state: 'running', session: { ...session, turnSeq: 2 } });
       if (mutation === 'library') await s.saveMemory({ id: 'old', scope: 'project', name: 'old changed', description: 'changed', body: 'CHANGED' }, work);
       if (mutation === 'relation') await s.deleteMemoryRelation(relation.relation.id, work);
-      if (mutation === 'disk-copy') { const fresh = await s.loadSession(session.id); fresh.memoriesExplicit = true; fresh.memories = []; await s.saveSession(fresh); }
+      if (mutation === 'disk-copy') { const fresh = await s.loadSession(session.id); fresh.memoriesExplicit = true; fresh.memories = []; await s.saveSession(fresh, { threadMemory: true }); }
       latch.release();
       ok(!(await pending).ok, 'late read discarded after ' + mutation);
       s.activeChildren.delete(session.id);
@@ -97,20 +97,19 @@ const ctx = session => ({ session, sessionId: session.id, turnSeq: session.turnS
     for (const mutation of ['disable', 'library', 'reenable', 'hook']) {
       await s.saveMemory({ id: 'core', scope: 'project', name: 'core', type: 'preference', core: true, description: marker, body: marker }, work);
       const live = await s.createSession({ title: 'live scope', cwd: work }); liveId = live.id;
-      if (mutation === 'reenable') { live.memoriesExplicit = true; live.memories = []; await s.saveSession(live); }
+      if (mutation === 'reenable') { live.memoriesExplicit = true; live.memories = []; await s.saveSession(live, { threadMemory: true }); }
       const offset = fake.requests.length; let changed = false;
-      if (mutation === 'hook') hooks.registerAgentLoopHook({ id: 'memory-scope-final-send', beforeModelCall(context) {
-        if (context.sessionId === liveId && changed) { const reg = s.activeChildren.get(liveId); reg.session.memoriesExplicit = true; reg.session.memories = []; }
-      } });
+      // As the page does it: one change, by the one writer. `hook`: as late as it can be before the request goes out.
+      const store = act => s.storeThreadMemories(liveId, [{ act, by: 'person' }], work, []);
+      if (mutation === 'hook') hooks.registerAgentLoopHook({ id: 'memory-scope-final-send', timeoutMs: 2000, async beforeModelCall(context) { if (context.sessionId === liveId && changed) await store('off'); } });
+      if (['disable', 'reenable'].includes(mutation)) hooks.registerAgentLoopHook({ id: 'memory-scope-final-send', timeoutMs: 2000, async postToolCall(context) { if (context.sessionId === liveId) await store(mutation === 'disable' ? 'off' : 'auto'); } });
       const result = await s.runSessionTurn({ sessionId: liveId, message: '读取 source.txt', cwd: work, source: 'http', onEvent(event) {
         if (event.type === 'tool_result' && !changed) { changed = true; const reg = s.activeChildren.get(liveId); if (reg) {
-          if (mutation === 'disable') { reg.session.memoriesExplicit = true; reg.session.memories = []; }
-          if (mutation === 'reenable') { reg.session.memoriesExplicit = false; reg.session.memories = []; }
           if (mutation === 'library') { const entry = fs.readdirSync(path.join(home, 'memory', 'project', s.projectKeyForCwd(work))).find(n => n === 'core.md');
             const file = path.join(home, 'memory', 'project', s.projectKeyForCwd(work), entry); fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll(marker, 'CHANGED_CORE')); }
         } }
       } });
-      if (mutation === 'hook') hooks.unregisterAgentLoopHook('memory-scope-final-send');
+      if (['disable', 'reenable', 'hook'].includes(mutation)) hooks.unregisterAgentLoopHook('memory-scope-final-send');
       const requests = fake.requests.slice(offset).filter(r => r.stream);
       ok(result.ok && requests.length === 2, mutation + ' production loop completes tool call and reply');
       ok(!JSON.stringify(requests[1].body).includes(marker), mutation + ' next real request drops stale core snapshot');
@@ -122,7 +121,7 @@ const ctx = session => ({ session, sessionId: session.id, turnSeq: session.turnS
     // Actual HTTP and separate MCP process: parent live selection wins over a stale disk copy.
     const port = await getFreePort(); await s.startServer({ port, open: false });
     const runtime = JSON.parse(fs.readFileSync(path.join(home, 'runtime.json'), 'utf8'));
-    const bridge = await s.createSession({ title: 'bridge scope', cwd: work }); bridge.turnSeq = 7; bridge.memoriesExplicit = true; bridge.memories = []; await s.saveSession(bridge);
+    const bridge = await s.createSession({ title: 'bridge scope', cwd: work }); bridge.turnSeq = 7; bridge.memoriesExplicit = true; bridge.memories = []; await s.saveSession(bridge, { threadMemory: true });
     bridge.memories = [{ id: 'old', scope: 'project' }]; const bridgeReg = { kind: 'claude', state: 'running', session: bridge }; s.activeChildren.set(bridge.id, bridgeReg);
     const httpRead = () => fetch(`http://127.0.0.1:${runtime.port}/api/tools/workbench_memory_read`, { method: 'POST',
       headers: { 'content-type': 'application/json', 'x-wcw-token': runtime.token }, body: JSON.stringify({ sessionId: bridge.id, turnSeq: 7, id: 'old' }) }).then(r=>r.json());

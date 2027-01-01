@@ -104,7 +104,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   ok(!/function markDeliveredEnvelopes\(/.test(s09), '③ 09 旧的单向登记 markDeliveredEnvelopes 已被结算函数取代');
   ok(/const prefix = job\.kind === 'agent'/.test(s11) && /\[代理完成通知；以下是交付信封/.test(s11), '③ 11 drainBackgroundJobs 对代理 job 用信封口径');
   const s05 = src('05-claude-engine.js');
-  ok(/EventStreamHooks\.drainAgentEnvelopesText\(session\)/.test(s05) && /\[recoveryHistory, indexInjection, agentDeliveries, turnMemoryEnvelope\]/.test(s05), '③ 05 Claude/Kimi 下一回合开头拼入未读信封(同一张已读表)');
+  ok(/EventStreamHooks\.drainAgentEnvelopesText\(session\)/.test(s05) && /\[recoveryHistory, index, agentDeliveries, memoryText \? /.test(s05), '③ 05 Claude/Kimi 下一回合开头拼入未读信封(同一张已读表)');
   const s13 = src('13ae-cli-business-services.js');
   ok(/const completion = run => deliverAgentRunEnvelope\(session\.id, run\);/.test(s13) && !/appendAgentWorkflowSummaryToSession\(session\.id, run, \{ title/.test(s13), '③ 13 launch 完成不再追加整份助手摘要消息(那条会被抄进模型上下文)');
 }

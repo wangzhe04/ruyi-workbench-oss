@@ -60,6 +60,8 @@ async function threadMemoryView(session, config, withChoices = false) {
   const stillKnows = engine === 'claude' && Boolean(session.claudeSessionId) && Number(session.turnSeq) > 0 && (mode === 'off' || threadMemoryTaken(session).length > 0);
   return { ok: true, sessionId: session.id, ...(choices ? { choices } : {}), fields: threadMemoryAnswer(session, library, away), mode, count: rows.filter(row => row.state === 'given').length, rows, excluded: off, lookedUp: mode === 'auto' && sure.eligible.length > 0, stillKnows };
 }
+// The revision of the four fields: who sends a whole list says from which one he made it.
+const threadMemoryRev = session => crypto.createHash('sha256').update(JSON.stringify(cleanThreadMemory(session))).digest('hex').slice(0, 16);
 // The fields as the page keeps them. memoryRevision: a whole list needs it (00e 'list'). memorySwitches: how the switches of the library stand - which note is meant by
 // what is worked out here and nowhere else. all: each note is on, except these keys; otherwise each is off, except these. away: how many the person took away one by
 // one. gone: rows of a list chosen by hand that lead to no note here, elsewhere: because the thread has another project now.
@@ -296,7 +298,7 @@ async function stewardMemoriesWithMessage(sessionId, args, ctx, config) {
 
 Object.assign(StewardHooks, {
   threadMemories: stewardToolHandler('steward_thread_memories', stewardImplThreadMemories),
-  threadMemorySet: stewardToolHandler(STEWARD_MEMORY_SET, stewardImplThreadMemorySet),
+  threadMemorySet: stewardToolHandler('steward_thread_memory_set', stewardImplThreadMemorySet),
 });
 // What the library window needs of the thread it is open for.
 async function threadMemoryForLibrary(sessionId, registry, cwd) {
