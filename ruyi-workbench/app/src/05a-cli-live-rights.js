@@ -229,3 +229,62 @@ function followClaudeRights(host, { began, wanted, write, onMissed, onTaken, che
     dispose: () => { if (over) return; over = true; shut = null; clearTimeout(timer); clearTimeout(going); leave(); guard.close(); control.close(); },
   };
 }
+
+// ── What the person says while Claude Code works: has its model read it? ──
+// A message that is put in waits in the queue of the program, which gives it to the model with its next request: after the tools of this answer, or in a run of its own after the answer.
+// It does not say which (measured with 2.1.201 and 2.1.358), so this goes by what it does say:
+//   not read  no request that was made after it has been answered.
+//   read      a request was made a good while after it (CLAUDE_TAKES_MS: it has looked at its input since), and the model answers that one. Or one around the same moment, and it has
+//             done all there was and ended by itself: what that request did not hold had a run of its own.
+//   maybe     a request was made around the same moment, or nobody knows when.
+// When it makes a request it says so ("requesting") if it streams its answers. Otherwise that was somewhere between the last result of a tool, or the start of the run, and the answer.
+const CLAUDE_TAKES_MS = 2000, MAYBE_GIVEN = '可能已经给过你一次,照它做过的就不要再做';
+const maybeGiven = text => text.replace(/^\[(用户插话|编排者插话)\]/, `[$1,${MAYBE_GIVEN}]`);
+// again: what the program before this one was given and has not certainly read. It waits like everything that is said before the first message (05 followClaudeTurn first).
+// A word: { envelope, row (in the thread), steerId, at (0: not written yet), state, doubt (a program before this one may have had it) }.
+function claudePutIn(again = []) {
+  const words = []; let next = null, request = null, over = false, spoke = false;   // over: its last run has ended well. spoke: its model has said something
+  function put(given, waits = false) {
+    const word = { ...given, state: 'unread', at: waits ? 0 : Date.now() };
+    words.push(word); if (word.row) word.row.unheard = 'maybe';
+  }
+  for (const word of again) {
+    const envelope = structuredClone(word.envelope), part = envelope.message.content.find(one => one.type === 'text');
+    const doubt = word.state === 'maybe'; if (doubt && part) part.text = maybeGiven(part.text);
+    put({ ...word, envelope, doubt }, true);
+  }
+  function judge(said) {
+    spoke ||= said;
+    for (const word of words) {
+      if (word.state === 'read' || !word.at || (request.made || request.seen) < word.at) continue;
+      word.state = said && (request.first || request.after) - word.at >= CLAUDE_TAKES_MS ? 'read' : 'maybe';
+      if (word.state === 'read' && word.row) delete word.row.unheard;
+    }
+  }
+  return {
+    put, waiting: () => words.filter(word => !word.at),
+    written(envelope) { const word = words.find(one => one.envelope === envelope); if (word) word.at = Date.now(); },
+    hear(evt) {
+      if (!evt || evt.parent_tool_use_id) return;   // a helper of its own
+      const { type, subtype } = evt, parts = Array.isArray(evt.message?.content) ? evt.message.content : [], now = Date.now();
+      const begins = type === 'system' && subtype === 'init';
+      if (type === 'result') over = evt.is_error !== true && (!subtype || subtype === 'success'); else if (begins) over = false;
+      if (begins || type === 'user' && parts.some(part => part?.type === 'tool_result')) next = { after: now };
+      else if (type === 'system' && subtype === 'status' && evt.status === 'requesting') { next ||= { after: 0 }; next.first ||= now; next.made = now; }
+      const starts = type === 'stream_event' && evt.event?.type === 'message_start', whole = type === 'assistant' && parts.length > 0 && evt.message.model !== '<synthetic>';   // that one is a sentence of the program about a failure
+      if (!starts && !whole && !(type === 'stream_event' && /^content_block_/.test(evt.event?.type))) return;
+      const id = starts ? evt.event.message?.id : whole ? evt.message.id : '';
+      // Each part of an answer comes by itself, and the result of its first tool may come before its last part: that is no new answer.
+      if (!request || starts || whole && (id ? id !== request.id : next?.after)) { request = { after: 0, ...next, id, seen: now }; next = null; }
+      judge(!starts);
+    },
+    // The program is gone, or another takes its place. done: it ended by itself. -> what it has not certainly read; the rows say so.
+    left(done) {
+      const open = words.filter(word => word.state !== 'read' && !(done && over && word.state === 'maybe'));
+      for (const word of words) if (word.row) delete word.row.unheard;
+      for (const word of open) { if (word.doubt) word.state = 'maybe'; if (word.row) word.row.unheard = word.state === 'maybe' ? 'maybe' : true; }
+      return open;
+    },
+    spoke: done => spoke || done && over,   // so it has read what came with its first message
+  };
+}

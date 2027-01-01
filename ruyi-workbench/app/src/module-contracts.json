@@ -7829,11 +7829,15 @@
         "CLAUDE_REST_MS",
         "CLAUDE_STILL_MS",
         "CLAUDE_STOP_MS",
+        "CLAUDE_TAKES_MS",
+        "MAYBE_GIVEN",
         "claudeControl",
+        "claudePutIn",
         "claudeWorkLeft",
         "claudeWriteCheck",
         "followClaudeRights",
-        "followCliRights"
+        "followCliRights",
+        "maybeGiven"
       ],
       "requires": []
     },
@@ -7845,9 +7849,12 @@
         "agentAutoCompactBackingOff",
         "agentAutoCompactFailures",
         "agentAutoCompactTrigger",
+        "filesOf",
+        "handOverWords",
         "maybeAutoCompactAgentSession",
         "noteAgentAutoCompactFailure",
         "replaceSessionObject",
+        "settleWords",
         "tellWords",
         "unheardWords"
       ],
@@ -7864,13 +7871,6 @@
           "symbol": "mutateSession",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "wordsWereNotRead",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -7892,6 +7892,13 @@
           "symbol": "buildDeliveryRevisionPrompt",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
+          "symbol": "MAYBE_GIVEN",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -8486,13 +8493,6 @@
           ]
         },
         {
-          "provider": "02-session-store.js",
-          "symbol": "wordsWereNotRead",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "02c-turn-segments.js",
           "symbol": "createToolGap",
           "kinds": [
@@ -8902,6 +8902,13 @@
         },
         {
           "provider": "05a-cli-live-rights.js",
+          "symbol": "claudePutIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
           "symbol": "followClaudeRights",
           "kinds": [
             "call"
@@ -8909,7 +8916,21 @@
         },
         {
           "provider": "05b-cli-turn-prep.js",
+          "symbol": "handOverWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-cli-turn-prep.js",
           "symbol": "maybeAutoCompactAgentSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-cli-turn-prep.js",
+          "symbol": "settleWords",
           "kinds": [
             "call"
           ]
@@ -14305,6 +14326,13 @@
         },
         {
           "provider": "05a-cli-live-rights.js",
+          "symbol": "claudePutIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
           "symbol": "followClaudeRights",
           "kinds": [
             "call"
@@ -16339,6 +16367,7 @@
         "PROXY_UNWRAP_AGENT_TARGETS",
         "PROXY_UNWRAP_TARGETS",
         "RETIER_SKIP_TARGETS",
+        "STEER_AGAIN",
         "TurnParts",
         "WAIT_AGENTS_DEFAULT_MS",
         "WAIT_AGENTS_MAX_MS",
@@ -16362,6 +16391,7 @@
         "moveRunToService",
         "nextStewardBackup",
         "noToolsToldRoutes",
+        "nodeSteerDesk",
         "nodeWrapUpAction",
         "pendingAgentNodeRetries",
         "pendingIsolationText",
@@ -17198,6 +17228,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "stripUrlUserinfo",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05a-cli-live-rights.js",
+          "symbol": "maybeGiven",
           "kinds": [
             "call"
           ]

@@ -187,7 +187,7 @@ ok(crypto.createHash('sha256').update(readLayerPayload()).digest('hex') === LEGA
 }
 
 /* ─── G 117o-A7 服务端:把叙事账本在途下发 ─────────────────────────────────── */
-ok(/const liveSnapshot = \(\) => \{/.test(turnSegments) && /return \{ consume, snapshot, liveSnapshot, createBatchId, finalizeAll \};/.test(turnSegments),
+ok(/const liveSnapshot = \(\) => \{/.test(turnSegments) && /return \{ consume, snapshot, liveSnapshot, createBatchId, finalizeAll, leaveOutSteers \};/.test(turnSegments),
   'G1 02c 多了一个【在途只读】快照 liveSnapshot(),并从构建器上导出');
 ok(/const LIVE_TURN_SEGMENTS_MAX = 200;/.test(turnSegments)
   && /const LIVE_TURN_SEGMENT_CHARS = 12000;/.test(turnSegments)

@@ -1,4 +1,4 @@
-// 命令行引擎回合开头的两件事:超过阈值时先压缩,上一回合没读到的插话带进这条消息、交出去之前先在盘上记成读到。
+// 命令行引擎回合开头的两件事:超过阈值时先压缩,上一回合没读到的插话带进这条消息。还有回合里插进去的话:模型读到没有,没读到的怎么办。
 // 原来住在 Kimi Code 的桥接里,Claude Code 一直在用;桥接删掉时搬到这里。
 async function replaceSessionObject(target, fresh) {
   if (!target || !fresh) return;
@@ -61,18 +61,42 @@ async function maybeAutoCompactAgentSession(session, config, cliAdapter, onEvent
   }
 }
 
-// 引擎处理这几句可能要几分钟。这段时间里服务没了,盘上不能还写着「没读到」:下一条消息会把同一件事再吩咐一遍,邮件就发两次。
-// 所以交出去之前先在盘上去掉标记;到最后都没有回应,再由收尾标回来。只改标记:页面这时写进线程的别的东西都留着。
-async function tellWords(session, rows, told = true) {
-  if (!rows.length) return;
-  const mark = told ? list => wordsWereRead(list, session.turnSeq) : wordsWereNotRead;
-  await mutateSession(session.id, saved => mark(saved.messages.filter(m => m?.steered && rows.some(row => row.createdAt === m.createdAt && row.turnSeq === m.turnSeq && row.content === m.content))), { writer: 'words_told' });
-  mark(rows);
-}
+// ── What the person says while Claude Code works ──
+// `unheard` on such a row (02): true: no model has had it. 'maybe': a program was given it, and nobody knows whether its model had it. While a program has them they stand as 'maybe' on the
+// disk, and what the end of the turn knows takes that place: so nothing is lost if Ruyi itself is gone in between. Both kinds go along with the next message, the second one with a word about it. Which it is: 05a claudePutIn.
 // 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
-// 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了(读过的话再给一遍,事情会做两次);程序自己打出来的话、预算保护的说明不算回应。
-function unheardWords(session, slashCommand) {
-  const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard === true);
-  return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') };
+// 斜杠命令必须在最前面,那一回合不带,留到下一条。程序自己打出来的话、预算保护的说明不算模型的回应。
+// What this turn gives by itself: the words of the program before (putIn), and the message. The person may have sent an unread sentence anew: then the message is that sentence, and it is not said twice.
+const filesOf = row => JSON.stringify((row.attachments || []).map(file => file?.id || file?.path || file?.name));
+function unheardWords(session, slashCommand, { putIn = [], ...sent } = {}) {
+  const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard && !putIn.some(word => word.row === row));
+  const same = row => row.content === sent.message && filesOf(row) === filesOf(sent);
+  const text = rows.filter(row => !same(row)).map(row =>
+    `[用户插话,${row.unheard === true ? '上一回合没有读到' : MAYBE_GIVEN}] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') + (rows.some(row => row.unheard === 'maybe' && same(row)) ? `[下面这句${MAYBE_GIVEN}]\n\n` : '');
+  return { rows, was: new Map(rows.map(row => [row, row.unheard])), text };
 }
-
+// Before the program gets them, and (told false) when it did not start after all. 只改标记:页面这时写进线程的别的东西都留着。
+async function tellWords(session, heard, told = true) {
+  if (!heard.rows.length) return;
+  const mark = (row, as) => { row.unheard = told ? 'maybe' : heard.was.get(as); };
+  await mutateSession(session.id, saved => {
+    for (const m of saved.messages) { const row = m?.steered && heard.rows.find(one => one.createdAt === m.createdAt && one.turnSeq === m.turnSeq && one.content === m.content); if (row) mark(m, row); }
+  }, { writer: 'words_told' });
+  for (const row of heard.rows) mark(row, row);
+}
+// The program is gone. answered: its model has said or done something, so it has read what stood in front of the message. left: what it was given while it worked and has not certainly read: that
+// stands in the thread by itself, not in an answer that knows nothing of it.
+function settleWords(session, heard, answered, left, segments) {
+  for (const row of heard.rows) row.unheard = heard.was.get(row);
+  if (answered) wordsWereRead(heard.rows, session.turnSeq);
+  segments.leaveOutSteers(left.map(word => word.steerId));
+  return left;
+}
+// A newer turn takes the place of this one. Its copy of the thread may have been read before something was put in here, or before that was given to the program: what is known here goes along with it.
+function handOverWords(from, to) {
+  for (const row of from.messages.filter(one => one?.steered)) {
+    const its = to.messages.find(one => one?.steered && one.createdAt === row.createdAt && one.turnSeq === row.turnSeq && one.content === row.content);
+    if (!its) { if (Number(row.turnSeq) === Number(from.turnSeq)) to.messages.push(structuredClone(row)); }
+    else if (row.unheard) its.unheard = row.unheard; else delete its.unheard;
+  }
+}

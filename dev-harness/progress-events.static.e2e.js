@@ -48,6 +48,7 @@ const EXEMPT = Object.freeze({
   subagent_mail_out: '班组成员之间的发信,同 subagent_mail_in,归 117d 线程抽屉。',
   subagent_pool_proposed: '子代理任务池提案,归 117d 线程抽屉。',
   subagent_steered: '对某个成员的插话回执,归 117d 线程抽屉。',
+  subagent_steer_unread: '对某个成员的插话没有送到,和插话回执一样写进那一步的进度记录,不进主叙事。',
   subagent_usage: '成员级用量台账,回合总账已在用量面板呈现,成员级明细归 117d。',
 });
 

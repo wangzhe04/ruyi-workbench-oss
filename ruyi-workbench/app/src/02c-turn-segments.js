@@ -51,6 +51,7 @@ function createTurnSegmentBuilder() {
   const segments = [];
   const toolSegments = new Map();
   const toolStarts = new Map();   // when each running tool began
+  const steerSegments = new Map(), leftOut = new Set();
   // 117o-A7:工具参数摘要【与段分开存】—— 落盘的 snapshot() 一个字节都拿不到它(段上不加字段),
   // 只有在途的 liveSnapshot() 会去查。有界:条数与段数同顶,超顶丢最早的。
   const toolPreviews = new Map();
@@ -237,8 +238,9 @@ function createTurnSegmentBuilder() {
       //   不再回退为独立 user 行(消除 live↔静态视觉差异)。位置由事件流顺序决定(注入时机点 = pre 文字之后/post 文字之前)。
       //   空文本守卫与 appendText 一致(API 层已拒空文本,此为防御性兜底,防空 steer 段渲染空 bubble)。
       const steerText = String(evt.text || '');
-      if (!steerText.trim()) return;
+      if (!steerText.trim() || leftOut.has(evt.steerId)) return;
       segments.push({ id: nextId(), type: 'steer', text: steerText, ...(Array.isArray(evt.attachments) && evt.attachments.length ? { attachments: evt.attachments } : {}) });
+      if (evt.steerId) steerSegments.set(evt.steerId, segments.at(-1));
       fallbackBatchId = ''; lastEventType = 'steer';
       return;
     }
@@ -311,7 +313,9 @@ function createTurnSegmentBuilder() {
     }
     return healed;
   };
-  return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
+  // What was put in and never read stands by itself in the thread (05b settleWords). Its event may still come.
+  const leaveOutSteers = ids => { for (const id of ids) { leftOut.add(id); const at = segments.indexOf(steerSegments.get(id)); if (at >= 0) segments.splice(at, 1); } };
+  return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll, leaveOutSteers };
 }
 
 // What the card of a failed turn needs, from the event that says why (10b).

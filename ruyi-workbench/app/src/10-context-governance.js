@@ -5188,7 +5188,7 @@ async function runSessionTurn(input) {
   }
   if (relayAdmission) relayAdmission.assert(); // No await between this fence and registering the original owner.
   const previousOwner = turnSettlers.get(session.id);
-  if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
+  if (previousOwner && typeof previousOwner.cancel === 'function') { activeChildren.get(session.id)?.handOver?.(session); previousOwner.cancel('superseded'); }   // 05: what was put in there
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
   const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef !== undefined ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];

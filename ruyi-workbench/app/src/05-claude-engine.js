@@ -28,11 +28,12 @@
 // ============================================================================
 // 主回合的 Claude 进程跟着此刻的权限走(05a)。它没带权限问话工具起的(智能自动 / 全自动),改严之后问不了人,只会拒 —— 也要说清楚。
 // second: what this process was started with for the second folder of the thread (03ab forClaude). A folder that the thread has no longer is denied.
+// second.off: the tools that were switched off when its arguments were made (buildArgs). Much is waited for between that and its start, and what changes meanwhile is news to it.
 // helpers(): those at work now, { id, call }. What only a process with something read only does hangs on guarded() of 05a; for every other one nothing here is new.
-function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] }, helpers, silence }) {
+function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] }, helpers, silence, again }) {
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
   let asksRuyi = false, bare = false; const mine = () => activeChildren.get(session.id) === reg;
-  const rights = (mode, now, folder) => { asksRuyi ||= folder.hold === true; bare = folder.bare === true; return { mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny], hold: folder.hold }; };
+  const rights = (mode, now, folder) => { asksRuyi ||= folder.hold === true; bare = folder.bare === true; return { mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...(folder.off || claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] })), ...folder.deny], hold: folder.hold }; };
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
   // What the page is told. level: it is about the level, not about a switch. asked: the thread has another level, the process has not answered yet (that takes up to ten seconds). kept: it does not take it.
   // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
@@ -53,17 +54,22 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
     onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) settled(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
   });
   const dispose = () => { leave(); live.dispose(); };
-  Object.assign(reg, { tookMessage: live.tookMessage, letGo: () => { if (live.guarded()) dispose(); } });
-  return { ...live, dispose, here: () => !live.guarded() || mine() && reg.state === 'running',   // what comes late from it is not for the one that took its place
+  const words = claudePutIn(again), kept = words.waiting();   // 05a
+  Object.assign(reg, { handOver: to => { words.left(false); handOverWords(session, to); }, putIn: (row, steerId, envelope) => words.put({ row, steerId, envelope }, Boolean(reg.early)), tookMessage: live.tookMessage, letGo: () => { if (live.guarded()) dispose(); } });
+  return { ...live, dispose, left: words.left, spoke: words.spoke, hear: evt => { words.hear(evt); return live.hear(evt); }, here: () => !live.guarded() || mine() && reg.state === 'running',   // what comes late from it is not for the one that took its place
     // Its input ends: not if it was stopped or replaced meanwhile; then it is killed, and hears no refusal any more.
     end: close => live.end(() => { if (!live.guarded() || mine() && reg.state === 'running') close(); }),
     // Its first message, once it is sure that it asks. What the person puts in until then waits behind it (01 writeToChild).
+    // again: what the program before this one was given and has not read (it could not start). It gets that once more, in the same way, and the page has shown it already.
     first(send) {
-      if (!live.guarded()) return send();
+      const go = early => { send();
+        for (const { steerId, row } of kept) reg.liveSegments.consume({ type: 'steered', steerId, text: row.content, attachments: row.attachments }, Date.now());
+        for (const envelope of [...kept.map(word => word.envelope), ...early]) if (reg.state === 'running' && writeToChild(session.id, envelope)) words.written(envelope); };
+      if (!live.guarded()) return go([]);
       reg.early = [];
-      void live.ready().then(() => { const words = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
+      void live.ready().then(() => { const early = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
         try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return void stopSession(session.id, 'relay_dispatch_refused'); }   // switched on meanwhile
-        send(); for (const one of words) if (reg.state === 'running') writeToChild(session.id, one); });
+        go(early); });
     } };
 }
 // The text of a turn so far, and where the answer that is being given begins in it (from; -1: no answer has ended yet). A process with something read only may end several (05a): what one of them says
@@ -105,7 +111,8 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
       await DesktopHandsHooks.ready?.(config);   // 13by: whether the desktop component asks the person first, when they want that
-      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.line || second?.deny || [])];
+      const off = claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }); if (second) second.off = off;   // followClaudeTurn goes by what it was started with
+      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...off, ...(second?.line || second?.deny || [])];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
       args.push(...(second?.args || []));
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。
@@ -237,7 +244,7 @@ function claudeExtraDirs(session, config, workingDir) {
 }
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
-  _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _agentDeliveries = null, _traceId = '', _workspaceBaseline = null,
+  _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _agentDeliveries = null, _traceId = '', _workspaceBaseline = null, _putIn = [],
 }) {
   assertSessionExecutionOwner(session.id, executionOwner);
   const turnStartedAt = Date.now();
@@ -296,7 +303,7 @@ async function runClaudeTurn({
       onEvent({ type: 'resume_recovery', reason: resumeResetReason, automatic: true });
     }
   }
-  const { rows: heard, text: unheard } = unheardWords(session, slashCommand), basePrompt = `${unheard}${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
+  const heard = unheardWords(session, slashCommand, { message, attachments, putIn: _putIn }), basePrompt = `${heard.text}${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // Seed a bounded continuity copy on every normal Claude turn. `--resume` can silently select a fresh
   // native transcript (missing/moved CLI state, upgrades, endpoint/model changes), and that fact is only
   // observable after the prompt has already been sent. A proactive bounded copy is the only side-effect-free
@@ -729,7 +736,7 @@ async function runClaudeTurn({
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
   onEvent({ type: 'process', state: 'running', pid: child.pid, interactive });
   const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs); // env is a test seam
-  const liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent, second, silence: idleLimitMs, helpers: () => [...nativeClaudeAgents.values()].map(agent => ({ id: agent.agentId, call: agent.toolUseId })) });
+  const liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent, second, silence: idleLimitMs, again: _putIn, helpers: () => [...nativeClaudeAgents.values()].map(agent => ({ id: agent.agentId, call: agent.toolUseId })) });
 
   // Watchdog: if the child goes idle for too long (e.g. never emits `result`, or blocks on an
   // unanswered prompt), end the turn so the HTTP stream and process can't hang forever.
@@ -1088,7 +1095,7 @@ async function runClaudeTurn({
     }, { interrupted: true });
   }
 
-  const wasStopped = reg.state !== 'running'; if (!(exit.code === 0 && !wasStopped || toolCalls.length || (assistantText.replace(frameError || '\0', '') + thinkingText).trim())) wordsWereNotRead(heard);
+  const wasStopped = reg.state !== 'running', ended = exit.code === 0 && !wasStopped && !liveRights.cut(), putIn = settleWords(session, heard, liveRights.spoke(ended), liveRights.left(ended), turnSegments);
   // Only relinquish the slot AND clear pending prompts if we still own it. A superseding turn may
   // have replaced us; clearing then would wrongly deny the NEW turn's live permission prompt (the
   // superseded turn's own prompts were already cleared at supersede time).
@@ -1122,7 +1129,7 @@ async function runClaudeTurn({
       session, message, attachments, cwd, onEvent: downstreamEvent, config, driverAuto, agentTeam, messageMeta, executionOwner,
       _resumeRecoveryAttempt: true, _recoveryHistoryOverride: crossEngineGap && !slashCommand && !agentRecoverySummary
         ? recoveryCopy(session.messages.slice(0, preTurnCount)) : recoveryHistory, _agentDeliveries: agentDeliveries, _traceId: activeTraceId,
-      _workspaceBaseline: workspaceTurnBaseline,
+      _workspaceBaseline: workspaceTurnBaseline, _putIn: putIn,
     });
   }
   // 第35波 P2: 进程根本没启动(spawn error 或 cmd 拒绝执行)→ prompt 未送达,原生 transcript 不含本轮注入的索引

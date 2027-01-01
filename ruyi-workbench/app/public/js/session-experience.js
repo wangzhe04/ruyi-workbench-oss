@@ -981,7 +981,7 @@ function errorClassAction(cls, providerId = '') {
 }
 // 错误卡上的「重试」按的就是最后那句话自己的「重试」钮：带附件、在跑时不当插话，口径只有那一处。
 function retryLastTurn() {
-  const last = [...document.querySelectorAll('#messages .message.user [data-act="retry"]')].at(-1);
+  const last = [...document.querySelectorAll('#messages .message.user:not([data-steered]) [data-act="retry"]')].at(-1);   // the message of the turn: what was put in meanwhile goes along with it
   if (last) last.click();
 }
 function turnErrorButtons(view, progressed, offer, providerId = '') {

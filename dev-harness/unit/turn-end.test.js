@@ -469,14 +469,15 @@ test('nor do they count as read when only a program or the workbench has spoken'
   try { assert.deepEqual([await after('provider'), engines.state.requests.length], [true, 0], 'the budget guard spoke, nothing was sent'); } finally { engines.state.config = {}; }
 });
 
-test('words that an engine is working on do not stand as unread on the disk: a service that ends then gives them once', async () => {
+// Until they were sent along without a word, which could be lost with the service, or not at all. Now the next one hears that it may have had them (05b).
+test('words that an engine is working on stand on the disk as perhaps read: after a service that ended then they are given with a word about it', async () => {
   let rows;
   const turn = await goOn('claude', await unreadMail(), { atGate: async id => { rows = (await app.loadSession(id)).messages; } });
-  assert.deepEqual([steered({ messages: rows }), steered(turn.session)], [[['Send the mail to Li.', false]], [['Send the mail to Li.', false]]]);
+  const marks = session => session.messages.filter(row => row.steered).map(row => row.unheard); assert.deepEqual([marks({ messages: rows }), marks(turn.session)], [['maybe'], [undefined]]);
   // The service is gone while the program works: what was on the disk at that moment is all there is.
   await app.mutateSession(turn.id, saved => { saved.messages = rows; });
-  await goOn('claude', await app.loadSession(turn.id));
-  assert.deepEqual([given().includes('Go on.'), brought()[0]], [true, false]);
+  const last = await goOn('claude', await app.loadSession(turn.id));
+  assert.deepEqual([given().includes('Go on.'), brought()[0], given().split('[用户插话,可能已经给过你一次,照它做过的就不要再做] Send the mail to Li.').length, marks(last.session)], [true, false, 2, [undefined]]);
 });
 
 test('taking back the turn that brought unread words along, or the one they stand in, does not lose them', async () => {
