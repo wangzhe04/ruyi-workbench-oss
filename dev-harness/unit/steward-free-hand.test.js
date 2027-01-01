@@ -415,6 +415,7 @@ test('12 usual stays as it was for a thread of Claude Code; at free the person i
   const at = (rows, trigger = 'user') => { const ctx = turn(trigger, 'x'); ctx.session.messages = rows(ctx.session.turnSeq); return ctx; };
   // His own words in the message after: a setting, as at usual. What only free allows still waits.
   const mine = at(n => [row('user', n - 1), row('assistant', n - 1, page), row('user', n)]); assert.equal((await s.StewardHooks.configSet({ patch: { theme: 'dark' } }, mine)).ok, true);
+  assert.equal((await s.StewardHooks.configSet({ patch: { activeProvider: 'p2' } }, mine)).reason, 'confirm_required', 'he has not asked for this one');
   assert.equal((await say(await run('git push origin main'), 'allow', mine)).blockedBy, 'steward_turn_tainted'); assert.equal((await say(await run('git push origin main', { mode: 'auto' }), 'allow', mine)).ok, true, 'usual would do it as well');
   // Two rounds later, with a quiet one in between.
   const later = at(n => [row('user', n - 3), row('assistant', n - 3, page), row('user', n - 2, { meta: { origin: 'inbox' } }), row('assistant', n - 2), row('user', n - 1, { meta: { origin: 'inbox' } }), row('assistant', n - 1), row('user', n, { meta: { origin: 'inbox' } })], 'inbox');
@@ -445,4 +446,9 @@ test('13 after something from outside: pushing, typing and fetching programs in 
   for (const command of ['git stash push -- a', 'git log --grep push', 'echo "push it"', 'npm run release:notes', 'cmake --build . --config Release', 'git checkout deploy', 'npm ci', 'npm install', 'npm install --no-audit', 'npx tsc', 'pip --version']) assert.equal(out(command), false, command);
   for (const command of ['npm i a', 'npm install --save-dev a', 'uvx a', 'npx -y a', 'code --install-extension a', 'cargo install a']) assert.deepEqual([out(command), out(command, true)], [true, false], command);
   assert.deepEqual([out({ keys: '^v{ENTER}' }, false, 'keyboard_send_keys'), out({ keys: '^v' }, true, 'keyboard_send_keys')], [true, false]);
+});
+test('13 the level is looked at once more before he says yes to a command: the person may have changed it while it was looked at', async () => {
+  await level('free'); const real = s.StewardHooks.runsElsewhere; s.StewardHooks.runsElsewhere = async () => { await level('careful'); return false; };
+  try { const out = await say(await run('Remove-Item .\\tmp -Recurse')); assert.deepEqual([out.ok, out.reason], [false, 'changed_meanwhile']); } finally { s.StewardHooks.runsElsewhere = real; }
+  await level('free'); assert.equal((await say(await run('Remove-Item .\\tmp -Recurse'))).ok, true);
 });

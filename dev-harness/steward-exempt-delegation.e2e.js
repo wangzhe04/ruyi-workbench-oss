@@ -302,11 +302,13 @@ try {
   ok(!!schedSid && schedHead.origin === 'schedule' && schedHead.kind === 'mission' && schedHead.launchedBy === 'steward' && !('permissionMode' in schedHead),
     `R03 调度器开的线程头与真机那条同形:origin:schedule / kind:mission / launchedBy:steward / 头上没有 permissionMode(实得 ${brief({ origin: schedHead.origin, kind: schedHead.kind, launchedBy: schedHead.launchedBy, createdBy: schedHead.createdBy, permissionMode: schedHead.permissionMode })})`);
 
-  const tmp = path.join(String(schedHead.cwd || R.WORK), 'tmp'), tmp2 = path.join(String(schedHead.cwd || R.WORK), 'tmp2');
   const seenR = new Set();
   // ① Remove-Item .\tmp -Recurse → 代批
   const pA = schedSid ? await waitPending(R, schedSid, seenR, 30000) : null;
   const pAInput = pA && pA.input && pA.input.command;
+  // 线程头刚落盘时 cwd 还是默认工作区,派生的文件夹随后才写进去;停下来问的时候它一定在了。
+  const ownFolder = pA ? String(JSON.parse(fs.readFileSync(path.join(R.sessionsDir, schedSid + '.json'), 'utf8')).cwd || '') : R.WORK;
+  const tmp = path.join(ownFolder, 'tmp'), tmp2 = path.join(ownFolder, 'tmp2');
   const tmpThere = fs.existsSync(tmp2);   // made by the same command as tmp, which may be gone already
   ok(!!pA && pA.toolName === 'powershell_run' && /Remove-Item \.\\tmp -Recurse/.test(String(pAInput)),
     `R10 前提:定时线程回合(请求级智能自动)对 Remove-Item .\\tmp -Recurse 停下来问了(实得 ${brief(pA && { tool: pA.toolName, input: pAInput })})`);
