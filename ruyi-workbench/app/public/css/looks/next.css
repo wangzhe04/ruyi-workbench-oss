@@ -1936,9 +1936,11 @@
 :root[data-look="next"][data-shell-mode="steward"][data-beside] .app-views > .app-shell {
   display: grid !important; position: relative; justify-self: end; box-sizing: border-box; width: 100%; height: auto; min-width: 0; --side-now: 0px; background: var(--bg);
 }
+:root[data-look="next"][data-shell-mode="steward"][data-beside] .chat-pane { isolation: isolate; }   /* a layer of its own, as view-transition-name makes it in the workbench: its head does not cover the top line */
 :root[data-look="next"][data-shell-mode="steward"][data-beside] .app-shell .tool-pane { display: flex; grid-column: 1 / -1; z-index: 45; }   /* whether it stands beside the talk in the workbench says nothing here */
 :root[data-look="next"][data-shell-mode="steward"][data-beside] .app-shell .right-resize-handle, :root[data-look="next"][data-shell-mode="steward"][data-beside] .look-menu .th-back-steward, :root[data-look="next"] .look-menu [data-act="workbench"] { display: none; }
 :root[data-look="next"][data-shell-mode="steward"][data-beside] .look-menu [data-act="workbench"] { display: flex; }
+:root[data-look="next"] .look-coming { position: absolute; top: calc(var(--look-head) + 16px); left: var(--lane-x); margin: 0; font-size: var(--fs-sm); color: var(--muted); }   /* it is still being read, and nothing else can be shown */
 :root[data-look="next"][data-shell-mode="steward"][data-beside] .bg-tray:not([hidden]) { display: flex; }   /* what runs in the background; the page of today has it only in the workbench */
 @container frame (min-width: 1120px) { :root[data-look="next"][data-shell-mode="steward"][data-beside] .app-views > .app-shell { container: frame / inline-size; } }
 @container frame (min-width: 1181px) {

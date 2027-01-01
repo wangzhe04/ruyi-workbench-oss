@@ -105,6 +105,11 @@ const { ok } = t;
     await on(`$('promptInput').value = ''; $('promptInput').dispatchEvent(new Event('input', { bubbles: true })); window.__real = window.fetch; window.fetch = (at, ...rest) => (String(at?.url || at).includes('${ids['首页']}') ? new Promise(done => setTimeout(done, 1200)).then(() => window.__real(at, ...rest)) : window.__real(at, ...rest)); $('stewardComposerInput').value = ''; return 1`);
     await press('首页'); await on(`$('stewardComposerInput').focus(); return 1`); await type('abc'); await beside('首页'); await sleep(200); await type('def');
     ok(await on(`return $('stewardComposerInput').value`) === 'abcdef', 'D6 who writes to him while a thread is read goes on writing');
+    await on(`$('lookShutBtn').click(); return 1`); await beside('');
+    await on(`window.fetch = (at, ...rest) => (String(at?.url || at).includes('${ids['翻译']}') ? new Promise(done => setTimeout(done, 9000)).then(() => window.__real(at, ...rest)) : window.__real(at, ...rest)); return 1`);
+    await press('翻译'); await sleep(4700); const long = await on(`return [one('.look-coming')?.innerText || '', seen(one('.look-coming')), $('threadNameBtn').innerText.trim()]`), word = await on(`const r = $('lookShutBtn').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`);
+    for (const kind of ['mousePressed', 'mouseReleased']) await fx.cdp.send('Input.dispatchMouseEvent', { type: kind, ...word, button: 'left', clickCount: 1 }); await sleep(300);
+    ok(long.slice(0, 2).join() === zh['hl.file.loading'] + ',true' && long[2].includes('翻译') && await fx.evaluate(BESIDE) === '' && !(await on(`return one('.look-coming')`)), `D7 a thread that takes long says so, and can be shut with the mouse (${long})`);
     await on(`window.fetch = window.__real; return 1`);
 
     /* ═════ H what the service hears, what covers what ═════ */
@@ -117,9 +122,9 @@ const { ok } = t;
     await on(`const tray = document.createElement('div'); tray.className = 'bg-tray'; tray.id = 'xTray'; one('.chat-pane').append(tray); return 1`);
     ok(await on(`const shown = getComputedStyle($('xTray')).display !== 'none'; $('xTray').remove(); return shown`), 'H2 what a thread has running in the background is shown beside him, too');
     await fx.setLens('classic'); await sleep(300); await fx.evaluate(`localStorage.setItem('wcw.next.rightWidth', 'full'), import('/js/look.js').then(look => { document.dispatchEvent(new Event(look.LOOK_EVENT)); return true; })`); await sleep(300);
-    const wide = await on(`return one('.app-shell').classList.contains('tools-fullscreen')`); await fx.setLens('steward'); await beside('旧事一'); await on(`if (!one('.app-shell').classList.contains('tools-open')) $('lookResultBtn').click(); return 1`); await sleep(300);
+    const wide = await on(`return one('.app-shell').classList.contains('tools-fullscreen')`), former = await on(`return window.state._preFullTier`); await fx.setLens('steward'); await beside('旧事一'); await on(`if (!one('.app-shell').classList.contains('tools-open')) $('lookResultBtn').click(); return 1`); await sleep(300);
     const pane = await on(`const a = $('toolPane').getBoundingClientRect(), b = one('.app-shell').getBoundingClientRect(); return [seen($('toolPane')), a.left >= b.left - 1, a.right <= b.right + 1, seen($('stewardComposerInput'))].join()`);
-    ok(wide && pane === 'true,true,true,true', `H3 the right side at its widest in the workbench stays in the column here (${[wide, pane]})`);
+    const after = await on(`return window.state._preFullTier`); ok(wide && pane === 'true,true,true,true' && former === '392' && after === former, `H3 the right side at its widest in the workbench stays in the column here, and the width of before is not forgotten (${[wide, pane, former, after]})`);
     await fx.evaluate(`localStorage.setItem('wcw.next.rightWidth', '392'), import('/js/look.js').then(look => { document.dispatchEvent(new Event(look.LOOK_EVENT)); return true; })`); await fx.escape(); await press('旧事二'); await beside('旧事二');
 
     /* ═════ E widths ═════ */
