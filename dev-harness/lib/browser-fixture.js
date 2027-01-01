@@ -107,7 +107,7 @@ async function whyNoAnswer(url) {
 }
 
 class CdpClient {
-  constructor(url) { this.url = url; this.nextId = 1; this.pending = new Map(); this.socket = null; this.listeners = new Map(); }
+  constructor(url) { this.url = url; this.nextId = 1; this.pending = new Map(); this.socket = null; this.listeners = new Map(); this.gone = ''; }
   connect() {
     return new Promise((resolve, reject) => {
       this.socket = new WebSocket(this.url);
@@ -117,6 +117,12 @@ class CdpClient {
         let message;
         try { message = JSON.parse(String(event.data)); } catch { return; }
         if (message.method) {
+          // The process of the page has ended (somebody ended it, or it crashed), the browser lives on: nothing would answer any more. Said at once, not after 90 s.
+          if (message.method === 'Inspector.targetCrashed') {
+            this.gone = '页面的进程没了（被别人结束，或自己崩溃），浏览器还在';
+            for (const pending of this.pending.values()) pending.reject(new Error('CDP: ' + this.gone));
+            this.pending.clear();
+          } else if (message.method === 'Inspector.targetReloadedAfterCrash') this.gone = '';
           for (const fn of this.listeners.get(message.method) || []) { try { fn(message.params || {}); } catch { /* listener */ } }
           return;
         }
@@ -145,11 +151,13 @@ class CdpClient {
       const here = await this.send('Runtime.evaluate', { expression: "!window.__pageBefore && !!document.body && document.readyState !== 'loading'", returnByValue: true }, 5000).catch(() => null);
       if (here?.result?.value === true) break;
     }
+    if (this.gone) throw new Error('CDP: ' + this.gone + '：Page.reload');
     return answer;
   }
   // 单命令看门狗(36 号文 §5.2):无头浏览器偶发中途整个没了,没有这只狗 evaluate 会永远挂着。
   send(method, params = {}, timeoutMs = CDP_COMMAND_TIMEOUT_MS, plain = false) {
     if (method === 'Page.reload' && !plain) return this.reload(params, timeoutMs);
+    if (this.gone && !/^Page\.(?:reload|navigate)$/.test(method)) return Promise.reject(new Error('CDP: ' + this.gone + '：' + method));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -351,7 +359,7 @@ async function startBrowserFixture(opts = {}) {
     if (!fx.token) await sleep(100);
   }
   ok(Boolean(fx.token), 'F0b runtime token 可读');
-  if (typeof opts.prepare === 'function') await opts.prepare(fx);
+  try { if (typeof opts.prepare === 'function') await opts.prepare(fx); } catch (error) { await fx.close({ keepRoot: true }); throw error; }   // nobody has got fx yet who could close it
 
   const executable = findBrowserExecutable();
   ok(Boolean(executable), 'F0c 找到 Edge/Chrome');

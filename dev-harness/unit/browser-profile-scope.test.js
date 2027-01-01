@@ -261,26 +261,42 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
 const wait = ms => new Promise(done => setTimeout(done, ms));
 const stays = 'setInterval(() => {}, 1000)';
 const browserArgs = (profile, ...more) => ['-e', stays, '--', ...more, '--user-data-dir=' + profile, '--headless=new'];
+// As lib/browser-fixture.js starts it: the address of the page right behind the folder. Its helpers do not have the address.
+const fixtureArgs = profile => ['-e', stays, '--', '--headless=new', '--user-data-dir=' + profile, 'http://127.0.0.1:9/'];
 
-it('K 开跑前的收尸只收没人管的：正在跑的测试的浏览器不动，测试已经不在的连同它的子进程一起收', { skip: process.platform !== 'win32' && '只有 Windows 这样收', timeout: 120000 }, async () => {
+it('K 开跑前的收尸只收没人管的：正在跑的测试的浏览器不动，测试已经不在的连同它的子进程一起收', { skip: process.platform !== 'win32' && '只有 Windows 这样收', timeout: 120000 }, async test => {
   const { stopRuyiTestBrowsers } = require('../lib/browser-cleanup');
-  const exe = path.join(work, 'chrome.exe'), started = [];
+  const exe = path.join(work, 'chrome.exe'), started = [], children = [];
+  const begin = args => { const child = cp.spawn(exe, args, { stdio: 'ignore', windowsHide: true }); children.push(child); started.push(child.pid); return child; };
+  let left = 0;
+  // Also when it is red: they would keep this process alive. By their handles: a number may belong to somebody else by then.
+  test.after(async () => { for (const child of children) child.kill(); if (left) { try { process.kill(left); } catch { /* gone */ } } await wait(200); });
   fs.copyFileSync(process.execPath, exe);
-  const driven = cp.spawn(exe, browserArgs(path.join(work, 'ruyi-driven', 'profile')), { stdio: 'ignore', windowsHide: true });
-  const drivenHelper = cp.spawn(exe, ['-e', stays, '--', '--type=crashpad-handler', '--user-data-dir=' + path.join(work, 'ruyi-driven', 'profile'), '/prefetch:4'], { stdio: 'ignore', windowsHide: true });
+  const pages = ['ruyi-page', 'ruyi-page with a blank'].flatMap(name => {
+    const profile = path.join(work, name, 'profile');
+    return [fixtureArgs(profile), browserArgs(profile, '--type=renderer')].map(begin);
+  });
+  const driven = begin(browserArgs(path.join(work, 'ruyi-driven', 'profile')));
+  const drivenHelper = begin(['-e', stays, '--', '--type=crashpad-handler', '--user-data-dir=' + path.join(work, 'ruyi-driven', 'profile'), '/prefetch:4']);
   // Started by a process that ends at once.
-  const left = Number(cp.execFileSync(process.execPath, ['-e', `
+  left = Number(cp.execFileSync(process.execPath, ['-e', `
     const child = require('child_process').spawn(process.argv[1], JSON.parse(process.argv[2]), { detached: true, stdio: 'ignore', windowsHide: true });
     child.unref(); process.stdout.write(String(child.pid));`, exe, JSON.stringify(browserArgs(path.join(work, 'ruyi-left', 'profile')))], { encoding: 'utf8' }));
   // A helper whose browser is gone. Its parent, this test, lives.
-  const orphan = cp.spawn(exe, browserArgs(path.join(work, 'wcw-orphan', 'profile'), '--type=utility'), { stdio: 'ignore', windowsHide: true });
-  const own = cp.spawn(exe, browserArgs(path.join(work, 'my-own-browser')), { stdio: 'ignore', windowsHide: true });
-  started.push(driven.pid, drivenHelper.pid, left, orphan.pid, own.pid);
+  const orphan = begin(browserArgs(path.join(work, 'wcw-orphan', 'profile'), '--type=utility'));
+  const own = begin(browserArgs(path.join(work, 'my-own-browser'), '--log-file=' + path.join(work, 'ruyi-trace')));
+  // What is a helper is not read out of the name of a folder.
+  const odd = begin(fixtureArgs(path.join(work, 'x --type=y', 'ruyi-odd', 'profile')));
+  started.push(left);
   await wait(300);
-  for (const pid of started) assert.ok(alive(pid), 'all five run before');
+  for (const pid of started) assert.ok(alive(pid), 'all of them run before');
 
-  assert.ok(stopRuyiTestBrowsers() >= 2);
+  // Only here: on a computer where others test, a fault of this choice would end the pages of all their browsers, which then never answer again.
+  assert.equal(stopRuyiTestBrowsers('', { within: work }), 1, 'the helper whose browser is gone');
+  assert.ok(alive(left), 'a young browser without a parent may still have its test: Edge can go on alone');
+  assert.equal(stopRuyiTestBrowsers('', { within: work, grace: 0 }), 1, 'the browser whose test is gone');
   await wait(300);
+  assert.deepEqual([...pages, odd].map(one => alive(one.pid)), [true, true, true, true, true], 'a browser with an address behind its folder keeps its helpers');
   assert.deepEqual({ driven: alive(driven.pid), helper: alive(drivenHelper.pid), left: alive(left), orphan: alive(orphan.pid), own: alive(own.pid) },
     { driven: true, helper: true, left: false, orphan: false, own: true });
 
@@ -288,8 +304,39 @@ it('K 开跑前的收尸只收没人管的：正在跑的测试的浏览器不�
   assert.equal(stopRuyiTestBrowsers(path.join(work, 'ruyi-driven')), 2);
   await wait(300);
   assert.ok(!alive(driven.pid) && !alive(drivenHelper.pid) && alive(own.pid));
-  for (const pid of started) { try { process.kill(pid); } catch { /* gone */ } }
-  await wait(200);
+});
+
+it('L 页面的进程没了：等着的和后来的命令当场失败，重载之后又能用', async test => {
+  const { CdpClient } = require('../lib/browser-fixture'), before = globalThis.WebSocket;
+  let socket;
+  globalThis.WebSocket = class extends EventTarget {
+    constructor() { super(); this.readyState = 1; this.sent = []; socket = this; setImmediate(() => this.dispatchEvent(new Event('open'))); }
+    send(text) { const message = JSON.parse(text); this.sent.push(message.method); if (message.method === 'Page.reload') this.say({ id: message.id, result: {} }); }
+    say(message) { this.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(message) })); }
+    close() {}
+  };
+  test.after(() => { globalThis.WebSocket = before; });
+  const cdp = new CdpClient('ws://127.0.0.1:9/');
+  await cdp.connect();
+  const waiting = assert.rejects(cdp.evaluate('1'), /页面的进程没了/);
+  socket.say({ method: 'Inspector.targetCrashed', params: {} });
+  await waiting;
+  const sent = socket.sent.length;
+  await assert.rejects(cdp.evaluate('2'), /页面的进程没了/);
+  assert.equal(socket.sent.length, sent, 'nothing is asked of a page that is gone');
+  await cdp.send('Page.reload', {}, 1000, true);
+  socket.say({ method: 'Inspector.targetReloadedAfterCrash', params: {} });
+  const answer = cdp.evaluate('3');
+  socket.say({ id: cdp.nextId - 1, result: { result: { value: 3 } } });
+  assert.equal(await answer, 3);
+});
+
+it('M 重载等新页面时页面的进程没了：重载不算成功', async test => {
+  const { CdpClient } = require('../lib/browser-fixture'), cdp = new CdpClient('ws://127.0.0.1:9/'), now = Date.now();
+  let passed = 0;
+  test.mock.method(Date, 'now', () => now + (passed += 1000));
+  cdp.send = async method => { if (method === 'Page.reload') { cdp.gone = '页面的进程没了'; return {}; } throw new Error('gone'); };
+  await assert.rejects(cdp.reload({}, 1000), /页面的进程没了/);
 });
 
 process.on('exit', () => { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* best-effort */ } });

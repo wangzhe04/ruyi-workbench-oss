@@ -11,8 +11,8 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
 (async () => {
   let w;
   try {
-    w = await openAskingThreads({ ok, prefix: 'ruyi-next-return-' });
-    const { fx, ids, run, asked, until, piece } = w;
+    w = await openAskingThreads({ ok, prefix: 'ruyi-next-return-', waiting: [[HOME, '图'], [DUTY, '两短问'], [SCAN, '删']] });
+    const { fx, ids, asked, until, piece } = w;
     const line = title => '.look-return-wait[data-thread="' + ids[title] + '"]';
     const press = async selector => {
       await piece(`const b = document.querySelector('${selector}'); b.focus(); return document.activeElement === b`);
@@ -21,9 +21,7 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     const positions = () => piece(`return [...document.querySelectorAll('.look-return-title,.look-return-wait,.look-return-one,#stewardComposer')].map(node => {
       const r = node.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }).join('|')`);
     await fx.setLens('classic');
-    for (const [title, kind] of [[HOME, '图'], [DUTY, '两短问'], [SCAN, '删']]) {
-      run(title, kind); ok(Boolean(await asked(title)), 'Waiting for ' + title);
-    }
+    for (const title of [HOME, DUTY, SCAN]) ok(Boolean(await asked(title)), 'Waiting for ' + title);
     await fx.resize(1440, 520);   // the report is taller than the page
     await fx.setLens('steward');
     const pics = line(HOME) + ' .look-pic img', short = line(DUTY) + ' .look-choice', files = line(SCAN) + ' > .look-word';
