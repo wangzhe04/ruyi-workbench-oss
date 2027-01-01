@@ -127,6 +127,10 @@
       "note": "3.4 (plan 171): may a command run beside another one? Git, installing and building take turns; scripts and package.json are read, what cannot be read takes turns. Pure, no outgoing edges; not wired in yet (it needs the undo rules of the next slice)"
     },
     {
+      "file": "02i-progress-ledger.js",
+      "note": "4.0: one rule for who may write the task of a thread and the steps of its plan: three readings (as it was, mine, the file's) put together inside the write chain of 02. Pure, no outgoing edges"
+    },
+    {
       "file": "02-session-store.js",
       "note": "会话存储 v2(head+NDJSON 正文)/索引/load-save/checkpoint journal/日志"
     },

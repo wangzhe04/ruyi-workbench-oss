@@ -15,8 +15,9 @@ before(async () => {
 after(() => world.close());
 const copies = () => { const dir = path.join(world.HOME, 'checkpoints', 'steward'); return fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => name.startsWith('history-')).map(name => zlib.gunzipSync(fs.readFileSync(path.join(dir, name))).toString('utf8')) : []; };
 async function fill(session, lines) {
-  for (let i = 0; i < lines; i++) for (const role of ['user', 'assistant']) { const content = `${role === 'user' ? '问' : '答'}${i}：` + '合同金额核对说明与附件条款'.repeat(24); session.messages.push({ role, content, turnSeq: i + 1, createdAt: new Date().toISOString() }); session.providerHistory.push({ role, content }); }
-  session.turnSeq = lines; session.providerHistoryCursor = session.messages.length; await app.saveSession(session);
+  const from = Number(session.turnSeq) || 0;   // the count only goes up (02 sessionRoundHighWater): a copy with a lower one would be taken for an old copy
+  for (let i = 0; i < lines; i++) for (const role of ['user', 'assistant']) { const content = `${role === 'user' ? '问' : '答'}${i}：` + '合同金额核对说明与附件条款'.repeat(24); session.messages.push({ role, content, turnSeq: from + i + 1, createdAt: new Date().toISOString() }); session.providerHistory.push({ role, content }); }
+  session.turnSeq = from + lines; session.providerHistoryCursor = session.messages.length; await app.saveSession(session);
 }
 const played = seen => req => {
   if (!req.body.tools?.length) { seen.summaries += 1; return { status: 401, json: { error: { message: 'down' } } }; }

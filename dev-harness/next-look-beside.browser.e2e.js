@@ -109,7 +109,7 @@ const { ok } = t;
     await press('首页'); await on(`$('stewardComposerInput').focus(); return 1`); await type('abc'); await beside('首页'); await sleep(200); await type('def');
     ok(await on(`return $('stewardComposerInput').value`) === 'abcdef', 'D6 who writes to him while a thread is read goes on writing');
     await on(`$('lookShutBtn').click(); return 1`); await beside('');
-    await on(`window.fetch = (at, ...rest) => (String(at?.url || at).includes('${ids['翻译']}') ? new Promise(done => setTimeout(done, 9000)).then(() => window.__real(at, ...rest)) : window.__real(at, ...rest)); return 1`);
+    await on(`window.fetch = (at, ...rest) => (String(at?.url || at).includes('${ids['翻译']}') ? new Promise(done => setTimeout(done, 9e3)).then(() => window.__real(at, ...rest)) : window.__real(at, ...rest)); return 1`);
     await press('翻译'); await sleep(4700); const long = await on(`return [one('.look-coming')?.innerText || '', seen(one('.look-coming')), $('threadNameBtn').innerText.trim()]`), word = await on(`const r = $('lookShutBtn').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`);
     for (const kind of ['mousePressed', 'mouseReleased']) await fx.cdp.send('Input.dispatchMouseEvent', { type: kind, ...word, button: 'left', clickCount: 1 }); await sleep(300);
     ok(long.slice(0, 2).join() === zh['hl.file.loading'] + ',true' && long[2].includes('翻译') && await fx.evaluate(BESIDE) === '' && !(await on(`return one('.look-coming')`)), `D7 a thread that takes long says so, and can be shut with the mouse (${long})`);

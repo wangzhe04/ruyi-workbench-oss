@@ -25,7 +25,7 @@ function transport(reply) {
     encodeQuick: same, decodeCompletion: same, normalizeUsage: same,
   };
   runInNewContext(probes + '\n' + route, {
-    AbortController, AbortSignal, setTimeout, clearTimeout, URL, ProviderCheckHooks: hooks,
+    AbortController, AbortSignal, setTimeout, clearTimeout, URL, ProviderCheckHooks: hooks, ServiceStateHooks: {},
     readJsonBody: req => req.body, json: same, send: (res, data) => { res.sent = data; },
     readConfig: () => ({ providers: [] }), providersAsGiven: same, unmaskProviders: same, sanitizeProvider: same,
     maskedSecretConflicts: () => [], providerConnectionRefusal: () => null,
