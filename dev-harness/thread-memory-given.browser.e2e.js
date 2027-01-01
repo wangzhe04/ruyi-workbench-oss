@@ -23,6 +23,7 @@ const t = createRunner('THREAD MEMORY GIVEN BROWSER'), { ok } = t, PICTURES = pr
     const rows = () => read(`[...document.querySelectorAll('#threadMemory .thread-memory-list > li')].map(li => [li.dataset.key, li.className, li.querySelector('small').textContent])`), chip = () => read(`(() => { const node = document.getElementById('threadMemoryChip'); return node.checkVisibility() ? node.textContent.trim() : ''; })()`);
     const say = async (tool, args) => (await fx.request('POST', '/api/steward/act', { act: { kind: 'tool', tool, args } })).json, view = async () => (await fx.request('GET', '/api/session/memory-view?sessionId=' + sid)).json;
     await fx.setLens('classic'); await page.press('独自一条'); await wait(`window.state.currentSession?.id === '${sid}'`);
+    ok(await read(`document.querySelectorAll('#threadMemoryChip > svg.ic path').length === 2`), 'W0 the chip has a book, drawn like its neighbours');
     ok(await wait(`document.getElementById('threadMemoryChip').textContent.trim() === '记忆 1'`), 'W1 the chip counts what is in every thread: ' + await chip());
     ok(await read(`(() => { const chip = document.getElementById('threadMemoryChip'), rights = document.querySelector('[data-chip="permission"]'), room = document.getElementById('lookPlaceBtn'); return chip.closest('.look-say') && rights.getBoundingClientRect().right <= chip.getBoundingClientRect().left && chip.getBoundingClientRect().right <= room.getBoundingClientRect().left; })()`), 'W1b it stands between the rights and the folder');
     await read(`document.getElementById('threadMemoryChip').click(), true`); ok(await wait(`document.querySelector('#tab-memory').checkVisibility() && document.querySelector('#threadMemory h4')?.textContent === '这条线程用的记忆'`), 'W1c pressing it opens the list');
@@ -75,6 +76,7 @@ const t = createRunner('THREAD MEMORY GIVEN BROWSER'), { ok } = t, PICTURES = pr
     await read(`(document.querySelectorAll('.modal-backdrop:not(.hidden)').forEach(node => node.classList.add('hidden')), true)`);
     // the classic look
     await fx.request('POST', '/api/config', { newLook: false }); await fx.reload(); await wait(`!!document.querySelector('#railList li[data-session-id="${sid}"] .steward-board-thread-title')`); await page.press('独自一条'); await wait(`window.state.currentSession?.id === '${sid}'`);
+    ok(await wait(`document.documentElement.dataset.look !== 'next' && !document.querySelector('#threadMemoryChip svg')`), 'C0 the classic look keeps its chip without a picture');
     ok(!await read(`document.documentElement.dataset.look === 'next'`) && await wait(`document.getElementById('threadMemoryChip').textContent.trim() === '记忆 32'`), 'C1 the classic look has the chip, too: ' + await chip()); await read(`(document.getElementById('threadMemoryChip').click(), true)`);
     ok(await wait(`document.querySelector('#threadMemory').checkVisibility()`) && (await rows()).length === 8, 'C2 and the list: ' + (await rows()).length); await shots('classic'); await widths('classic look');
     ok(!fx.exceptions.length, 'W8b no browser errors ' + fx.exceptions.slice(0, 3).join(' | '));

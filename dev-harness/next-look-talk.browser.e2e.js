@@ -38,7 +38,12 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     const git = path.join(fx.work, '翻译', '.git'); fs.mkdirSync(git); fs.writeFileSync(path.join(git, 'HEAD'), 'ref: refs/heads/feature/preise\n'); await page.run('翻译', '好'); await press('翻译'); await shown('翻译');
     const beside = () => on(`return [...document.querySelectorAll('.look-here > *')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join('|')`);
     ok(await fx.waitForEval(`document.getElementById('lookBranch').checkVisibility() || null`, 100) && /^(做完了 · \d+ 秒\|)?翻译\|feature\/preise$/.test(await beside()), `A2b beside the name: how it went, the folder, the branch (${await beside()})`);
+    // Whether the name fits is a question to the layout: asked while a thread is drawn, it makes the browser lay out a half-finished page. Only the open menu needs the answer.
+    await on(`const node = $('sessionTitle'), own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth'); window.askedWidth = 0; Object.defineProperty(node, 'scrollWidth', { configurable: true, get() { window.askedWidth += 1; return own.get.call(node); } }); return 1`);
     await press('首页'); await shown('首页'); ok(await fx.waitForEval(`document.getElementById('lookBranch').hidden || null`, 100), 'A2c a folder without git has no branch');
+    await sleep(400); const whileDrawn = await on(`return window.askedWidth`); await on(`$('threadNameBtn').click(); return 1`); await sleep(120);
+    const inMenu = await on(`const full = $('threadMenu').querySelector('.look-full'), asked = window.askedWidth; delete $('sessionTitle').scrollWidth; return [asked, !full.hidden && full.textContent === ${JSON.stringify(LONG)}]`); await fx.escape();
+    ok(whileDrawn === 0 && inMenu[0] > 0 && inMenu[1], `A2d opening a thread does not ask how wide its name is; the menu does, and says the whole name (${[whileDrawn, ...inMenu]})`);
     await fx.evaluate(`document.getElementById('threadNameBtn').focus(), true`); await fx.enter(); await sleep(150);
     const lines = await on(`return [...$('threadMenu').querySelectorAll('button, input')].filter(node => node.checkVisibility()).map(node => node.id || node.dataset.act)`);
     ok(lines.join() === 'rename,pin,threadStewardWatch,threadBackToStewardBtn,another,folder,changeFolder,crew,save,remove' && await on(`return document.activeElement.dataset.act === 'rename' && $('threadMenu').querySelector('.look-full').textContent === ${JSON.stringify(LONG)}`), `A3 Enter opens its menu with the whole name on top (${lines})`);
@@ -146,6 +151,14 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
           }
           await fx.escape();
           if (kind === 'model') ok(await on(`return document.activeElement.dataset.chip === 'model' && document.activeElement.getAttribute('aria-expanded') === 'false'`), `D1b ${width} Escape returns to the model`);
+        }
+        if (width > 760 && theme === 'light') {
+          const list = await on(`const used = $('railUsedToday'), live = $('railLive'), stop = $('railStopAllBtn'), label = $('newSessionBtnLabel'), was = [used.textContent, live.hidden, stop.hidden];
+            used.textContent = used.textContent.replace(/[\\d.,KM]+$/, '') + '345.6K'; live.hidden = stop.hidden = false;
+            const right = node => node.getBoundingClientRect().right, seen = { word: label.textContent, label: label.offsetWidth, cut: label.offsetWidth > 1 && label.scrollWidth > label.clientWidth,
+              over: Math.round(right($('newSessionBtn')) - right(document.querySelector('.look-nav'))), used: used.scrollWidth - used.clientWidth, stop: Math.round(right(stop) - right(document.querySelector('.look-foot'))), text: used.textContent };
+            [used.textContent, live.hidden, stop.hidden] = was; return seen;`);
+          ok(list.word && !list.cut && list.over <= 4 && list.used <= 0 && list.stop <= 0 && (width > 1119 ? list.label > 20 : list.label === 1), `D1f ${width} ${locale} the list cuts no word: ＋ stands alone where there is no room, and what was used today is all there (${JSON.stringify(list)})`);
         }
         if (width !== 1100 && theme === 'light') {
           const opened = await go('lookResultBtn'), beside = await lane();
