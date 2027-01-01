@@ -450,7 +450,7 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   // The other two (13g) are gates of the same kind: the last look before an act, and ending something after words from outside. In 13l it is a stop as well:
   // a button answers the request it was made for, in the state it was made for, or nothing.
   const onlyStops = name => (functionBlock(src13g, name).match(/return [^;]*/g) || []).every(line => /^return (null$|(less|check\.asked) \? |stewardFail\('(propose_required|steward\.forbidden)')/.test(line));
-  ok(['stewardRightStops', 'stewardNoLonger', 'stewardEndingStops'].every(onlyStops) && /const bound = ctx\?\.userPressed === true && ctx\.asks\?\.id \? ctx\.asks : null;[^\n]*\n[^\n]*if \(bound && \([^\n]*\) return stewardFail\('question_changed'/.test(read('13l-steward-ops.js')),
+  ok(['stewardRightStops', 'stewardNoLonger', 'stewardEndingStops'].every(onlyStops) && /const bound = ctx\?\.userPressed === true && ctx\.pressedFor\?\.id \? ctx\.pressedFor : null;[^\n]*\n[^\n]*if \(bound && \([^\n]*\) return stewardFail\('question_changed'/.test(read('13l-steward-ops.js')),
     '⑦ the gates of 4.0 that read it say no or nothing at all');
   const rights = functionBlock(src13g, 'stewardRightStops'), shell = functionBlock(src13g, 'stewardToolHandler');
   ok(rights.includes('ctx?.userPressed === true') && (rights.match(/return [^;]*/g) || []).every(line => line === 'return null' || line.startsWith("return stewardFail('propose_required'") || line.startsWith("return stewardFail('steward.forbidden'"))
