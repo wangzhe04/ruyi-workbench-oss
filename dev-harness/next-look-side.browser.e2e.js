@@ -252,7 +252,7 @@ function scrollSheet() {
     ok(await read(() => {
       const pane = document.getElementById('toolPane').getBoundingClientRect();
       return !document.querySelector('.tools-fullscreen') && pane.right <= innerWidth &&
-        pane.left === document.querySelector('.chat-pane').getBoundingClientRect().left;
+        Math.abs(pane.width - Math.max(360, document.querySelector('.chat-pane').getBoundingClientRect().width / 2)) <= 1;
     }), 'A desktop fullscreen panel becomes a drawer within the narrow window');
     await read(() => {
       const talk = window.state.currentSession, path = talk.cwd + '/report.txt';
