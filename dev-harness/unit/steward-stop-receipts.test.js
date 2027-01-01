@@ -119,3 +119,12 @@ test('late event-stream binding adopts the observed stop epoch and presence ackn
   listeners.get('presence.ack')({ serverInstanceId: 'already-connected' });
   assert.equal(paints, 2, 'idle controls are repainted even if their previous render preceded the acknowledgement');
 });
+
+test('a stop button that is gone through again with nothing new is not written to', async () => {
+  const { stewardStopControl: control } = await drawer; let writes = 0;
+  const counted = more => new Proxy({ ...more }, { set(all, name, value) { writes += 1; all[name] = value; return true; } });
+  const made = () => Object.assign(counted({ dataset: counted({}), textContent: '', title: '', hidden: false, disabled: false }), { attributes: new Set(), setAttribute(name) { this.attributes.add(name); }, hasAttribute(name) { return this.attributes.has(name); } });
+  const button = Object.assign(made(), { ownerDocument: { createElement: made }, after() {} }), idle = { serverInstanceId: 'p-one', driverRunId: null };
+  control(button, 'calm', key => key, null, idle); assert.equal(button.dataset.stewardStopSession, 'calm'); writes = 0;
+  control(button, 'calm', key => key, null, idle); assert.equal(writes, 0); control(button, 'calm', key => key, null, { ...idle, driverRunId: 'A' }); assert.equal(writes, 1, 'another round: its target is written');
+});

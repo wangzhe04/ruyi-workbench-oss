@@ -2,7 +2,7 @@
 import { describeTurnNotice } from './turn-activity.js';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder, errorSegmentFacts } from './turn-segments.js';
-import { placeActivity, presentMessage } from './look-answers.js';
+import { placeActivity, presentMessage, quietLive, standsAlone } from './look-answers.js';
 import { createFailureCard } from './turn-error.js';
 import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
@@ -349,7 +349,7 @@ export function createChatStreamRuntime(deps = {}) {
     settlePrompt = () => {},
     state,
     syncContextWindowManual = async () => {},
-    waitForSkillSelection = async () => true, threadCommands = () => null,   // 155 F20：管家视角里停止 / 压缩落到右栏那条（null = 工作台视角）
+    waitForSkillSelection = async () => true, choicesSaved = async () => true, threadCommands = () => null,   // 155 F20：管家视角里停止 / 压缩落到右栏那条（null = 工作台视角）
     switchSettingsTab,
     t,
     thinkingPanel,
@@ -407,7 +407,7 @@ export function createChatStreamRuntime(deps = {}) {
   // Words and thoughts while they are written, and when a stretch of them is finished: turn-words.js.
   const turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure });
   const { handleSubagentEvent, handleAgentWorkflowEvent, endCrew, reportCrew } = createLiveCrew({ el, t, wrapPreWithCopy, keepPlace });
-  const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
+  const compactLast = live => { compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace }); quietLive(live.main); };
   const { startLiveTextSegment, addWords, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
     writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });
   function registerNarrativeTool(live, evt, card) {
@@ -415,14 +415,14 @@ export function createChatStreamRuntime(deps = {}) {
     const anchorId = turnToolAnchorId(evt.id, (Number(live.turn.initialTurnSeq) || 0) + 1);   // as in the thread, once it stands there
     if (anchorId !== 'turn-tool-') card.d.id = anchorId;
     card.d.traceId = evt.traceId;
-    live.steps.add(evt.id, card.d, { anchorId, tc: { id: evt.id, name: evt.name, input: evt.input } });
+    live.steps.add(evt.id, card.d, { anchorId, tc: { id: evt.id, name: evt.name, input: evt.input } }); quietLive(live.main);
   }
   // The row of a turn that runs, and what is known of it. whole: it hears the turn from its beginning. (What a row keeps once it is over:
   // turn-row.js.)
   function createLiveAssistantShell(turn) {
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
     const live = { turn, who: currentEngineMeta() || {}, folds: new Map(), thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), helpers: new Map(), crews: new Map(), semanticCards: new Map(), semanticData: new Map(), rafPending: false, rafId: 0 };
-    live.narrative = el('div', 'turn-narrative'); live.waiting = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
+    live.narrative = el('div', 'turn-narrative'); live.waiting = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace, apart: standsAlone });
     main.appendChild(live.narrative);
     startLiveTextSegment(live);
     row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.answers = new Set();
@@ -793,7 +793,7 @@ export function createChatStreamRuntime(deps = {}) {
   let sendPreflight;
   async function sendPrompt(overrideText, options = {}) {
     const typed = overrideText == null, again = () => sendPrompt(overrideText, options), creating = typed ? threadBeingCreated() : null;
-    if (creating) return sendOnceThere(deps, creating, $('promptInput').value, again);
+    if (creating) return sendOnceThere(deps, Promise.all([creating, choicesSaved()]).then(([there, saved]) => saved && there), $('promptInput').value, again);
     const copying = typed ? threadBeingCopied() : null;
     if (copying) return await copying ? again() : undefined;
     // 点了另一条线程、它还没打开就回车：不发给手上这条。打开以后框里正好就是这几个字才发（它自己还有草稿的，人没看见过合起来的样子）。
@@ -827,7 +827,7 @@ export function createChatStreamRuntime(deps = {}) {
       // await 期间换了会话:这句话是对着原来那条会话打的,不能发进新打开的这条。不发、不清输入框,由用户决定。
       if (sessionSelectionSeq() !== selectedSeq || (state.currentSession?.id || '') !== selectedId) return;
       if (!state.currentSession) {
-        const created = await newSession();
+        const created = await newSession().catch(e => { toast(apiErrText(e), 'err'); return null; });
         if (!created || state.currentSession?.id !== created.id) return;
         home = belongsTo(created.id, { typed, composer, tray, draft, words, trayGoesTo });
       }
@@ -1259,7 +1259,7 @@ export function createChatStreamRuntime(deps = {}) {
     sealLiveTextSegment(live);
     const card = segment.type === 'question' ? narrativeQuestionCard(segment) : narrativeSemanticCard(segment);
     live.narrative.appendChild(card);
-    if (key) { live.semanticCards.set(key, card); live.semanticData.set(key, { ...segment }); }
+    if (key) { live.semanticCards.set(key, card); live.semanticData.set(key, { ...segment }); } quietLive(live.main);
     return card;
   }
   function updateLiveSemanticCard(live, key, segment) {
@@ -1271,7 +1271,7 @@ export function createChatStreamRuntime(deps = {}) {
     const fresh = merged.type === 'question' ? narrativeQuestionCard(merged) : narrativeSemanticCard(merged);
     old.replaceWith(fresh);
     live.semanticCards.set(normalizedKey, fresh);
-    live.semanticData.set(normalizedKey, merged);
+    live.semanticData.set(normalizedKey, merged); quietLive(live.main);
   }
 
   function handleStreamLine(line, live, main, streamSessionId) {

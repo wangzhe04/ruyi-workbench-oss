@@ -19,8 +19,8 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   let shown = '', folders = [], drawn = '', seq = 0, picking = false, asked = null, timer = 0, held = '';   // asked: closes the open explanation. held: the button that has the keyboard
   const here = () => state.currentSession?.id || '';
   const warnClaude = () => !claudeCodeHidden() || isClaude();
-  const say = (view, warn) => {
-    if (view.held) return t('secondFolder.insideRead', { name: view.name }) + (warn ? ' ' + t('secondFolder.insideClaude') : '');
+  const say = view => {
+    if (view.held) return t('secondFolder.insideRead', { name: view.name });
     if (['gone', 'moved', 'own', 'inside'].includes(view.state)) return t('secondFolder.' + view.state, { name: view.name });
     if (view.state !== 'ok') return t(view.off ? 'secondFolder.readOff' : 'secondFolder.closed', { name: view.name });
     return t(view.edit ? 'secondFolder.edit' : view.off ? 'secondFolder.writeOff' : 'secondFolder.read', { name: view.name });
@@ -72,7 +72,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   async function dropUnused(id, updatedAt) {
     const untouched = () => here() === id && empty() && !state.attachments?.length && !state.uploading && !document.getElementById('promptInput')?.value.trim();
     if (!untouched()) return;
-    const { session } = await api('/api/sessions/' + encodeURIComponent(id));
+    const { session } = await api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript');
     if (session?.updatedAt === updatedAt && !session.messages?.length && untouched()) await removeSession(id);
   }
   async function add(dropped = false) {
@@ -106,8 +106,8 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   const holds = () => (host?.contains(document.activeElement) ? document.activeElement.dataset.folderAction || '' : '');
   const empty = () => !state.streaming && !state.currentSession?.turnSeq && !state.currentSession?.messages?.length;
   function draw(list) {
-    const warn = warnClaude(), cwd = state.currentSession?.cwd || state.config?.defaultWorkspace || '';
-    const now = JSON.stringify([here(), cwd, list, t('secondFolder.add'), warn]);
+    const cwd = state.currentSession?.cwd || state.config?.defaultWorkspace || '';
+    const now = JSON.stringify([here(), cwd, list, t('secondFolder.add')]);
     folders = list;
     if (host?.firstChild) host.firstChild.disabled = Boolean(state.streaming);   // a turn that begins or ends draws nothing anew: the explanation would close under the hand
     if (!host || now === drawn) return;
@@ -133,7 +133,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       open.dataset.folderAction = 'open:' + view.path;
       open.title = view.path;
       open.setAttribute('aria-haspopup', 'true');
-      open.setAttribute('aria-label', [view.path, say(view, warn), t('secondFolder.more')].join(' · '));
+      open.setAttribute('aria-label', [view.path, say(view), t('secondFolder.more')].join(' · '));
       open.replaceChildren(el('span', 'folder-label', view.name));
       const status = view.state === 'ok' ? (view.edit ? '' : view.off ? 'secondFolder.offChip' : 'secondFolder.readChip')
         : view.held ? 'secondFolder.readChip' : 'secondFolder.inactive';
@@ -145,7 +145,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       remove.setAttribute('aria-label', remove.title);
       chip.append(open, remove);
       host.append(chip);
-      if (view.held) host.append(el('span', 'folder-caution', say(view, warn)));
+      if (view.held) host.append(el('span', 'folder-caution', say(view)));
     }
     const plus = button('secondFolder.add', () => add(), 'folder-add');
     plus.dataset.folderAction = 'add';
@@ -162,7 +162,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       asked = () => { if (box.isConnected) close(); };
       const words = key => el('div', 'wp-fav-empty', t(key));
       box.append(el('div', 'wp-fav-title', view.name), pathMiddleEllipsis(view.path, 'wp-fav-path'),
-        el('div', 'wp-fav-empty', say(view, warnClaude())));
+        el('div', 'wp-fav-empty', say(view)));
       if (view.within) box.append(el('div', 'wp-fav-empty', t('secondFolder.within', { folder: view.within })));
       if (view.state === 'ok') box.append(words(view.edit ? 'secondFolder.meansEdit' : view.off ? 'secondFolder.meansOff' : 'secondFolder.meansRead'),
         words('secondFolder.commands'), words(view.edit ? 'secondFolder.undo' : 'secondFolder.undoRead'),

@@ -104,7 +104,7 @@ function furnish() {
   }, true);
   // Something was chosen: the talk is what one wants to see now. Menus, headings and the search keep the sheet open.
   listen($('railList'), 'click', event => { if (event.target.closest('li.steward-board-thread:not(.rail-job)') && !event.target.closest('.steward-board-more, .steward-board-actions')) sheet(false); });
-  listen(menu, 'click', event => { if (event.target.closest('#railArchivedBtn')) sheet(true); });
+  listen(menu, 'click', event => { if (event.target.closest('#railArchivedBtn') && narrow?.matches) sheet(true); });
   listen(rail, 'click', event => { if (event.target.closest('.lens-btn, #newSessionBtn, #openSettingsBtn, .rail-pocket-item')) sheet(false); });
 
   furnishTalk(moves);

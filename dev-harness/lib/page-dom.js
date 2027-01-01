@@ -238,6 +238,7 @@ class Element extends Target {
   matches(selector) { return matches(this, selector); }
   querySelectorAll(selector) { return this.below().filter(node => matches(node, selector, this)); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  getElementsByClassName(name) { return this.querySelectorAll('.' + name); }
   closest(selector) { for (let up = this; up; up = up.parentNode) if (matches(up, selector, this)) return up; return null; }
 
   // A select shows the option that was chosen, the first one when nothing was, and nothing for a value no option has.

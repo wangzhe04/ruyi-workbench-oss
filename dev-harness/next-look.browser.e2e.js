@@ -145,7 +145,7 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     await fx.evaluate(`document.getElementById('railStopAllBtn').click(), true`);
     ok(await until('检查', 'stopped') && await until('坏掉的', 'stopped'), 'E3 全部停下 stops both; the lines say so and are no failures');
     const told = await fx.waitForEval(`document.getElementById('railLive').hidden && document.getElementById('stewardBoardNote').textContent || null`, 100);
-    const last4 = await standing(); ok(!last4.now && last4.rest === '首页,翻译,检查,坏掉的,旧事二,独自一条,旧事一' && told === zh['rail.stoppedAll'].replace('{{n}}', '2'), `E4 one sentence says how many; the foot is quiet again; the task that was used last stands on top of the day, its threads as they were made (${told} ${JSON.stringify(last4)})`);
+    const last4 = await standing(); ok(!last4.now && last4.rest === '首页,翻译,检查,坏掉的,旧事二,独自一条,旧事一' && told.startsWith(zh['rail.stoppedAll'].replace('{{n}}', '2')), `E4 one sentence says how many; the foot is quiet again; the task that was used last stands on top of the day, its threads as they were made (${told} ${JSON.stringify(last4)})`);
 
     /* ═════ F the axis ═════ */
     await fx.resize(1440, 900);

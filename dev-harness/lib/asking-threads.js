@@ -2,6 +2,7 @@
 // The invented world of the browser tests about what waits for the person in the new look (next-look-asks.browser, next-look-knock.browser): some threads in three folders, and a service that
 // asks what the line "做：X" says (SAY below). Anything else it answers with one sentence. 做：挂着 goes on for ever.
 //   const w = await openAskingThreads({ ok, prefix, config });
+//   waiting: [[title, kind]]   these ask already when the page is opened for the first time. What comes later than the first report is no part of it: it knocks
 //   w.run(title, kind)   a turn that begins elsewhere, not on this page: a page has six connections, and each turn of its own takes one
 //   w.piece(body)        runs in the page: piece = what is asked in the talk, card = the card above the box, $ = by id
 //   w.heard()            the answers of the tools that the model was given
@@ -41,7 +42,7 @@ const SAY = {
 };
 const HANGS = '挂着';
 
-async function openAskingThreads({ ok, prefix, config = {}, threads = ['首页大图定稿', '清掉两年前的旧扫描件', '三张销售表合成周报', '元旦值班表', '产品页翻译'], width = 1440, height = 900 }) {
+async function openAskingThreads({ ok, prefix, config = {}, threads = ['首页大图定稿', '清掉两年前的旧扫描件', '三张销售表合成周报', '元旦值班表', '产品页翻译'], width = 1440, height = 900, waiting = [] }) {
   const ids = {}, dirs = {}, tools = [];
   const provider = async ctx => {
     const at = ctx.messages.map(message => message?.role).lastIndexOf('user'), user = ctx.messages[at], words = typeof user?.content === 'string' ? user.content : (user?.content || []).map(part => part.text || '').join('\n');
@@ -51,6 +52,9 @@ async function openAskingThreads({ ok, prefix, config = {}, threads = ['首页�
     if (kind && SAY[kind] && !results.length) { const [text, tool, args] = SAY[kind]; if (text) ctx.text(text); ctx.toolCall(tool, args, 'call_' + Math.random().toString(36).slice(2, 10)); return; }
     ctx.text('好了，都做完了。'); ctx.stop();
   };
+  const begin = (f, title, kind) => { void f.request('POST', '/api/chat/stream', { sessionId: ids[title], message: '做：' + kind }, 900000); };
+  const open = async f => (await f.request('GET', '/api/interventions?limit=100'))?.json?.pending || [];
+  const asks = async (f, title) => { for (let i = 0; i < 150; i++) { const found = (await open(f)).find(iv => iv.sessionId === ids[title]); if (found) return found; await sleep(100); } return null; };
   const fx = await startBrowserFixture({ ok, prefix, width, height, provider, config: { theme: 'light', uiMode: undefined, newLook: true, ...config },
     prepare: async f => {
       for (const title of threads) {
@@ -61,8 +65,9 @@ async function openAskingThreads({ ok, prefix, config = {}, threads = ['首页�
       }
       fs.writeFileSync(path.join(dirs['清掉两年前的旧扫描件'], LARGE), Buffer.alloc(7 * 1024 * 1024));   // more than a checkpoint keeps
       await f.request('POST', '/api/chat/stream', { sessionId: ids['三张销售表合成周报'], message: '说一句', cwd: dirs['三张销售表合成周报'] }, 60000);
+      for (const [title, kind] of waiting) { begin(f, title, kind); if (!await asks(f, title)) throw new Error('It does not ask: ' + title); }
     } });
-  const run = (title, kind) => { void fx.request('POST', '/api/chat/stream', { sessionId: ids[title], message: '做：' + kind }, 900000); };
+  const run = (title, kind) => begin(fx, title, kind);
   const press = async title => {
     const selector = `#railList li[data-session-id="${ids[title]}"] .steward-board-thread-title`;
     if (!await fx.waitForEval(`(() => { const row = document.querySelector('${selector}'); if (!row) return null; row.click(); return true; })()`, 250))
@@ -72,8 +77,7 @@ async function openAskingThreads({ ok, prefix, config = {}, threads = ['首页�
   const shown = title => fx.waitForEval(`window.state.currentSession?.id === '${ids[title]}' || null`, 200);
   const piece = body => fx.evaluate(`(() => { const $ = id => document.getElementById(id), piece = document.querySelector('.look-asking > .look-asked'), card = document.querySelector('.look-card'); ${body} })()`);
   const until = (body, tries = 250) => fx.waitForEval(`(() => { const $ = id => document.getElementById(id), piece = document.querySelector('.look-asking > .look-asked'), card = document.querySelector('.look-card'); return (${body}) || null; })()`, tries);
-  const pending = async () => (await fx.request('GET', '/api/interventions?limit=100'))?.json?.pending || [];
-  const asked = async title => { for (let i = 0; i < 150; i++) { const found = (await pending()).find(iv => iv.sessionId === ids[title]); if (found) return found; await sleep(100); } return null; };
+  const pending = () => open(fx), asked = title => asks(fx, title);
   // A thread asks, one goes to it, and what it asks stands there long enough to be pressed.
   const goTo = async (title, kind) => { if (kind) { run(title, kind); await asked(title); } await press(title); await shown(title); await until(`piece?.dataset.id && window.state.currentSession.id === '${ids[title]}'`); await sleep(750); };
   const type = text => fx.cdp.send('Input.insertText', { text });

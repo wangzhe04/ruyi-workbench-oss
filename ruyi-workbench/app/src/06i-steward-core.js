@@ -2506,6 +2506,8 @@ function stewardCoveringLastTurn(last, turnSeq) {
   if (!last || typeof last !== 'object') return null;
   return Math.max(0, Number(last.seq) || 0) >= Math.max(0, Number(turnSeq) || 0) ? last : null;
 }
+// 4.0: it runs, stands in line or waits for the person. Such a thread is never put away or deleted unasked, and never left out of a list (13cg, 13d).
+const stewardCardIsLive = card => ['needs_you', 'running'].includes(stewardThreadStateFromCard(card).state);
 // 投影卡片(13e overlayMissionCard 的输出,与 /api/missions 下发的 card 同形)适配器 —— 逐条对应
 // mission-state.js 的 fromCard。card 为 null(非 mission 会话)时由调用方走 head 派生分支。
 function stewardThreadStateFromCard(card) {

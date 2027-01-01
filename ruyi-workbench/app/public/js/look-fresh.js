@@ -17,6 +17,7 @@ export function noteOpeners(rows) {
   let news = false; for (const row of rows) { const id = String(row.sessionId), by = String(row.origin || ''); if (openedBy.get(id) !== by) { openedBy.set(id, by); news = true; } }
   if (news) redrawFresh();
 }
+export const openerOf = id => openedBy.get(String(id)) || '';
 // What the person began, the latest first: a thread that has his own words in it, and nobody else opened it.
 export const ownLast = (sessions, here = '') => (sessions || []).filter(row => row && String(row.id) !== String(here || '') && row.recentUserRequest?.text && !['steward', 'schedule'].includes(openedBy.get(String(row.id))))
   .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).slice(0, MANY);

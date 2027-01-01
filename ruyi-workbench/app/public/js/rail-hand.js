@@ -4,11 +4,13 @@
 //   the mouse      as long as it stands in the list
 //   the keyboard   as long as the focus is inside, if it came or went on by a key; a press of the mouse gives the focus, too, and that holds nothing
 //   the finger     while it touches, and a moment longer
-const FINGER = 1500, NOT_A_HAND = ['Control', 'Shift', 'Alt', 'Meta'];
+//                  (a touch whose end nobody hears, because the page or another window took it, ends by itself)
+const FINGER = 1500, LONGEST = 30000, NOT_A_HAND = ['Control', 'Shift', 'Alt', 'Meta'];
 const is = (node, rule) => { try { return node.matches(rule); } catch { return false; } };   // a page of the tests knows no :hover
+export const inSight = node => node.checkVisibility?.() !== false;   // not in a part that is shut
 
 export function createHand({ leave = () => {}, now = () => Date.now() } = {}) {
-  let host = null, mouse = false, keyed = false, finger = 0, drawing = false, timer = null;
+  let host = null, mouse = false, keyed = false, touching = false, finger = 0, drawing = false, timer = null;
   const doc = () => globalThis.document;
   // A list that was closed or covered hears no mouse leaving: then the page says that it does not stand there any more.
   const over = () => mouse && (is(host, ':hover') || !is(host, ':not(:hover)'));
@@ -21,12 +23,16 @@ export function createHand({ leave = () => {}, now = () => Date.now() } = {}) {
     draws(run) { drawing = true; try { return run(); } finally { drawing = false; } },
     hear(node) {
       if (host === node || !node?.addEventListener) return;
-      host = node;
+      const first = !host; host = node;
       const listen = (kind, run) => node.addEventListener(kind, event => { if (!drawing) run(event); }, { passive: true });
       for (const kind of ['pointerenter', 'pointermove']) listen(kind, event => { if (event.pointerType !== 'touch') mouse = true; });
       listen('pointerleave', event => { if (event.pointerType !== 'touch') { mouse = false; left(); } });
-      listen('pointerdown', event => { if (event.pointerType === 'touch') finger = Infinity; else keyed = false; });
-      for (const kind of ['pointerup', 'pointercancel']) doc().addEventListener(kind, () => { if (finger === Infinity) { finger = now() + FINGER; left(FINGER + 20); } }, { passive: true });
+      listen('pointerdown', event => { if (event.pointerType === 'touch') { touching = true; finger = now() + LONGEST; left(LONGEST + 20); } else keyed = false; });
+      if (first) {
+        const ends = () => { if (touching) { touching = false; finger = now() + FINGER; left(FINGER + 20); } };
+        for (const kind of ['pointerup', 'pointercancel', 'lostpointercapture', 'visibilitychange']) doc().addEventListener(kind, ends, { passive: true, capture: true });
+        globalThis.window?.addEventListener?.('blur', ends);
+      }
       listen('keydown', event => { if (!NOT_A_HAND.includes(event.key)) keyed = true; });
       listen('focusin', event => { if (is(event.target, ':focus-visible')) keyed = true; });
       listen('focusout', event => { if (!node.contains(event.relatedTarget)) { keyed = false; left(); } });
@@ -45,7 +51,7 @@ export function menuKeys(menu) {
 
 /* ═════ the keys ═════ */
 // One line of the list has the Tab key; the arrows go from line to line. Right opens a task, Left folds it (from one of its threads: goes to the task).
-// Shift with an arrow and Ctrl with the space bar choose (rail-pick.js). Enter does what the press does.
+// Shift with an arrow and Ctrl with the space bar choose, on the small box the space bar alone (rail-pick.js). Enter does what the press does.
 const LINE = '.steward-board-thread-title, .rail-job-fold, .rail-older', INSIDE = 'button, .rail-tick';
 export function createKeys({ pick = null, works = () => true } = {}) {
   let at = null, host = null;
@@ -65,10 +71,10 @@ export function createKeys({ pick = null, works = () => true } = {}) {
   function press(event) {
     const main = works() && mainOf(event.target);
     if (!main || event.isComposing || event.altKey || event.metaKey || event.target.closest('.steward-board-actions')) return;
-    const all = lines(), n = all.indexOf(main), open = main.getAttribute('aria-expanded'), { key } = event;
+    const all = lines().filter(one => one === main || inSight(one)), n = all.indexOf(main), open = main.getAttribute('aria-expanded'), { key } = event;
     const to = { ArrowDown: all[n + 1], ArrowUp: all[n - 1], Home: all[0], End: all.at(-1) };
     if (Object.hasOwn(to, key) && !event.ctrlKey) go(to[key], event);
-    else if (key === ' ' && event.ctrlKey && idOf(main) && pick) pick.toggle(idOf(main));
+    else if (key === ' ' && (event.ctrlKey || event.target.closest('.rail-tick')) && idOf(main) && pick) { pick.toggle(idOf(main)); if (!inSight(event.target)) main.focus(); }   // the last one was let go: the small boxes go, too
     else if (key === 'ArrowRight' && open !== null && !event.ctrlKey) { if (open === 'true') go(all[n + 1], event); else main.click(); }
     else if (key === 'ArrowLeft' && !event.ctrlKey && (open === 'true' || lineOf(main)?.classList.contains('is-kid'))) { if (open === 'true') main.click(); else go(all.slice(0, n).findLast(one => one.hasAttribute('aria-expanded')), event); }
     else return;
