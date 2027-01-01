@@ -4,6 +4,7 @@
 // 第二行写任务名），摘录才总有地方放；状态还在行上那枚药丸里。画行、画组头、对账子节点都用 steward-board.js 既有的那几件，
 // 本文件只管：两组各有谁、标题下那一句、「再看几条」。判据在 session-search-state.js。
 import { searchSections, wordsNotice, relatedNotice, RELATED_SHOWN } from './session-search-state.js';
+import { clockOf } from './look-time.js';
 
 const lower = value => String(value || '').toLowerCase();
 
@@ -61,19 +62,42 @@ export function createHitRows({ fetchRows, held, repaint, now = () => Date.now()
   };
 }
 
-// 一行下面多出来的：它属于哪个任务，和找到它的那一段。第二组标题下已经写了「意思相近」，只有例外的那种（含其中几个词）才在行里注明。
+// 一行下面多出来的：它在哪个文件夹、哪一天，找到的那一段（匹配处标出来）；一件事里的几条另写任务名。名字本身对上的不再抄一遍名字。
+// 第二组标题下已经写了「意思相近」，只有例外的那种（含其中几个词）才在行里注明。
 // 这一栏很窄：摘录从找到的那几个字前面一点开始，不然它们落在省略号后面，看不出为什么找到它。
-const LEAD = 8;
-export function excerpt(hit) {
+const LEAD = 4;
+const flat = value => String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+export const folderName = path => String(path || '').split(/[\\/]+/).filter(Boolean).pop() || '';
+function excerpt(hit, lead = 8) {
   const text = String(hit.snippet || ''), { snippetStart, matchStart } = hit.reference || {}, before = matchStart - snippetStart;
-  return Number.isSafeInteger(before) && before > LEAD * 2 && before < text.length ? '…' + text.slice(before - LEAD).trimStart() : text;
+  return Number.isSafeInteger(before) && before > lead * 2 && before < text.length ? '…' + text.slice(before - lead).trimStart() : text;
 }
-export function searchLines({ el, t }, hit, task) {
+// → [前面, 找到的那几个字, 后面]。位置按服务端给的；没给（标题一类、遮过密钥的）就在摘录里自己找，整串找不到退到其中一个词。
+// 摘录在路上改过（前面遮掉了一段），长度就和位置说的对不上：那时位置不能用。猜出来的那一段（semantic）没有「找到的字」，不标。
+export function excerptParts(hit, query = '') {
+  const text = String(hit.snippet || ''), { snippetStart, snippetEnd, matchStart, matchEnd, matchKind } = hit.reference || {};
+  if (matchKind === 'semantic') return [excerpt(hit), '', ''];
+  let at = matchStart - snippetStart, size = matchEnd - matchStart;
+  if (snippetEnd - snippetStart !== text.length || !Number.isSafeInteger(at) || !Number.isSafeInteger(size) || at < 0 || size <= 0 || at + size > text.length) {
+    const lower_ = text.toLowerCase();
+    const word = [String(query || ''), ...String(query || '').split(/\s+/)].map(one => one.trim().toLowerCase()).find(one => one && lower_.includes(one));
+    at = word ? lower_.indexOf(word) : -1; size = word ? word.length : 0;
+  }
+  if (at < 0) return [text, '', ''];
+  const cut = at > LEAD * 2;
+  return [(cut ? '…' + text.slice(at - LEAD, at).trimStart() : text.slice(0, at)), text.slice(at, at + size), text.slice(at + size)];
+}
+// 摘录只是把名字又抄了一遍：不用给。
+export const onlyTheName = (snippet, row) => { const text = flat(snippet); return !text || [row?.displayTitle, row?.title].some(name => flat(name).includes(text)); };
+// plain：旧界面，只有摘录，不写文件夹和日子，也不标。
+export function searchLines({ el, t, plain = false }, hit, task, row = {}, query = '') {
   const lines = task ? [el('div', 'steward-board-sub rail-search-snippet rail-search-task', t('session.searchInTask', { task }))] : [];
-  if (!hit.snippet) return lines;
+  const where = plain ? '' : [folderName(row.cwd), clockOf(row.updatedAt)].filter(Boolean).join(' · '), quoted = Boolean(hit.snippet) && (plain || !onlyTheName(hit.snippet, row));
+  if (!where && !quoted) return lines;
   const line = el('div', 'steward-board-sub rail-search-snippet');
   if (hit.group === 'related' && hit.match === 'some') line.appendChild(el('span', 'rail-search-match', t('session.searchMatchSome')));
-  line.append(excerpt(hit));
+  if (where) line.append(quoted ? where + ' · ' : where);
+  if (quoted) { const [before, found, after] = plain ? [excerpt(hit), '', ''] : excerptParts(hit, query); line.append(before, ...(found ? [el('mark', 'rail-search-mark', found)] : []), after); }
   lines.push(line);
   return lines;
 }
@@ -116,6 +140,10 @@ export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repa
       sections.set(key, entry);
     };
     const { words, related, total } = filter.sections;
+    // 什么都还没找到、索引还在建：上面那一句（session-experience.js）已经说了建到哪里，这里不再说第二遍，也不摆空的两组。
+    const state = filter.state;
+    const building = !words.length && !related.length && (state.loading || state.continuing || (state.lexicalPreview && !state.canResume)) && state.coverage?.complete !== true && state.coverage?.phase !== 'paused';
+    if (building) { reconcile(host, []); return { units, sections, count: 0, nothing: '' }; }
     put('searchWords', words, total, shown => (shown ? (total > words.length ? t('session.searchWordsMore', { shown: words.length, total }) : '') : say(wordsNotice(filter.state, words.length, filter.gone))));
     if (asked || related.length) {
       const visible = expanded ? related : related.slice(0, RELATED_SHOWN);
@@ -130,7 +158,7 @@ export function createRailSearch({ el, t, unit, section, isOpen, reconcile, repa
     }
     reconcile(host, [...sections.values()].map(entry => entry.section));
     // 两组都搜完了、一条也没有：窄左栏里没有地方写这一句，由外面说（steward-board.js）。
-    const state = filter.state, notice = wordsNotice(state, 0, filter.gone), settled = notice.key !== 'session.searchWordsLooking' && !state.loading && !state.continuing && !state.next && !['asking', 'loading'].includes(state.related?.state);
+    const notice = wordsNotice(state, 0, filter.gone), settled = notice.key !== 'session.searchWordsLooking' && !state.loading && !state.continuing && !state.next && !['asking', 'loading'].includes(state.related?.state);
     return { units, sections, count: total, nothing: !drawn && !words.length && settled ? say(notice) : '' };
   }
   return { paint };

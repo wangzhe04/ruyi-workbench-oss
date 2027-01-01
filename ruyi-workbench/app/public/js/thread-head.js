@@ -11,6 +11,7 @@ import { showStewardFigure } from './steward-avatar.js';
 // 在工作台视角是 display:none 的），工作台这一侧走全站那一份 toast —— 与退役前 2.0 模型弹层
 // 的收尾（navigation-controls.js setEngineModel 末尾那一发 toast）是同一个位置、同一种材质。
 import { announceConfigChanged, chatProviders, elementById, toast } from './util.js';
+import { threadShownTitle } from './thread-facts.js';
 import { createModelLine } from './model-choice.js';
 import { paintTalk } from './look-talk.js';   // the one line of the new look (3.5)
 import { createQuietChoices } from './quiet-choices.js';   // and the two sentences under its box
@@ -311,7 +312,7 @@ export function createThreadHead({
     // threadCount —— 左栏按 missionId 归组用的就是这一份事实，不在这里数第二遍。
     const mission = byId('threadMission');
     if (mission) {
-      const title = row ? String(row.missionTitle || '') : '';
+      const title = row && row.missionTitle ? threadShownTitle({ title: row.missionTitle }, t('session.untitled')) : '';
       const many = Boolean(row) && Number(row.threadCount || 0) > 1 && Boolean(title);
       mission.textContent = many ? title : '';
       mission.hidden = !many;

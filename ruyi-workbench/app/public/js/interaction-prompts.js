@@ -4,6 +4,7 @@
 import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, toast } from './util.js';
+import { threadShownTitle } from './thread-facts.js';
 import { bundledToolName, consentLasts, describePermission as describeRequest, isCommandTool, isToolProxy, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta } from './permission-summary.js';
 import { t } from './i18n.js';
 import { appendFileList, showFileArguments } from './permission-files.js';
@@ -98,7 +99,7 @@ function buildModal(title, bodyEl, footEl, onCancel, { dirty = null } = {}) {
 function sessionTitleOf(sessionId) {
   const id = String(sessionId || '');
   const hit = (state.sessions || []).find(s => s && String(s.id) === id) || (state.currentSession && String(state.currentSession.id) === id ? state.currentSession : null);
-  return hit ? String(hit.title || '') : '';
+  return hit && hit.title ? threadShownTitle(hit, t('session.untitled')) : '';
 }
 export function createInteractionPromptsDomain({
   apiErrText = error => String(error && error.message || error || ''),

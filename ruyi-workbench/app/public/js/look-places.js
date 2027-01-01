@@ -66,6 +66,8 @@ function furnish() {
   move(pocket, menu, menu.firstChild); set(pocket, 'role', 'group'); set(pocket, 'data-item-role', 'menuitem');
   for (const item of pocket.children) item.setAttribute('role', 'menuitem');
   later(() => { for (const item of pocket.children) item.removeAttribute('role'); });
+  // What was put away from the list (rail-rows.js says how many, and shows them): the way the sample has it, behind 「更多」.
+  add(make('button', 'ghost', { type: 'button', id: 'railArchivedBtn', role: 'menuitem', hidden: '' }), menu, $('threadBatchBtn'));
   let wide = frame.classList.contains('rail-board');
   const width = new MutationObserver(() => { const now = frame.classList.contains('rail-board'); if (now !== wide) { wide = now; doc.dispatchEvent(new CustomEvent(RAIL_REDRAW)); } });
   width.observe(frame, { attributes: true, attributeFilter: ['class'] }); later(() => width.disconnect());
@@ -96,11 +98,12 @@ function furnish() {
   listen(doc, 'mousedown', event => { if (![rail, opener, stopAll, $('appStatusChip')].some(node => node.contains(event.target)) && !event.target.closest?.('.popover, .modal-backdrop')) sheet(false); });
   // Esc closes one layer: a menu, a field or a window that lies on the sheet first, then the sheet, and nothing that lies below it.
   listen(doc, 'keydown', event => {
-    if (event.key !== 'Escape' || event.isComposing || !frame.classList.contains('rail-open') || rail.classList.contains('is-seeking') || !menu.hidden || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .is-actions-open')) return;
+    if (event.key !== 'Escape' || event.isComposing || !frame.classList.contains('rail-open') || rail.classList.contains('is-seeking') || rail.classList.contains('is-picking') || !menu.hidden || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .is-actions-open')) return;
     event.preventDefault(); event.stopImmediatePropagation(); sheet(false);
   }, true);
   // Something was chosen: the talk is what one wants to see now. Menus, headings and the search keep the sheet open.
-  listen($('railList'), 'click', event => { if (event.target.closest('li.steward-board-thread') && !event.target.closest('.steward-board-more, .steward-board-actions')) sheet(false); });
+  listen($('railList'), 'click', event => { if (event.target.closest('li.steward-board-thread:not(.rail-job)') && !event.target.closest('.steward-board-more, .steward-board-actions')) sheet(false); });
+  listen(menu, 'click', event => { if (event.target.closest('#railArchivedBtn')) sheet(true); });
   listen(rail, 'click', event => { if (event.target.closest('.lens-btn, #newSessionBtn, #openSettingsBtn, .rail-pocket-item')) sheet(false); });
 
   furnishTalk(moves);

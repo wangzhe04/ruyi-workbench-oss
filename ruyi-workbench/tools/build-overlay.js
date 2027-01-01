@@ -100,6 +100,10 @@ const PAYLOAD_FILES = [
   'app/public/js/model-table.js',
   'app/public/js/look-fresh.js',
   'app/public/js/steward-rest.js',   // "stop all" and "wake" in the new look: the steward's own part
+  'app/public/js/rail-hand.js',
+  'app/public/js/rail-list.js',
+  'app/public/js/rail-order.js',
+  'app/public/js/rail-pick.js',
   'app/public/js/rail-rows.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',

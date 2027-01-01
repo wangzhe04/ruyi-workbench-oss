@@ -268,6 +268,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
   if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/session/second-folder') return ThreadHooks.secondFolder(req, res);
   if (req.method === 'GET' && pathname === '/api/session/branch') return ThreadHooks.branch(req, res);
   if (req.method === 'POST' && pathname === '/api/session/seen') return ThreadHooks.seen(req, res);
+  if (req.method === 'POST' && pathname === '/api/session/archive') return ThreadHooks.archive(req, res);
   if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const body=await readJsonBody(req);
@@ -748,11 +749,13 @@ async function buildMissionCard(head, runs, opts = {}) {
     ...(sessionBriefOf(head) ? { brief: sessionBriefOf(head) } : {}),
     createdAt: head.createdAt || '', updatedAt: head.updatedAt || '',
     status: missionCardStatus(m),
+    ...missionCardRoute(head),
     // 117p-S2(30 号文 §8.3):五态判据需要的两个卡片字段 —— 都只是会话头已有字段的投影,不新增
     // 持久化来源(与 lastSay / displayTitle 同一条纪律)。缺了它们,两份五态抄写件只能把 turnSeq
     // 硬编码成 0,于是「跑过回合但头上没有 mission 账本」的管家线程永远落不进 done/stopped。
     turnSeq: Math.max(0, Number(head.turnSeq) || 0),
     ...(Number.isSafeInteger(head.seenTurnSeq) ? { seenTurnSeq: head.seenTurnSeq } : {}),   // 3.5: absent = seen (02 sessionStampSeenRound)
+    ...(sessionIsArchived(head) ? { archived: true } : {}),
     lastTurn: head.stewardLastTurn && typeof head.stewardLastTurn === 'object'
       ? { seq: Math.max(0, Number(head.stewardLastTurn.seq) || 0), ok: head.stewardLastTurn.ok !== false, aborted: head.stewardLastTurn.aborted === true,
         ...(head.stewardLastTurn.errorClass && head.stewardLastTurn.ok !== true ? { errorClass: String(head.stewardLastTurn.errorClass).slice(0, 60) } : {}) }
@@ -779,6 +782,12 @@ async function buildMissionCard(head, runs, opts = {}) {
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),
   };
+}
+
+// Who answers this thread, from its own route. A thread without one has no word here: the page then names nobody rather than the service of the settings.
+function missionCardRoute(head) {
+  const route = inferSessionEngineRoute(head);
+  return route ? { engineRoute: { ...route } } : {};
 }
 
 function missionHealthRuns(sessionId, runs, includeLive = true) {
@@ -921,7 +930,7 @@ async function buildMissionAggregateRows(options = {}) {
       permissionMode: meta.permissionMode || null,
       // 150 号文 §4 P8 + P1/P6:先投影外线程代号(foreign),再按安全前缀截 120 字(不切开敏感值与代号)。
       lastAssistantText: sessionTextPrefix(stewardSanitizeText(meta.summary || '', true), 120),
-      updatedAt: String(meta.updatedAt || ''),
+      updatedAt: String(meta.updatedAt || ''), ...(meta.archived ? { archived: true } : {}),
       cwd: String(meta.cwd || ''),   // W7:这条线程开在哪个目录(事项的 workspace 从这里派生)
       workspace: workspaceOf(meta.cwd),
       // 116h(§8.10「排队可解释」):等待原因由 06i 的 waitReasonFor 单点判定,与 steward_thread_status /
@@ -1081,9 +1090,9 @@ function overlayMissionAggregateFields(card, row) {
 // 普通的读不到(刚删、坏头、头与 id 对不上)返回 null,调用方就不画这一行 —— 宁可少一行也不编一行。
 // 1C 审查：listAgentRuns 会把该会话每个 run 快照整份读盘，续搜时同一组会话被反复点名。现算的卡按
 // (会话, 13e 切片的 sourceStamp, interventionRevision) 进程内缓存 —— sourceStamp 覆盖会话头与 run 来源，任一变了键就变；
-// live 层每次照常叠加。上限 256 条、按插入序淘汰；只缓存成功算出的卡，不缓存「读不到」。
+// live 层每次照常叠加。上限 5000 条、按插入序淘汰；只缓存成功算出的卡，不缓存「读不到」。
 const missionSearchHitCardCache = new Map();
-const MISSION_SEARCH_HIT_CARD_CACHE_MAX = 256;
+const MISSION_SEARCH_HIT_CARD_CACHE_MAX = 5000;   // the list reads its older threads through this, again with every refresh: below their number nothing is kept at all
 async function missionCardForSearchHit(slice, overlayAt) {
   const sid = String((slice && slice.sessionId) || '');
   if (!sid) return null;
@@ -1111,6 +1120,40 @@ async function missionCardForSearchHit(slice, overlayAt) {
   }
   return overlayMissionCard({ ...slice, card }, overlayAt);
 }
+
+// The threads behind the page of the list: those without a card (outside the window of 13e) and those past the limit, the newest first. The list loads them part
+// by part (?older=N) and keeps the ones somebody opened by another way (?with=a,b). left: how many are still not there. Nothing is written back to the index.
+const MISSION_OLDER_MAX = 2000;   // in one answer
+async function missionOlderRows({ bare, missions, shown, asked, keep, overlayAt }) {
+  const onPage = new Set(shown.map(row => String(row.sessionId || '')));
+  const pool = missions.filter(row => !onPage.has(String(row.sessionId || ''))).map(missionPoolEntry).concat(bare);
+  pool.sort(missionNewestFirst);
+  const chosen = pool.filter((one, at) => at < asked || keep.has(one.sid)), rows = [];
+  for (const one of chosen) { const row = await missionPoolRow(one, overlayAt); if (row) rows.push({ ...row, older: true }); }
+  return { rows, left: pool.length - chosen.length };
+}
+const missionPoolEntry = row => ({ sid: String(row.sessionId || ''), at: String(row.updatedAt || ''), row });
+const missionNewestFirst = (a, b) => b.at.localeCompare(a.at) || a.sid.localeCompare(b.sid);
+// The threads that have no card in the index (they lie outside its window).
+function missionsWithoutCard(index, aggregate) {
+  const slices = new Map(index.sessions.map(row => [String(row.sessionId || ''), row])), bare = [];
+  for (const [sid, group] of aggregate.rowBySessionId) {
+    const slice = slices.get(sid);
+    if (!slice || slice.card || sid === STEWARD_SESSION_ID || slice.kind === 'orphan') continue;
+    const thread = group.threads.find(one => one.sessionId === sid);
+    bare.push({ sid, at: String((thread && thread.updatedAt) || ''), slice, group, archived: thread?.archived === true });
+  }
+  return bare;
+}
+async function missionPoolRow(one, overlayAt) {
+  if (one.row) return one.row;
+  const card = await missionCardForSearchHit(one.slice, overlayAt);
+  return card && overlayMissionAggregateFields(card, one.group.derived ? undefined : one.group);
+}
+// 4.0: what the person put away (13cg). ?archived=apart leaves it out and says how many there are, ?archived=only gives nothing else. Who does not ask (the
+// old look, the steward) gets all of them as ever. A thread that runs or asks for the person stands in the list whatever was put away.
+const MISSION_ARCHIVED_MAX = 500;
+const missionIsAway = row => row.archived === true && !['needs_you', 'running'].includes(stewardThreadStateFromCard(row).state);
 
 async function handleMissionsApiRoutes(req, res, pathname) {
   // 75c:列表走可删物化索引。冷读验证/重建权威源，热读只叠加 live overlay；cursor 携带 revision，
@@ -1180,19 +1223,32 @@ async function handleMissionsApiRoutes(req, res, pathname) {
       // 1B2:与主列表同一套显示还原(每行用自己会话的 scope)。
       return send(res, json({ ok: true, missions: await PrivacyGateway.displayLabels(picked, row => row.sessionId), projectionRevision: index.missionsRevision }));
     }
-    const paged = paginatePretenderProjection(req, 'missions', index.missionsRevision, missions);
+    const params = new URL(req.url, 'http://x').searchParams, apart = ['apart', 'only'].includes(params.get('archived')) ? params.get('archived') : '';
+    const bare = missionsWithoutCard(index, aggregate), put = apart ? missions.filter(missionIsAway).map(missionPoolEntry).concat(bare.filter(one => one.archived)).sort(missionNewestFirst) : [];
+    if (apart === 'only') {
+      const rows = [];
+      for (const one of put.slice(0, MISSION_ARCHIVED_MAX)) { const row = await missionPoolRow(one, overlayAt); if (row) rows.push(row); }
+      return send(res, json({ ok: true, missions: await PrivacyGateway.displayLabels(rows, row => row.sessionId), archived: put.length, projectionRevision: index.missionsRevision }));
+    }
+    const listed = apart ? missions.filter(row => !missionIsAway(row)) : missions;
+    const paged = paginatePretenderProjection(req, 'missions', index.missionsRevision, listed);
     if (paged.response) return send(res, paged.response);
     // 150 P6:左栏行(名字/概括/末句)是显示副本,在各自会话的 scope 里还原。还原结果取决于映射,所以真还原过的
     // 一页把「映射戳」(内存修订号或映射文件戳 + 策略代数)拼进 ETag 的末段:映射一变标签就变,不变照旧 304;
     // 普通行(无代号)一个字节不变、标签也不变。
     const displayed = await PrivacyGateway.displayLabelsStamped(paged.items, row => row.sessionId);
     // 用量修订号挂在【最后】一段:前面三段(修订号 - 在场覆盖 - 行指纹)的段位有测试按位读(steward-thread-order ⑪)。
-    const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || '') + (displayed.stamp ? '-d' + displayed.stamp : ''), paged.page);
-    paged.items = displayed.rows;
+    const keep = new Set(String(params.get('with') || '').split(',').map(id => safeSessionId(id.trim())).filter(Boolean).slice(0, 60));
+    const older = paged.page.offset ? { rows: [], left: 0 } : await missionOlderRows({ bare: apart ? bare.filter(one => !one.archived) : bare, missions: listed, shown: paged.items, asked: Math.min(MISSION_OLDER_MAX, Math.max(0, Math.floor(Number(params.get('older')) || 0))), keep, overlayAt });
+    if (older.rows.length) older.rows = await PrivacyGateway.displayLabels(older.rows, row => row.sessionId);
+    const olderStamp = older.rows.length || older.left ? '-o' + older.left + '.' + (older.rows.length ? pretenderHash(older.rows.map(({ freshness, ...row }) => row)) : '') : '';
+    const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || '') + (displayed.stamp ? '-d' + displayed.stamp : '') + olderStamp + (apart ? '-w' + put.length : ''), paged.page);
+    paged.items = displayed.rows.concat(older.rows);
     if (pretenderNotModified(req, etag)) return send(res, { status: 304, headers: { etag }, body: '' });
     return send(res, json({
       ok: true,
       missions: paged.items,
+      older: older.left, ...(apart ? { archived: put.length } : {}),
       page: paged.page,
       nextCursor: paged.page.nextCursor,
       projectionRevision: index.missionsRevision,

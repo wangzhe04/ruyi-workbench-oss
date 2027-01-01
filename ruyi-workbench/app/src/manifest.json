@@ -726,6 +726,10 @@
       "note": "3.5: the page says that a round of a thread was seen (head field seenTurnSeq); fills ThreadHooks.seen"
     },
     {
+      "file": "13cg-thread-archive.js",
+      "note": "4.0: threads that the person put away from the list, and back (head field archivedTurnSeq); fills ThreadHooks.archive"
+    },
+    {
       "file": "13ab-privacy-api.js",
       "note": "81-P2: token-authenticated security settings and recovery API"
     },

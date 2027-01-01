@@ -822,7 +822,7 @@
 :root[data-look="next"] .look-count[aria-pressed="true"] { background: var(--look-on); color: var(--ink); }
 :root[data-look="next"] .app-frame.rail-board .look-counts { display: none; }   /* the wide list has its own columns by state */
 :root[data-look="next"] .look-count strong { font-size: var(--fs-base); color: var(--look-full); font-variant-numeric: tabular-nums; }
-:root[data-look="next"][data-theme="dark"] .look-count[data-kind="wait"]:not(.is-none) > * { color: var(--look-wait); }
+:root[data-look="next"] .look-count[data-kind="wait"]:not(.is-none) > * { color: var(--gold); }
 :root[data-look="next"] .look-count[data-kind="fail"]:not(.is-none) > * { color: var(--danger-fg); }
 :root[data-look="next"] .look-count.is-none, :root[data-look="next"] .look-count.is-none strong { color: var(--muted); font-weight: 400; }
 :root[data-look="next"] .look-nav { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 4px; height: 46px; margin: 0 4px; border-block: 1px solid var(--line); }
@@ -842,13 +842,14 @@
   :root[data-look="next"] #newSessionBtnLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   :root[data-look="next"] .look-make #newSessionBtn { padding: 0 6px; }
 }
+@media (min-width: 761px) and (max-width: 1120px) { :root[data-look="next"]:lang(en) #newSessionBtnLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 :root[data-look="next"] .look-preview-label { display: none; }
 :root[data-look="next"][data-preview-channel="4.0"] .look-preview-label {
   display: inline-block; align-self: center; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-xs); line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums;
 }
 :root[data-look="next"] .look-word { min-height: var(--tap-min); padding: 0 12px; border: 0; background: none; border-radius: var(--r-sm); font-size: var(--fs-sm); line-height: 22px; color: var(--ink-2); }
 :root[data-look="next"] .look-word:hover { background: var(--look-hover); color: var(--ink); }
-:root[data-look="next"] #newSessionBtn { width: auto; min-height: var(--tap-min); padding: 0 12px 0 8px; gap: 8px; border: 0; background: none; color: var(--ink); font-weight: 400; line-height: 22px; }
+:root[data-look="next"] #newSessionBtn { width: auto; min-height: var(--tap-min); padding: 0 4px; gap: 6px; border: 0; background: none; color: var(--accent); font-weight: 400; line-height: 22px; }
 :root[data-look="next"] #newSessionBtn:hover { background: var(--look-hover); }
 :root[data-look="next"] #newSessionBtn .ic { width: 19px; height: 19px; color: var(--accent); }   /* the cross fills 12 of them */
 /* the field takes the place of that line while one looks for something; without that it is there for nobody, neither eye nor keyboard */
@@ -866,38 +867,70 @@
 :root[data-look="next"] .rail-list:hover { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
 :root[data-look="next"] .rail-group + .rail-group { margin-top: var(--look-group); }
 :root[data-look="next"] .rail-group:first-child { margin-top: 4px; }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-group + .rail-group { margin-top: 6px; }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-group + .rail-end { margin-top: 0; }
 :root[data-look="next"] .rail-gh { height: 32px; padding: 0 4px 0 0; gap: 4px; }
-:root[data-look="next"] .rail-job-name { flex: 1 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
-:root[data-look="next"] .rail-job-fold:disabled { opacity: 1; cursor: default; }
-:root[data-look="next"] .rail-job-fold:disabled .ic { display: none; }
-:root[data-look="next"] .rail-job-fold { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; min-height: 0; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: inherit; text-align: left; }
-:root[data-look="next"] .rail-job-fold:hover { background: var(--look-hover); color: var(--ink-2); }
+/* a part of the list: now, a day, a folder */
+:root[data-look="next"] .rail-day { display: flex; align-items: center; height: 30px; padding: 0 2px 0 8px; font-size: var(--fs-xs); color: var(--muted); }
+:root[data-look="next"] .rail-day > h3 { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: inherit; font-weight: 400; line-height: 20px; color: inherit; }
+:root[data-look="next"] .rail-day > h3 > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-look="next"] .rail-day > h3 > b { font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+:root[data-look="next"] .rail-day > h3 > .ic { flex: none; }
+:root[data-look="next"] .rail-day > .icon-btn { width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-base); }
+:root[data-look="next"] .rail-order { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-xs); line-height: 20px; color: var(--muted); }
+:root[data-look="next"] :is(.rail-order, .rail-day > .icon-btn):is(:hover, [aria-expanded="true"]) { background: var(--look-hover); color: var(--ink-2); }
+/* a task: one line that opens */
+:root[data-look="next"] .rail-job-fold { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; height: var(--look-row); min-height: 0; padding: 0; border: 0; background: none; font-size: var(--fs-sm); font-weight: 400; color: var(--ink); text-align: left; }
+:root[data-look="next"] .rail-job-fold::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-sm); }
+:root[data-look="next"] .rail-job-fold:focus-visible { outline: 0; box-shadow: none; }
+:root[data-look="next"] .rail-job-fold:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+:root[data-look="next"] .steward-board-thread:hover > * > .rail-job-fold { color: var(--look-full); }
 :root[data-look="next"] .rail-job-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-look="next"] .rail-job-fold > .ic { flex: none; margin-left: auto; }
+:root[data-look="next"] .rail-job-number { flex: none; margin-left: -2px; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+:root[data-look="next"] .rail-job-fold > .ic { flex: none; color: var(--ink-2); }
 :root[data-look="next"] .rail-job-fold[aria-expanded="false"] > .ic { transform: rotate(-90deg); }
-:root[data-look="next"] .rail-job-add { width: 24px; height: 24px; font-size: var(--fs-sm); opacity: 0; }
-:root[data-look="next"] .rail-gh:is(:hover, :focus-within) .rail-job-add { opacity: 1; }
+:root[data-look="next"] .rail-job-add { position: absolute; z-index: 1; right: 6px; top: calc((var(--look-row) - 24px) / 2); width: 24px; height: 24px; min-height: 0; padding: 0; font-size: var(--fs-sm); opacity: 0; }
+:root[data-look="next"] .rail-job:is(:hover, :focus-within) .rail-job-add { opacity: 1; }
+:root[data-look="next"] .rail-older { display: flex; align-items: center; gap: 4px; width: 100%; height: var(--look-row); min-height: 0; padding: 0 10px 0 34px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--look-fs-note); font-weight: 400; color: var(--ink-2); text-align: left; }
+:root[data-look="next"] .rail-older:hover { background: var(--look-hover); color: var(--ink); }
+:root[data-look="next"] .app-frame.rail-board .rail-older { padding-left: 8px; }
 :root[data-look="next"] .rail-gh-toggle { min-height: 28px; padding: 0 8px; border-radius: var(--r-sm); font-weight: 400; color: var(--muted); }
 :root[data-look="next"] .rail-gh-toggle:hover { background: var(--look-hover); }
 
 :root[data-look="next"] .rail-list .steward-board-thread { gap: 0; padding: 0; min-height: var(--look-row); border: 0; border-radius: var(--r-sm); background: none; }
 :root[data-look="next"] .rail-list .steward-board-thread:hover { background: var(--look-hover); }
 :root[data-look="next"] .rail-list .steward-board-thread.is-sel { background: var(--look-on); box-shadow: inset 3px 0 var(--accent); }
-/* at work, waiting or failed: a second line says at what (4.0) */
-:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread.is-live .steward-board-thread-head { height: 28px; padding-top: 4px; }
-:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread.is-live .steward-board-thread-title { height: 24px; }
-:root[data-look="next"] .rail-more { margin: 0; padding: 0 12px 4px 32px; height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); line-height: 20px; color: var(--muted); }
+/* waiting or failed: a second line says for what, or why (4.0) */
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread.is-two .steward-board-thread-head { position: static; height: 28px; padding-top: 6px; }   /* static: both lines are the button */
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread.is-two .steward-board-thread-title { height: 22px; }
+:root[data-look="next"] .rail-more { margin: 0; padding: 0 10px 6px 34px; height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); line-height: 18px; color: var(--muted); }
+@media (min-height: 960px) { :root[data-look="next"] .rail-more { height: 26px; line-height: 20px; } }
+@media (min-width: 1720px) { :root[data-look="next"] .rail-more { font-size: var(--look-fs-note); } }
 :root[data-look="next"] .app-frame.rail-board .rail-more { display: none; }
 :root[data-look="next"] .is-sel .rail-more { color: var(--ink-2); }
-:root[data-look="next"] .rail-list .steward-board-thread-head { height: var(--look-row); flex-wrap: nowrap; gap: 8px; padding: 0 12px 0 8px; }
+/* a thread of a task stands a step in; one that is gone elsewhere fades until the hand leaves the list */
+:root[data-look="next"] .rail-list .steward-board-thread.is-kid .steward-board-thread-head { padding-left: 34px; }
+:root[data-look="next"] .rail-list .steward-board-thread.is-gone { opacity: .5; }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread { user-select: none; }
+/* the small box that chooses a thread, in the place of the mark */
+:root[data-look="next"] .rail-tick { display: none; flex: none; position: relative; z-index: 1; width: 16px; height: 16px; align-items: center; justify-content: center; border: 1px solid var(--field, var(--line-2)); border-radius: 4px; background: var(--bg); color: var(--accent-ink); cursor: pointer; }
+:root[data-look="next"] .rail-tick::before { content: ""; position: absolute; inset: -8px -6px; }   /* as large as a finger wants it */
+:root[data-look="next"] .rail-tick > .ic { visibility: hidden; }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread:hover .rail-tick, :root[data-look="next"] .look-rail.is-picking .rail-tick { display: inline-flex; }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread[data-session-id]:hover .rail-mark, :root[data-look="next"] .look-rail.is-picking .steward-board-thread[data-session-id] .rail-mark { display: none; }
+:root[data-look="next"] .rail-list .steward-board-thread.is-picked { background: var(--look-on); }
+:root[data-look="next"] .is-picked .rail-tick { background: var(--accent); border-color: var(--accent); }
+:root[data-look="next"] .is-picked .rail-tick > .ic { visibility: visible; }
+:root[data-look="next"] .rail-where { flex: 0 1 auto; min-width: 0; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--muted); }
+:root[data-look="next"] .rail-where:empty { display: none; }
+:root[data-look="next"] .rail-list .steward-board-thread-head { height: var(--look-row); flex-wrap: nowrap; gap: 8px; padding: 0 10px; }
 /* The rows carry everything the wide board shows; the list shows a mark, a name and a word. */
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread > :is(.steward-tcard-bar, .steward-board-sub:not(.rail-search-snippet), .steward-board-chips),
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-head > :is(.steward-tcard-dot, .steward-board-pill, .rail-origin, .steward-board-meta, .steward-health-badge) { display: none; }
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-tail > :not(.steward-board-actions) { display: none; }
-:root[data-look="next"] .rail-list .steward-board-thread-title { flex: 1 1 auto; max-width: none; min-width: 0; height: var(--look-row); font-size: var(--fs-sm); font-weight: 400; color: var(--ink-2); text-decoration: none; }
+:root[data-look="next"] .rail-list .steward-board-thread-title { flex: 0 1 auto; max-width: none; min-width: 0; height: var(--look-row); background: none; font-size: var(--fs-sm); font-weight: 400; color: var(--ink); text-decoration: none; }
 :root[data-look="next"] .rail-list .steward-board-thread:is(.is-need, .is-sel, :hover) .steward-board-thread-title { color: var(--look-full); }
-:root[data-look="next"] .rail-list .steward-board-thread:has(.rail-mark:is([data-mark="run"], [data-mark="queue"])) .steward-board-thread-title { color: var(--ink); }
-:root[data-look="next"] .rail-list .steward-board-thread.is-need .steward-board-thread-title { font-weight: 700; }
+:root[data-look="next"] .rail-list .steward-board-thread:is(.is-need, .is-sel) .steward-board-thread-title { font-weight: 700; }
 /* the wide board: the same lines with everything on them, by state */
 :root[data-look="next"] .app-frame.rail-board .rail-list .steward-board-thread { padding: 0 8px 6px; }
 :root[data-look="next"] .app-frame.rail-board .rail-list .steward-board-thread-head { padding: 0 4px; }
@@ -907,17 +940,18 @@
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-title::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-sm); }
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-title:focus-visible { box-shadow: none; }
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-title:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
-:root[data-look="next"] .rail-word { flex: none; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+:root[data-look="next"] .rail-word { flex: none; margin-left: auto; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 :root[data-look="next"] .rail-word[title]:not([title=""]) { position: relative; z-index: 1; }   /* it has more to say when one points at it */
-:root[data-look="next"] .rail-word[data-word="wait"] { color: var(--look-full); }
+:root[data-look="next"] .rail-word[data-word="wait"] { color: var(--gold); }
 :root[data-look="next"][data-theme="dark"] .rail-word[data-word="wait"] { color: var(--look-wait); }
 :root[data-look="next"] .rail-word[data-word="fail"] { color: var(--danger-fg); }
 :root[data-look="next"] .is-sel .rail-word:not([data-word="fail"], [data-word="wait"]), :root[data-look="next"] .rail-word:is([data-word="done"], [data-word="review"]) { color: var(--ink-2); }
 /* the three dots take the place of a time; a word moves aside for them */
 :root[data-look="next"] .rail-list .steward-board-thread:is(:hover, :focus-within, .is-actions-open) .rail-word { margin-right: 20px; }
 :root[data-look="next"] .rail-list .steward-board-thread-head > .steward-board-more { position: absolute; z-index: 1; right: 6px; top: calc((var(--look-row) - 24px) / 2); width: 24px; height: 24px; margin: 0; }
+:root[data-look="next"] .rail-list .steward-board-thread-head > .steward-board-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }   /* beside the time, not over it */
 /* while one looks for something: below the name, where the words were found */
-:root[data-look="next"] .rail-list .rail-search-snippet { margin: 0; padding: 0 12px 2px 32px; line-height: 20px; color: var(--ink-2); }
+:root[data-look="next"] .rail-list .rail-search-snippet { margin: 0; padding: 0 10px 2px 34px; line-height: 20px; color: var(--ink-2); }
 :root[data-look="next"] .rail-list .rail-search-snippet:last-child { padding-bottom: 8px; }
 :root[data-look="next"] .rail-gh-n { min-width: 0; height: auto; padding: 0 8px 0 0; background: none; color: var(--muted); }
 :root[data-look="next"] .rail-search-note { padding: 0 12px 8px; }
@@ -931,16 +965,40 @@
 :root[data-look="next"] .rail-mark { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
 :root[data-look="next"] .rail-mark::before { content: ""; box-sizing: border-box; }
 :root[data-look="next"] .rail-mark[data-mark="wait"]::before { width: 9px; height: 9px; border-radius: 50%; background: var(--look-wait); box-shadow: inset 0 0 0 1px var(--look-wait-edge); }
-:root[data-look="next"] .rail-mark[data-mark="run"]::before { width: 13px; height: 13px; border-radius: 50%; background: conic-gradient(transparent 60deg, var(--ink)); mask: radial-gradient(closest-side, #0000 calc(100% - 2.2px), #000 calc(100% - 1.7px)); animation: look-turn 2s linear infinite; }
-:root[data-look="next"] .rail-mark[data-mark="queue"]::before { width: 11px; height: 11px; border-radius: 50%; border: 1.5px dotted var(--muted); }
+:root[data-look="next"] .rail-mark[data-mark="run"]::before { width: 13px; height: 13px; border-radius: 50%; background: conic-gradient(transparent 36deg, var(--ink-2) 40deg); mask: radial-gradient(closest-side, #0000 calc(100% - 1.7px), #000 calc(100% - 1.2px)); animation: look-turn 2s linear infinite; }
+:root[data-look="next"] .rail-mark:is([data-mark="queue"], [data-mark="fail"], [data-mark="pin"])::before { width: 16px; height: 16px; background: var(--ink-2); mask: var(--mark) center / 16px no-repeat; }
+:root[data-look="next"] .rail-mark[data-mark="queue"] { --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5.5l3.500 2'/%3E%3C/svg%3E"); }
+:root[data-look="next"] .rail-mark[data-mark="fail"] { --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.500v5.500M12 16.500v.01'/%3E%3C/svg%3E"); }
+:root[data-look="next"] .rail-mark[data-mark="pin"] { --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3.5h6M10.5 3.5l-.5 6-2 2v1.5h8V11l-2-2-.5-6M12 15v5.5'/%3E%3C/svg%3E"); }
 :root[data-look="next"] .rail-mark[data-mark="done"]::before { width: 12px; height: 12px; background: var(--ink); clip-path: path("M.7 6.6C1.3 5.9 2.3 5.9 2.9 6.6L4.9 8.7C6.6 6 8.7 3.700 11.500 1.700C9.500 4.500 7.700 7.300 6.100 10.500C5.700 11.300 4.600 11.400 4 10.700L.8 8.200C.3 7.700.3 7.100.7 6.600Z"); }
-:root[data-look="next"] .rail-mark[data-mark="fail"]::before { width: 12px; height: 12px; background: linear-gradient(var(--danger), var(--danger)) center / 100% 2px no-repeat, linear-gradient(var(--danger), var(--danger)) center / 2px 100% no-repeat; transform: rotate(45deg); }
+:root[data-look="next"] .rail-mark[data-mark="fail"]::before { background: var(--danger); }
 @keyframes look-turn { to { transform: rotate(360deg); } }
 @media (hover: none) { :root[data-look="next"] .rail-job-add { opacity: 1; } :root[data-look="next"] .rail-word { margin-right: 24px; } }
 
+/* several at once: the bar stands where the foot is */
+:root[data-look="next"] .look-rail.is-picking > .look-foot { display: none; }
+:root[data-look="next"] .look-pick { order: 2; flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin: 0 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+:root[data-look="next"] .look-pick-count { margin-right: auto; padding-left: 4px; font-size: var(--look-fs-note); font-weight: 600; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+:root[data-look="next"] .look-pick > button { min-height: 32px; padding: 0 7px; font-size: var(--look-fs-note); white-space: nowrap; color: var(--ink); }
+:root[data-look="next"] .look-pick > .look-danger { color: var(--danger-fg); }
+:root[data-look="next"] .look-pick > .icon-btn { display: inline-grid; place-items: center; width: 32px; padding: 0; border: 0; background: none; color: var(--ink-2); }
+/* by time or by folder; which task */
+:root[data-look="next"] .rail-pop { min-width: 176px; }
+:root[data-look="next"] .look-list > .look-item { min-height: 36px; font-size: var(--fs-sm); text-align: left; }
+:root[data-look="next"] .look-list > .look-item > .look-tick { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; color: var(--accent); }
+:root[data-look="next"] .look-list > hr { height: 0; margin: 8px 12px; border: 0; border-top: 1px solid var(--line); }
+:root[data-look="next"] .rail-tasks-menu { max-height: min(320px, 50vh); overflow-y: auto; }
+:root[data-look="next"] .rail-tasks-menu > .look-item { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-look="next"] .rail-move { width: 248px; }
+:root[data-look="next"] .rail-tasks-menu + .rail-task-new { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+:root[data-look="next"] .rail-task-new { display: flex; gap: 4px; }
+:root[data-look="next"] .rail-task-new > input { flex: 1; min-width: 0; height: 32px; padding: 0 8px; font-size: var(--look-fs-note); }
+:root[data-look="next"] .rail-task-new > button { flex: none; min-height: 32px; color: var(--accent); }
+
 /* the menus: lifted a little, lines of one height */
 :root[data-look="next"] :is(.app-gear-menu, .popover, .steward-chip-menu, .steward-shield-menu, .steward-menu, .steward-target-picker), :root[data-look="next"] .rail-list .steward-board-thread.is-actions-open .steward-board-actions { background: var(--look-lift); border: 0; border-radius: var(--r-lg); box-shadow: var(--look-shadow); }
-:root[data-look="next"] .rail-list .steward-board-thread.is-actions-open .steward-board-actions { padding: 8px; min-width: 176px; }
+:root[data-look="next"] .rail-list .steward-board-thread.is-actions-open .steward-board-actions { padding: 8px; min-width: 176px; scroll-margin-bottom: 32px; opacity: 1; }
+:root[data-look="next"] .rail-list .steward-board-thread.is-actions-up .steward-board-actions { top: auto; bottom: calc(100% - 8px); }
 :root[data-look="next"] .rail-list .is-actions-open .steward-board-actions .steward-board-btn { min-height: var(--tap-min); padding: 0 12px; gap: 8px; font-size: var(--fs-sm); color: var(--ink); border-radius: var(--r-sm); }
 :root[data-look="next"] .rail-list .is-actions-open .steward-board-actions .steward-board-btn:hover { background: var(--look-hover); }
 
@@ -960,7 +1018,9 @@
 :root[data-look="next"] :is(#appGearBtn, #railBoardBtn) .look-word { all: unset; }
 :root[data-look="next"] #railBoardBtn[aria-pressed="true"] { background: var(--look-on); }
 :root[data-look="next"] #appGearBtn[aria-expanded="true"] { background: var(--look-on); }
-:root[data-look="next"] .look-doors > :is(#openSettingsBtn, #railBoardBtn) > .ic, :root[data-look="next"] #appGearBtn > .ic { display: none; }
+:root[data-look="next"] #appGearBtn > .ic { display: none; }
+:root[data-look="next"] .look-doors > :is(#openSettingsBtn, #railBoardBtn) > .ic { display: none; flex: none; width: 16px; height: 16px; color: var(--ink-2); }
+@media (min-width: 1201px) { :root[data-look="next"] :lang(zh) .look-doors > :is(#openSettingsBtn, #railBoardBtn) > .ic { display: block; } :root[data-look="next"] :lang(zh) .look-doors > :is(#openSettingsBtn, #railBoardBtn) { display: inline-flex; align-items: center; gap: 6px; } }   /* in a narrower list, and with the longer English words, the words alone */
 :root[data-look="next"] .app-gear-menu { top: auto; right: auto; bottom: calc(100% + 4px); left: 0; width: 248px; padding: 8px; gap: 0; }
 :root[data-look="next"] .app-gear-menu :is([role="menuitem"], [role="menuitemcheckbox"]) { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; height: auto; min-height: var(--tap-min); padding: 0 12px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-sm); color: var(--ink); text-align: left; }
 :root[data-look="next"] .app-gear-menu :is([role="menuitem"], [role="menuitemcheckbox"]):is(:hover, :focus-visible) { background: var(--look-hover); }
@@ -1521,6 +1581,15 @@
 /* a short note about what was done: beside the box where there is room, above it where there is none */
 @media (max-width: 1500px) { :root[data-look="next"][data-shell-mode="classic"] .toast-tray { bottom: 152px; } }
 /* No room beside the talk: 过程 and 成果 stand at the right end of the line, and what they open lies over the talk, below them. */
+@container frame (min-width: 761px) and (width < 1120px) {   /* the list is narrower there */
+  :root[data-look="next"] .look-nav { margin: 0; }
+  :root[data-look="next"] .look-nav .lens-btn { padding: 0 6px; }
+  :root[data-look="next"] .look-nav .lens-btn[aria-pressed="true"]::after { left: 6px; right: 6px; }
+  :root[data-look="next"] .look-seek { width: 28px; }
+  :root[data-look="next"] #newSessionBtn { padding: 0 2px; gap: 4px; font-size: var(--look-fs-note); }
+  :root[data-look="next"] .look-pick-count { flex: 1 0 calc(100% - 40px); order: -2; }   /* in two rows: how many and the end of it, then what is done with them */
+  :root[data-look="next"] .look-pick > .icon-btn { order: -1; }
+}
 @container frame (width < 1120px) {
   :root[data-look="next"] .app-body { --rail-w: max(224px, calc(var(--beside) - 24px)); }
   :root[data-look="next"] .look-sides { left: auto; right: 12px; }
@@ -2034,3 +2103,9 @@
 /* The thread beside the steward: one line for model and level as under the box of the workbench, the service inside the model menu. */
 :root[data-look="next"] #stewardDrawerChips :is([data-wrap="engine"], .steward-chip-key) { display: none; }
 :root[data-look="next"] #stewardDrawerChips [data-wrap="model"] { order: -1; }
+/* 4.0 the list on the left: what was found, the older threads, and the line that is brought into sight */
+:root[data-look="next"] .rail-list .rail-search-mark { background: var(--accent-soft); color: var(--ink); font-weight: 600; border-radius: 2px; }
+:root[data-look="next"] .rail-list .rail-search-snippet { overflow-wrap: anywhere; }
+:root[data-look="next"] .rail-list .rail-group[data-group^="search"] .rail-word[data-word="when"] { display: none; }
+:root[data-look="next"] .rail-list li.steward-board-thread { scroll-margin-block: 28px; }
+:root[data-look="next"] .rail-list .steward-board-service { align-self: center; }

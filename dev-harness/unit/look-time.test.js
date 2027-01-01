@@ -10,6 +10,7 @@ const NOW = new Date(2026, 11, 31, 14, 30).getTime(), on = (...day) => new Date(
 test('when it was: the clock today, the day this year, the year before', async () => {
   const { clockOf } = await times;
   assert.deepEqual([on(2026, 11, 31, 9, 5), on(2026, 11, 30, 23, 59), on(2025, 11, 3, 8, 0), '', 'x', null].map(iso => clockOf(iso, NOW)), ['9:05', '12/30', '2025/12/3', '', '', '']);
+  assert.equal(clockOf(on(2026, 11, 30, 21, 0), new Date(2027, 0, 1, 9, 0).getTime()), '12/30', 'two days ago is no other year on the first of January');
 });
 test('how long: one number, the smaller unit is left out', async () => {
   const { spanOf } = await times;
