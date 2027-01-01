@@ -64,7 +64,10 @@ const { ok } = t;
     ok(await fx.waitForEval(`!document.querySelector('.look-asked') && [...document.querySelectorAll('#messages .message.assistant')].at(-1)?.innerText.includes('好了，都做完了。') || null`, 150), 'B4 and is answered there');
     await press('首页'); await beside('首页'); await on(`$('promptInput').focus(); return 1`); await fx.enter();
     ok(await fx.waitForEval(`[...document.querySelectorAll('#messages .message.user')].at(-1)?.innerText.includes('给首页的话') || null`, 100) && !(await on(`return $('stewardFeed').innerText.includes('给首页的话')`)) && (await on(`return $('stewardComposerInput').value`)) === '给管家的话', 'B5 sent there it goes to the thread, not to him');
-    for (let i = 0; i < 100 && (await fx.request('GET', '/api/sessions/' + ids['首页'])).json.session.turnSeq <= mine; i++) await sleep(100);
+    const stored = async id => (await fx.request('GET', '/api/sessions/' + id)).json.session, reached = async id => ((await stored(id))?.messages || []).filter(m => m.role === 'user').map(m => [String(m.content).includes('给首页的话'), (m.attachments || []).map(file => file.name).join()].join());
+    for (let i = 0; i < 100 && (await stored(ids['首页'])).turnSeq <= mine; i++) await sleep(100);
+    const sent = [(await stored(ids['首页'])).turnSeq > mine, (await reached(ids['首页'])).at(-1), ...(await Promise.all([reached(ids['翻译']), reached(ids['检查']), reached('steward')])).map(all => all.some(row => row.startsWith('true')))].join();
+    ok(sent === 'true,true,草图.txt,false,false,false' && !(await on(`return $('attachmentTray').textContent.includes('草图')`)), `B5b the thread has it, words and file, and nobody else has (${sent})`);
 
     /* ═════ C Escape ═════ */
     await on(`$('lookShutBtn').click(); return 1`); await beside(''); await on(`document.querySelector('${line('首页')}').focus(); return 1`); await fx.enter(); await beside('首页');
@@ -148,6 +151,8 @@ const { ok } = t;
       ok(here === there, `E1 ${width}: as in the workbench (${here === there ? 'the same' : here + ' :: ' + there})`);
       ok(await fx.evaluate(BESIDE) === '' && await on(`return seen($('stewardFeed')) && seen($('stewardComposerInput'))`), `E1b ${width}: over to him, and his talk is there, not the thread`);
     }
+    await fx.resize(1100, 760); await press('旧事二'); await beside('旧事二'); await fx.setLens('classic'); await on(`$('promptInput').focus(); return 1`); await fx.setLens('steward'); await sleep(300);
+    ok(await on(`return $('stewardShell').contains(document.activeElement)`), `E1c from the thread over to him, whom it covered: the keyboard is on his page (${await at()})`); await fx.resize(375, 740); await sleep(200);
     await press('旧事二'); await beside('旧事二');
     await on(`$('lookShutBtn').click(); return 1`); await beside(''); ok(await on(`return seen($('stewardFeed'))`), 'E2 shut on a phone: his talk is there');
     await fx.resize(1100, 800); await hands('旧事一'); await sleep(600); ok(await fx.evaluate(BESIDE) === '', 'E3 where it would lie over his talk nothing comes by itself');

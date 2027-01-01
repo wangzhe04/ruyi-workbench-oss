@@ -125,7 +125,9 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   });
   // Without room for both it lies over his talk. Who goes over to him, or begins something new with him, wants him; and in a window that gets narrower it goes unless the person is at it.
   let his = isStewardMode(); const away = () => { if (tight?.matches && isNextLook() && threadBeside()) mark(false); };
-  onSight(() => { const now = isStewardMode(); if (now && !his) away(); if (now !== his) under = typed = picking = ''; his = now; if (!threadBeside()) veil(false); else if (wanted && !stood) veil(true); });
+  // js/shell-mode.js has put the keyboard on his page while the thread still lay over it, where nothing takes it: once more.
+  const regain = () => { const over = tight?.matches && isNextLook() && threadBeside(); away(); const at = doc.activeElement; if (over && (!at || at === doc.body || !seen(at))) $('stewardShell')?.focus(); };
+  onSight(() => { const now = isStewardMode(); if (now && !his) regain(); if (now !== his) under = typed = picking = ''; his = now; if (!threadBeside()) veil(false); else if (wanted && !stood) veil(true); });
   doc.addEventListener(STEWARD_NEW_THREAD_EVENT, away, true);
   doc.addEventListener('click', ({ target }) => { if (isStewardMode() && target?.closest?.('#lensSeg [data-lens="steward"]')) { away(); under = ''; } }, true);   // his word is pressed while a thread lies over his talk
   tight?.addEventListener?.('change', () => { const at = doc.activeElement; if (!shell.contains(at) && (!person || $('stewardShell').contains(at))) away(); });

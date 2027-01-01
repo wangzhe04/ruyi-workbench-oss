@@ -51,7 +51,7 @@ import { missionRest, paintProgress, takeProgress } from './progress-list.js';  
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
 import { searchMessageIndex, sessionSearchNotices } from './session-search-state.js';
-import { createSessionSearch } from './session-search.js'; import { onSight, workbenchInSight } from './beside.js';
+import { createSessionSearch } from './session-search.js'; import { onSight, workbenchInSight } from './beside.js'; import { createGoneElsewhere } from './gone-elsewhere.js';
 
 // 走查 S-11：run 的终态有 succeeded／failed／timed_out／cancelled／partial／stopped／interrupted 七种，而文案键修前只有前四种 ——
 // 其余三种显示成「[chat.background.partial]」，还一律红色。颜色按「这对用户意味着什么」分：成功＝绿、部分完成＝黄（warn）、
@@ -1225,10 +1225,17 @@ async function removeSession(id, { many = false, resting = false, turnSeq } = {}
   }
   removal.pending.delete(id);
   removal.done.add(id);
-  if (state.currentSession?.id === id) { state.currentSession = null; syncEventStreamPresence(); }  document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id } }));   // 走查 S-04：当前会话没了，在场信号别停在已删的线程上
+  threadGone(id);
   if (!many) await afterRemoval();
   return true;
 }
+// 走查 S-04：当前会话没了，在场信号别停在已删的线程上。草稿与附件跟着走（ruyi:thread-gone）。
+function threadGone(id) {
+  if (state.currentSession?.id === id) { state.currentSession = null; syncEventStreamPresence(); }
+  document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id } }));
+}
+const goneElsewhere = createGoneElsewhere({ here: () => String(state.currentSession?.id || ''), leaving: id => sessionRemoval().pending.has(id) || sessionRemoval().done.has(id),
+  name: id => sessionHeadTitle(state.displayTitles, state.currentSession || { id }, t('session.untitled')), close: id => { sessionRemoval().done.add(id); threadGone(id); void afterRemoval().catch(() => {}); } });
 
 async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gone：点开的那份提案已经处理完，或早就不在了
   const call = payload => api('/api/session/thread-batch', {method:'POST',body:JSON.stringify(payload)});
@@ -1253,7 +1260,8 @@ async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gon
     go.className=plan.items.some(item=>item.action==='delete')?'danger':'primary';
     go.onclick=async()=>{
       go.disabled=true;
-      const selected=[...picks].filter(([,box])=>box.checked).map(([id])=>id);
+      const selected=[...picks].filter(([,box])=>box.checked).map(([id])=>id), leaving=plan.items.filter(item=>item.action==='delete'&&selected.includes(item.sessionId)).map(item=>item.sessionId);
+      for(const id of leaving)sessionRemoval().pending.add(id);
       try {
         const result=await call({operation:'confirm',id:plan.id,selected,confirm:true}); if (plan.id === proposalId) gone();
         body.replaceChildren();
@@ -1264,12 +1272,13 @@ async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gon
           body.append(el('p','',t('session.threadBatch.result',{title:item.oldTitle,status:t('session.threadBatch.'+(applied?'applied':reasonKey))})));
           if(applied&&row.action==='delete'){
             sessionRemoval().done.add(row.sessionId);
-            if(state.currentSession?.id===row.sessionId){state.currentSession=null;syncEventStreamPresence();}  document.dispatchEvent(new CustomEvent('ruyi:thread-gone',{detail:{id:row.sessionId}}));   // 与 removeSession 同一声：草稿与附件跟着走
+            threadGone(row.sessionId);   // 与 removeSession 同一声
           }
         }
         go.remove();close.textContent=t('common.close');
         await refreshSessions();renderCurrentSession();
       } catch(error){go.disabled=false;showError(error);}
+      finally { for(const id of leaving)sessionRemoval().pending.delete(id); }
     };
   };
   go.disabled=true;
@@ -1475,6 +1484,7 @@ function bindLiveEventStream() {
     listOwed = false; if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
   });
   // Undo in another window changes an existing answer without advancing the turn.
+  eventStream.on('thread.removed', goneElsewhere);
   eventStream.on('thread.rollback', async data => {
     if (state.openingThread) await threadOpening.waiting();
     if (!data?.sessionId || data.sessionId !== state.currentSession?.id) return;

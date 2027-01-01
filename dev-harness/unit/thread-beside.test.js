@@ -180,6 +180,14 @@ test('his word is pressed while a thread lies over his talk: he is there', async
   await one.openThread('a'); one.away(); word.click(); assert.equal(await one.openThread('a', { focus: false }), false, 'also when it is pressed while a page of his is open');
 });
 
+test('back from the workbench to him while a thread lay over his talk: it goes, and the keyboard is on his page', async () => {
+  page.width = 1100; await one.openThread('a'); steward = false; page.lens('classic'); await settle();
+  page.document.body.focus?.(); page.document.activeElement = page.document.body; steward = true; page.lens('steward'); await settle();   // js/shell-mode.js has tried: what is hidden takes no keyboard
+  assert.deepEqual([one.isOpen(), page.document.activeElement.id], [false, 'stewardShell']);
+  const his = $('stewardComposerInput'); his.disabled = false; await one.openThread('a'); steward = false; page.lens('classic'); await settle();
+  his.focus(); steward = true; page.lens('steward'); await settle(); assert.equal(page.document.activeElement.id, 'stewardComposerInput', 'whoever has a place keeps it');
+});
+
 test('a page of his takes its place for a while; shutting it says so', async () => {
   await one.openThread('a'); one.away(); assert.deepEqual([one.isOpen(), closed.length], [false, 0]);
   await one.openThread('a', { focus: false }); assert.equal(one.isOpen(), true);

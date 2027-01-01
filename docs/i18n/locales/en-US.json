@@ -1183,6 +1183,8 @@
   "session.threadBatch.empty": "There are no pending proposals or other threads in the current workspace.",
   "session.delete": "Delete",
   "session.delete.failed": "Could not delete the thread: {{reason}}",
+  "session.goneElsewhere": "“{{thread}}” has been deleted.",
+  "session.goneElsewhere.words": "“{{thread}}” has been deleted. What you wrote is still in the box; you can copy it into another thread.",
   "session.new": "New thread",
   "session.untitled": "Untitled thread",
   "session.meta.folder": "Working in “{{name}}”",
