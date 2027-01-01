@@ -99,12 +99,17 @@ function ownerHooks(owners) {
     const claude = read('05-claude-engine.js');
     const input = sliceBlock(claude, "  child.stdin.on('error', () => {});", '  const stderrDecodeStream =');
     const ThreadWorkspace = vm.runInNewContext(functionBlock(read('03aa-thread-workspace.js'), 'createThreadWorkspace') + '\ncreateThreadWorkspace({})');
-    let stopped = 0, writes = 0, checks = 0;
-    await vm.runInNewContext('(async()=>{' + input + '})()', { groupView: null, folderNews: null,
+    let stopped = 0, writes = 0, checks = 0, begin = null;
+    // liveRights.first: with a read only folder the message waits until the program has confirmed its check; the refusal has to hold then as well.
+    for (const waits of [false, true]) {
+    begin = null;
+    await vm.runInNewContext('(async()=>{' + input + '})()', { groupView: null, folderNews: null, liveRights: { first: send => { if (waits) begin = send; else send(); } },
       child: { stdin: { on() {}, write() { writes++; }, end() {} } }, spawnFence: { assert() { checks++; throw Error('late change'); } },
       SessionExecutionHooks: { assertDispatch: (owner, fence) => fence.assert() }, executionOwner: {}, session: { id: 'b' },
       interactive: true, adapter: {}, fullPrompt: '', buildUserEnvelope: text => ({ text }), logEvent() {}, stopSession: () => { stopped++; } });
-    ok(checks === 1 && writes === 0 && stopped === 1, 'Claude late refusal sends no prompt and follows original child stop/exit path');
+    if (waits) { ok(begin && checks === 1, 'a message that waits is not checked too early'); begin(); }
+    }
+    ok(checks === 2 && writes === 0 && stopped === 2, 'Claude late refusal sends no prompt and follows original child stop/exit path');
     // Real config fence and bounded material guard with a synthetic filesystem.
     const configContext = { fs: { statSync: () => ({ dev: 1n, ino: 1n, size: 1n, mtimeNs: 1n, ctimeNs: 1n }) }, paths: { config: 'cfg' }, configReadGeneration: 1 };
     const configFence = vm.runInNewContext(functionBlock(read('01-config.js'), 'configReadFence') + '\nconfigReadFence', configContext);

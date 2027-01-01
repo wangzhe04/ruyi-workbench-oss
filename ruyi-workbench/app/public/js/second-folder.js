@@ -20,7 +20,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
   const here = () => state.currentSession?.id || '';
   const warnClaude = () => !claudeCodeHidden() || isClaude();
   const say = view => {
-    if (view.held) return t('secondFolder.insideRead', { name: view.name });
+    if (view.held) return t('secondFolder.insideRead', { name: view.name }) + (view.open ? ' ' + t('secondFolder.insideClaude') : '');   // open: its last Claude Code did not take up the check
     if (['gone', 'moved', 'own', 'inside'].includes(view.state)) return t('secondFolder.' + view.state, { name: view.name });
     if (view.state !== 'ok') return t(view.off ? 'secondFolder.readOff' : 'secondFolder.closed', { name: view.name });
     return t(view.edit ? 'secondFolder.edit' : view.off ? 'secondFolder.writeOff' : 'secondFolder.read', { name: view.name });

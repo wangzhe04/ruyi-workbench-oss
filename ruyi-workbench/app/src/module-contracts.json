@@ -1211,6 +1211,13 @@
         },
         {
           "provider": "01d-win-cmdline.js",
+          "symbol": "CMD_EXE_LINE_LIMIT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
           "symbol": "isBatchLauncher",
           "kinds": [
             "call"
@@ -3425,10 +3432,10 @@
         "BRIDGED_STEP_LIST_ARGS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
-        "CLI_CHECK_FAILED",
-        "CLI_OWN_DATA",
-        "CLI_PLACE_UNKNOWN",
-        "CLI_SETTINGS",
+        "CLI_FAST_MS",
+        "CLI_REASONS",
+        "CLI_SIDE_AGAIN_MS",
+        "CLI_SIDE_MS",
         "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
@@ -3483,10 +3490,18 @@
         "buildOpenSpawn",
         "buildRevealSpawn",
         "classifyCodeEditorExecutable",
+        "claudeSettingAt",
         "cleanupExternalDiffCache",
+        "cliDisk",
+        "cliDiskCall",
+        "cliHeldByConnector",
         "cliHeldPlace",
         "cliHeldWrite",
+        "cliLookUps",
+        "cliReason",
+        "cliSays",
         "cliShareUnknown",
+        "cliSpellings",
         "cliWriteCheck",
         "cliWritePaths",
         "cliWriteTarget",
@@ -3515,7 +3530,6 @@
         "invalidFileName",
         "isAutoLoadedLaunchConfigPath",
         "isBrowserDocumentTarget",
-        "isClaudeSetting",
         "isDesktopComponentTool",
         "isOsCriticalPath",
         "isProgramFilePath",
@@ -3568,6 +3582,7 @@
         "resolvePreferredCodeEditor",
         "resolveWorkspace",
         "sensitiveFileIdentities",
+        "setsHooks",
         "statTimed",
         "stewardAssignmentReceipt",
         "stripWin32VerbatimPrefix",
@@ -3575,6 +3590,7 @@
         "switchedOffWriteFolder",
         "uncHostAndPath",
         "uncIsLocalHost",
+        "uncWorkspaceRootNames",
         "userHomeFolders",
         "userHomePersistenceHit",
         "userHomePersistenceTargets",
@@ -4390,6 +4406,7 @@
         "classifyMcpError",
         "claudeProviderTailSince",
         "claudeResumeRouteKey",
+        "claudeTaskNews",
         "claudeTaskNotificationTag",
         "clearPendingPermissions",
         "clearPendingPlans",
@@ -7757,11 +7774,14 @@
         "CLAUDE_CHECK_ANSWER_MS",
         "CLAUDE_CHECK_ID",
         "CLAUDE_CHECK_SECONDS",
-        "CLAUDE_COMMAND_MS",
         "CLAUDE_CONTROL_WAIT_MS",
+        "CLAUDE_GONE_MS",
         "CLAUDE_NEXT_MS",
+        "CLAUDE_QUIET_MS",
+        "CLAUDE_READY_MS",
         "CLAUDE_REST_MS",
-        "CLAUDE_SILENT_MS",
+        "CLAUDE_STILL_MS",
+        "CLAUDE_STOP_MS",
         "claudeControl",
         "claudeWorkLeft",
         "claudeWriteCheck",
@@ -7864,6 +7884,7 @@
         "ASR_FIX_SYSTEM_MERGE",
         "ASR_FIX_SYSTEM_TEXT",
         "CLAUDE_ENDPOINT_PRESETS",
+        "CLAUDE_RIGHTS_HOST",
         "KEY_MASK_PREFIX",
         "MCP_ARG_REDACTED_MARK",
         "MCP_START_FIELDS",
@@ -7884,6 +7905,8 @@
         "asrFixSanity",
         "asrHyperlinkReceipt",
         "asrUsesDashscopeNative",
+        "claudeAnswer",
+        "claudeCheckSaid",
         "claudeExtraDirs",
         "collectDisplayUrlRestores",
         "configForPage",
@@ -8248,6 +8271,14 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "writeToChild",
           "kinds": [
             "call"
@@ -8545,6 +8576,13 @@
           "symbol": "claudeResumeRouteKey",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "claudeTaskNews",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -13819,8 +13857,7 @@
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         },
         {
@@ -14173,6 +14210,20 @@
           "symbol": "EffortLevels",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "CLAUDE_RIGHTS_HOST",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "claudeCheckSaid",
+          "kinds": [
+            "call"
           ]
         },
         {

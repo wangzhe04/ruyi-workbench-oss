@@ -4092,6 +4092,7 @@ function stopSession(sessionId, reason = 'stopped') {
   clearPendingPlans(sessionId, `turn ${reason}`); // v0.9-S5: unblock a paused plan-mode turn on abort/stop (reject semantics)
   if (!entry) return false;
   entry.state = reason;
+  entry.letGo?.();   // 05: what it still asks gets no answer any more, and its input is not ended before it is gone
   if (entry.internalMcpGrant) InternalMcpHooks.revoke(entry.internalMcpGrant, entry);
   if (entry.executionOwner) entry.executionOwner.stopReason ||= reason;
   // Prefer the live ChildProcess handle; only fall back to taskkill by pid while the child is alive,
@@ -4245,6 +4246,43 @@ function parseClaudeEvent(evt) {
   }
 
   return [{ kind: 'unknown', raw: evt }];
+}
+
+// What one event says about work that goes on beside the answer (05a claudeWorkLeft). How a helper ends is read as above: by the envelope in a message, or by the result
+// of the call that started it. The program also says it itself (system events).
+// starts: { id, call, helper }. ends: { id, call } (call alone: the tool use that started it). wakes: a helper is written to; lost: that call reached nobody.
+// real: something moved. alive: only that something still runs. Everything else (state repeated, retries, limits, pings) is neither. mark: of a helper, what it has done so far.
+function claudeTaskNews(evt) {
+  const news = { starts: [], ends: [], wakes: [], lost: [], state: '', listed: null, mark: null, answer: false, failed: false, begins: false, real: false, alive: false };
+  const content = evt?.message?.content, parts = (Array.isArray(content) ? content : []).filter(part => part && typeof part === 'object');
+  if (evt?.type === 'result') { news.answer = news.real = true; news.failed = evt.is_error === true || evt.subtype !== 'success'; }
+  else if (evt?.type === 'stream_event') news.real = evt.event?.type !== 'ping';
+  else if (evt?.type === 'tool_progress') news.alive = true;
+  else if (evt?.type === 'assistant') {
+    news.real = true;
+    for (const part of parts) if (part.name === 'SendMessage' && part.input?.to) news.wakes.push({ id: String(part.input.to), call: part.id });
+  } else if (evt?.type === 'user') {
+    news.real = true;
+    for (const text of typeof content === 'string' ? [content] : parts.filter(part => part.type === 'text').map(part => part.text)) {
+      const done = parseClaudeTaskNotification(text);
+      if (done) news.ends.push({ id: done.taskId, call: done.toolUseId });
+    }
+    for (const part of parts) {
+      if (part.type !== 'tool_result') continue;
+      if (part.is_error) news.lost.push(part.tool_use_id);
+      if (!nativeClaudeAgentResultInfo(part.content, part.is_error).background) news.ends.push({ id: '', call: part.tool_use_id });
+    }
+  } else if (evt?.type === 'system') {
+    const over = evt.subtype === 'task_notification' || evt.subtype === 'task_updated' && /^(?:completed|failed|killed|stopped)$/.test(String(evt.patch?.status));
+    news.begins = evt.subtype === 'init';
+    if (evt.subtype === 'session_state_changed') news.state = evt.state === 'idle' ? 'idle' : 'running';
+    else if (evt.subtype === 'background_tasks_changed' && Array.isArray(evt.tasks)) news.listed = evt.tasks.map(task => String(task?.task_id || ''));
+    else if (evt.subtype === 'task_started') news.starts.push({ id: String(evt.task_id), call: evt.tool_use_id, helper: /agent|workflow|teammate/.test(String(evt.task_type)) });
+    else if (evt.subtype === 'task_progress') news.mark = { id: String(evt.task_id), text: JSON.stringify([evt.usage?.tool_uses, evt.usage?.total_tokens, evt.last_tool_name, evt.summary]) };
+    else if (over) news.ends.push({ id: String(evt.task_id), call: evt.tool_use_id });
+    news.real = over || evt.subtype === 'task_started';
+  }
+  return news;
 }
 
 // Claude CLI's native Agent/Task tool returns the child agent's final answer as the parent
