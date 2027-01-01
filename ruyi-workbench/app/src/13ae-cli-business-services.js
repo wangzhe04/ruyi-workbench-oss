@@ -280,10 +280,12 @@ async function cliQuestionService(body, { method = 'POST', trusted = false, owne
     const reg = ownerReg || activeChildren.get(sessionId);
     if (!reg || !reg.onEvent) return (apiFailure('question.no_active_turn', {}, 'no active UI stream to prompt', 409));
     const config = await readConfig(); ownerCheck();
-    ownerCheck(); const answer = await requestUserQuestion(sessionId, makeId('question'), body.questions, reg.onEvent, config.questionTimeoutMs, reg.questionContext || ''); ownerCheck();
+    // What the thread was given or has lost since it was last told goes along with the answer (13k2 news), as with the question of its own (05).
+    let news = null; ownerCheck(); const answer = await requestUserQuestion(sessionId, makeId('question'), body.questions, reg.onEvent, config.questionTimeoutMs, reg.questionContext || '', { before: async () => { news = await reg.memoryNews?.(); } }); ownerCheck();
+    news?.told(); const memory = news ? { workbenchMemory: news.text } : {};
     return (json(answer && answer.ok
-      ? { ok: true, answers: answer.answers, content: answer.content }
-      : { ok: false, error: (answer && (answer.error || answer.content)) || 'question cancelled' }));
+      ? { ok: true, answers: answer.answers, content: answer.content, ...memory }
+      : { ok: false, error: (answer && (answer.error || answer.content)) || 'question cancelled', ...memory }));
 
 }
 

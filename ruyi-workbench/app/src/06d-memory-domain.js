@@ -393,6 +393,12 @@ async function readMemoryItem(id, scope, cwd, opts = {}) {
 // opts.createdAt:换作用域(moveMemoryScope)时沿用原条目的创建时间 —— 只对「目标位置还没有文件」的新写生效,覆盖已有文件仍以盘上的为准。
 // opts.movedFrom:它原来在哪里。线程里 4.0 之前存下的行只记着地方,靠它认出搬走的那一条(00e threadMemoryLevel)。
 const memoryMovedFrom = text => String(text || '').split(' ').map(one => /^(global|project):([a-f0-9]{16})?:([A-Za-z0-9_-]{1,64})$/.exec(one)).filter(Boolean).filter((hit, i, all) => all.findIndex(one => one[0] === hit[0]) === i).slice(-24).map(([, scope, projectKey, id]) => ({ scope, id, ...(projectKey ? { projectKey } : {}) }));
+// The same text with other lines of these names at its top.
+function memoryTextWithLines(text, names, lines) {
+  const head = /^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n)(---[ \t]*(?:\r?\n|$))/.exec(text);
+  if (!head) return `---\n${lines.join('\n')}\n---\n\n${text}`;
+  return head[1] + [...head[2].split(/\r?\n/).filter(line => !names.some(name => new RegExp('^\\s*' + name + '\\s*:', 'i').test(line))), ...lines].join(head[3]) + head[3] + head[4] + text.slice(head[0].length);
+}
 const memoryMovedFromLine = rows => 'movedFrom: ' + rows.map(from => [from.scope, from.projectKey || '', from.id].join(':')).join(' ');
 // opts.alsoBorn: the same words were written down twice and one is left of the two (13bu): when the others were written first. Who was given one of those has this one.
 // opts.shown { createdAt, name }: the note that the person had before them when they wrote this. If another one stands there by now, it is left alone: nothing is saved.
@@ -1099,8 +1105,8 @@ async function listWorkbenchMemories(args, ctx) {
 }
 
 // What a memory tool gives back stands in the conversation from then on. If only a day is known of a note, or not even that, the answer names its project: another
-// one can have a note of the same id and day, and the thread can go over to that (13k2).
-const memoryWhose = (note, cwd) => { const born = threadMemoryBorn(note.createdAt); return note.scope === 'project' && (!born || threadMemoryDay(born)) ? { projectKey: memoryProjectKey(cwd) } : {}; };
+// one can have a note of the same id and day, and the thread can go over to that (13k2). So does one whose id meant another note in this folder before two projects were put together.
+const memoryWhose = (note, cwd) => { const born = threadMemoryBorn(note.createdAt); return note.scope === 'project' && (!born || threadMemoryDay(born) || memoryIdsSince(note.id, projectKeyForCwd(cwd)).length > 1) ? { projectKey: memoryProjectKey(cwd) } : {}; };
 // A program that keeps its conversation itself has read these (13k2). memoryRead: of the step that asked (07); otherwise it is the turn of the thread.
 const memoryToolRead = (ctx, session, notes) => { if (ctx?.memoryLiveRead === true) (ctx.memoryRead || activeChildren.get(session?.id)?.memoryRead)?.(notes); };
 async function readWorkbenchMemory(args, ctx) {
@@ -1603,9 +1609,10 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
       semanticKey = 'batch:' + proposal.items.map(memoryBatchItemKey).join(',');
       summary = proposal.items.map(item => item.name).join(' / ');
     }
+    const mayName = await Promise.all(open.map(item => memoryProposalTargetsAllowed(item, sid, cwd)));   // the name of a note that the thread does not have any more is not said again
     const label = item => item.name || (item.kind === 'relation_propose' ? '关系 ' + item.from + '→' + item.to : item.kind === 'relation_revoke' ? '撤销关系 ' + item.relationId : item.targetId) || '';
     prior = { carried: carried.map(label), replaced: replaced.map(label), // 自动候选不是用户要求记的:被顶掉就算了,不叫模型再提。
-      dropped: old.source === 'tool' ? open.filter(item => !carried.includes(item) && !replaced.includes(item)).map(label) : [] };
+      dropped: old.source === 'tool' ? open.filter((item, i) => !carried.includes(item) && !replaced.includes(item) && mayName[i]).map(label) : [] };
     // 不在新卡上的按条各记一行(之后再提同一条照样认得出);带过去的还没决定,不进历史。
     const gone = old.proposal.kind === 'memory_batch' ? { ...old, proposal: { ...old.proposal, items: old.proposal.items.filter(item => !carried.includes(item)) } } : old;
     if (!(carried.length && old.proposal.kind !== 'memory_batch')) state.history.push(...memoryProposalHistoryRows(gone, 'superseded', nowIso()));
@@ -1845,7 +1852,9 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd, shown) {
   try { await fsp.mkdir(destDir, { recursive: true }); } catch { /* 已存在 */ }
   await writeMemoryMeta(destDir, targetCwd);
   await withMemoryFolders(() => keepMemoryNoteHere(targetKey, safe));
-  memoryLibraryWriteGeneration++; try { await memoryBodyStore(destDir, safe).write(content); } finally { memoryLibraryWriteGeneration++; }   // authenticate source, then rebind to the destination project
+  // It says where it was, as after a move to all projects (moveMemoryScope): a thread of that folder still knows it by that.
+  const moved = memoryTextWithLines(content, ['movedFrom'], [memoryMovedFromLine(memoryMovedFrom([parseFrontmatter(content).movedfrom, 'project:' + fromKey + ':' + safe].filter(Boolean).join(' ')))]);
+  memoryLibraryWriteGeneration++; try { await memoryBodyStore(destDir, safe).write(moved); } finally { memoryLibraryWriteGeneration++; }   // authenticate source, then rebind to the destination project
   // 3.4 忆1: the links go along, or an old note that was replaced comes back as if it were valid. A link moves with its second end.
   let links;
   try { links = await carryMemoryRelations(safe, memoryGroup(fromKey), memoryGroup(targetKey)); }
@@ -2657,6 +2666,9 @@ function renderMemoryTurn(entries, engine, config, conflicts, status, part = 're
   const { text, omitted, left = [] } = renderMemoryIndex(entries, engine, config, conflicts, { part });
   return { text: [buildMemoryCheckPrompt(status, config, omitted), text].filter(Boolean).join('\n'), left };
 }
+
+// For the line under the answer: of those given on purpose only the ones that had room.
+const memoryCheckFitted = (status, entries, left) => (status?.pinnedCount ? { ...status, pinnedCount: entries.filter(entry => entry.pinned && !left.includes(threadMemoryRowKey(entry))).length } : status);
 
 function memoryCoreLine(entry, marks) {
   const clean = value => neutralizeFenceTag(String(value || ''), 'workbench-memory-core').replace(/\s+/g, ' ').trim(); // P2-8: 单一事实源见 00-boot.js

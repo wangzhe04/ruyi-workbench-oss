@@ -298,7 +298,7 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
     now = again; library = again.library; await learn();
   };
   return {
-    core, index: text => { const fresh = texts().core; return fresh === core ? text : core && text.includes(core) ? text.replace(core, () => fresh) : [text, fresh].filter(Boolean).join('\n\n'); },
+    core, check: status => (status?.pinnedCount ? { ...status, pinnedCount: texts().left.filter(entry => entry.pinned).length } : status), index: text => { const fresh = texts().core; return fresh === core ? text : core && text.includes(core) ? text.replace(core, () => fresh) : [text, fresh].filter(Boolean).join('\n\n'); },
     refresh,
     // While it works: a word that is put in, or the answer to its question, takes along what is different since the last time it was told; null if nothing is.
     // handed(bare): the message has gone out; bare: as a command, without a word of them, so the first word after it takes them all along. told(): so has this. read(notes): it has read these with a tool.
@@ -306,7 +306,7 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
     news: async () => {
       if (!heard) return null;
       await refresh(); const fresh = texts(); if (fresh.is === heard.is) return null;
-      return { text: [fresh.core === heard.core ? '' : fresh.core, fresh.turn, noLonger(fresh.checked)].filter(Boolean).join('\n'), told: () => { heard = fresh; had.add(fresh.left); } };
+      return { text: [fresh.core === heard.core ? '' : fresh.core, fresh.turn, noLonger(fresh.checked)].filter(Boolean).join('\n'), told: () => { heard = fresh; had.add(fresh.left); if (fresh.core !== core) session.injectedIndexHash = null; } };   // null: the part that is sent once is another one now, so it goes again with the next message (05)
     },
     turn: () => { const { turn, checked } = texts(); return [turn, resumed && noLonger(checked)].filter(Boolean).join('\n'); },
     slash: (room = SLASH_NOTICE_ROOM) => {

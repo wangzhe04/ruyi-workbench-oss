@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 211,
-    "providedSymbols": 6604,
-    "requiredSymbols": 6818,
+    "providedSymbols": 6606,
+    "requiredSymbols": 6821,
     "edges": 1531,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -10888,6 +10888,7 @@
         "memoryCardOccupied",
         "memoryCardSame",
         "memoryCardTargets",
+        "memoryCheckFitted",
         "memoryConfigBytes",
         "memoryConflictTag",
         "memoryCoreLine",
@@ -10963,6 +10964,7 @@
         "memorySupersededMarks",
         "memorySupersededTag",
         "memorySureEntries",
+        "memoryTextWithLines",
         "memoryTimeBoundary",
         "memoryToolLibraryBaseline",
         "memoryToolLibraryCurrentFast",
@@ -11268,6 +11270,7 @@
           "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryRowKey",
           "kinds": [
+            "call",
             "read"
           ]
         },
@@ -25589,6 +25592,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "memoryCheckFitted",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "memoryExclusionSet",
           "kinds": [
             "call"
@@ -25625,6 +25635,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "readConfirmedSupersedeEdges",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "renderMemoryTurn",
           "kinds": [
             "call"
           ]
@@ -41269,6 +41286,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "memoryRetrievalKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryTextWithLines",
           "kinds": [
             "call"
           ]
@@ -63878,12 +63902,14 @@
       "symbols": [
         "buildMemoryConflictMap",
         "buildMemoryTurnSection",
+        "memoryCheckFitted",
         "memoryExclusionSet",
         "memoryIsExpired",
         "memoryLibraryFor",
         "memoryProjectDir",
         "memorySelectionSignature",
         "readConfirmedSupersedeEdges",
+        "renderMemoryTurn",
         "resolveMemoryPreflight"
       ],
       "direction": "backward"
@@ -67597,6 +67623,7 @@
         "memoryRelationChains",
         "memoryRelationsFile",
         "memoryRetrievalKey",
+        "memoryTextWithLines",
         "mutateMemoryUsageState",
         "readMemoryDir",
         "readMemoryRelations",

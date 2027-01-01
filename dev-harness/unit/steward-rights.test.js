@@ -1,6 +1,6 @@
 'use strict';
 // 4.0: how far the steward may go is one setting with three levels (stewardRightsV1: careful / usual / free; 06i STEWARD_RIGHTS, stewardRight).
-//   1 the table is the one the person agreed to (2026-12-31, and for 'usual' what he decided on 2027-01-01: it stays as it was). Whether it is true: steward-rights-table
+//   1 the table is the one the person agreed to (2026-12-31, and for 'usual' what he decided on 2027-01-01: it stays as it was; the memories of a thread came later). Whether it is true: steward-rights-table
 //   2 the whole table, walked: every act, every level, every combination of the facts, against rules written down here a second time
 //   3 what needs a yes each time, and the person's stops, hold at every level
 //   4 the setting: what it is when nothing or nonsense is stored; nobody but the person changes it; 'free' takes an explicit yes
@@ -21,7 +21,7 @@ const s = require('../lib/server-internals').loadServerInternals(['STEWARD_RIGHT
 const LEVELS = ['careful', 'usual', 'free'];
 const AGREED = {
   said: ['do', 'do', 'do'], carry: ['ask', 'do', 'do'], answer: ['ask', 'grounds', 'do'], allow: ['ask', 'rules', 'do'],
-  model: ['ask', 'never', 'do'], memory: ['ask', 'never', 'do'], shelve: ['ask', 'never', 'do'], own: ['never', 'never', 'do'],
+  model: ['ask', 'never', 'do'], memory: ['ask', 'said', 'do'], shelve: ['ask', 'never', 'do'], own: ['never', 'never', 'do'],
   folder: ['ask', 'auto', 'listed'], settings: ['ask', 'small', 'told'], widen: ['ask', 'said', 'said'], read: ['ask', 'lasting', 'undo'], heard: ['ask', 'outward', 'danger'],
 };
 const ACTS = Object.keys(AGREED).filter(act => !['read', 'heard'].includes(act));
@@ -38,7 +38,7 @@ test('every act at every level, with every combination of the facts', () => {
   // The same rules in other words: first what is not possible, then the person's own press, then what always asks, then the level.
   const should = (act, level, f) => {
     const ownWork = act === 'own';
-    if (ownWork && level !== 'free' || ['model', 'memory', 'shelve'].includes(act) && level === 'usual') return 'never';
+    if (ownWork && level !== 'free' || ['model', 'shelve'].includes(act) && level === 'usual') return 'never';
     if (f.pressed) return 'do';
     if (f.always) return 'ask';
     if (!f.said && (f.held || f.viewing)) return 'ask';

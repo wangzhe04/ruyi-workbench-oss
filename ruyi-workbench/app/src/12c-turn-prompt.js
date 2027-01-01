@@ -128,7 +128,8 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   const skillChars = Math.min(24000, Math.floor(providerConversationContextWindow(config, provider, model) * 0.12));
   let currentProjectMemory = projectMemory, currentSkillEntries = enabledSkillEntries, currentPlaybookEntries = playbookEntries;
   let promptMemoryEntries = enabledMemoryEntries, promptMemoryConflicts = enabledMemoryConflicts, promptMemoryStatus = memoryPreflight.status;
-  let memoryTurnTail = stewardVolatile ? '' : buildMemoryTurnSection(enabledMemoryEntries, 'openai', config, enabledMemoryConflicts, memoryPreflight.status);
+  const firstTail = stewardVolatile ? { text: '', left: [] } : renderMemoryTurn(enabledMemoryEntries, 'openai', config, enabledMemoryConflicts, memoryPreflight.status), memoryCheck = memoryCheckFitted(memoryPreflight.status, enabledMemoryEntries, firstTail.left);
+  let memoryTurnTail = firstTail.text;
   let turnVolatile, budgetPrompt, budgetPromptFull, stateNotes = [];
   const countKeptNotes = () => {
     const own = memoryTurnTail ? budgetPrompt + '\n\n' + memoryTurnTail : budgetPrompt;
@@ -257,7 +258,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   };
   const memoryNotes = () => [...memoryLibrary.byKey.values(), ...enabledMemoryEntries];   // those that can stand in a request, for who looks whether one has run out (13k2 memoryWatch)
   return { lastCheck, memoryNotes, memoryStays, refreshMemory: refreshMemoryPromptScope, refreshSkills: refreshCachePromptScope, refreshPolicy: () => { if (resourceUsage && refreshResourcePolicy()) renderPromptLayers(); },
-    budget: () => budgetPromptFull, recount: () => { if (keepsNotes) countKeptNotes(); }, memoryCheck: memoryPreflight.status, cacheLayers: useCachePromptLayers };
+    budget: () => budgetPromptFull, recount: () => { if (keepsNotes) countKeptNotes(); }, memoryCheck, cacheLayers: useCachePromptLayers };
 }
 // The request itself: the conversation with everything that belongs to it, in the words of the protocol.
 //   build(withTools, …)             the body of one request. It asks the prompt for its layers only after its last await

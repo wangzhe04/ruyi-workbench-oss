@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 211 | 6604 | 6818 | 1531 | 66 | 0 | 1 |
+| 211 | 6606 | 6821 | 1531 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -120,7 +120,7 @@
 | 102 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 103 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 104 | `06i-steward-core.js` | engine | 278 | 4 | 3 |
-| 105 | `06d-memory-domain.js` | engine | 267 | 101 | 17 |
+| 105 | `06d-memory-domain.js` | engine | 269 | 101 | 17 |
 | 106 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 8 |
 | 107 | `06e-mission-domain.js` | engine | 5 | 17 | 5 |
 | 108 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
@@ -152,7 +152,7 @@
 | 134 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
 | 135 | `12-tool-dispatch.js` | tools | 219 | 317 | 35 |
 | 136 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
-| 137 | `12c-turn-prompt.js` | tools | 3 | 70 | 23 |
+| 137 | `12c-turn-prompt.js` | tools | 3 | 72 | 23 |
 | 138 | `12d-turn-send.js` | tools | 8 | 34 | 14 |
 | 139 | `12e-turn-tools.js` | tools | 8 | 100 | 17 |
 | 140 | `12f-turn-setup.js` | tools | 6 | 52 | 17 |
@@ -178,7 +178,7 @@
 | 160 | `13q-steward-runner-turn.js` | transport | 91 | 136 | 26 |
 | 161 | `13h-steward-runner.js` | transport | 7 | 63 | 17 |
 | 162 | `13br-thread-say.js` | unclassified | 5 | 29 | 8 |
-| 163 | `13bu-memory-folders.js` | unclassified | 38 | 68 | 10 |
+| 163 | `13bu-memory-folders.js` | unclassified | 38 | 69 | 10 |
 | 164 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 165 | `13bt-thread-folder.js` | unclassified | 22 | 57 | 13 |
 | 166 | `13bw-model-choice.js` | unclassified | 1 | 24 | 8 |
@@ -894,7 +894,7 @@
 | `12c-turn-prompt.js` | `05-claude-engine.js` | backward | `memoryPreflightMustPropagate` |
 | `12c-turn-prompt.js` | `06-provider-engine.js` | backward | `appendTurnPolicies`, `buildStableSystemPrompt`, `buildVolatileParts`, `evalPlaybookAvailability`, `loadAllPlaybooks`, `neutralizeAuthoredText`, `readProjectMemory`, `secondFolderOf` |
 | `12c-turn-prompt.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
-| `12c-turn-prompt.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `memoryExclusionSet`, `memoryIsExpired`, `memoryLibraryFor`, `memoryProjectDir`, `memorySelectionSignature`, `readConfirmedSupersedeEdges`, `resolveMemoryPreflight` |
+| `12c-turn-prompt.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `memoryCheckFitted`, `memoryExclusionSet`, `memoryIsExpired`, `memoryLibraryFor`, `memoryProjectDir`, `memorySelectionSignature`, `readConfirmedSupersedeEdges`, `renderMemoryTurn`, `resolveMemoryPreflight` |
 | `12c-turn-prompt.js` | `06i-steward-core.js` | backward | `StewardHooks` |
 | `12c-turn-prompt.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `folderNewsOf`, `keptTurnNoteEntries`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject`, `workspaceNewsBySession`, `workspaceNewsKey` |
 | `12c-turn-prompt.js` | `07-autonomy.js` | backward | `getAgentRoleLibrary`, `projectActionModelView` |
@@ -1236,7 +1236,7 @@
 | `13bu-memory-folders.js` | `02-session-store.js` | backward | `sealedFileOnly`, `sealedFilesIn` |
 | `13bu-memory-folders.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `13bu-memory-folders.js` | `04-permission-runtime.js` | backward | `logEvent` |
-| `13bu-memory-folders.js` | `06d-memory-domain.js` | backward | `MEMORY_NOTE_CHANGED`, `addMemoryRelations`, `cleanMemoryDate`, `dropMemoryRelations`, `findMemoryProposalDuplicate`, `fmVal`, `memoryAlsoBorn`, `memoryBodyIsWorkDataError`, `memoryBodyStore`, `memoryFailureResponse`, `memoryLibraryChanged`, `memoryLibraryWriteGeneration`, `memoryMovedFrom`, `memoryMovedFromLine`, `memoryNoteLost`, `memoryPathStamp`, `memoryRelationChains`, `memoryRelationsFile`, `memoryRetrievalKey`, `mutateMemoryUsageState`, `readMemoryDir`, `readMemoryRelations`, `readMemoryUsageState` |
+| `13bu-memory-folders.js` | `06d-memory-domain.js` | backward | `MEMORY_NOTE_CHANGED`, `addMemoryRelations`, `cleanMemoryDate`, `dropMemoryRelations`, `findMemoryProposalDuplicate`, `fmVal`, `memoryAlsoBorn`, `memoryBodyIsWorkDataError`, `memoryBodyStore`, `memoryFailureResponse`, `memoryLibraryChanged`, `memoryLibraryWriteGeneration`, `memoryMovedFrom`, `memoryMovedFromLine`, `memoryNoteLost`, `memoryPathStamp`, `memoryRelationChains`, `memoryRelationsFile`, `memoryRetrievalKey`, `memoryTextWithLines`, `mutateMemoryUsageState`, `readMemoryDir`, `readMemoryRelations`, `readMemoryUsageState` |
 | `13bu-memory-folders.js` | `06da-memory-folders.js` | backward | `MEMORY_KEY_RE`, `MemoryFolderHooks`, `isMissing`, `keepMemoryNoteHere`, `lookAtFolder`, `memoryFolderRows`, `memoryFolderSettled`, `memoryGroup`, `memoryGroupDir`, `memoryGroupHasNotes`, `memoryGroupPath`, `memoryGroups`, `memoryNoteIds`, `memoryNotesOnTheWay`, `memoryProjectFolders`, `memoryProjectKey`, `memoryProjectOfGroup`, `memoryProjectOfKey`, `memoryProjectStations`, `projectKeyForCwd`, `sameFolderId`, `settleMemoryFolder`, `updateMemoryFolder`, `withMemoryFolders` |
 | `13bu-memory-folders.js` | `12-tool-dispatch.js` | backward | `parseFrontmatter` |
 | `13bu-memory-folders.js` | `13-http-router.js` | backward | `memoryRequestFolder` |

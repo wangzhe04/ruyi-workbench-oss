@@ -41,9 +41,8 @@ function memoryTextAlso(text, other) {
   const own = parseFrontmatter(text), from = parseFrontmatter(other), born = memoryAlsoBorn([own.alsoborn, from.alsoborn, from.createdat].filter(Boolean).join(' ')).filter(at => at !== cleanMemoryDate(own.createdat));
   const moved = memoryMovedFrom([own.movedfrom, from.movedfrom].filter(Boolean).join(' ')), was = [memoryAlsoBorn(own.alsoborn), memoryMovedFrom(own.movedfrom)];
   if (JSON.stringify([born, moved]) === JSON.stringify(was)) return text;
-  const more = [...(born.length ? ['alsoBorn: ' + born.join(' ')] : []), ...(moved.length ? [memoryMovedFromLine(moved)] : [])], head = /^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n)(---[ \t]*(?:\r?\n|$))/.exec(text);
-  if (!head) return `---\n${more.join('\n')}\n---\n\n${text}`;
-  return head[1] + [...head[2].split(/\r?\n/).filter(line => !/^\s*(?:alsoBorn|movedFrom)\s*:/i.test(line)), ...more].join(head[3]) + head[3] + head[4] + text.slice(head[0].length);
+  const more = [...(born.length ? ['alsoBorn: ' + born.join(' ')] : []), ...(moved.length ? [memoryMovedFromLine(moved)] : [])];
+  return memoryTextWithLines(text, ['alsoBorn', 'movedFrom'], more);
 }
 // Is this the same note twice (a move that was cut off, or the same file taken over in two checkouts)? A day alone, written by hand, does not say so. Nor does the time
 // of writing if they say different things and neither is the later one: somebody has written into one of the files.

@@ -28,7 +28,7 @@ export const showThreadMemory = answer => showHere(answer);
 
 export function createThreadMemory({ chip, host, open, apiErrText = error => String(error?.message || error || ''), changed = () => {} } = {}) {   // changed(view): each answer, for the switches of the library below
   let view = null, seq = 0, adding = false, words = '', choices = [], shown = LIST_STEP, busy = false, wants = '', all = false, touched = '';   // wants: where the keyboard goes with the next drawing; touched: the line that was changed last stays in sight
-  let composing = false, late = null, looking = 0;   // looking: how many questions for the choices are on their way. composing: a word is being put together in the search (Chinese input), or an answer is on its way: what comes in meanwhile waits. late: the revisions that were named ('' for something else than this thread)
+  let composing = false, undrawn = false, late = null, looking = 0;   // looking: how many questions for the choices are on their way. composing: a word is being put together in the search (Chinese input), or an answer is on its way: what comes in meanwhile waits. late: the revisions that were named ('' for something else than this thread)
   const catchUp = () => { const waited = late; late = null; if (waited?.some(rev => rev !== view?.fields?.memoryRevision)) void refresh(); };
   // Stays in the page while the list is drawn anew: a status line that comes and goes with its text in it is not read out.
   const body = el('div', 'thread-memory-body'), said = el('p', 'sr-only'); said.setAttribute('role', 'status'); host?.replaceChildren(body, said);
@@ -45,10 +45,10 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
   }
   async function refresh() {
     const now = thread(), mine = ++seq; late = null;
-    if (view && view.sessionId !== now) { view = null; adding = false; words = ''; choices = []; shown = LIST_STEP; all = false; touched = ''; tell(''); draw(); }
+    if (view && view.sessionId !== now) { composing = false; view = null; adding = false; words = ''; choices = []; shown = LIST_STEP; all = false; touched = ''; tell(''); draw(); }
     if (!now) return draw();
     const whole = adding; if (whole) looking++;
-    try { const got = await api(url(whole ? { choices: '1' } : {})).finally(() => { if (whole) looking--; }); if (thread() === now) { if (composing) (late ||= []).push(''); else take(got, mine === seq); } } catch (error) { if (mine === seq) { if (error?.status === 404) view = null; draw(); } }   // no line: what was there last stays, and the keyboard in it
+    try { const got = await api(url(whole ? { choices: '1' } : {})).finally(() => { if (whole) looking--; }); if (thread() === now) take(got, mine === seq); } catch (error) { if (mine === seq) { if (error?.status === 404) view = null; draw(); } }   // no line: what was there last stays, and the keyboard in it
   }
   const buttonOf = row => `[data-key="${CSS.escape(keyOf(row))}"] button`;
   // The list is drawn anew with every answer, also while somebody goes through it with the keyboard: the same place in the new one.
@@ -97,12 +97,13 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
       }
     };
     search.oninput = () => { words = search.value; shown = LIST_STEP; fill(); };
-    search.addEventListener('compositionstart', () => { composing = true; }); search.addEventListener('compositionend', () => { composing = false; catchUp(); });
-    box.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); adding = false; words = ''; shown = LIST_STEP; wants = '.thread-memory-plus'; draw(); catchUp(); } };
+    search.addEventListener('compositionstart', () => { composing = true; }); search.addEventListener('compositionend', () => { composing = false; if (undrawn) draw(); catchUp(); });
+    box.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); composing = adding = false; words = ''; shown = LIST_STEP; wants = '.thread-memory-plus'; draw(); catchUp(); } };
     fill(); box.append(search, list); return box;
   }
   function draw() {
-    composing = false;   // the search is a new one with each drawing
+    if (composing && document.activeElement?.matches?.('input') && body.contains(document.activeElement)) return void (undrawn = true);   // with each drawing the search is a new one, and half a word would be lost
+    composing = undrawn = false;
     if (chip) {
       chip.hidden = !view;
       const label = !view ? '' : view.mode === 'off' ? t('threadMemory.chip.off') : view.count ? t('threadMemory.chip', { count: view.count }) : t('threadMemory.chip.none');

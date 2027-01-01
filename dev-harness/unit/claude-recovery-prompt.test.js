@@ -8,7 +8,7 @@ const source = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbenc
 const cli = source('05-claude-engine');
 const runtime = source('04-permission-runtime');
 const history = sliceBlock(cli, 'const crossEngineGap =', 'const historyRecoveryInjected');
-const prompt = sliceBlock(cli, 'const currentUserEnvelope =', 'const fullPrompt =');
+const prompt = sliceBlock(cli, 'const currentUserEnvelope =', '// cmd8191 防线②');
 const retry = bracedBlock(cli, 'return runClaudeTurn(');
 assert.ok(history && prompt && retry);
 
@@ -16,7 +16,7 @@ async function assemble(session, { message = 'continue', resume = true, missing 
   const EventStreamHooks = {};
   const scope = {
     session, message, basePrompt: message, config: { autoResumeClaudeSessions: resume },
-    slashCommand: message.startsWith('/'), memoryTurnCheck: '', indexInjection: '', missing,
+    slashCommand: message.startsWith('/'), memory: { turn: () => '', index: text => text }, indexInjection: '', missing,
     agentCliRetired: () => false, CLAUDE_RECOVERY_HISTORY_CHARS: 24000, CLAUDE_RECOVERY_MESSAGE_CHARS: 4000,
     ObservationRecoveryHooks: { sealRuntimeText: async (_, text) => text },
     EventStreamHooks, sessionDeleteTombstones: new Set(), backgroundJobText: job => job.text,
@@ -30,7 +30,7 @@ async function assemble(session, { message = 'continue', resume = true, missing 
     ...helpers, drain + ';', 'const recoveryCopy = buildClaudeRecoveryHistory;', functionBlock(cli, 'recoveryAfterSummary'),
     'return (async function runClaudeTurn({ _recoveryHistoryOverride = null, _agentDeliveries = null, _resumeRecoveryAttempt = false }) {',
     history, prompt,
-    'if (!missing || _resumeRecoveryAttempt) return assembledPrompt;',
+    'if (!missing || _resumeRecoveryAttempt) return promptNow();',
     "session.messages.push({ role: 'user', content: message }); session.claudeSessionId = null;",
     retry + ');', '})({});',
   ].join('\n'))(...Object.values(scope));

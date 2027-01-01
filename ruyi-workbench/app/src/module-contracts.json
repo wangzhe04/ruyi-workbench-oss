@@ -10666,6 +10666,7 @@
         "memoryCardOccupied",
         "memoryCardSame",
         "memoryCardTargets",
+        "memoryCheckFitted",
         "memoryConfigBytes",
         "memoryConflictTag",
         "memoryCoreLine",
@@ -10741,6 +10742,7 @@
         "memorySupersededMarks",
         "memorySupersededTag",
         "memorySureEntries",
+        "memoryTextWithLines",
         "memoryTimeBoundary",
         "memoryToolLibraryBaseline",
         "memoryToolLibraryCurrentFast",
@@ -11046,6 +11048,7 @@
           "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryRowKey",
           "kinds": [
+            "call",
             "read"
           ]
         },
@@ -25303,6 +25306,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "memoryCheckFitted",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "memoryExclusionSet",
           "kinds": [
             "call"
@@ -25339,6 +25349,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "readConfirmedSupersedeEdges",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "renderMemoryTurn",
           "kinds": [
             "call"
           ]
@@ -40931,6 +40948,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "memoryRetrievalKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryTextWithLines",
           "kinds": [
             "call"
           ]

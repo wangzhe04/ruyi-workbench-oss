@@ -170,7 +170,7 @@ function planThreadMemory({ session, cwd, registry }, choices, { give = [], take
     if (!entry) return skipped.push({ id, reason: 'not_found' });
     const outcome = changeThreadMemory(draft, { act, entry, by: 'steward', why }, library);
     if (!outcome.fields) return skipped.push({ id, reason: outcome.refused || 'not_changed' });
-    Object.assign(draft, outcome.fields); steps.push({ act, entry, why, version: row ? row.version : '', says: row ? says(row) : id });
+    Object.assign(draft, outcome.fields); steps.push({ act, entry, why, key: row ? threadMemoryRowKey(row) : '', version: row ? row.version : '', says: row ? says(row) : id });
   };
   for (const step of bound) { const row = choiceOf(step.entry); if (row || step.act === 'take' && !stewardMemoriesNamed(choices, step.says).length) look(step.act, step.act === 'take' ? step.entry : threadMemoryRowOf(row, cwd), row, step.says, step.why); }
   for (const one of give) {
@@ -217,7 +217,7 @@ async function stewardBindMemoryAct(act, { session, config, trigger }) {
   if (wanted.wrong || !fresh && act.sessionId && act.sessionId !== target) return null;
   const thread = fresh ? await stewardThreadToBe(args, config) : await stewardThreadToRemember(args, config), plan = thread.fail ? { steps: [], skipped: [] } : planThreadMemory(thread, await stewardMemoryChoices(thread, config), wanted);
   // What he asked for and what does not go, if it is a note that is there: the person would take it for given.
-  const known = plan.skipped.length ? await stewardMemoryChoices(thread, config) : [], leftOut = [...new Set(plan.skipped.filter(row => ['excluded_by_person', 'fixed_by_person', 'memory_off', 'pinned_by_person', 'too_many', 'two_of_that_id'].includes(row.reason)).flatMap(row => stewardMemoriesNamed(known, row.id).filter(one => !plan.steps.some(step => threadMemoryRowKey(step.entry) === threadMemoryRowKey(one))).map(threadMemorySaysApart(known))))]
+  const known = plan.skipped.length ? await stewardMemoryChoices(thread, config) : [], leftOut = [...new Set(plan.skipped.filter(row => ['excluded_by_person', 'fixed_by_person', 'memory_off', 'pinned_by_person', 'too_many', 'two_of_that_id'].includes(row.reason)).flatMap(row => stewardMemoriesNamed(known, row.id).filter(one => !plan.steps.some(step => step.key === threadMemoryRowKey(one))).map(threadMemorySaysApart(known))))]
     .map(value => ({ labelKey: 'stewardShell.acts.memoryField.leftOut', label: '不在内', value })), dress = (one, rows) => (rows.length ? { ...one, confirmFields: [...(one.confirmFields || []), ...rows], confirmItems: [...(one.confirmItems || []), ...rows.map(row => row.label + '：' + row.value)] } : one);
   if (!plan.steps.length) return act.tool === STEWARD_MEMORY_SET ? null : dress({ ...act, args: bare }, leftOut);   // nothing would change; a message goes without them
   const outside = Boolean(stewardRightsNow.run(stewardRightsLevel(config), () => stewardCarryTaint({ session, sessionId: session?.id, config, trigger })));
