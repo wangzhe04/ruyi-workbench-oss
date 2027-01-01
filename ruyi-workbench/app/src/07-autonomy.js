@@ -2231,7 +2231,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job, fileImpact: facts.fileImpact,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, canUndo: canUndo === true, job, fileImpact: facts.fileImpact,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     if (pause && pause.enabled) {

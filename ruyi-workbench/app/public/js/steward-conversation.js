@@ -317,6 +317,8 @@ function serverActText(act, t) {
 const clipped = (text, max) => { const chars = [...text]; return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text; };
 // 回执行的名字。替用户放行危险命令的那一行要说清是哪一类、哪条线程（13q 的那句只有中文）。
 function serverReceiptText(row, t) {
+  // 4.0: what he did by himself with a free hand (13q STEWARD_HIMSELF_SAY says the same in Chinese).
+  if (['allow', 'answer', 'folder'].includes(row.result?.byHimself) && !row.result.exemptDelegation) { const at = row.about || /线程「(.+)」$/.exec(String(row.label || ''))?.[1] || ''; return t(`stewardShell.chat.himself.${row.result.byHimself}${at ? 'For' : ''}`, { title: at }); }
   const kinds = row.tool === 'steward_decide' && Array.isArray(row.result?.exemptDelegation?.categories) ? row.result.exemptDelegation.categories.map(one => stewardExemptCategoryLabel(one, t)) : [];
   if (!kinds.length) return actName(row.tool, row.args, t);
   const title = row.about || /线程「(.+)」$/.exec(String(row.label || ''))?.[1] || '';   // 老回执没有 about，标题写在那句话里

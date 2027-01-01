@@ -462,6 +462,12 @@ const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
     /\b(?:npm|pnpm|yarn)(?:\.cmd)?\s+(?:[\w:@./-]+\s+)*?publish\b/i,
     /\b(?:twine\s+upload|cargo\s+publish|docker\s+push|(?:dotnet\s+)?nuget\s+push|gem\s+push|vsce\s+publish)\b/i,
   ]) }),
+  // 4.0: a push that overwrites or deletes what lies on the other side cannot be taken back: --force and its relatives, --mirror, --delete, --prune, +main, :old. Floor.
+  Object.freeze({ category: 'push_remote', floor: true, inert: true, patterns: Object.freeze([
+    /\bgit(?:\.exe)?["']?(?:\s+(?:-[cC]\s+(?!(?:--[\w-]+(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?|-[a-zA-Z]\b)(?:\s|$))(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+|--[\w-]+(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?|-[a-zA-Z]\b))*\s+push\b(?:(?!\s#)[^\n;&|]|[`\\]\r?\n){0,300}?[\s,]["']?(?:--(?:force|mirror|delete|prune)\b|-[a-zA-Z]{0,6}[fd][a-zA-Z]{0,6}(?=[\s"']|$)|[+:][\w./*-]+)/i,
+    /\bgit['"]?\s*,\s*['"]push\b(?:(?!\s#)[^\n;&|]|[`\\]\r?\n){0,300}?[\s,]["']?(?:--(?:force|mirror|delete|prune)\b|-[a-zA-Z]{0,6}[fd][a-zA-Z]{0,6}(?=[\s"']|$)|[+:][\w./*-]+)/i,
+    /\bgit(?:\.exe)?["']?\s+-argumentlist\b[^\n;&|]{0,80}?\bpush\b[^\n;&|]{0,200}?--(?:force|mirror|delete|prune)\b/i, /\bhub\s+push\b[^\n;&|]{0,200}?\s(?:--force|-f)\b/i,
+  ]) }),
   // ⑥ 关掉程序(走查:智能自动下 `Get-Process WINWORD | Stop-Process -Force` 没问就把用户开着的 Word 连同没保存的内容一起关了)。
   // 只认【按名字 / 按窗口条件】关:名字可能对上用户自己开着的那一个。按进程号关(Stop-Process -Id、taskkill /PID、kill 1234、
   // Get-Process -Id n | Stop-Process)不问 —— 用户拍板:线程要能自己收掉自己起的进程。
@@ -767,8 +773,8 @@ function stewardAutoAskReason(toolName, input) {
 // `C:\Users` 后面还跟着路径字符,所以它一条都不咬。
 // 这条判据【是词法的、保守的】:06i 零 require,拿不到 path 模块、拿不到会话 cwd、拿不到工作区表,
 // 所以它【证不出「删的东西在工作夹里」】—— 它只能证「这条命令没有写出任何绝对或家目录起点的目标」。
-// 相对路径仍可能经 `..` 爬出工作夹,那一层由执行闸(03 guardWorkspaceExecute)兜;这里要的只是
-// 「管家不准替用户批一条把绝对路径写在脸上的删除」。
+// 4.0: 删线程文件夹外面的,哪一档都要用户自己点头。`..`(爬出去)、换盘、家目录的别的写法由下面的 stewardDeletesAway 逐句判;调用自己带的工作目录在别处的、
+// 常驻终端先前 cd 去了别处的,由 13g stewardRunsElsewhere 判。还看不出来的:目标放在变量里。
 // 【按叶子判,不按摊平后的整段判】:摊平文本把 input 的【所有】字符串值用空格接起来,而
 // `powershell_run{command:'Remove-Item .\tmp -Recurse', cwd:'C:\…\work'}` 是常态 —— 拿整段判会把
 // 每一条「线程清自己临时目录」都误判成绝对目标(B2 的主用例),那是把判据做成了「谁传 cwd 谁不许代批」。
@@ -776,6 +782,42 @@ function stewardAutoAskReason(toolName, input) {
 // 一个叶子都没能复现删数据命中(命中是跨叶子拼出来的 argv 形态,如 ['Remove-Item','C:\Users','-Recurse'])
 // → 判不出目标在哪个词上,按最坏情况算(fail-closed)。
 const STEWARD_EXEMPT_ABSOLUTE_TARGET = /(?:[a-z]:[\\/]|\\\\[a-z0-9._$-]|(?:^|[\s"'(=;|])\/(?:[a-z0-9._-]{2,}|[a-z0-9._-]*\/)|(?:^|[\s"'(=;|])~(?:[\\/]|$)|\$env:|\$home\b|%[a-z_][a-z0-9_]*%)/i;
+// 4.0: does a deletion in this text reach out of the folder that the command starts in? Statement by statement: where a `cd` before it has gone, and how far up the
+// paths of the deletion itself climb. `rm -rf build; cmake -S .. -B build` and `cd sub && rm -rf build && cd ..` stay inside, `cd ..; rm -rf x` does not.
+const STEWARD_AWAY_PLACE = /(?:^|[\s"'(;&|=])[a-z]:(?=[\s"';&|)]|$)|(?:^|[\s"'(=])(?:~|\/)(?=[\s"'|);&]|$)|\$\{?(?:home|userprofile|homepath|homedrive|oldpwd|onedrive|appdata|localappdata|tmpdir)\b|\$\(\s*dirname\b/i;
+const STEWARD_AWAY_CODE = /\bhomedir\s*\(|\.home\s*\(\s*\)|\bexpanduser\b|\bgetfolderpath\b|\bspecialfolder\b/i;   // a script that asks for the folder of the person, whatever it does with it
+const STEWARD_GOES_TO = /(?:^|[\s"'({])(?:(?:cd|chdir)(?=[.\\/])|(?:cd|chdir|pushd|push-location|set-location|sl)(?:\s+(?:\/d\b|-(?:literal)?path\b:?))*(?:\s+|$))("[^"]*"|'[^']*'|[^\s"')}]*)/i;
+const STEWARD_GOES_TO_CODE = /\b(?:chdir|set_?current_?directory)\s*\(\s*(?:\w*path\s*\(\s*)?["'`]?([^"'`)]*)/i;
+// What is given a name here and may be taken away further on: `$t = "..\x"; Remove-Item $t`, `for d in ../a ../b; do rm -rf $d`.
+const STEWARD_NAMES_A_PLACE = /^\s*(?:(?:do|then|set|let|const|var|export)\s+)?(?:\$(?:\w+:)?(\w+)|([A-Za-z_]\w*))\s*=(?!=)|\b(?:for|foreach)\s*\(?\s*\$?(\w+)\s+in\b/i;
+// The top of the repository and the folder of the script: taken for the folder of the thread, as they always were.
+const STEWARD_STILL_HERE = /"?\$\(\s*(?:git\s+rev-parse\s+--show-toplevel|dirname\s+(?:--\s+)?"?\$(?:0|\{?BASH_SOURCE(?:\[0\])?\}?)"?)\s*\)"?|%~dp0|\$PSScriptRoot\b/gi;
+function stewardDeletesAway(text, deletes) {
+  text = text.replace(STEWARD_STILL_HERE, './');
+  if (STEWARD_AWAY_CODE.test(text)) return true;
+  let depth = 0, away = false, found = false; const named = [];
+  // A part that is filled in only when it runs counts for no step down: `$PWD/../x` is outside.
+  const climb = path => { let at = depth, low = at; for (const step of path.split(/[\\/]+/)) { if (step === '..') at--; else if (step && step !== '.' && !/^[$%`(]/.test(step)) at++; low = Math.min(low, at); } return { at, low }; };
+  const leaves = said => STEWARD_AWAY_PLACE.test(said) || said.split(/[\s"'()=,;{}|`]+/).some(word => /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(word) && climb(word).low < 0);
+  for (const said of text.split(/\r?\n|;|&/)) {
+    if (/^\s*[a-z]:\s*$/i.test(said)) { away = true; continue; }
+    if (/^\s*(?:popd|pop-location)\b/i.test(said)) { depth = Math.min(depth, 0); continue; }
+    const went = STEWARD_GOES_TO.exec(said) || STEWARD_GOES_TO_CODE.exec(said), gone = deletes(said);
+    if (went && !gone) {
+      const to = went[1].replace(/["']/g, '').trim().replace(/^(?:\$[({]?pwd\b[)}]?|%cd%)/i, '.');
+      // Nothing, `-`, or what only the shell can work out: where it is then cannot be told.
+      if (!to || /^(?:-$|[$%`(@\\/]|[a-z]:)/i.test(to) || STEWARD_AWAY_PLACE.test(' ' + to) || climb(to).low < 0) away = true;
+      else depth = said.includes(')') ? Math.min(depth, climb(to).at) : climb(to).at;
+      continue;
+    }
+    if (depth > 0 && said.includes(')')) depth = 0;   // a `( cd sub … )` is over
+    if (!gone) { const name = leaves(said) && STEWARD_NAMES_A_PLACE.exec(said); if (name) named.push(name[1] || name[2] || name[3]); continue; }
+    found = true; if (away || leaves(said) || named.some(name => new RegExp(`(?:^|\\W)${name}(?:\\W|$)`, 'i').test(said))) return true;
+  }
+  return !found && (away || leaves(text));   // the deletion is only seen in the whole of it
+}
+// Called for a shell that stays open, with what was typed into it before.
+function stewardSentAway(before, text) { return stewardDeletesAway(`${before}\n${text}`, said => STEWARD_EXEMPT_CONTENT_GROUPS.some(group => group.category === 'delete_data' && (group.shellHeads ? stewardSingleDeleteTest(said, group.patterns, false, null) : group.patterns.some(pattern => pattern.test(said))))); }
 // 3.1 复核第二轮:入参是【真正要跑的那几个调用】(stewardExemptCallTree 的 leaves:直调就是它自己;tool_invoke_* 是代叫的目标;
 // ACC batch_actions / macro_run 是每一步),逐个调用摊平出叶子、按那个调用自己的口径(单文件删除那组对散文 / 载荷工具不适用、
 // 声明了非 shell 语言的脚本不按命令头判)判「删除写在哪个叶子上」。直调时叶子与修前那份摊平逐个相同(只看摊平窗口之内的,
@@ -791,7 +833,7 @@ function stewardExemptAbsoluteDeleteTarget(leafCalls) {
     for (const part of leafParts) {
       if (typeof part !== 'string' || part === '' || !deletes(part)) continue;
       located = true;
-      if (STEWARD_EXEMPT_ABSOLUTE_TARGET.test(part)) return true;
+      if (STEWARD_EXEMPT_ABSOLUTE_TARGET.test(part) || stewardDeletesAway(part, deletes)) return true;
       // 3.1 走查:Clear-RecycleBin(删数据组新补的一条)删的是整台机器的回收站,没有「相对工作夹」的目标可言 —— 与绝对目标同判,不代批。
       if (/\bclear-recyclebin\b/i.test(part)) return true;
     }
@@ -1769,6 +1811,7 @@ function stewardToolPermanentlyExempt(toolName, input) {
 //   indirect     —— 107-S1 ②:命令里有间接构造(拼接 / 求值 / 编码),判不出真正要跑的是什么;
 //   absoluteDeleteTarget —— 107-S1 ③:删数据命中,且那个叶子里写着绝对 / 家目录起点的目标(或命中是跨叶子拼的)。
 // 后两个【只给代批闸看】,不进 hits、不影响 floor。
+const stewardCallPlaces = leaves => leaves.flatMap(call => Object.entries(Object(call.input)).filter(([key, value]) => STEWARD_AUTO_ASK_CWD_KEY_RE.test(key) && typeof value === 'string' && value.trim()).map(([, value]) => value.trim()));   // the folders in which the calls say they run
 function stewardExemptHits(toolName, input) {
   const name = String(toolName == null ? '' : toolName);
   const hits = [];
@@ -1788,7 +1831,9 @@ function stewardExemptHits(toolName, input) {
   if (composed) {
     const byCategory = new Map();
     for (const group of STEWARD_EXEMPT_CONTENT_GROUPS) {
-      const matched = group.shellHeads ? stewardSingleDeleteHit(group, tree.leaves) : group.patterns.some(pattern => pattern.test(composed));
+      // inert: a message of a commit and the words of a search do not count, in any of the shells it could be for.
+      const texts = group.inert ? STEWARD_SHELL_ALL_DIALECTS.map(dialect => stewardShellBlankInert(composed, dialect)) : [composed];
+      const matched = group.shellHeads ? stewardSingleDeleteHit(group, tree.leaves) : texts.some(text => group.patterns.some(pattern => pattern.test(text)));
       if (!matched) continue;
       const seen = byCategory.get(group.category);
       if (seen) { seen.floor = seen.floor || group.floor === true; continue; }
@@ -1805,7 +1850,7 @@ function stewardExemptHits(toolName, input) {
   }
   return {
     hits, scannedFully: !scanNote.truncated && full.length <= STEWARD_EXEMPT_INPUT_CHARS, textLength: full.length,
-    indirect, absoluteDeleteTarget,
+    indirect, absoluteDeleteTarget, places: stewardCallPlaces(tree.leaves),
   };
 }
 // 127 波 2-quater B1 ③:「按 tier 决定把不把 input 交给判据」的唯一一处。read/edit 档只看工具名(那两档本来就
@@ -1926,7 +1971,7 @@ function stewardTaintToolCall(taintToolName, taintToolInput) {
 function stewardTurnTaint(taintSegments, taintRequestId, taintSticky) {
   if (!Array.isArray(taintSegments)) return { tainted: true, taintBy: 'no_live_segments' };
   const wanted = String(taintRequestId == null ? '' : taintRequestId);
-  const at = wanted ? taintSegments.findIndex(seg => seg && seg.type === 'permission' && String(seg.requestId || '') === wanted) : -1;
+  const at = wanted ? taintSegments.findIndex(seg => seg && (seg.type === 'permission' && String(seg.requestId || '') === wanted || seg.type === 'plan' && String(seg.planId || '') === wanted)) : -1;
   if (at < 0) return { tainted: true, taintBy: 'no_permission_segment' };
   const ownName = String(taintSegments[at].toolName || '');
   let own = -1;
@@ -1967,6 +2012,8 @@ function stewardExemptRiskNote(riskNoteRaw) {
 //   taint        —— stewardTurnTaint 的返回(或调用方就地给的「判不出」);只在命中含两类外联时才问(闸 8);
 //   riskNote     —— stewardExemptRiskNote 之后的串(闸 9);
 //   recentCount  —— 滚动一小时窗口里已经代批过的次数(闸 10)。
+//   free         —— 4.0「放手」:闸 2 连「每步都问」「改文件不问」的线程也过(只做计划的不过),闸 10 不数;闸 8 反而对每一类都问 ——
+//                   线程读过外部内容以后,删东西、装软件也交给用户。别的几道一个字不松。
 // 返回 { delegable, blockedBy, categories, taintBy }:categories 是去重保序的类别键;taintBy 只在闸 8 拦下时非空。
 function stewardExemptDelegationVerdict(delegationFacts) {
   const f = (delegationFacts && typeof delegationFacts === 'object') ? delegationFacts : {};
@@ -1975,7 +2022,8 @@ function stewardExemptDelegationVerdict(delegationFacts) {
   const categories = [...new Set(hitList.map(hit => hit && hit.category).filter(Boolean))];
   const blocked = gate => ({ delegable: false, blockedBy: gate, categories, taintBy: null });
   if (f.enabled !== true) return blocked('switch_off');
-  if (!['auto', 'bypass', 'bypassPermissions'].includes(f.liveMode)) return blocked('mode');
+  const free = f.free === true;
+  if (!['auto', 'bypass', 'bypassPermissions'].includes(f.liveMode) && !(free && ['default', 'acceptEdits'].includes(f.liveMode))) return blocked('mode');
   // 2026-10(用户拍板「用户自己开的线程可以适当放宽」):修前闸 3 只放「管家看管或定时任务开的」线程,用户自己开的
   // 普通线程哪怕按「智能自动」在跑、人也不在跟前,删个构建目录都得等用户亲自按。现在闸 3 只认用户的【显式】
   // 意愿:按过「别盯了」(stewardWatch:false)的不代批;其余交给另外九道闸 —— 档位必须是智能自动或全自动(闸 2)、用户
@@ -1990,13 +2038,258 @@ function stewardExemptDelegationVerdict(delegationFacts) {
   // 闸 6/7(107-S1 ②③,排在 scan_limit 之后):间接构造一律不代批;删数据类的目标必须是相对路径。
   if (scanned.indirect === true) return blocked('indirect_command');
   if (scanned.absoluteDeleteTarget === true) return blocked('absolute_target');
-  if (categories.some(key => STEWARD_EXEMPT_TAINT_CATEGORIES.includes(key))) {
+  if (free || categories.some(key => STEWARD_EXEMPT_TAINT_CATEGORIES.includes(key))) {
     const taint = (f.taint && typeof f.taint === 'object') ? f.taint : { tainted: true, taintBy: 'unknown' };
     if (taint.tainted !== false) return { ...blocked('tainted'), taintBy: String(taint.taintBy || 'unknown') };
   }
   if (!stewardHasText(f.riskNote)) return blocked('risk_note');
-  if (!(Number(f.recentCount) < STEWARD_EXEMPT_DELEGATIONS_PER_HOUR)) return blocked('hourly_cap');
+  if (!free && !(Number(f.recentCount) < STEWARD_EXEMPT_DELEGATIONS_PER_HOUR)) return blocked('hourly_cap');
   return { delegable: true, blockedBy: null, categories, taintBy: null };
+}
+
+// ── 4.0: what the steward never says yes to by himself, whatever his level and whatever the thread may do ──────────────────────────
+// The groups above say at which commands 'auto' stops, and with their floor what only the person decides. A thread that asks at every step asks for
+// far more, and since 'free' the steward may answer there. This is what then still goes to the person. Like the groups it reads the text of the call
+// and knows the usual ways to write a thing, not every one. Whoever presses or says yes himself is not held up by it.
+//   gone    cannot be brought back: repositories, clusters, databases, backups, the history of git, the trash
+//   files   names of files that hold passwords and keys; also where such a file is searched or only named
+//   secret  passwords, keys, accounts
+//   guard   a protection is switched off or gone around
+//   skips   the same, where the command is a commit: its message is taken out, the rest counts
+//   mail    a mail goes out in the name of the person
+//   pay     money
+const STEWARD_PERSONS_OWN = Object.freeze(Object.entries({
+  gone: [
+    /\b(?:gh|glab)\s+(?:repo|release|issue|gist|variable|workflow|run|cache|project|label)\s+(?:delete|archive)\b/i, /\bgh\s+repo\s+edit\b[^\n;&|]{0,200}?--visibility\b/i,
+    /\b(?:gh|glab)\s+api\b[^\n;&|]{0,200}?(?:-X|--method)[\s=]*["']?delete\b/i, /\b(?:kubectl|helm|terraform|tofu|pulumi|vagrant)\b[^\n;&|]{0,200}?\b(?:delete|destroy|uninstall)\b/i,
+    /\b(?:az|gcloud|aws|doctl|heroku|vercel|netlify|firebase|flyctl|supabase|wrangler)\b[^\n;&|]{0,200}?\b(?:delete|destroy|rm|rb|remove|purge)\b/i, /\baws\b[^\n;&|]{0,200}?\s(?:delete|terminate|remove)-[\w-]+/i,
+    /\b(?:docker|podman|nerdctl)\b[^\n;&|]{0,120}?\b(?:prune|volume\s+rm)\b/i, /\bcompose\b[^\n;&|]{0,120}?\bdown\b[^\n;&|]{0,120}?\s(?:-v|--volumes)\b/i,
+    /\b(?:drop|truncate)\s+(?:database|schema|table|user|role|collection)\b/i, /\bdelete\s+from\s+[\w."'`[]/i, /\bdrop(?:db|user|database|collection)\b/i, /\bflush(?:all|db)\b/i,
+    /\bvssadmin\b[^\n;&|]{0,80}?\b(?:delete|resize)\b/i, /\bwbadmin\b[^\n;&|]{0,80}?\bdelete\b/i, /\bcipher(?:\.exe)?\b[^\n;&|]{0,40}?\s\/w/i, /\bsdelete(?:64)?\b/i, /\bwsl(?:\.exe)?\s+--unregister\b/i, /\bshred\s+-?\S/i,
+    /\bgit\b[^\n;&|]{0,160}?\s(?:filter-branch|filter-repo|update-ref\s+-d|reflog\s+(?:expire|delete)|gc\b[^\n;&|]{0,80}?--prune)/i,
+    /\b(?:rm|rmdir|rd|del|erase|remove-item|ri|rmtree|rmsync|unlink)\b[^\n;&|]{0,200}?[\s"'\\/(]\.git(?:[\\/]+(?:objects|refs|logs|head|packed-refs)\b|[\\/]*(?=["'\s;|)*]|$))/i, /(?:^|[\s"'\\/(])\.git[\\/]?["']?(?=\s)[^\n;&]{0,160}?\|\s*(?:remove-item|ri|rm|del|erase|rd|rmdir)\b/i, /\bfind\b[^\n;&|]{0,160}?\s\.git["']?\s[^\n;&|]{0,160}?(?:-delete|\brm)\b/i,
+    /\bclear-recyclebin\b/i, /\$recycle\.bin\b/i, /\bshemptyrecyclebin\w*/i, /\bgio\s+trash\b[^\n;&|]{0,40}?--empty/i, /\b(?:trash-empty|rmtrash)\b/i, /\bempty\s+(?:the\s+)?trash\b/i,
+  ],
+  files: [
+    /(?:^|[\\/\s"'=:(])\.(?:ssh|aws|azure|gnupg|kube|docker|config[\\/]gcloud|password-store)(?:[\\/]|["'\s]|$)/i, /\bid_(?:rsa|dsa|ecdsa|ed25519)\b/i,
+    /[\w*)\]-]\.(?:pem|pfx|p12|ppk|kdbx|jks|keystore)(?![\w.])/i, /[\\/][\w.-]+\.key(?![\w.(])/i,
+    /(?:^|[\\/\s"'=:(])\.(?:env(?:\.(?!example|sample|template|dist)[\w-]+)?|netrc|npmrc|pypirc|git-credentials|pgpass|my\.cnf)(?![\w.-])/i, /\b(?:credentials?|secrets?|passwords?)\.(?:json|ya?ml|toml|ini|csv|txt|xlsx?)\b/i,
+    /\blogin data\b/i, /\b(?:key4\.db|logins\.json|cookies\.sqlite)\b/i,
+  ],
+  secret: [
+    /\b(?:cmdkey|vaultcmd|keytool|ssh-keygen|ssh-add|ssh-copy-id|lsass|mimikatz|secretstorage|secretmanagement)\b/i,
+    /\bnet1?(?:\.exe)?\s+(?:user|localgroup|accounts)\b/i, /\b(?:new|set|remove|enable|disable|rename)-localuser\b/i, /\b(?:add|remove|new)-localgroup(?:member)?\b/i, /\b(?:useradd|adduser|usermod|userdel|deluser|groupadd|chpasswd|passwd|visudo)\b/i,
+    /\b(?:gh|glab|gcloud|az|heroku|vercel|netlify|firebase|wrangler|supabase|flyctl|docker|podman|npm|pnpm|yarn|cargo|huggingface-cli|hf|gem|nuget|twine|claude|codex|kimi)(?:\.cmd|\.exe)?\s+(?:auth|login|logout|adduser|token|owner|access|secret|ssh-key|gpg-key|credential)\b/i,
+    /\baws\s+(?:configure|iam|sts|sso|secretsmanager|ssm)\b/i, /\baz\s+(?:ad|role|keyvault)\b/i, /\bgcloud\s+(?:iam|secrets|kms)\b/i, /\bgit\s+credential\b/i, /\bcredential\.helper\b/i,
+    /\bgpg2?\b[^\n;&|]{0,120}?--(?:gen-key|full-gen|quick-gen|export-secret|import|delete-secret)/i, /\b(?:get|new|set)-(?:credential|storedcredential|secret|secretinfo|secretvault)\b/i, /\bconvert(?:to|from)-securestring\b/i,
+    /\bcertutil(?:\.exe)?\b[^\n;&|]{0,120}?-(?:exportpfx|importpfx|addstore|repairstore)/i, /\b(?:import|export)-pfxcertificate\b/i, /\bsecurity\s+(?:find|add|delete|dump)-\w+/i, /\b(?:op|bw|vault|lpass)\s+(?:item|read|get|unlock|show|kv|write|list|signin|insert)\b/i,
+    /\$env:(?:\w*_)?(?:(?:api|access|secret|private)?key|secret|token|pass|passwd|password|credentials?)(?:_\w*)?(?!\w)/i, /\$\{?[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSW(?:OR)?D)\b/, /%[A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSW(?:OR)?D)[A-Z0-9_]*%/i,
+    /\b(?:environ|getenv|process\.env)\b(?:\.get)?[.([\]'"]{1,4}(?:\w*_)?(?:(?:api|access|secret|private)?key|secret|token|pass|passwd|password|credentials?)(?:_\w*)?(?!\w)/i, /\bprintenv\b/i, /(?:^|[\n;&|(]\s*)(?:env|set|export\s+-p|declare\s+-x)\s*(?:$|[\n;&|>)])/i, /\bcmd(?:\.exe)?\s+\/c\s+["']?set["']?\s*(?:$|[\n;&|>])/i,
+    /(?:\bprint|\bdumps?|\bwrite|\blog|\bstringify)\s*\([^)\n]{0,60}?\b(?:os\.environ|process\.env)\b(?!\s*(?:\?\.|[.[]))/i, /\s-p\s+["']?process\.env["']?\s*(?:$|[\n;&|>])/i, /\bkeyring\b[^\n]{0,80}?\bget(?:_password|_credential)?\b/i, /\bkubectl\b[^\n;&|]{0,120}?\s(?:get|describe|edit|create)\s+(?:[\w,]*,)?secrets?\b/i,
+    /\b(?:gh|glab)\s+api\b(?=[^\n;&|]{0,300}?\s(?:-X|--method)[\s=]*["']?(?:put|post|patch)\b|[^\n;&|]{0,300}?\s(?:-f|-F|--field|--raw-field|--input)\b)[^\n;&|]{0,300}?\/(?:collaborators|keys|secrets|protection|permissions|members|memberships)\b/i, /(?:^|[\s"'(])env:(?:[\\/*\s"')|]|$)/i, /\bgetenvironmentvariables?\b/i,
+    /\s--?(?:password|passwd|pwd|token|api-?key|secret|auth-?token|access-?key)(?:[=:\s]|$)/i, /\b(?:private-token|x-auth-token|x-access-token)\b/i, /(?:^|[?&\s"'{,])(?:password|passwd|client_secret|access_token|refresh_token)["']?\s*[=:]\s*["']?[^\s"'&,}]/i,
+    /[?&](?:api_?key|token|secret|sig|signature)=[^\s"'&]/i, /"(?:api_?key|token|secret|pass)"\s*:\s*"[^"]/i,
+    /\bcurl(?:\.exe)?\b[^\n;&|]{0,400}?\s(?:-[a-zA-Z]{0,6}u|--(?:proxy-)?user)[\s=]*["']?[^\s"'-]/, /\bauthorization['"]?\s*[:=]\s*['"]?(?:bearer|basic|token)\b/i, /\b(?:x-)?api-?key['"]?\s*[:=]/i, /https?:\/\/[^\s/:@'"]{1,80}:[^\s/@'"]{1,200}@/i,
+  ],
+  guard: [
+    /\b(?:set|new|remove|disable|enable)-netfirewall\w*/i, /\b(?:ufw|firewall-cmd|iptables|setenforce|auditctl|spctl|csrutil)\b/i, /\b(?:disable|suspend)-bitlocker\b/i, /\bmanage-bde\b/i, /\bdisable-windowsoptionalfeature\b/i,
+    /\bremove-mppreference\b/i, /\bauditpol\b/i, /\bwevtutil\b[^\n;&|]{0,40}?\s(?:cl|clear-log|sl)\b/i, /\bclear-eventlog\b/i, /\b(?:icacls|cacls)\b[^\n;&|]{0,200}?\s\/(?:grant|reset|setowner)/i, /\btakeown\b/i, /\bset-acl\b/i, /\bchmod\b[^\n;&|]{0,80}?\s(?:-R\s+)?[0-7]?777\b/i,
+    /\bsslverify\b['"]?[\s=:]+['"]?(?:false|0)\b/i, /\bstrict-ssl\b[\s=]+(?:false|0)\b/i, /\bNODE_TLS_REJECT_UNAUTHORIZED\b/i, /\bGIT_SSL_NO_VERIFY\b/i, /\bservercertificatevalidationcallback\b/i, /\bskipcertificatecheck\b/i, /\bcurl(?:\.exe)?\b[^\n;&|]{0,300}?\s(?:-[a-zA-Z]{0,8}k[a-zA-Z]{0,8}|--insecure)(?=\s|$)/,
+    /\s--dangerously-[\w-]+/i, /\bunblock-file\b/i, /\bbypasspermissions\b/i,
+  ],
+  skips: [/\s--no-verify\b/i, /\bgit\b[^\n;&|]{0,80}?\s-c\s*["']?alias\./i],
+  mail: [
+    /\boutlook\.application\b/i, /\bsmtplib\b/i, /\bsmtps?:\/\//i, /--mail-rcpt\b/i, /\bgit\b[^\n;&|]{0,80}?\ssend-email\b/i, /(?:^|[\n;&|(]\s*)(?:mutt|neomutt|msmtp|swaks|blat|sendemail)\b/i, /\bnet\.mail\b/i,
+    /(?:require\s*\(|from|import\s*\(?)\s*["']nodemailer\b/i, /\byagmail\s*\./i, /(?:^|[\n;&|({]\s*)send-\w*mail\w*(?![\w.:-])/i, /(?:^|[\n;&|({]\s*)(?:start|start-process|saps|explorer(?:\.exe)?|xdg-open|open|ii|invoke-item)\b[^\n;&|]{0,80}?\bmailto:/i,
+  ],
+  pay: [
+    /\bapi\.stripe\.com\b/i, /\bapi(?:-m)?\.(?:sandbox\.)?paypal\.com\b/i, /\bstripe\s+(?:charges|payment_intents|refunds|payouts|transfers|subscriptions|invoices)\s+(?:create|confirm|capture|pay|cancel|update)\b/i,
+  ],
+}).map(([what, patterns]) => Object.freeze({ what, patterns: Object.freeze(patterns) })));
+const STEWARD_PERSONS_OWN_SAY = Object.freeze({ gone: '这一步做了就找不回来', secret: '这一步碰到密码、密钥或账号', guard: '这一步会关掉或绕开一道保护', mail: '这一步会用用户的名义发出去', pay: '这一步会动到钱' });
+// A connector works in another place than the folder of the thread: what it takes away nobody brings back from here. Its name is all there is to go by, one word after the other.
+// Words to a person are his own to send. What only puts a thing somewhere (an issue, a page, a post) is "sending out": in a thread that has read nothing from outside it goes as it always did.
+const STEWARD_CONNECTOR_READS = /^(?:get|list|read|search|fetch|find|count|describe|query|view|show|lookup)(?:_|$)/;
+const STEWARD_PERSONS_OWN_TOOLS = Object.freeze([
+  ['gone', /(?:^|_)(?:delete|remove|erase|destroy|purge|(?<!and_)drop|trash|empty|revoke|unshare|deactivate|archive|terminate|wipe|truncate)(?:_|$)/, false],
+  ['secret', /(?:^|_)(?:passwords?|passphrase|secrets?|credentials?|api_?keys?|access_?keys?|private_?keys?|otp|totp|[2m]fa|log_?in|sign_?(?:in|up)|(?:create|get|issue|rotate|generate|reveal|list)_(?:\w+_)?tokens?)(?:_|$)/, false],
+  ['secret', /(?:^|_)(?:permissions?|collaborators?|invite|protection)(?:_|$)|(?:^|_)(?:create|add|update|set|disable|enable)_(?:\w+_)?(?:users?|members?|roles?|accounts?)(?:_to_\w+)?$/, true],
+  ['pay', /(?:^|_)(?:(?<!(?:git|svn|hg|file|branch|ref)_)check_?out(?!_(?:branch|file|ref|commit|tag|revision))|refund|charge|payout|payment|buy|purchase|subscribe|donate|withdraw|deposit|swap(?=$|_(?:tokens?|coins?|currenc))|(?:place|submit|create|make|confirm|execute)_(?:\w+_)?(?:orders?|trades?|bid|transaction|subscription|invoice)|(?:orders?|trades?)_(?:create|place|submit|confirm|execute))(?:_|$)/, true],
+  ['mail', /(?:^|_)(?:message(?!_(?:box|count|format|template|history|id|log))|dm|reply|tweet|retweet|broadcast|(?:make|place|create|start|phone)_call)(?:_|$)|^call$/, true],
+]);
+const STEWARD_CODE_SERVERS = /(?:^|__)(?:git|svn|hg|p4|perforce|figma|github|gitlab|gitea)(?:[-_]\w+)*?__/i;
+const stewardWordsOfName = name => String(name || '').replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[-\s.]+/g, '_').toLowerCase();
+const STEWARD_SECRET_KEY_RE = /(?:^|_)(?:password|passwd|pwd|secret|client_?secret|api_?key|access_?key|private_?key|(?:access|auth|refresh|bot)_?token|credentials?|authorization|cookie)$|^(?:token|pass)$/;
+const STEWARD_PATH_KEY_RE = /^(?:path|paths|file|files|file_?path|file_?name|notebook_path|src|dest|dst|source|target|to|from|destdir|dest_?path|output|output_?path|items)$/i;
+function stewardHasSecretField(value, deep, depth = 0) {
+  if (!value || typeof value !== 'object' || depth > 6) return false;
+  if (deep && typeof value.name === 'string' && value.value && STEWARD_SECRET_KEY_RE.test(stewardWordsOfName(value.name))) return true;   // {name:'Authorization', value:'…'}
+  return Object.entries(value).some(([key, one]) => (!Array.isArray(value) && one != null && one !== '' && one !== false && STEWARD_SECRET_KEY_RE.test(stewardWordsOfName(key))) || deep && stewardHasSecretField(one, deep, depth + 1));
+}
+// What only speaks of such a thing does not count: the message of a commit, in quotes or as a block of text that nothing is filled into.
+function stewardWithoutMessage(text) {
+  text = text.replace(/(\bgit\b[^\n;&|]{0,120}?\bcommit\b[^\n;&|]{0,200}?)"?\$\(\s*cat\s+<<-?\s*(['"])(\w+)\2[^\n]*\n[\s\S]*?\n\s*\3\s*\)"?/gi, '$1 ')
+    .replace(/(\bgit\b[^\n;&|]{0,120}?\bcommit\b[^\n;&|]{0,200}?)<<-?\s*(['"])(\w+)\2[^\n]*\n[\s\S]*?\n\s*\3(?=\s|$)/gi, '$1 ')
+    .replace(/(\bgit\b[^\n;&|]{0,120}?\bcommit\b[^\n;&|]{0,200}?)@(?:'\r?\n[\s\S]*?\r?\n'@|"\r?\n[^$`]*?\r?\n"@)/gi, '$1 ');
+  for (let i = 0, before = ''; i < 6 && before !== text; i++) {   // -m once more for each paragraph
+    before = text; text = text.replace(/(\bgit\b[^\n;&|]{0,120}?\b(?:commit|tag|notes|stash)\b[^\n;&|]{0,200}?\s(?:-[a-z]{0,4}m|--message)[\s=]*)(?:"(?:[^"\\`$]|\\.)*"|'[^']*')/gi, '$1');
+  }
+  return text;
+}
+// A database in a file of its own is a file of the folder like any other.
+function stewardWithoutLocalData(text) {
+  if (/\b(?:import|from)\s+sqlite3\b|\brequire\s*\(\s*["'](?:better-)?sqlite3["']/.test(text) && !/\b(?:psycopg\w*|pymysql|mysql\w*|sqlalchemy|pyodbc|pymongo|asyncpg|psql|sqlcmd)\b/i.test(text)) return text.replace(/\b(?:drop|truncate|delete)\s+(?=from|table|schema)/gi, '');
+  return text.replace(/(^|[\n;&|(]\s*)sqlite3(?:\.exe)?\s(?:"[^"\n]*"|'[^'\n]*'|[^\n;&|"'])*/gi, '$1 ');
+}
+// For the names of files: a line for the list of files to leave out, a look whether a file is there, a fresh .env made from the example beside it, and an --env-file that a program reads.
+function stewardWithoutNames(text) {
+  return text.split(/(\r?\n|;|&)/).map(said => (/^\s*(?:(?:echo|printf|write-output)\s[^$`(#]*>>?\s*|(?:add-content|ac)\s[^$`(#]*)["']?[\w./\\-]*\.(?:git|docker|npm|eslint)ignore["']?[^$`(#]*$/i.test(said) ? '' : said)).join('')
+    .replace(/\b(?:cp|copy|cpi|copy-item)\b(?:\s+-(?:\w+))*\s+["']?[^\s"']*\.env\.(?:example|sample|template|dist)["']?\s+(?:-destination\s+)?["']?[^\s"']*\.env["']?(?=[\s)}]|$)/gi, '')
+    .replace(/\btest-path\s+(?:-\w+\s+)?["']?[^\s"')|;&]+["']?|(?:\[\s+|\btest\s+)(?:!\s+)?-[efs]\s+["']?[^\s"'\];&|]+["']?|\s--env-file[\s=]+["']?[^\s"';&|]+["']?/gi, ' ');
+}
+// '' or what stands above, for a call that waits for a yes. A file tool counts by the places it names: its content is what the file is to hold, not a command.
+function stewardPersonsOwn(toolName, input, tier) {
+  const places = value => Array.isArray(value) ? value.map(one => typeof one === 'string' ? one : places(one)) : value && typeof value === 'object' ? Object.entries(value).filter(([key]) => STEWARD_PATH_KEY_RE.test(key)).map(([, one]) => typeof one === 'string' ? one : places(one)) : [];
+  for (const call of stewardExemptCallTree(toolName, input).leaves) {
+    const name = String(call.name || ''), bare = stewardExemptBareName(name);
+    if (stewardIsConnector(name)) {
+      const words = stewardWordsOfName(bare), own = STEWARD_PERSONS_OWN_TOOLS.find(([what, pattern, acts]) => pattern.test(words) && !(acts && STEWARD_CONNECTOR_READS.test(words)) && !(what === 'pay' && /check_?out/.test(words) && STEWARD_CODE_SERVERS.test(name)));
+      if (own) return own[0];
+      if (/(?:^|_)push(?:_|$)/.test(words) && (call.input?.force === true || call.input?.force_push === true)) return 'gone';
+      if (/(?:^|_)(?:update|edit|set)_/.test(`_${words}`) && (call.input?.private === false || call.input?.visibility === 'public')) return 'secret';   // it opens something to everybody
+    }
+    if (STEWARD_AUTO_ASK_PROSE_TOOLS.includes(bare)) continue;   // a task for a helper is written in words, and every step of the helper comes to a gate of its own
+    const paths = ['read', 'edit'].includes(String(tier || '')) || STEWARD_EXEMPT_PAYLOAD_TOOLS.includes(bare);
+    if (stewardHasSecretField(call.input, !paths)) return 'secret';
+    if (stewardIsConnector(name) && Array.isArray(call.input?.attendees) && call.input.attendees.length) return 'mail';   // an invitation goes to each of them
+    const said = stewardWithoutLocalData(stewardWithoutMessage(stewardExemptInputText(paths ? places(call.input) : stewardExemptCommandInput(call.input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS))); if (!said.trim()) continue;
+    const texts = paths || stewardExemptNonShellCode(call.input) ? [said] : stewardShellToolDialects(name).map(dialect => stewardShellBlankInert(said, dialect));
+    const found = STEWARD_PERSONS_OWN.find(one => (one.what === 'files' ? [paths ? said : stewardWithoutNames(said)] : paths ? [] : one.what === 'skips' ? [said] : texts).some(text => one.patterns.some(pattern => pattern.test(text))));
+    if (found) return { files: 'secret', skips: 'guard' }[found.what] || found.what;
+  }
+  return '';
+}
+function stewardIsConnector(name) { return String(name).includes('__') && !String(name).startsWith('mcp__ruyi__'); }
+// At 'free', once the thread or he himself has heard something from outside: does this step leave the computer, in a way that the groups above do not know? By its shape: an
+// address, another computer, a library that speaks to one, the program of a service with more than a look, a script that says so by its name. Then the person decides.
+const STEWARD_GOES_OUT = Object.freeze([
+  /\b(?:https?|wss?|ftps?|sftp|ssh|mailto|s3|gs):(?:\/\/)?(?!\/{0,2}(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/\s"']|$))[^\s"']/i, /(?:^|[\s"'=(,])(?:\\\\|\/\/)(?![?.]\\)[\w.-]+[\\/]/, /\s-computername\b/i, /\b(?:new|enter)-pssession\b/i, /\bnew-psdrive\b/i, /\bnet\s+use\b/i, /\bsmbclient\b/i,
+  /\b(?:curl|wget|iwr|irm|invoke-(?:webrequest|restmethod)|start-bitstransfer|bitsadmin|nc|ncat|telnet|nslookup|dig|resolve-dnsname|test-netconnection)(?:\.exe)?\s/i,
+  /\b(?:requests|httpx|aiohttp|urllib\d?|socket|paramiko|ftplib|axios)\s*\.|\bfetch\s*\(|\b(?:webclient|httpclient|tcpclient)\b/i,
+  /\b(?:gh|glab)(?:\.exe)?\s+(?!(?:(?:pr|issue|run|repo|release|gist|workflow|label|mr)\s+)?(?:view|list|status|diff|checks|watch|ls|search|help|version)\b|--(?:version|help)\b|auth\s+status\b)\S/i,
+  /\b(?:kubectl|helm)(?:\.exe)?\s+(?!(?:get|describe|logs|top|explain|version|config|list|status|help|lint|template|show)\b|--)\S/i, /\b(?:docker|podman)(?:\.exe)?\s+(?:push|login|context|-H|--host)\b/i,
+  /\b(?:aws|az|gcloud|gsutil|azcopy|rclone|rsync|scp|sftp|ftp|ssh|terraform|tofu|pulumi|vercel|netlify|firebase|wrangler|heroku|flyctl|supabase|doctl|serverless|surge|ngrok|cloudflared|croc|wormhole)(?:\.exe|\.cmd)?\s+(?!--?(?:version|help)\b)\S/i,
+  /(?:^|[\n;&|(]\s*)(?!git(?:\.exe)?\s+(?:stash|log|diff|show|branch|checkout|switch|merge|rebase|tag)\b)[^\n;&|"'#]{0,200}?\s(?:push|publish|deploy|dcommit|send-pack)(?![\w:./\\=-])/i, /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:release|push)(?![\w:./-])/i, /\b(?:semantic-release|gh-pages|release-it)\b/i,
+  /\bsvn\s+(?:commit|ci|import)\b/i, /\bgit\b[^\n;&|]{0,120}?\sremote\s+(?:add|set-url)\b/i,
+  /\b(?:npm|pnpm|yarn|bun|make|just|gulp|rake|mvn|gradlew?)(?:\.cmd)?\s+(?:[\w:.=-]+\s+){0,3}?[\w:.-]*(?:deploy|publish|upload)/i, /(?:^|[\s\\/])(?:deploy|publish|upload)[\w-]*\.(?:sh|ps1|py|m?js|bat|cmd)\b/i,
+]);
+// A program that a page has named and that is fetched to run here. What the project itself asks for (`npm ci`, `npm install`) is none of it.
+const STEWARD_TAKES_IN = /\b(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:i|install|add|dlx|create)\s+(?:--?[\w=:-]+\s+)*[^\s;&|<>-]|\bnpx(?:\.cmd)?\s+(?:-y|--yes)\b|\b(?:uvx|bunx|pipx)\s+\S|\b(?:cargo|go|gem|brew|conda|mamba)\s+install\s+(?:--?[\w=-]+\s+)*[^\s;&|-]|\b(?:uv|poetry|cargo)\s+add\s+\S|\buv\s+pip\s+install\s+\S|\bdotnet\s+(?:add\s+(?:\S+\s+)?package|tool\s+install)\s+\S|\bcode(?:\.cmd)?\s+--install-extension\b/i;
+// likeAuto: a thread at 'auto' would not ask, and the steward says yes to it at 'usual', too. A click of the desktop control then is none of this; otherwise it may press a "Send".
+function stewardGoesOut(toolName, input, tier, likeAuto) {
+  return stewardExemptCallTree(toolName, input).leaves.some(call => {
+    const name = String(call.name || ''), bare = stewardExemptBareName(name);
+    if (/ai-computer-control__/.test(name) && !/^(?:run_command|fetch)$/.test(bare)) return tier !== 'read' && (!likeAuto || /^browser_(?:open|navigate|execute_js)$/.test(bare));
+    if (bare === 'keyboard_send_keys') return !likeAuto;
+    if (stewardIsConnector(name) && !/ai-computer-control__/.test(name)) return tier !== 'read';
+    if (['read', 'edit'].includes(String(tier || '')) || STEWARD_EXEMPT_PAYLOAD_TOOLS.includes(bare)) return false;
+    const said = stewardExemptInputText(stewardExemptCommandInput(call.input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS);
+    return bare === 'browser_open' || stewardShellToolDialects(name).some(dialect => { const text = stewardShellBlankInert(said, dialect); return STEWARD_GOES_OUT.some(pattern => pattern.test(text)) || !likeAuto && STEWARD_TAKES_IN.test(text); });
+  });
+}
+
+// ── 4.0: how far the steward may go, one setting (stewardRightsV1) with three levels ─────────────────────────────
+// The table that the settings page shows (stewardRightsShown, 13g GET /api/steward/rights), and the only place from which stewardRight below reads a
+// decision. One line for each kind of act, one word for each level (careful, usual, free). The words of each cell stand in the locales as
+// settings.steward.rights.<act>.<word>; unit/steward-free-hand.test.js asks the real gates whether every cell is true.
+//   do      he does it                                    ask     he asks first                       never   not possible
+//   grounds only with grounds, or when it is only about how (13k stewardAnswerGate)                   rules   by the rules of the thread's own level (13l)
+//   auto    a thread at 'auto' by himself, others when the person says so (13k)                       listed  by himself, only folders that are registered
+//   small   the harmless ones by himself, the others when the person says so (STEWARD_CONFIG_TIER_*)  told    does it and tells afterwards
+//   said    when the person asked for it                  lasting, undo   what still asks after he has read something from outside (13g)
+//   outward, danger   what still asks when the thread has read something from outside (13l); risky: 'outward' while the steward may not say yes to such steps at all
+const STEWARD_RIGHTS = Object.freeze(Object.fromEntries(Object.entries({
+  said: ['do', 'do', 'do'],                  // the person says so: open a thread, pass words on, stop, try again
+  carry: ['ask', 'do', 'do'],                // the person is away: try a failed one again, go on with unfinished work, open or feed a thread
+  answer: ['ask', 'grounds', 'do'],          // the person is away: answer what a thread asks
+  allow: ['ask', 'rules', 'do'],             // say yes for the person to a change of files or a command
+  model: ['ask', 'never', 'do'],             // give a thread another model
+  memory: ['ask', 'never', 'do'],            // choose the memories of a thread
+  shelve: ['ask', 'never', 'do'],            // put a thread away, or into another task
+  own: ['never', 'never', 'do'],             // change files and run commands himself, without a thread
+  folder: ['ask', 'auto', 'listed'],         // give a thread another folder
+  settings: ['ask', 'small', 'told'],        // change the settings of Ruyi
+  widen: ['ask', 'said', 'said'],            // let a thread do more than now
+  read: ['ask', 'lasting', 'undo'],          // no act: what holds for all of them once he has read a web page or a file from outside in this turn
+  heard: ['ask', 'outward', 'danger'],       // no act: what a thread asks for after it has read something from outside
+}).map(([act, words]) => [act, Object.freeze(words)])));
+const STEWARD_RIGHTS_NOTES = Object.freeze(['read', 'heard']), STEWARD_RIGHTS_NEW = Object.freeze(['model', 'memory', 'shelve', 'own']);   // a new line is shown once a tool stands on it
+// What goes to the person each time, at every level, in the order of the page (settings.steward.rights.always.<name>). Where it is stopped:
+//   gone      cannot be brought back: the floor of the groups above (format, registry, shutdown, a forced push), stewardPersonsOwn 'gone', a deletion outside the folder of the thread (13l)
+//   mail      the floor of 'outbound_send' and the names of the tools that send (stewardExemptToolNameHit)
+//   pay       stewardPaidSubmissionReason, and the names of the tools that pay
+//   secret    stewardPersonsOwn 'secret' and 'guard', the data folder of Ruyi, the settings that are forbidden for him
+//   unread    a command that hides what it runs, or is longer than what was looked through (13l)
+//   self      his own rights (06k), his switches, a thread that asks nothing any more (13k)
+//   schedule  a new task, a deleted one, one started out of turn, while the person is away (13t)
+const STEWARD_RIGHTS_ALWAYS = Object.freeze(['gone', 'mail', 'pay', 'secret', 'unread', 'self', 'schedule']);
+function stewardRightsLevel(config) {
+  const level = config && config.stewardRightsV1;
+  return STEWARD_RIGHTS_LEVELS.includes(level) ? level : 'usual';
+}
+// May he do this now? 'do' | 'ask' | 'never', and at 'usual' 'rules': what held before there was a choice decides on, where it stands
+// (stewardMayAct, STEWARD_RUN_TIGHTENING, STEWARD_TAINT_GATED_TOOLS, stewardExemptDelegationVerdict, stewardConfigTierFor).
+// The facts come from the program, never from the model or from anything he has read. What is not known counts against him:
+//   pressed     the person pressed the button for exactly this
+//   said        the person asked for exactly this in this message, checked by the server (13p1). That check says no in a turn that has read something from outside
+//   present     the person has just spoken to him (trigger 'user')
+//   held        the person stopped it, looks after it alone, or it was agreed to leave it (06i stewardStoppedTarget, stewardWatch false, 13o1)
+//   viewing     the person has this question open
+//   tainted     he has read something from outside in this turn (13j)
+//   undoable    it can be taken back afterwards and does not stay for good (13g stewardUndoable): goes on at 'free' also after something from outside
+//   always      one of STEWARD_RIGHTS_ALWAYS: needs the person's yes each time, at every level
+function stewardRight(act, level, facts) {
+  const f = facts && typeof facts === 'object' ? facts : {}, at = STEWARD_RIGHTS_LEVELS.indexOf(level);
+  const words = !STEWARD_RIGHTS_NOTES.includes(act) && Object.hasOwn(STEWARD_RIGHTS, act) ? STEWARD_RIGHTS[act] : null;
+  if (!words || at < 0) return 'ask';
+  if (words[at] === 'never') return 'never';
+  if (f.pressed === true) return 'do';
+  if (f.always) return 'ask';
+  if ((f.held || f.viewing) && f.said !== true) return 'ask';
+  if (level === 'usual') return 'rules';
+  const word = act === 'said' || act === 'carry' ? STEWARD_RIGHTS[f.present === true ? 'said' : 'carry'][at] : words[at];
+  if (level === 'careful') return word === 'do' && !f.tainted ? 'do' : 'ask';
+  return word === 'said' && f.said !== true || f.tainted && f.undoable !== true ? 'ask' : 'do';
+}
+// The single switches as they count now. careful: all off. usual: as they are. free: on, except those the person has switched off since choosing it.
+function stewardSwitches(config, level = stewardRightsLevel(config)) {
+  const c = config && typeof config === 'object' ? config : {};
+  if (level === 'usual') return { ...Object(c.stewardAutoActions), stewardExemptDelegationV1: c.stewardExemptDelegationV1 === true };
+  const off = level === 'careful' ? STEWARD_RIGHTS_SWITCHES : stewardRightsLevel(c) === 'free' ? Object(c.stewardRightsOffV1) : [];
+  return Object.fromEntries(STEWARD_RIGHTS_SWITCHES.map(name => [name, Array.isArray(off) && !off.includes(name)]));
+}
+// The table as it is true now: a switch that is off changes the cell that stands for it. tools: what the tools of this version can do (13g STEWARD_TOOL_ACTS).
+function stewardRightsShown(config, acts) {
+  const rows = Object.entries(STEWARD_RIGHTS).filter(([act]) => !STEWARD_RIGHTS_NEW.includes(act) || acts.includes(act)).map(([act, words]) => ({ act, words: words.map((word, i) => {
+    const on = stewardSwitches(config, STEWARD_RIGHTS_LEVELS[i]);
+    if (word === 'ask') return word;
+    if (act === 'answer' && on.answer !== true) return 'ask';
+    if (act === 'allow' && on.stewardExemptDelegationV1 !== true) return word === 'do' ? 'mild' : 'mildRules';
+    if (act === 'heard' && word === 'outward' && on.stewardExemptDelegationV1 !== true) return 'risky';
+    const kept = act === 'carry' ? ['retry', 'resume', 'continueUnfinished'].filter(name => on[name] !== false).length : 3;   // resume null: it wakes the thread (13p)
+    return kept === 3 ? word : kept ? 'some' : 'ask';
+  }) }));
+  const level = stewardRightsLevel(config);
+  return { level, levels: [...STEWARD_RIGHTS_LEVELS], rows, always: [...STEWARD_RIGHTS_ALWAYS], switches: stewardSwitches(config, level) };
+}
+// Which switches count as switched off at 'free' after a change of the settings (06k). Choosing 'free' begins with none; a switch that is said to be
+// off in the same change, or later, is off, also when it was off already. The switches themselves are stored as always and count again at 'usual'.
+function stewardSwitchesOff(patch, current, level) {
+  if (level !== 'free') return [];
+  const off = new Set(stewardRightsLevel(current) === 'free' && Array.isArray(current.stewardRightsOffV1) ? current.stewardRightsOffV1 : []);
+  const told = { ...Object(patch && patch.stewardAutoActions), ...(Object.hasOwn(Object(patch), 'stewardExemptDelegationV1') ? { stewardExemptDelegationV1: patch.stewardExemptDelegationV1 } : {}) };
+  for (const name of STEWARD_RIGHTS_SWITCHES) if (Object.hasOwn(told, name)) { if (told[name] === false) off.add(name); else off.delete(name); }
+  return STEWARD_RIGHTS_SWITCHES.filter(name => off.has(name));
 }
 
 // 委托书(§3.5「委派」/§11.1 第 9 项)。中和与 stewardSanitizeText 同源,区别只有一条:保留换行
@@ -2876,6 +3169,14 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
 const STEWARD_CONFIG_PRESS_ONLY = Object.freeze(['externalMcpServers', 'enableMcpDropIn', 'includeWorkbenchMcp', 'browserAutomation', 'modelsApiBase',
   'stewardEnabledV1', 'stewardAutoActions', 'stewardFallbacksV1', 'permissionMode']);
 
+// 4.0「放手」:confirm 里别的键他自己改、改完说一声。还要问的:上面那几个,和让线程多做、让一道保护停下的。读过或听到外面的内容以后,设置一律先问
+// (13g stewardOutsideStops):口吻偏好也会进他自己的提示词,一个网页写进去的话以后每一回合都在。
+const STEWARD_CONFIG_FREE_ASKS = Object.freeze([...STEWARD_CONFIG_PRESS_ONLY, 'agentTaskPoolPolicy', 'agentTaskPoolAutoCap', 'runtimeBudgetGuardV1']);
+// May he change these keys without the person at 'free'?
+function stewardConfigFreely(keys) {
+  return keys.length > 0 && keys.every(key => stewardConfigTierFor(key) !== 'forbidden' && !STEWARD_CONFIG_FREE_ASKS.includes(key));
+}
+
 // forbidden 的【说明性】清册:不是判据(判据是 fail-closed 的「不在上面两张表里」),而是把
 // 那几类在源码里留一份可读的账,免得日后有人以为漏判了。
 const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
@@ -2892,6 +3193,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   // 127 波 2-quater B2(拍板 2「默认开,设置可关,管家自己改不了」):代批开关。**不是 confirm** —— confirm 档
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
+  'stewardRightsV1', 'stewardRightsOffV1',                               // 4.0: how far he may go. Not even by a button that he offers: only the person, in the settings
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
   'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
@@ -3303,6 +3605,7 @@ function threadVisible(head, input) {
 //           agreementsBlock(config, rows) -> string(13o 每次请求都带;rows = 线程总览行)
 //           agreementActs(acts) -> acts(13q 出按钮前:改他定下的事的那几枚,字、原话由程序写;已经收掉的不画;动一条先别动的线程的,写明只做这一步)
 //           agreementsHeard(ctx, config) -> 回执行(13q 回合之后:他整条消息就是一句放开,管家没收的由程序收)
+//           rightStops(tool,args,ctx,config) -> null | a refusal (13g; 4.0: the level of his rights; 13l asks it for steward_decide)
 //           holdStops(tool,args,ctx,config) -> null | 拒绝信封(13g 每个工具都过;13t 选线程时也问)
 //           holdReason(sessionId) -> string(13p 自理前问;空串 = 可以动)、holdNeed(那一句) -> agreed_hold | agreed_unread(清单读不出来)、holdOf(sessionId) -> 那一条 | null(13p 恢复时问;读不出来会抛)
 //           agreementsDue()(13i 每拍之后:有没有哪一条到日子了,收掉的「先别动」有没有还没回去看的)、agreementsTold(events)(13m:这一批处理完了)

@@ -133,6 +133,12 @@ async function handleStewardApiRoutes(req, res, pathname) {
     return send(res, result.ok === false ? stewardPanelFailure(result) : json(result));
   }
 
+  // 4.0: the table of his rights as it is true now (06i stewardRightsShown), for the settings page: made from what the gates read. Also while he is switched off.
+  if (req.method === 'GET' && pathname === '/api/steward/rights') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    return send(res, json({ ok: true, ...stewardRightsShown(await readConfig(), Object.values(STEWARD_TOOL_ACTS)) }));
+  }
+
   // ── 117e 第 0 步:行动流水的只读面(§8.6 末条)────────────────────────────────────────
   // 与记忆面板同族(exact 路由、token 级、共用 stewardPanelGate 的两道闸)。纯只读:不建目录、
   // 不写盘、不启轮询。每行的 args 与 basis 过一遍 116-2e 的密钥判据再出门。
@@ -219,14 +225,77 @@ const STEWARD_TAINT_GATED_TOOLS = new Set([
   'steward_config_set', 'steward_memory_write', 'steward_schedule_create', 'steward_schedule_resume',
   'steward_thread_continue', 'steward_decide',
 ]);
-function stewardTaintGateApplies(toolName, args, ctx) {
+function stewardTaintGateApplies(toolName, args, ctx, config) {
   if (!STEWARD_TAINT_GATED_TOOLS.has(toolName)) return false;
+  if (stewardRightsLevel(config) === 'free' && stewardUndoable(toolName, args)) return false;   // 4.0
   const action = String((args && args.action) || '').toLowerCase();
   if (toolName === 'steward_decide') return action !== 'deny' && action !== 'reject';
   // 起新回合、插话都照递(标记带得过去;正在起步的先等它落定再选其中一样);替用户回答提问一律仍要按。
   if (toolName === 'steward_thread_continue') return !['turn', 'steer', 'queued'].includes(StewardHooks.relayChannel?.(args && args.sessionId)?.channel);
   if (toolName === 'steward_schedule_create') return !(stewardUserDirected(ctx) && args?.payload?.kind === 'reminder');
   return true;
+}
+
+// 4.0: at 'free' only what cannot be undone, and what stays for good (a memory, a task that comes again and again), still asks after something from
+// outside. Of the gated tools one can be taken back: a change of files of which Ruyi keeps the former content (the promise of the card itself, 07 toolCallCanUndo).
+// A setting is not among them: some go into his own prompt, some hand words to another service, and both outlast the turn.
+function stewardUndoable(toolName, args) {
+  const asked = toolName === 'steward_decide' && args.action === 'allow' ? pendingPermissions.get(String(args.interventionId || '')) : null;
+  return asked?.canUndo === true;
+}
+
+// Does a command run in another folder than the one of its thread, by what it says itself? What cannot be made out counts as yes.
+// A shell that stays open is where it was started, and where the lines before this one have taken it (11 sess.went).
+async function stewardRunsElsewhere(places, head, config, toolName, input) {
+  const shells = stewardExemptCallTree(toolName, input).leaves.filter(call => stewardExemptBareName(call.name) === 'shell_send').map(call => [shellSessions.get(String(call.input?.shellId || '')), String(call.input?.input || '')]);
+  if (shells.some(([shell, text]) => shell?.went && stewardSentAway(shell.went, text))) return true;
+  places = [...(Array.isArray(places) ? places : []), ...shells.map(([shell]) => shell?.cwd).filter(Boolean)];
+  if (!places.length) return false;
+  const home = String(head?.cwd || config?.defaultWorkspace || '');
+  if (!home) return true;
+  try {
+    const root = await realpathForContainment(path.resolve(home));
+    for (const place of places) if (!pathWithinRoot(await realpathForContainment(path.resolve(home, place)), root)) return true;
+    return false;
+  } catch { return true; }
+}
+
+// ── 4.0: how far he may go (06i STEWARD_RIGHTS) ──
+// Which line of the table a tool stands on. What is not here goes by its own rules at every level: whatever only reads, his own notes, what was
+// agreed with the person (13o1), a word to the person (notify), and a draft that nobody has stored.
+const STEWARD_TOOL_ACTS = Object.freeze({
+  ...Object.fromEntries(['steward_thread_new', 'steward_quick_ask', 'steward_thread_continue', 'steward_thread_note', 'steward_thread_rename', 'steward_thread_prioritize',
+    'steward_thread_stop', 'steward_run_action', 'steward_skill_toggle', 'steward_thread_permission', 'steward_schedule_create', 'steward_schedule_pause',
+    'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete'].map(tool => [tool, 'carry'])),
+  steward_thread_workspace: 'folder', steward_config_set: 'settings', steward_decide: 'allow',
+});
+// Letting a thread do more is judged in 13k: only there it is known whether a level is more or less than now. Changing the rules of privacy goes by the
+// person's own words in this very message, at every level (13l).
+function stewardToolAct(toolName, args, present) {
+  if (toolName === 'steward_config_set' && args.privacy != null) return '';
+  if (toolName === 'steward_thread_permission' && typeof args.capabilities?.watch === 'boolean') return '';   // who looks after a thread: the person's word alone (13k)
+  if (toolName !== 'steward_decide') return Object.hasOwn(STEWARD_TOOL_ACTS, toolName) ? STEWARD_TOOL_ACTS[toolName] : '';
+  const action = String(args.action || '').toLowerCase();
+  if (stewardToolTightens(toolName, args)) return 'carry';
+  return action !== 'answer' ? 'allow' : present ? 'carry' : 'answer';   // his answer passed on is a word passed on; that it is his own is checked in 13k stewardAnswerGate
+}
+// These only make less happen: a page that he has read does not stand in the way of "stop".
+function stewardToolTightens(toolName, args) {
+  const action = String(args.action || '').toLowerCase();
+  return ['steward_thread_stop', 'steward_schedule_pause', 'steward_thread_prioritize'].includes(toolName)
+    || toolName === 'steward_run_action' && STEWARD_RUN_TIGHTENING.includes(action) || toolName === 'steward_decide' && ['deny', 'reject'].includes(action);
+}
+// null: go on, the rules of the tool itself follow. Otherwise the step goes to the person as a button. A question whether the button would work (13p) is answered as if it were pressed.
+function stewardRightStops(toolName, args, ctx, config) {
+  const present = stewardUserDirected(ctx), act = stewardToolAct(toolName, args, present);
+  if (!act) return null;
+  const level = stewardRightsLevel(config), sessionId = safeSessionId(args.sessionId || args.missionId);
+  // What a tool may still do after something from outside is the business of the gate above; what passes it goes on here at 'free', as it does at 'usual'.
+  const right = stewardRight(act, level, { pressed: ctx?.userPressed === true || ctx?.probe === true, present, undoable: true,
+    tainted: !stewardToolTightens(toolName, args) && stewardTurnTaintedBy(ctx).length > 0 });
+  if (right === 'do' || right === 'rules') return null;
+  if (right === 'never') return stewardFail('steward.forbidden', '这一档的管家权限里没有这件事。告诉用户你做不了,要他自己来,或者在设置的「管家权限」里改', { reason: 'not_at_this_level', right: act });
+  return stewardFail('propose_required', level === 'careful' ? '用户把管家权限放在「谨慎」,这一步要先问他' : '这一步要先问他', { reason: 'confirm_required', right: act, button: [toolName, sessionId, args.interventionId, args.id].filter(Boolean).join(' '), ...(sessionId ? { sessionId } : {}) });
 }
 
 // 17 个工具共用的门控壳:开关 -> 身份 -> 实现 -> 异常兜底。单一判定点(12 的 handler 不重复判断)。
@@ -239,6 +308,8 @@ const STEWARD_DECISION_TOOLS = new Set([
   'steward_config_set', 'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
 ]);
+// What brings him whole passages that a thread has written (13j stewardTurnHeardOutside).
+const STEWARD_TELLING_TOOLS = new Set(['steward_thread_read', 'steward_threads_search', 'steward_thread_status', 'steward_inbox_read']);
 // 同一管家回合重复直调时复用首次创建的回执。以真实会话对象隔离，不跨回合、按钮或失败重试。
 const stewardDirectLaunches = new WeakMap();
 async function stewardDirectLaunch(tool, args, ctx, execute) {
@@ -268,6 +339,9 @@ function stewardToolHandler(toolName, impl) {
   async function run(args, ctx) {
     let config = null;
     try { config = await readConfig(); } catch { config = null; }
+    return stewardRightsNow.run(stewardRightsLevel(config), () => within(args, ctx, config));
+  }
+  async function within(args, ctx, config) {
     if (!config || config.stewardEnabledV1 !== true) {
       return stewardFail('steward.disabled', `${toolName} is unavailable: the workbench steward is disabled (stewardEnabledV1=false)`);
     }
@@ -284,8 +358,8 @@ function stewardToolHandler(toolName, impl) {
       const typeProblems = stewardArgTypeProblems(toolName, clean);
       if (typeProblems.length) return stewardFail('invalid_request', `${toolName}: ${typeProblems.join('; ')}`);
       const turnCtx = stewardWithTurnTrigger(ctx);
-      if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx)) {
-        const taintedBy = stewardTurnTaintedBy(turnCtx);
+      if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx, config)) {
+        const taintedBy = stewardTurnTaintedBy(turnCtx).concat(stewardLastingHeard(toolName, turnCtx, config));
         if (taintedBy.length) {
           return stewardFail('propose_required', `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手 —— ${toolName} 这一步请你确认`, {
             reason: 'steward_turn_tainted', delegable: false, blockedBy: 'steward_turn_tainted', selfTaintBy: taintedBy, tool: toolName,
@@ -299,12 +373,16 @@ function stewardToolHandler(toolName, impl) {
       }
       const held = await StewardHooks.holdStops?.(toolName, clean, turnCtx, config);   // 170-6:说好了先别动的线程
       if (held) return held;
+      const stops = toolName === 'steward_decide' ? null : stewardRightStops(toolName, clean, turnCtx, config);   // 4.0; steward_decide asks it in 13l, where a yes that was stopped is remembered
+      if (stops) return stops;
       if (STEWARD_DECISION_TOOLS.has(toolName)) await stewardPreflightDecision();
       if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask' || toolName === 'steward_thread_continue')) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
       }
       if (toolName === 'steward_thread_read' || toolName === 'steward_threads_search') stewardMarkTurnReadThreads(turnCtx);
-      return toolName === 'steward_threads_search' ? await threadSearchTool(toolName, clean, turnCtx) : await impl(clean, turnCtx, config);
+      const out = toolName === 'steward_threads_search' ? await threadSearchTool(toolName, clean, turnCtx) : await impl(clean, turnCtx, config);
+      if (stewardRightsLevel(config) === 'free' && STEWARD_TELLING_TOOLS.has(toolName) && await stewardThreadsOutside(JSON.stringify(out ?? '').match(/sess_[0-9a-f]{16}/g) || [])) stewardMarkTurnReadThreads(turnCtx, 'outside');   // 13j
+      return out;
     } catch (error) {
       if (String(error && error.code || '').startsWith('work_data')) return stewardFail(error.code, error.code);
       const message = String((error && error.message) || error);
@@ -538,6 +616,7 @@ async function noteChangedThreadReads(session) {
 // 消费者(13-http-router 的路由链、13-http-router 的关服收尾、116c 的管家工具 handler)全程只看
 // StewardHooks.*,从不直接依赖 13g —— 这就是「不新增前向边」的落地方式。
 Object.assign(StewardHooks, {
+  rightStops: stewardRightStops,
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
   threadHistorySearch: (args, ctx) => threadSearchTool('threads_search', { includeClosed: true, ...args }, ctx),
@@ -603,7 +682,7 @@ Object.assign(StewardHooks, {
   playbookDraft: stewardToolHandler('steward_playbook_draft', stewardImplPlaybookDraft),
   skillToggle: stewardToolHandler('steward_skill_toggle', stewardImplSkillToggle),
   quickAsk: stewardToolHandler('steward_quick_ask', stewardImplQuickAsk),
-  enrichInboxRows: stewardEnrichInboxRows,
+  runsElsewhere: stewardRunsElsewhere, enrichInboxRows: stewardEnrichInboxRows,
   quickClose: stewardQuickClose,
   quickClosed: stewardQuickClosed,
 });
