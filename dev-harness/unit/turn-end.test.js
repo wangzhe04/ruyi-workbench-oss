@@ -149,8 +149,7 @@ test('what the user changed while the turn ran is kept, and the turn writes the 
     const { memories, memoriesExplicit, memoryExclusions, skills, todos, mission, messages } = turn.session;
     assert.deepEqual([memories.map(m => m.id), memoriesExplicit, memoryExclusions.map(m => m.id), skills.map(s => s.id), mission.constraints], [['m1'], true, ['m2'], ['a-skill'], ['No tables']], engine);
     assert.equal(messages.at(-1).role === 'system' ? messages.at(-2).content : messages.at(-1).content, ANSWER);
-    // A provider turn writes its plan in this process, into the very conversation it saves. The other two write it to disk from a process of their own.
-    assert.deepEqual(todos.map(t => t.content), engine === 'provider' ? [] : ['From the page'], engine);
+    assert.deepEqual(todos.map(t => t.content), ['From the page'], engine);   // this turn wrote none of its own; who wrote when: unit/progress-writers.test.js
   }
 });
 

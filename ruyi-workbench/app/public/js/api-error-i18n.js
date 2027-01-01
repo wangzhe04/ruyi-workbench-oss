@@ -36,6 +36,7 @@ const API_ERROR_I18N = {
   // 128b:撤回与读改写冲突的三个稳定码(Brief §4.2 第 18 条:修前以原串 'rewind_superseded' 显示)。
   'session.rewind_superseded': 'error.api.rewindSuperseded',
   'session.rewound_during_write': 'error.api.rewoundDuringWrite',
+  'mission.replaced': 'error.api.missionReplaced',
   'session.history_changed_during_compact': 'error.api.historyChangedDuringCompact',
 };
 // 151 阶段 1 · W10/U3/P10：后端在出错路径上发出的稳定码 → 「发生了什么 + 用户能做什么」文案。键名由码机械推出

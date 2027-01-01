@@ -299,9 +299,8 @@ async function runClaudeTurn({
       // 「这条用户消息从哪来」(同 09 runOpenAiTurn 的 messageMeta):管家递话 origin:'steward'、后台代理唤醒 origin:'agent_wake'。
       ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}),
     });
-    // 122-§2.4:起跑这一存做落盘前合并(同 09 起跑那一存的头注)—— 命令行引擎从这里起跑。
     assertSessionExecutionOwner(session.id, executionOwner);
-    await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+    await saveSession(session, { executionOwner });
     await AgentLoopHooks.dispatchAgentLoopHooks('onTurnStart', {
       traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq,
       engine: 'claude', model: currentClaudeModel || 'default', cwd: workingDir,

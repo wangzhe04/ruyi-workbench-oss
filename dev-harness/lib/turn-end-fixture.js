@@ -57,6 +57,8 @@ async function startEngines(names = [], options = {}) {
     state.requests.push(req);
     if (state.script.file !== false && state.requests.length === 1)
       return [...(state.script.says ? textFrames(state.script.says, { finish: null }) : []), ...toolCallFrames('file_write', { path: path.join(work, 'report.md'), content: '# Report' }, 'write-1'), usageFrame(60, 5)];
+    const asked = (state.script.ask || [])[state.requests.length - (state.script.file === false ? 1 : 2)];
+    if (asked) return [...toolCallFrames(asked.name, asked.args, 'ask-' + state.requests.length), usageFrame(60, 5)];
     // The one check of its own files that this engine makes before it ends. Its answer is not shown.
     if (state.answered) return [...textFrames('自检通过。'), usageFrame(20, 2)];
     state.waiting();
@@ -100,7 +102,7 @@ async function startEngines(names = [], options = {}) {
     if (patch) await app.mutateSession(session.id, patch);
     return session;
   }
-  // `script` is what the engine does before the gate: { says, file: false, calls }; rows: lines that Claude Code prints as they are. `atGate(session on disk, live session)` runs
+  // `script` is what the engine does before the gate: { says, file: false, calls }; ask: [{ name, args }], tools of the workbench that the provider engine really calls; rows: lines that Claude Code prints as they are. `atGate(session on disk, live session)` runs
   // while it waits. `end` is 'ok', 'fail', 'stop' or 'idle' (nothing more comes until the turn is given up). `reason`: how Claude Code
   // fails: { result } in its result frame, { print } on its output, other { stderr }, or { silent } without a word.
   async function run(engine, { session, message = 'Write the report.', script = {}, atGate, end = 'ok', reason = true, answer = ANSWER, input = {}, real = false } = {}) {

@@ -1902,6 +1902,17 @@
       "requires": []
     },
     {
+      "file": "02i-progress-ledger.js",
+      "layer": "foundation",
+      "provides": [
+        "MISSION_MAX_MILESTONES",
+        "ProgressLedger",
+        "missionAllDone",
+        "missionTally"
+      ],
+      "requires": []
+    },
+    {
       "file": "02-session-store.js",
       "layer": "foundation",
       "provides": [
@@ -1932,8 +1943,8 @@
         "MISSION_DEFAULT_MAX_TURNS",
         "MISSION_EMPTY_LEDGER_VIEW",
         "MISSION_MAX_CONSTRAINTS",
-        "MISSION_MAX_MILESTONES",
         "MISSION_MAX_TEXT",
+        "MISSION_REPLACED",
         "MISSION_STALL_LIMIT",
         "MISSION_STALL_SIGNAL_WINDOW_MS",
         "SESSION_AUTO_SUMMARY_CHARS",
@@ -2028,6 +2039,7 @@
         "committedRewindGen",
         "compactInterventionJournal",
         "compactMemoryCheckForMessage",
+        "completeMission",
         "createMissionContainer",
         "createSession",
         "createSessionFullTextSource",
@@ -2054,6 +2066,7 @@
         "foldersAsked",
         "followupAcceptanceCriterion",
         "forgetSessionRows",
+        "headBeforeWrite",
         "healStalePendingSegments",
         "importedTurns",
         "inAgentWorkspace",
@@ -2161,7 +2174,6 @@
         "markSessionDeleted",
         "maybeFinalizeMission",
         "mergeMissionAcceptance",
-        "mergeMissionBeforeSave",
         "missionAcceptanceItemView",
         "missionAttachThread",
         "missionBudgetRemaining",
@@ -2187,6 +2199,7 @@
         "missionSignalThrottleAllow",
         "missionSignalThrottleAt",
         "missionSplitThreads",
+        "missionStands",
         "missionsDir",
         "mutateSession",
         "newSessionEngineRoute",
@@ -2218,6 +2231,7 @@
         "pendingSessionIndex",
         "plainSessionJournalText",
         "planSessionBodyAppend",
+        "progressWritten",
         "providerHistoryToolCalls",
         "publishStagedFileExclusive",
         "readBodyBackupStamp",
@@ -2236,6 +2250,7 @@
         "readSessionRouteHead",
         "readSessionScratchpad",
         "readSessionV1BackupRecord",
+        "rearmMission",
         "rebaseStaleSessionBody",
         "rebuildSessionHead",
         "rebuildSessionIndex",
@@ -2380,6 +2395,7 @@
         "sessionShortHistoryCursor",
         "sessionStampSchedulerTurn",
         "sessionStampSeenRound",
+        "sessionTaskOnDisk",
         "sessionTextPrefix",
         "sessionTitleOverrides",
         "sessionTodosSignature",
@@ -2391,6 +2407,7 @@
         "setSessionIndexRebuildScanHookForTest",
         "setSessionPrefixCache",
         "settleIntervention",
+        "settleTurnForMission",
         "shownBySecond",
         "sortSessionMetas",
         "stampTurnMemoryCheck",
@@ -3065,6 +3082,34 @@
           "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02i-progress-ledger.js",
+          "symbol": "MISSION_MAX_MILESTONES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02i-progress-ledger.js",
+          "symbol": "missionAllDone",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02i-progress-ledger.js",
+          "symbol": "missionTally",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02i-progress-ledger.js",
+          "symbol": "ProgressLedger",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -11360,6 +11405,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "whileSessionHeld",
           "kinds": [
             "call"
           ]
@@ -19701,13 +19760,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "mergeMissionBeforeSave",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "noteOthersInFolder",
           "kinds": [
             "call"
@@ -25308,6 +25360,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "rearmMission",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
           "kinds": [
             "call"
@@ -30012,6 +30071,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionBriefOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionDiskWriteSeqOf",
           "kinds": [
             "call"
           ]
@@ -41417,6 +41483,7 @@
         "eventStreamLastRowSig",
         "eventStreamLiveLastAt",
         "eventStreamOnActiveChildEvent",
+        "eventStreamProgressTold",
         "eventStreamPruneLiveTable",
         "eventStreamPublish",
         "eventStreamRights",
@@ -45889,6 +45956,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "MISSION_MAX_TEXT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "MISSION_REPLACED",
           "kinds": [
             "read"
           ]

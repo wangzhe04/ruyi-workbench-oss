@@ -259,7 +259,7 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
       const direct = /evaluateMissionCheck\([\s\S]{0,400}?recordMissionCheckResult\(/.test(src);
       const viaMap = /const r = await evaluateMissionCheck\(m\.check, cwd\); ownerCheck\(\);\s*results\.push\(\{ id: m\.id, checkType: [^\n]*result: r \}\);/.test(src)
         && /const byId = new Map\(results\.map\(item => \[item\.id, item\.result\]\)\);/.test(src)
-        && /written = await mutateSession\(sessionId, async fresh => \{ ownerCheck\(\);\s*for \(const m of \(\(fresh\.mission && fresh\.mission\.milestones\) \|\| \[\]\)\) \{\s*const r = byId\.get\(m\.id\);\s*if \(!r\) continue;\s*recordMissionCheckResult\(m, r\);/.test(src)
+        && /written = await mutateSession\(sessionId, async fresh => \{ ownerCheck\(\);\s*if \(fresh\.mission\?\.createdAt !== session\.mission\?\.createdAt\) return \{ abort: 'mission_replaced' \};[^\n]*\n\s*for \(const m of \(\(fresh\.mission && fresh\.mission\.milestones\) \|\| \[\]\)\) \{\s*const r = byId\.get\(m\.id\);\s*if \(!r \|\| JSON\.stringify\(m\.check\) !== asked\.get\(m\.id\)\) continue;[^\n]*\s*recordMissionCheckResult\(m, r\);/.test(src)
         && src.indexOf('const byId = new Map(') > src.indexOf('const r = await evaluateMissionCheck(')
         && src.indexOf('written = await mutateSession(') > src.indexOf('const byId = new Map(');
       ok(name === '13ae-cli-business-services.js' ? viaMap : direct,
