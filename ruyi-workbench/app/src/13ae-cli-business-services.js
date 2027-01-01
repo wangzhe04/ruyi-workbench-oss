@@ -219,7 +219,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, s
     const wantEnvelope = body.envelope === true;
     const roles = await getAgentRoleLibrary(normalizeCwd(session.cwd, config.defaultWorkspace), config, { parentMode: launchPermissionMode }); ownerCheck();
     // 明说的 providerId 归它管:修前设了子代理首选服务商就盖过它,写错的名字也不报,照样在别家跑完。
-    const plan = planNodeProviders(resolved.nodes, { config, workflowId: resolved.workflowId, parentEngine, current: provider, providerId: body.providerId, roles, userChose: !wantEnvelope || resolved.userChose === true });
+    const plan = planNodeProviders(resolved.nodes, { config, workflowId: wantEnvelope && resolved.nodes === body.nodes ? '' : resolved.workflowId, parentEngine, current: provider, providerId: body.providerId, roles, userChose: !wantEnvelope || resolved.userChose === true });
     if (plan.error) return (json({ ok: false, reason: 'provider_unavailable', error: (!wantEnvelope && plan.problem) || plan.error, startedCount: 0 }));
     // Only reject up front when NEITHER engine could possibly run anything; a specific node explicitly
     // requesting an unavailable engine still fails gracefully per-node inside runAgentWorkflow.

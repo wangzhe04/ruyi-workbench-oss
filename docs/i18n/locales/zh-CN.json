@@ -2017,6 +2017,7 @@
   "toast.steerFilesNotBack": "附件没有跟着回来，还要用就重新添加：{{names}}",
   "toast.steerRequiresInteractive": "当前 Claude 回合使用 legacy 模式，无法插话。已打开 Claude CLI 设置；切换为 interactive 后从下一回合生效。",
   "toast.steerUnsendable": "插话已不可发送（节点/运行已结束），未发送内容：{{p1}}",
+  "toast.runServiceMoved": "原来用的服务「{{from}}」已经删掉，没做完的步骤改用「{{to}}」接着做",
   "toast.templateSaved": "已保存模板",
   "toast.toolError": "工具出错：{{p1}}",
   "toast.turnStopped": "已停止当前回合",

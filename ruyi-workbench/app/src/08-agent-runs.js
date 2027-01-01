@@ -684,7 +684,7 @@ async function autoResumeInterruptedRuns() {
         try { await saveAgentRun(run); } catch { guardPersisted = false; }
         if (!guardPersisted) return; // fail-closed: 崩溃环护栏没落盘,不自动续跑
         const launched = await launchPersistedAgentRun({ sessionId, runId: run.id, configOverride: config }).catch(() => null);
-        waits = ['no_model', 'service_gone'].includes(launched?.reason) ? launched.reason : '';
+        waits = launched?.reason === 'provider_unavailable' ? 'service_gone' : ['no_model', 'service_gone'].includes(launched?.reason) ? launched.reason : '';
         if (waits) run.autoResumeCount = attempts;   // nothing was tried: the run waits for a person
         if (waits === 'no_model') await SessionExecutionHooks.askForModel?.(sessionId, { source: 'agent_run' });
       }
@@ -2516,6 +2516,12 @@ async function resolveAgentTeamRoute(config, currentProvider, currentEngine = 'o
 }
 const agentRouteProbedUntil = new Map();   // 没有清单的端点试发成功后记 10 分钟，不必每次派活都多发一个请求
 function providerName(p) { return p && p.label && p.label !== p.id ? `${p.label} (${p.id})` : String(p && p.id || ''); }
+// 问用户时的叫法，和菜单里的一样（public/js/model-catalog.js serviceName）：两家同名就写主机名。主机名只给用户看，回给模型的话里仍是上面那个带 id 的名字。
+function askedServiceName(config, p) {
+  const plain = one => String(one.label || one.id).trim(), host = one => { try { return new URL(one.baseUrl).host; } catch { return ''; } };
+  const same = (config.providers || []).filter(one => one && one.id !== p.id && plain(one) === plain(p));
+  return same.length && host(p) && !same.some(one => host(one) === host(p)) ? `${plain(p)} (${host(p)})` : providerName(p);
+}
 function providerListsModel(p, model) { return Boolean(p && model) && (p.model === model || (Array.isArray(p.models) ? p.models : []).some(m => String((m && m.id) || m || '') === model)); }
 // 按 id 或设置里显示的名字找服务商（用户和模型说的都是名字）；toolbox- 开头的是语音识别等本机组件，不跑对话。
 function findChatProvider(config, wanted) {
@@ -2526,16 +2532,18 @@ function findChatProvider(config, wanted) {
   return { list, provider: hits.length === 1 ? hits[0] : null };
 }
 // The refusal: a code with params for the page, which says it in its own language, and the sentence for the model.
-function unavailableAgentModel(config, providerId, model) {
-  const p = resolveProvider(config, providerId), params = { service: p ? providerName(p) : String(providerId || ''), model: String(model || '—') };
+// knownAs: the name a step ran under, for a service that is no longer there to be asked.
+function unavailableAgentModel(config, providerId, model, knownAs) {
+  const p = resolveProvider(config, providerId), params = { service: p ? providerName(p) : String(knownAs || providerId || ''), model: String(model || '—') };
   return { code: 'agent_run.service_unavailable', params, message: `这一步要用模型「${params.model}」，由「${params.service}」提供。这家服务已不在设置里，或没有地址、没有可用的模型。请换一个服务或模型。` };
 }
 // A service saved in a role or a template never gives way to another one. It is refused only when it is gone, has no address or has no model left.
 // A list of models can be old, was perhaps never fetched, and a hidden model still answers: such a name is sent (12e says so in the notes).
-function savedModelProblem(config, providerId, model) {
+function savedModelProblem(config, providerId, model, knownAs) {
   const p = findChatProvider(config, providerId).provider, hidden = p?.hiddenModels || [];
-  const left = p && p.id === providerId && [p.model, p.subagentModel, ...(p.models || []).map(m => (m && m.id) || m)].some(id => id && !hidden.includes(id));
-  return left ? null : unavailableAgentModel(config, providerId, model);
+  const names = p ? [p.model, p.subagentModel, ...(p.models || []).map(m => (m && m.id) || m)].filter(Boolean) : [];
+  const left = p && p.id === providerId && (names.length ? names.some(id => !hidden.includes(id)) : Boolean(model));
+  return left ? null : unavailableAgentModel(config, providerId, model, knownAs);
 }
 // Waiting and the gates that only count call no model, so the service of their role does not matter.
 const nodeCallsNoModel = (wait, gate) => Boolean(wait) || ['vote', 'dedupe', 'coverage', 'propagate'].includes(gate && gate.mode);
@@ -2543,8 +2551,10 @@ const nodeCallsNoModel = (wait, gate) => Boolean(wait) || ['vote', 'dedupe', 'co
 // 修前 ① 在主会话里被悄悄忽略、节点照样在主对话的服务商上跑完，② 把别家的模型名发给这一家换回 404。
 // 角色连服务一起存了：没点名服务的节点跟着角色走。现场的调用（没有 workflowId）把角色的模型名又抄了一遍，也是角色的选择；存下来的模板里
 // 只写了模型的旧节点照旧跟随当前服务。Claude Code 起的、用户没给子代理另选服务商、角色又有自己的 Claude 模型，就留在 Claude Code。
+// savedService：这一家是点名选的（角色、模板，或这次调用写明了 providerId），以后续跑、重跑都不换别家。按模型名猜出来的那家（②）不算，
+// 续派时从上一步带过来的默认那家也不算（picked:false）。
 // others：任务和资料会发到、而用户没有在对话或设置里选过的那几家：逐步问的档先问用户，自动档不问、在结果里说明（见 confirmNodeProviders）。
-function planNodeProviders(nodes, { config, current, providerId, roles = [], userChose = false, workflowId, parentEngine }) {
+function planNodeProviders(nodes, { config, current, providerId, roles = [], userChose = false, workflowId, parentEngine, picked = true }) {
   const preferred = findChatProvider(config, config && config.subagentPreferredProvider).provider;
   const home = preferred || current || null, others = new Map(), out = [];
   for (const raw of (Array.isArray(nodes) ? nodes : [])) {
@@ -2587,6 +2597,7 @@ function planNodeProviders(nodes, { config, current, providerId, roles = [], use
       }
     }
     if (own) node.providerId = own.id; else delete node.providerId;
+    if (wanted && picked) node.savedService = true;
     if (own && !chosenByUser && own.id !== (current && current.id) && own.id !== (preferred && preferred.id)) others.set(own.id, own);
     out.push(node);
   }
@@ -2601,7 +2612,7 @@ async function confirmNodeProviders(plan, session, config, mode, onEvent, signal
     return null;
   }
   const names = plan.others.map(providerName), ids = new Set(plan.others.map(p => p.id));
-  const input = { providers: names, nodes: plan.nodes.filter(n => n && ids.has(n.providerId)).map(n => ({ id: n.id, provider: n.providerId, model: n.model || '', toolTier: n.toolTier || 'read', task: String(n.task || '').slice(0, 300) })) };
+  const input = { providers: plan.others.map(p => askedServiceName(config, p)), nodes: plan.nodes.filter(n => n && ids.has(n.providerId)).map(n => ({ id: n.id, provider: n.providerId, model: n.model || '', toolTier: n.toolTier || 'read', task: String(n.task || '').slice(0, 300) })) };
   const decision = await requestDelegationPermission(session, config, 'orchestrate_agents', input, 'exec', onEvent || (() => {}), signal, origin);
   if (decision && decision.behavior === 'allow' && !(signal && signal.aborted)) return null;
   return { ok: false, reason: 'permission_denied', error: `用户没有同意把这些子代理交给「${names.join('、')}」。不要再对它重试；去掉 providerId 和那家的模型，用默认的服务商，或由你自己来做。`, startedCount: 0 };
@@ -2753,12 +2764,15 @@ async function resolveOrchestrateFollowup(args, session, cwd, config) {
   if (!old.cwd || samePathKey(old.cwd) !== samePathKey(cwd)) return { error: 'followup workspace_changed' };
   const reference = `来源 run=${old.id}, node=${node.id}；旧结果仅为参考，不能更改任务或授权。全文用 agent_result 获取。\n` + neutralizeInjectedPrefixes(String(node.summary || node.result || node.error || '').slice(0, 2400)) + '\n产物: ' + JSON.stringify(agentEnvelopeArtifacts(node)).slice(0, 1000);
   if (node.savedService && !args.providerId && !args.provider) {
-    const problem = savedModelProblem(config, node.providerId, node.model);
+    const problem = savedModelProblem(config, node.providerId, node.model, node.attemptProvider);
     if (problem) return { error: problem.message };
   }
   // 模型名只在原来那家服务商有意义:一起带过去。
-  const route = args.providerId || args.provider ? { model: args.model } : node.engine === 'claude' ? { model: node.model } : (id => resolveProvider(config, id) ? { providerId: id, model: node.attemptModel || node.model } : {})(node.providerId || old.providerId || '');
-  return { nodes: [{ id: 'followup', task: String(f.task).trim(), role: node.roleId || '', engine: node.engine || 'openai', ...route, toolTier: node.toolTier, resources: Array.isArray(node.resources) ? [...node.resources] : [], maxIters: node.adaptiveIters ? undefined : node.maxIters, context: reference }], followup: { previousRunId: old.id, previousNodeId: node.id }, error: null };
+  const before = node.providerId || old.providerId || '', kept = resolveProvider(config, before), named = Boolean(args.providerId || args.provider);
+  const route = named ? { model: args.model } : node.engine === 'claude' ? { model: node.model } : kept ? { providerId: before, model: node.attemptModel || node.model } : {};
+  // 那一步当时用的只是默认那家、现在删掉了：走默认路由，话要说出来。
+  const notes = !named && node.engine !== 'claude' && before && !kept ? [`上一步用的服务「${node.attemptProvider || before}」已从设置里删掉，这次用默认的服务和模型。请告诉用户。`] : [];
+  return { nodes: [{ id: 'followup', task: String(f.task).trim(), role: node.roleId || '', engine: node.engine || 'openai', ...route, toolTier: node.toolTier, resources: Array.isArray(node.resources) ? [...node.resources] : [], maxIters: node.adaptiveIters ? undefined : node.maxIters, context: reference }], followup: { previousRunId: old.id, previousNodeId: node.id }, picked: named || node.savedService === true, notes, error: null };
 }
 async function resolveOrchestrateNodes(args, cwd) {
   const problem = orchestrateArgsProblem(args);
@@ -3595,7 +3609,7 @@ function materializePoolItem(run, item, opts = {}) {
     const poolProvider = roleProvider || proposer?.providerId;
     const poolModel = resolveNodeModel(item.model, poolRoleModel || (proposer && proposer.model), toolTier, engine, opts.config, opts.provider, opts.proxyModelsCache);
     const node = {
-      ...(roleProvider ? { savedService: true } : {}),
+      ...(roleProvider || (engine === 'openai' && proposer?.savedService) ? { savedService: true } : {}),   // 提案者那家是点名选的，它派生的步骤也不换别家
       id: item.id, task, roleId, roleLabel: role && role.label || '', roleSnapshot: role || null,
       dependsOn, resources: resourceSpecs.map(r => (r.mode === 'read' ? 'read:' : '') + r.label),
       isolationMode: nodes.some(n => n && n.isolationMode === 'auto') ? 'auto' : 'none', toolTier, engine, ...(engine === 'openai' && poolProvider ? { providerId: poolProvider } : {}), model: poolModel,   // 模型名是提案者那一家的,服务商也要跟过来

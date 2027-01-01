@@ -180,12 +180,12 @@ function replan(stopped) {
   const noop = () => {};
   const scope = {
     localCtrl, runtime, node, nodes: [node], reviews, run, runId: 'crew', roleLibrary: new Map(),
-    parentSession: {}, config: {}, terminal: () => true, providerForNode: noop, normalizeCwd: noop,
+    parentSession: {}, config: {}, terminal: () => true, providerForNode: noop, modelForNode: () => 'model the step ran with', normalizeCwd: noop,
     registerIntervention: noop, onEvent: noop, makeId: noop,
     nowIso: noop, settleIntervention: noop,
     proposeReplanPatch: () => { const patch = { status: 'pending', changes: [] }; proposals.push(patch); return { ok: true, patch }; },
-    runSubAgent: ({ ctrl, onEvent }) => {
-      calls.push(ctrl);
+    runSubAgent: ({ ctrl, model, onEvent }) => {
+      calls.push(ctrl); run.asked = model;
       return new Promise(resolve => ctrl.signal.addEventListener('abort', () => {
         onEvent({ type: 'subagent_usage', inTok: 2, outTok: 1 });
         resolve({ ok: false });
@@ -208,6 +208,7 @@ test('Stop before failure suppresses replan proposal and review', () => {
 test('Stop reaches a running replan reviewer and the crew tracks settlement', async () => {
   const { localCtrl, calls, reviews, proposals, run } = replan(false);
   assert.equal(calls.length, 1);
+  assert.equal(run.asked, 'model the step ran with', 'the review goes to the service of the step, so it takes the model of the step, too');
   localCtrl.abort();
   assert.equal(calls[0].signal.aborted, true);
   assert.equal(reviews.length, 1);

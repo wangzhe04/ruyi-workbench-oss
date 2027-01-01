@@ -27,7 +27,7 @@ import { stewardStopControl } from './steward-drawer.js';
 import { stewardReason, stewardStopReceiptText } from './steward-conversation.js';
 // 32 号文 §4（M2-b）：暂停／继续的判据（runCanPause/runCanResume + 批量名单 + 文案键）搬进叶子
 // js/run-state.js —— 2.0 顶栏的 run 卡、本看板的行键与「全部暂停」、抽屉底部三处同一份。
-import { runControlAction, runIsLive, runTextKeys, pausableRunsOf, hasPausableRun } from './run-state.js';
+import { runControlAction, runIsLive, runTextKeys, pausableRunsOf, hasPausableRun, runMovedText } from './run-state.js';
 // 33 号文 §4（「costText／acceptanceText／threadStateOf 三对收进 drawer 导出」）：这三条判据的正身
 // 只在 steward-drawer.js 一份，本模块 import 过来用 —— 方向与上面那两个动作函数一致（看板 → 抽屉，
 // 抽屉不反过来 import 看板），不成环。判据共享，**文案键各传各的**（看板递 stewardShell.board.*，
@@ -1614,7 +1614,7 @@ export function createStewardBoard({
   async function runAction(sessionId, runId, action) {
     const result = await stewardThreadRunAction({ api, sessionId, runId, action });
     if (!result || result.ok !== true) { failNote(result && result.error); return false; }
-    note(t(action === 'pause' ? 'stewardShell.board.paused' : 'stewardShell.board.resumed'));
+    note(runMovedText(result, t) || t(action === 'pause' ? 'stewardShell.board.paused' : 'stewardShell.board.resumed'));
     await refreshBoard();
     refreshDrawerIfFocused(sessionId);
     return true;

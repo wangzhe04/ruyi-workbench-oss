@@ -2017,6 +2017,7 @@
   "toast.steerFilesNotBack": "The files did not come back with it. If you still need them, add them again: {{names}}",
   "toast.steerRequiresInteractive": "This Claude turn uses legacy mode and cannot be steered. Claude CLI Settings is open; switch to interactive for the next turn.",
   "toast.steerUnsendable": "Steer no longer sendable (node/run finished); unsent text: {{p1}}",
+  "toast.runServiceMoved": "The service “{{from}}” was removed. The open steps go on with “{{to}}”",
   "toast.templateSaved": "Template saved",
   "toast.toolError": "Tool error: {{p1}}",
   "toast.turnStopped": "Turn stopped",

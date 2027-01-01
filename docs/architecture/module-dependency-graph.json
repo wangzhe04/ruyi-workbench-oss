@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 205,
-    "providedSymbols": 6265,
-    "requiredSymbols": 6484,
+    "providedSymbols": 6266,
+    "requiredSymbols": 6486,
     "edges": 1466,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -14398,6 +14398,7 @@
         "aggregateCoverage",
         "appendAgentRunEvent",
         "archiveAgentNodeResult",
+        "askedServiceName",
         "autoResumeInterruptedRuns",
         "balancedJsonSpan",
         "buildAgentRunEnvelope",
@@ -14648,6 +14649,13 @@
           "symbol": "TOOL_TIER_RANK",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -16285,6 +16293,13 @@
           "symbol": "endProvisionalCliPaths",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -58054,6 +58069,7 @@
         "SubAgentMemoryHooks",
         "SubWorkspaceHooks",
         "TOOL_TIER_RANK",
+        "URL",
         "appendUsageLedger",
         "cachedInputTokensFromUsage",
         "crypto",
@@ -58510,6 +58526,7 @@
       "symbols": [
         "buildClaudeCliEnv",
         "endProvisionalCliPaths",
+        "lastGoodConfig",
         "providerVisionHistoryBudgetBytes",
         "readConfig",
         "safeSessionId"

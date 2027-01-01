@@ -14,7 +14,7 @@ import { openThreadRelay } from './thread-relay.js';
 import { resourceHolderWords } from './turn-activity.js';
 // 32 号文 §4（M2-b）：pause/resume 的判据与文案键搬进叶子 js/run-state.js —— 2.0 这张 run 卡与
 // 3.0 管家壳的看板行／抽屉底部同一份（修前四处各写一遍 `live && !paused` 之类的判据）。
-import { runControlAction, runIsLive, runTextKeys } from './run-state.js';
+import { runControlAction, runIsLive, runMovedText, runTextKeys } from './run-state.js';
 import { helperFolder, mergeChoice, appendReadHealth, appendRunBlockingReasons, appendRunFaults, readQualitySignature, hasReadNotice, validRunSnapshot, validRunList, validRunEvents } from './run-health.js';
 
 const WORKFLOW_KEYS = runTextKeys('v2');
@@ -524,7 +524,7 @@ async function agentRunAction(runId, action, extra, answered = () => {}) {
   try {
     const r = await api(`/api/agent-runs/${encodeURIComponent(runId)}`, { method: 'POST', body: JSON.stringify({ sessionId: sid, action, ...(extra || {}) }) }).finally(answered);
     if (!r.ok) throw new Error(apiErrText(r.error) || t('workflow.operationFailed'));
-    if (r.notMerged !== true) toast(t("toast.wfActionSubmitted"), 'ok');   // 没合进去时原因写在节点卡片上
+    if (r.notMerged !== true) toast(runMovedText(r, t) || t("toast.wfActionSubmitted"), 'ok');   // 没合进去时原因写在节点卡片上
     await loadAgentRuns(true); // 29a: 动作后强制全量(apply_isolation 等冷路径不发事件)
   } catch (e) { toast(t("toast.wfError", { p1: apiErrText(e) }), 'err'); }
 }

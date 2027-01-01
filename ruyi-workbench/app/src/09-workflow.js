@@ -150,7 +150,7 @@ function planFailedNodeRetry(run, args, config, session) {
   const providerId = nextEngine === 'openai' ? (named && named.id) || provider?.trim() || from.provider || run.providerId || (from.engine === 'claude' ? config.activeProvider : '') : '';
   const endpoint = resolveProvider(config, providerId);
   if (node.savedService && providerId === from.provider && nextEngine === 'openai' && !model) {
-    const error = savedModelProblem(config, providerId, from.model);
+    const error = savedModelProblem(config, providerId, from.model, node.attemptProvider);
     if (error) return retryNodeProblem('provider_unavailable', error);
   }
   if (nextEngine === 'openai' && !providerBaseWithV1(endpoint?.baseUrl))
@@ -177,7 +177,7 @@ function planFailedNodeRetry(run, args, config, session) {
     const route = n === node ? next : { engine: n.engine || 'openai', provider: n.engine === 'claude' ? '' : n.providerId || run.providerId || '', model: (n.staleModel ? '' : n.model) || '' };
     if (route.engine === 'openai') {
       if (n !== node && n.savedService) {
-        const error = savedModelProblem(config, route.provider, route.model);
+        const error = savedModelProblem(config, route.provider, route.model, n.attemptProvider);
         if (error) return retryNodeProblem('provider_unavailable', error);
       }
       const p = resolveProvider(config, route.provider);
@@ -187,7 +187,7 @@ function planFailedNodeRetry(run, args, config, session) {
       endpoints.set(route.provider, p);
     }
     if (!alone && (route.engine === 'claude' || n.toolTier !== 'read' || !classifyNodeResumeRisk(n).safe)) confirmed = true;
-    routes.push({ nodeId: n.id, toolTier: n.toolTier, ...route });
+    routes.push({ nodeId: n.id, toolTier: n.toolTier, ...route, ...(n === node && provider && nextEngine === 'openai' ? { named: true } : {}) });
   }
   // 因为没拿到权限而失败的例外:有人说过不行,再来一次之前先问。
   if (failure.kind !== 'permission' && modelMayRunNodes(mode, routes)) confirmed = false;
@@ -318,7 +318,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       n.retryHistory = [...(n.retryHistory || []), record];
       for (const route of retryPlan.scope.routes) {
         const member = nodes.find(item => item.id === route.nodeId);
-        if (member.providerId !== route.provider || member.model !== route.model) delete member.savedService;
+        // A service that was chosen stays chosen with another model of it; one that is named for this retry is a choice, too.
+        if (route.named) member.savedService = true; else if (member.providerId !== route.provider) delete member.savedService;
         member.engine = route.engine; member.providerId = route.provider; member.model = route.model; delete member.staleModel;
       }
       if (taskAmend) n.retryAmendment = taskAmend; else delete n.retryAmendment;
@@ -545,7 +546,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const providerForNode = n => {
     if (n.engine === 'claude') return provider;
     // The service that is set for helpers has their level (config.modelEfforts), on every way here: a retry, a resumed run, the repair of JSON.
-    const chosen = resolveProvider(config, n.providerId || run.providerId), pinned = n.providerId ? chosen : (chosen && chosen.id === config.subagentPreferredProvider ? EffortLevels.asRole(chosen, config, 'subagent') : chosen) || provider;
+    // A step out of the pool can name a service that was added after this run began (materializePoolItem reads the settings of now).
+    const chosen = resolveProvider(config, n.providerId || run.providerId) || (n.providerId ? resolveProvider(lastGoodConfig, n.providerId) : null), pinned = n.providerId ? chosen : (chosen && chosen.id === config.subagentPreferredProvider ? EffortLevels.asRole(chosen, config, 'subagent') : chosen) || provider;
     // Auxiliary calls (JSON repair) read provider.model directly.
     const model = modelForNode(n);
     return pinned && model ? { ...pinned, model } : pinned;
@@ -1040,7 +1042,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         const sub = await runSubAgent({
           parentSession, provider: providerForNode(failedNode), config, engine: failedNode.engine || 'openai',
           task: reviewTask, displayTask: '重规划审查 ' + failedNode.id, agentKey: failedNode.id + '-replan-review',
-          toolTier: 'read', maxIters: 12, model: failedNode.model, subagentId: makeId('sub'), depth: 1, runId,
+          toolTier: 'read', maxIters: 12, model: modelForNode(failedNode), subagentId: makeId('sub'), depth: 1, runId,
           onEvent: evt => { if (evt?.type === 'subagent_usage') accumulateRunUsage(run, evt); },
           ctrl: rctrl, cliNodeContext: { runtime, runId, node: failedNode, attempt: failedNode.attempts, ctrl: rctrl, session: parentSession, workingDir: normalizeCwd(parentSession.cwd, config.defaultWorkspace), review: true }, roleDefinition: (() => { const r = roleLibrary.get('reviewer'); return r ? { ...r, claudeTools: [], openaiTools: [] } : null; })(),
           outputSchema: reviewSchema,
@@ -1150,6 +1152,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           node.error = node.structuredResult.cycle ? '传播依赖边存在环' : (node.status === 'rejected' ? `传播质量门未通过: ${node.structuredResult.unpropagated.join(', ')}` : '');
           if (node.structuredResult.cycle) node.errorClass = 'propagate_cycle'; else if (node.status === 'rejected') node.errorClass = 'gate_unpropagated'; else delete node.errorClass;
         } else {
+          // The service this step names is not there: never the one of the thread instead.
+          if (node.engine !== 'claude' && node.providerId && subProvider?.id !== node.providerId) throw new Error(unavailableAgentModel(config, node.providerId, node.model).message);
           const onResourceWait = (resources, blockers) => { node.status = 'waiting_resource'; node.waitingForResources = resources.map(r => r.label); node.resourceBlockers = blockers; saveAgentRun(run).catch(() => {}); };
           const onResourceAcquired = resources => { node.status = 'running'; node.waitingForResources = []; node.resourceBlockers = []; node.acquiredResources = resources.map(r => r.label); saveAgentRun(run).catch(() => {}); };
           const projectFiles = agentWorkspace.files(node.id);
@@ -1651,7 +1655,7 @@ function moveRunToService(run, provider) {
   }
 }
 // Is it a removed service that the run cannot go on for? (Otherwise: no service at all.)
-const runServiceRemoved = (run, config) => (Array.isArray(run.nodes) ? run.nodes : []).some(node => node.engine !== 'claude' && !node.wait && node.status !== 'succeeded'
+const runServiceRemoved = (run, config) => (Array.isArray(run.nodes) ? run.nodes : []).some(node => node.engine !== 'claude' && !nodeCallsNoModel(node.wait, node.gate) && node.status !== 'succeeded'
   && (node.providerId || run.providerId) && !resolveProvider(config, node.providerId || run.providerId));
 async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCascade, retryRequest, interventionKind, configOverride, relayAdmission, byModel, by, admissionSignal, expectedRun }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent-resume')) return WorkDataMaintenanceHooks.run('agent-resume', () => launchPersistedAgentRun(...arguments));
@@ -1682,12 +1686,14 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   // Never release a service picked in a role or template as though it were an inferred default.
   if (!retryRequest) {
     for (const node of run.nodes || []) {
-      if (!node.savedService || node.wait || (node.status === 'succeeded' && (!retryNodeId || (!retryCascade && node.id !== retryNodeId)))) continue;
-      const error = savedModelProblem(config, node.providerId, node.model);
+      if (!node.savedService || nodeCallsNoModel(node.wait, node.gate) || (node.status === 'succeeded' && (!retryNodeId || (!retryCascade && node.id !== retryNodeId)))) continue;
+      const error = savedModelProblem(config, node.providerId, node.model, node.attemptProvider);
       if (error) return retryNodeProblem('provider_unavailable', error);
     }
-    releaseRunPins(released, provider);
   }
+  const open = (run.nodes || []).filter(node => node.engine !== 'claude' && node.status !== 'succeeded' && !nodeCallsNoModel(node.wait, node.gate));
+  const left = [...new Set(open.map(node => (released.includes(node) ? node.attemptProvider || node.providerId : moved && !node.providerId ? node.attemptProvider || run.providerId : '')).filter(Boolean))];
+  if (!retryRequest) releaseRunPins(released, provider);
   let retryPlan;
   if (retryRequest) {
     retryPlan = planFailedNodeRetry(run, retryRequest.args, config, parentSession);
@@ -1701,13 +1707,16 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   // and a completed sibling's old endpoint may no longer be configured.
   const missingRoute = (Array.isArray(run.nodes) ? run.nodes : []).some(n => {
     if (retryPlan) return false; // all routes checked against the approved plan
-    if (n.engine === 'claude' || n.wait) return false;
+    if (n.engine === 'claude' || nodeCallsNoModel(n.wait, n.gate)) return false;
     if (!retryPlan && n.status === 'succeeded' && (!retryNodeId || (!retryCascade && n.id !== retryNodeId))) return false;
     return n.providerId ? !resolveProvider(config, n.providerId) : !provider;
   });
   if (missingRoute && run.kind !== 'existing_thread_relay' && runServiceRemoved(run, config)) return { ok: false, reason: 'service_gone', error: { code: 'agent_run.service_gone', params: {}, message: '这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」' } };
   if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的服务商，无法恢复工作流（里面有要服务商来做的步骤）' };
   if (moved && !retryPlan) moveRunToService(run, provider);
+  // Nobody had named the removed service for these steps, so the one of the thread goes on with them. The model and the person are told.
+  const serviceMoved = !retryPlan && left.length && provider ? { from: left.join('、'), to: providerName(provider) } : null;
+  if (serviceMoved) Object.assign(run, { serviceMoved, routeNote: `原来用的服务「${serviceMoved.from}」已从设置里删掉，没做完的步骤接着用这条线程的「${serviceMoved.to}」。请告诉用户。` });
   const onEvent = () => {}; // management UI polls persisted state; no chat stream is required
   // 回「已受理」之前先等到这次运行登记进 activeAgentRuns(或者它在登记前就退出了)。修前是发起就回:runAgentWorkflow
   // 在登记之前还有几处 await(读角色库、落盘),受理之后紧跟着的 pause / stop / 插话会看到「工作流当前未运行」被 409 拒掉
@@ -1747,7 +1756,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   // 修前一律回 accepted,用户点了「重试」什么都没发生也看不到原因。
   const first = await Promise.race([registered.then(() => null), finished]);
   if (first && first.ok === false) return { ok: false, error: first.error || '工作流未能启动', ...(first.reason ? { reason: first.reason } : {}), runId };
-  return { ok: true, accepted: true, runId };
+  return { ok: true, accepted: true, runId, ...(serviceMoved ? { serviceMoved, notes: [run.routeNote] } : {}) };
 }
 
 // 停止或掉线时没写完的回答进历史时带的记号。修前这一段根本不进历史:用户说「接着写」,模型看到的是两条连着的提问,只好从头另写一份。
