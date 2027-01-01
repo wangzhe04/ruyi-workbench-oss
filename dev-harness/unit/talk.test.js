@@ -8,7 +8,7 @@ let createTalk;
 before(async () => { ({ createTalk } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk.js')).href)); });
 
 const ROWS = [{ sessionId: 'a', name: '三张表', mark: 'done', says: '', turn: 3 }, { sessionId: 'b', name: '产品页翻译', mark: 'run', says: '', turn: 5 }];
-function page({ config = {}, local = true, cloud = false, place = { kind: 'thread', id: 'a', title: '三张表' }, aimed = { to: 'here' }, waits = '', letGo = false, fails = false, reads = '', service = false, opens = async () => {} } = {}) {
+function page({ config = {}, local = true, cloud = false, place = { kind: 'thread', id: 'a', title: '三张表' }, aimed = { to: 'here' }, waits = '', letGo = false, fails = false, reads = '', service = false, opens = async () => {}, unsaid } = {}) {
   const log = [], timers = []; let time = 1e6, front = true, reading = reads, on = null, ear_ = null, answers = null, rows = ROWS.map(row => ({ ...row })), line = null, words = '', edge = null, ways = null, kept = '', last = 'before';
   const wire = Object.fromEntries(['begin', 'feed', 'drop', 'cancel', 'answer', 'shut'].map(name => [name, (...args) => { log.push(['line ' + name, ...args.map(arg => (arg?.length > 9 ? arg.length : arg))]); }])); wire.finish = () => { log.push(['line finish']); return true; };
   const out = name => (...args) => { log.push([name, ...args]); if (fails) throw Object.assign(new Error('refused'), { status: 409 }); };
@@ -21,7 +21,7 @@ function page({ config = {}, local = true, cloud = false, place = { kind: 'threa
     reader: { reading: () => Boolean(reading), heard: () => reading, hush: () => { const was = reading; reading = ''; if (was) log.push(['hush']); return was ? { was } : null; }, resume: mark => { reading = mark.was; log.push(['resume']); }, words: text => { reading = text; log.push(['say', text]); }, answer: (key, n) => { reading = key; log.push(['read', key, n]); }, last: () => last },
     face: { edge: info => { edge = info; }, words: (text, { pale } = {}) => { if (text !== null) words = text; edge && (edge.pale = pale); }, note: says => { line = says; }, targets: (all, pick) => { ways = { all, pick }; }, keep: (text, half) => { kept = text; log.push(half ? ['box', text, half] : ['box', text]); } },
     t: (key, args) => key + (args?.name ? ':' + args.name : ''), front: () => front, now: () => time, later: (run, ms) => { const one = { run, at: time + ms }; timers.push(one); return one; }, drop: one => { const i = timers.indexOf(one); if (i >= 0) timers.splice(i, 1); },
-    keep: yes => log.push(['keep', yes]), setup: () => log.push(['setup']), open: id => log.push(['open', id]), show: id => log.push(['show', id]) });
+    keep: yes => log.push(['keep', yes]), setup: () => log.push(['setup']), unsaid, open: id => log.push(['open', id]), show: id => log.push(['show', id]) });
   const settle = async () => { for (let i = 0; i < 8; i += 1) await new Promise(done => setImmediate(done)); };
   let id = 0;
   return { it, log, settle, get line() { return line; }, get words() { return words; }, get edge() { return edge; }, get ways() { return ways; }, get kept() { return kept; },
@@ -48,6 +48,7 @@ test('held: surely for the one that is written there, no model looks, and the mi
 
 test('without a recognizer of this computer it never goes on listening, holding still works', async () => {
   const p = page({ local: false, cloud: true }); assert.equal(await p.it.listen(), false); assert.equal(p.line.text, 'talk.onlyHeld'); assert.equal(p.it.on, false); assert.deepEqual(p.did('shut'), [[]]);
+  let led = 0; const old = page({ local: false, cloud: true, unsaid: () => ({ name: '实时识别', run: () => { led += 1; } }) }); await old.it.listen(); assert.equal(old.line.text, 'talk.oldEar:实时识别', 'it is there, only its registration is old'); await old.press('talk.update'); assert.equal(led, 1);
   await p.it.hold(); assert.deepEqual(p.did('ear').at(-1), [false]); assert.deepEqual(p.did('hold'), [[]]);
   const none = page({ local: false }); await none.it.listen(); assert.deepEqual(none.did('setup'), [[]]); assert.deepEqual(none.did('ear'), []);
 });

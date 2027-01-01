@@ -8187,6 +8187,7 @@
   ,"settings.toolbox.rules.sendsUnknown": "It does not say whether anything leaves this computer, so Ruyi assumes that it may."
   ,"settings.toolbox.rules.sendsKnown": "Official Ruyi build with verified program files; bundled Python and runtime libraries are not verified. Data passed to it stays on this computer."
   ,"settings.toolbox.rules.noRecordings": "While privacy protection is on, Ruyi gives it no recordings."
+  ,"settings.toolbox.rules.updateToListen": "This registration is probably from an older version. Update it once with the Ruyi component manager, then live talk can go on listening."
   ,"settings.toolbox.rules.licenceCode": "Program licence: {{licences}}."
   ,"settings.toolbox.rules.licenceLibraries": "Libraries with licences of their own: {{count}}."
   ,"settings.toolbox.rules.licenceWeights": "Model licence: {{licences}}."
@@ -9622,6 +9623,8 @@
   "talk.menu.box": "Write into the box",
   "talk.menu.boxHint": "You read it before you send it.",
   "talk.onlyHeld": "There is no speech recognition on this computer, so you can only hold the microphone and speak.",
+  "talk.oldEar": "“{{name}}” is installed, but its registration is from an older version and does not say whether sound leaves this computer. Update it once and Ruyi can go on listening. Until then, hold the microphone and speak.",
+  "talk.update": "Update it",
   "talk.setUp": "Settings",
   "talk.lost": "The speech recognition does not answer. Press the microphone to try again.",
   "talk.elsewhere": "Another window of Ruyi is listening now, this one has stopped.",

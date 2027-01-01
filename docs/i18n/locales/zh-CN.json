@@ -8187,6 +8187,7 @@
   ,"settings.toolbox.rules.sendsUnknown": "它没有说明内容会不会离开这台电脑，如意按「可能会」对待。"
   ,"settings.toolbox.rules.sendsKnown": "如意官方发布版本，程序文件已校验，但自带的 Python 与运行库未校验。交给它的内容不会离开本机。"
   ,"settings.toolbox.rules.noRecordings": "隐私保护开着时，如意不把录音交给它。"
+  ,"settings.toolbox.rules.updateToListen": "这份登记多半是旧版写的。用「如意组件管理器」更新它一次，实时对话才能一直听着。"
   ,"settings.toolbox.rules.licenceCode": "程序许可：{{licences}}。"
   ,"settings.toolbox.rules.licenceLibraries": "另含 {{count}} 个各有许可的运行库。"
   ,"settings.toolbox.rules.licenceWeights": "模型许可：{{licences}}。"
@@ -9622,6 +9623,8 @@
   "talk.menu.box": "写进框里",
   "talk.menu.boxHint": "说完自己看一眼再发。",
   "talk.onlyHeld": "这台电脑上没有本机的语音识别，只能按住话筒说。",
+  "talk.oldEar": "「{{name}}」装着，但它的登记是旧版写的，没说声音会不会传出去。更新它一次，才能一直听着；现在先按住话筒说。",
+  "talk.update": "去更新",
   "talk.setUp": "去设置",
   "talk.lost": "听不到了：语音识别没有回应。按一下话筒再试。",
   "talk.elsewhere": "另一个如意窗口在听，这里停了。",

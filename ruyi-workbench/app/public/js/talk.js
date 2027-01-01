@@ -21,11 +21,12 @@ const ONE_SECOND = 16000;
 // ears(local, on) → talk-ear.js. ear() → { local, name, sounds } | null: what can hear on this computer. cloud(): another service was chosen for speech.
 // place() → { kind: thread|steward|new, id, title, turn, runs }: turn and runs of the thread in view. rows() → [{ sessionId, name, mark, says, turn }]. waits(id) → what stands open there: 'permission', 'hard' (a question
 // about something nobody takes back), 'question' or ''.
+// unsaid() → { name, run } when a recognizer is here whose registration does not say that nothing leaves this computer; run leads to where it is updated.
 // line(): js/talk-line.js while a service that answers at once was chosen: what is said to Ruyi goes there first, and comes back as one of five calls.
 // here(words, begun, late), other(id, words, { begun, no }), steward(words, fresh), aim(body), quiet(): the ways out. They throw when the words were not taken; late(error): they were,
 // and did not arrive after all. others(yes): the microphone is held here, other windows are to hear nothing. reader: js/read-aloud.js. face: js/talk-face.js.
 export function createTalk({ config, ears, ear, cloud = () => false, place, rows = () => [], waits = () => '', here, other, steward, aim, quiet, reader, face, t, line = () => null,
-  front = () => true, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms), drop = clearTimeout, keep = () => {}, others = () => {}, setup = () => {}, open = () => {}, show = () => {}, errText = error => String(error?.message || error) }) {
+  front = () => true, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms), drop = clearTimeout, keep = () => {}, others = () => {}, setup = () => {}, open = () => {}, show = () => {}, unsaid = () => null, errText = error => String(error?.message || error) }) {
   let listener = null, mine = null, listening = false, holding = false, starting = null, since = 0;
   let used = now(), talkUntil = 0, calledUntil = 0, named = false, away = false, strangers = 0, echoes = 0, chosen = null, chosenAt = '';
   let waiting = null, chain = Promise.resolve(), generation = 0, lastVoice = now(), deafUntil = 0;
@@ -95,7 +96,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   async function listen() {
     if (listening) return true;
     const ready = await start();
-    if (ready && !mine?.local) { shut(); paint(); note({ text: t('talk.onlyHeld'), acts: [{ label: t('talk.setUp'), run: setup }] }); return false; }
+    if (ready && !mine?.local) { const old = unsaid(); shut(); paint(); note(old ? { text: t('talk.oldEar', { name: old.name }), acts: [{ label: t('talk.update'), run: old.run }], ms: TALK_TIMES.pale * 2 } : { text: t('talk.onlyHeld'), acts: [{ label: t('talk.setUp'), run: setup }] }); return false; }
     if (!ready) return false;
     listening = true; since = now(); used = now(); away = false; strangers = 0; keep(true); paint();
     return true;

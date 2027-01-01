@@ -3,7 +3,9 @@
 //   a press on the microphone     the first one asks what it is for; then it listens, or stops listening, or writes into the box as before
 //   held for a third of a second  one sentence, handed over when it is let go. The space bar on the microphone does the same
 import { questions } from './thread-say.js';
+import { oldRecognizer } from './component-rules.js';
 import { COMPOSER_VOICE_SETUP_EVENT, composerVoiceConfigured } from './composer-voice.js';
+import { ownName } from './i18n.js';
 import { LOOK_EVENT, isNextLook } from './look.js';
 import { apiRaw, readNdjsonStream } from './net.js';
 import { ROW_WORDS, rowNews } from './rail-rows.js';
@@ -69,6 +71,7 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
     front: () => doc.visibilityState === 'visible' && doc.hasFocus(),
     keep: on => { try { globalThis.localStorage.setItem(ON_KEY, on ? '1' : '0'); } catch { /* it is asked again next time */ } if (on) take(); else { unlock?.(); unlock = null; } },
     others: yes => windows?.postMessage({ held: yes }), setup: () => doc.dispatchEvent(new CustomEvent(COMPOSER_VOICE_SETUP_EVENT)),
+    unsaid: () => { const old = oldRecognizer(state.status?.toolbox?.components); return old && { name: ownName(old) || old.id, run: () => { doc.dispatchEvent(new CustomEvent(COMPOSER_VOICE_SETUP_EVENT, { detail: { tab: 'toolbox' } })); setTimeout(() => doc.querySelector(`.toolbox-row[data-id="${old.id}"]`)?.scrollIntoView({ block: 'nearest' }), 50); } }; },
     open: openThread, show: id => { if (id && id !== String(state.currentSession?.id || '') || id && atSteward()) openThread(id); else questions.look(); },
   });
 
