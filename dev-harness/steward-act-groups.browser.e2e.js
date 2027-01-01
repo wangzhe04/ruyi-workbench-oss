@@ -45,11 +45,12 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
   ids.work = fx.work;
   const ev = expr => fx.evaluate(expr), sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const api = (method, route, body) => ev(`fetch(${JSON.stringify(route)}, { method: ${JSON.stringify(method)}, headers: { 'content-type': 'application/json', 'x-wcw-token': window.__WCW_TOKEN__ || document.querySelector('meta[name="wcw-token"]')?.content || '' }, ${body ? `body: ${JSON.stringify(JSON.stringify(body))}` : ''} }).then(r => r.json())`);
-  const LAST = `(() => { const rows = [...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].filter(r => r.querySelector('.steward-act-group')); const row = rows.at(-1); return row ? { n: rows.length, groups: [...row.querySelectorAll('.steward-act-group')].map(g => ({ about: g.querySelector('.steward-act-about')?.textContent || '', need: g.querySelector('.steward-act-need')?.textContent || '', acts: [...g.querySelectorAll('.steward-act')].map(b => b.textContent), off: [...g.querySelectorAll('.steward-act')].filter(b => b.disabled).length, receipt: g.querySelector('.steward-receipt')?.textContent || '', problem: g.querySelector('.steward-act-problem')?.textContent || '' })) } : { n: 0, groups: [] }; })()`;
+  // 管家自己也会说一句「有一条要看」(带「知道了」):那不是对这句话的答复,不算。忙的时候一回合能过八秒。
+  const LAST = `(() => { const rows = [...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].filter(r => r.querySelector('.steward-act-group') && ![...r.querySelectorAll('.steward-act')].some(b => b.textContent === '知道了')); const row = rows.at(-1); return row ? { n: rows.length, groups: [...row.querySelectorAll('.steward-act-group')].map(g => ({ about: g.querySelector('.steward-act-about')?.textContent || '', need: g.querySelector('.steward-act-need')?.textContent || '', acts: [...g.querySelectorAll('.steward-act')].map(b => b.textContent), off: [...g.querySelectorAll('.steward-act')].filter(b => b.disabled).length, receipt: g.querySelector('.steward-receipt')?.textContent || '', problem: g.querySelector('.steward-act-problem')?.textContent || '' })) } : { n: 0, groups: [] }; })()`;
   const say = async words => {
     const before = (await ev(LAST)).n;
     await ev(`(() => { const i = document.getElementById('stewardComposerInput'); i.focus(); i.value = ${JSON.stringify(words)}; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
-    return fx.waitForEval(`(() => { const x = ${LAST}; return x.n > ${before} ? x : null; })()`, 200);
+    return fx.waitForEval(`(() => { const x = ${LAST}; return x.n > ${before} ? x : null; })()`);
   };
   try {
     for (const [key, title] of [['weekly', '周报'], ['ledger', '对账']]) ids[key] = (await fx.request('POST', '/api/sessions', { title, cwd: fx.work })).json.session.id;
