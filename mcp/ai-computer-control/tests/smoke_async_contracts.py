@@ -55,13 +55,19 @@ async def check_async_tools(tools: dict) -> None:
             self.label = label
 
         async def wait_for_selector(self, target, **_):
-            return None
+            page, label = self, self.label
 
-        async def eval_on_selector(self, target, script):
-            return self.label
+            class Found:      # one element: what it says, and it alone is clicked, whatever stands in its place by then
+                async def evaluate(self, script):
+                    page.label = "something else"
+                    return label
+
+                async def click(self, **_):
+                    page.pressed.append(label)
+            return Found()
 
         async def click(self, target, **_):
-            self.pressed.append(target)
+            self.pressed.append(f"{self.label}, which nobody has looked at")
     was = browser._AVAILABLE, browser._ensure_browser
     browser._AVAILABLE = True
     try:
@@ -71,7 +77,7 @@ async def check_async_tools(tools: dict) -> None:
             browser._ensure_browser = page
             Page.pressed.clear()
             out = await tools["browser_click"].fn(**how)
-            check(len(Page.pressed) == goes and (goes or out["button"] == label), f"browser_click {how} on '{label}': {out.get('error', 'pressed')}")
+            check(Page.pressed == [label] * goes and (goes or out["button"] == label), f"browser_click {how} on '{label}': {out.get('error', 'pressed')}")
     finally:
         browser._AVAILABLE, browser._ensure_browser = was
 

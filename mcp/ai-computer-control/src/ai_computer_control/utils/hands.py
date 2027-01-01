@@ -402,6 +402,10 @@ class Hands:
         """The person and Ruyi share the desktop by the rules of sharing.py."""
         return self.share is not None and self.share.on
 
+    def _listens(self):
+        """The rules do not hold now and may in a moment, and Ruyi still has a window of the person: when they use it, it is theirs again."""
+        return self.share is not None and self.share.watching and not self.share.on and self.share.shares()
+
     def _asks(self, question):
         """The question for sharing.py before an event, or None when it has no say."""
         return question if self.share is not None and (self.share.on or self.share.presenting) else None
@@ -692,7 +696,7 @@ class Hands:
                 self.born  # noqa: B018 — looked up now, so that a press does not wait for it
                 self._show()
                 self._release_stuck()
-                self.windows.watch_input(not self._stopped and (self._acting > 0 and (self._pause or self._together()) or self._together() and (self._all_ears() or self.share.shares())))
+                self.windows.watch_input(not self._stopped and (self._acting > 0 and (self._pause or self._together()) or self._together() and (self._all_ears() or self.share.shares()) or self._listens()))
                 if self._key and not self._borrowed:
                     self.board.hold(self._me, self._key)
                 for message in self.windows.messages(TICK_MS):
@@ -791,6 +795,8 @@ class Hands:
                 return
             idle = False
         elif not self._pause or self._stopped or weight < 0:
+            if idle and weight in (BUTTON, KEY) and not self._stopped and self._listens() and not self.share.talking(weight):
+                self.share.felt(weight)
             idle = True
         if idle:
             self._moves = []

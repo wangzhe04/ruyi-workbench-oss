@@ -9,6 +9,7 @@ import contextvars
 import sys
 import threading
 import time
+import types
 from functools import partial
 
 from ai_computer_control.server import mcp
@@ -593,12 +594,22 @@ def _turned(ctrl):
     """Another page of a plain tab control. When it is chosen through the accessibility interface, only the tab looks chosen: the program hears nothing and shows the page before."""
     tabs = ctrl.GetParentControl()
     handle = tabs.NativeWindowHandle
-    pages = [one for one in tabs.GetChildren() if _kind(one) == "TabItem"]
-    where = lambda one: (one.Name, str(one.BoundingRectangle))      # those of WinForms have no number of their own (GetRuntimeId is empty)
-    at = [n for n, one in enumerate(pages) if where(one) == where(ctrl)]
-    if len(at) != 1 or front.WINDOWS.base(handle) != 15 or front.WINDOWS.styles(handle)[0] & 0x0100:      # TCS_BUTTONS: there only the focus would go to it
+
+    def place():
+        pages = [one for one in tabs.GetChildren() if _kind(one) == "TabItem"]
+        where = lambda one: (one.Name, str(one.BoundingRectangle))      # those of WinForms have no number of their own (GetRuntimeId is empty)
+        at = [n for n, one in enumerate(pages) if where(one) == where(ctrl)]
+        return at[0] if len(at) == 1 and len(pages) == front.WINDOWS.pages(handle) else None      # the control tells its pages by their place only
+
+    def turn():
+        at = place()      # once more, right before: a page may have come or gone
+        if at is None:
+            raise RuntimeError("the pages have changed meanwhile, nothing was done")
+        if not front.WINDOWS.turn(handle, at):
+            raise TimeoutError("the program has not answered yet")
+    if front.WINDOWS.base(handle) != 15 or front.WINDOWS.styles(handle)[0] & 0x0100 or place() is None:      # TCS_BUTTONS: there only the focus would go to it
         return None
-    return lambda: front.WINDOWS.turn(handle, at[0])
+    return turn
 
 
 def _told_of(ctrl, kind, sure, text=""):
@@ -1245,6 +1256,11 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         extra["note"] = (f"{total}{'+' if found['more'] else ''} controls matched; this is nth={idx}. "
                          f"Pass `nth` or tighter selectors (automation_id / control_type) to choose another.")
     refused = action.lower() in ("invoke", "click") and info.get("type", "").removesuffix("Control") in final.PRESSED and final.unsaid(info.get("name", ""), name)
+    if not refused and action.lower() in ("invoke", "click") and final.answers(info.get("name", "")):
+        under = _run_bounded(lambda: _read(lambda: final.unsaid_answer(types.SimpleNamespace(name=info["name"]), uia_rows.sheet(handle, True)[0], "")), _READ_TIMEOUT_S)
+        refused = under if under is not _TIMEOUT_SENTINEL else {"error": _SILENT}
+        if refused and refused.get("answers"):
+            refused["error"] = f"this answers a question about '{refused['answers']}'. Nothing was pressed. If that is what the person wants, use ui_step with answers='{refused['answers']}'."
     if refused:
         return {**refused, "control": info, **extra, **report}
     if not actionable:

@@ -266,13 +266,10 @@ async def browser_backend_status() -> dict:
     }
 
 
-async def _button(page, target) -> str:
-    """The name of the button or link that a click there would press. '' when it is none."""
-    try:
-        return str(await page.eval_on_selector(target, """e => { const b = e.closest('button, a, summary, [role=button], [role=menuitem], [role=link], input[type=submit], input[type=button]');
+async def _button(found) -> str:
+    """The name of the button or link that a click on this element would press. '' when it is none."""
+    return str(await found.evaluate("""e => { const b = e.closest('button, a, summary, [role=button], [role=menuitem], [role=link], input[type=submit], input[type=button]');
             return b ? (b.innerText || b.value || b.getAttribute('aria-label') || b.title || '').trim().slice(0, 200) : ''; }""") or "")
-    except Exception:  # noqa: BLE001
-        return ""
 
 
 @mcp.tool()
@@ -297,11 +294,11 @@ async def browser_click(
             page = await _ensure_browser()
             if selector or text:
                 target = selector or f"text={text}"
-                await page.wait_for_selector(target, timeout=5000)
-                refused = final.unsaid(await _button(page, target), text)
+                found = await page.wait_for_selector(target, timeout=5000)      # this one is looked at and this one is clicked, also when the page puts another in its place
+                refused = final.unsaid(await _button(found), text)
                 if refused:
                     return {**refused, "hint": "give the whole name as 'text', also together with a selector"}
-                await page.click(target, timeout=5000)
+                await found.click(timeout=5000)
             elif x is not None and y is not None:
                 await page.mouse.click(x, y)
             else:

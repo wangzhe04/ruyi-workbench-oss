@@ -178,6 +178,11 @@ class Windows:
         self._u.SendMessageTimeoutW(w.HWND(handle), 0x003D, w.WPARAM(0), w.LPARAM(ctypes.c_int(0xFFFFFFF4).value), 2, 300, ctypes.byref(said))
         return said.value - 65536 if 65536 <= said.value < 65600 else None
 
+    def pages(self, handle):
+        """How many pages a plain tab control has (TCM_GETITEMCOUNT). None: it does not say."""
+        said = ctypes.c_size_t()
+        return said.value if self._u.SendMessageTimeoutW(w.HWND(handle), 0x1304, w.WPARAM(0), w.LPARAM(0), 2, 300, ctypes.byref(said)) else None
+
     def turn(self, handle, page):
         """Another page of a plain tab control (TCM_SETCURFOCUS): the control asks and tells its program itself, as when a person clicks. Without waiting for a program that hangs."""
         return bool(self._u.SendMessageTimeoutW(w.HWND(handle), 0x1330, w.WPARAM(page), w.LPARAM(0), 2, 5000, ctypes.byref(ctypes.c_size_t())))

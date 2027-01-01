@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_ROOT, "src"))
@@ -18,7 +19,7 @@ os.environ["WCW_DATA_DIR"], os.environ["ACC_STOP_KEY"] = tempfile.mkdtemp(prefix
 import ai_computer_control.server  # noqa: E402,F401
 from ai_computer_control.tools import uia  # noqa: E402
 from ai_computer_control.tools.ui_step import ui_step  # noqa: E402
-from ai_computer_control.utils import front, screens, uia_rows  # noqa: E402
+from ai_computer_control.utils import final, front, screens, uia_rows  # noqa: E402
 from ai_computer_control.utils import hands  # noqa: E402
 from ai_computer_control.utils.hands import HANDS  # noqa: E402
 from ai_computer_control.utils.sharing import SHARE  # noqa: E402
@@ -300,6 +301,41 @@ def test_told():
         check(not sent, f"after a stop the program is told nothing more {sent}")
 
 
+def test_looked_at_right_before():
+    print("a Yes is a Yes to something, and a page of tabs is counted right before it is turned")
+    with Window(extra=0) as w:
+        real, asked = (final.answers, final.unsaid_answer), []
+        final.answers, final.unsaid_answer = lambda label: True, lambda row, sheet, given: (asked.append((row.name, len(sheet.rows) > 2, given)), {"why": "say_which", "answers": "永久删除", "error": ""})[1]
+        try:
+            out = uia.ui_invoke(name="Save", window_title=w.title)
+        finally:
+            final.answers, final.unsaid_answer = real
+        check(out["ok"] is False and out.get("answers") == "永久删除" and "ui_step" in out["error"] and asked == [("Save", True, "")], f"ui_invoke asks what the question is, too {out.get('error')} {asked}")
+    Page = lambda name: types.SimpleNamespace(Name=name, BoundingRectangle=name, ControlTypeName="TabItemControl")
+    pages, sent, real = [Page("One"), Page("Two")], [], {name: getattr(front.WINDOWS, name) for name in ("base", "styles", "pages", "turn")}
+    tab = Page("Two")
+    tab.GetParentControl = lambda: types.SimpleNamespace(NativeWindowHandle=5, GetChildren=lambda: pages)
+    front.WINDOWS.base, front.WINDOWS.styles, front.WINDOWS.pages, front.WINDOWS.turn = lambda h: 15, lambda h: (0, 0), lambda h: len(pages), lambda h, at: sent.append(at) or answers
+    try:
+        answers, turn = True, uia._turned(tab)
+        pages.insert(0, Page("Zero"))
+        turn()
+        check(sent == [2], f"a page that came meanwhile is counted {sent}")
+        pages.pop()
+        for what in ("gone", "no answer"):
+            try:
+                turn()
+                wrong = True
+            except (RuntimeError, TimeoutError):
+                wrong = False
+            check(not wrong and sent == [2] + [2] * (what == "no answer"), f"{what}: that is said {sent}")
+            pages.append(Page("Two"))
+            answers = False
+    finally:
+        for name in real:
+            delattr(front.WINDOWS, name)
+
+
 def test_labels():
     print("a plain program that gives a field another name")
     stands = lambda w: uia._run_bounded(lambda: uia._read_back_value(uia._find_controls(uia._root(w.title), control_type="Edit")["controls"][0])[0], 10)
@@ -404,7 +440,7 @@ def test_slow():
 
 
 if __name__ == "__main__":
-    tests = {test.__name__: test for test in (test_plain, test_unfocused, test_usual, test_told, test_labels, test_drawn, test_lines, test_place, test_failing, test_slow)}
+    tests = {test.__name__: test for test in (test_plain, test_unfocused, test_usual, test_told, test_looked_at_right_before, test_labels, test_drawn, test_lines, test_place, test_failing, test_slow)}
     for name in [] if sys.argv[1:] == ["there"] and not there() else sys.argv[1:] or tests:
         tests[name]()
     print("\nOK" if not _FAILURES else f"\nFAILED: {len(_FAILURES)} assertion(s)\n" + "\n".join("  - " + m for m in _FAILURES))

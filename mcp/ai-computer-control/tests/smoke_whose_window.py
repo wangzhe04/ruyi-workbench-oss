@@ -449,6 +449,21 @@ def test_hears_the_person():
     time.sleep(0.06)
     check(not HANDS.halted and keyboard.press_key("a").get("held_back") == "window", "it hears the click: no stop, but the next key does not go into that window")
     fake, desk = together()
+    give(windows=[window(desk, desk.word), window(desk, desk.sheet)])
+    keyboard.press_key("a")
+    choose(sharing=False, sharing_watch=True)      # the sentence is done, the next one may come in a moment
+    SHARE.refresh()
+    time.sleep(0.15)
+    check(SHARE.watching and not SHARE.on and fake.ears, "between two sentences as well")
+    fake.at = 1150, 400
+    desk.at = desk.sheet      # fetched to the front and used at once, before anybody has looked which one is in front
+    fake.person(5, 5, hands.BUTTON)
+    time.sleep(0.06)
+    choose(sharing=True, sharing_watch=True)
+    SHARE.refresh()
+    SHARE.glance()
+    check(not HANDS.halted and SHARE.whose(desk.sheet) == "person" and SHARE.whose(desk.word) == "given", f"that window is theirs again, the other is not {SHARE.whose(desk.sheet)} {SHARE.whose(desk.word)}")
+    fake, desk = together()
     give(windows=[window(desk, desk.sheet)])
     SHARE.refresh()
     desk.gone(desk.sheet)
