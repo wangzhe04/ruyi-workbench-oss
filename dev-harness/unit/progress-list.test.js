@@ -46,6 +46,16 @@ test('the person has ended the task: over; what is planned after that is a list 
   const wrote = createdAt => ({ todos: STEPS, mission: complete, messages: [{ role: 'assistant', createdAt, toolCalls: [{ name: 'mcp__ruyi__todo_write' }] }] });
   assert.deepEqual([await of(wrote('2026-12-31T11:00:00.000Z')), await of(wrote('2026-12-31T09:00:00.000Z'))], [['+a >b -c', '1/3', false], ['+1(+a >b -c)', '1/3', true]], 'an old thread: the round that wrote them says when');
 });
+test('steps from before the task do not take its place when it is over, and ticked ones are not put into it', async () => {
+  const old = { todosFor: '', todosAt: '2026-12-01' }, since = { createdAt: '2026-12-02' };
+  assert.deepEqual(await of({ ...old, todos: STEPS, mission: task([goal('1', 'done'), goal('2')], { ...since, result: { status: 'stopped' } }) }), ['+1 >2(+a >b -c)', '1/2', true]);
+  assert.deepEqual(await of({ ...old, todos: STEPS, mission: task([goal('1', 'done'), goal('2', 'done')], since) }), ['+1 +2(+a >b -c)', '2/2', true]);
+  for (const todosFor of ['', '1']) assert.deepEqual(await of({ ...old, todosFor, todos: DONE, mission: task([goal('1'), goal('2')], since) }), ['>1 -2', '0/2', false], 'the task before it had a milestone of the same name');
+});
+test('a task without milestones: it can be stopped as long as it goes on, and it says that it waits', async () => {
+  const { progressOf } = await list, view = (todos, autoMode) => { const { over, auto, rest } = progressOf({ todos, mission: task([], { autoMode }) }); return [over, Boolean(auto), rest]; };
+  assert.deepEqual([view(DONE, 'until-done'), view(DONE, 'supervised'), view([], 'supervised'), view(DONE, 'off'), view([], 'off')], [[false, true, false], [false, false, true], [false, false, true], [true, false, false], [true, false, false]]);
+});
 test('one milestone alone counts nothing: its steps are counted', async () => {
   assert.deepEqual(await of({ todos: STEPS, mission: task([goal('1')]) }), ['>1(+a >b -c)', '1/3', false]);
   assert.deepEqual(await of({ todos: [], mission: task([goal('1')]) }), ['>1', '0/1', false]);
@@ -84,8 +94,11 @@ test('a turn in another window, seen as snapshots: its news, without losing what
   takeProgress(ahead, { ...late, messages: [] }); assert.equal(ahead.mission.goal, 'theirs', 'the whole thread counts as it is');
 });
 test('the server notes for which milestone the steps were written, by the same rule as the page', async () => {
-  const nowIso = () => 'NOW', keep = new Function('nowIso', functionBlock(STORE, 'keepTodos') + '\nreturn keepTodos;')(nowIso), forOf = mission => { const session = { mission }; const event = keep(session, STEPS); assert.deepEqual([session.todos, session.todosAt, event], [STEPS, 'NOW', { type: 'todo', items: STEPS, at: 'NOW', milestone: session.todosFor }]); return session.todosFor; };
+  const nowIso = () => 'NOW', keep = new Function('nowIso', functionBlock(STORE, 'keepTodos') + '\nreturn keepTodos;')(nowIso), forOf = mission => { const session = { mission }; const event = keep(session, STEPS); assert.deepEqual([session.todos, session.todosAt, event], [STEPS, 'NOW', { items: STEPS, at: 'NOW', milestone: session.todosFor }]); return session.todosFor; };
   assert.deepEqual([null, task([]), task([goal('1', 'done'), goal('2', 'blocked'), goal('3')]), task([goal('1', 'done'), goal('2', 'blocked')]), task([goal('1', 'done')]), task([goal('1')], { result: { status: 'stopped' } })].map(forOf), ['', '', '3', '2', '', '']);
+  // The milestone is ticked first, then its last step: the steps stay with it. Other steps, or some still open: by the rule above.
+  const again = (items, more = {}) => { const session = { todos: STEPS, todosFor: '1', mission: task([goal('1', 'done'), goal('2')]), ...more }; keep(session, items); return session.todosFor; }, ticked = STEPS.map(one => ({ ...one, status: 'done' }));
+  assert.deepEqual([again(ticked), again(STEPS), again(DONE), again(ticked, { todosFor: 'gone' }), again(ticked, { mission: null }), again(ticked, { mission: task([goal('1', 'done')], { result: { status: 'complete' } }) }), again([])], ['1', '2', '2', '2', '', '1', '2']);
   const tell = new Function(functionBlock(STORE, 'sessionProgress') + '\nreturn sessionProgress;')();
   const told = tell({ todos: STEPS, todosAt: 'T', todosFor: '1', messages: ['long'], mission: task([goal('1')], { result: { status: 'stopped', deliverableText: 'long' }, resultHistory: ['long'] }) });
   assert.deepEqual([told.todos, told.todosAt, told.todosFor, told.mission.milestones.length, told.mission.result], [STEPS, 'T', '1', 1, { status: 'stopped' }]); assert.ok(!JSON.stringify(told).includes('long'));

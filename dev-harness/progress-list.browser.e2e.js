@@ -38,7 +38,7 @@ async function provider(ctx) {
 const READ = `(host => { const SIGN = { 'is-done': '+', 'is-now': '>', 'is-blocked': '!', 'is-open': '-' }, lines = list => [...list.children].map(li => { const inner = li.querySelector(':scope > ol'); return SIGN[li.className] + li.querySelector('.look-goal-text').firstChild.textContent + (inner ? '(' + lines(inner) + ')' : ''); }).join(' '); return host ? lines(host) : ''; })`;
 
 (async () => {
-  let fx = null, two = null;
+  let fx = null, two = null; const began = Date.now();
   try {
     const ids = {};
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-progress-', width: 1440, height: 900, provider, config: { theme: 'light', uiMode: undefined, newLook: true, questionTimeoutMs: 120000 }, prepare: async f => {
@@ -94,12 +94,13 @@ const READ = `(host => { const SIGN = { 'is-done': '+', 'is-now': '>', 'is-block
     ok(await until(`return ${READ}(document.querySelector('.popover .look-goals-list')).includes('>${STEPS[3]}')`) && await on(`return document.activeElement.className.includes('look-goals-shut')`), 'B1 an open list follows, and the keyboard stays where it was');
     models[TASK].say(reach('m2'));
     ok(await until(`return $('lookGoalsTitle').textContent === '进度 2/4' && $('lookProgressBtn').textContent.includes('2/4')`) && await list() === `+${GOALS[0]} +${GOALS[1]} >${GOALS[2]}(+${STEPS[0]} +${STEPS[1]} +${STEPS[2]} >${STEPS[3]}) -${GOALS[3]}`, `B2 a milestone is reached with a step still open: that step belongs to the next one (${await list()})`);
-    ok(await on(`const said = document.querySelector('.look-goals-said[role="status"]'); return said.textContent === '进度 2/4 · ${GOALS[2]}' && said.getBoundingClientRect().width <= 1`), 'B3 who cannot see it is told once');
+    ok(await until(`const said = document.querySelector('.look-goals-said[role="status"]'); return said.textContent === '进度 2/4 · ${GOALS[2]}' && said.getBoundingClientRect().width <= 1`), 'B3 who cannot see it is told once');
     models[TASK].say(todos('done', 'done', 'done', 'done'), reach('m3'));
-    ok(await until(`return ${READ}(document.querySelector('.popover .look-goals-list')) === ${q(`+${GOALS[0]} +${GOALS[1]} +${GOALS[2]}(${STEPS.map(one => '+' + one).join(' ')}) >${GOALS[3]}`)}`), `B4 steps that are all done stay with the milestone they were for (${await list()})`);
-    ok((await saved(TASK)).todosFor === 'm3' && Date.now() - Date.parse((await saved(TASK)).todosAt) < 60000, 'B5 which one that was, and when, is stored with the thread');
+    ok(await until(`return ${READ}(document.querySelector('.popover .look-goals-list')) === ${q(`+${GOALS[0]} +${GOALS[1]}(${STEPS.map(one => '+' + one).join(' ')}) +${GOALS[2]} >${GOALS[3]}`)}`), `B4 steps that are all done stay with the milestone they were for (${await list()})`);
+    ok((await saved(TASK)).todosFor === 'm2' && Date.parse((await saved(TASK)).todosAt) >= began, 'B5 which one that was, and when, is stored with the thread');
     await fx.escape(); await show(PLAIN); ok(await word() === '', 'B6 another thread without a plan: nothing');
-    await show(TASK); ok(await until(`return $('lookProgressBtn').textContent.includes('3/4')`), 'B7 back again: as it is now');
+    await show(TASK); ok(await until(`return $('lookProgressBtn').textContent.includes('3/4')`), 'B7 back again: as it is now'); await sleep(700);
+    ok(await on(`return document.querySelector('.look-goals-said[role="status"]').textContent === ''`), 'B7b and nothing is told aloud for that');
     await fx.reload(); await show(TASK); ok(await until(`return $('lookProgressBtn').checkVisibility() && $('lookProgressBtn').textContent.includes('3/4')`), 'B8 after a reload, too');
     const { targetId } = await fx.cdp.send('Target.createTarget', { url: `http://127.0.0.1:${fx.appPort}/`, newWindow: true });
     two = new CdpClient((await request(fx.debugPort, 'GET', '/json/list')).json.find(one => one.id === targetId).webSocketDebuggerUrl); await two.connect(); await two.send('Runtime.enable'); await two.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -107,9 +108,11 @@ const READ = `(host => { const SIGN = { 'is-done': '+', 'is-now': '>', 'is-block
     ok(await until(`return $('lookProgressBtn').checkVisibility() && $('lookProgressBtn').textContent.includes('3/4')`, two), `B9 a second window shows the same (${await word(two)})`);
     await on(`$('lookProgressBtn').click(); return 1`, two); models[TASK].say({ todo: [{ text: '写小结', status: 'in_progress' }] });
     ok(await until(`return ${READ}(document.querySelector('.popover .look-goals-list')).endsWith('>${GOALS[3]}(>写小结)')`, two) && await until(`return window.state.currentSession.todos[0].text === '写小结'`), `B10 and follows the same work (${await list(two)})`);
-    await noFollow(two); await two.send('Page.reload'); await sleep(500); await until(`return Boolean(window.state?.config && document.querySelector('#railList li.steward-board-thread'))`, two); await show(TASK, two); await until(`return $('lookProgressBtn').checkVisibility()`, two);
-    await on(`$('lookProgressBtn').click(); return 1`, two); models[TASK].say({ todo: [{ text: '写小结', status: 'done' }, { text: '放进 sales', status: 'in_progress' }] });
+    await two.send('Page.enable'); await noFollow(two); await two.send('Page.reload'); await sleep(500); await until(`return Boolean(window.state?.config && document.querySelector('#railList li.steward-board-thread'))`, two); await show(TASK, two); await until(`return $('lookProgressBtn').checkVisibility()`, two);
+    await sleep(2500); await on(`window.asked = []; const real = window.fetch; window.fetch = (input, init) => { window.asked.push(String(input?.url || input)); return real.call(window, input, init); }; $('lookProgressBtn').click(); return 1`, two);   // what it read while it opened is in
+    models[TASK].say({ todo: [{ text: '写小结', status: 'done' }, { text: '放进 sales', status: 'in_progress' }] });
     ok(await until(`return ${READ}(document.querySelector('.popover .look-goals-list')).endsWith('>${GOALS[3]}(+写小结 >放进 sales)')`, two, 400), `B11 also when it cannot follow word for word and only asks now and then (${await list(two)})`);
+    const asked = await on(`return window.asked.filter(url => url.includes('/api/sessions/${ids[TASK]}')).map(url => url.split('?')[1] || 'all')`, two); ok(asked.length > 0 && asked.every(one => one === 'view=live'), `B12 from the snapshot of the turn, not by reading the whole thread (${asked.join()})`);
 
     /* ═════ C stopped; all done ═════ */
     await press('#lookProgressBtn'); await press('#lookProgressStop');
@@ -145,6 +148,7 @@ const READ = `(host => { const SIGN = { 'is-done': '+', 'is-now': '>', 'is-block
     ok((await word()).split('等你').length === 2 && await on(`return [...document.querySelectorAll('#messages button, .look-above button')].some(node => node.checkVisibility() && node.innerText.includes('按付款日期'))`), 'D2 it says so once, and the question itself is in sight');
     await press('#lookProgressBtn'); ok(await on(`return ![...document.querySelectorAll('.popover .rail-mark')].some(node => node.dataset.mark === 'run')`), 'D3 nothing turns in the list while it waits'); await shots('waiting', true); await fx.escape();
     await fx.resize(375, 740); ok((await word()) === '等你 · 1/3' && await on(`return $('threadHead').getBoundingClientRect().bottom === 48 && $('lookProgressBtn').getBoundingClientRect().bottom <= 48`), `D3b on a narrow window, too, within the one line of the head (${await word()})`); await fx.resize(1440, 900);
+    await press('#lookProgressBtn'); const there = await opened(); await show(PLAIN); ok(there && !await opened() && await until(`return $('lookProgressBtn').textContent.includes('1/3')`), 'D3c an open list goes when another thread is opened, which has one of its own'); await show(PAY); await until(`return Boolean(document.querySelector('.look-choice')?.checkVisibility())`);
     await sleep(700); await press('.look-choice');   // a question that has just come takes no press yet
     models[PAY].say({ text: '第一轮。' }, { text: '第二轮。' });
     ok(await until(`return !window.state.streaming && window.state.currentSession.mission.autoMode === 'supervised'`, fx, 400) && await until(`return $('lookProgressBtn').innerText.replace(/\\s+/g, ' ').trim() === '等你 · 1/3'`), `D4 the rounds are used up: the head says that it waits (${await word()})`);

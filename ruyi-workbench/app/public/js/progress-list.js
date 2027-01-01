@@ -13,7 +13,7 @@ import { closePopover, popover } from './popover.js';
 //
 // Which steps belong to which milestone. The model does not say. The server notes, when the steps are written, which milestone was in work (02 keepTodos):
 //   steps of which one is open   stand under the milestone in work: the first that is neither done nor blocked, else the first that is blocked
-//   steps that are all done      stay with the milestone they were written for, so that they do not look like those of the next one
+//   steps that are all done      stay with the milestone they were written for, so that they do not look like those of the next one; not shown if that was before the task
 //   steps written after the task was over   are a list of their own; the task is the past
 const OLD_MS = 10 * 60000;
 const ALL = (list, state) => list.length > 0 && list.every(one => one.state === state);
@@ -40,23 +40,21 @@ export function progressOf(session, running = false) {
   const mission = session?.mission || null, steps = (session?.todos || []).filter(Boolean).map(one => ({ text: String(one.text || ''), state: one.status === 'done' ? 'done' : one.status === 'in_progress' ? 'now' : 'open' }));
   const goals = (mission?.milestones || []).filter(Boolean).map(one => ({ id: one.id, text: String(one.desc || one.id || ''), state: ['done', 'blocked'].includes(one.status) ? one.status : 'open', note: String(one.evidence || ''), steps: [] }));
   const stopped = mission?.result?.status === 'stopped', ended = stopped || ALL(goals, 'done'), finished = ALL(steps, 'done'), wroteAt = steps.length ? stepsAt(session) : '', known = typeof session?.todosFor === 'string';
-  const later = known ? !session.todosFor : wroteAt > String(mission?.updatedAt || '');
+  const before = known && Boolean(wroteAt) && wroteAt < String(mission?.createdAt || ''), later = known ? !session.todosFor && !before : wroteAt > String(mission?.updatedAt || '');   // before there was this task; after it was over
+  const auto = mission?.autoMode === 'until-done' && !ended ? { n: Number(mission.spent?.autoTurns) || 0, max: Number(mission.budget?.maxAutoTurns) || 0 } : null, rest = mission?.autoMode === 'supervised' && !ended && !running;
   const alone = !goals.length || ended && steps.length > 0 && later && (stopped || !finished);
   if (alone) {
     const done = steps.filter(one => one.state === 'done').length;
-    const auto = !goals.length && mission?.autoMode === 'until-done' && !ended;
-    return { items: steps.map(one => ({ ...one, note: '', steps: [] })), done, total: steps.length, over: steps.length ? finished : !auto, at: wroteAt, auto: auto ? { n: Number(mission.spent?.autoTurns) || 0, max: Number(mission.budget?.maxAutoTurns) || 0 } : null, rest: false };
+    return { items: steps.map(one => ({ ...one, note: '', steps: [] })), done, total: steps.length, over: !auto && !rest && (finished || !steps.length), at: wroteAt, auto, rest };
   }
   const open = goals.findIndex(one => one.state === 'open'), now = open >= 0 ? open : goals.findIndex(one => one.state === 'blocked');
   if (now >= 0 && goals[now].state === 'open') goals[now].state = 'now';
   const last = goals.findLastIndex((one, at) => one.state === 'done' && (now < 0 || at < now));
-  const home = !steps.length ? -1 : !finished ? (now >= 0 ? now : goals.length - 1) : known ? (session.todosFor ? goals.findIndex(one => one.id === session.todosFor) : ended ? goals.length - 1 : -1) : last >= 0 ? last : now;
+  const home = !steps.length ? -1 : !finished ? (now >= 0 ? now : goals.length - 1) : known ? (before ? -1 : session.todosFor ? goals.findIndex(one => one.id === session.todosFor) : ended ? goals.length - 1 : -1) : last >= 0 ? last : now;
   if (home >= 0) goals[home].steps = steps;
   const few = goals.length === 1 && goals[0].steps.length > 0, counted = few ? steps : goals;   // 0 of 1 tells nothing: then the steps are counted
-  const auto = mission.autoMode === 'until-done' && !ended;
   return { items: goals.map(({ id, ...one }) => one), done: counted.filter(one => one.state === 'done').length, total: counted.length, over: ended,
-    at: [String(mission.updatedAt || ''), home >= 0 ? wroteAt : ''].sort().at(-1), auto: auto ? { n: Number(mission.spent?.autoTurns) || 0, max: Number(mission.budget?.maxAutoTurns) || 0 } : null,
-    rest: mission.autoMode === 'supervised' && !ended && !running };
+    at: [String(mission.updatedAt || ''), home >= 0 ? wroteAt : ''].sort().at(-1), auto, rest };
 }
 
 export function takeProgress(session, news) {
@@ -89,7 +87,7 @@ export function furnishProgress(moves, { at, stands, overview, name, acts }) {
   const foldTitle = make('b', ''), foldOld = make('small', 'muted'), foldList = make('ol', 'look-goals-list');
   const fold = add(make('details', 'look-goals look-goals-fold', { hidden: '' }, make('summary', '', {}, foldTitle, foldOld), foldList), overview, overview.firstChild);
 
-  let popped = false, owner = '', drawn = '', counted = '';
+  let popped = false, owner = '', drawn = '', told = '', saying = 0;
   const session = () => acts()?.state.currentSession || null;
   const runs = id => Boolean(acts() && (acts().state.streaming || acts().activeTurns.has(id) || acts().sideSnapshot?.()));
   const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
@@ -121,7 +119,7 @@ export function furnishProgress(moves, { at, stands, overview, name, acts }) {
   function paint() {
     const talk = session(), id = String(talk?.id || '');
     if (popped && owner !== id) closePopover();
-    const waits = at.dataset.mark === 'wait', running = runs(id), view = progressOf(talk, running), turns = running && !waits, has = view.items.length > 0 || Boolean(view.auto);
+    const waits = at.dataset.mark === 'wait', running = runs(id), view = progressOf(talk, running), turns = running && !waits, has = view.items.length > 0 || Boolean(view.auto) || view.rest;
     if (popped && !has) closePopover();
     const all = view.total ? t('look.progress.title', { done: view.done, total: view.total }) : t('look.progress.name');
     // The head: one thing to press with all of it, or only what the thread is at. An open list keeps its word until it is shut.
@@ -130,12 +128,14 @@ export function furnishProgress(moves, { at, stands, overview, name, acts }) {
     word.hidden = !shown; if (held && !shown) name.focus({ preventScroll: true });
     write(count, view.total ? `${view.done}/${view.total}` : t('look.progress.name')); word.title = t('look.progress.name');
     write(rest, view.rest && !waits ? t('rail.word.wait') : '');
-    // Not beside 等你: 停下了. Not beside a list with something open: 做完了, which is only the round.
-    word.classList.toggle('no-state', Boolean(rest.textContent) || (at.dataset.mark === 'done' && !view.over));
-    // Told when it moves, not when another thread is opened.
+    // Not beside 等你: 停下了. Not beside a list with something open: 做完了, which is only the round; 待验收 is said.
+    word.classList.toggle('no-state', Boolean(rest.textContent) || (!view.over && at.textContent.startsWith(t('rail.word.done'))));
+    // Told when it has moved, not when another thread is opened; that one may run through all that it did in this turn first, so it is told when it has come to rest.
     const now = view.items.find(one => one.state === 'now'), news = [all, now?.text].filter(Boolean).join(' · ');
-    if (owner !== id) { said.textContent = ''; counted = ''; } else if (has && counted && counted !== all) said.textContent = news;
-    owner = id; counted = has ? all : '';
+    clearTimeout(saying);
+    if (owner !== id) { said.textContent = ''; told = has ? all : ''; }
+    else if (has && told !== all) saying = setTimeout(() => { if (told) said.textContent = news; told = all; }, 400);
+    owner = id;
     // The list, here and under 过程
     write(title, all); write(foldTitle, all); fold.hidden = !view.items.length;
     const gone = Date.now() - (Date.parse(view.at) || Date.now()), when = gone > OLD_MS ? t('look.progress.old', { time: spanOf(gone, t) }) : '';
@@ -154,6 +154,6 @@ export function furnishProgress(moves, { at, stands, overview, name, acts }) {
   listen(stop, 'click', async () => { if (stop.ariaBusy === 'true') return; stop.ariaBusy = 'true'; try { await acts().stopMission(); } finally { stop.ariaBusy = null; } });
   listen(globalThis, 'i18n:change', paint);
   show = paint;
-  later(() => { show = () => {}; if (popped) closePopover(); });
+  later(() => { clearTimeout(saying); show = () => {}; if (popped) closePopover(); });
   return { paint };
 }

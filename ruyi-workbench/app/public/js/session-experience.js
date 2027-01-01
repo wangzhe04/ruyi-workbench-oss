@@ -1556,7 +1556,7 @@ async function refreshLiveTurn(missed = false) {
   // This read can supersede a rollback transcript even when the turn number stays the same.
   const refreshSide = rollbackPendingId === id || cutTurns.pending(id);
   if (rememberDisplayTitle(state.displayTitles, id, res.displayTitle)) paintSessionTitle();
-  captureLiveTurn(id, res, executionRead); if (takeProgress(state.currentSession, res.progress || res.session)) paintProgress();
+  captureLiveTurn(id, res, executionRead); if (isNextLook() && takeProgress(state.currentSession, res.progress || res.session)) paintProgress();
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
   } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || refreshSide || missed && roundsHeld(res.session, res.resumable) > roundsHeld(state.currentSession, state.resumable)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）

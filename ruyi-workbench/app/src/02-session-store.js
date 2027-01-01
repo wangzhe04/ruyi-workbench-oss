@@ -2966,11 +2966,14 @@ function normalizeTodoItems(raw) {
   });
 }
 // The list is written as a whole, here and nowhere else. For the page it is noted when, and for which milestone: the one in work, that is
-// the first that is neither done nor blocked, else the first that is blocked. The model says nothing of this and is told nothing of it.
+// the first that is neither done nor blocked, else the first that is blocked. The same steps, now all ticked, stay with the milestone they were
+// written for: models tick the milestone first, and then its last step. The model says nothing of this and is told nothing of it.
 function keepTodos(session, items) {
-  const mission = session.mission, open = mission && !mission.result ? (mission.milestones || []).filter(one => one && one.status !== 'done') : [];
-  session.todos = items; session.todosAt = nowIso(); session.todosFor = String((open.find(one => one.status !== 'blocked') || open[0] || {}).id || '');
-  return { type: 'todo', items, at: session.todosAt, milestone: session.todosFor };
+  const goals = (session.mission?.milestones || []).filter(Boolean), open = session.mission?.result ? [] : goals.filter(one => one.status !== 'done'), words = list => JSON.stringify((list || []).map(one => one.text));
+  const ticked = items.length > 0 && items.every(one => one.status === 'done') && goals.some(one => one.id === session.todosFor) && words(items) === words(session.todos);
+  if (!ticked) session.todosFor = String((open.find(one => one.status !== 'blocked') || open[0] || {}).id || '');
+  session.todos = items; session.todosAt = nowIso();
+  return { items, at: session.todosAt, milestone: session.todosFor };
 }
 // The same for a page that sees a turn only as snapshots (13d, view=live). What earlier rounds of the task came to stays out: it can be long.
 // live: what the running turn has in its hands. Either it or the head on disk is ahead (the turn saves after each round of tools; the MCP child and
@@ -3687,8 +3690,9 @@ let runs = await listAgentRuns(sessionId).catch(error => { if (String(error && e
     if (error && error.code === 'session.rewound_during_write') return missionControlFailure('rewound_during_write', 409, error.message);
     throw error;
   }
-  if (!written.session) return missionControlFailure('not_found', 404, 'session not found');
-  session = written.session;
+  if (written.session) session = written.session;
+  // 正文此刻读不了(备份、杀毒软件占着文件):回合已经停了,账本只住会话头,就只写头。线程真没了才是 404。
+  else if (sessionSaveIsTombstoned(session) || !await withSessionMutateLock(sessionId, () => changeSessionHead(sessionId, head => { head.mission = intended; }))) return missionControlFailure('not_found', 404, 'session not found');
   const revision = await bumpMissionChangeSeq(sessionId, {
     type: action === 'stop' ? 'result' : 'progress',
     cursor: { action, ...(rollback ? { targetTurnSeq: controls.rollbackTargetTurnSeq } : {}) },

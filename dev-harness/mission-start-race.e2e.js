@@ -106,7 +106,18 @@ const MISSION_INPUT = {
   }), 'utf8');
 
   const provider = await startProvider();
-  const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, RUYI_HOME: HOME, HOME, USERPROFILE: HOME }, windowsHide: true });
+  // 别的程序占着一条线程的正文:held 里写着它的号,放过头两次读(路由一次、任务控制一次),之后的都是 EBUSY(真机上是备份、杀毒软件)。
+  const held = path.join(HOME, 'held.txt'), preload = path.join(HOME, 'held.js');
+  fs.writeFileSync(preload, `const fs = require('fs'), path = require('path'), was = fs.promises.readFile; let id = '', left = 0;
+fs.promises.readFile = async function (file, ...rest) {
+  if (typeof file === 'string' && path.basename(file).includes('.messages')) {
+    let now = ''; try { now = fs.readFileSync(${JSON.stringify(held)}, 'utf8'); } catch { /* nobody holds anything */ }
+    if (now !== id) { id = now; left = 2; }
+    if (id && path.basename(file).startsWith(id) && left-- <= 0) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+  }
+  return was.call(this, file, ...rest);
+};`, 'utf8');
+  const wb = cp.spawn(process.execPath, ['--require', preload, 'app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, RUYI_HOME: HOME, HOME, USERPROFILE: HOME }, windowsHide: true });
   wb.stderr.on('data', d => String(d).trim() && console.error('[wb!] ' + String(d).trim()));
 
   try {
@@ -142,16 +153,25 @@ const MISSION_INPUT = {
       ok(greens === ROUNDS, `start @${delayMs}ms：${ROUNDS} 轮账本全在（实得 ${greens}/${ROUNDS}）${notes.length ? ' | ' + notes.join(' ; ') : ''}`);
     }
 
-    // ── 停下的那一存也在同一条读改写链里:「停下」与改会话头的写者(改名;回合被停掉后写自己的成败账走的是同一个入口)同时到,两边都在。
+    // ── 停下的那一存也在同一条读改写链里:「停下」与改会话头的写者(置顶;回合被停掉后写自己的成败账走的是同一个入口)同时到,两边都在。
     //    修前任务控制是链外整份存盘,后存的盖掉先存的:不是「已停止」的章没了,就是另一边的改动没了。
     const both = (await requestJson(WB_PORT, '/api/sessions', { title: '同时', cwd: WORK }, token)).json.session.id, lost = [];
     for (let round = 0; round < 20; round++) {
       await requestJson(WB_PORT, '/api/mission', { sessionId: both, token, action: 'start', mission: { goal: 'g' + round, milestones: [{ id: 'm1', desc: '一' }] } }, token);
-      await Promise.all([requestJson(WB_PORT, '/api/mission', { sessionId: both, token, action: 'stop' }, token), sleep(round % 5 * 3).then(() => requestJson(WB_PORT, '/api/sessions/' + both, { title: '名字' + round }, token, 'PATCH'))]);
+      await Promise.all([requestJson(WB_PORT, '/api/mission', { sessionId: both, token, action: 'stop' }, token), sleep(round % 5 * 3).then(() => requestJson(WB_PORT, '/api/sessions/' + both, { pinned: round % 2 === 0 }, token, 'PATCH'))]);
       const now = (await requestJson(WB_PORT, '/api/sessions/' + both, null, token)).json.session;
-      if (now.title !== '名字' + round || now.mission?.result?.status !== 'stopped' || now.mission.goal !== 'g' + round) lost.push(`r${round}: ${now.title} ${now.mission?.result?.status || '没有章'}`);
+      if (now.pinned !== (round % 2 === 0) || now.mission?.result?.status !== 'stopped' || now.mission.goal !== 'g' + round) lost.push(`r${round}: 置顶 ${now.pinned} ${now.mission?.result?.status || '没有章'}`);
     }
     ok(lost.length === 0, `停下与改会话头同时到,20 轮两边都在${lost.length ? '(丢了 ' + lost.length + ':' + lost.slice(0, 4).join(' ; ') + ')' : ''}`);
+
+    // ── 停下的那一刻正文正被别的程序占着:回合已经停了,「已停止」照样写进会话头,不回 404。
+    await streamChat({ sessionId: both, message: '说一句', cwd: WORK }, token);
+    await requestJson(WB_PORT, '/api/mission', { sessionId: both, token, action: 'start', mission: { goal: '占着', milestones: [{ id: 'm1', desc: '一' }], autoMode: 'until-done' } }, token);
+    fs.writeFileSync(held, both);
+    const stop = await requestJson(WB_PORT, '/api/mission', { sessionId: both, token, action: 'stop' }, token);
+    fs.rmSync(held);
+    const kept = (await requestJson(WB_PORT, '/api/sessions/' + both, null, token)).json.session;
+    ok(stop.status === 200 && kept.mission?.result?.status === 'stopped' && kept.mission.autoMode === 'off' && kept.messages.length >= 2, `正文被占着时停下:写得进会话头,正文没动(${stop.status} ${kept.mission?.autoMode} ${kept.mission?.result?.status || '没有章'},${kept.messages.length} 条)`);
 
     // ── 钉点(静态):上面那五组是【时序】判据 —— 竞态窗口在快机器上只有几十毫秒宽,窗口没被命中时它们
     //    也会绿。故把修法的形状另外钉死一遍,防「窗口漂了 → 断言从此永远绿」这种假绿。

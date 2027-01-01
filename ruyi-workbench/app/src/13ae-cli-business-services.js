@@ -20,7 +20,7 @@ async function cliTodoService(body, { method = 'POST', trusted = false, ownerReg
     ownerCheck();
     if (!written.session) return (apiSessionNotFound());
     const reg = ownerReg || activeChildren.get(sessionId);
-    if (reg && reg.onEvent) { try { reg.onEvent(told); } catch { /* stream gone */ } }
+    if (reg && reg.onEvent) { try { reg.onEvent({ type: 'todo', ...told }); } catch { /* stream gone */ } }
     return (json({ ok: true, count: items.length }));
 
 }
