@@ -86,3 +86,22 @@ test('the names of a service are read once, and again after each change of its l
   other.enabled = false; assert.equal(said(), 'X');
   own.models = [{ id: 'x', label: 'New X' }]; assert.equal(said(), 'New X');
 });
+
+test('two services of the same name are told apart by their host, also where there is little room', async () => {
+  const c = await import('../../ruyi-workbench/app/public/js/model-catalog.js'), { shortName } = await import('../../ruyi-workbench/app/public/js/quiet-choices.js');
+  const at = (id, baseUrl, label = '中转站') => ({ id, label, baseUrl, model: 'm', models: [{ id: 'm', label: 'Qwen' }] });
+  const names = list => list.map(one => c.serviceName(list, one));
+  assert.deepEqual(names([at('one', 'https://name:word@a.example/v1?key=word'), at('two', 'https://b.example:8443/v1'), at('three', 'https://c.example', 'Other')]), ['中转站 (a.example)', '中转站 (b.example:8443)', 'Other'], 'the host, never the rest of the address');
+  assert.deepEqual(names([at('one', 'https://a.example/v1'), at('two', 'https://a.example/v2'), at('three', 'https://b.example')]), ['中转站 (one)', '中转站 (two)', '中转站 (b.example)'], 'the same host as well: the id');
+  assert.deepEqual(names([at('one', ''), at('two', 'https://b.example')]), ['中转站 (one)', '中转站 (b.example)'], 'no address yet');
+  assert.deepEqual(names([at('one', 'https://a.example', ' 中转站 '), at('two', 'https://b.example')]), ['中转站 (a.example)', '中转站 (b.example)'], 'a space is no other name');
+  // Wherever a model is named: the line, the tooltip, the lists, the editors, an answer that kept the name of its service.
+  const far = [at('openai-compatible', 'https://gateway-one.relay.example/v1'), at('openai-compatible-2', 'https://gateway-two.relay.example/v1')];
+  const two = c.modelName(far, { providerId: 'openai-compatible-2', model: 'm' });
+  assert.deepEqual([two.text, two.full], ['Qwen · 中转站 (gateway-two.relay.example)', 'Qwen · 中转站 (gateway-two.relay.example) · m']);
+  assert.deepEqual([c.answeredBy(far, 'openai-compatible', '中转站'), c.answeredBy(far, 'openai-compatible', 'Old name'), c.answeredBy(far, 'gone', 'Gone'), c.answeredBy(far, 'gone')], ['中转站 (gateway-one.relay.example)', 'Old name', 'Gone', 'gone']);
+  for (const most of [14, 18, 30]) {
+    const said = far.map(one => c.modelName(far, { providerId: one.id, model: 'm' }).shortService(text => shortName(text, most)));
+    assert.notEqual(said[0], said[1], said.join(' / ')); assert.ok(said.every(text => [...text].length <= most), said.join(' / '));
+  }
+});

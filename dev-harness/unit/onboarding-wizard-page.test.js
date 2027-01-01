@@ -37,7 +37,8 @@ async function guide(answer = { ok: true }, startStep = '', { config = {}, comma
   };
   const { judgesItself, resolveEngineRoute } = await page.load('steward-chips.js');
   const { tCount } = await page.load('i18n.js');
-  const domain = make({ state, tCount, autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)), api, el, t, toast, doc: document, openSettings, commandLine,
+  const { serviceName } = await page.load('model-catalog.js');
+  const domain = make({ state, tCount, serviceName: one => serviceName(state.config.providers, one), autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)), api, el, t, toast, doc: document, openSettings, commandLine,
     providerDraftFromPreset: preset => ({ id: preset.id, label: preset.label, baseUrl: '', apiKey: '', model: preset.defaultModel, models: [] }) });
   domain.openOnboardingWizard({ startStep });
   await page.wait();
@@ -374,4 +375,10 @@ test('W5 offer the untested model before a retry', async () => {
   assert.match(field('ask').textContent, /next/);
   await press('ask');
   assert.match(field('ask').textContent, /mute/);
+});
+
+test('two services of the same name: the button says which one will be asked', async () => {
+  const at = id => ({ id, label: 'Relay', type: 'openai-compat', baseUrl: `https://${id}.example/v1`, apiKey: 'k', model: 'm', models: [{ id: 'm' }] });
+  await atEnd({ ok: true }, { providers: [at('one'), at('two')], activeProvider: 'two' });
+  assert.equal(field('ask').textContent, t('onboarding.wizard.done.ask', { model: 'm', provider: 'Relay (two.example)' }));
 });

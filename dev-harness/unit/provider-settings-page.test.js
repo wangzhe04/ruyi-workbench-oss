@@ -491,3 +491,19 @@ test('the list of tools stays open and keeps the focus when the components are d
   assert.equal(document.activeElement === box('my-voice', 'b'), true);
   assert.equal(box('my-voice', 'b').checked, true);
 });
+
+test('two services of the same name are told apart wherever the settings and the thread name one', async () => {
+  const caps = [{ id: 'm1', label: 'm1' }, { id: 'ear', label: 'ear', caps: ['asr', 'asr-stream'] }];
+  state.config = { ...state.config, activeProvider: 'two', newThreadEngine: 'last', lastUsedEngineRoute: { engine: 'openai', providerId: 'one', model: 'm1' }, asrProviderId: 'one', asrModel: 'ear', providers: [provider('one', { label: 'Relay', models: caps }), provider('two', { label: 'Relay', models: caps })] };
+  state.currentSession = { id: 's', messages: [], engineRoute: { engine: 'openai', providerId: 'two', model: 'm1' } };
+  const [one, two] = ['Relay (one.example)', 'Relay (two.example)'];
+  assert.ok(domain.engineLabel().startsWith(two), domain.engineLabel());
+  assert.equal(domain.engineVisual(domain.currentEngineMeta()).label, two, 'the badge of an answer');
+  assert.equal(domain.engineVisual({ engine: 'openai', providerId: 'two', providerLabel: 'Before', model: 'm1' }).label, 'Before', 'the name it had then stays');
+  domain.fillSettings();
+  const text = id => String(node(id).textContent);
+  assert.ok(text('newThreadEngineHint').includes(one), text('newThreadEngineHint'));
+  const body = document.body.textContent;
+  for (const words of ['Relay (one.example) / ear', 'Relay (two.example) / ear']) assert.ok(body.split(words).length > 2, 'the lists for the microphone: ' + words);
+  state.currentSession = null;
+});

@@ -7,7 +7,7 @@ import { downloadPrivacyExport } from './privacy-export.js';
 import { mountPrivacySettings, renderPrivacyIndicators as renderSavedPrivacyIndicators } from './privacy-settings.js';
 import { mountDataBackupSettings } from './data-backup-settings.js';
 import { bindModelSelect, providerModels, agentModels, publishProviderModels, publishAgentModels, refreshModelSelects } from './model-catalog.js';
-import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
+import { answeredBy, fillProviderSelect, serviceName } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
 
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
 import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
@@ -455,6 +455,8 @@ function isProviderMode() {
   return currentConversationRoute().engine === 'openai';
 }
 // The active provider object (or null in Claude mode / if the id is missing).
+// A service that is saved, by the name that tells it from another one of the same name.
+const savedServiceName = provider => serviceName(state.config?.providers || [], provider);
 function activeProviderObj() {
   if (!isProviderMode()) return null;
   const route = currentConversationRoute();
@@ -635,7 +637,7 @@ function wireSubagentAssignRow() {
 function engineLabel() {
   const route = currentConversationRoute();
   const p = activeProviderObj();
-  if (p) return providerDisplayLabel(p, t);
+  if (p) return providerDisplayLabel({ ...p, label: savedServiceName(p) }, t);
   return isProviderMode() ? route.providerId : route.engine === 'none' ? t('modelChoice.noneShort') : currentAgentCliLabel();
 }
 // Meta describing the CURRENT engine, shaped like the per-message meta the server now sends, so the
@@ -657,7 +659,7 @@ function engineVisual(meta) {
     return { letter: agentCliMeta(type).avatarLetter, colorVar: 'var(--accent)', label }; // Agent CLI drivers share the local-engine color family.
   }
   const id = String(meta.providerId || '').toLowerCase();
-  const label = meta.providerLabel || meta.providerId || 'provider';
+  const label = answeredBy(state.config?.providers, meta.providerId, meta.providerLabel) || 'provider';
   if (/deepseek/.test(id)) return { letter: 'DS', colorVar: 'var(--eng-deepseek)', label };
   if (/dashscope|qwen|tongyi/.test(id)) return { letter: 'Q', colorVar: 'var(--eng-qwen)', label };
   if (/glm|zhipu|bigmodel/.test(id)) return { letter: 'G', colorVar: 'var(--eng-glm)', label };
@@ -781,7 +783,7 @@ function renderStartNotice() { showDesktopHands(state.status?.desktopHands);   /
 function renderStatusLine() {
   if (isProviderMode()) {
     const p = activeProviderObj();
-    const label = (p && (p.label || p.id)) || t('status.currentProvider');
+    const label = (p && savedServiceName(p)) || t('status.currentProvider');
     // 121 走查1-⑤：两个来源的次序修前反了 —— p.model 是【新线程的默认值】（全局 config），
     // currentModelId() 才是【正在看的这条线程】真会用的那一个（currentConversationRoute() 先读
     // state.currentSession.engineRoute）。次序反着写时，在线程头把这条线程切到别的模型，这一行的
@@ -1062,7 +1064,7 @@ function asrCapableOptions() {
       const caps = Array.isArray(m.caps) ? m.caps : [];
       if (!caps.includes('asr')) continue;
       const id = String(m.id || '').trim(); if (!id) continue;
-      out.push({ providerId: p.id, providerLabel: p.label || p.id, modelId: id, modelLabel: String(m.label || id) });
+      out.push({ providerId: p.id, providerLabel: savedServiceName(p), modelId: id, modelLabel: String(m.label || id) });
     }
   }
   return out;
@@ -1125,7 +1127,7 @@ function buildAsrAddRow() {
   if (!providers.length) { wrap.appendChild(el('p', 'field-help muted', t('settings.asr.noProvider'))); return wrap; }
   const providerSelect = el('select', 'asr-add-provider');
   providerSelect.setAttribute('aria-label', t('settings.asr.addProvider'));
-  for (const p of providers) { const o = el('option'); o.value = p.id; o.textContent = p.label || p.id; providerSelect.appendChild(o); }
+  for (const p of providers) { const o = el('option'); o.value = p.id; o.textContent = savedServiceName(p); providerSelect.appendChild(o); }
   // 走查 W1-11：这里原是只能选的 <select>，服务商的模型清单为空（语音模型常常不在 /models 里）时既没法选也没法输，
   // 而文案（settings.asr.none）说的是「填模型名」。改成文本框 + datalist：清单里有的当候选，没有的直接手填。
   const modelInput = el('input', 'asr-add-model');
@@ -1189,7 +1191,7 @@ function asrStreamCapableOptions() {
     for (const m of providerModels(p)) {
       if (!m || typeof m !== 'object' || !(Array.isArray(m.caps) && m.caps.includes('asr-stream'))) continue;
       const id = String(m.id || '').trim(); if (!id) continue;
-      out.push({ providerId: p.id, providerLabel: p.label || p.id, modelId: id, modelLabel: String(m.label || id) });
+      out.push({ providerId: p.id, providerLabel: savedServiceName(p), modelId: id, modelLabel: String(m.label || id) });
     }
   }
   return out;
@@ -1237,7 +1239,7 @@ function asrFixHintText(mode, providerId) {
   const audioOk = Boolean(String(cfg.asrProviderId || '').trim() && String(cfg.asrModel || '').trim());
   const audio = audioOk ? String(cfg.asrModel) : '';
   const p = asrFixLlmProvider(providerId);
-  const llm = p ? ((p.label || p.id) + (String(cfg.asrFixModel || '').trim() ? ' / ' + String(cfg.asrFixModel).trim() : '')) : '';
+  const llm = p ? (savedServiceName(p) + (String(cfg.asrFixModel || '').trim() ? ' / ' + String(cfg.asrFixModel).trim() : '')) : '';
   const useAudio = mode !== 'llm' && audioOk, useLlm = mode !== 'audio' && Boolean(p);
   if (useAudio && useLlm) return t('settings.asrFix.hint.both', { audio, llm });
   if (useAudio) return t('settings.asrFix.hint.audio', { audio });
@@ -1301,7 +1303,7 @@ function renderAsrFixAssignRow() {
   const main = asrFixLlmProvider('');
   fillProviderSelect(provSel, {
     providers: asrProviderChoices(), value: cfg.asrFixProviderId,
-    follow: t('settings.asrFix.followMain', { name: main ? (main.label || main.id) : t('settings.asrFix.noMain') }),
+    follow: t('settings.asrFix.followMain', { name: main ? savedServiceName(main) : t('settings.asrFix.noMain') }),
     savedLabel: value => t('settings.steward.providerSaved', { value }),
   });
   const fillModels = value => bindModelSelect(modelSel, {
@@ -1363,7 +1365,7 @@ function asrCurrentPreset(cfg, targets) {
 function asrPresetHintText(preset, targets) {
   const cfg = state.config || {};
   const p = asrFixLlmProvider('');
-  const llmName = p ? ((p.label || p.id) + (String(cfg.asrFixModel || '').trim() ? ' / ' + String(cfg.asrFixModel).trim() : '')) : '';
+  const llmName = p ? (savedServiceName(p) + (String(cfg.asrFixModel || '').trim() ? ' / ' + String(cfg.asrFixModel).trim() : '')) : '';
   const llm = llmName ? t('settings.asrPreset.llmYes', { llm: llmName }) : t('settings.asrPreset.llmNo');
   if (preset === 'off') return t('settings.asrPreset.hint.off');
   if (preset === 'custom') return t('settings.asrPreset.hint.custom', { detail: asrFixHintText(String(cfg.asrFixMode || 'auto'), cfg.asrFixProviderId) });

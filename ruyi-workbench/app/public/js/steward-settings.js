@@ -1,6 +1,6 @@
 'use strict';
 import { stewardExemptCategoryLabel } from './permission-summary.js';
-import { bindModelSelect, fillProviderSelect, providerModels } from './model-catalog.js';
+import { bindModelSelect, fillProviderSelect, providerModels, serviceName } from './model-catalog.js';
 import { stewardThreadRoute } from './model-choice.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { appendSettingsReceipt } from './steward-settings-receipt.js';
@@ -283,7 +283,7 @@ function localStamp(at) {
 
 function stewardThreadDefault(cfg, t) {
   const target = stewardThreadRoute(cfg);
-  return target.provider ? [target.provider.label || target.provider.id, target.model].filter(Boolean).join(' · ') : t(target.said);
+  return target.provider ? [serviceName(cfg.providers, target.provider), target.model].filter(Boolean).join(' · ') : t(target.said);
 }
 
 function nonChatReason(t, kind, model) {
@@ -318,11 +318,7 @@ function stewardFallbackPlan(cfg, t) {
   const all = Array.isArray(cfg.providers) ? cfg.providers.filter(Boolean) : [];
   const candidates = stewardChatProviders(cfg).filter(p => p.id && p.type === 'openai-compat'
     && p.id !== 'claude-cli' && !p.id.startsWith('toolbox-') && p.enabled !== false && p.baseUrl);
-  function label(provider) {
-    const name = provider.label || provider.id;
-    return name !== provider.id && all.some(p => p !== provider && (p.label || p.id) === name)
-      ? name + ' · ' + provider.id : name;
-  }
+  const label = provider => serviceName(all, provider);
   const providers = candidates.map(p => ({ id: p.id, label: label(p) }));
   const resolve = entry => {
     const provider = all.find(p => p.id === entry.providerId);

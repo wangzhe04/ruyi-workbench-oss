@@ -39,9 +39,32 @@ function offerOf(provider) {
 
 export const enabledServices = providers => providers.filter(p => p?.id && p.enabled !== false && p.id !== 'claude-cli' && !p.id.startsWith('toolbox-'));
 
+// What tells two services of the same name apart: the host of their address (never the rest of it, an address can hold a password),
+// or the id where the host is not there or is the same, too.
+const plainName = provider => String(provider.label || provider.id).trim();
+const hostOf = provider => { try { return new URL(provider.baseUrl).host; } catch { return ''; } };
+function serviceMark(providers, provider) {
+  const same = providers.filter(p => p && p.id !== provider.id && plainName(p) === plainName(provider)), host = same.length && hostOf(provider);
+  return !same.length ? '' : host && !same.some(p => hostOf(p) === host) ? host : provider.id;
+}
+
 export function serviceName(providers, provider) {
-  const name = provider.label || provider.id;
-  return providers.some(p => p && p.id !== provider.id && (p.label || p.id) === name) ? `${name} (${provider.id})` : name;
+  const mark = serviceMark(providers, provider);
+  return mark ? `${plainName(provider)} (${mark})` : plainName(provider);
+}
+
+// The same for an answer that kept the name of its service: a name given since then does not replace it.
+export function answeredBy(providers, providerId, kept = '') {
+  const provider = (providers || []).find(p => p?.id === providerId);
+  return provider && (!kept || kept === plainName(provider)) ? serviceName(providers, provider) : kept || providerId || '';
+}
+
+// Where there is little room. shorten must not take away the very part that tells it from a service of the same name.
+export function shortServiceName(providers, provider, shorten) {
+  const same = providers.filter(p => p && p.id !== provider.id && plainName(p) === plainName(provider));
+  const ways = [p => serviceName(providers, p), p => serviceMark(providers, p), p => p.id].map(say => p => shorten(say(p)));
+  const clear = ways.find(say => !same.some(p => say(p) === say(provider)));
+  return clear ? clear(provider) : provider.id;
 }
 
 // Pass only chat services. Never infer the owner of an old helper event from the current thread.
@@ -53,7 +76,8 @@ export function modelName(providers, route, fallback = '') {
   const service = provider ? serviceName(services, provider) : route.providerLabel || route.providerId || route.agentCliLabel || '';
   const ambiguous = Boolean(service && id && services.some(p => p.id !== route.providerId && offerOf(p).names.has(label)));
   const full = [label, (id || service !== label) && service, id && id !== label && id].filter(Boolean).join(' · ');
-  return { label, service, ambiguous, text: ambiguous ? label + ' · ' + service : label, full };
+  const shortService = shorten => (provider ? shortServiceName(services, provider, shorten) : shorten(service));
+  return { label, service, shortService, ambiguous, text: ambiguous ? label + ' · ' + service : label, full };
 }
 
 // A select value is local to the editor. Saved data keeps the two strings separate.

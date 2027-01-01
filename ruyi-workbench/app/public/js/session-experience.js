@@ -9,7 +9,7 @@ import { validExecutionSnapshot } from './run-health.js';
 import { $, el, fileBasename, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta, agentCliShown, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
-import { modelName } from './model-catalog.js';
+import { enabledServices, modelName, serviceName } from './model-catalog.js';
 import { modelStateOf } from './model-choice.js';
 import { icon } from './icons.js';
 import { buildRuyiMark } from './brand-mark.js';
@@ -339,6 +339,7 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   apiErrText,
   getLocale, setLocale, tCount, autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)),
   commandLine: () => { if (!agentCliShown(state.config)) return null; const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
+  serviceName: provider => serviceName(enabledServices(chatProviders(state.config)), provider),
   providerDraftFromPreset,
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
@@ -997,7 +998,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
   if (view) {
     const card = el('div', 'error-card turn-error-card');
     card.dataset.kind = view.kind;
-    const params = { provider: view.provider || provider?.label || t('error.turn.thisProvider') };
+    const params = { provider: view.provider || provider && serviceName(state.config.providers, provider) || t('error.turn.thisProvider') };
     const head = el('div', 'error-card-head');
     head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t(view.titleKey, params)));
     const body = el('div', 'error-card-body');
@@ -1816,10 +1817,10 @@ function engineReadiness() {
   const providerReady = providers.length > 0;
   if (isProviderMode()) {
     const p = activeProviderObj();
-    if (p) return { ready: true, name: p.label || p.id };
+    if (p) return { ready: true, name: serviceName(providers, p) };
   }
   if (cliReady) return { ready: true, name: cliLabel };
-  if (providerReady && !nobody) { const p = providers[0]; return { ready: true, name: (p && (p.label || p.id)) || t('onboarding.engine.providerFallback') }; }
+  if (providerReady && !nobody) { const p = providers[0]; return { ready: true, name: (p && serviceName(providers, p)) || t('onboarding.engine.providerFallback') }; }
   return { ready: false, name: '' };
 }
 // v1.0-S3 (A2): 大拖放引导区 —— 点击走既有 pickWorkspace()；拖拽走既有的 shell 级 drop 处理（v0.9-S3 已实现，
@@ -2142,7 +2143,7 @@ function buildEmptyCTA() {
   } else {
     const p = activeProviderObj();
     if (p && !(p.apiKey && String(p.apiKey).trim()) && !providerKeyOptional(p)) {   // 本地端点（ollama／lmstudio／127.0.0.1…）本来就不要密钥：不催
-      const b = el('button', 'primary empty-cta', t('emptyState.configureProviderKey', { provider: p.label || p.id }));
+      const b = el('button', 'primary empty-cta', t('emptyState.configureProviderKey', { provider: serviceName(state.config.providers, p) }));
       b.onclick = () => { openModal('settingsModal'); switchSettingsTab('providers'); };
       return b;
     }

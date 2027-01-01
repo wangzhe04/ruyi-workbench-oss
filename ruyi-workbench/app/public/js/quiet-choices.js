@@ -3,7 +3,7 @@
 import { agentCliMeta } from './agent-cli-registry.js';
 import { getLocale } from './i18n.js';
 import { activeCliRoute, answers, button, clear, el, followAsks, looksNonTextModel, newTasksSay, otherKindSays, resolveEngineRoute, saidForGood, stewardModelMenuView, together } from './steward-chips.js';
-import { modelName } from './model-catalog.js';
+import { enabledServices, modelName, serviceName, shortServiceName } from './model-catalog.js';
 import { chatProviders } from './util.js';
 import { icon } from './icons.js';
 import { modelStateOf } from './model-choice.js';
@@ -49,7 +49,8 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     };
     return { ...choice, save };
   }
-  const engineName = route => (route.engine === 'openai' ? String(providerOf(route.providerId)?.label || route.providerId) : agentCliMeta(route.agentCliType).label);
+  const serviceOf = id => (providerOf(id) ? serviceName(enabledServices(chatProviders(config())), providerOf(id)) : String(id));
+  const engineName = route => (route.engine === 'openai' ? serviceOf(route.providerId) : agentCliMeta(route.agentCliType).label);
   const line = (...children) => { const node = el('div', 'look-line'); node.append(...children); return node; };
   const heading = kind => {
     const node = el('h4', 'look-head'), aside = el('span', 'look-aside', t(`look.${kind}.${runs() ? 'scopeNext' : 'scope'}`));
@@ -77,7 +78,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     const choice = effortForThread(session, route, config());
     const think = choice.off ? t('look.think.off') : choice.shown && effortName(choice.row, choice.shown), says = model => (think ? t('look.model.sentence', { model, think }) : model);
     // With the service beside it the name has less room; the whole of it is in the tooltip.
-    const full = says(name.full), model = shortName(name.label, name.ambiguous ? 14 : 24), from = name.ambiguous ? ' · ' + shortName(name.service, 14) : '';
+    const full = says(name.full), model = shortName(name.label, name.ambiguous ? 14 : 24), from = name.ambiguous ? ' · ' + name.shortService(text => shortName(text, 14)) : '';
     if (chip.dataset.modelTitle !== full) chip.dataset.modelTitle = full;
     if (chip.dataset.modelName !== model) chip.dataset.modelName = model;
     return says(model + from);
@@ -127,8 +128,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
       const name = shortName(one.label, 30), same = names.get(name).filter(other => other !== one);
       let detail = '';
       if (same.some(other => other.group === one.group)) detail = same.some(other => other.group !== one.group) ? one.id + ' · ' + one.groupLabel : one.id;
-      else if (same.some(other => shortName(other.groupLabel, 18) === shortName(one.groupLabel, 18))) detail = one.group;
-      else if (same.length) detail = one.groupLabel;
+      else if (same.length) detail = providerOf(one.group) ? shortServiceName(enabledServices(chatProviders(config())), providerOf(one.group), text => shortName(text, 18)) : one.groupLabel;
       const local = route.engine === 'openai' && here(providerOf(one.group));
       const aside = detail ? shortName(detail, 18) : usual(one) ? t('look.model.usual') : local ? t('look.model.here') : '';
       const row = option(name, { on: current(one), aside,

@@ -406,6 +406,14 @@ test('a stale Add cannot save a backup that became the primary since the last dr
   assert.match(field('Status').textContent,/首选/);
 });
 
+test('two services of the same name are told apart by their host in the lists of the steward', () => {
+  const { field, rows, config } = backups([{ providerId: 'alt', model: 'b' }]);
+  config.providers.slice(0, 2).forEach((one, n) => Object.assign(one, { label: 'Relay', baseUrl: `https://${n ? 'two' : 'one'}.example/v1` }));
+  page.domain.fillStewardSettings();
+  assert.ok(rows()[0].textContent.includes('Relay (two.example) · b'), rows()[0].textContent);
+  assert.ok(field('Provider').textContent.includes('Relay (one.example)'), field('Provider').textContent);
+});
+
 test('at most eight backups, missing endpoints stay visible, failed changes restore the saved order', async () => {
   const initial = Array.from({length:8},(_,i)=>({providerId:'old'+i,model:'saved'}));
   const {field,rows,config}=backups(initial);
