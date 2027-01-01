@@ -68574,10 +68574,6 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 现在清单在下面的写锁里取现值来拼。只认这五个字段(都不是密钥、不是地址),它是请求级信号,不落盘。
   const change = body.providerChange && typeof body.providerChange === 'object' && !Array.isArray(body.providers) ? body.providerChange : null;
   delete body.providerChange;
-  // 改到 Claude Code 的几项时先异步重找一遍;新填的启动器是 npm 垫片时换真身也在这里做完。都放在写锁之前:
-  // 放在落盘之后,慢的这一次会在别的保存之后才往 Claude Code 的设置里推旧值。
-  if (['agentCliType', 'claudePath', 'useClaudeCode'].some(k => Object.hasOwn(body, k))) await refreshAgentCliPaths();
-  if (typeof body.claudePath === 'string' && body.claudePath) await resolveClaudeLauncherAsync(body.claudePath);
   if (['privacyModeV1', 'privacyTechnicalV1', 'privacyRulesV1', 'privacyRuleOverridesV1', 'privacyPolicyRecoveryRequiredV1', 'credentialEncryptionV1'].some(key => Object.hasOwn(body, key))) {
     throw Object.assign(new Error('Use the dedicated privacy settings endpoint.'), { code: 'privacy.dedicated_settings_required', statusCode: 409 });
   }
@@ -68743,6 +68739,8 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 的队列 —— 仲裁器每次唤醒都重读配置(不缓存),但唤醒本身只由「入队/释放/插队」触发,没有这一行
   // 的话调大上限要等下一条线程跑完才生效。队列为空(含管家关着)时是无操作。
   if (typeof StewardHooks.arbiterRefresh === 'function') { try { StewardHooks.arbiterRefresh(); } catch { /* best-effort */ } }
+  // 改到 Claude Code 的几项时异步重找一遍。这里只起头,回包之前才等它:在写锁之前或中途等,后发的保存会越过先发的。
+  const reprobe = body && ['agentCliType', 'claudePath', 'useClaudeCode'].some(k => Object.hasOwn(body, k)) ? refreshAgentCliPaths() : null;
   // v1.4.3: keep ~/.claude/ in sync — settings.json + agent roles + MCP servers
   const claudeBack = next.useClaudeCode === true && current.useClaudeCode === false;   // from now on its own settings follow again
   if (body && (claudeBack || Object.prototype.hasOwnProperty.call(body, 'permissionMode') || Object.prototype.hasOwnProperty.call(body, 'model') || Object.prototype.hasOwnProperty.call(body, 'thinkingBudget') || Object.prototype.hasOwnProperty.call(body, 'appendSystemPrompt'))) {
@@ -68773,6 +68771,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)。不等它,同上。
     void connectorsToClis(next);
   }
+  await reprobe;
   return options.capture === true ? { config: next, previous: current } : next;
 }
 

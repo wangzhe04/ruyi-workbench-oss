@@ -5,7 +5,7 @@
   "summary": {
     "modules": 208,
     "providedSymbols": 6439,
-    "requiredSymbols": 6684,
+    "requiredSymbols": 6683,
     "edges": 1498,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -12671,13 +12671,6 @@
         {
           "provider": "01-config.js",
           "symbol": "refreshAgentCliPaths",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "resolveClaudeLauncherAsync",
           "kinds": [
             "call"
           ]
@@ -59140,7 +59133,6 @@
         "mutateConfig",
         "normalizeConfig",
         "refreshAgentCliPaths",
-        "resolveClaudeLauncherAsync",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings"
       ],
