@@ -13,15 +13,6 @@ const words = lang => JSON.parse(fs.readFileSync(path.join(pub, `locales/${lang}
 const translate = lang => { const table = words(lang); return (key, params = {}) => String(table[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_, name) => String(params[name] ?? '')); };
 const DAY = 86400000, NOW = new Date(2026, 11, 26, 15, 0).getTime();
 
-test('a thread that came with a later part lies under "earlier", however few stand on top', async () => {
-  const { keepPlaces } = await load('rail-rows.js');
-  const task = (id, more = {}) => ({ missionId: id, updatedAt: new Date(NOW - DAY).toISOString(), rows: [], ...more });
-  const first = keepPlaces(null, [task('a'), task('o', { older: true })], NOW);
-  assert.deepEqual([...first.earlier], ['o']);
-  const next = keepPlaces(first, [task('a'), task('o', { older: true }), task('p', { older: true })], NOW);
-  assert.deepEqual([...next.earlier].sort(), ['o', 'p']);
-});
-
 test('what was asked for stays asked for; a thread is asked for by name once', async () => {
   const { createOlder, OLDER_PART } = await load('rail-rows.js');
   const older = createOlder();

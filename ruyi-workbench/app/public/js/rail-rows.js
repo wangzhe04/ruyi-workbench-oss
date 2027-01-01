@@ -3,17 +3,16 @@
 import { agentCliMeta } from './agent-cli-registry.js';
 import { threadLastTurnFailed, threadShownTitle } from './thread-facts.js';
 import { isNextLook } from './look.js';
-import { icon } from './icons.js';
-import { clockOf, sinceOf } from './look-time.js';
+import { createAway, createRailPick } from './rail-pick.js';
+import { createRailList, railView } from './rail-list.js';
 import { fmtTokens } from './util.js';
 
-// The list on the left in the new look (3.5 面2). One line for each thread, and the line stays where it is when its thread is answered, runs, finishes or
-// fails. Each line has at most one mark, and a mark never stands without its word. The lines themselves are the ones of steward-board.js (same node, same
-// menu, same clicks); this file says what the word is, where a line stands, and dresses it. The old look does not come through here, but for one thing: which
-// round of a thread the person had in front of them is noted in both looks.
-//   rules       rowWord, keepPlaces, standing, byBirth, createSeen, createFront, stopEverything: no page of their own, no request, held by unit/rail-rows.test.js
-//   the page    createQuietRail: the four numbers on top (4.0, each one shows its threads alone), the parts of the list, the word and the time on each line, below
-//               it what a thread does, asks or failed at, "stop all" and the use of today at the foot
+// The list on the left in the new look (3.5 面2, 4.0). Each line has at most one mark, and a mark never stands without its word. The lines themselves are the
+// ones of steward-board.js (same node, same menu, same clicks); this file says what the word is. Where a line stands: rail-order.js. How the list is drawn, and
+// that it holds still under the person's hand: rail-list.js, rail-hand.js. Several at once: rail-pick.js. The old look does not come through here, but for one
+// thing: which round of a thread the person had in front of them is noted in both looks.
+//   rules       rowWord, createSeen, createFront, stopEverything: no page of their own, no request, held by unit/rail-rows.test.js
+//   the page    createQuietRail: the four numbers on top (4.0, each one shows its threads alone), the list below them, "stop all" and the use of today at the foot
 
 // Whoever wants to know what the threads have come to: all rows, each time they are read anew, and the word of each (js/look-knock.js).
 export const rowNews = { hear: () => {} };
@@ -39,41 +38,10 @@ export function rowWord(row, state, seen = false) {
   return { mark: '', word: '', need: false };
 }
 
-// What a line has beside the word (4.0). A thread that runs, waits, stands in line or failed lately is a live one: since when, and what it is about in a line of
-// its own. A quiet one shows when it was used last. An old failure that has been looked at is quiet, too, and is counted no longer.
+// What the numbers on top count: what runs, waits or stands in line, and what has failed until somebody has looked at it. Then it is an old story, and its line
+// goes back to its day.
 export const COUNTED = Object.freeze({ run: 'rail.word.run', wait: 'rail.word.wait', queue: 'rail.word.queue', fail: 'rail.word.fail' });
-export const countedAs = (mark, need, updatedAt, now = Date.now()) => (mark === 'fail' && !need && now - (Date.parse(updatedAt) || 0) > 86400000 ? '' : Object.hasOwn(COUNTED, mark) ? mark : '');
-
-/* ═════ the place ═════ */
-const WEEK = 7 * 86400000, IN_SIGHT = 8;
-const latest = (a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
-const rested = (group, now) => !group.live && !group.pinned && now - (Date.parse(group.updatedAt) || 0) > WEEK;
-// kept: what this function gave last time, or null when the page opens (or a new day begins while nobody looks). groups: { missionId, updatedAt, live, pinned }.
-// older: loaded from behind the page's first part (createOlder); it belongs under "earlier", however lately it was used.
-// The first time: used last stands on top, and what has rested for a week lies under "earlier", but at least eight stay in sight. After that nothing moves by
-// itself: what is new comes on top; what lies under "earlier" and is used again comes on top, once.
-export function keepPlaces(kept, groups, now = Date.now()) {
-  if (!kept) {
-    const sorted = [...groups].sort(latest);
-    return { order: sorted.map(one => one.missionId), earlier: new Set(sorted.filter((one, at) => one.older || at >= IN_SIGHT && rested(one, now)).map(one => one.missionId)), used: new Map(sorted.map(one => [one.missionId, one.updatedAt])) };
-  }
-  const here = new Map(groups.map(one => [one.missionId, one])), known = new Set(kept.order), earlier = new Set(kept.earlier), used = new Map(kept.used);
-  const under = one => one.older || rested(one, now);
-  const added = groups.filter(one => !known.has(one.missionId)).sort(latest), late = added.filter(under), front = added.filter(one => !under(one));
-  for (const id of kept.earlier) { const one = here.get(id); if (one && (one.live || (one.updatedAt !== kept.used.get(id) && !under(one)))) { earlier.delete(id); front.push(one); } }
-  const moved = new Set(front.map(one => one.missionId));
-  for (const one of late) earlier.add(one.missionId);
-  for (const one of added) used.set(one.missionId, one.updatedAt);
-  return { order: [...front.sort(latest).map(one => one.missionId), ...kept.order.filter(id => here.has(id) && !moved.has(id)), ...late.map(one => one.missionId)], earlier, used };
-}
-// The tasks in the order of the page: the pinned ones first, then each in its place.
-export function standing(places, groups) {
-  const here = new Map(groups.map(one => [one.missionId, one])), all = places.order.map(id => here.get(id)).filter(Boolean);
-  const pinned = all.filter(one => one.pinned), rest = all.filter(one => !one.pinned);
-  return { front: [...pinned, ...rest.filter(one => !places.earlier.has(one.missionId))], earlier: rest.filter(one => places.earlier.has(one.missionId)) };
-}
-// The threads of one task are its steps: in the order in which they were begun, which never changes.
-export const byBirth = rows => [...rows].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.sessionId || '').localeCompare(String(b.sessionId || '')));
+export const countedAs = (mark, need) => (mark === 'fail' && !need ? '' : Object.hasOwn(COUNTED, mark) ? mark : '');
 
 // The name of the service (or of the command line program) that answers by this route; '' when nobody knows.
 export function serviceOf(route, config, t) {
@@ -227,14 +195,12 @@ export async function stopEverything(rows, { stop, stopRun, stopDrive, stopStewa
 // line(group, selected) → [key, { nodes: [li] }]: the line of steward-board.js, kept as long as nothing in it changed. reconcile, el, t, note: from there, too.
 // The line that had the keyboard is gone from a list that shows less now (a number is pressed, a task is folded): the one in its place gets it, or the number.
 export function focusBeside(host, at) {
-  const left = [...host.querySelectorAll('li.steward-board-thread')], node = left[Math.min(at, left.length - 1)]?.querySelector('.steward-board-thread-title') || globalThis.document.querySelector('.look-count[aria-pressed="true"]');
+  const left = [...host.querySelectorAll('li.steward-board-thread')], node = left[Math.min(at, left.length - 1)]?.querySelector('.steward-board-thread-title, .rail-job-fold') || globalThis.document.querySelector('.look-count[aria-pressed="true"]');
   if (typeof node?.focus !== 'function') return false;
   node.focus({ preventScroll: true }); return true;
 }
-export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, activity = () => '', trouble = () => '', used = async () => null, keep = null, looking = () => '', reach = () => Infinity, missed = () => {}, pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null, more = () => [], older = null, loadOlder = () => {} }) {
-  let fresh = null;   // the lines that "earlier" had when more was asked for: the first one that is new gets the keyboard
-  let only = '', inside = '', kept = '', folded = new Set(keep?.read() || []), asked = 0;
-  let places = null, day = '', open = false, sections = new Map(), rowsNow = [], stopping = false, told = '', quiet = false, stewardBusy = false;
+export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, activity = () => '', trouble = () => '', used = async () => null, keep = railView, looking = () => '', reach = () => Infinity, missed = () => {}, pinnedOf = () => false, removed = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, fail = () => {}, calls = {}, afterStop = async () => {}, seen = null, more = () => [], older = null, loadOlder = () => {} }) {
+  let only = '', inside = '', kept = '', asked = 0, rowsNow = [], stopping = false, told = '', quiet = false, stewardBusy = false;
   // Refused: this thread is asked for again in a second, then in two, four, … up to a minute, and not in between, whatever is typed; pressing its line begins
   // anew. In the workbench no list comes by itself when nothing happens.
   let pause = 0, again = null, refused = '';
@@ -248,127 +214,21 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   const on = () => isNextLook() && !byId('appFrame')?.classList.contains('rail-board');
 
   // What the numbers on top say of a thread: run | wait | queue | fail | ''.
-  const wordOf = row => rowWord(row, stateOf(row), known.has(row)), kindOf = row => { const { mark, need } = wordOf(row), kind = countedAs(mark, need, row.updatedAt); return kind === 'fail' && row.older === true ? '' : kind; };   // what came with an older part is no news
-  const about = (row, mark) => String((mark === 'fail' ? trouble(row) : ['run', 'wait', 'queue'].includes(mark) ? activity(row, mark) : '') || '').replace(/\s+/g, ' ').trim();
-  // The line below the name: made, filled and taken away in place, for it changes while the thread works (live).
-  function second(li, text) {
-    let line = li.querySelector(':scope > .rail-more');
-    if (!text) { line?.remove(); return; }
-    if (!line) { line = el('p', 'rail-more'); li.querySelector('.steward-board-thread-head').after(line); }
-    if (line.textContent !== text) line.textContent = line.title = text;
-  }
+  const wordOf = row => rowWord(row, stateOf(row), known.has(row)), kindOf = row => { const { mark, need } = wordOf(row), kind = countedAs(mark, need); return kind === 'fail' && row.older === true ? '' : kind; };   // what came with an older part is no news
+  const aboutOf = (row, mark) => (mark === 'fail' ? trouble(row) : ['run', 'wait', 'queue'].includes(mark) ? activity(row, mark) : '');
+  const isLive = row => Boolean(row) && ['needs_you', 'running'].includes(stateOf(row)), ownTask = row => (row.derived === true ? '' : String(row.missionId || ''));
+  // What was put away stands in place of the list while one looks at it (「更多」 → 「已归档」).
+  const away = createAway({ read: () => calls.archived(), changed: () => { if (away.rows()) only = kept = ''; list.apply(); count(rowsNow); repaint(); } });
+  const pick = createRailPick({ el, t, byId, calls, toast, fail, isLive, works: on, isAway: () => Boolean(away.rows()), rowOf: id => list.rowOf(id) || more().find(row => String(row.sessionId) === id) || null, taskOf: ownTask,
+    tasks: () => [...new Map([...rowsNow].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).filter(ownTask).map(row => [ownTask(row), { id: ownTask(row), title: threadShownTitle({ title: row.missionTitle }, t('session.untitled')) }])).values()],
+    apply: () => list.apply(), refresh: afterStop });
+  const list = createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, aboutOf, agoOf, pinnedOf, pick, older, loadOlder, addTo, repaint, removed, keep, works: on, away });
 
-  function dress(li, row, selected) {
-    const head = li.querySelector('.steward-board-thread-head'), title = head.querySelector('.steward-board-thread-title');
-    const { mark, word, need } = wordOf(row), here = Boolean(selected) && String(selected) === String(row.sessionId);
-    let sign = head.querySelector(':scope > .rail-mark'), said = head.querySelector(':scope > .rail-word');
-    if (!sign) { sign = el('i', 'rail-mark'); sign.setAttribute('aria-hidden', 'true'); head.insertBefore(sign, head.firstChild); }
-    if (!said) { said = el('span', 'rail-word'); head.insertBefore(said, head.querySelector(':scope > .steward-board-more')); }
-    const live = kindOf(row), at = live && sinceOf(live === 'fail' ? row.updatedAt : row.since, t), time = live ? at : clockOf(row.updatedAt);
-    // A thread that is done shows its tick and when; that it is done, and that nobody has looked yet, is told to who cannot see the sign and the bold name.
-    const plain = !word || word === ROW_WORDS.done, text = plain ? time : [t(word), live && time].filter(Boolean).join(' '), spoken = [word ? t(word) : '', time || agoOf(row)].filter(Boolean).join(' '), kind = word ? word.slice(word.lastIndexOf('.') + 1) : 'when', name = title.textContent;
-    // A run that cannot save its progress or that waits for others: the page of the thread tells it; here it is said when one points at the word, and read aloud.
-    const health = head.querySelector(':scope > .steward-health-badge'), full = [spoken, health?.textContent].filter(Boolean).reduce((all, more) => t('rail.rowName', { title: all, word: more }), name);
-    if (said.title !== (health?.title || '')) said.title = health?.title || '';
-    second(li, live ? about(row, mark) : ''); if (li.classList.contains('is-live') !== Boolean(live)) li.classList.toggle('is-live', Boolean(live));
-    if (sign.dataset.mark !== mark) sign.dataset.mark = mark;
-    if (said.dataset.word !== kind) said.dataset.word = kind;
-    if (said.textContent !== text) said.textContent = text;
-    if (title.getAttribute('aria-label') !== full) title.setAttribute('aria-label', full);
-    if (li.classList.contains('is-need') !== need) li.classList.toggle('is-need', need);
-    if (here) title.setAttribute('aria-current', 'true'); else title.removeAttribute('aria-current');
-    return li;
-  }
-
-  function part(key, build) {
-    let entry = sections.get(key);
-    if (!entry) { entry = { section: el('section', 'rail-group'), list: el('ul', 'rail-tasks') }; entry.section.dataset.group = key; build(entry); }
-    return entry;
-  }
-  function jobPart(group, shown) {
-    const entry = part('m:' + group.missionId, one => {
-      const head = el('div', 'rail-gh rail-job'); one.name = el('h3', 'rail-job-name'); one.name.id = 'railJob-' + group.missionId;
-      one.fold = el('button', 'rail-job-fold'); one.fold.type = 'button'; one.words = el('span', 'rail-job-words'); one.number = el('span', 'rail-job-number'); const arrow = icon('caret', 12);
-      one.fold.append(...[one.words, one.number, arrow].filter(Boolean)); one.name.append(one.fold);
-      one.fold.onclick = () => { if (!folded.delete(group.missionId)) folded.add(group.missionId); keep?.write([...folded].slice(-200)); repaint(); };
-      one.add = el('button', 'icon-btn rail-job-add', '＋'); one.add.type = 'button'; one.add.onclick = () => addTo(group.missionId);
-      head.append(one.name, one.add); one.head = head; one.section.setAttribute('aria-labelledby', one.name.id);
-    });
-    if (entry.words.textContent !== group.title) entry.words.textContent = entry.fold.title = group.title;
-    // While a number is pressed only its threads are there: how many they are, and nothing to fold.
-    const number = String(shown), shut = !only && folded.has(group.missionId), name = t('rail.rowName', { title: group.title, word: number });
-    if (entry.fold.getAttribute('aria-label') !== name) entry.fold.setAttribute('aria-label', name); if (entry.fold.disabled !== Boolean(only)) entry.fold.disabled = Boolean(only);
-    if (entry.number.textContent !== number) entry.number.textContent = number;
-    if (entry.fold.getAttribute('aria-expanded') !== String(!shut)) entry.fold.setAttribute('aria-expanded', String(!shut));
-    const add = t('rail.addTo', { task: group.title });
-    if (entry.add.title !== add) { entry.add.title = add; entry.add.setAttribute('aria-label', add); }
-    return entry;
-  }
-  // count: the lines under "earlier" and those the server still has. own: of the former, none was asked for part by part, so opening it asks for the first part.
-  function earlierPart(count, own) {
-    const entry = part('earlier', one => {
-      one.head = el('div', 'rail-gh'); one.toggle = el('button', 'rail-gh-toggle'); one.toggle.type = 'button'; one.head.append(one.toggle);
-      one.tail = el('button', 'rail-gh-toggle rail-older'); one.tail.type = 'button';
-    });
-    entry.toggle.onclick = () => { open = !open; if (open && own) ask(entry); repaint(); };
-    entry.tail.onclick = () => ask(entry);
-    const text = t('rail.earlierCount', { n: count }), tail = older?.left() ? t('rail.earlierCount', { n: older.left() }) : '';
-    if (entry.toggle.textContent !== text) entry.toggle.textContent = text;
-    if (tail && entry.tail.textContent !== tail) entry.tail.textContent = tail;
-    entry.toggle.setAttribute('aria-expanded', String(open));
-    return entry;
-  }
-  // The last line of the wide board: how many threads are not there, and the next part of them.
-  function tail() {
-    if (!older?.left()) return null;
-    const entry = part('tail', one => { one.head = el('button', 'rail-gh-toggle rail-older'); one.head.type = 'button'; one.head.onclick = () => { older.more(); loadOlder(); }; }), text = t('rail.earlierCount', { n: older.left() });
-    sections.set('tail', entry); if (entry.head.textContent !== text) entry.head.textContent = text;
-    reconcile(entry.section, [entry.head]); return entry.section;
-  }
-  function ask(entry) {
-    if (!older?.left()) return;
-    fresh = new Set([...entry.list.querySelectorAll('li.steward-board-thread[data-session-id]')].map(node => node.dataset.sessionId));
-    older.more(); loadOlder();
-  }
-  function arrived(entry) {
-    if (!fresh || !entry) return;
-    const line = [...entry.list.querySelectorAll('li.steward-board-thread[data-session-id]')].find(node => !fresh.has(node.dataset.sessionId));
-    if (!line) return;
-    fresh = null;
-    const active = globalThis.document?.activeElement;   // somebody who went elsewhere meanwhile is left there
-    if (!active || active === globalThis.document.body || entry.section.contains(active)) line.querySelector('.steward-board-thread-title')?.focus({ preventScroll: true });
-  }
-
-  // groups: the tasks of steward-board.js, each with its lines. Several threads: the name of the task and its lines below. One thread: a line without a heading; those that follow
-  // each other form one part. Returns what the board keeps for the focus and for the live line (units), and the parts.
-  function paint(host, groups, selected, rows) {
-    rowsNow = rows;
-    const tasks = groups.map(group => ({ ...group, rows: byBirth(group.rows), live: group.rows.some(row => ['needs_you', 'running'].includes(stateOf(row))), pinned: group.rows.some(pinnedOf), older: group.rows.every(row => row.older === true) }));
-    places = keepPlaces(places, tasks); day ||= new Date().toDateString();
-    leaves(String(selected || ''), rows);
-    const { front, earlier } = standing(places, tasks), units = new Map(), parts = [], next = new Map();
-    // One of the numbers is pressed: only its threads, also those that lie under "earlier". The one opened there stays as long as one is in it. A folded task
-    // still shows what a bold name asks one to look at (waits, has failed, has ended and nobody has seen it), and the thread one is in.
-    const shows = row => !only || kindOf(row) === only || String(row.sessionId) === kept, stays = row => String(row.sessionId) === String(selected || '') || wordOf(row).need || wordOf(row).mark === 'wait' || kindOf(row) === 'fail';
-    const linesOf = (group, rows = group.rows.filter(shows)) => rows.map(row => { const [key, unit] = line({ ...group, key: row.sessionId, rows: [row] }, selected); units.set(key, unit); return dress(unit.nodes[0], row, selected); });
-    const put = (key, entry, nodes, tail = null) => { reconcile(entry.list, nodes); reconcile(entry.section, [entry.head, entry.list, tail].filter(Boolean)); next.set(key, entry); parts.push(entry.section); };
-    let loose = null, runs = 0;
-    const flush = () => { if (loose) { const key = 'loose:' + runs++; put(key, part(key, () => {}), loose); loose = null; } };
-    for (const group of only ? [...front, ...earlier] : front) {
-      if (!group.rows.some(shows)) continue;
-      if (group.rows.length > 1 || group.threadCount > 1) { flush(); put('m:' + group.missionId, jobPart(group, only ? group.rows.filter(shows).length : group.rows.length), linesOf(group, group.rows.filter(row => shows(row) && (only || !folded.has(group.missionId) || stays(row))))); } else (loose ||= []).push(...linesOf(group));
-    }
-    flush();
-    const left = older?.left() || 0;
-    if ((earlier.length || left) && !only) {
-      // Closed, it still shows the thread one is in: else nothing on the left says where one is.
-      const all = earlier.flatMap(group => group.rows.map(row => [group, row])), inside = all.filter(([, row]) => open || String(row.sessionId) === String(selected || ''));
-      const entry = earlierPart(all.length + left, all.filter(([, row]) => row.older === true).length <= (older?.named() || 0));
-      put('earlier', entry, inside.flatMap(([group, row]) => linesOf({ ...group, rows: [row] })), open && left && all.length ? entry.tail : null);
-    }
-    if (only && !parts.length) { const none = part('none', one => { one.head = el('p', 'steward-board-empty', ''); }); none.head.textContent = t('rail.noneNow', { word: t(COUNTED[only]) }); put('none', none, []); }
-    reconcile(host, parts); sections = next; arrived(next.get('earlier')); tick();
-    return { units, sections: new Map(next), printed: tasks.length };
+  // groups: the tasks of steward-board.js, each with its lines. Returns what the board keeps for the focus and for the live line (units), and the parts.
+  function paint(host, groups, selected, rows, { own = false } = {}) {
+    rowsNow = rows; leaves(String(selected || ''), rows);
+    const drawn = list.paint(host, groups, selected, { only, kept, own }); tick();
+    return { ...drawn, printed: groups.length };
   }
 
   // A number is pressed and one opens another thread: one of those shown stays there, also when it stops waiting. Any other (a new task, a way in from
@@ -388,13 +248,19 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     const sums = sumsOf(rows);
     if (!host.firstChild) for (const kind of Object.keys(sums)) {
       const one = el('button', 'look-count'); one.type = 'button'; one.dataset.kind = kind; one.append(el('span', ''), el('strong', ''));
-      one.onclick = () => { only = only === kind ? '' : kind; kept = ''; count(rowsNow); repaint(); }; host.append(one);
+      one.onclick = () => { only = only === kind ? '' : kind; kept = ''; away.show(false); list.apply(); count(rowsNow); repaint(); }; host.append(one);
     }
     for (const one of host.children) {
       const { kind } = one.dataset, [word, number] = one.children, says = t(COUNTED[kind]);
       if (word.textContent !== says) word.textContent = says; if (number.textContent !== String(sums[kind])) number.textContent = String(sums[kind]);
       one.setAttribute('aria-pressed', String(only === kind)); one.classList.toggle('is-none', !sums[kind]);
     }
+  }
+  // 「更多」 has the way to what was put away, as long as there is anything.
+  function archived() {
+    const item = byId('railArchivedBtn'); if (!item) return;
+    const n = away.count(), text = t('rail.archivedCount', { n }); if (item.hidden !== !n) item.hidden = !n; if (item.textContent !== text) item.textContent = text;
+    item.onclick = () => away.show(true);
   }
   // The times go on although nothing else happens: once in half a minute, while a live line is there and somebody can see it.
   let clock = null;
@@ -447,7 +313,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
       const current = shown.word ? shown : rowWord(row, state);
       return { ...current, need: shown.need, activity: state === 'running' ? activity(row, current.mark) : '' };
     });
-    rowsNow = rows; count(rows);
+    rowsNow = rows; count(rows); archived();
     const live = byId('railLive'); if (!live) return 0;
     use(rows);
     const running = rows.filter(row => stateOf(row) === 'running').length, any = running > 0 || stewardBusy, number = byId('railLiveCount'), button = byId('railStopAllBtn');
@@ -489,15 +355,17 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   }
 
   return Object.freeze({
-    on, dress, paint, look, watch, foot, steward, stopAll, tail,
+    on, paint, look, watch, foot, steward, stopAll, away, tail: () => list.tail(),
+    // A line found by search looks like the others, and can be chosen like them.
+    dress: (li, row, selected) => list.dress(li, row, selected), searched: host => list.settle(host),
+    // What the menu of a line has besides: begin to choose, put away (or back, among those that were).
+    menu: () => [['rail.pick.start', 'pick', 'check'], away.rows() ? ['rail.pick.back', 'archive', 'back'] : ['rail.pick.archive', 'archive', 'archive']], does: (action, id) => (action === 'pick' ? pick.toggle(id) : void pick.put([id], !away.rows())),
     sums: sumsOf,   // the board says the same numbers as the ones on top (steward-board.js)
     // The line of a thread at work is filled in place, the list is not drawn again (steward-board.js, paintRailLive).
-    live(li, row) { if (on() && kindOf(row)) second(li, about(row, wordOf(row).mark)); },
-    showAll() { if (only) { only = ''; count(rowsNow); } },
+    live(li, row) { if (on()) list.live(li, row); },
+    showAll() { away.show(false); if (only) { only = ''; count(rowsNow); } },
     // Somebody pressed the line of this row: what was stopped is an old story. A row found by search is gone from there before its talk has come.
     opened(row) { if (isNextLook() && told && !stopping) tell(''); pressed = row || null; if (again && refused === String(row?.sessionId)) retry(true); },
-    again() { sections = new Map(); only = kept = ''; },   // another look, another language: every part is made anew and all are shown, the places stay
-    // A new day, and the page was out of sight: the list is put in order again. Never while somebody looks at it.
-    newDay() { const today = new Date().toDateString(); if (day && day !== today) { places = null; day = ''; return true; } return false; },
+    again() { list.again(); only = kept = ''; pick.clear(); pick.draw(); },   // another look, another language: every part is made anew and all are shown
   });
 }

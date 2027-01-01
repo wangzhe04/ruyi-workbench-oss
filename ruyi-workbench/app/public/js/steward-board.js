@@ -209,11 +209,6 @@ export function quietDoing(row, t) {
   const tool = String(row?.liveTail?.tool || ''), { done = 0, total = 0 } = row?.acceptance || {};
   return [tool ? stewardThreadToolLabel(tool, t) : t('rail.thinking'), total > 0 ? `${done}/${total}` : ''].filter(Boolean).join(' ');
 }
-// Which tasks of the list on the left are folded: kept in this browser.
-const FOLDED_KEY = 'wcw.railFolded', foldedJobs = {
-  read() { try { const all = JSON.parse(localStorage.getItem(FOLDED_KEY) || '[]'); return Array.isArray(all) ? all.filter(id => typeof id === 'string') : []; } catch { return []; } },
-  write(all) { try { localStorage.setItem(FOLDED_KEY, JSON.stringify(all)); } catch { /* it is folded until the page is loaded again */ } },
-};
 
 // 并发上限只有管家的仲裁会执行：管家关着时这一格按不动，悬停说明为什么（设置页那一格同此，steward-settings.js）。
 function limitNeedsSteward(input, state, t) {
@@ -233,6 +228,12 @@ function withoutThread(session) {
 // 与其余次级动作全部收进这一枚。**它点开的是同一个 .steward-board-actions 节点**（同一批按钮
 // 实例、同一批 handler）—— 本模块不写第二份动作表，动手的仍是 session-experience.js 那一处。
 // 开合走 popover 的 layer 模式：节点已经在行里，只切 [hidden] 与行上那个类名，位置由 CSS 定。
+// New look: the menu of a line opens upwards when there is no room below it and enough above; else the list scrolls until all of it is there.
+function menuInSight(item, actions) {
+  const frame = item.closest?.('.rail-list')?.getBoundingClientRect?.(), box = actions.getBoundingClientRect?.(), line = item.getBoundingClientRect?.();
+  if (!frame || !box || box.bottom <= frame.bottom - 32) return;
+  if (line.top - frame.top > box.height) item.classList.add('is-actions-up'); else actions.scrollIntoView({ block: 'nearest' });
+}
 function railMoreButton(item, actions, t, afterClose) {
   const button = el('button', 'icon-btn steward-board-more');
   button.type = 'button';
@@ -261,11 +262,12 @@ function railMoreButton(item, actions, t, afterClose) {
       layer: { mount: item, node: actions },
       onOpen: () => {
         item.classList.add('is-actions-open'); button.setAttribute('aria-expanded', 'true');
+        if (isNextLook()) menuInSight(item, actions);
         actions.addEventListener('click', closeAfterAction);
       },
       onClose: () => {
         actions.removeEventListener('click', closeAfterAction);
-        item.classList.remove('is-actions-open'); button.setAttribute('aria-expanded', 'false');
+        item.classList.remove('is-actions-open', 'is-actions-up'); button.setAttribute('aria-expanded', 'false');
         afterClose();
       },
     });
@@ -275,9 +277,12 @@ function railMoreButton(item, actions, t, afterClose) {
 
 // The list knows of a round that the open talk does not have: whoever reads it (session-experience.js; the right side reads by itself) shall read it again.
 const talkMissed = id => doc()?.dispatchEvent(new CustomEvent('ruyi:talk-missed', { detail: { id } }));
-// What the foot of the new list and its "seen" ask of the service.
-function quietCalls(api, stopSteward) {
-  return { stopSteward,
+// What the foot of the new list, its "seen" and several threads chosen at once (rail-pick.js) ask of the service.
+function quietCalls(api, stopSteward, removeThreads) {
+  const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) }), member = action => (sessionId, task) => post(`/api/missions/${encodeURIComponent(task)}/threads`, { action, sessionId });
+  return { stopSteward, remove: removeThreads, sure: n => confirmDanger({ name: 'threadsDelete', bodyParams: { n } }), attach: member('attach'), detach: member('detach'),
+    archive: (sessionIds, archived) => post('/api/session/archive', { sessionIds, archived }), archived: async () => (await api('/api/missions?limit=200&archived=only')).missions,
+    make: async title => (await post('/api/missions', { title })).mission.missionId,
     seen: (sessionId, turnSeq) => api('/api/session/seen', { method: 'POST', body: JSON.stringify({ sessionId, turnSeq }) }),
     stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),
     stopDrive: async sessionId => (await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId, action: 'stop' }) }))?.ok === true };
@@ -323,7 +328,7 @@ export function createStewardBoard({
   openSession = async () => {},
   // 121-K4：左栏搜索（Ctrl+K）的后端内容搜索结果快照（113b 那条路由与去抖仍住 session-experience，
   // 本模块只读它算好的 { query, results } —— 不发第二发请求，也不自己去抖）。
-  searchState = () => null, stopSteward = async () => '',   // stopSteward: "stop all" of the new look, his own round (steward-rest.js)
+  searchState = () => null, removeThreads = async () => [], stopSteward = async () => '',   // stopSteward: "stop all" of the new look, his own round (steward-rest.js)
   // 117g：行数据到手就通知返回带重画一次 —— 带上的「事项名」读的正是本模块取回来的这批行
   // （missionTitleOf）。不通知的话，进壳后立刻开 2.0 视窗会赶在第一趟取数之前，事项名那段空着。
   onRowsChanged = () => {},
@@ -472,7 +477,7 @@ export function createStewardBoard({
       // auth.token_invalid(后台进程重启后旧 token 失效)时会像其余 45+ 处 api() 调用点一样自愈：
       // 换新 token 重放一次，而不是直接放弃、空转到用户手动刷新页面。
       const headers = missionsEtag ? { 'if-none-match': missionsEtag } : {};
-      const asked = isNextLook() ? older.asked() : 0, response = await fetchMissionRows('?limit=200' + (isNextLook() ? older.query() : ''), { headers });   // the old list has no older part
+      const asked = isNextLook() ? older.asked() : 0, response = await fetchMissionRows('?limit=200' + (isNextLook() ? older.query() + '&archived=apart' : ''), { headers });   // the old list has no older part
       if (generation !== boardReadGeneration) return false;
       if (seq !== missionsLoadSeq) return missionsLoadLatest;   // 128f：已经有更晚发出的一发 —— 这一份不许写回，等它落地
       if (response.status === 304) {
@@ -488,7 +493,7 @@ export function createStewardBoard({
         && (!Object.hasOwn(row, 'execution') || validExecutionSnapshot(row.execution))
         && (row.healthRuns === undefined || (Array.isArray(row.healthRuns) && row.healthRuns.every(run => run && typeof run.id === 'string' && run.id && typeof run.status === 'string' && typeof run.live === 'boolean' && validProjectedRunHealth(run.health)))))) throw new Error('invalid mission list');
       missionsEtag = response.headers.get('etag') || '';
-      rows = payload.missions; hitRows.changed(); older.told(payload.older, asked);
+      rows = payload.missions; hitRows.changed(); older.told(payload.older, asked); quietRail.away.told(payload.archived);
       boardReadQuality.missions = { state: 'ok', lastSuccessAt: Date.now(), projectionRevision: typeof payload.projectionRevision === 'string' ? payload.projectionRevision : '', builtAt: typeof payload.index?.builtAt === 'string' ? payload.index.builtAt : '' };
       const removal = removalOf();
       if (removal && removal.done.size) {
@@ -1227,6 +1232,7 @@ export function createStewardBoard({
       { sessionAction: 'pin', sessionId, pinned: pinned ? '1' : '' }, 'pin'));
     actions.appendChild(boardButton('session.rename', () => {}, { sessionAction: 'rename', sessionId }, 'edit'));
     if (sessionId !== 'steward') actions.appendChild(boardButton('workspaceGroup.title', () => {}, { sessionAction: 'workspace-group', sessionId }, 'folder'));
+    if (quietRail.on()) for (const [key, action, glyph] of quietRail.menu()) actions.appendChild(boardButton(key, () => quietRail.does(action, sessionId), { action }, glyph));
     actions.appendChild(boardButton('session.delete', () => {}, { sessionAction: 'delete', sessionId }, 'trash'));
     tail.appendChild(actions);
     item.appendChild(tail);
@@ -1560,7 +1566,7 @@ export function createStewardBoard({
       return 0;
     }
     const selected = railSelectedId();
-    if (quietRail.on()) { const drawn = quietRail.paint(host, groups, selected, rows); keepRail(host, focusSnap, drawn.units, drawn.sections); reveal.show(host, selected, { own: isStewardMode() && selected !== pinnedId, ready: boardReadQuality.missions.state === 'ok', missing: id => older.keep(id) && loadOlder() }); return drawn.printed; }
+    if (quietRail.on()) { const own = isStewardMode() && selected !== pinnedId, drawn = quietRail.paint(host, groups, selected, rows, { own }); keepRail(host, focusSnap, drawn.units, drawn.sections); reveal.show(host, selected, { own, ready: boardReadQuality.missions.state === 'ok', missing: id => older.keep(id) && loadOlder() }); return drawn.printed; }
     const buckets = new Map(RAIL_GROUP_KEYS.map(key => [key, []]));
     const now = new Date();
     // 3.1 复审：「今天没做完」除了末回合失败／被叫停，还认「停工了、最近一次班组运行没跑成」（stewardThreadRunUnfinished）——
@@ -1600,8 +1606,8 @@ export function createStewardBoard({
   const front = createFront({ byId, isStewardMode, drawer, talk: () => talkOnScreen(state), pinned: () => pinnedId });   // whose talk stands in front of the person
   const queueText = wait => (wait ? stewardWaitText(wait, t) : ''), quietRail = createQuietRail({ el, t, byId, more: () => hitRows.rows(), line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo, activity: (row, mark) => (mark === 'queue' ? queueText(row.wait) : mark === 'wait' ? railSubLine(row, threadStateOf(row)) : quietDoing(row, t)),
     trouble: row => { const view = row.lastTurn?.errorClass && turnErrorView({ errorClass: row.lastTurn.errorClass }); return view ? turnSentence(t, view.titleKey, serviceName(sessionForRow(row).engineRoute)) : row.lastSay; },
-    used: async () => { const { totals } = await api('/api/usage/summary?range=today'); return totals.inTok + totals.outTok; }, keep: foldedJobs,
-    looking: front.shown, reach: front.reach, missed: id => { if (!isStewardMode()) talkMissed(id); }, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, stopSteward), older, loadOlder });
+    used: async () => { const { totals } = await api('/api/usage/summary?range=today'); return totals.inTok + totals.outTok; }, removed: id => Boolean(removalOf()?.done.has(id)), fail: failNote,
+    looking: front.shown, reach: front.reach, missed: id => { if (!isStewardMode()) talkMissed(id); }, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, stopSteward, removeThreads), older, loadOlder });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
     const bySession = new Map();
@@ -1613,7 +1619,7 @@ export function createStewardBoard({
     const painted = railSearchView.paint(host, filter, id => bySession.get(id) || null);
     if (railCount) railCount.textContent = painted.count ? String(painted.count) : '';
     if (quietRail.on()) for (const [id, group] of bySession) { const unit = painted.units.get('q:' + id); if (unit) quietRail.dress(unit.nodes[0], group.rows[0], railSelectedId()); }
-    keepRail(host, focusSnap, painted.units, painted.sections);
+    keepRail(host, focusSnap, painted.units, painted.sections); if (quietRail.on()) quietRail.searched(host);
     if (painted.nothing && railIsNarrow() && toldNothing !== filter.query) { toldNothing = filter.query; toast(painted.nothing, '', { label: t('palette.searchShowAll'), onClick: dropHiddenSearch }); }
     return painted.count;
   }
@@ -2404,7 +2410,7 @@ export function createStewardBoard({
       document_.addEventListener(STEWARD_OPEN_THREAD_EVENT, focusFrom);
       for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); if (name === LOOK_EVENT) { syncNow(); loadOlder(); } });
       document_.addEventListener('visibilitychange', () => {
-        if (quietRail.on() && !document_.hidden) { quietRail.newDay(); renderRail(); } else if (!document_.hidden && quietRail.look()) renderRail();
+        if (quietRail.on() && !document_.hidden) renderRail(); else if (!document_.hidden && quietRail.look()) renderRail();
         syncPolling();
         if (isStewardMode() && !document_.hidden) void refreshBoard();
       });

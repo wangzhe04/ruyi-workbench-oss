@@ -65,6 +65,8 @@ export const CONFIRM_TEXT = Object.freeze({
     okKey: 'common.confirm',
     cancelKey: 'common.cancel',
   }),
+  // Several threads of the list on the left at once (rail-pick.js): asked once, with the number.
+  threadsDelete: Object.freeze({ titleKey: 'rail.pick.deleteTitle', bodyKey: 'rail.pick.deleteSure', okKey: 'session.delete', cancelKey: 'common.cancel' }),
   // 抽屉：整单回退（退到第一条用户消息之前）。标题复用底部那枚按钮的说法。
   rewindAll: Object.freeze({
     titleKey: 'stewardShell.drawer.rewindAll',

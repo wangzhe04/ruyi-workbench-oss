@@ -94,7 +94,7 @@ export function createStewardShellDomain({
   now = () => new Date(),
   // 121-K4：左栏搜索（Ctrl+K）的后端内容搜索结果快照（session-experience 算好的 { query, results }）。
   // 缺省返回 null＝没有后端命中，左栏回落到按标题子串过滤（见 steward-board.js 的 railFilter）。
-  searchState = () => null,
+  searchState = () => null, removeThreads = async () => [],
   // 117d：抽屉的「2.0 视窗」要「切到经典壳并选中该会话」，openSession 是经典壳既有的那一个
   // （session-experience.js 导出，preview-shell 的 openSelectedInClassic 用的也是它）。
   openSession = async () => {},
@@ -537,7 +537,7 @@ export function createStewardShellDomain({
     openSession, stopSteward: () => stewardRest.stop(),
     // 121-K4：左栏搜索（Ctrl+K）读 2.0 那条内容搜索的结果快照。去抖与请求仍住 session-experience，
     // 这里只是把它的读口接上 —— 左栏不发第二发请求。
-    searchState,
+    searchState, removeThreads,
     // 117g/121-K5：左栏拿到新的一批行就让线程头重画 —— 任务名、线程数、来源、管家盯没盯、
     // 谁坐着，五样事实的唯一来源就是那批行（线程头因此零取数）。
     onRowsChanged: () => { threadHead.render(); syncPresenceFromBoard(); },

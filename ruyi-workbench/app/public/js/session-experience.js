@@ -1190,7 +1190,7 @@ function sessionRemoval() {
   }
   return state.sessionRemoval;
 }
-async function removeSession(id) {
+async function removeSession(id, many = false) {   // many: one of several (rail-pick.js), whoever asked says what came of it and reads the lists again
   const removal = sessionRemoval();
   removal.pending.add(id);
   renderSessions();
@@ -1199,14 +1199,13 @@ async function removeSession(id) {
   } catch (e) {
     removal.pending.delete(id);
     renderSessions();
-    toast(t('session.delete.failed', { reason: apiErrText(e) }), 'err');
+    if (!many) toast(t('session.delete.failed', { reason: apiErrText(e) }), 'err');
     return false;
   }
   removal.pending.delete(id);
   removal.done.add(id);
   if (state.currentSession?.id === id) { state.currentSession = null; syncEventStreamPresence(); }  document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id } }));   // 走查 S-04：当前会话没了，在场信号别停在已删的线程上
-  await refreshSessions();
-  renderCurrentSession();
+  if (!many) { await refreshSessions(); renderCurrentSession(); }
   return true;
 }
 

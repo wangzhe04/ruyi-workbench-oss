@@ -43,9 +43,9 @@ const seedAll = fx => {
       config: { newLook: true, threadIndexRecent: RECENT, providers: [provider('fake', 'Fake', 'fake-model'), provider('relay', '公司中转站', 'relay-model')] } });
     await fx.setLens('classic');
     const ev = body => fx.evaluate(`(() => { const $$ = s => [...document.querySelectorAll(s)], rail = document.getElementById('railList'), txt = n => (n?.textContent || '').trim();
-      const lines = () => $$('#railList li.steward-board-thread[data-session-id]'), older = () => $$('#railList [data-group="earlier"] .rail-gh-toggle'); ${body} })()`);
+      const lines = () => $$('#railList li.steward-board-thread[data-session-id]'), older = () => $$('#railList > :last-child > .rail-older'); ${body} })()`);
     const until = (expr, tries = 300) => fx.waitForEval(`(() => { const $$ = s => [...document.querySelectorAll(s)], txt = n => (n?.textContent || '').trim();
-      const lines = () => $$('#railList li.steward-board-thread[data-session-id]'), older = () => $$('#railList [data-group="earlier"] .rail-gh-toggle'); return (${expr}) || null; })()`, tries);
+      const lines = () => $$('#railList li.steward-board-thread[data-session-id]'), older = () => $$('#railList > :last-child > .rail-older'); return (${expr}) || null; })()`, tries);
 
     /* ── 1. the older threads ── */
     ok(Boolean(await until(`lines().length >= ${RECENT} && older().length === 1`)), 'the list draws the current threads and one line below them');
@@ -54,11 +54,11 @@ const seedAll = fx => {
     await ev(`older()[0].focus(); return true`); await fx.enter();
     ok(Boolean(await until(`lines().length === ${RECENT + 60}`)), 'Enter loads the next part');
     await sleep(300);
-    const part = await ev(`return { older: older().map(txt), focus: document.activeElement.closest('li.steward-board-thread')?.dataset.sessionId || document.activeElement.className }`);
-    ok(part.older.join('|') === `更早的 ${OLD} 条|更早的 ${OLD - 60} 条`, 'the numbers are right after the first part ' + JSON.stringify(part.older));
+    const part = await ev(`return { older: older().map(txt), folded: $$('#railList .rail-gh-toggle').length, focus: document.activeElement.closest('li.steward-board-thread')?.dataset.sessionId || document.activeElement.className }`);
+    ok(part.older.join('|') === `更早的 ${OLD - 60} 条` && !part.folded, 'the last line says what is left after the first part ' + JSON.stringify(part.older));
     ok(part.focus === idOf(RECENT), 'the keyboard stands on the first of the new lines ' + part.focus);
-    await ev(`older()[1].click(); return true`);
-    ok(Boolean(await until(`lines().length === ${RECENT + OLD} && older().length === 1`)), 'all of them are there, and no further line');
+    await ev(`older()[0].click(); return true`);
+    ok(Boolean(await until(`lines().length === ${RECENT + OLD} && !older().length`)), 'all of them are there, and no further line');
     const made = (await fx.request('POST', '/api/sessions', { title: '刚开的一条', cwd: fx.work }))?.json?.session?.id;
     await ev(`rail.parentElement.scrollTop = 0; return true`);
     ok(Boolean(await until(`lines().some(li => li.dataset.sessionId === '${made}') && lines().length === ${RECENT + OLD + 1}`, 600)), 'after an event the opened part stays open');
@@ -88,7 +88,7 @@ const seedAll = fx => {
 
     /* ── 6. a cut name ── */
     const tip = await ev(`const li = lines().find(li => li.dataset.sessionId === '${idOf(3)}'), title = li.querySelector('.steward-board-thread-title'); return { cut: title.scrollWidth > title.clientWidth, tip: title.closest('[title]').title }`);
-    ok(tip.cut && tip.tip === LONG, 'a cut name can be read whole');
+    ok(tip.cut && tip.tip === LONG + ' · 客户甲', 'a cut name can be read whole, and its folder');
 
     /* ── 3. opened from elsewhere ── */
     const sight = id => `(() => { const li = lines().find(li => li.dataset.sessionId === '${id}'); if (!li) return false; const pane = [...(function* () { for (let up = li.parentElement; up; up = up.parentElement) if (up.scrollHeight > up.clientHeight) yield up; })()];
@@ -103,8 +103,8 @@ const seedAll = fx => {
     await fx.evaluate(`(() => { const real = window.fetch; window.__asked = []; window.fetch = (input, init) => { if (String(input).includes('/api/missions')) window.__asked.push(String(input)); return real(input, init); }; return true; })()`);
     await palette('线程 70');
     ok(Boolean(await until(`window.state.currentSession?.id === '${idOf(70)}' && ${sight(idOf(70))}`, 600)), 'a thread that the list did not hold is loaded and in sight after Ctrl+K');
-    const after = await ev(`return { rows: lines().length, older: older().map(txt) }`), asked = await fx.evaluate(`window.__asked.some(url => url.endsWith('&with=${idOf(70)}'))`);
-    ok(asked && after.rows === RECENT + 2 && after.older[0] === `更早的 ${OLD} 条`, 'it was asked for by name; only that one was added, among the earlier ones ' + JSON.stringify(after));
+    const after = await ev(`return { rows: lines().length, older: older().map(txt) }`), asked = await fx.evaluate(`window.__asked.some(url => url.includes('&with=${idOf(70)}&'))`);
+    ok(asked && after.rows === RECENT + 2 && after.older[0] === `更早的 ${OLD - 1} 条`, 'it was asked for by name, only that one was added, and the number below is one less ' + JSON.stringify(after));
     await ev(`document.getElementById('railBoardBtn').click(); return true`);
     const more = await until(`document.querySelector('.app-frame.rail-board') && document.querySelector('#railList > :last-child > .rail-older')?.textContent`);
     ok(more === `更早的 ${OLD - 1} 条`, 'the board says at its end how many threads are not there ' + more);
@@ -128,7 +128,7 @@ const seedAll = fx => {
     await until(`lines().length >= ${RECENT} && !$$('#railList mark').length`);
     await fx.evaluate(`import('/js/look.js').then(look => look.applyLook(false)).then(() => true)`);
     await until(`!document.querySelector('.look-rail') && document.querySelector('#railList [data-group="earlier"]')`);
-    await ev(`const head = older()[0]; if (head && head.getAttribute('aria-expanded') !== 'true') head.click(); return true`); await sleep(900);
+    await ev(`const head = $$('#railList [data-group="earlier"] .rail-gh-toggle')[0]; if (head && head.getAttribute('aria-expanded') !== 'true') head.click(); return true`); await sleep(900);
     const plain = await ev(`const li = lines().find(li => li.dataset.sessionId === '${idOf(2)}'), tip = lines().map(one => one.querySelector('.steward-board-thread-title').title).filter(Boolean);
       return { rows: lines().length, chips: $$('#railList .steward-board-chips').length, service: $$('#railList .steward-board-service').length, height: Math.round(li?.getBoundingClientRect().height || 0), tips: tip.filter(one => one.includes('\\n')).length }`);
     const given = (await fx.request('GET', '/api/missions?limit=200')).json.missions.length;
