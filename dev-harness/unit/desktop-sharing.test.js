@@ -209,6 +209,24 @@ test('the person goes on with their own work right after the end: nothing has to
   assert.ok(hands.status().stopped, 'without sharing it is as before');
 });
 
+test('a stop that was spoken stays, also right after the end of the work: only the button lifts it', async () => {
+  const person = more => fs.writeFileSync(at('hands-stopped.json'), JSON.stringify({ why: 'person', key: '', at: Date.now() / 1000, pid: 1, ...more }));
+  for (const word of ['spoken here', 'spoken to another Ruyi']) {
+    settings(); const one = turn();
+    await call({ ok: false, held_back: 'desktop' }); await click({ what: 'desktop' }); await call({ ok: true }, 'press_key'); turnSettlers.delete('s');
+    assert.ok(await until(() => given().desktop === null && page.at(-1).share.desktop === false)); page.length = 0;
+    // The last turn has ended a moment ago: a touch of the mouse would allow itself again (the test above), the word does not.
+    if (word === 'spoken here') assert.equal(await hands.quiet(), true); else { person({ said: true }); hands.status(); }
+    await sleep(300);
+    assert.equal(hands.status().stopped?.said, true, word); assert.equal(read('hands-stopped.json')?.kept, true, 'and the component goes by the file');
+    assert.ok(page.some(row => row.stopped?.said), 'the page shows the line with the button');
+    // A touch of the mouse after the word does not lift it either.
+    person(); await sleep(1200); assert.ok(hands.status().stopped, word + ', then the mouse was touched');
+    turn(); assert.equal((await call(() => assert.fail('never reaches the component'), 'press_key')).stopped_by_person, true); assert.ok(one);
+    await hands.resume(); assert.equal(hands.status().stopped, null); turnSettlers.clear(); await sleep(20);
+  }
+});
+
 test('a second screen: asked once for each arrangement', async () => {
   settings(); turn();
   const offer = { ok: true, arrangement: 123456, screens_to_lend: { arrangement: 123456, screens: [{ id: 'DEL41A8-1a2b', index: 1, width: 1920, height: 1080, x: -1920, y: 0 }] } };

@@ -88,8 +88,12 @@ const DesktopHands = (() => {
   // 13ce: the person said "stop". Mouse and keyboard are let go as when the person takes them: no turn ends, and the button lets Ruyi go on. Only
   // while something of ours has its hands there; otherwise the word was about the voice. The component sees the file before its next movement.
   // true: the file is there, so it is so.
+  // The word can also come while the model still thinks about what it was just asked. Then the turns at work remember it: the first step one of them takes on
+  // the desktop within two minutes is not taken, and the stop stands. A turn that never gets there goes on, nothing is to be seen of it.
+  const EARLY_MS = 120000, early = new WeakMap();      // turn or helper -> when the word was said
   async function quiet() {
-    if (look() || !inUse()) return false;
+    if (look()) return false;
+    if (!inUse()) { for (const one of working()) early.set(one, now()); return false; }
     pressed({ why: 'person', said: true, key: '', at: Date.now() / 1000 });
     await keeping;
     return !unkept;
@@ -104,12 +108,13 @@ const DesktopHands = (() => {
   }
   function pressed(row) {
     const why = row.why === 'person' ? 'person' : 'key', at = Number(row.at) || Date.now() / 1000;
+    const said = why === 'person' && (row.said === true || stopped?.said === true);      // what was said stays said when a touch of the mouse follows
     if (why === 'key' && given.desktop) void back('desktop');
     // The desktop was in Ruyi's hands, and a moment ago the last turn that used it has ended here: the person just goes on with their own work. Nothing has to
-    // be allowed again. Every other stop may belong to somebody else with the same folder: only the button ends it.
-    const idle = why === 'person' && row.said !== true && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
-    note = { ...row, why, at };
-    stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString(), ...(why === 'person' && row.said === true ? { said: true } : {}) };
+    // be allowed again, unless the person said "stop". Every other stop may belong to somebody else with the same folder: only the button ends it.
+    const idle = why === 'person' && !said && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
+    note = { ...row, why, at, ...(said ? { said } : {}) };
+    stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString(), ...(said ? { said } : {}) };
     if (!row.kept) keep();
     if (idle) { resume().catch(error => { logEvent({ kind: 'desktop_stop_not_lifted', error: String(error?.code || error).slice(0, 200) }); tell(); watch(); }); return; }
     tell(); watch();
@@ -189,6 +194,13 @@ const DesktopHands = (() => {
     for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) { one.usedDesktop = true; if (given.desktop) users.add(one); }
     watch();
   }
+  // Before a step: was "stop" said when this turn had not touched the desktop yet?
+  function saidBefore(sessionId, runId) {
+    const mine = [activeAgentRuns.get(runId), turnOf(sessionId, runId)].filter(one => early.has(one));
+    if (!mine.some(one => now() - early.get(one) < EARLY_MS)) return;
+    for (const one of working()) early.delete(one);          // one word is one stop: after the button it is over
+    if (!look()) pressed({ why: 'person', said: true, key: '', at: Date.now() / 1000 });
+  }
   // The server of a call. All that reach our desktop component are one, together with keyboard_send_keys of our own.
   const DESKTOP = 'desktop', serverOf = (name, config) => isDesktopComponentTool(name, config) ? DESKTOP : name.slice(0, name.lastIndexOf('__'));
   const refusals = new WeakMap();   // turn -> server -> why it refused
@@ -222,6 +234,7 @@ const DesktopHands = (() => {
   function begin(sessionId, runId) {
     const mine = refusal() ? null : kept();
     if (mine) return mine;
+    saidBefore(sessionId, runId);
     const no = refusal();
     refused(sessionId, runId, DESKTOP, no);
     if (!no) use(sessionId, runId);
@@ -260,6 +273,7 @@ const DesktopHands = (() => {
       error: '用户要求先交出来才能动桌面(或正在演示),而装着的桌面控制没有说它懂这个规矩(多半是旧版),所以没有动。告诉用户更新桌面控制,或在「设置 → 通用 → 权限与安全」里关掉这一项。' };
     if (old) { wants(old, sessionId); return old; }
     if (!acts(bridge.toolName, input)) { const looked = await work(input); saw(who, looked); wants(looked, sessionId); return looked; }
+    saidBefore(sessionId, runId);
     const no = refusal(), since = lifts;
     if (no) { refused(sessionId, runId, DESKTOP, no); return no; }
     use(sessionId, runId);
@@ -312,6 +326,7 @@ const DesktopHands = (() => {
         who.helperDesktop.push(row.effect = { name, ok: false });
       calls.set(who, (mine || new Map()).set(id, row));
     }
+    saidBefore(session.id, runId);       // it has begun already: the component reads the file before it moves anything, and looks again while it acts
     use(session.id, runId);
   }
 

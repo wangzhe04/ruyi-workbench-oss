@@ -159,6 +159,28 @@ test('a second press that is seen before the end of the first one counts as a pr
   stops.length = 0; put({ at: at + 9 }); hands.status(); assert.ok(await until(() => stops.length)); assert.ok(await until(() => file()?.kept && file().at === at + 9));
 });
 
+test('"stop" is said before the first step: that step is not taken, and nothing is shown until then', async () => {
+  const clock = performance.now; let ahead = 0; performance.now = () => clock.call(performance) + ahead;
+  const quietly = () => { ahead += 31000; };      // the desktop was last used more than half a minute ago
+  try {
+    quietly(); turn(); assert.equal(await hands.quiet(), false); assert.equal(hands.status().stopped, null); assert.equal(file(), null, 'the model still thinks: nothing to let go of');
+    assert.equal((await call(() => assert.fail('never reaches the component'))).stopped_by_person, true);
+    assert.equal(hands.status().stopped.said, true); assert.ok(await until(() => file()?.kept && file().said));
+    await hands.resume(); assert.equal((await call({ ok: true })).ok, true, 'after the button it is over');
+
+    // A command-line engine calls the component itself: the file is there at once.
+    quietly(); turnSettlers.clear(); turn(); await hands.quiet(); says(click()); assert.equal(hands.status().stopped?.said, true); assert.ok(await until(file));
+    // keyboard_send_keys of our own
+    await hands.resume(); quietly(); turnSettlers.clear(); turn(); await hands.quiet(); assert.equal(hands.begin('s').stopped_by_person, true);
+
+    // Not the next turn, not after two minutes, not reading the screen, and not when nothing was at work.
+    await hands.resume(); quietly(); turnSettlers.clear(); turn(); await hands.quiet(); turnSettlers.clear(); turn(); assert.equal((await call({ ok: true })).ok, true, 'a turn that began after the word');
+    quietly(); turnSettlers.clear(); turn(); await hands.quiet(); ahead += 121000; assert.equal((await call({ ok: true })).ok, true, 'long ago');
+    quietly(); turnSettlers.clear(); turn(); await hands.quiet(); assert.equal((await call({ ok: true }, 'screenshot')).ok, true, 'looking is allowed'); assert.equal(hands.status().stopped, null);
+    assert.equal((await call(() => assert.fail('never reaches the component'))).stopped_by_person, true, 'and the word still holds for the first step');
+  } finally { performance.now = clock; }
+});
+
 test('a scheduled task: stopped by the key while it ran is no failure, and the person looks first', () => {
   const halted = { ok: true, turnSeq: 1, result: { ok: false, aborted: true } }, seen = options => { const { outcome, error, patch } = api.schedulerTurnOutcome(halted, options); return [outcome, error, patch.errorClass, patch.aborted]; };
   assert.deepEqual(seen({ stoppedByKey: true }), ['needs_you', 'desktop_stopped', 'desktop_stopped', true]);
