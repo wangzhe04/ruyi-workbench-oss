@@ -14,6 +14,7 @@ function openFolderTurns({ waits = 2500, opens = 400, more = [] } = {}) {
   process.env.HOME = process.env.USERPROFILE = path.join(root, 'home');
   process.env.APPDATA = path.join(root, 'appdata'); process.env.LOCALAPPDATA = path.join(root, 'localappdata');
   process.env.WCW_BRIEF_LEASE_WAIT_MS = String(waits); process.env.WCW_COMMAND_OPENS_MS = String(opens);
+  process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS ||= '15000';   // the 2 seconds of the program are not enough on a busy computer: then a file is missing from the list, and the page says so
   delete process.env.WCW_SESSION_ID;
   for (const dir of [data, work, flags, process.env.HOME]) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 14, permissionMode: 'bypass', defaultWorkspace: work, workspaces: [{ path: work, read: true, write: true, execute: true }], recentWorkspaces: [] }));

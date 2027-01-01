@@ -9,6 +9,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   P4 another thread has none of it; coming back the line is there again, after a reload too; taken away it is gone
 //   P5 a folder that is not possible says why; one that vanishes is said, and the thread goes on
 //   P6 both languages, 1280 and 375 wide: nothing sticks out
+//   P8 on the start page the press makes a thread: it goes again when the window was closed and nothing was written or chosen for it
 //   P7 the line stays true while the page stays open: writing is switched off in the settings, the own folder moves into the second one, on this page and
 //      from elsewhere; what the line says is what the file tools do; Claude Code is named in every thread whose own folder lies in the read only one
 // 判定行:`SECOND FOLDER BROWSER E2E: ALL PASS`。SECOND_FOLDER_OUT=<folder> keeps a picture of every step.
@@ -136,6 +137,17 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
     await fx.cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await press('+', `document.getElementById('composerMoreBtn')`); await until(`document.querySelector('.composer-more-pop') ? 1 : null`); await shot('narrow-menu-en'); ok(Boolean(await ev(`${button('.composer-more-pop', 'Add folders')} ? 1 : 0`)), 'P6.4 on a narrow page it is behind the +');
     await fx.request('POST', '/api/session/second-folder', { sessionId: threads.Angebot, action: 'read_only' }); await fx.request('PATCH', '/api/sessions/' + threads.Angebot, { cwd: inner, engineRoute: { engine: 'claude', model: 'fake' } }); await fx.reload(); await until(`document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); if (await ev(`window.state.currentSession?.id !== '${threads.Angebot}'`)) await ev(`document.querySelector('#railList [data-session-id="${threads.Angebot}"] .steward-board-thread-title').click()`);
     ok(Boolean(await line('Claude Code still can')) && await fits(), 'P6.5 the longest line fits on a narrow page'); await shot('en-US-375-own-inside');
+    /* ── P8 ── */
+    const all = async () => (await fx.request('GET', '/api/sessions')).json.sessions.map(row => row.id), now = () => ev(`window.state.currentSession?.id || ''`), typed = text => ev(`(() => { const input = document.getElementById('promptInput'); input.value = ${q(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    const startPage = async () => { for (const id of await all()) await fx.request('DELETE', '/api/sessions/' + id); await fx.reload(); await until(`window.state?.config?.configSchema && !window.state.currentSession && document.querySelector('#secondFolderLine .folder-add')?.checkVisibility() ? 1 : null`); };
+    const closed = async (during = async () => {}) => { const before = windows().length; picks(null, 1200); await add(); for (let i = 0; i < 100 && windows().length === before; i++) await sleep(50); const made = await now(); await during(made); await sleep(2500); return { made, left: await all(), now: await now() }; };
+    await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }); await fx.request('POST', '/api/config', { locale: 'zh-CN' }); await startPage();
+    const nothing = await closed(); ok(Boolean(nothing.made) && !nothing.left.length && !nothing.now, 'P8.1 起始页按「＋ 文件夹」又关掉窗口：不留空线程 ' + q(nothing)); await shot('start-closed');
+    const again8 = await closed(); ok(Boolean(again8.made) && again8.made !== nothing.made && !again8.left.length, 'P8.1 再来一次也一样');
+    const words = await closed(() => typed('Entwurf')); ok(words.left.join() === words.made && words.now === words.made && await ev(`document.getElementById('promptInput').value`) === 'Entwurf', 'P8.2 窗口开着时写了字：线程和字都留着 ' + q(words)); await typed(''); await startPage();
+    const chosen = await closed(id => fx.request('PATCH', '/api/sessions/' + id, { permissionMode: 'plan' })); ok(chosen.left.join() === chosen.made, 'P8.3 给它选过别的：线程留着 ' + q(chosen)); await startPage();
+    picks(await ev('window.state.config.defaultWorkspace')); await add(); ok(Boolean(await toast('本来就在线程自己的文件夹里')) && Boolean(await until('window.state.currentSession ? null : 1')) && !(await all()).length, 'P8.4 选的文件夹不能加：写明原因，也不留空线程');
+    picks(extra); await add(); ok(Boolean(await line('可以改')) && (await all()).length === 1, 'P8.5 选了文件夹：线程留着');
     ok(fx.exceptions.length === 0, `P9 页面没有报错（got ${q(fx.exceptions).slice(0, 300)}）`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); if (fx && process.env.SECOND_FOLDER_OUT) fs.writeFileSync(path.join(process.env.SECOND_FOLDER_OUT, '99-failure.png'), await fx.screenshot().catch(() => Buffer.alloc(0))); }
   finally { if (fx) await fx.close(); }

@@ -2727,7 +2727,8 @@ function cmdLineBudgetFor(command) {
   const seam = cmdLineBudgetSeam();
   if (seam) return Math.min(seam, CMD_EXE_LINE_LIMIT);
   if (process.platform !== 'win32') return 0;
-  return isBatchLauncher(command) ? CMD_LINE_SAFE_BUDGET : DIRECT_SPAWN_LINE_BUDGET;
+  // cmd.exe itself: what batchSafeSpawn starts for a launcher that it cannot see through.
+  return isBatchLauncher(command) || /(?:^|[\\/])cmd(?:\.exe)?$/i.test(command) ? CMD_LINE_SAFE_BUDGET : DIRECT_SPAWN_LINE_BUDGET;
 }
 // --add-dir for the folders of a thread (03ab). It can have many, and a line that is too long starts nothing: they get at most half of it, or the
 // instructions for the model would have no place. The model knows of the others all the same; Claude Code asks before it goes there, and Ruyi answers as for the rest.
@@ -9267,6 +9268,25 @@ async function generateSessionMcpConfig(sessionId, mode, toolPacks, opts) {
   return configPath;
 }
 
+// The rules for the additional folders of a thread that are only read (03ab forClaude) stand on the command line of Claude Code. With many of them the line
+// gets too long, and Claude Code does not start: then they go into a file that it is given with --settings. Tried with Claude Code 2.1.201 and 200 folders: they
+// hold in the same way, in full auto too. The file is named like the one above, so whoever cleans up or makes a backup knows it.
+// It reads the file again while it runs, so the file itself is held as well: in full auto it could write other rules into it.
+// Of two --settings Claude Code takes the last one: with one in the user's own arguments (extra) the rules stay on the line, or nothing starts.
+async function claudeFolderRules(second, id, budget, extra = []) {
+  const length = second.deny.join(',').length;
+  if (!budget || length <= budget / 8) return { ...second, line: second.deny, args: [] };
+  if (extra.some(arg => /^--settings(?:=|$)/.test(arg.trim()))) {
+    if (length <= budget / 4) return { ...second, line: second.deny, args: [] };
+    throw Error(`Claude Code 没有启动：这条对话有 ${second.deny.length} 处设成了只看，启动命令放不下。请减少只看的文件夹，或者去掉设置「额外 CLI 参数」里的 --settings，再发一次。`
+      + ` / Claude Code was not started: this conversation has ${second.deny.length} places that are read only, too many for the command that starts it. Use fewer read only folders, or remove --settings from the extra CLI arguments in Settings, and send again.`);
+  }
+  const file = path.join(paths.generated, `workbench.mcp.${id}-folders.json`);
+  const held = new Set([paths.generated, await fsp.realpath(paths.generated).catch(() => paths.generated)]);
+  await atomicWriteJson(file, { permissions: { deny: [...second.deny, ...[...held].map(at => SecondFolderHooks.rule('Edit', at))] } });
+  return { ...second, line: [], args: ['--settings', file] };
+}
+
 // One-shot analog of generateSessionMcpConfig for a DAG node's Claude-engine spawn (runClaudeSubAgentOnce)
 // — same content, keyed by subagentId instead of a session id. When allowedServerIds is a non-empty array
 // (role.mcpServers) the config is narrowed to just those server ids, mirroring the OpenAI subagent path's
@@ -15162,7 +15182,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
     // hunt2-P9:会话笔记旁车与每会话 MCP 配置(内含 loopback token 与外部 MCP 的 env)同属这条会话的数据载体。
     fsp.unlink(sessionNotesPath(id)).catch(() => {}),
     fsp.unlink(sessionScratchpadPath(id)).catch(() => {}),   // C2:会话草稿本旁车
-    proposalSessionId ? fsp.unlink(path.join(paths.generated, `workbench.mcp.${proposalSessionId}.json`)).catch(() => {}) : Promise.resolve(),
+    ...(proposalSessionId ? ['', '-folders'].map(end => fsp.unlink(path.join(paths.generated, `workbench.mcp.${proposalSessionId}${end}.json`)).catch(() => {})) : []),
     proposalSessionId ? fsp.unlink(path.join(paths.memory, 'proposals', proposalSessionId + '.json')).catch(() => {}) : Promise.resolve(),
     // hunt2 #19:后台任务账本(11 backgroundJobFile,同一 safeSessionId 闸)—— 含命令输出/代理信封,随会话一起删。
     proposalSessionId ? (EventStreamHooks.deleteBackgroundJobs ? EventStreamHooks.deleteBackgroundJobs(proposalSessionId) : fsp.unlink(path.join(paths.sessions, 'background-jobs', proposalSessionId + '.json')).catch(() => {})) : Promise.resolve(),
@@ -22790,12 +22810,19 @@ function bridgedCallWriteTargets(bridgedName, args) {
   return (Array.isArray(steps) ? steps : []).flatMap(step => step && typeof step === 'object'
     ? collectBridgedWriteTargets(step.tool || step.name, { ...step.arguments, ...step.args }) : []);
 }
+// What a name means to Windows where Node reads it in another way: dots and spaces at the end of a name fall away, \??\ is \\?\, \\;<driver>\ goes as well, and \\<this
+// computer under any name>\C$ is C:. The desktop component opens it as Windows does.
+function windowsSpellings(written) {
+  if (process.platform !== 'win32') return [];
+  const at = written.replace(/\//g, '\\').replace(/^\\\?\?\\/, '\\\\?\\').replace(/^\\\\[?.]\\(?:Global\\)?UNC\\/i, '\\\\').replace(/^\\\\(?:;[^\\]*\\)+/, '\\\\').replace(/^\\\\[^\\?.][^\\]*\\([a-z])\$(?=\\|$)/i, '$1:\\');
+  return [at, at.split('\\').map(part => (/^\.{1,2}$/.test(part) ? part : part.replace(/[. ]+$/, ''))).join('\\')];
+}
 async function bridgedWriteSwitchGate(bridgedName, args, ctx) {
   const targets = bridgedCallWriteTargets(bridgedName, args);
   if (!targets.length) return null;
   const config = ctx && ctx.config ? ctx.config : await readConfig().catch(() => ({}));
-  for (const target of targets) {
-    const abs = normalizeGuardPath(path.resolve(target.path)), off = await switchedOffWriteFolder(abs, '', ctx, config, realpathForContainment, target.mode === 'delete');
+  for (const target of targets) for (const abs of new Set([target.path, ...windowsSpellings(target.path)].map(at => normalizeGuardPath(path.resolve(at))))) {
+    const off = await switchedOffWriteFolder(abs, '', ctx, config, realpathForContainment, target.mode === 'delete');
     const held = off ? switchedOffWriteError(off) : SecondFolderHooks.has?.(ctx?.session) && !uncHostAndPath(abs)   // another computer is not asked: such a folder is always here
       ? SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(abs)), ctx.session, config, target.mode === 'delete') : '';
     if (!held) continue;
@@ -26054,26 +26081,31 @@ const SecondFolder = (() => {
 
   // ── for Claude Code (05, 07) ──
   // One rule for its own file tools. Tried with Claude Code 2.1.201 on Windows: it knows a full path only as //c/..., not as //C:/...; signs that
-  // mean something in a rule or on the command line become ? (any one sign). It then refuses in every mode, also through a junction.
+  // mean something in a rule or on the command line become ? (any one sign). It then refuses in every mode, also through a junction. In full auto it does not know
+  // the folder again under a short name (READON~1), behind \\?\ or as \\localhost\C$\...; in the other modes it asks there, and Ruyi refuses or asks the person.
   const rule = (tool, at) => `${tool}(${('//' + at.replace(/^([A-Za-z]):/, (_, drive) => drive.toLowerCase()).replace(/\\/g, '/').replace(/^\/+/, '')).replace(/[^\p{L}\p{M}\p{N} _./\-\u0080-\u{10ffff}]/gu, '?')}/**)`;
+  // Nor does it follow a drive letter that stands for a folder (subst). The note for the model calls a folder by the name it was picked under, so that name is
+  // held as well, and what lies in the folder under it. named: the folders that have another name than their real one.
+  const names = (at, named) => [at, ...named.filter(row => lies(key(at), keyOf(row))).map(row => path.join(row.path, path.relative(row.real, at)))], edits = (at, named) => names(at, named).map(name => rule('Edit', name));
   // No rule can leave out a folder in the folder: when the own one lies in here, Claude Code is not given the second one, and only its questions to Ruyi are
   // refused (03 cliWriteTarget). Where it asks nothing, it can change the rest. The page says so.
   // Read only stays a rule also while the folder is not there or cannot be used.
-  // { dirs, deny }: what is given to a program that starts now. given: the dirs a running one was started with; what it should not have any more is denied.
-  function forClaude(session, config, given = []) {
+  // { dirs, deny }: what is given to a program that starts now. given, before: the dirs and named a running one was started with; what it should not have any more is denied.
+  function forClaude(session, config, given = [], before = []) {
     const dirs = [], deny = [], rows = rowsOf(session), seen = new Map();
-    for (const [i, now] of inspectAll(session, config, rows, seen).entries()) {
+    const all = inspectAll(session, config, rows, seen), named = rows.filter((row, i) => all[i].state !== 'moved' && key(row.path) !== keyOf(row));
+    for (const [i, now] of all.entries()) {
       const at = rows[i].real;
       if (now.state === 'ok') {
         dirs.push(at);
-        if (!now.edit) deny.push(rule('Edit', at));
+        if (!now.edit) deny.push(...edits(at, named));
         else if (config?.workspaces?.some?.(one => one?.write === false)) {
-          for (const row of switchedOff(config, 'write', at, seen)) if (row.off && inside(row.at, at)) deny.push(rule('Edit', row.at));
+          for (const row of switchedOff(config, 'write', at, seen)) if (row.off && inside(row.at, at)) deny.push(...edits(row.at, named));
         }
-      } else if (['gone', 'closed', 'moved'].includes(now.state) && refuses(at, session, config)) deny.push(rule('Edit', at));
+      } else if (['gone', 'closed', 'moved'].includes(now.state) && refuses(at, session, config)) deny.push(...edits(at, named));
     }
-    for (const dir of given) if (!dirs.includes(dir) && !inside(mainOf(session, config, dir, seen), dir)) deny.push(rule('Edit', dir), rule('Read', dir));
-    return { dirs, deny: [...new Set(deny)] };
+    for (const dir of given) if (!dirs.includes(dir) && !inside(mainOf(session, config, dir, seen), dir)) for (const name of names(dir, before)) deny.push(rule('Edit', name), rule('Read', name));
+    return { dirs, deny: [...new Set(deny)], ...(named.length ? { named } : {}) };
   }
 
   // A further folder of the settings (Claude Code gets those as well, 05) that must not be given: it lies where nothing may be changed, or,
@@ -26212,7 +26244,7 @@ const SecondFolder = (() => {
   }
   RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.removed' && rowOf(payload?.sessionId)) change(payload.sessionId, () => null).catch(() => {}); });
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
-  Object.assign(SecondFolderHooks, { has: session => rowsOf(session).length > 0, roots, earlier, covers, refuses, forClaude, bars, namedRoots, note, carry, carryOwn,
+  Object.assign(SecondFolderHooks, { has: session => rowsOf(session).length > 0, roots, earlier, covers, refuses, forClaude, rule, bars, namedRoots, note, carry, carryOwn,
     namesOf });
   return Object.freeze({ views, view, roots, root, forClaude, named, note, objection, add, readOnly, remove, store });
 })();
@@ -48688,7 +48720,7 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   const leave = RUYI_EVENTS.subscribe(name => { if (name === 'session.permission_mode' || name === 'config.written') moved(); }); moved();
   const live = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
     began: rights(began, config, second),
-    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs)); },
+    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs, second.named)); },
     write: message => interactive && writeToChild(session.id, message),
     onTaken: next => { reg.permissionModeTaken = own[next.mode]; if (behind()) asked(); else settled(); },
     onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) settled(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
@@ -48711,8 +48743,9 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       }
       // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
-      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.deny || [])];
+      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.line || second?.deny || [])];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
+      args.push(...(second?.args || []));
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。
       // v1.4.3: 'auto' mode uses the CLI's built-in risk classifier, no workbench bridge needed.
       if (config.permissionBridge && config.permissionMode !== 'bypass' && config.permissionMode !== 'auto') {
@@ -48986,7 +49019,7 @@ async function runClaudeTurn({
 
   // 回合主参数(输出格式/MCP/权限/模型/思考强度……)由适配器给;--agents 的推送延后到下方「预算核算与降级阶梯」。
   const internalMcpGrant = InternalMcpHooks.create({ session, executionOwner, config, packs: classifyToolPacks(basePrompt, attachments, config) });
-  const second = SecondFolderHooks.forClaude(session, config), args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant, second });
+  const second = await claudeFolderRules(SecondFolderHooks.forClaude(session, config), session.id, adapter.cmdLineBudget(fakeClaude ? process.execPath : claude), adapter.extraArgs(config)), args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant, second });
   const memoryPreflight = await resolveMemoryPreflight(session, workingDir, promptTaskContext,
     (id, was, now) => { try { onEvent({ type: 'stderr', text: `[记忆] 记忆 ${id} 来源项目已变化(启用时项目组 ${was || '未知'},当前 ${now || '未知'}),已暂停注入,请在记忆库重新启用。` }); } catch { /* 通知失败不阻断 */ } },
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
@@ -49007,8 +49040,7 @@ async function runClaudeTurn({
   const guardPrefixArgs = preflightLaunch.args;
   // 提示词不走命令行的 CLI 预算为 0 = 不设防。
   const guardBudget = adapter.cmdLineBudget(guardCmd);
-  if (workingDir) tailArgs.push('--add-dir', workingDir);
-  tailArgs.push(...addDirArgs(second.dirs, guardBudget));
+  tailArgs.push(...(workingDir ? ['--add-dir', workingDir] : []), ...addDirArgs(second.dirs, guardBudget));
   // v2 跨会话记忆(C1 评审修订): 启用记忆时把记忆目录加入 --add-dir,使非 bypass 权限模式主回合 Read 可达;
   // 仅主回合,子代理 spawn 不加；默认检索命中的项目/全局记忆也算已启用。防御式,失败不阻断。
   // P2-2 最小授权: 不再 push 整个 paths.memory(会暴露其它项目组 + meta.json),按已启用条目的 scope 分组授权——
@@ -71826,7 +71858,7 @@ function claudeHelperRights({ config, parentSession, role, tier, roleMode, given
   const rights = (mode, now) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
-    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...SecondFolderHooks.forClaude(parentSession, now, second.dirs).deny])] };
+    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...SecondFolderHooks.forClaude(parentSession, now, second.dirs, second.named).deny])] };
   };
   return { began: rights(given, config), wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); } };
 }
@@ -71930,7 +71962,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // 线程 / 工作流下发的只做计划档压过角色自带的档(与 OpenAI 路径 08 runSubAgentCoreBody 同一条优先级)。
   const requestedMode = permModeOverride === 'plan' ? 'plan' : (roleMode || permModeOverride || config.permissionMode || 'default');
   const grant = claudeSubagentPermission(requestedMode, tier, role && role.claudeTools);
-  const second = SecondFolderHooks.forClaude(parentSession, config);   // the second folder of the thread (03ab) belongs to its helpers as well
+  const second = await claudeFolderRules(SecondFolderHooks.forClaude(parentSession, config), subagentId, cmdLineBudgetFor(fakeClaude ? process.execPath : claude));   // the second folder of the thread (03ab) belongs to its helpers as well
   const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default', second });
   const effMode = grant.mode;
 
@@ -71944,7 +71976,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   if (effort) args.push('--effort', effort);
   if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
   // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
-  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.deny])];
+  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.line])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
   const turnBudget = claudeSubAgentTurnBudget(maxIters, role);
@@ -71957,7 +71989,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   let roleBriefInTask = false;
   args.push('--append-system-prompt', appendResponseLanguagePolicy(roleBrief ? roleBrief + '\n\n' : '', config, 0, task));
   if (cwd) args.push('--add-dir', cwd);
-  args.push(...addDirArgs(second.dirs, cmdLineBudgetFor(fakeClaude ? process.execPath : claude)));
+  args.push(...second.args, ...addDirArgs(second.dirs, cmdLineBudgetFor(fakeClaude ? process.execPath : claude)));
   // 第28波(§28a):Claude 引擎【不适用】服务端子代理压缩(maybeCompactSubHistory)—— claude CLI 自管上下文窗口与压缩,
   // 服务端一次性 spawn 后只累积 assistantText/resultText 求聚合结果,不持有可压缩的 history 数组。与上文桥接分级不对称同源
   // (两引擎有意不对称)。故此函数【不】引入 subHistory/maybeCompactSubHistory —— 有意为之,非遗漏(e2e 源锁断言之)。

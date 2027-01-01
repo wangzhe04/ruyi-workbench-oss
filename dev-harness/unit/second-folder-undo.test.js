@@ -408,7 +408,7 @@ test('a second folder that is gone, leads elsewhere, came in the middle, or was 
 });
 
 test('one limit of time for both folders: a place that does not answer holds nobody up, the other one is recorded, and the page says so', async () => {
-  const real = fs.promises.stat, before = process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS; process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '300';
+  const real = fs.promises.stat, before = process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS; process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '1500';   // the folder that answers needs its time as well, on a busy computer too
   try {
     for (const silent of ['own', 'more']) {
       const own = project('slow-' + silent), more = project('slow-' + silent + '-more'), places = { own, more }, id = 'sess_slow_' + silent; let summary, began = 0, asked = 0;

@@ -1651,12 +1651,19 @@ function bridgedCallWriteTargets(bridgedName, args) {
   return (Array.isArray(steps) ? steps : []).flatMap(step => step && typeof step === 'object'
     ? collectBridgedWriteTargets(step.tool || step.name, { ...step.arguments, ...step.args }) : []);
 }
+// What a name means to Windows where Node reads it in another way: dots and spaces at the end of a name fall away, \??\ is \\?\, \\;<driver>\ goes as well, and \\<this
+// computer under any name>\C$ is C:. The desktop component opens it as Windows does.
+function windowsSpellings(written) {
+  if (process.platform !== 'win32') return [];
+  const at = written.replace(/\//g, '\\').replace(/^\\\?\?\\/, '\\\\?\\').replace(/^\\\\[?.]\\(?:Global\\)?UNC\\/i, '\\\\').replace(/^\\\\(?:;[^\\]*\\)+/, '\\\\').replace(/^\\\\[^\\?.][^\\]*\\([a-z])\$(?=\\|$)/i, '$1:\\');
+  return [at, at.split('\\').map(part => (/^\.{1,2}$/.test(part) ? part : part.replace(/[. ]+$/, ''))).join('\\')];
+}
 async function bridgedWriteSwitchGate(bridgedName, args, ctx) {
   const targets = bridgedCallWriteTargets(bridgedName, args);
   if (!targets.length) return null;
   const config = ctx && ctx.config ? ctx.config : await readConfig().catch(() => ({}));
-  for (const target of targets) {
-    const abs = normalizeGuardPath(path.resolve(target.path)), off = await switchedOffWriteFolder(abs, '', ctx, config, realpathForContainment, target.mode === 'delete');
+  for (const target of targets) for (const abs of new Set([target.path, ...windowsSpellings(target.path)].map(at => normalizeGuardPath(path.resolve(at))))) {
+    const off = await switchedOffWriteFolder(abs, '', ctx, config, realpathForContainment, target.mode === 'delete');
     const held = off ? switchedOffWriteError(off) : SecondFolderHooks.has?.(ctx?.session) && !uncHostAndPath(abs)   // another computer is not asked: such a folder is always here
       ? SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(abs)), ctx.session, config, target.mode === 'delete') : '';
     if (!held) continue;

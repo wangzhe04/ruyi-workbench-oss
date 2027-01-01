@@ -112,7 +112,8 @@ function cmdLineBudgetFor(command) {
   const seam = cmdLineBudgetSeam();
   if (seam) return Math.min(seam, CMD_EXE_LINE_LIMIT);
   if (process.platform !== 'win32') return 0;
-  return isBatchLauncher(command) ? CMD_LINE_SAFE_BUDGET : DIRECT_SPAWN_LINE_BUDGET;
+  // cmd.exe itself: what batchSafeSpawn starts for a launcher that it cannot see through.
+  return isBatchLauncher(command) || /(?:^|[\\/])cmd(?:\.exe)?$/i.test(command) ? CMD_LINE_SAFE_BUDGET : DIRECT_SPAWN_LINE_BUDGET;
 }
 // --add-dir for the folders of a thread (03ab). It can have many, and a line that is too long starts nothing: they get at most half of it, or the
 // instructions for the model would have no place. The model knows of the others all the same; Claude Code asks before it goes there, and Ruyi answers as for the rest.

@@ -15,7 +15,7 @@ import { state } from './state.js';
 import { popover } from './popover.js';
 
 export function createSecondFolder({ host, apiErrText = error => String(error?.message || error || ''), isClaude = () => false,
-  pickWorkspace = () => {}, newSession = async () => null, moved = () => {}, report = messages => toast(messages.join('\n'), 'err') } = {}) {
+  pickWorkspace = () => {}, newSession = async () => null, removeSession = async () => {}, moved = () => {}, report = messages => toast(messages.join('\n'), 'err') } = {}) {
   let shown = '', folders = [], drawn = '', seq = 0, picking = false, asked = null, timer = 0, held = '';   // asked: closes the open explanation. held: the button that has the keyboard
   const here = () => state.currentSession?.id || '';
   const warnClaude = () => !claudeCodeHidden() || isClaude();
@@ -68,17 +68,27 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       held = '';
     }
   }
+  // The thread was made for the folders, and there are none: it goes again, unless the person wrote or chose something for it meanwhile.
+  async function dropUnused(id, updatedAt) {
+    const untouched = () => here() === id && empty() && !state.attachments?.length && !state.uploading && !document.getElementById('promptInput')?.value.trim();
+    if (!untouched()) return;
+    const { session } = await api('/api/sessions/' + encodeURIComponent(id));
+    if (session?.updatedAt === updatedAt && !session.messages?.length && untouched()) await removeSession(id);
+  }
   async function add(dropped = false) {
     if (picking) { toast(t('error.code.secondFolderWindowOpen')); return; }
     picking = true;
+    let unused = null;
     try {
       if (!here()) {
         const made = await newSession();
         if (!made || here() !== made.id) return;
+        unused = [made.id, made.updatedAt];
       }
       const { id, title, displayTitle } = state.currentSession;
       toast(t(dropped ? 'secondFolder.drop' : 'workspace.picker.opening'));
       const answer = await act('add');
+      if (unused && !answer?.cwd && !answer?.added?.length) await dropUnused(...unused).catch(() => {});
       if (!answer || answer.cancelled) return;
       const selected = (answer.folders || []).filter(view => answer.added?.includes(view.path));
       const names = [...(answer.cwd ? [fileBasename(answer.cwd)] : []), ...selected.map(view => view.name)];

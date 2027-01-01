@@ -13,7 +13,7 @@ const make = (...names) => { const at = path.join(root, ...names); fs.mkdirSync(
 make('home'); make('data');
 const S = loadServerInternals(['SecondFolder', 'SecondFolderHooks', 'guardFileToolPath', 'toolCall', 'openThread', 'loadSession', 'deleteSession', 'nativeWriteAlwaysAsks', 'cliWriteTarget', 'bridgedReadPathGate',
   'inferToolResources', 'shellWorks', 'shellRests', 'authorizeRoute', 'getPromptPack', 'fileAllowedRoots', 'workspaceWriteRoots', 'registerWorkspaceAttribution', 'worksInFolders', 'otherWorkInFolder', 'AGENT_CLI_ADAPTERS', 'followClaudeRights', 'RUYI_EVENTS', 'claudeHelperRights',
-  'createThreadWorkspace', 'runGit', 'claudeExtraDirs', 'addDirArgs', 'turnNoteSubject', 'flushWorkbenchLogs', 'ThreadHooks', 'DesktopShell', 'PrivacyRecipientHooks', 'RUNTIME', 'journalRollback', 'stewardImplThreadWorkspace', 'readSessionHeadResilient']);
+  'createThreadWorkspace', 'runGit', 'claudeExtraDirs', 'addDirArgs', 'claudeFolderRules', 'turnNoteSubject', 'flushWorkbenchLogs', 'ThreadHooks', 'DesktopShell', 'PrivacyRecipientHooks', 'RUNTIME', 'journalRollback', 'stewardImplThreadWorkspace', 'readSessionHeadResilient']);
 after(async () => { await S.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const F = S.SecondFolder, settings = (more = {}) => ({ defaultWorkspace: make('default'), permissionMode: 'default', allowOutsideWorkspace: false, workspaces: [], recentWorkspaces: [], privacyModeV1: 'off', ...more });
 let count = 0;
@@ -343,6 +343,41 @@ test('many folders leave room on the command line of Claude Code', () => {
   for (const budget of [7900, 32000]) { const args = S.addDirArgs(dirs, budget); assert.ok(line(args) <= budget / 2 && line(args) > budget / 2 - 400, budget + ': ' + line(args)); assert.deepEqual(args.filter((_, i) => i % 2), dirs.slice(0, args.length / 2), 'the first ones, in their order'); }
 });
 
+test('a hundred read only folders: the command that starts Claude Code stays short, and the rules stand in a file that nobody else may change', async () => {
+  const t = await thread(undefined, false), many = Array.from({ length: 100 }, (_, i) => make('t' + count, 'all', 'a folder with a longer name ' + i)), limit = 7900, file = path.join(data, 'generated', `workbench.mcp.${t.session.id}-folders.json`);
+  await F.add(t.session.id, many); const given = JSON.parse(fs.readFileSync(F.store.filePath(), 'utf8')); for (const row of given.threads[t.session.id].folders) row.edit = false; fs.writeFileSync(F.store.filePath(), JSON.stringify(given)); F.store.invalidate();
+  const rules = F.forClaude(t.session, t.config), start = async second => { const args = await S.AGENT_CLI_ADAPTERS.claude.buildArgs({ config: { permissionMode: 'bypass', includeWorkbenchMcp: false }, session: t.session, basePrompt: 'x', attachments: [], interactive: true, second }); return [...args, '--add-dir', t.main, ...S.addDirArgs(second.dirs, limit)]; };
+  const length = args => args.reduce((sum, one) => sum + one.length + 3, 0), asked = await S.claudeFolderRules(rules, t.session.id, limit), args = await start(asked);
+  assert.equal(rules.deny.length, 100); assert.ok(length(await start(rules)) > 8191, 'as it was'); assert.ok(length(args) < limit - 2000, 'room for the rest: ' + length(args));
+  assert.equal(args[args.indexOf('--settings') + 1], file); const inFile = JSON.parse(fs.readFileSync(file, 'utf8')).permissions.deny, lock = inFile.slice(100); assert.deepEqual(inFile.slice(0, 100), rules.deny);
+  assert.ok(lock.length && lock.every(rule => /^Edit\(.*\/generated\/\*\*\)$/.test(rule)), 'Claude Code reads the file again while it runs: it may not write into it either'); assert.doesNotMatch(args.join(' '), /Edit\(/);
+  assert.deepEqual(asked.deny, rules.deny, 'what a running turn is compared with stays the whole list');
+  for (const write of [true, false]) assert.equal((await S.guardFileToolPath(file, t.ctx('bypass'), { tool: 'file_write', write })).ok, false);
+  const few = { dirs: [], deny: rules.deny.slice(0, 2) }; assert.deepEqual(await S.claudeFolderRules(few, 'few', limit), { ...few, line: few.deny, args: [] }); assert.deepEqual((await S.claudeFolderRules(rules, 'free', 0)).line, rules.deny, 'no limit there');
+  // Claude Code takes one settings file: with one of the user's own nothing is lost in silence.
+  for (const own of [['--settings', 'x.json'], ['--settings=x.json']]) { await assert.rejects(S.claudeFolderRules(rules, 'own', limit, own), /100 处设成了只看[^]*--settings[^]*100 places/); assert.deepEqual((await S.claudeFolderRules({ dirs: [], deny: rules.deny.slice(0, 14) }, 'own', limit, own)).args, []); }
+  assert.equal(fs.existsSync(path.join(data, 'generated', 'workbench.mcp.few-folders.json')), false); await S.deleteSession(t.session.id); assert.equal(fs.existsSync(file), false, 'gone with the thread');
+});
+
+test('a folder picked through a link or a drive letter of its own is held for Claude Code under that name too, and what lies in it', async () => {
+  const t = await thread(undefined, false), box = make('t' + count, 'box'), inner = make('t' + count, 'box', 'inner'), link = path.join(root, 'named' + count); fs.symlinkSync(box, link, 'junction');
+  const named = at => `Edit(${process.platform === 'win32' ? '//' + at[0].toLowerCase() + at.slice(2).replaceAll('\\', '/') : '/' + at}/**)`, deny = config => F.forClaude(t.session, config || t.config).deny.sort();
+  await F.add(t.session.id, [link, inner]); await F.readOnly(t.session.id, inner); assert.deepEqual(deny(), [inner, path.join(link, 'inner')].map(named).sort());
+  await F.add(t.session.id, inner); assert.deepEqual(deny(), []); assert.deepEqual(deny(settings({ workspaces: [{ path: inner, read: true, write: false, execute: true }] })), [inner, path.join(link, 'inner')].map(named).sort(), 'switched off in the settings');
+  await F.remove(t.session.id, inner); await F.add(t.session.id, link); const began = F.forClaude(t.session, t.config); assert.deepEqual([began.dirs, began.deny], [[box], []]);
+  await F.readOnly(t.session.id, link); assert.deepEqual(deny(), [box, link].map(named).sort());
+  await F.remove(t.session.id, link); const gone = F.forClaude(t.session, t.config, began.dirs, began.named).deny; for (const at of [box, link]) for (const tool of ['Edit', 'Read']) assert.ok(gone.includes(named(at).replace('Edit', tool)), 'taken away while it runs: ' + tool + ' ' + at);
+});
+
+test('the desktop component opens a name as Windows does: no way of writing it leads into a read only folder', { skip: process.platform !== 'win32' }, async () => {
+  const t = await thread(), drive = t.second[0], rest = t.second.slice(3), held = async (at, tool = 'write_file') => /additional folder/.test((await S.bridgedReadPathGate('mcp__ai-computer-control__' + tool, { path: at, content: 'x' }, t.ctx('bypass')))?.error || ''); await F.readOnly(t.session.id);
+  const ways = { dot: t.second + '.\\old.txt', dots: t.second + '...\\old.txt', 'dot at the end': t.second + '\\old.txt.', space: t.second + ' \\old.txt', nt: '\\??\\' + t.second + '\\old.txt', device: '\\\\.\\' + t.second + '\\old.txt', 'this computer': `\\\\localhost\\${drive}$\\${rest}\\old.txt`, 'by another number': `\\\\127.0.0.2\\${drive}$\\${rest}\\old.txt`,
+    'by another name': `//0--1.ipv6-literal.net/${drive}$/${rest}/old.txt`, 'through the device': `\\\\.\\UNC\\localhost\\${drive}$\\${rest}\\old.txt`, 'nt and a share': `\\??\\UNC\\localhost\\${drive}$\\${rest}\\old.txt`,
+    'through the driver': `\\\\;LanmanRedirector\\localhost\\${drive}$\\${rest}\\old.txt`, 'through the driver and a letter': `\\\\;LanmanRedirector\\;${drive}:0\\localhost\\${drive}$\\${rest}\\old.txt` };
+  for (const [name, at] of Object.entries(ways)) assert.deepEqual([name, await held(at), await held(at, 'delete_file')], [name, true, true]);
+  for (const at of [t.second + '-other\\old.txt', t.main + '\\old.txt.', '\\\\server\\share\\old.txt']) assert.equal(await held(at), false, at);
+});
+
 test('three grants, two matching names, independent guards, shell leases, CLI rules, copies and a retargeted junction', async () => {
   const t = await thread(), { session, config, second } = t, id = session.id;
   const other = make('a', 'more'), third = make('three'), link = path.join(root, 'linked');
@@ -486,6 +521,23 @@ test('the start row creates a thread before adding and sends a path only to act 
   assert.equal(actions[2].path, 'C:/two'); assert.match(host.textContent, /Read only/);
   host.querySelector('.folder-remove').click(); await tick();
   assert.equal(actions[3].path, 'C:/one'); assert.equal(host.querySelectorAll('.folder-name').length, 1);
+});
+
+test('the thread that the press made goes again when there is no folder, unless something was written or chosen for it', async () => {
+  const { openPage } = require('../lib/page-dom'), at = '2027-01-01T00:00:00.000Z', gone = []; let answer, now, during = () => {};
+  const page = openPage({ api: (url, { body }) => { if (!body) return url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'new', updatedAt: now, messages: [] } } : { ok: true, folders: [] }; during(); return answer; } });
+  for (const id of ['promptInput', 'toastTray']) document.getElementById(id)?.remove(); page.add('div', 'toastTray'); const host = page.add('div', 'secondFolderLine'), input = page.add('textarea', 'promptInput');
+  const { state } = await page.load('state.js'), { createSecondFolder } = await page.load('second-folder.js'); state.config = { defaultWorkspace: 'C:/main' };
+  const press = async (said, { first, changed = at, meanwhile = () => {} } = {}) => { gone.length = 0; answer = { ok: true, folders: [], ...said }; now = changed; during = meanwhile; input.value = ''; state.attachments = []; state.currentSession = first || null;
+    await createSecondFolder({ host, newSession: async () => (state.currentSession = { id: 'new', cwd: 'C:/main', updatedAt: at, messages: [] }), removeSession: async id => { gone.push(id); state.currentSession = null; } }).add(); return gone.join(); };
+  const closed = { cancelled: true };
+  assert.equal(await press(closed), 'new'); assert.equal(await press({ added: [], refused: [{ path: 'C:/x', code: 'own' }] }), 'new', 'none of them could be taken');
+  assert.equal(await press({ added: ['C:/one'], folders: [{ name: 'one', path: 'C:/one', state: 'ok', edit: true }] }), ''); assert.equal(await press({ added: [], cwd: 'C:/one' }), '');
+  assert.equal(await press(closed, { first: { id: 'mine', updatedAt: at, messages: [] } }), '', 'a thread that was there before stays');
+  assert.equal(await press(closed, { meanwhile: () => { input.value = 'words'; } }), ''); assert.equal(await press(closed, { meanwhile: () => { state.attachments = [{}]; } }), '');
+  assert.equal(await press(closed, { meanwhile: () => { state.uploading = 1; } }), '', 'a file is still on its way'); state.uploading = 0;
+  assert.equal(await press(closed, { changed: '2027-01-01T00:00:01.000Z' }), '', 'something was chosen for it');
+  assert.equal(await press(closed, { meanwhile: () => { state.currentSession = { id: 'other', messages: [] }; } }), '', 'the person is somewhere else');
 });
 
 test('the line: how many were added, the keyboard stays in it when one goes, and after an error it is read again', async () => {

@@ -198,26 +198,31 @@ const SecondFolder = (() => {
 
   // ── for Claude Code (05, 07) ──
   // One rule for its own file tools. Tried with Claude Code 2.1.201 on Windows: it knows a full path only as //c/..., not as //C:/...; signs that
-  // mean something in a rule or on the command line become ? (any one sign). It then refuses in every mode, also through a junction.
+  // mean something in a rule or on the command line become ? (any one sign). It then refuses in every mode, also through a junction. In full auto it does not know
+  // the folder again under a short name (READON~1), behind \\?\ or as \\localhost\C$\...; in the other modes it asks there, and Ruyi refuses or asks the person.
   const rule = (tool, at) => `${tool}(${('//' + at.replace(/^([A-Za-z]):/, (_, drive) => drive.toLowerCase()).replace(/\\/g, '/').replace(/^\/+/, '')).replace(/[^\p{L}\p{M}\p{N} _./\-\u0080-\u{10ffff}]/gu, '?')}/**)`;
+  // Nor does it follow a drive letter that stands for a folder (subst). The note for the model calls a folder by the name it was picked under, so that name is
+  // held as well, and what lies in the folder under it. named: the folders that have another name than their real one.
+  const names = (at, named) => [at, ...named.filter(row => lies(key(at), keyOf(row))).map(row => path.join(row.path, path.relative(row.real, at)))], edits = (at, named) => names(at, named).map(name => rule('Edit', name));
   // No rule can leave out a folder in the folder: when the own one lies in here, Claude Code is not given the second one, and only its questions to Ruyi are
   // refused (03 cliWriteTarget). Where it asks nothing, it can change the rest. The page says so.
   // Read only stays a rule also while the folder is not there or cannot be used.
-  // { dirs, deny }: what is given to a program that starts now. given: the dirs a running one was started with; what it should not have any more is denied.
-  function forClaude(session, config, given = []) {
+  // { dirs, deny }: what is given to a program that starts now. given, before: the dirs and named a running one was started with; what it should not have any more is denied.
+  function forClaude(session, config, given = [], before = []) {
     const dirs = [], deny = [], rows = rowsOf(session), seen = new Map();
-    for (const [i, now] of inspectAll(session, config, rows, seen).entries()) {
+    const all = inspectAll(session, config, rows, seen), named = rows.filter((row, i) => all[i].state !== 'moved' && key(row.path) !== keyOf(row));
+    for (const [i, now] of all.entries()) {
       const at = rows[i].real;
       if (now.state === 'ok') {
         dirs.push(at);
-        if (!now.edit) deny.push(rule('Edit', at));
+        if (!now.edit) deny.push(...edits(at, named));
         else if (config?.workspaces?.some?.(one => one?.write === false)) {
-          for (const row of switchedOff(config, 'write', at, seen)) if (row.off && inside(row.at, at)) deny.push(rule('Edit', row.at));
+          for (const row of switchedOff(config, 'write', at, seen)) if (row.off && inside(row.at, at)) deny.push(...edits(row.at, named));
         }
-      } else if (['gone', 'closed', 'moved'].includes(now.state) && refuses(at, session, config)) deny.push(rule('Edit', at));
+      } else if (['gone', 'closed', 'moved'].includes(now.state) && refuses(at, session, config)) deny.push(...edits(at, named));
     }
-    for (const dir of given) if (!dirs.includes(dir) && !inside(mainOf(session, config, dir, seen), dir)) deny.push(rule('Edit', dir), rule('Read', dir));
-    return { dirs, deny: [...new Set(deny)] };
+    for (const dir of given) if (!dirs.includes(dir) && !inside(mainOf(session, config, dir, seen), dir)) for (const name of names(dir, before)) deny.push(rule('Edit', name), rule('Read', name));
+    return { dirs, deny: [...new Set(deny)], ...(named.length ? { named } : {}) };
   }
 
   // A further folder of the settings (Claude Code gets those as well, 05) that must not be given: it lies where nothing may be changed, or,
@@ -356,7 +361,7 @@ const SecondFolder = (() => {
   }
   RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.removed' && rowOf(payload?.sessionId)) change(payload.sessionId, () => null).catch(() => {}); });
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
-  Object.assign(SecondFolderHooks, { has: session => rowsOf(session).length > 0, roots, earlier, covers, refuses, forClaude, bars, namedRoots, note, carry, carryOwn,
+  Object.assign(SecondFolderHooks, { has: session => rowsOf(session).length > 0, roots, earlier, covers, refuses, forClaude, rule, bars, namedRoots, note, carry, carryOwn,
     namesOf });
   return Object.freeze({ views, view, roots, root, forClaude, named, note, objection, add, readOnly, remove, store });
 })();

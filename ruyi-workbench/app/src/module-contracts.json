@@ -622,6 +622,7 @@
         "claudeDesktopEntryGap",
         "claudeDesktopEntryStored",
         "claudeFolderIsOurs",
+        "claudeFolderRules",
         "claudeHandingOver",
         "claudeHandoverMark",
         "claudeHandoverMarks",
@@ -1299,6 +1300,13 @@
           "symbol": "pathWithinRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -3443,6 +3451,7 @@
         "wideWriteModeEnabled",
         "windowsFileAssociationExecutable",
         "windowsRegistryString",
+        "windowsSpellings",
         "withFileAccessCeiling",
         "withoutSensitivePaths",
         "workspaceChangeDisplayPath",
@@ -7987,6 +7996,13 @@
         {
           "provider": "01-config.js",
           "symbol": "buildUserEnvelope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeFolderRules",
           "kinds": [
             "call"
           ]
@@ -12937,6 +12953,13 @@
         {
           "provider": "01-config.js",
           "symbol": "buildUserEnvelope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeFolderRules",
           "kinds": [
             "call"
           ]

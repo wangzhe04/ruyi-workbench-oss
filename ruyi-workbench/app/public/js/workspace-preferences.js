@@ -182,8 +182,7 @@ async function setWorkspace(dir, { alsoDefault = false, replaceHomeDefault = fal
   if (alsoDefault && idx > 0) { const [x] = ws.splice(idx, 1); ws.unshift(x); }
   const defaultWorkspace = alsoDefault ? dir : (ws[0]?.path || state.config.defaultWorkspace || dir);
   // saveConfigPartial 用服务器返回的配置更新 state，失败时不能留下伪造的默认目录和最近列表。
-  const saved = await saveConfigPartial({ recentWorkspaces: recent, workspaces: ws, defaultWorkspace });
-  if (saved && !target) state.chosenWorkspace = dir;
+  const saved = await saveConfigPartial({ recentWorkspaces: recent, workspaces: ws, defaultWorkspace }); if (saved && !target) state.chosenWorkspace = dir;
   if (saved && alsoDefault) {
     // 同步设置面板的默认工作区输入框：fillSettings 仅在 boot 与 doctor tab 时被调，
     // 不在此刷新则用户打开设置看到旧值，点保存还会把后端 defaultWorkspace 回写成旧值（数据丢失）。
