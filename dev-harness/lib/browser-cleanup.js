@@ -8,21 +8,26 @@ const cp = require('child_process');
 // With a folder: every browser on it. Without one: only what nobody drives any more, on the whole computer -
 // the test that started the browser is gone (or the browser itself is, and its helpers are left). Several
 // worktrees run their tests at the same time, and a run that begins must not close the browsers of another.
-function stopRuyiTestBrowsers(profileDir = '') {
+// within: look only at processes that name this folder (for a test of this choice, which has to leave the computer alone).
+function stopRuyiTestBrowsers(profileDir = '', within = '') {
   if (process.platform !== 'win32') return 0;
   const script = [
     "$needle=[Environment]::GetEnvironmentVariable('RUYI_TEST_BROWSER_PROFILE')",
+    "$within=[Environment]::GetEnvironmentVariable('RUYI_TEST_BROWSER_WITHIN')",
     '$count=0',
     'for($pass=0;$pass -lt 3;$pass++){',
     '  $all=@(Get-CimInstance Win32_Process)',
     "  $items=@($all | Where-Object { $_.Name -eq 'msedge.exe' -or $_.Name -eq 'chrome.exe' } | Where-Object {",
     '    if(-not $_.CommandLine){ return $false }',
     "    if($needle){ return $_.CommandLine.Contains($needle) }",
+    "    if($within -and -not $_.CommandLine.Contains($within)){ return $false }",
     "    return $_.CommandLine -match '--user-data-dir=.*[\\\\/](?:ruyi-|wcw-)'",
     '  })',
     '  if(-not $needle -and $items.Count){',
     '    $born=@{}; foreach($p in $all){ $born[[int]$p.ProcessId]=$p.CreationDate }',
-    "    $dir={ if($args[0] -match '--user-data-dir=\"?(.+?)(?:\"|\\s--|\\s/|\\s*$)'){ $Matches[1].TrimEnd('\\','/').ToLower() } else { '' } }",
+    // One folder, whatever stands behind it: the browser has the address of the page there, its helpers have not. With a blank in the path
+    // the whole argument is in quotes (node writes it so) or only the folder (the browser does, for its helpers).
+    "    $dir={ if($args[0] -match '\"--user-data-dir=([^\"]+)\"|--user-data-dir=\"([^\"]+)\"|--user-data-dir=(\\S+)'){ ([string]$Matches[1]+$Matches[2]+$Matches[3]).TrimEnd('\\','/').ToLower() } else { '' } }",
     '    $driven=@{}',
     // The browser itself has no --type=. A parent that is younger than it only has the old number again.
     "    foreach($p in $items){ if($p.CommandLine -notmatch '\\s--type='){ $from=$born[[int]$p.ParentProcessId]; if($from -and $from -le $p.CreationDate){ $driven[(& $dir $p.CommandLine)]=1 } } }",
@@ -39,7 +44,7 @@ function stopRuyiTestBrowsers(profileDir = '') {
     encoding: 'utf8',
     windowsHide: true,
     timeout: 30000,
-    env: { ...process.env, RUYI_TEST_BROWSER_PROFILE: String(profileDir || '') },
+    env: { ...process.env, RUYI_TEST_BROWSER_PROFILE: String(profileDir || ''), RUYI_TEST_BROWSER_WITHIN: String(within || '') },
   });
   const count = Number.parseInt(String(result.stdout || '').trim(), 10);
   return Number.isFinite(count) ? count : 0;
