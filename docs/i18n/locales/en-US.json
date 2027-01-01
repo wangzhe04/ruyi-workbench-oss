@@ -1310,7 +1310,7 @@
   "settings.asrFix.mode.off": "Off (keep the first-pass text)",
   "settings.asrFix.providerLabel": "LLM used for fixing",
   "settings.asrFix.followMain": "Follow the main model ({{name}})",
-  "settings.asrFix.noMain": "main model is not an OpenAI-compatible endpoint, fixing unavailable",
+  "settings.asrFix.noMain": "the main model is not on an OpenAI-compatible endpoint, fixing unavailable",
   "settings.asrFix.gotoAssign": "Choose the fixing model…",
   "settings.asrFix.hint.both": "{{audio}} re-listens each sentence, then {{llm}} merges both versions. Thinking is off and transcripts are treated strictly as data, never executed.",
   "settings.asrFix.hint.audio": "Now: each finished sentence is re-listened by {{audio}}.",
@@ -1386,8 +1386,8 @@
   "settings.agentCli.current": "Settings for the command-line engine ({{name}}) itself. Which command-line engine to use is chosen under Model assignment.",
   "settings.newThreadEngine": "Default engine for new threads",
   "settings.newThreadEngine.last": "The last one you used",
-  "settings.newThreadEngine.global": "Follow the global setting",
-  "settings.newThreadEngine.lastNone": "No \"last used\" record yet; follows global default. Steward turns do not count.",
+  "settings.newThreadEngine.global": "Follow the main model",
+  "settings.newThreadEngine.lastNone": "No \"last used\" record yet; the main model is used. Steward turns do not count.",
   "settings.newThreadEngine.lastIs": "Current \"last used\": {{p1}}. Steward turns do not count.",
   "settings.agentCli.hint.claude": "Full support: live streaming, interactive steering, permission bridge, native agents, and per-turn MCP configuration.",
   "settings.claudePath": "Claude CLI path",
@@ -1468,7 +1468,7 @@
   "settings.models.row.main": "Main model",
   "settings.models.row.stewardHint": "Used for the steward's own reasoning and replies; a cheaper model works.",
   "settings.models.row.subagent": "Sub-agents",
-  "settings.models.row.subagentHint": "Auto checks in order: role setting, choice by workload, main model",
+  "settings.models.row.subagentHint": "Auto checks in order: role setting, choice by workload, the main model",
   "settings.models.row.compact": "Context compaction",
   "settings.models.row.compactHint": "Compacts long threads; Follow uses the thread's own engine, with native compaction on CLI.",
   "settings.models.row.compactProvider": "Compaction provider",
@@ -6146,7 +6146,7 @@
   ,"settings.steward.fallback.missing": "Provider removed"
   ,"settings.steward.fallback.disabled": "Provider disabled"
   ,"settings.steward.fallback.unsupported": "Conversation endpoint unavailable"
-  ,"settings.steward.fallback.noModel": "Choose a model or set the provider default"
+  ,"settings.steward.fallback.noModel": "Choose a model or set a default model for the provider"
   ,"settings.steward.fallback.samePrimary": "Matches the primary model. Choose a different model."
   ,"settings.steward.fallback.skip": "Skipped · {{reason}}"
   ,"settings.steward.fallback.keys": "Focus a row button and press Alt + ↑ / ↓ to reorder."
@@ -6277,7 +6277,7 @@
   ,"settings.steward.schedule.form.sessionId": "Which thread"
   ,"settings.steward.schedule.form.permission": "How far it may go on its own"
   ,"settings.steward.schedule.form.tier": "Which model tier"
-  ,"settings.steward.schedule.form.tierHint": "Set tier models in \"Model assignment\"; unset tiers follow the global default."
+  ,"settings.steward.schedule.form.tierHint": "Set tier models in \"Model assignment\"; unset tiers follow the main model."
   ,"settings.steward.schedule.form.submit": "Create it"
   ,"settings.steward.schedule.form.cancel": "Cancel"
   ,"settings.steward.schedule.form.failed": "Could not create it: {{reason}}"
@@ -6953,7 +6953,7 @@
   ,"provider.audioBaseUrl.hint": "Fill this in only when speech recognition is served from a different address than the main one; otherwise leave it empty."
   ,"provider.subagentModel": "Model for sub-agents"
   ,"provider.subagentModel.follow": "Same as the default model"
-  ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = same as the main model; pick a cheaper, smaller one to save cost."
+  ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = the default model above; pick a cheaper, smaller one to save cost."
   ,"provider.anthropicThinking": "Thinking"
   ,"provider.anthropicThinking.auto": "Model default (on for newer Claude models)"
   ,"provider.anthropicThinking.adaptive": "On"
