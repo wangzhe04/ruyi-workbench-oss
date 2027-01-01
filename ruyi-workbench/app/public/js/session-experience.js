@@ -1473,6 +1473,7 @@ function bindLiveEventStream() {
   });
   eventStream.on('presence.ack', () => {
     listOwed = false; if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
+    else if (liveTurnVisible()) void pushLiveTurn(state.currentSession.id);   // 换连接的那一小段里它可能动过，那一帧没人收到：再看一眼
   });
   // Undo in another window changes an existing answer without advancing the turn.
   eventStream.on('thread.rollback', async data => {
