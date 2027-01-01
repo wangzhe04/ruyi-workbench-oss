@@ -254,10 +254,14 @@ function markSummaryRowsReverted(card, { reverted = [], failed = [] }, revealArt
   refreshSummary(card);
 }
 
-// The list of models, opened to try a message again: the one that is chosen gets it, once. Not when another thread is open by then, or something else was said in this one.
-function tryElsewhere(openList, words, send) {
-  const now = () => JSON.stringify([state.currentSession?.id, state.currentSession?.messages?.findLast(one => one?.role === 'user')?.content]), then = now();
-  openList({ words, then: () => { if (!state.streaming && now() === then) send(); } });
+// The list of models, opened to try a message again: the one that is chosen gets it, once. Not when another thread is open by then, or anything was said in this one
+// since, be it in the same words. The card stands there a moment before its turn is over.
+export function tryElsewhere(openList, words, send) {
+  const now = () => { const said = (state.currentSession?.messages || []).filter(one => one?.role === 'user'); return JSON.stringify([state.currentSession?.id, said.length, said.at(-1)?.content]); }, then = now();
+  openList({ words, then: async () => {
+    for (let i = 0; i < 100 && state.streaming && now() === then; i++) await new Promise(go => setTimeout(go, 100));
+    if (!state.streaming && now() === then) send();
+  } });
 }
 export function createSessionExperienceDomain({
   openChangeDiff = null,
@@ -2158,7 +2162,7 @@ function buildEmptyCTA() {
     isFirstRun,
     noteDisplayTitle: (id, title) => rememberDisplayTitle(state.displayTitles, id, title),
     loadAutonomyGrants,
-    newSession, blankTask: options => (options?.restore && sessionChoices ? null : createThread({ focus: false, ...options, blank: true }, {})),
+    newSession, blankTask: options => (options?.restore && sessionChoices ? null : newTaskOpen() && state.openingThread ? (sessionOpenSeq += 1, threadOpening.begin(undefined)) : createThread({ focus: false, ...options, blank: true }, {})),
     threadBeingCreated, threadBeingOpened: threadOpening.waiting,
     sessionSelectionSeq: () => sessionOpenSeq, threadOnItsWay: () => sessionOpenPending === sessionOpenSeq,   // chosen, not here yet
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,

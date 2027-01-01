@@ -709,7 +709,7 @@ export function createQuickSwitchChips({
   //   appendTail(menu, { route, close, redraw }) -> void（强度选择器、刷新、管理服务商…；
   //   redraw 供「刷新模型列表」使用：候选来源换了就在原菜单上重画，不把选择界面关掉）
   // 不注入就一件都不出现（抽屉与左栏看板密度维持原样）。
-  modelMenuExtras = null, offers = () => false, make = async () => null,   // offers: a new task is on the page, which gets its thread with the first choice (make)
+  modelMenuExtras = null, offers = () => false, make = async () => null, choosing = work => work,   // offers: a new task is on the page, which gets its thread with the first choice (make). choosing: a message waits for it (new-task.js)
   // 121 走查1-⑤：回执写到哪儿由宿主说了算（见下面 note()）。不传就是原来那条路
   // （写 #stewardDrawerNote，管家两处宿主用的就是它）。
   noteSink = null, quiet = () => null,   // quiet: what stands in the new look (3.5) instead of the names and menus of this file (js/quiet-choices.js)
@@ -780,16 +780,16 @@ export function createQuickSwitchChips({
   // for that one. And when two changes were on their way, the older answer does not undo what the newer one said.
   let changesAsked = 0, changeAnswered = 0;
   async function patchSession(patch, receipt = '') {
-    if (!sessionId && offers()) await make(); const id = sessionId, turn = ++changesAsked, wasNone = patch.engineRoute && unroutedRoute(config()) === null; if (!id) return null;
+    if (!sessionId && offers()) { const made = await make(); if (!made || made.id !== sessionId) return null; } const id = sessionId, turn = ++changesAsked, wasNone = patch.engineRoute && unroutedRoute(config()) === null; if (!id) return null;
     const failed = error => {
       if (!receipt || id === sessionId && turn >= changeAnswered) note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
       return null;
     };
     try {
-      const response = await api(`/api/sessions/${encodeURIComponent(id)}`, {
+      const asking = api(`/api/sessions/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify(patch.engineRoute ? { ...patch, engineRouteScope: 'thread' } : patch),
-      });
+      }); choosing(Promise.resolve(asking).then(answer => answer?.ok === true, () => false)); const response = await asking;
       if (!response || response.ok !== true) return failed(response?.error || 'failed');
       const saved = response.session || { ...(id === sessionId ? session : null), id }, first = patch.engineRoute && noteFirstChoice(config(), saved.engineRoute, wasNone);
       if (turn < changeAnswered) return saved; else { changeAnswered = turn; if (response.choicesAt) saved.choicesAt = response.choicesAt; }
@@ -942,7 +942,7 @@ export function createQuickSwitchChips({
       route = { ...route, providerId: provider.id };
     }
     const then = picked?.then; closeMenu();
-    return patchSession({ engineRoute: route }).then(saved => { if (saved) then?.(saved); return saved; });
+    const saving = patchSession({ engineRoute: route }), asked = changesAsked; return saving.then(saved => { if (saved && asked === changesAsked) then?.(saved); return saved; });   // not when another was chosen after it
   }
 
   // API candidates can cross configured endpoints. CLI choices remain local to their engine.
@@ -1095,7 +1095,7 @@ export function createQuickSwitchChips({
       follow.dataset.modelId = '';
       follow.dataset.modelFollow = '1';
       follow.appendChild(el('span', 'steward-chip-option-label', t('stewardShell.chips.followGlobal')));
-      follow.onclick = () => { closeMenu(); patchSession({ engineRoute: { ...route, model: '' } }); };
+      follow.onclick = () => selectModelRoute({ ...route, model: '' });
       if (!route.none) list.appendChild(follow);
       // ② 常用：没有用量就整段不出现（不摆一个空标题）。
       if (model.recent.length) {

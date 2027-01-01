@@ -49,7 +49,8 @@ function codeKind(said) {
   const error = body?.error && typeof body.error === 'object' ? body.error : body;
   return [error?.code, error?.type].map(code => CODES[typeof code === 'string' ? code.toLowerCase().replace(/[^a-z]/g, '') : '']).find(Boolean) || '';
 }
-export function turnErrorKind(errorClass, text, { local = false } = {}) {
+// codes: go by what the service calls it, too. The page of today keeps the kinds it has.
+export function turnErrorKind(errorClass, text, { local = false, codes = false } = {}) {
   const cls = String(errorClass || ''), said = String(text || '');
   if (['provider_error', 'provider_misconfigured'].includes(cls)) {
     if (said.includes('服务商限制此端点或凭据仅供 Claude Code 使用')) return 'clientOnly';
@@ -57,7 +58,7 @@ export function turnErrorKind(errorClass, text, { local = false } = {}) {
     if (/^HTTP 403\b/i.test(said) && /\bThis organization can(?:not|['’]t) receive replies from Claude right now\b/i.test(providerSentence(said))) return 'organizationBlocked';
   }
   if (cls === 'provider_no_credit') return 'credit';
-  if (['provider_error', 'provider_misconfigured'].includes(cls) && codeKind(said)) return codeKind(said);
+  if (codes && ['provider_error', 'provider_misconfigured'].includes(cls) && codeKind(said)) return codeKind(said);
   if (cls === 'rate_limited') return 'rate';
   if (cls === 'idle_timeout') return 'idle';
   if (cls === 'launch_error') return 'launch';   // 准备时就出错，还没有发给模型
@@ -90,7 +91,7 @@ export function turnSentence(t, key, name) {
 // 没认出来（工具出错、计划被否决……）就返回 null，调用方沿用原来的类别文案。
 export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', local = false, questionOmitted = false, another = false } = {}) {
   const split = splitTurnFailure(raw);
-  const kind = turnErrorKind(errorClass, split.text, { local });
+  const kind = turnErrorKind(errorClass, split.text, { local, codes: another });
   if (!kind) return null;
   const elsewhere = another && ELSEWHERE.has(kind);   // another: this page has a list of models to open
   return {

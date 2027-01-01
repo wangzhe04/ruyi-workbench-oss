@@ -827,7 +827,7 @@ export function createChatStreamRuntime(deps = {}) {
       // await 期间换了会话:这句话是对着原来那条会话打的,不能发进新打开的这条。不发、不清输入框,由用户决定。
       if (sessionSelectionSeq() !== selectedSeq || (state.currentSession?.id || '') !== selectedId) return;
       if (!state.currentSession) {
-        const created = await newSession();
+        const created = await newSession().catch(e => { toast(apiErrText(e), 'err'); return null; });
         if (!created || state.currentSession?.id !== created.id) return;
         home = belongsTo(created.id, { typed, composer, tray, draft, words, trayGoesTo });
       }

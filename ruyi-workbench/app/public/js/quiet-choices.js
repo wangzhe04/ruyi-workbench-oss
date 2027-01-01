@@ -104,7 +104,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
   }
   function modelMenu(menu, own) {
     const session = own.session(), route = answering(session);
-    const purpose = own.purpose?.(); menu.append(purpose ? el('h4', 'look-head', purpose.words) : heading('model'));
+    const purpose = own.purpose?.(); if (purpose) menu.setAttribute('aria-label', purpose.words); else menu.removeAttribute('aria-label'); menu.append(purpose ? el('h4', 'look-head', purpose.words) : heading('model'));
     // In sight: the one in use, the usual one, what was used last, then the first of the list, in the order of the list.
     const current = is(route), usual = is(answering(null)), candidates = own.options(route);
     const all = candidates.filter(one => one.id && (!looksNonTextModel(one.id) || current(one))), key = one => one.group + '\n' + one.id;
@@ -134,7 +134,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
       row.dataset.modelId = one.id; menu.append(row);
     }
     const more = option(t('look.model.all'), { run: () => {
-      clear(menu); menu.classList.add('is-all'); own.old('model', menu); own.place(menu);
+      clear(menu); menu.classList.add('is-all'); if (purpose) menu.append(el('h4', 'look-head', purpose.words)); own.old('model', menu); own.place(menu);
       (menu.querySelector('input') || menu.querySelector('.steward-chip-option'))?.focus();
     } });
     more.dataset.chipAction = 'all';

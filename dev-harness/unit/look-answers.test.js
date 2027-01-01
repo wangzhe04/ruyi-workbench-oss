@@ -888,3 +888,20 @@ test('The grey line says what is known of an answer, and no more', async () => {
   assert.equal(line({ engine: 'claude', model: 'sonnet' }, deep), '14:32 · sonnet · Claude Code'); assert.equal(line({ engine: 'claude', agentCliType: 'kimi' }), '14:32 · Kimi Code');
   assert.equal(line({ source: 'fallback' }, deep), '14:32'); assert.equal(line({ createdAt: new Date(2026, 11, 30, 9, 5).toISOString() }, deep), '12/30 9:05'); assert.equal(line({ createdAt: '' }, deep), '');
 });
+
+test('Only the same failure of the same message is put together, and only one that left nothing behind', async () => {
+  const page = installPage(); await (await page.load('i18n.js')).setLocale('en-US'); const { stackFailures } = await page.load('look-answers.js');
+  const tried = (...failures) => {
+    const host = page.add('div');
+    for (const { raw, words = 'x', summary } of failures) {
+      page.add('div', '', 'message user', host).drawn = { message: { role: 'user', content: words } };
+      const row = page.add('div', '', 'message assistant', host); row.drawn = { message: { role: 'assistant', segments: [{ type: 'error' }], turnSummary: summary } };
+      const card = page.add('div', '', 'error-card', row); card.dataset.kind = 'rejected'; page.add('div', '', 'error-card-title', page.add('div', '', 'error-card-head', card)).textContent = 'refused'; page.add('div', '', 'error-card-raw', card).textContent = raw;
+    }
+    stackFailures(host); return [host.querySelectorAll('.look-again').length, host.querySelector('.look-tries')?.textContent];
+  };
+  assert.deepEqual(tried({ raw: 'no such tool' }, { raw: 'no such tool' }), [2, 'Tried 2 times']);
+  assert.deepEqual(tried({ raw: 'no (request 20270101-ab12cd)' }, { raw: 'no (request 20270101-ef34ab)' })[0], 2, 'the number of the request is another one each time');
+  assert.deepEqual(tried({ raw: 'no such tool' }, { raw: 'the picture is too large' }), [0, undefined], 'another reason is another failure'); assert.deepEqual(tried({ raw: 'x' }, { raw: 'x', words: 'y' }), [0, undefined]);
+  assert.deepEqual(tried({ raw: 'x', summary: { filesChanged: [{ path: 'a.txt' }] } }, { raw: 'x' }), [0, undefined], 'what it did before it failed stays in sight');
+});

@@ -314,6 +314,9 @@ test('a list that is opened for something tells once what was chosen in it, also
   chips.open('model', purpose); assert.ok(menu.textContent.startsWith('Try it with')); await choose('m2'); assert.deepEqual(told.splice(0), ['m2']);
   chips.open('model', purpose); await choose('m2'); assert.deepEqual(told.splice(0), ['m2'], 'the one in use: it is to be tried with that');
   chips.open('model', purpose); chips.closeMenu(); chips.open('model'); assert.ok(menu.textContent.startsWith(t('look.model.title'))); await choose('m1'); assert.deepEqual(told, [], 'the purpose is gone with the list it was for');
+  // Behind "all models" it still says what for, and the thread that follows the usual model is a choice like any other.
+  chips.open('model', purpose); assert.equal(menu.getAttribute('aria-label'), 'Try it with'); menu.querySelector('[data-chip-action="all"]').click(); assert.ok(menu.textContent.startsWith('Try it with'));
+  menu.querySelector('[data-model-follow]').click(); await new Promise(go => setTimeout(go, 5)); assert.deepEqual(told.splice(0), ['']); chips.open('model'); assert.equal(menu.getAttribute('aria-label'), null); chips.closeMenu();
   refuse = true; chips.open('model', purpose); await choose('m2'); assert.deepEqual(told, [], 'not saved: nothing is done with it');
 });
 

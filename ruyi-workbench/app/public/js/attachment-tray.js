@@ -15,6 +15,7 @@ import { t } from './i18n.js';
 import { prepareProtectedImages, releaseImagePreviews, discardProtectedImage, isProtectedImage } from './protected-image-state.js';
 import { openImageRegionEditor } from './image-region-editor.js';
 import { pictureWordsNote } from './picture-words.js';
+import { NEW_TASK, newTaskOpen } from './new-task.js';
 export { prepareProtectedImages } from './protected-image-state.js';
 
 const IMAGE_NAME_RE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
@@ -44,7 +45,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   const NONE = { attachments: [], uploads: [] };
   // 这条线程还摆在人面前没有：工作台开着它，或另一处托盘（管家右栏）正显示它。受保护的图片只在这时处理。
   const inFront = id => () => !!id && (state.currentSession?.id === id || places.some(place => place.id() === id));
-  const trayAtHand = id => (id && id !== owner ? kept.get(id) || NONE : { attachments: state.attachments, uploads: pendingUploads });
+  const trayAtHand = id => (id === NEW_TASK && owner !== '' ? kept.get('') || NONE : id && id !== owner && id !== NEW_TASK ? kept.get(id) || NONE : { attachments: state.attachments, uploads: pendingUploads });
   function renderAttachments() {
     drawTray($('attachmentTray'), state.currentSession?.id, { attachments: state.attachments, uploads: pendingUploads });
     for (const place of places) drawTray(place.host(), place.id(), place.id() ? trayAtHand(place.id()) : NONE);
@@ -183,7 +184,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   globalThis.document?.addEventListener('ruyi:thread-opening', event => {
     moveAhead();
     const to = String(event.detail?.id || '');
-    if (owner && to && to !== owner && !captures.size) ahead = { to, id: owner, records: new Set(state.attachments), uploads: new Set(pendingUploads) };
+    if ((owner || newTaskOpen()) && to && to !== owner && !captures.size) ahead = { to, id: owner, records: new Set(state.attachments), uploads: new Set(pendingUploads) };
   });
   globalThis.document?.addEventListener('ruyi:thread-creating', moveAhead);
   function captureAttachmentCleanup() {
@@ -271,7 +272,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     });
   }
 
-  return Object.freeze({ trayAt, trayGoesTo, filesOf: id => trayAtHand(id).attachments, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup, captureUploads: () => pendingUploads.slice() });
+  return Object.freeze({ trayAt, trayGoesTo, filesOf: id => trayAtHand(id).attachments, filesWaiting: id => trayAtHand(id).attachments.length + trayAtHand(id).uploads.length, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup, captureUploads: () => pendingUploads.slice() });
 }
 
 // 发过的图片取回来的地址（blob:）。它占着整张图，浏览器自己不会放：网页开几天，看过的每一张都还在。多于 keep 张时，页面上没有一处摆着的从最早的放起，

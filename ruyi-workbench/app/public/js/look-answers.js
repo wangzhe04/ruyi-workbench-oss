@@ -13,6 +13,7 @@ import { createMoves } from './look-moves.js';
 import { formatElapsedMs, tellsPlan } from './turn-activity.js';
 import { aboutStep, createStepList, planLine, quietPlans, whyFailed } from './look-steps.js';
 import { personAt } from './turn-folds.js';
+import { turnTouched } from './turn-narrative.js';
 import { focusInSight } from './turn-row.js';
 
 // Work only on the transcript. The drawer, search and read-only views use the same renderer.
@@ -497,8 +498,9 @@ export function openAnswer(messages, release) {
 // What an answer failed of, when it holds nothing else: no words, no step of work.
 function failureOf(row) {
   const said = row.matches('.assistant') && row.drawn?.message, card = said && row.querySelector('.error-card');
-  if (!card || said.toolCalls?.length || said.segments?.some(one => one?.type !== 'error')) return '';
-  return [card.dataset.kind, ...['.error-card-title', '.error-card-next'].map(part => card.querySelector(part)?.textContent)].join('\n');
+  if (!card || said.toolCalls?.length || said.segments?.some(one => one?.type !== 'error') || turnTouched(said.turnSummary)) return '';
+  // What the service said, without the number it gives to each request.
+  return [card.dataset.kind, ...['.error-card-title', '.error-card-next', '.error-card-raw'].map(part => card.querySelector(part)?.textContent.replaceAll(/\b(?=[\w-]*\d)[\w-]{8,}\b/g, ''))].join('\n');
 }
 const askedIn = row => row?.matches('.user') && row.drawn?.message && !row.drawn.message.steered ? JSON.stringify([row.drawn.message.content, (row.drawn.message.attachments || []).map(one => one?.id || one?.path || one?.name)]) : '';
 // A message that was tried again and failed in the same way stands there once, with its last failure, and how often it was tried.

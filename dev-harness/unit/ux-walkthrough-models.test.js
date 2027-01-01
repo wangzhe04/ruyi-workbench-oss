@@ -76,10 +76,11 @@ describe('E 服务商报错的人话', () => {
   });
   it('what the service calls its failure goes before its words, and where another model helps that is the first button of the new look', async () => {
     const { turnErrorView } = await js('turn-error.js');
-    const kind = (status, error, errorClass = 'provider_error') => turnErrorView({ errorClass, raw: `HTTP ${status}: ${JSON.stringify({ error })}` }).kind;
+    const kind = (status, error, errorClass = 'provider_error') => turnErrorView({ errorClass, raw: `HTTP ${status}: ${JSON.stringify({ error })}`, another: true }).kind;
     assert.deepEqual([kind(400, { code: 'model_not_found', message: 'the key of this project' }), kind(403, { code: 'model_not_found' }, 'provider_misconfigured'), kind(400, { code: 'InvalidApiKey' }), kind(400, { type: 'authentication_error', code: 'invalid_request_error' }),
       kind(403, { code: 'Arrearage' }), kind(400, { type: 'billing_error' })], ['notFound', 'notFound', 'key', 'key', 'credit', 'credit']);
     assert.deepEqual([kind(422, { code: 1211, message: 'model_not_found' }), kind(400, { code: null }), kind(500, { type: 'server_error' })], ['rejected', 'rejected', 'server'], 'a code nobody knows says nothing');
+    assert.deepEqual([turnErrorView({ errorClass: 'provider_error', raw: 'HTTP 400: {"error":{"code":"model_not_found"}}' }).kind, turnErrorView({ errorClass: 'provider_error', raw: 'HTTP 400: {"error":{"code":"insufficient_quota"}}' }).actions], ['rejected', ['retry', 'providers']], 'the page of today keeps the kinds it has');
     const actions = (errorClass, raw, more = {}) => turnErrorView({ errorClass, raw, another: true, ...more }).actions;
     for (const [errorClass, raw, more] of [['provider_no_credit', 'HTTP 402'], ['provider_misconfigured', 'HTTP 401'], ['provider_misconfigured', 'HTTP 404'], ['network_down', 'fetch failed'], ['network_down', 'fetch failed', { local: true }]]) assert.equal(actions(errorClass, raw, more)[0], 'another', raw);
     for (const [errorClass, raw] of [['rate_limited', 'HTTP 429'], ['provider_error', 'HTTP 500'], ['provider_error', 'HTTP 422'], ['idle_timeout', ''], ['network_down', 'terminated'], ['network_down', 'ETIMEDOUT'], ['launch_error', 'x']]) assert.equal(actions(errorClass, raw)[0], 'retry', raw);
