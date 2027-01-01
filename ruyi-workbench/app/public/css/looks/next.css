@@ -248,6 +248,7 @@
 :root[data-look="next"] .messages .assistant .msg-actions { z-index: auto; }
 :root[data-look="next"] .messages .narrative-steer .bubble { background: var(--panel-2); border-radius: var(--r-lg); padding: 8px 16px; }
 :root[data-look="next"] .messages .steered-badge { background: none; border: 0; padding: 0; color: var(--ink-2); }
+:root[data-look="next"] .messages .message.user .steered-badge { align-self: flex-end; }
 :root[data-look="next"] .look-answer-menu { display: grid; width: min(260px, 76vw); max-height: 60vh; overflow: auto; color: var(--ink-2); font-size: var(--look-fs-note); overflow-wrap: anywhere; }
 :root[data-look="next"] .look-answer-menu > div { padding: 4px 12px; }
 :root[data-look="next"] .look-answer-menu .look-word { text-align: left; }

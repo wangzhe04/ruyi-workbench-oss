@@ -320,6 +320,8 @@
   "chat.rewinding": "回溯中…",
   "chat.send": "发送",
   "chat.steer": "插话",
+  "chat.steerUnread": "没有送到，下次发消息时会一起发过去。",
+  "chat.steerMaybe": "不确定有没有送到，下次发消息时会再发一次，并说明可能重复。",
   "chat.agentWake.one": "后台任务已完成（{{n}} 个），工作台已自动唤醒本对话，把结果交给模型继续处理",
   "chat.agentWake.other": "后台任务已完成（{{n}} 个），工作台已自动唤醒本对话，把结果交给模型继续处理",
   "chat.notSent": "这句话没有发出去。",

@@ -3345,6 +3345,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
 
   // 45c:over_window 重试时的可变任务(缩载);初值 = 原任务。
   let taskForAttempt = task, overWindowShrunk = false;
+  let unread = [];   // what was said to the last program and has not certainly reached its model: the next one is told (05a)
   const theirNotes = await secondNotesFor(parentSession, config, workingDir, true);   // of the second folder; Claude Code does not read them itself
   if (ctrl && ctrl.signal) { if (ctrl.signal.aborted) killed = true; else ctrl.signal.addEventListener('abort', onAbort, { once: true }); }
   // One CLI spawn attempt -> collected exit/output state. Does NOT decide retry; the loop below does.
@@ -3382,7 +3383,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     // Idle watchdog - a wedged CLI must not hang the whole DAG run forever (per-attempt).
     const watchdog = setInterval(() => { if (!killed && AwakeTime.since(lastEventAt) > idleLimitMs) onAbort(); }, 5000);
     child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
-    let stdinClosed = false, begun = false;
+    let stdinClosed = false, begun = false; const words = claudePutIn(unread);   // 05a
     const gone = () => letGo !== leaveIt || killed, leaveIt = letGo = () => { if (!rights.guarded()) return false; rights.dispose(); return true; };
     const rights = followClaudeRights(CLAUDE_RIGHTS_HOST, { ...liveRights, write: message => { if (stdinClosed || begun && rights.guarded() && gone()) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
       onCheck: claudeCheckSaid(parentSession?.id, onEvent, liveRights.bare, { subagentId }), silence: idleLimitMs, more: () => drainSteers() > 0, onStuck: done => { if (done) killChildTree(child.pid); else onAbort(); },
@@ -3395,15 +3396,15 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       let steers = [];
       try { steers = getSteer() || []; } catch { steers = []; }
       let delivered = 0;
-      for (const raw of steers) {
-        const text = String(raw || '').trim();
-        if (!text) continue;
+      steers.forEach((raw, i) => { const text = String(raw || '').trim(); if (text) words.put({ text, own: i >= steers.kept, envelope: buildUserEnvelope('[编排者插话] ' + text + (steerReminder || '')) }, true); });   // own: a word of Ruyi (09 nodeSteerDesk)
+      for (const word of words.waiting()) {   // also what the program before this one was given and has not read
         try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return delivered; }
         try {
-          child.stdin.write(JSON.stringify(buildUserEnvelope('[编排者插话] ' + text + (steerReminder || ''))) + '\n', 'utf8');
-          rights.tookMessage(); delivered += 1;
+          child.stdin.write(JSON.stringify(word.envelope) + '\n', 'utf8');
+          words.written(word.envelope); rights.tookMessage(); delivered += 1;
           lastEventAt = Date.now();
-          onEvent({ type: 'subagent_steered', subagentId, text });
+          if (!word.shown) onEvent({ type: 'subagent_steered', subagentId, text: word.text });
+          word.shown = true;
         } catch { /* the process may have completed between the queue drain and write */ }
       }
       return delivered;
@@ -3442,7 +3443,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       if (!line.trim()) return;
       lastEventAt = Date.now();
       const evt = safeJsonParse(line);
-      if (!evt || rights.hear(evt)) return;
+      words.hear(evt); if (!evt || rights.hear(evt)) return;
       for (const ev of parseClaudeEvent(evt)) {
         if (ev.kind === 'text') {
           assistantText += ev.text;
@@ -3480,6 +3481,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     child.stdout.on('data', chunk => { stdoutFeeder.push(chunk); });
     let settled = false;
     const finish = exitCode => { if (settled) return; settled = true; rights.dispose(); clearInterval(watchdog); clearInterval(steerTimer); closeStdin(); stdoutFeeder.flush(); currentChild = null;
+      unread = words.left(exitCode === 0 && !killed && !rights.cut()).filter(word => !word.own);
       if (gotResult && saidSince()) resultText = [resultText, saidSince()].filter(Boolean).join('\n\n');   // it went while it was still saying something
       resolve({ exitCode, stderrText, assistantText, toolCallCount, resultOk, resultText, gotResult, resultUsage, msgBillInMax, msgBillOutMax }); };
     child.on('error', () => finish(-1));
@@ -3569,6 +3571,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     return { ok: false, error: lastErr || '子代理未产出结论', result: lastFinalText, iters: 1, toolCalls: lastToolCalls };
   } finally {
     ctrl?.signal?.removeEventListener?.('abort', onAbort);
+    for (const { text, state } of unread) onEvent({ type: 'subagent_steer_unread', subagentId, text, maybe: state === 'maybe' });   // nobody is started again
     // v1.4-OSS 用量看板(补): ONE ledger row for the whole node (accumulated across attempts).
     // No parentSession → nothing to anchor a row to; skip. Zero-token rows are
     // dropped inside appendUsageLedger, so the 'CLI 未找到' early-return above (never reaches here anyway) needs
