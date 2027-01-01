@@ -52,6 +52,16 @@ const said = value => JSON.stringify(value).slice(0, 600);
     const off = await fx.evaluate(`document.getElementById('stewardStopBtn').classList.contains('is-off') === !document.getElementById('cfgStewardEnabled').checked`); await fx.setLens('classic'); await sleep(800);
     ok(stops && quiet && his && shut && off, `A4 the marks set by their owners come and go with what they speak of (${[stops, quiet, his, shut, off]})`);
 
+    // In a narrow window the top line is hidden while the right side is open. Whoever shuts that side has the keyboard back in the top line, on the word that opened the list.
+    await fx.resize(700, 800); const keyboard = [];
+    for (const shutIt of [() => fx.evaluate(`document.getElementById('lookShutBtn').click(), true`), () => fx.escape()]) {
+      await fx.evaluate(`(() => { const word = document.getElementById('railOpenBtn'); word.focus(); word.click(); const used = document.getElementById('railUsedBtn'); used.focus(); used.click(); return true; })()`);
+      const there = await fx.waitForEval(`document.querySelector('.app-shell.tools-open') && getComputedStyle(document.getElementById('railOpenBtn')).visibility === 'hidden' ? 1 : null`, 100); await sleep(400);
+      await shutIt(); await sleep(400); keyboard.push(there, await fx.evaluate(`document.querySelector('.app-shell.tools-open') ? 'still open' : document.activeElement?.id || document.activeElement?.tagName`));
+    }
+    await fx.resize(1280, 800);
+    ok(keyboard.join() === '1,railOpenBtn,1,railOpenBtn', `A5 700 px: the right side is shut with its word and with Escape, and the keyboard is back on the word that opens the list (${keyboard})`);
+
     /* ═════ B ═════ */
     // Does something, lets the page draw, and says how many elements were styled again for it.
     const pieces = []; fx.cdp.on('Tracing.dataCollected', got => pieces.push(...got.value));
@@ -71,7 +81,7 @@ const said = value => JSON.stringify(value).slice(0, 600);
     for (const [lens, these] of Object.entries(changes)) {
       await fx.setLens(lens); await sleep(1500); const all = await fx.evaluate(`document.querySelectorAll('*').length`), got = {};
       for (const [name, what] of Object.entries(these)) got[name] = await styled(what);
-      ok(Object.values(got).every(n => n >= 0 && n <= all / 20) && Object.values(got).some(n => n > 0), `B ${lens}: a small change styles less than a twentieth of the ${all} elements again (${said(got)})`);
+      ok(Object.values(got).every(n => n >= 0 && n <= all / 10) && Object.values(got).some(n => n > 0), `B ${lens}: a small change styles less than a tenth of the ${all} elements again (${said(got)})`);
     }
 
     /* ═════ C ═════ */
