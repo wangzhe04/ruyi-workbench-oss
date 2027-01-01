@@ -112,7 +112,20 @@ function cmdLineBudgetFor(command) {
   const seam = cmdLineBudgetSeam();
   if (seam) return Math.min(seam, CMD_EXE_LINE_LIMIT);
   if (process.platform !== 'win32') return 0;
-  return isBatchLauncher(command) ? CMD_LINE_SAFE_BUDGET : DIRECT_SPAWN_LINE_BUDGET;
+  // cmd.exe itself: what batchSafeSpawn starts for a launcher that it cannot see through.
+  return isBatchLauncher(command) || /(?:^|[\\/])cmd(?:\.exe)?$/i.test(command) ? CMD_LINE_SAFE_BUDGET : DIRECT_SPAWN_LINE_BUDGET;
+}
+// --add-dir for the folders of a thread (03ab). It can have many, and a line that is too long starts nothing: they get at most half of it, or the
+// instructions for the model would have no place. The model knows of the others all the same; Claude Code asks before it goes there, and Ruyi answers as for the rest.
+function addDirArgs(dirs, budget) {
+  const args = [];
+  let used = 0;
+  for (const dir of dirs) {
+    used += dir.length + 14;
+    if (budget > 0 && used > budget / 2) break;
+    args.push('--add-dir', dir);
+  }
+  return args;
 }
 // 与 batchSafeSpawn 用同一个 batchCommandLine 构造整行(e2e 有断言)。核算的就是 cmd.exe
 // 实际解析的那一整行: "<comspec>" /d /s /c "<quoted join>"。测试缝开启时一律走 cmd 公式(模拟包装)。

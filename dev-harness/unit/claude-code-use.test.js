@@ -421,7 +421,7 @@ test('second folder warnings follow the current thread even with Claude Code off
   folder.state = 'ok'; folder.held = false;
   state.currentSession.engineRoute = CLAUDE;
   await line.refresh();
-  page.button(t('secondFolder.more'), host).click();
+  host.querySelector('.folder-name').click();
   warnings.push(page.document.querySelector('.wp-pop').textContent.includes(t('secondFolder.claudeBeside')));
   (await page.load('popover.js')).closePopover();
   assert.deepEqual(warnings, [false, true, false, true]);

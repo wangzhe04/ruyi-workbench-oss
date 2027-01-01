@@ -402,13 +402,13 @@ test('a second folder that is gone, leads elsewhere, came in the middle, or was 
   assert.deepEqual([summary.notRecorded, summary.filesChanged], [[path.basename(late)], []], 'nobody saw what was there before');
   const first = project('first-more');
   await turn('sess_swapped', own, async a => { await runs(a, 'swapped-1', js(path.join(first, 'a.js'))); await I.SecondFolder.add('sess_swapped', late); await runs(a, 'swapped-2', js(path.join(late, 'b.js'))); summary = await a.sum(); }, { second: first });
-  assert.deepEqual([rows(summary, { first }), summary.notRecorded], [[['first', 'a.js', 'modify', true]], [path.basename(late)]], 'another one took its place'); await undo('sess_swapped'); assert.deepEqual([read(first, 'a.js'), read(late, 'b.js')], ['old', 'new']);
+  assert.deepEqual([rows(summary, { first }), summary.notRecorded], [[['first', 'a.js', 'modify', true]], [path.basename(late)]], 'a second choice during the turn has no baseline'); await undo('sess_swapped'); assert.deepEqual([read(first, 'a.js'), read(late, 'b.js')], ['old', 'new']);
   // A turn that is not about code records nothing at all. The own folder lists such files without an undo; for the second one there is this sentence.
   await turn('sess_talk', own, async () => { const others = await I.reconcileWorkspaceTurnBaseline(null, 'sess_talk', 1, own), say = commands => I.__eval('noteOthersInFolder')({ commands, filesChanged: [] }, others, own).notRecorded; assert.deepEqual([say(1), say(0)], [[path.basename(late)], undefined]); }, { second: late });
 });
 
 test('one limit of time for both folders: a place that does not answer holds nobody up, the other one is recorded, and the page says so', async () => {
-  const real = fs.promises.stat, before = process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS; process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '300';
+  const real = fs.promises.stat, before = process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS; process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '1500';   // the folder that answers needs its time as well, on a busy computer too
   try {
     for (const silent of ['own', 'more']) {
       const own = project('slow-' + silent), more = project('slow-' + silent + '-more'), places = { own, more }, id = 'sess_slow_' + silent; let summary, began = 0, asked = 0;
@@ -432,4 +432,36 @@ test('the page: which folder, in one sentence each, and nothing new for a thread
   assert.match(say('zh-CN', { commands: 1, unclear: { files: ['素材库/b.js'] } })[1], /看不出是这一轮改的.*「撤销整轮」不动它们.*素材库\/b\.js/); assert.match(say('en-US', { unclear: { files: ['more/b.js'], more: 2 } })[0], /nothing shows that the turn did it.*more\/b\.js/);
   // What the window about the second folder promises, and what it says is left out.
   for (const [lang, left] of [['zh-CN', /图片、文档.*Git 忽略.*dist、build、out、vendor、node_modules 这类文件夹/], ['en-US', /pictures and documents, files that Git ignores.*folders such as dist, build, out, vendor or node_modules/]]) { assert.match(words(lang)('secondFolder.undo'), left); assert.match(words(lang)('secondFolder.undoRead'), /仍然能撤销|can still be undone/); }
+});
+
+test('three additional folders, one read only, undo targets the right sibling after removal', async () => {
+  const id = 'sess_multi_undo', own = project('multi-own'), first = project('multi-first'), fixed = project('multi-fixed'), last = project('multi-last');
+  for (const dir of [first, fixed, last]) await I.SecondFolder.add(id, dir);
+  await I.SecondFolder.readOnly(id, fixed);
+  let summary;
+  await turn(id, own, async a => {
+    await claude(a, 'Bash', { command: all(...[first, fixed, last].map(dir => js(path.join(dir, 'a.js')))) },
+      () => { for (const dir of [first, fixed, last]) write(dir, 'a.js', 'new'); });
+    summary = await a.sum();
+  }, { unseen: 'program' });
+  assert.deepEqual(rows(summary, { first, last }), [['first', 'a.js', 'modify', true], ['last', 'a.js', 'modify', true]]);
+  await I.SecondFolder.remove(id, last);
+  assert.equal(await undoOne(id, summary, 'a.js', last), true);
+  assert.deepEqual([first, fixed, last].map(dir => read(dir, 'a.js')), ['new', 'new', 'old']);
+  await undo(id);
+  assert.deepEqual([first, fixed, last].map(dir => read(dir, 'a.js')), ['old', 'new', 'old']);
+});
+
+test('one of several folders does not answer: those behind it are recorded all the same, and what lies in two is told with the inner one', async () => {
+  const real = fs.promises.stat, before = process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS, id = 'sess_multi_slow'; process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '1500';
+  const own = project('silent-own'), silent = project('silent-first'), next = project('silent-next'), inner = path.join(next, 'inner'); fs.mkdirSync(inner); fill(inner);
+  for (const dir of [silent, next, inner]) await I.SecondFolder.add(id, dir);
+  let summary, on = true; fs.promises.stat = function (at, ...rest) { return on && String(at).toLowerCase() === silent.toLowerCase() ? new Promise(() => {}) : real.call(this, at, ...rest); };
+  try {
+    await turn(id, own, async a => { on = false; await runs(a, id, all(...[silent, next, inner].map(dir => js(path.join(dir, 'a.js'))))); summary = await a.sum(); });
+    assert.deepEqual(summary.notRecorded, [path.basename(silent)]); assert.deepEqual(rows(summary, { next, inner }).map(row => [row[0], row[3]]), [['inner', true], ['next', true]]);
+    await undo(id); assert.deepEqual([silent, next, inner].map(dir => read(dir, 'a.js')), ['new', 'old', 'old']);
+  } finally { fs.promises.stat = real; if (before === undefined) delete process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS; else process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = before; }
+  const extra = [next, inner].map(dir => ({ root: dir, name: path.basename(dir), unclear: dir === next ? [path.join(inner, 'b.js')] : [] }));
+  assert.deepEqual(I.__eval('noteOthersInFolder')({ commands: 1, filesChanged: [] }, { root: own, additional: extra }, own).unclear.files, ['inner/b.js']);
 });

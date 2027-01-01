@@ -2232,21 +2232,23 @@ function createToolIterationTracker(policy) {
 // Read cwd's project-memory file (CLAUDE.md preferred, then AGENTS.md), ≤16KB. Returns { text, name,
 // truncated } or null when neither exists. Runtime reads the USER'S OWN file (clean-room safe); the content
 // is fenced + labeled as untrusted reference input by the caller so a malicious repo can't hijack the系统层.
-// second: the second folder of the thread (secondFolderOf). Its notes come as .second = { folder, name, text, truncated } and share
-// the 16KB: the own folder first, what does not fit is said (text '').
-async function readProjectMemory(cwd, second = '') {
-  const own = await readProjectGuide(String(cwd || '').trim(), PROJECT_MEMORY_CAP);
-  if (!second) return own;
-  const more = await readProjectGuide(second, PROJECT_MEMORY_CAP - Buffer.byteLength(own?.text || '', 'utf8'), true);
-  return more ? { ...(own || { text: '', name: '', truncated: false }), second: { folder: second, ...more } } : own;
+// All instruction files share 16 KiB in selection order, starting with the working directory.
+async function readProjectMemory(cwd, second = []) {
+  const own = await readProjectGuide(String(cwd || '').trim(), PROJECT_MEMORY_CAP), guides = [];
+  let left = PROJECT_MEMORY_CAP - Buffer.byteLength(own?.text || '', 'utf8');
+  for (const folder of [second].flat().filter(Boolean)) {
+    const more = await readProjectGuide(folder, left, true);
+    if (!more) continue;
+    guides.push({ folder, ...more });
+    left -= Buffer.byteLength(more.text, 'utf8');
+  }
+  return guides.length ? { ...(own || { text: '', name: '', truncated: false }), second: guides } : own;
 }
-// The second folder of a thread as far as its notes and skills are concerned (03ab): '' without one, or while nothing of it may be read.
-const secondFolderOf = (session, config) => SecondFolderHooks.root?.(session, config) || '';
-// What the model is told about the notes of the second folder, '' for none. The same words for both engines; `claude`: see noMention.
+const secondFolderOf = (session, config) => SecondFolderHooks.roots?.(session, config) || [];
 function secondNotes(memory, config, claude = false) {
-  const more = memory?.second;
-  // The paths stay as they are, or they cannot be opened. In a folder like "Kunden @home" Claude Code could then look for "home" in the thread's own folder: harmless.
-  return more ? getPromptPack(config && config.locale).secondMemory({ ...more, file: path.join(more.folder, more.name), text: claude ? noMention(more.text) : more.text }) : '';
+  return (memory?.second || []).map(more => getPromptPack(config && config.locale).secondMemory({
+    ...more, file: path.join(more.folder, more.name), text: claude ? noMention(more.text) : more.text
+  })).join('\n\n');
 }
 // Claude Code attaches the file behind every @name in a message it is sent, at the start, after a space or after 。、？！, wherever that file is
 // (2.1.201). Text of the second folder goes to it in such a message and must not do that: a sign without width after the @ ends it. Every @
@@ -2254,9 +2256,11 @@ function secondNotes(memory, config, claude = false) {
 const noMention = text => String(text).replace(/(?<![\w.%+-])@/g, '@\u200b');
 // For Claude Code (05, 07). It reads CLAUDE.md of an added folder only with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, which holds for
 // every added folder, also those of the settings. So Ruyi hands over the notes of this one folder itself, read as for its own engine.
-async function secondNotesFor(session, config, cwd) {
+async function secondNotesFor(session, config, cwd, includeRights = false) {
   const second = secondFolderOf(session, config);
-  return second ? secondNotes(await readProjectMemory(cwd, second).catch(() => null), config, true) : '';
+  const notes = second.length ? secondNotes(await readProjectMemory(cwd, second).catch(() => null), config, true) : '';
+  if (!includeRights) return notes;
+  return [SecondFolderHooks.note(session, config, getPromptPack(config?.locale).toolProtocol), notes].filter(Boolean).join('\n\n');
 }
 // added: a second folder. A link there is not followed: it could lead anywhere, also to a share that does not answer. Its text cannot
 // make any tag, so it can neither close the fence nor pass for another part of the request.

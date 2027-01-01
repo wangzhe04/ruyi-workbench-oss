@@ -2201,6 +2201,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
     const moved = path.resolve(patch.cwd.trim());
     rememberFormerFolder(session, moved);
     session.cwd = moved;
+    delete session.implicitWorkspace;
     ThreadWorkspace.noteHead(session);
   }
   return session;
@@ -2501,7 +2502,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
     // hunt2-P9:会话笔记旁车与每会话 MCP 配置(内含 loopback token 与外部 MCP 的 env)同属这条会话的数据载体。
     fsp.unlink(sessionNotesPath(id)).catch(() => {}),
     fsp.unlink(sessionScratchpadPath(id)).catch(() => {}),   // C2:会话草稿本旁车
-    proposalSessionId ? fsp.unlink(path.join(paths.generated, `workbench.mcp.${proposalSessionId}.json`)).catch(() => {}) : Promise.resolve(),
+    ...(proposalSessionId ? ['', '-folders'].map(end => fsp.unlink(path.join(paths.generated, `workbench.mcp.${proposalSessionId}${end}.json`)).catch(() => {})) : []),
     proposalSessionId ? fsp.unlink(path.join(paths.memory, 'proposals', proposalSessionId + '.json')).catch(() => {}) : Promise.resolve(),
     // hunt2 #19:后台任务账本(11 backgroundJobFile,同一 safeSessionId 闸)—— 含命令输出/代理信封,随会话一起删。
     proposalSessionId ? (EventStreamHooks.deleteBackgroundJobs ? EventStreamHooks.deleteBackgroundJobs(proposalSessionId) : fsp.unlink(path.join(paths.sessions, 'background-jobs', proposalSessionId + '.json')).catch(() => {})) : Promise.resolve(),
@@ -2849,7 +2850,7 @@ function normalizeSession(raw) {
       else if (raw && typeof raw === 'object') { id = String(raw.id || '').trim(); source = String(raw.source || '').trim(); }
       if (!SKILL_ID_RE.test(id) || seenIds.has(id)) continue;
       seenIds.add(id);
-      cleaned.push({ id, source });
+      cleaned.push({ id, source, ...(source === 'second-folder' && /^[a-f0-9]{64}$/.test(raw.folderKey) ? { folderKey: raw.folderKey } : {}) });
     }
     if (JSON.stringify(cleaned) !== JSON.stringify(session.skills)) { session.skills = cleaned; changed = true; }
   }
@@ -3924,29 +3925,30 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
 // command, or made another call that may write anywhere in the folder (wrote).
 //   withheld  nobody can say whose the changes of the commands, connectors and programs are, so none of them is offered
 //   notOurs   files that another conversation stored by name: not counted here, and left alone by an undo
-// With a second folder (folder.second, turnSecondFolder) the page has to say which one is meant, by name:
-//   withheldIn    where nothing is offered because somebody else was at work there, too
-//   notRecorded   what was not recorded, or not completely, before the turn: changes there may be missing, and cannot all be taken back. Also a folder that
-//                 took the place of the second one in the middle of the turn (given)
-//   unclear       files there that changed meanwhile without a sign that this turn did it (shownBySecond): on the list, but only one by one
+// Each additional folder has independent attribution and undo coverage.
 function noteOthersInFolder(summary, folder, workingDir) {
-  const second = folder?.second;
-  if (!folder || !summary.commands && !folder.wrote && !folder.unclear && !second?.wrote && !second?.unclear) return summary;
+  const extra = folder?.additional || [], all = [folder, ...extra];
+  if (!folder || !summary.commands && !all.some(row => row.wrote || row.unclear)) return summary;
   if (folder.reason === 'concurrent_workspace') summary.withheld = 'shared_folder';
-  if (second) {
-    const own = path.basename(workingDir) || workingDir, [here, there] = own === second.name ? [workingDir, second.root] : [own, second.name];
-    const names = (first, other) => [...(first ? [here] : []), ...(other ? [there] : [])];
-    const withheld = names(summary.withheld, second.reason && second.found), partly = names(folder.truncated, second.truncated);
+  const own = path.basename(workingDir || '') || workingDir;
+  const name = row => row.name === own || extra.some(other => other !== row && row.name === other.name) ? row.root : row.name;
+  if (extra.length) {
+    const here = extra.some(row => row.name === own) ? workingDir : own;
+    const names = (first, test) => [...(first ? [here] : []), ...extra.filter(test).map(name)];
+    const withheld = names(summary.withheld, row => row.reason && row.found), partly = names(folder.truncated, row => row.truncated);
     if (withheld.length) summary.withheldIn = withheld;
     if (partly.length) summary.notRecorded = partly;
   }
-  if (folder.given) summary.notRecorded = [...(summary.notRecorded || []), [path.basename(workingDir), second?.name].includes(folder.given.name) ? folder.given.root : folder.given.name];
-  const listed = new Set(summary.filesChanged.map(row => path.resolve(row.path))), files = [...(folder.notOurs || []), ...(second?.notOurs || [])].filter(file => !listed.has(path.resolve(file)));
+  const listed = new Set(summary.filesChanged.map(row => path.resolve(row.path))), files = all.flatMap(row => row.notOurs || []).filter(file => !listed.has(path.resolve(file)));
   const below = (root, file) => path.relative(root, file).split(path.sep).join('/');
-  const shown = file => workspaceChangeDisplayPath(workingDir && pathWithinRoot(file, workingDir) ? below(workingDir, file) : second && pathWithinRoot(file, second.root) ? second.name + '/' + below(second.root, file) : path.basename(file));
+  const shown = file => {
+    const at = extra.filter(row => pathWithinRoot(file, row.root)).sort((a, b) => b.root.length - a.root.length)[0];   // one can lie in another
+    return workspaceChangeDisplayPath(workingDir && pathWithinRoot(file, workingDir) ? below(workingDir, file) : at ? name(at) + '/' + below(at.root, file) : path.basename(file));
+  };
   const some = rows => ({ files: rows.slice(0, 5).map(shown), ...(rows.length > 5 ? { more: rows.length - 5 } : {}) });
   if (files.length) summary.notOurs = some(files);
-  if (folder.unclear || second?.unclear) summary.unclear = some([...(folder.unclear || []), ...(second?.unclear || [])]);
+  const unclear = all.flatMap(row => row.unclear || []);
+  if (unclear.length) summary.unclear = some(unclear);
   return summary;
 }
 
@@ -5318,6 +5320,7 @@ async function createSession({ title, cwd, origin, engineRoute, threadEffort, id
     summary: '',
     pinned: false,
     cwd: safeCwd || config.defaultWorkspace || os.homedir(),
+    ...(!safeCwd && !initialMessages.length ? { implicitWorkspace: true } : {}),
     createdAt: nowIso(),
     updatedAt: nowIso(),
     claudeSessionId: null,
@@ -6092,9 +6095,9 @@ function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace,
 // shares it for that time. A second folder that is only for reading holds the file tools of Claude Code, but no command: a row of its own there tells whoever
 // works in it of the commands (06g holdResources).
 function worksInFolders(session, cwd, config, unseen) {
-  const more = SecondFolderHooks.root?.(session, config, !!unseen);
+  const more = SecondFolderHooks.roots?.(session, config, !!unseen) || [];
   if (unseen) for (const row of secondRows(session.id)) row.wrote = true;   // a helper of a turn that is under way
-  const over = [registerWorkspaceAttribution(session.id, cwd, config?.defaultWorkspace || '', unseen), ...(more ? [registerWorkspaceAttribution(session.id, more, more, unseen, true)] : [])];
+  const over = [registerWorkspaceAttribution(session.id, cwd, config?.defaultWorkspace || '', unseen), ...more.map(dir => registerWorkspaceAttribution(session.id, dir, dir, unseen, true))];
   return () => { for (const done of over) done(); };
 }
 function turnRows(sessionId, second = false) { return [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId && !owner.call && owner.second === second); }
@@ -6136,14 +6139,15 @@ function workspaceCommandNames(command, root) {
 }
 function cliWorksInSecond(session, config, { name, input } = {}, by = '') {
   const said = cliCallArgs(input), stored = CLI_WRITE_TOOLS.includes(name) && String(said.file_path || said.notebook_path || ''), text = stored ? '' : cliCommandText(input);
-  const root = !stored ? !!text && SecondFolderHooks.named?.(session, config, text) : !isNetworkPlace(stored) && SecondFolderHooks.root?.(session, config);
   const cwd = path.resolve(session.cwd || '.', String(said.cwd || ''));
+  const roots = (stored ? !isNetworkPlace(stored) && new Set(secondRows(session.id).map(row => row.root))
+    : text && SecondFolderHooks.namedRoots?.(session, config, text + '\n' + cwd, cwd)) || [];
   const primary = session.cwd && (stored || text) && !isNetworkPlace(stored) ? { file: stored ? path.resolve(session.cwd, stored) : session.cwd, from: Date.now(), to: 0, text, by, named: stored ? null : workspaceCommandNames(text, cwd) } : null;
   if (primary) for (const row of turnRows(session.id)) row.known.push(primary);
-  const over = root && worksInSecond(session.id, root, stored ? { file: path.resolve(session.cwd || '.', stored), to: 0 } : { to: 0, text, by, cwd });
+  const over = [...roots].map(root => worksInSecond(session.id, root, stored ? { file: path.resolve(session.cwd || '.', stored), to: 0 } : { to: 0, text, by, cwd }));
   return ({ isError, content } = {}) => {
     if (primary && !isError) primary.to = Date.now();
-    if (over && (!isError || !stored && /^\s*Exit code \d/.test([content].flat().map(part => part?.text ?? part).join('')))) over();
+    if (!isError || !stored && /^\s*Exit code \d/.test([content].flat().map(part => part?.text ?? part).join(''))) for (const end of over) end();
     for (const row of turnRows(session.id).concat(secondRows(session.id))) for (const work of row.known) if (!work.to && work.text && work.by === by) work.from = Date.now();
   };
 }
@@ -6316,8 +6320,7 @@ async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIV
     capturedBytes: memoryState.bytes, capturedAt: nowIso() };
 }
 
-async function captureWorkspaceTurnBaseline(cwd) {
-  const startedAt = Date.now();
+async function captureWorkspaceTurnBaseline(cwd, startedAt = Date.now()) {
   const budgetMs = workspaceBaselineBudgetMs();
   const deadline = startedAt + budgetMs;
   try {
@@ -6337,24 +6340,33 @@ async function captureWorkspaceTurnBaseline(cwd) {
   } catch { return null; }
 }
 
-// What a turn records before it begins: its own folder and the second one of its thread, if files may be changed there (03ab). Both have the same limit of
-// time, side by side, so that a big folder does not take it from a small one. What is not through by then counts as not recorded, also when the place does
-// not answer at all. second is on the record whenever there is one, or the page could not say that it was not recorded.
+// What a turn records before it begins: its own folder and those of its thread where files may be changed (03ab). They have one limit of time together, and
+// three are listed side by side, so that a big one does not take it from the small ones behind it. What is not through by then counts as not recorded, also
+// when the place does not answer at all. Each of them is on the record, or the page could not say that it was not recorded. beside: also those only for reading.
 async function captureTurnFolders(session, cwd, config) {
-  const more = SecondFolderHooks.root?.(session, config, true), known = more && secondRows(session.id, workspaceBaselinePathKey(more)).length > 0;   // otherwise nobody watched who else works there
+  const beside = SecondFolderHooks.roots?.(session, config) || [], more = beside.length ? SecondFolderHooks.roots(session, config, true) : [];
+  const startedAt = Date.now(), budgetMs = workspaceBaselineBudgetMs(), none = dir => workspaceBaselineBudgetOnly(path.resolve(String(dir)), budgetMs, startedAt);
   const inTime = async dir => {
-    const startedAt = Date.now(), budgetMs = workspaceBaselineBudgetMs(), none = () => workspaceBaselineBudgetOnly(path.resolve(String(dir)), budgetMs, startedAt);
-    if (folderSilent(dir)) return none();
+    const left = startedAt + budgetMs - Date.now();
+    if (left <= 0 || folderSilent(dir)) return none(dir);
     let timer;
-    const late = new Promise(resolve => { timer = setTimeout(() => resolve(none()), budgetMs + 500); });   // a listing that is just ending still counts
-    try { return await Promise.race([captureWorkspaceTurnBaseline(dir), late]); } finally { clearTimeout(timer); }
+    const late = new Promise(resolve => { timer = setTimeout(() => resolve(none(dir)), left + 500); });
+    try { return await Promise.race([captureWorkspaceTurnBaseline(dir, startedAt), late]); } finally { clearTimeout(timer); }
   };
-  if (!more) return inTime(cwd);
-  const [own, second] = await Promise.all([inTime(cwd), known ? inTime(more) : null]);
-  return { kind: 'none', root: path.resolve(String(cwd)), ...own, second: { ...(second || workspaceBaselineBudgetOnly(more, 0, Date.now())), name: secondFolderName(session, more) } };
+  if (!beside.length) return inTime(cwd);
+  const additional = [], working = inTime(cwd), names = SecondFolderHooks.namesOf(session);
+  let bytes = 0, next = 0;
+  const list = async () => {
+    while (next < more.length) {
+      const i = next++, dir = more[i], watched = secondRows(session.id, workspaceBaselinePathKey(dir)).length > 0;   // otherwise nobody watched who else works there
+      const start = watched && bytes < WORKSPACE_BASELINE_MAX_MEMORY ? await inTime(dir) : null;
+      bytes += start?.capturedBytes || 0;
+      additional[i] = { ...(start || none(dir)), name: names.get(dir) || path.basename(dir) };
+    }
+  };
+  await Promise.all([list(), list(), list()]);
+  return { kind: 'none', root: path.resolve(String(cwd)), ...await working, additional, beside };
 }
-// As it is called above the input box: a link can have another name than the place it leads to.
-const secondFolderName = (session, root) => SecondFolderHooks.nameOf?.(session) || path.basename(root);
 
 async function workspaceBaselineGitBefore(baseline, absPath, after) {
   const key = workspaceBaselinePathKey(absPath);
@@ -6452,29 +6464,34 @@ async function workspaceTheirs(sessionId, root) {
 }
 async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq, cwd = baseline?.root, calls) {
   try {
-    const session = { id: sessionId, cwd }, given = toWrite => SecondFolderHooks.root?.(session, lastGoodConfig, toWrite) || '';
+    const session = { id: sessionId, cwd }, starts = baseline?.additional || [], config = lastGoodConfig;
+    const now = SecondFolderHooks.roots?.(session, config, true) || [];
     const owners = turnRows(sessionId), showsOwn = baseline && owners.length ? await shownBySecond(owners, owners[0].root, sessionId) : () => false;
-    const own = await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, () => turnRows(sessionId), baseline?.second?.root || (given(true) ? '' : given(false)), showsOwn);
-    const now = baseline?.second && given(true), other = now && workspaceBaselinePathKey(now) !== workspaceBaselinePathKey(baseline.second.root) ? { given: { root: now, name: secondFolderName(session, now) } } : {};
-    const second = await turnSecondFolder(baseline, session);
-    if (!second) return { ...own, ...other };
-    const { rows, otherFolder, shows, ...told } = second;
-    return { ...own, ...other, second: rows ? { ...told, ...await reconcileWorkspaceBaseline(baseline.second, sessionId, turnSeq, rows, otherFolder, shows) } : told };
+    // The innermost root owns each file, even when that root is read only or its baseline was incomplete.
+    const keys = new Set([...starts.map(item => item.root), ...(baseline?.beside || []), ...(SecondFolderHooks.roots?.(session, config) || [])].map(workspaceBaselinePathKey));
+    const own = await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, () => turnRows(sessionId), [...keys], showsOwn);
+    const additional = [];
+    for (const start of starts) {
+      const info = await turnSecondFolder(start, session);
+      if (!info) continue;
+      const { rows, shows, ...told } = info;
+      const root = workspaceBaselinePathKey(start.root);
+      const exclude = [...keys].filter(at => at !== root && pathWithinRoot(at, root));
+      if (owners[0]?.root && !pathWithinRoot(root, owners[0].root)) exclude.push(owners[0].root);
+      additional.push(rows ? { ...told, ...await reconcileWorkspaceBaseline(start, sessionId, turnSeq, rows, exclude, shows) } : told);
+    }
+    for (const root of now) if (!starts.some(item => workspaceBaselinePathKey(item.root) === workspaceBaselinePathKey(root))) {
+      additional.push({ root, name: SecondFolderHooks.namesOf(session).get(root) || path.basename(root), truncated: true });
+    }
+    return additional.length ? { ...own, additional } : own;
   }
   finally { await recordTurnFiles(sessionId, turnSeq, !baseline && calls).catch(() => {}); }
 }
-// What to do with the second folder at the end of a turn: { root, name, rows, otherFolder, shows }, or null for nothing. Without rows it is only said that it was not
-// recorded: this turn records nothing (only one about code does), or the folder was given in the middle of it.
-async function turnSecondFolder(baseline, session) {
-  const root = baseline?.second?.root || SecondFolderHooks.root?.(session, lastGoodConfig, true);
-  if (!root) return null;
-  const key = workspaceBaselinePathKey(root), rows = () => secondRows(session.id, key), told = { root, name: baseline?.second?.name || secondFolderName(session, root) };
-  // It leads to another place by now, or its drive is gone: nobody knows what happened to the files that were there.
-  if (!baseline?.second || !rows().length || workspaceBaselinePathKey(await realpathForContainment(root)) !== key || !await fsp.stat(path.dirname(root)).catch(() => null)) return { ...told, truncated: true };
-  // Only for reading by now: nothing is recorded there. And if nothing ran that could have written there unseen, a change is the work of somebody else.
+async function turnSecondFolder(start, session) {
+  const { root, name } = start, key = workspaceBaselinePathKey(root), rows = () => secondRows(session.id, key), told = { root, name };
+  if (!rows().length || workspaceBaselinePathKey(await realpathForContainment(root)) !== key || !await fsp.stat(path.dirname(root)).catch(() => null)) return { ...told, truncated: true };
   if (SecondFolderHooks.refuses?.(root, session, lastGoodConfig) || !rows().some(row => row.wrote || row.unseen)) return null;
-  const own = turnRows(session.id)[0]?.root || '';
-  return { ...told, rows, otherFolder: pathWithinRoot(key, own) ? '' : own, shows: await shownBySecond(rows(), key, session.id) };
+  return { ...told, rows, shows: await shownBySecond(rows(), key, session.id) };
 }
 // Is there a sign that this turn made a file of the second folder what it is now (its real place, its state now and before)? It changed while a command worked
 // there, or before Claude Code had stored that very file. A command may leave a program behind for a moment, and the clock of the files goes in steps.
@@ -6607,7 +6624,7 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = (
         continue;
       }
       const place = workspaceBaselinePathKey(await realpathForContainment(filePath).catch(() => filePath));
-      if (existingPaths.has(place) && !native || otherFolder && pathWithinRoot(place, workspaceBaselinePathKey(otherFolder))) continue;   // on record already, or in the other folder
+      if (existingPaths.has(place) && !native || otherFolder && [otherFolder].flat().some(dir => pathWithinRoot(place, dir))) continue;
       if (theirs(filePath)) { notOurs.set(key, filePath); continue; }   // stored by another conversation, whatever else happened to it
       const op = before.exists ? (after.exists ? 'modify' : 'delete') : 'create';
       const beforeContent = op === 'create' ? null

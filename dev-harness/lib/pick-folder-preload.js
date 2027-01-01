@@ -10,7 +10,7 @@ if (file) {
     const env = options?.env || {};
     if (env.RUYI_PICK_TITLE === undefined) return real.apply(this, arguments);
     fs.appendFileSync(file + '.log', JSON.stringify({ title: env.RUYI_PICK_TITLE, initial: env.RUYI_PICK_INITIAL || '' }) + '\n');
-    const { pick, wait = 0 } = JSON.parse(fs.readFileSync(file, 'utf8')), says = pick ? 'OK\t' + pick : 'CANCEL';
+    const { pick, wait = 0 } = JSON.parse(fs.readFileSync(file, 'utf8')), says = !pick ? 'CANCEL' : Buffer.from(args.at(-1), 'base64').toString('utf16le').includes('FOS_ALLOWMULTISELECT') ? 'MULTI\t' + JSON.stringify([pick].flat()) : 'OK\t' + pick;
     return real.call(this, process.execPath, ['-e', `setTimeout(() => process.stdout.write(${JSON.stringify(says)} + '\\n'), ${wait})`], { ...options, env: { ...env, NODE_OPTIONS: '' } });
   };
 }

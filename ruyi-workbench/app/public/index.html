@@ -458,7 +458,6 @@
                塞在一行 50px 的胶囊里，要么把输入框挤没、要么把胶囊撑成一个圆角很大的方盒。
                id 一个字没动，chat-stream-runtime.js／interaction-prompts.js 仍按 id 找它。 -->
           <span id="composerHint" class="composer-hint"></span>
-          <p id="secondFolderLine" class="composer-hint" hidden></p>
           <p id="threadConsent" class="composer-hint" hidden></p>
           <div class="composer-box">
             <textarea id="promptInput" rows="1" placeholder="说你想做什么" data-i18n-attr="placeholder:chat.placeholder" data-testid="promptInput"></textarea>
@@ -472,6 +471,7 @@
               <button id="sendBtn" class="primary btn-ic composer-send" data-icon="send" data-testid="sendBtn" data-i18n="chat.send">发送</button>
             </div>
           </div>
+          <div id="secondFolderLine" class="folder-row" role="group" hidden></div>
           <!-- v1.0-S2 (IA): #compactBtn 移出 .composer-actions（composer 减负）→ 入上下文用量弹层的「立即压缩」。
                保留 id + handler，openContextPopover 打开时把该按钮挪进弹层、关闭时挪回此 host（平时 hidden）。 -->
           <div id="compactBtnHost" class="hidden">

@@ -119,7 +119,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
       const start = Date.now();
       const timeoutMs = normalizeExecTimeout(options.timeoutMs);
       const shape = options.shape === true;
-      const CAP = shape ? 1_000_000 : 2_000_000; // 字节上限(超出从最旧块丢弃,保留尾部;整形模式另存开头,见 EXEC_HEAD_RAW_BYTES)
+      const CAP = shape ? 1_000_000 : options.folderResults ? 24_000_000 : 2_000_000; // 字节上限(超出从最旧块丢弃,保留尾部;整形模式另存开头,见 EXEC_HEAD_RAW_BYTES)
       // 每条流一个状态:chunks 是滚动尾部,total 累计字节,dropped 被丢弃的旧块字节,head 开头原始字节(仅整形模式用)。
       const mkStream = () => ({ chunks: [], len: 0, total: 0, dropped: 0, head: Buffer.alloc(0), truncated: false });
       const outS = mkStream();
@@ -528,13 +528,14 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // 对话框随 owner 置顶到最前(新老两种对话框都挂在它上面)。
   // v1.0.2 返修·致命修复:成功行用 'OK' + [char]9 拼 TAB(单引号字符串里的 `t 不转义,修前选好的路径被当「取消」丢掉)。
   // 2026-10:前导 PS_UTF8_OUTPUT_PREAMBLE(纯 ASCII,见 00-boot)—— 非中文代码页(en-US)的机器上选到中文路径不被写成 `?`。
-  const FOLDER_PICKER_CS = [
+  const folderPickerCS = multiple => [
     'using System;',
     'using System.Runtime.InteropServices;',
     'public static class RuyiFolderPicker {',
     '  [ComImport, Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")] private class FileOpenDialogCoClass { }',
-    '  [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
-    '  private interface IFileDialog {',
+    multiple ? '  [ComImport, Guid("d57c7288-d4ad-4768-be02-9d969532d960"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]'
+      : '  [ComImport, Guid("42f85136-db7e-439c-85f1-e4075d135fc8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
+    multiple ? '  private interface IFileOpenDialog {' : '  private interface IFileDialog {',
     '    [PreserveSig] int Show(IntPtr parent);',
     '    void SetFileTypes(uint cFileTypes, IntPtr rgFilterSpec);',
     '    void SetFileTypeIndex(uint iFileType);',
@@ -553,6 +554,25 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     '    void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string pszText);',
     '    void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string pszLabel);',
     '    void GetResult(out IShellItem ppsi);',
+    // The remaining six IFileDialog slots precede GetResults in the IFileOpenDialog vtable.
+    ...(multiple ? [
+      '    void AddPlace(IShellItem item, uint pos);',
+      '    void SetDefaultExtension(IntPtr ext);',
+      '    void Close(int hr);',
+      '    void SetClientGuid(ref Guid id);',
+      '    void ClearClientData();',
+      '    void SetFilter(IntPtr filter);',
+      '    void GetResults(out IShellItemArray items);',
+      '  }',
+      '  [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
+      '  private interface IShellItemArray {',
+      '    void BindToHandler(IntPtr ctx, ref Guid bhid, ref Guid iid, out IntPtr result);',
+      '    void GetPropertyStore(int flags, ref Guid iid, out IntPtr result);',
+      '    void GetPropertyDescriptionList(IntPtr key, ref Guid iid, out IntPtr result);',
+      '    void GetAttributes(uint flags, uint mask, out uint attrs);',
+      '    void GetCount(out uint count);',
+      '    void GetItemAt(uint index, out IShellItem item);',
+    ] : []),
     '  }',
     '  [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]',
     '  private interface IShellItem {',
@@ -566,10 +586,17 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     '  private const uint FOS_FLAGS = 0x8 | 0x20 | 0x40 | 0x800;',
     '  private const uint SIGDN_FILESYSPATH = 0x80058000;',
     '  private const int HR_CANCELLED = unchecked((int)0x800704C7);',
-    '  public static string Pick(IntPtr owner, string title, string initialDir) {',
-    '    IFileDialog dlg = (IFileDialog)new FileOpenDialogCoClass();',
+    ...(multiple ? [
+      '  private const uint FOS_ALLOWMULTISELECT = 0x200;',
+      '  public static string[] Pick(IntPtr owner, string title, string initialDir) {',
+      '    IFileOpenDialog dlg = (IFileOpenDialog)new FileOpenDialogCoClass();',
+    ] : [
+      '  public static string Pick(IntPtr owner, string title, string initialDir) {',
+      '    IFileDialog dlg = (IFileDialog)new FileOpenDialogCoClass();',
+    ]),
     '    try {',
-    '      uint opts; dlg.GetOptions(out opts); dlg.SetOptions(opts | FOS_FLAGS);',
+    multiple ? '      uint opts; dlg.GetOptions(out opts); dlg.SetOptions(opts | FOS_FLAGS | FOS_ALLOWMULTISELECT);'
+      : '      uint opts; dlg.GetOptions(out opts); dlg.SetOptions(opts | FOS_FLAGS);',
     '      if (!String.IsNullOrEmpty(title)) dlg.SetTitle(title);',
     '      if (!String.IsNullOrEmpty(initialDir)) {',
     '        try { Guid iid = typeof(IShellItem).GUID; IShellItem start; SHCreateItemFromParsingName(initialDir, IntPtr.Zero, ref iid, out start); if (start != null) dlg.SetFolder(start); } catch { }',
@@ -577,14 +604,26 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     '      int hr = dlg.Show(owner);',
     '      if (hr == HR_CANCELLED) return null;',
     '      if (hr != 0) Marshal.ThrowExceptionForHR(hr);',
-    '      IShellItem item; dlg.GetResult(out item);',
-    '      string picked; item.GetDisplayName(SIGDN_FILESYSPATH, out picked);',
-    '      return picked;',
+    ...(multiple ? [
+      '      IShellItemArray items; dlg.GetResults(out items);',
+      '      try {',
+      '        uint count; items.GetCount(out count); string[] paths = new string[count];',
+      '        for (uint i = 0; i < count; ++i) {',
+      '          IShellItem item; items.GetItemAt(i, out item);',
+      '          try { item.GetDisplayName(SIGDN_FILESYSPATH, out paths[i]); } finally { Marshal.ReleaseComObject(item); }',
+      '        }',
+      '        return paths;',
+      '      } finally { Marshal.ReleaseComObject(items); }',
+    ] : [
+      '      IShellItem item; dlg.GetResult(out item);',
+      '      string picked; item.GetDisplayName(SIGDN_FILESYSPATH, out picked);',
+      '      return picked;',
+    ]),
     '    } finally { Marshal.ReleaseComObject(dlg); }',
     '  }',
     '}',
   ].join('\n');
-  const FOLDER_PICKER_PS_SCRIPT = [
+  const folderPickerScript = multiple => [
     "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'",
     PS_UTF8_OUTPUT_PREAMBLE,
     'Add-Type -AssemblyName System.Windows.Forms',
@@ -595,7 +634,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     "$f.StartPosition = 'CenterScreen'; $f.Show(); $f.Activate()",
     '$picked = $null; $modern = $false',
     "try { Add-Type -TypeDefinition @'",
-    FOLDER_PICKER_CS,
+    folderPickerCS(multiple),
     "'@",
     '  $modern = $true } catch { $modern = $false }',
     'if ($modern) {',
@@ -608,8 +647,21 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     "  if ($d.ShowDialog($f) -eq 'OK') { $picked = $d.SelectedPath }",
     '}',
     '$f.Close()',
-    "if ($picked) { Write-Output ('OK' + [char]9 + $picked) } else { Write-Output 'CANCEL' }",
+    multiple ? "if ($picked) { Write-Output ('MULTI' + [char]9 + (ConvertTo-Json -InputObject @($picked) -Compress)) } else { Write-Output 'CANCEL' }"
+      : "if ($picked) { Write-Output ('OK' + [char]9 + $picked) } else { Write-Output 'CANCEL' }",
   ].join('\n');
+  const FOLDER_PICKER_PS_SCRIPT = folderPickerScript(false), MULTI_FOLDER_SCRIPT = folderPickerScript(true);
+  function parsePickedFolders(output) {
+    const text = String(output || '').trim();
+    if (text.startsWith('MULTI\t')) {
+      try {
+        const paths = JSON.parse(text.slice(6));
+        if (Array.isArray(paths) && paths.length && paths.every(p => typeof p === 'string' && path.isAbsolute(p) && !p.includes('\0'))) return { ok: true, paths };
+      } catch { /* a partial response grants nothing */ }
+      return { ok: false, error: 'Invalid folder picker result' };
+    }
+    return { ok: true, cancelled: true };
+  }
   // 标题 / 起始目录 → 环境变量(纯函数,单测直调)。控制字符剥掉、长度封顶;起始目录只认 `C:\…` / `C:/…` 形的本机盘符绝对路径。
   function folderPickerEnv(opts) {
     const o = opts && typeof opts === 'object' ? opts : {};
@@ -631,8 +683,8 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
       // the PowerShell console — the modal dialog is owned by the STA message loop and still shows.
       result = await runProcess('powershell.exe', [
         '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA',
-        '-EncodedCommand', Buffer.from(FOLDER_PICKER_PS_SCRIPT, 'utf16le').toString('base64'),
-      ], { cwd: os.homedir(), timeoutMs: 120000, env: folderPickerEnv(opts) });
+        '-EncodedCommand', Buffer.from(opts?.multiple === true ? MULTI_FOLDER_SCRIPT : FOLDER_PICKER_PS_SCRIPT, 'utf16le').toString('base64'),
+      ], { cwd: os.homedir(), timeoutMs: 120000, env: folderPickerEnv(opts), folderResults: opts?.multiple === true });
     } catch (e) {
       return { ok: false, error: '无法启动文件夹选择器: ' + (e && e.message || e), hint: '请在文件夹输入框中直接粘贴完整路径' };
     }
@@ -641,6 +693,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     if (result && result.ok === false && !out) {
       return { ok: false, error: String(result.stderr || '选择器不可用').slice(0, 400), hint: '请在文件夹输入框中直接粘贴完整路径' };
     }
+    if (opts?.multiple === true) return parsePickedFolders(result.stdout);
     if (/^CANCEL$/m.test(out) || out === '') return { ok: true, cancelled: true };
     const m = out.match(/^OK\t(.+)$/m);
     if (m && m[1].trim()) return { ok: true, path: path.resolve(m[1].trim()) };
@@ -680,7 +733,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     if (m && m[1].trim()) return { ok: true, path: path.resolve(m[1].trim()) };
     return { ok: true, cancelled: true };
   }
-  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, noteUnanswered, withNativeExitCode, backgroundHeader, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
+  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, noteUnanswered, withNativeExitCode, backgroundHeader, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT, MULTI_FOLDER_SCRIPT, parsePickedFolders });
 })(fs, fsp, path, os, cp, killChildTree, batchSafeSpawn, spawnDetachedChecked, decodeConsoleText);
 ShellScriptHooks.withNativeExitCode = DesktopShell.withNativeExitCode;
 ShellScriptHooks.backgroundHeader = DesktopShell.backgroundHeader;

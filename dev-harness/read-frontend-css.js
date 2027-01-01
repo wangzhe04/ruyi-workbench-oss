@@ -193,7 +193,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将这四层替回 HEAD 复现前值 66590dfa…（算法自证已做）。单独改坏一条规则，D51、F3 和 next-look 均拒绝。
 // 4.0 卡顿复核：layout.css 的「页面本身不滚」只说有外框的那一页（html.is-app、body.is-app），改动对比的独立窗口又能往下滚。其余层未动；替回 HEAD 复现前值 0f715370…。
 // 4.0 卡顿复核：views/steward-avatar.css 会重复的动作加 forwards（播完没被画出来时脚本还找得到它，接着排下一轮）。其余层未动；替回 HEAD 复现前值 05eda447…。
-const LEGACY_STYLES_SHA256 = '350fe0a0b1553fb77d883192cecc26ab27a619649a1c07b769ed4278bec62972';
+// 4.0 folders: the line of folders under the box (.folder-row) in views/workspace.css. Restoring HEAD reproduces 66590dfa… .
+const LEGACY_STYLES_SHA256 = 'bd0316ed8766e7180871a4f52eace6355f9efa321f31246efffe7bf72cb52048';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

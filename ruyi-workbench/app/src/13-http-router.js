@@ -229,7 +229,7 @@ function sessionSkillRecords(registry, skills) {
     const entry = byId.get(id);
     if (!entry) continue;
     byId.delete(id);
-    cleaned.push({ id, source: entry.source || '' });
+    cleaned.push({ id, source: entry.source || '', ...(entry.folderKey ? { folderKey: entry.folderKey } : {}) });
   }
   return cleaned;
 }
@@ -283,8 +283,8 @@ async function setSessionSkillsCore(sessionId, skills) {
   let written;
   try {
     written = await mutateSession(session.id, fresh => {
-      const pinned = new Map((fresh.skills || []).filter(s => s?.source).map(s => [s.id, s.source]));
-      fresh.skills = requested.map(s => ({ id: s.id, source: pinned.get(s.id) || s.source }));
+      const pinned = new Map((fresh.skills || []).filter(s => s?.source).map(s => [s.id, s]));
+      fresh.skills = requested.map(s => pinned.get(s.id) || s);
     }, { writer: 'session_skills' });
   }
   catch (error) {
@@ -1376,7 +1376,6 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const target = await previewTarget(rawPath, q.get('relativeToSession') === '1', session, config);
     if (!target) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
-    const roots = fileAllowedRoots(session, config);
     // 安全走查 W1:非本机 UNC 在 realpath(会去连对方主机)之前拒,除非落在用户配置的 UNC 工作区里。
     if (await remoteUncDenialResolved([rawPath, target], session, config)) return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     // v0.9 F3: check the REALPATH (symlink-resolved) target, not the lexical path. A symlink living inside an
@@ -1394,7 +1393,7 @@ async function handleApi(req, res, pathname) {
     if (await isSensitiveHardlinkAlias(real)) {   // 安全走查 S7:config.json / runtime.json 的硬链接别名
       return send(res, apiFailure('file.internal_data', {}, '该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 403));
     }
-    const realRoots = await Promise.all(roots.map(r => fsp.realpath(r).catch(() => r)));
+    const realRoots = await Promise.all(fileAllowedRoots(session, config, real).map(r => fsp.realpath(r).catch(() => r)));
     if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config)) {
       // 防任意文件读取:第二道闸(GET-token 之外)。不在任何允许根下 → 403。
       return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));

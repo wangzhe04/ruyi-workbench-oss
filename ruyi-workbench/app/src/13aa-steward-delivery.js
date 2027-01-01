@@ -76,7 +76,7 @@ async function stewardDeliveryInspect(file, session, config, budget, keepBytes =
     const real = await fsp.realpath(target).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     if (!real) return { ...file, status: 'missing' };
     await ensureDataRootReal();
-    const roots = await Promise.all(fileAllowedRoots(session, config).map(root => fsp.realpath(root).catch(() => root)));
+    const roots = await Promise.all(fileAllowedRoots(session, config, real).map(root => fsp.realpath(root).catch(() => root)));
     if (!pathWithinAnyRoot(real, roots) || isSensitiveDataPath(target) || isSensitiveDataPath(real) || await isSensitiveHardlinkAlias(real)) return { ...file, status: 'blocked' };
     const handle = await fsp.open(real, 'r');
     try {

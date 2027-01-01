@@ -408,18 +408,20 @@ async function assertFileAccessCeiling(targets) {
   }
   ceiling.assertCurrent();
 }
-// The second folder of a thread, filled by 03ab: has(session); root(session, config, toWrite) '' or its real path; covers(target, session, config) it counts
-// like the thread's own folder; refuses(target, session, config, whole) '' or why nothing is written there; earlier(session) for taking back changes.
-// For the engines: forClaude(session, config, given) { dirs, deny }; named(session, config, text) a command works there; note(session, config, words).
+// The additional folders of a thread, filled by 03ab: has(session); roots(session, config, toWrite, target) their real paths, with target only those around
+// it; covers(target, session, config) it counts like the thread's own folder; refuses(target, session, config, whole) '' or why nothing is written there;
+// earlier(session, target) for taking back changes. For the engines: forClaude(session, config, given) { dirs, deny }; namedRoots(session, config, text, cwd)
+// where a command works; note(session, config, words).
 const SecondFolderHooks = {};
-function fileAllowedRoots(session, config) {
+// target: the real path that is asked about. A thread can have many folders, and those that do not hold it need not be looked at.
+function fileAllowedRoots(session, config, target) {
   const roots = [];
   const push = p => {
     if (typeof p !== 'string' || !p.trim()) return;
     try { roots.push(path.resolve(p.trim())); } catch { /* skip unresolvable */ }
   };
   if (session && typeof session.cwd === 'string') push(session.cwd);
-  push(SecondFolderHooks.root?.(session, config));
+  for (const at of SecondFolderHooks.roots?.(session, config, false, target) || []) push(at);
   if (config && typeof config.defaultWorkspace === 'string') push(config.defaultWorkspace);
   for (const w of (config && Array.isArray(config.recentWorkspaces) ? config.recentWorkspaces : [])) push(w);
   // v2.7 (workspace permissions): trusted workspaces with read access also join the read-root set.
@@ -438,14 +440,14 @@ function fileAllowedRoots(session, config) {
 // is also writable — this is what lets a non-current but explicitly-trusted workspace be written to.
 // recentWorkspaces are intentionally read-only here (LRU history, not an explicit grant). allowOutsideWorkspace
 // bypasses this entire set.
-function workspaceWriteRoots(session, config) {
+function workspaceWriteRoots(session, config, target) {
   const roots = [];
   const push = p => {
     if (typeof p !== 'string' || !p.trim()) return;
     try { roots.push(path.resolve(p.trim())); } catch { /* skip unresolvable */ }
   };
   if (session && typeof session.cwd === 'string') push(session.cwd);
-  push(SecondFolderHooks.root?.(session, config, true));
+  for (const at of SecondFolderHooks.roots?.(session, config, true, target) || []) push(at);
   push(dataRoot());
   for (const w of (config && Array.isArray(config.workspaces) ? config.workspaces : [])) {
     if (w && typeof w === 'object' && w.write !== false) push(w.path);
@@ -822,7 +824,6 @@ async function guardWorkspacePath(rawPath, session, config, opts) {
   if (!rawPath || !path.isAbsolute(rawPath)) return { ok: false, code: 'bad-path', error: '路径必须是绝对路径' };
   const targetRaw = path.resolve(rawPath);
   const target = normalizeGuardPath(targetRaw);
-  const roots = fileAllowedRoots(session, config);
   // 安全走查 W1:非本机 UNC 在任何 I/O(下面的 realpath 会去连对方主机)之前按「不在工作区」拒,除非它落在用户配置的 UNC 工作区里。
   if (await remoteUncDenialResolved([String(rawPath), targetRaw, target], session, config)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR };
   const resolved = await resolveContainmentPath(targetRaw);
@@ -836,7 +837,7 @@ async function guardWorkspacePath(rawPath, session, config, opts) {
   if (opts?.results && await madeForProject(target, real, { session }, config)) return { ok: true, absPath: real };
   if (isSensitiveDataPath(target) || isSensitiveDataPath(real)) return { ok: false, code: 'not-allowed', error: '该路径属于应用内部数据,已禁止访问' };
   if (await isSensitiveHardlinkAlias(real)) return { ok: false, code: 'not-allowed', error: '该路径属于应用内部数据,已禁止访问' };   // 安全走查 S7:硬链接别名
-  const realRoots = await Promise.all(roots.map(r => realpathForContainment(r)));
+  const realRoots = await Promise.all(fileAllowedRoots(session, config, real).map(r => realpathForContainment(r)));
   if (!pathWithinAnyRoot(real, realRoots)) return { ok: false, code: 'not-allowed', error: '路径不在允许的工作区内' };
   return { ok: true, absPath: real };
 }
@@ -1470,7 +1471,7 @@ async function guardFileToolPath(rawPath, ctx, opts) {
     // The actual private destination already passed local-medium proof and every
     // hard floor. Unrelated roots here serve logging only, never authorization.
     if (privateOriginal) return { ok: true, absPath: real };
-    const roots0 = fileAllowedRoots(session, config);
+    const roots0 = fileAllowedRoots(session, config, real);
     const realRoots0 = await Promise.all(roots0.map(r => realpathForContainment(r)));
     if (!pathWithinAnyRoot(real, realRoots0)) logEvent({ kind: 'workspace_boundary', tool, op: write ? 'write' : 'read', decision: wideWrite ? 'allow-wide-mode' : 'allow-config', pathLen: abs.length });
     return { ok: true, absPath: real };
@@ -1478,8 +1479,8 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // opts.rootSet === 'read':写,但包含判定用读根集合(外加 defaultWorkspace / recentWorkspaces / 读授权工作区)——
   // 只给检查点回滚用(安全审计 #8):bridged 写快照当初按读根集合(guardWorkspacePath)入账,回滚写回同一处要认得它;
   // 三层硬地板与受保护数据照旧先拦。
-  const roots = (write && !(opts && opts.rootSet === 'read')) ? workspaceWriteRoots(session, config) : fileAllowedRoots(session, config);
-  if (write && opts?.rootSet === 'read') roots.push(...SecondFolderHooks.earlier?.(session) || []);
+  const roots = (write && !(opts && opts.rootSet === 'read')) ? workspaceWriteRoots(session, config, real) : fileAllowedRoots(session, config, real);
+  if (write && opts?.rootSet === 'read') roots.push(...SecondFolderHooks.earlier?.(session, real) || []);
   const realRoots = [];
   if (privateOriginal) {
     // One matching current grant is sufficient. Do not probe unrelated configured
@@ -1650,12 +1651,19 @@ function bridgedCallWriteTargets(bridgedName, args) {
   return (Array.isArray(steps) ? steps : []).flatMap(step => step && typeof step === 'object'
     ? collectBridgedWriteTargets(step.tool || step.name, { ...step.arguments, ...step.args }) : []);
 }
+// What a name means to Windows where Node reads it in another way: dots and spaces at the end of a name fall away, \??\ is \\?\, \\;<driver>\ goes as well, and \\<this
+// computer under any name>\C$ is C:. The desktop component opens it as Windows does.
+function windowsSpellings(written) {
+  if (process.platform !== 'win32') return [];
+  const at = written.replace(/\//g, '\\').replace(/^\\\?\?\\/, '\\\\?\\').replace(/^\\\\[?.]\\(?:Global\\)?UNC\\/i, '\\\\').replace(/^\\\\(?:;[^\\]*\\)+/, '\\\\').replace(/^\\\\[^\\?.][^\\]*\\([a-z])\$(?=\\|$)/i, '$1:\\');
+  return [at, at.split('\\').map(part => (/^\.{1,2}$/.test(part) ? part : part.replace(/[. ]+$/, ''))).join('\\')];
+}
 async function bridgedWriteSwitchGate(bridgedName, args, ctx) {
   const targets = bridgedCallWriteTargets(bridgedName, args);
   if (!targets.length) return null;
   const config = ctx && ctx.config ? ctx.config : await readConfig().catch(() => ({}));
-  for (const target of targets) {
-    const abs = normalizeGuardPath(path.resolve(target.path)), off = await switchedOffWriteFolder(abs, '', ctx, config, realpathForContainment, target.mode === 'delete');
+  for (const target of targets) for (const abs of new Set([target.path, ...windowsSpellings(target.path)].map(at => normalizeGuardPath(path.resolve(at))))) {
+    const off = await switchedOffWriteFolder(abs, '', ctx, config, realpathForContainment, target.mode === 'delete');
     const held = off ? switchedOffWriteError(off) : SecondFolderHooks.has?.(ctx?.session) && !uncHostAndPath(abs)   // another computer is not asked: such a folder is always here
       ? SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(abs)), ctx.session, config, target.mode === 'delete') : '';
     if (!held) continue;

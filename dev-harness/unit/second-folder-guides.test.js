@@ -12,7 +12,7 @@ const make = (...names) => { const at = path.join(root, ...names); fs.mkdirSync(
 const put = (at, text) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); return at; };
 make('home'); make('data');
 const S = loadServerInternals(['SecondFolder', 'SecondFolderHooks', 'openThread', 'readProjectMemory', 'buildVolatileParts', 'loadSkillRegistry', 'resolveEnabledSkillEntries', 'buildSkillsPromptSection',
-  'secondFolderOf', 'secondNotesFor', 'sessionSkillRecords', 'normalizeConfig', 'flushWorkbenchLogs']);
+  'secondFolderOf', 'secondNotesFor', 'sessionSkillRecords', 'readEnabledSkill', 'normalizeConfig', 'flushWorkbenchLogs']);
 after(async () => { await S.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const settings = (more = {}) => ({ defaultWorkspace: make('default'), workspaces: [], recentWorkspaces: [], locale: 'en-US', ...more });
 const skill = (dir, kind, id, words) => put(path.join(dir, kind, 'skills', id, 'SKILL.md'), `---\nname: ${id}\ndescription: ${words}\n---\nBODY-${words}\n`);
@@ -26,7 +26,7 @@ const prompt = (memory, config) => S.buildVolatileParts(null, [], {}, config, me
 
 test('without a second folder the notes and the request are what they were', async () => {
   const t = await thread(false); put(path.join(t.main, 'CLAUDE.md'), 'OWN'); put(path.join(t.second, 'CLAUDE.md'), 'NOT-MINE');
-  assert.equal(t.folder(), '');
+  assert.deepEqual(t.folder(), []);
   assert.deepEqual(await t.memory(), { text: 'OWN', name: 'CLAUDE.md', truncated: false });
   fs.rmSync(path.join(t.main, 'CLAUDE.md')); assert.equal(await t.memory(), null);
 });
@@ -47,7 +47,7 @@ test('its CLAUDE.md, or else AGENTS.md, reaches the model and says which folder 
 test('16 KB together, the own folder first, and it is said what did not fit', async () => {
   const t = await thread(); put(path.join(t.main, 'CLAUDE.md'), 'a'.repeat(10000)); put(path.join(t.second, 'CLAUDE.md'), 'b'.repeat(10000));
   let memory = await t.memory(); assert.equal(memory.text.length, 10000);
-  assert.ok(memory.second.truncated && memory.second.text.length <= 16384 - 10000 && memory.second.text.length > 6000, String(memory.second.text.length));
+  assert.ok(memory.second[0].truncated && memory.second[0].text.length <= 16384 - 10000 && memory.second[0].text.length > 6000, String(memory.second[0].text.length));
   assert.match(prompt(memory, t.config), /cut off/i);
   put(path.join(t.main, 'CLAUDE.md'), 'a'.repeat(30000)); memory = await t.memory();
   const said = prompt(memory, t.config); assert.ok(!said.includes('bbbb') && /did not fit/.test(said) && said.includes(path.join(t.second, 'CLAUDE.md')), said.slice(-600));
@@ -97,9 +97,9 @@ test('its text cannot forge the end mark or another tag', async () => {
 test('nothing of it is read when reading is off, when it was taken away, or behind a link', async () => {
   const t = await thread(); put(path.join(t.second, 'CLAUDE.md'), 'THEIR'); skill(t.second, '.claude', 'theirs', 'THEIR-SKILL');
   const off = { ...t.config, workspaces: [{ path: t.second, read: false }] };
-  assert.equal(S.secondFolderOf(t.session, off), '');
+  assert.deepEqual(S.secondFolderOf(t.session, off), []);
   assert.ok(!(await S.loadSkillRegistry(t.main, off, null, false, null, S.secondFolderOf(t.session, off))).some(e => e.id === 'theirs'));
-  await S.SecondFolder.remove(t.session.id); assert.equal(t.folder(), ''); assert.equal(await t.memory(), null);
+  await S.SecondFolder.remove(t.session.id); assert.deepEqual(t.folder(), []); assert.equal(await t.memory(), null);
   // A junction inside the second folder can lead anywhere: to a folder where reading is off, to a share that does not answer.
   const away = make('away' + count); put(path.join(away, 'skills', 'far', 'SKILL.md'), '---\nname: far\ndescription: FAR\n---\n'); skill(away, '.ruyi', 'deep', 'DEEP');
   const u = await thread(); fs.symlinkSync(away, path.join(u.second, '.claude'), 'junction'); make(path.basename(path.dirname(u.second)), 'more', '.ruyi', 'skills');
@@ -133,4 +133,26 @@ test('its skills can be switched on; two of the same name both stay; each says i
 
 test('a skill of it that stays switched on everywhere keeps its origin', () => {
   assert.deepEqual(S.normalizeConfig({ residentSkills: [{ id: 'only', source: 'second-folder' }] }).config.residentSkills, [{ id: 'only', source: 'second-folder' }]);
+});
+
+test('all additional guides and skills keep their origin and share one byte budget', async () => {
+  const t = await thread(), other = make('guides', 'two'), last = make('guides', 'three');
+  await S.SecondFolder.add(t.session.id, [other, last]);
+  for (const [i, dir] of [t.main, t.second, other, last].entries()) {
+    put(path.join(dir, 'AGENTS.md'), String(i).repeat(5000));
+    skill(dir, '.ruyi', 'same', String(i));
+  }
+  const memory = await t.memory();
+  assert.deepEqual(memory.second.map(row => row.text.length), [5000, 5000, 1384]);
+  assert.equal(memory.second[2].truncated, true);
+  const notes = await S.secondNotesFor(t.session, t.config, t.main);
+  for (const dir of [t.second, other, last]) assert.ok(notes.includes(dir));
+  const all = await S.loadSkillRegistry(t.main, t.config, null, false, null, t.folder());
+  for (const [i, dir] of [t.second, other, last].entries()) assert.equal(all.find(e => e.id === 'same-folder' + (i+2)).from, dir);
+  t.session.skills = S.sessionSkillRecords(all, ['same-folder2']);
+  const read = () => S.readEnabledSkill({ id: 'same-folder2' }, { session: t.session, config: t.config, workingDir: t.main });
+  assert.equal((await read()).ok, true);
+  await S.SecondFolder.remove(t.session.id, t.second);
+  assert.deepEqual(await S.resolveEnabledSkillEntries(t.session, t.config, t.main, null), []);
+  assert.equal((await read()).ok, false, 'a different folder now occupies the same slot');
 });

@@ -51,6 +51,10 @@ the local files and actions involved.
 
 The workspace identifies the materials and output location for a task. File-tool access also depends on permissions and settings: Ask me every step and Edit files without asking normally enforce configured workspace roots; Smart auto, Fully automatic and the outside-workspace setting allow broader access. Scripts, commands and Ruyi Computer Control (RCC) are not isolated to that folder. **Choosing a folder does not create a sandbox**; check the permission mode and keep your own backups for important material.
 
+Below the input box, the folder icon marks the working folder. Press it to switch folders. Hover over a name for the full path. Press **+ Folder** and hold Ctrl to select several folders in Windows. Older dialogs add one at a time. On the start page this creates a thread first. Before the first message, if you have not chosen a working folder, the first of several selections becomes the working folder. You can also press an editable folder and choose **Make this the working folder**.
+
+Press a name to make the folder read only, or × to remove it. Choose it again in the dialog to restore access or allow changes. The stricter permission applies where folders overlap. Removing a read-only folder also makes overlapping additional folders read only. **Read only limits file tools. Commands and connectors can still change files.** A working folder inside a read-only folder remains writable, and automatic Claude Code actions may still change nearby files. CLAUDE.md or AGENTS.md files share 16 KB in selection order, starting with the working folder. Copies and imports of the conversation omit additional folders.
+
 ### Thread
 
 A thread is one conversation about one piece of work. The left rail, titled Tasks, groups all your threads by

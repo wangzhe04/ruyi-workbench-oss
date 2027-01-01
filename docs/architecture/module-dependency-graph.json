@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 205,
-    "providedSymbols": 6261,
-    "requiredSymbols": 6479,
+    "providedSymbols": 6263,
+    "requiredSymbols": 6489,
     "edges": 1466,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -401,6 +401,7 @@
         "CMD_LINE_SAFE_BUDGET",
         "CMD_TEXT_VALUE_FLAGS",
         "DIRECT_SPAWN_LINE_BUDGET",
+        "addDirArgs",
         "batchCommandLine",
         "batchSafeSpawn",
         "cmdLineBudgetFor",
@@ -663,6 +664,7 @@
         "claudeDesktopEntryGap",
         "claudeDesktopEntryStored",
         "claudeFolderIsOurs",
+        "claudeFolderRules",
         "claudeHandingOver",
         "claudeHandoverMark",
         "claudeHandoverMarks",
@@ -1340,6 +1342,13 @@
           "symbol": "pathWithinRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "SecondFolderHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -2343,7 +2352,6 @@
         "sealedFileOnly",
         "sealedFilesIn",
         "sealedFilesTold",
-        "secondFolderName",
         "secondRows",
         "serializeSessionBody",
         "sessionAssociatedSaveIsTombstoned",
@@ -3519,6 +3527,7 @@
         "wideWriteModeEnabled",
         "windowsFileAssociationExecutable",
         "windowsRegistryString",
+        "windowsSpellings",
         "withFileAccessCeiling",
         "withoutSensitivePaths",
         "workspaceChangeDisplayPath",
@@ -3955,7 +3964,7 @@
       "file": "03ab-second-folder.js",
       "order": 35,
       "layer": "unclassified",
-      "note": "3.4 (plan 171): the second folder of one thread, given by a person in the folder window of Windows (13ca): what may be opened, may it be changed, what the file tools and Claude Code get, kept beside the threads and not in them; fills SecondFolderHooks (03)",
+      "note": "3.4 (plan 171), a list since 4.0: the additional folders of one thread, given by a person in the folder window of Windows (13ca): what may be opened, may it be changed, what the file tools and Claude Code get, kept beside the threads and not in them; fills SecondFolderHooks (03)",
       "provides": [
         "SecondFolder"
       ],
@@ -4110,13 +4119,6 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "normalizeGuardPath",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "pathWithinRoot",
           "kinds": [
             "call"
           ]
@@ -8196,6 +8198,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "claudeFolderRules",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "decodeClaudeCliText",
           "kinds": [
             "call"
@@ -8253,6 +8262,13 @@
         {
           "provider": "01-config.js",
           "symbol": "writeToChild",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "addDirArgs",
           "kinds": [
             "call"
           ]
@@ -13185,6 +13201,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "claudeFolderRules",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "decodeClaudeCliText",
           "kinds": [
             "call"
@@ -13270,6 +13293,13 @@
         {
           "provider": "01c-runtime-flags.js",
           "symbol": "observationRecallEnabled",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "addDirArgs",
           "kinds": [
             "call"
           ]
@@ -44657,7 +44687,7 @@
       "file": "13ca-second-folder.js",
       "order": 177,
       "layer": "unclassified",
-      "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away",
+      "note": "3.4 (plan 171), a list since 4.0: the route of the page for the additional folders of a thread (03ab): the person picks them in the folder window of Windows, makes one read only, takes it away",
       "provides": [
         "secondFolder",
         "secondFolderWindow"
@@ -44689,6 +44719,13 @@
           "symbol": "apiSessionNotFound",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -44783,6 +44820,27 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "updateSessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "privacyInspectionSegment",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "privacyInspectLocalPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "SecondFolderHooks",
           "kinds": [
@@ -44805,9 +44863,23 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -53868,6 +53940,7 @@
       "from": "01-config.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "SecondFolderHooks",
         "existsExecutableAsync",
         "pathWithinRoot"
       ],
@@ -54572,7 +54645,6 @@
         "isProgramFilePath",
         "normalizeAutoexecPath",
         "normalizeGuardPath",
-        "pathWithinRoot",
         "stripWin32VerbatimPrefix",
         "userHomeFolders",
         "userHomePersistenceHit"
@@ -56259,6 +56331,7 @@
         "agentCliLauncherUsable",
         "atomicWriteJson",
         "buildUserEnvelope",
+        "claudeFolderRules",
         "decodeClaudeCliText",
         "effectiveAnthropicEnv",
         "generateSessionMcpConfig",
@@ -56277,6 +56350,7 @@
       "symbols": [
         "CMD_EXE_LINE_LIMIT",
         "CMD_LINE_QUOTE_MARGIN",
+        "addDirArgs",
         "cmdLineBudgetFor",
         "cmdLineBudgetSeam",
         "isBatchLauncher",
@@ -57595,6 +57669,7 @@
         "atomicWriteJson",
         "bootCliPathProbesPending",
         "buildUserEnvelope",
+        "claudeFolderRules",
         "decodeClaudeCliText",
         "detectClaudePath",
         "effectiveAnthropicEnv",
@@ -57622,6 +57697,7 @@
       "from": "07-autonomy.js",
       "to": "01d-win-cmdline.js",
       "symbols": [
+        "addDirArgs",
         "batchSafeSpawn",
         "cmdLineBudgetFor",
         "launchOptions",
@@ -65141,6 +65217,7 @@
         "apiFailure",
         "apiSessionIdInvalid",
         "apiSessionNotFound",
+        "fs",
         "json",
         "path"
       ],
@@ -65165,7 +65242,8 @@
         "ThreadHooks",
         "readSessionHeadResilient",
         "sessionDisplayTitle",
-        "sessionSaveIsTombstoned"
+        "sessionSaveIsTombstoned",
+        "updateSessionMeta"
       ],
       "direction": "backward"
     },
@@ -65173,7 +65251,9 @@
       "from": "13ca-second-folder.js",
       "to": "03-bridge-guard.js",
       "symbols": [
-        "SecondFolderHooks"
+        "SecondFolderHooks",
+        "privacyInspectLocalPath",
+        "privacyInspectionSegment"
       ],
       "direction": "backward"
     },
@@ -65197,7 +65277,9 @@
       "from": "13ca-second-folder.js",
       "to": "04-permission-runtime.js",
       "symbols": [
-        "logEvent"
+        "activeChildren",
+        "logEvent",
+        "turnSettlers"
       ],
       "direction": "backward"
     },
