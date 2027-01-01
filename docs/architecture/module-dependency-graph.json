@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 210,
-    "providedSymbols": 6500,
+    "providedSymbols": 6501,
     "requiredSymbols": 6727,
     "edges": 1506,
     "forwardEdges": 66,
@@ -852,6 +852,7 @@
         "rewriteClaudeDesktopEntry",
         "runWithProvisionalCliPaths",
         "safeSessionId",
+        "sameDesktopPython",
         "sameMcpEntry",
         "sanitizeLastUsedEngineRoute",
         "searchDesktopPython",
