@@ -6,7 +6,7 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, fileBasename, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
+import { $, el, fileBasename, showShort, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta, agentCliShown, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
 import { enabledServices, modelName, serviceName } from './model-catalog.js';
@@ -1909,9 +1909,10 @@ function buildEmptyState() {
   const engLine = el('div', 'empty-engine');
   const dot = el('span', 'empty-eng-dot'); dot.style.background = vis.colorVar;
   const name = modelName(chatProviders(state.config), { ...meta, model: currentModelId() }, t('provider.defaultModel'));
-  engLine.append(dot, el('span', '', t('emptyState.currentEngine', { engine: name.service || engineLabel(), model: name.label })));
+  const words = el('span'), shown = t('emptyState.currentEngine', { engine: name.service || engineLabel(), model: name.label }), id = currentModelId();
+  showShort(words, shown, id && id !== name.label ? `${shown} · ${id}` : shown);
+  engLine.append(dot, words);
   engLine.title = name.full;
-  engLine.setAttribute('aria-label', name.full);
   wrap.appendChild(engLine);
   const folder = fileBasename(state.currentSession?.cwd || state.config?.defaultWorkspace || '');
   wrap.appendChild(el('p', '', folder ? t('emptyState.descriptionIn', { folder }) : t('emptyState.description')));

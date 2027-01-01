@@ -22,7 +22,9 @@ test('live and stored helpers keep the service that answered', async () => {
     const { row, message } = await two.turn([helper('a', { engine: 'openai', model: 'shared', providerId: 'B' }), helped('a'), says('好')]);
     for (const view of [row, two.rowOf(message)]) {
       const line = view.querySelector('.subagent-card .sa-status');
-      assert.match(line.textContent, /Qwen · Service B/);
+      const [read, seen] = line.children;
+      assert.ok(read.classList.contains('sr-only') && read.textContent.endsWith('Qwen · Service B · shared'), 'a screen reader gets the whole name: ' + read.textContent);
+      assert.ok(seen.getAttribute('aria-hidden') === 'true' && seen.textContent.endsWith('Qwen · Service B'), seen.textContent);
       assert.match(line.title, /Qwen · Service B · shared/);
     }
   } finally { config.providers = []; }

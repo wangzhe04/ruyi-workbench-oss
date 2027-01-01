@@ -7,7 +7,7 @@ import { ownCard } from './turn-row.js';
 import { state } from './state.js';
 import { modelName } from './model-catalog.js';
 import { agentCliMeta } from './agent-cli-registry.js';
-import { chatProviders, stewardShortTitle } from './util.js';
+import { chatProviders, showShort, stewardShortTitle } from './util.js';
 
 const taskWords = task => stewardShortTitle(String(task || '').replace(/\s+/g, ' '), 40), nameOf = facts => facts.role || taskWords(facts.task).slice(0, 20);
 // A team names what a helper has made by the beginning of the call that made it (08 deriveNodeOutputs). For the person it is the file in it.
@@ -29,12 +29,10 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
     // Who it is stands behind every word on how it goes.
     function say(words, tone = facts.background ? 'running' : '') {
       const name = facts.model && modelName(chatProviders(state.config), { ...facts, agentCliLabel: facts.engine === 'claude' ? agentCliMeta('claude').label : '' });
-      status.textContent = [words, facts.role && ` · ${facts.role}`, facts.roleClamped && t('chat.subagent.roleClamped'), name && ` · ${name.text}`, facts.driver === 'claude' && t('chat.claudeNative'),
+      const line = model => [words, facts.role && ` · ${facts.role}`, facts.roleClamped && t('chat.subagent.roleClamped'), model && ` · ${model}`, facts.driver === 'claude' && t('chat.claudeNative'),
         facts.dependsOn?.length && t('chat.subagent.dependsOn', { deps: facts.dependsOn.map(called).join(', ') })].filter(Boolean).join('');
-      if (name) {
-        status.title = name.full;
-        status.setAttribute('aria-label', status.textContent.replace(name.text, () => name.full));
-      }
+      showShort(status, line(name && name.text), line(name && name.full));
+      if (name) status.title = name.full;
       status.className = `sa-status ${tone}`.trim();
     }
     // over: the turn has ended, so nothing more is heard here of one that the engine has sent into the background.

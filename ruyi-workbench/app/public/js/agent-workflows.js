@@ -4,7 +4,7 @@
 import { state } from './state.js';
 import { api, apiErrorInfo, wcwToken } from './net.js';
 import { fillServiceModels, readServiceModel, modelName } from './model-catalog.js';
-import { $, el, chatProviders, fmtTokens, toast, stewardShortTitle, workflowTemplateLabel } from './util.js';   // 33 号文 §4：业务名的截短走 util.js 的唯一口径（码点安全，不再 slice 切半代理对）
+import { $, el, chatProviders, fmtTokens, showShort, toast, stewardShortTitle, workflowTemplateLabel } from './util.js';   // 33 号文 §4：业务名的截短走 util.js 的唯一口径（码点安全，不再 slice 切半代理对）
 import { getLocale, hasTranslation, t } from './i18n.js';
 import { agentCliMeta, agentCliShown } from './agent-cli-registry.js';
 import { createWorkbenchDomain } from './workbench.js';
@@ -248,9 +248,9 @@ async function openWorkflowEditor(initialId) {
       const _role=roleById(node.role);const _rc=_role&&_role.color?_role.color:'';if(_rc)card.style.setProperty('--wf-role-color',`var(--role-${_rc}, var(--muted))`);card.appendChild(el('span','wf-role-chip',_role?(_role.label||node.role):(node.role||t('workflow.canvas.noRole'))));
       if (node.model) {
         const name = workflowModelName(node);
-        const mv = el('span', 'wf-node-model', stewardShortTitle(name.text, 18));
+        const mv = el('span', 'wf-node-model');
         mv.title = t('workflow.canvas.model') + name.full;
-        mv.setAttribute('aria-label', mv.title);
+        showShort(mv, stewardShortTitle(name.text, 18), mv.title);
         card.appendChild(mv);
       }
       card.appendChild(el('small','',(node.dependsOn||[]).length?`${t('workflow.canvas.deps', {deps: (node.dependsOn||[]).join(', ')})}`:t('workflow.canvas.startNode')));

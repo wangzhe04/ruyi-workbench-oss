@@ -4,7 +4,7 @@
 import { state } from './state.js';
 import { agentCliMeta } from './agent-cli-registry.js';
 import { modelName } from './model-catalog.js';
-import { $, el, fmtTokens, toast, chatProviders } from './util.js';
+import { $, el, fmtTokens, showShort, toast, chatProviders } from './util.js';
 import { getLocale, t } from './i18n.js';
 import { appendReadHealth, appendRunBlockingReasons, appendRunFaults, hasReadNotice, readQualitySignature } from './run-health.js';
 
@@ -681,11 +681,14 @@ function wbNodeName(run, node) {
   return tag.ordinal ? `${base} ${tag.text}` : `${base} · ${node.id}`;
 }
 // 节点卡 220×88(渗透语言,与 P2 监控卡同族;运行态脉动 + glow)。字段全复用 renderAgentRuns 同源纯函数。
-function wbNodeModel(run, node, tag, cls) {
+function wbModelName(run, node) {
+  if (!node.attemptModel && !node.model) return null;
   const route = node.engine === 'claude' ? { agentCliLabel: agentCliMeta('claude').label } : { providerId: node.providerId || run.providerId };
-  const name = modelName(chatProviders(state.config), { ...route, model: node.attemptModel || node.model });
-  const line = el(tag, cls, name.text);
-  line.title = name.full; line.setAttribute('aria-label', name.full);
+  return modelName(chatProviders(state.config), { ...route, model: node.attemptModel || node.model });
+}
+function wbNodeModel(run, node, tag, cls) {
+  const name = wbModelName(run, node), line = el(tag, cls);
+  showShort(line, name.text, name.full); line.title = name.full;
   return line;
 }
 function wbBuildNode(run, node, p) {
@@ -696,7 +699,8 @@ function wbBuildNode(run, node, p) {
   card.setAttribute('role', 'button'); card.tabIndex = 0;
   card.setAttribute('aria-pressed', node.id === wbState.selectedNodeId ? 'true' : 'false');
   card.title = `${wbNodeName(run, node)} · ${agentRunStatusLabel(disp)}\n${node.task || node.id}`;
-  card.setAttribute('aria-label', t('workflow.node.ariaLabel', { id: String(node.id), status: agentRunStatusLabel(disp) }));
+  // The card is one button with a name of its own, so what stands in it is not read: the model belongs to that name.
+  card.setAttribute('aria-label', [t('workflow.node.ariaLabel', { id: String(node.id), status: agentRunStatusLabel(disp) }), wbModelName(run, node)?.full].filter(Boolean).join(' · '));
   // 头:状态徽标 + 标题(角色名,放不下尾部省略) + 同名区分小签(不收缩,见 wbNodeTag) + 引擎徽标
   const hd = el('div', 'wb-node-hd');
   hd.appendChild(el('span', 'wb-badge', agentStatusIcon(disp)));

@@ -105,3 +105,17 @@ test('two services of the same name are told apart by their host, also where the
     assert.notEqual(said[0], said[1], said.join(' / ')); assert.ok(said.every(text => [...text].length <= most), said.join(' / '));
   }
 });
+
+test('the whole name of a model is there for a screen reader as words, not as a label on a plain span or div', async () => {
+  const { openPage, PUBLIC } = require('../lib/page-dom'), page = openPage(), { showShort } = await page.load('util.js');
+  const line = page.document.createElement('span'), said = () => line.children.map(node => [node.className, node.getAttribute('aria-hidden'), node.textContent]);
+  showShort(line, 'Qwen', 'Qwen · Relay · qwen-3'); assert.deepEqual(said(), [['sr-only', null, 'Qwen · Relay · qwen-3'], ['', 'true', 'Qwen']]);
+  showShort(line, 'Qwen', 'Qwen'); assert.deepEqual([said(), line.textContent], [[], 'Qwen'], 'once is enough when both are the same');
+  const fs = require('node:fs'), path = require('node:path'), read = file => fs.readFileSync(path.join(PUBLIC, 'js', file), 'utf8');
+  for (const file of ['agent-workflows.js', 'navigation-controls.js', 'session-experience.js', 'turn-crew.js', 'workbench.js']) {
+    const source = read(file); assert.match(source, /showShort\(/, file);
+    for (const [, node] of source.matchAll(/(\w+)\.setAttribute\('aria-label', [^;]*\.full\b/g)) {
+      assert.ok(new RegExp(`\\b${node}\\.setAttribute\\('role'`).test(source), `${file}: ${node} is no control and has no role`);
+    }
+  }
+});

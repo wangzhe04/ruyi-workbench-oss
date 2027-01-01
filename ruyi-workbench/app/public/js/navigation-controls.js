@@ -9,7 +9,7 @@ import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.
 // EC-D：命令面板、模型/能力弹层、模态、页签与工具栏布局领域。
 import { state } from './state.js';
 import { api } from './net.js';
-import { $, el, fmtTokens, parseContextWindow, toast, chatProviders, dropHiddenSearch, hiddenRailSearch } from './util.js';
+import { $, el, fmtTokens, parseContextWindow, showShort, toast, chatProviders, dropHiddenSearch, hiddenRailSearch } from './util.js';
 import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js'; import { createSettingsUnsaved } from './settings-unsaved.js';
 import { followSemanticRuntimeStatus, paintSemanticStatus, showComponentEntryGap } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
@@ -550,9 +550,9 @@ function openContextPopover() {
       })));
     }
     const currentName = modelName(chatProviders(state.config), { ...currentEngineMeta(), model: currentModelId() }, t('common.default'));
-    const source = el('div', 'ctx-pop-src muted', `${t('ctx.currentModel', { model: currentName.text })} · ${t('ctx.limitSource', {src: srcLabel})}`);
+    const source = el('div', 'ctx-pop-src muted'), sourceOf = model => `${t('ctx.currentModel', { model })} · ${t('ctx.limitSource', {src: srcLabel})}`;
     source.title = currentName.full;
-    source.setAttribute('aria-label', source.textContent.replace(currentName.text, () => currentName.full));
+    showShort(source, sourceOf(currentName.text), sourceOf(currentName.full));
     wrap.appendChild(source);
     // v1.4.1: 端点未报告真实上限时(名称推测),明确提示可能不准 + 手动锁定仅对当前模型生效。
     if (manual <= 0 && srcLabel === t('ctx.sourceLabel.guessed')) {
