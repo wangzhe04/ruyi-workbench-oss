@@ -66,6 +66,23 @@ function makeEffortControl({ providerMode, row, levels, current }) {
   return { control, select };
 }
 
+// Every model of every service, for a list that has no groups.
+function modelsOfAllServices() {
+  const services = enabledServices(chatProviders(state.config));
+  return services.flatMap(provider => {
+    const service = serviceName(services, provider);
+    return providerModels(provider).map(model => ({ id: provider.id + String.fromCharCode(31) + model.id, label: service + ' / ' + model.label }));
+  });
+}
+// Which model it is that has this much room, and who says so.
+function modelAndLimit(route, src) {
+  const name = modelName(chatProviders(state.config), route, t('common.default')), line = el('div', 'ctx-pop-src muted');
+  const says = model => `${t('ctx.currentModel', { model })} · ${t('ctx.limitSource', { src })}`;
+  line.title = name.full;
+  showShort(line, says(name.text), says(name.full));
+  return line;
+}
+
 export function createNavigationControlsDomain({
   apiErrText = error => String(error && error.message || error || ''),
   newSession = async () => {}, refreshSessions = async () => {},
@@ -225,10 +242,7 @@ function renderPalette() {
     const item = el('div', `palette-item ${selected ? 'sel' : ''}`);
     item.id = 'paletteItem' + i; item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(selected));
     if (a.state) item.dataset.state = a.state;
-    if (a.modelTitle) {
-      item.title = a.modelTitle;
-      item.setAttribute('aria-label', [a.label, a.modelId, a.hint].filter(Boolean).join(' · '));
-    }
+    if (a.modelTitle) { item.title = a.modelTitle; item.setAttribute('aria-label', [a.label, a.modelId, a.hint].filter(Boolean).join(' · ')); }
     item.append(el('span', 'p-label', a.label), el('span', 'p-hint', a.hint));
     item.onclick = () => { closeModal('paletteModal'); a.run(); };
     list.appendChild(item);
@@ -549,11 +563,7 @@ function openContextPopover() {
         read: fmtTokens(cache.read), input: fmtTokens(cache.input), pct: ratio, calls: cache.calls,
       })));
     }
-    const currentName = modelName(chatProviders(state.config), { ...currentEngineMeta(), model: currentModelId() }, t('common.default'));
-    const source = el('div', 'ctx-pop-src muted'), sourceOf = model => `${t('ctx.currentModel', { model })} · ${t('ctx.limitSource', {src: srcLabel})}`;
-    source.title = currentName.full;
-    showShort(source, sourceOf(currentName.text), sourceOf(currentName.full));
-    wrap.appendChild(source);
+    wrap.appendChild(modelAndLimit({ ...currentEngineMeta(), model: currentModelId() }, srcLabel));
     // v1.4.1: 端点未报告真实上限时(名称推测),明确提示可能不准 + 手动锁定仅对当前模型生效。
     if (manual <= 0 && srcLabel === t('ctx.sourceLabel.guessed')) {
       wrap.appendChild(el('div', 'ctx-pop-hint muted', t('ctx.pop.hint')));
@@ -600,13 +610,7 @@ function openContextPopover() {
     const selectedProvider = String(state.config?.compactProviderId || '');
     const selectedModel = String(state.config?.compactModel || '');
     bindModelSelect(compactSelect, {
-      models: () => {
-        const services = enabledServices(chatProviders(state.config));
-        return services.flatMap(provider => {
-          const service = serviceName(services, provider);
-          return providerModels(provider).map(model => ({ id: provider.id + String.fromCharCode(31) + model.id, label: service + ' / ' + model.label }));
-        });
-      },
+      models: modelsOfAllServices,
       value: selectedProvider && selectedModel ? selectedProvider + String.fromCharCode(31) + selectedModel : '',
       emptyLabel: defaultName, labelOnly: true,
     });

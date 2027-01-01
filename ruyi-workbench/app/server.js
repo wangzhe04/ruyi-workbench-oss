@@ -76561,6 +76561,21 @@ async function retryFailedAgentNode(args) {
     return result.ok ? { ...result, nodeId, background: true, remaining: plan.failure.remaining - 1, ...(moved.notes ? { notes: moved.notes } : {}) } : result;
   } finally { pendingAgentNodeRetries.delete(runId); }
 }
+// The service of a step is settled before the start (08 planNodeProviders). Its role may have changed since that was confirmed: never acquire a new
+// destination here. -> the refusal, or null.
+function unsettledService(config, raw, role) {
+  const inheritsRole = !raw.model || raw.model === 'inherit';
+  if (raw.providerId ? resolveProvider(config, raw.providerId) : !(inheritsRole && role?.providerId)) return null;
+  const problem = unavailableAgentModel(config, raw.providerId || role.providerId, inheritsRole ? role?.models?.openai : raw.model);
+  return { ok: false, reason: 'provider_unavailable', error: problem.message, problem, startedCount: 0 };
+}
+
+// A service that was chosen stays chosen with another model of it; one that is named for this retry is a choice, too.
+function takeRetryRoute(node, route) {
+  if (route.named) node.savedService = true; else if (node.providerId !== route.provider) delete node.savedService;
+  node.engine = route.engine; node.providerId = route.provider; node.model = route.model; delete node.staleModel;
+}
+
 async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, admissionSignal = parentCtrl?.signal, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup, startedBy = 'assistant' }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
@@ -76634,12 +76649,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const n = nodes.find(item => item.id === nodeId);
       const record = { at: nowIso(), attempt, from, to, errorClass: retryPlan.failure.errorClass, amended: !!taskAmend, confirmed: retryPlan.confirmed };
       n.retryHistory = [...(n.retryHistory || []), record];
-      for (const route of retryPlan.scope.routes) {
-        const member = nodes.find(item => item.id === route.nodeId);
-        // A service that was chosen stays chosen with another model of it; one that is named for this retry is a choice, too.
-        if (route.named) member.savedService = true; else if (member.providerId !== route.provider) delete member.savedService;
-        member.engine = route.engine; member.providerId = route.provider; member.model = route.model; delete member.staleModel;
-      }
+      for (const route of retryPlan.scope.routes) takeRetryRoute(nodes.find(item => item.id === route.nodeId), route);
       if (taskAmend) n.retryAmendment = taskAmend; else delete n.retryAmendment;
       const jobs = rlinkPendingJobIds(n);
       if (jobs.length) n.rlinkPendingJobs = jobs; else delete n.rlinkPendingJobs;
@@ -76753,12 +76763,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       // this only ever read role.models.openai, so a Claude-side per-role model was silently ignored.
       const engine = raw.engine === 'claude' || raw.engine === 'openai' ? raw.engine : defaultRoute.engine;
       const own = engine === 'openai' && raw.providerId ? resolveProvider(config, raw.providerId) : null;
-      // A role may have changed since the provider confirmation. Never acquire a new destination here.
-      const inheritsRole = !raw.model || raw.model === 'inherit';
-      if (engine === 'openai' && ((raw.providerId && !own) || (inheritsRole && !raw.providerId && role?.providerId)) && !nodeCallsNoModel(wait, gate)) {
-        const problem = unavailableAgentModel(config, raw.providerId || role.providerId, inheritsRole ? role?.models?.openai : raw.model);
-        return { ok: false, reason: 'provider_unavailable', error: problem.message, problem, startedCount: 0 };
-      }
+      const unsettled = engine === 'openai' && unsettledService(config, raw, role); if (unsettled && !nodeCallsNoModel(wait, gate)) return unsettled;
       const roleModel = role && role.models && (engine === 'claude' ? (role.models.claude !== 'inherit' && role.models.claude) : role.models.openai);
       // 52x: openai 节点用子 agent 优先端点(跨 provider)挑模型,与运行时 subProvider 一致,防 tier 用主 provider 池挑模型送 subProvider 跑 404
       const matProvider = own || (engine === 'openai' ? (defaultRoute.provider || provider) : provider);
@@ -107202,11 +107207,10 @@ async function handleApi(req, res, pathname) {
       isPkg: isPkg(), ...(agentCliSearching || sought ? { agentCliSearching: true } : {}),   // neither found nor missing yet: the page says so and asks again
       config: configForPage(config), // F2: never emit plaintext provider api keys in the response
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
-      permissionModes: PERMISSION_MODES,
+      permissionModes: PERMISSION_MODES, claudeLedgerSource: claudeLedgerSource(config),
       ...conversationStatus,
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
-      claudeLedgerSource: claudeLedgerSource(config),
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
       detectedClaudePath: detectClaudePath(),
       agentCliDrivers: offeredAgentClis().map(d => ({ ...d, path: selectedAgentCli({ ...config, agentCliType: d.id }).detected })),

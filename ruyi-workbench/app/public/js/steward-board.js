@@ -282,6 +282,13 @@ function quietCalls(api, stopSteward) {
     stopDrive: async sessionId => (await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId, action: 'stop' }) }))?.ok === true };
 }
 
+function feedChips(chips, session, worthPrinting) {
+  chips.setSession(session, false);   // 判据读它画上去的 .is-pinned，所以先喂
+  const worth = worthPrinting();
+  if (worth) chips.setSession(session);
+  return worth;
+}
+
 export function createStewardBoard({
   api = async () => null,
   state = null,
@@ -966,11 +973,7 @@ export function createStewardBoard({
   }
   // 这一行的 chip 喂当前会话，并回答「这一拍印不印」；只有要印的才重画自己的字。新建行与复用行都走这里。
   function railRowChips(row, chipHost) {
-    const chips = chipsFor(String(row.sessionId || ''));
-    chips.setSession(sessionForRow(row), false);   // 判据读它画上去的 .is-pinned，所以先喂
-    const worth = chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost);
-    if (worth) chips.setSession(sessionForRow(row));
-    return worth;
+    return feedChips(chipsFor(String(row.sessionId || '')), sessionForRow(row), () => chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost));
   }
 
   // F5a：动作 = 图标 ＋ 原来那句人话（不做纯图标 —— 停止／回退这类动作不该让人靠猜）。

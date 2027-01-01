@@ -714,6 +714,18 @@ function paintChipValue(chip, value, model, detail) {
   }
 }
 
+function nameOfRoute(route, services, modelOptions, fallback) {
+  const cli = route.engine === 'agent' ? agentCliMeta(route.agentCliType).label : '';
+  const modelLabel = cli && modelOptions(route).find(o => o.id === route.model)?.label;
+  return modelName(services, { ...route, agentCliLabel: cli, modelLabel }, fallback);
+}
+function usageLine(t, { usage }) {
+  if (!usage) return '';
+  if (!(usage.days >= 0)) return tPlural(t, 'stewardShell.chips.usageTurns', usage.turns, { turns: usage.turns });
+  const when = usage.days === 0 ? t('stewardShell.chips.usedToday') : tPlural(t, 'stewardShell.chips.usedDaysAgo', usage.days, { days: usage.days });
+  return tPlural(t, 'stewardShell.chips.usageLine', usage.turns, { when, turns: usage.turns });
+}
+
 export function createQuickSwitchChips({
   api = async () => null,
   t = key => key,
@@ -925,11 +937,7 @@ export function createQuickSwitchChips({
 
   // ── 引擎菜单 ──────────────────────────────────────────────────────────────────
   const services = () => enabledServices(chatProviders(config()));
-  function routeName(route) {
-    const cli = route.engine === 'agent' ? agentCliMeta(route.agentCliType).label : '';
-    const modelLabel = cli && modelOptions(route).find(o => o.id === route.model)?.label;
-    return modelName(services(), { ...route, agentCliLabel: cli, modelLabel }, t('stewardShell.chips.modelDefault'));
-  }
+  const routeName = route => nameOfRoute(route, services(), modelOptions, t('stewardShell.chips.modelDefault'));
   function engineOptions() {
     // 每个能选的命令行引擎一项（登记顺序），key 形如 'agent:<id>'。
     const options = offeredAgentCliIds(config()).map(id => ({ key: 'agent:' + id, label: agentCliMeta(id).label, route: { engine: 'agent', agentCliType: id, model: '' } }));
@@ -1002,12 +1010,6 @@ export function createQuickSwitchChips({
   // 骨架（button / role / aria-checked / dataset / 标签→徽标→副行的落位 / onclick）与 2.0 顶栏的模型弹层
   // 是【同一份】model-menu.js（32 号文 §4）：这里只交类名与四个挂点 —— 搜索高亮的标签节点、额外属性、
   // 「默认」徽标、用量副行。容器、开合（closeMenu/toggleMenu）与写盘（patchSession）都不在本函数里。
-  function usageLine({ usage }) {
-    if (!usage) return '';
-    if (!(usage.days >= 0)) return tPlural(t, 'stewardShell.chips.usageTurns', usage.turns, { turns: usage.turns });
-    const when = usage.days === 0 ? t('stewardShell.chips.usedToday') : tPlural(t, 'stewardShell.chips.usedDaysAgo', usage.days, { days: usage.days });
-    return tPlural(t, 'stewardShell.chips.usageLine', usage.turns, { when, turns: usage.turns });
-  }
   function modelRow(row, route) {
     if (route.engine === 'openai') route = { engine: 'openai', providerId: row.group, model: route.model };
     return buildModelMenuRow({
@@ -1029,7 +1031,7 @@ export function createQuickSwitchChips({
         } : {}),
         attrs: model => ({
           role: 'menuitemradio',
-          title: model.title, 'aria-label': [model.title, model.isDefault && t('stewardShell.chips.modelDefault'), usageLine(model)].filter(Boolean).join(' · '),
+          title: model.title, 'aria-label': [model.title, model.isDefault && t('stewardShell.chips.modelDefault'), usageLine(t, model)].filter(Boolean).join(' · '),
           'aria-checked': model.current ? 'true' : 'false',
           dataset: { modelId: model.id, providerId: model.group, ...(model.nonText ? { modelNonText: '1' } : {}) },
         }),
@@ -1047,7 +1049,7 @@ export function createQuickSwitchChips({
           return label;
         },
         badge: model => (model.isDefault ? { className: 'steward-chip-badge', text: t('stewardShell.chips.modelDefault') } : null),
-        hint: model => (model.usage ? { className: 'steward-chip-option-hint', text: usageLine(model) } : null),
+        hint: model => (model.usage ? { className: 'steward-chip-option-hint', text: usageLine(t, model) } : null),
       },
     });
   }

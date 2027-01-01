@@ -262,6 +262,15 @@ function markSummaryRowsReverted(card, { reverted = [], failed = [] }, revealArt
   refreshSummary(card);
 }
 
+// "Current engine: <service> · <model>" of the empty page; the id of the model where its name does not say it.
+function engineInWords(route, engine) {
+  const name = modelName(chatProviders(state.config), route, t('provider.defaultModel')), words = el('span');
+  const shown = t('emptyState.currentEngine', { engine: name.service || engine, model: name.label });
+  showShort(words, shown, route.model && route.model !== name.label ? `${shown} · ${route.model}` : shown);
+  words.title = name.full;
+  return words;
+}
+
 export function createSessionExperienceDomain({
   openChangeDiff = null,
   rememberMessagesStamp = () => {}, wordsSeen = () => {}, headSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // headSeen：手里换了一份线程，线程头与框下面那两句跟着重画（thread-head.js）。 follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
@@ -339,8 +348,7 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   apiErrText,
   getLocale, setLocale, tCount, autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)),
   commandLine: () => { if (!agentCliShown(state.config)) return null; const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
-  serviceName: provider => serviceName(enabledServices(chatProviders(state.config)), provider),
-  providerDraftFromPreset,
+  providerDraftFromPreset, serviceName: provider => serviceName(enabledServices(chatProviders(state.config)), provider),
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
   pickWorkspace: opts => pickWorkspaceNative(opts),
@@ -1908,11 +1916,7 @@ function buildEmptyState() {
   const vis = engineVisual(meta);
   const engLine = el('div', 'empty-engine');
   const dot = el('span', 'empty-eng-dot'); dot.style.background = vis.colorVar;
-  const name = modelName(chatProviders(state.config), { ...meta, model: currentModelId() }, t('provider.defaultModel'));
-  const words = el('span'), shown = t('emptyState.currentEngine', { engine: name.service || engineLabel(), model: name.label }), id = currentModelId();
-  showShort(words, shown, id && id !== name.label ? `${shown} · ${id}` : shown);
-  engLine.append(dot, words);
-  engLine.title = name.full;
+  engLine.append(dot, engineInWords({ ...meta, model: currentModelId() }, engineLabel()));
   wrap.appendChild(engLine);
   const folder = fileBasename(state.currentSession?.cwd || state.config?.defaultWorkspace || '');
   wrap.appendChild(el('p', '', folder ? t('emptyState.descriptionIn', { folder }) : t('emptyState.description')));

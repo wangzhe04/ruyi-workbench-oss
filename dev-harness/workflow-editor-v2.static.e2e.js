@@ -35,7 +35,7 @@ ok(/t\('workflow\.canvas\.currentEffect\.node'\)/.test(src) &&
   zh['workflow.canvas.currentEffect.role'].startsWith('当前生效：角色默认') &&
   zh['workflow.canvas.currentEffect.global'].startsWith('当前生效：全局默认'), 'A1 有效继承链 hint 三态（节点/角色/全局）');
 ok(/function roleModelFor\(roleId,eng\)/.test(src) && /function globalModelFor\(eng\)/.test(src), 'A1 继承链解析：角色默认 / 全局默认 各有解析器');
-ok(/node\.model\s*=\s*engine\.value\s*\?\s*modelVal\s*:\s*inheritedModel/.test(src) && src.includes("!node.engine && !node.providerId ? node.model || '' : ''"), 'A1 保存回写 node.model（切到自动时清空，旧模板原有的自动模型保留）');
+ok(/node\.model\s*=\s*engine\.value\s*\?\s*modelVal\s*:\s*nodeModel\.inherited/.test(src) && src.includes("!node.engine && !node.providerId ? node.model || '' : ''"), 'A1 保存回写 node.model（切到自动时清空，旧模板原有的自动模型保留）');
 
 // ───────────── A2 补三字段：质量门 / 迭代预算 / 工具权限 ─────────────
 ok(/\['cross_review',t\('workflow\.gate\.crossReview'\)\]/.test(src) &&

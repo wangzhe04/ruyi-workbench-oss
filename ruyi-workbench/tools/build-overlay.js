@@ -218,6 +218,7 @@ const PAYLOAD_FILES = [
   // 58 号方案批 1:前端服务商线协议登记表(provider-settings 静态 import)—— 漏登记即离线包白屏(43e 同款)。
   'app/public/js/provider-api-styles.js',
   'app/public/js/agent-workflows.js',
+  'app/public/js/workflow-node-model.js',
   // 32 号文 §4：2.0 顶栏模型弹层与 3.0 管家壳的模型菜单行【共用】的构造件 —— 两壳都在 import，
   // 漏登记即离线包白屏（43e 同款事故）。
   'app/public/js/model-menu.js',

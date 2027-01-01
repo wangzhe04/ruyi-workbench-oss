@@ -281,6 +281,9 @@ function keepModelCaps(next, previous) {
   return out;
 }
 
+// A service that is saved, by the name that tells it from another one of the same name.
+const savedServiceName = provider => serviceName(state.config?.providers || [], provider);
+
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -457,8 +460,6 @@ function isProviderMode() {
   return currentConversationRoute().engine === 'openai';
 }
 // The active provider object (or null in Claude mode / if the id is missing).
-// A service that is saved, by the name that tells it from another one of the same name.
-const savedServiceName = provider => serviceName(state.config?.providers || [], provider);
 function activeProviderObj() {
   if (!isProviderMode()) return null;
   const route = currentConversationRoute();

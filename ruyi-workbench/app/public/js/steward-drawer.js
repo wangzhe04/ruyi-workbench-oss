@@ -1932,8 +1932,7 @@ export function createStewardDrawer({
     if (!run || !runControlAction(run)) { note(t(runTextKeys('v3').noPausableRun)); return; }
     const result = await stewardThreadRunAction({ api, sessionId, runId: run.id, action });
     if (!result || result.ok !== true) { failNote(result && result.error); return; }
-    const moved = runMovedText(result, t); if (moved) note(moved);
-    await refreshOnce();
+    if (result.serviceMoved) note(runMovedText(result, t)); await refreshOnce();
   }
 
   // 121-K6b（§2.6 排队那一段的两枚按钮）。

@@ -418,8 +418,7 @@ export function createOnboardingWizardDomain({
   el = (tag) => ({ tag }),
   t = key => key,
   tCount = (key, count) => t(key + '.other', { count }),
-  autoSelf = () => false,
-  serviceName = undefined,   // model-catalog.js, for the saved services
+  autoSelf = () => false, serviceName = undefined,   // serviceName: model-catalog.js, for the saved services
   toast = () => {},
   apiErrText = error => String((error && error.message) || error || ''),
   getLocale = () => 'zh-CN',

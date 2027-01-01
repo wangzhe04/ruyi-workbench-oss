@@ -3,8 +3,8 @@
 // EC-D：Agent 工作流编辑、运行监控与 Workbench 适配领域。
 import { state } from './state.js';
 import { api, apiErrorInfo, wcwToken } from './net.js';
-import { fillServiceModels, readServiceModel, modelName } from './model-catalog.js';
-import { $, el, chatProviders, fmtTokens, showShort, toast, stewardShortTitle, workflowTemplateLabel } from './util.js';   // 33 号文 §4：业务名的截短走 util.js 的唯一口径（码点安全，不再 slice 切半代理对）
+import { nodeModelField, workflowModelName } from './workflow-node-model.js';
+import { $, el, fmtTokens, showShort, toast, stewardShortTitle, workflowTemplateLabel } from './util.js';   // 33 号文 §4：业务名的截短走 util.js 的唯一口径（码点安全，不再 slice 切半代理对）
 import { getLocale, hasTranslation, t } from './i18n.js';
 import { agentCliMeta, agentCliShown } from './agent-cli-registry.js';
 import { createWorkbenchDomain } from './workbench.js';
@@ -219,26 +219,6 @@ async function openWorkflowEditor(initialId) {
   let validateTimer=null;
   function scheduleValidate(){ clearTimeout(validateTimer); validateTimer=setTimeout(()=>{ const r=validateDraft(); lastProblems=r.problems; graph.querySelectorAll('.workflow-node-card').forEach(c=>c.classList.toggle('wf-node-invalid',r.bad.has(c.dataset.nodeId))); if(r.problems.length){ problemChip.hidden=false; problemChip.textContent='⚠ '+r.problems.length+t('workflow.canvas.issueCount'); } else problemChip.hidden=true; }, 300); }
   function roleById(id){ return roles.find(r=>r.id===id)||null; }
-  function engineModelOptions(eng){
-    if(eng==='claude'){ const out=[],seen=new Set(); for(const raw of (state.config.extraModels||[])){ const parts=String(raw).split('|'); const v=(parts[0]||'').trim(); if(v&&!seen.has(v)){ seen.add(v); out.push({value:v,label:(parts[1]||'').trim()||v}); } } for(const id of (state.config.knownModels||[])){ const v=String(id||'').trim(); if(v&&!seen.has(v)){ seen.add(v); out.push({value:v,label:v}); } } for(const m of ((state.status&&state.status.models)||[])){ const v=String(m.id||'').trim(); if(v&&!seen.has(v)){ seen.add(v); out.push({value:v,label:m.label||v}); } } return out; }
-    return [];
-  }
-  function workflowModelName(choice) {
-    if (!choice.model) return { text: '', full: '' };
-    if (choice.engine === 'claude') return modelName(chatProviders(state.config), { model: choice.model, agentCliLabel: agentCliMeta('claude').label });
-    if (choice.providerId) return modelName(chatProviders(state.config), choice);
-    const text = t('modelMenu.followsService', { model: choice.model });
-    return { text, full: text };
-  }
-  function roleModelFor(roleId,eng) {
-    const role = roleById(roleId), model = role?.models?.[eng];
-    return model && model !== 'inherit' ? workflowModelName({ engine: eng, model, providerId: role.providerId }).text : '';
-  }
-  function globalModelFor(eng) {
-    if (eng !== 'openai') return state.config.model || '';
-    const provider = chatProviders(state.config).find(p => p.id === state.config.subagentPreferredProvider) || activeProviderObj();
-    return workflowModelName({ providerId: provider?.id, model: state.config.subagentPreferredModel || provider?.subagentModel || provider?.model }).text;
-  }
   if(modalEl) modalEl.addEventListener('keydown',e=>{ const tag=(e.target&&e.target.tagName)||''; if(/^(INPUT|TEXTAREA|SELECT)$/.test(tag)) return; if(e.key==='Delete'){ if(selectedEdge){ e.preventDefault(); edgeDeleteBtn.click(); } else if(selectedId){ e.preventDefault(); deleteBtn.click(); } } else if((e.ctrlKey||e.metaKey)&&(e.key==='z'||e.key==='Z')){ e.preventDefault(); undo(); } });
   function fitView(){ if(!draft.nodes.length) return; let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity; for(const n of draft.nodes){ const x=n.position?.x||0,y=n.position?.y||0; a=Math.min(a,x); b=Math.min(b,y); c=Math.max(c,x+210); d=Math.max(d,y+96); } const cx=(a+c)/2,cy=(b+d)/2; graph.scrollTo({left:Math.max(0,cx-graph.clientWidth/2),top:Math.max(0,cy-graph.clientHeight/2),behavior:'smooth'}); }
   function clientToCanvas(cx,cy){ const r=graph.getBoundingClientRect(); return { x:cx-r.left+graph.scrollLeft, y:cy-r.top+graph.scrollTop }; }
@@ -297,57 +277,7 @@ async function openWorkflowEditor(initialId) {
     const role=document.createElement('select'); { const empty=document.createElement('option'); empty.value=''; empty.textContent=t('workflow.canvas.noRole'); role.appendChild(empty); for(const r of roles){ const o=document.createElement('option'); o.value=r.id; o.textContent=r.label||r.id; role.appendChild(o); } if(node.role&&!roles.some(r=>r.id===node.role)){const kept=document.createElement('option');kept.value=node.role;kept.textContent=node.role;role.appendChild(kept);} role.value=node.role||''; }
     // ── 执行 ──
     const engine=document.createElement('select'); for(const [v,label] of [['',t('workflow.canvas.autoEngine')],['openai',t('workflow.canvas.serviceEngine')],...(agentCliShown(state.config)||node.engine==='claude'?[['claude',agentCliMeta('claude').label]]:[])]){ const o=document.createElement('option'); o.value=v; o.textContent=label; engine.appendChild(o); } engine.value=node.engine||(node.providerId?'openai':'');
-    const inheritedModel = !node.engine && !node.providerId ? node.model || '' : '';
-    const model=document.createElement('select');
-    const modelCustom=document.createElement('input'); modelCustom.className='wf-model-custom'; modelCustom.placeholder=t('workflow.canvas.customModelPlaceholder'); modelCustom.style.display='none';
-    const modelHint=el('div','wf-model-hint');
-    function currentModelChoice() {
-      if (model.value === '__custom') return { model: modelCustom.value.trim() };
-      return engine.value === 'openai' ? readServiceModel(model.value) : { model: model.value };
-    }
-    function updateModelHint() {
-      const eng = engine.value;
-      if (!eng) {
-        modelHint.textContent = inheritedModel ? workflowModelName({ model: inheritedModel }).text : t('workflow.canvas.engineAutoHint');
-        return;
-      }
-      const chosen = currentModelChoice();
-      if (chosen.model) {
-        modelHint.textContent = t('workflow.canvas.currentEffect.node') + workflowModelName({ ...chosen, engine: eng }).text;
-        return;
-      }
-      const rm = roleModelFor(role.value, eng);
-      if (rm) { modelHint.textContent = t('workflow.canvas.currentEffect.role') + rm; return; }
-      const g = globalModelFor(eng);
-      modelHint.textContent = g ? t('workflow.canvas.currentEffect.global') + g : t('workflow.canvas.currentEffect.engine');
-    }
-    function rebuildModelOptions(resetForeign) {
-      const eng = engine.value, saved = resetForeign ? {} : node;
-      model.textContent = ''; modelCustom.value = '';
-      if (eng === 'openai') {
-        fillServiceModels(model, chatProviders(state.config), saved, t('workflow.canvas.inherit'), t);
-      } else {
-        const inh=document.createElement('option'); inh.value=''; inh.textContent=t('workflow.canvas.inherit'); model.appendChild(inh);
-        for (const m of engineModelOptions(eng)) {
-          const o = document.createElement('option'); o.value = m.value; o.textContent = m.label; model.appendChild(o);
-        }
-      }
-      const cus=document.createElement('option'); cus.value='__custom'; cus.textContent=t('common.custom'); model.appendChild(cus);
-      model.disabled = false;
-      if (!eng) { model.value=''; model.disabled=true; }
-      else if (eng === 'claude') {
-        const cur = saved.model || '';
-        if ([...model.options].some(o => o.value === cur)) model.value = cur;
-        else { model.value = '__custom'; modelCustom.value = cur; }
-      }
-      modelCustom.style.display = model.value === '__custom' ? '' : 'none';
-      updateModelHint();
-    }
-    model.onchange=()=>{ modelCustom.style.display = model.value==='__custom' ? '' : 'none'; if(model.value==='__custom') modelCustom.focus(); updateModelHint(); };
-    modelCustom.oninput=updateModelHint;
-    engine.onchange=()=>{ rebuildModelOptions(true); };   // 对抗轮 P3: 换引擎时旧引擎模型重置为继承,不再结转为"自定义"(跨引擎必非法)
-    role.onchange=updateModelHint;
-    rebuildModelOptions();
+    const nodeModel = nodeModelField({ node, engine, role, roleById, activeProvider: activeProviderObj });
     const maxIters=document.createElement('input'); maxIters.type='number'; maxIters.min='1'; maxIters.max='1000'; maxIters.placeholder=t('common.default'); maxIters.value=(node.maxIters!=null&&node.maxIters!=='')?node.maxIters:'';
     const toolTier=document.createElement('select'); for(const [v,label] of [['',t('workflow.canvas.inheritRole')],['read',t('workflow.toolTier.read')],['edit',t('workflow.toolTier.edit')],['exec',t('workflow.toolTier.exec')]]){ const o=document.createElement('option'); o.value=v; o.textContent=label; toolTier.appendChild(o); } toolTier.value=node.toolTier||'';
     // ── 编排 ──
@@ -368,7 +298,7 @@ async function openWorkflowEditor(initialId) {
     advApply.onclick=()=>{ let parsed; try{ parsed=JSON.parse(advTa.value); }catch(err){ return toast(t("toast.wfJsonParseFail", { p1: err.message }), 'err'); } if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)) return toast(t("toast.wfJsonNotObject"),'err'); const nextId=String(parsed.id||'').trim(); if(!/^[A-Za-z0-9_-]+$/.test(nextId)) return toast(t("toast.wfJsonIdIllegal"),'err'); if(nextId!==oldId&&draft.nodes.some(x=>x.id===nextId)) return toast(t("toast.wfJsonIdDup"),'err'); snapshot(); for(const k of Object.keys(node)) delete node[k]; Object.assign(node,parsed); node.id=nextId; if(nextId!==oldId) remapWorkflowNodeRef(oldId,nextId); selectedId=nextId; renderGraph(); renderInspector(); toast(t("toast.wfJsonApplied"),'ok'); };
     // ── 分组装配（身份 / 执行 / 编排 / 质量）──
     const group=(title,...items)=>{ const g=el('div','wf-insp-group'); g.appendChild(el('div','wf-insp-group-title',title)); for(const it of items) if(it) g.appendChild(it); return g; };
-    const modelField=workflowField(t('workflow.nodeModel'),model); modelField.append(modelCustom,modelHint);
+    const modelField=workflowField(t('workflow.nodeModel'),nodeModel.select); modelField.append(nodeModel.custom,nodeModel.hint);
     inspector.append(
       group(t('workflow.nodeIdentity'), workflowField(t('workflow.nodeId'),nid), workflowField(t('workflow.nodeTask'),task), workflowField(t('workflow.nodeRole'),role)),
       group(t('workflow.nodeExecution'), workflowField(t('workflow.nodeEngine'),engine), modelField, workflowField(t('workflow.nodeMaxIters'),maxIters), workflowField(t('workflow.nodeToolTier'),toolTier)),
@@ -389,13 +319,13 @@ async function openWorkflowEditor(initialId) {
       const nextUntil=parseWorkflowConditionText(loopUntil.value);
       if(loopUntil.value.trim()&&!nextUntil){ toast(t("toast.wfLoopCondInvalid"),'err'); return false; }
       const mi=maxIters.value.trim();
-      const { model: modelVal, providerId } = currentModelChoice();
+      const { model: modelVal, providerId } = nodeModel.choice();
       // All parsed OK — snapshot then commit.
       snapshot();
       if(nextCondition?.node&&nextCondition.node!==nextId&&!nextDependsOn.includes(nextCondition.node)) nextDependsOn.push(nextCondition.node);
       const nextLoop=lm>1?{maxIterations:lm,until:nextUntil,progressPath:progressPath.value.trim(),noProgressLimit:Math.max(1,Number(noProgress.value)||2),onNoProgress:'continue'}:null;
       node.id=nextId; node.task=task.value.trim(); node.role=role.value; node.engine=engine.value;
-      node.model = engine.value ? modelVal : inheritedModel;
+      node.model = engine.value ? modelVal : nodeModel.inherited;
       if (providerId) node.providerId = providerId; else delete node.providerId;
       node.dependsOn=nextDependsOn; node.failurePolicy=failure.value;
       node.dependencyPolicy=dependencyPolicy.value;
