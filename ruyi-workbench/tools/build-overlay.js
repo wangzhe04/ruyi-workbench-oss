@@ -78,6 +78,7 @@ const PAYLOAD_FILES = [
   'app/public/js/progress-list.js',
   'app/public/js/look-time.js',
   'app/public/js/look-side.js',
+  'app/public/js/look-steps.js',
   'app/public/js/look-steward.js',
   'app/public/js/look-results.js',
   'app/public/js/look-works.js',

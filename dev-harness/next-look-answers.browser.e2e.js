@@ -220,7 +220,7 @@ function measure() {
     await fx.escape();
     ok(await ev("document.activeElement.matches('.assistant .look-more')"), 'F Escape gives the focus back');
     await enter('#messages .look-progress button');
-    ok(await ev("document.querySelector('#messages .turn-record').getClientRects().length > 0"), 'G step index is reachable');
+    ok(await ev("document.querySelectorAll('#messages .look-steps > li').length > 0 && [...document.querySelectorAll('#messages .look-steps > li')].every(row => row.getClientRects().length) && ![...document.querySelectorAll('#messages :is(.turn-record, .tool-group, .narrative-process-group)')].some(node => node.getClientRects().length)"), 'G every step is one press away, without folds');
     await fx.escape();
     await fx.resize(1440, 900);
     ok(await ev('(' + foldedWarnings + ')()'), 'G folded steps keep conflicts, cache warnings and neutral command counts visible');
@@ -296,14 +296,13 @@ function measure() {
     await wait("!window.state.streaming && !!document.querySelector('#messages .look-lead')");
     ok(await ev("document.querySelectorAll('#messages .look-progress').length === 1 && !document.querySelector('#messages .turn-activity') && !!document.querySelector('.look-made .look-ext')"), 'I the clock gives way to the finished steps');
     await enter('#messages .look-progress button');
-    await enter('#messages .tool-card > summary');
     ok(await ev(`(() => {
       const detail = document.querySelector('#messages .tc-detail');
       detail.querySelector('.copy-code').focus();
-      return !detail.querySelector('summary').checkVisibility() && document.activeElement.matches('.tc-detail .copy-code');
-    })()`), 'I Pro shows the tool input without a separate heading');
+      return !detail.querySelector('summary').checkVisibility() && !document.querySelector('#messages .tool-card > summary').checkVisibility() && document.activeElement.matches('.tc-detail .copy-code');
+    })()`), 'I the only step is open at once, without a second heading');
     await fx.escape();
-    ok(await ev("document.activeElement.matches('.tool-card:not([open]) > summary') && document.querySelector('#messages .tc-detail').open"), 'I Escape keeps the input available and focuses the tool heading');
+    ok(await ev("document.activeElement.matches('.look-step[aria-expanded=false]') && !document.querySelector('#messages .tool-card[open]')"), 'I Escape shuts the step and focuses its row');
     await fx.escape();
     ok(await ev("document.activeElement.matches('.look-progress button[aria-expanded=false]')"), 'I Escape returns to the collapsed steps');
     const peer = fx.request('POST', '/api/chat/stream', { sessionId: ids.live, message: 'from-elsewhere', cwd: path.join(work, 'live') }, 60000);

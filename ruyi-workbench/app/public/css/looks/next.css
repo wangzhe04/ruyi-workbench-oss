@@ -230,7 +230,7 @@
 /* The message details and the other commands open from the same button. */
 :root[data-look="next"] .messages > .message.user { margin-bottom: 20px; }
 :root[data-look="next"] .messages > .message:last-child { margin-bottom: 0; }
-:root[data-look="next"] .messages :is(.msg-head, .usage-line, .avatar, [data-look-step="closed"]) { display: none; }
+:root[data-look="next"] .messages :is(.msg-head, .usage-line, .avatar, [data-look-step]) { display: none; }
 :root[data-look="next"] .messages .message.live-turn .msg-main::before { content: none; }
 :root[data-look="next"] .messages .msg-actions { position: static; display: flex; flex: none; flex-wrap: wrap; gap: 4px; margin: 4px 0 4px -6px; padding: 0; background: none; border: 0; box-shadow: none; opacity: 1; pointer-events: auto; }
 /* No :has() above a part that is named by :not(), :first-child or * alone: the browser cannot look such a part up, and one such rule in any sheet makes it style the whole page anew
@@ -1043,12 +1043,25 @@
 :root[data-look="next"] .look-sum { display: flex; gap: 0 10px; flex-wrap: wrap; align-items: baseline; padding: 6px 0; line-height: 23px; color: var(--muted); }
 :root[data-look="next"] .look-sum strong { color: var(--look-full); }
 :root[data-look="next"] .look-steps { list-style: none; padding: 0; margin: 0 0 12px; }
-:root[data-look="next"] .look-steps li { display: flex; align-items: center; gap: 8px; min-height: 32px; line-height: 22px; }
-:root[data-look="next"] .look-steps li > b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--ink); }
-:root[data-look="next"] .look-steps li.is-running > b { color: var(--look-full); font-weight: 700; }
-:root[data-look="next"] .look-steps li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
-:root[data-look="next"] .look-steps li > small { flex: none; margin-left: auto; color: var(--muted); }
-:root[data-look="next"] .look-steps li > small.is-lost { color: var(--danger-fg); }
+:root[data-look="next"] :is(.look-step, .look-tasks > li) { display: flex; align-items: center; gap: 8px; min-height: 32px; line-height: 22px; }
+:root[data-look="next"] :is(.look-step, .look-tasks > li) > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-xs); }
+/* One step: what it was, and why it failed. A press opens its card below it; the heading of that card would say the same once more. */
+:root[data-look="next"] .look-step { flex-wrap: wrap; width: calc(100% + 16px); margin: 0 -8px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink-2); font-size: var(--look-fs-note); text-align: left; cursor: pointer; }
+:root[data-look="next"] .look-step:disabled { cursor: default; opacity: 1; }
+:root[data-look="next"] .look-step:not(:disabled):hover { background: var(--look-hover); }
+:root[data-look="next"] .look-step > b { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--ink); }
+:root[data-look="next"] .is-running > .look-step > b { color: var(--look-full); font-weight: 700; }
+:root[data-look="next"] .look-step > small { flex: none; margin-left: auto; color: var(--muted); }
+:root[data-look="next"] .look-step > small.is-lost { color: var(--danger-fg); }
+:root[data-look="next"] .look-step > svg { flex: none; margin-left: auto; color: var(--muted); transform: rotate(-90deg); }
+:root[data-look="next"] .look-step > :is(span, small) ~ svg { margin-left: 0; }
+:root[data-look="next"] .look-step[aria-expanded="true"] > svg { transform: none; }
+:root[data-look="next"] .look-step > em { flex: 0 0 100%; box-sizing: border-box; max-height: 44px; overflow: hidden; margin: -4px 0 4px; padding: 0 20px 0 24px; font-style: normal; font-size: var(--fs-xs); line-height: 20px; color: var(--danger-fg); overflow-wrap: anywhere; }
+:root[data-look="next"] .look-steps > li > details:not([open]) { display: none; }
+:root[data-look="next"] .look-steps > li > details[open] { display: block; margin: 0 0 8px 24px; border: 0; }
+:root[data-look="next"] .look-steps > li > details > :is(summary, .tc-statusbar),
+:root[data-look="next"] .look-steps > li > details .tc-detail > summary.tc-detail-sum { display: none; }
+:root[data-look="next"] .look-steps > li > details > :is(.tc-body, .think-body) { margin: 0; padding: 0 0 4px; border: 0; background: none; }
 :root[data-look="next"] .look-steps .rail-mark[data-mark="done"]::before { background: var(--muted); }
 :root[data-look="next"] .look-course:not(:empty) + .look-facts { border-top: 1px solid var(--line); padding-top: 8px; }
 :root[data-look="next"] .look-facts .look-word { display: grid; grid-template-columns: minmax(68px, auto) minmax(0, 1fr) 12px; align-items: center; margin-inline: -8px; padding: 4px 8px; width: calc(100% + 16px); text-align: left; white-space: normal; color: var(--muted); }

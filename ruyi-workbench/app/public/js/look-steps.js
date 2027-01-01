@@ -1,0 +1,150 @@
+'use strict';
+
+import { t } from './i18n.js';
+import { el, fileBasename } from './util.js';
+import { icon } from './icons.js';
+import { apiErrorSentence, humanizeEmbeddedPayload } from './api-error-i18n.js';
+
+// What was done, as one flat list, in the new look: in the answer below 「做了 17 步」 (js/look-answers.js) and at the right under 过程
+// (js/look-side.js). A press on a row opens what the step was given and what came back; a step that failed says why in its row.
+// What is opened is the card of the step. It is only drawn, or taken out of its fold, when somebody asks for it.
+
+// What tells two steps of one kind apart, in one line: the file, else what it was told to do, else the folder.
+const inWords = input => String([input?.description, input?.command, input?.query, input?.pattern, input?.url].find(one => typeof one === 'string' && one.trim()) || '').trim().split('\n')[0].slice(0, 200);
+export const aboutStep = input => fileBasename(input?.path || input?.file_path || '') || inWords(input) || fileBasename(input?.root || input?.cwd || '');
+
+const LONG = 20000, MAX_WHY = 240;
+const REASONS = ['error', 'message', 'reason', 'stderr', 'text', 'content', 'output', 'stdout'];
+const PRELUDE = /^(?:#<|<Objs)/, TRACE = /^Traceback \(most recent/;   // what PowerShell and Python say before the sentence
+const words = value => typeof value === 'string' && value.trim() !== '';
+// Why a step failed, in one line, out of its result: a text, a list of texts, or an object with the reason in one of a few fields.
+export function whyFailed(result) {
+  let at = result;
+  for (let deep = 0; deep < 8 && at; deep++) {
+    if (Array.isArray(at)) at = at.find(one => words(one) || words(one?.text));
+    else if (typeof at === 'object') {
+      const code = [at.code, at.error?.code, at.error].find(words);
+      const said = code && apiErrorSentence({ code, params: at.params || at.error?.params }, t);
+      if (said) { at = said; break; }
+      const field = REASONS.find(name => words(at[name]) || at[name] && typeof at[name] === 'object');
+      at = field && at[field];
+    } else if (typeof at === 'string' && /^\s*[{[]/.test(at)) {
+      try { at = JSON.parse(at); } catch { at = /"(?:error|message)"\s*:\s*"((?:[^"\\\n]|\\.)+)/.exec(at.slice(0, LONG))?.[1] || at; break; }
+    } else break;
+  }
+  if (typeof at !== 'string') return '';
+  const text = at.slice(0, LONG).replaceAll(/\u001b\[[0-9;]*[A-Za-z]/g, '').trim();
+  const lines = (/^HTTP \d/.test(text) ? humanizeEmbeddedPayload(text) : text).split('\n').map(line => line.trim()).filter(Boolean);
+  const signs = Array.from((TRACE.test(lines[0]) ? lines.at(-1) : lines.find(line => !PRELUDE.test(line))) || '');
+  return signs.slice(0, MAX_WHY).join('') + (signs.length > MAX_WHY ? '…' : '');
+}
+
+// A very long text in a small box is laid out as a whole, and the page waits for that. Its beginning is enough until somebody asks for the rest.
+function shorten(card, later) {
+  for (const pre of card.querySelectorAll('pre')) {
+    const whole = pre.textContent;
+    if (whole.length <= LONG || pre.firstElementChild) continue;
+    const before = pre.copyText, more = el('button', 'tc-res-more', t('chat.expandAll'));
+    const rest = () => { if (!more.parentNode) return; more.remove(); pre.textContent = whole; pre.copyText = before; };
+    pre.copyText = () => (before ? before() : whole);
+    pre.textContent = whole.slice(0, LONG) + '\n…';
+    more.type = 'button'; more.onclick = rest;
+    (pre.closest('.tc-pre-wrap') || pre).after(more);
+    later(rest);
+  }
+}
+
+// Taking a node to another place ends what the person has there: the keyboard, the words that are marked, how far a box has been scrolled.
+function undisturbed(node, work) {
+  const active = node.contains(document.activeElement) ? document.activeElement : null, now = document.getSelection?.();
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = now || {};
+  const marked = now?.rangeCount && !now.isCollapsed && node.contains(anchorNode) && node.contains(focusNode);
+  const down = [...node.querySelectorAll('pre, .tc-res-text, .think-body')].filter(box => box.scrollTop).map(box => [box, box.scrollTop]);
+  work();
+  for (const [box, top] of down) box.scrollTop = top;
+  if (marked) now.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+  if (active && active !== document.activeElement) active.focus({ preventScroll: true });
+}
+
+const STATES = Object.freeze({ error: ['fail', 'audit.bit.failed'], cancelled: ['', 'narrative.status.cancelled'], running: ['run', 'rail.group.running'], quiet: [''] });
+let serial = 0;
+
+// step: { key, verb, about, title, state, said, why, cards, signature, open }
+//   said       what the state is called, where the usual word does not fit. why: for a step that failed
+//   cards()    the `details` that show all of it; null: there is no more to say. When `signature` differs, they are asked for again
+//   open       it is open from the beginning
+function createRow({ later, move }) {
+  const node = el('li'), head = el('button', 'look-step');
+  let step, drawn = '', cards = null, made;
+  node.id = 'look-step-' + ++serial;
+  head.type = 'button';
+  node.append(head);
+  const isOpen = () => head.getAttribute('aria-expanded') === 'true';
+  function fill() {
+    if (cards && made === step.signature) return;
+    const fresh = step.cards();
+    made = step.signature;
+    for (const old of cards || []) if (!fresh.includes(old)) old.remove();
+    cards = fresh;
+    for (const card of cards) {
+      if (card.parentNode !== node) undisturbed(card, () => move(card, node));
+      shorten(card, later);
+      card.open = true;
+    }
+  }
+  function show(on) {
+    if (on) fill();
+    head.setAttribute('aria-expanded', String(on));
+    for (const card of cards || []) card.open = on;
+  }
+  head.onclick = () => show(!isOpen());
+  function update(next) {
+    step = next;
+    const { verb, about = '', title = about, state, why = '' } = step;
+    const [mark, word] = STATES[state] || ['done'], said = step.said || (word ? t(word) : '');
+    const now = JSON.stringify([verb, about, title, state, said, why, Boolean(step.cards)]);
+    if (now !== drawn) {
+      drawn = now;
+      const part = (tag, cls, text, tip = '') => { const one = el(tag, cls, text); if (tip) one.title = tip; head.append(' ', one); };
+      const sign = el('i', 'rail-mark');
+      sign.dataset.mark = mark; sign.setAttribute('aria-hidden', 'true');
+      head.replaceChildren(sign, el('b', '', verb));
+      if (about) part('span', '', about, title);
+      if (said) part('small', mark === 'fail' ? 'is-lost' : '', said);
+      if (step.cards) head.append(icon('caret', 12));
+      if (why) part('em', '', why, why);
+      node.classList.toggle('is-running', state === 'running');
+      head.disabled = !step.cards;
+      if (step.cards) { head.setAttribute('aria-controls', node.id); head.setAttribute('aria-expanded', String(isOpen())); }
+    }
+    if (isOpen()) fill();
+  }
+  return { node, head, update, show, isOpen };
+}
+
+// The list keeps its rows: what is open in one stays open, and the keyboard stays where it is, while the others come and change.
+// move(card, row): puts a card there. later(step): what gives back what was changed in a card, for whoever takes the card back.
+export function createStepList({ later = () => {}, move = (card, row) => row.append(card) } = {}) {
+  const node = el('ol', 'look-steps'), rows = new Map();
+  function paint(steps) {
+    const gone = new Map(rows), used = new Map();
+    let at = node.firstChild;
+    for (const step of steps) {
+      // Some services give every round the same numbers.
+      const times = used.get(step.key) || 0, key = times ? `${step.key} (${times})` : step.key, known = rows.get(key), row = known || createRow({ later, move });
+      used.set(step.key, times + 1); rows.set(key, row); gone.delete(key);
+      row.update(step);
+      if (!known && step.open) row.show(true);
+      if (row.node === at) at = at.nextSibling; else node.insertBefore(row.node, at);
+    }
+    for (const [key, row] of gone) { row.node.remove(); rows.delete(key); }
+  }
+  // Escape shuts the step that the keyboard is in. → whether one was open.
+  function escape(target) {
+    const row = [...rows.values()].find(one => one.isOpen() && one.node.contains(target));
+    if (!row) return false;
+    row.show(false); row.head.focus({ preventScroll: true });
+    return true;
+  }
+  return { node, paint, escape, row: key => rows.get(key) };
+}

@@ -6,12 +6,15 @@ import { icon } from './icons.js';
 import { popover, popoverAnchor, closePopover } from './popover.js';
 import { createMoves } from './look-moves.js';
 import { formatElapsedMs } from './turn-activity.js';
+import { aboutStep, createStepList, whyFailed } from './look-steps.js';
 import { personAt } from './turn-folds.js';
+import { focusInSight } from './turn-row.js';
 
 // Work only on the transcript. The drawer, search and read-only views use the same renderer.
 let box = null, runningBar = null;
 const dressed = new WeakMap();
 const operations = new WeakMap();
+const leaving = new WeakMap(), kept = new WeakMap();   // the steps of a message: what to do before it is drawn anew, and how they stood then
 const stopped = '.turn-stopped, .turn-budget-stop, .plan-card .state-cancelled, .plan-card .state-rejected, .subagent-card[data-outcome="cancelled"]';
 const crewFailed = '.subagent-card[data-outcome="error"], .subagent-card[data-outcome="rejected"]';
 // Nested tools belong to the helper. Only its outcome is kept when the thread is reopened.
@@ -65,9 +68,27 @@ function mark(kind) {
   return node;
 }
 
-// A disclosure for this answer's own steps. Keep their order, IDs and the tool index that jumps to them.
+// The steps in their order, also those that lie in a fold or in the record of a stretch. (The index of the turn names the same ones again.)
+const flat = parts => parts.flatMap(part => (part.matches('.turn-record') ? [] : part.matches('.tool-group, .narrative-process-group') ? flat([...part.lastElementChild.children]) : [part]));
+function stepOf(node, key) {
+  const step = { key, node, state: 'quiet', cards: () => [node], open: node.open === true };
+  if (node.matches('.thinking')) {
+    const body = node.querySelector('.think-body')?.textContent.trim() || '';
+    return { ...step, verb: t('chat.thinkingProcess'), about: body.slice(0, 200).split('\n')[0], title: '' };
+  }
+  const textOf = kind => node.querySelector(kind)?.textContent || '';
+  if (!node.matches('.tool-card')) return { ...step, verb: textOf('.narrative-state-title') || node.textContent, said: textOf('.narrative-state-pill'), cards: null };
+  const call = { ...node.shown, ...node.call }, word = node.querySelector('.tc-status.err')?.textContent, { path, file_path: file } = call.input || {};
+  const cut = call.status === 'cancelled' || word === t('status.stopped') || Boolean(node.querySelector('.tc-statusbar.running'));
+  return { ...step, state: cut ? 'cancelled' : word === undefined ? 'done' : 'error', said: cut || word === t('status.error') ? '' : word,
+    verb: textOf('.tc-verb') || textOf('.tc-name') || t('tools.verb.unknown'), about: aboutStep(call.input) || textOf('.tc-arg'), title: path || file || node.querySelector('.tc-arg')?.title,
+    why: !cut && node.querySelector('.tc-statusbar.err') ? whyFailed(call.result) : '' };
+}
+
+// One line for this answer's own steps. Opened, it gives one flat list (look-steps.js). The cards stay where the turn has put them, out of sight, until a row of the list takes one.
 function processLine(main, moves, interrupted) {
-  if (main.parentElement.hasAttribute('data-live')) {
+  const row = main.parentElement;
+  if (row.hasAttribute('data-live')) {
     const line = moves.add(el('div', 'look-progress'), main, main.firstChild);
     line.append(mark('run'), t('status.running'));
     return;
@@ -87,50 +108,69 @@ function processLine(main, moves, interrupted) {
   const button = el('button', 'look-word', words);
   button.type = 'button';
   button.title = t('look.side.process');
-  button.setAttribute('aria-controls', parts.map(part => {
-    if (!part.id) moves.set(part, 'id', 'look-step-' + ++serial);
-    return part.id;
-  }).join(' '));
   if (done) line.append(mark('done'));
   button.append(icon('caret', 12));
   line.append(button);
-  // A tool's raw input is an open nested details even when nobody has opened the tool.
-  const open = parts.some(personAt);
-  for (const part of parts) moves.set(part, 'data-look-step', '');
-  const notices = [];
+  const notices = [], nodes = flat(parts);
   // Folder warnings are inserted after the tool card is assembled. Keep the originals in the steps.
   queueMicrotask(() => {
     if (line.parentElement !== main) return;
-    const before = line.nextSibling;
-    for (const part of parts) for (const warning of part.querySelectorAll('[data-folder-note], .tc-stale[data-stale]')) {
-      const note = moves.add(el('div', 'narrative-state-note', warning.textContent), main, before);
+    for (const node of nodes) for (const warning of node.querySelectorAll('[data-folder-note], .tc-stale[data-stale]')) {
+      const note = moves.add(el('div', 'narrative-state-note', warning.textContent), main, (notices.at(-1) || line).nextSibling);
       note.title = warning.title;
-      note.hidden = button.getAttribute('aria-expanded') === 'true';
       notices.push(note);
     }
   });
+  // What the person has open or is at when a turn ends is open in the list as well. So is the list when its message is drawn anew.
+  const active = document.activeElement, was = kept.get(row), open = was ? was.open : parts.some(personAt), within = parts.some(part => part.contains(active));
+  kept.delete(row);
+  for (const part of parts) moves.set(part, 'data-look-step', '');
+  let list = null, steps = [];
   const show = expanded => {
     button.setAttribute('aria-expanded', String(expanded));
-    for (const part of parts) part.dataset.lookStep = expanded ? 'open' : 'closed';
-    for (const note of notices) note.hidden = expanded;
+    if (expanded && !list) {
+      list = createStepList({ move: moves.move, later: moves.later });
+      list.node.id = 'look-steps-' + ++serial;
+      steps = nodes.map(stepOf);
+      if (steps.length === 1) steps[0].open = true;   // nothing to choose from
+      moves.add(list.node, main, (notices.at(-1) || line).nextSibling);
+      list.paint(steps);
+      button.setAttribute('aria-controls', list.node.id);
+    }
+    if (list) list.node.hidden = !expanded;
   };
   show(open);
+  if (within && !was?.line) {
+    // In what a step shows, the keyboard stays where it is. The heading of a card or of a fold is not to be seen here: its row stands for it.
+    const at = steps.find(step => step.node.contains(active)) || steps[was?.step];
+    if (!at?.node.contains(active) || active.parentNode === at.node || document.activeElement !== active) (at ? list.row(at.key).head : button).focus({ preventScroll: true });
+  } else if (was?.line) button.focus({ preventScroll: true });
+  // Before the message is drawn anew its cards go back. The keyboard goes with them, and comes back with them.
+  leaving.set(row, () => {
+    const at = document.activeElement, step = list && steps.find(one => list.row(one.key).node.contains(at));
+    kept.set(row, { open: button.getAttribute('aria-expanded') === 'true', line: at === button, step: step?.key });
+    return () => {
+      if (step && at.isConnected) at.focus({ preventScroll: true });
+      if (step && document.activeElement !== at) focusInSight(step.node); else if (at === button) focusInSight(parts[0]);
+    };
+  });
+  moves.later(() => leaving.delete(row));
   button.onclick = () => {
     const expand = button.getAttribute('aria-expanded') !== 'true';
     show(expand);
     // A sticky heading can be a whole screen below the steps it reveals.
-    const delta = (expand ? parts[0] : main).getBoundingClientRect().top - box.getBoundingClientRect().top;
+    const delta = (expand ? list.node : main).getBoundingClientRect().top - box.getBoundingClientRect().top;
     const offset = expand ? line.offsetHeight : 0;
     if (delta < offset || expand && delta >= box.clientHeight) box.scrollTop += delta - offset;
   };
   moves.listen(main, 'keydown', event => {
     if (event.key !== 'Escape' || event.isComposing || popoverAnchor() || button.getAttribute('aria-expanded') !== 'true') return;
-    if (event.target !== button && !event.target.closest('[data-look-step]')) return;
+    if (event.target !== button && !list.node.contains(event.target)) return;
     event.preventDefault(); event.stopPropagation();
-    // Only Simple mode shows a summary that can reopen the raw input and result.
-    const inner = event.target.closest(document.documentElement.dataset.uiMode === 'simple' ? 'details[open]' : 'details[open]:not(.tc-detail)');
-    if (inner) { inner.open = false; inner.querySelector('summary')?.focus(); }
-    else { show(false); button.focus(); }
+    // First what has been opened inside a step, then the step, then the list.
+    const inner = event.target.closest('details[open]:not(.tc-detail)');
+    if (inner && inner.parentNode.parentNode !== list.node) { inner.open = false; inner.querySelector('summary')?.focus(); }
+    else if (!list.escape(event.target)) { show(false); button.focus(); }
   });
 }
 
@@ -333,8 +373,10 @@ function presentFiles(card, bar, moves, state = {}) {
 
 // Restore the direct children before takeOver matches them and removes old nodes.
 export function releaseMessage(row) {
+  const settle = leaving.get(row)?.();
   dressed.get(row)?.();
   dressed.delete(row);
+  settle?.();
 }
 
 export function presentMessage(row, interrupted = false, scroll) {

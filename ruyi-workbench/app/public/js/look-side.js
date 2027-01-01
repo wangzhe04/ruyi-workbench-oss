@@ -1,17 +1,15 @@
 'use strict';
 
 import { t, tCount, getLocale } from './i18n.js';
-import { fileBasename } from './util.js';
+import { aboutStep, createStepList, whyFailed } from './look-steps.js';
 import { countSide, resultBook, sideFiles } from './look-results.js';
+import { putChildren } from './turn-row.js';
 
 // How long a thread has to be at rest before its results are counted: the end of a turn changes the talk twice, and who pages through threads does not wait for each.
 const REST_MS = 700;
 
-// No file: what else tells two steps of one kind apart, in one line.
-const inWords = input => String([input?.description, input?.command, input?.query, input?.pattern, input?.url].find(one => typeof one === 'string' && one.trim()) || '').trim().split('\n')[0].slice(0, 200);
-
-// Count actual calls, including failures. Segments and toolCalls describe the same calls.
-export function sideSteps(message) {
+// Count actual calls, including failures. Segments and toolCalls describe the same calls. → [step, call] of each
+function callsOf(message) {
   const calls = Array.isArray(message?.toolCalls) ? message.toolCalls.filter(Boolean) : [];
   const byId = new Map(calls.filter(call => call.id).map(call => [call.id, call]));
   const tools = Array.isArray(message?.segments) ? message.segments.filter(step => step?.type === 'tool') : [];
@@ -19,10 +17,11 @@ export function sideSteps(message) {
   return [...tools, ...calls.filter(call => !used.has(call.id))].map(step => {
     const call = byId.get(step.toolCallId) || step;
     const status = step.status || call.status || '';
-    return { name: step.name || call.name, file: fileBasename(call.input?.path || call.input?.file_path || '') || inWords(call.input),
-      status: call.isError && status !== 'cancelled' ? 'error' : status };
+    return [{ name: step.name || call.name, file: aboutStep(call.input),
+      status: call.isError && status !== 'cancelled' ? 'error' : status }, call];
   });
 }
+export const sideSteps = message => callsOf(message).map(([step]) => step);
 
 function course(session, turn, snapshot) {
   const live = turn?.live;
@@ -31,12 +30,12 @@ function course(session, turn, snapshot) {
   const running = Boolean(turn || snapshot);
   // Live cards also cover calls without a trace id. A following window can have just the server snapshot.
   const message = !running ? last : snapshot || (live?.steps?.all?.length
-    ? { toolCalls: live.steps.all.map(({ tc, status }) => ({ ...tc, status })) }
+    ? { toolCalls: live.steps.all.map(({ tc, status, card }) => ({ ...tc, ...card?.call, status })) }
     : { segments: Array.from(live?.folds?.values() || []).flatMap(fold => fold.snapshot()) });
   const helpers = live?.helpers?.size ? Array.from(live.helpers.values(), card => card.facts)
     : Array.isArray(message?.segments) ? message.segments.filter(step => step?.type === 'subagent') : [];
   const durationMs = running ? (turn?.startedAt ? Date.now() - turn.startedAt : null) : last?.spent?.durationMs ?? last?.usage?.durationMs;
-  return { steps: sideSteps(message), helpers, running, durationMs, truncated: Boolean(snapshot?.truncated || turn?.shortened) };
+  return { calls: callsOf(message), helpers, running, durationMs, truncated: Boolean(snapshot?.truncated || turn?.shortened) };
 }
 
 function helperSummary(helpers) {
@@ -97,10 +96,17 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   set(pane, 'aria-labelledby', 'lookProcessBtn');
   later(() => { clearInterval(timer); clearTimeout(counting); book.destroy(); delete pane.dataset.sideView; });
   const live = () => acts()?.activeTurns.get(session()?.id);
-  let wasRunning = false;
+  let wasRunning = false, list = null, listed;
+  function rowOf({ name, file, status: was }, call, i, running) {
+    const status = !running && was === 'running' ? 'cancelled' : was, own = acts();
+    // A card that is to say nothing of how it went asks for no status: the card of a stored step finds that out from its result.
+    const card = () => [own.toolCard({ ...call, name, isError: status === 'error', ...(call.result === undefined ? { status: status || 'done' } : { status: undefined }) }).d];
+    return { key: call.id ? 'id ' + call.id : `${i} ${name} ${file}`, verb: own.humanizeToolName(name), about: file, title: call.input?.path || call.input?.file_path || file, state: status || 'done',
+      why: status === 'error' ? whyFailed(call.result) : '', cards: own.toolCard ? card : null, signature: `${status} ${call.result === undefined}` };
+  }
   function steps(updateLinks = false) {
     const turn = live();
-    const { steps, helpers: crew, running, durationMs, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.());
+    const { calls, helpers: crew, running, durationMs, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.()), steps = calls.map(([step]) => step);
     wasRunning = running;
     const note = helperSummary(crew);
     if (updateLinks || note !== helpers) { helpers = note; links(); }
@@ -119,19 +125,11 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const current = !truncated && steps.findLastIndex(step => step.status === 'running') + 1;
     const summary = running ? (current ? t('look.side.running', { n: current }) : t('rail.group.running'))
       : steps.length ? tCount('chat.processDone', steps.length) : t('look.side.noSteps');
-    const list = make('ol', 'look-steps');
-    for (const step of steps) {
-      const status = !running && step.status === 'running' ? 'cancelled' : step.status;
-      const [mark, state] = { error: ['fail', 'audit.bit.failed'], cancelled: ['', 'narrative.status.cancelled'], running: ['run', 'rail.group.running'] }[status] || ['done'];
-      const row = make('li', status === 'running' ? 'is-running' : '', {}, make('i', 'rail-mark', { 'data-mark': mark, 'aria-hidden': 'true' }), make('b', '', {}, acts().humanizeToolName(step.name)));
-      if (step.file) row.append(' ', make('span', '', { title: step.file }, step.file));
-      if (state) row.append(' ', make('small', mark === 'fail' ? 'is-lost' : '', {}, t(state)));
-      list.append(row);
-    }
-    history.replaceChildren();
-    history.append(make('div', 'look-sum', {}, make('strong', '', {}, summary), elapsed));
-    if (truncated) history.append(make('p', 'muted', {}, t('chat.liveTurn.truncated')));
-    if (steps.length) history.append(list);
+    // The rows stay the same ones: what is open in the list stays open while the turn goes on, and when it has become the stored answer.
+    if (listed !== owner + language) { listed = owner + language; list = createStepList(); }
+    list.paint(calls.map(([step, call], i) => rowOf(step, call, i, running)));
+    putChildren(history, [make('div', 'look-sum', {}, make('strong', '', {}, summary), elapsed),
+      ...(truncated ? [make('p', 'muted', {}, t('chat.liveTurn.truncated'))] : []), ...(steps.length ? [list.node] : [])]);
     // The task list of the thread, also when all of it is done.
     if (tasks.length) {
       const done = tasks.filter(task => task.status === 'done').length, all = make('ol', 'look-steps look-tasks');
