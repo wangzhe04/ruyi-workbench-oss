@@ -4218,12 +4218,13 @@ async function generateSessionMcpConfig(sessionId, mode, toolPacks, opts) {
 // gets too long, and Claude Code does not start: then they go into a file that it is given with --settings. Tried with Claude Code 2.1.201 and 200 folders: they
 // hold in the same way, in full auto too. The file is named like the one above, so whoever cleans up or makes a backup knows it.
 // It reads the file again while it runs, so the file itself is held as well: in full auto it could write other rules into it.
+// So do rules with a sign that cmd.exe changes on the way (03ab loose).
 // Of two --settings Claude Code takes the last one: with one in the user's own arguments (extra) the rules stay on the line, or nothing starts.
 async function claudeFolderRules(second, id, budget, extra = []) {
-  const length = second.deny.join(',').length;
-  if (!budget || length <= budget / 8) return { ...second, line: second.deny, args: [] };
+  const length = second.deny.join(',').length, line = budget > 0 && budget <= CMD_EXE_LINE_LIMIT ? second.deny.map(SecondFolderHooks.loose) : second.deny;
+  if (!budget || length <= budget / 8 && line.every((rule, i) => rule === second.deny[i])) return { ...second, line: second.deny, args: [] };
   if (extra.some(arg => /^--settings(?:=|$)/.test(arg.trim()))) {
-    if (length <= budget / 4) return { ...second, line: second.deny, args: [] };
+    if (length <= budget / 4) return { ...second, line, args: [] };
     throw Error(`Claude Code 没有启动：这条对话有 ${second.deny.length} 处设成了只看，启动命令放不下。请减少只看的文件夹，或者去掉设置「额外 CLI 参数」里的 --settings，再发一次。`
       + ` / Claude Code was not started: this conversation has ${second.deny.length} places that are read only, too many for the command that starts it. Use fewer read only folders, or remove --settings from the extra CLI arguments in Settings, and send again.`);
   }
@@ -4269,9 +4270,11 @@ function buildUserEnvelope(text) {
 function writeToChild(sessionId, obj) {
   const reg = activeChildren.get(sessionId);
   if (!reg || !reg.child || !reg.child.stdin.writable) return false;
+  // reg.early: the first message still waits for the check of a read only folder (05), and nothing may overtake it. reg.tookMessage: its input is not to end now.
+  if (reg.early && obj?.type === 'user') return reg.early.push(obj) > 0;
   try {
     if (typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.assertCliAllowed?.();
-    reg.child.stdin.write(JSON.stringify(obj) + '\n', 'utf8'); return true;
+    reg.child.stdin.write(JSON.stringify(obj) + '\n', 'utf8'); if (obj?.type === 'user') reg.tookMessage?.(); return true;
   } catch { return false; }
 }
 // Tools the workbench OWNS the interactive answer for (never intercept tools the CLI runs itself).

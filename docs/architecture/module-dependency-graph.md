@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 208 | 6434 | 6673 | 1498 | 66 | 0 | 1 |
+| 208 | 6450 | 6678 | 1499 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -31,7 +31,7 @@
 | 13 | `01m-privacy-regex.js` | foundation | 1 | 1 | 1 |
 | 14 | `01j-local-crypto.js` | foundation | 1 | 0 | 0 |
 | 15 | `01w-provider-connection.js` | foundation | 3 | 0 | 0 |
-| 16 | `01-config.js` | foundation | 248 | 90 | 15 |
+| 16 | `01-config.js` | foundation | 248 | 91 | 15 |
 | 17 | `01k-credential-vault.js` | foundation | 1 | 8 | 4 |
 | 18 | `01l-credential-recovery.js` | foundation | 2 | 13 | 3 |
 | 19 | `01p-work-data-store.js` | foundation | 1 | 0 | 0 |
@@ -48,7 +48,7 @@
 | 30 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
 | 31 | `02-session-store.js` | foundation | 562 | 121 | 22 |
 | 32 | `03a-attachment-text.js` | foundation | 3 | 0 | 0 |
-| 33 | `03-bridge-guard.js` | foundation | 172 | 55 | 12 |
+| 33 | `03-bridge-guard.js` | foundation | 181 | 55 | 12 |
 | 34 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
 | 35 | `03aa-thread-workspace.js` | unclassified | 1 | 1 | 1 |
 | 36 | `03ab-second-folder.js` | unclassified | 1 | 26 | 4 |
@@ -60,7 +60,7 @@
 | 42 | `04l-mcp-protocol.js` | foundation | 1 | 0 | 0 |
 | 43 | `04n-component-tools.js` | foundation | 1 | 0 | 0 |
 | 44 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
-| 45 | `04-permission-runtime.js` | foundation | 262 | 82 | 24 |
+| 45 | `04-permission-runtime.js` | foundation | 263 | 82 | 24 |
 | 46 | `04-desktop-shell.js` | foundation | 1 | 15 | 5 |
 | 47 | `04f-toolbox-services.js` | foundation | 40 | 25 | 5 |
 | 48 | `04h-provider-http.js` | foundation | 32 | 3 | 3 |
@@ -106,9 +106,9 @@
 | 88 | `04ka-motion-library.js` | unclassified | 1 | 8 | 7 |
 | 89 | `04kb-motion-module.js` | unclassified | 2 | 19 | 14 |
 | 90 | `04kc-media-modules.js` | unclassified | 0 | 8 | 6 |
-| 91 | `05a-cli-live-rights.js` | engine | 13 | 0 | 0 |
+| 91 | `05a-cli-live-rights.js` | engine | 16 | 0 | 0 |
 | 92 | `05b-cli-turn-prep.js` | engine | 9 | 9 | 3 |
-| 93 | `05-claude-engine.js` | engine | 96 | 164 | 33 |
+| 93 | `05-claude-engine.js` | engine | 99 | 166 | 33 |
 | 94 | `06-provider-engine.js` | engine | 187 | 97 | 21 |
 | 95 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 96 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
@@ -131,7 +131,7 @@
 | 113 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 114 | `06z-turn-notes.js` | engine | 22 | 0 | 0 |
 | 115 | `07-permission-files.js` | orchestration | 2 | 11 | 5 |
-| 116 | `07-autonomy.js` | orchestration | 193 | 194 | 32 |
+| 116 | `07-autonomy.js` | orchestration | 193 | 196 | 33 |
 | 117 | `08-agent-runs.js` | orchestration | 180 | 204 | 33 |
 | 118 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 119 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
@@ -237,7 +237,7 @@
 | `01-config.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_SERVER_ID`, `canonicalRuyiMcpServerId`, `isRuyiMcpServerId`, `isToolboxServerId` |
 | `01-config.js` | `00c-program-start.js` | backward | `foldersOfConnector`, `programFolders`, `programToStart`, `programsOfRuyi`, `workFoldersOfSettings` |
 | `01-config.js` | `01b-route-auth.js` | backward | `ROUTE_AUTH` |
-| `01-config.js` | `01d-win-cmdline.js` | backward | `batchSafeSpawn`, `isBatchLauncher`, `launchOptions`, `startsBatchFile` |
+| `01-config.js` | `01d-win-cmdline.js` | backward | `CMD_EXE_LINE_LIMIT`, `batchSafeSpawn`, `isBatchLauncher`, `launchOptions`, `startsBatchFile` |
 | `01-config.js` | `01e-permission-modes.js` | backward | `CLAUDE_PERMISSION_MODE_MAP`, `PERMISSION_MODES`, `PERMISSION_MODE_ALIASES`, `STEWARD_RIGHTS_LEVELS`, `STEWARD_RIGHTS_SWITCHES`, `agentRoleIsUntrusted`, `normalizeAgentRole` |
 | `01-config.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `AGENT_CLI_TYPES`, `CLAUDE_THINKING_EFFORTS`, `agentCliRetired`, `cleanModelEfforts`, `isAgentCliType`, `isClaudeCodeRoute`, `normalizeAgentCliType` |
 | `01-config.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
@@ -493,7 +493,7 @@
 | `05-claude-engine.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
 | `05-claude-engine.js` | `00c-program-start.js` | backward | `tooDeepToStart` |
 | `05-claude-engine.js` | `00e-thread-memory.js` | backward | `threadMemoryWithdrawn` |
-| `05-claude-engine.js` | `01-config.js` | backward | `agentCliLauncherUsable`, `atomicWriteJson`, `buildUserEnvelope`, `claudeFolderRules`, `decodeClaudeCliText`, `effectiveAnthropicEnv`, `generateSessionMcpConfig`, `isAskUserTool`, `normalizeVisionHistoryBudgetMiB`, `prepareAgentCliSpawn`, `readConfig`, `selectedAgentCli`, `writeToChild` |
+| `05-claude-engine.js` | `01-config.js` | backward | `agentCliLauncherUsable`, `atomicWriteJson`, `buildUserEnvelope`, `claudeFolderRules`, `decodeClaudeCliText`, `effectiveAnthropicEnv`, `generateSessionMcpConfig`, `isAskUserTool`, `normalizeVisionHistoryBudgetMiB`, `prepareAgentCliSpawn`, `readConfig`, `selectedAgentCli`, `send`, `writeToChild` |
 | `05-claude-engine.js` | `01d-win-cmdline.js` | backward | `CMD_EXE_LINE_LIMIT`, `CMD_LINE_QUOTE_MARGIN`, `addDirArgs`, `cmdLineBudgetFor`, `cmdLineBudgetSeam`, `isBatchLauncher`, `launchOptions`, `quoteWinArg`, `spawnCmdLineLength` |
 | `05-claude-engine.js` | `01e-permission-modes.js` | backward | `CLAUDE_PERMISSION_MODE_MAP`, `PERMISSION_MODES` |
 | `05-claude-engine.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_TYPES`, `agentCliRetiredError`, `normalizeAgentCliType`, `runnableAgentCli` |
@@ -504,7 +504,7 @@
 | `05-claude-engine.js` | `02d-session-overrides.js` | backward | `configAtCall`, `permissionModeNow`, `sessionDesktopToolsOf` |
 | `05-claude-engine.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `cliWriteCheck`, `cwdWarning`, `normalizeCwd`, `stewardAssignmentReceipt` |
 | `05-claude-engine.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `05-claude-engine.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `activeChildren`, `appendLiveTail`, `assertSessionExecutionOwner`, `buildClaudeRecoveryHistory`, `claudeProviderTailSince`, `claudeResumeRouteKey`, `clearPendingPermissions`, `clearPendingQuestions`, `componentUpdateNote`, `formatQuestionGuidance`, `hasPendingPermissionForSession`, `hasPendingQuestionForSession`, `installActiveChildEventFanout`, `isClaudeResumeMissingError`, `killChildTree`, `lastAssistantEngine`, `lastSuccessfulClaudeModel`, `logEvent`, `nativeClaudeAgentResultInfo`, `parseClaudeEvent`, `permissionWaitMs`, `redact`, `registerSessionExecutionChild`, `registerUserQuestion`, `revalidateSessionExecutionPermission`, `safeUrlForDisplay`, `sameClaudeResumeCwd`, `stopSession`, `turnSettlers` |
+| `05-claude-engine.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `activeChildren`, `appendLiveTail`, `assertSessionExecutionOwner`, `buildClaudeRecoveryHistory`, `claudeProviderTailSince`, `claudeResumeRouteKey`, `claudeTaskNews`, `clearPendingPermissions`, `clearPendingQuestions`, `componentUpdateNote`, `formatQuestionGuidance`, `hasPendingPermissionForSession`, `hasPendingQuestionForSession`, `installActiveChildEventFanout`, `isClaudeResumeMissingError`, `killChildTree`, `lastAssistantEngine`, `lastSuccessfulClaudeModel`, `logEvent`, `nativeClaudeAgentResultInfo`, `parseClaudeEvent`, `permissionWaitMs`, `redact`, `registerSessionExecutionChild`, `registerUserQuestion`, `revalidateSessionExecutionPermission`, `safeUrlForDisplay`, `sameClaudeResumeCwd`, `stopSession`, `turnSettlers` |
 | `05-claude-engine.js` | `04h-provider-http.js` | backward | `providerPostJsonOnce`, `providerScrubSecrets`, `providerServiceUrl`, `sendRecording` |
 | `05-claude-engine.js` | `04i-provider-anthropic.js` | backward | `normalizeAnthropicAuth`, `normalizeAnthropicFallbacks`, `normalizeAnthropicThinking` |
 | `05-claude-engine.js` | `04i-provider-wire.js` | backward | `normalizeProviderApiStyle`, `providerReasoningEffort`, `providerRefusedEfforts`, `providerWireProtocol` |
@@ -634,6 +634,7 @@
 | `07-autonomy.js` | `04i-provider-wire.js` | backward | `ProviderWireHooks`, `plainToolSchemas`, `providerBodyWithoutRejected`, `providerToolArgsUnwrapped`, `providerToolComplaint`, `providerToolsUnsupported`, `providerWireProtocol`, `providerWireProtocolForBody`, `rememberProviderRejections`, `replayExtras`, `retryWithBuiltInTools`, `retryWithFewerTools`, `retryWithSystemText`, `retryWithToolDefinitions`, `toolChoiceDisabled` |
 | `07-autonomy.js` | `04ib-model-sight.js` | backward | `ModelSight` |
 | `07-autonomy.js` | `04ic-effort-levels.js` | backward | `EffortLevels` |
+| `07-autonomy.js` | `05-claude-engine.js` | backward | `CLAUDE_RIGHTS_HOST`, `claudeCheckSaid` |
 | `07-autonomy.js` | `05a-cli-live-rights.js` | backward | `followClaudeRights` |
 | `07-autonomy.js` | `06-provider-engine.js` | backward | `EXPLORATORY_TOOLS`, `TOOL_REQUIRES`, `appendResponseLanguagePolicy`, `resultFingerprint`, `secondNotesFor`, `toolRequirementsMet` |
 | `07-autonomy.js` | `06i-steward-core.js` | backward | `STEWARD_DATAROOT_CHILD`, `STEWARD_DATAROOT_SEP`, `STEWARD_DATAROOT_STATE`, `STEWARD_DATAROOT_TAIL`, `StewardHooks`, `isStewardToolName`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardExemptHits`, `stewardExemptScanInput`, `stewardPaidSubmissionReason`, `stewardToolPermanentlyExempt` |

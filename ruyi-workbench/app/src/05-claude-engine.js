@@ -28,9 +28,11 @@
 // ============================================================================
 // 主回合的 Claude 进程跟着此刻的权限走(05a)。它没带权限问话工具起的(智能自动 / 全自动),改严之后问不了人,只会拒 —— 也要说清楚。
 // second: what this process was started with for the second folder of the thread (03ab forClaude). A folder that the thread has no longer is denied.
-function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] } }) {
+// helpers(): those at work now, { id, call }. What only a process with something read only does hangs on guarded() of 05a; for every other one nothing here is new.
+function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] }, helpers, silence }) {
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
-  const rights = (mode, now, folder) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny], hold: folder.hold });
+  let asksRuyi = false, bare = false; const mine = () => activeChildren.get(session.id) === reg;
+  const rights = (mode, now, folder) => { asksRuyi ||= folder.hold === true; bare = folder.bare === true; return { mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny], hold: folder.hold }; };
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
   // What the page is told. level: it is about the level, not about a switch. asked: the thread has another level, the process has not answered yet (that takes up to ten seconds). kept: it does not take it.
   // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
@@ -40,15 +42,51 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   const settled = () => { const state = !canAsk && asks(wants()) ? 'refuses' : 'follows'; if (told !== state && (told || state === 'refuses')) tell(state, true); };
   const asked = () => { if (told !== 'asked') tell('asked', true); }, moved = () => { if (wants() === want) return; want = wants(); if (behind()) asked(); else settled(); };
   const leave = RUYI_EVENTS.subscribe(name => { if (name === 'session.permission_mode' || name === 'config.written') moved(); }); moved();
-  const live = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId, since: AwakeTime.since }, {
+  const live = followClaudeRights(CLAUDE_RIGHTS_HOST, {
     began: rights(began, config, second),
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs, second.named)); },
-    write: message => interactive && activeChildren.get(session.id) === reg && writeToChild(session.id, message),   // never to the one that took its place
+    write: message => interactive && (!asksRuyi || mine()) && writeToChild(session.id, message),   // no answer to the one that took its place
     check: cliWriteCheck(config, config.extraClaudeArgs, async () => ({ session, sessionId: session.id, config: await configAtCall(config, session), given: second.dirs })),
+    onCheck: claudeCheckSaid(session.id, onEvent, () => bare), helpers,
+    silence, onStuck: done => { if (!mine() || reg.state !== 'running') return; if (!done) reg.state = 'watchdog-timeout'; killChildTree(reg.pid); },
     onTaken: next => { reg.permissionModeTaken = own[next.mode]; if (behind()) asked(); else settled(); },
     onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) settled(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
   });
-  return { ...live, close: () => { leave(); live.close(); } };
+  const dispose = () => { leave(); live.dispose(); };
+  Object.assign(reg, { tookMessage: live.tookMessage, letGo: () => { if (live.guarded()) dispose(); } });
+  return { ...live, dispose, here: () => !live.guarded() || mine() && reg.state === 'running',   // what comes late from it is not for the one that took its place
+    // Its input ends: not if it was stopped or replaced meanwhile; then it is killed, and hears no refusal any more.
+    end: close => live.end(() => { if (!live.guarded() || mine() && reg.state === 'running') close(); }),
+    // Its first message, once it is sure that it asks. What the person puts in until then waits behind it (01 writeToChild).
+    first(send) {
+      if (!live.guarded()) return send();
+      reg.early = [];
+      void live.ready().then(() => { const words = reg.early; reg.early = null; if (!mine() || reg.state !== 'running') return;
+        try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return void stopSession(session.id, 'relay_dispatch_refused'); }   // switched on meanwhile
+        send(); for (const one of words) if (reg.state === 'running') writeToChild(session.id, one); });
+    } };
+}
+// The text of a turn so far, and where the answer that is being given begins in it (from; -1: no answer has ended yet). A process with something read only may end several (05a): what one of them says
+// only in its result is not lost (left), nor said twice, and it does not run on from the one before (gap).
+function claudeAnswer(text, from, several) {
+  const empty = !text.trim() || from >= 0 && (several ? !text.slice(from).trim() : text.length <= from);
+  const gap = several && from >= 0 && empty && text.trim() && !text.endsWith('\n') ? '\n\n' : '';
+  return { gap, left(result) {
+    const words = result.trim(), parts = several ? text.slice(Math.max(0, from)).trim().split('\n\n') : [];
+    // The result is the last message alone: does it go on where the text ends?
+    if (!empty) { for (let i = 0; i < parts.length; i++) { const said = parts.slice(i).join('\n\n'); if (said && words.startsWith(said)) return words.slice(said.length); } return ''; }
+    return several && from >= 0 && ('\n\n' + text.trim()).endsWith('\n\n' + words) ? '' : gap + result;
+  } };
+}
+const CLAUDE_RIGHTS_HOST = Object.freeze({ events: RUYI_EVENTS, log: logEvent, id: makeId, since: AwakeTime.since, news: claudeTaskNews });
+// It takes up the check of its changes, or it does not (05a): then the thread is told in the turn, and where no rule holds either (bare) the line of the folder says so, until a later one takes it up.
+function claudeCheckSaid(sessionId, onEvent, bare, more = {}) {
+  let missed = false;
+  return held => {
+    if (!held || missed) onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state: held ? 'checked' : 'unchecked', bare: bare(), ...more });
+    missed = !held;
+    if (SecondFolderHooks.unchecked(sessionId, !held)) RUYI_EVENTS.emit('thread.state', { sessionId });
+  };
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
@@ -690,11 +728,11 @@ async function runClaudeTurn({
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
   onEvent({ type: 'process', state: 'running', pid: child.pid, interactive });
-  const liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent, second });
+  const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs); // env is a test seam
+  const liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent, second, silence: idleLimitMs, helpers: () => [...nativeClaudeAgents.values()].map(agent => ({ id: agent.agentId, call: agent.toolUseId })) });
 
   // Watchdog: if the child goes idle for too long (e.g. never emits `result`, or blocks on an
   // unanswered prompt), end the turn so the HTTP stream and process can't hang forever.
-  const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs); // env is a test seam
   const watchdog = setInterval(() => {
     if (reg.exited || reg.pausePending) return; // 第27f波:存档暂停期间豁免看门狗——否则 idle 会在 TTL 内先杀子进程,决定窗口被截断
     if (hasPendingQuestionForSession(session.id)) return; // 提问挂起豁免:回答窗口由提问自身超时(+UI 心跳续时)兜底,此处杀子会吞掉用户正在写的回答
@@ -702,7 +740,8 @@ async function runClaudeTurn({
     if (AwakeTime.since(reg.lastEventAt) > idleLimitMs) {
       reg.state = 'watchdog-timeout';
       onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — terminating` });
-      killChildTree(reg.pid);   // its input stays open until then (05a)
+      if (!liveRights.guarded()) try { reg.child.stdin.end(); } catch { /* ignore */ }   // one that asks Ruyi about its changes would make them now (05a)
+      killChildTree(reg.pid);
     }
   }, 5000);
 
@@ -724,7 +763,8 @@ async function runClaudeTurn({
   const nativeClaudeWaitTools = new Map(), secondFolderWork = new Map(); // TaskOutput tool_use id -> original Agent tool_use id; tool_use id -> 02 cliWorksInSecond
   let nativeContinuationAttempts = 0;
   const nativeContinuationMax = 2;
-  let nativeContinuationTextStart = -1;
+  let nativeContinuationTextStart = -1;   // with a read only folder also after every other answer: there may be another one
+  const thisAnswer = () => claudeAnswer(assistantText, nativeContinuationTextStart, liveRights.guarded());
   let interactiveStdinClosed = !interactive;
   const nativeRoleLabel = roleId => (claudeAgentLibrary.roles.find(r => r.id === roleId) || {}).label || roleId;
   const nativeAgentFor = (toolUseId, taskId) => {
@@ -792,11 +832,11 @@ async function runClaudeTurn({
     }
   };
   const closeInteractiveStdin = () => {
-    if (!interactive || interactiveStdinClosed || activeChildren.get(session.id) !== reg) return;   // stopped or replaced: it hears no refusal any more, and is killed
+    if (!interactive || interactiveStdinClosed) return;
     liveRights.end(() => { interactiveStdinClosed = true; try { reg.child.stdin.end(); } catch { /* already closed */ } });
   };
   const requestNativeAgentContinuation = () => {
-    if (!interactive || interactiveStdinClosed || !nativeClaudeAgents.size || nativeContinuationAttempts >= nativeContinuationMax) return false;
+    if (!interactive || interactiveStdinClosed || !liveRights.here() || !nativeClaudeAgents.size || nativeContinuationAttempts >= nativeContinuationMax) return false;
     nativeContinuationAttempts += 1;
     const pending = [...nativeClaudeAgents.values()];
     for (const agent of pending) emitNativeProgress(agent, `正在等待 Claude 子代理返回 · ${Math.max(1, Math.round((Date.now() - agent.startedAt) / 1000))}s`, { state: 'waiting' });
@@ -839,7 +879,7 @@ async function runClaudeTurn({
   };
 
   child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
-  try {
+  liveRights.first(() => { try {
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence, true);
   const holds = view => { try { view?.assert(); return view; } catch { return null; } };   // somebody has left the group since, or the protection knows more: not said now
   const deliveredPrompt = [(groupView = holds(groupView)) && ThreadWorkspace.notice(groupView), (folderNews = holds(folderNews))?.text, fullPrompt].filter(Boolean).join('\n\n');
@@ -856,7 +896,7 @@ async function runClaudeTurn({
     // the original stop/exit path so listeners, leases and timers still settle.
     logEvent({ kind: 'relay_dispatch_refused', sessionId: session.id, code: String(error.code || 'io') });
     stopSession(session.id, 'relay_dispatch_refused');
-  }
+  } });
 
   const stderrDecodeStream = {};   // hunt2-engines#8:一条 stderr 一个解码状态,块边界切开的汉字不再被误判成 GB18030
   child.stderr.on('data', chunk => {
@@ -880,7 +920,7 @@ async function runClaudeTurn({
       }
     } else if (ev.kind === 'text') {
       if (ev.partial) pendingDeltaText = true;
-      if (ev.partial || !pendingDeltaText) { assistantText += (midText ? '' : gapAfterTools(assistantText, ev.text, toolCalls.length)) + ev.text; midText ||= Boolean(ev.partial && ev.text.trim()); reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
+      if (ev.partial || !pendingDeltaText) { const after = midText ? '' : gapAfterTools(assistantText, ev.text, toolCalls.length), gap = midText || after ? '' : thisAnswer().gap; assistantText += after + gap + ev.text; midText ||= Boolean(ev.partial && ev.text.trim()); reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: gap + ev.text }); }
     } else if (ev.kind === 'thinking') {
       if (ev.partial) { pendingDeltaThinking = true; thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
       else if (!pendingDeltaThinking) { thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
@@ -905,7 +945,7 @@ async function runClaudeTurn({
       // Interactive: an AskUserQuestion tool_use is ours to answer — surface a modal instead of a plain card.
       if (interactive && isAskUserTool(ev.name)) {
         registerUserQuestion(session.id, ev.id, (ev.input && ev.input.questions) || ev.input || {}, onEvent, config.questionTimeoutMs,
-          answer => writeToChild(session.id, buildUserEnvelope(formatQuestionGuidance(answer))), assistantText);
+          answer => liveRights.here() && writeToChild(session.id, buildUserEnvelope(formatQuestionGuidance(answer))), assistantText);
       }
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);
@@ -985,17 +1025,17 @@ async function runClaudeTurn({
       // Prefer accurate per-call context size; fall back to the cumulative sum only if no per-message usage was seen.
       const contextTokens = maxCtxInput > 0 ? (maxCtxInput + lastCtxOutput) : (summed > 0 ? summed : undefined);
       usage = { usage: ev.usage, durationMs: ev.durationMs, numTurns: ev.numTurns, contextTokens };
-      if (ev.result && (!assistantText.trim() || (nativeContinuationTextStart >= 0 && assistantText.length <= nativeContinuationTextStart))) {
-        assistantText += ev.result;
-        onEvent({ type: 'assistant_delta', text: ev.result });
+      const left = ev.result ? thisAnswer().left(ev.result) : '';
+      if (left) {
+        assistantText += left; onEvent({ type: 'assistant_delta', text: left });
       }
-      nativeContinuationTextStart = -1;
+      nativeContinuationTextStart = liveRights.guarded() ? assistantText.length : -1;
       onEvent({ type: 'usage', ...usage });
       // A print-mode result can arrive while background Agents are still alive. Keep the interactive
       // process open and force a bounded TaskOutput continuation instead of terminating the children
       // and losing their notification/result. Normal turns still close immediately.
       if (interactive && nativeClaudeAgents.size) {
-        if (!requestNativeAgentContinuation()) closeInteractiveStdin();
+        if (!requestNativeAgentContinuation() || liveRights.guarded()) closeInteractiveStdin();   // one that asks Ruyi ends its input itself once that is answered (05a)
       } else closeInteractiveStdin();
     }
   };
@@ -1003,16 +1043,15 @@ async function runClaudeTurn({
   const stdoutNoiseCapture = createCappedDiagnosticText();   // hunt2-engines#17:同 stderr,非 JSON 行也会被当正文兜底落盘
   const consumeLine = line => {
     if (!line.trim()) return;
-    const evt = safeJsonParse(line); if (evt && liveRights.hear(evt)) { reg.lastEventAt = Date.now(); return; }   // between the two programs: an account, the text of a file
-    if (!evt && /^\s*\{"type":"control_/.test(line)) return;   // half of one: it ended in the middle
-    onEvent({ type: 'raw_line', line, seq: rawSeq++ }); // F4: verbatim
-    if (!evt) {
+    const evt = safeJsonParse(line), unseen = liveRights.guarded() && (evt ? /^control_/.test(evt.type) : /^\s*\{"type":"control_/.test(line));   // between the two programs: an account, the text of a file. Also half of one
+    if (!unseen) onEvent({ type: 'raw_line', line, seq: rawSeq++ }); // F4: verbatim, before parse
+    if (!evt && unseen) return; else if (!evt) {
       // Non-JSON CLI diagnostic — keep it visible but out of the assistant reply unless nothing else came.
       stdoutNoiseCapture.append(line + '\n');
       onEvent({ type: 'raw_stdout', text: line });
       return;
     }
-    reg.lastEventAt = Date.now();
+    reg.lastEventAt = Date.now(); if (liveRights.hear(evt) || unseen) return;
     if (evt.type === 'result' && evt.is_error === true) frameError = String(evt.result || '').trim();   // the CLI may give its reason here and nowhere else
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev, String(evt.parent_tool_use_id || ''));
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
@@ -1027,11 +1066,11 @@ async function runClaudeTurn({
 
   const exit = await new Promise(resolve => {
     child.on('error', error => { reg.exited = true; resolve({ code: -1, error }); });
-    child.on('close', code => { reg.exited = true; resolve({ code }); });
+    child.on('close', code => { reg.exited = true; resolve({ code: liveRights.cut() && reg.state === 'running' ? 0 : code }); });   // its answer is there, it only did not go
   });
   clearInterval(watchdog);
   clearInterval(nativeAgentProgressTimer);
-  liveRights.close();
+  liveRights.dispose();
   stdoutFeeder.flush();
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));   // hunt2-engines#8:冲出流尾的残字节
   stderrText = stderrCapture.toString();
