@@ -112,9 +112,10 @@ const ctx = session => ({ session, sessionId: session.id, turnSeq: session.turnS
       if (['disable', 'reenable', 'hook'].includes(mutation)) hooks.unregisterAgentLoopHook('memory-scope-final-send');
       const requests = fake.requests.slice(offset).filter(r => r.stream);
       ok(result.ok && requests.length === 2, mutation + ' production loop completes tool call and reply');
-      ok(!JSON.stringify(requests[1].body).includes(marker), mutation + ' next real request drops stale core snapshot');
+      // Switched on again in the middle of a turn: what the thread has for sure goes along at once, in every other case nothing of the former state is left.
+      ok(JSON.stringify(requests[1].body).includes(marker) === (mutation === 'reenable'), mutation + ' next real request has the core memories as they count now');
       const body = JSON.stringify(requests[1].body);
-      ok(body.includes(['disable', 'hook'].includes(mutation) ? 'enabled=\\"false\\"' : 'enabled=\\"true\\"') && body.includes('checked=\\"false\\"'), mutation + ' receipt reflects current switch without claiming a new search');
+      ok(body.includes(['disable', 'hook'].includes(mutation) ? 'enabled=\\"false\\"' : 'enabled=\\"true\\"') && body.includes(['disable', 'hook'].includes(mutation) ? 'checked=\\"false\\"' : 'core-active=\\"1\\"'), mutation + ' receipt reflects current switch');
       ok(requests[1].messages.some(m => m.role === 'tool' && m.tool_call_id === 'source'), mutation + ' preserves call/result pairing');
     }
 

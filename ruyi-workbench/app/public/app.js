@@ -61,6 +61,7 @@ import { createStewardShellDomain } from './js/steward-shell.js'; import { creat
 import { bindNotifySettings } from './js/notify-policy.js'; // 121-K1
 import { bindRailPocket } from './js/rail-pocket.js'; // 121-K7：左栏栏底的口袋（§2.3 末段）
 import { createComposerVoice, syncComposerVoices, COMPOSER_VOICE_SETUP_EVENT } from './js/composer-voice.js'; // 127-⑦ 输入框麦克风；128f-⑭ 没配语音识别时是待开启的灰钮
+import { mountTalk } from './js/talk-page.js'; let liveTalk = null; // 4.0: live talk, off until it is switched on
 import { bindMigrationCenter } from './js/migration-center.js'; // W2：迁移中心（集成页签末尾的区块 ＋ 两视角的首启卡）
 // 117a/121-K1: the shell-mode controller and the steward domain are each other's injected dependency
 // (the controller owns the single applyShellMode; the steward owns admission + fail-closed recovery).
@@ -213,7 +214,7 @@ const {
   focusAsrSettings,
 } = createProviderSettingsDomain({
   apiErrText, visibleThreadId,
-  onEngineConfigChanged: () => { renderThreadHead(); syncComposerVoices(); },   // 121-K5：全局配置变了 -> 线程头那组 chip 重画；127-⑦：两枚麦克风按 ASR 配置重判建／拆
+  onEngineConfigChanged: () => { renderThreadHead(); syncComposerVoices(); void liveTalk?.follow(); },   // 121-K5：全局配置变了 -> 线程头那组 chip 重画；127-⑦：两枚麦克风按 ASR 配置重判建／拆
   refreshMcpOps: probe => refreshMcpOps(probe),   // 128f-⑫（审计 D）
   updateAgentTeamButton: () => updateAgentTeamButton(),
   applyTheme: theme => applyTheme(theme),
@@ -974,8 +975,9 @@ function bindEvents() {
   });
   $('sendBtn').onclick = () => pageStart.sendTyped();
   createComposerVoice({ state, t, privacyFailure, privacyVoiceFailure, id: 'composerVoiceBtn', input: () => $('promptInput'), anchor: () => $('sendBtn') }); // 127-⑦：只回填不发送
+  liveTalk = mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, saveConfig: saveConfigPartial, steward: (text, opts) => stewardShellDomain.conversation.sendToSteward(text, { ...opts, spoken: true }), openThread: id => (id ? openInWorkbench(id) : applyShellMode('steward')) });
   // 128f-⑭：两个视角的待开启麦克风都派这一帧。定位排在 openModal 自己那一拍「聚焦第一个可交互件」（setTimeout 0）之后，否则被它抢走。
-  document.addEventListener(COMPOSER_VOICE_SETUP_EVENT, () => { openModal('settingsModal'); switchSettingsTab('voice', true); setTimeout(() => { focusAsrSettings(); }, 0); });
+  document.addEventListener(COMPOSER_VOICE_SETUP_EVENT, event => { openModal('settingsModal'); if (event.detail?.tab) { switchSettingsTab(event.detail.tab, true); return; } switchSettingsTab('voice', true); setTimeout(() => { focusAsrSettings(); }, 0); });
   $('agentTeamBtn').onclick = toggleAgentTeamTurn;
   bindSkillsMemory(); // EC-D：技能按钮与搜索键盘交互由技能/记忆领域自持
   // v3 (§B2): 「AI 工作」面板顶部的用量/审计 mini 链接 —— 简易模式经此切到隐藏页签(switchTab 不拦这两个 tab)。
@@ -1153,9 +1155,8 @@ const bootData = createBootData({ bootStep, bootStepSync,
   threadToOpen: () => { let last = null; try { last = localStorage.getItem('wcw.lastSession'); } catch { /* ignore */ } return last === NEW_TASK && isNextLook() ? { id: last } : state.sessions.find(s => s.id === last) || state.sessions[0]; },
   // 128f：restore —— 这是缺省不是选择；用户在它发出之前已经点过一条，它就让路（见 session-experience.js openSession 头注）。
   openThread: thread => (thread.id === NEW_TASK ? blankTask({ restore: true }) : openSession(thread.id, { restore: true })),
-  // v1.0-S3 (A): no session to open (fresh install) → render the empty state now so the first-run 引导
-  // variant appears deterministically (isFirstRun() reads the now-loaded sessions + config, not just the
-  // best-effort playbook re-render).
+  // v1.0-S3 (A): no session to open (fresh install): render the empty state now, so that the first-run 引导 appears
+  // deterministically (isFirstRun() reads the now-loaded sessions + config, not just the best-effort playbook re-render).
   drawEmpty: () => { renderCurrentSession(); firstService(true); },
   drawAgain: () => { renderSessions(); if (!state.streaming) renderCurrentSession(); },
 });

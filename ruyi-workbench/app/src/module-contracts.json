@@ -39,6 +39,7 @@
         "InternalMcpHooks",
         "LEGACY_API_ERROR_CODES",
         "LEGACY_DATA_DIR_NAME",
+        "LiveTalkHooks",
         "MAX_BODY_BYTES",
         "MediaImageHooks",
         "MemorySemanticHooks",
@@ -781,6 +782,7 @@
         "normalizeConfig",
         "normalizeDesktopPythonCandidate",
         "normalizeDesktopStop",
+        "normalizeLiveTalk",
         "normalizeNetworkSettings",
         "normalizeStewardFallbacks",
         "normalizeStewardManagedWorkspaces",
@@ -5361,6 +5363,8 @@
         "TOOLBOX_CONFIRM_TIMEOUT_MS",
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
+        "TOOLBOX_LISTENING_TIMEOUT_MS",
+        "TOOLBOX_OWNER_HEAD",
         "TOOLBOX_OWNER_SCRIPT",
         "TOOLBOX_OWNER_TIMEOUT_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
@@ -5374,6 +5378,8 @@
         "stopToolboxService",
         "syncToolboxProviders",
         "toolboxAsk",
+        "toolboxAskAccount",
+        "toolboxAskWindows",
         "toolboxAssertAnswering",
         "toolboxChildAlive",
         "toolboxDesiredProviders",
@@ -5382,6 +5388,8 @@
         "toolboxHealthForProvider",
         "toolboxKillTree",
         "toolboxListenOnce",
+        "toolboxListening",
+        "toolboxListeningRows",
         "toolboxLocalRecipient",
         "toolboxOwnListener",
         "toolboxPidAlive",
@@ -5440,6 +5448,13 @@
           "symbol": "safeJsonParse",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -6175,6 +6190,22 @@
           "symbol": "EffortLevels",
           "kinds": [
             "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04ig-talk-wire.js",
+      "layer": "unclassified",
+      "provides": [
+        "TalkWire"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
           ]
         }
       ]
@@ -27369,6 +27400,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "LiveTalkHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "lstatOrNull",
           "kinds": [
             "call"
@@ -38890,6 +38928,8 @@
         "STEWARD_CHECK_OWN",
         "STEWARD_CHECK_PERSONS",
         "STEWARD_CHECK_TIMEOUT_MS",
+        "STEWARD_VOICE_HARD_RE",
+        "STEWARD_VOICE_YES_RE",
         "stewardAnswerNeedsPerson",
         "stewardAnswerRefusal",
         "stewardAskKey",
@@ -38905,7 +38945,8 @@
         "stewardCheckText",
         "stewardMayJudgeAsk",
         "stewardSpokenRow",
-        "stewardUserAskedFor"
+        "stewardUserAskedFor",
+        "stewardVoiceMay"
       ],
       "requires": [
         {
@@ -48011,6 +48052,323 @@
         {
           "provider": "13e-pretender-index.js",
           "symbol": "overlayMissionCard",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13ce-live-talk.js",
+      "layer": "unclassified",
+      "provides": [
+        "LiveTalk"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "LiveTalkHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04j-hanzi-pinyin.js",
+          "symbol": "HanziPinyin",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "providerFixCompletion",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "resolveProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "transcribeAudioViaProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardOpenAiFallback",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadStateFromCard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "appendAsrFixUsage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "readAudioBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13e-pretender-index.js",
+          "symbol": "getPretenderProjectionIndex",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSpeaksEnglish",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13cf-talk-line.js",
+      "layer": "unclassified",
+      "provides": [],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "LiveTalkHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerScrubSecrets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ig-talk-wire.js",
+          "symbol": "TalkWire",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadStateFromCard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "appendAsrFixUsage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "readAudioBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13e-pretender-index.js",
+          "symbol": "getPretenderProjectionIndex",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSpeaksEnglish",
           "kinds": [
             "call"
           ]

@@ -13,17 +13,20 @@ Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(p
 const registry = path.join(process.env.RUYI_TOOLBOX_HOME, 'components'), FAKE = path.join(__dirname, '..', 'lib', 'fake-local-recognizer.js');
 fs.mkdirSync(registry, { recursive: true });
 const app = require('../lib/server-internals').loadServerInternals(['PrivacyGateway', 'ToolboxHooks', 'toolboxServices', 'toolboxLocalRecipient', 'invalidateToolboxCache',
-  'transcribeAudioViaProvider', 'resolveAsrProvider', 'readConfig', 'mutateConfig']);
+  'transcribeAudioViaProvider', 'resolveAsrProvider', 'readConfig', 'mutateConfig', 'toolboxListeningRows']);
 const NAME = 'takeover-' + path.basename(root).slice(-6), children = [], servers = [];
 const windowsSays = app.ToolboxHooks.ownListener;
 const ledger = id => path.join(root, id + '.ndjson');
 const arrived = id => fs.existsSync(ledger(id)) ? fs.readFileSync(ledger(id), 'utf8').trim().split('\n').length : 0;
 
-async function register(id, { port, args = [FAKE], sendsOut = false, env = {}, during } = {}) {
+function enter(id, { port, args = [FAKE], sendsOut = false, env = {} } = {}) {
   fs.writeFileSync(path.join(registry, id + '.json'), JSON.stringify({ schema: 1, id, kind: 'service', name: id, version: '1.0.0', storesText: false, sendsOut, licences: [{ part: 'code', name: 'fixture', licence: 'Apache-2.0' }],
     run: { command: process.execPath, args, cwd: root, env: { FAKE_REC_NAME: NAME, FAKE_REC_LEDGER: ledger(id), FAKE_REC_TEXT: 'own words', ...env } },
     service: { port, portEnv: 'FAKE_REC_PORT', health: '/health', component: NAME }, provides: [{ type: 'asr', basePath: '/v1', model: id + '-clip' }] }));
   app.invalidateToolboxCache();
+}
+async function register(id, { during, ...more } = {}) {
+  enter(id, more);
   const started = app.ToolboxHooks.reconcile(); await during?.(); await started;
   await app.mutateConfig(config => { Object.assign(config, { asrProviderId: 'toolbox-' + id, asrModel: id + '-clip' }); });
   return app.toolboxServices.get(id);
@@ -58,6 +61,45 @@ test('[T1] Windows names the process behind a port, and only when it is ours', {
   assert.equal(await windowsSays(port), process.pid);
   assert.equal(await windowsSays(135), -1, 'the RPC service of Windows runs under another account');
   await mine.close(); assert.equal(await windowsSays(port), -1, 'nobody listens');
+});
+// CIM goes through all connections of the computer for one port: seconds with some thousands of them, and it was asked twice (2027-01-01: 13 s).
+test('[T1b] who listens is asked of netstat; the account only when it is not the process that was just started; CIM only without netstat', { skip: process.platform !== 'win32' }, async t => {
+  const real = cp.execFile, asked = []; let netstat = '', after = '', whole = true, refuses = null, script = { error: null, text: 'own 4711\r\n' }; t.after(() => { cp.execFile = real; });
+  cp.execFile = (program, args, _options, done) => { const name = path.win32.basename(program).toLowerCase(); asked.push(name === 'netstat.exe' ? 'netstat' : /\$first = @\(Listening\)/.test(args.at(-1)) ? 'cim' : 'account ' + /\$first = @\(([\d, ]+)\)/.exec(args.at(-1))[1]);
+    if (name === 'netstat.exe' && refuses) throw refuses;
+    const text = name !== 'netstat.exe' ? script.text : asked.filter(one => one === 'netstat').length > 1 ? (after === 'gone' ? '' : after || netstat) : netstat; setImmediate(() => done(name !== 'netstat.exe' ? script.error : text ? null : Object.assign(new Error('no such program'), { code: 'ENOENT' }), text)); return { on() {}, once() {}, pid: 0, stdout: { readableEnded: whole } }; };
+  const row = (pid, at = '127.0.0.1:9000', from = '0.0.0.0:0', word = 'LISTENING') => `  TCP    ${at}         ${from}              ${word}       ${pid}\r\n`, other = row(8, '127.0.0.1:9001'), ask = async (...words) => { asked.length = 0; return windowsSays(9000, ...words); };
+  netstat = other + row(4711) + row(0, '127.0.0.1:9000', '127.0.0.1:55555', 'TIME_WAIT');
+  assert.deepEqual([await ask(4711), asked], [4711, ['netstat']], 'the process that was just started listens itself');
+  assert.deepEqual([await ask(99), asked], [4711, ['netstat', 'account 4711', 'netstat']], 'the interpreter behind a launcher, or a program by hand');
+  after = other + row(5); assert.equal(await ask(), -1, 'somebody else listens by now'); after = ''; after = 'gone'; assert.deepEqual([await ask(), asked], [4711, ['netstat', 'account 4711', 'netstat', 'cim']], 'netstat does not answer the second time: the long way'); after = '';
+  script = { error: Object.assign(new Error('exit 4'), { code: 4 }), text: '' }; assert.equal(await ask(), -1, 'another account'); script = { error: Object.assign(new Error('blocked'), { code: 1 }), text: '' }; assert.equal(await ask(), 0, 'PowerShell is not allowed');
+  script = { error: null, text: 'own 4711\r\n' }; netstat += row(5, '0.0.0.0:9000'); assert.deepEqual([await ask(4711), asked[1]], [4711, 'account 5, 4711'], 'two listen: one of them may be somebody else, each is looked at');
+  netstat = other; assert.deepEqual([await ask(4711), asked], [-1, ['netstat']], 'nobody listens'); netstat = ''; assert.deepEqual([await ask(4711), asked], [4711, ['netstat', 'cim']], 'no netstat: the long way');
+  netstat = row(4711); whole = false; assert.deepEqual([await ask(4711), asked], [4711, ['netstat', 'cim']], 'the list was cut off: the row of somebody else may be missing'); whole = true;
+  refuses = Object.assign(new Error('spawn EPERM'), { code: 'EPERM', syscall: 'spawn' }); assert.deepEqual([await ask(4711), asked], [4711, ['netstat', 'cim']], 'this computer does not let it run');
+  refuses = Object.assign(new Error('closing'), { code: 'work_data.maintenance_busy' }); await assert.rejects(ask(4711), { code: 'work_data.maintenance_busy' }); assert.deepEqual(asked, ['netstat'], 'maintenance has begun: nothing else is started');
+});
+test('[T1c] the rows of netstat in other languages of Windows', () => {
+  const text = ['', 'Aktive Verbindungen', '', '  Proto  Lokale Adresse         Remoteadresse          Status           PID', '  TCP    0.0.0.0:9000           0.0.0.0:0              ABH\u00d6REN         12', '  TCP    [::]:9000              [::]:0                 ABH\u00d6REN         7', '  TCP    192.168.1.5:9000       0.0.0.0:0              ABH\u00d6REN         13',
+    '  TCP    127.0.0.1:9000         127.0.0.1:50000        HERGESTELLT     14', '  TCP    127.0.0.1:19000        0.0.0.0:0              ABH\u00d6REN         15', '  TCP    [fe80::1%12]:9000      [::]:0                 A L\'\u00c9COUTE      16', '  UDP    0.0.0.0:9000           *:*                                    17'].join('\r\n');
+  assert.deepEqual(app.toolboxListeningRows(text, 9000), [7, 12]); assert.deepEqual(app.toolboxListeningRows(text, 19000), [15]); assert.deepEqual(app.toolboxListeningRows(text, 80), []); assert.equal(app.toolboxListeningRows('Access denied', 80), null);
+});
+test('[T1d] a new component stands in the settings while it still loads: a page that is opened meanwhile knows it', async () => {
+  app.ToolboxHooks.ownListener = async () => process.pid; let while_ = null;
+  const entry = await register('slow', { port: await getFreePort('127.0.0.1'), env: { FAKE_REC_LATE: '1500' }, during: async () => { for (let i = 0; i < 2000 && !(app.toolboxServices.get('slow')?.pid > 0); i++) await new Promise(r => setTimeout(r, 10)); while_ = { state: app.toolboxServices.get('slow').state, there: (await app.readConfig()).providers.some(one => one.id === 'toolbox-slow') }; } });
+  assert.deepEqual(while_, { state: 'starting', there: true }); assert.equal(entry.state, 'running'); assert.equal((await clip()).text, 'own words');
+});
+test('[T1e] one that moved to another port stands in the settings with it at once, not only when a slow one beside it is ready too', async () => {
+  const port = await getFreePort('127.0.0.1'), other = await stranger(port); app.ToolboxHooks.ownListener = async () => 0; let seen = null;
+  enter('moved', { port });
+  await register('slowest', { port: await getFreePort('127.0.0.1'), env: { FAKE_REC_LATE: '4000' }, during: async () => {
+    const at = async () => (await app.readConfig()).providers.find(one => one.id === 'toolbox-moved')?.baseUrl;
+    for (let i = 0; i < 2000 && app.toolboxServices.get('slowest')?.state !== 'running' && (app.toolboxServices.get('moved')?.state !== 'running' || !(await at())?.includes(':' + app.toolboxServices.get('moved').port + '/')); i++) await new Promise(r => setTimeout(r, 10));
+    seen = { slowest: app.toolboxServices.get('slowest').state, moved: app.toolboxServices.get('moved').port !== port && await at() === `http://127.0.0.1:${app.toolboxServices.get('moved').port}/v1` };
+  } });
+  assert.deepEqual(seen, { slowest: 'starting', moved: true }); assert.deepEqual(other.got, []);
+  for (const id of ['moved', 'slowest']) fs.rmSync(path.join(registry, id + '.json')); app.invalidateToolboxCache(); await app.ToolboxHooks.reconcile();
 });
 test('[T2] a program whose account is another one or cannot be found out gets nothing; the own component starts beside it', async () => {
   const port = await getFreePort('127.0.0.1'), other = await stranger(port);

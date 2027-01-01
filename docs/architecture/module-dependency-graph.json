@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 211,
-    "providedSymbols": 6649,
-    "requiredSymbols": 6850,
-    "edges": 1535,
+    "modules": 214,
+    "providedSymbols": 6662,
+    "requiredSymbols": 6896,
+    "edges": 1557,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -51,6 +51,7 @@
         "InternalMcpHooks",
         "LEGACY_API_ERROR_CODES",
         "LEGACY_DATA_DIR_NAME",
+        "LiveTalkHooks",
         "MAX_BODY_BYTES",
         "MediaImageHooks",
         "MemorySemanticHooks",
@@ -825,6 +826,7 @@
         "normalizeConfig",
         "normalizeDesktopPythonCandidate",
         "normalizeDesktopStop",
+        "normalizeLiveTalk",
         "normalizeNetworkSettings",
         "normalizeStewardFallbacks",
         "normalizeStewardManagedWorkspaces",
@@ -5469,6 +5471,8 @@
         "TOOLBOX_CONFIRM_TIMEOUT_MS",
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
+        "TOOLBOX_LISTENING_TIMEOUT_MS",
+        "TOOLBOX_OWNER_HEAD",
         "TOOLBOX_OWNER_SCRIPT",
         "TOOLBOX_OWNER_TIMEOUT_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
@@ -5482,6 +5486,8 @@
         "stopToolboxService",
         "syncToolboxProviders",
         "toolboxAsk",
+        "toolboxAskAccount",
+        "toolboxAskWindows",
         "toolboxAssertAnswering",
         "toolboxChildAlive",
         "toolboxDesiredProviders",
@@ -5490,6 +5496,8 @@
         "toolboxHealthForProvider",
         "toolboxKillTree",
         "toolboxListenOnce",
+        "toolboxListening",
+        "toolboxListeningRows",
         "toolboxLocalRecipient",
         "toolboxOwnListener",
         "toolboxPidAlive",
@@ -5548,6 +5556,13 @@
           "symbol": "safeJsonParse",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -6298,8 +6313,26 @@
       ]
     },
     {
-      "file": "04ib-model-sight.js",
+      "file": "04ig-talk-wire.js",
       "order": 54,
+      "layer": "unclassified",
+      "note": "4.0: live talk: how a talking service is spoken to over a WebSocket, one row per service (TalkWire.of): address, key header, first messages, sound, end of a sentence, results of tools; and what comes back in one language. Pure",
+      "provides": [
+        "TalkWire"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04ib-model-sight.js",
+      "order": 55,
       "layer": "unclassified",
       "note": "Per-model image input support from provider settings, model metadata, names and request outcomes. ModelSightHooks connects the decision to 13cc.",
       "provides": [
@@ -6353,7 +6386,7 @@
     },
     {
       "file": "04j-hanzi-pinyin.js",
-      "order": 55,
+      "order": 56,
       "layer": "foundation",
       "note": "59 号文 §6(语音词库第二步):汉字 → 普通话读音(不带声调)的离线小表 —— Unicode Unihan(kMandarin 主读音 + kXHC1983 其余现代读音,Unicode License v3,THIRD-PARTY-NOTICES §4)经 dev-harness/hanzi-pinyin-generate.js 生成的生成物,不手改;冻结对象 HanziPinyin(readings),零出边、不进任何环",
       "provides": [
@@ -6363,7 +6396,7 @@
     },
     {
       "file": "04j-voice-lexicon.js",
-      "order": 56,
+      "order": 57,
       "layer": "foundation",
       "note": "59 号文(语音词库第一步):个人词 + 原厂常用词表的纯函数内核 —— 词条形状与清洗、设置页文本读写、按这一句挑词、给句尾改错 <glossary> / 整段识别 prompt / 实时识别热词各出一份形状;冻结对象 VoiceLexicon,零出边、不进任何环(同 11b 模具);落盘住 05、路由住 13b",
       "provides": [
@@ -6373,7 +6406,7 @@
     },
     {
       "file": "04j-voice-learn.js",
-      "order": 57,
+      "order": 58,
       "layer": "foundation",
       "note": "59 号文 §6(语音词库第二步):从用户手改里学词的纯函数内核 —— 机器写的几句在发出去的字里定位与对齐、抽改动、读音像不像(拼音/辅音骨架/字母)、人名单字改动拼窗口、打字里抽专名英文词、请改字大模型复核的提示词与回体校验、落进词库(攒次数、先验、纠、墓碑、腾位置);冻结对象 VoiceLearn,只读 04j 的 VoiceLexicon 与 HanziPinyin(二者零出边),不进任何环;路由住 13b",
       "provides": [
@@ -6398,7 +6431,7 @@
     },
     {
       "file": "04ja-hyperlink-modules.js",
-      "order": 58,
+      "order": 59,
       "layer": "unclassified",
       "note": "HyperLink core: the table of modules, the checks of a third-party declaration, tool roles and general file kinds. Names no module",
       "provides": [
@@ -6438,7 +6471,7 @@
     },
     {
       "file": "04jb-hyperlink-index.js",
-      "order": 59,
+      "order": 60,
       "layer": "unclassified",
       "note": "Bounded in-memory receipt index with per-query filesystem identity checks",
       "provides": [
@@ -6463,7 +6496,7 @@
     },
     {
       "file": "04jbf-hyperlink-findings.js",
-      "order": 60,
+      "order": 61,
       "layer": "unclassified",
       "note": "HyperLink core: the list of conclusions of a finished job. Reads, bounds, shortens and places it. Pure functions, needs no other module",
       "provides": [
@@ -6481,7 +6514,7 @@
     },
     {
       "file": "04jbm-page-sentences.js",
-      "order": 61,
+      "order": 62,
       "layer": "unclassified",
       "note": "Which part of a message is the person's own, for the names of works: knows the sentences that the page of works writes into the message box, in both languages. Pure, needs no other module",
       "provides": [
@@ -6491,7 +6524,7 @@
     },
     {
       "file": "04jbn-hyperlink-names.js",
-      "order": 62,
+      "order": 63,
       "layer": "unclassified",
       "note": "What a work is called: the label a call brings along, the name out of what the person said, numbers for equal names",
       "provides": [
@@ -6523,7 +6556,7 @@
     },
     {
       "file": "04jc-hyperlink-receipts.js",
-      "order": 63,
+      "order": 64,
       "layer": "unclassified",
       "note": "HyperLink core: the ledger of one project, the shape of a receipt and what every module does by default",
       "provides": [
@@ -6598,7 +6631,7 @@
     },
     {
       "file": "04jd-hyperlink-tasks.js",
-      "order": 64,
+      "order": 65,
       "layer": "unclassified",
       "note": "HyperLink core: task words, queue field, submission slots, the shared graphics card and waiting that can be stopped",
       "provides": [
@@ -6623,7 +6656,7 @@
     },
     {
       "file": "04je-hyperlink-files.js",
-      "order": 65,
+      "order": 66,
       "layer": "unclassified",
       "note": "HyperLink core: from a reference back to a checked local file, in a studio or by digest in the project",
       "provides": [
@@ -6662,7 +6695,7 @@
     },
     {
       "file": "04jf-hyperlink-timeline.js",
-      "order": 66,
+      "order": 67,
       "layer": "unclassified",
       "note": "HyperLink core: references, one project clock, the dependency graph and the general shelf",
       "provides": [
@@ -6701,7 +6734,7 @@
     },
     {
       "file": "04jg-hyperlink-tickets.js",
-      "order": 67,
+      "order": 68,
       "layer": "unclassified",
       "note": "HyperLink core: plans in bounded steps. Budget counters, one-time tickets and an immutable journal per plan",
       "provides": [
@@ -6740,7 +6773,7 @@
     },
     {
       "file": "04jh-hyperlink-threads.js",
-      "order": 68,
+      "order": 69,
       "layer": "unclassified",
       "note": "HyperLink core: which thread waits for which job and what it got since its last turn. Memory of this process only",
       "provides": [
@@ -6750,7 +6783,7 @@
     },
     {
       "file": "04js-motion-policy.js",
-      "order": 69,
+      "order": 70,
       "layer": "unclassified",
       "note": "Typed bounds for Motion 2 audition, biomechanics, object and space requests",
       "provides": [
@@ -6760,7 +6793,7 @@
     },
     {
       "file": "04jsa-motion-timing.js",
-      "order": 70,
+      "order": 71,
       "layer": "unclassified",
       "note": "Validate bounded source timing and separate read-only advice from committed edits",
       "provides": [
@@ -6778,7 +6811,7 @@
     },
     {
       "file": "04jss-motion-phases.js",
-      "order": 71,
+      "order": 72,
       "layer": "unclassified",
       "note": "Verify absolute phase windows, contact events, measurements and source-specific constraints",
       "provides": [
@@ -6803,7 +6836,7 @@
     },
     {
       "file": "04jt-motion-assessment.js",
-      "order": 72,
+      "order": 73,
       "layer": "unclassified",
       "note": "Reconcile Motion 2 human pose, swept volumes, and CPU audition evidence",
       "provides": [
@@ -6835,7 +6868,7 @@
     },
     {
       "file": "04ju-hyperlink-catalog.js",
-      "order": 73,
+      "order": 74,
       "layer": "unclassified",
       "note": "Candidate-specific project catalog independent of producer receipts and editorial tracks",
       "provides": [
@@ -6917,7 +6950,7 @@
     },
     {
       "file": "04jub-hyperlink-shelf.js",
-      "order": 74,
+      "order": 75,
       "layer": "unclassified",
       "note": "What the page of works shows beside finished files: work in progress, what failed, and the small pictures it has drawn",
       "provides": [
@@ -6970,7 +7003,7 @@
     },
     {
       "file": "04jw-hyperlink-transfer.js",
-      "order": 75,
+      "order": 76,
       "layer": "unclassified",
       "note": "Portable selection manifests and content-based rebinding in the receiving project",
       "provides": [
@@ -6995,7 +7028,7 @@
     },
     {
       "file": "04jx-hyperlink-sync.js",
-      "order": 76,
+      "order": 77,
       "layer": "unclassified",
       "note": "Frame-to-cue alignment with explicit offsets and selected source windows",
       "provides": [
@@ -7021,7 +7054,7 @@
     },
     {
       "file": "04jy-motion-evidence.js",
-      "order": 77,
+      "order": 78,
       "layer": "unclassified",
       "note": "Motion report validation, measured limits and replay-safe editor and composition fields",
       "provides": [
@@ -7053,7 +7086,7 @@
     },
     {
       "file": "04jya-motion-intent.js",
-      "order": 78,
+      "order": 79,
       "layer": "unclassified",
       "note": "Compile physical intent, costs, constraints and targeted motion repair proposals",
       "provides": [
@@ -7078,7 +7111,7 @@
     },
     {
       "file": "04jyb-motion-coach.js",
-      "order": 79,
+      "order": 80,
       "layer": "unclassified",
       "note": "Compact motion evidence, channel selection and measurement conventions",
       "provides": [
@@ -7110,7 +7143,7 @@
     },
     {
       "file": "04jyc-motion-set.js",
-      "order": 80,
+      "order": 81,
       "layer": "unclassified",
       "note": "Independent action sets, global stock matching and bounded gap generation",
       "provides": [
@@ -7142,7 +7175,7 @@
     },
     {
       "file": "04jyd-motion-sequence.js",
-      "order": 81,
+      "order": 82,
       "layer": "unclassified",
       "note": "Compile and review one continuous take with timed cues and a bounded preview budget",
       "provides": [
@@ -7167,7 +7200,7 @@
     },
     {
       "file": "04jye-motion-revision.js",
-      "order": 82,
+      "order": 83,
       "layer": "unclassified",
       "note": "Plan a single explicit timing or body revision with a bounded full-take recheck",
       "provides": [
@@ -7213,7 +7246,7 @@
     },
     {
       "file": "04jyf-motion-costs.js",
-      "order": 83,
+      "order": 84,
       "layer": "unclassified",
       "note": "Aggregate bounded motion reservations and observed engine time for explicit brief IDs",
       "provides": [
@@ -7231,7 +7264,7 @@
     },
     {
       "file": "04jyg-motion-card.js",
-      "order": 84,
+      "order": 85,
       "layer": "unclassified",
       "note": "Motion: what a job will make, in numbers and names, for the card that asks before it starts",
       "provides": [
@@ -7256,7 +7289,7 @@
     },
     {
       "file": "04jyh-motion-causes.js",
-      "order": 85,
+      "order": 86,
       "layer": "unclassified",
       "note": "Why a motion job failed, as a code",
       "provides": [
@@ -7274,7 +7307,7 @@
     },
     {
       "file": "04jyz-motion-brief.js",
-      "order": 86,
+      "order": 87,
       "layer": "unclassified",
       "note": "Motion brief: what a take must show, the next bounded production step and when it is done",
       "provides": [
@@ -7383,7 +7416,7 @@
     },
     {
       "file": "04jz-hyperlink-plans.js",
-      "order": 87,
+      "order": 88,
       "layer": "unclassified",
       "note": "Immutable HyperLink rebuild plans and receipt-based recovery. No tool execution.",
       "provides": [
@@ -7430,7 +7463,7 @@
     },
     {
       "file": "04k-hyperlink.js",
-      "order": 88,
+      "order": 89,
       "layer": "foundation",
       "note": "HyperLink core: submit, wait, resume and stop at any component, receipts, references, choices and downloads",
       "provides": [],
@@ -7768,7 +7801,7 @@
     },
     {
       "file": "04ka-motion-library.js",
-      "order": 89,
+      "order": 90,
       "layer": "unclassified",
       "note": "Motion: the library of takes, joins, patches, rebuild requests and acting drafts. Proposals only",
       "provides": [
@@ -7835,7 +7868,7 @@
     },
     {
       "file": "04kb-motion-module.js",
-      "order": 90,
+      "order": 91,
       "layer": "unclassified",
       "note": "Motion: the Motion Engine and the video reference worker as HyperLink modules",
       "provides": [
@@ -7980,7 +8013,7 @@
     },
     {
       "file": "04kc-media-modules.js",
-      "order": 91,
+      "order": 92,
       "layer": "unclassified",
       "note": "Media: transcripts, registered project files and generated media as HyperLink modules, sound activity and subtitles",
       "provides": [],
@@ -8045,7 +8078,7 @@
     },
     {
       "file": "05a-cli-live-rights.js",
-      "order": 92,
+      "order": 93,
       "layer": "engine",
       "note": "3.3:回合中途改了权限档或关了命令/桌面开关时告诉正在跑的 Claude Code 进程(followCliRights/followClaudeRights);该用什么、事件总线、日志都由调用方传进来;零出边,不进任何环",
       "provides": [
@@ -8074,7 +8107,7 @@
     },
     {
       "file": "05b-cli-turn-prep.js",
-      "order": 93,
+      "order": 94,
       "layer": "engine",
       "note": "命令行引擎回合开头:超过阈值先压缩;上一回合没读到的插话带进这条消息",
       "provides": [
@@ -8159,7 +8192,7 @@
     },
     {
       "file": "05-claude-engine.js",
-      "order": 94,
+      "order": 95,
       "layer": "engine",
       "note": "runClaudeTurn/stream-json 解析/spawn 环境/权限桥接线",
       "provides": [
@@ -9419,7 +9452,7 @@
     },
     {
       "file": "06-provider-engine.js",
-      "order": 95,
+      "order": 96,
       "layer": "engine",
       "note": "provider 引擎助手/能力探测/metrics/转录 GC/存储管家/playbooks",
       "provides": [
@@ -10296,7 +10329,7 @@
     },
     {
       "file": "06b-prompt-registry.js",
-      "order": 96,
+      "order": 97,
       "layer": "engine",
       "note": "第51波51c-b(04 Phase B):提示词外置 i18n registry(PROMPT_PACK_VERSION + PROMPT_ZH 中文包,Phase1 中文版骨架)",
       "provides": [
@@ -10323,7 +10356,7 @@
     },
     {
       "file": "06c-agent-loop-hooks.js",
-      "order": 97,
+      "order": 98,
       "layer": "engine",
       "note": "第75d波 Escapade Harness 小迭代:Agent Loop 只读生命周期钩子、故障隔离与 trace spine",
       "provides": [
@@ -10355,7 +10388,7 @@
     },
     {
       "file": "06da-memory-folders.js",
-      "order": 98,
+      "order": 99,
       "layer": "unclassified",
       "note": "3.4 忆2: which project the notes of a folder belong to (folder.json beside the notes, recognised or joined), the one function from folder key to project key; no edge into the dependency ring, the moving itself is bound late (MemoryFolderHooks, 13bu)",
       "provides": [
@@ -10397,7 +10430,7 @@
     },
     {
       "file": "06h-retrieval-index.js",
-      "order": 99,
+      "order": 100,
       "layer": "engine",
       "note": "113a:离线检索原语(特征哈希向量/TF-IDF/余弦/RRF),记忆召回与会话搜索共用",
       "provides": [
@@ -10418,7 +10451,7 @@
     },
     {
       "file": "06h1-search-words.js",
-      "order": 100,
+      "order": 101,
       "layer": "unclassified",
       "note": "3.3:会话搜索里「包含这些词」的唯一定义",
       "provides": [
@@ -10428,7 +10461,7 @@
     },
     {
       "file": "06h9-semantic-policy.js",
-      "order": 101,
+      "order": 102,
       "layer": "unclassified",
       "note": "147: 来源绑定的统一语义准入策略与私有向量证据",
       "provides": [
@@ -10439,7 +10472,7 @@
     },
     {
       "file": "06hb-semantic-runtime.js",
-      "order": 102,
+      "order": 103,
       "layer": "unclassified",
       "note": "147: 本地语义检索与隔离模型运行时",
       "provides": [
@@ -10452,7 +10485,7 @@
     },
     {
       "file": "06ha-semantic-retrieval.js",
-      "order": 103,
+      "order": 104,
       "layer": "unclassified",
       "note": "147: 本地语义检索与隔离模型运行时",
       "provides": [
@@ -10480,7 +10513,7 @@
     },
     {
       "file": "06i-steward-core.js",
-      "order": 104,
+      "order": 105,
       "layer": "engine",
       "note": "第116波116a:管家(Steward)引擎侧纯函数与延迟绑定命名空间 StewardHooks(不实现,契约声明)",
       "provides": [
@@ -10812,7 +10845,7 @@
     },
     {
       "file": "06d-memory-domain.js",
-      "order": 105,
+      "order": 106,
       "layer": "engine",
       "note": "第104波：跨会话记忆、提议、关系图与检索",
       "provides": [
@@ -11804,7 +11837,7 @@
     },
     {
       "file": "06hc-memory-semantic.js",
-      "order": 106,
+      "order": 107,
       "layer": "unclassified",
       "note": "147: 已授权记忆候选的本地语义重排",
       "provides": [
@@ -12018,7 +12051,7 @@
     },
     {
       "file": "06e-mission-domain.js",
-      "order": 107,
+      "order": 108,
       "layer": "engine",
       "note": "第104波：Mission 提示摘要与 until-done 驱动",
       "provides": [
@@ -12152,7 +12185,7 @@
     },
     {
       "file": "06f-autonomy-grants.js",
-      "order": 108,
+      "order": 109,
       "layer": "engine",
       "note": "第104波：自治授权签发、消费、撤销与预检",
       "provides": [
@@ -12278,7 +12311,7 @@
     },
     {
       "file": "06g-resource-leases.js",
-      "order": 109,
+      "order": 110,
       "layer": "engine",
       "note": "第104波：Agent 资源归一化、冲突检测与租约",
       "provides": [
@@ -12653,7 +12686,7 @@
     },
     {
       "file": "06ga-shared-resources.js",
-      "order": 110,
+      "order": 111,
       "layer": "unclassified",
       "note": "几个代理共用一个程序、设备或端口：名字、占用与归还、认出是哪个程序、从失败里学到的",
       "provides": [],
@@ -12774,7 +12807,7 @@
     },
     {
       "file": "06j-scheduler-core.js",
-      "order": 111,
+      "order": 112,
       "layer": "engine",
       "note": "第123波 M1(37 号文 §3.1;设计权威 29 号文 §3):定时任务纯函数内核 —— normalizeSchedulerTask / nextFireAt / parseCronExpr / describeSchedule / occurrenceKey / missedOccurrence(零 I/O、零全局状态、时间全由入参喂)",
       "provides": [
@@ -12837,7 +12870,7 @@
     },
     {
       "file": "06k-config-patch.js",
-      "order": 112,
+      "order": 113,
       "layer": "engine",
       "note": "架构还债批 2 B2: 从 13-http-router.js 搬出 applyConfigPatch(配置补丁落盘与副作用;纯搬家,零行为变更),经 01 的 ConfigPatchHooks 调用、零入边",
       "provides": [
@@ -13140,7 +13173,7 @@
     },
     {
       "file": "06x-tool-batch.js",
-      "order": 113,
+      "order": 114,
       "layer": "engine",
       "note": "A batch of tool calls: unique ids, exactly one answer per call, loop guard. Plain state shared by the main conversation (09) and the sub-agents (08)",
       "provides": [
@@ -13180,7 +13213,7 @@
     },
     {
       "file": "06y-tool-directory.js",
-      "order": 114,
+      "order": 115,
       "layer": "engine",
       "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)",
       "provides": [
@@ -13249,7 +13282,7 @@
     },
     {
       "file": "06z-turn-notes.js",
-      "order": 115,
+      "order": 116,
       "layer": "engine",
       "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)",
       "provides": [
@@ -13281,7 +13314,7 @@
     },
     {
       "file": "07-permission-files.js",
-      "order": 116,
+      "order": 117,
       "layer": "orchestration",
       "note": "Read-only file counts for pending permissions",
       "provides": [
@@ -13370,7 +13403,7 @@
     },
     {
       "file": "07-autonomy.js",
-      "order": 117,
+      "order": 118,
       "layer": "orchestration",
       "note": "Provider 工具目录、权限 gate、failover 与 Agent 角色支撑",
       "provides": [
@@ -14970,7 +15003,7 @@
     },
     {
       "file": "08-agent-runs.js",
-      "order": 118,
+      "order": 119,
       "layer": "orchestration",
       "note": "run 事件日志/恢复分级/runSubAgentCore",
       "provides": [
@@ -16589,7 +16622,7 @@
     },
     {
       "file": "09b-replan-ledger.js",
-      "order": 119,
+      "order": 120,
       "layer": "orchestration",
       "note": "110-4a: 节点续点与重规划补丁账本(自 09-workflow.js 纯搬家)",
       "provides": [
@@ -16646,7 +16679,7 @@
     },
     {
       "file": "09d-token-estimation.js",
-      "order": 120,
+      "order": 121,
       "layer": "orchestration",
       "note": "110-4b: token 估算与分桶簇(自 09-workflow.js 纯搬家)",
       "provides": [
@@ -16704,7 +16737,7 @@
     },
     {
       "file": "09-workflow.js",
-      "order": 121,
+      "order": 122,
       "layer": "orchestration",
       "note": "调度器/launchPersistedAgentRun/runOpenAiTurn",
       "provides": [
@@ -18616,7 +18649,7 @@
     },
     {
       "file": "09c-thread-relay.js",
-      "order": 122,
+      "order": 123,
       "layer": "orchestration",
       "note": "M5-W bounded existing-thread relay contract, M3 agent-run snapshots, stable admission and execution receipts; late-bound execution/HTTP hooks",
       "provides": [
@@ -18984,7 +19017,7 @@
     },
     {
       "file": "10-context-governance.js",
-      "order": 123,
+      "order": 124,
       "layer": "orchestration",
       "note": "上下文窗口三级/摘要内核/L1 蒸发/L2 重播种",
       "provides": [
@@ -20522,7 +20555,7 @@
     },
     {
       "file": "10b-turn-end.js",
-      "order": 124,
+      "order": 125,
       "layer": "orchestration",
       "note": "The end of a turn, once for all three engines: summary, works, delivery evidence, message, last save, notices; bound late to SessionExecutionHooks, no inbound edges",
       "provides": [
@@ -20855,7 +20888,7 @@
     },
     {
       "file": "10c-activity-record.js",
-      "order": 125,
+      "order": 126,
       "layer": "orchestration",
       "note": "The record of what was done, as a person reads it: the one writer (with the table of facts an entry may hold), the classes of tools, and the reader; bound late to ActivityHooks, no inbound edges",
       "provides": [
@@ -21076,7 +21109,7 @@
     },
     {
       "file": "10c-document-search.js",
-      "order": 126,
+      "order": 127,
       "layer": "orchestration",
       "note": "file_search in folders with documents: the parts of a pattern and the order of the passages; a leaf, the search thread itself is in 11",
       "provides": [
@@ -21086,7 +21119,7 @@
     },
     {
       "file": "11-native-tools.js",
-      "order": 127,
+      "order": 128,
       "layer": "tools",
       "note": "shell 会话/git 族/web_search/归档族/桌面桥",
       "provides": [
@@ -22016,7 +22049,7 @@
     },
     {
       "file": "11b-file-text-io.js",
-      "order": 128,
+      "order": 129,
       "layer": "tools",
       "note": "单文件工具的文本 I/O 内核:编码嗅探/GB18030 编码、有界流式读、原子写、file_edit 未命中诊断;零出边(冻结对象 FileTextIo),不进依赖环",
       "provides": [
@@ -22026,7 +22059,7 @@
     },
     {
       "file": "11c-file-visual-io.js",
-      "order": 129,
+      "order": 130,
       "layer": "tools",
       "note": "",
       "provides": [
@@ -22065,7 +22098,7 @@
     },
     {
       "file": "11d-media-inspection.js",
-      "order": 130,
+      "order": 131,
       "layer": "tools",
       "note": "Local dependency discovery, bounded audio measurement and parse-only syntax validation; built-ins only",
       "provides": [
@@ -22125,7 +22158,7 @@
     },
     {
       "file": "11e-media-generation.js",
-      "order": 131,
+      "order": 132,
       "layer": "tools",
       "note": "Bounded Wan video, speech and sound generation with resumable video polling",
       "provides": [
@@ -22171,7 +22204,7 @@
     },
     {
       "file": "11f-motion-reference.js",
-      "order": 132,
+      "order": 133,
       "layer": "tools",
       "note": "Optional offline motion worker and local motion library search",
       "provides": [
@@ -22181,7 +22214,7 @@
     },
     {
       "file": "11g-hyperlink-wake.js",
-      "order": 133,
+      "order": 134,
       "layer": "tools",
       "note": "HyperLink core: a component job that outlives its turn wakes its thread once, over the ledger of background work",
       "provides": [
@@ -22297,7 +22330,7 @@
     },
     {
       "file": "11h-outbound-network.js",
-      "order": 134,
+      "order": 135,
       "layer": "tools",
       "note": "3.4: settings 「网络」 (certificates Windows trusts; proxy off / of this computer / typed in) for Ruyi's own requests; where a request goes is decided by 11 proxyForUrl; fills OutboundNetworkHooks (04)",
       "provides": [
@@ -22371,7 +22404,7 @@
     },
     {
       "file": "12-tool-dispatch.js",
-      "order": 135,
+      "order": 136,
       "layer": "tools",
       "note": "invokeAdaptiveMcpTool/TOOL_DISPATCH 注册表/toolCall",
       "provides": [
@@ -24827,7 +24860,7 @@
     },
     {
       "file": "12b-agent-sub-workspaces.js",
-      "order": 136,
+      "order": 137,
       "layer": "tools",
       "note": "Sub-workspaces of agent helpers: own project copy for commands, merge back, cleanup (called only through SubWorkspaceHooks)",
       "provides": [
@@ -25406,7 +25439,7 @@
     },
     {
       "file": "12c-turn-prompt.js",
-      "order": 137,
+      "order": 138,
       "layer": "tools",
       "note": "3.5 回4: the parts of a provider turn that make a request: what the model is told besides the conversation (createTurnPrompt) and the request itself (createTurnRequest); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
       "provides": [
@@ -25924,7 +25957,7 @@
     },
     {
       "file": "12d-turn-send.js",
-      "order": 138,
+      "order": 139,
       "layer": "tools",
       "note": "3.5 回2, 回5: the parts of a provider turn around a call of the model: sending it (createTurnSender), what it has used (createTurnUsage) and what the turn writes down about itself (createTurnStatistics); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
       "provides": [
@@ -26180,7 +26213,7 @@
     },
     {
       "file": "12e-turn-tools.js",
-      "order": 139,
+      "order": 140,
       "layer": "tools",
       "note": "3.5 回3, 回5: the parts of a provider turn around its tools: whether a call may run (createToolGate), running it (createGatedCall), waiting for it (createToolWaits) and the helpers that the turn sends out (createTurnHelpers); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
       "provides": [
@@ -26898,7 +26931,7 @@
     },
     {
       "file": "12f-turn-setup.js",
-      "order": 140,
+      "order": 141,
       "layer": "tools",
       "note": "Provider turn preparation and limits, bound to TurnParts in 09",
       "provides": [
@@ -27279,7 +27312,7 @@
     },
     {
       "file": "13f-native-tool-schemas.js",
-      "order": 141,
+      "order": 142,
       "layer": "transport",
       "note": "110-1: 从 13-http-router.js 搬出 MCP_TOOLS 原生工具 schema 数组(纯搬家,零行为变更)",
       "provides": [
@@ -27301,7 +27334,7 @@
     },
     {
       "file": "13-http-router.js",
-      "order": 142,
+      "order": 143,
       "layer": "transport",
       "note": "handleApi 全路由(49f 起 MCP/checkpoint/steer 三组域路由抽出至 13b)",
       "provides": [
@@ -27659,6 +27692,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "LEGACY_API_ERROR_CODES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "LiveTalkHooks",
           "kinds": [
             "read"
           ]
@@ -29502,7 +29542,7 @@
     },
     {
       "file": "13bq-hyperlink-page.js",
-      "order": 143,
+      "order": 144,
       "layer": "unclassified",
       "note": "The HyperLink window of a person: looks at the works of a thread, also those of components it may not call and of folders it worked in before; no model path (155, 3.2)",
       "provides": [
@@ -29640,7 +29680,7 @@
     },
     {
       "file": "13b-api-domain-routes.js",
-      "order": 144,
+      "order": 145,
       "layer": "transport",
       "note": "第49波49f(A1): handleApi 域分组拆分第一批 — MCP/checkpoint·storage/steer 三组域路由",
       "provides": [
@@ -30348,7 +30388,7 @@
     },
     {
       "file": "13c-overlay-routes.js",
-      "order": 145,
+      "order": 146,
       "layer": "transport",
       "note": "第53波 EC-B(53b):overlay 离线更新 API 编排层(precheck/apply/rollback/status,编排 Manage-Overlay.ps1 受测核心)",
       "provides": [
@@ -30486,7 +30526,7 @@
     },
     {
       "file": "13d-core-domain-routes.js",
-      "order": 146,
+      "order": 147,
       "layer": "transport",
       "note": "第65波 EC-D 收口:session CRUD、question/permission/plan 干预、Agent Run 查询/事件/控制三组后端域路由",
       "provides": [
@@ -31872,7 +31912,7 @@
     },
     {
       "file": "13e-pretender-index.js",
-      "order": 147,
+      "order": 148,
       "layer": "transport",
       "note": "第75c波 Pretender Mission/Intervention 可重建物化索引、revision cursor、ETag 与规模门",
       "provides": [
@@ -32256,7 +32296,7 @@
     },
     {
       "file": "13i-steward-inbox.js",
-      "order": 148,
+      "order": 149,
       "layer": "transport",
       "note": "第116波116b(116-2e 拆分):管家收件箱轮询器/三源增量归一化/游标(零行为搬家自 13g 前半)",
       "provides": [
@@ -32679,7 +32719,7 @@
     },
     {
       "file": "13i1-steward-visits.js",
-      "order": 149,
+      "order": 150,
       "layer": "unclassified",
       "note": "plan 170-7/170-9: when the person was last here (their words, or the page in front of them), the absence before this visit, and from when to when the steward stood still; <data>/steward/visit-v1.json",
       "provides": [
@@ -32797,7 +32837,7 @@
     },
     {
       "file": "13j-steward-tool-base.js",
-      "order": 150,
+      "order": 151,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家工具面共享底座 —— 共享常量/稳定信封/会话头读取/决策日志/记忆存储/读预算/派活原语(零行为搬家自 13g)",
       "provides": [
@@ -33478,7 +33518,7 @@
     },
     {
       "file": "13aa-steward-delivery.js",
-      "order": 151,
+      "order": 152,
       "layer": "unclassified",
       "note": "Bounded per-turn delivery evidence, file freshness and revision source projection via StewardHooks",
       "provides": [
@@ -33775,7 +33815,7 @@
     },
     {
       "file": "13k-steward-threads.js",
-      "order": 152,
+      "order": 153,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search 与收件箱行增强(零行为搬家自 13g)",
       "provides": [
@@ -35182,7 +35222,7 @@
     },
     {
       "file": "13l-steward-ops.js",
-      "order": 153,
+      "order": 154,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家观察/决策/记忆/设置/内容管理族工具(零行为搬家自 13g)",
       "provides": [
@@ -36649,7 +36689,7 @@
     },
     {
       "file": "13g-steward.js",
-      "order": 154,
+      "order": 155,
       "layer": "transport",
       "note": "第116波116c(117波 T1 拆分):/api/steward/* 域路由、记忆面板、工具门控壳与 StewardHooks 注册表(工具实现已前移至 13j/13k/13l)",
       "provides": [
@@ -37432,7 +37472,7 @@
     },
     {
       "file": "13m-steward-runner-base.js",
-      "order": 155,
+      "order": 156,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家回合运行器共享底座 —— 落盘面与回合层常量/写工具白名单/运行时内存态/停机唤醒/管家会话单例(零行为搬家自 13h)",
       "provides": [
@@ -37740,7 +37780,7 @@
     },
     {
       "file": "13n-steward-arbiter.js",
-      "order": 156,
+      "order": 157,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):116h 线程间仲裁 —— 并发位/同 cwd 写锁/预算/可解释排队/饥饿提升(零行为搬家自 13h)",
       "provides": [
@@ -37975,7 +38015,7 @@
     },
     {
       "file": "13o-steward-runner-prompt.js",
-      "order": 157,
+      "order": 158,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家提示词装配(记忆块/线程摘要/总览/两个分叉入口)与输出契约解析(零行为搬家自 13h)",
       "provides": [
@@ -38553,7 +38593,7 @@
     },
     {
       "file": "13p-steward-runner-actions.js",
-      "order": 158,
+      "order": 159,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):actions 执行与降级/116-2b 自理动作/id 人话化/熔断/收件箱消息装配(零行为搬家自 13h)",
       "provides": [
@@ -39204,7 +39244,7 @@
     },
     {
       "file": "13p1-steward-checks.js",
-      "order": 159,
+      "order": 160,
       "layer": "unclassified",
       "note": "管家两件要读懂人话的事交给一次独立的小请求来核:这件事是不是用户这条消息里亲口要的、线程问的题管家能不能自己定;经 StewardHooks 供 13k / 13l 调用",
       "provides": [
@@ -39220,6 +39260,8 @@
         "STEWARD_CHECK_OWN",
         "STEWARD_CHECK_PERSONS",
         "STEWARD_CHECK_TIMEOUT_MS",
+        "STEWARD_VOICE_HARD_RE",
+        "STEWARD_VOICE_YES_RE",
         "stewardAnswerNeedsPerson",
         "stewardAnswerRefusal",
         "stewardAskKey",
@@ -39235,7 +39277,8 @@
         "stewardCheckText",
         "stewardMayJudgeAsk",
         "stewardSpokenRow",
-        "stewardUserAskedFor"
+        "stewardUserAskedFor",
+        "stewardVoiceMay"
       ],
       "requires": [
         {
@@ -39438,7 +39481,7 @@
     },
     {
       "file": "13q-steward-runner-turn.js",
-      "order": 160,
+      "order": 161,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):回合入口 runStewardTurn/收件箱去抖驱动/到访与归档/117l D2 递话通道/acts 落定(零行为搬家自 13h)",
       "provides": [
@@ -40520,7 +40563,7 @@
     },
     {
       "file": "13h-steward-runner.js",
-      "order": 161,
+      "order": 162,
       "layer": "transport",
       "note": "第116波116f(117波 T2 拆分):管家回合运行器族的 StewardHooks 注册表、/api/steward/{visit,message,act,arbiter} 路由、运行器状态与 thread_prioritize/thread_stop 两个工具实现(其余实现已前移至 13m/13n/13o/13p/13q)",
       "provides": [
@@ -40979,7 +41022,7 @@
     },
     {
       "file": "13br-thread-say.js",
-      "order": 162,
+      "order": 163,
       "layer": "unclassified",
       "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)",
       "provides": [
@@ -41197,7 +41240,7 @@
     },
     {
       "file": "13bu-memory-folders.js",
-      "order": 163,
+      "order": 164,
       "layer": "unclassified",
       "note": "3.4 忆3: use another project's notes, merge, separate, rename, delete; the moving of notes between projects and its continuation after a crash; GET/POST /api/memory/folder (called only through MemoryFolderHooks)",
       "provides": [
@@ -41729,7 +41772,7 @@
     },
     {
       "file": "13bs-thread-follow.js",
-      "order": 164,
+      "order": 165,
       "layer": "unclassified",
       "note": "A running turn event by event for every page that looks at the thread: log in memory, GET /api/chat/follow (155, 3.3; called only through ThreadHooks)",
       "provides": [
@@ -41848,7 +41891,7 @@
     },
     {
       "file": "13bt-thread-folder.js",
-      "order": 165,
+      "order": 166,
       "layer": "unclassified",
       "note": "A turn that waits for its folder goes to work in another one: an empty folder or a git worktree (155, 3.4; called only through ThreadHooks)",
       "provides": [
@@ -42279,7 +42322,7 @@
     },
     {
       "file": "13bw-model-choice.js",
-      "order": 166,
+      "order": 167,
       "layer": "unclassified",
       "note": "plan 167: a turn without a model to answer it (a retired program, or none chosen) stops before it is registered; the card 'choose a model' for what nobody reads. Called only through SessionExecutionHooks",
       "provides": [
@@ -42458,7 +42501,7 @@
     },
     {
       "file": "13o1-steward-agreements.js",
-      "order": 167,
+      "order": 168,
       "layer": "unclassified",
       "note": "3.4 (plan 170, item 6): one list of what was agreed with the steward (<data>/steward/agreements-v1.json): lasting wishes and threads to be left alone in the person's own sentences, promises and open things of the steward; the part of each request, the program's own check that a held thread is left alone, the steward_agreement tool and the two routes of the page; reached only through StewardHooks and SchedulerHooks, no incoming edges",
       "provides": [
@@ -42949,7 +42992,7 @@
     },
     {
       "file": "13l1-steward-resource-scope.js",
-      "order": 168,
+      "order": 169,
       "layer": "unclassified",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用",
       "provides": [
@@ -43079,7 +43122,7 @@
     },
     {
       "file": "13h1-steward-away.js",
-      "order": 169,
+      "order": 170,
       "layer": "unclassified",
       "note": "plan 170-9: the report 'while you were away', put together from the inbox, the list of actions, the runs of scheduled tasks and the usage ledger, by no model; what the steward itself has spent (called only through StewardHooks)",
       "provides": [
@@ -43196,7 +43239,7 @@
     },
     {
       "file": "13k1-thread-memory.js",
-      "order": 170,
+      "order": 171,
       "layer": "unclassified",
       "note": "4.0: what a thread is given to remember, for the page and later for the tools of the steward: GET /api/session/memory-view, POST /api/session/memory-pins, and single entries of the steward's memory for a thread (called only through ThreadMemoryHooks)",
       "provides": [
@@ -43879,7 +43922,7 @@
     },
     {
       "file": "13k2-thread-memory-sending.js",
-      "order": 171,
+      "order": 172,
       "layer": "unclassified",
       "note": "4.0: what of its memories a thread may still have at the moment something is sent for it: receipts in the place of what a memory tool gave back, the text for a summary, the memories of a helper (called only through ThreadMemoryHooks)",
       "provides": [
@@ -44255,7 +44298,7 @@
     },
     {
       "file": "13r-event-stream.js",
-      "order": 172,
+      "order": 173,
       "layer": "transport",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)",
       "provides": [
@@ -44477,7 +44520,7 @@
     },
     {
       "file": "13s-scheduler.js",
-      "order": 173,
+      "order": 174,
       "layer": "transport",
       "note": "第123波 M1(37 号文 §3.2/§3.3/§3.4;设计权威 29 号文 §4):定时任务调度器 —— tick 与四段触发、启动恢复(错过补一次/崩溃记 unknown)、上限与熔断、六条 /api/scheduler/tasks 路由、假时钟与崩溃钩子四个测试旗",
       "provides": [
@@ -45061,7 +45104,7 @@
     },
     {
       "file": "13t-steward-schedule.js",
-      "order": 174,
+      "order": 175,
       "layer": "transport",
       "note": "第123波 M2(37 号文 §3.5;设计权威 29 号文 §5/§8/§10):定时任务的管家面 —— 六个 steward_schedule_* 工具(沿 13g 门控壳)、reminder 出箱的 SchedulerHooks 两个回调、回来摘要的承诺三项读口。零入边(消费者只看 StewardHooks/SchedulerHooks),故不进任何环",
       "provides": [
@@ -45723,7 +45766,7 @@
     },
     {
       "file": "13u-migration-center.js",
-      "order": 175,
+      "order": 176,
       "layer": "transport",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环",
       "provides": [
@@ -46175,7 +46218,7 @@
     },
     {
       "file": "13bx-kimi-leftovers.js",
-      "order": 176,
+      "order": 177,
       "layer": "unclassified",
       "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks",
       "provides": [
@@ -46354,7 +46397,7 @@
     },
     {
       "file": "13cc-claude-code-use.js",
-      "order": 177,
+      "order": 178,
       "layer": "unclassified",
       "note": "3.5 (plan 167): who uses Claude Code here is told apart once, at a start: by the settings, the usage ledger and the answers in the threads. Fills useClaudeCode. Called only through MigrationHooks, no incoming edges",
       "provides": [
@@ -46689,7 +46732,7 @@
     },
     {
       "file": "13bv-provider-check.js",
-      "order": 178,
+      "order": 179,
       "layer": "unclassified",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges",
       "provides": [
@@ -46869,7 +46912,7 @@
     },
     {
       "file": "13by-desktop-hands.js",
-      "order": 179,
+      "order": 180,
       "layer": "unclassified",
       "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; gives each click the number of the arrangement of the screens that its thread saw last; fills DesktopHandsHooks (00-boot)",
       "provides": [
@@ -47118,7 +47161,7 @@
     },
     {
       "file": "13bz-computer-awake.js",
-      "order": 180,
+      "order": 181,
       "layer": "unclassified",
       "note": "3.4 (plan 170): no automatic sleep of Windows while a thread runs or a round of the steward is ahead; one small PowerShell helper that lives as long as the wish, for the browser version and the program window alike; fills ComputerAwakeHooks (00-boot), no incoming edges",
       "provides": [
@@ -47283,7 +47326,7 @@
     },
     {
       "file": "13ca-second-folder.js",
-      "order": 181,
+      "order": 182,
       "layer": "unclassified",
       "note": "3.4 (plan 171), a list since 4.0: the route of the page for the additional folders of a thread (03ab): the person picks them in the folder window of Windows, makes one read only, takes it away",
       "provides": [
@@ -47498,7 +47541,7 @@
     },
     {
       "file": "13cb-motion-drag.js",
-      "order": 182,
+      "order": 183,
       "layer": "unclassified",
       "note": "Dragging a hand, a foot or the hips of a motion on its page: one small helper with the solvers of the Motion Engine (resources/motion/drag-standin.py, a stand-in), and [Keep] over the ordinary tools of the engine; the person acts, no model path; fills RuyiHyperLink.drag",
       "provides": [
@@ -47700,7 +47743,7 @@
     },
     {
       "file": "13cc-turn-pictures.js",
-      "order": 183,
+      "order": 184,
       "layer": "unclassified",
       "note": "Image dispatch checks, text fallback and observations by endpoint and model (data/model-sight.json).",
       "provides": [
@@ -47898,7 +47941,7 @@
     },
     {
       "file": "13cd-thread-seen.js",
-      "order": 184,
+      "order": 185,
       "layer": "unclassified",
       "note": "3.5: the page says that a round of a thread was seen (head field seenTurnSeq); fills ThreadHooks.seen",
       "provides": [
@@ -48035,7 +48078,7 @@
     },
     {
       "file": "13ce-service-states.js",
-      "order": 185,
+      "order": 186,
       "layer": "unclassified",
       "note": "4.0: how each model service did the last time it was asked, for its line in the settings; fills ServiceStateHooks",
       "provides": [
@@ -48102,7 +48145,7 @@
     },
     {
       "file": "13cg-thread-archive.js",
-      "order": 186,
+      "order": 187,
       "layer": "unclassified",
       "note": "4.0: threads that the person put away from the list, and back (head field archivedTurnSeq); fills ThreadHooks.archive",
       "provides": [
@@ -48402,8 +48445,329 @@
       ]
     },
     {
+      "file": "13ce-live-talk.js",
+      "order": 188,
+      "layer": "unclassified",
+      "note": "4.0: live talk: what the open microphone hears goes to a speech component of this computer only; to whom a sentence was said (a rule, the thread in view, the steward's model) before anything enters a thread; stop lets go of mouse and keyboard; fills LiveTalkHooks (00-boot), no incoming edges",
+      "provides": [
+        "LiveTalk"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "LiveTalkHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04j-hanzi-pinyin.js",
+          "symbol": "HanziPinyin",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "providerFixCompletion",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "resolveProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "transcribeAudioViaProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardOpenAiFallback",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadStateFromCard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "appendAsrFixUsage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "readAudioBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13e-pretender-index.js",
+          "symbol": "getPretenderProjectionIndex",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSpeaksEnglish",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13cf-talk-line.js",
+      "order": 189,
+      "layer": "unclassified",
+      "note": "4.0: live talk with a service that answers at once (off until one is chosen): the line between the page and the service, five tools and none of them does the work, progress from the record only, no way to say yes; fills LiveTalkHooks, no incoming edges",
+      "provides": [],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "LiveTalkHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerScrubSecrets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ig-talk-wire.js",
+          "symbol": "TalkWire",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardThreadStateFromCard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "appendAsrFixUsage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "readAudioBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13e-pretender-index.js",
+          "symbol": "getPretenderProjectionIndex",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSpeaksEnglish",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13ab-privacy-api.js",
-      "order": 187,
+      "order": 190,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -48725,7 +49089,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 188,
+      "order": 191,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -49031,7 +49395,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 189,
+      "order": 192,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -49666,7 +50030,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 190,
+      "order": 193,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -50000,7 +50364,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 191,
+      "order": 194,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -50641,7 +51005,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 192,
+      "order": 195,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -50666,7 +51030,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 193,
+      "order": 196,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -50898,7 +51262,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 194,
+      "order": 197,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -51137,7 +51501,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 195,
+      "order": 198,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -51155,7 +51519,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 196,
+      "order": 199,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -51173,7 +51537,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 197,
+      "order": 200,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -51191,7 +51555,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 198,
+      "order": 201,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -51209,7 +51573,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 199,
+      "order": 202,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -51437,7 +51801,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 200,
+      "order": 203,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -51455,7 +51819,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 201,
+      "order": 204,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -51465,7 +51829,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 202,
+      "order": 205,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -51490,7 +51854,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 203,
+      "order": 206,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -51515,7 +51879,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 204,
+      "order": 207,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -51540,7 +51904,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 205,
+      "order": 208,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -51572,7 +51936,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 206,
+      "order": 209,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -51878,7 +52242,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 207,
+      "order": 210,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -52050,7 +52414,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 208,
+      "order": 211,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -52183,7 +52547,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 209,
+      "order": 212,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -52327,7 +52691,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 210,
+      "order": 213,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -57980,7 +58344,8 @@
         "fs",
         "http",
         "path",
-        "safeJsonParse"
+        "safeJsonParse",
+        "text"
       ],
       "direction": "backward"
     },
@@ -58196,6 +58561,14 @@
       "to": "04i-provider-anthropic.js",
       "symbols": [
         "normalizeAnthropicThinking"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04ig-talk-wire.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "URL"
       ],
       "direction": "backward"
     },
@@ -64801,6 +65174,7 @@
         "EventStreamHooks",
         "InternalMcpHooks",
         "LEGACY_API_ERROR_CODES",
+        "LiveTalkHooks",
         "MediaImageHooks",
         "MemorySemanticHooks",
         "MigrationHooks",
@@ -68879,6 +69253,108 @@
       "direction": "backward"
     },
     {
+      "from": "13ce-live-talk.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "DesktopHandsHooks",
+        "LiveTalkHooks",
+        "apiFailure",
+        "apiSessionIdInvalid",
+        "json"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-live-talk.js",
+      "to": "01-config.js",
+      "symbols": [
+        "readConfig",
+        "readJsonBody",
+        "safeSessionId",
+        "send"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-live-talk.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "inferSessionEngineRoute",
+        "unroutedThreadRoute"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-live-talk.js",
+      "to": "03a-privacy-gateway.js",
+      "symbols": [
+        "PrivacyGateway"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-live-talk.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-live-talk.js",
+      "to": "04j-hanzi-pinyin.js",
+      "symbols": [
+        "HanziPinyin"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-live-talk.js",
+      "to": "05-claude-engine.js",
+      "symbols": [
+        "providerFixCompletion",
+        "resolveProvider",
+        "transcribeAudioViaProvider"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-live-talk.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "STEWARD_SESSION_ID",
+        "stewardOpenAiFallback",
+        "stewardThreadStateFromCard"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-live-talk.js",
+      "to": "13b-api-domain-routes.js",
+      "symbols": [
+        "appendAsrFixUsage",
+        "readAudioBody"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-live-talk.js",
+      "to": "13e-pretender-index.js",
+      "symbols": [
+        "getPretenderProjectionIndex"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ce-live-talk.js",
+      "to": "13j-steward-tool-base.js",
+      "symbols": [
+        "stewardReadSessionHead",
+        "stewardSpeaksEnglish"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "13ce-service-states.js",
       "to": "00-boot.js",
       "symbols": [
@@ -68911,6 +69387,94 @@
       "to": "04i-provider-wire.js",
       "symbols": [
         "normalizeProviderApiStyle"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cf-talk-line.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "LiveTalkHooks",
+        "URL",
+        "apiFailure",
+        "crypto",
+        "json"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cf-talk-line.js",
+      "to": "01-config.js",
+      "symbols": [
+        "readConfig",
+        "readJsonBody",
+        "send"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cf-talk-line.js",
+      "to": "01w-provider-connection.js",
+      "symbols": [
+        "ProviderConnection"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cf-talk-line.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cf-talk-line.js",
+      "to": "04h-provider-http.js",
+      "symbols": [
+        "providerScrubSecrets"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cf-talk-line.js",
+      "to": "04ig-talk-wire.js",
+      "symbols": [
+        "TalkWire"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cf-talk-line.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "STEWARD_SESSION_ID",
+        "stewardThreadStateFromCard"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cf-talk-line.js",
+      "to": "13b-api-domain-routes.js",
+      "symbols": [
+        "appendAsrFixUsage",
+        "readAudioBody"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cf-talk-line.js",
+      "to": "13e-pretender-index.js",
+      "symbols": [
+        "getPretenderProjectionIndex"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cf-talk-line.js",
+      "to": "13j-steward-tool-base.js",
+      "symbols": [
+        "stewardSpeaksEnglish"
       ],
       "direction": "backward"
     },

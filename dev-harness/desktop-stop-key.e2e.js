@@ -8,6 +8,7 @@ require('./lib/self-isolate-home.js');
 //   C  until the person allows it nothing acts, in no thread and by no other tool; looking still works; it survives a restart of the server
 //   D  only the token lifts it; then it works again
 //   E  the person takes the mouse (off as shipped): the turn goes on, the model hears it, the desktop stays off limits until the person allows it
+//   G  the same by a spoken "stop" (live talk)
 //   F  a stop is noticed without any call that the workbench recognised; a helper on Claude Code is stopped; a scheduled task that was
 //      refused the desktop waits for the person and does not count as done; one that only used another connector with a tool of the same
 //      name is done; a stop file that disappears comes back
@@ -202,6 +203,14 @@ if (require('fs').existsSync(require('path').join(__dirname, 'web'))) {
     ok(state?.why === 'person' && readJson(stopFile)?.kept === true, 'E4 the page knows that it was the hand of the person');
     const n6 = calls().length; await turn(ids.drag, 'DO-CLICK after the person came').end;
     ok(calls().filter(c => c.tool).length === calls().slice(0, n6).filter(c => c.tool).length && /用户自己动了鼠标或键盘/.test(toolText('after the person came')), 'E5 nothing is taken back by itself');
+
+    // ── G  somebody said "stop" (13ce): mouse and keyboard are let go, the turn goes on
+    await request('POST', '/api/desktop-hands/resume', {}); await request('POST', '/api/config', { desktopPauseOnPerson: false });
+    const nSaid = calls().length, spoken = turn(ids.drag, 'DO-DRAG until somebody says stop'); await until(() => calls().length === nSaid + 1, 'the drag');
+    const quiet = await request('POST', '/api/talk/quiet', {}); ok(quiet.json?.letGo === true && readJson(stopFile)?.said === true, 'G1 the word stops the hands');
+    await spoken.end; ok(spoken.events.some(e => e.type === 'result' && !e.aborted) && !stoppedByKey(spoken), 'G2 no turn is ended by it');
+    ok((await request('GET', '/api/status')).json.desktopHands?.stopped?.said === true && (await request('POST', '/api/talk/quiet', {})).json?.letGo === false, 'G3 the page knows that it was said; a second word finds nothing to let go of');
+    await turn(ids.drag, 'DO-CLICK after the word').end; ok(/用户说了「停」/.test(toolText('after the word')), 'G4 the model hears why, until the person lets it go on');
 
     // ── F
     stream.abort(); await stopServer(); fs.rmSync(stopFile, { force: true }); await start();

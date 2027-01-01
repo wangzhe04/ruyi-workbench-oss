@@ -748,7 +748,8 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
   // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/{resume,give}(13by)
-  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
+  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)
+    || LiveTalkHooks.handleApiRoutes && await LiveTalkHooks.handleApiRoutes(req, res, pathname)) return;   // the last: /api/talk/* (13ce)
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
   // 第70波(EC-E):/api/missions 聚合只读投影,同在 13d。
@@ -923,8 +924,7 @@ async function handleApi(req, res, pathname) {
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // 3.4: which project a folder belongs to (13bu). Before the wildcards /api/memory/<id>.
-  if (ThreadMemoryHooks.handleApiRoutes && await ThreadMemoryHooks.handleApiRoutes(req, res, pathname)) return;
-  if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
+  if (ThreadMemoryHooks.handleApiRoutes && await ThreadMemoryHooks.handleApiRoutes(req, res, pathname)) return; if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   // The relation routes are gone (3.5; the card in the chat writes them through /api/memory/proposal/apply). Their addresses answer 404 here, before the
   // wildcard below: else basename('/api/memory/relations/rel-x') = 'rel-x' and the DELETE takes the memory of that id.
   const relationsGone = () => send(res, apiFailure('api.route_not_found', {}, 'Not found', 404));

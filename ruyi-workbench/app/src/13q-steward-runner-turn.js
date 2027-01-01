@@ -73,6 +73,7 @@ async function runStewardTurn(input) {
   // 等在后面的那一句话不仅等到回合跑完,还等到 stewardStampReply 把结构化结果盖完章。
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const entry = { kind: trigger, controller, cancelled: '', events, promise: null,
+    ...(trigger === 'user' && opts.spoken === true ? { spoken: true } : {}),   // said, not typed (13ce)
     ...(trigger === 'user' && opts.startNew ? { startNew: opts.startNew } : {}) };   // 这一句之前按了「＋ 线程」或「另起一件」:13o 写进本回合的提示词
   let finishEntry = () => {};
   entry.promise = new Promise(resolve => { finishEntry = () => resolve(); });
@@ -299,7 +300,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         engineRoute: ensured.route,
         // 收件箱回合的这条 user 消息【不是用户本人说的话】:origin 随会话正文落盘,
         // steward_memory_write 的来源校验据此确定性拒绝它(13l stewardSourceUserTexts)。
-        messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : null,
+        messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : entry.spoken ? { spoken: true } : null,
         requestMeta: { steward: true, trigger },
         onEvent: evt => { if (entry.cancelled) stewardAbortInflight(entry); noteSwitch(evt); onEvent(evt); },   // stopped before the round was registered: its first event comes before the model is asked
         signal: controller ? controller.signal : null,

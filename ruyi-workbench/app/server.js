@@ -85,6 +85,7 @@ const desktopLifetimeBootstrap = (() => {
 })();
 const DesktopLifetimeHooks = {};
 const ShellScriptHooks = {}; // 04 fills withNativeExitCode ← 11 shellStart. A direct reference would be one more edge of the dependency cycle.
+const LiveTalkHooks = {}; // 4.0: 13ce (live talk) ← 13 its routes
 const DesktopHandsHooks = {}; // 3.4: 13by (the stop key of the desktop component) ← 04k each call, 10 each event, 12 keyboard_send_keys, 13 status and route
 const DEFAULT_PORT = 8765;
 const MAX_BODY_BYTES = 128 * 1024 * 1024;
@@ -2564,6 +2565,14 @@ const ROUTE_AUTH = [
   { m: 'GET', p: '/api/audio/lexicon', auth: 'token' },
   { m: 'POST', p: '/api/audio/lexicon', auth: 'token' },
   { m: 'POST', p: '/api/audio/lexicon/observe', auth: 'token' },
+  // 13ce, live talk: words from the microphone, and to whom they were said (names of threads go into the answer)
+  { m: 'GET', p: '/api/talk/ear', auth: 'token' },
+  { m: 'POST', p: '/api/talk/hear', auth: 'token' },
+  { m: 'POST', p: '/api/talk/aim', auth: 'token' },
+  { m: 'POST', p: '/api/talk/quiet', auth: 'token' },
+  { m: 'POST', p: '/api/talk/line', auth: 'token' },
+  { m: 'POST', p: '/api/talk/line/sound', auth: 'token' },
+  { m: 'POST', p: '/api/talk/line/act', auth: 'token' },
   { m: 'POST', p: '/api/workspace/resolve', auth: 'token' },
   { m: 'POST', p: '/api/pick-folder', auth: 'token' },
   { m: 'POST', p: '/api/workspace/dedicated', auth: 'token' },  // 体验走查 #7:建（或复用）专用工作文件夹「文档\如意工作区」
@@ -5524,6 +5533,12 @@ function defaultConfig() {
     asrFixMode: 'auto',
     asrFixProviderId: '',
     asrFixModel: '',
+    // Live talk (4.0; 13ce, public/js/talk.js), in the new look only. liveTalkWay: what the microphone does ('ask' on the first press | 'box': writes into the
+    // box, as today | 'live': goes on listening). liveTalkUnnamed: what was said without the name ('look': a model looks whether it is for Ruyi | 'skip').
+    // liveTalkAloud: what is read aloud ('results' | 'none').
+    liveTalk: false, liveTalkWay: 'ask', liveTalkName: '如意', liveTalkUnnamed: 'look', liveTalkAloud: 'results',
+    // 13cf: a service that answers at once ('off' | 'qwen' | 'doubao'). '' = its key is that of the service with its address, its usual model and voice.
+    liveTalkService: 'off', liveTalkProviderId: '', liveTalkModel: '', liveTalkVoice: '',
     openaiMaxToolIterations: 100, // 起始工具检查点；持续有进展时按批扩展，不设固定总次数
     // --- v0.7d: external / desktop MCP integration ---
     // Convenience entry for the user's own ai-computer-control desktop MCP (Windows control). When
@@ -6289,6 +6304,17 @@ function normalizeDesktopStop(config) {
   return true;
 }
 
+function normalizeLiveTalk(config) {
+  const oneOf = (value, all) => (all.includes(value) ? value : all[0]);
+  const name = typeof config.liveTalkName === 'string' ? config.liveTalkName.replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 12) : '';
+  const want = { liveTalk: config.liveTalk === true, liveTalkWay: oneOf(config.liveTalkWay, ['ask', 'box', 'live']), liveTalkName: name || '如意',
+    liveTalkUnnamed: oneOf(config.liveTalkUnnamed, ['look', 'skip']), liveTalkAloud: oneOf(config.liveTalkAloud, ['results', 'none']),
+    liveTalkService: oneOf(config.liveTalkService, ['off', 'qwen', 'doubao']), ...Object.fromEntries(['liveTalkProviderId', 'liveTalkModel', 'liveTalkVoice'].map(key => [key, typeof config[key] === 'string' ? config[key].trim().slice(0, 120) : ''])) };
+  if (Object.keys(want).every(key => config[key] === want[key])) return false;
+  Object.assign(config, want);
+  return true;
+}
+
 function normalizeStewardFallbacks(config) {
   // Only user-selected service/model pairs. Never carry credentials, URLs or arbitrary fields.
   const backups = [], seen = new Set();
@@ -6787,7 +6813,7 @@ function normalizeConfig(raw, opts = {}) {
     config.compactModel = '';
     changed = true;
   }
-  if (normalizeNetworkSettings(config)) changed = true; if (normalizeDesktopStop(config)) changed = true;
+  if (normalizeNetworkSettings(config)) changed = true; if (normalizeDesktopStop(config)) changed = true; if (normalizeLiveTalk(config)) changed = true;
   // v0.9-S1 (C1): uiMode / outputStyle — cleanse to their enums. An unknown value falls back to the
   // default ('simple' / 'detailed') so a corrupt config can never leave the UI in an undefined density/style.
   // 第36波(v1.7): uiMode 回退值与 defaultConfig 对齐('simple' = 人人可用面是产品默认;此前回退 'pro' 与
@@ -26555,6 +26581,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   // can pass on what it gets.
   // First, before anything is read or started: does the recipient say that nothing leaves?
   const mediaMayStay = (providerId, config) => !protectedNow(config) || host.staysHere?.(providerId, config) === true;
+  const staysHere = (providerId, config) => host.staysHere?.(providerId, config) === true;   // asked by 13ce whether protection is on or not
   function assertMediaProvider(providerId, config) { if (!mediaMayStay(providerId, config)) fail('media_not_supported'); }
   // Protection off: the host only says whether the component that this address belonged to still answers there.
   const assertAnswering = (url, providerId) => { host.assertAnswering?.(url, providerId); };
@@ -26604,7 +26631,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, covers, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, covers, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, staysHere, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -33924,29 +33951,57 @@ function toolboxListenOnce(port) {
 // 只用 Windows 自带的那两个模块,并且指名装入:让 PowerShell 自己去找命令,它头一次会把电脑上装的模块全分析一遍,装得多的要几十秒,
 // 这里就问不出来了。只用 cmdlet,不调 .NET 方法:受限语言模式的电脑上也问得出来。环境只给最少的:别的 PowerShell 留下的 PSModulePath 会让它找错模块。
 // 接管或起一次问一次;之后只看那个进程还在不在(见 toolboxPidAlive)。别的系统上照旧只认名字(回自己的 pid,永远「还在」)。
-const TOOLBOX_OWNER_TIMEOUT_MS = 20000;
-const TOOLBOX_OWNER_SCRIPT = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $PSModuleAutoLoadingPreference = 'None'
+// 谁在监听,问 netstat(0.1 秒)。CIM 里说同一件事的那个类每问一次都把整台电脑的连接走一遍,两千多条时一次要 5 秒,修前一趟问两次:
+// 组件早就答话了,十几秒后才算起来(2027-01-01 实测)。netstat 用不了的电脑上照旧问它。
+// child:我们刚起的那个进程,还在跑。监听的就是它自己时不必再问账户;venv 的 python 是它的子进程,照旧要问。
+const TOOLBOX_OWNER_TIMEOUT_MS = 20000, TOOLBOX_LISTENING_TIMEOUT_MS = 5000;
+const TOOLBOX_OWNER_HEAD = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $PSModuleAutoLoadingPreference = 'None'
 Import-Module Microsoft.PowerShell.Utility, CimCmdlets
 function Listening { @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter 'LocalPort=PORT AND State=2' | Where-Object { '127.0.0.1', '0.0.0.0', '::', '::ffff:127.0.0.1' -contains $_.LocalAddress } | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) }
 function Account($id) { (Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $id) | Invoke-CimMethod -MethodName GetOwnerSid).Sid }
-$mine = Account $PID; $first = @(Listening)
+$mine = Account $PID; $first = @(FIRST)
 if (-not $mine) { exit 3 }
 if (-not $first.Count) { exit 4 }
-foreach ($id in $first) { if ((Account $id) -ne $mine) { exit 4 } }
-if (($first -join ',') -ne (@(Listening) -join ',')) { exit 4 }
-'own ' + $first[0]`;
-async function toolboxOwnListener(port) {
-  if (process.platform !== 'win32') return process.pid;
+foreach ($id in $first) { if ((Account $id) -ne $mine) { exit 4 } }`;
+const TOOLBOX_OWNER_SCRIPT = (port, listening) => TOOLBOX_OWNER_HEAD.replace('PORT', String(Number(port))).replace('FIRST', listening ? listening.map(Number).join(', ') : 'Listening')
+  + (listening ? '' : "\nif (($first -join ',') -ne (@(Listening) -join ',')) { exit 4 }") + "\n'own ' + $first[0]";
+// 只用 Windows 自己文件夹里的程序,环境只给最少的。回 { error, text, whole }。whole:它说的话读完了 —— 如意正忙、超时那一刻它已经正常退出时,
+// Node 会扔掉没读的那半截,却不报错。
+async function toolboxAskWindows(program, args, timeout) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.admitHelper) WorkDataMaintenanceHooks.admitHelper();
   const windows = process.env.SystemRoot || 'C:\\Windows', system = path.join(windows, 'System32'), env = { SystemRoot: windows, WINDIR: windows, PATH: system, PSModulePath: path.join(system, 'WindowsPowerShell', 'v1.0', 'Modules') };
   for (const key of ['SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramData', 'ProgramFiles']) if (process.env[key]) env[key] = process.env[key];
   return new Promise(resolve => {
-    const child = cp.execFile(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', TOOLBOX_OWNER_SCRIPT.replace('PORT', String(Number(port)))],
-      { cwd: system, env, windowsHide: true, timeout: TOOLBOX_OWNER_TIMEOUT_MS, encoding: 'utf8' },
-      (error, stdout) => { const said = /^own (\d+)\s*$/.exec(String(stdout || '')); resolve(!error && said ? Number(said[1]) : error?.code === 4 ? -1 : 0); });
+    const child = cp.execFile(path.join(system, program), args, { cwd: system, env, windowsHide: true, timeout, encoding: 'latin1', maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => resolve({ error, text: String(stdout || ''), whole: child.stdout?.readableEnded === true }));
     if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.trackChild) WorkDataMaintenanceHooks.trackChild(child);
   });
+}
+// 在这个端口上听本机的那几个进程号(从小到大);null = netstat 说不出来。状态那一栏的词各语言不同,不认它:只有监听的那一行对端端口是 0。
+function toolboxListeningRows(text, port) {
+  const rows = String(text).split(/\r?\n/).map(line => /^\s*TCP\s+(\S+):(\d+)\s+\S+:(\d+)\s.*?(\d+)\s*$/.exec(line)).filter(Boolean);
+  if (!rows.length) return null;
+  return [...new Set(rows.filter(row => Number(row[2]) === Number(port) && row[3] === '0' && ['127.0.0.1', '0.0.0.0', '[::]', '[::ffff:127.0.0.1]'].includes(row[1])).map(row => Number(row[4])))].sort((a, b) => a - b);
+}
+async function toolboxListening(port) {
+  // 半截的单子不算:少掉的可能正是别人那一行。这台电脑不许起它(权限、AppLocker)也算说不出来;维护开始了那一种照旧往外抛。
+  const said = await toolboxAskWindows('netstat.exe', ['-ano'], TOOLBOX_LISTENING_TIMEOUT_MS).catch(error => { if (String(error?.syscall || '').startsWith('spawn')) return null; throw error; });
+  return !said || said.error || !said.whole ? null : toolboxListeningRows(said.text, port);
+}
+async function toolboxAskAccount(port, listening) {
+  const { error, text } = await toolboxAskWindows(path.join('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', TOOLBOX_OWNER_SCRIPT(port, listening)], TOOLBOX_OWNER_TIMEOUT_MS);
+  const said = /^own (\d+)\s*$/.exec(text);
+  return !error && said ? Number(said[1]) : error?.code === 4 ? -1 : 0;
+}
+async function toolboxOwnListener(port, child = 0) {
+  if (process.platform !== 'win32') return process.pid;
+  const first = await toolboxListening(port);
+  if (!first) return toolboxAskAccount(port, null);
+  if (!first.length) return -1;
+  if (first.length === 1 && first[0] === child) return child;
+  const whose = await toolboxAskAccount(port, first);
+  if (whose <= 0) return whose;
+  const again = await toolboxListening(port);
+  return !again ? toolboxAskAccount(port, null) : again.join() === first.join() ? whose : -1;
 }
 // 接管来的那个进程还在 = 端口还是它的。不在了,下一个在那里答话的就得从头问起。别的账户的进程问不动(EPERM),也算不在。
 function toolboxPidAlive(pid) { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch { return false; } }
@@ -34141,7 +34196,7 @@ function startToolboxService(component) {
       if (entry.stopping) return entry;
       if ((await toolboxAsk(port, svc.health, svc.component)) === 'ours') {
         // 答话的是我们账户的才算起来了。问不出来时:登记的端口不算,换一个;现挑的端口算(否则 PowerShell 被禁用的电脑上永远用不了)。
-        const whose = await ToolboxHooks.ownListener(port).catch(error => {   // 维护开始了,不许再起帮手:不留一个没人认领的子进程
+        const whose = await ToolboxHooks.ownListener(port, child.exitCode === null && !child.signalCode ? child.pid : 0).catch(error => {   // 维护开始了,不许再起帮手:不留一个没人认领的子进程
           if (!entry.stopping) { entry.child = null; entry.state = 'stopped'; toolboxKillTree(child); }
           throw error;
         });
@@ -34299,8 +34354,12 @@ function reconcileToolbox() {
     for (const [id, entry] of toolboxServices) {
       if (!keep.has(id) && entry.state !== 'stopped') stopToolboxService(id);
     }
-    await Promise.all(enabled.map(c => startToolboxService(c).catch(() => null)));
-    await syncToolboxProviders().catch(err => { logEvent({ kind: 'toolbox_service', action: 'config-sync-failed', error: String(err && err.message || err).slice(0, 200) }); });
+    // 先写进设置,再去起:新装的组件头一次要起好几秒,起好才写的话,那时开着的页面一直当没有它(话筒不会边说边出字),刷新了才有。
+    // 起好之前就用它的,等它起好再发(ensureToolboxServiceForProvider);哪一个有了结果就再写一遍:端口可能换了,
+    // 而别的组件可能还要起很久,不能让旧地址留到那时候。
+    const sync = () => syncToolboxProviders().catch(err => { logEvent({ kind: 'toolbox_service', action: 'config-sync-failed', error: String(err && err.message || err).slice(0, 200) }); });
+    await sync();
+    await Promise.all(enabled.map(c => startToolboxService(c).catch(() => null).then(sync)));
   });
   toolboxReconcileChain = run.catch(() => {});
   return run;
@@ -37618,6 +37677,80 @@ function providerWireProtocol(providerOrStyle) {
 function providerWireProtocolForBody(body) {
   return PROVIDER_WIRE_PROTOCOLS[body && Array.isArray(body.input) ? 'responses' : 'chat'];
 }
+
+// Live talk (4.0; docs/architecture/live-talk.md): how a service that listens and speaks at once is spoken to over a WebSocket. One row per service, and
+// everything that differs between them is in its row; who needs to know asks TalkWire.of(kind). Written from the public documents of the services and held
+// by a stand-in (unit/talk-wire.test.js): no real one has been called yet.
+//
+//   label, voice, model    shown, and used when nothing else was chosen; model(host): not every address of a service has every model
+//   mine(host)             is this an address of the service? So the key that is there already is found
+//   packetMs, paced        how much sound goes into one message; paced: no faster than it was spoken
+//   keyHeader(key)         where the key goes when the person has not said otherwise (01w)
+//   address(base)          the address of the socket, from the address of the service
+//   open(words)            the first messages: who it is, its voice, its tools. readyOn: the message that says it has understood
+//   begin, sound, finish   a sentence: it begins, its sound, it has ended and an answer is wanted. drop: it was no sentence
+//   cancel                 be silent
+//   results([{ id, output }], on)  what the tools brought, all of them at once. on: it is to speak on. speaksOn: it does so whether it is told to or not
+//   close                  the last word
+// What comes back is the same for all: TalkWire.read(row, message) -> [{ type, ... }]
+//   ready · heard { text } · answer · sound { audio } · words { text } · call { id, name, args } · over { cancelled, usage } · wrong { code, message }
+const TalkWire = (() => {
+  const JSON_TOOL = tool => ({ name: tool.name, description: tool.description, parameters: { type: 'object', properties: tool.properties || {}, required: Object.keys(tool.properties || {}) } });
+  // http is for a stand-in on this computer; everything else is encrypted.
+  function socketOf(base, path) {
+    let from; try { from = new URL(String(base || '').trim()); } catch { return ''; }
+    const here = ['127.0.0.1', 'localhost', '[::1]'].includes(from.hostname);
+    if (!['http:', 'https:', 'ws:', 'wss:'].includes(from.protocol)) return '';
+    return (here && ['http:', 'ws:'].includes(from.protocol) ? 'ws://' : 'wss://') + from.host + path;
+  }
+  const append = audio => ({ type: 'input_audio_buffer.append', audio });
+
+  const qwen = Object.freeze({
+    label: { zh: '千问', en: 'Qwen' }, voice: 'Cherry', mine: host => /(?:^|\.)aliyuncs\.com$/i.test(host), model: host => (/^dashscope/i.test(host) ? 'qwen3.5-omni-flash-realtime' : 'qwen3.8-omni-flash-realtime'),   // 3.8 answers at the address of a workspace only
+    packetMs: 100, paced: false, speaksOn: false, readyOn: 'session.updated',
+    keyHeader: key => [['authorization', 'Bearer ' + key]],
+    address: (base, model) => socketOf(base, '/api-ws/v1/realtime?model=' + encodeURIComponent(model)),
+    // The end of a sentence is known here (public/js/talk-gate.js), so the service is told not to look for it.
+    open: ({ instructions, tools, voice }) => [{ type: 'session.update', session: { modalities: ['text', 'audio'], instructions, turn_detection: null, input_audio_transcription: { model: 'qwen3-asr-flash-realtime' },
+      audio: { input: { format: { type: 'pcm', sample_rate: 16000 } }, output: { format: { type: 'pcm', sample_rate: 24000 }, voice } }, tools: tools.map(tool => ({ type: 'function', function: JSON_TOOL(tool) })) } }],
+    begin: () => [], sound: append, finish: () => [{ type: 'input_audio_buffer.commit' }, { type: 'response.create' }], drop: () => [{ type: 'input_audio_buffer.clear' }], cancel: () => [{ type: 'response.cancel' }],
+    results: (list, on) => [...list.map(({ id, output }) => ({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: id, output } })), ...(on ? [{ type: 'response.create' }] : [])], close: () => [],
+  });
+  const doubao = Object.freeze({
+    label: { zh: '豆包', en: 'Doubao' }, voice: 'zh_female_vv_jupiter_bigtts', mine: host => host === 'openspeech.bytedance.com', model: () => '1.3.0.0',
+    packetMs: 20, paced: true, speaksOn: true, readyOn: 'session.created',
+    keyHeader: key => [['x-api-key', key]],
+    address: base => socketOf(base, '/api/v3/realtime'),
+    open: ({ instructions, tools, voice, model }) => [{ type: 'session.create', session: { model, instructions, audio: { input: { format: { type: 'pcm', rate: 16000 } }, output: { format: { type: 'pcm_s16le', rate: 24000 }, voice } }, tools: tools.map(tool => ({ type: 'function', ...JSON_TOOL(tool) })) } }, { type: 'input_audio_mute.commit' }],
+    // It counts on sound all the time: a closed microphone has to be told.
+    begin: () => [{ type: 'input_audio_unmute.commit' }], sound: append, finish: () => [{ type: 'input_audio_buffer.commit' }, { type: 'input_audio_mute.commit' }], drop: () => [{ type: 'input_audio_mute.commit' }], cancel: () => [{ type: 'response.cancel' }],
+    results: list => [{ type: 'conversation.item.create', items: list.map(({ id, output }) => ({ call_id: id, role: 'tool', content: [{ type: 'input_text', text: output }] })) }], close: () => [{ type: 'session.close' }],
+  });
+  const SERVICES = Object.freeze({ qwen, doubao });
+  const of = kind => (typeof kind === 'string' && Object.hasOwn(SERVICES, kind) ? SERVICES[kind] : null);
+
+  const text = value => (typeof value === 'string' ? value : '');
+  const said = message => text(message.delta) || text(message.transcript) || text(message.text);   // Doubao's document does not name the field
+  function read(row, message) {
+    const type = text(message?.type);
+    if (type === row.readyOn) return [{ type: 'ready' }];
+    switch (type) {
+      case 'conversation.item.input_audio_transcription.completed': return [{ type: 'heard', text: said(message).trim() }];
+      case 'response.created': return [{ type: 'answer' }];
+      case 'response.audio.delta': case 'response.output_audio.delta': return [{ type: 'sound', audio: text(message.delta) }];
+      case 'response.audio_transcript.delta': case 'response.output_audio_transcript.delta': case 'response.output_text.delta': return [{ type: 'words', text: said(message) }];
+      case 'response.function_call_arguments.done': return (Array.isArray(message.items) ? message.items : [message]).slice(0, 8).map(call => ({ type: 'call', id: text(call?.call_id), name: text(call?.name), args: text(call?.arguments) }));
+      case 'response.canceled': case 'response.cancelled': return [{ type: 'over', cancelled: true, usage: null }];
+      case 'response.done': {
+        const usage = message.response?.usage, count = value => Math.max(0, Math.round(Number(value) || 0));
+        return [{ type: 'over', cancelled: /^cancell?ed$/.test(text(message.response?.status)), usage: usage && typeof usage === 'object' && count(usage.input_tokens) + count(usage.output_tokens) ? { input_tokens: count(usage.input_tokens), output_tokens: count(usage.output_tokens) } : null }];
+      }
+      case 'error': return [{ type: 'wrong', code: text(message.error?.code) || text(message.error?.type), message: text(message.error?.message) }];
+      default: return [];
+    }
+  }
+  return Object.freeze({ of, kinds: Object.keys(SERVICES), read });
+})();
 
 // ===== 04ib: can this model look at pictures? =====
 // A saved boolean controls the whole service. In automatic mode each turn gets a copy for its model.
@@ -52419,7 +52552,7 @@ function quickSpeech(config, contentType) {
   const provider = resolveProvider(config, 'toolbox-asr-stream'), model = provider?.models?.find(m => m?.caps?.includes('asr'));
   return model ? { provider, asrModel: model.id } : null;
 }
-async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal, onProcessor }) {
+async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, listening, hyperlink, sessionId, signal, onProcessor }) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
@@ -52536,7 +52669,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   if (quick && upstream.status === 503 && safeJsonParse(upstreamText, null)?.error?.type === 'no_room') {
     // 不是出错。快的那个听不成,再请原来的用处理器听一次,成不成都以那一次为准。
     logEvent({ kind: 'asr_no_room', provider: provider.id, model: asrModel, durationMs });
-    const given = { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal };
+    const given = { audio, contentType, filename, language, prompt, warmup, listening, hyperlink, sessionId, signal };
     const heard = await transcribeAudioViaProvider(quick.provider, quick.asrModel, given).catch(error => ({ failure: error }));
     return heard.failure ? transcribeAudioViaProvider(provider, asrModel, { ...given, onProcessor: true }) : heard;
   }
@@ -52572,7 +52705,8 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     text = parsed.text;
     outLanguage = typeof parsed.language === 'string' && parsed.language.trim() ? parsed.language.trim().slice(0, 40) : '';
   }
-  if (warmup) return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: true };
+  // listening (13ce): the open microphone asks some times a second, and only a component of this computer. No row in the log or the bill for each.
+  if (warmup || listening) return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: true };
   // 记账(26 号文 §1):kind:'aux', note:'asr'。上游带 usage 用真值;否则按字节/文本长度保守估算并
   // 标 estimated:true(估算只是让这条 aux 在看板里有个量级,不是精确账单 —— appendUsageLedger 会
   // 跳过零 token 行,估算同时保证这条支出不凭空消失)。
@@ -61735,6 +61869,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
   'desktopStopKey', 'desktopPauseOnPerson',                              // 停止键与「你一动它就停手」(13by):人用来停下如意的,如意自己不能改、不能关
   'desktopSharing', 'desktopPresenting',                                 // 窗口、鼠标键盘归谁,和「我在演示」(13by):同上
+  'liveTalk', 'liveTalkWay', 'liveTalkName', 'liveTalkUnnamed', 'liveTalkAloud', 'liveTalkService', 'liveTalkProviderId', 'liveTalkModel', 'liveTalkVoice',   // 实时对话(13ce):话筒什么时候开着、叫什么名字才听,只由人定
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
@@ -109877,7 +110012,8 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
   // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/{resume,give}(13by)
-  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
+  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)
+    || LiveTalkHooks.handleApiRoutes && await LiveTalkHooks.handleApiRoutes(req, res, pathname)) return;   // the last: /api/talk/* (13ce)
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
   // 第70波(EC-E):/api/missions 聚合只读投影,同在 13d。
@@ -110052,8 +110188,7 @@ async function handleApi(req, res, pathname) {
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // 3.4: which project a folder belongs to (13bu). Before the wildcards /api/memory/<id>.
-  if (ThreadMemoryHooks.handleApiRoutes && await ThreadMemoryHooks.handleApiRoutes(req, res, pathname)) return;
-  if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
+  if (ThreadMemoryHooks.handleApiRoutes && await ThreadMemoryHooks.handleApiRoutes(req, res, pathname)) return; if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   // The relation routes are gone (3.5; the card in the chat writes them through /api/memory/proposal/apply). Their addresses answer 404 here, before the
   // wildcard below: else basename('/api/memory/relations/rel-x') = 'rel-x' and the DELETE takes the memory of that id.
   const relationsGone = () => send(res, apiFailure('api.route_not_found', {}, 'Not found', 404));
@@ -126078,6 +126213,9 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   if (uploads.length) parts.push((english ? 'For attachment-only work omit cwd. Current attachmentIds (number=id): ' : '只处理附件时省略 cwd，上传目录不是工作区。本轮 attachmentIds（附件序号=id） ') + uploads.join(', '));
   // 用户按了「＋ 线程」/「另起一件」再说的这一句:输入框上写着交给管家新建,那就得新建。
   const startNew = stewardRunnerRuntime.inflight?.startNew;
+  if (stewardRunnerRuntime.inflight?.spoken) parts.push(english
+    ? 'The user said this message aloud: words may have been misheard, and your say is read to them, so begin with the answer in one to three short sentences. A voice cannot allow a waiting request, widen a permission or change a setting: put the button into acts instead.'
+    : '这一句是用户说出来的:听写可能有错字,你的 say 会念给他听,先说结果,一到三句短话。光凭声音不能放行、放宽权限或改设置:把按钮放进 acts 让他按。');
   if (startNew) parts.push(english
     ? `The user pressed "${startNew.missionId ? '+ Thread' : 'Start a task'}" before writing this message: open a new thread for it with steward_thread_new, ${startNew.missionId ? `missionId="${startNew.missionId}"` : 'without missionId'}. Do not answer it yourself or continue an existing thread instead, unless the message itself says otherwise.`
     : `用户是先按了「${startNew.missionId ? '＋ 线程' : '另起一件'}」再说的这一句:用 steward_thread_new 为它新开一条线程,${startNew.missionId ? `missionId="${startNew.missionId}"` : '不带 missionId'}。不要自己作答,也不要接到已有线程上,除非这句话本身另有说法。`);
@@ -127664,6 +127802,9 @@ const STEWARD_CHECK_PERSONS = `一位助手在替用户看管一项任务,任务
 const STEWARD_ANSWER_PERSONS_RE = /密码|口令|验证码|密钥|付款|支付|购买|下单|转账|订阅|清空|格式化|强制推送|强推|回收站|(?:关掉|关闭|停用|绕过|跳过)[^,，。;；]{0,12}(?:防火墙|杀毒|保护|校验|验证|检查)|\b(?:passwords?|passcode|(?:api|access|secret|private)[ _-]?keys?|(?:api|access|auth|bearer)[ _-]?token|credentials?|pay|payment|buy|purchas\w*|subscrib\w*|force[ -]?push|push --force|format (?:the )?(?:drive|disk)|empty (?:the )?(?:trash|recycle)|(?:disable|turn off|bypass|skip)[\w ]{0,20}(?:firewall|antivirus|protection|verification|checks?))\b/i;
 // 答案本身就在说这几件事的,不劳核对,直接留给用户(小模型看走眼时的最后一道)。
 const STEWARD_ANSWER_HARD_RE = /删除|删掉|清空|格式化|覆盖|付款|支付|购买|下单|转账|卸载|上线|发布|推送|\b(?:delet|eras|wip|overwrit|format (?:the )?(?:drive|disk)|pay|buy|purchas|uninstall|publish|deploy|push)\w*/i;
+// Live talk: what a voice does not answer (public/js/talk-words.js HARD, the same list; unit/talk-words.test.js compares them). Wider than the one above: a voice may have been misheard.
+const STEWARD_VOICE_HARD_RE = /删|移除|清[空理除掉了]|抹|销毁|格式化|覆盖|替换|重置|还原|回滚|撤[销回]|丢|扔|[去拿理]掉|注销|关[机闭掉]|停[用掉]|禁用|下线|重启|终止|杀掉|付|买|下单|下架|捐|报名|预[约定]|结[账帐]|交(?:上去|上来|出去|给)|转[^，。,.]{1,6}给|(?:[转汇]|打(?![开印]))[^，。,.]{0,8}(?:[钱十百千万块元]|\d{2}|卡[上里]|账[上户号])|(?<![修装校])订|充值|续费|[扣缴交]费|[扣转汇打退缴]款|退[订货票]|转账|转给|转发|打给|打电话|归档|端口|线上|投递|投简历|拉黑|解散|提现|取消|安装|卸载|上线|发布|公开|分享|共享|上传|推送|提交|写入|执行|寄|回复|答复|通知|告诉|转告|回邮件|[发打转汇递寄交][^，。,.!?！？]{0,8}(?:给(?!我(?:看|听|讲|念|读|[，。,.!?！？\s]|$))|过去|出去|上去)|给(?!我[发打转])[^，。,.!?！？]{1,8}(?:[转汇递寄]|发(?![现票音])|打(?=$|[，。,.!?！？\s]))|发(?:给|送|往)|(?<![开研启激突])发(?:出|到|一)|(?<![开研沙头突启激]|(?<![一合])并|(?<![整处清管])理|(?<![导输])出)发(?![现生展音票型烧挥觉愁光热])|合并(?:到|进|请求|分支)|授权|权限|管理员|开通|传真|给[^，。,.!?！？]{1,8}传(?!统|说)|传(?!统|说)[^，。,.!?！？]{0,8}(?:[给到至出往]|过去|上去|[群网][里上]?)|销[户号]|抛售|卖(?![点家相])|允许|同意|密码|(?<![标书])签(?!到)|\b(?:delet|archiv|accept|run(?:ning)? (?:the|this|it|a )|call(?:ing)? (?:him|her|them|the|back)\b|eras|wip(?:e|ing)|remov|discard|reset|revert|roll(?:ing)? ?back|drop|purg|trash|clean(?:ing)? ?up|clear|get(?:ting)? rid|throw|truncat|replac|overwrit|rm |format(?:ting)? (?:the |your )?(?:drive|disk)|pay|paid|buy|purchas|order(?:ing)? (?:it|the|this|them|now|a )|(?:place|placing) (?:the|an|this) order|book(?:ing)? (?:it|the|this|them|a )|charg|check(?:ing)? ?out|renew|cancel|subscri|unsubscri|refund|transfer|donat|install|uninstall|disabl|turn(?:ing)? (?:it )?off|switch(?:ing)? (?:it )?off|clos(?:e|ing)|publish|deploy|releas|go(?:ing)? live|mak(?:e|ing) (?:it |this |them )?public|push|merg|commit|execut|send|sent|(?:e-?)?mail|ship|wir(?:e|ing)\b|hand(?:ing|ed)?(?: \w+){0,2} in\b|turn(?:ing|ed)?(?: \w+){0,2} in\b|deliver|repl(?:y|ies)|giv(?:e|ing)\b[^.?!]{0,20}(?:\d|money|dollars|euros)|forward|tweet|messag|post(?:ing)? (?:it|this|to|the|an?)|submit|upload|shar(?:e|ing)|grant|admin|sell|fax|allow|authori[sz]|permission|password|sign(?:ing)?\b|reboot|restart|shut(?:ting)? ?down|kill|terminat)\w*/i;
+const STEWARD_VOICE_YES_RE = /^(?:(?:好|行|可以|是(?!对)|对|嗯|允许|同意|批准|确认|确定|没问题|去吧|来吧|都?(?:删|发|付|交|提交|执行|运行|继续|做(?![好完]))(?:除|送|款)?|yes|yeah|yep|ok(?:ay)?|sure|allow|approve|goahead|goforit|doit|confirm|deleteit|sendit)(?:吧|了|啊|呀|的|掉|它|please)*)+$/u;   // the YES of the same file: a bare yes says nothing of what it allows
 const STEWARD_CHECK_MODES = Object.freeze({ auto: '智能自动」(用户说的「全自动」「自动」「放开」「别再问我」都是它', acceptEdits: '改文件不问」(也叫「接受编辑」', default: '每步都问」(', plan: '只做计划」(' });
 
 // 一次小请求:管家自己的端点和模型,不带历史、不带工具。答得不成形回 null。
@@ -127744,10 +127885,19 @@ async function stewardCheckContext(ctx, want, row) {
 }
 // 用户在【这一条消息】里是不是亲口要这件事。quote 是管家引的原话,不在消息里就不用问。
 // 回 { asked, answered }:answered === false = 问了但没答上来(超时、端点报错),与「答了:不是他要的」是两回事,对用户的说法也不同。
+// Live talk (13ce): a voice may have been misheard, or be somebody else's. It can refuse, and answer a question that is about nothing dangerous; whatever is
+// allowed, widened or set needs a hand on a button.
+function stewardVoiceMay(want) {
+  if (want.kind === 'deny') return true;
+  if (STEWARD_VOICE_YES_RE.test(String(want.answer || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''))) return false;
+  const wordsIn = value => (value && typeof value === 'object' ? Object.values(value).map(wordsIn).join('\n') : typeof value === 'string' ? value : '');       // what it says, not what its fields are called (allowOther)
+  return want.kind === 'answer' && !STEWARD_VOICE_HARD_RE.test(wordsIn([want.answer, want.pending?.questions]));
+}
 async function stewardUserAskedFor(ctx, quote, want) {
   const no = { asked: false };
   if (!ctx || !want || !want.heard && stewardTurnTaintedBy(ctx).length) return no;   // heard: what he read counts for nothing here, the check sees only the person's words and what the program says he is about to do (13g stewardEndingStops)
   const row = want.kind === 'answer' && want.relay ? await stewardSpokenRow(ctx) : await stewardCurrentUserMessage(ctx);
+  if (row?.meta?.spoken && !stewardVoiceMay(want)) return no;
   const said = String(row?.content || ''), flat = text => String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
   if (!said.trim() || said.length > STEWARD_CHECK_MESSAGE_CHARS || quote !== undefined && (!flat(quote) || !flat(said).includes(flat(quote)))) return no;
   if (want.kind === 'answer' && String(want.answer || '').length > STEWARD_CHECK_ANSWER_CHARS || String(want.note || '').length > STEWARD_CHECK_ANSWER_CHARS) return no;   // 核对看不全的,不算核过
@@ -127898,6 +128048,7 @@ async function runStewardTurn(input) {
   // 等在后面的那一句话不仅等到回合跑完,还等到 stewardStampReply 把结构化结果盖完章。
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const entry = { kind: trigger, controller, cancelled: '', events, promise: null,
+    ...(trigger === 'user' && opts.spoken === true ? { spoken: true } : {}),   // said, not typed (13ce)
     ...(trigger === 'user' && opts.startNew ? { startNew: opts.startNew } : {}) };   // 这一句之前按了「＋ 线程」或「另起一件」:13o 写进本回合的提示词
   let finishEntry = () => {};
   entry.promise = new Promise(resolve => { finishEntry = () => resolve(); });
@@ -128124,7 +128275,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
         engineRoute: ensured.route,
         // 收件箱回合的这条 user 消息【不是用户本人说的话】:origin 随会话正文落盘,
         // steward_memory_write 的来源校验据此确定性拒绝它(13l stewardSourceUserTexts)。
-        messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : null,
+        messageMeta: trigger === 'inbox' ? { origin: 'inbox', inboxSeqs } : entry.spoken ? { spoken: true } : null,
         requestMeta: { steward: true, trigger },
         onEvent: evt => { if (entry.cancelled) stewardAbortInflight(entry); noteSwitch(evt); onEvent(evt); },   // stopped before the round was registered: its first event comes before the model is asked
         signal: controller ? controller.signal : null,
@@ -129904,7 +130055,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     try { res.flushHeaders(); } catch { /* ignore */ }
     res.on('error', () => {});   // 断线后的异步写错误(EPIPE / write-after-end)不得成为 uncaughtException
     try {
-      const result = await runStewardTurn({ trigger: 'user', message, attachments, startNew, onEvent: writeDisplayEvent });
+      const result = await runStewardTurn({ trigger: 'user', message, attachments, startNew, spoken: body?.spoken === true, onEvent: writeDisplayEvent });
       // 流的最后一帧 = 这次请求的响应载荷(见文件头「steward_reply 的投放口径」)。失败态也发这一帧:
       // 响应头早已发出,不能再改回 4xx 信封,故把稳定信封的 error/message 放进同一帧里,前端一处分支即可。
       const reply = (result && typeof result === 'object') ? result : {};
@@ -131512,7 +131663,7 @@ const stewardAgreementSays = async entry => ({ id: entry.id, kind: entry.kind, t
 async function stewardAgreementsHeard(ctx, config) {
   if (!STEWARD_GO_HINT_RE.test(ctx.said || '')) return [];
   const holds = await stewardAgreementsRead().then(all => all.filter(one => one.kind === 'hold' && stewardAgreementHolds(one)), () => null), row = !holds || holds.length ? await stewardSpokenRow(ctx) : null, heard = [];
-  if (!row || row.attachments?.length) return [];
+  if (!row || row.attachments?.length || row.meta?.spoken) return [];   // said, not written (13ce): a voice lets nothing go on that he holds back
   const sessions = await listSessions(), said = stewardPlain(row.content), named = meta => meta.kind !== 'steward' && [sessionDisplayTitle(meta), meta.title].some(name => stewardIsName(stewardPlain(name)) && said.includes(stewardPlain(name)));
   for (const entry of holds || sessions.filter(named).map(meta => ({ sessionId: meta.id }))) if (stewardLetsGo(row.content, await stewardThreadNames(entry.sessionId, config, sessions))) heard.push(entry);
   if (heard.length !== 1) return [];
@@ -137965,6 +138116,16 @@ const DesktopHands = (() => {
   // While a reading of the loop hangs, the state is told and an answer is heard without one that the whole program would wait for: what is known counts. An
   // act of Ruyi asks the file itself all the same (refusal), and so does the button (resume).
   const known = () => hanging ? stopped : look(), status = () => ({ stopped: known(), share: shared() });
+  const inUse = () => now() < until || working().some(one => one?.usedDesktop);
+  // 13ce: the person said "stop". Mouse and keyboard are let go as when the person takes them: no turn ends, and the button lets Ruyi go on. Only
+  // while something of ours has its hands there; otherwise the word was about the voice. The component sees the file before its next movement.
+  // true: the file is there, so it is so.
+  async function quiet() {
+    if (look() || !inUse()) return false;
+    pressed({ why: 'person', said: true, key: '', at: Date.now() / 1000 });
+    await keeping;
+    return !unkept;
+  }
   const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
@@ -137978,9 +138139,9 @@ const DesktopHands = (() => {
     if (why === 'key' && given.desktop) void back('desktop');
     // The desktop was in Ruyi's hands, and a moment ago the last turn that used it has ended here: the person just goes on with their own work. Nothing has to
     // be allowed again. Every other stop may belong to somebody else with the same folder: only the button ends it.
-    const idle = why === 'person' && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
+    const idle = why === 'person' && row.said !== true && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
     note = { ...row, why, at };
-    stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString() };
+    stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString(), ...(why === 'person' && row.said === true ? { said: true } : {}) };
     if (!row.kept) keep();
     if (idle) { resume().catch(error => { logEvent({ kind: 'desktop_stop_not_lifted', error: String(error?.code || error).slice(0, 200) }); tell(); watch(); }); return; }
     tell(); watch();
@@ -138054,7 +138215,7 @@ const DesktopHands = (() => {
     clearTimeout(timer); timer = null;
     if (!stopped) over();
     takenBack();
-    const busy = !stopped && (now() < until || held() || working().some(one => one?.usedDesktop));
+    const busy = !stopped && (inUse() || held());
     if (!busy && !stopped && !serving) return;
     slow = !busy;
     timer = setTimeout(round, !slow || hanging || failed > 0 && failed <= SOON ? LOOK_MS : SLOW_MS);
@@ -138074,7 +138235,7 @@ const DesktopHands = (() => {
     return ACC_DESKTOP_WRITE_TOOLS.has(tool) && tool !== 'message_box' && tool !== 'show_notification';
   }
   const refusal = () => look() && { ok: false, stopped_by_person: true, ...(stopped.why === 'person' ? { person_took_over: true } : {}),
-    error: (stopped.why === 'person' ? '用户自己动了鼠标或键盘,如意先停手了。' : '用户按了停止键,如意已经放开鼠标和键盘。') + '用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
+    error: (stopped.said ? '用户说了「停」,如意先松开了鼠标和键盘。' : stopped.why === 'person' ? '用户自己动了鼠标或键盘,如意先停手了。' : '用户按了停止键,如意已经放开鼠标和键盘。') + '用户点「让它继续」之前不能再动桌面:不要重试,也不要改用命令或别的工具去点、去输入。用一句话告诉用户已经停下,停下之前做到了哪里。' };
   // A helper that the turn waits for works for the turn: both stop, and both hear a refusal.
   const turnOf = (sessionId, runId) => activeAgentRuns.get(runId)?.run?.background === true ? null : turnSettlers.get(sessionId);
   function use(sessionId, runId) {
@@ -138383,7 +138544,7 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
 
 // Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.
@@ -139458,6 +139619,543 @@ ThreadHooks.removeResting = async function removeResting(id, known) {
   const reason = await markIfResting(id, known, await (await threadsNow([id], { alone: true }))(id), true);
   return reason ? { refused: { went_on: 'session.went_on', unread: 'session.unread_now' }[reason] || 'session.at_work' } : deleteSession(id);
 };
+
+// Live talk (4.0; docs/architecture/live-talk.md). Off until config.liveTalk. The page listens (public/js/talk*.js); here is what it cannot do alone:
+//
+//   GET  /api/talk/ear     can this computer hear by itself, and how the name of Ruyi may sound
+//   POST /api/talk/hear    a WAV of the last seconds -> its words. Only a speech component of the toolbox that says nothing leaves this computer:
+//                          this is what the microphone that is always open goes to. Not stored, not billed, not in the log
+//   POST /api/talk/aim     a sentence that was heard -> to whom it was said. Nothing has entered a thread before this answers
+//   POST /api/talk/quiet   "stop" was said: mouse and keyboard are let go (13by). No turn ends
+//
+// To whom (measured with written sentences: 94% go to the right one, less than 1% go wrong unnoticed):
+//   1  a rule: it begins with the whole name of another thread, or with the steward
+//   2  the model of the thread in view looks at the sentence, outside of the thread: is it mine? It gets the title, what the thread does, and what
+//      it said last. When it is not sure, it is
+//   3  not mine: the steward's model gets the same words and all the threads, and says to whom. Nobody is an answer, too
+// Sentences are not sent anywhere while protection before sending is on: then only what was surely said to Ruyi is taken, by the thread in view.
+// Nobody calls this file by name (LiveTalkHooks, 00-boot): it stays outside the ring of modules.
+const LiveTalk = (() => {
+  const HEAR_MAX = 2 * 1024 * 1024;            // a minute of 16 kHz, 16 bit
+  const SAID_MAX = 4000, ROWS_MAX = 24, LOOK_MS = 8000;
+  const isOn = config => config?.liveTalk === true;
+  // Is protection before sending on? When its rules cannot be read now, nothing goes out either.
+  const protects = config => { try { return PrivacyGateway.protectedNow(config); } catch { return true; } };
+
+  // The quick component first: it answers in a tenth of a second on the processor. Else the one that was chosen for speech, if it stays here, else any.
+  function ear(config) {
+    const heard = (config.providers || []).filter(provider => PrivacyGateway.staysHere(provider?.id, config))
+      .map(provider => ({ provider, model: (provider.models || []).find(row => row?.caps?.includes('asr'))?.id })).filter(row => row.model);
+    const rank = row => (row.provider.id === 'toolbox-asr-stream' ? 0 : row.provider.id === config.asrProviderId ? 1 : 2);
+    return heard.sort((a, b) => rank(a) - rank(b))[0] || null;
+  }
+
+  // Which signs are read like those of the name. A recognizer writes what it hears: 茹意, 如义.
+  const known = new Map();
+  function soundsOf(name) {
+    const text = String(name || '').trim();
+    if (known.has(text)) return known.get(text);
+    const wanted = [...text].map(sign => new Set(HanziPinyin.readings(sign)));
+    const like = wanted.map(() => '');
+    for (let code = HanziPinyin.FROM; code <= HanziPinyin.TO; code += 1) {
+      const sign = String.fromCodePoint(code), first = HanziPinyin.readings(sign)[0];
+      if (first) wanted.forEach((mine, at) => { if (mine.has(first)) like[at] += sign; });
+    }
+    const answer = { signs: like.map((all, at) => all || [...text][at].toLowerCase()), latin: wanted.every(mine => mine.size) ? wanted.map(mine => [...mine][0]).join('') : '' };
+    known.clear(); known.set(text, answer);
+    return answer;
+  }
+
+  const clip = (text, most) => { const line = String(text || '').replace(/\s+/g, ' ').trim(); return line.length > most ? line.slice(0, most) + '…' : line; };
+  // The threads of the person, the newest first, the one in view always among them.
+  async function threads(here) {
+    const index = await getPretenderProjectionIndex();
+    const cards = index.sessions.filter(row => row.card && row.sessionId !== STEWARD_SESSION_ID).map(row => ({ id: String(row.sessionId), card: row.card }))
+      .sort((a, b) => Number(b.id === here) - Number(a.id === here) || String(b.card.updatedAt).localeCompare(String(a.card.updatedAt))).slice(0, ROWS_MAX);
+    return cards.map(({ id, card }) => ({ id, title: clip(card.displayTitle || card.title, 80), doing: clip(card.brief?.gist, 120), last: clip(card.lastSay, 120), asks: stewardThreadStateFromCard(card).state === 'needs_you' }));
+  }
+
+  const plain = text => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const CALLS = /^(?:给|让|叫|跟|告诉|请|tell|ask)\s*/i;
+  // -> { to: steward | here | thread, id? } | null. rest: the words without the name of the steward. A name somewhere inside of the sentence is no
+  // address: "把「产品页翻译」的结果贴过来" is said to the thread in view. A name of two signs needs a pause after it: 翻译，短一点 is one, 翻译一下这段 is not.
+  function named(message, rows, here) {
+    const steward = /^(?:管家|steward)[\s,，、:：]+/i.exec(message);
+    if (steward) return { to: 'steward', rest: message.slice(steward[0].length).trim() || message };
+    const whole = [message, message.replace(CALLS, '')], said = whole.map(plain), first = whole.map(words => plain(/^[^，,、。.:：；;!！?？\n]*(?=[，,、。.:：；;!！?？\n])/u.exec(words)?.[0]));
+    const hits = rows.filter(row => { const name = plain(row.title); return said.some((words, at) => words.length > name.length && (name.length >= 3 ? words.startsWith(name) : name.length === 2 && first[at] === name)); });
+    const longest = Math.max(0, ...hits.map(row => plain(row.title).length)), best = hits.filter(row => plain(row.title).length === longest);
+    return best.length !== 1 ? null : best[0].id === here ? { to: 'here' } : { to: 'thread', id: best[0].id };
+  }
+
+  // Which model looks. The one of the thread in view if it answers over an address; a command-line engine has no such small call.
+  function modelOf(route, config) {
+    const provider = route?.engine === 'openai' ? resolveProvider(config, route.providerId) : null, model = String(route?.model || provider?.model || '').trim();
+    return provider && model ? { provider, model } : null;
+  }
+  const stewardModel = config => { const chosen = stewardOpenAiFallback(config); return chosen ? modelOf({ engine: 'openai', ...chosen }, config) : null; };
+
+  const LOOK = Object.freeze({
+    zh: row => `你是如意里的一个对话，正在替用户做一件活。
+名字：${row.title}
+在做什么：${row.doing || '（没有写）'}
+最近说的：${row.last || '（还没有）'}${row.asks ? '\n现在：在等用户回答。像是回答的，就是给你的' : ''}
+
+用户在用语音说话，听写没有标点，名字可能被听成同音字。他面前开着好几件活，所以有时一句话不是给你的。你只判断，不回答，也不照做。
+给你的：说的是你这件活；换了话头但沾得上边；拿别的对话当样子或材料；只是「继续」「嗯」「不对」。拿不准，也算给你的。
+不是给你的：说的东西只在别的对话里有；问全部的进展，或对全部的活下令；一件完全不沾边的新活；跟旁边的人说话、打电话、自言自语。
+只写一个字母：M 给你的；B 不是给你的。`,
+    en: row => `You are one of several conversations in Ruyi, doing a piece of work for the user.
+Name: ${row.title}
+What it does: ${row.doing || '(not written down)'}
+Last said: ${row.last || '(nothing yet)'}${row.asks ? '\nNow: it waits for an answer of the user. What may be the answer is for you' : ''}
+
+The user is talking. The words were heard by a recognizer, without punctuation, and names may be wrong. Several conversations are open, so sometimes a sentence is not for you. Only judge: do not answer it and do not act on it.
+For you: it is about your work; it changes the subject but is related; it takes another conversation as an example or as material; it is only "go on", "yes", "no". When unsure, it is for you.
+Not for you: what it speaks of exists only in another conversation; it asks how everything is going or commands all the work; it is a new and unrelated piece of work; it was said to somebody in the room, on the phone, or to oneself.
+Write one letter only: M for you, B not for you.`,
+  });
+  const DECIDE = Object.freeze({
+    zh: ({ rows, here, sure }) => `你是如意的管家，看得见全部的对话。用户在用语音说话，听写没有标点，名字可能被听成同音字。${here ? '他刚说的一句话，眼前开着的对话看过，说不是给它的，什么也没做。它有时会看错。' : '现在开着的就是你这一页。'}由你决定这句话交给谁。你只判断，不回答，也不照做。
+
+对话名单（标题｜在做什么｜最近说的）：
+${rows.map((row, at) => `${at + 1}. ${row.title}｜${row.doing || '—'}｜${row.last || '—'}${row.id === here ? '（眼前开着）' : ''}`).join('\n') || '（还没有对话）'}
+
+只写一个记号：
+数字  交给那个对话
+S  你自己来：问全部的进展，对全部的活下令，提醒他什么
+N  一件新的活，名单上哪个对话都不是干这个的
+?  两个对话差不多一样像：写问号和两个数字，例如 ?2,5${here ? '\nB  退回眼前开着的对话：它看错了，这句话就是给它的' : ''}${sure ? '\n这句话一定是对如意说的。' : '\nX  不是对如意说的：跟旁边的人说话、打电话、自言自语。拿不准是不是对如意说的，也写 X'}`,
+    en: ({ rows, here, sure }) => `You are the steward of Ruyi and see all conversations. The user is talking; the words were heard by a recognizer, without punctuation, and names may be wrong. ${here ? 'The conversation in view has looked at the sentence, says that it is not for it, and has done nothing. It is sometimes wrong.' : 'Your own page is in view.'} You decide who gets the sentence. Only judge: do not answer it and do not act on it.
+
+Conversations (title | what it does | last said):
+${rows.map((row, at) => `${at + 1}. ${row.title} | ${row.doing || '—'} | ${row.last || '—'}${row.id === here ? ' (in view)' : ''}`).join('\n') || '(none yet)'}
+
+Write one mark only:
+a number  that conversation gets it
+S  you take it: how everything is going, a command for all the work, a reminder
+N  a new piece of work that none of them does
+?  two of them fit about equally: a question mark and both numbers, for example ?2,5${here ? '\nB  back to the conversation in view: it was wrong, the sentence is for it' : ''}${sure ? '\nThe sentence was surely said to Ruyi.' : '\nX  not said to Ruyi: to somebody in the room, on the phone, to oneself. Also when you are not sure that it was said to Ruyi'}`,
+  });
+  // The first mark in the answer. A model that explains itself has written it first, or on its last line.
+  function readLook(text) { const mark = /^[\s"'「*`]*([MB])(?![A-Za-z])/i.exec(String(text || '')) || /(?:^|[\s:：])([MB])[\s"'」*`.。]*$/i.exec(String(text || '')); return mark ? mark[1].toUpperCase() : ''; }
+  function readDecision(text, rows, here, sure) {
+    const line = String(text || '').trim().split('\n')[0].replace(/^[\s"'「*`]+/, ''), row = number => rows[Number(number) - 1];
+    const two = /^[?？]\s*(\d+)\D+(\d+)/.exec(line);
+    if (two && row(two[1]) && row(two[2]) && two[1] !== two[2]) return { to: 'ask', ids: [row(two[1]).id, row(two[2]).id] };
+    const one = /^(\d+|[SNXB])(?![A-Za-z\d])/i.exec(line)?.[1].toUpperCase();
+    if (!one) return null;
+    if (/^\d/.test(one)) return !row(one) ? null : row(one).id === here ? { to: 'here' } : { to: 'thread', id: row(one).id };
+    if (one === 'X') return sure ? { to: 'steward' } : { to: 'nobody' };
+    return one === 'S' ? { to: 'steward' } : one === 'N' ? { to: 'new' } : here ? { to: 'here' } : null;
+  }
+
+  async function ask(who, system, message, signal) {
+    const messages = [{ role: 'system', content: system }, { role: 'user', content: '「' + message + '」' }];
+    const limit = AbortSignal.timeout(LOOK_MS);
+    const got = await providerFixCompletion(who.provider, who.model, messages, { signal: signal ? AbortSignal.any([signal, limit]) : limit });
+    appendAsrFixUsage(who, got, system.length + message.length, 'talk-look');
+    return got.ok ? got.content : '';
+  }
+
+  // message: what was heard. here: the thread in view, '' on the page of the steward. sure: it was said to Ruyi (called by its name).
+  // -> { to: here | thread | steward | new | ask | nobody | unclear, id?, ids?, rest?, by }. unclear: nobody could be asked, the words stay with the person.
+  async function aim({ message, here, sure, signal }, config) {
+    const rows = await threads(here), rule = named(message, rows, here);
+    if (rule) return { ...rule, by: 'name' };
+    const taken = here ? 'here' : 'steward';
+    if (sure && !here) return { to: taken, by: 'sure' };
+    const chief = stewardModel(config), head = here ? await stewardReadSessionHead(here) : null, own = here ? modelOf(inferSessionEngineRoute(head) || unroutedThreadRoute(config), config) : null;
+    if (protects(config)) return { to: sure ? taken : 'nobody', by: 'protected' };
+    if (!own && !chief) return { to: sure ? taken : 'nobody', by: 'no_model' };
+    const words = stewardSpeaksEnglish(config) ? 'en' : 'zh', mine = rows.find(row => row.id === here) || { title: clip(head?.title, 80), doing: '', last: '' };
+    if (own) {
+      const look = readLook(await ask(own, LOOK[words](mine), message, signal));
+      if (look === 'M') return { to: 'here', by: 'thread' };
+      if (!look) return { to: sure ? 'here' : 'unclear', by: 'thread' };
+    }
+    if (!chief) return { to: 'unclear', by: 'no_model' };
+    const decision = readDecision(await ask(chief, DECIDE[words]({ rows, here, sure }), message, signal), rows, here, sure);
+    return { ...(decision || { to: 'unclear' }), by: 'steward' };
+  }
+
+  const refuse = (res, code, message, status = 409) => send(res, apiFailure(code, {}, message, status));
+  async function handleTalkApiRoutes(req, res, pathname) {
+    if (req.method === 'GET' && pathname === '/api/talk/ear') {
+      const config = await readConfig(), mine = ear(config);
+      send(res, json({ ok: true, on: isOn(config), local: Boolean(mine), component: mine?.provider.id || '', name: config.liveTalkName, sounds: soundsOf(config.liveTalkName), line: isOn(config) ? LiveTalkHooks.chosenLine?.(config)?.row.label[stewardSpeaksEnglish(config) ? 'en' : 'zh'] || '' : '' }));
+      return true;
+    }
+    if (req.method === 'POST' && pathname === '/api/talk/hear') {
+      const config = await readConfig(), mine = ear(config);
+      let audio;
+      try { audio = await readAudioBody(req, HEAR_MAX); }
+      catch (error) { if (error?.statusCode !== 413) throw error; refuse(res, 'talk.too_long', 'more than a minute at once', 413); return true; }
+      if (!isOn(config)) { refuse(res, 'talk.off', 'live talk is off'); return true; }
+      if (!mine) { refuse(res, 'talk.no_ear', 'no speech component on this computer'); return true; }
+      if (!audio.length) { refuse(res, 'asr.empty', 'no sound', 400); return true; }
+      const heard = await transcribeAudioViaProvider(mine.provider, mine.model, { audio, contentType: 'audio/wav', filename: 'talk.wav', language: '', prompt: '', listening: true });
+      if (heard.failure) { send(res, apiFailure(heard.failure.code, heard.failure.params, heard.failure.message, heard.failure.status)); return true; }
+      send(res, json({ ok: true, text: String(heard.text || '').trim(), durationMs: heard.durationMs }));
+      return true;
+    }
+    if (req.method === 'POST' && pathname === '/api/talk/aim') {
+      const body = await readJsonBody(req), config = await readConfig(), message = String(body?.message || '').trim().slice(0, SAID_MAX), here = body?.sessionId ? safeSessionId(body.sessionId) : '';
+      if (!isOn(config)) { refuse(res, 'talk.off', 'live talk is off'); return true; }
+      if (body?.sessionId && !here) { send(res, apiSessionIdInvalid()); return true; }
+      if (!message) { send(res, apiFailure('request.field_required', { field: 'message' }, 'message is required', 400)); return true; }
+      const began = Date.now(), gone = new AbortController();
+      res.once?.('close', () => gone.abort());
+      const found = await aim({ message, here: here === STEWARD_SESSION_ID ? '' : here, sure: body.sure === true, signal: gone.signal }, config);
+      logEvent({ kind: 'talk_aim', to: found.to, by: found.by, chars: message.length, durationMs: Date.now() - began });   // never the words
+      send(res, json({ ok: true, ...found }));
+      return true;
+    }
+    if (req.method === 'POST' && pathname === '/api/talk/quiet') {
+      send(res, json({ ok: true, letGo: await DesktopHandsHooks.quiet?.() === true }));
+      return true;
+    }
+    return LiveTalkHooks.handleLineRoutes ? LiveTalkHooks.handleLineRoutes(req, res, pathname) : false;   // 13cf
+  }
+  return Object.assign(LiveTalkHooks, { handleApiRoutes: handleTalkApiRoutes, aim, ear, named, protects, readDecision, readLook, soundsOf });
+})();
+
+// Live talk (4.0; docs/architecture/live-talk.md), the fifth part: a service that answers at once, while Ruyi works. Off until a service is chosen in Settings.
+//
+//   POST /api/talk/line          opens the line; its answer is a stream, one JSON per line, until the line is shut
+//   POST /api/talk/line/sound    a piece of what was said, 16 kHz, 16 bit. The page sends it only while somebody speaks to Ruyi
+//   POST /api/talk/line/act      begin | finish | drop | cancel | result | shut
+//
+// It is a mouth and an ear, no hand. It has five tools, and none of them does the work:
+//   start_work, add_request   the page hands the WORDS OF THE PERSON on, on the way that any spoken sentence goes (13ce aim, three seconds and all)
+//   ask_progress              answered here, from the record of the threads
+//   stop                      mouse and keyboard are let go, it is silent. No work ends
+//   ask_confirm               the card is shown. There is no way to say yes: the answer of the tool says that a hand is needed
+// It may not say that something is done unless the record it was just given says so, nor that it was handed over when it used no tool: such an answer is cut off
+// (unfounded), and the page hands the sentence on without it. Every sentence has a number (turn): what comes for an older one is not passed on.
+// The key stays on this side. Sound and words are kept nowhere. With protection before sending on there is no line.
+(() => {
+  const IDLE_MS = 90000, LONGEST_MS = 110 * 60000, OPEN_MS = 10000, RESULT_MS = 20000, SOUND_MAX = 2 * 1024 * 1024, QUEUE_MAX = 4 * 1024 * 1024, WORDS_MAX = 4000, SKIP_MS = 8000;
+  const HANDED = new Set(['start_work', 'add_request', 'stop', 'ask_confirm']);
+  const TOOLS = Object.freeze({
+    zh: [{ name: 'start_work', description: '用户要做一件新的事。如意会把他的原话交给干活的那一层。', properties: { what: { type: 'string', description: '一句话:要做什么' } } },
+      { name: 'add_request', description: '用户对正在做的活补充要求、纠正或继续。如意会把他的原话交过去。', properties: { what: { type: 'string', description: '一句话:要求是什么' } } },
+      { name: 'ask_progress', description: '读一遍各件活现在的记录:在做、做完了、在等用户、没做成。说进展之前必须先调它。' },
+      { name: 'stop', description: '用户叫停:闭嘴,并放开鼠标和键盘。活不会停。' },
+      { name: 'ask_confirm', description: '有一步要用户点头(删除、发送、付款、提交)。它只把那张卡片摆出来,用户要自己点。', properties: { what: { type: 'string', description: '一句话:要确认什么' } } }],
+    en: [{ name: 'start_work', description: 'The user wants something new done. Ruyi hands their own words to the part that works.', properties: { what: { type: 'string', description: 'one sentence: what is to be done' } } },
+      { name: 'add_request', description: 'The user adds to, corrects or goes on with work that is there. Ruyi hands their own words over.', properties: { what: { type: 'string', description: 'one sentence: what is asked for' } } },
+      { name: 'ask_progress', description: 'Read the record of the work: running, done, waiting for the user, not worked out. Call it before you say anything about progress.' },
+      { name: 'stop', description: 'The user says stop: be silent, and let go of mouse and keyboard. The work goes on.' },
+      { name: 'ask_confirm', description: 'A step needs the user\'s yes (delete, send, pay, submit). It only shows the card; the user has to press it.', properties: { what: { type: 'string', description: 'one sentence: what has to be confirmed' } } }],
+  });
+  const RULES = Object.freeze({
+    zh: name => `你是${name}的声音,在电脑上陪用户说话。答得短,一到两句,像当面说话,不列清单、不念网址。
+真正的活由${name}里的另一层去做,你自己什么也做不了。要做事就用工具,并只说「交过去了」这类话。
+没有从 ask_progress 读到「做完了」,就不许说做完了、改好了、发出去了。
+你不能替用户同意任何事。他说「可以」「删吧」也不算,用 ask_confirm 让他自己点。
+听不清就问一句。不是跟你说的话,只答一个「嗯」。`,
+    en: name => `You are the voice of ${name} and talk with the user at the computer. Answer in one or two short sentences, as one speaks; no lists, no addresses.
+The work itself is done by another part of ${name}. You can do nothing on your own: use the tools, and only say that you have passed it on.
+Never say that something is done, changed or sent unless ask_progress has just told you so.
+You cannot agree to anything for the user. "Yes" or "delete it" does not count: call ask_confirm, so that they press the button.
+If you did not understand, ask. If it was not said to you, just say "mm".`,
+  });
+  // What became of the words, as the page says it (public/js/talk.js).
+  const BECAME = Object.freeze({
+    zh: { given: '交过去了,已经开始,还没有做完。', named: '说出了交给谁,三秒后交,用户可以拦。', press: '这一步要用户自己点一下,说了不算。卡片已经摆出来。', quiet: '停下了,鼠标和键盘放开了。活没有停。', unsure: '没看出是给谁的,原话留在输入框里,请用户选。', none: '没有要确认的东西。', refused: '没有交成,原话留在输入框里。' },
+    en: { given: 'Handed over. It has begun, it is not done.', named: 'The receiver was named. It goes there in three seconds unless the user objects.', press: 'The user has to press a button for this; saying it does not count. The card is shown.', quiet: 'Silent; mouse and keyboard are free. The work goes on.', unsure: 'It is not clear who it is for. The words are in the box, the user has to choose.', none: 'Nothing waits for a yes.', refused: 'It could not be handed over. The words are in the box.' },
+  });
+  const STATES = Object.freeze({ zh: { running: '在做', dispatching: '刚开始', done: '做完了', needs_you: '在等用户', stopped: '停下了' }, en: { running: 'running', dispatching: 'just begun', done: 'done', needs_you: 'waiting for the user', stopped: 'stopped' } });
+  // What nobody may say on their own: that something is done, or that it was handed over. Looked at clause by clause, for the text comes in pieces and the end of
+  // a clause can still turn it round (做完了吗, 改完了会告诉你). Rather one honest clause cut off than one wrong "done" left standing: what was said then goes the usual way.
+  const VERBS = '做|弄|搞|办|干|改|写|加|减|删|移|挪|发(?!现|生|烧|愁)|寄|存|处理|整理|合并|翻译|译|提交|完成|修|填|建|画|剪|换|转|生成|更新|复制|拷|下载|上传|安装|装|卸|清|排|订|买|付|退|取消|缩|调|配|查|核对|打印|导|归档|保存|通知|告诉|回复|约|设|打开|关|关闭|停用|启用|拆|跑完|测完|找|选|贴|插|录|替|标|移除|撤';
+  const DONE = new RegExp(`(?:${VERBS})[^了啦]{0,8}[了啦]|已经?(?:[^，。]{0,8}?)(?:${VERBS})|(?:完毕|完成|搞定|办妥|大功告成)|^(?:都|全部|全都)?好[了啦]$`);
+  // English: what I, we or nobody named did, and what others did by the verbs of such work. "Bell invented it", "two hundred words" say nothing of work.
+  const WORK_EN = 'sent|made|cut|set up|built|wrote|written|rewrote|rewritten|paid|bought|put|did|reset|(?:updat|chang|fix|creat|delet|remov|add|sav|merg|translat|renam|replac|install|uninstall|cancell?|book|order|submitt|upload|download|publish|deploy|archiv|clean|clear|edit|correct|adjust|shorten|lengthen|convert|export|import|formatt|sort|fill|insert|copi|print|schedul|e-?mail|post|repli|forward|notifi|shar|sign|clos|open|switch|enabl|disabl|restor|review|check|test|summari[sz]|draft|prepar|generat|organi[sz]|mov|past|attach|appli|push|committ|resolv|handl|process|solv|trimm|cropp|resiz|compress|splitt|join|combin|collect|record|repair|refund|transferr|wip|eras|mark|label|tagg|highlight|bold|underlin|align|group|filter|calculat|comput|count|complet|finish|turn|shut|roll|plac|dropp|empti|swapp|launch|arrang|recover|extract|reduc|rotat|increas|decreas|polish|tidi|migrat|activat|paus|block|pinn)ed';
+  const ANY_EN = `(?:${WORK_EN}|(?!ask|pass|hand|start|notic|need|want|interest|worri|pleas|suppos|tir|excit|confus|call|nam|bas|relat|mention|miss|tri|wonder|assum|guess|explain|answer|hear|happen|seem|hundr|lik|lov|enjoy|look|talk|listen|learn|believ|liv|us|found|marri|design|inspir|influenc|elect|rais|locat|surpris|reliev|scar|bored|involv|allow|requir|releas|invent)[a-z]{2,}ed)`;
+  const SO = "(?: (?:just|now|already|been|all|also|both|(?:gone|went) ahead and|[a-z]+ly))*", GONE = '(?: has| have)?(?: just| already)? (?:went|gone) (?:out|through)';
+  const DONE_EN = new RegExp(`\\b(?:done|finished|completed?|all set|taken care of|sorted out|(?:i|we)(?:'ve| have)${SO} ${ANY_EN}|(?:i|we|ruyi)${SO} (?:${WORK_EN})|\\w+(?:'s been| has been| have been)${SO} ${ANY_EN}|(?!(?:he|she|who|you|people)\\b)\\w+(?:(?:'ve|'s|'re| have| has| is| are| was| were)${SO} (?:${WORK_EN})| (?:${WORK_EN}) (?:it|them|that))|(?<!\\bi am )(?<!\\bi'm )(?:(?<=\\w)'s|(?<=\\w)'re|is|are)${SO} ready|(?:it|they|(?:e-?mail|message|mail|order|letter|invoice|invitation|payment|post|repl(?:y|ie))s?)${GONE}|(?:went|gone) live)\\b|^(?!(?:well|nicely|he|she|they|you|who|people)\\b)(?:[a-z]+ ){1,3}(?:${WORK_EN})$`, 'i');
+  // Of the world, not of work: the tower was built by Eiffel, tofu is made from beans. What I did, or what has been done, is work: I have sent it by email.
+  // It has to show that it is of the world: a year, a century, whoever made a work, what a thing consists of, when a house is closed. Was paid by card, was made in full: work.
+  const WORLD = [/\b(?:was|were)\b.*(?:\b(?:in|around|since|from) 1\d{3}\b|\bcentury\b)/i, /\b(?:was|were|is|are) (?:written|painted|drawn|built|made|created|composed|printed|published) by (?:the )?[A-Z]/, /\b(?:is|are|was|were) (?:made|built) (?:of|from)\b/i,
+    /\b(?:is|are) closed (?:on (?:[A-Z]|weekends|holidays)|at (?:\d|noon|night|midnight)|until\b)/, /\b(?:nicely|well) (?:done|put)\b/i];
+  const lore = part => WORLD.some(re => re.test(part)) && !/\bruyi\b/i.test(part);
+  // Left out before a clause is read: having looked at the record is no work (我查了一下), and what the user wanted, or had no use for, is no wish of ours (你要的表做好了, 不用的文件都删了).
+  const LOOKED = /我(?:刚刚?|先|再|去)*(?:查|看|找|问|核对)了(?:一下|一遍|一眼|看|下)?|\bi(?:'ve| have)?(?: just)? (?:checked|looked)\b/gi, WANTED = /(?:[你您我他她]们?)?(?:刚刚?|刚才)?想?要[^，。了]{0,4}?的|(?<=^|[了把掉]|[这那]些|所有|全部)(?:还没|没有?|不|未)(?!确定|知道|清楚|记得|保证|敢|会|能)[^，。了把将给的]{1,6}(?<![你您我他她它们])的/g;
+  const NOT = new RegExp(`还没|没有?(?!问题)|(?<!除)未(?!来)|不(?!动产|锈钢|干胶)|吗|么$|[?？]|是否|如果|要是|一旦|直到|等(?!级|于)|(?<![议开机社])会(?!议|场|员|计|话)|就(?!绪|业|职|诊)|(?<![纪摘概重主提紧])要(?!点|求|素|闻)|(?<![功性智技可])能|(?<![刚人天])才(?!艺|能|华)|预计|马上|开始(?!菜单|页|时间|日期)|可以|希望|打算|准备(?!材料|工作)|算了|(?:正?在)(?=${VERBS})|收到|听到|知道|明白|(?:告诉|通知|提醒|叫)你|跟[你您]说|说一声|交过去|交给|转给`);
+  const NOT_EN = /\b(?:not|never|no|will|would|can|could|should|may|might|if|when|once|until|till|before|after|as soon as|want|going to|to be|let me|begun|started|starting|do you|did you|have you|is it|are you)\b|n't|'ll|\?/i;
+  const NEXT = /^\s*(?:我|它|他|如意)?(?:会|就|再|马上|第一时间)+来?(?:告诉|通知|提醒|叫|喊|跟)(?:你|您|一声)/;       // 改完了，我会告诉你. Not 改完了，你再看看
+  const PERHAPS = /^\s*(?:我|它|他|如意)?(?:会|就|再|马上|第一时间)[^，。！？；,.!?;]*$/u;      // and the rest of that has not come yet
+  const OVER = /(?:交|转|传|递|转告)[^，。,.!！?？]{0,14}?[了啦]|马上|这就|我来(?!说|想)|我让|我叫|我去|我帮你|安排(?!在)|稍等|\b(?:passed|handed|sent|given|told)\b[^.!?]{0,24}\b(?:on|over|along|them|it)\b|\b(?:i'll|i will|on it|right away|let me|get(?:ting)? (?:it|that|right) )/i;
+  const HANDED_ON = /[了啦]|\b(?:passed|handed|sent|given|told)\b/i, ASKS_YOU = /^\s*(?:(?:这样)?(?:可以|好|对|行|是|要)(?:吗|么|不[可对好行是])|怎么样|(?:is (?:that|it) |is (?:that|it) all |all )?(?:right|ok(?:ay)?|correct|yes|shall i)\?)/i;      // 我帮你发给老王，对吗？ is an offer; 已经交给它了，可以吗？ says that it was done
+  // Does it say so? Clause by clause, for what follows turns nothing round (好的，马上改，还有别的要改的吗？); an offer does (我帮你改标题，还是改正文？).
+  const passedOn = text => String(text).split(/(?<=[。！？!?\n]|\.(?=\s|$))/u).some(sentence => !/(?:还是|\bor\b).*[?？吗]/iu.test(sentence)
+    && sentence.split(/(?<=[，；,;])/u).some((clause, at, all) => OVER.test(clause) && !/没(?!问题)|不|[?？吗]|\bnot\b|n't\b/iu.test(clause) && (HANDED_ON.test(clause) || !ASKS_YOU.test(all[at + 1] || ''))));
+  const ENDS = /[。！？!?.\n]\s*$/u;
+  // -> '' | 'wait' | { clause, sentence, after }: who says so. en or zh, whichever it speaks: both are looked at.
+  // proven(claim): the record says it. Every claim is looked at, not only the first one.
+  function claims(text, ended, proven = () => false) {
+    const parts = String(text).split(/(?<=[，。！？；：!?;\n]|[,.:](?=\s|$))/u);
+    let sentence = '';
+    for (const [at, part] of parts.entries()) {
+      const clause = part.replace(/[，。！；：!;,.:\s]+$/u, '').replace(LOOKED, '').trim(), closed = /[，。！？；：!?;,.:\n]\s*$/u.test(part), last = at === parts.length - 1, next = parts[at + 1] || '';
+      sentence += part;
+      const plain = clause.replace(WANTED, ''), says = clause && (DONE.test(plain) && !NOT.test(plain) || DONE_EN.test(clause) && !NOT_EN.test(part) && !lore(part));
+      if (says) {
+        if (!ended && (!closed && last || /[，,：:]\s*$/u.test(part) && (next.trim().length < 4 || next.trim().length < 12 && PERHAPS.test(next)))) return 'wait';
+        // A number of things (一件做完了，是…): which ones, the rest of the sentence may still say.
+        let after = ''; for (let i = at + 1; i < parts.length && !ENDS.test(sentence + after); i += 1) after += parts[i];
+        if (!ended && countOf(clause) && !ENDS.test(sentence + after)) return 'wait';
+        const claim = { clause, sentence: sentence.trim(), after };
+        if ((!/[，,]\s*$/u.test(part) || !NEXT.test(next)) && !proven(claim)) return claim;
+      }
+      if (ENDS.test(part)) sentence = '';
+    }
+    return '';
+  }
+  // Does the record that was just read say it? The clause speaks of a thread that is done rather than of one that is not, by its name or by what it said last;
+  // or it is only "done" (都做完了), and then so is the one its sentence or the question names, or every one of them.
+  const pairs = text => { const plain = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), all = new Set(); for (let at = 0; at < plain.length - 1; at += 1) all.add(plain.slice(at, at + 2)); return all; };
+  const share = (part, whole) => { let hits = 0; for (const pair of part) if (whole.has(pair)) hits += 1; return part.size ? hits / part.size : 0; };
+  const BARE_DONE = /^(?:都|全部|全都|已经|已|刚|现在|它们?|这|那|几|两|件|个|所有的?|活|事情?|也|是)*(?:做|弄|搞|办|处理|完成|干)?(?:完|好|定|成|完毕|妥)?[了啦]?$|^(?:it|that|this|they|everything|all|both|all of (?:it|them))?(?:'s|'re| is| are| has| have)?(?: (?:all|been|now|already))* ?(?:done|finished|completed?)$/i;
+  const ALL = /都|全|所有|\b(?:all|both|everything)\b/i, ASKED = new RegExp(`(?:[了完成妥]|(?:${VERBS})[^，。]{0,3}好)(?:吗|么|没|[?？])|[^，。,.\\s]怎么?样|进[度展]|到哪|\\b(?:how|done|finished|ready|completed?|status|progress)\\b`, 'i');
+  // How many are done (两件做完了, two are done): so many at least.
+  const MANY = { 一: 1, 两: 2, 俩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, one: 1, both: 2, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+  const COUNTED = [/^(?:已经|已|现在|目前|到现在|今天|刚|其中|里面|一?共|有|是|这|那|前)*([一两俩二三四五六七八]|\d+)(?:件|个|项|样)?(?:事情?|活|线程|对话|任务)?(?:都|也|已经|已|刚)*(?:做|弄|搞|办|干|处理|改|写|发|合并|翻译|整理|更新)?(?:完成|完毕|完|好|妥)[了啦]?$/, /^(?:已经|已|现在|目前|到现在|今天|刚|一?共)*(?:做|弄|搞|办|干|处理)?(?:完成|完|好)[了啦]([一两俩二三四五六七八]|\d+)(?:件|个|项|样)(?:事情?|活|线程|对话|任务)?$/,
+    /^(?:now |so far |already )?(both|one|two|three|four|five|six|seven|eight|\d+)(?: of (?:them|these|those))?(?: (?:things?|threads?|tasks?|jobs?))?(?: is| are| has| have)?(?: (?:been|now|already))* (?:done|finished|completed?)$/i];
+  const countOf = clause => { const found = COUNTED.map(re => re.exec(clause)?.[1]).find(Boolean); return found ? MANY[found.toLowerCase()] || Number(found) || 0 : 0; };
+  // Is it said of a name that stands beside them that it is done, too? It is when nothing more is said of it (分别是周报、产品页翻译; 产品页翻译也是): any other words after it are
+  // what it is doing (产品页翻译还在跑), and a word before it can take it out (剩下产品页翻译).
+  const ALSO = /^[\s、]*(?:也是|也在里面|也一样|也算|too|as well|also)(?:一样|这样|如此)?[的了啊呢\s\p{P}]*$/iu, FILL = /任务|线程|对话|工作|项目|活儿|也是|也在里面|也一样|也算|以及|还有|[那这](?:[一两几]?[件个项份条])?|[一两][件个项份条]|[和跟与及的活事了呢啊呀吧哦嘛、]|\b(?:too|as well|also|and|or|the|one|threads?|tasks?)\b|[^\p{L}\p{N}]+/giu;
+  const LAST_VERB = new RegExp(`(?:都|也|已经|已|全|刚)*(?:${VERBS})(?:(?!${VERBS})[^了啦]){0,3}[了啦]?$`);
+  const LEFT_OUT = /剩|没|除了|除开|还在|正在|不包括|不算|\b(?:except|but not|not|still|remaining|left|other than|without)\b/i;
+  // A name is no word of its own: 还款提醒 says nothing of 还.
+  const unnamed = (text, names) => names.reduce((rest, name) => {
+    for (const word of String(name).match(/[a-z0-9]{3,}/gi) || []) rest = rest.replace(new RegExp(`\\b${word}\\b`, 'gi'), ' ');
+    for (const run of String(name).match(/[^\x00-\x7f]{2,}/g) || []) for (let size = run.length; size > 1; size -= 1) for (let at = 0; at + size <= run.length; at += 1) rest = rest.split(run.slice(at, at + size)).join(' ');
+    return rest;
+  }, String(text));
+  // What stands before a name, or the part of it that was said, and after it.
+  function around(text, name) {
+    const lower = String(text).toLowerCase(), called = String(name).toLowerCase(), bits = [...(called.match(/[a-z0-9]{3,}/g) || []), ...(called.match(/[^\x00-\x7f]{2,}/g) || []).flatMap(run => [...run].slice(1).map((_, at) => run.slice(at, at + 2)))];
+    const from = bits.map(bit => lower.indexOf(bit)).filter(at => at >= 0), to = bits.map(bit => { const at = lower.lastIndexOf(bit); return at < 0 ? -1 : at + bit.length; });
+    return from.length ? { head: lower.slice(0, Math.min(...from)), tail: lower.slice(Math.max(...to)) } : { head: lower, tail: '' };
+  }
+  function founded({ clause, sentence, after = '' }, record, question = '') {
+    if (!record?.length) return false;
+    if (/^\s*(?:已经|现在|也|都|又|刚)*(?:暂?停|卡|中?断|失败|出错|报错)(?:住|下来?)?了?\s*$/u.test(unnamed(clause, record.map(row => row.name)))) return true;      // 产品页翻译停下了: the 翻译 in it is its name
+    const most = (done, of) => Math.max(0, ...record.filter(row => row.done === done).map(of)), named = text => { const said = pairs(text), of = row => share(pairs(row.name), said); return most(true, of) >= 0.3 && most(true, of) > most(false, of); };
+    // Does a part of the sentence count one among them that is still being done? 周报和产品页翻译 does, however many of them are done. counted: no more than its name is enough for that.
+    const done = record.filter(row => row.done), parts = (sentence + after).split(/[，,：:；;。.]/u);
+    // own: the last verb says what was done (周报整理好了), and is no part of a name (整理发票).
+    const among = (part, counted, own = false) => {
+      const rest = done.reduce((text, row) => text.split(row.name.toLowerCase()).join(' '), (own ? part.replace(LAST_VERB, '') : part).toLowerCase()), said = pairs(rest), of = row => share(pairs(row.name), said);
+      if (most(false, of) < 0.3 || most(false, of) <= most(true, of)) return false;
+      const { head, tail } = around(rest, record.filter(row => !row.done).sort((a, b) => of(b) - of(a))[0].name);
+      return ALSO.test(tail) || (own || counted && !tail.replace(FILL, '').trim()) && !LEFT_OUT.test(head);
+    };
+    // own: the clause that says done names it itself (周报和产品页都做完了).
+    if (among(clause, true, true) || parts.some(part => among(part, countOf(clause) > 0 || BARE_DONE.test(clause)))) return false;
+    if (countOf(clause)) return done.length >= countOf(clause);
+    // What the question names counts only if it asked how that is (周报发给老王，好吗 asks for work), and not for "all of them".
+    if (BARE_DONE.test(clause)) return record.every(row => row.done) || named(sentence) || !ALL.test(clause) && ASKED.test(question) && named(question);
+    const said = pairs(clause), of = row => share(said, pairs(row.name + ' ' + (row.said || '')));
+    return named(clause) || most(true, of) >= 0.5 && most(true, of) > most(false, of);
+  }
+
+  let line = null, count = 0;
+  const languageOf = config => (stewardSpeaksEnglish(config) ? 'en' : 'zh');
+  // The service that was chosen, or null: nothing chosen, taken away meanwhile, or nothing may go out as it is.
+  function chosen(config) {
+    const row = config?.liveTalk === true ? TalkWire.of(config.liveTalkService) : null, hostOf = one => { try { return new URL(one?.baseUrl).hostname; } catch { return ''; } };
+    const all = (config?.providers || []).filter(one => String(one?.apiKey || '').trim()), provider = row && (config.liveTalkProviderId ? all.find(one => one.id === config.liveTalkProviderId) : all.find(one => row.mine(hostOf(one))));
+    return provider && !LiveTalkHooks.protects(config) ? { row, provider, model: config.liveTalkModel || row.model(hostOf(provider)), voice: config.liveTalkVoice || row.voice } : null;
+  }
+
+  // The record, for one glance: what runs or waits first.
+  async function progress(language) {
+    const index = await getPretenderProjectionIndex(), words = STATES[language], first = ['needs_you', 'running', 'dispatching', 'stopped', 'done'];
+    const rows = index.sessions.filter(row => row.card && row.sessionId !== STEWARD_SESSION_ID).map(row => ({ card: row.card, state: stewardThreadStateFromCard(row.card).state }))
+      .filter(row => words[row.state]).sort((a, b) => String(b.card.updatedAt).localeCompare(String(a.card.updatedAt))).slice(0, 8).sort((a, b) => first.indexOf(a.state) - first.indexOf(b.state));
+    const short = (value, most) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, most);
+    return { record: rows.map(row => ({ name: short(row.card.displayTitle || row.card.title, 60), done: row.state === 'done', said: short(row.card.lastSay, 160) })), text: JSON.stringify(rows.map(row => ({ name: short(row.card.displayTitle || row.card.title, 60), state: words[row.state], ...(row.state === 'done' || row.state === 'needs_you' ? { said: short(row.card.lastSay, 160) } : {}) }))) };
+  }
+
+  function openLine(config, picked, history, tell) {
+    const { row, provider, model, voice } = picked, language = languageOf(config), id = `line-${count += 1}-${crypto.randomBytes(6).toString('hex')}`;
+    const mine = { id, began: Date.now(), heard: Date.now(), ready: false, speaking: false, over: false, calls: new Map(), waiting: [], bytes: 0, picked,
+      saying: '', held: [], record: null, asked: 0,      // what it says now, its sound while that may still be a false "done", the record it has read, how many tools it used for this sentence
+      said: 0, understood: 0, question: '',              // sentences that were sent, those whose words have come back, and the words of the last one
+      cancels: [],                                       // until when a cancel may still be refused
+      turn: 0, due: [] };                                // the sentence it answers (the number is the page's), and the answers that have not begun yet, in order: 0, or until when one is skipped that nobody wants any more
+    let socket = null, pace = null;
+    const secret = text => providerScrubSecrets(String(text || ''), provider).slice(0, 300);
+    const out = message => { if (socket?.readyState === 1) socket.send(JSON.stringify(message)); };
+    // Before the service has understood who it is, and while sound goes out no faster than it was spoken, messages wait in order.
+    function pump() {
+      if (!mine.ready || mine.over || pace) return;
+      while (mine.waiting.length) {
+        const next = mine.waiting.shift(); out(next.message); mine.bytes -= next.bytes;
+        if (row.paced && next.bytes) { pace = setTimeout(() => { pace = null; pump(); }, row.packetMs - 2); return; }
+      }
+    }
+    const put = (messages, bytes = 0) => { for (const message of messages) { mine.waiting.push({ message, bytes }); mine.bytes += bytes; } pump(); };
+    function shut(why, code = '', message = '') {
+      if (mine.over) return;
+      mine.over = true; clearInterval(watch); clearTimeout(patience); clearTimeout(pace); for (const call of mine.calls.values()) clearTimeout(call.timer);
+      if (line === mine) line = null;
+      try { if (socket?.readyState === 1) { for (const last of row.close()) socket.send(JSON.stringify(last)); } socket?.close(); } catch { /* it has gone already */ }
+      logEvent({ kind: 'talk_line', why, code: String(code || '').slice(0, 80), service: config.liveTalkService, model, durationMs: Date.now() - mine.began });
+      tell({ type: 'shut', why, ...(code ? { code: String(code).slice(0, 80) } : {}), ...(message ? { message: secret(message) } : {}) }, true);
+    }
+    const watch = setInterval(() => { if (Date.now() - mine.heard > IDLE_MS && !mine.speaking) shut('idle'); else if (Date.now() - mine.began > LONGEST_MS && !mine.speaking) shut('long'); }, 1000);
+    const patience = setTimeout(() => shut('failed', 'timeout', 'the service did not answer'), OPEN_MS);
+    watch.unref?.();
+
+    function answered(callId, output) {
+      const call = mine.calls.get(callId); if (!call || call.output !== undefined) return false;
+      clearTimeout(call.timer); call.output = String(output || '').slice(0, WORDS_MAX);
+      settle(); return true;
+    }
+    // All the results go back together, once the answer that asked for them has ended.
+    function settle() {
+      if (mine.speaking) return;
+      for (const now of [false, true]) {                        // what an older sentence asked for is told, and not spoken about; this one does not wait for it
+        const all = [...mine.calls.entries()].filter(([, call]) => (call.turn === mine.turn) === now);
+        if (!all.length || all.some(([, call]) => call.output === undefined)) continue;
+        for (const [callId] of all) mine.calls.delete(callId);
+        if (now) mine.due.push(0); else if (row.speaksOn) unwanted();
+        put(row.results(all.map(([callId, call]) => ({ id: callId, output: call.output })), now));
+      }
+    }
+    function called({ id: callId, name, args }) {
+      if (!callId || mine.calls.has(callId)) return;
+      if (mine.muzzled) { undone([callId]); return; }           // an answer that was taken back asks for nothing
+      mine.asked += 1;
+      const call = { turn: mine.turn, output: undefined, timer: setTimeout(() => answered(callId, language === 'en' ? 'No answer yet. Do not say that it is done.' : '还没有回音。不要说做完了。'), RESULT_MS) };
+      call.timer.unref?.(); mine.calls.set(callId, call);
+      if (name === 'ask_progress') { void LiveTalkHooks.lineProgress(language).then(found => { if (call.turn === mine.turn) mine.record = found.record; answered(callId, found.text); }, () => answered(callId, language === 'en' ? 'The record cannot be read now.' : '记录现在读不到。')); return; }
+      if (!HANDED.has(name)) { answered(callId, language === 'en' ? 'There is no such tool.' : '没有这个工具。'); return; }
+      let what = ''; try { what = String(JSON.parse(args || '{}')?.what || ''); } catch { /* the words of the person count, not these */ }
+      tell({ type: 'call', turn: mine.turn, id: callId, name, what: what.slice(0, 400) });
+    }
+    // They are not done, and it is told so. Doubao speaks on after every result (04ig): nobody wants to hear that.
+    function undone(ids) { if (!ids.length) return; if (row.speaksOn) unwanted(); put(row.results(ids.map(callId => ({ id: callId, output: language === 'en' ? 'Not done: the user went on speaking.' : '没有做:用户接着说话了。' })), false)); }
+    const unwanted = () => { mine.due.push(Date.now() + SKIP_MS); }, mute = () => { mine.due = mine.due.map(until => until || Date.now() + SKIP_MS); };
+    // A cancel that comes when nothing is being said may be refused, a request for an answer seldom is: as long as a cancel has had no echo, the refusal is its.
+    // Only a request that came while another answer was under way is the last one that was sent.
+    const silence = () => { mine.cancels.push(Date.now() + SKIP_MS); put(row.cancel()); };
+    function refused(why) { mine.cancels = mine.cancels.filter(until => until > Date.now()); if (/\balready\b|already_has/i.test(why)) mine.due.pop(); else if (!mine.cancels.shift()) mine.due.shift(); }
+    // read: it has looked at the record for this sentence, so the thread need not be asked.
+    function cut(why) { mine.muzzled = true; mine.held = []; if (mine.speaking) silence(); tell({ type: 'unfounded', why, ...(mine.record ? { read: true } : {}) }); }
+    // May it say what it has said so far? → false: it was cut off.
+    const claimed = ended => claims(mine.saying, ended, one => founded(one, mine.record, mine.question));
+    function honest(ended) {
+      const claim = claimed(ended);
+      if (claim === 'wait') return true;
+      if (claim) { cut('done'); return false; }
+      if (ended && !mine.asked && passedOn(mine.saying)) { cut('handed'); return false; }
+      for (const audio of mine.held.splice(0)) tell({ type: 'sound', audio });
+      return true;
+    }
+    function came(event) {
+      if (event.type === 'ready') { if (mine.ready) return; mine.ready = true; clearTimeout(patience); tell({ type: 'ready' }); pump(); return; }
+      if (event.type === 'answer') {
+        mine.speaking = true; mine.saying = ''; mine.held = [];
+        mine.due = mine.due.filter(until => !until || until > Date.now()); mine.muzzled = Boolean(mine.due.shift());
+        if (mine.muzzled) silence(); else tell({ type: 'answer', turn: mine.turn });
+        return;
+      }
+      if (event.type === 'sound') { if (mine.muzzled || !event.audio) return; if (claimed(false) === 'wait') mine.held.push(event.audio); else tell({ type: 'sound', audio: event.audio }); return; }
+      if (event.type === 'words') { if (mine.muzzled) return; mine.saying = (mine.saying + event.text).slice(-WORDS_MAX); if (honest(false)) tell({ type: 'words', text: event.text }); return; }
+      if (event.type === 'call') { called(event); return; }
+      if (event.type === 'over') {
+        const was = mine.muzzled; mine.speaking = false; mine.heard = Date.now(); if (event.cancelled) mine.cancels.shift();
+        if (event.usage) appendAsrFixUsage({ provider, model }, { ok: true, usage: event.usage }, 0, 'talk-live');
+        if (!was && (event.cancelled || honest(true))) tell({ type: 'over', cancelled: event.cancelled, more: !event.cancelled && [...mine.calls.values()].some(call => call.turn === mine.turn) });
+        settle(); return;
+      }
+      if (event.type === 'heard') { mine.understood += 1; if (mine.understood === mine.said) mine.question = event.text.slice(0, WORDS_MAX); tell({ type: 'heard', text: event.text.slice(0, WORDS_MAX) }); return; }
+      if (event.type === 'wrong') { if (!mine.ready) shut('failed', event.code, event.message); else { refused(event.code + ' ' + event.message); logEvent({ kind: 'talk_line_error', code: event.code.slice(0, 80) }); tell({ type: 'wrong', code: event.code.slice(0, 80), message: secret(event.message) }); } }
+    }
+
+    const before = history.length ? (language === 'en' ? '\nWhat was said a moment ago:\n' : '\n刚才说过的:\n') + history.map(one => (one.who === 'you' ? (language === 'en' ? 'User: ' : '用户:') : (language === 'en' ? 'You: ' : '你:')) + one.text).join('\n') : '';
+    try {
+      // The bundled WebSocket goes through the proxy and the certificates of Settings, like every other request (11h).
+      socket = new WebSocket(ProviderConnection.joinQuery(provider, row.address(provider.baseUrl, model)), { headers: ProviderConnection.headers(provider, { auto: row.keyHeader }) });
+      socket.onopen = () => { for (const message of row.open({ instructions: RULES[language](config.liveTalkName || '如意') + before, tools: TOOLS[language], voice, model })) out(message); };
+      socket.onmessage = event => { if (mine.over || typeof event.data !== 'string') return; let message; try { message = JSON.parse(event.data); } catch { return; } for (const one of TalkWire.read(row, message)) came(one); };
+      socket.onerror = event => { if (!mine.ready) shut('failed', 'connect', event?.error?.message || event?.message || ''); };
+      socket.onclose = event => shut(mine.ready ? 'lost' : 'failed', 'closed ' + (event?.code || ''), event?.reason || '');
+    } catch (error) { queueMicrotask(() => shut('failed', 'address', error?.message || '')); }
+
+    const packet = row.packetMs * 32;   // 16 kHz, 16 bit
+    let rest = Buffer.alloc(0);
+    const flush = () => { if (rest.length) put([row.sound(rest.toString('base64'))], rest.length); rest = Buffer.alloc(0); };
+    return Object.assign(mine, { shut, answered,
+      begin() { mine.heard = Date.now(); rest = Buffer.alloc(0); put(row.begin()); },
+      sound(bytes) {
+        mine.heard = Date.now(); if (mine.bytes > QUEUE_MAX) return;
+        rest = Buffer.concat([rest, bytes]);
+        for (; rest.length >= packet; rest = rest.subarray(packet)) put([row.sound(rest.subarray(0, packet).toString('base64'))], packet);
+      },
+      finish(turn) {
+        mine.heard = Date.now(); flush(); if (mine.speaking && !mine.muzzled) { mine.muzzled = true; silence(); }
+        mute(); Object.assign(mine, { turn, record: null, asked: 0, question: '' }); mine.said += 1; mine.due.push(0); put(row.finish());       // mute: whatever is still to come belongs to the last sentence
+      },
+      drop() { rest = Buffer.alloc(0); put(row.drop()); },
+      // The person goes on speaking, or said "stop": what was asked for in that answer is not done, and it is told so. An answer that has not begun yet is cut off when it does.
+      cancel() {
+        if (mine.speaking && !mine.muzzled) silence();
+        mine.muzzled = true; mine.turn = -1; mute();
+        const open = [...mine.calls.entries()]; mine.calls.clear(); for (const [, call] of open) clearTimeout(call.timer);
+        undone(open.map(([callId]) => callId));
+      } });
+  }
+
+  // Is it still what Settings say? Protection was switched on, another service was chosen, or none: not one more piece of sound goes out.
+  function still(mine, config) {
+    if (mine.over) return false;
+    const now = chosen(config), was = mine.picked;
+    if (now && now.row === was.row && now.provider.id === was.provider.id && now.provider.apiKey === was.provider.apiKey && now.model === was.model) return true;
+    mine.shut('changed'); return false;
+  }
+  const refuse = (res, code, message, status = 409) => { send(res, apiFailure(code, {}, message, status)); return true; };
+  async function handleTalkLineRoutes(req, res, pathname) {
+    if (req.method === 'POST' && pathname === '/api/talk/line') {
+      const body = await readJsonBody(req), config = await readConfig();
+      if (config.liveTalk !== true) return refuse(res, 'talk.off', 'live talk is off');
+      const picked = chosen(config);
+      if (!picked) return refuse(res, 'talk.no_line', 'no talking service can be used');
+      if (typeof WebSocket !== 'function') return refuse(res, 'talk.no_line', 'this Node has no WebSocket');
+      const history = (Array.isArray(body?.history) ? body.history : []).slice(-12).filter(one => one && typeof one.text === 'string').map(one => ({ who: one.who === 'you' ? 'you' : 'ruyi', text: one.text.replace(/\s+/g, ' ').slice(0, 400) }));
+      line?.shut('replaced');
+      res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive' });
+      res.on?.('error', () => {});
+      const tell = (event, last = false) => { if (res.writableEnded || res.destroyed) return; res.write(JSON.stringify(event) + '\n'); if (last) res.end(); };
+      const mine = line = openLine(config, picked, history, tell);
+      tell({ type: 'line', id: mine.id, service: picked.row.label[languageOf(config)] });
+      res.on?.('close', () => mine.shut('left'));
+      return true;
+    }
+    if (req.method === 'POST' && pathname === '/api/talk/line/sound') {
+      const mine = line && line.id === new URL(req.url, 'http://127.0.0.1').searchParams.get('line') ? line : null;
+      let bytes; try { bytes = await readAudioBody(req, SOUND_MAX); } catch (error) { if (error?.statusCode !== 413) throw error; return refuse(res, 'talk.too_long', 'too much sound at once', 413); }
+      if (!mine || !still(mine, await readConfig())) return refuse(res, 'talk.line_gone', 'the line is shut', 410);
+      mine.sound(bytes); send(res, json({ ok: true })); return true;
+    }
+    if (req.method === 'POST' && pathname === '/api/talk/line/act') {
+      const body = await readJsonBody(req), config = await readConfig(), mine = line && line.id === body?.line ? line : null, act = String(body?.act || '');
+      if (!mine || act !== 'shut' && !still(mine, config)) return refuse(res, 'talk.line_gone', 'the line is shut', 410);
+      if (act === 'result') { const became = BECAME[languageOf(config)]; send(res, json({ ok: mine.answered(String(body.id || ''), became[Object.hasOwn(became, body.became) ? body.became : 'refused']) })); return true; }
+      if (act === 'shut') mine.shut('left'); else if (['begin', 'finish', 'drop', 'cancel'].includes(act)) mine[act](Math.max(0, Math.floor(Number(body.turn) || 0))); else return refuse(res, 'invalid_request', 'unknown act', 400);
+      send(res, json({ ok: true })); return true;
+    }
+    return false;
+  }
+  Object.assign(LiveTalkHooks, { handleLineRoutes: handleTalkLineRoutes, chosenLine: chosen, lineProgress: progress, lineClaims: claims, lineFounded: founded });
+})();
 
 PrivacyRecipientHooks.isPrivateExecution = () => PrivacyGateway.isExecutingOriginal();
 PrivacyRecipientHooks.configState = () => ({ generation: configReadGeneration, config: configReadCache?.snapshot });

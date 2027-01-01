@@ -26,6 +26,7 @@ export function componentLines(component, t) {
   const sends = rules.known ? 'settings.toolbox.rules.sendsKnown' : !rules.stated?.sendsOut ? 'settings.toolbox.rules.sendsUnknown' : rules.sendsOut ? 'settings.toolbox.rules.sendsYes' : 'settings.toolbox.rules.sendsNo';
   lines.push(sentences([t(words), t(sends)]));
   if (rules.sendsOut && (component.provides || []).some(type => type === 'asr' || type === 'asr-stream')) lines.push(t('settings.toolbox.rules.noRecordings'));
+  if (unsaid(component)) lines.push(t('settings.toolbox.rules.updateToListen'));
   const { code = [], libraries = [], weights = [] } = rules.licences || {};
   if (!code.length) lines.push(t('settings.toolbox.rules.licenceUnknown'));
   else {
@@ -36,6 +37,11 @@ export function componentLines(component, t) {
   if (rules.faults?.length) lines.push(t('settings.toolbox.rules.faults', { fields: rules.faults.join(', ') }));
   return lines;
 }
+
+// A recognizer that was registered before components had to say whether anything leaves this computer. It counts as one that may send (03c), so the microphone that
+// stays open is not for it; updating it once cures that. null: there is none.
+const unsaid = component => (component?.provides || []).includes('asr') && component.rules?.sendsOut !== false && component.rules?.stated?.sendsOut === false;
+export const oldRecognizer = components => (components || []).find(one => one.kind === 'service' && one.enabled !== false && !one.withheld && unsaid(one)) || null;
 
 // Why it does not run (04f-toolbox-services). The words of the machine come apart, for whoever has to look closer.
 const FAILED = Object.freeze({ 'no-free-port': 'noFreePort', 'port-taken': 'portTaken', 'health-timeout': 'healthTimeout' });

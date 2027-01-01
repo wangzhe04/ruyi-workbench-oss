@@ -241,7 +241,7 @@ function blobToBase64(blob) {
     reader.readAsDataURL(blob);
   });
 }
-function wavBlobFromPcm(samples, sampleRate) {
+export function wavBlobFromPcm(samples, sampleRate) {
   const bytes = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(bytes);
   const ascii = (offset, text) => { for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i)); };

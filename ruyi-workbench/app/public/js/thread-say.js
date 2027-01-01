@@ -17,11 +17,13 @@ import { apiRaw } from './net.js';
 // The questions of a thread that this page showed before a moment, and "look again". Filled by interaction-prompts.js.
 // take, box: the new look (3.5, js/ask-seats.js). take(thread, words, begun): the words belong to what stands open in the talk — one question of several, or a request for permission,
 // where they are a no with a reason — and have been given to it; -> what to say of it ('' = nothing), false = not for it. box(): the text that then stands in the empty box, '' = the usual one.
-export const questions = { shown: () => [], visible: () => null, look: () => {}, take: async () => false, box: () => '' };
+// asks(thread): for live talk (4.0), what stands open there: 'permission', 'hard' (a question about something nobody takes back) or 'question': nobody allows anything by voice.
+// no: a spoken no, which was understood as one. It counts the first time.
+export const questions = { shown: () => [], visible: () => null, look: () => {}, take: async () => false, box: () => '', asks: () => '' };
 const told = new Map();   // question -> its thread: the person was sent to look at it
 
-export async function sayToThread({ begun, ...words }, { signal } = {}) {
-  const said = begun === undefined ? false : await questions.take(words.sessionId, words.message, begun, Boolean(words.attachments?.length));
+export async function sayToThread({ begun, no = false, ...words }, { signal } = {}) {
+  const said = begun === undefined ? false : await questions.take(words.sessionId, words.message, begun, Boolean(words.attachments?.length), no);
   if (said !== false) return { channel: 'answer', said };
   const visible = questions.visible(words.sessionId, begun);
   const asked = begun === undefined ? [] : visible ?? [...questions.shown(words.sessionId, begun), ...[...told].filter(([, thread]) => thread === words.sessionId).map(([question]) => question)];

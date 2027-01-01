@@ -345,7 +345,7 @@ ok(!/if \(!message \|\| streaming\) return null;/.test(conversationCode),
   'L2 「正在流就静默丢弃」那一行已经不在了');
 ok(/if \(streaming\) \{[\s\S]{0,320}const row = appendUser\(message\);\s*markQueued\(row, true\);\s*sendQueue\.push\(/.test(conversation),
   'L3 在流时第二句【立刻上屏】并入队（不是丢掉，也不是等发完再画）');
-ok(/if \(sendQueue\.length >= STEWARD_SEND_QUEUE_MAX\) \{ composerNote\(t\('stewardShell\.chat\.queueFull'\)\); return null; \}/.test(conversation),
+ok(/if \(sendQueue\.length >= STEWARD_SEND_QUEUE_MAX\) \{ composerNote\(t\('stewardShell\.chat\.queueFull'\)\); return false; \}/.test(conversation),
   'L4 超过上限时在输入框旁如实说一句，而不是继续往里堆');
 ok(/function drainQueue\(\) \{\s*const next = sendQueue\.shift\(\);/.test(conversation)
   && /drainQueue\(\);\s*\}\s*\}\s*\n\s*function finishReply/.test(conversation),
@@ -356,8 +356,8 @@ ok(/row\.classList\.toggle\('is-queued', on === true\);/.test(conversation)
 ok(/const tag = el\('span', 'steward-queued', t\('stewardShell\.chat\.queued'\)\);/.test(conversation)
   && /tag\.setAttribute\('aria-label', t\('stewardShell\.chat\.queued'\)\);/.test(conversation),
   'L6b 「排队中」是真节点（读屏念得到），不是 CSS 生成内容');
-ok(/if \(!isStewardMode\(\)\) \{[\s\S]{0,300}for \(const row of \[next, \.\.\.sendQueue\]\) markQueued\(row\.row, false\);\s*sendQueue\.length = 0;/.test(conversation),
-  'L7 人已经离开管家壳就不再替他把排队的话发出去（清队列，并把每一行的「排队中」小标摘掉）');
+ok(/if \(!isStewardMode\(\)\) \{[\s\S]{0,560}unsent = all\.filter\(item => !item\.opts\?\.spoken\);\s*for \(const item of unsent\) markQueued\(item\.row, false\);\s*sendQueue\.length = 0;\s*takeBack\(unsent\);/.test(conversation),
+  'L7 人已经离开管家壳就不再替他把排队的打字发出去（清队列，并把每一行的「排队中」小标摘掉；在线程页对管家说的话照发，4.0）');
 // D5：※ 浮层的两个小标题，各自只在对应内容非空时渲染。
 ok(/pop\.appendChild\(el\('h4', 'steward-why-h', t\('stewardShell\.chat\.whyHeading'\)\)\);/.test(conversation)
   && /pop\.appendChild\(el\('h4', 'steward-why-h', t\('stewardShell\.chat\.whyDone'\)\)\);/.test(conversation),

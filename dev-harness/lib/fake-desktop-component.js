@@ -30,6 +30,7 @@ async function call(tool, args) {
       note({ stopped: tool });
       return why === 'person' ? { ...answer, person_took_over: true, error: 'The person took the mouse or keyboard.' } : answer;
     }
+    if (fs.existsSync(STOPPED)) { note({ stopped: tool }); return answer; }   // written by somebody else: the real one looks before every movement
     await new Promise(resolve => setTimeout(resolve, 5));
   }
   return { ok: true, tool, ...(tool === 'mouse_move' ? { stop_key: { key: 'Ctrl+Alt+Backspace', instead_of: 'Ctrl+Alt+Esc' } } : {}) };

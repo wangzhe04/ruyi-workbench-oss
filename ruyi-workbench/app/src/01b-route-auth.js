@@ -143,6 +143,14 @@ const ROUTE_AUTH = [
   { m: 'GET', p: '/api/audio/lexicon', auth: 'token' },
   { m: 'POST', p: '/api/audio/lexicon', auth: 'token' },
   { m: 'POST', p: '/api/audio/lexicon/observe', auth: 'token' },
+  // 13ce, live talk: words from the microphone, and to whom they were said (names of threads go into the answer)
+  { m: 'GET', p: '/api/talk/ear', auth: 'token' },
+  { m: 'POST', p: '/api/talk/hear', auth: 'token' },
+  { m: 'POST', p: '/api/talk/aim', auth: 'token' },
+  { m: 'POST', p: '/api/talk/quiet', auth: 'token' },
+  { m: 'POST', p: '/api/talk/line', auth: 'token' },
+  { m: 'POST', p: '/api/talk/line/sound', auth: 'token' },
+  { m: 'POST', p: '/api/talk/line/act', auth: 'token' },
   { m: 'POST', p: '/api/workspace/resolve', auth: 'token' },
   { m: 'POST', p: '/api/pick-folder', auth: 'token' },
   { m: 'POST', p: '/api/workspace/dedicated', auth: 'token' },  // 体验走查 #7:建（或复用）专用工作文件夹「文档\如意工作区」
