@@ -231,7 +231,7 @@ function systemOf(body) {
     const HOME_B = path.join(os.tmpdir(), 'wcw-capabilities-e2e-b');
     fs.rmSync(HOME_B, { recursive: true, force: true });
     fs.mkdirSync(HOME_B, { recursive: true });
-    fs.writeFileSync(path.join(HOME_B, 'config.json'), JSON.stringify({
+    fs.writeFileSync(path.join(HOME_B, 'config.json'), JSON.stringify({ desktopMcp: { enabled: false, autodetect: false },
       // 116-5a:本件隔离回合/工具/台账,不测线程自动摘要(它有自己的 thread-brief.e2e.js)
       stewardThreadBriefV1: false,
       configSchema: 6, version: '1.0.0', permissionMode: 'bypass',
