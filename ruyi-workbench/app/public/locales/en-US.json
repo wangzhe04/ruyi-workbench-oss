@@ -9599,7 +9599,7 @@
   "talk.lineLost": "The fast service is gone. Ruyi goes on without it.",
   "talk.press": "Press the microphone to go on listening.",
   "settings.catalog.liveTalkService": "A service that answers at once",
-  "settings.catalog.liveTalkService.hint": "When on, the sound of what you say to Ruyi goes to this service and is charged by use, with the key of the same company under Providers. It only answers and passes on; the work stays with Ruyi. Not used while protection before sending is on.",
+  "settings.catalog.liveTalkService.hint": "When on, the sound of every sentence heard while Ruyi is in front goes to this service and is charged by use. With \"Is not taken\" above, only what begins with the name or is said with the key held. It uses the key of the same company under Providers. It only answers and passes on; the work stays with Ruyi. Not used while protection before sending is on.",
   "settings.catalog.talkService.off": "None",
   "settings.catalog.talkService.qwen": "Qwen",
   "settings.catalog.talkService.doubao": "Doubao",

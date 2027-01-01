@@ -54,16 +54,19 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
   const ANY_EN = `(?:${WORK_EN}|(?!ask|pass|hand|start|notic|need|want|interest|worri|pleas|suppos|tir|excit|confus|call|nam|bas|relat|mention|miss|tri|wonder|assum|guess|explain|answer|hear|happen|seem|hundr|lik|lov|enjoy|look|talk|listen|learn|believ|liv|us|found|marri|design|inspir|influenc|elect|rais|locat|surpris|reliev|scar|bored|involv|allow|requir|releas|invent)[a-z]{2,}ed)`;
   const SO = "(?: (?:just|now|already|been|all|also|both|(?:gone|went) ahead and|[a-z]+ly))*", GONE = '(?: has| have)?(?: just| already)? (?:went|gone) (?:out|through)';
   const DONE_EN = new RegExp(`\\b(?:done|finished|completed?|all set|taken care of|sorted out|(?:i|we)(?:'ve| have)${SO} ${ANY_EN}|(?:i|we|ruyi)${SO} (?:${WORK_EN})|\\w+(?:'s been| has been| have been)${SO} ${ANY_EN}|(?!(?:he|she|who|you|people)\\b)\\w+(?:(?:'ve|'s|'re| have| has| is| are| was| were)${SO} (?:${WORK_EN})| (?:${WORK_EN}) (?:it|them|that))|(?<!\\bi am )(?<!\\bi'm )(?:(?<=\\w)'s|(?<=\\w)'re|is|are)${SO} ready|(?:it|they|(?:e-?mail|message|mail|order|letter|invoice|invitation|payment|post|repl(?:y|ie))s?)${GONE}|(?:went|gone) live)\\b|^(?!(?:well|nicely|he|she|they|you|who|people)\\b)(?:[a-z]+ ){1,3}(?:${WORK_EN})$`, 'i');
-  const LORE = /\bby (?!now\b|me\b|us\b)|\b1\d{3}\b|\bcentury\b|\b(?:(?:nicely|well) (?:done|put)|made (?:of|from|in)|built (?:of|from|in|on)|closed (?:on|at|until))\b/i;      // The tower was built by Eiffel: of the world, not of work
-  // Left out before a clause is read: having looked at the record is no work (我查了一下), and what the user wanted is no wish of ours (你要的表做好了).
-  const LOOKED = /我(?:刚刚?|先|再|去)*(?:查|看|找|问|核对)了(?:一下|一遍|一眼|看|下)?|\bi(?:'ve| have)?(?: just)? (?:checked|looked)\b/gi, WANTED = /(?:[你您我他她]们?)?(?:刚刚?|刚才)?想?要[^，。了]{0,4}?的/g;
+  // Of the world, not of work: the tower was built by Eiffel, tofu is made from beans. What I did, or what has been done, is work: I have sent it by email.
+  const WORLD = /\b(?:was|were)\b.*(?:\bby (?!now\b|me\b|us\b|e-?mail\b|mail\b|post\b|\d|(?:one|two|three|four|five|six|half|a (?:few|bit|third|quarter))\b)|\b(?:in|around|since|from) 1\d{3}\b|\bcentury\b)|\b(?:(?:nicely|well) (?:done|put)|made (?:of|from|in)|built (?:of|from|in|on)|closed (?:on|at|until))\b/i;
+  const lore = part => WORLD.test(part) && !/\b(?:i|we|ruyi)\b|\b(?:has|have) been\b|'s been\b/i.test(part);
+  // Left out before a clause is read: having looked at the record is no work (我查了一下), and what the user wanted, or had no use for, is no wish of ours (你要的表做好了, 不用的文件都删了).
+  const LOOKED = /我(?:刚刚?|先|再|去)*(?:查|看|找|问|核对)了(?:一下|一遍|一眼|看|下)?|\bi(?:'ve| have)?(?: just)? (?:checked|looked)\b/gi, WANTED = /(?:[你您我他她]们?)?(?:刚刚?|刚才)?想?要[^，。了]{0,4}?的|(?:还没|没有?|不|未)[^，。了把将给的]{1,6}(?<![你您我他她它们])的/g;
   const NOT = new RegExp(`还没|没有?(?!问题)|(?<!除)未(?!来)|不(?!动产|锈钢|干胶)|吗|么$|[?？]|是否|如果|要是|一旦|直到|等(?!级|于)|(?<![议开机社])会(?!议|场|员|计|话)|就(?!绪|业|职|诊)|(?<![纪摘概重主提紧])要(?!点|求|素|闻)|(?<![功性智技可])能|(?<![刚人天])才(?!艺|能|华)|预计|马上|开始(?!菜单|页|时间|日期)|可以|希望|打算|准备(?!材料|工作)|算了|(?:正?在)(?=${VERBS})|收到|听到|知道|明白|(?:告诉|通知|提醒|叫)你|跟[你您]说|说一声|交过去|交给|转给`);
   const NOT_EN = /\b(?:not|never|no|will|would|can|could|should|may|might|if|when|once|until|till|before|after|as soon as|want|going to|to be|let me|begun|started|starting|do you|did you|have you|is it|are you)\b|n't|'ll|\?/i;
-  const NEXT = /^\s*(?:我|它|他|如意)?(?:会|就|再|马上|第一时间)*(?:告诉|通知|提醒|叫|喊|跟)(?:你|您|一声)/;       // 改完了，我会告诉你. Not 改完了，你再看看
+  const NEXT = /^\s*(?:我|它|他|如意)?(?:会|就|再|马上|第一时间)+来?(?:告诉|通知|提醒|叫|喊|跟)(?:你|您|一声)/;       // 改完了，我会告诉你. Not 改完了，你再看看
   const OVER = /(?:交|转|传|递|转告)[^，。,.!！?？]{0,14}?[了啦]|马上|这就|我来(?!说|想)|我让|我叫|我去|我帮你|安排(?!在)|稍等|\b(?:passed|handed|sent|given|told)\b[^.!?]{0,24}\b(?:on|over|along|them|it)\b|\b(?:i'll|i will|on it|right away|let me|get(?:ting)? (?:it|that|right) )/i;
+  const ASKS_YOU = /^\s*(?:(?:这样)?(?:可以|好|对|行|是|要)(?:吗|么|不[可对好行是])|怎么样|(?:is (?:that|it) |is (?:that|it) all |all )?(?:right|ok(?:ay)?|correct|yes|shall i)\?)/i;      // 我帮你发给老王，对吗？
   // Does it say so? Clause by clause, for what follows turns nothing round (好的，马上改，还有别的要改的吗？); an offer does (我帮你改标题，还是改正文？).
   const passedOn = text => String(text).split(/(?<=[。！？!?\n]|\.(?=\s|$))/u).some(sentence => !/(?:还是|\bor\b).*[?？吗]/iu.test(sentence)
-    && sentence.split(/(?<=[，；,;])/u).some(clause => OVER.test(clause) && !/没(?!问题)|不|[?？吗]|\bnot\b|n't\b/iu.test(clause)));
+    && sentence.split(/(?<=[，；,;])/u).some((clause, at, all) => OVER.test(clause) && !/没(?!问题)|不|[?？吗]|\bnot\b|n't\b/iu.test(clause) && !ASKS_YOU.test(all[at + 1] || '')));
   const ENDS = /[。！？!?.\n]\s*$/u;
   // -> '' | 'wait' | { clause, sentence, after }: who says so. en or zh, whichever it speaks: both are looked at.
   // proven(claim): the record says it. Every claim is looked at, not only the first one.
@@ -73,7 +76,7 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
     for (const [at, part] of parts.entries()) {
       const clause = part.replace(/[，。！；：!;,.:\s]+$/u, '').replace(LOOKED, '').trim(), closed = /[，。！？；：!?;,.:\n]\s*$/u.test(part), last = at === parts.length - 1, next = parts[at + 1] || '';
       sentence += part;
-      const says = clause && (DONE.test(clause) && !NOT.test(clause.replace(WANTED, '')) || DONE_EN.test(clause) && !NOT_EN.test(part) && !LORE.test(part));
+      const plain = clause.replace(WANTED, ''), says = clause && (DONE.test(plain) && !NOT.test(plain) || DONE_EN.test(clause) && !NOT_EN.test(part) && !lore(part));
       if (says) {
         if (!ended && (!closed && last || /[，,：:]\s*$/u.test(part) && next.trim().length < 4)) return 'wait';
         // A number of things (一件做完了，是…): which ones, the rest of the sentence may still say.
@@ -91,33 +94,44 @@ If you did not understand, ask. If it was not said to you, just say "mm".`,
   const pairs = text => { const plain = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), all = new Set(); for (let at = 0; at < plain.length - 1; at += 1) all.add(plain.slice(at, at + 2)); return all; };
   const share = (part, whole) => { let hits = 0; for (const pair of part) if (whole.has(pair)) hits += 1; return part.size ? hits / part.size : 0; };
   const BARE_DONE = /^(?:都|全部|全都|已经|已|刚|现在|它们?|这|那|几|两|件|个|所有的?|活|事情?|也|是)*(?:做|弄|搞|办|处理|完成|干)?(?:完|好|定|成|完毕|妥)?[了啦]?$|^(?:it|that|this|they|everything|all|both|all of (?:it|them))?(?:'s|'re| is| are| has| have)?(?: (?:all|been|now|already))* ?(?:done|finished|completed?)$/i;
+  const ALL = /都|全|所有|\b(?:all|both|everything)\b/i, ASKED = /[吗么?？]|没有?[。.\s]*$|怎么?样|如何|到哪|进度|多少|几|\b(?:how|what|which|did|is|are|has|have|does)\b/i, REQUEST = /把|帮[我忙]|请|[替给]我|\b(?:please|(?:can|could|would|will) you)\b/i;
   // How many are done (两件做完了, two are done): so many at least.
   const MANY = { 一: 1, 两: 2, 俩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, one: 1, both: 2, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
   const COUNTED = [/^(?:已经|已|现在|目前|到现在|今天|刚|其中|里面|一?共|有|是|这|那|前)*([一两俩二三四五六七八]|\d+)(?:件|个|项|样)?(?:事情?|活|线程|对话|任务)?(?:都|也|已经|已|刚)*(?:做|弄|搞|办|干|处理|改|写|发|合并|翻译|整理|更新)?(?:完成|完毕|完|好|妥)[了啦]?$/, /^(?:已经|已|现在|目前|到现在|今天|刚|一?共)*(?:做|弄|搞|办|干|处理)?(?:完成|完|好)[了啦]([一两俩二三四五六七八]|\d+)(?:件|个|项|样)(?:事情?|活|线程|对话|任务)?$/,
     /^(?:now |so far |already )?(both|one|two|three|four|five|six|seven|eight|\d+)(?: of (?:them|these|those))?(?: (?:things?|threads?|tasks?|jobs?))?(?: is| are| has| have)?(?: (?:been|now|already))* (?:done|finished|completed?)$/i];
   const countOf = clause => { const found = COUNTED.map(re => re.exec(clause)?.[1]).find(Boolean); return found ? MANY[found.toLowerCase()] || Number(found) || 0 : 0; };
-  const STILL = /没|未|不|等|剩|另|其[余他]|还|才|快|在(?:做|跑|改|写|弄)|进行|停|刚开始|预计|马上|明天|稍后|n't\b|\b(?:not|never|still|remain\w*|left|other|rest|running|begun|waiting|waits|stopped|progress|ongoing|under way|working|soon|later)\b/iu;
+  // Is it said of a name that stands beside them that it is done, too? It is when nothing more is said of it (分别是周报、产品页翻译; 产品页翻译也是): any other words after it are
+  // what it is doing (产品页翻译还在跑), and a word before it can take it out (剩下产品页翻译).
+  const ALSO = /^[\s、]*(?:也是|也在里面|也一样|也算|too\b|as well\b|also\b)/i, FILL = /也是|也在里面|也一样|也算|以及|还有|[那这](?:[一两几]?[件个项份条])?|[一两][件个项份条]|[和跟与及的活事了呢啊呀吧哦嘛、]|\b(?:too|as well|also|and|or|the|one|threads?|tasks?)\b|[^\p{L}\p{N}]+/giu;
+  const LEFT_OUT = /剩|没|除了|除开|还在|正在|不包括|不算|\b(?:except|but not|not|still|remaining|left|other than|without)\b/i;
   // A name is no word of its own: 还款提醒 says nothing of 还.
   const unnamed = (text, names) => names.reduce((rest, name) => {
     for (const word of String(name).match(/[a-z0-9]{3,}/gi) || []) rest = rest.replace(new RegExp(`\\b${word}\\b`, 'gi'), ' ');
     for (const run of String(name).match(/[^\x00-\x7f]{2,}/g) || []) for (let size = run.length; size > 1; size -= 1) for (let at = 0; at + size <= run.length; at += 1) rest = rest.split(run.slice(at, at + size)).join(' ');
     return rest;
   }, String(text));
+  // What stands before a name, or the part of it that was said, and after it.
+  function around(text, name) {
+    const lower = String(text).toLowerCase(), called = String(name).toLowerCase(), bits = [...(called.match(/[a-z0-9]{3,}/g) || []), ...(called.match(/[^\x00-\x7f]{2,}/g) || []).flatMap(run => [...run].slice(1).map((_, at) => run.slice(at, at + 2)))];
+    const from = bits.map(bit => lower.indexOf(bit)).filter(at => at >= 0), to = bits.map(bit => { const at = lower.lastIndexOf(bit); return at < 0 ? -1 : at + bit.length; });
+    return from.length ? { head: lower.slice(0, Math.min(...from)), tail: lower.slice(Math.max(...to)) } : { head: lower, tail: '' };
+  }
   function founded({ clause, sentence, after = '' }, record, question = '') {
     if (!record?.length) return false;
-    if (/^\s*(?:已经|现在|也|都|又|刚)*(?:暂?停(?!用)|卡|断)/u.test(unnamed(clause, record.map(row => row.name)))) return true;      // 产品页翻译停下了: the 翻译 in it is its name
+    if (/^\s*(?:已经|现在|也|都|又|刚)*(?:暂?停|卡|中?断|失败|出错|报错)(?:住|下来?)?了?\s*$/u.test(unnamed(clause, record.map(row => row.name)))) return true;      // 产品页翻译停下了: the 翻译 in it is its name
     const most = (done, of) => Math.max(0, ...record.filter(row => row.done === done).map(of)), named = text => { const said = pairs(text), of = row => share(pairs(row.name), said); return most(true, of) >= 0.3 && most(true, of) > most(false, of); };
-    // So many are done, and the sentence names none that is still being done, before or after that: 周报和产品页翻译 names one, however many of them are done.
-    if (countOf(clause)) {
-      const done = record.filter(row => row.done), names = record.map(row => row.name);
-      const wrong = part => {
-        if (STILL.test(unnamed(part, names))) return false;
-        const said = pairs(done.reduce((rest, row) => rest.split(row.name.toLowerCase()).join(' '), part.toLowerCase())), of = row => share(pairs(row.name), said);
-        return most(false, of) >= 0.3 && most(false, of) > most(true, of);
-      };
-      return done.length >= countOf(clause) && !(sentence + after).split(/[，,：:；;。.]/u).some(wrong);
-    }
-    if (BARE_DONE.test(clause)) return record.every(row => row.done) || named(sentence) || named(question);
+    // Does a part of the sentence count one among them that is still being done? 周报和产品页翻译 does, however many of them are done. counted: no more than its name is enough for that.
+    const done = record.filter(row => row.done), parts = (sentence + after).split(/[，,：:；;。.]/u);
+    const among = (part, counted) => {
+      const rest = done.reduce((text, row) => text.split(row.name.toLowerCase()).join(' '), part.toLowerCase()), said = pairs(rest), of = row => share(pairs(row.name), said);
+      if (most(false, of) < 0.3 || most(false, of) <= most(true, of)) return false;
+      const { head, tail } = around(rest, record.filter(row => !row.done).sort((a, b) => of(b) - of(a))[0].name);
+      return ALSO.test(tail) || counted && !LEFT_OUT.test(head) && !tail.replace(FILL, '').trim();
+    };
+    if (parts.some(part => among(part, countOf(clause) > 0))) return false;
+    if (countOf(clause)) return done.length >= countOf(clause);
+    // What the question names counts only if it asked (把周报发给老王 is no question), and not for "all of them".
+    if (BARE_DONE.test(clause)) return record.every(row => row.done) || named(sentence) || !ALL.test(clause) && ASKED.test(question) && !REQUEST.test(question) && named(question);
     const said = pairs(clause), of = row => share(said, pairs(row.name + ' ' + (row.said || '')));
     return named(clause) || most(true, of) >= 0.5 && most(true, of) > most(false, of);
   }

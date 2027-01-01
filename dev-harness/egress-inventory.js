@@ -86,13 +86,14 @@ function callsIn(file, source, shared = new Set()) {
   for (const name of shared) whole.add(name);
   // const lib = secure ? https : http
   for (let at = 0; at < tokens.length; at++) if (value(at) === '=' && tokens[at - 1]?.type === 'id') for (let to = at + 1; to < at + 14 && to < tokens.length && ![';', ',', '=', '{', '=>'].includes(value(to)); to++) if (whole.has(value(to)) && !['.', '?.', '('].includes(value(to + 1)) && value(to - 1) !== '.') { whole.add(value(at - 1)); break; }
+  const exports_ = tokens.findIndex((_one, at) => value(at) === 'module' && value(at + 2) === 'exports' && value(at + 4) === '{') + 4, exported = at => exports_ > 3 && at > exports_ && at < (() => { let depth = 0; for (let to = exports_; to < tokens.length; to++) { if (value(to) === '{') depth += 1; else if (value(to) === '}' && !(depth -= 1)) return to; } return tokens.length; })();
   tokens.forEach((one, at) => {
     if (one.type !== 'id' || ['function', 'typeof'].includes(value(at - 1))) return;
     const called = value(at + 1) === '(' || value(at + 1) === '?.' && value(at + 2) === '(', member = ['.', '?.'].includes(value(at - 1)), of = value(at - 2);
     const defined = called && !member && (() => { let depth = 0; for (let to = at + 1; to < tokens.length; to++) { if (value(to) === '(') depth += 1; else if (value(to) === ')' && !(depth -= 1)) return value(to + 1) === '{'; } return false; })();
     if (defined) return;
     const counts = OPENS.has(one.value) ? (called ? true : !member && ![':', '='].includes(value(at + 1)))           // also when it is handed on: const send = fetch
-      : OF_RUYI.has(one.value) ? called && !member
+      : OF_RUYI.has(one.value) ? !member && (called || ![':', '='].includes(value(at + 1)) && !exported(at))          // the same: { getAsset: httpGetGuarded }
         : called && OF_MODULE.has(one.value) && (member ? whole.has(of) || /^(?:https?|net|tls|dns)Module$/.test(of) || of === ')' && one.value !== 'get' && one.value !== 'resolve' || of === 'promises' : parts.has(one.value));
     if (counts) found.push(`${inside(at)}#${one.value}`);
   });

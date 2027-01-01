@@ -105,7 +105,6 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   rowNews.talk = (all, wordOf) => { rows = all.map(row => ({ sessionId: String(row.sessionId), name: String(row.displayTitle || row.title || ''), mark: MARKS[wordOf(row).word] || wordOf(row).mark, says: String(row.lastSay || ''), turn: Math.max(0, Number(row.turnSeq) || 0) })); if (wanted()) talk.news(); };
   readingNews.changed = reads => talk.voice(reads || Boolean(made?.voice.playing()));
   for (const name of ['focus', 'blur', 'i18n:change']) globalThis.addEventListener(name, () => { if (wanted()) talk.paint(); });
-  setInterval(() => { if (talk.on) talk.paint(); }, 5000);
 
   // Listening goes on after a reload, when it was on and the browser needs no new yes for the microphone.
   let known = false;

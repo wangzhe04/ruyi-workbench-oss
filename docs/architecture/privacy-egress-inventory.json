@@ -129,7 +129,7 @@
     },
     {
      "what": "One sentence that was heard, with the titles of the open conversations, what they do and what they said last.",
-     "when": "Live talk is on and it is not clear who the sentence is for. Never while protection is on. With \"Only when called by name\" in Settings, never for a sentence without the name.",
+     "when": "Live talk is on and it is not clear who the sentence is for. Never while protection is on. With \"Only when called by name\" in Settings, a sentence without the name only within fifteen seconds after a call.",
      "places": [
       {
        "place": "ruyi-workbench/app/src/13ce-live-talk.js#ask#providerFixCompletion",
@@ -186,6 +186,10 @@
       {
        "place": "ruyi-workbench/app/src/04h-provider-http.js#release#fetch",
        "calls": 1
+      },
+      {
+       "place": "ruyi-workbench/app/src/04i-provider-wire.js#responsesNativeMedia#providerUploadVideo",
+       "calls": 1
       }
      ]
     }
@@ -199,7 +203,7 @@
    "sends": [
     {
      "what": "The voice itself (16 kHz), the last twelve things that were said, the name by which Ruyi is called, and, when it asks how things are going, the titles, the states and the last words of up to eight conversations.",
-     "when": "While a person holds the microphone to talk, calls Ruyi by its name, or answers it right away. Nothing else that the microphone hears is sent. Before every piece of sound Settings are read again: protection switched on, another service or key, or live talk switched off closes the line at once.",
+     "when": "The sound of a whole sentence, whoever says it, if it is one of these: the microphone is held; it begins with the name; Ruyi is in front and somebody has used it, or talked to it, within the last two minutes; it comes within a minute after something was said to Ruyi by name from another program. With \"Only when called by name\" in Settings the last two do not count, only the fifteen seconds after a call. Before every piece of sound Settings are read again: protection switched on, another service or key, or live talk switched off closes the line at once.",
      "places": [
       {
        "place": "ruyi-workbench/app/src/13cf-talk-line.js#openLine#WebSocket",
@@ -267,6 +271,10 @@
       {
        "place": "ruyi-workbench/app/src/11e-media-generation.js#towerJob#fetch",
        "calls": 1
+      },
+      {
+       "place": "ruyi-workbench/app/src/12-tool-dispatch.js#media_generate#httpGetGuarded",
+       "calls": 1
       }
      ]
     },
@@ -289,7 +297,7 @@
    "note": "What a model writes into an address, a search or a request goes out as it is. With protection on, a call that holds the code of something protected is refused; a code is never turned back for it. Addresses on this computer and in the local network are refused; only http_request can ask for one (`internal`), never for the server of Ruyi.",
    "sends": [
     {
-     "what": "Search words; the address of a page or a file; for http_request also headers and a body.",
+     "what": "Search words, with the key of the search service; the address of a page or a file; for http_request also headers and a body. With DeepSeek as the search service, DeepSeek gets the address of the page too and fetches it.",
      "when": "A model uses web_search, web_fetch, http_download or http_request, or a workflow waits for an address.",
      "places": [
       {
@@ -392,7 +400,7 @@
    "id": "mcp",
    "leaves": true,
    "who": "MCP servers with an address",
-   "note": "Only servers that a person has added. An address on this computer stays here.",
+   "note": "Servers that a person has added, and those that Claude Code, Codex and Kimi Code have on this computer: Ruyi takes them over at its start unless that is switched off (`autoImportClaudeCodeMcp`). An address on this computer stays here.",
    "sends": [
     {
      "what": "What a model hands to a tool of the server, and the key of the server.",

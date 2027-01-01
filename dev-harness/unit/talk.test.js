@@ -27,7 +27,7 @@ function page({ config = {}, local = true, cloud = false, place = { kind: 'threa
   return { it, log, settle, get line() { return line; }, get words() { return words; }, get edge() { return edge; }, get ways() { return ways; }, get kept() { return kept; },
     set place(next) { place = next; }, set front(next) { front = next; }, set rows(next) { rows = next; }, set last(next) { last = next; }, set service(next) { service = next; }, set waits(next) { waits = next; }, set steward(next) { answers = next; }, set aimed(next) { aimed = next; }, set reading(next) { reading = next; },
     async say(text, { partial = null, ...more } = {}) { const one = { id: id += 1, at: time, ...more }; on.start(one); on.sound(one, new Float32Array(100)); if (partial !== null) on.words(one, partial, { settled: true }); on.end(one, text); await settle(); return one; },
-    events: () => on, async pass(ms) { time += ms; for (const one of timers.splice(0).filter(one_ => { if (one_.at <= time) return true; timers.push(one_); return false; })) one.run(); await settle(); },
+    get clocks() { return timers.filter(Boolean).length; }, events: () => on, async pass(ms) { time += ms; for (const one of timers.splice(0).filter(one_ => { if (one_.at <= time) return true; timers.push(one_); return false; })) one.run(); await settle(); },
     press: async label => { const act = line.acts.find(one => one.label === label); line = null; act.run(); await settle(); }, did: name => log.filter(row => row[0] === name).map(row => row.slice(1)) };
 }
 
@@ -320,6 +320,25 @@ test('the answer is cut short, by the next sentence, a lost line, "stop" or swit
     const left = await withService(said); left.it.leave(); await left.settle(); assert.ok(has(left, said === '好的，' ? 'here' : 'box'), 'switched off: ' + said);
   }
   const ended = page({ service: true }); await ended.it.listen(); await ended.say('几点了'); ended.it.said('四点。', true); ended.it.lineFails('closed 1006'); ended.it.leave(); await ended.say('停', { partial: '停' }); assert.deepEqual([...ended.did('here'), ...ended.did('box')], [], 'its answer had come to an end');
+});
+
+test('"all right" came quickly and the person went on: the whole sentence is no more lost than any other', async () => {
+  for (const end of ['late', 'lost', 'stop', 'off', 'next']) {
+    const p = page({ service: true }); await p.it.listen(); const one = { id: 1, at: 1 }; p.events().start(one); p.events().words(one, '把标题改短', { settled: false }); p.events().pause(one); p.it.said('好的。', true); p.events().back(one); p.events().pause(one); p.events().end(one, '把标题改短，再加粗'); await p.settle();
+    assert.ok(!p.line?.acts?.length, 'the old answer is not shown for the new words');
+    if (end === 'late') await p.pass(6100); if (end === 'lost') p.it.lineFails('closed 1006'); if (end === 'stop') await p.say('停', { partial: '停' }); if (end === 'off') p.it.leave(); if (end === 'next') await p.say('还有一件事', { partial: '还' }); await p.settle();
+    assert.ok(has(p, end === 'stop' ? 'box' : 'here', '把标题改短，再加粗'), end);
+  }
+});
+
+test('off, no clock runs; on, the edge is drawn again every five seconds', async () => {
+  const p = page(); p.it.paint(); assert.equal(p.clocks, 0); await p.it.listen(); assert.equal(p.clocks, 1); await p.pass(61000); assert.equal(p.edge.minutes, 1); await p.pass(60000); assert.equal(p.edge.minutes, 2); p.it.leave(); assert.equal(p.edge, null); await p.pass(5000); assert.equal(p.clocks, 0);
+});
+
+test('an answer that came to its end while the next sentence was spoken was not cut short; after one that was cut off, the next answer is shown', async () => {
+  const p = page({ service: true }); await p.it.listen(); await p.say('几点了'); p.it.said('现在', false); const next = { id: 9, at: 9 }; p.events().start(next); p.events().words(next, '谢', { settled: false }); p.it.said('现在四点。', true); p.events().end(next, '谢谢'); await p.settle(); assert.deepEqual([...p.did('box'), ...p.did('here')], []);
+  const q = page({ service: true }); await q.it.listen(); await q.say('做得怎么样了'); q.it.called({ id: 'a', name: 'ask_progress' }); q.it.unfounded('done', false); await q.settle(); q.it.said('周报还在做。', true); assert.equal(q.line.text, 'talk.says:如意');
+  const s_ = await withService('好的，'); await s_.say('停', { partial: '停' }); assert.ok(has(s_, 'box')); assert.equal(s_.line.text, 'talk.takenBack', 'and it says so');
 });
 
 test('what it says ends before the words are known, or while something is heard that was nothing: the button is there all the same', async () => {

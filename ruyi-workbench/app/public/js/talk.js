@@ -50,9 +50,10 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const talking = (one, byName = false) => { named = !one.front && (byName || named && now() < talkUntil); talkUntil = now() + TALK_TIMES.talk; away = false; strangers = 0; };
   const nameOf = to => (to.kind === 'steward' ? t('talk.steward') : to.kind === 'new' ? t('talk.newTask') : to.title || t('session.untitled'));
 
+  let beat = null;                          // while it is on, the edge is drawn again every five seconds (the minutes, and whether the name is needed). Off, nothing runs
   function paint() {
-    const to = target();
-    face.edge(!listening && !holding && !starting ? null : { to: nameOf(to), state: holding ? 'held' : starting ? 'starting' : attends() ? 'open' : away ? 'away' : 'name',
+    const to = target(), on = listening || holding || Boolean(starting); drop(beat); beat = on ? later(paint, 5000) : null;
+    face.edge(!on ? null : { to: nameOf(to), state: holding ? 'held' : starting ? 'starting' : attends() ? 'open' : away ? 'away' : 'name',
       minutes: listening ? Math.floor((now() - since) / 60000) : 0, name: config().liveTalkName, service: service() ? mine.line : '' });
   }
 
@@ -131,10 +132,10 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const goOn = one => { if (one.hushed && !one.held) reader.resume(one.hushed); one.hushed = null; };
   // What is said about it is no more than news: a sentence that was just named keeps its line.
   function stop(one) {
-    const read = reader.hush() || one.hushed, next = pending.size > 0 || Boolean(looking) || Boolean(asking && !asking.answered) || toSay.length > 0; toSay.length = 0;
+    const read = reader.hush() || one.hushed, waits_ = pending.size > 0 || Boolean(looking) || toSay.length > 0; toSay.length = 0;
     takeBack(); if (looking) looking.over = true;
     hangUp(one); one.kept = null; clearWords();
-    const open_ = [before, asking].filter(unsettled); asking = before = null; service()?.cancel();
+    const open_ = [before, asking].filter(unsettled), next = waits_ || open_.length > 0; asking = before = null; service()?.cancel();
     for (const was of open_) { drop(was.patience); was.line = null; was.handed = true; if (was.words) face.keep(was.words); }
     Promise.resolve(quiet()).then(letGo => {
       const says = letGo ? { text: t('talk.letGo') } : read ? { text: t('talk.silent'), acts: read.service ? [] : [{ label: t('talk.readOn'), run: () => reader.resume(read) }] } : next ? { text: t('talk.takenBack') } : one.open ? { text: t('talk.nothingToStop') } : null;
@@ -171,7 +172,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     sound(one, samples) { if (one.line) one.line.feed(samples); else if (one.kept && service()) one.kept.push(samples); },
     // It looks finished: the service begins to think. Nothing that it asks for is done before the sentence has really ended.
     pause(one) { if (!one.open || one.stopped) return; face.words(null, { pale: true }); if (one.line && one.line.finish()) { one.finished = true; asks(one); } },
-    back(one) { if (!one.open || one.stopped) return; face.words(null, { pale: false }); if (one.finished) { Object.assign(one, { finished: false, answered: false, called: false, calls: [] }); if (asking === one) asking = null; one.line?.cancel(); one.line?.begin(); } },
+    back(one) { if (!one.open || one.stopped) return; face.words(null, { pale: false }); if (one.finished) { Object.assign(one, { finished: false, answered: false, called: false, over: false, ended: false, reply: '', cutOff: false, calls: [] }); if (asking === one) asking = null; one.line?.cancel(); one.line?.begin(); } },
     nothing(one) { hangUp(one); unfinished.delete(one); goOn(one); if (one.held) clearWords(); speak(); rest(); },
     end(one, text, error) {
       lastVoice = now(); one.done = true;
@@ -196,12 +197,13 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (!asking && before) { asking = before; before = null; if (asking.ended) asking.over = true; if (asking.over && !asking.called && !asking.handed) replied(asking); }
   }
   // Nobody has it yet, and its answer has not come to an end: it may still have been about to ask for something.
-  const unsettled = one => Boolean(one) && !one.handed && !one.called && !one.over;
+  // ended: the answer came to its end while the next sentence was being spoken. If that was no more than 好的, nobody has said so to the person.
+  const yesOnly = one => !one.answered || one.words === undefined || MM.test(bare(one.reply)), unsettled = one => Boolean(one) && !one.handed && !one.called && !one.over && !(one.ended && !yesOnly(one));
   // And now the end will not come any more: the next sentence has begun, or the line is gone. It had said no more than 好的: the sentence goes the usual way. It had begun
   // to say something: nobody knows what it would have done, so the words stand in the box.
   function cutShort(one) {
     if (!unsettled(one)) return false;
-    if (!one.answered || one.words === undefined || MM.test(bare(one.reply))) return instead(one);
+    if (yesOnly(one)) return instead(one);
     drop(one.patience); one.line = null; one.handed = true; face.keep(one.words);
     return false;
   }
@@ -431,6 +433,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     said(words, over) {
       const one = asking;
       if (one && over && !words && !one.called) { instead(one); return; }        // it had nothing to say to it
+      if (words && (one || before)) (one || before).cutOff = false;                // it speaks again, and nothing of that was cut off
       if (one && words) answered(one);
       if (one) one.over = over; else if (before) before.ended = over; if (one || before) (one || before).reply = words;       // before: the next sentence has begun, and it still speaks to the last one
       if (words) replied(one, words, over);

@@ -9599,7 +9599,7 @@
   "talk.lineLost": "快答的服务断了，先用普通的方式。",
   "talk.press": "按一下话筒，接着听。",
   "settings.catalog.liveTalkService": "快答的服务",
-  "settings.catalog.liveTalkService.hint": "开了以后，说给如意的话连声音一起传给它，按用量收费，用的是「服务商」里同一家的钥匙。它只能接话和转交，活还是如意自己做。发送前保护开着时不用。",
+  "settings.catalog.liveTalkService.hint": "开了以后，如意在前面时听到的每句话都连声音一起传给它，按用量收费；上面选「不接」，就只传叫了名字的和按住说的。用的是「服务商」里同一家的钥匙。它只能接话和转交，活还是如意自己做。发送前保护开着时不用。",
   "settings.catalog.talkService.off": "不用",
   "settings.catalog.talkService.qwen": "千问",
   "settings.catalog.talkService.doubao": "豆包",

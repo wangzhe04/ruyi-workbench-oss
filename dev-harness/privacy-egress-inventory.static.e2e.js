@@ -37,11 +37,13 @@ for (const [what, source, expected, file] of [
   ['a choice of modules', "function ask() { const lib = safe ? require('https') : require('http'); lib.request(there); }", 'ask#request'],
   ['a part of a module', "import { connect as open } from 'node:net'; import { lookup } from 'dns'; function ask() { lookup(name); }", 'ask#lookup'],
   ['a helper of Ruyi', 'function ask() { return providerFixCompletion(provider, model, messages); }', 'ask#providerFixCompletion'],
+  ['a helper of Ruyi that is handed on', 'function make() { return run({ getAsset: httpGetGuarded, url }); }', 'make#httpGetGuarded'],
   ['Python', 'def ask(url):\n    """urlopen() is not used"""\n    # urlopen(url)\n    return urllib.request.urlopen(url)\n', 'ask#urlopen', 'x.py'],
   ['C#', 'var client = new HttpClient();', '#HttpClient', 'x.cs'],
   ['PowerShell', 'Invoke-WebRequest -Uri $url -OutFile $file', '#Invoke-WebRequest', 'x.ps1'],
 ]) ok(calls(source, file) === expected, `seen: ${what}${calls(source, file) === expected ? '' : ' -> ' + calls(source, file)}`);
-ok(calls("// fetch(a)\nconst s = 'fetch(b)'; function fetch(c) { return map.get(c); } locks.request(d); typeof fetch === 'function';") === '', 'not seen: a comment, a text, a function of that name, a map');
+ok(calls("// fetch(a)\nconst s = 'fetch(b)'; function fetch(c) { return map.get(c); } locks.request(d); typeof fetch === 'function'; module.exports = { a, httpGetGuarded, b: { providerFetch } };") === '', 'not seen: a comment, a text, a function of that name, a map, what a file exports');
+ok(has('12-tool-dispatch.js', 'media_generate#httpGetGuarded'), 'the finished picture, video or sound, fetched by a function that is handed on');
 
 const more = [...found, { place: 'ruyi-workbench/app/src/13cf-talk-line.js#elsewhere#fetch', calls: 1 }];
 ok(compute(more).problems.join() === 'nobody has said who gets this: ruyi-workbench/app/src/13cf-talk-line.js#elsewhere#fetch', 'a place that nobody has described is a problem');

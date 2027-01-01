@@ -20,18 +20,18 @@ Its address is in Settings. It can also be a program on this computer (Ollama an
   `06-provider-engine.js` providerRawCompletion → providerPostJsonOnce, `06-provider-engine.js` draftPlaybookBound → providerRawCompletion, `06-provider-engine.js` repairNodeJsonViaProvider → providerRawCompletion, `06-provider-engine.js` threadBriefOnce → providerRawCompletion, `06d-memory-domain.js` draftMemoryFromSessionBound → providerRawCompletion, `06d-memory-domain.js` proposeMemoryFromSessionUnlocked → providerRawCompletion, `13p1-steward-checks.js` stewardCheckCall → providerRawCompletion
 - **Words that were spoken, with the sentence or the list of names beside them.** To correct the end of a sentence, or to learn from a correction. Never while protection is on.
   `05-claude-engine.js` once → providerPostJsonOnce, `13b-api-domain-routes.js` handleAudioCorrect → providerFixCompletion, `13b-api-domain-routes.js` handleAudioLexiconObserve → providerFixCompletion
-- **One sentence that was heard, with the titles of the open conversations, what they do and what they said last.** Live talk is on and it is not clear who the sentence is for. Never while protection is on. With "Only when called by name" in Settings, never for a sentence without the name.
+- **One sentence that was heard, with the titles of the open conversations, what they do and what they said last.** Live talk is on and it is not clear who the sentence is for. Never while protection is on. With "Only when called by name" in Settings, a sentence without the name only within fifteen seconds after a call.
   `13ce-live-talk.js` ask → providerFixCompletion
 - **No conversation: a request for the list of models, a test message, the name of a model.** When Settings, the choice of a model or a check of the service need it.
   `07-autonomy.js` fetchOpenAiModels → providerFetch (3), `07-autonomy.js` probeProviderCompletion → providerModelPostOnce, `08-agent-runs.js` resolveAgentTeamRoute → fetchOpenAiModels, `10-context-governance.js` providerSummaryCallCore → fetchOpenAiModels, `10-context-governance.js` refreshLocalContextProbe → fetchOpenAiModels, `13-http-router.js` handleApi → fetchOpenAiModels, `13-http-router.js` fetchProxyModels → providerFetch, `13bv-provider-check.js` test → fetchOpenAiModels
 - **A whole video file, kept there for an hour at most.** A conversation has a video and the service takes files. Never while protection is on. It is deleted there when the turn ends.
-  `04h-provider-http.js` providerUploadVideo → fetch, `04h-provider-http.js` release → fetch
+  `04h-provider-http.js` providerUploadVideo → fetch, `04h-provider-http.js` release → fetch, `04i-provider-wire.js` responsesNativeMedia → providerUploadVideo
 
 ### The fast answer service of live talk (Qwen or Doubao)
 
 Off until a person chooses the service in Settings. One WebSocket, open only during a talk.
 
-- **The voice itself (16 kHz), the last twelve things that were said, the name by which Ruyi is called, and, when it asks how things are going, the titles, the states and the last words of up to eight conversations.** While a person holds the microphone to talk, calls Ruyi by its name, or answers it right away. Nothing else that the microphone hears is sent. Before every piece of sound Settings are read again: protection switched on, another service or key, or live talk switched off closes the line at once.
+- **The voice itself (16 kHz), the last twelve things that were said, the name by which Ruyi is called, and, when it asks how things are going, the titles, the states and the last words of up to eight conversations.** The sound of a whole sentence, whoever says it, if it is one of these: the microphone is held; it begins with the name; Ruyi is in front and somebody has used it, or talked to it, within the last two minutes; it comes within a minute after something was said to Ruyi by name from another program. With "Only when called by name" in Settings the last two do not count, only the fifteen seconds after a call. Before every piece of sound Settings are read again: protection switched on, another service or key, or live talk switched off closes the line at once.
   `13cf-talk-line.js` openLine → WebSocket
 
 ### The speech recognition chosen in Settings
@@ -48,7 +48,7 @@ With protection on, a recording goes only to a component on this computer that s
 - **The description of what to make, the text to speak, the number of a job.** A model or a person asks for it. Not while protection is on.
   `11e-media-generation.js` request → fetch
 - **No content: the finished file is fetched from the address that the service gave.** When the job is done.
-  `11e-media-generation.js` towerJob → fetch
+  `11e-media-generation.js` towerJob → fetch, `12-tool-dispatch.js` media_generate → httpGetGuarded
 - **The same for Tower, from its own window where a person has signed in.** Tower is chosen as the service.
   `tower-transport.js` towerTransport → fetch (2)
 
@@ -56,7 +56,7 @@ With protection on, a recording goes only to a component on this computer that s
 
 What a model writes into an address, a search or a request goes out as it is. With protection on, a call that holds the code of something protected is refused; a code is never turned back for it. Addresses on this computer and in the local network are refused; only http_request can ask for one (`internal`), never for the server of Ruyi.
 
-- **Search words; the address of a page or a file; for http_request also headers and a body.** A model uses web_search, web_fetch, http_download or http_request, or a workflow waits for an address.
+- **Search words, with the key of the search service; the address of a page or a file; for http_request also headers and a body. With DeepSeek as the search service, DeepSeek gets the address of the page too and fetches it.** A model uses web_search, web_fetch, http_download or http_request, or a workflow waits for an address.
   `08-agent-runs.js` evalWaitCondition → httpGetGuarded, `11-native-tools.js` createConnection → connect, `11-native-tools.js` deepseekWebRequest → httpRequest, `11-native-tools.js` dnsResolvesToPrivate → lookup, `11-native-tools.js` fetchPage → httpRequest, `11-native-tools.js` onErr → httpGetGuarded, `11-native-tools.js` open → openHttpRequest, `11-native-tools.js` openHttpRequest → request (3), `11-native-tools.js` proxyConnectTunnel → request, `11-native-tools.js` viaJson → httpRequest, `11-native-tools.js` visit → openHttpRequest, `11-native-tools.js` webFetch → httpGetGuarded, `12-tool-dispatch.js` httpRequestAddresses → lookup, `12-tool-dispatch.js` http_download → httpGetGuarded, `12-tool-dispatch.js` http_request → httpRequest
 - **The address of a page, from the desktop control component.** A model uses its fetch tool.
   `web_fetch.py` _check_url → getaddrinfo, `web_fetch.py` _fetch_once → opener.open, `web_fetch.py` _pinned_connect → create_connection, `web_fetch.py` _pinned_connect → getaddrinfo
@@ -65,7 +65,7 @@ What a model writes into an address, a search or a request goes out as it is. Wi
 
 ### MCP servers with an address
 
-Only servers that a person has added. An address on this computer stays here.
+Servers that a person has added, and those that Claude Code, Codex and Kimi Code have on this computer: Ruyi takes them over at its start unless that is switched off (`autoImportClaudeCodeMcp`). An address on this computer stays here.
 
 - **What a model hands to a tool of the server, and the key of the server.** A model uses such a tool, and when the list of tools is read.
   `04-permission-runtime.js` _request → request, `04-permission-runtime.js` _openSseStream → request

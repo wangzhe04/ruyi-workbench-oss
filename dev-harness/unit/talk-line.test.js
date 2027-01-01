@@ -145,25 +145,25 @@ test('it has read the record and still says a wrong "done": cut, and the page kn
 
 test('who says that something is done: friendly words after it change nothing, the world and honest words are left alone', () => {
   const says = text => { const got = s.LiveTalkHooks.lineClaims(text, true); return got?.clause ?? got; };
-  for (const text of ['标题已经改短了，你再看看。', '文件删了，就这样。', '邮件发出去了，你就放心吧。', '你要的翻译发过去了。', '你要的表做好了。', '要删的都删了。', '我查了一下，三张表做完了。', 'The email was sent.', "It's been sent to Bob.", 'Ruyi sent it.', 'The title is changed, I will keep an eye on it.']) assert.ok(says(text), text);
-  for (const text of ['改完了，我会告诉你。', '做完了我跟你说一声。', '我查了一下。', '你要的是哪一份？', 'Sorry, I missed that.', 'I tried, but nothing came back.', 'I climbed a hill yesterday.', 'Python was developed by Guido van Rossum.', 'Penicillin was discovered in 1928.', 'He wrote it around 1600.', 'The flight was delayed.', 'Well put.', 'The tower was completed in 1889.', 'The museum is closed on Mondays.', 'Tofu is made from soy beans.', 'She has written three novels.', 'The wall was built in the 7th century.', 'They moved to Berlin.', 'I checked, nothing is there.']) assert.equal(says(text), '', text);
+  for (const text of ['标题已经改短了，你再看看。', '文件删了，就这样。', '邮件发出去了，你就放心吧。', '你要的翻译发过去了。', '你要的表做好了。', '要删的都删了。', '我查了一下，三张表做完了。', 'The email was sent.', "It's been sent to Bob.", 'Ruyi sent it.', 'The title is changed, I will keep an eye on it.', "I've sent it by email.", 'Your report has been sent by email.', 'Your report was sent by email.', 'I shortened the title by two words.', 'I resized it to 1920 by 1080.', '不用的文件都删掉了。', '没用的都清了。', '删掉了不用的文件。', '标题改好了，跟你说一声。']) assert.ok(says(text), text);
+  for (const text of ['改完了，我会告诉你。', '做完了我跟你说一声。', '我查了一下。', '你要的是哪一份？', 'Sorry, I missed that.', 'I tried, but nothing came back.', 'I climbed a hill yesterday.', 'Python was developed by Guido van Rossum.', 'Penicillin was discovered in 1928.', 'He wrote it around 1600.', 'The flight was delayed.', 'Well put.', 'The tower was completed in 1889.', 'The museum is closed on Mondays.', 'Tofu is made from soy beans.', 'She has written three novels.', 'The wall was built in the 7th century.', 'They moved to Berlin.', 'I checked, nothing is there.', 'The bridge was opened in 1932 by the king.', '我不会把你的文件删了。', '我不会删旧的文件了。', '改好了，我会跟你说一声。']) assert.equal(says(text), '', text);
 });
 
 test('a number of things that are done: no name of one that still runs, before or after it, unless it is said that it runs', () => {
   const row = (name, done) => ({ name, done, said: '' }), zh = [row('三张表', true), row('周报', true), row('产品页翻译', false)], en = [row('Weekly report', true), row('Invoice', true), row('Product page', false)];
   const stands = (text, record = zh, question = '') => !s.LiveTalkHooks.lineClaims(text, true, one => s.LiveTalkHooks.lineFounded(one, record, question));
-  for (const text of ['产品页翻译、周报，这两件做完了。', '产品页翻译，这一件做完了。', '两件做完了，周报和产品页翻译。', '两件做完了，分别是周报、产品页翻译。', '一件做完了，就是产品页。', '周报和产品页翻译都做完了。']) assert.equal(stands(text), false, text);
-  for (const text of ['两件做完了，是周报和三张表。', '周报、三张表，这两件做完了。', '两件做完了，产品页翻译在跑。', '两件做完了，产品页翻译进行中。', '两件做完了，产品页翻译在等你。', '两件做完了，产品页翻译停下了。', '我查了一下，两件做完了。']) assert.equal(stands(text), true, text);
-  for (const text of ['Product page and weekly report, both are done.', 'Two are done: the weekly report and the product page.']) assert.equal(stands(text, en), false, text);
-  for (const how of ['running', 'stopped', 'waiting for you', 'in progress']) assert.equal(stands(`Two are done, the product page is ${how}.`, en), true, how);
+  for (const text of ['产品页翻译、周报，这两件做完了。', '产品页翻译，这一件做完了。', '两件做完了，周报和产品页翻译。', '两件做完了，分别是周报、产品页翻译。', '一件做完了，就是产品页。', '周报和产品页翻译都做完了。', '两件做完了，一件是周报，还有产品页翻译。', '一件做完了，是刚才说的产品页翻译。', '一件做完了，就是产品页翻译那件。', '三张表做完了，产品页翻译也是。', '卡片删了。', '停车费付了。', '停车位订好了。']) assert.equal(stands(text), false, text);
+  for (const text of ['两件做完了，是周报和三张表。', '周报、三张表，这两件做完了。', '两件做完了，产品页翻译在跑。', '两件做完了，产品页翻译进行中。', '两件做完了，产品页翻译在等你。', '两件做完了，产品页翻译停下了。', '两件做完了，产品页翻译需要你看一下。', '两件做完了，剩下产品页翻译。', '产品页翻译停下了。', '我查了一下，两件做完了。']) assert.equal(stands(text), true, text);
+  for (const text of ['Product page and weekly report, both are done.', 'Two are done: the weekly report and the product page.', 'The weekly report is done, the product page too.']) assert.equal(stands(text, en), false, text);
+  for (const how of ['is running', 'is stopped', 'is waiting for you', 'is in progress', 'needs you']) assert.equal(stands(`Two are done, the product page ${how}.`, en), true, how);
   for (const name of ['还款提醒', '其他事项', '准备会议材料', '能耗报表', '停车费报销']) { const record = [row('周报', true), row(name, false)]; assert.equal(stands(`一件做完了，是${name}。`, record), false, name); assert.equal(stands(`一件做完了，${name}还在做。`, record), true, name); }
-  assert.equal(stands('做完了。', zh, '三张表做完了吗'), true, 'the question names it'); for (const question of ['', '产品页翻译做完了吗', '周报和产品页翻译做完了吗']) assert.equal(stands('做完了。', zh, question), false, question);
+  assert.equal(stands('做完了。', zh, '三张表做完了吗'), true, 'the question names it'); for (const question of ['', '产品页翻译做完了吗', '周报和产品页翻译做完了吗', '把周报发给老王', '把周报发给老王，好吗']) assert.equal(stands('做完了。', zh, question), false, question); assert.equal(stands('都做完了。', zh, '周报做完了吗，其他的呢'), false, 'all of them');
 });
 
 test('"handed over" with no tool, and a question or a kind word after it', async t => {
   const says = async text => { const l = await line(t, { answer: (_turn, says_) => { says_.words(text); says_.done(); } }); await say(l); await wait(() => l.got('unfounded').length || l.got('over').length); return l.got('unfounded')[0]?.why || ''; };
   for (const text of ['好的，马上改，还有别的要改的吗？', '没问题，已经交给它了，不用担心。', "Okay, passed it on. Anything else?"]) assert.equal(await says(text), 'handed', text);
-  for (const text of ['我帮你改标题，还是改正文？', '要不要我帮你安排？', '会议安排在下午三点。', 'I have not passed it on.']) assert.equal(await says(text), '', text);
+  for (const text of ['我帮你发给老王，对吗？', "I'll send it to Tom, is that right?", '我帮你改标题，还是改正文？', '要不要我帮你安排？', '会议安排在下午三点。', 'I have not passed it on.']) assert.equal(await says(text), '', text);
 });
 
 const withRecord = async (found, run) => { const own = s.LiveTalkHooks.lineProgress; s.LiveTalkHooks.lineProgress = found; try { await run(); } finally { s.LiveTalkHooks.lineProgress = own; } };
