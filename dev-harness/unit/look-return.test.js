@@ -666,3 +666,17 @@ test('the viewing limit protects the thread beside him, the answer card and the 
   assert.deepEqual(viewing(), [...'abcdeiyz']);
   assert.deepEqual(sent, viewing(), 'focus alone updates the stream even if the visible rows did not change');
 });
+
+test('the second of two requests of a thread is pressed in the report: that one stands there when the thread comes beside him', async context => {
+  const { createAskSeats } = await page.load('ask-seats.js'), { doc, row } = stewardPage(context), html = doc.documentElement;
+  context.after(() => html.removeAttribute('data-beside'));
+  const items = ['first', 'second'].map(id => ({ ...question(id, ['Yes', 'No']), sessionId: 'b' })), state = { currentSession: { id: 'a' } };
+  const seats = createAskSeats({ state, title: one => one.id, drafts: new Map(), column: () => '', queue: () => ({ redraw: () => seats.paint(items), isSettled: () => false }) });
+  context.after(() => seats.paint([])); seats.paint(items);
+  let beside; report.presentReturn(row, { pending: items.map(pending) }, () => { html.setAttribute('data-beside', ''); seats.paint(items); beside = () => { state.currentSession = { id: 'b' }; page.fire(doc, 'ruyi:thread-shown'); seats.paint(items); }; }, true);
+  const there = () => doc.querySelector('.look-asking .look-asked')?.dataset.id;
+  row.querySelector('[data-id="second"] .look-return-name').click(); assert.equal(there(), undefined, 'the thread of before stands there until it is read');
+  beside(); assert.equal(there(), 'second');
+  page.lens('classic'); seats.paint(items); assert.equal(there(), 'second', 'the same one in the workbench');
+  state.currentSession = { id: 'a' }; seats.paint(items); state.currentSession = { id: 'b' }; seats.paint(items); assert.equal(there(), 'first', 'opened anew it begins with the first');
+});

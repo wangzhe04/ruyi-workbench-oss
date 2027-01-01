@@ -408,7 +408,12 @@ export function createComposerVoice({
   function threadGone(event) {
     if (current && current.thread && event.detail && event.detail.id === current.thread) current.thread = draftsOf(input())?.speaksFor() === '' ? '' : null;
   }
-  try { globalThis.document.addEventListener('ruyi:thread-shown', threadShown); globalThis.document.addEventListener('ruyi:thread-gone', threadGone); } catch { /* 同上 */ }
+  // 对着一条还没读出来的线程开的口，又去点了别的：说过的归先点的那条，与打的字同一条规矩（composer-drafts.js leaveAhead）。
+  function threadOpening({ detail }) {
+    if (!current?.coming || current.thread !== '' || detail?.id === current.coming) return;
+    current.thread = current.coming; stop();
+  }
+  try { globalThis.document.addEventListener('ruyi:thread-opening', threadOpening); globalThis.document.addEventListener('ruyi:thread-shown', threadShown); globalThis.document.addEventListener('ruyi:thread-gone', threadGone); } catch { /* 同上 */ }
 
   function announce(text) {
     if (live) live.textContent = text;
@@ -678,7 +683,7 @@ export function createComposerVoice({
         return;
       }
     }
-    session.thread = draftsOf(input())?.speaksFor();
+    session.thread = draftsOf(input())?.speaksFor(); session.coming = session.thread === '' ? draftsOf(input()).coming?.() : '';
     current = session;
     startedAt = now();
     phase = 'recording';

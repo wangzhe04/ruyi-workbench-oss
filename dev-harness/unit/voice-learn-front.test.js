@@ -218,3 +218,13 @@ place('[G13] 一条线程盖住了管家的输入框（窄窗口里他还占着�
   p.mic.checkVisibility = ({ visibilityProperty = false } = {}) => !visibilityProperty;
   assert.ok(await p.until(() => p.voice.phase() === 'idle'), '当场停'); assert.equal(p.box.value, '');
 });
+place('[G14] 乙还没打开时说给乙的，又去点了丙：停录，说过的归乙，丙与原来那条都没有', { script: [P('把合同')], finish: [{ text: '把合同发给客户', startMs: 0, endMs: 1000 }] }, async p => {
+  p.show('A'); p.box.type('甲的草稿'); p.tell('ruyi:thread-opening', { id: 'B' }); await p.click(); await p.hear(); assert.equal(p.box.value, '甲的草稿把合同');
+  p.tell('ruyi:thread-opening', { id: 'C' }); p.show('C');
+  assert.ok(await p.until(() => p.voice.phase() === 'idle'), '换走就停录');
+  assert.deepEqual([p.box.value, p.drafts.draftOf('A'), p.drafts.draftOf('B')], ['', '甲的草稿', '把合同发给客户']);
+});
+place('[G15] 乙打开了：接着说，都归乙', { script: [P('把合同'), P('把合同发给客户')], finish: [{ text: '把合同发给客户', startMs: 0, endMs: 1000 }] }, async p => {
+  p.show('A'); p.tell('ruyi:thread-opening', { id: 'B' }); await p.click(); await p.hear(); p.show('B'); assert.equal(p.voice.phase(), 'recording'); await p.hear(); assert.equal(p.box.value, '把合同发给客户');
+  await p.click(); assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.deepEqual([p.box.value, p.drafts.draftOf('A')], ['把合同发给客户', '']);
+});

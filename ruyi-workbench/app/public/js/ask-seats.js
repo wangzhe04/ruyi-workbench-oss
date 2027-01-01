@@ -50,7 +50,7 @@ export function createAskSeats(own) {
     nobodyElse: item => onlyYou(threadOf(item.sessionId), own.state.config), answered, changed });
   const welcome = createReturnSeat({ cards, redraw: repaint, rows: knock.rows, waitTime, settled: id => own.queue().isSettled(id),
     unavailable: id => own.queue().unavailable?.(id),
-    select: id => { selected = id; opening = narrow?.matches ? id : ''; } });
+    select: id => { selected = opening = id; } });   // opening: until its thread is there, at every width
   const feed = $('stewardFeed'), frame = $('appFrame');
   const visible = node => node?.isConnected && !node.closest('[inert]') && node.checkVisibility({ visibilityProperty: true });
   let pendingFrame = false;
@@ -127,10 +127,10 @@ export function createAskSeats(own) {
   function repaint() {
     const now = here(), where = `${doc.documentElement.getAttribute('data-shell-mode')} ${now}`;
     if (where !== shown) {
-      shown = where; opened = ''; selected = '';
-      if (steward()) opening = '';
-      else if (byId(opening)?.sessionId === now) { selected = opening; opening = ''; }
+      if (shown.slice(shown.indexOf(' ') + 1) !== now) selected = '';
+      shown = where; opened = '';
     }
+    if (now && byId(opening)?.sessionId === now) { selected = opening; opening = ''; }
     if (opened && (!byId(opened) || byId(opened).sessionId === now)) opened = '';
     seatInTalk(isNextLook() ? first(now) : null);
     if (isNextLook()) {
