@@ -120805,7 +120805,7 @@ function stewardLaunchTurn(input, tool) {
     } catch (error) {
       logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
       // Without a model nothing went wrong: the thread has a card that asks for one (13bw), and that is the one thing to tell.
-      if (!refusedInPerson() && !isModelRefusal(error)) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
+      if (!refusedInPerson() && !isModelRefusal(error) && !(error?.code === 'DELIVERY_CHANGED' && !input.expectedDelivery)) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
@@ -121189,7 +121189,7 @@ async function stewardThreadStandsStill(sessionId, ctx, { runId = '', ...where }
   for (let i = 0; turnOutcomePending.has(sessionId) && i < 100; i++) await new Promise(done => { const timer = setTimeout(done, 20); timer.unref?.(); });
   const owner = turnOutcomePending.get(sessionId), head = await stewardReadSessionHead(sessionId);
   if (!head?.id) return { stops: stewardFail('not_found', `thread ${sessionId} not found`) };
-  const notMine = stewardNotHandedOver(head, sessionId, ctx); if (notMine) return { stops: notMine };
+  const notMine = stewardNotHandedOver(head, sessionId, ctx?.selfServe === true && stewardWatchOf(head) === false ? { ...ctx, selfServe: false } : ctx); if (notMine) return { stops: notMine };   // what the program does for him by itself has looked before (13p), and not since
   const which = stewardStoppedTarget(head, runId ? await readAgentRunSnapshot(sessionId, runId).catch(() => null) : null) || (owner?.cancelRequested || head.wakeHeldAt && head.wakeHeldAt === head.turnSeq ? 'thread' : '');
   if (which) return { stops: stewardFail('propose_required', stewardStoppedRefusal(which), { reason: 'target_stopped', sessionId, ...(runId ? { runId } : {}), ...where, stopped: which }) };
   return owner && !runId ? { stops: stewardFail('steward.busy', '这条线程的上一回合还没收完尾,这一步没有做;过一会儿再看', { sessionId }) } : { turnSeq: Math.max(0, Number(head.turnSeq) || 0) };

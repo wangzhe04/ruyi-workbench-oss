@@ -7,7 +7,7 @@ const { test, before, after, beforeEach } = require('node:test'), assert = requi
 const { startFakeProvider, textFrames } = require('../lib/fake-openai-provider');
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-on-its-way-'))), work = path.join(root, 'work'); fs.mkdirSync(work);
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
-const s = require('../lib/server-internals').loadServerInternals(['paths', 'flushWorkbenchLogs', 'readConfig', 'writeConfig', 'createSession', 'loadSession', 'saveSession', 'updateSessionMeta', 'runSessionTurn', 'stopSession', 'activeChildren', 'turnSettlers', 'turnOutcomePending',
+const s = require('../lib/server-internals').loadServerInternals(['paths', 'flushWorkbenchLogs', 'readConfig', 'writeConfig', 'createSession', 'loadSession', 'saveSession', 'updateSessionMeta', 'runSessionTurn', 'stopSession', 'activeChildren', 'turnSettlers', 'turnOutcomePending', 'requestSessionExecutionStop', 'sessionExecutionSnapshot',
   'StewardHooks', 'steerSessionCore', 'drainSteerQueue', 'handOverWords', 'syncProviderHistoryFromDisplay', 'saveMemory', 'toolCall', 'memoryUsersWords'], { withEval: true });
 fs.mkdirSync(s.paths.logs, { recursive: true });
 const pause = ms => new Promise(done => setTimeout(done, ms)), until = async (what, name) => { for (let i = 0; i < 400; i++) { if (await what()) return; await pause(25); } throw new Error('never: ' + name); };
@@ -49,6 +49,22 @@ test('1 nor does he go on with a run of helpers in it', async () => {
 test('1 a thread that the person has taken back meanwhile is left alone', async () => {
   const { turn } = await running('one egret'); lets(); await turn; await rest(); meanwhile(() => s.updateSessionMeta(id, { stewardWatch: false }, { waitForCommit: true }));
   const got = await tell('two egrets'); assert.deepEqual([got.ok, got.reason], [false, 'not_handed_over'], JSON.stringify(got)); await rest(); assert.deepEqual(await rows(), ['one egret']);
+});
+test('1 the same for what the program does for him by itself', async () => {
+  const { turn } = await running('one ibis'); lets(); await turn; await rest(); meanwhile(() => s.updateSessionMeta(id, { stewardWatch: false }, { waitForCommit: true }));
+  const got = await call('steward_thread_continue', { sessionId: id, message: 'two ibises' }, 'inbox', { selfServe: true }); assert.deepEqual([got.ok, got.reason], [false, 'not_handed_over'], JSON.stringify(got)); await rest(); assert.deepEqual(await rows(), ['one ibis']);
+});
+test('1 a turn that was stopped while it waited for its place counts as a stop as well', async () => {
+  let asked = false; const slot = s.StewardHooks.acquireTurnSlot; s.StewardHooks.acquireTurnSlot = ({ signal }) => new Promise(done => { asked = true; signal.addEventListener('abort', () => done({ granted: false }), { once: true }); });
+  const turn = s.runSessionTurn({ sessionId: id, message: 'one grebe', cwd: work, onEvent() {} }).catch(error => error); await until(() => asked, 'the turn waits for its place'); s.StewardHooks.acquireTurnSlot = slot;
+  meanwhile(async () => { assert.equal(s.requestSessionExecutionStop(id, s.sessionExecutionSnapshot(id), 'stopped', 'you').ok, true); await turn; });
+  const got = await tell('two grebes'); await rest(); assert.deepEqual([got.ok, got.reason], [false, 'target_stopped'], JSON.stringify(got)); assert.equal(sent('two grebes'), false);
+});
+test('1 a thread that has gone on by itself in the last moment gets no second turn, and is not taken for one of his', async () => {
+  const { turn } = await running('one teal'); lets(); await turn; await rest(); await s.updateSessionMeta(id, { launchedBy: '' }, { waitForCommit: true }); const before = (await s.loadSession(id)).stewardLastTurn ?? null;
+  s.__eval('globalThis.__head = stewardReadSessionHead; globalThis.__looks = 0; stewardReadSessionHead = async at => { const head = await globalThis.__head(at); return ++globalThis.__looks > 1 && head ? { ...head, turnSeq: head.turnSeq - 1 } : head; }');
+  let got; try { got = await tell('two teals'); } finally { s.__eval('stewardReadSessionHead = globalThis.__head'); } await rest();
+  assert.deepEqual([got.ok, got.error], [false, 'steward.busy'], JSON.stringify(got)); const now = await s.loadSession(id); assert.deepEqual([now.launchedBy || '', now.stewardLastTurn ?? null, await rows()], ['', before, ['one teal']]);
 });
 test('1 a turn that ended by itself holds nothing back, and neither does a stop when the person is there', async () => {
   const { turn } = await running('one crane'); meanwhile(async () => { lets(); await turn; }); const got = await tell('two cranes'); assert.equal(got.ok, true, JSON.stringify(got)); await turn; await until(() => sent('two cranes'), 'the message is sent'); await rest();
