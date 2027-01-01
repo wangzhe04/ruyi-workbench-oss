@@ -10,7 +10,7 @@ require('./lib/self-isolate-home.js');
 //   N in the workbench: what the person writes there is answered in front of them; a round that finished while they were in the steward view is seen when they come back
 const { sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
-const { LINES, openNextLookPage } = require('./lib/next-look-page');
+const { BESIDE, LINES, openNextLookPage } = require('./lib/next-look-page');
 
 const t = createRunner('THREAD SEEN RIGHT BROWSER');
 const { ok } = t;
@@ -32,46 +32,46 @@ const { ok } = t;
     await fx.setLens('steward'); await listed();
 
     /* ═════ H put there by the steward ═════ */
-    const drawer = `document.getElementById('stewardDrawer')`, onRight = title => fx.evaluate(`${drawer}.dataset.sessionId === '${ids[title]}' && ${drawer}.checkVisibility({ visibilityProperty: true })`);
+    const shell = `document.querySelector('.app-shell')`, onRight = async title => await fx.evaluate(BESIDE) === ids[title];   // the workbench itself stands there
     const stewardPuts = title => fx.evaluate(`document.activeElement?.blur?.(), document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: '${ids[title]}', auto: true } })), true`);
     const middle = selector => fx.evaluate(`(() => { const box = document.querySelector('${selector}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
     const mouse = (type, at, more = {}) => fx.cdp.send('Input.dispatchMouseEvent', { type, ...at, ...more }), real = async selector => { const spot = await middle(selector); await mouse('mousePressed', spot, { button: 'left', clickCount: 1 }); await mouse('mouseReleased', spot, { button: 'left', clickCount: 1 }); };
     await stewardPuts('检查'); await until(() => onRight('检查'));
     let at = await round('检查');
     ok(await news('检查', at), `H1 on the right because the steward put it there: still news (${await bold()})`);
-    ok(await fx.evaluate(`${drawer}.contains(document.activeElement)`), 'H1b and the focus stands in it, although nobody put it there');
+    ok(!(await fx.evaluate(`${shell}.contains(document.activeElement)`)), 'H1b and the keyboard has not gone there');
+    await fx.evaluate(`document.getElementById('threadNameBtn').focus(), true`);
     for (const [key, keyCode, modifiers] of [['Control', 17, 2], ['Alt', 18, 1], ['c', 67, 2], ['Shift', 16, 8], ['Tab', 9, 0]]) await fx.key(key, { keyCode, modifiers });
     ok(await news('检查', at), `H1c Ctrl, Alt, Ctrl+C, Shift, Tab: whoever goes away with them has not looked at it (${await bold()})`);
-    await fx.evaluate(`['pointerdown', 'pointerup'].forEach(kind => document.getElementById('stewardDrawer').dispatchEvent(new PointerEvent(kind, { bubbles: true }))), true`);
+    await fx.evaluate(`['pointerdown', 'pointerup'].forEach(kind => ${shell}.dispatchEvent(new PointerEvent(kind, { bubbles: true }))), true`);
     ok(await seen('检查', at), `H2 the person touches it: seen (${await bold()})`);
 
     /* ═════ I the wheel, and the shut right side ═════ */
     await stewardPuts('翻译'); await until(() => onRight('翻译')); at = await round('翻译');
     ok(await news('翻译', at), `I0 another one that he puts there: news (${await bold()})`);
-    await mouse('mouseWheel', await middle('#stewardDrawer'), { deltaX: 0, deltaY: 120 });
+    await mouse('mouseWheel', await middle('.app-shell'), { deltaX: 0, deltaY: 120 });
     ok(await seen('翻译', at), `I1 scrolled through with the wheel: seen (${await bold()})`);
-    await click('#stewardSideToggleBtn'); await until(() => fx.evaluate(`!document.getElementById('stewardSideStrip').hidden`));
+    await real('#lookShutBtn'); await until(async () => !(await onRight('翻译')));
     await stewardPuts('首页'); at = await round('首页');
-    ok(await news('首页', at) && await fx.evaluate(`document.getElementById('stewardSideStrip').dataset.fresh === '1'`), `I2 the right side is shut, and its strip says that something new stands there: news (${await bold()})`);
-    await real('#stewardSideStrip');
-    ok(await until(() => onRight('首页')) && await seen('首页', at), `I3 the person opens it there: seen (${await bold()})`);
-    // Narrower the right side lies over the talk. The button in the top line opens it, the one in its own bar shuts it.
-    await fx.resize(1100, 800); await until(() => fx.evaluate(`document.getElementById('appSideToggleBtn').checkVisibility() && !${drawer}.checkVisibility({ visibilityProperty: true })`));
-    await stewardPuts('检查'); at = await round('检查');
-    ok(await news('检查', at) && !(await onRight('检查')), `I4 in a narrower window it is out of sight: news (${await bold()})`);
-    await real('#appSideToggleBtn');
-    ok(await until(() => onRight('检查')) && await seen('检查', at), `I5 the person opens the right side: seen (${await bold()})`);
+    ok(await news('首页', at) && !(await onRight('首页')), `I2 the person has shut it: what the steward puts there stays away, and is news in the list (${await bold()})`);
+    await page.press('首页');
+    ok(await until(() => onRight('首页')) && await seen('首页', at), `I3 the person opens it: seen (${await bold()})`);
     await stewardPuts('翻译'); await until(() => onRight('翻译')); at = await round('翻译');
-    await real('#stewardSideToggleBtn');
-    ok(await until(async () => !(await onRight('翻译'))) && await news('翻译', at), `I6 to shut it is no look at what the steward has put there meanwhile (${await bold()})`);
+    await real('#lookShutBtn');
+    ok(await until(async () => !(await onRight('翻译'))) && await news('翻译', at), `I4 to shut it is no look at what the steward has put there meanwhile (${await bold()})`);
+    // Narrower a thread lies over his talk: what the steward puts there does not come by itself.
+    await real(`#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title`); await until(() => onRight('首页')); await fx.resize(1100, 800); await sleep(300);   // a real press: the keyboard stands in the list, not in his box
+    await stewardPuts('检查'); at = await round('检查');
+    ok(await news('检查', at) && await onRight('首页'), `I5 in a narrower window it does not take the place of what the person reads: news (${await bold()})`);
+    await page.press('检查');
+    ok(await until(() => onRight('检查')) && await seen('检查', at), `I6 the person opens it: seen (${await bold()})`);
     await fx.resize(1280, 800);
 
     /* ═════ J the page's own choice ═════ */
-    await fx.reload(); await listed();
-    const there = await fx.waitForEval(`${drawer}.checkVisibility({ visibilityProperty: true }) && document.getElementById('stewardDrawerInput').checkVisibility() && ${drawer}.dataset.sessionId || null`, 200), own = Object.keys(ids).find(title => ids[title] === there);
-    at = await round(own);
-    ok(await onRight(own) && await news(own, at), `J1 after a reload the page shows ${own} on the right, and nobody has pressed anything: not seen`);
-    await real('#stewardDrawerInput'); await fx.cdp.send('Input.insertText', { text: 'late' }); await fx.enter();
+    await fx.reload(); await listed(); await sleep(1500);
+    const own = '旧事一'; at = await round(own);
+    ok(await fx.evaluate(BESIDE) === '' && await news(own, at), 'J1 after a reload nothing stands beside him, and what is done is news');
+    await page.press(own); await until(() => onRight(own)); await real('#promptInput'); await fx.cdp.send('Input.insertText', { text: 'late' }); await fx.enter();
     ok(await until(async () => (await head(own)).turnSeq === at + 1), 'J2 the person writes to it there');
     ok(await seen(own, at + 1) && await onRight(own), `J3 and it has answered: seen (${await seenAt(own)}/${(await head(own)).turnSeq}, ${await bold()})`);
 
@@ -89,8 +89,9 @@ const { ok } = t;
     ok(await until(async () => (await head('首页')).turnSeq === at) && await seen('首页', at), `N1 written and answered in the workbench: seen (${await seenAt('首页')}/${at}, ${await bold()})`);
     await fx.setLens('steward'); await listed(); await stewardPuts('翻译'); await until(() => onRight('翻译')); at = await round('首页');
     ok(await news('首页', at), `N2 finished while the person is in the steward view: news (${await bold()})`);
+    const his = await round('翻译'); ok(await news('翻译', his), `N3 and so is the one that he has put beside him (${await bold()})`);
     await fx.setLens('classic');
-    ok(await seen('首页', at) && await fx.evaluate(`window.state.currentSession.turnSeq === ${at}`), `N3 back in the workbench, where it stands: seen (${await seenAt('首页')}/${at}, ${await bold()})`);
+    ok(await seen('翻译', his) && await news('首页', at), `N4 over in the workbench that one stands in front: seen; the other one is news until it is pressed (${await bold()})`);
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

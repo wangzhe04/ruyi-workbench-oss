@@ -106,14 +106,14 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
         const before = await positions();
         await fx.enter();
         if (width === 375) await press(`#railList li[data-session-id="${ids[SCAN]}"] .steward-board-thread-title`);
-        ok(await until(`$('stewardDrawer').checkVisibility({visibilityProperty:true}) && $('stewardDrawer').dataset.sessionId === '${ids[SCAN]}' && $('stewardDrawer').querySelectorAll('.look-names > span').length === 4`), width + ' one selected request beside the conversation');
+        const there = `document.documentElement.hasAttribute('data-beside') && window.state.currentSession?.id === '${ids[SCAN]}'`;
+        ok(await until(`${there} && document.querySelectorAll('#messages .look-names > span').length >= 4 && document.querySelectorAll('.look-asked[data-id]').length`), width + ' the thread of one selected request beside the conversation');
         await sleep(400);
         const during = await positions();
-        await press('.look-show-thread'); await fx.escape();
-        ok(await until(`$('stewardDrawer').querySelector('.look-show-thread')?.getAttribute('aria-expanded') === 'false' && document.activeElement.matches('.look-show-thread')`), width + ' first Escape closes thread details');
         await fx.escape(); await sleep(400);
-        ok(await piece(`return document.activeElement.matches('${opener}') && !$('stewardDrawer').checkVisibility({visibilityProperty:true})`) &&
-          before === during && before === await positions(), width + ' second Escape restores the opener and the conversation stays put');
+        const back = await piece(`return [document.activeElement.matches('${opener}'), !document.documentElement.hasAttribute('data-beside'), document.activeElement.id || document.activeElement.className]`), after = await positions();
+        // As narrow as a phone the thread covers the conversation: it may lie elsewhere meanwhile, and is back at its place.
+        ok(back[0] && back[1] && (width === 375 || before === during) && before === after, width + ' Escape restores the opener and the conversation stays put ' + JSON.stringify([back, before === during || [before, during], before === after || after]));
       }
     }
     await fx.resize(1440, 900); await sleep(750);

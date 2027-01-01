@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T06:31:54.871Z",
+  "generatedAt": "2027-01-01T07:02:38.695Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1749,6 +1749,7 @@
         "dev-harness\\next-look-menus.browser.e2e.js",
         "dev-harness\\next-look-new-task.browser.e2e.js",
         "dev-harness\\next-look-settings.browser.e2e.js",
+        "dev-harness\\next-look-steward-pages.browser.e2e.js",
         "dev-harness\\next-look-talk.browser.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding-workspace.browser.e2e.js",
@@ -5033,6 +5034,7 @@
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\next-look-again.browser.e2e.js",
         "dev-harness\\next-look-answers.browser.e2e.js",
+        "dev-harness\\next-look-beside.browser.e2e.js",
         "dev-harness\\next-look-menus.browser.e2e.js",
         "dev-harness\\next-look-new-task.browser.e2e.js",
         "dev-harness\\next-look-restore.browser.e2e.js",
@@ -5463,6 +5465,7 @@
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\next-look-again.browser.e2e.js",
         "dev-harness\\next-look-answers.browser.e2e.js",
+        "dev-harness\\next-look-beside.browser.e2e.js",
         "dev-harness\\next-look-menus.browser.e2e.js",
         "dev-harness\\next-look-new-task.browser.e2e.js",
         "dev-harness\\next-look-restore.browser.e2e.js",
@@ -5926,6 +5929,7 @@
         "dev-harness\\multi-session-parallel.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\next-look-again.browser.e2e.js",
+        "dev-harness\\next-look-beside.browser.e2e.js",
         "dev-harness\\next-look-menus.browser.e2e.js",
         "dev-harness\\next-look-new-task.browser.e2e.js",
         "dev-harness\\next-look-side.browser.e2e.js",
@@ -7739,6 +7743,7 @@
         "dev-harness\\event-stream.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
         "dev-harness\\live-full-text.browser.e2e.js",
+        "dev-harness\\next-look-beside.browser.e2e.js",
         "dev-harness\\page-marks.browser.e2e.js",
         "dev-harness\\permission-plain.browser.e2e.js",
         "dev-harness\\quiet-card.browser.e2e.js",

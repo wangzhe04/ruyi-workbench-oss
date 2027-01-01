@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 208 | 6460 | 6691 | 1500 | 66 | 0 | 1 |
+| 208 | 6463 | 6698 | 1500 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -118,7 +118,7 @@
 | 100 | `06h9-semantic-policy.js` | unclassified | 2 | 0 | 0 |
 | 101 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 102 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
-| 103 | `06i-steward-core.js` | engine | 290 | 4 | 3 |
+| 103 | `06i-steward-core.js` | engine | 294 | 4 | 3 |
 | 104 | `06d-memory-domain.js` | engine | 249 | 93 | 16 |
 | 105 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 8 |
 | 106 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
@@ -137,7 +137,7 @@
 | 119 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
 | 120 | `09-workflow.js` | orchestration | 64 | 268 | 35 |
 | 121 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
-| 122 | `10-context-governance.js` | orchestration | 305 | 168 | 31 |
+| 122 | `10-context-governance.js` | orchestration | 305 | 170 | 31 |
 | 123 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
 | 124 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
 | 125 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
@@ -164,11 +164,11 @@
 | 146 | `13e-pretender-index.js` | transport | 59 | 45 | 9 |
 | 147 | `13i-steward-inbox.js` | transport | 97 | 45 | 13 |
 | 148 | `13i1-steward-visits.js` | unclassified | 24 | 12 | 7 |
-| 149 | `13j-steward-tool-base.js` | transport | 147 | 70 | 18 |
+| 149 | `13j-steward-tool-base.js` | transport | 146 | 74 | 18 |
 | 150 | `13aa-steward-delivery.js` | unclassified | 14 | 39 | 7 |
-| 151 | `13k-steward-threads.js` | transport | 60 | 190 | 26 |
+| 151 | `13k-steward-threads.js` | transport | 60 | 191 | 26 |
 | 152 | `13l-steward-ops.js` | transport | 71 | 198 | 27 |
-| 153 | `13g-steward.js` | transport | 38 | 106 | 17 |
+| 153 | `13g-steward.js` | transport | 38 | 104 | 17 |
 | 154 | `13m-steward-runner-base.js` | transport | 60 | 34 | 10 |
 | 155 | `13n-steward-arbiter.js` | transport | 50 | 25 | 6 |
 | 156 | `13o-steward-runner-prompt.js` | transport | 29 | 77 | 20 |
@@ -184,9 +184,9 @@
 | 166 | `13o1-steward-agreements.js` | unclassified | 74 | 58 | 19 |
 | 167 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 168 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
-| 169 | `13k1-thread-memory.js` | unclassified | 24 | 61 | 15 |
+| 169 | `13k1-thread-memory.js` | unclassified | 24 | 62 | 15 |
 | 170 | `13r-event-stream.js` | transport | 29 | 26 | 10 |
-| 171 | `13s-scheduler.js` | transport | 98 | 67 | 13 |
+| 171 | `13s-scheduler.js` | transport | 98 | 68 | 13 |
 | 172 | `13t-steward-schedule.js` | transport | 43 | 86 | 14 |
 | 173 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 174 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
@@ -757,7 +757,7 @@
 | `10-context-governance.js` | `06h9-semantic-policy.js` | backward | `SemanticOriginalWindows` |
 | `10-context-governance.js` | `06ha-semantic-retrieval.js` | backward | `SemanticPolicyConsumers`, `SemanticRetrieval`, `SemanticWindowPolicy` |
 | `10-context-governance.js` | `06hb-semantic-runtime.js` | backward | `SemanticRuntimeTransportProof` |
-| `10-context-governance.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardTaintToolCall`, `turnResultStopped` |
+| `10-context-governance.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardTaintJoined`, `stewardTaintToolCall`, `stewardTaintWeak`, `turnResultStopped` |
 | `10-context-governance.js` | `06j-scheduler-core.js` | backward | `SchedulerHooks` |
 | `10-context-governance.js` | `06x-tool-batch.js` | backward | `ToolBatchHooks` |
 | `10-context-governance.js` | `06y-tool-directory.js` | backward | `historyToolCall`, `historyToolName` |
@@ -1367,7 +1367,7 @@
 | `13g-steward.js` | `12-tool-dispatch.js` | backward | `httpRequestTargetsWorkbench`, `jsonSchemaValueProblems` |
 | `13g-steward.js` | `13d-core-domain-routes.js` | backward | `SESSION_SEARCH_MIN_QUERY` |
 | `13g-steward.js` | `13i-steward-inbox.js` | backward | `startStewardInbox`, `stewardInboxRead`, `stewardInboxState`, `stopStewardInbox` |
-| `13g-steward.js` | `13j-steward-tool-base.js` | backward | `STEWARD_MEMORY_NEW_WINDOW_MS`, `STEWARD_SEARCH_LIMIT_DEFAULT`, `STEWARD_SEARCH_LIMIT_MAX`, `stewardAppendDecision`, `stewardClampInt`, `stewardDecisionsRead`, `stewardFail`, `stewardLastingHeard`, `stewardMarkTurnReadThreads`, `stewardMemoryScopeLabel`, `stewardMutateMemory`, `stewardPanelGate`, `stewardPreflightDecision`, `stewardQuickClosed`, `stewardReadMemoryStore`, `stewardReadSessionHead`, `stewardRightsNow`, `stewardThreadsOutside`, `stewardTurnHeardNow`, `stewardTurnTaintedBy` |
+| `13g-steward.js` | `13j-steward-tool-base.js` | backward | `STEWARD_MEMORY_NEW_WINDOW_MS`, `STEWARD_SEARCH_LIMIT_DEFAULT`, `STEWARD_SEARCH_LIMIT_MAX`, `stewardAppendDecision`, `stewardClampInt`, `stewardDecisionsRead`, `stewardFail`, `stewardMarkTurnReadThreads`, `stewardMemoryScopeLabel`, `stewardMutateMemory`, `stewardPanelGate`, `stewardPreflightDecision`, `stewardQuickClosed`, `stewardReadMemoryStore`, `stewardReadSessionHead`, `stewardRightsNow`, `stewardThreadsOutside`, `stewardTurnTaintedBy` |
 | `13g-steward.js` | `13k-steward-threads.js` | backward | `prepareModelThreadBatch`, `stewardEnrichInboxRows`, `stewardImplQuickAsk`, `stewardImplThreadBatchProposal`, `stewardImplThreadContinue`, `stewardImplThreadNew`, `stewardImplThreadNote`, `stewardImplThreadPermission`, `stewardImplThreadRead`, `stewardImplThreadRename`, `stewardImplThreadStatus`, `stewardImplThreadWorkspace`, `stewardImplThreadsRelated`, `stewardImplThreadsSearch`, `stewardQuickClose`, `stewardUnattendedByModel`, `stewardUserDirected`, `threadRelatedThreads`, `threadRelationsIndex` |
 | `13g-steward.js` | `13l-steward-ops.js` | backward | `STEWARD_RUN_TIGHTENING`, `stewardImplAuditTail`, `stewardImplConfigGet`, `stewardImplConfigSet`, `stewardImplDecide`, `stewardImplFileRead`, `stewardImplHealth`, `stewardImplInboxRead`, `stewardImplMemorySearch`, `stewardImplMemoryVeto`, `stewardImplMemoryWrite`, `stewardImplMissions`, `stewardImplNotify`, `stewardImplPlaybookDraft`, `stewardImplPlaybooks`, `stewardImplProviders`, `stewardImplRunAction`, `stewardImplRunsStatus`, `stewardImplSelfStatus`, `stewardImplSkillToggle`, `stewardImplSkills`, `stewardImplThreadArtifactRead`, `stewardImplUsage`, `stewardImplWebFetch`, `stewardImplWebSearch` |
 | `13h-steward-runner.js` | `00-boot.js` | backward | `SessionExecutionHooks`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `json` |
@@ -1430,7 +1430,7 @@
 | `13j-steward-tool-base.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `13j-steward-tool-base.js` | `06d-memory-domain.js` | backward | `cleanMemoryDate` |
 | `13j-steward-tool-base.js` | `06da-memory-folders.js` | backward | `MemoryFolderHooks`, `memoryFolderRows`, `memoryProjectOfKey`, `projectKeyForCwd`, `sameMemoryProject` |
-| `13j-steward-tool-base.js` | `06i-steward-core.js` | backward | `STEWARD_CONFIG_SECRET_PATTERN`, `STEWARD_EXEMPT_DELEGATION_WINDOW_MS`, `STEWARD_MEMORY_KINDS`, `STEWARD_MEMORY_LIMITS`, `STEWARD_NOTIFY_WINDOW_MS`, `STEWARD_SESSION_ID`, `StewardHooks`, `stewardChatModelAllowed`, `stewardClipSay`, `stewardForeignProjection`, `stewardGoesOut`, `stewardMemoryTerms`, `stewardRightsLevel`, `stewardSamePath`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardTurnTaint` |
+| `13j-steward-tool-base.js` | `06i-steward-core.js` | backward | `STEWARD_CONFIG_SECRET_PATTERN`, `STEWARD_EXEMPT_DELEGATION_WINDOW_MS`, `STEWARD_MEMORY_KINDS`, `STEWARD_MEMORY_LIMITS`, `STEWARD_NOTIFY_WINDOW_MS`, `STEWARD_SESSION_ID`, `STEWARD_TAINT_HEARD`, `StewardHooks`, `stewardChatModelAllowed`, `stewardClipSay`, `stewardForeignProjection`, `stewardFullyAuto`, `stewardGoesOut`, `stewardMemoryTerms`, `stewardRightsLevel`, `stewardSamePath`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardTaintJoined`, `stewardTaintWeak`, `stewardTurnTaint` |
 | `13j-steward-tool-base.js` | `06j-scheduler-core.js` | backward | `SchedulerHooks` |
 | `13j-steward-tool-base.js` | `08-agent-runs.js` | backward | `findChatProvider`, `providerName` |
 | `13j-steward-tool-base.js` | `10-context-governance.js` | backward | `providerTurnQuotaKey` |
@@ -1449,7 +1449,7 @@
 | `13k-steward-threads.js` | `06-provider-engine.js` | backward | `listPlaybooksWithAvailability`, `loadAllPlaybooks`, `normalizePlaybook` |
 | `13k-steward-threads.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
 | `13k-steward-threads.js` | `06d-memory-domain.js` | backward | `memoryIsExpired` |
-| `13k-steward-threads.js` | `06i-steward-core.js` | backward | `STEWARD_ANSWER_BASIS`, `STEWARD_BRIEF_LIMITS`, `STEWARD_DELIVERABLE_CHARS`, `STEWARD_EXEMPT_INPUT_CHARS`, `STEWARD_QUICK_ANSWER_CHARS`, `STEWARD_QUICK_KIND`, `STEWARD_QUICK_QUESTION_CHARS`, `STEWARD_SESSION_ID`, `STEWARD_WORKSPACE_TABLE_MAX`, `StewardHooks`, `buildStewardBrief`, `deriveStewardThreadState`, `stewardAsksYouForThread`, `stewardAssemblePlaybookPrompt`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardClipSay`, `stewardExemptExcerpt`, `stewardExemptHits`, `stewardExemptInputText`, `stewardExemptScanInput`, `stewardForeignProjection`, `stewardMayAct`, `stewardMayTightenTo`, `stewardOpenAiFallback`, `stewardPendingOneLine`, `stewardPermissionLabel`, `stewardPlaybookMissingInputs`, `stewardRight`, `stewardRightsLevel`, `stewardRuyiOwnedPath`, `stewardSamePath`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardStoppedRefusal`, `stewardStoppedTarget`, `stewardSwitches`, `stewardThreadAwaitingReview`, `stewardThreadDisplayLabel`, `stewardThreadEngineRoute`, `stewardThreadStateFromCard`, `stewardThreadStateFromHead`, `stewardWatchedThread`, `stewardWorkspaceLabels`, `stewardWorkspaceRootFor`, `turnResultStopped`, `waitReasonFor` |
+| `13k-steward-threads.js` | `06i-steward-core.js` | backward | `STEWARD_ANSWER_BASIS`, `STEWARD_BRIEF_LIMITS`, `STEWARD_DELIVERABLE_CHARS`, `STEWARD_EXEMPT_EXCERPT_CHARS`, `STEWARD_EXEMPT_INPUT_CHARS`, `STEWARD_QUICK_ANSWER_CHARS`, `STEWARD_QUICK_KIND`, `STEWARD_QUICK_QUESTION_CHARS`, `STEWARD_SESSION_ID`, `STEWARD_WORKSPACE_TABLE_MAX`, `StewardHooks`, `buildStewardBrief`, `deriveStewardThreadState`, `stewardAsksYouForThread`, `stewardAssemblePlaybookPrompt`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardClipSay`, `stewardExemptExcerpt`, `stewardExemptHits`, `stewardExemptInputText`, `stewardExemptScanInput`, `stewardForeignProjection`, `stewardMayAct`, `stewardMayTightenTo`, `stewardOpenAiFallback`, `stewardPendingOneLine`, `stewardPermissionLabel`, `stewardPlaybookMissingInputs`, `stewardRight`, `stewardRightsLevel`, `stewardRuyiOwnedPath`, `stewardSamePath`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardStoppedRefusal`, `stewardStoppedTarget`, `stewardSwitches`, `stewardThreadAwaitingReview`, `stewardThreadDisplayLabel`, `stewardThreadEngineRoute`, `stewardThreadStateFromCard`, `stewardThreadStateFromHead`, `stewardWatchedThread`, `stewardWorkspaceLabels`, `stewardWorkspaceRootFor`, `turnResultStopped`, `waitReasonFor` |
 | `13k-steward-threads.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID` |
 | `13k-steward-threads.js` | `08-agent-runs.js` | backward | `stewardThreadLastRunIncomplete` |
 | `13k-steward-threads.js` | `10-context-governance.js` | backward | `runSessionTurn` |
@@ -1474,7 +1474,7 @@
 | `13k1-thread-memory.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardRight`, `stewardRightsLevel`, `stewardSanitizeText` |
 | `13k1-thread-memory.js` | `13-http-router.js` | backward | `memorySelectionEntry` |
 | `13k1-thread-memory.js` | `13g-steward.js` | backward | `stewardToolHandler` |
-| `13k1-thread-memory.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardBasisOf`, `stewardFail`, `stewardMemoryScopeMatches`, `stewardMemoryScopeOf`, `stewardRawKind`, `stewardReadMemoryStore`, `stewardReadSessionHead`, `stewardThreadPermissionMode`, `stewardTurnTaintedBy` |
+| `13k1-thread-memory.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardBasisOf`, `stewardFail`, `stewardMemoryScopeMatches`, `stewardMemoryScopeOf`, `stewardRawKind`, `stewardReadMemoryStore`, `stewardReadSessionHead`, `stewardThreadPermissionMode`, `stewardTurnHeardOutside`, `stewardTurnTaintedBy` |
 | `13k1-thread-memory.js` | `13k-steward-threads.js` | backward | `stewardNotHandedOver` |
 | `13l-steward-ops.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `forEachUsageRow`, `fsp`, `makeId`, `nowIso`, `path`, `text`, `usageDayKey`, `usageDayKeyMemo` |
 | `13l-steward-ops.js` | `01-config.js` | backward | `ConfigPatchHooks`, `configValueEquals`, `normalizeConfig`, `readConfig`, `safeSessionId` |
@@ -1490,7 +1490,7 @@
 | `13l-steward-ops.js` | `06-provider-engine.js` | backward | `collectAudit`, `draftPlaybookFromSession`, `listPlaybooksWithAvailability`, `peekCapabilities`, `playbookReuseSources`, `secondFolderOf`, `toolRequirementsMet` |
 | `13l-steward-ops.js` | `06d-memory-domain.js` | backward | `cleanMemoryDate`, `memoryIsExpired`, `memoryProposalLooksSensitive` |
 | `13l-steward-ops.js` | `06h-retrieval-index.js` | backward | `retrievalTerms` |
-| `13l-steward-ops.js` | `06i-steward-core.js` | backward | `STEWARD_CATALOG_DESC_CHARS`, `STEWARD_CATALOG_ROWS`, `STEWARD_CONFIG_PRESS_ONLY`, `STEWARD_EXEMPT_CATEGORY_LABELS`, `STEWARD_EXEMPT_TAINT_CATEGORIES`, `STEWARD_EYES_CHARS`, `STEWARD_MEMORY_KINDS`, `STEWARD_MEMORY_LIMITS`, `STEWARD_NOTIFY_KINDS`, `STEWARD_NOTIFY_TEXT_CHARS`, `STEWARD_PERSONS_OWN_SAY`, `STEWARD_SESSION_ID`, `StewardHooks`, `isStewardToolName`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardChatCapableProvider`, `stewardChatModelAllowed`, `stewardConfigFreely`, `stewardConfigHelpFor`, `stewardConfigTierFor`, `stewardConfigTierNow`, `stewardExemptDelegationVerdict`, `stewardExemptHits`, `stewardExemptReason`, `stewardExemptRiskNote`, `stewardExemptScanInput`, `stewardFallbackProposal`, `stewardForeignProjection`, `stewardMayAct`, `stewardMemoryTerms`, `stewardPaidSubmissionReason`, `stewardPermissionLabel`, `stewardPermissionRank`, `stewardPersonsOwn`, `stewardRightsLevel`, `stewardSamePath`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardSettingScope`, `stewardStateLabel`, `stewardStoppedRefusal`, `stewardStoppedTarget`, `stewardSwitches`, `stewardTermJaccard`, `stewardThreadArtifactFiles`, `stewardWatchedThread`, `stewardWorkspaceRootFor`, `threadOriginOf` |
+| `13l-steward-ops.js` | `06i-steward-core.js` | backward | `STEWARD_CATALOG_DESC_CHARS`, `STEWARD_CATALOG_ROWS`, `STEWARD_CONFIG_PRESS_ONLY`, `STEWARD_EXEMPT_CATEGORY_LABELS`, `STEWARD_EXEMPT_TAINT_CATEGORIES`, `STEWARD_EYES_CHARS`, `STEWARD_MEMORY_KINDS`, `STEWARD_MEMORY_LIMITS`, `STEWARD_NOTIFY_KINDS`, `STEWARD_NOTIFY_TEXT_CHARS`, `STEWARD_PERSONS_OWN_SAY`, `STEWARD_SESSION_ID`, `StewardHooks`, `isStewardToolName`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardChatCapableProvider`, `stewardChatModelAllowed`, `stewardConfigFreely`, `stewardConfigHelpFor`, `stewardConfigTierFor`, `stewardConfigTierNow`, `stewardExemptDelegationVerdict`, `stewardExemptHits`, `stewardExemptReason`, `stewardExemptRiskNote`, `stewardExemptScanInput`, `stewardFallbackProposal`, `stewardForeignProjection`, `stewardFullyAuto`, `stewardMayAct`, `stewardMemoryTerms`, `stewardPaidSubmissionReason`, `stewardPermissionLabel`, `stewardPermissionRank`, `stewardPersonsOwn`, `stewardRightsLevel`, `stewardSamePath`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardSettingScope`, `stewardStateLabel`, `stewardStoppedRefusal`, `stewardStoppedTarget`, `stewardSwitches`, `stewardTermJaccard`, `stewardThreadArtifactFiles`, `stewardWatchedThread`, `stewardWorkspaceRootFor`, `threadOriginOf` |
 | `13l-steward-ops.js` | `07-autonomy.js` | backward | `activeAgentRuns`, `bridgedToolDisabledByPolicy`, `buildOpenAiTools`, `buildToolCatalog`, `httpRequestInternalTargetReason`, `nativeToolDisabledByPolicy`, `nativeToolGate`, `nativeToolTier`, `readAgentRunSnapshot`, `searchToolCatalog`, `webPayloadReason` |
 | `13l-steward-ops.js` | `08-agent-runs.js` | backward | `agentRunPermissionMode`, `classifyRunResumeTier`, `listAgentRuns` |
 | `13l-steward-ops.js` | `11-native-tools.js` | backward | `privacySourceMark`, `privacySourceViews`, `webFetch`, `webSearch` |
@@ -1501,7 +1501,7 @@
 | `13l-steward-ops.js` | `13e-pretender-index.js` | backward | `getPretenderProjectionIndex` |
 | `13l-steward-ops.js` | `13f-native-tool-schemas.js` | backward | `MCP_TOOLS` |
 | `13l-steward-ops.js` | `13i-steward-inbox.js` | backward | `stewardInboxPendingState`, `stewardInboxRead`, `stewardInboxState`, `stewardScheduledPermissionTurn`, `stewardThreadHandedOver` |
-| `13l-steward-ops.js` | `13j-steward-tool-base.js` | backward | `STEWARD_AUDIT_LIMIT_DEFAULT`, `STEWARD_AUDIT_LIMIT_MAX`, `STEWARD_MEMORY_MERGED_FROM_MAX`, `STEWARD_MISSIONS_LIMIT_DEFAULT`, `STEWARD_MISSIONS_LIMIT_MAX`, `STEWARD_PLAYBOOK_DRAFTS_PER_TURN`, `STEWARD_RUNS_MAX`, `stewardAnswerAsOwn`, `stewardAppendDecision`, `stewardBasisOf`, `stewardCarryTaint`, `stewardClampInt`, `stewardEngineOf`, `stewardExemptDelegatedLog`, `stewardExemptDelegationRecord`, `stewardExemptDelegationsInWindow`, `stewardExemptLiveTurn`, `stewardFail`, `stewardFillQuestionIds`, `stewardFreelyStops`, `stewardHeardBefore`, `stewardLiveTurnPermissionMode`, `stewardMarkTurnTainted`, `stewardMemoryScopeMatches`, `stewardMemoryScopeOf`, `stewardMutateMemory`, `stewardNormalizeMemoryScope`, `stewardNotifiesInWindow`, `stewardNotifyRecord`, `stewardOffersUndo`, `stewardOwnUsage`, `stewardRawKind`, `stewardReadBucket`, `stewardReadMemoryStore`, `stewardReadSessionHead`, `stewardSeatedByUser`, `stewardSpeaksEnglish`, `stewardTaintKeyOf`, `stewardTaintThread`, `stewardTaintUndeliverable`, `stewardThreadPermissionMode`, `stewardToolCallLine`, `stewardToolCallVerdict`, `stewardTurnHeardOutside`, `stewardTurnKeyOf`, `stewardTurnQuotaRefund`, `stewardTurnQuotaTake`, `stewardTurnTaintedBy`, `stewardUserViewingAsk` |
+| `13l-steward-ops.js` | `13j-steward-tool-base.js` | backward | `STEWARD_AUDIT_LIMIT_DEFAULT`, `STEWARD_AUDIT_LIMIT_MAX`, `STEWARD_MEMORY_MERGED_FROM_MAX`, `STEWARD_MISSIONS_LIMIT_DEFAULT`, `STEWARD_MISSIONS_LIMIT_MAX`, `STEWARD_PLAYBOOK_DRAFTS_PER_TURN`, `STEWARD_RUNS_MAX`, `stewardAnswerAsOwn`, `stewardAppendDecision`, `stewardBasisOf`, `stewardCarryTaint`, `stewardClampInt`, `stewardEngineOf`, `stewardExemptDelegatedLog`, `stewardExemptDelegationRecord`, `stewardExemptDelegationsInWindow`, `stewardExemptLiveTurn`, `stewardFail`, `stewardFillQuestionIds`, `stewardFreelyStops`, `stewardLiveTurnPermissionMode`, `stewardMarkTurnTainted`, `stewardMemoryScopeMatches`, `stewardMemoryScopeOf`, `stewardMutateMemory`, `stewardNormalizeMemoryScope`, `stewardNotifiesInWindow`, `stewardNotifyRecord`, `stewardOffersUndo`, `stewardOwnUsage`, `stewardRawKind`, `stewardReadBucket`, `stewardReadMemoryStore`, `stewardReadSessionHead`, `stewardSeatedByUser`, `stewardSpeaksEnglish`, `stewardTaintKeyOf`, `stewardTaintThread`, `stewardTaintUndeliverable`, `stewardThreadPermissionMode`, `stewardToolCallLine`, `stewardToolCallVerdict`, `stewardTurnHeardOutside`, `stewardTurnKeyOf`, `stewardTurnQuotaRefund`, `stewardTurnQuotaTake`, `stewardTurnTaintedBy`, `stewardUserViewingAsk` |
 | `13l-steward-ops.js` | `13k-steward-threads.js` | backward | `stewardAnswerGate`, `stewardExemptPendingSummary`, `stewardKnownWorkspaces`, `stewardMissionExists`, `stewardNotHandedOver`, `stewardPendingExecutionSummary`, `stewardResolveThreadCwd`, `stewardSkillWorkspace`, `stewardUserDirected`, `stewardViewedAskFail`, `stewardWorkspaceNameOf` |
 | `13l1-steward-resource-scope.js` | `04-permission-runtime.js` | backward | `buildMcpConnectorInventory`, `cachedMcpToolNames`, `resolveExternalMcpServers` |
 | `13l1-steward-resource-scope.js` | `06h-retrieval-index.js` | backward | `retrievalTerms` |
@@ -1573,11 +1573,11 @@
 | `13p-steward-runner-actions.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13p-steward-runner-actions.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `turnOutcomePending`, `turnSettlers` |
 | `13p-steward-runner-actions.js` | `06b-prompt-registry.js` | backward | `PROMPT_ZH`, `getPromptPack` |
-| `13p-steward-runner-actions.js` | `06i-steward-core.js` | backward | `STEWARD_EXEMPT_CATEGORY_LABELS`, `STEWARD_SESSION_ID`, `StewardHooks`, `stewardActConfirmSpec`, `stewardAsksYouForThread`, `stewardForeignProjection`, `stewardHumanizeIds`, `stewardMayAct`, `stewardPermissionLabel`, `stewardRight`, `stewardRightsLevel`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardStoppedRefusal`, `stewardStoppedTarget`, `stewardSwitches`, `stewardWatchedThread` |
+| `13p-steward-runner-actions.js` | `06i-steward-core.js` | backward | `STEWARD_EXEMPT_CATEGORY_LABELS`, `STEWARD_EXEMPT_EXCERPT_CHARS`, `STEWARD_SESSION_ID`, `StewardHooks`, `stewardActConfirmSpec`, `stewardAsksYouForThread`, `stewardForeignProjection`, `stewardHumanizeIds`, `stewardMayAct`, `stewardPermissionLabel`, `stewardRight`, `stewardRightsLevel`, `stewardSanitizeBlock`, `stewardSanitizeText`, `stewardStoppedRefusal`, `stewardStoppedTarget`, `stewardSwitches`, `stewardWatchedThread` |
 | `13p-steward-runner-actions.js` | `06j-scheduler-core.js` | backward | `SchedulerHooks`, `schedulerMayHaveExecuted` |
 | `13p-steward-runner-actions.js` | `13g-steward.js` | backward | `stewardStillMay`, `stewardTaintGateApplies` |
 | `13p-steward-runner-actions.js` | `13i-steward-inbox.js` | backward | `stewardThreadBackgroundBusy` |
-| `13p-steward-runner-actions.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardFail`, `stewardLastAssistantText`, `stewardLastingHeard`, `stewardPickedRoute`, `stewardQuickThread`, `stewardReadSessionHead`, `stewardThreadPermissionMode`, `stewardTurnTaintedBy` |
+| `13p-steward-runner-actions.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardFail`, `stewardLastAssistantText`, `stewardPickedRoute`, `stewardQuickThread`, `stewardReadSessionHead`, `stewardThreadPermissionMode`, `stewardTurnTaintedBy` |
 | `13p-steward-runner-actions.js` | `13k-steward-threads.js` | backward | `stewardPendingRecord` |
 | `13p-steward-runner-actions.js` | `13l-steward-ops.js` | backward | `stewardCheckFallbackPatch`, `stewardReadRunSnapshot`, `stewardRunResumeTier` |
 | `13p-steward-runner-actions.js` | `13m-steward-runner-base.js` | backward | `STEWARD_ACTION_HOOKS`, `STEWARD_ACTS_MAX`, `STEWARD_ACT_CONFIRM_LABEL_MAX`, `STEWARD_ACT_LABEL_MAX`, `STEWARD_CONTINUE_FRESH_MS`, `STEWARD_CONTINUE_PROMPT`, `STEWARD_FAILED_EN`, `STEWARD_INBOX_DELIVERABLE_CHARS`, `STEWARD_INBOX_EVENTS_PER_TURN`, `STEWARD_INBOX_EVENT_CHARS`, `STEWARD_INBOX_MESSAGE_CHARS`, `STEWARD_INTERRUPTED_PROMPT`, `STEWARD_PLAIN_STATES`, `STEWARD_PLAIN_TOOL_NAMES`, `STEWARD_SELF_SERVE_ATTEMPT_MAX`, `STEWARD_SELF_SERVE_RETRY_WINDOW_MS`, `STEWARD_TOOL_LABELS_EN`, `STEWARD_TURN_DAY_MS`, `STEWARD_TURN_WINDOW_MS`, `stewardFailureExplain`, `stewardRunnerRuntime` |
@@ -1640,7 +1640,7 @@
 | `13s-scheduler.js` | `02d-session-overrides.js` | backward | `liveSessionPermissionMode` |
 | `13s-scheduler.js` | `02e-session-engine-route.js` | backward | `isModelRefusal` |
 | `13s-scheduler.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `stopSession`, `turnSettlers` |
-| `13s-scheduler.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardAssemblePlaybookPrompt`, `stewardComposeRelay`, `stewardPermissionRank`, `turnResultStopped` |
+| `13s-scheduler.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardAssemblePlaybookPrompt`, `stewardComposeRelay`, `stewardPermissionRank`, `stewardTaintJoined`, `turnResultStopped` |
 | `13s-scheduler.js` | `06j-scheduler-core.js` | backward | `SCHEDULER_CARRIED_ON`, `SCHEDULER_LIMITS`, `SCHEDULER_MAY_HAVE_EXECUTED`, `SCHEDULER_NOT_STARTED`, `SCHEDULER_OUTCOMES`, `SCHEDULER_PHASES`, `SCHEDULER_WITHDRAWN`, `SchedulerHooks`, `describeSchedule`, `missedOccurrence`, `nextFireAt`, `normalizeSchedulerTask`, `occurrenceKey`, `schedulerFail`, `schedulerLocalMs`, `schedulerRunsOfDay`, `schedulerZoneParts` |
 | `13s-scheduler.js` | `07-autonomy.js` | backward | `schedulerAskWaitSessions` |
 | `13s-scheduler.js` | `10-context-governance.js` | backward | `runSessionTurn` |

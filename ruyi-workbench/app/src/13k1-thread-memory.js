@@ -93,7 +93,7 @@ async function storeThreadMemories(sessionId, changes, cwd, registry) {
 //   'press'  'careful': a button each time.
 // What he read from outside in the same turn is held before this: 13g STEWARD_TAINT_GATED_TOOLS for the tool; a list that goes along with a new thread or a
 // message is left out then, also when the person presses the button for the thread: that button does not say what is in the list.
-const stewardMemoryAct = (config, ctx) => (stewardRight('memory', stewardRightsLevel(config), { pressed: ctx?.userPressed === true }) === 'do' && (ctx?.userPressed === true || !stewardTurnHeardOutside(ctx, config).length) ? 'do' : stewardRightsLevel(config) === 'careful' ? 'press' : ctx?.opening === true ? 'do' : 'ask');
+const stewardMemoryAct = (config, ctx, pressed = ctx?.userPressed === true) => (stewardRight('memory', stewardRightsLevel(config), { pressed }) === 'do' && (pressed || !stewardTurnHeardOutside(ctx, config).length) ? 'do' : stewardRightsLevel(config) === 'careful' ? 'press' : ctx?.opening === true ? 'do' : 'ask');
 const STEWARD_MEMORY_SKIPPED = Object.freeze({ excluded_by_person: '用户说过不给这条线程,只有他自己能在线程的「记忆」里点「还是给它」', pinned_by_person: '这是用户自己加的,你拿不掉', not_pinned: '本来就没有专门给它',
   fixed_by_person: '这条线程的记忆是用户亲手选定的,你不能加', memory_off: '用户把这条线程的记忆关掉了', too_many: '这条线程的记忆已经满了', not_found: '没有这条记忆,或者它过期了、是别的项目的、像密码', not_changed: '已经是这样了', changed_meanwhile: '这条线程刚被撤回过,没有改成',
   read_from_outside: '这一回合读过外部内容,没有替这条线程加记忆', ask_first: '记忆没有加:这要用户点头。要加就用 steward_thread_memory_set 做成按钮交给他', not_delivered: '话没有递到,记忆也就没有加', unreadable: '这次没能读到记忆,一条都没加' });

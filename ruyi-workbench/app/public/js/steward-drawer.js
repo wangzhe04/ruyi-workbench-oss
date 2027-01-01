@@ -5,9 +5,6 @@ import { getLocale } from './i18n.js';
 import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, validExecutionSnapshot, validExecutionObservation } from './run-health.js';
 // 失败常常是 409 的结构化信封，直接 String() 会把整个 JSON 打进抽屉那行小字，所以要 apiErrorInfo。
 import { apiErrorInfo } from './net.js';
-import { isNextLook } from './look.js';
-import { createQuietChoices } from './quiet-choices.js';
-import { rowWord } from './rail-rows.js';
 import { namedQuestion } from './direct-question.js';
 import { roundsHeld } from './thread-opening.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
@@ -501,7 +498,7 @@ export function stewardAcceptanceText(group, translate, keys) {
 
 // 右栏此刻该不该留在这条线程上：正摆着一件要你决定的事，或你正在它的框里写、正在它的卡片上选。看板不替你换（staysPut）；
 // 管家自己换的（事件带 auto）也不换（yields）。同一个事件有两处监听，问到的要是同一个答案：先问到的那一处记在事件上。
-function stayRule(open, pendingType, busy) {
+export function stayRule(open, pendingType, busy) {
   const staysPut = () => Boolean(open() && (['permission', 'question', 'plan', 'pool'].includes(String(pendingType() || '')) || busy()));
   return { staysPut, yields: detail => Boolean(detail?.auto && (detail.stays ??= staysPut())) };
 }
@@ -619,44 +616,6 @@ function renderUpNext(tasks, t) {
   return rows.length;
 }
 
-// The new look (3.5). The drawer lies over the stage, unless it is docked beside it: what is covered takes no keys.
-function coverStage(drawer, stage, docked) {
-  if (!drawer || !stage || !(isNextLook() || stage.hasAttribute('data-covered'))) return;
-  const covered = isNextLook() && !docked && !drawer.hidden;
-  stage.toggleAttribute('data-covered', covered); stage.inert = covered;
-}
-// Where the keyboard goes back to when the drawer shuts. Choosing a thread closes the task list and hides its row: then it is the button of the list.
-function openerOf(drawer, tasks, active, before) {
-  if (!isNextLook() || drawer.contains(active)) return before;
-  return tasks?.getAttribute('aria-expanded') === 'true' ? tasks : active?.closest('.look-return button, .look-return-more button, .steward-board-thread-title, #appSideToggleBtn');
-}
-// true: this Escape is not for the drawer as a whole. It belongs to something above it, or folds what is open in it.
-function escapeStays(event, drawer, page) {
-  if (!isNextLook()) return false;
-  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !drawer.checkVisibility({ visibilityProperty: true })) return true;
-  if (page.querySelector('.steward-shield-menu:not([hidden]), .steward-chip-menu:not([hidden]), .steward-target-picker:not([hidden])')) return true;
-  event.preventDefault();
-  const more = drawer.querySelector('.look-show-thread[aria-expanded="true"]');
-  if (!more) return false;
-  event.stopPropagation(); more.click(); more.focus(); return true;
-}
-
-// 新样子里与左栏、工作台说同一套词（rail-rows.js 的 rowWord：失败、做完了、等你……）；那边没有话说的几档照旧。
-const nextStateWord = (row, value) => (isNextLook() ? rowWord(row || {}, value, false).word : '');
-// 模型与权限两句和工作台说得一样（quiet-choices.js 的 value）；菜单还是这一栏原来那两张，服务商收在模型菜单里。
-function nextQuiet(t, state, api) {
-  const said = createQuietChoices({ t, state, api });
-  return () => (isNextLook() ? { value: said.value, menu: () => false } : null);
-}
-function syncResultsWord(tab, t) {   // 与工作台右栏同一个词
-  const key = isNextLook() ? 'look.side.result' : 'tool.artifacts';
-  if (tab && tab.dataset.i18n !== key) { tab.dataset.i18n = key; tab.textContent = t(key); }
-}
-function mountChips(chips, host) {
-  chips.mount(host);
-  for (const chip of host.querySelectorAll('[data-chip]')) chip.parentElement.dataset.wrap = chip.dataset.chip;   // 新样子按它排序、收掉引擎那一枚
-}
-
 export function createStewardDrawer({
   api = async () => null,
   state = null,
@@ -665,7 +624,7 @@ export function createStewardDrawer({
   applyShellMode = null,
   openSession = async () => {},
 } = {}) {
-  let sessionId = '', opener = null;
+  let sessionId = '';
   let pendingAskFocus = '', titleFocusFor = '';
   let session = null, drawnTalk = null;   // GET /api/sessions/:id 的 session；画上屏的是哪一份（左栏据此说「看过了」，rail-rows.js）
   let sessionExecution;           // undefined = unknown, null = explicitly observed idle, object = execution owner.
@@ -718,7 +677,7 @@ export function createStewardDrawer({
   const askWords = createAskWords({ byId, now: () => askOfBox(asksYouNow(), pendingForThread) });
 
   const chips = createQuickSwitchChips({
-    api, t, state, quiet: nextQuiet(t, state, api),
+    api, t, state,
     // chip 改完立即回填：PATCH 的响应已经把新 session 交回来了，这里只需把抽屉其它面刷新一遍。
     onChanged: next => { if (next?.id === sessionId) { threadReadSeq++; session = next; renderAll(); } },
   }), modelLine = createModelLine({ host: () => byId('stewardDrawerModelLine'), t, session: () => session, config: () => state?.config, choose: () => chips.open('model'), connect: () => openServices(), hasModels: () => chatProviders(state?.config).length > 0 });
@@ -761,7 +720,7 @@ export function createStewardDrawer({
   // 抽屉的态来自 mission-state.js 的六个值，比共享表多 dispatching／quick_ask 两档，回落是为了
   // 不把它们说丢。两条路都不在本文件里写任何一个五态字面量。
   function stateLabel(value, row) {
-    if (!value) return ''; const word = nextStateWord(row, value); if (word) return t(word);
+    if (!value) return '';
     return t(stewardThreadStateKey(value) || `mission.state.${value}`);
   }
 
@@ -1361,7 +1320,7 @@ export function createStewardDrawer({
     // 以为要打完字才算数（真机上那两枚「允许／拒绝」就是这么被当成背景的）。
     if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool' || kind === 'question' && !questionTakesWords(pendingForThread);
     // 换了一条要你决定的事，或同一条的说法变了：那一小会儿按了不算（prompt-press.js）。
-    const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete), isNextLook()].join('|');
+    const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete)].join('|');
     if (signature !== askSignature && (kind === 'permission' || askSignature)) press.changed();
     askSignature = signature;
     // 按钮没变就不重摆：重摆一次，正按着的那一下和键盘焦点就落空了。
@@ -1370,7 +1329,7 @@ export function createStewardDrawer({
     askPainted = key; clear(options);
     for (const reply of replies) {
       // 屏上没写全就不给「允许」：换成「看详情」，打开工作台那一个弹窗。
-      if (reply.kind === 'permission' && reply.behavior === 'allow' && (isNextLook() || !view?.complete)) {
+      if (reply.kind === 'permission' && reply.behavior === 'allow' && !view?.complete) {
         const details = Object.assign(el('button', 'steward-drawer-reply', t('promptQueue.row.details')), { type: 'button' });
         details.dataset.replyKind = 'details';
         const raw = request && { type: 'permission', sessionId, title: request.title, requestedAt: Date.parse(request.requestedAt) || 0, deadlineAt: Number(request.deadlineAt) || 0, payload: { ...request, requestId: reply.interventionId } };
@@ -1438,14 +1397,13 @@ export function createStewardDrawer({
   // 读屏也先念出问的是什么。3.2 起不再直接落在「允许」上：焦点由重画交付，时刻不是用户挑的（开机约 6 秒后那一拍就会），
   // 一下冲着别处去的回车就批了。
   // 不加任何计时器（本件契约是抽屉零 setTimeout）：renderAll 已经把卡片画完了才轮到这里。
-  // seat: the new look (3.5) draws what it asks in a piece of its own (ask-seats.js).
   function focusAsk() {
-    const seat = doc()?.querySelector?.('.look-asked[data-at="side"]'), section = seat || byId('stewardDrawerAsk');
+    const section = byId('stewardDrawerAsk');
     if (!section || section.hidden) return false;
     try { if (typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'nearest' }); }
     catch { /* 老浏览器不支持 options 形参，滚不动不影响下面的聚焦 */ }
-    const input = seat ? seat.querySelector('[data-focus="own"]') : byId('stewardDrawerAskInput');
-    const answer = seat ? null : byId('stewardDrawerAskAnswer');
+    const input = byId('stewardDrawerAskInput');
+    const answer = byId('stewardDrawerAskAnswer');
     const target = (input && !(answer && answer.hidden)) ? input : section;
     if (target === section) section.tabIndex = -1;
     if (typeof target.focus !== 'function') return false;
@@ -1786,7 +1744,7 @@ export function createStewardDrawer({
   }
   function renderAll() {
     const held = cardHeld() ? doc().activeElement : null;
-    renderHealth(); syncResultsWord(byId('stewardPageTabArtifacts'), t);
+    renderHealth();
     renderChips();
     renderHead();
     renderMeta();
@@ -2191,10 +2149,10 @@ export function createStewardDrawer({
   // 修前这里还判一次宽度：那是浮层时代留下的，docked 本来就只在宽屏成立（syncNow 的 wideEnough
   // 是唯一那道宽度门），再判一次是第二处判据。
   function applyModal() {
-    const drawer = byId('stewardDrawer'); coverStage(drawer, byId('stewardStage'), mountMode === 'docked');
+    const drawer = byId('stewardDrawer');
     if (!drawer || drawer.hidden) return;
     if (mountMode === 'docked') drawer.removeAttribute('aria-modal');
-    else drawer.setAttribute('aria-modal', 'true'); if (isNextLook()) drawer.removeAttribute('aria-modal');   // there it leaves the list or the top line in use beside it
+    else drawer.setAttribute('aria-modal', 'true');
   }
 
   // 117h：换挂法 = 把【同一个】 #stewardDrawer 节点搬到另一个父节点下，并打上 data-mount 供样式层
@@ -2270,7 +2228,7 @@ export function createStewardDrawer({
     const wantFocus = opts && opts.focus === true ? true : (opts && opts.focus === false ? false : !userIsTyping() && !focusInOtherDialog());
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
-    if (!drawer) return; opener = openerOf(drawer, byId('railOpenBtn'), doc().activeElement, opener);
+    if (!drawer) return;
     pendingAskFocus = ''; quoteShownAt = 0;
     const sameOpen = sessionId === id && !loading && Boolean(session);
     const keep = sameOpen ? captureFrame()
@@ -2329,8 +2287,8 @@ export function createStewardDrawer({
   function closeDrawer({ focusComposer = false } = {}) {
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
-    const wasOpen = isOpen(), back = opener; opener = null;
-    if (drawer) { drawer.hidden = true; drawer.removeAttribute('aria-modal'); delete drawer.dataset.sessionId; if (isNextLook()) applyModal(); }
+    const wasOpen = isOpen();
+    if (drawer) { drawer.hidden = true; drawer.removeAttribute('aria-modal'); delete drawer.dataset.sessionId; }
     if (shell) delete shell.dataset.drawer;
     chips.closeMenu();
     for (const media of drawer?.querySelectorAll?.('video, audio') || []) media.pause();   // 收起来的一栏不该还在出声
@@ -2344,7 +2302,7 @@ export function createStewardDrawer({
     // 117h：docked 那一份被关掉 = 用户「关掉」了「现在这一件」（Esc 与 × 也算），本机偏好由
     // steward-board.js 记；抽屉自己不认识 localStorage。
     if (wasOpen) { try { onClosed(mountMode); } catch { /* 宿主收摊失败不该把抽屉留在半开 */ } }
-    if (wasOpen && back?.isConnected && back.getClientRects().length && isNextLook() && isStewardMode()) return void back.focus({ preventScroll: true }); else if (!focusComposer) return;
+    if (!focusComposer) return;
     const input = byId('stewardComposerInput');
     if (input && typeof input.focus === 'function') input.focus();
   }
@@ -2396,7 +2354,7 @@ export function createStewardDrawer({
 
   function bindStewardDrawer() {
     const chipsHost = byId('stewardDrawerChips');
-    if (chipsHost) mountChips(chips, chipsHost);
+    if (chipsHost) chips.mount(chipsHost);
     gradeFootActions();
 
     // 切语言:抽屉里的状态句、快捷回复、验收行都是画出来的文字,开着时按手上的数据原样重画(不重新取数)。
@@ -2437,7 +2395,7 @@ export function createStewardDrawer({
       document_.addEventListener('keydown', event => {
         // 第三波 M3：弹窗（快捷键／权限／设置…）叠在抽屉上时，这一下 Esc 是给弹窗的 —— 先前无条件收抽屉并 stopPropagation，
         // window 上关弹窗的那一处收不到，焦点还被抢回弹窗背后的输入框；要按第二下才关得掉弹窗。
-        if (event.key === 'Escape' && isOpen()) { if (inRailField(event.target) || document_.querySelector('.modal-backdrop:not(.hidden)') || escapeStays(event, byId('stewardDrawer'), document_)) return; event.stopPropagation(); closeDrawer({ focusComposer: true }); }
+        if (event.key === 'Escape' && isOpen()) { if (inRailField(event.target) || document_.querySelector('.modal-backdrop:not(.hidden)')) return; event.stopPropagation(); closeDrawer({ focusComposer: true }); }
       });
       document_.addEventListener('visibilitychange', syncPolling);
     }

@@ -76,7 +76,7 @@ const PAYLOAD_FILES = [
   'app/public/js/look-places.js',
   'app/public/js/page-marks.js',
   'app/public/js/look-talk.js',
-  'app/public/js/progress-list.js',
+  'app/public/js/progress-list.js', 'app/public/js/beside.js', 'app/public/js/thread-beside.js',
   'app/public/js/look-time.js',
   'app/public/js/new-task.js',
   'app/public/js/look-side.js',
