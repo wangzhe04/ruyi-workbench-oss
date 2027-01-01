@@ -719,6 +719,23 @@ describe('[E] 3.1 走查:智能自动下删单个文件也停下来问(P0)', () 
     assert.equal(I.toolIsRevertible('file_delete'), true, '名字级承诺;超限的那一类在执行点就不删,不会落成「撤不回的删除」');
     assert.equal(I.nativeToolGate('default', 'edit', 'file_delete', { path: 'notes.md' }), 'ask', '每步都问档照旧问');
   });
+  it('4.0:在别的程序里按收不回的按钮 —— 说一句「不保存」,没存的字就没了;智能自动先问,管家不代批', () => {
+    const tool = name => 'ai-computer-control__' + name, gate = (name, input) => I.nativeToolGate('auto', 'exec', tool(name), input);
+    const final = { 不保存: 'delete_data', '不保存(N)': 'delete_data', 删除: 'delete_data', 清空回收站: 'delete_data', "Don't Save": 'delete_data', 'Delete all': 'delete_data', 发送: 'outbound_send', 提交: 'outbound_send', 付款: 'outbound_send', Send: 'outbound_send', 'Place order': 'outbound_send' };
+    for (const [name, category] of Object.entries(final)) {
+      for (const [what, input] of [['ui_step', { window: '记事本', name }], ['ui_step', { name, action: 'invoke' }], ['ui_invoke', { action: 'click', name }], ['ocr_click', { text: name }], ['batch_actions', { actions: [{ tool: 'ui_step', args: { name } }] }]]) {
+        assert.equal(gate(what, input), 'ask', `${what} ${name}`);
+        assert.deepEqual(I.stewardExemptHits(tool(what), input).hits[0], { by: 'structured_press', category, floor: true }, `${what} ${name}`);
+      }
+      assert.equal(I.nativeToolGate('bypass', 'exec', tool('ui_step'), { name }), 'allow', '全部放行档照旧');
+    }
+    for (const name of ['保存', '取消', '确定', '是', '删除线', '发件箱', '查找和替换', 'Save', 'Sender', 'Payments']) assert.equal(gate('ui_step', { name }), 'allow', name);
+    for (const input of [{ name: '删除原因', action: 'set_value', text: '重复了' }, { name: '发送时间', action: 'expand' }, { name: '姓名', action: 'set_value', text: '不保存' }]) assert.equal(gate('ui_step', input), 'allow', JSON.stringify(input));
+    // 桌面控制在一串步骤里碰到同样的字就停(ui_steps.py 的 _FINAL):这里认的,那边都认。
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control', 'src', 'ai_computer_control', 'tools', 'ui_steps.py'), 'utf8');
+    const there = new RegExp([.../_FINAL = re\.compile\(([\s\S]*?), re\.IGNORECASE\)/.exec(source)[1].matchAll(/r"([^"]*)"/g)].map(row => row[1]).join(''), 'i');
+    for (const name of Object.keys(final)) assert.match(name, there, name);
+  });
   it('复核第二轮(重大):代叫 / 批量派发到达的删文件工具按目标判 —— structured_delete / 删数据,管家不代批(恒按绝对目标);同一根因的名字判据与结构化对外写一并修', () => {
     const forms = [
       ['tool_invoke_exec', { name: 'ai-computer-control__delete_file', arguments: { path: 'notes.md' } }],

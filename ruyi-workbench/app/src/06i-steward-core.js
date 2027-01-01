@@ -918,6 +918,18 @@ function stewardExemptStructuredClose(call) {
   return /^(?:kill|stop|terminate|end)_(?:process(?:es)?|programs?|app(?:lication)?s?)$/i.test(stewardExemptBareName(call && call.name))
     && args.pid == null && args.processId == null && args.name != null;
 }
+// 4.0:在别的程序里按一个收不回的按钮(不保存、删除、发送、付款)。智能自动答应过「删数据、对外发送会停下来问」,以前只看命令和文件工具:
+// 说一句「不保存」,没存的字就没了。只认按钮上的字,只认按下去;填字、展开、选一行不算。字表跟桌面控制 ui_steps.py 的 _FINAL 走(它在一串步骤里碰到就停),
+// 少了「替换、覆盖、注销、退订」这几个常是菜单名的。底线:管家不代批。
+const STEWARD_FINAL_PRESS = Object.freeze([
+  ['delete_data', /删除(?!线)|移除|清空|格式化|不保存|放弃|卸载|\b(?:deletes?|remove|erase|discard|don.?t save|uninstall)\b/i],
+  ['outbound_send', /发送|发出|发布|发表|提交|付款|支付|购买|下单|结算|转账|汇款|退款|\b(?:send|submit|publish|pay|pay now|buy|purchase|donate|check ?out|transfer|(?:place|confirm) (?:the |my |your )?order|order now)\b|^post\b/i],
+]);
+function stewardExemptFinalPress(call) {
+  const tool = stewardExemptBareName(call && call.name), args = call && call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {};
+  const press = ['ui_step', 'ui_invoke'].includes(tool) && /^(?:invoke|click|press|)$/i.test(String(args.action ?? '').trim()), words = String((press ? args.name : tool === 'ocr_click' ? args.text : '') ?? '').slice(0, 200);
+  return STEWARD_FINAL_PRESS.find(([, what]) => what.test(words))?.[0] || '';
+}
 function stewardExemptBareName(toolName) {
   return String(toolName == null ? '' : toolName).replace(/^.*__/, '');
 }
@@ -1787,6 +1799,7 @@ function stewardSingleDeleteLocate(cmdText, patterns) {
 //   by       —— 'tool_name'(名字就在清单里)/ 'structured_write'(结构化入参里的写型 HTTP 方法)/
 //               'structured_delete'(3.1:桥接的删文件工具,见 stewardExemptStructuredDelete)/
 //               'structured_close'(桥接的按名字关程序,见 stewardExemptStructuredClose)/
+//               'structured_press'(在别的程序里按收不回的按钮,见 stewardExemptFinalPress)/
 //               'command_text'(命令文本命中上面六组之一);三种名字判据对代叫目标与批量派发的每一步同样适用(stewardExemptCallTree)。
 //   category —— STEWARD_EXEMPT_CATEGORY_LABELS 的键;工具名命中时为 null(名字本身就说明了是什么动作,
 //               消息里直接点名工具)。结构化对外写归「对外发送」。
@@ -1824,6 +1837,7 @@ function stewardExemptHits(toolName, input) {
   const structuredDelete = tree.calls.some(call => stewardExemptStructuredDelete(call.name));
   if (structuredDelete) hits.push({ by: 'structured_delete', category: 'delete_data', floor: false });
   if (tree.calls.some(stewardExemptStructuredClose)) hits.push({ by: 'structured_close', category: 'close_program', floor: false });
+  for (const category of new Set(tree.calls.map(stewardExemptFinalPress).filter(Boolean))) hits.push({ by: 'structured_press', category, floor: true });
   const scanNote = { truncated: false };
   const full = stewardExemptInputText(input, 0, scanNote);
   const composed = full.slice(0, STEWARD_EXEMPT_INPUT_CHARS);
