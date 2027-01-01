@@ -35,19 +35,23 @@ function watch(host) {
   host.addEventListener('animationend', event => { if (ONCE[event.animationName]) host.classList.remove(ONCE[event.animationName]); });
   host.addEventListener('animationstart', repeat);
 }
-// 会重复的动作（眨眼、看一眼、抬一下）只有动的那一段是动画，播完再把它拨回去：离下一轮还差多久，就从负多久走起。
+// 会重复的动作（眨眼、看一眼、抬一下）只有动的那一段是动画，播完再把它排到下一轮：从这一轮开始的时刻往后整数轮，已经错过的跳过。
 // 中间那几秒没有动画在跑，浏览器不用每一帧重算样式；不用计时器，页面藏起来、动作被别的状态换掉时它自己就停了。
+// 页面藏着或卡住时，一段动作可能没被画出来就播完了，开始和结束这时才一起报到：播完的也要接着排（样式里的 forwards 让它还找得到），
+// 也不能从「知道它播完」那一刻算起，不然几个动作会挤到一起。
 const repeating = new WeakSet();
 function repeat({ target, animationName }) {
   const every = Number(getComputedStyle(target).getPropertyValue('--sa-every'));
   const one = every > 0 && !ONCE[animationName] && target.getAnimations?.().find(animation => animation.animationName === animationName);
   if (!one || repeating.has(one)) return;
   repeating.add(one);
-  one.addEventListener('finish', () => {
-    if (!target.isConnected) return;
-    const { endTime } = one.effect.getComputedTiming();
-    one.play(); one.currentTime = endTime - every;
-  });
+  const again = () => {
+    if (!target.isConnected || one.playState !== 'finished') return;   // 已经排好下一轮的那一段，它的 finish 还可能再到一次
+    const { delay, endTime } = one.effect.getComputedTiming(), now = document.timeline.currentTime, began = one.startTime ?? now - endTime;
+    one.play(); one.startTime = began + every * Math.max(1, Math.ceil((now - began - delay) / every));
+  };
+  one.addEventListener('finish', again);
+  if (one.playState === 'finished') again();
 }
 function playOnce(host, name) {
   watch(host);

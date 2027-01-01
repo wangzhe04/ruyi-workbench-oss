@@ -100,6 +100,12 @@ const said = value => JSON.stringify(value).slice(0, 600);
     // One blink is played to its end by hand: it is planned again for one round later, with the same rest before it.
     const later = await fx.evaluate(`(async () => { const eye = [...document.querySelectorAll('.steward-avatar .sa-eye')].find(node => node.getAnimations().length), blink = eye.getAnimations()[0], end = blink.effect.getComputedTiming().endTime; blink.currentTime = end - 30; for (let i = 0; i < 100 && blink.currentTime > 0; i++) await new Promise(go => setTimeout(go, 20)); return { state: blink.playState, left: Math.round((end - blink.currentTime) / 100) / 10 }; })()`);
     ok(later.state === 'running' && later.left > 9 && later.left <= 9.6, `D2 after a blink the next one ends 9.6 seconds later (${said(later)})`);
+    // The page is held over a whole blink (a tab that is away does the same): start and end are told together, and the next blink comes all the same, one round after this one.
+    const held = await fx.evaluate(`(async () => { const { showStewardFigure } = await import('/js/steward-avatar.js'), host = Object.assign(document.createElement('div'), { className: 'steward-avatar', style: 'position:fixed;top:0;left:0;z-index:9999' }), frame = () => new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go)));
+      document.body.append(host); showStewardFigure(host, 'idle'); await frame(); const eye = host.querySelector('.sa-eye'), blink = eye.getAnimations()[0], told = []; await blink.ready; for (const name of ['animationstart', 'animationend']) host.addEventListener(name, event => { if (event.target === eye) told.push([name, performance.now()]); });
+      blink.currentTime = blink.effect.getComputedTiming().delay - 60; for (const until = performance.now() + 700; performance.now() < until;); await new Promise(go => setTimeout(go, 300)); const now = eye.getAnimations()[0], end = now?.effect.getComputedTiming().endTime;
+      const out = { told: told.slice(0, 2).map(one => one[0]), together: told.length > 1 && told[1][1] - told[0][1] < 50, state: now?.playState, left: now && Math.round((end - now.currentTime) / 100) / 10 }; host.remove(); return out; })()`);
+    ok(held.together && held.state === 'running' && held.left > 8 && held.left <= 9.6, `D3 a blink that nobody saw does not end the blinking (${said(held)})`);
     ok(!fx.exceptions.length, `E no script has failed ${said(fx.exceptions)}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); } finally { if (fx) await fx.close(); }
   t.done({ exit: true });
