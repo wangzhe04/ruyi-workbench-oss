@@ -75,7 +75,7 @@ test('one piece that could not be heard: the end is asked for as a whole, nothin
 
 test('switched off while the words of a sentence are on their way: they still come, as the words of something that is over', async () => {
   let answer; const e = ear({ partial: false, answer: () => new Promise(done => { answer = done; }) }); await e.it.open(); e.it.hold(); await e.voice(900); e.it.release(); await settle(); e.it.shut(); answer('把标题改短'); await settle(); await settle(); assert.deepEqual(e.log, ['start', 'late:把标题改短']); assert.equal(e.asked.length, 1);
-  let half; const open = ear({ answer: () => new Promise(done => { half = done; }) }); await open.it.open(); await open.voice(1500); open.it.shut(); half?.('把标'); await settle(); await settle(); assert.ok(!open.log.some(row => row.startsWith('late')), 'what was only being said is none of it');
+  let half; const open = ear({ answer: () => new Promise(done => { half = done; }) }); await open.it.open(); await open.voice(1500); open.it.shut(); half?.('把标'); await settle(); await settle(); assert.equal(open.log.at(-1), 'late:把标', 'it was sent while it was being said, and nothing is sent after that'); assert.equal(open.asked.length, 1);
 });
 
 test('closed at once, and the sentence that had ended still gets its words; opened again, it goes on', async () => {

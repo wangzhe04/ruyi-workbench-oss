@@ -91,7 +91,7 @@ export function createTalkEar({ hear, on, partial = true, media = globalThis.nav
     const began = now(), life = age;
     try {
       const text = String(await hear(wavBlobFromPcm(audio, TALK_RATE), { last: Boolean(first), one: mine }) || '').trim();
-      if (life !== age) { if (first && text) on.late?.(first, text); return; }        // shut meanwhile: the sentence had been sent already
+      if (life !== age) { if (text) on.late?.(mine, text); return; }        // shut meanwhile: this had been sent already
       took = now() - began; fails = 0;
       mine.covered = upTo; mine.text = text;
       if (!first) on.words?.(mine, text, { settled: mine === one ? lull() && gate.voiceEnd <= upTo : upTo >= mine.voiceEnd });

@@ -83,9 +83,13 @@ export function createTalkFace({ t, seat, field = () => null, onTargets, later =
     },
     note, targets,
     // Words that nobody was given stay with the person: in the box, to be changed and sent by hand.
-    keep(text) {
+    // half: its first words, which stand there already. When they do not any more, they were changed or sent, and that counts.
+    keep(text, half = '') {
       const into = seat()?.field || field(); if (!into) return;          // the look may have been changed just now: the box is there all the same
-      into.value = [String(into.value || '').trimEnd(), text].filter(Boolean).join('\n');
+      const stands = String(into.value || '').trimEnd(), lines = stands.split('\n'), at = lines.lastIndexOf(half);
+      if (half && at < 0) return;
+      if (half) lines[at] = text;
+      into.value = half ? lines.join('\n') : [stands, text].filter(Boolean).join('\n');
       into.dispatchEvent(new Event('input', { bubbles: true }));
     },
     // The first press: what is the microphone to do from now on?

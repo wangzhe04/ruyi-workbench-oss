@@ -116,7 +116,8 @@ const provider = async ctx => {
     ok(await held(), 'E7 held: some other setting was changed, and it goes on'); talk.hears('说到一半的这句'); await talk.loud(true); await fx.waitForEval(`document.querySelector('.talk-words')?.textContent.includes('说到一半') || null`, 60);
     await on(`window.state.config.liveTalk = false; document.dispatchEvent(new CustomEvent('ruyi:config-changed')); return 1`);
     ok(await fx.waitForEval(`!document.querySelector('.talk-edge') && window.__mic.open === 0 && document.getElementById('promptInput').value === '说到一半的这句' || null`, 60), 'E8 switched off while it is held: the microphone is closed, and what was said stands in the box'); await talk.loud(false);
-    await on(`window.dispatchEvent(new PointerEvent('pointerup')); return 1`); await sleep(1500); ok(!await saidNow('首页', '说到一半的这句'), 'E9 and letting go sends nothing');
+    const askedFor = await on('return __mic.asked'); await on(`window.dispatchEvent(new PointerEvent('pointerup')); $('composerVoiceBtn').click(); return 1`); await sleep(1500);
+    ok(!await saidNow('首页', '说到一半的这句') && await on('return __mic.open') === 0 && await on('return __mic.asked') === askedFor, 'E9 and letting go sends nothing, and the click at its end opens no microphone');
     await fx.request('POST', '/api/config', { liveTalk: false }); await fx.reload(); await sleep(500); ok(await on(`return !q('.talk-edge') && __mic.asked === 0`), 'E10 switched off: as shipped');
   } catch (error) { ok(false, 'the test itself: ' + (error?.stack || error)); } finally {
     if (fx) { ok(fx.exceptions.length === 0, 'Z no error on the page ' + fx.exceptions.join(' | ')); await fx.close(); }

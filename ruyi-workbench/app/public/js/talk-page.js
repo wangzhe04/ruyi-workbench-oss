@@ -92,7 +92,7 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   doc.addEventListener('keyup', event => { if (event.key === ' ') up(); }, true);
   doc.addEventListener('contextmenu', event => { if (micOf(event) && (timer || talk.holding)) event.preventDefault(); }, true);
   doc.addEventListener('click', event => {
-    const mic = micOf(event); if (!mic || writes(mic)) return;
+    const mic = swallow ? event.target?.closest?.('.composer-voice') : micOf(event); if (!mic || writes(mic)) return;       // the end of a hold is no press, also when live talk was switched off meanwhile
     const mine = swallow || talk.press(); swallow = false;
     if (mine === false) return;
     event.preventDefault(); event.stopImmediatePropagation();

@@ -53,7 +53,7 @@ export function createTalkLine({ open, sound, act, voice, on, aloud = () => true
   let giveUp = () => {}, id = '', opening = null, chain = Promise.resolve(), rest = [], size = 0, words = '', closed = true, muzzled = false, turns = 0, current = -1;
   const said = [];                                       // for a line that is opened again
   const remember = (who, text) => { if (text) { said.push({ who, text }); if (said.length > SAID_MAX) said.shift(); } };
-  function lost(code, message) { const was = !closed; voice.expect(false); id = ''; closed = true; opening = null; rest = []; size = 0; if (was) on.trouble(code, message); }
+  function lost(code, message) { const was = !closed; voice.expect(false); id = ''; closed = true; opening = null; rest = []; size = 0; chain = Promise.resolve(); if (was) on.trouble(code, message); }   // what hangs on this line does not hold up the next one
 
   function heard(event) {
     if (event.type === 'line') { id = event.id; return; }

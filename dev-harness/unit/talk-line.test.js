@@ -237,6 +237,7 @@ test('the page: the line is shut, and what still waited to be sent is not sent',
   speak(); l.shut(); assert.equal(l.on, false); await rest(); opens[0].on({ type: 'line', id: 'A' }); await rest(); assert.deepEqual(log, ['A shut'], 'it had no name yet'); log.length = 0;
   speak(); assert.equal(opens.length, 2); opens[1].on({ type: 'line', id: 'B' }); await rest(); assert.deepEqual(log, ['B begin', 'B 6400', 'B finish'], 'the next one is a line of its own'); log.length = 0; speak(); l.shut(); await rest(); assert.deepEqual(log, ['B shut']); opens[1].done(); await rest(); assert.deepEqual(log, ['B shut']); log.length = 0;
   slow = true; speak(); opens[2].on({ type: 'line', id: 'B' }); await rest(); l.shut(); speak(); opens[3].on({ type: 'line', id: 'C' }); await rest(); assert.deepEqual(log, ['B begin', 'B shut', 'C begin', 'C 6400', 'C finish'], 'a request that hangs holds up its own line only');
+  l.shut(); await rest(); log.length = 0; speak(); opens[4].on({ type: 'line', id: 'B' }); await rest(); opens[4].on({ type: 'shut', why: 'closed 1006' }); speak(); opens[5].on({ type: 'line', id: 'D' }); await rest(); assert.deepEqual(log, ['B begin', 'trouble closed 1006', 'D begin', 'D 6400', 'D finish'], 'also when the service has shut that line');
 });
 
 test('the page: in order, a new line with what was said before, and pieces that wait while somebody speaks', async () => {
