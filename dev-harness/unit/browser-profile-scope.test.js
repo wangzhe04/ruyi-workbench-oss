@@ -5,7 +5,7 @@
 // 车道正在用的浏览器杀掉，那几件的 CDP 调用永远不返回、挂到 120 s 超时。修法在 lib/browser-profile-scope.js
 // （头注写全了：为什么改夹具进程的 os.tmpdir() 而不是设 TEMP —— 产品的 python 探针缓存在 TEMP 下）。
 //
-// 本件不开浏览器、不杀任何进程：夹具侧用真子进程（node --require 那个文件）看它把 os.tmpdir() 指到了哪、
+// 本件不开浏览器；除 K 外不杀任何进程：夹具侧用真子进程（node --require 那个文件）看它把 os.tmpdir() 指到了哪、
 // 拦不拦根外的 profile；run-all 侧用一个假收尸器记下它被怎样调用。
 //
 // 主要检查项：
@@ -16,7 +16,8 @@
 //   D 直跑（没有 run-all 注入的变量）什么都不做：os.tmpdir() 不动、根外的 profile 也不拦；
 //   E reapScope 永远带范围：空范围一次都不调收尸器；有范围只调一次、针是「根＋分隔符」；根空了删、
 //     根里有东西（截图、失败现场）一个字节不碰；
-//   F run-all 里不带范围的收尸只剩开跑前那一处（那时没有车道在跑），每件收尾走的是 reapBrowserScope。
+//   F run-all 里不带范围的收尸只剩开跑前那一处，每件收尾走的是 reapBrowserScope；
+//   K 开跑前那一处只收没人管的：几棵工作树同时跑测试，谁开跑都不碰别人正开着的浏览器。
 'use strict';
 
 const assert = require('assert');
@@ -252,6 +253,43 @@ describe('测试浏览器 profile 范围（107-F9b）', () => {
     assert.equal(p.out.viaBrowser, 'REAL_HOME_X|REAL_LOCAL_X', '测试浏览器拿到真机家');
     assert.equal(p.out.viaPlain, 'FAKE_HOME|FAKE_LOCAL', '夹具起的其它子进程（服务等）照旧是假家');
   });
+});
+
+// K: a copy of node with the name chrome.exe stands in for the browser.
+// node -e <code> with the arguments a browser has. The code only stays alive.
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const stays = 'setInterval(() => {}, 1000)';
+const browserArgs = (profile, ...more) => ['-e', stays, '--', ...more, '--user-data-dir=' + profile, '--headless=new'];
+
+it('K 开跑前的收尸只收没人管的：正在跑的测试的浏览器不动，测试已经不在的连同它的子进程一起收', { skip: process.platform !== 'win32' && '只有 Windows 这样收', timeout: 120000 }, async () => {
+  const { stopRuyiTestBrowsers } = require('../lib/browser-cleanup');
+  const exe = path.join(work, 'chrome.exe'), started = [];
+  fs.copyFileSync(process.execPath, exe);
+  const driven = cp.spawn(exe, browserArgs(path.join(work, 'ruyi-driven', 'profile')), { stdio: 'ignore', windowsHide: true });
+  const drivenHelper = cp.spawn(exe, ['-e', stays, '--', '--type=crashpad-handler', '--user-data-dir=' + path.join(work, 'ruyi-driven', 'profile'), '/prefetch:4'], { stdio: 'ignore', windowsHide: true });
+  // Started by a process that ends at once.
+  const left = Number(cp.execFileSync(process.execPath, ['-e', `
+    const child = require('child_process').spawn(process.argv[1], JSON.parse(process.argv[2]), { detached: true, stdio: 'ignore', windowsHide: true });
+    child.unref(); process.stdout.write(String(child.pid));`, exe, JSON.stringify(browserArgs(path.join(work, 'ruyi-left', 'profile')))], { encoding: 'utf8' }));
+  // A helper whose browser is gone. Its parent, this test, lives.
+  const orphan = cp.spawn(exe, browserArgs(path.join(work, 'wcw-orphan', 'profile'), '--type=utility'), { stdio: 'ignore', windowsHide: true });
+  const own = cp.spawn(exe, browserArgs(path.join(work, 'my-own-browser')), { stdio: 'ignore', windowsHide: true });
+  started.push(driven.pid, drivenHelper.pid, left, orphan.pid, own.pid);
+  await wait(300);
+  for (const pid of started) assert.ok(alive(pid), 'all five run before');
+
+  assert.ok(stopRuyiTestBrowsers() >= 2);
+  await wait(300);
+  assert.deepEqual({ driven: alive(driven.pid), helper: alive(drivenHelper.pid), left: alive(left), orphan: alive(orphan.pid), own: alive(own.pid) },
+    { driven: true, helper: true, left: false, orphan: false, own: true });
+
+  // With a folder it closes what is there, driven or not.
+  assert.equal(stopRuyiTestBrowsers(path.join(work, 'ruyi-driven')), 2);
+  await wait(300);
+  assert.ok(!alive(driven.pid) && !alive(drivenHelper.pid) && alive(own.pid));
+  for (const pid of started) { try { process.kill(pid); } catch { /* gone */ } }
+  await wait(200);
 });
 
 process.on('exit', () => { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* best-effort */ } });
