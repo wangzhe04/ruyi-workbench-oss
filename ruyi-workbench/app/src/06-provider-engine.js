@@ -233,7 +233,7 @@ async function probeDesktopMcp(config) {
   try {
     // 150 S4:桌面组件的 Python 探测冷缓存时先等异步预热(与开机那一趟共用同一个 Promise),再走下面的同步解析 ——
     // 修前回合入口冷缓存时在这里同步 spawnSync 探 Python(~2 s,整个事件循环停住)。缓存热时零开销。
-    if (desktopMcpDetectionPending(config)) await ensureDesktopMcpWarm(config);
+    await awaitDesktopMcpKnown(config);
     const bridged = await collectBridgedTools(config);
     const accEntry = resolveExternalMcpServers(config).find(s => s.id === 'ai-computer-control');
     // Count only ACC. The old implementation counted every imported MCP (for example the user's

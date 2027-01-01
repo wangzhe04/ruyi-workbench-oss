@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T07:38:00.680Z",
+  "generatedAt": "2027-01-01T08:44:02.426Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1349,6 +1349,7 @@
         "dev-harness\\data-root-migration.e2e.js",
         "dev-harness\\desktop-lifetime.e2e.js",
         "dev-harness\\desktop-probe-follow.browser.e2e.js",
+        "dev-harness\\desktop-probe-nostall.e2e.js",
         "dev-harness\\desktop-probe-status.e2e.js",
         "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
@@ -1733,6 +1734,7 @@
         "dev-harness\\data-backup-locks.e2e.js",
         "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\data-generation-start.e2e.js",
+        "dev-harness\\desktop-probe-nostall.e2e.js",
         "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\dom-contract.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
@@ -1870,6 +1872,7 @@
       "coveredBy": [
         "dev-harness\\auth-deny-default.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
+        "dev-harness\\desktop-probe-nostall.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js",
@@ -1895,6 +1898,7 @@
       "coveredBy": [
         "dev-harness\\auth-deny-default.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
+        "dev-harness\\desktop-probe-nostall.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js",
@@ -3033,6 +3037,7 @@
         "dev-harness\\auth-deny-default.e2e.js",
         "dev-harness\\autonomy-grant.e2e.js",
         "dev-harness\\data-generation-start.e2e.js",
+        "dev-harness\\desktop-probe-nostall.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\session-search.e2e.js",
@@ -4028,6 +4033,7 @@
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
+        "dev-harness\\desktop-probe-nostall.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
@@ -4089,6 +4095,7 @@
       "coveredBy": [
         "dev-harness\\activity-record.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
+        "dev-harness\\desktop-probe-nostall.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
