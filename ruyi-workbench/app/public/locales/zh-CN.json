@@ -1183,6 +1183,8 @@
   "session.threadBatch.empty": "当前没有待确认提案；可在有其他线程的工作区选择要更改的线程。",
   "session.delete": "删除",
   "session.delete.failed": "删除失败：{{reason}}",
+  "session.goneElsewhere": "「{{thread}}」已经删掉了。",
+  "session.goneElsewhere.words": "「{{thread}}」已经删掉了。你写的话还在框里，可以复制到别的线程。",
   "session.new": "新线程",
   "session.untitled": "未命名线程",
   "session.meta.folder": "在「{{name}}」里干活",
@@ -5093,6 +5095,7 @@
   "workspace.switch.worksStay": "在旧文件夹「{{directory}}」里做的 HyperLink 作品留在那边。这条线程自己做的，在「作品」窗口里照样能打开；要接着改，换回旧文件夹。",
   "workspace.switchTitle": "切换工作文件夹",
   "workspace.switchConfirmQuestion": "将工作目录切换到「{{name}}」？",
+  "workspace.switchConfirmThread": "把「{{thread}}」的文件夹换成「{{name}}」？",
   "workspace.multipleMatches": "找到多个名为「{{name}}」的文件夹，请选择：",
   "ctx.tooltip.locked": "手动锁定上限 {{win}}（点击电量表→「自动」可改回自动推断）",
   "error.toolFailed.next": "请检查工具配置并重试",
@@ -5715,6 +5718,8 @@
   ,"turnActivity.notice.resumeRecovery": "正在重开引擎会话"
   ,"turnActivity.notice.cliRightsKept": "{{p1}} 这一回合接不住刚才改的权限或开关：到这一回合结束前还按开始时的来，下一回合起按新的。要马上停，点「停止」。"
   ,"turnActivity.notice.cliRightsRefuses": "{{p1}} 已经按改严的权限走。这一回合它问不了你，要你同意的步骤会直接拒绝；下一回合起会问你。"
+  ,"turnActivity.notice.cliCheckRules": "{{p1}} 这一回合没接上改文件前的核对。只看的文件夹还有它自己的规则拦着，但它不用问你时，换个写法的路径可能拦不住。"
+  ,"turnActivity.notice.cliCheckBare": "{{p1}} 这一回合没接上改文件前的核对。它不用问你时，仍然能改只看的文件夹。"
   ,"turnActivity.notice.subagentStalled": "有成员连续 {{p1}} 轮没有新动作"
   ,"turnActivity.notice.adaptiveToolBudget": "成员工具步数从 {{p1}} 调到 {{p2}}"
   ,"turnActivity.tool.budgetSoft": "超过 {{p1}} 秒软预算，仍在等"
@@ -8972,6 +8977,7 @@
   ,"secondFolder.inside": "线程自己的文件夹就在「{{name}}」里面，所以它不再单独算。"
   ,"secondFolder.own": "「{{name}}」现在就是工作文件夹。"
   ,"secondFolder.insideRead": "线程自己的文件夹在「{{name}}」里面，可以改；里面别的地方，改文件的工具都不能动。"
+  ,"secondFolder.insideClaude": "「智能自动」和「全自动」时，Claude Code 仍然能改。"
   ,"secondFolder.claudeBeside": "几条 Claude Code 线程都用这个文件夹时，在这里不会互相等。"
   ,"secondFolder.makeReadOnly": "改成只看"
   ,"secondFolder.allowEdit": "允许修改…"
@@ -9289,6 +9295,7 @@
   ,"look.level.workspaces": "文件夹按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许读写这些文件夹以外的地方」，「改文件不问」会直接修改。「什么都不问」、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。"
   ,"look.level.bridge": "转交 Claude Code 权限请求（危险的才问、什么都不问除外）"
   ,"look.level.sure": "放宽权限档位或开放桌面工具需二次确认，本次未生效。在确认弹窗中同意后再试。"
+  ,"look.level.second": "Claude Code 在「自己判断」和「什么都不问」时，仍然能改。"
   ,"look.level.first": "危险的才问（新装默认）"
   ,"look.level.firstSure": "确定用「危险的才问」吗？"
   ,"look.level.firstYes": "确定，就用它"

@@ -319,6 +319,8 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
       case 'cli_rights':   // 权限或开关中途改了:Claude Code 这一回合接不住(kept),或者接住了但问不了人(refuses)
         if (evt.state === 'follows' || evt.state === 'asked') dropRights(state);   // 后来跟上了，或者又改了一次、还没回话：上一句话不再算数
         if (evt.level === true && evt.state !== 'follows') state.rightsLate = String(evt.state || '');   // 是档位本身还没跟上：输入框下面那一句要说出来
+        if (evt.state === 'checked') state.notices = state.notices.filter(item => item.key !== 'cli_check');   // 晚了几秒，但还是接上了
+        if (evt.state === 'unchecked') pushNotice(state, 'cli_check', 'warn', { bare: evt.bare === true, cli: String(evt.agentCliLabel || '') });   // 只看的文件夹：它改文件前不来问如意
         if (evt.state === 'kept' || evt.state === 'refuses') pushNotice(state, 'cli_rights', 'warn', { state: String(evt.state || ''), cli: String(evt.agentCliLabel || '') });
         break;
 
@@ -648,6 +650,8 @@ export function describeTurnNotice(notice, t, tokens = String) {
       return data.scope === 'subagent' ? translate('turnActivity.notice.subagentRoute', { p1: data.from, p2: data.to }) : translate('turnActivity.notice.failover', { p1: data.to });
     case 'cli_rights':
       return translate(data.state === 'refuses' ? 'turnActivity.notice.cliRightsRefuses' : 'turnActivity.notice.cliRightsKept', { p1: data.cli });
+    case 'cli_check':
+      return translate(data.bare ? 'turnActivity.notice.cliCheckBare' : 'turnActivity.notice.cliCheckRules', { p1: data.cli });
     case 'resume_recovery':
       return translate(data.reason === 'model-changed' ? 'turnActivity.notice.modelChanged'
         : data.reason === 'cwd-changed' ? 'turnActivity.notice.folderChanged'

@@ -63,7 +63,7 @@ async function threadMemoryView(session, config, withChoices = false) {
   // claudeMemoryTold (13k2): what this conversation was given; also one that was deleted since. The turn that runs knows it first.
   const talk = activeChildren.get(session.id)?.session || session, told = Array.isArray(talk.claudeMemoryTold) ? talk.claudeMemoryTold : [];
   const stillKnows = engine === 'claude' && Boolean(talk.claudeSessionId) && Number(talk.turnSeq) > 0 && (mode !== 'auto' || threadMemoryTaken(session).length > 0 || session.memoryPins?.length === 0
-    || memoriesGone(told, session, library, new Set(lent.filter(row => row.state === 'given' && given.has(row.pin)).map(row => row.pin.id))).length > 0
+    || ThreadMemoryHooks.goneOf(told, session, library, new Set(lent.filter(row => row.state === 'given' && given.has(row.pin)).map(row => row.pin.id))).length > 0
     || rows.some(row => row.by !== 'core' && !['given', 'resting', 'no_room', 'by_itself', 'sealed'].includes(row.state)));
   return { ok: true, sessionId: session.id, ...(choices ? { choices } : {}), fields: threadMemoryAnswer(session, library, away), mode, projectKey: memoryProjectKey(cwd), count: rows.filter(row => row.state === 'given').length, rows, excluded: off, lookedUp: mode === 'auto' && !library.unread && sure.eligible.length > 0, stillKnows };
 }

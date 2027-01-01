@@ -41,7 +41,7 @@ test('what is missing is what was switched off then and is on now', async () => 
   await app.applyConfigPatch({ claudePath: claude, desktopMcp: { enabled: false }, enableMcpDropIn: false, toolbox: { autoDiscover: false }, allowCommandTools: true, allowDesktopTools: true });
   while (app.claudeMcpSyncChains.size) await new Promise(resolve => setTimeout(resolve, 10));
   begin(written(commandsOff));
-  assert.deepEqual(await missing(), ['batch_actions', 'kill_process', 'launch_application', 'macro_run', 'run_command']);
+  assert.deepEqual(await missing(), ['batch_actions', 'kill_process', 'launch_application', 'macro_run', 'run_command', 'unreal_do']);   // the last: 4.0, commands in the editor of Unreal
   for (const [what, have] of [
     ['no entry', null], ['an entry of a time when all was on', written(commandsOff, { env: { MINE: '1' } })], ['a tool hidden by hand', written({}, { env: { ACC_HIDE_TOOLS: 'fetch' } })],
     ['a field that Ruyi never writes', written(commandsOff, { timeout: 5 })], ['an address instead of a program', { type: 'http', url: 'http://127.0.0.1:1', env: { ACC_HIDE_TOOLS: 'run_command' } }],

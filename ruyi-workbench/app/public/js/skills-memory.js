@@ -1,7 +1,7 @@
 'use strict';
 
 // EC-D：技能、命令、Playbook 与记忆库领域。
-import { state } from './state.js'; import { threadForTask } from './new-task.js';
+import { state } from './state.js'; import { choosing, draftId, threadForTask } from './new-task.js';
 import { api, apiErrorInfo } from './net.js';
 import { apiErrorSentence } from './api-error-i18n.js';   // 起草时没有模型可用的那两句
 import { $, el, escapeHtml, autoGrow, toast } from './util.js';
@@ -48,15 +48,17 @@ function dropMemoryCards(proposalId) {
   for (const card of document.querySelectorAll('.memory-proposal-card')) if (card.dataset.proposalId === String(proposalId)) { card.classList.add('settled'); setTimeout(() => card.remove(), 160); }
 }
 const memoryListUrl = cwd => '/api/memory?cwd=' + encodeURIComponent(cwd || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || '');
-// A change that was refused because the folder uses another project by now: the list behind is read again. For a new note (`at` says
+// A change that was refused because the folder uses another project by now, or another note stands there: the list behind is read again. For a new note (`at` says
 // which folder its window is for) the window then means that project, so the next "save" puts it there; the answer says so.
 async function memoryFolderMovedNow(error, at, shown, reload) {
-  if (apiErrorInfo(error).code !== 'memory.folder_moved') return '';
+  if (apiErrorInfo(error).code !== 'memory.folder_moved') { if (apiErrorInfo(error).code === 'memory.note_changed') await reload(); return ''; }
   const now = at && await api('/api/memory/folder?' + new URLSearchParams(at)).catch(() => null);
   if (now?.project?.key) shown.projectKey = now.project.key;
   await reload();
   return now?.project?.key ? t('memory.folder.movedSaveAgain', { name: now.project.label }) : '';
 }
+// Which note the person has before them: another one can stand under this id by now, and is left alone then (06d).
+const shownNote = m => ({ createdAt: m.createdAt || '', name: m.name || m.id });
 // away: what the person took away from this thread one by one. Switching memory off and on again does not bring it back.
 function appendMemoryChosen(list, session, max, away) {
   list.appendChild(el('div', 'memory-hint muted', (session.memories || []).length ? t('memory.fixedPolicyHint', { count: max }) : t('memory.sessionDisabledHint')));
@@ -653,9 +655,10 @@ function buildPlaybookRow(s, i) {
   return it;
 }
 // 启用/停用一个技能:更新 session.skills 并 POST 落盘。不限个数;不可用技能拒启用。
-async function toggleSkill(entry) {
-  if (!await threadForTask()) { toast(t('skills.toast.selectSession'), 'err'); return; }
-  skillToggles.enqueue(entry.id, session => doToggleSkill(entry, session));
+// With a thread the choice is in the queue before this returns: a message sent right after it waits for it. A new task gets its thread first, and the message waits for that.
+function toggleSkill(entry) {
+  const queue = thread => { if (thread) skillToggles.enqueue(entry.id, session => doToggleSkill(entry, session)); else toast(t('skills.toast.selectSession'), 'err'); return Boolean(thread); };
+  if (state.currentSession) queue(state.currentSession); else choosing(draftId(), threadForTask().then(thread => queue(thread) && skillToggles.settled()));
 }
 async function doToggleSkill(entry, session) {
   const cur = enabledSkillIds(); // 链上串行执行,每次读取最新启用集(以 id 列表比较)
@@ -935,7 +938,7 @@ async function updateMemoryMetadata(memory, patch, button) {
     const result = await api('/api/memory/metadata', { method: 'POST', body: JSON.stringify({ id: memory.id, scope: memory.scope, patch, shown: shownNote(memory), ...shownProject(memory.scope), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!result || !result.ok) throw new Error(apiErrText(result && result.error) || t('common.unknownError'));
     await refreshMemoryViews();
-  } catch (error) { toast(t('memory.toolbox.updateFailed', { err: apiErrText(error) }), 'err'); if (button) button.disabled = false; await memoryChangedElsewhere(error); }
+  } catch (error) { toast(t('memory.toolbox.updateFailed', { err: apiErrText(error) }), 'err'); if (button) button.disabled = false; await memoryFolderMovedNow(error, null, null, refreshMemoryViews); }
 }
 function buildMemoryRow(m, enabled) {
   const key = m.scope + ':' + m.id;
@@ -1016,16 +1019,13 @@ async function removeGhostMemory(m) {
   } catch (e) { toast(t('toast.removeFail', { err: apiErrText(e) }), 'err'); return; }
   renderMemoryViews();
 }
-// Which note the person has before them: another one can stand under this id by now, and is left alone then (06d).
-const shownNote = m => ({ createdAt: m.createdAt || '', name: m.name || m.id });
-const memoryChangedElsewhere = error => (apiErrorInfo(error).code === 'memory.note_changed' ? refreshMemoryViews() : memoryFolderMovedNow(error, null, null, refreshMemoryViews));
 async function deleteMemoryRow(m) {
   if (!confirm(t('memory.deleteConfirm', { name: m.name || m.id }))) return;
   try {
     const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, ...shownProject(m.scope), shown: shownNote(m), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!r || !r.ok) { toast(t("toast.deleteFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
     toast(t("toast.memoryDeleted"), 'ok');
-  } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); await memoryChangedElsewhere(e); return; }
+  } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); await memoryFolderMovedNow(e, null, null, refreshMemoryViews); return; }
   await refreshMemoryViews();
 }
 async function migrateGroupToCurrent(p, at, target, button) {
@@ -1439,7 +1439,7 @@ async function openMemoryEditModal(m) {
       editSettled = true;
       if (typeof full?._onProposalSaved === 'function') full._onProposalSaved();
       await refreshMemoryViews();
-    } catch (e) { if (apiErrorInfo(e).code === 'memory.note_changed') void refreshMemoryViews(); toast(await memoryFolderMovedNow(e, editing ? null : at, shown, refreshMemoryViews) || t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
+    } catch (e) { toast(await memoryFolderMovedNow(e, editing ? null : at, shown, refreshMemoryViews) || t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
   };
 }
 

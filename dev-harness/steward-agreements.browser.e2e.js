@@ -54,6 +54,9 @@ function calls(messages) {
     const openList = async () => { await fx.evaluate(`document.querySelector('.rail-pocket-item[data-pocket="agreed"]').click(), true`); const rows = await fx.waitForEval(`${words}.length ? ${words} : null`, 100); await sleep(300); return rows; };
     const closeList = () => fx.evaluate(`${box}.closest('.modal-backdrop').__cancel(), true`);
     const lang = code => fx.evaluate(`(async () => { const m = await import('/js/i18n.js'); await m.setLocale(${JSON.stringify(code)}); m.applyTranslations(document); return true; })()`);
+    // Another language from here on. The page keeps the last one it showed and starts in it, so it is told before it is loaded again: told only by the
+    // settings, it may draw the talk in the old language first, and lines that are drawn are not drawn again.
+    const speak = async code => { await fx.request('POST', '/api/config', { locale: code }); await lang(code); await fx.reload(); await lang(code); await fx.setLens('steward'); };
     const fits = `(() => { const modal = ${box}.closest('.modal'), all = [...modal.querySelectorAll('*')]; return { page: document.documentElement.scrollWidth <= innerWidth, out: all.filter(n => n.getClientRects().length && n.getBoundingClientRect().right > modal.getBoundingClientRect().right + 1).length,
       cut: [...document.querySelectorAll('.rail-pocket-item')].filter(n => { const at = n.getBoundingClientRect(), hit = at.width && document.elementsFromPoint(at.left + at.width / 2, at.top + at.height / 2); return !hit || at.bottom > innerHeight || [...n.querySelectorAll('.rail-pocket-label')].some(one => one.scrollWidth > one.clientWidth + 1 && one.clientWidth); }).length }; })()`;
     for (const [code, widths] of [['zh-CN', [1280, 375]], ['en-US', [375, 1280]]]) {
@@ -71,13 +74,14 @@ function calls(messages) {
     }
     await lang('zh-CN'); await fx.request('POST', '/api/chat/say', { sessionId: thread, message: '先做第一步', whenIdle: 'run' });
     ok(await fx.waitForEval(`document.getElementById('stewardFeed').textContent.includes('我没有接着做')`, 600), 'the thread stops unfinished, and the steward tells him');
-    for (const [code, words, step] of [['zh-CN', '你说过先别动这条线程，要动由你按。', '你说过先别动这条线程。按下只做这一步，做完照旧先别动。'], ['en-US', 'You said to leave this thread alone, so this is up to you.', 'You said to leave this thread alone. This does one step, and then it is left alone as before.']]) {
-      await fx.request('POST', '/api/config', { locale: code }); await fx.reload(); await lang(code); await fx.setLens('steward');
-      const shown = await fx.waitForEval(`(() => { const feed = document.getElementById('stewardFeed'), need = [...feed.querySelectorAll('.steward-act-need')].map(one => one.textContent), line = [...feed.querySelectorAll('[data-receipt="action"]')].map(one => one.textContent); const now = { need, line }; window.__shown = now; return need.at(-1) === ${JSON.stringify(step)} && line.at(-1)?.includes(${JSON.stringify(words)}) ? now : null; })()`, 300) || await fx.evaluate('window.__shown');
-      ok(shown?.need.at(-1) === step && shown.line.at(-1)?.includes(words) && (code === 'zh-CN' ? /^没有做/ : /^Not done/).test(shown.line.at(-1)), `${code}: the line says that it is his own sentence, the button that it does one step (${JSON.stringify([shown?.need.at(-1), shown?.line.at(-1)])})`);
+    // The button for exactly this step is drawn, and over it stands whose sentence holds the step back; a second line "not done" is then left out (4.0).
+    for (const [code, step] of [['zh-CN', '你说过先别动这条线程。按下只做这一步，做完照旧先别动。'], ['en-US', 'You said to leave this thread alone. This does one step, and then it is left alone as before.']]) {
+      await speak(code);
+      const shown = await fx.waitForEval(`(() => { const feed = document.getElementById('stewardFeed'), need = [...feed.querySelectorAll('.steward-act-need')].map(one => one.textContent), reply = [...feed.querySelectorAll('.steward-msg-ruyi')].find(row => row.querySelector('.steward-act-need')); const now = reply ? { need, buttons: reply.querySelectorAll('.steward-act').length, notDone: [...reply.querySelectorAll('[data-receipt="action"]')].map(one => one.textContent) } : null; window.__shown = now; return need.at(-1) === ${JSON.stringify(step)} ? now : null; })()`, 300) || await fx.evaluate('window.__shown');
+      ok(shown?.need.at(-1) === step && shown.buttons >= 1 && shown.notDone.length === 0, `${code}: the button says that it is his own sentence and that it does one step, and no line says the same again (${JSON.stringify(shown)})`);
       if (SHOTS) fs.writeFileSync(path.join(SHOTS, `wake-${code}-1280.png`), await fx.screenshot());
     }
-    await fx.request('POST', '/api/config', { locale: 'zh-CN' }); await fx.reload(); await lang('zh-CN'); await fx.setLens('steward'); await openList();
+    await speak('zh-CN'); await openList();
     const buttonOf = part => `[...${box}.querySelectorAll('.steward-agreed-item')].find(item => item.innerText.includes(${JSON.stringify(part)}) && (${part === WISH} || !item.innerText.includes(${JSON.stringify(WISH)}))).querySelectorAll('button')`;
     await fx.evaluate(`${buttonOf(HOLD)}[0].click(), true`);
     ok(await fx.evaluate(`${buttonOf(HOLD)}.length === 2 && ${box}.innerText.includes('可能马上接着做')`) && (await list()).length === 5, 'one click only asks, and says what will happen');
@@ -102,7 +106,7 @@ function calls(messages) {
     const zh = [['供应商对账', '你说过先别动这条线程，要动由你按。', `现在就放开\n改到 ${until.slice(5)} 00:00（周${week}）为止`], [BOTH, '这是你定下的，要改由你按。', '拿掉这条要求']];
     const en = [['供应商对账', 'You said to leave this thread alone, so this is up to you.', `Let it go on now\nOnly until ${shorter('en-US')}`], [BOTH, 'You asked for this, so changing it is up to you.', 'Take this wish off']];
     for (const [i, [code, want, press, done, left]] of [['zh-CN', zh], ['en-US', en, 'Let it go on now', 'Done: Let it go on now', ['wish']], ['zh-CN', zh.slice(1), '拿掉这条要求', '做了：拿掉这条要求', []]].entries()) {
-      await fx.request('POST', '/api/config', { locale: code }); await fx.reload(); await lang(code); await fx.setLens('steward');
+      await speak(code);
       const shown = await fx.waitForEval(`(() => { const now = ${groups}.filter(box => box.length === 3); window.__groups = now; return now.flat().some(one => one === ${JSON.stringify(want[0][2])}) ? now : null; })()`, 200) || await fx.evaluate('window.__groups');
       ok(JSON.stringify(shown.slice(-want.length)) === JSON.stringify(want), `${code}: the buttons say what they do (${JSON.stringify(shown)})`);
       ok(await noted(code), `${code}: the line under the answer names the thread that is held: ${JSON.stringify(await noted(code))}`);

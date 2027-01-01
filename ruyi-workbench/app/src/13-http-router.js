@@ -690,6 +690,7 @@ async function handleApi(req, res, pathname) {
     const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
+    await awaitDesktopMcpKnown(config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
     // 安全走查 S3:项目来源的角色带上【有效档位】标注(effectivePermissionMode / effectiveToolTier / roleClamped),按全局默认档夹;
     // 角色自己声明的 permissionMode / toolTier 原样不动(设置页编辑器按它存回)。真正起跑时按那条线程的实际档再夹一次。
@@ -896,8 +897,7 @@ async function handleApi(req, res, pathname) {
     const scope = body && body.scope === 'global' ? 'global' : 'project';
     if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     if (scope === 'project' && moved) return send(res, memoryFolderMoved());
-    const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
-    const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch, memoryShownIn(body));
+    const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, body && body.patch && typeof body.patch === 'object' ? body.patch : {}, memoryShownIn(body));
     return send(res, memoryFailureResponse(r, r.ok ? 200 : notFound ? 404 : r.conflict ? 409 : 400));
   }
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。

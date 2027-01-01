@@ -73,6 +73,9 @@ test('when he may by himself: careful asks; usual only for what the person wants
     for (const to of ['usual', 'free']) for (const with_ of [{ actTaint: ['steward_web_fetch'] }, before]) {
       assert.equal(await may(to, with_), 'propose_required', to); assert.equal(await along(to, with_), 'read_from_outside'); assert.equal(await opens(to, with_), 'read_from_outside');
     }
+    // A thread that the person keeps to themselves: not of his own accord, at free as little as before.
+    await level('free'); const own = await thread(), alone = { trigger: 'inbox' }; await app.mutateSession(own, live => { live.stewardWatch = false; }); const args = { sessionId: own, give: [{ id: 'units' }] };
+    const no = await call('steward_thread_memory_set', args, alone); assert.deepEqual([no.error, no.reason, await pins(own)], ['propose_required', 'not_handed_over', []], JSON.stringify(no)); assert.equal((await call('steward_thread_memory_set', args)).ok, true, 'the person is there and says so');
   } finally { await level('usual'); }
 });
 

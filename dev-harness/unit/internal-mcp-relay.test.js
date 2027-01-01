@@ -377,7 +377,7 @@ test('relay shell handlers retain MCP refusal and scratchpad retains main-turn r
 });
 
 test('real session MCP config writes only the supplied execution capability and a grantless config cannot inherit authority',async()=>{
- const f=fixture(),g=f.acquire(),written=[];Object.assign(f.context,{sessionMcpConfigSweepDone:true,ensureDirs:async()=>{},addExternalMcpServersToMap:()=>{},atomicWriteJson:async(file,value)=>written.push({file,value:plain(value)})});f.context.paths.generated='C:/base/generated';
+ const f=fixture(),g=f.acquire(),written=[];Object.assign(f.context,{sessionMcpConfigSweepDone:true,ensureDirs:async()=>{},addExternalMcpServersToMap:()=>{},awaitDesktopMcpKnown:async()=>{},atomicWriteJson:async(file,value)=>written.push({file,value:plain(value)})});f.context.paths.generated='C:/base/generated';
  const generate=vm.runInContext(functionBlock(read('01-config.js'),'generateSessionMcpConfig')+'\ngenerateSessionMcpConfig',f.context);
  await generate('sid','auto',['files'],{internalMcpGrant:g.grant});const own=written.at(-1).value.mcpServers.ruyi;assert.equal(own.env.RUYI_INTERNAL_MCP_CAP,g.token);assert.equal(own.env.RUYI_HOME,'C:/base');assert.equal(own.env.WCW_TOKEN,'');
  await generate('unowned','auto',['files']);assert.equal(written.at(-1).value.mcpServers.ruyi.env.RUYI_INTERNAL_MCP_CAP,'');assert.equal(written.at(-1).value.mcpServers.ruyi.env.WCW_TOKEN,'');

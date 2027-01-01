@@ -234,7 +234,8 @@ const HEAD = `(() => {
     // 掉到第二行」。y 相同 ＝ 三枚在同一行上；右边界收在配置行里 ＝ 没有被挤出去。
     chipRects: [...document.querySelectorAll('#threadChips .steward-chip')].map(rect),
     chipHostsInWorkbench: document.querySelectorAll('.app-shell .steward-chips, .app-shell .steward-drawer-chips').length,
-    chipsInWorkbench: document.querySelectorAll('.app-shell .steward-chip').length,
+    chipsInWorkbench: document.querySelectorAll('.app-shell .steward-chip:not(#threadMemoryChip)').length,
+    memoryChips: document.querySelectorAll('.app-shell #threadMemoryChip').length,
     // §3.2 的删除清单：翻面钉「它们真的不在了」。
     retired: ['modelChip', 'permChip', 'permSelect', 'permSelectHost', 'stewardReturnBand', 'stewardReturnChips']
       .filter(id => Boolean(byId(id))),
@@ -414,8 +415,8 @@ try {
   const one = await snap();
   ok(one.chipsInHead === 3 && JSON.stringify(one.chipKindsInHead) === JSON.stringify(['permission', 'model', 'engine']),
     `B1 线程头恰有一组 chip＝三枚（权限／模型／引擎，实测 ${JSON.stringify(one.chipKindsInHead)}）`);
-  ok(one.chipHostsInWorkbench === 1 && one.chipsInWorkbench === 3,
-    `B1b 整个工作台视角里只有这一个 chip 宿主、只有这三枚 chip（实测宿主 ${one.chipHostsInWorkbench} 个 / chip ${one.chipsInWorkbench} 枚）`);
+  ok(one.chipHostsInWorkbench === 1 && one.chipsInWorkbench === 3 && one.memoryChips === 1,   // 4.0: beside the three stands the chip with the thread's memories
+    `B1b 整个工作台视角里只有这一个 chip 宿主、只有这三枚 chip，另有一枚记忆（实测宿主 ${one.chipHostsInWorkbench} 个 / chip ${one.chipsInWorkbench} 枚 / 记忆 ${one.memoryChips} 枚）`);
   ok(one.retired.length === 0,
     `B2 #modelChip／#permChip／#permSelect／#permSelectHost／#stewardReturnBand 一个都不在（实测复活：${one.retired.join('、') || '无'}）`);
   // 「两行」的判据不能只写 `第二行的 y 比第一行大`：把 flex-direction 改回 row 之后两行会并排，

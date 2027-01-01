@@ -305,4 +305,4 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
     },
   };
 }
-Object.assign(ThreadMemoryHooks, { sendable: sendableMemoryRows, selectedAgain: memorySelectedAgain, selectedSame: memorySelectedSame, libraryNow: memoryLibraryNow, libraryUnread: memoryLibraryUnread, lentOf: memoryLentOf, lentNow: memoryLentNow, watch: memoryWatch, sendWith: sendWithThreadMemory, forSummary: memoryForSummary, forHelper: memoryForHelper, forClaude: memoryForClaude });
+Object.assign(ThreadMemoryHooks, { goneOf: memoriesGone, sendable: sendableMemoryRows, selectedAgain: memorySelectedAgain, selectedSame: memorySelectedSame, libraryNow: memoryLibraryNow, libraryUnread: memoryLibraryUnread, lentOf: memoryLentOf, lentNow: memoryLentNow, watch: memoryWatch, sendWith: sendWithThreadMemory, forSummary: memoryForSummary, forHelper: memoryForHelper, forClaude: memoryForClaude });
