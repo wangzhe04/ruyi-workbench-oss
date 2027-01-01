@@ -190,25 +190,28 @@ function stewardDelegationReceiptLabel(result, title) {
   const where = title ? ` · 线程「${sessionTextPrefix(stewardSanitizeText(title), 24)}」` : '';   // 150 P1:落进管家历史,截断不切开敏感值
   return `代批${kinds}${where}`;
 }
+const STEWARD_HIMSELF_SAY = Object.freeze({ allow: '替你同意了一步', answer: '替你答了一个问题', folder: '换了文件夹' });
+function stewardHimselfLabel(result, title) { return (STEWARD_HIMSELF_SAY[result.byHimself] || STEWARD_HIMSELF_SAY.allow) + (title ? ` · 线程「${sessionTextPrefix(stewardSanitizeText(title), 24)}」` : ''); }
 function stewardMergeDelegationReceipts(executedRows, delegationToolCalls, titleOf) {
   const rows = Array.isArray(executedRows) ? executedRows : [];
   const delegatedId = row => {
     const r = row && row.result;
+    if (row && r?.ok === true && r.byHimself) return `${r.byHimself} ${row.args?.interventionId || r.questionId || row.args?.sessionId || ''} ${row.args?.cwd || ''}`;   // 4.0: what he did by himself at 'free'
     if (!row || row.tool !== 'steward_decide' || !r || r.ok !== true || !r.exemptDelegation) return '';
     return String((row.args && row.args.interventionId) || '');
   };
   const seen = new Set(rows.map(delegatedId).filter(Boolean));
   const extra = [];
   for (const call of (Array.isArray(delegationToolCalls) ? delegationToolCalls : [])) {
-    if (!call || String(call.name || '') !== 'steward_decide') continue;
+    if (!call || String(call.name || '') !== 'steward_decide' && !call.result?.byHimself) continue;
     const args = (call.input && typeof call.input === 'object' && !Array.isArray(call.input)) ? call.input : {};
-    const row = { tool: 'steward_decide', label: '', args, result: call.result };
+    const row = { tool: String(call.name), label: '', args, result: call.result };
     const id = delegatedId(row);
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const sid = safeSessionId(args.missionId || args.sessionId);
     const title = typeof titleOf === 'function' ? titleOf(sid) : '';
-    row.label = stewardDelegationReceiptLabel(call.result, title);
+    row.label = call.result.byHimself ? stewardHimselfLabel(call.result, title) : stewardDelegationReceiptLabel(call.result, title);
     if (title) row.about = sessionTextPrefix(stewardSanitizeText(title), 24);
     extra.push(row);
   }
@@ -224,7 +227,7 @@ async function stewardDelegationToolCalls(turnSeq, includeActions = false) {
     if (!m || m.role !== 'assistant' || Number(m.turnSeq) !== want || !Array.isArray(m.toolCalls)) continue;
     for (const call of m.toolCalls) {
       if (call && ((includeActions && STEWARD_ACTION_HOOKS[call.name]) ||
-        (call.name === 'steward_decide' && call.result && call.result.ok === true && call.result.exemptDelegation))) out.push(call);
+        (call.name === 'steward_decide' && call.result && call.result.ok === true && call.result.exemptDelegation))) out.push(call);   // byHimself (4.0) comes with includeActions
     }
   }
   return out;
@@ -266,6 +269,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const round = trigger === 'inbox' && events.length > 0 && !selfServe.executed.length && events.every(stewardIsRound);   // 只是定时巡检的回报:没话说就可以不说(170-8)
   const message = trigger === 'inbox' ? await stewardInboxMessage(events, config, selfServe.notes, round) : String(opts.message == null ? '' : opts.message);
   if (!message.trim()) return stewardFail('invalid_request', 'message is required');
+  if (trigger === 'inbox' && stewardRightsLevel(config) === 'free') entry.heard = await stewardThreadsOutside(events.map(evt => safeSessionId(evt?.sessionId)));   // 4.0 (13j stewardTurnHeardOutside)
 
   // 170-7:只有你说话才算你在。收件箱回合和定时巡检不算 —— 修前它们也算,于是只要巡检还在跑,你就「一直没离开」。
   if (trigger === 'user') await stewardPersonActs(config);
@@ -318,7 +322,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     .concat(turnToolCalls.filter(call => call.name === 'steward_agreement' && call.result?.ok === true && !call.result.unchanged).map(call => ({ tool: call.name, args: {}, label: STEWARD_TOOL_LABELS[call.name], result: call.result })),
       entry.cancelled ? [] : await StewardHooks.agreementsHeard?.({ session, sessionId: session.id, turnSeq: Number(turn?.turnSeq) || 0, config, trigger, said: message }, config).catch(() => []) || [])
     .filter(stewardLastOfEntry);
-  const delegationCalls = turnToolCalls.filter(call => call.name === 'steward_decide' && call.result?.ok === true && call.result.exemptDelegation);
+  const delegationCalls = turnToolCalls.filter(call => call.result?.ok === true && (call.name === 'steward_decide' && call.result.exemptDelegation || call.result.byHimself));
   const delegationTitles = new Map();
   for (const call of delegationCalls) {
     const sid = safeSessionId(call && call.input && (call.input.missionId || call.input.sessionId));
@@ -513,7 +517,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
       // 也没把它做成按钮交给用户 —— 就先不报「留给你」,把它带一个 nudge 标记排回队头,让下一回合专门表态
       // (13p 给这种行加一句点名要求)。每条最多追问一次:追问那一回合还不表态,照旧报「留给你」。
       const proposed = acts.some(act => act && act.tool === 'steward_decide' && act.args && String(act.args.interventionId || '') === interventionId);
-      if (stewardRight('allow', stewardRightsGate(config)) !== 'ask' && !proposed && !stewardDecideAttempted(interventionId) && !stewardDecideNudged.has(interventionId)) {
+      if (stewardRight('allow', stewardRightsLevel(config)) !== 'ask' && !proposed && !stewardDecideAttempted(interventionId) && !stewardDecideNudged.has(interventionId)) {
         stewardDecideNudged.add(interventionId);
         if (stewardDecideNudged.size > 512) stewardDecideNudged.delete(stewardDecideNudged.values().next().value);
         nudges.push({ ...evt, payload: { ...payload, nudge: true } });

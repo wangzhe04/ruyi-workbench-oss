@@ -133,6 +133,12 @@ async function handleStewardApiRoutes(req, res, pathname) {
     return send(res, result.ok === false ? stewardPanelFailure(result) : json(result));
   }
 
+  // 4.0: the table of his rights as it is true now (06i stewardRightsShown), for the settings page: made from what the gates read. Also while he is switched off.
+  if (req.method === 'GET' && pathname === '/api/steward/rights') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    return send(res, json({ ok: true, ...stewardRightsShown(await readConfig(), Object.values(STEWARD_TOOL_ACTS)) }));
+  }
+
   // ── 117e 第 0 步:行动流水的只读面(§8.6 末条)────────────────────────────────────────
   // 与记忆面板同族(exact 路由、token 级、共用 stewardPanelGate 的两道闸)。纯只读:不建目录、
   // 不写盘、不启轮询。每行的 args 与 basis 过一遍 116-2e 的密钥判据再出门。
@@ -219,14 +225,36 @@ const STEWARD_TAINT_GATED_TOOLS = new Set([
   'steward_config_set', 'steward_memory_write', 'steward_schedule_create', 'steward_schedule_resume',
   'steward_thread_continue', 'steward_decide',
 ]);
-function stewardTaintGateApplies(toolName, args, ctx) {
+function stewardTaintGateApplies(toolName, args, ctx, config) {
   if (!STEWARD_TAINT_GATED_TOOLS.has(toolName)) return false;
+  if (stewardRightsLevel(config) === 'free' && stewardUndoable(toolName, args)) return false;   // 4.0
   const action = String((args && args.action) || '').toLowerCase();
   if (toolName === 'steward_decide') return action !== 'deny' && action !== 'reject';
   // 起新回合、插话都照递(标记带得过去;正在起步的先等它落定再选其中一样);替用户回答提问一律仍要按。
   if (toolName === 'steward_thread_continue') return !['turn', 'steer', 'queued'].includes(StewardHooks.relayChannel?.(args && args.sessionId)?.channel);
   if (toolName === 'steward_schedule_create') return !(stewardUserDirected(ctx) && args?.payload?.kind === 'reminder');
   return true;
+}
+
+// 4.0: at 'free' only what cannot be undone, and what stays for good (a memory, a task that comes again and again), still asks after something from
+// outside. Of the gated tools two can be taken back: a setting (not one that hands words to another service or lets something stored be cleared away,
+// 06i STEWARD_CONFIG_OUTSIDE_ASKS), and a change of files of which Ruyi keeps the former content (the promise of the card itself, 07 toolCallCanUndo).
+function stewardUndoable(toolName, args) {
+  if (toolName === 'steward_config_set') return args.privacy == null && stewardConfigFreely(Object.keys(Object(args.patch)), true);
+  const asked = toolName === 'steward_decide' && args.action === 'allow' ? pendingPermissions.get(String(args.interventionId || '')) : null;
+  return asked?.canUndo === true;
+}
+
+// Does a command run in another folder than the one of its thread, by what it says itself? What cannot be made out counts as yes.
+async function stewardRunsElsewhere(places, head, config) {
+  if (!Array.isArray(places) || !places.length) return false;
+  const home = String(head?.cwd || config?.defaultWorkspace || '');
+  if (!home) return true;
+  try {
+    const root = await realpathForContainment(path.resolve(home));
+    for (const place of places) if (!pathWithinRoot(await realpathForContainment(path.resolve(home, place)), root)) return true;
+    return false;
+  } catch { return true; }
 }
 
 // ── 4.0: how far he may go (06i STEWARD_RIGHTS) ──
@@ -258,11 +286,13 @@ function stewardToolTightens(toolName, args) {
 function stewardRightStops(toolName, args, ctx, config) {
   const present = stewardUserDirected(ctx), act = stewardToolAct(toolName, args, present);
   if (!act) return null;
-  const right = stewardRight(act, stewardRightsGate(config), { pressed: ctx?.userPressed === true || ctx?.probe === true, present,
+  const level = stewardRightsLevel(config), sessionId = safeSessionId(args.sessionId || args.missionId);
+  // What a tool may still do after something from outside is the business of the gate above; what passes it goes on here at 'free', as it does at 'usual'.
+  const right = stewardRight(act, level, { pressed: ctx?.userPressed === true || ctx?.probe === true, present, undoable: true,
     tainted: !stewardToolTightens(toolName, args) && stewardTurnTaintedBy(ctx).length > 0 });
   if (right === 'do' || right === 'rules') return null;
-  const sessionId = safeSessionId(args.sessionId || args.missionId);
-  return stewardFail('propose_required', '用户把管家权限放在「谨慎」,这一步要先问他', { reason: 'confirm_required', right: act, button: [toolName, sessionId, args.interventionId, args.id].filter(Boolean).join(' '), ...(sessionId ? { sessionId } : {}) });
+  if (right === 'never') return stewardFail('steward.forbidden', '这一档的管家权限里没有这件事。告诉用户你做不了,要他自己来,或者在设置的「管家权限」里改', { reason: 'not_at_this_level', right: act });
+  return stewardFail('propose_required', level === 'careful' ? '用户把管家权限放在「谨慎」,这一步要先问他' : '这一步要先问他', { reason: 'confirm_required', right: act, button: [toolName, sessionId, args.interventionId, args.id].filter(Boolean).join(' '), ...(sessionId ? { sessionId } : {}) });
 }
 
 // 17 个工具共用的门控壳:开关 -> 身份 -> 实现 -> 异常兜底。单一判定点(12 的 handler 不重复判断)。
@@ -275,6 +305,8 @@ const STEWARD_DECISION_TOOLS = new Set([
   'steward_config_set', 'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
 ]);
+// What brings him whole passages that a thread has written (13j stewardTurnHeardOutside).
+const STEWARD_TELLING_TOOLS = new Set(['steward_thread_read', 'steward_threads_search', 'steward_thread_status', 'steward_inbox_read']);
 // 同一管家回合重复直调时复用首次创建的回执。以真实会话对象隔离，不跨回合、按钮或失败重试。
 const stewardDirectLaunches = new WeakMap();
 async function stewardDirectLaunch(tool, args, ctx, execute) {
@@ -304,6 +336,9 @@ function stewardToolHandler(toolName, impl) {
   async function run(args, ctx) {
     let config = null;
     try { config = await readConfig(); } catch { config = null; }
+    return stewardRightsNow.run(stewardRightsLevel(config), () => within(args, ctx, config));
+  }
+  async function within(args, ctx, config) {
     if (!config || config.stewardEnabledV1 !== true) {
       return stewardFail('steward.disabled', `${toolName} is unavailable: the workbench steward is disabled (stewardEnabledV1=false)`);
     }
@@ -320,7 +355,7 @@ function stewardToolHandler(toolName, impl) {
       const typeProblems = stewardArgTypeProblems(toolName, clean);
       if (typeProblems.length) return stewardFail('invalid_request', `${toolName}: ${typeProblems.join('; ')}`);
       const turnCtx = stewardWithTurnTrigger(ctx);
-      if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx)) {
+      if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx, config)) {
         const taintedBy = stewardTurnTaintedBy(turnCtx);
         if (taintedBy.length) {
           return stewardFail('propose_required', `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手 —— ${toolName} 这一步请你确认`, {
@@ -342,7 +377,9 @@ function stewardToolHandler(toolName, impl) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
       }
       if (toolName === 'steward_thread_read' || toolName === 'steward_threads_search') stewardMarkTurnReadThreads(turnCtx);
-      return toolName === 'steward_threads_search' ? await threadSearchTool(toolName, clean, turnCtx) : await impl(clean, turnCtx, config);
+      const out = toolName === 'steward_threads_search' ? await threadSearchTool(toolName, clean, turnCtx) : await impl(clean, turnCtx, config);
+      if (stewardRightsLevel(config) === 'free' && STEWARD_TELLING_TOOLS.has(toolName) && await stewardThreadsOutside(JSON.stringify(out ?? '').match(/sess_[0-9a-f]{16}/g) || [])) stewardMarkTurnReadThreads(turnCtx, 'outside');   // 13j
+      return out;
     } catch (error) {
       if (String(error && error.code || '').startsWith('work_data')) return stewardFail(error.code, error.code);
       const message = String((error && error.message) || error);
@@ -642,7 +679,7 @@ Object.assign(StewardHooks, {
   playbookDraft: stewardToolHandler('steward_playbook_draft', stewardImplPlaybookDraft),
   skillToggle: stewardToolHandler('steward_skill_toggle', stewardImplSkillToggle),
   quickAsk: stewardToolHandler('steward_quick_ask', stewardImplQuickAsk),
-  enrichInboxRows: stewardEnrichInboxRows,
+  runsElsewhere: stewardRunsElsewhere, enrichInboxRows: stewardEnrichInboxRows,
   quickClose: stewardQuickClose,
   quickClosed: stewardQuickClosed,
 });

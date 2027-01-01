@@ -444,7 +444,7 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   // 4.0, the sixth (13g): the level that the person has set for the steward's rights stops a step and leaves a button; the press of that button gets past
   // this one gate. The gate can only add a stop: it says no or nothing at all, and the rules of the tool itself follow in either case.
   const rights = functionBlock(src13g, 'stewardRightStops'), shell = functionBlock(src13g, 'stewardToolHandler');
-  ok(rights.includes('ctx?.userPressed === true') && (rights.match(/return [^;]*/g) || []).every(line => line === 'return null' || line.startsWith("return stewardFail('propose_required'"))
+  ok(rights.includes('ctx?.userPressed === true') && (rights.match(/return [^;]*/g) || []).every(line => line === 'return null' || line.startsWith("return stewardFail('propose_required'") || line.startsWith("return stewardFail('steward.forbidden'"))
     && shell.indexOf('stewardTaintGateApplies(') > 0 && shell.indexOf('stewardTaintGateApplies(') < shell.indexOf('holdStops') && shell.indexOf('holdStops') < shell.indexOf('stewardRightStops(') && shell.indexOf('stewardRightStops(') < shell.indexOf('await impl('),
     '⑦ the level of the rights is asked after the gates that were there before, and can only stop');
   ok(functionBlock(read('13k-steward-threads.js'), 'stewardImplThreadWorkspace').includes('if (ctx?.userPressed !== true && SecondFolderHooks.refuses?.('), '⑦ 其中一处是换工作目录:换进只看的第二个文件夹要用户亲手按');

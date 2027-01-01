@@ -1256,9 +1256,7 @@ async function stewardPendingRecord(sessionId, id) { return (await readIntervent
 async function stewardAnswerGate(o) {
   const { args, ctx, config, head, sessionId, permissionMode } = o;
   // ① 用户就在跟前 —— 这句话是他的原话,不是代答。既有行为一字不动。
-  //    判据是【此刻这个管家回合是不是用户触发的】,不是模型说了算(ctx 由 13g 的门控壳按
-  //    13h 的 inflight.kind 填,模型碰不到)。取不到 trigger 一律按「不是用户」办 —— fail-closed:
-  //    替人说话这件事上,「不确定」必须等于「不做」。
+  //    判据是【此刻这个管家回合是不是用户触发的】(ctx 由 13g 填,模型碰不到);取不到 trigger 一律按「不是用户」办。
   //    两种情形不算他的原话:o.own(steward_decide 替他选了选项,他没说过选哪个);这一回合读过外部内容(他亲手按的、在抽屉里亲自敲的除外)。
   const taintedBy = stewardTurnTaintedBy(ctx);
   //    用户在场也不等于这句是他说的:他只问「那条怎么停了」,管家递了句「全部删除」。核过是他要的才直接递;不是的往下走,管家自己的主意要写明是谁的主意。
@@ -1279,22 +1277,17 @@ async function stewardAnswerGate(o) {
         reason: 'steward_turn_tainted', selfTaintBy: taintedBy, channel: 'answer', sessionId,
       });
   }
-  // ③ 自理清单。独立一格 answer,**不搭在 relay 上** —— 「事项内自动交接」与「替我回答」是两件事,
-  //    一格两权的话用户勾的时候看不见第二个(默认关,见 01-config 的 DEF_AA)。
-  const auto = stewardSwitches(config);
+  // ③ 自理清单。独立一格 answer,**不搭在 relay 上** —— 「事项内自动交接」与「替我回答」是两件事。
+  const auto = stewardSwitches(config), free = stewardRightsLevel(config) === 'free';
   if (auto.answer !== true) {
     return stewardFail('propose_required',
       '「替我回答线程的提问」没有勾选,这一句只能作为提议交给你,不要重试', {
         reason: 'self_serve_off', channel: 'answer', sessionId,
       });
   }
-  // ④ 目标线程权限档。事件类别如实填 'question'(线程此刻问的就是一道题),于是判据仍然只有
-  //    06i 那张 §3.3 真值表一份 —— 只有全自动档判 auto。
-  //    **这比 31 号文 §2.5 那一行「acceptEdits 与 auto 自动」严**:真值表是 2026-09-05 用户拍板的
-  //    单点,而 acceptEdits 的原意是「改文件不问」,不是「替我拿主意」。要放开就改真值表那一处,
-  //    不要在这里另写一份档位判据。
+  // ④ 目标线程权限档:只认 06i 那张 §3.3 真值表('question'),不在这里另写一份。4.0:「放手」不看线程是哪一档。
   const mayAct = stewardMayAct(permissionMode, 'question', 'edit');
-  if (mayAct !== 'auto') {
+  if (mayAct !== 'auto' && !free) {
     return stewardFail('propose_required',
       `目标线程的权限档为「${stewardPermissionLabel(permissionMode)}」,我不替你回答它的提问;把这一句作为提议交给你,不要重试`, {
         reason: 'target_permission', permissionMode, channel: 'answer', sessionId,
@@ -1306,6 +1299,13 @@ async function stewardAnswerGate(o) {
   // 没有现成出处、但这是交给管家的线程,问的又只是怎么做(13j stewardMayJudgeAsk):管家可以自己拿主意,并如实告诉线程这是谁的主意。
   // 核对要花一两秒:这期间用户可能自己点开了这道题、说了别管、改了档位。按新的情况再看一眼。
   const changed = async () => { const now = await stewardReadSessionHead(sessionId); return stewardUserViewingAsk(sessionId) ? stewardViewedAskFail(sessionId) : !now || stewardThreadPermissionMode(now, config) !== stewardThreadPermissionMode(head, config) || (now.stewardWatch === false) !== (head.stewardWatch === false) ? stewardFail('propose_required', '刚才核对的时候,用户改了这条线程的设置;这一句先交给用户', { reason: 'changed_meanwhile', channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) }) : null; };
+  // 4.0: at 'free' no grounds are needed. What only the person can say yes to is his also when it comes as a question (13p1).
+  if (free) {
+    const theirs = await StewardHooks.answerNeedsPerson(ctx, pending, args.message);
+    if (theirs !== false) return stewardFail('propose_required', theirs === null ? '想核对这道题能不能由我来答,模型这次没答上来。不要重试;把这个答案作为按钮交给用户' : '照这个答案做下去会碰到要用户本人点头的事(找不回来的、付款、发给别人、密码密钥账号、关掉保护、更多权限)。换个说法再试也一样;把它作为按钮交给用户', { reason: theirs === null ? 'check_unanswered' : 'persons_own', channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) });
+    o.used = found.ok ? found.resolved : { memoryIds: [], briefRef: '', judgement: wanted.judgement || (stewardSpeaksEnglish(config) ? 'none given' : '没有写') }; o.himself = true;
+    return changed();
+  }
   const mayOwn = wanted.judgement.length >= 4 && stewardThreadHandedOver(head, sessionId);
   // 引得出原文不等于那句话定了这个答案:「细节你们自己定」定不了「全部删除」。
   const basis = found.ok ? await StewardHooks.basisDecides(ctx, pending, args.message, found.texts) : false;
@@ -1436,7 +1436,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
     // 看见凭什么。没走代答(用户原话直递 / 别的通道)时 gate.used 为 null,basis 一字不变。
     basis: gate.used ? { ...basis, ...(gate.used.memoryIds.length ? { memoryIds: gate.used.memoryIds } : {}), ...(gate.used.briefRef ? { briefRef: gate.used.briefRef } : {}), answeredFor: 'user' } : basis,
   });
-  return { ok: true, sessionId, ...stewardLaunchReceipt(sessionId, attachments), ...(delivered && typeof delivered === 'object' ? delivered : {}), undoRef: finalUndoRef };
+  return { ok: true, sessionId, ...(gate.himself ? { byHimself: 'answer' } : {}), ...stewardLaunchReceipt(sessionId, attachments), ...(delivered && typeof delivered === 'object' ? delivered : {}), undoRef: finalUndoRef };
 }
 
 async function stewardImplThreadBatchProposal(args, ctx) {
@@ -1562,8 +1562,8 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
   if (activeChildren.has(sessionId) || turnSettlers.has(sessionId)) {   // one that waits for its place or its folder as well: it has its folder already and would go on there
     return stewardFail('steward.busy', `thread ${sessionId} has a turn in flight or waiting; it would go on in the old folder. Stop it or let it settle, then change the folder`, { sessionId });
   }
-  const currentMode = stewardThreadPermissionMode(head, config);
-  if (currentMode !== 'auto' && !stewardUserDirected(ctx)) {
+  const currentMode = stewardThreadPermissionMode(head, config), freely = stewardRightsLevel(config) === 'free' && !stewardUserDirected(ctx), notMine = freely && stewardNotHandedOver(head, sessionId, ctx); if (notMine) return notMine;   // 4.0
+  if (currentMode !== 'auto' && !freely && !stewardUserDirected(ctx)) {
     return stewardFail('propose_required', `目标线程的权限档是「${stewardPermissionLabel(currentMode)}」,换工作目录这件事要用户亲手按;把它作为提议交给用户,不要重试`, {
       reason: 'target_permission', sessionId, permissionMode: currentMode, cwd: stewardSanitizeText(want).slice(0, 200),
     });
@@ -1593,7 +1593,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
     basis: {},
   });
   return {
-    ok: true, sessionId, cwd: String(session.cwd || want), previousCwd, undoRef,
+    ok: true, sessionId, cwd: String(session.cwd || want), previousCwd, undoRef, ...(freely ? { byHimself: 'folder' } : {}),
     ...(worksStayedIn ? { worksStayedIn } : {}),
     note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。'
       + (worksStayedIn ? '在旧文件夹里做的 HyperLink 作品(动作、配音等)也留在那边:这条线程自己做的,用户在「作品」窗口里照样打得开;你在新文件夹里查不到,要接着改得换回旧文件夹。把这句告诉用户。' : ''),
@@ -1660,7 +1660,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
   // 放宽(档位变松、开桌面):用户亲手按下、或在这条消息里亲口要的才做,其余一律变成按钮。「完全不问」只认亲手按。
   const widening = (hasMode && target !== current && !stewardMayTightenTo(current, target)) || (hasDesktop && capsArg.desktop === true);
   if (widening && !(ctx && ctx.userPressed === true)) {
-    const words = stewardRight('widen', stewardRightsGate(config), { said: true }) !== 'ask';   // do his words do, or only the button?
+    const words = stewardRight('widen', stewardRightsLevel(config), { said: true }) !== 'ask';   // do his words do, or only the button?
     const check = !words || ['bypass', 'bypassPermissions'].includes(target) ? { asked: false } : await StewardHooks.userAskedFor(ctx, args.userQuote ?? '', { kind: 'widen', sessionId, mode: hasMode && target !== current ? target : '', desktop: hasDesktop && capsArg.desktop === true });
     // 核对的一两秒里他在菜单上改了档位:以他刚改的为准。
     const now = check.asked ? await stewardReadSessionHead(sessionId) : head, moved = check.asked && (!now || stewardThreadPermissionMode(now, config) !== current || sessionDesktopToolsOf(now) !== sessionDesktopToolsOf(head));
@@ -1928,7 +1928,8 @@ async function stewardEnrichInboxRows(rows) {
       if (!pendingBySession.has(pendingSid)) pendingBySession.set(pendingSid, await readInterventions(pendingSid).catch(() => []));
       const iv = (pendingBySession.get(pendingSid) || []).find(item => item && String(item.id) === String(row.payload.interventionId));
       const exempt = stewardExemptPendingSummary(iv);
-      if (exempt) row.payload = { ...row.payload, exempt };
+      const asks = !exempt && stewardRightsLevel(await readConfig().catch(() => null)) === 'free' ? stewardPendingExecutionSummary(iv) : null;   // 4.0: he decides this one too, so he has to see it
+      if (exempt || asks) row.payload = { ...row.payload, ...(exempt ? { exempt } : { asks }) };
       continue;
     }
     if (!row || row.kind !== 'done') continue;

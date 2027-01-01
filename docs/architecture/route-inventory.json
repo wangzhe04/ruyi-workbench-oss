@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-31T15:41:37.601Z",
+  "generatedAt": "2027-01-01T01:51:03.224Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -25,10 +25,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 194,
-    "decisionPoints": 205,
+    "routeAuthEntries": 195,
+    "decisionPoints": 206,
     "byKind": {
-      "exact": 180,
+      "exact": 181,
       "prefix": 13,
       "regex": 12
     },
@@ -1164,6 +1164,12 @@
     },
     {
       "m": "GET",
+      "p": "/api/steward/rights",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "GET",
       "p": "/api/scheduler/tasks",
       "auth": "token",
       "prefix": false
@@ -1365,6 +1371,7 @@
         "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-rights.browser.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
         "dev-harness\\steward-settings.e2e.js",
@@ -1762,6 +1769,7 @@
         "dev-harness\\steward-provider-handoff.e2e.js",
         "dev-harness\\steward-read-routing.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-rights.browser.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
         "dev-harness\\steward-settings.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
@@ -1795,6 +1803,7 @@
         "dev-harness\\unit\\settings-catalog.test.js",
         "dev-harness\\unit\\settings-forms.test.js",
         "dev-harness\\unit\\settings-not-read-yet.test.js",
+        "dev-harness\\unit\\steward-free-hand.test.js",
         "dev-harness\\ux-walkthrough.browser.e2e.js",
         "dev-harness\\vision-loop.e2e.js",
         "dev-harness\\voice-learn.e2e.js",
@@ -7199,6 +7208,23 @@
         "dev-harness\\action-feedback.static.e2e.js",
         "dev-harness\\steward-memory.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/steward/rights",
+      "file": "13g-steward.js",
+      "handler": "handleStewardApiRoutes",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "steward",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\steward-rights.browser.e2e.js",
+        "dev-harness\\unit\\steward-free-hand.test.js"
       ]
     },
     {

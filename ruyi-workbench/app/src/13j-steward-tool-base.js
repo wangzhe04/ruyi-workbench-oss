@@ -165,6 +165,7 @@ function stewardPreflightDecision() {
   stewardDecisionChain = next.catch(() => {}); return next;
 }
 StewardHooks.preflightDecision = stewardPreflightDecision;
+const stewardRightsNow = new (require('node:async_hooks').AsyncLocalStorage)();   // 4.0: the level under which the tool runs (13g), for the rows below
 function stewardAppendDecision(row) {
   const record = {
     seq: 0,
@@ -178,6 +179,7 @@ function stewardAppendDecision(row) {
     basis: (row && row.basis && typeof row.basis === 'object') ? row.basis : {},
     pressed: (row && row.pressed) || false,   // 用户亲手按的(true,'page' = 不经管家的按钮):「管家做了什么」里不算它(13h1)。没有这一格的行是旧版本写的
   };
+  const level = stewardRightsNow.getStore(); if (level && level !== 'usual') record.rights = level;
   ActivityHooks.stewardDid(record);
   stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(async () => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
@@ -268,6 +270,7 @@ async function stewardDecisionsRead(opts) {
       undoRef: (row.undoRef && typeof row.undoRef === 'object') ? row.undoRef : null,
       basis: (row.basis && typeof row.basis === 'object') ? stewardMaskDecisionArgs(row.basis) : {},
       ...(row.pressed !== undefined ? { pressed: row.pressed } : {}),
+      ...(row.rights ? { rights: String(row.rights) } : {}),   // 4.0: the level at which he did it, when it was not the usual one
     });
   }
   matched.reverse();
@@ -529,18 +532,29 @@ function stewardTurnTaintedBy(ctx) {
 
 // 这一回合读过线程正文 / 搜索结果没有(同一把钥匙,另一本账)。它不是外部内容,照常能派活;只影响「用户没点名时,他说的是哪一条」(stewardUserAskedFor)。
 const _stewardTurnThreadReads = new Map();
-function stewardMarkTurnReadThreads(ctx) {
-  _stewardTurnThreadReads.set(stewardTaintKeyOf(ctx), true);
+function stewardMarkTurnReadThreads(ctx, outside) {
+  const key = stewardTaintKeyOf(ctx); _stewardTurnThreadReads.set(key, outside || _stewardTurnThreadReads.get(key) || true);
   while (_stewardTurnThreadReads.size > 64) _stewardTurnThreadReads.delete(_stewardTurnThreadReads.keys().next().value);
 }
 function stewardTurnReadThreads(ctx) { return _stewardTurnThreadReads.has(stewardTaintKeyOf(ctx)); }
+// 4.0, only at 'free': the text of a thread can hold what the thread has read outside. He has read such a text in this turn (13g), or the inbox brought him one (13q).
+// From then on deletions, pushes, sending and installing go to the person, in whichever thread; and what he passes on takes the mark with it.
+// The one line of each thread in the overview is not counted: it stands in every prompt, and then nothing would be left of the level.
+function stewardTurnHeardOutside(ctx) {
+  const inbox = ctx?.trigger === 'inbox' && StewardHooks.currentTurnContext?.()?.heard;
+  return _stewardTurnThreadReads.get(stewardTaintKeyOf(ctx)) === 'outside' || inbox ? ['steward_thread_read'] : [];
+}
+async function stewardThreadsOutside(ids) {
+  for (const id of [...new Set(ids)].filter(one => one && one !== STEWARD_SESSION_ID).slice(0, 60)) if ((activeChildren.get(id)?.session || {}).stewardTaint || (await stewardReadSessionHead(id).catch(() => null))?.stewardTaint) return true;
+  return false;
+}
 
 // 管家读过外部内容之后派出去的活:标记跟着线程走(与 10 的粘性污染位同一格、同一形状),代批闸据此把那条线程的对外发送、推送远端交回给用户。
 // 用户亲自敲给线程的话不经过这里(13br),管家读过什么与它无关。
 function stewardCarryTaint(ctx) {
   // 管家上一条回复里读过网页、文件,用户接着回一句「好」:这一回合派的活多半就是那些内容引出来的,标记接着带。
   const last = (ctx?.session?.messages || []).findLast(m => m?.role === 'assistant' && Number(m.turnSeq) < Number(ctx.session.turnSeq));
-  const by = [...new Set([...stewardTurnTaintedBy(ctx), ...(last?.steward?.taintedBy || [])])];
+  const by = [...new Set([...stewardTurnTaintedBy(ctx), ...stewardTurnHeardOutside(ctx), ...(last?.steward?.taintedBy || [])])];
   return by.length ? { by: ('steward:' + by.join('/')).slice(0, 80), at: nowIso(), turnSeq: 0 } : null;
 }
 

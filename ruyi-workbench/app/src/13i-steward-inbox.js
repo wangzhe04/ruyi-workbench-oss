@@ -744,8 +744,9 @@ function stewardScheduledPermissionTurn(sessionId) {
 // 用户自己开的自动档线程、正在复用的定时回合，只接收权限请求。具体能否批准仍按这次请求的实效档判。
 function stewardManagesPermissions(head, sessionId, config) {
   if (!head || typeof head !== 'object' || stewardWatchOf(head) === false) return false;
+  const mode = resolvePermissionMode({ session: head, config });
   return stewardThreadHandedOver(head, sessionId) || Boolean(stewardScheduledPermissionTurn(sessionId))
-    || ['auto', 'bypass', 'bypassPermissions'].includes(resolvePermissionMode({ session: head, config }));
+    || ['auto', 'bypass', 'bypassPermissions'].includes(mode) || ['default', 'acceptEdits'].includes(mode) && stewardRightsLevel(config) === 'free';   // 4.0: 放手 = 每步都问的也归他
 }
 // 用户此刻坐着的线程里,哪几条的事件归管家:sessionId -> 'all'(交给它的)/ 'permission'(只有权限请求)。
 // 只读有事件的那几条的会话头(通常 0–1 条);读不到按「不归」= 不打扰。

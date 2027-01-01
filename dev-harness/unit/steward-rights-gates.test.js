@@ -2,7 +2,7 @@
 // 4.0: the gates of the steward's tools at each level (06i stewardRight; 13g stewardRightStops; 13k, 13l, 13p, 13t). Real threads, real settings, the real shell of every tool.
 //   usual    goes by the rules that were there before: none of the answers names a level
 //   careful  what the person says is done; everything on his own asks, and so does everything that the table says asks, also when it was said
-//   free     the gates that it opens are not there yet: it counts as usual, whole (06i STEWARD_FREE_HAND_READY)
+//   free     no tool is stopped for its line of the table; what each of them still asks about is in steward-free-hand
 require('../lib/self-isolate-home');
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -43,7 +43,7 @@ test('every tool that changes something stands on the table, or is one of the fe
   assert.deepEqual([...s.STEWARD_DECISION_TOOLS].filter(tool => !(tool in NOWHERE)).sort(), ['steward_agreement', 'steward_memory_veto', 'steward_memory_write', 'steward_notify', 'steward_playbook_draft']);
 });
 
-test('usual, and free until its gates are there: no tool speaks of a level, on his own or when asked', async () => {
+test('usual and free: no tool is stopped by its line of the table, on his own or when asked', async () => {
   for (const [to, trigger] of [['usual', 'inbox'], ['usual', 'user'], ['free', 'inbox'], ['free', 'user']]) {
     await level(to);
     for (const [tool, args] of Object.entries(NOWHERE)) { const out = await call(tool, args, turn(trigger)); assert.equal(out.ok, false, tool); assert.equal(out.right, undefined, `${to} ${trigger} ${tool}: ${JSON.stringify(out)}`); }
