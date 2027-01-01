@@ -805,6 +805,7 @@
   :root[data-look="next"] #newSessionBtnLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   :root[data-look="next"] .look-make #newSessionBtn { padding: 0 6px; }
 }
+@media (min-width: 761px) and (max-width: 1120px) { :root[data-look="next"]:lang(en) #newSessionBtnLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 :root[data-look="next"] .look-preview-label { display: none; }
 :root[data-look="next"][data-preview-channel="4.0"] .look-preview-label {
   display: inline-block; align-self: center; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-xs); line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums;
@@ -863,7 +864,7 @@
 :root[data-look="next"] .rail-list .steward-board-thread:hover { background: var(--look-hover); }
 :root[data-look="next"] .rail-list .steward-board-thread.is-sel { background: var(--look-on); box-shadow: inset 3px 0 var(--accent); }
 /* waiting or failed: a second line says for what, or why (4.0) */
-:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread.is-two .steward-board-thread-head { height: 28px; padding-top: 6px; }
+:root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread.is-two .steward-board-thread-head { position: static; height: 28px; padding-top: 6px; }   /* static: both lines are the button */
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread.is-two .steward-board-thread-title { height: 22px; }
 :root[data-look="next"] .rail-more { margin: 0; padding: 0 10px 6px 34px; height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); line-height: 18px; color: var(--muted); }
 @media (min-height: 960px) { :root[data-look="next"] .rail-more { height: 26px; line-height: 20px; } }
@@ -890,7 +891,7 @@
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread > :is(.steward-tcard-bar, .steward-board-sub:not(.rail-search-snippet), .steward-board-chips),
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-thread-head > :is(.steward-tcard-dot, .steward-board-pill, .rail-origin, .steward-board-meta, .steward-health-badge) { display: none; }
 :root[data-look="next"] .app-frame:not(.rail-board) .rail-list .steward-board-tail > :not(.steward-board-actions) { display: none; }
-:root[data-look="next"] .rail-list .steward-board-thread-title { flex: 0 1 auto; max-width: none; min-width: 0; height: var(--look-row); font-size: var(--fs-sm); font-weight: 400; color: var(--ink); text-decoration: none; }
+:root[data-look="next"] .rail-list .steward-board-thread-title { flex: 0 1 auto; max-width: none; min-width: 0; height: var(--look-row); background: none; font-size: var(--fs-sm); font-weight: 400; color: var(--ink); text-decoration: none; }
 :root[data-look="next"] .rail-list .steward-board-thread:is(.is-need, .is-sel, :hover) .steward-board-thread-title { color: var(--look-full); }
 :root[data-look="next"] .rail-list .steward-board-thread:is(.is-need, .is-sel) .steward-board-thread-title { font-weight: 700; }
 /* the wide board: the same lines with everything on them, by state */
@@ -1548,6 +1549,8 @@
   :root[data-look="next"] .look-nav .lens-btn[aria-pressed="true"]::after { left: 6px; right: 6px; }
   :root[data-look="next"] .look-seek { width: 28px; }
   :root[data-look="next"] #newSessionBtn { padding: 0 2px; gap: 4px; font-size: var(--look-fs-note); }
+  :root[data-look="next"] .look-pick-count { flex: 1 0 calc(100% - 40px); order: -2; }   /* in two rows: how many and the end of it, then what is done with them */
+  :root[data-look="next"] .look-pick > .icon-btn { order: -1; }
 }
 @container frame (width < 1120px) {
   :root[data-look="next"] .app-body { --rail-w: max(224px, calc(var(--beside) - 24px)); }

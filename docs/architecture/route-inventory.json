@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2027-01-01T01:08:29.430Z",
+  "generatedAt": "2027-01-01T01:44:22.210Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -2483,6 +2483,7 @@
         "dev-harness\\plan-mode.e2e.js",
         "dev-harness\\privacy-label-truncation.e2e.js",
         "dev-harness\\quiet-card.browser.e2e.js",
+        "dev-harness\\rail-now.browser.e2e.js",
         "dev-harness\\rail-reconcile.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
         "dev-harness\\rail-walk.browser.e2e.js",
@@ -5028,6 +5029,7 @@
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\quiet-card-typing.browser.e2e.js",
         "dev-harness\\quiet-card.browser.e2e.js",
+        "dev-harness\\rail-now.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\rail-reconcile.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
@@ -5447,6 +5449,7 @@
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\quiet-card-typing.browser.e2e.js",
         "dev-harness\\quiet-card.browser.e2e.js",
+        "dev-harness\\rail-now.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\rail-reconcile.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
@@ -5707,6 +5710,7 @@
       "domain": "session",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\rail-now.browser.e2e.js",
         "dev-harness\\unit\\thread-archive.test.js"
       ]
     },
@@ -5879,6 +5883,7 @@
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\quiet-card-typing.browser.e2e.js",
         "dev-harness\\quiet-card.browser.e2e.js",
+        "dev-harness\\rail-now.browser.e2e.js",
         "dev-harness\\rail-reconcile.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
         "dev-harness\\rail-walk.browser.e2e.js",
@@ -6051,6 +6056,7 @@
         "dev-harness\\plan-mode.e2e.js",
         "dev-harness\\privacy-label-truncation.e2e.js",
         "dev-harness\\quiet-card.browser.e2e.js",
+        "dev-harness\\rail-now.browser.e2e.js",
         "dev-harness\\rail-reconcile.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
         "dev-harness\\rail-walk.browser.e2e.js",
@@ -6129,6 +6135,7 @@
         "dev-harness\\plan-mode.e2e.js",
         "dev-harness\\privacy-label-truncation.e2e.js",
         "dev-harness\\quiet-card.browser.e2e.js",
+        "dev-harness\\rail-now.browser.e2e.js",
         "dev-harness\\rail-reconcile.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
         "dev-harness\\rail-walk.browser.e2e.js",

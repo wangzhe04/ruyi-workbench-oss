@@ -55,6 +55,7 @@ export function createRailPick({ el, t, byId, rowOf = () => null, isLive = () =>
   /* ───── the bar ───── */
   function button(key, run, name = '') { const node = el('button', ('look-word ' + name).trim(), t(key)); node.type = 'button'; node.dataset.pick = key.slice(key.lastIndexOf('.') + 1); node.onclick = run; return node; }
   function draw() {
+    for (const id of picked) if (!rowOf(id)) picked.delete(id);   // deleted in another window
     const side = rail(), on = picked.size > 0 && works(); if (!side) return;
     side.classList.toggle('is-picking', on);
     if (!on) { bar?.remove(); bar = null; return; }

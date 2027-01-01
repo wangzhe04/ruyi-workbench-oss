@@ -9550,7 +9550,7 @@
   "rail.pick.end": "Clear the selection",
   "rail.pick.archive": "Archive",
   "rail.pick.back": "Put back",
-  "rail.pick.move": "Move to task",
+  "rail.pick.move": "Move",
   "rail.pick.delete": "Delete",
   "rail.pick.archived": "Archived {{n}}",
   "rail.pick.returned": "Put back {{n}}",
