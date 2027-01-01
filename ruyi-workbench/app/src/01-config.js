@@ -660,11 +660,16 @@ function sanitizeLastUsedEngineRoute(rawRoute) {
 }
 
 // The model that new threads are fixed to. A service that is gone, a retired program or one that was put away cannot answer them: then they begin
-// with the last one used again, as if nothing had been fixed. Beside the other two values the route means nothing and does not stay behind.
+// with the last one used again, as if nothing had been fixed. A model that was taken off the list of its service gives way to the one the service has now.
+// A version before 4.0 does not know 'fixed': it writes 'last' and leaves the route where it is. Here whoever chooses 'last' takes the route away with it
+// (06k settleNewTaskModel), so the two together mean that the person has been back in such a version, and the choice holds again.
 function settleNewThreadRoute(config) {
   const was = JSON.stringify([config.newThreadEngine, config.newThreadRoute ?? null]);
+  if (config.newThreadEngine === 'last' && config.newThreadRoute) config.newThreadEngine = 'fixed';
   const fixed = config.newThreadEngine === 'fixed' ? sanitizeLastUsedEngineRoute(config.newThreadRoute) : null;
-  const there = fixed && (fixed.engine === 'openai' ? config.providers.some(p => p.id === fixed.providerId)
+  const service = fixed?.engine === 'openai' ? config.providers.find(p => p.id === fixed.providerId) : null, gone = service?.hiddenModels || [];
+  if (fixed?.model && gone.includes(fixed.model)) fixed.model = gone.includes(service.model) ? '' : service.model || '';
+  const there = fixed && (fixed.engine === 'openai' ? Boolean(service)
     : !agentCliRetired(fixed.agentCliType) && !(config.useClaudeCode === false && isClaudeCodeRoute(fixed)));
   config.newThreadRoute = there ? fixed : null;
   if (config.newThreadEngine === 'fixed' && !there) config.newThreadEngine = 'last';

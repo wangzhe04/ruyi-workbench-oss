@@ -25,41 +25,47 @@ const ServiceStates = (() => {
     if (was && was.ok === next.ok && was.errorClass === next.errorClass && was.status === next.status && Date.now() - Date.parse(was.at) < KEEP_MS) return;
     return write(kept, { ...kept.services, [id]: next });
   }
-  // A person who stopped the turn, a model that declined the question and an answer that could not be saved say nothing about the service.
+  // A person who stopped the turn, a model that declined the question, a loop that was ended and an answer that could not be saved say nothing about
+  // the service. Nor does a turn that began before its address or key was changed: it was answered, or not, by what stood there then.
+  const changedAt = new Map();   // id -> when what a request is made of was last changed
   function turnEnded(turn, { ok, errorClass, error }) {
-    if (turn.stopped || turn.declined || turn.idleMs) return;
-    return told(turn.who?.providerId, ok === true, errorClass, error);
+    const id = turn.who?.providerId;
+    if (turn.stopped || turn.declined || turn.idleMs || ok && errorClass || turn.startedAt <= changedAt.get(id)) return;
+    return told(id, ok === true, errorClass, error);
   }
 
   // What decides whether an answer of before still holds: everything a request is made of, but for the model.
   const asked = service => JSON.stringify([service.baseUrl, service.apiKey, normalizeProviderApiStyle(service.apiStyle), service.connection, service.extraHeaders, service.extraBaseUrls]);
-  const tests = new Map();   // id -> { as, ok, errorClass, error }: a service can be tested before it is saved
-  function tested(service, result, config) {
+  const drafts = new Map();   // id -> { as, at, ok, errorClass, error }: a test of what is not saved yet. It counts once, with the save
+  async function tested(service, result) {
     if (!service?.id || !result || result.code === 'provider.test_needs_model') return;
-    const found = { as: asked(service), ok: result.ok === true, errorClass: result.errorClass, error: result.detail || result.error };
-    tests.set(service.id, found);
-    const saved = (config.providers || []).find(one => one.id === service.id);
-    if (saved && asked(saved) === found.as) return told(service.id, found.ok, found.errorClass, found.error);
+    const found = { as: asked(service), at: nowIso(), ok: result.ok === true, errorClass: result.errorClass, error: result.detail || result.error };
+    const saved = ((await readConfig()).providers || []).find(one => one.id === service.id);
+    if (!saved || asked(saved) !== found.as) drafts.set(service.id, found);
+    else { drafts.delete(service.id); return told(service.id, found.ok, found.errorClass, found.error); }
   }
   function saved(before, after) {
     const was = new Map((before.providers || []).map(one => [one.id, one])), is = new Map((after.providers || []).map(one => [one.id, one])), kept = store.readSync(), services = { ...kept.services };
     let changed = false;
+    for (const [id, old] of was) if (is.has(id) && asked(old) !== asked(is.get(id))) changedAt.set(id, Date.now());
     for (const id of Object.keys(services)) {
       const now = is.get(id), old = was.get(id);
       if (now && (!old || asked(old) === asked(now) && (services[id].ok || old.model === now.model))) continue;
       delete services[id]; changed = true;
     }
     for (const [id, service] of is) {
-      const found = tests.get(id);
+      const found = drafts.get(id);
       if (!found || found.as !== asked(service) || was.has(id) && asked(was.get(id)) === found.as) continue;
-      const next = row({ ok: found.ok, at: nowIso(), errorClass: found.errorClass, status: Number(/\bHTTP (\d{3})\b/.exec(String(found.error || ''))?.[1]) });
+      drafts.delete(id);
+      const next = row({ ok: found.ok, at: found.at, errorClass: found.errorClass, status: Number(/\bHTTP (\d{3})\b/.exec(String(found.error || ''))?.[1]) });
       if (next.ok || next.errorClass) { services[id] = next; changed = true; }
     }
     if (changed) return write(kept, services);
   }
   const view = config => { const known = store.readSync().services; return Object.fromEntries((config.providers || []).filter(one => Object.hasOwn(known, one.id)).map(one => [one.id, known[one.id]])); };
   // What is said here is of use, never needed: nothing that goes wrong in it may reach a turn, a test or a save.
-  const quietly = (work, otherwise) => (...given) => { try { return work(...given); } catch (error) { logEvent({ kind: 'service_state_failed', message: String(error?.message || error).slice(0, 200) }); return otherwise; } };
+  const failed = error => logEvent({ kind: 'service_state_failed', code: String(error?.code || error?.name || 'error').slice(0, 80) });
+  const quietly = (work, otherwise) => (...given) => { try { const done = work(...given); return typeof done?.catch === 'function' ? done.catch(failed) : done; } catch (error) { failed(error); return otherwise; } };
   return Object.freeze({ turnEnded: quietly(turnEnded), tested: quietly(tested), saved: quietly(saved), view: quietly(view, {}) });
 })();
 Object.assign(ServiceStateHooks, ServiceStates);

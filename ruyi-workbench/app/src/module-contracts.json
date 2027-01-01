@@ -12300,7 +12300,8 @@
         "applyConfigPatch",
         "chosenModelIn",
         "firstProviderUntouched",
-        "settleClaudeCode"
+        "settleClaudeCode",
+        "settleNewTaskModel"
       ],
       "requires": [
         {
@@ -12481,6 +12482,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
           "kinds": [
             "call"
           ]
@@ -46310,6 +46318,13 @@
           "symbol": "DurableJsonStore",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
           ]
         },
         {

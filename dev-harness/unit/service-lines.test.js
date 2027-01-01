@@ -50,6 +50,8 @@ test('the host of an address, and a number when the name is taken', () => {
   for (const none of ['', 'api.deep', 'file:///c:/x', undefined]) assert.equal(names.hostOf(none), '');
   assert.equal(names.freeName('a.b', []), 'a.b');
   assert.equal(names.freeName('a.b', ['A.B ', 'a.b 2', 'c']), 'a.b 3');
+  const long = 'x'.repeat(75) + '.example', first = names.freeName(long, []), second = names.freeName(long, [first]);
+  assert.ok(first.length === 80 && second.length === 80 && second.endsWith(' 2'), 'the server keeps 80 letters, and the number is among them');
 });
 
 test('a service that is added has the name of its host as soon as there is an address, and keeps step with it', () => {
@@ -82,6 +84,16 @@ test('a name that the person typed is never replaced; an emptied one is the name
   domain.renderProviders();
   type(field(cards()[0], 'baseUrl'), 'https://third.example/v1');
   assert.equal(state.providersDraft[0].label, 'third.example', 'and follows it after a new drawing as well');
+});
+
+test('a typed name stays also when it is the very one the address has', () => {
+  open();
+  const card = add(), name = field(card, 'name');
+  type(field(card, 'baseUrl'), 'https://gateway.example/v1');
+  type(name, 'gateway'); type(name, 'gateway.example');
+  domain.renderProviders();
+  type(field(cards()[0], 'baseUrl'), 'https://elsewhere.example/v1');
+  assert.equal(state.providersDraft[0].label, 'gateway.example');
 });
 
 test('what is saved keeps its name when its address is changed, and Ollama is called Ollama', () => {
@@ -131,6 +143,18 @@ test('the test of a service tells its line at once; what the test itself says st
   assert.equal(lines()[0].querySelector('.prov-status').classList.contains('good'), true);
 });
 
+test('what came last is said: a turn after the test, and nothing of a test with another way to sign in', async () => {
+  open({ providers: [provider('one')] });
+  const press = async answer => { cards()[0].querySelector('.prov-head').querySelectorAll('button')[0].onclick(); await new Promise(resolve => setTimeout(resolve, 0)); answers.one(answer); await new Promise(resolve => setTimeout(resolve, 0)); };
+  const status = (ok, at) => { state.status.serviceStates = { one: { ok, at: new Date(at).toISOString(), ...(ok ? {} : { errorClass: 'network_down' }) } }; document.dispatchEvent(new Event('ruyi:config-changed')); };
+  await press({ ok: true, models: [{ id: 'm1' }] });
+  status(false, Date.now() - 60000); assert.equal(says(lines()[0])[3], t('provider.works'), 'the test was later');
+  status(false, Date.now() + 1000); assert.equal(says(lines()[0])[3], t('provider.trouble'), 'a turn has failed since');
+  status(true, Date.now() - 60000); state.status.serviceStates = {};
+  state.providersDraft[0].connection = { keyHeader: 'x-api-key' }; domain.renderProviders();
+  assert.equal(says(lines()[0])[3], '', 'the key goes another way now, and nobody has tried that');
+});
+
 test('what has to be put right is opened before it gets the focus', async () => {
   open({ providers: [provider('one'), provider('two')] });
   type(field(cards()[1], 'baseUrl'), ''); node('saveConfigBtn').disabled = false;
@@ -144,6 +168,9 @@ test('the old look has its cards as they were, and gets them back', () => {
   assert.equal(cards()[0].querySelector('.service-line'), null);
   wear(true); assert.ok(lines()[0]);
   wear(false); assert.deepEqual(shape(), before);
+  open({ providers: [provider('three')] }, { serviceStates: { three: { ok: false, errorClass: 'network_down' } } });
+  const said = () => cards()[0].querySelector('.prov-status'); assert.ok(said().textContent);
+  wear(false); assert.deepEqual([said().textContent, said().classList.contains('bad')], ['', false], 'nor does a sentence of the new look stay there');
   add(); assert.equal(state.providersDraft.at(-1).label, t('provider.preset.openaiCompatible.label'), 'and the name of the template');
   wear(true);
 });

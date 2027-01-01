@@ -5912,11 +5912,16 @@ function sanitizeLastUsedEngineRoute(rawRoute) {
 }
 
 // The model that new threads are fixed to. A service that is gone, a retired program or one that was put away cannot answer them: then they begin
-// with the last one used again, as if nothing had been fixed. Beside the other two values the route means nothing and does not stay behind.
+// with the last one used again, as if nothing had been fixed. A model that was taken off the list of its service gives way to the one the service has now.
+// A version before 4.0 does not know 'fixed': it writes 'last' and leaves the route where it is. Here whoever chooses 'last' takes the route away with it
+// (06k settleNewTaskModel), so the two together mean that the person has been back in such a version, and the choice holds again.
 function settleNewThreadRoute(config) {
   const was = JSON.stringify([config.newThreadEngine, config.newThreadRoute ?? null]);
+  if (config.newThreadEngine === 'last' && config.newThreadRoute) config.newThreadEngine = 'fixed';
   const fixed = config.newThreadEngine === 'fixed' ? sanitizeLastUsedEngineRoute(config.newThreadRoute) : null;
-  const there = fixed && (fixed.engine === 'openai' ? config.providers.some(p => p.id === fixed.providerId)
+  const service = fixed?.engine === 'openai' ? config.providers.find(p => p.id === fixed.providerId) : null, gone = service?.hiddenModels || [];
+  if (fixed?.model && gone.includes(fixed.model)) fixed.model = gone.includes(service.model) ? '' : service.model || '';
+  const there = fixed && (fixed.engine === 'openai' ? Boolean(service)
     : !agentCliRetired(fixed.agentCliType) && !(config.useClaudeCode === false && isClaudeCodeRoute(fixed)));
   config.newThreadRoute = there ? fixed : null;
   if (config.newThreadEngine === 'fixed' && !there) config.newThreadEngine = 'last';
@@ -60562,7 +60567,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
   ['useClaudeCode', '新线程能否选择这台电脑上的 Claude Code。已经用它的线程照旧。', 'Offer Claude Code for new threads. Threads already using it keep it.'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
-  ['activeProvider', '后台杂事用哪家(旧界面叫对话主模型):管家、语音改错没单独选模型时用它;claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过。要换新任务用的模型,改 newThreadEngine 和 newThreadRoute', 'Service for background work ("main model" in the old look): the steward and dictation fixes use it when they have none of their own; claude-cli = the command line engine, else a providers[].id; empty = nobody chose. To change what new tasks use, change newThreadEngine and newThreadRoute'],
+  ['activeProvider', '后台杂事用哪家(旧界面叫对话主模型):管家、语音改错没单独选模型时用它;claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过。改它,新任务也一起换;只换新任务用的,改 newThreadRoute', 'Service for background work ("main model" in the old look): the steward and dictation fixes use it when they have none of their own; claude-cli = the command line engine, else a providers[].id; empty = nobody chose. Changing it changes what new tasks use, too; for new tasks alone change newThreadRoute'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],
   ['compactProviderId', '上下文压缩用哪个端点;空 = 跟随主端点', 'Endpoint used for context compaction; empty = main'],
   ['compactModel', '上下文压缩用哪个模型', 'Model used for context compaction'],
@@ -60658,7 +60663,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardThreadModels', '管家新开线程按档用的端点/模型(strong/fast)', 'Endpoint/model per tier for steward-opened threads (strong/fast)'],
   ['modelEfforts', '管家、复杂任务、简单任务、子代理各自的思考档位(steward/strong/fast/subagent)', 'Thinking level of the steward, hard tasks, simple tasks and helpers (steward/strong/fast/subagent)'],
   ['stewardFallbacksV1', '管家下一回合起，主服务失败时按顺序尝试备选，可能将对话上下文发送给其他服务。最多 8 组不重复的 {providerId, model}，只用已配置的对话服务和模型，model 留空表示服务默认，[] 清空。须用户按按钮确认。', 'Starting next steward turn, failures may send conversation context to other services in this order. Up to 8 distinct {providerId, model} pairs from configured chat services and models. Empty model uses the service default. [] clears the list. Requires a button press.'],
-  ['newThreadEngine', '新任务用哪个模型(设置里「新任务用」):last = 上次用的 / fixed = 固定用 newThreadRoute 那一个(两个键一起改)/ global = 和后台杂事一样(activeProvider)', 'What new tasks use ("New tasks" in Settings): last = the last one used / fixed = always newThreadRoute (change both keys together) / global = the same as background work (activeProvider)'],
+  ['newThreadEngine', '新任务用哪个模型(设置里「新任务用」):last = 上次用的 / fixed = 固定用 newThreadRoute 那一个(改那一项就行)/ global = 和后台杂事一样(activeProvider)', 'What new tasks use ("New tasks" in Settings): last = the last one used / fixed = always newThreadRoute (changing that key is enough) / global = the same as background work (activeProvider)'],
   ['newThreadRoute', '新任务固定用的那一个:{engine:"openai",providerId,model};只在 newThreadEngine 是 fixed 时有', 'The one new tasks are fixed to: {engine:"openai",providerId,model}; only while newThreadEngine is fixed'],
   ['autoResumeClaudeSessions', '自动续接 Claude CLI 会话', 'Auto-resume Claude CLI sessions'],
 ].map(([k, zh, en]) => [k, Object.freeze([zh, en])])));
@@ -68279,6 +68284,29 @@ function firstProviderUntouched(current) {
   return current.useClaudeCode !== true && !current.activeProvider && current.lastUsedEngineRoute == null
     && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
 }
+// What new tasks begin with (02e newThreadChoice), after a save that may name a model. `background`: the row for work in the background (4.0).
+//   somebody says 'last' or 'global'   nothing is fixed any more, and the route goes (01 settleNewThreadRoute); a route alone fixes them to it
+//   the row for the background         new tasks go on as before. Where they went by it in part, because nobody has used a model yet or because their route
+//                                      names a service without a model, that part is written down before it changes
+//   any other choice of a model        is one for both, as in the old look: where new tasks are fixed to a model, they are fixed to this one now
+function settleNewTaskModel(body, background, current, merged) {
+  const given = key => Object.hasOwn(body, key);
+  if (given('newThreadEngine') && body.newThreadEngine !== 'fixed') merged.newThreadRoute = null;
+  else if (body.newThreadRoute) merged.newThreadEngine = 'fixed';
+  const own = !given('newThreadEngine') && !given('newThreadRoute');
+  if (background) {
+    const by = unroutedThreadRoute(current);
+    if (!own || by === null || current.newThreadEngine === 'global') return;
+    const route = by || sessionEngineRouteFromConfig(current), service = (current.providers || []).find(p => p.id === route?.providerId);
+    if (route) merged[current.newThreadEngine === 'fixed' ? 'newThreadRoute' : 'lastUsedEngineRoute'] = { ...route, model: route.model || service?.model || '' };
+  } else if (['activeProvider', 'agentCliType', 'model'].some(given)) {
+    // An explicit choice includes choosing the current one again. Its route is written in this same write: with two locks the save of a first service
+    // could slip between the choice and what is remembered of it.
+    const chosen = sessionEngineRouteFromConfig(normalizeConfig(merged).config);
+    rememberLastUsedEngineRouteInConfig(merged, chosen);
+    if (own && chosen && merged.newThreadEngine === 'fixed') merged.newThreadRoute = chosen;
+  }
+}
 async function applyConfigPatch(rawBody, options = {}) {
   // 116-3 B1(会话/权限口径子审查):把全局默认权限切到「全自动」此前【没有服务端门】——
   // §8.6 那条二次确认只由界面出,任何别的调用方(脚本、117 壳、管家自己)一个 POST 就能把全局
@@ -68456,12 +68484,7 @@ async function applyConfigPatch(rawBody, options = {}) {
         logEvent({ kind: merged.providers.length === 0 ? 'config_providers_cleared' : 'config_providers_shrunk', before: current.providers.length, after: merged.providers.length, lost, backup: backupName });
       }
     }
-    // An explicit global engine choice includes choosing the current CLI again.
-    // Commit its canonical remembered route in this same write: two locks could
-    // otherwise let a first-provider save slip between choice and memory.
-    if (!background && ['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))) {
-      rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig(normalizeConfig(merged).config));
-    }
+    settleNewTaskModel(body, background, current, merged);
     return { next: merged, value: current };
   }, { by });
   const next = patched.config;
@@ -135759,7 +135782,7 @@ const ProviderCheck = (() => {
       return proxy ? say('provider.test_unreachable_proxy', '连不上端点(' + detail + ')。这台电脑设了代理(' + proxy + '),这次没有走它。要走它试试吗?', { errorClass: 'network_down', proxy, setting: 'networkProxyMode' })
         : say('provider.test_unreachable', '连不上端点(' + detail + '):检查网络与 Base URL,内网端点确认可达', { errorClass: 'network_down' });
     }
-    return { ok: false, code: 'provider.test_failed', error: detail, detail, request };
+    return { ok: false, code: 'provider.test_failed', errorClass: /\bHTTP 429\b/.test(e) ? 'rate_limited' : 'provider_error', error: detail, detail, request };
   }
   function proxyInUse(url) {
     try { return String((typeof ProviderCheckHooks.proxyInUse === 'function' && ProviderCheckHooks.proxyInUse(url)) || ''); } catch { return ''; }
@@ -135859,7 +135882,7 @@ const ProviderCheck = (() => {
       const result = refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey, body.sample === true, signal)
         : await test(service, body.single === true, body.sample === true, signal, body.completionOnly === true));
       if (signal.aborted) return true;
-      if (!refused && body.otherPlaces !== true) await ServiceStateHooks.tested?.(service, result, await readConfig());
+      if (!refused && body.otherPlaces !== true) await ServiceStateHooks.tested?.(service, result);
       send(res, json(result));
       return true;
     }
@@ -137068,41 +137091,47 @@ const ServiceStates = (() => {
     if (was && was.ok === next.ok && was.errorClass === next.errorClass && was.status === next.status && Date.now() - Date.parse(was.at) < KEEP_MS) return;
     return write(kept, { ...kept.services, [id]: next });
   }
-  // A person who stopped the turn, a model that declined the question and an answer that could not be saved say nothing about the service.
+  // A person who stopped the turn, a model that declined the question, a loop that was ended and an answer that could not be saved say nothing about
+  // the service. Nor does a turn that began before its address or key was changed: it was answered, or not, by what stood there then.
+  const changedAt = new Map();   // id -> when what a request is made of was last changed
   function turnEnded(turn, { ok, errorClass, error }) {
-    if (turn.stopped || turn.declined || turn.idleMs) return;
-    return told(turn.who?.providerId, ok === true, errorClass, error);
+    const id = turn.who?.providerId;
+    if (turn.stopped || turn.declined || turn.idleMs || ok && errorClass || turn.startedAt <= changedAt.get(id)) return;
+    return told(id, ok === true, errorClass, error);
   }
 
   // What decides whether an answer of before still holds: everything a request is made of, but for the model.
   const asked = service => JSON.stringify([service.baseUrl, service.apiKey, normalizeProviderApiStyle(service.apiStyle), service.connection, service.extraHeaders, service.extraBaseUrls]);
-  const tests = new Map();   // id -> { as, ok, errorClass, error }: a service can be tested before it is saved
-  function tested(service, result, config) {
+  const drafts = new Map();   // id -> { as, at, ok, errorClass, error }: a test of what is not saved yet. It counts once, with the save
+  async function tested(service, result) {
     if (!service?.id || !result || result.code === 'provider.test_needs_model') return;
-    const found = { as: asked(service), ok: result.ok === true, errorClass: result.errorClass, error: result.detail || result.error };
-    tests.set(service.id, found);
-    const saved = (config.providers || []).find(one => one.id === service.id);
-    if (saved && asked(saved) === found.as) return told(service.id, found.ok, found.errorClass, found.error);
+    const found = { as: asked(service), at: nowIso(), ok: result.ok === true, errorClass: result.errorClass, error: result.detail || result.error };
+    const saved = ((await readConfig()).providers || []).find(one => one.id === service.id);
+    if (!saved || asked(saved) !== found.as) drafts.set(service.id, found);
+    else { drafts.delete(service.id); return told(service.id, found.ok, found.errorClass, found.error); }
   }
   function saved(before, after) {
     const was = new Map((before.providers || []).map(one => [one.id, one])), is = new Map((after.providers || []).map(one => [one.id, one])), kept = store.readSync(), services = { ...kept.services };
     let changed = false;
+    for (const [id, old] of was) if (is.has(id) && asked(old) !== asked(is.get(id))) changedAt.set(id, Date.now());
     for (const id of Object.keys(services)) {
       const now = is.get(id), old = was.get(id);
       if (now && (!old || asked(old) === asked(now) && (services[id].ok || old.model === now.model))) continue;
       delete services[id]; changed = true;
     }
     for (const [id, service] of is) {
-      const found = tests.get(id);
+      const found = drafts.get(id);
       if (!found || found.as !== asked(service) || was.has(id) && asked(was.get(id)) === found.as) continue;
-      const next = row({ ok: found.ok, at: nowIso(), errorClass: found.errorClass, status: Number(/\bHTTP (\d{3})\b/.exec(String(found.error || ''))?.[1]) });
+      drafts.delete(id);
+      const next = row({ ok: found.ok, at: found.at, errorClass: found.errorClass, status: Number(/\bHTTP (\d{3})\b/.exec(String(found.error || ''))?.[1]) });
       if (next.ok || next.errorClass) { services[id] = next; changed = true; }
     }
     if (changed) return write(kept, services);
   }
   const view = config => { const known = store.readSync().services; return Object.fromEntries((config.providers || []).filter(one => Object.hasOwn(known, one.id)).map(one => [one.id, known[one.id]])); };
   // What is said here is of use, never needed: nothing that goes wrong in it may reach a turn, a test or a save.
-  const quietly = (work, otherwise) => (...given) => { try { return work(...given); } catch (error) { logEvent({ kind: 'service_state_failed', message: String(error?.message || error).slice(0, 200) }); return otherwise; } };
+  const failed = error => logEvent({ kind: 'service_state_failed', code: String(error?.code || error?.name || 'error').slice(0, 80) });
+  const quietly = (work, otherwise) => (...given) => { try { const done = work(...given); return typeof done?.catch === 'function' ? done.catch(failed) : done; } catch (error) { failed(error); return otherwise; } };
   return Object.freeze({ turnEnded: quietly(turnEnded), tested: quietly(tested), saved: quietly(saved), view: quietly(view, {}) });
 })();
 Object.assign(ServiceStateHooks, ServiceStates);

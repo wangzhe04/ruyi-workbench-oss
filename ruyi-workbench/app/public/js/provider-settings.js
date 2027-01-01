@@ -2628,7 +2628,7 @@ async function testProvider(id, btn, otherPlaces = false) {
   if (btn) { btn.disabled = true; btn.textContent = t('provider.testing'); }
   try {
     const r = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: requested, ...(otherPlaces ? { otherPlaces: true } : {}) }) });
-    if (p.baseUrl !== snapshot.baseUrl || p.apiKey !== snapshot.apiKey) return; lines.tested(p, r);
+    if (p.baseUrl !== snapshot.baseUrl || p.apiKey !== snapshot.apiKey) return; if (!otherPlaces) lines.tested(p, r);   // another place for the key is not how the service is set up
     // 模型名不对时服务也给了名单：一样并进「模型」那个下拉，当场就能换一个。
     if (Array.isArray(r?.models) && r.models.length) whenManualListIsLeft(statusNow()?.closest('.prov-card'), () => {
       publishProviderModels(p, r.models, [...(state.config.providers || []), ...(state.providersDraft || [])]);

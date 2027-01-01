@@ -5,13 +5,15 @@
 // person has just made with what stands on the card. Of a service nobody has asked, or whose address or key was changed since, the line says nothing.
 import { t } from './i18n.js';
 import { isNextLook, LOOK_EVENT } from './look.js';
+import { normalizeProviderApiStyle } from './provider-api-styles.js';
 import { hostOf, nameFollowsAddress } from './service-names.js';
 import { turnErrorView, turnSentence } from './turn-error.js';
 import { CONFIG_CHANGED_EVENT, el } from './util.js';
 
 const open = new Map();    // id of a service -> is its card open; outlives a new drawing of the list
-const tests = new Map();   // id -> { as, ok, errorClass, status }: the last test on this page, and what was tested
-const as = p => JSON.stringify([p.baseUrl, p.apiKey]);
+const tests = new Map();   // id -> { as, at, ok, errorClass, status }: the last test on this page, and what was tested
+// Everything a request is made of but the model, as the server sees it (13ce `asked`). An empty list or field is the same as none.
+const as = p => JSON.stringify([p.baseUrl, p.apiKey, normalizeProviderApiStyle(p.apiStyle), p.connection, p.extraHeaders, p.extraBaseUrls], (key, one) => (one && (typeof one !== 'object' || Object.keys(one).length) ? one : undefined));
 const httpStatus = text => Number(/\bHTTP (\d{3})\b/.exec(String(text || ''))?.[1]) || undefined;
 
 export const openService = id => open.set(id, true);
@@ -21,8 +23,8 @@ export function showService(node) { const line = node?.querySelector?.(':scope >
 
 export function serviceState(p, config, status) {
   const test = tests.get(p.id), saved = (config?.providers || []).find(one => one.id === p.id);
-  if (test?.as === as(p)) return test;
-  return saved && as(saved) === as(p) ? status?.serviceStates?.[p.id] || null : null;
+  const told = saved && as(saved) === as(p) ? status?.serviceStates?.[p.id] || null : null;
+  return test?.as === as(p) && !(Date.parse(told?.at) > test.at) ? test : told;   // what came last
 }
 // What went wrong, in the words the card of a failed turn has for it.
 export function serviceTrouble(p, known) {
@@ -71,6 +73,8 @@ export function createServiceLines(state) {
         line.replaceChildren(top, ...card.childNodes); card.replaceChildren(line); repaint();
       } else {
         head.prepend(name); label.remove(); id.after(count);
+        if (told && said.textContent === told) { said.textContent = ''; said.classList.remove('bad'); }
+        told = '';
         card.replaceChildren(...[...line.childNodes].filter(node => node !== top));
       }
     }
@@ -81,7 +85,7 @@ export function createServiceLines(state) {
   }
   // r: the answer of "test the connection". That no model was named yet is no answer of the service.
   function tested(p, r) {
-    if (r && r.code !== 'provider.test_needs_model') tests.set(p.id, { as: as(p), ok: r.ok === true, errorClass: r.errorClass, status: httpStatus(r.detail || r.error) });
+    if (r && r.code !== 'provider.test_needs_model') tests.set(p.id, { as: as(p), at: Date.now(), ok: r.ok === true, errorClass: r.errorClass, status: httpStatus(r.detail || r.error) });
     paint();
   }
   // A new one: open, and the person begins with its address.

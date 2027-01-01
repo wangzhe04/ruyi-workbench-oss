@@ -12,10 +12,11 @@ export function hostOf(address) {
   try { const url = new URL(plain(address)); return /^https?:$/.test(url.protocol) ? url.host : ''; } catch { return ''; }
 }
 
+const LONGEST = 80;   // the server keeps no more of a name (05 sanitizeProvider); the number has to be in it
 export function freeName(name, taken) {
   const names = new Set(taken.map(one => plain(one).toLowerCase()));
-  let free = name;
-  for (let n = 2; names.has(free.toLowerCase()); n++) free = `${name} ${n}`;
+  let free = name.slice(0, LONGEST);
+  for (let n = 2; names.has(free.toLowerCase()); n++) free = `${name.slice(0, LONGEST - 1 - String(n).length)} ${n}`;
   return free;
 }
 
@@ -30,16 +31,19 @@ export function nameNewService(draft, preset, services) {
   return draft;
 }
 
+const typedNames = new WeakSet();   // entries whose name the person has typed, be it the very one it had; a card that is drawn again knows it, too
+
 // The name follows the address as long as it is the one it had from the address, or none. A name of the person's own is left alone, for good.
 export function nameFollowsAddress({ draft, name, address, services }) {
   let given = plain(name.value);
   if (given && given !== byAddress(draft, draft.baseUrl, services())) given = null;
   const follow = () => {
     const typed = plain(name.value);
-    if (!isNextLook() || typed && typed !== given) return;
+    if (!isNextLook() || typed && (typed !== given || typedNames.has(draft))) return;
     given = byAddress(draft, address.value, services());
     name.value = draft.label = given;
   };
+  name.addEventListener('input', () => { if (plain(name.value)) typedNames.add(draft); else typedNames.delete(draft); });
   address.addEventListener('input', follow);
   address.addEventListener('change', follow);
   name.addEventListener('change', follow);   // emptied: it has the name of the address again

@@ -13,7 +13,8 @@ export function wholeOf(node, styleOf = globalThis.getComputedStyle) {
 
 export function sayWhole({ later, listen }, doc = globalThis.document, styleOf) {
   let said = null;
-  const forget = () => { said?.removeAttribute('title'); said = null; };
+  let words = '';
+  const forget = () => { if (said?.title === words) said.removeAttribute('title'); said = null; };   // another hint that somebody has put there since is not ours
   listen(doc, 'mouseover', event => {
     if (said?.contains(event.target)) return;
     forget();
@@ -21,8 +22,9 @@ export function sayWhole({ later, listen }, doc = globalThis.document, styleOf) 
     for (let n = 0; n < LAYERS && node?.nodeType === 1; n++, node = node.parentElement) {
       if (node.getAttribute('title')) return;
       const whole = wholeOf(node, styleOf);
-      if (whole) { node.title = whole; said = node; return; }
+      if (whole) { node.title = words = whole; said = node; return; }
     }
   });
+  listen(doc, 'mouseout', event => { if (!event.relatedTarget) forget(); });   // out of the window
   later(forget);
 }

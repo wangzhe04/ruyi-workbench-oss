@@ -871,7 +871,7 @@ function openModal(id) {
   bd.classList.remove('hidden');
   if (id === 'settingsModal') { settingsHold ||= createSettingsUnsaved({ showTab: name => switchSettingsTab(name) });
     fillSettings();
-    if (isNextLook()) openLookSettings(bd, state, switchSettingsTab, onSettingsWritten, refreshSettingsStatus, patch => saveConfigPartial(patch));
+    if (isNextLook()) openLookSettings(bd, state, switchSettingsTab, onSettingsWritten, refreshSettingsStatus, patch => saveConfigPartial(patch), later => closeModal(id, later));
     else { switchSettingsTab(state._settingsTab || 'basic'); void refreshSettingsStatus(); }
   }
   const panel = bd.querySelector('.modal, .palette');

@@ -23,7 +23,7 @@ const LEADS = {
     价格: 'rail.pocket.doctor', 归档: 'session.threadBatch.title', 帮助: 'help.menu.title', 字号: 'look.settings.size', 备份: 'dataBackup.makeTitle', 脱敏: 'look.settings.privacy', 闹钟: 'rail.pocket.schedule' },
   'en-US': { 'dark mode': 'settings.catalog.theme', 'main model': 'models.background', cost: 'rail.pocket.doctor', archive: 'session.threadBatch.title', 'font size': 'look.settings.size', restore: 'dataBackup.makeTitle' },
 };
-let i18n, t, modal, doors, search;
+let i18n, t, modal, doors, search, close = () => {};
 before(async () => {
   page.fromIndex();
   i18n = await page.load('i18n.js'); ({ t } = i18n);
@@ -37,7 +37,7 @@ before(async () => {
   const menu = node('appGearMenu'), pocket = node('railPocket'); pocket.dataset.itemRole = 'menuitem'; menu.prepend(pocket);   // as js/look-places.js puts it
   createRailPocket({ t, api: async () => ({}), documentRef: document }).bind();
   modal = node('settingsModal'); modal.classList.remove('hidden');
-  openLookSettings(modal, { config: { newLook: true, providers: [], workspaces: [], theme: 'system', locale: 'zh-CN' }, status: {} }, () => {});
+  openLookSettings(modal, { config: { newLook: true, providers: [], workspaces: [], theme: 'system', locale: 'zh-CN' }, status: {} }, () => {}, undefined, undefined, undefined, later => close(later));
 });
 const finds = word => { page.type(node('lookSettingsSearch'), word); return [...modal.querySelector('.look-settings-results').children]; };
 const nameOf = row => [...row.childNodes].filter(one => one.nodeType === 3).map(one => one.textContent).join('') || row.textContent;
@@ -50,7 +50,7 @@ for (const [lang, list] of Object.entries(WORDS)) test(`${lang}: every word of t
   const missed = all.filter(word => !index.some(one => search.rankOf(word, one.name, one.others, one.beside) >= 0) && !doors.moreDoors(document, t, word).length && !doors.sizeNote(t, word));
   assert.deepEqual(missed.filter(word => !finds(word).length), [], 'found nothing');
   for (const [word, key] of Object.entries(LEADS[lang])) {
-    const names = finds(word).map(nameOf);
+    const names = [...finds(word).map(nameOf), ...modal.querySelector('.look-settings-count').textContent.split(' · ')];   // how to enlarge the page is no place to go to: it stands with the number
     assert.ok(names.includes(t(key)), `${word} → ${t(key)}, but found: ${names.join(', ')}`);
   }
   assert.deepEqual(finds('no-such-word-71'), []);
@@ -68,15 +68,17 @@ test('every other name belongs to something that is there, and is written in bot
 
 test('a line of More is opened there, under the hand, once the settings are shut, and never pressed', async () => {
   await i18n.setLocale('zh-CN'); i18n.applyTranslations(document.body);
-  const gear = node('appGearBtn'), menu = node('appGearMenu'), clean = node('bulkCleanupBtn'), shut = modal.querySelector('[data-close-modal]');
-  let opened = 0, pressed = 0, stays = true;
-  gear.onclick = () => { opened++; menu.hidden = false; }; clean.onclick = () => { pressed++; }; shut.onclick = () => { if (!stays) modal.classList.add('hidden'); };
+  const gear = node('appGearBtn'), menu = node('appGearMenu'), clean = node('bulkCleanupBtn'); let then;
+  let opened = 0, pressed = 0;
+  gear.onclick = () => { opened++; menu.hidden = false; }; clean.onclick = () => { pressed++; };
+  close = later => { then = later; return false; };   // navigation-controls.js closeModal(): it asks, and runs this once they are really shut
   const row = finds('删除历史').find(one => nameOf(one) === t('session.bulkCleanup'));
   assert.equal(row.querySelector('span').textContent, t('common.more'));
   row.click(); assert.equal(opened, 0, 'something in the settings is not saved: they ask, and stay');
-  stays = false; row.click();
+  modal.classList.add('hidden'); then();
   assert.deepEqual([opened, pressed, document.activeElement === clean], [1, 0, true]);
   assert.ok(clean.classList.contains('is-found'), 'and one sees which line it is'); page.fire(clean, 'blur'); assert.ok(!clean.classList.contains('is-found'));
-  modal.classList.remove('hidden');
+  modal.classList.remove('hidden'); close = () => { modal.classList.add('hidden'); };
+  finds('删除历史').find(one => nameOf(one) === t('session.bulkCleanup')).click(); assert.equal(document.activeElement, clean, 'nothing to ask: at once'); modal.classList.remove('hidden');
   clean.hidden = true; assert.deepEqual(doors.moreDoors(document, t, '删除历史'), [], 'what is not shown there is not offered'); clean.hidden = false;
 });

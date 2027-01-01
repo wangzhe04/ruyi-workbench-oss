@@ -22,6 +22,8 @@ test('a cut text says all of it under the hand, and the hint goes with the hand'
   room(name, 100, 240); ellipsis.delete(name); over(name); assert.deepEqual(hints(), [null, null, null, null], 'it scrolls, or goes on in the next line');
   ellipsis.add(name); name.setAttribute('title', 'its own'); over(name); over(other); assert.equal(name.getAttribute('title'), 'its own'); name.removeAttribute('title');
   other.dataset.name = 'the whole name of the file.txt'; over(other); assert.equal(other.getAttribute('title'), 'the whole name of the file.txt', 'the middle was taken out of it');
+  over(name); page.fire(name, 'mouseout', { relatedTarget: other }); assert.ok(name.getAttribute('title')); page.fire(name, 'mouseout', { relatedTarget: null }); assert.deepEqual(hints(), [null, null, null, null], 'the hand leaves the window');
+  over(name); name.setAttribute('title', 'somebody else\'s'); over(line); assert.equal(name.getAttribute('title'), 'somebody else\'s'); name.removeAttribute('title');
   over(line); over(name); moves.back(); assert.deepEqual(hints(), [null, null, null, null], 'the old page gets its nodes as they were');
   over(name); assert.deepEqual(hints(), [null, null, null, null]);
 });

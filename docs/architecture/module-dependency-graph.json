@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 209,
-    "providedSymbols": 6405,
-    "requiredSymbols": 6672,
+    "providedSymbols": 6406,
+    "requiredSymbols": 6674,
     "edges": 1502,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -12534,7 +12534,8 @@
         "applyConfigPatch",
         "chosenModelIn",
         "firstProviderUntouched",
-        "settleClaudeCode"
+        "settleClaudeCode",
+        "settleNewTaskModel"
       ],
       "requires": [
         {
@@ -12715,6 +12716,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "unroutedThreadRoute",
           "kinds": [
             "call"
           ]
@@ -46691,6 +46699,13 @@
           ]
         },
         {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
@@ -59060,7 +59075,8 @@
       "symbols": [
         "modelChoiceOf",
         "sessionEngineRouteFromConfig",
-        "sessionModelState"
+        "sessionModelState",
+        "unroutedThreadRoute"
       ],
       "direction": "backward"
     },
@@ -67248,7 +67264,8 @@
       "from": "13ce-service-states.js",
       "to": "01-config.js",
       "symbols": [
-        "DurableJsonStore"
+        "DurableJsonStore",
+        "readConfig"
       ],
       "direction": "backward"
     },

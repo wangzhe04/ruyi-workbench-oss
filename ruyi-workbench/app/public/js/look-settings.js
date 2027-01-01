@@ -68,7 +68,7 @@ function land(node) {
 
 // A visit lasts until the dialog closes. The tab panels stay mounted (including their unsaved forms).
 // Only immediate controls travel to a line. Restore them before looking up a field or navigating.
-export function openLookSettings(modal, state, switchTab, onWritten, refresh, save) {
+export function openLookSettings(modal, state, switchTab, onWritten, refresh, save, close) {
   const visit = createMoves(), { listen, add, later } = visit;
   const head = modal.querySelector('.modal-head'), main = modal.querySelector('.settings-main');
   const page = add(el('div', 'look-settings'), main.parentElement, main);
@@ -224,11 +224,11 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
       results.append(result);
     }
     for (const { name, item } of moreDoors(document, t, query)) {
-      const result = button(name, () => openDoor(document, modal, item));
+      const result = button(name, () => openDoor(document, close, item));
       result.append(el('span', '', t('common.more'))); results.append(result);
     }
-    const note = sizeNote(t, query); if (note) results.append(el('p', 'look-settings-note', note));
-    count.textContent = results.childElementCount ? tCount('look.settings.matches', results.childElementCount) : t('look.settings.none');
+    const note = sizeNote(t, query), hits = results.childElementCount;   // the note is no result: it stands with the number of them, where it is read out and the keys do not stop
+    count.textContent = [hits ? tCount('look.settings.matches', hits) : note ? '' : t('look.settings.none'), note].filter(Boolean).join(' · ');
   }
   function clear() { search.value = ''; find(); search.focus(); }
   listen(search, 'input', find);

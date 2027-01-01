@@ -1685,7 +1685,6 @@
 :root[data-look="next"] .look-settings-notice button { color: var(--accent); }
 :root[data-look="next"] .look-settings-results button { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
 :root[data-look="next"] .look-settings-results button span { color: var(--muted); }
-:root[data-look="next"] .look-settings-note { margin: 0; padding: 10px 12px; font-size: var(--fs-sm); color: var(--ink-2); }
 :root[data-look="next"] .look-settings :is(button, input):focus-visible { box-shadow: var(--ring); }
 @media (max-width: 1000px) {
   :root[data-look="next"] #settingsModal.has-look { --settings-rail: 224px; }

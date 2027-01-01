@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 209 | 6405 | 6672 | 1502 | 66 | 0 | 1 |
+| 209 | 6406 | 6674 | 1502 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -126,7 +126,7 @@
 | 108 | `06g-resource-leases.js` | engine | 120 | 35 | 7 |
 | 109 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
 | 110 | `06j-scheduler-core.js` | engine | 54 | 0 | 0 |
-| 111 | `06k-config-patch.js` | engine | 4 | 40 | 10 |
+| 111 | `06k-config-patch.js` | engine | 5 | 41 | 10 |
 | 112 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 113 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 114 | `06z-turn-notes.js` | engine | 22 | 0 | 0 |
@@ -198,7 +198,7 @@
 | 180 | `13cb-motion-drag.js` | unclassified | 3 | 27 | 9 |
 | 181 | `13cc-turn-pictures.js` | unclassified | 6 | 26 | 14 |
 | 182 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
-| 183 | `13ce-service-states.js` | unclassified | 1 | 7 | 4 |
+| 183 | `13ce-service-states.js` | unclassified | 1 | 8 | 4 |
 | 184 | `13cg-thread-archive.js` | unclassified | 2 | 25 | 6 |
 | 185 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 186 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
@@ -603,7 +603,7 @@
 | `06k-config-patch.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES_REQUIRING_CONFIRM`, `STEWARD_RIGHTS_LEVELS` |
 | `06k-config-patch.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `agentCliRetired`, `agentCliRetiredError`, `cleanModelEfforts`, `isClaudeCodeRoute` |
 | `06k-config-patch.js` | `02-session-store.js` | backward | `rememberLastUsedEngineRouteInConfig` |
-| `06k-config-patch.js` | `02e-session-engine-route.js` | backward | `modelChoiceOf`, `sessionEngineRouteFromConfig`, `sessionModelState` |
+| `06k-config-patch.js` | `02e-session-engine-route.js` | backward | `modelChoiceOf`, `sessionEngineRouteFromConfig`, `sessionModelState`, `unroutedThreadRoute` |
 | `06k-config-patch.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `invalidateMcpRuntime`, `logEvent` |
 | `06k-config-patch.js` | `04ic-effort-levels.js` | backward | `EffortLevels` |
 | `06k-config-patch.js` | `05-claude-engine.js` | backward | `maskedSecretConflictMessage`, `maskedSecretConflicts`, `providerConnectionRefusal`, `providersAsGiven`, `sanitizeProvider`, `unmaskSecrets` |
@@ -1322,7 +1322,7 @@
 | `13cd-thread-seen.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13cd-thread-seen.js` | `13e-pretender-index.js` | backward | `markPretenderIndexDirty` |
 | `13ce-service-states.js` | `00-boot.js` | backward | `ServiceStateHooks`, `nowIso`, `path`, `paths` |
-| `13ce-service-states.js` | `01-config.js` | backward | `DurableJsonStore` |
+| `13ce-service-states.js` | `01-config.js` | backward | `DurableJsonStore`, `readConfig` |
 | `13ce-service-states.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13ce-service-states.js` | `04i-provider-wire.js` | backward | `normalizeProviderApiStyle` |
 | `13cg-thread-archive.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `apiFailure`, `json`, `nowIso` |
