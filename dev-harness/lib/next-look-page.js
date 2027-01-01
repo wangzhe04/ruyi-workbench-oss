@@ -22,6 +22,9 @@ const provider = async ctx => {
 };
 const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[data-session-id]')].filter(li => li.getClientRects().length).map(li => { const title = li.querySelector('.steward-board-thread-title'), mark = li.querySelector('.rail-mark'), word = li.querySelector('.rail-word'), box = li.getBoundingClientRect(), list = document.getElementById('railList'); return { id: li.dataset.sessionId, name: title.textContent, said: title.getAttribute('aria-label'), mark: mark?.dataset.mark || '', kind: word?.dataset.word || '', word: word?.textContent || '', y: Math.round(box.top + list.scrollTop), bold: li.classList.contains('is-need'), marks: [...li.querySelectorAll('.steward-tcard-dot, .steward-tcard-bar, .rail-origin, .steward-board-pill, .steward-health-badge')].filter(node => node.getClientRects().length).length }; })`;
 
+// The thread beside the steward is the workbench itself, standing at the right of his talk or over it (js/thread-beside.js): the id of that thread, or ''.
+const BESIDE = `(document.documentElement.matches('[data-shell-mode="steward"][data-beside]') && document.getElementById('promptInput').checkVisibility({ visibilityProperty: true }) ? window.state.currentSession?.id || '' : '')`;
+
 async function openNextLookPage({ ok, prefix, config = {}, observeRequest }) {
   const ids = {};
   const fx = await startBrowserFixture({ ok, prefix, width: 1280, height: 800, provider: ctx => { observeRequest?.(ctx.body); return provider(ctx); }, config: { theme: 'light', uiMode: undefined, ...config },
@@ -45,4 +48,4 @@ async function openNextLookPage({ ok, prefix, config = {}, observeRequest }) {
   return { fx, ids, run, lines, line, until, press, steward, state, wait, hit };
 }
 
-module.exports = { LINES, en, his, openNextLookPage, zh };
+module.exports = { BESIDE, LINES, en, his, openNextLookPage, zh };
