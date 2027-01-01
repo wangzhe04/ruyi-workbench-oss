@@ -155,6 +155,14 @@ const { ok } = t;
     ok(await on(`return $('stewardShell').contains(document.activeElement)`), `E1c from the thread over to him, whom it covered: the keyboard is on his page (${await at()})`); await fx.resize(375, 740); await sleep(200);
     await press('旧事二'); await beside('旧事二');
     await on(`$('lookShutBtn').click(); return 1`); await beside(''); ok(await on(`return seen($('stewardFeed'))`), 'E2 shut on a phone: his talk is there');
+    // Its right side covers half of the talk, as in the workbench: what was said stays in sight, and the words above it end where the side begins.
+    for (const width of [1150, 1100, 900]) {
+      await fx.resize(width, 800); await press('旧事二'); await beside('旧事二'); await on(`$('lookProcessBtn').click(); return 1`); await sleep(500);
+      const side = await on(`const box = s => { const r = one(s).getBoundingClientRect(); return [r.left, r.right].map(Math.round); }, pane = box('#toolPane'), talk = box('.chat-pane'), name = box('#threadNameBtn'), under = document.elementFromPoint(pane[0] - 24, 300);
+        return { pane, talk, name, sides: box('#lookSides'), talkSeen: Boolean(under?.closest('.chat-pane')), paneSeen: Boolean(document.elementFromPoint(pane[0] + 40, 300)?.closest('#toolPane')) }`);
+      ok(side.talkSeen && side.paneSeen && side.pane[1] === width && Math.abs(side.pane[1] - side.pane[0] - Math.max(360, (side.talk[1] - side.talk[0]) / 2)) <= 1 && side.sides[0] >= side.pane[0] && side.name[1] <= side.pane[0], `E2b ${width}: the side of a thread beside him covers half of its talk (${JSON.stringify(side)})`);
+      await on(`$('lookShutBtn').click(); return 1`); await sleep(200); await on(`if (!$('lookShutBtn').hidden) $('lookShutBtn').click(); return 1`); await beside('');
+    }
     await fx.resize(1100, 800); await hands('旧事一'); await sleep(600); ok(await fx.evaluate(BESIDE) === '', 'E3 where it would lie over his talk nothing comes by itself');
     await fx.resize(1440, 900); await press('旧事一'); await beside('旧事一'); await hands('旧事二'); await sleep(600); ok(await fx.evaluate(BESIDE) === ids['旧事一'], 'E4b he does not put another thread before a thread that asks something');
     await press('首页'); await beside('首页'); await hands('旧事二'); await beside('旧事二'); await on(`$('stewardComposerInput').value = ''; $('stewardComposerInput').focus(); return 1`); await type('ab'); await fx.resize(1100, 800); await sleep(400); await type('cd');

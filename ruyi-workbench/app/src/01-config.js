@@ -40,7 +40,8 @@ function defaultConfig() {
     // 123-N2(用户 2026-09-13 真机:「新开线程会默认开 Kimi code cli,我希望改成默认上一次用的」):
     // 新线程的缺省引擎【不再写死跟全局】。'last' = 跟「上一次用的」(见 lastUsedEngineRoute),
     // 'global' = 老行为(跟 activeProvider / agentCliType / model 那三项全局设置)。默认 'last'。
-    newThreadEngine: 'last',      // last | global
+    // 'fixed' (4.0) = always the one in newThreadRoute, whatever a thread has used since and whatever the settings name for work in the background.
+    newThreadEngine: 'last', newThreadRoute: null,      // last | global | fixed
     // 「上一次用的引擎路由」。**只记用户自己的选择与用户自己发起的回合**(线程头切引擎 = 02 的
     // applySessionMetaPatch;工作台发起的回合 = 10 的 runSessionTurn source==='http'),管家/调度器
     // 派出去的回合一概不记 —— 那不是用户的意思表示。形状与会话头上的 engineRoute 逐字一致
@@ -68,6 +69,8 @@ function defaultConfig() {
     allowDesktopTools: true,
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
+    desktopSharing: false,            // 4.0: windows, mouse and keyboard are the person's until they hand them over (13by; utils/sharing.py of the component)
+    desktopPresenting: false,         // 4.0: others may see the screen: nothing comes up, sounds or moves there
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
     // UI language preference. `auto` is resolved to the browser language on first successful UI boot,
@@ -658,6 +661,23 @@ function sanitizeLastUsedEngineRoute(rawRoute) {
   return null;
 }
 
+// The model that new threads are fixed to. A service that is gone, a retired program or one that was put away cannot answer them: then they begin
+// with the last one used again, as if nothing had been fixed. A model that was taken off the list of its service gives way to the one the service has now.
+// A version before 4.0 does not know 'fixed': it writes 'last' and leaves the route where it is. Here whoever chooses 'last' takes the route away with it
+// (06k settleNewTaskModel), so the two together mean that the person has been back in such a version, and the choice holds again.
+function settleNewThreadRoute(config) {
+  const was = JSON.stringify([config.newThreadEngine, config.newThreadRoute ?? null]);
+  if (config.newThreadEngine === 'last' && config.newThreadRoute) config.newThreadEngine = 'fixed';
+  const fixed = config.newThreadEngine === 'fixed' ? sanitizeLastUsedEngineRoute(config.newThreadRoute) : null;
+  const service = fixed?.engine === 'openai' ? config.providers.find(p => p.id === fixed.providerId) : null, gone = service?.hiddenModels || [];
+  if (fixed?.model && gone.includes(fixed.model)) fixed.model = gone.includes(service.model) ? '' : service.model || '';
+  const there = fixed && (fixed.engine === 'openai' ? Boolean(service)
+    : !agentCliRetired(fixed.agentCliType) && !(config.useClaudeCode === false && isClaudeCodeRoute(fixed)));
+  config.newThreadRoute = there ? fixed : null;
+  if (config.newThreadEngine === 'fixed' && !there) config.newThreadEngine = 'last';
+  return JSON.stringify([config.newThreadEngine, config.newThreadRoute]) !== was;
+}
+
 // ── 128a(48 号文 §2):配置只落「改过的键」 ─────────────────────────────────────────────────────
 // 修前 normalizeConfig 是 { ...defaultConfig(), ...raw },而任一次写盘都把【整份合并配置】落下去 ⇒ 装过一次的
 // 机器上每个键都写着当年的默认值,此后产品改任何默认值,存量安装一个也吃不到(107-T1 只能靠一次性迁移补三个键;
@@ -877,9 +897,10 @@ function settleRetiredDefaults(config, explicit) {
 
 // What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
 function normalizeDesktopStop(config) {
-  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc', pause = config.desktopPauseOnPerson === true;
-  if (config.desktopStopKey === key && config.desktopPauseOnPerson === pause) return false;
-  Object.assign(config, { desktopStopKey: key, desktopPauseOnPerson: pause });
+  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc';
+  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])) };
+  if (Object.keys(clean).every(name => config[name] === clean[name])) return false;
+  Object.assign(config, clean);
   return true;
 }
 
@@ -954,7 +975,7 @@ function normalizeConfig(raw, opts = {}) {
     changed = true;
   }
   // 123-N2:新线程缺省引擎的两个字段。
-  if (!['last', 'global'].includes(config.newThreadEngine)) {
+  if (!['last', 'global', 'fixed'].includes(config.newThreadEngine)) {
     config.newThreadEngine = 'last';
     changed = true;
   }
@@ -1080,6 +1101,7 @@ function normalizeConfig(raw, opts = {}) {
   if (config.activeProvider && config.activeProvider !== 'claude-cli' && !config.providers.some(p => p.id === config.activeProvider)) {
     config.activeProvider = ''; changed = true;
   }
+  if (settleNewThreadRoute(config)) changed = true;
   // Generation is opt-in. A missing endpoint never falls back to the chat provider.
   {
     const routes = {}, profiles = new Map();
@@ -2555,6 +2577,7 @@ function mutateConfig(mutator, options = {}) {
     const repairStamp = configRepairStamps.get(current);
     const next = await writeConfig(Object.prototype.hasOwnProperty.call(d, 'next') ? d.next : current, before,
       repairStamp ? { ...options, credentialRepairStamp: repairStamp } : options);
+    ServiceStateHooks.saved?.(before, next);
     ActivityHooks.settingsChanged(before, next, options.by || 'ruyi');   // by: who wants it, when it is not Ruyi by itself
     return { ok: true, config: next, value: d.value };
   });

@@ -490,6 +490,7 @@ async function handleApi(req, res, pathname) {
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES, claudeLedgerSource: claudeLedgerSource(config),
       ...conversationStatus,
+      serviceStates: ServiceStateHooks.view?.(config) || {},   // 13ce: what is known of them, nobody is asked
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
@@ -762,7 +763,7 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13by)
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/{resume,give}(13by)
   if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;

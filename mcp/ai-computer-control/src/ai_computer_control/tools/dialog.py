@@ -4,6 +4,7 @@ import asyncio
 import ctypes
 from ai_computer_control.server import mcp
 from ai_computer_control.utils.programs import windows_powershell
+from ai_computer_control.utils.sharing import SHARE
 
 # PowerShell toast fallback. Title/message are passed via environment variables (never string-
 # interpolated into the script) so quotes/newlines in the text can't break or inject into the script.
@@ -32,6 +33,7 @@ def show_notification(title: str, message: str, duration: int = 5) -> dict:
         message: Notification message body.
         duration: Display duration in seconds (approximate).
     """
+    SHARE.popping()
     try:
         from win10toast import ToastNotifier
         toaster = ToastNotifier()
@@ -122,6 +124,7 @@ async def message_box(
     """
     import threading
 
+    SHARE.popping()
     try:
         timeout_ms = max(1000, min(60000, int(timeout_ms)))   # the docstring's promised [1s, 60s] clamp
     except (TypeError, ValueError):

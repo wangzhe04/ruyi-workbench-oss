@@ -6500,7 +6500,7 @@
   ,"look.board": "看板"
   ,"look.canStop": "有活在跑的时候，屏幕上一直有「全部停下」。"
   ,"look.canStopBypass": "有活在跑的时候，屏幕上一直有「全部停下」。定时任务要单独确认才能用这一档。"
-  ,"look.escNever": "Esc 只收起窗口，不会停下它。要停，点「停止」。"
+  ,"look.escNever": "Esc 只收起窗口，不会停下它。要停，点「停下」。"
   ,"look.escHelp": "关闭最上面的一层；正在做的活不会停"
   ,"status.connected": "已连上本地服务"
   ,"threadCommission.fenceSummary": "管家补充的交办要点（{{count}} 项）—— 这就是递给线程的原件"
@@ -8865,6 +8865,11 @@
   ,"provider.testError.proxyPassword": "代理 {{proxy}} 要另外的用户名和密码：请在设置的代理地址里填好。"
   ,"provider.testError.modelNames": "它那里有：{{names}}。已经列进“默认模型”里。"
   ,"provider.testError.askedAddress": "实际请求的是 {{address}}。"
+  ,"provider.name": "名字"
+  ,"provider.unnamed": "新服务"
+  ,"provider.works": "正常"
+  ,"provider.trouble": "出错"
+  ,"provider.lastTime": "上次：{{trouble}}"
   ,"error.code.providerConnectionInvalid": "这家服务的连接方式里有写错的地方，没有保存。请按标出来的那一行改好再存。"
   ,"modelChoice.none": "还没选模型。接一个 AI 服务，或者选一个模型，就能开始聊。"
   ,"modelChoice.noneShort": "还没选模型"
@@ -8912,6 +8917,28 @@
   ,"desktopHands.tookOver": "你动了鼠标或键盘，如意先停手了。在你点「让它继续」之前不会再动。"
   ,"settings.catalog.desktopPauseOnPerson": "我一动鼠标或键盘，它就停手"
   ,"settings.catalog.desktopPauseOnPerson.hint": "如意动手的中途，你动一下鼠标或按一个键，它就放开并等着，你点「让它继续」才接着动。轻微的抖动不算。出厂关着，关着时停下它靠上面的停止键。"
+  ,"desktopShare.askWindow": "如意想用「{{title}}」这个窗口。交给它以后，你在里面点一下或打字，就算收回。"
+  ,"desktopShare.askDesktop": "如意想用你的鼠标和键盘。你按一个键或点一下，它就停手；做完会把光标和窗口放回原处。"
+  ,"desktopShare.askScreen": "你有不止一块屏幕。要借一块给如意吗？它只看、只用那一块，不碰你的。"
+  ,"desktopShare.lost": "借给如意的那块屏幕不见了，或者换了位置。它已经停下，不会换到你的屏幕上接着做。"
+  ,"desktopShare.old": "装着的桌面控制是旧版，不会先问你，所以如意没有动桌面。更新桌面控制以后再用，或者在设置里关掉「先交给它，它才动」。"
+  ,"desktopShare.seen": "知道了"
+  ,"desktopShare.presenting": "你在演示：如意不弹窗、不出声，也不动屏幕上的东西。"
+  ,"desktopShare.hasDesktop": "鼠标和键盘现在在如意手里。你按一个键或点一下，它就停手。"
+  ,"desktopShare.hasWindows": "交给如意的窗口：{{titles}}"
+  ,"desktopShare.and": "、"
+  ,"desktopShare.give": "交给如意"
+  ,"desktopShare.lend": "借给它（{{size}}）"
+  ,"desktopShare.no": "不用"
+  ,"desktopShare.back": "拿回来"
+  ,"desktopShare.presented": "演示完了"
+  ,"desktopShare.given": "好了。跟如意说一声「继续」，它就接着做。"
+  ,"error.code.desktopNothingAsked": "如意已经不需要这个了，或者设置刚关掉。"
+  ,"error.code.desktopGiveFailed": "没有记下来（{{code}}），什么都没交给如意。请再点一次。"
+  ,"settings.catalog.desktopSharing": "窗口、鼠标和键盘先交给它，它才动"
+  ,"settings.catalog.desktopSharing.hint": "你面前的窗口和最近几分钟用过的窗口都归你。如意要用时会问，你点「交给如意」它才动；你一碰它就停手，做完放回原处。有第二块屏幕时可以借给它。关掉就全部收回，跟以前一样。"
+  ,"settings.catalog.desktopPresenting": "我在演示"
+  ,"settings.catalog.desktopPresenting.hint": "别人看得到你的屏幕时打开。如意不弹窗、不出声，不动你屏幕上的东西；借给它的那块屏幕上，不用鼠标的活照做。"
   ,"capability.noStopKey": "（旧组件，没有停止键）"
   ,"stewardShell.chat.quietRounds": "定时巡检 {{count}} 次，管家没有动手，也没有要说的。最近一次 {{time}}。"
   ,"stewardShell.retry.next": "{{why}}已经试了 {{tries}} 次，{{time}} 再试。"
@@ -9139,7 +9166,7 @@
   ,"look.shelf.reset": "清除筛选"
   ,"look.shelf.keys": "方向键选择作品，回车打开，按 / 搜索。用 # 加编号可精确查找。"
   ,"look.work.stop": "请停下"
-  ,"look.work.askStop": "把停止「{{name}}」的请求放进输入框"
+  ,"look.work.askStop": "把停下「{{name}}」的请求放进输入框"
   ,"look.work.stopDraft": "请停下「{{name}}」（作业 {{job}}）。"
   ,"look.work.reference": "说的是 {{n}} {{name}}，第 {{version}} 版"
   ,"look.work.remove": "移除作品引用"
@@ -9262,7 +9289,7 @@
   ,"look.rights.bypass.undo": "活动记录只列出部分操作。部分文件改动可撤销，已发出的内容和桌面操作撤不回。"
   ,"look.rights.nodsHint": "适用于无人查看且允许跟进的「危险的才问」和「什么都不问」线程。可核对更长的命令，每小时最多代批 60 次。Claude Code 自行判断。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。"
   ,"look.level.outside": "选择默认工作文件夹。在「危险的才问」和「什么都不问」档位下，模型也可修改该文件夹外的文件。"
-  ,"look.level.workspaces": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。"
+  ,"look.level.workspaces": "文件夹按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许读写这些文件夹以外的地方」，「改文件不问」会直接修改。「什么都不问」、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。"
   ,"look.level.bridge": "转交 Claude Code 权限请求（危险的才问、什么都不问除外）"
   ,"look.level.sure": "放宽权限档位或开放桌面工具需二次确认，本次未生效。在确认弹窗中同意后再试。"
   ,"look.level.first": "危险的才问（新装默认）"
@@ -9311,7 +9338,7 @@
   ,"look.rights.auto.logged.plain": "活动记录仅列出部分操作。部分文件改动可撤销，已外发内容与桌面操作不可撤销。"
   ,"look.rights.bypass.undo.plain": "活动记录仅列出部分操作。部分文件改动可撤销，已外发内容与桌面操作不可撤销。"
   ,"look.rights.nodsHint.plain": "适用于无人查看且允许跟进的「危险的才问」和「什么都不问」线程。可核对更长的命令，每小时最多代批 60 次。不代批付款、关机、格式化、改注册表和发邮件，读过网页后也不代批推送或外发。"
-  ,"look.level.workspaces.plain": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令及其他连接器不受「写」限制。"
+  ,"look.level.workspaces.plain": "文件夹按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许读写这些文件夹以外的地方」，「改文件不问」会直接修改。「什么都不问」、终端命令及其他连接器不受「写」限制。"
   ,"look.ask.nth": "第 {{n}} 问，共 {{all}} 问"
   ,"look.ask.one": "点一个就发送。"
   ,"look.ask.oneNext": "点一个，就问下一个。"
@@ -9411,7 +9438,7 @@
   ,"look.ask.lasting": "以后不用再问…"
   ,"look.ask.lastingHere": "本对话自动允许「{{tool}}」…"
   ,"look.ask.lastingAll": "所有对话自动允许「{{tool}}」…"
-  ,"look.ask.thread": "本页自动允许这个对话中符合条件的其他「{{tool}}」请求，可能涉及其他文件，也可能造成无法撤销的更改。刷新、停止或收紧权限后失效。"
+  ,"look.ask.thread": "本页自动允许这个对话中符合条件的其他「{{tool}}」请求，可能涉及其他文件，也可能造成无法撤销的更改。刷新、停下或收紧权限后失效。"
   ,"look.ask.always": "保存「{{tool}}」的允许规则，适用于所有对话"
   ,"look.ask.insteadBox": "或者说怎么改"
   ,"look.ask.insteadFiles": "或者说怎么改，比如「先移到文件夹」"
@@ -9572,12 +9599,12 @@
   "models.col.model": "模型",
   "models.col.level": "档位",
   "models.col.from": "来源",
-  "models.from.all": "全局默认",
   "models.from.own": "单独指定",
   "models.from.follow": "跟随",
   "models.level.of": "{{name}}的档位",
   "models.level.service": "{{level}}（默认）",
   "models.why": "关于「{{name}}」",
+  "models.new": "新任务用",
   "look.fresh.ask": "要做什么？",
   "look.fresh.folders": "最近的文件夹",
   "look.fresh.more": "更多",
@@ -9626,7 +9653,7 @@
   "settings.steward.rights.allow.do": "自己同意",
   "settings.steward.rights.allow.mild": "自己同意；删除、推送、外发、联网、装卸、关程序先问你",
   "settings.steward.rights.folder.auto": "「危险的才问」的自己换；别的你开口才换",
-  "settings.steward.rights.folder.listed": "自己换，只在常用工作区里挑",
+  "settings.steward.rights.folder.listed": "自己换，只在常用文件夹里挑",
   "settings.steward.rights.settings.small": "小的自己改；别的你开口才改",
   "settings.steward.rights.settings.told": "自己改，改完告诉你；权限和连接器先问你",
   "settings.steward.rights.widen.said": "你开口才放",
@@ -9656,6 +9683,7 @@
   "stewardShell.chat.himself.folderFor": "换了文件夹 · 线程「{{title}}」",
   "look.settings.rights.careful": "管家开着，做事先问你。",
   "look.settings.rights.free": "管家开着，放手让他做。",
+  "look.settings.size": "整页放大缩小：Ctrl 和 +，Ctrl 和 -",
   "look.rights.nodsFree": "管家替你点头，设置里选了放手",
   "settings.steward.rights.always.unread": "看不全的命令",
   "settings.steward.rights.single.careful": "现在是「谨慎」，这些都先问你",
@@ -9708,6 +9736,206 @@
   "look.progress.auto": "自动往下做，第 {{n}} 轮，最多 {{max}} 轮",
   "look.progress.autoFirst": "自动往下做，最多 {{max}} 轮",
   "look.progress.stop": "停下",
+  "models.new.last": "上次用的（{{name}}）",
+  "models.new.same": "和后台杂事一样（{{name}}）",
+  "models.new.service": "新任务用的服务商",
+  "models.new.model": "新任务用的模型",
+  "models.new.hint": "「上次用的」不算管家派出的任务。",
+  "models.background": "后台杂事用",
+  "models.background.hint": "管家和语音改错没单独选模型时用它。换它不影响新任务。",
+  "models.background.hintAll": "新任务、管家和语音改错没单独选模型时都用它。",
+  "models.background.saved": "后台杂事用的模型已保存",
+  "models.background.same": "和后台杂事一样",
+  "models.background.sameAs": "和后台杂事一样（{{name}}）",
+  "models.background.noFix": "那个模型不能改字",
+  "models.background.noMerge": "后台杂事用的模型不能合成，已跳过。可在「逐项指定」里另选。",
+  "models.background.stewardNeeds": "管家要有一个 AI 服务才能回话，后台杂事现在用的不是。可以让管家单独使用下面这个服务。",
+  "models.background.stewardCannot": "管家要有一个 AI 服务才能回话，后台杂事现在用的不是。给管家单独选一家服务商，就能聊了。",
+  "models.helpers.hint": "「自动」时依次看：角色指定、按工作量选、所在线程的模型",
+  "models.helpers.auto": "自动（按角色或所在线程）",
+  "models.helpers.follow": "跟随所在线程",
+  "models.schedule.same": "和新任务一样",
+  "models.schedule.hint": "各档模型在「模型分配」里选，没选就和新任务一样",
+  "models.first.same": "用刚接上的这个",
+  "models.first.savedSame": "管家就用刚接上的这个。",
+  "models.first.hint": "如意在后台替你盯线程时用它。和对话用同一个模型最省事；挑一个便宜的小模型更省钱。",
+  "look.folder.workspaceGroupTitle": "同一文件夹的协作组",
+  "look.folder.memoryProposalUnavailable": "文件夹或记忆选择已更改。忽略这张卡后可以提交新提案。",
+  "look.folder.onboardingWizardWorkspaceHomeRemoved": "已把整个用户目录（{{path}}）从文件夹清单里拿掉。需要的话可以在设置的「文件夹权限」里加回来。",
+  "look.folder.sessionBulkCleanupPurgeHint": "不会删除你文件夹里的文件。取消勾选时，只删除对话主记录。",
+  "look.folder.sessionThreadBatchEmpty": "没有待确认的提案，这个文件夹里也没有别的线程。",
+  "look.folder.workspacePermTitle": "文件夹权限",
+  "look.folder.workspacePermAdd": "添加文件夹",
+  "look.folder.workspacePermAllowOutside": "允许读写这些文件夹以外的地方",
+  "look.folder.workspacePermEmpty": "尚未添加文件夹",
+  "look.folder.workspacePermPathRequired": "请选择或输入文件夹的路径",
+  "look.folder.foldWorkspace": "文件夹",
+  "look.folder.mediaUnavailable": "读不到参考素材，请确认它还在你的文件夹里。",
+  "look.folder.workspaceFavorites": "常用文件夹",
+  "look.folder.workspaceFavoritesEmpty": "还没有常用文件夹，浏览或粘贴一个就会加进来",
+  "look.folder.workspaceFavoritesHint": "点击切换；行尾按钮可调整顺序（越靠前越优先）或设为默认",
+  "look.folder.workspaceFavoritesPromote": "设为默认文件夹（排到最前）",
+  "look.folder.workspaceSwitchSessionOnly": "这条线程已换到 {{directory}}，但没能存进设置。请重试。",
+  "look.folder.workspaceSetDefault": " 同时设为默认文件夹",
+  "look.folder.roleSaveToLocal": "保存到这个文件夹的 .ruyi/agents.json，适合随项目共享。",
+  "look.folder.drawerWorkspace": "文件夹：{{name}}",
+  "look.folder.stewardScheduleFullAutoAct": "这条定时任务每次运行都可直接修改文件、执行命令或对外发送数据，可能影响这个文件夹以外的内容。请核对任务、时间和目标。",
+  "look.folder.stewardWorkspaceParallel": "允许服务商的线程在同一个文件夹里同时做事",
+  "look.folder.chatErrFolder": "它不在你的文件夹清单里，没有改动。",
+  "look.folder.autonomyFormPathGlob": "路径 glob（逗号分隔，从文件夹根算起；留空 = 整个文件夹）",
+  "look.folder.mcpConsumerHelp": "为指定接收应用生成一次连接配置；配置含访问令牌，请仅导入该应用。工作台须保持运行，无需每天输入端口或密码。连接仅能使用所选文件夹和工具，不构成系统隔离。",
+  "look.folder.mcpConsumerWorkspace": "授权的文件夹",
+  "look.folder.mcpConsumerRequired": "请填写接收应用，并先打开一个文件夹。",
+  "look.folder.relayErrorTargetChanged": "目标线程或文件夹已变化，请重新选择并建立新接力。",
+  "look.folder.workspaceNotAllowed": "这个文件夹不在你的清单里。请先在「设置 → 通用 → 基础」的「文件夹权限」里加上它，或者换一个文件夹。",
+  "look.folder.chatErrReadOff": "那个文件夹在设置里关了读取，所以没有读。",
+  "look.folder.chatErrManyFiles": "有好几个文件夹里都有这个文件，要说清是哪一个。",
+  "look.folder.turnFolderGroupChanged": "这个文件夹的协作组有变动。本轮未读取项目说明、技能和角色。",
+  "look.folder.secondFolderReadOff": "设置里给「{{folder}}」关了读，所以没有加。要用它，先到「设置 › 基础 › 文件夹权限」打开。",
+  "look.folder.fileTreeRootUnset": "（未设置工作文件夹）",
+  "look.folder.defaultWorkspace": "默认文件夹",
+  "look.folder.skillsUnavailableReason": "这个技能找不到了（可能已删除，或换了文件夹后看不见）。",
+  "look.folder.toolWorkspaceFolder": "文件夹",
+  "look.folder.workspaceChooseTitle": "选一个文件夹",
+  "look.folder.workspaceSelect": "选一个文件夹",
+  "look.folder.workspaceSwitchFailed": "换文件夹失败：{{reason}}",
+  "look.folder.workspaceSwitchSuccess": "文件夹已换到 {{directory}}",
+  "look.folder.workspaceSwitchTitle": "换文件夹",
+  "look.folder.workspaceSwitchConfirmQuestion": "换到文件夹「{{name}}」？",
+  "look.folder.fileNotInWorkspace": "这个文件不在你的文件夹里，没有读取。请把它放进去，或在设置里加上它所在的文件夹。",
+  "look.folder.projectCwdNotDirectory": "文件夹不存在，或者它不是文件夹，所以项目级设置没有保存。请重新选一个。",
+  "look.folder.sessionImportCwdNotAllowed": "导入的线程所在的文件夹不在你的清单里，没有导入。请先在设置里加上它。",
+  "look.folder.threadBatchSourceUnavailable": "请在有文件夹的普通线程中打开线程操作，再选择要整理的线程。",
+  "look.folder.workspaceGroupInvalid": "请在有文件夹的线程中输入组名，长度为 1 至 40 个字符。组名可包含字母、数字、空格、点、短横线和下划线。",
+  "look.folder.toolWorkspace": "侧栏",
+  "look.folder.toolClosePanel": "关上侧栏",
+  "look.folder.toolWorkspaceViews": "侧栏的几页",
+  "look.folder.onboardingDescription": "第一步：选一个文件夹，然后描述你要做的事。",
+  "look.stops.commonStop": "停下",
+  "look.stops.drawerStop": "停下",
+  "look.stops.boardStop": "停下",
+  "look.stops.actsNameStop": "停下",
+  "look.stops.workflowStop": "停下",
+  "look.stops.bgTrayActionStop": "停下",
+  "look.stops.bgTrayStopOk": "停下",
+  "look.stops.missionStopTitle": "停下自动推进",
+  "look.stops.paletteStopCurrentTurn": "停下这一轮",
+  "look.stops.chatRetryWaitTurn": "这条线程的回合还在进行，等它结束（或先停下）再重试",
+  "look.stops.chatStopTooLate": "停得晚了一点，它已经开始做了。再按一次「停下」。",
+  "look.stops.permissionConsentActive": "这条线程里不再问你：{{tools}}。改严权限或按「停下」后自动恢复询问。",
+  "look.stops.toastRewindStopTurn": "请先停下这一轮再回溯",
+  "look.stops.toastTurnStopped": "已停下这一轮",
+  "look.stops.turnActivityNoticeCliRightsKept": "{{p1}} 这一回合接不住刚才改的权限或开关：到这一回合结束前还按开始时的来，下一回合起按新的。要马上停，点「停下」。",
+  "look.stops.chatEscAgain": "再按一次 Esc，就停下这一轮。",
+  "look.stops.chatEscWaiting": "它在等你回答，所以 Esc 不会停下它。要停，请点「停下」。",
+  "look.stops.boardPauseAllDone": "暂停了 {{done}} 条；另有 {{turns}} 条只在跑对话回合，暂停不了，只能停下。",
+  "look.stops.threadTurnRunning": "这条线程还在跑。请先停下它，或者等它跑完。",
+  "look.stops.agentRunStillRunning": "班组还在跑。请先停下它，或者等它跑完。",
+  "look.stops.agentRunDeleteRunning": "正在跑的工作流不能删除。请先停下它。",
+  "look.stops.threadPageGone": "页面已经关掉，或者你按了「停下」，所以这句话没有发出去。",
+  "settings.words.line.services": "模型 换模型 选模型 服务商 密钥 接口 地址 账号 登录 充值 本地模型 Ollama LM Studio API key model",
+  "settings.words.line.ask": "批准 授权 确认 允许 拒绝 不要问我 每次都问 自动批准 超时 等多久 permission",
+  "settings.words.line.steward": "管家 助理 自动 权限 steward",
+  "settings.words.line.reminders": "通知 声音 提示音 弹窗 勿扰 免打扰 静音 响铃",
+  "settings.words.line.style": "语气 口气 回答长短 简洁 详细 系统提示词 提示词 自定义指令 要求 人设 改名 名字",
+  "settings.words.line.folders": "工作区 目录 项目 路径 第二个文件夹 多个文件夹 加文件夹 添加文件夹",
+  "settings.words.line.privacy": "脱敏 打码 敏感 保密 手机号 身份证 上传 隐私 privacy",
+  "settings.words.line.appearance": "主题 深色 浅色 夜间模式 黑夜 暗色 白天 颜色 皮肤 跟着系统 跟随系统 语言 中文 英文 英语 theme dark language",
+  "settings.words.line.backup": "还原 恢复 换电脑 搬家 导出数据 丢了 backup",
+  "settings.words.line.update": "升级 新版本 检查更新 体检 诊断 出错 报错 update version",
+  "settings.words.tab.basic": "通用 常规 general",
+  "settings.words.tab.security": "批准 授权 密码 安全 隐私 permission",
+  "settings.words.tab.limits": "额度 上限 限制 次数 配额 太慢 limit quota",
+  "settings.words.tab.steward": "助理 秘书 助手 steward",
+  "settings.words.tab.models": "换模型 选模型 默认模型 大模型 思考强度 想多久 档位 model effort",
+  "settings.words.tab.providers": "密钥 接口 地址 账号 登录 充值 余额 本地模型 Ollama LM Studio DeepSeek OpenAI 千问 智谱 API key",
+  "settings.words.tab.voice": "语音输入 话筒 麦克风 听写 录音 说话 转文字 voice",
+  "settings.words.tab.claude": "Claude Code Kimi 命令行 终端",
+  "settings.words.tab.agents": "子代理 助手 分工 专家 subagent",
+  "settings.words.tab.network": "上网 VPN 翻墙 连不上 断网 公司网络 搜索引擎 proxy",
+  "settings.words.tab.integrations": "插件 连接器 扩展 工具 控制电脑 plugin",
+  "settings.words.tab.toolbox": "插件 组件 扩展 附加 plugin",
+  "settings.words.tab.skills": "做法 常用语 快捷指令 提示词 skill prompt",
+  "settings.words.tab.migration": "换电脑 搬家 从别的软件搬过来 导入 旧数据 import",
+  "settings.words.tab.doctor": "诊断 检查 出错 报错 坏了 修复 日志 不能用",
+  "settings.words.tab.storage": "磁盘空间 硬盘 占用 垃圾 清理 聊天记录 历史 数据在哪 存在哪里",
+  "settings.words.tab.advanced": "实验 开发者 调试 experimental",
+  "settings.words.tab.update": "升级 新版本 检查更新 回到旧版本 version",
+  "settings.words.cfgLocale": "中文 英文 英语 换语言 language",
+  "settings.words.cfgOutputStyle": "回答长短 简洁 详细 啰嗦 语气 style",
+  "settings.words.cfgShellMode": "打开时 首页 一打开 先看到",
+  "settings.words.workspaceInput": "默认工作区 项目 路径 存在哪里 保存到哪 workspace",
+  "settings.words.workspaceAddInput": "工作区 第二个文件夹 多个文件夹 目录 只读 能改 workspace",
+  "settings.words.workspaceAddBtn": "加文件夹 第二个文件夹 工作区",
+  "settings.words.cfgAllowOutsideWorkspace": "别的文件夹 整台电脑 桌面 下载 工作区外",
+  "settings.words.notifySettingsHeading": "通知 声音 提示音 弹窗 响",
+  "settings.words.cfgNotifyEnabled": "声音 提示音 弹窗 响 系统通知 关掉提醒",
+  "settings.words.cfgNotifyQuietStart": "勿扰 静音 晚上 睡觉 夜里",
+  "settings.words.cfgNotifyQuietEnd": "勿扰 静音 早上",
+  "settings.words.reopenOnboardingBtn": "教程 引导 入门 向导 从头设置 重新设置 重置",
+  "settings.words.cfgKillDisc": "关掉网页 关闭窗口 后台继续",
+  "settings.words.theme": "深色 浅色 夜间模式 黑夜 暗色 白天 颜色 皮肤 theme",
+  "settings.words.newLook": "旧界面 老界面 新版界面 换回去 原来的样子",
+  "settings.words.appendSystemPrompt": "系统提示词 提示词 自定义指令 要求 规矩 偏好 system prompt",
+  "settings.words.stewardWorkspaceRoot": "新任务的文件夹 存在哪里 保存到哪",
+  "settings.words.cfgStewardDefaultPermission": "批准 授权 不要问我 每次都问 自动批准 确认 允许 permission",
+  "settings.words.cfgStewardPermissionHeading": "批准 授权 不要问我 自动批准",
+  "settings.words.cfgPermissionTimeout": "超时 自动拒绝 不在",
+  "settings.words.cfgQuestionTimeout": "超时 不在",
+  "settings.words.allowCommandTools": "终端 命令行 脚本 PowerShell shell",
+  "settings.words.allowDesktopTools": "控制电脑 桌面控制 鼠标 键盘 截屏 截图 点击 屏幕",
+  "settings.words.desktopPauseOnPerson": "抢鼠标 停手 急停",
+  "settings.words.desktopStopKey": "急停 紧急停止 热键 停下",
+  "settings.words.setcat_desktopStopKey": "急停 紧急停止 热键 停下",
+  "settings.words.setcatAllowRulesHeading": "白名单 记住 不再问 不要问我",
+  "settings.words.autonomyAutoResume": "继续 接着做 断电",
+  "settings.words.keepComputerAwake": "休眠 睡觉 熄屏 息屏 锁屏 关机",
+  "settings.words.cfgStewardMaxParallelThreads": "并行 并发 多开 排队",
+  "settings.words.cfgTurnIdleMinutes": "没反应 超时 太久",
+  "settings.words.autoCompactThreshold": "太长 忘记 记不住 对话太长 compact",
+  "settings.words.memoryRelevanceMaxV1": "记忆 记住 记得 memory",
+  "settings.words.coreMemoryMaxItemsV1": "记忆 记住 记得 memory",
+  "settings.words.cfgStewardPersonaName": "改名 叫什么 称呼 名称",
+  "settings.words.cfgStewardPersonaStyle": "语气 口气 性格 说话方式",
+  "settings.words.cfgStewardPersonaHeading": "改名 性格 语气",
+  "settings.words.cfgStewardRetention": "聊天记录 历史 删除",
+  "settings.words.cfgStewardScheduleHeading": "闹钟 每天 每周 日程 计划任务 自动执行 cron schedule",
+  "settings.words.cfgStewardMemoryHeading": "记忆 记住 记得 忘掉 个人信息 memory",
+  "settings.words.cfgStewardThreadBrief": "标题 命名 改名 线程名",
+  "settings.words.cfgStewardStopBtn": "关掉管家 停用 全部停下",
+  "settings.words.cfgStewardEnabled": "关掉管家 停用 不要管家",
+  "settings.words.cfgStewardIndexHeading": "旧线程",
+  "settings.words.cfgStewardThreadIndexRecent": "旧线程 线程太多",
+  "settings.words.cfgMainProvider": "主模型 对话主模型 默认模型 main model",
+  "settings.words.cfgStewardFallbackProvider": "备份 断了 换一家",
+  "settings.words.cfgSubagentPreferredProvider": "助手 帮手 subagent",
+  "settings.words.cfgCompactProviderId": "摘要 总结",
+  "settings.words.mediaGenerationHeading": "画图 生图 作图 图片 出图 image",
+  "settings.words.setcatOutboundHeading": "VPN 翻墙 公司网络 上网",
+  "settings.words.settingsSecSearchHeading": "搜索引擎 联网搜索 百度 必应 谷歌 Google Bing",
+  "settings.words.cfgBrowserMode": "Chrome Edge 谷歌浏览器",
+  "settings.words.settingsSecDesktopHeading": "控制电脑 鼠标 键盘 截屏",
+  "settings.words.settingsSecMcpHeading": "插件 连接器 外部工具",
+  "settings.words.openDataDirBtn": "数据在哪 存在哪里 文件位置",
+  "settings.words.storageCleanBtn": "垃圾 缓存 磁盘空间 腾地方 删除",
+  "settings.words.settingsExportSessionBtn": "保存对话 下载 聊天记录",
+  "settings.words.settingsImportSessionBtn": "打开旧对话 聊天记录",
+  "settings.words.settingsViewLogsBtn": "报错 出错 log",
+  "settings.words.settingsSecDataDirHeading": "数据在哪 聊天记录 存在哪里",
+  "settings.words.settingsSecAdvVersionHeading": "版本号",
+  "settings.words.schedule": "闹钟 每天 每周 日程 计划 自动执行 cron",
+  "settings.words.decisions": "操作记录 日志 历史 他做了什么",
+  "settings.words.agreed": "约定 答应 承诺",
+  "settings.words.memory": "记忆 记住 记得 忘掉 个人信息",
+  "settings.words.doctor": "价格 费用 花费 花钱 多少钱 成本 账单 余额 token 用了多少 诊断",
+  "settings.words.helpMenuBtn": "手册 说明书 教程 怎么用",
+  "settings.words.helpBtn": "热键 按键 键盘",
+  "settings.words.capBadge": "能做什么 断网 联网",
+  "settings.words.threadBatchBtn": "归档 批量 多选 移动 删除 聊天记录",
+  "settings.words.bulkCleanupBtn": "删除历史 删除 清空 聊天记录 腾地方",
+  "settings.words.railArchivedBtn": "归档 收起来 找回",
+  "settings.words.size": "字号 字体 大小 缩放 放大 缩小 字太小 看不清 font",
+  "settings.words.modelNewTask": "默认模型 主模型 换模型 新线程 新对话 model",
   "rail.pick.wentOn": "{{n}} 条刚又跑了一轮，没有删：{{names}}",
   "rail.pick.notDone": "{{n}} 条没有动成：{{names}}",
   "rail.pick.movedBack": "已移回 {{n}} 条",

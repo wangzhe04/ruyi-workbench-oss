@@ -40,8 +40,11 @@ async function openNextLookPage({ ok, prefix, config = {}, observeRequest }) {
   const run = (title, message) => fx.request('POST', '/api/chat/stream', { sessionId: ids[title], message, cwd: path.join(fx.work, title) }, 600000);
   const lines = () => fx.evaluate(LINES), line = async title => (await lines()).find(one => one.id === ids[title]);
   const until = (title, kind) => fx.waitForEval(`(${LINES}).some(one => one.id === '${ids[title]}' && one.kind === '${kind}') || null`, 300);
-  // A thread that has been seen stands in its task, and a task is folded but for the thread that is open: then it is unfolded first, as a hand would do it.
-  const press = title => fx.evaluate(`(() => { const line = () => document.querySelector('#railList li[data-session-id="${ids[title]}"] .steward-board-thread-title'); if (!line()) for (const fold of document.querySelectorAll('#railList .rail-job-fold[aria-expanded="false"]')) fold.click(); line().click(); return true; })()`);
+  // The list comes after the page, on a busy computer seconds after it. A thread that was read has gone back into its task, and where that is folded a hand unfolds it first.
+  const press = async title => {
+    const row = `document.querySelector('#railList li[data-session-id="${ids[title]}"] .steward-board-thread-title')`;
+    await fx.waitForEval(`${row} ? 1 : (document.querySelector('.rail-job-fold[aria-expanded="false"]')?.click(), null)`, 300); return fx.evaluate(`${row}.click(), true`);
+  };
   const steward = async () => (await fx.request('GET', '/api/sessions/steward'))?.json?.execution?.phase || '', state = async () => (await fx.request('GET', '/api/steward/state'))?.json || {};
   const wait = async (what, tries = 100) => { for (let i = 0; i < tries; i++) { const got = await what(); if (got) return got; await sleep(100); } return null; };
   // What a hand would hit: is it there, can it be pressed, on what ground does it stand.

@@ -3,6 +3,7 @@
 import winsound
 from ai_computer_control.server import mcp
 from ai_computer_control.utils.errors import exc_text
+from ai_computer_control.utils.sharing import SHARE
 
 _BEEP_ALIASES = {
     "asterisk": winsound.MB_ICONASTERISK,
@@ -25,6 +26,7 @@ def beep(frequency: int = 800, duration_ms: int = 250) -> dict:
         frequency: Tone frequency in Hz (37-32767).
         duration_ms: Duration in milliseconds.
     """
+    SHARE.sounding()
     try:
         winsound.Beep(max(37, min(32767, int(frequency))), max(1, int(duration_ms)))
         return {"success": True}
@@ -39,6 +41,7 @@ def notify_attention(sound: str = "asterisk") -> dict:
     Args:
         sound: one of asterisk|info|exclamation|warning|hand|error|question|ok|default.
     """
+    SHARE.sounding()
     try:
         winsound.MessageBeep(_BEEP_ALIASES.get(sound.lower(), winsound.MB_OK))
         return {"success": True, "sound": sound}
@@ -54,6 +57,7 @@ def play_sound(path: str | None = None, alias: str | None = None) -> dict:
         path: Absolute path to a .wav file.
         alias: A system sound alias, e.g. "SystemAsterisk", "SystemExclamation".
     """
+    SHARE.sounding()
     try:
         if path:
             winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)

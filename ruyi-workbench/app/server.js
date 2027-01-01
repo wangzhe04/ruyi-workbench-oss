@@ -43,6 +43,7 @@ const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
 const SessionExecutionHooks = {};
 const ThreadRelayHooks = {};
 const ActivityHooks = {}; // 10c: the record of what was done. Every place that does something worth knowing tells it there
+const ServiceStateHooks = {}; // 13ce: how each model service did the last time it was asked
 const SharedResources = {}; // 06ga: one running program used by several agents in turn
 const ThreadWorkspace = {}; // Bound in the composition root, after file receipts and privacy are available.
 // A review ticket names one exact checkpoint and the bytes displayed for it.
@@ -2399,6 +2400,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'POST', p: '/api/stop', auth: 'token-browser' },
+  { m: 'POST', p: '/api/desktop-hands/give', auth: 'token' },     // 13by: the person hands a window, the desktop or a screen over, or takes it back
   { m: 'POST', p: '/api/desktop-hands/resume', auth: 'token' },   // 13by: after the stop key, the button of the page that lets Ruyi use the desktop again
   { m: 'POST', p: '/api/provider/compact', auth: 'token-browser' },
   { m: 'POST', p: '/api/agent/compact', auth: 'token-browser' },
@@ -5291,7 +5293,8 @@ function defaultConfig() {
     // 123-N2(用户 2026-09-13 真机:「新开线程会默认开 Kimi code cli,我希望改成默认上一次用的」):
     // 新线程的缺省引擎【不再写死跟全局】。'last' = 跟「上一次用的」(见 lastUsedEngineRoute),
     // 'global' = 老行为(跟 activeProvider / agentCliType / model 那三项全局设置)。默认 'last'。
-    newThreadEngine: 'last',      // last | global
+    // 'fixed' (4.0) = always the one in newThreadRoute, whatever a thread has used since and whatever the settings name for work in the background.
+    newThreadEngine: 'last', newThreadRoute: null,      // last | global | fixed
     // 「上一次用的引擎路由」。**只记用户自己的选择与用户自己发起的回合**(线程头切引擎 = 02 的
     // applySessionMetaPatch;工作台发起的回合 = 10 的 runSessionTurn source==='http'),管家/调度器
     // 派出去的回合一概不记 —— 那不是用户的意思表示。形状与会话头上的 engineRoute 逐字一致
@@ -5319,6 +5322,8 @@ function defaultConfig() {
     allowDesktopTools: true,
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
+    desktopSharing: false,            // 4.0: windows, mouse and keyboard are the person's until they hand them over (13by; utils/sharing.py of the component)
+    desktopPresenting: false,         // 4.0: others may see the screen: nothing comes up, sounds or moves there
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
     // UI language preference. `auto` is resolved to the browser language on first successful UI boot,
@@ -5909,6 +5914,23 @@ function sanitizeLastUsedEngineRoute(rawRoute) {
   return null;
 }
 
+// The model that new threads are fixed to. A service that is gone, a retired program or one that was put away cannot answer them: then they begin
+// with the last one used again, as if nothing had been fixed. A model that was taken off the list of its service gives way to the one the service has now.
+// A version before 4.0 does not know 'fixed': it writes 'last' and leaves the route where it is. Here whoever chooses 'last' takes the route away with it
+// (06k settleNewTaskModel), so the two together mean that the person has been back in such a version, and the choice holds again.
+function settleNewThreadRoute(config) {
+  const was = JSON.stringify([config.newThreadEngine, config.newThreadRoute ?? null]);
+  if (config.newThreadEngine === 'last' && config.newThreadRoute) config.newThreadEngine = 'fixed';
+  const fixed = config.newThreadEngine === 'fixed' ? sanitizeLastUsedEngineRoute(config.newThreadRoute) : null;
+  const service = fixed?.engine === 'openai' ? config.providers.find(p => p.id === fixed.providerId) : null, gone = service?.hiddenModels || [];
+  if (fixed?.model && gone.includes(fixed.model)) fixed.model = gone.includes(service.model) ? '' : service.model || '';
+  const there = fixed && (fixed.engine === 'openai' ? Boolean(service)
+    : !agentCliRetired(fixed.agentCliType) && !(config.useClaudeCode === false && isClaudeCodeRoute(fixed)));
+  config.newThreadRoute = there ? fixed : null;
+  if (config.newThreadEngine === 'fixed' && !there) config.newThreadEngine = 'last';
+  return JSON.stringify([config.newThreadEngine, config.newThreadRoute]) !== was;
+}
+
 // ── 128a(48 号文 §2):配置只落「改过的键」 ─────────────────────────────────────────────────────
 // 修前 normalizeConfig 是 { ...defaultConfig(), ...raw },而任一次写盘都把【整份合并配置】落下去 ⇒ 装过一次的
 // 机器上每个键都写着当年的默认值,此后产品改任何默认值,存量安装一个也吃不到(107-T1 只能靠一次性迁移补三个键;
@@ -6128,9 +6150,10 @@ function settleRetiredDefaults(config, explicit) {
 
 // What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
 function normalizeDesktopStop(config) {
-  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc', pause = config.desktopPauseOnPerson === true;
-  if (config.desktopStopKey === key && config.desktopPauseOnPerson === pause) return false;
-  Object.assign(config, { desktopStopKey: key, desktopPauseOnPerson: pause });
+  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc';
+  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])) };
+  if (Object.keys(clean).every(name => config[name] === clean[name])) return false;
+  Object.assign(config, clean);
   return true;
 }
 
@@ -6205,7 +6228,7 @@ function normalizeConfig(raw, opts = {}) {
     changed = true;
   }
   // 123-N2:新线程缺省引擎的两个字段。
-  if (!['last', 'global'].includes(config.newThreadEngine)) {
+  if (!['last', 'global', 'fixed'].includes(config.newThreadEngine)) {
     config.newThreadEngine = 'last';
     changed = true;
   }
@@ -6331,6 +6354,7 @@ function normalizeConfig(raw, opts = {}) {
   if (config.activeProvider && config.activeProvider !== 'claude-cli' && !config.providers.some(p => p.id === config.activeProvider)) {
     config.activeProvider = ''; changed = true;
   }
+  if (settleNewThreadRoute(config)) changed = true;
   // Generation is opt-in. A missing endpoint never falls back to the chat provider.
   {
     const routes = {}, profiles = new Map();
@@ -7806,6 +7830,7 @@ function mutateConfig(mutator, options = {}) {
     const repairStamp = configRepairStamps.get(current);
     const next = await writeConfig(Object.prototype.hasOwnProperty.call(d, 'next') ? d.next : current, before,
       repairStamp ? { ...options, credentialRepairStamp: repairStamp } : options);
+    ServiceStateHooks.saved?.(before, next);
     ActivityHooks.settingsChanged(before, next, options.by || 'ruyi');   // by: who wants it, when it is not Ruyi by itself
     return { ok: true, config: next, value: d.value };
   });
@@ -12233,13 +12258,17 @@ function inferSessionEngineRoute(session) {
   return null;
 }
 
+// What new threads begin with when it does not follow the settings: the one model they are fixed to (4.0), or the one that was used last.
+const newThreadChoice = config => normalizeSessionEngineRoute(config && (config.newThreadEngine === 'fixed' ? config.newThreadRoute
+  : config.newThreadEngine === 'last' ? config.lastUsedEngineRoute : null));
+
 // What a thread without a route of its own goes by. Such a thread was made while no model was chosen, or is older than routes.
 // The order is that of new threads (02 newSessionEngineRoute): where they follow the last choice, so does this one.
-//   a route     the model that was chosen last in some thread
+//   a route     the model that new threads are fixed to, or the one that was chosen last in some thread
 //   undefined   the settings, as they are
 //   null        no model is chosen: new threads began with a retired program until now, and nobody has chosen another one since
 function unroutedThreadRoute(config) {
-  const last = config && config.newThreadEngine === 'last' ? normalizeSessionEngineRoute(config.lastUsedEngineRoute) : null;
+  const last = newThreadChoice(config);
   if (last && agentCliRetired(last.agentCliType)) return null;
   if (last && (last.engine !== 'openai' || (config.providers || []).some(item => item && item.id === last.providerId))) return last;
   return modelChoiceOf(config) ? undefined : null;
@@ -12301,7 +12330,7 @@ function sessionServiceGone(config, session) {
   if (!route || route.engine !== 'openai' || (config.providers || []).some(item => item && item.id === route.providerId && item.type === 'openai-compat')) return null;
   return Object.assign(new Error('这条线程用的模型服务已经不在设置里。给它选一个模型再试'), { code: 'model.service_gone', statusCode: 409 });
 }
-const retiredTypeOf = config => [config.lastUsedEngineRoute && config.lastUsedEngineRoute.agentCliType, config.agentCliType].find(agentCliRetired);
+const retiredTypeOf = config => [config.newThreadRoute && config.newThreadRoute.agentCliType, config.lastUsedEngineRoute && config.lastUsedEngineRoute.agentCliType, config.agentCliType].find(agentCliRetired);
 
 // 02f-turn-effect-kinds.js - 架构还债批 3·B: 从 02-session-store.js 搬出的回合摘要工具分类表与不可逆操作账分类(纯数据+纯函数;buildTurnSummary 仍在 02;纯搬家,零行为变更)。
 const TURN_SUMMARY_FILE_TOOLS = new Set(['file_write', 'file_edit', 'file_delete']);
@@ -12311,8 +12340,9 @@ const TURN_SUMMARY_COMMAND_TOOLS = new Set(['powershell_run', 'script_run', 'she
 const ACC_DESKTOP_WRITE_TOOLS = new Set([
   'mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',
   'focus_window', 'resize_window', 'move_window', 'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-  'ui_invoke', 'ui_step', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
+  'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
   'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification',
+  'unreal_do',   // 只在装了虚幻的电脑上有:在编辑器里做几步,不碰键鼠;停止键、演示和独占一样管它
 ]);
 
 // v0.9-S4: keys a bridged/creation tool result may use to report a file it produced (ACC document creation,
@@ -12372,9 +12402,9 @@ const IRREVERSIBLE_NATIVE_KIND = {
 };
 // 桥接(exec 默认)里的已知副作用族 → kind;未列出的桥接 exec 工具不记账(见上「不谎称账全」)。
 const IRREVERSIBLE_BRIDGED_KIND = {
-  run_command: 'exec', kill_process: 'exec', launch_application: 'exec',
+  run_command: 'exec', kill_process: 'exec', launch_application: 'exec', unreal_do: 'exec',
   mouse_click: 'desktop', mouse_move: 'desktop', mouse_drag: 'desktop', mouse_scroll: 'desktop', scroll_at: 'desktop',
-  type_text: 'desktop', press_key: 'desktop', hotkey: 'desktop', key_down: 'desktop', key_up: 'desktop', ui_step: 'desktop',
+  type_text: 'desktop', press_key: 'desktop', hotkey: 'desktop', key_down: 'desktop', key_up: 'desktop', ui_step: 'desktop', ui_steps: 'desktop',
   ui_invoke: 'desktop', ocr_click: 'desktop', vision_click: 'desktop', act_and_verify: 'desktop', batch_actions: 'desktop', macro_run: 'desktop',
   set_clipboard: 'desktop', set_clipboard_image: 'desktop', close_window: 'desktop', move_window: 'desktop',
   resize_window: 'desktop', minimize_window: 'desktop', maximize_window: 'desktop', set_window_topmost: 'desktop',
@@ -15664,7 +15694,7 @@ function lastUsedEngineRouteUsable(route, config) {
 //   ① 显式入参 engineRoute(POST /api/sessions 的请求体带的,或进程内调用方指定的)——
 //      「这一条线程就要这个」压过一切;
 //   ② 从导入进来的消息里推断 —— 导入历史对话时沿用它原来的引擎(既有行为);
-//   ③ newThreadEngine === 'last' 且 lastUsedEngineRoute 【仍可用】→ 用它(本波新增);
+//   ③ newThreadEngine === 'last' 且 lastUsedEngineRoute 【仍可用】→ 用它(本波新增);'fixed'(4.0)时是 newThreadRoute 那一个(02e newThreadChoice);
 //   ④ 全局设置 —— 老行为,同时也是 ③ 的回落去处。一个模型都没选过时是 null:线程不带路由。
 // ③ 因「不可用」回落到 ④ 时必须留痕:用户明明设了「跟上次用的」却拿到别的引擎,不记一条
 // 审计事件就无从解释。**「还没有上一次」不算回落**(那是首次使用,不记)。
@@ -15673,8 +15703,7 @@ function lastUsedEngineRouteUsable(route, config) {
 function newSessionEngineRouteNeedsCliPaths(config, explicitRoute, initialMessages) {
   if (normalizeSessionEngineRoute(explicitRoute)) return false;
   if (inferSessionEngineRoute({ messages: initialMessages })) return false;
-  if (!config || config.newThreadEngine !== 'last') return false;
-  const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
+  const last = newThreadChoice(config);
   return !!last && last.engine !== 'openai' && !agentCliRetired(last.agentCliType);
 }
 function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId) {
@@ -15687,8 +15716,7 @@ function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId
   // Nor while it is still being looked for who uses Claude Code (13cc): such a thread goes by the settings, as they are and as they will be.
   if (MigrationHooks.claudeCodeSought?.() && isClaudeCodeRoute(sessionEngineRouteFromConfig(configForSessionEngineRoute(config, null)))) return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
-  if (!config || config.newThreadEngine !== 'last') return fromGlobal;
-  const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
+  const last = newThreadChoice(config);
   if (!last) return fromGlobal;
   if (lastUsedEngineRouteUsable(last, config)) return last;
   logEvent({
@@ -22135,7 +22163,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'model-sight.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'model-sight.json', 'service-states.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -49210,6 +49238,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       }
       // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
+      await DesktopHandsHooks.ready?.(config);   // 13by: whether the desktop component asks the person first, when they want that
       const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.line || second?.deny || [])];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
       args.push(...(second?.args || []));
@@ -51961,6 +51990,7 @@ async function probeDesktopMcp(config) {
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
     if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13by); the capability list says so
+    if (diag?.version) DesktopHandsHooks.knowsSharing = typeof diag.stop_key?.sharing === 'boolean';   // 13by: before 4.0 it does not ask whose a window is
     return out;
   } catch { return out; }
 }
@@ -54656,7 +54686,7 @@ const PROMPT_ZH = {
   // [操控规程层] - deskPresent && !identityOnly
   desktop: {
     vision: '桌面操控(视觉路径):按「截图 -> 观察元素 -> 操作(点击/输入) -> wait_for_window_idle -> 再截图验证结果」的循环推进,每一步都要用截图确认上一步真的生效了才继续。优先用 observe 一次拿到截图+可交互元素+OCR 文本,减少往返。坐标以返回的归一化/缩放比例为准。',
-    text: '桌面操控(文本路径):你没有视觉,不能依赖「看」截图。知道控件的名字时用 ui_step:找到、动手、等结果一次做完,只回变了什么;没有名字的才用坐标:用 ocr_find_text 或 ui_find 定位目标、拿到坐标 -> 用坐标执行操作 -> wait_for_window_idle -> 再用 ocr 复核结果文本,确认这一步生效了再进行下一步。一切以元素/OCR 文本为准,不要假设屏幕上有什么。',
+    text: '桌面操控(文本路径):你没有视觉,不能依赖「看」截图。知道控件的名字时用 ui_step:找到、动手、等结果一次做完,只回变了什么;接连几步用 ui_steps,步步核对;没有名字的才用坐标:用 ocr_find_text 或 ui_find 定位目标、拿到坐标 -> 用坐标执行操作 -> wait_for_window_idle -> 再用 ocr 复核结果文本,确认这一步生效了再进行下一步。一切以元素/OCR 文本为准,不要假设屏幕上有什么。',
     office: 'Office 产出规程：先按任务读取 office-automation 技能；需要数据分析/文档改写时再读 spreadsheet-analysis/document-workflow。先确定读者、用途、数据来源与版式，再生成可编辑文件。常规 Excel 用 write_excel → excel_beautify → excel_chart；PPT 用 write_pptx（数字用 stats、明细用 table、图表用 chart_image+image、每页一结论）；Word/PDF 用 write_document/write_pdf。用户模板、复杂图文、可编辑 PPT 图表或多表模型超出现成工具时，允许 script_run 调用本机已有 python-pptx/PptxGenJS、python-docx/docxtpl/docx、openpyxl/XlsxWriter/ExcelJS；先探测依赖，沿用统一字体配色，保存到新文件，不假装脚本受工具检查点保护。交付前重新读回并核对内容/公式/页数，有渲染器时逐页检查中文、溢出、对齐和图表单位；缺渲染器须说明未完成视觉校验。写入公式不代表已计算，不把生成成功等同于质量验收通过。',
   },
 
@@ -55081,7 +55111,7 @@ const PROMPT_EN = {
 
   desktop: {
     vision: 'Desktop control (vision path): advance by the loop "screenshot -> observe elements -> act (click/type) -> wait_for_window_idle -> screenshot again to verify". Use observe to get screenshot + interactive elements + OCR text in one round-trip to reduce back-and-forth. Coordinates follow the returned normalized/scale ratio.',
-    text: 'Desktop control (text path): you have no vision and cannot "see" screenshots. When you know the name of a control use ui_step: it finds it, acts, waits and returns only what changed, in one call. Use coordinates only for what has no name: ocr_find_text or ui_find to locate the target and get coordinates -> act by coordinates -> wait_for_window_idle -> re-check the result text with ocr, confirm the step took effect before proceeding. Rely on element/OCR text; do not assume what is on screen.',
+    text: 'Desktop control (text path): you have no vision and cannot "see" screenshots. When you know the name of a control use ui_step: it finds it, acts, waits and returns only what changed; ui_steps does a few, each checked. Use coordinates only for what has no name: ocr_find_text or ui_find to locate the target and get coordinates -> act by coordinates -> wait_for_window_idle -> re-check the result text with ocr, confirm the step took effect before proceeding. Rely on element/OCR text; do not assume what is on screen.',
     office: 'Office output: read office-automation first, and spreadsheet-analysis/document-workflow when relevant. Establish audience, purpose, sources and layout before creating editable files. Standard Excel: write_excel → excel_beautify → excel_chart; PPT: write_pptx (stats for metrics, table for details, chart_image+image for charts, one conclusion per slide); Word/PDF: write_document/write_pdf. For user templates, complex layouts, editable PPT charts or multi-sheet models, script_run may use installed python-pptx/PptxGenJS, python-docx/docxtpl/docx, openpyxl/XlsxWriter/ExcelJS. Probe dependencies first, retain consistent fonts/colors, save a new file, and do not claim script outputs have automatic checkpoints. Reopen outputs to verify content/formulas/page counts; render and inspect every page when a renderer is available. Disclose missing visual verification. Writing formulas is not calculating them, and a successful save is not quality acceptance.',
   },
 
@@ -57939,6 +57969,8 @@ const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
     /['"]\/[ck]['"]\s*,\s*['"](?:del|erase)\b/i,
     /(?<![\w$]|\b(?:function|def|func|fn)\s+)(?:unlink|unlinkSync|rm|rmSync)\s*\(/i, /\bos\.remove(?:all|dirs)?\s*\(/i,
     /\bfrom\s+(?:os|shutil)\s+import\b[^\n]*\b(?:remove|unlink|removedirs|rmtree)\b/i,
+    // 虚幻编辑器里删资产或整个内容文件夹(桌面组件的 unreal_do):盘上的文件跟着没了。Python 接口,和按全名叫的引擎工具(EditorToolset.AssetToolset.Delete)。
+    /(?<![\w$]|\b(?:function|def|func|fn)\s+)(?:delete_(?:loaded_)?(?:assets?|directory)|consolidate_assets)\s*\(/i, /\b\w*(?:Asset(?:Tools|Toolset|Subsystem|Library)|FileSystemToolset)\.Delete\w*\b/,
     /\[\s*(?:system\.)?io\.file\s*\]\s*::\s*delete\b/i, /::\s*delete(?:file|directory)\s*\(/i, /\.delete\s*\(\s*(?:\$?(?:true|false))?\s*\)/i,
     /\bgit(?:\.exe)?["']?(?:\s+-[cC]\s+(?:[^\s"'-]|"[^"\n]*"|'[^'\n]*')(?:[^\s"']|"[^"\n]*"|'[^'\n]*')*|\s+--?\w[\w-]*(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?)*\s+clean\b(?=[^\n;&|]*\s(?:-[a-z]*f|--force\b))/i,
     // 走查(智能自动不问就丢工作):git 把还没提交的改动整份丢掉,盘上内容与删文件一样回不来。reset --hard、checkout / switch 的 -f、
@@ -60698,7 +60730,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 管家仍不能自己动,只能递按钮。schedulerEnabledV1 同理(它关掉 = 用户答应过的定时承诺一起停)。
   'schedulerEnabledV1', 'schedulerAskWaitMinutes', 'quietCardSnoozeMinutes',
   // 132b:管家自己的注意力面与执行主体 —— 117l D7／121-K3／123-N2 原本 forbidden;同上,改 confirm(用户按钮)。
-  'threadIndexRecent', 'stewardThreadModels', 'modelEfforts', 'stewardFallbacksV1', 'newThreadEngine',
+  'threadIndexRecent', 'stewardThreadModels', 'modelEfforts', 'stewardFallbacksV1', 'newThreadEngine', 'newThreadRoute',
   'autoResumeClaudeSessions',
   // 170-11:有线程在跑时不让电脑自动睡 —— 费电,而且是这台电脑的事,由用户按。
   'keepComputerAwake',
@@ -60726,6 +60758,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'claudePath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
   'desktopStopKey', 'desktopPauseOnPerson',                              // 停止键与「你一动它就停手」(13by):人用来停下如意的,如意自己不能改、不能关
+  'desktopSharing', 'desktopPresenting',                                 // 窗口、鼠标键盘归谁,和「我在演示」(13by):同上
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
@@ -60776,7 +60809,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
   ['useClaudeCode', '新线程能否选择这台电脑上的 Claude Code。已经用它的线程照旧。', 'Offer Claude Code for new threads. Threads already using it keep it.'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
-  ['activeProvider', '对话主端点:claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过', 'Main endpoint: claude-cli = the command line engine, else a providers[].id; empty = nobody chose'],
+  ['activeProvider', '后台杂事用哪家(旧界面叫对话主模型):管家、语音改错没单独选模型时用它;claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过。改它,新任务也一起换;只换新任务用的,改 newThreadRoute', 'Service for background work ("main model" in the old look): the steward and dictation fixes use it when they have none of their own; claude-cli = the command line engine, else a providers[].id; empty = nobody chose. Changing it changes what new tasks use, too; for new tasks alone change newThreadRoute'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],
   ['compactProviderId', '上下文压缩用哪个端点;空 = 跟随主端点', 'Endpoint used for context compaction; empty = main'],
   ['compactModel', '上下文压缩用哪个模型', 'Model used for context compaction'],
@@ -60872,7 +60905,8 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardThreadModels', '管家新开线程按档用的端点/模型(strong/fast)', 'Endpoint/model per tier for steward-opened threads (strong/fast)'],
   ['modelEfforts', '管家、复杂任务、简单任务、子代理各自的思考档位(steward/strong/fast/subagent)', 'Thinking level of the steward, hard tasks, simple tasks and helpers (steward/strong/fast/subagent)'],
   ['stewardFallbacksV1', '管家下一回合起，主服务失败时按顺序尝试备选，可能将对话上下文发送给其他服务。最多 8 组不重复的 {providerId, model}，只用已配置的对话服务和模型，model 留空表示服务默认，[] 清空。须用户按按钮确认。', 'Starting next steward turn, failures may send conversation context to other services in this order. Up to 8 distinct {providerId, model} pairs from configured chat services and models. Empty model uses the service default. [] clears the list. Requires a button press.'],
-  ['newThreadEngine', '新线程引擎来源:last(跟上次)/ global(跟全局)', 'New-thread engine: last / global'],
+  ['newThreadEngine', '新任务用哪个模型(设置里「新任务用」):last = 上次用的 / fixed = 固定用 newThreadRoute 那一个(改那一项就行)/ global = 和后台杂事一样(activeProvider)', 'What new tasks use ("New tasks" in Settings): last = the last one used / fixed = always newThreadRoute (changing that key is enough) / global = the same as background work (activeProvider)'],
+  ['newThreadRoute', '新任务固定用的那一个:{engine:"openai",providerId,model};只在 newThreadEngine 是 fixed 时有', 'The one new tasks are fixed to: {engine:"openai",providerId,model}; only while newThreadEngine is fixed'],
   ['autoResumeClaudeSessions', '自动续接 Claude CLI 会话', 'Auto-resume Claude CLI sessions'],
 ].map(([k, zh, en]) => [k, Object.freeze([zh, en])])));
 function stewardConfigHelpFor(key, lang) {
@@ -66952,6 +66986,7 @@ const ACC_DESKTOP_READ_TOOLS = new Set([
   'screenshot', 'screenshot_region', 'window_screenshot', 'observe', 'ocr_screen', 'find_on_screen', 'find_template', 'find_all_templates',
   'wait_for_image', 'wait_for_pixel', 'get_pixel_color', 'get_screen_info', 'list_windows', 'get_active_window', 'get_mouse_position',
   'list_monitors', 'get_dpi_info', 'ui_inspect', 'ui_find', 'wait_for_window', 'wait_for_window_idle', 'get_clipboard', 'get_clipboard_image',
+  'unreal_look',
 ]);
 // ACC 里【不碰桌面】的其余注册名:文件/Office/记忆/网络/进程/浏览器(浏览器另有 browser:<profile> 锁)/发声/诊断。
 const ACC_NON_DESKTOP_TOOLS = new Set([
@@ -67127,7 +67162,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, 
   }
   // 桌面锁(审计 A9):修前是一条名字正则 —— 漏掉 macro_run / batch_actions(回放鼠标键盘)、key_down/up、ui_invoke、act_and_verify、
   // launch_application、剪贴板写、message_box,两个 agent 可以交错点击;又把只读的 get_screen_info / list_windows 也当独占写锁。
-  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 109 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
+  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 110 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
   // 只看桌面的 → 共享读锁(读读可并发、与写互斥),其余 ACC 工具(文件/Office/记忆/网络/浏览器…)不占桌面。
   // 表外的名字(第三方 MCP)仍走旧正则兜底 —— 未知的保守当写。原生 keyboard_send_keys 修前完全没锁,一并补上。
   const deskMode = name === 'keyboard_send_keys' ? 'write'
@@ -68492,6 +68527,29 @@ function firstProviderUntouched(current) {
   return current.useClaudeCode !== true && !current.activeProvider && current.lastUsedEngineRoute == null
     && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
 }
+// What new tasks begin with (02e newThreadChoice), after a save that may name a model. `background`: the row for work in the background (4.0).
+//   somebody says 'last' or 'global'   nothing is fixed any more, and the route goes (01 settleNewThreadRoute); a route alone fixes them to it
+//   the row for the background         new tasks go on as before. Where they went by it in part, because nobody has used a model yet or because their route
+//                                      names a service without a model, that part is written down before it changes
+//   any other choice of a model        is one for both, as in the old look: where new tasks are fixed to a model, they are fixed to this one now
+function settleNewTaskModel(body, background, current, merged) {
+  const given = key => Object.hasOwn(body, key);
+  if (given('newThreadEngine') && body.newThreadEngine !== 'fixed') merged.newThreadRoute = null;
+  else if (body.newThreadRoute) merged.newThreadEngine = 'fixed';
+  const own = !given('newThreadEngine') && !given('newThreadRoute');
+  if (background) {
+    const by = unroutedThreadRoute(current);
+    if (!own || by === null || current.newThreadEngine === 'global') return;
+    const route = by || sessionEngineRouteFromConfig(current), service = (current.providers || []).find(p => p.id === route?.providerId);
+    if (route) merged[current.newThreadEngine === 'fixed' ? 'newThreadRoute' : 'lastUsedEngineRoute'] = { ...route, model: route.model || service?.model || '' };
+  } else if (['activeProvider', 'agentCliType', 'model'].some(given)) {
+    // An explicit choice includes choosing the current one again. Its route is written in this same write: with two locks the save of a first service
+    // could slip between the choice and what is remembered of it.
+    const chosen = sessionEngineRouteFromConfig(normalizeConfig(merged).config);
+    rememberLastUsedEngineRouteInConfig(merged, chosen);
+    if (own && chosen && merged.newThreadEngine === 'fixed') merged.newThreadRoute = chosen;
+  }
+}
 async function applyConfigPatch(rawBody, options = {}) {
   // 116-3 B1(会话/权限口径子审查):把全局默认权限切到「全自动」此前【没有服务端门】——
   // §8.6 那条二次确认只由界面出,任何别的调用方(脚本、117 壳、管家自己)一个 POST 就能把全局
@@ -68502,6 +68560,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   const confirmed = raw.confirm === true;
   const body = { ...raw };
   delete body.confirm;
+  const background = body.backgroundOnly === true; delete body.backgroundOnly;   // 4.0: the row for work in the background; new tasks go on with what they use
   delete body.usedProviderIds;       // kept by 01 itself: an older window that sends all it has must not free an id
   delete body.providerConnections;   // how config.json holds providers[].connection (01w), not a setting of its own
   // Only the authenticated HTTP route can convey this request-only intent via options.
@@ -68668,12 +68727,7 @@ async function applyConfigPatch(rawBody, options = {}) {
         logEvent({ kind: merged.providers.length === 0 ? 'config_providers_cleared' : 'config_providers_shrunk', before: current.providers.length, after: merged.providers.length, lost, backup: backupName });
       }
     }
-    // An explicit global engine choice includes choosing the current CLI again.
-    // Commit its canonical remembered route in this same write: two locks could
-    // otherwise let a first-provider save slip between choice and memory.
-    if (['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))) {
-      rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig(normalizeConfig(merged).config));
-    }
+    settleNewTaskModel(body, background, current, merged);
     return { next: merged, value: current };
   }, { by });
   const next = patched.config;
@@ -69820,7 +69874,7 @@ function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
 //     · record 全族:record_start 装全局键鼠钩子录下用户的真实输入;macro_list 只列宏文件,但它唯一的用途是喂给 macro_run 回放,随宏族一起关。
 //     名单外的(文件、Office、浏览器自动化、提示音 / 通知弹窗、系统信息、诊断、记忆、fetch)不受影响。
 //   转调器(两个开关【任一】关掉都关):batch_actions / macro_run 按步骤名转调 ACC 实时注册表里的【任意】工具(batch.py
-//     _tool_map,含 run_command / launch_application)—— 只随桌面闸关,它就是命令族的后门;只随命令闸关,反过来也一样。
+//     _tool_map,含 run_command / launch_application)—— 只随桌面闸关,它就是命令族的后门;只随命令闸关,反过来也一样。unreal_do 同理。
 const DESKTOP_MCP_SERVER_ID = 'ai-computer-control';
 const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
   command: Object.freeze(['run_command', 'launch_application', 'kill_process']),
@@ -69831,7 +69885,7 @@ const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
     'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',                                                  // keyboard
     'list_windows', 'get_active_window', 'focus_window', 'resize_window', 'move_window',                       // window
     'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-    'ui_inspect', 'ui_find', 'ui_invoke', 'ui_step',                                                           // uia / ui_step
+    'ui_inspect', 'ui_find', 'ui_invoke', 'ui_step', 'ui_steps',                                               // uia / ui_step / ui_steps
     'find_template', 'find_all_templates', 'vision_click', 'wait_for_image',                                   // vision
     'ocr_screen', 'ocr_click', 'ocr_find_text',                                                                // ocr(只收读屏的)
     'wait_for_pixel',                                                                                          // sync
@@ -69839,8 +69893,9 @@ const ACC_POLICY_TOOL_FAMILIES = Object.freeze({
     'observe', 'act_and_verify',                                                                               // observe / act_and_verify
     'record_start', 'record_stop', 'macro_list',                                                               // record
     'get_clipboard', 'set_clipboard', 'get_clipboard_image', 'set_clipboard_image',                            // clipboard
+    'unreal_look',                                                                                             // unreal(只在装了虚幻的电脑上登记)
   ]),
-  dispatcher: Object.freeze(['batch_actions', 'macro_run']),
+  dispatcher: Object.freeze(['batch_actions', 'macro_run', 'unreal_do']),   // unreal_do 能在编辑器里跑 Python 和控制台命令,也能操作游戏
 });
 const ACC_COMMAND_TOOL_NAMES = new Set(ACC_POLICY_TOOL_FAMILIES.command);
 const ACC_DESKTOP_TOOL_NAMES = new Set(ACC_POLICY_TOOL_FAMILIES.desktop);
@@ -69874,7 +69929,7 @@ function claudeSwitchedOffTools(config, desktopOverride = null, { component = tr
   const own = () => { try { return resolveExternalMcpServers(config).some(entry => entry.id === DESKTOP_MCP_SERVER_ID); } catch { return false; } };   // 用户自己配的同名连接器照用
   const wanted = component && servers.every(list => !Array.isArray(list) || list.includes(DESKTOP_MCP_SERVER_ID)) && (config?.desktopMcp?.enabled !== false || own());
   return [...(config?.allowCommandTools === false ? CLAUDE_COMMAND_TOOLS : []),
-    ...(wanted ? accPolicyHiddenToolNames(config, desktopOverride).map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`) : ['mcp__' + DESKTOP_MCP_SERVER_ID])];
+    ...(wanted ? [...new Set([...accPolicyHiddenToolNames(config, desktopOverride), ...(DesktopHandsHooks.denied?.() || [])])].map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`) : ['mcp__' + DESKTOP_MCP_SERVER_ID])];
 }
 // offer 面:从 [openai fn schema] 里去掉被设置关掉的【桥接】工具(原生工具由 buildOpenAiTools 自己滤)。route 不动 ——
 // 分发面要靠它认出「这是被关掉的 ACC 工具」,回 tool-disabled 而不是 unknown-tool。
@@ -70191,7 +70246,7 @@ const BRIDGED_READ_TOOLS = new Set([
   // 不弹窗)。它落回默认 'exec':read/edit 子代理拿不到,非 bypass 模式点击前弹窗。纯只读文本定位仍可用 ocr_screen/
   // ocr_image(返回全部词+坐标)或 find_on_screen/find_template(模板匹配,无 click、均无 audit → 仍是 read)。
   'find_template', 'find_all_templates', 'find_on_screen',
-  'ui_inspect', 'ui_find', 'diagnostics', 'version_info', 'safety_info', 'audit_tail',
+  'ui_inspect', 'ui_find', 'unreal_look', 'diagnostics', 'version_info', 'safety_info', 'audit_tail',
   'read_file', 'file_info', 'clipboard_get', 'clipboard_read', 'get_clipboard',
   // 审计 A10:ACC 里其余【纯读、不点不敲不写】的工具(逐个对过 tools/*.py 的签名)。修前它们落到默认 exec,default 模式下
   // 每次调用都弹窗 —— 而 screenshot 不弹,推荐的「一步感知」observe(截图+UIA+OCR)反而每次弹。
@@ -70480,6 +70535,7 @@ const BRIDGED_TOOL_NAME_TERMS = Object.freeze({
   sequential: ['逐步'], thinking: ['思考', '推理'], diagnostics: ['诊断', '自检'], audit: ['审计日志', '审计'],
   safety: ['安全'], version: ['版本'], ui: ['控件', '界面'],
   'ui step': ['操作控件', '点按钮', '按下按钮', '填输入框'],
+  unreal: ['虚幻', '虚幻引擎', '虚幻编辑器'], 'unreal do': ['虚幻试玩', '操作虚幻', '虚幻里按键'], 'unreal look': ['虚幻日志', '看虚幻', '虚幻画面'],
 });
 // 通用动词与修饰词:只跟上表的词拼成整句,自己撑不起别名(否则「删除」会成为 delete_file 的整句别名,任何带「删除」的查询都加分)。
 const BRIDGED_TOOL_NAME_MODIFIERS = Object.freeze({
@@ -72855,6 +72911,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   if (effort) args.push('--effort', effort);
   if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
   // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
+  await DesktopHandsHooks.ready?.(config);
   const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.line])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
@@ -85925,7 +85982,7 @@ async function runSessionTurn(input) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
     const override = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
-    const predicted = override || (storedConfig.newThreadEngine === 'last' && normalizeSessionEngineRoute(storedConfig.lastUsedEngineRoute)) || sessionEngineRouteFromConfig(storedConfig);
+    const predicted = override || newThreadChoice(storedConfig) || sessionEngineRouteFromConfig(storedConfig);
     if (!activeOpenAiProvider(configForSessionEngineRoute(storedConfig, { engineRoute: predicted }))) {
       endProvisionalCliPaths();
       return runSessionTurn(body);
@@ -86850,6 +86907,7 @@ const TurnEnd = (() => {
     logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok: end.ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass: end.errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
     for (const row of turn.logRows || []) logEvent({ ...row, durationMs: Date.now() - turn.startedAt });
     ActivityHooks.turnDid(turn, summary, { ...end, unsaved: !!unsaved });
+    ServiceStateHooks.turnEnded?.(turn, { ok, errorClass, error });
     // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
     const { reason = '', tierOf } = ok && kept && turn.incomplete || {};
     onEvent({ type: 'result', ok: end.ok, exitCode, aborted: stopped, error: end.error, errorClass: end.errorClass,
@@ -86871,6 +86929,7 @@ const TurnEnd = (() => {
     await saveSession(session, { executionOwner: turn.executionOwner });
     for (const event of said) onEvent(event);
     await tellHooks(turn, { ok: false, stopped: false, errorClass, error, toolCalls: 0 });
+    ServiceStateHooks.turnEnded?.(turn, { ok: false, errorClass, error });
     onEvent({ type: 'result', ok: false, ...turn.result });
   }
 
@@ -100471,6 +100530,7 @@ function screenshotPlaces(result) {
 
 const DESKTOP_TOOL_HANDLERS = {
   desktop_screenshot: { paths: "conditional", guardNote: '', handler: async (args, ctx) => {
+      const elsewhere = DesktopHandsHooks.looks?.(); if (elsewhere) return elsewhere;   // 13by: the person has lent a screen, and Ruyi looks at that one only
       // outputPath 不是字符串(模型传了数字 / 对象)时 path.resolve 抛 TypeError 变成工具异常:明说参数不对。
       if (args.outputPath != null && typeof args.outputPath !== 'string') return { ok: false, code: 'invalid_args', error: 'outputPath 必须是字符串路径', hint: '省略 outputPath 则存到应用的 generated 目录' };
       // 模型给的 outputPath 与 file_write 同一条解析链(resolveFileToolPath:相对路径接在会话工作区下、~ / %USERPROFILE% 先展开);
@@ -100515,6 +100575,7 @@ const DESKTOP_TOOL_HANDLERS = {
   office_open: { paths: null, guardNote: "第36波录在案:不加读闸(打开不回流模型;exec tier 权限门);v1.4.6-S2 无 shell spawn", handler: async (args, ctx) => {
       // path 为空时 path.resolve('') 是【服务进程的当前目录】—— 修前会把它在资源管理器里打开。
       if (!String(args.path == null ? '' : args.path).trim()) return { ok: false, code: 'invalid_args', error: 'path 不能为空', hint: '传入要打开的文档 / 图片 / 文件夹的完整路径' };
+      const presenting = DesktopHandsHooks.shows?.(); if (presenting) return presenting;   // 13by
       if (await openToolUncDenied(args.path, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR };
       // 相对路径按工作区解析(同文件工具);文件不在就直说 —— 修前 explorer 找不到也照回 opened。
       const target = await resolveFileToolPath(args.path, ctx);
@@ -100663,6 +100724,7 @@ const NETWORK_TOOL_HANDLERS = {
   browser_open: { paths: null, guardNote: "spawn 默认浏览器(buildBrowserOpenSpawn 无 shell);exec tier 门,不触文件路径", handler: async (args, ctx) => {
       let target = String(args.url || '').trim();
       if (!target) return { ok: false, error: 'url is required', hint: '传一个 http(s) 网址或本地 .html 文件路径' };
+      const presenting = DesktopHandsHooks.shows?.(); if (presenting) return presenting;   // 13by
       // 以 `-` 开头的值会被浏览器当成命令行开关(--renderer-cmd-prefix=… 这类),不是网址。
       if (target.startsWith('-')) return { ok: false, error: 'url 不能以 - 开头', target };
       if (await openToolUncDenied(target, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR, target };
@@ -108402,6 +108464,7 @@ async function handleApi(req, res, pathname) {
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES, claudeLedgerSource: claudeLedgerSource(config),
       ...conversationStatus,
+      serviceStates: ServiceStateHooks.view?.(config) || {},   // 13ce: what is known of them, nobody is asked
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
@@ -108674,7 +108737,7 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13by)
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/{resume,give}(13by)
   if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
@@ -122266,7 +122329,7 @@ async function stewardImplNotify(args, ctx, config) {
 // 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
 function stewardSettingScope(key) {
   if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
-  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
+  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'newThreadRoute', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
   if (['stewardProviderId', 'stewardModel', 'stewardFallbacksV1'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
   if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
   if (['questionTimeoutMs', 'permissionTimeoutMs'].includes(key)) return { scope: 'application', effective: 'next_wait', note: '读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置。' };
@@ -131499,7 +131562,7 @@ function eventStreamOnActiveChildEvent(reg, evt) {
 
 // What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
 // By name, one by one: nothing else of the settings goes over this line, no key and no address.
-const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'newThreadRoute', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
 const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -135802,7 +135865,7 @@ const ClaudeCodeUse = (() => {
   const SHARED = new Set(['claudeThinkingEffort', 'extraClaudeArgs']);   // shared with Kimi Code
 
   function inSettings(config) {
-    if (config.activeProvider === 'claude-cli' || process.env.CLAUDE_CLI_PATH || process.env.WCW_FAKE_CLAUDE) return true;   // the last one is a test that has put a program in its place
+    if (config.activeProvider === 'claude-cli' || isClaudeCodeRoute(config.newThreadRoute) || process.env.CLAUDE_CLI_PATH || process.env.WCW_FAKE_CLAUDE) return true;   // the last one is a test that has put a program in its place
     const base = defaultConfig(), set = new Set(config.configExplicitKeysV1), other = key => JSON.stringify(config[key] ?? null) !== JSON.stringify(base[key] ?? null);
     const last = config.lastUsedEngineRoute, kimi = Boolean(retiredTypeOf(config));
     if (isClaudeCodeRoute(last) && (last.model || !config.activeProvider && ['activeProvider', 'agentCliType'].some(key => set.has(key)))) return true;   // chosen, and an empty default said so
@@ -135984,7 +136047,7 @@ const ProviderCheck = (() => {
       return proxy ? say('provider.test_unreachable_proxy', '连不上端点(' + detail + ')。这台电脑设了代理(' + proxy + '),这次没有走它。要走它试试吗?', { errorClass: 'network_down', proxy, setting: 'networkProxyMode' })
         : say('provider.test_unreachable', '连不上端点(' + detail + '):检查网络与 Base URL,内网端点确认可达', { errorClass: 'network_down' });
     }
-    return { ok: false, code: 'provider.test_failed', error: detail, detail, request };
+    return { ok: false, code: 'provider.test_failed', errorClass: /\bHTTP 429\b/.test(e) ? 'rate_limited' : 'provider_error', error: detail, detail, request };
   }
   function proxyInUse(url) {
     try { return String((typeof ProviderCheckHooks.proxyInUse === 'function' && ProviderCheckHooks.proxyInUse(url)) || ''); } catch { return ''; }
@@ -136083,7 +136146,9 @@ const ProviderCheck = (() => {
       if (res.destroyed || signal.aborted) return true;
       const result = refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey, body.sample === true, signal)
         : await test(service, body.single === true, body.sample === true, signal, body.completionOnly === true));
-      if (!signal.aborted) send(res, json(result));
+      if (signal.aborted) return true;
+      if (!refused && body.otherPlaces !== true) await ServiceStateHooks.tested?.(service, result);
+      send(res, json(result));
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/provider/address') {
@@ -136106,7 +136171,12 @@ Object.assign(ProviderCheckHooks, { handleApiRoutes: ProviderCheck.handleApiRout
 //   hands-stopped.json   written by the component after it has let go: { why, key, at, pid, created }. The workbench adds kept: true, and
 //                        then it holds until the person allows it again (resume), whatever becomes of the process that wrote it.
 //   hands.json           what the person chose in the settings: { stop_key, pause_on_person, lang }. And `allowed`: the `at` of the stop that
-//                        was lifted last, so that another Ruyi with the same folder knows that a person took the file away.
+//                        was lifted last, so that another Ruyi with the same folder knows that a person took the file away. Since 4.0 `sharing`
+//                        and `presenting`, too.
+//   hands-given.json     4.0: what the person has handed over: { desktop: { at } | null, windows: [{ handle, pid, born, title, process, at }],
+//                        screen: { id, arrangement, at } | null, asked: [arrangement] }. Written here, when the person clicks, and only read by the
+//                        component (utils/sharing.py), which refuses what it needs and was not given: { ok: false, held_back: 'window' | 'desktop' | … }.
+//   hands-back.json      4.0: { windows: [{ handle, pid, at }] }: windows that the person has taken back by using them, or that are gone. Written by the component.
 //
 // When the key was pressed, every turn and every helper that used the desktop is stopped as with the Stop button. Which ones: `around` notes
 // it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine and of a helper. A turn that never touched the desktop
@@ -136125,14 +136195,14 @@ const DesktopHands = (() => {
   const now = () => performance.now(), pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });   // no waiting by the clock: it can be set
   const folder = () => String(process.env.WCW_DATA_DIR || '').trim()
     || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
-  const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json');
+  const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json'), givenFile = () => path.join(folder(), 'hands-given.json'), backFile = () => path.join(folder(), 'hands-back.json');
   // null: there is no such file. undefined: it cannot be read now (in use, no rights, not complete), and that says nothing.
   const read = file => {
     try { const row = JSON.parse(fs.readFileSync(file, 'utf8')); return row && typeof row === 'object' ? row : undefined; }
     catch (error) { return error.code === 'ENOENT' ? null : undefined; }
   };
   // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
-  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ocr_click', 'vision_click']);
+  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click', 'unreal_do']);
   let stopped = null, note = null;         // what the page hears: { why, key, at }, and the file that belongs to it
   let lifts = 0, lifting = null;           // how often a stop was lifted, and the lifting that is under way
   let keeping = null, unkept = false;      // the writing of the file that is under way, and whether the last one failed
@@ -136177,8 +136247,8 @@ const DesktopHands = (() => {
     }
     return stopped;
   }
-  const status = () => ({ stopped: look() });
-  const tell = news => RUYI_EVENTS.emit('desktop.hands', { stopped, ...news });
+  const status = () => ({ stopped: look(), share: shared() });
+  const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
     keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; }, error => {
@@ -136188,9 +136258,14 @@ const DesktopHands = (() => {
   }
   function pressed(row) {
     const why = row.why === 'person' ? 'person' : 'key', at = Number(row.at) || Date.now() / 1000;
+    if (why === 'key' && given.desktop) void back('desktop');
+    // The desktop was in Ruyi's hands, and a moment ago the last turn that used it has ended here: the person just goes on with their own work. Nothing has to
+    // be allowed again. Every other stop may belong to somebody else with the same folder: only the button ends it.
+    const idle = why === 'person' && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
     note = { ...row, why, at };
     stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString() };
     if (!row.kept) keep();
+    if (idle) { resume().catch(error => { logEvent({ kind: 'desktop_stop_not_lifted', error: String(error?.code || error).slice(0, 200) }); tell(); watch(); }); return; }
     tell(); watch();
     const log = turns => logEvent({ kind: 'desktop_stop_key', why, key: stopped?.key || '', ...turns });
     if (why === 'key') ended = pause(LET_GO_MS).then(() => log(stopAll())).catch(error => log({ error: String(error?.message || error).slice(0, 200) }));
@@ -136212,11 +136287,16 @@ const DesktopHands = (() => {
     }
     return { turns, crews };
   }
-  function lifted() { stopped = note = null; lifts += 1; tell(); }
+  function lifted() {
+    stopped = note = null; lifts += 1;
+    if (held()) { users.clear(); void give(row => { if (row.desktop) row.desktop = mark(); }).catch(notGiven); }   // told to go on: what was handed over holds for the next turn
+    tell();
+  }
   async function lift() {
     await keeping;
     if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: note.at } : row);
-    await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
+    const there = read(stopFile());   // somebody may have pressed again meanwhile: that is another stop, and the next look finds it
+    if (!(there && note && !there.kept && Number(there.at) > note.at)) await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
     // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
     if (silent) invalidateMcpRuntime(silent);
     silent = '';
@@ -136234,15 +136314,20 @@ const DesktopHands = (() => {
   let timer = null, slow = false, took = 0, until = 0, serving = false;
   function next() {
     clearTimeout(timer); timer = null;
-    const busy = !stopped && (now() < until || [...turnSettlers.values(), ...activeAgentRuns.values()].some(one => one?.usedDesktop));
+    if (!stopped) over();
+    takenBack();
+    const busy = !stopped && (now() < until || held() || working().some(one => one?.usedDesktop));
     if (!busy && !stopped && !serving) return;
     slow = !busy;
     timer = setTimeout(() => { const began = now(); look(); took = now() - began; next(); }, Math.max(slow ? SLOW_MS : LOOK_MS, Math.min(30000, took * 20)));
     timer.unref?.();
   }
   function watch() { until = now() + AFTER_MS; if (!timer || slow) next(); }
-  // 13 at the start of the server.
-  function serve() { serving = true; look(); if (!timer) next(); }
+  // 13 at the start of the server. What was handed over before is taken back: nobody remembers it. A lent screen stays, it says itself when it is gone.
+  function serve() {
+    serving = true; look(); if (!timer) next();
+    give(row => { if (!theirs(row.desktop)) row.desktop = null; row.windows = row.windows.filter(theirs); }, true).catch(notGiven);
+  }
 
   // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does; they may come as text, the component reads that too.
   function acts(tool, input) {
@@ -136255,7 +136340,7 @@ const DesktopHands = (() => {
   // A helper that the turn waits for works for the turn: both stop, and both hear a refusal.
   const turnOf = (sessionId, runId) => activeAgentRuns.get(runId)?.run?.background === true ? null : turnSettlers.get(sessionId);
   function use(sessionId, runId) {
-    for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) one.usedDesktop = true;
+    for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) { one.usedDesktop = true; if (given.desktop) users.add(one); }
     watch();
   }
   // The server of a call. All that reach our desktop component are one, together with keyboard_send_keys of our own.
@@ -136276,8 +136361,21 @@ const DesktopHands = (() => {
     if (!look() && lifts === since) { silent = server; pressed({ why: answer.person_took_over ? 'person' : 'key' }); }
     await ended;
   }
+  // It does not go through the component: its keys carry no signature, so the component would take them for a touch of the person. Where the two share the
+  // desktop only the component types.
+  function kept() {
+    if (lastGoodConfig?.desktopPresenting === true) return { ok: false, held_back: 'presenting', error: '用户正在演示,别人可能看得到屏幕,所以没有按键。先做不用屏幕的事,或者等用户说演示完了。' };
+    return !sharing() ? null : { ok: false, held_back: 'desktop', error: '现在窗口、鼠标和键盘要用户交出来才能用,这个工具不会先问,所以没有按键。改用桌面控制的 ui_step、type_text 或 press_key:它们会说明要用户交出什么。' };
+  }
+  // 12, before a tool of our own shows something on the screen (office_open, browser_open), or looks at it (desktop_screenshot takes whole screens).
+  const shows = () => lastGoodConfig?.desktopPresenting !== true ? null
+    : { ok: false, held_back: 'presenting', error: '用户正在演示,别人可能看得到屏幕,所以没有打开。先做不用屏幕的事,或者等用户说演示完了。' };
+  const looks = () => !(sharing() && given.screen) ? null
+    : { ok: false, held_back: 'not_lent', error: '用户借出了一块屏幕,如意只看那一块,所以没有截图。改用桌面控制的 screenshot:它只截借出的那块。' };
   // 12 keyboard_send_keys, the one tool of our own that presses keys. Returns the refusal while the person has not allowed the desktop again.
   function begin(sessionId, runId) {
+    const mine = refusal() ? null : kept();
+    if (mine) return mine;
     const no = refusal();
     refused(sessionId, runId, DESKTOP, no);
     if (!no) use(sessionId, runId);
@@ -136310,8 +136408,12 @@ const DesktopHands = (() => {
   async function around(bridge, input, ctx, work) {
     if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config)) return work(input);
     const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, who = (sessionId || '') + ' ' + (runId || '');
-    if (!acts(bridge.toolName, input)) { const looked = await work(input); saw(who, looked); return looked; }
-    void apply(ctx?.config);
+    // The settings as they are now: `ctx.config` is from the beginning of the turn. With one of the rules on nothing is done before they stand in the file.
+    if (strict()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
+    const old = unsure() && (acts(bridge.toolName, input) || SHOWS.has(bridge.toolName)) && !refusal() && { ok: false, held_back: 'old_component',
+      error: '用户要求先交出来才能动桌面(或正在演示),而装着的桌面控制没有说它懂这个规矩(多半是旧版),所以没有动。告诉用户更新桌面控制,或在「设置 → 通用 → 权限与安全」里关掉这一项。' };
+    if (old) { wants(old, sessionId); return old; }
+    if (!acts(bridge.toolName, input)) { const looked = await work(input); saw(who, looked); wants(looked, sessionId); return looked; }
     const no = refusal(), since = lifts;
     if (no) { refused(sessionId, runId, DESKTOP, no); return no; }
     use(sessionId, runId);
@@ -136319,6 +136421,7 @@ const DesktopHands = (() => {
     saw(who, answer);
     if (answer?.stopped_by_person) { refused(sessionId, runId, DESKTOP, answer); await heard(answer, since, bridge.serverId); }
     else if (answer?.ok !== false) refused(sessionId, runId, DESKTOP, null);
+    wants(answer, sessionId);
     if (answer?.stop_key) tell({ otherKey: { key: String(answer.stop_key.key || '').slice(0, 40), insteadOf: String(answer.stop_key.instead_of || '').slice(0, 40) } });   // another program owns the chosen key
     return answer;
   }
@@ -136337,9 +136440,11 @@ const DesktopHands = (() => {
     const id = event.subagentId ? JSON.stringify([event.subagentId, event.id]) : event.id;
     if (type === 'tool_result') {
       if (!mine?.has(id)) return;
-      const { server, since, effect } = mine.get(id), result = desktopResult(event.content), ok = !event.isError && result?.ok !== false;
+      const { server, since, effect, looked } = mine.get(id), result = desktopResult(event.content), ok = !event.isError && result?.ok !== false;
       mine.delete(id);
       if (effect) effect.ok = ok;
+      wants(result, session.id);
+      if (looked) return;
       if (result?.stopped_by_person === true) {
         const answer = { person_took_over: result.person_took_over === true };
         refused(session.id, runId, server, answer); void heard(answer, since);
@@ -136349,7 +136454,11 @@ const DesktopHands = (() => {
     const call = unwrapToolInvokeCall(event), name = String(call !== event ? call.name : event.nativeName || event.name || '');
     if (!name.startsWith('mcp__') && !(event.subagentId && isDesktopComponentTool(name, lastGoodConfig))) return;
     const tool = name.slice(name.lastIndexOf('__') + 2);
-    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, call.input)) return;
+    const ours = isDesktopComponentTool(name, lastGoodConfig);
+    if (!(ours || UNMISTAKABLE.has(tool)) || !acts(tool, call.input)) {
+      if (ours && sharing() && who && event.id) calls.set(who, (mine || new Map()).set(id, { looked: true }));      // it may say that there is a screen to lend
+      return;
+    }
     if (who && event.id && !mine?.has(id)) {
       const row = { server: serverOf(name, lastGoodConfig), since: lifts };
       // A stop can leave a dispatched call without a result.
@@ -136362,16 +136471,157 @@ const DesktopHands = (() => {
 
   // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
   let choosing = Promise.resolve();
-  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale] };
+  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: config.desktopSharing === true, presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
+    // The two rules hold while this program runs: without it there is nobody whom the person could hand something, and other programs use the component, too.
+    ...(config.desktopSharing === true || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
   const choose = change => (choosing = choosing.then(async () => {
-    if (!fs.existsSync(folder())) return;
+    if (!fs.existsSync(folder())) { if (!strict()) return; await fsp.mkdir(folder(), { recursive: true }); }      // the component makes it when it starts, and would find no rules in it
     let row = read(choiceFile());
     for (let i = 0; i < 5 && row === undefined; i++) { await pause(20); row = read(choiceFile()); }   // somebody has it for a moment
     const want = change(row);
     if (JSON.stringify(row) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
   }).catch(error => logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) })));
   const apply = config => config?.desktopStopKey ? choose(row => ({ ...row, ...chosen(config) })) : choosing;
-  RUYI_EVENTS.subscribe(name => { if (name === 'config.written') void apply(lastGoodConfig); });
+  RUYI_EVENTS.subscribe(name => {
+    if (name !== 'config.written') return;
+    void apply(lastGoodConfig);
+    if (!sharing() && (ask || offer || given.desktop || given.windows.length || given.screen)) back('all').catch(notGiven);
+    else if (told !== JSON.stringify(shared())) tell();
+  });
+
+  // ── What the person hands over (4.0) ──
+  let given = { desktop: null, windows: [], screen: null, asked: [] }, giving = Promise.resolve();
+  let ask = null, asks = 0;                // what Ruyi was refused last: { n, what: 'window' | 'desktop' | 'lost' | 'old', window, sessionId }. The page sends the number back
+  let offer = null;                        // { n, what: 'screen', screens, arrangement }: a second screen that nobody was asked about. It waits until nothing else is asked
+  let overAt = -Infinity;                  // when the desktop went back to the person because the work was over
+  let told = '';                           // what the pages heard last by the event. Somebody who only reads the state changes nothing here
+  const users = new Set();                 // the turns and helpers that have used the desktop since it was handed over
+  const stamp = () => Date.now() / 1000, sharing = () => lastGoodConfig?.desktopSharing === true;
+  const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
+  // A title comes from a page or a document: without characters that nobody sees or that turn the direction, and never without the name of the program.
+  const clean = (text, most) => String(text || '').replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, most);
+  const named = one => ({ title: clean(one?.title, 120), process: clean(one?.process, 60) });
+  const mark = () => ({ at: stamp(), by: process.pid });
+  const theirs = row => { if (!row?.by || row.by === process.pid) return false; try { process.kill(Number(row.by), 0); return true; } catch (error) { return error.code === 'EPERM'; } };   // given in another Ruyi that runs
+  const held = () => !!given.desktop && !theirs(given.desktop);
+  const notGiven = error => logEvent({ kind: 'desktop_not_given', error: String(error?.code || error).slice(0, 200) });
+  // One of the two rules is on. Then the component has to know them: one from before 4.0 acts without asking.
+  const SHOWS = new Set(['message_box', 'show_notification', 'notify_attention', 'beep', 'play_sound', 'browser_open']);
+  const strict = () => sharing() || lastGoodConfig?.desktopPresenting === true;
+  const unsure = () => {
+    if (!strict()) return false;
+    const row = read(choiceFile()), want = chosen(lastGoodConfig);
+    return DesktopHandsHooks.knowsSharing !== true || ['sharing', 'presenting'].some(key => (row?.[key] === true) !== want[key]);
+  };
+  let asking = null;
+  async function ready(config) {
+    if (!strict()) return;
+    await apply(lastGoodConfig);
+    if (DesktopHandsHooks.knowsSharing === true) return;
+    asking ||= (async () => {
+      const entry = resolveExternalMcpServers(config || lastGoodConfig).find(one => one.id === DESKTOP_MCP_SERVER_ID || isEquivalentDesktopAccServer(one)), client = entry && await getMcpClient(entry);
+      const said = client && await client.callTool('diagnostics', {});
+      if (said?.version) DesktopHandsHooks.knowsSharing = typeof said.stop_key?.sharing === 'boolean';
+    })().catch(() => { /* then nobody knows, and nothing is done */ }).finally(() => { asking = null; });
+    await asking;
+  }
+  // 07: the tools that a Claude Code thread must not have now, because it calls the component itself.
+  const denied = () => unsure() ? [...ACC_DESKTOP_WRITE_TOOLS, ...SHOWS] : [];
+  function shared() {
+    const presenting = lastGoodConfig?.desktopPresenting === true;
+    const asked = ask || offer;
+    const row = !strict() ? { on: false, presenting } : { on: sharing(), presenting, ...(!sharing() ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
+      ask: asked && { n: asked.n, what: asked.what, sessionId: asked.sessionId || '', ...(asked.window ? { window: named(asked.window) } : {}), ...(asked.screens ? { screens: asked.screens } : {}) } };
+    return row;
+  }
+  // One change after the other. `quiet`: nobody has to hear of it. The component reads the file before each act and twice a second.
+  const give = (change, quiet) => (giving = giving.catch(() => {}).then(async () => {
+    if (!fs.existsSync(folder())) { if (quiet) return; throw Object.assign(new Error('the desktop component is not installed'), { code: 'no_component' }); }
+    const row = read(givenFile()), list = value => Array.isArray(value) ? value : [];
+    const next = { desktop: null, screen: null, ...row, windows: list(row?.windows), asked: list(row?.asked).slice(-20) };
+    change(next);
+    if (JSON.stringify(row) !== JSON.stringify(next)) await atomicWriteJson(givenFile(), next);
+    given = next;
+    if (!quiet) tell();
+  }));
+  async function back(part) {
+    if (part !== 'windows' && part !== 'screen') users.clear();
+    if (part === 'all') ask = offer = null;
+    if (part === 'screen' && ask?.what === 'lost') ask = null;
+    await give(row => {
+      if (part === 'desktop' || part === 'all') row.desktop = null;
+      if (part === 'windows' || part === 'all') row.windows = [];
+      if (part === 'screen' || part === 'all') row.screen = null;
+    });
+  }
+  // The person has used a window that they had handed over, or it is gone: the component noticed it.
+  let backs = null;
+  function takenBack() {
+    if (backs || !given.windows.length) return;
+    const rows = read(backFile())?.windows, gone = one => Array.isArray(rows) && rows.some(row => row?.handle === one.handle && row?.pid === one.pid && Number(row.at) >= Number(one.at));
+    if (given.windows.some(gone)) backs = give(row => { row.windows = row.windows.filter(one => !gone(one)); }).catch(notGiven).finally(() => { backs = null; });
+  }
+  // The desktop is handed over for one piece of work: it ends with the turns that used it, or when none has begun after ten minutes. A single window
+  // stays Ruyi's until the person uses it or takes it back.
+  function over() {
+    if (ask && now() - ask.at > 1800000) { ask = null; tell(); }
+    if (!held()) return;
+    const live = working();
+    if (users.size ? [...users].some(one => live.includes(one)) : stamp() - given.desktop.at <= 600) {
+      // Long work: a component that is started now goes by the time in the file.
+      if (users.size && stamp() - given.desktop.at > 300) { given.desktop.at = stamp(); give(row => { if (row.desktop) row.desktop = mark(); }, true).catch(notGiven); }
+      return;
+    }
+    if (users.size) overAt = now();
+    back('desktop').catch(notGiven);
+  }
+  // The answer of a call: what the component was refused, or that there is a second screen that nobody was asked about.
+  function wants(answer, sessionId) {
+    if (!strict() || !answer || typeof answer !== 'object') return;
+    const what = answer.held_back, spare = answer.screens_to_lend, window = answer.window;
+    let next = null;
+    if (sharing() && !given.screen && Array.isArray(spare?.screens) && Number.isInteger(spare.arrangement) && !given.asked.includes(spare.arrangement)) {
+      const screens = spare.screens.filter(one => typeof one?.id === 'string').slice(0, 3).map(({ id, width, height, x, y }) => ({ id: id.slice(0, 80), width: Number(width) || 0, height: Number(height) || 0, x: Number(x) || 0, y: Number(y) || 0 }));
+      if (screens.length) { offer = { n: ++asks, what: 'screen', screens, arrangement: spare.arrangement, sessionId, at: now() }; if (!ask) tell(); }
+    }
+    if (what === 'old_component') next = { what: 'old' };
+    else if (!sharing()) return;
+    else if ((what === 'window' || what === 'not_lent') && Number.isInteger(window?.handle) && Number.isInteger(window?.pid)) next = { what: 'window', window };
+    else if (what === 'desktop') next = { what };
+    else if (what === 'screen' && given.screen) next = { what: 'lost' };
+    if (!next) return;
+    // The same thing once more: the line that the person is looking at stays the same.
+    const same = ask?.what === next.what && ask.window?.handle === next.window?.handle && ask.window?.pid === next.window?.pid;
+    ask = { ...next, n: same ? ask.n : ++asks, sessionId, at: now() };
+    tell();
+  }
+  // What the person said. The window and the screen are those that Ruyi was refused; the page names none, but for the choice between several screens. The
+  // number is that of the question on the page: when another one has taken its place, the click was not meant for that.
+  async function answered(body) {
+    const what = String(body?.what || ''), asked = [ask, offer].find(one => one && one.n === body?.n);
+    if (what === 'back') await back(['desktop', 'windows', 'screen'].includes(body.part) ? body.part : 'all');
+    else if (!asked || what !== 'no' && (what !== asked.what || !sharing())) return false;
+    else {
+      const screen = what === 'screen' ? asked.screens.find(one => one.id === body.screen) : null;
+      if (what === 'screen' && !screen || !['no', 'window', 'desktop', 'screen'].includes(what)) return false;
+      const settle = value => { if (asked.what === 'screen') offer = value; else if (!ask || ask === asked) ask = value; };
+      settle(null);
+      try {
+        await give(row => {
+          if (what === 'no') { if (asked.what === 'screen') row.asked.push(asked.arrangement); }
+          else if (what === 'desktop') { users.clear(); row.desktop = mark(); }
+          else if (what === 'screen') row.screen = { id: screen.id, arrangement: asked.arrangement, at: stamp() };
+          else {
+            const { handle, pid, born } = asked.window;
+            row.windows = [...row.windows.filter(one => !(one?.handle === handle && one?.pid === pid)), { handle, pid, born: Number(born) || null, ...named(asked.window), ...mark() }].slice(-30);
+          }
+        });
+      } catch (error) { settle(asked); throw error; }      // nothing was handed over: the question stands, and the next click tries again
+      if (what === 'desktop') watch();
+    }
+    logEvent({ kind: 'desktop_given', what, part: String(body?.part || '').slice(0, 20) });
+    return true;
+  }
 
   // POST /api/desktop-hands/resume: the person lets Ruyi go on. With the token only. This is no lock against a turn that may run commands: such
   // a turn can delete the file (look writes it again), and can do to it whatever the person can.
@@ -136381,10 +136631,17 @@ const DesktopHands = (() => {
       catch (error) { send(res, apiFailure('desktop.resume_failed', { code: String(error?.code || 'error') }, 'the note of the stop could not be removed', 500)); }
       return true;
     }
+    if (req.method === 'POST' && pathname === '/api/desktop-hands/give') {
+      try {
+        const done = await answered(await readJsonBody(req));
+        send(res, done ? json({ ok: true, ...status() }) : apiFailure('desktop.nothing_asked', {}, 'nothing was asked for, or it is over by now', 409));
+      } catch (error) { send(res, apiFailure('desktop.give_failed', { code: String(error?.code || 'error') }, 'what was handed over could not be written down', 500)); }
+      return true;
+    }
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
 
 // Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.
@@ -137264,6 +137521,78 @@ ThreadHooks.seen = async function threadSeen(req, res) {
   return send(res, json({ ok: true, ...(wrote || there ? {} : { busy: true }) }));
 };
 
+// 13ce-service-states.js - 4.0: how each model service did the last time it was asked, for the line of a service in the settings ("works" / "trouble").
+//
+// Nobody asks a service for this. Three things tell it: the end of a turn that it answered (10b), "test the connection" (13bv) and a change of its
+// settings (01), after which what was known of the old address or key is forgotten. A service nobody has heard of has no word.
+// data/service-states.json holds the id of the service, yes or no, the class of the failure with the number of the HTTP answer, and the time.
+// Nothing refers to this module; it fills ServiceStateHooks (00-boot).
+const ServiceStates = (() => {
+  // Failures of the service itself. A tool, a plan or a question that the model declined say nothing about it.
+  const FAULTS = new Set(['provider_misconfigured', 'provider_error', 'provider_no_credit', 'network_down', 'rate_limited']);
+  const KEEP_MS = 60 * 60000;   // the same answer again is written down once an hour at most
+  const ID = /^[^\u0000-\u001f]{1,120}$/;
+  const row = value => value && typeof value === 'object' && typeof value.ok === 'boolean' ? { ok: value.ok, at: String(value.at || '').slice(0, 40),
+    ...(!value.ok && FAULTS.has(value.errorClass) ? { errorClass: value.errorClass } : {}), ...(!value.ok && Number.isInteger(value.status) && value.status > 99 && value.status < 600 ? { status: value.status } : {}) } : null;
+  const store = DurableJsonStore.create({
+    id: 'service-states', file: () => path.join(paths.data, 'service-states.json'), schemaVersion: 1, quarantine: false,   // damaged: nothing is known
+    defaultValue: () => ({ schema: 1, services: {} }),
+    sanitize: value => ({ schema: 1, services: Object.fromEntries(Object.entries(Object(value?.services)).filter(([id]) => ID.test(id)).map(([id, one]) => [id, row(one)]).filter(([, one]) => one)) }),
+    capacity: [{ path: 'services', max: 200 }],
+  });
+  // Held by another program for a moment: the store gives an empty one that is not its own. Nothing is written over the file then.
+  const write = (from, services) => (store.readSync() === from ? store.write({ schema: 1, services }) : Promise.resolve()).catch(error => logEvent({ kind: 'service_state_not_kept', code: String(error?.code || error?.name || 'error').slice(0, 80) }));
+  function told(id, ok, errorClass = '', error = '') {
+    if (!id || !ID.test(id) || !ok && !FAULTS.has(errorClass)) return;
+    const status = Number(/\bHTTP (\d{3})\b/.exec(String(error || ''))?.[1]), next = row({ ok, at: nowIso(), errorClass, status }), kept = store.readSync(), was = kept.services[id];
+    if (was && was.ok === next.ok && was.errorClass === next.errorClass && was.status === next.status && Date.now() - Date.parse(was.at) < KEEP_MS) return;
+    return write(kept, { ...kept.services, [id]: next });
+  }
+  // A person who stopped the turn, a model that declined the question, a loop that was ended and an answer that could not be saved say nothing about
+  // the service. Nor does a turn that began before its address or key was changed: it was answered, or not, by what stood there then.
+  const changedAt = new Map();   // id -> when what a request is made of was last changed
+  function turnEnded(turn, { ok, errorClass, error }) {
+    const id = turn.who?.providerId;
+    if (turn.stopped || turn.declined || turn.idleMs || ok && errorClass || turn.startedAt <= changedAt.get(id)) return;
+    return told(id, ok === true, errorClass, error);
+  }
+
+  // What decides whether an answer of before still holds: everything a request is made of, but for the model.
+  const asked = service => JSON.stringify([service.baseUrl, service.apiKey, normalizeProviderApiStyle(service.apiStyle), service.connection, service.extraHeaders, service.extraBaseUrls]);
+  const drafts = new Map();   // id -> { as, at, ok, errorClass, error }: a test of what is not saved yet. It counts once, with the save
+  async function tested(service, result) {
+    if (!service?.id || !result || result.code === 'provider.test_needs_model') return;
+    const found = { as: asked(service), at: nowIso(), ok: result.ok === true, errorClass: result.errorClass, error: result.detail || result.error };
+    const saved = ((await readConfig()).providers || []).find(one => one.id === service.id);
+    if (!saved || asked(saved) !== found.as) drafts.set(service.id, found);
+    else { drafts.delete(service.id); return told(service.id, found.ok, found.errorClass, found.error); }
+  }
+  function saved(before, after) {
+    const was = new Map((before.providers || []).map(one => [one.id, one])), is = new Map((after.providers || []).map(one => [one.id, one])), kept = store.readSync(), services = { ...kept.services };
+    let changed = false;
+    for (const [id, old] of was) if (is.has(id) && asked(old) !== asked(is.get(id))) changedAt.set(id, Date.now());
+    for (const id of Object.keys(services)) {
+      const now = is.get(id), old = was.get(id);
+      if (now && (!old || asked(old) === asked(now) && (services[id].ok || old.model === now.model))) continue;
+      delete services[id]; changed = true;
+    }
+    for (const [id, service] of is) {
+      const found = drafts.get(id);
+      if (!found || found.as !== asked(service) || was.has(id) && asked(was.get(id)) === found.as) continue;
+      drafts.delete(id);
+      const next = row({ ok: found.ok, at: found.at, errorClass: found.errorClass, status: Number(/\bHTTP (\d{3})\b/.exec(String(found.error || ''))?.[1]) });
+      if (next.ok || next.errorClass) { services[id] = next; changed = true; }
+    }
+    if (changed) return write(kept, services);
+  }
+  const view = config => { const known = store.readSync().services; return Object.fromEntries((config.providers || []).filter(one => Object.hasOwn(known, one.id)).map(one => [one.id, known[one.id]])); };
+  // What is said here is of use, never needed: nothing that goes wrong in it may reach a turn, a test or a save.
+  const failed = error => logEvent({ kind: 'service_state_failed', code: String(error?.code || error?.name || 'error').slice(0, 80) });
+  const quietly = (work, otherwise) => (...given) => { try { const done = work(...given); return typeof done?.catch === 'function' ? done.catch(failed) : done; } catch (error) { failed(error); return otherwise; } };
+  return Object.freeze({ turnEnded: quietly(turnEnded), tested: quietly(tested), saved: quietly(saved), view: quietly(view, {}) });
+})();
+Object.assign(ServiceStateHooks, ServiceStates);
+
 // 13cg-thread-archive.js - 4.0: what the person does with threads from the list on the left: put them away and back, and delete them.
 //
 // One rule for all of it: whether a thread may be touched is asked here and not in the page (what the page shows is older than the click), and asked again in
@@ -137882,6 +138211,7 @@ PrivacyCore.configHooks.handleApiRoutes = async (req, res, pathname) => {
         if (typeof body.providerId !== 'string' || !nativeProviders(current).some(provider => provider.id === body.providerId)) throw Object.assign(new Error(), { code: 'privacy.provider_invalid' });
         current.activeProvider = body.providerId;
         current.lastUsedEngineRoute = sessionEngineRouteFromConfig(current);
+        if (current.newThreadEngine === 'fixed') current.newThreadRoute = current.lastUsedEngineRoute;
         return {};
       }), { waitMs: PRIVACY_IDLE_WAIT_MS, signal: requestGone }); reply({ ok: true });
     } else if (req.method === 'POST' && pathname === '/api/privacy/backup/export') {

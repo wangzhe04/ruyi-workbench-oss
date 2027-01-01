@@ -18,7 +18,7 @@ os.environ["WCW_DATA_DIR"], os.environ["ACC_STOP_KEY"] = tempfile.mkdtemp(prefix
 import ai_computer_control.server  # noqa: E402,F401
 from ai_computer_control.tools import uia  # noqa: E402
 from ai_computer_control.tools.ui_step import ui_step  # noqa: E402
-from ai_computer_control.utils import front, uia_rows  # noqa: E402
+from ai_computer_control.utils import front, screens, uia_rows  # noqa: E402
 from ai_computer_control.utils.hands import HANDS  # noqa: E402
 
 if not uia._AVAILABLE or sys.platform != "win32":
@@ -207,11 +207,13 @@ def test_place():
                 save, field = (uia._find_controls(uia._root(w.title), control_type=kind, name=name)["controls"][0] for kind, name in (("Button", "Save"), ("Edit", None)))  # noqa: B023
                 box = save.BoundingRectangle
                 at = (box.left + box.right) // 2, (box.top + box.bottom) // 2
-                return front.WINDOWS.under(*at) == w.handle, uia._window_of(save) == w.handle, uia.has_keyboard(field, "Edit"), uia._hit(save, *at)  # noqa: B023
-            under, window, keyboard, hit = uia._run_bounded(ask, 20)
+                return at, front.WINDOWS.under(*at) == w.handle, uia._window_of(save) == w.handle, uia.has_keyboard(field, "Edit"), uia._hit(save, *at)  # noqa: B023
+            at, under, window, keyboard, hit = uia._run_bounded(ask, 20)
             check(under and window, f"{'WPF' if wpf else 'plain'}: the window under its place, and the one around it, are this one")
             check(not keyboard, "its field does not have the keyboard, as the window is not in front")
-            check(hit == "the window does not say what is at this place", f"outside of the screens only the desktop is named, and that is no answer ({hit})")
+            # Windows 11 up to 2026 names only the desktop outside of the screens, and that is no answer; build 26300 names the control that is there.
+            check(hit in (None, "the window does not say what is at this place"), f"outside of the screens it is this control or no answer, never another one ({hit})")
+            check(screens.now().at(*at) is None, "and the mouse has no screen there to go to")
 
 
 def test_failing():
@@ -221,7 +223,13 @@ def test_failing():
     with Window(wpf=True) as w:
         pointer.click, front.WINDOWS.under = lambda x, y, **_: (clicks.append((x, y)), {"ok": True})[1], lambda x, y: w.handle      # a click would be noted, not sent
         try:
-            done = lambda: [m["name"] for m in uia.ui_find(name="done ", window_title=w.title)["matches"]]
+            def done():
+                for _ in range(20):      # a computer with much to do may not find it in time
+                    found = uia.ui_find(name="done ", window_title=w.title)
+                    if "matches" in found:
+                        return [m["name"] for m in found["matches"]]
+                    time.sleep(0.5)
+                return [str(found)]
             for number, (tool, name) in enumerate((("ui_invoke", "Send now"), ("ui_step", "Order now")), 1):
                 out = step(w, name, control_type="Hyperlink") if tool == "ui_step" else uia.ui_invoke("invoke", name=name, control_type="Hyperlink", window_title=w.title)
                 check(out["ok"] is False and "look before" in out["error"] and "mouse_click" not in str(out) and not clicks and done() == [f"done {number}"], f"{tool}: done once, no click after it {done()} {out['error'][:80]}")

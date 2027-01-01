@@ -14,6 +14,7 @@ from ai_computer_control.utils.errors import exc_text
 from ai_computer_control.utils import screens
 from ai_computer_control.utils.hands import HANDS
 from ai_computer_control.utils.programs import windows_powershell
+from ai_computer_control.utils.sharing import SHARE
 from ai_computer_control.tools.safety import protected_path_reason
 from ai_computer_control.utils.waits import capped_fields, clamp_wait_s
 
@@ -75,6 +76,7 @@ def get_pixel_color(x: int, y: int) -> dict:
 
     Returns dict with 'rgb' [r,g,b] and 'hex'.
     """
+    SHARE.looks((int(x), int(y), 1, 1))
     try:
         import pyautogui
         r, g, b = pyautogui.pixel(int(x), int(y))

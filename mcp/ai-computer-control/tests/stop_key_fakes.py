@@ -101,8 +101,8 @@ class FakeWindows:
         self.ears = on
         self.listened |= on
 
-    def anything_down(self):
-        return bool(self.down)
+    def anything_down(self, but=frozenset()):
+        return bool(self.down - but)
 
     def person(self, *weights):
         """The person moves the mouse so far, or presses something (1000). Heard only while somebody listens."""
