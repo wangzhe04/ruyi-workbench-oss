@@ -10537,6 +10537,7 @@
         "memoryHayWords",
         "memoryHaystackFuzzyHasTerm",
         "memoryHaystackHasTerm",
+        "memoryIsAsShown",
         "memoryIsExpired",
         "memoryItemWriteChains",
         "memoryLibraryChanged",
@@ -10607,6 +10608,7 @@
         "memoryUsageWriteGeneration",
         "memoryUsersWords",
         "memoryValidSupersededBy",
+        "memoryWhose",
         "migrateLegacyAccMemory",
         "migrateMemory",
         "migrateMemoryUnlocked",
@@ -10837,6 +10839,20 @@
         {
           "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryAway",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryBorn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryDay",
           "kinds": [
             "call"
           ]
@@ -11352,8 +11368,7 @@
           "provider": "12-tool-dispatch.js",
           "symbol": "parseFrontmatter",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         }
       ]
@@ -42310,8 +42325,10 @@
         "stewardKnowsFor",
         "stewardMemoriesForNewThread",
         "stewardMemoriesLeftOut",
+        "stewardMemoriesNamed",
         "stewardMemoriesWithMessage",
         "stewardMemoryChoices",
+        "stewardMemoryName",
         "stewardMemoryNeedsPerson",
         "stewardMemorySkipped",
         "stewardMemoryWanted",
@@ -42727,6 +42744,13 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "memoryProjectKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "memoryStoredFor",
           "kinds": [
             "call"
@@ -42903,6 +42927,7 @@
         "SEND_AGAIN_FOR_MEMORY",
         "SLASH_NOTICE_ROOM",
         "bornIn",
+        "memoriesMeant",
         "memoriesNamedIn",
         "memoryAnswerParsed",
         "memoryAnswersIn",

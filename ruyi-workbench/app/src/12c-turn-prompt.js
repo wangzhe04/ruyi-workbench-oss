@@ -206,6 +206,9 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     const edges = await readConfirmedSupersedeEdges(workingDir).catch(() => null);
     return !!edges && JSON.stringify(edges) === relations;
   };
+  // After the answer, which can take minutes (a summary of the conversation with these in front of it): has the thread all of them still? Other words of one are no matter.
+  const memoryStays = async () => memoryValid(enabledMemoryEntries) && (await Promise.all(enabledMemoryEntries.map(entry => entry.scope === 'steward' || fsp.access(entry.file).then(() => true, () => false)))).every(Boolean)
+    && (!enabledMemoryEntries.some(entry => entry.scope === 'steward') || await ThreadMemoryHooks.stewardCurrent?.(enabledMemoryEntries.filter(entry => entry.scope === 'steward'), workingDir) !== false);
   // without: this request goes without any memory (13k2 sendWith).
   const refreshMemoryPromptScope = async (without = false) => {
     if (stewardVolatile) return;
@@ -216,7 +219,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     if (!changed && enabledMemoryEntries.length) changed = !await memorySourcesCurrent({ entries: enabledMemoryEntries, relations: memorySnapshotRelations });
     if (!changed && memorySelectionNow() === memorySnapshotSelection) return;
     // What the thread has for sure is looked up again, and what was found for this message stays as far as it may (13k2). No new search by its words.
-    const selection = memorySelectionNow(), again = await ThreadMemoryHooks.selectedAgain({ session, cwd: workingDir, config, was: enabledMemoryEntries, from: memorySnapshotLibrary, signal: ctrl?.signal || executionOwner?.signal });
+    const selection = memorySelectionNow(), again = await ThreadMemoryHooks.selectedAgain({ session, cwd: workingDir, config, was: enabledMemoryEntries, from: memorySnapshotLibrary, asked: memoryLibrary.asked, signal: ctrl?.signal || executionOwner?.signal });
     if (!again) { memoryLibrary = ThreadMemoryHooks.libraryUnread(workingDir); return invalidateMemoryPromptScope(); }
     const entries = [...again.coreEntries, ...again.entries], relations = entries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '', same = !memorySnapshotInvalid && relations === memorySnapshotRelations && ThreadMemoryHooks.selectedSame(entries, enabledMemoryEntries, again.status, promptMemoryStatus);
     memoryLibrary = memorySnapshotLibrary = again.library; memorySnapshotSelection = selection;
@@ -251,7 +254,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
       memorySources: () => enabledMemoryEntries.length && !memorySnapshotInvalid && !/<\/workbench-memory-check>\s*$/.test(memoryTurnTail) ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null };
   };
   const memoryNotes = () => [...memoryLibrary.byKey.values(), ...enabledMemoryEntries];   // those that can stand in a request, for who looks whether one has run out (13k2 memoryWatch)
-  return { lastCheck, memoryNotes, refreshMemory: refreshMemoryPromptScope, refreshSkills: refreshCachePromptScope, refreshPolicy: () => { if (resourceUsage && refreshResourcePolicy()) renderPromptLayers(); },
+  return { lastCheck, memoryNotes, memoryStays, refreshMemory: refreshMemoryPromptScope, refreshSkills: refreshCachePromptScope, refreshPolicy: () => { if (resourceUsage && refreshResourcePolicy()) renderPromptLayers(); },
     budget: () => budgetPromptFull, recount: () => { if (keepsNotes) countKeptNotes(); }, memoryCheck: memoryPreflight.status, cacheLayers: useCachePromptLayers };
 }
 // The request itself: the conversation with everything that belongs to it, in the words of the protocol.
@@ -486,7 +489,7 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
   const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => {
     if (serverToolItems.length || media().endpoint()) return null;
     const moved = ThreadMemoryHooks.watch(session, prompt.memoryNotes); await prompt.refreshMemory();
-    return { url: route.lastUrl, headers, body: await build(useTools(), false, null, route.lastUrl, anchors, summary), moved };
+    return { url: route.lastUrl, headers, body: await build(useTools(), false, null, route.lastUrl, anchors, summary), moved, stays: prompt.memoryStays };
   });
   return { build, refreshNotes, budget, budgetRows, forSummaries };
 }

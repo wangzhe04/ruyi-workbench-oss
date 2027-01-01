@@ -8,7 +8,7 @@ import { $, el, escapeHtml, autoGrow, toast } from './util.js';
 import { icon } from './icons.js';
 import { t, tCount } from './i18n.js';
 import { agentCliMeta } from './agent-cli-registry.js';
-import { threadMemoryIsNewest } from './thread-memory.js';
+import { showThreadMemory, threadMemoryIsNewest } from './thread-memory.js';
 
 // A switch of the library that was pressed is drawn anew twice: on its way, and with what came of it, or as it was if nothing did. The keyboard stays on it.
 let switchPressed = '';
@@ -736,7 +736,7 @@ function enabledMemoryKeySet() {
 // One change of this thread by the person, and nothing else of it: what somebody changes at the same moment in another window, or the steward, stays (00e).
 async function changeThreadMemory(session, action, m = null) {
   const r = await api('/api/session/memory-pins', { method: 'POST', body: JSON.stringify({ sessionId: session.id, action, ...(m ? { id: m.id, scope: m.scope, ...(m.projectKey ? { projectKey: m.projectKey } : {}), ...(m.born || m.createdAt ? { born: m.born || m.createdAt } : {}) } : {}) }) });
-  takeThreadMemory(r, session.id);
+  takeThreadMemory(r, session.id); showThreadMemory(r);
   return r;
 }
 // From the list of this thread (thread-memory.js): its own changes, those of the steward and of another window. The switches are drawn anew, the library stays.
@@ -1019,10 +1019,10 @@ async function removeGhostMemory(m) {
 async function deleteMemoryRow(m) {
   if (!confirm(t('memory.deleteConfirm', { name: m.name || m.id }))) return;
   try {
-    const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, ...shownProject(m.scope), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
+    const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, ...shownProject(m.scope), shown: { createdAt: m.createdAt || '', name: m.name || m.id }, cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!r || !r.ok) { toast(t("toast.deleteFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
     toast(t("toast.memoryDeleted"), 'ok');
-  } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); await memoryFolderMovedNow(e, null, null, refreshMemoryViews); return; }
+  } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); if (apiErrorInfo(e).code === 'memory.note_changed') await refreshMemoryViews(); else await memoryFolderMovedNow(e, null, null, refreshMemoryViews); return; }
   await refreshMemoryViews();
 }
 async function migrateGroupToCurrent(p, at, target, button) {

@@ -3332,10 +3332,11 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
   const sc = await singleSummaryCall(provider, [], model, ctx, instruction, signal, config, { ...prepared, promptTokensEst });
   if (signal?.aborted) return { ...sc, ...summaryStoppedResult() };
   if (!sc.ok || !validateStructuredSummary(sc.summary)) return { ...sc, ok: false, error: sc.error || 'structured summary validation failed' };
-  const sealed = await sealObservationHistoryReferences(session.id || '', history), taken = memory && !await memory.current();
+  const kept = async () => (!memory || await memory.current()) && await prepared.stays?.() !== false;   // what the conversation quotes, and what stood in front of it
+  const sealed = await sealObservationHistoryReferences(session.id || '', history), taken = !await kept();
   if (taken) return { ...sc, ...SUMMARY_MEMORY_TAKEN };
   const done = summaryEntityCheckEnabled(config) ? await applySummaryEntityCheck(summaryTranscript(memory ? memory.view(sealed) : sealed), sc, { config, auxCtx }) : sc;
-  return memory && !await memory.current() ? { ...done, ...SUMMARY_MEMORY_TAKEN } : done;
+  return await kept() ? done : { ...done, ...SUMMARY_MEMORY_TAKEN };
 }
 
 // v1.4-OSS 用量看板(补): record a compaction summary call as an 'aux' ledger row (kind:'aux', note:'compact').
@@ -4411,7 +4412,7 @@ async function runAutoCompaction(ctx) {
         const sc = await prefixSummaryCall(ctx.privacyHistoryOwner, provider, history, { model, config, auxCtx: summaryAuxCtx, signal, targetTokens: pick.plan.prefixSummaryTarget, upto, promptTokensEst: Math.min(before, estimate(history.slice(0, upto))) });
         if (sc?.ok || sc?.aborted) viaPrefix = { ...pick, sc };
         else {
-          prefixSummaryRefused.add(ctx.privacyHistoryOwner);
+          if (!sc?.memoryTaken) prefixSummaryRefused.add(ctx.privacyHistoryOwner);   // a memory was taken away meanwhile: nothing is wrong with this way
           if (sc?.usage) recordCompactUsage(ctx.privacyHistoryOwner, provider, { ...sc, ok: true }); // 没用上也付了钱,照记
           logEvent({ kind: 'auto_compact', mode: 'prefix_summary_fallback', ...logFields, error: String(sc?.error || 'request prefix unavailable').slice(0, 200) });
         }

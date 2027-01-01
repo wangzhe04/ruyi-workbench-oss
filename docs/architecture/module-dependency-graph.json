@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 209,
-    "providedSymbols": 6513,
-    "requiredSymbols": 6740,
+    "providedSymbols": 6518,
+    "requiredSymbols": 6743,
     "edges": 1522,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -10757,6 +10757,7 @@
         "memoryHayWords",
         "memoryHaystackFuzzyHasTerm",
         "memoryHaystackHasTerm",
+        "memoryIsAsShown",
         "memoryIsExpired",
         "memoryItemWriteChains",
         "memoryLibraryChanged",
@@ -10827,6 +10828,7 @@
         "memoryUsageWriteGeneration",
         "memoryUsersWords",
         "memoryValidSupersededBy",
+        "memoryWhose",
         "migrateLegacyAccMemory",
         "migrateMemory",
         "migrateMemoryUnlocked",
@@ -11057,6 +11059,20 @@
         {
           "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryAway",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryBorn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryDay",
           "kinds": [
             "call"
           ]
@@ -11572,8 +11588,7 @@
           "provider": "12-tool-dispatch.js",
           "symbol": "parseFrontmatter",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         }
       ]
@@ -42660,8 +42675,10 @@
         "stewardKnowsFor",
         "stewardMemoriesForNewThread",
         "stewardMemoriesLeftOut",
+        "stewardMemoriesNamed",
         "stewardMemoriesWithMessage",
         "stewardMemoryChoices",
+        "stewardMemoryName",
         "stewardMemoryNeedsPerson",
         "stewardMemorySkipped",
         "stewardMemoryWanted",
@@ -43077,6 +43094,13 @@
         },
         {
           "provider": "06da-memory-folders.js",
+          "symbol": "memoryProjectKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
           "symbol": "memoryStoredFor",
           "kinds": [
             "call"
@@ -43255,6 +43279,7 @@
         "SEND_AGAIN_FOR_MEMORY",
         "SLASH_NOTICE_ROOM",
         "bornIn",
+        "memoriesMeant",
         "memoriesNamedIn",
         "memoryAnswerParsed",
         "memoryAnswersIn",
@@ -59077,6 +59102,8 @@
         "cleanThreadMemory",
         "renderThreadMemory",
         "threadMemoryAway",
+        "threadMemoryBorn",
+        "threadMemoryDay",
         "threadMemoryGiven",
         "threadMemoryLibrary",
         "threadMemoryOne",
@@ -69754,6 +69781,7 @@
       "from": "13k1-thread-memory.js",
       "to": "06da-memory-folders.js",
       "symbols": [
+        "memoryProjectKey",
         "memoryStoredFor",
         "projectKeyForCwd"
       ],

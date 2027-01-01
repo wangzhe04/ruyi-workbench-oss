@@ -434,7 +434,6 @@ async function runClaudeTurn({
     // buildStableSystemPrompt;全仓 identityOnly=true 只有 06:997 与 10:1263 两个 provider 侧摘要调用,
     // capabilities.e2e 的身份泄漏守卫查的也是 provider 侧那条 system 首段,与本行无关。
     appendSys += `\n${getPromptPack(config && config.locale).answerShape}`;
-    if (slashCommand && memory.slash()) appendSys += `\n${memory.slash()}`;   // 命令必须占首 token,拿掉了哪些记忆只能在这里说
     // 145-W3:request_user_input(交互模式禁原生 AskUserQuestion)与「按需找工具 tool_search → tool_invoke_*」
     // 两句已并进上面的 <ruyi-environment>(提问的那一句也在里面)。
     // 管家会话不拿那段,两句照旧给它。
@@ -525,7 +524,8 @@ async function runClaudeTurn({
     // The internal skill/workflow/memory hints above are often Chinese. Always reserve the final append
     // segment for the user-facing response-language policy, even when the user configured no custom prompt.
     // appendLimit<=0(预算耗尽)时整段跳过 —— appendTurnPolicies 的 limit<=0 语义是「不限」,绝不可传入。
-    appendSys = appendLimit > 0 ? appendTurnPolicies(appendSys, config, agentTeam, appendLimit, true, promptTaskContext) : '';
+    const taken = slashCommand && appendLimit > 0 ? memory.slash(appendLimit - 400) : '';   // 命令必须占首 token,拿掉了哪些记忆只能在这里说;放最前面,放不下时从尾部裁,裁不到它
+    appendSys = appendLimit > 0 ? [taken, appendTurnPolicies(appendSys, config, agentTeam, appendLimit - (taken && taken.length + 2), true, promptTaskContext)].filter(Boolean).join('\n\n') : '';
     if (appendSys && adapter.appendSystemPromptFlag) args.push(adapter.appendSystemPromptFlag, appendSys);
     else if (appendSys) indexSecs.push(`<ruyi-agent-cli-instructions>\n${appendSys}\n</ruyi-agent-cli-instructions>`);
   }
@@ -668,7 +668,7 @@ async function runClaudeTurn({
   } catch (error) { await tellWords(session, heard, false).catch(() => {}); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
-  const reg = { buildSteerAttachmentPrompt: (files, meta) => buildAttachmentPrompt(files) + buildDeliveryRevisionPrompt(meta), child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
+  const reg = { memoryNews: () => memory.news().catch(() => null), buildSteerAttachmentPrompt: (files, meta) => buildAttachmentPrompt(files) + buildDeliveryRevisionPrompt(meta), child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
   // MCP-triggered workflows report progress through the active turn registry rather than through Claude's
   // stdout.  Count those events as activity too; otherwise Claude can be quietly waiting on an active DAG while
   // the parent CLI watchdog mistakes it for an idle process.
@@ -842,7 +842,7 @@ async function runClaudeTurn({
   } else if (adapter.promptViaStdin) {
     child.stdin.write(deliveredPrompt, 'utf8');
     child.stdin.end();
-  } else child.stdin.end();
+  } else child.stdin.end(); memory.handed();
   } catch (error) {
     // A synchronous post-spawn callback may invalidate the fence. Retire through
     // the original stop/exit path so listeners, leases and timers still settle.
@@ -896,8 +896,8 @@ async function runClaudeTurn({
       } else onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input });
       // Interactive: an AskUserQuestion tool_use is ours to answer — surface a modal instead of a plain card.
       if (interactive && isAskUserTool(ev.name)) {
-        registerUserQuestion(session.id, ev.id, (ev.input && ev.input.questions) || ev.input || {}, onEvent, config.questionTimeoutMs,
-          answer => writeToChild(session.id, buildUserEnvelope(formatQuestionGuidance(answer))), assistantText);
+        let news = null; registerUserQuestion(session.id, ev.id, (ev.input && ev.input.questions) || ev.input || {}, onEvent, config.questionTimeoutMs,
+          answer => { const gone = writeToChild(session.id, buildUserEnvelope([formatQuestionGuidance(answer), news?.text].filter(Boolean).join('\n\n'))); if (gone) news?.told(); return gone; }, assistantText, { before: async () => { news = await reg.memoryNews(); } });
       }
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);

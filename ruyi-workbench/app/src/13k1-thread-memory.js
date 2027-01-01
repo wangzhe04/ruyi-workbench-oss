@@ -30,7 +30,7 @@ async function stewardEntriesCurrent(entries, cwd) {
 // The list of one thread as its next turn has it. count: what goes along whatever the message says - the pinned ones, the core ones, and in a list chosen by hand
 // every one of it, as far as they fit. Worked out by what a request is made with (06d memorySureEntries, renderMemoryIndex), for the program that answers in this
 // thread. What is found by the words of the message comes on top and cannot be known before.
-// session: the head of the thread is enough (threadForMemory). Each row says which note it means (projectKey, born): the page sends that back with a change.
+// session: the head of the thread is enough (threadForMemory). Each row says which note it means (projectKey, born): the page sends that back with a change, and for a note of this project the projectKey of the whole answer.
 async function threadMemoryView(session, config, withChoices = false) {
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace), mode = threadMemoryMode(session), folderKey = projectKeyForCwd(cwd), engine = activeOpenAiProvider(configForSessionEngineRoute(config, session)) ? 'openai' : 'claude';
   const registry = await loadMemoryRegistry(cwd), sure = await memorySureEntries(session, registry, cwd, config, { cliType: engine === 'claude' ? 'claude' : '' }), { library, away } = sure, keyOf = entry => entry.scope + ':' + entry.id;
@@ -59,9 +59,10 @@ async function threadMemoryView(session, config, withChoices = false) {
     .map(row => ({ id: row.id, scope: row.scope, ...(row.born ? { born: row.born } : {}), title: sessionTextPrefix(row.name || row.description, 160), text: row.name ? sessionTextPrefix(row.description, 160) : '', find: [row.name, row.description, row.id].join(' ').toLowerCase().slice(0, 4000) })) : null;   // all of them with all their words, the page looks through them
   // A command line program keeps its conversation itself: what it has read stands in there (00e threadMemoryWithdrawn), only a new thread is without it. In a list
   // chosen by hand nobody can say what it had read before that. An empty list of pins: what the steward had given was taken back.
+  if (library.unread) for (const row of rows) if (['given', 'no_room', 'by_itself'].includes(row.state)) row.state = 'sealed';   // a folder of it cannot be read: a request gets none of them (00e threadMemoryGate)
   const stillKnows = engine === 'claude' && Boolean(session.claudeSessionId) && Number(session.turnSeq) > 0 && (mode !== 'auto' || threadMemoryTaken(session).length > 0 || session.memoryPins?.length === 0
     || rows.some(row => row.by !== 'core' && !['given', 'resting', 'no_room', 'by_itself', 'sealed'].includes(row.state)));
-  return { ok: true, sessionId: session.id, ...(choices ? { choices } : {}), fields: threadMemoryAnswer(session, library, away), mode, count: rows.filter(row => row.state === 'given').length, rows, excluded: off, lookedUp: mode === 'auto' && sure.eligible.length > 0, stillKnows };
+  return { ok: true, sessionId: session.id, ...(choices ? { choices } : {}), fields: threadMemoryAnswer(session, library, away), mode, projectKey: memoryProjectKey(cwd), count: rows.filter(row => row.state === 'given').length, rows, excluded: off, lookedUp: mode === 'auto' && !library.unread && sure.eligible.length > 0, stillKnows };
 }
 // The revision of the four fields: who sends a whole list says from which one he made it.
 const threadMemoryRev = session => crypto.createHash('sha256').update(JSON.stringify(cleanThreadMemory(session))).digest('hex').slice(0, 16);
@@ -114,9 +115,13 @@ const threadMemoryRowOf = (note, cwd) => (threadMemoryScope(note) === 'steward' 
 const STEWARD_MEMORY_SKIPPED = Object.freeze({ excluded_by_person: '用户说过不给这条线程,只有他自己能在线程的「记忆」里点「还是给它」', pinned_by_person: '这是用户自己加的,你拿不掉', not_pinned: '本来就没有专门给它',
   fixed_by_person: '这条线程的记忆是用户亲手选定的,你不能加', memory_off: '用户把这条线程的记忆关掉了', too_many: '这条线程的记忆已经满了', not_found: '没有这条记忆,或者它过期了、是别的项目的、像密码', not_changed: '已经是这样了',
   read_from_outside: '你刚读过外部内容(这一回合或上一条回复里),记忆要用户点头。用 steward_thread_memory_set 做成按钮交给他', ask_first: '记忆没有加:要用户点头。用 steward_thread_memory_set 做成按钮交给他', not_delivered: '话没有递到,记忆也就没有加', unreadable: '这次没能读到记忆,一条都没加',
+  two_of_that_id: '有两条记忆用这个编号,一条是这个项目的,一条是所有项目的。照 choose 里的写法指明是哪一条',
   changed_since_shown: '按钮摆出来之后,这条记忆或线程的记忆又有变化,所以一条都没加。要的话重新提', too_many_at_once: '一次最多 12 条,整份都没有加', unknown_argument: '参数不对,整份都没有加。给线程的记忆写成 memories:[{"id","why"}],别的字段不认', why_sensitive: '理由里像有密码,没有记下理由,记忆照给了' });
 const stewardMemorySkipped = (id, reason) => ({ id: String(id || ''), reason, note: STEWARD_MEMORY_SKIPPED[reason] || '' });
 const stewardMemoriesLeftOut = (wanted, reason) => ({ given: [], skipped: wanted.give.map(row => stewardMemorySkipped(row.id, reason)) });
+// Two notes can have the same id, one of this project and one for all: then each is called by its place as well ("global:units"), and the id alone says neither.
+const stewardMemoryName = (row, rows) => (rows.some(other => other.id === row.id && threadMemoryScope(other) !== threadMemoryScope(row)) ? threadMemoryRowKey(row) : row.id);
+const stewardMemoriesNamed = (rows, name) => { const [, scope, id] = /^(?:(global|project|steward):)?([^]*)$/.exec(String(name)); return rows.filter(row => row.id === id && (!scope || threadMemoryScope(row) === scope)); };
 const STEWARD_MEMORY_MAX = 12, STEWARD_MEMORY_SET = 'steward_thread_memory_set', STEWARD_MEMORY_BUTTONS = Object.freeze([STEWARD_MEMORY_SET, 'steward_thread_continue', 'steward_thread_new']);
 // What a call asks to give and to take back. wrong: a field that is not for this tool, or more than can go at once - then none of it
 // is done, neither half of it nor another reading of it.
@@ -160,16 +165,18 @@ function planThreadMemory({ session, cwd, registry }, choices, { give, take }) {
     Object.assign(draft, outcome.fields); steps.push({ act, entry, why, version: row ? row.version : '', says: row ? threadMemorySays(row) : id });
   };
   for (const one of give) {
-    const row = choices.find(choice => choice.id === one.id && choice.scope === 'project') || choices.find(choice => choice.id === one.id), said = sessionTextPrefix(stewardSanitizeText(one.why).replace(/\s+/g, ' ').trim(), 120), secret = said && memoryProposalLooksSensitive({ body: one.why });
+    const rows = stewardMemoriesNamed(choices, one.id), row = rows[0]; if (rows.length > 1) { skipped.push({ id: one.id, reason: 'two_of_that_id', rows }); continue; }
+    const said = sessionTextPrefix(stewardSanitizeText(one.why).replace(/\s+/g, ' ').trim(), 120), secret = said && memoryProposalLooksSensitive({ body: one.why });
     look('give', row && threadMemoryRowOf(row, cwd), row, one.id, secret ? '' : said);
     if (secret && row) skipped.push({ id: one.id, reason: 'why_sensitive' });
   }
   for (const id of take) {
-    const all = session.memoryPins || [], is = pin => (threadMemoryOne(pin, library) || pin).id, shown = all.filter(pin => is(pin) === id), pins = shown.length ? shown : all.filter(pin => pin.id === id), pin = pins.find(one => one.by === 'steward') || pins[0];   // his own first: the person may have added the other one of that name
+    const all = session.memoryPins || [], is = pin => threadMemoryOne(pin, library) || pin, shown = all.filter(pin => stewardMemoriesNamed([is(pin)], id).length), pins = shown.length ? shown : stewardMemoriesNamed(all, id), his = pins.filter(one => one.by === 'steward'), pin = his[0] || pins[0];   // his own first: the person may have added the other one of that name
+    if (his.length > 1) { skipped.push({ id, reason: 'two_of_that_id', rows: his.map(one => choices.find(row => threadMemoryRowKey(row) === threadMemoryRowKey(is(one))) || is(one)) }); continue; }
     const note = pin && pin.scope !== 'steward' ? threadMemoryOne(pin, library) : null, key = note ? note.scope + ':' + note.id : pin && threadMemoryRowKey(pin);
     look('take', pin, pin && choices.find(row => threadMemoryRowKey(row) === key), id, '');
   }
-  return { steps, skipped: skipped.map(row => stewardMemorySkipped(row.id, row.reason)), pins: draft.memoryPins };
+  return { steps, skipped: skipped.map(({ id, reason, rows }) => ({ ...stewardMemorySkipped(id, reason), ...(rows ? { choose: rows.map(row => ({ id: threadMemoryRowKey(row), says: threadMemorySays(row) })) } : {}) })), pins: draft.memoryPins };
 }
 // May he do these steps himself? null: yes. Otherwise the reason why the person has to press a button that lists them:
 //   read_from_outside   he has read something from outside in this turn or for his answer before it
@@ -196,7 +203,7 @@ async function stewardBindMemoryAct(act, { session, config, trigger }) {
   if (wanted.wrong || !fresh && act.sessionId && act.sessionId !== target) return null;
   const thread = fresh ? await stewardThreadToBe(args, config) : await stewardThreadToRemember(args, config), plan = thread.fail ? { steps: [], skipped: [] } : planThreadMemory(thread, await stewardMemoryChoices(thread, config), wanted);
   // What he asked for and what does not go, if it is a note that is there: the person would take it for given.
-  const named = new Map(plan.skipped.length ? (await stewardMemoryChoices(thread, config)).map(row => [row.id, threadMemorySays(row)]) : []), leftOut = [...new Set(plan.skipped.filter(row => ['excluded_by_person', 'fixed_by_person', 'memory_off', 'pinned_by_person', 'too_many'].includes(row.reason)).map(row => named.get(row.id)).filter(Boolean))]
+  const known = plan.skipped.length ? await stewardMemoryChoices(thread, config) : [], leftOut = [...new Set(plan.skipped.filter(row => ['excluded_by_person', 'fixed_by_person', 'memory_off', 'pinned_by_person', 'too_many', 'two_of_that_id'].includes(row.reason)).flatMap(row => stewardMemoriesNamed(known, row.id).map(threadMemorySays)))]
     .map(value => ({ labelKey: 'stewardShell.acts.memoryField.leftOut', label: '不在内', value })), dress = (one, rows) => (rows.length ? { ...one, confirmFields: [...(one.confirmFields || []), ...rows], confirmItems: [...(one.confirmItems || []), ...rows.map(row => row.label + '：' + row.value)] } : one);
   if (!plan.steps.length) return act.tool === STEWARD_MEMORY_SET ? null : dress({ ...act, args: bare }, leftOut);   // nothing would change; a message goes without them
   const outside = Boolean(stewardRightsNow.run(stewardRightsLevel(config), () => stewardCarryTaint({ session, sessionId: session?.id, config, trigger })));
@@ -227,7 +234,7 @@ async function stewardPressedPlan(tool, args, ctx, thread, config) {
   if (!act || act.bound.rev !== undefined && act.bound.rev !== threadMemoryRev(thread.session)) return null;
   const choices = await stewardMemoryChoices(thread, config);
   // The same steps, planned once more from what is there now: each leads to the same note in the same version, or the button does not say any more what it would do.
-  const now = planThreadMemory(thread, choices, { give: act.bound.steps.filter(step => step.act === 'give').map(step => ({ id: step.entry.id })), take: act.bound.steps.filter(step => step.act === 'take').map(step => step.entry.id) }).steps;
+  const now = planThreadMemory(thread, choices, { give: act.bound.steps.filter(step => step.act === 'give').map(step => ({ id: threadMemoryRowKey(step.entry) })), take: act.bound.steps.filter(step => step.act === 'take').map(step => threadMemoryRowKey(step.entry)) }).steps;
   const holds = step => now.some(one => one.act === step.act && threadMemoryOwnKey(one.entry) === threadMemoryOwnKey(step.entry) && stewardVersionMark(one.version) === step.version && one.says === step.says);
   return act.bound.steps.every(holds) ? { steps: act.bound.steps, rev: act.bound.rev } : null;
 }
@@ -236,11 +243,12 @@ async function stewardImplThreadMemories(args, ctx, config) {
   const thread = await stewardThreadToRemember(args, config), { fail, session } = thread;
   if (fail) return fail;
   const view = await threadMemoryView(session, config), query = String(args.query || '').trim(), taken = new Set([...view.rows, ...view.excluded].map(threadMemoryRowKey));
-  const found = query ? rankRelevantMemoriesScored((await stewardMemoryChoices(thread, config)).filter(row => !taken.has(threadMemoryRowKey(row))), query).filter(row => row.shared > 0).slice(0, 12).map(row => ({ id: row.entry.id, scope: row.entry.scope, says: threadMemorySays(row.entry) })) : [];
+  const choices = await stewardMemoryChoices(thread, config), all = [...choices, ...view.rows, ...view.excluded], name = row => stewardMemoryName(row, all);
+  const found = query ? rankRelevantMemoriesScored(choices.filter(row => !taken.has(threadMemoryRowKey(row))), query).filter(row => row.shared > 0).slice(0, 12).map(row => ({ id: name(row.entry), scope: row.entry.scope, says: threadMemorySays(row.entry) })) : [];
   const says = row => { const text = { name: row.title, description: row.text }; return row.scope !== 'steward' && memoryProposalLooksSensitive({ body: [row.title, row.text].join('\n') }) ? '' : threadMemorySays(text); };
   return { ok: true, sessionId: session.id, mode: view.mode, count: view.count,
-    given: view.rows.map(row => ({ id: row.id, scope: row.scope, says: says(row), by: row.by, ...(row.why && (says(row) || !row.title && !row.text) ? { why: stewardSanitizeText(row.why) } : {}), state: row.state })),
-    refusedByUser: view.excluded.map(row => ({ id: row.id, says: says(row) })), ...(query ? { query, candidates: found } : {}) };
+    given: view.rows.map(row => ({ id: name(row), scope: row.scope, says: says(row), by: row.by, ...(row.why && (says(row) || !row.title && !row.text) ? { why: stewardSanitizeText(row.why) } : {}), state: row.state })),
+    refusedByUser: view.excluded.map(row => ({ id: name(row), says: says(row) })), ...(query ? { query, candidates: found } : {}) };
 }
 
 // Stores the steps of a plan. Gives { given, takenBack, skipped, session, at }.

@@ -41,7 +41,7 @@ function cleanMemoryFolderRow(raw) {
   const id = raw.id && typeof raw.id === 'object' ? raw.id : null;
   if (id && [id.volume, id.file, id.born].every(part => /^\d+$/.test(String(part)))) out.id = { volume: String(id.volume), file: String(id.file), born: String(id.born) }; else delete out.id;
   const renamed = Object.entries(raw.renamed && typeof raw.renamed === 'object' ? raw.renamed : {}).filter(pair => pair.every(id => host.SKILL_ID_RE.test(String(id))));
-  if (renamed.length) out.renamed = Object.fromEntries(renamed); else delete out.renamed;
+  if (renamed.length) out.renamed = Object.assign(Object.create(null), Object.fromEntries(renamed)); else delete out.renamed;   // an id can be called like something that each object has
   if (out.use && Array.isArray(raw.stayed)) out.stayed = raw.stayed.filter(note => host.SKILL_ID_RE.test(String(note))); else delete out.stayed;
   if (out.from && Array.isArray(raw.rest)) out.rest = raw.rest.filter(note => host.SKILL_ID_RE.test(String(note))); else delete out.rest;
   return out;
@@ -137,9 +137,11 @@ async function updateMemoryFolder(key, change, { reset = false } = {}) {
     await host.keepDamagedCopy(store.filePath());
     row = { schema: 1 };
   }
+  const leads = one => JSON.stringify([one?.into || '', one?.use || '', one?.renamed || {}]), led = leads(row);
   change(row);
   for (const field of Object.keys(row)) if (row[field] === '' || row[field] === false || row[field] === undefined) delete row[field];
   memoryFolderRows().set(key, await store.write(row));
+  if (leads(row) !== led) MemoryFolderHooks.projectsMoved?.();   // who works in this folder has the notes of another project now
   return row;
 }
 

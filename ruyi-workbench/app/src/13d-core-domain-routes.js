@@ -1753,7 +1753,7 @@ async function decideIntervention(command = {}) {
     if (type === 'question') {
       runtimeEntry = pendingQuestions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'question consumer is not live' };
-      return toStatus === 'answered' && await runtimeEntry.check?.(normalizedAnswer) || { ok: true };
+      return toStatus === 'answered' && await runtimeEntry.check?.(normalizedAnswer) || (await runtimeEntry.before?.(), { ok: true });
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);

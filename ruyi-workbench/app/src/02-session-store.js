@@ -477,7 +477,7 @@ function changeSessionHead(sessionId, change, onCommit) {
   const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
   const w = prev.catch(() => {}).then(async () => {
     const head = JSON.parse(await readSessionHeadText(sid));
-    if (sessionSaveIsTombstoned(head) || change(head) === false) return false;   // deleted meanwhile: its file goes, and does not come back
+    if (!head || typeof head !== 'object' || head.id != null && head.id !== sid || sessionSaveIsTombstoned(head) || change(head) === false) return false;   // that of another one, or deleted meanwhile: its file goes, and does not come back
     bumpSessionDiskWriteSeq(sid);
     await writeSessionHead(sid, JSON.stringify(head, null, 2));
     onCommit?.();

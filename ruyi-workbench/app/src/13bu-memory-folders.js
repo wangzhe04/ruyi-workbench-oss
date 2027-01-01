@@ -64,7 +64,7 @@ async function unlinkMemoryNote(key, id) {
 // it, and nothing is there, or the same note. known: what was set aside for them before. The same answer after a crash. Where one of the
 // two cannot be read nobody can say that they are the same, so they are two.
 async function memoryIdsTaken(from, to, ids, known = {}) {
-  const out = {}, own = new Set(ids.map(id => id.toLowerCase())), given = new Set(), over = new Set((await memoryNoteIds(to)).map(id => id.toLowerCase()));
+  const out = Object.create(null), own = new Set(ids.map(id => id.toLowerCase())), given = new Set(), over = new Set((await memoryNoteIds(to)).map(id => id.toLowerCase()));
   for (const id of ids) {
     const here = await memoryNoteOrSealed(from, id);
     if (here === undefined) continue;
@@ -74,7 +74,7 @@ async function memoryIdsTaken(from, to, ids, known = {}) {
       const there = over.has(low) ? await memoryNoteOrSealed(to, name) : undefined;
       return there === undefined || here !== null && there !== null && sameMemoryNote(here, there);
     };
-    const set = suffix => id.slice(0, 63 - suffix.length) + '-' + suffix, full = from.slice(0, 16), names = [known[id], id, set(from.slice(0, 6)), set(full)].filter(Boolean);
+    const set = suffix => id.slice(0, 63 - suffix.length) + '-' + suffix, full = from.slice(0, 16), names = [Object.hasOwn(known, id) && known[id], id, set(from.slice(0, 6)), set(full)].filter(Boolean);
     let name, n = 1;
     while (!await free(name = names.shift() || set(full + '-' + ++n)));
     given.add(name.toLowerCase());
@@ -83,7 +83,7 @@ async function memoryIdsTaken(from, to, ids, known = {}) {
   return out;
 }
 // What was set aside before for notes that are not among these stays: links and threads still name them by it.
-const memoryRenames = (known, ids, taken) => ({ ...Object.fromEntries(Object.entries(known || {}).filter(([id]) => !ids.includes(id))), ...taken });
+const memoryRenames = (known, ids, taken) => Object.assign(Object.create(null), Object.fromEntries(Object.entries(known || {}).filter(([id]) => !ids.includes(id))), taken);
 // One note after the other: whole there, then gone here. What cannot be moved now (a file held by another program) stays for the next time.
 // -> the ids that moved, with .sealed: those that cannot be read (said once in the log, not at every look).
 async function moveMemoryNotes(from, to, ids, renamed) {

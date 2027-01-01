@@ -22,6 +22,10 @@ export function threadMemoryIsNewest(sessionId, fields) {
   if (at) latest = { id: sessionId, at }; return true;
 }
 
+// A change made somewhere else on this page (the switches of the library) has brought the whole answer with it: the list and the chip show that one.
+let showHere = () => {};
+export const showThreadMemory = answer => showHere(answer);
+
 export function createThreadMemory({ chip, host, open, apiErrText = error => String(error?.message || error || ''), changed = () => {} } = {}) {   // changed(view): each answer, for the switches of the library below
   let view = null, seq = 0, adding = false, words = '', choices = [], shown = LIST_STEP, busy = false, wants = '', all = false, touched = '';   // wants: where the keyboard goes with the next drawing; touched: the line that was changed last stays in sight
   let composing = false, late = null, looking = 0;   // looking: how many questions for the choices are on their way. composing: a word is being put together in the search (Chinese input), or an answer is on its way: what comes in meanwhile waits. late: the revisions that were named ('' for something else than this thread)
@@ -35,7 +39,7 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
 
   function take(answer, again = true) {
     if (!threadMemoryIsNewest(answer.sessionId, answer.fields)) return again ? void refresh() : undefined;   // the library knows a newer state by now
-    const has = new Set([...answer.rows, ...answer.excluded].map(row => row.scope + ':' + row.id));
+    const has = new Set([...answer.rows, ...answer.excluded].map(row => row.scope + ':' + row.id)); for (const row of [...answer.rows, ...answer.excluded, ...(answer.choices || [])]) if (row.scope === 'project') row.home = answer.projectKey;   // another project can have a note of the same id
     view = answer; choices = answer.choices || choices.filter(row => !has.has(row.scope + ':' + row.id)); draw(); changed(answer);
     if (adding && !answer.choices && view.mode !== 'off' && !looking) void refresh();   // newer than the choices that stand here
   }
@@ -54,7 +58,7 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
     const now = thread(); if (busy || !now) return;
     const from = placeOf(document.activeElement); busy = true; draw(); ++seq;
     try {
-      const got = await api('/api/session/memory-pins', { method: 'POST', body: JSON.stringify({ sessionId: now, action, id: row.id, scope: row.scope, projectKey: row.projectKey, born: row.born, choices: adding }) });
+      const got = await api('/api/session/memory-pins', { method: 'POST', body: JSON.stringify({ sessionId: now, action, id: row.id, scope: row.scope, projectKey: row.projectKey || row.home, born: row.born, choices: adding }) });
       busy = false; if (thread() !== now) return void refresh();
       touched = keyOf(row); wants = focusOn; take(got); tell(says); catchUp();
     } catch (error) { busy = false; wants = from; toast(apiErrText(error), 'err'); void refresh(); }   // nothing was done: the keyboard goes back to where it was
@@ -129,5 +133,6 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
     if (!busy && !composing) return void refresh();
     (late ||= []).push(data?.sessionId && data.rev || '');
   };
+  showHere = answer => { if (!answer?.rows || answer.sessionId !== thread()) return; if (busy || composing) (late ||= []).push(answer.fields?.memoryRevision || ''); else take(answer); };
   return Object.freeze({ refresh, follow: events => events.on('thread.memory', changedElsewhere) });
 }

@@ -184,6 +184,8 @@ function memoryNoteLost(id, gone = true) {
   memoryLibraryWriteGeneration++; memoryLossCount++; memoryLosses.push({ id, gone });
   if (memoryLosses.length > MEMORY_LOSSES_KEPT) memoryLosses.shift();
 }
+// A folder belongs to another project now (06da): each note can have come or gone with that, so nobody can say which.
+MemoryFolderHooks.projectsMoved = () => { memoryLibraryWriteGeneration++; memoryLossCount += MEMORY_LOSSES_KEPT + 1; };
 // Since that count: [{ id, gone }], or null if that is too long ago to say.
 const memoryLossesSince = count => (memoryLossCount - count > memoryLosses.length ? null : memoryLosses.slice(memoryLosses.length - (memoryLossCount - count)));
 let memoryUsageWriteGeneration = 0;
@@ -492,11 +494,17 @@ function patchMemoryMetadata(id, scope, cwd, patch) {
 }
 
 const memoryUnlinkFailedText = error => `记忆文件删除失败(${(error && error.code) || 'UNKNOWN'}):文件可能正被其它程序占用或没有删除权限,请关闭占用它的程序后重试`;
-function deleteMemory(id, scope, cwd) {
-  return runKeyedChain(memoryItemWriteChains, id, () => deleteMemoryUnlocked(id, scope, cwd));
+// shown { createdAt, name }: the note that the person saw when they said so. If another one stands there by now, it stays.
+function deleteMemory(id, scope, cwd, shown = null) {
+  return runKeyedChain(memoryItemWriteChains, id, () => deleteMemoryUnlocked(id, scope, cwd, shown));
+}
+async function memoryIsAsShown(dir, id, shown) {
+  const text = await memoryBodyStore(dir, id).read().catch(() => null); if (typeof text !== 'string') return true;   // it cannot be read: nobody can say that it is another one
+  const now = parseFrontmatter(text), born = threadMemoryBorn(now.createdat);
+  return threadMemoryBorn(shown.createdAt) === born && (Boolean(born) && !threadMemoryDay(born) || (now.name || id) === shown.name);
 }
 
-async function deleteMemoryUnlocked(id, scope, cwd) {
+async function deleteMemoryUnlocked(id, scope, cwd, shown) {
   const safe = String(id || '');
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
   if (scope !== 'global') await settleMemoryFolder(cwd);
@@ -504,6 +512,7 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(own);
   const file = path.join(dir, safe + '.md');
   try { await fsp.access(file); } catch { return { ok: false, error: 'memory not found' }; }
+  if (shown && !await memoryIsAsShown(dir, safe, shown)) return { ok: false, changed: true, error: 'another memory has this id now' };
   // 修前 .catch(() => {}) 把 unlink 失败吞掉、照样回 ok:true —— Windows 上文件被占用(EBUSY)/只读(EPERM)/无权限(EACCES)时,
   // 前端提示「已删除」,列表一刷新条目又回来了,用量旁账却已被清掉。现在:只有 ENOENT(access 之后被别处删掉了,目标已达成)当成功;
   // 其余失败如实回 ok:false(不动用量状态,记忆还在),前端 deleteMemoryRow 已按 !ok / 非 2xx 弹「删除失败」。
@@ -860,8 +869,9 @@ async function writeAgentInstructionEntries(src, read, displayPath, written = ()
   const entries = [];
   for (const entry of plan) {
     // The same section, written again: it stays the same note (createdAt), so what a thread chose or refused still means it. Another section under that number does not.
-    const was = await memoryBodyStore(memoryGlobalDir(), entry.id).read().then(parseFrontmatter, () => ({}));
-    const content = renderAgentInstructionMemory(entry, src, read, importedAt, was.name === fmVal(entry.name) && cleanMemoryDate(was.createdat) ? was.createdat : importedAt);
+    // By its heading, or by what stands below it: a section that only got another heading is the same one.
+    const text = await memoryBodyStore(memoryGlobalDir(), entry.id).read().catch(() => ''), was = parseFrontmatter(text || ''), below = body => String(body || '').replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').replace(/^#{1,3}\s+\S.*$/gm, '').replace(/\s+/g, ' ').trim();
+    const content = renderAgentInstructionMemory(entry, src, read, importedAt, (was.name === fmVal(entry.name) || below(text) && below(text) === below(entry.body)) && cleanMemoryDate(was.createdat) ? was.createdat : importedAt);
     memoryNoteLost(entry.id, false); try { await memoryBodyStore(memoryGlobalDir(), entry.id).write(content); } finally { memoryNoteLost(entry.id, false); }
     entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core }); written(entries[entries.length - 1]);
   }
@@ -1016,7 +1026,7 @@ async function listWorkbenchMemories(args, ctx) {
     if (!await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, rows) || !await context.current())
       return { ok: false, error: 'memory context changed or unavailable' };
     return { ok: true, review: true, count: rows.length, memories: rows.map(item => ({
-      id: item.id, name: item.name, scope: item.scope, ...(item.createdAt ? { createdAt: item.createdAt } : {}), expired: memoryIsExpired(item), reviewDue: memoryReviewDue(item),
+      id: item.id, name: item.name, scope: item.scope, ...memoryWhose(item, cwd), ...(item.createdAt ? { createdAt: item.createdAt } : {}), expired: memoryIsExpired(item), reviewDue: memoryReviewDue(item),
       ...memoryToolSupersededStatus(item, superseded, visible)
     })) };
   }
@@ -1066,12 +1076,15 @@ async function listWorkbenchMemories(args, ctx) {
   if(semanticCheck){try{await semanticCheck('finish',registry);}catch(error){if(error?.code==='memory_semantic.stale')return {ok:false,error:'memory context changed or unavailable'};throw error;}}
   return { ok: true, query, scope, count: registry.length, core: coreState.stats,...(semantic?{semantic}:{}),
     ...(query?{matchedCount:matched?.length||0,ruleFillCount:registry.length-(matched?.length||0)}:{}),
-    memories: registry.map(m => ({ id: m.id, scope: m.scope, name: m.name, description: m.description, type: m.type,
+    memories: registry.map(m => ({ id: m.id, scope: m.scope, ...memoryWhose(m, cwd), name: m.name, description: m.description, type: m.type,
       createdAt: m.createdAt, updatedAt: m.updatedAt, core: m.core, coreStatus: m.coreStatus, importance: m.importance,
       reviewAfter: m.reviewAfter, expiresAt: m.expiresAt, lastUsedAt: m.lastUsedAt, useCount: m.useCount,
       ...memoryToolSupersededStatus(m, superseded, eligible),...(semanticMatches?.has(memoryRetrievalKey(m))?{retrieval:semanticMatches.get(memoryRetrievalKey(m))}:{}) })) };
 }
 
+// What a memory tool gives back stands in the conversation from then on. If only a day is known of a note, the answer names its project: another one can have a
+// note of the same id and day, and the thread can go over to that (13k2).
+const memoryWhose = (note, cwd) => (note.scope === 'project' && threadMemoryDay(threadMemoryBorn(note.createdAt)) ? { projectKey: memoryProjectKey(cwd) } : {});
 async function readWorkbenchMemory(args, ctx) {
   const context = await resolveWorkbenchMemoryReadContext(ctx);
   if (!context.valid()) return { ok: false, error: 'memory context changed or unavailable' };
@@ -1092,7 +1105,7 @@ async function readWorkbenchMemory(args, ctx) {
   if (!await context.current() || !await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, [selected]) || !context.valid()
     || item.ok && (memoryIsExpired(item.memory) || item.memory.updatedAt !== selected.updatedAt)) return { ok: false, error: 'memory context changed or unavailable' };
   if (item.ok) {
-    Object.assign(item.memory, memoryToolSupersededStatus(item.memory, superseded, eligible), await memoryToolRelations(selected, eligible, cwd));
+    Object.assign(item.memory, memoryWhose(item.memory, cwd), memoryToolSupersededStatus(item.memory, superseded, eligible), await memoryToolRelations(selected, eligible, cwd));
     await touchMemoryUsage([item.memory], cwd, 'read');
   }
   if (!await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, [selected]) || !await context.current() || item.ok && memoryIsExpired(item.memory)) return { ok: false, error: 'memory context changed or unavailable' };
