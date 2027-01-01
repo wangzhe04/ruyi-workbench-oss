@@ -284,9 +284,10 @@ function quietCalls(api, stopSteward) {
 }
 
 // The session of a row, as far as this page knows it, with who answers it: the row says that from the thread's own route. Only a choice made here since
-// the row was read is newer.
+// the row was read is newer. The old look knows a route only after a menu was opened, as it always did.
 function rowSession(row, state, sessionCache) {
   const known = knownSession(row, state, sessionCache), kept = sessionCache.get(String(row.sessionId || ''));
+  if (!isNextLook()) return known;
   const route = kept?.engineRoute && String(kept.updatedAt || '') > String(row.updatedAt || '') ? kept.engineRoute : row.engineRoute || known.engineRoute;
   return route && route !== known.engineRoute ? { ...known, engineRoute: route } : known;
 }
@@ -471,7 +472,7 @@ export function createStewardBoard({
       // auth.token_invalid(后台进程重启后旧 token 失效)时会像其余 45+ 处 api() 调用点一样自愈：
       // 换新 token 重放一次，而不是直接放弃、空转到用户手动刷新页面。
       const headers = missionsEtag ? { 'if-none-match': missionsEtag } : {};
-      const response = await fetchMissionRows('?limit=200' + older.query(), { headers });
+      const asked = isNextLook() ? older.asked() : 0, response = await fetchMissionRows('?limit=200' + (isNextLook() ? older.query() : ''), { headers });   // the old list has no older part
       if (generation !== boardReadGeneration) return false;
       if (seq !== missionsLoadSeq) return missionsLoadLatest;   // 128f：已经有更晚发出的一发 —— 这一份不许写回，等它落地
       if (response.status === 304) {
@@ -487,7 +488,7 @@ export function createStewardBoard({
         && (!Object.hasOwn(row, 'execution') || validExecutionSnapshot(row.execution))
         && (row.healthRuns === undefined || (Array.isArray(row.healthRuns) && row.healthRuns.every(run => run && typeof run.id === 'string' && run.id && typeof run.status === 'string' && typeof run.live === 'boolean' && validProjectedRunHealth(run.health)))))) throw new Error('invalid mission list');
       missionsEtag = response.headers.get('etag') || '';
-      rows = payload.missions; hitRows.changed(); older.told(payload.older);
+      rows = payload.missions; hitRows.changed(); older.told(payload.older, asked);
       boardReadQuality.missions = { state: 'ok', lastSuccessAt: Date.now(), projectionRevision: typeof payload.projectionRevision === 'string' ? payload.projectionRevision : '', builtAt: typeof payload.index?.builtAt === 'string' ? payload.index.builtAt : '' };
       const removal = removalOf();
       if (removal && removal.done.size) {
@@ -951,7 +952,7 @@ export function createStewardBoard({
       control = createQuickSwitchChips({
         api, t, state,
         compact: true,                                   // §8.10 线程行：权限＋模型，引擎收进模型菜单
-        // 卡片行没有 permissionMode/engineRoute（GET /api/missions 返回的是任务卡，不是会话元数据）。
+        // 卡片行没有 permissionMode（GET /api/missions 返回的是任务卡，不是会话元数据）；engineRoute 有了（4.0），旧界面仍不读它。
         // 打开菜单前按需补一次真会话，补到的那一份进缓存，下一次渲染就喂它。
         hydrate: async id => {
           railChipHydrating += 1;   // 128f-⑫ 续：补读在飞 = 菜单在开的路上，左栏先别重画
@@ -978,8 +979,10 @@ export function createStewardBoard({
   const sessionForRow = row => rowSession(row, state, sessionCache), serviceName = route => serviceOf(route, state?.config, t);
   // 这一行的 chip 喂当前会话（chip 就地重画自己的字），并回答「这一拍印不印」。新建行与复用行都走这里。
   function railRowChips(row, chipHost) {
-    chipsFor(String(row.sessionId || '')).setSession(sessionForRow(row));
-    return chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost);
+    const session = sessionForRow(row);
+    chipsFor(String(row.sessionId || '')).setSession(session);
+    // The board of the new look names whoever is known to answer, the default, too: else "the default" and "nobody knows" look alike.
+    return Boolean(isNextLook() && session.engineRoute && byId('appFrame')?.classList.contains('rail-board')) || chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost);
   }
 
   // F5a：动作 = 图标 ＋ 原来那句人话（不做纯图标 —— 停止／回退这类动作不该让人靠猜）。
@@ -1083,7 +1086,7 @@ export function createStewardBoard({
     // sessionDisplayTitle),看板只读结果 —— 与本行的 stateLabel / wait.label 同一条纪律。
     // 原话挂 hover(它没被改写,仍是权威);没有摘要时 displayTitle 逐字等于 title,不挂重复的提示。
     const title = el('button', 'steward-board-thread-title', threadShownTitle({ ...row, sessionId }, t('session.untitled')));
-    if (row.title && row.displayTitle && row.title !== row.displayTitle) title.title = `${title.textContent}\n${threadShownTitle({ title: row.title }, t('session.untitled'))}`;   // the whole name first, then the words it came from
+    if (row.title && row.displayTitle && row.title !== row.displayTitle) title.title = isNextLook() ? `${title.textContent}\n${threadShownTitle({ title: row.title }, t('session.untitled'))}` : String(row.title);   // new look: the whole name first, then the words it came from
     title.type = 'button';
     head.title = title.textContent;   // ≤980 图标栏只剩一颗色点、标题收起：悬停色点说得出是哪一条（走查 #18）
     // §2.3 点击语义：单线程任务行／线程行 → 打开它。管家视角＝换焦点（右栏那一份抽屉），
@@ -1161,9 +1164,9 @@ export function createStewardBoard({
     // 控件本身照建不误 —— 下一拍它可能就该出场了，而 chipsFor 是每条会话一份的长命实例，不该因为
     // 这一拍没挂上去就被丢掉。喂会话 ＋ 判「印不印」住 railRowChips 一处：复用行（见 renderRail）每次重画也走它。
     const chipsShown = railRowChips(row, chipHost);
-    const route = sessionForRow(row).engineRoute, service = serviceName(route);
-    // Nobody knows who answers: no model is named. The settings' own would be taken for the thread's.
-    if (!route) chipHost.querySelector('.steward-chip[data-chip="model"]')?.parentNode.remove();
+    const route = sessionForRow(row).engineRoute, service = isNextLook() && serviceName(route);
+    // New look. Nobody knows who answers: no model is named. The settings' own would be taken for the thread's.
+    if (isNextLook() && !route) chipHost.querySelector('.steward-chip[data-chip="model"]')?.parentNode.remove();
     else if (service) chipHost.appendChild(el('span', 'steward-board-meta steward-board-service', service));
     if (chipsShown) item.appendChild(chipHost);
     if (options.chips) options.chips.set(sessionId, { host: chipHost, shown: chipsShown });
@@ -1380,7 +1383,7 @@ export function createStewardBoard({
     // 但它们【有没有】是结构，进签名 —— 有无变了就得重建，不能只改字。
     return [railRowJson(row), selected && String(selected) === sessionId ? 1 : 0,
       removal && removal.pending.has(sessionId) ? 1 : 0, threadHueOf(sessionId), stateLabel(threadState),
-      railRowAgo(row) ? 1 : 0, railSubLine(row, threadState) ? 1 : 0, meta && meta.pinned ? 1 : 0].join('\u0001');
+      railRowAgo(row) ? 1 : 0, railSubLine(row, threadState) ? 1 : 0, meta && meta.pinned ? 1 : 0, isNextLook() ? serviceName(meta.engineRoute) : ''].join('\u0001');
   }
   // 任务行那一段排在前面：与构建顺序一致（任务行先问色号，再轮到它的线程行）。
   function railUnitSig(group, selected, snippet) {
@@ -1452,7 +1455,7 @@ export function createStewardBoard({
     if (multi) return [key, { sig, timeSig, chips, nodes: [railTaskRow(group, selected), railThreadList(group, selected, chips)] }];
     // 单线程任务：那一行【就是】它的线程行（不画任务层）。验收 a/b 落在它的卡尾。
     const threadRow = renderThreadRow(group.rows[0], { missionId: group.missionId, selected, facts: hit && group.task ? null : missionFacts(group), chips });
-    if (hit) for (const line of searchLines({ el, t }, hit, group.task, group.rows[0], railSearch?.query)) threadRow.appendChild(line);
+    if (hit) for (const line of searchLines({ el, t, plain: !isNextLook() }, hit, group.task, group.rows[0], railSearch?.query)) threadRow.appendChild(line);
     if (hit?.group === 'related') nameGuess(t, threadRow);
     return [key, { sig, timeSig, chips, nodes: [threadRow] }];
   }
@@ -1581,7 +1584,7 @@ export function createStewardBoard({
       reconcileRailChildren(entry.tasks, wanted);
       sections.set(key, entry);
     }
-    reconcileRailChildren(host, [...sections.values()].map(entry => entry.section));
+    reconcileRailChildren(host, [...[...sections.values()].map(entry => entry.section), isNextLook() ? quietRail.tail() : null].filter(Boolean));
     keepRail(host, focusSnap, units, sections);
     return printed;
   }
@@ -2399,7 +2402,7 @@ export function createStewardBoard({
       };
       document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT, focusFrom);
       document_.addEventListener(STEWARD_OPEN_THREAD_EVENT, focusFrom);
-      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); if (name === LOOK_EVENT) syncNow(); });
+      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); if (name === LOOK_EVENT) { syncNow(); loadOlder(); } });
       document_.addEventListener('visibilitychange', () => {
         if (quietRail.on() && !document_.hidden) { quietRail.newDay(); renderRail(); } else if (!document_.hidden && quietRail.look()) renderRail();
         syncPolling();

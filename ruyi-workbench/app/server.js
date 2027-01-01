@@ -111447,10 +111447,10 @@ async function buildMissionCard(head, runs, opts = {}) {
     ...(sessionBriefOf(head) ? { brief: sessionBriefOf(head) } : {}),
     createdAt: head.createdAt || '', updatedAt: head.updatedAt || '',
     status: missionCardStatus(m),
+    ...missionCardRoute(head),
     // 117p-S2(30 号文 §8.3):五态判据需要的两个卡片字段 —— 都只是会话头已有字段的投影,不新增
     // 持久化来源(与 lastSay / displayTitle 同一条纪律)。缺了它们,两份五态抄写件只能把 turnSeq
     // 硬编码成 0,于是「跑过回合但头上没有 mission 账本」的管家线程永远落不进 done/stopped。
-    ...missionCardRoute(head),
     turnSeq: Math.max(0, Number(head.turnSeq) || 0),
     ...(Number.isSafeInteger(head.seenTurnSeq) ? { seenTurnSeq: head.seenTurnSeq } : {}),   // 3.5: absent = seen (02 sessionStampSeenRound)
     lastTurn: head.stewardLastTurn && typeof head.stewardLastTurn === 'object'
@@ -111787,7 +111787,7 @@ function overlayMissionAggregateFields(card, row) {
 // 普通的读不到(刚删、坏头、头与 id 对不上)返回 null,调用方就不画这一行 —— 宁可少一行也不编一行。
 // 1C 审查：listAgentRuns 会把该会话每个 run 快照整份读盘，续搜时同一组会话被反复点名。现算的卡按
 // (会话, 13e 切片的 sourceStamp, interventionRevision) 进程内缓存 —— sourceStamp 覆盖会话头与 run 来源，任一变了键就变；
-// live 层每次照常叠加。上限 256 条、按插入序淘汰；只缓存成功算出的卡，不缓存「读不到」。
+// live 层每次照常叠加。上限 5000 条、按插入序淘汰；只缓存成功算出的卡，不缓存「读不到」。
 const missionSearchHitCardCache = new Map();
 const MISSION_SEARCH_HIT_CARD_CACHE_MAX = 5000;   // the list reads its older threads through this, again with every refresh: below their number nothing is kept at all
 async function missionCardForSearchHit(slice, overlayAt) {
@@ -111820,6 +111820,7 @@ async function missionCardForSearchHit(slice, overlayAt) {
 
 // The threads behind the page of the list: those without a card (outside the window of 13e) and those past the limit, the newest first. The list loads them part
 // by part (?older=N) and keeps the ones somebody opened by another way (?with=a,b). left: how many are still not there. Nothing is written back to the index.
+const MISSION_OLDER_MAX = 2000;   // in one answer
 async function missionOlderRows({ index, aggregate, missions, shown, asked, keep, overlayAt }) {
   const onPage = new Set(shown.map(row => String(row.sessionId || '')));
   const pool = missions.filter(row => !onPage.has(String(row.sessionId || ''))).map(row => ({ sid: String(row.sessionId || ''), at: String(row.updatedAt || ''), row }));
@@ -111920,7 +111921,7 @@ async function handleMissionsApiRoutes(req, res, pathname) {
     // 用量修订号挂在【最后】一段:前面三段(修订号 - 在场覆盖 - 行指纹)的段位有测试按位读(steward-thread-order ⑪)。
     const params = new URL(req.url, 'http://x').searchParams;
     const keep = new Set(String(params.get('with') || '').split(',').map(id => safeSessionId(id.trim())).filter(Boolean).slice(0, 60));
-    const older = paged.page.offset ? { rows: [], left: 0 } : await missionOlderRows({ index, aggregate, missions, shown: paged.items, asked: Math.max(0, Math.floor(Number(params.get('older')) || 0)), keep, overlayAt });
+    const older = paged.page.offset ? { rows: [], left: 0 } : await missionOlderRows({ index, aggregate, missions, shown: paged.items, asked: Math.min(MISSION_OLDER_MAX, Math.max(0, Math.floor(Number(params.get('older')) || 0))), keep, overlayAt });
     if (older.rows.length) older.rows = await PrivacyGateway.displayLabels(older.rows, row => row.sessionId);
     const olderStamp = older.rows.length || older.left ? '-o' + older.left + '.' + (older.rows.length ? pretenderHash(older.rows.map(({ freshness, ...row }) => row)) : '') : '';
     const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || '') + (displayed.stamp ? '-d' + displayed.stamp : '') + olderStamp, paged.page);

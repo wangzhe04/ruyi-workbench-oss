@@ -88,14 +88,15 @@ export function serviceOf(route, config, t) {
 // another way. What was asked stays asked while the page lives, so a list that is read anew after an event has them again.
 export const OLDER_PART = 60;
 export function createOlder() {
-  let asked = 0, left = 0;
+  let asked = 0, had = 0, left = 0;   // had: the part that an answer has brought
   const kept = new Set();
   return {
     query: () => (asked ? '&older=' + asked : '') + (kept.size ? '&with=' + encodeURIComponent([...kept].join(',')) : ''),
-    told(number) { left = Math.max(0, Number(number) || 0); },
+    told(number, of = asked) { left = Math.max(0, Number(number) || 0); had = of; },
     left: () => left,
     asked: () => asked,
-    more() { asked += OLDER_PART; },
+    named: () => kept.size,   // at most so many came by name, not with a part
+    more() { if (had >= asked) asked += OLDER_PART; },   // the one before is still on its way, or got no answer: that one is asked for again, not a further one
     // → true when it is a new name. The last sixty are kept: the server takes no more at once.
     keep(id) {
       const name = String(id || '');
@@ -130,7 +131,7 @@ export function createReveal({ now = () => Date.now() } = {}) {
     // missing(id): there is no line for it although the rows are read (ready) — ask for it by name.
     show(host, id, { own = false, ready = true, missing = () => {} } = {}) {
       const pane = host.parentNode;
-      if (pane?.addEventListener && !heard.has(pane)) { heard.add(pane); for (const kind of ['wheel', 'keydown', 'pointerdown', 'touchmove']) pane.addEventListener(kind, () => this.touched(), { capture: true, passive: true }); }
+      if (pane?.addEventListener && !heard.has(pane)) { heard.add(pane); for (const kind of ['wheel', 'keydown', 'pointerdown', 'pointermove', 'touchmove']) pane.addEventListener(kind, event => { if (kind !== 'pointermove' || event.buttons) this.touched(); }, { capture: true, passive: true }); }   // a move with a button held: the scroll bar is being drawn
       if (own) this.seen(id);
       else if (this.to(host, id) === 'absent' && ready) missing(id);
     },
@@ -247,7 +248,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   const on = () => isNextLook() && !byId('appFrame')?.classList.contains('rail-board');
 
   // What the numbers on top say of a thread: run | wait | queue | fail | ''.
-  const wordOf = row => rowWord(row, stateOf(row), known.has(row)), kindOf = row => { const { mark, need } = wordOf(row); return countedAs(mark, need, row.updatedAt); };
+  const wordOf = row => rowWord(row, stateOf(row), known.has(row)), kindOf = row => { const { mark, need } = wordOf(row), kind = countedAs(mark, need, row.updatedAt); return kind === 'fail' && row.older === true ? '' : kind; };   // what came with an older part is no news
   const about = (row, mark) => String((mark === 'fail' ? trouble(row) : ['run', 'wait', 'queue'].includes(mark) ? activity(row, mark) : '') || '').replace(/\s+/g, ' ').trim();
   // The line below the name: made, filled and taken away in place, for it changes while the thread works (live).
   function second(li, text) {
@@ -317,6 +318,13 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     entry.toggle.setAttribute('aria-expanded', String(open));
     return entry;
   }
+  // The last line of the wide board: how many threads are not there, and the next part of them.
+  function tail() {
+    if (!older?.left()) return null;
+    const entry = part('tail', one => { one.head = el('button', 'rail-gh-toggle rail-older'); one.head.type = 'button'; one.head.onclick = () => { older.more(); loadOlder(); }; }), text = t('rail.earlierCount', { n: older.left() });
+    sections.set('tail', entry); if (entry.head.textContent !== text) entry.head.textContent = text;
+    reconcile(entry.section, [entry.head]); return entry.section;
+  }
   function ask(entry) {
     if (!older?.left()) return;
     fresh = new Set([...entry.list.querySelectorAll('li.steward-board-thread[data-session-id]')].map(node => node.dataset.sessionId));
@@ -355,7 +363,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
     if ((earlier.length || left) && !only) {
       // Closed, it still shows the thread one is in: else nothing on the left says where one is.
       const all = earlier.flatMap(group => group.rows.map(row => [group, row])), inside = all.filter(([, row]) => open || String(row.sessionId) === String(selected || ''));
-      const entry = earlierPart(all.length + left, !older?.asked() && all.every(([, row]) => row.older === true));
+      const entry = earlierPart(all.length + left, all.filter(([, row]) => row.older === true).length <= (older?.named() || 0));
       put('earlier', entry, inside.flatMap(([group, row]) => linesOf({ ...group, rows: [row] })), open && left && all.length ? entry.tail : null);
     }
     if (only && !parts.length) { const none = part('none', one => { one.head = el('p', 'steward-board-empty', ''); }); none.head.textContent = t('rail.noneNow', { word: t(COUNTED[only]) }); put('none', none, []); }
@@ -481,7 +489,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   }
 
   return Object.freeze({
-    on, dress, paint, look, watch, foot, steward, stopAll,
+    on, dress, paint, look, watch, foot, steward, stopAll, tail,
     sums: sumsOf,   // the board says the same numbers as the ones on top (steward-board.js)
     // The line of a thread at work is filled in place, the list is not drawn again (steward-board.js, paintRailLive).
     live(li, row) { if (on() && kindOf(row)) second(li, about(row, wordOf(row).mark)); },

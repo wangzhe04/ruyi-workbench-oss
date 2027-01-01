@@ -67,10 +67,11 @@ export function turnErrorKind(errorClass, text, { local = false } = {}) {
 
 // The head or the advice of such a card, with the name of the service in it. A Chinese name, and the word that stands for an unknown one, take no space beside
 // the Chinese words around them ("公司中转站的余额", "服务商的余额"); a Latin name keeps it. In English the word for an unknown one is small inside a sentence.
-const CHINESE = '[\\u3400-\\u9fff\\uff00-\\uffef「」]';
-const CHINESE_GAP = new RegExp(`(?<=${CHINESE}) (?=${CHINESE})`, 'g');
+const CHINESE = /[\u3400-\u9fff\uff00-\uffef「」]/, NAME = '\u0001', BESIDE = new RegExp(`(?<=(.?))( ?)${NAME}( ?)(?=(.?))`, 'gs');
 export function turnSentence(t, key, name) {
-  const unknown = t('error.turn.thisProvider'), text = t(key, { provider: name || unknown }).replace(CHINESE_GAP, '');
+  const unknown = t('error.turn.thisProvider'), word = String(name || unknown), meets = (one, other) => CHINESE.test(one) && CHINESE.test(other);
+  // The sentence is tidied before the name is put in: a space inside the name ("公司 中转站") is the person's own.
+  const text = t(key, { provider: NAME }).replace(BESIDE, (_, before, left, right, after) => (meets(before, word[0]) ? '' : left) + word + (meets(word.at(-1), after) ? '' : right));
   return name ? text : text.replace(new RegExp(`(?<=\\S )${unknown}`), unknown.toLowerCase());
 }
 

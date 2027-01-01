@@ -262,12 +262,11 @@ function pickableRoute(session, config) {
 //     用的就是这一个事实），宿主 mount 完读一次它自己的输出即可 —— 不在这里第二次去认
 //     session.permissionMode，那就是第二份判据。
 //
-// 如实记一处能力边界（与 G2 在看板那面记的是同一笔账，不是新债）：会话【元数据】
-// （state.sessions，GET /api/sessions 的 sessionMeta）带 permissionMode 但【不带】 engineRoute，
-// 任务卡（GET /api/missions）两者都不带 —— 所以在【看板】那一面，模型这一半只有在这条会话真被
-// 补齐过（chip 菜单开过一次的 hydrate，或改完档回填的 onChanged）之后才判得准；补齐之前它必然
-// 回落成「与全局相同」，也就是只会让它【少说】，不会让它【说错】。抽屉那一面没有这个洞：它的
-// session 来自 GET /api/sessions/:id 的全量会话头，engineRoute 在里面（13d 那一行原样回 session）。
+// 一处能力边界：会话【元数据】（state.sessions，GET /api/sessions 的 sessionMeta）带 permissionMode 但【不带】 engineRoute。
+// 任务卡（GET /api/missions）4.0 起带 engineRoute，新界面的看板读它，认得出答话的是谁就写出来（steward-board.js railRowChips），
+// 不经这里判「跟全局一样不一样」。旧界面不读那一格：模型这一半只有在这条会话真被补齐过（chip 菜单开过一次的 hydrate，或改完档回填的
+// onChanged）之后才判得准；补齐之前它回落成「与全局相同」，只会【少说】，不会【说错】。抽屉的 session 来自 GET /api/sessions/:id 的
+// 全量会话头，engineRoute 在里面。
 export function chipsWorthPrinting(session, config, chipHost) {
   const cfg = (config && typeof config === 'object') ? config : {};
   const mine = JSON.stringify(resolveEngineRoute(session, cfg));

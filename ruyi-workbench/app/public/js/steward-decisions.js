@@ -17,6 +17,8 @@ const MAX_ROWS = 500;
 const keyOf = iv => JSON.stringify([iv.sessionId, iv.id]);
 const terminal = status => ['allowed', 'denied', 'answered', 'approved', 'rejected', 'cancelled', 'cancelled_restart', 'expired', 'indeterminate'].includes(status);
 
+// The line above already says this name, in the same words as the heading (a thread without a name of its own, too).
+export const repeatsHeading = (iv, heading, untitled) => threadShownTitle({ title: iv.title }, untitled) === heading;
 // 事项身份与待决身份都不取标题；同文问题仍是独立决定。
 export function groupStewardDecisions(items) {
   const groups = new Map();
@@ -277,7 +279,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       section.append(el('h4', '', peers.length > 1 ? title + ' (' + (peers.indexOf(group) + 1) + ')' : title));
       for (const iv of group.items) {
         const r = records.get(keyOf(iv)); section.append(r.node && r.onCard === onCard(iv) ? r.node : buildRow(r)); update(r);
-        r.node.querySelector(':scope > summary > .steward-decision-source').hidden = (iv.title || t('session.untitled')) === title;   // 组头已经写着同一个名字
+        r.node.querySelector(':scope > summary > .steward-decision-source').hidden = repeatsHeading(iv, title, t('session.untitled'));   // 组头已经写着同一个名字
       }
       sections.push(section);
     }

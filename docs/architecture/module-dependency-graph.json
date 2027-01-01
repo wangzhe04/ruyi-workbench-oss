@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 205,
-    "providedSymbols": 6263,
+    "providedSymbols": 6264,
     "requiredSymbols": 6479,
     "edges": 1466,
     "forwardEdges": 66,
@@ -29661,6 +29661,7 @@
       "provides": [
         "BACKGROUND_RUN_DONE",
         "MISSION_FAILURE_PARAM_KEYS",
+        "MISSION_OLDER_MAX",
         "MISSION_SEARCH_HIT_CARD_CACHE_MAX",
         "SESSION_SEARCH_MIN_QUERY",
         "acceptedWords",

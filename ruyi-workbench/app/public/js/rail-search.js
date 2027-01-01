@@ -68,11 +68,17 @@ export function createHitRows({ fetchRows, held, repaint, now = () => Date.now()
 const LEAD = 4;
 const flat = value => String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
 export const folderName = path => String(path || '').split(/[\\/]+/).filter(Boolean).pop() || '';
+function excerpt(hit, lead = 8) {
+  const text = String(hit.snippet || ''), { snippetStart, matchStart } = hit.reference || {}, before = matchStart - snippetStart;
+  return Number.isSafeInteger(before) && before > lead * 2 && before < text.length ? '…' + text.slice(before - lead).trimStart() : text;
+}
 // → [前面, 找到的那几个字, 后面]。位置按服务端给的；没给（标题一类、遮过密钥的）就在摘录里自己找，整串找不到退到其中一个词。
+// 摘录在路上改过（前面遮掉了一段），长度就和位置说的对不上：那时位置不能用。猜出来的那一段（semantic）没有「找到的字」，不标。
 export function excerptParts(hit, query = '') {
-  const text = String(hit.snippet || ''), { snippetStart, matchStart, matchEnd } = hit.reference || {};
+  const text = String(hit.snippet || ''), { snippetStart, snippetEnd, matchStart, matchEnd, matchKind } = hit.reference || {};
+  if (matchKind === 'semantic') return [excerpt(hit), '', ''];
   let at = matchStart - snippetStart, size = matchEnd - matchStart;
-  if (!Number.isSafeInteger(at) || !Number.isSafeInteger(size) || at < 0 || size <= 0 || at + size > text.length) {
+  if (snippetEnd - snippetStart !== text.length || !Number.isSafeInteger(at) || !Number.isSafeInteger(size) || at < 0 || size <= 0 || at + size > text.length) {
     const lower_ = text.toLowerCase();
     const word = [String(query || ''), ...String(query || '').split(/\s+/)].map(one => one.trim().toLowerCase()).find(one => one && lower_.includes(one));
     at = word ? lower_.indexOf(word) : -1; size = word ? word.length : 0;
@@ -83,14 +89,15 @@ export function excerptParts(hit, query = '') {
 }
 // 摘录只是把名字又抄了一遍：不用给。
 export const onlyTheName = (snippet, row) => { const text = flat(snippet); return !text || [row?.displayTitle, row?.title].some(name => flat(name).includes(text)); };
-export function searchLines({ el, t }, hit, task, row = {}, query = '') {
+// plain：旧界面，只有摘录，不写文件夹和日子，也不标。
+export function searchLines({ el, t, plain = false }, hit, task, row = {}, query = '') {
   const lines = task ? [el('div', 'steward-board-sub rail-search-snippet rail-search-task', t('session.searchInTask', { task }))] : [];
-  const where = [folderName(row.cwd), clockOf(row.updatedAt)].filter(Boolean).join(' · '), quoted = Boolean(hit.snippet) && !onlyTheName(hit.snippet, row);
+  const where = plain ? '' : [folderName(row.cwd), clockOf(row.updatedAt)].filter(Boolean).join(' · '), quoted = Boolean(hit.snippet) && (plain || !onlyTheName(hit.snippet, row));
   if (!where && !quoted) return lines;
   const line = el('div', 'steward-board-sub rail-search-snippet');
   if (hit.group === 'related' && hit.match === 'some') line.appendChild(el('span', 'rail-search-match', t('session.searchMatchSome')));
   if (where) line.append(quoted ? where + ' · ' : where);
-  if (quoted) { const [before, found, after] = excerptParts(hit, query); line.append(before, ...(found ? [el('mark', 'rail-search-mark', found)] : []), after); }
+  if (quoted) { const [before, found, after] = plain ? [excerpt(hit), '', ''] : excerptParts(hit, query); line.append(before, ...(found ? [el('mark', 'rail-search-mark', found)] : []), after); }
   lines.push(line);
   return lines;
 }

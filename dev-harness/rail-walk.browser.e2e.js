@@ -11,7 +11,7 @@ const t = createRunner('RAIL WALK BROWSER'), { ok } = t;
 const OLD = 75, RECENT = 10, DAY = 86400000;
 const idOf = n => 'sess_walk_' + String(n).padStart(3, '0');
 const LONG = '把三季度六个城市的销售额按客户拆开再和二季度逐家对一遍写成两页季报';
-const RELAY = { engine: 'openai', providerId: 'relay', model: 'relay-model' };
+const RELAY = { engine: 'openai', providerId: 'relay', model: 'relay-model' }, FAKE = { engine: 'openai', providerId: 'fake', model: 'fake-model' };
 
 // A head written into the data folder before the server starts: n counts back in time. The newest ten are the window of 13e (cards); the rest has none.
 function seed(fx, n, more = {}) {
@@ -31,6 +31,7 @@ const seedAll = fx => {
     : n === 1 ? { permissionMode: 'acceptEdits' }
     : n === 2 ? { engineRoute: RELAY, seenTurnSeq: 0, stewardLastTurn: { seq: 1, ok: false, aborted: false, errorClass: 'provider_no_credit' } }
     : n === 3 ? { title: LONG, said: '报价单里的铜价要按九月的均价算' }
+    : n === 4 ? { engineRoute: FAKE }
     : {});
 };
 
@@ -70,9 +71,15 @@ const seedAll = fx => {
     ok(Boolean(await until(`document.querySelector('.app-frame.rail-board') && $$('.steward-board-service').length`)), 'the board is open');
     const board = await ev(`const line = id => lines().find(li => li.dataset.sessionId === id), chip = id => txt(line(id)?.querySelector('[data-chip="model"] .steward-chip-value'));
       return { service: txt(line('${idOf(0)}').querySelector('.steward-board-service')), model: chip('${idOf(0)}'), unknown: line('${idOf(1)}').querySelector('[data-chip="model"]') === null,
-        permission: Boolean(line('${idOf(1)}').querySelector('[data-chip="permission"]')), running: txt(document.getElementById('stewardBoardRunning')) }`);
+        permission: Boolean(line('${idOf(1)}').querySelector('[data-chip="permission"]')),
+        usual: [txt(line('${idOf(4)}').querySelector('.steward-board-service')), chip('${idOf(4)}')].join(' '), running: txt(document.getElementById('stewardBoardRunning')) }`);
     ok(board.service === '公司中转站' && board.model === 'relay-model', 'a card names the service and model of its own thread ' + JSON.stringify(board));
     ok(board.unknown && board.permission, 'a thread whose answerer nobody knows names no model');
+    ok(board.usual === 'Fake fake-model', 'the service that answers by default is named, too: else it looks like "nobody knows" ' + board.usual);
+    await ev(`window.state.config.providers.find(one => one.id === 'relay').label = '新中转站'; return true`);
+    await fx.request('PATCH', '/api/sessions/' + idOf(5), { title: '改了名字' });
+    ok(Boolean(await until(`txt(lines().find(li => li.dataset.sessionId === '${idOf(0)}')?.querySelector('.steward-board-service')) === '新中转站'`, 600)), 'a service that has another name now has it on its cards, too');
+    await ev(`window.state.config.providers.find(one => one.id === 'relay').label = '公司中转站'; return true`);
     ok(board.running === '在跑 0', 'the board counts what runs as the numbers on top do, not the places that are held ' + board.running);
     await ev(`document.getElementById('railBoardBtn').click(); return true`);
 
@@ -98,6 +105,10 @@ const seedAll = fx => {
     ok(Boolean(await until(`window.state.currentSession?.id === '${idOf(70)}' && ${sight(idOf(70))}`, 600)), 'a thread that the list did not hold is loaded and in sight after Ctrl+K');
     const after = await ev(`return { rows: lines().length, older: older().map(txt) }`), asked = await fx.evaluate(`window.__asked.some(url => url.endsWith('&with=${idOf(70)}'))`);
     ok(asked && after.rows === RECENT + 2 && after.older[0] === `更早的 ${OLD} 条`, 'it was asked for by name; only that one was added, among the earlier ones ' + JSON.stringify(after));
+    await ev(`document.getElementById('railBoardBtn').click(); return true`);
+    const more = await until(`document.querySelector('.app-frame.rail-board') && document.querySelector('#railList > :last-child > .rail-older')?.textContent`);
+    ok(more === `更早的 ${OLD - 1} 条`, 'the board says at its end how many threads are not there ' + more);
+    await ev(`document.getElementById('railBoardBtn').click(); return true`); await until(`!document.querySelector('.app-frame.rail-board')`);
     const scroller = `[...document.querySelectorAll('#railList, #railList *')].concat((() => { const all = []; for (let up = document.getElementById('railList').parentElement; up; up = up.parentElement) all.push(up); return all; })()).find(node => node.scrollTop > 0)`;
     await ev(`const li = lines()[0]; li.querySelector('.steward-board-thread-title').click(); return true`); await sleep(900);
     const before = await fx.evaluate(`(${scroller})?.scrollTop || 0`);
@@ -111,6 +122,18 @@ const seedAll = fx => {
     ok(Boolean(await until(`$$('#railList mark.rail-search-mark').length`, 900)), 'the found words are marked');
     const found = await ev(`const li = lines().find(li => li.dataset.sessionId === '${idOf(3)}'); return { line: txt(li?.querySelector('.rail-search-snippet')), mark: txt(li?.querySelector('mark')) }`);
     ok(/^客户甲 · \d+\/\d+ · /.test(found.line) && found.mark === '铜价', 'the second line says folder, day and the text that was found ' + JSON.stringify(found));
+
+    /* ── 7. the old look is as it was ── */
+    await ev(`const box = document.getElementById('sessionSearch'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); return true`);
+    await until(`lines().length >= ${RECENT} && !$$('#railList mark').length`);
+    await fx.evaluate(`import('/js/look.js').then(look => look.applyLook(false)).then(() => true)`);
+    await until(`!document.querySelector('.look-rail') && document.querySelector('#railList [data-group="earlier"]')`);
+    await ev(`const head = older()[0]; if (head && head.getAttribute('aria-expanded') !== 'true') head.click(); return true`); await sleep(900);
+    const plain = await ev(`const li = lines().find(li => li.dataset.sessionId === '${idOf(2)}'), tip = lines().map(one => one.querySelector('.steward-board-thread-title').title).filter(Boolean);
+      return { rows: lines().length, chips: $$('#railList .steward-board-chips').length, service: $$('#railList .steward-board-service').length, height: Math.round(li?.getBoundingClientRect().height || 0), tips: tip.filter(one => one.includes('\\n')).length }`);
+    const given = (await fx.request('GET', '/api/missions?limit=200')).json.missions.length;
+    ok(plain.rows === given && given < RECENT + 5, 'the older threads stay behind in the new look ' + plain.rows + ' of ' + given);
+    ok(plain.service === 0 && plain.chips <= 2 && plain.height > 0 && plain.height < 60 && plain.tips === 0, 'a line of the old look has one row, no service and its old tooltip ' + JSON.stringify(plain));
     ok(!fx.exceptions.length, 'no page errors ' + fx.exceptions.slice(0, 2).join(' '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }
   finally { if (fx) await fx.close(); }
