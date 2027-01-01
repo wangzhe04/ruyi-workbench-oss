@@ -45,7 +45,9 @@ const RE = /\b(chat|chats|session|sessions)\b/i;
 let fail = 0;
 const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
 
-const en = JSON.parse(fs.readFileSync(EN_PATH, 'utf8'));
+// What people type into the search of the settings (4.0): these words are looked up and never shown, and they are meant to be the other ones.
+const shown = text => Object.fromEntries(Object.entries(text).filter(([key]) => !key.startsWith('settings.words.')));
+const en = shown(JSON.parse(fs.readFileSync(EN_PATH, 'utf8')));
 const violations = [];
 for (const [key, value] of Object.entries(en)) {
   if (typeof value !== 'string') continue;
@@ -76,8 +78,18 @@ for (const key of ['session.new', 'session.name', 'palette.newSession', 'storage
 // zh-CN 零改动(36 号文 §2.10):本波不碰 zh-CN.json,这里读一次做记录性断言(键集不变才谈得上"零改动",
 // 逐字节比较交给版本控制,这里只钉"键还在、这把锁不认为它被本波波及")。
 const ZH_PATH = path.join(ROOT, 'ruyi-workbench', 'app', 'public', 'locales', 'zh-CN.json');
-const zh = JSON.parse(fs.readFileSync(ZH_PATH, 'utf8'));
+const zh = shown(JSON.parse(fs.readFileSync(ZH_PATH, 'utf8')));
 ok(Object.keys(zh).length === Object.keys(en).length, 'zh-CN 与 en-US 键数仍相等(本波只改值不改键,不会打乱两份目录的键集对齐)');
+
+// One name for each of the models (4.0). 对话主模型 / main model: what the chats use. 默认模型 / default model: what one service uses when nothing else was
+// chosen. 首选模型 / primary model: the steward's first choice, before his backups. 当前模型 / current model: that of the open thread.
+const named = (words, text) => Object.keys(text).filter(key => words.test(String(text[key])));
+ok(!named(/(?<!对话)主模型/, zh).length, '主模型只有一个叫法「对话主模型」' + JSON.stringify(named(/(?<!对话)主模型/, zh)));
+const FIRST = ['stewardShell.chat.backupOffer', 'stewardShell.chat.noValidBackup', 'settings.steward.fallback.hint', 'settings.steward.fallback.samePrimary'];
+ok(JSON.stringify(named(/首选模型/, zh).sort()) === JSON.stringify([...FIRST].sort()) && JSON.stringify(named(/primary model/i, en).sort()) === JSON.stringify([...FIRST].sort()), '管家的首选模型在两种语言里都是另一个词，也只说它');
+ok(['settings.newThreadEngine.global', 'settings.steward.providerFollow', 'settings.steward.schedule.tier.global', 'onboarding.wizard.steward.follow', 'settings.advanced.subagentPreferredProvider.followPrimary']
+  .every(key => zh[key] === '跟随对话主模型' && en[key] === 'Follow the main model'), '「跟着对话主模型走」处处是同一句');
+ok(/默认模型/.test(zh['provider.subagentModel.hint']) && /default model/.test(en['provider.subagentModel.hint']) && !/main model/.test(en['provider.subagentModel.hint']), '服务商卡上留空，用的是这一家的默认模型');
 
 console.log('\nI18N EN TERMS STATIC E2E: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));
 process.exit(fail ? 1 : 0);

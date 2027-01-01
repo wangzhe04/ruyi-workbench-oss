@@ -4,6 +4,7 @@
 import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, toast } from './util.js';
+import { threadShownTitle } from './thread-facts.js';
 import { bundledToolName, consentLasts, describePermission as describeRequest, isCommandTool, isToolProxy, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta } from './permission-summary.js';
 import { t } from './i18n.js';
 import { appendFileList, showFileArguments } from './permission-files.js';
@@ -98,7 +99,7 @@ function buildModal(title, bodyEl, footEl, onCancel, { dirty = null } = {}) {
 function sessionTitleOf(sessionId) {
   const id = String(sessionId || '');
   const hit = (state.sessions || []).find(s => s && String(s.id) === id) || (state.currentSession && String(state.currentSession.id) === id ? state.currentSession : null);
-  return hit ? String(hit.title || '') : '';
+  return hit && hit.title ? threadShownTitle(hit, t('session.untitled')) : '';
 }
 export function createInteractionPromptsDomain({
   apiErrText = error => String(error && error.message || error || ''),
@@ -113,7 +114,7 @@ export function createInteractionPromptsDomain({
 const askDrafts = new Map();   // qid -> { [questionId]: { selected: [optionId], otherChecked, otherText, text } }
 // 3.5 新界面：同一条队列，画法和位置换成 ask-seats.js（对话末尾、框上面的卡片、管家右栏）。旧界面照旧走下面两个 render*。
 const seats = createAskSeats({
-  api, state, activeTurns, engine: engineLabel, drafts: askDrafts, canAlways, queue: () => promptQueue, column: openDrawerSession, open: id => { openThread(id); }, errorText: apiErrText,
+  api, state, activeTurns, engine: engineLabel, drafts: askDrafts, canAlways, queue: () => promptQueue, open: id => { openThread(id); }, errorText: apiErrText,
   describe: item => describePermission(item), toolName: name => humanizeToolName(name), title: item => sessionTitleOf(item.sessionId) || item.title || '', folder: item => threadFolderOf(item.sessionId), attending: () => viewingTracker.attending(),
   decide: (item, behavior, extra) => tell(item.id, behavior, extra), pending: (sid, payload) => pendingGrant(sid, payload),
   lasting: (item, { thread, always }) => lastingYes(item, thread, always),

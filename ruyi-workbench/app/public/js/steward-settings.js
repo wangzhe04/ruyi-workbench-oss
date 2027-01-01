@@ -1,6 +1,6 @@
 'use strict';
 import { stewardExemptCategoryLabel } from './permission-summary.js';
-import { bindModelSelect, fillProviderSelect, providerModels } from './model-catalog.js';
+import { bindModelSelect, fillProviderSelect, providerModels, serviceName } from './model-catalog.js';
 import { stewardThreadRoute } from './model-choice.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { appendSettingsReceipt } from './steward-settings-receipt.js';
@@ -53,6 +53,7 @@ import { apiErrorInfo } from './net.js';
 // 40 号文 P0①：危险动作的确认件与文案键都住 js/confirm-panel.js（33 号文 §4「四套收一套」的那一份）。
 // 本文件只调，不自己拼键、更不用 globalThis.confirm（119 波已把原生框清零）。
 import { confirmDanger } from './confirm-panel.js';
+import { showStewardSwitches } from './steward-rights.js';
 
 // 第117波 117e：管家设置（27 号文 §5 117e 行 / §8.6「权限的界面表达」/ §4「面板」/ §11.1 拍板 6·7）。
 //
@@ -283,7 +284,7 @@ function localStamp(at) {
 
 function stewardThreadDefault(cfg, t) {
   const target = stewardThreadRoute(cfg);
-  return target.provider ? [target.provider.label || target.provider.id, target.model].filter(Boolean).join(' · ') : t(target.said);
+  return target.provider ? [serviceName(cfg.providers, target.provider), target.model].filter(Boolean).join(' · ') : t(target.said);
 }
 
 function nonChatReason(t, kind, model) {
@@ -318,11 +319,7 @@ function stewardFallbackPlan(cfg, t) {
   const all = Array.isArray(cfg.providers) ? cfg.providers.filter(Boolean) : [];
   const candidates = stewardChatProviders(cfg).filter(p => p.id && p.type === 'openai-compat'
     && p.id !== 'claude-cli' && !p.id.startsWith('toolbox-') && p.enabled !== false && p.baseUrl);
-  function label(provider) {
-    const name = provider.label || provider.id;
-    return name !== provider.id && all.some(p => p !== provider && (p.label || p.id) === name)
-      ? name + ' · ' + provider.id : name;
-  }
+  const label = provider => serviceName(all, provider);
   const providers = candidates.map(p => ({ id: p.id, label: label(p) }));
   const resolve = entry => {
     const provider = all.find(p => p.id === entry.providerId);
@@ -712,7 +709,7 @@ export function createStewardSettingsDomain({
       // F5a：字形是【电源符】，已停机时同一枚加一道斜杠 —— 停的是管家，不是某一条线程。
       if (id === 'stewardStopBtn') paintIconButton(node, stopped ? 'powerOff' : 'power', label);
       else node.textContent = label;
-      node.dataset.stopped = stopped ? 'true' : 'false';
+      node.dataset.stopped = stopped ? 'true' : 'false'; node.classList?.toggle('is-off', byId('cfgStewardEnabled')?.checked !== true);   // css/looks/next.css
       node.title = label;
       node.setAttribute('aria-label', label);
     }
@@ -1522,7 +1519,7 @@ export function createStewardSettingsDomain({
     for (const row of rows) {
       const sessionId = String((row && row.sessionId) || '');
       if (!sessionId) continue;
-      const option = el('option', '', String(row.missionTitle || row.title || sessionId));
+      const option = el('option', '', (row.missionTitle || row.title ? threadShownTitle({ title: row.missionTitle || row.title }, t('session.untitled')) : sessionId));
       option.value = sessionId;
       select.appendChild(option);
     }
@@ -1757,17 +1754,7 @@ export function createStewardSettingsDomain({
     try {
       if (box) box.checked = c.stewardEnabledV1 === true;
       renderRunState(); renderPermissionSelect(); renderShield(); limitsNeedSteward(['cfgStewardGlobalMaxTurnsPerHour', 'cfgStewardMaxParallelThreads'].map(byId), c.stewardEnabledV1 === true);
-      const auto = (c.stewardAutoActions && typeof c.stewardAutoActions === 'object') ? c.stewardAutoActions : {};
-      const retry = byId('cfgStewardAutoRetry'); if (retry) retry.checked = auto.retry !== false;
-      const relay = byId('cfgStewardAutoRelay'); if (relay) relay.checked = auto.relay === true;
-      const newThread = byId('cfgStewardAutoNewThread'); if (newThread) newThread.checked = auto.newThread !== false;
-      // 129g：代答默认【关】，所以判的是 === true（与 relay 同向，与 retry/newThread 反向）。
-      const answer = byId('cfgStewardAutoAnswer'); if (answer) answer.checked = auto.answer === true;
-      const sched = byId('cfgStewardAutoSchedule'); if (sched) sched.checked = auto.schedule !== false;
-      const cont = byId('cfgStewardAutoContinue'); if (cont) cont.checked = auto.continueUnfinished !== false;
-      const resume = byId('cfgStewardAutoResume'); if (resume) resume.value = RESUME_TO_SELECT[String(auto.resume)] || '';
-      // 127 波 2-quater B2：管家代批。默认开（缺字段 = 开），与上面那一格同方向：判 !== false。
-      const exemptDelegation = byId('cfgStewardExemptDelegation'); if (exemptDelegation) exemptDelegation.checked = c.stewardExemptDelegationV1 !== false;
+      showStewardSwitches(c, byId);   // 4.0：按管家权限的档位，此刻真正算数的那几格（js/steward-rights.js）
     } finally { seeding = false; }
   }
 
@@ -1842,7 +1829,7 @@ export function createStewardSettingsDomain({
     // push：别的窗口改的（thread-head.js settingsHeard）。这一页上的开关也跟着换：开着的确认和盾牌菜单收起来，里面的理由可能不成立了。
     try { doc().addEventListener(CONFIG_CHANGED_EVENT, event => { renderShield(); if (event?.detail?.source === 'push') { hidePermissionConfirm(); if (shieldOpen) closeShield(); fillRights(); } if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
 
-    onChange('cfgStewardEnabled', event => toggleEnabled(event.target.checked === true));
+    onChange('cfgStewardEnabled', event => { renderRunState(); return toggleEnabled(event.target.checked === true).finally(renderRunState); });
     const shellBtn = byId('cfgStewardShellBtn');
     if (shellBtn) shellBtn.onclick = () => switchToStewardShell();
     for (const id of ['cfgStewardStopBtn', 'stewardStopBtn']) {

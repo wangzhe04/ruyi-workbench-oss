@@ -16,7 +16,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const root = path.resolve(__dirname, '..', '..');
-const js = name => import(pathToFileURL(path.join(root, 'ruyi-workbench', 'app', 'public', 'js', name)).href);
+const js = name => import(pathToFileURL(path.join(path.resolve(process.env.RUYI_TEST_PUBLIC || path.join(root, 'ruyi-workbench', 'app', 'public')), 'js', name)).href);   // the page of an older commit, to see a new test fail there
 const catalog = lang => JSON.parse(fs.readFileSync(path.join(root, 'ruyi-workbench/app/public/locales', lang + '.json'), 'utf8'));
 const t = (key, params = {}) => key + (Object.keys(params).length ? JSON.stringify(params) : '');
 
@@ -73,6 +73,19 @@ describe('E 服务商报错的人话', () => {
       for (const c of [zh, en]) { assert.ok(c[view.titleKey], view.titleKey); assert.ok(c[view.nextKey], view.nextKey); }
     }
     assert.equal(turnErrorView({ errorClass: 'network_down', raw: 'fetch failed', local: true }).kind, 'local', '本机端点：说服务没开，不说断网');
+  });
+  it('what the service calls its failure goes before its words, and where another model helps that is the first button of the new look', async () => {
+    const { turnErrorView } = await js('turn-error.js');
+    const kind = (status, error, errorClass = 'provider_error') => turnErrorView({ errorClass, raw: `HTTP ${status}: ${JSON.stringify({ error })}`, another: true }).kind;
+    assert.deepEqual([kind(400, { code: 'model_not_found', message: 'the key of this project' }), kind(403, { code: 'model_not_found' }, 'provider_misconfigured'), kind(400, { code: 'InvalidApiKey' }), kind(400, { type: 'authentication_error', code: 'invalid_request_error' }),
+      kind(403, { code: 'Arrearage' }), kind(400, { type: 'billing_error' })], ['notFound', 'notFound', 'key', 'key', 'credit', 'credit']);
+    assert.deepEqual([kind(422, { code: 1211, message: 'model_not_found' }), kind(400, { code: null }), kind(500, { type: 'server_error' })], ['rejected', 'rejected', 'server'], 'a code nobody knows says nothing');
+    assert.deepEqual([turnErrorView({ errorClass: 'provider_error', raw: 'HTTP 400: {"error":{"code":"model_not_found"}}' }).kind, turnErrorView({ errorClass: 'provider_error', raw: 'HTTP 400: {"error":{"code":"insufficient_quota"}}' }).actions], ['rejected', ['retry', 'providers']], 'the page of today keeps the kinds it has');
+    const actions = (errorClass, raw, more = {}) => turnErrorView({ errorClass, raw, another: true, ...more }).actions;
+    for (const [errorClass, raw, more] of [['provider_no_credit', 'HTTP 402'], ['provider_misconfigured', 'HTTP 401'], ['provider_misconfigured', 'HTTP 404'], ['network_down', 'fetch failed'], ['network_down', 'fetch failed', { local: true }]]) assert.equal(actions(errorClass, raw, more)[0], 'another', raw);
+    for (const [errorClass, raw] of [['rate_limited', 'HTTP 429'], ['provider_error', 'HTTP 500'], ['provider_error', 'HTTP 422'], ['idle_timeout', ''], ['network_down', 'terminated'], ['network_down', 'ETIMEDOUT'], ['launch_error', 'x']]) assert.equal(actions(errorClass, raw)[0], 'retry', raw);
+    assert.ok(!turnErrorView({ errorClass: 'provider_no_credit', raw: 'HTTP 402' }).actions.includes('another'), 'not where nobody asked for it');
+    for (const lang of ['zh-CN', 'en-US']) for (const key of [turnErrorView({ errorClass: 'provider_no_credit', raw: 'HTTP 402', another: true }).nextKey, 'error.turn.another', 'error.turn.anotherOn', 'error.turn.tries']) assert.ok(catalog(lang)[key], key);
   });
   it('认不出的类别回 null（工具出错、计划被否决），不硬套服务商的说法', async () => {
     const { turnErrorView } = await js('turn-error.js');
@@ -333,6 +346,11 @@ describe('D 每条线程自己的草稿', () => {
     assert.deepEqual([JSON.parse(f.store.get('wcw.drafts')), f.store.has('wcw.flight')], [{ B: '给 B 的' }, false], '它的草稿和没有定论的话都跟着走');
     f.go('B'); assert.equal(f.input.value, '给 B 的'); f.go('C'); f.type('给 C 的半句'); gone('C'); f.creating(); f.created('N'); assert.equal(f.input.value, '', '新线程是空的');
     f.go('D'); f.type('半句'); gone('D'); f.type('删了以后写的'); f.go('B'); assert.equal(f.input.value, '给 B 的\n删了以后写的'); gone('X'); assert.equal(f.input.value, '给 B 的\n删了以后写的', '删的是别的线程：不动');
+  });
+  it('哪一条还有没人收下的话：框里的、草稿、另一扇窗存下的、在路上的；几条一起删的时候留着它', async () => {
+    const { createComposerDrafts } = await js('composer-drafts.js'), f = make(createComposerDrafts), open = () => ['A', 'B', 'C', 'D', 'E'].filter(id => f.drafts.unsent(id)).join('');
+    f.go('A'); assert.equal(open(), ''); f.type('写到一半'); assert.equal(open(), 'A'); f.go('B'); assert.equal(open(), 'A', '换走了，草稿还在'); const key = f.drafts.fly('B', f.drafts.sending('B', { text: '还在路上', attachments: [] }), 0); assert.equal(open(), 'AB'); f.drafts.landed('B', key); assert.equal(open(), 'A');
+    f.store.set('wcw.drafts', JSON.stringify({ A: '写到一半', C: '另一扇窗里写的', D: '   ' })); assert.equal(open(), 'AC'); f.store.set('wcw.drafts', '{坏的'); assert.equal(open(), 'A');
   });
   it('眼前的线程被删了：附件同此。之后加的归接下来打开的那一条，它自己的不带过去', async () => {
     const had = {}, set = (key, value) => { had[key] = Object.getOwnPropertyDescriptor(globalThis, key); Object.defineProperty(globalThis, key, { configurable: true, writable: true, value }); };

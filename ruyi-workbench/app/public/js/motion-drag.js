@@ -9,6 +9,7 @@ import { createDragCurves } from './motion-drag-curves.js';
 import { api, apiErrorInfo } from './net.js';
 import { text, button, feedback, progress, projectCopyButton } from './hyperlink-controls.js';
 import { mountStage, bodyFor } from './motion-stage.js';
+import { follow, markAbove } from './page-marks.js';
 import { openTake } from './motion-stage-scene.js';
 import { jointAt, limits } from './motion-stage-data.js';
 import { headingOf, rolesOf } from './motion-stage-body.js';
@@ -1066,6 +1067,7 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
     const panel=createPanel({...inspector,available,last:frames-1,select,scope:setScope,split,preview,choose,undo:()=>undo(false),redo:()=>undo(true),
       canRedo:()=>!state.keeping && history.canRedo,keep:()=>{ if (!state.keeping) saving=keep('keep'); },leave:()=>back(stage.frame)});
     host.replaceChildren(stageHost,panel.root);
+    markAbove(panel.root,'has-editor','.hl-backdrop,.hl-dialog,.hl-work-body,.hl-split,.hl-pane,.hl-take,.hl-look-stage','.md-panel');   // css/views/hyperlink.css
     stage=mountStage(stageHost,{takes:[{scene,label}],signal:life.signal,label,autoplay:false,fitMargin:1.16,
       editor:{root:host,focus:()=>point(state.active),busy:occupied},onFrame:f=>{ timeline?.at(f); curves?.at(f); },onDraw:(matrix,other)=>{
       if (handle && stage.playing && document.activeElement?.closest?.('.md-handles') && stage.root.contains(document.activeElement))
@@ -1135,6 +1137,10 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
       if (curves.root.open) curves.root.scrollIntoView?.({block:'nearest'});
     });
     stage.root.querySelector('.ms-bar').after(timeline.root,curves.root,warning);
+    follow([curves.root,curves.root.querySelector?.('.md-curve-body')],['open','hidden','data-expanded'],()=>{   // css/views/hyperlink.css puts the open graph beside the track
+      stage.root.classList?.toggle('has-curves',curves.root.open && !curves.root.querySelector('.md-curve-body')?.hidden);
+      stage.root.classList?.toggle('has-large-curves',curves.root.dataset.expanded==='true');
+    });
     const point=part=>jointAt(person,frames,stage.frame,joints[part]);
     function pose(part) {
       const end=endOf(part), joint=joints[part];

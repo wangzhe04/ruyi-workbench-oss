@@ -90,6 +90,22 @@ async function startProvider(port, script) {
   return server;
 }
 
+// A command had no answer: is the browser gone, does the page hang, or does it only draw no more pictures (then whoever waits for requestAnimationFrame waits for ever)?
+async function whyNoAnswer(url) {
+  const ask = (params, ms) => new Promise(resolve => {
+    const socket = new WebSocket(url), end = word => { clearTimeout(timer); try { socket.close(); } catch { /* gone */ } resolve(word); }, timer = setTimeout(() => end('silent'), ms);
+    socket.addEventListener('open', () => socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params })));
+    socket.addEventListener('message', event => { try { if (JSON.parse(String(event.data)).id === 1) end('answers'); } catch { /* not ours */ } });
+    socket.addEventListener('error', () => end('closed'));
+  });
+  const browser = await fetch(new URL(url).origin.replace(/^ws/, 'http') + '/json/version', { signal: AbortSignal.timeout(5000) }).then(r => r.ok, () => false);
+  if (!browser) return '浏览器已经没了';
+  const page = await ask({ expression: '1' }, 5000);
+  if (page !== 'answers') return '浏览器还在，页面不答话(脚本停不下来，或它的进程没了)：' + page;
+  const draws = await ask({ expression: 'new Promise(done => requestAnimationFrame(() => done(1)))', awaitPromise: true }, 5000);
+  return draws === 'answers' ? '浏览器和页面都还好，是这一句自己没有等到结果' : '页面答话，但不再画新的一帧，等 requestAnimationFrame 的都等不到';
+}
+
 class CdpClient {
   constructor(url) { this.url = url; this.nextId = 1; this.pending = new Map(); this.socket = null; this.listeners = new Map(); this.gone = ''; }
   connect() {
@@ -147,7 +163,8 @@ class CdpClient {
       const timer = setTimeout(() => {
         if (!this.pending.has(id)) return;
         this.pending.delete(id);
-        reject(new Error('CDP 命令超时(' + timeoutMs + ' ms):' + method + ' —— 浏览器多半已经没了'));
+        const about = method + (params.expression ? ' ' + String(params.expression).replace(/\s+/g, ' ').slice(0, 160) : '');
+        whyNoAnswer(this.url).then(why => reject(new Error('CDP 命令超时(' + timeoutMs + ' ms):' + about + ' —— ' + why)));
       }, timeoutMs);
       const settle = fn => value => { clearTimeout(timer); fn(value); };
       this.pending.set(id, { resolve: settle(resolve), reject: settle(reject) });
@@ -240,6 +257,8 @@ function killTree(child) {
 //   opts.provider   假 provider 的脚本(见 startProvider)
 //   opts.width/height 窗口尺寸(默认 1280×900)
 //   opts.prepare    浏览器起来之前调一次:async ({ request, token, work, home, appPort }) => {}(建线程、跑回合)
+//   opts.waitForTool name of a tool of a component. A turn never waits long for a component, it begins without its tools; on a busy computer
+//                   that is the first turn of a test. With this the page opens only when a turn is offered the tool.
 //   opts.ok         断言函数(夹具自己的前置步骤也记成 PASS/FAIL 行)
 //   opts.serverEnv  叠在工作台子进程环境上的键(128f-③:测试口 WCW_TEST_* 与 TMP 之类;家目录那几个键不许覆盖)
 //   opts.workbenchRoot optional packaged Windows workbench root; requires its bundled Node and server.
@@ -315,7 +334,11 @@ async function startBrowserFixture(opts = {}) {
 
   opts.evidenceObserver?.beforeStart(fx);
   if (typeof opts.beforeServe === 'function') await opts.beforeServe(fx);
-  fx.provider = await startProvider(providerPort, opts.provider);
+  let offered = opts.waitForTool ? [] : null;   // while it is an array the model only says "ready" and notes which tools it was given
+  fx.provider = await startProvider(providerPort, !offered ? opts.provider : ctx => {
+    if (!offered) return opts.provider(ctx);
+    offered.push(...(ctx.body.tools || []).map(tool => tool.function?.name)); ctx.text('ready'); ctx.stop();
+  });
   opts.evidenceObserver?.provider(fx);
   const serve = () => cp.spawn(node, ['app/server.js', 'serve', '--port', String(appPort)], {
     cwd: workbench,
@@ -342,7 +365,19 @@ async function startBrowserFixture(opts = {}) {
     if (!fx.token) await sleep(100);
   }
   ok(Boolean(fx.token), 'F0b runtime token 可读');
-  try { if (typeof opts.prepare === 'function') await opts.prepare(fx); } catch (error) { await fx.close({ keepRoot: true }); throw error; }   // nobody has got fx yet who could close it
+  try {
+    if (offered) {
+      for (const end = Date.now() + 90000; !offered.includes(opts.waitForTool) && Date.now() < end; await sleep(200)) {
+        offered.length = 0;
+        const sessionId = (await fx.request('POST', '/api/sessions', { title: 'warm up', cwd: work })).json?.session?.id;
+        await fx.request('POST', '/api/chat/stream', { sessionId, message: 'ready?', cwd: work }, 60000);
+        await fx.request('DELETE', '/api/sessions/' + sessionId);
+      }
+      ok(offered.includes(opts.waitForTool), 'F0t the component is there: ' + opts.waitForTool);
+      offered = null;
+    }
+    if (typeof opts.prepare === 'function') await opts.prepare(fx);
+  } catch (error) { await fx.close({ keepRoot: true }); throw error; }   // nobody has got fx yet who could close it
 
   const executable = findBrowserExecutable();
   ok(Boolean(executable), 'F0c 找到 Edge/Chrome');

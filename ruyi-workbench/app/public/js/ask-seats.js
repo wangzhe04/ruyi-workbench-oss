@@ -2,9 +2,8 @@
 
 // Where that what waits for the person stands in the new look (3.5 面4). The queue of js/prompt-queue.js stays the one list of all of it (what came first, what has little time left, what
 // was settled elsewhere); in the page of today it opens windows and a list in the corner, here it hands the list to paint() and each thing gets its place:
-//   the talk      what the open thread asks stands at its end, and the large box below answers it
+//   the talk      what the open thread asks stands at its end, and the large box below answers it; also while the workbench stands beside the steward (js/beside.js)
 //   the card      what another thread asks, above the box, when somebody wants to answer it here. The box keeps the words for the thread one is in
-//   the column    the steward's view: what the thread beside him asks
 //   the line      above the box, for all other threads (js/look-knock.js); from there one comes to the card
 // Nothing opens by itself, nothing takes the keyboard, and Esc shuts the card and answers nothing.
 import { createAskCard } from './ask-card.js';
@@ -13,6 +12,7 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { isNextLook, LOOK_EVENT } from './look.js';
 import { createKnock, waitTime } from './look-knock.js';
+import { onSight, stewardInSight, tight, workbenchInSight } from './beside.js';
 import { createReturnSeat } from './look-return.js';
 import { consentLasts } from './permission-summary.js';
 import { PRESS_SETTLE_MS } from './prompt-press.js';
@@ -33,12 +33,12 @@ function identicalCalls(item, list) {
 }
 
 // own: api · state · queue() · describe(item) · toolName(name) · title(item) · folder(item) · engine() · drafts · decide(item, behavior, extra) · lasting(item, how) · canAlways(item) · settle(item)
-//      column() → the thread beside the steward | '' · open(sessionId) · attending() · errorText(error)
+//      open(sessionId) · attending() · errorText(error)
 export function createAskSeats(own) {
   if (!doc) return Object.freeze({ on: () => false, paint() {}, forget() {} });   // no page: a test asks only for the words
   const narrow = globalThis.matchMedia?.('(max-width: 760px)');   // as narrow as a phone: the box has room for a short sentence only
-  let list = [], shown = '', opened = '', talk = null, beside = null, card = null, words = '', heart = null;
-  const steward = () => doc.documentElement.getAttribute('data-shell-mode') === 'steward', here = () => (steward() ? '' : String(own.state.currentSession?.id || ''));
+  let list = [], shown = '', opened = '', talk = null, card = null, words = '', heart = null;
+  const steward = () => stewardInSight(), here = () => (workbenchInSight() ? String(own.state.currentSession?.id || '') : '');
   let selected = '', target = null, opening = '';
   const lastByThread = new Map();
   const byId = id => list.find(item => item.id === id) || null;
@@ -52,8 +52,6 @@ export function createAskSeats(own) {
     unavailable: id => own.queue().unavailable?.(id),
     select: id => { selected = id; opening = narrow?.matches ? id : ''; } });
   const feed = $('stewardFeed'), frame = $('appFrame');
-  const sliding = globalThis.matchMedia?.('(min-width: 1000px) and (max-width: 1180px)');
-  const columnId = () => sliding?.matches && !frame?.classList.contains('side-open') ? '' : own.column();
   const visible = node => node?.isConnected && !node.closest('[inert]') && node.checkVisibility({ visibilityProperty: true });
   let pendingFrame = false;
   function refreshVisible() {
@@ -67,7 +65,7 @@ export function createAskSeats(own) {
     if (!isNextLook()) return;
     for (const names of doc.querySelectorAll('.look-asked .look-names')) cards.cut(names);
   });
-  sliding?.addEventListener('change', refreshVisible);
+  tight?.addEventListener?.('change', () => repaint());
   if (feed && globalThis.ResizeObserver) new ResizeObserver(refreshVisible).observe(feed);
 
   /* ───── the talk ───── */
@@ -90,31 +88,6 @@ export function createAskSeats(own) {
     // Whoever follows the end sees it; if it is higher than the window, from its first line.
     if (end && (!seated || came || talk.offsetHeight !== height)) box.scrollTop = talk.offsetHeight > box.clientHeight ? box.scrollTop + talk.getBoundingClientRect().top - box.getBoundingClientRect().top - 8 : box.scrollHeight;
   }
-  /* ───── the steward's column ───── */
-  let overview;
-  function seatBeside(item) {
-    const column = $('stewardDrawer'), old = $('stewardDrawerAsk');
-    if (!item || !old) {
-      if (beside?.isConnected) beside.remove();
-      overview?.remove(); beside = overview = null; column?.removeAttribute('data-look-asked'); return;
-    }
-    const piece = cards.draw(beside?.dataset.id === item.id ? beside : null, item, 'side');
-    if (piece !== beside || !piece.isConnected) {
-      beside?.remove(); overview?.remove(); beside = piece;
-      overview = el('button', 'look-word look-show-thread'); overview.type = 'button';
-      overview.setAttribute('aria-expanded', 'false');
-      overview.onclick = () => {
-        const expanded = overview.getAttribute('aria-expanded') !== 'true';
-        overview.setAttribute('aria-expanded', String(expanded));
-        overview.textContent = t(expanded ? 'look.side.shut' : 'promptQueue.row.details');
-        if (expanded) column.querySelector('.steward-drawer-body').scrollTop = 0;
-      };
-      old.before(piece, overview); cards.cut(piece);
-    }
-    const word = t(overview.getAttribute('aria-expanded') === 'true' ? 'look.side.shut' : 'promptQueue.row.details');
-    if (overview.textContent !== word) overview.textContent = word;
-    column.setAttribute('data-look-asked', item.id);
-  }
   /* ───── the card above the box ───── */
   const above = () => (steward() ? $('stewardAbove') : doc.querySelector('.chat-pane .look-above')), field = () => $(steward() ? 'stewardComposerInput' : 'promptInput');
   function seatCard(item) {
@@ -135,8 +108,7 @@ export function createAskSeats(own) {
   }
   const pressed = event => ({ key: event.key, keyCode: event.keyCode, repeat: event.repeat, isComposing: event.isComposing, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey, preventDefault: () => event.preventDefault() });
   let returned = null;
-  function focusComposer(guardEnter) {
-    const box = field();
+  function focusComposer(guardEnter, box = field()) {
     if (guardEnter) returned = { box, at: Date.now() };
     box?.focus({ preventScroll: true });
   }
@@ -153,26 +125,26 @@ export function createAskSeats(own) {
 
   /* ───── all of them ───── */
   function repaint() {
-    const now = here(), side = steward() ? columnId() : '', where = `${steward()} ${now}`;
+    const now = here(), where = `${doc.documentElement.getAttribute('data-shell-mode')} ${now}`;
     if (where !== shown) {
       shown = where; opened = ''; selected = '';
       if (steward()) opening = '';
       else if (byId(opening)?.sessionId === now) { selected = opening; opening = ''; }
     }
-    if (opened && (!byId(opened) || [now, side].includes(byId(opened).sessionId))) opened = '';
-    seatInTalk(isNextLook() ? first(now) : null); seatBeside(isNextLook() ? first(side) : null);
+    if (opened && (!byId(opened) || byId(opened).sessionId === now)) opened = '';
+    seatInTalk(isNextLook() ? first(now) : null);
     if (isNextLook()) {
       const deadlines = steward() ? welcome.paint(list) : null;
       // Suppress duplicates across the report, except for urgent rows outside the feed viewport.
       const listed = steward() ? welcome.visible(true) : [];
       const shownIds = new Set(listed.map(slot => slot.row.id));
       const shownThreads = new Set(listed.map(slot => slot.row.sessionId));
-      const asks = list.filter(item => ![now, side].includes(item.sessionId) && !shownIds.has(item.id)).map(item => ({ id: item.id, sessionId: item.sessionId, name: own.title(item) || t('promptQueue.thread.unknown'), says: cards.inShort(item), since: item.requestedAt, until: deadlines?.get(item.id) || item.deadlineAt }));
-      knock.paint(knock.who(asks, steward() ? side : now, !steward()).filter(one => one.later || one.does === 'answer' || !shownThreads.has(one.sessionId)), opened);
+      const asks = list.filter(item => item.sessionId !== now && !shownIds.has(item.id)).map(item => ({ id: item.id, sessionId: item.sessionId, name: own.title(item) || t('promptQueue.thread.unknown'), says: cards.inShort(item), since: item.requestedAt, until: deadlines?.get(item.id) || item.deadlineAt }));
+      knock.paint(knock.who(asks, now, !steward()).filter(one => one.later || one.does === 'answer' || !shownThreads.has(one.sessionId)), opened);
     } else knock.leave();
     seatCard(isNextLook() ? byId(opened) : null);
     cards.checkPictures();
-    const item = isNextLook() && first(now || side), step = item && cards.step(item);
+    const item = isNextLook() && first(now), step = item && cards.step(item);
     if (target?.item !== item || target?.step !== step) {
       target = item ? { item, step, since: Date.now() } : null;
       if (item) lastByThread.set(item.sessionId, { id: item.id, type: item.type });
@@ -190,7 +162,7 @@ export function createAskSeats(own) {
   }
   // The piece has changed by what the person did in it: the next question stands in the same place, a list has opened. The keyboard stays with it, on its name and on no answer.
   function changed({ stepped = null, opened: grown = null } = {}) {
-    const where = stepped && [card?.children[1], talk?.firstChild, beside, ...welcome.cards()].find(one => one?.isConnected && one.dataset.id === stepped.id && (one.contains(doc.activeElement) || one.parentNode === card && doc.activeElement === card));
+    const where = stepped && [card?.children[1], talk?.firstChild, ...welcome.cards()].find(one => one?.isConnected && one.dataset.id === stepped.id && (one.contains(doc.activeElement) || one.parentNode === card && doc.activeElement === card));
     repaint();
     if (where) (where.parentNode === card ? card : where).focus({ preventScroll: true });
     if (!grown) return;
@@ -201,21 +173,21 @@ export function createAskSeats(own) {
       if (over > 0) box.scrollTop += over;
     }
   }
-  const seatFor = id => [card, talk?.firstChild, beside].find(one => one?.dataset.id === id);
+  const seatFor = id => [card, talk?.firstChild].find(one => one?.dataset.id === id);
   // said: the answer. no: a step was refused. left: a service asked, and the person did not want to answer. gone: it was settled elsewhere already.
   function answered(item, { said = '', selected, no = false, left = false, gone = false } = {}) {
-    const elsewhere = opened === item.id, lostFocus = doc.activeElement === doc.body && seatFor(item.id), name = own.title(item) || t('promptQueue.thread.unknown');
+    const elsewhere = opened === item.id, lostFocus = doc.activeElement === doc.body && seatFor(item.id), inTalk = lostFocus && lostFocus === talk?.firstChild, name = own.title(item) || t('promptQueue.thread.unknown');
     if (elsewhere) opened = '';
     welcome.answered(item, { said: item.type === 'permission' ? cards.wordsOf(item)[no ? 'no' : 'yes'] : said, selected, gone });
     own.settle(item);
     if (elsewhere && !gone) knock.say(no ? t('look.ask.toldNo', { name }) : left ? t('look.ask.toldLeft', { name }) : said ? t('look.ask.told', { name, answer: shortName(said) }) : t('look.ask.toldYes', { name }));
-    if (lostFocus) focusComposer(elsewhere);
+    if (lostFocus) focusComposer(elsewhere, inTalk ? $('promptInput') : undefined);   // the box of the thread that asked, also beside the steward
   }
   // While somebody is at a question, its time does not run out (04 extendUserQuestion). Nobody at the computer and nothing begun: it does.
   function beat() {
     if (!list.some(item => item.type === 'question' && item.deadlineAt > 0)) { clearInterval(heart); heart = null; return; }
     if (!isNextLook()) return;   // the window of the page of today does it itself
-    for (const id of new Set([talk, card, beside, ...(steward() ? welcome.visible().map(s => s.card) : [])].filter(visible).map(one => (one === talk ? talk.firstChild : one).dataset.id))) {
+    for (const id of new Set([talk, card, ...(steward() ? welcome.visible().map(s => s.card) : [])].filter(visible).map(one => (one === talk ? talk.firstChild : one).dataset.id))) {
       const item = byId(id); if (!item || item.type !== 'question' || !(item.deadlineAt > 0) || !(own.attending() || cards.begun(id) || item.sessionId === here() && $('promptInput').value.trim())) continue;
       own.api('/api/question/heartbeat', { method: 'POST', body: JSON.stringify({ sessionId: item.sessionId, questionId: id }) }).then(got => { const next = Number(got?.deadlineAt) || 0; if (next > 0) item.deadlineAt = next; }).catch(() => {});
     }
@@ -225,7 +197,7 @@ export function createAskSeats(own) {
   function forget(id) {
     if (opening === id) opening = '';
     // The stream can settle the question before the answer request returns.
-    if (seatFor(id)?.contains(doc.activeElement)) focusComposer(card?.dataset.id === id);
+    const seat = seatFor(id); if (seat?.contains(doc.activeElement)) focusComposer(card?.dataset.id === id, seat === card ? undefined : $('promptInput'));
     cards.forget(id);
     // A draft follows its thread. Only the prompt it could answer counts, even while away.
     const last = lastByThread.get(byId(id)?.sessionId);
@@ -261,7 +233,7 @@ export function createAskSeats(own) {
     const all = questionsOf(target.item.payload);
     return all.length === 1 && isPlain(all) && (modeOfQuestion(all[0]) === 'text' || all[0].allowOther !== false) ? [target.item.id] : [];
   };
-  // Esc belongs to what lies on top: the list behind the number first, then the card, then everything below (the steward's column has an Esc of its own).
+  // Esc belongs to what lies on top: the list behind the number first, then the card, then everything below (the thread beside the steward has an Esc of its own).
   doc.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-menu:not([hidden]), .look-queue:not([hidden]), .steward-chip-menu:not([hidden]), .app-shell.tools-open')) return;
     const inCard = visible(card), piece = inCard ? card.querySelector('.is-permit') : event.target?.closest?.('.look-asked.is-permit');
@@ -291,11 +263,10 @@ export function createAskSeats(own) {
   });
   globalThis.addEventListener('i18n:change', () => { if (isNextLook()) repaint(); });
   if (globalThis.MutationObserver) {
-    new MutationObserver(() => repaint()).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
-    const box = $('messages'), column = $('stewardDrawer');
+    onSight(() => repaint());
+    const box = $('messages');
     if (frame) new MutationObserver(refreshVisible).observe(frame, { attributes: true, attributeFilter: ['class'] });
     if (box) new MutationObserver(() => { if (talk && first(here()) && isNextLook() && box.lastElementChild !== talk) repaint(); }).observe(box, { childList: true });
-    if (column) new MutationObserver(() => repaint()).observe(column, { attributes: true, attributeFilter: ['hidden', 'data-session-id'] });
   }
 
   return Object.freeze({
@@ -305,13 +276,13 @@ export function createAskSeats(own) {
     open(item) {
       cards.uncover();
       doc.querySelector('.steward-decisions-modal')?.__cancel?.();
-      if (item.sessionId === here() || steward() && item.sessionId === columnId()) { selected = item.id; repaint(); }
-      const seat = item.sessionId === here() ? talk?.firstChild : steward() && item.sessionId === columnId() ? beside : null;
+      if (item.sessionId === here()) { selected = item.id; repaint(); }
+      const seat = item.sessionId === here() ? talk?.firstChild : null;
       if (seat) { seat.scrollIntoView({ block: 'nearest' }); seat.focus({ preventScroll: true }); return; }
       opened = item.id; repaint(); card?.focus({ preventScroll: true });
     },
     escape() { if (!visible(card)) return false; close(true); return true; },
-    // What stands in front of the person now; the column says so itself (js/interaction-prompts.js viewingCandidates).
+    // What stands in front of the person now.
     viewing() {
       const ids = [];
       if (visible(talk)) ids.push(here());

@@ -11,8 +11,8 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
 (async () => {
   let w;
   try {
-    w = await openAskingThreads({ ok, prefix: 'ruyi-next-return-' });
-    const { fx, ids, run, asked, until, piece } = w;
+    w = await openAskingThreads({ ok, prefix: 'ruyi-next-return-', waiting: [[HOME, '图'], [DUTY, '两短问'], [SCAN, '删']] });
+    const { fx, ids, asked, until, piece } = w;
     const line = title => '.look-return-wait[data-thread="' + ids[title] + '"]';
     const press = async selector => {
       await piece(`const b = document.querySelector('${selector}'); b.focus(); return document.activeElement === b`);
@@ -21,9 +21,8 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     const positions = () => piece(`return [...document.querySelectorAll('.look-return-title,.look-return-wait,.look-return-one,#stewardComposer')].map(node => {
       const r = node.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }).join('|')`);
     await fx.setLens('classic');
-    for (const [title, kind] of [[HOME, '图'], [DUTY, '两短问'], [SCAN, '删']]) {
-      run(title, kind); ok(Boolean(await asked(title)), 'Waiting for ' + title);
-    }
+    for (const title of [HOME, DUTY, SCAN]) ok(Boolean(await asked(title)), 'Waiting for ' + title);
+    await fx.resize(1440, 520);   // the report is taller than the page
     await fx.setLens('steward');
     const pics = line(HOME) + ' .look-pic img', short = line(DUTY) + ' .look-choice', files = line(SCAN) + ' > .look-word';
     // The old report stays on screen while the visit loads, including its already complete pictures.
@@ -34,6 +33,15 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     ok(await until(`${ready} && document.querySelectorAll('${pics}').length === 3 && document.querySelectorAll('${short}').length === 2`), 'Three pictures and two short answers in the report');
     ok(await piece(`return !document.querySelector('.look-return-one[data-thread="${ids['产品页翻译']}"]')`), 'The untouched thread stays out of the report');
     await sleep(750);
+    const where = () => piece(`const feed = $('stewardFeed'), head = document.querySelector('.look-return-title').getBoundingClientRect(), box = feed.getBoundingClientRect();
+      return { top: Math.round(feed.scrollTop), tall: feed.scrollHeight - feed.clientHeight, shown: head.top >= box.top - 1 && head.bottom <= box.bottom };`);
+    const came = await where();
+    ok(came.tall > 100 && came.shown, 'Coming to the page shows the greeting first ' + JSON.stringify(came));
+    await piece(`$('stewardFeed').scrollTop = 90; return true`); await sleep(300);
+    await fx.setLens('classic'); await fx.setLens('steward'); await waitForPictures(); await sleep(750);
+    const again = await where();
+    ok(Math.abs(again.top - 90) <= 2, 'Coming back in the same visit keeps the place ' + JSON.stringify(again));
+    await fx.resize(1440, 900); await piece(`$('stewardFeed').scrollTop = 0; return true`); await sleep(750);
     ok(await piece(`return !$('stewardAbove').querySelector('.look-knock')?.checkVisibility() && document.querySelector('.look-return-title').textContent.includes('三件等你')`), 'Visible requests do not knock again');
     await press('.look-steward-name .look-name');
     ok(await until(`!$('lookStewardMenu').hidden && document.activeElement === $('stewardDecisionsBtn')`), 'Enter opens the steward menu on Decisions');
@@ -98,14 +106,14 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
         const before = await positions();
         await fx.enter();
         if (width === 375) await press(`#railList li[data-session-id="${ids[SCAN]}"] .steward-board-thread-title`);
-        ok(await until(`$('stewardDrawer').checkVisibility({visibilityProperty:true}) && $('stewardDrawer').dataset.sessionId === '${ids[SCAN]}' && $('stewardDrawer').querySelectorAll('.look-names > span').length === 4`), width + ' one selected request beside the conversation');
+        const there = `document.documentElement.hasAttribute('data-beside') && window.state.currentSession?.id === '${ids[SCAN]}'`;
+        ok(await until(`${there} && document.querySelectorAll('#messages .look-names > span').length >= 4 && document.querySelectorAll('.look-asked[data-id]').length`), width + ' the thread of one selected request beside the conversation');
         await sleep(400);
         const during = await positions();
-        await press('.look-show-thread'); await fx.escape();
-        ok(await until(`$('stewardDrawer').querySelector('.look-show-thread')?.getAttribute('aria-expanded') === 'false' && document.activeElement.matches('.look-show-thread')`), width + ' first Escape closes thread details');
         await fx.escape(); await sleep(400);
-        ok(await piece(`return document.activeElement.matches('${opener}') && !$('stewardDrawer').checkVisibility({visibilityProperty:true})`) &&
-          before === during && before === await positions(), width + ' second Escape restores the opener and the conversation stays put');
+        const back = await piece(`return [document.activeElement.matches('${opener}'), !document.documentElement.hasAttribute('data-beside'), document.activeElement.id || document.activeElement.className]`), after = await positions();
+        // As narrow as a phone the thread covers the conversation: it may lie elsewhere meanwhile, and is back at its place.
+        ok(back[0] && back[1] && (width === 375 || before === during) && before === after, width + ' Escape restores the opener and the conversation stays put ' + JSON.stringify([back, before === during || [before, during], before === after || after]));
       }
     }
     await fx.resize(1440, 900); await sleep(750);

@@ -1,15 +1,15 @@
 'use strict';
 import { isNextLook, LOOK_EVENT } from './look.js';
 import { openLookSettings } from './look-settings.js';
-import { helpersItem, SIDE_DRAWER } from './look-talk.js';
-import { providerModels, bindModelSelect } from './model-catalog.js';
+import { helpersItem, SIDE_DRAWER, sideLiesOver } from './look-talk.js'; import { onSight } from './beside.js';
+import { providerModels, bindModelSelect, modelName, enabledServices, serviceName } from './model-catalog.js';
 import { providerForSelectedModel } from './model-protocol-selection.js';
 import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.js';
 
 // EC-D：命令面板、模型/能力弹层、模态、页签与工具栏布局领域。
 import { state } from './state.js';
 import { api } from './net.js';
-import { $, el, fmtTokens, parseContextWindow, toast, chatProviders, dropHiddenSearch, hiddenRailSearch } from './util.js';
+import { $, el, fmtTokens, parseContextWindow, showShort, toast, chatProviders, dropHiddenSearch, hiddenRailSearch } from './util.js';
 import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js'; import { createSettingsUnsaved } from './settings-unsaved.js';
 import { followSemanticRuntimeStatus, paintSemanticStatus, showComponentEntryGap } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
@@ -27,7 +27,7 @@ import { openSharedOnboarding } from './onboarding-wizard.js';
 // 每个 Agent CLI 的思考强度档位、压缩缺省项文案、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { AGENT_CLI_DEFAULT_ID, agentCliMeta, offeredAgentCli } from './agent-cli-registry.js';
 import { EFFORT_ORDER, effortForThread, effortName } from './thread-effort.js';
-import { modelRows, modelStateOf, noteFirstChoice } from './model-choice.js';
+import { modelRows, modelStateOf, newTaskPatch, noteFirstChoice } from './model-choice.js';
 import { claudeCodeHidden, showClaudeLeftBehind } from './claude-code-use.js';
 import { adoptInAllChips } from './steward-chips.js';
 import { rankPalette } from './command-palette.js';
@@ -64,6 +64,23 @@ function makeEffortControl({ providerMode, row, levels, current }) {
   select.value = current;
   control.appendChild(select);
   return { control, select };
+}
+
+// Every model of every service, for a list that has no groups.
+function modelsOfAllServices() {
+  const services = enabledServices(chatProviders(state.config));
+  return services.flatMap(provider => {
+    const service = serviceName(services, provider);
+    return providerModels(provider).map(model => ({ id: provider.id + String.fromCharCode(31) + model.id, label: service + ' / ' + model.label }));
+  });
+}
+// Which model it is that has this much room, and who says so.
+function modelAndLimit(route, src) {
+  const name = modelName(chatProviders(state.config), route, t('common.default')), line = el('div', 'ctx-pop-src muted');
+  const says = model => `${t('ctx.currentModel', { model })} · ${t('ctx.limitSource', { src })}`;
+  line.title = name.full;
+  showShort(line, says(name.text), says(name.full));
+  return line;
 }
 
 export function createNavigationControlsDomain({
@@ -225,6 +242,7 @@ function renderPalette() {
     const item = el('div', `palette-item ${selected ? 'sel' : ''}`);
     item.id = 'paletteItem' + i; item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(selected));
     if (a.state) item.dataset.state = a.state;
+    if (a.modelTitle) { item.title = a.modelTitle; item.setAttribute('aria-label', [a.label, a.modelId, a.hint].filter(Boolean).join(' · ')); }
     item.append(el('span', 'p-label', a.label), el('span', 'p-hint', a.hint));
     item.onclick = () => { closeModal('paletteModal'); a.run(); };
     list.appendChild(item);
@@ -294,8 +312,8 @@ function switchModel(providerId, modelId) { return setEngineModel(providerId, mo
 async function setEngineModel(providerId, modelId, scope) {
   let pid = providerId || '';
   if (pid && pid !== 'claude-cli' && modelId) {
-    const { provider, protocol } = providerForSelectedModel(chatProviders(state.config), pid, modelId);
-    if (!provider) { toast(t('modelMenu.noProtocolEndpoint', { model: modelId, protocol }), 'err'); return; }
+    const { provider, protocol } = providerForSelectedModel(enabledServices(chatProviders(state.config)), pid, modelId);
+    if (!provider || provider.id !== pid) { toast(t('modelMenu.noProtocolEndpoint', { model: modelName(chatProviders(state.config), { model: modelId, providerId: pid }).full, protocol }), 'err'); return; }
     pid = provider.id;
   }
   const agentMeta = currentEngineMeta();
@@ -305,8 +323,8 @@ async function setEngineModel(providerId, modelId, scope) {
     ? { engine: 'openai', providerId: pid, model: modelId || '' }
     : { engine: 'agent', agentCliType: routeCli !== AGENT_CLI_DEFAULT_ID ? routeCli : globalCli, model: modelId || '' };
   // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）。
-  const patch = scope !== 'new' ? null : pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model: modelId || '' } } }
-    : { activeProvider: 'claude-cli', agentCliType: engineRoute.agentCliType, model: modelId || '' };
+  const forNew = scope !== 'thread', patch = !forNew ? null : isNextLook() && newTaskPatch(state.config, engineRoute, scope === 'always') || (pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model: modelId || '' } } }
+    : { activeProvider: 'claude-cli', agentCliType: engineRoute.agentCliType, model: modelId || '' });
   const wasNone = modelStateOf(null, state.config) === 'none';
   if (scope === 'thread') {
     try {
@@ -317,7 +335,7 @@ async function setEngineModel(providerId, modelId, scope) {
     }
   }
   state.shownUsage = null;
-  const routeKey = `${pid || 'agent'}\u0000${modelId || ''}`;
+  const routeKey = JSON.stringify([engineRoute.engine, engineRoute.providerId || engineRoute.agentCliType, modelId || '']);
   // The previous /api/status and usage row belong to the old route. Clear only the resolved denominator;
   // the numerator remains useful and ctxWindow now rejects a route-mismatched usage limit.
   if (state.status) state.status.contextWindowResolved = null;
@@ -334,16 +352,17 @@ async function setEngineModel(providerId, modelId, scope) {
     api(statusUrl).then(fresh => {
       const nowMeta = currentEngineMeta();
       const nowPid = isProviderMode() ? String(nowMeta.providerId || '') : '';
-      if (`${nowPid || 'agent'}\u0000${currentModelId() || ''}` !== routeKey) return;
+      if (JSON.stringify([nowPid ? 'openai' : 'agent', nowPid || nowMeta.agentCliType, currentModelId() || '']) !== routeKey) return;
       if (state.status) state.status.contextWindowResolved = fresh && fresh.contextWindowResolved;
       updateContextMeter();
     }).catch(() => {});
   }
   refreshModels(); // silent enrich for the newly-active engine
   const provider = (state.config?.providers || []).find(p => p.id === pid);
-  const chosen = { engine: provider ? provider.label || provider.id : agentCliMeta(engineRoute.agentCliType).label, model: modelId || t('provider.defaultModel') };
-  if (scope === 'new' || first) toast(t(first ? 'palette.switched.first' : 'palette.switched.new', chosen), 'ok');
-  else toast(t('palette.switched.thread', chosen), 'ok', { label: t('stewardShell.chips.setAsDefault'), onClick: () => { void setEngineModel(providerId, modelId, 'new'); } });
+  const name = modelName(chatProviders(state.config), engineRoute, t('provider.defaultModel'));
+  const chosen = { engine: provider ? name.service : agentCliMeta(engineRoute.agentCliType).label, model: name.label };
+  if (forNew || first) toast(t(first ? 'palette.switched.first' : 'palette.switched.new', chosen), 'ok');
+  else toast(t('palette.switched.thread', chosen), 'ok', { label: t('stewardShell.chips.setAsDefault'), onClick: () => { void setEngineModel(providerId, modelId, 'always'); } });
 }
 // 第44波: 删除 Claude 引擎下的自定义模型(extraModels 的 "id|label" 条目 ∪ knownModels 记忆条目)——之前只增不删,
 // 列表越用越脏。若删的是当前选中模型,一并重置为「默认」。写一次 POST /api/config,再静默刷新列表。
@@ -544,7 +563,7 @@ function openContextPopover() {
         read: fmtTokens(cache.read), input: fmtTokens(cache.input), pct: ratio, calls: cache.calls,
       })));
     }
-    wrap.appendChild(el('div', 'ctx-pop-src muted', `${t('ctx.currentModel', {model: currentModelId() || t('common.default')})} · ${t('ctx.limitSource', {src: srcLabel})}`));
+    wrap.appendChild(modelAndLimit({ ...currentEngineMeta(), model: currentModelId() }, srcLabel));
     // v1.4.1: 端点未报告真实上限时(名称推测),明确提示可能不准 + 手动锁定仅对当前模型生效。
     if (manual <= 0 && srcLabel === t('ctx.sourceLabel.guessed')) {
       wrap.appendChild(el('div', 'ctx-pop-hint muted', t('ctx.pop.hint')));
@@ -591,8 +610,7 @@ function openContextPopover() {
     const selectedProvider = String(state.config?.compactProviderId || '');
     const selectedModel = String(state.config?.compactModel || '');
     bindModelSelect(compactSelect, {
-      models: () => chatProviders(state.config).filter(p => p.enabled !== false).flatMap(provider =>
-        providerModels(provider).map(model => ({ id: provider.id + String.fromCharCode(31) + model.id, label: (provider.label || provider.id) + ' / ' + model.label }))),
+      models: modelsOfAllServices,
       value: selectedProvider && selectedModel ? selectedProvider + String.fromCharCode(31) + selectedModel : '',
       emptyLabel: defaultName, labelOnly: true,
     });
@@ -853,7 +871,7 @@ function openModal(id) {
   bd.classList.remove('hidden');
   if (id === 'settingsModal') { settingsHold ||= createSettingsUnsaved({ showTab: name => switchSettingsTab(name) });
     fillSettings();
-    if (isNextLook()) openLookSettings(bd, state, switchSettingsTab, onSettingsWritten, refreshSettingsStatus, patch => saveConfigPartial(patch));
+    if (isNextLook()) openLookSettings(bd, state, switchSettingsTab, onSettingsWritten, refreshSettingsStatus, patch => saveConfigPartial(patch), later => closeModal(id, later));
     else { switchSettingsTab(state._settingsTab || 'basic'); void refreshSettingsStatus(); }
   }
   const panel = bd.querySelector('.modal, .palette');
@@ -1115,7 +1133,7 @@ globalThis.document?.addEventListener(LOOK_EVENT, () => {
   restoreRightWidth();
   if (!isNextLook()) refreshActiveTool();
   if (document.querySelector('#messages .empty-state')) updateEngineDependentUI();   // the page of a new task is another one there
-});
+}); onSight(() => { if (!isNextLook() || state._rightTier !== 'full') return; const before = state._preFullTier; applyRightWidth('full', false); state._preFullTier = before; });   // beside the steward it is never wider than its column; in the workbench it is again
 // Ensure the tool pane is visible (used by "open MCP inspector" / "体检" entry points), respecting
 // which mechanism applies at the current width.
 function openToolPane() {
@@ -1264,7 +1282,7 @@ function initRightResize() {
 
 function inOverview() { return isNextLook() && $('toolPane')?.dataset.sideView !== 'tool'; }
 // Both entries use the same drawer threshold. Only a desktop choice persists.
-function isNarrow() { return window.matchMedia(isNextLook() ? SIDE_DRAWER : '(max-width: 1180px)').matches; }
+function isNarrow() { return isNextLook() ? sideLiesOver() : window.matchMedia('(max-width: 1180px)').matches; }
 const sideKey = name => (isNextLook() ? 'wcw.next.' : 'wcw.') + name;
 function rememberTools(shell) {
   try { localStorage.setItem(sideKey('toolsCollapsed'), shell.classList.contains('tools-collapsed') ? '1' : '0'); } catch {}

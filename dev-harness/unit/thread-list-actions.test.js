@@ -315,3 +315,59 @@ test('the small rows of the column speak the language of the page', async () => 
   const say = document.querySelector('.steward-now-thread[data-session-id="b"] .steward-now-thread-say').textContent;
   assert.match(say, /letter\.docx/); assert.doesNotMatch(say, /[\u4e00-\u9fff]/);
 });
+
+test('a repaint looks up a model name only for the lines that print it', async () => {
+  await open({ rows: ['a', 'b', 'c'].map(id => row(id)) });
+  let asked = 0;
+  const models = [{ id: 'm', label: 'Model M' }], provider = { id: 'p', label: 'P', model: 'm', get models() { asked += 1; return models; } };
+  state.config = { ...state.config, providers: [provider] };
+  board.renderRail();
+  assert.deepEqual([asked, rail('[data-chip="model"]')], [0, null]);
+  state.sessions = state.sessions.map(one => (one.id === 'b' ? { ...one, permissionMode: 'plan', updatedAt: new Date().toISOString() } : one));
+  board.renderRail();
+  assert.ok(asked > 0);
+  assert.match(rowOf('b').querySelector('[data-chip="model"]').textContent, /Model M/, 'a line with a choice of its own says it');
+  assert.equal(rowOf('a').querySelector('[data-chip="model"]'), null);
+});
+
+// The new look leaves many threads out of the list (folded, older). What goes on in one of them is no reason to draw all the others again, twice a second;
+// and the session of a row is looked up, not searched for in all the sessions.
+test('new look: a thread without a line that says something does not draw the whole list each time; one drawing reads each session a few times', async () => {
+  const heard = [], says = (sessionId, iterations) => heard.forEach(work => work({ sessionId, tool: 'bash', iterations }));
+  document.documentElement.setAttribute('data-look', 'next'); page.add('button', 'railArchivedBtn'); let reads = 0; const N = 120;
+  try {
+    const rows = Array.from({ length: N }, (_, at) => row('s' + at, { seenTurnSeq: 2, updatedAt: old(at) }));
+    const sessions = rows.map(item => { const one = session(item.sessionId, { title: item.title }); delete one.id; return Object.defineProperty(one, 'id', { enumerable: true, get() { reads += 1; return item.sessionId; } }); });
+    await open({ rows, sessions }); board.setEventStream({ on: (name, work) => { if (name === 'thread.live') heard.push(work); } }); assert.ok(rowOf('s0')); assert.equal(rowOf('s100'), null, 'older, and not asked for'); assert.ok(heard.length);
+    document.dispatchEvent(new globalThis.CustomEvent('ruyi:rail')); await page.wait(5); reads = 0; board.syncRail(); board.renderRail(); const once = reads; assert.ok(once <= N * 8, `${once} reads for ${N} sessions`);
+    says('s100', 1); await page.wait(20); says('s100', 1); reads = 0; for (let n = 2; n < 12; n += 1) says('s100', n); assert.equal(reads, 0, `${reads} reads for ten words`);
+  } finally { document.documentElement.removeAttribute('data-look'); }
+});
+
+// The list does not change while a menu is open. So a thread may have begun to run although its line says that it rests: "delete" is then meant for a resting one.
+test('"Delete" means the thread as its line shows it: one at rest is deleted only if it still rests, and once more if the person insists', async () => {
+  await open({ rows: [row('a', { title: 'Letter' }), row('b', { activeTurn: true, aggregateState: 'running' })] }); const domain = await sessions(); void domain;
+  const answer = page.api, asked = () => page.calls.filter(one => one.method === 'DELETE').map(one => [one.url.split('/').pop(), one.body]), remove = async id => { openMenu(id); rowOf(id).querySelector('[data-session-action="delete"]').click(); await page.wait(30); document.body.click(); await page.wait(10); };
+  page.api = (url, options) => { const body = JSON.parse(options.body || '{}'); return options.headers?.['x-http-method'] === 'DELETE' && body.resting ? new Response(JSON.stringify({ ok: false, error: { code: 'session.at_work', params: {}, message: 'at work' } }), { status: 409, headers: { 'content-type': 'application/json' } }) : answer(url, options); };
+  openMenu('a'); server.rows = [row('a', { title: 'Letter', activeTurn: true, aggregateState: 'running' }), server.rows[1]]; await board.refreshBoard(); await page.wait(10);
+  rowOf('a').querySelector('[data-session-action="delete"]').click(); await page.wait(30);
+  assert.deepEqual(asked(), [['a', { resting: true, turnSeq: 2 }]]); assert.ok(rowOf('a')); assert.match(document.getElementById('toastTray').textContent, /session.at_work/);
+  document.body.click(); await page.wait(10); await remove('b'); assert.deepEqual(asked().at(-1), ['b', {}], 'this one is shown running: it is meant');
+  await remove('a'); assert.deepEqual(asked().at(-1), ['a', {}], 'the person was told, and insists');
+});
+
+test('a thread that went on, or that cannot be read, is looked at again with each press; a second press while the first is on its way does nothing', async () => {
+  await open({ rows: [row('went', { title: 'Letter' })] }); const domain = await sessions(), bodies = () => page.calls.filter(one => one.method === 'DELETE').map(one => one.body), answer = page.api; let code = 'session.unread_now', go = null;
+  page.api = (url, options) => (options.headers?.['x-http-method'] === 'DELETE' ? (code ? new Response(JSON.stringify({ ok: false, error: { code, params: {}, message: 'no' } }), { status: 409, headers: { 'content-type': 'application/json' } }) : new Promise(done => { go = () => done({ ok: true }); })) : answer(url, options));
+  const press = () => domain.removeSession('went', { resting: true, turnSeq: 2 });
+  assert.equal(await press(), 'session.unread_now'); code = 'session.went_on'; assert.equal(await press(), 'session.went_on'); code = 'session.at_work'; assert.equal(await press(), 'session.at_work');
+  assert.deepEqual(bodies(), Array.from({ length: 3 }, () => ({ resting: true, turnSeq: 2 })), 'none of them is meant as "whatever it does"');
+  code = ''; const first = press(); await page.wait(5); assert.equal(await press(), 'pending'); assert.deepEqual(bodies().slice(3), [{}], 'the person was told that it is at work, and insists'); go(); assert.equal(await first, true);
+});
+
+test('several at once: one request, each thread is gone for itself, and without an answer the list says which are', async () => {
+  const ids = Array.from({ length: 60 }, (_, n) => 't' + n); await open({ rows: ids.map(id => row(id)) }); const domain = await sessions(), gone = [], answer = page.api, heard = event => gone.push(event.detail.id); document.addEventListener('ruyi:thread-gone', heard); let parts = 0;
+  page.api = (url, options) => { if (url !== '/api/session/remove') return answer(url, options); parts += 1; const asked = JSON.parse(options.body).threads.map(one => one.sessionId); server.sessions = server.sessions.filter(one => one.id === 't3' || one.id === 't55' || !asked.includes(one.id)); if (parts === 2) throw new Error('cut off'); return { ok: true, done: asked.filter(id => id !== 't3'), left: [{ sessionId: 't3', reason: 'unseen' }] }; };
+  const got = await domain.removeThreads(ids.map(id => ({ id, turnSeq: 2 }))); document.removeEventListener?.('ruyi:thread-gone', heard);
+  assert.equal(parts, 2); assert.equal(got.gone.length, 58); assert.deepEqual(got.stays, [{ id: 't3', reason: 'unseen' }, { id: 't55', reason: 'failed' }]); assert.deepEqual(new Set(gone), new Set(got.gone)); assert.equal(state.sessionRemoval.pending.size, 0);
+});

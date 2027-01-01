@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 90,
+  "count": 92,
   "lifecycleCounts": {
-    "dedicated-exemption": 28,
+    "dedicated-exemption": 29,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 40
+    "shared-lifecycle": 41
   },
   "entries": [
     {
@@ -449,14 +449,14 @@
       "pattern": "<data>/sessions/_second-folders-v1.json",
       "owner": "03ab-second-folder.js",
       "anchor": "_second-folders-v1.json",
-      "schema": "object / schema 1 ({threads:{<id>:{path, real, edit, at, earlier:[real]}}})",
+      "schema": "object / schema 1 ({threads:{<id>:{folders:[{path, real, edit, at}], earlier:[real], path, real, edit, at}}})",
       "writePrimitive": "DurableJsonStore -> atomicWriteJson; one chain, the file read anew before each change",
       "corruption": "damaged: kept as .corrupt, nobody has a second folder; unreadable just now: the change is refused",
-      "capacity": "5000 threads, 8 earlier folders each",
+      "capacity": "5000 threads, 200 folders and 200 earlier places each",
       "cache": "write-through process cache",
       "recovery": "none; a deleted thread takes its row along",
       "lifecycle": "shared-lifecycle",
-      "exemptionReason": "beside the threads, so that a copy or an import cannot bring it along; 3.3 leaves the file alone"
+      "exemptionReason": "beside the threads, so that a copy or an import cannot bring it along; 3.5 knows one folder only: it reads the four fields beside the list, which repeat a read only folder if there is any, else the first; what it writes has no list, and then that one is all there is"
     },
     {
       "id": "session-fulltext-state",
@@ -513,6 +513,20 @@
       "recovery": "restore exact authenticated bytes; owner re-encodes missing or mismatched windows in the background",
       "lifecycle": "regenerable-exemption",
       "exemptionReason": "derived embeddings of sealed conversation text remain required encrypted storage; regenerable by re-encoding"
+    },
+    {
+      "id": "session-removal-marker",
+      "pattern": "<data>/sessions/<id>.json.gone",
+      "owner": "02-session-store.js",
+      "anchor": "'.gone'",
+      "schema": "the former head of a thread that is being deleted, under another name; its content is not read",
+      "writePrimitive": "one rename of the head inside the write chain of the thread, before anything else of it is deleted",
+      "corruption": "not read, so damage changes nothing",
+      "capacity": "one per thread that is being deleted",
+      "cache": "none",
+      "recovery": "the next start deletes what is left of that thread and then this file; with a new head of the same name only this file",
+      "lifecycle": "dedicated-exemption",
+      "exemptionReason": "single rename is the commit point of a deletion"
     },
     {
       "id": "session-v1-backup",
@@ -961,6 +975,20 @@
       "recovery": "found out again: list of models, name, one try",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "small cache beside the settings; a choice of the person stays in config.json"
+    },
+    {
+      "id": "service-states",
+      "pattern": "<data>/service-states.json",
+      "owner": "13ce-service-states.js",
+      "anchor": "'service-states.json'",
+      "schema": "object / schema 1 (services.<id of a service>: ok, at, and after a failure its class and the number of the HTTP answer; no address, no words of the service)",
+      "writePrimitive": "DurableJsonStore (quarantine:false) -> atomicWriteJson",
+      "corruption": "missing, damaged or of another schema = nothing is known of any service",
+      "capacity": "200 services; written when the outcome changes, otherwise once an hour at most",
+      "cache": "process cache",
+      "recovery": "known again after the next turn or test",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "small cache beside the settings"
     },
     {
       "id": "motion-drag",

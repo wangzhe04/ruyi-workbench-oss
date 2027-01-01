@@ -1132,6 +1132,8 @@ const STEWARD_TOOL_HANDLERS = {
   steward_memory_write: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.memoryWrite(args, ctx) },
   steward_memory_veto: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.memoryVeto(args, ctx) },
   steward_memory_search: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.memorySearch(args, ctx) },
+  steward_thread_memories: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.threadMemories(args, ctx) },   // 13k1
+  steward_thread_memory_set: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.threadMemorySet(args, ctx) },
   steward_agreement: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.agreement(args, ctx) },   // 170-6
   // 116-2e:设置族两个 + 内容管理三个。与上面 21 个同一纪律 —— 只写一行 StewardHooks.<键>(args, ctx),
   // handler 体里零 require、零 13g 内部符号(steward-tools.static ② 的机器判据)。
@@ -1822,7 +1824,7 @@ async function fileToolBatch(operation, args, ctx) {
   const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
   const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); if (write) { const bad = invalidNameFailure(p); if (bad) fail(bad.code, bad.error); } return g.absPath || p; };
   const workspaceRaw = await fileToolWorkspaceDir(ctx);
-  const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw), second = SecondFolderHooks.root?.(ctx?.session, ctx?.config);
+  const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw), additional = SecondFolderHooks.roots?.(ctx?.session, ctx?.config) || [];
   // 每个文件一行 {from,to,op} 的回执,100 个文件就是两万字符:只给个数、前 20 个名字,以及没做成 / 撤不回的那些。
   const names = list => { const shown = list.slice(0, 20).map(p => inside(workspaceRaw, p) ? path.relative(workspaceRaw, p) : p); if (list.length > shown.length) shown.push(`… +${list.length - shown.length}`); return shown; };
   const summary = () => ({ files: done.length, names: names(done), ...(recoveryPaths.length && { recoveryPaths }), ...(notUndoable.length ? { notUndoable: names(notUndoable) } : {}), ...(checkpointWarn ? { checkpointWarn } : {}) });
@@ -1852,7 +1854,7 @@ async function fileToolBatch(operation, args, ctx) {
     if (operation !== 'file_copy' && fileReviewConflict(ctx, from, st) || to && st.isFile() && fileReviewConflict(ctx, to, dest)) fileToolChanged();
     if (st.isDirectory()) {
       if (!args.recursive) fail('recursive_required', 'Directory operations require recursive:true.');
-      if (operation !== 'file_copy' && (inside(realFrom, workspace) || second && inside(realFrom, second) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
+      if (operation !== 'file_copy' && (inside(realFrom, workspace) || additional.some(dir => inside(realFrom, dir)) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
       if (dest && !dest.isDirectory()) fail('target_type_mismatch', 'Destination is not a directory: ' + to);
       directories.push({ from, to });
       for (const entry of await privacyLocalIo(from, false, () => fsp.readdir(from))) await visit(path.join(from, entry), to && path.join(to, entry), depth + 1);
@@ -3853,6 +3855,7 @@ function screenshotPlaces(result) {
 
 const DESKTOP_TOOL_HANDLERS = {
   desktop_screenshot: { paths: "conditional", guardNote: '', handler: async (args, ctx) => {
+      const elsewhere = DesktopHandsHooks.looks?.(); if (elsewhere) return elsewhere;   // 13by: the person has lent a screen, and Ruyi looks at that one only
       // outputPath 不是字符串(模型传了数字 / 对象)时 path.resolve 抛 TypeError 变成工具异常:明说参数不对。
       if (args.outputPath != null && typeof args.outputPath !== 'string') return { ok: false, code: 'invalid_args', error: 'outputPath 必须是字符串路径', hint: '省略 outputPath 则存到应用的 generated 目录' };
       // 模型给的 outputPath 与 file_write 同一条解析链(resolveFileToolPath:相对路径接在会话工作区下、~ / %USERPROFILE% 先展开);
@@ -3897,6 +3900,7 @@ const DESKTOP_TOOL_HANDLERS = {
   office_open: { paths: null, guardNote: "第36波录在案:不加读闸(打开不回流模型;exec tier 权限门);v1.4.6-S2 无 shell spawn", handler: async (args, ctx) => {
       // path 为空时 path.resolve('') 是【服务进程的当前目录】—— 修前会把它在资源管理器里打开。
       if (!String(args.path == null ? '' : args.path).trim()) return { ok: false, code: 'invalid_args', error: 'path 不能为空', hint: '传入要打开的文档 / 图片 / 文件夹的完整路径' };
+      const presenting = DesktopHandsHooks.shows?.(); if (presenting) return presenting;   // 13by
       if (await openToolUncDenied(args.path, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR };
       // 相对路径按工作区解析(同文件工具);文件不在就直说 —— 修前 explorer 找不到也照回 opened。
       const target = await resolveFileToolPath(args.path, ctx);
@@ -4045,6 +4049,7 @@ const NETWORK_TOOL_HANDLERS = {
   browser_open: { paths: null, guardNote: "spawn 默认浏览器(buildBrowserOpenSpawn 无 shell);exec tier 门,不触文件路径", handler: async (args, ctx) => {
       let target = String(args.url || '').trim();
       if (!target) return { ok: false, error: 'url is required', hint: '传一个 http(s) 网址或本地 .html 文件路径' };
+      const presenting = DesktopHandsHooks.shows?.(); if (presenting) return presenting;   // 13by
       // 以 `-` 开头的值会被浏览器当成命令行开关(--renderer-cmd-prefix=… 这类),不是网址。
       if (target.startsWith('-')) return { ok: false, error: 'url 不能以 - 开头', target };
       if (await openToolUncDenied(target, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR, target };
@@ -4430,12 +4435,15 @@ const INTEGRATION_TOOL_HANDLERS = {
       const picked = new Map();
       for (const raw of effectiveSkillSelection(session, cfg)) {
         const id = String(typeof raw === 'string' ? raw : (raw && raw.id) || '').trim();
-        if (id) picked.set(id, typeof raw === 'string' ? '' : String((raw && raw.source) || ''));
+        if (id) picked.set(id, raw);
       }
       const SOURCE_RANK = { project: 0, user: 1, builtin: 2 };
       const q = String((args && args.query) || '').trim().toLowerCase();
       const rows = registry.filter(e => e && e.kind === 'skill' && (!q || `${e.id} ${e.name} ${e.description}`.toLowerCase().includes(q)))
-        .map(e => ({ e, enabled: picked.has(e.id) && (!picked.get(e.id) || picked.get(e.id) === e.source) }))
+        .map(e => {
+          const pin = picked.get(e.id);
+          return { e, enabled: !!pin && (!pin.source || skillComesFrom(e, pin.source, pin.folderKey)) };
+        })
         // 已启用在前,其次可用在前,再按来源(项目 > 用户 > 内置 > 其它 CLI);同组保持注册表的名字序(sort 稳定)。
         .sort((a, b) => (b.enabled - a.enabled) || ((b.e.available !== false) - (a.e.available !== false))
           || ((SOURCE_RANK[a.e.source] ?? 3) - (SOURCE_RANK[b.e.source] ?? 3)));
@@ -4459,6 +4467,7 @@ const INTEGRATION_TOOL_HANDLERS = {
       // 读盘上最新配置而不是 ctx.config(回合起点的快照):同一回合里 mcp_configure 刚 upsert 的连接器,mcp_list 要看得到。
       const cfg = await readConfig();
       const selection = (await policySessionFor(ctx))?.mcpServers;
+      await awaitDesktopMcpKnown(cfg);
       const servers = safeMcpInventory(cfg).filter(s => !Array.isArray(selection) || selection.includes(s.id));
       const disabled = (Array.isArray(cfg.externalMcpServers) ? cfg.externalMcpServers : []).filter(s => s && s.enabled === false && (!Array.isArray(selection) || selection.includes(s.id))).map(s => ({ id: s.id, label: s.label || s.id }));
       return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 只改送来的字段,停用的仍然停用。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
@@ -5121,7 +5130,7 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   if (!entry || !entry.dir) return { ok: false, error: '技能不存在或无内容目录', id };
   if (entry.available === false) return { ok: false, id, error: '技能依赖不可用' };
   // P2-2: 来源锁定 —— 启用时记录了 source,若注册表现解析出的来源不一致(换 cwd 后被项目技能顶替等)→ 明确拒绝。
-  if (wantSource && !skillComesFrom(entry, wantSource)) {
+  if (wantSource && !skillComesFrom(entry, wantSource, enabledEntry.folderKey)) {
     return { ok: false, id, error: `技能 ${id} 来源已变化(启用时为 ${wantSource},现为 ${entry.source || '未知'}),已暂停;请在技能库重新启用该技能。` };
   }
   const dir = path.resolve(entry.dir);
@@ -5233,16 +5242,20 @@ async function readProjectSkills(cwd, caps, unreadable) {
 // One that is switched on is handed to Claude Code too, although it reads .claude/skills of an added folder itself: where a name is taken
 // there, it runs the other one, and Ruyi cannot know all names that are taken.
 async function addSecondSkills(skillMap, folder, caps, unreadable) {
-  const found = new Map();
+  const found = new Map(), folderKey = crypto.createHash('sha256').update(folder).digest('hex');
   for (const own of ['.claude', '.ruyi']) {
     const at = path.join(folder, own, 'skills');
     // Looked at without following: what stands behind a link there is not asked for.
     if (![path.dirname(at), at].every(p => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } })) continue;
-    for (const [id, e] of await readSkillDir(at, 'second-folder', caps, unreadable, true)) found.set(id, { ...e, from: folder });
+    for (const [id, e] of await readSkillDir(at, 'second-folder', caps, unreadable, true)) found.set(id, { ...e, from: folder, folderKey });
   }
   for (const [id, e] of found) {
-    const key = skillMap.has(id) ? id.slice(0, 56) + '-folder2' : id;
-    if (!skillMap.has(key)) skillMap.set(key, { ...e, id: key });
+    let key = id, n = 2;
+    while (skillMap.has(key)) {
+      const suffix = '-folder' + n++;
+      key = id.slice(0, 64 - suffix.length) + suffix;
+    }
+    skillMap.set(key, { ...e, id: key });
   }
 }
 
@@ -5289,7 +5302,7 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unre
     if (e.nativeToClaude && skillMap.has(id)) Object.defineProperty(e, 'shadows', { value: skillMap.get(id) });   // not listed; see resolveEnabledSkillEntries
     skillMap.set(id, e);
   }
-  if (second) await addSecondSkills(skillMap, second, caps, unreadable);
+  for (const folder of [second].flat().filter(Boolean)) await addSecondSkills(skillMap, folder, caps, unreadable);
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----
@@ -5338,7 +5351,8 @@ function effectiveSkillSelection(session, config) {
 }
 
 // 「复制到如意」之后,原来启用的那一项指的就是这份副本:它记着自己从哪里来。修前技能库还显示开着,模型却再也拿不到它。
-const skillComesFrom = (entry, source) => entry.source === source || entry.source === 'user' && entry.copiedFrom === source;
+const skillComesFrom = (entry, source, folderKey) => (!folderKey || folderKey === entry.folderKey)
+  && (entry.source === source || entry.source === 'user' && entry.copiedFrom === source);
 async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMismatch) {
   const enabled = effectiveSkillSelection(session, config);
   if (!enabled.length) return [];
@@ -5358,7 +5372,7 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
       if (selected.has(id)) onSourceMismatch?.(id, source, e?.source, e ? '技能依赖不可用' : '未在当前工作区找到技能');
       continue;
     }
-    if (source ? !skillComesFrom(e, source) : e.source === 'project' || e.source === 'second-folder') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
+    if (source ? !skillComesFrom(e, source, raw.folderKey) : e.source === 'project' || e.source === 'second-folder') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(id, source, e.source); } catch { /* 通知失败不阻断 */ } }
       continue;
     }

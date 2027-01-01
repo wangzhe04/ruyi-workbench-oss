@@ -110,6 +110,7 @@ function fenceBalance(text) {
     if (process.platform === 'win32') {
       ok(srv.cmdLineBudgetFor('C:\\npm\\claude.cmd') === 7900, '(A2a) .cmd 启动器预算 7900');
       ok(srv.cmdLineBudgetFor('C:\\npm\\claude.exe') === 32000, '(A2b) 直启预算 32000');
+      ok(srv.cmdLineBudgetFor('C:\\Windows\\System32\\cmd.exe') === 7900, '(A2b2) 看不穿的 .cmd 由 cmd.exe 起:同样 7900');
     } else {
       ok(srv.cmdLineBudgetFor('claude') === 0, '(A2ab) 非 Windows 不设防(0)');
     }

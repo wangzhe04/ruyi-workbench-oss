@@ -600,10 +600,19 @@ function shellWorks(sess, ctx, text, from = Infinity) {
   sess.workFrom = from;   // where its output begins
   const works = at => registerWorkspaceAttribution(sess.sessionId, at, at, 'background');
   sess.leaveFolder ||= works(sess.cwd);
-  sess.second = ctx?.session && SecondFolderHooks.named?.(ctx.session, ctx.config, text + '\n' + sess.cwd) || sess.second;
-  if (sess.second && !sess.leaveSecond) { const now = Date.now(), leave = works(sess.second), ended = worksInSecond(sess.sessionId, sess.second, { from: now, to: now, text, cwd: sess.cwd }); sess.leaveSecond = () => { leave(); if (!sess.cancelled && !sess.timedOut) ended(); }; }
+  sess.places ||= new Set();
+  sess.leaves ||= new Map();
+  for (const at of SecondFolderHooks.namedRoots?.(ctx?.session, ctx?.config, text + '\n' + sess.cwd, sess.cwd) || []) sess.places.add(at);
+  for (const at of sess.places) if (!sess.leaves.has(at)) {
+    const now = Date.now(), leave = works(at), ended = worksInSecond(sess.sessionId, at, { from: now, to: now, text, cwd: sess.cwd });
+    sess.leaves.set(at, () => { leave(); if (!sess.cancelled && !sess.timedOut) ended(); });
+  }
 }
-function shellRests(sess) { sess.leaveFolder?.(); sess.leaveSecond?.(); sess.leaveFolder = sess.leaveSecond = null; }
+function shellRests(sess) {
+  sess.leaveFolder?.(); sess.leaveFolder = null;
+  for (const leave of sess.leaves?.values() || []) leave();
+  sess.leaves?.clear();
+}
 const shellAtPrompt = text => /(?:PS [^\r\n]*>+|^>>) ?$/.test(text.slice(text.lastIndexOf('\n') + 1));
 const shellHasEnded = sess => sess.mode === 'interactive' && shellAtPrompt(sess.buf.slice(-400)) && sess.buf.slice(Math.max(0, sess.workFrom - sess.baseOffset)).includes('\n');
 
@@ -651,6 +660,8 @@ async function shellSend(args, ctx) {
   const input = shellInputForPowerShell(args.input ?? '', { raw: args.raw === true, tail: shellSliceFrom(sess, Math.max(0, startCursor - 400)).output });
   if (sess.running && sess.child.stdin && sess.child.stdin.writable) {
     shellWorks(sess, ctx, args.input, startCursor);
+    // 4.0: where it has gone since it began, for whoever is asked about a later deletion in it (13g stewardRunsElsewhere).
+    if (/\b(?:cd|chdir|pushd|push-location|set-location|sl)\b/i.test(args.input ?? '')) sess.went = `${sess.went || ''}\n${args.input}`.slice(-4000);
     try { sess.child.stdin.write(input + '\n'); }
     catch (e) { return { ok: false, error: `写入失败: ${e && e.message ? e.message : e}` }; }
   } else {

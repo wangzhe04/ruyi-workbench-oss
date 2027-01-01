@@ -38,7 +38,12 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     const git = path.join(fx.work, '翻译', '.git'); fs.mkdirSync(git); fs.writeFileSync(path.join(git, 'HEAD'), 'ref: refs/heads/feature/preise\n'); await page.run('翻译', '好'); await press('翻译'); await shown('翻译');
     const beside = () => on(`return [...document.querySelectorAll('.look-here > *')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join('|')`);
     ok(await fx.waitForEval(`document.getElementById('lookBranch').checkVisibility() || null`, 100) && /^(做完了 · \d+ 秒\|)?翻译\|feature\/preise$/.test(await beside()), `A2b beside the name: how it went, the folder, the branch (${await beside()})`);
+    // Whether the name fits is a question to the layout: asked while a thread is drawn, it makes the browser lay out a half-finished page. Only the open menu needs the answer.
+    await on(`const node = $('sessionTitle'), own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth'); window.askedWidth = 0; Object.defineProperty(node, 'scrollWidth', { configurable: true, get() { window.askedWidth += 1; return own.get.call(node); } }); return 1`);
     await press('首页'); await shown('首页'); ok(await fx.waitForEval(`document.getElementById('lookBranch').hidden || null`, 100), 'A2c a folder without git has no branch');
+    await sleep(400); const whileDrawn = await on(`return window.askedWidth`); await on(`$('threadNameBtn').click(); return 1`); await sleep(120);
+    const inMenu = await on(`const full = $('threadMenu').querySelector('.look-full'), asked = window.askedWidth; delete $('sessionTitle').scrollWidth; return [asked, !full.hidden && full.textContent === ${JSON.stringify(LONG)}]`); await fx.escape();
+    ok(whileDrawn === 0 && inMenu[0] > 0 && inMenu[1], `A2d opening a thread does not ask how wide its name is; the menu does, and says the whole name (${[whileDrawn, ...inMenu]})`);
     await fx.evaluate(`document.getElementById('threadNameBtn').focus(), true`); await fx.enter(); await sleep(150);
     const lines = await on(`return [...$('threadMenu').querySelectorAll('button, input')].filter(node => node.checkVisibility()).map(node => node.id || node.dataset.act)`);
     ok(lines.join() === 'rename,pin,threadStewardWatch,threadBackToStewardBtn,another,folder,changeFolder,crew,save,remove' && await on(`return document.activeElement.dataset.act === 'rename' && $('threadMenu').querySelector('.look-full').textContent === ${JSON.stringify(LONG)}`), `A3 Enter opens its menu with the whole name on top (${lines})`);
@@ -70,6 +75,8 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     ok(await fx.waitForEval(`document.getElementById('talkStopBtn').checkVisibility() && window.state.streaming || null`, 200), 'B3 while it runs, stop has a button of its own');
     const running = await box(parts); await fx.cdp.send('Input.insertText', { text: '还有一句\n第二行\n第三行' }); await sleep(100); const grown = await box(parts);
     ok([typed, running, grown].every(one => one.join() === still.join()) && await on(`return $('sendBtn').title !== '' && $('steerDeliveryMode').closest('.look-say') !== null && $('sendBtn').getAttribute('class').includes('primary')`), 'B4 nothing has moved: written, sent, running, three lines written');
+    // Stopped before the model has been asked, the thread has nothing to measure and rightly says nothing of the room that is left (C4c).
+    if (!await fx.waitForEval(`document.getElementById('messages').innerText.includes('开工了。') || null`, 300)) throw new Error('The first words of the answer do not come');
     await on(`$('talkStopBtn').click(); return 1`);
     ok(await fx.waitForEval(`!window.state.streaming && !document.getElementById('talkStopBtn').checkVisibility() || null`, 300) && await on(`return $('promptInput').value.includes('第三行') && document.activeElement.id === 'promptInput'`) && (await box(parts)).join() === still.join(), 'B5 it stops; what was being written is still there, and so is the keyboard');
     const speaks = await on(`const mic = $('composerVoiceBtn'), text = mic.querySelector('.composer-voice-text'), was = mic.dataset.state, out = []; for (const state of ['starting', 'warming', 'recording', 'transcribing', 'error']) { mic.dataset.state = state; text.textContent = ${JSON.stringify(zh['look.voice.listening'])}; const a = text.getBoundingClientRect(), b = document.querySelector('.chat-pane .composer-box').getBoundingClientRect(); out.push([mic.offsetWidth, Math.round(a.left - b.left), Math.round(a.top + a.height / 2 - b.top)].join()); } mic.dataset.state = was; text.textContent = ''; return out`);
@@ -80,7 +87,7 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     ok(!await on(`return $('agentTeamBtn').checkVisibility()`), 'B8b taken back');
 
     /* ═════ C the two sentences ═════ */
-    const says = () => on(`return [...document.querySelectorAll('.look-say .steward-chip')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join(' | ')`), open = kind => fx.waitForEval(`document.querySelector('.look-say [data-kind="${kind}"]:not([hidden])') ? 1 : null`, 60);
+    const says = () => on(`return [...document.querySelectorAll('.look-say .steward-chip:not(#threadMemoryChip)')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join(' | ')`), open = kind => fx.waitForEval(`document.querySelector('.look-say [data-kind="${kind}"]:not([hidden])') ? 1 : null`, 60);
     ok(await says() === `Fake | ${zh['look.rights.default']}`, `C1 which model (nobody knows how long it thinks unless told); what it asks about (${await says()})`);
     await menuOf('model'); await open('model'); await fx.evaluate(`document.querySelector('.look-seg [data-level="high"]').click(), true`);
     ok(await fx.waitForEval(`document.querySelector('.look-seg [data-level="high"]')?.getAttribute('aria-pressed') === 'true' && window.state.currentSession.threadEffort === 'high' && !window.state.config.providers.some(one => one.reasoningEffort === 'high') || null`, 100) && (await says()).startsWith('Fake · High'), 'C2 effort is saved for this thread, the menu stays open and the sentence follows');
@@ -146,6 +153,14 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
           }
           await fx.escape();
           if (kind === 'model') ok(await on(`return document.activeElement.dataset.chip === 'model' && document.activeElement.getAttribute('aria-expanded') === 'false'`), `D1b ${width} Escape returns to the model`);
+        }
+        if (width > 760 && theme === 'light') {
+          const list = await on(`const used = $('railUsedToday'), live = $('railLive'), stop = $('railStopAllBtn'), label = $('newSessionBtnLabel'), was = [used.textContent, live.hidden, stop.hidden];
+            used.textContent = used.textContent.replace(/[\\d.,KM]+$/, '') + '345.6K'; live.hidden = stop.hidden = false;
+            const right = node => node.getBoundingClientRect().right, seen = { word: label.textContent, label: label.offsetWidth, cut: label.offsetWidth > 1 && label.scrollWidth > label.clientWidth,
+              over: Math.round(right($('newSessionBtn')) - right(document.querySelector('.look-nav'))), used: used.scrollWidth - used.clientWidth, stop: Math.round(right(stop) - right(document.querySelector('.look-foot'))), text: used.textContent };
+            [used.textContent, live.hidden, stop.hidden] = was; return seen;`);
+          ok(list.word && !list.cut && list.over <= 4 && list.used <= 0 && list.stop <= 0 && (width > 1119 ? list.label > 20 : list.label === 1), `D1f ${width} ${locale} the list cuts no word: ＋ stands alone where there is no room, and what was used today is all there (${JSON.stringify(list)})`);
         }
         if (width !== 1100 && theme === 'light') {
           const opened = await go('lookResultBtn'), beside = await lane();

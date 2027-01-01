@@ -56,6 +56,24 @@ test('the first sentence of all leaves before the box belongs to its new thread:
   }
 });
 
+test('what is written for a new task waits under its own name, and goes into the thread that is made for it, and into no other', async () => {
+  const NEW = 'new-task', tab = memory(), f = await draftBox(memory(), undefined, tab);
+  f.go('A'); type(f.input, 'for A'); f.go(NEW); assert.equal(f.input.value, ''); type(f.input, 'half a sen');
+  f.go('B'); assert.equal(f.input.value, '', 'another thread was opened meanwhile'); f.go(NEW); assert.equal(f.input.value, 'half a sen');
+  f.window('pagehide'); const after = await reload(f, tab); after.go(NEW); assert.equal(after.input.value, 'half a sen', 'after a reload');
+  const other = await reload(f, tab); other.go('A'); assert.equal(other.input.value, 'for A', 'a reload that ends in another thread does not bring them there'); other.go(NEW); assert.equal(other.input.value, 'half a sen');
+  after.say('ruyi:thread-creating'); type(after.input, 'half a sentence'); after.say('ruyi:thread-not-created'); assert.deepEqual([after.input.value, after.disk()[NEW]], ['half a sentence', 'half a sentence'], 'it could not be made');
+  after.drafts.choose(NEW, { ref: 'w1' }); after.say('ruyi:thread-creating'); after.go('N', true); after.window('pagehide');
+  assert.deepEqual([after.input.value, after.disk().N.text, after.disk().N.work, after.disk()[NEW], after.disk().A], ['half a sentence', 'half a sentence', { ref: 'w1' }, undefined, 'for A']);
+  after.go(NEW); assert.equal(after.input.value, '', 'the next new task is empty');
+});
+
+test('the first sentence of a new task leaves before the box belongs to its thread', async () => {
+  const f = await draftBox(); f.go('A'); f.go('new-task'); type(f.input, 'do it'); const draft = f.drafts.capture('', f.input.value, []);
+  f.say('ruyi:thread-creating'); f.now.id = 'N'; f.drafts.goesAlong(); f.drafts.sending('N', draft); f.drafts.fly('N', draft, 0); f.go('N', true); await tick(); f.window('pagehide');
+  assert.deepEqual([f.input.value, f.disk()], ['', {}]);
+});
+
 test('cancelling New keeps the original draft and the replacement once', async () => {
   for (const replacement of ['new words', '']) {
     const tab = memory(), f = await draftBox(memory(), undefined, tab);
@@ -453,8 +471,8 @@ test('the first New thread of a page, and one that is given up for another threa
     const drafts = createComposerDrafts({ input, currentId: () => state.currentSession?.id || '', storage: memory(), tabStorage: null, pause: 0 });
     const domain = createSessionExperienceDomain({ renderStaticMessage: () => document.createElement('div') }), add = name => tray.uploadFiles([{ name, size: 3 }]), files = () => state.attachments.map(file => file.name);
     const app = require('node:fs').readFileSync(require('node:path').join(PUBLIC, 'app.js'), 'utf8');
-    const newThread = new Function('$', 'state', 'drafts', 'captureAttachmentCleanup', 'newSession', 'autoGrow', 'toast', 'apiErrText',
-      'let composerEditSequence = 0;' + functionBlock(app, 'startFromRail') + functionBlock(app, 'clearThreadStage') + 'return startFromRail;')(id => document.getElementById(id), state, drafts, tray.captureAttachmentCleanup, domain.newSession, () => {}, () => {}, String);
+    const newThread = new Function('$', 'state', 'drafts', 'captureAttachmentCleanup', 'newSession', 'autoGrow', 'toast', 'apiErrText', 'isNextLook', 'hushComposer',
+      'let composerEditSequence = 0;' + functionBlock(app, 'startFromRail') + functionBlock(app, 'clearThreadStage') + 'return startFromRail;')(id => document.getElementById(id), state, drafts, tray.captureAttachmentCleanup, domain.newSession, () => {}, () => {}, String, () => false, () => {});
     await newThread(); await tick(); await newThread(); await tick(); assert.equal(state.currentSession.id, 'new2');
     const release = hold('new1'), opened = domain.openSession('new1'); await add('for-1.txt'); release(); await opened; await tick();
     assert.deepEqual([state.currentSession.id, files()], ['new1', ['for-1.txt']], 'pasted while it opened');

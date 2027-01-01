@@ -1,6 +1,6 @@
 'use strict';
-// 3.5 面2: the left list of the new look (public/js/rail-rows.js). One line for each thread; a line keeps its place when its thread is answered, runs,
-// finishes or fails; one mark with one word, and a mark never without its word.
+// 3.5 面2: the left list of the new look (public/js/rail-rows.js): one mark with one word, a mark never without its word, and who has seen what. Where a line stands:
+// rail-order.test.js.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
@@ -9,9 +9,6 @@ const { pathToFileURL } = require('url');
 const app = path.resolve(__dirname, '../../ruyi-workbench/app');
 const load = () => import(pathToFileURL(path.join(app, 'public/js/rail-rows.js')).href);
 const zh = JSON.parse(require('fs').readFileSync(path.join(app, 'public/locales/zh-CN.json'), 'utf8'));
-const DAY = 86400000, NOW = new Date(2026, 11, 26, 15, 0).getTime();
-const at = days => new Date(NOW - days * DAY).toISOString();
-const task = (missionId, days, more = {}) => ({ missionId, updatedAt: at(days), rows: [{ sessionId: 's-' + missionId, updatedAt: at(days), ...more.row }], live: false, pinned: false, ...more });
 
 test('a mark and its word: what waits, runs, stands in line, is finished, has failed, was stopped', async () => {
   const { rowWord } = await load();
@@ -40,63 +37,6 @@ test('a mark never stands without a word', async () => {
       const said = rowWord(row, state, seen);
       assert.ok(!said.mark || zh[said.word], `${state} ${JSON.stringify(row)}`);
     }
-});
-
-test('when the page opens, what was used last stands on top; what has rested for a week lies under "earlier"', async () => {
-  const { keepPlaces } = await load();
-  const many = [1, 2, 3, 4, 5, 6, 0].map(days => task('t' + days, days)), old = [9, 30].map(days => task('t' + days, days));
-  const places = keepPlaces(null, [...old, ...many], NOW);
-  assert.deepEqual(places.order, ['t0', 't1', 't2', 't3', 't4', 't5', 't6', 't9', 't30']);
-  assert.deepEqual([...places.earlier], ['t30'], 'at least eight stay in sight, however old');
-  const waits = keepPlaces(null, [...many, task('w', 40, { live: true }), task('x', 41), task('y', 42)], NOW);
-  assert.equal(waits.earlier.has('w'), false, 'what waits or runs is never hidden');
-  assert.deepEqual([...waits.earlier], ['x', 'y']);
-});
-
-test('a line keeps its place: answered, finished, failed, used again', async () => {
-  const { keepPlaces } = await load();
-  const before = [task('a', 0.1), task('b', 0.2, { live: true }), task('c', 0.3), task('d', 1)];
-  let places = keepPlaces(null, before, NOW);
-  for (const change of [{ b: 0 }, { c: 0, b: 0 }, { d: 0 }, { a: 0, b: 0, c: 0, d: 0 }]) {
-    places = keepPlaces(places, before.map(one => ({ ...one, updatedAt: at(change[one.missionId] ?? 1), live: one.missionId === 'c' })).reverse(), NOW + 60000);
-    assert.deepEqual(places.order, ['a', 'b', 'c', 'd'], JSON.stringify(change));
-  }
-});
-
-test('what is new comes on top, what is gone leaves, and the others stay', async () => {
-  const { keepPlaces } = await load();
-  const first = [task('a', 0.1), task('b', 0.2), task('c', 0.3)];
-  const places = keepPlaces(null, first, NOW);
-  const more = keepPlaces(places, [task('a', 0.1), task('c', 0), task('n1', 0.01), task('n2', 0)], NOW);
-  assert.deepEqual(more.order, ['n2', 'n1', 'a', 'c']);
-});
-
-test('what is used again comes out of "earlier" once, on top, and then keeps its place', async () => {
-  const { keepPlaces } = await load();
-  const rows = [...Array(9).keys()].map(i => task('t' + i, i / 10)).concat(task('old', 30), task('older', 60));
-  let places = keepPlaces(null, rows, NOW);
-  assert.deepEqual([...places.earlier], ['old', 'older']);
-  const back = rows.map(one => (one.missionId === 'older' ? { ...one, updatedAt: at(0), live: true } : one));
-  places = keepPlaces(places, back, NOW);
-  assert.equal(places.order[0], 'older'); assert.deepEqual([...places.earlier], ['old']);
-  places = keepPlaces(places, back.map(one => ({ ...one, live: false })), NOW);
-  assert.equal(places.order[0], 'older', 'finished: it does not go back');
-});
-
-test('pinned stands on top at once, and goes back to its place when it is no longer pinned', async () => {
-  const { keepPlaces, standing } = await load();
-  const rows = [task('a', 0.1), task('b', 0.2), task('c', 0.3)], places = keepPlaces(null, rows, NOW);
-  const order = groups => standing(places, groups).front.map(one => one.missionId);
-  assert.deepEqual(order(rows), ['a', 'b', 'c']);
-  assert.deepEqual(order(rows.map(one => ({ ...one, pinned: one.missionId === 'c' }))), ['c', 'a', 'b']);
-  assert.deepEqual(order(rows), ['a', 'b', 'c']);
-});
-
-test('the lines of one task stand in the order in which they were begun', async () => {
-  const { byBirth } = await load();
-  const rows = [{ sessionId: '2', createdAt: at(1), updatedAt: at(0) }, { sessionId: '1', createdAt: at(2), updatedAt: at(1) }, { sessionId: '3', createdAt: at(0.5), updatedAt: at(0.4) }];
-  assert.deepEqual(byBirth(rows).map(row => row.sessionId), ['1', '2', '3']);
-  assert.deepEqual(rows.map(row => row.sessionId), ['2', '1', '3'], 'the list itself is not touched');
 });
 
 const later = () => new Promise(resolve => setTimeout(resolve, 5));
@@ -130,7 +70,7 @@ async function quietRail(t, { rows, next = true, calls = {}, visible = true, loo
   const { createQuietRail } = await load();
   const nodes = {}, node = (id = '') => ({ id, hidden: true, disabled: false, textContent: '', contains: () => false, focus() {}, setAttribute() {}, checkVisibility: () => visible });
   for (const id of ['railLive', 'railLiveCount', 'railStopAllBtn', 'stewardBoardNote', 'appGearBtn', 'appFrame']) nodes[id] = node(id);
-  nodes.appFrame.classList = { contains: () => covered.sheet };
+  nodes.appFrame.classList = { contains: () => covered.sheet, toggle() {} };
   const before = globalThis.document, told = [], toasts = [], painted = [], covered = { modal: false, sheet: false };
   const page = { look: next, hidden: false, activeElement: null, documentElement: { getAttribute: () => (page.look ? 'next' : null) }, querySelector: () => (covered.modal ? {} : null) };
   globalThis.document = page; t.after(() => { globalThis.document = before; });
@@ -252,6 +192,14 @@ test('seen: the workbench with the crew instead of the talk shows no conversatio
   is.talk = null; assert.equal(front.shown(), ''); assert.equal(front.reach(), NaN);
   is.steward = true; assert.equal(front.shown(), 'a'); assert.equal(front.reach(), NaN, 'on the right, still being read');
   is.right = { id: 'a', turnSeq: 7 }; assert.equal(front.reach(), 7);
+});
+
+test('seen: what is drawn is asked of the browser only while something is new there, and then once', async t => {
+  const { createFront } = await load(), { options } = frontPage(), byId = options.byId; let asked = 0;
+  const front = createFront({ ...options, byId: id => { const node = byId(id); return node && { ...node, checkVisibility: () => { asked += 1; return node.checkVisibility(); } }; } });
+  const done = { sessionId: 'w', state: 'done', turnSeq: 4, seenTurnSeq: 4 }, { rail, posted } = await quietRail(t, { rows: [done], looking: front.shown });
+  rail.look(); rail.look(); assert.equal(asked, 0, 'the person has seen it already'); Object.assign(done, { turnSeq: 5 }); rail.look(); rail.look(); await later(); assert.deepEqual([asked, posted], [1, [['w', 5]]]);
+  Object.assign(done, { state: 'running', turnSeq: 6 }); rail.look(); assert.equal(asked, 1, 'it works');
 });
 
 test('seen: a thread that the steward himself puts on the right is not one that the person opened, until he touches it', async () => {

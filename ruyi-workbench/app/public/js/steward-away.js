@@ -4,7 +4,7 @@ import { getLocale } from './i18n.js';
 import { STEWARD_TOOL_LABEL_KEYS, button, byId, el, stewardReadableContent } from './steward-chips.js';
 import { stewardModelProblem } from './steward-retry-line.js';
 import { threadShownTitle } from './thread-facts.js';
-import { fmtTime, fmtTokens, stewardShortTitle } from './util.js';
+import { fmtTime, fmtTokens, plainMarks, stewardShortTitle } from './util.js';
 
 // What the person sees when they come back to the steward (plan 170-7 and 170-9): "While you were away", the way to earlier talk, and the line
 // that says how much the steward itself uses. The numbers and names come from the server (13h1-steward-away.js); the sentences are made here.
@@ -69,6 +69,10 @@ export function settleAwayRequest(details, id) {
   if (focused && !active.isConnected) (list.querySelector('button') || details.querySelector('summary')).focus({ preventScroll: true });
 }
 
+// What waits for the person, in one line of the visit. A request names the file or the command as it is; only what a model wrote loses the marks of Markdown
+// (without a type the words come from the knock, which did that already).
+export const pendingWords = row => (!row.type || row.type === 'permission' ? String(row.summary || '') : plainMarks(row.summary));
+
 // The report as one block, to stand under the greeting. open(sessionId) shows a thread.
 export function awayReport(visit, { t, open, previous }) {
   const away = visit.away, block = el('section', 'steward-away'), nameOf = row => threadShownTitle(row, t('session.untitled')), sep = t('common.listSeparator');
@@ -108,14 +112,14 @@ export function awayReport(visit, { t, open, previous }) {
     const today = fmtTokens(spent.today);
     block.append(el('p', 'steward-away-spent', (spent.away > 0 ? t('stewardShell.away.spent', { today, away: fmtTokens(spent.away) }) : t('stewardShell.away.spentToday', { today })) + t('stewardShell.away.spentAside')));
   }
-  const waiting = part(t('stewardShell.away.waiting'), (visit.pending || []).filter(row => row && row.sessionId).map(row => line(link(row), ' ' + String(row.summary || ''))));
+  const waiting = part(t('stewardShell.away.waiting'), (visit.pending || []).filter(row => row && row.sessionId).map(row => line(link(row), ' ' + pendingWords(row))));
   const quiet = () => { if (!unread.length && !away?.didUnsigned && !block.querySelector('.steward-away-part')) block.append(el('p', 'steward-say', t('stewardShell.chat.digestNone'))); };
   if (waiting) waitingLists.set(block, { ...waiting, quiet });
   if (!away) { quiet(); return block; }                     // nobody has ever been here before, as far as is known
   part(t('stewardShell.away.threads'), away.threads.map(row => {
     const facts = [row.rounds && t('stewardShell.away.rounds', { count: row.rounds }), row.failed && t('stewardShell.away.failed', { count: row.failed }), t('stewardShell.away.now', { state: t('mission.state.' + row.state) }), row.heldCut && t('stewardShell.away.heldCut')].filter(Boolean);
     const node = line(link(row), ' ' + facts.join(sep));
-    if (row.said) node.append(el('p', 'muted steward-away-said', t('stewardShell.away.said', { text: stewardReadableContent(row.said) || row.said })));
+    if (row.said) node.append(el('p', 'muted steward-away-said', t('stewardShell.away.said', { text: plainMarks(stewardReadableContent(row.said) || row.said) })));
     return node;
   }), away.threadsMore ? t('stewardShell.away.threadsMore', { count: away.threadsMore }) : '');
   part(t('stewardShell.away.did'), away.did.map(row => {
@@ -199,5 +203,82 @@ export function rowsOfPage() {
     },
     // Before which of the rows that stay something from the record belongs.
     placeAmong: (rows, at) => rows.find(row => (Date.parse(row.dataset.createdAt) || came.get(row)) > Date.parse(at)) || null,
+  };
+}
+
+// ── Where the person is in the talk ─────────────────────────────────────────────────────────────────────────────────────────
+// Whoever is at the end goes along with what is added; whoever reads further up stays there. Only the scrolling of the feed itself tells which: when the box
+// below grows by some lines the feed gets lower without a scroll event, and measured then it would look as if they had gone up.
+// Back from the workbench they are where they were, and when something came meanwhile that is out of sight, a word at the lower edge says so and leads to it.
+export function feedPlace({ feedEl, t }) {
+  let atEnd = true, seen = 0;
+  let greeted = false;           // they have come, the greeting is in front of them, and nothing has moved since
+  let left = null;               // where they were when they left. A hidden feed has no place, so it is noted at that moment and used up by the return
+  let news = null, mark = '', sign = null;   // the first new row they have not seen; the time of the last one before it
+  const rest = () => { const feed = feedEl(); return feed.scrollHeight - feed.scrollTop - feed.clientHeight; };
+  const below = row => row.getBoundingClientRect().top > feedEl().getBoundingClientRect().bottom - 24;
+  // Under the greeting "at the end" means that all of it is in sight. That ends when the report grows after it was drawn (what waits is read a moment later), and nobody scrolls then.
+  const measure = () => { if (greeted) atEnd = rest() < 40; }, grows = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+  function toEnd() {
+    const feed = feedEl();
+    if (!feed) return;
+    feed.scrollTop = feed.scrollHeight;
+    atEnd = true; greeted = false; seen = feed.scrollTop;
+  }
+  function goTo(top) { const feed = feedEl(); feed.scrollTop = top; seen = feed.scrollTop; }
+  function show() {
+    if (!news?.isConnected || !below(news)) { news = null; mark = ''; sign?.remove(); return; }
+    sign ||= button('steward-new-below', t('stewardShell.chat.newBelow'), () => {
+      if (news) goTo(feedEl().scrollTop + news.getBoundingClientRect().top - feedEl().getBoundingClientRect().top - 12);
+      atEnd = rest() < 40; greeted = false;
+      show(); byId('stewardComposerInput')?.focus({ preventScroll: true });
+    });
+    sign.dataset.i18n = 'stewardShell.chat.newBelow';
+    if (!sign.isConnected) { sign.textContent = t('stewardShell.chat.newBelow'); feedEl().after(sign); }   // the language may have changed while it was away
+  }
+  return {
+    toEnd,
+    follow() { if (!atEnd) return; const first = greeted; toEnd(); greeted = first && !seen; },   // the report was only drawn once more, all of it in sight: still the greeting
+    // The feed has got lower or narrower and its end was in sight (util.js keepEndInView). Under the greeting that is no wish to see the end.
+    resized() { if (greeted) measure(); else toEnd(); },
+    scrolled() {
+      const feed = feedEl();
+      if (feed.scrollTop !== seen) {   // the same place: that was the page itself, which has said already whether it is the end
+        greeted = false;
+        if (feed.scrollTop < seen && rest() > 1) atEnd = false;
+        else if (rest() < 40) atEnd = true;
+        seen = feed.scrollTop;
+      }
+      if (news) show();
+    },
+    // last: the time of the newest row on the page. Told again and again while they are away; the first time counts.
+    leave(last) { left ||= { atEnd, place: seen, last: mark || last }; },
+    // They are here again, before anything is asked of the server: from now on only what is on the screen counts, for they may scroll at once.
+    back() {
+      const was = left;
+      if (!was || !feedEl()?.clientHeight) return '';
+      left = null; atEnd = was.atEnd; greeted &&= !was.place;
+      if (atEnd && !greeted) toEnd(); else goTo(was.place);   // at the greeting still, also when it was drawn while they were away. Whoever has begun to talk goes along with the answer, also when all of the talk was in sight
+      measure();
+      return was.last;
+    },
+    now: () => ({ atEnd, greeted, place: feedEl().scrollTop }),
+    // A visit has been drawn. held: it is the one they were in, and where. Else the greeting comes first, what waits stands right below it.
+    drawn(greeting, held) {
+      const feed = feedEl();
+      if (held?.atEnd && !held.greeted) { toEnd(); return; }
+      if (held) feed.scrollTop = held.place;
+      else if (!greeting || [...feed.children].some(row => row.classList.contains('steward-msg-user') && row.dataset.sentAt)) return;   // no greeting, or they have begun to talk
+      else if (feed.querySelector('.steward-msg') === greeting) feed.scrollTop = 0;   // above it stands only "earlier talk": that is in sight, too
+      else greeting.scrollIntoView({ block: 'start' });
+      greeted = !held || held.place === 0; atEnd = rest() < 40; seen = feed.scrollTop;
+      grows?.disconnect(); if (greeted && greeting) grows?.observe(greeting);
+    },
+    // Something was added, or all of it was taken away ('' then). since: the time of the last row they had.
+    came(since) {
+      mark ||= since || '';
+      if (mark && !news?.isConnected) news = [...feedEl().children].find(row => row.classList.contains('steward-msg-ruyi') && !row.dataset.quiet && String(row.dataset.createdAt || '') > mark) || null;   // the grey line of a round in which he had nothing to say is no news
+      show();
+    },
   };
 }

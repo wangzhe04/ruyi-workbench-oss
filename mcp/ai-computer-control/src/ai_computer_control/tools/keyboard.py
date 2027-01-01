@@ -10,8 +10,9 @@ from ctypes import wintypes
 import pyautogui
 import pyperclip
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import front
-from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, NotSent, Stopped, adopt_pyautogui
+from ai_computer_control.utils import behind as background, front
+from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, NotSent, NotYours, Stopped, adopt_pyautogui
+from ai_computer_control.utils.sharing import SHARE
 
 adopt_pyautogui(pyautogui)
 
@@ -313,6 +314,7 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
         route_clipboard, reason = _route_clipboard(text, use_clipboard)
         try:
             with front.kept(text=True, named=window) as place:
+                SHARE.typing()      # before the clipboard or the input method is touched
                 out = (_pasted if route_clipboard else _lettered)(text, interval, reason, sent)
         except front.Moved as e:
             return _broken_off(e, text, **sent)
@@ -320,7 +322,9 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
             place.stay()
         return place.tell(out)
     except Stopped as e:
-        e.more = {**_displaced(sent["displaced"]), **_uncertain_paste(sent, text)}
+        done = sent["characters"] if isinstance(e, NotYours) else 0
+        e.more = {**_displaced(sent["displaced"]), **_uncertain_paste(sent, text),
+                  **({"characters": done, "of": len(text), **({"rest": text[done:]} if len(text) - done <= front.REST else {"rest_begins": text[done:done + 60]})} if done else {})}
         raise
     except Exception as e:  # noqa: BLE001
         arrived = _uncertain_paste(sent, text)
@@ -442,13 +446,15 @@ def _pressed(parts: list[str], window=None, **said) -> dict:
 
 
 @mcp.tool(audit=True)
-def press_key(key: str, window: str | int | None = None) -> dict:
+def press_key(key: str, window: str | int | None = None, behind: str | int | None = None, seconds: float = 0) -> dict:
     """Press a single key or key combination.
 
     Args:
         key: Key name (e.g. "enter", "tab", "escape", "f5", "delete")
              or combination with + (e.g. "ctrl+c", "alt+f4", "ctrl+shift+s").
         window: As in type_text.
+        behind: As in mouse_click. Single keys only.
+        seconds: Hold it so long, at most 30 (with 'behind' only).
 
     Returns:
         'ok', the key and the 'window' that got it.
@@ -459,6 +465,10 @@ def press_key(key: str, window: str | int | None = None) -> dict:
         if bad:
             return {"ok": False, "error": f"unknown key name(s): {bad}. Use names like enter, tab, esc, "
                                           f"space, f5, ctrl, alt, shift, win, delete, up/down/left/right."}
+        if behind not in (None, ""):
+            return background.key(behind, "+".join(parts), seconds)
+        if seconds:
+            return {"ok": False, "error": "'seconds' works together with 'behind' only; use key_down and key_up for the window in front. Nothing was pressed."}
         return _pressed(parts, window, key=key)
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}

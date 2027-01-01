@@ -12,6 +12,7 @@ require('./lib/self-isolate-home');
 //   G10 同一条线程的几枚:只有互为另一个答案的(同一条请求的放行与拒绝、同一项设置的两个值、「先不用」)一起落定,「去线程里看」一直在;
 //   G11 英文界面里,改线程权限的按钮、确认行、回执都是英文;G12 替用户答提问的按钮先摆出题目与答案,确认键叫「就这么答」;
 //   G13 线程在等一个选择、话递不进去:说清要在卡片上选,按钮换成打开这条线程。
+//   G14 改一条线程的记忆:先逐条摆出给它记住哪句、不再给它哪句,取消就一个请求都不发;不说成「放行」。
 const fs = require('fs');
 const path = require('path');
 const { createRunner } = require('./lib/harness');
@@ -44,11 +45,13 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
   ids.work = fx.work;
   const ev = expr => fx.evaluate(expr), sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const api = (method, route, body) => ev(`fetch(${JSON.stringify(route)}, { method: ${JSON.stringify(method)}, headers: { 'content-type': 'application/json', 'x-wcw-token': window.__WCW_TOKEN__ || document.querySelector('meta[name="wcw-token"]')?.content || '' }, ${body ? `body: ${JSON.stringify(JSON.stringify(body))}` : ''} }).then(r => r.json())`);
-  const LAST = `(() => { const rows = [...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].filter(r => r.querySelector('.steward-act-group')); const row = rows.at(-1); return row ? { n: rows.length, groups: [...row.querySelectorAll('.steward-act-group')].map(g => ({ about: g.querySelector('.steward-act-about')?.textContent || '', need: g.querySelector('.steward-act-need')?.textContent || '', acts: [...g.querySelectorAll('.steward-act')].map(b => b.textContent), off: [...g.querySelectorAll('.steward-act')].filter(b => b.disabled).length, receipt: g.querySelector('.steward-receipt')?.textContent || '', problem: g.querySelector('.steward-act-problem')?.textContent || '' })) } : { n: 0, groups: [] }; })()`;
+  // 管家自己也会说一句「有一条要看」(带「知道了」):那不是对这句话的答复,不算。忙的时候一回合能过八秒。
+  const LAST = `(() => { const rows = [...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].filter(r => r.querySelector('.steward-act-group') && ![...r.querySelectorAll('.steward-act')].some(b => b.textContent === '知道了')); const row = rows.at(-1); return row ? { n: rows.length, groups: [...row.querySelectorAll('.steward-act-group')].map(g => ({ about: g.querySelector('.steward-act-about')?.textContent || '', need: g.querySelector('.steward-act-need')?.textContent || '', acts: [...g.querySelectorAll('.steward-act')].map(b => b.textContent), off: [...g.querySelectorAll('.steward-act')].filter(b => b.disabled).length, receipt: g.querySelector('.steward-receipt')?.textContent || '', problem: g.querySelector('.steward-act-problem')?.textContent || '', ask: g.querySelector('.steward-act-ask')?.textContent || '' })) } : { n: 0, groups: [] }; })()`;
+  const ROUND = 1500;   // how often to look (40 ms apart) for what a round of the steward brings: his first one takes more than 8 s on a computer at full load
   const say = async words => {
     const before = (await ev(LAST)).n;
     await ev(`(() => { const i = document.getElementById('stewardComposerInput'); i.focus(); i.value = ${JSON.stringify(words)}; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
-    return fx.waitForEval(`(() => { const x = ${LAST}; return x.n > ${before} ? x : null; })()`, 200);
+    return fx.waitForEval(`(() => { const x = ${LAST}; return x.n > ${before} ? x : null; })()`, ROUND);
   };
   try {
     for (const [key, title] of [['weekly', '周报'], ['ledger', '对账']]) ids[key] = (await fx.request('POST', '/api/sessions', { title, cwd: fx.work })).json.session.id;
@@ -58,12 +61,12 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     ok(many && many.groups.length === 2 && many.groups[0].about === '周报' && many.groups[1].about === '对账' && many.groups[0].acts.join() === '去线程里看,接着办', 'G2 两条线程各成一组,组头写明是哪条');
     if (process.env.ACT_GROUPS_OUT) fs.writeFileSync(path.join(process.env.ACT_GROUPS_OUT, 'act-groups.png'), Buffer.from((await fx.cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     await ev(`(() => { const row = [...document.querySelectorAll('#stewardFeed .steward-act')].filter(b => b.textContent === '接着办').at(-1); row.click(); return true; })()`);
-    const after = await fx.waitForEval(`(() => { const x = ${LAST}; return x.groups[0] && x.groups[0].receipt ? x : null; })()`, 200);
+    const after = await fx.waitForEval(`(() => { const x = ${LAST}; return x.groups[0] && x.groups[0].receipt ? x : null; })()`, ROUND);
     ok(after && after.groups[0].acts.join() === '去线程里看' && after.groups[1].acts.length === 3 && after.groups[1].off === 0, `G3 只落定按下的那一枚,「去线程里看」和另一条线程的三枚都还在(${JSON.stringify(after && after.groups)})`);
     const one = await say('ONE');
     ok(one && one.groups.length === 1 && one.groups[0].about === '' && one.groups[0].acts.length === 1, `G4 只有一枚去看线程的,不加组头(${JSON.stringify(one && one.groups)})`);
     const blocked = await say('BLOCKED');
-    ok(blocked && blocked.groups[0].about === '周报第二版' && /权限改成/.test(blocked.groups[0].acts.join()) && /点/.test(blocked.groups[0].need), `G5 被挡下来的那一枚说清要做什么、为什么要你点(${JSON.stringify(blocked && blocked.groups)})`);
+    ok(blocked && blocked.groups[0].about === '' && /权限改成/.test(blocked.groups[0].acts.join()) && blocked.groups[0].need === '' && /周报第二版.*？$/.test(blocked.groups[0].ask), `G5 被挡下来的那一枚说清要做什么、为什么要你点(${JSON.stringify(blocked && blocked.groups)})`);
 
     // G6 没有线程的按钮
     for (const [key, title] of [['daily', '日报'], ['weekly', '周报']]) sched[key] = (await fx.request('POST', '/api/scheduler/tasks', { title, schedule: { kind: 'daily', at: '09:00' }, payload: { kind: 'prompt', text: title } })).json.task.id;
@@ -71,9 +74,9 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     const free = await say('SCHEDULES');
     ok(free && JSON.stringify(free.groups.map(g => g.acts)) === JSON.stringify([['停掉日报', '删掉日报'], ['停掉周报'], ['开大一点', '改短一点']]), `G6 按要动的东西分组(${JSON.stringify(free && free.groups.map(g => g.acts))})`);
     await press('停掉日报');
-    const one1 = await fx.waitForEval(`(() => { const x = ${LAST}; return x.groups.some(g => g.receipt) ? x : null; })()`, 200);
+    const one1 = await fx.waitForEval(`(() => { const x = ${LAST}; return x.groups.some(g => g.receipt) ? x : null; })()`, ROUND);
     ok(one1 && one1.groups[0].receipt && one1.groups[0].acts.join() === '删掉日报' && one1.groups[1].acts.join() === '停掉周报' && one1.groups[2].acts.length === 2, `G6b 停了日报,别的按钮都还在(${JSON.stringify(one1 && one1.groups)})`);
-    await press('停掉周报'); await fx.waitForEval(`(() => { const x = ${LAST}; return x.groups[1] && x.groups[1].receipt ? x : null; })()`, 200);
+    await press('停掉周报'); await fx.waitForEval(`(() => { const x = ${LAST}; return x.groups[1] && x.groups[1].receipt ? x : null; })()`, ROUND);
     const tasks = (await fx.request('GET', '/api/scheduler/tasks')).json.tasks;
     ok(tasks.length === 2 && tasks.every(task => task.enabled === false), `G6c 剩下那枚照样按得动(${JSON.stringify(tasks.map(task => [task.title, task.enabled]))})`);
 
@@ -161,6 +164,10 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     ok(got.sent === 1 && got.acts.join() === '去线程里看', `G12b 点了才递出去,同一道题的另一个答案跟着收起(${JSON.stringify(got)})`);
     got = await lab([decide('收盘价', 'q1', 'answer', { confirm: 'decide' })], '收盘价', { ok: true }, 'cancel');
     ok(got.panel && got.sent === 0, `G12c 服务端说要先问、却没给明细时也先问(${JSON.stringify(got.panel)})`);
+
+    const remembers = [['give', '数字用千为单位 (因为这条线程做季报)'], ['take', '页面用蓝色']].map(([key, value]) => ({ labelKey: 'stewardShell.acts.memoryField.' + key, label: '', value }));
+    got = await lab([tool('改这条线程的记忆', 'steward_thread_memory_set', { give: [{ id: 'units' }], take: ['blue'] }, { confirmFields: remembers, confirmItems: remembers.map(f => f.value) })], '改这条线程的记忆', { ok: true }, 'cancel');
+    ok(got.panel && got.sent === 0 && got.panel.labels.join() === '给它记住,不再给它' && got.panel.values[0] === remembers[0].value && !/放行/.test(got.panel.title + got.panel.text), `G14 给线程记住什么,按下去之前逐条看得到(${JSON.stringify(got.panel)})`);
 
     await ev(`import('/js/i18n.js').then(m => m.setLocale('en-US'))`);
     const wide = (label, args, items) => tool(label, 'steward_thread_permission', args, { confirmItems: items });

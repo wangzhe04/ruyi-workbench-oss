@@ -5,6 +5,7 @@
 import { createWordsInFlight, sameFiles } from './words-in-flight.js';
 import { sharedWork, workFor } from './work-reference.js';
 import { workLine } from './look-work-line.js';
+import { NEW_TASK } from './new-task.js';
 
 const record = (text = '', work, attachments = []) => ({ text, attachments, work });
 const unpack = row => typeof row === 'string' ? record(row) : record(row?.text, row?.work);
@@ -367,10 +368,10 @@ export function createComposerDrafts({
     if (id === owner) return;
     const ahead = creating?.to === id ? wordsAhead(creating, input) : '';
     if (ahead) { const was = creating; creating = null; keep(owner, was.text); owner = id; put(takeAhead(was, ahead)); return; }
-    const from = owner, box = String(input.value || '');
+    let from = owner; const box = String(input.value || '');
     const made = event?.detail?.created && creating?.owner === from ? creating : null;
-    const held = made ? box : rejoin();
-    owner = id;
+    const held = made ? box : rejoin(), task = made && from === NEW_TASK ? drafts[from] || record() : null;   // the new task gets its thread: what was written for it goes along
+    if (task) { keep(from, '', false, {}); from = ''; if (task.work !== undefined) drafts[id] = record(drafts[id]?.text, task.work); } owner = id;
     creating = null;
     const stale = left && held === left; left = '';
     if (!from && held && !stale) { const text = joinedDraft(drafts, boot, id, held, keepers); boot = ''; if (text === held) keep(id, held); else put(text); return; }   // 开线程之前写的（或开机恢复的）：跟着进来
@@ -454,7 +455,7 @@ export function createComposerDrafts({
     return workFor(text, { ...shelf, pinned, removed:pinned === null, byRef:catalogues.get(id) });
   }
   function capture(id, text, attachments, source = line) {
-    const pin = drafts[id]?.work;
+    const pin = drafts[id ||= owner === NEW_TASK ? owner : id]?.work;
     return record(text.trim(), pin === null ? null : source?.read(id,text) ?? (pin && resolve(id,text).work), attachments);
   }
   function choose(id, work) {
@@ -510,9 +511,16 @@ export function createComposerDrafts({
   const keepers = text => Object.entries(drafts).filter(([, { text: kept }]) => kept.endsWith(text) || text.length > MAX_CHARS && kept === prefix(text)).map(([id]) => id);
   const takeBox = () => { held = false; save(); };
   const line = input.closest?.('.composer') && workLine(input,speaksFor,{ resolve, choose, onChange: tell => watchers.add(tell) });
-  const own = Object.freeze({ keepers, takeBox, restore, show, write, save, goesAlong: () => { left = ''; }, wordsAhead: () => wordsAhead(creating, input), checkAhead, capture, snapshot, choose, resolve, beforeInput, catalogue, line, ...receipts, fly, landed, loose, queued, seen, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  const own = Object.freeze({ keepers, takeBox, restore, show, write, save, goesAlong: () => { left = ''; }, wordsAhead: () => wordsAhead(creating, input), checkAhead, capture, snapshot, choose, resolve, beforeInput, catalogue, line, ...receipts, fly, landed, loose, queued, seen, draftOf, unsent: id => anythingUnsent(id, { storage, draft: draftOf(id), pinned: drafts[id]?.work, files: filesOf(id).length, ahead: creating?.to === id && wordsAhead(creating, input), flight, flying, refusals }), begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
   input[composer] = own;
   return own;
+}
+
+// Is there anything for this thread that nobody has received: words, files, a sentence on its way or one that came back. What other windows of this browser keep
+// is on the disk, so that is read, too. Whoever deletes several threads at once leaves such a one alone (rail-pick.js).
+function anythingUnsent(id, { storage, draft, pinned, files, ahead, flight, flying, refusals }) {
+  let kept = {}; try { kept = readDrafts(storage?.getItem(KEY)); } catch { /* 只有这一页的 */ }
+  return Boolean(draft.trim() || pinned || kept[id]?.text.trim() || files || ahead || flight.open(id) || flying.has(id) || refusals.has(id));
 }
 
 // Reserve one waiting refusal at press time. An equal send already in flight

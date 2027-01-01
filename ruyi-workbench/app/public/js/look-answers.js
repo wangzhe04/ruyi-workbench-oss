@@ -1,17 +1,26 @@
 'use strict';
 
 import { t, tCount } from './i18n.js';
-import { el, fileBasename } from './util.js';
+import { chatProviders, el, fileBasename } from './util.js';
+import { state } from './state.js';
+import { agentCliMeta } from './agent-cli-registry.js';
+import { answererOf } from './model-choice.js';
+import { answeredBy, modelName } from './model-catalog.js';
+import { momentOf, spanOf } from './look-time.js';
 import { icon } from './icons.js';
 import { popover, popoverAnchor, closePopover } from './popover.js';
 import { createMoves } from './look-moves.js';
-import { formatElapsedMs } from './turn-activity.js';
+import { formatElapsedMs, tellsPlan } from './turn-activity.js';
+import { aboutStep, createStepList, planLine, quietPlans, whyFailed } from './look-steps.js';
 import { personAt } from './turn-folds.js';
+import { turnTouched } from './turn-narrative.js';
+import { focusInSight } from './turn-row.js';
 
 // Work only on the transcript. The drawer, search and read-only views use the same renderer.
 let box = null, runningBar = null;
 const dressed = new WeakMap();
 const operations = new WeakMap();
+const leaving = new WeakMap(), kept = new WeakMap();   // the steps of a message: what to do before it is drawn anew, and how they stood then
 const stopped = '.turn-stopped, .turn-budget-stop, .plan-card .state-cancelled, .plan-card .state-rejected, .subagent-card[data-outcome="cancelled"]';
 const crewFailed = '.subagent-card[data-outcome="error"], .subagent-card[data-outcome="rejected"]';
 // Nested tools belong to the helper. Only its outcome is kept when the thread is reopened.
@@ -21,6 +30,14 @@ const unfinished = [
   '.subagent-card:not(.sa-ok):not([data-outcome="repeated"])',
 ].join(', ');
 let serial = 0;
+// The line over an answer stays at the top while one reads below it. Only there has it a lower edge: the answer runs under it.
+let edges = null;
+function edged(line, moves = null) {
+  if (typeof IntersectionObserver !== 'function' || !box) return line;
+  edges ||= new IntersectionObserver(seen => { for (const { target, boundingClientRect: at, rootBounds: top, intersectionRatio: whole } of seen) target.classList.toggle('is-held', whole < 1 && Boolean(top) && at.top < top.top); }, { root: box, rootMargin: '-1px 0px 0px 0px', threshold: [1] });
+  edges.observe(line); moves?.later(() => edges?.unobserve(line));
+  return line;
+}
 
 // One short complete sentence. Include the next sentence after a brief opening.
 export function openingWords(text) {
@@ -45,12 +62,14 @@ function lastWords(main) {
   return [...main.querySelectorAll(':scope > .bubble, :scope > .turn-narrative > .bubble')].at(-1);
 }
 
+// Words that somebody has chosen are left as they are. Every question to the selection lays the whole page out, so a pass over a whole thread asks once.
+let noneChosen = false;
 function leadSentence(main, moves) {
   const answer = lastWords(main);
   const first = answer?.firstElementChild;
   if (!first?.matches('p') || first.firstChild?.nodeType !== 3) return;
   const text = first.firstChild, words = openingWords(text.data);
-  if (!words || document.getSelection?.()?.containsNode?.(first, true) && !document.getSelection().isCollapsed) return;
+  if (!words || !noneChosen && document.getSelection?.()?.containsNode?.(first, true) && !document.getSelection().isCollapsed) return;
   // Leave links, code, disclosure bindings and the exact text in place.
   const lead = el('span', 'look-lead', words);
   text.deleteData(0, words.length);
@@ -65,73 +84,140 @@ function mark(kind) {
   return node;
 }
 
-// A disclosure for this answer's own steps. Keep their order, IDs and the tool index that jumps to them.
+// The steps in their order, also those that lie in a fold or in the record of a stretch. (The index of the turn names the same ones again.)
+const flat = parts => parts.flatMap(part => (part.matches('.turn-record') ? [] : part.matches('.tool-group, .narrative-process-group') ? flat([...part.lastElementChild.children]) : [part]));
+const planOf = card => (card.matches('.tool-card') && tellsPlan(card.shown) && !card.querySelector('.tc-status.err') ? tellsPlan(card.shown) : '');   // one that failed is a step like any other
+export const standsAlone = card => Boolean(box && planOf(card));   // while the turn runs: the line of the progress is to be seen, and a fold counts the work (turn-folds.js)
+const partsOf = main => [...main.children].flatMap(node => (node.matches('.turn-narrative') ? [...node.children] : [node]));
+const goalsOf = nodes => nodes.findLast(node => node.goals)?.goals;
+function stepOf(node, key) {
+  const step = { key, nodes: [node], state: 'quiet', cards: () => [node], open: node.open === true };
+  if (node.matches('.thinking')) {
+    const body = node.querySelector('.think-body')?.textContent.trim() || '';
+    return { ...step, verb: t('chat.thinkingProcess'), about: body.slice(0, 200).split('\n')[0], title: '' };
+  }
+  if (node.goals) return { ...step, plan: 'task', cards: null };
+  const textOf = kind => node.querySelector(kind)?.textContent || '';
+  if (!node.matches('.tool-card')) return { ...step, verb: textOf('.narrative-state-title') || node.textContent, said: textOf('.narrative-state-pill'), cards: null };
+  const call = { ...node.shown, ...node.call }, word = node.querySelector('.tc-status.err')?.textContent, { path, file_path: file } = call.input || {};
+  const cut = call.status === 'cancelled' || word === t('status.stopped') || Boolean(node.querySelector('.tc-statusbar.running'));
+  return { ...step, call, plan: planOf(node), state: cut ? 'cancelled' : word === undefined ? 'done' : 'error', said: cut || word === t('status.error') ? '' : word,
+    verb: textOf('.tc-verb') || textOf('.tc-name') || t('tools.verb.unknown'), about: aboutStep(call.input) || textOf('.tc-arg'), title: path || file || node.querySelector('.tc-arg')?.title,
+    why: !cut && node.querySelector('.tc-statusbar.err') && call.result?.quality_gate !== 'fail' ? whyFailed(call.result) : '' };
+}
+
+// One line for this answer's own steps. Opened, it gives one flat list (look-steps.js). The cards stay where the turn has put them, out of sight, until a row of the list takes one.
 function processLine(main, moves, interrupted) {
-  if (main.parentElement.hasAttribute('data-live')) {
-    const line = moves.add(el('div', 'look-progress'), main, main.firstChild);
+  const row = main.parentElement;
+  if (row.hasAttribute('data-live')) {
+    const line = edged(moves.add(el('div', 'look-progress'), main, main.firstChild), moves);
     line.append(mark('run'), t('status.running'));
     return;
   }
-  const parts = [...main.children].flatMap(node => node.matches('.turn-narrative') ? [...node.children] : [node])
-    .filter(node => node.matches('.thinking, .tool-group, .tool-card, .narrative-process-group, .turn-record'));
+  const parts = partsOf(main)
+    .filter(node => node.matches('.thinking, .tool-group, .tool-card, .narrative-process-group, .turn-record') || node.goals && !node.querySelector('.state-error'));
   if (!parts.length) return;
-  const n = parts.reduce((count, part) => count + (part.matches('.tool-card') ? 1 : part.querySelectorAll('.tool-card').length), 0);
+  const nodes = flat(parts), goals = goalsOf(nodes), n = nodes.filter(node => node.matches('.tool-card') && !planOf(node)).length;
   const failed = parts.reduce((count, part) => count + part.querySelectorAll('.tc-status.err').length, 0);
   const done = n && !failed && !interrupted;
-  let words = n ? tCount('chat.processDone', n) : t('chat.thinkingProcess');
+  let words = n ? tCount('chat.processDone', n) : nodes.some(node => node.matches('.thinking')) ? t('chat.thinkingProcess') : planLine(nodes.filter(planOf).map(node => node.shown), goals).verb;
   if (done) words = tCount('look.answer.done', n);
   else if (main.querySelector(stopped)) words = n ? tCount('look.answer.stopped', n) : words + ' · ' + t('status.stopped');
   else if (failed) words += ' · ' + tCount('chat.processDone.failed', failed);
   else if (main.querySelector(crewFailed)) words += ' · ' + t('workflow.node.failed');
-  const line = moves.add(el('div', 'look-progress'), main, main.firstChild);
+  const line = edged(moves.add(el('div', 'look-progress'), main, main.firstChild), moves);
+  for (const part of parts) moves.set(part, 'data-look-step', '');
+  for (const node of main.querySelectorAll('[data-look-plan]')) node.removeAttribute('data-look-plan');
+  const was = kept.get(row); kept.delete(row);
+  if (nodes.every(node => node.goals)) { line.append(words); return; }   // it has done nothing that could be shown
   const button = el('button', 'look-word', words);
   button.type = 'button';
   button.title = t('look.side.process');
-  button.setAttribute('aria-controls', parts.map(part => {
-    if (!part.id) moves.set(part, 'id', 'look-step-' + ++serial);
-    return part.id;
-  }).join(' '));
   if (done) line.append(mark('done'));
   button.append(icon('caret', 12));
   line.append(button);
-  // A tool's raw input is an open nested details even when nobody has opened the tool.
-  const open = parts.some(personAt);
-  for (const part of parts) moves.set(part, 'data-look-step', '');
   const notices = [];
   // Folder warnings are inserted after the tool card is assembled. Keep the originals in the steps.
   queueMicrotask(() => {
     if (line.parentElement !== main) return;
-    const before = line.nextSibling;
-    for (const part of parts) for (const warning of part.querySelectorAll('[data-folder-note], .tc-stale[data-stale]')) {
-      const note = moves.add(el('div', 'narrative-state-note', warning.textContent), main, before);
+    for (const node of nodes) for (const warning of node.querySelectorAll('[data-folder-note], .tc-stale[data-stale]')) {
+      const note = moves.add(el('div', 'narrative-state-note', warning.textContent), main, (notices.at(-1) || line).nextSibling);
       note.title = warning.title;
-      note.hidden = button.getAttribute('aria-expanded') === 'true';
       notices.push(note);
     }
   });
+  // What the person has open or is at when a turn ends is open in the list as well. So is the list when its message is drawn anew.
+  const active = document.activeElement, open = was ? was.open : parts.some(personAt), within = parts.some(part => part.contains(active));
+  let list = null, steps = [];
   const show = expanded => {
     button.setAttribute('aria-expanded', String(expanded));
-    for (const part of parts) part.dataset.lookStep = expanded ? 'open' : 'closed';
-    for (const note of notices) note.hidden = expanded;
+    if (expanded && !list) {
+      list = createStepList({ move: moves.move, later: moves.later });
+      list.node.id = 'look-steps-' + ++serial;
+      const all = nodes.map(stepOf);
+      steps = quietPlans(all.some(step => step.plan === 'mission_update') ? all.filter(step => step.plan !== 'task') : all, goals);
+      if (steps.length === 1 && !was?.listed) steps[0].open = true;   // nothing to choose from
+      for (const step of steps) if (was?.shown.includes(step.key)) step.open = true;
+      moves.add(list.node, main, (notices.at(-1) || line).nextSibling);
+      list.paint(steps);
+      button.setAttribute('aria-controls', list.node.id);
+    }
+    if (list) list.node.hidden = !expanded;
   };
   show(open);
+  if (within && !was?.line) {
+    // In what a step shows, the keyboard stays where it is. The heading of a card or of a fold is not to be seen here: its row stands for it.
+    const at = steps.find(step => step.nodes.some(node => node.contains(active))) || steps.find(step => step.key === was?.step);
+    if (!at?.nodes.some(node => node.contains(active) && active.parentNode !== node) || document.activeElement !== active) (at ? list.row(at.key).head : button).focus({ preventScroll: true });
+  } else if (was?.line) button.focus({ preventScroll: true });
+  // Before the message is drawn anew its cards go back. The keyboard goes with them, and comes back with them.
+  leaving.set(row, () => {
+    const at = document.activeElement, step = list && steps.find(one => list.row(one.key).node.contains(at));
+    kept.set(row, { open: button.getAttribute('aria-expanded') === 'true', line: at === button, step: step?.key, listed: Boolean(list || was?.listed), shown: list ? steps.filter(one => list.row(one.key).isOpen()).map(one => one.key) : was?.shown || [] });
+    return () => {
+      if (step && at.isConnected) at.focus({ preventScroll: true });
+      if (step && document.activeElement !== at) focusInSight(step.nodes[0]); else if (at === button) focusInSight(parts[0]);
+    };
+  });
+  moves.later(() => leaving.delete(row));
   button.onclick = () => {
     const expand = button.getAttribute('aria-expanded') !== 'true';
     show(expand);
     // A sticky heading can be a whole screen below the steps it reveals.
-    const delta = (expand ? parts[0] : main).getBoundingClientRect().top - box.getBoundingClientRect().top;
+    const delta = (expand ? list.node : main).getBoundingClientRect().top - box.getBoundingClientRect().top;
     const offset = expand ? line.offsetHeight : 0;
     if (delta < offset || expand && delta >= box.clientHeight) box.scrollTop += delta - offset;
   };
   moves.listen(main, 'keydown', event => {
     if (event.key !== 'Escape' || event.isComposing || popoverAnchor() || button.getAttribute('aria-expanded') !== 'true') return;
-    if (event.target !== button && !event.target.closest('[data-look-step]')) return;
+    if (event.target !== button && !list.node.contains(event.target)) return;
     event.preventDefault(); event.stopPropagation();
-    // Only Simple mode shows a summary that can reopen the raw input and result.
-    const inner = event.target.closest(document.documentElement.dataset.uiMode === 'simple' ? 'details[open]' : 'details[open]:not(.tc-detail)');
-    if (inner) { inner.open = false; inner.querySelector('summary')?.focus(); }
-    else { show(false); button.focus(); }
+    // First what has been opened inside a step, then the step, then the list.
+    const inner = event.target.closest('details[open]:not(.tc-detail)');
+    if (inner && inner.parentNode.parentNode !== list.node) { inner.open = false; inner.querySelector('summary')?.focus(); }
+    else if (!list.escape(event.target)) { show(false); button.focus(); }
   });
+}
+
+// While a turn runs its cards stay where the stream has put them. What they say about the progress is one quiet line where it was said last; the others, and a
+// fold that holds nothing else, are out of sight (css/looks/next.css). `seen`: nothing of it has changed since.
+let seen = new WeakMap();
+export function quietLive(main) {
+  if (!box || !main) return;
+  const count = kind => main.getElementsByClassName(kind), card = count('narrative-mission')[0], goals = card?.goals, parts = partsOf(main), was = seen.get(main), all = count('tool-card'), ends = [card, all[0], all[all.length - 1]];   // a turn that is seen as snapshots loses its first steps
+  const now = JSON.stringify([parts.length, all.length, count('err').length, count('running').length]);
+  if (was?.now === now && ends.every((node, i) => node === was.ends[i])) return;
+  const told = parts.filter(part => part.goals && !part.querySelector('.state-error') || planOf(part) || part.matches('.tool-group') && flat([part]).every(planOf)), last = told.at(-1);
+  seen.set(main, { now, ends, told: told.length });
+  if (!told.length && !was?.told) return;
+  for (const node of main.querySelectorAll('[data-look-plan]')) if (!told.includes(node.matches('summary, .narrative-state-head') ? node.parentNode : node)) node.removeAttribute('data-look-plan');
+  if (!last) return;
+  const line = planLine(flat(parts).filter(node => planOf(node) && !node.querySelector('.tc-statusbar.running')).map(node => node.shown), goals), words = [line.verb, line.about].filter(Boolean).join(' · ');
+  for (const node of told) {
+    if (node !== last && personAt(node)) continue;   // he is reading in it
+    node.dataset.lookPlan = node === last ? words : '';
+    node.querySelector('summary, .narrative-state-head').dataset.lookPlan = node.dataset.lookPlan;
+  }
 }
 
 // Copy uses its original disclosure source. The other commands still belong to the message,
@@ -150,10 +236,11 @@ function actions(main, bar, moves) {
     moves.set(copy, 'data-look-copy', '');
   }
   moves.add(more, bar);
+  bar.classList.add('has-look-more'); moves.later(() => bar.classList.remove('has-look-more'));   // css/looks/next.css hides the others by it
   moves.later(() => { if (popoverAnchor() === more) closePopover(); });
   more.onclick = () => popover(more, close => {
     const menu = el('div', 'look-answer-menu');
-    for (const node of main.querySelectorAll(':scope > .msg-head, :scope > .usage-line')) {
+    for (const node of main.querySelectorAll(main.querySelector('.look-sign') ? ':scope > .usage-line' : ':scope > .msg-head, :scope > .usage-line')) {
       const info = el('div');
       if (node.matches('.msg-head')) info.textContent = [...node.children].map(child => child.textContent).join(' · ');
       else for (const child of node.childNodes) info.append(child.cloneNode(true));
@@ -332,8 +419,10 @@ function presentFiles(card, bar, moves, state = {}) {
 
 // Restore the direct children before takeOver matches them and removes old nodes.
 export function releaseMessage(row) {
+  const settle = leaving.get(row)?.();
   dressed.get(row)?.();
   dressed.delete(row);
+  settle?.();
 }
 
 export function presentMessage(row, interrupted = false, scroll) {
@@ -376,14 +465,17 @@ export function placeActivity(bar, main, snapshot, view) {
     go.append(text, icon('caret', 12));
   }
   if (!active) {
+    edges?.unobserve(bar); bar.classList.remove('is-held');
     dot.classList.remove('rail-mark'); delete dot.dataset.mark;
     bar.removeAttribute('title');
     delete bar.querySelector('.ta-parts').dataset.elapsed;
     return;
   }
+  if (!dot.matches('.rail-mark')) edged(bar);
   dot.classList.add('rail-mark');
   dot.dataset.mark = snapshot.phase === 'waiting_you' ? 'wait' : 'run';
-  if (snapshot.phase === 'calling_tool' && snapshot.stepIndex) view.head = t('look.answer.step', { n: snapshot.stepIndex }) + ' ' + view.action;
+  const step = snapshot.workIndex ?? snapshot.stepIndex;
+  if (snapshot.phase === 'calling_tool' && step) view.head = t('look.answer.step', { n: step }) + ' ' + view.action;
   bar.title = view.text;
   const clock = bar.querySelector('.ta-parts');
   clock.dataset.elapsed = formatElapsedMs(snapshot.turnElapsedMs);
@@ -409,13 +501,71 @@ export function openAnswer(messages, release) {
 }
 
 // Wait for the transcript to restore open steps and focus, but finish before it restores scroll.
+/* the same message, the same failure */
+const ONE_TIME = /\breq(?:uest)?[ _-]?id\W*[\w-]+|\breq_\w+|\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b|\b[\da-f]{20,}\b|\b\d{10,}\b/gi;
+// What an answer failed of, when it holds nothing else: no words, no step of work.
+function failureOf(row) {
+  const said = row.matches('.assistant') && row.drawn?.message, card = said && row.querySelector('.error-card');
+  if (!card || said.toolCalls?.length || said.segments?.some(one => one?.type !== 'error') || turnTouched(said.turnSummary)) return '';
+  // What the service said, without the number that each request has.
+  return [card.dataset.kind, ...['.error-card-title', '.error-card-next', '.error-card-raw'].map(part => card.querySelector(part)?.textContent.replaceAll(ONE_TIME, ''))].join('\n');
+}
+const askedIn = row => row?.matches('.user') && row.drawn?.message && !row.drawn.message.steered ? JSON.stringify([row.drawn.message.content, (row.drawn.message.attachments || []).map(one => one?.id || one?.path || one?.name)]) : '';
+// A message that was tried again and failed in the same way stands there once, with its last failure, and how often it was tried.
+export function stackFailures(host) {
+  const rows = [...host.children].filter(row => row.matches('.message')), again = new Set(), tries = new Map(); let last = null;
+  rows.forEach((row, i) => {
+    const failure = failureOf(row), asked = failure && askedIn(rows[i - 1]);
+    if (!asked) { if (!row.matches('.user')) last = null; return; }
+    const same = last && last.at === i - 2 && last.failure === failure && last.asked === asked;
+    if (same) { again.add(rows[i - 3]); again.add(rows[i - 2]); }
+    last = { at: i, failure, asked, times: same ? last.times + 1 : 1 }; tries.set(row, last.times); if (same) tries.delete(rows[i - 2]);
+  });
+  for (const row of rows) {
+    if (row.classList.contains('look-again') !== again.has(row)) row.classList.toggle('look-again');
+    const times = tries.get(row) || 0, words = times > 1 ? t('error.turn.tries', { n: times }) : ''; let node = row.querySelector('.look-tries');
+    if (words && !node) { node = document.createElement('span'); node.className = 'look-tries'; row.querySelector('.error-card-head').append(node); }
+    if (!words) node?.remove(); else if (node.textContent !== words) node.textContent = words;
+  }
+}
+
+/* the grey line under an answer */
+// Who answered: the model by its name here, and the service where there is more than one. An answer keeps the name its service had then.
+function whoAnswered(message, config) {
+  const who = answererOf(message), services = chatProviders(config).filter(one => one.id && one.enabled !== false && one.id !== 'claude-cli' && !one.id.startsWith('toolbox-'));
+  if (!who) return [];
+  const own = who.engine === 'openai', service = own && services.find(one => one.id === who.providerId), model = own && who.model ? modelName(services, who).label : who.model || '';
+  const name = own ? answeredBy(services, who.providerId, message.providerLabel) : agentCliMeta(who.agentCliType).label;
+  return [model, (!service || services.length > 1 || !model) && name !== model && name];
+}
+// Only what is known: when it was there, how long it took, who it was.
+export function signOf(message, config, now) {
+  const took = message.spent?.durationMs ?? message.usage?.durationMs;
+  return [momentOf(message.createdAt, now), took >= 500 && spanOf(took, t), ...whoAnswered(message, config)].filter(Boolean).join(' · ');
+}
+// One for each answer, also when it lies in several rows: under the last of them.
+function signAnswers(host) {
+  const rows = [...host.children].filter(row => row.matches('.message.assistant')), turnOf = row => row?.drawn?.message?.turnSeq ?? row?.turnSeq;
+  rows.forEach((row, i) => {
+    const message = row.drawn?.message, main = row.querySelector('.msg-main'), bar = main?.querySelector('.msg-actions'), goesOn = turnOf(row) !== undefined && turnOf(row) === turnOf(rows[i + 1]);
+    const words = message && bar && !goesOn ? signOf(message, state.config) : ''; let node = main?.querySelector('.look-sign');
+    if (!words) { node?.remove(); return; }
+    if (!node) node = el('div', 'look-sign');
+    // Beside the two buttons of the answer; below them where they stand with the files.
+    const seat = bar.parentNode === main ? bar : main; if (node.parentNode !== seat || node.nextSibling) seat.append(node);
+    if (node.textContent !== words) { node.textContent = words; node.title = words; }
+  });
+}
+
 export function presentTranscript(messages) {
   if (!box || box !== messages) return;
   // A thread switch removes the live row before the activity renderer looks up its one shared bar.
   if (runningBar && !box.contains(runningBar)) placeActivity(runningBar, null, {});
+  noneChosen = document.getSelection?.()?.isCollapsed === true;
   for (const row of box.children) {
     if (!row.dataset.turnOf || row.dataset.live || row.querySelector(':scope > .msg-main > .msg-actions')) presentMessage(row);
   }
+  stackFailures(box); signAnswers(box); noneChosen = false;
 }
 
 export function furnishAnswers(moves) {
@@ -437,7 +587,8 @@ export function furnishAnswers(moves) {
   moves.later(() => {
     observer.disconnect();
     if (runningBar) placeActivity(runningBar, null, {});
-    for (const row of box.children) releaseMessage(row);
-    box = null;
+    for (const row of box.children) { releaseMessage(row); row.classList.remove('look-again'); for (const node of row.querySelectorAll('.look-tries, .look-sign')) node.remove(); }
+    for (const node of box.querySelectorAll('[data-look-plan]')) node.removeAttribute('data-look-plan');
+    box = null; seen = new WeakMap(); edges?.disconnect(); edges = null;
   });
 }

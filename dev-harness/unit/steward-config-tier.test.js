@@ -88,7 +88,7 @@ const EXPECTED = {
   // 136:人设两键 —— 纯装饰(自称/口吻),改错了一眼看得见、一键清空,与 locale/theme 同类。
   stewardPersonaName: 'free', stewardPersonaStyle: 'free',
   // ── confirm (95) 花钱／换执行主体／改「谁能不问就做什么」的边界／决定用户多久看见 —— 用户按一下按钮 ─────────────────────────────
-  agentCliType: 'confirm', newThreadEngine: 'confirm', permissionMode: 'confirm', includeWorkbenchMcp: 'confirm',
+  agentCliType: 'confirm', newThreadEngine: 'confirm', newThreadRoute: 'confirm', permissionMode: 'confirm', includeWorkbenchMcp: 'confirm',
   autoResumeClaudeSessions: 'confirm', model: 'confirm', compactProviderId: 'confirm', compactModel: 'confirm',
   contextWindowOverrides: 'confirm', maxTurns: 'confirm', thinkingBudget: 'confirm', claudeThinkingEffort: 'confirm',
   betaInterleavedThinking: 'confirm', engineMode: 'confirm', agentAutoModelTiering: 'confirm', knownModels: 'confirm',
@@ -133,13 +133,15 @@ const EXPECTED = {
   stewardManagedWorkspaces: 'forbidden',
   configSchema: 'forbidden', configExplicitKeysV1: 'forbidden', credentialEncryptionV1: 'forbidden', workDataEncryptionV1: 'forbidden', privacyModeV1: 'forbidden', privacyTechnicalV1: 'forbidden', privacyRulesV1: 'forbidden', privacyPolicyRecoveryRequiredV1: 'forbidden', version: 'forbidden', lastUsedEngineRoute: 'forbidden', lastThreadEffort: 'forbidden',
   claudePath: 'forbidden', defaultWorkspace: 'forbidden', extraClaudeArgs: 'forbidden',
-  allowCommandTools: 'forbidden', allowDesktopTools: 'forbidden', desktopStopKey: 'forbidden', desktopPauseOnPerson: 'forbidden', mcpCommandMode: 'forbidden', permissionBridge: 'forbidden',
+  allowCommandTools: 'forbidden', allowDesktopTools: 'forbidden', desktopStopKey: 'forbidden', desktopPauseOnPerson: 'forbidden', desktopSharing: 'forbidden', desktopPresenting: 'forbidden', mcpCommandMode: 'forbidden', permissionBridge: 'forbidden',
   autonomyAutoResume: 'forbidden', modelsApiKey: 'forbidden', claudeAuthMode: 'forbidden', providers: 'forbidden',
   desktopMcp: 'forbidden', autoImportClaudeCodeMcp: 'forbidden', bridgeExternalToolsToProvider: 'forbidden', summarySingleShotMaxTokensV1: 'forbidden',
   budgetGuardTurnTokensV1: 'forbidden', autoCompactMaxTokens: 'forbidden', toolbox: 'forbidden', bridgedToolTiers: 'forbidden', toolAllowRules: 'forbidden',
   trustSystemCertificates: 'forbidden', networkProxyMode: 'forbidden', networkProxyUrl: 'forbidden', networkProxyBypass: 'forbidden',
   capabilityProbeUrl: 'forbidden', residentSkills: 'forbidden', recentWorkspaces: 'forbidden', onboarding: 'forbidden',
   workspaces: 'forbidden', allowOutsideWorkspace: 'forbidden', stewardExemptDelegationV1: 'forbidden', stewardWorkspaceRoot: 'forbidden',
+  // 4.0: how far the steward may go, and the switches that count as off at 'free'. Only the person changes them, in the settings; not even a button of the steward does.
+  stewardRightsV1: 'forbidden', stewardRightsOffV1: 'forbidden',
   stewardContextBudgetTokens: 'forbidden', agentRoleOverrides: 'forbidden', searchBackend: 'forbidden', appendSystemPrompt: 'forbidden',
   additionalDirectories: 'forbidden', subagentBudgetMigrated: 'forbidden', searchBackendMigrated: 'forbidden',
   // W2 迁移中心:importAgentInstructions 决定「别的 CLI 的指令文件进不进每轮的核心记忆」—— 提示词注入面,

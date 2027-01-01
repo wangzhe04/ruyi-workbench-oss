@@ -38,7 +38,7 @@ async function world(server = {}) {
     press: (label, within = feed) => within.querySelectorAll('.steward-act').findLast(button => button.textContent === label).click() };
   const answers = {
     '/api/steward/visit': () => page.visit || ({ ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], digest: { items: [] } }),
-    '/api/sessions': () => ({ ok: true, sessions: [{ id: 'sess_T', title: 'Weekly' }, { id: 'sess_B', title: 'Budget' }] }),
+    '/api/sessions': () => page.sessions || ({ ok: true, sessions: [{ id: 'sess_T', title: 'Weekly' }, { id: 'sess_B', title: 'Budget' }] }),
     '/api/upload': body => ({ ok: true, file: { id: 'f1', name: body.name, size: 3, path: 'x' } }),
     '/api/steward/act': body => (body.checkAttempt ? { ok: true, window: { serverInstanceId: 's', issuedAt: 1, expiresAt: 2 } }
       : page.act ? page.act(body) : { ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'turn', undoRef: { kind: 'turn', rewindTargetTurnSeq: 3, execution: { serverInstanceId: 's', driverRunId: 'd' } } } }),
@@ -98,7 +98,7 @@ async function move() {
 const AWAY = { from: '2026-12-25T18:00:00.000Z', to: '2026-12-26T06:00:00.000Z', unread: [], threads: [], threadsMore: 0, did: [], still: [], tasks: [], upcoming: 0 };
 const isBack = (startedAt, more = {}) => ({ ok: true, newVisit: true, visit: { startedAt }, archive: { archived: 0 }, away: AWAY, pending: [], threads: [], ...more });
 const reports = () => page.feed.children.flatMap((row, index) => (row.querySelector('.steward-away') ? [index] : []));
-function type(text) { page.input.value = text; page.input.dispatchEvent(new Event('input', { bubbles: true })); }
+function type(text) { page.input.value = text; page.input.setSelectionRange(text.length); page.input.dispatchEvent(new Event('input', { bubbles: true })); }
 async function say(text) { type(text); void page.composer.submit(); await tick(); }
 async function pick(title) {
   document.getElementById('stewardTarget').click(); await tick();
@@ -1221,6 +1221,9 @@ test('on the English page a button says what it really does, and the words of th
       row('steward_decide', { action: 'allow' }, { ok: true, exemptDelegation: { categories: ['delete_data', 'outbound_send'], labels: ['删除数据', '对外发送'] } }, { label: '代批「删除数据」「对外发送」 · 线程「Backup」', about: 'Backup' })] });
     assert.match(receipts[0], /Done: Deny /); assert.match(receipts[1], /Done: Stop /); assert.match(receipts[2], /Delete this scheduled task/); assert.doesNotMatch(receipts[2], /Deleted/);
     assert.match(receipts[3], /Approved for you: .+, .+ · thread “Backup”/); assert.doesNotMatch(receipts[3], /\p{Script=Han}/u);
+    // 4.0: what he did by himself with a free hand, in the language of the page.
+    const { receipts: himself } = await drawn({ actions: [row('steward_decide', { action: 'allow' }, { ok: true, byHimself: 'allow' }, { label: '替你同意了一步 · 线程「Backup」', about: 'Backup' }), row('steward_thread_continue', {}, { ok: true, byHimself: 'answer' }, { label: '替你答了一个问题 · 线程「Backup」' }), row('steward_thread_workspace', {}, { ok: true, byHimself: 'folder' }, { label: '换了文件夹' })] });
+    assert.match(himself[0], /Said yes to one step for you · thread “Backup”/); assert.match(himself[1], /Answered a question for you · thread “Backup”/); assert.match(himself[2], /Changed the folder/); assert.doesNotMatch(himself.join(), /\p{Script=Han}/u);
     // A receipt about the permission says what was changed; one from before the thread's name was sent along still names it.
     const { receipts: more } = await drawn({ actions: [row('steward_thread_permission', { sessionId: 'sess_T', capabilities: { watch: false } }, { ok: true }), row('steward_thread_permission', { sessionId: 'sess_T', permissionMode: 'plan' }, { ok: true }),
       { tool: 'steward_decide', args: { action: 'allow' }, label: '代批「删除数据」 · 线程「Backup」', result: { ok: true, exemptDelegation: { categories: ['delete_data'], labels: ['删除数据'] } } }] });
@@ -1744,4 +1747,488 @@ test('agreed: while the list cannot be read, the page says so and not that he ha
 test('agreed: a button that writes something down says what', async () => {
   const labels = async () => page.buttons(await agreedRow({ acts: [agreedAct({ action: 'add', kind: 'hold', sessionId: 'sess_T', quote: '先别动' }), agreedAct({ action: 'add', kind: 'wish', quote: 'always write amounts with tax, please' }, { sessionId: '', about: '' })] }));
   try { words = en; assert.deepEqual(await labels(), ['Note: leave this thread alone', 'Note: always write amounts wi…']); } finally { words = zh; }
+});
+
+test('an action that is offered as a button is said once: a question with the button, not also "not done, confirm it in the settings"', async () => {
+  const HELD = { ok: false, error: 'propose_required' }, args = { sessionId: 'sess_T' };
+  const actions = [{ tool: 'steward_thread_continue', args, label: '重试', result: HELD }];
+  const act = { kind: 'tool', tool: 'steward_thread_continue', args, sessionId: 'sess_T', about: 'Weekly', label: '重试', need: 'confirm_required' };
+  await say('again'); page.streams[0].reply({ actions, acts: [act] }); await tick();
+  let row = page.feed.lastElementChild;
+  assert.equal(row.querySelectorAll('[data-receipt="action"]').length, 0);
+  assert.equal(row.querySelectorAll('.steward-act-need').length + row.querySelectorAll('.steward-act-about').length, 0);
+  assert.equal(row.querySelector('.steward-act-ask').textContent, '重试「Weekly」？');
+  page.streams.length = 0; await say('again'); page.streams[0].reply({ actions, acts: [] }); await tick();
+  row = page.feed.lastElementChild;
+  assert.equal(row.querySelectorAll('[data-receipt="action"]').length, 1, 'no button: the line says where it can be done');
+});
+
+test('coming to the page shows the greeting first; a look at the workbench keeps the place; who sends or is at the end follows', async () => {
+  const startedAt = '2026-12-26T06:00:00.000Z';
+  page.visit = { ...isBack(startedAt), newVisit: false };
+  for (let i = 0; i < 30; i++) page.history.push(stored(`2026-12-26T06:${String(10 + i)}:00.000Z`, { say: 'line ' + i }));
+  await open();
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
+  assert.ok(end() > 100, 'the page is longer than the window');
+  assert.equal(feed.scrollTop, 0, 'the greeting and what waits are in sight');
+  await tick(1);
+  page.history.push(stored('2026-12-26T07:00:00.000Z', { say: 'by itself' }));
+  await page.conversation.appendSince('2026-12-26T06:59:00.000Z'); await tick(1);
+  assert.equal(feed.scrollTop, 0, 'a line that comes by itself does not pull the person away');
+  feed.scrollTop = 60; await tick(1);
+  leave(); page.visit = { ...isBack(startedAt), newVisit: false }; await back();
+  assert.equal(feed.scrollTop, 60, 'back in the same visit, at the same place');
+  await say('go on');
+  assert.equal(feed.scrollTop, end(), 'what the person sends is followed');
+  await tick(1);
+  leave(); await back();
+  assert.equal(feed.scrollTop, end(), 'who was at the end is at the end again');
+});
+
+// ── No refusal disappears ─────────────────────────────────────────────────────────────────────────────────────────────────
+const held = (tool, args, reason = 'confirm_required') => ({ tool, args, label: args.name || tool, result: { ok: false, error: 'propose_required', reason } });
+const offer = (tool, args, more = {}) => ({ kind: 'tool', tool, args, label: args.name || tool, need: 'confirm_required', ...more });
+const notDone = (row = page.feed.lastElementChild) => row.querySelectorAll('[data-receipt="action"]').map(line => line.textContent);
+async function answered(frame) { page.streams.length = 0; await say('go on'); page.streams[0].reply(frame); await tick(); return page.feed.lastElementChild; }
+
+test('a refusal is left out only for its own button: another request of the same thread, and one that he must never answer himself, still say so', async () => {
+  const one = { sessionId: 'sess_T', interventionId: 'iv_a', decision: 'allow' }, other = { ...one, interventionId: 'iv_b' };
+  let row = await answered({ actions: [held('steward_decide', one, 'permanently_exempt'), held('steward_decide', other)], acts: [offer('steward_decide', other), OPEN] });
+  assert.equal(notDone(row).length, 1, 'the first one is only to be had in the thread');
+  row = await answered({ actions: [held('steward_decide', one, 'permanently_exempt')], acts: [offer('steward_decide', one)] });
+  assert.equal(notDone(row).length, 1, 'what he may never do is said in any case');
+  row = await answered({ actions: [held('schedule_delete', { taskId: 'a', name: 'A' }), held('schedule_delete', { taskId: 'b', name: 'B' })], acts: [offer('schedule_delete', { taskId: 'a', name: 'A' })] });
+  assert.equal(notDone(row).length, 1); assert.match(notDone(row)[0], /B/);
+  // The same words of the person on one side only, and another order of the keys: it is the same request.
+  row = await answered({ actions: [held('schedule_delete', { taskId: 'a', name: 'A', userQuote: 'away with it' })], acts: [offer('schedule_delete', { name: 'A', taskId: 'a' })] });
+  assert.deepEqual(notDone(row), []);
+  // A button of the server that does another thing than what was refused (end the agreement): it belongs to it.
+  const over = { action: 'end', id: 'agr_1' }, stays = held('steward_agreement', { action: 'add', kind: 'wish', quote: 'x' }, 'agreed_wish'); stays.result.press = over;
+  row = await answered({ actions: [stays], acts: [offer('steward_agreement', over, { named: true })] });
+  assert.deepEqual(notDone(row), []);
+});
+
+test('eight things held back and room for six buttons: the other two have their line', async () => {
+  const all = Array.from({ length: 8 }, (_, i) => ({ name: 'T' + i, title: 'T' + i, message: 'x' }));
+  const row = await answered({ actions: all.map(args => held('steward_thread_new', args)), acts: all.map(args => offer('steward_thread_new', args)) });
+  assert.equal(page.buttons(row).length, 6);
+  assert.equal(notDone(row).length, 2); assert.match(notDone(row).join(), /T6.*T7/);
+});
+
+test('coming back: a button that is drawn stands for its line, one that was pressed says so, and where nothing can be remembered the lines stand', async () => {
+  const at = new Date().toISOString(), a = { taskId: 'a', name: 'A' }, b = { taskId: 'b', name: 'B' };
+  page.history.push(stored(at, { actions: [held('schedule_delete', a), held('schedule_delete', b)], acts: [offer('schedule_delete', a), offer('schedule_delete', b)] }));
+  await open();
+  assert.deepEqual([notDone(), page.buttons()], [[], ['A', 'B']]);
+  localStorage.setItem('wcw.stewardPressedActs', JSON.stringify({ [at]: [0] })); await open();
+  assert.deepEqual([notDone(), page.buttons()], [[t('stewardShell.chat.actionAnswered', { tool: 'A' })], ['B']]);
+  const { getItem } = localStorage;
+  localStorage.getItem = () => { throw new Error('blocked'); };
+  try { await open(); } finally { localStorage.getItem = getItem; }
+  assert.equal(page.buttons().length, 0);
+  assert.equal(notDone().length, 2, 'no buttons: both lines');
+});
+
+test('pressed without a success, or only looked at: the page that comes back does not say that it was answered', async () => {
+  const at = new Date().toISOString(), a = { taskId: 'a', name: 'A' }, unsure = [t('stewardShell.chat.actionUnsure', { tool: 'A' })];
+  page.history.push(stored(at, { actions: [held('schedule_delete', a)], acts: [offer('schedule_delete', a, { confirmItems: ['A'] })] }));
+  const agree = async () => { document.querySelectorAll('[data-confirm="ok"]').at(-1).click(); await tick(); };
+  for (const act of [() => ({ ok: true, kind: 'tool', result: { ok: false, error: 'not_found' } }), () => { throw new Error('the line is down'); }, () => new Promise(() => {})]) {
+    localStorage.removeItem('wcw.stewardPressedActs'); await open();
+    page.act = act; page.press('A'); await tick();
+    // The question whether he really wants it is open, nothing has been sent: closing the page here is no answer.
+    const asked = page.calls.filter(([route]) => route === '/api/steward/act').length;
+    assert.equal(localStorage.getItem('wcw.stewardPressedActs'), null);
+    await agree(); assert.equal(page.calls.filter(([route]) => route === '/api/steward/act').length, asked + 1);
+    await open();
+    assert.deepEqual([notDone(), page.buttons()], [unsure, []]);
+    assert.equal(page.feed.lastElementChild.querySelector('[data-receipt="action"]').dataset.receiptState, 'no_receipt');
+  }
+  localStorage.removeItem('wcw.stewardPressedActs'); await open(); page.act = null;
+  page.press('A'); await tick(); await agree(); await open();
+  assert.deepEqual([notDone(), page.buttons()], [[t('stewardShell.chat.actionAnswered', { tool: 'A' })], []]);
+});
+
+test('the question "really?" stands open here while another window does it: it is not done twice', async () => {
+  const at = new Date().toISOString(), a = { taskId: 'a', name: 'A' };
+  page.history.push(stored(at, { actions: [held('schedule_delete', a)], acts: [offer('schedule_delete', a, { confirmItems: ['A'] })] }));
+  await open(); page.press('A'); await tick();
+  localStorage.setItem('wcw.stewardPressedActs', JSON.stringify({ [at]: [0] }));
+  document.querySelector('[data-confirm="ok"]').click(); await tick();
+  assert.equal(page.calls.some(([route]) => route === '/api/steward/act'), false);
+  assert.ok(page.feed.lastElementChild.textContent.includes(t('stewardShell.chat.errHandled')));
+  assert.deepEqual(JSON.parse(localStorage.getItem('wcw.stewardPressedActs')), { [at]: [0] }, 'what the other window noted stays');
+});
+
+// ── The place in the talk ─────────────────────────────────────────────────────────────────────────────────────────────────
+async function longVisit() {
+  page.visit = { ...isBack('2026-12-26T06:00:00.000Z'), newVisit: false };
+  for (let i = 0; i < 30; i++) page.history.push(stored(`2026-12-26T06:${10 + i}:00.000Z`, { say: 'line ' + i }));
+  await open(); await tick(1);
+  return () => page.feed.scrollHeight - page.feed.clientHeight;
+}
+test('leaving while he answers: the place belongs to that one return, later ones have their own', async () => {
+  const end = await longVisit(), { feed } = page;
+  type('and the rest?'); void page.composer.submit(); await tick();
+  feed.scrollTop = 120; await tick(1);
+  leave(); await back();
+  assert.equal(feed.scrollTop, 120);
+  feed.scrollTop = end(); await tick(1);
+  page.streams[0].reply(); await tick();
+  leave(); await back();
+  assert.equal(feed.scrollTop, end(), 'read to the end meanwhile');
+  // A visit that cannot be fetched uses the place up as well.
+  feed.scrollTop = 120; await tick(1); leave();
+  const { visit } = page; page.visit = Promise.reject(new Error('no answer')); await back(); page.visit = visit;
+  assert.equal(feed.scrollTop, 120);
+  feed.scrollTop = end(); await tick(1); leave(); await back();
+  assert.equal(feed.scrollTop, end());
+});
+
+test('a new conversation has its place, too, from the first look away', async () => {
+  page.reset = { ok: true, startedAt: '2026-12-27T06:00:00.000Z', visit: { startedAt: '2026-12-27T06:00:00.000Z' } };
+  document.getElementById('stewardNewConversation').click(); await tick();
+  assert.ok(page.calls.some(([route]) => route === '/api/steward/reset'));
+  page.visit = { ...isBack('2026-12-27T06:00:00.000Z'), newVisit: false };
+  for (let i = 0; i < 30; i++) page.history.push(stored(`2026-12-27T06:${10 + i}:00.000Z`, { say: 'line ' + i }));
+  await page.conversation.appendSince('2026-12-27T06:00:00.000Z'); await tick(1);
+  page.feed.scrollTop = 80; await tick(1); page.feed.scrollTop = 60; await tick(1);
+  leave(); await back();
+  assert.equal(page.feed.scrollTop, 60);
+});
+
+test('new words below the place they came back to are announced at the edge, and the button leads to the first of them', async context => {
+  const end = await longVisit(), { feed } = page;
+  // One below the other, as tall as what is in them.
+  const rowsOf = () => feed.children, tall = row => (row.below().length + 1) * 20;
+  const every = Object.getPrototypeOf(feed), before = every.getBoundingClientRect;
+  context.after(() => { every.getBoundingClientRect = before; });
+  every.getBoundingClientRect = function () {
+    if (this === feed) return { top: 0, bottom: 200, height: 200, width: 600 };
+    const at = rowsOf().indexOf(this); if (at < 0) return { top: 0, bottom: 20, height: 20, width: 600 };
+    const top = rowsOf().slice(0, at).reduce((sum, row) => sum + tall(row), 0) - feed.scrollTop;
+    return { top, bottom: top + tall(this), height: tall(this), width: 600 };
+  };
+  const sign = () => document.querySelector('.steward-new-below');
+  const news = (at, text) => page.history.push(stored(`2026-12-26T07:${at}:00.000Z`, { say: text, trigger: { kind: 'inbox', sessionId: 'sess_T', title: 'Weekly', turnSeq: 1 } }));
+  feed.scrollTop = 60; await tick(1);
+  leave(); await back();
+  assert.equal(sign(), null, 'nothing has come');
+  leave(); news('10', 'the first new one'); news('11', 'the second'); await back(); await tick(2);
+  assert.equal(feed.scrollTop, 60, 'the place stays');
+  assert.equal(sign()?.textContent, t('stewardShell.chat.newBelow'));
+  const first = rowsOf().find(row => row.textContent.includes('the first new one'));
+  assert.ok(first.getBoundingClientRect().top > 200);
+  sign().click(); await tick(2);
+  assert.ok(first.getBoundingClientRect().top < 200 && feed.scrollTop > 60, 'it is in sight');
+  assert.equal(sign(), null);
+  // A round in which he had nothing to say leaves a grey line: no new words.
+  feed.scrollTop = 60; await tick(1); page.history.push(stored('2026-12-26T07:11:30.000Z', { say: '', quiet: 1, trigger: { kind: 'inbox' } }));
+  await page.conversation.appendSince('2026-12-26T07:11:00.000Z'); await tick(2);
+  assert.deepEqual([feed.lastElementChild.dataset.quiet, sign()], ['1', null]);
+  // By itself, while somebody reads further up; whoever scrolls there alone needs no button any more. At the end nothing is announced.
+  news('12', 'by itself');
+  await page.conversation.appendSince('2026-12-26T07:11:30.000Z'); await tick(2);
+  assert.ok(sign());
+  feed.scrollTop = end(); await tick(2);
+  assert.equal(sign(), null);
+  news('13', 'and one more'); await page.conversation.appendSince('2026-12-26T07:12:00.000Z'); await tick(2);
+  assert.ok(sign() === null && feed.scrollTop >= end());
+  // Led to the last lines by the button, they are at the end: what comes next is followed.
+  feed.scrollTop = 0; await tick(1); news('14', 'near the end'); await page.conversation.appendSince('2026-12-26T07:13:00.000Z'); await tick(2);
+  sign().click(); await tick(2); assert.equal(feed.scrollTop, end());
+  news('15', 'right after'); await page.conversation.appendSince('2026-12-26T07:14:00.000Z'); await tick(2);
+  assert.ok(sign() === null && feed.scrollTop >= end(), 'followed');
+  // A new conversation has nothing below.
+  feed.scrollTop = 0; await tick(1); news('16', 'the last one'); words = en;
+  try { await page.conversation.appendSince('2026-12-26T07:15:00.000Z'); await tick(2); assert.equal(sign()?.textContent, en['stewardShell.chat.newBelow'], 'in the language of now'); } finally { words = zh; }
+  page.reset = { ok: true, startedAt: '2026-12-26T08:00:00.000Z' }; document.getElementById('stewardNewConversation').click(); await tick();
+  assert.equal(sign(), null);
+});
+
+test('the greeting stays in front of whoever has just come, also when the box below grows and the page is hardly longer than the window', async () => {
+  const sized = []; globalThis.ResizeObserver = class { constructor(run) { this.run = run; } observe(node) { if (node === page.feed) sized.push(this.run); } disconnect() {} };
+  page.visit = { ...isBack('2026-12-26T06:00:00.000Z'), newVisit: false };
+  await open();
+  const { feed } = page, lower = async height => { feed.clientHeight = height; sized.at(-1)(); await tick(5); }, end = () => feed.scrollHeight - feed.clientHeight;
+  feed.scrollTop = 0; await lower(feed.scrollHeight - 10);
+  page.visit = { ...isBack('2026-12-27T06:00:00.000Z'), newVisit: false }; leave(); await back(); await tick(5);
+  assert.ok(end() > 0 && end() < 40 && feed.scrollTop === 0, `${end()} ${feed.scrollTop}`);
+  await lower(feed.clientHeight - 30);
+  assert.equal(feed.scrollTop, 0, 'nothing has moved but the edge below');
+  feed.scrollTop = end(); await tick(1);
+  await lower(feed.clientHeight - 30);
+  assert.equal(feed.scrollTop, end(), 'who has gone to the end stays there');
+});
+
+// ── The list behind "@" ───────────────────────────────────────────────────────────────────────────────────────────────────
+// What stands marked is what Enter takes. Without a marked row Enter sends the words as they were written, to the one they were for.
+const list = () => document.getElementById('stewardTargetPicker'), options = () => list().querySelectorAll('.steward-target-option');
+const markedRow = () => list().querySelector('[aria-selected="true"]')?.querySelector('.steward-target-name').textContent ?? null;
+function press(key, more = {}, node = page.input) { const event = new Event('keydown', { bubbles: true, key, ...more }); node.dispatchEvent(event); return event; }
+const threads = (...titles) => ({ ok: true, sessions: titles.map((title, i) => ({ id: 'sess_' + i, title, cwd: 'C:/work/Plans', updatedAt: new Date(Date.parse('2026-12-20T00:00:00Z') - i * 1000).toISOString() })) });
+const sent = () => page.posts.map(post => post.message);
+
+test('"@" that is no mention: nothing is cut from the words and they go to the steward', async () => {
+  page.sessions = threads('第 3 季度', 'x.com and qq.com', '3 个');
+  page.input.focus(); type('@'); await tick(); assert.equal(options().length, 4, 'the threads are known'); press('Escape'); type(''); await tick();
+  const said = ['会议改到 9 点 @ 3', '单价 5 @ 3 个', '"me"@x.com', '发给张三@qq.com', '写信到 me@x.com', '@第 3 季度', '叫 @3 个 人来'];
+  for (const words of said) {
+    page.input.focus(); type(words); await tick();
+    if (/@[ x]/.test(words)) assert.equal(list().hidden, true, words + ': no list at all');
+    press('Enter'); await tick(); page.streams.at(-1).reply(); await tick();
+    assert.equal(sent().at(-1), words); assert.equal(page.target(), t('stewardShell.compose.targetSteward'), words);
+  }
+  assert.equal(page.input.value, '');
+});
+
+test('"@" and words right behind it mark the first thread that fits; after a space a row is taken only when the arrows have chosen it', async () => {
+  page.sessions = threads('第 3 季度', '财务 材料');
+  page.input.focus(); type('看看 @季'); await tick();
+  assert.equal(markedRow(), '第 3 季度');
+  type('看看 @材料 财'); await tick();
+  assert.deepEqual([options().length, markedRow()], [1, null]);
+  press('ArrowDown'); assert.equal(markedRow(), '财务 材料');
+  type('看看 @材料 财务'); await tick(); assert.equal(markedRow(), '财务 材料', 'what was chosen stays while it fits');
+  press('Enter'); await tick();
+  assert.deepEqual([page.input.value, page.target(), sent()], ['看看 ', t('stewardShell.compose.targetThread', { title: '财务 材料' }), []]);
+});
+
+test('Enter that ends a composition belongs to the input method, with either sign of it', async () => {
+  page.sessions = threads('第 3 季度');
+  for (const sign of [{ isComposing: true }, { keyCode: 229 }]) {
+    page.input.focus(); type('看 @季'); await tick();
+    assert.equal(press('Enter', sign).defaultPrevented, false); await tick();
+    type('看 fan'); await tick(); press('Enter', sign); await tick();
+    assert.deepEqual([page.input.value, sent(), page.target()], ['看 fan', [], t('stewardShell.compose.targetSteward')]);
+  }
+});
+
+test('the list is read anew while it is open: the marked thread stays marked, or none is', async () => {
+  let give; page.sessions = threads('Early', 'Late', 'Other');
+  page.input.focus(); type('@'); await tick(); press('Escape'); type(''); await tick();
+  const first = markedRow;
+  for (const [fresh, stays] of [[threads('Brand new', 'Early', 'Other'), 'Early'], [threads('Brand new', 'Other'), null]]) {
+    page.sessions = threads('Early', 'Late', 'Other'); type('@'); await tick(); type(''); await tick();
+    page.sessions = new Promise(resolve => { give = resolve; });
+    type('@'); await tick(); assert.equal(first(), 'Early');
+    give({ ok: true, sessions: fresh.sessions.map(row => ({ ...row, id: { Early: 'sess_0', Other: 'sess_2' }[row.title] || 'sess_new' })) }); await tick();
+    assert.deepEqual([options().length, markedRow()], [fresh.sessions.length + 1, stays]);
+    type(''); await tick();
+  }
+});
+
+test('opened with the button: the present receiver is marked, words close the list, Tab passes by', async () => {
+  page.sessions = threads('Weekly', 'Budget');
+  const steward = t('stewardShell.compose.targetSteward'), chip = document.getElementById('stewardTarget');
+  page.composer.openPicker(); await tick();
+  assert.deepEqual([list().hidden, markedRow(), document.activeElement === page.input], [false, steward, true]);
+  type('please go on'); await tick();
+  assert.equal(list().hidden, true);
+  press('Enter'); await tick(); assert.deepEqual([sent(), page.target()], [['please go on'], steward]);
+  chip.focus(); chip.click(); await tick();
+  assert.equal(press('Tab', {}, chip).defaultPrevented, false);
+  assert.deepEqual([list().hidden, page.target()], [true, steward]);
+  chip.click(); await tick(); press('ArrowDown', {}, chip);
+  assert.equal(press('Tab', {}, chip).defaultPrevented, true); assert.match(page.target(), /Weekly/, 'chosen with the arrows');
+  chip.click(); await tick(); assert.equal(markedRow(), 'Weekly');
+});
+
+test('the list closes under somebody who is typing without moving the keyboard: an input method would lose its letters', async () => {
+  page.sessions = threads('Weekly');
+  const chip = document.getElementById('stewardTarget'), moved = [], { focus } = chip;
+  chip.focus = function (...how) { moved.push('chip'); return focus.apply(this, how); };
+  page.composer.openPicker(); await tick(); type('n'); await tick();
+  assert.deepEqual([list().hidden, moved, document.activeElement === page.input], [true, [], true]);
+  type('@Wee'); await tick(); assert.equal(list().hidden, false); type('@Wee ni'); await tick();
+  assert.deepEqual([list().hidden, moved], [true, []]);
+  // Opened from the button and shut there, the keyboard goes back to the button.
+  type(''); chip.focus(); chip.click(); await tick(); chip.click(); await tick();
+  assert.deepEqual([list().hidden, document.activeElement === chip], [true, true]);
+});
+
+test('Escape holds for this "@" until it is deleted; where no thread fits a sentence, no list stands over it', async () => {
+  page.sessions = threads('第 3 季度', 'Weekly');
+  page.input.focus(); type('把 @季'); await tick(); assert.equal(list().hidden, false);
+  press('Escape'); await tick(); assert.equal(document.activeElement, page.input);
+  type('把 @季度'); await tick(); assert.equal(list().hidden, true);
+  type('把 @季度 @Wee'); await tick(); assert.equal(list().hidden, false, 'another "@" is another question');
+  press('Escape'); type('把 '); await tick(); type('把 @'); await tick(); assert.equal(list().hidden, false);
+  press('Escape'); type('把 @x'); void page.composer.submit(); await tick();
+  type('@'); await tick(); assert.equal(list().hidden, false, 'a new message begins anew');
+  type('装一下 @scope/pkg'); await tick(); assert.deepEqual([list().hidden, markedRow()], [false, null]);
+  assert.equal(document.getElementById('stewardTargetStatus').textContent, t('stewardShell.compose.noMatch'));
+  type('装一下 @scope/pkg 再跑'); await tick();
+  assert.deepEqual([list().hidden, document.getElementById('stewardTargetStatus').textContent], [true, '']);
+});
+
+test('words that came back into the box while the list was open are not cut in the wrong place', async () => {
+  page.sessions = threads('Weekly', 'Budget');
+  page.input.focus(); type('ask @Bud'); await tick();
+  page.composer.giveBack({ text: 'first sentence', attachments: [], note: '' });
+  page.input.setSelectionRange(page.input.value.length);
+  press('Enter'); await tick();
+  assert.deepEqual([page.input.value, page.target()], ['first sentence\nask ', t('stewardShell.compose.targetThread', { title: 'Budget' })]);
+});
+
+test('a screen reader hears that the list has opened, which row is marked and how many there are', async () => {
+  page.sessions = threads('Weekly', 'Budget');
+  const said = () => ['role', 'aria-expanded', 'aria-autocomplete', 'aria-controls', 'aria-haspopup'].map(name => page.input.getAttribute(name));
+  page.input.focus(); type('@'); await tick();
+  assert.deepEqual(said(), ['combobox', 'true', 'list', 'stewardTargetPicker', 'listbox']);
+  const on = document.getElementById(page.input.getAttribute('aria-activedescendant'));
+  assert.deepEqual([on.getAttribute('aria-selected'), on.getAttribute('aria-posinset'), on.getAttribute('aria-setsize')], ['true', '2', '3']);
+  press('Escape'); await tick();
+  assert.deepEqual([...said(), page.input.getAttribute('aria-activedescendant')], [null, null, null, null, null, null]);
+});
+
+test('whole names: the row says name and folder in full, and the receiver keeps what tells two of one name apart', async () => {
+  page.sessions = threads('Weekly', 'Weekly', 'Budget');
+  page.input.focus(); type('@Week'); await tick();
+  const names = options().map(row => row.querySelector('.steward-target-name').textContent);
+  assert.equal(new Set(names).size, 2); assert.ok(names.every(name => name.startsWith('Weekly · ')));
+  assert.deepEqual(options().map(row => row.title), names.map(name => name + ' · Plans'));
+  press('Enter'); await tick();
+  const chip = document.getElementById('stewardTarget');
+  assert.equal(page.target(), t('stewardShell.compose.targetThread', { title: names[0] })); assert.equal(chip.title, names[0] + ' · Plans');
+  assert.equal(page.composer.routeState().picked.title, 'Weekly', 'his name is still the name');
+});
+
+test('three thousand threads: a hundred rows are drawn, the rest when somebody scrolls or goes there, and a move touches two rows', async () => {
+  page.sessions = threads(...Array.from({ length: 3000 }, (_, i) => 'thread ' + i));
+  page.input.focus(); type('@'); await tick();
+  assert.equal(options().length, 100); assert.equal(options()[1].getAttribute('aria-setsize'), '3001');
+  const before = options(); press('ArrowDown');
+  assert.deepEqual([options()[1] === before[1], markedRow()], [true, 'thread 1']);
+  list().scrollTop = list().scrollHeight; await tick(1);
+  assert.equal(options().length, 200);
+  for (let i = 0; i < 2; i++) press('ArrowUp'); press('ArrowUp');
+  assert.deepEqual([options().length, markedRow()], [3001, 'thread 2999'], 'up from the first row leads to the last');
+  type('@thread 2999'); await tick(); assert.equal(options().length, 1);
+});
+
+test('a failure of the steward names the service as the person calls it, and reads right without a name', async () => {
+  const shown = async failure => { await answered({ say: '', error: 'steward.turn_failed', errorClass: 'provider_no_credit', message: 'HTTP 402: no money', ...failure }); return page.feed.lastElementChild.querySelector('.steward-say').textContent; };
+  page.state.config.providers.push({ id: 'relay-1', label: '公司中转站' }, { id: 'or-1', label: 'OpenRouter' });
+  assert.match(await shown({ providerId: 'relay-1' }), /^公司中转站的余额用完了/);
+  assert.match(await shown({ providerId: 'or-1' }), /^OpenRouter 的余额用完了/);
+  assert.match(await shown({ providerId: 'gone-1' }), /^gone-1 的余额用完了/, 'removed since: its id is all there is');
+  assert.match(await shown({}), /^服务商的余额用完了/);
+  try { words = en; assert.match(await shown({}), /^The provider has no credit left/); assert.match(await shown({ providerId: 'relay-1' }), /^公司中转站 has no credit left/); } finally { words = zh; }
+});
+
+// Where one is in the talk (steward-away.js feedPlace): the greeting stays in front of whoever has come to it, whoever is at the end stays at the end. The feed is
+// a row of numbers here; what the browser does by itself (a hidden feed has no size, and resized() is told when it has one again) the test does.
+const HIGH = 400;
+async function feedOf(tall) {
+  const { feedPlace } = await load('steward-away.js');
+  const greeting = { classList: { contains: () => false }, dataset: {}, isConnected: true };
+  let top = 0;
+  const feed = { clientHeight: HIGH, scrollHeight: Math.max(tall, HIGH), children: [greeting], querySelector: () => greeting, get scrollTop() { return top; }, set scrollTop(to) { top = Math.max(0, Math.min(to, this.scrollHeight - this.clientHeight)); } };
+  const place = feedPlace({ feedEl: () => feed, t });
+  return { feed, place, greeting, grow: to => { feed.scrollHeight = Math.max(to, HIGH); } };
+}
+
+test('back from the workbench to a report that has grown meanwhile: the greeting is still in front', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.follow();                      // the report is drawn once more, all of it in sight
+  place.leave('');
+  grow(760);                           // three requests have come into it
+  place.back();
+  place.resized();                     // the feed has its size again
+  assert.equal(feed.scrollTop, 0);
+  place.follow();                      // a row comes below before the server has answered
+  assert.equal(feed.scrollTop, 0);
+  place.drawn(greeting, place.now());  // and the visit is drawn again
+  place.resized();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('the pictures of the report come late, then the window gets narrower: the greeting is still in front', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.follow();
+  grow(760);
+  place.resized();
+  assert.equal(feed.scrollTop, 0);
+  grow(860);                           // a word of his own comes below: the sign at the lower edge tells of it
+  place.follow();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('whoever is gone before the first visit is drawn finds the greeting in front', async () => {
+  const { feed, place, greeting, grow } = await feedOf(0);
+  place.leave('');
+  place.follow();
+  place.drawn(greeting, null);
+  grow(760);
+  place.back();
+  place.resized();
+  place.drawn(greeting, place.now());
+  place.resized();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('a talk that was all in sight when one left: back in the middle of the answer, one goes along with it', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();                       // the person has said something, and it all still fits
+  place.leave('');
+  grow(700);                           // the answer grows while they are in the workbench
+  place.back();
+  place.resized();
+  assert.equal(feed.scrollTop, 300);
+  grow(900);
+  place.follow();
+  assert.equal(feed.scrollTop, 500);
+});
+
+test('a talk that was all in sight is drawn again with more in it: one goes along with it', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();
+  const held = place.now();
+  grow(700);
+  place.drawn(greeting, held);
+  assert.equal(feed.scrollTop, 300);
+});
+
+test('a visit without a greeting can be drawn again', async context => {
+  const before = globalThis.ResizeObserver, seen = [];
+  globalThis.ResizeObserver = class { disconnect() {} observe(node) { if (!node) throw new TypeError('not an element'); seen.push(node); } };
+  context.after(() => { globalThis.ResizeObserver = before; });
+  const { place, greeting } = await feedOf(300);
+  place.drawn(undefined, { atEnd: false, greeted: false, place: 0 });
+  place.drawn(greeting, null);
+  assert.deepEqual(seen, [greeting]);
+});
+
+test('whoever has begun to talk, or has left at the end, stays at the end', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();                       // the person has said something
+  grow(760);
+  place.resized();
+  assert.equal(feed.scrollTop, 360);
+  place.leave('');
+  grow(900);
+  place.back();
+  place.resized();
+  assert.equal(feed.scrollTop, 500);
+  grow(1000);
+  place.follow();
+  assert.equal(feed.scrollTop, 600);
+});
+
+test('whoever has read further up finds the same place again', async () => {
+  const { feed, place, greeting, grow } = await feedOf(900);
+  place.drawn(greeting, null);
+  feed.scrollTop = 90;
+  place.scrolled();
+  place.leave('');
+  grow(1200);
+  place.back();
+  place.follow();
+  assert.equal(feed.scrollTop, 90);
 });

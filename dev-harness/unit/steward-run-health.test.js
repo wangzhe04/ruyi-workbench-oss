@@ -40,7 +40,7 @@ test('health cards keep the actual newest persisted run and every live run, with
     assert.equal(overlay.healthRuns.length, 2);
     assert.equal(overlay.healthRuns.find(run => run.id === older.id).health.persistenceDegraded, true);
     assert.equal(overlay.execution, null);
-    assert.equal(srv.PRETENDER_INDEX_SCHEMA, 11, 'cached cards must rebuild: those of 10 carry amounts of money');
+    assert.equal(srv.PRETENDER_INDEX_SCHEMA, 12, 'cached cards must rebuild: those of 11 do not say who answers the thread');
   } finally { srv.activeAgentRuns.clear(); }
 });
 

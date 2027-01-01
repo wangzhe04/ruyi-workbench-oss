@@ -12,8 +12,8 @@ const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的�
 //   P2 同一份响应里健康项 desktop-control 报既有的 preparing 态(不新造状态),mcpConfigPath 仍是那条路径;
 //   P3 在飞期间 /health 也秒回(没有被同步探针钉住);
 //   P4 探测完之后 /api/status 不再 probing,desktopMcp 的形状与改前一致(enabled/detected/resolved 三键,没有 probing 键)。
-//   P5 组件关着,或者用户自己填了启动命令(都不需要找 Python)时,/api/status 一次也不问 Python。修前它在这里同步地一个一个问,
-//      每个最多 5 s,整个服务停住 —— 正好是随包组件起动的那几秒,组件因此被当成没回话而结束(2027-01-01,component-start-while-busy)。
+//   P5 组件关着,或者用户自己填了启动命令(都不需要找 Python)时,/api/status 一次也不问 Python,后台也不问。最早它在这里同步地
+//      一个一个问,每个最多 5 s,整个服务停住 —— 正好是随包组件起动的那几秒,组件因此被当成没回话而结束(2027-01-01,component-start-while-busy)。
 //   (不另判探测完之后的 desktop-control:「桥配上了、能力探测还没跑」也叫 preparing,同一句 detail,分不开。)
 const cp = require('child_process');
 const fs = require('fs');
@@ -57,24 +57,23 @@ const serve = (port, home, env) => cp.spawn(process.execPath, [SERVER, 'serve', 
   windowsHide: true, stdio: 'ignore',
 });
 
-// P5:预加载件替服务记下每一次同步问 Python(并立刻答「没有」),所以本件不必真等它卡住。
+// P5:lib/sync-spawn-spy.js 替服务记下每一次问 Python,同步的和后台的都记。
 const OWN = path.join(WORK, 'own', 'python.exe');
-const WATCH = path.join(WORK, 'watch.cjs');
-fs.writeFileSync(WATCH, `const cp = require('child_process'), real = cp.spawnSync;
-cp.spawnSync = (file, args, ...rest) => /ai_computer_control/.test((args || []).join(' ')) ? (require('fs').appendFileSync(process.env.ASKED_FILE, file + '\\n'), { status: 1, stdout: '' }) : real(file, args, ...rest);
-`);
+const SPY = path.join(__dirname, 'lib', 'sync-spawn-spy.js').replace(/\\/g, '/');
 async function noSearch(what, desktopMcp, command) {
-  const home = fs.mkdtempSync(path.join(WORK, 'off-')), asked = path.join(home, 'asked.txt'), port = await getFreePort();
+  const home = fs.mkdtempSync(path.join(WORK, 'off-')), log = path.join(home, 'spawns.ndjson'), port = await getFreePort();
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ configSchema: 13, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, bridgeExternalToolsToProvider: false,
     desktopMcp: { enabled: true, command: '', args: [], cwd: '', ...desktopMcp } }));
-  const child = serve(port, home, { TMP: home, TEMP: home, ASKED_FILE: asked, NODE_OPTIONS: '--require=' + JSON.stringify(WATCH.replace(/\\/g, '/')) });
+  const child = serve(port, home, { TMP: home, TEMP: home, RUYI_SPAWN_SPY_LOG: log, NODE_OPTIONS: '--require=' + JSON.stringify(SPY) });
   try {
     for (let i = 0; i < 200 && (await get(port, '/health')).status !== 200; i++) await sleep(100);
     const status = await get(port, '/api/status'), dm = status.json && status.json.desktopMcp;
     ok(Boolean(dm) && !('probing' in dm) && dm.enabled === (command !== null) && dm.detected === null && (dm.resolved && dm.resolved.command) === command,
       `P5 桌面组件${what}:状态照实说(${JSON.stringify(dm)})`);
-    const files = fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').trim().split('\n') : [];
-    ok(files.length === 0, `P5 桌面组件${what}:/api/status 一次也没有同步去问 Python(${files.length} 次:${files.join(' ')})`);
+    await sleep(500);   // a search in the background begins at once
+    const asked = (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []).filter(Boolean).map(line => JSON.parse(line))
+      .filter(row => row.kind === 'python-probe' || ['-c', 'utf8'].every(word => row.args.includes(word))).map(row => row.kind + ' ' + row.command);
+    ok(asked.length === 0, `P5 桌面组件${what}:/api/status 一次也没有去问 Python(${asked.length} 次:${asked.join(', ')})`);
   } finally { killOwnTree(child); }
 }
 

@@ -14,6 +14,9 @@ const PERMISSION_MODE_ALIASES = { bypassPermissions: 'bypass' };
 // 被放开」,不是防止用户收紧)。含 CLI 原生内部名 bypassPermissions,即使它不在 PERMISSION_MODES 里
 // (白名单会先把它挡成 400)——名单按语义列全,不依赖另一张表的取值范围。
 const PERMISSION_MODES_REQUIRING_CONFIRM = Object.freeze(['auto', 'bypass', 'bypassPermissions']);
+// How far the steward may go, one setting with three levels (the table is in 06i STEWARD_RIGHTS), and the single switches below it.
+const STEWARD_RIGHTS_LEVELS = Object.freeze(['careful', 'usual', 'free']);
+const STEWARD_RIGHTS_SWITCHES = Object.freeze(['retry', 'resume', 'relay', 'newThread', 'answer', 'continueUnfinished', 'schedule', 'stewardExemptDelegationV1']);
 
 // 116-2a(27 号文 §3.3「线程权限即管家边界」):权限档的三层解析。纯函数,零副作用,零 I/O。
 // 优先级【固定】,高 → 低:
@@ -61,6 +64,11 @@ function idOfName(typed, kind) {
   if (!typed || plain && !/[^\x00-\x7f]/.test(typed)) return plain;
   return (plain ? plain.slice(0, 50) : kind) + '-' + require('node:crypto').createHash('sha1').update(typed).digest('hex').slice(0, 8);
 }
+function agentProviderId(value) {
+  if (typeof value !== 'string') return '';
+  const id = value.trim();
+  return id.length <= 64 && !/[\x00-\x1f\x7f]/.test(id) ? id : '';
+}
 function normalizeAgentRole(raw, opts = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const typed = String(raw.id || raw.name || '').trim(), id = opts.source === 'claude-project' ? plainIdOf(typed) : idOfName(typed, 'role');   // Claude Code 自己的角色按它自己的名字叫
@@ -90,6 +98,8 @@ function normalizeAgentRole(raw, opts = {}) {
     isolation: raw.isolation === 'worktree' ? 'worktree' : 'none',
     color: String(raw.color || '').trim().slice(0, 32),
   };
+  const providerId = agentProviderId(raw.providerId);
+  if (providerId && role.models.openai && role.models.openai !== 'inherit') role.providerId = providerId;
   const builtin = BUILTIN_AGENT_ROLES.find(item => item.id === id);
   if (builtin) {
     role.budgetOverrides = {};
@@ -169,7 +179,7 @@ function mergeAgentRole(base, override, source) {
   // {...base, ...override} 就用 '' 把内置角色的颜色抹掉(工作流画布上的角色胶囊与左色条随之变灰)。老配置里已存的 color:'' 也靠这一条自愈。
   if (override && !String(override.color || '').trim() && base && base.builtin && String(base.color || '').trim()) override = { ...override, color: base.color };
   const budgetOverrides = override.budgetOverrides || normalizeAgentRole(override)?.budgetOverrides;
-  const merged = normalizeAgentRole({ ...base, ...override, budgetOverrides, models: { ...(base.models || {}), ...(override.models || {}) }, budgets: { ...(base.budgets || {}), ...(override.budgets || {}) } }, { source: source || override.source || base.source, builtin: !!base.builtin });
+  const merged = normalizeAgentRole({ ...base, ...override, providerId: override.providerId, budgetOverrides, models: { ...(base.models || {}), ...(override.models || {}) }, budgets: { ...(base.budgets || {}), ...(override.budgets || {}) } }, { source: source || override.source || base.source, builtin: !!base.builtin });
   if (merged?.budgetOverrides && base.builtin) {
     // Each layer may pin one engine while inheriting the other's effective limit.
     for (const engine of ['openai', 'claude']) {

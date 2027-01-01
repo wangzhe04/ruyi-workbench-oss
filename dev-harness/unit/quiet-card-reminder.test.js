@@ -124,6 +124,23 @@ describe('createQuietCard:到点提醒与定时任务的通知', () => {
   });
 });
 
+describe('createQuietCard:用户在演示时', () => {
+  it('卡照出,屏幕上不冒系统通知;演示完了,新的照常冒', async () => {
+    const { createQuietCard } = await load();
+    stubPage();
+    const shown = [];
+    class Balloon { constructor(title) { shown.push(title); } }
+    Balloon.permission = 'granted';
+    let presenting = true;
+    const card = createQuietCard({ state: { currentSession: null }, now: () => 1000000, notifySettingsOf: () => ({ enabled: true }), notificationApi: Balloon, presentingOf: () => presenting });
+    card.onFrame(notice());
+    assert.deepEqual([card.cardCount(), shown.length], [1, 0]);
+    presenting = false;
+    card.onFrame(notice({ sessionId: 's2' }));
+    assert.deepEqual([card.cardCount(), shown.length], [2, 1]);
+  });
+});
+
 describe('createQuietHold:静默时段里的提醒,时段过了再出', () => {
   it('时段里只看不出,过了按先后全出;一次只挂一个定时器', async () => {
     const { createQuietHold, QUIET_CARD_HOLD_CHECK_MS } = await load();

@@ -882,3 +882,77 @@ test('Three enlarged pictures share the original selection and press guard', asy
   assert.equal(layer.isConnected, false);
   node.remove();
 });
+
+test('the number of the results is asked for once, when a thread has come to rest, and holds the works as the list does', async () => {
+  const { createMoves } = await page.load('look-moves.js'), { furnishSide } = await page.load('look-side.js');
+  const moves = createMoves(), pane = page.add('aside', 'countPane'), asked = [];
+  const wrote = (turnSeq, name, more = {}) => ({ role: 'assistant', toolCalls: [{ name: 'file_write' }], turnSummary: { turnSeq, filesChanged: [{ path: 'C:/R/' + name, op: 'create' }] }, ...more });
+  const ask = { role: 'user', content: 'go on' }, plain = { role: 'assistant', content: 'yes' };
+  const talks = { a: { id: 'a', updatedAt: '1', cwd: 'C:/R', messages: [ask, wrote(1, 'a.txt')] }, b: { id: 'b', updatedAt: '1', cwd: 'C:/R', messages: [ask, wrote(1, 'b.txt')] }, c: { id: 'c', updatedAt: '1', messages: [ask, plain] } };
+  let talk = talks.a, now, entries = [{ path: 'C:/R/hidden.txt', op: 'create', turnSeq: 7, entrySeq: 0, currentBytes: 3 }], lost = false;
+  const actions = { results: () => [], activeTurns: new Map(), state: {}, humanizeToolName: name => name, switchTab() {}, sideSnapshot: () => null, artifactGroupsOf: async () => [], isTextishPath: () => true, sorry: assert.fail,
+    api: async url => { asked.push(url.split('?')[0]); if (lost) throw new Error('not there'); return url.startsWith('/api/hyperlink/project')
+      ? { ok: true, series: ['a', 'b', 'c'].map((run, i) => ({ ref: 'rlink:' + run.repeat(32) + ':0', here: run !== 'c', at: i + 1 })) } : { entries }; } };
+  const paint = () => { now = side.paint(false, 'process'); };
+  const side = furnishSide(moves, { pane, session: () => talk, open: () => false, half: () => 'process', acts: () => actions, paint });
+  const rest = (ms = 900) => new Promise(resolve => { setTimeout(resolve, ms); }), count = () => asked.splice(0).filter(url => url === '/api/checkpoints').length;
+  try {
+    paint(); assert.equal(now, 1, 'until then what the talk itself holds');
+    for (const id of ['b', 'c', 'b', 'a']) { talk = talks[id]; paint(); await rest(50); }
+    await rest();
+    assert.deepEqual([count(), now], [1, 2], 'paging through threads asks only for the one that stays');
+    talk = talks.b; paint(); await rest(); assert.deepEqual([count(), now], [1, 2]);
+    talk = talks.a; paint(); assert.equal(now, 2); await rest(); assert.equal(count(), 0, 'known already');
+    talk = talks.c; paint(); await rest(); assert.deepEqual([count(), now], [0, 0], 'a talk without a tool has no history to read');
+    // A turn: the question, the answer, the end. While it runs nothing is asked, and the number does not fall back.
+    talk = talks.a; paint(); actions.activeTurns.set('a', { startedAt: Date.now() }); talk.messages.push(ask); paint(); await rest();
+    assert.deepEqual([count(), now], [0, 2]);
+    entries = [...entries, { path: 'C:/R/c.txt', op: 'create', turnSeq: 2, entrySeq: 1, currentBytes: 3 }];
+    talk.messages.push(wrote(2, 'c.txt')); talk.updatedAt = '2'; paint(); actions.activeTurns.clear(); await rest(100);
+    talk.messages[3] = structuredClone(talk.messages[3]); document.dispatchEvent(new CustomEvent('ruyi:side-refresh', { detail: { quiet: true } })); assert.equal(now, 2);
+    await rest(); assert.deepEqual([count(), now], [1, 3], 'one turn, one question');
+    // Works of HyperLink and Motion stand in the list, too: they count. What cannot be read is no number to keep.
+    talk.messages.push(ask, wrote(3, 'd.txt', { toolCalls: [{ name: 'mcp__ruyi__motion_build' }] })); paint(); await rest();
+    assert.deepEqual([asked.splice(0).sort(), now], [['/api/checkpoints', '/api/hyperlink/project'], 6]);
+    lost = true; talk.messages.push(ask, wrote(4, 'e.txt')); paint(); await rest(); assert.equal(count(), 1); lost = false; paint(); await rest(); assert.equal(now, 6); assert.equal(count(), 0, 'nor is it asked for again and again');
+    document.dispatchEvent(new CustomEvent('ruyi:side-refresh', { detail: {} })); await rest(); assert.deepEqual([count(), now], [1, 7]);
+    const { api } = actions; actions.api = async url => { if (url.startsWith('/api/hyperlink')) throw Object.assign(new Error(JSON.stringify({ ok: false, error: { code: 'rlink.disabled' } })), { status: 409 }); return api(url); };
+    document.dispatchEvent(new CustomEvent('ruyi:side-refresh', { detail: {} })); await rest(); assert.equal(now, 5, 'HyperLink switched off: the files');
+  } finally { moves.back(); pane.remove(); }
+});
+
+test('a file taken back in the open list or in another window leaves no trace in the talk: the number known before is not shown again', async () => {
+  const { createMoves } = await page.load('look-moves.js'), { furnishSide } = await page.load('look-side.js');
+  for (const id of ['lookProcessBtn', 'lookResultBtn']) if (!document.getElementById(id)) page.add('button', id);
+  const moves = createMoves(), pane = page.add('aside', 'takenPane'), file = (name, turnSeq) => ({ path: 'C:/R/' + name, op: 'create', turnSeq, entrySeq: 0, currentBytes: 3 });
+  const talkOf = id => ({ id, updatedAt: '1', cwd: 'C:/R', messages: [{ role: 'user', content: 'x' }, { role: 'assistant', toolCalls: [{ name: 'file_write' }], content: '' }] }), talks = { a: talkOf('a'), b: talkOf('b') };
+  let talk = talks.a, now, shows = '', asked = 0, entries = [file('a.txt', 1), file('b.txt', 2), file('c.txt', 3)];
+  const actions = { results: () => [], activeTurns: new Map(), state: {}, humanizeToolName: name => name, switchTab() {}, sideSnapshot: () => null, artifactGroupsOf: async () => [], isTextishPath: () => true, sorry: assert.fail,
+    async renderFilePreviewInto() {}, async openChangeDiff() { return true; }, api: async url => { if (url.startsWith('/api/checkpoints')) asked += 1; return { entries }; } };
+  const paint = () => { now = side.paint(Boolean(shows), shows || 'process'); };
+  const side = furnishSide(moves, { pane, session: () => talk, open: () => Boolean(shows), half: () => shows || 'process', acts: () => actions, paint });
+  const rest = (ms = 900) => new Promise(resolve => { setTimeout(resolve, ms); });
+  const lookAway = async () => { talk = talks.b; paint(); await rest(50); talk = talks.a; paint(); await rest(); return now; };
+  try {
+    paint(); await rest(); assert.equal(now, 3);
+    shows = 'result'; paint(); await rest(200);
+    entries = entries.slice(0, 2); talk.messages[1] = structuredClone(talk.messages[1]); paint(); await rest(200); assert.equal(now, 2, 'taken back here');
+    shows = ''; paint(); assert.equal(await lookAway(), 2);
+    asked = 0; assert.equal(await lookAway(), 2); assert.equal(asked, 0, 'known already');
+    entries = entries.slice(0, 1); globalThis.dispatchEvent(new Event('focus')); assert.equal(await lookAway(), 1, 'taken back in another window');
+  } finally { moves.back(); pane.remove(); }
+});
+
+test('the old look has no Process to hold a finished task list: its strip stays over the talk', async () => {
+  const { createSessionExperienceDomain } = await page.load('session-experience.js');
+  const bar = page.add('div', 'stepBar'), sum = page.add('div', 'stepBarSummary', '', bar); page.add('ul', 'stepBarList', '', bar);
+  try {
+    assert.notEqual(document.documentElement.getAttribute('data-look'), 'next');
+    const { renderStepBar } = createSessionExperienceDomain({ activeTurns: new Map() });
+    renderStepBar([{ id: '1', text: '完成数字', status: 'done' }, { id: '2', text: '核对数字', status: 'done' }]);
+    assert.equal(bar.classList.contains('hidden'), false);
+    assert.match(sum.textContent, /2\/2.*核对数字/);
+    renderStepBar([]);
+    assert.equal(bar.classList.contains('hidden'), true, 'no list, no strip');
+  } finally { bar.remove(); }
+});

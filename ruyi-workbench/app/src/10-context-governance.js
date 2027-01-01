@@ -3307,7 +3307,10 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
     + '\n' + summaryPromptWithGuidance(config) + summaryLengthDirective(config, targetTokens)
     // 事情已经办完时,模型接着对话写会省掉「正在进行」「阻塞」两项,摘要过不了 validateStructuredSummary,白付一次(实测 2/2)。
     + (en ? '\nUnder Current Status write all four items: Done, In progress, Blocked, Next step. Write "None" for an item with nothing in it.'
-      : '\n【当前执行状态】逐项写全「已完成」「正在进行」「阻塞」「下一步」四项,没有内容的那一项写「无」。');
+      : '\n【当前执行状态】逐项写全「已完成」「正在进行」「阻塞」「下一步」四项,没有内容的那一项写「无」。')
+    // 工作台记忆每一轮重新给。写进摘要的话,用户从这条线程拿掉一条之后它还在(4.0)。
+    + (en ? '\nLeave out what stands in <workbench-memory...> blocks: the workbench gives those memories anew each turn.'
+      : '\n写在 <workbench-memory…> 几段里的是工作台记忆,每一轮都会重新给,不要写进摘要。');
   const prepared = await summaryRequestBuilders.get(session)({ instruction, upto });
   if (!prepared) return null;
   // 这条路沿用主对话的思考强度。最高的两档写一份摘要要想很久,非流式等着会超时:照旧另起一次,用摘要自己的低档。
@@ -4968,7 +4971,7 @@ async function runSessionTurn(input) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
     const override = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
-    const predicted = override || (storedConfig.newThreadEngine === 'last' && normalizeSessionEngineRoute(storedConfig.lastUsedEngineRoute)) || sessionEngineRouteFromConfig(storedConfig);
+    const predicted = override || newThreadChoice(storedConfig) || sessionEngineRouteFromConfig(storedConfig);
     if (!activeOpenAiProvider(configForSessionEngineRoute(storedConfig, { engineRoute: predicted }))) {
       endProvisionalCliPaths();
       return runSessionTurn(body);

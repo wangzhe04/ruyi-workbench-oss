@@ -310,8 +310,14 @@ export function errorSegmentFacts(evt) {
 const HELPER_TASK_CHARS = 200, HELPER_LABEL_CHARS = 120, HELPER_RESULT_CHARS = 4000;
 export function helperSegmentFacts(evt) {
   const facts = { task: String(evt.task || '').slice(0, HELPER_TASK_CHARS) };
-  for (const [key, value] of [['role', evt.roleLabel || evt.roleId], ['model', evt.model], ['agentKey', evt.agentKey], ['workflowId', evt.runId]]) {
+  for (const [key, value] of [['role', evt.roleLabel || evt.roleId], ['agentKey', evt.agentKey], ['workflowId', evt.runId]]) {
     if (value) facts[key] = String(value).slice(0, HELPER_LABEL_CHARS);
+  }
+  if (evt.model) {
+    facts.model = String(evt.model).slice(0, 160);
+    if (evt.providerId) facts.providerId = String(evt.providerId).slice(0, 128);
+    else if (evt.provider) facts.providerLabel = String(evt.provider).slice(0, HELPER_LABEL_CHARS);
+    if (evt.engine === 'claude') facts.engine = 'claude';
   }
   if (evt.roleClamped) facts.roleClamped = true;
   if (Array.isArray(evt.dependsOn) && evt.dependsOn.length) facts.dependsOn = evt.dependsOn.slice(0, 20).map(key => String(key).slice(0, HELPER_LABEL_CHARS));

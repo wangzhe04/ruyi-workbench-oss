@@ -5,9 +5,10 @@ import { getLocale, t } from './i18n.js';
 import { clockOf, spanOf } from './look-time.js';
 import { orderQueue, promptDeadline } from './prompt-queue.js';
 import { ROW_WORDS } from './rail-rows.js';
-import { settleAwayRequest } from './steward-away.js';
+import { pendingWords, settleAwayRequest } from './steward-away.js';
 import { button, el, stewardReadableContent } from './steward-chips.js';
 import { threadShownTitle } from './thread-facts.js';
+import { plainMarks } from './util.js';
 
 // A held, interrupted turn can appear done on the rail until another turn actually starts.
 function currentRail(row, live) {
@@ -56,7 +57,7 @@ export function returnGroups(visit, list, rows, now = Date.now(), receipts = [])
       pending.push({ ...row, id: '', summary: one?.says, requestedAt: Date.parse(row.updatedAt) || one?.since || now });
       continue;
     }
-    const result = { ...row, mark, word: row.state === 'review' ? ROW_WORDS.review : ROW_WORDS[mark || 'stopped'], said: row.said || one?.says };
+    const result = { ...row, mark, word: row.state === 'review' ? ROW_WORDS.review : ROW_WORDS[mark || 'stopped'], said: row.said ? plainMarks(stewardReadableContent(row.said)) : one?.says };   // what the knock says is plain already
     if (answered.has(row.sessionId)) answered.set(row.sessionId, result);
     else (mark === 'fail' || row.state === 'stopped' ? failed : mark === 'run' || mark === 'queue' ? running : done).push(result);
   }
@@ -102,7 +103,7 @@ export function rowChoice(item, cards) {
   }
   const all = questionsOf(item.payload), at = cards.step(item), question = all[at], options = optionsOf(question);
   const plain = isPlain(all), pics = plain && inPictures(question);
-  const words = cards.inShort(item);
+  const words = plainMarks(cards.inShort(item));
   const short = plain && modeOfQuestion(question) === 'single' && options.length <= 2 && options.every(one => !one.image && [...one.label].length <= 8)
     && [...words].length <= 26 && !String(item.payload.context || '').trim();
   const ambiguous = short && options.length === 2 && new Set(options.map(one => one.label.trim().replace(/\s+/g, ' '))).size === 1;
@@ -272,7 +273,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
       const mark = current ? live.state : row.mark, key = current ? live.word : row.word;
       const word = t(key), name = current && live.name || nameOf(row);
       const said = current ? live.says || (mark === row.mark ? row.said : '') : row.said;
-      const words = mark === 'done' && key !== ROW_WORDS.review && stewardReadableContent(said || '') ||
+      const words = mark === 'done' && key !== ROW_WORDS.review && said ||
         (mark === 'wait' && said) || (current && ['run', 'queue'].includes(mark) && live.says) || word;
       const description = label(name, word) + (words === word ? '' : ' ' + words);
       outcome.mark = mark; outcome.review = key === ROW_WORDS.review; outcome.since = ['run', 'queue'].includes(mark) ? live?.began || 0 : current && live.since || Date.parse(row.updatedAt) || 0;
@@ -362,7 +363,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
       slot.soon = soon;
       time.classList.toggle('soon', soon);
       set(time, t(soon ? 'look.knock.left' : 'look.knock.waited', { time: waitTime(soon ? left : Math.max(0, now - row.requestedAt)) }));
-      const info = item ? rowChoice(item, cards) : { words: row.summary, fold: t('look.knock.go') };
+      const info = item ? rowChoice(item, cards) : { words: pendingWords(row), fold: t('look.knock.go') };
       if (item && slot.expanded == null) slot.expanded = snapshot.folds.get(row.id) ?? Boolean(info.ambiguous || info.pics && slots.length <= 3 && slot === slots[0]);
       if (slot.compact && !info.quick && item) slot.expanded = true;
       const compact = info.quick && !slot.expanded;

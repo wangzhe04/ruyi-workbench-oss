@@ -1,5 +1,6 @@
 'use strict';
 
+import { threadShownTitle } from './thread-facts.js';
 import { byId, doc, el, clear } from './steward-chips.js';
 import { icon } from './icons.js';
 import { stewardThreadHueFor } from './steward-conversation.js';
@@ -162,6 +163,7 @@ export function createQuietCard({
   // 「去看」＝换焦点／选中该会话；从管家视角点的（提醒两个视角都出），组合根那一头顺带切到工作台。
   openSession = async () => {},
   notifySettingsOf = () => readNotifySettings(),
+  presentingOf = () => false,     // others can see the screen (desktop-hands.js): the card stays in Ruyi's own window, no balloon
   notificationApi = globalThis.Notification,
   now = () => Date.now(),
 } = {}) {
@@ -188,7 +190,7 @@ export function createQuietCard({
     return notificationApi && typeof notificationApi.permission === 'string' ? notificationApi.permission : 'unsupported';
   }
 
-  const tell = newsOf(cards, { later: entry => { void snooze(entry); }, go: entry => { void openSession(entry.sessionId); }, remove: key => { removeCard(key); }, name: id => String(missionRowOf(id)?.title || '') || t('quietCard.fallbackTitle') });
+  const tell = newsOf(cards, { later: entry => { void snooze(entry); }, go: entry => { void openSession(entry.sessionId); }, remove: key => { removeCard(key); }, name: id => threadShownTitle({ title: missionRowOf(id)?.title }, t('quietCard.fallbackTitle')) });
   function removeCard(key) {
     const entry = cards.get(key);
     if (!entry) return false;
@@ -309,7 +311,7 @@ export function createQuietCard({
     const minutes = Math.max(1, Math.min(1440, Math.round(Number(snoozeMinutesOf()) || QUIET_CARD_SNOOZE_MINUTES_DEFAULT)));
     const frame = entry.frame || {};
     const row = missionRowOf(entry.sessionId) || {};
-    const title = String(row.missionTitle || row.title || '').trim() || t('quietCard.fallbackTitle');
+    const title = threadShownTitle({ title: row.missionTitle || row.title }, t('quietCard.fallbackTitle'));
     let response = null;
     try {
       response = await api(QUIET_CARD_SNOOZE_PATH, { method: 'POST', body: reminderBody(entry, minutes, title, now(), t) });
@@ -331,7 +333,7 @@ export function createQuietCard({
     node.appendChild(dot);
     const body = el('div', 'quiet-card-body');
     const row = missionRowOf(entry.sessionId) || {};
-    const title = String(row.missionTitle || row.title || '').trim();
+    const title = row.missionTitle || row.title ? threadShownTitle({ title: row.missionTitle || row.title }, t('quietCard.fallbackTitle')) : '';
     if (title) body.appendChild(el('div', 'quiet-card-title', title));
     const line = el('div', 'quiet-card-line', quietCardHeadline(entry.kind, entry.frame && entry.frame.ask));
     if (entry.count > 1) {
@@ -366,13 +368,13 @@ export function createQuietCard({
   }
 
   function maybeNotify(entry) {
-    if (notified.has(entry.key)) return;
+    if (notified.has(entry.key) || presentingOf()) return;
     notified.add(entry.key);
     const settings = notifySettingsOf();
     if (settings.enabled !== true) return;
     if (notificationPermission() !== 'granted') return;
     const row = missionRowOf(entry.sessionId) || {};
-    const title = String(row.missionTitle || row.title || t('quietCard.fallbackTitle'));
+    const title = threadShownTitle({ title: row.missionTitle || row.title }, t('quietCard.fallbackTitle'));
     const body = quietCardHeadline(entry.kind, entry.frame && entry.frame.ask);
     // 桌面壳走宿主托盘气泡（字段名对着 RuyiDesktop.cs 的解析：ruyiNotification.title／.body；id 宿主不读，带上方便对账）。
     const bridge = desktopBridge();

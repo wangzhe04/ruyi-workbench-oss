@@ -6,6 +6,7 @@ require('./lib/self-isolate-home.js');
 //   N "new tasks, too" changes threads without a level of their own: it says so; pressing the line with the tick changes nothing
 //   C a thread of Claude Code at the level where it asks nobody; a new installation without any service
 //   S one level, one name: below the box, on the steward's page, in Settings; the old page keeps its names
+//   M the model of the steward stands under his box, with its service, and is chosen there
 //   R how much room is left is said only when it is known
 //   A what another window changes is said here at once; a thread that goes back to a wider default is asked about first; the steward told to leave a thread alone is not spoken of
 //   W what one has written stays in the box when the steward is asked to keep an eye on the thread
@@ -78,6 +79,22 @@ const { ok } = t;
     ok(before === zh['look.rights.default'] && await says('permission') === zh['look.rights.bypass.you'] && await level('旧事二') === '' && asked.includes(zh['look.rights.everywhere.also']) && told.includes(zh['look.rights.everywhereDone']), `N2 another thread nobody touched has changed with it: the question said so before, the note afterwards (${before} → ${await says('permission')}; ${told})`);
     await fx.setLens('steward'); await sleep(400); const shieldNow = await on(`return $('stewardShieldBtn').innerText.trim()`); await fx.setLens('classic');
     ok(shieldNow === zh['look.rights.bypass'], `N2b and the steward's page says it at once: new tasks begin with this level (${shieldNow})`);
+
+    /* ═════ M the steward's own model ═════ */
+    const [first] = (await config()).providers, twin = { ...first, id: 'twin', baseUrl: first.baseUrl.replace('127.0.0.1', 'localhost'), apiKey: 'sk-twin', models: first.models };
+    await fx.request('POST', '/api/config', { providers: [first, twin] }); await fx.reload(); await sleep(800); await fx.setLens('steward'); await sleep(500);
+    const pickOf = () => on(`const pick = document.querySelector('.look-words .look-model-pick'), list = pick.querySelector('select'), line = document.querySelector('.look-words').getBoundingClientRect(), box = pick.getBoundingClientRect();
+      return { says: pick.querySelector('.look-model-words').innerText, whole: pick.title, chosen: list.selectedOptions[0].textContent, rows: [...list.options].map(one => one.textContent), name: list.getAttribute('aria-label'), fits: box.right <= line.right + 1 && box.height >= 24,
+        hit: document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === list }`);
+    const usual = await pickOf(), hosts = ['127.0.0.1', 'localhost'].map(host => `${first.label} (${new URL(first.baseUrl.replace('127.0.0.1', host)).host})`);
+    ok(usual.hit && usual.fits && usual.name === zh['settings.steward.model'] && usual.whole.includes(hosts[0]) && usual.chosen.startsWith(zh['models.background.same']) && hosts.every(host => usual.rows.some(row => row.includes(host))), `M1 his model stands under his box with its service, two of one name told apart by the host (${JSON.stringify(usual)})`);
+    await on(`const list = document.querySelector('.look-model-pick select'); list.focus(); list.value = [...list.options].find(one => one.textContent.includes(${JSON.stringify(hosts[1])})).value; list.dispatchEvent(new Event('change', { bubbles: true })); return 1`);
+    await wait(async () => (await config()).stewardProviderId === 'twin'); await sleep(200); const other = await pickOf();
+    const inSettings = await on(`$('openSettingsBtn').click(); const says = $('cfgStewardProviderId').value + ' ' + $('cfgStewardModel').value; document.querySelector('#settingsModal [data-close-modal]').click(); return says`);
+    ok((await config()).stewardProviderId === 'twin' && (await config()).stewardModel && other.whole.includes(hosts[1]) && inSettings === 'twin ' + (await config()).stewardModel, `M2 chosen there: saved with its service, and Settings say the same (${other.says} / ${other.whole} / ${inSettings})`);
+    await fx.resize(390, 800); await sleep(300); const small = await pickOf(); await fx.resize(1440, 900);
+    ok(small.fits && await on(`return document.documentElement.scrollWidth <= innerWidth`), 'M3 it fits beside what new tasks may do, also in a window as narrow as a phone');
+    await fx.request('POST', '/api/config', { providers: [first], stewardProviderId: '', stewardModel: '' }); await fx.setLens('classic');
     await fx.request('POST', '/api/config', { permissionMode: 'auto', confirm: true }); await fx.reload(); await sleep(1000); await go('旧事二');
     await open('permission'); const table = await menu('permission'); await fx.evaluate(`document.querySelector('.look-say [aria-checked="true"]').click(), true`); await sleep(500);
     ok(table.includes(zh['look.rights.waits']) && table.includes(zh['look.rights.waits.note']) && await level('旧事二') === '' && !(await toasts()) && await on(`return document.querySelector('.look-say [data-kind="permission"]').hidden`), `N3 the line with the tick is pressed: the menu shuts, nothing is saved, no error (${await toasts()})`);
@@ -123,7 +140,7 @@ const { ok } = t;
     await changeModel(previousModel);
     await service('medium'); await go('旧事一');
     await fx.request('PATCH', address, { threadEffort: '' });
-    ok(await wait(async () => !(await says('model')).includes(' · '), 60) && (await create()).threadEffort === '' && await ask(ids['旧事一']) === 'omitted', 'E3 the explicit default arrives from another window and omits the parameter');
+    ok(await wait(async () => !(await says('model')).includes(' · '), 60) && (await create()).threadEffort === '' && await ask(ids['旧事一']) === 'omitted', `E3 the explicit default arrives from another window and omits the parameter (${await says('model')}; ${sent.join()})`);
     const bad = await fx.request('PATCH', address, { threadEffort: 'fast' });
     ok(bad.status === 400 && (await fx.request('GET', address + '?view=head')).json.session.threadEffort === '' &&
       (await create()).threadEffort === '', 'E4 a bad level cannot replace the explicit default in the head or in a new task');

@@ -449,7 +449,7 @@ const routes = [...new Set([
   ...[...boardCode.matchAll(/`(\/api\/[a-z/-]+)\$\{/g)].map(match => match[1]),
 ])].sort();
 ok(JSON.stringify(routes) === JSON.stringify(
-  ['/api/mission', '/api/missions', '/api/session/seen', '/api/sessions/', '/api/steward/arbiter', '/api/steward/arbiter/prioritize', '/api/usage/summary'].sort()),   // /api/usage/summary: 4.0, what was used today, at the foot of the list;   // /api/mission: 3.5 「全部停下」 also ends what goes on by itself (action stop, the same as the button in the thread); /api/session/seen: 3.5 notes which round was seen (13cd)
+  ['/api/mission', '/api/missions', '/api/missions/', '/api/session/archive', '/api/session/seen', '/api/sessions/', '/api/steward/arbiter', '/api/steward/arbiter/prioritize', '/api/usage/summary'].sort()),   // /api/session/archive (13cg) and /api/missions/ (a thread into a task and out of it, as the thread's own menu does): 4.0, several at once (rail-pick.js); /api/usage/summary: 4.0, what was used today, at the foot of the list;   // /api/mission: 3.5 「全部停下」 also ends what goes on by itself (action stop, the same as the button in the thread); /api/session/seen: 3.5 notes which round was seen (13cd)
   `F10 只调既有路由，零新增后端面（实测 ${JSON.stringify(routes)}）`);
 // F11 重钉（117q-B3a，见 30 号文 §4.6 P1-6）：裸 fetch 缺 403 换 token 重放是真 bug——后端进程
 // 重启导致旧 token 失效后，看板会一直空转到用户手动刷新页面，而其余 45+ 处 api() 调用点都能自愈。
@@ -707,7 +707,7 @@ ok(/\.steward-status-needsyou\[hidden\] \{ display: none; \}/.test(cssCode)
 // 本组一律比对【剥过注释】的 boardCode（117q-B3b 踩过：源码扫描锁匹配到注释里的字，假绿）。
 const focusFromBody = boardCode.slice(boardCode.indexOf('const focusFrom = event =>'),
   boardCode.indexOf('document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT'));
-ok(focusFromBody.includes('focusThread(id, event.detail.auto === true);')   // 3.5: and says whether it was the steward's own doing
+ok(focusFromBody.includes('focusThread(id, event.detail.auto === true, asked);')   // 3.5: and says whether it was the steward's own doing; 4.0: and whether the person asked
   && !/pinnedId = String\(id\)/.test(focusFromBody)
   && count(boardCode, /pinnedId = String\(/g) === 1,
   'K1 焦点／打开事件走本模块唯一的那一份 focusThread（弱化抄写已删；pinnedId 的非空赋值口只剩 focusThread 一处）');

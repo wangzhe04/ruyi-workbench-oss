@@ -88,7 +88,7 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   const {sessionId,query,current,draft,openTrack,openPlans,openClip,memory}=shell;
   const ctx={sessionId,signal,current,query,draft,editAllowed,openTrack,openPlans,choose,taken:shell.taken};
   const same=()=>!signal.aborted && current() && shell.take?.ref===item.ref && shell.take.sha256===item.sha256;
-  const head=el('div','hl-head'), summary=el('div'), pinned=shell.pinned;
+  const head=el('div','hl-head'), summary=el('div','hl-take-says'), pinned=shell.pinned;
   const role=pinned?(pinned.ref===item.ref?'A':'B')+' · ':'';
   const about=aboutLine(item,ref=>choose(ref));
   summary.append(nameLine(item,clipTitle,{...ctx,...shell.renaming(item)},role),...(about?[about]:[]),note(text('frames',{n:item.frames})+' · '+(item.frames/item.fps).toFixed(2)+' s'));

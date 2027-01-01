@@ -11,6 +11,7 @@
   "changes.reviewRestore.unavailable": "The historical snapshot or the current file could not be read completely.",
   "changes.returnToSession": "Switch back to the thread where you opened this file.",
   "changes.pathOriginUnknown": "This turn did not record the file’s directory.",
+  "modelMenu.followsService": "{{model}} · follows the service in use",
   "modelMenu.endpointProtocolMismatch": "{{endpoint}} has {{model}} as its default. Configure {{protocol}} on that endpoint or choose a compatible provider in the model menu.",
   "workspaceGroup.title": "Workspace collaboration group",
   "workspaceGroup.scope": "Join the same group in each thread that should share work in this folder. Members see recent Workbench file operations and relative paths. Sensitive names are hidden. Membership ends when you leave or restart the Workbench.",
@@ -1157,7 +1158,7 @@
   "session.bulkCleanup.description.other": "This will delete {{count}} unpinned historical threads.",
   "session.bulkCleanup.empty": "There are no historical threads to clean up",
   "session.bulkCleanup.failed": "Could not clean up history: {{reason}}",
-  "session.bulkCleanup.note": "Your current thread, pinned threads, and running threads will be kept. This cannot be undone.",
+  "session.bulkCleanup.note": "Your current thread, pinned threads, those at work or waiting for you, and those with unsent words will be kept. This cannot be undone.",
   "session.bulkCleanup.purgeAssociated": "Also delete associated rollback checkpoints and Agent workflow records",
   "session.bulkCleanup.purgeHint": "Workspace files are never deleted. Clear this option to delete only the primary thread records.",
   "session.bulkCleanup.success.one": "Cleaned up {{count}} historical thread",
@@ -1199,7 +1200,8 @@
   "session.searchContinue": "Continue search",
   "session.searchPreparing": "Preparing the search index. Available keyword results appear first.",
   "session.searchPreparingCoverage": "Indexing ({{indexed}}/{{total}}). Showing keyword matches first.",
-  "session.searchPreviewEmpty": "No keyword matches in the available data yet. Preparing the search index.",
+  "session.searchPreviewEmpty": "Nothing found yet. Still looking.",
+  "session.searchIndexing": "Nothing found yet. Building the index ({{indexed}} / {{total}}).",
   "session.searchWords": "Contains these words",
   "session.searchRelated": "May be related",
   "session.searchRelatedRow": "May be related: {{title}}",
@@ -1309,7 +1311,7 @@
   "settings.asrFix.mode.off": "Off (keep the first-pass text)",
   "settings.asrFix.providerLabel": "LLM used for fixing",
   "settings.asrFix.followMain": "Follow the main model ({{name}})",
-  "settings.asrFix.noMain": "main model is not an OpenAI-compatible endpoint, fixing unavailable",
+  "settings.asrFix.noMain": "the main model is not on an OpenAI-compatible endpoint, fixing unavailable",
   "settings.asrFix.gotoAssign": "Choose the fixing model…",
   "settings.asrFix.hint.both": "{{audio}} re-listens each sentence, then {{llm}} merges both versions. Thinking is off and transcripts are treated strictly as data, never executed.",
   "settings.asrFix.hint.audio": "Now: each finished sentence is re-listened by {{audio}}.",
@@ -1385,8 +1387,8 @@
   "settings.agentCli.current": "Settings for the command-line engine ({{name}}) itself. Which command-line engine to use is chosen under Model assignment.",
   "settings.newThreadEngine": "Default engine for new threads",
   "settings.newThreadEngine.last": "The last one you used",
-  "settings.newThreadEngine.global": "Follow the global setting",
-  "settings.newThreadEngine.lastNone": "No \"last used\" record yet; follows global default. Steward turns do not count.",
+  "settings.newThreadEngine.global": "Follow the main model",
+  "settings.newThreadEngine.lastNone": "No \"last used\" record yet; the main model is used. Steward turns do not count.",
   "settings.newThreadEngine.lastIs": "Current \"last used\": {{p1}}. Steward turns do not count.",
   "settings.agentCli.hint.claude": "Full support: live streaming, interactive steering, permission bridge, native agents, and per-turn MCP configuration.",
   "settings.claudePath": "Claude CLI path",
@@ -1467,7 +1469,7 @@
   "settings.models.row.main": "Main model",
   "settings.models.row.stewardHint": "Used for the steward's own reasoning and replies; a cheaper model works.",
   "settings.models.row.subagent": "Sub-agents",
-  "settings.models.row.subagentHint": "Auto checks in order: role setting, choice by workload, main model",
+  "settings.models.row.subagentHint": "Auto checks in order: role setting, choice by workload, the main model",
   "settings.models.row.compact": "Context compaction",
   "settings.models.row.compactHint": "Compacts long threads; Follow uses the thread's own engine, with native compaction on CLI.",
   "settings.models.row.compactProvider": "Compaction provider",
@@ -1655,7 +1657,7 @@
   "settings.search.bocha": "Bocha (Chinese Search API)",
   "settings.search.deepseek": "DeepSeek (Search & Fetch API)",
   "stewardShell.chat.handOffRejected": "Not delivered to “{{title}}”. Your words and attachments are kept here; resolve the issue and retry this delivery.",
-  "stewardShell.compose.searchScope": "Recent tasks. Find more on the board.",
+  "stewardShell.compose.noMatch": "Nothing found",
   "settings.search.brave": "Brave Search API",
   "settings.search.builtin": "Built-in free search (ready to use)",
   "settings.search.custom": "Custom (SearXNG JSON compatible)",
@@ -1859,7 +1861,7 @@
   "skills.status.offline": "Needs the network and you are offline: work from local files for now, or reopen this once the connection is back",
   "skills.status.unknown": "Status unknown: the capabilities this card needs have not been checked",
   "skills.source.builtin": "Built-in",
-  "skills.source.second-folder": "Second folder",
+  "skills.source.second-folder": "Additional folder",
   "skills.source.project": "Project",
   "skills.source.user": "User",
   "skills.source.claude-code": "Claude Code",
@@ -2016,6 +2018,7 @@
   "toast.steerFilesNotBack": "The files did not come back with it. If you still need them, add them again: {{names}}",
   "toast.steerRequiresInteractive": "This Claude turn uses legacy mode and cannot be steered. Claude CLI Settings is open; switch to interactive for the next turn.",
   "toast.steerUnsendable": "Steer no longer sendable (node/run finished); unsent text: {{p1}}",
+  "toast.runServiceMoved": "The service “{{from}}” was removed. The open steps go on with “{{to}}”",
   "toast.templateSaved": "Template saved",
   "toast.toolError": "Tool error: {{p1}}",
   "toast.turnStopped": "Turn stopped",
@@ -5906,6 +5909,11 @@
   ,"stewardShell.acts.permission.task": "Task: {{title}}"
   ,"stewardShell.acts.confirmTitle": "Apply this change?"
   ,"stewardShell.acts.confirmBody": "Ruyi wants to change the following for you. Nothing happens until you confirm:"
+  ,"stewardShell.acts.ask": "{{action}}: “{{about}}”?"
+  ,"stewardShell.chat.errInThread": "Please do this in that thread."
+  ,"stewardShell.chat.newBelow": "New words below"
+  ,"stewardShell.chat.actionAnswered": "You already answered this: {{tool}}"
+  ,"stewardShell.chat.actionUnsure": "You pressed this, but no result came back: {{tool}}. Please check it first"
   ,"stewardShell.acts.need.confirm_required": "This takes effect once you press it."
   ,"stewardShell.acts.need.self_serve_off": "Settings do not let the steward do this by itself, so it needs your press."
   ,"stewardShell.acts.need.target_permission": "This task’s permission level needs you to press it."
@@ -6049,7 +6057,7 @@
   ,"stewardShell.chips.changed": "Changed."
   ,"stewardShell.chips.changeFailed": "Could not change it: {{error}}"
   ,"stewardShell.chips.switchTakesEffect": "Takes effect on the next turn; a turn already running is not interrupted and keeps the one it started with."
-  ,"stewardShell.chips.searchLabel": "Search models"
+  ,"stewardShell.chips.searchLabel": "Search models or services"
   ,"stewardShell.chips.groupRecent": "Recently used"
   ,"stewardShell.chips.groupNonText": "These look like non-text endpoints (guessed from the name, so the guess can be wrong)"
   ,"stewardShell.chips.noMatch": "No model matches that."
@@ -6144,7 +6152,7 @@
   ,"settings.steward.fallback.missing": "Provider removed"
   ,"settings.steward.fallback.disabled": "Provider disabled"
   ,"settings.steward.fallback.unsupported": "Conversation endpoint unavailable"
-  ,"settings.steward.fallback.noModel": "Choose a model or set the provider default"
+  ,"settings.steward.fallback.noModel": "Choose a model or set a default model for the provider"
   ,"settings.steward.fallback.samePrimary": "Matches the primary model. Choose a different model."
   ,"settings.steward.fallback.skip": "Skipped · {{reason}}"
   ,"settings.steward.fallback.keys": "Focus a row button and press Alt + ↑ / ↓ to reorder."
@@ -6275,7 +6283,7 @@
   ,"settings.steward.schedule.form.sessionId": "Which thread"
   ,"settings.steward.schedule.form.permission": "How far it may go on its own"
   ,"settings.steward.schedule.form.tier": "Which model tier"
-  ,"settings.steward.schedule.form.tierHint": "Set tier models in \"Model assignment\"; unset tiers follow the global default."
+  ,"settings.steward.schedule.form.tierHint": "Set tier models in \"Model assignment\"; unset tiers follow the main model."
   ,"settings.steward.schedule.form.submit": "Create it"
   ,"settings.steward.schedule.form.cancel": "Cancel"
   ,"settings.steward.schedule.form.failed": "Could not create it: {{reason}}"
@@ -6470,7 +6478,7 @@
   ,"rail.word.stopped": "Stopped"
   ,"rail.rowName": "{{title}}, {{word}}"
   ,"rail.addTo": "Start another one in “{{task}}”"
-  ,"rail.earlierCount": "Earlier, {{n}}"
+  ,"rail.earlierCount": "{{n}} earlier"
   ,"rail.liveCount": "{{n}} running"
   ,"rail.liveSteward": "The steward is at work"
   ,"rail.stopAll": "Stop all"
@@ -6484,6 +6492,7 @@
   ,"rail.seekClose": "Close the search"
   ,"rail.newOne": "New task"
   ,"rail.open": "Tasks"
+  ,"look.stewardModel": "Steward:"
   ,"look.newTasks": "New tasks:"
   ,"look.board": "Board"
   ,"look.canStop": "While anything runs, Stop all is on the screen."
@@ -6951,7 +6960,7 @@
   ,"provider.audioBaseUrl.hint": "Fill this in only when speech recognition is served from a different address than the main one; otherwise leave it empty."
   ,"provider.subagentModel": "Model for sub-agents"
   ,"provider.subagentModel.follow": "Same as the default model"
-  ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = same as the main model; pick a cheaper, smaller one to save cost."
+  ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = the default model above; pick a cheaper, smaller one to save cost."
   ,"provider.anthropicThinking": "Thinking"
   ,"provider.anthropicThinking.auto": "Model default (on for newer Claude models)"
   ,"provider.anthropicThinking.adaptive": "On"
@@ -8734,6 +8743,48 @@
   ,"error.api.memoryProjectChanged": "The number of memories has changed (now {{count}}); nothing was deleted. Look again first."
   ,"error.api.memoryProjectPartlyDeleted": "{{left}} memories are held by another program and were not deleted; the others are gone. Close it and try again."
   ,"error.api.memoryFolderSlow": "The folder “{{name}}” does not answer at the moment, so it is not known yet which project it belongs to. Nothing was saved; try again shortly."
+  ,"threadMemory.title": "What this conversation remembers"
+  ,"threadMemory.add": "Add one"
+  ,"threadMemory.addDone": "Done"
+  ,"threadMemory.take": "Not for this conversation"
+  ,"threadMemory.takeName": "Not for this conversation: {{title}}"
+  ,"threadMemory.back": "Give it back"
+  ,"threadMemory.backName": "Give it back: {{title}}"
+  ,"threadMemory.off": "You said not for this conversation. The steward will not add it again."
+  ,"threadMemory.unnamed": "A memory whose text is not shown"
+  ,"threadMemory.by.person": "Added by you"
+  ,"threadMemory.by.steward": "Given by the steward"
+  ,"threadMemory.by.stewardWhy": "Given by the steward · {{why}}"
+  ,"threadMemory.by.core": "In every conversation"
+  ,"threadMemory.fromSteward": "Known by the steward"
+  ,"threadMemory.state.noRoom": "Too many to fit. It only sees the name."
+  ,"threadMemory.state.expired": "Expired, so it is not given."
+  ,"threadMemory.state.gone": "No longer in the library."
+  ,"threadMemory.state.otherProject": "Belongs to another project, so it is not given."
+  ,"threadMemory.state.vetoed": "You told the steward not to keep this, so it is not given."
+  ,"threadMemory.state.stewardOff": "The steward is off, so it is not given."
+  ,"threadMemory.state.sensitive": "Looks like it holds a password, so it is not given."
+  ,"threadMemory.state.sealed": "Cannot be read right now, so it is not given."
+  ,"threadMemory.state.resting": "You chose the memories of this conversation yourself, so this one waits."
+  ,"threadMemory.chip": "Memory {{count}}"
+  ,"threadMemory.chip.none": "Memory"
+  ,"threadMemory.chip.off": "Memory off"
+  ,"threadMemory.chipHint": "What goes along with your next message for sure. Open to see which."
+  ,"threadMemory.offNote": "Memory is off for this conversation. Nothing goes along."
+  ,"threadMemory.fixedNote": "You chose these yourself. Nothing else is looked up."
+  ,"threadMemory.emptyNote": "Nothing given on purpose yet. What fits your words is looked up by itself."
+  ,"threadMemory.moreNote": "These always go along. What else fits your words is looked up by itself."
+  ,"threadMemory.search": "Find a memory"
+  ,"threadMemory.noneFound": "Nothing found."
+  ,"threadMemory.noneLeft": "There is nothing else to give."
+  ,"threadMemory.moreFound": "{{count}} more. Type a few more letters."
+  ,"threadMemory.said.taken": "No longer given: {{title}}"
+  ,"threadMemory.said.back": "Given again: {{title}}"
+  ,"threadMemory.said.added": "Given: {{title}}"
+  ,"error.api.memoryThreadChange": "That step was not understood. Nothing changed."
+  ,"error.api.memoryNotForThread": "This memory is gone, has expired, or belongs to another project, so this conversation cannot have it."
+  ,"error.api.memoryThreadOff": "Memory is switched off for this conversation. Switch it on first, then add one."
+  ,"error.api.memoryThreadFull": "This conversation has as many memories as it can hold. Take some away first."
   ,"error.api.memoryFolderMoved": "This folder uses the memory of another project by now. Nothing was changed; look at the list again."
   ,"error.api.memoryFolderNotOpen": "No conversation works in this folder."
   ,"provider.connection.asks": "Will actually request: "
@@ -8811,6 +8862,11 @@
   ,"provider.testError.proxyPassword": "The proxy {{proxy}} wants another user name and password: enter them in the proxy address in the settings."
   ,"provider.testError.modelNames": "It has: {{names}}. They are now in the list of models."
   ,"provider.testError.askedAddress": "The address that was asked: {{address}}."
+  ,"provider.name": "Name"
+  ,"provider.unnamed": "New service"
+  ,"provider.works": "Works"
+  ,"provider.trouble": "Trouble"
+  ,"provider.lastTime": "Last time: {{trouble}}"
   ,"error.code.providerConnectionInvalid": "Something in the way this service is connected is not right, so nothing was saved. Correct the marked line and save again."
   ,"modelChoice.none": "No model is chosen yet. Connect an AI service or choose a model, and you can start."
   ,"modelChoice.noneShort": "No model chosen"
@@ -8836,6 +8892,7 @@
   ,"acts.connector.left_in_kimi.unnamed": "A connector was changed in the settings of Kimi Code, so it was left alone."
   ,"error.code.modelEngineRetired": "Ruyi no longer starts {{engine}}, so it cannot be chosen. Choose another model; to keep using Kimi models, enter their key under AI services."
   ,"error.code.modelThreadRetired": "Nothing was started. This thread used to be answered by {{engine}}, and Ruyi no longer starts that program. Choose a model above the input box, then try again."
+  ,"error.code.agentRunServiceUnavailable": "{{model}} from {{service}} cannot be used: the service is no longer in the settings, or it has no address or no model. Choose another service or model."
   ,"error.code.agentRunServiceGone": "The model service this crew used was removed from the settings. Choose an AI service for this thread, then press \"Resume incomplete nodes\"."
   ,"error.code.modelServiceGone": "The model service of this thread is no longer in the settings. Choose a model for it and try again."
   ,"error.code.modelNotChosen": "Nothing was started, because no model is chosen. Connect an AI service or choose a model above the input box, then try again."
@@ -8857,6 +8914,28 @@
   ,"desktopHands.tookOver": "You took the mouse or keyboard, so Ruyi let go. It will not touch them until you click \"Let it go on\"."
   ,"settings.catalog.desktopPauseOnPerson": "Let go when I use the mouse or keyboard"
   ,"settings.catalog.desktopPauseOnPerson.hint": "If you move the mouse or press a key while Ruyi is acting, it lets go and waits until you click \"Let it go on\". A slight tremble does not count. Off as shipped; the stop key above works either way."
+  ,"desktopShare.askWindow": "Ruyi would like to use the window \"{{title}}\". Once it has it, a click or a key of yours in there takes it back."
+  ,"desktopShare.askDesktop": "Ruyi would like to use your mouse and keyboard. Press a key or click, and it lets go. Afterwards it puts the pointer and the windows back."
+  ,"desktopShare.askScreen": "You have more than one screen. Would you like to lend one to Ruyi? It looks at that one and works there, and leaves yours alone."
+  ,"desktopShare.lost": "The screen you lent to Ruyi is gone or has moved. Ruyi has stopped and will not go on on your screen."
+  ,"desktopShare.old": "The desktop component on this computer is an older one that does not ask first, so Ruyi did not touch the desktop. Update the component, or switch the setting off."
+  ,"desktopShare.seen": "OK"
+  ,"desktopShare.presenting": "You are presenting: Ruyi shows no windows, makes no sound and touches nothing on the screen."
+  ,"desktopShare.hasDesktop": "Ruyi has the mouse and keyboard now. Press a key or click, and it lets go."
+  ,"desktopShare.hasWindows": "Windows you handed to Ruyi: {{titles}}"
+  ,"desktopShare.and": ", "
+  ,"desktopShare.give": "Hand over"
+  ,"desktopShare.lend": "Lend it ({{size}})"
+  ,"desktopShare.no": "No"
+  ,"desktopShare.back": "Take back"
+  ,"desktopShare.presented": "I have finished"
+  ,"desktopShare.given": "Done. Tell Ruyi to go on."
+  ,"error.code.desktopNothingAsked": "Ruyi does not need this any more, or the setting was just switched off."
+  ,"error.code.desktopGiveFailed": "It could not be written down ({{code}}), so nothing was handed over. Please click again."
+  ,"settings.catalog.desktopSharing": "Use windows, mouse and keyboard only when I hand them over"
+  ,"settings.catalog.desktopSharing.hint": "The window in front of you and those you used in the last minutes are yours. Ruyi asks when it needs one and waits for \"Hand over\"; one touch of yours stops it, and afterwards it puts everything back. A second screen can be lent to it. Switching this off takes everything back, and all is as before."
+  ,"settings.catalog.desktopPresenting": "I am presenting"
+  ,"settings.catalog.desktopPresenting.hint": "Switch it on while others can see your screen. Ruyi shows no windows, makes no sound and touches nothing on your screen; on a screen you lent it, work without the mouse goes on."
   ,"capability.noStopKey": " (older component, no stop key)"
   ,"stewardShell.chat.quietRounds": "Scheduled rounds: {{count}}. The steward changed nothing and had nothing to report. Last one: {{time}}."
   ,"stewardShell.retry.next": "{{why}} Attempts so far: {{tries}}. Next one at {{time}}."
@@ -8868,26 +8947,35 @@
   ,"stewardShell.retry.busy": "The model provider asks to wait because of too many requests."
   ,"stewardShell.retry.error": "The provider of the steward's model reports an error."
   ,"stewardShell.retry.unsaved": "The steward's conversation cannot be saved: another program may be holding the file, or the disk is full."
-  ,"secondFolder.menu": "Add another folder …"
-  ,"secondFolder.menuOther": "Choose another second folder …"
-  ,"secondFolder.keepOwn": "Keep the thread’s own folder and use one more"
-  ,"secondFolder.title": "Second folder"
-  ,"secondFolder.edit": "Second folder: {{name}}, can be changed."
-  ,"secondFolder.read": "Second folder: {{name}}, read only."
-  ,"secondFolder.writeOff": "Second folder: {{name}}, read only (writing is off in Settings)."
-  ,"secondFolder.readOff": "The second folder “{{name}}” cannot be used: reading is off in Settings."
-  ,"secondFolder.closed": "The second folder “{{name}}” cannot be used: this place is protected."
-  ,"secondFolder.gone": "The second folder “{{name}}” is gone. The thread works as before. Put the folder back and it counts again."
+  ,"secondFolder.group": "Thread folders"
+  ,"secondFolder.work": "Working folder"
+  ,"secondFolder.add": "+ Folder"
+  ,"secondFolder.promote": "Make this the working folder"
+  ,"secondFolder.readChip": "Read only"
+  ,"secondFolder.offChip": "Read only · Write off"
+  ,"secondFolder.inactive": "Unavailable"
+  ,"secondFolder.within": "Already inside “{{folder}}”. The stricter permission applies here."
+  ,"secondFolder.drop": "For several folders, use + Folder and select them together in the window."
+  ,"secondFolder.added": "Folders added: {{n}}."
+  ,"secondFolder.removed": "Removed “{{name}}”."
+  ,"error.code.secondFolderLimit": "This thread already has 200 additional folders."
+  ,"error.code.secondFolderMissing": "This folder is no longer on the thread."
+  ,"error.code.secondFolderChanged": "The thread or permissions changed. Choose again."
+  ,"secondFolder.menu": "Add folders…"
+  ,"secondFolder.edit": "You can edit files in “{{name}}”."
+  ,"secondFolder.read": "“{{name}}” is read only."
+  ,"secondFolder.writeOff": "“{{name}}” is read only. Writing is off in Settings."
+  ,"secondFolder.readOff": "Reading is off in Settings for “{{name}}”."
+  ,"secondFolder.closed": "“{{name}}” is protected and cannot be used."
+  ,"secondFolder.gone": "“{{name}}” is gone. Put it back to use it again."
   ,"secondFolder.moved": "“{{name}}” now leads to another place, so it does not count any more. Choose it again to use it."
   ,"secondFolder.inside": "The thread’s own folder lies in “{{name}}”, so that one does not count on its own."
-  ,"secondFolder.own": "“{{name}}” is the thread’s own folder now, so it is no longer a second one."
+  ,"secondFolder.own": "“{{name}}” is now the working folder."
   ,"secondFolder.insideRead": "The thread’s own folder lies in “{{name}}” and can be changed. File tools change nothing else in it."
-  ,"secondFolder.insideClaude": "Claude Code still can, in “Smart auto” and “Fully automatic”."
   ,"secondFolder.claudeBeside": "Claude Code threads that share this folder do not wait for each other here."
   ,"secondFolder.makeReadOnly": "Make read only"
   ,"secondFolder.allowEdit": "Allow changes …"
   ,"secondFolder.pickAgain": "Choose again …"
-  ,"secondFolder.other": "Another one …"
   ,"secondFolder.remove": "Take away"
   ,"secondFolder.more": "What this means"
   ,"secondFolder.meansEdit": "This thread may read and change files here, as in its own folder."
@@ -8896,16 +8984,15 @@
   ,"secondFolder.commands": "Commands and connectors are not held inside a folder. If they are allowed, they can change files here, also when it says read only."
   ,"secondFolder.undo": "Code and text files that a command or Claude Code changes here can be undone with one click if they were recorded before the turn began; if there was no time for that, “Changes in this turn” says so. Where nothing shows who changed a file, it can only be undone by itself. Neither listed nor undone are other files such as pictures and documents, files that Git ignores, and, in a folder without Git, what lies in folders such as dist, build, out, vendor or node_modules."
   ,"secondFolder.undoRead": "While it is read only, files that a command changes here are not recorded and cannot be undone with one click. What was recorded before that can still be undone."
-  ,"secondFolder.stays": "New files and notes stay with the thread’s own folder. A copy of this thread does not have the second one. Its CLAUDE.md goes to the model too, and its skills can be switched on in the skill library."
-  ,"secondFolder.added": "This thread can use “{{name}}” now, too, and may change files there."
-  ,"secondFolder.addedThere": "The thread “{{thread}}” can use “{{name}}” now, too, and may change files there."
+  ,"secondFolder.stays": "New files and notes stay with the working folder. Copies of the thread omit added folders. The model gets CLAUDE.md or AGENTS.md from this folder. You can enable its skills in the library."
+  ,"secondFolder.addedThere": "Added “{{name}}” to “{{thread}}”."
   ,"secondFolder.nextMessage": "Claude Code uses it from your next message on."
-  ,"secondFolder.noThread": "Send your first message, then add a folder to the thread."
-  ,"secondFolder.leftBehind": "The second folder “{{name}}” did not come along to the new thread."
-  ,"acts.secondFolder.added": "Gave this thread a second folder, where it may change files."
-  ,"acts.secondFolder.read_only": "Made the second folder of this thread read only."
-  ,"acts.secondFolder.removed": "Took the second folder away from this thread."
-  ,"error.code.secondFolderNetwork": "A network folder cannot be the second folder yet. Choose a folder on this computer."
+  ,"secondFolder.leftBehind": "Folders left behind when the thread moved include “{{name}}”."
+  ,"acts.secondFolder.added": "Added folders to this thread."
+  ,"acts.secondFolder.read_only": "Made a folder read only."
+  ,"acts.secondFolder.removed": "Removed a folder from this thread."
+  ,"acts.secondFolder.working": "Made an added folder the working folder of this thread."
+  ,"error.code.secondFolderNetwork": "Choose a local folder. Network folders cannot be added."
   ,"error.code.secondFolderDrive": "A whole drive cannot be given to a thread. Choose a folder on it."
   ,"error.code.secondFolderHome": "A whole user folder cannot be given to a thread. Choose a folder in it."
   ,"error.code.secondFolderProtected": "This place is protected: it holds files of Windows, of programs or of Ruyi itself. Choose another folder."
@@ -8939,6 +9026,9 @@
   ,"stewardShell.agreed.keep": "Keep"
   ,"stewardShell.agreed.gone": "It is off the list."
   ,"error.code.stewardAgreementNotFound": "This entry is not on the list any more."
+  ,"settings.steward.tool.threadMemory": "Changed what a conversation remembers"
+  ,"stewardShell.acts.name.threadMemory": "Change what it remembers"
+  ,"acts.steward.steward_thread_memory_set": "Changed what a conversation is given to remember."
   ,"settings.steward.tool.agreement": "Changed “What we agreed”"
   ,"stewardShell.acts.name.agreement": "Change “What we agreed”"
   ,"stewardShell.acts.need.agreed_hold": "You said to leave this thread alone, so this is up to you."
@@ -9196,10 +9286,9 @@
   ,"look.rights.bypass.undo": "Activity shows only some actions. Some file changes can be undone, but sends and desktop actions cannot."
   ,"look.rights.nodsHint": "Reviews longer commands on unattended \"Asks before risky steps\" and \"Never asks\" threads with follow-up on. Up to 60 delegated approvals per hour. Claude Code decides on its own. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
   ,"look.level.outside": "Select the working folder. Under \"Asks before risky steps\" and \"Never asks\", the model can also modify files outside this folder."
-  ,"look.level.workspaces": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
+  ,"look.level.workspaces": "Folders are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow reading and writing outside these folders\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
   ,"look.level.bridge": "Forward Claude Code permission requests except at “Asks before risky steps” and “Never asks”"
   ,"look.level.sure": "Loosening permissions or enabling desktop tools needs a second confirmation, so this change was not applied. Confirm in the dialog and try again."
-  ,"look.level.second": "Claude Code still can when it decides itself and at “Never asks”."
   ,"look.level.first": "Asks before risky steps (new-install default)"
   ,"look.level.firstSure": "Use “Asks before risky steps”?"
   ,"look.level.firstYes": "Yes, use it"
@@ -9246,7 +9335,7 @@
   ,"look.rights.auto.logged.plain": "Activity lists only some actions. Some file edits can be undone; sent content and desktop actions cannot."
   ,"look.rights.bypass.undo.plain": "Activity lists only some actions. Some file edits can be undone; sent content and desktop actions cannot."
   ,"look.rights.nodsHint.plain": "Reviews longer commands on unattended \"Asks before risky steps\" and \"Never asks\" threads with follow-up on. Up to 60 delegated approvals per hour. Never approves payments, shutdowns, formatting, registry edits, or email, nor pushes or external sends after web reads."
-  ,"look.level.workspaces.plain": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, and other connectors ignore Write limits."
+  ,"look.level.workspaces.plain": "Folders are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow reading and writing outside these folders\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, and other connectors ignore Write limits."
   ,"look.ask.nth": "question {{n}} of {{all}}"
   ,"look.ask.one": "Choose one to send your answer."
   ,"look.ask.oneNext": "Press one, then comes the next question."
@@ -9507,12 +9596,12 @@
   "models.col.model": "Model",
   "models.col.level": "Level",
   "models.col.from": "From",
-  "models.from.all": "Default",
   "models.from.own": "Own",
   "models.from.follow": "Follows",
   "models.level.of": "Level for {{name}}",
   "models.level.service": "{{level}} (default)",
   "models.why": "About {{name}}",
+  "models.new": "New tasks",
   "look.fresh.ask": "What needs doing?",
   "look.fresh.folders": "Recent folders",
   "look.fresh.more": "More",
@@ -9522,5 +9611,358 @@
   "look.his.agreed": "Agreed",
   "look.his.decisions": "Log",
   "look.his.memory": "Memory",
-  "look.side.steps": "Steps"
+  "look.side.steps": "Steps",
+  "memory.staysAway.one": "After restoring, the {{count}} memory you took away from this conversation by itself stays away. To bring it back, press “Give it back” under “What this conversation remembers”.",
+  "memory.staysAway.other": "After restoring, the {{count}} memories you took away from this conversation one by one stay away. To bring one back, press “Give it back” under “What this conversation remembers”.",
+  "memory.toast.defaultsRestoredBut.one": "The automatic choice is back. The {{count}} you took away stays away.",
+  "memory.toast.defaultsRestoredBut.other": "The automatic choice is back. The {{count}} you took away stay away.",
+  "error.api.memoryThreadOffFull": "You have already taken {{max}} memories away from this conversation, that is the most. Delete what you do not need from the library, or switch memory off for this conversation.",
+  "threadMemory.state.memoryOff": "Memory is off for this conversation, so this one waits.",
+  "threadMemory.showAll": "Show all {{count}}",
+  "threadMemory.showFew": "Show fewer",
+  "stewardShell.acts.memoryField.give": "Give it",
+  "stewardShell.acts.memoryField.take": "Take back",
+  "settings.steward.group.rights": "Steward's rights",
+  "settings.steward.rights.level.careful": "Careful",
+  "settings.steward.rights.level.usual": "As now",
+  "settings.steward.rights.level.free": "Free hand",
+  "settings.steward.rights.said": "When you say so: open a thread, pass words on, stop, try again",
+  "settings.steward.rights.carry": "While you are away: try again, go on with unfinished work",
+  "settings.steward.rights.answer": "While you are away: answer what a thread asks",
+  "settings.steward.rights.allow": "Say yes for you to file changes and commands",
+  "settings.steward.rights.model": "Give a thread another model",
+  "settings.steward.rights.memory": "Choose a thread's memories",
+  "settings.steward.rights.shelve": "Archive, move to a task",
+  "settings.steward.rights.own": "Change files and run commands without a thread",
+  "settings.steward.rights.folder": "Give a thread another folder",
+  "settings.steward.rights.settings": "Change Ruyi's settings",
+  "settings.steward.rights.widen": "Let a thread do more",
+  "settings.steward.rights.read": "After the steward has read something from outside",
+  "settings.steward.rights.heard": "A thread has read a web page and asks for your yes",
+  "settings.steward.rights.ask": "Asks you",
+  "settings.steward.rights.do": "Does it",
+  "settings.steward.rights.never": "Cannot",
+  "settings.steward.rights.carry.some": "Asks about what you switched off",
+  "settings.steward.rights.answer.grounds": "With grounds, or when it is only about how. Asks for threads on “Asks every step” and “Plan first”",
+  "settings.steward.rights.answer.do": "Answers",
+  "settings.steward.rights.allow.rules": "By the rules. Asks for threads on “Asks every step”",
+  "settings.steward.rights.allow.mildRules": "By the rules. Asks for threads on “Asks every step”, and to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.allow.do": "Says yes",
+  "settings.steward.rights.allow.mild": "Says yes. Asks to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.folder.auto": "On its own for threads on “Asks before risky steps”. Others when you say so",
+  "settings.steward.rights.folder.listed": "On its own, only among your saved folders",
+  "settings.steward.rights.settings.small": "Small ones on its own. Others when you say so",
+  "settings.steward.rights.settings.told": "On its own, and tells you. Asks about rights and connectors",
+  "settings.steward.rights.widen.said": "When you say so",
+  "settings.steward.rights.read.lasting": "Asks to approve, answer, change settings, remember, schedule",
+  "settings.steward.rights.read.undo": "Asks when it cannot be undone, and to answer, change settings, remember, schedule",
+  "settings.steward.rights.heard.outward": "Asks to push, send or go online",
+  "settings.steward.rights.heard.danger": "Asks about a plan, and to delete, push, send, go online, install or close programs",
+  "settings.steward.rights.always": "Always needs your yes",
+  "settings.steward.rights.always.gone": "What cannot be brought back: emptying the trash, deleting outside the thread’s folder, a forced push, deleting a database, formatting. Also shutting down and the registry",
+  "settings.steward.rights.always.mail": "Mail, and messages sent through a connector",
+  "settings.steward.rights.always.pay": "Payments, paid generation",
+  "settings.steward.rights.always.secret": "Passwords, keys, accounts, switching protection off",
+  "settings.steward.rights.always.self": "The steward's own rights, a thread that asks nothing",
+  "settings.steward.rights.always.schedule": "While you are away: creating, deleting or running a scheduled task early",
+  "settings.steward.rights.always.note": "This is about what a thread stops to ask. On “Asks before risky steps” it reads a key without stopping, on “Never asks” it never stops. It goes by how a command is written, and some are not recognized.",
+  "settings.steward.rights.single": "Adjust one by one",
+  "settings.steward.rights.freeTitle": "Change to “Free hand”?",
+  "settings.steward.rights.freeDoes": "The steward says yes for you to file changes and commands, also to delete, push, publish and send. It answers questions and changes settings, and tells you afterwards.",
+  "settings.steward.rights.freeStill": "What is listed under “Always needs your yes” still comes to you.",
+  "settings.steward.rights.freeOk": "Free hand",
+  "settings.steward.rights.failed": "The table could not be read",
+  "stewardShell.chat.himself.allow": "Said yes to one step for you",
+  "stewardShell.chat.himself.allowFor": "Said yes to one step for you · thread “{{title}}”",
+  "stewardShell.chat.himself.answer": "Answered a question for you",
+  "stewardShell.chat.himself.answerFor": "Answered a question for you · thread “{{title}}”",
+  "stewardShell.chat.himself.folder": "Changed the folder",
+  "stewardShell.chat.himself.folderFor": "Changed the folder · thread “{{title}}”",
+  "look.settings.rights.careful": "Steward on, asks you first.",
+  "look.settings.rights.free": "Steward on, with a free hand.",
+  "look.settings.size": "Make the whole page larger or smaller: Ctrl and +, Ctrl and -",
+  "look.rights.nodsFree": "The steward says yes for you (Free hand in Settings)",
+  "settings.steward.rights.always.unread": "Commands that cannot be read whole",
+  "settings.steward.rights.single.careful": "On “Careful” all of these ask you first",
+  "settings.steward.rights.single.free": "On “Free hand” what you switch off asks you first",
+  "look.rights.nods.free": "File changes and commands, also deleting, pushing, sending and installing. Asks you once the thread has read a web page.",
+  "settings.steward.rights.heard.risky": "Asks to delete, push, send, go online, install or close programs",
+  "rail.now": "Now",
+  "rail.day.today": "Today",
+  "rail.day.yesterday": "Yesterday",
+  "rail.day.week": "This week",
+  "rail.day.before": "Earlier",
+  "rail.folders": "Folders",
+  "rail.noFolder": "No folder",
+  "rail.by": "Arranged: {{how}}",
+  "rail.by.time": "By time",
+  "rail.by.folder": "By folder",
+  "rail.by.where": "Show folder names",
+  "rail.threads": "threads: {{n}}",
+  "rail.threadsOf": "threads in all: {{all}}",
+  "rail.pinned": "pinned",
+  "rail.archived": "Archived",
+  "rail.archivedCount": "Archived {{n}}",
+  "rail.archivedNone": "Nothing is archived",
+  "rail.archivedClose": "Back to the list",
+  "rail.pick.bar": "Selected threads",
+  "rail.pick.count": "{{n}} selected",
+  "rail.pick.start": "Select",
+  "rail.pick.chosen": "selected",
+  "rail.pick.one": "Select “{{title}}”",
+  "rail.pick.end": "Clear the selection",
+  "rail.pick.archive": "Archive",
+  "rail.pick.back": "Put back",
+  "rail.pick.move": "Move",
+  "rail.pick.delete": "Delete",
+  "rail.pick.archived": "Archived {{n}}",
+  "rail.pick.returned": "Put back {{n}}",
+  "rail.pick.deleted": "Deleted {{n}}",
+  "rail.pick.left": "{{n}} at work or waiting for you, left alone",
+  "rail.pick.failed": "{{n}} could not be deleted",
+  "rail.pick.moved": "Moved {{n}} to “{{task}}”",
+  "rail.pick.newTask": "Name of a new task",
+  "rail.pick.make": "Create",
+  "rail.pick.undo": "Undo",
+  "rail.pick.deleteTitle": "Delete threads",
+  "rail.pick.deleteSure": "Delete the {{n}} selected?\n\nTheir conversations are removed from this computer and cannot be brought back. Files they made stay, but their changes can no longer be undone from here.",
+  "look.progress.title": "Progress {{done}}/{{total}}",
+  "look.progress.name": "Progress",
+  "look.progress.old": "Updated {{time}} ago",
+  "look.progress.blocked": "Blocked",
+  "look.progress.auto": "Goes on by itself: round {{n}} of at most {{max}}",
+  "look.progress.autoFirst": "Goes on by itself, at most {{max}} rounds",
+  "look.progress.stop": "Stop",
+  "models.new.last": "Last used ({{name}})",
+  "models.new.same": "Same as background work ({{name}})",
+  "models.new.service": "Provider for new tasks",
+  "models.new.model": "Model for new tasks",
+  "models.new.hint": "\"Last used\" does not count tasks that the steward starts.",
+  "models.background": "Background work",
+  "models.background.hint": "The steward and dictation fixes use it when they have no model of their own. New tasks are not affected.",
+  "models.background.hintAll": "New tasks use it, and so do the steward and dictation fixes when they have no model of their own.",
+  "models.background.saved": "Model for background work saved",
+  "models.background.same": "Same as background work",
+  "models.background.sameAs": "Same as background work ({{name}})",
+  "models.background.noFix": "that model cannot fix text",
+  "models.background.noMerge": "The model for background work cannot merge the two, so this is skipped. Choose another under \"Pick each part yourself\".",
+  "models.background.stewardNeeds": "The steward needs an AI service to answer, and the model for background work is not one. It can use this service on its own.",
+  "models.background.stewardCannot": "The steward needs an AI service to answer, and the model for background work is not one. Choose a service for the steward alone, and you can talk.",
+  "models.helpers.hint": "Auto checks in order: role setting, choice by workload, the model of its thread",
+  "models.helpers.auto": "Auto (role or its thread)",
+  "models.helpers.follow": "Follow its thread",
+  "models.schedule.same": "Same as new tasks",
+  "models.schedule.hint": "Choose the models of the tiers in \"Model assignment\"; a tier without one is the same as new tasks",
+  "models.first.same": "Use the one just connected",
+  "models.first.savedSame": "The steward uses the one just connected.",
+  "models.first.hint": "Ruyi uses this while it watches your threads in the background. The same model as your conversations is simplest; a small cheap one costs less.",
+  "look.folder.workspaceGroupTitle": "Group for one folder",
+  "look.folder.memoryProposalUnavailable": "The thread’s folder or selected memories changed. Dismiss this review to start a new one.",
+  "look.folder.onboardingWizardWorkspaceHomeRemoved": "Removed your whole user folder ({{path}}) from the list of folders. You can add it back under Folder permissions in Settings.",
+  "look.folder.sessionBulkCleanupPurgeHint": "The files in your folders are never deleted. Clear this option to delete only the primary thread records.",
+  "look.folder.sessionThreadBatchEmpty": "There are no pending proposals, and no other threads in this folder.",
+  "look.folder.workspacePermTitle": "Folder permissions",
+  "look.folder.workspacePermAdd": "Add folder",
+  "look.folder.workspacePermAllowOutside": "Allow reading and writing outside these folders",
+  "look.folder.workspacePermEmpty": "No folders yet",
+  "look.folder.workspacePermPathRequired": "Choose or enter the path of a folder",
+  "look.folder.foldWorkspace": "Folders",
+  "look.folder.mediaUnavailable": "Cannot read this reference. Check that the file is still in your folder.",
+  "look.folder.workspaceFavorites": "Saved folders",
+  "look.folder.workspaceFavoritesEmpty": "None yet. Browse or paste a folder to add one",
+  "look.folder.workspaceFavoritesHint": "Click to switch; the buttons at the end of a row reorder it (higher = preferred) or make it the default",
+  "look.folder.workspaceFavoritesPromote": "Make this the default folder (move to top)",
+  "look.folder.workspaceSwitchSessionOnly": "This thread now works in {{directory}}, but the settings could not be saved. Please retry.",
+  "look.folder.workspaceSetDefault": " Make it the default folder",
+  "look.folder.roleSaveToLocal": "Save to .ruyi/agents.json in this folder; suitable for sharing with the project.",
+  "look.folder.drawerWorkspace": "Folder: {{name}}",
+  "look.folder.stewardScheduleFullAutoAct": "On each run, this task can change files, run commands or send data externally without asking, including outside this folder. Check the instructions, schedule and destination.",
+  "look.folder.stewardWorkspaceParallel": "Let threads of model services work in one folder at the same time",
+  "look.folder.chatErrFolder": "That folder is not on your list of folders. Nothing was changed.",
+  "look.folder.autonomyFormPathGlob": "Path glob (comma-separated, from the top of the folder; empty = the whole folder)",
+  "look.folder.mcpConsumerHelp": "Generate a connection configuration once for the named receiving app. It contains an access token: import it only into that app. Keep Ruyi running; no daily port or password entry is needed. Grants restrict the folder and the tools, not operating-system access.",
+  "look.folder.mcpConsumerWorkspace": "Granted folder",
+  "look.folder.mcpConsumerRequired": "Name the receiving app and open a folder first.",
+  "look.folder.relayErrorTargetChanged": "The target thread or its folder changed. Select it again in a new relay.",
+  "look.folder.workspaceNotAllowed": "This folder is not on your list. Add it under Folder permissions in Settings → General → General, or choose another folder.",
+  "look.folder.chatErrReadOff": "Reading is turned off for that folder in Settings, so it was not read.",
+  "look.folder.chatErrManyFiles": "Several folders have that file. Say which one is meant.",
+  "look.folder.turnFolderGroupChanged": "The group for this folder has changed. This turn skipped the project notes, skills and roles.",
+  "look.folder.secondFolderReadOff": "Reading is off for “{{folder}}” in Settings, so nothing was added. To use it, turn reading on under Folder permissions in Settings.",
+  "look.folder.fileTreeRootUnset": "(No folder selected)",
+  "look.folder.defaultWorkspace": "Default folder",
+  "look.folder.skillsUnavailableReason": "This skill can no longer be found (it may have been deleted or become hidden after the folder changed).",
+  "look.folder.toolWorkspaceFolder": "Folder",
+  "look.folder.workspaceChooseTitle": "Choose a folder",
+  "look.folder.workspaceSelect": "Choose a folder",
+  "look.folder.workspaceSwitchFailed": "Could not change the folder: {{reason}}",
+  "look.folder.workspaceSwitchSuccess": "Folder changed to {{directory}}",
+  "look.folder.workspaceSwitchTitle": "Change folder",
+  "look.folder.workspaceSwitchConfirmQuestion": "Change the folder to “{{name}}”?",
+  "look.folder.fileNotInWorkspace": "This file is not in any of your folders and was not read. Move it into one, or add its folder in Settings.",
+  "look.folder.projectCwdNotDirectory": "The folder does not exist or is not a folder, so project settings were not saved. Choose it again.",
+  "look.folder.sessionImportCwdNotAllowed": "The folder of the imported thread is not on your list, so it was not imported. Add it in Settings first.",
+  "look.folder.threadBatchSourceUnavailable": "Use Thread actions in a thread with a folder, then select the threads to organize.",
+  "look.folder.workspaceGroupInvalid": "In a thread with a folder, enter a group name of 1 to 40 letters, numbers, spaces, dots, dashes, or underscores.",
+  "look.folder.toolWorkspace": "Side panel",
+  "look.folder.toolClosePanel": "Close side panel",
+  "look.folder.toolWorkspaceViews": "Pages of the side panel",
+  "look.folder.onboardingDescription": "First, choose a folder, then describe what you want to do.",
+  "look.stops.commonStop": "Stop",
+  "look.stops.drawerStop": "Stop",
+  "look.stops.boardStop": "Stop",
+  "look.stops.actsNameStop": "Stop",
+  "look.stops.workflowStop": "Stop",
+  "look.stops.bgTrayActionStop": "Stop",
+  "look.stops.bgTrayStopOk": "Stop",
+  "look.stops.missionStopTitle": "Stop automatic progress",
+  "look.stops.paletteStopCurrentTurn": "Stop current turn",
+  "look.stops.chatRetryWaitTurn": "A turn is still running in this thread — wait for it to finish (or stop it) before retrying",
+  "look.stops.chatStopTooLate": "That was a moment too late, it has already started. Press Stop again.",
+  "look.stops.permissionConsentActive": "In this thread you are no longer asked about: {{tools}}. Asking starts again when you make the permission stricter or press Stop.",
+  "look.stops.toastRewindStopTurn": "Stop the current turn before rewinding",
+  "look.stops.toastTurnStopped": "Turn stopped",
+  "look.stops.turnActivityNoticeCliRightsKept": "{{p1}} cannot take the change of permission or switch during this turn: until the turn ends it goes on as it began, and the next turn follows the new setting. To end it now, press Stop.",
+  "look.stops.chatEscAgain": "Press Esc once more to stop this run.",
+  "look.stops.chatEscWaiting": "It is waiting for your answer, so Esc does not stop it. To stop it, press “Stop”.",
+  "look.stops.boardPauseAllDone": "Paused {{done}}. Another {{turns}} are only mid-turn — those can be stopped, not paused.",
+  "look.stops.threadTurnRunning": "This thread is still running. Stop it first, or wait until it is done.",
+  "look.stops.agentRunStillRunning": "The crew is still running. Stop it first, or wait until it is done.",
+  "look.stops.agentRunDeleteRunning": "A workflow that is running cannot be deleted. Stop it first.",
+  "look.stops.threadPageGone": "The page was closed or the message was stopped, so it was not sent.",
+  "settings.words.line.services": "models switch model provider key address account sign in log in local model Ollama LM Studio",
+  "settings.words.line.ask": "permission approve approval allow deny don't ask ask every time timeout wait",
+  "settings.words.line.steward": "assistant automatic limits",
+  "settings.words.line.reminders": "notification notifications sound alert pop-up do not disturb quiet mute",
+  "settings.words.line.style": "tone answer length short detailed system prompt custom instructions personality name rename",
+  "settings.words.line.folders": "workspace directory project path second folder several folders add folder",
+  "settings.words.line.privacy": "privacy redact mask sensitive secret upload phone number",
+  "settings.words.line.appearance": "theme dark mode light mode night colour color skin follow the system language Chinese English",
+  "settings.words.line.backup": "back up restore new computer move export data lost",
+  "settings.words.line.update": "upgrade new version check for updates health diagnose error errors",
+  "settings.words.tab.basic": "general common",
+  "settings.words.tab.security": "approve approval safety password",
+  "settings.words.tab.limits": "quota cap maximum how many",
+  "settings.words.tab.steward": "assistant secretary",
+  "settings.words.tab.models": "switch model choose model default model thinking effort level",
+  "settings.words.tab.providers": "key address account sign in log in balance local model Ollama LM Studio DeepSeek OpenAI",
+  "settings.words.tab.voice": "voice input microphone mic dictation speech recording talk transcribe",
+  "settings.words.tab.claude": "Claude Code Kimi command line terminal",
+  "settings.words.tab.agents": "subagent helper expert",
+  "settings.words.tab.network": "internet VPN offline company network search engine",
+  "settings.words.tab.integrations": "plugin plugins extension connector tools control the computer",
+  "settings.words.tab.toolbox": "plugin plugins extension add-on",
+  "settings.words.tab.skills": "playbook snippet shortcut command",
+  "settings.words.tab.migration": "new computer move import from another app old data",
+  "settings.words.tab.doctor": "diagnose check error errors broken repair logs not working",
+  "settings.words.tab.storage": "disk space clean up junk chat history where is my data",
+  "settings.words.tab.advanced": "experimental developer debug",
+  "settings.words.tab.update": "upgrade new version check for updates downgrade",
+  "settings.words.cfgLocale": "Chinese English switch language",
+  "settings.words.cfgOutputStyle": "answer length short detailed verbose tone",
+  "settings.words.cfgShellMode": "start page home first",
+  "settings.words.workspaceInput": "default workspace project path save where",
+  "settings.words.workspaceAddInput": "workspace second folder several folders directory read only",
+  "settings.words.workspaceAddBtn": "second folder more folders workspace",
+  "settings.words.cfgAllowOutsideWorkspace": "other folders whole computer desktop downloads workspace",
+  "settings.words.notifySettingsHeading": "notification notifications sound alert pop-up",
+  "settings.words.cfgNotifyEnabled": "sound alert pop-up turn off",
+  "settings.words.cfgNotifyQuietStart": "do not disturb mute night",
+  "settings.words.cfgNotifyQuietEnd": "do not disturb mute morning",
+  "settings.words.reopenOnboardingBtn": "tutorial guide wizard first steps set up again reset",
+  "settings.words.cfgKillDisc": "close the window close the tab keep running",
+  "settings.words.theme": "dark mode light mode night colour color skin",
+  "settings.words.newLook": "old look classic look switch back new interface",
+  "settings.words.appendSystemPrompt": "system prompt custom instructions rules preferences",
+  "settings.words.stewardWorkspaceRoot": "folder for new tasks save where",
+  "settings.words.cfgStewardDefaultPermission": "approve approval don't ask ask every time auto approve confirm allow",
+  "settings.words.cfgStewardPermissionHeading": "approve don't ask auto approve",
+  "settings.words.cfgPermissionTimeout": "timeout deny away",
+  "settings.words.cfgQuestionTimeout": "timeout away",
+  "settings.words.allowCommandTools": "terminal command line script PowerShell shell",
+  "settings.words.allowDesktopTools": "control the computer mouse keyboard screenshot click screen",
+  "settings.words.desktopPauseOnPerson": "takes the mouse pause emergency stop",
+  "settings.words.desktopStopKey": "emergency stop hotkey panic",
+  "settings.words.setcat_desktopStopKey": "emergency stop hotkey panic",
+  "settings.words.setcatAllowRulesHeading": "allow list whitelist remember don't ask again",
+  "settings.words.autonomyAutoResume": "continue power cut",
+  "settings.words.keepComputerAwake": "sleep screen off lock shut down",
+  "settings.words.cfgStewardMaxParallelThreads": "parallel at once queue",
+  "settings.words.cfgTurnIdleMinutes": "no answer timeout too long",
+  "settings.words.autoCompactThreshold": "too long forgets long conversation",
+  "settings.words.memoryRelevanceMaxV1": "remember",
+  "settings.words.coreMemoryMaxItemsV1": "remember",
+  "settings.words.cfgStewardPersonaName": "rename call him",
+  "settings.words.cfgStewardPersonaStyle": "tone personality manner",
+  "settings.words.cfgStewardPersonaHeading": "personality rename tone",
+  "settings.words.cfgStewardRetention": "chat history delete",
+  "settings.words.cfgStewardScheduleHeading": "alarm daily weekly calendar recurring cron",
+  "settings.words.cfgStewardMemoryHeading": "memory remember forget personal information",
+  "settings.words.cfgStewardThreadBrief": "title name rename",
+  "settings.words.cfgStewardStopBtn": "turn off disable stop all",
+  "settings.words.cfgStewardEnabled": "turn off disable",
+  "settings.words.cfgStewardIndexHeading": "old threads",
+  "settings.words.cfgStewardThreadIndexRecent": "old threads too many threads",
+  "settings.words.cfgMainProvider": "main model default model",
+  "settings.words.cfgStewardFallbackProvider": "failover when one fails",
+  "settings.words.cfgSubagentPreferredProvider": "subagent helper",
+  "settings.words.cfgCompactProviderId": "summary summarise summarize",
+  "settings.words.mediaGenerationHeading": "image generation draw picture pictures",
+  "settings.words.setcatOutboundHeading": "VPN company network internet",
+  "settings.words.settingsSecSearchHeading": "search engine web search Google Bing",
+  "settings.words.cfgBrowserMode": "Chrome Edge",
+  "settings.words.settingsSecDesktopHeading": "control the computer mouse keyboard screenshot",
+  "settings.words.settingsSecMcpHeading": "plugin plugins connector external tools",
+  "settings.words.openDataDirBtn": "where is my data location",
+  "settings.words.storageCleanBtn": "clean up junk cache disk space free space delete",
+  "settings.words.settingsExportSessionBtn": "save the conversation download chat history",
+  "settings.words.settingsImportSessionBtn": "open an old conversation chat history",
+  "settings.words.settingsViewLogsBtn": "error errors",
+  "settings.words.settingsSecDataDirHeading": "where is my data chat history",
+  "settings.words.settingsSecAdvVersionHeading": "version number build",
+  "settings.words.schedule": "alarm daily weekly calendar recurring cron",
+  "settings.words.decisions": "history log what he did",
+  "settings.words.agreed": "promise",
+  "settings.words.memory": "memory remember forget personal information",
+  "settings.words.doctor": "price cost money spent bill how much tokens diagnose",
+  "settings.words.helpMenuBtn": "manual guide tutorial how to",
+  "settings.words.helpBtn": "hotkey keys keyboard",
+  "settings.words.capBadge": "what it can do offline online",
+  "settings.words.threadBatchBtn": "archive several at once move delete chat history",
+  "settings.words.bulkCleanupBtn": "delete history clear chat history free space",
+  "settings.words.railArchivedBtn": "archive put away bring back",
+  "settings.words.size": "font size text size letters zoom larger smaller too small",
+  "settings.words.modelNewTask": "default model main model switch model new thread new chat",
+  "rail.pick.wentOn": "{{n}} went on meanwhile, not deleted",
+  "rail.pick.notDone": "{{n}} could not be changed",
+  "rail.pick.movedBack": "{{n}} moved back",
+  "rail.pick.more": "and {{n}} more",
+  "rail.earlierFull": "{{n}} more are older. Search finds them.",
+  "rail.archivedLoading": "Loading…",
+  "rail.archivedLost": "The archived threads could not be read.",
+  "rail.archivedAgain": "Try again",
+  "error.code.sessionAtWork": "This thread is at work or waiting for you, so it was not deleted. Delete it again if you still want to.",
+  "error.code.sessionWentOn": "This thread went on meanwhile, so it was not deleted. Have a look first.",
+  "rail.pick.and": "; ",
+  "error.code.sessionUnreadNow": "This thread could not be read just now, so it was not deleted. Try again in a moment.",
+  "error.turn.another": "Try another model",
+  "error.turn.anotherOn": "Continue with another model",
+  "error.turn.pick": "Choose one to send this message to",
+  "error.turn.pickOn": "Choose one to continue",
+  "error.turn.tries": "Tried {{n}} times",
+  "error.turn.credit.elsewhere": "Use another model, or top up at the provider. Waiting does not help.",
+  "rail.pick.asks": "{{n}} with a crew that still needs your decision, left alone",
+  "rail.pick.draft": "{{n}} with words you have not sent, not deleted",
+  "rail.pick.unseen": "{{n}} with a result you have not looked at, not deleted",
+  "rail.pick.unread": "{{n}} could not be read just now, left alone",
+  "rail.pick.damaged": "{{n}} with damaged records, left alone",
+  "rail.pick.gone": "{{n}} no longer there",
+  "rail.pick.already": "{{n}} archived before",
+  "rail.pick.alreadyBack": "{{n}} already in the list",
+  "rail.pick.named": "{{what}}: {{names}}",
+  "rail.pick.which": "Show which",
+  "rail.pick.stayed": "Threads left as they were",
+  "rail.pick.alone": "To delete one of them, use its own menu.",
+  "rail.crewReview": "Its crew stopped until you look at a result",
+  "session.bulkCleanup.kept": "{{n}} waiting for you or unreadable, left alone"
 }

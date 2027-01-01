@@ -41,11 +41,11 @@ const { ok } = t;
     const seededJ = await fx.request('POST', '/api/agent-workflows', { scope: 'project', cwd: fx.work, workflow: { ...shadowWf, title: '遮挡探针（项目）' } });
     ok(seededP?.json?.ok === true && seededJ?.json?.ok === true, `W6b 夹具：个人与项目各存一份同 id 模板（${seededP?.status}/${seededJ?.status} ${JSON.stringify(seededP?.json?.error || "")}）`);
     fs.rmSync(roleFile);
-    await fx.waitForEval(`document.getElementById('workflowEditorBtn') ? 1 : null`, 300);
+    await fx.waitForEval(`document.getElementById('workflowEditorBtn')?.onclick ? 1 : null`, 300);   // the button is in index.html, but the page takes it over only when it has started
     await sleep(300);
     const before = fx.exceptions.length;
     await fx.evaluate(`document.getElementById('workflowEditorBtn').click()`);
-    const opened = await fx.waitForEval(`document.querySelector('textarea[data-wf-field="task"]') ? 1 : null`, 200);
+    const opened = await fx.waitForEval(`document.querySelector('textarea[data-wf-field="task"]') ? 1 : null`);   // the roles are asked for first, and on a busy computer that answer takes its time
     const w1 = await fx.evaluate(`(() => {
       const task = document.querySelector('textarea[data-wf-field="task"]');
       const selects = [...document.querySelectorAll('select')].filter(s => s.offsetParent);

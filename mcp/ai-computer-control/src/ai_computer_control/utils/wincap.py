@@ -11,10 +11,12 @@ picture: the person may be typing in another one. What covers the window is said
 """
 
 import ctypes
+import sys
 import time
 from ctypes import wintypes
 
 from ai_computer_control.utils import screens
+from ai_computer_control.utils.sharing import SHARE
 
 _user32 = ctypes.windll.user32
 _gdi32 = ctypes.windll.gdi32
@@ -177,10 +179,25 @@ def _is_minimized(hwnd) -> bool:
         return False
 
 
-def _restore(hwnd) -> None:
+# Programs that come to the front whenever their window is opened, whatever Windows was told: they are not opened for a picture. Measured with the Unreal Editor
+# 5.9; games made with Unreal have windows of the same class and the same code behind them.
+_COMES_UP = ("UnrealWindow",)
+
+
+def _why_small(hwnd) -> str:
+    """What the caller can do about a window that is not opened for a picture."""
+    if _class_name(hwnd) not in _COMES_UP:
+        return "This program comes to the front when its window is opened, and would take the keyboard from the person, so it was minimized again. Ask the person to open it."
+    return ("Programs made with Unreal come to the front when their window is opened, and would take the keyboard from the person. Ask the person to open it; it may stay behind others."
+            + (" For the game that plays in the editor, unreal_look(picture=\"game\") works also now." if "ai_computer_control.unreal.tools" in sys.modules else ""))
+
+
+def _restore(hwnd) -> bool:
     """No longer minimized, or no longer maximized (one that was maximized before it was minimized comes back maximized), and otherwise
     nothing: the window does not get the keyboard, and it does not cover what the person looks at. A window that was minimized comes to
-    stand behind the one in front, any other stays where it was in the pile."""
+    stand behind the one in front, any other stays where it was in the pile. False: its program has fetched it to the front by itself, so it was made small again."""
+    if _is_minimized(hwnd) and _class_name(hwnd) in _COMES_UP:
+        return False
     try:
         front = _pile.GetForegroundWindow()
         behind = front if _is_minimized(hwnd) else _pile.GetWindow(hwnd, 3)   # GW_HWNDPREV: the one above it
@@ -190,8 +207,21 @@ def _restore(hwnd) -> None:
                 behind = 0   # HWND_TOP: the first of the ordinary ones
             _pile.SetWindowPos(hwnd, behind, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)   # NOSIZE | NOMOVE | NOACTIVATE
         time.sleep(0.2)
+        if front and front != hwnd and _pile.GetForegroundWindow() == hwnd:   # the program has fetched itself to the front
+            _pile.ShowWindow(hwnd, 6)   # SW_MINIMIZE: Windows gives the front to the next one, which was in front before
+            return False
     except Exception:
         pass
+    return True
+
+
+def _class_name(hwnd) -> str:
+    try:
+        text = ctypes.create_unicode_buffer(256)
+        _pile.GetClassNameW(wintypes.HWND(hwnd), text, 256)
+        return text.value
+    except Exception:
+        return ""
 
 
 def _covered(hwnd, box) -> float:
@@ -290,9 +320,6 @@ def capture_window(title_substring: str, restore_minimized: bool = True, disambi
     window_rect:{left,top,width,height}, [restored], [occluded_possible], [printwindow_blank],
     [blank/warning/hint]}. `origin` is the virtual-screen coordinate of img's top-left pixel.
     """
-    from ai_computer_control.utils.image import (
-        BLANK_FRAME_HINT, BLANK_FRAME_WARNING, grab_screen, is_blank_frame)
-
     if disambiguate:
         chosen, amb = _pick_window(title_substring, _enum_matches(title_substring))
         if amb:
@@ -305,15 +332,33 @@ def capture_window(title_substring: str, restore_minimized: bool = True, disambi
         hwnd, matched = _find_hwnd(title_substring)
     if not hwnd:
         return {"ok": False, "found": False, "error": f"no visible window matches '{title_substring}'"}
+    SHARE.shows(hwnd)
+    return _captured(hwnd, matched, restore_minimized)
+
+
+def capture_handle(hwnd) -> dict:
+    """The same for a window that is known by its handle. It is not opened when it is minimized. SHARE.shows has been asked."""
+    return _captured(hwnd, "", False)
+
+
+def _captured(hwnd, matched, restore_minimized) -> dict:
+    from ai_computer_control.utils.image import (
+        BLANK_FRAME_HINT, BLANK_FRAME_WARNING, grab_screen, is_blank_frame)
 
     restored = False
     if _is_minimized(hwnd):
+        comes_up = _class_name(hwnd) in _COMES_UP
+        if restore_minimized and not comes_up and not SHARE.unfolds(hwnd):
+            return {"ok": False, "minimized": True, "matched_title": matched, "error": f"window '{matched}' is minimized, so it has no capturable content",
+                    "hint": "It is not opened for a picture, because it is the person's, or because they are presenting. Ask them to open it or to hand it over."}
         if not restore_minimized:
             return {"ok": False, "minimized": True, "matched_title": matched,
                     "error": f"window '{matched}' is minimized, so it has no capturable content",
                     "hint": "Restore it first (focus_window restores a minimized window) or call "
                             "window_screenshot, which restores minimized windows automatically."}
-        _restore(hwnd)
+        if not _restore(hwnd):
+            return {"ok": False, "minimized": True, "matched_title": matched, "error": f"window '{matched}' is minimized, so it has no capturable content",
+                    "hint": _why_small(hwnd)}
         restored = True
 
     left, top, right, bottom = _window_rect(hwnd)

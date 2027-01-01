@@ -38,7 +38,19 @@ const VIEWS = {
   cut: ['retry'], timeout: ['retry'], network: ['retry'], rate: ['retry'], credit: ['providers'], server: ['retry'],
   rejected: ['retry', 'providers'], declined: ['providers'], idle: ['retry'], launch: ['retry'], launchNotSaved: ['retry'],
 };
-export function turnErrorKind(errorClass, text, { local = false } = {}) {
+// Here another model helps at once: the first button opens the list of them, and the one that is chosen gets the same message (new look).
+const ELSEWHERE = new Set(['clientOnly', 'organizationBlocked', 'key', 'notFound', 'webpage', 'local', 'network', 'credit', 'declined']);
+// What a service calls its failure, in the body of its answer. It says more than the HTTP status, and both go before any words.
+const CODES = { modelnotfound: 'notFound', modelnotexist: 'notFound', invalidendpointormodelnotfound: 'notFound', invalidapikey: 'key', authenticationerror: 'key',
+  insufficientquota: 'credit', arrearage: 'credit', accountoverdueerror: 'credit', billingerror: 'credit' };
+function codeKind(said) {
+  const at = said.indexOf('{'); if (at < 0) return '';
+  let body = null; try { body = JSON.parse(said.slice(at)); } catch { return ''; }
+  const error = body?.error && typeof body.error === 'object' ? body.error : body;
+  return [error?.code, error?.type].map(code => CODES[typeof code === 'string' ? code.toLowerCase().replace(/[^a-z]/g, '') : '']).find(Boolean) || '';
+}
+// codes: go by what the service calls it, too. The page of today keeps the kinds it has.
+export function turnErrorKind(errorClass, text, { local = false, codes = false } = {}) {
   const cls = String(errorClass || ''), said = String(text || '');
   if (['provider_error', 'provider_misconfigured'].includes(cls)) {
     if (said.includes('服务商限制此端点或凭据仅供 Claude Code 使用')) return 'clientOnly';
@@ -46,6 +58,7 @@ export function turnErrorKind(errorClass, text, { local = false } = {}) {
     if (/^HTTP 403\b/i.test(said) && /\bThis organization can(?:not|['’]t) receive replies from Claude right now\b/i.test(providerSentence(said))) return 'organizationBlocked';
   }
   if (cls === 'provider_no_credit') return 'credit';
+  if (codes && ['provider_error', 'provider_misconfigured'].includes(cls) && codeKind(said)) return codeKind(said);
   if (cls === 'rate_limited') return 'rate';
   if (cls === 'idle_timeout') return 'idle';
   if (cls === 'launch_error') return 'launch';   // 准备时就出错，还没有发给模型
@@ -65,17 +78,28 @@ export function turnErrorKind(errorClass, text, { local = false } = {}) {
   return '';
 }
 
+// The head or the advice of such a card, with the name of the service in it. A Chinese name, and the word that stands for an unknown one, take no space beside
+// the Chinese words around them ("公司中转站的余额", "服务商的余额"); a Latin name keeps it. In English the word for an unknown one is small inside a sentence.
+const CHINESE = /[\u3400-\u9fff\uff00-\uffef「」]/, NAME = '\u0001', BESIDE = new RegExp(`(?<=(.?))( ?)${NAME}( ?)(?=(.?))`, 'gs');
+export function turnSentence(t, key, name) {
+  const unknown = t('error.turn.thisProvider'), word = String(name || unknown), meets = (one, other) => CHINESE.test(one) && CHINESE.test(other);
+  // The sentence is tidied before the name is put in: a space inside the name ("公司 中转站") is the person's own.
+  const text = t(key, { provider: NAME }).replace(BESIDE, (_, before, left, right, after) => (meets(before, word[0]) ? '' : left) + word + (meets(word.at(-1), after) ? '' : right));
+  return name ? text : text.replace(new RegExp(`(?<=\\S )${unknown}`), unknown.toLowerCase());
+}
+
 // 没认出来（工具出错、计划被否决……）就返回 null，调用方沿用原来的类别文案。
-export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', local = false, questionOmitted = false } = {}) {
+export function turnErrorView({ errorClass = '', raw = '', providerLabel = '', local = false, questionOmitted = false, another = false, codes = another } = {}) {
   const split = splitTurnFailure(raw);
-  const kind = turnErrorKind(errorClass, split.text, { local });
+  const kind = turnErrorKind(errorClass, split.text, { local, codes });
   if (!kind) return null;
+  const elsewhere = another && ELSEWHERE.has(kind);   // another: this page has a list of models to open
   return {
     kind,
     provider: providerLabel || split.provider,
     titleKey: `error.turn.${kind}.title`,
-    nextKey: kind === 'declined' && questionOmitted === true ? 'error.turn.declined.omitted' : `error.turn.${kind}.next`,
-    actions: VIEWS[kind],
+    nextKey: kind === 'declined' && questionOmitted === true ? 'error.turn.declined.omitted' : elsewhere && kind === 'credit' ? 'error.turn.credit.elsewhere' : `error.turn.${kind}.next`,
+    actions: elsewhere ? ['another', ...VIEWS[kind]] : VIEWS[kind],
     detail: kind === 'idle' || kind === 'organizationBlocked' ? '' : providerSentence(split.text),
   };
 }

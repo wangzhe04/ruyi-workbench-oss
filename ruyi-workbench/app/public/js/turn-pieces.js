@@ -70,7 +70,7 @@ export function createStateCards({ el, t, tCount, humanizeToolName, decidePermis
     const type = String(segment.type || 'note');
     const settledPermission = type === 'permission' && ['allowed', 'approved'].includes(String(segment.status || ''));
     const card = el('div', `narrative-state-card narrative-${type}${settledPermission ? ' is-settled' : ''}`);
-    card.dataset.segmentKey = String(segment.requestId || segment.missionId || segment.id || '');
+    card.dataset.segmentKey = String(segment.requestId || segment.missionId || segment.id || ''); if (type === 'mission') card.goals = { done: Number(segment.completed) || 0, total: Number(segment.total) || 0 };   // look-steps.js
     const titleKey = {
       permission: 'narrative.permission',
       mission: 'narrative.mission',

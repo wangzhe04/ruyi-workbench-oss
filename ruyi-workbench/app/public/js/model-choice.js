@@ -10,6 +10,7 @@
 //   modelCardBody(...)              the same thing in the list of what waits for the person
 //   modelRows(...)                  the rows of Ctrl+K
 import { AGENT_CLI_DEFAULT_ID, agentCliMeta, agentCliRetired, agentCliShown, normalizeAgentCliType } from './agent-cli-registry.js';
+import { enabledServices, serviceName } from './model-catalog.js';
 import { providerModelChoices } from './model-protocol-selection.js';
 import { chatProviders, el, stewardChatProviders, stewardModelTarget } from './util.js';
 
@@ -38,12 +39,21 @@ export function threadRouteOf(session) {
 }
 // Do the settings say who answers? An empty default means Claude Code for who uses it, and nobody for all others (02e modelChoiceOf).
 export const settingsChoose = config => { const id = String(config?.activeProvider || '').trim(); return Boolean(id && id !== 'claude-cli') || !agentCliRetired(config?.agentCliType) && Boolean(id || agentCliShown(config)); };
+// What new threads begin with when it does not follow the settings: the one model they are fixed to, or the last one used (02e newThreadChoice).
+const newThreadChoice = config => (config?.newThreadEngine === 'fixed' ? config.newThreadRoute : config?.newThreadEngine === 'last' ? config.lastUsedEngineRoute : null);
 // The route a thread without one goes by: undefined = the settings as they are, null = no model is chosen (02e unroutedThreadRoute).
 export function unroutedRoute(config) {
-  const last = config?.newThreadEngine === 'last' ? routeOf(config.lastUsedEngineRoute) : null;
+  const chosen = newThreadChoice(config), last = routeOf(chosen);
   if (last && agentCliRetired(last.agentCliType)) return null;
-  if (last && (last.engine !== 'openai' || (config?.providers || []).some(item => item?.id === last.providerId))) return { ...last, model: String(config.lastUsedEngineRoute.model || '') };
+  if (last && (last.engine !== 'openai' || (config?.providers || []).some(item => item?.id === last.providerId))) return { ...last, model: String(chosen.model || '') };
   return settingsChoose(config) ? undefined : null;
+}
+// "Use this one for new tasks" in the new look, as the settings keep it: never the model for work in the background, which has a row of its own there.
+// always: from now on, whatever is used in between. Otherwise it takes the place of the last one used, if that is what new tasks begin with. The old look
+// has one model for both (activeProvider), and so has whoever has chosen none for the background yet: null.
+export function newTaskPatch(config, route, always = false) {
+  if (!settingsChoose(config)) return null;
+  return always || config.newThreadEngine !== 'last' ? { newThreadEngine: 'fixed', newThreadRoute: route } : { lastUsedEngineRoute: route };
 }
 // What answers a thread that the steward or the clock opens, when no model is set for it: { provider, model }, or { said: the key of why nobody can be named }.
 // 02 先给新线程选路由，13q 保留可用的对话路由，其余情况才进入 06i 的管家回退顺序。
@@ -140,8 +150,12 @@ export function modelCardBody(iv, { t, openThread, dismiss }) {
 // uses it, and in a thread that it answers. models: those of the program, as the server lists them; its first one, without a name, is the default.
 export function modelRows({ t, config, session, models, now, run }) {
   const key = session?.id ? 'palette.useHere' : 'palette.useForNew', ready = modelStateOf(session, config) === 'ready', program = agentCliMeta(AGENT_CLI_DEFAULT_ID).label;
-  const row = (providerId, engine, id, label) => ({ group: 'models', keywords: 'engine model 引擎 模型', label: t(key, { engine, model: id ? label || id : t('palette.defaultModel') }),
+  const row = (providerId, engine, id, label) => ({ group: 'models', keywords: ['engine model 引擎 模型', providerId, id].join(' '),
+    modelId: label && label !== id ? id : '',
+    modelTitle: [label || id || t('palette.defaultModel'), engine, label && label !== id && id].filter(Boolean).join(' · '),
+    label: t(key, { engine, model: id ? label || id : t('palette.defaultModel') }),
     hint: ready && now.providerId === providerId && now.model === id ? t('palette.current') : '', run: () => run(providerId, id) });
   const own = agentCliShown(config) || ready && threadRouteOf(session)?.engine === 'agent' ? (models?.length ? models : [{ id: '' }]).map(one => row('', program, one.id || '', one.label)) : [];
-  return [...own, ...providerModelChoices(chatProviders(config)).map(({ provider, model }) => row(provider.id, provider.label || provider.id, model.id, model.label))];
+  const services = enabledServices(chatProviders(config));
+  return [...own, ...providerModelChoices(services).map(({ provider, model }) => row(provider.id, serviceName(services, provider), model.id, model.label))];
 }

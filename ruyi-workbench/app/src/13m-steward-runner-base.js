@@ -137,6 +137,7 @@ const STEWARD_ACTION_HOOKS = Object.freeze({
   steward_quick_ask: 'quickAsk',   // 模型常把「先看一眼」写进 actions 而不是直接调用;修前这一步没办成,屏上还露出工具内部名
   steward_memory_write: 'memoryWrite',
   steward_memory_veto: 'memoryVeto',
+  steward_thread_memory_set: 'threadMemorySet',
   steward_agreement: 'agreement',                    // 170-6:用户定下的事,按下按钮才收;记一条照样要核对引的话
   // 116-2e:两个「须确认」的写工具。它们在模型回合里一定回 propose_required(ctx 里没有
   // userPressed),被 stewardDowngradeActions 降级成一个按钮;用户按下那个按钮走
@@ -181,7 +182,7 @@ const STEWARD_RUN_ACTION_LABELS = Object.freeze({ pause: '暂停', resume: '继�
 const STEWARD_TOOL_LABELS = Object.freeze({
   steward_thread_new: '新开线程', steward_thread_continue: '接着办', steward_thread_rename: '改标题',
   steward_thread_workspace: '换工作目录',
-  steward_memory_write: '记下', steward_memory_veto: '别记', steward_agreement: '改清单',
+  steward_memory_write: '记下', steward_memory_veto: '别记', steward_thread_memory_set: '改这条线程的记忆', steward_agreement: '改清单',
   steward_thread_prioritize: '插到最前',
   steward_thread_stop: '暂停这条线程',                            // 117m-A4
   steward_thread_note: '补一句', steward_quick_ask: '开线程去查',
@@ -196,7 +197,7 @@ const STEWARD_TOOL_LABELS = Object.freeze({
 // 英文那句「没办成的有这几件」用(13p stewardFailedActionNote);按钮与回执由页面自己按工具起英文名。
 const STEWARD_TOOL_LABELS_EN = Object.freeze({
   steward_thread_new: 'open a thread', steward_thread_continue: 'carry on', steward_thread_rename: 'rename it', steward_thread_workspace: 'change its folder',
-  steward_memory_write: 'remember it', steward_memory_veto: 'not remember it', steward_agreement: 'change the list of what was agreed', steward_thread_prioritize: 'move it to the front', steward_thread_stop: 'pause this thread',
+  steward_memory_write: 'remember it', steward_memory_veto: 'not remember it', steward_thread_memory_set: 'change what this thread remembers', steward_agreement: 'change the list of what was agreed', steward_thread_prioritize: 'move it to the front', steward_thread_stop: 'pause this thread',
   steward_thread_note: 'add a word', steward_quick_ask: 'look it up in a thread', steward_config_set: 'change a setting', steward_skill_toggle: 'change the skills', steward_thread_permission: 'change its permission',
   steward_schedule_create: 'schedule it', steward_schedule_pause: 'pause the scheduled task', steward_schedule_resume: 'resume the scheduled task', steward_schedule_run_now: 'run it now', steward_schedule_delete: 'delete the scheduled task',
   steward_decide: 'answer the pending request', steward_run_action: 'act on the crew run',

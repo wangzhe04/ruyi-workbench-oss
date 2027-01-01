@@ -1,6 +1,7 @@
 'use strict';
 
-import { el, fileBasename, workspaceKey } from './util.js';
+import { el, workspaceKey } from './util.js';
+import { folderName } from './folder-names.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
 import { clockOf } from './look-time.js';
@@ -16,6 +17,7 @@ export function noteOpeners(rows) {
   let news = false; for (const row of rows) { const id = String(row.sessionId), by = String(row.origin || ''); if (openedBy.get(id) !== by) { openedBy.set(id, by); news = true; } }
   if (news) redrawFresh();
 }
+export const openerOf = id => openedBy.get(String(id)) || '';
 // What the person began, the latest first: a thread that has his own words in it, and nobody else opened it.
 export const ownLast = (sessions, here = '') => (sessions || []).filter(row => row && String(row.id) !== String(here || '') && row.recentUserRequest?.text && !['steward', 'schedule'].includes(openedBy.get(String(row.id))))
   .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).slice(0, MANY);
@@ -27,10 +29,6 @@ export function lastFolders(config, sessions, current = '') {
   const first = [...found.values()].slice(0, FOLDERS);
   return current && !first.some(path => workspaceKey(path) === workspaceKey(current)) ? [String(current), ...first.slice(0, FOLDERS - 1)] : first;
 }
-
-// Two folders of one name are told apart by the one they are in.
-const partsOf = path => String(path).split(/[\\/]+/).filter(Boolean), endOf = (path, n) => partsOf(path).slice(-n).join(/\\/.test(path) ? '\\' : '/');
-const shortOf = (path, paths) => { for (let n = 1; n <= 3; n++) if (paths.filter(one => endOf(one, n) === endOf(path, n)).length < 2) return endOf(path, n) || path; return path; };
 
 let wide = false, last = null;   // wide: more than three are shown, and stay so while the page is open
 // Something has changed: the page is drawn again where it stands, and what had the keyboard keeps it. true = there is such a page.
@@ -50,7 +48,7 @@ export function freshPage(own) {
   const page = el('div', 'empty-state look-fresh'), rows = ownLast(sessions, here), list = el('div', 'look-fresh-list'), foot = el('div', 'look-fresh-foot');
   page.append(el('h2', '', t('look.fresh.ask'))); if (first) page.append(first);
   for (const row of rows) {
-    const name = sessionHeadTitle(state.displayTitles, row, row.recentUserRequest.text), folder = fileBasename(row.cwd || ''), when = clockOf(row.updatedAt), line = el('button', 'look-fresh-row'); line.type = 'button'; line.dataset.id = row.id;
+    const name = sessionHeadTitle(state.displayTitles, row, row.recentUserRequest.text), folder = row.cwd ? folderName(row.cwd, rows.map(one => one.cwd)) : '', when = clockOf(row.updatedAt), line = el('button', 'look-fresh-row'); line.type = 'button'; line.dataset.id = row.id;
     const place = el('span', 'look-fresh-place'); place.append(...[folder && icon('folder', 14), folder && el('span', '', folder)].filter(Boolean)); place.title = row.cwd || '';
     line.append(el('span', 'look-fresh-name', name), place, el('span', 'look-fresh-when', when)); line.setAttribute('aria-label', [name, folder, when].filter(Boolean).join(' · ')); line.onclick = () => open(row.id); list.append(line);
   }
@@ -60,7 +58,7 @@ export function freshPage(own) {
   let busy = false; const paths = lastFolders(config, sessions, current), folders = el('div', 'look-fresh-folders'); folders.setAttribute('role', 'group'); folders.setAttribute('aria-label', t('look.fresh.folders'));
   const mark = path => { for (const one of folders.children) one.setAttribute('aria-pressed', String(workspaceKey(one.dataset.path) === workspaceKey(path || ''))); };
   for (const path of paths) {
-    const one = el('button', 'look-fresh-folder'); one.type = 'button'; one.dataset.path = one.title = path; one.append(...[icon('folder', 14), el('span', '', shortOf(path, paths))].filter(Boolean));
+    const one = el('button', 'look-fresh-folder'); one.type = 'button'; one.dataset.path = one.title = path; one.append(...[icon('folder', 14), el('span', '', folderName(path, paths))].filter(Boolean));
     one.onclick = async () => {
       if (busy || one.getAttribute('aria-pressed') === 'true') return; busy = true; let done; try { done = await choose(path); } finally { busy = false; }
       if (done?.ok || done?.sessionChanged) mark(path);

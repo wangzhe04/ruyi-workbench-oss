@@ -7,7 +7,7 @@ import { downloadPrivacyExport } from './privacy-export.js';
 import { mountPrivacySettings, renderPrivacyIndicators as renderSavedPrivacyIndicators } from './privacy-settings.js';
 import { mountDataBackupSettings } from './data-backup-settings.js';
 import { bindModelSelect, providerModels, agentModels, publishProviderModels, publishAgentModels, refreshModelSelects } from './model-catalog.js';
-import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
+import { answeredBy, fillProviderSelect, serviceName } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
 
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
 import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
@@ -27,11 +27,11 @@ import { providerKeyOptional, localEndpointDownKey, LOCAL_MODELS_ANCHOR_KEY, ONB
 // 每个 Agent CLI 的知识（品牌名、路径键、思考强度档位、头像字母……）只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { AGENT_CLI_DEFAULT_ID, agentCliMeta, agentCliRetired, knownAgentCliMeta, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
 import { claudeCodeHidden, paintClaudeCodeStatus, showClaudeLeftBehind } from './claude-code-use.js';
-import { answererOf, modelStateOf, settingsChoose, unroutedRoute } from './model-choice.js';
+import { answererOf, modelStateOf, settingsChoose, unroutedRoute } from './model-choice.js'; import { fillNewThreadEngine } from './model-new-task.js';
 import { createAgentCliFollow } from './boot-failure.js'; import { showDesktopHands } from './desktop-hands.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
-import { effortField } from './effort-field.js';
+import { effortField } from './effort-field.js'; import { createServiceLines, forgetService, openService, showService } from './service-lines.js'; import { nameNewService } from './service-names.js';
 import { effortRow } from './thread-effort.js';
 import { connectionParts, failureActions, forgetConnectionRows, placeText, problemsText, setKeyPlace } from './provider-connection.js';   // 3.4：这家服务怎么连（地址照写、参数、密钥放哪、请求头、备用地址）
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
@@ -47,9 +47,11 @@ export function renderPrivacyIndicators(onOpen) {
 // addProviderFromPreset() verbatim (zero behavior change) so the welcome wizard writes byte-identical
 // provider entries instead of growing a second serializer. `existingIds` is the list of ids already in
 // the draft/config; a collision gets the historical `<id>-2`, `<id>-3` suffix.
-export function providerDraftFromPreset(preset, existingIds = []) {
+// usedIds: what removed services were called (config.usedProviderIds). Whoever chose one of them must not end up at a new service that only got its
+// id. A preset with an address of its own (Ollama, LM Studio) is the same service when it comes back, and keeps its id.
+export function providerDraftFromPreset(preset, existingIds = [], usedIds = state.config?.usedProviderIds) {
   if (!preset) return null;
-  const taken = new Set((Array.isArray(existingIds) ? existingIds : []).map(value => String(value || '')));
+  const taken = new Set([existingIds, preset.baseUrl ? [] : usedIds].flatMap(ids => (Array.isArray(ids) ? ids : [])).map(value => String(value || '')));
   let id = preset.id;
   let n = 2;
   while (taken.has(id)) { id = `${preset.id}-${n++}`; }
@@ -67,7 +69,7 @@ export function providerDraftFromPreset(preset, existingIds = []) {
     // v1.8.2: DeepSeek 预设声明 serverWebSearch:true(Responses 服务端 web_search)。
     // 透传进草稿,否则从 UI 添加的 DeepSeek 会静默退化为本地搜索保底(后端 sanitize 兜底默认 false)。
     ...(preset.serverWebSearch ? { serverWebSearch: true } : {}),
-    connection: {},   // 这家没有另设怎么连。编号可能是刚删掉的那家用过的：不写明，服务端会当成“不知道有这一项”而沿用旧的
+    connection: {},   // 这家没有另设怎么连。编号可能是刚删掉的那家用过的（有固定地址的预设）：不写明，服务端会当成“不知道有这一项”而沿用旧的
   };
 }
 
@@ -193,7 +195,7 @@ function focusProviderKey(providerId) {
   const field = card?.querySelector('.prov-key-wrap input');
   if (!field) return false;
   field.type = 'password'; card.querySelector('.prov-key-eye')?.classList.remove('on');
-  card.scrollIntoView({ block: 'nearest' }); field.focus(); field.select();
+  showService(card).scrollIntoView({ block: 'nearest' }); field.focus(); field.select();
   return true;
 }
 // 一张服务商卡的密钥框。卡上记下它是哪一家（focusProviderKey 照着找），框自己带上说得出是哪一家的名字。
@@ -278,6 +280,9 @@ function keepModelCaps(next, previous) {
   }
   return out;
 }
+
+// A service that is saved, by the name that tells it from another one of the same name.
+const savedServiceName = provider => serviceName(state.config?.providers || [], provider);
 
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
@@ -566,7 +571,7 @@ async function setGlobalEngineDefault(engineValue, modelId) {
   if (!pick.cli && !pick.providerId) return false;   // "no model chosen" is not something that can be saved
   const pid = pick.providerId, model = String(modelId || '');
   // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）
-  const patch = pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } } : { activeProvider: 'claude-cli', model, agentCliType: pick.cli };
+  const patch = pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } } : { activeProvider: 'claude-cli', model, agentCliType: pick.cli }; if (isNextLook()) patch.backgroundOnly = true;   // there this row is no more about new tasks
   const cliChanged = !pid && pick.cli !== settingsAgentCliType();
   // 修前页脚「保存」里的那一段原样搬来：全局命令行引擎换了、而正打开的这条线程走的就是命令行引擎 —— 这条线程跟着换。
   // 判据必须在落盘【之前】取：没钉路由的线程会回落到全局，落盘之后再问就问成了新值。
@@ -635,7 +640,7 @@ function wireSubagentAssignRow() {
 function engineLabel() {
   const route = currentConversationRoute();
   const p = activeProviderObj();
-  if (p) return providerDisplayLabel(p, t);
+  if (p) return providerDisplayLabel({ ...p, label: savedServiceName(p) }, t);
   return isProviderMode() ? route.providerId : route.engine === 'none' ? t('modelChoice.noneShort') : currentAgentCliLabel();
 }
 // Meta describing the CURRENT engine, shaped like the per-message meta the server now sends, so the
@@ -657,7 +662,7 @@ function engineVisual(meta) {
     return { letter: agentCliMeta(type).avatarLetter, colorVar: 'var(--accent)', label }; // Agent CLI drivers share the local-engine color family.
   }
   const id = String(meta.providerId || '').toLowerCase();
-  const label = meta.providerLabel || meta.providerId || 'provider';
+  const label = answeredBy(state.config?.providers, meta.providerId, meta.providerLabel) || 'provider';
   if (/deepseek/.test(id)) return { letter: 'DS', colorVar: 'var(--eng-deepseek)', label };
   if (/dashscope|qwen|tongyi/.test(id)) return { letter: 'Q', colorVar: 'var(--eng-qwen)', label };
   if (/glm|zhipu|bigmodel/.test(id)) return { letter: 'G', colorVar: 'var(--eng-glm)', label };
@@ -781,7 +786,7 @@ function renderStartNotice() { showDesktopHands(state.status?.desktopHands);   /
 function renderStatusLine() {
   if (isProviderMode()) {
     const p = activeProviderObj();
-    const label = (p && (p.label || p.id)) || t('status.currentProvider');
+    const label = (p && savedServiceName(p)) || t('status.currentProvider');
     // 121 走查1-⑤：两个来源的次序修前反了 —— p.model 是【新线程的默认值】（全局 config），
     // currentModelId() 才是【正在看的这条线程】真会用的那一个（currentConversationRoute() 先读
     // state.currentSession.engineRoute）。次序反着写时，在线程头把这条线程切到别的模型，这一行的
@@ -981,7 +986,7 @@ function fillSettings() {
   for (const field of formFields()) if (field.type === 'wait') fillWaitSelect(field.id, field.choices, c[field.key]);
   try { fillCompactAssignRow(); } catch (err) { console.warn('compact assign row', err); }   // W6：模型分配 · 上下文压缩
   // 123-N2:新线程默认引擎(last/global)＋「上次用的」现在是什么。
-  { const el0 = $('cfgNewThreadEngine'); if (el0) el0.value = c.newThreadEngine === 'global' ? 'global' : 'last'; }
+  fillNewThreadEngine($('cfgNewThreadEngine'), c, t);
   { const el0 = $('newThreadEngineHint'); if (el0) el0.textContent = lastUsedEngineText(); }
   try { fillMainEngineSelects(); } catch (err) { console.warn('main engine selects', err); }   // 133d：「对话主模型」（W6 起在模型分配页）
   populateClaudeEndpointPresets();
@@ -1062,7 +1067,7 @@ function asrCapableOptions() {
       const caps = Array.isArray(m.caps) ? m.caps : [];
       if (!caps.includes('asr')) continue;
       const id = String(m.id || '').trim(); if (!id) continue;
-      out.push({ providerId: p.id, providerLabel: p.label || p.id, modelId: id, modelLabel: String(m.label || id) });
+      out.push({ providerId: p.id, providerLabel: savedServiceName(p), modelId: id, modelLabel: String(m.label || id) });
     }
   }
   return out;
@@ -1125,7 +1130,7 @@ function buildAsrAddRow() {
   if (!providers.length) { wrap.appendChild(el('p', 'field-help muted', t('settings.asr.noProvider'))); return wrap; }
   const providerSelect = el('select', 'asr-add-provider');
   providerSelect.setAttribute('aria-label', t('settings.asr.addProvider'));
-  for (const p of providers) { const o = el('option'); o.value = p.id; o.textContent = p.label || p.id; providerSelect.appendChild(o); }
+  for (const p of providers) { const o = el('option'); o.value = p.id; o.textContent = savedServiceName(p); providerSelect.appendChild(o); }
   // 走查 W1-11：这里原是只能选的 <select>，服务商的模型清单为空（语音模型常常不在 /models 里）时既没法选也没法输，
   // 而文案（settings.asr.none）说的是「填模型名」。改成文本框 + datalist：清单里有的当候选，没有的直接手填。
   const modelInput = el('input', 'asr-add-model');
@@ -1189,7 +1194,7 @@ function asrStreamCapableOptions() {
     for (const m of providerModels(p)) {
       if (!m || typeof m !== 'object' || !(Array.isArray(m.caps) && m.caps.includes('asr-stream'))) continue;
       const id = String(m.id || '').trim(); if (!id) continue;
-      out.push({ providerId: p.id, providerLabel: p.label || p.id, modelId: id, modelLabel: String(m.label || id) });
+      out.push({ providerId: p.id, providerLabel: savedServiceName(p), modelId: id, modelLabel: String(m.label || id) });
     }
   }
   return out;
@@ -1237,7 +1242,7 @@ function asrFixHintText(mode, providerId) {
   const audioOk = Boolean(String(cfg.asrProviderId || '').trim() && String(cfg.asrModel || '').trim());
   const audio = audioOk ? String(cfg.asrModel) : '';
   const p = asrFixLlmProvider(providerId);
-  const llm = p ? ((p.label || p.id) + (String(cfg.asrFixModel || '').trim() ? ' / ' + String(cfg.asrFixModel).trim() : '')) : '';
+  const llm = p ? (savedServiceName(p) + (String(cfg.asrFixModel || '').trim() ? ' / ' + String(cfg.asrFixModel).trim() : '')) : '';
   const useAudio = mode !== 'llm' && audioOk, useLlm = mode !== 'audio' && Boolean(p);
   if (useAudio && useLlm) return t('settings.asrFix.hint.both', { audio, llm });
   if (useAudio) return t('settings.asrFix.hint.audio', { audio });
@@ -1301,7 +1306,7 @@ function renderAsrFixAssignRow() {
   const main = asrFixLlmProvider('');
   fillProviderSelect(provSel, {
     providers: asrProviderChoices(), value: cfg.asrFixProviderId,
-    follow: t('settings.asrFix.followMain', { name: main ? (main.label || main.id) : t('settings.asrFix.noMain') }),
+    follow: t('settings.asrFix.followMain', { name: main ? savedServiceName(main) : t('settings.asrFix.noMain') }),
     savedLabel: value => t('settings.steward.providerSaved', { value }),
   });
   const fillModels = value => bindModelSelect(modelSel, {
@@ -1363,7 +1368,7 @@ function asrCurrentPreset(cfg, targets) {
 function asrPresetHintText(preset, targets) {
   const cfg = state.config || {};
   const p = asrFixLlmProvider('');
-  const llmName = p ? ((p.label || p.id) + (String(cfg.asrFixModel || '').trim() ? ' / ' + String(cfg.asrFixModel).trim() : '')) : '';
+  const llmName = p ? (savedServiceName(p) + (String(cfg.asrFixModel || '').trim() ? ' / ' + String(cfg.asrFixModel).trim() : '')) : '';
   const llm = llmName ? t('settings.asrPreset.llmYes', { llm: llmName }) : t('settings.asrPreset.llmNo');
   if (preset === 'off') return t('settings.asrPreset.hint.off');
   if (preset === 'custom') return t('settings.asrPreset.hint.custom', { detail: asrFixHintText(String(cfg.asrFixMode || 'auto'), cfg.asrFixProviderId) });
@@ -2055,11 +2060,11 @@ async function saveInstantSetting(entry) {
 // 对齐是三方合并：用户在卡片上改过的字段留用户的，没改过的跟最新值走。成功后草稿按落盘值重新播种、保存条回到干净。
 async function saveSettings() {
   const invalidRow = $('providersList')?.querySelector?.('.prov-conn [aria-invalid="true"]');
-  if (invalidRow) { toast(t('provider.connection.fixFirst'), 'err'); invalidRow.focus(); return false; }
+  if (invalidRow) { toast(t('provider.connection.fixFirst'), 'err'); showService(invalidRow).focus(); return false; }
   const invalidWindow = $('providersList')?.querySelector?.('[data-prov-field="contextWindow"][aria-invalid="true"]');
   if (invalidWindow) {
     toast(t('ctx.invalidLimit'), 'err');
-    invalidWindow.focus();
+    showService(invalidWindow).focus();
     return false;
   }
   if (state.providersDraftSeeded === true && Array.isArray(state.providersDraft)) {
@@ -2083,7 +2088,7 @@ async function saveSettings() {
       toast(t('provider.baseUrlInvalid', { name: bad.label || bad.id, reason: t('onboarding.wizard.validate.' + validateBaseUrlShape(bad.baseUrl).code) }), 'err');
       const card = $('providersList') && $('providersList').children[badIdx];
       const field = card && card.querySelector('[data-prov-field="baseUrl"]');
-      if (field) { try { field.scrollIntoView({ block: 'center' }); field.focus(); } catch { /* 无焦点宿主 */ } }
+      if (field) { try { showService(card); field.scrollIntoView({ block: 'center' }); field.focus(); } catch { /* 无焦点宿主 */ } }
       return false;
     }
   }
@@ -2160,10 +2165,10 @@ function addProviderFromPreset() {
   }
   state.providersDraftSeeded = true;   // 用户亲手添加 Provider：草稿从此是用户意图，保存时照常上传
   // 118a: 序列化下沉到模块级 providerDraftFromPreset()(与欢迎向导共用同一实现,零行为变化)。
-  const draft = providerDraftFromPreset(preset, state.providersDraft.map(p => p.id));
+  const draft = nameNewService(providerDraftFromPreset(preset, state.providersDraft.map(p => p.id)), preset, state.providersDraft);
   if (!draft) return;
-  state.providersDraft.push(draft);
-  renderProviders();
+  state.providersDraft.push(draft); openService(draft.id);
+  renderProviders(); lines.begin(draft.id);
   markProvidersDirty();   // W6：加了一张卡 = 有没存的改动，保存条亮起
 }
 // 对抗轮(critic B):prov-cap 折叠分组的 open 状态记忆。renderProviders 全量 innerHTML='' 重建会丢
@@ -2175,14 +2180,14 @@ function renderProviders() {
   box.innerHTML = '';
   const list = state.providersDraft || [];
   if (!list.length) { box.appendChild(el('div', 'muted', t('provider.empty'))); return; }
-  list.forEach((p, idx) => box.appendChild(providerCard(p, idx)));
+  list.forEach((p, idx) => box.appendChild(lines.put(providerCard(p, idx), p)));
 }
 function removeProvider(id) {
   const index = state.providersDraft.findIndex(row => row.id === id);
   if (index < 0 || !confirm(t('provider.deleteConfirm', { name: state.providersDraft[index].label || id }))) return;
   state.providersDraft.splice(index, 1);
   providerCapOpen.delete(id);
-  forgetConnectionRows(id);
+  forgetConnectionRows(id); forgetService(id);
   markProvidersDirty();
   if (!syncProvidersDraft(pendingProviders, true)) renderProviders();
 }
@@ -2594,7 +2599,7 @@ function paintProviderTestFailure(status, provider, payload) {
   status.replaceChildren(line, readBtn);
 }
 // 失败那句话旁边能直接做的事：照写地址、给密钥换个地方再试、把经过抄给公司的 IT（provider-connection.js）。
-const connections = new WeakMap();   // 草稿里的一家服务 → 它卡片上「怎么连」那几行
+const connections = new WeakMap(), lines = createServiceLines(state);   // 草稿里的一家服务 → 它卡片上「怎么连」那几行
 function nextSteps(p, payload, sentence) {
   const card = [...($('providersList')?.children || [])].find(node => node.dataset?.providerId === p.id);
   if (!card || !payload) return [];
@@ -2623,7 +2628,7 @@ async function testProvider(id, btn, otherPlaces = false) {
   if (btn) { btn.disabled = true; btn.textContent = t('provider.testing'); }
   try {
     const r = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: requested, ...(otherPlaces ? { otherPlaces: true } : {}) }) });
-    if (p.baseUrl !== snapshot.baseUrl || p.apiKey !== snapshot.apiKey) return;
+    if (p.baseUrl !== snapshot.baseUrl || p.apiKey !== snapshot.apiKey) return; if (!otherPlaces) lines.tested(p, r);   // another place for the key is not how the service is set up
     // 模型名不对时服务也给了名单：一样并进「模型」那个下拉，当场就能换一个。
     if (Array.isArray(r?.models) && r.models.length) whenManualListIsLeft(statusNow()?.closest('.prov-card'), () => {
       publishProviderModels(p, r.models, [...(state.config.providers || []), ...(state.providersDraft || [])]);

@@ -126,7 +126,7 @@
  {
   "key": "settings.asrPreset.llmNo",
   "do": "short",
-  "zh": "主模型不兼容，已跳过合成，可在「逐项指定」里另选模型",
+  "zh": "对话主模型不兼容，已跳过合成，可在「逐项指定」里另选模型",
   "en": "Main model incompatible; LLM merge skipped unless set under \"Pick each part yourself\"."
  },
  {
@@ -168,8 +168,8 @@
  {
   "key": "settings.newThreadEngine.lastNone",
   "do": "short",
-  "zh": "暂无「上次用的」记录，暂跟全局，管家派出的回合不计入",
-  "en": "No \"last used\" record yet; follows global default. Steward turns do not count."
+  "zh": "暂无「上次用的」记录，先用对话主模型，管家派出的回合不计入",
+  "en": "No \"last used\" record yet; the main model is used. Steward turns do not count."
  },
  {
   "key": "settings.newThreadEngine.lastIs",
@@ -254,8 +254,8 @@
  {
   "key": "settings.models.row.subagentHint",
   "do": "short",
-  "zh": "「自动」时依次看：角色指定、按工作量选、主模型",
-  "en": "Auto checks in order: role setting, choice by workload, main model"
+  "zh": "「自动」时依次看：角色指定、按工作量选、对话主模型",
+  "en": "Auto checks in order: role setting, choice by workload, the main model"
  },
  {
   "key": "settings.models.row.compactHint",
@@ -518,8 +518,8 @@
  {
   "key": "settings.steward.schedule.form.tierHint",
   "do": "short",
-  "zh": "各档模型在「模型分配」设置，未配则跟随全局默认",
-  "en": "Set tier models in \"Model assignment\"; unset tiers follow the global default."
+  "zh": "各档模型在「模型分配」设置，未配则跟随对话主模型",
+  "en": "Set tier models in \"Model assignment\"; unset tiers follow the main model."
  },
  {
   "key": "settings.steward.group.memoryHint",
@@ -996,8 +996,8 @@
  {
   "key": "look.level.workspaces",
   "do": "keep",
-  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。",
-  "en": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
+  "zh": "文件夹按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许读写这些文件夹以外的地方」，「改文件不问」会直接修改。「什么都不问」、终端命令、其他连接器及 Claude Code 自带工具不受「写」限制。",
+  "en": "Folders are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow reading and writing outside these folders\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
  },
  {
   "key": "look.level.sure",
@@ -1032,8 +1032,8 @@
  {
   "key": "look.level.workspaces.plain",
   "do": "keep",
-  "zh": "工作区按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许工作区外读写」，「改文件不问」会直接修改。「什么都不问」、终端命令及其他连接器不受「写」限制。",
-  "en": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, and other connectors ignore Write limits."
+  "zh": "文件夹按优先级排列，首项为默认，可分别开关读、写、执行。关闭「写」后，「危险的才问」下的文件工具和桌面控制（Ruyi Computer Control） 不会改该文件夹，但直接在该文件夹内工作的线程仍会改。「每步都问」与「改文件不问」中，你批准的改动仍会写入。若它位于另一个开启「写」的文件夹内，或已勾选「允许读写这些文件夹以外的地方」，「改文件不问」会直接修改。「什么都不问」、终端命令及其他连接器不受「写」限制。",
+  "en": "Folders are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow reading and writing outside these folders\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, and other connectors ignore Write limits."
  },
  {
   "key": "look.knock.shutHint",

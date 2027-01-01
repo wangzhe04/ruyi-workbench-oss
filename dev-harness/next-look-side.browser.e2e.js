@@ -71,7 +71,7 @@ function geometry() {
     document.elementFromPoint(bar.right - 2, bar.top + 2)?.id === 'lookSides' &&
     getComputedStyle(document.getElementById('lookSides')).backgroundColor === getComputedStyle(document.getElementById('toolPane')).backgroundColor;
   const clear = innerWidth >= 1120 ? pane.left >= talk.right + 23 && pane.width >= 268
-    : innerWidth > 760 ? pane.bottom <= talk.top && pane.left === box('.chat-pane').left : pane.left === 0 && pane.bottom === innerHeight;
+    : innerWidth > 760 ? pane.bottom <= talk.top && Math.abs(pane.width - Math.max(360, box('.chat-pane').width / 2)) <= 1 && Boolean(document.elementFromPoint(pane.left - 24, pane.top + 240)?.closest('.chat-pane')) : pane.left === 0 && pane.bottom === innerHeight;
   return { header, clear, wrong, colours, width: pane.width, gap: pane.left - talk.right };
 }
 
@@ -252,7 +252,7 @@ function scrollSheet() {
     ok(await read(() => {
       const pane = document.getElementById('toolPane').getBoundingClientRect();
       return !document.querySelector('.tools-fullscreen') && pane.right <= innerWidth &&
-        pane.left === document.querySelector('.chat-pane').getBoundingClientRect().left;
+        Math.abs(pane.width - Math.max(360, document.querySelector('.chat-pane').getBoundingClientRect().width / 2)) <= 1;
     }), 'A desktop fullscreen panel becomes a drawer within the narrow window');
     await read(() => {
       const talk = window.state.currentSession, path = talk.cwd + '/report.txt';
@@ -292,6 +292,27 @@ function scrollSheet() {
     await enter('.reference-newer button');
     ok(await wait("document.querySelector('.reference-newer')?.textContent.includes(" + JSON.stringify(en['media.size']) + ") && document.querySelector('#lookPreview audio[data-original]')?.currentTime >= 0.49"),
       'A rejected replacement leaves the original audio at the selected position');
+    await fx.escape();
+    // A file that only the change history knows: the number on the word and the list are read the same way.
+    await read(() => {
+      const talk = window.state.currentSession, path = name => talk.cwd + '/' + name;
+      talk.messages.length = 0;
+      talk.messages.push({ role: 'assistant', turnSummary: { turnSeq: 9, filesChanged: [{ path: path('report.md'), op: 'modify', entrySeq: 0 }] },
+        checkpoints: ['report.md', 'sales.csv'].map((name, i) => ({ path: path(name), op: 'modify', entrySeq: i, turnSeq: 9 - i, currentBytes: 12 })) });
+      talk.todos = [{ id: '1', text: '完成数字', status: 'done' }, { id: '2', text: '核对数字', status: 'done' }];
+      document.dispatchEvent(new CustomEvent('ruyi:side-refresh', {}));
+      return true;
+    });
+    ok(await wait("document.getElementById('lookResultBtn').textContent === " + JSON.stringify(en['look.side.results'].replace('{{n}}', '2'))),
+      'While the list is shut the number counts what the list will hold');
+    await enter('#lookResultBtn');
+    ok(await wait("document.querySelectorAll('.look-file').length === 2 && document.getElementById('lookResultBtn').textContent === " + JSON.stringify(en['look.side.results'].replace('{{n}}', '2'))),
+      'The list holds as many as the word says');
+    await fx.escape();
+    // All steps done and no turn running: the whole list stands under Process.
+    await fx.evaluate("import('/js/i18n.js').then(m => m.setLocale('zh-CN')).then(() => true)");
+    await enter('#lookProcessBtn');
+    ok(await wait("document.querySelectorAll('.look-goals-fold:not([hidden]) li').length === 2 && document.querySelector('.look-goals-fold').textContent.includes('核对数字') && document.getElementById('toolPane').textContent.split('核对数字').length === 2"), 'The finished list is under Process, once');
     await fx.escape();
     ok(!fx.exceptions.length, 'No browser errors ' + fx.exceptions.slice(0, 3).join(' | '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }

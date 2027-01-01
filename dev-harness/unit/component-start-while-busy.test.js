@@ -16,8 +16,8 @@ for (const dir of [data, components, program]) fs.mkdirSync(dir);
 // The invented home has a TEMP of its own. What earlier runs found out about Python on this computer is kept there, so nothing is known here.
 Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data), { RUYI_TOOLBOX_HOME: root,
   WCW_BRIDGED_TURN_WAIT_MS: '1500', WCW_BRIDGED_ENTRY_START_TIMEOUT_MS: '1000', WCW_BRIDGED_FIRST_START_WAIT_MS: '4000' });
-const app = loadServerInternals(['AwakeTime', 'getMcpClient', 'getBridgedClient', 'resolveServerById', 'bridgedToolsSince', 'ManagedMcp', 'invalidateMcpRuntime', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'collectBridgedTools', 'collectBridgedToolsForTurn',
-  'mcpClients', 'mcpClientPending', 'bridgedCatalogInflights', 'killAllMcpClients', 'readConfig', 'invalidateConfigReads', 'flushWorkbenchLogs']);
+const app = loadServerInternals(['AwakeTime', 'getMcpClient', 'getBridgedClient', 'resolveServerById', 'findServerById', 'bridgedToolsSince', 'ManagedMcp', 'invalidateMcpRuntime', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'collectBridgedTools', 'collectBridgedToolsForTurn',
+  'mcpClients', 'mcpClientPending', 'bridgedCatalogInflights', 'killAllMcpClients', 'readConfig', 'invalidateConfigReads', 'flushWorkbenchLogs'], { withEval: true });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const setConfig = config => { fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config)); app.invalidateConfigReads(); app.invalidateToolboxCache(); };
 
@@ -82,6 +82,7 @@ test('a program that says nothing is still given up when its time is over', asyn
 
 test('a list of tools that is being put together does not lose the connector over it', async () => {
   const scan = app.collectBridgedTools(settings([connector('two')]));
+  for (let left = 1000; !app.mcpClientPending.size && left; left--) await sleep(1);   // the program is being started
   standStill(2500);
   assert.deepEqual(names(await scan), ['two__paper_read'], 'before: the second for its start was over, and the list came without it');
 });
@@ -176,6 +177,35 @@ test('the desktop component and a connector that is the same program are looked 
   assert.equal(app.resolveServerById(settings([], { desktopMcp: own }), 'ai-computer-control')?.command, own.command);
   assert.equal(app.resolveServerById(settings([same], { desktopMcp: own }), 'same'), null, 'it gives way to the desktop component');
   assert.equal(app.resolveServerById(settings([same]), 'same')?.id, 'same');
+});
+
+// The place of the desktop component while its Python is still looked for: a caller that can wait gets the answer after the search.
+test('only what depends on the desktop component waits for the search for it', async () => {
+  const own = { enabled: true, command: path.join(program, 'own.exe') }, same = { ...connector('same'), command: 'ai-computer-control', args: [] };
+  const config = settings([connector('mine'), same], { desktopMcp: { enabled: true, command: '', autodetect: true } });
+  const HEALTH = '/api/mcp/connectors/health'; let searches = 0, asked = 0;
+  const replaced = ['awaitDesktopMcpKnown', 'detectDesktopMcp', 'getMcpClient', 'probeMcpConnector', 'readConfig', 'readJsonBody', 'send'];
+  const swap = app.__eval(`given => { const before = { ${replaced} }; ({ ${replaced} } = { ...before, ...given }); return before; }`), answers = [];
+  const before = swap({
+    awaitDesktopMcpKnown: async about => { searches++; await sleep(20); about.desktopMcp = own; }, detectDesktopMcp: () => { asked++; return null; },
+    getMcpClient: async entry => entry.command, probeMcpConnector: async entry => ({ ok: true, command: entry.command }),
+    readConfig: async () => ({ ...config }), readJsonBody: async req => req.body, send: (res, answer) => { answers.push(answer); },
+  });
+  const health = async id => { await app.__eval('handleMcpApiRoutes')({ method: 'POST', url: HEALTH, headers: {}, body: { id } }, {}, HEALTH); return answers.pop(); };
+  try {
+    assert.equal((await app.findServerById(config, 'mine'))?.command, process.execPath);
+    assert.equal(await app.findServerById(config, 'nobody'), null);
+    assert.equal(searches, 0, 'another connector has nothing to do with it');
+    assert.equal((await app.findServerById({ ...config }, 'ai-computer-control'))?.command, own.command);
+    assert.equal(await app.findServerById({ ...config }, 'same'), null, 'it gives way to the desktop component that was found');
+    assert.equal(searches, 2);
+    // Who starts a connector, and who tries it out for the settings: both wait as well.
+    assert.deepEqual([await app.getBridgedClient('mine', { ...config }), searches], [process.execPath, 2]);
+    assert.deepEqual([await app.getBridgedClient('ai-computer-control', { ...config }), await app.getBridgedClient('same', { ...config })], [own.command, null]);
+    assert.match(JSON.stringify(await health('ai-computer-control')), /own\.exe/);
+    assert.match(JSON.stringify(await health('same')), /mcp\.connector_off/);
+    assert.equal(asked, 0, 'nobody asks for the Python before the search for it has ended');
+  } finally { swap(before); }
 });
 
 test('what runs now replaces a list only when nobody gets lost', async () => {

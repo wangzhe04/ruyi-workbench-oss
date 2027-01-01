@@ -7,12 +7,14 @@ import { LOOK_EVENT, isNextLook } from './look.js';
 import { createMoves } from './look-moves.js';
 import { settingsLines } from './look-settings-lines.js';
 import { modelTable } from './model-table.js';
-import { findSettings } from './look-settings-search.js';
+import { rightsTable } from './steward-rights.js';
+import { findSettings, otherNames, rankOf } from './look-settings-search.js';
+import { moreDoors, openDoor, sizeNote } from './look-settings-doors.js';
 
 const lines = [
   ['services', 'look.settings.services', [['settings.providers', 'providers'], ['settings.models.title', 'models', 'cfgMainProvider'], ['settings.steward.threadModels.fastModel', 'models', 'cfgStewardFastProviderId']]],
   ['ask', 'look.settings.ask', [['settings.security.waitTitle', 'security', 'cfgPermissionTimeout']], '#cfgStewardGroupPermission'],
-  ['steward', 'settings.steward.tab', [['settings.steward.group.auto', 'steward', 'cfgStewardGroupAuto'], ['settings.limits.tab', 'limits']], '#cfgStewardGroupPower > label, #cfgStewardStopBtn'],
+  ['steward', 'settings.steward.tab', [['settings.steward.group.rights', 'steward', 'cfgStewardRights'], ['settings.steward.rights.single', 'steward', 'cfgStewardGroupAuto'], ['settings.limits.tab', 'limits']], '#cfgStewardGroupPower > label, #cfgStewardStopBtn'],
   ['reminders', 'look.knock.reminder', [], '#settingsFoldReminders .notify-settings'],
   ['style', 'look.settings.style', [['settings.catalog.instructions.title', 'basic', 'setcat_appendSystemPrompt'], ['settings.steward.group.persona', 'steward', 'cfgStewardPersonaStyle']]],
   ['folders', 'look.settings.folders', [['settings.defaultWorkspace', 'basic', 'workspaceInput'], ['settings.workspacePerm.add', 'basic', 'workspaceAddInput']]],
@@ -66,10 +68,11 @@ function land(node) {
 
 // A visit lasts until the dialog closes. The tab panels stay mounted (including their unsaved forms).
 // Only immediate controls travel to a line. Restore them before looking up a field or navigating.
-export function openLookSettings(modal, state, switchTab, onWritten, refresh, save) {
+export function openLookSettings(modal, state, switchTab, onWritten, refresh, save, close) {
   const visit = createMoves(), { listen, add, later } = visit;
   const head = modal.querySelector('.modal-head'), main = modal.querySelector('.settings-main');
   const page = add(el('div', 'look-settings'), main.parentElement, main);
+  modal.classList.add('has-look'); later(() => modal.classList.remove('has-look'));
   const back = add(button('', () => home(true), 'look-word look-settings-back'), head, head.firstChild);
   const search = el('input'), bar = el('div', 'look-settings-search'), list = el('div'), results = el('div', 'look-settings-results'), count = el('div', 'look-settings-count');
   search.type = 'search'; search.autocomplete = 'off'; search.id = 'lookSettingsSearch';
@@ -208,9 +211,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
     list.hidden = Boolean(query); count.textContent = '';
     if (!query) return;
     for (const row of rows.values()) {
-      const titles = [row.name.textContent];
-      if (row.id === 'appearance') titles.push(t('look.settings.system'));
-      if (!titles.some(title => title.toLowerCase().includes(query.toLowerCase()))) continue;
+      if (rankOf(query, row.name.textContent, otherNames(t, 'line.' + row.id) + (row.id === 'appearance' ? ' ' + t('look.settings.system') : '')) < 0) continue;
       results.append(button(row.name.textContent, () => { clear(); row.open.focus(); unfold(row); }));
     }
     for (const { name, tab, title, target } of findSettings(document, t, query)) {
@@ -222,7 +223,12 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
       if (name !== title) result.append(el('span', '', title));
       results.append(result);
     }
-    count.textContent = results.childElementCount ? tCount('look.settings.matches', results.childElementCount) : t('look.settings.none');
+    for (const { name, item } of moreDoors(document, t, query)) {
+      const result = button(name, () => openDoor(document, close, item));
+      result.append(el('span', '', t('common.more'))); results.append(result);
+    }
+    const note = sizeNote(t, query), hits = results.childElementCount;   // the note is no result: it stands with the number of them, where it is read out and the keys do not stop
+    count.textContent = [hits ? tCount('look.settings.matches', hits) : note ? '' : t('look.settings.none'), note].filter(Boolean).join(' · ');
   }
   function clear() { search.value = ''; find(); search.focus(); }
   listen(search, 'input', find);
@@ -263,8 +269,8 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
     const after = [...results.children].map(node => node.textContent).join('\0');
     (after === before && results.children[active] || search).focus();
   }
-  const table = modelTable({ visit, state, save });
-  const repaint = () => { named(); paint(); refreshResults(); table(); };
+  const table = modelTable({ visit, state, save }), rights = rightsTable({ visit, state, save });
+  const repaint = () => { named(); paint(); refreshResults(); table(); void rights(); };
   listen(modal, 'settings:panels', () => { panels(); body.scrollTop = 0; });   // another page begins at its title
   listen(document, CONFIG_CHANGED_EVENT, event => {
     const lang = state.config?.locale;

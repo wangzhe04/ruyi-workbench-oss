@@ -3,6 +3,7 @@
 import { applyTranslations } from './i18n.js';
 import { icon } from './icons.js';
 import { createMoves } from './look-moves.js';
+import { sayWhole } from './look-cut.js';
 import { furnishTalk } from './look-talk.js';
 import { furnishAnswers } from './look-answers.js';
 
@@ -12,7 +13,7 @@ import { furnishAnswers } from './look-answers.js';
 //           the two views as words, search, "new task"; the search field takes the place of that line
 //   middle  the list (rail-rows.js)
 //   foot    what was used today · "stop all" while something runs · the board · More: what stood in the gear menu and at the foot of the list · Settings
-//   under the steward's box     what new tasks may do without asking (it stood in the top line, which is gone)
+//   under the steward's box     the model he answers with (js/look-steward-model.js), and what new tasks may do without asking (it stood in the top line, which is gone)
 //   in a window as narrow as a phone the list is a sheet over the talk, opened by one word; "stop all" stands in the top line then
 // The line above the talk and the box below it: js/look-talk.js.
 const doc = globalThis.document;
@@ -66,12 +67,14 @@ function furnish() {
   move(pocket, menu, menu.firstChild); set(pocket, 'role', 'group'); set(pocket, 'data-item-role', 'menuitem');
   for (const item of pocket.children) item.setAttribute('role', 'menuitem');
   later(() => { for (const item of pocket.children) item.removeAttribute('role'); });
+  // What was put away from the list (rail-rows.js says how many, and shows them): the way the sample has it, behind 「更多」.
+  add(make('button', 'ghost', { type: 'button', id: 'railArchivedBtn', role: 'menuitem', hidden: '' }), menu, $('threadBatchBtn'));
   let wide = frame.classList.contains('rail-board');
   const width = new MutationObserver(() => { const now = frame.classList.contains('rail-board'); if (now !== wide) { wide = now; doc.dispatchEvent(new CustomEvent(RAIL_REDRAW)); } });
   width.observe(frame, { attributes: true, attributeFilter: ['class'] }); later(() => width.disconnect());
 
   /* what stood in the top line */
-  const composer = $('stewardComposer'), words = add(make('div', 'look-words', {}, make('span', '', { 'data-i18n': 'look.newTasks' })), composer.parentNode, composer.nextSibling);
+  const composer = $('stewardComposer'), words = add(make('div', 'look-words', {}, make('span', 'look-steward-model', { hidden: '' }), make('span', '', { 'data-i18n': 'look.newTasks' })), composer.parentNode, composer.nextSibling);
   move($('stewardShieldBtn').closest('.steward-shield-wrap'), words);
   add(make('div', 'look-above', { id: 'stewardAbove' }), composer.parentNode, composer);   // the same place above his box as above that of a thread: always there, for one line at a time
   move($('appSideToggleBtn'), $('stewardHeader'));
@@ -96,15 +99,17 @@ function furnish() {
   listen(doc, 'mousedown', event => { if (![rail, opener, stopAll, $('appStatusChip')].some(node => node.contains(event.target)) && !event.target.closest?.('.popover, .modal-backdrop')) sheet(false); });
   // Esc closes one layer: a menu, a field or a window that lies on the sheet first, then the sheet, and nothing that lies below it.
   listen(doc, 'keydown', event => {
-    if (event.key !== 'Escape' || event.isComposing || !frame.classList.contains('rail-open') || rail.classList.contains('is-seeking') || !menu.hidden || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .is-actions-open')) return;
+    if (event.key !== 'Escape' || event.isComposing || !frame.classList.contains('rail-open') || rail.classList.contains('is-seeking') || rail.classList.contains('is-picking') || !menu.hidden || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .is-actions-open')) return;
     event.preventDefault(); event.stopImmediatePropagation(); sheet(false);
   }, true);
   // Something was chosen: the talk is what one wants to see now. Menus, headings and the search keep the sheet open.
-  listen($('railList'), 'click', event => { if (event.target.closest('li.steward-board-thread') && !event.target.closest('.steward-board-more, .steward-board-actions')) sheet(false); });
+  listen($('railList'), 'click', event => { if (event.target.closest('li.steward-board-thread:not(.rail-job)') && !event.target.closest('.steward-board-more, .steward-board-actions')) sheet(false); });
+  listen(menu, 'click', event => { if (event.target.closest('#railArchivedBtn') && narrow?.matches) sheet(true); });
   listen(rail, 'click', event => { if (event.target.closest('.lens-btn, #newSessionBtn, #openSettingsBtn, .rail-pocket-item')) sheet(false); });
 
   furnishTalk(moves);
   furnishAnswers(moves);
+  sayWhole(moves);
   if (box.value) seeking(true);
   for (const node of [rail, opener, stopAll, words]) applyTranslations(node);
   doc.dispatchEvent(new CustomEvent(RAIL_REDRAW));   // the numbers and the use of today have a place now

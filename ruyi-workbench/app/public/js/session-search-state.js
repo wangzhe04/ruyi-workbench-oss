@@ -216,7 +216,8 @@ function coverageCounts(coverage) {
 // ③ 搜索框下的说明：返回 [{ key, params }]。第一条是【互斥】的主说明，按下面的先后只取一条：
 //   出错 → 准备中（关键词预览、索引尚未完成或在等整次超时的重试）→ 超时已暂停可继续 → 索引已暂停 → 部分覆盖可继续 → 完成（覆盖率）。
 // 只有「完成」那一档才在后面附「另有 N 个附件／消息待验证」—— 它们与主说明不矛盾，其余各档不附，免得一句话压住列表。
-export function sessionSearchNotices(state) {
+// plain: the old look, which says it as it always did.
+export function sessionSearchNotices(state, { plain = false } = {}) {
   const s = state && typeof state === 'object' ? state : {};
   const coverage = s.coverage || null;
   const counts = coverageCounts(coverage);
@@ -231,10 +232,11 @@ export function sessionSearchNotices(state) {
   if (paused) return [counts ? { key: coverage.complete === true ? 'session.searchCoverage' : 'session.searchIndexPaused', params: counts } : { key: 'session.searchPaused' }];
   const waitingForIndex = (s.loading || s.continuing) && (coverage?.complete !== true || s.timedOut);
   if (waitingForIndex || (s.lexicalPreview && !s.canResume)) {
-    if (s.lexicalPreview && !(Array.isArray(s.results) && s.results.length)) return [{ key: 'session.searchPreviewEmpty' }];
+    if (s.lexicalPreview && !(Array.isArray(s.results) && s.results.length)) return [!plain && counts && coverage.complete === false ? { key: 'session.searchIndexing', params: counts } : { key: 'session.searchPreviewEmpty' }];
     // 进度量得到(上一发带回了覆盖率)就并进同一句里说 —— 索引确实在推进,不让用户以为卡住了。
     const preparing = coverage && coverage.phase !== 'timeout' && coverage.complete === false ? counts : null;
-    return [preparing ? { key: 'session.searchPreparingCoverage', params: preparing } : { key: 'session.searchPreparing' }];
+    const none = !plain && Array.isArray(s.results) && !s.results.length;   // 还一条都没有：说到哪一步了，不说「先显示结果」
+    return [preparing ? { key: none ? 'session.searchIndexing' : 'session.searchPreparingCoverage', params: preparing } : { key: 'session.searchPreparing' }];
   }
   if (s.timedOut || (coverage && coverage.phase === 'timeout')) {
     const known = coverage && coverage.phase !== 'timeout' ? counts : null;

@@ -309,7 +309,7 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
     const resolved = args.followup != null ? await resolveOrchestrateFollowup(args, session, cwd, config) : await resolveOrchestrateNodes(args, cwd);
     if (ctrl?.signal.aborted) return { ok: false, error: 'stopped', startedCount: 0 };
     if (resolved.error) return { ok: false, error: resolved.error, startedCount: 0 };
-    const plan = planNodeProviders(resolved.nodes, { config, current: provider, providerId: args.providerId || args.provider, roles: agentRoles, userChose: resolved.userChose === true || fromDelegation || (!!resolved.followup && !args.providerId && !args.provider) });
+    const plan = planNodeProviders(resolved.nodes, { config, workflowId: resolved.nodes === args.nodes ? '' : resolved.workflowId, picked: resolved.picked, current: provider, providerId: args.providerId || args.provider, roles: agentRoles, userChose: resolved.userChose === true || fromDelegation || (!!resolved.followup && !args.providerId && !args.provider) });
     if (plan.error) return { ok: false, reason: 'provider_unavailable', error: plan.error, startedCount: 0 };
     resolved.nodes = plan.nodes;
     // 先看用不用得上、再问 toolTier 写没写:反过来模型会照着补上 exec,然后再被拒一次。交办节点能走协调方的权限通道问人,不在此列。
@@ -325,7 +325,7 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
     if (refused) return refused;
     if (ctrl?.signal.aborted) return { ok: false, error: 'stopped', startedCount: 0 };
     const background = args.background === true;
-    const modelNotes = [...(plan.notes || []), ...orchestrateModelNotes(resolved.nodes, plan.home || provider)];   // model 不在服务商清单里:只提示,不拒绝
+    const modelNotes = [...(resolved.notes || []), ...(plan.notes || []), ...orchestrateModelNotes(resolved.nodes, plan.home || provider, config)];   // model 不在服务商清单里:只提示,不拒绝
     const runId = makeId('run');
     let registered = false, refunded = false;
     const refundAdmission = () => { if (!registered && !refunded) { subagentTotal -= nodeCount; subagentBudgetRevision++; refunded = true; } };
@@ -687,8 +687,7 @@ function createGatedCall({ session, config, provider, execution, executionOwner,
           const sameAsCurrent = items.length > 0 && JSON.stringify(items) === JSON.stringify(session.todos || []);
           const dedupe = config.metaToolHintsV1 === true && sameAsCurrent;
           if (!dedupe) {
-            session.todos = items;
-            onEvent({ type: 'todo', items });
+            onEvent({ type: 'todo', ...keepTodos(session, items) });
           }
           resultObj = dedupe
             ? { ok: true, count: items.length, unchanged: true, note: '任务清单与当前状态一致,跳过重复写入' }

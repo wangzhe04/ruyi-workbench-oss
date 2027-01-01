@@ -73,6 +73,16 @@ describe('turn-activity: 阶段判定', () => {
     assert.deepEqual([tool.name, stepIndex, toolCalls], ['file_read', 1, 2]);
   });
 
+  it('the notes of the progress are no steps of the work', async () => {
+    const { createTurnActivity } = await loadModule();
+    const activity = createTurnActivity({ now: clock().now }), use = (id, name, input) => { activity.consume({ type: 'tool_use', id, name, input }); const { stepIndex, workIndex } = activity.snapshot(); activity.consume({ type: 'tool_result', id }); return [stepIndex, workIndex]; };
+    assert.deepEqual([use('a', 'todo_write'), use('b', 'file_read'), use('c', 'mcp__workbench__mission_update'), use('d', 'tool_invoke_edit', { name: 'todo_write' }), use('e', 'file_list')], [[1, 0], [2, 1], [3, 0], [4, 0], [5, 2]]);
+    assert.deepEqual([activity.snapshot().toolCalls, activity.snapshot().workIndex], [5, 2]);
+    // One that failed is a step like any other, also for those that began after it.
+    const one = (type, id, more) => activity.consume({ type, id, ...more }); one('tool_use', 'p', { name: 'todo_write' }); one('tool_use', 'q', { name: 'file_read' }); assert.equal(activity.snapshot().workIndex, 3);
+    one('tool_result', 'p', { isError: true }); assert.deepEqual([activity.snapshot().workIndex, activity.snapshot().stepIndex], [4, 7]); one('tool_result', 'q'); assert.equal(use('r', 'file_read').at(-1), 5);
+  });
+
   it('子代理自己的 tool_use 不计主线步数', async () => {
     const { createTurnActivity } = await loadModule();
     const activity = createTurnActivity({ now: clock().now });

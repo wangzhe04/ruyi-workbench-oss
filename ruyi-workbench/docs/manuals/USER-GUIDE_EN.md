@@ -51,6 +51,10 @@ the local files and actions involved.
 
 The workspace identifies the materials and output location for a task. File-tool access also depends on permissions and settings: Ask me every step and Edit files without asking normally enforce configured workspace roots; Smart auto, Fully automatic and the outside-workspace setting allow broader access. Scripts, commands and Ruyi Computer Control (RCC) are not isolated to that folder. **Choosing a folder does not create a sandbox**; check the permission mode and keep your own backups for important material.
 
+Below the input box, the folder icon marks the working folder. Press it to switch folders. Hover over a name for the full path. Press **+ Folder** and hold Ctrl to select several folders in Windows. Older dialogs add one at a time. On the start page this creates a thread first. Before the first message, if you have not chosen a working folder, the first of several selections becomes the working folder. You can also press an editable folder and choose **Make this the working folder**.
+
+Press a name to make the folder read only, or × to remove it. Choose it again in the dialog to restore access or allow changes. The stricter permission applies where folders overlap. Removing a read-only folder also makes overlapping additional folders read only. **Read only limits file tools. Commands and connectors can still change files.** A working folder inside a read-only folder remains writable, and automatic Claude Code actions may still change nearby files. CLAUDE.md or AGENTS.md files share 16 KB in selection order, starting with the working folder. Copies and imports of the conversation omit additional folders.
+
 ### Thread
 
 A thread is one conversation about one piece of work. The left rail, titled Tasks, groups all your threads by
@@ -252,6 +256,10 @@ rest of this guide describes the old look. In the new one these things stand som
 | The power button, "Stop the steward" | **Stop all** at the lower left, there only while something runs. It stops every thread that runs or waits in line, and the steward too if it is at work; write to the steward or choose **Wake the steward** and it watches again. Threads that wait for your answer are left alone |
 | Groups by state in the rail | One line for each thread, and the line keeps its place. The word at its end says how it is: Waiting (for you), Running, Queued, Done, Awaiting review, Failed, Stopped |
 | The three rows above the conversation: task and thread name, state, the steward's strip, working folder, permission, model, engine, context meter, Chat / Crew | One line: the name of the thread. Press it for its menu: rename, pin, the steward's eye on it, back to the steward, another one in the same task, open or change the folder, crew, export, delete. The state is the word in the left rail; the line speaks up only when the connection is lost |
+| The task progress bar and the step bar above the conversation | One word beside the name of the thread, for example "Running · 1/4". Press it for the list: the milestones, with the steps under the one in work; without milestones, the steps alone. The round of going on by itself and **Stop** are in there, too. Press the word again, ×, `Esc` or anywhere else to close it. When all is done the word goes away by itself; the list stays under **Details** |
+| Tool cards, folded groups and the turn record in an answer | One line above the answer, "17 steps". Press it: one row for each step, and a step that failed says why. Press a row to see what it was given and what came back. **Details** at the right has the same rows, and they open too. `Esc` closes the step first, then the list |
+| The time and the model above an answer, the duration below it | One grey line under the answer: when it was finished, how long it took and which model; the service, too, when there are several. The tokens are behind the "⋯" beside it |
+| "+ New thread" opens an empty thread at once | "New task" shows an empty page first. The thread is made with the first message, or when you choose a model, a level, a folder or a skill. Words and files you have not sent wait on that page while you look at other threads |
 | The tool panel button at the upper right, and the seven tabs of the right pane | Two words at the right, **Details** and **Results**; the pane is closed until you press one. Results holds artifacts and changes, Details the rest; **Close** shuts it |
 | Model, engine, reasoning effort, context meter | The first sentence below the box, for example "DeepSeek V3, as usual". Its menu has how long it thinks and the model; **More models and engines** has all of them. Its last line says how much room is left in this thread, and **Tidy up** compacts it |
 | Permission | The second sentence below the box, for example "Asks every step". Its menu says what each level asks you about; **New tasks, too…** uses it for new tasks from then on; threads without a choice of their own change with it, and you are asked first. **Follow new tasks** takes this thread back, and says which level that is now |
@@ -260,6 +268,9 @@ rest of this guide describes the old look. In the new one these things stand som
 | The windows for questions and permissions | Answer at the end of the conversation. Pick one answer or confirm several. You can enlarge pictures. For a series of questions, you can go back until the last answer sends them together. Type an answer when the box offers that option. Permission requests describe the action and any limits on undoing it. To allow it, click the approval button or focus it and press Space. The keys 1, 2 and Enter cannot grant permission. If you type an alternative, read the prompt before sending again. Sending again declines the step and gives your message as the reason |
 | The list "Needs you" and the quiet cards at the lower right | A line above the box shows reminders and other threads that need you, failed or finished. **Answer** opens a card and keeps your draft in the box. Click the count to see the list. **N more** counts other threads waiting for you. Closing a card leaves the request unanswered. Choose **Later** to set another reminder |
 | One button to send and to stop | Two: **Stop** stands left of the microphone, only while something runs; the round arrow sends. What the microphone is doing is written on the upper edge of the box |
+| The main model and the default engine for new threads, under **Model assignment** | **New tasks** comes first: the one last used, or fixed to one model. **Background work** is below it: the steward and dictation fixes use it when they have no model of their own, and changing it leaves new tasks alone |
+| One card for each model provider | One line each: name, address, number of models, and whether it worked or had trouble the last time it was used. Press a line for its card. A provider you add is called by the host of its address until you give it a name |
+| "Workspace" | Always "folder". Two folders with one name also show the folder each of them is in |
 
 In the new look `Esc` only closes windows; it stops no work. In a window as narrow as a phone the rail becomes the word
 **Tasks** at the upper left, in one line with the name of the thread, **Results** and, while something runs, **Stop all**;
@@ -379,6 +390,17 @@ General).
 - What has left already cannot be taken back, for example a "Send" that was just clicked.
 - RCC has to be updated together with this version of Ruyi; an older component has no stop key.
 
+### You do your work, Ruyi does its own: hand over first
+
+Switch on "Use windows, mouse and keyboard only when I hand them over" under Settings → General → Permissions & safety → Stop key. As shipped it is off, and everything is as before.
+
+- **Whose a window is**: the one in front of you is yours, and so are those you used in the last minutes. What Ruyi opens is Ruyi's until you use it. When Ruyi needs one of yours, a line at the top of the page asks. Click "Hand over", then tell Ruyi to go on.
+- **Mouse and keyboard**: Ruyi asks for them, too. Once it has them, a key or a click of yours stops it at once, and it goes on only after you click "Let it go on". Typing in Ruyi's own window does not count. When the turn is over they are yours again, and the pointer and the windows are back where they were.
+- **Taking back**: click or type in the window you handed over, or click "Take back".
+- **A second screen**: Ruyi asks once whether you want to lend it. It then looks at that one only, works there, and puts what it opens there. When you unplug or move it, Ruyi stops and says so; it does not go on on your screen.
+- **While a game or a test run has locked the mouse**, Ruyi touches neither mouse nor keyboard and shows no windows.
+- **I am presenting**: switch it on while others can see your screen. Ruyi shows no windows, makes no sound and touches nothing on your screen.
+
 ## 5. Settings
 
 Steward setting receipts show actual values, scope and effective timing in chat and the activity ledger. Simple settings that require no confirmation offer guarded undo: later changes to the same value block the old undo. If a response is unconfirmed, check current settings before submitting again. Other settings can be reviewed and changed in Settings.
@@ -467,7 +489,7 @@ shell uses a tray balloon.
 
 **Settings → Steward.** The steward is a conversational view (section 4): you say one sentence and it dispatches the
 work to threads and reports back. **It is on from the factory** (a new install lands in the steward view). The page
-has eight groups from top to bottom:
+has these groups from top to bottom:
 
 - **Steward switch**: "Turn the steward on", "Switch to the steward view" and "Stop the steward". Turning the switch
   off stops the steward at once and leaves no background activity; if you are in the steward view at that moment you
@@ -475,7 +497,10 @@ has eight groups from top to bottom:
   turns; threads already running carry on under their own permission.
 - **Steward persona**: a name and a tone preference. It changes only how the steward speaks, never permissions or
   discipline.
-- **What the steward may do on its own**: retry once after a failure, resume after a restart, hand off within a
+- **Steward's rights** (4.0, new look): one table with three levels, Careful, As now and Free hand. As now is the
+  default. Each cell says what the steward does at that level, and below it stands what always needs your yes. See
+  section 9, "Three levels of the steward's rights".
+- **What the steward may do on its own** (in the new look under "Adjust one by one"): retry once after a failure, resume after a restart, hand off within a
   task, open a new thread when needed, keep an unfinished thread going on its own, answer a thread's question for you
   while you are away, decide where a due scheduled task runs, and approve a permanently exempt action under its rules (the
   last three: section 9). This list covers what the steward does on its own initiative; anything left unticked is only
@@ -497,7 +522,7 @@ has eight groups from top to bottom:
 
 The model the steward uses (blank follows the main model, but the steward cannot run when the main model runs on a
 command-line engine, and the page says which setting to change) is chosen under Settings → Models & Services →
-Model assignment; its hourly turn cap and how many threads may run at once are under Settings →
+Model assignment, and in the new look also with the model name after "Steward:" below his box; its hourly turn cap and how many threads may run at once are under Settings →
 General → Usage & limits; and the default permission level for new threads is under Settings → General →
 Permissions & safety (the top-bar shield is the same setting). **Switching to Smart auto or Fully automatic always
 asks you to confirm again** (each with its own explanation); Settings, the top-bar shield and a thread header's
@@ -554,6 +579,15 @@ CLAUDE.md and personal habits in workbench memory.
 
 The **Memory** page on the right starts with the current project: its name, how many memories it has and which folders share them. Under **Project actions** you can rename the project, put it together with another one, separate the current folder, or delete all memories of the project (you are first told which project and how many; they cannot be brought back). The other projects are in the closed list **Other projects** at the bottom. You can move their memories to the current project, even if their folder is gone.
 
+**For one conversation.** “Memory 3” under the title (in the new look: below the message box) says how many memories go along with your
+next message for sure. Press it to open “What this conversation remembers” at the top of the Memory page: each one says whether you added it, or the steward gave it and why.
+“Add one” gives it another. × takes one away from this conversation only; the steward cannot add it again, and “Give it back” undoes it.
+Switching memory off for the whole conversation and on again does not bring back what you took away one by one.
+You can also ask the steward (“let that conversation remember to use thousands”), and it gives a conversation it opens what that work needs.
+With a message to a conversation that is there already, it passes on only what you asked it to remember this time.
+What it knows about you can be given the same way, as that one sentence. It cannot give memories of another project or anything that looks
+like a password, and after it has read a web page in the same turn it only offers a button, which shows each sentence before anything is given.
+
 Memory is reference material; the current request takes precedence. Superseded entries are marked as historical. If selection or memory changes during an ordinary provider turn, later requests discard the old summary snapshot and use active reads within the current scope or the next turn's preflight. This never saves a new memory automatically. Already sent requests and historical tool results remain intact.
 
 The Usage tab in the right pane (in Simple mode: the **Usage** link at the top of the **AI work** tab) groups tokens and turns by engine, provider, thread, and day, sub-agent and
@@ -604,6 +638,9 @@ before-snapshot are explicitly marked as not automatically reversible and are ne
 **A turn failed and an error card appeared.** The card states the reason and the next step, for example a wrong key, used-up
 credit, an unknown model or too many requests. Waiting does not help when the credit is used up: top it up at the provider
 or choose another one. Expand "Original message" to see the exact text.
+In the new look, when the credit is used up, the key is refused, the model is unknown or the service cannot be reached, the
+first button is "Try another model": choose one, and the same message goes to it with its files. The same failure again stays
+one card, which says "Tried 2 times".
 
 **The conversation is long.** Open the context meter in the thread header and use Compact now. Manual compaction runs in
 the same order as automatic compaction: it saves a snapshot, then folds old tool results (free, and the originals stay
@@ -844,7 +881,58 @@ this card needs have not been checked".
 application). **Unclassified does not mean unavailable** — it runs perfectly well, it simply never appears in a
 service row.
 
+### Three levels of the steward's rights
+
+Settings → **Steward** → **Steward's rights** (4.0, new look). The default is **As now**.
+
+- **Careful**: what you ask for is done. What the steward wants to do by itself, and also approving a thread's request,
+  changing a thread's folder, changing settings and letting a thread do more, becomes a button for you. Everything under
+  "Adjust one by one" is off and cannot be pressed.
+- **As now**: the same as before; the next two parts describe this level. One thing is stricter: a forced push, deleting
+  outside the thread's folder and reading keys were sometimes approved by the steward. Now these always need your yes, as
+  listed below.
+- **Free hand**: when a thread stops to ask, the steward says yes for you, also for threads that ask at every step, and
+  whether you are there or not. It answers a thread's questions without needing grounds, and it changes a thread's folder
+  and the settings (not rights and connectors) without asking first. Afterwards it tells you in one line of its answer and writes it into the action
+  log, with the way back where there is one. Everything under "Adjust one by one" is on, and you can switch off single items.
+
+Going to Free hand asks you once. Going back does not. **Only you can change this.** The steward cannot, and neither can a
+button that it offers.
+
+**What always needs your yes, at every level:**
+
+- What cannot be brought back: emptying the trash, deleting outside the thread's folder, a forced push, deleting a
+  repository or a database, formatting. Also shutting down and changes to the registry.
+- Mail, and messages sent through a connector.
+- Payments and paid generation.
+- Reading passwords and keys, signing in and changing accounts, giving others access, switching off a protection such as
+  the firewall or the check of certificates.
+- A command that cannot be read whole.
+- The steward's own rights, and switching a thread to "Never asks".
+- While you are away: creating, deleting or running a scheduled task early.
+
+This is about a step that a thread stops to ask about: the steward does not press it for you. A thread on "Asks before risky
+steps" reads a key file without stopping, and one on "Never asks" never stops; then nobody is asked. It goes by how a command
+is written, and some ways of writing are not recognized.
+
+**What a web page, a file, a mail or a thread says is never taken for your instruction, and never gives the steward more
+rights.** At Free hand:
+
+- Once the steward has read a web page or a file, it asks you in that turn before anything that cannot be undone, and before
+  answering a question, changing a setting, remembering something or creating a scheduled task.
+- Once a thread has read a web page, it needs your yes for a plan, to delete, push, send, go online, install or close
+  programs, and to change something through a connector.
+- Once the steward has read what such a thread wrote, the same steps of other threads need your yes as well, and so do
+  changing a setting, remembering something and creating a scheduled task.
+- All this holds up to and with the turn in which you next say something. A setting or a memory that you ask for yourself in
+  that turn is done.
+
+At Free hand the steward also says yes to `git push`, to publishing a package and to requests that go out. If you do not want
+that, untick "Let the steward approve some requests under its rules" under "Adjust one by one"; the rest stays as it is.
+
 ### What the steward does directly and what needs your click
+
+This part and the next describe the level "As now".
 
 | Action | You clearly asked for it in your message | The steward's own idea |
 |---|---|---|
@@ -905,7 +993,8 @@ that button for you within the rules**, so a scheduled task does not sit blocked
    `& ('shut' + 'down')`, which spell a keyword out at run time. The rules cannot tell what such a command really
    runs, so it always waits for you.
 7. For a **delete-data** match, the deletion target must be a **relative path**. A drive letter (`C:\`), a
-   leading `/`, `~`, `$env:`, or `%VARIABLE%` all send it to you.
+   leading `/`, `~`, `$env:`, or `%VARIABLE%` all send it to you, and so does a path that leaves the thread's folder with
+   `..` or another drive, or a command that says it runs in another folder.
 8. The steward **wrote down a reason** (no reason, no approval).
 9. When the thread **read a web page** this turn (or last turn, with no message from you since), anything
    **outbound**, **push-to-remote** or **reaching the internet** is never delegated — deleting files or installing
@@ -916,7 +1005,7 @@ that button for you within the rules**, so a scheduled task does not sit blocked
 **What it will never approve for you** (floor items; any profile, any condition): payments, purchases, and
 transfers; formatting and partitioning; shutdown, restart, and boot-entry changes; registry and firewall changes;
 scheduled tasks, system services, execution-policy and Defender-exclusion changes (system changes that "stay once installed"); registering an MCP server; tools whose very name means sending a message, plus `sendmail`; and any command that
-takes `/`, `C:\`, or your home directory as its deletion target. It also never approves reading secret files in the Ruyi data folder, a network tool that
+takes `/`, `C:\`, or your home directory as its deletion target. Since 4.0 also: a forced push and deleting a remote branch, emptying the trash, deleting repositories, clusters, databases or backups, reading passwords and keys, signing in and changing accounts, and switching off protections such as the firewall, the check of certificates or commit checks. It also never approves reading secret files in the Ruyi data folder, a network tool that
 addresses this computer or the intranet, or a paid generation job. A networked request that looks like it carries a payload
 (a very long query string, a long encoded run) asks first at every level except Fully automatic; the steward does not
 approve it, and sub-agents are refused.

@@ -7,7 +7,12 @@
 //   hands-stopped.json   written by the component after it has let go: { why, key, at, pid, created }. The workbench adds kept: true, and
 //                        then it holds until the person allows it again (resume), whatever becomes of the process that wrote it.
 //   hands.json           what the person chose in the settings: { stop_key, pause_on_person, lang }. And `allowed`: the `at` of the stop that
-//                        was lifted last, so that another Ruyi with the same folder knows that a person took the file away.
+//                        was lifted last, so that another Ruyi with the same folder knows that a person took the file away. Since 4.0 `sharing`
+//                        and `presenting`, too.
+//   hands-given.json     4.0: what the person has handed over: { desktop: { at } | null, windows: [{ handle, pid, born, title, process, at }],
+//                        screen: { id, arrangement, at } | null, asked: [arrangement] }. Written here, when the person clicks, and only read by the
+//                        component (utils/sharing.py), which refuses what it needs and was not given: { ok: false, held_back: 'window' | 'desktop' | … }.
+//   hands-back.json      4.0: { windows: [{ handle, pid, at }] }: windows that the person has taken back by using them, or that are gone. Written by the component.
 //
 // When the key was pressed, every turn and every helper that used the desktop is stopped as with the Stop button. Which ones: `around` notes
 // it for each call that Ruyi makes, `turnEvent` for the calls of a command-line engine and of a helper. A turn that never touched the desktop
@@ -26,14 +31,14 @@ const DesktopHands = (() => {
   const now = () => performance.now(), pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });   // no waiting by the clock: it can be set
   const folder = () => String(process.env.WCW_DATA_DIR || '').trim()
     || (process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'ai-computer-control', 'data') : path.join(os.homedir(), '.ai-computer-control'));
-  const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json');
+  const stopFile = () => path.join(folder(), 'hands-stopped.json'), choiceFile = () => path.join(folder(), 'hands.json'), givenFile = () => path.join(folder(), 'hands-given.json'), backFile = () => path.join(folder(), 'hands-back.json');
   // null: there is no such file. undefined: it cannot be read now (in use, no rights, not complete), and that says nothing.
   const read = file => {
     try { const row = JSON.parse(fs.readFileSync(file, 'utf8')); return row && typeof row === 'object' ? row : undefined; }
     catch (error) { return error.code === 'ENOENT' ? null : undefined; }
   };
   // Names that only a server for the desktop has, for one that the person gave another name in the settings of a command-line engine.
-  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ocr_click', 'vision_click']);
+  const UNMISTAKABLE = new Set(['mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up', 'ui_invoke', 'ui_step', 'ui_steps', 'ocr_click', 'vision_click', 'unreal_do']);
   let stopped = null, note = null;         // what the page hears: { why, key, at }, and the file that belongs to it
   let lifts = 0, lifting = null;           // how often a stop was lifted, and the lifting that is under way
   let keeping = null, unkept = false;      // the writing of the file that is under way, and whether the last one failed
@@ -78,8 +83,8 @@ const DesktopHands = (() => {
     }
     return stopped;
   }
-  const status = () => ({ stopped: look() });
-  const tell = news => RUYI_EVENTS.emit('desktop.hands', { stopped, ...news });
+  const status = () => ({ stopped: look(), share: shared() });
+  const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
     keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; }, error => {
@@ -89,9 +94,14 @@ const DesktopHands = (() => {
   }
   function pressed(row) {
     const why = row.why === 'person' ? 'person' : 'key', at = Number(row.at) || Date.now() / 1000;
+    if (why === 'key' && given.desktop) void back('desktop');
+    // The desktop was in Ruyi's hands, and a moment ago the last turn that used it has ended here: the person just goes on with their own work. Nothing has to
+    // be allowed again. Every other stop may belong to somebody else with the same folder: only the button ends it.
+    const idle = why === 'person' && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
     note = { ...row, why, at };
     stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString() };
     if (!row.kept) keep();
+    if (idle) { resume().catch(error => { logEvent({ kind: 'desktop_stop_not_lifted', error: String(error?.code || error).slice(0, 200) }); tell(); watch(); }); return; }
     tell(); watch();
     const log = turns => logEvent({ kind: 'desktop_stop_key', why, key: stopped?.key || '', ...turns });
     if (why === 'key') ended = pause(LET_GO_MS).then(() => log(stopAll())).catch(error => log({ error: String(error?.message || error).slice(0, 200) }));
@@ -113,11 +123,16 @@ const DesktopHands = (() => {
     }
     return { turns, crews };
   }
-  function lifted() { stopped = note = null; lifts += 1; tell(); }
+  function lifted() {
+    stopped = note = null; lifts += 1;
+    if (held()) { users.clear(); void give(row => { if (row.desktop) row.desktop = mark(); }).catch(notGiven); }   // told to go on: what was handed over holds for the next turn
+    tell();
+  }
   async function lift() {
     await keeping;
     if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: note.at } : row);
-    await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
+    const there = read(stopFile());   // somebody may have pressed again meanwhile: that is another stop, and the next look finds it
+    if (!(there && note && !there.kept && Number(there.at) > note.at)) await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
     // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
     if (silent) invalidateMcpRuntime(silent);
     silent = '';
@@ -135,15 +150,20 @@ const DesktopHands = (() => {
   let timer = null, slow = false, took = 0, until = 0, serving = false;
   function next() {
     clearTimeout(timer); timer = null;
-    const busy = !stopped && (now() < until || [...turnSettlers.values(), ...activeAgentRuns.values()].some(one => one?.usedDesktop));
+    if (!stopped) over();
+    takenBack();
+    const busy = !stopped && (now() < until || held() || working().some(one => one?.usedDesktop));
     if (!busy && !stopped && !serving) return;
     slow = !busy;
     timer = setTimeout(() => { const began = now(); look(); took = now() - began; next(); }, Math.max(slow ? SLOW_MS : LOOK_MS, Math.min(30000, took * 20)));
     timer.unref?.();
   }
   function watch() { until = now() + AFTER_MS; if (!timer || slow) next(); }
-  // 13 at the start of the server.
-  function serve() { serving = true; look(); if (!timer) next(); }
+  // 13 at the start of the server. What was handed over before is taken back: nobody remembers it. A lent screen stays, it says itself when it is gone.
+  function serve() {
+    serving = true; look(); if (!timer) next();
+    give(row => { if (!theirs(row.desktop)) row.desktop = null; row.windows = row.windows.filter(theirs); }, true).catch(notGiven);
+  }
 
   // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does; they may come as text, the component reads that too.
   function acts(tool, input) {
@@ -156,7 +176,7 @@ const DesktopHands = (() => {
   // A helper that the turn waits for works for the turn: both stop, and both hear a refusal.
   const turnOf = (sessionId, runId) => activeAgentRuns.get(runId)?.run?.background === true ? null : turnSettlers.get(sessionId);
   function use(sessionId, runId) {
-    for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) one.usedDesktop = true;
+    for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) { one.usedDesktop = true; if (given.desktop) users.add(one); }
     watch();
   }
   // The server of a call. All that reach our desktop component are one, together with keyboard_send_keys of our own.
@@ -177,8 +197,21 @@ const DesktopHands = (() => {
     if (!look() && lifts === since) { silent = server; pressed({ why: answer.person_took_over ? 'person' : 'key' }); }
     await ended;
   }
+  // It does not go through the component: its keys carry no signature, so the component would take them for a touch of the person. Where the two share the
+  // desktop only the component types.
+  function kept() {
+    if (lastGoodConfig?.desktopPresenting === true) return { ok: false, held_back: 'presenting', error: '用户正在演示,别人可能看得到屏幕,所以没有按键。先做不用屏幕的事,或者等用户说演示完了。' };
+    return !sharing() ? null : { ok: false, held_back: 'desktop', error: '现在窗口、鼠标和键盘要用户交出来才能用,这个工具不会先问,所以没有按键。改用桌面控制的 ui_step、type_text 或 press_key:它们会说明要用户交出什么。' };
+  }
+  // 12, before a tool of our own shows something on the screen (office_open, browser_open), or looks at it (desktop_screenshot takes whole screens).
+  const shows = () => lastGoodConfig?.desktopPresenting !== true ? null
+    : { ok: false, held_back: 'presenting', error: '用户正在演示,别人可能看得到屏幕,所以没有打开。先做不用屏幕的事,或者等用户说演示完了。' };
+  const looks = () => !(sharing() && given.screen) ? null
+    : { ok: false, held_back: 'not_lent', error: '用户借出了一块屏幕,如意只看那一块,所以没有截图。改用桌面控制的 screenshot:它只截借出的那块。' };
   // 12 keyboard_send_keys, the one tool of our own that presses keys. Returns the refusal while the person has not allowed the desktop again.
   function begin(sessionId, runId) {
+    const mine = refusal() ? null : kept();
+    if (mine) return mine;
     const no = refusal();
     refused(sessionId, runId, DESKTOP, no);
     if (!no) use(sessionId, runId);
@@ -211,8 +244,12 @@ const DesktopHands = (() => {
   async function around(bridge, input, ctx, work) {
     if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config)) return work(input);
     const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, who = (sessionId || '') + ' ' + (runId || '');
-    if (!acts(bridge.toolName, input)) { const looked = await work(input); saw(who, looked); return looked; }
-    void apply(ctx?.config);
+    // The settings as they are now: `ctx.config` is from the beginning of the turn. With one of the rules on nothing is done before they stand in the file.
+    if (strict()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
+    const old = unsure() && (acts(bridge.toolName, input) || SHOWS.has(bridge.toolName)) && !refusal() && { ok: false, held_back: 'old_component',
+      error: '用户要求先交出来才能动桌面(或正在演示),而装着的桌面控制没有说它懂这个规矩(多半是旧版),所以没有动。告诉用户更新桌面控制,或在「设置 → 通用 → 权限与安全」里关掉这一项。' };
+    if (old) { wants(old, sessionId); return old; }
+    if (!acts(bridge.toolName, input)) { const looked = await work(input); saw(who, looked); wants(looked, sessionId); return looked; }
     const no = refusal(), since = lifts;
     if (no) { refused(sessionId, runId, DESKTOP, no); return no; }
     use(sessionId, runId);
@@ -220,6 +257,7 @@ const DesktopHands = (() => {
     saw(who, answer);
     if (answer?.stopped_by_person) { refused(sessionId, runId, DESKTOP, answer); await heard(answer, since, bridge.serverId); }
     else if (answer?.ok !== false) refused(sessionId, runId, DESKTOP, null);
+    wants(answer, sessionId);
     if (answer?.stop_key) tell({ otherKey: { key: String(answer.stop_key.key || '').slice(0, 40), insteadOf: String(answer.stop_key.instead_of || '').slice(0, 40) } });   // another program owns the chosen key
     return answer;
   }
@@ -238,9 +276,11 @@ const DesktopHands = (() => {
     const id = event.subagentId ? JSON.stringify([event.subagentId, event.id]) : event.id;
     if (type === 'tool_result') {
       if (!mine?.has(id)) return;
-      const { server, since, effect } = mine.get(id), result = desktopResult(event.content), ok = !event.isError && result?.ok !== false;
+      const { server, since, effect, looked } = mine.get(id), result = desktopResult(event.content), ok = !event.isError && result?.ok !== false;
       mine.delete(id);
       if (effect) effect.ok = ok;
+      wants(result, session.id);
+      if (looked) return;
       if (result?.stopped_by_person === true) {
         const answer = { person_took_over: result.person_took_over === true };
         refused(session.id, runId, server, answer); void heard(answer, since);
@@ -250,7 +290,11 @@ const DesktopHands = (() => {
     const call = unwrapToolInvokeCall(event), name = String(call !== event ? call.name : event.nativeName || event.name || '');
     if (!name.startsWith('mcp__') && !(event.subagentId && isDesktopComponentTool(name, lastGoodConfig))) return;
     const tool = name.slice(name.lastIndexOf('__') + 2);
-    if (!(isDesktopComponentTool(name, lastGoodConfig) || UNMISTAKABLE.has(tool)) || !acts(tool, call.input)) return;
+    const ours = isDesktopComponentTool(name, lastGoodConfig);
+    if (!(ours || UNMISTAKABLE.has(tool)) || !acts(tool, call.input)) {
+      if (ours && sharing() && who && event.id) calls.set(who, (mine || new Map()).set(id, { looked: true }));      // it may say that there is a screen to lend
+      return;
+    }
     if (who && event.id && !mine?.has(id)) {
       const row = { server: serverOf(name, lastGoodConfig), since: lifts };
       // A stop can leave a dispatched call without a result.
@@ -263,16 +307,159 @@ const DesktopHands = (() => {
 
   // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
   let choosing = Promise.resolve();
-  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale] };
+  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: config.desktopSharing === true, presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
+    // The two rules hold while this program runs: without it there is nobody whom the person could hand something, and other programs use the component, too.
+    ...(config.desktopSharing === true || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
   const choose = change => (choosing = choosing.then(async () => {
-    if (!fs.existsSync(folder())) return;
+    if (!fs.existsSync(folder())) { if (!strict()) return; await fsp.mkdir(folder(), { recursive: true }); }      // the component makes it when it starts, and would find no rules in it
     let row = read(choiceFile());
     for (let i = 0; i < 5 && row === undefined; i++) { await pause(20); row = read(choiceFile()); }   // somebody has it for a moment
     const want = change(row);
     if (JSON.stringify(row) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
   }).catch(error => logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) })));
   const apply = config => config?.desktopStopKey ? choose(row => ({ ...row, ...chosen(config) })) : choosing;
-  RUYI_EVENTS.subscribe(name => { if (name === 'config.written') void apply(lastGoodConfig); });
+  RUYI_EVENTS.subscribe(name => {
+    if (name !== 'config.written') return;
+    void apply(lastGoodConfig);
+    if (!sharing() && (ask || offer || given.desktop || given.windows.length || given.screen)) back('all').catch(notGiven);
+    else if (told !== JSON.stringify(shared())) tell();
+  });
+
+  // ── What the person hands over (4.0) ──
+  let given = { desktop: null, windows: [], screen: null, asked: [] }, giving = Promise.resolve();
+  let ask = null, asks = 0;                // what Ruyi was refused last: { n, what: 'window' | 'desktop' | 'lost' | 'old', window, sessionId }. The page sends the number back
+  let offer = null;                        // { n, what: 'screen', screens, arrangement }: a second screen that nobody was asked about. It waits until nothing else is asked
+  let overAt = -Infinity;                  // when the desktop went back to the person because the work was over
+  let told = '';                           // what the pages heard last by the event. Somebody who only reads the state changes nothing here
+  const users = new Set();                 // the turns and helpers that have used the desktop since it was handed over
+  const stamp = () => Date.now() / 1000, sharing = () => lastGoodConfig?.desktopSharing === true;
+  const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
+  // A title comes from a page or a document: without characters that nobody sees or that turn the direction, and never without the name of the program.
+  const clean = (text, most) => String(text || '').replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, most);
+  const named = one => ({ title: clean(one?.title, 120), process: clean(one?.process, 60) });
+  const mark = () => ({ at: stamp(), by: process.pid });
+  const theirs = row => { if (!row?.by || row.by === process.pid) return false; try { process.kill(Number(row.by), 0); return true; } catch (error) { return error.code === 'EPERM'; } };   // given in another Ruyi that runs
+  const held = () => !!given.desktop && !theirs(given.desktop);
+  const notGiven = error => logEvent({ kind: 'desktop_not_given', error: String(error?.code || error).slice(0, 200) });
+  // One of the two rules is on. Then the component has to know them: one from before 4.0 acts without asking.
+  const SHOWS = new Set(['message_box', 'show_notification', 'notify_attention', 'beep', 'play_sound', 'browser_open']);
+  const strict = () => sharing() || lastGoodConfig?.desktopPresenting === true;
+  const unsure = () => {
+    if (!strict()) return false;
+    const row = read(choiceFile()), want = chosen(lastGoodConfig);
+    return DesktopHandsHooks.knowsSharing !== true || ['sharing', 'presenting'].some(key => (row?.[key] === true) !== want[key]);
+  };
+  let asking = null;
+  async function ready(config) {
+    if (!strict()) return;
+    await apply(lastGoodConfig);
+    if (DesktopHandsHooks.knowsSharing === true) return;
+    asking ||= (async () => {
+      const current = config || lastGoodConfig;
+      await awaitDesktopMcpKnown(current);   // 01: while its Python is still looked for the component is in no list; without this a thread would go without its desktop tools for that turn
+      const entry = resolveExternalMcpServers(current).find(one => one.id === DESKTOP_MCP_SERVER_ID || isEquivalentDesktopAccServer(one)), client = entry && await getMcpClient(entry);
+      const said = client && await client.callTool('diagnostics', {});
+      if (said?.version) DesktopHandsHooks.knowsSharing = typeof said.stop_key?.sharing === 'boolean';
+    })().catch(() => { /* then nobody knows, and nothing is done */ }).finally(() => { asking = null; });
+    await asking;
+  }
+  // 07: the tools that a Claude Code thread must not have now, because it calls the component itself.
+  const denied = () => unsure() ? [...ACC_DESKTOP_WRITE_TOOLS, ...SHOWS] : [];
+  function shared() {
+    const presenting = lastGoodConfig?.desktopPresenting === true;
+    const asked = ask || offer;
+    const row = !strict() ? { on: false, presenting } : { on: sharing(), presenting, ...(!sharing() ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
+      ask: asked && { n: asked.n, what: asked.what, sessionId: asked.sessionId || '', ...(asked.window ? { window: named(asked.window) } : {}), ...(asked.screens ? { screens: asked.screens } : {}) } };
+    return row;
+  }
+  // One change after the other. `quiet`: nobody has to hear of it. The component reads the file before each act and twice a second.
+  const give = (change, quiet) => (giving = giving.catch(() => {}).then(async () => {
+    if (!fs.existsSync(folder())) { if (quiet) return; throw Object.assign(new Error('the desktop component is not installed'), { code: 'no_component' }); }
+    const row = read(givenFile()), list = value => Array.isArray(value) ? value : [];
+    const next = { desktop: null, screen: null, ...row, windows: list(row?.windows), asked: list(row?.asked).slice(-20) };
+    change(next);
+    if (JSON.stringify(row) !== JSON.stringify(next)) await atomicWriteJson(givenFile(), next);
+    given = next;
+    if (!quiet) tell();
+  }));
+  async function back(part) {
+    if (part !== 'windows' && part !== 'screen') users.clear();
+    if (part === 'all') ask = offer = null;
+    if (part === 'screen' && ask?.what === 'lost') ask = null;
+    await give(row => {
+      if (part === 'desktop' || part === 'all') row.desktop = null;
+      if (part === 'windows' || part === 'all') row.windows = [];
+      if (part === 'screen' || part === 'all') row.screen = null;
+    });
+  }
+  // The person has used a window that they had handed over, or it is gone: the component noticed it.
+  let backs = null;
+  function takenBack() {
+    if (backs || !given.windows.length) return;
+    const rows = read(backFile())?.windows, gone = one => Array.isArray(rows) && rows.some(row => row?.handle === one.handle && row?.pid === one.pid && Number(row.at) >= Number(one.at));
+    if (given.windows.some(gone)) backs = give(row => { row.windows = row.windows.filter(one => !gone(one)); }).catch(notGiven).finally(() => { backs = null; });
+  }
+  // The desktop is handed over for one piece of work: it ends with the turns that used it, or when none has begun after ten minutes. A single window
+  // stays Ruyi's until the person uses it or takes it back.
+  function over() {
+    if (ask && now() - ask.at > 1800000) { ask = null; tell(); }
+    if (!held()) return;
+    const live = working();
+    if (users.size ? [...users].some(one => live.includes(one)) : stamp() - given.desktop.at <= 600) {
+      // Long work: a component that is started now goes by the time in the file.
+      if (users.size && stamp() - given.desktop.at > 300) { given.desktop.at = stamp(); give(row => { if (row.desktop) row.desktop = mark(); }, true).catch(notGiven); }
+      return;
+    }
+    if (users.size) overAt = now();
+    back('desktop').catch(notGiven);
+  }
+  // The answer of a call: what the component was refused, or that there is a second screen that nobody was asked about.
+  function wants(answer, sessionId) {
+    if (!strict() || !answer || typeof answer !== 'object') return;
+    const what = answer.held_back, spare = answer.screens_to_lend, window = answer.window;
+    let next = null;
+    if (sharing() && !given.screen && Array.isArray(spare?.screens) && Number.isInteger(spare.arrangement) && !given.asked.includes(spare.arrangement)) {
+      const screens = spare.screens.filter(one => typeof one?.id === 'string').slice(0, 3).map(({ id, width, height, x, y }) => ({ id: id.slice(0, 80), width: Number(width) || 0, height: Number(height) || 0, x: Number(x) || 0, y: Number(y) || 0 }));
+      if (screens.length) { offer = { n: ++asks, what: 'screen', screens, arrangement: spare.arrangement, sessionId, at: now() }; if (!ask) tell(); }
+    }
+    if (what === 'old_component') next = { what: 'old' };
+    else if (!sharing()) return;
+    else if ((what === 'window' || what === 'not_lent') && Number.isInteger(window?.handle) && Number.isInteger(window?.pid)) next = { what: 'window', window };
+    else if (what === 'desktop') next = { what };
+    else if (what === 'screen' && given.screen) next = { what: 'lost' };
+    if (!next) return;
+    // The same thing once more: the line that the person is looking at stays the same.
+    const same = ask?.what === next.what && ask.window?.handle === next.window?.handle && ask.window?.pid === next.window?.pid;
+    ask = { ...next, n: same ? ask.n : ++asks, sessionId, at: now() };
+    tell();
+  }
+  // What the person said. The window and the screen are those that Ruyi was refused; the page names none, but for the choice between several screens. The
+  // number is that of the question on the page: when another one has taken its place, the click was not meant for that.
+  async function answered(body) {
+    const what = String(body?.what || ''), asked = [ask, offer].find(one => one && one.n === body?.n);
+    if (what === 'back') await back(['desktop', 'windows', 'screen'].includes(body.part) ? body.part : 'all');
+    else if (!asked || what !== 'no' && (what !== asked.what || !sharing())) return false;
+    else {
+      const screen = what === 'screen' ? asked.screens.find(one => one.id === body.screen) : null;
+      if (what === 'screen' && !screen || !['no', 'window', 'desktop', 'screen'].includes(what)) return false;
+      const settle = value => { if (asked.what === 'screen') offer = value; else if (!ask || ask === asked) ask = value; };
+      settle(null);
+      try {
+        await give(row => {
+          if (what === 'no') { if (asked.what === 'screen') row.asked.push(asked.arrangement); }
+          else if (what === 'desktop') { users.clear(); row.desktop = mark(); }
+          else if (what === 'screen') row.screen = { id: screen.id, arrangement: asked.arrangement, at: stamp() };
+          else {
+            const { handle, pid, born } = asked.window;
+            row.windows = [...row.windows.filter(one => !(one?.handle === handle && one?.pid === pid)), { handle, pid, born: Number(born) || null, ...named(asked.window), ...mark() }].slice(-30);
+          }
+        });
+      } catch (error) { settle(asked); throw error; }      // nothing was handed over: the question stands, and the next click tries again
+      if (what === 'desktop') watch();
+    }
+    logEvent({ kind: 'desktop_given', what, part: String(body?.part || '').slice(0, 20) });
+    return true;
+  }
 
   // POST /api/desktop-hands/resume: the person lets Ruyi go on. With the token only. This is no lock against a turn that may run commands: such
   // a turn can delete the file (look writes it again), and can do to it whatever the person can.
@@ -282,8 +469,15 @@ const DesktopHands = (() => {
       catch (error) { send(res, apiFailure('desktop.resume_failed', { code: String(error?.code || 'error') }, 'the note of the stop could not be removed', 500)); }
       return true;
     }
+    if (req.method === 'POST' && pathname === '/api/desktop-hands/give') {
+      try {
+        const done = await answered(await readJsonBody(req));
+        send(res, done ? json({ ok: true, ...status() }) : apiFailure('desktop.nothing_asked', {}, 'nothing was asked for, or it is over by now', 409));
+      } catch (error) { send(res, apiFailure('desktop.give_failed', { code: String(error?.code || 'error') }, 'what was handed over could not be written down', 500)); }
+      return true;
+    }
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();

@@ -66,6 +66,7 @@ test('presenter localizes stable codes from HTTP bodies and never returns a raw 
       [http({ ok: false, error: { code: 'api.internal_error', params: {}, message: 'work_data.maintenance_busy' } }), t('error.code.workDataMaintenanceBusy')],
       [http({ ok: false, error: { code: 'auth.token_invalid' }, retry: false }), t('error.api.authToken')],
       [http({ ok: false, error: { code: 'credential_vault.backup_password', params: {} } }), t('privacy.failure.vaultBackupPassword')],
+      [http({ ok: false, error: { code: 'agent_run.service_unavailable', params: { service: 'Gateway B', model: 'qwen-v3' }, message: '这一步要用…' } }), lang === 'en' ? 'qwen-v3 from Gateway B cannot be used: the service is no longer in the settings, or it has no address or no model. Choose another service or model.' : t('error.code.agentRunServiceUnavailable', { service: 'Gateway B', model: 'qwen-v3' })],
       [http({ ok: false, error: { code: 'privacy.learning_not_stable' } }), t('privacy.failure.learningUnstable')],
       [http({ ok: false, error: { code: 'future.unknown_code' } }), t('error.api.codeOnly', { code: 'future.unknown_code' })],
       [http({ ok: false, error: { code: 'api.request_failed', message: '{"nested":true}' } }), t('error.api.unreadableResponse')],

@@ -8,14 +8,16 @@ import { furnishSide } from './look-side.js';
 import { furnishStewardPages } from './look-steward.js';
 import { sinceOf, spanOf } from './look-time.js';
 import { ROW_WORDS, rowWord } from './rail-rows.js';
+import { furnishProgress } from './progress-list.js';
+import { onSight, threadBeside } from './beside.js';
 
 // The line above the talk and the box below it in the new look (3.5 面6). As in js/look-places.js nothing is drawn twice: what index.html has is moved, with its id and its listeners.
-//   the line     the name with its menu, what the thread is at and for how long, its folder and branch (4.0); at the right 过程 and 成果, which open and shut
-//                the right side
+//   the line     the name with its menu, what the thread is at, for how long and how far (js/progress-list.js), its folder and branch (4.0); at the right 过程
+//                and 成果, which open and shut the right side
 //   the menu     what one does with the whole thread, and what stood in the three rows of today: the steward's eye on it, the way to him, the folder, the crew
 //   the box      add · the words · stop · microphone · send. Nothing in it ever changes its width; what the microphone has to say stands on the upper edge
 //   above it     48 px that are always there, for one line at a time
-//   below it     which model and how long it thinks, what it asks about (js/quiet-choices.js), in which folder, and at the end how much of the context is left
+//   below it     which model and how long it thinks, what it asks about (js/quiet-choices.js), and at the end how much of the context is left; then the folders (js/second-folder.js)
 const doc = globalThis.document;
 const $ = id => doc.getElementById(id);
 const RESULTS = ['artifacts', 'changes'];           // the pages of the right side that belong to 成果; all others belong to 过程
@@ -24,6 +26,15 @@ let acts = null, live = null, begin = () => {};   // begin: another thread in th
 // state: the thread that is open. results: what it has made. The others are what a menu of the thread can do; they are those of the page of today. app.js hands them over once.
 export function bindTalk(own) { acts = own; live?.paint(); }
 export const SIDE_DRAWER = '(width < 1120px)';
+// What is measured is written on the nodes that use it, not on the page: everything below a node inherits it and is worked out again, and beside the steward that would be his whole talk,
+// at every thread that is opened.
+function measures(later, names, nodes) {
+  const on = nodes.filter(Boolean);
+  later(() => { for (const node of on) { for (const name of names) node.style.removeProperty(name); if (!node.getAttribute('style')) node.removeAttribute('style'); } });
+  return (name, wide) => { for (const node of on) if (node.style.getPropertyValue(name) !== wide) node.style.setProperty(name, wide); };
+}
+// The right side of a thread lies over its talk: in a narrow window, and always beside the steward.
+export const sideLiesOver = () => threadBeside() || Boolean(globalThis.matchMedia?.(SIDE_DRAWER).matches);
 // js/thread-head.js: the thread or what is known about it has changed. row: its line in the list on the left, or null.
 // state: what the thread is at (needs_you, running, …, js/mission-state.js). room: how much of the context is used, in percent, or null when nobody knows.
 export function paintTalk(row = null, another = null, state = '', room = () => null) { if (another) begin = another; live?.paint(row, state, room); }
@@ -53,14 +64,16 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   const stop = own(word('talkStopBtn', 'look.box.stop', 'look-stop')), square = icon('stop', 14); stop.replaceChildren(make('span', '', { 'data-i18n': 'look.box.stop' })); stop.removeAttribute('data-i18n'); if (square) stop.prepend(square);
   stop.hidden = true; add(stop, buttons, buttons.querySelector('.composer-voice') || send);
   /* below it */
-  const below = add(make('div', 'look-say'), composer, box.nextSibling), place = own(make('button', 'look-word look-place', { type: 'button', id: 'lookPlaceBtn', 'aria-haspopup': 'true' }, make('span', '')));
-  const folderSign = icon('folder', 14); if (folderSign) place.prepend(folderSign);
+  const below = add(make('div', 'look-say'), composer, box.nextSibling);
   const left = own(make('button', 'look-word look-room', { type: 'button', id: 'lookRoomBtn', 'data-i18n-attr': 'title:ctx.plain.hint', hidden: '' })); let byHand = false; listen(left, 'click', () => { byHand = true; $('contextMeter').click(); });
-  const chips = move($('threadChips'), below); below.append(place); move($('agentTeamBtn'), below); move($('contextMeter'), below); below.append(left); set($('contextMeter'), 'tabindex', '-1'); set($('contextMeter'), 'aria-hidden', 'true');
+  const chips = move($('threadChips'), below), memories = move($('threadMemoryChip'), below), book = icon('book', 14); if (memories && book) add(book, memories, memories.firstChild); move($('agentTeamBtn'), below); move($('contextMeter'), below); below.append(left); set($('contextMeter'), 'tabindex', '-1'); set($('contextMeter'), 'aria-hidden', 'true');
   const seat = first => { const [one, two] = [first, first === 'model' ? 'permission' : 'model'].map(kind => chips.querySelector(`[data-chip="${kind}"]`)?.parentNode); if (one && two && one.nextSibling !== two) chips.insertBefore(one, two); };   // the model is spoken of first here
   later(() => seat('permission'));
   listen($('contextMeter'), 'focus', () => { (byHand && !left.hidden ? left : below.querySelector('[data-chip="model"]'))?.focus(); byHand = false; });   // its window is opened from here or from the menu of the model; when it shuts, the keyboard is there again
-  listen(place, 'click', () => $('workspacePicker').onclick(place));
+  // Cards and menus open upwards from here: how high they may be depends on how many lines the folders take (--look-folders).
+  const folders = $('secondFolderLine'), high = measures(later, ['--look-folders'], [folders?.closest('.chat-pane'), doc.querySelector('.look-rail')]);
+  const lines = folders && globalThis.ResizeObserver ? new ResizeObserver(() => high('--look-folders', (folders.offsetHeight && folders.offsetHeight + 8) + 'px')) : null;
+  lines?.observe(folders); later(() => lines?.disconnect());
   const says = input.getAttribute('data-i18n-attr');
   later(() => { input.setAttribute('data-i18n-attr', says); applyTranslations(input); });
   let begun = false, running = false, order = () => {}, room = () => null;
@@ -80,8 +93,9 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   const dress = () => { const his = doc.querySelector('.steward-send'), was = his?.querySelector('svg'); if (!was || his.dataset.sign) return; const sign = icon('arrowUp', 16); his.dataset.sign = 'up'; was.replaceWith(sign); later(() => { delete his.dataset.sign; sign.replaceWith(was); }); };
   function paint(talk) {
     dress(); begun = Boolean(talk?.messages?.length); words(); seat('model');
-    const name = $('workspacePicker').querySelector('.wp-name').textContent, says = place.querySelector('span'), used = talk ? room() : null;
-    if (says.textContent !== name) says.textContent = name; place.title = t('look.box.place', { name: $('workspacePicker').title }); place.disabled = running;
+    const used = talk ? room() : null;
+    const work = $('secondFolderLine')?.querySelector('.current');
+    if (work) work.disabled = running;
     left.hidden = used === null; const rest = used === null ? '' : t('look.room.left', { pct: Math.max(0, 100 - used) }); if (left.textContent !== rest) left.textContent = rest;
     left.classList.toggle('is-low', used !== null && used >= 80);
   }
@@ -165,13 +179,15 @@ export function furnishTalk(moves) {
   menu.append(full, item('look.thread.rename', () => acts.rename(name, session()), 'rename'), pin);
   move($('threadStewardBand'), menu);
   const watch = $('threadStewardWatch'), watched = own(watch.nextElementSibling); later(() => applyTranslations(watched)); set(watch, 'role', 'menuitemcheckbox'); set(watched, 'data-i18n', 'look.thread.watch');
-  menu.append(line(),
+  menu.append(item('stewardShell.chat.openInWorkbench', () => doc.querySelector('#lensSeg [data-lens="classic"]').click(), 'workbench'), line(),
     another, folder, item('look.thread.changeFolder', () => $('workspacePicker').onclick(name), 'changeFolder'), item('navigation.crew', () => $('mainViewTabCanvas').click(), 'crew'), item('look.side.process', () => toggle('process'), 'process'), line(),
     item('look.thread.save', () => acts.save('md'), 'save'), remove);
   const kept = [...menu.childNodes];
+  // Is all of the name there above? Asked only for the open menu that says it again: asking makes the browser lay out the page, and this was asked three times for every thread that is opened.
+  const fits = () => { full.hidden = title.scrollWidth <= title.clientWidth && title.textContent.length <= 14; };
   listen(name, 'click', () => {
     if (!menu.hidden) { closePopover(); return; }
-    paint(row);
+    paint(row); fits();
     popover(name, () => { menu.append(...kept); return null; }, { layer: { mount: wrap, node: menu },
       onOpen: () => { name.setAttribute('aria-expanded', 'true'); menu.querySelector('[data-act="rename"]').focus(); }, onClose: () => name.setAttribute('aria-expanded', 'false') });
   });
@@ -189,47 +205,48 @@ export function furnishTalk(moves) {
   const sides = own(add(make('div', 'look-sides', { id: 'lookSides' }, process, result, shut), shell, pane)), tabs = pane.querySelector('.tool-tabs');
   for (const node of [process, result]) node.setAttribute('aria-controls', 'toolPane');
   const narrow = globalThis.matchMedia?.(SIDE_DRAWER);
-  const open = () => (narrow?.matches ? shell.classList.contains('tools-open') : !shell.classList.contains('tools-collapsed'));
+  const open = () => shell.classList.contains('tools-open') || !sideLiesOver() && !shell.classList.contains('tools-collapsed');
   const page = () => tabs.querySelector('button.active')?.dataset.tab || '', half = () => (RESULTS.includes(page()) ? 'result' : 'process');
   const side = furnishSide(moves, { pane, session, open, half, acts: () => acts, paint: () => paintSides() });
-  const close = () => { $('closeToolPaneBtn').click(); side.returnFocus(); };
+  const progress = furnishProgress(moves, { at, stands, overview: pane.querySelector('.look-overview'), name, acts: () => acts });
+  // One moment later: in a narrow window the top line comes back into sight only when the marks of page-marks.js are set, and what is hidden takes no keyboard.
+  const close = () => { $('closeToolPaneBtn').click(); queueMicrotask(() => side.returnFocus()); };
   const toggle = which => {
     if (open() && half() === which) { close(); return; }
     side.show(which, which === 'process' && !process.getClientRects().length ? name : undefined);
     if (!open()) $('toggleToolsBtn').click();
     (which === 'result' ? result : process).focus({ preventScroll: true });
   };
-  listen(process, 'click', () => toggle('process')); listen(result, 'click', () => toggle('result')); listen(shut, 'click', close);
-  // Measured, for the name and the top line of a narrow window have to end before them, in every language. On the frame: the top line does not stand inside of the shell.
-  const measured = (name, wide) => { if (frame.style.getPropertyValue(name) !== wide) frame.style.setProperty(name, wide); };
+  listen(process, 'click', () => toggle('process')); listen(result, 'click', () => toggle('result')); listen(shut, 'click', () => { if (open()) close(); else $('stewardSideToggleBtn').click(); });   // beside the steward the same word then shuts the thread itself
+  // Measured, for the name and the top line of a narrow window have to end before them, in every language.
+  const measured = measures(later, ['--look-sides', '--look-stop'], [doc.querySelector('.topbar.thread-head'), doc.querySelector('.app-topbar')]);
   const paintSides = () => {
-    const on = open(), now = half(); shut.hidden = !on;
+    const on = open(), now = half(); shut.hidden = !on && !threadBeside(); sides.classList.toggle('is-open', on);
     if (shell.dataset.half !== now) shell.dataset.half = now;
     process.setAttribute('aria-expanded', String(on && now === 'process')); result.setAttribute('aria-expanded', String(on && now === 'result'));
     const n = side.paint(on, now), says = n ? t('look.side.results', { n }) : t('look.side.result');
     if (result.textContent !== says) result.textContent = says;
-    const wide = `${sides.lastElementChild.hidden ? result.offsetLeft + result.offsetWidth : 0}px`; if (!on) measured('--look-sides', wide);   // so much of the line they take
+    const end = shut.hidden ? result : shut, wide = `${end.offsetLeft + end.offsetWidth}px`; if (!on) measured('--look-sides', wide);   // so much of the line they take
     const stop = doc.querySelector('.app-topbar #railStopAllBtn'); if (stop) measured('--look-stop', `${stop.offsetWidth}px`);
   };
   const look = new MutationObserver(paintSides); look.observe(shell, { attributes: true, attributeFilter: ['class'] }); look.observe(tabs, { attributes: true, attributeFilter: ['class'], subtree: true });
   const sizes = globalThis.ResizeObserver ? new ResizeObserver(paintSides) : null; for (const node of [process, result, doc.querySelector('#railStopAllBtn')]) if (node) sizes?.observe(node);
-  later(() => { look.disconnect(); sizes?.disconnect(); delete shell.dataset.half; for (const name of ['--look-sides', '--look-stop']) frame.style.removeProperty(name); if (!frame.getAttribute('style')) frame.removeAttribute('style'); });
-  if (narrow) listen(narrow, 'change', () => {
-    if (!narrow.matches) shell.classList.remove('tools-open');
-    paintSides();
-  });
+  later(() => { look.disconnect(); sizes?.disconnect(); delete shell.dataset.half; });
+  const settle = () => { if (!sideLiesOver()) shell.classList.remove('tools-open'); paintSides(); };
+  if (narrow) listen(narrow, 'change', settle);
+  later(onSight(() => { if (!sideLiesOver() && shell.classList.contains('tools-open')) shell.classList.remove('tools-collapsed'); settle(); }));   // open beside the steward: open in the workbench as well
 
   function paint(now = null) {
     row = now || (row && String(row.sessionId || '') === id() ? row : null);
     const talk = session(), words = title.textContent;
-    name.disabled = !talk; full.textContent = words; full.hidden = title.scrollWidth <= title.clientWidth && words.length <= 14;
+    name.disabled = !talk; if (full.textContent !== words) full.textContent = words; if (!menu.hidden) fits();
     const says = t(talk?.pinned ? 'look.thread.unpin' : 'look.thread.pin'); if (pin.firstChild.textContent !== says) { pin.firstChild.dataset.i18n = talk?.pinned ? 'look.thread.unpin' : 'look.thread.pin'; pin.firstChild.textContent = says; }
     another.hidden = !row?.missionId; where.textContent = $('workspacePicker').querySelector('.wp-name').textContent; folder.title = $('workspacePicker').title;
     if (known !== id()) { known = id(); tree.hidden = true; if (!menu.hidden) closePopover(); }
-    facts(); paintSides();
+    facts(); progress.paint(); paintSides();
   }
   const box = furnishBox(moves, own);
-  live = { paint: (now, state, room) => { if (state !== undefined) phase = state; box.knows(room); paint(now); box.paint(session()); }, run: (on, stop) => { side.running(on); return box.run(on, stop); } };
+  live = { paint: (now, state, room) => { if (state !== undefined) phase = state; box.knows(room); paint(now); box.paint(session()); }, run: (on, stop) => { side.running(on); progress.paint(); return box.run(on, stop); } };
   later(() => { live = null; });
   for (const node of translated) if (node !== name) applyTranslations(node);
   if (acts) paint();

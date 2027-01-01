@@ -249,13 +249,14 @@ function waitsForOpenCommand(waiter) {
 // Whoever drives the desktop or a browser can store anywhere with it (storesAnywhere), also a moment after the call. That counts like a
 // background shell until the turn ends. A command, too, can write in the second folder of its thread (03ab) without naming it: a script that knows the place.
 // For the others that counts as work there; that it was this thread is only shown by a command that names the folder or begins in it (worksThere).
-const worksThere = new WeakMap();   // reservation of such a command -> the second folder (inferToolResources)
+const worksThere = new WeakMap();   // reservation of such a command -> the folders that it names (inferToolResources)
 function holdResources(group, resources, lifetime, hold) {
   const token = makeId('lease'), lease = { group, resources, acquiredAt: nowIso(), lifetime, ...(hold ? { hold: true } : {}) };
   const places = lifetime ? [] : resources.filter(spec => spec.mode === 'write' && ['file', 'office', 'workspace'].includes(spec.type) && !namedFiles.has(spec)).map(spec => ({ target: spec.target, oneFile: spec.type !== 'workspace' }));
   const id = threadOfGroup(group).id, anywhere = !lifetime && resources.some(spec => storesAnywhere.has(spec)), guess = !lifetime && resources.some(spec => spec.guess);
   if (guess) for (const target of new Set(secondRows(id).map(row => row.root))) places.push({ target, oneFile: false });
-  const there = !lifetime && resources.map(spec => worksThere.get(spec)).find(Boolean), over = [...(places.length ? [writesInFolder(id, places)] : []), ...(there ? [worksInSecond(id, there.root, there)] : [])];
+  const there = !lifetime && resources.map(spec => worksThere.get(spec)).find(Boolean);
+  const over = [...(places.length ? [writesInFolder(id, places)] : []), ...(there ? there.roots.map(root => worksInSecond(id, root, there)) : [])];
   if (over.length) lease.written = () => { for (const done of over) done(); };
   if (anywhere) worksInBackground(id, true);
   if (anywhere || guess) for (const owner of workspaceAttributionOwners) if (owner.sessionId === id) owner.wrote = true;
@@ -1205,6 +1206,7 @@ const ACC_DESKTOP_READ_TOOLS = new Set([
   'screenshot', 'screenshot_region', 'window_screenshot', 'observe', 'ocr_screen', 'find_on_screen', 'find_template', 'find_all_templates',
   'wait_for_image', 'wait_for_pixel', 'get_pixel_color', 'get_screen_info', 'list_windows', 'get_active_window', 'get_mouse_position',
   'list_monitors', 'get_dpi_info', 'ui_inspect', 'ui_find', 'wait_for_window', 'wait_for_window_idle', 'get_clipboard', 'get_clipboard_image',
+  'unreal_look',
 ]);
 // ACC 里【不碰桌面】的其余注册名:文件/Office/记忆/网络/进程/浏览器(浏览器另有 browser:<profile> 锁)/发声/诊断。
 const ACC_NON_DESKTOP_TOOLS = new Set([
@@ -1240,7 +1242,7 @@ const WORKSPACE_FREE_NATIVE_TOOLS = new Set([
   'permission_prompt', 'mcp_configure', 'orchestrate_agents', 'spawn_agent',
   'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_permission', 'steward_thread_note',
   'steward_thread_prioritize', 'steward_thread_workspace', 'steward_thread_stop', 'steward_decide', 'steward_run_action',
-  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_agreement', 'steward_config_set',
+  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_thread_memory_set', 'steward_agreement', 'steward_config_set',
   'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
   // HyperLink project selection history lives under <dataRoot>/hyperlink, not in the workspace tree;
@@ -1365,10 +1367,10 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, 
     const guess = TURN_FILE_COMMAND_TOOLS.has(name) ? 'watched' : true;
     add('workspace:' + cwd, 'write', guess);
     if (input.cwd) add('workspace:' + input.cwd, 'write', guess);
-    const named = text => session ? SecondFolderHooks.named(session, config, text) : '', second = named([input.command, input.code, input.input, input.text].filter(text => typeof text === 'string').join('\n'));
-    if (second) add('workspace:' + second, 'write', guess);
-    const there = second || input.cwd && named(path.resolve(cwd, String(input.cwd)));
-    if (there) for (const spec of specs) worksThere.set(spec, { root: there, text: cliCommandText(input), cwd: path.resolve(cwd, String(input.cwd || '')) });
+    const dir = path.resolve(cwd, String(input.cwd || '')), text = cliCommandText(input);
+    const roots = session ? SecondFolderHooks.namedRoots(session, config, [input.command, input.code, input.input, input.text, dir].filter(s => typeof s === 'string').join('\n'), dir) : [];
+    for (const root of roots) add('workspace:' + root, 'write', guess);
+    if (roots.length) for (const spec of specs) worksThere.set(spec, { roots, text, cwd: dir });
     const said = commandName(name, input);
     if (said) for (const spec of specs) commandNames.set(spec, said);
     if (commandMayRunBeside(name, input, cwd)) for (const spec of specs) spec.beside = true;
@@ -1380,7 +1382,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, 
   }
   // 桌面锁(审计 A9):修前是一条名字正则 —— 漏掉 macro_run / batch_actions(回放鼠标键盘)、key_down/up、ui_invoke、act_and_verify、
   // launch_application、剪贴板写、message_box,两个 agent 可以交错点击;又把只读的 get_screen_info / list_windows 也当独占写锁。
-  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 109 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
+  // 现在按 ACC 的真实工具名(mcp/ai-computer-control 的 110 个注册名逐个分过类)显式分两张表:会动桌面的 → 独占写锁,
   // 只看桌面的 → 共享读锁(读读可并发、与写互斥),其余 ACC 工具(文件/Office/记忆/网络/浏览器…)不占桌面。
   // 表外的名字(第三方 MCP)仍走旧正则兜底 —— 未知的保守当写。原生 keyboard_send_keys 修前完全没锁,一并补上。
   const deskMode = name === 'keyboard_send_keys' ? 'write'

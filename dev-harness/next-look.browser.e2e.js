@@ -4,7 +4,7 @@ require('./lib/self-isolate-home.js');
 // 3.5 面1 and 面2 in a real browser: the new look is chosen in Settings and taken back there; the list on the left.
 //   A the old page is the default, and after a visit to the new look it is the same again: every node, every pixel
 //   B the choice: one switch, one sentence how to go back, kept over a reload, there before the first paint
-//   C one line for each thread, a mark never without its word; answered, finished, failed: no line moves; what is news and until when
+//   C one line for each thread, a mark never without its word; what goes on stands on top and goes back to its task; what is news and until when
 //   D More, Settings and search with the keyboard; what stood in the top line is still there
 //   E stop all: what runs stops, what waits is left alone; Esc never stops anything (the steward's own round: next-look-steward.browser)
 //   F the talk stands in the middle of the window and does not move when the right side opens
@@ -75,22 +75,25 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
 
     /* ═════ C one line, one mark, one word, one place ═════ */
     const first = await lines();
-    ok(first.length === 7 && await fx.evaluate(`[...document.querySelectorAll('.rail-job-name')].map(node => node.querySelector('.rail-job-words').textContent + node.querySelector('.rail-job-number').textContent).join()`) === '官网改版4', `C1 seven threads are seven lines, the four of one task below its name (${first.length})`);
+    ok(first.length === 7 && await fx.evaluate(`[...document.querySelectorAll('.rail-job-fold')].map(node => node.querySelector('.rail-job-words').textContent + node.querySelector('.rail-job-number').textContent).join()`) === '官网改版4', `C1 seven threads are seven lines, the four of one task below its name (${first.length})`);
     const calm = first.every(one => one.marks === 0);
     ok(calm, 'C2 nothing of the old line is left: no coloured bar, no dot of the task, no badge');
     const places = list => JSON.stringify([...list].sort((a, b) => a.y - b.y).map(one => one.id)), before = places(first);
+    // What stands under 「现在」, and the others in their order.
+    const standing = async () => { const top = await fx.evaluate(`[...document.querySelectorAll('#railList [data-group="now"] li[data-session-id]')].map(li => li.dataset.sessionId)`), all = (await lines()).sort((a, b) => a.y - b.y), name = one => one.name; return { now: all.filter(one => top.includes(one.id)).map(name).join(), rest: all.filter(one => !top.includes(one.id)).map(name).join() }; };
+    const calmRest = (await standing()).rest;
     void run('首页', 'ask'); void run('检查', 'hang'); void run('翻译', 'late');
     ok(await until('首页', 'wait') && await until('检查', 'run'), 'C3 等你 and 运行 come by themselves');
     await fx.evaluate(`document.dispatchEvent(new Event('visibilitychange')), true`);
     ok(await until('翻译', 'done'), 'C4 做完了, as long as nobody has looked');
-    ok(places(await lines()) === before, 'C5 a question, a start and an end later every line has its place among the others as before');
+    const five = await standing(); ok(five.now === '首页,检查,翻译' && five.rest === calmRest.split(',').filter(name => !five.now.includes(name)).join(), `C5 what asks, what runs and what nobody has seen stand on top, in this order; the others stand as they stood (${JSON.stringify([calmRest, five])})`);
     const now = await lines(), words = { wait: zh['rail.word.wait'], run: zh['rail.word.run'], queue: zh['rail.word.queue'], done: zh['rail.word.done'], fail: zh['rail.word.fail'] };
     ok(now.every(one => !one.mark || ((one.mark === 'done' ? /^\d{1,2}:\d\d$/.test(one.word) : one.word.startsWith(words[one.mark])) && one.said.startsWith(zh['rail.rowName'].replace('{{title}}', one.name).replace('{{word}}', words[one.mark])))), `C6 a mark never stands without its word, and a screen reader hears both (${JSON.stringify(now.map(one => [one.name, one.mark, one.word]))})`);
     ok(now.filter(one => one.bold).map(one => one.name).sort().join() === ['翻译', '首页'].sort().join(), 'C7 bold is only what has something for the person');
     const second = title => fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids[title]}"] .rail-more')?.textContent || ''`), counts = () => fx.evaluate(`[...document.querySelectorAll('#railCounts .look-count')].map(one => one.innerText.replace(/\\s+/g, '')).join()`);
-    ok(await second('首页') === '用哪一版？' && await second('检查') === zh['rail.thinking'] && await second('翻译') === '' && await counts() === '运行1,等你1,排队0,失败0', `C6b below what waits stands what it asks, below what runs what it does; the numbers on top count both (${await counts()})`);
+    ok(await second('首页') === '用哪一版？' && !await second('检查') && await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['检查']}"] .steward-board-thread-title').title`).then(tip => tip.includes(zh['rail.thinking'])) && !await second('翻译') && await counts() === '运行1,等你1,排队0,失败0', `C6b below what waits stands what it asks; what runs says at the pointer what it does; the numbers on top count both (${await counts()})`);
     await fx.evaluate(`document.querySelector('.look-count[data-kind="wait"]').click(), true`); const only = (await lines()).map(one => one.name).join(); await fx.evaluate(`document.querySelector('.look-count[data-kind="wait"]').click(), true`);
-    ok(only === '首页' && places(await lines()) === before, `C6c a number that is pressed shows its threads alone, pressed again all of them (${only})`);
+    const back = await standing(); ok(only === '首页' && JSON.stringify(back) === JSON.stringify(five), `C6c a number that is pressed shows its threads alone, pressed again all of them (${only})`);
     const press1 = kind => fx.evaluate(`document.querySelector('.look-count[data-kind="${kind}"]').click(), true`), pressedNow = () => fx.evaluate(`[...document.querySelectorAll('.look-count[aria-pressed="true"]')].map(one => one.dataset.kind + getComputedStyle(one).backgroundColor).join()`);
     await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['检查']}"] .steward-board-thread-title').focus(), true`); await press1('wait'); await sleep(300);
     ok(await fx.evaluate(`document.activeElement.closest('li')?.dataset.sessionId === '${ids['首页']}'`) && /^wait(?!rgba\(0, 0, 0, 0\))/.test(await pressedNow()), `C6d the number shows that it is pressed, and the keyboard stays in the list when its line goes (${await pressedNow()})`);
@@ -108,7 +111,8 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title').click(), true`);
     const stands = await fx.waitForEval(`document.querySelector('.look-asking .look-choice') || null`, 200); await sleep(750); await fx.evaluate(`document.querySelector('.look-asking .look-choice').click(), true`);   // js/ask-seats.js; next-look-asks.browser.e2e.js holds the rest
     ok(Boolean(stands) && await fx.waitForEval(`document.querySelector('.look-asking .look-choice') ? null : true`, 200), 'C8 the question can be answered from the page');
-    ok(await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['首页']}' && one.kind !== 'wait') || null`, 300) && places(await lines()) === before, 'C9 answered: the line keeps its place');
+    ok(await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['首页']}' && one.kind !== 'wait') || null`, 300) && await fx.waitForEval(`document.querySelector('#railList [data-group="d:0"] li.is-kid[data-session-id="${ids['首页']}"]') ? true : null`, 200), 'C9 answered and seen: the line stands in its task again');
+    const stood = places(await lines());
 
     /* ═════ D keyboard ═════ */
     await fx.evaluate(`document.getElementById('appGearBtn').focus(), true`); await fx.enter();
@@ -121,13 +125,13 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     await fx.evaluate(`document.getElementById('railSeekBtn').focus(), true`); await fx.enter(); await fx.cdp.send('Input.insertText', { text: '独自' });
     ok(await fx.waitForEval(`document.activeElement.id === 'sessionSearch' && (${LINES}).length === 1 || null`, 200), 'D4 search: the word becomes the field, and only what was looked for is left');
     await fx.escape();
-    ok(await fx.waitForEval(`document.activeElement.id === 'railSeekBtn' && document.getElementById('sessionSearch').value === '' && (${LINES}).length === 7 || null`, 200) && places(await lines()) === before, 'D5 Esc puts the field away, the word is wiped, the list is as before');
+    ok(await fx.waitForEval(`document.activeElement.id === 'railSeekBtn' && document.getElementById('sessionSearch').value === '' && (${LINES}).length === 7 || null`, 200) && places(await lines()) === stood, 'D5 Esc puts the field away, the word is wiped, the list is as before');
     ok(await fx.evaluate(`document.querySelector('.look-words #stewardShieldBtn') && document.querySelector('.look-foot #stewardStopBtn') && !document.getElementById('appTopbar').getClientRects().length ? true : false`), 'D6 the top line is gone; what new tasks may do stands under the box of the steward');
     await fx.evaluate(`document.getElementById('railBoardBtn').click(), true`);
     ok(await fx.waitForEval(`document.querySelectorAll('#railList .rail-group[data-group="running"], #railList .rail-group[data-group="doneToday"]').length && document.getElementById('sidebar').offsetWidth === 440 && !document.querySelector('#railList .rail-mark') ? 1 : null`, 100), 'D7 the board is still there: the wide list, by state');
     ok(await fx.evaluate(`(() => { const covered = [...document.querySelectorAll('#railList .rail-chev, #railList .steward-board-pill.is-asks-you, #railList .steward-board-chips button')].filter(node => node.getClientRects().length).filter(node => { node.scrollIntoView({ block: 'center' }); const box = node.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return top !== node && !node.contains(top); }); document.getElementById('railList').scrollTop = 0; return document.querySelectorAll('#railList .rail-chev').length > 0 && !covered.length; })()`), 'D7b and every button on its lines can be pressed');
     await fx.evaluate(`document.getElementById('railBoardBtn').click(), true`);
-    ok(places(await lines()) === before, 'D8 and back again: the same list');
+    ok(places(await lines()) === stood, 'D8 and back again: the same list');
 
     /* ═════ E stop all, and Esc ═════ */
     await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['坏掉的']}"] .steward-board-thread-title').click(), true`);
@@ -141,7 +145,7 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     await fx.evaluate(`document.getElementById('railStopAllBtn').click(), true`);
     ok(await until('检查', 'stopped') && await until('坏掉的', 'stopped'), 'E3 全部停下 stops both; the lines say so and are no failures');
     const told = await fx.waitForEval(`document.getElementById('railLive').hidden && document.getElementById('stewardBoardNote').textContent || null`, 100);
-    ok(places(await lines()) === before && told === zh['rail.stoppedAll'].replace('{{n}}', '2'), `E4 one sentence says how many; the foot is quiet again; no line has moved (${told})`);
+    const last4 = await standing(); ok(!last4.now && last4.rest === '首页,翻译,检查,坏掉的,旧事二,独自一条,旧事一' && told.startsWith(zh['rail.stoppedAll'].replace('{{n}}', '2')), `E4 one sentence says how many; the foot is quiet again; the task that was used last stands on top of the day, its threads as they were made (${told} ${JSON.stringify(last4)})`);
 
     /* ═════ F the axis ═════ */
     await fx.resize(1440, 900);

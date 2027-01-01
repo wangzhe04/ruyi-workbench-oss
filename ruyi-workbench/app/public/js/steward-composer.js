@@ -9,7 +9,9 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js';
 import { stewardShortTitle } from './util.js';
-import { fmtTime } from './util.js';
+import { fmtTime, fileBasename } from './util.js';
+import { threadShownTitle } from './thread-facts.js';
+import { stewardThreadStateOf } from './steward-drawer.js';
 import { autoGrow, fmtBytes, growTyped } from './util.js';   // 133e：输入框随内容长高（与工作台 #promptInput 同一个 autoGrow）；附件 pill 的体积
 // 127-⑦（45 号文 §2-quinquies）：输入行里发送键前那枚麦克风。录音计时器、转写与回填全住 composer-voice.js ——
 // 本文件「恰好一处 setTimeout、零 setInterval」的纪律（I3/I4）因此一个字不用动。
@@ -20,7 +22,6 @@ import { questions } from './thread-say.js';   // 这一页摆出过哪几道题
 import { setComposerDisabled, maintenanceBlocked } from './work-data-maintenance-gate.js';
 import { pictureWordsNote } from './picture-words.js';
 
-export const STEWARD_PICKER_MAX = 8;               // 候选列表最多 8 条
 const STEWARD_TARGET_KEYS = Object.freeze({
   new: 'stewardShell.compose.targetNew',
   // 117d：抽屉「＋ 线程」按下后的形态 —— 目标仍是如意（创建经管家、委托书表单归 117e），
@@ -33,17 +34,23 @@ export function stewardTargetKey(kind) {
   return STEWARD_TARGET_KEYS[String(kind || '')] || 'stewardShell.compose.targetSteward';
 }
 
-export function stewardCandidateRows(threads, limit = STEWARD_PICKER_MAX) {
+// 等人的排最前，再是在跑的，其余按最近用过。
+const pickerRank = state => (state === 'needs_you' ? 0 : state === 'running' || state === 'dispatching' ? 1 : 2);
+const usedAt = row => Date.parse(row.updatedAt) || 0;
+
+// threads: { sessionId, title, displayTitle?, updatedAt, cwd?, state? }。没名字的线程叫 untitled（与左栏同一句）。全部线程都在，不设上限。
+export function stewardCandidateRows(threads, { untitled = '' } = {}) {
   const rows = [];
   const seen = new Set();
   const take = row => {
     const sessionId = String((row && row.sessionId) || '');
-    if (!sessionId || seen.has(sessionId) || rows.length >= limit) return;
+    if (!sessionId || seen.has(sessionId)) return;
     seen.add(sessionId);
-    const title = String(row.title || '').trim();
-    rows.push({ sessionId, title: title || sessionId, updatedAt: String(row.updatedAt || '') });
+    const cwd = String(row.cwd || '');
+    rows.push({ sessionId, title: threadShownTitle(row, untitled || sessionId), updatedAt: String(row.updatedAt || ''), folder: cwd ? fileBasename(cwd) : '', rank: pickerRank(row.state) });
   };
   for (const row of (Array.isArray(threads) ? threads : [])) take(row);
+  rows.sort((a, b) => a.rank - b.rank || usedAt(b) - usedAt(a));
   const counts = new Map();
   for (const row of rows) counts.set(row.title, (counts.get(row.title) || 0) + 1);
   const labelled = rows.map(row => {
@@ -61,6 +68,169 @@ export function stewardCandidateRows(threads, limit = STEWARD_PICKER_MAX) {
   const tailCounts = new Map();
   for (const row of tailed) tailCounts.set(row.label, (tailCounts.get(row.label) || 0) + 1);
   return tailed.map(row => tailCounts.get(row.label) > 1 ? { ...row, label: row.label + ' · ' + row.sessionId } : row);
+}
+
+// 「@」后面到光标为止的那几个字。这些不是在找谁，回 null：「@」后面先空了一格（9 点 @ 3）、中间换了行；「@」紧跟在英文字母、数字后面，
+// 或者紧跟着别的字、后头又写成了网址的样子（发到张三@qq.com）。
+export function stewardPickerQuery(value, caret) {
+  const head = String(value || '').slice(0, caret);
+  const start = head.lastIndexOf('@'), before = head[start - 1] || '', query = head.slice(start + 1);
+  if (start < 0 || /[A-Za-z0-9._-]/.test(before) || /^\s|\n/.test(query)) return null;
+  return /\S/.test(before) && /^[\w-]+\.\w/.test(query) ? null : { start, end: head.length, query };
+}
+
+// 几个词，顺序不限；每个都要在名字或文件夹名里。
+const searchText = row => (row.title + ' ' + row.folder).toLowerCase();
+export function stewardFilterRows(rows, query) {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return rows;
+  return rows.filter(row => { const text = row.text || searchText(row); return words.every(word => text.includes(word)); });
+}
+
+// 候选列表开着时的那几样：「@」在话里的位置（mention）、标着的第几行。焦点留在输入框，读屏靠 aria-activedescendant 听到标着的那一行。
+// 标着的就是回车要拿的，一行都没标时回车照常发送：打的字不会不声不响地少掉，也不会换了收信的人。自己会标上一行的只有「@」后面紧跟着
+// 的那几个字；打过空格就当是在往下写话，要用上下键挑一行才算。点按钮打开的，标着现在的收信人。
+const ROWS_AT_ONCE = 100;      // 几千条线程也只先画这么多，卷到下面再接着画
+function createTargetList({ byId, t, rows: allRows, picked, select }) {
+  let mention = null, options = [], marked = -1, chosen = false, fromInput = false;
+  let known = null, refused = null, spent = null;   // 这一次打开算好的全部候选；人关掉的是第几个「@」；哪个「@」后面已经是一句话了
+  const isOpen = () => popoverAnchor() === byId('stewardTarget') && Boolean(popoverAnchor());
+  const input = () => byId('stewardComposerInput'), list = () => byId('stewardTargetPicker');
+  const caret = box => box.selectionStart ?? box.value.length;
+  const all = () => (known ||= allRows().map(row => ({ ...row, text: searchText(row) })));
+  const marks = text => text.split('@').length - 1;
+  const announce = text => { const live = byId('stewardTargetStatus'); if (live && live.textContent !== text) live.textContent = text; };
+
+  function optionNode(row, index) {
+    const node = el('button', 'steward-target-option'), name = row.label || row.title;   // 重名的带区分后缀
+    node.type = 'button'; node.tabIndex = -1;
+    node.id = 'stewardTargetOption' + index;
+    node.title = row.folder ? name + ' · ' + row.folder : name;
+    for (const [key, value] of Object.entries({ role: 'option', 'aria-selected': 'false', 'aria-setsize': options.length, 'aria-posinset': index + 1 })) node.setAttribute(key, String(value));
+    node.append(el('span', 'steward-target-name', name));
+    if (row.folder) node.append(el('span', 'steward-target-folder', row.folder));
+    return node;
+  }
+  const nodeAt = index => byId('stewardTargetOption' + index);
+  const drawn = picker => picker.querySelectorAll('.steward-target-option').length;
+  function draw(picker, upTo) {
+    for (let index = drawn(picker); index < Math.min(options.length, upTo); index++) picker.append(optionNode(options[index], index));
+  }
+  function mark(index) {
+    const picker = list(), old = nodeAt(marked);
+    marked = index;
+    draw(picker, index + 1);
+    const node = nodeAt(marked);
+    old?.setAttribute('aria-selected', 'false'); node?.setAttribute('aria-selected', 'true');
+    for (const holder of [input(), byId('stewardTarget')]) {
+      if (node) holder?.setAttribute('aria-activedescendant', node.id); else holder?.removeAttribute('aria-activedescendant');
+    }
+    if (!node) return;
+    // 只卷列表自己，不让整页跟着动。
+    if (node.offsetTop < picker.scrollTop) picker.scrollTop = node.offsetTop;
+    else if (node.offsetTop + node.offsetHeight > picker.scrollTop + picker.clientHeight) picker.scrollTop = node.offsetTop + node.offsetHeight - picker.clientHeight;
+  }
+  function firstMark(query) {
+    if (/\s/.test(query)) return -1;
+    if (mention) return options.findIndex(row => row.sessionId);
+    return Math.max(0, options.findIndex(row => row.sessionId === (picked()?.sessionId || '')));
+  }
+  function take(index) {
+    const { sessionId, title, label, folder } = options[index];
+    select(sessionId ? { sessionId, title, ...(label && label !== title ? { label } : {}), ...(folder ? { folder } : {}) } : null);
+  }
+
+  return {
+    isOpen,
+    // 输入区装配时接一次：列表里点的、卷的，还有念给读屏听的那一行。
+    bind(composer, picker) {
+      const live = el('span', 'sr-only'); live.id = 'stewardTargetStatus'; live.setAttribute('role', 'status');
+      composer.append(live);
+      picker.addEventListener('mousedown', event => event.preventDefault());   // 焦点不离开输入框
+      picker.addEventListener('click', event => { const node = event.target.closest('.steward-target-option'); if (node) take(Number(node.getAttribute('aria-posinset')) - 1); });
+      picker.addEventListener('scroll', () => { if (picker.scrollTop + picker.clientHeight > picker.scrollHeight - 400) draw(picker, drawn(picker) + ROWS_AT_ONCE); }, { passive: true });
+    },
+    // 话里又敲了字。回「@」后面那几个字，列表该为它开着；回 null 就该关着。
+    heard(box) {
+      const typed = stewardPickerQuery(box.value, caret(box)), nth = typed ? marks(box.value.slice(0, typed.start)) : -1;
+      if (marks(box.value) <= refused) refused = null;   // 那个「@」删掉了
+      if (!typed || nth === refused) return null;
+      if (spent?.nth === nth && typed.query.startsWith(spent.query)) return null;
+      spent = null;
+      if (/\s/.test(typed.query) && !stewardFilterRows(all(), typed.query).length) {
+        spent = { nth, query: typed.query };
+        if (!isOpen()) known = null;
+        return null;
+      }
+      return { ...typed, nth };
+    },
+    // 打开（或已经开着、话里又敲了字）：inInput = 焦点在话里。
+    begin(typed, inInput) { mention = typed; fromInput = fromInput || Boolean(inInput); },
+    // 候选内容的写手：每敲一个字由它重画一遍。fresh：新读到的线程来了 —— 标着的还是那一条，不在了就一行都不标；眼睛正看着的那一段也不动。
+    // 回 false = 没有什么可给的了，该收起来。
+    fill(picker, fresh = false) {
+      const was = options[marked], place = picker.scrollTop, before = drawn(picker), query = mention ? mention.query : '';
+      if (fresh) known = null;
+      const rows = stewardFilterRows(all(), query);
+      options = query ? rows : [{ sessionId: '', title: t('stewardShell.compose.targetSteward') }, ...rows];
+      marked = -1;
+      picker.replaceChildren();
+      draw(picker, fresh ? Math.max(before, ROWS_AT_ONCE) : ROWS_AT_ONCE);
+      if (!rows.length && query) { const none = el('p', 'muted', t('stewardShell.compose.noMatch')); none.setAttribute('aria-hidden', 'true'); picker.append(none); }
+      announce(!rows.length && query ? t('stewardShell.compose.noMatch') : '');
+      const kept = was && (chosen || fresh) ? options.findIndex(row => row.sessionId === was.sessionId) : -1;
+      if (kept < 0 && !fresh) chosen = false;
+      mark(kept >= 0 || (was && fresh) ? kept : firstMark(query));
+      if (fresh) picker.scrollTop = place;
+      const box = input();
+      if (box && fromInput) for (const [key, value] of Object.entries({ role: 'combobox', 'aria-autocomplete': 'list', 'aria-haspopup': 'listbox', 'aria-expanded': 'true', 'aria-controls': picker.id })) box.setAttribute(key, value);
+      return Boolean(rows.length) || !/\s/.test(query);
+    },
+    // 上下、回车、Tab。回 true = 这个键归列表了；'left' = 列表不要它，人也要离开这张列表了。
+    key(event, enter) {
+      if (!isOpen() || event.isComposing || event.keyCode === 229) return false;
+      const move = options.length && { ArrowDown: 1, ArrowUp: -1 }[event.key];
+      if (move) {
+        chosen = true;
+        mark(marked < 0 ? (move > 0 ? 0 : options.length - 1) : (marked + move + options.length) % options.length);
+      } else if (options[marked] && (enter || (event.key === 'Tab' && !event.shiftKey && (chosen || mention)))) take(marked);
+      else return event.key === 'Tab' ? 'left' : false;
+      event.preventDefault();
+      return true;
+    },
+    // 用「@」挑的：那几个字只是找线程用的，挑中了就从话里拿掉。位置现算 —— 列表开着时前面可能插进过别的字。
+    dropMention() {
+      const box = input(), now = box && mention && isOpen() ? stewardPickerQuery(box.value, caret(box)) : null;
+      if (!now || now.query !== mention.query) return;
+      box.value = box.value.slice(0, now.start) + box.value.slice(now.end);
+      box.setSelectionRange?.(now.start, now.start);
+      autoGrow(box);
+    },
+    // 框清空了，里面那些「@」也就都没了。
+    clear() { refused = spent = null; },
+    // 列表收起来了。byPerson：人自己关的（Esc、点别处、Tab）—— 这个「@」不再自己打开，直到它被删掉。
+    forget(byPerson) {
+      if (byPerson && mention) refused = mention.nth;
+      mention = null; options = []; marked = -1; chosen = false; known = null;
+      announce('');
+      const box = input();
+      byId('stewardTarget')?.removeAttribute('aria-activedescendant');
+      for (const name of ['role', 'aria-autocomplete', 'aria-haspopup', 'aria-expanded', 'aria-controls', 'aria-activedescendant']) box?.removeAttribute(name);
+      if (fromInput) { fromInput = false; box?.focus({ preventScroll: true }); }   // 在话里打开的，收起后焦点回到话里
+    },
+  };
+}
+
+// 名字与状态取左栏那一份（/api/missions），全部线程与文件夹取 /api/sessions。读不到回 null，列表保持原样。
+async function readPickerThreads(api) {
+  const read = url => Promise.resolve(api(url)).catch(() => null);
+  const [result, missions] = await Promise.all([read('/api/sessions'), read('/api/missions?limit=200')]);
+  if (!Array.isArray(result?.sessions)) return null;
+  const cards = new Map((Array.isArray(missions?.missions) ? missions.missions : []).map(row => [row.sessionId, row]));
+  return result.sessions.filter(s => s.kind !== 'steward' && !s.archived).map(s => {
+    const card = cards.get(s.id);
+    return { sessionId: s.id, title: s.title, displayTitle: card?.displayTitle || s.displayTitle, updatedAt: s.updatedAt, cwd: s.cwd, state: card ? stewardThreadStateOf(card) : '' };
+  });
 }
 
 export function createStewardComposer({
@@ -106,10 +276,11 @@ export function createStewardComposer({
     note(t('stewardShell.compose.targetCancelled')); renderChip();
   }
   function selectTarget(target) {
+    const input = byId('stewardComposerInput');
+    targetList.dropMention();
     closePicker(); targetGeneration += 1;
     if (creatingNew()) { routeKind = 'steward'; }
     newTarget = false; picked = target;
-    const input = byId('stewardComposerInput');
     if (input) { input.placeholder = t('stewardShell.compose.placeholder'); input.focus(); }
     note(''); renderChip();
   }
@@ -137,8 +308,10 @@ export function createStewardComposer({
     chip.classList.toggle('is-quiet', !active && stewardTargetKey(routeKind) === 'stewardShell.compose.targetSteward');
     if (clear) clear.hidden = !active || explicitMode;
     if (!label) return;
+    // 名字短了的、与别人重名的：整个名字、区分的那一截和文件夹都在悬停提示里。
+    if (target) chip.title = [target.label || target.title, target.folder].filter(Boolean).join(' · '); else chip.removeAttribute('title');
     if (target && target.deliverySource) label.textContent = t('delivery.target', { title: stewardShortTitle(target.title), seq: target.deliverySource.turnSeq });
-    else if (target) label.textContent = t('stewardShell.compose.targetThread', { title: stewardShortTitle(target.title) });
+    else if (target) label.textContent = t('stewardShell.compose.targetThread', { title: stewardShortTitle(target.title) + String(target.label || '').slice(target.title.length) });
     else label.textContent = t(stewardTargetKey(routeKind));
     settleOwed();
   }
@@ -163,7 +336,18 @@ export function createStewardComposer({
   // 重名的行追加一个区分后缀（本地化时间；缺时间用 sessionId 尾段）—— 后缀只进列表显示，
   // picked 里存的仍是原话标题，chip 与 handOff 的既有口径不变。
   function candidates() {
-    return stewardCandidateRows(refreshedThreads || conversation?.pickerThreads?.());
+    return stewardCandidateRows(refreshedThreads || conversation?.pickerThreads?.(), { untitled: t('session.untitled') });
+  }
+
+  const targetList = createTargetList({ byId, t, rows: candidates, picked: () => picked, select: target => selectTarget(target) });
+  // 一处读回车：列表开着时归列表，框里的就发送。
+  function keyTaken(event) {
+    const enter = isSubmitEnter(event);
+    const taken = targetList.key(event, enter);
+    if (taken === 'left') closePicker(true);   // 焦点照常往下走
+    else if (taken) return true;
+    if (!enter || event.target !== byId('stewardComposerInput')) return false;
+    event.preventDefault(); submit(); return true;
   }
 
   // 117j UX-F3：候选列表也进 Esc 栈。输入框那条 keydown 保留（焦点在里面时的近路），
@@ -175,9 +359,12 @@ export function createStewardComposer({
   // body、关闭只 hidden 不 remove。本函数仍是「关掉我这张列表」的唯一入口（submit／resetComposer／
   // 选项点击都调它），列表正开着（原语记的锚点就是那枚 chip）才动手，不会误关别人的浮层。
   // 焦点归还照旧：popover 归还给它收到的锚点，也就是那枚 chip。
-  function closePicker() {
+  // byPerson：人自己要关的（Esc、Tab、再点一下 chip）。浮层原语自己关掉的（Esc、点外）也算；我们替他关的不算。
+  let closing = false;
+  function closePicker(byPerson = false) {
     if (popoverAnchor() !== byId('stewardTarget')) return false;
-    closePopover();
+    closing = !byPerson;
+    try { closePopover(); } finally { closing = false; }
     return true;
   }
 
@@ -186,60 +373,39 @@ export function createStewardComposer({
   let pickerGeneration = 0, refreshedThreads = null;
   function forgetOpenPicker() {
     pickerGeneration++;
+    targetList.forget(!closing);
     const chip = byId('stewardTarget');
     if (chip) chip.setAttribute('aria-expanded', 'false');
     if (releasePickerEscape) { releasePickerEscape(); releasePickerEscape = null; }
   }
 
-  // 候选内容的写手：列表每次打开都由它重画一遍（原语在开之前会清空容器）。
-  function fillPicker(picker) {
-    picker.replaceChildren();
-    const rows = candidates();
-    const options = [{ sessionId: '', title: t('stewardShell.compose.targetSteward') }, ...rows];
-    for (const row of options) {
-      // 列表显示 label（重名带区分后缀），选中的仍是原话 title —— 后缀不进入 picked/handOff。
-      const option = el('button', 'steward-target-option', row.label || row.title);
-      option.type = 'button';
-      option.setAttribute('role', 'option');
-      option.setAttribute('aria-selected', String(Boolean(picked && picked.sessionId === row.sessionId)));
-      option.addEventListener('click', () => {
-        selectTarget(row.sessionId ? { sessionId: row.sessionId, title: row.title } : null);
-      });
-      picker.appendChild(option);
-    }
-    picker.appendChild(el('p', 'muted', t('stewardShell.compose.searchScope')));
-  }
-
-  function openPicker() {
+  function openPicker(typed = null) {
     if (picked && picked.deliverySource) return;
     const picker = byId('stewardTargetPicker');
     const chip = byId('stewardTarget');
     if (!picker || !chip) return;
     // 已经开着（比如话里连着打了个「@」）：只重画候选，不麻烦原语 —— 原语那一下是 toggle 语义，
     // 锚点相同就当成「再点一次」，会把列表关掉；而这里要的是「还在挑目标，候选刷新一遍」。
-    if (popoverAnchor() === chip) { fillPicker(picker); return; }
-    popover(chip, () => { fillPicker(picker); }, {
-      layer: { mount: picker.parentNode, node: picker },
+    const paint = inInput => { targetList.begin(typed, inInput); targetList.fill(picker); };
+    if (popoverAnchor() === chip) { paint(typed); return; }
+    popover(chip, () => { paint(typed || doc().activeElement === byId('stewardComposerInput')); }, {
+      layer: { mount: picker.parentNode, node: picker }, stays: () => doc().activeElement === byId('stewardComposerInput'),
       onOpen: () => {
         chip.setAttribute('aria-expanded', 'true');
         chip.setAttribute('aria-controls', 'stewardTargetPicker');
         // Only refresh on explicit open. The draft is never part of this request.
         const generation = ++pickerGeneration;
-        Promise.resolve(api('/api/sessions')).then(result => {
-          if (generation !== pickerGeneration || popoverAnchor() !== chip || !Array.isArray(result?.sessions)) return;
-          const next = result.sessions.filter(s => s.kind !== 'steward' && !s.archived).slice(0, STEWARD_PICKER_MAX)
-            .map(s => ({ sessionId: s.id, title: s.displayTitle || s.title, updatedAt: s.updatedAt }));
-          if (next.length && !picker.contains(doc().activeElement)) {
-            refreshedThreads = next;
-            fillPicker(picker);
-          }
-        }).catch(() => {});
+        readPickerThreads(api).then(next => {
+          if (generation !== pickerGeneration || popoverAnchor() !== chip || !next?.length) return;
+          refreshedThreads = next;
+          if (!targetList.fill(picker, true)) closePicker();
+        });
         // 117j UX-F3：管家壳的 Esc 只有 steward-shell.js 那一处监听（走 stewardEscapeStack），
         // 所以这张列表照旧要 push 自己那一个关闭器 + owns —— 改走 popover 之后这条接线【不能省】：
         // 少了它就「Esc 关不掉」，或者两路各关一层。
         releasePickerEscape = stewardEscapeStack.push(() => {
           if (popoverAnchor() !== chip) return false;
-          closePicker();
+          closePicker(true);
           return true;
         // 117k：候选列表本来就有自己那条 document 监听（W2-2 加的），这里补上同款判据是为了
         // 让「所有浮层点别处就收回」这件事在【一个地方】说得清；两路都关是幂等的。
@@ -256,8 +422,7 @@ export function createStewardComposer({
   // Tab 在「如意 → 各候选线程」间循环（§8.8）。只在已经手选目标或列表开着时才接管，Shift+Tab 永远是正常的
   // 反向焦点移动 —— 键盘用户必须能离开输入框。
   function cycleTarget() {
-    if ((picked && picked.deliverySource) || creatingNew()) return false;
-    if (!picked && popoverAnchor() !== byId('stewardTarget')) return false;
+    if ((picked && picked.deliverySource) || creatingNew() || !picked) return false;
     const rows = candidates();
     if (!rows.length) return false;
     const ring = [null, ...rows];
@@ -303,7 +468,7 @@ export function createStewardComposer({
     input.style.height = '';                                   // 133e：发完收回一行高
     input.placeholder = t('stewardShell.compose.placeholder');
     if (startNew) { newTarget = false; routeKind = 'steward'; renderChip(); }   // 只管这一句：管家回话的这会儿写的下一句不再另起
-    closePicker();
+    closePicker(); targetList.clear();
     try {
       if (target) await conversation.handOff({ sessionId: target.sessionId, title: target.title, message: text, attachments: files, prepared, ...(target.deliverySource ? { deliverySource: { ...target.deliverySource } } : {}) })
         .then(said => { if (said && said.waits) questions.look(); });   // 它在等的那道题，这一页可能还没摆出来
@@ -454,13 +619,14 @@ export function createStewardComposer({
     const clear = el('span', 'steward-target-clear', '×');
     clear.hidden = true;
     chip.appendChild(clear);
+    chip.addEventListener('keydown', keyTaken);
     chip.addEventListener('click', event => {
       if (event.target === clear) {
         cancelTarget();
         return;
       }
       const picker = byId('stewardTargetPicker');
-      if (picker && !picker.hidden) closePicker(); else openPicker();
+      if (picker && !picker.hidden) closePicker(true); else openPicker();
     });
 
     const cancel = el('button', 'steward-act hidden');
@@ -527,6 +693,7 @@ export function createStewardComposer({
     composer.insertBefore(chip, inputRow);
     composer.insertBefore(cancel, inputRow);
     composer.insertBefore(picker, inputRow);
+    targetList.bind(composer, picker);
     // 133e：附件托盘独占一行、在输入行上面（与工作台 #attachmentTray 同一套 pill 样式）；没附件时 :empty 收掉高度。
     const tray = el('div', 'attachment-tray steward-attach-tray');
     tray.id = 'stewardAttachTray';
@@ -542,9 +709,8 @@ export function createStewardComposer({
     input.addEventListener('input', () => {
       begunAt = String(input.value || '').trim() ? begunAt || Date.now() : 0;
       growTyped(input);                                       // 133e：多打几行就长高（上限在 CSS max-height），不再只见一行
-      if (picked || creatingNew()) return;
-      const value = String(input.value || '');
-      if (value.endsWith('@')) openPicker();
+      const typed = picked || creatingNew() ? null : targetList.heard(input);
+      if (typed) openPicker(typed); else closePicker();
     });
     // 117j W2-2 那条「点列表【外】任意处收起」不再自己挂 document 监听（32 号文 §4 M2）：这件事现在
     // 归两处、共用本层下面 push 的那一份 owns 判据 —— popover 原语的捕获阶段 mousedown，以及
@@ -553,11 +719,12 @@ export function createStewardComposer({
     // 而那一刻（mousedown 已成过去、栈里还没有这一层）谁都还没动手，目标处理器随后才把它打开 ——
     // 不会刚开就被自己关掉（实测 G2a 曾经退化成 0 项，就是这个次序问题）。
     input.addEventListener('keydown', event => {
+      const open = targetList.isOpen();
+      if (keyTaken(event)) return;
       // 33 号文 §4：回车发送的判据（Enter ＋ 非 Shift ＋ 非输入法组合中）全仓只有 steward-chips.js
       // 一份；这个监听器还兼管 Esc 与 Tab，所以读判据、不换整框接线。
-      if (isSubmitEnter(event)) { event.preventDefault(); submit(); return; }
-      if (event.key === 'Escape') { closePicker(); return; }
-      if (event.key === 'Tab' && !event.shiftKey && cycleTarget()) event.preventDefault();
+      if (event.key === 'Escape') { closePicker(true); return; }
+      if (event.key === 'Tab' && !event.shiftKey && !open && cycleTarget()) event.preventDefault();
     });
     renderChip();
     return true;
@@ -592,7 +759,7 @@ export function createStewardComposer({
     submit,
     // 117c：撤回／换一条之后由对话流回调，把候选列表就地打开 ——「那递给谁？」问完就得让用户
     // 能立刻挑，而不是让他自己再去点 chip（§8.12 第 3 条「改递时同样先回退再递」）。
-    openPicker: () => { openPicker(); const input = byId('stewardComposerInput'); if (input) input.focus(); },
+    openPicker: () => { byId('stewardComposerInput')?.focus(); openPicker(); },
     // 117d：抽屉的「＋ 线程」把输入区 chip 置为「→ 如意 · 在事项下新开」并记住目标事项。
     // 只改 chip 形态，不发请求 —— 真正的创建仍要用户说一句话、由管家的委托书完成。
     markNewInMission: missionId => {

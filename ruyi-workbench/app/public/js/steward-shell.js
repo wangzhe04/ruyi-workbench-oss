@@ -13,10 +13,13 @@ import { createStewardDecisions } from './steward-decisions.js';
 import { agreementsPage, openAgreements } from './steward-agreements.js';
 import { STEWARD_OPEN_THREAD_EVENT } from './steward-conversation.js';
 import { bindStewardPages, openStewardPage, renewStewardPage, shutStewardPage } from './look-steward.js';   // the new look: his pages stand in the column beside the talk
+import { createThreadBeside } from './thread-beside.js';   // the new look: the thread beside him is the workbench itself
+import { threadBeside } from './beside.js';
 import { bindOldTalks } from './steward-old-talks.js';
 import { showStewardRetry } from './steward-retry-line.js';
 import { showStewardSpent } from './steward-away.js';
 import { createStewardRest } from './steward-rest.js';
+import { bindStewardModel } from './look-steward-model.js';
 import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
@@ -94,7 +97,7 @@ export function createStewardShellDomain({
   now = () => new Date(),
   // 121-K4：左栏搜索（Ctrl+K）的后端内容搜索结果快照（session-experience 算好的 { query, results }）。
   // 缺省返回 null＝没有后端命中，左栏回落到按标题子串过滤（见 steward-board.js 的 railFilter）。
-  searchState = () => null,
+  searchState = () => null, removeThreads = async () => [],
   // 117d：抽屉的「2.0 视窗」要「切到经典壳并选中该会话」，openSession 是经典壳既有的那一个
   // （session-experience.js 导出，preview-shell 的 openSelectedInClassic 用的也是它）。
   openSession = async () => {},
@@ -474,7 +477,7 @@ export function createStewardShellDomain({
   // 117d：线程抽屉。它自己持有轮询与模式观察者（本文件的 C2a「恰好一处 setInterval」不受影响 ——
   // 抽屉那一处住在 steward-drawer.js 里，与 avatar 轮询各自独立门控）。
   const drawer = createStewardDrawer({ api, state, t, isStewardMode, applyShellMode, openSession });
-  const decisions = createStewardDecisions({ api, t, humanizeToolName, isStewardMode, eventStream, openThread: id => openInWorkbench(id) });
+  const beside = createThreadBeside({ drawer, state, isStewardMode, openSession }), decisions = createStewardDecisions({ api, t, humanizeToolName, isStewardMode, eventStream, openThread: id => openInWorkbench(id) });
   // 117e：设置页「管家」页签 + 头部的盾牌与停机键。它是【唯一】写全局 permissionMode 与管家配置的
   // 地方；四档表与全自动确认文案由它从 steward-chips.js import 复用，本文件不碰。
   // 117j UX-F1：总开关关掉的那一刻要立刻回经典。准入判定的单点就在本文件的
@@ -503,7 +506,7 @@ export function createStewardShellDomain({
       shutStewardPage(); try { globalThis.document.dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail: { sessionId: id } })); }
       catch { /* 无 CustomEvent 的宿主 */ }
     };
-    if (isStewardMode()) { fire(); return 'steward'; }
+    if (isStewardMode()) { if (!beside.closeDrawer({ focusComposer: true })) fire(); return 'steward'; }
     const root = globalThis.document && globalThis.document.documentElement;
     let watcher = null;
     if (globalThis.MutationObserver && root) {
@@ -530,14 +533,14 @@ export function createStewardShellDomain({
   // 117h：一行状态 → 看板 → 「现在这一件」。「现在这一件」不另起抽屉，直接把 117d 那一份换成
   // docked 挂法（drawer.setMount），所以这里把 drawer 子域整个交给它。
   const board = createStewardBoard({
-    api, state, t, isStewardMode, drawer, saveConfigPartial,
+    api, state, t, isStewardMode, drawer: beside, saveConfigPartial,
     openClassicWindow: sessionId => openInWorkbench(sessionId),
     // 121-K4（§2.3 点击语义）：左栏是两视角共用的那一份 DOM —— 工作台视角里点一行要真的把中栏
     // 换成那条线程，所以把组合根那一个 openSession 原样递下去（与抽屉的「在工作台打开」同一份实现）。
     openSession, stopSteward: () => stewardRest.stop(),
     // 121-K4：左栏搜索（Ctrl+K）读 2.0 那条内容搜索的结果快照。去抖与请求仍住 session-experience，
     // 这里只是把它的读口接上 —— 左栏不发第二发请求。
-    searchState,
+    searchState, removeThreads,
     // 117g/121-K5：左栏拿到新的一批行就让线程头重画 —— 任务名、线程数、来源、管家盯没盯、
     // 谁坐着，五样事实的唯一来源就是那批行（线程头因此零取数）。
     onRowsChanged: () => { threadHead.render(); syncPresenceFromBoard(); },
@@ -547,7 +550,7 @@ export function createStewardShellDomain({
   // 的那一行要任务名与色号（missionRowOf 迟绑定到 boardHandle，此刻 board 已经赋过值）；「去看」用
   // 组合根那一个 openSession（工作台视角本就在，不必再切视角）。事件订阅见下面 bindEventStream()。
   const quietCard = createQuietCard({
-    api, state, t,
+    api, state, t, presentingOf: () => state?.status?.desktopHands?.share?.presenting === true,   // desktop-hands.js
     shellModeOf: () => (isStewardMode() ? 'steward' : 'classic'),
     missionRowOf: sessionId => (boardHandle ? boardHandle.missionRowFor(sessionId) : null),
     // 提醒卡在管家视角里也出：那里点「去看」要切到工作台，只换会话的话屏上什么都不变。
@@ -569,20 +572,20 @@ export function createStewardShellDomain({
   drawer.setClassicWindow(sessionId => openInWorkbench(sessionId));
   if (resultViews) drawer.setResultViews(resultViews, transcript);
   drawer.setOpenDelivery(source => conversation.openDelivery(source));
-  conversation.setWorksThread(sessionId => drawer.worksThread(sessionId));   // 交付卡与右栏的「作品」用同一条线程
+  conversation.setWorksThread(sessionId => beside.worksThread(sessionId));   // 交付卡与右栏的「作品」用同一条线程
   // 3.1 走查：「它最后说」与对话流交付卡走同一条 markdown＋净化路径（本文件只转注入，不 import 渲染器）。
   drawer.setMarkdownRenderer(renderMarkdownInto);
   if (tailFollow) drawer.setTailFollow(tailFollow); drawer.setHighlighter(highlightIn); drawer.setOpenServices(() => openSettingsTab('providers'));   // 3.3：在跑的回合逐字听着。 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
   // 155 F20：「现在屏幕上是哪条线程」只在这里答一次。工作台视角 = 中栏那条；管家视角 = 右栏开着的那条，没开就是空串 ——
   // 工作台里上次打开的那条此刻看不见，停止、压缩、导出、Esc 都不许落到它头上。
   function visibleThreadId() {
-    if (isStewardMode()) return drawer.isOpen() ? String(drawer.currentSessionId() || '') : '';
+    if (isStewardMode()) return beside.isOpen() ? String(beside.currentSessionId() || '') : '';
     return String(state.currentSession?.id || '');
   }
   // 管家视角里停止与压缩的做法（右栏自己那一套，带执行身份与回执）。工作台视角回 null：照旧由对话区那一份做。
   const onVisibleThread = work => () => (visibleThreadId() ? work() : toast(t('toast.noVisibleThread')));
   const stewardThreadCommands = Object.freeze({ stop: onVisibleThread(() => drawer.stopThread()), compact: onVisibleThread(() => drawer.compactThread()) });
-  const threadCommands = () => (isStewardMode() ? stewardThreadCommands : null);
+  const threadCommands = () => (isStewardMode() && !threadBeside() ? stewardThreadCommands : null);
   // 两个子域的唯一反向依赖：撤回／换一条之后打开输入区的候选列表。迟绑定（组合根先例
   // previewStreamSink），不让 conversation import composer。
   conversation.setPickTargetHandler(() => composer.openPicker());
@@ -681,7 +684,7 @@ export function createStewardShellDomain({
       globalThis.document.addEventListener(STEWARD_NEW_THREAD_EVENT,
         event => composer.markNewInMission(event && event.detail && event.detail.missionId));
     }
-    settings.bindStewardSettings();       // 117e：设置页控件 + 头部盾牌与常驻停机键
+    settings.bindStewardSettings(); bindStewardModel({ state, t, save: saveConfigPartial });   // 117e：设置页控件 + 头部盾牌与常驻停机键；他用的模型
     threadHead.bindThreadHead();          // 121-K5：工作台线程头（一套 chip / 任务 › 线程 / 管家条）
     board.bindStewardBoard();             // 117h：一行状态 / 看板 / 「现在这一件」
     decisions.bind();
@@ -715,7 +718,7 @@ export function createStewardShellDomain({
     // 117g/117h：看板与 2.0 视窗子域（组合根一行不加；它们的依赖全在本文件内注入）。
     board,
     threadHead,
-    visibleThreadId, threadCommands, worksThread: id => drawer.worksThread(id),
+    visibleThreadId, threadCommands, worksThread: id => beside.worksThread(id), connectThread: beside.connectThread,
     // 121-K6a：安静卡（真夹具直接问 cardCount()/cardFor() 断言，不必解析卡片文案）。放在 drawer
     // 之前——steward-drawer.static I7 锚着「drawer 是导出对象的末项」，新导出一律插在它前面。
     quietCard,

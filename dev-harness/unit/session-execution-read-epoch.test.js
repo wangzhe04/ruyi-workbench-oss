@@ -13,9 +13,9 @@ function fixture(imageApi) {
   const result = new Promise(resolve => { release = resolve; });
   const state = { currentSession: { id: 's', messages: ['current'] }, sessionExecution: undefined };
   const images = imageBindings(state, imageApi);
-  const c = vm.createContext({ state, sessionOpenSeq: 0, sessionChoices: 0, sessionExecutionReadSeq: 0,
+  const c = vm.createContext({ state, isNextLook: () => false, sessionOpenSeq: 0, sessionChoices: 0, sessionExecutionReadSeq: 0,
     invalidateImageOperations: images.invalidateImageOperations,
-    sessionOpenPending: null, sessionOpenRefreshPending: false, rollbackPendingId: '',
+    sessionOpenPending: null, sessionOpenRefreshPending: false, rollbackPendingId: '', eventStream: null,
     sessionExecutionNeedsRefresh: false, activeTurns: new Map(), api: async () => result,
     rememberDisplayTitle: () => false, paintSessionTitle() {},
     threadCopies: { read: id => c.api('/api/sessions/' + id + '?view=transcript'), keep() {} }, threadOpening: { begin() {}, end() {} }, threadBeingCreated: () => null,
@@ -65,7 +65,7 @@ for (const refresh of ['refreshLiveTurn', 'reloadCurrentSessionAfterAway']) test
     resetStickyScroll: noop, releaseSticky: noop, openAnswer: () => false, updateEngineDependentUI: noop, renderSessions: noop, renderCurrentSession: () => renders++,
     renderResumeBanner: noop, syncStreamingUi: noop, mountActiveTurn: noop, syncOwnTurnLiveIndicator: noop,
     syncEventStreamPresence: noop, announceThreadShown: noop, scrollMessagesToBottom: noop, latestUsage: noop, renderContextMeter: noop,
-    liveTurnRuns: () => false, liveTurnEnding: () => false, liveTurnVisible: () => false, cutTurns: { forget: noop, pending: () => false, read: noop, shell: () => null }, captureLiveTurn: noop, rememberMessagesStamp: noop,
+    liveTurnRuns: () => false, liveTurnEnding: () => false, liveTurnVisible: () => false, cutTurns: { forget: noop, pending: () => false, read: noop, shell: () => null }, captureLiveTurn: noop, rememberMessagesStamp: noop, isNextLook: () => false,
   });
   c.response = new Promise(resolve => { c.resolveSelection = resolve; });
   vm.runInContext([functionBlock(source, 'openSession'), functionBlock(source, 'refreshLiveTurn'), functionBlock(source, 'reloadCurrentSessionAfterAway')].join('\n'), c);
@@ -107,7 +107,7 @@ for (const name of ['reloadCurrentSessionAfterAway', 'refreshLiveTurn']) test(na
 });
 test('epoch invalidation uses the next presence ack to refresh once without a timer', async () => {
   const listeners = new Map(); let refreshes = 0;
-  const c = vm.createContext({ eventStream: { on(name, fn) { listeners.set(name, fn); }, isConnected: () => true },
+  const c = vm.createContext({ onSight() {}, eventStream: { on(name, fn) { listeners.set(name, fn); }, isConnected: () => true },
     EVENT_STREAM_INSTANCE_EVENT: 'server.instance', EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: [],
     sessionExecutionReadSeq: 2, sessionExecutionNeedsRefresh: false, state: { sessionExecution: { old: true } },
     liveStreamConnected: false, refreshLiveTurn() { refreshes++; },
@@ -118,6 +118,18 @@ test('epoch invalidation uses the next presence ack to refresh once without a ti
   assert.equal(c.sessionExecutionReadSeq, 3); assert.equal(c.state.sessionExecution, undefined);
   listeners.get('presence.ack')({}); listeners.get('presence.ack')({});
   assert.equal(refreshes, 1);
+});
+
+// A switch of thread leaves the list on the left to the receipt of the new connection (presence.ack). No connection, no receipt: then the break itself has to fetch it, once.
+test('the list that a switch left to the event stream is fetched when the stream does not come back', () => {
+  const listeners = new Map(); let fetched = 0;
+  const c = vm.createContext({ onSight() {}, eventStream: { on(name, fn) { listeners.set(name, fn); }, isConnected: () => true }, EVENT_STREAM_INSTANCE_EVENT: 'server.instance', EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: [],
+    sessionExecutionNeedsRefresh: false, liveStreamConnected: false, listOwed: false, syncLivePolling() {}, cutTurns: { askAgain() {} }, renderSessions(opts) { if (opts?.refresh !== false) fetched++; } });
+  vm.runInContext(functionBlock(source, 'bindLiveEventStream'), c); c.bindLiveEventStream();
+  const link = connected => listeners.get('connection')({ connected });
+  link(false); link(true); assert.equal(fetched, 0, 'an ordinary break owes nothing');
+  c.listOwed = true; link(false); link(true); link(false); assert.equal(fetched, 1, 'fetched once');
+  c.listOwed = true; listeners.get('presence.ack')({}); link(false); assert.equal(fetched, 1, 'the receipt has come: the list was fetched with it');
 });
 
 // The page of thread A whose Stop is on its way. `writes`: how often anything was written on it (the state of the turn, a line, the end of its stream).

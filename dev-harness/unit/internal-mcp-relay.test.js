@@ -21,7 +21,7 @@ function fixture(extra={}){
   nativeToolAvailableInContext:()=>true,isStewardToolName:name=>String(name).startsWith('steward_'),observationRecallEnabled:()=>true,toolPackForName:()=> 'files',
   VisualPipeline:{modelImageParts:async uris=>uris.map(url=>({type:'image_url',image_url:{url}})),extractToolImages:result=>result.images||[],stripToolImageFields:result=>({...result,images:'[image attached in MCP content]'})},truncateToolResult:(name,text)=>name==='file_read'?'TRUNCATED':text,modelToolView:(_name,value)=>value,permissionExemptCategories:()=>({}),permissionCardFacts:()=>({}), permissionOwnFolder: () => false,maskProviders:()=>({masked:true}),
   setInterval:fn=>{const timer={fn,unref(){},cleared:false};state.timers.push(timer);return timer;},clearInterval:timer=>{timer.cleared=true;},
-  normalizeTodoItems:items=>items||[],loadSession:async()=>state.session,mutateSession:async(sid,work)=>{if(state.beforeMutate)await state.beforeMutate();const out=await work(state.session);state.mutations.push(sid);return{session:state.session,ok:true,value:out};},
+  normalizeTodoItems:items=>items||[],keepTodos:(session,items)=>{session.todos=items;return{items};},loadSession:async()=>state.session,mutateSession:async(sid,work)=>{if(state.beforeMutate)await state.beforeMutate();const out=await work(state.session);state.mutations.push(sid);return{session:state.session,ok:true,value:out};},
   makeId:prefix=>prefix+'_one',nowIso:()=> '2026-10-24',MISSION_MAX_TEXT:1000,applyMissionUpdate:(mission,body,trusted)=>{state.trusted=trusted;return{...mission,...body};},maybeFinalizeMission:async()=>{},bumpMissionChangeSeq:async()=>1,
   requestUserQuestion:async(sid,id,questions,onEvent)=>{state.question={sid,id,questions};onEvent({type:'question'});return{ok:true,answers:{one:'two'},content:'answer'};},
   inWorkFolder:(folder,work)=>work(),CLI_WRITE_TOOLS:['Write','Edit','MultiEdit','NotebookEdit'],cliWriteTarget:async()=>({}),liveSessionPermissionMode:()=>null,threadPermissionModeNow:(session,config)=>context.resolvePermissionMode({session,config}),helperLaunch:(session,config,mode)=>({config,permModeOverride:mode}),configAtCall:async config=>config,applySessionPermissionModeOverride:session=>session,applySessionDesktopToolsOverride:session=>session,threadConsentMark:()=>'run:0',cliCommandAllowed:()=>{},cliBehindThread:()=>false,cliEngineMode:reg=>reg.permissionMode,CLAUDE_COMMAND_TOOLS:['Bash'],toolDisabledByPolicy:()=>false,blockedSinceAsked:()=>false,stewardPaidSubmissionReason:(name,args)=>state.paid?.(name,args)?'paid_generation':'',sessionDesktopToolsOf:()=>null,bridgedReadPathGate:async()=>null,CLI_TOOL_TIER:{Read:'read'},nativeToolTier:()=> 'exec',resolvePermissionMode:()=> 'auto',nativeToolGate:()=> 'allow',toolIsRevertible:()=>false,consumeGrant:()=>null,
@@ -353,6 +353,19 @@ test('a CLI model cannot launch helpers that could not use their rights; the wor
  }
 });
 
+test('a service that is gone is refused with a code for the page and a sentence for the model, and the plan knows who starts the crew',async()=>{
+ const problem={code:'agent_run.service_unavailable',params:{service:'B',model:'m'},message:'m from B'};
+ for(const envelope of [true,false]){
+  const f=fixture(),g=f.acquire(),engines=[];g.reg.kind='claude';
+  Object.assign(f.context,{resolveProvider:()=>({id:'provider',model:'model'}),activeOpenAiProvider:()=>null,detectClaudePath:()=>'',existsExecutableAsync:async()=>true,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,
+   resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,unroutedThreadRoute:()=>undefined,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),getAgentRoleLibrary:async()=>[],
+   planNodeProviders:(nodes,options)=>{engines.push(options.parentEngine);return{error:problem.message,problem};}});
+  const reply=JSON.parse(plain(await f.context.cliAgentLaunchService({token:'ordinary',sessionId:'sid',task:'work',envelope},{ownerReg:g.reg,ownerCheck:()=>{},trusted:false})).body);
+  assert.deepEqual([reply.reason,envelope?reply.error.message||reply.error:reply.error],['provider_unavailable',envelope?'m from B':problem],JSON.stringify(reply));
+  assert.deepEqual(engines,['claude']);
+ }
+});
+
 test('relay shell handlers retain MCP refusal and scratchpad retains main-turn restriction',async()=>{
  const source=read('12-tool-dispatch.js');
  for(const name of ['shell_start','shell_poll','shell_kill']){
@@ -364,7 +377,7 @@ test('relay shell handlers retain MCP refusal and scratchpad retains main-turn r
 });
 
 test('real session MCP config writes only the supplied execution capability and a grantless config cannot inherit authority',async()=>{
- const f=fixture(),g=f.acquire(),written=[];Object.assign(f.context,{sessionMcpConfigSweepDone:true,ensureDirs:async()=>{},addExternalMcpServersToMap:()=>{},atomicWriteJson:async(file,value)=>written.push({file,value:plain(value)})});f.context.paths.generated='C:/base/generated';
+ const f=fixture(),g=f.acquire(),written=[];Object.assign(f.context,{sessionMcpConfigSweepDone:true,ensureDirs:async()=>{},addExternalMcpServersToMap:()=>{},awaitDesktopMcpKnown:async()=>{},atomicWriteJson:async(file,value)=>written.push({file,value:plain(value)})});f.context.paths.generated='C:/base/generated';
  const generate=vm.runInContext(functionBlock(read('01-config.js'),'generateSessionMcpConfig')+'\ngenerateSessionMcpConfig',f.context);
  await generate('sid','auto',['files'],{internalMcpGrant:g.grant});const own=written.at(-1).value.mcpServers.ruyi;assert.equal(own.env.RUYI_INTERNAL_MCP_CAP,g.token);assert.equal(own.env.RUYI_HOME,'C:/base');assert.equal(own.env.WCW_TOKEN,'');
  await generate('unowned','auto',['files']);assert.equal(written.at(-1).value.mcpServers.ruyi.env.RUYI_INTERNAL_MCP_CAP,'');assert.equal(written.at(-1).value.mcpServers.ruyi.env.WCW_TOKEN,'');

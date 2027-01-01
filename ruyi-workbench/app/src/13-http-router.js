@@ -229,7 +229,7 @@ function sessionSkillRecords(registry, skills) {
     const entry = byId.get(id);
     if (!entry) continue;
     byId.delete(id);
-    cleaned.push({ id, source: entry.source || '' });
+    cleaned.push({ id, source: entry.source || '', ...(entry.folderKey ? { folderKey: entry.folderKey } : {}) });
   }
   return cleaned;
 }
@@ -247,8 +247,8 @@ async function memoryRequestFolder({ cwd, sessionId, projectKey } = {}) {
 const memoryFolderMoved = () => apiFailure('memory.folder_moved', {}, 'this folder uses the notes of another project by now; look at the list again', 409);
 // What a thread keeps about a note that the page names: the note it is now, and which project it means.
 function memorySelectionEntry(raw, folderKey) {
-  const scope = raw && raw.scope === 'global' ? 'global' : 'project', id = String((raw && raw.id) || '').trim();
-  if (scope === 'global') return { id, scope };
+  const scope = threadMemoryScope(raw), id = String((raw && raw.id) || '').trim();
+  if (scope !== 'project') return { id, scope };
   const now = memoryIdsSince(id, MEMORY_KEY_RE.test(String(raw && raw.projectKey || '')) ? raw.projectKey : '').at(-1);
   return { id: now, scope, projectKey: memorySelectionKey(now, folderKey) };
 }
@@ -283,8 +283,8 @@ async function setSessionSkillsCore(sessionId, skills) {
   let written;
   try {
     written = await mutateSession(session.id, fresh => {
-      const pinned = new Map((fresh.skills || []).filter(s => s?.source).map(s => [s.id, s.source]));
-      fresh.skills = requested.map(s => ({ id: s.id, source: pinned.get(s.id) || s.source }));
+      const pinned = new Map((fresh.skills || []).filter(s => s?.source).map(s => [s.id, s]));
+      fresh.skills = requested.map(s => pinned.get(s.id) || s);
     }, { writer: 'session_skills' });
   }
   catch (error) {
@@ -386,6 +386,27 @@ async function sendFilePlayback(res, q, real) {
   } finally { await handle.close(); }
 }
 
+// POST /api/session/memories 的落盘:128b 起三个字段一起走 mutateSession(撤回插在中间时在新读的副本上重放,不被闸静默丢掉还回 ok)。
+// 4.0:哪些照旧不给(00e threadMemoryOffAfter),按落盘那一刻的线程算 —— 另一个窗口刚拿掉的一条也算在内;结果写回 fields。
+// 回 true = 已经替调用方回过话(线程没了、刚被撤回、拿掉的太多);false = 存好了,调用方接着回成功。
+async function writeSessionMemories(res, sessionId, fields, sent) {
+  const no = answer => { send(res, answer); return true; };
+  try {
+    const written = await mutateSession(sessionId, fresh => {
+      fields.memoryExclusions = threadMemoryOffAfter(fresh, sent);
+      if (fields.memoryExclusions.length > MEMORY_EXCLUSION_MAX) return { abort: true };
+      Object.assign(fresh, fields);
+    }, { writer: 'session_memories' });
+    if (fields.memoryExclusions?.length > MEMORY_EXCLUSION_MAX) return no(apiFailure('memory.thread_off_full', { max: MEMORY_EXCLUSION_MAX }, 'no more memories can be kept from this thread one by one', 409));
+    if (!written.session) return no(apiSessionNotFound());
+  } catch (error) {
+    if (error && error.code === 'session.rewound_during_write') return no(apiFailure(error.code, {}, error.message, 409));
+    throw error;
+  }
+  const live = activeChildren.get(sessionId); if (live && live.session) Object.assign(live.session, fields);
+  RUYI_EVENTS.emit('thread.memory', { sessionId });   // the list of what this thread is given (13k1)
+  return false;
+}
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -467,8 +488,9 @@ async function handleApi(req, res, pathname) {
       isPkg: isPkg(), ...(agentCliSearching || sought ? { agentCliSearching: true } : {}),   // neither found nor missing yet: the page says so and asks again
       config: configForPage(config), // F2: never emit plaintext provider api keys in the response
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
-      permissionModes: PERMISSION_MODES,
+      permissionModes: PERMISSION_MODES, claudeLedgerSource: claudeLedgerSource(config),
       ...conversationStatus,
+      serviceStates: ServiceStateHooks.view?.(config) || {},   // 13ce: what is known of them, nobody is asked
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
@@ -484,8 +506,8 @@ async function handleApi(req, res, pathname) {
         // 同步 spawnSync 逐个探候选,把整个进程钉住 ~2 s —— e2e 每件的首个 /api/status 正是这一处。
         await ensureDesktopMcpWarm(config);
         const enabled = !!(config.desktopMcp && config.desktopMcp.enabled);
-        // Switched off, with a command of its own, or not to be searched for: then nothing was asked ahead, and asking here would block the
-        // server for every Python of this computer, up to 5 s each. The components of Ruyi start in just these seconds.
+        // Switched off, with a command of its own, or not to be searched for: then nobody needs the answer, and asking here would start
+        // one Python of this computer after the other, just while the components of Ruyi come up.
         const detected = desktopMcpAutodetectWanted(config) ? detectDesktopMcp() : null;
         const resolved = resolveExternalMcpServers(config).find(s => s.id === 'ai-computer-control') || null;
         return {
@@ -689,6 +711,7 @@ async function handleApi(req, res, pathname) {
     const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
+    await awaitDesktopMcpKnown(config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
     // 安全走查 S3:项目来源的角色带上【有效档位】标注(effectivePermissionMode / effectiveToolTier / roleClamped),按全局默认档夹;
     // 角色自己声明的 permissionMode / toolTier 原样不动(设置页编辑器按它存回)。真正起跑时按那条线程的实际档再夹一次。
@@ -743,7 +766,7 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13by)
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/{resume,give}(13by)
   if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
@@ -823,30 +846,18 @@ async function handleApi(req, res, pathname) {
     const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const known = new Set([...registry.map(e => e.scope + ':' + e.id), ...(registry.sealed || [])]);   // 是密文、没列出来的也还在:选过的留着
     const projKey = projectKeyForCwd(cwd); // P3-3: 权威 projectKey(取自 session.cwd),给 project 条目落盘锁定来源
-    // 128b:三个字段一起走 mutateSession 落盘(撤回插在中间时在新读的副本上重放,不被闸静默丢掉还回 ok)。
-    const writeMemoryFields = async fields => {
-      try {
-        const written = await mutateSession(session.id, fresh => { Object.assign(fresh, fields); }, { writer: 'session_memories' });
-        if (!written.session) { send(res, apiSessionNotFound()); return true; }
-      } catch (error) {
-        if (error && error.code === 'session.rewound_during_write') { send(res, apiFailure(error.code, {}, error.message, 409)); return true; }
-        throw error;
-      }
-      { const reg = activeChildren.get(session.id); if (reg && reg.session) Object.assign(reg.session, fields); }
-      return false;   // 没有替调用方回过话:调用方接着回成功
-    };
     if (body && body.useDefault === true) {
       const excluded = [];
       const excludedSeen = new Set();
       for (const raw of (Array.isArray(body.memoryExclusions) ? body.memoryExclusions : [])) {
         const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
-        if (!known.has(key) || excludedSeen.has(key)) continue;
+        if (!known.has(key) && (entry.scope !== 'steward' || !SKILL_ID_RE.test(entry.id)) || excludedSeen.has(key)) continue;   // one of the steward's (00e) is not in this library
         excludedSeen.add(key);
         excluded.push(entry);
-        if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
       }
-      if (await writeMemoryFields({ memories: [], memoriesExplicit: false, memoryExclusions: excluded })) return;
-      return send(res, json({ ok: true, memories: [], memoriesExplicit: false, memoryExclusions: excluded }));
+      const fields = { memories: [], memoriesExplicit: false };
+      if (await writeSessionMemories(res, session.id, fields, { useDefault: true, rows: excluded })) return;
+      return send(res, json({ ok: true, ...fields }));
     }
     const cleaned = [];
     const seen = new Set();
@@ -858,9 +869,10 @@ async function handleApi(req, res, pathname) {
       cleaned.push(entry);
       if (cleaned.length >= memoryFixedSelectionMax(config)) break;
     }
-    // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用
-    if (await writeMemoryFields({ memories: cleaned, memoriesExplicit: true, memoryExclusions: [] })) return;
-    return send(res, json({ ok: true, memories: cleaned, memoriesExplicit: true, memoryExclusions: [] }));
+    // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用。一条一条拿掉过的(00e)照旧不给,除非这次又选上了它
+    const fields = { memories: cleaned, memoriesExplicit: true };
+    if (await writeSessionMemories(res, session.id, fields, { rows: cleaned })) return;
+    return send(res, json({ ok: true, ...fields }));
   }
   // GET /api/memory?cwd= —— 列表(global + 当前项目组 + 其它组供迁移)。返回记忆条目含绝对文件路径 → 属只读内容型
   // GET,须 tokenOk 自校验(v1.4.6-S1 DNS-rebinding 加固既定模式,同 /api/file/preview;GET 不过 mutating 鉴权块)。
@@ -969,6 +981,7 @@ async function handleApi(req, res, pathname) {
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // 3.4: which project a folder belongs to (13bu). Before the wildcards /api/memory/<id>.
+  if (typeof ThreadMemoryHooks.handleApiRoutes === 'function') { await ThreadMemoryHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   // The relation routes are gone (3.5; the card in the chat writes them through /api/memory/proposal/apply). Their addresses answer 404 here, before the
   // wildcard below: else basename('/api/memory/relations/rel-x') = 'rel-x' and the DELETE takes the memory of that id.
@@ -1378,7 +1391,6 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const target = await previewTarget(rawPath, q.get('relativeToSession') === '1', session, config);
     if (!target) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
-    const roots = fileAllowedRoots(session, config);
     // 安全走查 W1:非本机 UNC 在 realpath(会去连对方主机)之前拒,除非落在用户配置的 UNC 工作区里。
     if (await remoteUncDenialResolved([rawPath, target], session, config)) return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     // v0.9 F3: check the REALPATH (symlink-resolved) target, not the lexical path. A symlink living inside an
@@ -1396,7 +1408,7 @@ async function handleApi(req, res, pathname) {
     if (await isSensitiveHardlinkAlias(real)) {   // 安全走查 S7:config.json / runtime.json 的硬链接别名
       return send(res, apiFailure('file.internal_data', {}, '该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 403));
     }
-    const realRoots = await Promise.all(roots.map(r => fsp.realpath(r).catch(() => r)));
+    const realRoots = await Promise.all(fileAllowedRoots(session, config, real).map(r => fsp.realpath(r).catch(() => r)));
     if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config)) {
       // 防任意文件读取:第二道闸(GET-token 之外)。不在任何允许根下 → 403。
       return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
@@ -1860,6 +1872,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   let config = await readConfig(); // Surface credential failures before scanning session history.
   await OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
   void DesktopHandsHooks.apply?.(config); DesktopHandsHooks.serve?.();     // the chosen stop key, for the desktop components, and a stop of theirs
+  await finishSessionRemovals();   // threads that were being deleted when the program ended; before anything reads what is left of them
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); void SessionExecutionHooks.lookAtModelCards?.(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
@@ -2194,7 +2207,7 @@ async function buildModelHint(config, provider) {
   // 用户点名别家(「交给 X 去做」)时要知道有这么一家、叫什么:修前只能去翻配置文件或猜。
   const others = findChatProvider(config, '').list.filter(p => p.id !== (provider && provider.id)).slice(0, 8)
     .map(p => providerName(p).replace(/\s+/g, ' ') + ':' + ((Array.isArray(p.models) ? p.models : []).slice(0, 4).map(m => String((m && m.id) || m)).join(', ') || p.model || '未列模型'));
-  const othersText = others.length ? '\n\n其他配置好的服务商(用户点名才用,providerId 写名字即可):' + others.join(';') : '';
+  const othersText = others.length ? '\n\n其他配置好的服务商(用户点名才用，同名模型请同时写 providerId 和 model，providerId 优先写服务商 ID):' + others.join(';') : '';
   if (openaiModels.length + claudeModels.length < 2) return othersText;   // 只有一个可用的,没什么可选
   if (openaiModels.length) parts.push('OpenAI 引擎节点(engine:openai)可选' + (provList.length ? '(服务商 ' + providerName(provider).replace(/\s+/g, ' ') + ')' : '') + ':\n' + openaiModels.slice(0, 40).map(fmt).join('\n'));
   if (claudeModels.length) parts.push('Claude 引擎节点(engine:claude)可选:\n' + claudeModels.map(fmt).join('\n'));

@@ -22,6 +22,14 @@ export function elementById(page, id) {
 }
 export const $ = id => elementById(document, id);
 export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+// Short for the eye, whole for a screen reader: many of them leave out an aria-label on a plain span or div. The hidden words come first, so that
+// they stand where the line begins and not behind what the line cuts off.
+export function showShort(node, shown, whole) {
+  if (shown === whole) { node.textContent = shown; return; }
+  const seen = el('span', '', shown), said = el('span', 'sr-only', whole); seen.setAttribute('aria-hidden', 'true');
+  said.style.userSelect = 'none';   // somebody who copies the line gets what is seen, once
+  node.replaceChildren(said, seen);
+}
 // Preserve a keyboard user's place across a synchronous list rebuild. Never move
 // focus when they were typing or interacting elsewhere.
 export function preserveListFocus(list, fallback) {
@@ -293,6 +301,38 @@ export function stewardShortTitle(title, max = STEWARD_TITLE_MAX) {
   return [...text].length > limit ? [...text].slice(0, limit).join('') + '…' : text;
 }
 
+// 模型写的一句短话当纯文字显示时（管家页的行、敲门条），把 Markdown 的记号拿掉、折成一行。只给模型写的话用：要你点头的那几句里
+// 是文件名、命令和路径，人照着它拿主意，一个字都不改。话里夹着的也一样：反引号里的原样留着，__init__.py、*重要*.txt、**kwargs、
+// x**2、src/**/*.js 这种认不准是不是记号的都不动；宁可留下一个星号，也不改名字。贴着英文、数字、右括号的（用 React**重写**了、**Kimi**/**Claude**）
+// 开头是中文、或者一对接一对的才算。话可能从中间截断过，一行里只有一个 ** 又在中文前头的也拿掉；不成对地拿，会只剩半边。
+// 每一段都限了长：一长行横线、一长串星号不会把页面算到停住。
+const MARKS = Object.freeze({
+  fence: /^[ \t]*```[^\n]*\n([\s\S]*?)(?:^[ \t]*```[ \t]*$|(?![\s\S]))/gm,
+  code: /(?<!`)(`{1,2})([^`\n]+)\1(?!`)/g,
+  link: /(?<![\w\])])!?\[([^\]\n]{0,200})\]\((?=[^)\n]{0,200}[/.#:])[^)\n]{0,2000}\)(?!\.?\w)/g,
+  bold: /(?:(?<![\w*~/\\.)\]])|(?<![*~/\\])(?=(?:\*{2,3}|~~)[\u3400-\u9fff「『（《“])|(?<=\w\*\*\/))(\*{2,3}|~~)(?=[^\s*~/\\.])((?:(?!\*\*|~~)[^\n]){0,400}?[^\s*~/\\])\1(?![\w*~\\]|\.\w|\/(?![\u3400-\u9fff]|\*\*\w))/g,
+  under: /(?<=^|[\s，。；：、！？（])__(?=[^\s_])((?:(?!__)[^\n]){0,400}?[^\s_])__(?=$|[\s，。；：、！？）,;!?]|\.(?!\w))/gm,
+  slant: /(?<![\w*/\\.)\]])\*(?=[^\s*/\\.])([^*\n]{0,400}?[^\s*/\\])\*(?![\w*/\\]|\.\w)/g,
+  cut: /(?<![\w*/\\.)\]])\*\*(?=[^\s\w*/\\.])/,
+});
+export function plainMarks(text) {
+  const kept = [], keep = words => '\0' + (kept.push(words) - 1) + '\0';
+  return String(text == null ? '' : text).replace(/\0/g, '')
+    .replace(MARKS.fence, (_, words) => keep(words.trim().replace(/\s*\n\s*/g, ' ')) + '\n')
+    .replace(/^[ \t]*```.*$/gm, ' ')
+    .replace(MARKS.code, (_, tick, words) => keep(words))
+    .replace(/^[ \t:|-]+$/gm, line => (line.includes('---') ? ' ' : line))
+    .replace(/^[ \t]*(?:#{1,6}|>+|[-*+])[ \t]+/gm, '')
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, cells) => cells.split('|').map(cell => cell.trim()).join(' '))
+    .replace(MARKS.link, '$1')
+    .replace(MARKS.bold, '$2')
+    .replace(MARKS.under, (all, words) => (/^[!-~]+$/.test(words) ? all : words))   // __init__、__dirname 是名字
+    .replace(MARKS.slant, '$1')
+    .split('\n').map(line => (line.indexOf('**') === line.lastIndexOf('**') ? line.replace(MARKS.cut, '') : line)).join('\n')
+    .replace(/\s+/g, ' ').trim()
+    .replace(/\0(\d+)\0/g, (_, at) => kept[at]);
+}
+
 // toast 停留时长。普通提示 3.2 s;err 类常带一整句服务端原因(几十到上百字),3.2 s 读不完且 #toastTray 点不到(pointer-events:none,
 // 走查 U13:提示条不能挡下面的按钮,所以没有「悬停暂停」),按字数延长:3200 + 80 ms/字,夹在 [6 s, 15 s]。
 export function toastDurationMs(msg, kind = '') {
@@ -301,23 +341,26 @@ export function toastDurationMs(msg, kind = '') {
   return Math.min(15000, Math.max(6000, 3200 + length * 80));
 }
 // toast 通知(依赖同文件 el/$;宿主 #toastTray 在 index.html)。kind 只认 ok / err / warn(见 tool-pane.css 的 .toast.*)。
-// action: { label, onClick } puts one button behind the text.
+// action: { label, onClick } puts one button behind the text, a list of them several.
 export function toast(msg, kind = '', action = null) {
-  const t = el('div', `toast ${kind}`, action ? '' : msg);
-  if (action) {
-    const go = el('button', 'btn btn-sm', action.label);
-    go.type = 'button';
-    go.onclick = () => { t.remove(); action.onClick(); };
+  const actions = [].concat(action || []), t = el('div', `toast ${kind}`, actions.length ? '' : msg);
+  if (actions.length) {
     t.classList.add('has-action');
-    t.append(el('span', '', msg), go);
+    t.append(el('span', '', msg));
+  }
+  for (const { label, onClick } of actions) {
+    const go = el('button', 'btn btn-sm', label);
+    go.type = 'button';
+    go.onclick = () => { t.remove(); onClick(); };
+    t.append(go);
   }
   $('toastTray').appendChild(t);
-  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, action ? 9000 : toastDurationMs(msg, kind));
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, actions.length ? 9000 : toastDurationMs(msg, kind));
 }
 // 窄窗口（≤980）里左栏的搜索框不在屏上：从 Ctrl+K「在所有线程里找」留下的词看不见，自己放掉，不然左栏一直少着线程。
 // 框看得见时不动它。回 true = 放掉了（框的 input 事件会把左栏重画）。
 export const railIsNarrow = () => { const box = $('sessionSearch'); return Boolean(box) && !box.getClientRects().length; };
-export function hiddenRailSearch() { return railIsNarrow() && $('sessionSearch').value ? $('sessionSearch') : null; }
+export function hiddenRailSearch() { const box = $('sessionSearch'); return box?.value && railIsNarrow() ? box : null; }   // 先看有没有词：问它在不在屏上，浏览器就得当场排一次版
 export function dropHiddenSearch() {
   const box = hiddenRailSearch();
   if (box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }

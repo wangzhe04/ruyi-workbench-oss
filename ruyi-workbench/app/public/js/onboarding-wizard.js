@@ -268,10 +268,10 @@ function onboardingReadiness(config, known = new Map()) {
 }
 // The words of the last page. cli: { label, path } of the command line the workbench uses when no service is set up. Whether somebody is signed in
 // there is not known here, so that is what the page says.
-function onboardingDoneView(readiness, cli) {
+function onboardingDoneView(readiness, cli, serviceName = provider => provider.label || provider.id) {
   if (readiness.state === 'ready') return { title: 'onboarding.wizard.done.title', lines: [['onboarding.wizard.done.hint']], cards: true, ready: true, finished: 'onboarding.wizard.completed' };
-  const names = list => ({ models: list.map(one => one.model || one.provider.label || one.provider.id).join(' / ') });
-  const ask = { ask: readiness.open[0], fixLabel: 'onboarding.wizard.done.change' };
+  const names = list => ({ models: list.map(one => one.model || serviceName(one.provider)).join(' / ') });
+  const ask = { ask: readiness.open[0], service: readiness.open[0] && serviceName(readiness.open[0].provider), fixLabel: 'onboarding.wizard.done.change' };
   if (readiness.state === 'unchecked') return { ...ask, title: 'onboarding.wizard.done.unchecked.title', lines: [['onboarding.wizard.done.unchecked.text', names(readiness.open)]], finished: 'onboarding.wizard.completed.unchecked' };
   if (readiness.state === 'silent') return { ...ask, title: 'onboarding.wizard.done.silent.title', lines: [['onboarding.wizard.done.silent.text', names(readiness.silent)]], finished: 'onboarding.wizard.completed.silent' };
   if (readiness.state === 'steward') return { title: 'onboarding.wizard.done.steward.title', lines: [['onboarding.wizard.done.steward.text']], fixLabel: 'onboarding.wizard.done.steward.pick', finished: 'onboarding.wizard.completed.steward' };
@@ -344,7 +344,7 @@ function buildDonePage({ el, t, view, asking, onAsk, onConnect, playbooks, openT
   for (const [key, params] of view.lines) wrap.append(el('p', 'onboard-wiz-step-hint muted', t(key, params)));
   if (!view.ready) {
     const row = el('div', 'onboard-wiz-path');
-    const add = (className, key, onclick) => { const node = el('button', className, t(key, { model: view.ask?.model, provider: view.ask?.provider.label || view.ask?.provider.id })); node.type = 'button'; node.disabled = asking; node.onclick = onclick; row.append(node); };
+    const add = (className, key, onclick) => { const node = el('button', className, t(key, { model: view.ask?.model, provider: view.service })); node.type = 'button'; node.disabled = asking; node.onclick = onclick; row.append(node); };
     if (view.ask) add('primary onboard-wiz-ask', asking ? 'onboarding.wizard.done.asking' : 'onboarding.wizard.done.ask', () => onAsk(view.ask));
     add((view.ask ? 'file-label' : 'primary') + ' onboard-wiz-connect', view.fixLabel || 'onboarding.wizard.done.connect', onConnect);
     wrap.append(row);
@@ -418,12 +418,12 @@ export function createOnboardingWizardDomain({
   el = (tag) => ({ tag }),
   t = key => key,
   tCount = (key, count) => t(key + '.other', { count }),
-  autoSelf = () => false,
+  autoSelf = () => false, serviceName = undefined,   // serviceName: model-catalog.js, for the saved services
   toast = () => {},
   apiErrText = error => String((error && error.message) || error || ''),
   getLocale = () => 'zh-CN',
   setLocale = async locale => locale,
-  providerDraftFromPreset = null,
+  providerDraftFromPreset = null, nameService = null,
   // 2026-10:按地址收拾草稿(剥端点后缀、地址明显是 Anthropic / Responses 时补协议)—— 与设置页同一实现,由 provider-settings.js 注入。
   normalizeProviderDraftEndpoint = null,
   // 「测试连接」失败文案:按服务端稳定 code(provider.test_*)取本地化句子,与设置页同一个函数(provider-settings.js 的 providerTestErrorText)。
@@ -634,7 +634,7 @@ export function createOnboardingWizardDomain({
       render();
     }
 
-    const readiness = () => onboardingReadiness(state.config, wiz.known), doneView = () => onboardingDoneView(readiness(), commandLine());
+    const readiness = () => onboardingReadiness(state.config, wiz.known), doneView = () => onboardingDoneView(readiness(), commandLine(), serviceName);
     const onward = () => goto(wiz.fromEnd === currentStepId() ? ONBOARDING_STEP_IDS.length : 1);
 
     function render() {
@@ -929,7 +929,7 @@ export function createOnboardingWizardDomain({
       const reuse = reusableProviderFor(providers, preset && preset.id, form.baseUrl, comparableUrl);
       const draft = reuse ? { ...reuse, models: asArray(reuse.models).map(m => ({ ...m })) } : (typeof providerDraftFromPreset === 'function' ? providerDraftFromPreset(preset, existing) : null);
       if (!draft) return null;
-      draft.baseUrl = form.baseUrl;
+      draft.baseUrl = form.baseUrl; if (!reuse) nameService?.(draft, preset, providers);   // 新界面：名字用地址的主机名
       if (typeof normalizeProviderDraftEndpoint === 'function') normalizeProviderDraftEndpoint(draft);
       if (form.answered && form.answered.baseUrl === form.baseUrl) draft.apiStyle = form.answered.apiStyle;
       if (!reuse || form.apiKey) draft.apiKey = form.apiKey;

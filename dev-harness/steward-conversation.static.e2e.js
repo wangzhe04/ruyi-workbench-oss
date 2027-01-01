@@ -105,7 +105,7 @@ const mod = await import(pathToFileURL(path.join(PUBLIC, 'js', 'steward-conversa
 // 2026-12-22 重钉：2 → 6（用户「给出的按钮似乎和说的不对，尤其按钮多的时候」）。121-K6b 只收了**渲染层**
 // 那一处 slice，后端照旧给三枚，多的那一枚在 renderActs 里被切掉 —— 正是病根。
 ok(mod.STEWARD_ACTS_MAX === 6, `B1 STEWARD_ACTS_MAX === 6（与后端 13m 同一个数；修前这里 2、后端 3，第三枚被悄悄丢掉；实测 ${mod.STEWARD_ACTS_MAX}）`);
-ok(/const said = Array\.isArray\(acts\) \? acts : \[\], list = said\.filter\(shown\)\.slice\(0, STEWARD_ACTS_MAX\);/.test(conversation),
+ok(/function actsDrawn\(acts, reply, visible = \(\) => true\) \{\n {2}return .*\.slice\(0, STEWARD_ACTS_MAX\);\n\}/.test(conversation) && /list = actsDrawn\(said, reply, visible\);/.test(conversation),
   'B2 渲染 acts 时按 STEWARD_ACTS_MAX 截断');
 ok(fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'src', '13m-steward-runner-base.js'), 'utf8').includes('const STEWARD_ACTS_MAX = 6;'), 'B2a 前后端是同一个上限');
 const primarySites = (conversation.match(/'is-primary'/g) || []).length;   // 只该出现在常量声明那一行
@@ -676,7 +676,8 @@ ok(/deliverableCache\.set\(key, task\);/.test(conversationCode)
 // 3.4：model-choice.js 是纯函数叶子（设置里选没选过模型，和服务端 02e 同一套规则），「还没给管家选模型」那句靠它。
 // 3.4 (170-7 / 170-9): steward-away.js draws what the person is told when they come back, and earlier talk; it imports leaves only and sends nothing by itself.
 // 4.0：回执中的协议名称复用 provider-api-styles.js 的纯函数登记表，不向服务商发请求。
-const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './look-return.js', './look.js', './model-choice.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './provider-api-styles.js', './steward-away.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-quiet-line.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
+// 4.0：'./model-catalog.js' 只借 serviceName —— 失败那句里的服务商名，两家同名时带主机名，和模型菜单、左栏同一个写法。
+const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './look-return.js', './look.js', './model-catalog.js', './model-choice.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './provider-api-styles.js', './steward-away.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-quiet-line.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
 const conversationImports = [...conversation.matchAll(/^import .* from '([^']+)';/gm)].map(match => match[1]);
 ok(JSON.stringify([...new Set(conversationImports)].sort()) === JSON.stringify(CONVERSATION_IMPORTS),
   `P10 import 仅登记的本域内相对路径，含共享设置回执和递话恢复叶子（实测 ${JSON.stringify([...new Set(conversationImports)].sort())}）`);

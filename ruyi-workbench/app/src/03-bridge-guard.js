@@ -408,18 +408,20 @@ async function assertFileAccessCeiling(targets) {
   }
   ceiling.assertCurrent();
 }
-// The second folder of a thread, filled by 03ab: has(session); root(session, config, toWrite) '' or its real path; covers(target, session, config) it counts
-// like the thread's own folder; refuses(target, session, config, whole) '' or why nothing is written there; earlier(session) for taking back changes.
-// For the engines: forClaude(session, config, given) { dirs, deny }; named(session, config, text) a command works there; note(session, config, words).
+// The additional folders of a thread, filled by 03ab: has(session); roots(session, config, toWrite, target) their real paths, with target only those around
+// it; covers(target, session, config) it counts like the thread's own folder; refuses(target, session, config, whole) '' or why nothing is written there;
+// earlier(session, target) for taking back changes. For the engines: forClaude(session, config, given) { dirs, deny }; namedRoots(session, config, text, cwd)
+// where a command works; note(session, config, words).
 const SecondFolderHooks = {};
-function fileAllowedRoots(session, config) {
+// target: the real path that is asked about. A thread can have many folders, and those that do not hold it need not be looked at.
+function fileAllowedRoots(session, config, target) {
   const roots = [];
   const push = p => {
     if (typeof p !== 'string' || !p.trim()) return;
     try { roots.push(path.resolve(p.trim())); } catch { /* skip unresolvable */ }
   };
   if (session && typeof session.cwd === 'string') push(session.cwd);
-  push(SecondFolderHooks.root?.(session, config));
+  for (const at of SecondFolderHooks.roots?.(session, config, false, target) || []) push(at);
   if (config && typeof config.defaultWorkspace === 'string') push(config.defaultWorkspace);
   for (const w of (config && Array.isArray(config.recentWorkspaces) ? config.recentWorkspaces : [])) push(w);
   // v2.7 (workspace permissions): trusted workspaces with read access also join the read-root set.
@@ -438,14 +440,14 @@ function fileAllowedRoots(session, config) {
 // is also writable — this is what lets a non-current but explicitly-trusted workspace be written to.
 // recentWorkspaces are intentionally read-only here (LRU history, not an explicit grant). allowOutsideWorkspace
 // bypasses this entire set.
-function workspaceWriteRoots(session, config) {
+function workspaceWriteRoots(session, config, target) {
   const roots = [];
   const push = p => {
     if (typeof p !== 'string' || !p.trim()) return;
     try { roots.push(path.resolve(p.trim())); } catch { /* skip unresolvable */ }
   };
   if (session && typeof session.cwd === 'string') push(session.cwd);
-  push(SecondFolderHooks.root?.(session, config, true));
+  for (const at of SecondFolderHooks.roots?.(session, config, true, target) || []) push(at);
   push(dataRoot());
   for (const w of (config && Array.isArray(config.workspaces) ? config.workspaces : [])) {
     if (w && typeof w === 'object' && w.write !== false) push(w.path);
@@ -691,7 +693,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'model-sight.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'model-sight.json', 'service-states.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -822,7 +824,6 @@ async function guardWorkspacePath(rawPath, session, config, opts) {
   if (!rawPath || !path.isAbsolute(rawPath)) return { ok: false, code: 'bad-path', error: '路径必须是绝对路径' };
   const targetRaw = path.resolve(rawPath);
   const target = normalizeGuardPath(targetRaw);
-  const roots = fileAllowedRoots(session, config);
   // 安全走查 W1:非本机 UNC 在任何 I/O(下面的 realpath 会去连对方主机)之前按「不在工作区」拒,除非它落在用户配置的 UNC 工作区里。
   if (await remoteUncDenialResolved([String(rawPath), targetRaw, target], session, config)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR };
   const resolved = await resolveContainmentPath(targetRaw);
@@ -836,7 +837,7 @@ async function guardWorkspacePath(rawPath, session, config, opts) {
   if (opts?.results && await madeForProject(target, real, { session }, config)) return { ok: true, absPath: real };
   if (isSensitiveDataPath(target) || isSensitiveDataPath(real)) return { ok: false, code: 'not-allowed', error: '该路径属于应用内部数据,已禁止访问' };
   if (await isSensitiveHardlinkAlias(real)) return { ok: false, code: 'not-allowed', error: '该路径属于应用内部数据,已禁止访问' };   // 安全走查 S7:硬链接别名
-  const realRoots = await Promise.all(roots.map(r => realpathForContainment(r)));
+  const realRoots = await Promise.all(fileAllowedRoots(session, config, real).map(r => realpathForContainment(r)));
   if (!pathWithinAnyRoot(real, realRoots)) return { ok: false, code: 'not-allowed', error: '路径不在允许的工作区内' };
   return { ok: true, absPath: real };
 }
@@ -1470,7 +1471,7 @@ async function guardFileToolPath(rawPath, ctx, opts) {
     // The actual private destination already passed local-medium proof and every
     // hard floor. Unrelated roots here serve logging only, never authorization.
     if (privateOriginal) return { ok: true, absPath: real };
-    const roots0 = fileAllowedRoots(session, config);
+    const roots0 = fileAllowedRoots(session, config, real);
     const realRoots0 = await Promise.all(roots0.map(r => realpathForContainment(r)));
     if (!pathWithinAnyRoot(real, realRoots0)) logEvent({ kind: 'workspace_boundary', tool, op: write ? 'write' : 'read', decision: wideWrite ? 'allow-wide-mode' : 'allow-config', pathLen: abs.length });
     return { ok: true, absPath: real };
@@ -1478,8 +1479,8 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // opts.rootSet === 'read':写,但包含判定用读根集合(外加 defaultWorkspace / recentWorkspaces / 读授权工作区)——
   // 只给检查点回滚用(安全审计 #8):bridged 写快照当初按读根集合(guardWorkspacePath)入账,回滚写回同一处要认得它;
   // 三层硬地板与受保护数据照旧先拦。
-  const roots = (write && !(opts && opts.rootSet === 'read')) ? workspaceWriteRoots(session, config) : fileAllowedRoots(session, config);
-  if (write && opts?.rootSet === 'read') roots.push(...SecondFolderHooks.earlier?.(session) || []);
+  const roots = (write && !(opts && opts.rootSet === 'read')) ? workspaceWriteRoots(session, config, real) : fileAllowedRoots(session, config, real);
+  if (write && opts?.rootSet === 'read') roots.push(...SecondFolderHooks.earlier?.(session, real) || []);
   const realRoots = [];
   if (privateOriginal) {
     // One matching current grant is sufficient. Do not probe unrelated configured
@@ -1591,8 +1592,9 @@ const CLI_WRITE_TOOLS = Object.freeze(['Write', 'Edit', 'MultiEdit', 'NotebookEd
 function gitBashPathToWindows(value) {
   return process.platform === 'win32' && /^\/[A-Za-z](?:\/|$)/.test(value) ? value[1].toUpperCase() + ':' + value.slice(2).replaceAll('/', '\\') : value;
 }
+const cliWritePaths = input => ['file_path', 'notebook_path', 'path', 'filePath'].map(key => input && input[key]).filter(value => typeof value === 'string' && value.trim()).map(value => gitBashPathToWindows(value.trim()));
 async function cliWriteTarget(input, ctx, tool) {
-  const targets = ['file_path', 'notebook_path', 'path', 'filePath'].map(key => input && input[key]).filter(value => typeof value === 'string' && value.trim()).map(value => gitBashPathToWindows(value.trim()));
+  const targets = cliWritePaths(input);
   let alwaysAsk = !targets.length, runs = false;
   const session = ctx && ctx.session || null;
   for (const target of targets) {
@@ -1613,6 +1615,80 @@ async function cliWriteTarget(input, ctx, tool) {
     } catch { alwaysAsk = true; }
   }
   return alwaysAsk ? { alwaysAsk: true, ...(runs ? { runs: true } : {}) } : {};
+}
+// What Claude Code asks in every permission mode before it changes a file, while the thread has something read only (05a): '' or why it may not. Asked about are its
+// own tools that change files, and the tools of a connector that it runs itself, by the gate that they pass elsewhere (bridgedWriteSwitchGate).
+// It is judged by where the name leads, not by how it is written. A place nobody can follow is refused, for it may be such a folder; so are Ruyi's own data, where
+// it is kept what is read only, and the settings of Claude Code, which could take the question away or send a change elsewhere after it was asked about.
+// ctx: { session, sessionId, config, given: the folders the program was started with }.
+const CLI_CHECK_FAILED = '没能查清这个位置能不能改，所以没有写入。请再试一次。 / It could not be checked whether this place may be changed, so nothing was written. Try again.';
+const CLI_PLACE_UNKNOWN = '看不出这个名字通向哪里，而这条对话有只能看的文件夹，所以没有写入。请用普通的完整路径（盘符开头）再试；不要换命令绕过去。 / It cannot be told where this name leads, and this conversation has a read only folder, so nothing was written. Use the ordinary full path with its drive letter; do not go around it with a command.';
+const CLI_OWN_DATA = '这里是如意自己的数据（对话、设置、只看的文件夹记在这里），不写入。 / This is Ruyi\'s own data, which also keeps what is read only. Nothing is written there.';
+const CLI_SETTINGS = '这里放的是 Claude Code 的设置，或者它会自动运行的命令（hooks）。这条对话有只能看的文件夹，所以不在这里改。要改，请用户自己动手；不要换命令绕过去。 / This holds settings of Claude Code, or commands that it runs by itself (hooks). This conversation has a read only folder, so it is not changed here. The user can change it by hand; do not go around it with a command.';
+// Settings, and what brings a hook: a plugin, or `hooks` in the header of a skill, an agent or a command. A header is judged as it is after the change.
+async function isClaudeSetting(place, tool, input) {
+  let name = normalizeAutoexecPath(place);
+  const own = [process.env.CLAUDE_CONFIG_DIR, agentCliHomes().claude].filter(Boolean).flatMap(dir => [dir, realPathOrSame(dir)]).map(normalizeAutoexecPath).find(dir => name.startsWith(dir + '/'));
+  if (own) name = '/.claude' + name.slice(own.length);
+  if (/(?:^|\/)\.claude\/settings(?:\.local)?\.json$|(?:^|\/)\.claude\.json$|\/\.claude\/(?:.*\/)?(?:\.claude-plugin\/|hooks\/[^/]*\.json$)|\/\.claude\/plugins\/.*\.json$/.test(name)) return true;
+  if (own && /^\/\.claude\/[^/]*\.json$/.test(name)) return name !== '/.claude/keybindings.json';
+  if (!/\/\.claude\/(?:skills|agents|commands|plugins)\/.*\.md$/.test(name)) return false;
+  const brings = text => /hooks|\\(?:[xu0]|\r?\n)/i.test(text), header = text => /^\uFEFF?\s*---[^\n]*\n([\s\S]*?)(?:\n---[ \t]*(?:\r?\n|$)|$)/.exec(text)?.[1] || '';
+  if (typeof input?.content === 'string') return brings(header(input.content));
+  let text = await fsp.readFile(place, 'utf8').catch(() => '');
+  for (const { old_string: was, new_string: now } of Array.isArray(input?.edits) ? input.edits : [input || {}]) {
+    if (typeof was !== 'string' || typeof now !== 'string' || was && !text.includes(was) && brings(now)) return true;
+    text = was ? text.replaceAll(was, () => now) : now + text;
+  }
+  return brings(header(text));
+}
+async function cliHeldWrite({ tool_name: tool, tool_input: input, cwd }, ctx) {
+  if (!CLI_WRITE_TOOLS.includes(tool)) {
+    const beside = isDesktopComponentTool(tool, ctx.config) && bridgedWriteRelativePathArg(tool, input || {});
+    return beside ? `desktop/document writes require an absolute path; '${beside}' is relative` : (await bridgedWriteSwitchGate(tool, input, ctx))?.error || '';
+  }
+  const names = cliWritePaths(input), base = typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : ctx.session?.cwd || '.';
+  // Without a drive (\work\a.txt) the program opens it on the drive it was started on, which need not be the one it works on by now: wherever something is kept, it counts.
+  const roots = [...new Set([base, ctx.session?.cwd || '.', dataRoot(), ...SecondFolderHooks.places(ctx.session)].map(at => path.parse(path.resolve(at)).root))];
+  const places = names.flatMap(name => [name, ...windowsSpellings(name), ...windowsSpellings(name).map(one => one.replace(/^\\\\wsl(?:\$|\.localhost)\\[^\\]+\\mnt\\([a-z])(?=\\|$)/i, '$1:\\'))])
+    .flatMap(name => (/^[\\/](?![\\/])/.test(name) ? roots : [base]).map(from => normalizeGuardPath(path.resolve(from, name))));
+  let no = names.length && !names.some(name => /^[A-Za-z]:(?![\\/])/.test(name)) ? '' : CLI_PLACE_UNKNOWN;   // C:a.txt counts from a folder that only the program knows
+  for (const at of new Set(places)) no ||= await cliHeldPlace(at, ctx, tool, input);
+  if (no) logEvent({ kind: 'workspace_boundary', tool: 'cli_' + tool, op: 'write', decision: 'deny-second-folder', pathLen: names.join('').length });
+  return no;
+}
+// What 05a needs for it. args: of the person for the program. ctx(): as above, asked anew for every change. names: what may no longer run once it cannot ask any more.
+const cliWriteCheck = (config, args, ctx) => ({ tools: `^(?:${CLI_WRITE_TOOLS.join('|')}|mcp__(?!${RUYI_MCP_SERVER_ID}__).+)$`, failed: CLI_CHECK_FAILED, judge: async call => cliHeldWrite(call, await ctx()),
+  names: [...CLI_WRITE_TOOLS, ...['ai-computer-control', ...(config?.externalMcpServers || []).filter(isEquivalentDesktopAccServer).map(entry => entry.id)].map(id => 'mcp__' + String(id).replace(/[^\w-]/g, '_'))],
+  env: (args || []).some(arg => String(arg).trim() === '--bare') || /^(?:1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SIMPLE || '') ? null : { CLAUDE_CODE_SIMPLE: '0', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' } });
+async function cliHeldPlace(at, { session, config, given }, tool, input) {
+  // Another computer is asked only when the person works there (as in guardFileToolPath). What is read only is always on this one.
+  if (await remoteUncDenialResolved([at], session, config)) return UNC_DENIED_ERROR;
+  const named = uncHostAndPath(at);
+  if (named && !uncIsLocalHost(named.host)) return '';
+  const found = await resolveContainmentPath(at), real = normalizeGuardPath(found.path), net = uncHostAndPath(real);
+  await ensureDataRootReal();
+  if ([at, real].some(place => isSensitiveDataPath(place) || isWriteProtectedDataPath(place))) return CLI_OWN_DATA;
+  for (const place of new Set([at, real])) if (await isClaudeSetting(place, tool, input)) return CLI_SETTINGS;
+  const held = SecondFolderHooks.refuses(real, session, config) || SecondFolderHooks.taken(real, session, config, given);
+  if (held) return held;
+  // Nothing on the way could be opened, though the drive can be.
+  if (found.unresolvable || !found.resolved && await fsp.realpath(path.parse(at).root).then(() => true, () => false)) return CLI_PLACE_UNKNOWN;
+  return net && await cliShareUnknown(at, real, net.host, session, config) ? UNC_DENIED_ERROR : '';
+}
+// A share, of this computer or through a link or a drive letter: what lies behind it cannot be compared. Free are a drive letter for another computer and the folders
+// that the person works in. One of those on a computer that does not answer is not waited for.
+async function cliShareUnknown(at, real, host, session, config) {
+  const letter = /^[A-Za-z]:[\\/]/.exec(at);
+  if (letter && !hostIsThisComputer(host) && uncHostAndPath(await realpathForContainment(letter[0]))) return false;
+  const inside = root => Promise.race([realpathForContainment(root), new Promise(resolve => setTimeout(resolve, 3000, root).unref())]).then(place => pathWithinRoot(real, normalizeGuardPath(place)));
+  if (session?.cwd && await inside(session.cwd)) return false;
+  return !(await Promise.all(workspaceWriteRoots(session, config, real).map(inside))).includes(true);
+}
+// uncIsLocalHost and more: this computer under an address or a longer name of its own. Only for refusing: what uncIsLocalHost says is let through elsewhere.
+function hostIsThisComputer(host) {
+  const at = host.endsWith('.ipv6-literal.net') ? host.slice(0, -17).replace(/s[^s]*$/, '').replace(/-/g, ':') : host;
+  return uncIsLocalHost(host) || /^127\./.test(at) || at.split('.')[0] === os.hostname().toLowerCase() || Object.values(os.networkInterfaces()).flat().some(one => one.address.toLowerCase() === at);
 }
 // 安全修复(审计 A②):桥接(ACC 等)的【读文件内容】族工具走与原生 file_read 同一道读边界。
 // 修前 read_file / list_directory / file_info / ocr_image 在 read 档(任何权限模式都零弹窗放行),却从不经
@@ -1650,12 +1726,19 @@ function bridgedCallWriteTargets(bridgedName, args) {
   return (Array.isArray(steps) ? steps : []).flatMap(step => step && typeof step === 'object'
     ? collectBridgedWriteTargets(step.tool || step.name, { ...step.arguments, ...step.args }) : []);
 }
+// What a name means to Windows where Node reads it in another way: dots and spaces at the end of a name fall away, \??\ is \\?\, \\;<driver>\ goes as well, and \\<this
+// computer under any name>\C$ is C:. The desktop component opens it as Windows does.
+function windowsSpellings(written) {
+  if (process.platform !== 'win32') return [];
+  const at = written.replace(/\//g, '\\').replace(/^\\\?\?\\/, '\\\\?\\').replace(/^\\\\[?.]\\(?:Global\\)?UNC\\/i, '\\\\').replace(/^\\\\(?:;[^\\]*\\)+/, '\\\\').replace(/^\\\\[^\\?.][^\\]*\\([a-z])\$(?=\\|$)/i, '$1:\\');
+  return [at, at.split('\\').map(part => (/^\.{1,2}$/.test(part) ? part : part.replace(/[. ]+$/, ''))).join('\\')];
+}
 async function bridgedWriteSwitchGate(bridgedName, args, ctx) {
   const targets = bridgedCallWriteTargets(bridgedName, args);
   if (!targets.length) return null;
   const config = ctx && ctx.config ? ctx.config : await readConfig().catch(() => ({}));
-  for (const target of targets) {
-    const abs = normalizeGuardPath(path.resolve(target.path)), off = await switchedOffWriteFolder(abs, '', ctx, config, realpathForContainment, target.mode === 'delete');
+  for (const target of targets) for (const abs of new Set([target.path, ...windowsSpellings(target.path)].map(at => normalizeGuardPath(path.resolve(at))))) {
+    const off = await switchedOffWriteFolder(abs, '', ctx, config, realpathForContainment, target.mode === 'delete');
     const held = off ? switchedOffWriteError(off) : SecondFolderHooks.has?.(ctx?.session) && !uncHostAndPath(abs)   // another computer is not asked: such a folder is always here
       ? SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(abs)), ctx.session, config, target.mode === 'delete') : '';
     if (!held) continue;

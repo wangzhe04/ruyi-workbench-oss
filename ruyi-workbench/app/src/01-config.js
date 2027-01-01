@@ -40,7 +40,8 @@ function defaultConfig() {
     // 123-N2(用户 2026-09-13 真机:「新开线程会默认开 Kimi code cli,我希望改成默认上一次用的」):
     // 新线程的缺省引擎【不再写死跟全局】。'last' = 跟「上一次用的」(见 lastUsedEngineRoute),
     // 'global' = 老行为(跟 activeProvider / agentCliType / model 那三项全局设置)。默认 'last'。
-    newThreadEngine: 'last',      // last | global
+    // 'fixed' (4.0) = always the one in newThreadRoute, whatever a thread has used since and whatever the settings name for work in the background.
+    newThreadEngine: 'last', newThreadRoute: null,      // last | global | fixed
     // 「上一次用的引擎路由」。**只记用户自己的选择与用户自己发起的回合**(线程头切引擎 = 02 的
     // applySessionMetaPatch;工作台发起的回合 = 10 的 runSessionTurn source==='http'),管家/调度器
     // 派出去的回合一概不记 —— 那不是用户的意思表示。形状与会话头上的 engineRoute 逐字一致
@@ -68,6 +69,8 @@ function defaultConfig() {
     allowDesktopTools: true,
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
+    desktopSharing: false,            // 4.0: windows, mouse and keyboard are the person's until they hand them over (13by; utils/sharing.py of the component)
+    desktopPresenting: false,         // 4.0: others may see the screen: nothing comes up, sounds or moves there
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
     // UI language preference. `auto` is resolved to the browser language on first successful UI boot,
@@ -437,6 +440,10 @@ function defaultConfig() {
     // 正文命中永久豁免而停下来问时,管家在十道闸(06i stewardExemptDelegationVerdict)全过、并写下理由的前提下
     // 替用户放行。**默认开**(用户拍板),设置页可关;管家自己改不了(06i 的 forbidden 档,不是 confirm)。
     stewardExemptDelegationV1: true,
+    // 4.0: how far the steward may go: careful / usual / free. 'usual' is what he did before there was a choice. Only the person changes it (06k, 06i).
+    stewardRightsV1: 'usual',
+    // The single switches that the person has switched off since choosing 'free'. The switches themselves keep what was chosen for 'usual'; 06k keeps this list.
+    stewardRightsOffV1: [],
     // 第 117 波 117l(27 号文 §11.9 D7;用户 2026-09-07 走查第 7 条「设置的管家页里可以默认配置新开线程
     // 的端点和模型:一个针对复杂任务的强模型、一个简单任务的快速模型」):管家新开线程时按 tier 选端点。
     // 两档都留空 = 全部跟随全局主端点(= 116a 起的既有行为,存量用户零变化)。判定单点在 06i 的
@@ -652,6 +659,23 @@ function sanitizeLastUsedEngineRoute(rawRoute) {
     return { engine: 'agent', agentCliType: normalizeAgentCliType(rawRoute.agentCliType), model };
   }
   return null;
+}
+
+// The model that new threads are fixed to. A service that is gone, a retired program or one that was put away cannot answer them: then they begin
+// with the last one used again, as if nothing had been fixed. A model that was taken off the list of its service gives way to the one the service has now.
+// A version before 4.0 does not know 'fixed': it writes 'last' and leaves the route where it is. Here whoever chooses 'last' takes the route away with it
+// (06k settleNewTaskModel), so the two together mean that the person has been back in such a version, and the choice holds again.
+function settleNewThreadRoute(config) {
+  const was = JSON.stringify([config.newThreadEngine, config.newThreadRoute ?? null]);
+  if (config.newThreadEngine === 'last' && config.newThreadRoute) config.newThreadEngine = 'fixed';
+  const fixed = config.newThreadEngine === 'fixed' ? sanitizeLastUsedEngineRoute(config.newThreadRoute) : null;
+  const service = fixed?.engine === 'openai' ? config.providers.find(p => p.id === fixed.providerId) : null, gone = service?.hiddenModels || [];
+  if (fixed?.model && gone.includes(fixed.model)) fixed.model = gone.includes(service.model) ? '' : service.model || '';
+  const there = fixed && (fixed.engine === 'openai' ? Boolean(service)
+    : !agentCliRetired(fixed.agentCliType) && !(config.useClaudeCode === false && isClaudeCodeRoute(fixed)));
+  config.newThreadRoute = there ? fixed : null;
+  if (config.newThreadEngine === 'fixed' && !there) config.newThreadEngine = 'last';
+  return JSON.stringify([config.newThreadEngine, config.newThreadRoute]) !== was;
 }
 
 // ── 128a(48 号文 §2):配置只落「改过的键」 ─────────────────────────────────────────────────────
@@ -873,9 +897,10 @@ function settleRetiredDefaults(config, explicit) {
 
 // What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
 function normalizeDesktopStop(config) {
-  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc', pause = config.desktopPauseOnPerson === true;
-  if (config.desktopStopKey === key && config.desktopPauseOnPerson === pause) return false;
-  Object.assign(config, { desktopStopKey: key, desktopPauseOnPerson: pause });
+  const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc';
+  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])) };
+  if (Object.keys(clean).every(name => config[name] === clean[name])) return false;
+  Object.assign(config, clean);
   return true;
 }
 
@@ -950,7 +975,7 @@ function normalizeConfig(raw, opts = {}) {
     changed = true;
   }
   // 123-N2:新线程缺省引擎的两个字段。
-  if (!['last', 'global'].includes(config.newThreadEngine)) {
+  if (!['last', 'global', 'fixed'].includes(config.newThreadEngine)) {
     config.newThreadEngine = 'last';
     changed = true;
   }
@@ -1065,11 +1090,18 @@ function normalizeConfig(raw, opts = {}) {
     }
     config.providers = clean;
     if (!Array.isArray(raw && raw.providers) || JSON.stringify(config.providers) !== JSON.stringify(raw.providers)) changed = true;
+    // The id of a removed service is not free: a role, a template, a thread or a run that chose it would go to whatever service gets that id next,
+    // without a word. The page leaves these out when it names a new service (public/js/provider-settings.js providerDraftFromPreset).
+    const before = Array.isArray(config.usedProviderIds) ? config.usedProviderIds.filter(id => id && typeof id === 'string') : [];
+    const used = [...new Set([...before, ...clean.map(p => p.id).filter(id => !id.startsWith('toolbox-'))])];
+    if (used.length > before.length) changed = true;
+    if (used.length) config.usedProviderIds = used; else delete config.usedProviderIds;   // a record of the program, not a setting: it is in no list of defaults
   }
   if (typeof config.activeProvider !== 'string') { config.activeProvider = ''; changed = true; }
   if (config.activeProvider && config.activeProvider !== 'claude-cli' && !config.providers.some(p => p.id === config.activeProvider)) {
     config.activeProvider = ''; changed = true;
   }
+  if (settleNewThreadRoute(config)) changed = true;
   // Generation is opt-in. A missing endpoint never falls back to the chat provider.
   {
     const routes = {}, profiles = new Map();
@@ -1534,6 +1566,14 @@ function normalizeConfig(raw, opts = {}) {
   {
     const b = config.stewardExemptDelegationV1 !== false;
     if (b !== config.stewardExemptDelegationV1) { config.stewardExemptDelegationV1 = b; changed = true; }
+  }
+  // 4.0: a level nobody knows is 'usual', never 'free'. The list belongs to 'free' alone.
+  {
+    const level = STEWARD_RIGHTS_LEVELS.includes(config.stewardRightsV1) ? config.stewardRightsV1 : 'usual';
+    if (level !== config.stewardRightsV1) { config.stewardRightsV1 = level; changed = true; }
+    const given = level === 'free' && Array.isArray(config.stewardRightsOffV1) ? config.stewardRightsOffV1 : [];
+    const off = STEWARD_RIGHTS_SWITCHES.filter(name => given.includes(name));
+    if (JSON.stringify(off) !== JSON.stringify(config.stewardRightsOffV1)) { config.stewardRightsOffV1 = off; changed = true; }
   }
   // 第 117 波 117l(27 号文 §11.9 D7):新开线程的两档端点/模型。形状归一 —— 缺键补空、非对象整体回默认、
   // 未知键丢弃;providerId ≤120、model ≤160(与 stewardProviderId/stewardModel 同一口径),两者都 trim。
@@ -2537,6 +2577,7 @@ function mutateConfig(mutator, options = {}) {
     const repairStamp = configRepairStamps.get(current);
     const next = await writeConfig(Object.prototype.hasOwnProperty.call(d, 'next') ? d.next : current, before,
       repairStamp ? { ...options, credentialRepairStamp: repairStamp } : options);
+    ServiceStateHooks.saved?.(before, next);
     ActivityHooks.settingsChanged(before, next, options.by || 'ruyi');   // by: who wants it, when it is not Ruyi by itself
     return { ok: true, config: next, value: d.value };
   });
@@ -2789,6 +2830,7 @@ async function syncMcpServersToClaudeNow(config, over, takeAllOut = false) {
     // Settings that could not be read come as empty ones: they say nothing about what was removed.
     if (!config.claudePath || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return;
     const waiting = await restoreClaudeDesktopEntry(config);
+    if (!takeAllOut) await awaitDesktopMcpKnown(config);
     var servers = (takeAllOut ? [] : resolveExternalMcpServers(config)).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
@@ -3069,9 +3111,9 @@ function resolveClaudeLauncher(launcher) {
     if ((Date.now() - hit.at) >= CLAUDEPATH_CACHE_MS) refreshInBackground('launcher:' + p, () => resolveClaudeLauncherAsync(launcher, { force: true }));
     return hit.value;
   }
-  if (bootCliPathProbes?.beforeListen) {
-    // Preserve the configured launcher until its real executable check completes.
-    // This is only a boot view; post-listen config reads wait for the async check.
+  if (bootCliPathProbes) {
+    // A running server never starts the check here. Preserve the configured launcher until its real
+    // executable check completes; config reads that follow wait for the async check.
     rememberClaudeLauncher(p, launcher);
     queueBootCliPathProbe(() => resolveClaudeLauncherAsync(launcher, { force: true }));
     return launcher;
@@ -3232,6 +3274,13 @@ function detectClaudePath() {
 // v1.0-S7: let a settings save / explicit "re-detect CLI" action force a fresh probe (e.g. the user just
 // installed the CLI). Exported for the doctor/status path — a no-op if never called.
 function invalidateClaudePathCache() { _claudePathProbe = null; _cliProbeGeneration += 1; }
+// 服务在跑时的「重新找一遍」:找的途中别人照旧拿到上一次的结果,找完换上。清成 null 会让下一次读配置同步地起一轮 CLI。
+async function redetectClaudePath() {
+  const generation = ++_cliProbeGeneration;
+  if (_claudePathProbe) _claudePathProbe.at = Date.now();   // 找的途中不再另起一趟过期重探
+  const value = await detectClaudePathUncachedAsync();
+  if (generation === _cliProbeGeneration) _claudePathProbe = { at: Date.now(), value };
+}
 
 // Agent CLI 类型登记表 AGENT_CLI_TYPES 与归一 normalizeAgentCliType / isAgentCliType 在 01f-agent-cli-types.js(零出边,
 // 02e 也要用)。登记项里要用本模块实现的钩子,经下面这个宿主拿 —— 01f 自己不引用 01 的符号。
@@ -3363,6 +3412,7 @@ async function agentCliLauncherUsable(command) {
   return true;
 }
 function invalidateAgentCliPathCaches() { invalidateClaudePathCache(); _agentCliLauncherOk.clear(); _agentCliLauncherPresent.clear(); }
+async function refreshAgentCliPaths() { _agentCliLauncherOk.clear(); _agentCliLauncherPresent.clear(); await redetectClaudePath(); }
 
 // Claude Code normally writes UTF-8, but its Windows launcher can forward a local
 // command failure in the active ANSI code page.  Decode GB18030 only after UTF-8
@@ -3763,6 +3813,14 @@ function pickPython(repoRoot, desktopEnv, options = {}) {
   if (selectionPlan.hit) return selectionPlan.value;
   // 128f-③:「只读缓存」模式(desktopMcpDetectionPending)下缓存未命中只记一笔、不探 —— 调用方据此知道「探测还在飞」。
   if (desktopMcpCacheOnlyDepth > 0) { desktopMcpCacheMissed = true; return null; }
+  // 在跑着的服务里这一支永远不自己探(spawnSync 每个候选最长 5 s,整个服务跟着停):交给后台那一趟,先答上一次的结果;
+  // 一次都还没找完就记一笔「还在找」。要当场答案的调用方先 await ensureDesktopMcpWarm。
+  if (bootCliPathProbes && !selectionPlan.bypassCache) {
+    void pickPythonAsync(repoRoot, desktopEnv, options).catch(() => {});
+    const last = desktopPythonCache.get(selectionPlan.cacheKey);
+    if (!last) desktopMcpCacheMissed = true;
+    return last ? last.value : null;
+  }
   const probe = typeof options.probe === 'function' ? options.probe : probeDesktopPython;
   const picker = desktopPythonPicker();
   for (const raw of selectionPlan.candidates) {
@@ -3774,9 +3832,19 @@ function pickPython(repoRoot, desktopEnv, options = {}) {
 }
 // 与 pickPython 逐行同形的异步版:同一张计划、同一个 picker、同一处写缓存,只有「怎么问那发 python」
 // 不同。写进的缓存就是同步那支读的那两张,所以预热一趟之后同步调用者一发探针都不用付。
+const desktopPythonSearches = new Map();   // cacheKey -> 正在找的那一趟:同时来问的几方共用它
 async function pickPythonAsync(repoRoot, desktopEnv, options = {}) {
   const selectionPlan = desktopPythonSelectionPlan(repoRoot, desktopEnv, options);
   if (selectionPlan.hit) return selectionPlan.value;
+  if (selectionPlan.bypassCache) return searchDesktopPython(selectionPlan, desktopEnv, options);
+  let search = desktopPythonSearches.get(selectionPlan.cacheKey);
+  if (!search) {
+    search = searchDesktopPython(selectionPlan, desktopEnv, options).finally(() => desktopPythonSearches.delete(selectionPlan.cacheKey));
+    desktopPythonSearches.set(selectionPlan.cacheKey, search);
+  }
+  return search;
+}
+async function searchDesktopPython(selectionPlan, desktopEnv, options) {
   // TEST HOOK(128f-③):env WCW_TEST_DESKTOP_PROBE_DELAY_MS 只在【真要探】(缓存未命中)时先等一段 —— 「探测在飞」的窗口
   // 因此确定性地存在,而缓存热时照旧零开销(与真机同形:热缓存的预热是瞬时的)。desktop-probe-status／-follow 两件用它;
   // 件里另把 TMP 指到新目录绕开跨进程磁盘缓存。不设即零开销。
@@ -3939,9 +4007,12 @@ function desktopMcpConsoleScript() {
 // 同步这支只吃缓存」就治得掉。冷缓存时它仍会同步探一轮 —— 那是兜底路径,不是正常路径。
 function detectDesktopMcp() {
   try {
+    if (!desktopMcpCacheOnlyDepth) desktopMcpCacheMissed = false;
     for (const step of desktopMcpRootPlan()) {
       const detected = step.kind === 'repo' ? desktopMcpFromRepo(step.root) : desktopMcpFromInstalledRoot(step.root);
       if (detected) return detected;
+      // 服务里这一处还没找完:不往后面的位置落,免得拿一个次选顶上。
+      if (bootCliPathProbes && !desktopMcpCacheOnlyDepth && desktopMcpCacheMissed) return null;
     }
     return desktopMcpConsoleScript();
   } catch { /* never throw */ }
@@ -3980,6 +4051,13 @@ function ensureDesktopMcpWarm(config) {
     .catch(() => null)
     .then(detected => { desktopMcpWarmInFlight = null; return detected; });
   return desktopMcpWarmInFlight;
+}
+// 要用桌面条目的请求／回合走这里:还没找到过才等;找到过(哪怕记忆期过了)就用上一次的答案,后台那一趟照样去找。
+async function awaitDesktopMcpKnown(config) {
+  if (!desktopMcpAutodetectWanted(config)) return;
+  // 上一次找到了就用它;上一次没找到而记忆期已过,要等这一趟(刚装好的不能再报一遍「没有」;记忆期内这一问不花时间)。
+  if (bootCliPathProbes && detectDesktopMcp()) return;
+  await ensureDesktopMcpWarm(config);
 }
 // 128f-③(48 号文 §2-c):「桌面组件的 Python 探测此刻还在飞吗」—— 不另写一套判据,就用同一个 detectDesktopMcp()
 // 在【只读缓存】模式下跑一遍:pickPython 遇到缓存未命中只记一笔、不探(见它开头那两行)。记到了 = 在飞(缓存冷),
@@ -4191,9 +4269,28 @@ async function generateSessionMcpConfig(sessionId, mode, toolPacks, opts) {
   else own.env = { RUYI_HOME: dataRoot(), WCW_TOKEN: '', WCW_SESSION_ID: '', WCW_PORT: '', WCW_HOST: '', RUYI_INTERNAL_MCP_CAP: '', RUYI_INTERNAL_MCP_PORT: '' };
   // In adaptive mode external schemas stay behind the typed invoke proxies, so a simple Claude turn
   // does not ingest an entire desktop/Office catalog. Full mode retains the historical direct servers.
-  if (!cfg || cfg.toolLoadingMode === 'full') addExternalMcpServersToMap(mcp.mcpServers, cfg, { desktopOverride: opts && opts.desktopOverride });
+  if (!cfg || cfg.toolLoadingMode === 'full') { await awaitDesktopMcpKnown(cfg); addExternalMcpServersToMap(mcp.mcpServers, cfg, { desktopOverride: opts && opts.desktopOverride }); }
   await atomicWriteJson(configPath, mcp);
   return configPath;
+}
+
+// The rules for the additional folders of a thread that are only read (03ab forClaude) stand on the command line of Claude Code. With many of them the line
+// gets too long, and Claude Code does not start: then they go into a file that it is given with --settings. Tried with Claude Code 2.1.201 and 200 folders: they
+// hold in the same way, in full auto too. The file is named like the one above, so whoever cleans up or makes a backup knows it.
+// It reads the file again while it runs, so the file itself is held as well: in full auto it could write other rules into it.
+// Of two --settings Claude Code takes the last one: with one in the user's own arguments (extra) the rules stay on the line, or nothing starts.
+async function claudeFolderRules(second, id, budget, extra = []) {
+  const length = second.deny.join(',').length;
+  if (!budget || length <= budget / 8) return { ...second, line: second.deny, args: [] };
+  if (extra.some(arg => /^--settings(?:=|$)/.test(arg.trim()))) {
+    if (length <= budget / 4) return { ...second, line: second.deny, args: [] };
+    throw Error(`Claude Code 没有启动：这条对话有 ${second.deny.length} 处设成了只看，启动命令放不下。请减少只看的文件夹，或者去掉设置「额外 CLI 参数」里的 --settings，再发一次。`
+      + ` / Claude Code was not started: this conversation has ${second.deny.length} places that are read only, too many for the command that starts it. Use fewer read only folders, or remove --settings from the extra CLI arguments in Settings, and send again.`);
+  }
+  const file = path.join(paths.generated, `workbench.mcp.${id}-folders.json`);
+  const held = new Set([paths.generated, await fsp.realpath(paths.generated).catch(() => paths.generated)]);
+  await atomicWriteJson(file, { permissions: { deny: [...second.deny, ...[...held].map(at => SecondFolderHooks.rule('Edit', at))] } });
+  return { ...second, line: [], args: ['--settings', file] };
 }
 
 // One-shot analog of generateSessionMcpConfig for a DAG node's Claude-engine spawn (runClaudeSubAgentOnce)
@@ -4209,7 +4306,9 @@ async function generateAgentNodeMcpConfig(subagentId, mode, allowedServerIds, th
     if (own) own.env = { ...(own.env || {}), WCW_DISABLE_USER_INPUT: '1' };
     // This helper is used only for exec-tier Claude nodes. Preserve their explicit direct-MCP contract;
     // the main interactive Claude path uses adaptive proxies instead.
-    addExternalMcpServersToMap(raw.mcpServers, await readConfig().catch(() => null));
+    const nodeConfig = await readConfig().catch(() => null);
+    await awaitDesktopMcpKnown(nodeConfig);
+    addExternalMcpServersToMap(raw.mcpServers, nodeConfig);
     if (Array.isArray(allowedServerIds) && allowedServerIds.length) {
       const allowed = new Set(allowedServerIds.map(canonicalRuyiMcpServerId)); // 3.0:未经清洗的角色(.md 前言)里的旧 id 也认
       raw.mcpServers = Object.fromEntries(Object.entries(raw.mcpServers || {}).filter(([id]) => allowed.has(id)));

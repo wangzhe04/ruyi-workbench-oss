@@ -8,7 +8,8 @@ const { openPage } = require('../lib/page-dom');
 
 const TYPED = 'a long instruction that nobody wants to write twice';
 const flow = () => ({ id: 'my-flow', title: 'My flow', description: '', source: 'personal', nodes: ['step_1', 'step_2'].map((id, i) => (
-  { id, task: 'old task ' + (i + 1), role: 'worker', dependsOn: [], failurePolicy: 'block', position: { x: 40 + i * 260, y: 100 } })) });
+  { ...initialModel, id, task: 'old task ' + (i + 1), role: 'worker', dependsOn: [], failurePolicy: 'block', position: { x: 40 + i * 260, y: 100 } })) });
+let initialModel = {};
 let launch = () => ({ ok: true, runId: 'run_1' });
 const page = openPage({ api: (url, options) => {
   if (url.startsWith('/api/agent-workflows')) return options.method === 'POST' ? { ok: true, workflow: options.body.workflow } : { ok: true, workflows: [flow()], saved: { personal: ['my-flow'], project: [] } };
@@ -44,6 +45,32 @@ async function typing() {
   await page.wait();
   page.type(task(), TYPED);
 }
+
+test('editing another field leaves an older unscoped model on the service in use', async () => {
+  initialModel = { model: 'legacy' };
+  try {
+    await typing();
+    assert.match(document.querySelector('.wf-model-hint').textContent, /legacy · 跟随当前服务/);
+    const [node] = await saved();
+    assert.deepEqual([node.model, node.providerId], ['legacy', undefined]);
+  } finally { initialModel = {}; }
+});
+
+test('the model field saves the chosen service even when both services list the same model', async () => {
+  const { state } = await page.load('state.js');
+  state.config.providers = ['A', 'B'].map(id => ({ id, label: 'Service ' + id, models: [{ id: 'same', label: 'Qwen' }] }));
+  try {
+    await typing();
+    const engine = [...document.querySelectorAll('select')].find(field => field.options.some(o => o.value === 'openai'));
+    engine.value = 'openai'; engine.onchange();
+    const field = document.querySelector('.wf-model-custom').parentNode.querySelector('select');
+    assert.deepEqual(field.querySelectorAll('optgroup').map(group => group.label), ['Service A', 'Service B']);
+    field.value = field.options.find(o => o.textContent === 'Qwen · Service B').value;
+    field.onchange();
+    const [node] = await saved();
+    assert.deepEqual([node.engine, node.providerId, node.model], ['openai', 'B', 'same']);
+  } finally { state.config.providers = []; }
+});
 
 const ways = {
   'the maximize button': () => document.querySelector('.workflow-window-btn').click(),

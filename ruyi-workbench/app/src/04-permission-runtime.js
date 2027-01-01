@@ -1521,8 +1521,8 @@ const ManagedMcp = (() => {
     if (!args || typeof args.serverId !== 'string' || !['list', 'templates', 'read'].includes(args.operation)) fail('privacy.mcp_resource_invalid');
     const guard = PrivacyGateway.disclosurePolicyGuard();
     const config = await readConfig(); guard();
-    if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(args.serverId)
-      || !resolveServerById(config, args.serverId)) fail('privacy.mcp_resource_unknown');
+    const entry = await findServerById(config, args.serverId); guard();
+    if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(args.serverId) || !entry) fail('privacy.mcp_resource_unknown');
     const client = await getBridgedClient(args.serverId, config); guard(); assertState(state);
     if (!client) fail('privacy.mcp_resource_unavailable');
     if (!client.capabilities?.resources) fail('privacy.mcp_resource_unsupported');
@@ -2660,13 +2660,22 @@ function dropStrayToolboxClients(config) {
   for (const id of running) if (!keep.has(id)) invalidateMcpRuntime(id);
 }
 
-// One connector by its id, the same as in the whole list. The desktop component stays out of it where it makes no difference: while nothing is
-// known about a Python for it, or the answer is older than five minutes, asking starts one after the other and waits for each, and the whole
-// server stands still for seconds. It matters for itself, and for a connector that is the same program and gives way to it.
+// One connector by its id, the same as in the whole list. The desktop component stays out of it where it makes no difference: asking for it may
+// start a search for its Python, one program after the other (a running server searches in the background; any other process stands still).
+// It matters for itself, and for a connector that is the same program and gives way to it.
 function resolveServerById(config, id) {
   const find = from => resolveExternalMcpServers(from).find(entry => entry.id === id) || null;
   const entry = id === 'ai-computer-control' ? null : find({ ...config, desktopMcp: null });
   return id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry) ? find(config) : entry;
+}
+// For a caller that can wait: while the Python of the desktop component is still looked for, only what depends on the answer waits for it.
+async function findServerById(config, id) {
+  if (id !== 'ai-computer-control') {
+    const entry = resolveServerById({ ...config, desktopMcp: null }, id);
+    if (!isEquivalentDesktopAccServer(entry)) return entry;
+  }
+  await awaitDesktopMcpKnown(config);
+  return resolveServerById(config, id);
 }
 
 // Merge the desktop MCP (detected/explicit) + user externalMcpServers (enabled) into one list of
@@ -3311,7 +3320,7 @@ function killAllMcpClients() {
 async function getBridgedClient(serverId, config) {
   const live = mcpClients.get(serverId);
   if (live && !live.dead) return live;
-  const entry = resolveServerById(config || await readConfig(), serverId);
+  const entry = await findServerById(config || await readConfig(), serverId);
   if (!entry || (!entry.command && !entry.url)) return null; // 49c:远程条目无 command,认 url
   return getMcpClient(entry);
 }
@@ -3502,6 +3511,7 @@ const BRIDGED_CATALOG_SCAN_TIMEOUT_MS = 8000;
 
 async function collectBridgedTools(config, force = false, resolvedEntries = null) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
+  if (!resolvedEntries) await awaitDesktopMcpKnown(config);   // 没给清单的调用方要当场的答案:不自己同步探
   const entries = resolvedEntries || resolveExternalMcpServers(config);
   const cacheKey = bridgedCatalogKey(entries, config);
   if (!force && bridgedCatalogCache.value && bridgedCatalogCache.key === cacheKey && Date.now() < bridgedCatalogCache.expiresAt) {
@@ -3961,7 +3971,7 @@ function safeUrlForDisplay(urlStr) {
 async function buildMcpConnectorInventory(config, opts = {}) {
   // 39 号文:本函数下面两处(resolveExternalMcpServers 与第 1 段的 autodetect)在冷缓存时会同步探针。
   // 它是 async,所以先等那趟异步预热 —— 缓存热时零开销,冷时也不再把事件循环钉住。
-  await ensureDesktopMcpWarm(config);
+  await awaitDesktopMcpKnown(config);
   const doProbe = !!(opts && opts.probe);
   const probeTimeoutMs = Math.max(2000, Number(opts && opts.probeTimeoutMs) || 10000);
   const resolvedById = new Map();

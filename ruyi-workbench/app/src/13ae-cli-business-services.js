@@ -11,8 +11,8 @@ async function cliTodoService(body, { method = 'POST', trusted = false, ownerReg
     if (!sessionId) return (apiSessionIdInvalid());
     const items = normalizeTodoItems(body.items);
     // 128b:mutateSession —— 撤回插在读与存之间时在新读的副本上重放,不被闸静默丢掉还回 ok。
-    let written;
-    try { written = await mutateSession(sessionId, fresh => { ownerCheck(); fresh.todos = items; }, { writer: 'todo' }); }
+    let written, told;
+    try { written = await mutateSession(sessionId, fresh => { ownerCheck(); told = keepTodos(fresh, items); }, { writer: 'todo' }); }
     catch (error) {
       if (error && error.code === 'session.rewound_during_write') return (apiFailure(error.code, {}, error.message, 409));
       throw error;
@@ -20,7 +20,7 @@ async function cliTodoService(body, { method = 'POST', trusted = false, ownerReg
     ownerCheck();
     if (!written.session) return (apiSessionNotFound());
     const reg = ownerReg || activeChildren.get(sessionId);
-    if (reg && reg.onEvent) { try { reg.onEvent({ type: 'todo', items }); } catch { /* stream gone */ } }
+    if (reg && reg.onEvent) { try { reg.onEvent({ type: 'todo', ...told }); } catch { /* stream gone */ } }
     return (json({ ok: true, count: items.length }));
 
 }
@@ -199,13 +199,6 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, s
       : String(provider && (provider.model || (provider.models && provider.models[0] && (provider.models[0].id || provider.models[0]))) || '');
     const usesClaude = config.useClaudeCode !== false || isClaudeCodeRoute(ownRoute), claudeCli = usesClaude ? config.claudePath || detectClaudePath() : '';
     const claudeCliUsable = usesClaude && (Boolean(process.env.WCW_FAKE_CLAUDE) || Boolean(claudeCli && await existsExecutableAsync(claudeCli))); ownerCheck();
-    // Only reject up front when NEITHER engine could possibly run anything; a specific node explicitly
-    // requesting an unavailable engine still fails gracefully per-node inside runAgentWorkflow.
-    if (!provider && !claudeCliUsable) {
-      // 61-C6:说清 Claude CLI 找的是哪(修前探测对不存在的 claude.cmd 也判可用,走不到这里;现在走得到,就要说得清)。
-      const where = claudeCli ? `找过 ${claudeCli},不可用` : '没有配置 claudePath,PATH 里也找不到 claude';
-      return (json({ ok: false, error: `班组要先接好至少一个模型服务商${usesClaude ? `，或安装并配置 Claude CLI(${where})` : ''}` }, 400));
-    }
     // 2026-10:工作流按【这条线程】的生效权限档跑 —— 修前直接取全局 config.permissionMode,线程在自己的权限 chip 上收紧过也照
     // 全局放。有活着的父回合就用它起回合时解析出的档(请求级 > 会话级 > 全局,05/09 登记在 reg.permissionMode),否则按
     // 会话级 > 全局解析(与续跑、恢复分级 agentRunPermissionMode 同一个解析器)。
@@ -226,8 +219,15 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, s
     const wantEnvelope = body.envelope === true;
     const roles = await getAgentRoleLibrary(normalizeCwd(session.cwd, config.defaultWorkspace), config, { parentMode: launchPermissionMode }); ownerCheck();
     // 明说的 providerId 归它管:修前设了子代理首选服务商就盖过它,写错的名字也不报,照样在别家跑完。
-    const plan = planNodeProviders(resolved.nodes, { config, current: provider, providerId: body.providerId, roles, userChose: !wantEnvelope || resolved.userChose === true });
-    if (plan.error) return (json({ ok: false, reason: 'provider_unavailable', error: plan.error, startedCount: 0 }));
+    const plan = planNodeProviders(resolved.nodes, { config, workflowId: wantEnvelope && resolved.nodes === body.nodes ? '' : resolved.workflowId, parentEngine, current: provider, providerId: body.providerId, roles, userChose: !wantEnvelope || resolved.userChose === true });
+    if (plan.error) return (json({ ok: false, reason: 'provider_unavailable', error: (!wantEnvelope && plan.problem) || plan.error, startedCount: 0 }));
+    // Only reject up front when NEITHER engine could possibly run anything; a specific node explicitly
+    // requesting an unavailable engine still fails gracefully per-node inside runAgentWorkflow.
+    if (!provider && !claudeCliUsable) {
+      // 61-C6:说清 Claude CLI 找的是哪(修前探测对不存在的 claude.cmd 也判可用,走不到这里;现在走得到,就要说得清)。
+      const where = claudeCli ? `找过 ${claudeCli},不可用` : '没有配置 claudePath,PATH 里也找不到 claude';
+      return (json({ ok: false, error: `班组要先接好至少一个模型服务商${usesClaude ? `，或安装并配置 Claude CLI(${where})` : ''}` }, 400));
+    }
     resolved.nodes = plan.nodes;
     if (wantEnvelope) {   // 模型起的(CLI 回环),与 12e launchOrchestrateFromTurn 同一道
       const modeProblem = orchestrateModeProblem(resolved.nodes, roles, launchPermissionMode);
@@ -263,7 +263,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, s
         return { ok: false, error: run.error, reported: true };
       });
       const first = await Promise.race([registered.then(() => null), finished]); ownerCheck();
-      if (first && first.ok === false && !first.reported) return (json({ ok: false, error: first.error || '工作流未能启动', startedCount: 0 }));
+      if (first && first.ok === false && !first.reported) return (json({ ok: false, error: (!wantEnvelope && first.problem) || first.error || '工作流未能启动', startedCount: 0 }));
       return (json({ ok: true, accepted: true, background: true, status: 'running', runId, nodes: resolved.nodes.map(n => n && n.id).filter(Boolean), note: '代理已在后台运行;完成后交付信封会自动送达一次(也可 wait_agents 收件);全文用 agent_result 取。', ...(plan.notes ? { notes: plan.notes } : {}) }));
     }
     // 同步:MCP 回环(envelope:true)拿信封,并登记已读(它就是投递本身);UI/管理面(不带 envelope)照旧拿整份结果,
@@ -409,7 +409,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk, fileImpact: facts.fileImpact, displayTarget: facts.displayTarget };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk, canUndo: revertible === true, fileImpact: facts.fileImpact, displayTarget: facts.displayTarget };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.

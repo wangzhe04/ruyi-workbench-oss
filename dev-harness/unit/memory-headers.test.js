@@ -18,7 +18,7 @@ function fixture() {
     atomicWriteJson: async (...args) => { state.writes++; if (state.failWrite) throw state.failWrite; return fx.atomicWriteJson(...args); },
   };
   // Which project a folder belongs to is not the subject here: the real module, without a store for its slips.
-  Object.assign(context, { clearTimeout, readMemoryRelations: async () => [], logEvent() {} });
+  Object.assign(context, { clearTimeout, readMemoryRelations: async () => [], logEvent() {}, memoryLibraryChanged() {} });
   const code = [read('06da-memory-folders.js'), 'Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, safeJsonParse: () => null, runKeyedChain, logEvent, DurableJsonStore: { create() { throw Error("no slips here"); } } });', storageReadSource(read('01-config.js')),constBlock(read('06d-memory-domain.js'),'memoryUnlinkFailedText'),functionBlock(read('00-boot.js'),'runKeyedChain'),functionBlock(read('02-session-store.js'),'sessionTextPrefix'),constBlock(read('02-session-store.js'),'sealedFilesTold'),functionBlock(read('02-session-store.js'),'sealedFileOnly'),functionBlock(read('02-session-store.js'),'sealedFilesIn'),constBlock(read('06d-memory-domain.js'),'memoryItemWriteChains'),
     functionBlock(read('06d-memory-domain.js'),'saveMemoryUnlocked'), ...functions.filter(name => name !== 'projectKeyForCwd').map(name => functionBlock(read('06d-memory-domain.js'), name))]
     .concat(['stripLeadingBom','foldFrontmatterBlock','parseFrontmatter','firstParaDesc'].map(name => functionBlock(read('12-tool-dispatch.js'), name)));

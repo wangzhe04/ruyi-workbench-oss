@@ -149,7 +149,7 @@ test('[D6] 缓存生命周期(结构锁):结算与落终态摘缓存,删会话�
   const settle = functionBlock(src, 'settleIntervention');
   const transition = functionBlock(src, 'transitionInterventionState');
   const drop = functionBlock(src, 'dropInterventionSessionState');
-  const del = functionBlock(src, 'deleteSession');
+  const del = functionBlock(src, 'deleteSessionNow');
   assert.ok(settle.length > 100 && transition.length > 1000 && drop.length > 50 && del.length > 1000, '切到了');
   assert.match(settle, /interventionRecordCache\.delete\(/, '结算(终态)摘缓存');
   assert.match(transition, /interventionRecordCache\.delete\(/, '落终态摘缓存');

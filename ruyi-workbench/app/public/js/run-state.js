@@ -66,3 +66,6 @@ export function pausableRunsOf(rows) {
   return (Array.isArray(rows) ? rows : []).filter(row => row && runCanPause(row.lastRun));
 }
 export function hasPausableRun(rows) { return pausableRunsOf(rows).length > 0; }
+
+// 删掉的服务没有人点名要过时,剩下的步骤改由这条线程的服务接着做(09 launchPersistedAgentRun 的 serviceMoved):三处恢复键都把这句说给人听。
+export const runMovedText = (answer, t) => (answer?.serviceMoved ? t('toast.runServiceMoved', answer.serviceMoved) : '');

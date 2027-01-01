@@ -28,8 +28,8 @@ const TurnEnd = (() => {
   // Taken once more within the last save, which can have waited for a held file. The ledger of the task is not merged again
   // there: that would replace the result it was just given.
   function takeChoices(session, disk, ownTodos) {
-    if (!ownTodos && Array.isArray(disk.todos)) session.todos = disk.todos;
-    for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
+    if (!ownTodos && Array.isArray(disk.todos)) for (const key of ['todos', 'todosAt', 'todosFor']) session[key] = disk[key];
+    for (const key of ['skills', 'memories', 'memoryExclusions', 'memoryPins']) if (Array.isArray(disk[key])) session[key] = disk[key];
     if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
   }
 
@@ -118,6 +118,7 @@ const TurnEnd = (() => {
     logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok: end.ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass: end.errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
     for (const row of turn.logRows || []) logEvent({ ...row, durationMs: Date.now() - turn.startedAt });
     ActivityHooks.turnDid(turn, summary, { ...end, unsaved: !!unsaved });
+    ServiceStateHooks.turnEnded?.(turn, { ok, errorClass, error });
     // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
     const { reason = '', tierOf } = ok && kept && turn.incomplete || {};
     onEvent({ type: 'result', ok: end.ok, exitCode, aborted: stopped, error: end.error, errorClass: end.errorClass,
@@ -139,6 +140,7 @@ const TurnEnd = (() => {
     await saveSession(session, { executionOwner: turn.executionOwner });
     for (const event of said) onEvent(event);
     await tellHooks(turn, { ok: false, stopped: false, errorClass, error, toolCalls: 0 });
+    ServiceStateHooks.turnEnded?.(turn, { ok: false, errorClass, error });
     onEvent({ type: 'result', ok: false, ...turn.result });
   }
 
