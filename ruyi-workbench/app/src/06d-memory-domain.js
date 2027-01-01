@@ -3272,9 +3272,9 @@ function eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch,
     // P3-3: project 条目锁定「启用当时的 projectKey」。换了项目目录(当前 cwd 的 projectKey 与之不符)→ 跳过注入并
     // 通知一次(即便当前项目恰有同 id 记忆也不顶替,防调包)。空 projectKey = 旧数据宽松匹配(下次保存固化)。
     if (s.scope === 'project' && s.projectKey && !memoryStoredFor(s.projectKey, curKey)) {
-      seen.add(key);
-      if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(s.id, s.projectKey, curKey); } catch { /* 通知失败不阻断 */ } }
-      continue;
+      const told = key + '|' + s.projectKey;   // 只记「这一条说过了」:这里同名的那一条是另一条记忆,它自己也可能被选中
+      if (!seen.has(told) && typeof onSourceMismatch === 'function') { try { onSourceMismatch(s.id, s.projectKey, curKey); } catch { /* 通知失败不阻断 */ } }
+      seen.add(told); continue;
     }
     const e = byKey.get(key);
     if (!e) continue; // 幽灵 / scope 不匹配 → 跳过注入
@@ -3415,7 +3415,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
       if (typeof options.executionOwnerCurrent === 'function' && options.executionOwnerCurrent() !== true) sessionStale();
       if (sessionObjectIsStale(session) || memorySelectionSignature(session, cwd) !== signature
         || (Number(session?.rewindGen) || 0) !== rewind
-        || session?.id && activeChildren.get(session.id) !== owner || owner && (owner.cancelRequested || owner.exited || owner.session && owner.session !== session)) sessionStale();
+        || options.beside !== true && (session?.id && activeChildren.get(session.id) !== owner || owner && (owner.cancelRequested || owner.exited || owner.session && owner.session !== session))) sessionStale();
       if (configReadGeneration !== generation) stale();
     };
     const revision = rows => JSON.stringify(rows.map(entry => [memoryRetrievalKey(entry), entry, memoryIsExpired(entry)]));
@@ -3437,10 +3437,17 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     const snapshot = { library: snapshotBase ? snapshotBase.library : null, usage: snapshotBase ? snapshotBase.usage : null, config: null,
       fileStats: memoryStatBaseline(registry), boundary: memoryTimeBoundary(registry, snapshotBase ? snapshotBase.capturedAt : 0),
       folder: registry.folder === true };
-    const verifyLibrary = async token => {
+    const verifyLibrary = async (token, watch) => {
       const current = await loadMemoryRegistry(cwd); assertCurrent();
       const currentEligible = eligibleMemoryEntries(session, current, cwd, effectiveConfig);
       if (nativeCli) { const kept = filterMemoryForNativeCli(currentEligible, nativeCli); currentEligible.length = 0; currentEligible.push(...kept); }
+      // 重算的这一遍:别的线程可能一直在往库里写。只看这条线程正要拿到的那几条是不是原样、还该不该给它,不为别人的一条新记忆把它的全部清空。
+      if (options.memoryStaleRecompute === true) {
+        const now = new Map(current.map(entry => [memoryRetrievalKey(entry), entry])), may = new Set(currentEligible.map(memoryRetrievalKey)), one = entry => JSON.stringify([entry, memoryIsExpired(entry)]);
+        if ((watch || []).map(memoryRetrievalKey).some(key => !may.has(key) || !now.has(key) || one(now.get(key)) !== one(byKey.get(key)))) stale();
+        Object.assign(snapshot, { library: token.library, usage: token.usage, fileStats: memoryStatBaseline(current), boundary: memoryTimeBoundary(current, token.capturedAt), folder: current.folder === true });
+        return;
+      }
       if (revision(current) !== initialRevision || eligibleRevision(currentEligible) !== initialEligible) stale();
       const currentCore = await activeCore(currentEligible); assertCurrent();
       if (coreRevision(currentCore.active) !== initialCore) stale();
@@ -3473,8 +3480,8 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
       }
       let verified = false;
       if (snapshot.library === null || token.library !== snapshot.library || !token.libraryTrusted || Date.now() >= snapshot.boundary) {
-        await verifyLibrary(token); verified = true;
-      } else if (token.usage !== snapshot.usage || !token.usageTrusted) {
+        await verifyLibrary(token, watch); verified = true;
+      } else if (options.memoryStaleRecompute !== true && (token.usage !== snapshot.usage || !token.usageTrusted)) {
         const currentCore = await activeCore(eligible); assertCurrent();
         if (coreRevision(currentCore.active) !== initialCore) stale();
         snapshot.usage = token.usage;
@@ -3484,7 +3491,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
         const same = snapshot.folder && await memoryEntriesUnchanged(watch, snapshot.fileStats);
         assertCurrent();
         if (!same) {
-          if (!verified) await verifyLibrary(token);
+          if (!verified) await verifyLibrary(token, watch);
           if (!await memoryEntriesUnchanged(watch, snapshot.fileStats, { afterVerify: true })) stale();
           assertCurrent();
         }

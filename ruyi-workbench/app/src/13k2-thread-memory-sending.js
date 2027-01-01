@@ -50,7 +50,7 @@ function sendableMemoryRows(session, library, rows, raw = rows) {
   // The same note as it stands in the library now, under another id or at another place as well. Only the id is known: each of that id.
   const may = (ref, read) => {
     const found = ref.scope ? threadMemoryFind(ref, library, ref.born ? 3 : 1) : library.byId.get(ref.id) || [];
-    return found.length ? found.every(gate) : !read && threadMemoryMode(session) !== 'off' && !off.some(row => (ref.scope ? threadMemoryLevel(row, ref, library.folderKey) > 0 : row.id === ref.id));
+    return found.length ? found.every(note => gate(note) && !memoryIsExpired(note)) : !read && threadMemoryMode(session) !== 'off' && !off.some(row => (ref.scope ? threadMemoryLevel(row, ref, library.folderKey) > 0 : row.id === ref.id));
   };
   const answer = (call, text, shown) => {
     const value = memoryAnswerParsed(text), read = /_(?:read|list)$/.test(call.name || ''), main = value?.memory?.id;   // it also names the notes that it is linked with
@@ -63,7 +63,7 @@ function sendableMemoryRows(session, library, rows, raw = rows) {
       if (stays.every(Boolean)) return shown;
       if (!Array.isArray(list?.memories) || list.memories.length !== stays.length) return MEMORY_ANSWER_WITHHELD;
       const memories = list.memories.filter((_, i) => stays[i]);
-      return JSON.stringify({ ...list, ...(Number.isFinite(list.count) ? { count: memories.length } : {}), memories, withheld: stays.length - memories.length });
+      return JSON.stringify({ ...list, ...(Number.isFinite(list.count) ? { count: memories.filter(row => row?.id).length } : {}), memories, withheld: stays.length - memories.length });
     }
     const named = value ? memoriesNamedIn(value) : [];
     if (!named.length && (value?.ok === false || !read)) return shown;   // nothing of a note was given
@@ -82,62 +82,85 @@ function sendableMemoryRows(session, library, rows, raw = rows) {
   return out;
 }
 
+// In the middle of a turn something is different: a memory was given to the thread or taken away, or one that was sent was written anew, moved or deleted. What the
+// thread has for sure is looked up as it is now. Of what was found by the words of the message (was) stays what it may still have, wherever the note is now and in
+// its words of now; it is not searched again. null: the library cannot be read at the moment.
+async function memorySelectedAgain({ session, cwd, config, was, cliType = '', signal, beside }) {
+  const now = await resolveMemoryPreflight(applyThreadMemory(session), cwd, '', undefined, { ...config, memoryRelevanceMaxV1: 0, semanticRetrievalV1: false }, { cliType, signal, beside }).catch(error => { if (memoryPreflightMustPropagate(error)) throw error; return null; });
+  if (!now?.library) return null;
+  const keyOf = entry => entry.scope + ':' + entry.id, has = new Set([...now.coreEntries, ...now.entries].map(keyOf)), gate = threadMemoryGate(applyThreadMemory(session), now.library), stays = [];
+  for (const entry of was) {
+    const note = entry.scope !== 'steward' && !entry.pinned && threadMemoryOne({ id: entry.id, scope: entry.scope, born: entry.createdAt }, now.library);
+    if (note && !has.has(keyOf(note)) && gate(note) && !memoryIsExpired(note)) { has.add(keyOf(note)); stays.push(note); }
+  }
+  const entries = [...now.entries, ...filterMemoryForNativeCli(stays, cliType)];
+  return { library: now.library, coreEntries: now.coreEntries, entries, status: memoryStatusOf(now.status, now.coreEntries, entries) };
+}
+// What a prompt says about how many there are. The pinned ones are counted by themselves (06d).
+const memoryStatusOf = (status, core, entries) => { const found = entries.filter(entry => !entry.pinned), count = scope => found.filter(entry => entry.scope === scope).length; return { ...status, matchCount: found.length, ruleFillCount: 0, projectMatches: count('project'), globalMatches: count('global'), coreActiveCount: core.length }; };
+// Do these entries of a prompt still stand in the library as they were sent?
+const memoryEntriesStand = (entries, library, lentStays) => entries.every(entry => { if (entry.scope === 'steward') return lentStays; const now = library.byKey.get(entry.scope + ':' + entry.id); return Boolean(now) && now.createdAt === entry.createdAt && now.memoryVersion === entry.memoryVersion; });
+
 // send(check): puts a request together and sends it; check is called right before it goes out (04h providerModelPostOnce), for each try of it. If the memories of
-// the thread are not the same any more by then, nothing has been sent, and send is called again. check also asks what else has to hold (guard).
+// the thread are not the same any more by then, nothing has been sent, and send is called again. check also asks what else has to hold (guard). The same if something
+// was written into the library meanwhile, for a note can have been deleted; that only a few times, for other threads may write there all the time.
 async function sendWithThreadMemory(session, guard, send) {
-  for (;;) {
-    const then = threadMemoryStored.get(session?.id), moved = new Error('the memories of this thread changed before the request went out');
-    try { return await send(() => { guard?.(); if (threadMemoryStored.get(session?.id) !== then) throw moved; }); }
+  for (let writes = 3; ;) {
+    const then = threadMemoryStored.get(session?.id), at = memoryLibraryWriteGeneration, moved = new Error('the memories of this thread changed before the request went out');
+    try { return await send(() => { guard?.(); if (threadMemoryStored.get(session?.id) !== then) throw moved; if (memoryLibraryWriteGeneration !== at && writes > 0) { writes--; throw moved; } }); }
     catch (error) { if (error !== moved) throw error; }
   }
 }
 
 // For a summary: { view(rows), current(), check() }. A summary takes minutes, with several requests, and stands in the conversation from then on. If the person took
-// a memory away meanwhile, no further request goes out (check), and what was written is thrown away, or the note would come back with it.
+// a memory away meanwhile, no further request goes out (check), and what was written is thrown away (current), or the note would come back with it; that as well if
+// a note that was read was deleted or moved out of the project meanwhile. What else is written into the library is no matter.
 async function memoryForSummary(owner, history) {
   if (!owner?.id) return null;
   const thread = await threadWithMemoriesNow(owner), cwd = normalizeCwd(owner.cwd, (await readConfig()).defaultWorkspace);
-  const library = memoryLibraryFor(memoryAnswersIn(history).answers.size ? await loadMemoryRegistry(cwd).catch(() => []) : [], cwd), now = () => cleanThreadMemory(applyThreadMemory(thread));
-  let then = now();
-  const current = () => !threadMemoryLess(then, now());
-  return { current, check: () => { if (!current()) throw new Error(SUMMARY_MEMORY_TAKEN.error); }, view: rows => { then = now(); return sendableMemoryRows(thread, library, rows, history); } };
+  const read = memoryAnswersIn(history).answers.size > 0, now = () => cleanThreadMemory(applyThreadMemory(thread));
+  let library = await memoryLibraryNow(Object.assign(memoryLibraryFor([], cwd), read ? {} : { at: memoryLibraryWriteGeneration, asked: new Set() }), cwd), then = now(), sent = null;
+  const stays = () => !threadMemoryLess(then, now()), view = rows => { then = now(); sent = { rows, out: sendableMemoryRows(thread, library, rows, history) }; return sent.out; };
+  const current = async () => {
+    if (!stays()) return false;
+    if (!read || !sent || library.at === memoryLibraryWriteGeneration) return true;
+    library = await memoryLibraryNow(library, cwd, history); const { rows, out } = sent;
+    return stays() && view(rows).every((row, i) => row.content === out[i].content);
+  };
+  return { current, check: () => { if (!stays()) throw new Error(SUMMARY_MEMORY_TAKEN.error); }, view };
 }
 
 // ── What a helper is given ──
 // A helper of a turn gets the core memories of its thread. A step of a workflow gets besides them what fits its own task (words); this stands in the message with
 // the task, before `before`. Claude Code gets all of it there, it has no other place for it.
-// Gives { conflicts, core(), into(task), view(rows, raw), changed(), note(), refresh(rows), send(guard, send) }. changed: looks again, and says whether the texts are
-// others now. refresh: before each request, the library can have changed since.
+// Gives { conflicts, core(), into(task), view(rows, raw), changed(), note(), refresh(rows), send(rows, guard, send) }. changed: looks again, and says whether the texts
+// are others now. refresh: before each request and each try of it (send), for the thread or the library can have changed since.
 async function memoryForHelper({ parentSession, cwd, config, task = '', words = '', before = '', cliType = '', signal }) {
   const thread = await threadWithMemoriesNow(parentSession); let preflight = null;
-  try { preflight = await resolveMemoryPreflight(thread, cwd, words || task, undefined, words ? config : { ...config, memoryRelevanceMaxV1: 0 }, { cliType, signal }); }
+  try { preflight = await resolveMemoryPreflight(thread, cwd, words || task, undefined, words ? config : { ...config, memoryRelevanceMaxV1: 0 }, { cliType, signal, beside: true }); }
   catch (error) { if (words && memoryPreflightMustPropagate(error)) throw error; }
-  const status = preflight?.status || { mode: 'unavailable', enabled: true, checked: false }, first = new Set(preflight?.coreEntries || []);
-  let library = preflight?.library || memoryLibraryFor([], cwd), found = filterMemoryForNativeCli([...first, ...(words ? preflight?.entries || [] : [])], cliType);
-  const conflicts = found.length ? await buildMemoryConflictMap(cwd).catch(() => null) : null;
-  const look = () => { const gate = threadMemoryGate(applyThreadMemory(thread), library); return found.filter(entry => gate(entry) && !memoryIsExpired(entry)); };
+  let status = preflight?.status || { mode: 'unavailable', enabled: true, checked: false }, first = new Set(preflight?.coreEntries || []);
+  let library = preflight?.library || memoryLibraryFor([], cwd), found = filterMemoryForNativeCli([...first, ...(words ? preflight?.entries || [] : [])], cliType), stored = threadMemoryStored.get(thread.id), known = Boolean(preflight?.library || status.checked);   // known: the library could be read, or nothing is given
+  let conflicts = found.length ? await buildMemoryConflictMap(cwd).catch(() => null) : null;
+  const look = () => { if (!known) return []; const gate = threadMemoryGate(applyThreadMemory(thread), library); return found.filter(entry => gate(entry) && !memoryIsExpired(entry)); };
   let given = look(), text = null;
   const refresh = async (rows = []) => {
-    const before = library; library = await memoryLibraryNow(library, cwd, rows);
+    library = await memoryLibraryNow(library, cwd, rows); const then = threadMemoryStored.get(thread.id);
     const lent = found.filter(entry => entry.scope === 'steward'), lentStays = !lent.length || await stewardEntriesCurrent(lent, cwd).catch(() => false);
-    if (library === before && lentStays) return;
-    // Written anew: in the words of now. Gone, or not of this project any more: out.
-    found = found.map(entry => {
-      if (entry.scope === 'steward') return lentStays ? entry : null;
-      const now = library.byKey.get(entry.scope + ':' + entry.id); if (!now || now.createdAt !== entry.createdAt || now.memoryVersion === entry.memoryVersion) return now && now.createdAt === entry.createdAt ? entry : null;
-      const fresh = { ...entry, ...now }; if (first.has(entry)) first.add(fresh); return fresh;
-    }).filter(Boolean);
+    if (known && then === stored && memoryEntriesStand(found, library, lentStays)) return;
+    const again = await memorySelectedAgain({ session: thread, cwd, config, was: found, cliType, signal, beside: true }); known = Boolean(again); if (!again) return;
+    stored = then; library = again.library; status = again.status; first = new Set(again.coreEntries); text = null;
+    found = filterMemoryForNativeCli([...first, ...(words ? again.entries : [])], cliType); conflicts = found.length ? await buildMemoryConflictMap(cwd).catch(() => null) : null;
   };
   const note = () => {
     if (!words) return '';
     if (text !== null) return text;
-    const others = given.filter(entry => !first.has(entry)), count = scope => others.filter(entry => entry.scope === scope).length, fewer = given.length < found.length;
-    const now = threadMemoryMode(thread) === 'off' ? { mode: 'disabled', enabled: false, checked: false } : fewer ? { ...status, matchCount: others.length, projectMatches: count('project'), globalMatches: count('global'), coreActiveCount: given.length - others.length } : status;
+    const others = given.filter(entry => !first.has(entry)), now = threadMemoryMode(thread) === 'off' ? { mode: 'disabled', enabled: false, checked: false } : given.length < found.length ? memoryStatusOf(status, given.filter(entry => first.has(entry)), others) : status;
     return (text = buildMemoryTurnSection(given, cliType ? 'claude' : 'openai', { ...config, includeWorkbenchMcp: false }, conflicts, now, cliType ? 'all' : 'related'));
   };
   const into = task => { const says = note(), at = before ? task.lastIndexOf(before) : -1; return !says ? task : at >= 0 ? task.slice(0, at) + '\n\n' + says + task.slice(at) : task + '\n\n' + says; };
   return {
-    conflicts, core: () => given.filter(entry => first.has(entry)), note, into, refresh, send: (guard, send) => sendWithThreadMemory(thread, guard, send),
+    get conflicts() { return conflicts; }, core: () => given.filter(entry => first.has(entry)), note, into, refresh, send: (rows, guard, send) => sendWithThreadMemory(thread, guard, async check => { await refresh(rows); return send(check); }),
     changed: () => { const was = given.length + ':' + threadMemoryMode(thread), now = look(), same = now.length === given.length && now.every((entry, i) => entry === given[i]); given = now; if (same && was === given.length + ':' + threadMemoryMode(thread)) return false; text = null; return true; },
     view: (rows, raw) => {
       const sent = sendableMemoryRows(thread, library, rows, raw), at = note() ? sent.findIndex(row => row?.role === 'user') : -1;
@@ -149,32 +172,40 @@ async function memoryForHelper({ parentSession, cwd, config, task = '', words = 
 }
 
 // ── What Claude Code is given ──
-// The message for it is put together long before the program runs and reads it. Gives { core, turn(), slash(), still(), refresh() }: the core memories for the part that is
-// sent once, and the rest as it is at the moment of the call. If one of them was taken away since they were looked up, none of them is given in this turn.
+// The message for it is put together long before the program runs and reads it. Gives { core, turn(), index(text), slash(), refresh() }: the core memories for the part
+// that is sent once, and the rest as it is at the moment of the call. refresh: right before that, if something is different since they were looked up, they are looked
+// up again; index puts the core memories of then in the place of those of before. What is taken away in the last moment is left out.
 // resumed: it goes on with its own conversation, so it is told what does not count any more (00e). slash: a message that is a command begins with the command and
-// carries nothing; what was taken away is then told beside it, in the system text. That has little room: if the names do not fit, all of the earlier ones are out.
+// carries nothing; beside it, in the system text, is told what was taken away, and which of those that were given on purpose still count. That has little room: if the
+// names do not fit, all of the earlier ones are out.
 const SLASH_NOTICE_ROOM = 1600;
 async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
-  let library = preflight.library || memoryLibraryFor([], cwd);
-  const pack = getPromptPack(config && config.locale), entries = filterMemoryForNativeCli([...(preflight.coreEntries || []), ...(preflight.entries || [])], 'claude');
-  let lentStays = true;
-  const off = () => threadMemoryMode(applyThreadMemory(session)) === 'off', nothing = () => buildMemoryCheckPrompt(off() ? { mode: 'disabled', enabled: false } : { mode: 'unavailable', enabled: true }, config, true);
-  const still = () => { const gate = threadMemoryGate(applyThreadMemory(session), library); return entries.every(entry => gate(entry) && !memoryIsExpired(entry) && (entry.scope === 'steward' ? lentStays : library.byKey.get(entry.scope + ':' + entry.id)?.memoryVersion === entry.memoryVersion)); };
-  let core = '', turn = buildMemoryCheckPrompt(preflight.status, config, true);
-  try {
-    const conflicts = entries.length ? await buildMemoryConflictMap(cwd).catch(() => new Map()) : null;
-    core = buildMemoryPromptSection(entries, 'claude', config, conflicts, { part: 'core' });
-    turn = buildMemoryTurnSection(entries, 'claude', config, conflicts, preflight.status);
-  } catch { core = ''; }   // the memories never stop a turn
+  const pack = getPromptPack(config && config.locale), off = () => threadMemoryMode(applyThreadMemory(session)) === 'off';
+  let now = { library: preflight.library || memoryLibraryFor([], cwd), coreEntries: preflight.coreEntries || [], entries: preflight.entries || [], status: preflight.status }, stored = threadMemoryStored.get(session.id), known = Boolean(preflight.library || preflight.status.checked), conflicts = null;
+  const mine = () => filterMemoryForNativeCli([...now.coreEntries, ...now.entries], 'claude'), learn = async () => { conflicts = mine().length ? await buildMemoryConflictMap(cwd).catch(() => new Map()) : null; };
+  // The two texts as they are at this moment. Nothing waits in here.
+  const texts = () => {
+    const all = mine(), gate = threadMemoryGate(applyThreadMemory(session), now.library), left = known ? all.filter(entry => gate(entry) && !memoryIsExpired(entry)) : [], first = new Set(now.coreEntries);
+    const status = off() ? { mode: 'disabled', enabled: false } : !known && all.length ? { mode: 'unavailable', enabled: true } : left.length < all.length ? memoryStatusOf(now.status, left.filter(entry => first.has(entry)), left.filter(entry => !first.has(entry))) : now.status;
+    try { return { core: buildMemoryPromptSection(left, 'claude', config, conflicts, { part: 'core' }), turn: buildMemoryTurnSection(left, 'claude', config, conflicts, status), checked: status.checked === true }; }
+    catch { return { core: '', turn: buildMemoryCheckPrompt(status, config, true), checked: false }; }   // the memories never stop a turn
+  };
+  await learn(); const core = texts().core;
   return {
-    core, still, refresh: async () => { library = await memoryLibraryNow(library, cwd); const lent = entries.filter(entry => entry.scope === 'steward'); lentStays = !lent.length || await stewardEntriesCurrent(lent, cwd).catch(() => false); },
-    turn: () => [still() ? turn : nothing(), resumed && threadMemoryWithdrawn(applyThreadMemory(session), preflight.status.checked, pack)].filter(Boolean).join('\n'),
+    core, index: text => { const fresh = texts().core; return core && fresh !== core ? text.replace(core, () => fresh) : text; },
+    refresh: async () => {
+      const library = await memoryLibraryNow(now.library, cwd), then = threadMemoryStored.get(session.id), entries = mine(), lent = entries.filter(entry => entry.scope === 'steward');
+      if (known && then === stored && memoryEntriesStand(entries, library, !lent.length || await stewardEntriesCurrent(lent, cwd).catch(() => false))) { now.library = library; return; }
+      const again = await memorySelectedAgain({ session, cwd, config, was: entries, cliType: 'claude' }); known = Boolean(again); if (!again) return;
+      now = again; stored = then; await learn();
+    },
+    turn: () => { const { turn, checked } = texts(); return [turn, resumed && threadMemoryWithdrawn(applyThreadMemory(session), checked, pack)].filter(Boolean).join('\n'); },
     slash: () => {
       if (!resumed) return '';
-      if (off()) return nothing();
-      const taken = threadMemoryWithdrawn(session, false, pack);
-      return taken.length > SLASH_NOTICE_ROOM ? pack.memoryTakenMany(threadMemoryTaken(session).length) : taken;
+      if (off()) return buildMemoryCheckPrompt({ mode: 'disabled', enabled: false }, config, true);
+      const told = [Array.isArray(session.memoryPins) ? pack.memoryStillGiven(threadMemoryGiven(session, now.library).map(({ pin, note }) => (note || pin).id).join(', ')) : '', threadMemoryWithdrawn(session, false, pack)].filter(Boolean).join('\n');
+      return told.length > SLASH_NOTICE_ROOM ? pack.memoryTakenMany(threadMemoryTaken(session).length) : told;
     },
   };
 }
-Object.assign(ThreadMemoryHooks, { sendable: sendableMemoryRows, libraryNow: memoryLibraryNow, sendWith: sendWithThreadMemory, forSummary: memoryForSummary, forHelper: memoryForHelper, forClaude: memoryForClaude });
+Object.assign(ThreadMemoryHooks, { sendable: sendableMemoryRows, selectedAgain: memorySelectedAgain, libraryNow: memoryLibraryNow, sendWith: sendWithThreadMemory, forSummary: memoryForSummary, forHelper: memoryForHelper, forClaude: memoryForClaude });

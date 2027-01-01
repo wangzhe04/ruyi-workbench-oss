@@ -560,9 +560,9 @@ async function runClaudeTurn({
   // 同一张已读表(11 drainAgentEnvelopesText),只投递一次;斜杠命令回合不拼。
   const agentDeliveries = _agentDeliveries ?? ((!slashCommand && EventStreamHooks.drainAgentEnvelopesText) ? await EventStreamHooks.drainAgentEnvelopesText(session) : '');
   // 回执 + 相关记忆索引都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
-  // 准备期间有记忆被拿掉:核心那一段也不带,下一回合重新注入。
+  // 准备期间记忆变了:核心那一段按此刻的写,下一回合重新注入。
   const promptNow = () => {
-    const memoryText = slashCommand ? '' : memory.turn(), index = memory.still() ? indexInjection : indexInjection.replace(memory.core || '\0', () => '');
+    const memoryText = slashCommand ? '' : memory.turn(), index = memory.index(indexInjection);
     if (index !== indexInjection) session.injectedIndexHash = null;
     return recoveryHistory || index || agentDeliveries || memoryText
       ? [recoveryHistory, index, agentDeliveries, memoryText ? memoryText + '\n\n' + currentUserEnvelope : currentUserEnvelope].filter(Boolean).join('\n\n') : basePrompt;

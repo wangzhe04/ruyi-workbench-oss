@@ -1081,6 +1081,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     // 117l D7:按任务复杂度选档(缺省 strong)—— 跟着同一次落盘走,零额外写。
     tiered = StewardHooks.applyThreadTier(session, args.tier, config, picked);
   };
+  const again = await ThreadMemoryHooks.pressedStale?.('steward_thread_new', args, ctx, config); if (again) return again;   // after all that took its time, and before there is a thread
   let remembers = null; const dressAll = async session => { await dress(session); remembers = await ThreadMemoryHooks.forNewThread?.(session, args, ctx, config, { userSaid }).catch(() => null) || null; };   // 13k1: what it is given to remember from the start
   const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources, { kind: 'mission', titleSource, workspaceTitle: args.title, dress: dressAll,
     title: args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined });
@@ -1401,11 +1402,11 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // stewardLaunchTurn(同一个 requestMeta、同一本决策日志)—— 13h 只决定「走哪条」。
   const delivered = await StewardHooks.relayDeliver({
     sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked,
-    answerGuard: decided => { gate.decided = decided; return stewardAnswerGate(gate); },
+    answerGuard: async decided => { gate.decided = decided; return await stewardAnswerGate(gate) || remembers?.store(); },
     answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)), answeredBy: () => gate.used ? 'steward' : 'you:steward',
-    beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
+    beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? remembers?.store() : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
-      await remembers?.store(); const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
+      const changed = await remembers?.store(); if (changed) return changed; const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
@@ -1420,7 +1421,6 @@ async function stewardImplThreadContinue(args, ctx, config) {
     },
   }).catch(async error => { await remembers?.undo(); throw error; });
   if (delivered && delivered.ok === false) { await remembers?.undo(); return remembers ? { ...delivered, memories: remembers.receipt } : delivered; }   // no turn began: what it was given for it goes again
-  await remembers?.store();   // the words went into a turn that runs, or wait: then it has them from the next turn on
   // 只有开了【新回合】的那一支(turn)才有可回退的锚点。答提问(answer)与插话(steer)都落在一个已有的回合里:
   // 修前 answer 交回的 undoRef 没有回合号,前端「撤回」按 0+1 回退 = 把整条线程从第 1 回合起删光;steer 交回的
   // 锚点指着正在跑的那一回合,撤回先停掉用户的回合再回退失败。这两支一律不给撤回锚点(kind:'none')。

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 209 | 6447 | 6706 | 1519 | 66 | 0 | 1 |
+| 209 | 6456 | 6712 | 1519 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -19,7 +19,7 @@
 | 1 | `00b-ruyi-names.js` | bootstrap | 6 | 0 | 0 |
 | 2 | `00c-program-start.js` | bootstrap | 15 | 0 | 0 |
 | 3 | `00d-this-computer.js` | bootstrap | 3 | 1 | 1 |
-| 4 | `00e-thread-memory.js` | bootstrap | 31 | 0 | 0 |
+| 4 | `00e-thread-memory.js` | bootstrap | 35 | 0 | 0 |
 | 5 | `01b-route-auth.js` | foundation | 1 | 0 | 0 |
 | 6 | `01c-runtime-flags.js` | foundation | 42 | 0 | 0 |
 | 7 | `01d-win-cmdline.js` | foundation | 17 | 4 | 1 |
@@ -46,7 +46,7 @@
 | 28 | `02f-turn-effect-kinds.js` | foundation | 27 | 0 | 0 |
 | 29 | `02g-command-looks.js` | foundation | 1 | 0 | 0 |
 | 30 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
-| 31 | `02-session-store.js` | foundation | 554 | 122 | 21 |
+| 31 | `02-session-store.js` | foundation | 554 | 123 | 21 |
 | 32 | `03a-attachment-text.js` | foundation | 3 | 0 | 0 |
 | 33 | `03-bridge-guard.js` | foundation | 161 | 53 | 11 |
 | 34 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
@@ -184,8 +184,8 @@
 | 166 | `13o1-steward-agreements.js` | unclassified | 74 | 58 | 19 |
 | 167 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 168 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
-| 169 | `13k1-thread-memory.js` | unclassified | 42 | 73 | 18 |
-| 170 | `13k2-thread-memory-sending.js` | unclassified | 13 | 31 | 11 |
+| 169 | `13k1-thread-memory.js` | unclassified | 44 | 76 | 18 |
+| 170 | `13k2-thread-memory-sending.js` | unclassified | 16 | 33 | 11 |
 | 171 | `13r-event-stream.js` | transport | 29 | 26 | 10 |
 | 172 | `13s-scheduler.js` | transport | 98 | 67 | 13 |
 | 173 | `13t-steward-schedule.js` | transport | 43 | 86 | 14 |
@@ -266,7 +266,7 @@
 | `01z-work-data-root-authority.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `01z-work-data-root-authority.js` | `01v-work-data-manifest.js` | backward | `WorkDataManifest` |
 | `02-session-store.js` | `00-boot.js` | backward | `ActivityHooks`, `EventStreamHooks`, `MediaImageHooks`, `MemorySemanticHooks`, `MigrationHooks`, `RUYI_EVENTS`, `SESSION_SCHEMA`, `SKILL_ID_RE`, `SessionExecutionHooks`, `SessionFullTextHooks`, `ThreadWorkspace`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `crypto`, `ensureDirs`, `fs`, `fsp`, `makeId`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `samePathKey`, `zlib` |
-| `02-session-store.js` | `00e-thread-memory.js` | backward | `THREAD_MEMORY_FIELDS`, `cleanThreadMemory`, `putThreadMemory` |
+| `02-session-store.js` | `00e-thread-memory.js` | backward | `THREAD_MEMORY_FIELDS`, `cleanThreadMemory`, `putThreadMemory`, `threadMemoryJoined` |
 | `02-session-store.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `assertSessionIdForPath`, `atomicWriteJson`, `bootCliPathProbesPending`, `cliPathsProvisionalActive`, `cliPathsScopeEntered`, `dropDamagedCopies`, `endProvisionalCliPaths`, `keepDamagedCopy`, `lastGoodConfig`, `mutateConfig`, `noteSessionsDirOwnWrite`, `readConfig`, `readFileTail`, `readForUpdate`, `runWithProvisionalCliPaths`, `safeSessionId`, `selectedAgentCli`, `sessionPath`, `sessionWriteChains`, `storageFailure` |
 | `02-session-store.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
 | `02-session-store.js` | `01f-agent-cli-types.js` | backward | `agentCliRetired`, `agentCliRetiredError`, `isClaudeCodeRoute` |
@@ -1469,11 +1469,11 @@
 | `13k-steward-threads.js` | `13i-steward-inbox.js` | backward | `stewardManagesPermissions`, `stewardThreadHandedOver` |
 | `13k-steward-threads.js` | `13j-steward-tool-base.js` | backward | `STEWARD_NOTE_PREFIX`, `STEWARD_NOTE_TEXT_MAX`, `STEWARD_PENDING_SUMMARY_MAX`, `STEWARD_QUICK_ASKS_PER_TURN`, `STEWARD_READ_CHARS_DEFAULT`, `STEWARD_READ_CHARS_MAX`, `STEWARD_READ_CHARS_MIN`, `STEWARD_READ_CLIP_MARK`, `STEWARD_READ_ROW_OVERHEAD`, `STEWARD_READ_TAIL_DEFAULT`, `STEWARD_READ_TAIL_MAX`, `STEWARD_SEARCH_LIMIT_DEFAULT`, `STEWARD_SEARCH_LIMIT_MAX`, `STEWARD_TITLE_MAX`, `hyperlinkWorksStayedIn`, `stewardAngleNote`, `stewardAnswerAsOwn`, `stewardAppendDecision`, `stewardAttachmentNames`, `stewardBasisOf`, `stewardCanonWorkspacePath`, `stewardCarryTaint`, `stewardClampInt`, `stewardContinueAttachments`, `stewardCurrentUserMessage`, `stewardDeriveWorkspaceDir`, `stewardDiscardDerivedWorkspaceDir`, `stewardDisplayKind`, `stewardEngineOf`, `stewardFail`, `stewardFoldWorkspacePath`, `stewardFolderClaims`, `stewardLastAssistantText`, `stewardLaunchReceipt`, `stewardOtherThreadTitles`, `stewardPendingQuestionIds`, `stewardPickedRoute`, `stewardQuickClosed`, `stewardQuickThread`, `stewardRawKind`, `stewardReadBucket`, `stewardReadMemoryStore`, `stewardReadSessionHead`, `stewardRepeatedMessage`, `stewardSaidByUser`, `stewardSearchRowForModel`, `stewardSearchTimedOut`, `stewardSeatedByUser`, `stewardSelectedUploads`, `stewardSpeaksEnglish`, `stewardTaintThread`, `stewardTaintUndeliverable`, `stewardThreadPermissionMode`, `stewardToolCallLine`, `stewardToolCallText`, `stewardToolCallVerdict`, `stewardTurnAssistantText`, `stewardTurnKeyOf`, `stewardTurnQuotaTake`, `stewardTurnTaintedBy`, `stewardTurnsHolding`, `stewardUserAskedWatch`, `stewardUserNamed`, `stewardUserViewingAsk`, `stewardWorkspaceSlug` |
 | `13k1-thread-memory.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `SKILL_ID_RE`, `URL`, `apiFailure`, `apiSessionNotFound`, `crypto`, `json`, `nowIso`, `paths` |
-| `13k1-thread-memory.js` | `00e-thread-memory.js` | backward | `THREAD_MEMORY_OFF_MAX`, `ThreadMemoryHooks`, `changeThreadMemory`, `cleanThreadMemory`, `putThreadMemory`, `threadMemoryAway`, `threadMemoryFind`, `threadMemoryGate`, `threadMemoryMode`, `threadMemoryOne`, `threadMemoryOwnKey`, `threadMemoryPinned`, `threadMemoryRowKey`, `threadMemoryScope`, `threadMemoryTaken` |
+| `13k1-thread-memory.js` | `00e-thread-memory.js` | backward | `THREAD_MEMORY_OFF_MAX`, `ThreadMemoryHooks`, `changeThreadMemory`, `cleanThreadMemory`, `putThreadMemory`, `threadMemoryAway`, `threadMemoryFind`, `threadMemoryGate`, `threadMemoryIsHere`, `threadMemoryMode`, `threadMemoryOne`, `threadMemoryOwnKey`, `threadMemoryPinned`, `threadMemoryRowKey`, `threadMemorySameRow`, `threadMemoryScope`, `threadMemoryTaken` |
 | `13k1-thread-memory.js` | `01-config.js` | backward | `configValueEquals`, `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `tokenOk` |
 | `13k1-thread-memory.js` | `01c-runtime-flags.js` | backward | `memoryFixedSelectionMax` |
-| `13k1-thread-memory.js` | `02-session-store.js` | backward | `loadSession`, `mutateSession`, `readSessionRouteHead`, `sessionTextPrefix` |
-| `13k1-thread-memory.js` | `02d-session-overrides.js` | backward | `applyThreadMemory` |
+| `13k1-thread-memory.js` | `02-session-store.js` | backward | `changeSessionHead`, `loadSession`, `readSessionRouteHead`, `sessionTextPrefix` |
+| `13k1-thread-memory.js` | `02d-session-overrides.js` | backward | `applyThreadMemory`, `threadMemoryStored` |
 | `13k1-thread-memory.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `normalizeSessionEngineRoute` |
 | `13k1-thread-memory.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `13k1-thread-memory.js` | `04-permission-runtime.js` | backward | `activeChildren` |
@@ -1486,7 +1486,7 @@
 | `13k1-thread-memory.js` | `13g-steward.js` | backward | `stewardToolHandler` |
 | `13k1-thread-memory.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardBasisOf`, `stewardCarryTaint`, `stewardFail`, `stewardMemoryScopeMatches`, `stewardMemoryScopeOf`, `stewardRawKind`, `stewardReadMemoryStore`, `stewardReadSessionHead`, `stewardRightsNow`, `stewardThreadPermissionMode` |
 | `13k1-thread-memory.js` | `13k-steward-threads.js` | backward | `stewardNotHandedOver`, `stewardResolveThreadCwd`, `stewardUserDirected` |
-| `13k2-thread-memory-sending.js` | `00e-thread-memory.js` | backward | `ThreadMemoryHooks`, `cleanThreadMemory`, `threadMemoryFind`, `threadMemoryGate`, `threadMemoryLess`, `threadMemoryLevel`, `threadMemoryMode`, `threadMemoryTaken`, `threadMemoryWithdrawn` |
+| `13k2-thread-memory-sending.js` | `00e-thread-memory.js` | backward | `ThreadMemoryHooks`, `cleanThreadMemory`, `threadMemoryFind`, `threadMemoryGate`, `threadMemoryGiven`, `threadMemoryLess`, `threadMemoryLevel`, `threadMemoryMode`, `threadMemoryOne`, `threadMemoryTaken`, `threadMemoryWithdrawn` |
 | `13k2-thread-memory-sending.js` | `01-config.js` | backward | `readConfig` |
 | `13k2-thread-memory-sending.js` | `02d-session-overrides.js` | backward | `applyThreadMemory`, `threadMemoryStored` |
 | `13k2-thread-memory-sending.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |

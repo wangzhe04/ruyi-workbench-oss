@@ -63,7 +63,6 @@ function routeBlock(file, marker, lines = 70) {
 const routeMarker = tail => "pathname === '/" + 'api/' + tail + "'";
 const sites = [
   ['13-http-router.js setSessionSkillsCore', fnBody('13-http-router.js', 'async function setSessionSkillsCore('), false],
-  ['13k1-thread-memory.js 线程记忆设置的落盘 storeThreadMemories', fnBody('13k1-thread-memory.js', 'async function storeThreadMemories('), false],
   ['13ae-cli-business-services.js cliTodoService', functionBlock(read('13ae-cli-business-services.js'), 'cliTodoService'), false],
   ['13ae-cli-business-services.js cliMissionService(check／start／update)', functionBlock(read('13ae-cli-business-services.js'), 'cliMissionService'), true],
   ['10-context-governance.js runProviderCompact', fnBody('10-context-governance.js', 'async function runProviderCompact('), true],
@@ -80,6 +79,10 @@ for (const [label, body, needsExpectGen] of sites) {
   ok(body.length > 0 && uses && bare.length === 0 && (!needsExpectGen || /expectGen/.test(code)),
     `② ${label} 走 mutateSession${needsExpectGen ? '(带 expectGen)' : ''}、没有裸 saveSession(${body.length ? `裸存 ${bare.length} 处` : '没找到函数'})`);
 }
+
+// 线程记忆那四格不整份存:在写链里只改头上的这几格,同时在存的回合不会被它盖回去(02 changeSessionHead)。
+{ const code = codeLines(fnBody('13k1-thread-memory.js', 'async function storeThreadMemories(')).join('\n');
+  ok(/\bchangeSessionHead\(sessionId,/.test(code) && !/\b(?:saveSession|mutateSession)\(/.test(code), '② 13k1-thread-memory.js storeThreadMemories 只在写链里改头上的这几格,不整份存会话'); }
 
 // ③ 原语本身:存盘带 throwIfStale、expectGen 不一致就不写。
 const mutate = fnBody('02-session-store.js', 'async function mutateSession(');

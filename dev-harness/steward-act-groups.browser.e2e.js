@@ -165,9 +165,9 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     got = await lab([decide('收盘价', 'q1', 'answer', { confirm: 'decide' })], '收盘价', { ok: true }, 'cancel');
     ok(got.panel && got.sent === 0, `G12c 服务端说要先问、却没给明细时也先问(${JSON.stringify(got.panel)})`);
 
-    const remembers = [['give', '数字用千为单位 (因为这条线程做季报)'], ['take', '页面用蓝色']].map(([key, value]) => ({ labelKey: 'stewardShell.acts.memoryField.' + key, label: '', value }));
+    const remembers = [['give', '数字用千为单位 (因为这条线程做季报)'], ['take', '页面用蓝色']].map(([key, value]) => ({ labelKey: 'stewardShell.acts.memoryField.' + key, label: '', value })); remembers.push({ labelKey: 'stewardShell.acts.memoryField.outside', label: '', valueKey: 'stewardShell.acts.memoryOutside', value: 'x' });
     got = await lab([tool('改这条线程的记忆', 'steward_thread_memory_set', { give: [{ id: 'units' }], take: ['blue'] }, { confirmFields: remembers, confirmItems: remembers.map(f => f.value) })], '改这条线程的记忆', { ok: true }, 'cancel');
-    ok(got.panel && got.sent === 0 && got.panel.labels.join() === '给它记住,不再给它' && got.panel.values[0] === remembers[0].value && !/放行/.test(got.panel.title + got.panel.text), `G14 给线程记住什么,按下去之前逐条看得到(${JSON.stringify(got.panel)})`);
+    ok(got.panel && got.sent === 0 && got.panel.labels.join() === '给它记住,不再给它,提醒' && got.panel.values[0] === remembers[0].value && /外部内容|外面/.test(got.panel.values[2]) && !/放行/.test(got.panel.title + got.panel.text), `G14 给线程记住什么,按下去之前逐条看得到(${JSON.stringify(got.panel)})`);
 
     await ev(`import('/js/i18n.js').then(m => m.setLocale('en-US'))`);
     const wide = (label, args, items) => tool(label, 'steward_thread_permission', args, { confirmItems: items });

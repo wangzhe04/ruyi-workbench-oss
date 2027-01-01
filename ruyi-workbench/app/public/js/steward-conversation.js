@@ -126,7 +126,7 @@ function settingActText(act, t) {
 }
 
 // 放行前逐项列出的那份清单（服务端给）。工具那一行给的是内部名，换成界面别处用的同一个人话名，没有才显示原名。
-function decideFields(act, humanizeToolName) {
+function decideFields(act, humanizeToolName, t) {
   const rows = act && Array.isArray(act.confirmFields) ? act.confirmFields : [];
   return rows.length ? rows.map(row => row && row.labelKey === 'stewardShell.acts.decideField.tool' ? { ...row, value: humanizeToolName(String(row.value || '')) } : row && row.valueKey ? { ...row, value: t(row.valueKey) } : row) : null;   // valueKey: a sentence of the program, in the language of the page
 }
@@ -274,7 +274,7 @@ function prepareActConfirmation(act, state, t, humanizeToolName) {
     && !act.args?.target?.steward && ['bypass', 'bypassPermissions'].includes(act.args?.permissionMode);
   if (!fullSchedule) {
     const items = (act.confirmItems?.length && (permissionActText(act, state, t) || settingActText(act, t))?.items) || act.confirmItems;
-    return { schedule: null, items, fields: decideFields(act, humanizeToolName) };
+    return { schedule: null, items, fields: decideFields(act, humanizeToolName, t) };
   }
   // 旧提案也按即将提交的任务快照确认，避免面板打开后更换执行内容。
   const schedule = structuredClone(act);
@@ -283,7 +283,7 @@ function prepareActConfirmation(act, state, t, humanizeToolName) {
     t('settings.steward.schedule.fullAutoAct'), args.title, args.payload.text,
     JSON.stringify(args.schedule), args.cwd, JSON.stringify(args.target), args.tier,
   ].filter(Boolean).map(String);
-  return { schedule, items, fields: decideFields(schedule, humanizeToolName) };
+  return { schedule, items, fields: decideFields(schedule, humanizeToolName, t) };
 }
 
 // 按【真会执行的那一件】起名：只有这两个工具的 args.action 是动作，别的工具里多出来的 action 不算。

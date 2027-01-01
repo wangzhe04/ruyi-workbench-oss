@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 209,
-    "providedSymbols": 6447,
-    "requiredSymbols": 6706,
+    "providedSymbols": 6456,
+    "requiredSymbols": 6712,
     "edges": 1519,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -349,9 +349,12 @@
         "renderThreadMemory",
         "settleThreadMemory",
         "threadMemoryAway",
+        "threadMemoryBest",
         "threadMemoryFind",
         "threadMemoryGate",
         "threadMemoryGiven",
+        "threadMemoryIsHere",
+        "threadMemoryJoined",
         "threadMemoryLess",
         "threadMemoryLevel",
         "threadMemoryLibrary",
@@ -361,6 +364,7 @@
         "threadMemoryOwnKey",
         "threadMemoryPinned",
         "threadMemoryRowKey",
+        "threadMemorySameRow",
         "threadMemoryScope",
         "threadMemoryTaken",
         "threadMemoryWhy",
@@ -2800,6 +2804,13 @@
           "symbol": "THREAD_MEMORY_FIELDS",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryJoined",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -42509,10 +42520,12 @@
         "threadMemoryForLibrary",
         "threadMemoryKnown",
         "threadMemoryListRoute",
+        "threadMemoryLooked",
         "threadMemoryRefusal",
         "threadMemoryRev",
         "threadMemoryRowOf",
         "threadMemorySays",
+        "threadMemorySeen",
         "threadMemoryView",
         "threadMemoryViewRoute"
       ],
@@ -42638,6 +42651,13 @@
         },
         {
           "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryIsHere",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryMode",
           "kinds": [
             "call"
@@ -42670,6 +42690,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemorySameRow",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -42737,14 +42764,14 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "loadSession",
+          "symbol": "changeSessionHead",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "mutateSession",
+          "symbol": "loadSession",
           "kinds": [
             "call"
           ]
@@ -42768,6 +42795,13 @@
           "symbol": "applyThreadMemory",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "threadMemoryStored",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -43042,12 +43076,15 @@
         "memoriesNamedIn",
         "memoryAnswerParsed",
         "memoryAnswersIn",
+        "memoryEntriesStand",
         "memoryForClaude",
         "memoryForHelper",
         "memoryForSummary",
         "memoryIdsIn",
         "memoryIsKeptFrom",
         "memoryLibraryNow",
+        "memorySelectedAgain",
+        "memoryStatusOf",
         "sendWithThreadMemory",
         "sendableMemoryRows"
       ],
@@ -43069,6 +43106,13 @@
         {
           "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryGiven",
           "kinds": [
             "call"
           ]
@@ -43097,6 +43141,13 @@
         {
           "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryOne",
           "kinds": [
             "call"
           ]
@@ -55934,7 +55985,8 @@
       "symbols": [
         "THREAD_MEMORY_FIELDS",
         "cleanThreadMemory",
-        "putThreadMemory"
+        "putThreadMemory",
+        "threadMemoryJoined"
       ],
       "direction": "backward"
     },
@@ -69310,11 +69362,13 @@
         "threadMemoryAway",
         "threadMemoryFind",
         "threadMemoryGate",
+        "threadMemoryIsHere",
         "threadMemoryMode",
         "threadMemoryOne",
         "threadMemoryOwnKey",
         "threadMemoryPinned",
         "threadMemoryRowKey",
+        "threadMemorySameRow",
         "threadMemoryScope",
         "threadMemoryTaken"
       ],
@@ -69345,8 +69399,8 @@
       "from": "13k1-thread-memory.js",
       "to": "02-session-store.js",
       "symbols": [
+        "changeSessionHead",
         "loadSession",
-        "mutateSession",
         "readSessionRouteHead",
         "sessionTextPrefix"
       ],
@@ -69356,7 +69410,8 @@
       "from": "13k1-thread-memory.js",
       "to": "02d-session-overrides.js",
       "symbols": [
-        "applyThreadMemory"
+        "applyThreadMemory",
+        "threadMemoryStored"
       ],
       "direction": "backward"
     },
@@ -69489,9 +69544,11 @@
         "cleanThreadMemory",
         "threadMemoryFind",
         "threadMemoryGate",
+        "threadMemoryGiven",
         "threadMemoryLess",
         "threadMemoryLevel",
         "threadMemoryMode",
+        "threadMemoryOne",
         "threadMemoryTaken",
         "threadMemoryWithdrawn"
       ],

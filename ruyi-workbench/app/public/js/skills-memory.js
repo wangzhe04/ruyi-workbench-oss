@@ -8,6 +8,15 @@ import { $, el, escapeHtml, autoGrow, toast } from './util.js';
 import { icon } from './icons.js';
 import { t, tCount } from './i18n.js';
 import { agentCliMeta } from './agent-cli-registry.js';
+import { threadMemoryIsNewest } from './thread-memory.js';
+
+// A switch of the library that was pressed is drawn anew twice: on its way, and with what came of it, or as it was if nothing did. The keyboard stays on it.
+let switchPressed = '';
+function redrawMemorySwitches(draw) {
+  const at = document.activeElement, key = at?.classList?.contains('skill-toggle') ? at.closest('#memoryList [data-key]')?.dataset.key : !at || at === document.body ? switchPressed : '';
+  draw(); const next = key ? $('memoryList')?.querySelector(`[data-key="${CSS.escape(key)}"] .skill-toggle`) : null;
+  switchPressed = next?.disabled ? key : ''; if (next && !next.disabled) next.focus({ preventScroll: true });
+}
 
 // 点选一条命令时往输入框里插什么。内置命令(随包 offline-toolkit)两种引擎都插展开后的任务模板:Claude Code 里
 // 它们只以插件命令 `/offline-toolkit:<id>` 存在,而且只有跑过 install-workbench.ps1 装上插件才有;裸 `/<id>` 永远
@@ -708,14 +717,13 @@ let memoryCurrentProjectKey = '', memoryListAsked = '';   // the last: folder an
 let memoryCoreStats = null;
 let memoryLimits = null;   // GET /api/memory 回的 { relevanceMax, fixedSelectionMax }(来自配置;设置页「每回合带几条相关记忆」「会话固定选择上限」可调)
 let memoryToolboxFilter = 'all';
-const memoryToggles = createToggleQueue(renderMemoryViews, () => memoryCurrentProjectKey);
+const memoryToggles = createToggleQueue(() => redrawMemorySwitches(renderMemoryViews), () => memoryCurrentProjectKey);
 // What this thread may have, as the server answered last (13k1 threadMemoryAnswer): with the library, with each change, and when somebody else changed it. Which
 // note a thread means is worked out there, also after it was moved or its folders were joined; here it is only shown. Everything is on where nobody has chosen.
-// memoryThreadTaken counts the answers: one that was asked for before the last one came in can be older than it, and is not taken.
-let memoryThread = null, memoryThreadTaken = 0;
+let memoryThread = null;
 function takeThreadMemory(answer, sessionId = answer?.sessionId) {
-  const fields = answer?.fields || answer, session = state.currentSession; if (!fields?.memorySwitches || session?.id !== sessionId) return;
-  memoryThreadTaken++; memoryThread = { id: sessionId, switches: fields.memorySwitches };
+  const fields = answer?.fields || answer, session = state.currentSession; if (!fields?.memorySwitches || session?.id !== sessionId || !threadMemoryIsNewest(sessionId, fields)) return;
+  memoryThread = { id: sessionId, switches: fields.memorySwitches };
   for (const key of ['memories', 'memoriesExplicit', 'memoryExclusions', 'memoryRevision']) session[key] = fields[key];
 }
 const memorySwitches = () => (memoryThread && memoryThread.id === state.currentSession?.id ? memoryThread.switches : { all: true, except: [] });
@@ -723,28 +731,21 @@ function enabledMemoryKeySet() {
   const { all, except } = memorySwitches(), named = new Set(except);
   return new Set((memoryRegistry || []).filter(e => e && e.id).map(e => e.scope + ':' + e.id).filter(key => named.has(key) !== all));
 }
-async function askThreadMemory(id) {
-  for (;;) {
-    const taken = memoryThreadTaken, now = state.currentSession?.id === id ? await api('/api/session/memory-view?sessionId=' + encodeURIComponent(id)).catch(() => null) : null;
-    if (!now || taken === memoryThreadTaken) return takeThreadMemory(now);
-  }
-}
 // One change of this thread by the person, and nothing else of it: what somebody changes at the same moment in another window, or the steward, stays (00e).
 async function changeThreadMemory(session, action, m = null) {
-  const taken = memoryThreadTaken, r = await api('/api/session/memory-pins', { method: 'POST', body: JSON.stringify({ sessionId: session.id, action, ...(m ? { id: m.id, scope: m.scope, ...(m.projectKey ? { projectKey: m.projectKey } : {}), ...(m.born || m.createdAt ? { born: m.born || m.createdAt } : {}) } : {}) }) });
-  if (taken === memoryThreadTaken) takeThreadMemory(r, session.id);
-  else await askThreadMemory(session.id);   // something else came in meanwhile: which of the two is the newer one, the server knows
+  const r = await api('/api/session/memory-pins', { method: 'POST', body: JSON.stringify({ sessionId: session.id, action, ...(m ? { id: m.id, scope: m.scope, ...(m.projectKey ? { projectKey: m.projectKey } : {}), ...(m.born || m.createdAt ? { born: m.born || m.createdAt } : {}) } : {}) }) });
+  takeThreadMemory(r, session.id);
   return r;
 }
 // From the list of this thread (thread-memory.js): its own changes, those of the steward and of another window. The switches are drawn anew, the library stays.
-function threadMemoryChanged(answer) { const was = JSON.stringify(memorySwitches()); takeThreadMemory(answer); if (JSON.stringify(memorySwitches()) !== was && $('memoryList')?.children.length) renderMemoryList(); }
+function threadMemoryChanged(answer) { const was = JSON.stringify(memorySwitches()); takeThreadMemory(answer); if (JSON.stringify(memorySwitches()) !== was && $('memoryList')?.children.length) redrawMemorySwitches(renderMemoryList); }
 async function loadMemoryData(seq) {
-  const asked = memoryListUrl(currentWorkspace()), taken = memoryThreadTaken;
+  const asked = memoryListUrl(currentWorkspace());
   try {
     const r = await api(asked);
     if (seq !== memoryLoadSeq || memoryListUrl(currentWorkspace()) !== asked) return;   // another thread by now: its own answer fills the list
     memoryRegistry = (r && r.memories) || [];
-    memoryCurrentProjectKey = (r && r.projectKey) || ''; if (taken === memoryThreadTaken || memoryThread?.id !== r?.thread?.sessionId) takeThreadMemory(r?.thread);
+    memoryCurrentProjectKey = (r && r.projectKey) || ''; takeThreadMemory(r?.thread);
     memoryCoreStats = (r && r.core) || null;
     memoryLimits = (r && r.limits) || null; memoryListAsked = asked;
     return r;
@@ -939,7 +940,7 @@ function buildMemoryRow(m, enabled) {
   const on = enabled.has(key);
   const pending = memoryToggles.pending(key);
   // v3 (§2.12 r2):记忆卡同构 —— 名称主显 + 类型标 + 描述 + 元信息,底部 启用/编辑/删除。启用态 .on 触发青花描边。
-  const it = el('div', `skill-item sk-card${on ? ' on' : ''}`);
+  const it = el('div', `skill-item sk-card${on ? ' on' : ''}`); it.dataset.key = key;
   const head = el('div', 'sk-card-h');
   head.appendChild(skillCardIco('skill', null));
   head.appendChild(el('span', 'sk-name', m.name || m.id));
@@ -977,10 +978,10 @@ function buildMemoryGhostRow(m) {
 }
 function toggleMemory(m) {
   if (!state.currentSession) { toast(t("toast.needSession"), 'err'); return; }
-  memoryToggles.enqueue(m.scope + ':' + m.id, session => doToggleMemory(m, session));
+  const on = enabledMemoryKeySet().has(m.scope + ':' + m.id);   // as it stood when it was clicked: until its turn comes somebody else can have changed it
+  memoryToggles.enqueue(m.scope + ':' + m.id, session => doToggleMemory(m, session, on));
 }
-async function doToggleMemory(m, session) {
-  const on = enabledMemoryKeySet().has(m.scope + ':' + m.id), auto = session.memoriesExplicit !== true;
+async function doToggleMemory(m, session, on, auto = session.memoriesExplicit !== true) {
   try {
     await changeThreadMemory(session, on ? 'take' : 'allow', { ...m, ...shownProject(m.scope) });
     return t(auto ? on ? 'memory.toast.excluded' : 'memory.toast.included' : on ? 'memory.toast.disabled' : 'memory.toast.enabled', { name: m.name || m.id });

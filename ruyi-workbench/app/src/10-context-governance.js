@@ -1528,7 +1528,8 @@ function isReducedObservationView(content) {
 }
 
 function reduceObservationContent(toolName, content, rawRef, opts) {
-  const recallEnabled = !!(opts && opts.recallEnabled);
+  const ofMemory = /^workbench_memory_/.test(String(toolName || '').replace(/^.+?__/, ''));   // 记忆工具的结果不能回读(13k2):不给引用,让它按此刻重新读
+  const recallEnabled = !ofMemory && !!(opts && opts.recallEnabled);
   // 105a: 仅当 observation_recall 工具生效时在缩减视图里提示回读入口;默认关时文案逐字节不变。
   const recallHint = recallEnabled ? ' · recall=observation_recall(rawRef)' : '';
   const recallInstruction = recallEnabled
@@ -1542,7 +1543,7 @@ function reduceObservationContent(toolName, content, rawRef, opts) {
   if (parsed && typeof parsed === 'object') {
     const reduced = compactObservationValue(parsed, '', 0);
     policy = /shell|powershell|script/i.test(baseName) ? 'shell_structured' : (/search|find|glob|list/i.test(baseName) ? 'search_structured' : (/web|http|fetch|download/i.test(baseName) ? 'network_structured' : 'json_structured'));
-    const meta = { reduced: true, policy, originalChars: original.length, rawRef };
+    const meta = { reduced: true, policy, originalChars: original.length, ...(ofMemory ? { instruction: 'This view is incomplete. Call workbench_memory_read or workbench_memory_list again for the rest.' } : { rawRef }) };
     if (recallEnabled) {
       meta.recall = 'observation_recall(rawRef)';
       meta.instruction = recallInstruction;
@@ -1557,7 +1558,7 @@ function reduceObservationContent(toolName, content, rawRef, opts) {
     }
   } else {
     policy = 'text_head_tail';
-    visible = `[Ruyi observation reduced · policy=${policy} · originalChars=${original.length} · rawRef=${rawRef}${recallHint}]\n`
+    visible = `[Ruyi observation reduced · policy=${policy} · originalChars=${original.length}${ofMemory ? '' : ' · rawRef=' + rawRef}${recallHint}]\n`
       + (recallInstruction ? `[Recovery instruction: ${recallInstruction}]\n` : '')
       + original.slice(0, OBSERVATION_TEXT_HEAD)
       + `\n[...${Math.max(0, original.length - OBSERVATION_TEXT_HEAD - OBSERVATION_TEXT_TAIL)} chars omitted...]\n`
@@ -3291,9 +3292,9 @@ async function providerSummaryCall(provider, history, opts) {
   // 失败发生在回合被停之后 = 是停止取消了它(fetch 的 AbortError 会被 singleSummaryCall 记成超时/兄弟块失败):统一标
   // aborted,调用方据此不把它算成「摘要服务坏了」(不进冷却、不武装滞回水位)。
   if ((!sc || !sc.ok) && summaryStopSignal(opts) && summaryStopSignal(opts).aborted) return { ...(sc || {}), ...summaryStoppedResult() };
-  if (!sc || !sc.ok) return memory && !memory.current() ? { ...(sc || {}), ...SUMMARY_MEMORY_TAKEN } : sc;
+  if (!sc || !sc.ok) return memory && !await memory.current() ? { ...(sc || {}), ...SUMMARY_MEMORY_TAKEN } : sc;
   delete sc.taskEvidence;
-  const last = done => (memory && done.ok && !memory.current() ? { ...done, ...SUMMARY_MEMORY_TAKEN } : done);
+  const last = async done => (memory && done.ok && !await memory.current() ? { ...done, ...SUMMARY_MEMORY_TAKEN } : done);
   if (opts && opts.promptOverride) return last(sc);
   sc.summary = stripSummaryTaskEvidence(sc.summary);
   return last(summaryEntityCheckEnabled(opts && opts.config) ? await applySummaryEntityCheck(history, sc, opts) : sc);
@@ -3330,10 +3331,10 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
   const sc = await singleSummaryCall(provider, [], model, ctx, instruction, signal, config, { ...prepared, promptTokensEst });
   if (signal?.aborted) return { ...sc, ...summaryStoppedResult() };
   if (!sc.ok || !validateStructuredSummary(sc.summary)) return { ...sc, ok: false, error: sc.error || 'structured summary validation failed' };
-  const sealed = await sealObservationHistoryReferences(session.id || '', history), taken = memory && !memory.current();
+  const sealed = await sealObservationHistoryReferences(session.id || '', history), taken = memory && !await memory.current();
   if (taken) return { ...sc, ...SUMMARY_MEMORY_TAKEN };
   const done = summaryEntityCheckEnabled(config) ? await applySummaryEntityCheck(summaryTranscript(memory ? memory.view(sealed) : sealed), sc, { config, auxCtx }) : sc;
-  return memory && !memory.current() ? { ...done, ...SUMMARY_MEMORY_TAKEN } : done;
+  return memory && !await memory.current() ? { ...done, ...SUMMARY_MEMORY_TAKEN } : done;
 }
 
 // v1.4-OSS 用量看板(补): record a compaction summary call as an 'aux' ledger row (kind:'aux', note:'compact').

@@ -131,7 +131,7 @@ test('a message to a thread that is there takes memories along: in this very tur
     assert.deepEqual((await pins(id)).map(row => row[0]), ['units']);
   }
   // Into a turn that runs: it has them from the next turn on, and they are stored all the same.
-  app.__eval('StewardHooks.relayDeliver = async () => ({ ok: true, channel: "steer" })'); try { const into = await pressed('steward_thread_continue', { sessionId: id, message: 'seven yak', memories: [{ id: 'colour' }] }); assert.deepEqual([into.channel, into.memories.given.map(row => row.id)], ['steer', ['colour']]); } finally { app.__eval('StewardHooks.relayDeliver = globalThis.__relay'); }
+  app.__eval('StewardHooks.relayDeliver = async at => await at.beforeSteer() || ({ ok: true, channel: "steer" })'); try { const into = await pressed('steward_thread_continue', { sessionId: id, message: 'seven yak', memories: [{ id: 'colour' }] }); assert.deepEqual([into.channel, into.memories.given.map(row => row.id)], ['steer', ['colour']]); } finally { app.__eval('StewardHooks.relayDeliver = globalThis.__relay'); }
   assert.deepEqual((await pins(id)).map(row => row[0]), ['units', 'colour']);
 });
 
@@ -163,6 +163,26 @@ test('the button does what it showed or nothing: a note that was edited, written
   const back = await button({ take: ['n1'] }); assert.equal((await press(back)).ok, true); assert.deepEqual(await pins(id), []);
   // The same for a button that sends a message: nothing is sent.
   const [say] = await show({ tool: 'steward_thread_continue', args: { sessionId: id, message: 'omega yak', memories: [{ id: 'n1' }] } }); assert.ok(say.bound); await note('n1', 'and others again'); await refused(say, {}, 'a message with a memory'); assert.equal(fake.requests.some(body => JSON.stringify(body.messages || '').includes('omega yak')), false);
+});
+
+test('a button whose message has to wait: if the memories change in that time nothing is sent, opened or given; the same when a turn that runs is to hear it', async () => {
+  const id = await thread(), entry = { id: 'colour', scope: 'project', projectKey: app.projectKeyForCwd(HERE) }, files = () => fs.readdirSync(app.paths.sessions).filter(name => name.endsWith('.json')).length; await level('usual');
+  const waits = async (words, way) => { const [act] = await show({ tool: 'steward_thread_continue', args: { sessionId: id, message: words, memories: [{ id: 'units' }] } }); globalThis.__meanwhile = () => byPerson(id, [{ act: 'take', entry }]); app.__eval('globalThis.__relay = StewardHooks.relayDeliver; StewardHooks.relayDeliver = async at => { await globalThis.__meanwhile(); ' + way + ' }'); try { return await press(act); } finally { app.__eval('StewardHooks.relayDeliver = globalThis.__relay'); await byPerson(id, [{ act: 'allow', entry }]); } };
+  for (const [words, way] of [['tau yak', 'return at.launch();'], ['upsilon yak', 'return await at.beforeSteer() || { ok: true, channel: "steer" };'], ['phi yak', 'return await at.answerGuard({ channel: "answer", questionId: "q", questions: [] }) || { ok: true, channel: "answer" };']]) { const got = await waits(words, way); assert.deepEqual([words, got.ok, got.error], [words, false, 'memory_changed'], JSON.stringify(got)); assert.deepEqual(got.memories.given, []); }
+  await quiet(id); assert.deepEqual(await pins(id), []); assert.equal(fake.requests.some(body => /(?:tau|upsilon|phi) yak/.test(JSON.stringify(body.messages || ''))), false);
+  // A thread is not opened either, if a note changes while everything is made ready for it.
+  const [open] = await show({ tool: 'steward_thread_new', args: { brief: { userText: 'chi yak' }, relatedSessionId: id, memories: [{ id: 'units' }] } }), before = files(); globalThis.__meanwhile = () => app.saveMemory({ id: 'units', scope: 'project', type: 'lesson', name: 'units', description: '季报的数字用亿为单位', body: 'x' }, HERE);
+  app.__eval('globalThis.__ready = stewardThreadResources; stewardThreadResources = async (...args) => { await globalThis.__meanwhile(); return globalThis.__ready(...args); }'); try { const got = await press(open); assert.deepEqual([got.ok, got.error, files()], [false, 'memory_changed', before]); } finally { app.__eval('stewardThreadResources = globalThis.__ready'); }
+  // Other words of the same length, and the file says the same time.
+  const note = (await app.loadMemoryRegistry(HERE)).find(row => row.id === 'units'), at = fs.statSync(note.file), [set] = await show({ tool: 'steward_thread_memory_set', args: { sessionId: id, give: [{ id: 'units' }] } }); fs.writeFileSync(note.file, fs.readFileSync(note.file, 'utf8').replace('用亿为单位', '用分为单位')); fs.utimesSync(note.file, at.atime, at.mtime);
+  const same = await press(set); assert.deepEqual([same.ok, same.error], [false, 'memory_changed'], JSON.stringify(same)); assert.equal((await app.saveMemory({ id: 'units', scope: 'project', type: 'lesson', name: 'units', description: '季报的数字用千为单位', body: 'x' }, HERE)).ok, true);
+});
+
+test('he takes back by the id that he is shown, also when the note has got a new one since; of a list that is too long each one is named', async () => {
+  const id = await thread(), colour = (await app.loadMemoryRegistry(HERE)).find(row => row.id === 'colour'), hooks = app.__eval('ThreadMemoryHooks'), real = hooks.idsSince; await level('free');
+  await app.mutateSession(id, live => { live.memoryPins = [{ id: 'paint', scope: 'project', projectKey: app.projectKeyForCwd(HERE), born: colour.createdAt, by: 'steward', why: '', at: '' }]; }, { saveOpts: { threadMemory: true } });
+  hooks.idsSince = (one, key) => (one === 'paint' ? ['paint', 'colour'] : real(one, key)); try { assert.deepEqual((await call('steward_thread_memories', { sessionId: id })).given.map(row => row.id), ['colour']); const got = await call('steward_thread_memory_set', { sessionId: id, take: ['colour'] }); assert.equal(got.ok, true, JSON.stringify(got)); assert.deepEqual(await pins(id), []); } finally { hooks.idsSince = real; }
+  const many = Array.from({ length: 45 }, (_, i) => ({ id: 'n' + i })), sent = await call('steward_thread_continue', { sessionId: id, message: 'rho yak', memories: many }); assert.deepEqual([sent.ok, sent.memories.given, sent.memories.skipped.map(row => row.id)], [true, [], many.map(row => row.id)]); await quiet(id); await level('usual');
 });
 
 test('a button names what he asked for and what does not go; an argument that nobody knows makes it none; what the inbox brought from outside is said on it', async () => {

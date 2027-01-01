@@ -6,7 +6,7 @@ const runner = require('node:test'), assert = require('node:assert/strict'), fs 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-pins-')));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
 const NAMES = ['paths', 'RUNTIME', 'handleApi', 'flushWorkbenchLogs', 'saveMemory', 'projectKeyForCwd', 'memoryExclusionSet', 'resolveMemoryPreflight', 'buildMemoryTurnSection', 'normalizeSession', 'changeThreadMemory',
-  'writeAgentInstructionEntries', 'threadMemoryOwnKey', 'threadMemoryGate', 'threadMemoryGiven', 'threadMemoryLibrary', 'threadMemoryTaken', 'threadMemoryWithdrawn', 'threadMemoryRev', 'applyThreadMemory', 'cleanThreadMemory', 'MEMORY_FIXED_SELECTION_HARD_MAX', 'THREAD_MEMORY_LIST_MAX', 'saveSession', 'openThread', 'threadMemoryView', 'storeThreadMemories', 'loadMemoryRegistry', 'moveMemoryScope', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
+  'writeAgentInstructionEntries', 'threadMemoryJoined', 'threadMemoryOwnKey', 'threadMemoryGate', 'threadMemoryGiven', 'threadMemoryLibrary', 'threadMemoryTaken', 'threadMemoryWithdrawn', 'threadMemoryRev', 'applyThreadMemory', 'cleanThreadMemory', 'MEMORY_FIXED_SELECTION_HARD_MAX', 'THREAD_MEMORY_LIST_MAX', 'saveSession', 'openThread', 'threadMemoryView', 'storeThreadMemories', 'loadMemoryRegistry', 'moveMemoryScope', 'deleteMemory', 'proposeMemoryRelation', 'confirmMemoryRelation',
   'buildMemoryConflictMap', 'memoryProjectDir', 'activeChildren', 'readSessionRouteHead', 'renderGivenMemories', 'stewardMutateMemory', 'createSession', 'loadSession', 'mutateSession', 'getPromptPack', 'RUYI_EVENTS'];
 const app = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true });
 fs.mkdirSync(app.paths.logs, { recursive: true });
@@ -232,8 +232,52 @@ test('rows from before 4.0 name only a place: they stay with the note when it is
   const cwd = folder(), key = app.projectKeyForCwd(cwd), row = id => ({ id, scope: 'project', projectKey: key }), move = (id, scope, was) => app.moveMemoryScope({ id, scope, type: 'lesson', name: 'Name ' + id, description: 'says ' + id, body: 'x' }, was, cwd);
   for (const id of ['chosen', 'refused']) { await save(cwd, id); assert.equal((await move(id, 'global', 'project')).ok, true); } const list = { memoriesExplicit: true, memories: [row('chosen')] }, off = { memoryExclusions: [row('refused')] };
   assert.deepEqual((await next(list, cwd)).entries.map(one => [one.scope, one.id]), [['global', 'chosen']]); assert.deepEqual([...app.memoryExclusionSet(off, cwd, await app.loadMemoryRegistry(cwd))], ['global:refused']);
+  await save(cwd, 'chosen', { description: 'the new one' }); assert.deepEqual((await next(list, cwd)).entries.map(one => [one.scope, one.id]), [['global', 'chosen']], 'not the one that stands there now'); const switches = (await app.threadMemoryView({ id: 'x', cwd, ...list }, CONFIG)).fields.memorySwitches; assert.deepEqual([switches.all, switches.except], [false, ['global:chosen']]);
   await save(cwd, 'refused', { description: 'the new one' }); assert.ok(app.memoryExclusionSet(off, cwd, await app.loadMemoryRegistry(cwd)).has('global:refused'), 'it never comes back by itself');
   assert.equal((await app.saveMemory({ id: 'chosen', scope: 'global', type: 'lesson', name: 'n', description: 'edited', body: 'x' }, cwd)).ok, true); assert.deepEqual((await next(list, cwd)).ids, ['chosen'], 'and after an edit'); for (const id of ['chosen', 'refused']) await app.deleteMemory(id, 'global', cwd);
+});
+
+test('moved first and renamed afterwards, when its new folder was joined with another one: still the same note', () => {
+  const born = '2026-01-01T00:00:00.000Z', row = { id: 'x', scope: 'global', born }, there = lib([{ id: 'x-1', createdAt: born, movedFrom: [{ scope: 'global', projectKey: '', id: 'x' }] }, { id: 'x', createdAt: '2026-02-02T00:00:00.000Z' }]), may = session => ['project:x-1', 'project:x'].map(key => app.threadMemoryGate(session, there)(there.byKey.get(key)));
+  assert.deepEqual(may({ memoryExclusions: [row] }), [false, true]); assert.deepEqual(app.threadMemoryGiven({ memoryPins: [{ ...row, by: 'person', why: '' }] }, there).map(one => one.note.id), ['x-1']); assert.deepEqual(may({ memoriesExplicit: true, memories: [row] }), [true, false]);
+});
+
+test('a row means one note also where two of them stand side by side: the old pin goes alone, and another project neither hides a note nor loses its own', async () => {
+  const old = '2026-01-01T00:00:00.000Z', now = '2026-02-02T00:00:00.000Z', own = { id: 'x', scope: 'project', projectKey: HERE }, pins = [{ ...own, born: old, by: 'steward', why: '', at: '' }, { ...own, born: now, by: 'person', why: '', at: '' }];
+  const after = app.changeThreadMemory({ memoryPins: pins }, { act: 'take', entry: pins[0], by: 'steward' }, lib([{ id: 'x', createdAt: now }])).fields; assert.deepEqual(after.memoryPins.map(row => [row.born, row.by]), [[now, 'person']]);
+  const cwd = folder(), far = 'b'.repeat(16); await save(cwd, 'x'); const key = app.projectKeyForCwd(cwd), note = (await app.loadMemoryRegistry(cwd)).find(row => row.id === 'x'), made = await app.createSession({ title: 'T', cwd }), here = { id: 'x', scope: 'project', projectKey: key, born: note.createdAt };
+  await app.mutateSession(made.id, thread => { Object.assign(thread, { memoriesExplicit: true, memories: [{ id: 'x', scope: 'project', projectKey: far }, here] }); }, { saveOpts: { threadMemory: true } });
+  const thread = await app.loadSession(made.id); assert.deepEqual((await next(thread, cwd)).ids, ['x'], 'the one of this project goes along'); assert.equal((await app.threadMemoryView(thread, CONFIG)).count, 1);
+  assert.equal(await store(made.id, { act: 'take', entry: here, by: 'person' }, cwd), 'ok'); assert.deepEqual((await app.loadSession(made.id)).memories.map(row => row.projectKey), [far], 'the other project keeps its own');
+});
+
+test('the list shows what goes along: neither an old pin whose note is gone nor one of the steward that rests hides a note', async () => {
+  const cwd = folder(), made = await app.createSession({ title: 'T', cwd }), view = async choices => app.threadMemoryView(await app.loadSession(made.id), CONFIG, choices), key = app.projectKeyForCwd(cwd); for (const id of ['plain', 'rule']) { await save(cwd, id, id === 'rule' ? { type: 'preference', core: true } : {}); assert.equal(await store(made.id, { act: 'give', entry: { id, scope: 'project', projectKey: key }, by: 'steward', why: 'w' }, cwd), 'ok'); }
+  for (const id of ['plain', 'rule']) await app.deleteMemory(id, 'project', cwd); await new Promise(done => setTimeout(done, 5)); await save(cwd, 'plain'); await save(cwd, 'rule', { type: 'preference', core: true });
+  const now = await view(true); assert.deepEqual(now.rows.map(row => [row.id, row.by, row.state]), [['plain', 'steward', 'gone'], ['rule', 'steward', 'gone'], ['rule', 'core', 'given']]); assert.equal(now.count, 1); assert.deepEqual(now.choices.filter(row => row.scope === 'project').map(row => row.id), ['plain'], 'it can be added');
+  // He gives one; the person then chooses by hand, and that one is among them.
+  const other = (await app.createSession({ title: 'T', cwd })).id, entry = { id: 'plain', scope: 'project', projectKey: key }; for (const change of [{ act: 'give', entry, by: 'steward' }, { act: 'off', by: 'person' }, { act: 'allow', entry, by: 'person' }]) assert.equal(await store(other, change, cwd), 'ok');
+  const chosen = await app.loadSession(other), shown = await app.threadMemoryView(chosen, CONFIG); assert.deepEqual([(await next(chosen, cwd)).ids, shown.count, shown.rows.map(row => [row.id, row.by, row.state])], [['plain'], 1, [['plain', 'person', 'given']]]);
+});
+
+test('a change of what a thread remembers and a turn that saves at the same moment: neither loses anything; a thread that was deleted takes nothing and nobody is told that it did', async () => {
+  const cwd = folder(); await save(cwd, 'n'); const entry = { id: 'n', scope: 'project', projectKey: app.projectKeyForCwd(cwd) }, made = await app.createSession({ title: 'T', cwd }), turn = await app.loadSession(made.id); Object.assign(turn, { turnSeq: 1, providerHistoryCursor: 1 }); turn.messages.push({ role: 'user', content: 'hello' }); turn.providerHistory.push({ role: 'user', content: 'hello' });
+  // Whoever reads the whole thread first and writes it afterwards has the turn in between.
+  globalThis.__between = null; app.__eval('(real => { loadSession = async (...args) => { const thread = await real(...args), happens = globalThis.__between; globalThis.__between = null; if (happens) await happens(); return thread; }; })(loadSession)');
+  globalThis.__between = () => app.saveSession(turn); assert.equal(await store(made.id, { act: 'take', entry, by: 'person' }, cwd), 'ok'); if (globalThis.__between) { globalThis.__between = null; await app.saveSession(turn); }
+  const both = await app.loadSession(made.id); assert.deepEqual([both.turnSeq, both.providerHistoryCursor, both.messages.length, both.memoryExclusions.map(row => row.id)], [1, 1, 1, ['n']]);
+  const gone = await app.createSession({ title: 'T', cwd }), heard = [], stop = app.RUYI_EVENTS.subscribe((name, data) => { if (name === 'thread.memory') heard.push(data.sessionId); }), library = await app.loadMemoryRegistry(cwd), bury = () => app.__eval('sessionDeleteTombstones').set(gone.id, { at: Date.now() + 1000 });
+  globalThis.__between = bury; app.__eval('(real => { readSessionHeadText = async id => { const text = await real(id), happens = globalThis.__between; globalThis.__between = null; if (happens) await happens(); return text; }; })(readSessionHeadText)');
+  const done = await app.storeThreadMemories(gone.id, [{ act: 'take', entry, by: 'person' }], cwd, library); assert.deepEqual([done.ok, done.refused, heard], [false, 'not_found', []]); stop?.();
+});
+
+test('other threads write to the library all the time: what this one is given for sure stays; a helper works beside the turn with its own copy of the thread', async () => {
+  const cwd = folder(), made = await app.createSession({ title: 'T', cwd }); await save(cwd, 'rule', { type: 'preference', core: true }); await save(cwd, 'mine'); assert.equal(await store(made.id, { act: 'give', entry: { id: 'mine', scope: 'project', projectKey: app.projectKeyForCwd(cwd) }, by: 'person' }, cwd), 'ok'); const session = await app.loadSession(made.id);
+  let n = 0, busy = false; globalThis.__write = async () => { if (busy || n > 20) return; busy = true; await save(cwd, 'noise-' + n++); busy = false; };
+  app.__eval('(real => { globalThis.__load = real; loadMemoryRegistry = async (...args) => { const rows = await real(...args); await globalThis.__write(); return rows; }; })(loadMemoryRegistry)');
+  try { const got = await app.resolveMemoryPreflight(session, cwd, 'x', undefined, CONFIG); assert.ok(n > 1, String(n)); assert.deepEqual([got.coreEntries.map(row => row.id), got.entries.some(row => row.id === 'mine')], [['rule'], true], JSON.stringify(got.status)); } finally { app.__eval('loadMemoryRegistry = globalThis.__load'); }
+  app.activeChildren.set(made.id, { session, state: 'running' }); try { const beside = { ...session }; assert.equal((await app.resolveMemoryPreflight(beside, cwd, 'x', undefined, CONFIG, {})).status.mode, 'stale', 'somebody else who has another copy is late');
+    assert.deepEqual((await app.resolveMemoryPreflight(beside, cwd, 'x', undefined, CONFIG, { beside: true })).coreEntries.map(row => row.id), ['rule']); } finally { app.activeChildren.delete(made.id); }
 });
 
 test('taken away from a list chosen by hand while the thread has another project: version 3.5 does not hand it out when it comes back', () => {
@@ -244,7 +288,12 @@ test('taken away from a list chosen by hand while the thread has another project
 test('a thread that is being opened: what the person has changed in it by then is not overwritten', async () => {
   const cwd = folder(); await save(cwd, 'n'); await save(cwd, 'm'); const at = app.projectKeyForCwd(cwd), rows = async shape => { const made = await app.openThread({ by: 'steward', title: 'T', cwd, shape }); return [(await app.loadSession(made.id)), made]; };
   const [quiet] = await rows(async session => { session.memoryPins = [pin('m')]; }); assert.deepEqual(quiet.memoryPins.map(row => row.id), ['m']);
-  const [now, held] = await rows(async session => { session.memoryPins = [pin('m')]; assert.equal(await store(session.id, { act: 'take', entry: { id: 'n', scope: 'project', projectKey: at }, by: 'person' }, cwd), 'ok'); }); assert.deepEqual(now.memoryExclusions.map(row => row.id), ['n']); assert.deepEqual(held.memoryExclusions.map(row => row.id), ['n']);
+  // It begins with what was taken away in the thread that it goes on with, and with one of the steward's: neither is lost, and the later word of the person goes before.
+  const takes = id => session => store(session.id, { act: 'take', entry: { id, scope: 'project', projectKey: at }, by: 'person' }, cwd), begins = act => async session => { session.memoryPins = [pin('m')]; session.memoryExclusions = [{ id: 'old', scope: 'project' }]; assert.equal(await act(session), 'ok'); };
+  for (const thread of await rows(begins(takes('n')))) assert.deepEqual([thread.memoryPins.map(row => row.id), thread.memoryExclusions.map(row => row.id).sort()], [['m'], ['n', 'old']]);
+  for (const thread of await rows(begins(takes('m')))) assert.deepEqual([thread.memoryPins, thread.memoryExclusions.map(row => row.id).sort()], [[], ['m', 'old']]);
+  const join = app.threadMemoryJoined, row = id => ({ id, scope: 'global' }), list = (...ids) => ({ memoriesExplicit: true, memories: ids.map(row) });
+  assert.deepEqual(join(list('a', 'b'), { memoryExclusions: [row('a')] }).memories.map(one => one.id), ['b']); assert.deepEqual(join(list('a'), { memoriesExplicit: true, memories: [] }).memories, [], 'switched off'); assert.deepEqual(join({ memoryExclusions: [row('a')] }, { memoryPins: [{ ...row('a'), by: 'person' }] }).memoryExclusions, [], 'given back');
 });
 
 test('more than 256 cannot be kept away one by one: said, not forgotten', async () => {
@@ -285,7 +334,7 @@ test('the open page hears of a change in the library and in what the steward kno
   const cwd = folder(), heard = [], stop = app.RUYI_EVENTS.subscribe((name, data) => { if (name === 'thread.memory') heard.push(data.sessionId || ''); }), count = async work => { heard.length = 0; await work(); return heard.join() || heard.length; };
   assert.equal(await count(() => save(cwd, 'one')), 1); await save(cwd, 'two'); assert.equal(await count(() => app.deleteMemory('one', 'project', cwd)), 1); assert.equal(await count(() => knows([{ id: SMEM(1), text: 'x' }])), 1);
   await save(cwd, 'three'); const made = await app.createSession({ title: 'T', cwd }), registry = await app.loadMemoryRegistry(cwd), give = id => ({ act: 'give', entry: { id, scope: 'project' }, by: 'steward' });
-  let writes = 0; globalThis.__writes = () => { writes++; }; app.__eval('(real => { mutateSession = (...args) => { globalThis.__writes(); return real(...args); }; })(mutateSession)');
+  let writes = 0; globalThis.__writes = () => { writes++; }; app.__eval('(real => { writeSessionHead = (...args) => { globalThis.__writes(); return real(...args); }; })(writeSessionHead)');
   assert.equal(await count(async () => { const done = await app.storeThreadMemories(made.id, [give('two'), give('three'), give('two')], cwd, registry); assert.deepEqual(done.results.map(row => Object.keys(row)[0]), ['fields', 'fields', 'unchanged']); assert.equal(done.session.memoryPins.length, 2); }), made.id); assert.equal(writes, 1);
   if (typeof stop === 'function') stop();
 });
@@ -318,6 +367,12 @@ test('the page: one change at a time, by the note that it showed; a whole list o
   const whole = more => ask('/api/session/memories', { ...at, ...more }), rows = [{ id: 'a', scope: 'project' }, { id: 'c', scope: 'project' }, { id: 'nowhere', scope: 'global' }];
   for (const rev of [undefined, first.fields.memoryRevision.replace(/./g, '0')]) { const no = await whole({ memories: rows, rev }); assert.deepEqual([no.status, no.error.code], [409, 'memory.thread_changed']); }
   const yes = await whole({ memories: rows, rev: (await view()).fields.memoryRevision }); assert.deepEqual([yes.status, yes.memories.map(row => row.id), yes.leftOut.map(row => row.id), { ...yes.memorySwitches, except: yes.memorySwitches.except.toSorted() }], [200, ['a', 'c'], ['nowhere'], { all: false, except: ['project:a', 'project:c'], away: 0 }]); assert.ok(yes.memories.every(row => row.born && row.projectKey));
+  // The note of another project that has the id of one here: it is not this one that is meant, and this one stays away.
+  const both = await app.createSession({ title: 'T', cwd }); await ask('/api/session/memory-pins', { sessionId: both.id, action: 'take', id: 'a', scope: 'project' }); const rev = (await ask('/api/session/memory-view?sessionId=' + both.id)).fields.memoryRevision;
+  for (const memories of [[{ id: 'a', scope: 'project', projectKey: app.projectKeyForCwd(there) }], [{ id: 'a', scope: 'project', projectKey: app.projectKeyForCwd(there) }, { id: 'c', scope: 'project' }]]) { const got = await ask('/api/session/memories', { sessionId: both.id, memories, rev }); if (memories.length === 1) assert.equal(got.error.code, 'memory.not_for_thread'); else assert.deepEqual([got.memories.map(row => row.id), got.leftOut.map(row => row.id)], [['c'], ['a']]); }
+  assert.deepEqual((await app.loadSession(both.id)).memoryExclusions.map(row => row.id), ['a']);
+  // Each answer says when the server looked: the later one is the newer one.
+  const [one, two] = [await ask('/api/session/memory-view?sessionId=' + both.id), await ask('/api/memory?sessionId=' + both.id + '&cwd=' + encodeURIComponent(cwd))]; assert.ok(one.fields.memoryAsOf < two.thread.memoryAsOf);
   const library = await ask('/api/memory?sessionId=' + made.id + '&cwd=' + encodeURIComponent(cwd)); assert.deepEqual([library.thread.sessionId, library.thread.memorySwitches], [made.id, yes.memorySwitches]);
   fs.writeFileSync(app.paths.config, JSON.stringify({ ...CONFIG, memoryFixedSelectionMaxV1: 2 })); try {
     const b = (await ask('/api/memory?cwd=' + encodeURIComponent(cwd))).memories.find(row => row.id === 'b'), full = await change('allow', { ...b, born: b.createdAt, projectKey: app.projectKeyForCwd(cwd) }); assert.deepEqual([full.status, full.error.code, full.error.params.max], [409, 'memory.thread_list_full', 2]);

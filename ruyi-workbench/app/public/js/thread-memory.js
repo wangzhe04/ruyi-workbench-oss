@@ -13,7 +13,14 @@ const LIST_STEP = 40, FEW = 8;   // choices added at once; lines before "show al
 // Why a memory that was given is not there now; 'given' says who gave it instead.
 const WHY_NOT = Object.freeze({ no_room: 'threadMemory.state.noRoom', expired: 'threadMemory.state.expired', gone: 'threadMemory.state.gone', other_project: 'threadMemory.state.otherProject', vetoed: 'threadMemory.state.vetoed',
   steward_off: 'threadMemory.state.stewardOff', sensitive: 'threadMemory.state.sensitive', sealed: 'threadMemory.state.sealed', by_itself: 'threadMemory.state.byItself', resting: 'threadMemory.state.resting', off: 'threadMemory.state.memoryOff' });
-const keyOf = row => [row.scope, row.projectKey, row.id].filter(Boolean).join(':');
+const keyOf = row => [row.scope, row.projectKey, row.id, row.state === 'gone' && row.born].filter(Boolean).join(':');   // another note can stand where one is gone
+// Each answer says when the server looked (memoryAsOf). The list here and the switches of the library (skills-memory.js) ask for themselves: of all their answers
+// the one that was looked up last counts, in whatever order they arrive.
+let latest = { id: '', at: 0 };
+export function threadMemoryIsNewest(sessionId, fields) {
+  const at = Number(fields?.memoryAsOf) || 0; if (at && latest.id === sessionId && at < latest.at) return false;
+  if (at) latest = { id: sessionId, at }; return true;
+}
 
 export function createThreadMemory({ chip, host, open, apiErrText = error => String(error?.message || error || ''), changed = () => {} } = {}) {   // changed(view): each answer, for the switches of the library below
   let view = null, seq = 0, adding = false, words = '', choices = [], shown = LIST_STEP, busy = false, wants = '', all = false, touched = '';   // wants: where the keyboard goes with the next drawing; touched: the line that was changed last stays in sight
@@ -27,6 +34,7 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
   const url = more => '/api/session/memory-view?' + new URLSearchParams({ sessionId: thread(), ...more });
 
   function take(answer) {
+    if (!threadMemoryIsNewest(answer.sessionId, answer.fields)) return void refresh();   // the library knows a newer state by now
     view = answer; choices = answer.choices || choices; draw(); changed(answer);
   }
   async function refresh() {
@@ -37,7 +45,7 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
   }
   const buttonOf = row => `[data-key="${CSS.escape(keyOf(row))}"] button`;
   // The list is drawn anew with every answer, also while somebody goes through it with the keyboard: the same place in the new one.
-  const placeOf = node => (!host.contains(node) ? '' : node.closest('.thread-memory-add') ? 'input' : node.closest('[data-key]') ? `[data-key="${CSS.escape(node.closest('[data-key]').dataset.key)}"] button` : node.closest('.thread-memory-all') ? '.thread-memory-all' : '.thread-memory-plus');
+  const placeOf = node => (!host.contains(node) ? '' : node.closest('[data-key]') ? `[data-key="${CSS.escape(node.closest('[data-key]').dataset.key)}"] button` : node.closest('.thread-memory-add') ? 'input' : node.closest('.thread-memory-all') ? '.thread-memory-all' : '.thread-memory-plus');
   // focusOn: where the keyboard goes on; the button that was pressed is gone by then.
   async function change(action, row, says, focusOn) {
     const now = thread(); if (busy || !now) return;
@@ -71,7 +79,7 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
     const fill = () => {
       const parts = words.toLowerCase().split(/\s+/).filter(Boolean), found = choices.filter(row => parts.every(part => (row.find || (row.title + ' ' + row.text).toLowerCase()).includes(part)));   // find: all the words of it, here stands only their beginning
       list.replaceChildren(...found.slice(0, shown).map(row => {
-        const item = el('li'), pick = button('', '', () => change('give', row, t('threadMemory.said.added', { title: row.title }), 'input'));
+        const item = el('li'); item.dataset.key = keyOf(row); const pick = button('', '', () => change('give', row, t('threadMemory.said.added', { title: row.title }), 'input'));
         pick.append(el('span', '', row.title)); if (row.text && row.text !== row.title) pick.append(el('small', '', row.text)); if (row.scope === 'steward') pick.append(el('small', '', t('threadMemory.fromSteward')));
         item.append(pick); return item;
       }));

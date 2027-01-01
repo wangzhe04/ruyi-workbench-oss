@@ -11,7 +11,7 @@ const FAKE = path.join(__dirname, '..', '..', 'ruyi-workbench', 'tools', 'fake-c
 Object.assign(process.env, { WCW_FAKE_CLAUDE: FAKE, WCW_FAKE_STDIN_CAPTURE: SAID, WCW_FAKE_ARGV_CAPTURE: ARGS, WCW_FAKE_SID: 'fake-claude-sending-0001' });
 const app = require('../lib/server-internals').loadServerInternals(['paths', 'flushWorkbenchLogs', 'readConfig', 'mutateConfig', 'createSession', 'loadSession', 'mutateSession', 'runSessionTurn', 'runSubAgent', 'runAgentWorkflow',
   'acquireResourceLease', 'releaseResourceLease', 'normalizeAgentResource', 'saveMemory', 'loadMemoryRegistry', 'storeThreadMemories', 'threadMemoryLibrary', 'projectKeyForCwd', 'ThreadMemoryHooks', 'AgentLoopHooks', 'providerSummaryCall', 'prefixSummaryCall',
-  'summaryRequestBuilders', 'threadMemoryView', 'activeChildren', 'deleteMemory', 'reduceObservationContent', 'writeHistorySnapshot', 'rehydrateObservation', 'searchObservationSnapshots', 'buildCompactionToolIndex', 'stewardToolCallText', 'memoryToolOf', 'threadMemoryWithdrawn'], { withEval: true });
+  'moveMemoryScope', 'summaryRequestBuilders', 'threadMemoryView', 'activeChildren', 'deleteMemory', 'reduceObservationContent', 'writeHistorySnapshot', 'rehydrateObservation', 'searchObservationSnapshots', 'buildCompactionToolIndex', 'stewardToolCallText', 'memoryToolOf', 'threadMemoryWithdrawn'], { withEval: true });
 fs.mkdirSync(app.paths.logs, { recursive: true }); app.__eval('networkAnchors = () => [];');
 let fake, step = () => 'ok';
 runner.before(async () => {
@@ -26,7 +26,8 @@ let round = 0; const MARK = 'only-on-tuesdays-', folder = () => { const made = p
 const note = async (cwd, id, more = {}) => { const done = await app.saveMemory({ id, scope: 'project', type: 'lesson', name: 'Name ' + id, description: 'says ' + MARK + id, body: 'Body ' + MARK + id, ...more }, cwd); assert.equal(done.ok, true, JSON.stringify(done)); return (await app.loadMemoryRegistry(cwd)).find(row => row.id === id); };
 const change = async (id, cwd, act, entry) => { const done = await app.storeThreadMemories(id, [{ act, entry: entry && { id: entry.id, scope: entry.scope, born: entry.createdAt }, by: 'person' }], cwd, await app.loadMemoryRegistry(cwd)); assert.equal(done.ok, true, JSON.stringify(done)); };
 const all = body => JSON.stringify(body.messages), rowsOf = (body, role) => body.messages.filter(row => row.role === role), textOf = row => (typeof row.content === 'string' ? row.content : (row.content || []).map(part => part.text || '').join('\n'));
-const paired = body => body.messages.forEach((row, i) => { for (const call of row.tool_calls || []) assert.ok(body.messages.slice(i + 1).some(answer => answer.role === 'tool' && answer.tool_call_id === call.id), 'an answer for ' + call.id); });
+// Right behind its calls stand their answers, each once and no other ones.
+const paired = body => { let open = []; for (const row of [...body.messages, { role: 'end' }]) { if (row.role === 'tool') { assert.ok(open.includes(row.tool_call_id), 'asked for: ' + row.tool_call_id); open = open.filter(id => id !== row.tool_call_id); } else { assert.deepEqual(open, [], 'not answered'); open = (row.tool_calls || []).map(call => call.id); } } };
 // The calls of a scripted model: one after the other, and before each answer what happens then.
 const script = (...steps) => { const asked = []; step = async request => { const at = asked.push(structuredClone(request.body)) - 1; return (await steps[Math.min(at, steps.length - 1)](request)) || textFrames('done'); }; return asked; };
 const readCall = (id, callId = 'c-' + id) => toolCallFrames('workbench_memory_read', { id, scope: 'project' }, callId);
@@ -62,16 +63,24 @@ test('a note that was read has to be one of the thread now: not of the project i
   assert.equal(held({}, read('x', { relations: [{ kind: 'extends', targetId: 'long-gone', targetScope: 'project' }] }), library({ id: 'x', createdAt: born })), false, 'a link to a note that is gone says nothing about this one');
   assert.equal(held({}, [asks('1', 'workbench_memory_propose', {}), answers('1', { ok: true, memory: { id: 'new', scope: 'project', createdAt: born } })], library()), false, 'one that is being written');
   assert.equal(JSON.stringify(app.ThreadMemoryHooks.sendable({ id: 'steward' }, library(), read('x'))).includes('withheld'), false, 'the steward is not a thread');
+  for (const [expiresAt, withheld] of [['2020-01-01', true], ['2999-01-01', false]]) assert.equal(held({}, read('x'), library({ id: 'x', createdAt: born, expiresAt })), withheld, 'run out since it was read');
   // Two folders were joined, and x is x-1 there. What was read before says x.
   const real = app.ThreadMemoryHooks.idsSince; app.ThreadMemoryHooks.idsSince = id => (id === 'x' ? ['x', 'x-1'] : [id]);
-  try { const lib = library({ id: 'x-1', createdAt: born }); assert.equal(held({}, read('x'), lib), false); assert.equal(held({ memoryExclusions: [{ id: 'x-1', scope: 'project', born }] }, read('x'), lib), true); } finally { app.ThreadMemoryHooks.idsSince = real; }
+  try { const lib = library({ id: 'x-1', createdAt: born }); assert.equal(held({}, read('x'), lib), false); assert.equal(held({ memoryExclusions: [{ id: 'x-1', scope: 'project', born }] }, read('x'), lib), true);
+    assert.equal(held({ memoryExclusions: [{ id: 'x-1', scope: 'project', born }] }, [asks('1', 'workbench_memory_propose', {}), answers('1', { ok: true, memory: { id: 'x', scope: 'project', body: 'B x', createdAt: born } })], library()), true, 'written here under its first id, taken away under the second, and deleted'); } finally { app.ThreadMemoryHooks.idsSince = real; }
 });
 
 test('a long list is shortened by whole notes; of an older one that was cut anywhere nothing goes out once something was taken away', () => {
   const born = '2026-01-01T00:00:00.000Z', ids = Array.from({ length: 12 }, (_, i) => 'note-' + i), list = { ok: true, query: '', count: 12, memories: ids.map(id => ({ id, scope: 'project', name: 'N ' + id, description: 'D ' + id + ' ' + 'words '.repeat(200), createdAt: born })) }, lib = library(...ids.map(id => ({ id, createdAt: born })));
   const short = app.reduceObservationContent('workbench_memory_list', JSON.stringify(list), 'ref', {}); assert.equal(short.reduced, true); assert.ok(short.content.length <= 6000, String(short.content.length)); const value = JSON.parse(short.content), rows = value.memories.filter(row => row.id); assert.ok(rows.length >= 2 && rows.every(row => row.description)); assert.deepEqual(value.memories.at(-1), { _ruyiOmittedItems: 12 - rows.length, _ruyiTotalItems: 12 });
-  const off = id => ({ memoryExclusions: [{ id, scope: 'project', born }] }), out = JSON.parse(sent(off('note-1'), [asks('1', 'workbench_memory_list', {}), answers('1', short.content)], lib)[1].content); assert.doesNotMatch(JSON.stringify(out), /note-1\b/); assert.match(JSON.stringify(out), /D note-0/);
+  const off = id => ({ memoryExclusions: [{ id, scope: 'project', born }] }), out = JSON.parse(sent(off('note-1'), [asks('1', 'workbench_memory_list', {}), answers('1', short.content)], lib)[1].content); assert.doesNotMatch(JSON.stringify(out), /note-1\b/); assert.match(JSON.stringify(out), /D note-0/); assert.equal(out.count, out.memories.filter(row => row.id).length, 'the line that says how many were left out is no memory');
   const cut = JSON.stringify(list).slice(0, 2600) + '\n[...reduced view trimmed...]\n' + JSON.stringify(list).slice(-1500), pair = [asks('1', 'workbench_memory_list', {}), answers('1', cut)]; assert.match(sent(off('note-6'), pair, lib)[1].content, /withheld/); assert.equal(sent({}, pair, lib), pair);
+});
+
+test('a shortened answer of a memory tool names no reference, for it is not recalled: it says to read it again', () => {
+  const long = JSON.stringify({ ok: true, memory: { id: 'x', scope: 'project', body: 'word '.repeat(3000) } }), text = 'line\n'.repeat(4000), cut = (tool, content) => app.reduceObservationContent(tool, content, 'history:v2:abc', { recallEnabled: true }).content;
+  for (const content of [long, text]) { const memory = cut('workbench_memory_read', content); assert.ok(memory.length < content.length); assert.doesNotMatch(memory, /observation_recall|history:v2/); assert.match(cut('web_fetch', content), /observation_recall[^]*history:v2|history:v2[^]*observation_recall/); }
+  assert.match(cut('workbench_memory_read', long), /workbench_memory_read/);
 });
 
 test('answers of older versions and shortened ones: nothing that cannot be told apart goes out', () => {
@@ -102,6 +111,26 @@ test('taken away while a turn is under way: its next request has neither the sen
   assert.doesNotMatch(all(later[0]), /only-on-tuesdays-one/); assert.match(JSON.stringify((await app.loadSession(session.id)).providerHistory), /only-on-tuesdays-one/);
 });
 
+test('given, taken away, edited and moved while a turn works: each request has what the thread has then, and the others are not lost with one', async () => {
+  const cwd = folder(), session = await app.createSession({ cwd, title: 'again' }), notes = {}; for (const id of ['first', 'second']) notes[id] = await note(cwd, id); notes.rule = await note(cwd, 'rule', { type: 'preference', core: true }); await change(session.id, cwd, 'give', notes.first);
+  const look = id => toolCallFrames('workbench_memory_list', {}, 'l' + id), asked = script(async () => { await change(session.id, cwd, 'give', notes.second); return look(1); }, async () => { await change(session.id, cwd, 'take', notes.second); return look(2); },
+    async () => { await note(cwd, 'first', { description: 'says something new' }); return look(3); }, async () => { const moved = await app.moveMemoryScope({ id: 'first', scope: 'global', type: 'lesson', name: 'Name first', description: 'says something new', body: 'x' }, 'project', cwd); assert.equal(moved.ok, true, JSON.stringify(moved)); return look(4); }, () => null);
+  await app.runSessionTurn({ sessionId: session.id, message: 'zebra', source: 'http', onEvent() {} }); assert.equal(asked.length, 5); asked.forEach(paired);
+  const given = body => /<workbench-memory-given>([^]*?)<\/workbench-memory-given>/.exec(rowsOf(body, 'user').map(textOf).at(-1))?.[1] || '', names = asked.map(body => ['first', 'second'].filter(id => given(body).includes('[' + id + ']')).join()); assert.deepEqual(names, ['first', 'first,second', 'first', 'first', 'first']);
+  assert.match(given(asked[2]), /only-on-tuesdays-first/); for (const at of [3, 4]) { assert.match(given(asked[at]), /something new/); assert.doesNotMatch(given(asked[at]), /only-on-tuesdays-first/); } assert.ok(asked.every(body => /\[rule\]/.test(all(body))), 'the core memory is in each of them'); await app.deleteMemory('first', 'global', cwd);
+});
+
+test('a helper and a step of a workflow follow the thread and the library as well', async () => {
+  const cwd = folder(), session = await app.createSession({ cwd, title: 'helpers' }), a = await note(cwd, 'first', { type: 'preference', core: true }), b = await note(cwd, 'second'), config = await app.readConfig();
+  app.activeChildren.set(session.id, { session: await app.loadSession(session.id), state: 'running' }); let helper; try { helper = await app.ThreadMemoryHooks.forHelper({ parentSession: { ...(await app.loadSession(session.id)) }, cwd, config, words: 'nothing that fits', cliType: '' }); } finally { app.activeChildren.delete(session.id); }
+  const ids = () => { helper.changed(); return [helper.core().map(row => row.scope + ':' + row.id).join(), /\[second\]/.test(helper.note())]; }; assert.deepEqual(ids(), ['project:first', false], 'its thread is a copy of the one that runs');
+  await change(session.id, cwd, 'give', b); await helper.refresh([]); assert.deepEqual(ids(), ['project:first', true]);
+  const moved = await app.moveMemoryScope({ id: 'first', scope: 'global', type: 'preference', core: true, coreSummary: 'says it', name: 'Name first', description: 'd', body: 'x' }, 'project', cwd); assert.equal(moved.ok, true, JSON.stringify(moved)); await helper.refresh([]); assert.deepEqual(ids(), ['global:first', true], a.id);
+  // The library cannot be read for a moment: nothing is given then, and it is there again afterwards.
+  app.__eval('(real => { globalThis.__load = real; loadMemoryRegistry = async () => { throw new Error("locked"); }; })(loadMemoryRegistry)'); try { await helper.refresh([{ ...asks('9', 'workbench_memory_read', { id: 'nobody' }) }, answers('9', { ok: true, memory: { id: 'nobody', scope: 'project' } })]); assert.deepEqual(ids(), ['', false]); } finally { app.__eval('loadMemoryRegistry = globalThis.__load'); }
+  await helper.refresh([]); assert.deepEqual(ids(), ['global:first', true]); await app.deleteMemory('first', 'global', cwd);
+});
+
 test('a helper: taken away between two of its requests, both the core memory in its prompt and what it read', async () => {
   const cwd = folder(), session = await app.createSession({ cwd, title: 'b' }), rule = await note(cwd, 'rule', { type: 'preference', core: true }), one = await note(cwd, 'one'), config = await app.readConfig();
   const asked = script(() => readCall('one'), async () => { await change(session.id, cwd, 'take', rule); await change(session.id, cwd, 'take', one); return readCall('rule', 'again'); }, () => null);
@@ -125,6 +154,11 @@ test('taken away after the request was put together: that one does not go out, a
   await change(session.id, cwd, 'allow', one); const history = [{ role: 'user', content: 'start' }, ...[asks('1', 'workbench_memory_read', { id: 'one', scope: 'project' }), answers('1', { ok: true, memory: { id: 'one', scope: 'project', body: 'Body ' + MARK + 'one', createdAt: one.createdAt } })], { role: 'assistant', content: 'read' }];
   asked = script(() => textFrames('s')); const summary = await beforeItGoes(async args => { put = JSON.stringify(args.body); await change(session.id, cwd, 'take', one); }, () => app.providerSummaryCall(config.providers[0], history, { config, model: 'fake-model', privacyHistoryOwner: session, memoryOwner: session, promptOverride: 'Summarize.' }));
   assert.match(put, /only-on-tuesdays-one/); assert.deepEqual([summary.ok, asked.length], [false, 0]); assert.match(summary.error, /taken away/);
+  // Deleted from the library in that moment, and the thread has not changed at all.
+  const late = await note(cwd, 'late'), other = await app.createSession({ cwd, title: 'deleted' }); await change(other.id, cwd, 'give', late);
+  asked = script(() => null); await beforeItGoes(async args => { put = JSON.stringify(args.body); await app.deleteMemory('late', 'project', cwd); }, () => app.runSessionTurn({ sessionId: other.id, message: 'go on', source: 'http', onEvent() {} })); assert.match(put, /only-on-tuesdays-late/); assert.equal(asked.length, 1); assert.doesNotMatch(all(asked[0]), /only-on-tuesdays-late/);
+  const again = await note(cwd, 'late'), told = [{ role: 'user', content: 'start' }, asks('1', 'workbench_memory_read', { id: 'late', scope: 'project' }), answers('1', { ok: true, memory: { id: 'late', scope: 'project', body: 'Body late', createdAt: again.createdAt } }), { role: 'assistant', content: 'read' }], sums = happens => { script(async () => { await happens(); return textFrames('s'); }); return app.providerSummaryCall(config.providers[0], told, { config, model: 'fake-model', privacyHistoryOwner: other, memoryOwner: other, promptOverride: 'Summarize.' }); };
+  assert.equal((await sums(() => note(cwd, 'unrelated'))).ok, true, 'another note is no matter'); const without = await sums(() => app.deleteMemory('late', 'project', cwd)); assert.deepEqual([without.ok, /taken away/.test(without.error)], [false, true]);
   // Something is given meanwhile: no reason to throw it away.
   await change(session.id, cwd, 'allow', one); asked = script(async () => { await change(session.id, cwd, 'give', one); return textFrames('s'); }); assert.equal((await app.providerSummaryCall(config.providers[0], history, { config, model: 'fake-model', privacyHistoryOwner: session, memoryOwner: session, promptOverride: 'Summarize.' })).ok, true);
 });
@@ -194,5 +228,9 @@ test('Claude Code: taken away while the message is prepared - it is in no part o
   // More than there is room for in the system text: all earlier ones are out. In a message every one of them is named.
   await app.mutateSession(session.id, live => { live.memoryExclusions = Array.from({ length: 200 }, (_, i) => ({ id: 'taken-away-long-ago-' + i, scope: 'project' })); }, { saveOpts: { threadMemory: true } });
   const many = await say('/review'); assert.match(many.system, /200 条记忆[^\n]*一律不算数/); const named = (await say('on')).said; for (const i of [0, 21, 199]) assert.ok(named.includes('taken-away-long-ago-' + i), String(i));
+  // What the steward had given and took back leaves no name behind: a command is told which ones still count, and the window says that it may still know the others.
+  const lent = await app.createSession({ cwd, title: 'lent' }), by = async (act, entry) => assert.equal((await app.storeThreadMemories(lent.id, [{ act, entry: { id: entry.id, scope: 'project', born: entry.createdAt }, by: 'steward' }], cwd, await app.loadMemoryRegistry(cwd))).results[0].fields !== undefined, true); await app.mutateSession(lent.id, live => { live.engineRoute = { engine: 'claude', agentCliType: 'claude' }; });
+  const to = async message => { await app.runSessionTurn({ sessionId: lent.id, message, source: 'http', onEvent() {} }); return String(JSON.parse(fs.readFileSync(ARGS, 'utf8'))[JSON.parse(fs.readFileSync(ARGS, 'utf8')).indexOf('--append-system-prompt') + 1]); }, unsure = async () => (await app.threadMemoryView(await app.loadSession(lent.id), await app.readConfig())).stillKnows;
+  await by('give', one); const two = await note(cwd, 'two'); await by('give', two); await to('hello'); assert.equal(await unsure(), false); await by('take', two); assert.match(await to('/review'), /只有这几条还算数:one/); await by('take', one); assert.equal(await unsure(), true); assert.match(await to('/review'), /都已经收回/);
   await change(session.id, cwd, 'off'); assert.match((await say('/review')).system, /关闭工作台记忆/);
 });
