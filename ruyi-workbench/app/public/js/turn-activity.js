@@ -254,7 +254,13 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
 
       case 'tool_result':
         touchOutput(at);
-        if (!evt.subagentId) state.tools.delete(String(evt.id || ''));
+        if (!evt.subagentId) {
+          const key = String(evt.id || ''), done = state.tools.get(key); state.tools.delete(key);
+          if (evt.isError && done?.workIndex === 0) {   // what was to note the progress failed: a step like any other, here as in the answer
+            state.plans -= 1;
+            for (const tool of state.tools.values()) if (tool.workIndex && tool.stepIndex > done.stepIndex) tool.workIndex += 1;
+          }
+        }
         break;
 
       case 'agent_resource': {

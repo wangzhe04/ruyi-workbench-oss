@@ -5,6 +5,23 @@ import { aboutStep, createStepList, quietPlans, whyFailed } from './look-steps.j
 import { countSide, resultBook, sideFiles } from './look-results.js';
 import { tellsPlan } from './turn-activity.js';
 import { putChildren } from './turn-row.js';
+import { bindDisclosureSource } from './disclosure-source.js';
+
+// What a step was given and what came back, as a number: the same one for the same content, without writing a large one out at every look.
+const ofObject = new WeakMap(), ofText = new Map(); let numbers = 0;
+function numberOf(value) {
+  if (typeof value === 'string') { if (!ofText.has(value)) ofText.set(value, ++numbers); return ofText.get(value); }
+  if (!value || typeof value !== 'object') return String(value);
+  if (!ofObject.has(value)) ofObject.set(value, numberOf(JSON.stringify(value)));
+  return ofObject.get(value);
+}
+// A copy asks the program for what is stored (js/disclosure-source.js), so a card has to know where its words come from, as it does in the answer.
+function sourceOf(session, message) {
+  let snapshot;
+  return call => ({ sessionId: session.id, messageIndex: session.messages.indexOf(message), messageIdentity: { id: message.id || '', role: message.role, createdAt: message.createdAt || '', turnSeq: message.turnSeq ?? null },
+    messageSnapshot: snapshot ??= JSON.stringify(message), toolIndex: message.toolCalls.indexOf(call), toolId: call.id, toolName: call.name });
+}
+const textOf = value => (typeof value === 'string' ? value : JSON.stringify(value, null, 2));
 
 // How long a thread has to be at rest before its results are counted: the end of a turn changes the talk twice, and who pages through threads does not wait for each.
 const REST_MS = 700;
@@ -38,7 +55,7 @@ function course(session, turn, snapshot) {
   // What its work on a task came to: a running turn has it with its cards.
   const task = live?.semanticData ? [...live.semanticData.values()].findLast(one => one.type === 'mission') : message?.segments?.findLast?.(one => one?.type === 'mission');
   const durationMs = running ? (turn?.startedAt ? Date.now() - turn.startedAt : null) : last?.spent?.durationMs ?? last?.usage?.durationMs;
-  return { calls: callsOf(message), goals: task ? { done: Number(task.completed) || 0, total: Number(task.total) || 0 } : null, helpers, running, durationMs, truncated: Boolean(snapshot?.truncated || turn?.shortened) };
+  return { stored: last?.toolCalls && !running ? last : null, calls: callsOf(message), goals: task ? { done: Number(task.completed) || 0, total: Number(task.total) || 0 } : null, helpers, running, durationMs, truncated: Boolean(snapshot?.truncated || turn?.shortened) };
 }
 
 function helperSummary(helpers) {
@@ -99,18 +116,24 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   set(pane, 'aria-labelledby', 'lookProcessBtn');
   later(() => { clearInterval(timer); clearTimeout(counting); book.destroy(); delete pane.dataset.sideView; });
   const live = () => acts()?.activeTurns.get(session()?.id);
-  let wasRunning = false, list = null, listed;
-  function rowOf({ name, file, status: was }, call, i, running) {
-    const status = !running && was === 'running' ? 'cancelled' : was, own = acts();
+  let wasRunning = false, list = null, listed, from = null;
+  function rowOf({ name, file, status: was }, call, i, running, source) {
+    const status = !running && was === 'running' ? 'cancelled' : was, own = acts(), lost = status !== 'error' && call.result?.quality_gate === 'fail';   // lost: it ran, and what it made is not good
     // A card that is to say nothing of how it went asks for no status: the card of a stored step finds that out from its result.
     const card = () => [own.toolCard({ ...call, name, isError: status === 'error', ...(call.result === undefined ? { status: status || 'done' } : { status: undefined }) }).d];
-    return { key: call.id ? 'id ' + call.id : `${i} ${name} ${file}`, verb: own.humanizeToolName(name), about: file, title: call.input?.path || call.input?.file_path || file, state: status || 'done',
-      why: status === 'error' ? whyFailed(call.result) : '', cards: own.toolCard ? card : null, signature: `${status} ${call.result === undefined}`,
+    return { key: call.id ? 'id ' + call.id : `${i} ${name} ${file}`, verb: own.humanizeToolName(name), about: file, title: call.input?.path || call.input?.file_path || file, state: lost ? 'error' : status || 'done', said: lost ? t('hl.qualityFail') : '',
+      why: status === 'error' ? whyFailed(call.result) : '', cards: own.toolCard ? card : null, signature: [status, call.inputPreview, numberOf(call.input), numberOf(call.result)].join(' '),
+      settled: source && call.input !== undefined && (([node]) => {
+        const [input, result] = node.querySelectorAll('.tc-detail > .tc-pre-wrap > pre'), where = source(call);
+        if (where.toolIndex < 0) return;
+        if (input) bindDisclosureSource(input, { ...where, slot: 'tool-input' }, textOf(call.input));
+        if (result && call.result !== undefined) bindDisclosureSource(result, { ...where, slot: 'tool-result' }, textOf(call.result));
+      }),
       call: { ...call, name }, plan: ['error', 'cancelled'].includes(status) ? '' : tellsPlan({ ...call, name }) };
   }
   function steps(updateLinks = false) {
     const turn = live();
-    const { calls, goals, helpers: crew, running, durationMs, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.());
+    const { stored, calls, goals, helpers: crew, running, durationMs, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.());
     wasRunning = running;
     const note = helperSummary(crew);
     if (updateLinks || note !== helpers) { helpers = note; links(); }
@@ -118,18 +141,18 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const meta = [];
     if (seconds !== null) meta.push(seconds < 60 ? t('look.side.seconds', { seconds })
       : t('look.side.time', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }));
-    const key = JSON.stringify([calls.map(([step]) => step), goals, running, truncated, Boolean(meta.length)]), time = meta.join(' · ');
-    if (signature === key) {
+    const key = JSON.stringify([calls.map(([step, call]) => [step, call.id, call.inputPreview, numberOf(call.input), numberOf(call.result)]), goals, running, truncated, Boolean(meta.length)]), time = meta.join(' · ');
+    if (signature === key && from === stored) {
       if (elapsed.textContent !== time) elapsed.textContent = time;
       return;
     }
-    signature = key;
+    signature = key; from = stored; const source = stored && sourceOf(session(), stored);
     elapsed = make('span', '', {}, time);
-    const rows = calls.map(([step, call], i) => rowOf(step, call, i, running)), work = rows.filter(row => !row.plan), current = !truncated && work.findLastIndex(row => row.state === 'running') + 1;
+    const rows = calls.map(([step, call], i) => rowOf(step, call, i, running, source)), work = rows.filter(row => !row.plan), current = !truncated && work.findLastIndex(row => row.state === 'running') + 1;
     const summary = running ? (current ? t('look.side.running', { n: current }) : t('rail.group.running'))
       : work.length ? tCount('chat.processDone', work.length) : rows.length ? t('look.side.steps') : t('look.side.noSteps');
     // The rows stay the same ones: what is open in the list stays open while the turn goes on, and when it has become the stored answer.
-    if (listed !== owner + language) { listed = owner + language; list = createStepList(); }
+    if (listed !== owner + language) { listed = owner + language; list = createStepList(); ofText.clear(); }
     list.paint(quietPlans(rows, goals));
     putChildren(history, [make('div', 'look-sum', {}, make('strong', '', {}, summary), elapsed),
       ...(truncated ? [make('p', 'muted', {}, t('chat.liveTurn.truncated'))] : []), ...(rows.length ? [list.node] : [])]);

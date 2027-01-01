@@ -2,7 +2,7 @@
 import { describeTurnNotice } from './turn-activity.js';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder, errorSegmentFacts } from './turn-segments.js';
-import { placeActivity, presentMessage, quietLive } from './look-answers.js';
+import { placeActivity, presentMessage, quietLive, standsAlone } from './look-answers.js';
 import { createFailureCard } from './turn-error.js';
 import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
@@ -422,7 +422,7 @@ export function createChatStreamRuntime(deps = {}) {
   function createLiveAssistantShell(turn) {
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
     const live = { turn, who: currentEngineMeta() || {}, folds: new Map(), thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), helpers: new Map(), crews: new Map(), semanticCards: new Map(), semanticData: new Map(), rafPending: false, rafId: 0 };
-    live.narrative = el('div', 'turn-narrative'); live.waiting = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
+    live.narrative = el('div', 'turn-narrative'); live.waiting = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace, apart: standsAlone });
     main.appendChild(live.narrative);
     startLiveTextSegment(live);
     row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.answers = new Set();

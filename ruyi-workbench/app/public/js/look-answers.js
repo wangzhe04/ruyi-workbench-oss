@@ -84,7 +84,8 @@ function mark(kind) {
 
 // The steps in their order, also those that lie in a fold or in the record of a stretch. (The index of the turn names the same ones again.)
 const flat = parts => parts.flatMap(part => (part.matches('.turn-record') ? [] : part.matches('.tool-group, .narrative-process-group') ? flat([...part.lastElementChild.children]) : [part]));
-const planOf = card => (card.matches('.tool-card') && !card.querySelector('.tc-status.err') ? tellsPlan(card.shown) : '');   // one that failed is a step like any other
+const planOf = card => (card.matches('.tool-card') && tellsPlan(card.shown) && !card.querySelector('.tc-status.err') ? tellsPlan(card.shown) : '');   // one that failed is a step like any other
+export const standsAlone = card => Boolean(box && planOf(card));   // while the turn runs: the line of the progress is to be seen, and a fold counts the work (turn-folds.js)
 const partsOf = main => [...main.children].flatMap(node => (node.matches('.turn-narrative') ? [...node.children] : [node]));
 const goalsOf = nodes => nodes.findLast(node => node.goals)?.goals;
 function stepOf(node, key) {
@@ -100,7 +101,7 @@ function stepOf(node, key) {
   const cut = call.status === 'cancelled' || word === t('status.stopped') || Boolean(node.querySelector('.tc-statusbar.running'));
   return { ...step, call, plan: planOf(node), state: cut ? 'cancelled' : word === undefined ? 'done' : 'error', said: cut || word === t('status.error') ? '' : word,
     verb: textOf('.tc-verb') || textOf('.tc-name') || t('tools.verb.unknown'), about: aboutStep(call.input) || textOf('.tc-arg'), title: path || file || node.querySelector('.tc-arg')?.title,
-    why: !cut && node.querySelector('.tc-statusbar.err') ? whyFailed(call.result) : '' };
+    why: !cut && node.querySelector('.tc-statusbar.err') && call.result?.quality_gate !== 'fail' ? whyFailed(call.result) : '' };
 }
 
 // One line for this answer's own steps. Opened, it gives one flat list (look-steps.js). The cards stay where the turn has put them, out of sight, until a row of the list takes one.
@@ -123,6 +124,10 @@ function processLine(main, moves, interrupted) {
   else if (failed) words += ' · ' + tCount('chat.processDone.failed', failed);
   else if (main.querySelector(crewFailed)) words += ' · ' + t('workflow.node.failed');
   const line = edged(moves.add(el('div', 'look-progress'), main, main.firstChild), moves);
+  for (const part of parts) moves.set(part, 'data-look-step', '');
+  for (const node of main.querySelectorAll('[data-look-plan]')) node.removeAttribute('data-look-plan');
+  const was = kept.get(row); kept.delete(row);
+  if (nodes.every(node => node.goals)) { line.append(words); return; }   // it has done nothing that could be shown
   const button = el('button', 'look-word', words);
   button.type = 'button';
   button.title = t('look.side.process');
@@ -140,10 +145,7 @@ function processLine(main, moves, interrupted) {
     }
   });
   // What the person has open or is at when a turn ends is open in the list as well. So is the list when its message is drawn anew.
-  const active = document.activeElement, was = kept.get(row), open = was ? was.open : parts.some(personAt), within = parts.some(part => part.contains(active));
-  kept.delete(row);
-  for (const part of parts) moves.set(part, 'data-look-step', '');
-  for (const node of main.querySelectorAll('[data-look-plan]')) node.removeAttribute('data-look-plan');
+  const active = document.activeElement, open = was ? was.open : parts.some(personAt), within = parts.some(part => part.contains(active));
   let list = null, steps = [];
   const show = expanded => {
     button.setAttribute('aria-expanded', String(expanded));
@@ -152,7 +154,8 @@ function processLine(main, moves, interrupted) {
       list.node.id = 'look-steps-' + ++serial;
       const all = nodes.map(stepOf);
       steps = quietPlans(all.some(step => step.plan === 'mission_update') ? all.filter(step => step.plan !== 'task') : all, goals);
-      if (steps.length === 1) steps[0].open = true;   // nothing to choose from
+      if (steps.length === 1 && !was?.listed) steps[0].open = true;   // nothing to choose from
+      for (const step of steps) if (was?.shown.includes(step.key)) step.open = true;
       moves.add(list.node, main, (notices.at(-1) || line).nextSibling);
       list.paint(steps);
       button.setAttribute('aria-controls', list.node.id);
@@ -168,7 +171,7 @@ function processLine(main, moves, interrupted) {
   // Before the message is drawn anew its cards go back. The keyboard goes with them, and comes back with them.
   leaving.set(row, () => {
     const at = document.activeElement, step = list && steps.find(one => list.row(one.key).node.contains(at));
-    kept.set(row, { open: button.getAttribute('aria-expanded') === 'true', line: at === button, step: step?.key });
+    kept.set(row, { open: button.getAttribute('aria-expanded') === 'true', line: at === button, step: step?.key, listed: Boolean(list || was?.listed), shown: list ? steps.filter(one => list.row(one.key).isOpen()).map(one => one.key) : was?.shown || [] });
     return () => {
       if (step && at.isConnected) at.focus({ preventScroll: true });
       if (step && document.activeElement !== at) focusInSight(step.nodes[0]); else if (at === button) focusInSight(parts[0]);
@@ -196,16 +199,18 @@ function processLine(main, moves, interrupted) {
 
 // While a turn runs its cards stay where the stream has put them. What they say about the progress is one quiet line where it was said last; the others, and a
 // fold that holds nothing else, are out of sight (css/looks/next.css). `seen`: nothing of it has changed since.
-const seen = new WeakMap();
+let seen = new WeakMap();
 export function quietLive(main) {
   if (!box || !main) return;
-  const count = kind => main.getElementsByClassName(kind), goals = count('narrative-mission')[0]?.goals, parts = partsOf(main), now = JSON.stringify([parts.length, count('tool-card').length, count('err').length, goals]);
-  if (seen.get(main) === now) return;
-  seen.set(main, now);
+  const count = kind => main.getElementsByClassName(kind), card = count('narrative-mission')[0], goals = card?.goals, parts = partsOf(main), was = seen.get(main);
+  const now = JSON.stringify([parts.length, count('tool-card').length, count('err').length, count('running').length]);
+  if (was?.now === now && was.card === card) return;
   const told = parts.filter(part => part.goals && !part.querySelector('.state-error') || planOf(part) || part.matches('.tool-group') && flat([part]).every(planOf)), last = told.at(-1);
+  seen.set(main, { now, card, told: told.length });
+  if (!told.length && !was?.told) return;
   for (const node of main.querySelectorAll('[data-look-plan]')) if (!told.includes(node.matches('summary, .narrative-state-head') ? node.parentNode : node)) node.removeAttribute('data-look-plan');
   if (!last) return;
-  const line = planLine(flat(parts).filter(planOf).map(card => card.shown), goals), words = [line.verb, line.about].filter(Boolean).join(' · ');
+  const line = planLine(flat(parts).filter(node => planOf(node) && !node.querySelector('.tc-statusbar.running')).map(node => node.shown), goals), words = [line.verb, line.about].filter(Boolean).join(' · ');
   for (const node of told) {
     if (node !== last && personAt(node)) continue;   // he is reading in it
     node.dataset.lookPlan = node === last ? words : '';
@@ -579,6 +584,7 @@ export function furnishAnswers(moves) {
     observer.disconnect();
     if (runningBar) placeActivity(runningBar, null, {});
     for (const row of box.children) { releaseMessage(row); row.classList.remove('look-again'); for (const node of row.querySelectorAll('.look-tries, .look-sign')) node.remove(); }
-    box = null; edges?.disconnect(); edges = null;
+    for (const node of box.querySelectorAll('[data-look-plan]')) node.removeAttribute('data-look-plan');
+    box = null; seen = new WeakMap(); edges?.disconnect(); edges = null;
   });
 }

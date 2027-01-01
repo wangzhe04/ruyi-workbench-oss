@@ -41,6 +41,11 @@ test('The reason of a failure is one line, whatever shape the result has', async
   assert.equal(whyFailed(deep), '', 'a result that holds itself does not hang the page');
   const known = whyFailed({ ok: false, error: 'session.not_found' });
   assert.ok(known && known !== 'session.not_found', 'a code that the page has a sentence for: ' + known);
+  // Stopped by the protection of private things: its sentence, and nothing of what was in it.
+  const held = { ok: false, error: { code: 'privacy.source_access_denied', message: 'the letter of Mrs Example' } };
+  for (const result of [held, JSON.stringify(held), [{ type: 'text', text: JSON.stringify(held) }], { isError: true, content: [{ type: 'text', text: JSON.stringify(held) }] }, { ok: false, error: 'privacy.some_new_code', message: 'the letter of Mrs Example' }]) {
+    const why = whyFailed(result); assert.ok(why && !/Example|privacy\./.test(why), why);
+  }
 });
 
 test('What a step was about is the file, else what it was told, else the folder', async () => {
@@ -109,6 +114,19 @@ test('A very long output shows its beginning, all of it on request, and is copie
   while (undo.length) undo.pop()();
   assert.equal(other.querySelectorAll('pre')[1].textContent, whole, 'the look of today gets its card back as it was');
   assert.equal(other.querySelector('.tc-res-more'), null);
+  // One field of a result, all in one line.
+  const field = toolCard({ name: 'run', input: {}, result: { ok: true, stdout: 'x'.repeat(30000) } }).d; list.paint([{ key: 3, verb: 'run', state: 'done', cards: () => [field], open: true }]);
+  const text = field.querySelector('.tc-res-text'); assert.ok(text.textContent.length < 21000); field.querySelector('.tc-res-more').click(); assert.equal(text.textContent.length, 30000);
+  while (undo.length) undo.pop()(); list.paint([]); list.paint([{ key: 4, verb: 'run', state: 'done', cards: () => [field], open: true }]); assert.equal(text.textContent.length, 30000, 'asked for once, it is not taken back');
+});
+
+test('A card that is drawn anew when its step is done gives the person the same place; a part that was shut in it is open here', async () => {
+  const page = installPage(), { toolCard } = await cards(page), { createStepList } = await page.load('look-steps.js'), undo = [], list = createStepList({ later: step => undo.push(step) }); document.body.append(list.node);
+  const step = (state, result) => [{ key: 'a', verb: 'run', state, signature: state, cards: () => [toolCard({ name: 'run', input: { command: 'x\n'.repeat(90) }, result, ...(state === 'running' ? { status: 'running' } : {}) }).d] }];
+  list.paint(step('running')); list.node.querySelector('button').click(); const before = list.node.querySelector('.copy-code'); before.focus();
+  list.paint(step('done', 'rows')); const after = list.node.querySelector('.copy-code'); assert.ok(after !== before && document.activeElement === after); assert.match(list.node.textContent, /rows/);
+  const shut = toolCard({ name: 'run', input: {}, result: 'x' }).d, inner = shut.querySelector('.tc-detail'); inner.open = false;
+  list.paint([{ key: 'b', verb: 'run', state: 'done', cards: () => [shut], open: true }]); assert.equal(inner.open, true); while (undo.length) undo.pop()(); assert.equal(inner.open, false, 'the look of today has it as it was');
 });
 
 const todo = (...states) => ({ name: 'todo_write', input: { items: states.map((status, i) => ({ text: 'Job ' + (i + 1), status })) } }), reach = id => ({ name: 'mission_update', input: { milestones: [{ id, status: 'done' }] } });
@@ -123,6 +141,8 @@ test('What is written about the progress is one quiet line in the steps, however
     [['Progress', 'Job 1', 'todo_write0,mission_update1'], ['file_read', undefined, 'file_read2'], ['Progress 2/4', 'Job 2', 'mission_update3,todo_write4']], 'with a task its milestones; only the last number is known');
   assert.deepEqual([{ name: 'mcp__workbench__todo_write' }, { name: 'tool_invoke_edit', input: { name: 'todo_write', arguments: {} } }, { name: 'tool_invoke_edit', input: { name: 'file_edit' } }, { name: 'todo_write_backup' }, {}, null].map(tellsPlan),
     ['todo_write', 'todo_write', '', '', '', '']);
+  assert.deepEqual(lines([todo('done'), { name: 'todo_write', input: { items: [] } }]), [['Progress', '', 'todo_write0,todo_write1']], 'the list was cleared: there is no number');
+  assert.deepEqual(quietPlans([step(todo('done', 'pending'), 0), { ...step(todo('done', 'done'), 1), state: 'running' }]).map(row => row.verb), ['Progress 1/2'], 'what is not done yet is not said');
   assert.deepEqual(lines([{ name: 'tool_invoke_edit', input: { name: 'todo_write', arguments: todo('done').input } }]), [['Progress 1/1', '', 'tool_invoke_edit0']]);
   const failed = quietPlans([{ ...step(todo('done'), 0), plan: '', state: 'error' }]);
   assert.equal(failed[0].state, 'error', 'a call that failed is a step like any other');
@@ -210,25 +230,39 @@ test('The card of the milestones and the notes of what is planned do not stand i
   assert.ok(!('lookStep' in card.dataset)); assert.equal(main.querySelectorAll('.tool-card').length, 4);
 });
 
+test('An answer that only tells how far a task is has one line of words, and nothing to press', async context => {
+  const { main } = await answer(context, { id: 'm', role: 'assistant', turnSeq: 1, createdAt: '2027-01-01T08:00:00.000Z', content: 'Still waiting.', toolCalls: [], segments: [{ type: 'mission', id: 'g', missionId: 'g', completed: 1, total: 4, status: 'updated' }, { type: 'text', id: 'y', text: 'Still waiting.' }] });
+  assert.equal(main.querySelector('.look-progress').textContent, 'Progress 1/4'); assert.equal(main.querySelector('.look-progress button'), null);
+});
+
+test('The only step of an answer is open at once; shut by the person it stays shut when the message is drawn anew', async context => {
+  const message = { ...planned(), toolCalls: [{ id: 'c', name: 'file_read', input: { path: 'D:/x.csv' }, result: 'rows' }], segments: [{ type: 'tool', id: 'sc', toolCallId: 'c', status: 'done' }, { type: 'text', id: 'y', text: 'Done.' }] }, { main, paint } = await answer(context, message);
+  main.querySelector('.look-progress button').click(); const head = () => main.querySelector('.look-step'); assert.equal(head().getAttribute('aria-expanded'), 'true'); head().click();
+  paint({ ...message, memoryCheck: { at: 1 } }); assert.equal(head().getAttribute('aria-expanded'), 'false'); head().click(); paint({ ...message, memoryCheck: { at: 2 } }); assert.equal(head().getAttribute('aria-expanded'), 'true');
+});
+
 test('While a turn runs, what was said last about the progress is one line in its place; a card that somebody reads is left alone', async context => {
-  const { main, box, load } = await answer(context, planned()).then(page => ({ ...page, box: page.main.parentNode.parentNode }));
-  const { quietLive } = await load('look-answers.js'), { createStateCards } = await load('turn-pieces.js'), { createLiveSteps } = await load('turn-folds.js'), { el } = await load('util.js'), { t, tCount } = await load('i18n.js'), { toolCard } = await cards({ load });
+  const { main, box, load, moves } = await answer(context, planned()).then(page => ({ ...page, box: page.main.parentNode.parentNode }));
+  const { quietLive, standsAlone } = await load('look-answers.js'), { createStateCards } = await load('turn-pieces.js'), { createLiveSteps } = await load('turn-folds.js'), { el } = await load('util.js'), { t, tCount } = await load('i18n.js'), { toolCard } = await cards({ load });
   const row = el('article', 'message assistant live-turn'), host = el('div', 'msg-main'), narrative = el('div', 'turn-narrative'); row.append(host); host.append(narrative); box.append(row);
-  const { narrativeSemanticCard } = createStateCards({ el, t, tCount, humanizeToolName: name => name }), steps = createLiveSteps(narrative, { el, label: count => count + ' done' });
+  const { narrativeSemanticCard } = createStateCards({ el, t, tCount, humanizeToolName: name => name }), steps = createLiveSteps(narrative, { el, label: count => count + ' done', apart: standsAlone });
   const write = (id, one, status = 'done') => { const card = toolCard({ id, ...one, status: 'running' }); steps.add(id, card.d); card.status.textContent = status; card.status.classList.add(status === 'done' ? 'ok' : 'err'); card.statusbar.className = 'tc-statusbar ok'; steps.settle(id, status); return card.d; };
   const shown = () => narrative.children.map(node => node.dataset.lookPlan ?? node.className.split(' ')[0]);
   const first = write(1, todo('in_progress', 'pending')); quietLive(host);
   assert.deepEqual(shown(), ['Progress 0/2 · Job 1']); assert.equal(first.querySelector('summary').dataset.lookPlan, 'Progress 0/2 · Job 1');
   write(2, reach('m1')); const mission = narrativeSemanticCard({ type: 'mission', missionId: 'g', completed: 1, total: 4, status: 'updated' }); narrative.append(mission); quietLive(host);
-  assert.deepEqual(shown(), ['', 'Progress 1/4 · Job 1'], 'two notes in one fold that holds nothing else, then the card of the milestones');
+  assert.deepEqual(shown(), ['', '', 'Progress 1/4 · Job 1'], 'two notes, then the card of the milestones');
   write(3, { name: 'file_read', input: { path: 'a' } }); write(4, todo('done', 'in_progress')); quietLive(host);
-  assert.deepEqual(shown(), ['', 'Progress 1/4 · Job 2', 'tool-group'], 'the last note lies in a fold with other work: the line stands where it was, and says what is new');
-  write(41, todo('done', 'done')); quietLive(host);
-  assert.deepEqual(shown(), ['', 'Progress 1/4', 'tool-group'], 'one more joins that fold, and none stands beside it');
+  assert.deepEqual(shown(), ['', '', '', 'tool-card', 'Progress 1/4 · Job 2'], 'the note goes into no fold: the line is where it was said last');
+  write(41, todo('done', 'done')); write(42, { name: 'file_read', input: { path: 'b' } }); write(43, { name: 'file_read', input: { path: 'c' } }); quietLive(host);
+  assert.deepEqual(shown(), ['', '', '', 'tool-card', '', 'Progress 1/4', 'tool-group']); assert.equal(narrative.lastElementChild.querySelector('.tg-label').textContent, '2 done', 'a fold counts the work');
+  const again = narrativeSemanticCard({ type: 'mission', missionId: 'g', completed: 1, total: 4, status: 'updated' }); mission.replaceWith(again); quietLive(host); assert.equal(again.dataset.lookPlan, '', 'the same card, drawn anew');
+  const late = toolCard({ id: 44, ...todo('done', 'done', 'done'), status: 'running' }); steps.add(44, late.d); again.goals = null; again.remove(); quietLive(host); assert.equal(shown().at(-1), 'Progress 2/2', 'it is not written yet'); late.d.remove();
   const lost = write(5, todo('done', 'done'), 'error'); quietLive(host);
   assert.equal(lost.dataset.lookPlan, undefined, 'one that failed is seen as it is');
   narrative.replaceChildren(); const open = write(6, todo('pending')); open.open = true; quietLive(host); write(7, { name: 'file_read', input: {} }, 'error'); write(8, todo('done')); quietLive(host);
   assert.equal(shown()[0], 'Progress 0/1', 'it is open: it stays'); assert.equal(shown().at(-1), 'Progress 1/1');
+  moves.back(); assert.equal(box.querySelector('[data-look-plan]'), null, 'the look of today has its cards as they were');
 });
 
 test('The steps at the right open as well, and stay open when the turn ends', async context => {
@@ -251,4 +285,12 @@ test('The steps at the right open as well, and stay open when the turn ends', as
   talk.messages.push({ role: 'assistant', turnSeq: 1, toolCalls: [{ id: 'one', name: 'read', input: live.tc.input, result: { ok: false, error: 'Locked by Excel' }, isError: true }] });
   again(); await tick();
   assert.ok(pane.querySelector('.look-steps li') === row); assert.equal(head.getAttribute('aria-expanded'), 'true'); assert.ok(document.activeElement === head);
+  // A copy asks for what is stored: the card that was drawn while the turn ran knows by now where its words come from.
+  const { disclosureSourceFor } = await page.load('disclosure-source.js'), { locator, messageSnapshot } = disclosureSourceFor(row.querySelectorAll('pre')[1]);
+  assert.deepEqual([locator.sessionId, locator.messageIndex, locator.toolIndex, locator.toolId, locator.slot], ['a', 0, 0, 'one', 'tool-result']); assert.equal(messageSnapshot, JSON.stringify(talk.messages[0]));
+  // The next answer read the same file with the same number, and something else came back.
+  talk.messages.push({ role: 'assistant', turnSeq: 2, toolCalls: [{ id: 'one', name: 'read', input: { path: 'C:/a/big.csv' }, result: 'new rows' }] }); again();
+  assert.match(row.querySelector('.tc-body').textContent, /new rows/); assert.doesNotMatch(row.querySelector('.tc-body').textContent, /Locked/);
+  talk.messages.push({ role: 'assistant', turnSeq: 3, toolCalls: [{ id: 'one', name: 'read', input: { path: 'C:/a/big.csv' }, result: { ok: true, quality_gate: 'fail' } }] }); again();
+  assert.equal(row.querySelector('.rail-mark').dataset.mark, 'fail'); assert.match(head.textContent, /Quality/i); assert.equal(row.querySelector('em'), null);
 });

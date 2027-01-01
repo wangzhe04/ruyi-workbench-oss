@@ -7,6 +7,7 @@ require('./lib/self-isolate-home.js');
 //   C a very long output: the press does not hold up the page
 //   P the progress: one quiet line among the steps, while the turn runs and after it; no card and no step of its own
 //   H the line over an answer, held at the top while one reads: solid, with an edge, only there
+//   K a card that is drawn anew while one reads in it
 //   S the grey line under an answer: when, how long, who; seen without a pointer, one for each answer
 //   D Escape, one layer after the other; the page of today gets its cards back as they were
 // RUYI_SHOT_DIR=<folder>: pictures of it.
@@ -155,6 +156,15 @@ async function provider(ctx) {
     await on(`const box = $('messages'), row = all('${STEPS}')[6]; box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 15; return 1`); await sleep(400); line = await held();
     ok(line.on && line.edge === '1px' && line.gap === 0 && line.covered && !/, 0\)$/.test(line.ground), `H2 held at the top: solid, with a fine edge, and the rows run under it (${q(line)})`); await shots('line-held');
     await on(`$('messages').scrollTop = 0; return 1`); await sleep(400); ok(!(await held()).on, 'H3 and none when it is back'); await press(LINE); await open(PLAN);
+
+    /* ═════ K a card drawn anew ═════ */
+    const kept = await fx.evaluate(`(async () => {
+      const { createStepList } = await import('/js/look-steps.js'), host = document.body.appendChild(document.createElement('div')), list = createStepList(); host.append(list.node);
+      const card = state => { const node = document.createElement('details'), lines = 'one line of it\\n'.repeat(200); node.className = 'tool-card'; node.innerHTML = '<div class="tc-body"><pre style="height:80px;overflow:auto"></pre><pre></pre></div>'; const [first, second] = node.querySelectorAll('pre'); first.textContent = lines; second.textContent = state; return node; };
+      const step = state => [{ key: 'a', verb: 'run', state, signature: state, cards: () => [card(state)] }]; list.paint(step('running')); list.node.querySelector('button').click();
+      const before = list.node.querySelector('pre'); before.scrollTop = 300; getSelection().setBaseAndExtent(before.firstChild, 4, before.firstChild, 8);
+      list.paint(step('done')); const after = list.node.querySelector('pre'), said = { anew: after !== before, top: after.scrollTop, words: getSelection().toString(), there: after.contains(getSelection().anchorNode), result: after.nextSibling.textContent }; getSelection().removeAllRanges(); host.remove(); return said; })()`);
+    ok(kept.anew && kept.top === 300 && kept.words === 'line' && kept.there && kept.result === 'done', `K1 a step comes to its end while one reads in it: what is marked and scrolled stays so (${q(kept)})`);
 
     /* ═════ S the grey line ═════ */
     const sign = () => on(`const nodes = all('#messages .look-sign').filter(seen), r = nodes[0]?.getBoundingClientRect(), more = all('#messages .message.assistant .look-more').at(-1).getBoundingClientRect(); return { words: nodes.map(node => node.textContent), high: r?.height, beside: r && Math.abs(r.top - more.top) < 2, ink: r && getComputedStyle(nodes[0]).color, bare: nodes[0]?.closest('.msg-actions') && getComputedStyle(nodes[0].closest('.msg-actions')).opacity }`);
