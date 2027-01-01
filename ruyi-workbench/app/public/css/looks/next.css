@@ -1754,6 +1754,8 @@
 :root[data-look="next"] .steward-rights td.no { color: var(--muted); }
 :root[data-look="next"] .steward-rights td.on { background: var(--panel-2); }
 :root[data-look="next"] .steward-rights .rights[aria-busy="true"] { opacity: .6; }
+/* the cells of other settings: gone from sight if the new ones take longer than a moment, without moving what stands below */
+:root[data-look="next"] .steward-rights tbody[aria-busy="true"] { visibility: hidden; transition: visibility 0s .2s; }
 :root[data-look="next"] .rights-always { margin-top: 20px; }
 :root[data-look="next"] .rights-always h5 { margin: 0 0 4px; font-size: var(--fs-sm); line-height: 24px; font-weight: 600; color: var(--look-full); }
 :root[data-look="next"] .rights-always ul { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); line-height: 24px; color: var(--ink); }

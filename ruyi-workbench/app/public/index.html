@@ -1265,7 +1265,7 @@
             <!-- ③ 管家可以自己做的事 -->
             <section class="steward-settings-group" id="cfgStewardGroupAuto" aria-labelledby="cfgStewardAutoHeading">
               <h4 id="cfgStewardAutoHeading" class="settings-subhead" data-i18n="settings.steward.group.auto">管家可以自己做的事</h4>
-              <p class="muted prov-hint" data-i18n="settings.steward.group.autoHint">仅对「改文件不问」及更高权限的线程生效，「每步都问」的线程一律只提议、不自动执行。</p>
+              <p class="muted prov-hint" data-i18n="settings.steward.group.autoHint">「每步都问」和「只做计划」的线程，回答提问和同意操作仍先问你，其余照做。</p>
               <label class="check"><input type="checkbox" id="cfgStewardAutoRetry" /> <span data-i18n="settings.steward.auto.retry">失败自动重试一次</span></label>
               <p class="field-help muted" data-i18n="settings.steward.auto.retryHint">线程因临时故障中断时自动重试一次，再失败则询问你</p>
               <div class="field-block">
@@ -1280,9 +1280,9 @@
               <label class="check"><input type="checkbox" id="cfgStewardAutoRelay" /> <span data-i18n="settings.steward.auto.relay">事项内自动交接</span></label>
               <p class="field-help muted" data-i18n="settings.steward.auto.relayHint">同任务内自动把上条线程的结论传给下条，关闭则仅提议</p>
               <label class="check"><input type="checkbox" id="cfgStewardAutoNewThread" /> <span data-i18n="settings.steward.auto.newThread">需要时自己新开线程</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.newThreadHint">定时任务到点或任务接力时自动新建线程，无需确认</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.newThreadHint">你不在时，需要就自己新开一条线程接着做，关闭则仅提议</p>
               <label class="check"><input type="checkbox" id="cfgStewardAutoSchedule" /> <span data-i18n="settings.steward.auto.schedule">定时任务到点时，先由管家安排在哪里做</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.scheduleHint">未绑线程时由管家决定续跑或新开，管家未响应则自动新开</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.scheduleHint">没指定线程的任务，由管家决定续跑或新开。关掉或管家没回应，就按排好的自己新开一条。都不会问你。</p>
               <label class="check"><input type="checkbox" id="cfgStewardAutoContinue" /> <span data-i18n="settings.steward.auto.continueUnfinished">任务没做完时，自己让线程接着做</span></label>
               <p class="field-help muted" data-i18n="settings.steward.auto.continueUnfinishedHint">计划没走完或显示「上次任务未完成」时自动继续。连续次数有上限，没有进展就停。</p>
               <!-- 129g（31 号文 §2.5）：代答。独立一格，不搭在「事项内自动交接」上——那一格是让上一条线程的结论流到下一条，与「替我说话」是两件事。2026-12-22 起默认开。 -->

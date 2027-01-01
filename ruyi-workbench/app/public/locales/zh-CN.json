@@ -6119,7 +6119,7 @@
   ,"settings.steward.permissionSaved": "保存的值：{{value}}"
   ,"settings.steward.permissionUnknown": "这一档不在四档里，只作显示，不影响已保存的值。"
   ,"settings.steward.group.auto": "管家可以自己做的事"
-  ,"settings.steward.group.autoHint": "仅对「改文件不问」及更高权限的线程生效，「每步都问」的线程一律只提议、不自动执行。"
+  ,"settings.steward.group.autoHint": "「每步都问」和「只做计划」的线程，回答提问和同意操作仍先问你，其余照做。"
   ,"settings.steward.auto.retry": "失败自动重试一次"
   ,"settings.steward.auto.retryHint": "线程因临时故障中断时自动重试一次，再失败则询问你"
   ,"settings.steward.auto.resume": "重启后自动续跑"
@@ -6130,7 +6130,7 @@
   ,"settings.steward.auto.relay": "任务内自动交接"
   ,"settings.steward.auto.relayHint": "同任务内自动把上条线程的结论传给下条，关闭则仅提议"
   ,"settings.steward.auto.newThread": "需要时自己新开线程"
-  ,"settings.steward.auto.newThreadHint": "定时任务到点或任务接力时自动新建线程，无需确认"
+  ,"settings.steward.auto.newThreadHint": "你不在时，需要就自己新开一条线程接着做，关闭则仅提议"
   ,"settings.steward.auto.answer": "你不在时，管家可以替你回答线程的提问"
   ,"settings.steward.auto.answerHint": "记忆或委托书中有原话时照原话答。仅问具体做法且无现成答案时，管家自行拍板并注明由它决定。涉及花钱、删除、外发、账号密码的问题一律转交你。每次代答均记入行动流水。"
   ,"settings.steward.auto.exemptDelegation": "允许管家按规则代批部分请求"
@@ -7024,7 +7024,7 @@
   ,"settings.skills.templates.deleteBody": "确定删除模板「{{name}}」吗？不能恢复。"
   ,"settings.skills.templates.deleted": "已删除模板「{{name}}」"
   ,"settings.steward.auto.schedule": "定时任务到点时，先由管家安排在哪里做"
-  ,"settings.steward.auto.scheduleHint": "未绑线程时由管家决定续跑或新开，管家未响应则自动新开"
+  ,"settings.steward.auto.scheduleHint": "没指定线程的任务，由管家决定续跑或新开。关掉或管家没回应，就按排好的自己新开一条。都不会问你。"
   ,"settings.steward.auto.continueUnfinished": "任务没做完时，自己让线程接着做"
   ,"settings.steward.auto.continueUnfinishedHint": "计划没走完或显示「上次任务未完成」时自动继续。连续次数有上限，没有进展就停。"
   ,"settings.steward.tool.continueStopped": "没做完，不再自动续"
@@ -9267,7 +9267,7 @@
   ,"look.level.first": "危险的才问（新装默认）"
   ,"look.level.firstSure": "确定用「危险的才问」吗？"
   ,"look.level.firstYes": "确定，就用它"
-  ,"look.level.group": "这份清单只对「改文件不问」以上的线程生效；「每步都问」的线程一律只提议。",
+  ,"look.level.group": "「每步都问」和「先出计划」的线程，回答提问和同意操作仍先问你，其余照做。",
   "settings.steward.memory.manual": "手动修改",
   "settings.steward.memory.unknown": "来源不详",
   "settings.steward.memory.delete": "删除",
@@ -9624,6 +9624,7 @@
   "settings.steward.rights.allow.mildRules": "按规则；「每步都问」的，还有删除、推送、外发、联网、装卸、关程序，先问你",
   "settings.steward.rights.allow.do": "自己同意",
   "settings.steward.rights.allow.mild": "自己同意；删除、推送、外发、联网、装卸、关程序先问你",
+  "settings.steward.rights.memory.said": "新线程自己给；已有的你开口才给",
   "settings.steward.rights.folder.auto": "「危险的才问」的自己换；别的你开口才换",
   "settings.steward.rights.folder.listed": "自己换，只在常用工作区里挑",
   "settings.steward.rights.settings.small": "小的自己改；别的你开口才改",
@@ -9634,7 +9635,7 @@
   "settings.steward.rights.heard.outward": "推送、外发、联网先问你",
   "settings.steward.rights.heard.danger": "计划、删除、推送、外发、联网、装卸、关程序先问你",
   "settings.steward.rights.always": "哪一档都要你点头",
-  "settings.steward.rights.always.gone": "找不回来的：清空回收站、删线程文件夹外面的、强制推送、删数据库、格式化。还有关机、改注册表",
+  "settings.steward.rights.always.gone": "找不回来的：清空回收站、删线程文件夹外面的、强制推送、发布软件包、删数据库、格式化。还有关机、改注册表",
   "settings.steward.rights.always.mail": "发邮件，用连接器发消息",
   "settings.steward.rights.always.pay": "付款、花钱的生成",
   "settings.steward.rights.always.secret": "密码、密钥、账号、关掉保护",
@@ -9643,10 +9644,12 @@
   "settings.steward.rights.always.note": "说的是线程停下来问的。「危险的才问」的线程读密钥不会停，「什么都不问」的从不停。看的是命令怎么写，有认不出的。",
   "settings.steward.rights.single": "单独调整",
   "settings.steward.rights.freeTitle": "换成「放手」？",
-  "settings.steward.rights.freeDoes": "管家替你同意线程改文件、跑命令，也包括删文件、推送、发布、外发；自己答提问、改设置，做完告诉你。",
+  "settings.steward.rights.freeDoes": "管家替你同意线程改文件、跑命令，也包括删文件、推送、外发；自己答提问、改设置，做完告诉你。",
   "settings.steward.rights.freeStill": "上面「哪一档都要你点头」的，还是先问你。",
+  "settings.steward.rights.freeAll": "「单独调整」里的开关会全部打开。",
   "settings.steward.rights.freeOk": "换成放手",
   "settings.steward.rights.failed": "权限表没读出来",
+  "settings.steward.rights.notSaved": "没存上，还是「{{level}}」",
   "stewardShell.chat.himself.allow": "替你同意了一步",
   "stewardShell.chat.himself.allowFor": "替你同意了一步 · 线程「{{title}}」",
   "stewardShell.chat.himself.answer": "替你答了一个问题",
@@ -9656,9 +9659,10 @@
   "look.settings.rights.careful": "管家开着，做事先问你。",
   "look.settings.rights.free": "管家开着，放手让他做。",
   "look.rights.nodsFree": "管家替你点头，设置里选了放手",
+  "look.rights.nodsFreeLess": "管家替你点头，删除、推送、外发、联网、装卸、关程序还是问你",
   "settings.steward.rights.always.unread": "看不全的命令",
-  "settings.steward.rights.single.careful": "现在是「谨慎」，这些都先问你",
-  "settings.steward.rights.single.free": "现在是「放手」，关掉的先问你",
+  "settings.steward.rights.single.careful": "现在是「谨慎」，这些都先问你，定时任务那一项除外",
+  "settings.steward.rights.single.free": "现在是「放手」，关掉的先问你，定时任务那一项除外。下次再选「放手」，会全部重新打开。",
   "look.rights.nods.free": "改文件、跑命令，也包括删除、推送、外发、联网、装卸。线程读过网页后先问你。",
   "settings.steward.rights.heard.risky": "删除、推送、外发、联网、装卸、关程序先问你",
   "rail.now": "现在",

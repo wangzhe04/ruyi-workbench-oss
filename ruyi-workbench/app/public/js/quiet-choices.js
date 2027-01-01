@@ -174,12 +174,14 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     const besides = together([(saidForGood(config(), resolveEngineRoute(session, config())) || waived()) && t('look.rights.waived'), runs() && (cliRuns() ?? itself(session, config())) && t('look.rights.running.cli'), turnsTo(session) && t('look.rights.running.other')]); if (besides) menu.append(el('p', 'look-note', besides));
     // "Yes for you" has a meaning at one level only, and not for Claude Code: there the line and its way into Settings.
     const free = freeHand(session, config()), nods = level === 'auto' ? !itself(session, config()) : free && ['default', 'acceptEdits'].includes(level);
+    // With a free hand and that switch off he says yes to ordinary steps only; a thread that asks before risky steps asks about no others, so there he says yes to nothing.
+    const said = nodding(config()) ? free ? 'nodsFree' : 'nodsOn' : free && level !== 'auto' ? 'nodsFreeLess' : 'nodsOff';
     const change = () => { own.close(); openSettings('steward'); field(config().stewardEnabledV1 !== true ? 'cfgStewardEnabled' : stewardRightsLevel(config()) === 'usual' ? 'cfgStewardExemptDelegation' : 'cfgStewardRights'); };
     // Back to what new tasks have: always there for a thread that has a level of its own, and it says which level that is now. In one state this
     // makes eight things to press (risky steps, another default): the approved menu has the way into Settings and "new tasks, too" there, and nowhere else can a thread be told to follow again.
     const wide = followAsks(session, config()), whole = []; if (mine) whole.push(button('look-act', t('look.rights.follow', { level: rights(session, usual) }) + (wide ? '…' : ''), () => { if (wide) ask(menu, own, wide, 'follow'); else { own.close(); own.patch({ permissionMode: null }); } }));
     if (mine && usual !== level) whole.push(button('look-act', t('look.rights.everywhere'), () => ask(menu, own, level, 'all')));
-    menu.append(el('hr'), ...(nods ? [line(el('span', '', t(free ? 'look.rights.nodsFree' : nodding(config()) ? 'look.rights.nodsOn' : 'look.rights.nodsOff')), button('look-act', t('look.rights.change'), change))] : []), line(el('span', '', t(mine ? 'look.rights.own' : 'look.rights.follows')), ...whole));
+    menu.append(el('hr'), ...(nods ? [line(el('span', '', t(`look.rights.${said}`)), button('look-act', t('look.rights.change'), change))] : []), line(el('span', '', t(mine ? 'look.rights.own' : 'look.rights.follows')), ...whole));
     own.focus(menu.querySelector('[aria-checked="true"]'));
   }
   // The page of the steward in Settings is long: go to the switch itself.
