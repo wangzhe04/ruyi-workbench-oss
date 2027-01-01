@@ -15,7 +15,7 @@
 //   · whether a memory may be seen at all (deleted, run out, note of another project) is decided by 06d and 13k1, not here.
 // A thread without pins has no such field and is stored as before. Version 3.5 leaves that field alone and drops `born` and `taken` from the others.
 // Pure functions with no edge to any other module: 02, 05 and 06d use them, and what they need of the folders (06da) is bound late.
-const ThreadMemoryHooks = {};   // idsSince, storedFor: 06da. stewardEntries({ pins, cwd, config }), stewardCurrent(entries, cwd), forNewThread(session, args, ctx, config, { userSaid }), withMessage(sessionId, args, ctx, config), bindAct(act, { session, config }), forLibrary(sessionId, registry, cwd), handleApiRoutes(req, res, pathname): 13k1
+const ThreadMemoryHooks = {};   // idsSince, storedFor, stoodAt: 06da. stewardEntries({ pins, cwd, config }), stewardCurrent(entries, cwd), forNewThread(session, args, ctx, config, { userSaid }), withMessage(sessionId, args, ctx, config), bindAct(act, { session, config }), forLibrary(sessionId, registry, cwd), handleApiRoutes(req, res, pathname): 13k1
 const THREAD_MEMORY_PINS_MAX = 64, THREAD_MEMORY_OFF_MAX = 256, THREAD_MEMORY_LIST_MAX = 1024;   // the last: 01c MEMORY_FIXED_SELECTION_HARD_MAX
 const THREAD_MEMORY_ID = /^[A-Za-z0-9_-]{1,64}$/, THREAD_MEMORY_FIELDS = Object.freeze(['memories', 'memoriesExplicit', 'memoryExclusions', 'memoryPins']);
 // A memory as a thread names it: a note of the library for all projects or for one, or one entry of what the steward knows about the person.
@@ -79,7 +79,7 @@ function threadMemoryLevel(row, note, folderKey) {
   if (scope === 'steward' || at === 'steward') return scope === at && id === note.id ? 3 : 0;
   const both = Boolean(rowBorn && noteBorn), alike = both && (rowBorn === noteBorn || (note.alsoBorn || []).includes(rowBorn)), was = note.movedFrom || [];
   const ids = scope === 'project' || alike ? ThreadMemoryHooks.idsSince(id, row.projectKey || folderKey) : [id], here = scope === at && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, home));
-  const stood = was.some(from => from.scope === scope && ids.includes(from.id) && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, from.projectKey)));
+  const stood = was.some(from => from.scope === scope && ids.includes(from.id) && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.stoodAt(id, row.projectKey, from)));   // where this row's own note was, not any project that is one with it by now
   const newest = scope === 'project' ? ids.at(-1) : id, same = alike && (here && note.id === newest || stood || !threadMemoryDay(rowBorn));   // of two with the same day only the one at this place, or that has left it, is surely meant; after two projects were put together the one of the newest id
   if (stood && !same) return both ? 2 : 4;
   // An older answer can still have the id that it had before two folders were joined; and a note can have been moved first and have got its new id there.
@@ -157,13 +157,19 @@ const threadMemoryPinned = pin => ({ by: pin.by, why: pin.why, of: threadMemoryO
 // ── What Claude Code is told ──
 // It keeps its conversation itself, so a sentence it was given still stands further up there. The next turns say that it does not count any more. By id: the
 // sentence itself is not said again. All of them, however many. taken: whether the thread had begun when it was taken away; rows of 3.5 do not know it, so they are
-// named. Everything else that ends a gift (the steward took his back, the note was deleted or has run out, another list) nobody writes into the thread; so it
-// is told as well that only what stands here now counts. checked: the library was read for this turn.
+// named. Everything else that ends a gift (the steward took his back, the note was deleted or has run out, another list) nobody writes into the thread: 13k2 knows
+// what the conversation was given, and names those of them that are gone. Conversations of before that are told that only what stands here now counts.
+// checked: the library was read for this turn. counts(note): the thread may have it.
 const threadMemoryMark = session => ({ taken: Number(session && session.turnSeq) > 0 });
-const threadMemoryTaken = session => (threadMemoryMode(session) === 'off' ? [] : (Array.isArray(session && session.memoryExclusions) ? session.memoryExclusions : []).filter(row => row && row.id && row.taken !== false).map(row => row.id));
-function threadMemoryWithdrawn(session, checked, pack) {
-  const taken = threadMemoryTaken(session);
-  return [checked && threadMemoryMode(session) !== 'off' && Array.isArray(session.memoryPins) ? pack.memoryWithdrawn : '', taken.length ? pack.memoryTaken(taken.join(', ')) : ''].filter(Boolean).join('\n');
+const threadMemoryTaken = session => (threadMemoryMode(session) === 'off' ? [] : (Array.isArray(session && session.memoryExclusions) ? session.memoryExclusions : []).filter(row => row && row.id && row.taken !== false));
+// How a note is called where another one can have the same id, one of this project and one for all: with its place.
+const threadMemoryCalled = (row, rows) => (rows.some(other => other.id === row.id && threadMemoryScope(other) !== threadMemoryScope(row)) ? threadMemoryRowKey(row) : row.id);
+function threadMemoryWithdrawn(session, checked, pack, { gone = [], library = null, counts = () => false } = {}) {
+  const taken = threadMemoryTaken(session), names = rows => [...new Set(rows.map(row => {
+    const now = library?.byKey.get(threadMemoryRowKey(row)), name = threadMemoryCalled(row, [...taken, ...gone, ...(library?.byId.get(row.id) || [])]);
+    return now && counts(now) ? pack.memoryFormer(name) : name;   // by that name there is one that counts
+  }))].join(', ');
+  return [checked && threadMemoryMode(session) !== 'off' && Array.isArray(session.memoryPins) ? pack.memoryWithdrawn : '', taken.length ? pack.memoryTaken(names(taken)) : '', gone.length ? pack.memoryOutdated(names(gone)) : ''].filter(Boolean).join('\n');
 }
 
 // ── One change ──

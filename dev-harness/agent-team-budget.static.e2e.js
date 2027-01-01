@@ -61,7 +61,7 @@ const source = read('app/server.js');
 assert.ok(html.includes('id="agentTeamBtn"'));
 assert.ok(css.includes('.agent-team-btn[aria-pressed="true"]'));
 // The toggle holds for one sentence of the input box, also when an interjection becomes a turn: unit/composer-session-races.test.js.
-assert.ok(source.includes('appendTurnPolicies(appendSys, config, agentTeam, appendLimit, true, promptTaskContext)'), 'Claude CLI receives Agent team + native lifecycle + task-routed policy (cmd8191: limit 由整行预算动态给出, ≤8000)');
+assert.ok(source.includes('appendTurnPolicies(appendSys, config, agentTeam, appendLimit - (taken && taken.length + 2), true, promptTaskContext)'), 'Claude CLI receives Agent team + native lifecycle + task-routed policy (cmd8191: limit 由整行预算动态给出, ≤8000, 先减去拿掉了哪些记忆那一句)');
 assert.ok(source.includes('appendTurnPolicies(volatileExtras, promptConfig(), agentTeam, 0, false, promptTaskContext)'), 'OpenAI-compatible engine places Agent team and task-routed policy in the volatile user prefix');
 assert.strictEqual((source.match(/reg\.onEvent = evt => \{ reg\.lastEventAt = Date\.now\(\); onEvent\(evt\); \};/g) || []).length, 2, 'Claude and OpenAI active-turn registries both count external workflow events as activity');
 assert.ok(source.includes("type: 'tool_budget', state: 'extended'"));

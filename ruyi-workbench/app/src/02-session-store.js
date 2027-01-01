@@ -2056,7 +2056,7 @@ const sessionSeenHighWater = new Map();
 // that round and saves it afterwards holds an older number and what the round before had left in the head. saveSession gives him the words that came since
 // (rebaseStaleSessionBody), and here what belongs to them: without the number the thread would count as put away again, and as not gone on since.
 const sessionRoundHighWater = new Map();
-const SESSION_ROUND_FIELDS = ['turnSeq', 'seenTurnSeq', 'stewardLastTurn', 'stewardTaint', 'claudeSessionId', 'claudeSessionRouteKey', 'claudeSessionRequestedModel', 'claudeSessionModel', 'claudeSessionCwd', 'injectedIndexHash'];
+const SESSION_ROUND_FIELDS = ['turnSeq', 'seenTurnSeq', 'stewardLastTurn', 'stewardTaint', 'claudeSessionId', 'claudeSessionRouteKey', 'claudeSessionRequestedModel', 'claudeSessionModel', 'claudeSessionCwd', 'claudeMemoryTold', 'injectedIndexHash'];
 async function sessionCatchUpRound(session) {
   if (!((Number(session.turnSeq) || 0) < sessionRoundHighWater.get(session.id))) return false;
   const now = safeJsonParse(await readForUpdate(sessionPath(session.id), () => readSessionHeadText(session.id)), null);

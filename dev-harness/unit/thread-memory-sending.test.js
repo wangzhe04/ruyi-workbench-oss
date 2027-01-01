@@ -69,6 +69,8 @@ test('a note that was read has to be one of the thread now: not of the project i
   // Cut in the middle: the time in it still says which one it was.
   const cut = [asks('1', 'workbench_memory_read', { id: 'x' }), answers('1', '{"ok":true,"memory":{"id":"x","scope":"project","name":"N x","createdAt":"' + born + '","body":"B x')]; assert.deepEqual([held({}, cut, library({ id: 'x', createdAt: born })), held({}, cut, library({ id: 'x', createdAt: '2026-03-03T00:00:00.000Z' }))], [false, true]);
   assert.equal(held({}, read('x'), Object.assign(library({ id: 'x', createdAt: born }), { unread: true })), true, 'the library cannot be read');
+  // Written by hand, without a time: known by its place, or as the one that has left it. One of that id for all projects is another one.
+  const bare = read('x', { createdAt: '' }), everywhere = { id: 'x', scope: 'global', createdAt: '' }; assert.deepEqual([library({ id: 'x', createdAt: '' }), library(everywhere), library({ ...everywhere, movedFrom: [{ scope: 'project', projectKey: HERE, id: 'x' }] })].map(lib => held({}, bare, lib)), [false, true, false]);
   for (const [expiresAt, withheld] of [['2020-01-01', true], ['2999-01-01', false]]) assert.equal(held({}, read('x'), library({ id: 'x', createdAt: born, expiresAt })), withheld, 'run out since it was read');
   // Two folders were joined, and x is x-1 there. What was read before says x.
   const real = app.ThreadMemoryHooks.idsSince; app.ThreadMemoryHooks.idsSince = id => (id === 'x' ? ['x', 'x-1'] : [id]);
@@ -114,11 +116,12 @@ test('a long list is shortened by whole notes; of an older one that was cut anyw
 });
 
 test('a proposal for several notes that was cut in the middle has their words, and not all of their ids: it goes out only as long as each of them may stand there', () => {
-  const born = '2026-01-01T00:00:00.000Z', ids = ['n1', 'n2', 'n3', 'n4'], lib = (...names) => library(...names.map(id => ({ id, createdAt: born }))), args = { items: ids.map(id => ({ action: 'revise', targetId: id })) };
+  const born = '2026-01-01T00:00:00.000Z', ids = ['n1', 'n2', 'n3', 'n4'], lib = (...names) => library(...names.map(id => ({ id, createdAt: born }))), args = { items: [...ids.map(id => ({ op: 'revise', id, scope: 'project', name: 'better', reason: 'shorter' })), { op: 'create', id: 'n9', scope: 'project', name: 'n9', body: 'x' }] };
   const whole = JSON.stringify({ ok: true, proposalId: 'p1', proposal: { kind: 'memory_batch', items: ids.map(id => ({ id: 'item-' + id, kind: 'memory_revise', targetId: id, targetScope: 'project', targetCreatedAt: born, before: { body: ('words of ' + id + ' ').repeat(300) }, after: { description: 'better' } })) } });
   const cut = app.reduceObservationContent('workbench_memory_propose', whole, 'ref', {}).content; assert.ok(cut.length < whole.length); assert.throws(() => JSON.parse(cut)); assert.match(cut, /words of n1/);
   const rows = [asks('1', 'workbench_memory_propose', args), answers('1', cut)], held = (session, known) => /withheld/.test(sent(session, rows, known)[1].content);
   assert.deepEqual([held({}, lib(...ids)), held({}, lib('n1', 'n2', 'n4')), held({ memoriesExplicit: true, memories: [] }, lib(...ids)), held({ memoryExclusions: [{ id: 'n2', scope: 'project', born }] }, lib(...ids))], [false, true, true, true], 'n3 is named only in the question');
+  assert.equal(/withheld/.test(sent({}, [asks('1', 'workbench_memory_propose', { items: JSON.stringify(args.items) }), answers('1', cut)], lib('n1', 'n2', 'n4'))[1].content), true, 'some models write the list as a text');
   const one = [asks('1', 'workbench_memory_revise', { id: 'n3', body: 'x' }), answers('1', '{"ok":true,"proposal":{"kind":"memory_revise","before":{"body":"words of n3')]; assert.deepEqual([lib('n3'), lib('n1')].map(known => /withheld/.test(sent({}, one, known)[1].content)), [false, true]);
   const failed = [asks('1', 'workbench_memory_propose', args), answers('1', 'Error: too long')]; assert.equal(sent({ memoryExclusions: [{ id: 'n2', scope: 'project', born }] }, failed, lib(...ids)), failed, 'nothing of a note');
 });
@@ -375,6 +378,64 @@ test('Claude Code at work: a word that is put in, and the answer to its question
   assert.match(said[1][1], /only-on-tuesdays-two/); assert.doesNotMatch(said[1][1], /only-on-tuesdays-one/); assert.match(said[1][1], /拿掉了[^\n]*one/);
   const events = await at('ask', 'choose', async (id, seen) => { const asked = await until(() => seen.find(event => event.type === 'ask_user')); await change(id, cwd, 'take', one); const done = await app.__eval('decideIntervention')({ missionId: id, interventionId: asked.questionId, payload: { action: 'answer', normalizedAnswer: app.__eval('normalizeQuestionAnswer')({ content: 'Vue', answers: [] }, app.__eval('pendingQuestions').get(asked.questionId).questions) }, source: 'legacy_question', fromWindow: true, contractRequest: false }); assert.equal(done.status, 200, JSON.stringify(done)); });
   const heard = events.map(event => JSON.stringify(event)).join('\n'); assert.match(heard, /Vue/); assert.match(heard, /拿掉了[^\n]{0,80}one/, 'it repeats what it was told');
+});
+
+test('Claude Code: what it was given stands in its conversation; deleted, run out, or read with a tool and then deleted, each one is named from then on, and the window says that it may still know it', async () => {
+  const cwd = folder(), session = await app.createSession({ cwd, title: 'told' }); for (const id of ['rule', 'brief']) await note(cwd, id, { type: 'preference', core: true }); await note(cwd, 'manual'); await app.mutateSession(session.id, live => { live.engineRoute = { engine: 'claude', agentCliType: 'claude' }; });
+  const say = async message => { fs.rmSync(SAID, { force: true }); await app.runSessionTurn({ sessionId: session.id, message, source: 'http', onEvent() {} }); const argv = JSON.parse(fs.readFileSync(ARGS, 'utf8')); return { said: fs.readFileSync(SAID, 'utf8'), system: String(argv[argv.indexOf('--append-system-prompt') + 1]) }; }, knows = async () => (await app.threadMemoryView(await app.loadSession(session.id), await app.readConfig())).stillKnows, old = /(?:已经删除、过期或者收回)[^\n"]*?:([^\n"\\]*)/;
+  app.AgentLoopHooks.registerAgentLoopHook({ id: 'reads', timeoutMs: 2000, beforeModelCall: async () => {} }); const first = await say('hello'); app.AgentLoopHooks.unregisterAgentLoopHook('reads'); assert.match(first.said, /\[rule\]/); assert.doesNotMatch(first.said, old); assert.equal(await knows(), false); assert.doesNotMatch((await say('and on')).said, old, 'nothing is gone');
+  await app.deleteMemory('rule', 'project', cwd); assert.equal(await knows(), true); const gone = await say('go on'); assert.equal(old.exec(gone.said)?.[1], 'rule'); assert.equal(old.exec((await say('/review')).system)?.[1], 'rule'); await note(cwd, 'brief', { type: 'preference', core: true, expiresAt: '2020-01-01' }); assert.equal(old.exec((await say('and on')).said)?.[1], 'rule, brief');
+  // Another one is written under that name: it counts, and the former one does not. What the person took away is said once, and as that.
+  await new Promise(done => setTimeout(done, 5)); const again = await note(cwd, 'rule', { type: 'preference', core: true, description: 'says the new one' }); assert.match((await say('once more')).said, /收回了[^\n"]*rule\(以前的那一条\), brief/); await change(session.id, cwd, 'take', { id: 'brief', scope: 'project', createdAt: (await app.loadMemoryRegistry(cwd)).find(row => row.id === 'brief').createdAt }); const taken = (await say('on')).said; assert.match(taken, /拿掉了[^\n"]*:brief/); assert.doesNotMatch(taken, /收回了[^\n"]*brief/); await change(session.id, cwd, 'allow', { id: 'brief', scope: 'project', createdAt: '' });
+  // Switched off, nothing counts; and a conversation that begins anew has been given nothing.
+  await change(session.id, cwd, 'off'); assert.doesNotMatch((await say('off')).said, old); await change(session.id, cwd, 'auto'); await app.deleteMemory('rule', 'project', cwd); await app.mutateSession(session.id, live => { live.claudeSessionId = null; }); assert.equal(await knows(), false); assert.doesNotMatch((await say('anew')).said, old, again.id); assert.doesNotMatch((await say('and further')).said, old);
+  // What it reads with a tool stands there as well.
+  const config = await app.readConfig(), thread = await app.loadSession(session.id), made = async () => app.ThreadMemoryHooks.forClaude({ session: thread, cwd, config, preflight: await app.resolveMemoryPreflight(thread, cwd, 'zebra', undefined, config, { cliType: 'claude' }), resumed: true }), memory = await made(); memory.handed(); assert.equal(await memory.news(), null);
+  app.activeChildren.set(thread.id, { kind: 'claude', session: thread, memoryRead: memory.read }); try { const read = await app.__eval('readWorkbenchMemory')({ id: 'manual', scope: 'project' }, { session: thread, config, workingDir: cwd }); assert.equal(read.ok, true, JSON.stringify(read)); } finally { app.activeChildren.delete(thread.id); } assert.equal(await memory.news(), null); assert.deepEqual(thread.claudeMemoryTold.map(row => row.id), ['manual']);
+  await app.deleteMemory('manual', 'project', cwd); const news = await memory.news(); assert.equal(old.exec(news.text)?.[1], 'manual'); news.told(); assert.equal(await memory.news(), null, 'once in this turn'); assert.equal(old.exec((await made()).turn())?.[1], 'manual', 'and in the next message');
+  // It cannot be read at this moment: nobody says that it is gone. However many there were: the last ones of them.
+  app.__eval('globalThis.__load = loadMemoryRegistry; loadMemoryRegistry = async (...args) => Object.assign(await globalThis.__load(...args), { unread: true })'); try { assert.doesNotMatch((await made()).turn(), old); } finally { app.__eval('loadMemoryRegistry = globalThis.__load'); }
+  for (let i = 0; i < 140; i++) memory.read({ id: 'n' + i, scope: 'project', createdAt: '2026-01-01T00:00:00.000Z', file: path.join(cwd, 'n.md') }); assert.deepEqual([thread.claudeMemoryTold.length, thread.claudeMemoryTold.at(-1).id], [128, 'n139']);
+});
+
+test('Claude Code: two notes of one id, one of this project and one for all: each is called by its place, in what counts and in what does not', async () => {
+  const cwd = folder(), session = await app.createSession({ cwd, title: 'twins' }), config = await app.readConfig(); for (const scope of ['project', 'global']) assert.equal((await app.saveMemory({ id: 'units', scope, type: 'lesson', name: 'units', description: 'for ' + scope, body: 'x' }, cwd)).ok, true);
+  const notes = (await app.loadMemoryRegistry(cwd)).filter(row => row.id === 'units'), of = scope => notes.find(row => row.scope === scope); for (const scope of ['project', 'global']) await change(session.id, cwd, 'give', of(scope));
+  const thread = Object.assign(await app.loadSession(session.id), { turnSeq: 1 }), memory = await app.ThreadMemoryHooks.forClaude({ session: thread, cwd, config, preflight: await app.resolveMemoryPreflight(thread, cwd, 'zebra', undefined, config, { cliType: 'claude' }), resumed: true }); memory.handed(); await app.mutateSession(session.id, live => { live.turnSeq = 1; });
+  await change(session.id, cwd, 'take', of('project')); const news = await memory.news(); assert.match(news.text, /for global/); assert.match(news.text, /拿掉了[^\n]*:project:units$/m); assert.match(memory.slash(), /还算数:global:units。[^]*拿掉了[^\n]*:project:units$/m); await app.deleteMemory('units', 'global', cwd);
+});
+
+test('a step of a workflow that Claude Code does: a word that is put in takes along what the thread was given or has lost meanwhile, once', async () => {
+  const cwd = folder(), session = await app.createSession({ cwd, title: 'step words' }), config = await app.readConfig(), zebra = await note(cwd, 'zebra', { description: 'zebra stripes ' + MARK + 'zebra' }), two = await note(cwd, 'two'), CAP = path.join(root, 'step.txt'), queue = [], events = []; Object.assign(process.env, { WCW_FAKE_SCENARIO: 'steer', WCW_FAKE_STEER_CAPTURE: CAP });
+  const until = async what => { for (let i = 0; i < 1200; i++) { if (what()) return; await new Promise(done => setTimeout(done, 25)); } throw new Error('waited in vain: ' + what); }, heard = n => until(() => events.filter(event => event.type === 'subagent_steered').length === n), put = async (n, text) => { queue.push(text); await heard(n); };
+  try {
+    const going = app.runSubAgent({ parentSession: await app.loadSession(session.id), engine: 'claude', provider: config.providers[0], config, task: 'zebra stripes', stepMemory: { words: 'zebra stripes', cwd, before: '' }, agentKey: 'n1', subagentId: 'sub_words', toolTier: 'read', onEvent: event => events.push(event), depth: 1, ctrl: new AbortController(), permModeOverride: 'bypass', getSteer: () => queue.splice(0), cwd });
+    await put(1, 'first'); await change(session.id, cwd, 'take', zebra); await change(session.id, cwd, 'give', two); await put(2, 'second'); await put(3, 'third'); await going;
+  } finally { delete process.env.WCW_FAKE_SCENARIO; delete process.env.WCW_FAKE_STEER_CAPTURE; }
+  const said = fs.readFileSync(CAP, 'utf8').split('\n').map(line => JSON.parse(line).message.content.map(part => part.text)); assert.deepEqual(said.map(parts => [/first|second|third/.exec(parts[0])[0], parts.length]), [['first', 1], ['second', 2], ['third', 1]]);
+  assert.match(said[1][1], /only-on-tuesdays-two/); assert.doesNotMatch(said[1][1], /only-on-tuesdays-zebra/); assert.match(said[1][1], /收回了[^\n]*:zebra/);
+});
+
+test('a core memory runs out while a helper or Claude Code is at work: the one that waited for its place has it now', async () => {
+  const cwd = folder(), config = { ...await app.readConfig(), coreMemoryMaxItemsV1: 1 }, session = await app.createSession({ cwd, title: 'one place' }), soon = () => new Date(Date.now() + 1200).toISOString(); await app.mutateConfig(live => { live.coreMemoryMaxItemsV1 = 1; });
+  try {
+    await note(cwd, 'second', { type: 'preference', core: true }); const fill = async () => note(cwd, 'first', { type: 'preference', core: true, importance: 'important', expiresAt: soon() }); await fill();
+    const memory = await app.ThreadMemoryHooks.forClaude({ session, cwd, config, preflight: await app.resolveMemoryPreflight(session, cwd, 'zebra', undefined, config, { cliType: 'claude' }), resumed: true }), helper = await app.ThreadMemoryHooks.forHelper({ parentSession: session, cwd, config, task: 'look' }); memory.handed();
+    assert.match(memory.core, /\[first\]/); assert.doesNotMatch(memory.core, /\[second\]/); assert.deepEqual(helper.core().map(row => row.id), ['first']); await new Promise(done => setTimeout(done, 1400));
+    await helper.refresh(); helper.changed(); assert.deepEqual(helper.core().map(row => row.id), ['second']); const news = await memory.news(); assert.match(news.text, /\[second\]/); assert.match(news.text, /收回了[^\n]*:first/);
+  } finally { await app.mutateConfig(live => { live.coreMemoryMaxItemsV1 = 200; }); }
+});
+
+test('a request is put together anew for what can stand in it: a note of another project is no matter, a whole project that is cleared is', async () => {
+  const cwd = folder(), far = folder(), session = await app.createSession({ cwd, title: 'own' }), own = await note(cwd, 'own'), theirs = await note(far, 'theirs'), watch = (notes = () => [own]) => app.ThreadMemoryHooks.watch(session, notes);
+  let moved = watch(), any = app.ThreadMemoryHooks.watch(session); await note(far, 'theirs', { body: 'other words' }); assert.deepEqual([moved(), any()], [false, true], theirs.id); await note(cwd, 'own', { body: 'other words' }); assert.equal(moved(), true);
+  moved = watch(); const cleared = await app.changeMemoryFolder(cwd, { action: 'delete', expect: 1, keepProject: true }); assert.equal(cleared.ok, true, JSON.stringify(cleared)); assert.equal(moved(), true);
+});
+
+test('found by the words of the message, then two projects are put together: it is still the note that was found, and not the one that had its id in the other folder', async () => {
+  const [a, b] = [folder(), folder()], config = await app.readConfig(), by = async (cwd, text) => { const made = await note(cwd, 'units', { description: text, body: text }); fs.writeFileSync(made.file, fs.readFileSync(made.file, 'utf8').replace(/createdAt: .*/, 'createdAt: 2026-01-01')); }; await by(a, 'metric'); await by(b, 'imperial');
+  const merged = await app.changeMemoryFolder(a, { action: 'merge', project: app.projectKeyForCwd(b) }); assert.equal(merged.ok, true, JSON.stringify(merged)); const session = await app.createSession({ cwd: a, title: 'found' }), notes = (await app.loadMemoryRegistry(a)).filter(row => row.scope === 'project'); assert.equal(notes.length, 2);
+  for (const text of ['metric', 'imperial']) { const was = notes.find(row => row.description === text), again = await app.ThreadMemoryHooks.selectedAgain({ session, cwd: a, config, was: [was], from: { found: new Set(['project:' + was.id]), fills: new Set() }, asked: new Set() }); assert.deepEqual(again.entries.map(row => row.description), [text]); }
 });
 
 test('Claude Code: a memory for every thread that is there only now goes along, also if the part that is sent once is not sent this time; one that is deleted in the very last moment does not', async () => {

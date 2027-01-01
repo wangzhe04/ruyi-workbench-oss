@@ -55,10 +55,10 @@ async function writeMemoryNote(key, id, text) {
   try { await fsp.mkdir(memoryGroupDir(key), { recursive: true }); await keepMemoryNoteHere(key, id); await memoryBodyStore(memoryGroupDir(key), id).write(text); } finally { memoryLibraryWriteGeneration++; }
 }
 async function unlinkMemoryNote(key, id) {
-  memoryLibraryWriteGeneration++;
+  memoryNoteLost(id);
   try { await fsp.unlink(path.join(memoryGroupDir(key), id + '.md')); return true; }
   catch (error) { return isMissing(error); }
-  finally { memoryLibraryWriteGeneration++; MemorySemanticHooks.changed?.(memoryGroup(key), memoryRetrievalKey({ scope: 'project', id })); }
+  finally { memoryNoteLost(id); MemorySemanticHooks.changed?.(memoryGroup(key), memoryRetrievalKey({ scope: 'project', id })); }
 }
 // What each of these notes is called over there, where that is not its own id. An id is free there when no other of ours has it or gets
 // it, and nothing is there, or the same note. known: what was set aside for them before. The same answer after a crash. Where one of the

@@ -932,10 +932,10 @@ function buildMemoryToolboxCard(m) {
 async function updateMemoryMetadata(memory, patch, button) {
   if (button) button.disabled = true;
   try {
-    const result = await api('/api/memory/metadata', { method: 'POST', body: JSON.stringify({ id: memory.id, scope: memory.scope, patch, ...shownProject(memory.scope), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
+    const result = await api('/api/memory/metadata', { method: 'POST', body: JSON.stringify({ id: memory.id, scope: memory.scope, patch, shown: shownNote(memory), ...shownProject(memory.scope), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!result || !result.ok) throw new Error(apiErrText(result && result.error) || t('common.unknownError'));
     await refreshMemoryViews();
-  } catch (error) { toast(t('memory.toolbox.updateFailed', { err: apiErrText(error) }), 'err'); if (button) button.disabled = false; await memoryFolderMovedNow(error, null, null, refreshMemoryViews); }
+  } catch (error) { toast(t('memory.toolbox.updateFailed', { err: apiErrText(error) }), 'err'); if (button) button.disabled = false; await memoryChangedElsewhere(error); }
 }
 function buildMemoryRow(m, enabled) {
   const key = m.scope + ':' + m.id;
@@ -1016,13 +1016,16 @@ async function removeGhostMemory(m) {
   } catch (e) { toast(t('toast.removeFail', { err: apiErrText(e) }), 'err'); return; }
   renderMemoryViews();
 }
+// Which note the person has before them: another one can stand under this id by now, and is left alone then (06d).
+const shownNote = m => ({ createdAt: m.createdAt || '', name: m.name || m.id });
+const memoryChangedElsewhere = error => (apiErrorInfo(error).code === 'memory.note_changed' ? refreshMemoryViews() : memoryFolderMovedNow(error, null, null, refreshMemoryViews));
 async function deleteMemoryRow(m) {
   if (!confirm(t('memory.deleteConfirm', { name: m.name || m.id }))) return;
   try {
-    const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, ...shownProject(m.scope), shown: { createdAt: m.createdAt || '', name: m.name || m.id }, cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
+    const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, ...shownProject(m.scope), shown: shownNote(m), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!r || !r.ok) { toast(t("toast.deleteFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
     toast(t("toast.memoryDeleted"), 'ok');
-  } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); if (apiErrorInfo(e).code === 'memory.note_changed') await refreshMemoryViews(); else await memoryFolderMovedNow(e, null, null, refreshMemoryViews); return; }
+  } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); await memoryChangedElsewhere(e); return; }
   await refreshMemoryViews();
 }
 async function migrateGroupToCurrent(p, at, target, button) {
@@ -1424,7 +1427,7 @@ async function openMemoryEditModal(m) {
     save.disabled = true; save.textContent = t('common.saving');
     const restoreSave = () => { save.disabled = false; save.textContent = t('common.save'); };
     try {
-      const payload = { memory, ...shown, cwd: at.cwd, sessionId: (full?._proposalId && full.sourceSessionId) || at.sessionId };
+      const payload = { memory, ...shown, ...(editing ? { shown: shownNote(full) } : {}), cwd: at.cwd, sessionId: (full?._proposalId && full.sourceSessionId) || at.sessionId };
       if (editing && scopeSel.value !== originalScope) payload.moveFromScope = originalScope;
       if (full && full._proposalId && full.sourceSessionId) { payload.proposalId = full._proposalId; payload.sourceSessionId = full.sourceSessionId; }
       const r = await api('/api/memory', { method: 'POST', body: JSON.stringify(payload) });
@@ -1436,7 +1439,7 @@ async function openMemoryEditModal(m) {
       editSettled = true;
       if (typeof full?._onProposalSaved === 'function') full._onProposalSaved();
       await refreshMemoryViews();
-    } catch (e) { toast(await memoryFolderMovedNow(e, editing ? null : at, shown, refreshMemoryViews) || t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
+    } catch (e) { if (apiErrorInfo(e).code === 'memory.note_changed') void refreshMemoryViews(); toast(await memoryFolderMovedNow(e, editing ? null : at, shown, refreshMemoryViews) || t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
   };
 }
 

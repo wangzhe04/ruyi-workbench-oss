@@ -332,6 +332,7 @@
         "threadMemoryAway",
         "threadMemoryBest",
         "threadMemoryBorn",
+        "threadMemoryCalled",
         "threadMemoryDay",
         "threadMemoryFind",
         "threadMemoryGate",
@@ -10055,6 +10056,7 @@
         "memoryProjectOfKey",
         "memoryProjectStations",
         "memorySelectionKey",
+        "memoryStoodAt",
         "memoryStoredFor",
         "projectKeyForCwd",
         "sameFolderId",
@@ -10478,6 +10480,7 @@
         "MEMORY_LASTING_HABIT_RE",
         "MEMORY_LOSSES_KEPT",
         "MEMORY_METADATA_READ_CAP",
+        "MEMORY_NOTE_CHANGED",
         "MEMORY_PERSONAL_PREFERENCE_RE",
         "MEMORY_PROJECT_ONLY_RE",
         "MEMORY_PROPOSAL_BATCH_MAX",
@@ -11345,6 +11348,13 @@
           "symbol": "memoryProjectOfKey",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryStoodAt",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -26810,6 +26820,7 @@
         "memoryReadFolder",
         "memoryRequestFolder",
         "memorySelectionEntry",
+        "memoryShownIn",
         "missingVcRuntime",
         "modelCapabilityTier",
         "noteProcessStart",
@@ -40705,6 +40716,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "memoryNoteLost",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "memoryPathStamp",
           "kinds": [
             "call"
@@ -42425,7 +42443,6 @@
         "stewardMemoriesNamed",
         "stewardMemoriesWithMessage",
         "stewardMemoryChoices",
-        "stewardMemoryName",
         "stewardMemoryNeedsPerson",
         "stewardMemorySkipped",
         "stewardMemoryWanted",
@@ -42448,6 +42465,7 @@
         "threadMemoryRev",
         "threadMemoryRowOf",
         "threadMemorySays",
+        "threadMemorySaysApart",
         "threadMemorySeen",
         "threadMemoryView",
         "threadMemoryViewRoute"
@@ -42511,6 +42529,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "URL",
           "kinds": [
             "call"
@@ -42547,6 +42572,13 @@
         {
           "provider": "00e-thread-memory.js",
           "symbol": "threadMemoryAway",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryCalled",
           "kinds": [
             "call"
           ]
@@ -42683,6 +42715,13 @@
           "symbol": "memoryFixedSelectionMax",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "STEWARD_RIGHTS_LEVELS",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -42862,6 +42901,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_RIGHTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
             "read"
@@ -42872,6 +42918,13 @@
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRight",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -43013,6 +43066,13 @@
           "kinds": [
             "call"
           ]
+        },
+        {
+          "provider": "13k2-thread-memory-sending.js",
+          "symbol": "memoriesGone",
+          "kinds": [
+            "call"
+          ]
         }
       ]
     },
@@ -43021,9 +43081,12 @@
       "layer": "unclassified",
       "provides": [
         "MEMORY_ANSWER_WITHHELD",
+        "MEMORY_TOLD_MAX",
         "SEND_AGAIN_FOR_MEMORY",
         "SLASH_NOTICE_ROOM",
         "bornIn",
+        "memoriesAskedFor",
+        "memoriesGone",
         "memoriesMeant",
         "memoriesNamedIn",
         "memoryAnswerParsed",
@@ -43041,9 +43104,12 @@
         "memoryLibraryNow",
         "memoryLibraryUnread",
         "memoryLinksText",
+        "memoryRowOf",
         "memorySelectedAgain",
         "memorySelectedSame",
         "memoryStatusOf",
+        "memoryTold",
+        "memoryToldRows",
         "memoryWatch",
         "sendWithThreadMemory",
         "sendableMemoryRows"
@@ -43057,8 +43123,36 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "00e-thread-memory.js",
           "symbol": "cleanThreadMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "cleanThreadMemoryRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryCalled",
           "kinds": [
             "call"
           ]
@@ -43117,6 +43211,28 @@
           "symbol": "threadMemoryOne",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryOwnKey",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryRowKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryScope",
+          "kinds": [
+            "read"
           ]
         },
         {

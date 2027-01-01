@@ -246,6 +246,8 @@ async function memoryRequestFolder({ cwd, sessionId, projectKey } = {}) {
 }
 const memoryFolderMoved = () => apiFailure('memory.folder_moved', {}, 'this folder uses the notes of another project by now; look at the list again', 409);
 // What a thread keeps about a note that the page names: the note it is now, and which project it means.
+// Which note the person had before them when they pressed (06d memoryIsAsShown).
+const memoryShownIn = body => (typeof body?.shown?.createdAt === 'string' ? { createdAt: body.shown.createdAt, name: String(body.shown.name || '') } : null);
 function memorySelectionEntry(raw, folderKey) {
   const scope = threadMemoryScope(raw), id = String((raw && raw.id) || '').trim();
   if (scope !== 'project') return { id, scope };
@@ -895,8 +897,8 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     if (scope === 'project' && moved) return send(res, memoryFolderMoved());
     const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
-    const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch);
-    return send(res, json(r, r.ok ? 200 : notFound ? 404 : 400));
+    const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch, memoryShownIn(body));
+    return send(res, memoryFailureResponse(r, r.ok ? 200 : notFound ? 404 : r.conflict ? 409 : 400));
   }
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。
   if (req.method === 'POST' && pathname === '/api/memory') {
@@ -915,7 +917,7 @@ async function handleApi(req, res, pathname) {
       return send(res, memoryFailureResponse(result, result.ok ? 200 : result.conflict ? 409 : result.missingProposal ? 404 : 400));
     }
     const toScope = memIn.scope === 'global' ? 'global' : 'project';
-    const r = moveFrom && moveFrom !== toScope && memIn.id ? await moveMemoryScope({ ...memIn, scope: toScope }, moveFrom, cwd) : await saveMemory(memIn, cwd);
+    const r = moveFrom && moveFrom !== toScope && memIn.id ? await moveMemoryScope({ ...memIn, scope: toScope }, moveFrom, cwd, { shown: memoryShownIn(body) }) : await saveMemory(memIn, cwd, { shown: memoryShownIn(body) });
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // 3.4: which project a folder belongs to (13bu). Before the wildcards /api/memory/<id>.
@@ -935,8 +937,8 @@ async function handleApi(req, res, pathname) {
     const { cwd, allowed, moved } = await memoryRequestFolder(body);
     if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // 对抗轮 P3: 与保存分支同款 root 校验
     if (scope === 'project' && moved) return send(res, memoryFolderMoved());
-    const r = await deleteMemory(id, scope, cwd, typeof body?.shown?.createdAt === 'string' ? { createdAt: body.shown.createdAt, name: String(body.shown.name || '') } : null);
-    return send(res, r.changed ? apiFailure('memory.note_changed', {}, r.error, 409) : json(r, r.ok ? 200 : (r.unlinkFailed ? 500 : 404)));   // 文件还在、删不掉(占用/权限)是 500,不是「找不到」
+    const r = await deleteMemory(id, scope, cwd, memoryShownIn(body));
+    return send(res, memoryFailureResponse(r, r.ok ? 200 : r.unlinkFailed ? 500 : r.conflict ? 409 : 404));   // 文件还在、删不掉(占用/权限)是 500,不是「找不到」
   }
   if (req.method === 'POST' && pathname === '/api/stop') {
     const body = await readJsonBody(req);

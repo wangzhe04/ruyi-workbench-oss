@@ -3386,25 +3386,24 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     const closeStdin = () => {
       if (!stdinClosed) rights.end(() => { stdinClosed = true; try { child.stdin.end(); } catch { /* already closed */ } });
     };
-    const drainSteers = () => {
-      if (stdinClosed || killed || typeof getSteer !== 'function') return 0;
+    let speaking = Promise.resolve();   // one after the other: what the thread was given or lost meanwhile is looked up before the words go out (13k2)
+    const drainSteers = () => (speaking = speaking.then(async () => {
+      if (stdinClosed || killed || typeof getSteer !== 'function') return;
       let steers = [];
-      try { steers = getSteer() || []; } catch { steers = []; }
-      let delivered = 0;
-      for (const raw of steers) {
-        const text = String(raw || '').trim();
-        if (!text) continue;
-        try { if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return delivered; }
+      try { steers = (getSteer() || []).map(raw => String(raw || '').trim()).filter(Boolean); } catch { steers = []; }
+      let news = steers.length && memory ? await memory.news().catch(() => null) : null;
+      for (const text of steers) {
+        try { if (stdinClosed || killed) return; if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed(); } catch { return; }
+        const envelope = buildUserEnvelope('[编排者插话] ' + text + (steerReminder || '')); if (news) envelope.message.content.push({ type: 'text', text: news.text });
         try {
-          child.stdin.write(JSON.stringify(buildUserEnvelope('[编排者插话] ' + text + (steerReminder || ''))) + '\n', 'utf8');
-          delivered += 1;
+          child.stdin.write(JSON.stringify(envelope) + '\n', 'utf8');
+          news?.told(); news = null;
           lastEventAt = Date.now();
           onEvent({ type: 'subagent_steered', subagentId, text });
         } catch { /* the process may have completed between the queue drain and write */ }
       }
-      return delivered;
-    };
-    memory?.changed(); try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + (memory ? memory.into(String(taskForAttempt || '')) : String(taskForAttempt || '')))) + '\n', 'utf8'); } catch { /* ignore */ }
+    }));
+    memory?.changed(); try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + (memory ? memory.into(String(taskForAttempt || '')) : String(taskForAttempt || '')))) + '\n', 'utf8'); memory?.handed(); } catch { /* ignore */ }
     // Polling is intentionally local to this child attempt. It supports both a user steering a live node and
     // the scheduler's automatic wrap-up instruction; queued messages are consumed in order and acknowledged
     // through the same subagent_steered event as Provider nodes.
@@ -3456,8 +3455,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
           if (ev.usage && typeof ev.usage === 'object') resultUsage = ev.usage;
           // Drain a steer that raced the result frame before signalling EOF. Any already-written envelope
           // remains ahead of EOF and Claude processes it as the final turn; with no steer this closes normally.
-          drainSteers();
-          closeStdin();
+          void drainSteers().then(closeStdin);
         }
         else if (ev.kind === 'msg_usage' && ev.usage && typeof ev.usage === 'object') { msgBillInMax = Math.max(msgBillInMax, Number(ev.usage.input_tokens) || 0); const mo = Number(ev.usage.output_tokens) || 0; msgBillOutMax = Math.max(msgBillOutMax, mo > 0 ? mo : 0); }
       }

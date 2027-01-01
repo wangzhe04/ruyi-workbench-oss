@@ -27,7 +27,7 @@ ok(context.includes('const CompactionPlan = (() => {'), 'context cluster owns sh
 ok(/async function runForcedOverflowCompaction\(ctx\)/.test(context) && context.includes("trigger: 'forced_400'"), 'shared forced-400 kernel uses CompactionPlan');
 const subagent = read('ruyi-workbench/app/src/08-agent-runs.js');
 ok(subagent.includes('const privacyHistoryOwner = {};') && subagent.includes('PrivacyGateway.bindHostHistory(privacyHistoryOwner, [])')
-  && /runForcedOverflowCompaction\(\{\s*history: subHistory, privacyHistoryOwner, snapshotOwner: parentSession, scope: 'subagent'/.test(subagent),
+  && /runForcedOverflowCompaction\(\{\s*history: subHistory, privacyHistoryOwner, snapshotOwner: parentSession, memoryAt, scope: 'subagent'/.test(subagent),
   'subagent forced-400 uses the shared kernel, its own privacy history owner and the parent snapshot owner');
 ok(/runForcedOverflowCompaction\(\{\s*history: session\.providerHistory, privacyHistoryOwner: session, scope: 'main'/.test(require('./lib/turn-source').turnSource()), 'main forced-400 uses the shared kernel and the session privacy history owner');
 ok(context.includes("require(path.join(__dirname, 'src', 'context-governance-rules.json'))"), 'versioned context rules are runtime-authoritative');

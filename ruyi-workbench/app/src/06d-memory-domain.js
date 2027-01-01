@@ -4,7 +4,7 @@
 // <workbench-memory>、UI 一律称「工作台记忆」。存储:dataRoot()/memory/{global,project/<projectKey>}/<id>.md。
 // ============================================================================
 Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent, folderHangs: at => !!folderProbe(at)?.open && folderSilent(at) });   // what 06da needs, given from here so that it stays outside the dependency ring
-Object.assign(ThreadMemoryHooks, { idsSince: memoryIdsSince, storedFor: memoryStoredFor });   // the rules of a thread's memories (00e)
+Object.assign(ThreadMemoryHooks, { idsSince: memoryIdsSince, storedFor: memoryStoredFor, stoodAt: memoryStoodAt });   // the rules of a thread's memories (00e)
 const MEMORY_TYPES = new Set(['preference', 'convention', 'lesson', 'reference']);
 // 2026-09-04(用户拍板「上限才 24…拓展到尽可能大」):下面的 MEMORY_RELEVANCE_MAX（另三个常量已随 3.1 精简删除）不再是硬上限,而是
 // 【调用方没传 config 时的兜底】。真正生效的是 01c 里的五个判定函数(读配置 + 钳位)。
@@ -393,6 +393,7 @@ async function readMemoryItem(id, scope, cwd, opts = {}) {
 const memoryMovedFrom = text => String(text || '').split(' ').map(one => /^(global|project):([a-f0-9]{16})?:([A-Za-z0-9_-]{1,64})$/.exec(one)).filter(Boolean).filter((hit, i, all) => all.findIndex(one => one[0] === hit[0]) === i).slice(-24).map(([, scope, projectKey, id]) => ({ scope, id, ...(projectKey ? { projectKey } : {}) }));
 const memoryMovedFromLine = rows => 'movedFrom: ' + rows.map(from => [from.scope, from.projectKey || '', from.id].join(':')).join(' ');
 // opts.alsoBorn: the same words were written down twice and one is left of the two (13bu): when the others were written first. Who was given one of those has this one.
+// opts.shown { createdAt, name }: the note that the person had before them when they wrote this. If another one stands there by now, it is left alone: nothing is saved.
 const memoryAlsoBorn = text => [...new Set(String(text || '').split(' ').map(cleanMemoryDate).filter(Boolean))].slice(-40);
 function saveMemory(mem, cwd, opts = {}) {
   const id = String(mem?.id || '').trim() || makeId('mem');
@@ -425,6 +426,7 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   // 只有「文件不存在」才算新建。读不了就拒绝这次保存:修前当成新建,创建时间、核心、重要、过期日全部丢掉。
   const prev = await readForUpdate(dest, () => memoryBodyStore(dir, id).read());
   if (prev !== undefined) { prevFm = parseFrontmatter(prev); hadPrev = true; if (prevFm.createdat) createdAt = prevFm.createdat; }
+  if (hadPrev && opts.shown && !memoryIsAsShown(prevFm, id, opts.shown)) return { ...MEMORY_NOTE_CHANGED };
   if (hadPrev && opts.createOnly) {
     const prior = await readMemoryItem(id, scope, cwd);
     if (prior.ok && prior.memory.sourceSessionId === m.sourceSessionId && prior.memory.name === name &&
@@ -480,10 +482,11 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
 
 // 「核心」「重要」、复核日、过期日的快捷操作:读原条目、只改这几项、正文原样存回,整段排在这条记忆的写链里。
 // 修前读在链外:点一下「核心」会把同一刻刚存下的正文盖回旧的。
-function patchMemoryMetadata(id, scope, cwd, patch) {
+function patchMemoryMetadata(id, scope, cwd, patch, shown = null) {
   return runKeyedChain(memoryItemWriteChains, String(id || ''), async () => {
     const item = await readMemoryItem(id, scope, cwd);
     if (!item.ok) return { ...item, notFound: true };
+    if (shown && !memoryIsAsShown({ createdat: item.memory.createdAt, name: item.memory.name }, item.memory.id, shown)) return { ...MEMORY_NOTE_CHANGED };
     const memory = { ...item.memory }, has = key => Object.prototype.hasOwnProperty.call(patch, key);
     if (has('core')) memory.core = patch.core === true;
     if (has('importance')) memory.importance = patch.importance === 'important' ? 'important' : 'normal';
@@ -498,10 +501,11 @@ const memoryUnlinkFailedText = error => `记忆文件删除失败(${(error && er
 function deleteMemory(id, scope, cwd, shown = null) {
   return runKeyedChain(memoryItemWriteChains, id, () => deleteMemoryUnlocked(id, scope, cwd, shown));
 }
-async function memoryIsAsShown(dir, id, shown) {
-  const text = await memoryBodyStore(dir, id).read().catch(() => null); if (typeof text !== 'string') return true;   // it cannot be read: nobody can say that it is another one
-  const now = parseFrontmatter(text), born = threadMemoryBorn(now.createdat);
-  return threadMemoryBorn(shown.createdAt) === born && (Boolean(born) && !threadMemoryDay(born) || (now.name || id) === shown.name);
+const MEMORY_NOTE_CHANGED = Object.freeze({ ok: false, conflict: true, errorCode: 'memory.note_changed', error: 'another memory has this id now' });
+// now: the head of the file. The list shows the beginning of a long name.
+function memoryIsAsShown(now, id, shown) {
+  const born = threadMemoryBorn(now.createdat), called = name => String(name || '').slice(0, 120);
+  return threadMemoryBorn(shown.createdAt) === born && (Boolean(born) && !threadMemoryDay(born) || called(now.name || id) === called(shown.name));
 }
 
 async function deleteMemoryUnlocked(id, scope, cwd, shown) {
@@ -512,7 +516,10 @@ async function deleteMemoryUnlocked(id, scope, cwd, shown) {
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(own);
   const file = path.join(dir, safe + '.md');
   try { await fsp.access(file); } catch { return { ok: false, error: 'memory not found' }; }
-  if (shown && !await memoryIsAsShown(dir, safe, shown)) return { ok: false, changed: true, error: 'another memory has this id now' };
+  if (shown) {   // it cannot be read: nobody can say that it is the same one, so it stays
+    let text; try { text = await memoryBodyStore(dir, safe).read(); } catch (error) { return { ok: false, unlinkFailed: true, error: memoryUnlinkFailedText(error) }; }
+    if (typeof text === 'string' && !memoryIsAsShown(parseFrontmatter(text), safe, shown)) return { ...MEMORY_NOTE_CHANGED };
+  }
   // 修前 .catch(() => {}) 把 unlink 失败吞掉、照样回 ok:true —— Windows 上文件被占用(EBUSY)/只读(EPERM)/无权限(EACCES)时,
   // 前端提示「已删除」,列表一刷新条目又回来了,用量旁账却已被清掉。现在:只有 ENOENT(access 之后被别处删掉了,目标已达成)当成功;
   // 其余失败如实回 ok:false(不动用量状态,记忆还在),前端 deleteMemoryRow 已按 !ok / 非 2xx 弹「删除失败」。
@@ -541,11 +548,11 @@ function memoryFailureResponse(r, status) {
 // 同 id 在目标作用域已存在 → 拒绝(conflict),不覆盖。
 // 能迁的:用量旁账(useCount/lastUsedAt 换键);不能迁的:关系边 —— 关系只许同作用域内建(见 proposeMemoryRelation 的隔离红线),
 // 一端挪走边就成了跨作用域,只能从原作用域的 _relations.json 摘掉(删原件时一起,deleteMemoryUnlocked),条数放在 moved.relationsDropped 里,调用方要如实告诉用户。
-function moveMemoryScope(mem, fromScope, cwd) {
-  return runKeyedChain(memoryItemWriteChains, mem?.id, () => moveMemoryScopeUnlocked(mem, fromScope, cwd));
+function moveMemoryScope(mem, fromScope, cwd, opts) {
+  return runKeyedChain(memoryItemWriteChains, mem?.id, () => moveMemoryScopeUnlocked(mem, fromScope, cwd, opts));
 }
 
-async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
+async function moveMemoryScopeUnlocked(mem, fromScope, cwd, { shown, ...opts } = {}) {
   const m = mem && typeof mem === 'object' ? mem : {};
   const id = String(m.id || '');
   const toScope = m.scope === 'global' ? 'global' : 'project';
@@ -554,6 +561,7 @@ async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
   if (from === toScope) return { ok: false, error: '原作用域与目标作用域相同,无需移动' };
   const src = await readMemoryItem(id, from, cwd, { origin: true });
   if (!src.ok) return { ok: false, error: '要移动的记忆已不存在' };
+  if (shown && !memoryIsAsShown({ createdat: src.memory.createdAt, name: src.memory.name }, id, shown)) return { ...MEMORY_NOTE_CHANGED };
   const dup = await readMemoryItem(id, toScope, cwd, opts);
   const resume = !!opts.confirmation && dup.ok && dup.memory.confirmation === opts.confirmation;
   if (dup.ok && !resume) {
@@ -870,7 +878,7 @@ async function writeAgentInstructionEntries(src, read, displayPath, written = ()
   for (const entry of plan) {
     // The same section, written again: it stays the same note (createdAt), so what a thread chose or refused still means it. Another section under that number does not.
     // By its heading, or by what stands below it: a section that only got another heading is the same one.
-    const text = await memoryBodyStore(memoryGlobalDir(), entry.id).read().catch(() => ''), was = parseFrontmatter(text || ''), below = body => String(body || '').replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').replace(/^#{1,3}\s+\S.*$/gm, '').replace(/\s+/g, ' ').trim();
+    const text = await memoryBodyStore(memoryGlobalDir(), entry.id).read().catch(() => ''), was = parseFrontmatter(text || ''), below = body => String(body || '').replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '').replace(/^\s*#{1,3}\s+\S.*/, '').replace(/\s+/g, ' ').trim();
     const content = renderAgentInstructionMemory(entry, src, read, importedAt, (was.name === fmVal(entry.name) || below(text) && below(text) === below(entry.body)) && cleanMemoryDate(was.createdat) ? was.createdat : importedAt);
     memoryNoteLost(entry.id, false); try { await memoryBodyStore(memoryGlobalDir(), entry.id).write(content); } finally { memoryNoteLost(entry.id, false); }
     entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core }); written(entries[entries.length - 1]);
@@ -1107,6 +1115,7 @@ async function readWorkbenchMemory(args, ctx) {
   if (item.ok) {
     Object.assign(item.memory, memoryWhose(item.memory, cwd), memoryToolSupersededStatus(item.memory, superseded, eligible), await memoryToolRelations(selected, eligible, cwd));
     await touchMemoryUsage([item.memory], cwd, 'read');
+    activeChildren.get(session?.id)?.memoryRead?.(selected);   // it stands in the conversation of Claude Code from now on (13k2)
   }
   if (!await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, [selected]) || !await context.current() || item.ok && memoryIsExpired(item.memory)) return { ok: false, error: 'memory context changed or unavailable' };
   return item;

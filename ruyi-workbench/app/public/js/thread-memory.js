@@ -16,10 +16,10 @@ const WHY_NOT = Object.freeze({ no_room: 'threadMemory.state.noRoom', expired: '
 const keyOf = row => [row.scope, row.projectKey, row.id, row.state === 'gone' && row.born].filter(Boolean).join(':');   // another note can stand where one is gone
 // Each answer says when the server looked (memoryAsOf). The list here and the switches of the library (skills-memory.js) ask for themselves: of all their answers
 // the one that was looked up last counts, in whatever order they arrive.
-let latest = { id: '', at: 0 };
+const latest = new Map();   // by thread: an answer for the one before can still be on its way when it is opened again
 export function threadMemoryIsNewest(sessionId, fields) {
-  const at = Number(fields?.memoryAsOf) || 0; if (at && latest.id === sessionId && at < latest.at) return false;   // each one is asked, also one that was overtaken by a later question: it can have looked last
-  if (at) latest = { id: sessionId, at }; return true;
+  const at = Number(fields?.memoryAsOf) || 0; if (at && at < latest.get(sessionId)) return false;   // each one is asked, also one that was overtaken by a later question: it can have looked last
+  if (at) latest.set(sessionId, at); return true;
 }
 
 // A change made somewhere else on this page (the switches of the library) has brought the whole answer with it: the list and the chip show that one.
@@ -113,6 +113,7 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
     host.hidden = !view; if (!view) return body.replaceChildren();
     const active = document.activeElement, free = !active || active === document.body || host.contains(active), held = active ? placeOf(active) : '', typing = held === 'input' && active.matches('input') ? [active.selectionStart, active.selectionEnd] : null;
     const head = el('div', 'thread-memory-head'), title = el('h4', '', t('threadMemory.title')), plus = button('thread-memory-link thread-memory-plus', '', () => { adding = !adding; words = ''; shown = LIST_STEP; wants = adding ? 'input' : '.thread-memory-plus'; if (adding) void refresh(); else draw(); });
+    const scrolled = adding && body.querySelector('.thread-memory-choices')?.scrollTop || 0;   // a list of choices is a long one
     title.id = 'threadMemoryTitle'; host.setAttribute('aria-labelledby', title.id); plus.append(icon(adding ? 'close' : 'plus', 14), t(adding ? 'threadMemory.addDone' : 'threadMemory.add')); plus.setAttribute('aria-expanded', String(adding));
     head.append(title); if (view.mode !== 'off') head.append(plus);
     const long = Math.max(view.rows.length, view.excluded.length) > FEW + 2, few = rows => (all || rows.length <= FEW + 2 ? rows : rows.filter((row, i) => i < FEW || keyOf(row) === touched)), rows = few(view.rows), off = few(view.excluded), total = view.rows.length + view.excluded.length;
@@ -120,6 +121,7 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
     const more = long ? button('thread-memory-link thread-memory-all', t(all ? 'threadMemory.showFew' : 'threadMemory.showAll', { count: total }), () => { all = !all; wants = '.thread-memory-all'; draw(); }) : null; more?.setAttribute('aria-expanded', String(all));
     const note = view.mode === 'off' ? 'threadMemory.offNote' : view.mode === 'fixed' ? 'threadMemory.fixedNote' : !view.rows.length ? 'threadMemory.emptyNote' : view.lookedUp ? 'threadMemory.moreNote' : '';
     body.replaceChildren(head, ...(adding && view.mode !== 'off' ? [chooser()] : []), ...(list.children.length ? [list] : []), ...(more ? [more] : []), ...(note ? [el('p', 'thread-memory-note', t(note))] : []), ...(view.stillKnows ? [el('p', 'thread-memory-note thread-memory-still-knows', t('threadMemory.stillKnows'))] : []));
+    const choosing = scrolled && body.querySelector('.thread-memory-choices'); if (choosing) choosing.scrollTop = scrolled;
     const next = free && !busy && host.querySelector(wants || held || 'input:not(*)'); if (!busy) wants = '';
     if (next) { next.focus({ preventScroll: true }); if (typing && next.matches('input')) next.setSelectionRange(...typing); }
   }

@@ -114,7 +114,7 @@ test('what may still be sent, asked again before each request: a pinned one, a f
   assert.deepEqual(may({ ...held, memoryExclusions: [{ id: 'found', scope: 'global' }] }), [true, false], 'one that was only found by its words, or that every thread has'); assert.deepEqual(may({ ...held, memoriesExplicit: true, memories: [] }), [false, false], 'memory is off');
   assert.deepEqual(may({ ...held, memoriesExplicit: true, memories: [{ id: 'found', scope: 'global' }] }), [false, true], 'another list now'); assert.deepEqual(may({ memoryExclusions: [{ id: 'moved', scope: 'global', born: note('').createdAt }] }, [note('moved', { scope: 'project' })]), [false], 'taken away while it stood somewhere else');
   assert.deepEqual(may({ memoryExclusions: [{ id: 'found', scope: 'global', born: '2026-01-01T00:00:00.000Z' }] }, [note('found')]), [false], 'another one under the same name: rather one too many');
-  const take = (session, id) => app.threadMemoryTaken(app.changeThreadMemory(session, { act: 'take', entry: { id, scope: 'global' }, by: 'person' }, NONE).fields);
+  const take = (session, id) => app.threadMemoryTaken(app.changeThreadMemory(session, { act: 'take', entry: { id, scope: 'global' }, by: 'person' }, NONE).fields).map(row => row.id);
   assert.deepEqual(take({ ...held, turnSeq: 2 }, 'note'), ['note']); assert.deepEqual(take({ turnSeq: 2 }, 'other'), ['other'], 'a core one, or one that was only found: it stands further up as well'); assert.deepEqual(take({}, 'other'), [], 'nothing was said yet');
   // Whatever else ends a gift: the steward takes his back, the note is deleted, vetoed, has run out, he is switched off.
   for (const locale of ['zh-CN', 'en-US']) { const pack = app.getPromptPack(locale), say = (session, checked = true) => app.threadMemoryWithdrawn(session, checked, pack);
@@ -295,9 +295,38 @@ test('deleted in a window that is not the newest: the note that it showed, and n
   await save(cwd, 'x'); assert.deepEqual([(await drop()).status, await there()], [200, ''], 'an older page says nothing about it');
 });
 
+test('saved, moved or marked from a window that is not the newest: the note that stands there by now keeps its words, its place and its mark', async () => {
+  const cwd = folder(), wait = () => new Promise(done => setTimeout(done, 5)), row = async (scope = 'project') => (await app.loadMemoryRegistry(cwd)).find(one => one.id === 'x' && one.scope === scope), shown = note => ({ createdAt: note.createdAt || '', name: note.name }), memory = (more = {}) => ({ id: 'x', scope: 'project', type: 'lesson', name: 'From the old window', description: 'old', body: 'old words', ...more });
+  const put = (note, more = {}, also = {}) => ask('/api/memory', { memory: memory(more), cwd, shown: note && shown(note), ...also }), mark = note => ask('/api/memory/metadata', { id: 'x', scope: 'project', cwd, patch: { core: true }, shown: shown(note) }), is = async () => { const one = await row(); return [one?.description, one?.core]; };
+  await save(cwd, 'x', { description: 'first' }); const first = await row(); await app.deleteMemory('x', 'project', cwd); await wait(); await save(cwd, 'x', { description: 'second' }); const second = await row();
+  for (const [what, done] of [['saved', await put(first)], ['moved', await put(first, { scope: 'global' }, { moveFromScope: 'project' })], ['marked', await mark(first)]]) assert.deepEqual([what, done.status, done.error?.code, await is()], [what, 409, 'memory.note_changed', ['second', false]], JSON.stringify(done));
+  assert.equal(await row('global'), undefined); assert.equal((await mark(second)).status, 200); assert.deepEqual([(await put(second)).status, await is()], [200, ['old', true]]); const now = await row(); assert.equal(now.createdAt, second.createdAt); assert.equal((await put(now, { scope: 'global' }, { moveFromScope: 'project' })).status, 200); assert.deepEqual([(await row('global')).createdAt, await row()], [second.createdAt, undefined]); await app.deleteMemory('x', 'global', cwd);
+  // Deleted meanwhile: what was written is not lost with it. An older page says nothing about what it showed.
+  assert.equal((await put(now)).status, 200); assert.equal((await put(null, { description: 'older page' })).status, 200); assert.deepEqual(await is(), ['older page', false]);
+  // By hand, with a day alone and a name that is longer than what the list shows of it.
+  const long = 'N'.repeat(130), hand = async () => { await save(cwd, 'x'); const note = await row(); fs.writeFileSync(note.file, fs.readFileSync(note.file, 'utf8').replace(/createdAt: .*\n/, 'createdAt: 2026-01-01\n').replace(/name: .*\n/, `name: ${long}\n`)); return row(); }, note = await hand(); assert.equal(note.name.length, 120);
+  assert.equal((await put(note)).status, 200); assert.equal((await mark(await hand())).status, 200); const gone = await hand(); assert.deepEqual([(await ask('/api/memory/x', { scope: 'project', cwd, shown: shown(gone) }, { 'x-http-method': 'DELETE' })).status, await row()], [200, undefined]);
+});
+
+test('a note is deleted by what the window showed: if it cannot be read at this moment, nobody knows whether it is that one, and it stays', async () => {
+  const cwd = folder(); await save(cwd, 'x'); const note = (await app.loadMemoryRegistry(cwd)).find(row => row.id === 'x'); app.__eval('globalThis.__store = memoryBodyStore; memoryBodyStore = (...args) => ({ ...globalThis.__store(...args), read: async () => { throw Object.assign(new Error("held"), { code: "EIO" }); } })');
+  let no; try { no = await ask('/api/memory/x', { scope: 'project', cwd, shown: { createdAt: note.createdAt, name: note.name } }, { 'x-http-method': 'DELETE' }); } finally { app.__eval('memoryBodyStore = globalThis.__store'); } assert.equal(no.status, 500, JSON.stringify(no)); assert.equal(fs.existsSync(note.file), true);
+});
+
+test('two notes of one id and one day, and the one of this project had been somewhere else before: after the projects are put together a row still means its own one', async () => {
+  const day = '2026-01-01', [a, b] = [folder(), folder()], file = async (cwd, scope = 'project') => (await app.loadMemoryRegistry(cwd)).find(row => row.id === 'x' && row.scope === scope).file, move = async (to, cwd, text) => { const done = await app.moveMemoryScope({ id: 'x', scope: to, type: 'preference', name: 'Name x', description: text, body: text }, to === 'global' ? 'project' : 'global', cwd); assert.equal(done.ok, true, JSON.stringify(done)); };
+  for (const [cwd, text] of [[a, 'the one'], [b, 'the other']]) { await save(cwd, 'x', { type: 'preference', description: text, body: text }); const at = await file(cwd); fs.writeFileSync(at, fs.readFileSync(at, 'utf8').replace(/createdAt: .*/, 'createdAt: ' + day)); } await move('global', a, 'the one'); await move('project', a, 'the one');
+  const row = (cwd, born) => ({ id: 'x', scope: 'project', projectKey: app.projectKeyForCwd(cwd), ...(born ? { born: day } : {}) }), merged = await app.changeMemoryFolder(b, { action: 'merge', project: app.projectKeyForCwd(a) }); assert.equal(merged.ok, true, JSON.stringify(merged));
+  const means = async (cwd, one) => { const thread = { cwd, memoriesExplicit: true, memories: [one] }, registry = await app.loadMemoryRegistry(cwd), gate = app.threadMemoryGate(thread, app.threadMemoryLibrary(registry, app.projectKeyForCwd(cwd))); return [(await next(thread, cwd)).entries.map(note => note.description), registry.filter(gate).map(note => note.description)]; };
+  for (const born of [true, false]) { assert.deepEqual(await means(b, row(b, born)), [['the other'], ['the other']], 'b ' + born); assert.deepEqual(await means(a, row(a, born)), [['the one'], ['the one']], 'a ' + born); }
+  await move('global', a, 'the one'); assert.deepEqual(await means(b, row(b)), [['the other'], ['the other']], 'it has gone to all projects, and is not the one that this row means'); assert.deepEqual((await means(a, row(a)))[0], ['the one']); await app.deleteMemory('x', 'global', a);
+});
+
 test('a section of an imported file that only gets another heading stays the same note; one with other words does not', async () => {
   const src = { key: 'claude-md', label: 'L' }, write = text => app.writeAgentInstructionEntries(src, { file: path.join(root, 'CLAUDE.md'), text, hash: 'h', size: text.length }, 'CLAUDE.md'), born = async () => (await app.loadMemoryRegistry(root)).filter(row => row.id.startsWith('agentmd-')).map(row => row.createdAt);
   const wait = () => new Promise(done => setTimeout(done, 5)); await write('# Style\n\nShort words.\n'); const [first] = await born(); assert.ok(first); await wait(); await write('# How to write\n\nShort  words.\n'); assert.deepEqual(await born(), [first]); await wait(); await write('# How to write\n\nShort words, and few.\n'); assert.deepEqual(await born(), [first], 'the heading is the same'); await wait(); await write('# Tests\n\nRun them all.\n'); assert.notEqual((await born())[0], first);
+  // What looks like a heading in the middle of it is a word of the text.
+  const code = (head, line) => `# ${head}\n\n\`\`\`cpp\n# include <${line}>\n\`\`\`\n`; await wait(); await write(code('Build', 'vector')); const [build] = await born(); await wait(); await write(code('Compile', 'vector')); assert.deepEqual(await born(), [build]); await wait(); await write(code('Mathematics', 'cmath')); assert.notEqual((await born())[0], build);
   for (const row of (await app.loadMemoryRegistry(root)).filter(one => one.id.startsWith('agentmd-'))) await app.deleteMemory(row.id, 'global', root);
 });
 
@@ -441,6 +470,11 @@ const ask = async (pathname, body, headers = {}) => {
   app.RUNTIME.token = 't'; const sent = { method: body ? 'POST' : 'GET', url: pathname, headers: { host: '127.0.0.1:' + app.RUNTIME.port, 'x-wcw-token': 't', ...headers }, socket: { remoteAddress: '127.0.0.1' } }, req = body ? Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify(body))]), sent) : sent;
   let answer, status; await app.handleApi(req, { writeHead(code) { status = code; this.headersSent = true; }, end(text) { answer = JSON.parse(text); this.writableEnded = true; } }, pathname.split('?')[0]); return { ...answer, status };
 };
+test('the page: an answer that is on its way while the person goes to another thread and back is not shown after a newer one', async () => {
+  const { threadMemoryIsNewest: newest } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/thread-memory.js')).href), at = memoryAsOf => ({ memoryAsOf });
+  assert.deepEqual([newest('a', at(20)), newest('b', at(30)), newest('a', at(10)), newest('a', at(20)), newest('b', at(29)), newest('a', {})], [true, true, false, true, false, true]);
+});
+
 test('the page: one change at a time, by the note that it showed; a whole list only from what the thread has now; each one that is left out is named', async () => {
   const cwd = folder(), there = folder(); for (const id of ['a', 'b', 'c']) await save(cwd, id, { description: id === 'c' ? 'x'.repeat(50) : 'says ' + id }); await save(there, 'a', { description: 'the other project' }); await save(cwd, 'old', { expiresAt: '2020-01-01' });
   const made = await app.createSession({ title: 'T', cwd }), at = { sessionId: made.id }, view = () => ask('/api/session/memory-view?choices=1&sessionId=' + made.id), change = (action, row, more) => ask('/api/session/memory-pins', { ...at, action, ...(row ? { id: row.id, scope: row.scope, projectKey: row.projectKey, born: row.born } : {}), ...more });

@@ -101,6 +101,12 @@ function memoryIdsAlong(id, stations) {
   return out;
 }
 const memoryIdsSince = (id, folderKey) => memoryIdsAlong(id, folderKey && memoryFolderRows().size ? memoryProjectStations(folderKey) : []);
+// Did the note that a thread stored under this id and this folder stand at that place { projectKey, id }? Where two projects were put together the other one's
+// notes have stood in the same project by now, under the same id.
+function memoryStoodAt(id, folderKey, place) {
+  const at = { id }, is = key => key === place.projectKey && at.id === place.id;
+  return is(folderKey) || memoryProjectStations(folderKey).some(key => { if (is(key)) return true; at.id = memoryFolderRows().get(key)?.renamed?.[at.id] || at.id; return false; });
+}
 // What a thread stores for a note it has just chosen: the folder, as in 3.3. Only where the id means another note when it comes from
 // this folder's old notes (renamed) the project itself is stored.
 const memorySelectionKey = (id, folderKey) => (memoryIdsSince(id, folderKey).length > 1 ? memoryProjectOfKey(folderKey) : folderKey);
@@ -310,6 +316,6 @@ async function settleKnownFolder(key, folder, now, hasNotes) {
 
   // Read the slips anew, as a start does.
   function forgetMemoryFolders() { memoryFolderTable = null; memoryFolderSettled.clear(); memoryFolderUnknown.clear(); }
-  return { forgetMemoryFolders, MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectOfGroup, memoryProjectKey, sameMemoryProject, memoryStoredFor, forgetMemoryRename, keepMemoryNoteHere, memoryProjectFolders, memoryGroups, memoryIdsSince, memorySelectionKey, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, sameFolderId, memoryNoteIds, memoryNotesOnTheWay, memoryNotesExpected, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder };
+  return { forgetMemoryFolders, MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectOfGroup, memoryProjectKey, sameMemoryProject, memoryStoredFor, memoryStoodAt, forgetMemoryRename, keepMemoryNoteHere, memoryProjectFolders, memoryGroups, memoryIdsSince, memorySelectionKey, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, sameFolderId, memoryNoteIds, memoryNotesOnTheWay, memoryNotesExpected, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder };
 })(require('node:fs'), require('node:fs/promises'), require('node:path'), require('node:crypto'), MemoryFolderHooks.host);
-const { MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectOfGroup, memoryProjectKey, sameMemoryProject, memoryStoredFor, forgetMemoryRename, keepMemoryNoteHere, memoryProjectFolders, memoryGroups, memoryIdsSince, memorySelectionKey, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, sameFolderId, memoryNoteIds, memoryNotesOnTheWay, memoryNotesExpected, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder } = MemoryFolders;
+const { MEMORY_KEY_RE, projectKeyForCwd, memoryGroupDir, memoryGroup, memoryFolderRows, memoryProjectStations, memoryProjectOfKey, memoryProjectOfGroup, memoryProjectKey, sameMemoryProject, memoryStoredFor, memoryStoodAt, forgetMemoryRename, keepMemoryNoteHere, memoryProjectFolders, memoryGroups, memoryIdsSince, memorySelectionKey, memoryFolderDamaged, memoryFolderSettled, withMemoryFolders, updateMemoryFolder, isMissing, lookAtFolder, sameFolderId, memoryNoteIds, memoryNotesOnTheWay, memoryNotesExpected, memoryGroupHasNotes, memoryGroupPath, settleMemoryFolder } = MemoryFolders;

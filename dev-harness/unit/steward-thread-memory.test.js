@@ -198,6 +198,39 @@ test('he takes back by the id that he is shown, also when the note has got a new
   const many = Array.from({ length: 230 }, (_, i) => ({ id: 'n' + i })), sent = await call('steward_thread_continue', { sessionId: id, message: 'rho yak', memories: many }); assert.deepEqual([sent.ok, sent.memories.given, sent.memories.skipped.map(row => row.id)], [true, [], many.map(row => row.id)]); await quiet(id); await level('usual');
 });
 
+test('he takes back one of two that had the same id one after the other: the one that is there first, then the one that is gone; with its place before it a name means the note that stands there', async () => {
+  const id = await thread(), note = async (scope = 'project') => (await app.loadMemoryRegistry(HERE)).find(row => row.id === 'serial' && row.scope === scope), save = async description => { await new Promise(done => setTimeout(done, 5)); assert.equal((await app.saveMemory({ id: 'serial', scope: 'project', type: 'lesson', name: 'serial', description, body: 'x' }, HERE)).ok, true); return note(); }, key = app.projectKeyForCwd(HERE); await level('free');
+  const born = async () => ((await app.loadSession(id)).memoryPins || []).map(row => row.born), take = name => call('steward_thread_memory_set', { sessionId: id, take: [name] }), give = () => call('steward_thread_memory_set', { sessionId: id, give: [{ id: 'serial' }] });
+  const first = await save('one'); assert.equal((await give()).ok, true); await app.deleteMemory('serial', 'project', HERE); const second = await save('two'); assert.equal((await give()).ok, true); assert.deepEqual(await born(), [first.createdAt, second.createdAt]);
+  for (const [name, left] of [['project:serial', [first.createdAt]], ['serial', []]]) { const got = await take(name); assert.deepEqual([name, got.ok, await born()], [name, true, left], JSON.stringify(got)); }
+  // His goes to all projects, and another note is written at its place, which he has not given.
+  assert.equal((await give()).ok, true); const moved = await app.__eval('moveMemoryScope')({ id: 'serial', scope: 'global', type: 'lesson', name: 'serial', description: 'two', body: 'x' }, 'project', HERE); assert.equal(moved.ok, true, JSON.stringify(moved)); await save('three');
+  const no = await take('project:serial'); assert.deepEqual([no.error, no.skipped?.[0].reason, await born()], ['not_changed', 'not_pinned', [second.createdAt]], JSON.stringify(no)); assert.equal((await take('global:serial')).ok, true); assert.deepEqual(await born(), [], key); for (const scope of ['project', 'global']) await app.deleteMemory('serial', scope, HERE); await level('usual');
+});
+
+test('two notes that read the same: the button says which of them it means, and names each one that does not go', async () => {
+  const id = await thread(), id2 = await thread(); for (const scope of ['global', 'project']) assert.equal((await app.saveMemory({ id: 'policy', scope, type: 'lesson', name: 'policy', description: '怎么写', body: scope }, HERE)).ok, true);
+  const fields = async args => (await show({ tool: 'steward_thread_memory_set', args }))[0].confirmFields.map(row => [row.labelKey.split('.').at(-1), row.value]);
+  for (const scope of ['global', 'project']) assert.deepEqual(await fields({ sessionId: id, give: [{ id: scope + ':policy' }] }), [['give', `policy:怎么写 [${scope}:policy]`]]);
+  assert.deepEqual((await fields({ sessionId: id, give: [{ id: 'policy' }, { id: 'units' }] })).sort(), [['give', 'units:季报的数字用千为单位'], ['leftOut', 'policy:怎么写 [global:policy]'], ['leftOut', 'policy:怎么写 [project:policy]']]);
+  const got = await pressed('steward_thread_memory_set', { sessionId: id2, give: [{ id: 'global:policy' }] }); assert.equal(got.ok, true, JSON.stringify(got)); assert.deepEqual((await app.loadSession(id2)).memoryPins.map(row => row.scope), ['global']); for (const scope of ['global', 'project']) await app.deleteMemory('policy', scope, HERE);
+});
+
+test('a button to take back one whose note got another id when two projects were put together holds as long as nothing changes', async () => {
+  const [a, b] = ['left', 'right'].map(name => { const made = path.join(root, name); fs.mkdirSync(made); return made; }), id = (await app.createSession({ title: 'joined', cwd: a })).id, save = async (cwd, description) => { await new Promise(done => setTimeout(done, 5)); assert.equal((await app.saveMemory({ id: 'units', scope: 'project', type: 'lesson', name: 'units', description, body: description }, cwd)).ok, true); }; await level('free'); await save(a, 'metric'); await save(b, 'imperial');
+  assert.equal((await call('steward_thread_memory_set', { sessionId: id, give: [{ id: 'units' }] })).ok, true); const merged = await app.__eval('changeMemoryFolder')(a, { action: 'merge', project: app.projectKeyForCwd(b) }); assert.equal(merged.ok, true, JSON.stringify(merged)); assert.equal((await call('steward_thread_memory_set', { sessionId: id, give: [{ id: 'units' }] })).ok, true);
+  const seen = (await call('steward_thread_memories', { sessionId: id })).given, one = seen.find(row => /metric/.test(row.says)); assert.deepEqual([seen.length, one.id === 'units'], [2, false]); await level('usual'); const got = await pressed('steward_thread_memory_set', { sessionId: id, take: [one.id] }); assert.equal(got.ok, true, JSON.stringify(got));
+  assert.deepEqual((await call('steward_thread_memories', { sessionId: id })).given.map(row => [row.id, /imperial/.test(row.says)]), [['units', true]]);
+});
+
+test('whether he may give a thread memories is said in one place, the table of rights: for the tool, with a message and with a new thread', async () => {
+  const id = await thread(); await level('free'); app.__eval('globalThis.__right = stewardRight; stewardRight = (act, ...rest) => (act === "memory" ? globalThis.__word : globalThis.__right(act, ...rest))'); const g = app.__eval('globalThis');
+  try { for (const [word, want] of [['ask', ['propose_required', 'ask_first', 'ask_first']], ['do', ['do', 'do', 'do']]]) {
+    g.__word = word; const words = 'table ' + word + ' ' + (++seq), fresh = await thread(), set = await call('steward_thread_memory_set', { sessionId: fresh, give: [{ id: 'units' }] }), along = await call('steward_thread_continue', { sessionId: fresh, message: words, memories: [{ id: 'colour' }] }), opens = await call('steward_thread_new', { brief: { userText: 'new ' + words }, relatedSessionId: id, memories: [{ id: 'units' }] }, { session: wanted('new ' + words) });
+    assert.deepEqual([set.ok ? 'do' : set.error, ...[along, opens].map(got => (got.memories?.given.length ? 'do' : got.memories?.skipped[0].reason || JSON.stringify(got)))], want, word); await quiet(fresh); await quiet(opens.sessionId);
+  } } finally { app.__eval('stewardRight = globalThis.__right'); } await level('usual');
+});
+
 test('a button names what he asked for and what does not go; an argument that nobody knows makes it none; what the inbox brought from outside is said on it', async () => {
   const id = await thread(), args = { sessionId: id, give: [{ id: 'units' }, { id: 'colour' }, { id: 'theirs' }, { id: 'made-up' }] }; await byPerson(id, [{ act: 'take', entry: { id: 'colour', scope: 'project', projectKey: app.projectKeyForCwd(HERE) } }]);
   const [set] = await show({ tool: 'steward_thread_memory_set', args }); assert.deepEqual(set.confirmFields.map(row => [row.labelKey, row.value]), [['stewardShell.acts.memoryField.give', 'units:季报的数字用千为单位'], ['stewardShell.acts.memoryField.leftOut', 'colour:页面用蓝色']], 'not a word of what is not his to see');

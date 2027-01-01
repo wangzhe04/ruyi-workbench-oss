@@ -8782,7 +8782,7 @@
   ,"threadMemory.said.added": "给了这条线程：{{title}}"
   ,"error.api.memoryThreadChange": "这一步没看懂，什么都没改。"
   ,"error.api.memoryNotForThread": "这条记忆已经不在、过期了，或者是别的项目的，不能给这条线程。"
-  ,"error.api.memoryNoteChanged": "这个位置上已经是另一条记忆了，没有删。列表重新读过，要删的话再点一次。"
+  ,"error.api.memoryNoteChanged": "这个位置上已经是另一条记忆了，所以什么都没动。列表重新读过，看一眼再来。"
   ,"error.api.memoryThreadOff": "这条线程关掉了记忆。先在记忆里打开，再给它加。"
   ,"error.api.memoryThreadFull": "这条线程的记忆已经满了，先拿掉几条。"
   ,"error.api.memoryFolderMoved": "这个文件夹现在用的是另一个项目的记忆，所以什么都没改。请再看一眼列表。"

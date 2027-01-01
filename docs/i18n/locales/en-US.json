@@ -8782,7 +8782,7 @@
   ,"threadMemory.said.added": "Given: {{title}}"
   ,"error.api.memoryThreadChange": "That step was not understood. Nothing changed."
   ,"error.api.memoryNotForThread": "This memory is gone, has expired, or belongs to another project, so this conversation cannot have it."
-  ,"error.api.memoryNoteChanged": "Another memory stands here by now, so nothing was deleted. The list has been read again; delete it again if you still want to."
+  ,"error.api.memoryNoteChanged": "Another memory stands here by now, so nothing was changed. The list has been read again; have a look first."
   ,"error.api.memoryThreadOff": "Memory is switched off for this conversation. Switch it on first, then add one."
   ,"error.api.memoryThreadFull": "This conversation has as many memories as it can hold. Take some away first."
   ,"error.api.memoryFolderMoved": "This folder uses the memory of another project by now. Nothing was changed; look at the list again."
