@@ -39,12 +39,21 @@ export function threadRouteOf(session) {
 }
 // Do the settings say who answers? An empty default means Claude Code for who uses it, and nobody for all others (02e modelChoiceOf).
 export const settingsChoose = config => { const id = String(config?.activeProvider || '').trim(); return Boolean(id && id !== 'claude-cli') || !agentCliRetired(config?.agentCliType) && Boolean(id || agentCliShown(config)); };
+// What new threads begin with when it does not follow the settings: the one model they are fixed to, or the last one used (02e newThreadChoice).
+const newThreadChoice = config => (config?.newThreadEngine === 'fixed' ? config.newThreadRoute : config?.newThreadEngine === 'last' ? config.lastUsedEngineRoute : null);
 // The route a thread without one goes by: undefined = the settings as they are, null = no model is chosen (02e unroutedThreadRoute).
 export function unroutedRoute(config) {
-  const last = config?.newThreadEngine === 'last' ? routeOf(config.lastUsedEngineRoute) : null;
+  const chosen = newThreadChoice(config), last = routeOf(chosen);
   if (last && agentCliRetired(last.agentCliType)) return null;
-  if (last && (last.engine !== 'openai' || (config?.providers || []).some(item => item?.id === last.providerId))) return { ...last, model: String(config.lastUsedEngineRoute.model || '') };
+  if (last && (last.engine !== 'openai' || (config?.providers || []).some(item => item?.id === last.providerId))) return { ...last, model: String(chosen.model || '') };
   return settingsChoose(config) ? undefined : null;
+}
+// "Use this one for new tasks" in the new look, as the settings keep it: never the model for work in the background, which has a row of its own there.
+// always: from now on, whatever is used in between. Otherwise it takes the place of the last one used, if that is what new tasks begin with. The old look
+// has one model for both (activeProvider), and so has whoever has chosen none for the background yet: null.
+export function newTaskPatch(config, route, always = false) {
+  if (!settingsChoose(config)) return null;
+  return always || config.newThreadEngine !== 'last' ? { newThreadEngine: 'fixed', newThreadRoute: route } : { lastUsedEngineRoute: route };
 }
 // What answers a thread that the steward or the clock opens, when no model is set for it: { provider, model }, or { said: the key of why nobody can be named }.
 // 02 先给新线程选路由，13q 保留可用的对话路由，其余情况才进入 06i 的管家回退顺序。

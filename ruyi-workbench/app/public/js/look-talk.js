@@ -56,7 +56,7 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   /* below it */
   const below = add(make('div', 'look-say'), composer, box.nextSibling);
   const left = own(make('button', 'look-word look-room', { type: 'button', id: 'lookRoomBtn', 'data-i18n-attr': 'title:ctx.plain.hint', hidden: '' })); let byHand = false; listen(left, 'click', () => { byHand = true; $('contextMeter').click(); });
-  const chips = move($('threadChips'), below); move($('threadMemoryChip'), below); move($('agentTeamBtn'), below); move($('contextMeter'), below); below.append(left); set($('contextMeter'), 'tabindex', '-1'); set($('contextMeter'), 'aria-hidden', 'true');
+  const chips = move($('threadChips'), below), memories = move($('threadMemoryChip'), below), book = icon('book', 14); if (memories && book) add(book, memories, memories.firstChild); move($('agentTeamBtn'), below); move($('contextMeter'), below); below.append(left); set($('contextMeter'), 'tabindex', '-1'); set($('contextMeter'), 'aria-hidden', 'true');
   const seat = first => { const [one, two] = [first, first === 'model' ? 'permission' : 'model'].map(kind => chips.querySelector(`[data-chip="${kind}"]`)?.parentNode); if (one && two && one.nextSibling !== two) chips.insertBefore(one, two); };   // the model is spoken of first here
   later(() => seat('permission'));
   listen($('contextMeter'), 'focus', () => { (byHand && !left.hidden ? left : below.querySelector('[data-chip="model"]'))?.focus(); byHand = false; });   // its window is opened from here or from the menu of the model; when it shuts, the keyboard is there again

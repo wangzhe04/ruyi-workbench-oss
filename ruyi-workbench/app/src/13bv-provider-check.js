@@ -177,7 +177,9 @@ const ProviderCheck = (() => {
       if (res.destroyed || signal.aborted) return true;
       const result = refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey, body.sample === true, signal)
         : await test(service, body.single === true, body.sample === true, signal, body.completionOnly === true));
-      if (!signal.aborted) send(res, json(result));
+      if (signal.aborted) return true;
+      if (!refused && body.otherPlaces !== true) await ServiceStateHooks.tested?.(service, result, await readConfig());
+      send(res, json(result));
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/provider/address') {

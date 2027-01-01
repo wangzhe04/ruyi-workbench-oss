@@ -88,7 +88,7 @@ const EXPECTED = {
   // 136:人设两键 —— 纯装饰(自称/口吻),改错了一眼看得见、一键清空,与 locale/theme 同类。
   stewardPersonaName: 'free', stewardPersonaStyle: 'free',
   // ── confirm (95) 花钱／换执行主体／改「谁能不问就做什么」的边界／决定用户多久看见 —— 用户按一下按钮 ─────────────────────────────
-  agentCliType: 'confirm', newThreadEngine: 'confirm', permissionMode: 'confirm', includeWorkbenchMcp: 'confirm',
+  agentCliType: 'confirm', newThreadEngine: 'confirm', newThreadRoute: 'confirm', permissionMode: 'confirm', includeWorkbenchMcp: 'confirm',
   autoResumeClaudeSessions: 'confirm', model: 'confirm', compactProviderId: 'confirm', compactModel: 'confirm',
   contextWindowOverrides: 'confirm', maxTurns: 'confirm', thinkingBudget: 'confirm', claudeThinkingEffort: 'confirm',
   betaInterleavedThinking: 'confirm', engineMode: 'confirm', agentAutoModelTiering: 'confirm', knownModels: 'confirm',

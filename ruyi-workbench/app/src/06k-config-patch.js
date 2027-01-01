@@ -55,6 +55,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   const confirmed = raw.confirm === true;
   const body = { ...raw };
   delete body.confirm;
+  const background = body.backgroundOnly === true; delete body.backgroundOnly;   // 4.0: the row for work in the background; new tasks go on with what they use
   delete body.usedProviderIds;       // kept by 01 itself: an older window that sends all it has must not free an id
   delete body.providerConnections;   // how config.json holds providers[].connection (01w), not a setting of its own
   // Only the authenticated HTTP route can convey this request-only intent via options.
@@ -224,7 +225,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     // An explicit global engine choice includes choosing the current CLI again.
     // Commit its canonical remembered route in this same write: two locks could
     // otherwise let a first-provider save slip between choice and memory.
-    if (['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))) {
+    if (!background && ['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))) {
       rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig(normalizeConfig(merged).config));
     }
     return { next: merged, value: current };

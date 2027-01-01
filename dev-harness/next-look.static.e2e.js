@@ -90,6 +90,16 @@ const each = selector => { const out = []; let depth = 0, last = 0; for (let i =
   ok(!still.length, `3 no other text of the page says an old name${still.length ? ' → ' + still.join(', ') : ''}`);
   ok(!fresh.concat('look.rights.waits').some(key => /一定等|永远/.test(zh[key]) || /always wait/i.test(en[key])), '3 none of them promises that something always waits: it goes by how a command is written');
 
+  // One thing, one name (4.0): the place on the disk is a folder wherever the new look speaks of it, and what ends a round is called by the word on its button.
+  const { FOLDERS, STOPS } = await import(pathToFileURL(path.join(PUBLIC, 'js/look-words.js')).href);
+  const PLACE = { zh: /工作区/, en: /workspace/i }, OTHER_PLACE = ['skills.builtin.command.summarizeChanges.description', 'privacy.coverage', 'privacy.channel.authenticatedMcpText'];   // the changes git knows of; the name of an interface
+  const other = Object.keys(zh).filter(key => (PLACE.zh.test(zh[key]) || PLACE.en.test(en[key])) && !FOLDERS[key] && !named[key.replace(/\.plain$/, '')] && !look.LOOK_WORDS[key] && !OTHER_PLACE.includes(key));
+  ok(!other.length, `3 a folder is called nothing else in the new look${other.length ? ' → ' + other.join(', ') : ''}`);
+  ok(Object.entries({ ...FOLDERS, ...STOPS }).every(([old, now]) => zh[old] && zh[now] && en[now]) && Object.values(FOLDERS).every(key => !PLACE.zh.test(zh[key]) && !PLACE.en.test(en[key]))
+    && Object.values(STOPS).every(key => /停下/.test(zh[key]) && !/停止/.test(zh[key])), '3 the texts that stand for them are there in both languages and have the one word: 文件夹, 停下');
+  const hints = ['look.escNever', 'look.work.askStop', 'look.ask.thread'];
+  ok(zh[STOPS['common.stop']] === '停下' && hints.every(key => !/停止/.test(zh[key])), '3 the hints of the new look name the button by its word');
+
   /* ═════ 4 its colours ═════ */
   const GROUNDS = ['--bg', '--panel', '--panel-2', '--panel-3', '--accent-soft', '--look-side', '--look-on', '--look-hover'];
   const PAIRS = [...GROUNDS.flatMap(ground => [['--ink', ground], ['--ink-2', ground], ['--muted', ground]]), ...['--bg', '--panel', '--panel-2', '--look-side'].flatMap(ground => ['--link', '--accent', '--danger-fg', '--warn-fg', '--ok-fg', '--info-fg', '--gold', '--ink-3'].map(text => [text, ground])),
