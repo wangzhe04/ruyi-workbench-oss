@@ -72,7 +72,7 @@ describe('executable steward proposals', () => {
       openThread: async ({ shape }) => { const session = { id: 'sess_existing', title: 'Check' }; await shape?.(session); return session; },
       stewardLaunchTurn: () => Object.assign(Promise.resolve(null), { registration: Promise.resolve(null) }), isModelRefusal: () => false,
       stewardAppendDecision() {}, stewardThreadPermissionMode: () => 'default', stewardBasisOf: () => ({}),
-      ThreadMemoryHooks: {}, StewardHooks: { planResources: async () => null, applyThreadTier: () => ({ tier: 'fast' }) }, buildStewardBrief: srv.buildStewardBrief,
+      ThreadMemoryHooks: {}, StewardHooks: { stillMay: async () => null, planResources: async () => null, applyThreadTier: () => ({ tier: 'fast' }) }, buildStewardBrief: srv.buildStewardBrief,
       stewardTurnQuotaTake: () => true, stewardTurnKeyOf: () => 'turn', nowIso: () => '', stewardCarryTaint: () => null,
       stewardSanitizeText: String, sessionTextPrefix: String, STEWARD_QUICK_KIND: 'quick_ask',
       STEWARD_TITLE_MAX: 24, STEWARD_QUICK_ASKS_PER_TURN: 2, STEWARD_QUICK_QUESTION_CHARS: 1000,

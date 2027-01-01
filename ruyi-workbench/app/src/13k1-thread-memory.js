@@ -172,6 +172,7 @@ async function stewardImplThreadMemorySet(args, ctx, config) {
   const not = await stewardMemoryNotAsked(plan.steps, session.id, args.userQuote ?? '', ctx, config);
   if (not) return stewardFail('propose_required', '改一条已有线程的记忆要用户点头:他在这条消息里亲口要的就带 userQuote 直接做,否则把它作为按钮交给他,不要重试',
     { reason: 'confirm_required', ...(not.answered === false ? { unanswered: true } : {}), askable: ctx?.trigger === 'user', sessionId: session.id });
+  const late = await StewardHooks.stillMay('steward_thread_memory_set', args, ctx, config); if (late) return late;
   const before = (session.memoryPins || []).map(({ id, scope, by }) => ({ id, scope, by })), { given, takenBack, skipped: kept, session: after } = await stewardStoreSteps(thread, plan.steps), skipped = [...plan.skipped, ...kept];
   if (!given.length && !takenBack.length) return stewardFail('not_changed', '什么都没改,原因见 skipped。如实告诉用户,不要重试', { sessionId: session.id, skipped });
   const undoRef = { kind: 'thread_memory', sessionId: session.id, before };

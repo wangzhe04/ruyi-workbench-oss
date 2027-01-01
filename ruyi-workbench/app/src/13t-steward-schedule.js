@@ -75,6 +75,8 @@ function schedulerToolFind(schedId) {
   return { id, index, task: index < 0 ? null : schedulerRuntime.tasks[index] };
 }
 
+StewardHooks.scheduleTitle = async id => { await schedulerToolLoad(); return schedulerToolFind(id).task?.title || ''; };
+
 // 1) steward_schedule_create —— 下单。回读确认是【对话里的事】(见 13f 的 description),
 //    工具本身只在无人值守时挡一道。
 async function stewardImplScheduleCreate(args, ctx, config) {

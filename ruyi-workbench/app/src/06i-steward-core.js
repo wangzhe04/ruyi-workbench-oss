@@ -3230,6 +3230,21 @@ function stewardConfigFreely(keys) {
   return keys.length > 0 && keys.every(key => stewardConfigTierFor(key) !== 'forbidden' && !STEWARD_CONFIG_FREE_ASKS.includes(key));
 }
 
+// 4.0: what a key needs at the level that holds now, not only the class it is in.
+function stewardConfigTierNow(key, level) {
+  const tier = stewardConfigTierFor(key);
+  return tier === 'forbidden' || level === 'usual' ? tier : level === 'free' && stewardConfigFreely([key]) ? 'free' : 'confirm';
+}
+// 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
+function stewardSettingScope(key) {
+  if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
+  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
+  if (['stewardProviderId', 'stewardModel', 'stewardFallbacksV1'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
+  if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
+  if (['questionTimeoutMs', 'permissionTimeoutMs'].includes(key)) return { scope: 'application', effective: 'next_wait', note: '读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置。' };
+  return { scope: key.startsWith('steward') ? 'steward' : 'application', effective: 'next_read' };
+}
+
 // forbidden 的【说明性】清册:不是判据(判据是 fail-closed 的「不在上面两张表里」),而是把
 // 那几类在源码里留一份可读的账,免得日后有人以为漏判了。
 const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([

@@ -386,8 +386,8 @@
  {
   "key": "settings.steward.group.permissionHint",
   "do": "keep",
-  "zh": "新线程默认使用此权限档，每条线程可随时单独改。管家代你答复的范围也由此档决定。",
-  "en": "Default permission tier for new threads; each thread can override it anytime. Also governs how much the steward may answer on your behalf."
+  "zh": "新线程默认使用此权限档，每条线程可随时单独改。管家权限是「照现在」时，他代你答复的范围也由此档决定。",
+  "en": "Default permission tier for new threads; each thread can override it anytime. While the steward's rights are at \"As now\", it also governs how much the steward may answer on your behalf."
  },
  {
   "key": "settings.steward.group.autoHint",

@@ -236,7 +236,10 @@ async function stewardReadDecisionsText() {
 //   · since 认 ISO 时间串(比 seq 稳:seq 是 per-process 计数器,重启即从 1 重来),给了就只回
 //     `at > since` 的行;非法值当没给(不是报错 —— 只读面对坏参数一律降级为「不过滤」);
 //   · total = 尾窗内命中过滤的总行数(不是全量文件行数,尾窗外的行本来就读不到)。
-async function stewardDecisionsRead(opts) {
+// Is there a receipt whose button takes back exactly this?
+async function stewardOffersUndo(patch, expected) {
+  return (await stewardDecisionsRead({ limit: STEWARD_DECISIONS_LIMIT_MAX })).rows.some(row => { const undo = row.tool === 'steward_config_set' && row.undoRef?.action?.args; return Boolean(undo) && configValueEquals(undo.patch, patch) && configValueEquals(undo.expected, expected); });
+}async function stewardDecisionsRead(opts) {
   const o = (opts && typeof opts === 'object') ? opts : {};
   const rawLimit = Number(o.limit);
   const limit = o.all === true ? Infinity : Number.isFinite(rawLimit) && rawLimit > 0
@@ -675,13 +678,12 @@ function stewardExemptLiveTurn(liveSessionId, liveInterventionId, liveHead, free
   return { live: true, mode, taint };
 }
 // 4.0: what still goes to the person at 'free' when he would say yes by himself (13l). A thread that has read something from outside, or he himself after hearing of it: a plan,
-// and a step that leaves the computer in a way that the ten gates do not know. And when the person has chosen another level while all this was looked at.
+// and a step that leaves the computer in a way that the ten gates do not know.
 async function stewardFreelyStops(ctx, config, o) {
   const where = { missionId: o.sessionId, interventionId: o.interventionId, type: o.type, toolName: o.toolName, tier: o.tier };
   if (!o.delegated && (o.type === 'plan' || stewardGoesOut(o.toolName, o.input, o.tier, o.likeAuto)) && (stewardTurnHeardOutside(ctx, config, o.likeAuto).length || stewardExemptLiveTurn(o.sessionId, o.interventionId, o.head).taint.tainted !== false)) {
     return stewardFail('propose_required', '这条线程(或者我这一回合)读过外面的内容,这一步由用户自己点头,不要替他拒绝', { ...where, reason: 'heard_outside', delegable: false, blockedBy: 'tainted' });
   }
-  if (stewardRightsLevel(await readConfig()) !== 'free') return stewardFail('propose_required', '刚才核对的时候,用户改了管家权限;这一步先交给用户', { ...where, reason: 'changed_meanwhile' });
   return null;
 }
 // 代批落定之后的审计行。**只放元数据**:类别、判据来源、有没有写理由、窗口里第几次 —— 命令摘录与 riskNote

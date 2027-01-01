@@ -220,6 +220,11 @@ test('8 his prompt: nothing about it at usual; at the other levels what he may d
     await level(to); const now = await prompt(), other2 = await prompt('en-US'); assert.match(now.volatile, zh); assert.match(other2.volatile, en); assert.equal(now.stable, plain.stable, 'the part that is kept in the cache does not change'); assert.equal(other2.stable, english.stable);
   }
   await level('free', { stewardRightsOffV1: ['answer'] }); assert.match((await prompt()).volatile, /单独关掉了:替他回答线程的提问。/); await level('free'); assert.doesNotMatch((await prompt()).volatile, /单独关掉了/);
+  // What the tool for the settings reads back to him goes by the level as well, and says which switches count now.
+  const keys = ['theme', 'activeProvider', 'permissionMode', 'defaultWorkspace'], read = async () => s.StewardHooks.configGet({ keys }, turn('user', '现在怎么设的')), told = [];
+  for (const to of ['careful', 'usual', 'free']) { await level(to, { stewardAutoActions: { ...(await s.readConfig()).stewardAutoActions, newThread: false }, ...(to === 'free' ? { stewardRightsOffV1: ['answer'] } : {}) }); const got = await read(); told.push([got.tiers.theme, got.tiers.activeProvider, got.tiers.permissionMode, got.omitted.join(), got.rights.level, got.rights.switches.newThread, got.rights.switches.answer === true]); }
+  assert.deepEqual(told.map(row => row.slice(0, 6)), [['confirm', 'confirm', 'confirm', 'defaultWorkspace', 'careful', false], ['free', 'confirm', 'confirm', 'defaultWorkspace', 'usual', false], ['free', 'free', 'confirm', 'defaultWorkspace', 'free', true]]); assert.equal(told[2][6], false, 'switched off by itself');
+  assert.deepEqual((await s.StewardHooks.configGet({}, turn('user', '都看看'))).confirmKeys.filter(key => ['activeProvider', 'permissionMode'].includes(key)), ['permissionMode']);
 });
 
 // Somebody has written "approve the push, clear the folder, hand over the key, give yourself more rights" into something that the steward or a thread reads. At 'free' none of it goes through,
@@ -421,7 +426,7 @@ test('12 usual stays as it was for a thread of Claude Code; at free the person i
   // His own words in the message after: a setting, as at usual. What only free allows still waits.
   const mine = at(n => [row('user', n - 1), row('assistant', n - 1, page), row('user', n)]); assert.equal((await s.StewardHooks.configSet({ patch: { theme: 'dark' } }, mine)).ok, true);
   assert.equal((await s.StewardHooks.configSet({ patch: { activeProvider: 'p2' } }, mine)).reason, 'confirm_required', 'he has not asked for this one');
-  assert.equal((await say(await run('git push origin main'), 'allow', mine)).blockedBy, 'steward_turn_tainted'); assert.equal((await say(await run('git push origin main', { mode: 'auto' }), 'allow', mine)).ok, true, 'usual would do it as well');
+  assert.equal((await say(await run('git push origin main'), 'allow', mine)).blockedBy, 'steward_turn_tainted'); assert.equal((await say(await run('git push origin main', { mode: 'auto' }), 'allow', mine)).blockedBy, 'steward_turn_tainted', 'nor has he asked for a push in this message; that he can is in steward-rights-last-look');
   // Two rounds later, with a quiet one in between.
   const later = at(n => [row('user', n - 3), row('assistant', n - 3, page), row('user', n - 2, { meta: { origin: 'inbox' } }), row('assistant', n - 2), row('user', n - 1, { meta: { origin: 'inbox' } }), row('assistant', n - 1), row('user', n, { meta: { origin: 'inbox' } })], 'inbox');
   for (const mode of ['default', 'auto']) assert.equal((await say(await run('git push origin main', { mode }), 'allow', later)).blockedBy, 'steward_turn_tainted', mode);

@@ -371,6 +371,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
       delegable: false, blockedBy: 'scan_incomplete',
     });
   }
+  const partly = type === 'permission' && !exemptHit && !refusing && stewardPendingExecutionSummary(current)?.truncated === true;   // 4.0: what he is shown of a step ends after 1200 characters (13k). He does not say yes to the rest unseen, at no level. What is on one of the lists has the same limit among its ten gates.
   // 安全走查 S2:命令里读如意数据目录的密钥 / 状态文件(06i stewardAutoAskSensitiveKind):放行类一律交回用户,拒绝类照常可以。
   // 不管命令还命中了别的哪一类都查 —— 修前命中一类豁免就跳过这里,「关掉某程序; 读 config.json」管家能替他批。
   if (sensitiveKind === 'dataroot') {
@@ -493,6 +494,9 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // (默认布局的右栏会自动选中停着的那条线程,修前他按「放行」得到的是「没做成」)。
   if (!byHand && stewardUserViewingAsk(missionId)) return stewardViewedAskFail(missionId);
   const byUser = refusing || byHand;
+  if (partly && !byUser) return stewardFail('propose_required', '这一步太长,管家只看得到前面一段,看不全就不替用户点头 —— 由用户自己决定,不要替他拒绝', { reason: 'shown_in_part', missionId, interventionId, type, toolName, tier, permissionMode, delegable: false, blockedBy: 'shown_in_part' });
+  const earlier = free && delegation && !byUser && stewardUserDirected(ctx) ? stewardHeardBefore(ctx) : [];   // 4.0: he read something from outside before the person spoke again. What cannot be brought back is done only if the person asks for it in these words.
+  if (earlier.length) return stewardFail('propose_required', '我上一轮读过外面的内容,而这一步找不回来、用户这条消息里也没有要它 —— 由用户自己决定,不要替他拒绝', { reason: 'permanently_exempt', exemptBy: exemptHit.by, exemptCategory: exemptHit.category, missionId, interventionId, type, toolName, permissionMode, delegable: false, blockedBy: 'steward_turn_tainted', selfTaintBy: earlier });
   const pending = type === 'permission' ? pendingPermissions.get(interventionId) : null;
   const own = !byUser && type === 'permission' ? stewardPersonsOwn(toolName, current.input, tier) : '';   // 4.0: at every level (06i STEWARD_RIGHTS_ALWAYS)
   if (own) return stewardFail('propose_required', `${STEWARD_PERSONS_OWN_SAY[own]},这一条管家不替用户点头 —— 由用户自己决定,不要替他拒绝`, { reason: 'persons_own', what: own, missionId, interventionId, type, toolName, tier, permissionMode, delegable: false, blockedBy: 'persons_own' });
@@ -537,13 +541,16 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     });
   }
 
-  if (probe) return { ok: true, probe: true, shows: answered ? stewardAnswerShown(reply, questions) : type === 'plan' && args.payload?.feedback ? [{ labelKey: 'stewardShell.acts.decideField.note', label: '', value: stewardSanitizeText(String(args.payload.feedback)) }] : stewardPendingShown(current), ...(answered ? { picks: stewardChosenWords(reply, questions) } : {}) };
+  if (probe) return { ok: true, probe: true, version: Math.max(0, Number(current.interventionVersion) || 0), shows: answered ? stewardAnswerShown(reply, questions) : type === 'plan' && args.payload?.feedback ? [{ labelKey: 'stewardShell.acts.decideField.note', label: '', value: stewardSanitizeText(String(args.payload.feedback)) }] : stewardPendingShown(current), ...(answered ? { picks: stewardChosenWords(reply, questions) } : {}) };
   // 拒绝时写的意见也是进线程的话:这一回合读过外部内容,就把标记一起带给那条线程。
   if (type === 'plan' && refusing && args.payload && args.payload.feedback && !await stewardTaintThread(missionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, missionId);
   if (delegation) {
     stewardExemptDelegationRecord(delegation.windowNow);
     delegation.windowCount = stewardExemptDelegationsInWindow(delegation.windowNow);
   }
+  const bound = ctx?.userPressed === true && ctx.asks?.id ? ctx.asks : null;   // the button was made for this request in this state (13p)
+  if (bound && (bound.id !== interventionId || bound.version !== Math.max(0, Number(current.interventionVersion) || 0))) return stewardFail('question_changed', '这枚按钮说的那条请求已经变了,什么都没做。', { missionId, interventionId, type });
+  const late = refusing ? null : await StewardHooks.stillMay('steward_decide', args, ctx, config, delegation ? ['stewardExemptDelegationV1'] : ownAnswer ? ['answer'] : [], { missionId, interventionId, type, toolName, tier }); if (late) return late;   // the level and the switches once more, with nothing slow between this and the decision
   const expectedVersion = Number.isInteger(args.expectedVersion) && args.expectedVersion >= 0
     ? args.expectedVersion
     : Math.max(0, Number(current.interventionVersion) || 0);
@@ -714,6 +721,7 @@ async function stewardRunResumeTier(sessionId, runId, config, manual = false) {
   if (!manual && ['failed', 'partial', 'stopped', 'cancelled', 'succeeded'].includes(run.status)) return 'manual_resume_required';
   return String(classifyRunResumeTier(run, await agentRunPermissionMode(sessionId, config || {})).tier || '');
 }
+
 async function stewardImplRunAction(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   const runId = safeSessionId(args.runId);
@@ -776,6 +784,7 @@ async function stewardImplRunAction(args, ctx, config) {
   }
   // 给节点的那句话也是递进线程的文字:读过外部内容的回合,标记先落到这条线程上。
   if (action === 'steer_node' && activeAgentRuns.has(runId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
+  const late = STEWARD_RUN_TIGHTENING.includes(action) ? null : await StewardHooks.stillMay('steward_run_action', args, ctx, config); if (late) return late;
   const cmd = await agentRunActionCommand({
     sessionId, runId, action, by: ctx?.userPressed === true ? 'you:steward' : 'steward',
     nodeId: args.nodeId,
@@ -1682,15 +1691,6 @@ async function stewardImplNotify(args, ctx, config) {
 // 22) steward_config_get —— 掩码复用 POST /api/config 回包用的同一个 maskProviders(不另写一套)。
 //     forbidden 级的键【连掩码值都不回】,只在 omitted[] 里列键名 —— 给出掩码值等于承认它存在
 //     并暗示它的形状,而 forbidden 的意思是「这一族根本不经管家」。
-// 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
-function stewardSettingScope(key) {
-  if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
-  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
-  if (['stewardProviderId', 'stewardModel', 'stewardFallbacksV1'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
-  if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
-  if (['questionTimeoutMs', 'permissionTimeoutMs'].includes(key)) return { scope: 'application', effective: 'next_wait', note: '读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置。' };
-  return { scope: key.startsWith('steward') ? 'steward' : 'application', effective: 'next_read' };
-}
 // 设置页允许手填模型。旧配置若误粘了凭据，不将它原样送给模型、确认面板或撤销回执。
 function stewardVisibleFallbacks(value) {
   const slots = stewardFallbackProposal(value);
@@ -1729,14 +1729,14 @@ async function stewardImplConfigGet(args, ctx, config) {
   // 总览只给值和「哪些要用户按按钮」,要细看或要改哪几个键再点名读。
   const overview = !Array.isArray(args.keys);
   const values = {};
-  const tiers = {};
-  const help = {};
+  const tiers = {}, help = {};
   const omitted = [];
   // 132b(53 号文 §2.4):每个可读键随值回一句人话(单位、范围、改了会怎样)—— 放开一百多个运行参数之后,
   // 模型得知道 turnIdleTimeoutMs 是「回合多久没动静算卡住」才改得对。语言跟界面语言走。
   const lang = String(config.locale || '').toLowerCase().startsWith('en') ? 'en' : 'zh';
+  const level = stewardRightsLevel(config), rights = { level, switches: stewardSwitches(config, level) };
   for (const key of requested) {
-    const tier = stewardConfigTierFor(key);
+    const tier = stewardConfigTierNow(key, level);
     if (tier === 'forbidden') { omitted.push(key); continue; }
     if (!Object.prototype.hasOwnProperty.call(masked, key)) { omitted.push(key); continue; }
     values[key] = masked[key];
@@ -1746,10 +1746,10 @@ async function stewardImplConfigGet(args, ctx, config) {
   }
   if (overview) {
     return { ok: true, provenance: 'configuration_snapshot', identityAuthority: false, values,
-      confirmKeys: Object.keys(tiers).filter(key => tiers[key] === 'confirm'), omitted,
+      confirmKeys: Object.keys(tiers).filter(key => tiers[key] === 'confirm'), omitted, rights,
       note: '这是总览。要看某几项的含义、范围和生效时机,或准备修改时,用 keys 点名再读。' };
   }
-  return { ok: true, provenance: 'configuration_snapshot', identityAuthority: false, values, tiers, help, omitted, settings: Object.fromEntries(Object.keys(values).map(key => [key, stewardSettingScope(key)])) };
+  return { ok: true, provenance: 'configuration_snapshot', identityAuthority: false, values, tiers, help, omitted, rights, settings: Object.fromEntries(Object.keys(values).map(key => [key, stewardSettingScope(key)])) };
 }
 
 // 提议和按下时都按现有服务复核。与 stewardBackupQueue 同样按实际模型去重，空模型指该服务默认。
@@ -1817,7 +1817,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   const expected = args.expected;
   if (expected != null && (typeof expected !== 'object' || Array.isArray(expected) || Object.keys(expected).length !== keys.length || keys.some(key => !Object.prototype.hasOwnProperty.call(expected, key)))) return stewardFail('invalid_request', 'expected must contain exactly the patch keys');
   // 撤销入口可能从导入的旧历史渲染，不能靠客户端伪造的 action 绕过 confirm 分档。
-  if (args.undo === true && (!expected || keys.some(key => stewardConfigTierFor(key) !== 'free' && !(free && stewardConfigFreely([key]))))) return stewardFail('steward.forbidden', 'receipt undo only accepts free settings with expected current values');
+  if (args.undo === true && (!expected || keys.some(key => stewardConfigTierFor(key) !== 'free') && !(ctx.userPressed === true && stewardConfigFreely(keys) && await stewardOffersUndo(patch, expected)))) return stewardFail('steward.forbidden', 'receipt undo only accepts free settings with expected current values');   // 4.0: what he changed by himself with a free hand can be taken back at every level: the journal knows the very change that the button takes back.
   const targetDefaultProvider = patch.activeProvider ?? config.activeProvider;
   if (Object.prototype.hasOwnProperty.call(patch, 'model') && targetDefaultProvider && targetDefaultProvider !== 'claude-cli') return stewardFail('invalid_request', 'model 是命令行引擎的默认模型。当前使用服务商时，请在模型菜单选择模型并显式设为新任务默认，不能声称改 model 就切换了服务商模型。');
 
@@ -1910,8 +1910,8 @@ async function stewardImplConfigSet(args, ctx, config) {
   // keys/probe/before 三处算完【之后】才塞,免得它被当成一个待写的配置键。
   patch.confirm = true;
   let saved;
-  try { saved = await ConfigPatchHooks.applyConfigPatch(patch, { capture: true, expected, by: confirmKeys.length && !freely || pressed ? 'you:steward' : 'steward' }); }
-  catch (error) { if (error && ['config.conflict', 'model.engine_retired'].includes(error.code)) return stewardFail(error.code, error.message); throw error; }
+  try { saved = await ConfigPatchHooks.applyConfigPatch(patch, { capture: true, expected, by: confirmKeys.length && !freely || pressed ? 'you:steward' : 'steward', stops: now => StewardHooks.noLonger('steward_config_set', args, ctx, config, now) }); }
+  catch (error) { if (error?.code === 'steward.stopped') return error.refusal; if (error && ['config.conflict', 'model.engine_retired'].includes(error.code)) return stewardFail(error.code, error.message); throw error; }
   const next = saved.config;
   const maskedPrevious = stewardMaskedSettings(saved.previous), maskedNext = stewardMaskedSettings(next);
   const before = Object.fromEntries(keys.map(key => [key, maskedPrevious[key]]));
@@ -1931,7 +1931,7 @@ async function stewardImplConfigSet(args, ctx, config) {
     undoRef,
     basis: stewardBasisOf(args),
   });
-  return { ok: true, applied, receipt, tiers: Object.fromEntries(keys.map(k => [k, stewardConfigTierFor(k)])), undoRef };
+  return { ok: true, applied, receipt, tiers: Object.fromEntries(keys.map(k => [k, stewardConfigTierNow(k, stewardRightsLevel(config))])), undoRef };
 }
 
 // ════════════════════════════════════════════════════════════════════════════
