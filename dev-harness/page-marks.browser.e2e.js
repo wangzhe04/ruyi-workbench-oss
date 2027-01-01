@@ -93,6 +93,12 @@ const said = value => JSON.stringify(value).slice(0, 600);
       ok(asked.filter(name => name === 'missions').length === 1 && asked.indexOf('stream') >= 0 && asked.indexOf('stream') < asked.indexOf('missions'), `C 「${title}」 opened: the list is asked for once, after the server knows where one is (${asked})`);
     }
 
+    // The event stream does not come back after a switch (32 clients, a proxy): no receipt, so the list is asked for when that is known, and only once.
+    await fx.cdp.send('Network.setBlockedURLs', { urls: ['*/api/events/stream*'] }); asked.length = 0; await press('翻译'); await fx.waitForEval(`window.state.currentSession?.id === '${ids['翻译']}' || null`, 200);
+    for (let i = 0; i < 60 && !asked.includes('missions'); i++) await sleep(100); await sleep(1200); const alone = [...asked];
+    await fx.cdp.send('Network.setBlockedURLs', { urls: [] }); asked.length = 0; for (let i = 0; i < 100 && !asked.includes('missions'); i++) await sleep(100);
+    ok(alone.filter(name => name === 'missions').length === 1 && asked[0] === 'stream' && asked.includes('missions'), `C2 no stream after the switch: the list is asked for all the same, once, and again when the stream is back (${alone} | ${asked})`);
+
     /* ═════ D ═════ */
     await fx.setLens('steward'); await sleep(2500);
     const rest = await fx.evaluate(`(() => { const all = document.getAnimations().filter(one => one.playState !== 'finished'), his = all.filter(one => one.effect.target?.closest?.('.steward-avatar')); return { state: document.querySelector('.steward-avatar[data-state]')?.dataset.state, endless: all.filter(one => one.effect.getTiming().iterations === Infinity).map(one => one.animationName || one.constructor.name), his: his.map(one => one.animationName) }; })()`);
