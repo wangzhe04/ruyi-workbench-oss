@@ -16,7 +16,7 @@ export function roundsHeld(session, resumable) { return Number(session?.turnSeq)
 
 export function createThreadOpening({ state, repaint, documentRef = globalThis.document, patience = 4000 }) {
   const rowOf = id => { const row = (state.sessions || []).find(item => item && item.id === id); return { id, title: row?.displayTitle || row?.title || '' }; };
-  const say = (name, detail) => documentRef.dispatchEvent(new CustomEvent(name, { detail }));
+  const say = (name, detail) => documentRef.dispatchEvent(new CustomEvent(name, { detail, cancelable: name === 'ruyi:thread-slow' }));
   function hold(on) { for (const which of HELD) { const node = documentRef.querySelector(which); if (node) node.inert = on; } }
   let coming = null;   // 要等的那一次。打开了、输入框还没换手的那一拍也算在内：框里那时还是上一条的话
   function begin(id, seq) {
@@ -27,7 +27,8 @@ export function createThreadOpening({ state, repaint, documentRef = globalThis.d
     clearTimeout(before?.limit); before?.settle(false);
     hold(Boolean(state.currentSession));   // 手上还没有线程：没有会点错的
     say('ruyi:thread-opening', { id });
-    if (state.currentSession) opening.limit = setTimeout(back, patience);
+    const late = () => { if (say('ruyi:thread-slow', { id }) !== false) back(); else opening.limit = setTimeout(late, patience); };   // js/thread-beside.js：管家旁边原来没有线程，就没有可还的那一条
+    if (state.currentSession) opening.limit = setTimeout(late, patience);
     repaint();
   }
   // 不等了，回到手上这条：刚才接着打的字、贴的文件仍是给点过的那条的，和又去点了第三条时一样。

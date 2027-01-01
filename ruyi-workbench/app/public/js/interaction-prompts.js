@@ -20,7 +20,6 @@ import { askedBy, askIntro, declineButton, oneAnswer, protectedNotice } from './
 import { drawQuestion } from './form-fields.js';
 import { answerFailed, sendAnswer } from './ask-card.js';
 import { createAskSeats } from './ask-seats.js';
-import { threadBeside } from './beside.js';
 
 // 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。
 function shownQuestions(queue) {
@@ -191,8 +190,8 @@ function viewingCandidates() {
   if (decisionList) return [...decisionList.querySelectorAll('details.steward-decision[open]:not([data-phase=success]):not([data-phase=settled])')].map(row => row.dataset.sessionId);
   const ids = promptQueue.viewingSessionIds();
   const drawer = document.getElementById('stewardDrawer');
-  const sid = threadBeside() ? String(state.currentSession?.id || '') : drawer && !drawer.hidden && document.documentElement.getAttribute('data-shell-mode') === 'steward' ? String(drawer.dataset.sessionId || '') : '';
-  if (sid && promptQueue.queuedSessionIds().includes(sid)) ids.unshift(sid);
+  const sid = drawer && !drawer.hidden && document.documentElement.getAttribute('data-shell-mode') === 'steward' ? String(drawer.dataset.sessionId || '') : '';
+  if (sid && (!seats.on() || !drawer.closest('[inert]') && drawer.checkVisibility({ visibilityProperty: true })) && promptQueue.queuedSessionIds().includes(sid)) ids.unshift(sid);
   return ids;
 }
 let viewingStream = null;

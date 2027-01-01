@@ -11,7 +11,7 @@ before(async () => { beside = await page.load('beside.js'); domain = await page.
 
 let asked, closed, moved, state, opening, steward, one;
 function build() {
-  page.document.body.replaceChildren(); page.fromIndex(); page.width = 1440;
+  page.document.body.replaceChildren(); page.fromIndex(); page.width = 1440; page.add('button', 'threadNameBtn', '', page.document.querySelector('.app-shell')).tabIndex = 0;   // js/look-talk.js makes it
   html().setAttribute('data-look', 'next'); html().setAttribute('data-shell-mode', 'steward'); html().removeAttribute('data-beside');
   asked = []; closed = []; moved = []; opening = new Map(); steward = true; state = { currentSession: { id: 'a', turnSeq: 1 } };
   const drawer = Object.fromEntries(['openThread', 'closeDrawer', 'isOpen', 'currentSessionId', 'setMount', 'addFiles', 'focusAsk'].map(name => [name, (...given) => { asked.push([name, ...given]); return name === 'currentSessionId' ? 'of the drawer' : false; }]));
@@ -51,10 +51,68 @@ test('a thread that cannot be read: nothing stands there, or the one of before',
 });
 
 test('the workbench goes over to another thread, or has none any more: the board hears of it', async () => {
-  await one.openThread('a'); one.setMoved(id => { moved.push(id); if (!id) one.away(); });
+  const mine = one; await one.openThread('a'); one.setMoved(id => { moved.push(id); if (!id && mine === one) mine.away(); });
   state.currentSession = { id: 'd' }; tell('ruyi:thread-shown'); assert.deepEqual(moved, ['d']);
-  $('threadNameBtn')?.focus(); state.currentSession = null; tell('ruyi:thread-gone');
+  $('threadNameBtn').focus(); state.currentSession = null; tell('ruyi:thread-gone');
   assert.deepEqual([moved.at(-1), one.isOpen(), closed.length], ['', false, 0], 'gone is not shut by the person: he may put the next one there');
+});
+
+test('whoever is at the thread is not put before another one', async () => {
+  const gives = () => one.yields({ auto: true }), box = $('promptInput'), at = (node, type) => node.dispatchEvent(new Event(type, { bubbles: true }));
+  await one.openThread('a');
+  assert.equal(gives(), false, 'nobody is at it');
+  at(box, 'pointerdown'); box.focus(); assert.equal(gives(), true, 'the cursor stands in the empty box, pressed a moment ago');
+  box.value = 'half a'; at(box, 'input'); box.blur(); assert.equal(gives(), true, 'half a sentence, and a look at the talk');
+  box.value = ''; assert.equal(gives(), false, 'sent');
+  box.focus(); page.document.activeElement = box; state.uploading = 1; box.blur(); assert.equal(gives(), true, 'a file is on its way'); state.uploading = 0;
+  at($('fileInput'), 'click'); assert.equal(gives(), true, 'a file is being chosen'); at($('fileInput'), 'cancel'); assert.equal(gives(), false);
+  box.value = 'an old draft'; assert.equal(gives(), false, 'an old draft does not hold the place');
+});
+
+test('the keyboard: it goes to the thread only when it has nowhere to be', async () => {
+  const his = $('stewardComposerInput'), button = page.add('button', 'goThere', '', $('stewardShell'));
+  his.disabled = false; button.tabIndex = 0; button.focus(); const first = one.openThread('b'); await settle(); opening.get('b').done(); await first;
+  assert.equal(page.document.activeElement.id, 'threadNameBtn', 'pressed in his talk: over to the thread');
+  one.closeDrawer(); his.focus(); const second = one.openThread('c'); await settle(); opening.get('c').done(); await second;
+  assert.equal(page.document.activeElement.id, 'stewardComposerInput', 'who writes to him while the thread is read goes on writing');
+  one.closeDrawer(); button.focus(); const third = one.openThread('d'); await settle(); his.focus(); opening.get('d').done(); await third;
+  assert.equal(page.document.activeElement.id, 'stewardComposerInput', 'also who has gone over to his box meanwhile');
+});
+
+test('a thread that takes long: no other one is shown for it, and nothing is said about one that is not there', async () => {
+  const slow = () => page.document.dispatchEvent(new CustomEvent('ruyi:thread-slow', { cancelable: true, detail: { id: 'b' } }));
+  const waiting = one.openThread('b'); await settle(); state.openingThread = { id: 'b' };
+  assert.deepEqual([slow(), $('messages').style.opacity], [false, '0'], 'none stood there: it is waited for');
+  state.openingThread = null; opening.get('b').done(); await waiting;
+  const next = one.openThread('c'); await settle(); state.openingThread = { id: 'c' };
+  assert.equal(slow(), true, 'one stood there: back to it');
+  page.document.dispatchEvent(new CustomEvent('ruyi:thread-opening', { detail: { id: 'b' } })); state.openingThread = null; tell('ruyi:thread-not-created');
+  assert.deepEqual([one.currentSessionId(), one.drawnTalk()?.id, moved.at(-1)], ['b', 'b', 'b'], 'the list marks the one that is shown');
+  opening.get('c').done(); await next; tell('ruyi:thread-shown'); assert.equal(moved.at(-1), 'c', 'it has come after all');
+});
+
+test('the second of two cannot be read and none stood there before: nothing stands there', async () => {
+  void one.openThread('b'); const second = one.openThread('c'); await settle(); opening.get('c').fail(new Error('gone')); await second;
+  assert.deepEqual([moved, one.drawnTalk()?.id], [[''], 'a'], 'not the one that the workbench had last');
+});
+
+test('another thread is opened from elsewhere: it is the one that stands there, and its talk can be seen', async () => {
+  void one.openThread('b'); await settle(); state.openingThread = { id: 'd' };
+  page.document.dispatchEvent(new CustomEvent('ruyi:thread-opening', { detail: { id: 'd' } }));
+  assert.deepEqual([moved.at(-1), one.currentSessionId(), $('messages').style.opacity], ['d', 'd', '']);
+});
+
+test('without room for both nothing comes to lie over his talk by itself', async () => {
+  page.width = 1100;
+  assert.equal(await one.openThread('a', { focus: false }), false); assert.equal(one.isOpen(), false);
+  await one.openThread('a'); assert.equal(one.isOpen(), true, 'somebody has asked for it');
+  steward = false; page.lens('classic'); steward = true; page.lens('steward'); assert.equal(one.isOpen(), false, 'over to him: he is there');
+  await one.openThread('a'); page.document.dispatchEvent(new CustomEvent('steward:new-thread', { detail: {} })); assert.equal(one.isOpen(), false, 'something new is begun with him');
+  await one.openThread('a'); one.away(); one.away();
+  assert.deepEqual([await one.openThread('a', { focus: false }), one.isOpen()], [true, true], 'a page of his is shut: the thread that somebody had opened is there again');
+  one.away(); steward = false; page.lens('classic'); steward = true; page.lens('steward'); assert.equal(await one.openThread('a', { focus: false }), false, 'but not after a walk through the workbench');
+  page.width = 1440; await one.openThread('a', { focus: false }); state.currentSession = { id: 'h', turnSeq: 1 }; await one.openThread('h', { focus: false }); one.away(); page.width = 1100;
+  assert.equal(await one.openThread('h', { focus: false }), false, 'nor one that he had put there himself');
 });
 
 test('a page of his takes its place for a while; shutting it says so', async () => {

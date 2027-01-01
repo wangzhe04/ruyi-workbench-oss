@@ -1,7 +1,7 @@
 'use strict';
 import { isNextLook, LOOK_EVENT } from './look.js';
 import { openLookSettings } from './look-settings.js';
-import { helpersItem, SIDE_DRAWER, sideLiesOver } from './look-talk.js';
+import { helpersItem, SIDE_DRAWER, sideLiesOver } from './look-talk.js'; import { onSight } from './beside.js';
 import { providerModels, bindModelSelect } from './model-catalog.js';
 import { providerForSelectedModel } from './model-protocol-selection.js';
 import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.js';
@@ -1110,6 +1110,7 @@ function switchTab(tab, overview = false) {
 // setSidebarCollapsed / restoreSidebarCollapsed 两个函数、它们写的 .sidebar-collapsed 类与
 // 本机偏好 wcw.sidebarCollapsed、以及 ☰ 与 « 两枚按钮(见 index.html)。
 // 「手机首启默认收起」这件事没有丢:≤980 那一档现在【永远】是图标栏,不需要一个会被记住的偏好。
+onSight(() => { if (isNextLook() && state._rightTier === 'full') applyRightWidth('full', false); });   // beside the steward it is never wider than its column; in the workbench it is again
 globalThis.document?.addEventListener(LOOK_EVENT, () => {
   restoreToolsCollapsed();
   restoreRightWidth();

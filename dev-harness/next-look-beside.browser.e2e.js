@@ -4,7 +4,8 @@
 //   B  two talks beside each other: words, files, the running answer and "stop" belong to the one they were meant for
 //   C  Escape shuts what lies on top, then the thread, and gives the keyboard back to where it came from
 //   D  what the steward hands over by himself: it takes no keyboard, no place somebody writes in, and no column that was shut
-//   E  widths: beside his talk, over it, on a phone
+//   H  what the service hears about it, and what its right side may cover
+//   E  widths: beside his talk; over it, in everything as in the workbench; on a phone
 //   G  who reads in the middle of a long talk stays there when it gets narrower or wider
 //   F  the look of today still has its drawer, and the way from one look to the other and back
 const { createRunner } = require('./lib/harness');
@@ -98,15 +99,55 @@ const { ok } = t;
     ok(await fx.evaluate(BESIDE) === '', 'D3 and not after the person has shut it');
     await press('旧事二'); ok(await beside('旧事二'), 'D4 what the person presses always comes');
 
+    await beside('旧事二'); const spot = await on(`const r = $('promptInput').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }`);
+    for (const kind of ['mousePressed', 'mouseReleased']) await fx.cdp.send('Input.dispatchMouseEvent', { type: kind, ...spot, button: 'left', clickCount: 1 });
+    await hands('旧事一'); await sleep(700); await type('给旧事二'); ok(await fx.evaluate(BESIDE) === ids['旧事二'] && await on(`return $('promptInput').value`) === '给旧事二', 'D5 nor while the cursor has just been put into its empty box: the words go to the thread they are meant for');
+    await on(`$('promptInput').value = ''; $('promptInput').dispatchEvent(new Event('input', { bubbles: true })); window.__real = window.fetch; window.fetch = (at, ...rest) => (String(at?.url || at).includes('${ids['首页']}') ? new Promise(done => setTimeout(done, 1200)).then(() => window.__real(at, ...rest)) : window.__real(at, ...rest)); $('stewardComposerInput').value = ''; return 1`);
+    await press('首页'); await on(`$('stewardComposerInput').focus(); return 1`); await type('abc'); await beside('首页'); await sleep(200); await type('def');
+    ok(await on(`return $('stewardComposerInput').value`) === 'abcdef', 'D6 who writes to him while a thread is read goes on writing');
+    await on(`window.fetch = window.__real; return 1`);
+
+    /* ═════ H what the service hears, what covers what ═════ */
+    await on(`window.__streams = []; window.fetch = (at, ...rest) => { const url = String(at?.url || at); if (url.includes('/api/events/stream')) window.__streams.push(url); return window.__real(at, ...rest); }; return 1`);
+    void run('旧事一', 'ask'); await until('旧事一', 'wait'); await press('旧事一'); await beside('旧事一'); await on(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })); return 1`); await fx.waitForEval(`document.querySelector('#messages .look-asked') ? 1 : null`, 100);
+    const told = () => on(`return new URLSearchParams((window.__streams.at(-1) || '?').split('?')[1]).get('viewing') || ''`);
+    const sees = await fx.waitForEval(`(window.__streams.at(-1) || '').includes('${ids['旧事一']}') || null`, 120).catch(() => null);
+    await on(`$('lookResultBtn').click(); return 1`); await sleep(1500); const covered = await told(); await fx.escape(); await sleep(200);
+    ok(Boolean(sees) && !covered.includes(ids['旧事一']), `H1 a question that is in sight is said to be looked at, one that is covered is not (${[Boolean(sees), covered]})`);
+    await on(`const tray = document.createElement('div'); tray.className = 'bg-tray'; tray.id = 'xTray'; one('.chat-pane').append(tray); return 1`);
+    ok(await on(`const shown = getComputedStyle($('xTray')).display !== 'none'; $('xTray').remove(); return shown`), 'H2 what a thread has running in the background is shown beside him, too');
+    await fx.setLens('classic'); await sleep(300); await fx.evaluate(`localStorage.setItem('wcw.next.rightWidth', 'full'), import('/js/look.js').then(look => { document.dispatchEvent(new Event(look.LOOK_EVENT)); return true; })`); await sleep(300);
+    const wide = await on(`return one('.app-shell').classList.contains('tools-fullscreen')`); await fx.setLens('steward'); await beside('旧事一'); await on(`if (!one('.app-shell').classList.contains('tools-open')) $('lookResultBtn').click(); return 1`); await sleep(300);
+    const pane = await on(`const a = $('toolPane').getBoundingClientRect(), b = one('.app-shell').getBoundingClientRect(); return [seen($('toolPane')), a.left >= b.left - 1, a.right <= b.right + 1, seen($('stewardComposerInput'))].join()`);
+    ok(wide && pane === 'true,true,true,true', `H3 the right side at its widest in the workbench stays in the column here (${[wide, pane]})`);
+    await fx.evaluate(`localStorage.setItem('wcw.next.rightWidth', '392'), import('/js/look.js').then(look => { document.dispatchEvent(new Event(look.LOOK_EVENT)); return true; })`); await fx.escape(); await press('旧事二'); await beside('旧事二');
+
     /* ═════ E widths ═════ */
+    const onLine = () => on(`document.querySelector('${line('旧事二')}').focus(); return 1`); await onLine();   // where a hand leaves the keyboard after a press
     const place = () => on(`const box = node => { const r = node.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); }, out = [...one('.app-shell').querySelectorAll('button, p, h1, h2, textarea, .bubble')].filter(seen).filter(node => { const r = node.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < box(one('.app-shell'))[0] - 1); }).map(node => node.id || node.className);
       return { shell: box(one('.app-shell')), talk: box($('stewardComposer')), his: seen($('stewardFeed')), box: box(one('.look-box') || $('promptInput')), out, wide: document.documentElement.scrollWidth - innerWidth, shut: seen($('lookShutBtn')) }`);
     for (const [width, height, apart] of [[1720, 900, true], [1440, 900, true], [1181, 800, true], [1100, 800, false], [800, 700, false], [375, 740, false]]) {
       await fx.resize(width, height); await sleep(350); const now = await place();
       ok(now.his === apart && (!apart || now.shell[0] >= now.talk[2] && now.shell[2] - now.shell[0] >= 359) && now.shell[2] === width && now.shell[3] === height && !now.out.length && now.wide <= 0 && now.shut, `E ${width}: ${apart ? 'beside his talk, both in sight' : 'it lies over his talk'}, nothing cut off, and a way out (${JSON.stringify(now)})`);
     }
+    // Over his talk it is the workbench in everything: the same places, the same words. Only the way out is there in addition, at the right end of the line; 过程 and 成果 move aside for it.
+    const marks = () => on(`const box = node => { const r = node.getBoundingClientRect(); return (/^look(Process|Result)Btn$/.test(node.id) ? [r.top, r.width, r.height] : [r.left, r.top, r.right, r.bottom]).map(Math.round).join(); }; return ['#threadNameBtn', '.look-here', '.look-here .look-state', '#lookProcessBtn', '#lookResultBtn', '#messages', '#promptInput', '.look-say [data-chip="model"]', '.look-say > .look-room', '#secondFolderLine', '#railOpenBtn', '#newSessionBtn'].map(s => s + ' ' + (seen(one(s)) ? box(one(s)) + (/Btn$/.test(s) ? ' ' + getComputedStyle(one(s)).fontSize : '') : 'away')).join(' | ') + ' ' + (() => { const r = $('newSessionBtn').getBoundingClientRect(); return !seen($('newSessionBtn')) || $('newSessionBtn').contains(document.elementFromPoint(r.right - 3, r.top + r.height / 2)) ? '' : 'the button of the list is covered'; })()`);
+    for (const width of [1100, 900, 800, 375]) {
+      await fx.resize(width, 760); await sleep(300); if (!(await fx.evaluate(BESIDE))) { await press('旧事二'); await beside('旧事二'); await sleep(200); } await onLine();
+      const here = await marks(); await fx.setLens('classic'); await sleep(400); const there = await marks(); await fx.setLens('steward'); await sleep(300);
+      ok(here === there, `E1 ${width}: as in the workbench (${here === there ? 'the same' : here + ' :: ' + there})`);
+      ok(await fx.evaluate(BESIDE) === '' && await on(`return seen($('stewardFeed')) && seen($('stewardComposerInput'))`), `E1b ${width}: over to him, and his talk is there, not the thread`);
+    }
+    await press('旧事二'); await beside('旧事二');
     await on(`$('lookShutBtn').click(); return 1`); await beside(''); ok(await on(`return seen($('stewardFeed'))`), 'E2 shut on a phone: his talk is there');
     await fx.resize(1100, 800); await hands('旧事一'); await sleep(600); ok(await fx.evaluate(BESIDE) === '', 'E3 where it would lie over his talk nothing comes by itself');
+    await fx.resize(1440, 900); await press('旧事一'); await beside('旧事一'); await hands('旧事二'); await sleep(600); ok(await fx.evaluate(BESIDE) === ids['旧事一'], 'E4b he does not put another thread before a thread that asks something');
+    await press('首页'); await beside('首页'); await hands('旧事二'); await beside('旧事二'); await on(`$('stewardComposerInput').value = ''; $('stewardComposerInput').focus(); return 1`); await type('ab'); await fx.resize(1100, 800); await sleep(400); await type('cd');
+    const kept = [await fx.evaluate(BESIDE), await on(`return seen($('stewardComposerInput')) && $('stewardComposerInput').value`)];
+    ok(kept.join() === ',abcd', `E4 the window gets narrower while somebody writes to him: he stays, the thread goes (${kept})`);
+    await fx.resize(1440, 900); ok(await beside('旧事二'), 'E5 and with room for both it is there again');
+    await fx.resize(1100, 800); await press('旧事二'); await beside('旧事二'); await on(`$('newSessionBtn').click(); return 1`); await sleep(300);
+    ok(await on(`return seen($('stewardComposerInput')) && document.activeElement.id`) === 'stewardComposerInput', `E6 something new is begun with him: his box is there and has the keyboard (${await at()})`);
 
     /* ═════ F the two looks ═════ */
     await fx.resize(1440, 900); await press('首页'); await beside('首页');

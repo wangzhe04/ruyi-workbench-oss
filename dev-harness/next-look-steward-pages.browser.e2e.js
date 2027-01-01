@@ -159,7 +159,8 @@ function lists(ids) {
 
     /* the old look */
     await fx.resize(1440, 900); await open('#lookHis-memory'); await at('memory');
-    await fx.evaluate(`import('/js/look.js').then(look => { look.applyLook(false); return true; })`);
+    await fx.request('POST', '/api/config', { newLook: false });   // saved, as a choice in Settings is: the page reads the configuration again whenever Settings open
+    await fx.evaluate(`window.state.config.newLook = false, import('/js/look.js').then(look => { look.applyLook(false); return true; })`);
     await until(`document.documentElement.getAttribute('data-look') !== 'next'`);
     ok((await homes()).join() === before.join() && !(await read(() => document.querySelector('#lookHisWords, #lookHis, .look-his-menu, .has-page'))), 'O1 back in the old look all of it is in Settings again');
     await fx.evaluate(`document.querySelector('[data-pocket="agreed"]').click(), true`);
@@ -168,7 +169,7 @@ function lists(ids) {
     await fx.evaluate(`document.getElementById('openSettingsBtn').click(), true`); await until(`!document.getElementById('settingsModal').classList.contains('hidden')`); await fx.evaluate(`document.querySelector('#settingsTabs [data-stab="steward"]').click(), true`);
     await until(`document.querySelectorAll('#cfgStewardGroupSchedule .steward-schedule-row').length === 2`); await fx.evaluate(`[...document.querySelectorAll('.steward-schedule-row')][0].querySelectorAll('.steward-schedule-act')[3].click(), true`);
     await until(`document.querySelector('.steward-schedule-run-open')`); await fx.evaluate(`document.querySelector('.steward-schedule-run-open').click(), true`);
-    ok(await until(`document.getElementById('settingsModal').classList.contains('hidden') && document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`), 'O2b a thread out of the recent runs of a task is seen in the old look, too');
+    ok(await until(`document.getElementById('settingsModal').classList.contains('hidden') && document.documentElement.getAttribute('data-look') !== 'next' && document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`), 'O2b a thread out of the recent runs of a task is seen in the old look, too');
     ok(PAGES.every(name => zh['look.his.' + name]), 'O3 every page has a name');
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }

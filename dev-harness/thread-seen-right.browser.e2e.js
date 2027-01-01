@@ -60,7 +60,7 @@ const { ok } = t;
     await real('#lookShutBtn');
     ok(await until(async () => !(await onRight('翻译'))) && await news('翻译', at), `I4 to shut it is no look at what the steward has put there meanwhile (${await bold()})`);
     // Narrower a thread lies over his talk: what the steward puts there does not come by itself.
-    await page.press('首页'); await until(() => onRight('首页')); await fx.resize(1100, 800); await sleep(300);
+    await real(`#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title`); await until(() => onRight('首页')); await fx.resize(1100, 800); await sleep(300);   // a real press: the keyboard stands in the list, not in his box
     await stewardPuts('检查'); at = await round('检查');
     ok(await news('检查', at) && await onRight('首页'), `I5 in a narrower window it does not take the place of what the person reads: news (${await bold()})`);
     await page.press('检查');
