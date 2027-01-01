@@ -86,15 +86,16 @@ async function storeThreadMemories(sessionId, changes, cwd, registry) {
 }
 
 // ── The two tools of the steward ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// May he do it now? In this ONE place; the rights of the steward (three levels) will decide here.
-//   'do'   the person pressed the button, or he opens the thread himself and gives it what it needs from the start.
-//   'ask'  the person has to ask for it in this very message (checked apart, 13p1), else it becomes a button.
+// May he do it now? In this ONE place, by the line 'memory' of his rights (06i STEWARD_RIGHTS).
+//   'do'     the person pressed the button; he opens the thread himself and gives it what it needs from the start; or the person lets him choose ('free').
+//   'ask'    the person has to ask for it in this very message (checked apart, 13p1), else it becomes a button.
+//   'press'  'careful': a button each time.
 // What he read from outside in the same turn is held before this: 13g STEWARD_TAINT_GATED_TOOLS for the tool; a list that goes along with a new thread or a
 // message is left out then, also when the person presses the button for the thread: that button does not say what is in the list.
-const stewardMemoryAct = (config, ctx) => (ctx && (ctx.userPressed === true || ctx.opening === true) ? 'do' : 'ask');
+const stewardMemoryAct = (config, ctx) => (stewardRight('memory', stewardRightsLevel(config), { pressed: ctx?.userPressed === true }) === 'do' ? 'do' : stewardRightsLevel(config) === 'careful' ? 'press' : ctx?.opening === true ? 'do' : 'ask');
 const STEWARD_MEMORY_SKIPPED = Object.freeze({ excluded_by_person: '用户说过不给这条线程,只有他自己能在线程的「记忆」里点「还是给它」', pinned_by_person: '这是用户自己加的,你拿不掉', not_pinned: '本来就没有专门给它',
   fixed_by_person: '这条线程的记忆是用户亲手选定的,你不能加', memory_off: '用户把这条线程的记忆关掉了', too_many: '这条线程的记忆已经满了', not_found: '没有这条记忆,或者它过期了、是别的项目的、像密码', not_changed: '已经是这样了', changed_meanwhile: '这条线程刚被撤回过,没有改成',
-  read_from_outside: '这一回合读过外部内容,没有替这条线程加记忆', ask_first: '记忆没有加:给一条已有的线程加记忆要用户点头。要加就用 steward_thread_memory_set 做成按钮交给他', not_delivered: '话没有递到,记忆也就没有加', unreadable: '这次没能读到记忆,一条都没加' });
+  read_from_outside: '这一回合读过外部内容,没有替这条线程加记忆', ask_first: '记忆没有加:这要用户点头。要加就用 steward_thread_memory_set 做成按钮交给他', not_delivered: '话没有递到,记忆也就没有加', unreadable: '这次没能读到记忆,一条都没加' });
 const stewardMemorySkipped = (id, reason) => ({ id: String(id || ''), reason, note: STEWARD_MEMORY_SKIPPED[reason] || '' });
 const stewardMemoriesLeftOut = (wanted, reason) => ({ given: [], skipped: wanted.slice(0, 12).map(row => stewardMemorySkipped(row && row.id, reason)) });
 
@@ -148,7 +149,7 @@ async function stewardImplThreadMemories(args, ctx, config) {
 
 // Did the person ask for these changes, or press the button for them? null: yes. Else what 13p1 found.
 async function stewardMemoryNotAsked(steps, sessionId, quote, ctx, config) {
-  if (stewardMemoryAct(config, ctx) !== 'ask') return null;
+  const may = stewardMemoryAct(config, ctx); if (may !== 'ask') return may === 'do' ? null : { asked: false };
   const says = act => steps.filter(step => step.act === act).map(step => step.says), check = await StewardHooks.userAskedFor(ctx, quote, { kind: 'memory', sessionId, give: says('give'), take: says('take') });
   return check.asked ? null : check;
 }
@@ -175,7 +176,7 @@ async function stewardImplThreadMemorySet(args, ctx, config) {
   if (!given.length && !takenBack.length) return stewardFail('not_changed', '什么都没改,原因见 skipped。如实告诉用户,不要重试', { sessionId: session.id, skipped });
   const undoRef = { kind: 'thread_memory', sessionId: session.id, before };
   stewardAppendDecision({ tool: 'steward_thread_memory_set', pressed: ctx?.userPressed, args: { give: given.map(row => row.id), take: takenBack.map(row => row.id) }, targetSessionId: session.id,
-    permissionMode: stewardThreadPermissionMode(head, config), mayAct: 'user', undoRef, basis: stewardBasisOf(args) });
+    permissionMode: stewardThreadPermissionMode(head, config), mayAct: ctx?.userPressed === true || stewardMemoryAct(config, ctx) !== 'do' ? 'user' : 'auto', undoRef, basis: stewardBasisOf(args) });
   return { ok: true, sessionId: session.id, given, takenBack, ...(skipped.length ? { skipped } : {}), count: (await threadMemoryView(after, config)).count, undoRef };
 }
 // What a button of his would change in the memories of a thread, one row each (13p puts them on it): the words come from the store, not from him. But for his

@@ -562,7 +562,7 @@ function stewardHeardBefore(ctx) {
 }
 // What lasts asks at 'free' also when he has heard it from a thread that has read outside (13g and 13p).
 function stewardLastingHeard(toolName, ctx, config) {
-  return ['steward_config_set', 'steward_memory_write', 'steward_schedule_create', 'steward_schedule_resume'].includes(toolName) ? stewardTurnHeardOutside(ctx, config, true) : [];
+  return ['steward_config_set', 'steward_memory_write', 'steward_thread_memory_set', 'steward_schedule_create', 'steward_schedule_resume'].includes(toolName) ? stewardTurnHeardOutside(ctx, config, true) : [];
 }
 // What he had read when he gave the answer before this one.
 function stewardAnswerBefore(ctx) { return (ctx?.session?.messages || []).findLast(m => m?.role === 'assistant' && Number(m.turnSeq) < Number(ctx.session.turnSeq))?.steward; }

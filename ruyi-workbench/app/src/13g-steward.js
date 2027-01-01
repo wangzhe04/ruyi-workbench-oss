@@ -260,6 +260,12 @@ async function stewardRunsElsewhere(places, head, config, toolName, input) {
   } catch { return true; }
 }
 
+// Does a text name the service of Ruyi itself (12 httpRequestTargetsWorkbench)? A command that reaches it is taken for the person's own page, and that page changes his rights.
+function stewardNamesOwnServer(text) {
+  for (const [, host, port] of String(text || '').matchAll(/(?:^|[\s"'`=(@/])(\[[0-9a-f:.]+\]|[\w.-]+):(\d{2,5})(?!\d)/gi)) if (httpRequestTargetsWorkbench(`http://${host}:${port}/`)) return true;
+  return false;
+}
+
 // ── 4.0: how far he may go (06i STEWARD_RIGHTS) ──
 // Which line of the table a tool stands on. What is not here goes by its own rules at every level: whatever only reads, his own notes, what was
 // agreed with the person (13o1), a word to the person (notify), and a draft that nobody has stored.
@@ -267,7 +273,7 @@ const STEWARD_TOOL_ACTS = Object.freeze({
   ...Object.fromEntries(['steward_thread_new', 'steward_quick_ask', 'steward_thread_continue', 'steward_thread_note', 'steward_thread_rename', 'steward_thread_prioritize',
     'steward_thread_stop', 'steward_run_action', 'steward_skill_toggle', 'steward_thread_permission', 'steward_schedule_create', 'steward_schedule_pause',
     'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete'].map(tool => [tool, 'carry'])),
-  steward_thread_workspace: 'folder', steward_config_set: 'settings', steward_decide: 'allow',
+  steward_thread_workspace: 'folder', steward_config_set: 'settings', steward_decide: 'allow', steward_thread_memory_set: 'memory',
 });
 // Letting a thread do more is judged in 13k: only there it is known whether a level is more or less than now. Changing the rules of privacy goes by the
 // person's own words in this very message, at every level (13l).
@@ -616,7 +622,7 @@ async function noteChangedThreadReads(session) {
 // 消费者(13-http-router 的路由链、13-http-router 的关服收尾、116c 的管家工具 handler)全程只看
 // StewardHooks.*,从不直接依赖 13g —— 这就是「不新增前向边」的落地方式。
 Object.assign(StewardHooks, {
-  rightStops: stewardRightStops,
+  rightStops: stewardRightStops, ownServer: stewardNamesOwnServer,
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
   threadHistorySearch: (args, ctx) => threadSearchTool('threads_search', { includeClosed: true, ...args }, ctx),
