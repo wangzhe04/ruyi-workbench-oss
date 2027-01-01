@@ -108,6 +108,21 @@ test('stop: silent at once, no model, no thread; mouse and keyboard are let go; 
   let give; const late = page({ aimed: () => new Promise(done => { give = done; }) }); await late.it.listen(); await late.say('把标题改短'); await late.say('停', { partial: '停' }); give({ to: 'here' }); await late.settle(); assert.deepEqual(late.did('here'), []);
 });
 
+test('a stop under its own voice: the words in front of it are its own, and a scrap of words is given to nobody and not forgotten either', async () => {
+  const READ = '第三季度的合计是一百二十万元。', p = page({ reads: READ }); await p.it.listen(); await p.say('120等一下。', { partial: '120等一下。' });
+  assert.deepEqual(p.did('quiet'), [[]]); assert.deepEqual([...p.did('aim'), ...p.did('here'), ...p.did('resume')], []);
+  const late = page({ reads: READ }); await late.it.listen(); await late.say('合计停一下把标题改短', { partial: '合计停一下' }); assert.deepEqual(late.did('here'), [['把标题改短']]);
+  const q = page({ reads: READ }); await q.it.listen(); await q.say('白岁。', { silent: true }); assert.deepEqual([...q.did('aim'), ...q.did('here'), ...q.did('resume')], [], 'it stays silent'); assert.equal(q.words, '白岁。'); assert.deepEqual(q.line.acts.map(act => act.label), ['talk.itWas', 'talk.readOn']);
+  await q.press('talk.readOn'); assert.deepEqual(q.did('resume'), [[]]);
+  const asks = page({ reads: '要几张图？', waits: 'question' }); await asks.it.listen(); await asks.say('八十'); assert.equal(asks.did('here').length, 1, 'an answer to a question is one');
+});
+
+test('keys, a fan, music: what the recognizer writes for them is no sentence, and the reading goes on', async () => {
+  const p = page(); await p.it.listen(); for (const text of ['.', 'The.', 'I.']) await p.say(text); assert.deepEqual([...p.did('aim'), ...p.did('here')], []); assert.equal(p.words, '');
+  const q = page({ reads: '标题已经改短了。' }); await q.it.listen(); await q.say('Yeah.', { partial: 'The.' }); assert.deepEqual(q.did('aim'), []); assert.deepEqual(q.did('resume'), [[]]);
+  const asked = page({ reads: '要不要我把图也换掉？' }); await asked.it.listen(); await asked.say('嗯。'); assert.equal(asked.did('here').length, 1, 'behind a question it is an answer');
+});
+
 test('its own voice does not stop it for long, and after two times not at all', async () => {
   const p = page({ reads: '三张表合好了，一共一百二十行。' }); await p.it.listen();
   await p.say('一共一百二十行'); assert.deepEqual(p.did('resume'), [[]]); assert.deepEqual(p.did('aim'), []);

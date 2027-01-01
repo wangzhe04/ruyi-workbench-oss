@@ -52,9 +52,19 @@ export function calledBy(text, { name = '', sounds = {} } = {}) {
   return { rest: after.replace(/^[\s\p{P}\p{S}]+/u, '').trim() };
 }
 
+// Numbers are read aloud one way and written down another: 一百二十万, 120万.
+const DIGITS = '零一二三四五六七八九', TENS = { 十: 10, 百: 100, 千: 1000 };
+export const numbers = text => text.replace(/百分之/gu, '').replace(/[零〇一二两三四五六七八九十百千]+/gu, run => {
+  if (!/[十百千]/u.test(run)) return [...run].map(sign => (sign === '两' ? 2 : sign === '〇' ? 0 : DIGITS.indexOf(sign))).join('');
+  let all = 0, digit = 0; for (const sign of run) { if (TENS[sign]) { all += (digit || 1) * TENS[sign]; digit = 0; } else digit = sign === '两' ? 2 : Math.max(0, DIGITS.indexOf(sign)); }
+  return String(all + digit);
+});
+// No word at all: what this recognizer writes for keys, a fan, music (measured: . The. I. Yeah. 그. 嗯。). reads: it is reading aloud, and a 嗯 meanwhile is no sentence.
+export const isNoise = (text, reads = false) => /^(?:the|i|그)?$/u.test(bare(text)) || reads && /^(?:yeah|嗯+|呃+|啊+|哦+|um+|uh+|hm+)$/u.test(bare(text));
+
 // Is this Ruyi's own voice, heard by the microphone? read: what was read aloud a moment ago.
-export function isEcho(text, read) {
-  const said = bare(text), own = bare(read);
+export const isEcho = (text, read) => echoes(bare(text), bare(read)) || echoes(numbers(bare(text)), numbers(bare(read)));
+function echoes(said, own) {
   if (said.length < 2 || !own) return false;
   if (own.includes(said)) return true;
   if (said.length < 6) return false;
