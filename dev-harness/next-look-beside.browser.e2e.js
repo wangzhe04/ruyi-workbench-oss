@@ -112,6 +112,11 @@ const { ok } = t;
     ok(long.slice(0, 2).join() === zh['hl.file.loading'] + ',true' && long[2].includes('翻译') && await fx.evaluate(BESIDE) === '' && !(await on(`return one('.look-coming')`)), `D7 a thread that takes long says so, and can be shut with the mouse (${long})`);
     await on(`window.fetch = window.__real; return 1`);
 
+    await press('旧事一'); await beside('旧事一');
+    await on(`window.fetch = (at, ...rest) => (String(at?.url || at).includes('${ids['首页']}?view') ? new Promise(done => setTimeout(done, 5500)).then(() => window.__real(at, ...rest)) : window.__real(at, ...rest)); return 1`);
+    await press('首页'); await sleep(4600); const given = await fx.evaluate(BESIDE); await press('旧事一'); await sleep(2000);
+    ok(given === ids['旧事一'] && await fx.evaluate(BESIDE) === ids['旧事一'], 'D8 a thread that took too long does not take the place of the one that was pressed after it'); await on(`window.fetch = window.__real; return 1`);
+
     /* ═════ H what the service hears, what covers what ═════ */
     await on(`window.__streams = []; window.fetch = (at, ...rest) => { const url = String(at?.url || at); if (url.includes('/api/events/stream')) window.__streams.push(url); return window.__real(at, ...rest); }; return 1`);
     void run('旧事一', 'ask'); await until('旧事一', 'wait'); await press('旧事一'); await beside('旧事一'); await on(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })); return 1`); await fx.waitForEval(`document.querySelector('#messages .look-asked') ? 1 : null`, 100);

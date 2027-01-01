@@ -115,6 +115,14 @@ test('without room for both nothing comes to lie over his talk by itself', async
   assert.equal(await one.openThread('h', { focus: false }), false, 'nor one that he had put there himself');
 });
 
+test('one that took too long is given up; who then presses the one that stands there keeps it', async () => {
+  await one.openThread('a'); await one.openThread('a'); assert.equal(opening.size, 0, 'the one that stands there is not read again');
+  void one.openThread('b'); await settle(); state.openingThread = { id: 'b' };
+  page.document.dispatchEvent(new CustomEvent('ruyi:thread-slow', { cancelable: true, detail: { id: 'b' } })); page.document.dispatchEvent(new CustomEvent('ruyi:thread-opening', { detail: { id: 'a' } })); state.openingThread = null; tell('ruyi:thread-not-created');
+  await one.openThread('a', { focus: false }); await settle(); assert.deepEqual([...opening.keys()], ['b'], 'nobody has pressed anything');
+  await one.openThread('a'); await settle(); assert.deepEqual([...opening.keys()], ['b', 'a'], 'asked for again: what was asked for before counts no more');
+});
+
 test('words typed in the workbench are an old draft beside him, and a box to tick is no writing', async () => {
   const gives = () => one.yields({ auto: true }), box = $('promptInput'), say = text => { box.value = text; box.dispatchEvent(new Event('input', { bubbles: true })); };
   await one.openThread('a'); steward = false; page.lens('classic'); say('half a'); steward = true; page.lens('steward'); assert.equal(gives(), false);

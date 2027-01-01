@@ -36,7 +36,8 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   const shell = doc?.querySelector('.app-shell'), ask = () => doc.querySelector('#messages > .look-asking .look-asked'), box = () => $('promptInput');
   // wanted: asked for here and not read yet. stood: the thread that stood there before it, '' when there was none. person: it stands there because somebody asked for it.
   // under: such a thread, while a page of his has taken its place.
-  let opener = null, wanted = '', stood = '', under = '', person = false, drafts = null, closed = () => {}, moved = () => {};
+  // late: one that took too long and was given up may still come.
+  let opener = null, wanted = '', stood = '', under = '', person = false, late = false, drafts = null, closed = () => {}, moved = () => {};
   const open = () => String(state.currentSession?.id || ''), current = () => String(wanted || state.openingThread?.id || open());
   const veil = on => { const talk = $('messages'); if (talk) talk.style.opacity = on ? '0' : ''; if (!on) doc.querySelector('.look-coming')?.remove(); };   // the thread that the workbench had before was not in sight: it does not flash up
   const mark = on => {
@@ -71,7 +72,10 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
     const opening = state.openingThread, coming = !wanted && opening?.id === id ? opening.done : null, there = wanted ? wanted === id : !opening && open() === id;
     if (!there) { wanted = id; typed = ''; if (!stood) veil(true); }
     mark(true);
-    if (there) { if (came && focus) land(at); return Promise.resolve(true); }
+    if (there) {
+      if (late && focus) void Promise.resolve().then(() => openSession(id)).catch(() => {});   // somebody wants this one: the late one does not take its place any more
+      if (came && focus) land(at); return Promise.resolve(true);
+    }
     return Promise.resolve().then(() => coming || openSession(id)).then(() => open() === id, error => { toast(apiErrText(error), 'err'); return false; }).then(ok => {
       if (wanted !== id) return false;   // another one was asked for meanwhile
       wanted = ''; veil(false);
@@ -108,10 +112,10 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   // js/thread-opening.js. Another thread is opened from elsewhere, or one has taken too long and the workbench goes back to the one before: the one asked for here is not waited for any more.
   // Where none stood before there is nothing to go back to: its name stays, and it is waited for.
   const letGo = () => { typed = ''; if (wanted) { wanted = ''; veil(false); } };
-  doc.addEventListener('ruyi:thread-creating', letGo);
+  doc.addEventListener('ruyi:thread-creating', letGo); doc.addEventListener('ruyi:thread-shown', () => { late = false; });
   doc.addEventListener('ruyi:thread-opening', ({ detail }) => { const id = String(detail?.id || ''); if (!isNextLook() || id === wanted) return; letGo(); if (id && state.openingThread?.id === id) moved(id); });
   doc.addEventListener('ruyi:thread-slow', event => {
-    if (!wanted || stood || !threadBeside()) return;
+    if (!wanted || stood || !threadBeside()) { late = true; return; }
     event.preventDefault(); if (doc.querySelector('.look-coming')) return;
     const line = el('p', 'look-coming'); line.textContent = t('hl.file.loading'); line.setAttribute('role', 'status'); $('messages').before(line);
   });

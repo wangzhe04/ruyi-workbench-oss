@@ -279,7 +279,7 @@ function holdBeside(drawer, column, steward, id, focus) {
   column.hidden = true; delete column.dataset.collapsed;
   if (!steward) return false;   // it is held while the person is in the workbench, and stands there again afterwards
   if (!id || stewardPageOpen()) { drawer.away(); return false; }
-  if (!drawer.isOpen() || drawer.currentSessionId() !== id) void drawer.openThread(id, { focus });
+  if (focus || !drawer.isOpen() || drawer.currentSessionId() !== id) void drawer.openThread(id, { focus });   // focus: somebody has pressed it, also when it stands there already
   return true;
 }
 // What the foot of the new list and its "seen" ask of the service.
