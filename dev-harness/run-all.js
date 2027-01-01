@@ -433,7 +433,7 @@ function failLines(s) {
 }
 
 async function main() {
-  // 开跑前的全局收尸【保留不带范围】:此刻还没有任何车道在跑,收的是上一轮(或手工单跑)漏下的。
+  // 开跑前的全局收尸【保留不带范围】:收的是上一轮(或手工单跑)漏下、已经没人管的；别的工作树正开着的浏览器不碰(见 lib/browser-cleanup.js)。
   // 107-F9b 之后,run-all 里不带范围的收尸只许有这一处 —— unit/browser-profile-scope.test.js 钉着。
   stopRuyiTestBrowsers();
   // 129i(49 号文;用户 2026-09-20 拍板「排进」):进程收完了,再把【陈年的夹具目录】扫一遍。
