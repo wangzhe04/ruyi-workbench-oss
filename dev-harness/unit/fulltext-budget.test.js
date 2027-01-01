@@ -39,7 +39,7 @@ test('thread rail renders unmeasured deadlines distinctly from a measured zero',
  const page=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/public/js/session-experience.js'),'utf8'),render=functionBlock(page,'searchNoticeText')+'\n'+functionBlock(page,'renderSessions');
  // 150 号文 U11:说明的判据搬进了纯函数模块 session-search-state.js(renderSessions 从那里 import),vm 视图把它一并递进去。
  const {sessionSearchNotices}=await import(require('node:url').pathToFileURL(path.join(__dirname,'../../ruyi-workbench/app/public/js/session-search-state.js')).href);
- const node={};const view={railRenderer:null,$:()=>node,t:(key,values)=>key+(values?JSON.stringify(values):''),sessionSearchQuery:()=>out.query,sessionSearchState:out,sessionSearch:{current:()=>view.sessionSearchState},sessionSearchNotices};
+ const node={};const view={railRenderer:null,isNextLook:()=>false,$:()=>node,t:(key,values)=>key+(values?JSON.stringify(values):''),sessionSearchQuery:()=>out.query,sessionSearchState:out,sessionSearch:{current:()=>view.sessionSearchState},sessionSearchNotices};
  vm.runInNewContext(render+'\nrenderSessions();',view);
  a.equal(node.textContent,'session.searchProgressUnavailable');
  view.sessionSearchState={query:out.query,coverage:{phase:'idle',indexedSessions:0,sessions:400}};

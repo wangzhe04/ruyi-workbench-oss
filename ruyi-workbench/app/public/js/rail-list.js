@@ -4,7 +4,7 @@ import { popover } from './popover.js';
 import { clockOf, sinceOf } from './look-time.js';
 import { threadShownTitle } from './thread-facts.js';
 import { createHand, createKeys, menuKeys } from './rail-hand.js';
-import { PART, IN_SIGHT, dayOf, folderKey, folderNames, grow, idsIn, needFolder, place, without, worstOf } from './rail-order.js';
+import { PART, IN_SIGHT, dayOf, enter, folderKey, folderNames, grow, idsIn, needFolder, place, without, worstOf } from './rail-order.js';
 
 // The list on the left in the new look (4.0), drawn: 「now」 on top, below it by day or by folder; a task is one line that opens; each thread in one place
 // (rail-order.js). While the person's hand is in the list (rail-hand.js) the lines stay where they are and only what they say changes.
@@ -46,16 +46,16 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
     if (!entry.second) { entry.second = el('p', 'rail-more'); entry.head.after(entry.second); }
     write(entry.second, text || '\u00a0'); set(entry.second, 'title', text);
   }
-  // selected: the thread that is open. two, kid, gone: how it stands in the list (a line found by search has none of these).
-  function dress(li, row, selected, { two = false, kid = false, gone = false, task = '' } = {}) {
+  // selected: the thread that is open. two, kid, gone: how it stands in the list (a line found by search has none of these). guess: search found it by what it is about.
+  function dress(li, row, selected, { two = false, kid = false, gone = false, task = '', guess = false } = {}) {
     const entry = worn.get(li) || wear(li), { title, sign, said, tick, place } = entry, { mark, word, need } = wordOf(row), kind = kindOf(row), pinned = pinnedOf(row), id = String(row.sessionId);
-    entry.how = { two, kid, gone, task };
+    entry.how = { two, kid, gone, task, guess }; entry.row = row;
     const here = Boolean(selected) && String(selected) === id, name = title.textContent, about = String((mark ? aboutOf(row, mark) : '') || '').replace(/\s+/g, ' ').trim(), { done = 0, milestonesTotal: of = 0 } = row.mission || {};
     const since = kind ? sinceOf(kind === 'fail' ? row.updatedAt : row.since, t) : '', when = clock(row.updatedAt), steps = kind === 'run' && of > 0 ? `${done}/${of}` : '', label = word ? t(word) : '';
-    // What one sees at the end of the line: since when it waits; how far it has come or how long it runs; that it stands in line; that it failed; else when it was used.
-    const short = { wait: [label, since], run: [steps || since || label], queue: [label], fail: kind ? [label] : [label, when] }[mark] || (word && !word.endsWith('.done') && !word.endsWith('.stopped') ? [label] : [when]), text = short.filter(Boolean).join(' ');
+    // What one sees at the end of the line: since when it waits; how far it has come or how long it runs; that it stands in line; that it failed or was stopped halfway; else when it was used.
+    const short = { wait: [label, since], run: [steps || since || label], queue: [label], fail: kind ? [label] : [label, when] }[mark] || (word && !word.endsWith('.done') ? [label, word.endsWith('.stopped') ? when : ''] : [when]), text = short.filter(Boolean).join(' ');
     const health = entry.head.querySelector(':scope > .steward-health-badge'), folder = names.get(folderKey(row.cwd)) || '', picked = pick.has(id);
-    const spoken = [label, [since, steps].filter(Boolean).join(' ') || when || agoOf(row)].filter(Boolean).join(' '), full = [spoken, two ? about : '', health?.textContent, pinned ? t('rail.pinned') : '', picked ? t('rail.pick.chosen') : ''].filter(Boolean).reduce((all, one) => t('rail.rowName', { title: all, word: one }), name);
+    const spoken = [label, [since, steps].filter(Boolean).join(' ') || when || agoOf(row)].filter(Boolean).join(' '), full = [spoken, two ? about : '', health?.textContent, pinned ? t('rail.pinned') : '', picked ? t('rail.pick.chosen') : ''].filter(Boolean).reduce((all, one) => t('rail.rowName', { title: all, word: one }), guess ? t('session.searchRelatedRow', { title: name }) : name);
     const points = [[name, task, folder].filter(Boolean).join(' · '), entry.base, two ? '' : about].filter(Boolean).join('\n'), sees = mark || (pinned && !kid ? 'pin' : '');
     const says = [text, full, points, sees, kind, need, here, two, kid, gone, about, where.has(id), picked, health?.title].join('\u0001');
     if (entry.says === says) return li;
@@ -93,7 +93,7 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
     });
     if (part.kind === 'only') { set(entry.section, 'aria-label', t(WORDS[part.only])); return entry; }
     write(entry.words, part.kind === 'day' ? t(DAYS[part.day]) : part.kind === 'folder' ? names.get(folderKey(part.folder)) || t('rail.noFolder') : t({ now: 'rail.now', folders: 'rail.folders', away: 'rail.archived' }[part.kind]));
-    write(entry.count, part.kind === 'now' || part.kind === 'away' ? String(part.entries.length) : ''); if (part.kind === 'folder') set(entry.words, 'title', part.folder || '');
+    write(entry.count, part.kind === 'now' ? String(part.entries.length) : part.kind === 'away' ? String(away.count()) : ''); if (part.kind === 'folder') set(entry.words, 'title', part.folder || '');
     return entry;
   }
   // A task with several threads: how many open beneath it, and the worst that any of its threads is at (that thread stands under 「now」), else when it was used last.
@@ -109,14 +109,23 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
     return one.li;
   }
   // The end: how many there are besides. Pressed: the next part of them, from here first and then from the server.
-  function tail(hidden = 0, map = sections) {
-    const n = hidden + (older?.left() || 0); if (!n) return null;
-    const one = made(map, 'tail', () => { const section = el('section', 'rail-group rail-end'), button = el('button', 'rail-older'), arrow = icon('caret', 16); section.dataset.group = 'tail'; button.type = 'button'; button.append(...[el('span', ''), arrow].filter(Boolean)); section.append(button); return { section, button }; });
-    one.button.onclick = () => {
+  // from: where they come from, the older threads or those that were put away. The service gives a few thousand and no more: then the line says how one gets to the others.
+  function tail(hidden = 0, map = sections, from = older) {
+    const beyond = from?.left() || 0, n = hidden + beyond, full = !hidden && Boolean(from?.full()); if (!n) return null;
+    const one = made(map, full ? 'full' : 'tail', () => {
+      const section = el('section', 'rail-group rail-end'), line = el(full ? 'p' : 'button', full ? 'rail-full' : 'rail-older'), arrow = !full && icon('caret', 16); section.dataset.group = 'tail'; line.append(...[el('span', ''), arrow].filter(Boolean)); if (!full) line.type = 'button'; section.append(line); return { section, line };
+    });
+    if (!full) one.line.onclick = () => {
       fresh = new Set([...byId('railList').querySelectorAll('li.steward-board-thread[data-session-id]')].map(li => li.dataset.sessionId));
-      limit += PART; more = true; if (hidden < PART && older?.left()) { older.more(); loadOlder(); } repaint();
+      if (from === away) { away.older(); return; }
+      limit += PART; more = true; if (hidden < PART && beyond) { older.more(); loadOlder(); } repaint();
     };
-    write(one.button.firstChild, t('rail.earlierCount', { n })); return one.section;
+    write(one.line.firstChild, t(full ? 'rail.earlierFull' : 'rail.earlierCount', { n })); return one.section;
+  }
+  // Instead of lines: none is at what was asked for; what was put away is being read, or could not be read.
+  function instead(map, only) {
+    const lost = !only && away.state() === 'failed', one = made(map, lost ? 'lost' : 'none', () => { const section = el('p', 'steward-board-empty', ''), words = el('span', ''), again = lost && el('button', 'look-word', t('rail.archivedAgain')); section.append(...[words, again].filter(Boolean)); if (again) { again.type = 'button'; again.onclick = () => away.again(); } return { section, words }; });
+    write(one.words, t(only ? 'rail.noneNow' : lost ? 'rail.archivedLost' : away.state() === 'loading' ? 'rail.archivedLoading' : 'rail.archivedNone', only ? { word: t(WORDS[only]) } : {})); return one.section;
   }
   // The first of those that came gets the keyboard, when the last line had it.
   function arrived(host) {
@@ -133,15 +142,21 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
     for (const group of put ? put.map(row => ({ missionId: row.missionId, title: row.missionTitle || '', threadCount: 1, rows: [row] })) : groups) for (const row of group.rows) {
       const id = String(row.sessionId), word = wordOf(row), several = group.rows.length > 1 || group.threadCount > 1, folder = row.missionWorkspace?.ruyiOwned === true && folderKey(row.missionWorkspace.path) === folderKey(row.cwd) ? '' : row.cwd;
       known.set(id, { row, group });
-      facts.push({ id, task: several ? group.missionId : '', title: group.title, folder, name: threadShownTitle(row, ''), at: Date.parse(row.updatedAt) || 0, since: Date.parse(row.since) || 0, born: row.createdAt, pinned: pinnedOf(row), kind: kindOf(row) || (word.mark === 'done' && word.need && row.older !== true ? 'done' : '') });
+      facts.push({ id, task: several ? group.missionId : '', title: group.title, folder, name: threadShownTitle(row, ''), at: Date.parse(row.updatedAt) || 0, since: Date.parse(row.since) || 0, born: row.createdAt, pinned: pinnedOf(row), older: row.older === true, kind: kindOf(row) || (word.mark === 'done' && word.need && row.older !== true ? 'done' : '') });
     }
     const of = new Map(facts.map(fact => [fact.id, fact])), there = new Set(plan ? idsIn(plan) : []);
     names = folderNames(facts.map(fact => fact.folder)); where = put || view.by === 'folder' || only ? new Set() : needFolder(facts, view.where);
     // The person opened a thread that lies in a task: the task is open. He may fold it again; then only this thread stands beneath it.
     if (here !== was) { was = here; const fact = of.get(here); if (fact?.task && !fact.kind && !own && !open.has(fact.task)) { open.add(fact.task); save(); } }
     const next = () => place(facts, { by: put ? 'away' : view.by, only, kept, here, limit, now });
-    if (!plan || anew || !hand.on() || of.has(here) && !there.has(here)) { plan = next(); more = false; }
-    else { if (more) plan = grow(plan, next()); plan = without(plan, id => !of.has(id) && (removed(id) || !before.has(id))); }
+    // more: the person pressed the last line. What he asked for comes once, from here and then from the service, and only old threads are of it: what else
+    // has happened meanwhile waits for the hand to go, as ever.
+    if (!plan || anew || !hand.on()) { plan = next(); more = false; }
+    else {
+      if (more) { plan = grow(plan, next(), { may: id => { const fact = of.get(id); return fact.older || !fact.kind && dayOf(fact.at, now) === 3; }, isOpen: task => open.has(task) }); more = Boolean(older?.waits()); }
+      if (of.has(here) && !there.has(here) && !idsIn(plan).includes(here)) plan = enter(plan, next(), here);
+      plan = without(plan, id => !of.has(id) && (removed(id) || !before.has(id)));
+    }
     anew = false; for (const id of idsIn(plan)) if (!known.has(id)) known.set(id, before.get(id));   // gone meanwhile, by another page: it stays until the hand is away
 
     const units = new Map(), map = new Map(), all = [];
@@ -149,19 +164,20 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
       const { row, group } = known.get(id), [key, unit] = line({ ...group, key: id, rows: [row] }, selected); units.set(key, unit);
       return dress(unit.nodes[0], row, selected, { kid, two: plan.two.has(id), gone: !of.has(id), task: group.rows.length > 1 || group.threadCount > 1 ? group.title : '' });
     };
+    const jobs = new Map(); for (const fact of facts) if (fact.task) { const all = jobs.get(fact.task); if (all) all.push(fact); else jobs.set(fact.task, [fact]); }
     const button = plan.parts.length && !only && !put ? orderButton() : null; const had = order && globalThis.document?.activeElement === order, seat = plan.parts.find(part => part.kind === 'day' || part.kind === 'folders') || plan.parts[0];
     for (const part of plan.parts) {
       const entry = heading(map, { ...part, only }), nodes = [];
       for (const one of part.entries) {
         if (!one.task) { nodes.push(thread(one.id)); continue; }
-        nodes.push(taskLine(map, one, facts.filter(fact => fact.task === one.task), Math.max(...one.ids.map(id => Date.parse(known.get(id).row.updatedAt) || 0))));
+        nodes.push(taskLine(map, one, jobs.get(one.task) || [], Math.max(...one.ids.map(id => Date.parse(known.get(id).row.updatedAt) || 0))));
         for (const id of one.ids) if (open.has(one.task) || id === here) nodes.push(thread(id, true));
       }
       if (entry.head) { const end = part.kind === 'away' ? entry.head.lastChild : part === seat ? button : null; reconcile(entry.head, [entry.name, end].filter(Boolean)); }
       reconcile(entry.list, nodes); reconcile(entry.section, [entry.head, entry.list].filter(Boolean)); all.push(entry.section);
     }
-    if (!all.length && (only || put)) { const none = made(map, 'none', () => ({ section: el('p', 'steward-board-empty', '') })); write(none.section, only ? t('rail.noneNow', { word: t(WORDS[only]) }) : t('rail.archivedNone')); all.push(none.section); }
-    const end = only || put ? null : tail(plan.hidden, map); if (end) all.push(end);
+    if (only && !all.length || put && (!put.length || away.state() === 'failed')) all.push(instead(map, only));
+    const end = only ? null : put ? tail(0, map, away) : tail(plan.hidden, map); if (end) all.push(end);
     hand.draws(() => { reconcile(host, all); if (had && order.isConnected) order.focus({ preventScroll: true }); });
     sections = map; keys.settle(host, here); arrived(host); pick.draw();
     return { units, sections: new Map(map) };
@@ -172,6 +188,7 @@ export function createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, a
     // A thread at work says something new: its own line is filled in place.
     live(li, row) { const entry = worn.get(li); if (entry) dress(li, row, was, entry.how); },
     settle: host => { pick.hear(host); keys.settle(host, was); },
+    spoken(li) { const row = known.get(li.dataset.sessionId)?.row || worn.get(li)?.row; if (row) this.live(li, row); },   // chosen or let go: its name says so at once
     again() { sections = new Map(); order = null; plan = null; },   // another look, another language
     rowOf: id => known.get(id)?.row || null,
   });

@@ -3,7 +3,7 @@
 // EC-D：会话侧栏、任务/授权状态、历史渲染、空态与 Playbook 领域。
 import { rememberDisplayTitle, sessionHeadTitle } from './thread-facts.js';
 import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from './state.js';
-import { api } from './net.js';
+import { api, apiErrorInfo } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { $, el, fileBasename, showShort, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
@@ -274,6 +274,10 @@ export function tryElsewhere(openList, words, send) {
     if (now() === then && model() === chosen) send();
   } });
 }
+
+// A single thread was not deleted because it is at work, and the page has said so. Who deletes it once more within a minute means it.
+const toldNotDeleted = new Map(), toldLately = id => { const at = toldNotDeleted.get(id); toldNotDeleted.delete(id); return Date.now() - at < 60000; };
+
 export function createSessionExperienceDomain({
   openChangeDiff = null,
   rememberMessagesStamp = () => {}, wordsSeen = () => {}, headSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // headSeen：手里换了一份线程，线程头与框下面那两句跟着重画（thread-head.js）。 follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
@@ -413,7 +417,7 @@ function renderSessions(opts) {
     // U11:一条按状态互斥的说明(准备中／超时已暂停可继续／部分覆盖可继续／完成),判据在 session-search-state.js。
     // 修前这里几条判据各自 push,于是「先显示关键词结果」与「本次搜索超时」同屏、英文叠成五行压住列表。
     const searchCurrent = sessionSearch.current().query === sessionSearchQuery();
-    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(searchNoticeText) : [];
+    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current(), { plain: !isNextLook() }).map(searchNoticeText) : [];
     coverageNode.textContent = lines.join(' ');
     coverageNode.hidden = !lines.length;
   }
@@ -464,7 +468,7 @@ function bindRailSessionActions() {
         openThreadWorkspaceGroup({session, api, t, el, buildModal, toast, apiErrText})).catch(e => toast(apiErrText(e), 'err'));
       return;
     }
-    if (action === 'delete' && confirm(t('session.delete.ask', { title: sessionHeadTitle(state.displayTitles, session, '') || t('session.untitled') }))) removeSession(id);
+    if (action === 'delete' && confirm(t('session.delete.ask', { title: sessionHeadTitle(state.displayTitles, session, '') || t('session.untitled') }))) removeSession(id, button.dataset.resting === undefined ? {} : { resting: true, turnSeq: Number(button.dataset.resting || NaN) });
   });
   return true;
 }
@@ -1205,17 +1209,19 @@ function sessionRemoval() {
 }
 // After one thread, or several (many), are gone: the lists again, and in the new look a place for the next task where the open one was.
 async function afterRemoval() { await refreshSessions(); if (!state.currentSession && isNextLook() && sessionOpenPending !== sessionOpenSeq) await createThread({ blank: true, focus: false }, {}); else renderCurrentSession(); }
-async function removeSession(id, many = false) {   // many: one of several (rail-pick.js), whoever asked says what came of it and reads the lists again
+// many: one of several (rail-pick.js), whoever asked says what came of it and reads the lists again. resting, turnSeq: only while it rests, and only if it has
+// not gone on since this round; the service looks at it again (13cg). → true, or the code of what stood in the way
+async function removeSession(id, { many = false, resting = false, turnSeq } = {}) {
   const removal = sessionRemoval();
   removal.pending.add(id);
   renderSessions();
   try {
-    await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'DELETE' } });
+    await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'DELETE' }, body: JSON.stringify(resting && (many || !toldLately(id)) ? { resting, turnSeq } : {}) });
   } catch (e) {
     removal.pending.delete(id);
-    renderSessions();
-    if (!many) toast(t('session.delete.failed', { reason: apiErrText(e) }), 'err');
-    return false;
+    renderSessions(); const code = apiErrorInfo(e).code || 'failed', stays = ['session.at_work', 'session.went_on', 'session.unread_now'].includes(code);
+    if (!many) { if (stays) toldNotDeleted.set(id, Date.now()); toast(stays ? apiErrText(e) : t('session.delete.failed', { reason: apiErrText(e) }), stays ? '' : 'err'); if (stays) void refreshSessions().catch(() => {}); }
+    return code;
   }
   removal.pending.delete(id);
   removal.done.add(id);
