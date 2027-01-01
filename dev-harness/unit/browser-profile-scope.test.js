@@ -261,11 +261,18 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
 const wait = ms => new Promise(done => setTimeout(done, ms));
 const stays = 'setInterval(() => {}, 1000)';
 const browserArgs = (profile, ...more) => ['-e', stays, '--', ...more, '--user-data-dir=' + profile, '--headless=new'];
+// As lib/browser-fixture.js starts it: the address of the page right behind the folder. Its helpers do not have the address.
+const fixtureArgs = profile => ['-e', stays, '--', '--headless=new', '--user-data-dir=' + profile, 'http://127.0.0.1:9/'];
 
-it('K 开跑前的收尸只收没人管的：正在跑的测试的浏览器不动，测试已经不在的连同它的子进程一起收', { skip: process.platform !== 'win32' && '只有 Windows 这样收', timeout: 120000 }, async () => {
+it('K 开跑前的收尸只收没人管的：正在跑的测试的浏览器不动，测试已经不在的连同它的子进程一起收', { skip: process.platform !== 'win32' && '只有 Windows 这样收', timeout: 120000 }, async test => {
   const { stopRuyiTestBrowsers } = require('../lib/browser-cleanup');
   const exe = path.join(work, 'chrome.exe'), started = [];
+  test.after(async () => { for (const pid of started) { try { process.kill(pid); } catch { /* gone */ } } await wait(200); });   // also when it is red: they would keep this process alive
   fs.copyFileSync(process.execPath, exe);
+  const pages = ['ruyi-page', 'ruyi-page with a blank'].flatMap(name => {
+    const profile = path.join(work, name, 'profile');
+    return [fixtureArgs(profile), browserArgs(profile, '--type=renderer')].map(args => cp.spawn(exe, args, { stdio: 'ignore', windowsHide: true }));
+  });
   const driven = cp.spawn(exe, browserArgs(path.join(work, 'ruyi-driven', 'profile')), { stdio: 'ignore', windowsHide: true });
   const drivenHelper = cp.spawn(exe, ['-e', stays, '--', '--type=crashpad-handler', '--user-data-dir=' + path.join(work, 'ruyi-driven', 'profile'), '/prefetch:4'], { stdio: 'ignore', windowsHide: true });
   // Started by a process that ends at once.
@@ -275,12 +282,14 @@ it('K 开跑前的收尸只收没人管的：正在跑的测试的浏览器不�
   // A helper whose browser is gone. Its parent, this test, lives.
   const orphan = cp.spawn(exe, browserArgs(path.join(work, 'wcw-orphan', 'profile'), '--type=utility'), { stdio: 'ignore', windowsHide: true });
   const own = cp.spawn(exe, browserArgs(path.join(work, 'my-own-browser')), { stdio: 'ignore', windowsHide: true });
-  started.push(driven.pid, drivenHelper.pid, left, orphan.pid, own.pid);
+  started.push(driven.pid, drivenHelper.pid, left, orphan.pid, own.pid, ...pages.map(one => one.pid));
   await wait(300);
-  for (const pid of started) assert.ok(alive(pid), 'all five run before');
+  for (const pid of started) assert.ok(alive(pid), 'all of them run before');
 
-  assert.ok(stopRuyiTestBrowsers() >= 2);
+  // Only here: on a computer where others test, a fault of this choice would end the pages of all their browsers, which then never answer again.
+  assert.equal(stopRuyiTestBrowsers('', work), 2);
   await wait(300);
+  assert.deepEqual(pages.map(one => alive(one.pid)), [true, true, true, true], 'a browser with an address behind its folder keeps its helpers');
   assert.deepEqual({ driven: alive(driven.pid), helper: alive(drivenHelper.pid), left: alive(left), orphan: alive(orphan.pid), own: alive(own.pid) },
     { driven: true, helper: true, left: false, orphan: false, own: true });
 
@@ -288,8 +297,6 @@ it('K 开跑前的收尸只收没人管的：正在跑的测试的浏览器不�
   assert.equal(stopRuyiTestBrowsers(path.join(work, 'ruyi-driven')), 2);
   await wait(300);
   assert.ok(!alive(driven.pid) && !alive(drivenHelper.pid) && alive(own.pid));
-  for (const pid of started) { try { process.kill(pid); } catch { /* gone */ } }
-  await wait(200);
 });
 
 process.on('exit', () => { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* best-effort */ } });
