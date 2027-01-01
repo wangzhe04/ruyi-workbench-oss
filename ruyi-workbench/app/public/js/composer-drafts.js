@@ -193,7 +193,7 @@ export function createComposerDrafts({
   tabStorage = globalThis.sessionStorage,
   documentRef = globalThis.document,
   later = run => setTimeout(run, 0),
-  filesOf = () => [], filesBack = () => {}, filesGone = () => {},
+  filesOf = () => [], filesWaiting = id => filesOf(id).length, filesBack = () => {}, filesGone = () => {},
   cameBack = () => {},      // (id, files)：一句没有人收下的话回到了草稿里，它的附件归调用方放回去
   lookAgain = () => {},     // (id)：过一会儿再读一次这条线程
   tooLong = () => {},       // 这份草稿盘上只存得下前一段：每份说一次
@@ -512,7 +512,7 @@ export function createComposerDrafts({
   const keepers = text => Object.entries(drafts).filter(([, { text: kept }]) => kept.endsWith(text) || text.length > MAX_CHARS && kept === prefix(text)).map(([id]) => id);
   const takeBox = () => { held = false; save(); };
   const line = input.closest?.('.composer') && workLine(input,speaksFor,{ resolve, choose, onChange: tell => watchers.add(tell) });
-  const own = Object.freeze({ coming: () => creating?.to || '', keepers, takeBox, restore, show, write, save, goesAlong: () => { left = ''; }, wordsAhead: () => wordsAhead(creating, input), checkAhead, capture, snapshot, choose, resolve, beforeInput, catalogue, line, ...receipts, fly, landed, loose, queued, seen, draftOf, unsent: id => anythingUnsent(id, { storage, draft: draftOf(id), pinned: drafts[id]?.work, files: filesOf(id).length, ahead: creating?.to === id && wordsAhead(creating, input), flight, flying, refusals }), begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  const own = Object.freeze({ coming: () => creating?.to || '', keepers, takeBox, restore, show, write, save, goesAlong: () => { left = ''; }, wordsAhead: () => wordsAhead(creating, input), checkAhead, capture, snapshot, choose, resolve, beforeInput, catalogue, line, ...receipts, fly, landed, loose, queued, seen, draftOf, unsent: id => anythingUnsent(id, { storage, draft: draftOf(id), pinned: drafts[id]?.work, files: filesWaiting(id), ahead: creating?.to === id && wordsAhead(creating, input), flight, flying, refusals }), begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
   input[composer] = own;
   return own;
 }

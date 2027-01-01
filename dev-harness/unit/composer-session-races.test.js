@@ -1130,3 +1130,9 @@ test('while another thread opens nothing stops the turn of the old one: the head
   fx.state.openingThread = { id: 'B' }; await fx.runtime.stopTurn(); assert.equal(fx.streams[0].signal.aborted, false);
   fx.state.openingThread = null; await fx.runtime.stopTurn(); await pending; assert.equal(fx.streams[0].signal.aborted, true);
 });
+
+test('a message that waits for the model of its new thread is not sent to another one, be it in the same words', async () => {
+  const saved = deferred(); let making = Promise.resolve({ id: 'N' }); const fx = fixture({ threadBeingCreated: () => making, choicesSaved: () => saved.promise }); fx.choose('N'); const sent = fx.send('go on'); making = null; await tick();
+  fx.choose('B'); fx.nodes.promptInput.value = 'go on'; saved.resolve(true); await sent; await tick(); assert.deepEqual([fx.streams.length, fx.nodes.promptInput.value], [0, 'go on']);
+  making = Promise.resolve({ id: 'N' }); fx.choose('N'); const again = fx.send('go on'); making = null; await tick(); await tick(); assert.equal(fx.streams[0]?.body.sessionId, 'N'); fx.streams[0].resolve({ channel: 'answer', said: '' }); await again;
+});

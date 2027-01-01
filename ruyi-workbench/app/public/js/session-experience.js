@@ -567,7 +567,7 @@ async function openSession(id, opts = {}) {
   } finally {
     threadOpening.end(seq);
     if (sessionOpenPending === seq) {
-      sessionOpenPending = null;
+      sessionOpenPending = null; fillVacant();
       if (sessionOpenRefreshPending) { sessionOpenRefreshPending = false; void refreshLiveTurn(); }
     }
   }
@@ -1196,11 +1196,16 @@ async function patchSession(id, patch) {
   renderCurrentSession();
   return saved;
 }
-// 删除（一条、几条）在 thread-removal.js。Afterwards the lists again, and in the new look a place for the next task where the open one was.
-const { sessionRemoval, threadGone, removeSession, removeThreads } = createThreadRemoval({ api, t, toast, state, apiErrText, refresh: () => refreshSessions(), render: () => renderSessions(), syncPresence: () => syncEventStreamPresence(), after: () => afterRemoval() });
-async function afterRemoval() { if (!state.currentSession && isNextLook() && sessionOpenPending !== sessionOpenSeq) await createThread({ blank: true, focus: false }, {}); else renderCurrentSession(); }
+// 删除（一条、几条）在 thread-removal.js。In the new look the page of a new task stands where the open thread was, unless another thread is on its way there, and then if that one does not come (openSession).
+const { sessionRemoval, threadGone, removeSession, removeThreads, askAgain, hear } = createThreadRemoval({ api, t, toast, state, apiErrText, refresh: () => refreshSessions(), render: () => renderSessions(), syncPresence: () => syncEventStreamPresence(), after: () => renderCurrentSession(),
+  emptied: () => { vacant = isNextLook(); fillVacant(); }, drafts: () => (isNextLook() ? draftsOf($('promptInput')) : null), elsewhere: id => goneElsewhere({ sessionId: id }) });
+let vacant = false;   // the open thread has gone, and nothing has come in its place
+function fillVacant() {
+  if (state.currentSession || newTaskOpen()) vacant = false; if (!vacant || sessionOpenPending === sessionOpenSeq || threadBeingCreated()) return;
+  vacant = false; void createThread({ blank: true, focus: false }, {});
+}
 const goneElsewhere = createGoneElsewhere({ here: () => String(state.currentSession?.id || ''), files: () => state.attachments.length + state.uploading > 0, leaving: id => sessionRemoval().pending.has(id) || sessionRemoval().done.has(id),
-  name: id => sessionHeadTitle(state.displayTitles, state.currentSession || { id }, t('session.untitled')), close: id => { threadGone(id); void refreshSessions().then(afterRemoval).catch(() => {}); } });
+  name: id => sessionHeadTitle(state.displayTitles, state.currentSession || { id }, t('session.untitled')), close: id => { threadGone(id); void refreshSessions().then(() => renderCurrentSession()).catch(() => {}); } });
 
 async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gone：点开的那份提案已经处理完，或早就不在了
   const call = payload => api('/api/session/thread-batch', {method:'POST',body:JSON.stringify(payload)});
@@ -1446,10 +1451,10 @@ function bindLiveEventStream() {
     sessionExecutionNeedsRefresh = true;
   });
   eventStream.on('presence.ack', () => {
-    listOwed = false; if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
+    void askAgain(); listOwed = false; if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
   });
   // Undo in another window changes an existing answer without advancing the turn.
-  eventStream.on('thread.removed', goneElsewhere);
+  eventStream.on('thread.removed', data => { hear(data); goneElsewhere(data); });
   eventStream.on('thread.rollback', async data => {
     if (state.openingThread) await threadOpening.waiting();
     if (!data?.sessionId || data.sessionId !== state.currentSession?.id) return;
