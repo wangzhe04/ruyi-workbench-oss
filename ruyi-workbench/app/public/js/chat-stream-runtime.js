@@ -1422,7 +1422,7 @@ export function createChatStreamRuntime(deps = {}) {
       case 'todo':
         // v0.8-S3: live task-list update → refresh the step-bar and cache on the current session so a later
         // static re-render (session reload) keeps showing it.
-        if (state.currentSession) state.currentSession.todos = evt.items || [];
+        if (state.currentSession) Object.assign(state.currentSession, { todos: evt.items || [], todosAt: evt.at, todosFor: evt.milestone });
         renderStepBar(evt.items || []);
         break;
       case 'mission':

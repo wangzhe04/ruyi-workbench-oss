@@ -2146,6 +2146,7 @@
         "journalWriteTargetUnchanged",
         "journalWriteTargetWitness",
         "keepSessionRows",
+        "keepTodos",
         "kindForPath",
         "lastEffortAt",
         "lastUsedEngineRouteUsable",
@@ -2360,6 +2361,7 @@
         "sessionObjectIsStale",
         "sessionOldFileExists",
         "sessionOmittedProviderHistory",
+        "sessionProgress",
         "sessionProviderHistoryLength",
         "sessionRebuiltNote",
         "sessionRecentUserRequest",
@@ -25278,6 +25280,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "keepTodos",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -30059,6 +30068,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionOmittedProviderHistory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionProgress",
           "kinds": [
             "call"
           ]
@@ -45845,6 +45861,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "evaluateMissionCheck",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "keepTodos",
           "kinds": [
             "call"
           ]

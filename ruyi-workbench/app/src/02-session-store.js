@@ -2966,6 +2966,24 @@ function normalizeTodoItems(raw) {
     return { id, text, status };
   });
 }
+// The list is written as a whole, here and nowhere else. For the page it is noted when, and for which milestone: the one in work, that is
+// the first that is neither done nor blocked, else the first that is blocked. The same steps, now all ticked, stay with the milestone they were
+// written for: models tick the milestone first, and then its last step. The model says nothing of this and is told nothing of it.
+function keepTodos(session, items) {
+  const goals = (session.mission?.milestones || []).filter(Boolean), open = session.mission?.result ? [] : goals.filter(one => one.status !== 'done'), words = list => JSON.stringify((list || []).map(one => one.text));
+  const ticked = items.length > 0 && items.every(one => one.status === 'done') && goals.some(one => one.id === session.todosFor) && words(items) === words(session.todos);
+  if (!ticked) session.todosFor = String((open.find(one => one.status !== 'blocked') || open[0] || {}).id || '');
+  session.todos = items; session.todosAt = nowIso();
+  return { items, at: session.todosAt, milestone: session.todosFor };
+}
+// The same for a page that sees a turn only as snapshots (13d, view=live). What earlier rounds of the task came to stays out: it can be long.
+// live: what the running turn has in its hands. Either it or the head on disk is ahead (the turn saves after each round of tools; the MCP child and
+// the page write to the disk), and the page asks as soon as it hears of news: the newer one counts, each for itself.
+function sessionProgress(head, live) {
+  const newer = (a, b, key) => (String(a?.[key] || '') > String(b?.[key] || '') ? a : b);
+  const { todos = [], todosAt, todosFor } = newer(live, head, 'todosAt'), mission = newer(live?.mission, head.mission, 'updatedAt'), { resultHistory, result, ...task } = mission || {};
+  return { todos, todosAt, todosFor, mission: mission ? { ...task, result: result ? { status: result.status } : null } : null };
+}
 
 // ============================================================================
 // 第26波b(AUTONOMY-PLAN §26b):任务账本(MissionSpec)—— 长任务的「目标—验收—预算」权威状态,存 session.mission
@@ -3662,22 +3680,20 @@ let runs = await listAgentRuns(sessionId).catch(error => { if (String(error && e
     session.mission.stall = { lastDigest: '', sameCount: 0 };
   }
   session.mission.updatedAt = nowIso();
-  // 128b(48 号文 §2-b):这一存修前是裸 saveSession —— 撤回落在 load 与 save 之间(中间还有停子代理、盖章这些慢活)时,
-  // 账本改动被闸静默丢掉、下面照样记变更流水、回 ok:true。副作用(停回合、停子代理、撤授权、回退)都已经发生、
-  // 不能重做;要落盘的只是「账本现在该是什么样」—— 撤回不动账本,所以把这份账本整份重放到新读的副本上。
-  try { await saveSession(session, { throwIfStale: true, writer: 'mission_control' }); }
+  // 128b(48 号文 §2-b):撤回落在 load 与 save 之间(中间还有停子代理、盖章这些慢活)时,裸存盘会被闸静默丢掉、下面照样回 ok:true。
+  // 副作用(停回合、停子代理、撤授权、回退)都已经发生、不能重做;要落盘的只是「账本现在该是什么样」,整份放到新读的副本上。
+  // 这一段走 per-id 读改写链(withSessionMutateLock):被停掉的回合此刻正在写自己的成败账(10b updateSessionMeta),它先读了旧头、
+  // 后存,「已停止」的章就没了(实测 24 次里 3 次);反过来整份存盘也会盖掉那笔成败账。
+  const intended = session.mission;
+  let written;
+  try { written = await mutateSession(sessionId, fresh => { fresh.mission = intended; }, { writer: 'mission_control' }); }
   catch (error) {
-    if (!(error && error.code === 'SESSION_STALE_SAVE')) throw error;
-    const intended = session.mission;
-    let written;
-    try { written = await mutateSession(sessionId, fresh => { fresh.mission = intended; }, { writer: 'mission_control_replay' }); }
-    catch (replayError) {
-      if (replayError && replayError.code === 'session.rewound_during_write') return missionControlFailure('rewound_during_write', 409, replayError.message);
-      throw replayError;
-    }
-    if (!written.session) return missionControlFailure('not_found', 404, 'session not found');
-    session = written.session;
+    if (error && error.code === 'session.rewound_during_write') return missionControlFailure('rewound_during_write', 409, error.message);
+    throw error;
   }
+  if (written.session) session = written.session;
+  // 正文此刻读不了(备份、杀毒软件占着文件):回合已经停了,账本只住会话头,就只写头。线程真没了才是 404。
+  else if (sessionSaveIsTombstoned(session) || !await withSessionMutateLock(sessionId, () => changeSessionHead(sessionId, head => { head.mission = intended; }))) return missionControlFailure('not_found', 404, 'session not found');
   const revision = await bumpMissionChangeSeq(sessionId, {
     type: action === 'stop' ? 'result' : 'progress',
     cursor: { action, ...(rollback ? { targetTurnSeq: controls.rollbackTargetTurnSeq } : {}) },

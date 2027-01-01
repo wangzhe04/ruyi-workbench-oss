@@ -123,7 +123,7 @@
 :root[data-look="next"] .topbar.thread-head { background: var(--bg); border: 0; box-shadow: none; flex: none; height: var(--look-head); min-height: 0; padding: 6px 16px 6px calc(var(--lane-x) - 8px); }
 :root[data-look="next"] .topbar::after { content: none; }
 :root[data-look="next"] .thread-head :is(.th-row-config, #sessionMeta, .th-hue, .th-state, .th-origin, .th-mission, .topbar-actions) { display: none; }
-:root[data-look="next"] .thread-head .th-row-main { position: relative; width: min(100%, calc(var(--look-lane) + 16px)); height: 36px; }
+:root[data-look="next"] .thread-head .th-row-main { position: relative; width: min(100%, calc(var(--look-lane) + 16px)); height: 36px; flex-wrap: nowrap; }
 :root[data-look="next"] .look-name { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 36px; min-height: 0; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; }
 :root[data-look="next"] .look-name:is(:hover, [aria-expanded="true"]) { background: var(--look-hover); }
 :root[data-look="next"] .look-name:disabled { opacity: 1; background: none; }
@@ -141,6 +141,44 @@
 :root[data-look="next"] .look-here > .look-fact { flex: 0 1 auto; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 200px; height: 32px; min-height: 0; padding: 0 8px; font-size: var(--fs-xs); color: var(--muted); }
 :root[data-look="next"] .look-here > .look-fact > .ic { flex: none; }
 :root[data-look="next"] .look-fact > span { overflow: hidden; text-overflow: ellipsis; }
+/* How far it is (4.0, js/progress-list.js): one thing to press together with what the thread is at; below it the list. No strips above the talk. */
+:root[data-look="next"] :is(#missionBar, #stepBar) { display: none; }
+:root[data-look="next"] .look-word.look-progress-btn { flex: none; display: flex; align-items: center; height: 32px; min-height: 0; margin-left: 4px; padding: 0 8px; font-size: var(--look-fs-note); color: var(--muted); white-space: pre; }
+:root[data-look="next"] .look-progress-btn[hidden], :root[data-look="next"] .look-progress-btn > :is(.look-state, .look-rest):empty, :root[data-look="next"] .look-progress-btn.no-state > .look-state, :root[data-look="next"] .look-progress-btn.no-state > .look-rest:empty + .look-sep, :root[data-look="next"] .look-progress-btn > .look-state:empty + .look-rest:empty + .look-sep { display: none; }
+:root[data-look="next"] .look-progress-btn > .look-state { padding: 0; }
+:root[data-look="next"] .look-progress-btn > .look-rest { color: var(--gold); }
+:root[data-look="next"] .look-progress-btn > .ic { flex: none; margin-left: 2px; }
+:root[data-look="next"] .look-progress-btn:is(:hover, [aria-expanded="true"]) { background: var(--look-hover); }
+:root[data-look="next"] .look-goals-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:root[data-look="next"] .look-goals { display: flex; flex-direction: column; box-sizing: border-box; width: min(368px, calc(100vw - 28px)); max-height: calc(60vh - 12px); padding: 6px; }
+:root[data-look="next"] .look-goals-head { flex: none; display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 8px; }
+:root[data-look="next"] .look-goals-head h4 { margin: 0; font-size: var(--fs-base); line-height: 24px; }
+:root[data-look="next"] .look-goals-head > small { font-size: var(--fs-xs); }
+:root[data-look="next"] .look-goals-shut { flex: none; display: grid; place-items: center; width: 32px; height: 32px; min-height: 0; margin-left: auto; padding: 0; }
+:root[data-look="next"] .look-goals ol { margin: 0; padding: 0; list-style: none; }
+:root[data-look="next"] .look-goals > .look-goals-list { position: relative; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+:root[data-look="next"] .look-goal { display: flex; align-items: flex-start; gap: 10px; padding: 5px 8px; font-size: var(--fs-sm); line-height: 22px; color: var(--ink-2); }
+:root[data-look="next"] .look-goal > .rail-mark { margin-top: 3px; }
+:root[data-look="next"] .look-goals ol ol .look-goal { padding-left: 34px; font-size: var(--look-fs-note); line-height: 20px; }
+:root[data-look="next"] .look-goals ol ol .rail-mark { margin-top: 2px; }
+:root[data-look="next"] .look-goal-text { position: relative; min-width: 0; overflow-wrap: anywhere; }
+:root[data-look="next"] .look-goal-text > small { display: block; font-size: var(--fs-xs); line-height: 18px; color: var(--danger-fg); }
+:root[data-look="next"] .look-goals li.is-done > .look-goal { color: var(--muted); }
+:root[data-look="next"] .look-goals li.is-now > .look-goal { color: var(--look-full); font-weight: 600; }
+:root[data-look="next"] .look-goals .rail-mark[data-mark="run"]::before { background: conic-gradient(transparent 60deg, var(--accent)); }
+:root[data-look="next"] .look-goals .rail-mark[data-mark="done"]::before { background: var(--muted); }
+:root[data-look="next"] .look-goals .rail-mark[data-mark=""]::before { width: 6px; height: 6px; border: 1px solid var(--line-2); border-radius: 50%; }
+:root[data-look="next"] .look-goals li.is-now > .look-goal > .rail-mark[data-mark=""]::before { border-color: currentColor; }
+:root[data-look="next"] .look-goals-foot { flex: none; display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 0 0 8px; border-top: 1px solid var(--line); font-size: var(--look-fs-note); line-height: 20px; color: var(--muted); }
+:root[data-look="next"] .look-goals-foot.is-rest { padding-bottom: 4px; color: var(--gold); }
+:root[data-look="next"] .look-goals-stop { flex: none; height: 32px; min-height: 0; margin-left: auto; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: none; font-size: var(--fs-xs); color: var(--ink); }
+:root[data-look="next"] .look-goals-stop:hover { border-color: var(--line-2); background: var(--look-hover); }
+:root[data-look="next"] :is(.look-goals-foot, .look-goals-stop, .look-goals-fold)[hidden] { display: none; }
+/* the same list under 过程, folded: the steps of the round are what that page is for */
+:root[data-look="next"] .look-goals-fold { display: block; width: auto; max-height: none; margin: 0 -8px 8px; padding: 0 0 8px; border-bottom: 1px solid var(--line); }
+:root[data-look="next"] .look-goals-fold > summary { min-height: 32px; padding: 0 8px; line-height: 32px; border-radius: var(--r-sm); cursor: pointer; }
+:root[data-look="next"] .look-goals-fold > summary:hover { background: var(--look-hover); }
+:root[data-look="next"] .look-goals-fold > summary > small { margin-left: 8px; }
 @media (max-width: 1240px) { :root[data-look="next"] #lookBranch { display: none; } }
 @media (max-width: 1000px) { :root[data-look="next"] #lookFolderBtn { display: none; } }
 /* only when something is wrong with the connection does it say so */
@@ -1739,7 +1777,7 @@
   :root[data-look="next"] .look-menu { left: 4px; }
   :root[data-look="next"] .app-shell .tool-pane { width: 100%; border-left: 0; }
   :root[data-look="next"][data-shell-mode="classic"] .app-frame.has-tools-open .app-topbar { visibility: hidden; }
-  :root[data-look="next"] .look-here { display: none; }
+  :root[data-look="next"] .look-here, :root[data-look="next"] .look-progress-btn > .look-state:not([data-mark="wait"]), :root[data-look="next"] .look-progress-btn > .look-state:not([data-mark="wait"]) + .look-rest:empty + .look-sep { display: none; }
   :root[data-look="next"] .look-say > .look-room:not(.is-low) { display: none; }
   :root[data-look="next"] .look-knock-next kbd { display: none; }
   :root[data-look="next"] .look-say .steward-chip-wrap:has([data-chip="model"]) { flex: 0 1 auto; min-width: 84px; max-width: 190px; }

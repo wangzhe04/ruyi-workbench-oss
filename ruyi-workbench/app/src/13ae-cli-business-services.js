@@ -11,8 +11,8 @@ async function cliTodoService(body, { method = 'POST', trusted = false, ownerReg
     if (!sessionId) return (apiSessionIdInvalid());
     const items = normalizeTodoItems(body.items);
     // 128b:mutateSession —— 撤回插在读与存之间时在新读的副本上重放,不被闸静默丢掉还回 ok。
-    let written;
-    try { written = await mutateSession(sessionId, fresh => { ownerCheck(); fresh.todos = items; }, { writer: 'todo' }); }
+    let written, told;
+    try { written = await mutateSession(sessionId, fresh => { ownerCheck(); told = keepTodos(fresh, items); }, { writer: 'todo' }); }
     catch (error) {
       if (error && error.code === 'session.rewound_during_write') return (apiFailure(error.code, {}, error.message, 409));
       throw error;
@@ -20,7 +20,7 @@ async function cliTodoService(body, { method = 'POST', trusted = false, ownerReg
     ownerCheck();
     if (!written.session) return (apiSessionNotFound());
     const reg = ownerReg || activeChildren.get(sessionId);
-    if (reg && reg.onEvent) { try { reg.onEvent({ type: 'todo', items }); } catch { /* stream gone */ } }
+    if (reg && reg.onEvent) { try { reg.onEvent({ type: 'todo', ...told }); } catch { /* stream gone */ } }
     return (json({ ok: true, count: items.length }));
 
 }

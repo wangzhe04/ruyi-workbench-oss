@@ -9535,5 +9535,12 @@
   "look.his.agreed": "约定",
   "look.his.decisions": "流水",
   "look.his.memory": "记忆",
-  "look.side.steps": "步骤"
+  "look.side.steps": "步骤",
+  "look.progress.title": "进度 {{done}}/{{total}}",
+  "look.progress.name": "进度",
+  "look.progress.old": "{{time}}前更新",
+  "look.progress.blocked": "卡住了",
+  "look.progress.auto": "自动往下做，第 {{n}} 轮，最多 {{max}} 轮",
+  "look.progress.autoFirst": "自动往下做，最多 {{max}} 轮",
+  "look.progress.stop": "停下"
 }

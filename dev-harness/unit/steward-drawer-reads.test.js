@@ -58,7 +58,7 @@ function sessionRoute(state, stamps = '') {
     const readSessionHeadResilient = () => state.session, SESSION_LOAD_OMIT_PROVIDER = {};
     const loadSession = () => { state.loads++; return Object.assign(structuredClone(state.session), sessionTitleOverrides.get('B')); };
     const MemorySemanticHooks = {}, DocumentReadingHooks = {}, sessionProviderHistoryLength = () => 0;
-    const sessionDisplayTitle = s => s.title, detectDanglingTurn = () => ({}), acceptedWords = () => ({});
+    const sessionDisplayTitle = s => s.title, detectDanglingTurn = () => ({}), acceptedWords = () => ({}), activeChildren = new Map(), sessionProgress = () => undefined;
     const send = (_, data) => data, json = data => JSON.parse(JSON.stringify(data)), sessionOmittedProviderHistory = () => state.omitted;
     ${stamps || 'const sessionMessagesStamp = () => "test";'}
     ${functionBlock(routes, 'sessionEnvelopeEtag')}

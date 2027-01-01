@@ -687,8 +687,7 @@ function createGatedCall({ session, config, provider, execution, executionOwner,
           const sameAsCurrent = items.length > 0 && JSON.stringify(items) === JSON.stringify(session.todos || []);
           const dedupe = config.metaToolHintsV1 === true && sameAsCurrent;
           if (!dedupe) {
-            session.todos = items;
-            onEvent({ type: 'todo', items });
+            onEvent({ type: 'todo', ...keepTodos(session, items) });
           }
           resultObj = dedupe
             ? { ok: true, count: items.length, unchanged: true, note: '任务清单与当前状态一致,跳过重复写入' }

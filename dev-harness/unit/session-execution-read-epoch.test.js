@@ -13,7 +13,7 @@ function fixture(imageApi) {
   const result = new Promise(resolve => { release = resolve; });
   const state = { currentSession: { id: 's', messages: ['current'] }, sessionExecution: undefined };
   const images = imageBindings(state, imageApi);
-  const c = vm.createContext({ state, sessionOpenSeq: 0, sessionChoices: 0, sessionExecutionReadSeq: 0,
+  const c = vm.createContext({ state, isNextLook: () => false, sessionOpenSeq: 0, sessionChoices: 0, sessionExecutionReadSeq: 0,
     invalidateImageOperations: images.invalidateImageOperations,
     sessionOpenPending: null, sessionOpenRefreshPending: false, rollbackPendingId: '', eventStream: null,
     sessionExecutionNeedsRefresh: false, activeTurns: new Map(), api: async () => result,
@@ -65,7 +65,7 @@ for (const refresh of ['refreshLiveTurn', 'reloadCurrentSessionAfterAway']) test
     resetStickyScroll: noop, releaseSticky: noop, openAnswer: () => false, updateEngineDependentUI: noop, renderSessions: noop, renderCurrentSession: () => renders++,
     renderResumeBanner: noop, syncStreamingUi: noop, mountActiveTurn: noop, syncOwnTurnLiveIndicator: noop,
     syncEventStreamPresence: noop, announceThreadShown: noop, scrollMessagesToBottom: noop, latestUsage: noop, renderContextMeter: noop,
-    liveTurnRuns: () => false, liveTurnEnding: () => false, liveTurnVisible: () => false, cutTurns: { forget: noop, pending: () => false, read: noop, shell: () => null }, captureLiveTurn: noop, rememberMessagesStamp: noop,
+    liveTurnRuns: () => false, liveTurnEnding: () => false, liveTurnVisible: () => false, cutTurns: { forget: noop, pending: () => false, read: noop, shell: () => null }, captureLiveTurn: noop, rememberMessagesStamp: noop, isNextLook: () => false,
   });
   c.response = new Promise(resolve => { c.resolveSelection = resolve; });
   vm.runInContext([functionBlock(source, 'openSession'), functionBlock(source, 'refreshLiveTurn'), functionBlock(source, 'reloadCurrentSessionAfterAway')].join('\n'), c);

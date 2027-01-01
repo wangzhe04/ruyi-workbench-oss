@@ -45,6 +45,7 @@ import { openAnswer, presentTranscript, rememberSummary, refreshSummary } from '
 import { createThreadOpening, roundsHeld } from './thread-opening.js';
 import { isNextLook } from './look.js';
 import { freshPage, redrawFresh } from './look-fresh.js';
+import { missionRest, paintProgress, takeProgress } from './progress-list.js';   // the two strips below as one list, in the new look
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
@@ -147,14 +148,6 @@ function fmtRemain(ms) {
   return m >= 60
     ? t('permission.duration.hours', { hours: Math.floor(m / 60), minutes: m % 60 })
     : t('permission.duration.minutes', { minutes: m });
-}
-
-// Nobody works on by himself any more. Why, as far as the ledger says it: the turns or the tokens for it are used up, or nothing had moved
-// for three turns (06e runMissionDriver). If the last turn failed, its answer says so.
-function missionRest(mission) {
-  const { budget = {}, spent = {}, stall = {} } = mission, done = Number(spent.autoTurns) || 0;
-  if (done >= budget.maxAutoTurns || budget.maxTokens > 0 && spent.tokens >= budget.maxTokens) return t('mission.paused.budget', { done, max: budget.maxAutoTurns });
-  return stall.sameCount >= 3 ? t('mission.paused.stuck', { count: stall.sameCount }) : t('mission.waitingConfirmation');
 }
 
 function summaryFileButton(className,label,glyph) {
@@ -564,7 +557,7 @@ async function openSession(id, opts = {}) {
 // {id,text,status}; pass [] (or nothing) to hide the bar entirely.
 const STEP_MARK = { done: '●', in_progress: '◐', pending: '○' };
 function renderStepBar(todos) {
-  const bar = $('stepBar');
+  const bar = $('stepBar'); paintProgress();
   if (!bar) return;
   const items = Array.isArray(todos) ? todos : [];
   if (!items.length) { bar.classList.add('hidden'); return; }
@@ -606,7 +599,7 @@ function toggleStepBar(force) {
 // 第26波b: 任务账本进度条。mission=null 或无里程碑 → 隐藏(非账本会话零显示)。
 const MISSION_MARK = { done: '●', blocked: '▲', pending: '○' };
 function renderMissionBar(mission) {
-  const bar = $('missionBar');
+  const bar = $('missionBar'); paintProgress();
   if (!bar) return;
   const ms = mission && Array.isArray(mission.milestones) ? mission.milestones : [];
   if (!mission || !mission.goal || !ms.length) { bar.classList.add('hidden'); return; }
@@ -637,7 +630,7 @@ function renderMissionBar(mission) {
 }
 async function stopMission() {
   const s = state.currentSession; if (!s || !s.mission) return;
-  try { const r = await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId: s.id, action: 'stop' }) }); if (r && r.ok) { s.mission = r.mission; renderMissionBar(r.mission); toast(t('mission.stop.success'), 'ok'); } }
+  try { const r = await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId: s.id, action: 'stop' }) }); if (r && r.ok) { const now = state.currentSession?.id === s.id ? state.currentSession : s; now.mission = r.mission; renderMissionBar(r.mission); toast(t('mission.stop.success'), 'ok'); } }
   catch (e) { toast(t('mission.stop.failed', { reason: apiErrText(e) }), 'err'); }
 }
 
@@ -1563,7 +1556,7 @@ async function refreshLiveTurn(missed = false) {
   // This read can supersede a rollback transcript even when the turn number stays the same.
   const refreshSide = rollbackPendingId === id || cutTurns.pending(id);
   if (rememberDisplayTitle(state.displayTitles, id, res.displayTitle)) paintSessionTitle();
-  captureLiveTurn(id, res, executionRead);
+  captureLiveTurn(id, res, executionRead); if (isNextLook() && takeProgress(state.currentSession, res.progress || res.session)) paintProgress();
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
   } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || refreshSide || missed && roundsHeld(res.session, res.resumable) > roundsHeld(state.currentSession, state.resumable)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）

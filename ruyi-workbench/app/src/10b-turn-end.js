@@ -28,7 +28,7 @@ const TurnEnd = (() => {
   // Taken once more within the last save, which can have waited for a held file. The ledger of the task is not merged again
   // there: that would replace the result it was just given.
   function takeChoices(session, disk, ownTodos) {
-    if (!ownTodos && Array.isArray(disk.todos)) session.todos = disk.todos;
+    if (!ownTodos && Array.isArray(disk.todos)) for (const key of ['todos', 'todosAt', 'todosFor']) session[key] = disk[key];
     for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
     if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
   }

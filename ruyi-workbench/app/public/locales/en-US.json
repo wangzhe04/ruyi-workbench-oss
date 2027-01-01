@@ -9535,5 +9535,12 @@
   "look.his.agreed": "Agreed",
   "look.his.decisions": "Log",
   "look.his.memory": "Memory",
-  "look.side.steps": "Steps"
+  "look.side.steps": "Steps",
+  "look.progress.title": "Progress {{done}}/{{total}}",
+  "look.progress.name": "Progress",
+  "look.progress.old": "Updated {{time}} ago",
+  "look.progress.blocked": "Blocked",
+  "look.progress.auto": "Goes on by itself: round {{n}} of at most {{max}}",
+  "look.progress.autoFirst": "Goes on by itself, at most {{max}} rounds",
+  "look.progress.stop": "Stop"
 }
