@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 209,
-    "providedSymbols": 6490,
-    "requiredSymbols": 6734,
+    "providedSymbols": 6491,
+    "requiredSymbols": 6735,
     "edges": 1506,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -38288,6 +38288,7 @@
         "stewardRecoveryEvents",
         "stewardReplaceDeadDecideActs",
         "stewardRowActed",
+        "stewardRowsActed",
         "stewardSameActionArgs",
         "stewardSayWithoutButtons",
         "stewardSelfServeAllows",
@@ -40168,7 +40169,7 @@
         },
         {
           "provider": "13p-steward-runner-actions.js",
-          "symbol": "stewardRowActed",
+          "symbol": "stewardRowsActed",
           "kinds": [
             "call"
           ]
@@ -44554,6 +44555,13 @@
         {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardIsRound",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardRowsActed",
           "kinds": [
             "call"
           ]
@@ -71407,7 +71415,7 @@
         "stewardPlainToolNames",
         "stewardRecoveryEvents",
         "stewardReplaceDeadDecideActs",
-        "stewardRowActed",
+        "stewardRowsActed",
         "stewardSayWithoutButtons",
         "stewardSelfServeInbox",
         "stewardStampReply",
@@ -71811,7 +71819,8 @@
       "symbols": [
         "stewardCircuitCheck",
         "stewardDisplayTitleOf",
-        "stewardIsRound"
+        "stewardIsRound",
+        "stewardRowsActed"
       ],
       "direction": "backward"
     },

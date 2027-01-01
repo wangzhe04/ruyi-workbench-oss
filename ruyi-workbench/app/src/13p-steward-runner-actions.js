@@ -320,7 +320,7 @@ async function stewardToldRows(calls, acts = [], done = [], titleOf = stewardDis
   return stewardNameThreads(rows, titleOf);
 }
 // A refusal is told, but it is no progress and no reason to keep a look of his own in which nothing happened.
-const stewardRowActed = row => row?.result?.ok === true;
+const stewardRowActed = row => row?.result?.ok === true, stewardRowsActed = rows => rows.some(row => !row.told || stewardRowActed(row));
 // Each line says which thread it was.
 async function stewardNameThreads(rows, titleOf = stewardDisplayTitleOf) {
   for (const row of rows) {

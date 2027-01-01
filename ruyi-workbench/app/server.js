@@ -125858,7 +125858,7 @@ async function stewardToldRows(calls, acts = [], done = [], titleOf = stewardDis
   return stewardNameThreads(rows, titleOf);
 }
 // A refusal is told, but it is no progress and no reason to keep a look of his own in which nothing happened.
-const stewardRowActed = row => row?.result?.ok === true;
+const stewardRowActed = row => row?.result?.ok === true, stewardRowsActed = rows => rows.some(row => !row.told || stewardRowActed(row));
 // Each line says which thread it was.
 async function stewardNameThreads(rows, titleOf = stewardDisplayTitleOf) {
   for (const row of rows) {
@@ -127402,7 +127402,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     ...(outside.length ? { taintedBy: outside } : {}),   // 这几枚按钮以后按下去、或用户接着说「好」,标记还跟得上
     trigger: await stewardTriggerStamp(trigger, events).catch(() => ({ kind: trigger })),
   };
-  const nothing = round && unsaid?.empty && !reply.contractIncomplete && !acts.length && !executed.some(row => !row.told || stewardRowActed(row));
+  const nothing = round && unsaid?.empty && !reply.contractIncomplete && !acts.length && !stewardRowsActed(executed);
   await stewardStampReply(stamp, trigger !== 'inbox' || say.trim() ? null : (fresh, answer) => {
     delete stamp.quiet; stamp.say = say;
     if (nothing && stewardFoldQuietRound(fresh, answer, inboxSeqs, config)) stamp.quiet = inboxSeqs.length;   // 这一批是几次巡检,页面照着加
@@ -127459,7 +127459,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 无进展熔断的计数:只看收件箱回合(用户回合永远清零 —— 用户说话就是进展)。
   if (trigger === 'inbox') {
     // 安排一次到点的定时任务就是进展(它走工具直调,不在 acts / executed 里)。
-    if (!acts.length && !executed.some(row => !row.told || stewardRowActed(row)) && !events.some(evt => evt && evt.payload && evt.payload.notice === 'dispatch')) stewardRunnerRuntime.noProgress += 1;
+    if (!acts.length && !stewardRowsActed(executed) && !events.some(evt => evt && evt.payload && evt.payload.notice === 'dispatch')) stewardRunnerRuntime.noProgress += 1;
     else stewardRunnerRuntime.noProgress = 0;
   } else {
     stewardRunnerRuntime.noProgress = 0;
@@ -134464,8 +134464,8 @@ async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting,
         withdraw();
         if (reply.ok) {
           schedulerLookMissed.delete(live);
-          if (!waited && asked() && !did.size && !reply.incompleteReason && !(reply.say.trim() || reply.acts.length || reply.actions.length)) continue;   // 正看着的时候有人来要,它却照巡检的规矩什么都没说:再看一遍,答他
-          const { outcome, error } = schedulerTurnOutcome({ ok: true, result: { ok: true, incompleteReason: reply.incompleteReason, effectsApplied: did.size > 0 || reply.actions.length > 0 } });
+          if (!waited && asked() && !did.size && !reply.incompleteReason && !(reply.say.trim() || reply.acts.length || stewardRowsActed(reply.actions))) continue;   // 正看着的时候有人来要,它却照巡检的规矩什么都没说:再看一遍,答他
+          const { outcome, error } = schedulerTurnOutcome({ ok: true, result: { ok: true, incompleteReason: reply.incompleteReason, effectsApplied: did.size > 0 || stewardRowsActed(reply.actions) } });
           return { outcome, error };
         }
         if (!did.size) await undone();

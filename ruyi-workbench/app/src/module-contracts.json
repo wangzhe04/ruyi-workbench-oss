@@ -37962,6 +37962,7 @@
         "stewardRecoveryEvents",
         "stewardReplaceDeadDecideActs",
         "stewardRowActed",
+        "stewardRowsActed",
         "stewardSameActionArgs",
         "stewardSayWithoutButtons",
         "stewardSelfServeAllows",
@@ -39838,7 +39839,7 @@
         },
         {
           "provider": "13p-steward-runner-actions.js",
-          "symbol": "stewardRowActed",
+          "symbol": "stewardRowsActed",
           "kinds": [
             "call"
           ]
@@ -44198,6 +44199,13 @@
         {
           "provider": "13p-steward-runner-actions.js",
           "symbol": "stewardIsRound",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13p-steward-runner-actions.js",
+          "symbol": "stewardRowsActed",
           "kinds": [
             "call"
           ]
