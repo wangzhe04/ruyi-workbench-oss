@@ -2108,6 +2108,7 @@ async function toolCallCanUndo(toolName, input, ctx, review) {
     review?.check();
     const target = native ? file : guard.absPath || file;
     const stat = await privacyLocalIo(target, false, () => fsp.lstat(target)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    review?.check();   // an answer is progress, too: the look ends when it stands still, and eight files answer one after the other
     return { stat, guarded: guard.absPath || file };
   };
   try {
@@ -3137,9 +3138,11 @@ function claudeHelperRights({ config, parentSession, role, tier, roleMode, given
   const rights = (mode, now) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
-    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...SecondFolderHooks.forClaude(parentSession, now, second.dirs, second.named).deny])] };
+    const folders = SecondFolderHooks.forClaude(parentSession, now, second.dirs, second.named);
+    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...folders.deny])], hold: folders.hold };
   };
-  return { began: rights(given, config), wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); } };
+  return { began: rights(given, config), wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); },
+    check: cliWriteCheck(config, [], async () => ({ session: parentSession, sessionId: parentSession?.id, config: await configAtCall(config, parentSession), given: second.dirs })) };
 }
 
 // One-shot, session-free Claude CLI turn for a single DAG node: spawns `claude -p` with the node/role's
@@ -3332,7 +3335,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // kills whichever child is current; the watchdog is per-attempt.
   let killed = false;
   let currentChild = null;
-  const onAbort = () => { killed = true; if (currentChild) { try { currentChild.stdin.end(); } catch { /* ignore */ } killChildTree(currentChild.pid); } };
+  const onAbort = () => { killed = true; if (currentChild) killChildTree(currentChild.pid); };   // its input stays open until then (05a)
   if (ctrl && ctrl.signal) { if (ctrl.signal.aborted) killed = true; else ctrl.signal.addEventListener('abort', onAbort, { once: true }); }
 
   // 45c:over_window 重试时的可变任务(缩载);初值 = 原任务。
@@ -3374,10 +3377,10 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     const watchdog = setInterval(() => { if (!killed && AwakeTime.since(lastEventAt) > idleLimitMs) onAbort(); }, 5000);
     child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
     let stdinClosed = false;
+    const rights = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId, since: AwakeTime.since }, { ...liveRights, write: message => { if (stdinClosed) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
+      onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state: 'kept', subagentId }) });
     const closeStdin = () => {
-      if (stdinClosed) return;
-      stdinClosed = true;
-      try { child.stdin.end(); } catch { /* already closed */ }
+      if (!stdinClosed) rights.end(() => { stdinClosed = true; try { child.stdin.end(); } catch { /* already closed */ } });
     };
     const drainSteers = () => {
       if (stdinClosed || killed || typeof getSteer !== 'function') return 0;
@@ -3421,8 +3424,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     let msgBillInMax = 0, msgBillOutMax = 0;
     // No --include-partial-messages here (a DAG node's aggregated result is all runAgentWorkflow consumes),
     // so parseClaudeEvent only ever emits whole (non-partial) text - no delta/whole dedup needed.
-    const rights = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, { ...liveRights, write: message => { if (stdinClosed) return false; try { child.stdin.write(JSON.stringify(message) + '\n', 'utf8'); return true; } catch { return false; } },
-      onMissed: () => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state: 'kept', subagentId }) });
     const consumeLine = line => {
       if (!line.trim()) return;
       lastEventAt = Date.now();

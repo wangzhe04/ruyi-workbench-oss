@@ -94,12 +94,15 @@ test('The transcript keeps the journal actions and restores the original nodes w
     assert.equal(p.textContent, words);
     assert.equal(p.querySelector('.look-lead').textContent, 'The data is ready.');
     assert.equal(p.querySelector('a'), link);
-    assert.equal(tool.dataset.lookStep, 'closed');
-    main.querySelector('.look-progress button').click();
-    assert.equal(tool.dataset.lookStep, 'open');
-    page.fire(main.querySelector('.look-progress button'), 'keydown', { key: 'Escape' });
-    assert.equal(tool.dataset.lookStep, 'closed');
-    assert.equal(document.activeElement, main.querySelector('.look-progress button'));
+    const steps = main.querySelector('.look-progress button');
+    assert.ok('lookStep' in tool.dataset, 'the card of the turn is out of sight');
+    assert.equal(main.querySelector('.look-steps'), null, 'the list is only made when somebody asks for it');
+    steps.click();
+    assert.equal(tool.parentNode.parentNode, main.querySelector('.look-steps'));
+    assert.equal(document.getElementById(steps.getAttribute('aria-controls')), main.querySelector('.look-steps'));
+    page.fire(steps, 'keydown', { key: 'Escape' });
+    assert.equal(main.querySelector('.look-steps').hidden, true);
+    assert.equal(document.activeElement, steps);
     assert.equal(main.querySelectorAll('.look-more').length, 1);
     const more = main.querySelector('.look-more');
     more.click();
@@ -247,17 +250,15 @@ for (const mode of ['pro', 'simple']) test('Escape from tool input returns to a 
   const steps = main.querySelector('.look-progress button'), detail = card.querySelector('.tc-detail');
   const escape = () => fire(document.activeElement, 'keydown', { key: 'Escape' });
   steps.click();
-  card.open = true;
+  const row = main.querySelector('.look-step');
+  assert.equal(row.getAttribute('aria-expanded'), 'true', 'the only step is open at once');
+  assert.equal(card.open, true);
   detail.querySelector('.copy-code').focus();
   escape();
-  if (mode === 'simple') {
-    assert.equal(detail.open, false);
-    assert.equal(card.open, true);
-    assert.equal(document.activeElement, detail.querySelector('summary'));
-    escape();
-  } else assert.equal(detail.open, true);
+  assert.equal(detail.open, true);
   assert.equal(card.open, false);
-  assert.equal(document.activeElement, card.querySelector('summary'));
+  assert.equal(row.getAttribute('aria-expanded'), 'false');
+  assert.equal(document.activeElement, row);
   escape();
   assert.equal(steps.getAttribute('aria-expanded'), 'false');
   assert.equal(document.activeElement, steps);
@@ -335,7 +336,7 @@ for (const [name, result, selector] of [
   await Promise.resolve();
   const warning = card.querySelector(selector);
   assert.ok(warning?.textContent);
-  const visible = () => [...main.children].some(node => !node.hidden && node.dataset.lookStep !== 'closed' && node.textContent.includes(warning.textContent));
+  const visible = () => [...main.children].some(node => !node.hidden && !('lookStep' in node.dataset) && node.textContent.includes(warning.textContent));
   assert.ok(visible(), warning.textContent);
   const toggle = main.querySelector('.look-progress button');
   toggle.click();
@@ -871,4 +872,39 @@ test('Empty results, a hundred long names and explicit file folding stay local t
     presentTranscript(box);
     assert.equal(reloaded.querySelector('.turn-summary-body').hidden, true);
   } finally { moves.back(); }
+});
+
+test('The grey line says what is known of an answer, and no more', async () => {
+  const page = installPage(); await (await page.load('i18n.js')).setLocale('en-US');
+  const { signOf } = await page.load('look-answers.js'), now = new Date(2026, 11, 31, 18, 0).getTime(), at = new Date(2026, 11, 31, 14, 32).toISOString();
+  const deep = { id: 'deepseek', label: 'DeepSeek', model: 'deepseek-chat', models: [] }, kimi = { id: 'kimi', label: 'Kimi', model: 'kimi-k3', models: [{ id: 'kimi-k3', label: 'Kimi K3' }] };
+  const line = (message, ...providers) => signOf({ createdAt: at, ...message }, { providers }, now), by = { engine: 'openai', providerId: 'deepseek', providerLabel: 'DeepSeek', model: 'deepseek-chat' };
+  assert.equal(line({ ...by, spent: { durationMs: 42300 } }, deep, kimi), '14:32 · 42s · deepseek-chat · DeepSeek');
+  assert.equal(line({ ...by, usage: { durationMs: 180000 } }, deep), '14:32 · 3m · deepseek-chat', 'one service needs no name; an old answer has its time with the use');
+  assert.equal(line({ ...by }, deep, { ...kimi, enabled: false }, { id: 'toolbox-asr', label: 'Speech', model: 'x' }), '14:32 · deepseek-chat', 'switched off, or not for talking: not counted');
+  assert.equal(line({ ...by, providerLabel: 'Relay' }, kimi), '14:32 · deepseek-chat · Relay', 'a service that is gone is named as the answer kept it');
+  assert.equal(line({ engine: 'openai', providerId: 'kimi', model: 'kimi-k3' }, deep, kimi), '14:32 · Kimi K3 · Kimi');
+  const twin = (id, host) => ({ ...deep, id, baseUrl: `https://${host}/v1` });
+  assert.equal(line({ ...by, providerId: 'b' }, twin('a', 'one.example'), twin('b', 'two.example')), '14:32 · deepseek-chat · DeepSeek (two.example)', 'two services of one name are told apart, as everywhere');
+  assert.equal(line({ source: 'provider:deepseek', spent: { durationMs: 100 } }, deep), '14:32', 'an answer of an old version that names nobody');
+  assert.equal(line({ engine: 'claude', model: 'sonnet' }, deep), '14:32 · sonnet · Claude Code'); assert.equal(line({ engine: 'claude', agentCliType: 'kimi' }), '14:32 · Kimi Code');
+  assert.equal(line({ source: 'fallback' }, deep), '14:32'); assert.equal(line({ createdAt: new Date(2026, 11, 30, 9, 5).toISOString() }, deep), '12/30 9:05'); assert.equal(line({ createdAt: '' }, deep), '');
+});
+
+test('Only the same failure of the same message is put together, and only one that left nothing behind', async () => {
+  const page = installPage(); await (await page.load('i18n.js')).setLocale('en-US'); const { stackFailures } = await page.load('look-answers.js');
+  const tried = (...failures) => {
+    const host = page.add('div');
+    for (const { raw, words = 'x', summary } of failures) {
+      page.add('div', '', 'message user', host).drawn = { message: { role: 'user', content: words } };
+      const row = page.add('div', '', 'message assistant', host); row.drawn = { message: { role: 'assistant', segments: [{ type: 'error' }], turnSummary: summary } };
+      const card = page.add('div', '', 'error-card', row); card.dataset.kind = 'rejected'; page.add('div', '', 'error-card-title', page.add('div', '', 'error-card-head', card)).textContent = 'refused'; page.add('div', '', 'error-card-raw', card).textContent = raw;
+    }
+    stackFailures(host); return [host.querySelectorAll('.look-again').length, host.querySelector('.look-tries')?.textContent];
+  };
+  assert.deepEqual(tried({ raw: 'no such tool' }, { raw: 'no such tool' }), [2, 'Tried 2 times']);
+  for (const id of [n => `request id: 20270101-ab${n}`, n => `req_ab12${n}`, n => `8f14e45f-ceea-467f-a0e6-00000000000${n}`, n => `179${n}0000000`]) assert.deepEqual(tried({ raw: `no (${id(1)})` }, { raw: `no (${id(2)})` })[0], 2, 'the number of the request is another one each time: ' + id(1));
+  assert.deepEqual(tried({ raw: 'Model gpt-4o-mini unavailable' }, { raw: 'Model gpt-4-turbo unavailable' }), [0, undefined], 'another model');
+  assert.deepEqual(tried({ raw: 'no such tool' }, { raw: 'the picture is too large' }), [0, undefined], 'another reason is another failure'); assert.deepEqual(tried({ raw: 'x' }, { raw: 'x', words: 'y' }), [0, undefined]);
+  assert.deepEqual(tried({ raw: 'x', summary: { filesChanged: [{ path: 'a.txt' }] } }, { raw: 'x' }), [0, undefined], 'what it did before it failed stays in sight');
 });

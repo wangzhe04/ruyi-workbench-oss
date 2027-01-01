@@ -1085,11 +1085,11 @@ function stewardFailureView(errorClass, raw, config, receipt) {
   const id = [receipt?.providerId, last?.providerId].find(value => typeof value === 'string' && value.trim())?.trim();
   const split = splitTurnFailure(raw);
   const status = /^HTTP ([45]\d\d)\b/i.exec(split.text)?.[1] || '';
-  let view = turnErrorView({ errorClass, raw });
+  const codes = isNextLook(); let view = turnErrorView({ errorClass, raw, codes });
   if (view?.kind !== 'clientOnly' && (last || receipt?.error === 'steward.turn_failed' || /^provider_/.test(errorClass || ''))) {
-    if (['401', '403', '404'].includes(status)) view = turnErrorView({ errorClass: 'provider_misconfigured', raw });
-    else if (status === '429') view = turnErrorView({ errorClass: 'rate_limited', raw });
-    if (!view) view = turnErrorView({ errorClass: 'provider_error', raw });
+    if (['401', '403', '404'].includes(status)) view = turnErrorView({ errorClass: 'provider_misconfigured', raw, codes });
+    else if (status === '429') view = turnErrorView({ errorClass: 'rate_limited', raw, codes });
+    if (!view) view = turnErrorView({ errorClass: 'provider_error', raw, codes });
   }
   if (!view) return null;
   const label = typeof last?.to === 'string' && (!id || !last.providerId || last.providerId === id) ? last.to : '';

@@ -1,12 +1,20 @@
 'use strict';
 
 // EC-D：主题、界面密度、工作区选择与最近工作区领域。
-import { state } from './state.js';
+import { state } from './state.js'; import { isNextLook } from './look.js'; import { choosing, draftId, newTaskOpen, threadForTask } from './new-task.js';
 import { api } from './net.js';
 import { $, el, toast, visibleFavoriteWorkspaces, stripWrappingQuotes, looksAbsolutePath } from './util.js';   // 两个纯判定住 util.js：顶栏粘贴路径与设置页「添加/默认工作文件夹」共用同一口径
 import { workspaceKey, untouchedHomeWorkspace, pathMiddleEllipsis } from './util.js';   // 走查 P1：路径等价判据（与设置页同一份）、首跑默认「整个用户目录」的判定、长路径中间省略
 import { t } from './i18n.js';
 import { icon } from './icons.js';
+
+// A folder for the thread on the page: in the new look a message waits until the thread has it. For a new task (new-task.js) the thread is made for it. If that could
+// not be done, or another one was opened meanwhile, nothing is changed: the folder was meant for this task, not for all that come.
+function folderForTask({ alsoDefault = false }, choose) {
+  const forTask = !alsoDefault && newTaskOpen(), id = !alsoDefault && isNextLook() && draftId(), work = choose(forTask);
+  if (id) choosing(id, work.then(result => result.ok || result.sessionChanged));
+  return work;
+}
 
 export function createWorkspacePreferencesDomain({
   apiErrText = error => String(error && error.message || error || ''),
@@ -150,10 +158,10 @@ function pushRecentWorkspace(p) {
 // 只拿【那一行】，而且只在头一回走向导、还一个文件夹都没选过、一条线程都还没有的时候：用户自己加的、改过权限的、写过备注的、
 // 向导走完／跳过之后或选过文件夹之后还在清单里的（例如在设置里加回来的）、老用户一直在里面开线程的，一律不动。已经开在它里面的线程
 // 不受影响 —— 线程自己的工作文件夹（session.cwd）服务端始终放行（03-bridge-guard 的 workspace*Roots）。
-async function setWorkspace(dir, { alsoDefault = false, replaceHomeDefault = false } = {}) {
-  dir = trimFolderPath(dir); if (!dir) return { ok: false, error: t('workspace.pathRequired') };
-  if (!looksAbsolutePath(dir)) return { ok: false, error: t('workspace.pathAbsoluteRequired') };
-  const target = state.currentSession?.id;
+const setWorkspace = (dir, options = {}) => folderForTask(options, forTask => chooseWorkspace(dir, options, forTask));
+async function chooseWorkspace(dir, { alsoDefault = false, replaceHomeDefault = false }, forTask) {
+  dir = trimFolderPath(dir); if (!dir || !looksAbsolutePath(dir)) return { ok: false, error: t(dir ? 'workspace.pathAbsoluteRequired' : 'workspace.pathRequired') };
+  const target = (alsoDefault ? state.currentSession : await threadForTask())?.id; if (forTask && !target) return { ok: false, error: '' };
   // The folders so far are in the settings: added to an unread list, this one would replace them all, and become the default one.
   try { await settingsRead(); } catch (e) { const error = t('workspace.switch.failed', { reason: apiErrText(e) }); toast(error, 'err'); return { ok: false, error }; }
   // 走查 U1：还没有线程时（首跑引导「用一个专用文件夹」就是这样）选文件夹 = 以后新线程的默认文件夹。

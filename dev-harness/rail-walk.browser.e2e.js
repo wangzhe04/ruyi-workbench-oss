@@ -60,7 +60,7 @@ const seedAll = fx => {
     await ev(`older()[0].click(); return true`);
     ok(Boolean(await until(`lines().length === ${RECENT + OLD} && !older().length`)), 'all of them are there, and no further line');
     const made = (await fx.request('POST', '/api/sessions', { title: '刚开的一条', cwd: fx.work }))?.json?.session?.id;
-    await ev(`rail.parentElement.scrollTop = 0; return true`);
+    await ev(`document.activeElement.blur(); rail.parentElement.scrollTop = 0; return true`);
     ok(Boolean(await until(`lines().some(li => li.dataset.sessionId === '${made}') && lines().length === ${RECENT + OLD + 1}`, 600)), 'after an event the opened part stays open');
 
     /* ── 2. the board ── */

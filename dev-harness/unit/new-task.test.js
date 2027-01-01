@@ -1,0 +1,124 @@
+'use strict';
+// "New task" in the new look (public/js/new-task.js): the page comes at once, the thread with the first thing that has to be kept in one.
+require('../lib/self-isolate-home');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { installPage } = require('../lib/page-dom');
+
+const page = installPage();
+const empty = (id, more = {}) => ({ id, title: 'New session', messageCount: 0, updatedAt: '2027-01-01T08:00:00.000Z', kind: 'quick_ask', ...more });
+
+async function desk(sessions = [], current = null, own = {}) {
+  page.api = async url => ({ session: { ...sessions.find(one => url === '/api/sessions/' + one.id), messages: [] } });
+  const { state } = await page.load('state.js'), { createNewTask } = await page.load('new-task.js'), did = [];
+  Object.assign(state, { sessions, currentSession: current, newTask: false, streaming: false, openingThread: null, sessionRemoval: null, displayTitles: new Map() });
+  return { state, did, press: createNewTask({ blank: () => { did.push('blank'); state.currentSession = null; state.newTask = true; }, open: id => { did.push('open ' + id); state.currentSession = { ...sessions.find(one => one.id === id), messages: [] }; }, focus: () => did.push('focus'), openedBy: id => (id === 'his' ? 'steward' : ''), ...own }) };
+}
+
+test('pressed three times nothing is made, and no thread is opened in its place', async () => {
+  const { did, press } = await desk([empty('a', { messageCount: 4 })], { id: 'a', messages: [{}] });
+  await press(); await press(); await press();
+  assert.deepEqual(did, ['blank', 'focus', 'focus', 'focus']);
+});
+
+test('an empty thread is opened again, the last one of them; in it the press changes nothing', async () => {
+  const { did, press } = await desk([empty('old'), empty('last', { updatedAt: '2027-01-01T09:00:00.000Z' }), empty('a', { messageCount: 4 })], { id: 'a', messages: [{}] });
+  await press(); await press(); assert.deepEqual(did, ['open last', 'focus', 'focus']);
+  const begun = await desk([empty('old')], { id: 'a', messages: [{}] }, { waits: () => true }); await begun.press(); assert.deepEqual(begun.did, ['blank', 'focus'], 'what is written for the new task is not left behind');
+});
+
+test('a thread that somebody has named, pinned, planned or opened for the person is not taken for an empty one', async () => {
+  const taken = [empty('n', { title: 'Sales' }), empty('p', { pinned: true }), empty('m', { kind: 'mission' }), empty('r', { relatedSessionId: 'x' }), empty('b', { brief: { title: 'x' } }), empty('his'), { ...empty('s'), rawKind: 'steward' }];
+  const { did, press, state } = await desk(taken, { id: 'a', messages: [{}] }); await press(); assert.deepEqual(did, ['blank', 'focus']);
+  const { untouched } = await page.load('new-task.js'); assert.equal(untouched({ ...empty('q'), messages: [], turnSeq: 1 }), false, 'its first turn runs'); state.displayTitles.set('z', 'Shown name'); assert.equal(untouched(empty('z')), false);
+});
+
+test('what the list says of a thread can be old: one that has been written in meanwhile is not taken, and neither is one that is being deleted', async () => {
+  const rows = [empty('b')], { did, press } = await desk(rows, { id: 'a', messages: [{}] });
+  page.api = async () => ({ session: { ...rows[0], messages: [{ role: 'user', content: 'x' }] } }); await press(); assert.deepEqual(did.splice(0), ['blank', 'focus'], 'it is not even opened: what is typed meanwhile is for the new task');
+  const away = await desk(rows, { id: 'a', messages: [{}] }); page.api = async () => { throw new Error('404'); }; await away.press(); assert.deepEqual(away.did, ['blank', 'focus'], 'deleted in another window');
+  const late = await desk(rows, { id: 'a', messages: [{}] }, { open: async () => { throw new Error('404'); } }); await late.press(); assert.deepEqual(late.did, ['blank', 'focus']);
+  const gone = await desk(rows, { id: 'a', messages: [{}] }); gone.state.sessionRemoval = { pending: new Set(['b']), done: new Set() }; await gone.press(); assert.deepEqual(gone.did, ['blank', 'focus']);
+  const left = await desk(rows, { id: 'a', messages: [{}] }, { open: () => { left.state.currentSession = { id: 'c', messages: [{}] }; } }); await left.press(); assert.deepEqual(left.did, [], 'another one was chosen meanwhile: the keyboard is left alone');
+});
+
+test('pressed while another thread is being opened it stays with the new task', async () => {
+  const { did, press, state } = await desk([empty('a', { messageCount: 4 })], { id: 'a', messages: [{}] }); await press(); did.length = 0;
+  state.openingThread = { id: 'a' }; await press(); assert.deepEqual(did, ['blank', 'focus']);
+});
+
+test('the message waits for what is being chosen; what could not be saved holds it back once', async () => {
+  const { choicesSaved, choosing } = await page.load('new-task.js'), { state } = await page.load('state.js'); Object.assign(state, { currentSession: { id: 'N' }, newTask: false }); assert.equal(await choicesSaved(), true);
+  let done; const work = new Promise(yes => { done = yes; }); choosing('N', work); assert.equal(await choicesSaved('other'), true, 'a message to another thread does not wait'); let sent = null; const wait = choicesSaved().then(ok => { sent = ok; }); await new Promise(go => setTimeout(go, 5)); assert.equal(sent, null);
+  done({ id: 'N' }); await wait; assert.equal(sent, true); choosing('N', Promise.resolve(null)); assert.equal(await choicesSaved(), false); assert.equal(await choicesSaved(), true);
+  await assert.rejects(choosing('N', Promise.reject(new Error('no')))); await new Promise(go => setTimeout(go, 0)); assert.equal(await choicesSaved(), true); state.currentSession = null;
+});
+
+test('a choice whose thread was given up for another one does not reach that one', async () => {
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { choicesSaved, choosing } = await page.load('new-task.js'), asked = [], state = { config: { permissionMode: 'default', providers: [] } }; let give;
+  const chips = createQuickSwitchChips({ state, t: key => key, offers: () => 'new-task', choosing, make: () => new Promise(yes => { give = yes; }), api: async (url, options) => { asked.push(url, options?.body); return { ok: true, session: { id: 'B' } }; } });
+  const host = page.add('div'), choose = async (made, shown) => {
+    chips.setSession(null); chips.open('permission'); host.querySelector('[data-permission-mode="plan"]').click(); chips.setSession(shown); give(made); await new Promise(go => setTimeout(go, 10));
+  };
+  // Who sends at once asks beforehand: what comes of the choice is known to that message, however fast it fails.
+  chips.mount(host); chips.setSession(null); chips.open('permission'); host.querySelector('[data-permission-mode="plan"]').click(); const saved = choicesSaved('new-task'); give(null); assert.equal(await saved, false);
+  await choose(null, { id: 'B' }); await choose({ id: 'N' }, { id: 'B' }); assert.deepEqual(asked, []); await choose({ id: 'N' }, { id: 'N' }); assert.equal(asked[0], '/api/sessions/N');
+});
+
+test('a folder for the new task never becomes the folder of all new threads, and the message waits until the thread has it', async context => {
+  const { createWorkspacePreferencesDomain } = await page.load('workspace-preferences.js'), { bindNewTask, choicesSaved } = await page.load('new-task.js'), { state } = await page.load('state.js'), did = [];
+  page.fromIndex(); document.documentElement.dataset.look = 'next'; context.after(() => { delete document.documentElement.dataset.look; });
+  Object.assign(state, { config: { defaultWorkspace: 'C:\\usual', workspaces: [{ path: 'C:\\usual' }] }, currentSession: null, newTask: true, chosenWorkspace: '' }); let patched;
+  const { setWorkspace } = createWorkspacePreferencesDomain({ saveConfigPartial: async patch => { did.push(patch.defaultWorkspace); return true; }, patchSession: (id, patch) => { did.push(id + ' ' + patch.cwd); return new Promise(yes => { patched = yes; }); } });
+  bindNewTask(async () => null); assert.equal((await setWorkspace('C:\\other')).ok, false); assert.deepEqual([did, state.chosenWorkspace], [[], ''], 'another thread was opened meanwhile');
+  await new Promise(go => setTimeout(go, 0));
+  bindNewTask(async () => { state.newTask = false; return state.currentSession = { id: 'N' }; }); const chosen = setWorkspace('C:\\other'); let sends = false; await new Promise(go => setTimeout(go, 0)); void choicesSaved().then(ok => { sends = ok; });
+  await new Promise(go => setTimeout(go, 10)); assert.deepEqual([did, sends], [['N C:\\other'], false]); patched({}); assert.equal((await chosen).ok, true); await new Promise(go => setTimeout(go, 0)); assert.deepEqual([did, sends], [['N C:\\other', 'C:\\usual'], true]);
+  void setWorkspace('C:\\third'); let later = false; void choicesSaved().then(ok => { later = ok; }); await new Promise(go => setTimeout(go, 10)); assert.equal(later, false, 'the thread is there, the folder is not'); patched({}); await new Promise(go => setTimeout(go, 10)); assert.equal(later, true); state.currentSession = null;
+});
+
+test('a message is tried again with the chosen model once its turn is over, and not when anything was said since, be it in the same words', async () => {
+  const { tryElsewhere } = await page.load('session-experience.js'), { state } = await page.load('state.js'), said = content => ({ role: 'user', content }); let sent = 0;
+  const choose = async (then, meanwhile = () => {}) => { meanwhile(); const over = then(); await new Promise(go => setTimeout(go, 20)); state.streaming = false; await over; return sent; };
+  const open = messages => { Object.assign(state, { streaming: false, currentSession: { id: 'A', messages } }); let then; tryElsewhere(own => { then = own.then; }, 'x', () => { sent += 1; }); return then; };
+  assert.equal(await choose(open([said('look')])), 1); assert.equal(await choose(open([said('look')]), () => { state.streaming = true; }), 2, 'the card was there before the turn was over');
+  assert.equal(await choose(open([said('look')]), () => { state.streaming = true; setTimeout(() => { state.currentSession.engineRoute = { model: 'm3' }; }, 5); }), 2, 'another model was chosen while it waited');
+  assert.equal(await choose(open([said('look')]), () => { state.currentSession.messages.push({ role: 'assistant' }, said('look')); }), 2); assert.equal(await choose(open([said('look')]), () => { state.currentSession = { id: 'B', messages: [said('look')] }; }), 2); state.currentSession = null;
+});
+
+test('a choice makes the thread, once the new task is on the page; without one nobody makes any', async () => {
+  const { state, press } = await desk(), { bindNewTask, draftId, newTaskOpen, threadForTask } = await page.load('new-task.js'); let made = 0;
+  bindNewTask(async () => { made += 1; state.newTask = false; return state.currentSession = { id: 'N' }; });
+  assert.deepEqual([await threadForTask(), draftId(), made], [null, '', 0], 'a first start, or a thread that was deleted');
+  await press(); assert.deepEqual([newTaskOpen(), draftId()], [true, 'new-task']);
+  assert.equal((await threadForTask()).id, 'N'); assert.equal((await threadForTask()).id, 'N'); assert.deepEqual([made, draftId(), newTaskOpen()], [1, 'N', false]);
+});
+
+test('its files wait for it while another thread is read, and go along into the thread that is made for it', async () => {
+  const { createAttachmentTray } = await page.load('attachment-tray.js'), { createSessionExperienceDomain } = await page.load('session-experience.js'), { state } = await page.load('state.js');
+  const wasApi = page.api, wasReader = globalThis.FileReader, tick = (ms = 5) => new Promise(go => setTimeout(go, ms)); let made = 0, fails = false;
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:'; setTimeout(() => this.onload(), 0); } };
+  page.api = async (url, options) => {
+    if (url === '/api/upload') return { ok: true, file: { id: JSON.parse(options.body).name, name: JSON.parse(options.body).name, size: 3 } };
+    if (url === '/api/sessions' && options?.method === 'POST') { if (fails) throw new Error('no'); return { session: { id: 'new' + (made += 1), messages: [] } }; }
+    const id = /^\/api\/sessions\/([^?]+)\?view=transcript/.exec(url)?.[1];
+    return id ? { ok: true, session: { id, messages: [], turnSeq: 0 } } : { ok: true, sessions: [], grants: [] };
+  };
+  try {
+    page.fromIndex(); Object.assign(state, { config: {}, sessions: [], attachments: [], uploading: 0, openingThread: null, currentSession: null, newTask: false });
+    const tray = createAttachmentTray(), domain = createSessionExperienceDomain({ renderStaticMessage: () => document.createElement('div') }), add = name => tray.uploadFiles([{ name, size: 3 }]), files = () => state.attachments.map(file => file.name);
+    const showNew = async () => { Object.assign(state, { openingThread: null }); await domain.blankTask(); await tick(); }, openA = async () => { await domain.openSession('A'); await tick(); };
+    await openA(); await add('for-A.txt'); await showNew(); assert.deepEqual([state.currentSession, state.newTask, files()], [null, true, []]); await add('for-new.txt');
+    await openA(); assert.deepEqual([state.newTask, files()], [false, ['for-A.txt']]); await showNew(); assert.deepEqual(files(), ['for-new.txt']);
+    // A file added after another thread was clicked is for that one, as the words are; the others stay.
+    let show; const slow = new Promise(yes => { show = yes; }), read = page.api; page.api = async (url, options) => { if (/\/api\/sessions\/A\?/.test(url)) await slow; return read(url, options); };
+    const opened = domain.openSession('A'); await add('later-for-A.txt'); show(); await opened; await tick(); page.api = read; assert.deepEqual([state.currentSession.id, files(), tray.filesWaiting('new-task')], ['A', ['for-A.txt', 'later-for-A.txt'], 1]);
+    await showNew(); assert.deepEqual([files(), tray.filesWaiting('new-task')], [['for-new.txt'], 1]);
+    fails = true; await domain.newSession({ focus: false }).catch(() => {}); await tick(); assert.deepEqual([state.currentSession, files()], [null, ['for-new.txt']], 'it could not be made'); fails = false;
+    await domain.newSession({ focus: false }); await tick(); assert.deepEqual([state.currentSession.id, state.newTask, files()], ['new1', false, ['for-new.txt']]);
+    await showNew(); assert.deepEqual(files(), [], 'the next new task is empty'); await add('b.txt'); await domain.newSession(); tray.trayGoesTo('new2'); assert.deepEqual(files(), ['b.txt'], 'the first sentence takes them before the page has changed');
+    await tick(); assert.deepEqual(files(), ['b.txt']); assert.equal(await domain.blankTask({ restore: true }), null, 'the page comes up late: what was chosen meanwhile stays'); assert.equal(state.currentSession.id, 'new2');
+    await domain.removeSession('new2'); await tick(); assert.deepEqual([state.currentSession, state.newTask], [null, false], 'the page of today after a deletion: as it was');
+    await openA(); document.documentElement.dataset.look = 'next'; await domain.removeSession('A'); await tick(); assert.deepEqual([state.currentSession, state.newTask], [null, true], 'in the new look a new task, which one can choose a model for');
+  } finally { page.api = wasApi; globalThis.FileReader = wasReader; }
+});

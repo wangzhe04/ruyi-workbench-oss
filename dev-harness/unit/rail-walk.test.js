@@ -121,6 +121,8 @@ test('while the index is being built and nothing is found yet, one sentence says
   assert.equal(translate('zh-CN')(none[0].key, none[0].params), '暂时没找到，正在建索引（40 / 129）。');
   assert.deepEqual(sessionSearchNotices({ lexicalPreview: true, results: [], coverage }).map(one => one.key), ['session.searchIndexing'], 'the same after the keyword pass found nothing');
   assert.deepEqual(sessionSearchNotices({ loading: true, results: [{ id: 'a' }], coverage }).map(one => one.key), ['session.searchPreparingCoverage']);
+  // The old look says it as it always did.
+  assert.deepEqual([{ loading: true, results: [], coverage }, { lexicalPreview: true, results: [], coverage }].map(state => sessionSearchNotices(state, { plain: true })[0].key), ['session.searchPreparingCoverage', 'session.searchPreviewEmpty']);
 });
 
 test('a failure sentence names the service, and reads right without a name', async () => {
