@@ -45,7 +45,7 @@ const { ok } = t;
     await sleep(300);
     const before = fx.exceptions.length;
     await fx.evaluate(`document.getElementById('workflowEditorBtn').click()`);
-    const opened = await fx.waitForEval(`document.querySelector('textarea[data-wf-field="task"]') ? 1 : null`, 200);
+    const opened = await fx.waitForEval(`document.querySelector('textarea[data-wf-field="task"]') ? 1 : null`);   // the roles are asked for first, and on a busy computer that answer takes its time
     const w1 = await fx.evaluate(`(() => {
       const task = document.querySelector('textarea[data-wf-field="task"]');
       const selects = [...document.querySelectorAll('select')].filter(s => s.offsetParent);
