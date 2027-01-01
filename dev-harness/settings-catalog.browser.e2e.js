@@ -29,7 +29,8 @@ const { ok } = t;
       prefix: 'ruyi-settings-catalog-',
       width: 1440,
       height: 900,
-      config: { useClaudeCode: true, uiMode: 'simple', theme: 'light', toolAllowRules: { file_read: 'allow' }, searchBackend: { type: 'builtin', baseUrl: '', apiKey: '' } },
+      config: { desktopMcp: { enabled: false, autodetect: false },   // C11c counts the questions of one panel; while the desktop component of the computer is looked for, the page asks for that too
+        useClaudeCode: true, uiMode: 'simple', theme: 'light', toolAllowRules: { file_read: 'allow' }, searchBackend: { type: 'builtin', baseUrl: '', apiKey: '' } },
     });
     const ev = expr => fx.evaluate(expr);
     const status = async () => { const r = await fx.request('GET', '/api/status'); return (r && r.json && r.json.config) || {}; };
