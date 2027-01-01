@@ -862,6 +862,15 @@ test('"compact" leaves the files in the tray to the message they were attached f
   assert.equal(fx.streams[0].body.message, '/compact'); same([fx.streams[0].body.attachments, left], [[], [file]]);
 });
 
+test('while another thread is being opened "compact" touches neither: its name stands there, the one of before is still loaded', async () => {
+  for (const engine of ['claude', 'service']) {
+    const fx = fixture({ isProviderMode: () => engine === 'service', agentCliMeta: () => ({ id: 'claude', nativeCompact: 'slash-command' }) });
+    fx.choose('A'); fx.state.currentSession.messages = [{ role: 'user', content: 'x', turnSeq: 1 }]; fx.state.openingThread = { id: 'B' };
+    await fx.runtime.compactContext(); await tick();
+    same([fx.streams.length, fx.calls.map(call => call.url), fx.toasts.map(toast => toast[0])], [0, [], ['hl.file.loading']]);
+  }
+});
+
 test('an addition that still waits is there again after a look at another thread, until the model has taken it', async () => {
   const fx = page(), file = { id: 'f1', name: 'plan.pdf' }; await fx.begin('make the report'); await fx.say({ type: 'tool_use', id: 't1', name: 'x', input: { n: 1 } });
   await fx.add('leave page 4 out'); fx.state.attachments = [file]; await fx.add('and see the plan');

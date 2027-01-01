@@ -1,7 +1,7 @@
 'use strict';
 
 // EC-D：技能、命令、Playbook 与记忆库领域。
-import { state } from './state.js'; import { threadForTask } from './new-task.js';
+import { state } from './state.js'; import { choosing, draftId, threadForTask } from './new-task.js';
 import { api, apiErrorInfo } from './net.js';
 import { apiErrorSentence } from './api-error-i18n.js';   // 起草时没有模型可用的那两句
 import { $, el, escapeHtml, autoGrow, toast } from './util.js';
@@ -649,9 +649,10 @@ function buildPlaybookRow(s, i) {
   return it;
 }
 // 启用/停用一个技能:更新 session.skills 并 POST 落盘。不限个数;不可用技能拒启用。
-async function toggleSkill(entry) {
-  if (!await threadForTask()) { toast(t('skills.toast.selectSession'), 'err'); return; }
-  skillToggles.enqueue(entry.id, session => doToggleSkill(entry, session));
+// With a thread the choice is in the queue before this returns: a message sent right after it waits for it. A new task gets its thread first, and the message waits for that.
+function toggleSkill(entry) {
+  const queue = thread => { if (thread) skillToggles.enqueue(entry.id, session => doToggleSkill(entry, session)); else toast(t('skills.toast.selectSession'), 'err'); return Boolean(thread); };
+  if (state.currentSession) queue(state.currentSession); else choosing(draftId(), threadForTask().then(thread => queue(thread) && skillToggles.settled()));
 }
 async function doToggleSkill(entry, session) {
   const cur = enabledSkillIds(); // 链上串行执行,每次读取最新启用集(以 id 列表比较)

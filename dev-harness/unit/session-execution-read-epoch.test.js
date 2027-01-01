@@ -107,7 +107,7 @@ for (const name of ['reloadCurrentSessionAfterAway', 'refreshLiveTurn']) test(na
 });
 test('epoch invalidation uses the next presence ack to refresh once without a timer', async () => {
   const listeners = new Map(); let refreshes = 0;
-  const c = vm.createContext({ onSight() {}, eventStream: { on(name, fn) { listeners.set(name, fn); }, isConnected: () => true },
+  const c = vm.createContext({ onSight() {}, goneElsewhere() {}, eventStream: { on(name, fn) { listeners.set(name, fn); }, isConnected: () => true },
     EVENT_STREAM_INSTANCE_EVENT: 'server.instance', EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: [],
     sessionExecutionReadSeq: 2, sessionExecutionNeedsRefresh: false, state: { sessionExecution: { old: true } },
     liveStreamConnected: false, refreshLiveTurn() { refreshes++; }, sessionOpenPending: null, liveTurnVisible: () => false,
@@ -123,7 +123,7 @@ test('epoch invalidation uses the next presence ack to refresh once without a ti
 // Nobody hears what is said between the old connection and the new one: a thread that runs is read once more when the new one stands.
 test('a new connection looks once more at the thread that runs, and leaves a quiet one alone', () => {
   const listeners = new Map(), asked = []; let runs = true;
-  const c = vm.createContext({ onSight() {}, eventStream: { on(name, fn) { listeners.set(name, fn); }, isConnected: () => true }, EVENT_STREAM_INSTANCE_EVENT: 'server.instance', EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: [],
+  const c = vm.createContext({ onSight() {}, goneElsewhere() {}, eventStream: { on(name, fn) { listeners.set(name, fn); }, isConnected: () => true }, EVENT_STREAM_INSTANCE_EVENT: 'server.instance', EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: [],
     sessionExecutionNeedsRefresh: false, liveStreamConnected: false, listOwed: false, sessionOpenPending: null, state: { currentSession: { id: 's' } }, liveTurnVisible: () => runs, pushLiveTurn(id) { asked.push(id); } });
   vm.runInContext(functionBlock(source, 'bindLiveEventStream'), c); c.bindLiveEventStream();
   listeners.get('presence.ack')({}); assert.deepEqual(asked, ['s']);
@@ -152,7 +152,7 @@ for (const streaming of [false, true]) test(`a snapshot that was on its way ${st
 // A switch of thread leaves the list on the left to the receipt of the new connection (presence.ack). No connection, no receipt: then the break itself has to fetch it, once.
 test('the list that a switch left to the event stream is fetched when the stream does not come back', () => {
   const listeners = new Map(); let fetched = 0;
-  const c = vm.createContext({ onSight() {}, eventStream: { on(name, fn) { listeners.set(name, fn); }, isConnected: () => true }, EVENT_STREAM_INSTANCE_EVENT: 'server.instance', EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: [],
+  const c = vm.createContext({ onSight() {}, goneElsewhere() {}, eventStream: { on(name, fn) { listeners.set(name, fn); }, isConnected: () => true }, EVENT_STREAM_INSTANCE_EVENT: 'server.instance', EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: [],
     sessionExecutionNeedsRefresh: false, liveStreamConnected: false, listOwed: false, sessionOpenPending: null, liveTurnVisible: () => false, syncLivePolling() {}, cutTurns: { askAgain() {} }, renderSessions(opts) { if (opts?.refresh !== false) fetched++; } });
   vm.runInContext(functionBlock(source, 'bindLiveEventStream'), c); c.bindLiveEventStream();
   const link = connected => listeners.get('connection')({ connected });

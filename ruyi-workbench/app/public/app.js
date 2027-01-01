@@ -57,7 +57,7 @@ import { createBackgroundTray } from './js/background-tray.js'; import { createC
 import { confirmDanger } from './js/confirm-panel.js'; import { createMemoryFolderLine } from './js/memory-folder-line.js'; import { createSecondFolder } from './js/second-folder.js'; import { createThreadMemory } from './js/thread-memory.js';
 import { STEWARD_NEW_THREAD_EVENT } from './js/steward-board.js'; // 121-K4：左栏「＋ 新任务」派的那一条
 import { isProtectedImage } from './js/protected-image-state.js';
-import { createStewardShellDomain } from './js/steward-shell.js'; // 117a
+import { createStewardShellDomain } from './js/steward-shell.js'; import { createPageDrop } from './js/page-drop.js'; // 117a
 import { bindNotifySettings } from './js/notify-policy.js'; // 121-K1
 import { bindRailPocket } from './js/rail-pocket.js'; // 121-K7：左栏栏底的口袋（§2.3 末段）
 import { createComposerVoice, syncComposerVoices, COMPOSER_VOICE_SETUP_EVENT } from './js/composer-voice.js'; // 127-⑦ 输入框麦克风；128f-⑭ 没配语音识别时是待开启的灰钮
@@ -330,7 +330,7 @@ const {
   updateSendBtn, followed,
 } = createChatStreamRuntime({
   showBackgroundShell: (sid, id) => backgroundTray.showShell(sid, id),
-  sendTyped: () => pageStart.sendTyped(), choicesSaved, waitForSkillSelection: async () => await choicesSaved() && waitForSkillSelection(), threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
+  sendTyped: () => pageStart.sendTyped(), choicesSaved, waitForSkillSelection: async () => (await Promise.all([choicesSaved(), waitForSkillSelection()])).every(Boolean) && waitForSkillSelection(), threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
   openThreadBatch: (...args) => openThreadBatchModal(...args), stopsApart,
   $,
   api,
@@ -678,123 +678,8 @@ function attachmentImageUrl(att) {
   return pictureUrls(`${id}/${name}`, () => fetch(`/api/upload/content?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`, { headers: authHeaders() })
     .then(res => { if (!res.ok) throw new Error(String(res.status)); return res.blob(); }));
 }
-/* ---------------- v0.9-S3 (C3): folder-drag → set workspace ---------------- */
-// The browser never gives a dropped folder's absolute path (webkitGetAsEntry → name + child names only).
-// So we read the folder's name + first-level child names (≤50) as a FINGERPRINT and POST it to the server,
-// which searches its candidate roots for the real directory. handleDrop below splits dropped items: files
-// go to the existing attachment flow; directories go here.
-const DROP_CHILDREN_CAP = 50;
-// Read up to DROP_CHILDREN_CAP first-level child names of a FileSystemDirectoryEntry (readEntries yields in
-// batches, so loop until it returns [] — but stop at the cap). Names only; XSS-safe by construction.
-function readDirEntryChildren(dirEntry) {
-  return new Promise(resolve => {
-    const reader = dirEntry.createReader();
-    const names = [];
-    const readBatch = () => {
-      reader.readEntries(entries => {
-        if (!entries.length || names.length >= DROP_CHILDREN_CAP) { resolve(names.slice(0, DROP_CHILDREN_CAP)); return; }
-        for (const e of entries) names.push(e.name);
-        readBatch();
-      }, () => resolve(names.slice(0, DROP_CHILDREN_CAP)));
-    };
-    readBatch();
-  });
-}
-// Resolve a folder fingerprint → server search → drive the UI: unique hit (1 match, or only one with score ≥0.95) →
-// confirm bar; multiple → chooser; zero → toast + highlight the top-bar picker.
-async function resolveDroppedFolder(name, children) {
-  let r;
-  try { r = await api('/api/workspace/resolve', { method: 'POST', body: JSON.stringify({ name, children }) }); }
-  catch (e) { toast(t("toast.locateFolderFail", { p1: apiErrText(e) }), 'err'); return; }
-  const matches = (r && Array.isArray(r.matches)) ? r.matches : [];
-  if (!matches.length) {
-    // v1.0.2 返修二:浏览器安全模型拿不到拖入文件夹的完整路径,指纹搜索对深层目录(如 Videos\…\子目录)
-    // 天然无解 —— 失败时别只闪图标,直接把选择弹层(含粘贴路径输入)送到手边,兜底一步可达。
-    toast(t("toast.dragPathLost", { p1: name }), 'err');
-    flashWorkspacePicker();
-    pickWorkspace();
-    return;
-  }
-  // Unique when there is exactly one match, or only one is a near-certain fingerprint (score ≥0.95). Of a folder and its copy the user says which.
-  if (matches.length === 1 || (matches[0].score >= 0.95 && matches[1].score < 0.95)) {
-    confirmWorkspaceSwitch(name, matches[0].path);
-    return;
-  }
-  chooseWorkspaceMatch(name, matches);
-}
-// Briefly ring the top-bar picker so a zero-hit user knows where the fallback lives.
-function flashWorkspacePicker() {
-  const btn = $('workspacePicker'); if (!btn) return;
-  btn.classList.add('wp-flash');
-  setTimeout(() => btn.classList.remove('wp-flash'), 2400);
-}
-// Confirm bar「将工作目录切换到 <名>?」[切换][取消] + a secondary「设为默认工作区」. Uses buildModal (the
-// dynamic-modal helper) — a lightweight, dismissible sheet. Default action = switch the current session cwd.
-function confirmWorkspaceSwitch(name, dir) {
-  const body = el('div', 'ws-confirm');
-  body.appendChild(el('p', 'ws-confirm-q', t('workspace.switchConfirmQuestion', { name: String(name) })));
-  body.appendChild(el('code', 'ws-confirm-path', dir)); // textContent via el → XSS-safe
-  const defWrap = el('label', 'ws-confirm-def');
-  const defChk = el('input'); defChk.type = 'checkbox';
-  defWrap.append(defChk, document.createTextNode(t('workspace.setDefault')));
-  body.appendChild(defWrap);
-  const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';
-  const cancel = el('button', '', t('common.cancel'));
-  const go = el('button', 'primary', t('workspace.switchBtn'));
-  foot.append(cancel, go);
-  const modal = buildModal(t('workspace.switchTitle'), body, foot);
-  cancel.onclick = () => modal.close();
-  go.onclick = async () => { modal.close(); await setWorkspace(dir, { alsoDefault: defChk.checked }); };
-}
-// Multiple candidates → a chooser list (score-ranked, server already sorted DESC). Click one to switch.
-function chooseWorkspaceMatch(name, matches) {
-  const body = el('div', 'ws-confirm');
-  body.appendChild(el('p', 'ws-confirm-q', t('workspace.multipleMatches', { name: String(name) })));
-  const list = el('div', 'ws-match-list');
-  for (const m of matches) {
-    const item = el('button', 'ws-match-item');
-    item.append(el('code', 'ws-match-path', m.path), el('span', 'ws-match-score', t('common.relevance') + Math.round(m.score * 100) + '%'));
-    item.onclick = async () => { modal.close(); await setWorkspace(m.path); };
-    list.appendChild(item);
-  }
-  body.appendChild(list);
-  const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';
-  const cancel = el('button', '', t('common.cancel'));
-  foot.append(cancel);
-  const modal = buildModal(t('workspace.chooseTitle'), body, foot);
-  cancel.onclick = () => modal.close();
-}
-// The unified drop handler. Splits dropped items via webkitGetAsEntry: files → attachment flow (existing),
-// directories → fingerprint → resolve. Mixed drops handle both, independently. Falls back to the plain
-// file list when the entry API is unavailable (older/edge browsers).
-async function handleDrop(e) {
-  // 在异步读取文件条目之前确定托盘，切换视角不能把文件转投到另一个输入框。
-  const attach = document.documentElement.getAttribute('data-shell-mode') !== 'steward' || e.target?.closest?.('.app-shell') ? uploadFiles
-    : e.target?.closest?.('#stewardDrawer') ? stewardShellDomain.drawer.addFiles : stewardShellDomain.composer.addFiles;
-  const items = e.dataTransfer && e.dataTransfer.items ? [...e.dataTransfer.items] : [];
-  const entries = items.map(item => ({ item, entry: item.webkitGetAsEntry?.() })).filter(pair => pair.entry);
-  if (!entries.length) {
-    // No entry API → treat everything as files (legacy behavior).
-    if (e.dataTransfer?.files?.length) void attach([...e.dataTransfer.files]);
-    return;
-  }
-  const fileEntries = entries.filter(({ entry }) => entry.isFile);
-  const dirEntries = entries.map(({ entry }) => entry).filter(en => en.isDirectory);
-  // 先同步取 File，让托盘在用户下一次按发送前标记上传中；老宿主保留条目回退。
-  if (fileEntries.length) {
-    const files = fileEntries.map(({ item }) => item.getAsFile?.());
-    if (files.every(Boolean)) void attach(files);
-    else {
-      const loaded = await Promise.all(fileEntries.map(({ entry }, i) => files[i] || new Promise(res => entry.file(res, () => res(null)))));
-      void attach(loaded.filter(Boolean));
-    }
-  }
-  if (dirEntries.length > 1) return secondFolder.add(true);
-  for (const dir of dirEntries) {
-    const children = await readDirEntryChildren(dir);
-    await resolveDroppedFolder(dir.name, children);
-  }
-}
+const handleDrop = createPageDrop({ api, state, apiErrText, buildModal, setWorkspace: (dir, options) => setWorkspace(dir, options), pickWorkspace: () => pickWorkspace(), secondFolder, uploadFiles,
+  shell: () => stewardShellDomain, openThread: visibleThreadId });   // a folder or files let go on the page
 
 // 121-K2b（34 号文 §6.2）：事件流。组合根持【一条】连接，注入管家壳（左栏／焦点／对话流）与
 // 工作台（2.0 的「它正在跑」卡）—— 两视角共用同一条，绝不各开一条（在场信号按连接计，多开一条
@@ -1125,7 +1010,7 @@ function bindEvents() {
   shell.addEventListener('dragenter', e => { if (!dragHasFiles(e)) return; e.preventDefault(); dragDepth++; $('dropHint').classList.remove('hidden'); });
   shell.addEventListener('dragover', e => { if (!dragHasFiles(e)) return; e.preventDefault(); });
   shell.addEventListener('dragleave', e => { if (!dragHasFiles(e)) return; e.preventDefault(); if (--dragDepth <= 0) { dragDepth = 0; $('dropHint').classList.add('hidden'); } });
-  // v0.9-S3 (C3): drop splits into files (attachments) + folders (workspace fingerprint) — see handleDrop.
+  // v0.9-S3 (C3): drop splits into files (attachments) + folders (workspace fingerprint) — see js/page-drop.js.
   shell.addEventListener('drop', e => { if (!dragHasFiles(e)) return; e.preventDefault(); dragDepth = 0; $('dropHint').classList.add('hidden'); handleDrop(e); });
 
   // tool pane

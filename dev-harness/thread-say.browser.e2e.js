@@ -162,7 +162,7 @@ const { ok } = runner;
     /* ── G 右栏的卡旧了:在别处已经了结 ── */
     const askNote = () => ev(`({ note: document.getElementById('stewardDrawerNote').textContent.trim(), card: document.getElementById('stewardDrawerAsk').hidden ? '' : document.getElementById('stewardDrawerAskText').textContent.trim() })`);
     const hold = () => ev(`(window.__sent = window.fetch, window.fetch = (u, o) => String(u).includes('/api/interventions') ? new Promise(() => {}) : window.__sent(u, o), true)`), free = () => ev('(window.fetch = window.__sent, true)');
-    const pressOption = async kind => { await until(`document.querySelector('#stewardDrawerAskOptions [data-reply-kind="${kind}"]') ? 1 : null`); await sleep(700); await p.closeDialogs(); await ev(`([...document.querySelectorAll('#stewardDrawerAskOptions [data-reply-kind="${kind}"]')].at(-1).focus(), true)`); await fx.enter(); };
+    const pressOption = async kind => { await until(`document.querySelector('#stewardDrawerAskOptions [data-reply-kind="${kind}"]') ? 1 : null`); await sleep(700); await p.closeDialogs(); await until(`(() => { const one = [...document.querySelectorAll('#stewardDrawerAskOptions [data-reply-kind="${kind}"]')].at(-1); one?.focus(); return one ? 1 : null; })()`); await fx.enter(); };
     for (const lang of ['zh-CN', 'en-US']) {
       const words = await ev(`fetch('/locales/${lang}.json').then(r => r.json())`), raw = /no longer pending|unknown or expired/;
       const right = said => (lang === 'zh-CN' ? /[\u4e00-\u9fff]/.test(said) : said && !/[\u4e00-\u9fff]/.test(said)) && !raw.test(said);

@@ -1,6 +1,6 @@
 'use strict';
 
-import { BESIDE_MARK, onSight, threadBeside, tight } from './beside.js';
+import { BESIDE_MARK, chosenSoFar, onSight, personChose, threadBeside, tight } from './beside.js';
 import { isNextLook, LOOK_EVENT } from './look.js';
 import { stayRule, STEWARD_NEW_THREAD_EVENT } from './steward-drawer.js';
 import { talkOnScreen } from './thread-opening.js';
@@ -37,7 +37,7 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   // wanted: asked for here and not read yet. stood: the thread that stood there before it, '' when there was none. person: it stands there because somebody asked for it.
   // under: such a thread, while a page of his has taken its place.
   // late: one that took too long and was given up may still come.
-  let opener = null, wanted = '', stood = '', under = '', person = false, late = false, drafts = null, closed = () => {}, moved = () => {};
+  let opener = null, wanted = '', stood = '', under = '', turn = 0, person = false, late = false, drafts = null, closed = () => {}, moved = () => {};
   const open = () => String(state.currentSession?.id || ''), current = () => String(wanted || state.openingThread?.id || open());
   const veil = on => { const talk = $('messages'); if (talk) talk.style.opacity = on ? '0' : ''; if (!on) doc.querySelector('.look-coming')?.remove(); };   // the thread that the workbench had before was not in sight: it does not flash up
   const mark = on => {
@@ -51,11 +51,15 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   const field = node => /^(INPUT|TEXTAREA)$/.test(node?.tagName || '') && !/^(file|checkbox|radio|range|button)$/.test(node.type);
   const writes = () => { const at = doc.activeElement, id = current(); if (!box()?.value) typed = '';
     return Boolean(id && (picking === id || typed === id) || state.uploading || shell?.contains(at) && field(at) && (at.value || Date.now() - pressed < 60000)); };
-  for (const name of ['input', 'pointerdown', 'keyup', 'click', 'change', 'cancel']) shell?.addEventListener(name, ({ target }) => {
+  for (const name of ['input', 'pointerdown', 'keyup', 'click', 'change', 'cancel']) shell?.addEventListener(name, ({ target, placed }) => {
+    if (placed) return;   // composer-drafts.js has put a draft back: nobody is writing
     if (target?.type === 'file') picking = name === 'click' ? current() : '';
     else if (field(target) && !['click', 'change'].includes(name)) { pressed = Date.now(); if (name === 'input' && target === box() && threadBeside()) typed = current(); }
   }, true);
-  const { staysPut, yields } = stayRule(threadBeside, () => (ask() ? 'question' : ''), writes);
+  const { staysPut, yields: busy } = stayRule(threadBeside, () => (ask() ? 'question' : ''), writes);
+  // since: the number that what comes now left with. The person has chosen another thread in the meantime: that one stays, also when nobody writes in it, when a page of his stands in its
+  // place for a while, and when the person has gone over to the workbench with it.
+  const yields = detail => busy(detail) || Boolean(detail?.auto && (under || doc.documentElement.hasAttribute(BESIDE_MARK)) && detail.since !== undefined && detail.since !== chosenSoFar());
 
   // The keyboard goes to the name of the thread when it has nowhere to be: the button that opened it is gone, or lies under the thread. In the list it stays on its line, and whoever has
   // gone on to another place or writes somewhere meanwhile stays there. from: where it was when the thread was asked for.
@@ -65,11 +69,12 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
     const id = String(sessionId || ''), came = !threadBeside(), at = doc.activeElement;
     if (!id || !isStewardMode() || came && !focus && tight?.matches && under !== id) return Promise.resolve(false);
     const back = came && under === id; under = '';
-    if (focus) { person = true; if (!shell.contains(at)) opener = at?.tabIndex >= 0 ? [at, at.closest('#railList li[data-session-id]')?.dataset.sessionId] : null; }
+    if (focus) { person = true; personChose(); if (!shell.contains(at)) opener = at?.tabIndex >= 0 ? [at, at.closest('#railList li[data-session-id]')?.dataset.sessionId] : null; }
     else if (came ? !back : current() !== id) person = false;
     if (came) stood = ''; else if (!wanted) stood = open();
     // It may be on its way already: pressed, sent away and pressed again, or opened in the workbench a moment ago. Then that one is waited for.
     const opening = state.openingThread, coming = !wanted && opening?.id === id ? opening.done : null, there = wanted ? wanted === id : !opening && open() === id;
+    const mine = there ? turn : ++turn;   // b, c, b: what comes back for the first b says nothing about the last one
     if (!there) { wanted = id; typed = ''; late = false; if (!stood) veil(true); }
     mark(true);
     if (there) {
@@ -77,7 +82,7 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
       if (came && focus) land(at); return Promise.resolve(true);
     }
     return Promise.resolve().then(() => coming || openSession(id)).then(() => open() === id, error => { toast(apiErrText(error), 'err'); return false; }).then(ok => {
-      if (wanted !== id) return false;   // another one was asked for meanwhile
+      if (mine !== turn || wanted !== id) return false;   // another one was asked for meanwhile
       wanted = ''; veil(false);
       if (!ok) moved(stood && stood === open() ? stood : ''); else if (focus && threadBeside()) land(at);
       return ok;
@@ -112,9 +117,9 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   // js/thread-opening.js. Another thread is opened from elsewhere, or one has taken too long and the workbench goes back to the one before: the one asked for here is not waited for any more.
   // Where none stood before there is nothing to go back to: its name stays, and it is waited for.
   const letGo = () => { typed = ''; if (wanted) { wanted = ''; veil(false); } };
-  doc.addEventListener('ruyi:thread-creating', () => { const was = wanted; letGo(); if (was) moved(open()); });   // the board does not hold it any more, either
+  doc.addEventListener('ruyi:thread-creating', () => { const was = wanted; personChose(); letGo(); if (was) moved(open()); });   // the board does not hold it any more, either
   doc.addEventListener('ruyi:thread-shown', () => { late = false; });
-  doc.addEventListener('ruyi:thread-opening', ({ detail }) => { const id = String(detail?.id || ''); if (!isNextLook() || id === wanted) return; letGo(); if (id && state.openingThread?.id === id) moved(id); });
+  doc.addEventListener('ruyi:thread-opening', ({ detail }) => { const id = String(detail?.id || ''); if (!isNextLook() || id === wanted) return; personChose(); letGo(); if (id && state.openingThread?.id === id) moved(id); });
   doc.addEventListener('ruyi:thread-slow', event => {
     if (!wanted || stood || !threadBeside()) { late = true; return; }
     event.preventDefault(); if (doc.querySelector('.look-coming')) return;
@@ -122,7 +127,9 @@ export function createThreadBeside({ drawer, state, isStewardMode, openSession }
   });
   // Without room for both it lies over his talk. Who goes over to him, or begins something new with him, wants him; and in a window that gets narrower it goes unless the person is at it.
   let his = isStewardMode(); const away = () => { if (tight?.matches && isNextLook() && threadBeside()) mark(false); };
-  onSight(() => { const now = isStewardMode(); if (now && !his) away(); if (now !== his) under = typed = picking = ''; his = now; if (!threadBeside()) veil(false); else if (wanted && !stood) veil(true); });
+  // js/shell-mode.js has put the keyboard on his page while the thread still lay over it, where nothing takes it: once more.
+  const regain = () => { const over = tight?.matches && isNextLook() && threadBeside(); away(); const at = doc.activeElement; if (over && (!at || at === doc.body || !seen(at))) $('stewardShell')?.focus(); };
+  onSight(() => { const now = isStewardMode(); if (now && !his) regain(); if (now !== his) under = typed = picking = ''; his = now; if (!threadBeside()) veil(false); else if (wanted && !stood) veil(true); });
   doc.addEventListener(STEWARD_NEW_THREAD_EVENT, away, true);
   doc.addEventListener('click', ({ target }) => { if (isStewardMode() && target?.closest?.('#lensSeg [data-lens="steward"]')) { away(); under = ''; } }, true);   // his word is pressed while a thread lies over his talk
   tight?.addEventListener?.('change', () => { const at = doc.activeElement; if (!shell.contains(at) && (!person || $('stewardShell').contains(at))) away(); });

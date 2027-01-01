@@ -15,7 +15,7 @@ import { t } from './i18n.js';
 import { prepareProtectedImages, releaseImagePreviews, discardProtectedImage, isProtectedImage } from './protected-image-state.js';
 import { openImageRegionEditor } from './image-region-editor.js';
 import { pictureWordsNote } from './picture-words.js';
-import { NEW_TASK, newTaskOpen } from './new-task.js';
+import { NEW_TASK } from './new-task.js';
 export { prepareProtectedImages } from './protected-image-state.js';
 
 const IMAGE_NAME_RE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
@@ -34,7 +34,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     origins.set(copy, original(file));
     return copy;
   }
-  let owner = null;            // 屏上这一份是谁的；null = 还没打开过线程
+  let owner = null;            // 屏上这一份是谁的；null = 手上没有线程
   let pendingUploads = [];     // 「上传中…」占位 { name, size, controller, cancelled },与 state.uploading 同步
   function revokeAttachmentPreview(record) {
     releaseImagePreviews(record);
@@ -184,7 +184,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   globalThis.document?.addEventListener('ruyi:thread-opening', event => {
     moveAhead();
     const to = String(event.detail?.id || '');
-    if ((owner || newTaskOpen()) && to && to !== owner && !captures.size) ahead = { to, id: owner, records: new Set(state.attachments), uploads: new Set(pendingUploads) };
+    if (to && to !== owner && !captures.size) ahead = { to, id: owner, records: new Set(state.attachments), uploads: new Set(pendingUploads) };
   });
   globalThis.document?.addEventListener('ruyi:thread-creating', moveAhead);
   function captureAttachmentCleanup() {
@@ -224,7 +224,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     state.uploading = pendingUploads.length;
     renderAttachments();
     for (let i = 0; i < list.length; i++) {
-      const file = list[i], slot = slots[i];
+      const slot = slots[i], file = typeof list[i].then === 'function' ? await list[i] : list[i];   // 浏览器当场给不出的那种（page-drop.js）：占位先放下，它是给谁的就定了
+      if (!file) { if (!slot.cancelled) toast(t('toast.uploadFail', { p1: slot.name }), 'err'); settleSlot(slot); continue; }
       const slow = IMAGE_NAME_RE.test(String(file.name || '')) ? setTimeout(() => { slot.slow = true; if (trayOf(slot)) renderAttachments(); }, SLOW_PICTURE_MS) : null;
       try {
         if (slot.cancelled) continue;
