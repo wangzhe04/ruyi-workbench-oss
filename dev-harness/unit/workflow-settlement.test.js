@@ -223,7 +223,7 @@ test('a timer succeeds on the first elapsed tick and after sleep, external probe
   const noop = () => {};
   const scope = { Date: { parse: Date.parse, now: () => start + elapsed }, nowIso: () => new Date(start + elapsed).toISOString(),
     runAborted: () => false, onEvent: noop, progress: () => ({ completedNodes: 0, totalNodes: 1 }), deriveNodeOutputs: noop,
-    appendAgentRunEvent: noop, terminal: () => true, dropNodeMail: noop,
+    appendAgentRunEvent: noop, terminal: () => true, dropNodeMail: noop, nodeSteers: { over: noop },
     run: {}, runId: 'crew', parentSession: {}, config: {}, waitCwd: '.' };
   const { pollOne, normalizeWaitSpec } = Function(...Object.keys(scope), [
     functionBlock(agents, 'normalizeWaitSpec'), functionBlock(agents, 'evalWaitCondition'),
