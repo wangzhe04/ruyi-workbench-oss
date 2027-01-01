@@ -5,6 +5,7 @@ require('./lib/self-isolate-home.js');
 //   E "stop all" when he is in a round of his own, alone or while threads run; he does not begin again by himself; how he is woken
 //   R the thread that is shown on his right: news until somebody looks at it
 //   G the page of a thread lies over the talk: it has a ground, it can be shut, and beside it "stop all" and the way to the list can be pressed
+//   M "@" in his box: every thread, the words behind it, what Enter takes and what it sends. N new words below the place somebody comes back to
 const path = require('path');
 const { sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
@@ -101,12 +102,37 @@ const { ok } = t;
     const moved = await box();
     ok(moved.on !== all.on && moved.heard, 'M3 the arrows move the chosen row and it is announced');
     await type('财务 材料'); const few = await box();
-    ok(few.n === 1 && few.names[0] === '材料 12', `M4 words in any order, over title and folder (${JSON.stringify(few.names)})`);
-    await fx.enter(); await sleep(300); const taken = await box();
+    ok(few.n === 1 && few.names[0] === '材料 12' && !few.on, `M4 words in any order, over title and folder; after a space no row is marked by itself (${JSON.stringify([few.names, few.on])})`);
+    await fx.key('ArrowDown', { keyCode: 40 }); await fx.enter(); await sleep(300); const taken = await box();
     ok(!taken.open && taken.value.trim() === '看看' && (await fx.evaluate(`document.getElementById('stewardTarget').textContent`)).includes('材料 12'), `M5 Enter takes the row and nothing is sent (${JSON.stringify(taken.value)})`);
-    await type('@'); await fx.escape(); await sleep(200);
-    ok(!(await box()).open, 'M6 Escape shuts the list');
-    await fx.evaluate(`(() => { const input = document.getElementById('stewardComposerInput'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); })(), true`);
+    const clear = () => fx.evaluate(`(() => { const input = document.getElementById('stewardComposerInput'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); })(), true`);
+    await fx.evaluate(`document.querySelector('#stewardTarget .steward-target-clear').click(), true`); await clear();
+    await type('把 @材'); ok((await box()).on.includes('材料'), 'M6 words right behind "@" mark the first thread that fits');
+    await fx.escape(); await type('料'); await sleep(200);
+    ok(!(await box()).open && await fx.evaluate(`document.activeElement.id === 'stewardComposerInput'`), 'M7 Escape shuts the list, also for the letters that follow, and the box keeps the keyboard');
+    await clear();
+    // Threads with a 3 in their names are there (材料 03); these two are no mention.
+    for (const words of ['会议改到 9 点 @ 3', '发给张三@qq.com']) {
+      await type(words); const typed = await box(); await fx.enter();
+      const own = await fx.waitForEval(`[...document.querySelectorAll('#stewardFeed .steward-msg-user')].at(-1)?.textContent.includes(${JSON.stringify(words)}) || null`, 100);
+      ok(own && !typed.open && await fx.evaluate(`document.getElementById('stewardTarget').classList.contains('is-quiet')`), `M8 "${words}" goes to the steward as it was written`);
+    }
+    await rest();
+
+    /* new words below the place somebody comes back to */
+    await fx.resize(1440, 420); await sleep(400);
+    const feedAt = top => fx.evaluate(`(() => { const feed = document.getElementById('stewardFeed'); if (${top} >= 0) feed.scrollTop = ${top}; return { top: Math.round(feed.scrollTop), under: Math.round(feed.scrollHeight - feed.clientHeight - feed.scrollTop) }; })()`);
+    await feedAt(40); await sleep(300); const left = await feedAt(-1);
+    await fx.setLens('classic'); await sleep(300);
+    await fx.request('POST', '/api/steward/message', { message: '从别的窗口说一句' }, 60000); await rest();
+    await fx.setLens('steward');
+    const sign = await fx.waitForEval(`(() => { const node = document.querySelector('.steward-new-below'); if (!node) return null; const box = node.getBoundingClientRect(), feed = document.getElementById('stewardFeed').getBoundingClientRect(), input = document.getElementById('stewardComposer').getBoundingClientRect();
+      const on = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return { words: node.textContent, on: on === node, inside: box.left >= feed.left && box.right <= feed.right && box.bottom <= input.top, knock: document.querySelector('.look-above')?.getBoundingClientRect().top >= box.bottom }; })()`, 300);
+    const back = await feedAt(-1);
+    ok(left.top === 40 && left.under > 60 && Math.abs(back.top - 40) <= 2 && sign?.words === zh['stewardShell.chat.newBelow'] && sign.on && sign.inside && sign.knock, `N1 the place stays, and a word over the box says that something new stands below (${JSON.stringify([left, back, sign])})`);
+    await fx.evaluate(`document.querySelector('.steward-new-below').click(), true`); await sleep(400);
+    ok(await fx.evaluate(`(() => { const row = [...document.querySelectorAll('#stewardFeed .steward-msg-ruyi')].at(-1).getBoundingClientRect(), feed = document.getElementById('stewardFeed').getBoundingClientRect(); return !document.querySelector('.steward-new-below') && row.top < feed.bottom && row.bottom > feed.top; })()`), 'N2 pressed: the new words are in sight and the button is gone');
+    await fx.resize(1440, 900);
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

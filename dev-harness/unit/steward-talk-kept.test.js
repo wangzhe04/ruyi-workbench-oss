@@ -1902,3 +1902,136 @@ test('new words below the place they came back to are announced at the edge, and
   page.reset = { ok: true, startedAt: '2026-12-26T08:00:00.000Z' }; document.getElementById('stewardNewConversation').click(); await tick();
   assert.equal(sign(), null);
 });
+
+// ── The list behind "@" ───────────────────────────────────────────────────────────────────────────────────────────────────
+// What stands marked is what Enter takes. Without a marked row Enter sends the words as they were written, to the one they were for.
+const list = () => document.getElementById('stewardTargetPicker'), options = () => list().querySelectorAll('.steward-target-option');
+const markedRow = () => list().querySelector('[aria-selected="true"]')?.querySelector('.steward-target-name').textContent ?? null;
+function press(key, more = {}, node = page.input) { const event = new Event('keydown', { bubbles: true, key, ...more }); node.dispatchEvent(event); return event; }
+const threads = (...titles) => ({ ok: true, sessions: titles.map((title, i) => ({ id: 'sess_' + i, title, cwd: 'C:/work/Plans', updatedAt: new Date(Date.parse('2026-12-20T00:00:00Z') - i * 1000).toISOString() })) });
+const sent = () => page.posts.map(post => post.message);
+
+test('"@" that is no mention: nothing is cut from the words and they go to the steward', async () => {
+  page.sessions = threads('第 3 季度', 'x.com and qq.com', '3 个');
+  page.input.focus(); type('@'); await tick(); assert.equal(options().length, 4, 'the threads are known'); press('Escape'); type(''); await tick();
+  const said = ['会议改到 9 点 @ 3', '单价 5 @ 3 个', '"me"@x.com', '发给张三@qq.com', '写信到 me@x.com', '@第 3 季度', '叫 @3 个 人来'];
+  for (const words of said) {
+    page.input.focus(); type(words); await tick();
+    if (/@[ x]/.test(words)) assert.equal(list().hidden, true, words + ': no list at all');
+    press('Enter'); await tick(); page.streams.at(-1).reply(); await tick();
+    assert.equal(sent().at(-1), words); assert.equal(page.target(), t('stewardShell.compose.targetSteward'), words);
+  }
+  assert.equal(page.input.value, '');
+});
+
+test('"@" and words right behind it mark the first thread that fits; after a space a row is taken only when the arrows have chosen it', async () => {
+  page.sessions = threads('第 3 季度', '财务 材料');
+  page.input.focus(); type('看看 @季'); await tick();
+  assert.equal(markedRow(), '第 3 季度');
+  type('看看 @材料 财'); await tick();
+  assert.deepEqual([options().length, markedRow()], [1, null]);
+  press('ArrowDown'); assert.equal(markedRow(), '财务 材料');
+  type('看看 @材料 财务'); await tick(); assert.equal(markedRow(), '财务 材料', 'what was chosen stays while it fits');
+  press('Enter'); await tick();
+  assert.deepEqual([page.input.value, page.target(), sent()], ['看看 ', t('stewardShell.compose.targetThread', { title: '财务 材料' }), []]);
+});
+
+test('Enter that ends a composition belongs to the input method, with either sign of it', async () => {
+  page.sessions = threads('第 3 季度');
+  for (const sign of [{ isComposing: true }, { keyCode: 229 }]) {
+    page.input.focus(); type('看 @季'); await tick();
+    assert.equal(press('Enter', sign).defaultPrevented, false); await tick();
+    type('看 fan'); await tick(); press('Enter', sign); await tick();
+    assert.deepEqual([page.input.value, sent(), page.target()], ['看 fan', [], t('stewardShell.compose.targetSteward')]);
+  }
+});
+
+test('the list is read anew while it is open: the marked thread stays marked, or none is', async () => {
+  let give; page.sessions = threads('Early', 'Late', 'Other');
+  page.input.focus(); type('@'); await tick(); press('Escape'); type(''); await tick();
+  const first = markedRow;
+  for (const [fresh, stays] of [[threads('Brand new', 'Early', 'Other'), 'Early'], [threads('Brand new', 'Other'), null]]) {
+    page.sessions = threads('Early', 'Late', 'Other'); type('@'); await tick(); type(''); await tick();
+    page.sessions = new Promise(resolve => { give = resolve; });
+    type('@'); await tick(); assert.equal(first(), 'Early');
+    give({ ok: true, sessions: fresh.sessions.map(row => ({ ...row, id: { Early: 'sess_0', Other: 'sess_2' }[row.title] || 'sess_new' })) }); await tick();
+    assert.deepEqual([options().length, markedRow()], [fresh.sessions.length + 1, stays]);
+    type(''); await tick();
+  }
+});
+
+test('opened with the button: the present receiver is marked, words close the list, Tab passes by', async () => {
+  page.sessions = threads('Weekly', 'Budget');
+  const steward = t('stewardShell.compose.targetSteward'), chip = document.getElementById('stewardTarget');
+  page.composer.openPicker(); await tick();
+  assert.deepEqual([list().hidden, markedRow(), document.activeElement === page.input], [false, steward, true]);
+  type('please go on'); await tick();
+  assert.equal(list().hidden, true);
+  press('Enter'); await tick(); assert.deepEqual([sent(), page.target()], [['please go on'], steward]);
+  chip.focus(); chip.click(); await tick();
+  assert.equal(press('Tab', {}, chip).defaultPrevented, false);
+  assert.deepEqual([list().hidden, page.target()], [true, steward]);
+  chip.click(); await tick(); press('ArrowDown', {}, chip);
+  assert.equal(press('Tab', {}, chip).defaultPrevented, true); assert.match(page.target(), /Weekly/, 'chosen with the arrows');
+  chip.click(); await tick(); assert.equal(markedRow(), 'Weekly');
+});
+
+test('Escape holds for this "@" until it is deleted; where no thread fits a sentence, no list stands over it', async () => {
+  page.sessions = threads('第 3 季度', 'Weekly');
+  page.input.focus(); type('把 @季'); await tick(); assert.equal(list().hidden, false);
+  press('Escape'); await tick(); assert.equal(document.activeElement, page.input);
+  type('把 @季度'); await tick(); assert.equal(list().hidden, true);
+  type('把 @季度 @Wee'); await tick(); assert.equal(list().hidden, false, 'another "@" is another question');
+  press('Escape'); type('把 '); await tick(); type('把 @'); await tick(); assert.equal(list().hidden, false);
+  press('Escape'); type('把 @x'); void page.composer.submit(); await tick();
+  type('@'); await tick(); assert.equal(list().hidden, false, 'a new message begins anew');
+  type('装一下 @scope/pkg'); await tick(); assert.deepEqual([list().hidden, markedRow()], [false, null]);
+  assert.equal(document.getElementById('stewardTargetStatus').textContent, t('stewardShell.compose.noMatch'));
+  type('装一下 @scope/pkg 再跑'); await tick();
+  assert.deepEqual([list().hidden, document.getElementById('stewardTargetStatus').textContent], [true, '']);
+});
+
+test('words that came back into the box while the list was open are not cut in the wrong place', async () => {
+  page.sessions = threads('Weekly', 'Budget');
+  page.input.focus(); type('ask @Bud'); await tick();
+  page.composer.giveBack({ text: 'first sentence', attachments: [], note: '' });
+  page.input.setSelectionRange(page.input.value.length);
+  press('Enter'); await tick();
+  assert.deepEqual([page.input.value, page.target()], ['first sentence\nask ', t('stewardShell.compose.targetThread', { title: 'Budget' })]);
+});
+
+test('a screen reader hears that the list has opened, which row is marked and how many there are', async () => {
+  page.sessions = threads('Weekly', 'Budget');
+  const said = () => ['role', 'aria-expanded', 'aria-autocomplete', 'aria-controls', 'aria-haspopup'].map(name => page.input.getAttribute(name));
+  page.input.focus(); type('@'); await tick();
+  assert.deepEqual(said(), ['combobox', 'true', 'list', 'stewardTargetPicker', 'listbox']);
+  const on = document.getElementById(page.input.getAttribute('aria-activedescendant'));
+  assert.deepEqual([on.getAttribute('aria-selected'), on.getAttribute('aria-posinset'), on.getAttribute('aria-setsize')], ['true', '2', '3']);
+  press('Escape'); await tick();
+  assert.deepEqual([...said(), page.input.getAttribute('aria-activedescendant')], [null, null, null, null, null, null]);
+});
+
+test('whole names: the row says name and folder in full, and the receiver keeps what tells two of one name apart', async () => {
+  page.sessions = threads('Weekly', 'Weekly', 'Budget');
+  page.input.focus(); type('@Week'); await tick();
+  const names = options().map(row => row.querySelector('.steward-target-name').textContent);
+  assert.equal(new Set(names).size, 2); assert.ok(names.every(name => name.startsWith('Weekly · ')));
+  assert.deepEqual(options().map(row => row.title), names.map(name => name + ' · Plans'));
+  press('Enter'); await tick();
+  const chip = document.getElementById('stewardTarget');
+  assert.equal(page.target(), t('stewardShell.compose.targetThread', { title: names[0] })); assert.equal(chip.title, names[0] + ' · Plans');
+  assert.equal(page.composer.routeState().picked.title, 'Weekly', 'his name is still the name');
+});
+
+test('three thousand threads: a hundred rows are drawn, the rest when somebody scrolls or goes there, and a move touches two rows', async () => {
+  page.sessions = threads(...Array.from({ length: 3000 }, (_, i) => 'thread ' + i));
+  page.input.focus(); type('@'); await tick();
+  assert.equal(options().length, 100); assert.equal(options()[1].getAttribute('aria-setsize'), '3001');
+  const before = options(); press('ArrowDown');
+  assert.deepEqual([options()[1] === before[1], markedRow()], [true, 'thread 1']);
+  list().scrollTop = list().scrollHeight; await tick(1);
+  assert.equal(options().length, 200);
+  for (let i = 0; i < 2; i++) press('ArrowUp'); press('ArrowUp');
+  assert.deepEqual([options().length, markedRow()], [3001, 'thread 2999'], 'up from the first row leads to the last');
+  type('@thread 2999'); await tick(); assert.equal(options().length, 1);
+});
