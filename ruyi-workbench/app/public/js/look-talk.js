@@ -194,7 +194,8 @@ export function furnishTalk(moves) {
   const page = () => tabs.querySelector('button.active')?.dataset.tab || '', half = () => (RESULTS.includes(page()) ? 'result' : 'process');
   const side = furnishSide(moves, { pane, session, open, half, acts: () => acts, paint: () => paintSides() });
   const progress = furnishProgress(moves, { at, stands, overview: pane.querySelector('.look-overview'), name, acts: () => acts });
-  const close = () => { $('closeToolPaneBtn').click(); side.returnFocus(); };
+  // One moment later: in a narrow window the top line comes back into sight only when the marks of page-marks.js are set, and what is hidden takes no keyboard.
+  const close = () => { $('closeToolPaneBtn').click(); queueMicrotask(() => side.returnFocus()); };
   const toggle = which => {
     if (open() && half() === which) { close(); return; }
     side.show(which, which === 'process' && !process.getClientRects().length ? name : undefined);

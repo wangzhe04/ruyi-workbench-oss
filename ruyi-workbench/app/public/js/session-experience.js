@@ -475,7 +475,7 @@ async function refreshSessions() {
 let sessionOpenSeq = 0;
 let sessionChoices = 0;
 let sessionOpenPending = null;
-let sessionOpenRefreshPending = false;
+let sessionOpenRefreshPending = false, listOwed = false;   // listOwed：换线程时没取行，等着 presence.ack 来取
 const threadCopies = createThreadCopies({ api }), threadOpening = createThreadOpening({ state, repaint: () => { paintSessionTitle(); renderSessions({ refresh: false }); } });
 // 右栏那几页（文件／产物／改动）讲的是当前线程：换线程时说一声，由右栏自己重读正开着的那一页（navigation-controls.js）。
 function announceThreadShown(created = false) { setTimeout(() => document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: { created } })), 0); }
@@ -511,8 +511,8 @@ async function openSession(id, opts = {}) {
       const h = $('composerHint'); if (h) { h.innerHTML = ''; h.style.display = 'none'; }
     }
     updateEngineDependentUI();
-    // 换了线程，在场信号就要重连，服务端的回执（presence.ack）一到左栏自己会再取一次行。连着的时候这里只按手上的行画，不然每次切换都取两遍。
-    renderSessions({ refresh: !(switchedSession && eventStream?.isConnected?.()) });
+    // 换了线程，在场信号就要重连，服务端的回执（presence.ack）一到左栏自己会再取一次行。连着的时候这里只按手上的行画，不然每次切换都取两遍；没连回来就没有回执，断开那一下补取（bindLiveEventStream）。
+    listOwed = Boolean(switchedSession && eventStream?.isConnected?.()); renderSessions({ refresh: !listOwed });
     renderCurrentSession({ resetWindow: true });
     renderResumeBanner();
     syncStreamingUi();
@@ -1448,7 +1448,7 @@ function bindLiveEventStream() {
     sessionExecutionNeedsRefresh = true;
   });
   eventStream.on('presence.ack', () => {
-    if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
+    listOwed = false; if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
   });
   // Undo in another window changes an existing answer without advancing the turn.
   eventStream.on('thread.rollback', async data => {
@@ -1485,7 +1485,7 @@ function bindLiveEventStream() {
   eventStream.on('connection', payload => {
     liveStreamConnected = Boolean(payload && payload.connected);
     syncLivePolling();   // 断连即回到 3 s 那一档；连上即停表（唯一的开关表入口仍然只有它）
-    if (liveStreamConnected) cutTurns.askAgain();   // 网回来了：断开的那个回合可能早完了，它的推送也错过了
+    if (liveStreamConnected) cutTurns.askAgain(); else if (listOwed) { listOwed = false; renderSessions(); }   // 网回来了：断开的那个回合可能早完了，它的推送也错过了。没连回来：欠着的那一趟行现在取
   });
   for (const name of [EVENT_STREAM_LIVE_EVENT, ...EVENT_STREAM_ROW_EVENTS]) {
     eventStream.on(name, data => {
