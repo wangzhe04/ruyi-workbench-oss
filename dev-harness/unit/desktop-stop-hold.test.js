@@ -191,6 +191,11 @@ test('"stop" is said before the first step: that step is not taken, and nothing 
     // The page says it once more when the thread has taken the sentence before the word. Was the button pressed in between, it is over.
     quietly(); turnSettlers.clear(); const first = await hands.quiet(); turn(); await hands.quiet(first.lifts); assert.equal((await call(() => assert.fail('never reaches the component'))).stopped_by_person, true, 'the turn that began after the word');
     const second = await hands.quiet(); await hands.resume(); turnSettlers.clear(); turn(); assert.equal((await hands.quiet(second.lifts)).letGo, false); assert.equal((await call({ ok: true })).ok, true, 'after the button');
+    // Said while the steward still looks for somebody to do it: it is meant for the turn that he starts afterwards, too, and not for what he does after the next sentence.
+    const does = (answer, id) => call(answer, 'mouse_click', 'ai-computer-control', id);
+    quietly(); turnSettlers.clear(); turn('steward'); await hands.quiet(); turn('t1'); hands.follows('t1', 'steward');
+    assert.equal((await does(() => assert.fail('the first step is not taken'), 't1')).stopped_by_person, true); assert.equal(hands.status().stopped.said, true);
+    await hands.resume(); quietly(); turnSettlers.clear(); turn('steward'); await hands.quiet(); turn('steward'); turn('t2'); hands.follows('t2', 'steward'); assert.equal((await does({ ok: true }, 't2')).ok, true);
   } finally { performance.now = clock; }
 });
 

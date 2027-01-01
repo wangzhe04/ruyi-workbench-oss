@@ -13,40 +13,27 @@ What a row never does
   Use the real mouse or keyboard. A control that knows no other way ends the row, too, and the answer says so.
 """
 
-import re
-
 from ai_computer_control.server import mcp
 from ai_computer_control.tools import ui_step as single
 from ai_computer_control.tools import uia
-from ai_computer_control.utils import front, uia_rows
+from ai_computer_control.utils import final, front, uia_rows
 from ai_computer_control.utils.errors import exc_text
 from ai_computer_control.utils.hands import HANDS, NotYours, Stopped
 
 MOST = 10                   # steps of one call; then somebody looks before the next ones
 _KEYS = {"name", "control_type", "automation_id", "window", "action", "text", "expect", "nth"}
 _THERE = 25                 # controls that the answer lists when the row ended
-_BOX = 30                   # a window with at most so many controls is a question to the person
-_PRESSED = frozenset({"Button", "SplitButton", "Hyperlink", "MenuItem", "Image", "Custom", "Text", "Pane", "Group"})
-# What cannot be taken back. Rather once too often: the row ends before it, and the same press in a call of its own goes through.
-_FINAL = re.compile(
-    r"\b(send|deletes?|remove|erase|wipe|discard|don.?t save|uninstall|pay|pay now|buy|purchase|donate|check ?out|submit|publish|transfer|unsubscribe|overwrite|replace|"
-    r"(?:place|confirm) (?:the |my |your )?order|order now|empty (?:the )?(?:recycle bin|trash)|format (?:disk|drive))\b|^post\b"
-    r"|发送|发出|发布|发表|删除|移除|清空|付款|支付|购买|下单|结算|转账|汇款|充值|续费|提交|卸载|抹掉|格式化|覆盖|替换|不保存|放弃|注销|退订|退款", re.IGNORECASE)
-_YES = re.compile(r"^\W*(yes|ok|okay|confirm|continue|proceed|是|是的|好|好的|确定|确认|继续)\b", re.IGNORECASE)
 
 
 def _final(step):
     """Why this press is asked about alone, or None. Also the Yes of a box that asks whether to delete."""
-    row, sheet = step.row, step.sheet
-    if step.act != "invoke" or row.kind not in _PRESSED:
+    if step.act != "invoke" or step.row.kind not in final.PRESSED:
         return None
-    words = _FINAL.search(row.name)
-    if not words and _YES.match(row.name) and len(sheet.rows) <= _BOX:
-        words = next((found for one in sheet.rows.values() if one is not row and one.kind in ("Text", "TitleBar", "Window", "Edit", "Document")
-                      for found in [_FINAL.search(f"{one.name} {one.value}")] if found), None)
-    return words and {"error": f"this step would {'answer a question about' if words.string != row.name else 'press'} '{words.group(0)}'. Sending, deleting, paying, submitting and the like "
-                               "are never done inside of a row; nothing was pressed. When it is clear that the person wants it, do it with ui_step in a call of its own.",
-                      "why": "ask_first"}
+    found = final.WORDS.search(step.row.name)
+    about = "" if found else final.asked(step.row, step.sheet)
+    return (found or about) and {"error": f"this step would {'answer a question about' if about else 'press'} '{about or found.group(0)}'. Sending, deleting, paying, submitting and the like "
+                                          "are never done inside of a row; nothing was pressed. When it is clear that the person wants it, do it with ui_step in a call of its own.",
+                                 "why": "ask_first"} or None
 
 
 def _wrong(steps, window):

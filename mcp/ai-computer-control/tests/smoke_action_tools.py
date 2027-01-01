@@ -232,6 +232,12 @@ def test_uia_find_invoke():
         check(walk["names"] <= 2 * 7, f"one tree walk per invoke (Name reads={walk['names']}, 7 nodes)")
         check(root._kids[4].invoked == 1, "the found control itself is invoked (no re-resolution)")
 
+        kids = [Ctl(name="Pay now", ctype="ButtonControl", aid="42")]
+        uia._root = lambda t: Ctl(name="root", ctype="WindowControl", children=kids)
+        r = [uia.ui_invoke("invoke", **how) for how in ({"name": "Pa"}, {"automation_id": "42"})]
+        check(all(not one.get("success") and one["button"] == "Pay now" for one in r) and kids[0].invoked == 0, f"a payment is not pressed by half of its name or by its id ({r[0].get('error')})")
+        check(uia.ui_invoke("invoke", name="Pay now").get("success") is True and kids[0].invoked == 1, "by its whole name it is")
+
         # ambiguity + nth + actionable preference
         kids = [Ctl(name="OK", ctype="ButtonControl") for _ in range(3)]
         kids[0].IsEnabled = False

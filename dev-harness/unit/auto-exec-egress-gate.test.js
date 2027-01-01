@@ -721,7 +721,8 @@ describe('[E] 3.1 走查:智能自动下删单个文件也停下来问(P0)', () 
   });
   it('4.0:在别的程序里按按钮,两栏 —— 没了就没了和花钱的哪一回合都先问;删除、发送、提交只有开口说的那一回合先问', () => {
     const tool = name => 'ai-computer-control__' + name, gate = (name, input, spoken, mode = 'auto') => I.nativeToolGate(mode, 'exec', tool(name), input, null, spoken);
-    const ways = name => [['ui_step', { window: '记事本', name }], ['ui_step', { name, action: 'invoke' }], ['ui_invoke', { action: 'click', name }], ['ocr_click', { text: name }], ['batch_actions', { actions: [{ tool: 'ui_step', args: { name } }] }]];
+    const ways = name => [['ui_step', { window: '记事本', name }], ['ui_step', { name, action: 'invoke' }], ['ui_invoke', { action: 'click', name }], ['ocr_click', { text: name }], ['ocr_find_text', { text: name, click: true }], ['browser_click', { text: name }], ['browser_click', { selector: '#go', text: name }],
+      ['batch_actions', { actions: [{ tool: 'ui_step', args: { name } }] }], ['batch_actions', { actions: [{ tool: 'ui_step', args: { name }, arguments: { action: 'focus' } }] }], ['macro_run', { steps: [{ tool: 'ui_step', args: {}, arguments: { name } }] }]];
     const always = { 不保存: 'delete_data', '不保存(N)': 'delete_data', 清空回收站: 'delete_data', 永久删除: 'delete_data', "Don't Save": 'delete_data', Discard: 'delete_data', 'Empty Recycle Bin': 'delete_data', 'Delete permanently': 'delete_data', 付款: 'spend_money', 立即购买: 'spend_money', 'Pay now': 'spend_money', 'Place order': 'spend_money' };
     const spoken = ['删除', '移除', '发送', '提交', '发布', 'Delete', 'Remove', 'Send', 'Submit'];
     for (const [name, category] of Object.entries(always)) for (const [what, input] of ways(name)) {
@@ -735,9 +736,11 @@ describe('[E] 3.1 走查:智能自动下删单个文件也停下来问(P0)', () 
     for (const name of [...Object.keys(always), ...spoken]) assert.deepEqual([gate('ui_step', { name }, true, 'bypass'), gate('ui_step', { name }, false, 'default')], ['allow', 'ask'], '别的档照旧 ' + name);
     for (const name of ['保存', '取消', '确定', '是', '删除线', '发件箱', '查找和替换', 'Save', 'Sender', 'Payments']) assert.equal(gate('ui_step', { name }, true), 'allow', name);
     for (const input of [{ name: '清空原因', action: 'set_value', text: '重复了' }, { name: '发送时间', action: 'expand' }, { name: '姓名', action: 'set_value', text: '不保存' }]) assert.equal(gate('ui_step', input, true), 'allow', JSON.stringify(input));
-    // 桌面控制在一串步骤里碰到同样的字就停(ui_steps.py 的 _FINAL):这里认的,那边都认。
-    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control', 'src', 'ai_computer_control', 'tools', 'ui_steps.py'), 'utf8');
-    const there = new RegExp([.../_FINAL = re\.compile\(([\s\S]*?), re\.IGNORECASE\)/.exec(source)[1].matchAll(/r"([^"]*)"/g)].map(row => row[1]).join(''), 'i');
+    for (const [what, input] of [['ocr_find_text', { text: '付款' }], ['ocr_find_text', { text: '付款', click: false }], ['ocr_click', { text: '付款', return_candidates: true }]]) assert.equal(gate(what, input, true), 'allow', what + ':只看不点');
+    assert.equal(gate('ui_step', { name: '是(Y)', answers: '永久删除' }, false), 'ask', '「是」答的是什么,桌面控制要它说出来'); assert.equal(gate('ui_step', { name: '否', answers: '不保存' }, false), 'ask');
+    // 没把这种按钮的名字说全,桌面控制不按(utils/final.py 的 WORDS):这里认的,那边都认。
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control', 'src', 'ai_computer_control', 'utils', 'final.py'), 'utf8');
+    const there = new RegExp([.../WORDS = re\.compile\(([\s\S]*?), re\.IGNORECASE\)/.exec(source)[1].matchAll(/r"([^"]*)"/g)].map(row => row[1]).join(''), 'i');
     for (const name of [...Object.keys(always), ...spoken, '抹掉', '充值', '续费', 'Wipe']) assert.match(name, there, name);
   });
   it('4.0:开口说的话盖在那一句上;开头打字、中途插一句说的,也算说的;上一回合的不算', () => {

@@ -111,6 +111,11 @@ const DesktopHands = (() => {
     await keeping;
     return { letGo: !unkept, lifts };
   }
+  // 13k: a turn that the steward starts while the turn in which he heard the word still runs. The word was said to both.
+  function follows(sessionId, from) {
+    const one = turnSettlers.get(sessionId), at = early.get(turnSettlers.get(from));
+    if (one && at !== undefined) early.set(one, at);
+  }
   const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
@@ -195,7 +200,7 @@ const DesktopHands = (() => {
 
   // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does; they may come as text, the component reads that too.
   function acts(tool, input) {
-    if (BRIDGED_STEP_LIST_ARGS.has(tool)) return [].concat(stewardExemptJsonArg(input?.[BRIDGED_STEP_LIST_ARGS.get(tool)]) || []).some(step => acts(step?.tool || step?.name, step?.args || step?.arguments));
+    if (BRIDGED_STEP_LIST_ARGS.has(tool)) return [].concat(stewardExemptJsonArg(input?.[BRIDGED_STEP_LIST_ARGS.get(tool)]) || []).some(step => step && acts(step.tool || step.name, stewardExemptStepInput(step)));
     if (tool === 'ocr_find_text') return input?.click === true;
     return ACC_DESKTOP_WRITE_TOOLS.has(tool) && tool !== 'message_box' && tool !== 'show_notification';
   }
@@ -516,5 +521,5 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();

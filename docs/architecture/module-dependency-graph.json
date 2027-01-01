@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 211,
-    "providedSymbols": 6448,
-    "requiredSymbols": 6736,
+    "providedSymbols": 6449,
+    "requiredSymbols": 6738,
     "edges": 1524,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -10533,6 +10533,7 @@
         "stewardExemptReason",
         "stewardExemptRiskNote",
         "stewardExemptScanInput",
+        "stewardExemptStepInput",
         "stewardExemptStructuredClose",
         "stewardExemptStructuredDelete",
         "stewardExemptStructuredWrite",
@@ -33484,6 +33485,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -45902,6 +45910,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardExemptJsonArg",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptStepInput",
           "kinds": [
             "call"
           ]
@@ -67166,7 +67181,8 @@
       "to": "06i-steward-core.js",
       "symbols": [
         "StewardHooks",
-        "stewardExemptJsonArg"
+        "stewardExemptJsonArg",
+        "stewardExemptStepInput"
       ],
       "direction": "backward"
     },
@@ -69355,6 +69371,7 @@
       "to": "00-boot.js",
       "symbols": [
         "ActivityHooks",
+        "DesktopHandsHooks",
         "SessionFullTextHooks",
         "WorkDataMaintenanceHooks",
         "dataRoot",

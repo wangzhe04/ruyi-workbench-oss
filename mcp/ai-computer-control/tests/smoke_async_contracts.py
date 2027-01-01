@@ -47,6 +47,34 @@ def check_windows_com_apartment() -> None:
 
 
 async def check_async_tools(tools: dict) -> None:
+    # The button of a page whose press cannot be taken back: the call has to say its name.
+    class Page:
+        pressed = []
+
+        def __init__(self, label):
+            self.label = label
+
+        async def wait_for_selector(self, target, **_):
+            return None
+
+        async def eval_on_selector(self, target, script):
+            return self.label
+
+        async def click(self, target, **_):
+            self.pressed.append(target)
+    was = browser._AVAILABLE, browser._ensure_browser
+    browser._AVAILABLE = True
+    try:
+        for label, how, goes in (("Pay now", {"text": "Pa"}, False), ("Pay now", {"selector": "#go"}, False), ("Pay now", {"selector": "#go", "text": "Pay now"}, True), ("Pay now", {"text": "Pay now"}, True), ("Next", {"selector": "#go"}, True)):
+            async def page(label=label):
+                return Page(label)
+            browser._ensure_browser = page
+            Page.pressed.clear()
+            out = await tools["browser_click"].fn(**how)
+            check(len(Page.pressed) == goes and (goes or out["button"] == label), f"browser_click {how} on '{label}': {out.get('error', 'pressed')}")
+    finally:
+        browser._AVAILABLE, browser._ensure_browser = was
+
     # The browser backend need not be installed for this dispatch check. The important contract is
     # that FastMCP sees and awaits an async callable instead of trying to serialize a coroutine.
     old_browser_available = browser._AVAILABLE

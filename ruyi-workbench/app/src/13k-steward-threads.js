@@ -776,6 +776,7 @@ function stewardLaunchTurn(input, tool) {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
+      if (input.byUser !== true) DesktopHandsHooks.follows?.(launchSid, STEWARD_SESSION_ID);      // 13by: 「停」 was said while he was still at it
       own = execution && typeof execution === 'object' ? {
         execution: { ...execution }, rewindTargetTurnSeq: (Number(event.session.turnSeq) || 0) + 1,
       } : null;
@@ -1747,7 +1748,7 @@ async function stewardImplThreadNote(args, ctx, config) {
   }
 
   if (activeChildren.has(sessionId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
-  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text });
+  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text, spoken: StewardHooks.currentTurnSpoken?.() === true });
   // 核心的两种"没成"(apiFailure 形态的 400/409 与裸 json 的 {ok:false,error}) 归一成同一个稳定信封:
   // 对模型来说它们是同一件事 —— 现在没法把这句话插进去,别重试。
   if (outcome.kind === 'failure' || !(outcome.body && outcome.body.ok === true)) {

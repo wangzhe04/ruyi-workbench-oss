@@ -37,7 +37,7 @@ async function talkFixture({ component = true, id = 'asr-stream', sendsOut = fal
     // Somebody speaks for ms, and the component hears these words in it. quiet: how long nobody speaks after that (a sentence ends after a second).
     async say(text, { ms = 700, quiet = 1300 } = {}) { fs.writeFileSync(words, text); await fx.evaluate('__mic.loud(true), true'); await sleep(ms); await fx.evaluate('__mic.loud(false), true'); await sleep(quiet); },
     hears(text) { fs.writeFileSync(words, text); },
-    lives: () => fetch(`http://127.0.0.1:${port}/health`).then(got => got.ok, () => false), dies: () => fetch(`http://127.0.0.1:${port}/die`).then(() => {}, () => {}),
+    lives: () => fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) }).then(got => got.ok, () => false), dies: () => fetch(`http://127.0.0.1:${port}/die`).then(() => {}, () => {}), hangs: () => fetch(`http://127.0.0.1:${port}/hang`, { signal: AbortSignal.timeout(300) }).then(() => {}, () => {}),
     loud: on => fx.evaluate(`__mic.loud(${on === true}), true`),
     close() { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* a handle is still open */ } },
   };

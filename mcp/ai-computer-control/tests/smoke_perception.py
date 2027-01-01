@@ -143,6 +143,18 @@ def test_phrase():
         fm = asyncio.run(TOOLS["ocr_find_text"](text="zzzzqq"))
         check(fm.get("found") is False and fm.get("words_seen") == 4 and "hint" in fm, "ocr_find_text miss diagnostics")
 
+    def at(left, text, width=20):
+        return {"text": text, "left": left, "top": 10, "width": width, "height": 20, "center": [left + width // 2, 20], "line": 0}
+    for row, text, goes in (([at(0, "Pay", 40), at(44, "now", 40)], "Pa", False), ([at(0, "Pay", 40), at(44, "now", 40)], "Pay now", True), ([at(0, "永"), at(21, "久"), at(42, "删"), at(63, "除")], "删除", False),
+                            ([at(0, "永"), at(21, "久"), at(42, "删"), at(63, "除")], "永久删除", True), ([at(0, "删"), at(21, "除"), at(200, "取"), at(221, "消")], "取消", True), ([at(0, "Paste", 50)], "Pa", True)):
+        async def button(region=None, lang=None, row=row):
+            return {"success": True, "words": row}
+        for tool, more in (("ocr_click", {}), ("ocr_find_text", {"click": True})):
+            clicks.clear()
+            with Patch((ocr, "_AVAILABLE", True), (ocr, "ocr_screen", button), (pointer, "click", lambda x, y, **_: (clicks.append((x, y)), {"ok": True})[1])):
+                r = asyncio.run(TOOLS[tool](text=text, **more))
+            check(len(clicks) == goes and (goes or r["ok"] is False and r["why"] == "say_which"), f"{tool} '{text}' on '{''.join(w['text'] for w in row)}': {r.get('error', 'clicked')}")
+
     async def empty_screen(region=None, lang=None):
         return {"success": True, "words": [], "blank": True}
     with Patch((ocr, "_AVAILABLE", True), (ocr, "ocr_screen", empty_screen)):

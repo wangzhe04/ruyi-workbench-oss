@@ -170,7 +170,7 @@ def test_final():
         news = Control(pc, "CheckBox", "Send me news", ticked=1, press=lambda: setattr(news, "ticked", 1 - news.ticked) or pc.report(0x800A, news))
         pc.root.kids.append(news)
         check(steps(pc, {"name": "Send me news"})["ok"] and news.ticked == 0, "a box with such words is only a box")
-    for words, final in (("Delete 3 files for good?", True), ("要删除这三个文件吗？", True), ("The file is there already.", False)):
+    for words, final in (("Delete 3 files for good?", True), ("要删除这三个文件吗？", True), ("The file is there already.", False), ("Save changes to Untitled?", False)):
         fresh()
         with Program() as pc:
             yes = Control(pc, "Button", "Yes", press=pc.saved)

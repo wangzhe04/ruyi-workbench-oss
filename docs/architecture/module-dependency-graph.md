@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 211 | 6448 | 6736 | 1524 | 66 | 0 | 1 |
+| 211 | 6449 | 6738 | 1524 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -119,7 +119,7 @@
 | 101 | `06h9-semantic-policy.js` | unclassified | 2 | 0 | 0 |
 | 102 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 103 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
-| 104 | `06i-steward-core.js` | engine | 283 | 4 | 3 |
+| 104 | `06i-steward-core.js` | engine | 284 | 4 | 3 |
 | 105 | `06d-memory-domain.js` | engine | 249 | 93 | 16 |
 | 106 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 8 |
 | 107 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
@@ -167,7 +167,7 @@
 | 149 | `13i1-steward-visits.js` | unclassified | 24 | 12 | 7 |
 | 150 | `13j-steward-tool-base.js` | transport | 146 | 69 | 18 |
 | 151 | `13aa-steward-delivery.js` | unclassified | 14 | 39 | 7 |
-| 152 | `13k-steward-threads.js` | transport | 60 | 190 | 26 |
+| 152 | `13k-steward-threads.js` | transport | 60 | 191 | 26 |
 | 153 | `13l-steward-ops.js` | transport | 72 | 194 | 27 |
 | 154 | `13g-steward.js` | transport | 30 | 101 | 16 |
 | 155 | `13m-steward-runner-base.js` | transport | 60 | 34 | 10 |
@@ -193,7 +193,7 @@
 | 175 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 176 | `13cc-claude-code-use.js` | unclassified | 2 | 46 | 9 |
 | 177 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
-| 178 | `13by-desktop-hands.js` | unclassified | 1 | 34 | 8 |
+| 178 | `13by-desktop-hands.js` | unclassified | 1 | 35 | 8 |
 | 179 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 180 | `13ca-second-folder.js` | unclassified | 2 | 29 | 9 |
 | 181 | `13cb-motion-drag.js` | unclassified | 3 | 27 | 9 |
@@ -1264,7 +1264,7 @@
 | `13by-desktop-hands.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `IRREVERSIBLE_LEDGER_MAX`, `irreversibleToolKind`, `unwrapToolInvokeCall` |
 | `13by-desktop-hands.js` | `03-bridge-guard.js` | backward | `BRIDGED_STEP_LIST_ARGS`, `isDesktopComponentTool` |
 | `13by-desktop-hands.js` | `04-permission-runtime.js` | backward | `getMcpClient`, `invalidateMcpRuntime`, `isEquivalentDesktopAccServer`, `logEvent`, `requestSessionExecutionStop`, `resolveExternalMcpServers`, `sessionExecutionSnapshot`, `turnSettlers` |
-| `13by-desktop-hands.js` | `06i-steward-core.js` | backward | `StewardHooks`, `stewardExemptJsonArg` |
+| `13by-desktop-hands.js` | `06i-steward-core.js` | backward | `StewardHooks`, `stewardExemptJsonArg`, `stewardExemptStepInput` |
 | `13by-desktop-hands.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID`, `activeAgentRuns` |
 | `13bz-computer-awake.js` | `00-boot.js` | backward | `ComputerAwakeHooks`, `RUYI_EVENTS`, `cp`, `path` |
 | `13bz-computer-awake.js` | `00c-program-start.js` | backward | `programToStart` |
@@ -1463,7 +1463,7 @@
 | `13j-steward-tool-base.js` | `08-agent-runs.js` | backward | `findChatProvider`, `providerName` |
 | `13j-steward-tool-base.js` | `10-context-governance.js` | backward | `providerTurnQuotaKey` |
 | `13j-steward-tool-base.js` | `13i-steward-inbox.js` | backward | `stewardDir`, `stewardPresenceRows` |
-| `13k-steward-threads.js` | `00-boot.js` | backward | `ActivityHooks`, `SessionFullTextHooks`, `WorkDataMaintenanceHooks`, `dataRoot`, `dataRootAliases`, `fsp`, `localTurnTimeParts`, `nowIso`, `path` |
+| `13k-steward-threads.js` | `00-boot.js` | backward | `ActivityHooks`, `DesktopHandsHooks`, `SessionFullTextHooks`, `WorkDataMaintenanceHooks`, `dataRoot`, `dataRootAliases`, `fsp`, `localTurnTimeParts`, `nowIso`, `path` |
 | `13k-steward-threads.js` | `00e-thread-memory.js` | backward | `ThreadMemoryHooks` |
 | `13k-steward-threads.js` | `01-config.js` | backward | `ensureDesktopMcpWarm`, `mutateConfig`, `normalizeWorkspacePathString`, `readConfig`, `safeSessionId` |
 | `13k-steward-threads.js` | `01c-runtime-flags.js` | backward | `sessionSearchIndexEnabled` |

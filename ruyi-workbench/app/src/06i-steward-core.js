@@ -921,7 +921,8 @@ function stewardExemptStructuredClose(call) {
 // 4.0:智能自动下,在别的程序里按哪些按钮要先问人(用户 2027-01-01 定)。以前只看命令和文件工具:说一句「不保存」,没存的字就没了。一张表,两栏,要改只改这里:
 //   always  没了就是没了,或者要花钱:哪一回合都先问。管家不代批(底线)
 //   spoken  收得回,或者用户说过不用每次问(发送、提交、删除):只有回合里有开口说的话时才问 —— 话会听错。管家照权限那张表来,和别处一样
-// 只认按钮上的字,只认按下去;填字、展开、选一行不算。桌面控制 ui_steps.py 的 _FINAL 在一串步骤里碰到同样的字就停,两栏它都要认得。
+// 只认按钮上的字,只认按下去;填字、展开、选一行不算。叫的时候没把这种按钮的名字说全(只说半个名字、只给编号、「永久删除？」下面的「是」),桌面控制自己先不按,
+// 要它说全了再来(utils/final.py),所以这里看到的字就是按下去的字。两栏它都要认得。
 const STEWARD_FINAL_PRESS = Object.freeze([
   { category: 'delete_data',
     always: /不保存|清空|永久删除|彻底删除|格式化|抹掉|放弃|\b(?:don.?t save|discard|empty|wipe|erase|delete (?:forever|permanently)|permanently delete|format (?:disk|drive))\b/i,
@@ -936,7 +937,8 @@ const STEWARD_FINAL_PRESS = Object.freeze([
 function stewardPressedWords(call) {
   const tool = stewardExemptBareName(call && call.name), args = call && call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {};
   const press = ['ui_step', 'ui_invoke'].includes(tool) && /^(?:invoke|click|press|)$/i.test(String(args.action ?? '').trim());
-  return String((press ? args.name : tool === 'ocr_click' ? args.text : '') ?? '').slice(0, 200);
+  const byText = tool === 'browser_click' || tool === 'ocr_click' && args.return_candidates !== true || tool === 'ocr_find_text' && Boolean(args.click) && !/^(?:false|f|no|n|off|0)$/i.test(String(args.click));
+  return (press ? [args.name, args.answers] : byText ? [args.text] : []).map(words => String(words ?? '').slice(0, 200)).join('\n').trim();      // answers:「是」答的是什么
 }
 const stewardExemptFinalPress = call => STEWARD_FINAL_PRESS.find(row => row.always?.test(stewardPressedWords(call)))?.category || '';
 // 07 nativeToolGate:这一回合里有开口说的话(turnWasSpoken)。
@@ -1002,6 +1004,11 @@ function stewardExemptBridgedArgs(toolName, input) {
   }
   return parsedInput || input;
 }
+// 一步里的参数,和桌面控制 batch.py _parts 挑的是同一份:args 里有东西就是它,arguments 就不看了。两份掺在一起判,判的就不是要做的那一步。
+function stewardExemptStepInput(step) {
+  const own = stewardExemptObjectArg(step.args);
+  return own && Object.keys(own).length ? own : stewardExemptObjectArg(step.arguments) || {};
+}
 // 返回 null(不是代理 / 派发器)或展开出的调用数组 [{name, input, dispatched?}](可能为空:目标读不出来)。
 function stewardExemptInnerCalls(toolName, input, dispatched) {
   if (dispatched || !input || typeof input !== 'object' || Array.isArray(input)) return null;
@@ -1028,7 +1035,7 @@ function stewardExemptInnerCalls(toolName, input, dispatched) {
       .filter(step => step && typeof step === 'object' && !Array.isArray(step))
       .map(step => ({
         name: serverPrefix + String(step.tool || step.name || ''),
-        input: { ...(stewardExemptObjectArg(step.arguments) || {}), ...(stewardExemptObjectArg(step.args) || {}) },
+        input: stewardExemptStepInput(step),
         dispatched: true,
       }));
   }

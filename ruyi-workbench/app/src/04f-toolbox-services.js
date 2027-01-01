@@ -544,6 +544,15 @@ ToolboxHooks.stopAll = async () => {
   }
 };
 ToolboxHooks.ensureForProvider = ensureToolboxServiceForProvider;
+// 一句话等不到回音,问它在不在也不答、端口却还占着:它挂住了。收掉自己起的那个,exit 那里会告诉 gone,再起一个。刚起来的半分钟里可能还在装模型,不算。
+ToolboxHooks.hung = async providerId => {
+  const entry = toolboxServices.get(String(providerId || '').replace(/^toolbox-/, '')), svc = entry?.component?.service, child = entry?.child;
+  const stands = () => entry.owned && entry.child === child && entry.state === 'running' && !entry.stopping && !(entry.sending > 0);
+  if (!svc || !child || !stands() || Date.now() - entry.startedAt < 30000) return;
+  for (let time = 0; time < 2; time += 1) if (await toolboxProbe(entry.port, svc.health, svc.component) !== 'busy' || !stands()) return;
+  logEvent({ kind: 'toolbox_service', action: 'hung', id: entry.component.id, pid: entry.pid, port: entry.port });
+  toolboxKillTree(child);
+};
 ToolboxHooks.statusView = toolboxStatusView;
 ToolboxHooks.asrSelectionChanged = onAsrSelectionChanged;
 ToolboxHooks.healthForProvider = toolboxHealthForProvider;

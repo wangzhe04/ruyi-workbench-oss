@@ -2400,6 +2400,8 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     return { failure };
   };
   const t0 = Date.now();
+  // 一直开着听的那个组件听一句只要零点几秒。它挂住了就没人听得见「停」,所以不陪它等两分钟:6 秒,加上录音长度的四分之一。
+  const patience = listening && provider.id === 'toolbox-asr-stream' ? 6000 + Math.round((audio?.length || 0) / 128) : 120000;
   const headers = ProviderConnection.headersKeyLast(provider);
   if (rlink) headers['X-Ruyi-HyperLink'] = '1';
   // 显卡正忙:带了这个头,组件最多等 0.3 秒,不带要等 10 秒(ruyi-toolbox docs/11)。refuse = 别算,有更快的替它听;processor = 马上用处理器算。
@@ -2465,7 +2467,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(shim ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(patience), ...(shim ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
@@ -2474,7 +2476,8 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   } catch (err) {
     if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
-    return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
+    if (isTimeout && patience < 120000) void ToolboxHooks.hung?.(provider.id)?.catch(() => {});
+    return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? `ASR 上游超时(${Math.round(patience / 1000)}s)` : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
   } finally { slot?.release(); }
   const durationMs = Date.now() - t0;
   if (quick && upstream.status === 503 && safeJsonParse(upstreamText, null)?.error?.type === 'no_room') {

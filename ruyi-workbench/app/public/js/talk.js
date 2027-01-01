@@ -16,7 +16,7 @@ import { heardStop, scrap } from './talk-echo.js';
 import { createTalkQuick } from './talk-quick.js';
 import { bare, calledBy, firstSentences, isEcho, isHard, isNoise, nearlyCalledStop, saysNo, saysStop, saysWrong, saysYes } from './talk-words.js';
 
-export const TALK_TIMES = Object.freeze({ used: 120000, talk: 60000, called: 15000, hand: 3000, pale: 8000, note: 6000, answer: 6000, page: 250, written: 10000, strangers: 3 });
+export const TALK_TIMES = Object.freeze({ used: 120000, talk: 60000, called: 15000, hand: 3000, pale: 8000, note: 6000, answer: 6000, page: 250, written: 10000, trip: 600000, strangers: 3 });
 const ONE_SECOND = 16000;
 
 // ears(local, on) → talk-ear.js. ear() → { local, name, sounds } | null: what can hear on this computer. cloud(): another service was chosen for speech.
@@ -137,7 +137,8 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   /* ═════ what the ear says ═════ */
   const names = () => (mine?.local ? mine : { name: config().liveTalkName }), heardBy = (text, one) => calledBy(text, { ...names(), within: one.near ? 4 : 0 });
   // Something of Ruyi reads aloud or works: then what may be a stop is one.
-  const atWork = one => Boolean(one.hushed || one.stopped || reader.reading() || toSay.length || place().runs || rows().some(row => row.mark === 'run'));
+  const works = () => Boolean(place().runs || given.size || [...underWay].some(trip => now() - trip.at < TALK_TIMES.trip) || rows().some(row => row.mark === 'run'));
+  const atWork = one => Boolean(one.hushed || one.stopped || reader.reading() || toSay.length || works());
   const behind = (call, text) => (call?.sure ? call.rest : text);        // 小木屋不错: the name is not taken out of that
   // The voice is silent at once. When it turns out that nobody spoke to Ruyi, it goes on where it was.
   function hush(one) {
@@ -152,15 +153,19 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     const call = heardBy(text, one), busy = atWork(one);
     if (saysStop(text)) return { stop: 'sure', rest: '' };
     if (busy && (call ? call.rest && saysStop(call.rest, true) : nearlyCalledStop(text, names()))) return { stop: saysStop(call?.rest || '') ? 'sure' : 'perhaps', rest: '' };       // 如意庭, 如影婷
-    return heardStop(words, one.read, one.stopped === true, busy);
+    return heardStop(words, one.read, one.surely === true, busy);
   }
-  function stopIn(one, text, words) { const says = stopOf(one, text, words); if (says.stop && !one.stopped) { one.stopped = true; stop(one, says.stop === 'perhaps'); } return says; }
+  function stopIn(one, text, words) {
+    const says = stopOf(one, text, words); if (says.stop === 'sure') one.surely = true;      // 听一下 was only perhaps one: in 听一下，看看有没有杂音 it is a word
+    if (says.stop && !one.stopped) { one.stopped = true; stop(one, says.stop === 'perhaps'); }
+    return says;
+  }
   function stop(one, perhaps) {
     const read = reader.hush() || one.hushed, waits_ = above.waits || looking.size > 0 || toSay.length > 0; toSay.length = 0; one.mark = read;
     takeBack(); for (const look of looking) look.over = true; for (const trip of underWay) trip.stop = true; one.soFar = '';
     quick.hangUp(one); one.kept = null; clearWords();
     const next = quick.toBox() || waits_; quick.service()?.cancel();
-    Promise.resolve(quiet()).then(letGo => {
+    Promise.resolve(quiet(one.letGo === true)).then(letGo => {
       const says = perhaps && !letGo ? null : letGo ? { text: t('talk.letGo') } : read ? { text: t('talk.silent'), acts: read.service ? [] : [{ label: t('talk.readOn'), run: () => reader.resume(read) }] } : next ? { text: t('talk.takenBack') } : one.open ? { text: t('talk.nothingToStop') } : null;
       if (says) note({ ...says, news: true });
     }, () => {});
@@ -208,7 +213,8 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     // Somebody spoke, and the recognizer of this computer has died or hangs. It may have been a stop, so mouse and keyboard are let go: a wrong one costs a press.
     deaf(one) {
       if (one.deaf || one.stopped) return;
-      hush(one); Promise.resolve(quiet()).then(letGo => note({ text: t(letGo ? 'talk.deafLetGo' : 'talk.deaf'), news: true }), () => {});
+      hush(one); one.letGo = works();      // understood late as a stop, it is this one, and not a second one after the person has said to go on
+      Promise.resolve(one.letGo && quiet()).then(letGo => note({ text: t(letGo ? 'talk.deafLetGo' : 'talk.deaf'), news: true }), () => {});
     },
     // All of it was switched off before the words of this sentence came back: they stand in the box, if it was for Ruyi, in the place of the first half when that stands there already.
     late(one, text) { const call = heardBy(text, one), words = stopOf(one, text, behind(call, text)).rest; if (one.aside && !one.done && !one.deaf && words.length > (one.boxed || '').length && (one.open || call) && !isEcho(text, one.read)) { face.keep(words, one.boxed); one.boxed = words; } },
@@ -279,16 +285,18 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (asks === 'hard' || asks === 'permission' && !no) { show(to.id); if (!yes) face.keep(words); note({ text: t(yes || asks === 'hard' ? 'talk.pressYes' : 'talk.waitsForYes') }); return 'press'; }
     const toNew = to.kind === 'new' && (to.aside || at.kind !== 'new');
     if (toNew && !to.aside) return elsewhere({ kind: 'new', id: '', aside: true }, words, one, false);      // the empty page is not in view any more: what is there now does not get it
-    const trip = {}, taken = () => { if (trip.stop) Promise.resolve(quiet(true)).catch(() => {}); }; underWay.add(trip);
+    const trip = { at: now() }, taken = () => { underWay.delete(trip); if (trip.stop) Promise.resolve(quiet(true)).catch(() => {}); }; underWay.add(trip);
     try {
       if (to.kind === 'steward' || toNew) {
-        const reply = Promise.resolve(steward(words, toNew ? { missionId: '' } : null)), go = () => open('');
+        trip.waits = true;      // he may be busy, and then it stands in his line: until he takes it, a stop is meant for it, too
+        const reply = Promise.resolve(steward(words, toNew ? { missionId: '' } : null, taken)), go = () => open('');
         if (toNew || to.aside) note({ text: t(toNew ? 'talk.toNew' : 'talk.toSteward'), news: true, acts: [{ label: t('look.knock.go'), run: go }] });
         void reply.then(said => {
+          if (!said?.queued) underWay.delete(trip);
           if (said === false) { comesBack(words, new Error(t('talk.stewardBusy'))); return; }
           if (said === null || said?.error) { if (to.aside) note({ text: t('talk.stewardFailed'), acts: [{ label: t('look.knock.go'), run: go }] }); return; }
           if (!toNew && said?.say) say(firstSentences(said.say), to.aside ? { from: t('talk.steward'), go } : {});
-        }, problem => comesBack(words, problem));
+        }, problem => { underWay.delete(trip); comesBack(words, problem); });
         return 'given';
       }
       // The list may be some seconds behind; the thread in view is known better. Without that the end of the last turn would be told as the end of this one.
@@ -298,7 +306,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       await other(to.id, words, { begun: one.at }); taken();
       note({ text: t('talk.given', { name: nameOf(to) }), news: true, acts: [{ label: t('look.knock.go'), run: () => open(to.id) }] });
       return 'given';
-    } catch (problem) { given.delete(to.id); comesBack(words, problem); return 'refused'; } finally { underWay.delete(trip); }
+    } catch (problem) { given.delete(to.id); comesBack(words, problem); return 'refused'; } finally { if (!trip.waits) underWay.delete(trip); }
   }
 
   // Nobody knows whether it was said to Ruyi, or it surely was not: nothing happens. The words stay for some seconds.

@@ -6,7 +6,7 @@ require('./lib/self-isolate-home.js');
 //   B  what the open microphone brings goes only to a component of this computer that sends nothing out; the words are in no log and in no usage
 //   C  to whom: a rule, then the model of the thread, then the steward's; no thread hears of a sentence before that is settled
 //   D  a model that hangs, talks or is gone; protection before sending; no model at all
-//   E  the recognizer crashes: it runs again before the next word is said, for that may be "stop"
+//   E  the recognizer crashes or hangs: it runs again before the next word is said, for that may be "stop"
 // "Stop" with mouse and keyboard in use is held by desktop-stop-key.e2e.js, section G.
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const { createRunner } = require('./lib/harness');
@@ -98,6 +98,8 @@ const WAV = Buffer.concat([Buffer.from('RIFF----WAVEfmt '), Buffer.alloc(3000, 7
     /* ── E ── */
     await quiet.dies(); const down = !await quiet.lives(), up = await until(() => quiet.lives(), 20000), clips = quiet.clips(); await sleep(300);
     ok(down && up && (await hear()).json?.text === SECRET && quiet.clips() === clips + 1, 'E1 it has died and runs again without having been asked');
+    await sleep(31000); await quiet.hangs(); const from = Date.now(), lost = await hear(), waited = Date.now() - from, back = await until(() => quiet.lives(), 30000);
+    ok(lost.code === 'asr.upstream_unreachable' && waited < 12000 && back && (await hear()).json?.text === SECRET, `E2 it hangs: no answer after ${waited} ms, not after two minutes, and then it is replaced (${lost.code})`);
   } catch (error) { t.fail('the test itself: ' + (error?.stack || error)); } finally {
     killOwnTree(server); await fake.close(); await sleep(300); quiet.close(); loud.close();
   }

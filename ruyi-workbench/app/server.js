@@ -33734,6 +33734,15 @@ ToolboxHooks.stopAll = async () => {
   }
 };
 ToolboxHooks.ensureForProvider = ensureToolboxServiceForProvider;
+// 一句话等不到回音,问它在不在也不答、端口却还占着:它挂住了。收掉自己起的那个,exit 那里会告诉 gone,再起一个。刚起来的半分钟里可能还在装模型,不算。
+ToolboxHooks.hung = async providerId => {
+  const entry = toolboxServices.get(String(providerId || '').replace(/^toolbox-/, '')), svc = entry?.component?.service, child = entry?.child;
+  const stands = () => entry.owned && entry.child === child && entry.state === 'running' && !entry.stopping && !(entry.sending > 0);
+  if (!svc || !child || !stands() || Date.now() - entry.startedAt < 30000) return;
+  for (let time = 0; time < 2; time += 1) if (await toolboxProbe(entry.port, svc.health, svc.component) !== 'busy' || !stands()) return;
+  logEvent({ kind: 'toolbox_service', action: 'hung', id: entry.component.id, pid: entry.pid, port: entry.port });
+  toolboxKillTree(child);
+};
 ToolboxHooks.statusView = toolboxStatusView;
 ToolboxHooks.asrSelectionChanged = onAsrSelectionChanged;
 ToolboxHooks.healthForProvider = toolboxHealthForProvider;
@@ -51659,6 +51668,8 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     return { failure };
   };
   const t0 = Date.now();
+  // 一直开着听的那个组件听一句只要零点几秒。它挂住了就没人听得见「停」,所以不陪它等两分钟:6 秒,加上录音长度的四分之一。
+  const patience = listening && provider.id === 'toolbox-asr-stream' ? 6000 + Math.round((audio?.length || 0) / 128) : 120000;
   const headers = ProviderConnection.headersKeyLast(provider);
   if (rlink) headers['X-Ruyi-HyperLink'] = '1';
   // 显卡正忙:带了这个头,组件最多等 0.3 秒,不带要等 10 秒(ruyi-toolbox docs/11)。refuse = 别算,有更快的替它听;processor = 马上用处理器算。
@@ -51724,7 +51735,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(shim ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(patience), ...(shim ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
@@ -51733,7 +51744,8 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   } catch (err) {
     if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
-    return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
+    if (isTimeout && patience < 120000) void ToolboxHooks.hung?.(provider.id)?.catch(() => {});
+    return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? `ASR 上游超时(${Math.round(patience / 1000)}s)` : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
   } finally { slot?.release(); }
   const durationMs = Date.now() - t0;
   if (quick && upstream.status === 503 && safeJsonParse(upstreamText, null)?.error?.type === 'no_room') {
@@ -58577,7 +58589,8 @@ function stewardExemptStructuredClose(call) {
 // 4.0:智能自动下,在别的程序里按哪些按钮要先问人(用户 2027-01-01 定)。以前只看命令和文件工具:说一句「不保存」,没存的字就没了。一张表,两栏,要改只改这里:
 //   always  没了就是没了,或者要花钱:哪一回合都先问。管家不代批(底线)
 //   spoken  收得回,或者用户说过不用每次问(发送、提交、删除):只有回合里有开口说的话时才问 —— 话会听错。管家照权限那张表来,和别处一样
-// 只认按钮上的字,只认按下去;填字、展开、选一行不算。桌面控制 ui_steps.py 的 _FINAL 在一串步骤里碰到同样的字就停,两栏它都要认得。
+// 只认按钮上的字,只认按下去;填字、展开、选一行不算。叫的时候没把这种按钮的名字说全(只说半个名字、只给编号、「永久删除？」下面的「是」),桌面控制自己先不按,
+// 要它说全了再来(utils/final.py),所以这里看到的字就是按下去的字。两栏它都要认得。
 const STEWARD_FINAL_PRESS = Object.freeze([
   { category: 'delete_data',
     always: /不保存|清空|永久删除|彻底删除|格式化|抹掉|放弃|\b(?:don.?t save|discard|empty|wipe|erase|delete (?:forever|permanently)|permanently delete|format (?:disk|drive))\b/i,
@@ -58592,7 +58605,8 @@ const STEWARD_FINAL_PRESS = Object.freeze([
 function stewardPressedWords(call) {
   const tool = stewardExemptBareName(call && call.name), args = call && call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {};
   const press = ['ui_step', 'ui_invoke'].includes(tool) && /^(?:invoke|click|press|)$/i.test(String(args.action ?? '').trim());
-  return String((press ? args.name : tool === 'ocr_click' ? args.text : '') ?? '').slice(0, 200);
+  const byText = tool === 'browser_click' || tool === 'ocr_click' && args.return_candidates !== true || tool === 'ocr_find_text' && Boolean(args.click) && !/^(?:false|f|no|n|off|0)$/i.test(String(args.click));
+  return (press ? [args.name, args.answers] : byText ? [args.text] : []).map(words => String(words ?? '').slice(0, 200)).join('\n').trim();      // answers:「是」答的是什么
 }
 const stewardExemptFinalPress = call => STEWARD_FINAL_PRESS.find(row => row.always?.test(stewardPressedWords(call)))?.category || '';
 // 07 nativeToolGate:这一回合里有开口说的话(turnWasSpoken)。
@@ -58658,6 +58672,11 @@ function stewardExemptBridgedArgs(toolName, input) {
   }
   return parsedInput || input;
 }
+// 一步里的参数,和桌面控制 batch.py _parts 挑的是同一份:args 里有东西就是它,arguments 就不看了。两份掺在一起判,判的就不是要做的那一步。
+function stewardExemptStepInput(step) {
+  const own = stewardExemptObjectArg(step.args);
+  return own && Object.keys(own).length ? own : stewardExemptObjectArg(step.arguments) || {};
+}
 // 返回 null(不是代理 / 派发器)或展开出的调用数组 [{name, input, dispatched?}](可能为空:目标读不出来)。
 function stewardExemptInnerCalls(toolName, input, dispatched) {
   if (dispatched || !input || typeof input !== 'object' || Array.isArray(input)) return null;
@@ -58684,7 +58703,7 @@ function stewardExemptInnerCalls(toolName, input, dispatched) {
       .filter(step => step && typeof step === 'object' && !Array.isArray(step))
       .map(step => ({
         name: serverPrefix + String(step.tool || step.name || ''),
-        input: { ...(stewardExemptObjectArg(step.arguments) || {}), ...(stewardExemptObjectArg(step.args) || {}) },
+        input: stewardExemptStepInput(step),
         dispatched: true,
       }));
   }
@@ -119553,6 +119572,7 @@ function stewardLaunchTurn(input, tool) {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
+      if (input.byUser !== true) DesktopHandsHooks.follows?.(launchSid, STEWARD_SESSION_ID);      // 13by: 「停」 was said while he was still at it
       own = execution && typeof execution === 'object' ? {
         execution: { ...execution }, rewindTargetTurnSeq: (Number(event.session.turnSeq) || 0) + 1,
       } : null;
@@ -120524,7 +120544,7 @@ async function stewardImplThreadNote(args, ctx, config) {
   }
 
   if (activeChildren.has(sessionId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
-  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text });
+  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text, spoken: StewardHooks.currentTurnSpoken?.() === true });
   // 核心的两种"没成"(apiFailure 形态的 400/409 与裸 json 的 {ok:false,error}) 归一成同一个稳定信封:
   // 对模型来说它们是同一件事 —— 现在没法把这句话插进去,别重试。
   if (outcome.kind === 'failure' || !(outcome.body && outcome.body.ok === true)) {
@@ -136397,6 +136417,11 @@ const DesktopHands = (() => {
     await keeping;
     return { letGo: !unkept, lifts };
   }
+  // 13k: a turn that the steward starts while the turn in which he heard the word still runs. The word was said to both.
+  function follows(sessionId, from) {
+    const one = turnSettlers.get(sessionId), at = early.get(turnSettlers.get(from));
+    if (one && at !== undefined) early.set(one, at);
+  }
   const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
@@ -136481,7 +136506,7 @@ const DesktopHands = (() => {
 
   // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does; they may come as text, the component reads that too.
   function acts(tool, input) {
-    if (BRIDGED_STEP_LIST_ARGS.has(tool)) return [].concat(stewardExemptJsonArg(input?.[BRIDGED_STEP_LIST_ARGS.get(tool)]) || []).some(step => acts(step?.tool || step?.name, step?.args || step?.arguments));
+    if (BRIDGED_STEP_LIST_ARGS.has(tool)) return [].concat(stewardExemptJsonArg(input?.[BRIDGED_STEP_LIST_ARGS.get(tool)]) || []).some(step => step && acts(step.tool || step.name, stewardExemptStepInput(step)));
     if (tool === 'ocr_find_text') return input?.click === true;
     return ACC_DESKTOP_WRITE_TOOLS.has(tool) && tool !== 'message_box' && tool !== 'show_notification';
   }
@@ -136802,7 +136827,7 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
 
 // Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.

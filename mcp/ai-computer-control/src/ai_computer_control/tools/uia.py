@@ -12,7 +12,7 @@ import time
 from functools import partial
 
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import changes, front, screens, uia_rows
+from ai_computer_control.utils import changes, final, front, screens, uia_rows
 from ai_computer_control.utils.hands import HANDS, Late, Term, adopt
 from ai_computer_control.utils.sharing import SHARE
 
@@ -961,10 +961,17 @@ def _perform(act: str, ctrl, text: str, info: dict, look=None) -> dict:
         return {**e.answer, "control": info}
     if act == "set_value" and out.get("success") and (not SHARE.on or SHARE.desktop) and look.home() and front.WINDOWS.front() == look.home():
         # Enter or more words may follow, and are meant for this field. Its window is in front already, and no person types there with whom the desktop is shared.
-        _run_bounded(lambda: _read(lambda: ctrl.HasKeyboardFocus) or _read(lambda: _do(ctrl.SetFocus, look.sure)), _STATE_S)
+        _run_bounded(lambda: _read(lambda: ctrl.HasKeyboardFocus) or _read(lambda: _do(ctrl.SetFocus, lambda: _still_in_front(look))), _STATE_S)
     if act in ("set_value", "focus") and out.get("success"):
         front.expect(look.home)
     return out
+
+
+def _still_in_front(look):
+    """Asked right before the field gets the keyboard: the program took its time to answer, and the person may have gone to another window or taken the desktop back."""
+    look.sure()
+    if front.WINDOWS.front() != look.home() or SHARE.on and not SHARE.desktop:
+        raise Refused("another window is in front now")
 
 
 def _carry_out(act: str, ctrl, text: str, info: dict, look) -> dict:
@@ -1222,6 +1229,9 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         extra["candidates"] = candidates
         extra["note"] = (f"{total}{'+' if found['more'] else ''} controls matched; this is nth={idx}. "
                          f"Pass `nth` or tighter selectors (automation_id / control_type) to choose another.")
+    refused = action.lower() in ("invoke", "click") and info.get("type", "").removesuffix("Control") in final.PRESSED and final.unsaid(info.get("name", ""), name)
+    if refused:
+        return {**refused, "control": info, **extra, **report}
     if not actionable:
         extra["warning"] = "the chosen control is disabled or offscreen; the action may have no effect"
     if report["truncated"]:

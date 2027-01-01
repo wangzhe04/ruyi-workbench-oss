@@ -11,7 +11,7 @@ import time
 
 from ai_computer_control.server import mcp
 from ai_computer_control.tools import uia
-from ai_computer_control.utils import changes, front, uia_rows
+from ai_computer_control.utils import changes, final, front, uia_rows
 
 _ACTIONS = ("invoke", "set_value", "toggle", "expand", "focus")
 _FILLED = frozenset({"Edit", "ComboBox", "Document", "Spinner", "Slider", "DataItem", "Custom"})
@@ -364,10 +364,10 @@ class _Step(uia.Look):
 
 @mcp.tool(audit=True)
 def ui_step(name: str | None = None, control_type: str | None = None, automation_id: str | None = None, window: str | int | None = None,
-            action: str = "invoke", text: str = "", expect: str | None = None, nth: int | None = None) -> dict:
+            action: str = "invoke", text: str = "", expect: str | None = None, nth: int | None = None, answers: str = "") -> dict:
     """One whole step in a program: finds a control, acts on it, waits for the effect, returns only what changed.
 
-    何时用: press, tick, choose or fill something whose name you know.
+    何时用: press, tick, choose, fill what you can name.
     何时别用: the page of a browser (browser_*); a control without a name (ui_find, ocr_click).
 
     Args:
@@ -375,11 +375,16 @@ def ui_step(name: str | None = None, control_type: str | None = None, automation
         window: Part of the title, or a handle; default the one in front.
         action: invoke (press; flips a box, chooses an item) | set_value (writes text) | toggle | expand | focus.
         expect: Words that should appear; waits 2 s for them.
-        nth: Which one, when the answer lists several (it never guesses).
+        nth: Which one, when the answer lists several.
+        answers: See the refusal.
 
     Returns 'seen' (false: no change noticed; look, do not repeat), 'changed', 'new', 'gone', 'opened' (windows and their controls).
     """
-    return one(name, control_type, automation_id, window, action, text, expect, nth)[0]
+    def unsaid(step):
+        if step.act != "invoke" or step.row.kind not in final.PRESSED:
+            return None
+        return final.unsaid(step.row.name, name) or final.unsaid_answer(step.row, step.sheet, answers)
+    return one(name, control_type, automation_id, window, action, text, expect, nth, ask=unsaid)[0]
 
 
 def one(name=None, control_type=None, automation_id=None, window=None, action="invoke", text="", expect=None, nth=None, real=True, ask=None):
