@@ -53,7 +53,7 @@ function lists(ids) {
 
     /* wide */
     await fx.resize(1440, 900); await fx.setLens('steward'); await until(`document.getElementById('lookHis-schedule').getClientRects().length`); await sleep(500);
-    await open('#lookHis-schedule'); await at('schedule'); await until(`document.querySelectorAll('#lookHisBody .steward-schedule-row').length === 2`);
+    await open('#lookHis-schedule'); await at('schedule'); await until(`document.querySelectorAll('#lookHisBody .steward-schedule-row').length === 2 && document.getElementById('lookHis').clientWidth > 300 && !document.getAnimations().some(one => one.transitionProperty)`);
     const one = await seen();
     ok(one.open === 'schedule' && !one.settings && !one.thread && one.his[0] >= one.talk[2] && one.his[2] === 1440 && one.text.includes('复查合同到期日') && one.text.includes('09:00') && one.aside === 0 && await hit('#stewardComposerInput') === 'yes', `W1 the timed tasks stand beside his talk, and the talk can be written in (${JSON.stringify(one)})`);
     ok(!one.text.includes(zh['settings.steward.group.scheduleHint']) && !one.text.includes(zh['settings.steward.group.schedule']), 'W2 no second heading and no words that explain it');
@@ -74,11 +74,16 @@ function lists(ids) {
     await fx.evaluate(`document.getElementById('openSettingsBtn').click(), true`); await until(`!document.getElementById('settingsModal').classList.contains('hidden')`);
     const lent = await homes(); await fx.escape(); await until(`document.getElementById('settingsModal').classList.contains('hidden')`);
     ok(lent.join() === before.join() && await until(`document.querySelector('#lookHisBody > #cfgStewardGroupMemory .steward-memory-item')`), 'W8 while Settings are open they have their list; then it is in the column again');
-    await open('#lookHis-decisions'); await at('decisions'); await until(`document.querySelectorAll('.look-log-thread').length === 3`); await open('.look-log-thread');
+    // The list that Settings drew may still stand there and is drawn anew: Enter on a line that is being replaced goes nowhere.
+    const first = async () => {
+      await read(() => { for (const node of document.querySelectorAll('.look-log-thread')) node.dataset.old = ''; return true; });
+      await open('#lookHis-decisions'); await at('decisions'); await until(`document.querySelectorAll('.look-log-thread:not([data-old])').length === 3`); await open('.look-log-thread');
+    };
+    await first();
     ok(await until(`document.getElementById('lookHis').hidden && ${BESIDE} && document.getElementById('threadNameBtn').textContent.includes('首页')`), 'W9 the name of a thread puts the thread in the place of the page');
     await fx.evaluate(`document.getElementById('lookShutBtn').click(), true`);
     ok(await until(`${BESIDE} === ''`, 50), 'W10 the same word shuts the thread');
-    await open('#lookHis-decisions'); await at('decisions'); await until(`document.querySelectorAll('.look-log-thread').length === 3`); await open('.look-log-thread');
+    await first();
     ok(await until(`document.getElementById('lookHis').hidden && ${BESIDE}`), 'W10b also after the thread was shut before');
     await open('#lookHis-schedule'); await at('schedule'); await open('#appGearBtn'); await until(`!document.getElementById('appGearMenu').hidden`); await fx.escape();
     ok(await read(() => document.getElementById('appGearMenu').hidden && !document.getElementById('lookHis').hidden), 'W10c Esc shuts the menu that is open first, and the page stays');

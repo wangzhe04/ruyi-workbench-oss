@@ -11,8 +11,8 @@ const api = require('../lib/server-internals').loadServerInternals(['DesktopHand
   'readConfig', 'schedulerTurnOutcome', 'SCHEDULER_NOTICE_TEXT', 'ERROR_CLASSES', 'stewardFailureExplain'], { withEval: true });
 const { DesktopHandsHooks: hands, turnSettlers, activeAgentRuns } = api;
 
-const KEY = 'Ctrl+Alt+Esc', seconds = () => Date.now() / 1000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const until = async (what, ms = 3000) => { for (const end = performance.now() + ms; performance.now() < end; await sleep(5)) { const got = what(); if (got) return got; } return null; };
+const KEY = 'Ctrl+Alt+Esc', seconds = () => Date.now() / 1000, timeout = globalThis.setTimeout, sleep = ms => new Promise(resolve => timeout(resolve, ms));
+const until = async (what, ms = 15000) => { for (const end = performance.now() + ms; performance.now() < end; await sleep(5)) { const got = what(); if (got) return got; } return null; };
 const put = row => fs.writeFileSync(FILE, typeof row === 'string' ? row : JSON.stringify({ why: 'key', key: KEY, at: seconds(), ...row }));
 const file = () => { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return null; } };
 const page = []; api.RUYI_EVENTS.subscribe((name, row) => { if (name === 'desktop.hands') page.push(row); });
@@ -89,6 +89,11 @@ test('the file cannot be written: the answer of the component is enough, and the
   assert.equal(owner.desktopRefused, 'desktop_stopped'); assert.deepEqual(stops.map(row => row[0]), ['s']);
   assert.ok(await until(() => file()?.kept), 'the workbench writes it');
   assert.equal((await hands.resume()).stopped, null); assert.deepEqual(ended, ['ai-computer-control'], 'a component that never saw the file does not see that it is gone: a new one is started');
+
+  // The file comes after all, when the answer was already taken for the stop: that is the same press. A later one is another.
+  const pressedAt = seconds(); turn(); await call(REFUSED); assert.ok(await until(() => stops.length && file()?.kept)); stops.length = 0;
+  put({ at: pressedAt }); hands.status(); await sleep(150); assert.deepEqual(stops, [], 'its turns are not ended twice'); assert.ok(await until(() => file()?.kept));
+  put({}); hands.status(); assert.ok(await until(() => stops.length)); await hands.resume(); stops.length = 0;
 
   process.env.WCW_DATA_DIR = path.join(DIR, 'full'); turn();      // nobody can write there
   says(click(), said(TAKEN)); assert.ok(await until(() => hands.status().stopped)); assert.equal(hands.status().stopped.why, 'person', 'the same for Claude Code');
@@ -219,4 +224,101 @@ test('a scheduled task: stopped by the key while it ran is no failure, and the p
     assert.ok(api.ERROR_CLASSES[reason].zh && /先打开线程/.test(explained) && /不要直接重跑/.test(explained), explained);
   }
 });
-test.after(() => { fs.rmSync(DIR, { recursive: true, force: true }); });
+
+// A server of its own that has just begun, with a folder of its own. Nobody has used the desktop, so it looks at the file only now and then. The time of these
+// tests is moved by hand, ten milliseconds after the other, and how busy the computer is does not matter. What a reading of the file aside says is what was there
+// when it began. `reads.how` is asked at each one: so many milliseconds it takes, or HANGS until free(), or it fails. A reading for which the whole program stands
+// still takes as long by the real clock, 1.5 s at most.
+const HANGS = Infinity, FOLDER = "String(process.env.WCW_DATA_DIR || '').trim()", servers = [], before = fs.readFileSync, aside = fs.promises.readFile;
+let clock = 0, tick = null;
+function server() {
+  const dir = fs.mkdtempSync(path.join(DIR, 'late-')), stop = path.join(dir, 'hands-stopped.json'), heard = [], reads = { stop, aside: [], still: 0, open: 0, most: 0, held: [], how: null };
+  const { __eval, DesktopHandsHooks, RUYI_EVENTS } = require('../lib/server-internals').loadServerInternals(['DesktopHandsHooks', 'RUYI_EVENTS'],
+    { withEval: true, transform: source => { assert.equal(source.split(FOLDER).length, 2); return source.replace(FOLDER, JSON.stringify(dir)); } });
+  __eval('logEvent = () => {}');
+  RUYI_EVENTS.subscribe((name, row) => { if (name === 'desktop.hands') heard.push({ at: clock, stopped: row.stopped }); });
+  servers.push(reads);
+  const press = more => { fs.writeFileSync(stop, JSON.stringify({ why: 'key', key: KEY, at: seconds(), pid: process.pid, ...more })); return clock; };
+  const file = () => { try { return JSON.parse(before(stop, 'utf8')); } catch { return null; } };
+  // The button, in a folder that answers the program when it asks itself: only the readings aside still hang.
+  const resume = async () => { const how = reads.how; reads.how = null; let out; DesktopHandsHooks.resume().then(row => { out = row; }); await disk(() => out); reads.how = how; return out; };
+  return { hands: DesktopHandsHooks, dir, heard, reads, press, file, resume, free: () => { reads.how = null; for (const end of reads.held.splice(0)) end(); }, state: () => DesktopHandsHooks.status().stopped?.why };
+}
+fs.readFileSync = function (name, ...rest) {
+  const reads = servers.find(one => one.stop === name); if (!reads) return before.call(this, name, ...rest);
+  reads.still += 1; const ms = reads.how?.() || 0;
+  if (ms) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(ms, 1500));
+  return before.call(this, name, ...rest);
+};
+fs.promises.readFile = async function (name, ...rest) {
+  const reads = servers.find(one => one.stop === name);
+  // In the tests above it answers at once: while a reading hangs, and on a busy computer one may, status() does not look itself.
+  if (!reads) return path.basename(String(name)) === 'hands-stopped.json' ? before(name, ...rest) : aside.call(this, name, ...rest);
+  reads.aside.push(clock); reads.most = Math.max(reads.most, reads.open += 1);
+  try {
+    let text, error; try { text = before(name, 'utf8'); } catch (one) { error = one; }
+    const ms = reads.how?.() || 0;
+    if (ms) await new Promise(end => { if (ms === HANGS) reads.held.push(end); else globalThis.setTimeout(end, ms); });
+    if (error) throw error;
+    return text;
+  } finally { reads.open -= 1; }
+};
+// The time goes on until `what`, for `most` milliseconds of it. For what is written to the disk `disk` waits as long as it really takes, and the time goes on
+// too: a file that somebody has open is tried again after a moment.
+const moves = () => { clock += 10; tick(10); };
+async function goes(what, most = 10000) {
+  for (const end = clock + most; ; ) { const got = what(); if (got || clock >= end) return got; moves(); await new Promise(setImmediate); }
+}
+const disk = what => until(() => what() || void moves());
+const passes = ms => goes(() => false, ms), fails = code => { throw Object.assign(new Error(code), { code }); };
+const byHand = work => async t => { t.mock.timers.enable({ apis: ['setTimeout'] }); tick = ms => t.mock.timers.tick(ms); try { await work(); } finally { for (const reads of servers) { reads.how = null; for (const end of reads.held.splice(0)) end(); } } };
+
+test('the page hears of a stop within about a second, also when a reading of the file is slow, hangs, or fails', byHand(async () => {
+  for (const [name, most, act] of [
+    ['nothing is wrong', 700, async ({ press }) => press()],
+    ['one reading took long, and then it was pressed', 800, async ({ reads, press }) => { let long; reads.how = () => long ? 0 : (long = 400); assert.ok(await goes(() => long && !reads.open)); return press(); }],
+    ['pressed while a reading hangs', 350, async ({ reads, press }) => { let hangs; reads.how = () => hangs ? 0 : (hangs = HANGS); assert.ok(await goes(() => hangs)); return press(); }],
+    ['every reading takes long', 800, async ({ reads, press }) => { reads.how = () => 400; assert.ok(await goes(() => reads.aside.length > 3)); return press(); }],
+    ['a reading fails just after it was pressed', 100, async ({ reads, press }) => { let at; reads.how = () => { if (at) return 0; at = press(); return fails('EBUSY'); }; assert.ok(await goes(() => at)); return at; }],
+  ]) {
+    const one = server(); one.hands.serve();
+    const pressed = await act(one), row = await goes(() => one.heard.find(said => said.stopped), 10000);
+    assert.ok(row && row.at - pressed <= most, `${name}: after ${row ? row.at - pressed + ' ms' : 'more than 10 s'}`);
+    one.free(); await one.resume();
+  }
+  // It fails again and again: then it is asked as often as ever.
+  const one = server(); one.hands.serve(); one.reads.how = () => fails('EACCES'); await goes(() => one.reads.aside.length > 8);
+  assert.deepEqual(one.reads.aside.slice(0, 9).map((at, i, all) => i && at - all[i - 1]), [0, 100, 100, 100, 100, 100, 700, 700, 700]);
+}));
+
+test('a folder that does not answer: two readings wait and no more, nobody else waits, and the button still counts', byHand(async () => {
+  const one = server(); one.hands.serve();
+  const rounds = async n => { const { still, aside: { length } } = one.reads; assert.ok(await goes(() => one.reads.aside.length >= length + n)); assert.equal(one.reads.still, still, 'nothing new: the program does not stand still for the file'); };
+  await rounds(3); assert.equal(one.reads.aside[2] - one.reads.aside[1], 700); one.press();
+  assert.ok(await goes(() => one.heard.at(-1)?.stopped)); assert.ok(await disk(() => one.file()?.kept)); await passes(800); await rounds(2);
+  const known = () => { const { still } = one.reads, why = one.state(); return [why, one.reads.still - still]; };
+  // One hangs, the next ones answer.
+  let first; one.reads.how = () => first ? 0 : (first = HANGS);
+  assert.ok(await goes(() => first)); await rounds(3); assert.equal(one.reads.open, 1);
+  assert.deepEqual(known(), ['key', 0], 'the state is told without a reading that may hang too');
+  one.reads.how = () => HANGS; assert.ok(await goes(() => one.reads.open === 2)); await passes(2000); assert.equal(one.reads.most, 2);
+  assert.deepEqual(known(), ['key', 0]);
+  // Pressed once more while the person allows it: that is another stop, and nothing else would find it now.
+  one.press({ at: seconds() + 5 }); assert.equal((await one.resume()).stopped?.why, 'key'); assert.ok(await disk(() => one.file()?.kept));
+  // Allowed, and only then the two say what the file was before.
+  assert.equal((await one.resume()).stopped, null);
+  const from = one.heard.length; one.free(); await passes(1000);
+  assert.deepEqual(known(), [undefined, 1], 'the folder answers again, and the file is asked');
+  assert.deepEqual(one.heard.slice(from).filter(said => said.stopped), [], 'not for a moment either'); assert.equal(one.file(), null);
+  const pressed = one.press(); assert.ok(await goes(() => one.heard.at(-1).stopped)); assert.ok(one.heard.at(-1).at - pressed <= 700, 'and the next press is seen as ever');
+  await one.resume();
+}));
+
+test('what a reading says too late is old: another Ruyi has lifted that stop meanwhile', byHand(async () => {
+  const one = server(); one.hands.serve(); const at = seconds(); let read;
+  one.press({ at }); one.reads.how = () => (read = HANGS); assert.ok(await goes(() => read)); await passes(300);
+  fs.writeFileSync(path.join(one.dir, 'hands.json'), JSON.stringify({ allowed: at })); fs.rmSync(one.reads.stop);
+  one.free(); await passes(1000);
+  assert.deepEqual(one.heard.filter(said => said.stopped), [], 'the page hears nothing of it'); assert.equal(one.file(), null, 'and it is not written again');
+}));
+test.after(() => { fs.readFileSync = real; fs.promises.readFile = aside; fs.rmSync(DIR, { recursive: true, force: true }); });

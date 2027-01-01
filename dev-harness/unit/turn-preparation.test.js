@@ -25,8 +25,8 @@ app.__eval(`record => {
     return [{ seq: 7, turnSeq: 1 }, { seq: 9, turnSeq: 2 }];
   };
   journalRevertNoticesAck = async (id, seqs) => record(['ack', ...seqs]);
-  saveSession = async (s, opts) => {
-    record(['save', opts.mergeMissionFromDisk, s.turnSeq, s.messages.length, s.providerHistoryCursor]);
+  saveSession = async s => {
+    record(['save', s.turnSeq, s.messages.length, s.providerHistoryCursor]);
     if (s.id === 'sess_unsaved') throw new Error('save failed');
     if (s.id === 'sess_plan') queueMicrotask(() => queueMicrotask(() => record('after ack')));
   };
@@ -39,7 +39,7 @@ app.__eval(`record => {
     if (s.id === 'sess_skills') throw Object.assign(new Error('skills failed'), { code: 'work_data.read_failed' });
     return [];
   };
-  collectBridgedToolsForTurn = async () => { record('bridge'); return { tools: [], route: {} }; };
+  collectBridgedToolsForTurn = async (_, options) => { globalThis.askedForTools = options; record('bridge'); return { tools: [], route: {} }; };
   buildOpenAiTools = () => { record('native'); return [{ function: { name: 'scratchpad_write' } }]; };
   createToolLoadingState = (_c, _m, _a, tools) => ({ current: () => tools, frozenNames: () => ['scratchpad_write'] });
   TurnParts.createTurnPrompt = async p => {
@@ -64,7 +64,7 @@ function begin(id, previous = {}) {
     config: { defaultWorkspace: root, privacyModeV1: 'off', permissionMode: id === 'sess_plan' ? 'plan' : 'default' } });
   return { session, done };
 }
-const first = ['save', true, 3, 2, 2], ack = ['ack', 7, 9];
+const first = ['save', 3, 2, 2], ack = ['ack', 7, 9];
 test('events read the current registration and batch, count words before delivery and preserve supplied ids', () => {
   const seen = [], said = {}, reg = { liveTail: { text: '' } };
   let live;
@@ -125,11 +125,18 @@ test('interrupted tool history without a cursor is repaired before the new messa
   const call = { id: 't', function: { name: 'file_read', arguments: '{"path":' } };
   const { session, done } = begin('sess_repair', { providerHistory: [{ role: 'assistant', tool_calls: [call] }] });
   await done;
-  assert.deepEqual(trace.slice(0, 4), ['provider_pairing_repair', 'provider_tool_args_repair', ['save', true, 3, 4, 4], ack]);
+  assert.deepEqual(trace.slice(0, 4), ['provider_pairing_repair', 'provider_tool_args_repair', ['save', 3, 4, 4], ack]);
   assert.deepEqual(session.providerHistory.map(row => row.role), ['assistant', 'tool', 'user']);
   assert.equal(session.providerHistory[1].tool_call_id, call.id);
   assert.equal(call.function.arguments, '{}');
   assert.deepEqual(session.messages.map(row => row.source), [undefined, 'repair', 'repair', 'mission-driver']);
+});
+test('the turn asks for the tools of the connectors that its thread uses, and hands Stop on', async t => {
+  t.after(() => { delete globalThis.askedForTools; });
+  await begin('sess_plan', { mcpServers: ['mine'] }).done.catch(() => {});
+  const { only, signal } = globalThis.askedForTools;
+  assert.deepEqual(only, ['mine']);
+  assert.ok(signal instanceof AbortSignal && !signal.aborted);
 });
 test('the save precedes acknowledgement and a delayed skill refusal wins over the earlier rejection', async () => {
   const { session, done } = begin('sess_skills');

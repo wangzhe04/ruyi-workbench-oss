@@ -43,7 +43,24 @@ const SecondFolder = (() => {
   const chains = new Map(), key = workspaceBaselinePathKey;
   const rowOf = id => (safeSessionId(id) && Object.hasOwn(store.readSync().threads, id) ? store.readSync().threads[id] : null);
   const rowsOf = session => rowOf(session?.id)?.folders || [];
-  const real = p => { try { return fs.realpathSync.native(p); } catch { return ''; } };
+  // Everything here looks at the disk through these two, and waits for it. link: where it leads, '' if it is none, null if that cannot be read.
+  const onDisk = { real: p => { try { return fs.realpathSync.native(p); } catch { return ''; } },
+    link: p => { try { if (!fs.lstatSync(p).isSymbolicLink()) return ''; } catch { return ''; } try { return fs.readlinkSync(p); } catch { return null; } } };
+  let disk = onDisk;
+  const real = p => disk.real(p);
+  // The same answer without a call that all of Ruyi waits for (03 cliHeldPlace): what is not known yet is fetched beside, then it is worked out once more.
+  // fetch: { real(p), link(p) }, promises of the same. Whatever they throw (too late) goes through.
+  async function beside(work, fetch) {
+    await store.read();
+    const known = new Map(), from = kind => p => { const name = kind + '|' + p; if (!known.has(name)) throw { name, kind, p, unknown: known }; return known.get(name); };
+    const noted = { real: from('real'), link: from('link') };
+    for (;;) {
+      let want;
+      disk = noted;
+      try { return work(); } catch (no) { if (no?.unknown !== known) throw no; want = no; } finally { disk = onDisk; }
+      known.set(want.name, await fetch[want.kind](want.p));
+    }
+  }
   // Every call of a tool asks about every folder of its thread, and there can be 200: names are compared first, and only a folder that has to do with it is looked at.
   const lies = (at, root) => at === root || at.startsWith(root.endsWith(path.sep) ? root : root + path.sep);   // two keys
   const inside = (p, root) => lies(key(p), key(root));
@@ -65,10 +82,10 @@ const SecondFolder = (() => {
     const said = plain(written);
     let at = said;
     for (let links = 0; links < 32 && sure(at, near); links++) {
-      const parts = at.split(path.sep), link = parts.map((_, i) => parts.slice(0, i + 1).join(path.sep)).slice(1).find(place => { try { return fs.lstatSync(place).isSymbolicLink(); } catch { return false; } });
+      const parts = at.split(path.sep), link = parts.map((_, i) => parts.slice(0, i + 1).join(path.sep)).slice(1).find(place => disk.link(place) !== '');
       if (!link) return real(at) || said;
-      let to = '';
-      try { to = fs.readlinkSync(link); } catch { return said; }
+      const to = disk.link(link);
+      if (to === null) return said;
       at = path.resolve(path.dirname(link), plain(path.resolve(path.dirname(link), to)), path.relative(link, at));
     }
     return said;
@@ -110,7 +127,7 @@ const SecondFolder = (() => {
   const lately = new Map();
   function closedNow(at, config) {
     const now = performance.now(), known = lately.get(at);
-    if (known?.until > now) return known.no;
+    if (known?.until > now || disk !== onDisk) return known?.no || '';   // beside: it was asked when the program got the folder
     if (lately.size > 1000) lately.clear();
     const no = closed(at, config);
     lately.set(at, { no, until: now + 5000 });
@@ -157,10 +174,13 @@ const SecondFolder = (() => {
     const rows = rowsOf(session), names = namesOf(session);
     return inspectAll(session, config).map((now, i) => {
       const [outer] = around(session, rows[i]).sort((a, b) => b.real.length - a.real.length);
-      return { ...now, name: names.get(rows[i].real), ...(outer ? { within: outer.path } : {}) };
+      return { ...now, name: names.get(rows[i].real), ...(outer ? { within: outer.path } : {}), ...(now.held && open.has(session?.id) ? { open: true } : {}) };
     });
   }
   const view = (session, config) => views(session, config)[0] || null;
+  // Threads whose last Claude Code did not take up the question before its changes (05a): what only that question held is open to it. -> true if this is new.
+  const open = new Set();
+  const unchecked = (id, yes) => (yes ? !open.has(id) && !!open.add(id) : open.delete(id));
   // target: a real path. Then only the folders around it.
   function roots(session, config, toWrite, target) {
     const at = target === undefined ? '' : key(target), rows = rowsOf(session).filter(row => !at || lies(at, keyOf(row)));
@@ -175,41 +195,51 @@ const SecondFolder = (() => {
   // Why nothing is written, moved or deleted at this place (a real path), '' if this folder has nothing against it. whole: the call takes along what lies
   // in a folder. The thread's own folder is never held, also when it lies in here; what lies beside it still is. While the folder is not there, nobody
   // makes a new one in its place either.
-  function refuses(target, session, config, whole) {
+  // A reason is the same wherever it is given; code names it. Said in both languages, for most of those who are told do not know which one the page has.
+  const WRITE_OFF = name => ({ code: 'write_off', zh: `「${name}」的「写」在设置里关着，这里不写入、移动或删除。要改，请用户到「设置 › 基础 › 工作区权限」打开它；不要换命令或连接器绕过去。`,
+    en: `Write is off for "${name}" in Settings, so nothing is written, moved or deleted there. To allow it, the user turns it on; do not go around it with a command or a connector.` });
+  const READ_ONLY = name => ({ code: 'read_only', zh: `「${name}」是这条对话加的文件夹，用户设成了只看：这里不写入、移动或删除。要改，请用户在输入框下方改；不要换命令或连接器绕过去。`,
+    en: `"${name}" is an additional folder of this conversation, and the user made it read only: nothing is written, moved or deleted there. To allow it, the user changes it below the input box; do not go around it with a command or a connector.` });
+  const NOT_HERE = name => ({ code: 'folder_taken', zh: `「${name}」已经不是这条对话的文件夹了，这里不写入。要用它，请用户在输入框下方重新加上。`,
+    en: `"${name}" is no longer a folder of this conversation, so nothing is written there. To use it, the user adds it again below the input box.` });
+  const says = reason => (reason ? reason.zh + ' / ' + reason.en : '');
+  const refuses = (target, session, config, whole) => says(reasonAt(target, session, config, whole));
+  function reasonAt(target, session, config, whole) {
     const at = key(target), seen = new Map();
     for (const row of rowsOf(session)) {
       const reason = (lies(at, keyOf(row)) || whole && lies(keyOf(row), at)) && refusal(row, target, session, config, whole, seen);
       if (reason) return reason;
     }
-    return '';
+    return null;
   }
   function refusal(row, target, session, config, whole, seen) {
     const below = lies(key(target), keyOf(row));
-    if (!below && !(whole && lies(keyOf(row), key(target)))) return '';
+    if (!below && !(whole && lies(keyOf(row), key(target)))) return null;
     const now = real(row.real);
-    if (now ? key(now) !== key(row.real) : !below) return '';
+    if (now ? key(now) !== key(row.real) : !below) return null;
     const off = offAt(below ? target : row.real, config, 'write', seen)
       || (whole && config?.workspaces?.some?.(w => w?.write === false) && switchedOff(config, 'write', row.real, seen).find(w => w.off && inside(w.at, target) && inside(w.at, row.real))?.name);
-    if (row.edit && !off) return '';
+    if (row.edit && !off) return null;
     const main = mainOf(session, config, row.real, seen);
-    if (inside(main, row.real) && inside(target, main)) return '';
-    return off ? `「${off}」的「写」在设置里关着，这里不写入、移动或删除。要改，请用户到「设置 › 基础 › 工作区权限」打开它；不要换命令或连接器绕过去。 / Write is off for "${off}" in Settings, so nothing is written, moved or deleted there. To allow it, the user turns it on; do not go around it with a command or a connector.`
-      : `「${row.path}」是这条对话加的文件夹，用户设成了只看：这里不写入、移动或删除。要改，请用户在输入框下方改；不要换命令或连接器绕过去。 / "${row.path}" is an additional folder of this conversation, and the user made it read only: nothing is written, moved or deleted there. To allow it, the user changes it below the input box; do not go around it with a command or a connector.`;
+    if (inside(main, row.real) && inside(target, main)) return null;
+    return off ? WRITE_OFF(off) : READ_ONLY(row.path);
   }
 
   // ── for Claude Code (05, 07) ──
-  // One rule for its own file tools. Tried with Claude Code 2.1.201 on Windows: it knows a full path only as //c/..., not as //C:/...; signs that
-  // mean something in a rule or on the command line become ? (any one sign). It then refuses in every mode, also through a junction. In full auto it does not know
+  // One rule for its own file tools. Tried with Claude Code 2.1.201 on Windows: it knows a full path only as //c/..., not as //C:/... As a rule it refuses in every mode, also through a junction. In full auto it does not know
   // the folder again under a short name (READON~1), behind \\?\ or as \\localhost\C$\... (2.1.358 does, but not behind a subst drive). So with any rule it also asks Ruyi
   // before each change (hold): that holds under every name.
-  const rule = (tool, at) => `${tool}(${('//' + at.replace(/^([A-Za-z]):/, (_, drive) => drive.toLowerCase()).replace(/\\/g, '/').replace(/^\/+/, '')).replace(/[^\p{L}\p{M}\p{N} _./\-\u0080-\u{10ffff}]/gu, '?')}/**)`;
+  // The rule says exactly this folder: brackets stand behind a \\ in it, all other signs of a file name on Windows as they are (tried with 2.1.201 and 2.1.358, one by one, on the
+  // command line, in a file and over the channel). What is left is for other systems and becomes ? (any one sign). loose: for cmd.exe, which changes some of them on the way (01 claudeFolderRules).
+  const rule = (tool, at) => `${tool}(${('//' + at.replace(/^([A-Za-z]):/, (_, drive) => drive.toLowerCase()).replace(/\\/g, '/').replace(/^\/+/, '')).replace(/[()[\]]/g, '\\$&').replace(/(?!\\[()[\]])[^\p{L}\p{M}\p{N} _./\-()[\]!#$%&'+,;=@^`{}~\u0080-\u{10ffff}]/gu, '?')}/**)`;
+  const loose = line => line.replace(/^(\w+\()(.*)(\)$)/s, (_, head, body, tail) => head + body.replace(/\\[()[\]]|[!#$%&'+,;=@^`{}~]/g, '?') + tail);
   // Nor does it follow a drive letter that stands for a folder (subst). The note for the model calls a folder by the name it was picked under, so that name is
   // held as well, and what lies in the folder under it. named: the folders that have another name than their real one.
   const names = (at, named) => [at, ...named.filter(row => lies(key(at), keyOf(row))).map(row => path.join(row.path, path.relative(row.real, at)))], edits = (at, named) => names(at, named).map(name => rule('Edit', name));
   // No rule can leave out a folder in the folder: when the own one lies in here, Claude Code is not given the second one, and there is no rule. Its question to Ruyi
   // holds the rest of it (hold).
   // Read only stays a rule also while the folder is not there or cannot be used.
-  // { dirs, deny, hold }: what is given to a program that starts now. hold: it asks Ruyi before it changes a file (05a). given, before: the dirs and named a running one
+  // { dirs, deny, hold }: what is given to a program that starts now. hold: it asks Ruyi before it changes a file (05a). bare: for some of it there is only that question. given, before: the dirs and named a running one
   // was started with; what it should not have any more is denied.
   function forClaude(session, config, given = [], before = []) {
     const dirs = [], deny = [], rows = rowsOf(session), seen = new Map();
@@ -227,13 +257,13 @@ const SecondFolder = (() => {
     for (const dir of given) if (!dirs.includes(dir) && !inside(mainOf(session, config, dir, seen), dir)) for (const name of names(dir, before)) deny.push(rule('Edit', name), rule('Read', name));
     // The own folder lies in one that may be changed, but a part of that one is switched off in the settings.
     const shut = (now, at) => now.state === 'inside' && config?.workspaces?.some?.(one => one?.write === false) && switchedOff(config, 'write', at, seen).some(row => row.off && inside(row.at, at));
-    const hold = deny.length > 0 || all.some((now, i) => now.held || shut(now, rows[i].real));
-    return { dirs, deny: [...new Set(deny)], ...(hold ? { hold } : {}), ...(named.length ? { named } : {}) };
+    const bare = all.some((now, i) => now.held || shut(now, rows[i].real));
+    return { dirs, deny: [...new Set(deny)], ...(deny.length || bare ? { hold: true } : {}), ...(bare ? { bare } : {}), ...(named.length ? { named } : {}) };
   }
-  // The same for one place (a real path): a folder that a running Claude Code was given and the thread has no longer. '' if it is none.
+  // The same for one place (a real path): a folder that a running Claude Code was given and the thread has no longer. null if it is none.
   function taken(target, session, config, given = []) {
     const dir = given.find(at => inside(target, at) && !roots(session, config, false, at).some(now => key(now) === key(at)) && !inside(mainOf(session, config, at), at));
-    return dir ? `「${dir}」已经不是这条对话的文件夹了，这里不写入。要用它，请用户在输入框下方重新加上。 / "${dir}" is no longer a folder of this conversation, so nothing is written there. To use it, the user adds it again below the input box.` : '';
+    return dir ? NOT_HERE(dir) : null;
   }
 
   // A further folder of the settings (Claude Code gets those as well, 05) that must not be given: it lies where nothing may be changed, or,
@@ -372,7 +402,7 @@ const SecondFolder = (() => {
   }
   RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.removed' && rowOf(payload?.sessionId)) change(payload.sessionId, () => null).catch(() => {}); });
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
-  Object.assign(SecondFolderHooks, { has: session => rowsOf(session).length > 0, roots, earlier, covers, refuses, taken, places: session => rowsOf(session).map(row => row.real), forClaude, rule, bars, namedRoots, note, carry, carryOwn,
+  Object.assign(SecondFolderHooks, { has: session => rowsOf(session).length > 0, roots, earlier, covers, refuses, reasonAt, writeOff: WRITE_OFF, taken, beside, unchecked, places: session => rowsOf(session).map(row => row.real), forClaude, rule, loose, bars, namedRoots, note, carry, carryOwn,
     namesOf });
   return Object.freeze({ views, view, roots, root, forClaude, named, note, objection, add, readOnly, remove, store });
 })();

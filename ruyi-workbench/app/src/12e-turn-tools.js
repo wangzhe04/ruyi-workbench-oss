@@ -699,7 +699,7 @@ function createGatedCall({ session, config, provider, execution, executionOwner,
           // 第26波b provider-engine 特例:in-process 合并进 session.mission(闭包持 session + onEvent)。
           if (session.mission) {
             // 对抗轮 P1: 模型路径 trusted=false —— 不能设 check.cmd、不能把 done 回退 pending。
-            session.mission = applyMissionUpdate(session.mission, { milestones: args.milestones, goal: args.goal }, false);
+            session.mission = applyMissionUpdate(session.mission, { milestones: args.milestones, goal: args.goal }, false); rearmMission(session.mission);
             // 第72波:complete 章【推迟到回合收尾】盖(见 10b finish) —— 此刻本回合
             // 的 turnSummary 尚未入 session.messages,立即盖章会让结果快照漏算完成它的这个回合。
             Object.defineProperty(session, '__missionFinalizeHow', { value: 'update', writable: true, configurable: true, enumerable: false });

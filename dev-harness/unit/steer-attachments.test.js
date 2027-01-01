@@ -30,7 +30,7 @@ function backend(t, kind = 'openai') {
     functionBlock(read('07-autonomy.js'), 'steerQueueFull') + '\n' + functionBlock(read('01-config.js'), 'buildUserEnvelope') + '\n' + steering + '\n' +
     functionBlock(read('07-autonomy.js'), 'drainSteerQueue') + '\n' + functionBlock(read('02c-turn-segments.js'), 'createTurnSegmentBuilder'), c);
   reg.onEvent = event => events.push(event);
-  vm.runInContext(functionBlock(bridge, 'saidMeta') + '\n' + functionBlock(bridge, 'buildDeliveryRevisionPrompt') + '\n' + functionBlock(read('05b-cli-turn-prep.js'), 'unheardWords'), c);
+  vm.runInContext(functionBlock(read('06i-steward-core.js'), 'saidMeta') + '\n' + functionBlock(bridge, 'buildDeliveryRevisionPrompt') + '\n' + functionBlock(read('05b-cli-turn-prep.js'), 'unheardWords'), c);
   reg.buildSteerAttachmentPrompt = (files, meta) => c.buildAttachmentPrompt(files) + c.buildDeliveryRevisionPrompt(meta);
   return { c, reg, session, regs, attachment, events, writes };
 }

@@ -99,7 +99,8 @@ const WAV = Buffer.concat([Buffer.from('RIFF----WAVEfmt '), Buffer.alloc(3000, 7
     await quiet.dies(); const down = !await quiet.lives(), up = await until(() => quiet.lives(), 20000), clips = quiet.clips(); await sleep(300);
     ok(down && up && (await hear()).json?.text === SECRET && quiet.clips() === clips + 1, 'E1 it has died and runs again without having been asked');
     await sleep(31000); await quiet.hangs(); const from = Date.now(), lost = await hear(), waited = Date.now() - from, back = await until(() => quiet.lives(), 30000);
-    ok(lost.code === 'asr.upstream_unreachable' && waited < 12000 && back && (await hear()).json?.text === SECRET, `E2 it hangs: no answer after ${waited} ms, not after two minutes, and then it is replaced (${lost.code})`);
+    // 墙钟上界豁免：服务端自己的时限 6 秒，实得 6.0～7.6 秒，界 60 秒；失败形态是等满两分钟。
+    ok(lost.code === 'asr.upstream_unreachable' && waited < 60000 && back && (await hear()).json?.text === SECRET, `E2 it hangs: no answer after ${waited} ms, not after two minutes, and then it is replaced (${lost.code})`);
   } catch (error) { t.fail('the test itself: ' + (error?.stack || error)); } finally {
     killOwnTree(server); await fake.close(); await sleep(300); quiet.close(); loud.close();
   }

@@ -969,15 +969,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   // 116-3 P0-2:收件箱触发的「自己新开线程」要用户先在自理清单里留着这一项(§11.1 第 6 项)。
   const delegation = stewardDelegationSteps(args.steps, args, config);
   if (delegation.error) return stewardFail('invalid_request', delegation.error, { reason: 'delegation_unavailable' });
-  // 新线程还没有目标线程可判权限,所以这里只有清单这一道闸;新线程自己的权限由全局默认档决定。
-  if (stewardUnattendedByModel(ctx)) {
-    const auto = stewardSwitches(config);
-    if (auto.newThread === false) {
-      return stewardFail('propose_required', '「自己新开线程」已经关掉,无人值守时只能把它作为提议交给用户,不要重试', {
-        reason: 'self_serve_off', tool: 'steward_thread_new',
-      });
-    }
-  }
+  // 新线程还没有目标线程可判权限,所以只有清单这一道闸(13g stewardSwitchStops,速查线程同一条);新线程自己的权限由全局默认档决定。
   // ── 129h 跑 playbook(31 号文 §2.7 放①)────────────────────────────────────────────────
   // **有意不新加工具**。「跑一个 playbook」这件事拆开看就是:按模板组装一段话 → 开一条线程去办。
   // 后半截已经在这个函数里了,而且带着全套闸(工作区表、权限档、分档、事项、undoRef、决策账本)。
@@ -1083,6 +1075,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     // 117l D7:按任务复杂度选档(缺省 strong)—— 跟着同一次落盘走,零额外写。
     tiered = StewardHooks.applyThreadTier(session, args.tier, config, picked);
   };
+  const late = await StewardHooks.stillMay('steward_thread_new', args, ctx, config); if (late) return late;
   let remembers = null; const dressAll = async session => { await dress(session); remembers = await ThreadMemoryHooks.forNewThread?.(session, args.memories, ctx, config).catch(() => null) || null; };   // 13k1: what it is given to remember from the start
   const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources, { kind: 'mission', titleSource, workspaceTitle: args.title, dress: dressAll,
     title: args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined });
@@ -1303,12 +1296,16 @@ async function stewardAnswerGate(o) {
   const found = await stewardResolveAnswerBasis(wanted, head);
   // 没有现成出处、但这是交给管家的线程,问的又只是怎么做(13j stewardMayJudgeAsk):管家可以自己拿主意,并如实告诉线程这是谁的主意。
   // 核对要花一两秒:这期间用户可能自己点开了这道题、说了别管、改了档位。按新的情况再看一眼。
-  const changed = async () => { const now = await stewardReadSessionHead(sessionId); return stewardUserViewingAsk(sessionId) ? stewardViewedAskFail(sessionId) : !now || free && stewardRightsLevel(await readConfig()) !== 'free' || stewardThreadPermissionMode(now, config) !== stewardThreadPermissionMode(head, config) || (now.stewardWatch === false) !== (head.stewardWatch === false) ? stewardFail('propose_required', '刚才核对的时候,用户改了这条线程的设置;这一句先交给用户', { reason: 'changed_meanwhile', channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) }) : null; };
-  // 4.0: at 'free' no grounds are needed. What only the person can say yes to is his also when it comes as a question (13p1).
-  if (free) {
-    const theirs = await StewardHooks.answerNeedsPerson(ctx, pending, args.message);
-    if (theirs !== false) return stewardFail('propose_required', theirs === null ? '想核对这道题能不能由我来答,模型这次没答上来。不要重试;把这个答案作为按钮交给用户' : '照这个答案做下去会碰到要用户本人点头的事(找不回来的、付款、发给别人、密码密钥账号、关掉保护、更多权限)。换个说法再试也一样;把它作为按钮交给用户', { reason: theirs === null ? 'check_unanswered' : 'persons_own', channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) });
-    o.used = found.ok ? found.resolved : { memoryIds: [], briefRef: '', judgement: wanted.judgement || (stewardSpeaksEnglish(config) ? 'none given' : '没有写') }; o.himself = true;
+  const changed = async () => { const now = await stewardReadSessionHead(sessionId); return stewardUserViewingAsk(sessionId) ? stewardViewedAskFail(sessionId) : !now || stewardThreadPermissionMode(now, config) !== stewardThreadPermissionMode(head, config) || (now.stewardWatch === false) !== (head.stewardWatch === false) ? stewardFail('propose_required', '刚才核对的时候,用户改了这条线程的设置;这一句先交给用户', { reason: 'changed_meanwhile', channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) })
+    : StewardHooks.stillMay('steward_thread_continue', args, ctx, config, ['answer'], { channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) }); };
+  // 4.0: at 'free' no grounds are needed. What only the person can say yes to is his also when it comes as a question (13p1). But 'free' is never stricter: in a thread in which he
+  // answers at 'usual', the rules of 'usual' have the last word.
+  const theirs = free ? await StewardHooks.answerNeedsPerson(ctx, pending, args.message) : false;
+  const notMine = () => stewardFail('propose_required', theirs === null ? '想核对这道题能不能由我来答,模型这次没答上来。不要重试;把这个答案作为按钮交给用户' : '照这个答案做下去会碰到要用户本人点头的事(找不回来的、付款、发给别人、密码密钥账号、关掉保护、更多权限)。换个说法再试也一样;把它作为按钮交给用户', { reason: theirs === null ? 'check_unanswered' : 'persons_own', channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) });
+  if (theirs !== false && mayAct !== 'auto') return notMine();
+  if (free && theirs === false) {
+    // Words that are there need not be about this answer: only when they have been checked to fix it does the thread hear that it goes by them (as below). Else it is his own judgement.
+    o.used = found.ok && await StewardHooks.basisDecides(ctx, pending, args.message, found.texts) === true ? found.resolved : { memoryIds: [], briefRef: '', judgement: wanted.judgement || (stewardSpeaksEnglish(config) ? 'none given' : '没有写') }; o.himself = true;
     return changed();
   }
   const mayOwn = wanted.judgement.length >= 4 && stewardThreadHandedOver(head, sessionId);
@@ -1318,6 +1315,7 @@ async function stewardAnswerGate(o) {
     if (found.ok && basis === false) found.misses.push('引的那句没有直接定下这个答案');
     const own = mayOwn ? await StewardHooks.mayJudgeAsk(ctx, pending, args.message) : false;
     if (own === true) { o.used = { memoryIds: [], briefRef: '', judgement: wanted.judgement }; return changed(); }
+    if (free) return notMine();
     const refusal = StewardHooks.answerRefusal({ own, basis, judged: mayOwn, misses: found.misses });
     // 129g:把【那道题本身】带回去。降级成按钮之后 13p 要拿它拼确认清单 —— 不带的话按钮上只有「接着办」三个字,用户看不见自己在答什么。
     return stewardFail('propose_required', refusal.message, { reason: refusal.reason, channel: 'answer', sessionId, misses: found.misses, question: stewardAnswerQuestionText(o.decided) });
@@ -1400,12 +1398,14 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const gate = { args, ctx, config, head, sessionId, permissionMode, used: null, byHand: ctx?.userPressed === true }, taint = stewardCarryTaint(ctx), remembers = await ThreadMemoryHooks.withMessage?.(sessionId, args.memories, ctx, config) || null;   // the last: what the thread is given to remember along with this message (13k1)
   // title 用【显示名】(116-5b 单点),不拿 id 冒充标题;turn 通道的启动仍是 13g 自己的
   // stewardLaunchTurn(同一个 requestMeta、同一本决策日志)—— 13h 只决定「走哪条」。
+  const late = () => StewardHooks.stillMay('steward_thread_continue', args, ctx, config, stewardUnattendedByModel(ctx) ? ['relay'] : []);
   const delivered = await StewardHooks.relayDeliver({
-    sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked,
+    sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked, asks: ctx?.pressedFor,
     answerGuard: decided => { gate.decided = decided; return stewardAnswerGate(gate); },
     answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)), answeredBy: () => gate.used ? 'steward' : 'you:steward',
-    beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
+    beforeSteer: async () => await late() || (await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId)),
     launch: async () => {
+      const stops = await late(); if (stops) return stops;
       await remembers?.store(); const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
@@ -1567,7 +1567,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
   if (activeChildren.has(sessionId) || turnSettlers.has(sessionId)) {   // one that waits for its place or its folder as well: it has its folder already and would go on there
     return stewardFail('steward.busy', `thread ${sessionId} has a turn in flight or waiting; it would go on in the old folder. Stop it or let it settle, then change the folder`, { sessionId });
   }
-  const currentMode = stewardThreadPermissionMode(head, config), freely = stewardRightsLevel(config) === 'free' && !stewardUserDirected(ctx), notMine = freely && stewardNotHandedOver(head, sessionId, ctx); if (notMine) return notMine;   // 4.0
+  const currentMode = stewardThreadPermissionMode(head, config), freely = stewardRightsLevel(config) === 'free' && !stewardUserDirected(ctx), notMine = freely && currentMode !== 'auto' && stewardNotHandedOver(head, sessionId, ctx); if (notMine) return notMine;   // 4.0
   if (currentMode !== 'auto' && !freely && !stewardUserDirected(ctx)) {
     return stewardFail('propose_required', `目标线程的权限档是「${stewardPermissionLabel(currentMode)}」,换工作目录这件事要用户亲手按;把它作为提议交给用户,不要重试`, {
       reason: 'target_permission', sessionId, permissionMode: currentMode, cwd: stewardSanitizeText(want).slice(0, 200),
@@ -1583,6 +1583,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
   if (stewardSamePath(previousCwd, want)) {
     return stewardFail('not_changed', '这条线程已经在这个目录里了,不用改', { sessionId, cwd: stewardSanitizeText(previousCwd).slice(0, 200) });
   }
+  const late = await StewardHooks.stillMay('steward_thread_workspace', args, ctx, config); if (late) return late;
   // 复用顶栏那条既有写路径(updateSessionMeta 的 patch.cwd),不另开第二条。
   const session = await updateSessionMeta(sessionId, { cwd: want }, { by: 'steward' });
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
@@ -1672,6 +1673,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
     if (!check.asked || moved) return stewardFail('propose_required', moved ? '刚才核对的时候,用户改了这条线程的权限;按他改的来,要再改就作为提议交给他' : '给线程放宽权限要用户点头:他在这条消息里亲口要的就带 userQuote 直接做,否则把它作为提议交给他',
       { reason: 'confirm_required', ...(check.answered === false ? { unanswered: true } : {}), ...(moved ? { changedMeanwhile: true } : {}), askable: ctx?.trigger === 'user' && words && !['bypass', 'bypassPermissions'].includes(target), sessionId, permissionMode: current, ...(hasMode ? { requested: target } : {}), ...(hasDesktop ? { capabilities: { desktop: capsArg.desktop } } : {}) });
   }
+  const late = widening && await StewardHooks.stillMay('steward_thread_permission', args, ctx, config); if (late) return late;
   const wantDesktop = hasDesktop ? capsArg.desktop === true : null;
   const previous = sessionPermissionModeOf(head);            // 档位轴的会话级旧值(null = 之前跟着全局走)
   const previousDesktop = sessionDesktopToolsOf(head);       // 能力轴的会话级旧值(null = 之前跟着全局走)
@@ -1815,6 +1817,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
     // 117l D7:速查线程恒走 fast 档 —— 它定义上就是「查一下」,没有理由烧强模型(没配 fast 档就跟随全局)。
     quickTier = StewardHooks.applyThreadTier(session, 'fast', config);
   };
+  const late = await StewardHooks.stillMay('steward_quick_ask', args, ctx, config); if (late) return late;
   const { session, cwdSource: quickCwdSource } = await stewardCreateThreadSession(quickCwdPick, config, resources, { kind: STEWARD_QUICK_KIND, titleSource: '', workspaceTitle: question, dress,
     title: sessionTextPrefix(stewardSanitizeText(question), STEWARD_TITLE_MAX) });
 
@@ -1869,7 +1872,7 @@ function stewardPendingExecutionSummary(iv) {
   if (input == null) return null; // 文件写入正文不作为命令摘录泄露。
   const text = stewardSanitizeBlock(redact(typeof input === 'string' ? input : JSON.stringify(input)));
   if (!text) return null;
-  return { commandExcerpt: text.slice(0, 1200), chars: text.length, truncated: text.length > 1200 };
+  return { commandExcerpt: text.slice(0, STEWARD_EXEMPT_EXCERPT_CHARS), chars: text.length, truncated: text.length > STEWARD_EXEMPT_EXCERPT_CHARS };
 }
 function stewardExemptPendingSummary(iv) {
   const v = (iv && typeof iv === 'object') ? iv : null;

@@ -490,6 +490,7 @@ async function handleApi(req, res, pathname) {
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES, claudeLedgerSource: claudeLedgerSource(config),
       ...conversationStatus,
+      serviceStates: ServiceStateHooks.view?.(config) || {},   // 13ce: what is known of them, nobody is asked
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
@@ -505,7 +506,9 @@ async function handleApi(req, res, pathname) {
         // 同步 spawnSync 逐个探候选,把整个进程钉住 ~2 s —— e2e 每件的首个 /api/status 正是这一处。
         await ensureDesktopMcpWarm(config);
         const enabled = !!(config.desktopMcp && config.desktopMcp.enabled);
-        const detected = detectDesktopMcp();
+        // Switched off, with a command of its own, or not to be searched for: then nobody needs the answer, and asking here would start
+        // one Python of this computer after the other, just while the components of Ruyi come up.
+        const detected = desktopMcpAutodetectWanted(config) ? detectDesktopMcp() : null;
         const resolved = resolveExternalMcpServers(config).find(s => s.id === 'ai-computer-control') || null;
         return {
           enabled,
@@ -708,6 +711,7 @@ async function handleApi(req, res, pathname) {
     const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
+    await awaitDesktopMcpKnown(config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
     // 安全走查 S3:项目来源的角色带上【有效档位】标注(effectivePermissionMode / effectiveToolTier / roleClamped),按全局默认档夹;
     // 角色自己声明的 permissionMode / toolTier 原样不动(设置页编辑器按它存回)。真正起跑时按那条线程的实际档再夹一次。
@@ -1869,6 +1873,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   let config = await readConfig(); // Surface credential failures before scanning session history.
   await OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
   void DesktopHandsHooks.apply?.(config); DesktopHandsHooks.serve?.();     // the chosen stop key, for the desktop components, and a stop of theirs
+  await finishSessionRemovals();   // threads that were being deleted when the program ended; before anything reads what is left of them
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); void SessionExecutionHooks.lookAtModelCards?.(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
@@ -2015,7 +2020,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   //   变成「首屏那一两个请求优先」。下面这条历史记录留着,是为了说明这段延迟当初为什么长这样。
   //   【诚实标注·旧】这只解决「起跑那一刻」:探针开跑之后那 2 s 里到达的请求照样要等。要彻底,得把
   //   detectDesktopMcp/pickPython 改成 async spawn —— 36 号文 §2.5 已把它登记为本刀不做的后续项。
-  // /api/status 里 generateMcpConfig/detectDesktopMcp 也仍是同步路径 —— 首个请求最多付一次探针,这是接受的。
+  // /api/status 不再同步探:探测在飞时只报 probing,不需要找 Python 的设置一次也不问(desktop-probe-status.e2e)。
   const BOOT_PROBE_WARMUP_MS = 500;
   setTimeout(() => setImmediate(() => {
     const work=()=>warmWorkbenchServices(config);

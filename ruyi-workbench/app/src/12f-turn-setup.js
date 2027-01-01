@@ -143,7 +143,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
   return { allowRound, allowRequest, markToolProgress, budgetNotice };
 }
 
-function prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, onEvent }) {
+function prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, signal, onEvent }) {
   // 116f(27 号文 §3.5/§11.3):管家会话的三处分叉 —— 工具面只给 steward pack、不采集桥接工具、
   // 不走按需装载。判定读【原始】 session.kind(sessionKind() 会把 steward 归一成 quick_ask,不能用)。
   const isStewardTurn = session.kind === 'steward';
@@ -175,7 +175,7 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     // 150 S4:同一份目录先用旧值、后台刷新;慢 MCP 只在回合边界补进(collectBridgedToolsForTurn 头注)。
     const resourceUsage = startThreadResourceUsage(session, message);
     const resourcePlan = resourceUsage && (session.stewardQuick || session.brief);
-    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config));
+    const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config, { only: session.mcpServers, signal }));
     // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
     const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
     const held = new Set([session.toolSchemaNames, ...(Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.map(row => row?.names) : [])].flatMap(sanitizeToolSchemaNames));

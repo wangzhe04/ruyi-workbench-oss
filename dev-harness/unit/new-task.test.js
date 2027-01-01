@@ -33,6 +33,23 @@ test('a thread that somebody has named, pinned, planned or opened for the person
   const { untouched } = await page.load('new-task.js'); assert.equal(untouched({ ...empty('q'), messages: [], turnSeq: 1 }), false, 'its first turn runs'); state.displayTitles.set('z', 'Shown name'); assert.equal(untouched(empty('z')), false);
 });
 
+test('a thread that was put away, or works in a folder or with memories of its own, is not given to the next task', async () => {
+  const rows = [empty('b', { cwd: 'C:\\usual' })], current = { id: 'a', messages: [{}] }, usual = { defaultWorkspace: 'C:/usual/' };
+  const press = async (row, whole = {}, folders = []) => { const { did, press, state } = await desk([{ ...rows[0], ...row }], current); state.config = usual; page.api = async url => (url.includes('second-folder') ? { ok: true, folders } : { session: { ...rows[0], ...row, ...whole, messages: [] } }); await press(); return did[0]; };
+  assert.equal(await press(), 'open b'); assert.equal(await press({ archived: true }), 'blank'); assert.equal(await press({ cwd: 'C:\\other' }), 'blank', 'the next words would go there');
+  // The list does not know everything, and can be old.
+  assert.equal(await press({}, { archivedTurnSeq: 0 }), 'blank', 'put away in another window'); assert.equal(await press({}, { cwd: 'C:\\other' }), 'blank'); assert.equal(await press({}, {}, [{ path: 'C:/more' }]), 'blank', 'a folder was added to it');
+  assert.equal(await press({}, { memoryPins: [{ id: 'm' }] }), 'blank'); assert.equal(await press({}, { memoriesExplicit: true }), 'blank'); assert.equal(await press({}, { memoryExclusions: [{ id: 'm' }] }), 'blank'); assert.equal(await press({}, { memoryPins: [], memoryExclusions: [] }), 'open b');
+});
+
+test('in the empty thread that is open the press stays with its folder; once it is put away, a new task comes', async () => {
+  const open = { ...empty('b', { cwd: 'C:\\other' }), messages: [] }, { did, press, state } = await desk([empty('b', { cwd: 'C:\\other' })], open), { notePutAway } = await page.load('new-task.js'); state.config = { defaultWorkspace: 'C:\\usual' };
+  await press(); assert.deepEqual(did.splice(0), ['focus']); notePutAway(['b'], true); notePutAway(['b'], false); await press(); assert.deepEqual(did.splice(0), ['focus'], 'taken back'); notePutAway(['b'], true); await press(); assert.deepEqual(did, ['blank', 'focus']);
+  // In another window, which this page has not heard of; what stands in its box stays where it is.
+  let words = true; const there = await desk([empty('b')], { ...empty('b'), messages: [] }, { begun: () => words }); page.api = async () => ({ session: { ...empty('b'), messages: [], archivedTurnSeq: 0 } });
+  await there.press(); assert.deepEqual(there.did, ['focus']); words = false; await there.press(); assert.deepEqual(there.did, ['focus', 'focus', 'blank', 'focus']);
+});
+
 test('what the list says of a thread can be old: one that has been written in meanwhile is not taken, and neither is one that is being deleted', async () => {
   const rows = [empty('b')], { did, press } = await desk(rows, { id: 'a', messages: [{}] });
   page.api = async () => ({ session: { ...rows[0], messages: [{ role: 'user', content: 'x' }] } }); await press(); assert.deepEqual(did.splice(0), ['blank', 'focus'], 'it is not even opened: what is typed meanwhile is for the new task');

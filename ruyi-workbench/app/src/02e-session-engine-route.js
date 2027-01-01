@@ -66,13 +66,17 @@ function inferSessionEngineRoute(session) {
   return null;
 }
 
+// What new threads begin with when it does not follow the settings: the one model they are fixed to (4.0), or the one that was used last.
+const newThreadChoice = config => normalizeSessionEngineRoute(config && (config.newThreadEngine === 'fixed' ? config.newThreadRoute
+  : config.newThreadEngine === 'last' ? config.lastUsedEngineRoute : null));
+
 // What a thread without a route of its own goes by. Such a thread was made while no model was chosen, or is older than routes.
 // The order is that of new threads (02 newSessionEngineRoute): where they follow the last choice, so does this one.
-//   a route     the model that was chosen last in some thread
+//   a route     the model that new threads are fixed to, or the one that was chosen last in some thread
 //   undefined   the settings, as they are
 //   null        no model is chosen: new threads began with a retired program until now, and nobody has chosen another one since
 function unroutedThreadRoute(config) {
-  const last = config && config.newThreadEngine === 'last' ? normalizeSessionEngineRoute(config.lastUsedEngineRoute) : null;
+  const last = newThreadChoice(config);
   if (last && agentCliRetired(last.agentCliType)) return null;
   if (last && (last.engine !== 'openai' || (config.providers || []).some(item => item && item.id === last.providerId))) return last;
   return modelChoiceOf(config) ? undefined : null;
@@ -134,4 +138,4 @@ function sessionServiceGone(config, session) {
   if (!route || route.engine !== 'openai' || (config.providers || []).some(item => item && item.id === route.providerId && item.type === 'openai-compat')) return null;
   return Object.assign(new Error('这条线程用的模型服务已经不在设置里。给它选一个模型再试'), { code: 'model.service_gone', statusCode: 409 });
 }
-const retiredTypeOf = config => [config.lastUsedEngineRoute && config.lastUsedEngineRoute.agentCliType, config.agentCliType].find(agentCliRetired);
+const retiredTypeOf = config => [config.newThreadRoute && config.newThreadRoute.agentCliType, config.lastUsedEngineRoute && config.lastUsedEngineRoute.agentCliType, config.agentCliType].find(agentCliRetired);

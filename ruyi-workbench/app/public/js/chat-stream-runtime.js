@@ -102,7 +102,7 @@ let lastPress = 0;
 async function sendOnceThere({ $, state, t, toast }, coming, said, send, confirmed = () => true) {
   if (!said.trim() && !state.attachments.length && !state.uploading) return undefined;
   const press = ++lastPress, seen = new Set(state.attachments), there = await coming, now = $('promptInput').value;
-  if (press !== lastPress) return undefined;
+  if (press !== lastPress || there?.id && there.id !== state.currentSession?.id) return undefined;   // it waited for its model, and the person has gone on: the words stand in that thread
   if (there && confirmed() && now === said && state.attachments.every(file => seen.has(file))) return send();
   if (there && (now.trim() || state.attachments.length)) toast(t('ownCopy.notSent'));
   return undefined;
@@ -758,7 +758,7 @@ export function createChatStreamRuntime(deps = {}) {
   // providerHistory), then reload the session and show the before/after estimate.
   async function compactContext() {
     const elsewhere = threadCommands(); if (elsewhere) return elsewhere.compact();
-    if (compactState.active) return; // F3⑥ 进行中再点=忽略
+    if (compactState.active) return; if (state.openingThread) { toast(t('hl.file.loading'), ''); return; }   // F3⑥ 进行中再点=忽略。线程头写着刚点的那条，手上还是上一条：两条都不动，与停止同一条规矩
     if (state.streaming) { toast(t("toast.compactWaitTurn"), ''); return; }
     if (!state.currentSession || !(state.currentSession.messages || []).length) { toast(t("toast.compactEmpty"), ''); return; }
     const sid = state.currentSession.id;

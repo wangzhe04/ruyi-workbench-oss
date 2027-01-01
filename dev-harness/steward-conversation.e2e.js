@@ -2410,7 +2410,8 @@ try {
       input.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     })()`);
-    await cdp.evaluate(`document.getElementById('stewardTarget').click(), true`);
+    // 上一段把列表留在开着的状态：再点一下是收起，收起的列表里的行没有人点得到。
+    await cdp.evaluate(`(document.getElementById('stewardTargetPicker').hidden && document.getElementById('stewardTarget').click(), true)`);
     await sleep(120);
     await cdp.evaluate(`(() => {
       const option = [...document.querySelectorAll('#stewardTargetPicker .steward-target-option')].find(node => node.textContent.indexOf(${JSON.stringify(THREAD_TITLE)}) >= 0);

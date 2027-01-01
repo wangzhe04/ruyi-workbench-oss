@@ -75,6 +75,8 @@ function schedulerToolFind(schedId) {
   return { id, index, task: index < 0 ? null : schedulerRuntime.tasks[index] };
 }
 
+StewardHooks.scheduleTitle = async id => { await schedulerToolLoad(); return schedulerToolFind(id).task?.title || ''; };
+
 // 1) steward_schedule_create —— 下单。回读确认是【对话里的事】(见 13f 的 description),
 //    工具本身只在无人值守时挡一道。
 async function stewardImplScheduleCreate(args, ctx, config) {
@@ -489,8 +491,8 @@ async function schedulerStewardLook({ task, live, occurrenceKey, mode, starting,
         withdraw();
         if (reply.ok) {
           schedulerLookMissed.delete(live);
-          if (!waited && asked() && !did.size && !reply.incompleteReason && !(reply.say.trim() || reply.acts.length || reply.actions.length)) continue;   // 正看着的时候有人来要,它却照巡检的规矩什么都没说:再看一遍,答他
-          const { outcome, error } = schedulerTurnOutcome({ ok: true, result: { ok: true, incompleteReason: reply.incompleteReason, effectsApplied: did.size > 0 || reply.actions.length > 0 } });
+          if (!waited && asked() && !did.size && !reply.incompleteReason && !(reply.say.trim() || reply.acts.length || stewardRowsActed(reply.actions))) continue;   // 正看着的时候有人来要,它却照巡检的规矩什么都没说:再看一遍,答他
+          const { outcome, error } = schedulerTurnOutcome({ ok: true, result: { ok: true, incompleteReason: reply.incompleteReason, effectsApplied: did.size > 0 || stewardRowsActed(reply.actions) } });
           return { outcome, error };
         }
         if (!did.size) await undone();

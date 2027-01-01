@@ -631,6 +631,10 @@ try {
     const careful = await set({ stewardRightsV1: 'careful' }), rename = await request(appPort, 'POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_config_set', args: { patch: { outputStyle: 'concise' } } } }, token);
     ok(careful.status === 200 && await now() === 'careful' && rename.json && rename.json.ok === true && (await cfg()).outputStyle === 'concise', `E2h "careful" is stored, and the button that the person presses still does its work there (${JSON.stringify(rename.json).slice(0, 200)})`);
     ok((await set({ stewardRightsV1: 'free', confirm: true })).status === 200 && await now() === 'free' && (await set({ stewardRightsV1: 'usual', outputStyle: 'detailed' })).status === 200 && await now() === 'usual', 'E2i free with a yes, and back');
+    // The page of today, left open: with a free hand going on after a restart is on or off; what was stored for it comes back.
+    const offers = want => waitForEval(cdp, `(() => { const box = document.getElementById('cfgStewardAutoResume'); return [box.value, ...[...box.options].filter(one => !one.disabled && !one.hidden).map(one => one.value)].join() === ${JSON.stringify(want)} || null; })()`, 100);
+    const plain = await offers(',,on,off'); await set({ stewardRightsV1: 'free', confirm: true }); const free = await offers('on,on,off'); await set({ stewardRightsV1: 'usual' });
+    ok(plain && free && await offers(',,on,off') && (await cfg()).stewardAutoActions.resume === null, `E2j "as the thread has it" is not offered with a free hand, and is there again afterwards (${plain}, ${free})`);
   }
 
   /* ═════════ ⑤ 并发上限 ═════════ */

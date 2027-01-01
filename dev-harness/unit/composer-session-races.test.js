@@ -862,6 +862,15 @@ test('"compact" leaves the files in the tray to the message they were attached f
   assert.equal(fx.streams[0].body.message, '/compact'); same([fx.streams[0].body.attachments, left], [[], [file]]);
 });
 
+test('while another thread is being opened "compact" touches neither: its name stands there, the one of before is still loaded', async () => {
+  for (const engine of ['claude', 'service']) {
+    const fx = fixture({ isProviderMode: () => engine === 'service', agentCliMeta: () => ({ id: 'claude', nativeCompact: 'slash-command' }) });
+    fx.choose('A'); fx.state.currentSession.messages = [{ role: 'user', content: 'x', turnSeq: 1 }]; fx.state.openingThread = { id: 'B' };
+    await fx.runtime.compactContext(); await tick();
+    same([fx.streams.length, fx.calls.map(call => call.url), fx.toasts.map(toast => toast[0])], [0, [], ['hl.file.loading']]);
+  }
+});
+
 test('an addition that still waits is there again after a look at another thread, until the model has taken it', async () => {
   const fx = page(), file = { id: 'f1', name: 'plan.pdf' }; await fx.begin('make the report'); await fx.say({ type: 'tool_use', id: 't1', name: 'x', input: { n: 1 } });
   await fx.add('leave page 4 out'); fx.state.attachments = [file]; await fx.add('and see the plan');
@@ -1120,4 +1129,10 @@ test('while another thread opens nothing stops the turn of the old one: the head
   const fx = fixture(); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); abortable(fx);
   fx.state.openingThread = { id: 'B' }; await fx.runtime.stopTurn(); assert.equal(fx.streams[0].signal.aborted, false);
   fx.state.openingThread = null; await fx.runtime.stopTurn(); await pending; assert.equal(fx.streams[0].signal.aborted, true);
+});
+
+test('a message that waits for the model of its new thread is not sent to another one, be it in the same words', async () => {
+  const saved = deferred(); let making = Promise.resolve({ id: 'N' }); const fx = fixture({ threadBeingCreated: () => making, choicesSaved: () => saved.promise }); fx.choose('N'); const sent = fx.send('go on'); making = null; await tick();
+  fx.choose('B'); fx.nodes.promptInput.value = 'go on'; saved.resolve(true); await sent; await tick(); assert.deepEqual([fx.streams.length, fx.nodes.promptInput.value], [0, 'go on']);
+  making = Promise.resolve({ id: 'N' }); fx.choose('N'); const again = fx.send('go on'); making = null; await tick(); await tick(); assert.equal(fx.streams[0]?.body.sessionId, 'N'); fx.streams[0].resolve({ channel: 'answer', said: '' }); await again;
 });

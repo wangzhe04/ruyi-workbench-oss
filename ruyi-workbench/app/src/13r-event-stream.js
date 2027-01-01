@@ -187,6 +187,7 @@ async function eventStreamEmitThreadState(sessionId, opts = {}) {
 // 取的是 04 那份 reg.liveTail —— 同一个累加器、同一份预算,不另攒一套。
 // ────────────────────────────────────────────────────────────────────────────
 const eventStreamLiveLastAt = new Map();   // sessionId -> ms
+const eventStreamProgressTold = new WeakMap();   // running turn -> the change of its task or steps that went out last
 function eventStreamPruneLiveTable() {
   if (eventStreamLiveLastAt.size <= EVENT_STREAM_LIVE_SESSIONS_MAX) return;
   const cutoff = eventStreamLiveLastAt.size - EVENT_STREAM_LIVE_SESSIONS_MAX;
@@ -201,13 +202,18 @@ function eventStreamOnActiveChildEvent(reg, evt) {
   const sid = String((reg && reg.session && reg.session.id) || '');
   if (!sid || eventStreamIsStewardSession(sid)) return;
   const type = String((evt && evt.type) || '');
-  if (type !== 'assistant_delta' && type !== 'tool_use' && type !== 'tool_result') return;
+  // The task and its steps change seldom, and the turn may be quiet for minutes after that: this goes out at once, and once (one change can come
+  // here on two ways, 04). What streams past is thinned out.
+  const progress = type === 'todo' ? JSON.stringify([evt.at, evt.milestone, evt.items]) : type === 'mission' ? JSON.stringify(evt.mission || null) : '';
+  if (progress && eventStreamProgressTold.get(reg) === progress) return;
+  if (!progress && type !== 'assistant_delta' && type !== 'tool_use' && type !== 'tool_result') return;
   const now = Date.now();
   const last = eventStreamLiveLastAt.get(sid) || 0;
-  if (now - last < EVENT_STREAM_LIVE_THROTTLE_MS) return;
+  if (!progress && now - last < EVENT_STREAM_LIVE_THROTTLE_MS) return;
   const tail = (reg && reg.liveTail && typeof reg.liveTail === 'object') ? reg.liveTail : null;
   if (!tail) return;
   eventStreamLiveLastAt.set(sid, now);
+  if (progress) eventStreamProgressTold.set(reg, progress);
   eventStreamPruneLiveTable();
   eventStreamPublish('thread.live', {
     sessionId: sid,
@@ -220,7 +226,7 @@ function eventStreamOnActiveChildEvent(reg, evt) {
 
 // What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
 // By name, one by one: nothing else of the settings goes over this line, no key and no address.
-const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'newThreadRoute', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardRightsV1', 'stewardRightsOffV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
 const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
 
 // ────────────────────────────────────────────────────────────────────────────

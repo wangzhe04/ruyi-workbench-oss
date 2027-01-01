@@ -51,7 +51,7 @@ export function createAskSeats(own) {
     nobodyElse: item => onlyYou(threadOf(item.sessionId), own.state.config), answered, changed });
   const welcome = createReturnSeat({ cards, redraw: repaint, rows: knock.rows, waitTime, settled: id => own.queue().isSettled(id),
     unavailable: id => own.queue().unavailable?.(id),
-    select: id => { selected = id; opening = narrow?.matches ? id : ''; } });
+    select: id => { selected = opening = id; } });   // opening: until its thread is there, at every width
   const feed = $('stewardFeed'), frame = $('appFrame');
   const visible = node => node?.isConnected && !node.closest('[inert]') && node.checkVisibility({ visibilityProperty: true });
   let pendingFrame = false;
@@ -128,14 +128,14 @@ export function createAskSeats(own) {
   function repaint() {
     const now = here(), where = `${doc.documentElement.getAttribute('data-shell-mode')} ${now}`;
     if (where !== shown) {
-      shown = where; opened = ''; selected = '';
-      if (steward()) opening = '';
-      else if (byId(opening)?.sessionId === now) { selected = opening; opening = ''; }
+      if (shown.slice(shown.indexOf(' ') + 1) !== now) selected = '';
+      shown = where; opened = '';
     }
+    if (now && byId(opening)?.sessionId === now) { selected = opening; opening = ''; }
     if (opened && (!byId(opened) || byId(opened).sessionId === now)) opened = '';
     seatInTalk(isNextLook() ? first(now) : null);
     if (isNextLook()) {
-      const deadlines = steward() ? welcome.paint(list) : null;
+      const deadlines = steward() ? welcome.paint(list, first(now)?.id) : null;
       // Suppress duplicates across the report, except for urgent rows outside the feed viewport.
       const listed = steward() ? welcome.visible(true) : [];
       const shownIds = new Set(listed.map(slot => slot.row.id));
@@ -215,6 +215,8 @@ export function createAskSeats(own) {
       }
       return false;
     }
+    // What lies over the talk (the results of the thread in a narrow window) leaves the box free, but not the question: words are no answer to what nobody sees. It comes into sight, they stay in the box.
+    if (!visible(talk)) { unseen(message); throw Object.assign(new Error(t('error.code.threadWaitsAnswer')), { status: 409 }); }
     if (hasFiles) throw Object.assign(new Error(t('look.ask.textOnly')), { status: 409 });
     const { item, since } = target;
     if (item.type === 'question' && begun <= since + 800) {
@@ -226,12 +228,16 @@ export function createAskSeats(own) {
     }
     return cards.take(item, message, no);
   };
+  function unseen(message) {
+    if (doc.querySelector('.app-shell')?.classList.contains('tools-open')) $('closeToolPaneBtn')?.click();
+    Object.assign(target, { since: Date.now(), retry: message, warned: Date.now() });
+  }
   questions.box = () => words;
   questions.asks = sessionId => { const item = isNextLook() && first(sessionId); return !item ? '' : item.type !== 'question' ? 'permission' : isHard(questionsOf(item.payload)) ? 'hard' : 'question'; };
   // A separate message to this thread can answer only a single, visible, free-text question.
   questions.visible = (sessionId, begun) => {
     if (!isNextLook()) return null;
-    if (!target || target.item.sessionId !== sessionId || target.item.type !== 'question' || begun <= target.since + 800) return [];
+    if (!target || target.item.sessionId !== sessionId || target.item.type !== 'question' || begun <= target.since + 800 || !visible(talk)) return [];
     const all = questionsOf(target.item.payload);
     return all.length === 1 && isPlain(all) && (modeOfQuestion(all[0]) === 'text' || all[0].allowOther !== false) ? [target.item.id] : [];
   };
@@ -254,6 +260,8 @@ export function createAskSeats(own) {
     if (event.key !== 'ArrowUp' || event.target?.id !== 'promptInput' || event.target.value || event.isComposing || !talk?.isConnected) return;
     const answer = talk.querySelector('.look-choice:not(:disabled), .look-pair button:not(:disabled)'); if (answer) { event.preventDefault(); answer.focus(); }
   });
+  // Another thread was pressed before the one of the request had come: the next time it is opened it begins as always. Back to the open one after a long wait is no other thread, it may still come.
+  doc.addEventListener('ruyi:thread-opening', ({ detail }) => { const id = String(detail?.id || ''); if (opening && id && id !== byId(opening)?.sessionId && id !== String(own.state.currentSession?.id || '')) opening = ''; });
   narrow?.addEventListener('change', () => repaint()); doc.addEventListener('ruyi:thread-shown', () => repaint()); doc.addEventListener(LOOK_EVENT, () => own.queue().redraw());
   doc.addEventListener('keydown', event => {
     if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key?.toLowerCase() !== 'j' || event.isComposing || event.defaultPrevented) return;
