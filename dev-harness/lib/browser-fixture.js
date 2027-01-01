@@ -91,7 +91,7 @@ async function startProvider(port, script) {
 }
 
 class CdpClient {
-  constructor(url) { this.url = url; this.nextId = 1; this.pending = new Map(); this.socket = null; this.listeners = new Map(); }
+  constructor(url) { this.url = url; this.nextId = 1; this.pending = new Map(); this.socket = null; this.listeners = new Map(); this.gone = ''; }
   connect() {
     return new Promise((resolve, reject) => {
       this.socket = new WebSocket(this.url);
@@ -101,6 +101,12 @@ class CdpClient {
         let message;
         try { message = JSON.parse(String(event.data)); } catch { return; }
         if (message.method) {
+          // The process of the page has ended (somebody ended it, or it crashed), the browser lives on: nothing would answer any more. Said at once, not after 90 s.
+          if (message.method === 'Inspector.targetCrashed') {
+            this.gone = '页面的进程没了（被别人结束，或自己崩溃），浏览器还在';
+            for (const pending of this.pending.values()) pending.reject(new Error('CDP: ' + this.gone));
+            this.pending.clear();
+          } else if (message.method === 'Inspector.targetReloadedAfterCrash') this.gone = '';
           for (const fn of this.listeners.get(message.method) || []) { try { fn(message.params || {}); } catch { /* listener */ } }
           return;
         }
@@ -134,6 +140,7 @@ class CdpClient {
   // 单命令看门狗(36 号文 §5.2):无头浏览器偶发中途整个没了,没有这只狗 evaluate 会永远挂着。
   send(method, params = {}, timeoutMs = CDP_COMMAND_TIMEOUT_MS, plain = false) {
     if (method === 'Page.reload' && !plain) return this.reload(params, timeoutMs);
+    if (this.gone && !/^Page\.(?:reload|navigate)$/.test(method)) return Promise.reject(new Error('CDP: ' + this.gone + '：' + method));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -340,17 +347,19 @@ async function startBrowserFixture(opts = {}) {
     if (!fx.token) await sleep(100);
   }
   ok(Boolean(fx.token), 'F0b runtime token 可读');
-  if (offered) {
-    for (const end = Date.now() + 90000; !offered.includes(opts.waitForTool) && Date.now() < end; await sleep(200)) {
-      offered.length = 0;
-      const sessionId = (await fx.request('POST', '/api/sessions', { title: 'warm up', cwd: work })).json?.session?.id;
-      await fx.request('POST', '/api/chat/stream', { sessionId, message: 'ready?', cwd: work }, 60000);
-      await fx.request('DELETE', '/api/sessions/' + sessionId);
+  try {
+    if (offered) {
+      for (const end = Date.now() + 90000; !offered.includes(opts.waitForTool) && Date.now() < end; await sleep(200)) {
+        offered.length = 0;
+        const sessionId = (await fx.request('POST', '/api/sessions', { title: 'warm up', cwd: work })).json?.session?.id;
+        await fx.request('POST', '/api/chat/stream', { sessionId, message: 'ready?', cwd: work }, 60000);
+        await fx.request('DELETE', '/api/sessions/' + sessionId);
+      }
+      ok(offered.includes(opts.waitForTool), 'F0t the component is there: ' + opts.waitForTool);
+      offered = null;
     }
-    ok(offered.includes(opts.waitForTool), 'F0t the component is there: ' + opts.waitForTool);
-    offered = null;
-  }
-  if (typeof opts.prepare === 'function') await opts.prepare(fx);
+    if (typeof opts.prepare === 'function') await opts.prepare(fx);
+  } catch (error) { await fx.close({ keepRoot: true }); throw error; }   // nobody has got fx yet who could close it
 
   const executable = findBrowserExecutable();
   ok(Boolean(executable), 'F0c 找到 Edge/Chrome');
