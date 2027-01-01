@@ -47,9 +47,11 @@ export function renderPrivacyIndicators(onOpen) {
 // addProviderFromPreset() verbatim (zero behavior change) so the welcome wizard writes byte-identical
 // provider entries instead of growing a second serializer. `existingIds` is the list of ids already in
 // the draft/config; a collision gets the historical `<id>-2`, `<id>-3` suffix.
-export function providerDraftFromPreset(preset, existingIds = []) {
+// usedIds: what removed services were called (config.usedProviderIds). Whoever chose one of them must not end up at a new service that only got its
+// id. A preset with an address of its own (Ollama, LM Studio) is the same service when it comes back, and keeps its id.
+export function providerDraftFromPreset(preset, existingIds = [], usedIds = state.config?.usedProviderIds) {
   if (!preset) return null;
-  const taken = new Set((Array.isArray(existingIds) ? existingIds : []).map(value => String(value || '')));
+  const taken = new Set([existingIds, preset.baseUrl ? [] : usedIds].flatMap(ids => (Array.isArray(ids) ? ids : [])).map(value => String(value || '')));
   let id = preset.id;
   let n = 2;
   while (taken.has(id)) { id = `${preset.id}-${n++}`; }
@@ -67,7 +69,7 @@ export function providerDraftFromPreset(preset, existingIds = []) {
     // v1.8.2: DeepSeek 预设声明 serverWebSearch:true(Responses 服务端 web_search)。
     // 透传进草稿,否则从 UI 添加的 DeepSeek 会静默退化为本地搜索保底(后端 sanitize 兜底默认 false)。
     ...(preset.serverWebSearch ? { serverWebSearch: true } : {}),
-    connection: {},   // 这家没有另设怎么连。编号可能是刚删掉的那家用过的：不写明，服务端会当成“不知道有这一项”而沿用旧的
+    connection: {},   // 这家没有另设怎么连。编号可能是刚删掉的那家用过的（有固定地址的预设）：不写明，服务端会当成“不知道有这一项”而沿用旧的
   };
 }
 

@@ -11,6 +11,7 @@ import { showStewardFigure } from './steward-avatar.js';
 // 在工作台视角是 display:none 的），工作台这一侧走全站那一份 toast —— 与退役前 2.0 模型弹层
 // 的收尾（navigation-controls.js setEngineModel 末尾那一发 toast）是同一个位置、同一种材质。
 import { announceConfigChanged, chatProviders, elementById, toast } from './util.js';
+import { followServices } from './model-catalog.js';
 import { createModelLine } from './model-choice.js';
 import { paintTalk } from './look-talk.js';   // the one line of the new look (3.5)
 import { createQuietChoices } from './quiet-choices.js';   // and the two sentences under its box
@@ -123,6 +124,7 @@ export function createThreadHead({
   // The settings were saved, maybe in another window: what a thread without choices of its own goes by, and whether the steward may say yes (config.written, 13r).
   function settingsHeard(frame) {
     const rights = frame?.rights, config = state?.config; if (!rights || !config) return false;
+    followServices(() => state.config || {}, frame.efforts);
     const news = Object.keys(rights).filter(key => JSON.stringify(rights[key]) !== JSON.stringify(config[key]));
     for (const key of news) config[key] = rights[key];
     const providers = new Map(config.providers?.map(provider => [provider.id, provider]));

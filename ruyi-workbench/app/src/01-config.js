@@ -1065,6 +1065,12 @@ function normalizeConfig(raw, opts = {}) {
     }
     config.providers = clean;
     if (!Array.isArray(raw && raw.providers) || JSON.stringify(config.providers) !== JSON.stringify(raw.providers)) changed = true;
+    // The id of a removed service is not free: a role, a template, a thread or a run that chose it would go to whatever service gets that id next,
+    // without a word. The page leaves these out when it names a new service (public/js/provider-settings.js providerDraftFromPreset).
+    const before = Array.isArray(config.usedProviderIds) ? config.usedProviderIds.filter(id => id && typeof id === 'string') : [];
+    const used = [...new Set([...before, ...clean.map(p => p.id).filter(id => !id.startsWith('toolbox-'))])];
+    if (used.length > before.length) changed = true;
+    if (used.length) config.usedProviderIds = used; else delete config.usedProviderIds;   // a record of the program, not a setting: it is in no list of defaults
   }
   if (typeof config.activeProvider !== 'string') { config.activeProvider = ''; changed = true; }
   if (config.activeProvider && config.activeProvider !== 'claude-cli' && !config.providers.some(p => p.id === config.activeProvider)) {

@@ -11,6 +11,7 @@ after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
 const calls = [];   // [step, service, model] of every call of a model
 let answer = () => ({ ok: true, result: 'done' });
+s.__eval('probeDesktopPythonAsync = async () => null');   // no look for the desktop component: under load that one process outlives the test
 s.__eval('run => { runSubAgent = run; }')(async o => { 
   calls.push([o.agentKey, o.engine === 'claude' ? 'claude' : o.provider?.id, o.model]);
   o.onEvent({ type: 'subagent', state: 'start', model: o.model, provider: `${o.provider?.label} (${o.provider?.id})` });   // as 08 runSubAgentCore

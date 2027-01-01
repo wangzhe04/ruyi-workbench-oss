@@ -213,6 +213,21 @@ test('thinking Off in another window replaces effort controls without erasing th
   assert.equal(a.threadEffort, 'max');
 });
 
+test('a service that another window renamed, added or removed is read anew, once, and not after a change made here', async () => {
+  const one = await head({ id: 'a', engineRoute: byApi }), named = { p: 'P', q: 'Q' }; let asked = 0;
+  const count = () => { asked += 1; }; globalThis.addEventListener('ruyi:settings-refresh', count);
+  const save = async services => {
+    await program.mutateConfig(config => { config.providers = Object.entries(services).map(([id, label]) => ({ id, label, baseUrl: 'https://private.example/' + id, model: 'm1' })); });
+    one.settings(program.eventStreamRing.filter(row => row.event === 'config.written').at(-1).data);
+  };
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  try {
+    await save(named); await wait(700); assert.equal(asked, 0, 'the same services');
+    for (const [what, services] of Object.entries({ renamed: { ...named, p: 'Work' }, added: { ...named, r: 'R' }, removed: { p: 'P' } })) { asked = 0; await save(services); await save(services); await wait(700); assert.equal(asked, 1, what); }
+    asked = 0; await save({ ...named, r: 'R' }); one.state.config.providers.push({ id: 'r', label: 'R', model: 'm1' }); await wait(700); assert.equal(asked, 0, 'the answer to the change came meanwhile');
+  } finally { globalThis.removeEventListener('ruyi:settings-refresh', count); }
+});
+
 test('service and CLI defaults from another window reach only threads that follow them', async () => {
   const a = { id: 'a', engineRoute: byApi }, one = await head(a, { newLook: true });
   const change = async reasoningEffort => {

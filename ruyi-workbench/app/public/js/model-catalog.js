@@ -59,11 +59,22 @@ export function answeredBy(providers, providerId, kept = '') {
   return provider && (!kept || kept === plainName(provider)) ? serviceName(providers, provider) : kept || providerId || '';
 }
 
-// Where there is little room. shorten must not take away the very part that tells it from a service of the same name.
+// Another window added, renamed or removed a service: the news (13r config.written) names them all, and this page reads its settings anew. Not at
+// once, and only if it still holds other ones then: the answer to a change made here comes a moment after the news of it.
+let askingAnew = 0;
+export function followServices(config, rows, wait = 600) {
+  const said = JSON.stringify((rows || []).map(row => [row[0], row.at(-1)]).sort());
+  const stale = () => JSON.stringify((config().providers || []).map(one => [one.id, one.label || '']).sort()) !== said;
+  clearTimeout(askingAnew);
+  if (rows && stale()) askingAnew = setTimeout(() => { if (stale()) globalThis.dispatchEvent(new Event('ruyi:settings-refresh')); }, wait);
+}
+
+// Where there is little room. What does not fit gives up the name first, which both have, and never the very part that tells them apart.
 export function shortServiceName(providers, provider, shorten) {
+  const full = serviceName(providers, provider);
+  if (shorten(full) === full || !serviceMark(providers, provider)) return shorten(full);
   const same = providers.filter(p => p && p.id !== provider.id && plainName(p) === plainName(provider));
-  const ways = [p => serviceName(providers, p), p => serviceMark(providers, p), p => p.id].map(say => p => shorten(say(p)));
-  const clear = ways.find(say => !same.some(p => say(p) === say(provider)));
+  const clear = [p => serviceMark(providers, p), p => p.id].map(say => p => shorten(say(p))).find(say => !same.some(p => say(p) === say(provider)));
   return clear ? clear(provider) : provider.id;
 }
 

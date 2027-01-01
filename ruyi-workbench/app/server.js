@@ -6131,6 +6131,12 @@ function normalizeConfig(raw, opts = {}) {
     }
     config.providers = clean;
     if (!Array.isArray(raw && raw.providers) || JSON.stringify(config.providers) !== JSON.stringify(raw.providers)) changed = true;
+    // The id of a removed service is not free: a role, a template, a thread or a run that chose it would go to whatever service gets that id next,
+    // without a word. The page leaves these out when it names a new service (public/js/provider-settings.js providerDraftFromPreset).
+    const before = Array.isArray(config.usedProviderIds) ? config.usedProviderIds.filter(id => id && typeof id === 'string') : [];
+    const used = [...new Set([...before, ...clean.map(p => p.id).filter(id => !id.startsWith('toolbox-'))])];
+    if (used.length > before.length) changed = true;
+    if (used.length) config.usedProviderIds = used; else delete config.usedProviderIds;   // a record of the program, not a setting: it is in no list of defaults
   }
   if (typeof config.activeProvider !== 'string') { config.activeProvider = ''; changed = true; }
   if (config.activeProvider && config.activeProvider !== 'claude-cli' && !config.providers.some(p => p.id === config.activeProvider)) {
@@ -67398,6 +67404,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   const confirmed = raw.confirm === true;
   const body = { ...raw };
   delete body.confirm;
+  delete body.usedProviderIds;       // kept by 01 itself: an older window that sends all it has must not free an id
   delete body.providerConnections;   // how config.json holds providers[].connection (01w), not a setting of its own
   // Only the authenticated HTTP route can convey this request-only intent via options.
   delete body.selectFirstChatProvider;
@@ -129791,7 +129798,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
   if (name === 'config.written' || name === 'provider.effort_refused') {   // refused: a service did not take a level (07); the menus show what is used instead
-    const efforts = lastGoodConfig?.providers?.map(p => { const { effortRules, effortRefused = {} } = pageEfforts(p); return [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '', effortRules, effortRefused, p.effortChoices || {}]; });
+    const efforts = lastGoodConfig?.providers?.map(p => { const { effortRules, effortRefused = {} } = pageEfforts(p); return [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '', effortRules, effortRefused, p.effortChoices || {}, p.label || '']; });
     eventStreamPublish('config.written', { rights: eventStreamRights(lastGoodConfig), efforts }); return;
   }
   if (name === 'thread.choices') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, data); return; }   // 02 tellThreadChoices

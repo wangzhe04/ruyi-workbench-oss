@@ -102,6 +102,7 @@ test('two services of the same name are told apart by their host, also where the
   assert.deepEqual([c.answeredBy(far, 'openai-compatible', '中转站'), c.answeredBy(far, 'openai-compatible', 'Old name'), c.answeredBy(far, 'gone', 'Gone'), c.answeredBy(far, 'gone')], ['中转站 (gateway-one.relay.example)', 'Old name', 'Gone', 'gone']);
   for (const most of [14, 18, 30]) {
     const said = far.map(one => c.modelName(far, { providerId: one.id, model: 'm' }).shortService(text => shortName(text, most)));
+    if (most === 18) assert.ok(said.every((text, i) => text.startsWith('gateway') && text.endsWith('.example') || text === far[i].id), 'the host comes before the name that both have: ' + said.join(' / '));
     assert.notEqual(said[0], said[1], said.join(' / ')); assert.ok(said.every(text => [...text].length <= most), said.join(' / '));
   }
 });

@@ -126,7 +126,7 @@ test('a service is deleted and added again with the same id in one save: the new
       const disk = normalizeConfig({ providers: [provider({ id: 'openai-compatible', apiKey: 'corp-key-4411', connection })] }).config;
       await open(maskSecrets(disk).providers[0]); state.status.providerPresets = [preset];
       card().querySelector('.prov-del').onclick(); domain.addProviderFromPreset(); await settle();
-      assert.equal(draft().id, 'openai-compatible', 'the free id is given again'); assert.deepEqual(['place', 'extraHeaders', 'query', 'extraBaseUrls'].map(said), ['自动', '没有', '没有', '没有']);
+      assert.equal(draft().id, 'openai-compatible', 'a page that does not know of a removed one gives the free id'); assert.deepEqual(['place', 'extraHeaders', 'query', 'extraBaseUrls'].map(said), ['自动', '没有', '没有', '没有']);
       const url = field(card(), 'baseUrl')[0], key = card().querySelector('.prov-key-wrap input'); type(url, 'https://ai.corp.example/llm'); url.onchange(); type(key, 'typed-key-7788'); await settle(); await domain.saveSettings();
       const sent = { providers: providersAsGiven(saves.at(-1).providers, disk) }; assert.deepEqual(maskedSecretConflicts(sent, disk), [], what);
       const [now] = normalizeConfig(unmaskSecrets(sent, disk)).config.providers;
@@ -134,6 +134,21 @@ test('a service is deleted and added again with the same id in one save: the new
     }
   } finally { globalThis.confirm = confirmed; }
   assert.deepEqual(providerDraftFromPreset(preset, []).connection, {}, 'the first-start guide takes the same draft');
+});
+test('the id of a removed service is not given to a new one, on the page and in the file', async () => {
+  const { providerDraftFromPreset } = await page.load('provider-settings.js'), preset = { id: 'openai-compatible', label: 'Own', baseUrl: '', models: [] };
+  const used = config => normalizeConfig(config).config, one = used({ providers: [provider({ id: 'openai-compatible' })] });
+  const none = used({ ...one, providers: [] });
+  assert.deepEqual([one.usedProviderIds, none.providers, none.usedProviderIds], [['openai-compatible'], [], ['openai-compatible']]);
+  const ids = []; let now = none;
+  for (let i = 0; i < 3; i++) { const next = providerDraftFromPreset(preset, now.providers.map(row => row.id), now.usedProviderIds); ids.push(next.id); now = used({ ...now, providers: [provider({ id: next.id })] }); }
+  assert.deepEqual(ids, ['openai-compatible-2', 'openai-compatible-3', 'openai-compatible-4'], 'each replaced the one before');
+  const local = { id: 'ollama', label: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: [] };
+  assert.equal(providerDraftFromPreset(local, [], ['ollama']).id, 'ollama', 'the same program on this computer is the same service again');
+  await open(provider({ id: 'openai-compatible' })); state.config.usedProviderIds = ['openai-compatible', 'openai-compatible-2']; state.status.providerPresets = [preset];
+  const confirmed = globalThis.confirm; globalThis.confirm = () => true;
+  try { card().querySelector('.prov-del').onclick(); domain.addProviderFromPreset(); await settle(); } finally { globalThis.confirm = confirmed; }
+  assert.equal(draft().id, 'openai-compatible-3', 'the settings ask for it'); delete state.config.usedProviderIds;
 });
 test('where the key goes: a name of one\'s own, or no key at all', async () => {
   await open(provider());
