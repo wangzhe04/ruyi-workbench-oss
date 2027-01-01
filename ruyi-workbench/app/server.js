@@ -5464,6 +5464,7 @@ function defaultConfig() {
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
     desktopSharing: false,            // 4.0: windows, mouse and keyboard are the person's until they hand them over (13by; utils/sharing.py of the component)
+    desktopSharingInTalk: true,       // ... and with live talk switched on they are for as long as a turn runs in which the person has spoken (13by talks)
     desktopPresenting: false,         // 4.0: others may see the screen: nothing comes up, sounds or moves there
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
@@ -6298,7 +6299,7 @@ function settleRetiredDefaults(config, explicit) {
 // What makes Ruyi let go of mouse and keyboard (13by). The names of the keys are those of the desktop component (utils/hands.py KEYS).
 function normalizeDesktopStop(config) {
   const key = ['ctrl-alt-esc', 'ctrl-alt-backspace', 'pause', 'off'].includes(config.desktopStopKey) ? config.desktopStopKey : 'ctrl-alt-esc';
-  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])) };
+  const clean = { desktopStopKey: key, ...Object.fromEntries(['desktopPauseOnPerson', 'desktopSharing', 'desktopPresenting'].map(name => [name, config[name] === true])), desktopSharingInTalk: config.desktopSharingInTalk !== false };
   if (Object.keys(clean).every(name => config[name] === clean[name])) return false;
   Object.assign(config, clean);
   return true;
@@ -34187,6 +34188,7 @@ function startToolboxService(component) {
       entry.state = entry.stopping ? 'stopped' : (was === 'starting' ? 'failed' : 'exited');
       if (!entry.stopping) entry.error = 'exit ' + (code === null ? String(signal || '') : code);
       logEvent({ kind: 'toolbox_service', action: entry.stopping ? 'stop' : 'exit', id: component.id, pid: entry.pid, code, signal: signal || '' });
+      if (entry.state === 'exited') ToolboxHooks.gone?.(toolboxProviderId(component.id));
     });
     logEvent({ kind: 'toolbox_service', action: 'spawn', id: component.id, pid: entry.pid, port, command: path.basename(component.run.command) });
     const deadline = Date.now() + TOOLBOX_HEALTH_DEADLINE_MS;
@@ -34466,6 +34468,15 @@ ToolboxHooks.stopAll = async () => {
   }
 };
 ToolboxHooks.ensureForProvider = ensureToolboxServiceForProvider;
+// 一句话等不到回音,问它在不在也不答、端口却还占着:它挂住了。收掉自己起的那个,exit 那里会告诉 gone,再起一个。刚起来的半分钟里可能还在装模型,不算。
+ToolboxHooks.hung = async providerId => {
+  const entry = toolboxServices.get(String(providerId || '').replace(/^toolbox-/, '')), svc = entry?.component?.service, child = entry?.child;
+  const stands = () => entry.owned && entry.child === child && entry.state === 'running' && !entry.stopping && !(entry.sending > 0);
+  if (!svc || !child || !stands() || Date.now() - entry.startedAt < 30000) return;
+  for (let time = 0; time < 2; time += 1) if (await toolboxProbe(entry.port, svc.health, svc.component) !== 'busy' || !stands()) return;
+  logEvent({ kind: 'toolbox_service', action: 'hung', id: entry.component.id, pid: entry.pid, port: entry.port });
+  toolboxKillTree(child);
+};
 ToolboxHooks.statusView = toolboxStatusView;
 ToolboxHooks.asrSelectionChanged = onAsrSelectionChanged;
 ToolboxHooks.healthForProvider = toolboxHealthForProvider;
@@ -52589,6 +52600,8 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     return { failure };
   };
   const t0 = Date.now();
+  // 一直开着听的那个组件听一句只要零点几秒。它挂住了就没人听得见「停」,所以不陪它等两分钟:6 秒,加上录音长度的四分之一。
+  const patience = listening && provider.id === 'toolbox-asr-stream' ? 6000 + Math.round((audio?.length || 0) / 128) : 120000;
   const headers = ProviderConnection.headersKeyLast(provider);
   if (rlink) headers['X-Ruyi-HyperLink'] = '1';
   // 显卡正忙:带了这个头,组件最多等 0.3 秒,不带要等 10 秒(ruyi-toolbox docs/11)。refuse = 别算,有更快的替它听;processor = 马上用处理器算。
@@ -52654,7 +52667,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(shim ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(patience), ...(shim ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
@@ -52663,7 +52676,8 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   } catch (err) {
     if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
-    return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
+    if (isTimeout && patience < 120000) void ToolboxHooks.hung?.(provider.id)?.catch(() => {});
+    return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? `ASR 上游超时(${Math.round(patience / 1000)}s)` : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
   } finally { slot?.release(); }
   const durationMs = Date.now() - t0;
   if (quick && upstream.status === 503 && safeJsonParse(upstreamText, null)?.error?.type === 'no_room') {
@@ -58906,7 +58920,7 @@ const STEWARD_EXEMPT_NAME_CARVEOUTS = Object.freeze(['shell_send', 'keyboard_sen
 // 独立的表(见下),它只给删数据那一条命中加底线标记,不改变什么算豁免。
 const STEWARD_EXEMPT_CATEGORY_LABELS = Object.freeze({
   delete_data: '删数据', system_change: '改系统', install: '装卸载', outbound_send: '对外发送', push_remote: '推送远端', network: '访问外部网络',
-  close_program: '关程序',
+  close_program: '关程序', spend_money: '花钱',
 });
 // 4.0: how a push says that it overwrites or deletes on the other side. git also takes a long option by its beginning (--del), and a short one may stand before any sign (-f; -f)).
 const STEWARD_PUSH_HARD = '(?:(?!\\s#)[^\\n;&|]|[`\\\\^]\\r?\\n){0,300}?[\\s,]["\']?(?:--(?:forc|mi|del?|pru)[\\w-]*|-[a-zA-Z]{0,6}[fd][a-zA-Z]{0,6}(?![\\w.:/=-])|[+:][\\w./*${(%-])';
@@ -59545,6 +59559,69 @@ function stewardExemptStructuredClose(call) {
   return /^(?:kill|stop|terminate|end)_(?:process(?:es)?|programs?|app(?:lication)?s?)$/i.test(stewardExemptBareName(call && call.name))
     && args.pid == null && args.processId == null && args.name != null;
 }
+// 4.0:智能自动下,在别的程序里按哪些按钮要先问人(用户 2027-01-01 定)。以前只看命令和文件工具:说一句「不保存」,没存的字就没了。一张表,两栏,要改只改这里:
+//   always  没了就是没了,或者要花钱:哪一回合都先问。管家不代批(底线)
+//   spoken  收得回,或者用户说过不用每次问(发送、提交、删除):只有回合里有开口说的话时才问 —— 话会听错。管家照权限那张表来,和别处一样
+// 只认按钮上的字,只认按下去;填字、展开、选一行不算。认的是【整个名字】:去掉括号里的快捷键、末尾的点和金额以后,是表里的词,或者它平常的变化(立即付款、清空回收站);
+// 「支付宝」「购买记录」「清空筛选」只是带着这几个字,不算。认不出来的:按编号、选择器、脚本、坐标点,和直接按键 —— 参数里没有字。叫的时候没把这种按钮的名字说全(只说半个名字、只给编号、「永久删除？」下面的「是」),桌面控制自己先不按,
+// 要它说全了再来(utils/final.py),所以这里看到的字就是按下去的字。两栏它都要认得。
+const STEWARD_FINAL_PRESS = (() => {
+  const zh = (words, after = '') => `(?:是的?,?|好,?)?(?:立即|马上|现在|确认|确定|仍然|仍要|直接|全部|一键|去)?并?(?:${words})(?:${after ? after + '|' : ''}并?(?:关闭|退出|离开|继续|返回)|了|吧)?`;
+  const en = (words, after = '') => `(?:yes,? ?|ok,? ?)?(?:confirm (?:and )?)?(?:${words})(?: (?:${after ? after + '|' : ''}now|anyway|and (?:close|exit|quit|leave|continue))){0,4}`;
+  const whole = (...ways) => new RegExp(`^(?:${ways.join('|')})$`, 'i');
+  const THINGS = '(?:全部|所有)?(?:这|该|此|所选|选中|选定|已选)?的?(?:一|\\d+)?(?:个|项|条|行|列|封|张|份)?(?:文件夹?|项目?|行|列|条目|邮件|消息|记录|对话|会话|联系人|照片|图片|视频|表格?|页面?|内容|数据|草稿|评论|账号|程序|应用|软件|全部|所有)?';
+  const THINGS_EN = '(?:the|this|these|that|it|all|selected|my|your|\\d+|files?|folders?|items?|rows?|columns?|messages?|e-?mails?|photos?|images?|records?|contacts?|comments?|drafts?|accounts?|apps?|programs?|from (?:list|library))';
+  return Object.freeze([
+    { category: 'delete_data',
+      always: whole(zh('不保存|放弃', '更改|修改|编辑|草稿|更改内容|所有更改'), zh('清空', '(?:全部|所有)?的?(?:回收站|废纸篓|垃圾箱|全部|所有|列表|内容|数据|(?:聊天|历史)?记录|历史|消息|邮件|草稿箱?|文件夹?)'), zh('永久删除|彻底删除|抹掉', THINGS), zh('格式化', '磁盘|硬盘|U盘|分区|\\w盘'),
+        en("don.?t save|discard", "all|changes?|edits?|drafts?|the|my|your|these|file|unsaved"), en('empty', 'the|my|recycle bin|bin|trash|junk|spam|folder'), en('wipe|erase', 'all|everything|the|this|disk|drive|data|device|contents?|and install'),
+        en(`(?:permanently )?delete(?: ${THINGS_EN})* (?:forever|permanently)|permanently delete`, THINGS_EN), en('format (?:the )?(?:disk|drive|volume)')),
+      spoken: whole(zh('删除|移除|卸载', THINGS), en('delete|remove|uninstall', THINGS_EN)) },
+    { category: 'spend_money',
+      always: whole(zh('付款|支付|购买|下单|结算|转账|汇款|充值|续费|退款|提交订单|(?:付款|支付|购买|下单)并\\S{1,4}', '订单|费用|全款|定金|尾款|会员'), en('pay|buy|purchase|donate|check ?out|order|transfer(?: money| funds)|(?:place|submit|complete|confirm) (?:the |my |your )?(?:order|purchase|payment)|send (?:money|funds)|renew|top up|refund',
+        'it|order|payment|purchase|with \\S+(?: \\S+)?|by card|in full')),
+      spoken: null },
+    { category: 'outbound_send',
+      always: null,
+      spoken: whole(zh('发送|发出|发布|发表|提交', '邮件|消息|短信|评论|回复|文章|动态|表单|申请|审核|答卷|作业|更改|修改|全部|给\\S{1,8}'), en('send|submit|publish|post', 'the|this|it|all|message|e-?mail|mail|form|comment|reply|review|changes?|for review|to \\S{1,20}')) },
+  ]);
+})();
+// 按钮上的字,去掉不算名字的:快捷键(S)、&、两头的标点和图标、金额。
+const stewardPressedLabel = words => String(words ?? '').slice(0, 400).normalize('NFKC').replace(/\(\s*&?\w\s*\)/g, '').replace(/ & /g, ' and ').replace(/&/g, '').replace(/[¥$€£]\s?\d[\d.,]{0,15}|(?<![\d.,])\d[\d.,]{0,15}\s?(?:元|块|(?:usd|eur|rmb|cny)\b)/giu, '')
+  .replace(/[\u2018\u2019`]/g, "'")
+  .replace(/\s+/g, ' ').replace(/(?<=\p{Script=Han}) | (?=\p{Script=Han})/gu, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').slice(0, 200);
+const stewardPressesByName = (tool, args) => ['ui_step', 'ui_invoke'].includes(tool) && /^(?:invoke|click|press|)$/i.test(String(args.action ?? '').trim());
+function stewardPressedWords(call) {
+  const tool = stewardExemptBareName(call && call.name), args = call && call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {};
+  const press = stewardPressesByName(tool, args);
+  const byText = tool === 'browser_click' || tool === 'ocr_click' && args.return_candidates !== true || tool === 'ocr_find_text' && Boolean(args.click) && !/^(?:false|f|no|n|off|0)$/i.test(String(args.click));
+  return (press ? [args.name] : byText ? [args.text] : []).map(stewardPressedLabel).filter(Boolean);
+}
+// answers:「是」答的是什么。那是一句问话,不是按钮的名字,所以带着这些字就算。
+const STEWARD_FINAL_ASKED = Object.freeze({
+  always: Object.freeze({ delete_data: /不保存|放弃|永久|彻底|清空|抹掉|格式化|don.?t save|discard|empty|erase|wipe|permanent|forever|\bformat\b/i, spend_money: /付款|支付(?!宝)|购买|下单|结算|转账|汇款|充值|续费|退款|订单|\b(?:pay|buy|purchase|donate|check ?out|order|transfer|money|refund|renew|top up)\b/i }),
+  spoken: Object.freeze({ delete_data: /删除|移除|卸载|覆盖|替换|注销|\b(?:deletes?|remove|uninstall|overwrite|replace)\b/i, outbound_send: /发送|发出|发布|发表|提交|\b(?:send|submit|publish|post)\b/i }),
+});
+function stewardPresses(call, column) {
+  const labels = stewardPressedWords(call), args = call?.input, asked = typeof args?.answers === 'string' && stewardPressesByName(stewardExemptBareName(call.name), args) ? args.answers.slice(0, 400) : '';
+  return STEWARD_FINAL_PRESS.find(row => row[column] && labels.some(label => row[column].test(label)))?.category || asked && Object.entries(STEWARD_FINAL_ASKED[column]).find(([, words]) => words.test(asked))?.[0] || '';
+}
+const stewardExemptFinalPress = call => stewardPresses(call, 'always');
+// 07 nativeToolGate:这一回合里有开口说的话(turnWasSpoken)。
+const stewardSpokenPress = (toolName, input) => stewardExemptCallTree(String(toolName ?? ''), input).calls.some(call => stewardPresses(call, 'spoken') !== '');
+// 一个回合里有没有开口说的话:开头那一句,或者中途插进来的。13br 给说出来的话盖上 meta.spoken。
+// 还有不成为一条消息的:说出来的回答,和还排着没插进去的那一句。13by spoken 记下是哪个回合。
+const stewardSpokenTurns = new Map();      // session id -> turnSeq
+function turnWasSpoken(session) {
+  if (session && stewardSpokenTurns.has(session.id) && stewardSpokenTurns.get(session.id) === session.turnSeq) return true;
+  const rows = Array.isArray(session?.messages) ? session.messages : [];
+  for (let at = rows.length - 1; at >= 0 && (rows[at]?.turnSeq === undefined || rows[at].turnSeq === session.turnSeq); at -= 1) if (rows[at]?.role === 'user' && rows[at].turnSeq === session.turnSeq && rows[at].meta?.spoken === true) return true;
+  return false;
+}
+// What stands at the words of a person: the piece of work they are about, and that they were said and not typed.
+function saidMeta({ workRef, spoken } = {}) {
+  return workRef === undefined && spoken !== true ? undefined : { ...(workRef === undefined ? {} : { workRef }), ...(spoken === true ? { spoken: true } : {}) };
+}
 function stewardExemptBareName(toolName) {
   return String(toolName == null ? '' : toolName).replace(/^.*__/, '');
 }
@@ -59600,6 +59677,11 @@ function stewardExemptBridgedArgs(toolName, input) {
   }
   return parsedInput || input;
 }
+// 一步里的参数,和桌面控制 batch.py _parts 挑的是同一份:args 里有东西就是它,arguments 就不看了。两份掺在一起判,判的就不是要做的那一步。
+function stewardExemptStepInput(step) {
+  const own = stewardExemptObjectArg(step.args);
+  return own && Object.keys(own).length ? own : stewardExemptObjectArg(step.arguments) || {};
+}
 // 返回 null(不是代理 / 派发器)或展开出的调用数组 [{name, input, dispatched?}](可能为空:目标读不出来)。
 function stewardExemptInnerCalls(toolName, input, dispatched) {
   if (dispatched || !input || typeof input !== 'object' || Array.isArray(input)) return null;
@@ -59626,7 +59708,7 @@ function stewardExemptInnerCalls(toolName, input, dispatched) {
       .filter(step => step && typeof step === 'object' && !Array.isArray(step))
       .map(step => ({
         name: serverPrefix + String(step.tool || step.name || ''),
-        input: { ...(stewardExemptObjectArg(step.arguments) || {}), ...(stewardExemptObjectArg(step.args) || {}) },
+        input: stewardExemptStepInput(step),
         dispatched: true,
       }));
   }
@@ -60414,6 +60496,7 @@ function stewardSingleDeleteLocate(cmdText, patterns) {
 //   by       —— 'tool_name'(名字就在清单里)/ 'structured_write'(结构化入参里的写型 HTTP 方法)/
 //               'structured_delete'(3.1:桥接的删文件工具,见 stewardExemptStructuredDelete)/
 //               'structured_close'(桥接的按名字关程序,见 stewardExemptStructuredClose)/
+//               'structured_press'(在别的程序里按收不回的按钮,见 stewardExemptFinalPress)/
 //               'command_text'(命令文本命中上面六组之一);三种名字判据对代叫目标与批量派发的每一步同样适用(stewardExemptCallTree)。
 //   category —— STEWARD_EXEMPT_CATEGORY_LABELS 的键;工具名命中时为 null(名字本身就说明了是什么动作,
 //               消息里直接点名工具)。结构化对外写归「对外发送」。
@@ -60451,6 +60534,7 @@ function stewardExemptHits(toolName, input) {
   const structuredDelete = tree.calls.some(call => stewardExemptStructuredDelete(call.name));
   if (structuredDelete) hits.push({ by: 'structured_delete', category: 'delete_data', floor: false });
   if (tree.calls.some(stewardExemptStructuredClose)) hits.push({ by: 'structured_close', category: 'close_program', floor: false });
+  for (const category of new Set(tree.calls.map(stewardExemptFinalPress).filter(Boolean))) hits.push({ by: 'structured_press', category, floor: true });
   const scanNote = { truncated: false };
   const full = stewardExemptInputText(input, 0, scanNote);
   const composed = full.slice(0, STEWARD_EXEMPT_INPUT_CHARS);
@@ -61868,7 +61952,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'claudePath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
   'desktopStopKey', 'desktopPauseOnPerson',                              // 停止键与「你一动它就停手」(13by):人用来停下如意的,如意自己不能改、不能关
-  'desktopSharing', 'desktopPresenting',                                 // 窗口、鼠标键盘归谁,和「我在演示」(13by):同上
+  'desktopSharing', 'desktopSharingInTalk', 'desktopPresenting',                                 // 窗口、鼠标键盘归谁,和「我在演示」(13by):同上
   'liveTalk', 'liveTalkWay', 'liveTalkName', 'liveTalkUnnamed', 'liveTalkAloud', 'liveTalkService', 'liveTalkProviderId', 'liveTalkModel', 'liveTalkVoice',   // 实时对话(13ce):话筒什么时候开着、叫什么名字才听,只由人定
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
   'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
@@ -62309,6 +62393,7 @@ function threadVisible(head, input) {
 //             (117s-G:通道判定本身也上命名空间 —— 13d 的 GET /api/sessions/:id 要把 channel 投影成
 //              信封上的 relay 键,经典壳据此决定「发送 / 插话 / 先别发」。递话判据全仓仍只有这一份)
 //           currentTurnTrigger() -> 'user' | 'inbox' | ''(同步只读,零文件读)
+//           currentTurnSpoken() -> 这一回合是不是用户开口说的
 //             (129g:此刻正在跑的那个管家回合是谁触发的。消费者是 13g 的 stewardToolHandler ——
 //              09-workflow 造的工具循环 ctx 里【没有】trigger,不补的话所有按 trigger 分档的闸
 //              在「模型直接调工具」这条调用面上整个失灵。13g -> 13h 是前向边,故走这里)
@@ -72910,7 +72995,8 @@ function stewardDataRootPatterns(root = dataRoot()) {
 StewardHooks.dataRootOther = () => { stewardDataRootPatterns(); return stewardDataRootMemo; };
 StewardHooks.dataRootPatterns = stewardDataRootPatterns;   // 用的人在 06i(stewardAutoAskSensitiveKind),它不引用 00-boot 的 path / os / dataRoot
 StewardHooks.paidTool = name => RuyiHyperLink.paidTool(name);   // 同上:06i stewardPaidSubmissionReason 问的「这个组件工具要不要花钱」
-function nativeToolGate(mode, tier, toolName, input, resolve = null) {
+// spoken:这一回合里有开口说的话(06i turnWasSpoken)。话会听错,所以按「删除」「发送」这样的按钮先问一次。
+function nativeToolGate(mode, tier, toolName, input, resolve = null, spoken = false) {
   // v1.4.3: accept both 'bypass' (internal) and 'bypassPermissions' (CLI-native) as full-bypass
   if (mode === 'bypass' || mode === 'bypassPermissions') return 'allow';
   // 安全走查 S1:联网请求看起来带了载荷 → 除 bypass 以外所有档位(含 plan、read 档)先确认;走既有的权限请求,不另造一套。
@@ -72933,7 +73019,7 @@ function nativeToolGate(mode, tier, toolName, input, resolve = null) {
     // 安全走查 S2:网络外发与读数据根密钥文件(06i stewardAutoAskSensitiveKind)同样停下来问;命令类工具才扫,编排类的任务描述文字不扫。
     // 第三波(复核 #4):摊平文本超出扫描窗口的(窗口之后没人看过)同样问 —— 见 06i stewardAutoAskScanIncomplete。
     return (payloadAsk === 'ask' || stewardToolPermanentlyExempt(toolName, input) || stewardAutoAskIndirect(input) || stewardAutoAskSensitiveKind(toolName, input) !== ''
-      || stewardAutoAskScanIncomplete(toolName, input) || httpRequestInternalTargetReason(toolName, input) !== '') ? 'ask' : 'allow';
+      || spoken && stewardSpokenPress(toolName, input) || stewardAutoAskScanIncomplete(toolName, input) || httpRequestInternalTargetReason(toolName, input) !== '') ? 'ask' : 'allow';
   }
   return 'ask';
 }
@@ -73040,8 +73126,8 @@ function permissionDisplayTarget(name, input) {
 // 停下来问的理由(删数据 / 关程序 …):判据只有 06i 那一份,弹窗与待决列表按机器键取两种语言的人话。没命中就没有这个字段。
 function permissionExemptCategories(name, tier, input) {
   const target = unwrapToolInvokeCall({ name, input });
-  const keys = stewardExemptHits(target.name, stewardExemptScanInput(tier, target.input)).hits.map(hit => hit.category).filter(Boolean);
-  return keys.length ? { exemptCategories: [...new Set(keys)] } : {};
+  const hits = stewardExemptHits(target.name, stewardExemptScanInput(tier, target.input)).hits, keys = hits.map(hit => hit.category).filter(Boolean);
+  return keys.length ? { exemptCategories: [...new Set(keys)], ...(hits.some(hit => hit.by === 'structured_press') ? { onlyPerson: true } : {}) } : {};      // onlyPerson: the steward never answers this one, and the card says so
 }
 // 随包组件的【改】档工具只往组件自己的文件夹里写:弹窗据此用一句人话说清要做什么,也不再提示「无法自动撤销」。
 // 认的是这一次真要去执行的那条路由(bridge),不是工具名 —— 用户自己的连接器可以叫 toolbox_voice,工具也叫 voice_generate。
@@ -75930,14 +76016,14 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           if (!interactivePermissions) return;
           if (ctrl && ctrl.signal.aborted) { state.blocked = true; throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' }); }
           state.mode = modeNow();
-          const now = nativeToolGate(state.mode, ntier, tc.name, args, routeOf);
+          const now = nativeToolGate(state.mode, ntier, tc.name, args, routeOf, turnWasSpoken(parentSession));
           if (now === 'block' || (now === 'ask' && !state.approved)) { state.blocked = true; throw new Error('delegation permission changed before execution'); }
         };
         // 等的时候档位可能变了,轮到时再判一次;还放行的也按新档执行(state.mode 随调用交给工具)。
         const recheckAfterWait = (tc, ntier, args, state) => {
           recheckPermission(tc, ntier, args, state);
           const now = modeNow();
-          if (!state.approved && now !== state.mode && nativeToolGate(now, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${now}')`);
+          if (!state.approved && now !== state.mode && nativeToolGate(now, ntier, tc.name, args, routeOf, turnWasSpoken(parentSession)) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${now}')`);
           state.mode = now;
         };
         // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。
@@ -76051,7 +76137,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // ONLY when the plan was approved this turn, else the parent's own config.permissionMode.
             // 安全走查 S3:角色自带档(项目来源的先夹到不高于父档)排在 permModeOverride / 父线程实时档前面的优先级逐字不变 —— 只是项目角色那一档不再能比父档宽。
             state.mode = modeNow();
-            let gate = nativeToolGate(state.mode, ntier, tc.name, args, routeOf);
+            let gate = nativeToolGate(state.mode, ntier, tc.name, args, routeOf, turnWasSpoken(parentSession));
             const recheck = () => recheckPermission(tc, ntier, args, state);
             // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的工具在分发点拒绝(原生工具由下面的 toolCall 按 ctx 判,
             // 会话覆盖取 parentSession —— 这里取同一个,两边同口径)。
@@ -76063,7 +76149,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               // The same card as in the main turn (07 askAboutCall), worked out with what the call itself gets below.
               const asked = await askAboutCall(args, callQuestion({ name: tc.name, bridge, ctx: { session: parentSession, config, workingDir, ...(bridge ? {} : { rlinkDenied }) },
-                routeOf, gateNow: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf), stopped: () => Boolean(ctrl && ctrl.signal.aborted),
+                routeOf, gateNow: given => nativeToolGate(modeNow(), ntier, tc.name, given, routeOf, turnWasSpoken(parentSession)), stopped: () => Boolean(ctrl && ctrl.signal.aborted),
                 put: helperQuestion({ waits: onPermissionWait, session: parentSession, config, name: tc.name, tier: ntier, onEvent: evt => onEvent({ ...evt, subagentId }), signal: ctrl && ctrl.signal }) }));
               if (ctrl && ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
               expired = asked.refusal;
@@ -79285,6 +79371,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   // 角色库/路由预检里的 await 期间线程可能被删除。复检与注册在同一同步段,删除必能看见并停止已注册的 run。
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0, runId };
   if (dispatch) dispatch.assert(dispatchFence);
+  runtime.spoken = turnSettlers.get(run.sessionId)?.spoken === true;      // 13by: what the person has said aloud counts for the helpers of that turn, too, also when it has ended
   activeAgentRuns.set(runId, runtime);
   // 已登记为运行中:launchPersistedAgentRun 等的就是这一刻(见那边的注释)。
   if (!retryPlan && typeof onRegistered === 'function') { try { onRegistered(); } catch { /* 回调失败不影响运行 */ } }
@@ -87468,7 +87555,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') { activeChildren.get(session.id)?.handOver?.(session); previousOwner.cancel('superseded'); }   // 05: what was put in there
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef !== undefined ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef !== undefined || body.messageMeta?.spoken ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -87491,7 +87578,7 @@ async function runSessionTurn(input) {
     },
   };
   recordSessionExecutionOwner(session.id, settleEntry);
-  ownSettleEntry = settleEntry;
+  ownSettleEntry = settleEntry; if (body.messageMeta?.spoken === true || previousOwner?.spoken || overtaken.some(words => words.meta?.spoken === true)) void DesktopHandsHooks.spoken?.(session.id);   // 13by: for this turn the windows are the person's
   let turnError = '';
   let privacySettingsResult = null;
   // 116h(27 号文 §3.1 116h 行):线程间仲裁的凭据。开关关 / 管家会话时下面那个分支根本不进,
@@ -88021,7 +88108,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
-      messageMeta: typeof body.stillThere === 'function' && body.workRef !== undefined ? { workRef: body.workRef } : undefined,
+      messageMeta: typeof body.stillThere === 'function' ? saidMeta(body) : undefined,
       sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,
@@ -101693,8 +101780,9 @@ function sendKeysTypesText(keys) {
 }
 // 回车以后窗口可能忙上几秒,这时切不回去(超时的消息 Windows 直接丢掉),所以等它这么久;还不行就在结果里说明。
 const SEND_KEYS_BACK_MS = 8000;
-function buildSendKeysScript(sendText, delayMs) {
-  const send = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+// stopFile(13by):用户说了「停」或按了停止键,这个文件就在。等待和看输入法要好几百毫秒到十秒,所以临发之前再看一眼。
+function buildSendKeysScript(sendText, delayMs, stopFile = '') {
+  const keys = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`, send = stopFile ? `if (Test-Path -LiteralPath '${psSingleQuoted(stopFile)}') { 'RUYI-STOPPED' } else { ${keys} }` : keys;
   const shell = '$wshell = New-Object -ComObject wscript.shell';
   const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
   if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
@@ -101830,10 +101918,12 @@ const DESKTOP_TOOL_HANDLERS = {
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
       const delayMs = Number.isFinite(Number(args.delayMs)) ? Math.min(10000, Math.max(0, Number(args.delayMs))) : 200; // b2-P1: 非法值回退默认,不再 NaN 进 PS 脚本
       const sendText = args.literal === true ? sendKeysEscapeLiteral(keys) : keys;
-      const ps = buildSendKeysScript(sendText, delayMs);
+      const ps = buildSendKeysScript(sendText, delayMs, DesktopHandsHooks.stopFile?.());
       // 超时 = 调用方给的(缺省 10s)与「等待 + 5s」取大者,免得最长的等待把自己杀了;signal 接上用户 Stop。
       const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000) + (sendKeysTypesText(sendText) ? 2 * SEND_KEYS_BACK_MS + 8000 : 0);
-      return powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal), '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
+      const sent = await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal);
+      if (String(sent?.stdout).includes('RUYI-STOPPED')) return DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId) || { ok: false, stopped_by_person: true, error: '用户让如意停下了,所以没有按键。' };
+      return powershellMissingOr(sent, '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
   } },
   office_open: { paths: null, guardNote: "第36波录在案:不加读闸(打开不回流模型;exec tier 权限门);v1.4.6-S2 无 shell spawn", handler: async (args, ctx) => {
       // path 为空时 path.resolve('') 是【服务进程的当前目录】—— 修前会把它在资源管理器里打开。
@@ -106831,12 +106921,12 @@ function createToolGate({ session, config, reg, bridgedRoute }) {
   // 本来就不经这道闸问人,45 号文 §2-quater.1 取证 10)。
   reg.effectivePermissionMode = effectivePermissionModeNow;
   const gateWithLiveMode = (gateTier, gateToolName, gateInput) => {
-    const snapshotGate = nativeToolGate(config.permissionMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name));
+    const snapshotGate = nativeToolGate(config.permissionMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name), turnWasSpoken(session));
     const effectiveMode = effectivePermissionModeNow();
     // 实效档与快照档相同 = 判定必然相同(同一个纯函数同一组入参),直接用快照的判定 —— 与修前
     // 「请求级 / 没改过 → 快照」以及「改过但改回同一档 → 判定不变、不记事件」两条路逐字等价。
     if (effectiveMode === config.permissionMode) return snapshotGate;
-    const liveGate = nativeToolGate(effectiveMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name));
+    const liveGate = nativeToolGate(effectiveMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name), turnWasSpoken(session));
     // 只在换档【真的改变了这一步的判定】时记一条观测事件,每回合最多一条(方便下次对账,不刷屏)。
     if (liveGate !== snapshotGate && !permissionModeLiveLogged) {
       permissionModeLiveLogged = true;
@@ -112359,9 +112449,10 @@ async function steerSessionCore(input) {
   if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '));
   const mode = o.mode == null ? 'queue' : o.mode;
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
-  const reg = activeChildren.get(sessionId);
+  if (o.spoken === true && activeChildren.has(sessionId)) await DesktopHandsHooks.spoken?.(sessionId);   // 13by: from now on the windows are the person's in this turn, and that before the words arrive
+  const reg = activeChildren.get(sessionId);      // no await between this and the queue: the turn may end meanwhile
   if (!reg) return steerRefusal('noLiveTurn');
-  const steerId = makeId('steer'), meta = o.workRef === undefined ? undefined : { workRef: o.workRef };
+  const steerId = makeId('steer'), meta = saidMeta(o);
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -115488,6 +115579,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     if (body.isError !== true && answerNeedsCard(body, normalizedAnswer, entry.questions)) {
       return send(res, apiFailure('thread.choose_on_card', {}, '它在等你在卡片上作答,光打字它收不到,还没有发出去。', 409));
     }
+    if (body.spoken === true) await DesktopHandsHooks.spoken?.(sessionId);      // 13by: before the turn goes on with it
     const result = await decideIntervention({
       missionId: sessionId,
       interventionId: questionId,
@@ -120686,10 +120778,13 @@ function stewardLaunchTurn(input, tool) {
   // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
   let own = null, told = null, earlyError = false;
   const tell = value => { if (!told) told = { value }; registered(told.value); };
-  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, callerHolds: () => input.byUser === true && !told, onEvent: event => {
+  // 用户对管家开口说的话,由管家转到线程里,在那条线程里也还是说出来的。
+  const meta = input.byUser === true ? input.messageMeta : { ...(input.messageMeta || { origin: 'steward', tool: String(tool || '') }), ...(StewardHooks.currentTurnSpoken?.() ? { spoken: true } : {}) };
+  const drive = () => runSessionTurn({ ...input, messageMeta: meta, outcomeMeta, callerHolds: () => input.byUser === true && !told, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
+      if (input.byUser !== true) DesktopHandsHooks.follows?.(launchSid, STEWARD_SESSION_ID);      // 13by: 「停」 was said while he was still at it
       own = execution && typeof execution === 'object' ? {
         execution: { ...execution }, rewindTargetTurnSeq: (Number(event.session.turnSeq) || 0) + 1,
       } : null;
@@ -121667,7 +121762,7 @@ async function stewardImplThreadNote(args, ctx, config) {
   }
 
   if (activeChildren.has(sessionId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
-  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text });
+  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text, spoken: StewardHooks.currentTurnSpoken?.() === true });
   // 核心的两种"没成"(apiFailure 形态的 400/409 与裸 json 的 {ok:false,error}) 归一成同一个稳定信封:
   // 对模型来说它们是同一件事 —— 现在没法把这句话插进去,别重试。
   if (outcome.kind === 'failure' || !(outcome.body && outcome.body.ok === true)) {
@@ -122300,6 +122395,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
         : (exemptHit.by === 'structured_delete'
           ? `工具 ${safeTool} 这次要删除文件或文件夹,命中了永久豁免清单的「${categoryLabel}」类`
           : exemptHit.by === 'network' ? `工具 ${safeTool} 这次要执行的命令会访问外部网络`
+          : exemptHit.by === 'structured_press' ? `工具 ${safeTool} 这次要在别的程序里按一个收不回的按钮,命中了永久豁免清单的「${categoryLabel}」类`
           : exemptHit.by === 'structured_close' ? `工具 ${safeTool} 这次要按名字关掉程序,命中了永久豁免清单的「${categoryLabel}」类`
           : `工具 ${safeTool} 这次要执行的命令命中了永久豁免清单的「${categoryLabel}」类`));
     const exemptScan = stewardExemptHits(toolName, exemptInput);
@@ -129500,6 +129596,7 @@ async function stewardRelayDeliver(input) {
     if (normalizedAnswer.content !== spoken) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
       channel: 'answer', reason: 'answer_too_long', maxChars: normalizedAnswer.content.length,
     });
+    if (o.person ? o.spoken === true : StewardHooks.currentTurnSpoken?.()) await DesktopHandsHooks.spoken?.(sid);      // 13by: before the turn goes on with it
     const result = await decideIntervention({
       missionId: sid,
       interventionId: decided.questionId,
@@ -129538,7 +129635,7 @@ async function stewardRelayDeliver(input) {
   if (decided.channel === 'steer') {
     const held = typeof o.beforeSteer === 'function' ? await o.beforeSteer() : null;   // 读过外部内容的回合:标记先落到这条线程上
     if (held) return held;
-    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files, workRef: o.workRef } : {}) });
+    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files, workRef: o.workRef, spoken: o.spoken } : { spoken: StewardHooks.currentTurnSpoken?.() }) });
     if (o.person && outcome.kind === 'failure') return stewardFail(outcome.code, outcome.message, { channel: 'steer', params: outcome.detail, status: outcome.status });
     if (o.person && outcome.body.ok !== true) return stewardFail(outcome.body.error.code, outcome.body.error.message, { channel: 'steer' });
     if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
@@ -130169,6 +130266,7 @@ Object.assign(StewardHooks, {
   // (既有 e2e 全部手工往 ctx 里塞 trigger,所以这个缺口一直没被照到。)
   // 补法放在 13g 的 stewardToolHandler 一处(42 个工具的唯一咽喉),它经本口取真值;
   // inflight 在回合本体开跑【前】同步认领、收尾时清空,所以工具循环期间它就是当前回合的那一个。
+  currentTurnSpoken: () => stewardRunnerRuntime.inflight?.spoken === true,
   currentTurnTrigger: () => (stewardRunnerRuntime.inflight ? String(stewardRunnerRuntime.inflight.kind || '') : ''),
   recoverWatchedThreads: stewardCatchUpAfterStart,   // 170-3:没做完的线程 + 上次收到了却没处理的事
   currentTurnContext: () => {
@@ -130201,7 +130299,8 @@ SessionExecutionHooks.revokeGrants = sessionId => { endThreadConsent(sessionId);
 
 // The one entry for the words of a person to a thread (155, 3.2), typed in the workbench or in the steward's column.
 //
-//   POST /api/chat/say  { sessionId, message, attachments?, mode?, asked?, whenIdle, ... }   (the rest: as /api/chat/stream)
+//   POST /api/chat/say  { sessionId, message, attachments?, mode?, asked?, spoken?, whenIdle, ... }   (the rest: as /api/chat/stream)
+//   spoken: the sentence was said, not typed (13ce). It stands at the message, and some buttons are asked about then (06i STEWARD_FINAL_PRESS)
 //
 // Where the words go is decided here by the state the thread is in at this moment. The page may be some seconds behind, so it
 // never chooses:
@@ -130245,14 +130344,14 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     finally { stewardLaunchingTurns.delete(sid); }
   }
   async function run() {
-    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, messageMeta: workRef === undefined ? undefined : { workRef }, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
+    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, messageMeta: saidMeta({ workRef, spoken: body.spoken }), expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
     if (await launched.registration) return {};
     const failed = await launched;
     return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '');   // no reason of its own: the page has a sentence for the code
   }
   // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
   const gone = () => res.destroyed === true || res.socket?.destroyed === true;
-  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, workRef, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
+  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, workRef, spoken: body.spoken === true, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
     launch: { stream, run, tell: () => ({ started: false }) }[body.whenIdle] });
 
   // Between the decision and the act the turn can end, ask something, or another one can begin. Then nothing was delivered:
@@ -138073,6 +138172,7 @@ const DesktopHands = (() => {
   let keeping = null, unkept = false;      // the writing of the file that is under way, and whether the last one failed
   let ended = Promise.resolve();           // until the turns of the last press have been told to stop
   let silent = '';                         // our component that is stopped, but whose file never came
+  let filed = 0;                           // `at` of the stop that surely stands in the file
 
   // A stop that nobody kept ends with the program that wrote it; the component clears such a file away itself. undefined: not known yet.
   // While a server runs it keeps every stop within a second. So this is about a file from before, and the number in it may belong to
@@ -138096,13 +138196,15 @@ const DesktopHands = (() => {
   // Only a file that was read is a stop. Only the button ends one, here or in another Ruyi with the same folder: when the file has gone in
   // any other way it is written again. Until then, mostly for less than a second, the components may act.
   let guessed = 0;                         // `at` of a stop that was made out of an answer (heard): the file of that press is older, when it can be read after all
-  function look() {
+  // `got`: { row } when it was read already (seen).
+  function look(got) {
     if (lifting) return stopped;
-    const row = read(stopFile()), over = row === undefined ? undefined : row === null || isOver(row);
+    const row = got ? got.row : read(stopFile()), over = row === undefined ? undefined : row === null || isOver(row);
     if (over === false) {
+      filed = Number(row.at);
       const person = row.why === 'person', other = !!note && Number(row.at) > 0 && Number(row.at) !== note.at && !(note.at === guessed && Number(row.at) < guessed);
       if (!row.kept) silent = '';
-      if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; }   // ours was lifted elsewhere, this is the next one
+      if (other && read(choiceFile())?.allowed === note.at) { stopped = note = null; lifts += 1; early = new WeakMap(); }   // ours was lifted elsewhere, this is the next one
       if (!stopped || stopped.why === 'person' && !person || !row.kept && other && (stopped.why === 'person' || !person)) pressed(row);
       else if (!row.kept || person !== (stopped.why === 'person')) keep();
       else note = row;   // as another Ruyi may have written it
@@ -138120,28 +138222,64 @@ const DesktopHands = (() => {
   // 13ce: the person said "stop". Mouse and keyboard are let go as when the person takes them: no turn ends, and the button lets Ruyi go on. Only
   // while something of ours has its hands there; otherwise the word was about the voice. The component sees the file before its next movement.
   // true: the file is there, so it is so.
-  async function quiet() {
-    if (look() || !inUse()) return false;
-    pressed({ why: 'person', said: true, key: '', at: Date.now() / 1000 });
-    await keeping;
-    return !unkept;
+  // The word can also come while the model still thinks about what it was just asked. Then the turns at work remember it: the first step one of them takes on
+  // the desktop within two minutes is not taken, and the stop stands. A turn that never gets there goes on, nothing is to be seen of it.
+  // The component goes by the file, and keep() waits until the disk has it, which takes a busy computer some tenths of a second: so it stands there first without.
+  // A reading that hangs is not waited for: then what is known counts, and nothing else is asked of that file now. → whether it has answered.
+  async function seen() {
+    let limit;
+    const got = hanging ? undefined : await Promise.race([readAside(stopFile()).then(row => ({ row })), new Promise(resolve => { limit = setTimeout(resolve, HANG_MS); })]);
+    clearTimeout(limit);
+    if (got) look(got);
+    return Boolean(got);
+  }
+  const atOnce = row => { const part = `${stopFile()}.${process.pid}.said`; try { fs.writeFileSync(part, JSON.stringify(row)); fs.renameSync(part, stopFile()); filed = row.at; } catch { /* keep() tries it again, and says so when it cannot */ } };
+  const EARLY_MS = 120000;
+  let early = new WeakMap();      // turn or helper -> when the word was said
+  // → { letGo, lifts, late }. late: the stop holds here, and after two seconds the disk still has not taken the file by which the component goes: nobody can
+  // say that it has let go. again: how often Ruyi had been allowed to go on when the word was said. The page says it once more when the thread has taken the sentence
+  // before it, and by then the person may have pressed the button.
+  async function quiet(again) {
+    let answers = await seen(); if (lifting) { await soon(lifting); answers = await seen(); }      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
+    const none = { letGo: false, lifts };
+    if (again !== undefined && again !== lifts) return none;
+    if (stopped) {
+      if (stopped.why !== 'person' || stopped.said) return none;
+      note = { ...note, said: true }; stopped = { ...stopped, said: true };      // the hands were touched before: now it is said as well, and only the button ends it
+      await soon(keeping); keep(); tell();
+    } else if (!inUse()) { for (const one of working()) early.set(one, now()); return none; } else {
+      const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
+      if (answers) atOnce(row);
+      pressed(row);
+    }
+    if (filed !== note?.at) await soon(keeping);
+    const there = !note || filed === note.at;
+    return { letGo: there, lifts, ...(there ? {} : { late: true }) };
+  }
+  const soon = work => Promise.race([Promise.resolve(work).catch(() => {}), pause(2000)]);      // the disk may hang
+  // 13k: a turn that the steward starts while the turn in which he heard the word still runs. The word was said to both.
+  function follows(sessionId, from) {
+    const one = turnSettlers.get(sessionId), at = early.get(turnSettlers.get(from));
+    if (one && at !== undefined) early.set(one, at);
   }
   const tell = news => { const share = shared(); told = JSON.stringify(share); RUYI_EVENTS.emit('desktop.hands', { stopped, share, ...news }); };
   // When it fails, the next look tries again.
   function keep() {
-    keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; }, error => {
+    const { at } = note || {};
+    keeping ||= atomicWriteJson(stopFile(), { ...note, kept: true }).then(() => { unkept = false; filed = at; }, error => {
       if (!unkept) logEvent({ kind: 'desktop_stop_not_kept', error: String(error?.code || error).slice(0, 200) });
       unkept = true;
     }).finally(() => { keeping = null; });
   }
   function pressed(row) {
     const why = row.why === 'person' ? 'person' : 'key', at = Number(row.at) || Date.now() / 1000;
+    const said = why === 'person' && (row.said === true || stopped?.said === true);      // what was said stays said when a touch of the mouse follows
     if (why === 'key' && given.desktop) void back('desktop');
     // The desktop was in Ruyi's hands, and a moment ago the last turn that used it has ended here: the person just goes on with their own work. Nothing has to
-    // be allowed again. Every other stop may belong to somebody else with the same folder: only the button ends it.
-    const idle = why === 'person' && row.said !== true && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
-    note = { ...row, why, at };
-    stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString(), ...(why === 'person' && row.said === true ? { said: true } : {}) };
+    // be allowed again, unless the person said "stop". Every other stop may belong to somebody else with the same folder: only the button ends it.
+    const idle = why === 'person' && !said && sharing() && now() - overAt < 5000 && !working().some(one => one?.usedDesktop) && !theirs(read(givenFile())?.desktop);
+    note = { ...row, why, at, ...(said ? { said } : {}) };
+    stopped = { why, key: String(row.key || '').slice(0, 40), at: new Date(at * 1000).toISOString(), ...(said ? { said } : {}) };
     if (!row.kept) keep();
     if (idle) { resume().catch(error => { logEvent({ kind: 'desktop_stop_not_lifted', error: String(error?.code || error).slice(0, 200) }); tell(); watch(); }); return; }
     tell(); watch();
@@ -138166,13 +138304,15 @@ const DesktopHands = (() => {
     return { turns, crews };
   }
   function lifted() {
-    stopped = note = null; lifts += 1;
+    stopped = note = null; lifts += 1; early = new WeakMap();
     if (held()) { users.clear(); void give(row => { if (row.desktop) row.desktop = mark(); }).catch(notGiven); }   // told to go on: what was handed over holds for the next turn
     tell();
   }
   async function lift() {
-    await keeping;
+    const was = note, another = () => Boolean(note) && (note.at !== was?.at || Boolean(note.said) !== Boolean(was?.said));      // stopped once more while the disk was waited for: that was not allowed
+    await keeping; if (another()) return;
     if (stopped) await choose(row => row || row === null || lastGoodConfig ? { ...row, ...chosen(lastGoodConfig), allowed: note.at } : row);
+    if (another()) return;
     const there = read(stopFile());   // somebody may have pressed again meanwhile: that is another stop, and the next look finds it
     if (!(there && note && !there.kept && Number(there.at) > note.at)) await fsp.rm(stopFile(), { force: true, maxRetries: 10, retryDelay: 50 });
     // It could not write its file, so it does not see that the file is gone either. The next call starts a new one.
@@ -138230,7 +138370,7 @@ const DesktopHands = (() => {
 
   // Reading the screen is not the hand on the mouse. A batch counts when one of its steps does; they may come as text, the component reads that too.
   function acts(tool, input) {
-    if (BRIDGED_STEP_LIST_ARGS.has(tool)) return [].concat(stewardExemptJsonArg(input?.[BRIDGED_STEP_LIST_ARGS.get(tool)]) || []).some(step => acts(step?.tool || step?.name, step?.args || step?.arguments));
+    if (BRIDGED_STEP_LIST_ARGS.has(tool)) return [].concat(stewardExemptJsonArg(input?.[BRIDGED_STEP_LIST_ARGS.get(tool)]) || []).some(step => step && acts(step.tool || step.name, stewardExemptStepInput(step)));
     if (tool === 'ocr_find_text') return input?.click === true;
     return ACC_DESKTOP_WRITE_TOOLS.has(tool) && tool !== 'message_box' && tool !== 'show_notification';
   }
@@ -138241,6 +138381,14 @@ const DesktopHands = (() => {
   function use(sessionId, runId) {
     for (const one of [activeAgentRuns.get(runId), turnOf(sessionId, runId)]) if (one) { one.usedDesktop = true; if (given.desktop) users.add(one); }
     watch();
+  }
+  // Before a step: was "stop" said when this turn had not touched the desktop yet?
+  function saidBefore(sessionId, runId) {
+    const mine = [activeAgentRuns.get(runId), turnOf(sessionId, runId)].filter(one => early.has(one));
+    if (!mine.some(one => now() - early.get(one) < EARLY_MS)) return;
+    for (const one of working()) early.delete(one);          // one word is one stop: after the button it is over
+    const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
+    if (!look()) { atOnce(row); pressed(row); }
   }
   // The server of a call. All that reach our desktop component are one, together with keyboard_send_keys of our own.
   const DESKTOP = 'desktop', serverOf = (name, config) => isDesktopComponentTool(name, config) ? DESKTOP : name.slice(0, name.lastIndexOf('__'));
@@ -138275,6 +138423,7 @@ const DesktopHands = (() => {
   function begin(sessionId, runId) {
     const mine = refusal() ? null : kept();
     if (mine) return mine;
+    saidBefore(sessionId, runId);
     const no = refusal();
     refused(sessionId, runId, DESKTOP, no);
     if (!no) use(sessionId, runId);
@@ -138308,11 +138457,12 @@ const DesktopHands = (() => {
     if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config)) return work(input);
     const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, who = (sessionId || '') + ' ' + (runId || '');
     // The settings as they are now: `ctx.config` is from the beginning of the turn. With one of the rules on nothing is done before they stand in the file.
-    if (strict()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
+    if (strict() || talks(lastGoodConfig) && speaks() || stands && !sharing()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
     const old = unsure() && (acts(bridge.toolName, input) || SHOWS.has(bridge.toolName)) && !refusal() && { ok: false, held_back: 'old_component',
       error: '用户要求先交出来才能动桌面(或正在演示),而装着的桌面控制没有说它懂这个规矩(多半是旧版),所以没有动。告诉用户更新桌面控制,或在「设置 → 通用 → 权限与安全」里关掉这一项。' };
     if (old) { wants(old, sessionId); return old; }
     if (!acts(bridge.toolName, input)) { const looked = await work(input); saw(who, looked); wants(looked, sessionId); return looked; }
+    saidBefore(sessionId, runId);
     const no = refusal(), since = lifts;
     if (no) { refused(sessionId, runId, DESKTOP, no); return no; }
     use(sessionId, runId);
@@ -138365,26 +138515,29 @@ const DesktopHands = (() => {
         who.helperDesktop.push(row.effect = { name, ok: false });
       calls.set(who, (mine || new Map()).set(id, row));
     }
+    saidBefore(session.id, runId);       // it has begun already: the component reads the file before it moves anything, and looks again while it acts
     use(session.id, runId);
   }
 
   // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
   let choosing = Promise.resolve();
-  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: config.desktopSharing === true, presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
+  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: holds(config), sharing_watch: talks(config) || undefined, presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
     // The two rules hold while this program runs: without it there is nobody whom the person could hand something, and other programs use the component, too.
-    ...(config.desktopSharing === true || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
+    ...(holds(config) || talks(config) || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
+  let stands, unwritten = false;           // the rule as the file has it, as far as it is known; whether the last writing failed
   const choose = change => (choosing = choosing.then(async () => {
-    if (!fs.existsSync(folder())) { if (!strict()) return; await fsp.mkdir(folder(), { recursive: true }); }      // the component makes it when it starts, and would find no rules in it
+    if (!fs.existsSync(folder())) { if (!strict()) { stands = false; return; } await fsp.mkdir(folder(), { recursive: true }); }      // the component makes it when it starts, and would find no rules in it
     let row = read(choiceFile());
     for (let i = 0; i < 5 && row === undefined; i++) { await pause(20); row = read(choiceFile()); }   // somebody has it for a moment
     const want = change(row);
     if (JSON.stringify(row) !== JSON.stringify(want)) await atomicWriteJson(choiceFile(), want);
-  }).catch(error => logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) })));
+    unwritten = false; if (want && 'sharing' in want) stands = want.sharing;
+  }).catch(error => { stands = undefined; if (!unwritten) logEvent({ kind: 'desktop_stop_key_not_written', error: String(error?.code || error).slice(0, 200) }); unwritten = true; }));
   const apply = config => config?.desktopStopKey ? choose(row => ({ ...row, ...chosen(config) })) : choosing;
   RUYI_EVENTS.subscribe(name => {
     if (name !== 'config.written') return;
     void apply(lastGoodConfig);
-    if (!sharing() && (ask || offer || given.desktop || given.windows.length || given.screen)) back('all').catch(notGiven);
+    if (!mayGive() && (ask || offer || given.desktop || given.windows.length || given.screen)) back('all').catch(notGiven);
     else if (told !== JSON.stringify(shared())) tell();
   });
 
@@ -138395,7 +138548,32 @@ const DesktopHands = (() => {
   let overAt = -Infinity;                  // when the desktop went back to the person because the work was over
   let told = '';                           // what the pages heard last by the event. Somebody who only reads the state changes nothing here
   const users = new Set();                 // the turns and helpers that have used the desktop since it was handed over
-  const stamp = () => Date.now() / 1000, sharing = () => lastGoodConfig?.desktopSharing === true;
+  const stamp = () => Date.now() / 1000;
+  // A word is misheard now and then, and a voice is no hand. So with live talk the rule holds for somebody who has not switched it on, too, but only while a turn
+  // runs in which the person has spoken: what was typed, and what runs at night, is not held up by the windows they have left. And only with a component that
+  // knows the rule: with an older one everything goes on as without it, and the settings say so (shared: old). Whoever has switched it on themselves has it always.
+  const talks = config => config?.liveTalk === true && config.newLook === true && config.desktopSharing !== true && config.desktopSharingInTalk !== false;
+  const speaks = () => working().some(one => one?.spoken === true);      // also a helper in the background that outlives the turn: 09 gives it the mark of its turn
+  const holds = config => config?.desktopSharing === true || talks(config) && DesktopHandsHooks.knowsSharing === true && speaks();
+  const sharing = () => holds(lastGoodConfig);
+  const mayGive = () => lastGoodConfig?.desktopSharing === true || talks(lastGoodConfig) && DesktopHandsHooks.knowsSharing === true;      // what waits for the person, and what they gave, outlasts the turn
+  // 10, a turn begins with a sentence that was said, and 13b, one is said into a turn that runs. The end of the last such turn is looked for: whatever ends it, the file is put back.
+  // And as long as the file says something else than what holds, it is written again. The words do not wait longer than three seconds for it.
+  let ending = null, heeding = false;
+  const heed = () => apply(lastGoodConfig).then(() => { if (told !== JSON.stringify(shared())) tell(); });
+  function mind() {
+    if (heeding) return;
+    if (stands !== sharing()) { heeding = true; void heed().finally(() => { heeding = false; }); } else if (!speaks()) { clearInterval(ending); ending = null; }
+  }
+  async function spoken(sessionId) {
+    const one = turnSettlers.get(sessionId);
+    if (!one || one.spoken) return;
+    one.spoken = true; stewardSpokenTurns.set(sessionId, (one.turnSeqAtStart || 0) + 1);
+    for (const live of activeAgentRuns.values()) if (live?.run?.sessionId === sessionId && live.run.turnSeq > one.turnSeqAtStart) live.spoken = true;      // those of this turn, and none of an earlier one
+    if (!ending) { ending = setInterval(mind, 300); ending.unref?.(); }
+    await Promise.race([ready(lastGoodConfig), pause(3000)]);
+    if (told !== JSON.stringify(shared())) tell();
+  }
   const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
   // A title comes from a page or a document: without characters that nobody sees or that turn the direction, and never without the name of the program.
   const clean = (text, most) => String(text || '').replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, most);
@@ -138414,7 +138592,9 @@ const DesktopHands = (() => {
   };
   let asking = null;
   async function ready(config) {
-    if (!strict()) return;
+    if (stands !== sharing()) await heed();      // the spoken turn has just ended, and this one does not go by its rule
+    const byVoice = !strict() && talks(lastGoodConfig) && speaks();
+    if (!strict() && !(byVoice && DesktopHandsHooks.knowsSharing === undefined)) return;
     await apply(lastGoodConfig);
     if (DesktopHandsHooks.knowsSharing === true) return;
     asking ||= (async () => {
@@ -138425,13 +138605,14 @@ const DesktopHands = (() => {
       if (said?.version) DesktopHandsHooks.knowsSharing = typeof said.stop_key?.sharing === 'boolean';
     })().catch(() => { /* then nobody knows, and nothing is done */ }).finally(() => { asking = null; });
     await asking;
+    if (byVoice) await heed();
   }
   // 07: the tools that a Claude Code thread must not have now, because it calls the component itself.
   const denied = () => unsure() ? [...ACC_DESKTOP_WRITE_TOOLS, ...SHOWS] : [];
   function shared() {
     const presenting = lastGoodConfig?.desktopPresenting === true;
-    const asked = ask || offer;
-    const row = !strict() ? { on: false, presenting } : { on: sharing(), presenting, ...(!sharing() ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
+    const asked = ask || offer, on = sharing() || mayGive() && Boolean(asked || given.desktop || given.windows.length || given.screen);
+    const row = !strict() && !on ? { on: false, presenting, ...(talks(lastGoodConfig) && DesktopHandsHooks.knowsSharing === false ? { old: true } : {}) } : { on, presenting, ...(!on ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
       ask: asked && { n: asked.n, what: asked.what, sessionId: asked.sessionId || '', ...(asked.window ? { window: named(asked.window) } : {}), ...(asked.screens ? { screens: asked.screens } : {}) } };
     return row;
   }
@@ -138503,7 +138684,7 @@ const DesktopHands = (() => {
   async function answered(body) {
     const what = String(body?.what || ''), asked = [ask, offer].find(one => one && one.n === body?.n);
     if (what === 'back') await back(['desktop', 'windows', 'screen'].includes(body.part) ? body.part : 'all');
-    else if (!asked || what !== 'no' && (what !== asked.what || !sharing())) return false;
+    else if (!asked || what !== 'no' && (what !== asked.what || !mayGive())) return false;
     else {
       const screen = what === 'screen' ? asked.screens.find(one => one.id === body.screen) : null;
       if (what === 'screen' && !screen || !['no', 'window', 'desktop', 'screen'].includes(what)) return false;
@@ -138544,7 +138725,7 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, spoken, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
 
 // Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.
@@ -139650,6 +139831,14 @@ const LiveTalk = (() => {
     return heard.sort((a, b) => rank(a) - rank(b))[0] || null;
   }
 
+  // What hears has died. Until it runs again nobody can say "stop", so it is not left to the next sentence to start it. One that keeps dying is started once in half a minute.
+  let revived = -Infinity;
+  ToolboxHooks.gone = async id => {
+    const config = await readConfig().catch(() => null);
+    if (!isOn(config) || ear(config)?.provider.id !== id || performance.now() - revived < 30000) return;
+    revived = performance.now(); await ToolboxHooks.ensureForProvider?.(id)?.catch(() => {});
+  };
+
   // Which signs are read like those of the name. A recognizer writes what it hears: 茹意, 如义.
   const known = new Map();
   function soundsOf(name) {
@@ -139812,7 +140001,8 @@ N  a new piece of work that none of them does
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/talk/quiet') {
-      send(res, json({ ok: true, letGo: await DesktopHandsHooks.quiet?.() === true }));
+      const again = (await readBody(req))?.lifts;
+      send(res, json({ ok: true, ...await DesktopHandsHooks.quiet?.(Number.isInteger(again) ? again : undefined) }));
       return true;
     }
     return LiveTalkHooks.handleLineRoutes ? LiveTalkHooks.handleLineRoutes(req, res, pathname) : false;   // 13cf
@@ -141691,7 +141881,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // 收紧到 default/plan 的线程(或交办卡/定时任务的请求级收紧)经 CLI 桥发来的 edit/exec 请求被静默放行。
     // 登记表上没有这个值(Kimi 等其它引擎)就按会话头 + 全局解析,仍比「只看全局」更紧或相等。
     const bridgeMode = cliThreadMode(reg, config);
-    const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});
+    const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {}, null, turnWasSpoken(reg?.session));
     // auto 档的低风险动作在原生引擎里已经不弹窗了,CLI 桥必须同口径 —— 否则同一个「全自动」在两个引擎
     // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
     // 回合中途改宽的同理:它是按改之前的档来问的(05a 已经告诉它,它不认的那几种由这里放行)。

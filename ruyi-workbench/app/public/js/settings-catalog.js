@@ -137,6 +137,8 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'liveTalkWay', type: 'select', level: 'basic', options: ['ask', 'live', 'box'], optionKeyPrefix: 'settings.catalog.talkWay.', fallback: 'ask', dependsOn: { key: 'liveTalk', equals: true } },
       { key: 'liveTalkName', type: 'text', level: 'basic', maxLength: 12, fallback: '如意', dependsOn: { key: 'liveTalk', equals: true } },
       { key: 'liveTalkUnnamed', type: 'select', level: 'basic', options: ['look', 'skip'], optionKeyPrefix: 'settings.catalog.talkUnnamed.', fallback: 'look', dependsOn: { key: 'liveTalk', equals: true } },
+      // 只管开口说的活（服务端 13by talks）。桌面控制是旧版、不懂这条规矩时，下面多一句话说明它暂时不管用。
+      { key: 'desktopSharingInTalk', type: 'toggle', level: 'basic', fallback: true, dependsOn: { key: 'liveTalk', equals: true }, status: 'desktopHands' },
       { key: 'liveTalkAloud', type: 'select', level: 'basic', options: ['results', 'none'], optionKeyPrefix: 'settings.catalog.talkAloud.', fallback: 'results', dependsOn: { key: 'liveTalk', equals: true } },
       { key: 'liveTalkService', type: 'select', level: 'basic', options: ['off', 'qwen', 'doubao'], optionKeyPrefix: 'settings.catalog.talkService.', fallback: 'off', dependsOn: { key: 'liveTalk', equals: true } },
     ],
@@ -874,6 +876,7 @@ export function fillSettingsCatalog({ doc = document, t, config, onSave, status 
     const node = doc.getElementById(catalogFieldId(field));
     if (!node) continue;
     if (field.status === 'semanticRuntime') paintSemanticStatus({ doc, t, config, status });
+    if (field.status === 'desktopHands') { const line = doc.getElementById(catalogFieldId(field) + '_status'), old = status?.desktopHands?.share?.old === true; if (line) { line.hidden = !old; line.textContent = old ? t('settings.catalog.desktopSharingInTalk.old') : ''; } }
     if (field.needs) showNeeded(doc, field, node, status);
     const met = catalogDependencyMet(field, config);
     node.disabled = !met;

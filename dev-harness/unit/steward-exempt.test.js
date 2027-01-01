@@ -236,8 +236,8 @@ for (const [group, commands] of Object.entries(HIT)) {
     return !(r && r.by === 'command_text' && r.category === category && typeof STEWARD_EXEMPT_CATEGORY_LABELS[category] === 'string');
   }).map(([cmd]) => cmd);
   ok(catWrong.length === 0, '⑥ ④ 六组各报自己的类别键，且每个键都有人话标签' + (catWrong.length ? ' → 不符: ' + catWrong.join(' | ') : ''));
-  ok(JSON.stringify(Object.values(STEWARD_EXEMPT_CATEGORY_LABELS)) === JSON.stringify(['删数据', '改系统', '装卸载', '对外发送', '推送远端', '访问外部网络', '关程序']),
-    '⑥ ④ 类别人话恰好七个（访问外部网络不属豁免，只走代批那几道闸）');
+  ok(JSON.stringify(Object.values(STEWARD_EXEMPT_CATEGORY_LABELS)) === JSON.stringify(['删数据', '改系统', '装卸载', '对外发送', '推送远端', '访问外部网络', '关程序', '花钱']),
+    '⑥ ④ 类别人话恰好八个（访问外部网络不属豁免，只走代批那几道闸）');
   const sw = stewardExemptReason('http_request', { method: 'POST', url: 'https://x.example' });
   ok(sw && sw.by === 'structured_write' && sw.category === 'outbound_send', '⑥ ④ 结构化对外写 -> structured_write / outbound_send');
   ok(stewardExemptReason('script_run', { command: 'npm test' }) === null && stewardExemptReason('script_run') === null,
@@ -343,8 +343,8 @@ for (const [group, commands] of Object.entries(HIT)) {
     return JSON.stringify(first) !== JSON.stringify(r) || (h.hits.length > 0) !== stewardToolPermanentlyExempt(name, input);
   });
   ok(eqDrift.length === 0, `⑦ ${shapes.length} 个样本上 hits[0] ≡ stewardExemptReason、hits 非空 ≡ 布尔判据` + (eqDrift.length ? ' → 漂移: ' + brief(eqDrift.slice(0, 3)) : ''));
-  ok(JSON.stringify(LABELS) === JSON.stringify({ delete_data: '删数据', system_change: '改系统', install: '装卸载', outbound_send: '对外发送', push_remote: '推送远端', network: '访问外部网络', close_program: '关程序' }),
-    '⑦ 七个类别键与人话标签逐字节不变');
+  ok(JSON.stringify(LABELS) === JSON.stringify({ delete_data: '删数据', system_change: '改系统', install: '装卸载', outbound_send: '对外发送', push_remote: '推送远端', network: '访问外部网络', close_program: '关程序', spend_money: '花钱' }),
+    '⑦ 八个类别键与人话标签逐字节不变');
 
   // tier 口径单点：read/edit 只看名字，其余带 input。
   const probe = { command: 'git push' };

@@ -5208,7 +5208,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') { activeChildren.get(session.id)?.handOver?.(session); previousOwner.cancel('superseded'); }   // 05: what was put in there
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef !== undefined ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef !== undefined || body.messageMeta?.spoken ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -5231,7 +5231,7 @@ async function runSessionTurn(input) {
     },
   };
   recordSessionExecutionOwner(session.id, settleEntry);
-  ownSettleEntry = settleEntry;
+  ownSettleEntry = settleEntry; if (body.messageMeta?.spoken === true || previousOwner?.spoken || overtaken.some(words => words.meta?.spoken === true)) void DesktopHandsHooks.spoken?.(session.id);   // 13by: for this turn the windows are the person's
   let turnError = '';
   let privacySettingsResult = null;
   // 116h(27 号文 §3.1 116h 行):线程间仲裁的凭据。开关关 / 管家会话时下面那个分支根本不进,
@@ -5761,7 +5761,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
-      messageMeta: typeof body.stillThere === 'function' && body.workRef !== undefined ? { workRef: body.workRef } : undefined,
+      messageMeta: typeof body.stillThere === 'function' ? saidMeta(body) : undefined,
       sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,

@@ -770,10 +770,13 @@ function stewardLaunchTurn(input, tool) {
   // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
   let own = null, told = null, earlyError = false;
   const tell = value => { if (!told) told = { value }; registered(told.value); };
-  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, callerHolds: () => input.byUser === true && !told, onEvent: event => {
+  // 用户对管家开口说的话,由管家转到线程里,在那条线程里也还是说出来的。
+  const meta = input.byUser === true ? input.messageMeta : { ...(input.messageMeta || { origin: 'steward', tool: String(tool || '') }), ...(StewardHooks.currentTurnSpoken?.() ? { spoken: true } : {}) };
+  const drive = () => runSessionTurn({ ...input, messageMeta: meta, outcomeMeta, callerHolds: () => input.byUser === true && !told, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
+      if (input.byUser !== true) DesktopHandsHooks.follows?.(launchSid, STEWARD_SESSION_ID);      // 13by: 「停」 was said while he was still at it
       own = execution && typeof execution === 'object' ? {
         execution: { ...execution }, rewindTargetTurnSeq: (Number(event.session.turnSeq) || 0) + 1,
       } : null;
@@ -1751,7 +1754,7 @@ async function stewardImplThreadNote(args, ctx, config) {
   }
 
   if (activeChildren.has(sessionId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
-  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text });
+  const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text, spoken: StewardHooks.currentTurnSpoken?.() === true });
   // 核心的两种"没成"(apiFailure 形态的 400/409 与裸 json 的 {ok:false,error}) 归一成同一个稳定信封:
   // 对模型来说它们是同一件事 —— 现在没法把这句话插进去,别重试。
   if (outcome.kind === 'failure' || !(outcome.body && outcome.body.ok === true)) {

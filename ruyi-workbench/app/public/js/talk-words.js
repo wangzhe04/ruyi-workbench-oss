@@ -5,23 +5,31 @@
 
 export const bare = text => String(text || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
-// 停, and what 停 was written as (measured: 听 挺 婷婷 Ting). 停车场, 停机时间, 挺好的 are something else: there more follows.
-const STOP = '^(?:先|快|你)?(?:'
-  + '[停听挺厅婷庭廷亭]{1,5}|(?:ting){1,5}'
-  + '|[停听](?:一|1)?下(?:来|子)?|停[住止掉]|[停听]一[停听]|打住|住[口嘴]|闭嘴|安静(?:一下|点)?|等(?:一)?等|等(?:一)?下|慢着'
+// 停, and everything else with which one stops somebody whose hands are at work. Alone, or before a pause (等一下，把标题改短): 停车场, 停机时间 and 别动那个文件夹 are something else.
+// Rather one stop too many than one too few: a wrong one costs a press, a missed one costs what the hands do meanwhile.
+const LIKE = '听挺厅婷庭廷亭', NOT = '(?:先|快|都|你)*(?:别|不要|不许|不准|甭)(?:再|乱)?(?:(?:动|弄|点|按|碰|搞|敲)(?:手|它)?了?|(?:写|打|打字|做|干)了)', END = '(?:吧|了|啊|呀|啦|哦|please|now)?';
+const STOP = '^(?:先|快|你)?(?:'      // the longer ones first: 停手把表格关掉 begins with 停手
+  + '停(?:一|1)?下(?:来|子)?|[停住收]手|停[住止掉]|停一停|暂停(?:一下)?|打住|住[口嘴]|闭嘴|安静(?:一下|点)?|稍等(?:一下)?|等(?:一)?等|等(?:一)?下|慢着'
   + '|(?:别|不要|不用|甭)(?:再)?(?:念|说|讲|读)(?:了)?|够了'
-  + '|(?:stop){1,4}|stopit|stoptalking|stopreading|bequiet|quiet|silence|shutup|holdon|enough|ストップ|スト)'
-  + '(?:吧|了|啊|呀|啦|哦|please|now)?';
-const STOPS = new RegExp(STOP + '$', 'u'), STOP_FIRST = new RegExp(STOP + '\\s*', 'iu'), ALIKE = /^(?:[听挺厅婷庭廷亭]+|(?:ting)+)\s*$/iu;
-export const saysStop = text => STOPS.test(bare(text));
-// 等一下，把标题改短 -> 把标题改短. '' when there is nothing else in it, the whole text when it does not begin with a stop.
+  + '|(?:stop){1,4}|stopit|stoptalking|stopreading|bequiet|quiet|silence|shutup|holdon|enough|pause|freeze|dontmove|donttouch(?:it|that|anything)?|handsoff|ストップ|スト'
+  + `|[${LIKE}]{0,4}停[停${LIKE}]{0,4}(?![车机电产业留顿用牌靠泊工课火]))` + END;
+const STOPS = new RegExp(STOP + '$', 'u'), NOTS = new RegExp(`^${NOT}${END}$`, 'u'), STOP_FIRST = new RegExp(STOP + '\\s*', 'iu');
+// What the recognizer also makes of 停 and 住手 (measured: 听 挺 婷 婷婷 平 平下 Ting Ping 停ing 平ing 助手 T; of 别动: 别懂 别走 别躲). That may as well be a word, so it counts only while something of Ruyi reads aloud or works.
+const MAYBE = new RegExp(`^(?:先|快|你)?(?:[${LIKE}]{1,5}|[停平${LIKE}]{0,4}(?:[tp]?ing){1,5}|[${LIKE}平](?:一|1)?下(?:来|子)?|听一[停听]|平|助手|t|别[懂冻洞走躲])${END}$`, 'u');
+// atWork: something of Ruyi reads aloud or works now.
+export const saysStop = (text, atWork = false) => { const said = bare(text); return STOPS.test(said) || NOTS.test(said) || atWork && MAYBE.test(said); };
+const CLAUSE = /^([^，。,.!！?？;；、…—～~\n]+)[，。,.!！?？;；、…—～~\s]+/u;
+// Does it begin with a stop, with a pause after it or nothing? What may as well be a word counts only alone: 听一下，看看有没有杂音 is a sentence.
+export const stopsFirst = (text, atWork = false) => { const line = String(text || '').trim(), part = CLAUSE.exec(line); return saysStop(line, atWork) || Boolean(part) && saysStop(part[1]); };
+// 等一下，把标题改短 -> 把标题改短. '' when there is nothing else in it, the whole text when it does not begin with a stop, and also when what follows belongs to
+// the word itself: 别动，那个文件夹我自己来 without its beginning would ask for the opposite.
 // known: a stop with a pause after it was heard already, so it counts without a mark, too.
-export function afterStop(text, known = false) {
+export function afterStop(text, known = false, atWork = false) {
   let rest = String(text || '').trim();
-  if (saysStop(rest)) return '';
-  for (let part; (part = /^([^，。,.!！?？;；、\n]+)[，。,.!！?？;；、\s]+/u.exec(rest)) && saysStop(part[1]);) { rest = rest.slice(part[0].length).trim(); known = false; if (saysStop(rest)) return ''; }
+  if (saysStop(rest, atWork)) return '';
+  for (let part; (part = CLAUSE.exec(rest)) && saysStop(part[1], known && atWork) && !NOTS.test(bare(part[1]));) { rest = rest.slice(part[0].length).trim(); known = false; if (saysStop(rest, atWork)) return ''; }
   const head = known ? STOP_FIRST.exec(rest)?.[0] || '' : '';
-  return head && !ALIKE.test(head) ? rest.slice(head.length).replace(/^[\s\p{P}]+/u, '') : rest;      // 听说… is no 停 with something after it
+  return head ? rest.slice(head.length).replace(/^[\s\p{P}]+/u, '') : rest;
 }
 
 // name: as it was chosen. sounds: { signs: ['如茹…', '意义…'], latin: 'ruyi' } (13ce soundsOf). -> null | { rest }
@@ -61,6 +69,13 @@ function calledAt(text, { name, sounds, near = false }) {
   return { rest: after.replace(/^[\s\p{P}\p{S}]+/u, '').trim(), sure };
 }
 
+// 如隐停, 如影婷, 如it婷: the name with one sign wrong, and a stop right behind it. For the same moments as what may be a stop (atWork).
+export function nearlyCalledStop(text, { name = '', sounds = {} } = {}) {
+  const said = [...bare(text)], wanted = [...bare(name)], right = wanted.map((sign, i) => said[i] === sign || String(sounds.signs?.[i] || '').includes(said[i] || ' ')), rest = at => saysStop(said.slice(at).join(''), true);
+  if (wanted.length < 2 || said.length <= wanted.length || /^如[何果今此同期]/u.test(bare(text))) return false;
+  const signs = bare(text).replace(/[a-z]+/gu, '');
+  return right.filter(Boolean).length >= wanted.length - 1 && rest(wanted.length) || right[0] && signs.length < said.length && saysStop([...signs].slice(1).join(''), true);
+}
 // A file name is written the way it is written, not the way it is said: report点xlsx.
 export const written = text => text.replace(/([a-z0-9_)-])\s?点\s?(?=(?:xlsx?|docx?|pptx?|pdf|csv|json|txt|md|html?|css|js|ts|py|png|jpe?g|svg|zip|mp[34]|com|cn|org)(?![a-z]))/giu, '$1.');
 
@@ -90,6 +105,8 @@ function echoes(said, own) {
 // While an action waits for a yes. A yes is never given by voice, it only shows the card; a plain no counts.
 export const YES = /^(?:(?:好|行|可以|是(?!对)|对|嗯|允许|同意|批准|确认|确定|没问题|去吧|来吧|都?(?:删|发|付|交|提交|执行|运行|继续|做(?![好完]))(?:除|送|款)?|yes|yeah|yep|ok(?:ay)?|sure|allow|approve|goahead|goforit|doit|confirm|deleteit|sendit)(?:吧|了|啊|呀|的|掉|它|please)*)+$/u;
 const NO = /^(?:不|不行|不要|不用|不可以|不允许|不同意|别|先别|先不|算了|取消|拒绝|(?:不|别|不要|先别|先不)(?:删|发|付|交|提交|执行|运行|做|动)(?:除|送|款)?|no|nope|dont|donot|cancel|deny|reject|never|leaveit)(?:吧|了|啊|呀|它|掉|please|thanks)*$/u;
+// What one says to somebody who asked for a window or the mouse.
+export const handsOver = text => /^(?:那就?|好的?|行|可以|都|全)*(?:交给(?:你|如意|它)|给(?:你|如意|它)用?|你(?:来|拿去)?用|拿去用|借给?你|yougoahead|goahead|takeit|handover)(?:吧|了|用|啊)*$/u.test(bare(text));
 export const saysYes = text => YES.test(bare(text));   // 13p1 has the same list for what is said to the steward
 export const saysNo = text => NO.test(bare(text));
 // While a sentence waits to go to a thread that is not in view.

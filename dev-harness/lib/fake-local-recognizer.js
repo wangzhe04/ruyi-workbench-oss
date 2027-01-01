@@ -8,9 +8,12 @@
 // FAKE_REC_FULL: the graphics card has no room (docs/11 of the toolbox): X-Ruyi-No-Room 'refuse' gets 503 no_room. This file starts no process.
 const http = require('node:http'), crypto = require('node:crypto'), fs = require('node:fs');
 const text = process.env.FAKE_REC_TEXT || 'heard', redirect = process.env.FAKE_REC_REDIRECT || '';
-const name = process.env.FAKE_REC_NAME || 'fake-local-recognizer', asked = new WeakSet(); let clips = 0;
+const name = process.env.FAKE_REC_NAME || 'fake-local-recognizer', asked = new WeakSet(); let clips = 0, hangs = false;
 const server = http.createServer((req, res) => {
   const answer = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+  if (req.url === '/die') process.exit(3);       // it crashes
+  if (req.url === '/hang') hangs = true;         // it is there and says nothing any more
+  if (hangs) return;
   if (req.url === '/health') asked.add(req.socket);
   if (req.url === '/health' && process.env.FAKE_REC_HANGUP) res.setHeader('connection', 'close');
   if (req.url === '/health' && clips && process.env.FAKE_REC_ODD) return answer(200, process.env.FAKE_REC_ODD === 'long' ? { pad: 'x'.repeat(100000), ok: true, component: name, version: '1.0.0' } : { ok: false, loading: true });

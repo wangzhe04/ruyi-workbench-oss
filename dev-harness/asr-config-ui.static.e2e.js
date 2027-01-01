@@ -257,7 +257,7 @@ assert.match(src05, /const realOut = chatAudio \? pick\('completion_tokens', 'ou
   const fn = src05.slice(src05.indexOf('async function transcribeAudioViaProvider('));
   const body = fn.slice(0, fn.indexOf('\n}\n') + 3);
   assert.ok(body.includes("const speech = speechService(provider), base = providerServiceUrl(speech, '');"), '05: 目标 URL 只来自配置（⑦c）');
-  assert.equal((body.match(/AbortSignal\.timeout\(120000\)/g) || []).length, 1, '05: 120s 超时只有一处（⑦c 两协议共用）');
+  assert.equal((body.match(/AbortSignal\.timeout\(/g) || []).length, 1, '05: 超时只有一处（⑦c 两协议共用）'); assert.match(body, /: 120000;/, '除了说话时用的本机识别（它几百毫秒就答，卡住要早点知道），都是 120s');
   // 2026-10 工具走查重钉:成功体上限放到 4MB(长录音的转写 JSON 修前被 8KB 拦腰截断),错误体仍是 8KB —— 还是只有一处。
   assert.equal((body.match(/const bodyCap = upstream\.ok \? 4 \* 1024 \* 1024 : 8192;/g) || []).length, 1, '05: 回体上限只有一处,错误体 8KB / 成功体 4MB（⑦c）');
   assert.equal((body.match(/if \(upstreamText\.length > bodyCap\) upstreamText = upstreamText\.slice\(0, bodyCap\);/g) || []).length, 1, '05: 回体上限只裁一处（⑦c）');

@@ -10361,6 +10361,8 @@
         "STEWARD_EXEMPT_TAINT_CATEGORIES",
         "STEWARD_EXEMPT_TOOL_PATTERNS",
         "STEWARD_EYES_CHARS",
+        "STEWARD_FINAL_ASKED",
+        "STEWARD_FINAL_PRESS",
         "STEWARD_GOES_OUT",
         "STEWARD_GOES_TO",
         "STEWARD_GOES_TO_CODE",
@@ -10444,6 +10446,7 @@
         "buildStewardDigestLine",
         "deriveStewardThreadState",
         "isStewardToolName",
+        "saidMeta",
         "stewardActConfirmSpec",
         "stewardAsksYou",
         "stewardAsksYouForThread",
@@ -10475,6 +10478,7 @@
         "stewardExemptCommandInput",
         "stewardExemptDelegationVerdict",
         "stewardExemptExcerpt",
+        "stewardExemptFinalPress",
         "stewardExemptHits",
         "stewardExemptIndirectConstruction",
         "stewardExemptInnerCalls",
@@ -10485,6 +10489,7 @@
         "stewardExemptReason",
         "stewardExemptRiskNote",
         "stewardExemptScanInput",
+        "stewardExemptStepInput",
         "stewardExemptStructuredClose",
         "stewardExemptStructuredDelete",
         "stewardExemptStructuredWrite",
@@ -10514,6 +10519,10 @@
         "stewardPermissionTarget",
         "stewardPersonsOwn",
         "stewardPlaybookMissingInputs",
+        "stewardPressedLabel",
+        "stewardPressedWords",
+        "stewardPresses",
+        "stewardPressesByName",
         "stewardRight",
         "stewardRightsLevel",
         "stewardRightsShown",
@@ -10556,6 +10565,8 @@
         "stewardSingleDeleteLeafTexts",
         "stewardSingleDeleteLocate",
         "stewardSingleDeleteTest",
+        "stewardSpokenPress",
+        "stewardSpokenTurns",
         "stewardStateLabel",
         "stewardStoppedRefusal",
         "stewardStoppedTarget",
@@ -10588,6 +10599,7 @@
         "threadOriginOf",
         "threadVisible",
         "turnResultStopped",
+        "turnWasSpoken",
         "waitReasonFor"
       ],
       "requires": [
@@ -14592,6 +14604,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardSpokenPress",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardToolPermanentlyExempt",
           "kinds": [
             "call"
@@ -15832,6 +15851,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnWasSpoken",
           "kinds": [
             "call"
           ]
@@ -17188,6 +17214,13 @@
           "symbol": "stopSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -20072,6 +20105,13 @@
           "symbol": "SemanticRuntimeTransportProof",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "saidMeta",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -26300,6 +26340,13 @@
           ]
         },
         {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnWasSpoken",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -29489,6 +29536,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -30049,6 +30103,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "saidMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
             "read"
@@ -30346,6 +30407,13 @@
           "symbol": "dataRootAliases",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -33582,6 +33650,13 @@
           "symbol": "dataRootAliases",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -39253,6 +39328,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -40831,6 +40913,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "saidMeta",
           "kinds": [
             "call"
           ]
@@ -46766,7 +46855,21 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptStepInput",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSpokenTurns",
           "kinds": [
             "read"
           ]
@@ -48102,6 +48205,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "readBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -48154,6 +48264,13 @@
           "symbol": "logEvent",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "ToolboxHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -49458,6 +49575,13 @@
         {
           "provider": "06f-autonomy-grants.js",
           "symbol": "consumeGrant",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnWasSpoken",
           "kinds": [
             "call"
           ]

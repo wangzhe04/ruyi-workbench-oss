@@ -22,7 +22,7 @@ function backend(t, kind = 'openai') {
   const c = vm.createContext({ require, fs, fsp, path, Buffer, Date, crypto: require('node:crypto'), paths: { uploads }, activeChildren: regs, STEER_QUEUE_MAX: 12, STEER_TEXT_MAX: 32000,
     safeSessionId: s => /^sess_\w+$/.test(String(s)) ? s : '', nowIso: () => new Date().toISOString(),
     saveSession: async () => {}, hasPendingQuestionForSession: () => false,
-    writeToChild: (sid, envelope) => { writes.push(envelope); return true; }, logEvent() {},
+    writeToChild: (sid, envelope) => { writes.push(envelope); return true; }, logEvent() {}, DesktopHandsHooks: {},
   });
   const bridge = read('03-bridge-guard.js');
   vm.runInContext(functionBlock(read('00-boot.js'), 'makeId') + '\n' + read('04-visual-pipeline.js') + '\n' + functionBlock(bridge, 'pathWithinRoot') + '\n' +
@@ -30,10 +30,24 @@ function backend(t, kind = 'openai') {
     functionBlock(read('07-autonomy.js'), 'steerQueueFull') + '\n' + functionBlock(read('01-config.js'), 'buildUserEnvelope') + '\n' + steering + '\n' +
     functionBlock(read('07-autonomy.js'), 'drainSteerQueue') + '\n' + functionBlock(read('02c-turn-segments.js'), 'createTurnSegmentBuilder'), c);
   reg.onEvent = event => events.push(event);
-  vm.runInContext(functionBlock(bridge, 'buildDeliveryRevisionPrompt') + '\n' + functionBlock(read('05b-cli-turn-prep.js'), 'unheardWords'), c);
+  vm.runInContext(functionBlock(read('06i-steward-core.js'), 'saidMeta') + '\n' + functionBlock(bridge, 'buildDeliveryRevisionPrompt') + '\n' + functionBlock(read('05b-cli-turn-prep.js'), 'unheardWords'), c);
   reg.buildSteerAttachmentPrompt = (files, meta) => c.buildAttachmentPrompt(files) + c.buildDeliveryRevisionPrompt(meta);
   return { c, reg, session, regs, attachment, events, writes };
 }
+
+test('a sentence that was said is marked where it stands, in both engines, and a typed one is not', async t => {
+  for (const kind of ['openai','claude']) {
+    const h = backend(t,kind);
+    for (const [text, spoken] of [['typed', undefined], ['said', true], ['not a mark', 'yes']]) await h.c.steerSessionCore({ sessionId:h.session.id, text, spoken });
+    if (kind === 'openai') await h.c.drainSteerQueue(h.reg,h.session,h.reg.onEvent);
+    assert.deepEqual(h.session.messages.map(row => row.meta?.spoken), [undefined, true, undefined], kind);
+  }
+});
+
+test('what is said into a turn marks it first; a turn that has ended meanwhile does not get the words', async t => {
+  const h = backend(t), log = []; h.c.DesktopHandsHooks = { spoken: async id => { log.push(id); h.regs.delete(id); } };
+  const out = await h.c.steerSessionCore({ sessionId: h.session.id, text: 'said', spoken: true }); assert.deepEqual(log, [h.session.id]); assert.equal(h.reg.steerQueue.length, 0); assert.notEqual(out.body?.ok, true);
+});
 
 test('a work reference survives a stop or an unreadable attachment without rewriting the words', async t => {
   const workRef = { ref:'rlink:' + 'c'.repeat(32) + ':2', name:'Wave', number:3, version:2 };

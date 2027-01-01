@@ -61,7 +61,7 @@ process.env.RUYI_HOME = path.join(root, 'data');
 process.env.WIN_CLAUDE_WORKBENCH_HOME = process.env.RUYI_HOME;
 fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
 const { loadServerInternals } = require('../lib/server-internals');
-const BASE = ['nativeToolGate', 'isSensitiveDataPath', 'stewardToolPermanentlyExempt', 'stewardExemptReason', 'stewardExemptHits', 'stewardAutoAskReason', 'toolIsRevertible', 'STEWARD_EXEMPT_CONTENT_GROUPS'];
+const BASE = ['permissionExemptCategories', 'nativeToolGate', 'isSensitiveDataPath', 'stewardToolPermanentlyExempt', 'stewardExemptReason', 'stewardExemptHits', 'stewardAutoAskReason', 'toolIsRevertible', 'STEWARD_EXEMPT_CONTENT_GROUPS', 'turnWasSpoken', 'saidMeta'];
 let I;
 // 反向验证:修前没有这几样,一层一层退。
 for (const more of [['stewardAutoAskSensitiveKind', 'stewardDataRootPatterns', 'stewardHelperPlace'], ['stewardAutoAskSensitiveKind', 'stewardDataRootPatterns'], ['stewardAutoAskSensitiveKind'], []]) {
@@ -718,6 +718,42 @@ describe('[E] 3.1 走查:智能自动下删单个文件也停下来问(P0)', () 
     assert.equal(I.nativeToolGate('auto', 'edit', 'file_delete', { path: 'notes.md' }), 'allow');
     assert.equal(I.toolIsRevertible('file_delete'), true, '名字级承诺;超限的那一类在执行点就不删,不会落成「撤不回的删除」');
     assert.equal(I.nativeToolGate('default', 'edit', 'file_delete', { path: 'notes.md' }), 'ask', '每步都问档照旧问');
+  });
+  it('4.0:在别的程序里按按钮,两栏 —— 没了就没了和花钱的哪一回合都先问;删除、发送、提交只有开口说的那一回合先问', () => {
+    const tool = name => 'ai-computer-control__' + name, gate = (name, input, spoken, mode = 'auto') => I.nativeToolGate(mode, 'exec', tool(name), input, null, spoken);
+    const ways = name => [['ui_step', { window: '记事本', name }], ['ui_step', { name, action: 'invoke' }], ['ui_invoke', { action: 'click', name }], ['ocr_click', { text: name }], ['ocr_find_text', { text: name, click: true }], ['browser_click', { text: name }], ['browser_click', { selector: '#go', text: name }],
+      ['batch_actions', { actions: [{ tool: 'ui_step', args: { name } }] }], ['batch_actions', { actions: [{ tool: 'ui_step', args: { name }, arguments: { action: 'focus' } }] }], ['macro_run', { steps: [{ tool: 'ui_step', args: {}, arguments: { name } }] }]];
+    const always = { 不保存: 'delete_data', '不保存(N)': 'delete_data', 清空回收站: 'delete_data', 永久删除: 'delete_data', "Don't Save": 'delete_data', Discard: 'delete_data', 'Empty Recycle Bin': 'delete_data', 'Delete permanently': 'delete_data', 付款: 'spend_money', 立即购买: 'spend_money', 'Pay now': 'spend_money', 'Place order': 'spend_money' };
+    const spoken = ['删除', '移除', '发送', '提交', '发布', 'Delete', 'Remove', 'Send', 'Submit'];
+    for (const [name, category] of Object.entries(always)) for (const [what, input] of ways(name)) {
+      assert.deepEqual([gate(what, input, false), gate(what, input, true)], ['ask', 'ask'], `${what} ${name}`);
+      assert.deepEqual(I.stewardExemptHits(tool(what), input).hits[0], { by: 'structured_press', category, floor: true }, `${what} ${name}:管家不代批`);
+    }
+    for (const name of spoken) for (const [what, input] of ways(name)) {
+      assert.deepEqual([gate(what, input, false), gate(what, input, true)], ['allow', 'ask'], `${what} ${name}`);
+      assert.deepEqual(I.stewardExemptHits(tool(what), input).hits, [], `${what} ${name}:管家照权限那张表`);
+    }
+    for (const name of [...Object.keys(always), ...spoken]) assert.deepEqual([gate('ui_step', { name }, true, 'bypass'), gate('ui_step', { name }, false, 'default')], ['allow', 'ask'], '别的档照旧 ' + name);
+    for (const [answers, want] of [['Permanently delete these documents?', ['ask', 'ask']], ['要永久删除这 3 个文件吗？', ['ask', 'ask']], ['Delete this file?', ['allow', 'ask']], ['删除', ['allow', 'ask']], ['要覆盖吗', ['allow', 'ask']], ['Save changes?', ['allow', 'allow']]])
+      for (const which of [{ name: '是' }, { automation_id: '6' }]) assert.deepEqual([gate('ui_step', { ...which, answers }, false), gate('ui_step', { ...which, answers }, true)], want, answers);
+    const began = performance.now(); for (const name of ['1'.repeat(200000), '$' + '9'.repeat(200000), 'pay ' + 'with x it '.repeat(60) + '!', '删除' + '所有'.repeat(5000), 'delete ' + 'all '.repeat(5000) + 'x']) gate('ui_step', { name }, true); assert.ok(performance.now() - began < 500, `${performance.now() - began} ms`);
+    assert.deepEqual(['付款', 'Send'].map(name => I.permissionExemptCategories(tool('ui_step'), 'exec', { name })), [{ exemptCategories: ['spend_money'], onlyPerson: true }, {}], '卡片据此不再说管家可能代为决定');
+    for (const name of ['不保存并关闭', '放弃更改', '清空聊天记录', '永久删除此文件', '立即支付 ¥128.00', '支付(¥20)', '确认付款', '去结算', '提交订单', 'Don’t save', 'Discard changes', 'Empty trash…', 'Permanently delete 3 items', 'Pay $20.00 now', 'Confirm and pay', 'Place your order', '支付20元', '支付 20 元', '确认并支付', '确认下单并支付', '清空所有数据', '永久删除 3 个项目', 'Confirm your order', 'Pay & Continue', 'Order', 'Format the drive', 'Send money']) assert.equal(gate('ui_step', { name }, false), 'ask', name);
+    for (const name of ['删除(D)', '删除所选', '确认删除', '立即发送', '发送给张伟', '提交申请', 'Delete selected items', 'Send to Ada', 'Post comment', '删除全部文件', 'Send & close', 'OK, Post']) assert.deepEqual([gate('ui_step', { name }, false), gate('ui_step', { name }, true)], ['allow', 'ask'], name);
+    for (const name of ['保存', '取消', '确定', '是', '删除线', '发件箱', '查找和替换', 'Save', 'Sender', 'Payments', '支付宝', '购买记录', '转账记录', '清空筛选', '付款方式', '我的订单', '提交记录', '退款政策', 'Insert empty line', 'Format', 'Payment method', 'Order history', 'Delete key', 'Remove filter']) assert.equal(gate('ui_step', { name }, true), 'allow', name);
+    for (const input of [{ name: '清空原因', action: 'set_value', text: '重复了' }, { name: '发送时间', action: 'expand' }, { name: '姓名', action: 'set_value', text: '不保存' }]) assert.equal(gate('ui_step', input, true), 'allow', JSON.stringify(input));
+    for (const [what, input] of [['ocr_find_text', { text: '付款' }], ['ocr_find_text', { text: '付款', click: false }], ['ocr_click', { text: '付款', return_candidates: true }]]) assert.equal(gate(what, input, true), 'allow', what + ':只看不点');
+    assert.equal(gate('ui_step', { name: '是(Y)', answers: '永久删除' }, false), 'ask', '「是」答的是什么,桌面控制要它说出来'); assert.equal(gate('ui_step', { name: '否', answers: '不保存' }, false), 'ask');
+    // 没把这种按钮的名字说全,桌面控制不按(utils/final.py 的 WORDS):这里认的,那边都认。
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control', 'src', 'ai_computer_control', 'utils', 'final.py'), 'utf8');
+    const there = new RegExp([.../WORDS = re\.compile\(([\s\S]*?), re\.IGNORECASE\)/.exec(source)[1].matchAll(/r"([^"]*)"/g)].map(row => row[1]).join(''), 'i');
+    for (const name of [...Object.keys(always), ...spoken, '支付20元', '确认并支付', '清空所有数据', 'Confirm your order', 'Pay & Continue', 'Order', 'Format volume', 'Format the drive', 'Send money', 'OK, Post', '抹掉', '充值', '续费', '退款', 'Wipe', 'Order now', 'Renew', 'Refund', 'Top up', 'Complete purchase', 'Transfer money', 'Submit order']) assert.match(name, there, name);
+  });
+  it('4.0:开口说的话盖在那一句上;开头打字、中途插一句说的,也算说的;上一回合的不算', () => {
+    const typed = { role: 'user', turnSeq: 3 }, said = { ...typed, meta: { spoken: true } }, answer = { role: 'assistant', turnSeq: 3 };
+    for (const [messages, want] of [[[said], true], [[typed, answer], false], [[typed, answer, { ...said, steered: true }], true], [[{ ...said, turnSeq: 2 }, typed, answer], false], [[], false]]) assert.equal(I.turnWasSpoken({ turnSeq: 3, messages }), want, JSON.stringify(messages));
+    assert.equal(I.turnWasSpoken(null), false);
+    assert.deepEqual([I.saidMeta({}), I.saidMeta({ spoken: 'yes' }), I.saidMeta({ spoken: true }), I.saidMeta({ workRef: { a: 1 } })], [undefined, undefined, { spoken: true }, { workRef: { a: 1 } }]);
   });
   it('复核第二轮(重大):代叫 / 批量派发到达的删文件工具按目标判 —— structured_delete / 删数据,管家不代批(恒按绝对目标);同一根因的名字判据与结构化对外写一并修', () => {
     const forms = [

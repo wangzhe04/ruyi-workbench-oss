@@ -28,7 +28,7 @@ export function permissionTierMeta(tier, t) {
   return { ...meta, label: t(meta.labelKey) };
 }
 
-// 127 波 2-quater B2：管家「永久豁免」的类别键 → 人话键。表内写死六个（与 06i STEWARD_EXEMPT_CATEGORY_LABELS
+// 127 波 2-quater B2：管家「永久豁免」的类别键 → 人话键。表内写死七个（与 06i STEWARD_EXEMPT_CATEGORY_LABELS
 // 同一组键）：t() 是扁平查找，拼出来的键不在表里会渲染成 [key]，所以不拼键；表外的类别原样显示机器键（诚实兜底）。
 // 行动流水（steward-settings.js）与事项待决共用这一张。
 export const STEWARD_EXEMPT_CATEGORY_KEYS = Object.freeze({
@@ -38,6 +38,7 @@ export const STEWARD_EXEMPT_CATEGORY_KEYS = Object.freeze({
   outbound_send: 'settings.steward.decisions.exemptCategory.outboundSend',
   push_remote: 'settings.steward.decisions.exemptCategory.pushRemote',
   close_program: 'settings.steward.decisions.exemptCategory.closeProgram',
+  spend_money: 'settings.steward.decisions.exemptCategory.spendMoney',
 });
 export function stewardExemptCategoryLabel(category, t) {
   const key = STEWARD_EXEMPT_CATEGORY_KEYS[String(category || '')];

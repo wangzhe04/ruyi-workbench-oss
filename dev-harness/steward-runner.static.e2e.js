@@ -166,7 +166,7 @@ const src01b = read('01b-route-auth.js');
   // 不补的话 09-workflow 造的 ctx 里没有这个字段,所有按 trigger 分档的闸在【模型直接调工具】
   // 这条面上整个失灵(129g 的头注记了全程)。13g -> 13h 是前向边,只能经 06i 迟绑定取。
   // 4.0: arbiterSince, since when a thread stands in the queue; 13e tells the list (sinceOf).
-  ok(hookKeys.length === 23, `② 13h 填充 23 个实现键(含启动监工恢复、170-8 的 shortenNotices;got ${hookKeys.length}: ${hookKeys.join(',')})`);
+  ok(hookKeys.length === 24, `② 13h 填充 24 个实现键(含启动监工恢复、170-8 的 shortenNotices、这一回合里有没有说出来的话 currentTurnSpoken;got ${hookKeys.length}: ${hookKeys.join(',')})`);
   ok(hookKeys.includes('threadStop') && /async function stewardImplThreadStop/.test(src13h) && !/async function stewardImplThreadStop/.test(src13g),
     '② 117m-A4 companion:新增的键是 threadStop,且它的实现真的在 13h、不在 13g(13g 的 2000 行闸就是这么守住的)');
   ok(hookKeys.includes('relayDeliver') && hookKeys.includes('applyThreadTier'),

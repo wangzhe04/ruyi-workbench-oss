@@ -9,8 +9,16 @@ before(async () => { words = await import(pathToFileURL(path.resolve(__dirname, 
 const RUYI = { name: '如意', sounds: { signs: ['如茹儒乳入汝', '意义艺易一忆亿益议医'], latin: 'ruyi' } };
 
 test('stop is stop only when it is the whole utterance, also in the spellings of the recognizer', () => {
-  for (const text of ['停。', '停', 'Ting.', '婷婷', '停停停！', '听一下。', '停一下', '停下来', '停下', '先停', '停吧', '别念了。', '别说了', '不要念了', '闭嘴', '安静一下', '等一下', 'Stop.', 'stop stop', 'ストップ']) assert.equal(words.saysStop(text), true, text);
-  for (const text of ['停车场在哪', '停机时间是几点', '挺好的', '听得见吗', '听说南京下雨了', '停掉周报那件', '把所有的活都停下', '都停下', '别删', '不要', 'stop the report', 'what time does it stop', '', '。']) assert.equal(words.saysStop(text), false, text);
+  for (const text of ['停。', '停', '停停停！', '听停停', '停一下', '停下来', '停下', '先停', '先停一下', '停吧', '暂停。', '稍等一下', '别念了。', '别说了', '不要念了', '闭嘴', '安静一下', '等一下', 'Stop.', 'stop stop', 'ストップ', 'Freeze!', 'Hands off',
+    '别动。', '先别动。', '都先别动', '别弄了。', '别点了', '别再动了', '别乱动', '不要动', '别写了', '停手。', '住手', "Don't move"]) assert.equal(words.saysStop(text), true, text);
+  for (const text of ['停车场在哪', '停机时间是几点', '挺好的', '听得见吗', '听说南京下雨了', '停掉周报那件', '把所有的活都停下', '都停下', '别停', '别删', '不要', 'stop the report', 'what time does it stop', '', '。',
+    '别动那个文件夹里的东西', '别动标题', '别点那个按钮', '别写', '住手机里的那张', '等一下午', '助手的名字改一下', '平的那张', '停用这个账号']) { assert.equal(words.saysStop(text), false, text); assert.equal(words.saysStop(text, true), false, text); }
+});
+
+test('what the recognizer makes of a stop may be a word as well: it counts alone, and only while something of Ruyi reads aloud or works', () => {
+  for (const text of ['停ing。', 'Ting.', '婷。', '婷婷', '平。', '挺', '听一下。', '助手。', 'T.', '别懂。', '别走。', '别躲。', 'Ping.', '平ing。']) { assert.equal(words.saysStop(text), false, text); assert.equal(words.saysStop(text, true), true, text); }
+  assert.equal(words.nearlyCalledStop('如隐停。', RUYI), true, 'the name with one sign wrong'); for (const text of ['茹意别动', '如影婷。', '如it婷。', '如一婷。']) assert.equal(words.nearlyCalledStop(text, RUYI), true, text);
+  for (const text of ['如隐打开日历', '马上停', '停', '如意', '']) assert.equal(words.nearlyCalledStop(text, RUYI), false, text); for (const text of ['如何急停', '如何暂停', '如果停', '如意，不要停', '如意别停']) assert.equal(words.nearlyCalledStop(text, RUYI), false, text);
 });
 
 test('the name counts at the beginning, and what sounds like it only before a pause', () => {
@@ -73,7 +81,17 @@ test('a voice answers no more to the steward than it does on the page: it is one
 });
 
 test('what comes after a stop', () => {
-  for (const [text, known, left] of [['等一下，把标题改短', false, '把标题改短'], ['停。停。先别发', false, '先别发'], ['停，别念了。', false, ''], ['停', false, ''], ['停车场的那张表', false, '停车场的那张表'], ['把标题改短，停', false, '把标题改短，停'], ['等一下把标题改短', false, '等一下把标题改短'], ['等一下把标题改短', true, '把标题改短'], ['听说你会画图', true, '听说你会画图'], ['Stop, make it shorter', false, 'make it shorter'], ['', false, '']]) assert.equal(words.afterStop(text, known), left, text);
+  for (const [text, known, left] of [['等一下，把标题改短', false, '把标题改短'], ['停。停。先别发', false, '先别发'], ['停，别念了。', false, ''], ['停', false, ''], ['停车场的那张表', false, '停车场的那张表'], ['把标题改短，停', false, '把标题改短，停'], ['等一下把标题改短', false, '等一下把标题改短'], ['等一下把标题改短', true, '把标题改短'], ['听说你会画图', true, '听说你会画图'], ['别动，那个文件夹我自己来', false, '别动，那个文件夹我自己来'], ['别动那个文件夹', true, '别动那个文件夹'], ['停手，别删', false, '别删'], ['Stop, make it shorter', false, 'make it shorter'], ['', false, '']]) assert.equal(words.afterStop(text, known), left, text);
+});
+
+test('a stop that opens the sentence is one, in the middle of it it is not', () => {
+  for (const text of ['停，把标题改短', '别动，那个文件夹我自己来', '等一下，先别发', '停。', '别动']) assert.equal(words.stopsFirst(text), true, text);
+  for (const text of ['把标题改短，停', '别动那个文件夹', '停车场，左边那个', '停ing，把标题改短', '']) assert.equal(words.stopsFirst(text), false, text);
+  for (const text of ['停ing', '听一下']) assert.equal(words.stopsFirst(text, true), true, text);
+  for (const text of ['停ing，把标题改短', '听一下，看看有没有杂音', '助手，打开表格']) assert.equal(words.stopsFirst(text, true), false, text + ': what may as well be a word counts only alone');
+  assert.equal(words.afterStop('停…把标题改短'), '把标题改短');
+  // A stop was heard, and then it went on: the longest one is taken off, and what turns out to be a word is left whole.
+  for (const [text, rest] of [['停ing，把标题改短', '把标题改短'], ['停手把表格关掉', '把表格关掉'], ['停下来把表格关掉', '把表格关掉'], ['停车场在哪里', '停车场在哪里'], ['停机时间', '停机时间']]) assert.equal(words.afterStop(text, true, true), rest, text);
 });
 
 test('the name behind a sign or two of somebody else, and only when the person called into their talk', () => {

@@ -6,6 +6,7 @@ require('./lib/self-isolate-home.js');
 //   B  what the open microphone brings goes only to a component of this computer that sends nothing out; the words are in no log and in no usage
 //   C  to whom: a rule, then the model of the thread, then the steward's; no thread hears of a sentence before that is settled
 //   D  a model that hangs, talks or is gone; protection before sending; no model at all
+//   E  the recognizer crashes or hangs: it runs again before the next word is said, for that may be "stop"
 // "Stop" with mouse and keyboard in use is held by desktop-stop-key.e2e.js, section G.
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const { createRunner } = require('./lib/harness');
@@ -93,6 +94,13 @@ const WAV = Buffer.concat([Buffer.from('RIFF----WAVEfmt '), Buffer.alloc(3000, 7
     const files = fs.readdirSync(HOME, { recursive: true }).map(file => path.join(HOME, String(file))).filter(file => { try { return fs.statSync(file).isFile(); } catch { return false; } });
     const kept = files.filter(file => fs.readFileSync(file).includes(SECRET)); ok(kept.length === 0, `D8 what was heard is in no file of the workbench (${kept.map(file => path.relative(HOME, file))})`);
     const logs = files.filter(file => /\.(ndjson|jsonl|log)$/.test(file)).map(file => fs.readFileSync(file, 'utf8')).join('\n'); ok(/"kind":"talk_aim"/.test(logs) && !logs.includes('晚上吃什么'), 'D9 the log says that somebody was asked, not what was said');
+
+    /* ── E ── */
+    await quiet.dies(); const down = !await quiet.lives(), up = await until(() => quiet.lives(), 20000), clips = quiet.clips(); await sleep(300);
+    ok(down && up && (await hear()).json?.text === SECRET && quiet.clips() === clips + 1, 'E1 it has died and runs again without having been asked');
+    await sleep(31000); await quiet.hangs(); const from = Date.now(), lost = await hear(), waited = Date.now() - from, back = await until(() => quiet.lives(), 30000);
+    // 墙钟上界豁免：服务端自己的时限 6 秒，实得 6.0～7.6 秒，界 60 秒；失败形态是等满两分钟。
+    ok(lost.code === 'asr.upstream_unreachable' && waited < 60000 && back && (await hear()).json?.text === SECRET, `E2 it hangs: no answer after ${waited} ms, not after two minutes, and then it is replaced (${lost.code})`);
   } catch (error) { t.fail('the test itself: ' + (error?.stack || error)); } finally {
     killOwnTree(server); await fake.close(); await sleep(300); quiet.close(); loud.close();
   }

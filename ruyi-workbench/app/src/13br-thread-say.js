@@ -1,6 +1,7 @@
 // The one entry for the words of a person to a thread (155, 3.2), typed in the workbench or in the steward's column.
 //
-//   POST /api/chat/say  { sessionId, message, attachments?, mode?, asked?, whenIdle, ... }   (the rest: as /api/chat/stream)
+//   POST /api/chat/say  { sessionId, message, attachments?, mode?, asked?, spoken?, whenIdle, ... }   (the rest: as /api/chat/stream)
+//   spoken: the sentence was said, not typed (13ce). It stands at the message, and some buttons are asked about then (06i STEWARD_FINAL_PRESS)
 //
 // Where the words go is decided here by the state the thread is in at this moment. The page may be some seconds behind, so it
 // never chooses:
@@ -44,14 +45,14 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     finally { stewardLaunchingTurns.delete(sid); }
   }
   async function run() {
-    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, messageMeta: workRef === undefined ? undefined : { workRef }, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
+    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, messageMeta: saidMeta({ workRef, spoken: body.spoken }), expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
     if (await launched.registration) return {};
     const failed = await launched;
     return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '');   // no reason of its own: the page has a sentence for the code
   }
   // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
   const gone = () => res.destroyed === true || res.socket?.destroyed === true;
-  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, workRef, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
+  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, workRef, spoken: body.spoken === true, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
     launch: { stream, run, tell: () => ({ started: false }) }[body.whenIdle] });
 
   // Between the decision and the act the turn can end, ask something, or another one can begin. Then nothing was delivered:

@@ -3,7 +3,7 @@
 // "dir c.txt" arrived as 敌人从。 (seen on a real desktop, 2026-12-26). The script switches it to plain letters and back.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const fs = require('node:fs'), os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { constBlock, functionBlock } = require('../lib/source-slice.js');
@@ -24,6 +24,17 @@ test('text: the input method is asked after the wait, and gets its state back wh
   const order = ['Add-Type', 'Start-Sleep -Milliseconds 300', '$ask 5 0', '$ask 1 0', '$ask 2 0', "try { $wshell.SendKeys('it''s') } finally", 'Start-Sleep -Milliseconds 170', 'while ($quick -lt 8', '$ask 6 $open 8000 0', '$ask 2 $mode 8000 0', 'The window stays busy'].map(part => script.indexOf(part));
   assert.ok(order.every((at, n) => at > (n ? order[n - 1] : -1)), JSON.stringify(order));
   assert.doesNotMatch(script, /UIntPtr/, 'Windows PowerShell 5.1 cannot make a UIntPtr of a number');
+});
+
+test('"stop" that is said during the wait: no key is sent', { skip: process.platform !== 'win32' }, () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "ruyi-keys-it's-")), file = path.join(folder, 'hands-stopped.json');
+  // No real key: the object that would send them says so instead.
+  const run = keys => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', buildSendKeysScript(keys, 0, file)
+    .replace('New-Object -ComObject wscript.shell', "New-Object psobject | Add-Member ScriptMethod SendKeys { param($one) 'sent ' + $one } -PassThru").replace(/Get-Item 'HKCU:[^']*'/, "Get-Item 'HKCU:\\none'")], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+  try {
+    assert.equal(run('^c'), 'sent ^c'); fs.writeFileSync(file, '{}');
+    for (const keys of ['^c', 'abc']) assert.equal(run(keys), 'RUYI-STOPPED', keys);
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
 });
 
 test('Windows PowerShell reads the script and knows the functions it names', { skip: process.platform !== 'win32' }, () => {

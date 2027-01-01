@@ -23,7 +23,7 @@ export const questions = { shown: () => [], visible: () => null, look: () => {},
 const told = new Map();   // question -> its thread: the person was sent to look at it
 
 export async function sayToThread({ begun, no = false, ...words }, { signal } = {}) {
-  const said = begun === undefined ? false : await questions.take(words.sessionId, words.message, begun, Boolean(words.attachments?.length), no);
+  const said = begun === undefined ? false : await questions.take(words.sessionId, words.message, begun, Boolean(words.attachments?.length), no, words.spoken === true);
   if (said !== false) return { channel: 'answer', said };
   const visible = questions.visible(words.sessionId, begun);
   const asked = begun === undefined ? [] : visible ?? [...questions.shown(words.sessionId, begun), ...[...told].filter(([, thread]) => thread === words.sessionId).map(([question]) => question)];

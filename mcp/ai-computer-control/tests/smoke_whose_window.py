@@ -10,7 +10,7 @@ import time
 import types
 
 from stop_key_fakes import HANDS, check, run
-from sharing_fakes import SHARE, Gui, give, program, sharing, together, window
+from sharing_fakes import SHARE, Gui, choose, give, program, sharing, together, window
 from program_fakes import Control
 from smoke_changes import mouse_on
 from ai_computer_control.server import mcp
@@ -65,6 +65,43 @@ def test_whose():
     finally:
         windows.win32gui, windows.win32process = old, real
     check((rows.get(desk.word), rows.get(desk.sheet), rows.get(desk.ruyi), rows.get(other)) == ("person", "given_to_you", "ruyi_chat", "free"), f"list_windows says it {rows}")
+
+
+def test_watching():
+    print("somebody speaks to Ruyi now and then: between two sentences nothing is refused, and it is known all the same whose the windows are")
+    _, desk = together(on=False, sharing_watch=True)
+    check(SHARE.refresh() is False and SHARE.watching and not SHARE.on, "the rule does not hold")
+    years(desk)
+    desk.at = desk.sheet
+    SHARE.glance()
+    desk.at = desk.word
+    SHARE.glance()
+    choose(sharing=True, sharing_watch=True)
+    check(SHARE.refresh() is True and SHARE.whose(desk.sheet) == "person", "what they used meanwhile is theirs when it holds")
+    check(SHARE.whose(desk.ruyi) == "own" and SHARE.whose(desk.mail) == "free", "and what they did not use for minutes is free: nobody has to be asked for it")
+    give(windows=[window(desk, desk.sheet)])
+    SHARE.refresh()
+    check(SHARE.whose(desk.sheet) == "given", "handed over")
+    choose(sharing=False, sharing_watch=True)
+    SHARE.refresh()
+    desk.at = desk.sheet
+    SHARE.glance()
+    time.sleep(0.05)
+    desk.types()
+    SHARE.glance()
+    choose(sharing=True, sharing_watch=True)
+    SHARE.refresh()
+    check(SHARE.whose(desk.sheet) == "person", "and taken back by a key in it between two sentences")
+    for what, by in (("the workbench has ended or has crashed", 999999), ("switched off", None)):
+        choose(sharing=by is not None, sharing_watch=by is not None, **({"by": by, "by_since": 1} if by else {}))
+        check(SHARE.refresh() is False and not SHARE.watching, f"{what}: no rule, and nobody looks any more")
+    choose(sharing=False, sharing_watch=True)
+    SHARE._thread, SHARE._glanced = None, sharing.ticks() - 3600      # nobody has looked for an hour
+    SHARE.used.clear()
+    SHARE.clock = sharing.USED_S + 1
+    SHARE.refresh()
+    thread, SHARE._thread = SHARE._thread, True
+    check(thread is not None and SHARE.whose(desk.mail) == "unknown", "after a pause in which nobody looked, what was known is not believed any more")
 
 
 def test_time_away():
@@ -412,6 +449,21 @@ def test_hears_the_person():
     time.sleep(0.06)
     check(not HANDS.halted and keyboard.press_key("a").get("held_back") == "window", "it hears the click: no stop, but the next key does not go into that window")
     fake, desk = together()
+    give(windows=[window(desk, desk.word), window(desk, desk.sheet)])
+    keyboard.press_key("a")
+    choose(sharing=False, sharing_watch=True)      # the sentence is done, the next one may come in a moment
+    SHARE.refresh()
+    time.sleep(0.15)
+    check(SHARE.watching and not SHARE.on and fake.ears, "between two sentences as well")
+    fake.at = 1150, 400
+    desk.at = desk.sheet      # fetched to the front and used at once, before anybody has looked which one is in front
+    fake.person(5, 5, hands.BUTTON)
+    time.sleep(0.06)
+    choose(sharing=True, sharing_watch=True)
+    SHARE.refresh()
+    SHARE.glance()
+    check(not HANDS.halted and SHARE.whose(desk.sheet) == "person" and SHARE.whose(desk.word) == "given", f"that window is theirs again, the other is not {SHARE.whose(desk.sheet)} {SHARE.whose(desk.word)}")
+    fake, desk = together()
     give(windows=[window(desk, desk.sheet)])
     SHARE.refresh()
     desk.gone(desk.sheet)
@@ -592,5 +644,5 @@ def test_small_windows():
 
 
 if __name__ == "__main__":
-    run(test_whose, test_time_away, test_identity, test_taken_back, test_every_tool, test_row_and_mouse, test_windows_of_ruyi, test_launch, test_front_given_back,
+    run(test_whose, test_watching, test_time_away, test_identity, test_taken_back, test_every_tool, test_row_and_mouse, test_windows_of_ruyi, test_launch, test_front_given_back,
         test_two_in_one_window, test_locked, test_hears_the_person, test_nothing_touched, test_not_by_itself, test_person_fetches, test_small_ones_stay, test_small_windows)

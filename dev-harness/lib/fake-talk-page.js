@@ -24,11 +24,11 @@ const PAGE = `(() => {
 
 // component: false = nothing on this computer can hear. id, sendsOut: what the component says of itself.
 async function talkFixture({ component = true, id = 'asr-stream', sendsOut = false } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-talk-rec-')), registry = path.join(root, 'toolbox', 'components'), ledger = path.join(root, 'ledger.ndjson'), words = path.join(root, 'words.txt'), name = 'fake-talk-' + process.pid;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-talk-rec-')), registry = path.join(root, 'toolbox', 'components'), ledger = path.join(root, 'ledger.ndjson'), words = path.join(root, 'words.txt'), name = 'fake-talk-' + process.pid, port = await getFreePort('127.0.0.1');
   fs.mkdirSync(registry, { recursive: true }); fs.writeFileSync(words, ''); fs.writeFileSync(ledger, '');
   if (component) fs.writeFileSync(path.join(registry, id + '.json'), JSON.stringify({ schema: 1, id, kind: 'service', name: id, version: '1.0.0', storesText: false, sendsOut, licences: [{ part: 'code', name: 'fixture', licence: 'Apache-2.0' }],
     run: { command: process.execPath, args: [path.join(__dirname, 'fake-local-recognizer.js')], cwd: root, env: { FAKE_REC_NAME: name, FAKE_REC_LEDGER: ledger, FAKE_REC_TEXT_FILE: words } },
-    service: { port: await getFreePort('127.0.0.1'), portEnv: 'FAKE_REC_PORT', health: '/health', component: name }, provides: [{ type: 'asr', basePath: '/v1', model: 'clip' }] }));
+    service: { port, portEnv: 'FAKE_REC_PORT', health: '/health', component: name }, provides: [{ type: 'asr', basePath: '/v1', model: 'clip' }] }));
   let fx = null;
   return {
     serverEnv: { RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }, browserArgs: ['--autoplay-policy=no-user-gesture-required'],
@@ -37,6 +37,7 @@ async function talkFixture({ component = true, id = 'asr-stream', sendsOut = fal
     // Somebody speaks for ms, and the component hears these words in it. quiet: how long nobody speaks after that (a sentence ends after a second).
     async say(text, { ms = 700, quiet = 1300 } = {}) { fs.writeFileSync(words, text); await fx.evaluate('__mic.loud(true), true'); await sleep(ms); await fx.evaluate('__mic.loud(false), true'); await sleep(quiet); },
     hears(text) { fs.writeFileSync(words, text); },
+    lives: () => fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1000) }).then(got => got.ok, () => false), dies: () => fetch(`http://127.0.0.1:${port}/die`).then(() => {}, () => {}), hangs: () => fetch(`http://127.0.0.1:${port}/hang`, { signal: AbortSignal.timeout(300) }).then(() => {}, () => {}),
     loud: on => fx.evaluate(`__mic.loud(${on === true}), true`),
     close() { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* a handle is still open */ } },
   };

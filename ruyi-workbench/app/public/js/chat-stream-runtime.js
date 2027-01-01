@@ -891,7 +891,7 @@ export function createChatStreamRuntime(deps = {}) {
     const release = holdLine();   // 它自己的那条连接（long-connections.js）：到收尾才还
     let turnEndedBadly = false;   // 走了 catch(停止 / 断流 / 出错):服务端那头的计划等待已随回合作废,收尾时据此清计划态
     try {
-      const said = await sayToThread({ sessionId: turnSessionId, message, workRef, sendId, begun, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
+      const said = await sayToThread({ sessionId: turnSessionId, message, workRef, sendId, begun, spoken: options.spoken ? true : undefined, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
         ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
         ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
       }, { signal: turnAbort.signal }); options.spoken?.taken();
@@ -1078,7 +1078,7 @@ export function createChatStreamRuntime(deps = {}) {
       for (;;) {
         const turn = activeTurns.get(sessionId);
         Object.assign(press, { turn, text, observed: new Set() });
-        r = await sayToThread({ sessionId, message: text, workRef, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
+        r = await sayToThread({ sessionId, message: text, workRef, mode, begun, spoken: options.spoken ? true : undefined, attachments: sentAttachments, whenIdle: 'tell' });
         if (r.channel !== 'turn') { options.spoken?.taken(); break; }
         while (sendPreflight && sameSelection()) await sendPreflight;
         // An idle reply for the previous turn says nothing about the one just started.

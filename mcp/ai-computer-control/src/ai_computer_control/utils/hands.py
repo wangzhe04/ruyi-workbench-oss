@@ -290,7 +290,7 @@ class Hands:
         self._shown = None
         self._seen = None                       # Board.stops as we know it
         self._folder = self._born = None
-        self._tolerated = False
+        self._tolerated = self._minded = False
         self._aim = threading.local()           # .now: who is asked before each key of this thread, and what was held when that began
         self.stops = 0                          # grows with each stop, so that a tool can tell whether one came while it ran
         self.sent = 0
@@ -401,6 +401,10 @@ class Hands:
     def _together(self):
         """The person and Ruyi share the desktop by the rules of sharing.py."""
         return self.share is not None and self.share.on
+
+    def _listens(self):
+        """The rules do not hold now and may in a moment, and Ruyi still has a window of the person: when they use it, it is theirs again."""
+        return self.share is not None and self.share.watching and not self.share.on and self.share.shares()
 
     def _asks(self, question):
         """The question for sharing.py before an event, or None when it has no say."""
@@ -596,8 +600,11 @@ class Hands:
         if _TERM.get() and any(term.over or time.monotonic() >= term.deadline for term in _TERM.get().chain()):
             raise Late
 
-    def act(self):
-        """Right before each change. After give_up() has returned, nothing gets past this place."""
+    def act(self, look=False):
+        """Right before each change. After give_up() has returned, nothing gets past this place. `look`: at the file as well. Keys and the mouse have done so
+        already; for a control that is pressed through the accessibility interface the last look may be a tenth of a second old, on a busy computer much more."""
+        if look:
+            self._look()
         with self._lock:
             self.wanted()
             for term in _TERM.get().chain() if _TERM.get() else ():
@@ -622,9 +629,21 @@ class Hands:
 
     def _hold(self, name, release):
         self._held[name] = release
+        if not self._watcher and not self._minded:
+            self._minded = True
+            threading.Thread(target=self._mind, name="ruyi-held", daemon=True).start()
         for term in _TERM.get().chain() if _TERM.get() else ():
             if term.deadline != float("inf"):
                 term.down[name] = release
+
+    def _mind(self):
+        """With the stop key switched off no thread looks at the file while a key stays down between two calls."""
+        try:
+            while self._held and not self._watcher and not self._stopped:
+                time.sleep(0.1)
+                self._look(True)
+        finally:
+            self._minded = False
 
     def give_up(self, term):
         """Release only this worker's presses, including when another call holds the same key again."""
@@ -677,7 +696,7 @@ class Hands:
                 self.born  # noqa: B018 — looked up now, so that a press does not wait for it
                 self._show()
                 self._release_stuck()
-                self.windows.watch_input(not self._stopped and (self._acting > 0 and (self._pause or self._together()) or self._together() and (self._all_ears() or self.share.shares())))
+                self.windows.watch_input(not self._stopped and (self._acting > 0 and (self._pause or self._together()) or self._together() and (self._all_ears() or self.share.shares()) or self._listens()))
                 if self._key and not self._borrowed:
                     self.board.hold(self._me, self._key)
                 for message in self.windows.messages(TICK_MS):
@@ -687,7 +706,8 @@ class Hands:
                         self._moved(message)
                 self._half_pressed()
                 self._follow()
-                if self._acting > 0 and time.monotonic() - looked > 0.1:      # a stop that the workbench has written, also while a key is held or an editor is waited for, when nothing is sent
+                # A stop that the workbench has written, also while an editor is waited for, when nothing is sent, and while a key stays down between two calls.
+                if (self._acting > 0 or self._held) and time.monotonic() - looked > 0.1:
                     looked = time.monotonic()
                     self._look(True)
                 if self._over() and self._end():
@@ -775,6 +795,8 @@ class Hands:
                 return
             idle = False
         elif not self._pause or self._stopped or weight < 0:
+            if idle and weight in (BUTTON, KEY) and not self._stopped and self._listens() and not self.share.talking(weight):
+                self.share.felt(weight)
             idle = True
         if idle:
             self._moves = []

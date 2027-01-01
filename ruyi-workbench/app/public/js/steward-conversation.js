@@ -2403,6 +2403,7 @@ export function createStewardConversation({
         let evt = null;
         try { evt = JSON.parse(trimmed); } catch { return; }
         if (!evt || typeof evt !== 'object') return;
+        if (!heard) opts?.taken?.();
         heard = true;
         if (evt.type === 'assistant_delta') applyDelta(String(evt.text || ''));
         else if (STEWARD_TOOL_EVENT_TYPES.includes(evt.type)) {

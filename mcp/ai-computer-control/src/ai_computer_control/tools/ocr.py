@@ -27,7 +27,7 @@ import os
 import threading
 
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import front, screens
+from ai_computer_control.utils import final, front, screens
 
 try:
     import winsdk.windows.media.ocr as _ocr  # type: ignore
@@ -791,6 +791,23 @@ def _find_phrase(words: list[dict], text: str) -> dict | None:
     return hits[0] if hits else None
 
 
+def _around(words: list[dict], rect: dict) -> str:
+    """What stands close to a match on its line: 发 and 送 are two words for the recognizer, and one button."""
+    for group in _line_groups(words):
+        line = [words[i] for i in group if str(words[i].get("text", "")).strip()]
+        inside = [i for i, w in enumerate(line) if w["left"] < rect["left"] + rect["width"] and w["left"] + w["width"] > rect["left"] and abs(w["top"] - rect["top"]) < rect["height"]]
+        if inside:
+            first, last = inside[0], inside[-1]
+            near = lambda i: line[i + 1]["left"] - line[i]["left"] - line[i]["width"] <= rect["height"] * 0.8  # noqa: E731
+            while first and near(first - 1):
+                first -= 1
+            while last + 1 < len(line) and near(last):
+                last += 1
+            parts = [str(w["text"]) for w in line[first:last + 1]]
+            return ("" if _is_cjk("".join(parts)) else " ").join(parts)
+    return ""
+
+
 def _span(group: list[dict], matched: str, match_type: str = "phrase") -> dict:
     left = min(w["left"] for w in group)
     top = min(w["top"] for w in group)
@@ -954,6 +971,9 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
     else:
         chosen = matches[0]
 
+    refused = final.unseen(_around(res.get("words", []), chosen), text)
+    if refused:
+        return {"ok": False, "found": True, "clicked": False, **refused}
     try:
         from ai_computer_control.utils import pointer
         sent = pointer.click_found(*chosen["center"], chosen, picture, arrangement=seen)
@@ -1003,7 +1023,10 @@ async def ocr_find_text(text: str, region: str | None = None, click: bool = Fals
     out = {"ok": True, "found": True, "center": {"x": match["center"][0], "y": match["center"][1]},
            "rect": match["rect"], "matched_text": match["matched_text"],
            "match_type": match["match_type"], "count": len(all_matches)}
-    if click:
+    refused = click and final.unseen(_around(res.get("words", []), match["rect"]), text)
+    if refused:
+        out.update(ok=False, clicked=False, **refused)
+    elif click:
         try:
             from ai_computer_control.utils import pointer
             pointer.tell(out, pointer.click_found(*match["center"], match["rect"], picture, arrangement=seen))

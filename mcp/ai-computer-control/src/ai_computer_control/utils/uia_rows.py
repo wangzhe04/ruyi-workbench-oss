@@ -21,8 +21,8 @@ from collections import Counter
 from ai_computer_control.utils import changes, front
 from ai_computer_control.utils.hands import HANDS
 
-NAME, KIND, IDENT, HANDLE, ENABLED, AWAY, SECRET, VALUE, TICKS, TICKED, KEY = 30005, 30003, 30011, 30020, 30010, 30022, 30019, 30045, 30041, 30086, 30000
-_ASKED = (NAME, KIND, IDENT, HANDLE, ENABLED, AWAY, SECRET, VALUE, TICKS, TICKED, KEY)
+NAME, KIND, IDENT, HANDLE, ENABLED, AWAY, SECRET, VALUE, TICKS, TICKED, KEY, CLASS = 30005, 30003, 30011, 30020, 30010, 30022, 30019, 30045, 30041, 30086, 30000, 30012
+_ASKED = (NAME, KIND, IDENT, HANDLE, ENABLED, AWAY, SECRET, VALUE, TICKS, TICKED, KEY, CLASS)
 KINDS = {50000 + at: name for at, name in enumerate((
     "Button", "Calendar", "CheckBox", "ComboBox", "Edit", "Hyperlink", "Image", "ListItem", "List", "Menu", "MenuBar", "MenuItem", "ProgressBar",
     "RadioButton", "ScrollBar", "Slider", "Spinner", "StatusBar", "Tab", "TabItem", "Text", "ToolBar", "ToolTip", "Tree", "TreeItem", "Custom",
@@ -45,6 +45,24 @@ FEW = 12                    # more controls that came or went are another page
 _client = _one = _all = None
 
 
+def without_focus(library):
+    """Left to itself, Windows gives a control the keyboard before every press, tick or text, and wants its window in front for that. Where it does not get there, it
+    tries for two seconds. Nothing that is done through this interface needs it, so it is switched off (IUIAutomation2.AutoSetFocus, since Windows 8)."""
+    class Client(library._AutomationClient):
+        def __init__(self):
+            super().__init__()
+            try:
+                from comtypes.client import CreateObject
+                own = CreateObject("{e22ad333-b25f-460c-83d0-0581107395c9}", interface=self.UIAutomationCore.IUIAutomation2)
+                own.AutoSetFocus = 0
+                self.IUIAutomation = own.QueryInterface(self.UIAutomationCore.IUIAutomation)
+                self.ViewWalker = self.IUIAutomation.RawViewWalker
+            except Exception as e:  # noqa: BLE001 - an older Windows: as before
+                print(f"[Ruyi Computer Control] acts in the background may take the keyboard: {type(e).__name__}: {e}", file=sys.stderr)
+    library._AutomationClient = Client
+    library.DocumentControl.ControlTypeName = property(lambda self: "EditControl" if plain(self.ClassName) else "DocumentControl")
+
+
 def client():
     """The accessibility interface itself, as the library uiautomation has loaded it."""
     global _client, _one, _all
@@ -56,6 +74,16 @@ def client():
         _all.TreeScope = 7      # the control and everything under it
         _client = found
     return _client
+
+
+def plain(words):
+    """Of the class of the plain field of Windows: with several lines it is a Document for the interface that leaves the focus alone, and was an Edit before."""
+    return (words or "").upper() == "EDIT" or "RICHEDIT20" in (words or "").upper()      # also those of WinForms
+
+
+def _kind(get):
+    kind = KINDS.get(get(KIND), "Custom")
+    return "Edit" if kind == "Document" and plain(get(CLASS)) else kind
 
 
 def _value(get):
@@ -79,7 +107,7 @@ class Row:
     def __init__(self, element, around, number):
         get = element.GetCachedPropertyValue
         self.key, self.element = tuple(get(KEY) or ()) or number, element
-        self.kind, self.ident, self.handle = KINDS.get(get(KIND), "Custom"), get(IDENT) or "", get(HANDLE) or 0
+        self.kind, self.ident, self.handle = _kind(get), get(IDENT) or "", get(HANDLE) or 0
         self.aside = bool(get(AWAY) or around and (around.kind == "TitleBar" or around.aside))      # out of sight, or a button of the title bar: not worth a line
         self.part = bool(around and around.kind in _WORDED and self.kind in ("Text", "Image"))      # the words inside a button are the button
         self.holder = self.handle or (around.holder if around else 0)      # the nearest window around it, for Windows
@@ -153,7 +181,7 @@ class Meant:
                 return "a different control has taken its place"
             if self.displayed is not None and short(_value(get), 60) != self.displayed:
                 return "the field no longer shows the listed value"
-            kind, ident, name, usable = KINDS.get(get(KIND), "Custom"), get(IDENT) or "", get(NAME) or "", bool(get(ENABLED))
+            kind, ident, name, usable = _kind(get), get(IDENT) or "", get(NAME) or "", bool(get(ENABLED))
         except Exception as e:  # noqa: BLE001
             return "the control is not there any more" if getattr(e, "hresult", None) in _NOT_THERE else "the control does not say any more what it is"
         moved = any(not _still(element, words) for element, words in self.line)
