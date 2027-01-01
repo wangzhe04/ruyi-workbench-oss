@@ -983,7 +983,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 只带【核心】:相关召回是按主线那句话排的,子任务是另一件事;relevance 压到 0 也顺带让 preflight 不给没注入的条目记 use。
   // 走 parentSession:会话级排除 / 固定选择 / 「关闭记忆」同样管着子代理。失败只是没有胶囊,绝不阻断子任务。
   // 每发一次请求之前都再问一遍(13k2):子代理干活的时候,用户可能把一条记忆从这条线程拿走。工作流的步骤另带与它自己的任务相关的(stepMemory)。
-  const memory = await ThreadMemoryHooks.forHelper({ parentSession, cwd: workingDir, config, task: String(task || ''), signal: ctrl?.signal, ...stepMemory });
+  const memoryAt = { cwd: stepMemory?.cwd || workingDir }, memory = await ThreadMemoryHooks.forHelper({ parentSession, cwd: workingDir, config, task: String(task || ''), signal: ctrl?.signal, ...stepMemory });
   const sysWithMemory = () => buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, memory.core(), undefined, memory.conflicts);
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
   const directory = toolLoading.directory();
@@ -1276,7 +1276,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
       await refreshLocalContextProbe(provider, subModel);   // 本机端点:判预算之前按需重探运行时窗口(同主回合;远端不探)
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
-      else if (await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys: sys + memory.note(), provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered })) { toolLoading.settle(); tools = toolLoading.current(); }
+      else if (await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys: sys + memory.note(), provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, memoryAt, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered })) { toolLoading.settle(); tools = toolLoading.current(); }
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // v1.4.5: transient-error resilience parity with the parent turn. runOpenAiTurn has streamWithFailover
@@ -1364,7 +1364,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           const parentTurn = parentSession && parentSession.turnSeq != null ? { turnSeq: Number(parentSession.turnSeq) } : {};
           // 快照 → L1 蒸发 → L2 摘要重播种,与主回合走同一个内核。快照只写带内容哈希的文件名(见 maybeCompactSubHistory)。
           const forced = await runForcedOverflowCompaction({
-            history: subHistory, privacyHistoryOwner, snapshotOwner: parentSession, scope: 'subagent', provider, model: subModel, config,
+            history: subHistory, privacyHistoryOwner, snapshotOwner: parentSession, memoryAt, scope: 'subagent', provider, model: subModel, config,
             canRecall: useTools && recallOffered,
             snapshot: () => (parentId && config.runtimeObservationReducerV1 === true
               ? writeHistorySnapshot(parentId, parentSession.turnSeq, subHistory, true).catch(() => '')

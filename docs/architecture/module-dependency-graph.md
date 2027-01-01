@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 209 | 6504 | 6730 | 1519 | 66 | 0 | 1 |
+| 209 | 6513 | 6740 | 1522 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -19,7 +19,7 @@
 | 1 | `00b-ruyi-names.js` | bootstrap | 6 | 0 | 0 |
 | 2 | `00c-program-start.js` | bootstrap | 15 | 0 | 0 |
 | 3 | `00d-this-computer.js` | bootstrap | 3 | 1 | 1 |
-| 4 | `00e-thread-memory.js` | bootstrap | 35 | 0 | 0 |
+| 4 | `00e-thread-memory.js` | bootstrap | 36 | 0 | 0 |
 | 5 | `01b-route-auth.js` | foundation | 1 | 0 | 0 |
 | 6 | `01c-runtime-flags.js` | foundation | 42 | 0 | 0 |
 | 7 | `01d-win-cmdline.js` | foundation | 17 | 4 | 1 |
@@ -119,7 +119,7 @@
 | 101 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 102 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 103 | `06i-steward-core.js` | engine | 278 | 4 | 3 |
-| 104 | `06d-memory-domain.js` | engine | 259 | 97 | 17 |
+| 104 | `06d-memory-domain.js` | engine | 260 | 97 | 17 |
 | 105 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 8 |
 | 106 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
 | 107 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
@@ -177,15 +177,15 @@
 | 159 | `13q-steward-runner-turn.js` | transport | 91 | 136 | 26 |
 | 160 | `13h-steward-runner.js` | transport | 7 | 63 | 17 |
 | 161 | `13br-thread-say.js` | unclassified | 5 | 29 | 8 |
-| 162 | `13bu-memory-folders.js` | unclassified | 36 | 61 | 9 |
+| 162 | `13bu-memory-folders.js` | unclassified | 36 | 66 | 10 |
 | 163 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 164 | `13bt-thread-folder.js` | unclassified | 22 | 57 | 13 |
 | 165 | `13bw-model-choice.js` | unclassified | 1 | 24 | 8 |
 | 166 | `13o1-steward-agreements.js` | unclassified | 74 | 58 | 19 |
 | 167 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 168 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
-| 169 | `13k1-thread-memory.js` | unclassified | 44 | 76 | 18 |
-| 170 | `13k2-thread-memory-sending.js` | unclassified | 21 | 36 | 11 |
+| 169 | `13k1-thread-memory.js` | unclassified | 46 | 79 | 18 |
+| 170 | `13k2-thread-memory-sending.js` | unclassified | 26 | 38 | 13 |
 | 171 | `13r-event-stream.js` | transport | 29 | 26 | 10 |
 | 172 | `13s-scheduler.js` | transport | 98 | 67 | 13 |
 | 173 | `13t-steward-schedule.js` | transport | 43 | 86 | 14 |
@@ -1227,11 +1227,12 @@
 | `13bt-thread-folder.js` | `13k-steward-threads.js` | backward | `stewardDeriveThreadCwd`, `stewardLaunchTurn`, `stewardLaunchingTurns` |
 | `13bt-thread-folder.js` | `13n-steward-arbiter.js` | backward | `stewardArbiterCanLeave`, `stewardArbiterCancel`, `stewardArbiterHold`, `stewardArbiterLetGo`, `stewardArbiterMove`, `stewardArbiterWait`, `stewardArbiterWaits` |
 | `13bu-memory-folders.js` | `00-boot.js` | backward | `MemorySemanticHooks`, `SKILL_ID_RE`, `URL`, `apiFailure`, `crypto`, `fsp`, `json`, `path`, `runKeyedChain` |
+| `13bu-memory-folders.js` | `00e-thread-memory.js` | backward | `threadMemoryBorn`, `threadMemoryDay` |
 | `13bu-memory-folders.js` | `01-config.js` | backward | `readConfig`, `readForUpdate`, `readJsonBody`, `send` |
 | `13bu-memory-folders.js` | `02-session-store.js` | backward | `sealedFileOnly`, `sealedFilesIn` |
 | `13bu-memory-folders.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `13bu-memory-folders.js` | `04-permission-runtime.js` | backward | `logEvent` |
-| `13bu-memory-folders.js` | `06d-memory-domain.js` | backward | `addMemoryRelations`, `cleanMemoryDate`, `dropMemoryRelations`, `findMemoryProposalDuplicate`, `fmVal`, `memoryAlsoBorn`, `memoryBodyIsWorkDataError`, `memoryBodyStore`, `memoryFailureResponse`, `memoryLibraryWriteGeneration`, `memoryPathStamp`, `memoryRelationChains`, `memoryRelationsFile`, `memoryRetrievalKey`, `mutateMemoryUsageState`, `readMemoryDir`, `readMemoryRelations`, `readMemoryUsageState` |
+| `13bu-memory-folders.js` | `06d-memory-domain.js` | backward | `addMemoryRelations`, `cleanMemoryDate`, `dropMemoryRelations`, `findMemoryProposalDuplicate`, `fmVal`, `memoryAlsoBorn`, `memoryBodyIsWorkDataError`, `memoryBodyStore`, `memoryFailureResponse`, `memoryLibraryChanged`, `memoryLibraryWriteGeneration`, `memoryMovedFrom`, `memoryMovedFromLine`, `memoryPathStamp`, `memoryRelationChains`, `memoryRelationsFile`, `memoryRetrievalKey`, `mutateMemoryUsageState`, `readMemoryDir`, `readMemoryRelations`, `readMemoryUsageState` |
 | `13bu-memory-folders.js` | `06da-memory-folders.js` | backward | `MEMORY_KEY_RE`, `MemoryFolderHooks`, `isMissing`, `keepMemoryNoteHere`, `lookAtFolder`, `memoryFolderRows`, `memoryFolderSettled`, `memoryGroup`, `memoryGroupDir`, `memoryGroupHasNotes`, `memoryGroupPath`, `memoryGroups`, `memoryNoteIds`, `memoryNotesOnTheWay`, `memoryProjectFolders`, `memoryProjectKey`, `memoryProjectOfGroup`, `memoryProjectOfKey`, `memoryProjectStations`, `projectKeyForCwd`, `sameFolderId`, `settleMemoryFolder`, `updateMemoryFolder`, `withMemoryFolders` |
 | `13bu-memory-folders.js` | `12-tool-dispatch.js` | backward | `parseFrontmatter` |
 | `13bu-memory-folders.js` | `13-http-router.js` | backward | `memoryRequestFolder` |
@@ -1478,14 +1479,15 @@
 | `13k1-thread-memory.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `13k1-thread-memory.js` | `04-permission-runtime.js` | backward | `activeChildren` |
 | `13k1-thread-memory.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider` |
-| `13k1-thread-memory.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `filterMemoryForNativeCli`, `loadMemoryRegistry`, `memoryIsExpired`, `memoryLibraryFor`, `memoryProposalLooksSensitive`, `memorySureEntries`, `rankRelevantMemoriesScored`, `renderMemoryIndex` |
+| `13k1-thread-memory.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `filterMemoryForNativeCli`, `loadMemoryRegistry`, `memoryIsExpired`, `memoryLibraryFor`, `memoryLossCount`, `memoryLossesSince`, `memoryProposalLooksSensitive`, `memorySureEntries`, `rankRelevantMemoriesScored`, `renderMemoryIndex` |
 | `13k1-thread-memory.js` | `06da-memory-folders.js` | backward | `memoryStoredFor`, `projectKeyForCwd` |
 | `13k1-thread-memory.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardRightsLevel`, `stewardSanitizeText` |
 | `13k1-thread-memory.js` | `07-autonomy.js` | backward | `nativeToolSchema` |
 | `13k1-thread-memory.js` | `13-http-router.js` | backward | `memorySelectionEntry` |
 | `13k1-thread-memory.js` | `13g-steward.js` | backward | `stewardToolHandler` |
-| `13k1-thread-memory.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardBasisOf`, `stewardCarryTaint`, `stewardFail`, `stewardMemoryScopeMatches`, `stewardMemoryScopeOf`, `stewardRawKind`, `stewardReadMemoryStore`, `stewardReadSessionHead`, `stewardRightsNow`, `stewardThreadPermissionMode` |
+| `13k1-thread-memory.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardBasisOf`, `stewardCarryTaint`, `stewardFail`, `stewardMemoryScopeMatches`, `stewardMemoryScopeOf`, `stewardMemoryWriteEpoch`, `stewardRawKind`, `stewardReadMemoryStore`, `stewardReadSessionHead`, `stewardRightsNow`, `stewardThreadPermissionMode` |
 | `13k1-thread-memory.js` | `13k-steward-threads.js` | backward | `stewardNotHandedOver`, `stewardResolveThreadCwd`, `stewardUserDirected` |
+| `13k2-thread-memory-sending.js` | `00-boot.js` | backward | `fsp` |
 | `13k2-thread-memory-sending.js` | `00e-thread-memory.js` | backward | `ThreadMemoryHooks`, `cleanThreadMemory`, `threadMemoryFind`, `threadMemoryGate`, `threadMemoryGiven`, `threadMemoryLess`, `threadMemoryLevel`, `threadMemoryMode`, `threadMemoryOne`, `threadMemoryTaken`, `threadMemoryWithdrawn` |
 | `13k2-thread-memory-sending.js` | `01-config.js` | backward | `readConfig` |
 | `13k2-thread-memory-sending.js` | `02d-session-overrides.js` | backward | `applyThreadMemory`, `threadMemoryStored` |
@@ -1496,6 +1498,7 @@
 | `13k2-thread-memory-sending.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13k2-thread-memory-sending.js` | `06y-tool-directory.js` | backward | `historyToolName`, `memoryToolOf` |
 | `13k2-thread-memory-sending.js` | `10-context-governance.js` | backward | `SUMMARY_MEMORY_TAKEN` |
+| `13k2-thread-memory-sending.js` | `13j-steward-tool-base.js` | backward | `stewardMemoryWriteEpoch` |
 | `13k2-thread-memory-sending.js` | `13k1-thread-memory.js` | backward | `stewardEntriesForThread` |
 | `13l-steward-ops.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `forEachUsageRow`, `fsp`, `makeId`, `nowIso`, `path`, `text`, `usageDayKey`, `usageDayKeyMemo` |
 | `13l-steward-ops.js` | `01-config.js` | backward | `ConfigPatchHooks`, `configValueEquals`, `normalizeConfig`, `readConfig`, `safeSessionId` |

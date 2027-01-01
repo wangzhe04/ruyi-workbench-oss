@@ -24,7 +24,7 @@ export function threadMemoryIsNewest(sessionId, fields) {
 
 export function createThreadMemory({ chip, host, open, apiErrText = error => String(error?.message || error || ''), changed = () => {} } = {}) {   // changed(view): each answer, for the switches of the library below
   let view = null, seq = 0, adding = false, words = '', choices = [], shown = LIST_STEP, busy = false, wants = '', all = false, touched = '';   // wants: where the keyboard goes with the next drawing; touched: the line that was changed last stays in sight
-  let composing = false, late = null;   // a word is being put together in the search (Chinese input), or an answer is on its way: what comes in meanwhile waits. late: the revisions that were named ('' for something else than this thread)
+  let composing = false, late = null, looking = 0;   // looking: how many questions for the choices are on their way. composing: a word is being put together in the search (Chinese input), or an answer is on its way: what comes in meanwhile waits. late: the revisions that were named ('' for something else than this thread)
   const catchUp = () => { const waited = late; late = null; if (waited?.some(rev => rev !== view?.fields?.memoryRevision)) void refresh(); };
   // Stays in the page while the list is drawn anew: a status line that comes and goes with its text in it is not read out.
   const body = el('div', 'thread-memory-body'), said = el('p', 'sr-only'); said.setAttribute('role', 'status'); host?.replaceChildren(body, said);
@@ -35,13 +35,16 @@ export function createThreadMemory({ chip, host, open, apiErrText = error => Str
 
   function take(answer, again = true) {
     if (!threadMemoryIsNewest(answer.sessionId, answer.fields)) return again ? void refresh() : undefined;   // the library knows a newer state by now
-    view = answer; choices = answer.choices || choices; draw(); changed(answer);
+    const has = new Set([...answer.rows, ...answer.excluded].map(row => row.scope + ':' + row.id));
+    view = answer; choices = answer.choices || choices.filter(row => !has.has(row.scope + ':' + row.id)); draw(); changed(answer);
+    if (adding && !answer.choices && view.mode !== 'off' && !looking) void refresh();   // newer than the choices that stand here
   }
   async function refresh() {
     const now = thread(), mine = ++seq; late = null;
     if (view && view.sessionId !== now) { view = null; adding = false; words = ''; choices = []; shown = LIST_STEP; all = false; touched = ''; tell(''); draw(); }
     if (!now) return draw();
-    try { const got = await api(url(adding ? { choices: '1' } : {})); if (thread() === now) take(got, mine === seq); } catch (error) { if (mine === seq) { if (error?.status === 404) view = null; draw(); } }   // no line: what was there last stays, and the keyboard in it
+    const whole = adding; if (whole) looking++;
+    try { const got = await api(url(whole ? { choices: '1' } : {})).finally(() => { if (whole) looking--; }); if (thread() === now) take(got, mine === seq); } catch (error) { if (mine === seq) { if (error?.status === 404) view = null; draw(); } }   // no line: what was there last stays, and the keyboard in it
   }
   const buttonOf = row => `[data-key="${CSS.escape(keyOf(row))}"] button`;
   // The list is drawn anew with every answer, also while somebody goes through it with the keyboard: the same place in the new one.

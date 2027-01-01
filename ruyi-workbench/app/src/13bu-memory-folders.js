@@ -36,16 +36,19 @@ function memoryTextNotedIn(text, folder) {
   const lines = head[2].split(/\r?\n/).filter(line => !/^\s*folder\s*:/i.test(line));
   return head[1] + (folder ? [...lines, 'folder: ' + folder] : lines).join(head[3]) + head[3] + head[4] + text.slice(head[0].length);
 }
-// The one that is left of two with the same words: it has been written first at two times, and is both of them for a thread that was given one (00e).
-function memoryTextAlsoBorn(text, other) {
-  const head = parseFrontmatter(text), from = parseFrontmatter(other), born = memoryAlsoBorn([head.alsoborn, from.alsoborn, from.createdat].filter(Boolean).join(' ')).filter(at => at !== cleanMemoryDate(head.createdat));
-  const lines = text.replace(/^(\uFEFF?---[\s\S]*?)\r?\nalsoBorn:[^\r\n]*/i, '$1');
-  return born.length ? lines.replace(/^(\uFEFF?---[ \t]*(\r?\n))/, (all, open, end) => open + 'alsoBorn: ' + born.join(' ') + end) : text;
+// The one that is left of two that are the same: it was written first at two times and has come from the places of both. For a thread it is each of them (00e).
+function memoryTextAlso(text, other) {
+  const own = parseFrontmatter(text), from = parseFrontmatter(other), born = memoryAlsoBorn([own.alsoborn, from.alsoborn, from.createdat].filter(Boolean).join(' ')).filter(at => at !== cleanMemoryDate(own.createdat));
+  const moved = memoryMovedFrom([own.movedfrom, from.movedfrom].filter(Boolean).join(' ')), was = [memoryAlsoBorn(own.alsoborn), memoryMovedFrom(own.movedfrom)];
+  if (JSON.stringify([born, moved]) === JSON.stringify(was)) return text;
+  const more = [...(born.length ? ['alsoBorn: ' + born.join(' ')] : []), ...(moved.length ? [memoryMovedFromLine(moved)] : [])], head = /^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n)(---[ \t]*(?:\r?\n|$))/.exec(text);
+  if (!head) return `---\n${more.join('\n')}\n---\n\n${text}`;
+  return head[1] + [...head[2].split(/\r?\n/).filter(line => !/^\s*(?:alsoBorn|movedFrom)\s*:/i.test(line)), ...more].join(head[3]) + head[3] + head[4] + text.slice(head[0].length);
 }
-// Is this the same note twice (a move that was cut off, or the same file taken over in two checkouts)?
+// Is this the same note twice (a move that was cut off, or the same file taken over in two checkouts)? A day alone, written by hand, does not say so.
 function sameMemoryNote(a, b) {
   const left = parseFrontmatter(a), right = parseFrontmatter(b);
-  return (!!left.createdat && left.createdat === right.createdat) || (left.name === right.name && (left.description || '') === (right.description || '') && memoryNoteBody(a) === memoryNoteBody(b));
+  return (!!left.createdat && left.createdat === right.createdat && !threadMemoryDay(threadMemoryBorn(left.createdat))) || (left.name === right.name && (left.description || '') === (right.description || '') && memoryNoteBody(a) === memoryNoteBody(b));
 }
 async function writeMemoryNote(key, id, text) {
   memoryLibraryWriteGeneration++;
@@ -93,7 +96,7 @@ async function moveMemoryNotes(from, to, ids, renamed) {
         if (text === undefined) break;
         const folder = memoryNotedIn(text, from), next = memoryTextNotedIn(text, folder === to ? '' : folder), there = await memoryNoteText(to, target);
         // Both sides have it: the later version stays.
-        const ours = there === undefined || String(parseFrontmatter(text).updatedat || '') > String(parseFrontmatter(there).updatedat || ''), left = there === undefined ? next : ours ? memoryTextAlsoBorn(next, there) : memoryTextAlsoBorn(there, next);
+        const ours = there === undefined || String(parseFrontmatter(text).updatedat || '') > String(parseFrontmatter(there).updatedat || ''), left = there === undefined ? next : ours ? memoryTextAlso(next, there) : memoryTextAlso(there, next);
         if (ours || left !== there) await writeMemoryNote(to, target, left);
         const now = await stamp(id);
         if (now === 'missing') { if (there === undefined) await unlinkMemoryNote(to, target); break; }   // deleted by the user meanwhile
@@ -397,6 +400,7 @@ async function changeMemoryFolder(cwd, body) {
       const target = MEMORY_KEY_RE.test(wanted) && await fsp.stat(memoryGroupDir(wanted)).then(() => true, () => false) ? memoryProjectOfGroup(wanted) : '';
       const result = await memoryFolderActions[action]({ cwd, folder, key, target, body });
       logEvent({ kind: 'memory_folder', action, ok: result.ok, code: result.errorCode, moved: result.moved, deleted: result.deleted });
+      if (result.ok && action !== 'preview') memoryLibraryChanged();   // a thread in this folder may have others now (06d)
       return result;
     });
   } finally { memoryFolderSettled.clear(); }

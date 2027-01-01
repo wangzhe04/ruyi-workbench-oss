@@ -563,7 +563,7 @@ async function runClaudeTurn({
   // 回执 + 相关记忆索引都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
   // 准备期间记忆变了:核心那一段按此刻的写,下一回合重新注入。
   const promptNow = () => {
-    const memoryText = slashCommand ? '' : memory.turn(), index = memory.index(indexInjection);
+    const memoryText = slashCommand ? '' : memory.turn(), index = slashCommand ? '' : memory.index(indexInjection);
     if (index !== indexInjection) session.injectedIndexHash = null;
     return recoveryHistory || index || agentDeliveries || memoryText
       ? [recoveryHistory, index, agentDeliveries, memoryText ? memoryText + '\n\n' + currentUserEnvelope : currentUserEnvelope].filter(Boolean).join('\n\n') : basePrompt;

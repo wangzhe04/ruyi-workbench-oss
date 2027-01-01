@@ -39,12 +39,12 @@ test('the three openers differ on disk only in the listed fields, and carry them
   assert.deepEqual(seen.map(head => head.origin + '/' + (head.launchedBy || '')), ['user/', 'steward/steward', 'schedule/steward']);
 });
 
-test('what is filled in needs the real id and lands with one more save; every opener warms the memory of its folder', async () => {
+test('what is filled in needs the real id and lands with the first save, nothing of it is there before; every opener warms the memory of its folder', async () => {
   const warmed = [], before = s.MemorySemanticHooks.opened;
   s.MemorySemanticHooks.opened = session => { warmed.push(session.relatedSessionId || session.origin); };
   try {
     let id = '';
-    const thread = await s.openThread({ by: 'steward', title: '有文件夹的', cwd: WORK, titleSource: '', shape: async session => { id = session.id; assert.equal(onDisk(session.id).launchedBy, 'steward'); session.relatedSessionId = 'sess_x'; } });
+    const thread = await s.openThread({ by: 'steward', title: '有文件夹的', cwd: WORK, titleSource: '', shape: async session => { id = session.id; assert.equal(session.launchedBy, 'steward'); assert.throws(() => onDisk(session.id), /ENOENT/); session.relatedSessionId = 'sess_x'; } });
     assert.equal(thread.id, id); assert.equal(onDisk(id).relatedSessionId, 'sess_x'); assert.equal('titleSource' in onDisk(id), false, '空串 = 还没有名字,等自动起名');
     await s.openThread({ by: 'user', cwd: WORK }); await s.openThread({ by: 'schedule', cwd: WORK, kind: 'mission' });
     assert.deepEqual(warmed, ['sess_x', 'user', 'schedule']);
@@ -65,10 +65,10 @@ test('a request cannot say who opened the thread', async () => {
 });
 
 test('nobody else creates a thread', () => {
-  const callers = fs.readdirSync(path.resolve(__dirname, '../../ruyi-workbench/app/src')).filter(name => name.endsWith('.js')).flatMap(name => src(name).split('\n')
-    .filter(line => /\bcreateSession\(/.test(line.replace(/\/\/.*$/, '')) && !/function createSession\(/.test(line)).map(() => name));
-  // 02:入口自己,与等 CLI 探测那一次重进;10:收到一句话而线程不存在时的兜底(来源恒为「你自己」)。
-  assert.deepEqual(callers, ['02-session-store.js', '02-session-store.js', '10-context-governance.js']);
+  const callersOf = made => fs.readdirSync(path.resolve(__dirname, '../../ruyi-workbench/app/src')).filter(name => name.endsWith('.js')).flatMap(name => src(name).split('\n')
+    .filter(line => new RegExp(`\\b${made}\\(`).test(line.replace(/\/\/.*$/, '')) && !line.includes(`function ${made}(`)).map(() => name));
+  // 10:收到一句话而线程不存在时的兜底(来源恒为「你自己」)。draftSession 只有 02 自己用:createSession、openThread,与等 CLI 探测那一次重进;keepNewSession 同理。
+  assert.deepEqual([callersOf('createSession'), callersOf('draftSession'), callersOf('keepNewSession')], [['10-context-governance.js'], Array(3).fill('02-session-store.js'), Array(2).fill('02-session-store.js')]);
   for (const [file, by] of [['13d-core-domain-routes.js', 'user'], ['13k-steward-threads.js', 'steward'], ['13s-scheduler.js', 'schedule']]) assert.match(src(file), new RegExp(`openThread\\(\\{ by: '${by}'`), file);
 });
 

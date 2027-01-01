@@ -29,6 +29,8 @@ const threadMemoryRowKey = row => threadMemoryScope(row) + ':' + String((row && 
 const threadMemoryOwnKey = row => [threadMemoryRowKey(row), (row && row.projectKey) || '', (row && row.born) || ''].join('|');
 // When a note was written first, in one spelling: a file written by hand can have "2026-01-01", and a move writes it out in full.
 const threadMemoryBorn = value => { const text = String(value || ''), at = text.length === 24 && text.endsWith('Z') ? NaN : Date.parse(text); return Number.isFinite(at) ? new Date(at).toISOString() : text; };
+// Only a day, written by hand: two notes that have nothing to do with each other can have the same one.
+const threadMemoryDay = born => /T00:00:00\.000Z$/.test(born);
 const threadMemoryWhy = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/, '');
 // 'off': the person has switched memory off for this thread. 'fixed': the person has chosen the list by hand. 'auto': looked up for each message.
 function threadMemoryMode(session) {
@@ -75,23 +77,23 @@ function putThreadMemory(session, fields) {
 function threadMemoryLevel(row, note, folderKey) {
   const scope = threadMemoryScope(row), at = threadMemoryScope(note), id = String(row.id || ''), home = note.projectKey || folderKey, noteBorn = threadMemoryBorn(note.born || note.createdAt), rowBorn = threadMemoryBorn(row.born);
   if (scope === 'steward' || at === 'steward') return scope === at && id === note.id ? 3 : 0;
-  const both = Boolean(rowBorn && noteBorn), same = both && (rowBorn === noteBorn || (note.alsoBorn || []).includes(rowBorn)), was = note.movedFrom || [];
-  const ids = scope === 'project' || same ? ThreadMemoryHooks.idsSince(id, row.projectKey || folderKey) : [id];
+  const both = Boolean(rowBorn && noteBorn), alike = both && (rowBorn === noteBorn || (note.alsoBorn || []).includes(rowBorn)), was = note.movedFrom || [];
+  const ids = scope === 'project' || alike ? ThreadMemoryHooks.idsSince(id, row.projectKey || folderKey) : [id], here = scope === at && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, home));
   const stood = was.some(from => from.scope === scope && ids.includes(from.id) && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, from.projectKey)));
+  const same = alike && (here || stood || !threadMemoryDay(rowBorn));   // of two with the same day only the one at this place, or that has left it, is surely meant
   if (stood && !same) return both ? 2 : 4;
   // An older answer can still have the id that it had before two folders were joined; and a note can have been moved first and have got its new id there.
   if (!ids.includes(note.id)) return same && (ThreadMemoryHooks.idsSince(note.id, home).includes(id) || was.some(from => from.id === id)) ? 3 : 0;
   if (same) return 3;
   // By the place it is the note of the newest id, never another one that has the old id.
-  const here = scope === at && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, home));
   if (here && note.id === ids.at(-1)) return both ? 2 : 3;
-  return !both && (here || scope !== at) ? 1 : 0;
+  return alike || !both && (here || scope !== at) ? 1 : 0;
 }
 // The library (loadMemoryRegistry) as the rows of a thread in this folder are looked up in it.
 function threadMemoryLibrary(registry, folderKey) {
   const list = Array.isArray(registry) ? registry : [], byId = new Map(), byKey = new Map(list.map(entry => [entry.scope + ':' + entry.id, entry]));
   for (const entry of list) for (const id of new Set([entry.id, ...(entry.movedFrom || []).map(from => from.id)])) { const row = byId.get(id); if (row) row.push(entry); else byId.set(id, [entry]); }   // by the ids it had before as well
-  return { folderKey, byId, byKey, sealed: new Set((registry && registry.sealed) || []) };
+  return { folderKey, byId, byKey, sealed: new Set((registry && registry.sealed) || []), ...(registry?.unread ? { unread: true } : {}) };   // unread: a folder of it cannot be read at this moment, so nothing of it is given (threadMemoryGate)
 }
 // The notes a row means, the surest ones only. least: 1 to keep a note away, rather one too many; 3 to give one.
 function threadMemoryFind(row, lib, least = 1) {
@@ -218,19 +220,21 @@ function oneThreadMemoryChange(session, { act, entry, rows = [], by = 'person', 
     // Out of the list as well, also a row whose note is not to be found here at the moment (another project): version 3.5 knows only the list.
     return { fields: { ...(Array.isArray(session.memoryPins) ? { memoryPins: rest } : {}), memoryExclusions: [...left, { ...own, ...threadMemoryMark(session) }], gone: list.filter(row => same(row, 3)) } };
   }
-  if (!pinned) return { refused: 'not_pinned' };
-  if (pinned.by === 'person') return { refused: 'pinned_by_person' };
-  if (since && pinned.at !== since) return { refused: 'not_changed' };
-  return { fields: { memoryPins: rest } };
+  // The person and he can each have given it, before two notes became one: then only his own goes.
+  const his = pins.filter(row => row.by !== 'person' && same(row, 3) && (!since || row.at === since));
+  if (!his.length) return { refused: !pinned ? 'not_pinned' : pinned.by === 'person' ? 'pinned_by_person' : 'not_changed' };
+  return { fields: { memoryPins: pins.filter(row => !his.includes(row)) } };
 }
-// Along with each change: what was taken away goes out of the list chosen by hand, and rows that did not know it yet learn when their note was written first.
+// Along with each change: what was taken away goes out of the list chosen by hand, and rows that did not know it yet learn when their note was written first. The
+// list names each note where it is now: version 3.5 goes by the place alone, and another note can stand at the former one.
 function settleThreadMemory(session, lib, gone = []) {
   const learn = row => { const found = row.born || row.scope === 'steward' ? [] : threadMemoryFind(row, lib, 3); return found.length === 1 && found[0].createdAt ? { ...row, born: found[0].createdAt } : row; };
+  const placed = row => { const note = threadMemoryOne(row, lib); return !note || note.scope === row.scope && note.id === row.id ? learn(row) : { id: note.id, scope: note.scope, ...(note.scope === 'project' ? { projectKey: lib.folderKey } : {}), born: note.createdAt || row.born }; };
   const away = threadMemoryAway(session, lib), fields = cleanThreadMemory(session), out = new Set(gone.map(threadMemoryOwnKey));
   let list = fields.memories.filter(row => { const note = threadMemoryOne(row, lib); return !out.has(threadMemoryOwnKey(row)) && !(note ? away.has(note.scope + ':' + note.id) : threadMemoryIsHere(row, lib) && away.has(threadMemoryRowKey(row))); });
   // An empty list means "off". With the last one gone, the notes that the person gave besides the list are the list; if there is none, memory is off.
   if (fields.memories.length && !list.length) list = threadMemoryGiven(session, lib, away).filter(row => row.note).map(row => row.pin);
-  return cleanThreadMemory({ ...fields, memories: list.map(learn), memoryExclusions: fields.memoryExclusions.map(learn), ...(fields.memoryPins ? { memoryPins: fields.memoryPins.map(learn) } : {}) });
+  return cleanThreadMemory({ ...fields, memories: list.map(placed), memoryExclusions: fields.memoryExclusions.map(learn), ...(fields.memoryPins ? { memoryPins: fields.memoryPins.map(learn) } : {}) });
 }
 
 // The part of the prompt with the pinned ones. It has the room of the memory index (memoryIndexCharCap) before the others; what does not fit is named.

@@ -164,7 +164,7 @@ test('separating is cut off at every note, for the first folder and for a joined
 
 test('"keep only this one" for a note that both sides have keeps it, on either side', async () => {
   for (const side of ['there', 'here']) {
-    const a = folder('a'), b = folder('b'); await save(a, 'selbst'); await save(b, 'fern'); for (const cwd of [a, b]) fs.writeFileSync(path.join(group(cwd), 'gleich.md'), '---\nname: Gleich\ncreatedAt: 2026-01-01T00:00:00.000Z\nupdatedAt: 2026-01-0' + (cwd === a ? 1 : 2) + 'T00:00:00.000Z\n---\n\n' + (cwd === a ? 'von a' : 'von b') + '\n'); restart();
+    const a = folder('a'), b = folder('b'); await save(a, 'selbst'); await save(b, 'fern'); for (const cwd of [a, b]) fs.writeFileSync(path.join(group(cwd), 'gleich.md'), '---\nname: Gleich\ncreatedAt: 2026-01-01T08:00:00.000Z\nupdatedAt: 2026-01-0' + (cwd === a ? 1 : 2) + 'T09:00:00.000Z\n---\n\n' + (cwd === a ? 'von a' : 'von b') + '\n'); restart();
     await yes(a, 'merge', { project: key(b), drop: [{ side, id: 'gleich' }] }); assert.deepEqual(await ids(a), ['fern', 'gleich', 'selbst']); assert.equal((await api.readMemoryItem('gleich', 'project', a)).memory.body, side === 'there' ? 'von a\n' : 'von b\n', 'the chosen text, not the later one');
     fs.rmSync(api.paths.memory, { recursive: true }); restart();
   }

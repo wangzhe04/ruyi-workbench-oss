@@ -4846,10 +4846,11 @@ async function retireBodyBackup(bp, restored = false) {
   for (const file of restored ? [stamp, ...files] : [...files, stamp])
     await fsp.unlink(file).catch(e => { if (e.code !== 'ENOENT') throw e; });
 }
-// What the thread is given to remember (00e) as it stands on the disk. null: there is no such thread yet, and what the new one brings along counts.
+// What the thread is given to remember (00e) as it stands on the disk; if that cannot be read or is gone, as it was stored last. null: there is no such thread
+// yet, and what the new one brings along counts.
 async function threadMemoryOnDisk(id) {
   try { const head = JSON.parse(await readSessionHeadText(id)); return sessionHeadIsOf(head, id) ? cleanThreadMemory(head) : threadMemoryStored.get(id) || null; }   // a damaged one says nothing about them
-  catch (error) { if (error?.code === 'ENOENT') { threadMemoryStored.delete(id); return null; } return threadMemoryStored.get(id) || null; }
+  catch { return threadMemoryStored.get(id) || null; }
 }
 async function saveSession(session, opts) {
   ThreadWorkspace.noteHead(session);

@@ -2147,6 +2147,8 @@ const threadMemoryRowKey = row => threadMemoryScope(row) + ':' + String((row && 
 const threadMemoryOwnKey = row => [threadMemoryRowKey(row), (row && row.projectKey) || '', (row && row.born) || ''].join('|');
 // When a note was written first, in one spelling: a file written by hand can have "2026-01-01", and a move writes it out in full.
 const threadMemoryBorn = value => { const text = String(value || ''), at = text.length === 24 && text.endsWith('Z') ? NaN : Date.parse(text); return Number.isFinite(at) ? new Date(at).toISOString() : text; };
+// Only a day, written by hand: two notes that have nothing to do with each other can have the same one.
+const threadMemoryDay = born => /T00:00:00\.000Z$/.test(born);
 const threadMemoryWhy = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/, '');
 // 'off': the person has switched memory off for this thread. 'fixed': the person has chosen the list by hand. 'auto': looked up for each message.
 function threadMemoryMode(session) {
@@ -2193,23 +2195,23 @@ function putThreadMemory(session, fields) {
 function threadMemoryLevel(row, note, folderKey) {
   const scope = threadMemoryScope(row), at = threadMemoryScope(note), id = String(row.id || ''), home = note.projectKey || folderKey, noteBorn = threadMemoryBorn(note.born || note.createdAt), rowBorn = threadMemoryBorn(row.born);
   if (scope === 'steward' || at === 'steward') return scope === at && id === note.id ? 3 : 0;
-  const both = Boolean(rowBorn && noteBorn), same = both && (rowBorn === noteBorn || (note.alsoBorn || []).includes(rowBorn)), was = note.movedFrom || [];
-  const ids = scope === 'project' || same ? ThreadMemoryHooks.idsSince(id, row.projectKey || folderKey) : [id];
+  const both = Boolean(rowBorn && noteBorn), alike = both && (rowBorn === noteBorn || (note.alsoBorn || []).includes(rowBorn)), was = note.movedFrom || [];
+  const ids = scope === 'project' || alike ? ThreadMemoryHooks.idsSince(id, row.projectKey || folderKey) : [id], here = scope === at && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, home));
   const stood = was.some(from => from.scope === scope && ids.includes(from.id) && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, from.projectKey)));
+  const same = alike && (here || stood || !threadMemoryDay(rowBorn));   // of two with the same day only the one at this place, or that has left it, is surely meant
   if (stood && !same) return both ? 2 : 4;
   // An older answer can still have the id that it had before two folders were joined; and a note can have been moved first and have got its new id there.
   if (!ids.includes(note.id)) return same && (ThreadMemoryHooks.idsSince(note.id, home).includes(id) || was.some(from => from.id === id)) ? 3 : 0;
   if (same) return 3;
   // By the place it is the note of the newest id, never another one that has the old id.
-  const here = scope === at && (scope === 'global' || !row.projectKey || ThreadMemoryHooks.storedFor(row.projectKey, home));
   if (here && note.id === ids.at(-1)) return both ? 2 : 3;
-  return !both && (here || scope !== at) ? 1 : 0;
+  return alike || !both && (here || scope !== at) ? 1 : 0;
 }
 // The library (loadMemoryRegistry) as the rows of a thread in this folder are looked up in it.
 function threadMemoryLibrary(registry, folderKey) {
   const list = Array.isArray(registry) ? registry : [], byId = new Map(), byKey = new Map(list.map(entry => [entry.scope + ':' + entry.id, entry]));
   for (const entry of list) for (const id of new Set([entry.id, ...(entry.movedFrom || []).map(from => from.id)])) { const row = byId.get(id); if (row) row.push(entry); else byId.set(id, [entry]); }   // by the ids it had before as well
-  return { folderKey, byId, byKey, sealed: new Set((registry && registry.sealed) || []) };
+  return { folderKey, byId, byKey, sealed: new Set((registry && registry.sealed) || []), ...(registry?.unread ? { unread: true } : {}) };   // unread: a folder of it cannot be read at this moment, so nothing of it is given (threadMemoryGate)
 }
 // The notes a row means, the surest ones only. least: 1 to keep a note away, rather one too many; 3 to give one.
 function threadMemoryFind(row, lib, least = 1) {
@@ -2336,19 +2338,21 @@ function oneThreadMemoryChange(session, { act, entry, rows = [], by = 'person', 
     // Out of the list as well, also a row whose note is not to be found here at the moment (another project): version 3.5 knows only the list.
     return { fields: { ...(Array.isArray(session.memoryPins) ? { memoryPins: rest } : {}), memoryExclusions: [...left, { ...own, ...threadMemoryMark(session) }], gone: list.filter(row => same(row, 3)) } };
   }
-  if (!pinned) return { refused: 'not_pinned' };
-  if (pinned.by === 'person') return { refused: 'pinned_by_person' };
-  if (since && pinned.at !== since) return { refused: 'not_changed' };
-  return { fields: { memoryPins: rest } };
+  // The person and he can each have given it, before two notes became one: then only his own goes.
+  const his = pins.filter(row => row.by !== 'person' && same(row, 3) && (!since || row.at === since));
+  if (!his.length) return { refused: !pinned ? 'not_pinned' : pinned.by === 'person' ? 'pinned_by_person' : 'not_changed' };
+  return { fields: { memoryPins: pins.filter(row => !his.includes(row)) } };
 }
-// Along with each change: what was taken away goes out of the list chosen by hand, and rows that did not know it yet learn when their note was written first.
+// Along with each change: what was taken away goes out of the list chosen by hand, and rows that did not know it yet learn when their note was written first. The
+// list names each note where it is now: version 3.5 goes by the place alone, and another note can stand at the former one.
 function settleThreadMemory(session, lib, gone = []) {
   const learn = row => { const found = row.born || row.scope === 'steward' ? [] : threadMemoryFind(row, lib, 3); return found.length === 1 && found[0].createdAt ? { ...row, born: found[0].createdAt } : row; };
+  const placed = row => { const note = threadMemoryOne(row, lib); return !note || note.scope === row.scope && note.id === row.id ? learn(row) : { id: note.id, scope: note.scope, ...(note.scope === 'project' ? { projectKey: lib.folderKey } : {}), born: note.createdAt || row.born }; };
   const away = threadMemoryAway(session, lib), fields = cleanThreadMemory(session), out = new Set(gone.map(threadMemoryOwnKey));
   let list = fields.memories.filter(row => { const note = threadMemoryOne(row, lib); return !out.has(threadMemoryOwnKey(row)) && !(note ? away.has(note.scope + ':' + note.id) : threadMemoryIsHere(row, lib) && away.has(threadMemoryRowKey(row))); });
   // An empty list means "off". With the last one gone, the notes that the person gave besides the list are the list; if there is none, memory is off.
   if (fields.memories.length && !list.length) list = threadMemoryGiven(session, lib, away).filter(row => row.note).map(row => row.pin);
-  return cleanThreadMemory({ ...fields, memories: list.map(learn), memoryExclusions: fields.memoryExclusions.map(learn), ...(fields.memoryPins ? { memoryPins: fields.memoryPins.map(learn) } : {}) });
+  return cleanThreadMemory({ ...fields, memories: list.map(placed), memoryExclusions: fields.memoryExclusions.map(learn), ...(fields.memoryPins ? { memoryPins: fields.memoryPins.map(learn) } : {}) });
 }
 
 // The part of the prompt with the pinned ones. It has the room of the memory index (memoryIndexCharCap) before the others; what does not fit is named.
@@ -17840,10 +17844,11 @@ async function retireBodyBackup(bp, restored = false) {
   for (const file of restored ? [stamp, ...files] : [...files, stamp])
     await fsp.unlink(file).catch(e => { if (e.code !== 'ENOENT') throw e; });
 }
-// What the thread is given to remember (00e) as it stands on the disk. null: there is no such thread yet, and what the new one brings along counts.
+// What the thread is given to remember (00e) as it stands on the disk; if that cannot be read or is gone, as it was stored last. null: there is no such thread
+// yet, and what the new one brings along counts.
 async function threadMemoryOnDisk(id) {
   try { const head = JSON.parse(await readSessionHeadText(id)); return sessionHeadIsOf(head, id) ? cleanThreadMemory(head) : threadMemoryStored.get(id) || null; }   // a damaged one says nothing about them
-  catch (error) { if (error?.code === 'ENOENT') { threadMemoryStored.delete(id); return null; } return threadMemoryStored.get(id) || null; }
+  catch { return threadMemoryStored.get(id) || null; }
 }
 async function saveSession(session, opts) {
   ThreadWorkspace.noteHead(session);
@@ -49802,7 +49807,7 @@ async function runClaudeTurn({
   // 回执 + 相关记忆索引都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
   // 准备期间记忆变了:核心那一段按此刻的写,下一回合重新注入。
   const promptNow = () => {
-    const memoryText = slashCommand ? '' : memory.turn(), index = memory.index(indexInjection);
+    const memoryText = slashCommand ? '' : memory.turn(), index = slashCommand ? '' : memory.index(indexInjection);
     if (index !== indexInjection) session.injectedIndexHash = null;
     return recoveryHistory || index || agentDeliveries || memoryText
       ? [recoveryHistory, index, agentDeliveries, memoryText ? memoryText + '\n\n' + currentUserEnvelope : currentUserEnvelope].filter(Boolean).join('\n\n') : basePrompt;
@@ -61442,6 +61447,7 @@ const MEMORY_ENTRY_HEADER = new WeakMap();
 // 不推世代(它的原子写照样推目录 mtime,最多让下一次回验多走一次完整重读)。
 let memoryLibraryWriteGeneration = 0;
 // Which notes were written over or are gone, by id, the last ones of them: who is about to send something looks here, for then there is no time to read (13k2).
+// gone: it does not count any more - deleted, moved away, or it has run out with these words.
 // Said before it is done and once more afterwards, like the generation.
 const MEMORY_LOSSES_KEPT = 400, memoryLosses = []; let memoryLossCount = 0;
 function memoryNoteLost(id, gone = true) {
@@ -61483,7 +61489,7 @@ function memoryBodyStore(dir, id) {
 async function readMemoryDir(dir, scope) {
   const out = new Map(), sealedFiles = sealedFilesIn('memory/' + (scope === 'global' ? scope : scope + '/' + path.basename(dir)));
   let files = [];
-  try { files = await fsp.readdir(dir); } catch { return out; } // 目录不存在 → 空(零开销短路)
+  try { files = await fsp.readdir(dir); } catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error?.code)) Object.defineProperty(out, 'unread', { value: true }); return out; } // 目录不存在 → 空(零开销短路);读不了不是空的:这一次一条都不给(00e)
   Object.defineProperty(out, 'folder', { value: true });   // 目录在,哪怕是空的
   const candidates = [];
   for (const f of files) {
@@ -61535,7 +61541,7 @@ async function readMemoryDir(dir, scope) {
   for (let index = 0; index < candidates.length; index++) {
     const { id, file } = candidates[index], row = loaded[index];
     if (!row) continue;
-    if (row.error) { if (!await sealedFiles.skip(row.error, id) && memoryBodyIsWorkDataError(row.error)) throw row.error; continue; }
+    if (row.error) { if (!await sealedFiles.skip(row.error, id)) { if (memoryBodyIsWorkDataError(row.error)) throw row.error; if (row.error.code !== 'ENOENT') sealedFiles.add(id); } continue; }   // 被别的程序占着:它还在,只是这一刻读不出
     if (row.hit) { MEMORY_ENTRY_STAT.set(row.hit, row.stat); out.set(id, row.hit); continue; }
     const { raw, cacheKey, statIdentity, racy } = row;
     const fm = parseFrontmatter(raw);
@@ -61595,7 +61601,7 @@ async function loadMemoryRegistry(cwd) {
   let folder = false;
   for (const scope of cwd ? ['global', 'project'] : ['global']) {
     const read = await readMemoryDir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd), scope);
-    folder = folder || read.folder === true;
+    folder = folder || read.folder === true; if (read.unread) Object.defineProperty(out, 'unread', { value: true, configurable: true });
     for (const entry of read.values()) out.push(entry);
     for (const id of read.sealed || []) sealed.push(scope + ':' + id);
   }
@@ -61652,9 +61658,10 @@ async function readMemoryItem(id, scope, cwd, opts = {}) {
 // 保存一条记忆(原子写 tmp+rename)。id 缺省合成;scope=global|project;正文 + frontmatter。返回 {ok, memory}。
 // opts.createdAt:换作用域(moveMemoryScope)时沿用原条目的创建时间 —— 只对「目标位置还没有文件」的新写生效,覆盖已有文件仍以盘上的为准。
 // opts.movedFrom:它原来在哪里。线程里 4.0 之前存下的行只记着地方,靠它认出搬走的那一条(00e threadMemoryLevel)。
-const memoryMovedFrom = text => String(text || '').split(' ').map(one => /^(global|project):([a-f0-9]{16})?:([A-Za-z0-9_-]{1,64})$/.exec(one)).filter(Boolean).slice(-6).map(([, scope, projectKey, id]) => ({ scope, id, ...(projectKey ? { projectKey } : {}) }));
+const memoryMovedFrom = text => String(text || '').split(' ').map(one => /^(global|project):([a-f0-9]{16})?:([A-Za-z0-9_-]{1,64})$/.exec(one)).filter(Boolean).filter((hit, i, all) => all.findIndex(one => one[0] === hit[0]) === i).slice(-24).map(([, scope, projectKey, id]) => ({ scope, id, ...(projectKey ? { projectKey } : {}) }));
+const memoryMovedFromLine = rows => 'movedFrom: ' + rows.map(from => [from.scope, from.projectKey || '', from.id].join(':')).join(' ');
 // opts.alsoBorn: the same words were written down twice and one is left of the two (13bu): when the others were written first. Who was given one of those has this one.
-const memoryAlsoBorn = text => [...new Set(String(text || '').split(' ').map(cleanMemoryDate).filter(Boolean))].slice(-6);
+const memoryAlsoBorn = text => [...new Set(String(text || '').split(' ').map(cleanMemoryDate).filter(Boolean))].slice(-40);
 function saveMemory(mem, cwd, opts = {}) {
   const id = String(mem?.id || '').trim() || makeId('mem');
   return runKeyedChain(memoryItemWriteChains, id, () => saveMemoryUnlocked({ ...mem, id }, cwd, opts));
@@ -61714,7 +61721,7 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
     'updatedAt: ' + updatedAt, 'core: ' + String(core), 'importance: ' + importance, 'coreSummary: ' + coreSummary];
   if (opts.confirmation) fmLines.push('confirmation: ' + opts.confirmation);
   const movedFrom = memoryMovedFrom([prevFm.movedfrom, opts.movedFrom].filter(Boolean).join(' '));
-  if (movedFrom.length) fmLines.push('movedFrom: ' + movedFrom.map(from => [from.scope, from.projectKey || '', from.id].join(':')).join(' '));
+  if (movedFrom.length) fmLines.push(memoryMovedFromLine(movedFrom));
   const alsoBorn = memoryAlsoBorn([prevFm.alsoborn, opts.alsoBorn].filter(Boolean).join(' ')); if (alsoBorn.length) fmLines.push('alsoBorn: ' + alsoBorn.join(' '));
   if (reviewAfter) fmLines.push('reviewAfter: ' + reviewAfter);
   if (expiresAt) fmLines.push('expiresAt: ' + expiresAt);
@@ -61732,7 +61739,7 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   // A group that a folder has turned away from: what is saved here belongs to those who stayed, also after 3.3 has dropped `folder:`.
   // Not if the folder has separated since `dir` was chosen: then the note is its own, and follows it.
   if (scope === 'project') await withMemoryFolders(() => (memoryProjectKey(cwd) === path.basename(dir) ? keepMemoryNoteHere(path.basename(dir), id) : null));
-  const writes = () => (hadPrev ? memoryNoteLost(id, false) : memoryLibraryWriteGeneration++); writes(); try { await memoryBodyStore(dir, id).write(content); } finally { writes(); }
+  const writes = () => (hadPrev ? memoryNoteLost(id, memoryIsExpired({ expiresAt })) : memoryLibraryWriteGeneration++); writes(); try { await memoryBodyStore(dir, id).write(content); } finally { writes(); }
   if (scope === 'project' && !hadPrev) await forgetMemoryRename(path.basename(dir), id);
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id}));
   memoryLibraryChanged();
@@ -62267,7 +62274,7 @@ async function listWorkbenchMemories(args, ctx) {
   const limit = limitNum > 0 ? Math.min(128, limitNum) : 20;
   // 150 号文 S16:令牌先于注册表读取,之后的库回验先比令牌(memoryToolLibraryCurrentFast),变了才完整重读。
   const librarySnapshot = await memoryToolLibrarySnapshot(cwd);
-  const all = await loadMemoryRegistry(cwd);
+  const all = await loadMemoryRegistry(cwd); if (all.unread) return { ok: false, error: 'the memory library cannot be read at this moment' };
   memoryToolLibraryBaseline(librarySnapshot, all);
   const edges = await readConfirmedSupersedeEdges(cwd);
   const libraryVersion = memoryToolLibraryVersion(all, edges);
@@ -62279,7 +62286,7 @@ async function listWorkbenchMemories(args, ctx) {
     if (!await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, rows) || !await context.current())
       return { ok: false, error: 'memory context changed or unavailable' };
     return { ok: true, review: true, count: rows.length, memories: rows.map(item => ({
-      id: item.id, name: item.name, scope: item.scope, expired: memoryIsExpired(item), reviewDue: memoryReviewDue(item),
+      id: item.id, name: item.name, scope: item.scope, ...(item.createdAt ? { createdAt: item.createdAt } : {}), expired: memoryIsExpired(item), reviewDue: memoryReviewDue(item),
       ...memoryToolSupersededStatus(item, superseded, visible)
     })) };
   }
@@ -62342,7 +62349,7 @@ async function readWorkbenchMemory(args, ctx) {
   const id = String(args && args.id || '').trim();
   if (!SKILL_ID_RE.test(id)) return { ok: false, error: 'invalid memory id' };
   const librarySnapshot = await memoryToolLibrarySnapshot(cwd);
-  const all = await loadMemoryRegistry(cwd);
+  const all = await loadMemoryRegistry(cwd); if (all.unread) return { ok: false, error: 'the memory library cannot be read at this moment' };
   memoryToolLibraryBaseline(librarySnapshot, all);
   const eligible = eligibleMemoryEntries(session, all, cwd, config);
   const edges = await readConfirmedSupersedeEdges(cwd);
@@ -62932,12 +62939,12 @@ async function prepareMemoryMaintenanceItem(input, cwd, session, config, registr
     return { ok: false, error: 'Supply replacement content to revise an expired memory' };
   // 敏感过滤用【原始输入】(未 fmVal 抹换行),避免跨行敏感串(如 PEM key/多行凭据)被换行粘连后逃过正则。
   const baseRevision = await memoryMaintenanceRevision(target.memory);
-  const sourceCreatedAt = session.createdAt;
+  const sourceCreatedAt = session.createdAt, targetCreatedAt = target.memory.createdAt;   // the first: of the thread; the second: of the note, for who looks later whether it is still that one (13k2)
   if (args.op === 'delete') {
     const reason = fmVal(args.reason).slice(0, 240);
     if (!reason || memoryProposalLooksSensitive({ name: '', description: '', body: String(args.reason || '') }))
       return { ok: false, error: 'A non-sensitive deletion reason is required' };
-    return { ok: true, proposal: { kind: 'memory_delete', targetId, targetScope, baseRevision, sourceCreatedAt,
+    return { ok: true, proposal: { kind: 'memory_delete', targetId, targetScope, baseRevision, sourceCreatedAt, ...(targetCreatedAt ? { targetCreatedAt } : {}),
       name: target.memory.name, description: target.memory.description, reason } };
   }
   const rawName = String((args && args.name) || '');
@@ -62966,7 +62973,7 @@ async function prepareMemoryMaintenanceItem(input, cwd, session, config, registr
   const reason = fmVal(rawReason).slice(0, 240);
   if (!reason) return { ok: false, error: 'reason 是必填(说明为什么建议修改)' };
   const proposal = { kind: 'memory_revise', targetId, targetScope, ...(newScope ? { newScope } : {}), name: name || target.memory.name, description: description || target.memory.description, type, body: body || target.memory.body, reason,
-    baseUpdatedAt: String(target.memory.updatedAt || ''), baseRevision, sourceCreatedAt, ...(Object.keys(dates).length ? { dates } : {}) };
+    baseUpdatedAt: String(target.memory.updatedAt || ''), baseRevision, sourceCreatedAt, ...(targetCreatedAt ? { targetCreatedAt } : {}), ...(Object.keys(dates).length ? { dates } : {}) };
   return { ok: true, proposal };
 }
 
@@ -64641,7 +64648,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   let registry = []; const asked = memoryAskedNow(session);
   // 150 号文 S2:默认检索模式的回验基线令牌必须在读注册表【之前】取;固定选择不做语义回验,不取。
   const snapshotBase = session && session.memoriesExplicit === true ? null : await memorySnapshotToken(cwd);
-  try { registry = await loadSendMemoryRegistry(cwd, snapshotBase, config); } catch (error) {
+  try { registry = await loadSendMemoryRegistry(cwd, snapshotBase, config); if (registry.unread) throw new Error('the memory library cannot be read now'); } catch (error) {
     if (memoryBodyIsWorkDataError(error)) throw error;
     return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } };
   }
@@ -64858,7 +64865,8 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     touchMemoryUsage([...pinned, ...entries], cwd, 'relevant'),
     touchMemoryUsage(coreEntries.filter(e => e.type === 'preference' || e.type === 'convention'), cwd, 'core-rule'),
   ]).catch(error => { if (memoryBodyIsWorkDataError(error) || String(error?.code || '').startsWith('privacy.') || error?.memorySemanticGuardFailure === true) throw error; });
-  library.fills = new Set([...fillKeys]);   // those that came without a word in common: whoever selects again (13k2) counts them in the same way
+  // found: by the words of the message. Whoever selects again (13k2) keeps these, and counts those that came without a word in common (fills) in the same way.
+  library.fills = new Set([...fillKeys]); library.found = new Set(explicit ? [] : entries.map(memoryRetrievalKey));
   return {
     entries: pinned.length || lent.length ? [...pinned, ...lent, ...entries] : entries, coreEntries, library,
     status: {
@@ -73078,7 +73086,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
           await atomicWriteJson(mcpConfigPath, raw);
         }
       }
-      const memory = stepMemory ? await ThreadMemoryHooks.forHelper({ parentSession, config, cliType: 'claude', signal: ctrl?.signal, ...stepMemory }) : null;   // 13k2: as it is after all the waiting
+      const memory = stepMemory ? await ThreadMemoryHooks.forHelper({ parentSession, config, cliType: 'claude', signal: ctrl?.signal, ...stepMemory }) : null; await memory?.refresh();   // 13k2: as it is after all the waiting, also that for the search
       // Recheck after a potentially long resource wait, adjacent to spawn.
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
@@ -73118,7 +73126,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       }
       return delivered;
     };
-    try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + (memory ? memory.into(String(taskForAttempt || '')) : String(taskForAttempt || '')))) + '\n', 'utf8'); } catch { /* ignore */ }
+    memory?.changed(); try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + (memory ? memory.into(String(taskForAttempt || '')) : String(taskForAttempt || '')))) + '\n', 'utf8'); } catch { /* ignore */ }
     // Polling is intentionally local to this child attempt. It supports both a user steering a live node and
     // the scheduler's automatic wrap-up instruction; queued messages are consumed in order and acknowledged
     // through the same subagent_steered event as Provider nodes.
@@ -74275,7 +74283,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 只带【核心】:相关召回是按主线那句话排的,子任务是另一件事;relevance 压到 0 也顺带让 preflight 不给没注入的条目记 use。
   // 走 parentSession:会话级排除 / 固定选择 / 「关闭记忆」同样管着子代理。失败只是没有胶囊,绝不阻断子任务。
   // 每发一次请求之前都再问一遍(13k2):子代理干活的时候,用户可能把一条记忆从这条线程拿走。工作流的步骤另带与它自己的任务相关的(stepMemory)。
-  const memory = await ThreadMemoryHooks.forHelper({ parentSession, cwd: workingDir, config, task: String(task || ''), signal: ctrl?.signal, ...stepMemory });
+  const memoryAt = { cwd: stepMemory?.cwd || workingDir }, memory = await ThreadMemoryHooks.forHelper({ parentSession, cwd: workingDir, config, task: String(task || ''), signal: ctrl?.signal, ...stepMemory });
   const sysWithMemory = () => buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, memory.core(), undefined, memory.conflicts);
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
   const directory = toolLoading.directory();
@@ -74568,7 +74576,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
       await refreshLocalContextProbe(provider, subModel);   // 本机端点:判预算之前按需重探运行时窗口(同主回合;远端不探)
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
-      else if (await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys: sys + memory.note(), provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered })) { toolLoading.settle(); tools = toolLoading.current(); }
+      else if (await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys: sys + memory.note(), provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, memoryAt, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered })) { toolLoading.settle(); tools = toolLoading.current(); }
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // v1.4.5: transient-error resilience parity with the parent turn. runOpenAiTurn has streamWithFailover
@@ -74656,7 +74664,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           const parentTurn = parentSession && parentSession.turnSeq != null ? { turnSeq: Number(parentSession.turnSeq) } : {};
           // 快照 → L1 蒸发 → L2 摘要重播种,与主回合走同一个内核。快照只写带内容哈希的文件名(见 maybeCompactSubHistory)。
           const forced = await runForcedOverflowCompaction({
-            history: subHistory, privacyHistoryOwner, snapshotOwner: parentSession, scope: 'subagent', provider, model: subModel, config,
+            history: subHistory, privacyHistoryOwner, snapshotOwner: parentSession, memoryAt, scope: 'subagent', provider, model: subModel, config,
             canRecall: useTools && recallOffered,
             snapshot: () => (parentId && config.runtimeObservationReducerV1 === true
               ? writeHistorySnapshot(parentId, parentSession.turnSeq, subHistory, true).catch(() => '')
@@ -84354,7 +84362,7 @@ async function providerSummaryCall(provider, history, opts) {
   sc.summary = stripSummaryTaskEvidence(sc.summary);
   return last(summaryEntityCheckEnabled(opts && opts.config) ? await applySummaryEntityCheck(history, sc, opts) : sc);
 }
-const SUMMARY_MEMORY_TAKEN = Object.freeze({ ok: false, error: 'a memory was taken away from this thread while the summary was written' });
+const SUMMARY_MEMORY_TAKEN = Object.freeze({ ok: false, memoryTaken: true, error: 'a memory was taken away from this thread while the summary was written' });
 
 // 会话 → 造「接在上一次请求后面」的摘要请求(09 的提示词拼装段登记;跟着会话对象走,下一回合换新的)。
 const summaryRequestBuilders = new WeakMap();
@@ -84379,10 +84387,11 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
   memory?.view(history);
   const prepared = await summaryRequestBuilders.get(session)({ instruction, upto });
   if (!prepared) return null;
+  const assertRequest = () => { memory?.check(); if (prepared.moved?.()) throw new Error(SUMMARY_MEMORY_TAKEN.error); };   // it has the prompt in it, with the memories that stand there
   // 这条路沿用主对话的思考强度。最高的两档写一份摘要要想很久,非流式等着会超时:照旧另起一次,用摘要自己的低档。
   const { body } = prepared;
   if (/^(?:xhigh|max)$/.test(String(body?.reasoning_effort || body?.reasoning?.effort || body?.output_config?.effort || ''))) return null;
-  const ctx = { econ: await economicsShadowEnabledCached(), ...auxCtx, trigger: auxCtx.trigger + '_prefix', summaryStage: 'single', ...(memory ? { assertRequest: memory.check } : {}) };
+  const ctx = { econ: await economicsShadowEnabledCached(), ...auxCtx, trigger: auxCtx.trigger + '_prefix', summaryStage: 'single', assertRequest };
   const sc = await singleSummaryCall(provider, [], model, ctx, instruction, signal, config, { ...prepared, promptTokensEst });
   if (signal?.aborted) return { ...sc, ...summaryStoppedResult() };
   if (!sc.ok || !validateStructuredSummary(sc.summary)) return { ...sc, ok: false, error: sc.error || 'structured summary validation failed' };
@@ -85548,7 +85557,7 @@ async function runAutoCompaction(ctx) {
   let sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
     model: compactTarget.model,
     privacyHistoryOwner: ctx.privacyHistoryOwner,
-    memoryOwner: scope === 'subagent' ? ctx.snapshotOwner : ctx.privacyHistoryOwner,
+    memoryOwner: scope === 'subagent' ? { ...ctx.snapshotOwner, ...ctx.memoryAt } : ctx.privacyHistoryOwner,   // memoryAt: a step of a workflow works in a copy of the folder, its memories are those of the folder itself
     config,
     auxCtx: summaryAuxCtx,
     ...(promptOverride ? { promptOverride } : { targetTokens: plan.summaryTarget }),
@@ -85567,7 +85576,7 @@ async function runAutoCompaction(ctx) {
     logEvent({ kind: 'auto_compact', mode: 'summary', ...logFields, ok: false, error: sc && sc.error });
     // L1 也没斩获时同样落水位(= 这次的估算):修前不落,滞回永不武装,摘要端点坏着的时候每个迭代边界、每个回合都再
     // 白等一次摘要超时(最长几分钟)、再报一次失败。历史再涨过「水位 + 余量」才会重试。
-    compactionSummaryFailures.set(summaryKey, Date.now());
+    if (!sc?.memoryTaken) compactionSummaryFailures.set(summaryKey, Date.now());   // the service has done nothing wrong
     holdOff(rearmMargin);
     if (!(promptOverride && rawRefPrefix && (compacted ? estimate() : held) >= window * 0.95)) return compacted ? { compacted, level: 1, before, watermark: estimate() } : { compacted, level: 0, before, watermark: before, summaryFailed: true };
     sc = stewardWithoutSummary(config);
@@ -85638,7 +85647,7 @@ async function runForcedOverflowCompaction(ctx) {
   const plan = CompactionPlan.create({ scope, trigger: 'forced_400', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, overheadTokens, ...(scope === 'main' ? { conversationWindow: true } : {}) });
   const steward = scope === 'main' && ctx.privacyHistoryOwner?.kind === 'steward';
   let sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
-    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, memoryOwner: refOwner, auxCtx: summaryAuxCtx,
+    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, memoryOwner: scope === 'subagent' ? { ...refOwner, ...ctx.memoryAt } : refOwner, auxCtx: summaryAuxCtx,
       ...(steward && typeof StewardHooks.visitNotesPrompt === 'function' ? { promptOverride: String(StewardHooks.visitNotesPrompt(config) || '') } : { targetTokens: plan.summaryTarget }), ...(signal ? { signal } : {}) });
   if (sc && sc.aborted) {
     // 停止取消了强压的摘要:收掉状态条;返回 aborted,调用方不重试(回合已停)。L1 的原地蒸发保留(配对完好)。
@@ -85675,7 +85684,7 @@ async function maybeCompactSubHistory(opts) {
     const budgetPlan = CompactionPlan.create({ scope: 'subagent', trigger: 'auto', history: subHistory, provider, model: subModel, config });
     const parentId = parentSession && parentSession.id ? String(parentSession.id) : '';
     const r = await runAutoCompaction({
-      history: subHistory, privacyHistoryOwner: opts.privacyHistoryOwner, snapshotOwner: parentSession, scope: 'subagent', provider, model: subModel, sys, tools, config,
+      history: subHistory, privacyHistoryOwner: opts.privacyHistoryOwner, snapshotOwner: parentSession, memoryAt: opts.memoryAt, scope: 'subagent', provider, model: subModel, sys, tools, config,
       budget: budgetPlan.budget, window: budgetPlan.window, watermark: state && state.watermark,
       canRecall: opts.canRecall,
       // 快照写进父会话的 checkpoints,但只写带内容哈希的文件名(观察缩减开着时才用得上 rawRef):不带哈希的
@@ -104274,9 +104283,9 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
     if (!changed && enabledMemoryEntries.length) changed = !await memorySourcesCurrent({ entries: enabledMemoryEntries, relations: memorySnapshotRelations });
     if (!changed && memorySelectionNow() === memorySnapshotSelection) return;
     // What the thread has for sure is looked up again, and what was found for this message stays as far as it may (13k2). No new search by its words.
-    const selection = memorySelectionNow(), again = await ThreadMemoryHooks.selectedAgain({ session, cwd: workingDir, config, was: enabledMemoryEntries, fills: memorySnapshotLibrary.fills, signal: ctrl?.signal || executionOwner?.signal });
+    const selection = memorySelectionNow(), again = await ThreadMemoryHooks.selectedAgain({ session, cwd: workingDir, config, was: enabledMemoryEntries, from: memorySnapshotLibrary, signal: ctrl?.signal || executionOwner?.signal });
     if (!again) { memoryLibrary = ThreadMemoryHooks.libraryUnread(workingDir); return invalidateMemoryPromptScope(); }
-    const entries = [...again.coreEntries, ...again.entries], relations = entries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '', same = !memorySnapshotInvalid && relations === memorySnapshotRelations && ThreadMemoryHooks.selectedSame(entries, enabledMemoryEntries);
+    const entries = [...again.coreEntries, ...again.entries], relations = entries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '', same = !memorySnapshotInvalid && relations === memorySnapshotRelations && ThreadMemoryHooks.selectedSame(entries, enabledMemoryEntries, again.status, promptMemoryStatus);
     memoryLibrary = memorySnapshotLibrary = again.library; memorySnapshotSelection = selection;
     if (same) return;   // somebody has written something else into the library: what stands here stays as it is, to the letter
     enabledMemoryEntries = entries; memorySnapshotRelations = relations;
@@ -104308,7 +104317,8 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
       // 只有回执(条数)、没有引用任何记忆正文时没有来源可失效,重启后也能原样接上(06z saveTurnNotes)。
       memorySources: () => enabledMemoryEntries.length && !memorySnapshotInvalid && !/<\/workbench-memory-check>\s*$/.test(memoryTurnTail) ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null };
   };
-  return { lastCheck, refreshMemory: refreshMemoryPromptScope, refreshSkills: refreshCachePromptScope, refreshPolicy: () => { if (resourceUsage && refreshResourcePolicy()) renderPromptLayers(); },
+  const memoryNotes = () => [...memoryLibrary.byKey.values(), ...enabledMemoryEntries];   // those that can stand in a request, for who looks whether one has run out (13k2 memoryWatch)
+  return { lastCheck, memoryNotes, refreshMemory: refreshMemoryPromptScope, refreshSkills: refreshCachePromptScope, refreshPolicy: () => { if (resourceUsage && refreshResourcePolicy()) renderPromptLayers(); },
     budget: () => budgetPromptFull, recount: () => { if (keepsNotes) countKeptNotes(); }, memoryCheck: memoryPreflight.status, cacheLayers: useCachePromptLayers };
 }
 // The request itself: the conversation with everything that belongs to it, in the words of the protocol.
@@ -104539,8 +104549,12 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
   };
   // 自动压缩要写摘要时,接着上一次请求往下问:工具表、系统提示、历史、推理档都不变,只在末尾多一条指令,服务商按缓存价计前面那一大截
   // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
-  const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => (serverToolItems.length || media().endpoint() ? null
-    : { url: route.lastUrl, headers, body: await build(useTools(), false, null, route.lastUrl, anchors, summary) }));
+  // Since the last request somebody can have deleted a memory: what it is given is looked up again here too. moved: for who sends it, right before that (13k2).
+  const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => {
+    if (serverToolItems.length || media().endpoint()) return null;
+    const moved = ThreadMemoryHooks.watch(session, prompt.memoryNotes); await prompt.refreshMemory();
+    return { url: route.lastUrl, headers, body: await build(useTools(), false, null, route.lastUrl, anchors, summary), moved };
+  });
   return { build, refreshNotes, budget, budgetRows, forSummaries };
 }
 Object.assign(TurnParts, { createTurnPrompt, createTurnRequest });
@@ -105001,7 +105015,7 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
         return workspaceNews.send(assertRequest, (readNews, mayGo) => ThreadMemoryHooks.sendWith(session, mayGo, async (guard, without) => { await prompt.refreshMemory(without); return openAiStreamOnce({ chatUrl: cand.chatUrl, headers,
           body: await buildRequestBody(readNews, assertRequest ? undefined : cand.chatUrl), ctrl, onEvent: onStepEvent, markUsage: usage.mark, rawSeqRef, touch,
           recordings: preparedToolMedia.recordings,
-          protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard }); })).then(folderNews.sent);
+          protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard }); }, prompt.memoryNotes)).then(folderNews.sent);
       },
       () => hasInterruptingSteer(reg), () => drainSteerQueue(reg, session, onEvent));
       // Decide if this outcome is a failover trigger (pre-first-byte only).
@@ -129022,16 +129036,19 @@ function memoryTextNotedIn(text, folder) {
   const lines = head[2].split(/\r?\n/).filter(line => !/^\s*folder\s*:/i.test(line));
   return head[1] + (folder ? [...lines, 'folder: ' + folder] : lines).join(head[3]) + head[3] + head[4] + text.slice(head[0].length);
 }
-// The one that is left of two with the same words: it has been written first at two times, and is both of them for a thread that was given one (00e).
-function memoryTextAlsoBorn(text, other) {
-  const head = parseFrontmatter(text), from = parseFrontmatter(other), born = memoryAlsoBorn([head.alsoborn, from.alsoborn, from.createdat].filter(Boolean).join(' ')).filter(at => at !== cleanMemoryDate(head.createdat));
-  const lines = text.replace(/^(\uFEFF?---[\s\S]*?)\r?\nalsoBorn:[^\r\n]*/i, '$1');
-  return born.length ? lines.replace(/^(\uFEFF?---[ \t]*(\r?\n))/, (all, open, end) => open + 'alsoBorn: ' + born.join(' ') + end) : text;
+// The one that is left of two that are the same: it was written first at two times and has come from the places of both. For a thread it is each of them (00e).
+function memoryTextAlso(text, other) {
+  const own = parseFrontmatter(text), from = parseFrontmatter(other), born = memoryAlsoBorn([own.alsoborn, from.alsoborn, from.createdat].filter(Boolean).join(' ')).filter(at => at !== cleanMemoryDate(own.createdat));
+  const moved = memoryMovedFrom([own.movedfrom, from.movedfrom].filter(Boolean).join(' ')), was = [memoryAlsoBorn(own.alsoborn), memoryMovedFrom(own.movedfrom)];
+  if (JSON.stringify([born, moved]) === JSON.stringify(was)) return text;
+  const more = [...(born.length ? ['alsoBorn: ' + born.join(' ')] : []), ...(moved.length ? [memoryMovedFromLine(moved)] : [])], head = /^(\uFEFF?---[ \t]*\r?\n)([\s\S]*?)(\r?\n)(---[ \t]*(?:\r?\n|$))/.exec(text);
+  if (!head) return `---\n${more.join('\n')}\n---\n\n${text}`;
+  return head[1] + [...head[2].split(/\r?\n/).filter(line => !/^\s*(?:alsoBorn|movedFrom)\s*:/i.test(line)), ...more].join(head[3]) + head[3] + head[4] + text.slice(head[0].length);
 }
-// Is this the same note twice (a move that was cut off, or the same file taken over in two checkouts)?
+// Is this the same note twice (a move that was cut off, or the same file taken over in two checkouts)? A day alone, written by hand, does not say so.
 function sameMemoryNote(a, b) {
   const left = parseFrontmatter(a), right = parseFrontmatter(b);
-  return (!!left.createdat && left.createdat === right.createdat) || (left.name === right.name && (left.description || '') === (right.description || '') && memoryNoteBody(a) === memoryNoteBody(b));
+  return (!!left.createdat && left.createdat === right.createdat && !threadMemoryDay(threadMemoryBorn(left.createdat))) || (left.name === right.name && (left.description || '') === (right.description || '') && memoryNoteBody(a) === memoryNoteBody(b));
 }
 async function writeMemoryNote(key, id, text) {
   memoryLibraryWriteGeneration++;
@@ -129079,7 +129096,7 @@ async function moveMemoryNotes(from, to, ids, renamed) {
         if (text === undefined) break;
         const folder = memoryNotedIn(text, from), next = memoryTextNotedIn(text, folder === to ? '' : folder), there = await memoryNoteText(to, target);
         // Both sides have it: the later version stays.
-        const ours = there === undefined || String(parseFrontmatter(text).updatedat || '') > String(parseFrontmatter(there).updatedat || ''), left = there === undefined ? next : ours ? memoryTextAlsoBorn(next, there) : memoryTextAlsoBorn(there, next);
+        const ours = there === undefined || String(parseFrontmatter(text).updatedat || '') > String(parseFrontmatter(there).updatedat || ''), left = there === undefined ? next : ours ? memoryTextAlso(next, there) : memoryTextAlso(there, next);
         if (ours || left !== there) await writeMemoryNote(to, target, left);
         const now = await stamp(id);
         if (now === 'missing') { if (there === undefined) await unlinkMemoryNote(to, target); break; }   // deleted by the user meanwhile
@@ -129383,6 +129400,7 @@ async function changeMemoryFolder(cwd, body) {
       const target = MEMORY_KEY_RE.test(wanted) && await fsp.stat(memoryGroupDir(wanted)).then(() => true, () => false) ? memoryProjectOfGroup(wanted) : '';
       const result = await memoryFolderActions[action]({ cwd, folder, key, target, body });
       logEvent({ kind: 'memory_folder', action, ok: result.ok, code: result.errorCode, moved: result.moved, deleted: result.deleted });
+      if (result.ok && action !== 'preview') memoryLibraryChanged();   // a thread in this folder may have others now (06d)
       return result;
     });
   } finally { memoryFolderSettled.clear(); }
@@ -131140,7 +131158,7 @@ async function threadMemoryView(session, config, withChoices = false) {
     const own = pin.scope === 'steward' ? lent.find(row => row.pin.id === pin.id) : null, note = own ? null : threadMemoryOne(pin, library), here = pin.scope !== 'project' || !pin.projectKey || memoryStoredFor(pin.projectKey, folderKey), key = note ? keyOf(note) : here ? threadMemoryRowKey(pin) : threadMemoryOwnKey(pin);   // another project can have a note of the same id
     const mine = own || note ? key : threadMemoryOwnKey(pin);   // what is not there hides nothing: another note can stand at its place
     if (away.has(key) || shown.has(mine)) continue;
-    const state = own ? own.state : note ? memoryIsExpired(note) ? 'expired' : 'given' : library.sealed.has(key) && here ? 'sealed' : here ? 'gone' : 'other_project', counts = mode !== 'off' && given.has(pin), hidden = ['other_project', 'sensitive', 'steward_off'].includes(state) || own && state === 'gone';   // whose it is cannot be said: not a word of it, nor of the reason
+    const state = library.unread ? 'sealed' : own ? own.state : note ? memoryIsExpired(note) ? 'expired' : 'given' : library.sealed.has(key) && here ? 'sealed' : here ? 'gone' : 'other_project', counts = mode !== 'off' && given.has(pin), hidden = ['other_project', 'sensitive', 'steward_off'].includes(state) || own && state === 'gone';   // whose it is cannot be said: not a word of it, nor of the reason
     if (mine === key && !counts && goes.has(key)) continue;   // his own rests, the thread has it all the same: by the person's list, or as a core memory
     shown.add(mine); rows.push({ ...(own ? { id: pin.id, scope: 'steward', title: own.text, text: '' } : note ? says(note) : { id: pin.id, scope: pin.scope, ...(pin.born ? { born: pin.born } : {}), title: hidden ? '' : pin.id, text: '' }), ...(!note && pin.projectKey ? { projectKey: pin.projectKey } : {}),
       by: pin.by, why: hidden ? '' : pin.why, at: pin.at, state: state !== 'given' ? state : !counts ? 'resting' : goes.has(key) && !left.has(key) ? 'given' : note && readsItself(note) ? 'by_itself' : 'no_room' });
@@ -131176,7 +131194,7 @@ function threadMemoryAnswer(session, library, away = threadMemoryAway(session, l
 // service is read whole, its service is known from its answers.
 async function threadForMemory(sessionId) {
   const head = await readSessionRouteHead(sessionId), thread = head && head.id && !normalizeSessionEngineRoute(head.engineRoute) ? await loadSession(sessionId).catch(() => null) : head;
-  return thread && thread.id ? threadMemorySeen({ ...thread, ...cleanThreadMemory(thread) }) : null;
+  return thread && thread.id === sessionId ? threadMemorySeen({ ...thread, ...cleanThreadMemory(thread) }) : null;
 }
 // As it is at this moment: what was stored since the file was read counts as well, and it is said when that was. Nothing waits in between, so the later one is the newer one.
 let threadMemoryLooked = 0;
@@ -131184,12 +131202,12 @@ const threadMemorySeen = thread => Object.assign(applyThreadMemory(thread), { me
 // The one writer of what a thread is given to remember: changes of one hand as 00e names them, each measured against the thread as it is stored at that moment.
 // Only these fields of the head of its file are written, in the chain of all that writes it: a turn that saves at the same time loses nothing, and neither does this.
 // Then in the turn that runs. rev: the revision the change was made from; if the thread has another one by now, nothing is changed. A whole list needs it.
-// whole: all of them or none. registry: the library, read just before. Gives { ok, results: [what 00e says to each], at, session: the thread after it } or
+// whole: all of them or none. since (memoryPlanSince): if one of these notes was written over or is gone by now, nothing is changed either. registry: the library, read just before. Gives { ok, results: [what 00e says to each], at, session: the thread after it } or
 // { ok: false, refused }.
-async function storeThreadMemories(sessionId, changes, cwd, registry, { rev, whole = false } = {}) {
+async function storeThreadMemories(sessionId, changes, cwd, registry, { rev, whole = false, since } = {}) {
   const at = nowIso(), library = memoryLibraryFor(registry, cwd); let results = null, refused = '', fresh = null;
   try { const stored = await changeSessionHead(sessionId, head => {
-    fresh = { ...head, ...cleanThreadMemory(head) }; if (rev === undefined ? changes.some(change => change.act === 'list') : threadMemoryRev(fresh) !== rev) { refused = 'thread_changed'; return false; }
+    fresh = { ...head, ...cleanThreadMemory(head) }; if ((rev === undefined ? changes.some(change => change.act === 'list') : threadMemoryRev(fresh) !== rev) || since && memoryPlanMoved(since, changes)) { refused = 'thread_changed'; return false; }
     let some = false; results = changes.map(change => { const outcome = changeThreadMemory(fresh, { at, ...change }, library); if (outcome.fields && putThreadMemory(fresh, outcome.fields)) some = true; return outcome; });
     refused = whole && results.find(row => row.refused)?.refused || ''; if (!some || refused) return false;
     putThreadMemory(head, fresh); return true;
@@ -131198,6 +131216,12 @@ async function storeThreadMemories(sessionId, changes, cwd, registry, { rev, who
   if (!stored) return { ok: true, results, at, session: null }; } catch (error) { if (error?.code === 'ENOENT') return { ok: false, refused: 'not_found' }; throw error; }
   RUYI_EVENTS.emit('thread.memory', { sessionId, rev: threadMemoryRev(fresh) });
   return { ok: true, results, at, session: fresh };
+}
+// Taken down before the library is read for a plan; then, without waiting: has one of the notes in it been written over or deleted since, or one of the steward's sentences?
+const memoryPlanSince = () => ({ losses: memoryLossCount, told: stewardMemoryWriteEpoch });
+function memoryPlanMoved(since, steps) {
+  const lost = memoryLossesSince(since.losses);
+  return !lost || steps.some(({ entry }) => entry && (threadMemoryScope(entry) === 'steward' ? stewardMemoryWriteEpoch !== since.told : lost.some(one => one.id === entry.id)));
 }
 // A note of the library as a thread keeps it.
 const threadMemoryRowOf = (note, cwd) => (threadMemoryScope(note) === 'steward' ? { id: note.id, scope: 'steward' } : { ...memorySelectionEntry({ id: note.id, scope: note.scope }, projectKeyForCwd(cwd)), ...(note.born || note.createdAt ? { born: note.born || note.createdAt } : {}) });
@@ -131229,8 +131253,8 @@ async function stewardThreadToRemember(args, config) {
   const head = await stewardReadSessionHead(sessionId);
   if (!head || !head.id) return { fail: stewardFail('not_found', `thread ${sessionId} not found`) };
   if (stewardRawKind(head) === 'steward') return own();
-  const session = await threadForMemory(sessionId), cwd = normalizeCwd(head.cwd, config.defaultWorkspace);
-  return session ? { head, session, cwd, registry: await loadMemoryRegistry(cwd), config } : { fail: stewardFail('not_found', `thread ${sessionId} not found`) };
+  const since = memoryPlanSince(), session = await threadForMemory(sessionId), cwd = normalizeCwd(head.cwd, config.defaultWorkspace);
+  return session ? { head, session, cwd, since, registry: await loadMemoryRegistry(cwd), config } : { fail: stewardFail('not_found', `thread ${sessionId} not found`) };
 }
 // Everything that this thread could be given: notes for all projects and of its own project, and what the steward knows that fits here.
 const threadMemoryKnown = async (cwd, config) => (config.stewardEnabledV1 === true ? [...(await stewardKnowsFor(cwd)).values()] : []);
@@ -131336,8 +131360,8 @@ async function stewardImplThreadMemories(args, ctx, config) {
 }
 
 // Stores the steps of a plan. Gives { given, takenBack, skipped, session, at }.
-async function stewardStoreSteps({ session, cwd, registry }, steps, { rev, pressed = false } = {}) {
-  const done = await storeThreadMemories(session.id, steps.map(step => ({ act: step.act, entry: step.entry, by: 'steward', why: step.why })), cwd, registry, { rev, whole: pressed }), given = [], takenBack = [], skipped = [];
+async function stewardStoreSteps({ session, cwd, registry, since }, steps, { rev, pressed = false } = {}) {
+  const done = await storeThreadMemories(session.id, steps.map(step => ({ act: step.act, entry: step.entry, by: 'steward', why: step.why })), cwd, registry, { rev, whole: pressed, ...(pressed ? { since } : {}) }), given = [], takenBack = [], skipped = [];
   steps.forEach((step, i) => {
     const outcome = done.ok ? done.results[i] : { refused: pressed && done.refused !== 'not_found' ? 'changed_since_shown' : done.refused };
     if (!outcome.fields) skipped.push(stewardMemorySkipped(step.entry.id, outcome.refused || 'not_changed')); else (step.act === 'give' ? given : takenBack).push({ id: step.entry.id, says: step.says });
@@ -131375,10 +131399,11 @@ async function stewardMemoriesForNewThread(session, args, ctx, config, { userSai
   if (wanted.wrong) return stewardMemoriesLeftOut(wanted, wanted.wrong);
   const pressed = ctx?.userPressed === true, stale = { stale: stewardFail('memory_changed', STEWARD_MEMORY_CHANGED) };
   try {
-    const cwd = normalizeCwd(session.cwd, config.defaultWorkspace), thread = { session, cwd, registry: await loadMemoryRegistry(cwd) };
+    const since = memoryPlanSince(), cwd = normalizeCwd(session.cwd, config.defaultWorkspace), thread = { session, cwd, registry: await loadMemoryRegistry(cwd) };
     const bound = pressed ? await stewardPressedPlan('steward_thread_new', args, ctx, thread, config) : null;
     if (pressed && !bound) return stale;
     const plan = planThreadMemory(thread, await stewardMemoryChoices(thread, config), wanted), not = !pressed && plan.steps.length ? await stewardMemoryNeedsPerson(plan.steps, { opening: { userSaid } }, ctx, config) : null, steps = bound ? bound.steps : not ? [] : plan.steps, at = nowIso(), library = memoryLibraryFor(thread.registry, cwd);
+    if (pressed && memoryPlanMoved(since, steps)) return stale;
     for (const step of steps) putThreadMemory(session, { ...cleanThreadMemory(session), ...changeThreadMemory(session, { act: 'give', entry: step.entry, by: 'steward', why: step.why, at }, library).fields });
     const skipped = [...(bound ? [] : plan.skipped), ...(not ? plan.steps.map(step => stewardMemorySkipped(step.entry.id, not.reason)) : [])];
     return { given: steps.map(step => ({ id: step.entry.id, says: step.says })), ...(skipped.length ? { skipped } : {}) };
@@ -131504,7 +131529,7 @@ const MEMORY_ANSWER_WITHHELD = JSON.stringify({ ok: false, withheld: true, error
 function memoriesNamedIn(value, found = [], depth = 0) {
   if (!value || typeof value !== 'object' || depth > 6) return found;
   if (Array.isArray(value)) { for (const one of value) memoriesNamedIn(one, found, depth + 1); return found; }
-  for (const [id, scope, born, known] of [[value.id, value.scope, value.createdAt], [value.targetId, value.targetScope || value.scope, value.sourceCreatedAt, value.kind === 'memory_revise'], [value.existingId, value.existingScope || value.scope, value.existingCreatedAt, true]]) {
+  for (const [id, scope, born, known] of [[value.id, value.scope, value.createdAt], [value.targetId, value.targetScope || value.scope, value.targetCreatedAt, /^memory_(?:revise|delete)$/.test(value.kind)], [value.existingId, value.existingScope || value.scope, value.existingCreatedAt, true]]) {
     if (typeof id === 'string' && id && (scope === 'global' || scope === 'project')) found.push({ id, scope, ...(value.projectKey ? { projectKey: String(value.projectKey) } : {}), ...(born ? { born: String(born) } : {}), ...(known ? { known } : {}) });
   }
   for (const one of Object.values(value)) memoriesNamedIn(one, found, depth + 1);
@@ -131527,13 +131552,15 @@ function memoryAnswersIn(rows) {
 }
 // The library as new as its last change, for who sends. Read anew when something was written since, or when an answer names a note that it does not know: a file
 // can have been put there by hand. The same object as long as nothing is different. unread: it cannot be read now, so nothing of it is given (00e threadMemoryGate).
-// at, lossesAt: 06d memoryAskedNow.
+// at, lossesAt: 06d memoryAskedNow. The notes that an answer names are looked at on the disk as well: whoever keeps the library in a folder of his own can delete one there.
+const memoryIdsNamed = text => [...new Set([...String(text).matchAll(/\\*"(?:id|existingId|targetId)\\*"\s*:\s*\\*"([A-Za-z0-9_-]{1,64})\\*"/g)].map(hit => hit[1]))];
+const memoryAsOnDisk = note => !note.file || fsp.stat(note.file).then(now => `${now.size}:${now.mtimeMs}` === note.memoryVersion, () => false);
 const memoryLibraryUnread = cwd => Object.assign(memoryLibraryFor([], cwd), { at: -1, unread: true });
 async function memoryLibraryNow(library, cwd, rows = []) {
-  const named = [...memoryAnswersIn(rows).answers.values()].flatMap(({ row }) => memoryIdsIn(row.content)).filter(id => !library.byId.has(id)), now = memoryAskedNow(null);
-  if (library.at === now.at && named.every(id => library.asked?.has(id))) return library;
+  const all = [...new Set([...memoryAnswersIn(rows).answers.values()].flatMap(({ row }) => memoryIdsNamed(row.content)))], named = all.filter(id => !library.byId.has(id)), now = memoryAskedNow(null);
+  if (library.at === now.at && named.every(id => library.asked?.has(id)) && (await Promise.all(all.flatMap(id => library.byId.get(id) || []).map(memoryAsOnDisk))).every(Boolean)) return library;
   const registry = await loadMemoryRegistry(cwd).catch(() => null);
-  return registry ? Object.assign(memoryLibraryFor(registry, cwd), now, { asked: new Set(named), fills: library.fills }) : memoryLibraryUnread(cwd);
+  return registry && !registry.unread ? Object.assign(memoryLibraryFor(registry, cwd), now, { asked: new Set(named), fills: library.fills, found: library.found }) : memoryLibraryUnread(cwd);
 }
 
 // rows: what is about to be sent; raw: the same rows as they are stored, where the ids can be read whatever the protection of private data made of them.
@@ -131580,16 +131607,16 @@ function sendableMemoryRows(session, library, rows, raw = rows) {
 }
 
 // In the middle of a turn something is different: a memory was given to the thread or taken away, or something was written into the library. What the thread has for
-// sure is looked up as it is now. Of what was found by the words of the message (was) stays what it may still have, wherever the note is now and in its words of
-// now; it is not searched again. Gives { library, coreEntries, entries, status } like 06d resolveMemoryPreflight; null: it cannot be read at the moment.
-async function memorySelectedAgain({ session, cwd, config, was, fills, cliType = '', signal, beside }) {
+// sure is looked up as it is now. Of what was found by the words of the message (was, from: the library it was selected from, 06d found) stays what it may still
+// have, wherever the note is now and in its words of now; it is not searched again. Gives { library, coreEntries, entries, status } like 06d resolveMemoryPreflight; null: it cannot be read at the moment.
+async function memorySelectedAgain({ session, cwd, config, was, from, cliType = '', signal, beside }) {
   const { stewardEnabledV1 } = await readConfig(), now = await resolveMemoryPreflight(applyThreadMemory(session), cwd, '', undefined, { ...config, stewardEnabledV1, memoryRelevanceMaxV1: 0, semanticRetrievalV1: false }, { cliType, signal, beside }).catch(error => { if (memoryPreflightMustPropagate(error)) throw error; return null; });
   if (!now?.library) return null;
-  const has = new Set([...now.coreEntries, ...now.entries].map(memoryRetrievalKey)), gate = threadMemoryGate(applyThreadMemory(session), now.library), stays = []; now.library.fills = new Set();
+  const has = new Set([...now.coreEntries, ...now.entries].map(memoryRetrievalKey)), gate = threadMemoryGate(applyThreadMemory(session), now.library), stays = []; now.library.fills = new Set(); now.library.found = new Set();
   for (const entry of was) {
-    const note = entry.scope !== 'steward' && !entry.pinned && threadMemoryOne({ id: entry.id, scope: entry.scope, born: entry.createdAt }, now.library), key = note && memoryRetrievalKey(note);
+    const note = !entry.pinned && from?.found?.has(memoryRetrievalKey(entry)) && threadMemoryOne({ id: entry.id, scope: entry.scope, born: entry.createdAt }, now.library), key = note && memoryRetrievalKey(note);
     if (!note || has.has(key) || !gate(note) || memoryIsExpired(note)) continue;
-    has.add(key); stays.push(note); if (fills?.has(memoryRetrievalKey(entry))) now.library.fills.add(key);
+    has.add(key); stays.push(note); now.library.found.add(key); if (from.fills?.has(memoryRetrievalKey(entry))) now.library.fills.add(key);
   }
   const entries = [...now.entries, ...filterMemoryForNativeCli(stays, cliType)];
   return { library: now.library, coreEntries: now.coreEntries, entries, status: memoryStatusOf(now.status, now.coreEntries, entries, now.library.fills) };
@@ -131599,8 +131626,8 @@ function memoryStatusOf(status, core, entries, fills) {
   const found = entries.filter(entry => !entry.pinned), hits = found.filter(entry => !fills?.has(memoryRetrievalKey(entry))), count = scope => hits.filter(entry => entry.scope === scope).length;
   return { ...status, matchCount: hits.length, ruleFillCount: found.length - hits.length, projectMatches: count('project'), globalMatches: count('global'), coreActiveCount: core.length };
 }
-// Is it the same selection, in the same words?
-const memorySelectedSame = (a, b) => a.length === b.length && a.every((entry, i) => ['scope', 'id', 'createdAt', 'memoryVersion', 'core'].every(key => entry[key] === b[i][key]) && JSON.stringify(entry.pinned) === JSON.stringify(b[i].pinned));
+// Is it the same selection, in the same words, and made in the same way (statusA, statusB: off, by hand, looked up)?
+const memorySelectedSame = (a, b, statusA, statusB) => statusA.mode === statusB.mode && a.length === b.length && a.every((entry, i) => ['scope', 'id', 'createdAt', 'memoryVersion', 'core'].every(key => entry[key] === b[i][key]) && JSON.stringify(entry.pinned) === JSON.stringify(b[i].pinned));
 // What goes along of what the steward knows, as he knows it now: he can have been switched off or on, or one of his sentences changed. Two of these are compared.
 const memoryLentOf = entries => JSON.stringify(entries.filter(entry => entry.scope === 'steward').map(entry => [entry.id, entry.memoryVersion]));
 async function memoryLentNow(session, library, cwd) {
@@ -131608,14 +131635,20 @@ async function memoryLentNow(session, library, cwd) {
   return pins.length ? memoryLentOf((await stewardEntriesForThread({ pins, cwd, config: await readConfig() }).catch(() => [])).filter(row => row.state === 'given').map(row => row.entry)) : '[]';
 }
 
-// send(check, without): puts a request together and sends it; check is called right before it goes out (04h providerModelPostOnce), for each try of it. If the
-// memories of the thread are not the same any more by then, or a note was written over or is gone, nothing has been sent, and send is called again. check also asks
+// Called before something is put together; what it gives back says right before it goes out, without waiting, whether that is not true any more: the memories of
+// the thread are others, a note was written over or is gone, the steward has changed what he knows, or one of them (notes) has run out.
+function memoryWatch(session, notes = () => []) {
+  const stored = () => threadMemoryStored.get(session?.id), then = stored(), losses = memoryLossCount, told = stewardMemoryWriteEpoch, at = Date.now();
+  return () => stored() !== then || memoryLossCount !== losses || stewardMemoryWriteEpoch !== told && (session?.memoryPins || []).some(pin => pin?.scope === 'steward') || notes().some(note => memoryIsExpired(note) && !memoryIsExpired(note, at));
+}
+// send(check, without): puts a request together and sends it; check is called right before it goes out (04h providerModelPostOnce), for each try of it. If
+// something has moved by then (memoryWatch), nothing has been sent, and send is called again. check also asks
 // what else has to hold (guard). without: it was in vain so often that this one goes without any memory (memoryLibraryUnread); so this comes to an end.
 const SEND_AGAIN_FOR_MEMORY = 6;
-async function sendWithThreadMemory(session, guard, send) {
+async function sendWithThreadMemory(session, guard, send, notes) {
   for (let tries = 0; ; tries++) {
-    const without = tries >= SEND_AGAIN_FOR_MEMORY, then = threadMemoryStored.get(session?.id), losses = memoryLossCount, moved = new Error('the memories of this thread changed before the request went out');
-    try { return await send(() => { guard?.(); if (!without && (threadMemoryStored.get(session?.id) !== then || memoryLossCount !== losses)) throw moved; }, without); }
+    const without = tries >= SEND_AGAIN_FOR_MEMORY, hasMoved = memoryWatch(session, notes), moved = new Error('the memories of this thread changed before the request went out');
+    try { return await send(() => { guard?.(); if (!without && hasMoved()) throw moved; }, without); }
     catch (error) { if (error !== moved) throw error; }
   }
 }
@@ -131626,7 +131659,7 @@ async function sendWithThreadMemory(session, guard, send) {
 async function memoryForSummary(owner, history) {
   if (!owner?.id) return null;
   const thread = await threadWithMemoriesNow(owner), cwd = normalizeCwd(owner.cwd, (await readConfig()).defaultWorkspace), now = () => cleanThreadMemory(applyThreadMemory(thread));
-  const answers = [...memoryAnswersIn(history).answers.values()], ids = new Set(answers.flatMap(({ call, row }) => [...memoryIdsIn(row.content), String(call.args?.id || '')]));
+  const answers = [...memoryAnswersIn(history).answers.values()], ids = new Set(answers.flatMap(({ call, row }) => [...memoryIdsNamed(row.content), String(call.args?.id || '')]));
   let library = await memoryLibraryNow(Object.assign(memoryLibraryFor([], cwd), answers.length ? {} : memoryAskedNow(null), { asked: new Set() }), cwd), then = now(), sent = null, notes = [];
   const stays = () => !threadMemoryLess(then, now());
   const view = rows => { then = now(); sent = { rows, out: sendableMemoryRows(thread, library, rows, history) }; notes = [...ids].flatMap(id => library.byId.get(id) || []).filter(note => !memoryIsExpired(note)); return sent.out; };
@@ -131641,6 +131674,13 @@ async function memoryForSummary(owner, history) {
   return { current, check: () => { if (!stays() || answers.length && sent && (gone() || notes.some(note => memoryIsExpired(note)))) throw new Error(SUMMARY_MEMORY_TAKEN.error); }, view };
 }
 
+// Who was looked up is there still, at this very moment: nobody has taken it away or deleted it, and it has not run out.
+const memoryCounts = (session, library) => {
+  const gate = threadMemoryGate(applyThreadMemory(session), library), losses = library.lossesAt === undefined ? [] : memoryLossesSince(library.lossesAt);
+  return entry => Boolean(losses) && !losses.some(one => one.gone && one.id === entry.id) && gate(entry) && !memoryIsExpired(entry);
+};
+const memoryLinksText = map => JSON.stringify([map, map?.supersededBy], (_, value) => (value instanceof Map || value instanceof Set ? [...value] : value));
+
 // ── What a helper is given ──
 // A helper of a turn gets the core memories of its thread. A step of a workflow gets besides them what fits its own task (words); this stands in the message with
 // the task, before `before`. Claude Code gets all of it there, it has no other place for it.
@@ -131654,14 +131694,16 @@ async function memoryForHelper({ parentSession, cwd, config, task = '', words = 
   let library = preflight?.library || memoryLibraryFor([], cwd), found = filterMemoryForNativeCli([...first, ...(words ? preflight?.entries || [] : [])], cliType), made = library, lent = memoryLentOf(preflight?.entries || []);   // made: the library it was selected from
   if (!preflight?.library && !status.checked) made = library = memoryLibraryUnread(cwd);
   let conflicts = found.length ? await buildMemoryConflictMap(cwd).catch(() => null) : null;
-  const look = () => { const gate = threadMemoryGate(applyThreadMemory(thread), library); return found.filter(entry => gate(entry) && !memoryIsExpired(entry)); };
+  const look = () => found.filter(memoryCounts(thread, library));
   let given = look(), text = null, looked = threadMemoryMode(thread) + Boolean(library.unread);
   const refresh = async (rows = [], without = false) => {
     library = without ? memoryLibraryUnread(cwd) : await memoryLibraryNow(library, cwd, rows); if (library.unread) return;
     if (library === made && library.fields === threadMemoryStored.get(thread.id) && await memoryLentNow(thread, library, cwd) === lent) return;
-    const again = await memorySelectedAgain({ session: thread, cwd, config, was: found, fills: made.fills, cliType, signal, beside: true }); if (!again) { library = memoryLibraryUnread(cwd); return; }
-    made = library = again.library; lent = memoryLentOf(again.entries); status = again.status; first = new Set(again.coreEntries); text = null;
-    found = filterMemoryForNativeCli([...first, ...(words ? again.entries : [])], cliType); conflicts = found.length ? await buildMemoryConflictMap(cwd).catch(() => null) : null;
+    const again = await memorySelectedAgain({ session: thread, cwd, config, was: found, from: made, cliType, signal, beside: true }); if (!again) { library = memoryLibraryUnread(cwd); return; }
+    const next = filterMemoryForNativeCli([...again.coreEntries, ...(words ? again.entries : [])], cliType), links = next.length ? await buildMemoryConflictMap(cwd).catch(() => null) : null;
+    made = library = again.library; lent = memoryLentOf(again.entries);
+    if (memorySelectedSame(next, found, again.status, status) && memoryLinksText(links) === memoryLinksText(conflicts)) return;   // something else was written into the library: the texts stay as they are
+    found = next; conflicts = links; status = again.status; first = new Set(again.coreEntries); text = null;
   };
   const note = () => {
     if (!words) return '';
@@ -131671,7 +131713,8 @@ async function memoryForHelper({ parentSession, cwd, config, task = '', words = 
   };
   const into = task => { const says = note(), at = before ? task.lastIndexOf(before) : -1; return !says ? task : at >= 0 ? task.slice(0, at) + '\n\n' + says + task.slice(at) : task + '\n\n' + says; };
   return {
-    get conflicts() { return conflicts; }, core: () => given.filter(entry => first.has(entry)), note, into, refresh, send: (rows, guard, send) => sendWithThreadMemory(thread, guard, async (check, without) => { await refresh(rows, without); return send(check); }),
+    get conflicts() { return conflicts; }, core: () => given.filter(entry => first.has(entry)), note, into, refresh,
+    send: (rows, guard, send) => sendWithThreadMemory(thread, guard, async (check, without) => { await refresh(rows, without); return send(check); }, () => [...library.byKey.values(), ...given]),
     changed: () => { const now = look(), is = threadMemoryMode(thread) + Boolean(library.unread), same = is === looked && now.length === given.length && now.every((entry, i) => entry === given[i]); given = now; looked = is; if (same) return false; text = null; return true; },
     view: (rows, raw) => {
       const sent = sendableMemoryRows(thread, library, rows, raw), at = note() ? sent.findIndex(row => row?.role === 'user') : -1;
@@ -131694,7 +131737,8 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
   const pack = getPromptPack(config && config.locale), off = () => threadMemoryMode(applyThreadMemory(session)) === 'off';
   let now = { library: preflight.library || (preflight.status.checked ? memoryLibraryFor([], cwd) : memoryLibraryUnread(cwd)), coreEntries: preflight.coreEntries || [], entries: preflight.entries || [], status: preflight.status }, library = now.library, conflicts = null;
   const mine = () => filterMemoryForNativeCli([...now.coreEntries, ...now.entries], 'claude'), learn = async () => { conflicts = mine().length ? await buildMemoryConflictMap(cwd).catch(() => new Map()) : null; };
-  const counts = () => { const gate = threadMemoryGate(applyThreadMemory(session), library), losses = library.lossesAt === undefined ? [] : memoryLossesSince(library.lossesAt); return entry => Boolean(losses) && !losses.some(one => one.gone && one.id === entry.id) && gate(entry) && !memoryIsExpired(entry); };
+  let told = stewardMemoryWriteEpoch;   // as what the steward knows was when his sentences were looked at
+  const counts = () => { const there = memoryCounts(session, library); return entry => there(entry) && (entry.scope !== 'steward' || stewardMemoryWriteEpoch === told); };
   // The two texts as they are at this moment. Nothing waits in here.
   const texts = () => {
     const all = mine(), left = all.filter(counts()), first = new Set(now.coreEntries);
@@ -131707,8 +131751,9 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
     core, index: text => { const fresh = texts().core; return fresh === core ? text : core && text.includes(core) ? text.replace(core, () => fresh) : [text, fresh].filter(Boolean).join('\n\n'); },
     refresh: async () => {
       library = await memoryLibraryNow(now.library, cwd); if (library.unread) return;
+      told = stewardMemoryWriteEpoch;
       if (library === now.library && library.fields === threadMemoryStored.get(session.id) && await memoryLentNow(session, library, cwd) === memoryLentOf(now.entries)) return;
-      const again = await memorySelectedAgain({ session, cwd, config, was: mine(), fills: now.library.fills, cliType: 'claude' }); if (!again) { library = memoryLibraryUnread(cwd); return; }
+      const again = await memorySelectedAgain({ session, cwd, config, was: mine(), from: now.library, cliType: 'claude' }); if (!again) { library = memoryLibraryUnread(cwd); return; }
       now = again; library = again.library; await learn();
     },
     turn: () => { const { turn, checked } = texts(); return [turn, resumed && threadMemoryWithdrawn(applyThreadMemory(session), checked, pack)].filter(Boolean).join('\n'); },
@@ -131722,7 +131767,7 @@ async function memoryForClaude({ session, cwd, config, preflight, resumed }) {
     },
   };
 }
-Object.assign(ThreadMemoryHooks, { sendable: sendableMemoryRows, selectedAgain: memorySelectedAgain, selectedSame: memorySelectedSame, libraryNow: memoryLibraryNow, libraryUnread: memoryLibraryUnread, lentOf: memoryLentOf, lentNow: memoryLentNow, sendWith: sendWithThreadMemory, forSummary: memoryForSummary, forHelper: memoryForHelper, forClaude: memoryForClaude });
+Object.assign(ThreadMemoryHooks, { sendable: sendableMemoryRows, selectedAgain: memorySelectedAgain, selectedSame: memorySelectedSame, libraryNow: memoryLibraryNow, libraryUnread: memoryLibraryUnread, lentOf: memoryLentOf, lentNow: memoryLentNow, watch: memoryWatch, sendWith: sendWithThreadMemory, forSummary: memoryForSummary, forHelper: memoryForHelper, forClaude: memoryForClaude });
 
 // ============================================================================
 // 第 121 波 K2a(34 号文 §6.1「一条推送:GET /api/events/stream(SSE)」):事件流。

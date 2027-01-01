@@ -744,8 +744,8 @@ function threadMemoryChanged(answer) { const was = JSON.stringify(memorySwitches
 async function loadMemoryData(seq) {
   const asked = memoryListUrl(currentWorkspace());
   try {
-    const r = await api(asked); takeThreadMemory(r?.thread);   // also of a question that was overtaken: it can have looked last
-    if (seq !== memoryLoadSeq || memoryListUrl(currentWorkspace()) !== asked) return;   // another thread by now: its own answer fills the list
+    const r = await api(asked); if (seq !== memoryLoadSeq) return void threadMemoryChanged(r?.thread);   // overtaken by another question: it can have looked last all the same
+    takeThreadMemory(r?.thread); if (memoryListUrl(currentWorkspace()) !== asked) return;   // another thread by now: its own answer fills the list
     memoryRegistry = (r && r.memories) || [];
     memoryCurrentProjectKey = (r && r.projectKey) || '';
     memoryCoreStats = (r && r.core) || null;

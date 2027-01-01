@@ -177,6 +177,7 @@ const MEMORY_ENTRY_HEADER = new WeakMap();
 // 不推世代(它的原子写照样推目录 mtime,最多让下一次回验多走一次完整重读)。
 let memoryLibraryWriteGeneration = 0;
 // Which notes were written over or are gone, by id, the last ones of them: who is about to send something looks here, for then there is no time to read (13k2).
+// gone: it does not count any more - deleted, moved away, or it has run out with these words.
 // Said before it is done and once more afterwards, like the generation.
 const MEMORY_LOSSES_KEPT = 400, memoryLosses = []; let memoryLossCount = 0;
 function memoryNoteLost(id, gone = true) {
@@ -218,7 +219,7 @@ function memoryBodyStore(dir, id) {
 async function readMemoryDir(dir, scope) {
   const out = new Map(), sealedFiles = sealedFilesIn('memory/' + (scope === 'global' ? scope : scope + '/' + path.basename(dir)));
   let files = [];
-  try { files = await fsp.readdir(dir); } catch { return out; } // 目录不存在 → 空(零开销短路)
+  try { files = await fsp.readdir(dir); } catch (error) { if (!['ENOENT', 'ENOTDIR'].includes(error?.code)) Object.defineProperty(out, 'unread', { value: true }); return out; } // 目录不存在 → 空(零开销短路);读不了不是空的:这一次一条都不给(00e)
   Object.defineProperty(out, 'folder', { value: true });   // 目录在,哪怕是空的
   const candidates = [];
   for (const f of files) {
@@ -270,7 +271,7 @@ async function readMemoryDir(dir, scope) {
   for (let index = 0; index < candidates.length; index++) {
     const { id, file } = candidates[index], row = loaded[index];
     if (!row) continue;
-    if (row.error) { if (!await sealedFiles.skip(row.error, id) && memoryBodyIsWorkDataError(row.error)) throw row.error; continue; }
+    if (row.error) { if (!await sealedFiles.skip(row.error, id)) { if (memoryBodyIsWorkDataError(row.error)) throw row.error; if (row.error.code !== 'ENOENT') sealedFiles.add(id); } continue; }   // 被别的程序占着:它还在,只是这一刻读不出
     if (row.hit) { MEMORY_ENTRY_STAT.set(row.hit, row.stat); out.set(id, row.hit); continue; }
     const { raw, cacheKey, statIdentity, racy } = row;
     const fm = parseFrontmatter(raw);
@@ -330,7 +331,7 @@ async function loadMemoryRegistry(cwd) {
   let folder = false;
   for (const scope of cwd ? ['global', 'project'] : ['global']) {
     const read = await readMemoryDir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd), scope);
-    folder = folder || read.folder === true;
+    folder = folder || read.folder === true; if (read.unread) Object.defineProperty(out, 'unread', { value: true, configurable: true });
     for (const entry of read.values()) out.push(entry);
     for (const id of read.sealed || []) sealed.push(scope + ':' + id);
   }
@@ -387,9 +388,10 @@ async function readMemoryItem(id, scope, cwd, opts = {}) {
 // 保存一条记忆(原子写 tmp+rename)。id 缺省合成;scope=global|project;正文 + frontmatter。返回 {ok, memory}。
 // opts.createdAt:换作用域(moveMemoryScope)时沿用原条目的创建时间 —— 只对「目标位置还没有文件」的新写生效,覆盖已有文件仍以盘上的为准。
 // opts.movedFrom:它原来在哪里。线程里 4.0 之前存下的行只记着地方,靠它认出搬走的那一条(00e threadMemoryLevel)。
-const memoryMovedFrom = text => String(text || '').split(' ').map(one => /^(global|project):([a-f0-9]{16})?:([A-Za-z0-9_-]{1,64})$/.exec(one)).filter(Boolean).slice(-6).map(([, scope, projectKey, id]) => ({ scope, id, ...(projectKey ? { projectKey } : {}) }));
+const memoryMovedFrom = text => String(text || '').split(' ').map(one => /^(global|project):([a-f0-9]{16})?:([A-Za-z0-9_-]{1,64})$/.exec(one)).filter(Boolean).filter((hit, i, all) => all.findIndex(one => one[0] === hit[0]) === i).slice(-24).map(([, scope, projectKey, id]) => ({ scope, id, ...(projectKey ? { projectKey } : {}) }));
+const memoryMovedFromLine = rows => 'movedFrom: ' + rows.map(from => [from.scope, from.projectKey || '', from.id].join(':')).join(' ');
 // opts.alsoBorn: the same words were written down twice and one is left of the two (13bu): when the others were written first. Who was given one of those has this one.
-const memoryAlsoBorn = text => [...new Set(String(text || '').split(' ').map(cleanMemoryDate).filter(Boolean))].slice(-6);
+const memoryAlsoBorn = text => [...new Set(String(text || '').split(' ').map(cleanMemoryDate).filter(Boolean))].slice(-40);
 function saveMemory(mem, cwd, opts = {}) {
   const id = String(mem?.id || '').trim() || makeId('mem');
   return runKeyedChain(memoryItemWriteChains, id, () => saveMemoryUnlocked({ ...mem, id }, cwd, opts));
@@ -449,7 +451,7 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
     'updatedAt: ' + updatedAt, 'core: ' + String(core), 'importance: ' + importance, 'coreSummary: ' + coreSummary];
   if (opts.confirmation) fmLines.push('confirmation: ' + opts.confirmation);
   const movedFrom = memoryMovedFrom([prevFm.movedfrom, opts.movedFrom].filter(Boolean).join(' '));
-  if (movedFrom.length) fmLines.push('movedFrom: ' + movedFrom.map(from => [from.scope, from.projectKey || '', from.id].join(':')).join(' '));
+  if (movedFrom.length) fmLines.push(memoryMovedFromLine(movedFrom));
   const alsoBorn = memoryAlsoBorn([prevFm.alsoborn, opts.alsoBorn].filter(Boolean).join(' ')); if (alsoBorn.length) fmLines.push('alsoBorn: ' + alsoBorn.join(' '));
   if (reviewAfter) fmLines.push('reviewAfter: ' + reviewAfter);
   if (expiresAt) fmLines.push('expiresAt: ' + expiresAt);
@@ -467,7 +469,7 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   // A group that a folder has turned away from: what is saved here belongs to those who stayed, also after 3.3 has dropped `folder:`.
   // Not if the folder has separated since `dir` was chosen: then the note is its own, and follows it.
   if (scope === 'project') await withMemoryFolders(() => (memoryProjectKey(cwd) === path.basename(dir) ? keepMemoryNoteHere(path.basename(dir), id) : null));
-  const writes = () => (hadPrev ? memoryNoteLost(id, false) : memoryLibraryWriteGeneration++); writes(); try { await memoryBodyStore(dir, id).write(content); } finally { writes(); }
+  const writes = () => (hadPrev ? memoryNoteLost(id, memoryIsExpired({ expiresAt })) : memoryLibraryWriteGeneration++); writes(); try { await memoryBodyStore(dir, id).write(content); } finally { writes(); }
   if (scope === 'project' && !hadPrev) await forgetMemoryRename(path.basename(dir), id);
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id}));
   memoryLibraryChanged();
@@ -1002,7 +1004,7 @@ async function listWorkbenchMemories(args, ctx) {
   const limit = limitNum > 0 ? Math.min(128, limitNum) : 20;
   // 150 号文 S16:令牌先于注册表读取,之后的库回验先比令牌(memoryToolLibraryCurrentFast),变了才完整重读。
   const librarySnapshot = await memoryToolLibrarySnapshot(cwd);
-  const all = await loadMemoryRegistry(cwd);
+  const all = await loadMemoryRegistry(cwd); if (all.unread) return { ok: false, error: 'the memory library cannot be read at this moment' };
   memoryToolLibraryBaseline(librarySnapshot, all);
   const edges = await readConfirmedSupersedeEdges(cwd);
   const libraryVersion = memoryToolLibraryVersion(all, edges);
@@ -1014,7 +1016,7 @@ async function listWorkbenchMemories(args, ctx) {
     if (!await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, rows) || !await context.current())
       return { ok: false, error: 'memory context changed or unavailable' };
     return { ok: true, review: true, count: rows.length, memories: rows.map(item => ({
-      id: item.id, name: item.name, scope: item.scope, expired: memoryIsExpired(item), reviewDue: memoryReviewDue(item),
+      id: item.id, name: item.name, scope: item.scope, ...(item.createdAt ? { createdAt: item.createdAt } : {}), expired: memoryIsExpired(item), reviewDue: memoryReviewDue(item),
       ...memoryToolSupersededStatus(item, superseded, visible)
     })) };
   }
@@ -1077,7 +1079,7 @@ async function readWorkbenchMemory(args, ctx) {
   const id = String(args && args.id || '').trim();
   if (!SKILL_ID_RE.test(id)) return { ok: false, error: 'invalid memory id' };
   const librarySnapshot = await memoryToolLibrarySnapshot(cwd);
-  const all = await loadMemoryRegistry(cwd);
+  const all = await loadMemoryRegistry(cwd); if (all.unread) return { ok: false, error: 'the memory library cannot be read at this moment' };
   memoryToolLibraryBaseline(librarySnapshot, all);
   const eligible = eligibleMemoryEntries(session, all, cwd, config);
   const edges = await readConfirmedSupersedeEdges(cwd);
@@ -1667,12 +1669,12 @@ async function prepareMemoryMaintenanceItem(input, cwd, session, config, registr
     return { ok: false, error: 'Supply replacement content to revise an expired memory' };
   // 敏感过滤用【原始输入】(未 fmVal 抹换行),避免跨行敏感串(如 PEM key/多行凭据)被换行粘连后逃过正则。
   const baseRevision = await memoryMaintenanceRevision(target.memory);
-  const sourceCreatedAt = session.createdAt;
+  const sourceCreatedAt = session.createdAt, targetCreatedAt = target.memory.createdAt;   // the first: of the thread; the second: of the note, for who looks later whether it is still that one (13k2)
   if (args.op === 'delete') {
     const reason = fmVal(args.reason).slice(0, 240);
     if (!reason || memoryProposalLooksSensitive({ name: '', description: '', body: String(args.reason || '') }))
       return { ok: false, error: 'A non-sensitive deletion reason is required' };
-    return { ok: true, proposal: { kind: 'memory_delete', targetId, targetScope, baseRevision, sourceCreatedAt,
+    return { ok: true, proposal: { kind: 'memory_delete', targetId, targetScope, baseRevision, sourceCreatedAt, ...(targetCreatedAt ? { targetCreatedAt } : {}),
       name: target.memory.name, description: target.memory.description, reason } };
   }
   const rawName = String((args && args.name) || '');
@@ -1701,7 +1703,7 @@ async function prepareMemoryMaintenanceItem(input, cwd, session, config, registr
   const reason = fmVal(rawReason).slice(0, 240);
   if (!reason) return { ok: false, error: 'reason 是必填(说明为什么建议修改)' };
   const proposal = { kind: 'memory_revise', targetId, targetScope, ...(newScope ? { newScope } : {}), name: name || target.memory.name, description: description || target.memory.description, type, body: body || target.memory.body, reason,
-    baseUpdatedAt: String(target.memory.updatedAt || ''), baseRevision, sourceCreatedAt, ...(Object.keys(dates).length ? { dates } : {}) };
+    baseUpdatedAt: String(target.memory.updatedAt || ''), baseRevision, sourceCreatedAt, ...(targetCreatedAt ? { targetCreatedAt } : {}), ...(Object.keys(dates).length ? { dates } : {}) };
   return { ok: true, proposal };
 }
 
@@ -3376,7 +3378,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   let registry = []; const asked = memoryAskedNow(session);
   // 150 号文 S2:默认检索模式的回验基线令牌必须在读注册表【之前】取;固定选择不做语义回验,不取。
   const snapshotBase = session && session.memoriesExplicit === true ? null : await memorySnapshotToken(cwd);
-  try { registry = await loadSendMemoryRegistry(cwd, snapshotBase, config); } catch (error) {
+  try { registry = await loadSendMemoryRegistry(cwd, snapshotBase, config); if (registry.unread) throw new Error('the memory library cannot be read now'); } catch (error) {
     if (memoryBodyIsWorkDataError(error)) throw error;
     return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } };
   }
@@ -3593,7 +3595,8 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     touchMemoryUsage([...pinned, ...entries], cwd, 'relevant'),
     touchMemoryUsage(coreEntries.filter(e => e.type === 'preference' || e.type === 'convention'), cwd, 'core-rule'),
   ]).catch(error => { if (memoryBodyIsWorkDataError(error) || String(error?.code || '').startsWith('privacy.') || error?.memorySemanticGuardFailure === true) throw error; });
-  library.fills = new Set([...fillKeys]);   // those that came without a word in common: whoever selects again (13k2) counts them in the same way
+  // found: by the words of the message. Whoever selects again (13k2) keeps these, and counts those that came without a word in common (fills) in the same way.
+  library.fills = new Set([...fillKeys]); library.found = new Set(explicit ? [] : entries.map(memoryRetrievalKey));
   return {
     entries: pinned.length || lent.length ? [...pinned, ...lent, ...entries] : entries, coreEntries, library,
     status: {

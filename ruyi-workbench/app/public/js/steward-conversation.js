@@ -128,7 +128,7 @@ function settingActText(act, t) {
 // 放行前逐项列出的那份清单（服务端给）。工具那一行给的是内部名，换成界面别处用的同一个人话名，没有才显示原名。
 function decideFields(act, humanizeToolName, t) {
   const rows = act && Array.isArray(act.confirmFields) ? act.confirmFields : [];
-  return rows.length ? rows.map(row => row && row.labelKey === 'stewardShell.acts.decideField.tool' ? { ...row, value: humanizeToolName(String(row.value || '')) } : row && row.valueKey ? { ...row, value: t(row.valueKey) } : row) : null;   // valueKey: a sentence of the program, in the language of the page
+  return rows.length ? rows.map(row => row && row.labelKey === 'stewardShell.acts.decideField.tool' ? { ...row, value: humanizeToolName(String(row.value || '')) } : row && /\.memoryField\./.test(row.labelKey) ? { ...row, label: '', ...(row.valueKey ? { value: t(row.valueKey) } : {}) } : row) : null;   // what the program says itself is said in the language of the page; the label of the server is for who reads the act without it
 }
 
 // History can include older, unsanitized records. Only show names, never raw endpoint or authentication data.

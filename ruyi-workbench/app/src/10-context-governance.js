@@ -3299,7 +3299,7 @@ async function providerSummaryCall(provider, history, opts) {
   sc.summary = stripSummaryTaskEvidence(sc.summary);
   return last(summaryEntityCheckEnabled(opts && opts.config) ? await applySummaryEntityCheck(history, sc, opts) : sc);
 }
-const SUMMARY_MEMORY_TAKEN = Object.freeze({ ok: false, error: 'a memory was taken away from this thread while the summary was written' });
+const SUMMARY_MEMORY_TAKEN = Object.freeze({ ok: false, memoryTaken: true, error: 'a memory was taken away from this thread while the summary was written' });
 
 // 会话 → 造「接在上一次请求后面」的摘要请求(09 的提示词拼装段登记;跟着会话对象走,下一回合换新的)。
 const summaryRequestBuilders = new WeakMap();
@@ -3324,10 +3324,11 @@ async function prefixSummaryCall(session, provider, history, { model, config, au
   memory?.view(history);
   const prepared = await summaryRequestBuilders.get(session)({ instruction, upto });
   if (!prepared) return null;
+  const assertRequest = () => { memory?.check(); if (prepared.moved?.()) throw new Error(SUMMARY_MEMORY_TAKEN.error); };   // it has the prompt in it, with the memories that stand there
   // 这条路沿用主对话的思考强度。最高的两档写一份摘要要想很久,非流式等着会超时:照旧另起一次,用摘要自己的低档。
   const { body } = prepared;
   if (/^(?:xhigh|max)$/.test(String(body?.reasoning_effort || body?.reasoning?.effort || body?.output_config?.effort || ''))) return null;
-  const ctx = { econ: await economicsShadowEnabledCached(), ...auxCtx, trigger: auxCtx.trigger + '_prefix', summaryStage: 'single', ...(memory ? { assertRequest: memory.check } : {}) };
+  const ctx = { econ: await economicsShadowEnabledCached(), ...auxCtx, trigger: auxCtx.trigger + '_prefix', summaryStage: 'single', assertRequest };
   const sc = await singleSummaryCall(provider, [], model, ctx, instruction, signal, config, { ...prepared, promptTokensEst });
   if (signal?.aborted) return { ...sc, ...summaryStoppedResult() };
   if (!sc.ok || !validateStructuredSummary(sc.summary)) return { ...sc, ok: false, error: sc.error || 'structured summary validation failed' };
@@ -4493,7 +4494,7 @@ async function runAutoCompaction(ctx) {
   let sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
     model: compactTarget.model,
     privacyHistoryOwner: ctx.privacyHistoryOwner,
-    memoryOwner: scope === 'subagent' ? ctx.snapshotOwner : ctx.privacyHistoryOwner,
+    memoryOwner: scope === 'subagent' ? { ...ctx.snapshotOwner, ...ctx.memoryAt } : ctx.privacyHistoryOwner,   // memoryAt: a step of a workflow works in a copy of the folder, its memories are those of the folder itself
     config,
     auxCtx: summaryAuxCtx,
     ...(promptOverride ? { promptOverride } : { targetTokens: plan.summaryTarget }),
@@ -4512,7 +4513,7 @@ async function runAutoCompaction(ctx) {
     logEvent({ kind: 'auto_compact', mode: 'summary', ...logFields, ok: false, error: sc && sc.error });
     // L1 也没斩获时同样落水位(= 这次的估算):修前不落,滞回永不武装,摘要端点坏着的时候每个迭代边界、每个回合都再
     // 白等一次摘要超时(最长几分钟)、再报一次失败。历史再涨过「水位 + 余量」才会重试。
-    compactionSummaryFailures.set(summaryKey, Date.now());
+    if (!sc?.memoryTaken) compactionSummaryFailures.set(summaryKey, Date.now());   // the service has done nothing wrong
     holdOff(rearmMargin);
     if (!(promptOverride && rawRefPrefix && (compacted ? estimate() : held) >= window * 0.95)) return compacted ? { compacted, level: 1, before, watermark: estimate() } : { compacted, level: 0, before, watermark: before, summaryFailed: true };
     sc = stewardWithoutSummary(config);
@@ -4583,7 +4584,7 @@ async function runForcedOverflowCompaction(ctx) {
   const plan = CompactionPlan.create({ scope, trigger: 'forced_400', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, overheadTokens, ...(scope === 'main' ? { conversationWindow: true } : {}) });
   const steward = scope === 'main' && ctx.privacyHistoryOwner?.kind === 'steward';
   let sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
-    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, memoryOwner: refOwner, auxCtx: summaryAuxCtx,
+    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, memoryOwner: scope === 'subagent' ? { ...refOwner, ...ctx.memoryAt } : refOwner, auxCtx: summaryAuxCtx,
       ...(steward && typeof StewardHooks.visitNotesPrompt === 'function' ? { promptOverride: String(StewardHooks.visitNotesPrompt(config) || '') } : { targetTokens: plan.summaryTarget }), ...(signal ? { signal } : {}) });
   if (sc && sc.aborted) {
     // 停止取消了强压的摘要:收掉状态条;返回 aborted,调用方不重试(回合已停)。L1 的原地蒸发保留(配对完好)。
@@ -4620,7 +4621,7 @@ async function maybeCompactSubHistory(opts) {
     const budgetPlan = CompactionPlan.create({ scope: 'subagent', trigger: 'auto', history: subHistory, provider, model: subModel, config });
     const parentId = parentSession && parentSession.id ? String(parentSession.id) : '';
     const r = await runAutoCompaction({
-      history: subHistory, privacyHistoryOwner: opts.privacyHistoryOwner, snapshotOwner: parentSession, scope: 'subagent', provider, model: subModel, sys, tools, config,
+      history: subHistory, privacyHistoryOwner: opts.privacyHistoryOwner, snapshotOwner: parentSession, memoryAt: opts.memoryAt, scope: 'subagent', provider, model: subModel, sys, tools, config,
       budget: budgetPlan.budget, window: budgetPlan.window, watermark: state && state.watermark,
       canRecall: opts.canRecall,
       // 快照写进父会话的 checkpoints,但只写带内容哈希的文件名(观察缩减开着时才用得上 rawRef):不带哈希的

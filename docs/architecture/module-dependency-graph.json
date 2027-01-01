@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 209,
-    "providedSymbols": 6504,
-    "requiredSymbols": 6730,
-    "edges": 1519,
+    "providedSymbols": 6513,
+    "requiredSymbols": 6740,
+    "edges": 1522,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -351,6 +351,7 @@
         "threadMemoryAway",
         "threadMemoryBest",
         "threadMemoryBorn",
+        "threadMemoryDay",
         "threadMemoryFind",
         "threadMemoryGate",
         "threadMemoryGiven",
@@ -10770,6 +10771,7 @@
         "memoryMaintenanceRevision",
         "memoryMapLimit",
         "memoryMovedFrom",
+        "memoryMovedFromLine",
         "memoryNoteLost",
         "memoryPathStamp",
         "memoryProjectDir",
@@ -40686,7 +40688,7 @@
         "memoryNotesToTake",
         "memoryRenames",
         "memorySealedAs",
-        "memoryTextAlsoBorn",
+        "memoryTextAlso",
         "memoryTextNotedIn",
         "moveMemoryNotes",
         "moveMemoryUsage",
@@ -40760,6 +40762,20 @@
         {
           "provider": "00-boot.js",
           "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryBorn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00e-thread-memory.js",
+          "symbol": "threadMemoryDay",
           "kinds": [
             "call"
           ]
@@ -40885,9 +40901,30 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "memoryLibraryChanged",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "memoryLibraryWriteGeneration",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryMovedFrom",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryMovedFromLine",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -42611,6 +42648,8 @@
         "STEWARD_MEMORY_SKIPPED",
         "THREAD_MEMORY_REFUSED",
         "handleThreadMemoryApiRoutes",
+        "memoryPlanMoved",
+        "memoryPlanSince",
         "planThreadMemory",
         "stewardBindMemoryAct",
         "stewardEntriesCurrent",
@@ -42996,6 +43035,20 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "memoryLossCount",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryLossesSince",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "memoryProposalLooksSensitive",
           "kinds": [
             "call"
@@ -43129,6 +43182,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardMemoryWriteEpoch",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardRawKind",
           "kinds": [
             "call"
@@ -43198,22 +43258,34 @@
         "memoriesNamedIn",
         "memoryAnswerParsed",
         "memoryAnswersIn",
+        "memoryAsOnDisk",
+        "memoryCounts",
         "memoryForClaude",
         "memoryForHelper",
         "memoryForSummary",
         "memoryIdsIn",
+        "memoryIdsNamed",
         "memoryIsKeptFrom",
         "memoryLentNow",
         "memoryLentOf",
         "memoryLibraryNow",
         "memoryLibraryUnread",
+        "memoryLinksText",
         "memorySelectedAgain",
         "memorySelectedSame",
         "memoryStatusOf",
+        "memoryWatch",
         "sendWithThreadMemory",
         "sendableMemoryRows"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00e-thread-memory.js",
           "symbol": "cleanThreadMemory",
@@ -43456,6 +43528,13 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "SUMMARY_MEMORY_TAKEN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardMemoryWriteEpoch",
           "kinds": [
             "read"
           ]
@@ -66751,6 +66830,15 @@
     },
     {
       "from": "13bu-memory-folders.js",
+      "to": "00e-thread-memory.js",
+      "symbols": [
+        "threadMemoryBorn",
+        "threadMemoryDay"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bu-memory-folders.js",
       "to": "01-config.js",
       "symbols": [
         "readConfig",
@@ -66798,7 +66886,10 @@
         "memoryBodyIsWorkDataError",
         "memoryBodyStore",
         "memoryFailureResponse",
+        "memoryLibraryChanged",
         "memoryLibraryWriteGeneration",
+        "memoryMovedFrom",
+        "memoryMovedFromLine",
         "memoryPathStamp",
         "memoryRelationChains",
         "memoryRelationsFile",
@@ -69650,6 +69741,8 @@
         "loadMemoryRegistry",
         "memoryIsExpired",
         "memoryLibraryFor",
+        "memoryLossCount",
+        "memoryLossesSince",
         "memoryProposalLooksSensitive",
         "memorySureEntries",
         "rankRelevantMemoriesScored",
@@ -69711,6 +69804,7 @@
         "stewardFail",
         "stewardMemoryScopeMatches",
         "stewardMemoryScopeOf",
+        "stewardMemoryWriteEpoch",
         "stewardRawKind",
         "stewardReadMemoryStore",
         "stewardReadSessionHead",
@@ -69726,6 +69820,14 @@
         "stewardNotHandedOver",
         "stewardResolveThreadCwd",
         "stewardUserDirected"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k2-thread-memory-sending.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "fsp"
       ],
       "direction": "backward"
     },
@@ -69831,6 +69933,14 @@
       "to": "10-context-governance.js",
       "symbols": [
         "SUMMARY_MEMORY_TAKEN"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k2-thread-memory-sending.js",
+      "to": "13j-steward-tool-base.js",
+      "symbols": [
+        "stewardMemoryWriteEpoch"
       ],
       "direction": "backward"
     },
