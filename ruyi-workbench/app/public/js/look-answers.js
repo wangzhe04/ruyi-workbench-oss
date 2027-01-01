@@ -62,12 +62,14 @@ function lastWords(main) {
   return [...main.querySelectorAll(':scope > .bubble, :scope > .turn-narrative > .bubble')].at(-1);
 }
 
+// Words that somebody has chosen are left as they are. Every question to the selection lays the whole page out, so a pass over a whole thread asks once.
+let noneChosen = false;
 function leadSentence(main, moves) {
   const answer = lastWords(main);
   const first = answer?.firstElementChild;
   if (!first?.matches('p') || first.firstChild?.nodeType !== 3) return;
   const text = first.firstChild, words = openingWords(text.data);
-  if (!words || document.getSelection?.()?.containsNode?.(first, true) && !document.getSelection().isCollapsed) return;
+  if (!words || !noneChosen && document.getSelection?.()?.containsNode?.(first, true) && !document.getSelection().isCollapsed) return;
   // Leave links, code, disclosure bindings and the exact text in place.
   const lead = el('span', 'look-lead', words);
   text.deleteData(0, words.length);
@@ -559,10 +561,11 @@ export function presentTranscript(messages) {
   if (!box || box !== messages) return;
   // A thread switch removes the live row before the activity renderer looks up its one shared bar.
   if (runningBar && !box.contains(runningBar)) placeActivity(runningBar, null, {});
+  noneChosen = document.getSelection?.()?.isCollapsed === true;
   for (const row of box.children) {
     if (!row.dataset.turnOf || row.dataset.live || row.querySelector(':scope > .msg-main > .msg-actions')) presentMessage(row);
   }
-  stackFailures(box); signAnswers(box);
+  stackFailures(box); signAnswers(box); noneChosen = false;
 }
 
 export function furnishAnswers(moves) {

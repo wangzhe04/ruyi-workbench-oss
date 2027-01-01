@@ -145,8 +145,8 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     await fx.evaluate(`import('/js/util.js').then(m => { window.state.config.newLook = true; m.announceConfigChanged('test'); return true; })`);
     ok(await until(`!document.querySelector('.modal-backdrop.ask-modal') && piece?.querySelector('.look-asked-title span').textContent.includes('3 日')`), 'E4 and back: no window, and the first answer is still known');
     await fx.setLens('steward'); await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids[DUTY]}"] .steward-board-thread-title').click(), true`);
-    ok(await until(`(() => { const side = document.querySelector('.steward-drawer .look-asked'); return side && side.checkVisibility() && !$('stewardDrawerAsk').checkVisibility() && side.querySelector('.look-asked-title span').textContent.includes('3 日'); })()`), 'E5 the steward: the same piece in the column, at the same question'); await sleep(750); await shot('column');
-    await click('.steward-drawer .look-asked [data-focus="choice1"]'); ok(/"1 月 2 日谁值班？: 李明\\n1 月 3 日谁值班？: 李明"/.test(await heard('李明\\n')), 'E6 answered there, both of them');
+    ok(await until(`document.documentElement.hasAttribute('data-beside') && document.querySelectorAll('.look-asked').length === 1 && piece?.checkVisibility({ visibilityProperty: true }) && piece.querySelector('.look-asked-title span').textContent.includes('3 日')`), 'E5 the steward: the same piece beside his talk, at the same question'); await sleep(750); await shot('column');
+    await click('.look-asked [data-focus="choice1"]'); ok(/"1 月 2 日谁值班？: 李明\\n1 月 3 日谁值班？: 李明"/.test(await heard('李明\\n')), 'E6 answered there, both of them');
 
     /* ═════ F widths, night, English ═════ */
     await fx.setLens('classic'); await goTo(HOME, '图'); w.run(SCAN, '删'); const other = await asked(SCAN);

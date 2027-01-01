@@ -30,7 +30,7 @@
 // second: what this process was started with for the second folder of the thread (03ab forClaude). A folder that the thread has no longer is denied.
 function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] } }) {
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
-  const rights = (mode, now, folder) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny] });
+  const rights = (mode, now, folder) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny], hold: folder.hold });
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
   // What the page is told. level: it is about the level, not about a switch. asked: the thread has another level, the process has not answered yet (that takes up to ten seconds). kept: it does not take it.
   // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
@@ -40,14 +40,15 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   const settled = () => { const state = !canAsk && asks(wants()) ? 'refuses' : 'follows'; if (told !== state && (told || state === 'refuses')) tell(state, true); };
   const asked = () => { if (told !== 'asked') tell('asked', true); }, moved = () => { if (wants() === want) return; want = wants(); if (behind()) asked(); else settled(); };
   const leave = RUYI_EVENTS.subscribe(name => { if (name === 'session.permission_mode' || name === 'config.written') moved(); }); moved();
-  const live = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
+  const live = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId, since: AwakeTime.since }, {
     began: rights(began, config, second),
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs, second.named)); },
-    write: message => interactive && writeToChild(session.id, message),
+    write: message => interactive && activeChildren.get(session.id) === reg && writeToChild(session.id, message),   // never to the one that took its place
+    check: cliWriteCheck(config, config.extraClaudeArgs, async () => ({ session, sessionId: session.id, config: await configAtCall(config, session), given: second.dirs })),
     onTaken: next => { reg.permissionModeTaken = own[next.mode]; if (behind()) asked(); else settled(); },
     onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) settled(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
   });
-  return { hear: live.hear, close: () => { leave(); live.close(); } };
+  return { ...live, close: () => { leave(); live.close(); } };
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
@@ -336,11 +337,11 @@ async function runClaudeTurn({
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
   if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
 
-  const interactive = adapter.interactive(config);
-
+  // Something read only: the program asks about its changes over its open input (05a), also in the old chat engine.
+  const folders = SecondFolderHooks.forClaude(session, config), interactive = adapter.interactive(config) || folders.hold === true;
   // 回合主参数(输出格式/MCP/权限/模型/思考强度……)由适配器给;--agents 的推送延后到下方「预算核算与降级阶梯」。
   const internalMcpGrant = InternalMcpHooks.create({ session, executionOwner, config, packs: classifyToolPacks(basePrompt, attachments, config) });
-  const second = await claudeFolderRules(SecondFolderHooks.forClaude(session, config), session.id, adapter.cmdLineBudget(fakeClaude ? process.execPath : claude), adapter.extraArgs(config)), args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant, second });
+  const second = await claudeFolderRules(folders, session.id, adapter.cmdLineBudget(fakeClaude ? process.execPath : claude), adapter.extraArgs(config)), args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant, second });
   const memoryPreflight = await resolveMemoryPreflight(session, workingDir, promptTaskContext,
     (id, was, now) => { try { onEvent({ type: 'stderr', text: `[记忆] 记忆 ${id} 来源项目已变化(启用时项目组 ${was || '未知'},当前 ${now || '未知'}),已暂停注入,请在记忆库重新启用。` }); } catch { /* 通知失败不阻断 */ } },
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
@@ -700,8 +701,7 @@ async function runClaudeTurn({
     if (AwakeTime.since(reg.lastEventAt) > idleLimitMs) {
       reg.state = 'watchdog-timeout';
       onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — terminating` });
-      try { reg.child.stdin.end(); } catch { /* ignore */ }
-      killChildTree(reg.pid);
+      killChildTree(reg.pid);   // its input stays open until then (05a)
     }
   }, 5000);
 
@@ -791,9 +791,8 @@ async function runClaudeTurn({
     }
   };
   const closeInteractiveStdin = () => {
-    if (!interactive || interactiveStdinClosed) return;
-    interactiveStdinClosed = true;
-    try { reg.child.stdin.end(); } catch { /* already closed */ }
+    if (!interactive || interactiveStdinClosed || activeChildren.get(session.id) !== reg) return;   // stopped or replaced: it hears no refusal any more, and is killed
+    liveRights.end(() => { interactiveStdinClosed = true; try { reg.child.stdin.end(); } catch { /* already closed */ } });
   };
   const requestNativeAgentContinuation = () => {
     if (!interactive || interactiveStdinClosed || !nativeClaudeAgents.size || nativeContinuationAttempts >= nativeContinuationMax) return false;
@@ -1003,15 +1002,16 @@ async function runClaudeTurn({
   const stdoutNoiseCapture = createCappedDiagnosticText();   // hunt2-engines#17:同 stderr,非 JSON 行也会被当正文兜底落盘
   const consumeLine = line => {
     if (!line.trim()) return;
-    onEvent({ type: 'raw_line', line, seq: rawSeq++ }); // F4: verbatim, before parse
-    const evt = safeJsonParse(line);
+    const evt = safeJsonParse(line); if (evt && liveRights.hear(evt)) { reg.lastEventAt = Date.now(); return; }   // between the two programs: an account, the text of a file
+    if (!evt && /^\s*\{"type":"control_/.test(line)) return;   // half of one: it ended in the middle
+    onEvent({ type: 'raw_line', line, seq: rawSeq++ }); // F4: verbatim
     if (!evt) {
       // Non-JSON CLI diagnostic — keep it visible but out of the assistant reply unless nothing else came.
       stdoutNoiseCapture.append(line + '\n');
       onEvent({ type: 'raw_stdout', text: line });
       return;
     }
-    reg.lastEventAt = Date.now(); if (liveRights.hear(evt)) return;
+    reg.lastEventAt = Date.now();
     if (evt.type === 'result' && evt.is_error === true) frameError = String(evt.result || '').trim();   // the CLI may give its reason here and nowhere else
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev, String(evt.parent_tool_use_id || ''));
     // Reset per-message delta dedup after each whole assistant message so a later whole-only

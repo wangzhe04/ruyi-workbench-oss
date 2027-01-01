@@ -637,13 +637,13 @@ test('only an urgent offscreen request knocks while a long report is visible', a
   assert.ok(above.querySelector('.look-knock').classList.contains('is-empty'));
 });
 
-test('the viewing limit protects the drawer, answer card and focused report request first', async context => {
+test('the viewing limit protects the thread beside him, the answer card and the focused report request first', async context => {
   const { createInteractionPromptsDomain } = await page.load('interaction-prompts.js');
   const { state } = await page.load('state.js');
-  const { doc, row } = stewardPage(context, 900);
-  const drawer = doc.getElementById('stewardDrawer');
-  drawer.hidden = false; drawer.dataset.sessionId = 'z';
-  const ids = [...'abcdefghiyz'];
+  const { doc, row } = stewardPage(context, 1440);
+  const html = doc.documentElement, ids = [...'abcdefghiyz'];
+  html.setAttribute('data-beside', ''); state.currentSession = { id: 'z' };   // the workbench stands beside his talk
+  context.after(() => { html.removeAttribute('data-beside'); state.currentSession = null; });
   state.sessions = ids.map(id => ({ id, title: id }));
   state.config = {};
   context.mock.method(globalThis, 'setTimeout', () => 0);
@@ -653,7 +653,7 @@ test('the viewing limit protects the drawer, answer card and focused report requ
   domain.bindPromptQueueEvents({ setViewingProvider(fn) { viewing = fn; }, on() {}, sync() { sent = viewing(); } });
   for (const id of ids.slice(0, -1)) domain.showAskUserModal(id, question(id, ['A', 'B']).payload.questions, id);
   domain.handlePermissionRequest({ requestId: 'z', toolName: 'Read', tier: 'read', input: { file_path: 'a' } }, 'z');
-  const button = drawer.querySelector('[data-answer="yes"]');
+  const button = doc.getElementById('messages').querySelector('[data-answer="yes"]');
   button.focus();
   assert.deepEqual(viewing(), ['z']);
   report.presentReturn(row, {}, () => {}, true);

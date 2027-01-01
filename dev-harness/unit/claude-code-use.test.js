@@ -405,26 +405,25 @@ test('a second folder: "Claude Code uses it from your next message on" is said i
   assert.deepEqual([{ engine: 'claude', agentCliType: 'claude' }, { engine: 'claude', agentCliType: 'kimi' }, { engine: 'none', model: '' }, { engine: 'openai', providerId: 'svc' }].map(says), [true, false, false, false]);
 });
 test('second folder warnings follow the current thread even with Claude Code off for new threads', async () => {
-  const folder = { state: 'inside', held: true, name: 'outer', path: 'C:/outer' };
+  const folder = { state: 'ok', edit: true, name: 'outer', path: 'C:/outer' };
   const page = openPage({ api: () => ({ folder }) }), host = page.add('div', 'secondFolderLine');
   const { setLocale, t } = await page.load('i18n.js'); await setLocale('en-US');
   const { state } = await page.load('state.js'), { createSecondFolder } = await page.load('second-folder.js');
   page.document.documentElement.setAttribute('data-claude-code', 'off');
   state.currentSession = { id: 'sess_outer', engineRoute: SERVICE };
   const line = createSecondFolder({ host, isClaude: () => state.currentSession.engineRoute === CLAUDE });
-  const warnings = [];
+  const warnings = [], { closePopover } = await page.load('popover.js');
   for (const route of [SERVICE, CLAUDE, SERVICE]) {
     state.currentSession.engineRoute = route;
     await line.refresh();
-    warnings.push(host.textContent.includes(t('secondFolder.insideClaude')));
+    host.querySelector('.folder-name').click();
+    warnings.push(page.document.querySelector('.wp-pop').textContent.includes(t('secondFolder.claudeBeside')));
+    closePopover();
   }
-  folder.state = 'ok'; folder.held = false;
-  state.currentSession.engineRoute = CLAUDE;
-  await line.refresh();
-  host.querySelector('.folder-name').click();
-  warnings.push(page.document.querySelector('.wp-pop').textContent.includes(t('secondFolder.claudeBeside')));
-  (await page.load('popover.js')).closePopover();
-  assert.deepEqual(warnings, [false, true, false, true]);
+  assert.deepEqual(warnings, [false, true, false]);
+  // The own folder lies in a read only one: Claude Code is held there like everybody (05a), so nothing is said of it.
+  Object.assign(folder, { state: 'inside', edit: false, held: true }); state.currentSession.engineRoute = CLAUDE; await line.refresh();
+  assert.equal(host.querySelector('.folder-caution').textContent, t('secondFolder.insideRead', { name: 'outer' }));
 });
 test('every sentence that leaves Claude Code out has its twin, in both languages, and does leave it out', async () => {
   const { PLAIN_WORDS } = await openPage().load('claude-code-use.js');

@@ -16,6 +16,7 @@
 import { readNdjsonStream } from './net.js';
 import { sharedWork } from './work-reference.js';
 import { steerAttachmentKey } from './turn-narrative.js';
+import { workbenchInSight } from './beside.js';
 
 const TRIES = 2, OPEN_MS = 2500, NOT_AGAIN_MS = 5000, TOO_SLOW_MS = 30000;
 
@@ -81,7 +82,7 @@ const timeOf = line => Date.parse(line.slice(line.lastIndexOf('"ts":"') + 6, -2)
 
 export function createThreadFollow({ state, activeTurns, draw, mount, render, sync, open, read, refresh, userRow, remember = () => {}, note = () => {}, place = () => () => {}, lines, later, documentRef = globalThis.document } = {}) {
   let away = '';   // left because nobody could see it
-  const unseen = () => documentRef?.hidden === true || (documentRef?.documentElement?.getAttribute('data-shell-mode') || 'classic') !== 'classic';
+  const unseen = () => documentRef?.hidden === true || !workbenchInSight(documentRef?.documentElement);
   function take(got) { state.currentSession = got.session; remember(got.session.messages, got.messagesStamp); }
 
   function reader(id, current, begunAt) {

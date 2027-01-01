@@ -8,8 +8,9 @@
 //                  ask each time (03 covers); Claude Code gets it with --add-dir (05).
 // What it never    a whole drive, a home folder, folders of Windows, of programs and of Ruyi, a network folder. What is switched off in the
 // opens            settings stays off. Inside it the floors of the file tools hold as everywhere (.git/hooks, startup files, ...).
-// Read only        holds the file tools in every permission mode, those of the desktop component, and Claude Code's own file tools through
-//                  its deny rules. It does not hold a command or a connector: none is held inside a folder, and the page says so.
+// Read only        holds the file tools in every permission mode, those of the desktop component, and Claude Code's own file tools: through its deny
+//                  rules, which compare text, and through a question to Ruyi before each change (05a claudeWriteCheck, 03 cliHeldWrite).
+//                  It does not hold a command or a connector: none is held inside a folder, and the page says so.
 //
 // Kept in <data>/sessions/_second-folders-v1.json, not in the thread: a copied or imported thread cannot bring it along. Ruyi 3.3 does not
 // know the file and leaves it alone (names with _ are no threads), and its file tools do not write in sessions/ either.
@@ -199,15 +200,17 @@ const SecondFolder = (() => {
   // ── for Claude Code (05, 07) ──
   // One rule for its own file tools. Tried with Claude Code 2.1.201 on Windows: it knows a full path only as //c/..., not as //C:/...; signs that
   // mean something in a rule or on the command line become ? (any one sign). It then refuses in every mode, also through a junction. In full auto it does not know
-  // the folder again under a short name (READON~1), behind \\?\ or as \\localhost\C$\...; in the other modes it asks there, and Ruyi refuses or asks the person.
+  // the folder again under a short name (READON~1), behind \\?\ or as \\localhost\C$\... (2.1.358 does, but not behind a subst drive). So with any rule it also asks Ruyi
+  // before each change (hold): that holds under every name.
   const rule = (tool, at) => `${tool}(${('//' + at.replace(/^([A-Za-z]):/, (_, drive) => drive.toLowerCase()).replace(/\\/g, '/').replace(/^\/+/, '')).replace(/[^\p{L}\p{M}\p{N} _./\-\u0080-\u{10ffff}]/gu, '?')}/**)`;
   // Nor does it follow a drive letter that stands for a folder (subst). The note for the model calls a folder by the name it was picked under, so that name is
   // held as well, and what lies in the folder under it. named: the folders that have another name than their real one.
   const names = (at, named) => [at, ...named.filter(row => lies(key(at), keyOf(row))).map(row => path.join(row.path, path.relative(row.real, at)))], edits = (at, named) => names(at, named).map(name => rule('Edit', name));
-  // No rule can leave out a folder in the folder: when the own one lies in here, Claude Code is not given the second one, and only its questions to Ruyi are
-  // refused (03 cliWriteTarget). Where it asks nothing, it can change the rest. The page says so.
+  // No rule can leave out a folder in the folder: when the own one lies in here, Claude Code is not given the second one, and there is no rule. Its question to Ruyi
+  // holds the rest of it (hold).
   // Read only stays a rule also while the folder is not there or cannot be used.
-  // { dirs, deny }: what is given to a program that starts now. given, before: the dirs and named a running one was started with; what it should not have any more is denied.
+  // { dirs, deny, hold }: what is given to a program that starts now. hold: it asks Ruyi before it changes a file (05a). given, before: the dirs and named a running one
+  // was started with; what it should not have any more is denied.
   function forClaude(session, config, given = [], before = []) {
     const dirs = [], deny = [], rows = rowsOf(session), seen = new Map();
     const all = inspectAll(session, config, rows, seen), named = rows.filter((row, i) => all[i].state !== 'moved' && key(row.path) !== keyOf(row));
@@ -222,7 +225,15 @@ const SecondFolder = (() => {
       } else if (['gone', 'closed', 'moved'].includes(now.state) && refuses(at, session, config)) deny.push(...edits(at, named));
     }
     for (const dir of given) if (!dirs.includes(dir) && !inside(mainOf(session, config, dir, seen), dir)) for (const name of names(dir, before)) deny.push(rule('Edit', name), rule('Read', name));
-    return { dirs, deny: [...new Set(deny)], ...(named.length ? { named } : {}) };
+    // The own folder lies in one that may be changed, but a part of that one is switched off in the settings.
+    const shut = (now, at) => now.state === 'inside' && config?.workspaces?.some?.(one => one?.write === false) && switchedOff(config, 'write', at, seen).some(row => row.off && inside(row.at, at));
+    const hold = deny.length > 0 || all.some((now, i) => now.held || shut(now, rows[i].real));
+    return { dirs, deny: [...new Set(deny)], ...(hold ? { hold } : {}), ...(named.length ? { named } : {}) };
+  }
+  // The same for one place (a real path): a folder that a running Claude Code was given and the thread has no longer. '' if it is none.
+  function taken(target, session, config, given = []) {
+    const dir = given.find(at => inside(target, at) && !roots(session, config, false, at).some(now => key(now) === key(at)) && !inside(mainOf(session, config, at), at));
+    return dir ? `「${dir}」已经不是这条对话的文件夹了，这里不写入。要用它，请用户在输入框下方重新加上。 / "${dir}" is no longer a folder of this conversation, so nothing is written there. To use it, the user adds it again below the input box.` : '';
   }
 
   // A further folder of the settings (Claude Code gets those as well, 05) that must not be given: it lies where nothing may be changed, or,
@@ -361,7 +372,7 @@ const SecondFolder = (() => {
   }
   RUYI_EVENTS.subscribe((name, payload) => { if (name === 'thread.removed' && rowOf(payload?.sessionId)) change(payload.sessionId, () => null).catch(() => {}); });
   // The modules between 03 and 13 reach it through the hooks: a call by name would pull this file into their ring.
-  Object.assign(SecondFolderHooks, { has: session => rowsOf(session).length > 0, roots, earlier, covers, refuses, forClaude, rule, bars, namedRoots, note, carry, carryOwn,
+  Object.assign(SecondFolderHooks, { has: session => rowsOf(session).length > 0, roots, earlier, covers, refuses, taken, places: session => rowsOf(session).map(row => row.real), forClaude, rule, bars, namedRoots, note, carry, carryOwn,
     namesOf });
   return Object.freeze({ views, view, roots, root, forClaude, named, note, objection, add, readOnly, remove, store });
 })();
