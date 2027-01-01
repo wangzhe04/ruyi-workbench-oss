@@ -1392,7 +1392,7 @@ let liveTurnCardEls = null;   // 挂在 DOM 上的那张气泡的构件（就地
 let liveTurnTimer = 0;        // 本模块唯一的 setInterval 句柄（见 syncLivePolling）
 let liveStreamConnected = false; // 121-K2b：推送连着没有（连着就不开表，见 liveTurnPollable）
 let liveTurnPushBusy = false;    // 121-K2b：推送驱动的那一趟在飞（合并、串行；本模块不加第二个计时器）
-let liveTurnPushAgain = false;
+let liveTurnPushAgain = '';   // 还要再来一趟的那条线程：在飞的那一趟可能是上一条的
 
 let sessionExecutionReadSeq = 0;
 let sessionExecutionNeedsRefresh = false;
@@ -1458,10 +1458,10 @@ async function pushLiveTurn(sessionId, missed = false) {
   if (!id || String(sessionId || '') !== id) return false;
   if (!workbenchInSight()) { currentChangedWhileAway = true; return false; }
   if (activeTurns.has(id) || state.streaming) return false;
-  if (liveTurnPushBusy) { liveTurnPushAgain = true; return false; }
+  if (liveTurnPushBusy) { liveTurnPushAgain = id; return false; }
   liveTurnPushBusy = true;
   try { await refreshLiveTurn(missed); } finally { liveTurnPushBusy = false; }
-  if (liveTurnPushAgain) { liveTurnPushAgain = false; return pushLiveTurn(id); }
+  if (liveTurnPushAgain) { const next = liveTurnPushAgain; liveTurnPushAgain = ''; return pushLiveTurn(next); }
   return true;
 }
 function bindLiveEventStream() {
@@ -1473,7 +1473,7 @@ function bindLiveEventStream() {
   });
   eventStream.on('presence.ack', () => {
     listOwed = false; if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
-    else if (liveTurnVisible()) void pushLiveTurn(state.currentSession.id);   // 换连接的那一小段里它可能动过，那一帧没人收到：再看一眼
+    else if (sessionOpenPending === null && liveTurnVisible()) void pushLiveTurn(state.currentSession.id);   // 换连接的那一小段里它可能动过，那一帧没人收到：再看一眼。正换线程时不必：换好了还有一次
   });
   // Undo in another window changes an existing answer without advancing the turn.
   eventStream.on('thread.rollback', async data => {
@@ -1578,7 +1578,7 @@ async function refreshLiveTurn(missed = false) {
   // This read can supersede a rollback transcript even when the turn number stays the same.
   const refreshSide = rollbackPendingId === id || cutTurns.pending(id);
   if (rememberDisplayTitle(state.displayTitles, id, res.displayTitle)) paintSessionTitle();
-  captureLiveTurn(id, res, executionRead); if (isNextLook() && takeProgress(state.currentSession, res.progress || res.session)) paintProgress();
+  captureLiveTurn(id, res, executionRead); if (isNextLook() && !state.streaming && !activeTurns.has(id) && takeProgress(state.currentSession, res.progress || res.session)) paintProgress();   // 自己的流更新
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
   } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || refreshSide || missed && roundsHeld(res.session, res.resumable) > roundsHeld(state.currentSession, state.resumable)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
