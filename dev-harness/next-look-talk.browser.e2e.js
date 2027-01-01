@@ -80,7 +80,7 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     ok(!await on(`return $('agentTeamBtn').checkVisibility()`), 'B8b taken back');
 
     /* ═════ C the two sentences ═════ */
-    const says = () => on(`return [...document.querySelectorAll('.look-say .steward-chip')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join(' | ')`), open = kind => fx.waitForEval(`document.querySelector('.look-say [data-kind="${kind}"]:not([hidden])') ? 1 : null`, 60);
+    const says = () => on(`return [...document.querySelectorAll('.look-say .steward-chip:not(#threadMemoryChip)')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join(' | ')`), open = kind => fx.waitForEval(`document.querySelector('.look-say [data-kind="${kind}"]:not([hidden])') ? 1 : null`, 60);
     ok(await says() === `Fake | ${zh['look.rights.default']}`, `C1 which model (nobody knows how long it thinks unless told); what it asks about (${await says()})`);
     await menuOf('model'); await open('model'); await fx.evaluate(`document.querySelector('.look-seg [data-level="high"]').click(), true`);
     ok(await fx.waitForEval(`document.querySelector('.look-seg [data-level="high"]')?.getAttribute('aria-pressed') === 'true' && window.state.currentSession.threadEffort === 'high' && !window.state.config.providers.some(one => one.reasoningEffort === 'high') || null`, 100) && (await says()).startsWith('Fake · High'), 'C2 effort is saved for this thread, the menu stays open and the sentence follows');

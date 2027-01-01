@@ -81,8 +81,8 @@ const { ok } = t;
     const side = await fx.evaluate(`(() => { const d = document.getElementById('stewardDrawer'), seen = node => node && node.checkVisibility({ visibilityProperty: true });
       const tab = document.getElementById('stewardPageTabArtifacts'), chips = document.getElementById('stewardDrawerChips');
       return { head: document.getElementById('stewardDrawerHead')?.innerText || d.innerText.slice(0, 200), tab: tab.textContent, chips: chips.innerText,
-        row: document.querySelector('#railList li[data-session-id="${ids['检查']}"] .rail-word')?.textContent || '', engine: seen(chips.querySelector('[data-chip="engine"]')) }; })()`);
-    ok(side.tab === zh['look.side.result'] && side.row === zh['rail.word.stopped'] && side.head.includes(side.row) && !side.head.includes('已停工'), `S1 the thread beside him says the same words as the list and the workbench (${JSON.stringify(side)})`);
+        row: document.querySelector('#railList li[data-session-id="${ids['检查']}"] .rail-word')?.dataset.word || '', spoken: document.querySelector('#railList li[data-session-id="${ids['检查']}"] .steward-board-thread-title')?.getAttribute('aria-label') || '', engine: seen(chips.querySelector('[data-chip="engine"]')) }; })()`);
+    ok(side.tab === zh['look.side.result'] && side.row === 'stopped' && side.spoken.includes(zh['rail.word.stopped']) && side.head.includes(zh['rail.word.stopped']) && !side.head.includes('已停工'), `S1 the thread beside him says the same words as the list and the workbench (${JSON.stringify(side)})`);
     ok(!side.engine && !/Chat Completions|引擎/.test(side.chips) && side.chips.includes('Fake'), `S2 model and service in one line, as under the box of the workbench (${JSON.stringify(side.chips)})`);
     await fx.evaluate(`document.getElementById('stewardDrawerCloseBtn').click(), true`); await sleep(300);
     for (let i = 1; i <= 12; i++) await fx.request('POST', '/api/sessions', { title: '材料 ' + String(i).padStart(2, '0'), cwd: path.join(fx.work, i === 12 ? '财务' : '翻译') });
