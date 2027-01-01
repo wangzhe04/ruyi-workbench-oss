@@ -560,7 +560,8 @@ try {
   // 3.1 +1 件:playbooks-nonblocking(N1「闸门关着时清单秒回」一处就地豁免 —— 界 4 s 取桥接扫描总时限 8 s 的一半,修后实得几百毫秒,
   // 反向(路由照旧等冷探测)实得 ≥ 10 s)→ 35。
   // 3.1 HyperLink measures steer and revocation latency in the exclusive bucket.
-  const WALLCLOCK_OWNER_FILES = 38; // +1: desktop-probe-nostall (2027-01-01) 两处就地豁免:判的是「没被同步起进程钉住」「没有重新等一趟查找」,不是处理速度。 // +1: desktop-close (2026-12-22) 量的是「关窗之后进程真的退出」的上界,不是处理速度。 // +1: session-search-background (151 4A) 三处就地豁免:首发不建、首发不付整片、后台 60 s 验收界。 +1: media HTTP lifecycle checks a fixed product expiry value, not processing speed.   // 128f-⑪ 新件 steward-deferred-permission(判的就是超时窗口 20 s 对 45 s,两处就地豁免)
+  // 4.0 +1 件:claude-read-only(N「没确认也开工」、T「说完了就收场」三处就地豁免 —— 都是防挂死的宽上界)
+  const WALLCLOCK_OWNER_FILES = 39; // +1: desktop-probe-nostall (2027-01-01) 两处就地豁免:判的是「没被同步起进程钉住」「没有重新等一趟查找」,不是处理速度。 // +1: desktop-close (2026-12-22) 量的是「关窗之后进程真的退出」的上界,不是处理速度。 // +1: session-search-background (151 4A) 三处就地豁免:首发不建、首发不付整片、后台 60 s 验收界。 +1: media HTTP lifecycle checks a fixed product expiry value, not processing speed.   // 128f-⑪ 新件 steward-deferred-permission(判的就是超时窗口 20 s 对 45 s,两处就地豁免)
   const EXEMPT_MARK = /墙钟上界豁免[：:]\s*(\S.{11,})/;
   const owners = [];
   const unclassified = [];
