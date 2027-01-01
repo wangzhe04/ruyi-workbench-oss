@@ -38,12 +38,13 @@ test('a long line costs no time worth speaking of', async () => {
 });
 
 // Every place that shows such a text: the knock, the page of the return in both looks.
-const NAMES = ['要删掉「__init__.py」吗？', '要写入「*重要*.txt」'];
+const NAMES = ['要删掉「__init__.py」吗？', '要写入「*重要*.txt」', '要运行「echo **重要** `date` > [a](b.txt)」'];   // the last one would lose its marks as prose
 test('a request for permission keeps its file names wherever it is shown, the words of a model lose their marks', async () => {
   const { initI18n, t } = await page.load('i18n.js'); await initI18n('zh-CN');
   const { createKnock } = await page.load('look-knock.js'), { rowNews } = await page.load('rail-rows.js');
   const knock = createKnock({ on: () => true, place: () => null, redraw() {} });
   const says = (mark, more, activity = '') => { rowNews.hear([{ sessionId: 's', title: 'S', ...more }], () => ({ mark, need: mark === 'wait', word: '', activity })); return knock.rows()[0].says; };
+  const { plainMarks } = await load(); assert.notEqual(plainMarks(NAMES.at(-1)), NAMES.at(-1));
   for (const words of NAMES) assert.equal(says('wait', { asksYou: { kind: 'permission', text: words } }), words);
   assert.match(says('wait', { asksYou: { kind: 'permission', toolName: 'file_write', target: '__init__.py', text: 'x' } }), /__init__\.py/);
   assert.equal(says('wait', { asksYou: { kind: 'question', text: '用 **哪一天** 的？' } }), '用 哪一天 的？');
@@ -66,7 +67,7 @@ test('a request for permission keeps its file names wherever it is shown, the wo
 test('the page of the return shows a request whose card is not there yet letter by letter', async () => {
   const { initI18n } = await page.load('i18n.js'); await initI18n('zh-CN');
   const { createReturnSeat, presentReturn } = await page.load('look-return.js');
-  for (const [type, summary, shown] of [['permission', NAMES[0], NAMES[0]], ['question', '用 **哪一天** 的？', '用 哪一天 的？']]) {
+  for (const [type, summary, shown] of [...NAMES.map(words => ['permission', words, words]), ['question', '用 **哪一天** 的？', '用 哪一天 的？']]) {
     const feed = page.add('div', '', 'steward-feed'), row = page.add('div', '', 'steward-msg', feed);
     page.add('section', '', 'steward-away', row);
     const seat = createReturnSeat({ cards: {}, rows: () => [], redraw() {}, waitTime: () => '', settled: () => false, select() {} });
