@@ -211,6 +211,9 @@ if (require('fs').existsSync(require('path').join(__dirname, 'web'))) {
     await spoken.end; ok(spoken.events.some(e => e.type === 'result' && !e.aborted) && !stoppedByKey(spoken), 'G2 no turn is ended by it');
     ok((await request('GET', '/api/status')).json.desktopHands?.stopped?.said === true && (await request('POST', '/api/talk/quiet', {})).json?.letGo === false, 'G3 the page knows that it was said; a second word finds nothing to let go of');
     await turn(ids.drag, 'DO-CLICK after the word').end; ok(/用户说了「停」/.test(toolText('after the word')), 'G4 the model hears why, until the person lets it go on');
+    // The page says the same word once more, when the recognizer understood it late or the thread has just taken the sentence before it. After the button it is over.
+    await request('POST', '/api/desktop-hands/resume', {}); const once = await request('POST', '/api/talk/quiet', { lifts: quiet.json.lifts });
+    ok(Number.isInteger(quiet.json.lifts) && once.json?.letGo === false && once.json.lifts > quiet.json.lifts && !(await request('GET', '/api/status')).json.desktopHands?.stopped, 'G5 a word from before the button is no second stop');
 
     // ── F
     stream.abort(); await stopServer(); fs.rmSync(stopFile, { force: true }); await start();
