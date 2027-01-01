@@ -1397,7 +1397,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // stewardLaunchTurn(同一个 requestMeta、同一本决策日志)—— 13h 只决定「走哪条」。
   const late = () => StewardHooks.stillMay('steward_thread_continue', args, ctx, config, stewardUnattendedByModel(ctx) ? ['relay'] : []);
   const delivered = await StewardHooks.relayDeliver({
-    sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked, asks: ctx?.asks,
+    sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked, asks: ctx?.pressedFor,
     answerGuard: decided => { gate.decided = decided; return stewardAnswerGate(gate); },
     answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)), answeredBy: () => gate.used ? 'steward' : 'you:steward',
     beforeSteer: async () => await late() || (await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId)),

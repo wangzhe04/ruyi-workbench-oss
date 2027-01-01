@@ -547,7 +547,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     stewardExemptDelegationRecord(delegation.windowNow);
     delegation.windowCount = stewardExemptDelegationsInWindow(delegation.windowNow);
   }
-  const bound = ctx?.userPressed === true && ctx.asks?.id ? ctx.asks : null;   // the button was made for this request in this state (13p)
+  const bound = ctx?.userPressed === true && ctx.pressedFor?.id ? ctx.pressedFor : null;   // the button was made for this request in this state (13p)
   if (bound && (bound.id !== interventionId || bound.version !== Math.max(0, Number(current.interventionVersion) || 0))) return stewardFail('question_changed', '这枚按钮说的那条请求已经变了,什么都没做。', { missionId, interventionId, type });
   const late = refusing ? null : await StewardHooks.stillMay('steward_decide', args, ctx, config, delegation ? ['stewardExemptDelegationV1'] : ownAnswer ? ['answer'] : [], { missionId, interventionId, type, toolName, tier }); if (late) return late;   // the level and the switches once more, with nothing slow between this and the decision
   const expectedVersion = Number.isInteger(args.expectedVersion) && args.expectedVersion >= 0

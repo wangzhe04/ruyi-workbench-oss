@@ -62,6 +62,10 @@ test('1 a button that was made when the thread asked nothing is no answer to wha
   // The person's own words, typed on a page that shows this question, are its answer as before.
   assert.equal((await press({ kind: 'tool', typed: true, asked: [one.id], ...message('留着') })).ok, true); assert.match(one.got().content, /留着/);
 });
+test('1 his own answer, given by the model in its turn, is no button: what the loop of the tools brings along for other tools does not stand in its way', async () => {
+  for (const to of ['usual', 'free']) { await level(to); const one = await question('用哪种格式?', ['CSV', 'Excel'], { mode: 'auto' }); verdict = kind => (kind === 'person' ? undefined : true);
+    const out = await tell('CSV', { ...turn(), asks: () => async () => null, ask: () => null }, { answerBasis: { memoryIds: [memoryId] } }); assert.equal(out.ok, true, JSON.stringify(out)); assert.match(one.got().content, /CSV/); forget(); }
+});
 test('1 a button for a yes stands for the request in the state in which it was shown', async () => {
   const one = await run('npm test'), [act] = await buttons({ tool: 'steward_decide', args: { missionId: id, interventionId: one.requestId, action: 'allow' } });
   assert.deepEqual(act.asks, { id: one.requestId, version: (await row(one.requestId)).interventionVersion || 0 }); assert.equal((await press({ ...act, asks: { ...act.asks, version: act.asks.version + 1 } })).error, 'question_changed'); assert.ok(s.pendingPermissions.has(one.requestId));
@@ -73,13 +77,16 @@ test('2 a step of which he is shown the beginning only goes to the person, at ev
   // Ordinary long ones, up to four thousand characters, are shown whole and nobody is asked because of their length.
   const ordinary = { 'a long line': `node build.js ${'--define=a '.repeat(362)}`, 'a text for a file': `@"\n${lines(3950)}\n"@ | Set-Content notes.md`, 'the same for a shell': `cat > notes.md <<'EOT'\n${lines(3950)}\nEOT`, 'a commit message': `git commit -m @'\n${lines(3950)}\n'@`, 'and the push after it': `git commit -m @'\n${lines(3900)}\n'@; git push origin main`, 'a message in Chinese': `git commit -m "${'把说明写清楚。'.repeat(560)}"` };
   for (const [name, command] of Object.entries(ordinary)) assert.ok(command.length > 3900 && command.length <= 4000, `${name} ${command.length}`); assert.ok(long.length > 6000);
+  // Too long to be looked through at all, and short enough for that but longer once it is written out for him.
+  const beyond = { scan_incomplete: long, shown_in_part: `Set-Content notes.md '${'"'.repeat(5800)}'` };
   for (const [to, mode] of [['free', 'default'], ['free', 'acceptEdits'], ['free', 'auto'], ['usual', 'auto']]) {
-    await level(to); const one = await run(long, { mode }), out = await say(one); assert.deepEqual([out.error, out.reason], ['propose_required', 'shown_in_part'], `${to} ${mode}`); assert.ok(s.pendingPermissions.has(one.requestId));
+    await level(to); for (const [reason, command] of Object.entries(beyond)) { const one = await run(command, { mode }), out = await say(one); assert.deepEqual([out.error, out.reason], ['propose_required', reason], `${to} ${mode}`); assert.ok(s.pendingPermissions.has(one.requestId)); }
     for (const [name, command] of Object.entries(ordinary)) { const got = await say(await run(command, { mode })); assert.equal(got.ok, true, `${to} ${mode} ${name}: ${JSON.stringify(got)}`); }
   }
   await level('free'); const shown = async command => s.stewardExemptCommandBlock((await s.stewardEnrichInboxRows([{ kind: 'needs_you', sessionId: id, payload: { interventionType: 'permission', interventionId: (await run(command)).requestId } }]))[0], '周报', true);
-  assert.match(await shown(long), /放行由用户决定/); for (const command of Object.values(ordinary).filter(one => !/git push/.test(one))) { const block = await shown(command); assert.match(block, /这一条归你/); assert.ok(block.includes(JSON.stringify(command).slice(1, 200)) && block.includes(JSON.stringify(command).slice(-200, -1)), 'from the first word to the last'); }
-  assert.equal((await say(await run(long), 'deny')).ok, true, 'no he may always say'); verdict = YES; assert.equal((await say(await run(long), 'allow', turn('user', '那条放行'), { userQuote: '那条放行' })).ok, true, 'and the person may say yes in words');
+  for (const command of Object.values(beyond)) assert.match(await shown(command), /放行由用户决定/); const written = command => JSON.stringify(command).slice(1, -1).replace(/</g, '＜').replace(/>/g, '＞');
+  for (const command of Object.values(ordinary).filter(one => !/git push/.test(one))) { const block = await shown(command); assert.match(block, /这一条归你/); assert.ok(block.includes(written(command)), 'from the first word to the last'); }
+  for (const command of Object.values(beyond)) assert.equal((await say(await run(command), 'deny')).ok, true, 'no he may always say'); verdict = YES; assert.equal((await say(await run(beyond.shown_in_part), 'allow', turn('user', '那条放行'), { userQuote: '那条放行' })).ok, true, 'and the person may say yes in words');
 });
 
 // The level, or a switch, is changed while the small check is under way: the answer of the check comes after it.

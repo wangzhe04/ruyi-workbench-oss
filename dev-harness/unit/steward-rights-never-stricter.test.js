@@ -100,7 +100,7 @@ test('plans, answers and his other tools, in every state: what is not stopped at
     'a task by the clock': [ctx => hooks.scheduleCreate({ title: '周报' + (seq += 1), schedule: { kind: 'daily', at: '09:00' }, payload: { kind: 'reminder', text: '写周报' } }, ctx)], 'deleting one': [ctx => hooks.scheduleDelete({ id: 'sch_none', userQuote: '看一下' }, ctx), { says: CHECKED }], 'starting one again': [ctx => hooks.scheduleResume({ id: 'sch_none' }, ctx)],
     'a new thread': [ctx => hooks.threadNew({ brief: { userText: '看一下' }, cwd: path.join(root, 'gone') }, ctx)], 'a quick look': [ctx => hooks.quickAsk({ question: '看一下', cwd: path.join(root, 'gone') }, ctx)],
   };
-  const rows = []; for (const [name, [act, how = {}]] of Object.entries(ACTS)) for (mode of how.modes || ONE) for (const said of how.says || [true]) for (const he of Object.keys(HE)) for (const trigger of ['inbox', 'user']) rows.push({ name, act, how, mode, said, he, trigger });
+  const rows = []; for (const [name, [act, how = {}]] of Object.entries(ACTS)) for (mode of how.modes || ONE) for (const said of how.says || [true]) for (const he of Object.keys(HE)) for (const trigger of said === true ? ['inbox', 'user'] : ['user']) rows.push({ name, act, how, mode, said, he, trigger });   // his words are only looked at when he has spoken
   for (const [name, [act, how = {}]] of Object.entries(ACTS)) for (const trigger of ['inbox', 'user']) rows.push({ name, act, how, mode: 'auto', said: true, he: 'nothing', trigger, more: { stewardWatch: false } });
   for (const to of ['usual', 'free']) await at(to, async () => {
     let last = ''; const config = () => s.writeConfig({ ...base, stewardRightsV1: to }); await config();

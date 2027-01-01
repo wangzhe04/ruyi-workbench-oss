@@ -120083,7 +120083,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // stewardLaunchTurn(同一个 requestMeta、同一本决策日志)—— 13h 只决定「走哪条」。
   const late = () => StewardHooks.stillMay('steward_thread_continue', args, ctx, config, stewardUnattendedByModel(ctx) ? ['relay'] : []);
   const delivered = await StewardHooks.relayDeliver({
-    sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked, asks: ctx?.asks,
+    sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked, asks: ctx?.pressedFor,
     answerGuard: decided => { gate.decided = decided; return stewardAnswerGate(gate); },
     answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)), answeredBy: () => gate.used ? 'steward' : 'you:steward',
     beforeSteer: async () => await late() || (await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId)),
@@ -121206,7 +121206,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     stewardExemptDelegationRecord(delegation.windowNow);
     delegation.windowCount = stewardExemptDelegationsInWindow(delegation.windowNow);
   }
-  const bound = ctx?.userPressed === true && ctx.asks?.id ? ctx.asks : null;   // the button was made for this request in this state (13p)
+  const bound = ctx?.userPressed === true && ctx.pressedFor?.id ? ctx.pressedFor : null;   // the button was made for this request in this state (13p)
   if (bound && (bound.id !== interventionId || bound.version !== Math.max(0, Number(current.interventionVersion) || 0))) return stewardFail('question_changed', '这枚按钮说的那条请求已经变了,什么都没做。', { missionId, interventionId, type });
   const late = refusing ? null : await StewardHooks.stillMay('steward_decide', args, ctx, config, delegation ? ['stewardExemptDelegationV1'] : ownAnswer ? ['answer'] : [], { missionId, interventionId, type, toolName, tier }); if (late) return late;   // the level and the switches once more, with nothing slow between this and the decision
   const expectedVersion = Number.isInteger(args.expectedVersion) && args.expectedVersion >= 0
@@ -128489,7 +128489,7 @@ async function stewardRunActOnce(act, config) {
   const typedAsked = raw.typed === true ? (Array.isArray(raw.asked) ? raw.asked.slice(0, 50).map(String) : []) : null;
   const asks = { id: String(raw.asks?.id || ''), version: Math.max(0, Number(raw.asks?.version) || 0) };   // 13p stewardBindAct; a button without it was made for no question
   const scheduleConfirmed = tool === 'steward_schedule_create' && raw.scheduleFullAutoConfirmed === true;
-  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(scheduleConfirmed ? { scheduleConfirmed } : {}), ...(typedAsked ? { typedAsked } : { asks }), ...(actTaint.length ? { actTaint } : {}) });
+  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(scheduleConfirmed ? { scheduleConfirmed } : {}), ...(typedAsked ? { typedAsked } : { pressedFor: asks }), ...(actTaint.length ? { actTaint } : {}) });
   // 按钮【被执行了】就是 ok:true —— 工具自己的稳定信封(propose_required / not_found / version_conflict …)
   // 原样放在 result 里交给界面去说人话。只有 act 本身不合法(未知 kind、非管家工具、开关关)才是 4xx:
   // 把「工具说不行」翻译成 HTTP 错误会让前端分不清「按钮坏了」和「这件事不该这么做」。

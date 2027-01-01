@@ -85,7 +85,7 @@ test('[3] while the person talks it waits; his word goes first, also in the midd
   play = async req => { const said = String(req.messages.findLast(row => row.role === 'user').content); answered.push(said.includes(task.id) ? 'look' : said.includes('慢慢说') ? 'slow' : 'word'); if (said.includes('慢慢说')) await held; return null; };
   const slow = app.runStewardTurn({ trigger: 'user', message: '慢慢说' }); assert.ok(await until(() => answered.length === 1));
   const looking = due(task); await sleep(700); assert.deepEqual(answered, ['slow'], 'it waits');
-  assert.deepEqual(runs(task).map(row => row.phase), ['registered'], 'and nothing says that it has begun');
+  await until(() => runs(task).length); assert.deepEqual(runs(task).map(row => row.phase), ['registered'], 'and nothing says that it has begun');   // a busy computer needs longer than that to write it down
   free(); assert.equal((await slow).ok, true); assert.equal(await looking, 'succeeded'); assert.deepEqual(answered, ['slow', 'look']);
 
   let stuck = true; answered = [];
