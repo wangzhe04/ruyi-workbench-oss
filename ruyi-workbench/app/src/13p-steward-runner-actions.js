@@ -169,7 +169,8 @@ const STEWARD_EXEMPT_OPEN_THREAD_LABEL = '去线程里看';
 // 所以拿按钮那一路的 ctx 先问一遍(probe:只判不做)。修前用户被请去按一个 executed:false 的按钮,任务一直停着(2026-12-22 走查)。
 // 权限请求要「可放行、而且原文列得全」才留着;已经没了、查不到、问的时候出错的也一样换掉。
 // 递一句话给只能在卡片上答的题(Kimi Code 的计划、选择、表单)也是死按钮:按下去只会回「它收不到」。
-async function stewardReplaceDeadDecideActs(acts, session, config) {
+// now: the steward's thread with the number of this very turn (13q actionSession), for what he has read in it.
+async function stewardReplaceDeadDecideActs(acts, session, config, now = session) {
   const openInstead = (i, act, sid) => {
     if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); return i - 1; }
     acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, named: true, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
@@ -178,12 +179,13 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
   for (let i = 0; i < acts.length; i++) {
     const act = acts[i];
     if (act && act.kind === 'tool' && act.tool === 'steward_thread_continue') {
-      if (StewardHooks.relayChannel?.(act.args?.sessionId)?.onCard) i = openInstead(i, act, safeSessionId(act.args.sessionId)); else acts[i] = await stewardShowMemoryAct(stewardShowAnswerAct(act), config);
-      continue;
+      if (StewardHooks.relayChannel?.(act.args?.sessionId)?.onCard) { i = openInstead(i, act, safeSessionId(act.args.sessionId)); continue; }
+      acts[i] = stewardShowAnswerAct(act);
     }
-    if (act && act.kind === 'tool' && act.tool === 'steward_thread_memory_set') {
-      const shown = await stewardShowMemoryAct(act, config);
-      if (shown.confirmFields) acts[i] = { ...shown, label: stewardActLabel(act.tool, act.args), named: true }; else acts.splice(i--, 1);   // nothing would change: no button
+    // 4.0: a button that gives a thread something to remember, or takes it back. What it is stands in the panel, word for word, and that is what is done (13k1).
+    if (act && act.kind === 'tool' && ['steward_thread_memory_set', 'steward_thread_continue', 'steward_thread_new'].includes(act.tool)) {
+      const bound = await ThreadMemoryHooks.bindAct?.(acts[i], { session: now, config }).catch(() => null);
+      if (bound) acts[i] = act.tool === 'steward_thread_memory_set' ? { ...bound, label: stewardActLabel(act.tool, act.args), named: true } : bound; else acts.splice(i--, 1);   // nothing would change, or it does not say what: no button
       continue;
     }
     if (!act || act.kind !== 'tool' || act.tool !== 'steward_decide') continue;
@@ -231,16 +233,7 @@ function stewardShowAnswerAct(act) {
   const fields = [...(asked ? [['question', asked]] : []), ['answer', message]].map(([key, value]) => ({ labelKey: 'stewardShell.acts.decideField.' + key, label: '', value }));
   return { ...act, answer: message.replace(/\s+/g, ' '), confirm: 'decide', confirmFields: fields, confirmItems: fields.map(row => STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] + '：' + row.value) };
 }
-// 4.0: a button that gives a thread something to remember, or takes it back. What it is stands in the panel, word for word, before anything is done (13k1).
-// A message whose button cannot show them (gone, not readable now) goes without them.
-async function stewardShowMemoryAct(act, config) {
-  const along = act.args?.memories !== undefined;
-  if (!along && act.tool !== 'steward_thread_memory_set') return act;
-  const rows = await ThreadMemoryHooks.actShows?.(act.args || {}, config).catch(() => []) || [], { memories, ...bare } = act.args || {};
-  if (!rows.length && along) return { ...act, args: bare };
-  return rows.length ? { ...act, confirmFields: [...(act.confirmFields || []), ...rows], confirmItems: [...(act.confirmItems || []), ...rows.map(row => STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] + '：' + row.value)] } : act;
-}
-const STEWARD_SHOWN_LABELS = Object.freeze({ give: '给它记住', take: '不再给它', question: '它问', answer: '回答', note: '附带的话', tool: '工具', command: '命令', args: '参数', folder: '文件夹', path: '文件', to: '目标位置', content: '内容', oldText: '原来的文字', newText: '改成', url: '网址', method: '请求方法', headers: '请求头', body: '正文', query: '查询', sql: 'SQL' });
+const STEWARD_SHOWN_LABELS = Object.freeze({ question: '它问', answer: '回答', note: '附带的话', tool: '工具', command: '命令', args: '参数', folder: '文件夹', path: '文件', to: '目标位置', content: '内容', oldText: '原来的文字', newText: '改成', url: '网址', method: '请求方法', headers: '请求头', body: '正文', query: '查询', sql: 'SQL' });
 // ── 按钮和话对得上(2026-12-22 用户报「按钮跟说的不对,信息和按钮多的时候尤其」)────────────────────
 // 真机对话里的样子:两枚都叫「去线程里看」,指的是两条线程;话里说「按续跑」,按下去是「重试」;「放行这条命令」不说是哪条线程的。
 // 所以每枚按钮带上它真正作用的那条线程(about),同一条线程的排在一起;标签说的动作与实际动作不是一回事时,用服务端按参数派生的说法。

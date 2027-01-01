@@ -324,7 +324,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // the steward has, and any thread may have it. An import writes many in a row; that is one message.
   if (name === 'thread.memory') {
     const sessionId = safeSessionId(data.sessionId);
-    if (sessionId) { if (!eventStreamIsStewardSession(sessionId)) eventStreamPublish(name, { sessionId }); return; }
+    if (sessionId) { if (!eventStreamIsStewardSession(sessionId)) eventStreamPublish(name, { sessionId, rev: String(data.rev || '') }); return; }
     if (!eventStreamMemoryTimer) (eventStreamMemoryTimer = setTimeout(() => { eventStreamMemoryTimer = null; eventStreamPublish(name, {}); }, 150)).unref();
     return;
   }

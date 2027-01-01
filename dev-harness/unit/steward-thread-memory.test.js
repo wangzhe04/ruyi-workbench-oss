@@ -6,7 +6,7 @@ const runner = require('node:test'), assert = require('node:assert/strict'), fs 
 const { startFakeProvider, textFrames } = require('../lib/fake-openai-provider');
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-lend-')));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
-const app = require('../lib/server-internals').loadServerInternals(['paths', 'flushWorkbenchLogs', 'saveMemory', 'toolCall', 'createSession', 'loadSession', 'mutateSession', 'stewardMutateMemory', 'stewardCheckAction', 'projectKeyForCwd', 'storeThreadMemories', 'loadMemoryRegistry', 'activeChildren', 'RUYI_EVENTS', 'readConfig', 'stewardReplaceDeadDecideActs'], { withEval: true });
+const app = require('../lib/server-internals').loadServerInternals(['paths', 'flushWorkbenchLogs', 'saveMemory', 'toolCall', 'createSession', 'loadSession', 'mutateSession', 'stewardMutateMemory', 'stewardCheckAction', 'projectKeyForCwd', 'storeThreadMemories', 'loadMemoryRegistry', 'activeChildren', 'RUYI_EVENTS', 'readConfig', 'stewardReplaceDeadDecideActs', 'threadMemoryRev', 'writeConfig', 'stewardCarryTaint', 'deleteMemory'], { withEval: true });
 fs.mkdirSync(app.paths.logs, { recursive: true });
 const HERE = path.join(root, 'here'), THERE = path.join(root, 'there'); fs.mkdirSync(HERE); fs.mkdirSync(THERE);
 const SMEM = n => 'smem_' + String(n).padStart(16, '0'), asked = [];
@@ -27,6 +27,13 @@ const ctx = (more = {}) => ({ session: { id: 'steward', kind: 'steward', provide
 const call = (name, args, with_ = {}) => app.toolCall(name, args, ctx(with_));
 const byPerson = async (id, changes) => app.storeThreadMemories(id, changes.map(row => ({ ...row, by: 'person' })), HERE, await app.loadMemoryRegistry(HERE));
 const sentWith = async words => { for (let i = 0; i < 200; i++) { const sent = fake.requests.find(body => JSON.stringify(body.messages || '').includes(words)); if (sent) return JSON.stringify(sent.messages); await new Promise(done => setTimeout(done, 50)); } throw new Error('the thread sent nothing: ' + words); };
+const level = async stewardRightsV1 => app.writeConfig({ ...(await app.readConfig()), stewardRightsV1 });
+// His button as the person sees it, and the press. The page sends the tool, the arguments and the mark of the button; what is done stands in the thread of the steward.
+const show = async act => app.stewardReplaceDeadDecideActs([{ label: '好的', kind: 'tool', ...act }], { id: 'steward' }, await app.readConfig());
+const press = (act, with_ = {}) => app.toolCall(act.tool, act.args, { session: { id: 'steward', kind: 'steward', providerHistory: [], messages: [{ role: 'assistant', content: 'x', steward: { acts: [act] } }], turnSeq: ++seq }, trigger: 'user', userPressed: true, boundId: act.bound?.id, ...with_ });
+const pressed = async (tool, args, with_) => { const [act] = await show({ tool, args }); assert.ok(act, 'there is a button for ' + JSON.stringify(args)); return press(act, with_); };
+const wanted = words => ({ id: 'steward', kind: 'steward', providerHistory: [], turnSeq: ++seq, messages: [{ role: 'user', content: words, turnSeq: seq, createdAt: new Date().toISOString() }] });
+const quiet = async id => { for (let i = 0; i < 200 && app.activeChildren.has(id); i++) await new Promise(done => setTimeout(done, 50)); };
 const thread = async () => (await app.createSession({ title: '季报', cwd: HERE })).id, pins = async id => ((await app.loadSession(id)).memoryPins || []).map(row => [row.id, row.by, row.why]);
 
 test('he sees what a thread has, what was refused, and what could be given - of this project only, and no password', async () => {
@@ -43,67 +50,120 @@ test('a thread that is there: only when the person asks for it in this message, 
   assert.deepEqual([no.ok, no.error, no.reason, no.askable], [false, 'propose_required', 'confirm_required', true]); assert.deepEqual(await pins(id), []); assert.equal(asked[0].quote, '让它记住用千');
   const words = await app.stewardCheckAction(asked[0].want); assert.match(words, /季报/); assert.match(words, /千为单位/, 'the checker reads what will be given, as the program has it');
   says = { asked: true, answered: true }; const yes = await call('steward_thread_memory_set', args); assert.equal(yes.ok, true, JSON.stringify(yes)); assert.deepEqual([yes.count, yes.undoRef.kind, yes.undoRef.before], [1, 'thread_memory', []]); assert.deepEqual(await pins(id), [['units', 'steward', '因为这条线程做季报']]);
-  says = { asked: false, answered: true }; const pressed = await call('steward_thread_memory_set', { sessionId: id, take: ['units'], give: [{ id: SMEM(1) }] }, { userPressed: true }); assert.equal(pressed.ok, true); assert.deepEqual(await pins(id), [[SMEM(1), 'steward', '']]);
-  assert.equal((await call('steward_thread_memory_set', { ...args, userPressed: true })).reason, 'confirm_required', 'the model cannot press it itself');
+  says = { asked: false, answered: true }; const both = await pressed('steward_thread_memory_set', { sessionId: id, take: ['units'], give: [{ id: SMEM(1) }] }); assert.equal(both.ok, true, JSON.stringify(both)); assert.deepEqual(await pins(id), [[SMEM(1), 'steward', '']]);
+  assert.equal((await call('steward_thread_memory_set', { ...args, userPressed: true })).error, 'propose_required', 'the model cannot press it itself'); assert.deepEqual(await pins(id), [[SMEM(1), 'steward', '']]);
 });
 
-test('after something from outside in the same turn he only proposes, whatever the person said', async () => {
-  const id = await thread(); says = { asked: true, answered: true };
-  const got = await call('steward_thread_memory_set', { sessionId: id, give: [{ id: 'units' }], userQuote: 'x' }, { actTaint: ['steward_web_fetch'] }); assert.deepEqual([got.error, got.reason], ['propose_required', 'steward_turn_tainted']); assert.deepEqual(await pins(id), []);
+test('when he may by himself: careful asks; usual only for what the person wants now, never of his own accord; free does it; after something from outside always a button', async () => {
+  const may = async (to, with_, quote = 'x') => { await level(to); const id = await thread(), got = await call('steward_thread_memory_set', { sessionId: id, give: [{ id: 'units' }], userQuote: quote }, with_); assert.equal((await pins(id)).length, got.ok ? 1 : 0); return got.ok ? 'do' : got.error; };
+  const along = async (to, with_) => { await level(to); const id = await thread(), got = await call('steward_thread_continue', { sessionId: id, message: 'rights ' + (++seq), memories: [{ id: 'units' }] }, with_); assert.equal(got.ok, true); return got.memories.given.length ? 'do' : got.memories.skipped[0].reason; };
+  const opens = async (to, with_) => { await level(to); const near = await thread(), words = 'rights new ' + (++seq), got = await call('steward_thread_new', { brief: { userText: words }, relatedSessionId: near, memories: [{ id: 'units' }] }, { session: wanted(words), ...with_ }); return got.ok ? got.memories.given.length ? 'do' : got.memories.skipped[0].reason : got.error; };
+  try {
+    for (const answer of [{ asked: true, answered: true }, { asked: false, answered: true }]) {
+      says = answer; const ok = answer.asked;
+      assert.deepEqual([await may('careful'), await may('usual'), await may('free')], ['propose_required', ok ? 'do' : 'propose_required', 'do']);
+      assert.deepEqual([await may('careful', { trigger: 'inbox' }), await may('usual', { trigger: 'inbox' }), await may('free', { trigger: 'inbox' })], ['propose_required', 'propose_required', 'do'], 'of his own accord');
+      assert.deepEqual([await along('careful'), await along('usual'), await along('free')], ['ask_first', ok ? 'do' : 'ask_first', 'do']); assert.equal(await along('usual', { trigger: 'inbox' }), 'ask_first');
+      assert.deepEqual([await opens('careful'), await opens('usual'), await opens('free')], ['ask_first', 'do', 'do'], 'a thread for what the person asked');
+      const own = { session: wanted('something else') }; assert.deepEqual([await opens('usual', own), await opens('free', own)], ['ask_first', 'do'], 'a thread for what he thought of himself');
+    }
+    // What he has read from outside: in this turn, or for his last answer (the same rule as for everything else he does). Only a button then, at free as well.
+    says = { asked: true, answered: true }; const before = { session: { id: 'steward', kind: 'steward', providerHistory: [], turnSeq: 900, messages: [{ role: 'user', content: 'a', turnSeq: 899 }, { role: 'assistant', content: 'b', turnSeq: 899, steward: { taintedBy: ['steward_web_fetch'] } }, { role: 'user', content: 'yes do it', turnSeq: 900 }] } };
+    assert.ok(app.stewardCarryTaint({ ...ctx(), ...before, sessionId: 'steward' }), 'this is how a turn says that the answer before it had read something');
+    for (const to of ['usual', 'free']) for (const with_ of [{ actTaint: ['steward_web_fetch'] }, before]) {
+      assert.equal(await may(to, with_), 'propose_required', to); assert.equal(await along(to, with_), 'read_from_outside'); assert.equal(await opens(to, with_), 'read_from_outside');
+    }
+  } finally { await level('usual'); }
 });
 
 test('he cannot override the person, nor give what does not belong here; each is said with its reason', async () => {
   const id = await thread(), units = { id: 'units', scope: 'project', projectKey: app.projectKeyForCwd(HERE) }, colour = { ...units, id: 'colour' }; says = { asked: true, answered: true };
   await byPerson(id, [{ act: 'take', entry: units }, { act: 'give', entry: colour }]); asked.length = 0;
-  const got = await call('steward_thread_memory_set', { sessionId: id, give: ['units', 'theirs', SMEM(2), SMEM(3), 'made-up'].map(one => ({ id: one })), take: ['colour'], userQuote: 'x' }, { userPressed: true });
+  const got = await call('steward_thread_memory_set', { sessionId: id, give: ['units', 'theirs', SMEM(2), SMEM(3), 'made-up'].map(one => ({ id: one })), take: ['colour'], userQuote: 'x' });
   assert.equal(got.error, 'not_changed'); assert.deepEqual(got.skipped.map(row => [row.id, row.reason]), [['units', 'excluded_by_person'], ['theirs', 'not_found'], [SMEM(2), 'not_found'], [SMEM(3), 'not_found'], ['made-up', 'not_found'], ['colour', 'pinned_by_person']]); assert.ok(got.skipped.every(row => row.note));
   assert.equal(asked.length, 0, 'no question about what cannot be done'); assert.deepEqual(await pins(id), [['colour', 'person', '']]);
-  await app.mutateSession(id, fresh => { fresh.memoriesExplicit = true; fresh.memories = []; }, { writer: 'test' }); assert.equal((await call('steward_thread_memory_set', { sessionId: id, give: [{ id: SMEM(1) }] }, { userPressed: true })).skipped[0].reason, 'memory_off');
+  await byPerson(id, [{ act: 'off' }]); assert.equal((await call('steward_thread_memory_set', { sessionId: id, give: [{ id: SMEM(1) }], userQuote: 'x' })).skipped[0].reason, 'memory_off');
 });
 
-test('a thread that he opens has them from its first request; after something from outside it is opened without', async () => {
-  const near = await thread(), open = async (words, more) => { const got = await call('steward_thread_new', { brief: { userText: words }, relatedSessionId: near, memories: [{ id: 'units', why: '做季报' }, { id: SMEM(1) }, { id: 'theirs' }] }, more); assert.equal(got.ok, true, JSON.stringify(got)); return { got, sent: await sentWith(words) }; };
+test('a call that says something he cannot do, or too much at once, does nothing at all: no half of it and no other reading of it', async () => {
+  const id = await thread(); says = { asked: true, answered: true }; const many = Array.from({ length: 13 }, (_, i) => ({ id: i ? 'n' + i : 'units' }));
+  for (const [args, reason] of [[{ give: [{ id: 'units', memory: 'x' }] }, 'unknown_argument'], [{ give: ['units'] }, 'unknown_argument'], [{ memories: [{ id: 'units' }] }, 'unknown_argument'], [{ give: [{ id: 'units' }], drop: ['x'] }, 'unknown_argument'], [{ give: [{ id: 'units' }], take: [{ id: 'units' }] }, 'unknown_argument'], [{ give: many }, 'too_many_at_once']]) {
+    const got = await call('steward_thread_memory_set', { sessionId: id, userQuote: 'x', ...args }); assert.equal(got.error, 'invalid_request', JSON.stringify(args)); if (got.reason) assert.equal(got.reason, reason); assert.deepEqual(await show({ tool: 'steward_thread_memory_set', args: { sessionId: id, ...args } }), [], 'and there is no button for it');
+  }
+  // A message goes all the same, and the receipt names each one that stayed behind.
+  for (const [more, reason, left] of [[{ memories: many }, 'too_many_at_once', 13], [{ give: [{ id: 'units' }] }, 'unknown_argument', 1], [{ memories: [{ id: 'units', note: 'x' }] }, 'unknown_argument', 1]]) {
+    const words = 'limit ' + (++seq), got = await call('steward_thread_continue', { sessionId: id, message: words, ...more }); assert.equal(got.ok, true, JSON.stringify(got)); assert.deepEqual([got.memories.given, got.memories.skipped.length, got.memories.skipped[0].reason], [[], left, reason]); assert.ok(got.memories.skipped[0].note); await sentWith(words); await quiet(id);
+  }
+  assert.deepEqual(await pins(id), []);
+  const why = await call('steward_thread_memory_set', { sessionId: id, give: [{ id: 'units', why: '登录密码: Zq7!secret-99' }], userQuote: 'x' }); assert.deepEqual([why.ok, why.skipped.map(row => row.reason)], [true, ['why_sensitive']]); assert.deepEqual(await pins(id), [['units', 'steward', '']]);
+});
+
+test('a thread that he opens has them from its first request; after something from outside it is opened without, and the button gives what it shows', async () => {
+  const near = await thread(), open = async (words, more) => { const got = await call('steward_thread_new', { brief: { userText: words }, relatedSessionId: near, memories: [{ id: 'units', why: '做季报' }, { id: SMEM(1) }, { id: 'theirs' }] }, { session: wanted(words), ...more }); assert.equal(got.ok, true, JSON.stringify(got)); return { got, sent: await sentWith(words) }; };
   const one = await open('alpha zebra'); assert.deepEqual(one.got.memories.given.map(row => row.id), ['units', SMEM(1)]); assert.deepEqual(one.got.memories.skipped.map(row => [row.id, row.reason]), [['theirs', 'not_found']]);
   assert.match(one.sent, /workbench-memory-given/); assert.match(one.sent, /季报的数字用千为单位 — 管家分的:做季报/); assert.match(one.sent, /用户看季报先看结论/); assert.deepEqual((await pins(one.got.sessionId)).map(row => row[1]), ['steward', 'steward']);
-  const two = await open('beta zebra', { actTaint: ['steward_web_fetch'] }); assert.doesNotMatch(two.sent, /workbench-memory-given/); assert.equal(two.got.memories.skipped[0].reason, 'read_from_outside'); assert.deepEqual(await pins(two.got.sessionId), []);
-  // The button for a new thread does not say which memories go along: pressing it does not give them either.
-  const three = await open('gamma zebra', { actTaint: ['steward_web_fetch'], userPressed: true }); assert.doesNotMatch(three.sent, /workbench-memory-given/); assert.equal(three.got.memories.skipped[0].reason, 'read_from_outside');
+  const two = await open('beta zebra', { actTaint: ['steward_web_fetch'] }); assert.doesNotMatch(two.sent, /workbench-memory-given/); assert.equal(two.got.memories.skipped[0].reason, 'not_found'); assert.ok(two.got.memories.skipped.slice(1).every(row => row.reason === 'read_from_outside')); assert.deepEqual(await pins(two.got.sessionId), []);
+  // The button for it lists them, and these go along: no more, no less.
+  const args = { brief: { userText: 'gamma zebra' }, relatedSessionId: near, memories: [{ id: 'units', why: '做季报' }, { id: 'theirs' }] }, [button] = await show({ tool: 'steward_thread_new', args }); assert.deepEqual(button.confirmItems.filter(row => /给它记住/.test(row)), ['给它记住：units:季报的数字用千为单位 (做季报)']);
+  const three = await press(button, { actTaint: ['steward_web_fetch'] }); assert.deepEqual([three.ok, three.memories], [true, { given: [{ id: 'units', says: 'units:季报的数字用千为单位' }] }]); assert.match(await sentWith('gamma zebra'), /季报的数字用千为单位 — 管家分的:做季报/);
+  // Pressed without a button of his that says it: the thread is opened, without them.
+  const bare = await open('eta zebra', { userPressed: true, boundId: 'made-up' }); assert.deepEqual([bare.got.memories.given, bare.got.memories.skipped[0].reason], [[], 'changed_since_shown']); assert.doesNotMatch(bare.sent, /workbench-memory-given/);
   // The store cannot be read: the thread is opened, and the receipt says it.
   app.__eval('globalThis.__read = stewardReadMemoryStore; stewardReadMemoryStore = async () => { throw new Error("held"); }');
   let four; try { four = await open('delta zebra'); } finally { app.__eval('stewardReadMemoryStore = globalThis.__read'); } assert.deepEqual([four.got.memories.given, four.got.memories.skipped.map(row => row.reason)], [[], ['unreadable', 'unreadable', 'unreadable']]); assert.ok(four.got.memories.skipped[0].note);
 });
 
 test('a message to a thread that is there takes memories along: in this very turn, by the same rights, and never held up by them', async () => {
-  const id = await thread(), say = (words, memories, more) => call('steward_thread_continue', { sessionId: id, message: words, memories }, more), units = { id: 'units', why: '做季报' }, quiet = async () => { for (let i = 0; i < 200 && app.activeChildren.has(id); i++) await new Promise(done => setTimeout(done, 50)); };
+  const id = await thread(), say = (words, memories, more) => call('steward_thread_continue', { sessionId: id, message: words, memories }, more), units = { id: 'units', why: '做季报' };
   says = { asked: false, answered: true }; asked.length = 0; const no = await say('one yak', [units, { id: 'made-up' }]); assert.equal(no.ok, true, JSON.stringify(no)); assert.deepEqual([no.channel, no.memories.given], ['turn', []]);
   assert.deepEqual(no.memories.skipped.map(row => [row.id, row.reason]), [['made-up', 'not_found'], ['units', 'ask_first']]); assert.ok(no.memories.skipped.every(row => row.note)); assert.doesNotMatch(await sentWith('one yak'), /千为单位/); assert.deepEqual(await pins(id), []);
-  assert.deepEqual([asked.length, asked[0].quote, asked[0].want.kind, asked[0].want.give.length], [1, undefined, 'memory', 1], 'asked once, by the whole message of the person'); await quiet();
-  says = { asked: true, answered: true }; const yes = await say('two yak', [units]); assert.deepEqual([yes.ok, yes.memories.given.map(row => row.id), yes.memories.skipped], [true, ['units'], undefined]); assert.match(await sentWith('two yak'), /季报的数字用千为单位 — 管家分的:做季报/); assert.deepEqual(await pins(id), [['units', 'steward', '做季报']]); await quiet();
-  const same = await say('three yak', [units]); assert.deepEqual(same.memories.skipped.map(row => row.reason), ['not_changed']); await quiet();
-  const outside = await say('four yak', [{ id: 'colour' }], { actTaint: ['steward_web_fetch'], userPressed: true }); assert.deepEqual([outside.ok, outside.memories.given, outside.memories.skipped[0].reason], [true, [], 'read_from_outside']); await sentWith('four yak'); await quiet();
-  const plain = await say('five yak'); assert.equal(plain.ok, true); assert.equal('memories' in plain, false); await quiet();
-  app.__eval('globalThis.__relay = StewardHooks.relayDeliver; StewardHooks.relayDeliver = async () => ({ ok: false, error: "relay_failed" })');
-  try { const lost = await say('six yak', [{ id: 'colour' }], { userPressed: true }); assert.deepEqual([lost.ok, lost.memories.skipped.map(row => row.reason)], [false, ['not_delivered']]); } finally { app.__eval('StewardHooks.relayDeliver = globalThis.__relay'); }
+  assert.deepEqual([asked.length, asked[0].quote, asked[0].want.kind, asked[0].want.give.length], [1, undefined, 'memory', 1], 'asked once, by the whole message of the person'); await quiet(id);
+  says = { asked: true, answered: true }; const yes = await say('two yak', [units]); assert.deepEqual([yes.ok, yes.memories.given.map(row => row.id), yes.memories.skipped], [true, ['units'], undefined]); assert.match(await sentWith('two yak'), /季报的数字用千为单位 — 管家分的:做季报/); assert.deepEqual(await pins(id), [['units', 'steward', '做季报']]); await quiet(id);
+  const same = await say('three yak', [units]); assert.deepEqual(same.memories.skipped.map(row => row.reason), ['not_changed']); await quiet(id);
+  const outside = await say('four yak', [{ id: 'colour' }], { actTaint: ['steward_web_fetch'] }); assert.deepEqual([outside.ok, outside.memories.given, outside.memories.skipped[0].reason], [true, [], 'read_from_outside']); await sentWith('four yak'); await quiet(id);
+  const plain = await say('five yak'); assert.equal(plain.ok, true); assert.equal('memories' in plain, false); await quiet(id);
+  // The message did not get there: what was just added for it goes again, and nothing else does.
+  for (const how of ['async () => ({ ok: false, error: "relay_failed" })', 'async () => { throw new Error("held"); }']) {
+    app.__eval('globalThis.__relay = StewardHooks.relayDeliver; StewardHooks.relayDeliver = ' + how);
+    try { const lost = await pressed('steward_thread_continue', { sessionId: id, message: 'six yak', memories: [{ id: 'colour' }] }).catch(error => ({ ok: false, thrown: error.message })); assert.equal(lost.ok, false); if (lost.memories) assert.deepEqual(lost.memories.skipped.map(row => row.reason), ['not_delivered']); } finally { app.__eval('StewardHooks.relayDeliver = globalThis.__relay'); }
+    assert.deepEqual((await pins(id)).map(row => row[0]), ['units']);
+  }
   // Into a turn that runs: it has them from the next turn on, and they are stored all the same.
-  app.__eval('StewardHooks.relayDeliver = async () => ({ ok: true, channel: "steer" })'); try { const into = await say('seven yak', [{ id: 'colour' }], { userPressed: true }); assert.deepEqual([into.channel, into.memories.given.map(row => row.id)], ['steer', ['colour']]); } finally { app.__eval('StewardHooks.relayDeliver = globalThis.__relay'); }
+  app.__eval('StewardHooks.relayDeliver = async () => ({ ok: true, channel: "steer" })'); try { const into = await pressed('steward_thread_continue', { sessionId: id, message: 'seven yak', memories: [{ id: 'colour' }] }); assert.deepEqual([into.channel, into.memories.given.map(row => row.id)], ['steer', ['colour']]); } finally { app.__eval('StewardHooks.relayDeliver = globalThis.__relay'); }
   assert.deepEqual((await pins(id)).map(row => row[0]), ['units', 'colour']);
 });
 
 test('a button that changes the memories of a thread says which ones, in the words of the store, and not what the model calls it', async () => {
-  const id = await thread(), config = await app.readConfig(), show = async act => app.stewardReplaceDeadDecideActs([{ label: '好的', kind: 'tool', ...act }], { id: 'steward' }, config);
+  const id = await thread();
   const [set] = await show({ tool: 'steward_thread_memory_set', args: { sessionId: id, give: [{ id: SMEM(1), why: '他爱看结论' }, { id: SMEM(3) }] } });
-  assert.deepEqual([set.label, set.named, set.confirm], ['改这条线程的记忆', true, undefined]); assert.deepEqual(set.confirmFields, [{ labelKey: 'stewardShell.acts.memoryField.give', label: '', value: '用户看季报先看结论 (他爱看结论)' }]); assert.deepEqual(set.confirmItems, ['给它记住：用户看季报先看结论 (他爱看结论)']);
-  await call('steward_thread_memory_set', { sessionId: id, give: [{ id: 'units' }] }, { userPressed: true }); const [take] = await show({ tool: 'steward_thread_memory_set', args: { sessionId: id, take: ['units'] } }); assert.match(take.confirmItems.join(), /^不再给它：units:季报的数字用千为单位$/);
+  assert.deepEqual([set.label, set.named, set.confirm], ['改这条线程的记忆', true, undefined]); assert.deepEqual(set.confirmFields, [{ labelKey: 'stewardShell.acts.memoryField.give', label: '给它记住', value: '用户看季报先看结论 (他爱看结论)' }]); assert.deepEqual(set.confirmItems, ['给它记住：用户看季报先看结论 (他爱看结论)']);
+  assert.equal((await pressed('steward_thread_memory_set', { sessionId: id, give: [{ id: 'units' }] })).ok, true); const [take] = await show({ tool: 'steward_thread_memory_set', args: { sessionId: id, take: ['units'] } }); assert.match(take.confirmItems.join(), /^不再给它：units:季报的数字用千为单位$/);
   for (const args of [{ sessionId: id, give: [{ id: 'units' }] }, { sessionId: id, give: [{ id: 'made-up' }] }, { sessionId: 'sess_nope', give: [{ id: 'units' }] }, { sessionId: id }]) assert.deepEqual(await show({ tool: 'steward_thread_memory_set', args }), [], 'nothing would happen: no button ' + JSON.stringify(args));
   const [go] = await show({ tool: 'steward_thread_continue', args: { sessionId: id, message: '接着做', memories: [{ id: 'colour' }] } }); assert.deepEqual([go.label, go.confirmItems], ['好的', ['给它记住：colour:页面用蓝色']]);
   const [none] = await show({ tool: 'steward_thread_continue', args: { sessionId: id, message: '接着做', memories: [{ id: 'made-up' }] } }); assert.deepEqual([none.confirmItems, none.args], [undefined, { sessionId: id, message: '接着做' }], 'what the button cannot show does not go along');
   const [bare] = await show({ tool: 'steward_thread_continue', args: { sessionId: id, message: '接着做' } }); assert.equal(bare.confirmItems, undefined);
+  // A button that the model calls one thread and that would change another.
+  const other = await thread(); assert.deepEqual(await show({ tool: 'steward_thread_memory_set', sessionId: other, args: { sessionId: id, give: [{ id: 'colour' }] } }), []);
+  // After he has read something from outside the button says so.
+  const [warned] = await app.stewardReplaceDeadDecideActs([{ label: '好的', kind: 'tool', tool: 'steward_thread_memory_set', args: { sessionId: id, give: [{ id: 'colour' }] } }], { id: 'steward', kind: 'steward', turnSeq: 5, messages: [{ role: 'assistant', content: 'b', turnSeq: 4, steward: { taintedBy: ['steward_web_fetch'] } }, { role: 'user', content: 'x', turnSeq: 5 }] }, await app.readConfig());
+  assert.deepEqual(warned.confirmFields.map(row => [row.labelKey, row.valueKey]), [['stewardShell.acts.memoryField.give', undefined], ['stewardShell.acts.memoryField.outside', 'stewardShell.acts.memoryOutside']]);
+});
+
+test('the button does what it showed or nothing: a note that was edited, written anew or deleted, another change of the thread, other arguments, a made-up mark', async () => {
+  const note = (id, description) => app.saveMemory({ id, scope: 'project', type: 'lesson', name: id, description, body: 'x' }, HERE), id = await thread(); for (const one of ['n1', 'n2', 'n3', 'n4']) assert.equal((await note(one, 'first words of ' + one)).ok, true);
+  const button = async args => (await show({ tool: 'steward_thread_memory_set', args: { sessionId: id, ...args } }))[0], refused = async (act, with_, why) => { const got = await press(act, with_); assert.deepEqual([got.ok, got.error], [false, 'memory_changed'], why + ' ' + JSON.stringify(got)); };
+  const edited = await button({ give: [{ id: 'n1' }, { id: 'n2' }] }); assert.equal((await note('n2', 'quite other words')).ok, true); await refused(edited, {}, 'edited'); assert.deepEqual(await pins(id), [], 'not the other one either');
+  const gone = await button({ give: [{ id: 'n3' }] }); assert.equal((await app.deleteMemory('n3', 'project', HERE)).ok, true); await refused(gone, {}, 'deleted'); await new Promise(done => setTimeout(done, 5)); assert.equal((await note('n3', 'first words of n3')).ok, true); await refused(gone, {}, 'written anew with the same words');
+  const first = await button({ give: [{ id: 'n1' }] }), second = await button({ give: [{ id: 'n4' }] }); await byPerson(id, [{ act: 'take', entry: { id: 'n4', scope: 'project', projectKey: app.projectKeyForCwd(HERE) } }]); await refused(first, {}, 'the person has changed the thread meanwhile'); await refused(second, {}, 'and this one he has taken away');
+  const fine = await button({ give: [{ id: 'n1' }] }); await refused({ ...fine, args: { ...fine.args, give: [{ id: 'n2' }] } }, { session: { id: 'steward', kind: 'steward', providerHistory: [], messages: [{ role: 'assistant', content: 'x', steward: { acts: [fine] } }], turnSeq: ++seq } }, 'other arguments than those of the button'); await refused(fine, { boundId: 'made-up' }, 'a mark that no button has'); await refused(fine, { boundId: undefined }, 'no mark');
+  const done = await press(fine); assert.equal(done.ok, true, JSON.stringify(done)); assert.deepEqual((await pins(id)).map(row => row[0]), ['n1']); await refused(fine, {}, 'pressed twice');
+  const back = await button({ take: ['n1'] }); assert.equal((await press(back)).ok, true); assert.deepEqual(await pins(id), []);
 });
 
 test('the same id in both places: he takes back his own, not the one of the person; several changes are one write', async () => {
   const id = await thread(); for (const scope of ['global', 'project']) assert.equal((await app.saveMemory({ id: 'twin', scope, type: 'lesson', name: 'twin', description: scope, body: 'x' }, HERE)).ok, true);
   await byPerson(id, [{ act: 'give', entry: { id: 'twin', scope: 'global' } }]); const heard = [], stop = app.RUYI_EVENTS.subscribe((name, data) => { if (name === 'thread.memory' && data.sessionId === id) heard.push(name); });
-  const gave = await call('steward_thread_memory_set', { sessionId: id, give: [{ id: 'twin' }, { id: 'units' }, { id: SMEM(1) }] }, { userPressed: true }); assert.equal(gave.given.length, 3); assert.equal(heard.length, 1); if (typeof stop === 'function') stop();
-  const back = await call('steward_thread_memory_set', { sessionId: id, take: ['twin'] }, { userPressed: true }); assert.deepEqual([back.ok, back.takenBack?.length], [true, 1], JSON.stringify(back));
+  const gave = await pressed('steward_thread_memory_set', { sessionId: id, give: [{ id: 'twin' }, { id: 'units' }, { id: SMEM(1) }] }); assert.equal(gave.given.length, 3); assert.equal(heard.length, 1); if (typeof stop === 'function') stop();
+  const back = await pressed('steward_thread_memory_set', { sessionId: id, take: ['twin'] }); assert.deepEqual([back.ok, back.takenBack?.length], [true, 1], JSON.stringify(back));
   assert.deepEqual((await app.loadSession(id)).memoryPins.map(row => [row.id, row.scope, row.by]), [['twin', 'global', 'person'], ['units', 'project', 'steward'], [SMEM(1), 'steward', 'steward']]);
 });

@@ -29,8 +29,7 @@ const TurnEnd = (() => {
   // there: that would replace the result it was just given.
   function takeChoices(session, disk, ownTodos) {
     if (!ownTodos && Array.isArray(disk.todos)) for (const key of ['todos', 'todosAt', 'todosFor']) session[key] = disk[key];
-    for (const key of ['skills', 'memories', 'memoryExclusions', 'memoryPins']) if (Array.isArray(disk[key])) session[key] = disk[key];
-    if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
+    if (Array.isArray(disk.skills)) session.skills = disk.skills;   // what it is given to remember: every save keeps that by itself (02 saveSession)
   }
 
   // A turn that failed or went silent says so in its own message too, or whoever reads only the text would take it for finished.

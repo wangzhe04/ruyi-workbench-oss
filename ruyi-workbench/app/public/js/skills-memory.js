@@ -46,16 +46,9 @@ async function memoryFolderMovedNow(error, at, shown, reload) {
   await reload();
   return now?.project?.key ? t('memory.folder.movedSaveAgain', { name: now.project.label }) : '';
 }
-// The key that a memory named by a thread has in the library now: a note that was moved to the other scope is still the same one (00e).
-function memoryKeyNow(m, registry) {
-  const has = scope => registry.some(e => e.id === m.id && e.scope === scope), scope = m.scope === 'global' ? 'global' : m.scope === 'steward' ? 'steward' : 'project', other = scope === 'global' ? 'project' : 'global';
-  return (scope !== 'steward' && !has(scope) && has(other) ? other : scope) + ':' + m.id;
-}
-// What the person took away from this thread one by one: switching memory off and on again does not bring it back.
-const memoriesTakenAway = session => (Array.isArray(session && session.memoryExclusions) ? session.memoryExclusions : []).filter(m => m && m.id);
-function appendMemoryChosen(list, session, max) {
+// away: what the person took away from this thread one by one. Switching memory off and on again does not bring it back.
+function appendMemoryChosen(list, session, max, away) {
   list.appendChild(el('div', 'memory-hint muted', (session.memories || []).length ? t('memory.fixedPolicyHint', { count: max }) : t('memory.sessionDisabledHint')));
-  const away = memoriesTakenAway(session).length;
   if (away) list.appendChild(el('div', 'memory-hint muted memory-stays-away', tCount('memory.staysAway', away)));
 }
 function appendMemoryPolicy(list, memoryLimitValue) {
@@ -711,30 +704,39 @@ function insertSkill(cmd) {
 // 「工作台记忆」面板:global / 当前项目两组,启停 toggle(POST /api/session/memories,串行化仿 toggleSkill)、
 // 删除(confirm)、编辑、手写新建、「从当前会话起草」(provider 才显示)。幽灵启用项可移除。
 let memoryRegistry = [], memoryLoadSeq = 0;
-let memoryCurrentProjectKey = '', memoryProjectKeys = [''], memoryListAsked = '';   // the last: folder and thread the list is of; the second: all folder keys that mean this project (3.4, joined folders)
+let memoryCurrentProjectKey = '', memoryListAsked = '';   // the last: folder and thread the list is of
 let memoryCoreStats = null;
 let memoryLimits = null;   // GET /api/memory 回的 { relevanceMax, fixedSelectionMax }(来自配置;设置页「每回合带几条相关记忆」「会话固定选择上限」可调)
 let memoryToolboxFilter = 'all';
 const memoryToggles = createToggleQueue(renderMemoryViews, () => memoryCurrentProjectKey);
-// 会话有效候选集:显式设置过 → 固定选择；否则项目 + 全局全部参与元数据检索，再扣除会话排除项。
-function enabledMemoryKeySet() {
-  const session = state.currentSession;
-  const excluded = new Set(memoriesTakenAway(session)
-    .filter(m => m.scope === 'global' || !m.projectKey || !memoryCurrentProjectKey || memoryProjectKeys.includes(m.projectKey))
-    .map(m => memoryKeyNow(m, memoryRegistry || [])));
-  if (session && session.memoriesExplicit === true) {
-    const arr = Array.isArray(session.memories) ? session.memories : [];
-    return new Set(arr.map(m => ((m && m.scope === 'global') ? 'global' : 'project') + ':' + (m && m.id)).filter(k => !k.endsWith(':') && !excluded.has(k)));
-  }
-  return new Set((memoryRegistry || []).filter(e => e && e.id && !excluded.has(e.scope + ':' + e.id)).map(e => e.scope + ':' + e.id));
+// What this thread may have, as the server answered last (13k1 threadMemoryAnswer): with the library, with each change, and when somebody else changed it. Which
+// note a thread means is worked out there, also after it was moved or its folders were joined; here it is only shown. Everything is on where nobody has chosen.
+let memoryThread = null;
+function takeThreadMemory(answer, sessionId = answer?.sessionId) {
+  const fields = answer?.fields || answer, session = state.currentSession; if (!fields?.memorySwitches || session?.id !== sessionId) return;
+  memoryThread = { id: sessionId, switches: fields.memorySwitches };
+  for (const key of ['memories', 'memoriesExplicit', 'memoryExclusions', 'memoryRevision']) session[key] = fields[key];
 }
+const memorySwitches = () => (memoryThread && memoryThread.id === state.currentSession?.id ? memoryThread.switches : { all: true, except: [] });
+function enabledMemoryKeySet() {
+  const { all, except } = memorySwitches(), named = new Set(except);
+  return new Set((memoryRegistry || []).filter(e => e && e.id).map(e => e.scope + ':' + e.id).filter(key => named.has(key) !== all));
+}
+// One change of this thread by the person, and nothing else of it: what somebody changes at the same moment in another window, or the steward, stays (00e).
+async function changeThreadMemory(session, action, m = null) {
+  const r = await api('/api/session/memory-pins', { method: 'POST', body: JSON.stringify({ sessionId: session.id, action, ...(m ? { id: m.id, scope: m.scope, ...(m.projectKey ? { projectKey: m.projectKey } : {}), ...(m.born || m.createdAt ? { born: m.born || m.createdAt } : {}) } : {}) }) });
+  takeThreadMemory(r, session.id);
+  return r;
+}
+// From the list of this thread (thread-memory.js): its own changes, those of the steward and of another window. The switches are drawn anew, the library stays.
+function threadMemoryChanged(answer) { const was = JSON.stringify(memorySwitches()); takeThreadMemory(answer); if (JSON.stringify(memorySwitches()) !== was && $('memoryList')?.children.length) renderMemoryList(); }
 async function loadMemoryData(seq) {
   const asked = memoryListUrl(currentWorkspace());
   try {
     const r = await api(asked);
     if (seq !== memoryLoadSeq || memoryListUrl(currentWorkspace()) !== asked) return;   // another thread by now: its own answer fills the list
     memoryRegistry = (r && r.memories) || [];
-    memoryCurrentProjectKey = (r && r.projectKey) || ''; memoryProjectKeys = r?.projectKeys || [memoryCurrentProjectKey];
+    memoryCurrentProjectKey = (r && r.projectKey) || ''; takeThreadMemory(r?.thread);
     memoryCoreStats = (r && r.core) || null;
     memoryLimits = (r && r.limits) || null; memoryListAsked = asked;
     return r;
@@ -799,7 +801,7 @@ function renderMemoryList() {
   if (!session) list.appendChild(el('div', 'muted', t('memory.needSessionHint')));
   const explicit = session && session.memoriesExplicit === true;
   if (session && !explicit) appendMemoryPolicy(list, memoryLimitValue);
-  if (session && explicit) appendMemoryChosen(list, session, memoryFixedMax());
+  if (session && explicit) appendMemoryChosen(list, session, memoryFixedMax(), memorySwitches().away);
   const enabled = enabledMemoryKeySet();
   const globals = (memoryRegistry || []).filter(e => e.scope === 'global');
   const projects = (memoryRegistry || []).filter(e => e.scope === 'project');
@@ -816,15 +818,11 @@ function renderMemoryList() {
     else { const grid = el('div', 'sk-grid'); for (const m of g.items) grid.appendChild(buildMemoryRow(m, enabled)); grp.appendChild(grid); }
     list.appendChild(grp);
   }
-  // 幽灵项:显式启用集里但注册表已无对应文件(被删/改名/随 cwd 丢失)。
-  if (explicit && session) {
-    const regKeys = new Set((memoryRegistry || []).map(e => e.scope + ':' + e.id));
-    const arr = Array.isArray(session.memories) ? session.memories : [];
-    const ghosts = arr.filter(m => m && m.id && !regKeys.has(((m.scope === 'global') ? 'global' : 'project') + ':' + m.id));
-    if (ghosts.length) {
-      list.appendChild(el('div', 'skill-group-title', t('memory.ghostGroup', { count: ghosts.length })));
-      for (const g of ghosts) list.appendChild(buildMemoryGhostRow(g));
-    }
+  // 幽灵项:亲手选定的里面,这个项目的库里没有的(被删,或者线程换了项目 elsewhere)。
+  const ghosts = memorySwitches().gone || [];
+  if (ghosts.length) {
+    list.appendChild(el('div', 'skill-group-title', t('memory.ghostGroup', { count: ghosts.length })));
+    for (const g of ghosts) list.appendChild(buildMemoryGhostRow(g));
   }
 }
 function memoryTypeLabel(type) {
@@ -932,13 +930,6 @@ function buildMemoryRow(m, enabled) {
   const key = m.scope + ':' + m.id;
   const on = enabled.has(key);
   const pending = memoryToggles.pending(key);
-  // P3-3: 已启用但会话锁定的 projectKey 与当前项目组不符 → 服务端实际会跳过注入,给用户一个失配提示。
-  let stale = false;
-  if (on && m.scope === 'project' && memoryCurrentProjectKey) {
-    const session = state.currentSession;
-    const ent = (session && Array.isArray(session.memories) ? session.memories : []).find(x => x && x.id === m.id && x.scope !== 'global');
-    if (ent && ent.projectKey && !memoryProjectKeys.includes(ent.projectKey)) stale = true;
-  }
   // v3 (§2.12 r2):记忆卡同构 —— 名称主显 + 类型标 + 描述 + 元信息,底部 启用/编辑/删除。启用态 .on 触发青花描边。
   const it = el('div', `skill-item sk-card${on ? ' on' : ''}`);
   const head = el('div', 'sk-card-h');
@@ -951,7 +942,6 @@ function buildMemoryRow(m, enabled) {
   const meta = el('div', 'sk-reason');
   meta.textContent = (m.createdAt ? String(m.createdAt).slice(0, 10) + ' · ' : '') + (m.scope === 'global' ? t('memory.scope.global') : t('memory.scope.project'));
   it.appendChild(meta);
-  if (stale) it.appendChild(el('div', 'sk-reason', t('memory.sourceChanged')));
   const foot = el('div', 'sk-foot');
   const toggle = el('button', 'skill-toggle' + (on ? ' on' : ''), pending ? t('memory.togglePending') : (on ? t('memory.enabled') : t('memory.enable')));
   if (pending) toggle.disabled = true;
@@ -964,7 +954,7 @@ function buildMemoryRow(m, enabled) {
   it.appendChild(foot);
   return it;
 }
-// 幽灵行:显示 id + 移除(POST 过滤后由服务端清掉该无效 id)。
+// 幽灵行:显示 id + 移除。
 function buildMemoryGhostRow(m) {
   const it = el('div', 'skill-ghost');
   const head = el('div', 'skill-head');
@@ -974,7 +964,7 @@ function buildMemoryGhostRow(m) {
   rm.onclick = e => { e.stopPropagation(); removeGhostMemory(m); };
   head.appendChild(rm);
   it.appendChild(head);
-  it.appendChild(el('div', 'skill-reason', t('memory.notInRepo')));
+  it.appendChild(el('div', 'skill-reason', t(m.elsewhere ? 'memory.sourceChanged' : 'memory.notInRepo')));
   return it;
 }
 function toggleMemory(m) {
@@ -982,44 +972,17 @@ function toggleMemory(m) {
   memoryToggles.enqueue(m.scope + ':' + m.id, session => doToggleMemory(m, session));
 }
 async function doToggleMemory(m, session) {
-  const enabled = enabledMemoryKeySet();
-  const key = m.scope + ':' + m.id;
-  if (session.memoriesExplicit !== true) {
-    const current = memoriesTakenAway(session);
-    const nextExcluded = enabled.has(key)
-      ? current.concat(m.scope === 'project' ? { scope: 'project', id: m.id, projectKey: memoryCurrentProjectKey } : { scope: 'global', id: m.id })
-      : current.filter(x => memoryKeyNow(x, memoryRegistry || []) !== key);
-    try {
-      const r = await api('/api/session/memories', { method: 'POST', body: JSON.stringify({ sessionId: session.id, useDefault: true, memoryExclusions: nextExcluded }) });
-      session.memories = [];
-      session.memoriesExplicit = false;
-      session.memoryExclusions = (r && Array.isArray(r.memoryExclusions)) ? r.memoryExclusions : nextExcluded;
-      return enabled.has(key) ? t('memory.toast.excluded', { name: m.name || m.id }) : t('memory.toast.included', { name: m.name || m.id });
-    } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); }
-    return;
-  }
-  // P3-3: 重建启用集时保留各 project 条目锁定的 projectKey(服务端会以 session.cwd 权威重盖,前端如实回传避免丢字段)。
-  const pkByKey = new Map((Array.isArray(session.memories) ? session.memories : []).filter(x => x && x.id).map(x => [((x.scope === 'global') ? 'global' : 'project') + ':' + x.id, x.projectKey]));
-  const cur = [...enabled].map(k => { const i = k.indexOf(':'); const scope = k.slice(0, i), id = k.slice(i + 1); const o = { scope, id }; if (scope === 'project' && pkByKey.get(k)) o.projectKey = pkByKey.get(k); return o; });
-  let next;
-  if (enabled.has(key)) next = cur.filter(x => (x.scope + ':' + x.id) !== key);
-  else { const fixedMax = memoryFixedMax(); if (cur.length >= fixedMax) { toast(t("toast.memoryMax8", { count: fixedMax }), 'err'); return; } next = cur.concat({ scope: m.scope, id: m.id }); }
+  const on = enabledMemoryKeySet().has(m.scope + ':' + m.id), auto = session.memoriesExplicit !== true;
   try {
-    const r = await api('/api/session/memories', { method: 'POST', body: JSON.stringify({ sessionId: session.id, memories: next }) });
-    session.memories = (r && Array.isArray(r.memories)) ? r.memories : next;
-    session.memoriesExplicit = true;
-    session.memoryExclusions = (r && r.memoryExclusions) || [];
-    return enabled.has(key) ? t('memory.toast.disabled', { name: m.name || m.id }) : t('memory.toast.enabled', { name: m.name || m.id });
+    await changeThreadMemory(session, on ? 'take' : 'allow', { ...m, ...shownProject(m.scope) });
+    return t(auto ? on ? 'memory.toast.excluded' : 'memory.toast.included' : on ? 'memory.toast.disabled' : 'memory.toast.enabled', { name: m.name || m.id });
   } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); }
 }
 async function disableMemoryForSession(btn) {
   const session = state.currentSession; if (!session) return;
   if (btn) btn.disabled = true;
   try {
-    const r = await api('/api/session/memories', { method: 'POST', body: JSON.stringify({ sessionId: session.id, memories: [] }) });
-    session.memories = (r && Array.isArray(r.memories)) ? r.memories : [];
-    session.memoriesExplicit = true;
-    session.memoryExclusions = (r && r.memoryExclusions) || [];
+    await changeThreadMemory(session, 'off');
     toast(t('memory.toast.sessionDisabled'));
     renderMemoryViews();
   } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); if (btn) btn.disabled = false; }
@@ -1028,23 +991,16 @@ async function restoreDefaultMemoryPolicy(btn) {
   const session = state.currentSession; if (!session) return;
   if (btn) btn.disabled = true;
   try {
-    const r = await api('/api/session/memories', { method: 'POST', body: JSON.stringify({ sessionId: session.id, useDefault: true, memoryExclusions: [] }) });
-    session.memories = [];
-    session.memoriesExplicit = false;
-    session.memoryExclusions = (r && Array.isArray(r.memoryExclusions)) ? r.memoryExclusions : [];
-    toast(session.memoryExclusions.length ? tCount('memory.toast.defaultsRestoredBut', session.memoryExclusions.length) : t('memory.toast.defaultsRestored'));
+    await changeThreadMemory(session, 'auto');
+    const { away } = memorySwitches(); toast(away ? tCount('memory.toast.defaultsRestoredBut', away) : t('memory.toast.defaultsRestored'));
     renderMemoryViews();
   } catch (e) { toast(t('toast.memorySetFail', { err: apiErrText(e) }), 'err'); if (btn) btn.disabled = false; }
 }
 async function removeGhostMemory(m) {
   const session = state.currentSession;
   if (!session) return;
-  const cur = (Array.isArray(session.memories) ? session.memories : []).filter(x => x && x.id);
-  const next = cur.filter(x => !(x.id === m.id && ((x.scope === 'global') ? 'global' : 'project') === ((m.scope === 'global') ? 'global' : 'project')));
   try {
-    const r = await api('/api/session/memories', { method: 'POST', body: JSON.stringify({ sessionId: session.id, memories: next }) });
-    session.memories = (r && Array.isArray(r.memories)) ? r.memories : next;
-    session.memoriesExplicit = true; session.memoryExclusions = (r && r.memoryExclusions) || [];
+    await changeThreadMemory(session, 'take', m);
     toast(t("toast.memoryPruned", { p1: m.id }));
   } catch (e) { toast(t('toast.removeFail', { err: apiErrText(e) }), 'err'); return; }
   renderMemoryViews();
@@ -1531,7 +1487,7 @@ async function openMemoryEditModal(m) {
     playbookInputLabel,
     playbookStatusText,
     renderSkillList,
-    refreshMemoryViews, restoreMemoryProposalCard, renderMemoryProposalResult,
+    refreshMemoryViews, threadMemoryChanged, restoreMemoryProposalCard, renderMemoryProposalResult,
     saveAsMemory,
     updateSkillBadge,
     waitForSkillSelection: skillToggles.settled,

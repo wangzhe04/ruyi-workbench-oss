@@ -2520,9 +2520,10 @@ function renderMemoryIndex(entries, engine, config, conflicts, opts) {
   if (given.length) {
     const own = renderGivenMemories(given, engine, config, conflicts), room = memoryIndexCharCap(config) - own.text.length - 1;
     const rest = mems.length ? renderMemoryIndex(mems, engine, config, conflicts, { part: 'related', room }) : { text: '' };
-    return { text: [coreSection, own.text, rest.text].filter(Boolean).join('\n'), omitted: rest.omitted, givenLeft: own.left };
+    return { text: [coreSection, own.text, rest.text].filter(Boolean).join('\n'), omitted: rest.omitted, left: [...own.left, ...(rest.left || [])] };
   }
   if (part === 'core' || !mems.length) return { text: coreSection };
+  const keys = mems.map(threadMemoryRowKey);   // left: those that did not fit, for the window of the page
   const fence = t => neutralizeFenceTag(t, 'workbench-memory'); // P2-8: 单一事实源见 00-boot.js
   const byId = engine !== 'claude';
   const pack = getPromptPack(config && config.locale);
@@ -2547,13 +2548,13 @@ function renderMemoryIndex(entries, engine, config, conflicts, opts) {
     budget += header.length - short.length;
     header = short;
   }
-  const omitted = text.length > budget;
+  const omitted = text.length > budget, fits = new Set(omitted ? [] : keys);
   if (omitted) {
-    if (budget < TRUNC.length) return { text: coreSection, omitted };
+    if (budget < TRUNC.length) return { text: coreSection, omitted, left: keys };
     // Keep IDs, paths and conflict annotations intact when the next row does not fit.
     text = '';
-    for (const line of body) {
-      if (text.length + (text ? 1 : 0) + line.length + TRUNC.length <= budget) text += (text ? '\n' : '') + line;
+    for (const [i, line] of body.entries()) {
+      if (text.length + (text ? 1 : 0) + line.length + TRUNC.length <= budget) { text += (text ? '\n' : '') + line; fits.add(keys[i]); }
       else if (text) break;
     }
     // A provider can retry without tools after the prompt has been prepared.
@@ -2561,7 +2562,7 @@ function renderMemoryIndex(entries, engine, config, conflicts, opts) {
     text = text ? text + TRUNC : pack.memoryNoneFits(!byId && config?.includeWorkbenchMcp !== false);
   }
   const relatedSection = header + OPEN + text + CLOSE;
-  return { text: [coreSection, relatedSection].filter(Boolean).join('\n'), omitted };
+  return { text: [coreSection, relatedSection].filter(Boolean).join('\n'), omitted, left: keys.filter(key => !fits.has(key)) };
 }
 
 // What was given to this thread on purpose (00e), before the others and out of the same room.
@@ -3215,53 +3216,35 @@ function rankMemoriesForRecallDetailed(registry, query, limit, config) {
   return rankMemoriesFusedDetailed(registry, query, limit);
 }
 
-// registry(可缺省):库里现在有什么。给了它,换过作用域的同一条(00e threadMemoryKeyNow)照旧算被拿掉。
-function memoryExclusionSet(session, cwd, registry) {
-  const curKey = projectKeyForCwd(cwd);
-  const out = new Set();
-  for (const raw of (Array.isArray(session && session.memoryExclusions) ? session.memoryExclusions : []).slice(0, MEMORY_EXCLUSION_MAX)) {
-    const id = String((raw && raw.id) || '').trim();
-    if (!id) continue;
-    const scope = threadMemoryScope(raw);
-    if (scope === 'project' && raw.projectKey && !memoryStoredFor(String(raw.projectKey), curKey)) continue;
-    for (const now of scope === 'project' ? memoryIdsSince(id, raw.projectKey || curKey) : [id]) out.add(scope + ':' + now);
-  }
-  if (registry && out.size) { const has = threadMemoryLibraryKeys(registry); for (const key of [...out]) out.add(threadMemoryKeyNow(key, has)); }
-  return out;
-}
+// What the person took away from this thread, as the keys of the notes in the library now (00e). registry: without it only the steward's count for sure.
+const memoryLibraryFor = (registry, cwd) => threadMemoryLibrary(registry, projectKeyForCwd(cwd));
+function memoryExclusionSet(session, cwd, registry) { return threadMemoryAway(session, memoryLibraryFor(registry, cwd)); }
 
 // 会话启用选择:显式设置过(memoriesExplicit)→ 固定使用 session.memories(≤8)；否则项目 + 全局均默认
 // 进入元数据相关性检索，memoryExclusions 仅排除当前会话明确关闭的条目。
 // 4.0:固定选择之外,用户自己给这条线程加的(memoryPins,00e)也算;他拿掉的在哪种方式下都不给。
 function effectiveMemorySelection(session, registry, cwd) {
-  const excluded = memoryExclusionSet(session, cwd, registry);
+  const lib = memoryLibraryFor(registry, cwd), excluded = threadMemoryAway(session, lib);
   if (session && session.memoriesExplicit === true) {
-    const own = threadMemoryLibraryPins(session, excluded, projectKeyForCwd(cwd), threadMemoryLibraryKeys(registry));
-    return (Array.isArray(session.memories) ? session.memories : [])
-      .map(m => (m && m.scope !== 'global' && m.projectKey ? { ...m, id: memoryIdsSince(String(m.id || '').trim(), m.projectKey).at(-1) } : m))   // the note it is now, never another one that has its old id
-      .map(m => {
-        const id = String((m && m.id) || '').trim();
-        const scope = (m && m.scope === 'global') ? 'global' : 'project';
-        const o = { id, scope };
-        // P3-3: 透传 project 条目锁定的 projectKey(供 resolveMemoryPreflight 换 cwd 失配校验);global 无此概念。
-        if (scope === 'project' && m && m.projectKey) o.projectKey = String(m.projectKey);
-        return o;
-      })
-      .filter(m => m.id && !excluded.has(m.scope + ':' + m.id))
-      .concat(own.map(({ id, scope }) => ({ id, scope, pinned: true })));
+    // 固定选择里的一条认的是【那一条记忆】(00e threadMemoryOne):搬到别的作用域、合并文件夹换了编号都还是它。库里找不到的交回它现在该有的编号
+    // (绝不是别人用着的旧编号),带着它的 projectKey(供 eligibleMemoryEntries 失配校验)。
+    return (Array.isArray(session.memories) ? session.memories : []).filter(row => row && row.id).map(row => {
+      const note = threadMemoryOne(row, lib);
+      return note ? { id: note.id, scope: note.scope } : row.scope === 'global' ? { id: String(row.id).trim(), scope: 'global' } : { id: memoryIdsSince(String(row.id).trim(), row.projectKey || lib.folderKey).at(-1), scope: 'project', ...(row.projectKey ? { projectKey: String(row.projectKey) } : {}) };
+    }).filter(row => !excluded.has(row.scope + ':' + row.id))
+      .concat(threadMemoryGiven(session, lib, excluded).filter(row => row.note).map(({ note }) => ({ id: note.id, scope: note.scope, pinned: true })));
   }
   return (Array.isArray(registry) ? registry : [])
     .filter(e => e && e.id && !excluded.has(e.scope + ':' + e.id))
     .map(e => ({ id: e.id, scope: e.scope === 'global' ? 'global' : 'project' }));
 }
 
-// A helper in the background goes on after the turn that started it has ended, with the thread as it was then. What the thread is given to remember is asked of
-// the thread as it is now (4.0): what the person took away in the meantime does not go to the next step of the run.
+// Who runs beside the turn (a helper, a step of a workflow) holds the thread as it was when it was started. What the thread is given to remember is asked of the
+// thread as it is now (4.0). Somebody who knows only its id reads it; if it cannot be read, nothing is given.
 async function threadWithMemoriesNow(session) {
-  const turn = session?.id ? activeChildren.get(session.id) : null;
-  if (!session?.id || turn?.session) return turn?.session || session;
-  const now = await readSessionRouteHead(session.id).catch(() => null);
-  return now ? { ...session, ...Object.fromEntries(['memories', 'memoriesExplicit', 'memoryExclusions', 'memoryPins'].map(key => [key, now[key]])) } : session;
+  if (!session?.id || threadMemoryStored.has(session.id) || typeof session.memoriesExplicit === 'boolean') return applyThreadMemory(session);
+  const head = await readSessionRouteHead(session.id).catch(() => null);
+  return { ...session, ...(head ? cleanThreadMemory(head) : THREAD_MEMORY_NONE) };
 }
 
 // Shared eligibility for automatic preflight and active list/read; ranking remains caller-specific.
@@ -3339,6 +3322,23 @@ function loadSendMemoryRegistry(cwd, token, config) {
   return memoryReadsStarting.get(key);
 }
 
+// What a thread is given whatever is said next, for the engine at hand: the one answer for a request (resolveMemoryPreflight) and for the window (13k1).
+//   core    in every thread, for as long as there is room      pinned   given to this thread on purpose (00e)      others   the rest it may have: in a list
+//   chosen by hand all of it goes along, otherwise it is looked through with the words of the message.   given: the pins themselves, with the steward's
+// cliType: that program reads some of the imported notes by itself ('claude').
+async function memorySureEntries(session, registry, cwd, config, { cliType = '', onSourceMismatch } = {}) {
+  const library = memoryLibraryFor(registry, cwd), away = threadMemoryAway(session, library), given = threadMemoryGiven(session, library, away);
+  const eligible = filterMemoryForNativeCli(eligibleMemoryEntries(session, registry, cwd, config, onSourceMismatch), cliType);
+  // Usage writes from other turns invalidate the core seat calculation. Only core candidates can compete for those seats, regardless of library size.
+  const core = (await resolveCoreMemoryState(cwd, eligible.filter(entry => entry.core), config)).active, coreKeys = new Set(core.map(entry => entry.scope + ':' + entry.id));
+  const byKey = new Map(eligible.map(entry => [entry.scope + ':' + entry.id, entry])), pinnedKeys = new Set(), pinned = [];   // two pins can have become one note
+  for (const { note, pin } of given) {
+    const key = note && note.scope + ':' + note.id, entry = key && byKey.get(key);
+    if (entry && !coreKeys.has(key) && !pinnedKeys.has(key)) { pinnedKeys.add(key); pinned.push({ ...entry, pinned: threadMemoryPinned(pin) }); }
+  }
+  return { library, away, given, eligible, core, pinned, others: eligible.filter(entry => !coreKeys.has(entry.scope + ':' + entry.id) && !pinnedKeys.has(entry.scope + ':' + entry.id)) };
+}
+
 // resolveMemoryPreflight:每条用户消息的工作台记忆预检。默认模式只扫描 global + 当前项目的元数据并按配置上限取相关项；
 // 显式模式沿用固定选择，显式空数组表示本会话关闭。无匹配也返回 checked=true 的状态供提示/UI 展示。
 // {id,scope} 锁定:scope 不匹配(启用时 project、现只剩 global 同 id)→ 跳过;文件消失(幽灵)→ 跳过。P3-3:project
@@ -3363,33 +3363,16 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   // 容量五旋钮都要读配置，所以在函数头就解一次（调用方传了就不重复读盘）。
   const effectiveConfig = config || await readConfig().catch(() => null);
   const explicit = !!(session && session.memoriesExplicit === true);
-  const off = memoryExclusionSet(session, cwd, registry), exclusions = explicit ? new Set() : off;
-  if (explicit && !effectiveMemorySelection(session, registry, cwd).length && !threadMemoryPins(session, off).length) {
-    return { entries: [], coreEntries: [], status: { mode: 'disabled', enabled: false, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } };
-  }
-  const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
-  const eligible = eligibleMemoryEntries(session, registry, cwd, effectiveConfig, onSourceMismatch);
-  const nativeCli = options && options.cliType ? String(options.cliType) : '';
-  if (nativeCli) {
-    const kept = filterMemoryForNativeCli(eligible, nativeCli);
-    eligible.length = 0;
-    eligible.push(...kept);
-  }
-  // Usage writes from other turns invalidate the core seat calculation. Only
-  // core candidates can compete for those seats, regardless of library size.
-  const activeCore = rows => resolveCoreMemoryState(cwd, rows.filter(e => e.core), effectiveConfig);
-  const coreState = await activeCore(eligible);
-  const coreEntries = coreState.active;
-  const coreKeys = new Set(coreEntries.map(e => e.scope + ':' + e.id));
+  const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e])), nativeCli = options && options.cliType ? String(options.cliType) : '';
   // hunt2-mcp:相关记忆在【去掉已激活核心之后】的候选里排 Top-N。修前先在含核心的全集里取 Top-N、再滤核心,
   // 核心条目恰好最相关时名额全被它们占掉,related 变成空,而明明还有匹配的非核心记忆。
   // 4.0:专门给这条线程的(00e)每一轮都带,不参加排名、也不占相关条目的名额;已在核心胶囊里的不说第二遍。
-  const pins = threadMemoryLibraryPins(session, off, projectKeyForCwd(cwd), threadMemoryLibraryKeys(registry));
-  const eligibleByKey = new Map(eligible.map(e => [e.scope + ':' + e.id, e]));
-  const pinned = pins.map(({ id, scope, pin }) => ({ entry: eligibleByKey.get(scope + ':' + id), pin })).filter(row => row.entry && !coreKeys.has(row.entry.scope + ':' + row.entry.id))
-    .map(({ entry, pin }) => ({ ...entry, pinned: threadMemoryPinned(pin) }));
-  const pinnedKeys = new Set(pinned.map(e => e.scope + ':' + e.id));
-  const nonCore = eligible.filter(e => !coreKeys.has(e.scope + ':' + e.id) && !pinnedKeys.has(e.scope + ':' + e.id));
+  const { library, away: off, given, eligible, core: coreEntries, pinned, others: nonCore } = await memorySureEntries(session, registry, cwd, effectiveConfig, { cliType: nativeCli, onSourceMismatch });
+  const exclusions = explicit ? new Set() : off;
+  if (explicit && !given.length && !effectiveMemorySelection(session, registry, cwd).length) {
+    return { entries: [], coreEntries: [], library, status: { mode: 'disabled', enabled: false, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } };
+  }
+  const activeCore = rows => resolveCoreMemoryState(cwd, rows.filter(e => e.core), effectiveConfig);
   let entries, fillKeys = new Set(), semanticStatus, revalidateMemorySemantic;
   const staleResult = () => ({ entries: [], coreEntries: [], status: { mode: 'stale', enabled: true, checked: false, candidateCount: 0, matchCount: 0,
     projectMatches: 0, globalMatches: 0, excludedCount: exclusions.size, coreActiveCount: 0,
@@ -3569,7 +3552,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
   // 核心席位,回验看到核心集合变了 → 判 stale → 本轮连核心一起清空。usage 只喂下一轮的席位与新鲜度,
   // 本轮披露的集合以回验通过的那一份为准;别人真改了库,回验照样判 stale。
   // 管家记得的、分给这条线程的那几句(13k1):住在另一份文件里,在回验之前读。
-  const stewardIds = threadMemoryPins(session, memoryExclusionSet(session, cwd)).filter(pin => pin.scope === 'steward');
+  const stewardIds = given.filter(row => row.pin.scope === 'steward').map(row => row.pin);
   const lent = stewardIds.length && typeof ThreadMemoryHooks.stewardEntries === 'function' ? (await ThreadMemoryHooks.stewardEntries({ pins: stewardIds, cwd, config: effectiveConfig })).filter(row => row.state === 'given').map(row => row.entry) : [];
   if (revalidateMemorySemantic) {
     // 末次回验带上本轮要披露的全部条目(相关 + 核心):逐文件 stat 比对是「披露前对来源的那一次权威复核」。
@@ -3580,7 +3563,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     touchMemoryUsage(coreEntries.filter(e => e.type === 'preference' || e.type === 'convention'), cwd, 'core-rule'),
   ]).catch(error => { if (memoryBodyIsWorkDataError(error) || String(error?.code || '').startsWith('privacy.') || error?.memorySemanticGuardFailure === true) throw error; });
   return {
-    entries: pinned.length || lent.length ? [...pinned, ...lent, ...entries] : entries, coreEntries,
+    entries: pinned.length || lent.length ? [...pinned, ...lent, ...entries] : entries, coreEntries, library,
     status: {
       mode: explicit ? 'fixed' : 'default', enabled: true, checked: true,
       ...(pinned.length || lent.length ? { pinnedCount: pinned.length + lent.length } : {}),

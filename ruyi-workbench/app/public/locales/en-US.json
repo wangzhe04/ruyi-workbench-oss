@@ -1978,7 +1978,6 @@
   "toast.locateFolderFail": "Could not locate folder: {{p1}}",
   "toast.memoryDeleted": "Memory deleted",
   "toast.memoryFieldsRequired": "Name and content are required",
-  "toast.memoryMax8": "At most {{count}} memories can be enabled",
   "toast.memoryPruned": "Pruned stale memory: {{p1}}",
   "toast.memorySaved": "Memory saved",
   "toast.memorySetFail": "Failed to set memory: {{err}}",
@@ -8777,7 +8776,7 @@
   ,"threadMemory.search": "Find a memory"
   ,"threadMemory.noneFound": "Nothing found."
   ,"threadMemory.noneLeft": "There is nothing else to give."
-  ,"threadMemory.moreFound": "{{count}} more. Type a few more letters."
+  ,"threadMemory.moreFound": "Show more, {{count}} left"
   ,"threadMemory.said.taken": "No longer given: {{title}}"
   ,"threadMemory.said.back": "Given again: {{title}}"
   ,"threadMemory.said.added": "Given: {{title}}"
@@ -9592,11 +9591,18 @@
   "memory.toast.defaultsRestoredBut.one": "The automatic choice is back. The {{count}} you took away stays away.",
   "memory.toast.defaultsRestoredBut.other": "The automatic choice is back. The {{count}} you took away stay away.",
   "error.api.memoryThreadOffFull": "You have already taken {{max}} memories away from this conversation, that is the most. Delete what you do not need from the library, or switch memory off for this conversation.",
+  "error.api.memoryThreadChanged": "The memories of this conversation were just changed somewhere else, so nothing was done. Look at them as they are now and try again.",
+  "error.api.memoryThreadListFull": "A list of your own can hold {{max}} memories. Take some away first.",
   "threadMemory.state.memoryOff": "Memory is off for this conversation, so this one waits.",
+  "threadMemory.state.byItself": "Claude Code reads this one by itself, so it is not sent again.",
+  "threadMemory.stillKnows": "It may still remember what it has read. To be rid of it altogether, start a new thread.",
   "threadMemory.showAll": "Show all {{count}}",
   "threadMemory.showFew": "Show fewer",
   "stewardShell.acts.memoryField.give": "Give it",
   "stewardShell.acts.memoryField.take": "Take back",
+  "stewardShell.acts.memoryField.outside": "Note",
+  "stewardShell.acts.memoryOutside": "The steward had read something from outside before it suggested this. Check that it is what you want",
+  "stewardShell.chat.errMemoryChanged": "This conversation or one of the memories has changed since the button was made, so nothing was done. Ask the steward again if you still want it.",
   "settings.steward.group.rights": "Steward's rights",
   "settings.steward.rights.level.careful": "Careful",
   "settings.steward.rights.level.usual": "As now",
@@ -9629,6 +9635,7 @@
   "settings.steward.rights.settings.small": "Small ones on its own. Others when you say so",
   "settings.steward.rights.settings.told": "On its own, and tells you. Asks about rights and connectors",
   "settings.steward.rights.widen.said": "When you say so",
+  "settings.steward.rights.memory.said": "Only when you ask, also for a thread it opens for you",
   "settings.steward.rights.read.lasting": "Asks to approve, answer, change settings, remember, schedule",
   "settings.steward.rights.read.undo": "Asks when it cannot be undone, and to answer, change settings, remember, schedule",
   "settings.steward.rights.heard.outward": "Asks to push, send or go online",

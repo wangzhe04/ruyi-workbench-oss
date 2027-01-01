@@ -2524,6 +2524,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   sessionEngineRouteOverrides.delete(id);
   sessionEngineRouteScopeOverrides.delete(id);
   sessionEffortOverrides.delete(id);
+  threadMemoryStored.set(id, THREAD_MEMORY_NONE);   // a helper of it can still be running: from here on it is given nothing to remember
   sessionPermissionModeOverrides.delete(id); // 116-2a: 会话销毁 = 覆盖表条目一并销毁(否则同名新会话会继承)
   sessionWatchOverrides.delete(id);
   sessionDesktopToolsOverrides.delete(id);   // 117z-E2 提交①: 同上(桌面覆盖绝不能被同名新会话继承)
@@ -2864,49 +2865,8 @@ function normalizeSession(raw) {
     }
     if (JSON.stringify(cleaned) !== JSON.stringify(session.skills)) { session.skills = cleaned; changed = true; }
   }
-  // 工作台记忆:memoriesExplicit=true 时 session.memories 是固定选择(上限由 memoryFixedSelectionMaxV1 配置,见 01c;
-  // 此处是落盘清洗,取钳位上界 MEMORY_FIXED_SELECTION_HARD_MAX,具体按配置的截断在保存路由与注入侧做)；false 时项目+全局均进入
-  // 默认相关性检索，session.memoryExclusions 保存当前会话在默认模式下明确排除的条目。
-  {
-    const cleaned = [];
-    const seen = new Set();
-    for (const raw of (Array.isArray(session.memories) ? session.memories : [])) {
-      const id = String((raw && typeof raw === 'object' && raw.id) || '').trim();
-      if (!SKILL_ID_RE.test(id)) continue;
-      const scope = (raw && raw.scope === 'global') ? 'global' : 'project';
-      const key = scope + ':' + id;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      // P3-3: 保留 project 条目启用时锁定的 projectKey(渐进迁移:旧数据无此字段→保持缺省=宽松匹配,下次经
-      // POST /api/session/memories 固化;同 Skills P2-2 的 source 渐进迁移)。仅接受 16-hex 合法值,防脏字段注入。
-      const entry = { id, scope };
-      if (scope === 'project') { const pk = String((raw && raw.projectKey) || '').trim(); if (/^[a-f0-9]{16}$/.test(pk)) entry.projectKey = pk; }
-      cleaned.push(entry);
-      if (cleaned.length >= MEMORY_FIXED_SELECTION_HARD_MAX) break;
-    }
-    if (JSON.stringify(cleaned) !== JSON.stringify(session.memories)) { session.memories = cleaned; changed = true; }
-    if (typeof session.memoriesExplicit !== 'boolean') { session.memoriesExplicit = false; changed = true; }
-    const excluded = [];
-    const excludedSeen = new Set();
-    for (const raw of (Array.isArray(session.memoryExclusions) ? session.memoryExclusions : [])) {
-      const id = String((raw && typeof raw === 'object' && raw.id) || '').trim();
-      if (!SKILL_ID_RE.test(id)) continue;
-      const scope = threadMemoryScope(raw);
-      const key = scope + ':' + id;
-      if (excludedSeen.has(key)) continue;
-      excludedSeen.add(key);
-      const entry = { id, scope };
-      if (scope === 'project') { const pk = String((raw && raw.projectKey) || '').trim(); if (/^[a-f0-9]{16}$/.test(pk)) entry.projectKey = pk; }
-      if (raw.taken === true) entry.taken = true;   // 00e: it had been given to this thread before
-      excluded.push(entry);
-      if (excluded.length >= THREAD_MEMORY_OFF_MAX) break;
-    }
-    if (JSON.stringify(excluded) !== JSON.stringify(session.memoryExclusions)) { session.memoryExclusions = excluded; changed = true; }
-    if (session.memoryPins !== undefined) {   // 4.0, only threads that have some (00e)
-      const pins = cleanThreadMemoryPins(session.memoryPins, SKILL_ID_RE);
-      if (JSON.stringify(pins) !== JSON.stringify(session.memoryPins)) { session.memoryPins = pins; changed = true; }
-    }
-  }
+  // 工作台记忆:这条线程记得什么(四个字段,形状与规矩见 00e)。这里只做落盘清洗;按配置的上限在写入与注入两侧做。
+  if (putThreadMemory(session, cleanThreadMemory(session))) changed = true;
   return { session, changed };
 }
 
@@ -4710,11 +4670,11 @@ function sessionHeadFront(text, id) {
   return value && typeof value === 'object' && !Array.isArray(value) && value.id === id ? value : {};
 }
 // 头里有些东西别处没有记着(模型、技能、目标,有时还有工作文件夹和权限),现在是默认值:在会话里当面说一声,不然下一次干活就悄悄换了地方。
-async function sessionRebuiltNote({ folder, permission, cwd }) {
+async function sessionRebuiltNote({ folder, permission, memory, cwd }) {
   const english = String((await readConfig()).locale || '').toLowerCase().startsWith('en');
   return { role: 'system', createdAt: nowIso(), meta: { origin: 'head_rebuilt' }, content: english
-    ? `The file that describes this thread was destroyed. The thread was restored from its messages.${folder ? '' : ` Its working folder is not certain; it now uses ${cwd}.`}${permission ? '' : ' Its permissions are not certain, so it asks before each step.'} Its model, skills, goal and the switch for desktop control may be back to the defaults. Please check them before you go on.`
-    : `这条线程的说明文件损坏了，已经按说过的话恢复。${folder ? '' : `原来的工作文件夹说不准，现在用的是 ${cwd}。`}${permission ? '' : '原来的权限说不准，现在每一步都先问你。'}模型、技能、目标和「能否操作桌面」这些设置可能回到了默认值，请先看一眼再继续。` };
+    ? `The file that describes this thread was destroyed. The thread was restored from its messages.${folder ? '' : ` Its working folder is not certain; it now uses ${cwd}.`}${permission ? '' : ' Its permissions are not certain, so it asks before each step.'}${memory ? '' : ' What it is given to remember is not certain, so memory is off for it.'} Its model, skills, goal and the switch for desktop control may be back to the defaults. Please check them before you go on.`
+    : `这条线程的说明文件损坏了，已经按说过的话恢复。${folder ? '' : `原来的工作文件夹说不准，现在用的是 ${cwd}。`}${permission ? '' : '原来的权限说不准，现在每一步都先问你。'}${memory ? '' : '原来给它哪些记忆说不准，现在先关着。'}模型、技能、目标和「能否操作桌面」这些设置可能回到了默认值，请先看一眼再继续。` };
 }
 // 返回 'there'(头是好的,别人刚写好)/ 'wait'(有东西这一刻读不了,什么都没动)/ 'lost'(没得拼)/ 'made'。写不下就抛,坏头还在原处。
 function rebuildSessionHead(id) {
@@ -4745,13 +4705,16 @@ function rebuildSessionHead(id) {
     const highest = rows => rows.reduce((high, m) => Math.max(high, Number(m?.turnSeq) || 0, Number(m?.turnSummary?.turnSeq) || 0), 0);
     // 下一问的编号不能和说过的、撤回过的任何一轮相同(检查点按它认);撤回代数低于进程里的高水位,之后的每一次保存都会被当成旧副本丢掉。
     head.turnSeq = Math.max(Number(head.turnSeq) || 0, highest(said.entries), highest(await journalReadIndex(id).catch(() => null) || []));
+    // The same for what it is given to remember: as it was stored last, or as the head still says it. If neither, what was taken away is not known, and it gets nothing.
+    const stored = threadMemoryStored.get(id), memory = !!stored || typeof front.memoriesExplicit === 'boolean' && Array.isArray(front.memories) && Array.isArray(front.memoryExclusions);
+    if (stored || !memory) putThreadMemory(head, stored || THREAD_MEMORY_NONE);
     if (sessionRewindGenHighWater.get(id)) head.rewindGen = Math.max(Number(head.rewindGen) || 0, sessionRewindGenHighWater.get(id));
     if (!front.stewardTaint && !steward) head.stewardTaint = { by: 'head_rebuilt', at: nowIso(), turnSeq: head.turnSeq };
     if (!Array.isArray(front.backgroundJobSeen)) head.backgroundJobSeen = said.entries.map(m => m && m.backgroundJobId).filter(Boolean).slice(-100);   // 送到过的后台结果不再送一遍
     const whole = told && !told.corrupt;
     if (!whole || front.providerHistoryCount !== told.entries.length) delete head.providerHistoryCursor;   // 接续位置对不上时让下一回合自己重新认
     // 正文先落、头后落(头是提交点):中间断了,坏头还在,下次再来,说明不会写两遍。
-    const note = steward ? null : await sessionRebuiltNote({ folder, permission, cwd: head.cwd }), last = said.entries[said.entries.length - 1], noted = !note || last?.meta?.origin === 'head_rebuilt' && last.content === note.content;
+    const note = steward ? null : await sessionRebuiltNote({ folder, permission, memory, cwd: head.cwd }), last = said.entries[said.entries.length - 1], noted = !note || last?.meta?.origin === 'head_rebuilt' && last.content === note.content;
     if (present !== undefined) await keepDamagedCopy(file);
     dropSessionBodyState(id); bumpSessionDiskWriteSeq(id);
     if (said.tornAt != null) await fsp.truncate(bp.messages, said.tornAt);
@@ -4877,6 +4840,11 @@ async function retireBodyBackup(bp, restored = false) {
   for (const file of restored ? [stamp, ...files] : [...files, stamp])
     await fsp.unlink(file).catch(e => { if (e.code !== 'ENOENT') throw e; });
 }
+// What the thread is given to remember (00e) as it stands on the disk. null: there is no such thread yet, and what the new one brings along counts.
+async function threadMemoryOnDisk(id) {
+  try { return cleanThreadMemory(JSON.parse(await readSessionHeadText(id))); }
+  catch (error) { if (error?.code === 'ENOENT') { threadMemoryStored.delete(id); return null; } return threadMemoryStored.get(id) || null; }
+}
 async function saveSession(session, opts) {
   ThreadWorkspace.noteHead(session);
   // 不读 provider 正文的装载视图(SESSION_LOAD_OMIT_PROVIDER)给出的对象 providerHistory 是占位的 [] —— 落盘就是把真历史清空。
@@ -4913,11 +4881,12 @@ async function saveSession(session, opts) {
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const providerHistory = Array.isArray(session.providerHistory) ? session.providerHistory : [];
   // 头 = 运行时对象剥掉两个大数组 + 存储标记 + 计数(计数供 listSessions 兜底扫描/sessionMeta 不读正文)。
-  let headEffort;
+  let headEffort, headMemory;
+  const ownMemory = opts?.threadMemory === true ? structuredClone(cleanThreadMemory(session)) : null;
   const buildHeadPayload = () => {
     sessionStampArchive(session);
     const head = { ...session };
-    headEffort = head.threadEffort;
+    headEffort = head.threadEffort; headMemory = JSON.stringify(THREAD_MEMORY_FIELDS.map(key => head[key]));
     const recentUserRequest = sessionRecentUserRequest(session);
     if (recentUserRequest) head.recentUserRequest = recentUserRequest;
     else delete head.recentUserRequest;
@@ -5047,7 +5016,15 @@ async function saveSession(session, opts) {
     // A choice may have committed ahead of this snapshot in the write queue. Keep all other fields frozen.
     const effort = opts?.threadEffort ?? sessionEffortOverrides.get(id);
     if (effort !== undefined && effort !== headEffort) payload = JSON.stringify(applySessionEffort(JSON.parse(payload), effort), null, 2);
+    // What the thread is given to remember has one writer (opts.threadMemory: 13k1 storeThreadMemories, and who opens the thread). Every other save - a turn, a
+    // compaction, a rewind - holds a copy from before and keeps what stands on the disk now.
+    const memory = ownMemory || await threadMemoryOnDisk(id);
+    if (memory) {
+      if (JSON.stringify(THREAD_MEMORY_FIELDS.map(key => memory[key])) !== headMemory) { const head = JSON.parse(payload); putThreadMemory(head, memory); payload = JSON.stringify(head, null, 2); }
+      putThreadMemory(session, memory);
+    }
     await writeSessionHead(id, payload);
+    if (ownMemory) threadMemoryStored.set(id, ownMemory);
     if (opts?.threadEffort !== undefined) sessionEffortOverrides.set(id, effort);
     if (effort !== undefined) session.threadEffort = metaSnapshot.threadEffort = effort;
     // The new body commit retires the snapshots even if cleanup is interrupted.
@@ -5428,7 +5405,7 @@ async function openThread({ by, title, cwd, messages, engineRoute, threadEffort,
   const session = await createSession({ title, cwd, messages, engineRoute, threadEffort, origin, identity });
   if (shape) {
     await shape(session);
-    await saveSession(session);
+    await saveSession(session, { threadMemory: true });   // what it is given to remember from the start (13k1) is set there, too
   }
   MemorySemanticHooks.opened?.(session);
   return session;

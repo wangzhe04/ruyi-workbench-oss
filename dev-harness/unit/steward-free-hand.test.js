@@ -16,7 +16,7 @@ const LEVELS = ['careful', 'usual', 'free'];
 before(async () => {
   for (const dir of [work, other, outside, path.join(work, 'sub'), process.env.RUYI_HOME]) fs.mkdirSync(dir, { recursive: true });
   fake = await startFakeProvider({ stewardCheck: kind => (typeof verdict === 'function' ? verdict(kind) : verdict) });
-  s = loadServerInternals(['readConfig', 'writeConfig', 'createSession', 'saveSession', 'updateSessionMeta', 'StewardHooks', 'EventStreamHooks', 'stewardMarkTurnTainted', 'stewardReadSessionHead', 'pendingPermissions', 'pendingQuestions', 'pendingPlans', 'activeChildren',
+  s = loadServerInternals(['saveMemory', 'readConfig', 'writeConfig', 'createSession', 'saveSession', 'updateSessionMeta', 'StewardHooks', 'EventStreamHooks', 'stewardMarkTurnTainted', 'stewardReadSessionHead', 'pendingPermissions', 'pendingQuestions', 'pendingPlans', 'activeChildren',
     'requestNativePermission', 'requestPlanApproval', 'registerUserQuestion', 'readInterventions', 'stewardDecisionsRead', 'stewardManagesPermissions', 'stewardMergeDelegationReceipts', 'stewardEnrichInboxRows', 'stewardExemptCommandBlock', 'STEWARD_RIGHTS_ALWAYS', 'loadSession', 'stewardCarryTaint', 'stewardThreadsOutside', 'stewardRunnerRuntime', 'stewardSwitches', 'stewardSelfServePlan', 'stewardSelfServeGate', 'handleStewardApiRoutes', 'RUNTIME', 'nativeToolGate', 'stewardPersonsOwn', 'shellSessions', 'stewardExemptDelegationTimes', 'stewardExemptHits', 'stewardGoesOut', 'stewardMarkTurnTainted']);
   base = { ...(await s.readConfig()), activeProvider: 'fake', permissionMode: 'default', defaultWorkspace: work, workspaces: [{ path: work, name: '甲' }, { path: other, name: '乙' }], autoImportClaudeCodeMcp: false, includeWorkbenchMcp: false,
     desktopMcp: { enabled: false, autodetect: false }, stewardEnabledV1: true, stewardThreadBriefV1: false, schedulerEnabledV1: true, providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm' }, { id: 'p2', label: '月光', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm2' }] };
@@ -284,6 +284,12 @@ async function probe(act) {
     const now = await s.readConfig(), set = async (patch, ctx, userQuote) => { const out = (await s.StewardHooks.configSet({ patch, ...(userQuote ? { userQuote } : {}) }, ctx)).ok; await s.writeConfig(now); return out; }, small = await set({ outputStyle: 'concise' }, turn()), other1 = await set({ quietCardSnoozeMinutes: 45 }, turn()), asked = await set({ quietCardSnoozeMinutes: 45 }, turn('user', '改成 45 分钟'), '改成 45 分钟');
     for (const patch of [{ externalMcpServers: [] }, { permissionMode: 'auto' }]) assert.equal(await set(patch, turn()), false, 'rights and connectors ask at every level');
     return small && other1 && asked ? 'told' : small && !other1 && asked ? 'small' : !small && !other1 && !asked ? 'ask' : 'other';
+  }
+  if (act === 'memory') {
+    const note = await s.saveMemory({ id: 'format', scope: 'project', type: 'lesson', name: 'format', description: '报表用 CSV', body: 'x' }, work); assert.ok(note.ok || note.conflict, JSON.stringify(note));
+    const give = async (ctx, answer) => { await fresh(); verdict = answer; const out = await s.StewardHooks.threadMemorySet({ sessionId: id, give: [{ id: 'format' }], userQuote: '让它记住报表用 CSV' }, ctx); verdict = undefined; return out.ok === true; };
+    const alone = await give(turn()), other1 = await give(turn('user', '看看那条'), '用户没有这么说'), asked = await give(turn('user', '让它记住报表用 CSV'));
+    return alone && other1 && asked ? 'do' : !alone && !other1 && asked ? 'said' : !alone && !asked ? 'ask' : 'other';
   }
   if (act === 'widen') {
     const wider = async ctx => { await s.updateSessionMeta(id, { permissionMode: 'default' }); return (await s.StewardHooks.threadPermission({ sessionId: id, permissionMode: 'auto', userQuote: '周报改成危险的才问' }, ctx)).ok; };

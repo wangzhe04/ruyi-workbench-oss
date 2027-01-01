@@ -1978,7 +1978,6 @@
   "toast.locateFolderFail": "定位文件夹失败：{{p1}}",
   "toast.memoryDeleted": "已删除记忆",
   "toast.memoryFieldsRequired": "名称和正文不能为空",
-  "toast.memoryMax8": "最多同时启用 {{count}} 条记忆",
   "toast.memoryPruned": "已移除失效记忆：{{p1}}",
   "toast.memorySaved": "已保存工作台记忆",
   "toast.memorySetFail": "设置记忆失败：{{err}}",
@@ -8777,7 +8776,7 @@
   ,"threadMemory.search": "找一条记忆"
   ,"threadMemory.noneFound": "没有找到。"
   ,"threadMemory.noneLeft": "没有别的记忆可以给它了。"
-  ,"threadMemory.moreFound": "还有 {{count}} 条，再多写几个字。"
+  ,"threadMemory.moreFound": "再列一些，还有 {{count}} 条"
   ,"threadMemory.said.taken": "不再给这条线程：{{title}}"
   ,"threadMemory.said.back": "又给了这条线程：{{title}}"
   ,"threadMemory.said.added": "给了这条线程：{{title}}"
@@ -9592,11 +9591,18 @@
   "memory.toast.defaultsRestoredBut.one": "已恢复默认检索。你拿掉的 {{count}} 条仍然不给。",
   "memory.toast.defaultsRestoredBut.other": "已恢复默认检索。你拿掉的 {{count}} 条仍然不给。",
   "error.api.memoryThreadOffFull": "这条线程已经拿掉了 {{max}} 条记忆，不能再多了。先把不要的从记忆库里删掉，或给它关掉记忆。",
+  "error.api.memoryThreadChanged": "这条线程的记忆刚在别处改过，这一步没有做。看一眼现在的样子再来。",
+  "error.api.memoryThreadListFull": "自己选定的记忆最多 {{max}} 条，先拿掉几条。",
   "threadMemory.state.memoryOff": "这条线程的记忆关着，先不给。",
+  "threadMemory.state.byItself": "Claude Code 自己会读这条，不用再带一遍。",
+  "threadMemory.stillKnows": "它读过的可能还记得；要彻底不带，开一条新线程。",
   "threadMemory.showAll": "全部显示，共 {{count}} 条",
   "threadMemory.showFew": "收起",
   "stewardShell.acts.memoryField.give": "给它记住",
   "stewardShell.acts.memoryField.take": "不再给它",
+  "stewardShell.acts.memoryField.outside": "提醒",
+  "stewardShell.acts.memoryOutside": "管家提这件事之前读过外部内容，看清楚是不是你要的",
+  "stewardShell.chat.errMemoryChanged": "按钮摆出来以后，这条线程或其中一条记忆又改过，所以什么都没做。要的话让管家重新提一次。",
   "settings.steward.group.rights": "管家权限",
   "settings.steward.rights.level.careful": "谨慎",
   "settings.steward.rights.level.usual": "照现在",
@@ -9629,6 +9635,7 @@
   "settings.steward.rights.settings.small": "小的自己改；别的你开口才改",
   "settings.steward.rights.settings.told": "自己改，改完告诉你；权限和连接器先问你",
   "settings.steward.rights.widen.said": "你开口才放",
+  "settings.steward.rights.memory.said": "你开口才分，包括替你开新线程的时候",
   "settings.steward.rights.read.lasting": "批准、答题、改设置、记东西、定时先问你",
   "settings.steward.rights.read.undo": "撤不回的、答题、改设置、记东西、定时先问你",
   "settings.steward.rights.heard.outward": "推送、外发、联网先问你",

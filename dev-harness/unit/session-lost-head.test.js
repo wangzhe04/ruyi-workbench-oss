@@ -62,6 +62,14 @@ test('when nothing else is left the chat gets its first words as its name, and i
   config();
 });
 
+test('what a chat is given to remember: kept where it is still known; otherwise it gets nothing until somebody decides, and it says so', async () => {
+  const off = { memories: [], memoriesExplicit: false, memoryExclusions: [{ id: 'secret', scope: 'global' }] }, write = async id => { await api.mutateSession(id, fresh => { Object.assign(fresh, off); }, { saveOpts: { threadMemory: true } }); await settle(); };
+  const lost = await chat(); await write(lost); fs.writeFileSync(at(lost), ZEROS()); await start(); const back = await open(lost);
+  assert.deepEqual([back.memoriesExplicit, back.memories, back.memoryExclusions], [true, [], []], 'what was taken away is not known any more: memory is off'); assert.match(notes(back)[0], /原来给它哪些记忆说不准,?，?现在先关着/);
+  // This process has stored it itself a moment ago: then it is known.
+  const known = await chat(); await write(known); fs.writeFileSync(at(known), ZEROS()); const same = await open(known); assert.deepEqual([same.memoriesExplicit, same.memoryExclusions.map(one => one.id)], [false, ['secret']]); assert.doesNotMatch(notes(same)[0], /记忆说不准/);
+});
+
 test('while a file is held, or there is no room, nothing is moved, and the next time the chat is back', async () => {
   const id = await chat(); await start(); fs.writeFileSync(at(id), ZEROS()); const before = beside(id);
   for (const end of ['.messages.ndjson', '.provider.ndjson', '.json']) { disk = (step, file) => { if (step !== 'rename' && file === at(id, end)) fails('EBUSY'); }; assert.equal(await open(id), null, end); assert.deepEqual(beside(id), before, end); }

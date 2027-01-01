@@ -267,7 +267,7 @@ const STEWARD_TOOL_ACTS = Object.freeze({
   ...Object.fromEntries(['steward_thread_new', 'steward_quick_ask', 'steward_thread_continue', 'steward_thread_note', 'steward_thread_rename', 'steward_thread_prioritize',
     'steward_thread_stop', 'steward_run_action', 'steward_skill_toggle', 'steward_thread_permission', 'steward_schedule_create', 'steward_schedule_pause',
     'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete'].map(tool => [tool, 'carry'])),
-  steward_thread_workspace: 'folder', steward_config_set: 'settings', steward_decide: 'allow',
+  steward_thread_workspace: 'folder', steward_config_set: 'settings', steward_decide: 'allow', steward_thread_memory_set: 'memory',
 });
 // Letting a thread do more is judged in 13k: only there it is known whether a level is more or less than now. Changing the rules of privacy goes by the
 // person's own words in this very message, at every level (13l).

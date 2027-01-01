@@ -25,6 +25,9 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // turn_start 审计行(mode:'unavailable' 如实表示"这一回合没有跑记忆检索"),不能给 undefined。
   // 预检从这里开始，与基线、项目记忆和 playbook 读盘并行。见 12f prepareTurnTools。
   // 项目记忆的结果在预检之后取(它不抛错,取的先后不影响错误传播)。
+  // What the thread is given to remember is taken down before the search, as it is now: a turn can have waited long for its folder, and what is taken away while
+  // the search runs is then noticed by every check below.
+  const memorySnapshotSelection = memorySelectionSignature(applyThreadMemory(session), workingDir);
   const memoryPreflight = isStewardTurn
     ? { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }
     : await resolveMemoryPreflight(session, workingDir, promptTaskContext,
@@ -183,13 +186,14 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // compaction until the provider rejects the request. renderPromptLayers maintains the complete snapshot.
   // 记忆回合尾部也要计预算(它最多一整个索引上限,默认 6000 字符,可配到 10 万)。上下文治理一律用 budgetPromptFull。
   // Only invalidate the entry snapshot; no new topic lookup or automatic recall is added here.
-  const memorySnapshotSelection = memorySelectionSignature(session, workingDir);
   const memorySnapshotRelations = enabledMemoryEntries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '';
   let memorySnapshotInvalid = false;
   // Selection of memories a note was made for. Without the turn number, unlike memorySelectionSignature.
   const memoryNoteScope = () => 'memory:' + JSON.stringify([normalizeCwd(session.cwd || workingDir), session.memoriesExplicit === true, session.memories || [], session.memoryExclusions || []]);
-  const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir)))
-    && threadMemoryStillGiven(session, entries, memoryExclusionSet(session, workingDir));   // taken back from the thread: it goes out of the request, and out of the older messages that quoted it
+  // May the thread have them as it is now? Whatever it was given by: on purpose, as a core memory, or found by the words. What was taken back goes out of the
+  // request, and out of the older messages that quoted it.
+  const memoryLibrary = memoryPreflight.library || memoryLibraryFor([], workingDir), memoryGate = () => threadMemoryGate(applyThreadMemory(session), memoryLibrary);
+  const memoryValid = entries => entries.every(e => !memoryIsExpired(e) && (e.scope !== 'project' || path.dirname(e.file) === memoryProjectDir(workingDir))) && entries.every(memoryGate());
   const memorySourcesCurrent = async ({ entries, relations }) => {
     if (!memoryValid(entries)) return false;
     if (entries.some(entry => entry.scope === 'steward') && !await ThreadMemoryHooks.stewardCurrent?.(entries.filter(entry => entry.scope === 'steward'), workingDir)) return false;
@@ -203,12 +207,13 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   };
   const refreshMemoryPromptScope = async () => {
     if (stewardVolatile) return;
+    applyThreadMemory(session);
     if (keepsNotes) { await dropStaleTurnNotes(session.id, memorySourcesCurrent); countKeptNotes(); }
     let changed = memorySelectionSignature(session, workingDir) !== memorySnapshotSelection;
     if (!changed && !memorySnapshotInvalid && enabledMemoryEntries.length) {
       changed = !await memorySourcesCurrent({ entries: enabledMemoryEntries, relations: memorySnapshotRelations });
     }
-    changed = changed || memorySelectionSignature(session, workingDir) !== memorySnapshotSelection;
+    changed = changed || memorySelectionSignature(applyThreadMemory(session), workingDir) !== memorySnapshotSelection;
     if (!changed && !memorySnapshotInvalid) return;
     invalidateMemoryPromptScope();
   };
@@ -229,7 +234,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
       currentSkillEntries = [];
       renderPromptLayers();
     }
-    if (!stewardVolatile && (memorySelectionSignature(session, workingDir) !== memorySnapshotSelection
+    if (!stewardVolatile && (memorySelectionSignature(applyThreadMemory(session), workingDir) !== memorySnapshotSelection
       || !memoryValid(enabledMemoryEntries))) invalidateMemoryPromptScope();
     return { sys, cachePrompt, turnVolatile, memoryTurnTail, stateNotes, memoryNoteScope, memoryValid,
       // 只有回执(条数)、没有引用任何记忆正文时没有来源可失效,重启后也能原样接上(06z saveTurnNotes)。

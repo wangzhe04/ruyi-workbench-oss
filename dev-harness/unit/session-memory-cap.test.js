@@ -38,15 +38,20 @@ test('[C2] 上界与配置钳位同源:配置天花板 = normalizeSession 的保
   assert.equal(srv.normalizeSession({ id: 'sess_c', memoriesExplicit: true, memories: mems(64) }).session.memories.length, 64);
 });
 
-test('[C3] 64 条固定记忆 saveSession → loadSession 往返不丢', async () => {
+test('[C3] 64 条固定记忆 saveSession → loadSession 往返不丢;别的写法不碰它', async () => {
   const created = await srv.createSession({ title: 'mem', cwd: root });
   const live = await srv.loadSession(created.id);
   live.memories = mems(64);
   live.memoriesExplicit = true;
-  await srv.saveSession(live);
+  await srv.saveSession(live, { threadMemory: true });
   const back = await srv.loadSession(created.id);
   assert.equal(back.memories.length, 64, '重载后被截成 12 是修前的症状');
   assert.equal(back.memoriesExplicit, true);
+  // 4.0:只有 13k1 写这几个字段。别处存同一条线程(回合收尾、改名……)带着旧的一份,盘上的不动。
+  back.memories = []; back.memoriesExplicit = false; back.title = 'renamed';
+  await srv.saveSession(back);
+  const kept = await srv.loadSession(created.id);
+  assert.deepEqual([kept.title, kept.memories.length, kept.memoriesExplicit], ['renamed', 64, true]);
 });
 
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });

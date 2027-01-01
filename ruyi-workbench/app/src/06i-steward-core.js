@@ -2214,7 +2214,7 @@ const STEWARD_RIGHTS = Object.freeze(Object.fromEntries(Object.entries({
   answer: ['ask', 'grounds', 'do'],          // the person is away: answer what a thread asks
   allow: ['ask', 'rules', 'do'],             // say yes for the person to a change of files or a command
   model: ['ask', 'never', 'do'],             // give a thread another model
-  memory: ['ask', 'never', 'do'],            // choose the memories of a thread
+  memory: ['ask', 'said', 'do'],             // choose the memories of a thread (13k1 stewardMemoryNeedsPerson)
   shelve: ['ask', 'never', 'do'],            // put a thread away, or into another task
   own: ['never', 'never', 'do'],             // change files and run commands himself, without a thread
   folder: ['ask', 'auto', 'listed'],         // give a thread another folder

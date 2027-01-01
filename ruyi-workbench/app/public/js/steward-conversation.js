@@ -128,7 +128,7 @@ function settingActText(act, t) {
 // 放行前逐项列出的那份清单（服务端给）。工具那一行给的是内部名，换成界面别处用的同一个人话名，没有才显示原名。
 function decideFields(act, humanizeToolName) {
   const rows = act && Array.isArray(act.confirmFields) ? act.confirmFields : [];
-  return rows.length ? rows.map(row => row && row.labelKey === 'stewardShell.acts.decideField.tool' ? { ...row, value: humanizeToolName(String(row.value || '')) } : row) : null;
+  return rows.length ? rows.map(row => row && row.labelKey === 'stewardShell.acts.decideField.tool' ? { ...row, value: humanizeToolName(String(row.value || '')) } : row && row.valueKey ? { ...row, value: t(row.valueKey) } : row) : null;   // valueKey: a sentence of the program, in the language of the page
 }
 
 // History can include older, unsanitized records. Only show names, never raw endpoint or authentication data.
@@ -878,7 +878,7 @@ const STEWARD_ACT_ERROR_KEYS = Object.freeze({
   // 「忙」是「在跑，这一步插不进去」，「排队」是「还没轮到它开跑」，用户该做的事也不同
   // （前者等它停，后者等它开跑）。表外落到 errGeneric 时用户看到的是后端那句原文，能懂但不成体系。
   'steward.queued': 'stewardShell.chat.errQueued',
-  version_conflict: 'stewardShell.chat.errConflict',
+  version_conflict: 'stewardShell.chat.errConflict', memory_changed: 'stewardShell.chat.errMemoryChanged',   // 4.0: a button is bound to the notes and the thread as they were shown (13k1)
   agreement_changed: 'stewardShell.chat.errAgreedChanged', agreements_unavailable: 'stewardShell.chat.errAgreedUnavailable', needs_person: 'stewardShell.chat.errAgreedNeedsYou', read_from_outside: 'stewardShell.chat.errAgreedOutside', other_thread: 'stewardShell.chat.errAgreedWhich',
   execution_identity_required: 'stewardShell.chat.errConflict',
   execution_identity_unavailable: 'stewardShell.chat.errConflict',
@@ -1747,7 +1747,7 @@ export function createStewardConversation({
         if (stewardActErrorKey(result.error) === 'stewardShell.chat.errHandled') { actsRow?.parentNode?.querySelector('.steward-act-problem')?.remove(); settleAct(actsRow, btn, message, false); return; }
         showActProblem(actsRow, message); if (btn && stewardErrorCode(result.error) === 'choose_by_option') { btn.replaceWith(launchLink(result.sessionId)); return; }   // 这句话再按也递不进去：那张卡在线程里
         if (btn) {
-          btn.disabled = ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key', 'config.conflict', 'scope_requires_thread', 'agreement_changed'].includes(result.error);
+          btn.disabled = ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key', 'config.conflict', 'scope_requires_thread', 'agreement_changed', 'memory_changed'].includes(result.error);
           if (btn.disabled) btn.classList.remove(STEWARD_PRIMARY_CLASS);
         }
         return;

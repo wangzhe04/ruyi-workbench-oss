@@ -168,7 +168,7 @@ const {
   playbookStatusText,
   renderSkillList,
   saveAsMemory,
-  settingsSkillsApi, refreshMemoryViews, restoreMemoryProposalCard, renderMemoryProposalResult,
+  settingsSkillsApi, refreshMemoryViews, threadMemoryChanged, restoreMemoryProposalCard, renderMemoryProposalResult,
   updateSkillBadge,
   waitForSkillSelection,
 } = createSkillsMemoryDomain({
@@ -800,7 +800,7 @@ async function handleDrop(e) {
 // 工作台（2.0 的「它正在跑」卡）—— 两视角共用同一条，绝不各开一条（在场信号按连接计，多开一条
 // 服务端就以为你同时坐在两个地方，§4.3 的打扰纪律会跟着错）。
 // 在场信号的两个读口：视角读 data-shell-mode（全仓唯一的视角状态源），会话读 state.currentSession。
-const threadMemory = createThreadMemory({ chip: $('threadMemoryChip'), host: $('threadMemory'), open: () => { openToolPane(); switchTab('memory'); }, apiErrText, changed: () => refreshMemoryViews() });
+const threadMemory = createThreadMemory({ chip: $('threadMemoryChip'), host: $('threadMemory'), open: () => { openToolPane(); switchTab('memory'); }, apiErrText, changed: threadMemoryChanged });
 const eventStream = createEventStream({
   lensProvider: () => (document.documentElement.getAttribute('data-shell-mode') === 'steward' ? 'steward' : 'classic'),
   sessionIdProvider: () => String((state.currentSession && state.currentSession.id) || ''),

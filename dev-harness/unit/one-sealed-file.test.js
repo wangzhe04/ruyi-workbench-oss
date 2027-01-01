@@ -17,7 +17,7 @@ fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ configSche
 
 const maker = require('../lib/sealed-data-maker');
 const { loadServerInternals } = require('../lib/server-internals');
-const api = loadServerInternals(['paths', 'readConfig', 'listSessions', 'loadSession', 'sessionPath', 'sessionIndexPath', 'sessionIndexKnownBadHeads', 'setSessionIndexRebuildScanHookForTest',
+const api = loadServerInternals(['paths', 'threadMemoryRev', 'readConfig', 'listSessions', 'loadSession', 'sessionPath', 'sessionIndexPath', 'sessionIndexKnownBadHeads', 'setSessionIndexRebuildScanHookForTest',
   'invalidateSessionIndex', 'saveSession', 'deleteSession', 'sessionBodyState', 'sealedFileOnly', 'flushWorkbenchLogs', 'readWorkbenchAudit', 'getPretenderProjectionIndex', 'pretenderIndexPath', 'pretenderIndexRuntime', 'stewardTickOnce', 'markPretenderIndexDirty',
   'saveAgentRun', 'listAgentRuns', 'listAgentRunDigests', 'agentRunDigestStats', 'agentRunFile', 'readAgentRunSnapshot', 'stewardThreadLastRunIncomplete',
   'markInterruptedInterventions', 'readInterventions', 'interventionFilePath', 'interventionWriteChains',
@@ -181,9 +181,9 @@ test('使用次数和关系是密文:回合照常答;改动照旧拒绝,也不�
 test('会话选过的记忆是密文:改选别的时它留着;用户自己拿掉才拿掉', async () => {
   const { Readable } = require('node:stream'); api.RUNTIME.token = 't';
   const session = await api.createSession({ title: 'chosen', cwd }), two = { id: 'two', scope: 'global' };
-  await api.mutateSession(session.id, fresh => { Object.assign(fresh, { memories: [{ id: 'one', scope: 'global' }, two], memoriesExplicit: true }); });
+  await api.mutateSession(session.id, fresh => { Object.assign(fresh, { memories: [{ id: 'one', scope: 'global' }, two], memoriesExplicit: true }); }, { saveOpts: { threadMemory: true } });
   const post = async body => {
-    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ sessionId: session.id, ...body }))]), { method: 'POST', url: '/api/session/memories', headers: { host: '127.0.0.1:' + api.RUNTIME.port, 'x-wcw-token': 't' }, socket: { remoteAddress: '127.0.0.1' } });
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ sessionId: session.id, rev: api.threadMemoryRev(await api.loadSession(session.id)), ...body }))]), { method: 'POST', url: '/api/session/memories', headers: { host: '127.0.0.1:' + api.RUNTIME.port, 'x-wcw-token': 't' }, socket: { remoteAddress: '127.0.0.1' } });
     let answer; await api.handleApi(req, { writeHead() {}, end(text) { answer = JSON.parse(text); } }, '/api/session/memories'); assert.equal(answer.ok, true, JSON.stringify(answer)); return answer;
   };
   const ids = rows => rows.map(row => row.id);

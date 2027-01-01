@@ -145,7 +145,7 @@ test('what the user changed while the turn ran is kept, and the turn writes the 
       Object.assign(session, { memories: [{ id: 'm1', scope: 'global' }], memoriesExplicit: true, memoryExclusions: [{ id: 'm2', scope: 'global' }], todos: [step] });
       session.skills = ['a-skill'];
       session.mission = app.normalizeMission({ constraints: ['No tables'] }, session.mission); session.mission.changeSeq += 5;
-    }) });
+    }, { saveOpts: { threadMemory: true } }) });
     const { memories, memoriesExplicit, memoryExclusions, skills, todos, mission, messages } = turn.session;
     assert.deepEqual([memories.map(m => m.id), memoriesExplicit, memoryExclusions.map(m => m.id), skills.map(s => s.id), mission.constraints], [['m1'], true, ['m2'], ['a-skill'], ['No tables']], engine);
     assert.equal(messages.at(-1).role === 'system' ? messages.at(-2).content : messages.at(-1).content, ANSWER);
