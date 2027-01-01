@@ -9,7 +9,7 @@ import { LOOK_EVENT } from './look.js';
 import { shortModel } from './quiet-choices.js';
 
 export function bindStewardModel({ state, t, save }) {
-  const select = el('select'), words = el('span', 'look-pick-words'), pick = el('span', 'look-pick'), before = el('span');
+  const select = el('select'), words = el('span', 'look-model-words'), pick = el('span', 'look-model-pick'), before = el('span');
   words.setAttribute('aria-hidden', 'true'); before.setAttribute('aria-hidden', 'true'); pick.append(select, words);
   const caret = icon('caret', 12); if (caret) { caret.classList.add('steward-shield-caret'); pick.append(caret); }   // as beside it: what new tasks may do
   const config = () => state.config || {}, named = (providerId, model) => modelName(chatProviders(config()), { providerId, model });

@@ -400,7 +400,7 @@ test('under the box of the steward stands the model he answers with, named as in
   const sent = []; let saves = true;
   const seat = page.add('span', '', 'look-steward-model'); seat.hidden = true;
   bindStewardModel({ state, t, save: async patch => { sent.push(patch); if (saves) { Object.assign(state.config, patch); page.document.dispatchEvent(new Event(CONFIG_CHANGED_EVENT)); } return saves; } });
-  const select = seat.querySelector('select'), words = () => seat.querySelector('.look-pick-words').textContent, whole = () => seat.querySelector('.look-pick').title, chosen = () => select.options.find(one => one.value === select.value).textContent;
+  const select = seat.querySelector('select'), words = () => seat.querySelector('.look-model-words').textContent, whole = () => seat.querySelector('.look-model-pick').title, chosen = () => select.options.find(one => one.value === select.value).textContent;
   assert.equal(seat.hidden, false); assert.equal(select.getAttribute('aria-label'), zh['settings.steward.model']);
   assert.ok(words().startsWith('Qwen · ') && whole() === 'Qwen · Relay (one.example) · qwen', words() + ' / ' + whole());
   assert.equal(chosen(), zh['settings.steward.providerFollow'] + ' · Qwen · Relay (one.example)', 'nothing chosen: the model of the chats, and which one that is');
