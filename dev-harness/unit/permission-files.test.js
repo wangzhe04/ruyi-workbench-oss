@@ -284,10 +284,11 @@ test('a stalled inspection cannot delay a question or change the snapshot afterw
   assert.deepEqual(facts, { canUndo: false, fileImpact: { kind: 'delete', partial: true, bytes: 0, paths: [] } });
 });
 
-// Each file answers 200 ms after the one before, as on a computer with much to do. The clock is the test's own.
-async function slowLook(context, count, clock = () => 0) {
+// Each file answers 200 ms after the one before, as on a computer with much to do; from `stuck` on none does. The clock is the test's own.
+async function slowLook(context, count, stuck = count) {
+  let now = 0;
   context.mock.timers.enable({ apis: ['setTimeout'] });
-  context.mock.method(performance, 'now', clock);
+  context.mock.method(performance, 'now', () => now);
   const paths = Array.from({ length: count }, (_, i) => `slow/${i}.pdf`), stat = fs.statSync(path.join(work, first)), turn = () => new Promise(resolve => setImmediate(resolve));
   let next, over = false;
   const pending = app.permissionFileReview('file_delete', { paths }, ctx, async check => {
@@ -297,17 +298,38 @@ async function slowLook(context, count, clock = () => 0) {
     }
     return true;
   }).finally(() => { over = true; });
-  for (let i = 0; i < count && !over; i++) { context.mock.timers.tick(200); await turn(); next(); await turn(); await turn(); }
-  return { facts: await pending, paths };
+  for (let i = 0; i < 40 && !over; i++) { now += 200; context.mock.timers.tick(200); await turn(); if (i < stuck) next(); await turn(); await turn(); }
+  assert.ok(over, 'the look has an end');
+  return { facts: await pending, paths, took: now };
 }
 test('a slow look that gets on is not cut off: all files are named, and that they can be brought back', async context => {
-  const { facts, paths } = await slowLook(context, 9);
+  const { facts, paths, took } = await slowLook(context, 9);
+  assert.equal(took, 1800);
   assert.deepEqual(facts, { canUndo: true, fileImpact: { kind: 'delete', partial: false, bytes: 36, paths } });
 });
 test('a look without an end keeps the question back for two seconds at most', async context => {
-  let calls = 0;
-  const { facts, paths } = await slowLook(context, 30, () => 100 * calls++);
-  assert.ok(facts.fileImpact.partial && !facts.canUndo && facts.fileImpact.paths.length > 0 && facts.fileImpact.paths.length < paths.length);
+  const { facts, paths, took } = await slowLook(context, 30);
+  assert.equal(took, 2000);
+  assert.deepEqual(facts, { canUndo: false, fileImpact: { kind: 'delete', partial: true, bytes: 36, paths: paths.slice(0, 9) } });
+});
+test('a place that stops answering ends the look within half a second, and the files seen until then are named', async context => {
+  const { facts, paths, took } = await slowLook(context, 30, 3);
+  assert.ok(took <= 600 + 480 + 200, String(took));
+  assert.deepEqual(facts.fileImpact, { kind: 'delete', partial: true, bytes: 12, paths: paths.slice(0, 3) });
+});
+// The product itself asks for eight files at a time: here they answer one after the other, 120 ms apart.
+test('eight files that answer one after the other are all named, though the eighth needs longer than a standstill may last', async context => {
+  const folder = 'late', paths = Array.from({ length: 8 }, (_, i) => `${folder}/${i}.pdf`), lstat = fs.promises.lstat;
+  fs.mkdirSync(path.join(work, folder));
+  for (const file of paths) fs.writeFileSync(path.join(work, file), '1234');
+  let turn = Promise.resolve();
+  context.mock.method(fs.promises, 'lstat', (file, ...more) => {
+    if (!/late[\\/]\d\.pdf$/.test(String(file))) return lstat.call(fs.promises, file, ...more);
+    const mine = turn = turn.then(() => new Promise(go => setTimeout(go, 120)));
+    return mine.then(() => lstat.call(fs.promises, file, ...more));
+  });
+  const facts = await review('file_delete', { paths });
+  assert.deepEqual(facts, { canUndo: true, fileImpact: { kind: 'delete', partial: false, bytes: 32, paths } });
 });
 
 test('a replay without review data shows the request, never a count taken from its arguments', async () => {

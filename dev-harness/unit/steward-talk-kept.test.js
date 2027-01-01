@@ -2149,6 +2149,56 @@ test('the pictures of the report come late, then the window gets narrower: the g
   grow(760);
   place.resized();
   assert.equal(feed.scrollTop, 0);
+  grow(860);                           // a word of his own comes below: the sign at the lower edge tells of it
+  place.follow();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('whoever is gone before the first visit is drawn finds the greeting in front', async () => {
+  const { feed, place, greeting, grow } = await feedOf(0);
+  place.leave('');
+  place.follow();
+  place.drawn(greeting, null);
+  grow(760);
+  place.back();
+  place.resized();
+  place.drawn(greeting, place.now());
+  place.resized();
+  assert.equal(feed.scrollTop, 0);
+});
+
+test('a talk that was all in sight when one left: back in the middle of the answer, one goes along with it', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();                       // the person has said something, and it all still fits
+  place.leave('');
+  grow(700);                           // the answer grows while they are in the workbench
+  place.back();
+  place.resized();
+  assert.equal(feed.scrollTop, 300);
+  grow(900);
+  place.follow();
+  assert.equal(feed.scrollTop, 500);
+});
+
+test('a talk that was all in sight is drawn again with more in it: one goes along with it', async () => {
+  const { feed, place, greeting, grow } = await feedOf(300);
+  place.drawn(greeting, null);
+  place.toEnd();
+  const held = place.now();
+  grow(700);
+  place.drawn(greeting, held);
+  assert.equal(feed.scrollTop, 300);
+});
+
+test('a visit without a greeting can be drawn again', async context => {
+  const before = globalThis.ResizeObserver, seen = [];
+  globalThis.ResizeObserver = class { disconnect() {} observe(node) { if (!node) throw new TypeError('not an element'); seen.push(node); } };
+  context.after(() => { globalThis.ResizeObserver = before; });
+  const { place, greeting } = await feedOf(300);
+  place.drawn(undefined, { atEnd: false, greeted: false, place: 0 });
+  place.drawn(greeting, null);
+  assert.deepEqual(seen, [greeting]);
 });
 
 test('whoever has begun to talk, or has left at the end, stays at the end', async () => {

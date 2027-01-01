@@ -2106,6 +2106,7 @@ async function toolCallCanUndo(toolName, input, ctx, review) {
     review?.check();
     const target = native ? file : guard.absPath || file;
     const stat = await privacyLocalIo(target, false, () => fsp.lstat(target)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    review?.check();   // an answer is progress, too: the look ends when it stands still, and eight files answer one after the other
     return { stat, guarded: guard.absPath || file };
   };
   try {

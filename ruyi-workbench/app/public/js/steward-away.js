@@ -217,6 +217,8 @@ export function feedPlace({ feedEl, t }) {
   let news = null, mark = '', sign = null;   // the first new row they have not seen; the time of the last one before it
   const rest = () => { const feed = feedEl(); return feed.scrollHeight - feed.scrollTop - feed.clientHeight; };
   const below = row => row.getBoundingClientRect().top > feedEl().getBoundingClientRect().bottom - 24;
+  // Under the greeting "at the end" means that all of it is in sight. That ends when the report grows after it was drawn (what waits is read a moment later), and nobody scrolls then.
+  const measure = () => { if (greeted) atEnd = rest() < 40; }, grows = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
   function toEnd() {
     const feed = feedEl();
     if (!feed) return;
@@ -238,7 +240,7 @@ export function feedPlace({ feedEl, t }) {
     toEnd,
     follow() { if (!atEnd) return; const first = greeted; toEnd(); greeted = first && !seen; },   // the report was only drawn once more, all of it in sight: still the greeting
     // The feed has got lower or narrower and its end was in sight (util.js keepEndInView). Under the greeting that is no wish to see the end.
-    resized() { if (!greeted) toEnd(); },
+    resized() { if (greeted) measure(); else toEnd(); },
     scrolled() {
       const feed = feedEl();
       if (feed.scrollTop !== seen) {   // the same place: that was the page itself, which has said already whether it is the end
@@ -255,22 +257,22 @@ export function feedPlace({ feedEl, t }) {
     back() {
       const was = left;
       if (!was || !feedEl()?.clientHeight) return '';
-      left = null; atEnd = was.atEnd;
-      if (atEnd && was.place > 0) { toEnd(); return was.last; }   // 0: everything was in sight, that is not "at the end"
-      // The feed had no size while it was hidden and gets one now: resized() would take whoever has left at the greeting to the end of a report that has grown meanwhile.
-      goTo(was.place); atEnd &&= rest() < 40; greeted = !was.place;
+      left = null; atEnd = was.atEnd; greeted &&= !was.place;
+      if (atEnd && !greeted) toEnd(); else goTo(was.place);   // at the greeting still, also when it was drawn while they were away. Whoever has begun to talk goes along with the answer, also when all of the talk was in sight
+      measure();
       return was.last;
     },
-    now: () => ({ atEnd, place: feedEl().scrollTop }),
+    now: () => ({ atEnd, greeted, place: feedEl().scrollTop }),
     // A visit has been drawn. held: it is the one they were in, and where. Else the greeting comes first, what waits stands right below it.
     drawn(greeting, held) {
       const feed = feedEl();
-      if (held?.atEnd && held.place > 0) { toEnd(); return; }
+      if (held?.atEnd && !held.greeted) { toEnd(); return; }
       if (held) feed.scrollTop = held.place;
       else if (!greeting || [...feed.children].some(row => row.classList.contains('steward-msg-user') && row.dataset.sentAt)) return;   // no greeting, or they have begun to talk
       else if (feed.querySelector('.steward-msg') === greeting) feed.scrollTop = 0;   // above it stands only "earlier talk": that is in sight, too
       else greeting.scrollIntoView({ block: 'start' });
-      atEnd = rest() < 40; greeted = !held || held.place === 0; seen = feed.scrollTop;
+      greeted = !held || held.place === 0; atEnd = rest() < 40; seen = feed.scrollTop;
+      grows?.disconnect(); if (greeted && greeting) grows?.observe(greeting);
     },
     // Something was added, or all of it was taken away ('' then). since: the time of the last row they had.
     came(since) {

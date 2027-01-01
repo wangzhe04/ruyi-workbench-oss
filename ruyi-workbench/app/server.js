@@ -68665,8 +68665,8 @@ function permissionNamedFiles(name, input, reasons) {
 
 // Share the checkpoint inspection for individual files. A folder needs a walk, never a promise
 // about recovery. A slow read can outlive the deadline but cannot add to the returned snapshot.
-// What ends the look is standing still (a share that does not answer), not being slow: on a busy computer 23 files take longer than
-// the 240 ms that were the whole limit before, and the card named 8 of them and promised no recovery.
+// What ends the look is standing still (a share that does not answer: after 240 to 480 ms), not being slow: on a busy computer 23 files
+// take longer than the 240 ms that were the whole limit before, and the card named 8 of them and promised no recovery. Two seconds in all.
 async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   const args = input || {}, deleting = name === 'file_delete', moving = name === 'file_move', copying = name === 'file_copy';
   const tree = !bridge && args.recursive && (deleting || moving || copying);
@@ -68758,7 +68758,8 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
     const work = run();
     // setImmediate: after a pause of the whole process the answers that have come in meanwhile are heard first.
     const stuck = new Promise(resolve => {
-      const wait = seen => { timer = setTimeout(() => setImmediate(() => { if (stopped || steps === seen) resolve(); else wait(steps); }), still); };
+      const late = () => stopped || performance.now() >= end;
+      const wait = seen => { timer = setTimeout(() => setImmediate(() => { if (late() || steps === seen) resolve(); else wait(steps); }), Math.max(1, Math.min(still, end - performance.now()))); };
       wait(steps);
     });
     const result = await Promise.race([work, stuck]);
@@ -70885,6 +70886,7 @@ async function toolCallCanUndo(toolName, input, ctx, review) {
     review?.check();
     const target = native ? file : guard.absPath || file;
     const stat = await privacyLocalIo(target, false, () => fsp.lstat(target)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    review?.check();   // an answer is progress, too: the look ends when it stands still, and eight files answer one after the other
     return { stat, guarded: guard.absPath || file };
   };
   try {
