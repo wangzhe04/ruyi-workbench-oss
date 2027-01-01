@@ -167,6 +167,7 @@ test('a name inside another word is looked at, and the whole sentence goes', asy
 
 test('much louder than its own voice is here: the same words are those of a person', async () => {
   const p = page({ reads: '标题已经改短了，都在第二页。' }); await p.it.listen(); await p.say('第二页', { above: 5, silent: true }); assert.equal(p.did('here').length, 1);
+  const two = page({ reads: '标题已经改短了，都在第二页。' }); await two.it.listen(); await two.say('视频', { above: 5, silent: true }); assert.deepEqual(two.did('here'), [], 'two signs are too few to be sure of them'); assert.equal(two.words, '视频');
   await p.say('标题已经改短了', { above: 1.5 }); const q = page({ reads: '标题已经改短了，都在第二页。' }); await q.it.listen(); await q.say('第二页', { above: 1.5 }); assert.deepEqual(q.did('here'), []); assert.deepEqual(q.did('resume'), [[]]);
 });
 

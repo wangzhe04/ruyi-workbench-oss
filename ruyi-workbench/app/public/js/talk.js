@@ -230,7 +230,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (call && !sure) one.open = true; else if (call) { talking(one, true); calledUntil = now() + TALK_TIMES.called; }
     if (call && !words && sure) { quick.hangUp(one); clearWords(); note({ text: t('talk.yes') }); return; }     // 如意 — and then nothing: it listens
     if (above.waits && saysWrong(words)) { quick.hangUp(one); takeBack(); note({ text: t('talk.takenBack') }); return; }
-    if (!sure && !wentOn && !one.alone && one.hushed && scrap(words, one.read) && !asked) { one.mark = one.hushed; one.hushed = null; quick.hangUp(one); doubt(words); return; }
+    if (!sure && (!wentOn || [...bare(words)].length < 3) && !one.alone && one.hushed && scrap(words, one.read) && !asked) { one.mark = one.hushed; one.hushed = null; quick.hangUp(one); doubt(words); return; }
     echoes = 0;
     const how = { sure, held: one.held };
     if (!(one.to.kind === 'thread' && waits(one.to.id)) && quick.converse(one, words, how)) return;

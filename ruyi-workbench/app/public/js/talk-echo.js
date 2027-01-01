@@ -21,7 +21,7 @@ function own(head, read) {
 // What stands as a whole in the text that was read is no stop: 很好听. known: a stop was heard in it before, with a pause behind it.
 export function heardStop(text, read, known = false) {
   const whole = String(text || '').trim(), from = bare(read), said = [...bare(whole)]; if (saysStop(whole)) return { stop: 'sure', rest: '' };
-  const cut = line => { const left = afterStop(line, known); return left === line ? null : left.replace(/^[一1]下子?[\s\p{P}]*/u, ''); };       // 停一下把标题改短
+  const cut = line => { const left = afterStop(line, known); return left === line ? null : left.replace(/^(?:[一1]下子?[\s\p{P}]*|[a-z]{1,4}\W*$)/u, ''); };       // 停一下把标题改短, 停ing
   let rest = cut(whole); if (rest !== null) return { stop: 'sure', rest };
   if (!from || !said.length || from.includes(said.join('')) && said.length > 1) return { stop: '', rest: whole };
   const line = [...whole];

@@ -16,6 +16,10 @@ test('a sentence is a sentence, and what was read aloud is no stop', () => {
   assert.equal(heardStop('这首歌很好听', '这首歌很好听，推荐给你。').stop, ''); assert.equal(heardStop('120瓶。', '').stop, '', 'nothing was being read');
 });
 
+test('a stop is heard twice, the second time with a tail of letters: that is no sentence', () => {
+  assert.deepEqual(heardStop('停ing。', READ, true), { stop: 'sure', rest: '' }); assert.equal(heardStop('停，open README', READ, true).rest, 'open README');
+});
+
 test('what only sounds like a stop is perhaps one: then the words stay on the page', () => {
   for (const text of ['平。', '120瓶。', '两瓶', '120以下', '一下。', '别点了。']) assert.equal(heardStop(text, READ).stop, 'perhaps', text);
   for (const text of ['停。', '120等一下。', '合计停一下。', '120 Stop.', '合计 Stop, change it']) assert.equal(heardStop(text, READ).stop, 'sure', text);
