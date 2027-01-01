@@ -1298,7 +1298,7 @@ async function stewardAnswerGate(o) {
   const found = await stewardResolveAnswerBasis(wanted, head);
   // 没有现成出处、但这是交给管家的线程,问的又只是怎么做(13j stewardMayJudgeAsk):管家可以自己拿主意,并如实告诉线程这是谁的主意。
   // 核对要花一两秒:这期间用户可能自己点开了这道题、说了别管、改了档位。按新的情况再看一眼。
-  const changed = async () => { const now = await stewardReadSessionHead(sessionId); return stewardUserViewingAsk(sessionId) ? stewardViewedAskFail(sessionId) : !now || stewardThreadPermissionMode(now, config) !== stewardThreadPermissionMode(head, config) || (now.stewardWatch === false) !== (head.stewardWatch === false) ? stewardFail('propose_required', '刚才核对的时候,用户改了这条线程的设置;这一句先交给用户', { reason: 'changed_meanwhile', channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) }) : null; };
+  const changed = async () => { const now = await stewardReadSessionHead(sessionId); return stewardUserViewingAsk(sessionId) ? stewardViewedAskFail(sessionId) : !now || free && stewardRightsLevel(await readConfig()) !== 'free' || stewardThreadPermissionMode(now, config) !== stewardThreadPermissionMode(head, config) || (now.stewardWatch === false) !== (head.stewardWatch === false) ? stewardFail('propose_required', '刚才核对的时候,用户改了这条线程的设置;这一句先交给用户', { reason: 'changed_meanwhile', channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) }) : null; };
   // 4.0: at 'free' no grounds are needed. What only the person can say yes to is his also when it comes as a question (13p1).
   if (free) {
     const theirs = await StewardHooks.answerNeedsPerson(ctx, pending, args.message);

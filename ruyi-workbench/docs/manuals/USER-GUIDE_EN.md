@@ -883,9 +883,11 @@ is written, and some ways of writing are not recognized.
 rights.** At Free hand:
 
 - Once the steward has read a web page or a file, it asks you in that turn before anything that cannot be undone, and before
-  answering a question, remembering something or creating a scheduled task.
-- Once a thread has read a web page, it needs your yes to delete, push, send, go online, install or close programs.
-- Once the steward has read what such a thread wrote, the same steps of other threads need your yes as well.
+  answering a question, changing a setting, remembering something or creating a scheduled task.
+- Once a thread has read a web page, it needs your yes for a plan, to delete, push, send, go online, install or close
+  programs, and to change something through a connector.
+- Once the steward has read what such a thread wrote, the same steps of other threads need your yes as well, and so do
+  changing a setting, remembering something and creating a scheduled task. This still holds in the next turn.
 
 At Free hand the steward also says yes to `git push`, to publishing a package and to requests that go out. If you do not want
 that, untick "Let the steward approve some requests under its rules" under "Adjust one by one"; the rest stays as it is.

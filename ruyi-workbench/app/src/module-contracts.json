@@ -9974,6 +9974,8 @@
         "STEWARD_AUTO_ASK_EGRESS_PATTERNS",
         "STEWARD_AUTO_ASK_INDIRECT_PATTERNS",
         "STEWARD_AUTO_ASK_PROSE_TOOLS",
+        "STEWARD_AWAY_CODE",
+        "STEWARD_AWAY_PLACE",
         "STEWARD_BRIEF_CLOSE",
         "STEWARD_BRIEF_LIMITS",
         "STEWARD_BRIEF_OPEN",
@@ -9982,13 +9984,13 @@
         "STEWARD_CATALOG_ROWS",
         "STEWARD_CONFIG_FREE_ASKS",
         "STEWARD_CONFIG_HELP",
-        "STEWARD_CONFIG_OUTSIDE_ASKS",
         "STEWARD_CONFIG_PRESS_ONLY",
         "STEWARD_CONFIG_SECRET_PATTERN",
         "STEWARD_CONFIG_TIERS",
         "STEWARD_CONFIG_TIER_CONFIRM",
         "STEWARD_CONFIG_TIER_FORBIDDEN_NOTE",
         "STEWARD_CONFIG_TIER_FREE",
+        "STEWARD_CONNECTOR_READS",
         "STEWARD_DATAROOT_CHILD",
         "STEWARD_DATAROOT_GENERATION",
         "STEWARD_DATAROOT_MARK",
@@ -10030,6 +10032,8 @@
         "STEWARD_EXEMPT_TAINT_CATEGORIES",
         "STEWARD_EXEMPT_TOOL_PATTERNS",
         "STEWARD_EYES_CHARS",
+        "STEWARD_GOES_OUT",
+        "STEWARD_GOES_TO",
         "STEWARD_ID_OPAQUE_RE",
         "STEWARD_ID_SESSION_RE",
         "STEWARD_KNOWN_WORKSPACE_LIMITS",
@@ -10050,7 +10054,7 @@
         "STEWARD_PERMISSION_VERBS",
         "STEWARD_PERSONS_OWN",
         "STEWARD_PERSONS_OWN_SAY",
-        "STEWARD_PERSONS_OWN_TOOL",
+        "STEWARD_PERSONS_OWN_TOOLS",
         "STEWARD_PLAYBOOK_CLOSE",
         "STEWARD_PLAYBOOK_OPEN",
         "STEWARD_QUICK_ANSWER_CHARS",
@@ -10117,6 +10121,7 @@
         "stewardCoveringLastTurn",
         "stewardCwdFirst",
         "stewardDataRootReached",
+        "stewardDeletesAway",
         "stewardExemptAbsoluteDeleteTarget",
         "stewardExemptBareName",
         "stewardExemptBridgedArgs",
@@ -10141,12 +10146,16 @@
         "stewardExemptToolNameHit",
         "stewardFallbackProposal",
         "stewardForeignProjection",
+        "stewardGoesOut",
+        "stewardHasSecretField",
         "stewardHasText",
         "stewardHelperPlace",
         "stewardHumanizeIds",
+        "stewardIsConnector",
         "stewardMayAct",
         "stewardMayTightenTo",
         "stewardMemoryTerms",
+        "stewardOnlyNamed",
         "stewardOpenAiFallback",
         "stewardPaidCall",
         "stewardPaidSubmissionReason",
@@ -10168,6 +10177,7 @@
         "stewardSamePath",
         "stewardSanitizeBlock",
         "stewardSanitizeText",
+        "stewardSentAway",
         "stewardShellBacktickEnd",
         "stewardShellBlankInert",
         "stewardShellCmdIfEnd",
@@ -10220,6 +10230,7 @@
         "stewardTrimSayAtSentence",
         "stewardTurnTaint",
         "stewardWatchedThread",
+        "stewardWordsOfName",
         "stewardWorkspaceLabels",
         "stewardWorkspaceRootFor",
         "threadOriginOf",
@@ -31686,6 +31697,7 @@
         "hyperlinkWorksStayedIn",
         "stewardAngleNote",
         "stewardAnswerAsOwn",
+        "stewardAnswerBefore",
         "stewardAppendDecision",
         "stewardAttachmentNames",
         "stewardBasisOf",
@@ -31715,6 +31727,7 @@
         "stewardFoldWorkspacePath",
         "stewardFolderClaims",
         "stewardFolderTaken",
+        "stewardFreelyStops",
         "stewardLastAssistantText",
         "stewardLaunchReceipt",
         "stewardLiveTurnPermissionMode",
@@ -31767,6 +31780,7 @@
         "stewardToolCallText",
         "stewardToolCallVerdict",
         "stewardTurnAssistantText",
+        "stewardTurnHeardNow",
         "stewardTurnHeardOutside",
         "stewardTurnKeyOf",
         "stewardTurnQuotaRefund",
@@ -32160,6 +32174,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardGoesOut",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
           "kinds": [
             "read"
@@ -32168,6 +32189,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardMemoryTerms",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardRightsLevel",
           "kinds": [
             "call"
           ]
@@ -35081,6 +35109,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFreelyStops",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardLiveTurnPermissionMode",
           "kinds": [
             "call"
@@ -35546,7 +35581,14 @@
         },
         {
           "provider": "06i-steward-core.js",
-          "symbol": "stewardConfigFreely",
+          "symbol": "stewardExemptBareName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptCallTree",
           "kinds": [
             "call"
           ]
@@ -35587,10 +35629,24 @@
           ]
         },
         {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSentAway",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "nativeToolSchema",
           "kinds": [
             "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "shellSessions",
+          "kinds": [
             "read"
           ]
         },
@@ -35754,6 +35810,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardThreadsOutside",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardTurnHeardOutside",
           "kinds": [
             "call"
           ]
@@ -37597,6 +37660,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardTurnHeardOutside",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardTurnTaintedBy",
           "kinds": [
             "call"
@@ -38693,6 +38763,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardThreadsOutside",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardTurnHeardNow",
           "kinds": [
             "call"
           ]

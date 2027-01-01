@@ -540,12 +540,17 @@ function stewardTurnReadThreads(ctx) { return _stewardTurnThreadReads.has(stewar
 // 4.0, only at 'free': the text of a thread can hold what the thread has read outside. He has read such a text in this turn (13g), or the inbox brought him one (13q).
 // From then on deletions, pushes, sending and installing go to the person, in whichever thread; and what he passes on takes the mark with it.
 // The one line of each thread in the overview is not counted: it stands in every prompt, and then nothing would be left of the level.
-function stewardTurnHeardOutside(ctx) {
-  const inbox = ctx?.trigger === 'inbox' && StewardHooks.currentTurnContext?.()?.heard;
-  return _stewardTurnThreadReads.get(stewardTaintKeyOf(ctx)) === 'outside' || inbox ? ['steward_thread_read'] : [];
+// The answer before this one counts, too: what he read then is still in front of him, as for what he passes on (stewardCarryTaint).
+function stewardTurnHeardNow(ctx) { return _stewardTurnThreadReads.get(stewardTaintKeyOf(ctx)) === 'outside' || ctx?.trigger === 'inbox' && StewardHooks.currentTurnContext?.()?.heard ? ['steward_thread_read'] : []; }
+function stewardTurnHeardOutside(ctx, config) {
+  const now = stewardTurnHeardNow(ctx); if (now.length || stewardRightsLevel(config) !== 'free') return now;
+  return stewardAnswerBefore(ctx)?.taintedBy || [];
 }
+// What he had read when he gave the answer before this one.
+function stewardAnswerBefore(ctx) { return (ctx?.session?.messages || []).findLast(m => m?.role === 'assistant' && Number(m.turnSeq) < Number(ctx.session.turnSeq))?.steward; }
 async function stewardThreadsOutside(ids) {
-  for (const id of [...new Set(ids)].filter(one => one && one !== STEWARD_SESSION_ID).slice(0, 60)) if ((activeChildren.get(id)?.session || {}).stewardTaint || (await stewardReadSessionHead(id).catch(() => null))?.stewardTaint) return true;
+  const all = [...new Set(ids)].filter(one => one && one !== STEWARD_SESSION_ID); if (all.length > 60) return true;   // too many to look at each: counts as yes
+  for (const id of all) if ((activeChildren.get(id)?.session || {}).stewardTaint || (await stewardReadSessionHead(id).catch(() => null))?.stewardTaint) return true;
   return false;
 }
 
@@ -553,8 +558,7 @@ async function stewardThreadsOutside(ids) {
 // 用户亲自敲给线程的话不经过这里(13br),管家读过什么与它无关。
 function stewardCarryTaint(ctx) {
   // 管家上一条回复里读过网页、文件,用户接着回一句「好」:这一回合派的活多半就是那些内容引出来的,标记接着带。
-  const last = (ctx?.session?.messages || []).findLast(m => m?.role === 'assistant' && Number(m.turnSeq) < Number(ctx.session.turnSeq));
-  const by = [...new Set([...stewardTurnTaintedBy(ctx), ...stewardTurnHeardOutside(ctx), ...(last?.steward?.taintedBy || [])])];
+  const by = [...new Set([...stewardTurnTaintedBy(ctx), ...stewardTurnHeardNow(ctx), ...(stewardAnswerBefore(ctx)?.taintedBy || [])])];
   return by.length ? { by: ('steward:' + by.join('/')).slice(0, 80), at: nowIso(), turnSeq: 0 } : null;
 }
 
@@ -643,14 +647,23 @@ function stewardLiveTurnPermissionMode(liveSessionId) {
 function stewardExemptLiveTurn(liveSessionId, liveInterventionId, liveHead) {
   const liveReg = activeChildren.get(String(liveSessionId || '')) || null;
   if (!liveReg) return { live: false, mode: '', taint: { tainted: true, taintBy: 'no_live_turn' } };
-  let mode = '';
-  try { mode = typeof liveReg.effectivePermissionMode === 'function' ? String(liveReg.effectivePermissionMode() || '') : ''; } catch { mode = ''; }
+  const mode = stewardLiveTurnPermissionMode(liveSessionId);   // a turn of Claude Code says it another way
   const sticky = (liveReg.session && liveReg.session.stewardTaint) || (liveHead && liveHead.stewardTaint) || null;
   let taint = { tainted: true, taintBy: 'no_live_segments' };
   if (liveReg.liveSegments && typeof liveReg.liveSegments.snapshot === 'function') {
     try { taint = stewardTurnTaint(liveReg.liveSegments.snapshot(), liveInterventionId, sticky); } catch { taint = { tainted: true, taintBy: 'no_live_segments' }; }
   }
   return { live: true, mode, taint };
+}
+// 4.0: what still goes to the person at 'free' when he would say yes by himself (13l). A thread that has read something from outside, or he himself after hearing of it: a plan,
+// and a step that leaves the computer in a way that the ten gates do not know. And when the person has chosen another level while all this was looked at.
+async function stewardFreelyStops(ctx, config, o) {
+  const where = { missionId: o.sessionId, interventionId: o.interventionId, type: o.type, toolName: o.toolName, tier: o.tier };
+  if (!o.delegated && (o.type === 'plan' || stewardGoesOut(o.toolName, o.input, o.tier)) && (stewardTurnHeardOutside(ctx, config).length || stewardExemptLiveTurn(o.sessionId, o.interventionId, o.head).taint.tainted !== false)) {
+    return stewardFail('propose_required', '这条线程(或者我这一回合)读过外面的内容,这一步由用户自己点头,不要替他拒绝', { ...where, reason: 'heard_outside', delegable: false, blockedBy: 'tainted' });
+  }
+  if (stewardRightsLevel(await readConfig()) !== 'free') return stewardFail('propose_required', '刚才核对的时候,用户改了管家权限;这一步先交给用户', { ...where, reason: 'changed_meanwhile' });
+  return null;
 }
 // 代批落定之后的审计行。**只放元数据**:类别、判据来源、有没有写理由、窗口里第几次 —— 命令摘录与 riskNote
 // 正文都不进日志(日志会被 /api/audit 与导出面读走;摘录与理由只进决策账本与回执)。

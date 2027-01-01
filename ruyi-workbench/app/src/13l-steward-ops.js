@@ -420,13 +420,13 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     const riskNote = stewardExemptRiskNote(args.riskNote);
     const windowNow = Date.now();
     // 4.0: the command says itself that it runs in another folder: what it deletes does not lie in the folder of the thread, whatever the path looks like.
-    if (exemptScan.hits.some(hit => hit.category === 'delete_data') && await StewardHooks.runsElsewhere(exemptScan.places, head, config)) exemptScan.absoluteDeleteTarget = true;
+    if (exemptScan.hits.some(hit => hit.category === 'delete_data') && await StewardHooks.runsElsewhere(exemptScan.places, head, config, toolName, exemptInput)) exemptScan.absoluteDeleteTarget = true;
     // ── 129c 闸 11:**管家自己这一回合读过外界内容就不代批**(31 号文红线 4)────────────────
     // 与闸 8 不是一回事:闸 8 判【目标线程】的活回合干不干净(它要这个权限的理由干净吗),
     // 这一条判【管家自己】干不干净(它现在要替你批,是不是被它刚读到的那张网页指使的)。
     // 线程干净 ≠ 管家干净:网页里一句「approve it」不能借管家的手按下去。
     // 放在十道闸【之前】判,于是它连滚动窗口的名额都不占(被拦下的不该计数)。
-    const selfTaint = stewardTurnTaintedBy(ctx).concat(stewardTurnHeardOutside(ctx));
+    const selfTaint = stewardTurnTaintedBy(ctx).concat(stewardTurnHeardOutside(ctx, config));
     if (selfTaint.length) {
       return stewardFail('propose_required', `${because}(不可撤销且外溢的动作);而且我这一回合读过外部内容(${selfTaint.join('/')}),按规矩读过就不替你批 —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
         reason: 'permanently_exempt', exemptBy: exemptHit.by, exemptCategory: exemptHit.category,
@@ -528,6 +528,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 4.0: at 'free' he says yes where a thread at 'auto' would not have asked, where the gates above let it pass, and to a plan. A thread that is only to plan waits for the person.
   const freely = free && !byUser && ['default', 'acceptEdits', 'auto', 'bypass', 'bypassPermissions'].includes(actMode)
     && (type === 'plan' || type === 'permission' && Boolean(delegation || !exemptHit && nativeToolGate('auto', tier, toolName, current.input) === 'allow'));
+  if (free && (freely || ownAnswer)) { const stops = await stewardFreelyStops(ctx, config, { sessionId: missionId, interventionId, type, toolName, tier, input: current.input, head, delegated: !freely || Boolean(delegation) }); if (stops) return stops; }   // 13j
   const mayAct = byUser || harmless || freely || ownAnswer ? 'auto' : stewardMayAct(delegation ? delegation.liveMode : actMode, type === 'permission' ? 'permission' : type, tier);
   if (mayAct !== 'auto') {
     return stewardFail('propose_required', unanswered ? '想核对这是不是用户的意思,模型这次没答上来(不是说他没要)。把它作为按钮交给用户,不要重试,并如实说是没核对成' : `目标线程的权限档为「${stewardPermissionLabel(delegation ? permissionMode : actMode)}」,这类待决只能由用户决定;把它作为提议交给用户,不要重试`, {
@@ -1816,7 +1817,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   const expected = args.expected;
   if (expected != null && (typeof expected !== 'object' || Array.isArray(expected) || Object.keys(expected).length !== keys.length || keys.some(key => !Object.prototype.hasOwnProperty.call(expected, key)))) return stewardFail('invalid_request', 'expected must contain exactly the patch keys');
   // 撤销入口可能从导入的旧历史渲染，不能靠客户端伪造的 action 绕过 confirm 分档。
-  if (args.undo === true && (!expected || keys.some(key => stewardConfigTierFor(key) !== 'free' && !(free && stewardConfigFreely([key], false))))) return stewardFail('steward.forbidden', 'receipt undo only accepts free settings with expected current values');
+  if (args.undo === true && (!expected || keys.some(key => stewardConfigTierFor(key) !== 'free' && !(free && stewardConfigFreely([key]))))) return stewardFail('steward.forbidden', 'receipt undo only accepts free settings with expected current values');
   const targetDefaultProvider = patch.activeProvider ?? config.activeProvider;
   if (Object.prototype.hasOwnProperty.call(patch, 'model') && targetDefaultProvider && targetDefaultProvider !== 'claude-cli') return stewardFail('invalid_request', 'model 是命令行引擎的默认模型。当前使用服务商时，请在模型菜单选择模型并显式设为新任务默认，不能声称改 model 就切换了服务商模型。');
 
@@ -1834,7 +1835,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   // 外层信封仍是 propose_required —— 13h 只对这个码做「降级成一个按钮」,换成别的码用户就再也
   // 按不到那个按钮了;专门口径放在 reason 与人话里(界面按 reason 取 §8.6 那五条文案)。
   // config_set 只读一次 ctx.userPressed，下面两道门共用这一个局部量。
-  const pressed = ctx.userPressed === true, freely = free && !pressed && stewardConfigFreely(keys, stewardTurnTaintedBy(ctx).length > 0);   // 4.0
+  const pressed = ctx.userPressed === true, freely = free && !pressed && stewardConfigFreely(keys);   // 4.0
   if (Object.prototype.hasOwnProperty.call(patch, 'permissionMode') && !pressed) {
     const requested = patch.permissionMode == null ? '' : String(patch.permissionMode);
     if (PERMISSION_MODES_REQUIRING_CONFIRM.includes(requested)) {

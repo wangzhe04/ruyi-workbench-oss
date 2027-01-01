@@ -237,17 +237,20 @@ function stewardTaintGateApplies(toolName, args, ctx, config) {
 }
 
 // 4.0: at 'free' only what cannot be undone, and what stays for good (a memory, a task that comes again and again), still asks after something from
-// outside. Of the gated tools two can be taken back: a setting (not one that hands words to another service or lets something stored be cleared away,
-// 06i STEWARD_CONFIG_OUTSIDE_ASKS), and a change of files of which Ruyi keeps the former content (the promise of the card itself, 07 toolCallCanUndo).
+// outside. Of the gated tools one can be taken back: a change of files of which Ruyi keeps the former content (the promise of the card itself, 07 toolCallCanUndo).
+// A setting is not among them: some go into his own prompt, some hand words to another service, and both outlast the turn.
 function stewardUndoable(toolName, args) {
-  if (toolName === 'steward_config_set') return args.privacy == null && stewardConfigFreely(Object.keys(Object(args.patch)), true);
   const asked = toolName === 'steward_decide' && args.action === 'allow' ? pendingPermissions.get(String(args.interventionId || '')) : null;
   return asked?.canUndo === true;
 }
 
 // Does a command run in another folder than the one of its thread, by what it says itself? What cannot be made out counts as yes.
-async function stewardRunsElsewhere(places, head, config) {
-  if (!Array.isArray(places) || !places.length) return false;
+// A shell that stays open is where it was started, and where the lines before this one have taken it (11 sess.went).
+async function stewardRunsElsewhere(places, head, config, toolName, input) {
+  const shells = stewardExemptCallTree(toolName, input).leaves.filter(call => stewardExemptBareName(call.name) === 'shell_send').map(call => [shellSessions.get(String(call.input?.shellId || '')), String(call.input?.input || '')]);
+  if (shells.some(([shell, text]) => shell?.went && stewardSentAway(shell.went, text))) return true;
+  places = [...(Array.isArray(places) ? places : []), ...shells.map(([shell]) => shell?.cwd).filter(Boolean)];
+  if (!places.length) return false;
   const home = String(head?.cwd || config?.defaultWorkspace || '');
   if (!home) return true;
   try {
@@ -356,7 +359,8 @@ function stewardToolHandler(toolName, impl) {
       if (typeProblems.length) return stewardFail('invalid_request', `${toolName}: ${typeProblems.join('; ')}`);
       const turnCtx = stewardWithTurnTrigger(ctx);
       if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx, config)) {
-        const taintedBy = stewardTurnTaintedBy(turnCtx);
+        // 4.0: what lasts asks at 'free' also when he has heard it from a thread that has read outside.
+        const taintedBy = stewardTurnTaintedBy(turnCtx).concat(['steward_config_set', 'steward_memory_write', 'steward_schedule_create', 'steward_schedule_resume'].includes(toolName) ? stewardTurnHeardOutside(turnCtx, config) : []);
         if (taintedBy.length) {
           return stewardFail('propose_required', `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手 —— ${toolName} 这一步请你确认`, {
             reason: 'steward_turn_tainted', delegable: false, blockedBy: 'steward_turn_tainted', selfTaintBy: taintedBy, tool: toolName,

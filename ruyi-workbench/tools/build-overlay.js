@@ -96,6 +96,7 @@ const PAYLOAD_FILES = [
   'app/public/js/thread-effort.js',
   'app/public/js/effort-field.js',
   'app/public/js/model-table.js',
+  'app/public/js/steward-rights.js',   // 4.0: how far the steward may go, as a table, and the single switches as they count now
   'app/public/js/look-fresh.js',
   'app/public/js/steward-rest.js',   // "stop all" and "wake" in the new look: the steward's own part
   'app/public/js/rail-rows.js',

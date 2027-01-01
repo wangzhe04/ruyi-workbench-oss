@@ -188,7 +188,10 @@ async function stewardMayJudgeAsk(ctx, pending, answer) {
 async function stewardAnswerNeedsPerson(ctx, pending, answer) {
   const list = (pending?.questions || []).filter(Boolean), said = String(answer || ''), key = stewardAskKey(ctx, pending, 'person');
   if (stewardAskRefused(key)) return true;
-  if (!list.length || said.length > STEWARD_CHECK_ANSWER_CHARS || STEWARD_ANSWER_PERSONS_RE.test(said) || stewardPersonsOwn('run_command', { command: said }, 'exec')
+  // One of the choices would do such a thing: only an answer that names another one, and not it, is not about it. A number or "the second" is not looked up here.
+  const risky = text => STEWARD_ANSWER_PERSONS_RE.test(text), choices = list.flatMap(one => (one.options || []).map(option => String(option?.label ?? option ?? '').trim())).filter(Boolean);
+  if (choices.some(risky) && (!choices.some(label => !risky(label) && said.includes(label)) || choices.some(label => risky(label) && said.includes(label)))) return true;
+  if (!list.length || said.length > STEWARD_CHECK_ANSWER_CHARS || risky(said) || stewardPersonsOwn('run_command', { command: said }, 'exec')
     || stewardExemptHits('run_command', { command: said }).hits.some(hit => hit.floor === true)) return true;
   const facts = async () => [...stewardCheckQuestions(list), ...(pending.context ? ['## 任务提问前写的', JSON.stringify(stewardCheckTail(pending.context, 1500))] : []), '## 助手打算这么答', JSON.stringify(stewardCheckText(answer, STEWARD_CHECK_ANSWER_CHARS))].join('\n');
   const checked = await stewardCheckCall(ctx, 'steward-check', STEWARD_CHECK_PERSONS, facts);

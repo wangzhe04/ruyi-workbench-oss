@@ -477,13 +477,14 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     circuit: null,
   };
   // 117s-H4:落盘的回执带来源(对象);reply.trigger(内存态 lastReply 与 steward_reply 帧)仍是字符串。
+  const outside = [...new Set([...stewardTurnTaintedBy({ session: actionSession, trigger }), ...stewardTurnHeardNow({ session: actionSession, trigger })])];   // heard (4.0) is marked at 'free' only
   const stamp = {
     say: reply.say, why: reply.why, acts: reply.acts, actions: reply.actions, parsed: reply.parsed,
     ...(switches.length ? { switches } : {}),
     // 123-P1 ①:落盘的章也带这一面 —— 回放那条路(前端 renderHistorySince)只看得到这份章,
     // live 与刷新之后看到的必须是同一句话。同样缺省不写。
     ...(reply.contractIncomplete === true ? { contractIncomplete: true } : {}),
-    ...(stewardTurnTaintedBy({ session: actionSession, trigger }).length ? { taintedBy: stewardTurnTaintedBy({ session: actionSession, trigger }) } : {}),   // 这几枚按钮以后按下去、或用户接着说「好」,标记还跟得上
+    ...(outside.length ? { taintedBy: outside } : {}),   // 这几枚按钮以后按下去、或用户接着说「好」,标记还跟得上
     trigger: await stewardTriggerStamp(trigger, events).catch(() => ({ kind: trigger })),
   };
   const nothing = round && unsaid?.empty && !reply.contractIncomplete && !executed.length;
