@@ -169,11 +169,14 @@ for (const engine of ENGINES) test(`${engine}: 停下 while the turn is writing 
 });
 
 for (const engine of ENGINES) test(`${engine}: a stop that did not wait is not taken back by the end of the turn`, async () => {
-  const session = await engines.thread(engine, one => { one.mission = task('A'); });
-  await justBefore('DeliveryHooks.capture', () => app.mutateSession(session.id, one => { one.mission.result = { status: 'stopped', finishedAt: new Date().toISOString() }; one.mission.autoMode = 'off'; }),
-    () => engines.run(engine, { session, ...half(engine) }));
-  const { mission } = await reread(session.id);
-  assert.deepEqual([mission.result?.status, states(mission)], ['stopped', 'm1:done m2:pending']);
+  // Also when the turn had finished everything by then, which for a provider turn is written down only at its end.
+  for (const ids of engine === 'provider' ? [['m1', 'm2'], ['m1']] : [['m1', 'm2']]) {
+    const session = await engines.thread(engine, one => { one.mission = task('A', ids); });
+    await justBefore('DeliveryHooks.capture', () => app.mutateSession(session.id, one => { one.mission.result = { status: 'stopped', finishedAt: new Date().toISOString() }; one.mission.autoMode = 'off'; }),
+      () => engines.run(engine, { session, ...half(engine) }));
+    const { mission } = await reread(session.id);
+    assert.deepEqual([mission.result?.status, states(mission)], ['stopped', ['m1:done', 'm2:pending'].slice(0, ids.length).join(' ')]);
+  }
 });
 
 test('an earlier stop is over as soon as the model goes on with the task, and the end of the turn knows it from a new one', async () => {
