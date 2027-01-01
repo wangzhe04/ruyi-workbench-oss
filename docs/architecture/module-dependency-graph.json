@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 208,
-    "providedSymbols": 6268,
-    "requiredSymbols": 6524,
+    "providedSymbols": 6274,
+    "requiredSymbols": 6525,
     "edges": 1488,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -5206,6 +5206,8 @@
         "TOOLBOX_CONFIRM_TIMEOUT_MS",
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
+        "TOOLBOX_LISTENING_TIMEOUT_MS",
+        "TOOLBOX_OWNER_HEAD",
         "TOOLBOX_OWNER_SCRIPT",
         "TOOLBOX_OWNER_TIMEOUT_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
@@ -5219,6 +5221,8 @@
         "stopToolboxService",
         "syncToolboxProviders",
         "toolboxAsk",
+        "toolboxAskAccount",
+        "toolboxAskWindows",
         "toolboxAssertAnswering",
         "toolboxChildAlive",
         "toolboxDesiredProviders",
@@ -5227,6 +5231,8 @@
         "toolboxHealthForProvider",
         "toolboxKillTree",
         "toolboxListenOnce",
+        "toolboxListening",
+        "toolboxListeningRows",
         "toolboxLocalRecipient",
         "toolboxOwnListener",
         "toolboxPidAlive",
@@ -5285,6 +5291,13 @@
           "symbol": "safeJsonParse",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -55241,7 +55254,8 @@
         "fs",
         "http",
         "path",
-        "safeJsonParse"
+        "safeJsonParse",
+        "text"
       ],
       "direction": "backward"
     },
