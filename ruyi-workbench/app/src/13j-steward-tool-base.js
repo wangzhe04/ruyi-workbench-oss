@@ -544,7 +544,7 @@ function stewardTurnReadThreads(ctx) { return _stewardTurnThreadReads.has(stewar
 function stewardTurnHeardNow(ctx) { return _stewardTurnThreadReads.get(stewardTaintKeyOf(ctx)) === 'outside' || ctx?.trigger === 'inbox' && StewardHooks.currentTurnContext?.()?.heard ? ['steward_thread_read'] : []; }
 // asUsual: what he may do at 'usual' as well, in a turn that the person began: then only this turn counts, as there.
 function stewardTurnHeardOutside(ctx, config, asUsual) {
-  const now = stewardTurnHeardNow(ctx); if (now.length || stewardRightsLevel(config) !== 'free' || asUsual && stewardUserDirected(ctx)) return now;
+  const now = stewardTurnHeardNow(ctx); if (now.length || stewardRightsLevel(config) !== 'free' || asUsual && ctx?.trigger === 'user') return now;
   return stewardHeardBefore(ctx);
 }
 // All his answers up to and with the one to the last words of the person before these. A turn that was stopped has no stamp, so the marks in memory are asked as well.

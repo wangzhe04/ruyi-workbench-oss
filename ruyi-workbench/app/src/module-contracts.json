@@ -32274,13 +32274,6 @@
           "kinds": [
             "call"
           ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
-          "symbol": "stewardUserDirected",
-          "kinds": [
-            "call"
-          ]
         }
       ]
     },

@@ -178,7 +178,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     own.focus(menu.querySelector('[aria-checked="true"]'));
   }
   // The page of the steward in Settings is long: go to the switch itself.
-  const field = id => setTimeout(() => { const node = globalThis.document?.getElementById(id); node?.scrollIntoView({ block: 'center' }); node?.focus({ preventScroll: true }); }, 0);
+  const field = id => setTimeout(() => { const node = globalThis.document?.getElementById(id), fold = node?.closest('details'); if (fold) fold.open = true; node?.scrollIntoView({ block: node.matches('section') ? 'start' : 'center' }); (node?.matches('section') ? node.querySelector('[data-level][aria-pressed="true"]') : node)?.focus({ preventScroll: true }); }, 0);
   const choose = (own, level, sure = false) => { own.close(); own.patch({ permissionMode: level, ...(sure ? { confirm: true } : {}) }); };
   // The two levels that ask least are asked about first, in the page of today and here; the program wants to be told that somebody was (13d).
   // 'all': new tasks are to begin with it, too. Then every level is asked about: threads without a level of their own change with it (01e, 02d), and what is said is about the engine new tasks begin with.

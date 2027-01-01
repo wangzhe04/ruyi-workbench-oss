@@ -5,11 +5,11 @@
   "summary": {
     "modules": 205,
     "providedSymbols": 6318,
-    "requiredSymbols": 6530,
-    "edges": 1470,
-    "forwardEdges": 67,
+    "requiredSymbols": 6529,
+    "edges": 1469,
+    "forwardEdges": 66,
     "duplicateProvides": 0,
-    "stronglyConnectedComponents": 2
+    "stronglyConnectedComponents": 1
   },
   "modules": [
     {
@@ -32579,13 +32579,6 @@
         {
           "provider": "13i-steward-inbox.js",
           "symbol": "stewardPresenceRows",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
-          "symbol": "stewardUserDirected",
           "kinds": [
             "call"
           ]
@@ -67310,14 +67303,6 @@
       "direction": "backward"
     },
     {
-      "from": "13j-steward-tool-base.js",
-      "to": "13k-steward-threads.js",
-      "symbols": [
-        "stewardUserDirected"
-      ],
-      "direction": "forward"
-    },
-    {
       "from": "13k-steward-threads.js",
       "to": "00-boot.js",
       "symbols": [
@@ -70960,11 +70945,6 @@
       "13e-pretender-index.js",
       "13f-native-tool-schemas.js",
       "13s-scheduler.js"
-    ],
-    [
-      "13aa-steward-delivery.js",
-      "13j-steward-tool-base.js",
-      "13k-steward-threads.js"
     ]
   ],
   "cycleEdgeKeys": [
@@ -71168,7 +71148,6 @@
     "13-http-router.js->13e-pretender-index.js",
     "13-http-router.js->13f-native-tool-schemas.js",
     "13-http-router.js->13s-scheduler.js",
-    "13aa-steward-delivery.js->13j-steward-tool-base.js",
     "13b-api-domain-routes.js->00-boot.js",
     "13b-api-domain-routes.js->01-config.js",
     "13b-api-domain-routes.js->02-session-store.js",
@@ -71197,9 +71176,6 @@
     "13e-pretender-index.js->08-agent-runs.js",
     "13e-pretender-index.js->13d-core-domain-routes.js",
     "13f-native-tool-schemas.js->07-autonomy.js",
-    "13j-steward-tool-base.js->13k-steward-threads.js",
-    "13k-steward-threads.js->13aa-steward-delivery.js",
-    "13k-steward-threads.js->13j-steward-tool-base.js",
     "13s-scheduler.js->00-boot.js",
     "13s-scheduler.js->01-config.js",
     "13s-scheduler.js->02-session-store.js",
@@ -71273,7 +71249,6 @@
     "13-http-router.js->13d-core-domain-routes.js",
     "13-http-router.js->13e-pretender-index.js",
     "13-http-router.js->13s-scheduler.js",
-    "13d-core-domain-routes.js->13e-pretender-index.js",
-    "13j-steward-tool-base.js->13k-steward-threads.js"
+    "13d-core-domain-routes.js->13e-pretender-index.js"
   ]
 }
