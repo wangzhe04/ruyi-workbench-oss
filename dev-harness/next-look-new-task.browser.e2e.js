@@ -6,6 +6,8 @@ require('./lib/self-isolate-home.js');
 //   B half a sentence and a file wait for the new task while another thread is read, and over a reload; neither goes into the other thread
 //   C a model, a level of asking and a folder make the thread, with what is written; a menu that is only looked at does not
 //   D an empty thread that is there already is opened again; the page of today makes a thread at once, as before
+//   E the service is slow, or its answer gets lost: others are deleted while the new task sends its first sentence; the open thread is deleted while somebody writes;
+//     a model and "+ Folder" are pressed one after the other. One thread is made, and no sentence is lost
 // RUYI_SHOT_DIR=<folder>: pictures of it.
 const fs = require('fs'), path = require('path');
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
@@ -36,7 +38,7 @@ const q = JSON.stringify, OLD = '提成计算表', heard = [];
     const threads = async () => (await fx.request('GET', '/api/sessions')).json.sessions.map(one => one.id), type = text => fx.cdp.send('Input.insertText', { text });
     const attach = name => on(`const data = new DataTransfer(); data.items.add(new File(['x'], ${q(name)}, { type: 'text/csv' })); $('fileInput').files = data.files; $('fileInput').dispatchEvent(new Event('change', { bubbles: true })); return 1`);
     const files = () => on(`return all('#attachmentTray .attachment-pill').map(node => node.textContent.trim()).join()`), box = () => on(`return $('promptInput').value`), fresh = () => on(`return !window.state.currentSession && seen(document.querySelector('#messages .look-fresh')) && document.activeElement?.id === 'promptInput'`);
-    const openOld = async () => { await on(`document.querySelector('#railList li[data-session-id="${old}"] .steward-board-thread-title').click(); return 1`); await until(`return window.state.currentSession?.id === '${old}'`); await sleep(300); };
+    const openOld = async () => { await until(`return Boolean(document.querySelector('#railList li[data-session-id="${old}"] .steward-board-thread-title'))`); await on(`document.querySelector('#railList li[data-session-id="${old}"] .steward-board-thread-title').click(); return 1`); await until(`return window.state.currentSession?.id === '${old}'`); await sleep(300); };
 
     /* ═════ A ═════ */
     await fx.setLens('classic'); await until(`return Boolean(document.querySelector('#railList li[data-session-id="${old}"] .steward-board-thread-title'))`); await openOld();
@@ -73,6 +75,40 @@ const q = JSON.stringify, OLD = '提成计算表', heard = [];
     const folder = await on(`const one = all('.look-fresh-folder').find(node => node.getAttribute('aria-pressed') !== 'true'); return one?.dataset.path || ''`), usual = await on(`return window.state.config.defaultWorkspace`);
     if (folder) { await press('.look-fresh-folder[aria-pressed="false"]'); await until(`return window.state.currentSession?.cwd === ${q(folder)}`); }
     ok(folder && await on(`return window.state.currentSession?.cwd`) === folder && await on(`return window.state.config.defaultWorkspace`) === usual, `D4 a folder is chosen for this task alone (${q([folder, await on(`return window.state.currentSession?.cwd`), usual])})`);
+
+    const mine = await on(`return window.state.currentSession.id`); await until(`return Boolean(document.querySelector('#railList li[data-session-id="${mine}"]'))`); await press('#newSessionBtn'); await sleep(300); ok(await on(`return window.state.currentSession?.id === '${mine}'`), 'D4b in it the press stays with its folder');
+    await on(`document.querySelector('#railList li[data-session-id="${mine}"] .steward-board-thread-title').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })); document.querySelector('.rail-picks [data-pick="archive"]').click(); return 1`);
+    await until(`return !document.querySelector('#railList li[data-session-id="${mine}"]')`); await press('#newSessionBtn'); await sleep(300); ok(await fresh(), 'D4c once it is put away the press makes a new task');
+
+    /* ═════ E ═════ */
+    await openOld(); await press('#newSessionBtn'); await sleep(300); ok(await fresh(), 'E1 a thread with a folder of its own is not given to the next task');
+    // What the service does is done at once; its answer waits until it is let go. lose: it never comes. The folder window of Windows is not opened here.
+    await on(`const real = window.fetch; window.held = {}; window.lose = ''; window.asked = []; window.fetch = async (input, init) => {
+      const url = String(input?.url || input), posts = init?.method === 'POST', what = url === '/api/session/remove' ? 'remove' : url === '/api/sessions' && posts ? 'make' : url === '/api/session/second-folder' && posts ? 'folder' : ''; if (what) window.asked.push(what);
+      if (what === 'folder') return new Response(JSON.stringify({ ok: true, folders: [], cancelled: true }), { headers: { 'content-type': 'application/json' } });
+      const got = await real(input, init); if (!what) return got; if (window.held[what]) await window.held[what].wait; if (window.lose === what) throw new TypeError('Failed to fetch'); return got;
+    }; window.slow = what => { let go; window.held[what] = { wait: new Promise(done => { go = done; }), go: () => { delete window.held[what]; go(); } }; }; return 1`);
+    const make = async title => (await fx.request('POST', '/api/sessions', { title })).json.session.id, line = id => `document.querySelector('#railList li[data-session-id="${id}"]')`;
+    const remove = async ids => { for (const id of ids) await until(`return Boolean(${line(id)})`); await on(`for (const id of ${q(ids)}) document.querySelector('#railList li[data-session-id="' + id + '"] .steward-board-thread-title').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })); document.querySelector('.rail-picks [data-pick="delete"]').click(); return 1`);
+      await until(`return Boolean(document.querySelector('.confirm-panel [data-confirm="ok"]'))`); await on(`document.querySelector('.confirm-panel [data-confirm="ok"]').click(); return 1`); await until(`return window.asked.includes('remove')`); };
+    const begin = async () => { await on(`window.asked = []; return 1`); }, let_go = what => on(`window.held.${what}.go(); return 1`), count = () => on(`return window.asked.filter(one => one === 'make').length`);
+
+    let some = [await make('旧一'), await make('旧二')]; await openOld(); const were = (await threads()).length; await begin(); await on(`slow('remove'); slow('make'); return 1`); await remove(some);
+    await press('#newSessionBtn'); await sleep(300); ok(await fresh(), 'E2 a new task while two others are deleted'); await type('删除的时候写的第一句'); await fx.enter(); await until(`return window.asked.includes('make')`);
+    await let_go('remove'); await until(`return !${line(some[0])} && !${line(some[1])}`); await sleep(400); await let_go('make'); await until(`return window.state.currentSession?.messages?.some(one => one.role === 'assistant')`); await sleep(500);
+    ok(heard.at(-1).includes('删除的时候写的第一句') && await box() === '' && await on(`return window.state.currentSession.messages[0].content`) === '删除的时候写的第一句' && await count() === 1 && (await threads()).length === were - 1, `E3 its first sentence arrives in the one thread that was made for it (${q([heard.at(-1).slice(0, 80), await box(), await count(), (await threads()).length, were])})`);
+
+    some = [await make('旧三'), await make('旧四')]; await until(`return Boolean(${line(some[0])})`); await on(`${line(some[0])}.querySelector('.steward-board-thread-title').click(); return 1`); await until(`return window.state.currentSession?.id === '${some[0]}'`); await sleep(300);
+    await begin(); await on(`slow('remove'); return 1`); await remove(some); await on(`$('promptInput').focus(); return 1`); await type('按了删除以后才写的'); await let_go('remove'); await until(`return !window.state.currentSession`); await sleep(400);
+    ok(await on(`return !window.state.currentSession && window.state.newTask`) && await box() === '按了删除以后才写的', `E4 the open one is deleted while somebody writes: the page of a new task, and the sentence is in its box (${q(await box())})`); await on(`const box = $('promptInput'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); return 1`);
+
+    some = [await make('旧五')]; await until(`return Boolean(${line(some[0])})`); await on(`${line(some[0])}.querySelector('.steward-board-thread-title').click(); return 1`); await until(`return window.state.currentSession?.id === '${some[0]}'`); await sleep(300);
+    await begin(); await on(`window.lose = 'remove'; return 1`); await remove(some); await until(`return !window.state.currentSession`); await sleep(300); ok(await on(`return window.state.newTask && !${line(some[0])} && $('sessionTitle').textContent === '新任务'`), 'E5 the answer got lost, the service has deleted it: it does not stay on the page'); await on(`window.lose = ''; return 1`);
+
+    await begin(); await on(`slow('make'); return 1`); const level = (await threads()).length; await press(chip('permission')); await until(`return all('#threadChips .steward-chip-menu').some(seen)`); await press('.steward-chip-menu [data-permission-mode="plan"]'); await until(`return window.asked.includes('make')`);
+    await on(`$('secondFolderLine').querySelector('[data-folder-action="add"]').click(); return 1`); await sleep(200); await let_go('make'); await until(`return window.asked.includes('folder')`); await until(`return window.state.currentSession?.permissionMode === 'plan'`); await sleep(600);
+    ok(await count() === 1 && (await threads()).length === level + 1 && await on(`return window.state.currentSession?.permissionMode`) === 'plan', `E6 a level of asking and "+ Folder" share one thread, and without a folder it stays (${q([await count(), (await threads()).length - level, await on(`return window.state.currentSession?.permissionMode || ''`)])})`);
+
     const before = (await threads()).length; await fx.request('POST', '/api/config', { newLook: false }); await fx.cdp.send('Page.reload'); await sleep(1500); await until(`return document.documentElement.dataset.look !== 'next' && Boolean(window.state.currentSession)`); await openOld(); await press('#newSessionBtn'); await until(`return window.state.currentSession?.id !== '${old}'`);
     ok((await threads()).length === before + 1 && await on(`return Boolean(window.state.currentSession)`), 'D5 the page of today makes a thread at once');
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
