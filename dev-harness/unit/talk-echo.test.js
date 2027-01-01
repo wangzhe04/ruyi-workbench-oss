@@ -18,6 +18,7 @@ test('a sentence is a sentence, and what was read aloud is no stop', () => {
 
 test('what was read is known in front of a stop, whichever way its numbers are written; the same words in a sentence are no stop', () => {
   for (const text of ['第三季度的合计是120万元停', '比上个季度多了8%等一下', '合计120万停']) assert.equal(heardStop(text, READ).stop, 'sure', text); assert.equal(heardStop('合计120万停，改短标题', READ).rest, '改短标题'); assert.equal(heardStop('第三季度的合计是120万元停，改短标题', READ).rest, '改短标题'); assert.equal(heardStop('合计2万停', '合计是两万元').stop, 'sure'); assert.equal(heardStop('合计是120万，很好听', '合计是一百二十万，很好听').stop, '');
+  for (const said of ['120等以下', '提议一下', '给定了', '别撵了', '别练了']) assert.equal(heardStop(said, READ).stop, 'perhaps', said);
   for (const [said, was] of [['合计12万停', '合计十二万，明天停工'], ['预算100万停', '预算一百万，剩下的先暂停'], ['今年的预算是12000元停', '今年的预算是一万二千元']]) assert.equal(heardStop(said, was).stop, 'sure', said);
   assert.equal(heardStop('合计是120万元，建议下周专门看一下。', '合计是一百二十万元。建议下周专门看一下。').stop, '', 'all of it was read');
   for (const text of ['第三季度的合计念给我听', '华东和华南两个大区都好听', '第三季度的合计是120万元停车费', '合计改成35万停']) assert.equal(heardStop(text, READ).stop, '', text);

@@ -5,8 +5,8 @@
 import { afterStop, bare, numbers, saysNo, saysStop, saysYes, signs } from './talk-words.js';
 
 const NUMBER = /^[\d零〇一二两三四五六七八九十百千万亿点]+$/u;      // it says 一百二十万, and that is written 120
-// One syllable as it was written for 停 (measured: 平 瓶 一庭 一频 停ing 婷ing), 等一下 without its beginning, and 别念了 (别点了 别你了 别年了 别野了 点点了 接定了).
-const NEARLY = /^(?:[一食]?[停庭婷廷亭挺听平瓶评屏苹凭萍频](?:ing)?|[别点接年][念年你点定野脸面]了|[停庭婷廷亭提]?[一以]下)$/u;
+// One syllable as it was written for 停 (measured: 平 瓶 一庭 一频 停ing 婷ing), 等一下 without its beginning or as 等以下, 停一下 as 提议一下, and 别念了 (别点了 别你了 别年了 别野了 点点了 接定了 给定了 给点了 别撵了 别练了 别演了).
+const NEARLY = /^(?:[一食]?[停庭婷廷亭挺听平瓶评屏苹凭萍频](?:ing)?|[别点接年给][念年你点定野脸面撵练演]了|(?:[停庭婷廷亭提等]|提议)?[一以]下)$/u;
 
 // Is this the beginning of what was heard, and is it only its own voice?
 function own(head, read) {
