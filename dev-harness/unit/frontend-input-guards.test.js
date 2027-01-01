@@ -87,7 +87,7 @@ describe('输入法组合守卫', () => {
 
 // 组合根 app.js 进不了 Node：把那一个 keydown 处理器原样切出来，配上记账的假件跑它的行为。
 describe('全局快捷键（app.js）', () => {
-  function press(event, { open = [], covered = false, shows = '', streaming = true, prompt = false, sideOpen = false } = {}) {
+  function press(event, { open = [], covered = false, shows = '', streaming = true, prompt = false, sideOpen = false, beside = false } = {}) {
     const block = bracedBlock(read('app.js'), "window.addEventListener('keydown', e =>");
     assert.ok(block.length > 400, '切到了处理器');
     const did = [], note = name => (...args) => { did.push(name + (args.length && typeof args[0] === 'string' ? ':' + args[0] : '')); };
@@ -96,10 +96,10 @@ describe('全局快捷键（app.js）', () => {
       window: { addEventListener: (type, fn) => { handler = fn; } },
       document: {
         querySelectorAll: () => open,
-        querySelector: selector => (shows && selector.includes(shows) ? {} : /^#paletteModal ~ |^\.modal-backdrop:not/.test(selector) ? (covered ? {} : null) : { classList: { contains: () => false } }),
+        querySelector: selector => (selector === '.app-shell.tools-open' ? (sideOpen ? {} : null) : shows && selector.includes(shows) ? {} : /^#paletteModal ~ |^\.modal-backdrop:not/.test(selector) ? (covered ? {} : null) : { classList: { contains: () => false } }),
       },
       state: { streaming }, escBelongsToOtherField: () => false, exitRightFullscreen: () => false,
-      isNextLook: () => sideOpen,
+      isNextLook: () => sideOpen || beside, threadBeside: () => beside,
       $: id => id === 'lookShutBtn' ? { getClientRects: () => [{}], click: note('closeSide') } : null,
       escapePrompt: () => { did.push('escapePrompt'); return prompt; },
       openPalette: note('openPalette'), startFromRail: note('startFromRail'), closeModal: note('closeModal'), closeToolDrawer: note('closeToolDrawer'), escStop: note('escStop'), openModal: note('openModal'),
@@ -112,6 +112,8 @@ describe('全局快捷键（app.js）', () => {
     assert.deepEqual(press(esc, { prompt: true }), []);
     assert.deepEqual(press(esc, { sideOpen: true }), ['closeSide']);
     assert.deepEqual(press(esc, { sideOpen: true, prompt: true }), []);
+    assert.deepEqual(press(esc, { sideOpen: true, beside: true }), ['closeSide'], '管家旁边的线程：先收它的成果／过程');
+    assert.deepEqual(press(esc, { beside: true, streaming: false }), [], '线程自己由 js/thread-beside.js 收，不在这里再收一次');
     assert.deepEqual(press({ ...esc, repeat: true }), []);
     assert.deepEqual(press(esc), ['escStop']);
     assert.deepEqual(press(esc, { open: [{ id: 'helpModal' }], prompt: true }), ['closeModal:helpModal'], '开着的弹窗在最上面');
