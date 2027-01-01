@@ -163,7 +163,7 @@ assert.ok(providersJs.includes("if (saved && state.providersDraftSeeded === true
   const { functionBlock, bracedBlock, sliceBlock } = require('./lib/source-slice.js');
   const voiceStart = functionBlock(voiceJs, 'start');
   assert.ok(voiceStart, '前端: 切到真实麦克风启动流程');
-  const streamAttempt = sliceBlock(voiceStart, 'try { await startStreaming(media, session); }', "if (mine !== attempt || phase !== 'starting')");
+  const streamAttempt = sliceBlock(voiceStart, 'try { await startStreaming(media, session); }', "if (mine !== attempt || phase !== 'starting'");
   const streamFailure = bracedBlock(streamAttempt, 'catch (error)');
   const privacyStop = bracedBlock(streamFailure, 'if (privacy)');
   assert.ok(privacyStop.includes('releaseTracks(media);') && privacyStop.includes('fail(voiceErrorKey(privacy.code));') && privacyStop.includes('return;'), '前端: 隐私拒绝先释放媒体并退出，不回落采集');

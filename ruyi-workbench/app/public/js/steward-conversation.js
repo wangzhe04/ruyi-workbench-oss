@@ -19,6 +19,7 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 import { icon } from './icons.js';
 import { answeredBefore, awayReport, feedPlace, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
 import { isNextLook, LOOK_EVENT } from './look.js';
+import { chosenSoFar, chosenUntil } from './beside.js';
 import { presentReturn, refreshReturn, returnInUse } from './look-return.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
@@ -1891,8 +1892,10 @@ export function createStewardConversation({
   }
   // auto：不是人点的，是管家这一轮开／续了它。人正在别的线程里写字或做决定时，右栏不跟过去（steward-drawer.js yields），卡头上有「打开」。
   // asked：人点了要看这一条，右栏是滑出层的宽度（1000–1180）里看板替他滑出来；把话交给线程也走这里，那不是要看它，不带。
-  function focusThread(sessionId, auto = false, asked = false) {
-    const detail = { sessionId: String(sessionId || ''), auto, asked };
+  // since：这件事交出去时人选到第几条了（beside.js chosenSoFar）。回来时人已经另选了一条，眼前那条不换。
+  let chosenThen = 0;
+  function focusThread(sessionId, auto = false, asked = false, since = undefined) {
+    const detail = { sessionId: String(sessionId || ''), auto, asked, since };
     try { doc().dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail })); } catch { /* 同上 */ }
   }
 
@@ -2273,7 +2276,7 @@ export function createStewardConversation({
       return;
     }
     markQueued(next.row, false);
-    void runSend(next.message, next.opts, next.row);
+    void runSend(next.message, next.opts, next.row, next.since);
   }
 
   // 没发出去的话不留在对话里装作发过：话和附件回到输入框，看得见、改得了、发得出去。框里正写着给某条线程的草稿，它就先等着，并说一声。
@@ -2341,7 +2344,7 @@ export function createStewardConversation({
       if (sendQueue.length >= STEWARD_SEND_QUEUE_MAX) { composerNote(t('stewardShell.chat.queueFull')); return null; }
       const row = appendUser(message);
       markQueued(row, true);
-      sendQueue.push({ message, opts: opts || {}, row });
+      sendQueue.push({ message, opts: opts || {}, row, since: chosenSoFar() });
       toEnd();
       appendAttachLine(row, opts && opts.attachments);
       return null;
@@ -2349,8 +2352,8 @@ export function createStewardConversation({
     return runSend(message, opts, null);
   }
 
-  async function runSend(message, opts, queuedRow) {
-    const generation = conversationGeneration;
+  async function runSend(message, opts, queuedRow, since = chosenSoFar()) {
+    const generation = conversationGeneration; chosenThen = since;
     const controller = new AbortController();
     activeStreamController = controller;
     composerNote('');
@@ -2516,7 +2519,7 @@ export function createStewardConversation({
       // 121-K4-3：频道条退役后，这一轮的可见回执是【左栏那一行】与对话流里这张卡。
       // 标题留空是诚实的：这一刻前端手上只有 id，线程的显示名由卡头自己去信封里取（fillThreadHead）。
       attachThreadCard(row, { sessionId: opened, title: '' });
-      focusThread(opened, true);
+      focusThread(opened, true, false, chosenThen);
       // 121-K6b（34 号文 §13.3 ①「里程碑不丢」）：`dispatchAcceptanceMilestones` 的接线点。
       // 它是【前端唯一】的验收里程碑生产者（thread-facts.js 的头注写着「真正的接线点是新任务」），
       // 121-K1 删交办台时把它唯一那个调用点（派单输入框）一起带走了，此后管家新开的线程账本恒空 ——
@@ -2736,7 +2739,7 @@ export function createStewardConversation({
   }
 
   async function deliverHandOff(attempt, options = {}) {
-    const sid = attempt.sessionId;
+    const sid = attempt.sessionId, since = chosenSoFar();
     const generation = conversationGeneration;
     const pending = failure => generation === conversationGeneration && !options.silentPending
       ? renderHandOffPending(attempt, failure) : { sessionId: sid, pending: true, row: null, actsRow: null };
@@ -2793,7 +2796,7 @@ export function createStewardConversation({
     const title = attempt.title;
     const label = stewardShortTitle(title || sid);
     const row = appendSteward(t('stewardShell.chat.handedOff', { title: label }), '', [], []);
-    focusThread(sid);
+    focusThread(sid, isNextLook(), false, since);   // 新界面：回执晚到也不换掉人后来选的、正在写的那条
     const undoRef = (result && result.undoRef) || null;
     // 只有带着显式回退锚点(新开的那一回合)的递话才给「撤回」:答提问 / 插话落在已有回合里,回退会删错东西。
     if (!handOffRewindTarget(undoRef)) {
@@ -3215,12 +3218,13 @@ export function createStewardConversation({
     place.came(since);
     // W2-1 同款：这一轮里管家自己开／续的线程，追加完就直接展示（收件箱回合尤其需要 ——
     // 用户根本没在跟管家说话，屏幕上得自己把结果摆出来）。
-    let lastStamp = null;
+    let lastStamp = null, begun = 0, asked = 0;   // begun：这一轮从什么时候起。不是这一页问的，没有「交出去时」可记
     for (const message of messages) {
-      if (message && message.role === 'assistant' && message.steward && typeof message.steward === 'object') lastStamp = message.steward;
+      if (message?.role === 'user') asked = Date.parse(message.createdAt);
+      if (message && message.role === 'assistant' && message.steward && typeof message.steward === 'object') { lastStamp = message.steward; begun = asked; }
     }
     const opened = lastStamp ? executedThreadSessionId(lastStamp.actions) : '';
-    if (opened) focusThread(opened, true);
+    if (opened) focusThread(opened, true, false, chosenUntil(begun));
     return rendered;
   }
 

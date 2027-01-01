@@ -64,7 +64,10 @@ const { ok } = t;
     ok(await fx.waitForEval(`!document.querySelector('.look-asked') && [...document.querySelectorAll('#messages .message.assistant')].at(-1)?.innerText.includes('好了，都做完了。') || null`, 150), 'B4 and is answered there');
     await press('首页'); await beside('首页'); await on(`$('promptInput').focus(); return 1`); await fx.enter();
     ok(await fx.waitForEval(`[...document.querySelectorAll('#messages .message.user')].at(-1)?.innerText.includes('给首页的话') || null`, 100) && !(await on(`return $('stewardFeed').innerText.includes('给首页的话')`)) && (await on(`return $('stewardComposerInput').value`)) === '给管家的话', 'B5 sent there it goes to the thread, not to him');
-    for (let i = 0; i < 100 && (await fx.request('GET', '/api/sessions/' + ids['首页'])).json.session.turnSeq <= mine; i++) await sleep(100);
+    const stored = async id => (await fx.request('GET', '/api/sessions/' + id)).json.session, reached = async id => ((await stored(id))?.messages || []).filter(m => m.role === 'user').map(m => [String(m.content).includes('给首页的话'), (m.attachments || []).map(file => file.name).join()].join());
+    for (let i = 0; i < 100 && (await stored(ids['首页'])).turnSeq <= mine; i++) await sleep(100);
+    const sent = [(await stored(ids['首页'])).turnSeq > mine, (await reached(ids['首页'])).at(-1), ...(await Promise.all([reached(ids['翻译']), reached(ids['检查']), reached('steward')])).map(all => all.some(row => row.startsWith('true') || row.includes('草图')))].join();
+    ok(sent === 'true,true,草图.txt,false,false,false' && !(await on(`return $('attachmentTray').textContent.includes('草图')`)), `B5b the thread has it, words and file, and nobody else has (${sent})`);
 
     /* ═════ C Escape ═════ */
     await on(`$('lookShutBtn').click(); return 1`); await beside(''); await on(`document.querySelector('${line('首页')}').focus(); return 1`); await fx.enter(); await beside('首页');
@@ -106,7 +109,7 @@ const { ok } = t;
     await press('首页'); await on(`$('stewardComposerInput').focus(); return 1`); await type('abc'); await beside('首页'); await sleep(200); await type('def');
     ok(await on(`return $('stewardComposerInput').value`) === 'abcdef', 'D6 who writes to him while a thread is read goes on writing');
     await on(`$('lookShutBtn').click(); return 1`); await beside('');
-    await on(`window.fetch = (at, ...rest) => (String(at?.url || at).includes('${ids['翻译']}') ? new Promise(done => setTimeout(done, 9 * 1000)).then(() => window.__real(at, ...rest)) : window.__real(at, ...rest)); return 1`);
+    await on(`window.fetch = (at, ...rest) => (String(at?.url || at).includes('${ids['翻译']}') ? new Promise(done => setTimeout(done, 9e3)).then(() => window.__real(at, ...rest)) : window.__real(at, ...rest)); return 1`);
     await press('翻译'); await sleep(4700); const long = await on(`return [one('.look-coming')?.innerText || '', seen(one('.look-coming')), $('threadNameBtn').innerText.trim()]`), word = await on(`const r = $('lookShutBtn').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`);
     for (const kind of ['mousePressed', 'mouseReleased']) await fx.cdp.send('Input.dispatchMouseEvent', { type: kind, ...word, button: 'left', clickCount: 1 }); await sleep(300);
     ok(long.slice(0, 2).join() === zh['hl.file.loading'] + ',true' && long[2].includes('翻译') && await fx.evaluate(BESIDE) === '' && !(await on(`return one('.look-coming')`)), `D7 a thread that takes long says so, and can be shut with the mouse (${long})`);
@@ -148,6 +151,8 @@ const { ok } = t;
       ok(here === there, `E1 ${width}: as in the workbench (${here === there ? 'the same' : here + ' :: ' + there})`);
       ok(await fx.evaluate(BESIDE) === '' && await on(`return seen($('stewardFeed')) && seen($('stewardComposerInput'))`), `E1b ${width}: over to him, and his talk is there, not the thread`);
     }
+    await fx.resize(1100, 760); await press('旧事二'); await beside('旧事二'); await fx.setLens('classic'); await on(`$('promptInput').focus(); return 1`); await fx.setLens('steward'); await sleep(300);
+    ok(await on(`return $('stewardShell').contains(document.activeElement)`), `E1c from the thread over to him, whom it covered: the keyboard is on his page (${await at()})`); await fx.resize(375, 740); await sleep(200);
     await press('旧事二'); await beside('旧事二');
     await on(`$('lookShutBtn').click(); return 1`); await beside(''); ok(await on(`return seen($('stewardFeed'))`), 'E2 shut on a phone: his talk is there');
     // Its right side covers half of the talk, as in the workbench: what was said stays in sight, and the words above it end where the side begins.

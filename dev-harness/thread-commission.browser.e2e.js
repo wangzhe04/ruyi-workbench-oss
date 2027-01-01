@@ -290,7 +290,7 @@ try {
     },
   }, token);
   const idS = dispatched && dispatched.json && dispatched.json.result && dispatched.json.result.sessionId;
-  ok(Boolean(idS), `A4 管家开出线程（${idS || '失败'}）`);
+  ok(Boolean(idS), `A4 管家开出线程（${idS || '失败 ' + JSON.stringify(dispatched && (dispatched.json || dispatched.status)).slice(0, 500)}）`);
   if (!idS || !idU) throw new Error('thread fixtures unavailable');
 
   // 服务端落盘的那一份 —— 折叠块的判据以【它】为准，不以界面自说为准。

@@ -11,8 +11,9 @@ import { folderName } from './folder-names.js';
 
 // A folder for the thread on the page: in the new look a message waits until the thread has it. For a new task (new-task.js) the thread is made for it. If that could
 // not be done, or another one was opened meanwhile, nothing is changed: the folder was meant for this task, not for all that come.
-function folderForTask({ alsoDefault = false }, choose) {
-  const forTask = !alsoDefault && newTaskOpen(), id = !alsoDefault && isNextLook() && draftId(), work = choose(forTask);
+// thread: the one it is for when that was settled earlier (js/page-drop.js); the page may show another one by now.
+function folderForTask({ alsoDefault = false, thread = '' }, choose) {
+  const forTask = !thread && !alsoDefault && newTaskOpen(), id = !alsoDefault && isNextLook() && (thread || draftId()), work = choose(forTask);
   if (id) choosing(id, work.then(result => result.ok || result.sessionChanged));
   return work;
 }
@@ -160,9 +161,9 @@ function pushRecentWorkspace(p) {
 // 向导走完／跳过之后或选过文件夹之后还在清单里的（例如在设置里加回来的）、老用户一直在里面开线程的，一律不动。已经开在它里面的线程
 // 不受影响 —— 线程自己的工作文件夹（session.cwd）服务端始终放行（03-bridge-guard 的 workspace*Roots）。
 const setWorkspace = (dir, options = {}) => folderForTask(options, forTask => chooseWorkspace(dir, options, forTask));
-async function chooseWorkspace(dir, { alsoDefault = false, replaceHomeDefault = false }, forTask) {
+async function chooseWorkspace(dir, { alsoDefault = false, replaceHomeDefault = false, thread = '' }, forTask) {
   dir = trimFolderPath(dir); if (!dir || !looksAbsolutePath(dir)) return { ok: false, error: t(dir ? 'workspace.pathAbsoluteRequired' : 'workspace.pathRequired') };
-  const target = (alsoDefault ? state.currentSession : await threadForTask())?.id; if (forTask && !target) return { ok: false, error: '' };
+  const target = thread || (alsoDefault ? state.currentSession : await threadForTask())?.id; if (forTask && !target) return { ok: false, error: '' };
   // The folders so far are in the settings: added to an unread list, this one would replace them all, and become the default one.
   try { await settingsRead(); } catch (e) { const error = t('workspace.switch.failed', { reason: apiErrText(e) }); toast(error, 'err'); return { ok: false, error }; }
   // 走查 U1：还没有线程时（首跑引导「用一个专用文件夹」就是这样）选文件夹 = 以后新线程的默认文件夹。

@@ -79,9 +79,9 @@ test('of two folders that fit equally well, the one the user works in is named f
 });
 
 test('the page asks which of two folders it is, and does not offer the first alone', async () => {
-  const source = functionBlock(fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/app.js'), 'utf8'), 'resolveDroppedFolder'); assert.ok(source.length > 300);
-  const drop = async matches => { let said; await new Function('api', 'confirmWorkspaceSwitch', 'chooseWorkspaceMatch', source + ';return resolveDroppedFolder;')(async () => ({ ok: true, matches }),
-    (name, dir) => { said = ['switch?', dir]; }, (name, list) => { said = ['which?', ...list.map(row => row.path)]; })('季度 报表', ['一月']); return said; };
+  const source = functionBlock(fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/page-drop.js'), 'utf8'), 'resolveFolder'); assert.ok(source.length > 300);
+  const drop = async matches => { let said; await new Function('api', 'confirm', 'choose', source + ';return resolveFolder;')(async () => ({ ok: true, matches }),
+    (name, dir) => { said = ['switch?', dir]; }, (name, list) => { said = ['which?', ...list.map(row => row.path)]; })('季度 报表', ['一月'], { thread: 'a' }); return said; };
   assert.deepEqual(await drop([{ path: work, score: 1 }, { path: copy, score: 0.9 }]), ['switch?', work], 'one that fits and one that does not quite');
   assert.deepEqual(await drop([{ path: copy, score: 0.85 }]), ['switch?', copy], 'one alone');
   assert.deepEqual(await drop(both), ['which?', work, copy], 'both are named, the folder in use first');
