@@ -99,7 +99,7 @@ export function mountTalk({ state, api, t, apiErrText, sendPrompt, sayToThread, 
   doc.addEventListener('pointerdown', event => { const mic = micOf(event); swallow = false; if (mic && event.button === 0 && !writes(mic)) down(mic); }, true);
   for (const kind of ['pointerup', 'pointercancel']) globalThis.addEventListener(kind, up, true);
   globalThis.addEventListener('blur', up);
-  doc.addEventListener('keydown', event => { if (event.repeat) return; swallow = false; const mic = micOf(event); if (mic && event.key === ' ' && !writes(mic)) down(mic); }, true);
+  doc.addEventListener('keydown', event => { if (event.repeat || ![' ', 'Enter'].includes(event.key) || !event.target?.closest?.('.composer-voice')) return; swallow = false; const mic = micOf(event); if (mic && event.key === ' ' && !writes(mic)) down(mic); }, true);
   doc.addEventListener('keyup', event => { if (event.key === ' ') up(); }, true);
   doc.addEventListener('contextmenu', event => { if (micOf(event) && (timer || talk.holding)) event.preventDefault(); }, true);
   doc.addEventListener('click', event => {

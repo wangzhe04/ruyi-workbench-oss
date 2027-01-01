@@ -115,3 +115,7 @@ test('whom it is for is written anew when a thread begins to open, and when it d
   await listens($('threadMic')); const name = () => $('promptInput').parentNode.querySelector('.talk-name').textContent; assert.equal(name(), 'A'); const tell = kind => page.document.dispatchEvent(new CustomEvent(kind, { detail: {} }));
   state.openingThread = { id: 'b', row: { id: 'b', title: 'B' } }; tell('ruyi:thread-opening'); assert.equal(name(), 'B'); state.openingThread = null; tell('ruyi:thread-not-created'); assert.equal(name(), 'A');
 });
+
+test('some other key is pressed while the microphone is held: letting go is still no click', async () => {
+  press($('threadMic')); await wait(340); page.fire($('promptInput'), 'keydown', { key: 'Shift' }); await sound(600, 0.08); letGo(); page.fire($('threadMic'), 'click', { button: 0 }); await wait(30); assert.equal(mount.talk.on, false, 'it does not go on listening'); assert.equal(said.length, 1);
+});
