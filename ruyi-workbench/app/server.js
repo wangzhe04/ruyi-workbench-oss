@@ -8343,9 +8343,9 @@ function resolveClaudeLauncher(launcher) {
     if ((Date.now() - hit.at) >= CLAUDEPATH_CACHE_MS) refreshInBackground('launcher:' + p, () => resolveClaudeLauncherAsync(launcher, { force: true }));
     return hit.value;
   }
-  if (bootCliPathProbes?.beforeListen) {
-    // Preserve the configured launcher until its real executable check completes.
-    // This is only a boot view; post-listen config reads wait for the async check.
+  if (bootCliPathProbes) {
+    // A running server never starts the check here. Preserve the configured launcher until its real
+    // executable check completes; config reads that follow wait for the async check.
     rememberClaudeLauncher(p, launcher);
     queueBootCliPathProbe(() => resolveClaudeLauncherAsync(launcher, { force: true }));
     return launcher;
@@ -8509,6 +8509,7 @@ function invalidateClaudePathCache() { _claudePathProbe = null; _cliProbeGenerat
 // 服务在跑时的「重新找一遍」:找的途中别人照旧拿到上一次的结果,找完换上。清成 null 会让下一次读配置同步地起一轮 CLI。
 async function redetectClaudePath() {
   const generation = ++_cliProbeGeneration;
+  if (_claudePathProbe) _claudePathProbe.at = Date.now();   // 找的途中不再另起一趟过期重探
   const value = await detectClaudePathUncachedAsync();
   if (generation === _cliProbeGeneration) _claudePathProbe = { at: Date.now(), value };
 }
@@ -9283,10 +9284,11 @@ function ensureDesktopMcpWarm(config) {
     .then(detected => { desktopMcpWarmInFlight = null; return detected; });
   return desktopMcpWarmInFlight;
 }
-// 要用桌面条目的请求／回合走这里:还一次都没找完才等;找过(哪怕记忆期过了)就用上一次的答案,后台那一趟照样去找。
+// 要用桌面条目的请求／回合走这里:还没找到过才等;找到过(哪怕记忆期过了)就用上一次的答案,后台那一趟照样去找。
 async function awaitDesktopMcpKnown(config) {
   if (!desktopMcpAutodetectWanted(config)) return;
-  if (bootCliPathProbes) { detectDesktopMcp(); if (!desktopMcpCacheMissed) return; }
+  // 上一次找到了就用它;上一次没找到而记忆期已过,要等这一趟(刚装好的不能再报一遍「没有」;记忆期内这一问不花时间)。
+  if (bootCliPathProbes && detectDesktopMcp()) return;
   await ensureDesktopMcpWarm(config);
 }
 // 128f-③(48 号文 §2-c):「桌面组件的 Python 探测此刻还在飞吗」—— 不另写一套判据,就用同一个 detectDesktopMcp()
@@ -68572,7 +68574,9 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 现在清单在下面的写锁里取现值来拼。只认这五个字段(都不是密钥、不是地址),它是请求级信号,不落盘。
   const change = body.providerChange && typeof body.providerChange === 'object' && !Array.isArray(body.providers) ? body.providerChange : null;
   delete body.providerChange;
-  // 新填的启动器是 npm 垫片时,换真身要起一次 claude.exe:在写锁和归一化之前异步做完,归一化里就只读记忆表。
+  // 改到 Claude Code 的几项时先异步重找一遍;新填的启动器是 npm 垫片时换真身也在这里做完。都放在写锁之前:
+  // 放在落盘之后,慢的这一次会在别的保存之后才往 Claude Code 的设置里推旧值。
+  if (['agentCliType', 'claudePath', 'useClaudeCode'].some(k => Object.hasOwn(body, k))) await refreshAgentCliPaths();
   if (typeof body.claudePath === 'string' && body.claudePath) await resolveClaudeLauncherAsync(body.claudePath);
   if (['privacyModeV1', 'privacyTechnicalV1', 'privacyRulesV1', 'privacyRuleOverridesV1', 'privacyPolicyRecoveryRequiredV1', 'credentialEncryptionV1'].some(key => Object.hasOwn(body, key))) {
     throw Object.assign(new Error('Use the dedicated privacy settings endpoint.'), { code: 'privacy.dedicated_settings_required', statusCode: 409 });
@@ -68739,9 +68743,6 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 的队列 —— 仲裁器每次唤醒都重读配置(不缓存),但唤醒本身只由「入队/释放/插队」触发,没有这一行
   // 的话调大上限要等下一条线程跑完才生效。队列为空(含管家关着)时是无操作。
   if (typeof StewardHooks.arbiterRefresh === 'function') { try { StewardHooks.arbiterRefresh(); } catch { /* best-effort */ } }
-  if (body && ['agentCliType', 'claudePath', 'useClaudeCode'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
-    await refreshAgentCliPaths();
-  }
   // v1.4.3: keep ~/.claude/ in sync — settings.json + agent roles + MCP servers
   const claudeBack = next.useClaudeCode === true && current.useClaudeCode === false;   // from now on its own settings follow again
   if (body && (claudeBack || Object.prototype.hasOwnProperty.call(body, 'permissionMode') || Object.prototype.hasOwnProperty.call(body, 'model') || Object.prototype.hasOwnProperty.call(body, 'thinkingBudget') || Object.prototype.hasOwnProperty.call(body, 'appendSystemPrompt'))) {
@@ -101140,6 +101141,7 @@ const INTEGRATION_TOOL_HANDLERS = {
       // 读盘上最新配置而不是 ctx.config(回合起点的快照):同一回合里 mcp_configure 刚 upsert 的连接器,mcp_list 要看得到。
       const cfg = await readConfig();
       const selection = (await policySessionFor(ctx))?.mcpServers;
+      await awaitDesktopMcpKnown(cfg);
       const servers = safeMcpInventory(cfg).filter(s => !Array.isArray(selection) || selection.includes(s.id));
       const disabled = (Array.isArray(cfg.externalMcpServers) ? cfg.externalMcpServers : []).filter(s => s && s.enabled === false && (!Array.isArray(selection) || selection.includes(s.id))).map(s => ({ id: s.id, label: s.label || s.id }));
       return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 只改送来的字段,停用的仍然停用。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,

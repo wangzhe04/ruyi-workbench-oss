@@ -34,8 +34,19 @@ fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
   configSchema: 13, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false,
   desktopMcp: { enabled: true, command: '', args: [], cwd: '', autodetect: true },
 }));
-const CLI = path.join(BIN, process.platform === 'win32' ? 'claude-new.cmd' : 'claude-new.sh');
-fs.writeFileSync(CLI, process.platform === 'win32' ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+// npm 装的 Claude Code 在 Windows 上是一个 claude.cmd 垫片,真身 claude.exe 在旁边的 node_modules 里。
+function npmShim(name) {
+  const dir = path.join(BIN, name);
+  fs.mkdirSync(dir, { recursive: true });
+  if (process.platform !== 'win32') { const file = path.join(dir, 'claude.sh'); fs.writeFileSync(file, '#!/bin/sh\nexit 0\n', { mode: 0o755 }); return file; }
+  const real = path.join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+  fs.mkdirSync(path.dirname(real), { recursive: true });
+  try { fs.linkSync(process.execPath, real); } catch { fs.copyFileSync(process.execPath, real); }
+  const file = path.join(dir, 'claude.cmd');
+  fs.writeFileSync(file, '@exit /b 0\r\n');
+  return file;
+}
+const CLI = npmShim('saved');
 const rows = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
 
 (async () => {
@@ -73,9 +84,9 @@ const rows = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map(
     ok(answers.every(a => a.status === 200), `N1 动作记录、角色、连接器都等到了答案(${answers.map(a => a.status + '/' + a.ms + 'ms').join(' ')})`);
     const probes = rows().filter(r => r.kind === 'python-probe');
     const perCandidate = new Map();
-    for (const probe of probes) perCandidate.set(probe.command, (perCandidate.get(probe.command) || 0) + 1);
-    // 一趟查找里每个候选起一次;合成根与仓库自带的桌面组件各是一处,所以同一个程序最多两次。
-    ok(probes.length > 0 && Math.max(...perCandidate.values()) <= 2, `N2 几个请求共用一趟查找(${JSON.stringify([...perCandidate.values()])})`);
+    for (const probe of probes) { const key = probe.cwd + '|' + probe.command; perCandidate.set(key, (perCandidate.get(key) || 0) + 1); }
+    // 一趟查找里,每一处桌面组件根的每个候选只起一次。
+    ok(probes.length > 0 && Math.max(...perCandidate.values()) === 1, `N2 几个请求共用一趟查找(${JSON.stringify([...perCandidate.values()])})`);
 
     await new Promise(resolve => { child.once('message', resolve); child.send({ advanceMs: 11 * 60000 }); });
     for (const name of fs.readdirSync(TMP)) if (name.startsWith('ruyi-desktop-python')) fs.rmSync(path.join(TMP, name));
@@ -87,6 +98,12 @@ const rows = () => fs.readFileSync(LOG, 'utf8').split('\n').filter(Boolean).map(
     const saved = await call('POST', '/api/config', { claudePath: CLI, agentCliType: 'claude' });
     await call('GET', '/api/status');
     ok(saved.status === 200, `N4 改 Claude Code 路径保存成功(${saved.status})`);
+    // 服务没经手的改动(手改配置、换回备份):读到一个没见过的垫片,也不当场起它的真身。
+    const stored = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
+    fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ ...stored, claudePath: npmShim('by-hand') }));
+    await sleep(2500);   // 刚改过的配置文件不进读缓存
+    const reread = await call('GET', '/api/status');
+    ok(reread.status === 200 && reread.text.includes('by-hand'), `N4 手改过的启动器读得到(${reread.status})`);
     const sync = rows().filter(r => r.kind === 'sync' && !/(^|[\\/])reg(\.exe)?$/i.test(r.command));
     ok(sync.length === 0, `N5 服务里没有同步起进程(${JSON.stringify(sync.slice(0, 4))})`);
   } catch (error) {

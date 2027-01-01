@@ -16,7 +16,7 @@ if (log) {
   }
   const realExecFile = cp.execFile;
   cp.execFile = function (command, args, ...rest) {
-    if (Array.isArray(args) && args.includes('-c') && args.includes('utf8')) note({ kind: 'python-probe', command: String(command) });
+    if (Array.isArray(args) && args.includes('-c') && args.includes('utf8')) note({ kind: 'python-probe', command: String(command), cwd: String((rest[0] && rest[0].cwd) || '') });
     return realExecFile.call(this, command, args, ...rest);
   };
   let offset = 0;

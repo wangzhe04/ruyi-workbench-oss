@@ -3091,9 +3091,9 @@ function resolveClaudeLauncher(launcher) {
     if ((Date.now() - hit.at) >= CLAUDEPATH_CACHE_MS) refreshInBackground('launcher:' + p, () => resolveClaudeLauncherAsync(launcher, { force: true }));
     return hit.value;
   }
-  if (bootCliPathProbes?.beforeListen) {
-    // Preserve the configured launcher until its real executable check completes.
-    // This is only a boot view; post-listen config reads wait for the async check.
+  if (bootCliPathProbes) {
+    // A running server never starts the check here. Preserve the configured launcher until its real
+    // executable check completes; config reads that follow wait for the async check.
     rememberClaudeLauncher(p, launcher);
     queueBootCliPathProbe(() => resolveClaudeLauncherAsync(launcher, { force: true }));
     return launcher;
@@ -3257,6 +3257,7 @@ function invalidateClaudePathCache() { _claudePathProbe = null; _cliProbeGenerat
 // 服务在跑时的「重新找一遍」:找的途中别人照旧拿到上一次的结果,找完换上。清成 null 会让下一次读配置同步地起一轮 CLI。
 async function redetectClaudePath() {
   const generation = ++_cliProbeGeneration;
+  if (_claudePathProbe) _claudePathProbe.at = Date.now();   // 找的途中不再另起一趟过期重探
   const value = await detectClaudePathUncachedAsync();
   if (generation === _cliProbeGeneration) _claudePathProbe = { at: Date.now(), value };
 }
@@ -4031,10 +4032,11 @@ function ensureDesktopMcpWarm(config) {
     .then(detected => { desktopMcpWarmInFlight = null; return detected; });
   return desktopMcpWarmInFlight;
 }
-// 要用桌面条目的请求／回合走这里:还一次都没找完才等;找过(哪怕记忆期过了)就用上一次的答案,后台那一趟照样去找。
+// 要用桌面条目的请求／回合走这里:还没找到过才等;找到过(哪怕记忆期过了)就用上一次的答案,后台那一趟照样去找。
 async function awaitDesktopMcpKnown(config) {
   if (!desktopMcpAutodetectWanted(config)) return;
-  if (bootCliPathProbes) { detectDesktopMcp(); if (!desktopMcpCacheMissed) return; }
+  // 上一次找到了就用它;上一次没找到而记忆期已过,要等这一趟(刚装好的不能再报一遍「没有」;记忆期内这一问不花时间)。
+  if (bootCliPathProbes && detectDesktopMcp()) return;
   await ensureDesktopMcpWarm(config);
 }
 // 128f-③(48 号文 §2-c):「桌面组件的 Python 探测此刻还在飞吗」—— 不另写一套判据,就用同一个 detectDesktopMcp()
