@@ -467,7 +467,7 @@ shell uses a tray balloon.
 
 **Settings → Steward.** The steward is a conversational view (section 4): you say one sentence and it dispatches the
 work to threads and reports back. **It is on from the factory** (a new install lands in the steward view). The page
-has eight groups from top to bottom:
+has these groups from top to bottom:
 
 - **Steward switch**: "Turn the steward on", "Switch to the steward view" and "Stop the steward". Turning the switch
   off stops the steward at once and leaves no background activity; if you are in the steward view at that moment you
@@ -475,7 +475,10 @@ has eight groups from top to bottom:
   turns; threads already running carry on under their own permission.
 - **Steward persona**: a name and a tone preference. It changes only how the steward speaks, never permissions or
   discipline.
-- **What the steward may do on its own**: retry once after a failure, resume after a restart, hand off within a
+- **Steward's rights** (4.0, new look): one table with three levels, Careful, As now and Free hand. As now is the
+  default. Each cell says what the steward does at that level, and below it stands what always needs your yes. See
+  section 9, "Three levels of the steward's rights".
+- **What the steward may do on its own** (in the new look under "Adjust one by one"): retry once after a failure, resume after a restart, hand off within a
   task, open a new thread when needed, keep an unfinished thread going on its own, answer a thread's question for you
   while you are away, decide where a due scheduled task runs, and approve a permanently exempt action under its rules (the
   last three: section 9). This list covers what the steward does on its own initiative; anything left unticked is only
@@ -844,7 +847,52 @@ this card needs have not been checked".
 application). **Unclassified does not mean unavailable** — it runs perfectly well, it simply never appears in a
 service row.
 
+### Three levels of the steward's rights
+
+Settings → **Steward** → **Steward's rights** (4.0, new look). The default is **As now**.
+
+- **Careful**: what you ask for is done. What the steward wants to do by itself, and also approving a thread's request,
+  changing a thread's folder, changing settings and letting a thread do more, becomes a button for you. Everything under
+  "Adjust one by one" is off and cannot be pressed.
+- **As now**: the same as before. The next two parts describe this level.
+- **Free hand**: when a thread stops to ask, the steward says yes for you, also for threads that ask at every step, and
+  whether you are there or not. It answers a thread's questions without needing grounds, and it changes a thread's folder
+  and the settings (not rights and connectors) without asking first. Afterwards it tells you in one line of its answer and writes it into the action
+  log, with the way back where there is one. Everything under "Adjust one by one" is on, and you can switch off single items.
+
+Going to Free hand asks you once. Going back does not. **Only you can change this.** The steward cannot, and neither can a
+button that it offers.
+
+**What always needs your yes, at every level:**
+
+- What cannot be brought back: emptying the trash, deleting outside the thread's folder, a forced push, deleting a
+  repository or a database, formatting. Also shutting down and changes to the registry.
+- Mail, and messages sent through a connector.
+- Payments and paid generation.
+- Reading passwords and keys, signing in and changing accounts, switching off a protection such as the firewall or the
+  check of certificates.
+- A command that cannot be read whole.
+- The steward's own rights, and switching a thread to "Never asks".
+- While you are away: creating, deleting or running a scheduled task early.
+
+This is about a step that a thread stops to ask about: the steward does not press it for you. A thread on "Asks before risky
+steps" reads a key file without stopping, and one on "Never asks" never stops; then nobody is asked. It goes by how a command
+is written, and some ways of writing are not recognized.
+
+**What a web page, a file, a mail or a thread says is never taken for your instruction, and never gives the steward more
+rights.** At Free hand:
+
+- Once the steward has read a web page or a file, it asks you in that turn before anything that cannot be undone, and before
+  answering a question, remembering something or creating a scheduled task.
+- Once a thread has read a web page, it needs your yes to delete, push, send, go online, install or close programs.
+- Once the steward has read what such a thread wrote, the same steps of other threads need your yes as well.
+
+At Free hand the steward also says yes to `git push`, to publishing a package and to requests that go out. If you do not want
+that, untick "Let the steward approve some requests under its rules" under "Adjust one by one"; the rest stays as it is.
+
 ### What the steward does directly and what needs your click
+
+This part and the next describe the level "As now".
 
 | Action | You clearly asked for it in your message | The steward's own idea |
 |---|---|---|
@@ -905,7 +953,8 @@ that button for you within the rules**, so a scheduled task does not sit blocked
    `& ('shut' + 'down')`, which spell a keyword out at run time. The rules cannot tell what such a command really
    runs, so it always waits for you.
 7. For a **delete-data** match, the deletion target must be a **relative path**. A drive letter (`C:\`), a
-   leading `/`, `~`, `$env:`, or `%VARIABLE%` all send it to you.
+   leading `/`, `~`, `$env:`, or `%VARIABLE%` all send it to you, and so does a path that leaves the thread's folder with
+   `..` or another drive, or a command that says it runs in another folder.
 8. The steward **wrote down a reason** (no reason, no approval).
 9. When the thread **read a web page** this turn (or last turn, with no message from you since), anything
    **outbound**, **push-to-remote** or **reaching the internet** is never delegated — deleting files or installing
@@ -916,7 +965,7 @@ that button for you within the rules**, so a scheduled task does not sit blocked
 **What it will never approve for you** (floor items; any profile, any condition): payments, purchases, and
 transfers; formatting and partitioning; shutdown, restart, and boot-entry changes; registry and firewall changes;
 scheduled tasks, system services, execution-policy and Defender-exclusion changes (system changes that "stay once installed"); registering an MCP server; tools whose very name means sending a message, plus `sendmail`; and any command that
-takes `/`, `C:\`, or your home directory as its deletion target. It also never approves reading secret files in the Ruyi data folder, a network tool that
+takes `/`, `C:\`, or your home directory as its deletion target. Since 4.0 also: a forced push and deleting a remote branch, emptying the trash, deleting repositories, clusters, databases or backups, reading passwords and keys, signing in and changing accounts, and switching off protections such as the firewall, the check of certificates or commit checks. It also never approves reading secret files in the Ruyi data folder, a network tool that
 addresses this computer or the intranet, or a paid generation job. A networked request that looks like it carries a payload
 (a very long query string, a long encoded run) asks first at every level except Fully automatic; the steward does not
 approve it, and sub-agents are refused.

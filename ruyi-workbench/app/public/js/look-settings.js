@@ -7,12 +7,13 @@ import { LOOK_EVENT, isNextLook } from './look.js';
 import { createMoves } from './look-moves.js';
 import { settingsLines } from './look-settings-lines.js';
 import { modelTable } from './model-table.js';
+import { rightsTable } from './steward-rights.js';
 import { findSettings } from './look-settings-search.js';
 
 const lines = [
   ['services', 'look.settings.services', [['settings.providers', 'providers'], ['settings.models.title', 'models', 'cfgMainProvider'], ['settings.steward.threadModels.fastModel', 'models', 'cfgStewardFastProviderId']]],
   ['ask', 'look.settings.ask', [['settings.security.waitTitle', 'security', 'cfgPermissionTimeout']], '#cfgStewardGroupPermission'],
-  ['steward', 'settings.steward.tab', [['settings.steward.group.auto', 'steward', 'cfgStewardGroupAuto'], ['settings.limits.tab', 'limits']], '#cfgStewardGroupPower > label, #cfgStewardStopBtn'],
+  ['steward', 'settings.steward.tab', [['settings.steward.group.rights', 'steward', 'cfgStewardRights'], ['settings.steward.rights.single', 'steward', 'cfgStewardGroupAuto'], ['settings.limits.tab', 'limits']], '#cfgStewardGroupPower > label, #cfgStewardStopBtn'],
   ['reminders', 'look.knock.reminder', [], '#settingsFoldReminders .notify-settings'],
   ['style', 'look.settings.style', [['settings.catalog.instructions.title', 'basic', 'setcat_appendSystemPrompt'], ['settings.steward.group.persona', 'steward', 'cfgStewardPersonaStyle']]],
   ['folders', 'look.settings.folders', [['settings.defaultWorkspace', 'basic', 'workspaceInput'], ['settings.workspacePerm.add', 'basic', 'workspaceAddInput']]],
@@ -263,8 +264,8 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh, sa
     const after = [...results.children].map(node => node.textContent).join('\0');
     (after === before && results.children[active] || search).focus();
   }
-  const table = modelTable({ visit, state, save });
-  const repaint = () => { named(); paint(); refreshResults(); table(); };
+  const table = modelTable({ visit, state, save }), rights = rightsTable({ visit, state, save });
+  const repaint = () => { named(); paint(); refreshResults(); table(); void rights(); };
   listen(modal, 'settings:panels', () => { panels(); body.scrollTop = 0; });   // another page begins at its title
   listen(document, CONFIG_CHANGED_EVENT, event => {
     const lang = state.config?.locale;

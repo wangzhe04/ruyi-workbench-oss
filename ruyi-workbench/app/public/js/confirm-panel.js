@@ -117,6 +117,8 @@ export const CONFIRM_TEXT = Object.freeze({
   revertFileModify: Object.freeze({ titleKey: 'changes.revert.confirmTitle', bodyKey: 'changes.revert.confirm', okKey: 'changes.revert', cancelKey: 'common.cancel' }),
   revertFileUnclear: Object.freeze({ titleKey: 'changes.revert.confirmTitle', bodyKey: 'changes.revert.confirm.unclear', okKey: 'changes.revert', cancelKey: 'common.cancel' }),
   revertFileDelete: Object.freeze({ titleKey: 'changes.revert.confirmTitle', bodyKey: 'changes.revert.confirm.delete', okKey: 'changes.revert', cancelKey: 'common.cancel' }),
+  // 4.0: the steward gets a free hand (js/steward-rights.js). What he does then, and what still comes to the person.
+  stewardFreeHand: Object.freeze({ titleKey: 'settings.steward.rights.freeTitle', bodyKey: '', listKeys: Object.freeze(['settings.steward.rights.freeDoes', 'settings.steward.rights.freeStill']), okKey: 'settings.steward.rights.freeOk', cancelKey: 'common.cancel' }),
   // 权限切「全自动」：chips 菜单内与设置页两处共用（那两处保持就地形态，理由见各自文件）。
   permissionAuto: Object.freeze({
     titleKey: 'stewardShell.permission.confirmTitle',

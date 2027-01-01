@@ -1221,6 +1221,9 @@ test('on the English page a button says what it really does, and the words of th
       row('steward_decide', { action: 'allow' }, { ok: true, exemptDelegation: { categories: ['delete_data', 'outbound_send'], labels: ['删除数据', '对外发送'] } }, { label: '代批「删除数据」「对外发送」 · 线程「Backup」', about: 'Backup' })] });
     assert.match(receipts[0], /Done: Deny /); assert.match(receipts[1], /Done: Stop /); assert.match(receipts[2], /Delete this scheduled task/); assert.doesNotMatch(receipts[2], /Deleted/);
     assert.match(receipts[3], /Approved for you: .+, .+ · thread “Backup”/); assert.doesNotMatch(receipts[3], /\p{Script=Han}/u);
+    // 4.0: what he did by himself with a free hand, in the language of the page.
+    const { receipts: himself } = await drawn({ actions: [row('steward_decide', { action: 'allow' }, { ok: true, byHimself: 'allow' }, { label: '替你同意了一步 · 线程「Backup」', about: 'Backup' }), row('steward_thread_continue', {}, { ok: true, byHimself: 'answer' }, { label: '替你答了一个问题 · 线程「Backup」' }), row('steward_thread_workspace', {}, { ok: true, byHimself: 'folder' }, { label: '换了文件夹' })] });
+    assert.match(himself[0], /Said yes to one step for you · thread “Backup”/); assert.match(himself[1], /Answered a question for you · thread “Backup”/); assert.match(himself[2], /Changed the folder/); assert.doesNotMatch(himself.join(), /\p{Script=Han}/u);
     // A receipt about the permission says what was changed; one from before the thread's name was sent along still names it.
     const { receipts: more } = await drawn({ actions: [row('steward_thread_permission', { sessionId: 'sess_T', capabilities: { watch: false } }, { ok: true }), row('steward_thread_permission', { sessionId: 'sess_T', permissionMode: 'plan' }, { ok: true }),
       { tool: 'steward_decide', args: { action: 'allow' }, label: '代批「删除数据」 · 线程「Backup」', result: { ok: true, exemptDelegation: { categories: ['delete_data'], labels: ['删除数据'] } } }] });

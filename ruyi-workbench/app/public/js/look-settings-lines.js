@@ -3,6 +3,7 @@
 import { agentCliMeta } from './agent-cli-registry.js';
 import { chatProviders, fileBasename } from './util.js';
 import { healthSummaryText } from './health-i18n.js';
+import { stewardRightsLevel } from './steward-rights.js';
 import { activeCliRoute, judgesItself, permissionLabelKey, resolveEngineRoute, saidForGood, together } from './steward-chips.js';
 
 // Only saved choices belong here. In particular the engine for a new thread can be the last one used,
@@ -45,7 +46,7 @@ export function settingsLines(config, status, { t, tCount, getLocale, notificati
       saidForGood(c, route) && t('look.rights.waived'),
     ]),
     steward: typeof c.stewardEnabledV1 !== 'boolean' ? loading : !c.stewardEnabledV1 ? t('look.settings.off')
-      : stopped ? t('settings.steward.stateStopped') : t(c.stewardExemptDelegationV1 === false ? 'look.settings.on' : 'look.settings.delegate'),
+      : stopped ? t('settings.steward.stateStopped') : t(stewardRightsLevel(c) !== 'usual' ? `look.settings.rights.${stewardRightsLevel(c)}` : c.stewardExemptDelegationV1 === false ? 'look.settings.on' : 'look.settings.delegate'),
     reminders: notification || loading,
     style: c.outputStyle ? t(c.outputStyle === 'concise' ? 'look.settings.concise' : 'look.settings.detailed') : loading,
     folders: !Array.isArray(c.workspaces) ? loading : !folder ? t('settings.workspacePerm.empty')

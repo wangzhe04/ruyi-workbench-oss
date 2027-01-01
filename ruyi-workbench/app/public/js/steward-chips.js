@@ -38,6 +38,7 @@ import { popover, closePopover } from './popover.js';
 import { apiErrorInfo, apiErrText } from './net.js';
 import { createApiErrorPresenter } from './api-error-i18n.js';   // 走查 S-05：失败回执取人话（api() 抛的是整段 JSON／「Failed to fetch」），不再 String(error.message) 直落
 import { privacyFailure } from './privacy-failure.js';
+import { stewardSwitchesNow } from './steward-rights.js';
 import { getLocale } from './i18n.js';
 import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
@@ -192,7 +193,7 @@ export function otherKindSays(mode, config, state, session) {
   return cliThere(config, state, session) ? 'look.rights.everywhere.self' : '';
 }
 // He answers a thread's questions when that is allowed (13k stewardAnswerGate); at the two levels that ask least this is said beforehand, and only then.
-export const answers = (session, config) => config?.stewardEnabledV1 === true && config?.stewardAutoActions?.answer === true && session?.stewardWatch !== false;
+export const answers = (session, config) => config?.stewardEnabledV1 === true && stewardSwitchesNow(config).answer === true && session?.stewardWatch !== false;
 // Keep the exception in both layouts when existing threads use Claude Code.
 export function questionSays(spec, mode, config, state) {
   const keys = confirmSays(spec, answers(null, config));
