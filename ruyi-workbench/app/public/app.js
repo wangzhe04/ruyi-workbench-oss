@@ -50,7 +50,7 @@ async function moved({ sessionId, cwd }, from) {   // a thread that waited for i
   if (state.currentSession?.id !== from) return; if (sessionId !== from) return state.openingThread || threadOnItsWay() || threadBeingCreated() ? undefined : openSession(sessionId);   // the person may look at another thread by now, or have chosen one
   state.currentSession.cwd = cwd; paintSessionMeta($('sessionMeta'), state.currentSession); renderWorkspacePicker(); }
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
-import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLook } from './js/look.js'; import { NEW_TASK, bindNewTask, choicesSaved, createNewTask, draftId } from './js/new-task.js'; import { openerOf } from './js/look-fresh.js'; import { bindPageMarks } from './js/page-marks.js'; import { USAGE_EVENT } from './js/look-places.js'; import { bindTalk, stopsApart } from './js/look-talk.js'; // 121-K4
+import { createAppFrame } from './js/app-frame.js'; import { bindLook, isNextLook } from './js/look.js'; import { stewardInSight, threadBeside } from './js/beside.js'; import { NEW_TASK, bindNewTask, choicesSaved, createNewTask, draftId } from './js/new-task.js'; import { openerOf } from './js/look-fresh.js'; import { bindPageMarks } from './js/page-marks.js'; import { USAGE_EVENT } from './js/look-places.js'; import { bindTalk, stopsApart } from './js/look-talk.js'; // 121-K4
 import { createBootData, createBootFailure } from './js/boot-failure.js'; import { createPageStart } from './js/page-start.js'; import { createEscStop } from './js/esc-stop.js'; import { bindDesktopHands } from './js/desktop-hands.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
 import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
@@ -769,7 +769,7 @@ function chooseWorkspaceMatch(name, matches) {
 // file list when the entry API is unavailable (older/edge browsers).
 async function handleDrop(e) {
   // 在异步读取文件条目之前确定托盘，切换视角不能把文件转投到另一个输入框。
-  const attach = document.documentElement.getAttribute('data-shell-mode') !== 'steward' ? uploadFiles
+  const attach = document.documentElement.getAttribute('data-shell-mode') !== 'steward' || e.target?.closest?.('.app-shell') ? uploadFiles
     : e.target?.closest?.('#stewardDrawer') ? stewardShellDomain.drawer.addFiles : stewardShellDomain.composer.addFiles;
   const items = e.dataTransfer && e.dataTransfer.items ? [...e.dataTransfer.items] : [];
   const entries = items.map(item => ({ item, entry: item.webkitGetAsEntry?.() })).filter(pair => pair.entry);
@@ -945,7 +945,7 @@ const stewardShellDomain = createStewardShellDomain({
     updateContextMeter();
     if (state.status) renderStatusLine();
   },
-  removeThreads: async ids => { const gone = []; for (const id of ids) if (await removeSession(id, true)) gone.push(id); await afterRemoval(); return gone; },   // several at once (js/rail-pick.js)
+  removeThreads: async threads => { const gone = [], stays = []; for (const { id, turnSeq } of threads) { const got = await removeSession(id, { many: true, resting: true, turnSeq }); if (got === true) gone.push(id); else stays.push({ id, reason: got }); } await afterRemoval().catch(() => {}); return { gone, stays }; },   // several at once (js/rail-pick.js)
   searchState: () => sessionSearchSnapshot(), // 121-K4：左栏搜索（Ctrl+K）读 113b 的结果快照
   saveConfigPartial, openSettingsTab: (tab, providerId = '') => (tab === 'providers' ? openProviderKey(providerId) : (openModal('settingsModal'), switchSettingsTab(tab || 'steward', true))), // 117e
   // 117s-C（走查⑦「输出要支持 markdown、制图」）：全仓唯一的 markdown＋XSS 净化路径（trusted innerHTML
@@ -1046,7 +1046,7 @@ function bindEvents() {
   // 122-L1b · U05 走查抓到的那一条（36 号文 §2.14）：跳转链接把焦点直送【当前视角】的输入框。
   // 两个视角各有自己的输入框，判据只读 data-shell-mode（属性是唯一状态源，本处不写它）。
   { const skip = $('skipToComposer'); if (skip) skip.onclick = () => {
-    const steward = document.documentElement.getAttribute('data-shell-mode') === 'steward';
+    const steward = stewardInSight();
     const box = $(steward ? 'stewardComposerInput' : 'promptInput');
     if (box) { try { box.scrollIntoView({ block: 'nearest' }); } catch { /* 老宿主没有它 */ } box.focus(); }
   }; }
@@ -1082,7 +1082,7 @@ function bindEvents() {
 
   // composer
   const ta = $('promptInput');
-  ta.addEventListener('input', () => { composerEditSequence++; growTyped(ta); updateSendBtn(true); }); stewardShellDomain.drawer.connectThread({ drawMemory: renderMemoryProposalResult, drafts, trayAt, filesGone, errText: apiErrText, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
+  ta.addEventListener('input', () => { composerEditSequence++; growTyped(ta); updateSendBtn(true); }); stewardShellDomain.connectThread({ drawMemory: renderMemoryProposalResult, drafts, trayAt, filesGone, errText: apiErrText, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); pageStart.sendTyped(); }
   });
@@ -1192,7 +1192,7 @@ function bindEvents() {
       else if (escapePrompt()) { /* 用掉了 */ }
       else if (isNextLook() && $('lookWorkBack')?.getClientRects().length) $('lookWorkBack').click();
       else if (exitRightFullscreen()) { /* 已退出全屏 */ }
-      else if (isNextLook() && $('lookShutBtn')?.getClientRects().length) $('lookShutBtn').click();
+      else if (isNextLook() && $('lookShutBtn')?.getClientRects().length && (!threadBeside() || document.querySelector('.app-shell.tools-open'))) $('lookShutBtn').click();   // the thread itself: js/thread-beside.js
       else if (document.querySelector('.app-shell').classList.contains('tools-open')) closeToolDrawer();   // A5: narrow-screen tool drawer
       // 焦点在别的输入框(左栏搜索、设置里的文本框……)里按 Esc 是「退出这个框」,不该顺手把正在跑的回合停掉;
       // 只有焦点不在任何输入类控件、或就在对话输入框 #promptInput 上时才轮到停止（js/esc-stop.js：说一句，再按一次才停）。

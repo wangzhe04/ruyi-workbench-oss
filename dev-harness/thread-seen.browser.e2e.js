@@ -19,7 +19,7 @@ const path = require('path');
 const { CdpClient, request, sleep } = require('./lib/browser-fixture');
 const { switchLens } = require('./lib/switch-lens');
 const { createRunner } = require('./lib/harness');
-const { LINES, openNextLookPage } = require('./lib/next-look-page');
+const { BESIDE, LINES, openNextLookPage } = require('./lib/next-look-page');
 
 const t = createRunner('THREAD SEEN BROWSER');
 const { ok } = t;
@@ -75,7 +75,7 @@ const { ok } = t;
     /* ═════ C the view of the steward ═════ */
     await press(fx, '独自一条');
     ok(await until(async () => (await head('独自一条')).seenTurnSeq === 1 && await bold(fx) === '' && await bold(two) === ''), `C1 a line pressed there: the thread stands on the right, and the line says so at once, in both windows (${await bold(fx)} | ${await bold(two)})`);
-    ok(await fx.evaluate(`document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`), 'C2 it was seen on the right side, which is in sight');
+    ok(await fx.evaluate(BESIDE) === ids['独自一条'], 'C2 it was seen on the right side, which is in sight');
 
     /* ═════ D open, and behind one's back ═════ */
     await run('独自一条', 'late');
@@ -137,7 +137,7 @@ const { ok } = t;
       ok(await stays(at), `${letter}2 pressed again, and the talk is on its way: still news (${await seenAt('旧事二')}/${at}, ${await bold(view)})`);
       await view.evaluate('window.letGo(), true');
       ok(await until(async () => await seenAt('旧事二') === at && !(await bold(view)).includes('旧事二')), `${letter}3 it is there: seen (${await seenAt('旧事二')}/${at}, ${await bold(view)})`);
-      await reads(view, '旧事二', 'come'); await press(view, '独自一条'); await until(() => view.evaluate(`window.state.currentSession?.id === '${ids['独自一条']}' || document.getElementById('stewardDrawer').dataset.sessionId === '${ids['独自一条']}'`));
+      await reads(view, '旧事二', 'come'); await press(view, '独自一条'); await until(() => view.evaluate(`window.state.currentSession?.id === '${ids['独自一条']}' `));
     }
     /* ═════ O a round that the open talk has missed ═════ */
     await press(two, '旧事一'); await until(() => two.evaluate(`window.state.currentSession?.id === '${ids['旧事一']}'`)); await sleep(500);
@@ -152,9 +152,9 @@ const { ok } = t;
       await press(view, '旧事二'); await running;
       ok(await until(async () => await seenAt('旧事二') === at && !(await bold(view)).includes('旧事二')), `${letter}1 opened while it runs, and it finishes there: seen (${await seenAt('旧事二')}/${at}, ${await bold(view)})`);
       if (view === fx) {
-        await click(fx, '#stewardDrawerPages [data-page="changes"]'); at = await round('旧事二');
-        ok(await stays(at), `Q2 finished while "changes" covers the talk: news (${await seenAt('旧事二')}/${at}, ${await bold(fx)})`);
-        await click(fx, '#stewardDrawerPages [data-page="overview"]');
+        await click(fx, '#lookResultBtn'); at = await round('旧事二');
+        ok(await stays(at), `Q2 finished while what came of it covers the talk: news (${await seenAt('旧事二')}/${at}, ${await bold(fx)})`);
+        await click(fx, '#lookShutBtn');
         ok(await until(async () => await seenAt('旧事二') === at && !(await bold(fx)).includes('旧事二')), `Q3 back on the talk: seen (${await seenAt('旧事二')}/${at}, ${await bold(fx)})`);
       }
       await press(view, rest); await sleep(800);

@@ -9,7 +9,7 @@ require('./lib/self-isolate-home.js');
 const path = require('path');
 const { sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
-const { LINES, his, openNextLookPage, zh } = require('./lib/next-look-page');
+const { BESIDE, LINES, his, openNextLookPage, zh } = require('./lib/next-look-page');
 
 const t = createRunner('NEXT LOOK STEWARD BROWSER');
 const { ok } = t;
@@ -51,26 +51,25 @@ const { ok } = t;
 
     /* the steward's view: a thread that is shown on the right */
     await rest(); await fx.setLens('steward'); await sleep(500);
-    const onTheRight = `document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true }) && document.getElementById('stewardDrawer').dataset.sessionId`;
     await run('检查', '好');
-    const shown = await fx.waitForEval(`${onTheRight} === '${ids['检查']}' && (${LINES}).some(one => one.id === '${ids['检查']}' && one.bold) || null`, 200);
-    await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['检查']}"] .steward-board-thread-title').click(), true`);
-    const soon = await fx.waitForEval(`!document.querySelector('#railList li[data-session-id="${ids['检查']}"]').classList.contains('is-need') || null`, 60);   // its talk is there, so it has been seen
-    ok(shown && soon, 'R1 the page itself showed the finished thread on the right: it is news until its line is pressed, and then no longer');
+    const news = await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['检查']}' && one.bold) || null`, 200), unasked = await fx.evaluate(BESIDE);
+    await press('检查');
+    const soon = await fx.waitForEval(`${BESIDE} === '${ids['检查']}' && !document.querySelector('#railList li[data-session-id="${ids['检查']}"]').classList.contains('is-need') || null`, 60);   // its talk is there, so it has been seen
+    ok(news && unasked === '' && soon, `R1 no thread stands beside him by itself: what is done is news until its line is pressed, and then no longer (${[news, unasked, soon]})`);
     await run('检查', '好'); await sleep(1500);
     ok(!(await line('检查')).bold && !(await line('检查')).kind.includes('done'), `R2 finished while the person has it open on the right: no news (${JSON.stringify(await line('检查'))})`);
 
     /* ═════ narrow windows ═════ */
     // No room beside the talk: the page of a thread lies over it.
     void run('检查', 'hang'); await until('检查', 'run');
-    const ground = `(() => { const node = document.getElementById('stewardDrawer'), colour = getComputedStyle(node).backgroundColor, part = (colour.match(/[\\d.]+/g) || []).map(Number); return !node.hidden && !node.hasAttribute('aria-modal') && part.length && (part.length < 4 || part[3] === 1); })()`;
+    const ground = `(() => { const node = document.querySelector('.app-shell'), colour = getComputedStyle(node).backgroundColor, part = (colour.match(/[\\d.]+/g) || []).map(Number); return ${BESIDE} === '${ids['翻译']}' && part.length && (part.length < 4 || part[3] === 1); })()`;
     for (const [width, height] of [[900, 760], [375, 740]]) {
       await fx.resize(width, height); await sleep(300);
       if (width === 375) { await fx.evaluate(`document.getElementById('railOpenBtn').click(), true`); await sleep(300); }
-      await press('翻译'); await sleep(700); const [solid, shut, stop, list] = [await fx.evaluate(ground), await hit('#stewardDrawerCloseBtn'), await hit('#railStopAllBtn'), await hit(width === 375 ? '#railOpenBtn' : `#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title`)];
+      await press('翻译'); await sleep(700); const [solid, shut, stop, list] = [await fx.evaluate(ground), await hit('#lookShutBtn'), await hit('#railStopAllBtn'), await hit(width === 375 ? '#railOpenBtn' : `#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title`)];
       ok(solid && shut === 'yes', `G1 ${width}: the page of a thread has a ground of its own, and a hand can shut it (${solid}, ${shut})`);
       ok(stop === 'yes' && list === 'yes', `G2 ${width}: beside it the word that stops everything and the way to the list can be pressed (${stop}, ${list})`);
-      await fx.evaluate(`document.getElementById('stewardDrawerCloseBtn').click(), true`); await sleep(300);
+      await fx.evaluate(`document.getElementById('lookShutBtn').click(), true`); await sleep(300);
     }
     const word = await fx.evaluate(`(() => { const box = document.getElementById('railStopAllBtn').getBoundingClientRect(); return box.top < 48 && box.right <= innerWidth; })()`);
     await fx.evaluate(`document.getElementById('railStopAllBtn').click(), true`); await until('检查', 'stopped');
@@ -78,13 +77,12 @@ const { ok } = t;
     /* the steward's page at full width: the thread beside him, and "@" in his box */
     await fx.resize(1440, 900); await fx.setLens('steward'); await sleep(500);
     await press('检查'); await sleep(900);
-    const side = await fx.evaluate(`(() => { const d = document.getElementById('stewardDrawer'), seen = node => node && node.checkVisibility({ visibilityProperty: true });
-      const tab = document.getElementById('stewardPageTabArtifacts'), chips = document.getElementById('stewardDrawerChips');
-      return { head: document.getElementById('stewardDrawerHead')?.innerText || d.innerText.slice(0, 200), tab: tab.textContent, chips: chips.innerText,
-        row: document.querySelector('#railList li[data-session-id="${ids['检查']}"] .rail-word')?.dataset.word || '', spoken: document.querySelector('#railList li[data-session-id="${ids['检查']}"] .steward-board-thread-title')?.getAttribute('aria-label') || '', engine: seen(chips.querySelector('[data-chip="engine"]')) }; })()`);
-    ok(side.tab === zh['look.side.result'] && side.row === 'stopped' && side.spoken.includes(zh['rail.word.stopped']) && side.head.includes(zh['rail.word.stopped']) && !side.head.includes('已停工'), `S1 the thread beside him says the same words as the list and the workbench (${JSON.stringify(side)})`);
-    ok(!side.engine && !/Chat Completions|引擎/.test(side.chips) && side.chips.includes('Fake'), `S2 model and service in one line, as under the box of the workbench (${JSON.stringify(side.chips)})`);
-    await fx.evaluate(`document.getElementById('stewardDrawerCloseBtn').click(), true`); await sleep(300);
+    const side = await fx.evaluate(`(() => { const seen = node => node && node.checkVisibility({ visibilityProperty: true }) ? node.innerText : '';
+      return { state: seen(document.querySelector('.look-here .look-state')), name: seen(document.getElementById('threadNameBtn')), result: seen(document.getElementById('lookResultBtn')), box: seen(document.querySelector('.composer')),
+        row: document.querySelector('#railList li[data-session-id="${ids['检查']}"] .rail-word')?.textContent || '' }; })()`);
+    ok(side.row.startsWith(zh['rail.word.stopped'] + ' ') && side.state.startsWith(zh['rail.word.stopped']) && side.name.includes('检查') && side.result === zh['look.side.result'], `S1 the thread beside him says the same words as the list and the workbench (${JSON.stringify(side)})`);
+    ok(!/Chat Completions|引擎/.test(side.box) && side.box.includes('Fake'), 'S2 model and service in one line, as under the box of the workbench');
+    await fx.evaluate(`document.getElementById('lookShutBtn').click(), true`); await sleep(300);
     for (let i = 1; i <= 12; i++) await fx.request('POST', '/api/sessions', { title: '材料 ' + String(i).padStart(2, '0'), cwd: path.join(fx.work, i === 12 ? '财务' : '翻译') });
     await fx.request('POST', '/api/sessions', { cwd: fx.work });
     const box = () => fx.evaluate(`(() => { const picker = document.getElementById('stewardTargetPicker'), input = document.getElementById('stewardComposerInput'), rows = [...picker.querySelectorAll('.steward-target-option')];

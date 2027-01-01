@@ -8944,7 +8944,6 @@
   ,"secondFolder.inside": "The thread’s own folder lies in “{{name}}”, so that one does not count on its own."
   ,"secondFolder.own": "“{{name}}” is now the working folder."
   ,"secondFolder.insideRead": "The thread’s own folder lies in “{{name}}” and can be changed. File tools change nothing else in it."
-  ,"secondFolder.insideClaude": "Claude Code still can, in “Smart auto” and “Fully automatic”."
   ,"secondFolder.claudeBeside": "Claude Code threads that share this folder do not wait for each other here."
   ,"secondFolder.makeReadOnly": "Make read only"
   ,"secondFolder.allowEdit": "Allow changes …"
@@ -9262,7 +9261,6 @@
   ,"look.level.workspaces": "Workspaces are ordered by priority, with the first as default, and each toggles read, write, and execute separately. When Write is off, file tools and Ruyi Computer Control under \"Asks before risky steps\" will not modify that folder, though a thread working directly inside it still can. In \"Asks every step\" and \"Changes files freely\", changes you approve are still written. If the folder sits inside another Write-enabled folder or \"Allow read/write outside workspace\" is checked, \"Changes files freely\" modifies it without prompting. \"Never asks\", terminal commands, other connectors, and Claude Code's built-in tools ignore Write limits."
   ,"look.level.bridge": "Forward Claude Code permission requests except at “Asks before risky steps” and “Never asks”"
   ,"look.level.sure": "Loosening permissions or enabling desktop tools needs a second confirmation, so this change was not applied. Confirm in the dialog and try again."
-  ,"look.level.second": "Claude Code still can when it decides itself and at “Never asks”."
   ,"look.level.first": "Asks before risky steps (new-install default)"
   ,"look.level.firstSure": "Use “Asks before risky steps”?"
   ,"look.level.firstYes": "Yes, use it"
@@ -9700,8 +9698,8 @@
   "rail.pick.archived": "Archived {{n}}",
   "rail.pick.returned": "Put back {{n}}",
   "rail.pick.deleted": "Deleted {{n}}",
-  "rail.pick.left": "{{n}} still running or waiting for you, left as they are",
-  "rail.pick.failed": "{{n}} could not be deleted",
+  "rail.pick.left": "{{n}} at work or waiting for you, left alone: {{names}}",
+  "rail.pick.failed": "{{n}} could not be deleted: {{names}}",
   "rail.pick.moved": "Moved {{n}} to “{{task}}”",
   "rail.pick.newTask": "Name of a new task",
   "rail.pick.make": "Create",
@@ -9715,6 +9713,18 @@
   "look.progress.auto": "Goes on by itself: round {{n}} of at most {{max}}",
   "look.progress.autoFirst": "Goes on by itself, at most {{max}} rounds",
   "look.progress.stop": "Stop",
+  "rail.pick.wentOn": "{{n}} went on meanwhile, not deleted: {{names}}",
+  "rail.pick.notDone": "{{n}} could not be changed: {{names}}",
+  "rail.pick.movedBack": "{{n}} moved back",
+  "rail.pick.more": "and {{n}} more",
+  "rail.earlierFull": "{{n}} more are older. Search finds them.",
+  "rail.archivedLoading": "Loading…",
+  "rail.archivedLost": "The archived threads could not be read.",
+  "rail.archivedAgain": "Try again",
+  "error.code.sessionAtWork": "This thread is at work or waiting for you, so it was not deleted. Delete it again if you still want to.",
+  "error.code.sessionWentOn": "This thread went on meanwhile, so it was not deleted. Have a look first.",
+  "rail.pick.and": "; ",
+  "error.code.sessionUnreadNow": "This thread could not be read just now, so it was not deleted. Try again in a moment.",
   "error.turn.another": "Try another model",
   "error.turn.anotherOn": "Continue with another model",
   "error.turn.pick": "Choose one to send this message to",

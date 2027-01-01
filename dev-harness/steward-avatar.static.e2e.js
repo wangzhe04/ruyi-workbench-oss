@@ -120,6 +120,9 @@ ok(JSON.stringify(importLines) === JSON.stringify([
   // 从那一栏里点一条线程走管家视角自己的事件。形态不变：本域内相对路径、零第三方库、零裸包名。
   "import { STEWARD_OPEN_THREAD_EVENT } from './steward-conversation.js';",
   "import { bindStewardPages, openStewardPage, renewStewardPage, shutStewardPage } from './look-steward.js';   // the new look: his pages stand in the column beside the talk",
+  // 4.0: in the new look the thread beside the steward is the workbench itself; both are leaves of this domain.
+  "import { createThreadBeside } from './thread-beside.js';   // the new look: the thread beside him is the workbench itself",
+  "import { threadBeside } from './beside.js';",
   "import { bindOldTalks } from './steward-old-talks.js';",
   // 3.4 (170-4): the line that says the model of the steward does not answer. Same form: a relative path of this area, no library.
   "import { showStewardRetry } from './steward-retry-line.js';",

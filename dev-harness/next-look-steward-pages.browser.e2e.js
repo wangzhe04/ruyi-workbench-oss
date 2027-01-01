@@ -8,7 +8,7 @@ require('./lib/self-isolate-home.js');
 const { sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
 const { contrast } = require('./lib/css-colour');
-const { LINES, openNextLookPage, zh } = require('./lib/next-look-page');
+const { BESIDE, LINES, openNextLookPage, zh } = require('./lib/next-look-page');
 
 const t = createRunner('NEXT LOOK STEWARD PAGES BROWSER');
 const { ok } = t;
@@ -47,7 +47,7 @@ function lists(ids) {
       const shown = node => Boolean(node && node.checkVisibility({ visibilityProperty: true })), box = node => { const r = node.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
       const body = document.getElementById('lookHisBody'), his = document.getElementById('lookHis'), talk = document.querySelector('#stewardComposer');
       return { open: document.querySelector('#lookHisWords [aria-expanded="true"]')?.dataset.page || '', at: document.activeElement.id || document.activeElement.className, text: shown(his) ? body.innerText : '', his: shown(his) ? box(his) : null, talk: box(talk),
-        feed: shown(document.getElementById('stewardFeed')) ? box(document.getElementById('stewardFeed')) : null, settings: shown(document.getElementById('settingsModal')), thread: shown(document.getElementById('stewardDrawer')), aside: body.scrollWidth - body.clientWidth, wide: document.documentElement.scrollWidth - innerWidth };
+        feed: shown(document.getElementById('stewardFeed')) ? box(document.getElementById('stewardFeed')) : null, settings: shown(document.getElementById('settingsModal')), thread: shown(document.getElementById('promptInput')), aside: body.scrollWidth - body.clientWidth, wide: document.documentElement.scrollWidth - innerWidth };
     });
     const at = section => until(`document.getElementById('lookHis-${section}').getAttribute('aria-expanded') === 'true' && document.activeElement.id === 'lookHis-${section}' && document.getElementById('lookHisBody').innerText.trim().length > 4`);
 
@@ -75,11 +75,11 @@ function lists(ids) {
     const lent = await homes(); await fx.escape(); await until(`document.getElementById('settingsModal').classList.contains('hidden')`);
     ok(lent.join() === before.join() && await until(`document.querySelector('#lookHisBody > #cfgStewardGroupMemory .steward-memory-item')`), 'W8 while Settings are open they have their list; then it is in the column again');
     await open('#lookHis-decisions'); await at('decisions'); await until(`document.querySelectorAll('.look-log-thread').length === 3`); await open('.look-log-thread');
-    ok(await until(`document.getElementById('lookHis').hidden && document.getElementById('stewardDrawer').getClientRects().length && document.getElementById('stewardDrawerTitle').textContent.includes('首页')`), 'W9 the name of a thread puts the thread in the place of the page');
-    await fx.evaluate(`document.getElementById('lookHisShutBtn').click(), true`);
-    ok(await until(`!document.getElementById('stewardDrawer').getClientRects().length`, 50), 'W10 the same word shuts the thread');
+    ok(await until(`document.getElementById('lookHis').hidden && ${BESIDE} && document.getElementById('threadNameBtn').textContent.includes('首页')`), 'W9 the name of a thread puts the thread in the place of the page');
+    await fx.evaluate(`document.getElementById('lookShutBtn').click(), true`);
+    ok(await until(`${BESIDE} === ''`, 50), 'W10 the same word shuts the thread');
     await open('#lookHis-decisions'); await at('decisions'); await until(`document.querySelectorAll('.look-log-thread').length === 3`); await open('.look-log-thread');
-    ok(await until(`document.getElementById('lookHis').hidden && document.getElementById('stewardDrawer').getClientRects().length`), 'W10b also after the thread was shut before');
+    ok(await until(`document.getElementById('lookHis').hidden && ${BESIDE}`), 'W10b also after the thread was shut before');
     await open('#lookHis-schedule'); await at('schedule'); await open('#appGearBtn'); await until(`!document.getElementById('appGearMenu').hidden`); await fx.escape();
     ok(await read(() => document.getElementById('appGearMenu').hidden && !document.getElementById('lookHis').hidden), 'W10c Esc shuts the menu that is open first, and the page stays');
     await fx.escape(); await until(`document.getElementById('lookHis').hidden`);
@@ -110,16 +110,17 @@ function lists(ids) {
     ok(five.his && five.his[3] <= five.talk[1] && five.his[1] === 0 && five.aside === 0 && !(five.wide > 0) && await hit('#stewardComposerInput') === 'yes' && await hit('#lookHisShutBtn') === 'yes', `N1 it lies over the talk and leaves the box (${JSON.stringify(five)})`);
     ok(await read(() => ['stewardFeed', 'stewardHeader'].every(id => getComputedStyle(document.getElementById(id)).visibility === 'hidden')), 'N1b what lies under it cannot be reached with the keyboard');
     await fx.escape(); await until(`document.getElementById('lookHis').hidden`); await sleep(200);
-    const beside = [await hit('#lookHis-schedule'), await hit('#lookHis-memory'), await hit('#appSideToggleBtn')]; await fx.evaluate(`document.getElementById('appSideToggleBtn').click(), true`); await sleep(400);
-    ok(beside.join() === 'yes,yes,yes' && await hit('#lookHis-schedule') !== 'yes' && await fx.evaluate(`document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`), `N1b2 the words stand beside the button of the right side, and go when a thread is slid out there (${beside})`);
-    await fx.evaluate(`document.getElementById('appSideToggleBtn').click(), true`); await sleep(300); await fx.resize(900, 800); await sleep(300); await page.press('首页');
-    await until(`document.getElementById('stewardDrawer').getClientRects().length`); const way = await hit('#stewardDrawerCloseBtn');
-    ok(way === 'yes' && await hit('#lookHis-memory') !== 'yes', `N1c a thread that lies over the talk has its way out (${way})`);
+    ok(await fx.evaluate(BESIDE) === ids['首页'], 'N1b1 when his page is shut the thread that stood there before is there again'); await fx.evaluate(`document.getElementById('lookShutBtn').click(), true`); await sleep(200);
+    const beside = [await hit('#lookHis-schedule'), await hit('#lookHis-memory')]; await page.press('首页'); await until(BESIDE); await sleep(200); const way = await hit('#lookShutBtn');
+    ok(beside.join() === 'yes,yes' && way === 'yes' && await hit('#lookHis-schedule') !== 'yes', `N1b2 the words stand above his talk, and go when a thread lies over it, which has its way out (${beside}, ${way})`);
+    await fx.evaluate(`document.getElementById('lookShutBtn').click(), true`); await sleep(300); await fx.resize(900, 800); await sleep(300); await page.press('首页');
+    await until(BESIDE); const out = await hit('#lookShutBtn');
+    ok(out === 'yes' && await hit('#lookHis-memory') !== 'yes', `N1c also in a window of 900 (${out})`);
     await fx.evaluate(`document.querySelector('[data-pocket="memory"]').click(), true`); await at('memory'); const only = await seen();
     ok(only.open === 'memory' && !only.thread, 'N1d a page takes the place of that thread');
     await fx.resize(375, 812); await sleep(300); const six = await seen();
     ok(six.his && six.his[0] === 0 && six.his[2] === 375 && six.his[3] === 812 && six.aside === 0 && !(six.wide > 0), `N2 as narrow as a phone it has all of it (${JSON.stringify(six)})`);
-    await fx.evaluate(`document.getElementById('lookHisShutBtn').click(), true`); await until(`document.getElementById('lookHis').hidden`);
+    await fx.evaluate(`document.getElementById('lookHisShutBtn').click(), true`); await until(`document.getElementById('lookHis').hidden`); await fx.evaluate(`document.getElementById('lookShutBtn').click(), true`); await sleep(200);   // the thread that stood there before, too
     ok(!(await read(() => document.getElementById('lookHisWords').getClientRects().length)), 'N3 without a page the words take no line');
     await open('.look-steward-name .look-name'); await until(`document.querySelector('.look-his-menu [data-page="agreed"]').getClientRects().length`); await open('.look-his-menu [data-page="agreed"]');
     const inside = await at('agreed'); await fx.escape();
@@ -148,7 +149,7 @@ function lists(ids) {
     await fx.resize(1440, 900); await fx.setLens('steward'); await sleep(400);
     await fx.evaluate(`document.getElementById('openSettingsBtn').click(), true`); await until(`document.querySelector('.look-settings')`); await fx.evaluate(`document.querySelector('#settingsTabs [data-stab="steward"]').click(), true`);
     await until(`document.querySelector('#cfgStewardGroupDecisions .look-log-thread')`); await fx.evaluate(`document.querySelector('#cfgStewardGroupDecisions .look-log-thread').click(), true`);
-    ok(await until(`document.getElementById('settingsModal').classList.contains('hidden') && document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`), 'T1 a thread that is pressed in the log in Settings is seen: Settings close and it stands beside the talk');
+    ok(await until(`document.getElementById('settingsModal').classList.contains('hidden') && ${BESIDE}`), 'T1 a thread that is pressed in the log in Settings is seen: Settings close and it stands beside the talk');
     await fx.evaluate(`document.getElementById('railUsedBtn').click(), true`);
     ok(await until(`document.documentElement.dataset.shellMode === 'classic' && document.getElementById('tab-usage').checkVisibility({ visibilityProperty: true })`) && !(await seen()).settings, 'T2 what was used today opens the page of what was used, out of his view as well');
 
@@ -158,7 +159,8 @@ function lists(ids) {
 
     /* the old look */
     await fx.resize(1440, 900); await open('#lookHis-memory'); await at('memory');
-    await fx.evaluate(`import('/js/look.js').then(look => { look.applyLook(false); return true; })`);
+    await fx.request('POST', '/api/config', { newLook: false });   // saved, as a choice in Settings is: the page reads the configuration again whenever Settings open
+    await fx.evaluate(`window.state.config.newLook = false, import('/js/look.js').then(look => { look.applyLook(false); return true; })`);
     await until(`document.documentElement.getAttribute('data-look') !== 'next'`);
     ok((await homes()).join() === before.join() && !(await read(() => document.querySelector('#lookHisWords, #lookHis, .look-his-menu, .has-page'))), 'O1 back in the old look all of it is in Settings again');
     await fx.evaluate(`document.querySelector('[data-pocket="agreed"]').click(), true`);
@@ -167,7 +169,7 @@ function lists(ids) {
     await fx.evaluate(`document.getElementById('openSettingsBtn').click(), true`); await until(`!document.getElementById('settingsModal').classList.contains('hidden')`); await fx.evaluate(`document.querySelector('#settingsTabs [data-stab="steward"]').click(), true`);
     await until(`document.querySelectorAll('#cfgStewardGroupSchedule .steward-schedule-row').length === 2`); await fx.evaluate(`[...document.querySelectorAll('.steward-schedule-row')][0].querySelectorAll('.steward-schedule-act')[3].click(), true`);
     await until(`document.querySelector('.steward-schedule-run-open')`); await fx.evaluate(`document.querySelector('.steward-schedule-run-open').click(), true`);
-    ok(await until(`document.getElementById('settingsModal').classList.contains('hidden') && document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`), 'O2b a thread out of the recent runs of a task is seen in the old look, too');
+    ok(await until(`document.getElementById('settingsModal').classList.contains('hidden') && document.documentElement.getAttribute('data-look') !== 'next' && document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`), 'O2b a thread out of the recent runs of a task is seen in the old look, too');
     ok(PAGES.every(name => zh['look.his.' + name]), 'O3 every page has a name');
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }

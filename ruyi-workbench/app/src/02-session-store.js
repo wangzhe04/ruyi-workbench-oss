@@ -2029,13 +2029,18 @@ function sessionStampSeenRound(session, owner) {
 // The last round of a thread that was seen since the program began (13cd). Whoever read the thread before that and saves it afterwards (a pin, a new name, a
 // round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
 const sessionSeenHighWater = new Map();
-// 4.0: put away from the list. archivedTurnSeq is the round at which the person put the thread away (13cg); with its next round it stands in the list again by
-// itself (sessionMeta says which). The marks are for an older copy that is saved later, as with what was seen: a round, or null = back.
-const sessionArchiveMarks = new Map();
+// 4.0: where a thread stands in the list on the left. archivedTurnSeq is the round at which the person put it away (13cg); with its next round it stands in the
+// list again by itself (sessionMeta says which). missionId is the task it belongs to (moveThreadToMission). Both are written into the head at once, also while
+// the thread runs, and noted here: a copy that was read before and is saved later (the running round holds one) takes the note, and does not take it back.
+// id -> { archivedTurnSeq: a round, or null = in the list, missionId }; a new object for each change, so a save sees that one came after its own snapshot.
+const sessionPlaceNotes = new Map();
+const notePlace = (id, part) => sessionPlaceNotes.set(id, { ...sessionPlaceNotes.get(id), ...part });
 const sessionIsArchived = head => sessionMeta(head, null, { committedOnly: true }).archived === true;
-function sessionStampArchive(session) {
-  const at = sessionArchiveMarks.get(session.id);
-  if (at === null) delete session.archivedTurnSeq; else if (at !== undefined) session.archivedTurnSeq = at;
+function sessionStampPlace(head) {
+  const note = sessionPlaceNotes.get(head.id);
+  if (note?.missionId) head.missionId = note.missionId;
+  if (note?.archivedTurnSeq === null) delete head.archivedTurnSeq; else if (note?.archivedTurnSeq !== undefined) head.archivedTurnSeq = note.archivedTurnSeq;
+  return head;
 }
 function applySessionMetaPatch(session, patch, options = {}) {
   if (Object.hasOwn(patch, 'threadEffort') && (Object.hasOwn(patch, 'permissionMode') || Object.hasOwn(patch, 'desktopTools'))) {
@@ -2102,17 +2107,9 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // 一旦它能经 PATCH 改,任何调用方都能把自己的普通会话刷成「管家开的」,再去要桌面权限,
   // §11.21.3 的「只能开给管家自己开的线程」就成了一句空话。本函数是白名单语义,不写分支
   // 即拒绝(patch.createdBy 静默丢弃),这条注释是给日后加分支的人看的锚。
-  // 116g(§3.1 事项跨会话升格):线程归属。**只认合法 id,且只由 06e 的 missionAttachThread /
-  // missionDetachThread 写** —— 它们成对维护「会话头 missionId」与「事项文件 sessionIds」两侧。
-  // 走这条 patch 通道(而不是直接 loadSession+saveSession)是为了白拿 116-2a 的活回合竞态防护:
-  // 活回合期间延后到回合 settle 之后、在【重新装载的副本】上重放同一个 patch,绝不用陈旧正文
-  // 盖掉回合刚写的消息。非法值一律忽略(绝不写出一个野 missionId,那会让线程从投影里凭空消失)。
-  if (Object.prototype.hasOwnProperty.call(patch, 'missionId')) {
-    const missionId = safeSessionId(patch.missionId);
-    if (missionId) session.missionId = missionId;
-  }
+  // 线程归属(missionId)不在这张白名单里:它和事项文件的 sessionIds 是一对,只由 moveThreadToMission 写。
   // 116-2e(27 号文 §11.1 第 2 项「速查线程自动收工」):速查会话头上的 stewardQuick 标。走这条 patch
-  // 通道与 missionId 同理 —— 收工恰好发生在回合刚结束的窗口里,白拿 116-2a 的活回合竞态防护(延后到
+  // 通道 —— 收工恰好发生在回合刚结束的窗口里,白拿 116-2a 的活回合竞态防护(延后到
   // settle 之后在【重新装载的副本】上重放,绝不用陈旧正文盖掉回合刚写的答案)。
   // 严格归一成固定六个字段:这条通道也接 PATCH /api/sessions/:id 的请求体,不能让任意形状写进会话头。
   // 116-3 P1-6 加第六个 closedTurnSeq:收工那一刻的回合数。之后会话每多一个用户回合 turnSeq 就会
@@ -2480,6 +2477,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
     }
     const inFlight = sessionWriteChains.get(id);
     if (inFlight) await inFlight.catch(() => {});
+    await threadMoveChains.get(id)?.catch(() => {});   // on its way to another task: only then its head and the lists of both tasks say the same
     // C2:草稿本那一截写链同样先落完再 unlink(墓碑已立,之后排进来的写会被 updateSessionScratchpad 拒掉)。
     const scratchpadInFlight = sessionScratchpadChains.get(id);
     if (scratchpadInFlight) await scratchpadInFlight.catch(() => {});
@@ -2526,7 +2524,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   sessionEffortOverrides.delete(id);
   threadMemoryStored.set(id, THREAD_MEMORY_NONE);   // a helper of it can still be running: from here on it is given nothing to remember
   sessionPermissionModeOverrides.delete(id); // 116-2a: 会话销毁 = 覆盖表条目一并销毁(否则同名新会话会继承)
-  sessionWatchOverrides.delete(id);
+  sessionWatchOverrides.delete(id); sessionPlaceNotes.delete(id);
   sessionDesktopToolsOverrides.delete(id);   // 117z-E2 提交①: 同上(桌面覆盖绝不能被同名新会话继承)
   dropInterventionSessionState(id);          // 介入记录缓存 + 压实节拍计数:会话没了,内存里的这两份也不留
   if (purgeAssociated) {
@@ -2550,17 +2548,27 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   return { ok: true, id, purgedAssociated: Boolean(purgeAssociated) };
 }
 
+// Whether a thread is at work at this moment. An engine child is only one way: a turn waiting in the queue holds its execution owner (turnSettlers) before any
+// engine starts, and crews and background commands outlive their turn. Nothing here waits, so the answer still holds for what follows in the same step.
+const sessionHasTurn = id => activeChildren.has(id) || turnSettlers.has(id);
+const sessionHasCrew = (id, also = () => true) => [...activeAgentRuns.values()].some(live => live?.run?.sessionId === id && also(live));
+const sessionAtWork = id => sessionHasTurn(id) || sessionHasCrew(id) || (EventStreamHooks.backgroundShells?.counts()?.[id] || 0) > 0;
+// A question, a permission, a plan or a proposal that waits for the person and came up since the program began (older ones are in the journal).
+function sessionAsksNow(id, counts = () => true) {
+  const prefix = ivCacheKey(id, '');
+  for (const [key, record] of interventionRecordCache) if (key.startsWith(prefix) && !INTERVENTION_TERMINAL.has(record.status) && counts(record)) return true;
+  return false;
+}
+// What the list calls "waits for you" (13d missionPendingCounts). The proposal to plan a finished crew anew is not of it: refused for a reason that is
+// nowhere to be seen, the thread could not be put away or deleted until the next start.
+const interventionShown = record => record?.type !== 'replan';
+
 // Safety-first bulk history cleanup. It can only delete UNPINNED chats, preserves the explicitly
 // supplied chats (one id or a list: the workbench thread and the one open in the steward's column), and
 // refuses to tear down a chat that is still at work. This keeps the UI action useful for clearing
 // history without turning a single misclick into a "delete everything" operation.
 async function bulkDeleteUnpinnedSessions({ preserveSessionId, purgeAssociated = false } = {}) {
   const preserveIds = new Set([].concat(preserveSessionId ?? []).map(id => safeSessionId(id)).filter(Boolean));
-  // An engine child is only one way to be at work: a turn waiting in the queue holds its execution owner
-  // (turnSettlers) before any engine starts, and crews and background commands outlive their turn.
-  const atWork = id => activeChildren.has(id) || turnSettlers.has(id)
-    || [...activeAgentRuns.values()].some(live => live?.run?.sessionId === id)
-    || (EventStreamHooks.backgroundShells?.counts()?.[id] || 0) > 0;
   const sessions = await listSessions();
   const deleted = [];
   const skipped = { pinned: 0, preserved: 0, active: 0 };
@@ -2569,7 +2577,7 @@ async function bulkDeleteUnpinnedSessions({ preserveSessionId, purgeAssociated =
       if (!meta || !meta.id) continue;
       if (meta.pinned) { skipped.pinned++; continue; }
       if (preserveIds.has(meta.id)) { skipped.preserved++; continue; }
-      if (atWork(meta.id)) { skipped.active++; continue; }
+      if (sessionAtWork(meta.id)) { skipped.active++; continue; }
       await deleteSession(meta.id, { purgeAssociated, keepRow: true });
       deleted.push(meta.id);
     }
@@ -2607,9 +2615,7 @@ const ThreadBatchProposals = (() => {
   function checkCurrent(head, row, plan) {
     checkScope(head, plan.workspace);
     const id = head.id;
-    if (activeChildren.has(id) || turnSettlers.has(id) || sessionWriteChains.has(id)
-        || [...activeAgentRuns.values()].some(live => live?.run?.sessionId === id)
-        || (EventStreamHooks.backgroundShells?.counts()?.[id] || 0) > 0) throw error('target_busy');
+    if (sessionAtWork(id) || sessionWriteChains.has(id)) throw error('target_busy');
     if (revision(head) !== row.revision) throw error('target_changed');
   }
   const publicPlan = plan => ({ id:plan.id, sourceId:plan.sourceId, origin:plan.origin, createdAt:plan.createdAt,
@@ -4881,10 +4887,10 @@ async function saveSession(session, opts) {
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const providerHistory = Array.isArray(session.providerHistory) ? session.providerHistory : [];
   // 头 = 运行时对象剥掉两个大数组 + 存储标记 + 计数(计数供 listSessions 兜底扫描/sessionMeta 不读正文)。
-  let headEffort, headMemory;
+  let headEffort, headPlace, headMemory;
   const ownMemory = opts?.threadMemory === true ? structuredClone(cleanThreadMemory(session)) : null;
   const buildHeadPayload = () => {
-    sessionStampArchive(session);
+    sessionStampPlace(session); headPlace = sessionPlaceNotes.get(id);
     const head = { ...session };
     headEffort = head.threadEffort; headMemory = JSON.stringify(THREAD_MEMORY_FIELDS.map(key => head[key]));
     const recentUserRequest = sessionRecentUserRequest(session);
@@ -5024,6 +5030,11 @@ async function saveSession(session, opts) {
     if (memory) {
       if (JSON.stringify(THREAD_MEMORY_FIELDS.map(key => memory[key])) !== headMemory) { const head = JSON.parse(payload); putThreadMemory(head, memory); payload = JSON.stringify(head, null, 2); }
       putThreadMemory(session, memory);
+    }
+    if (headPlace !== sessionPlaceNotes.get(id)) {   // put away, back, or moved while this save stood in the queue
+      const placed = sessionStampPlace(JSON.parse(payload)), { missionId, archived } = sessionMeta(placed, null, { committedOnly: true });
+      payload = JSON.stringify(placed, null, 2); sessionStampPlace(session); metaSnapshot.missionId = missionId;
+      if (archived) metaSnapshot.archived = true; else delete metaSnapshot.archived;
     }
     await writeSessionHead(id, payload);
     if (ownMemory) threadMemoryStored.set(id, memory);
@@ -8214,9 +8225,8 @@ function mergeMissionAcceptance(targetRows, sourceRows) {
 
 
 // ── 116g:线程归属操作(加入 / 移出 / 合并 / 拆分)──────────────────────────────
-// 会话头那侧一律经 `updateSessionMeta`(享受 116-2a 的活回合竞态防护:活回合期间延后到回合 settle
-// 之后在【重新装载的副本】上重放,绝不用陈旧正文盖掉回合刚写的消息);事项文件那侧走 missionIndex*。
-// 两侧都幂等,所以「重放一次」永远等于「没重放」。
+// 会话头那侧一律经 `moveThreadToMission`:在写链里读它此刻归谁,当场写头(活回合期间也是),事项文件那侧走 missionIndex*。
+// 修前活回合期间要延后到回合收尾才写:这中间「撤销」读到的是旧归属,什么也不做,收尾时那一发又把它移了过去。
 
 // 只读会话【头】(不碰 NDJSON 正文):归属操作只需要 id/kind/missionId 三个字段,
 // 没必要为此把整条会话的消息装进内存。
@@ -8244,24 +8254,65 @@ async function reconcileMissionThreads(missionId, metas) {
   return rows.filter(meta => meta && (meta.missionId || meta.id) === id).map(meta => meta.id);
 }
 
-async function missionAttachThread(missionId, sessionId) {
+async function missionAttachThread(missionId, sessionId, { from = '' } = {}) {
   const id = safeMissionId(missionId), sid = safeSessionId(sessionId);
   if (!id || !sid) return missionContainerFail('invalid_request', 'invalid missionId or sessionId');
-  const container = await readMissionContainer(id);
-  if (!container) return missionContainerFail('not_found', 'mission ' + id + ' not found');
+  // A task that the steward derived from a thread has no file, only the thread it is named after. Nothing is added to it here, but what was there can go back.
+  const container = await readMissionContainer(id), derived = !container && Boolean(from) && Boolean((await readMissionSessionHead(id))?.id);
+  if (!container && !derived) return missionContainerFail('not_found', 'mission ' + id + ' not found');
   const head = await readMissionSessionHead(sid);
   if (!head || !head.id) return missionContainerFail('session_not_found', 'thread ' + sid + ' not found');
   if (head.kind === 'steward') return missionContainerFail('invalid_target', 'the steward session is not a thread and cannot join a mission');
-  const previousMissionId = sessionMissionId(head) || sid;
-  if (previousMissionId !== id) {
-    await updateSessionMeta(sid, { missionId: id });
-    if (previousMissionId !== sid) await missionIndexRemove(previousMissionId, sid);   // 旧事项的反向索引同步摘除
-    await noteMissionMembership(sid, 'attach', { missionId: id, previousMissionId });
-  }
-  await missionIndexAdd(id, sid);                                                       // 幂等
+  const moved = await moveThreadToMission(sid, id, 'attach', { from, derived });
+  if (!moved.ok) return moved;
   // 121-K2a(§6.1 第 4 条):线程改了归属。只在真的变过时派 —— 幂等的重复 attach 不是一件「发生的事」。
-  if (previousMissionId !== id) RUYI_EVENTS.emit('thread.adopted', { sessionId: sid, missionId: id, title: String((head && head.title) || '') });
-  return { ok: true, missionId: id, sessionId: sid, changed: previousMissionId !== id, mission: await readMissionContainer(id) };
+  if (moved.changed) RUYI_EVENTS.emit('thread.adopted', { sessionId: sid, missionId: id, title: String((head && head.title) || '') });
+  return { ok: true, missionId: id, sessionId: sid, changed: moved.changed, previousMissionId: moved.before, mission: await readMissionContainer(id) };
+}
+
+// 4.0: the one place that changes which task a thread belongs to. Head and both indexes go one after another for each thread, so two requests cannot leave
+// them saying different things; where the thread is NOW is read inside its write chain, and the new place holds at once, also while it runs (sessionPlaceNotes).
+//   from     only if it is there now: whoever takes his own move back does not undo what somebody else did with the thread in the meantime
+//   derived  the task has no file (see missionAttachThread), so there is no list to write
+//   -> { ok, changed, before }   before = where it really was, which is what taking it back needs
+// The new task has it in its list first and the head follows: a task that is taken apart at this moment is missed before anything was changed, and with a
+// thread in its list it is not taken apart any more (missionDissolveEmpty). What counts is the head: a list that is full (500) keeps nobody out.
+const threadMoveChains = new Map();
+function moveThreadToMission(sid, to, action, { from = '', derived = false } = {}) {
+  return runKeyedChain(threadMoveChains, sid, async () => {
+    let before = '', gone = false, meta = null, missing = false;
+    const listed = to !== sid && !derived, had = listed && Boolean((await readMissionContainer(to))?.sessionIds.includes(sid));
+    if (listed && !await missionIndexAdd(to, sid)) return missionContainerFail('not_found', 'mission ' + to + ' not found');   // 幂等
+    const change = head => {
+      before = sessionMissionId(head) || sid; gone = head.id !== sid || sessionSaveIsTombstoned(head);
+      if (gone || before === to || (from && before !== from)) return false;
+      head.missionId = to; meta = sessionMeta(head);
+    };
+    try { await changeSessionHead(sid, change, () => notePlace(sid, { missionId: to })); }
+    catch (error) { meta = null; missing = true; gone = error?.code === 'ENOENT'; }
+    if (listed && !meta && before !== to && (before || !had)) await missionIndexRemove(to, sid);   // it did not come
+    if (gone || missing) return missionContainerFail(gone ? 'session_not_found' : 'not_written', 'thread ' + sid + ' was not moved');
+    if (meta) {
+      scheduleSessionIndexUpdate(sid, meta); markPretenderIndexDirty(sid, 'source');
+      if (before !== sid) await missionIndexRemove(before, sid);
+      await noteMissionMembership(sid, action, { missionId: action === 'detach' ? before : to, previousMissionId: before });
+      RUYI_EVENTS.emit('thread.state', { sessionId: sid });
+    }
+    return { ok: true, changed: Boolean(meta), before };
+  });
+}
+// A task that was made a moment ago and stayed empty (its move did not work, or was taken back): it goes again. Anything in it or another name by now
+// (title: the one it was made with), and it stays.
+async function missionDissolveEmpty(missionId, title = '') {
+  const id = safeMissionId(missionId);
+  if (!id) return missionContainerFail('invalid_request', 'invalid missionId');
+  return withMissionContainerLock(id, async () => {
+    const current = await readMissionContainer(id);
+    if (!current) return { ok: true, missionId: id, dissolved: false };
+    if (title && current.title !== missionClipText(title, MISSION_CONTAINER_LIMITS.titleChars) || current.sessionIds.length || current.goal || current.acceptance.length || (await reconcileMissionThreads(id)).length) return { ok: true, missionId: id, dissolved: false };
+    await fsp.unlink(missionContainerPath(id));
+    return { ok: true, missionId: id, dissolved: true };
+  });
 }
 
 // 移出 = 回到「未归类」(missionId === sessionId)。目标事项必须存在(404),这样「移出一个不存在的
@@ -8274,14 +8325,10 @@ async function missionDetachThread(missionId, sessionId) {
   const head = await readMissionSessionHead(sid);
   if (!head || !head.id) return missionContainerFail('session_not_found', 'thread ' + sid + ' not found');
   if (head.kind === 'steward') return missionContainerFail('invalid_target', 'the steward session is not a thread');
-  const previousMissionId = sessionMissionId(head) || sid;
-  const changed = previousMissionId === id;
-  if (changed) {
-    await updateSessionMeta(sid, { missionId: sid });
-    await noteMissionMembership(sid, 'detach', { missionId: id, previousMissionId });
-  }
-  await missionIndexRemove(id, sid);                                                    // 幂等
-  return { ok: true, missionId: id, sessionId: sid, changed, mission: await readMissionContainer(id) };
+  const moved = await moveThreadToMission(sid, sid, 'detach', { from: id });
+  if (!moved.ok) return moved;
+  if (moved.before !== id) await missionIndexRemove(id, sid);                            // 幂等:它早不在这里了,索引里若还留着一条就摘掉
+  return { ok: true, missionId: id, sessionId: sid, changed: moved.changed, previousMissionId: moved.before, mission: await readMissionContainer(id) };
 }
 
 // 合并:from 的全部线程 attach 到 target、验收项按文本去重并入、from 标 archivedAt。

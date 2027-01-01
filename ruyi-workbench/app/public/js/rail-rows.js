@@ -52,10 +52,13 @@ export function serviceOf(route, config, t) {
   return provider ? serviceName(config.providers, provider) : '';
 }
 
+// It runs, stands in line or waits for the person: not put away, and not deleted unasked.
+export const isLiveState = state => state === 'needs_you' || state === 'running';
+
 /* ═════ the threads behind the first part ═════ */
 // The server gives the threads it counts as current and says how many more there are. The list asks for them part by part, and by name for one that was opened by
 // another way. What was asked stays asked while the page lives, so a list that is read anew after an event has them again.
-export const OLDER_PART = 60;
+export const OLDER_PART = 60, OLDER_MOST = 2000;   // the service gives no more in one answer (13d)
 export function createOlder() {
   let asked = 0, had = 0, left = 0;   // had: the part that an answer has brought
   const kept = new Set();
@@ -65,7 +68,9 @@ export function createOlder() {
     left: () => left,
     asked: () => asked,
     named: () => kept.size,   // at most so many came by name, not with a part
-    more() { if (had >= asked) asked += OLDER_PART; },   // the one before is still on its way, or got no answer: that one is asked for again, not a further one
+    waits: () => had < asked,
+    full: () => asked >= OLDER_MOST && had >= asked,
+    more() { if (had >= asked) asked = Math.min(OLDER_MOST, asked + OLDER_PART); },   // the one before is still on its way, or got no answer: that one is asked for again, not a further one
     // → true when it is a new name. The last sixty are kept: the server takes no more at once.
     keep(id) {
       const name = String(id || '');
@@ -150,13 +155,15 @@ export function createFront({ byId, isStewardMode, talk, pinned, drawer }) {
   let his = '', mine = '';   // his: put there by the steward, not touched by the person yet. mine: the one there that the person touched last
   const drawn = id => Boolean(byId(id)?.checkVisibility?.({ visibilityProperty: true })), holds = (id, target) => Boolean(byId(id)?.contains?.(target));
   const open = () => (drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '');
+  // The new look: the workbench itself stands there (thread-beside.js), and its talk can be covered by its right side or by the crew. Who shuts it has not looked at it.
+  const right = () => drawer?.node?.() || byId('stewardDrawer'), there = () => drawn(drawer?.node?.() ? 'messages' : 'stewardDrawer');
   return Object.freeze({
     // How far the conversation there goes: its last round. NaN: there is none yet.
     reach: () => Number((isStewardMode() ? drawer?.drawnTalk?.() : talk())?.turnSeq),
     shown() {
       if (!isStewardMode()) return drawn('messages') ? String(talk()?.id || '') : '';
       const id = open();
-      return id && (id === pinned() || id === mine) && id !== his && drawn('stewardDrawer') && !['artifacts', 'changes'].includes(byId('stewardDrawer').dataset?.page) ? id : '';
+      return id && (id === pinned() || id === mine) && id !== his && there() && !['artifacts', 'changes'].includes(right().dataset?.page) ? id : '';
     },
     // A thread is about to be held on the right ('': none any more). auto: the steward's own doing. What the person holds there already stays his.
     put(id, auto = false) {
@@ -167,8 +174,8 @@ export function createFront({ byId, isStewardMode, talk, pinned, drawer }) {
     // Something the person does on the page. → true when a thread became his by it. A click counts for one thing only: it opens the shut right side.
     touch({ type, target, key, ctrlKey, altKey, metaKey }) {
       const before = his + '|' + mine;
-      if (type === 'click') { if (isStewardMode() && !drawn('stewardDrawer') && OPENS_THE_RIGHT.some(id => holds(id, target))) his = ''; }
-      else if (holds('stewardDrawer', target) && (type === 'pointerdown' || !(ctrlKey || altKey || metaKey)) && (type !== 'keydown' || FOR_THE_THREAD.test(key || ''))) { his = ''; mine = open(); }
+      if (type === 'click') { if (isStewardMode() && !there() && OPENS_THE_RIGHT.some(id => holds(id, target))) his = ''; }
+      else if (right()?.contains?.(target) && !holds('lookShutBtn', target) && (type === 'pointerdown' || !(ctrlKey || altKey || metaKey)) && (type !== 'keydown' || FOR_THE_THREAD.test(key || ''))) { his = ''; mine = open(); }
       return his + '|' + mine !== before;
     },
   });
@@ -217,10 +224,11 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   // What the numbers on top say of a thread: run | wait | queue | fail | ''.
   const wordOf = row => rowWord(row, stateOf(row), known.has(row)), kindOf = row => { const { mark, need } = wordOf(row), kind = countedAs(mark, need); return kind === 'fail' && row.older === true ? '' : kind; };   // what came with an older part is no news
   const aboutOf = (row, mark) => (mark === 'fail' ? trouble(row) : ['run', 'wait', 'queue'].includes(mark) ? activity(row, mark) : '');
-  const isLive = row => Boolean(row) && ['needs_you', 'running'].includes(stateOf(row)), ownTask = row => (row.derived === true ? '' : String(row.missionId || ''));
+  const isLive = row => Boolean(row) && isLiveState(stateOf(row)), ownTask = row => (row.derived === true ? '' : String(row.missionId || ''));
   // What was put away stands in place of the list while one looks at it (「更多」 → 「已归档」).
-  const away = createAway({ read: () => calls.archived(), changed: () => { if (away.rows()) only = kept = ''; list.apply(); count(rowsNow); repaint(); } });
-  const pick = createRailPick({ el, t, byId, calls, toast, fail, isLive, works: on, isAway: () => Boolean(away.rows()), rowOf: id => list.rowOf(id) || more().find(row => String(row.sessionId) === id) || null, taskOf: ownTask,
+  const away = createAway({ read: more => calls.archived(more), changed: () => { if (away.rows()) only = kept = ''; list.apply(); count(rowsNow); repaint(); } });
+  const rowOf = id => list.rowOf(id) || more().find(row => String(row.sessionId) === id) || null;
+  const pick = createRailPick({ el, t, byId, calls, toast, fail, isLive, works: on, isAway: () => Boolean(away.rows()), rowOf, nameOf: id => threadShownTitle(rowOf(id) || {}, t('session.untitled')), chosen: li => list.spoken(li), taskOf: ownTask,
     tasks: () => [...new Map([...rowsNow].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).filter(ownTask).map(row => [ownTask(row), { id: ownTask(row), title: threadShownTitle({ title: row.missionTitle }, t('session.untitled')) }])).values()],
     apply: () => list.apply(), refresh: afterStop });
   const list = createRailList({ el, t, byId, line, reconcile, wordOf, kindOf, aboutOf, agoOf, pinnedOf, pick, older, loadOlder, addTo, repaint, removed, keep, works: on, away });
@@ -357,8 +365,9 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
 
   return Object.freeze({
     on, paint, look, watch, foot, steward, stopAll, away, tail: () => list.tail(),
+    holds: () => on() && (Boolean(away.rows()) || Boolean(older?.left())),   // something is to be drawn although the page has no thread of its own
     // A line found by search looks like the others, and can be chosen like them.
-    dress: (li, row, selected) => list.dress(li, row, selected), searched: host => list.settle(host),
+    dress: (li, row, selected, guess = false) => list.dress(li, row, selected, { guess }), searched: host => list.settle(host),
     // What the menu of a line has besides: begin to choose, put away (or back, among those that were).
     menu: () => [['rail.pick.start', 'pick', 'check'], away.rows() ? ['rail.pick.back', 'archive', 'back'] : ['rail.pick.archive', 'archive', 'archive']], does: (action, id) => (action === 'pick' ? pick.toggle(id) : void pick.put([id], !away.rows())),
     sums: sumsOf,   // the board says the same numbers as the ones on top (steward-board.js)

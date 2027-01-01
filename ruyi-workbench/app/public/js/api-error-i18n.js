@@ -108,6 +108,7 @@ const CODE_COPY = new Set([
   'second_folder.missing', 'second_folder.changed', 'second_folder.limit', 'second_folder.network', 'second_folder.drive', 'second_folder.home', 'second_folder.protected', 'second_folder.gone', 'second_folder.own', 'second_folder.around', 'second_folder.read_off', 'second_folder.window_open', 'second_folder.window_failed',   // 3.4: a second folder for a thread (13ca)
   'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
   // 3.3:以前只有服务端那句中文的(00-boot LEGACY_API_ERROR_CODES 给的码,和几条路由直接给的)。
+  'session.at_work', 'session.went_on', 'session.unread_now',   // 4.0: to be deleted only while it rests (13cg)
   'thread.turn_running', 'agent_run.still_running', 'agent_run.delete_running', 'agent_run.already_ended', 'agent_run.proposal_gone', 'agent_run.proposal_handled',
   'steer.not_in_queue', 'steer.cannot_take_back', 'workspace.not_allowed', 'file.missing', 'file.explorer_failed', 'file.link_folder_unknown', 'mcp.folder_invalid',
   'mcp.manifest_missing', 'mcp.manifest_invalid', 'mcp.id_reserved', 'mcp.named_twice', 'editor.file_deleted', 'editor.not_text', 'mcp.nothing_to_import', 'mcp.connector_off', 'overlay.zip_invalid',

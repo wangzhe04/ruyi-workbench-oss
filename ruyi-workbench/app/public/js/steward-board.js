@@ -19,7 +19,7 @@ import { createQuickSwitchChips, doc, byId, el, clear, chipsWorthPrinting, write
 import { icon, missionStateIcon } from './icons.js';
 import { stewardThreadRunAction, stewardThreadStop } from './steward-drawer.js';
 import { createFront, createQuietRail, focusBeside } from './rail-rows.js';   // the list of the new look (3.5)
-import { createOlder, createReveal, serviceOf } from './rail-rows.js';   // the threads behind the first part, and the opened one brought into sight
+import { createOlder, createReveal, isLiveState, serviceOf } from './rail-rows.js';   // the threads behind the first part, and the opened one brought into sight
 import { LOOK_EVENT, isNextLook } from './look.js';
 import { RAIL_REDRAW } from './look-places.js';
 import { shutStewardPage, stewardPageOpen } from './look-steward.js';   // one of his pages stands in the right column
@@ -65,7 +65,7 @@ import { createHitRows, createRailSearch, nameGuess, railSearchFilter, searchLin
 // 121 走查1-②：行尾那枚「⋯」点开的是【同一份】动作表，开合走两壳共用的浮层原语（layer 模式：
 // 不新建 .popover、不外挂 body，节点与挂载点都是行上现成的那两个）—— Esc／点外／同一时刻只允许
 // 一张菜单／焦点归还锚点全部现成，不在本模块写第二套开合。chip 菜单走的也是它（steward-chips.js）。
-import { popover, closePopover, popoverAnchor } from './popover.js';
+import { popover, closePopover, popoverAnchor } from './popover.js'; import { workbenchInSight } from './beside.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍）。名字不在本文件
 // 里各写一遍 —— 事件名 `thread.needs_you` 里那个词不是五态，不该进 B5／M6／N3 那本「五态字面量」账。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -277,15 +277,30 @@ function railMoreButton(item, actions, t, afterClose) {
 
 // The list knows of a round that the open talk does not have: whoever reads it (session-experience.js; the right side reads by itself) shall read it again.
 const talkMissed = id => doc()?.dispatchEvent(new CustomEvent('ruyi:talk-missed', { detail: { id } }));
+// The new look: the column of today stays shut, and the thread that is held beside the steward is the workbench itself (js/thread-beside.js). True: one stands there.
+function holdBeside(drawer, column, steward, id, focus) {
+  column.hidden = true; delete column.dataset.collapsed;
+  if (!steward) return false;   // it is held while the person is in the workbench, and stands there again afterwards
+  if (!id || stewardPageOpen()) { drawer.away(); return false; }
+  if (focus || !drawer.isOpen() || drawer.currentSessionId() !== id) void drawer.openThread(id, { focus });   // focus: somebody has pressed it, also when it stands there already
+  return true;
+}
 // What the foot of the new list, its "seen" and several threads chosen at once (rail-pick.js) ask of the service.
-function quietCalls(api, stopSteward, removeThreads) {
-  const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) }), member = action => (sessionId, task) => post(`/api/missions/${encodeURIComponent(task)}/threads`, { action, sessionId });
-  return { stopSteward, remove: removeThreads, sure: n => confirmDanger({ name: 'threadsDelete', bodyParams: { n } }), attach: member('attach'), detach: member('detach'),
-    archive: (sessionIds, archived) => post('/api/session/archive', { sessionIds, archived }), archived: async () => (await api('/api/missions?limit=200&archived=only')).missions,
+function quietCalls(api, t, stopSteward, removeThreads) {
+  const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) }), member = (action, sessionId, task, from) => post(`/api/missions/${encodeURIComponent(task)}/threads`, { action, sessionId, ...(from ? { from } : {}) });
+  return { stopSteward, remove: removeThreads, sure: names => confirmDanger({ name: 'threadsDelete', bodyParams: { n: names.length }, listItems: [...names.slice(0, 12), ...(names.length > 12 ? [t('rail.pick.more', { n: names.length - 12 })] : [])] }),
+    attach: (id, task, from) => member('attach', id, task, from), detach: (id, task) => member('detach', id, task), dissolve: (task, title) => post('/api/missions/' + encodeURIComponent(task) + '/threads', { action: 'dissolve', title }),
+    archive: (sessionIds, archived) => post('/api/session/archive', { sessionIds, archived }), archived: more => api('/api/missions?limit=200&archived=only&older=' + more),
     make: async title => (await post('/api/missions', { title })).mission.missionId,
     seen: (sessionId, turnSeq) => api('/api/session/seen', { method: 'POST', body: JSON.stringify({ sessionId, turnSeq }) }),
     stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),
     stopDrive: async sessionId => (await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId, action: 'stop' }) }))?.ok === true };
+}
+
+// "Delete" is pressed on a thread that rests, as far as this page knows: it is deleted only if that is still so when its turn comes (session-experience.js,
+// 13cg-thread-archive.js). On one that runs it is meant, and stops it. The value is the last round that stands here ('' when nobody knows).
+function markResting(button, row) {
+  if (isLiveState(stewardThreadStateOf(row))) delete button.dataset.resting; else button.dataset.resting = Number.isSafeInteger(row.turnSeq) ? row.turnSeq : '';
 }
 
 // The session of a row, as far as this page knows it, with who answers it: the row says that from the thread's own route. Only a choice made here since
@@ -296,10 +311,18 @@ function rowSession(row, state, sessionCache) {
   const route = kept?.engineRoute && String(kept.updatedAt || '') > String(row.updatedAt || '') ? kept.engineRoute : row.engineRoute || known.engineRoute;
   return route && route !== known.engineRoute ? { ...known, engineRoute: route } : known;
 }
+// The sessions by their id, made once for all the rows of one drawing (a list of thousands is not gone through for each of them).
+let metasById = null;
+function metaOf(metas, id) {
+  if (metasById?.of !== metas || metasById.size !== metas.length) {
+    const map = new Map(); for (const item of metas) if (item && !map.has(String(item.id))) map.set(String(item.id), item);
+    metasById = { of: metas, size: metas.length, map }; queueMicrotask(() => { metasById = null; });
+  }
+  return metasById.map.get(id);
+}
 function knownSession(row, state, sessionCache) {
   const id = String(row.sessionId || '');
-  const metas = (state && Array.isArray(state.sessions)) ? state.sessions : [];
-  const meta = metas.find(item => item && String(item.id) === id);
+  const meta = metaOf((state && Array.isArray(state.sessions)) ? state.sessions : [], id);
   const kept = sessionCache.get(id);
   if (!kept || !meta) return kept || meta || { id, title: row.title || '' };
   const newer = String(meta.updatedAt || '') > String(kept.updatedAt || '');
@@ -342,7 +365,7 @@ export function createStewardBoard({
   let rows = [];                  // GET /api/missions 的线程行（卡片形状 + 116g/117h-0 的追加字段）
   const older = createOlder(), reveal = createReveal(), loadOlder = () => { missionsEtag = ''; void refreshRows(); };   // js/rail-rows.js
   let arbiter = null;               // GET /api/steward/arbiter 的只读状态
-  let missionsEtag = '';            // 带 If-None-Match 走，没变就连解析都省了
+  const drawnWithout = new WeakSet(); let missionsEtag = '';            // 带 If-None-Match 走，没变就连解析都省了
   let boardReadGeneration = 0;
   let arbiterReadSeq = 0;
   let arbiterBootstrapGeneration = -1;
@@ -358,7 +381,7 @@ export function createStewardBoard({
     host.dataset.projectionRevision = boardReadQuality.missions.projectionRevision || '';
     host.dataset.builtAt = boardReadQuality.missions.builtAt || '';
   }
-  let pinnedId = '';                // 用户显式选过的线程（steward:open-thread / focus-thread / 看板行）
+  let pinnedId = '', personAsked = false;                // 用户显式选过的线程（steward:open-thread / focus-thread / 看板行）
   let pinnedListed = '';            // 钉着的这一条在行里出现过（currentFocusId 用它分清「较早的」与「删掉的」）
   // 117r-D2（用户第八轮走查①）：这一钉还没被【行】核实过。派进来一个焦点／打开事件时置位，
   // 焦点事件那一刷跑完就清（verifyPinnedRow 的 finally）—— 见 currentFocusId 的头注。
@@ -499,7 +522,7 @@ export function createStewardBoard({
         && (!Object.hasOwn(row, 'execution') || validExecutionSnapshot(row.execution))
         && (row.healthRuns === undefined || (Array.isArray(row.healthRuns) && row.healthRuns.every(run => run && typeof run.id === 'string' && run.id && typeof run.status === 'string' && typeof run.live === 'boolean' && validProjectedRunHealth(run.health)))))) throw new Error('invalid mission list');
       missionsEtag = response.headers.get('etag') || '';
-      rows = payload.missions; hitRows.changed(); older.told(payload.older, asked); quietRail.away.told(payload.archived);
+      rows = payload.missions; hitRows.changed(); older.told(payload.older, asked); quietRail.away.told(payload.archived, payload.archivedMark);
       boardReadQuality.missions = { state: 'ok', lastSuccessAt: Date.now(), projectionRevision: typeof payload.projectionRevision === 'string' ? payload.projectionRevision : '', builtAt: typeof payload.index?.builtAt === 'string' ? payload.index.builtAt : '' };
       const removal = removalOf();
       if (removal && removal.done.size) {
@@ -945,6 +968,7 @@ export function createStewardBoard({
   // 跟着整行没了。所以：行内有交互「活着」时（有 chip 正在补读、或者弹层正挂在左栏里的某个锚点上）重画先记一笔不画，
   // 菜单一收（chip 的 onMenuIdle）就补画一次。行上别的弹层（改名）收起之后由它自己那次动作的 syncRail 画。
   let railChipHydrating = 0;
+  let railShown = [];   // the rows as they stand on the screen: while a menu is open there may be newer ones, and a press means what one sees
   let railRenderDeferred = false;
   function railInteractionLive() {
     if (railChipHydrating > 0) return true;
@@ -992,7 +1016,7 @@ export function createStewardBoard({
   function railRowChips(row, chipHost) {
     const session = sessionForRow(row);
     // The board of the new look names whoever is known to answer, the default, too: else "the default" and "nobody knows" look alike.
-    return feedChips(chipsFor(String(row.sessionId || '')), session, () => Boolean(isNextLook() && session.engineRoute && byId('appFrame')?.classList.contains('rail-board'))
+    return !quietRail.on() && feedChips(chipsFor(String(row.sessionId || '')), session, () => Boolean(isNextLook() && session.engineRoute && byId('appFrame')?.classList.contains('rail-board'))
       || chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost));
   }
 
@@ -1170,7 +1194,7 @@ export function createStewardBoard({
     if (sub) item.appendChild(el('p', 'steward-board-sub', sub));
 
     const chipHost = el('div', 'steward-board-chips');
-    chipsFor(sessionId).mount(chipHost);
+    if (!quietRail.on()) chipsFor(sessionId).mount(chipHost);   // the quiet list shows none
     // B3：跟全局一样就不印（判据见 steward-chips.js 的 chipsWorthPrinting，看板与线程详情栏同一份）。
     // 控件本身照建不误 —— 下一拍它可能就该出场了，而 chipsFor 是每条会话一份的长命实例，不该因为
     // 这一拍没挂上去就被丢掉。喂会话 ＋ 判「印不印」住 railRowChips 一处：复用行（见 renderRail）每次重画也走它。
@@ -1239,7 +1263,7 @@ export function createStewardBoard({
     actions.appendChild(boardButton('session.rename', () => {}, { sessionAction: 'rename', sessionId }, 'edit'));
     if (sessionId !== 'steward') actions.appendChild(boardButton('workspaceGroup.title', () => {}, { sessionAction: 'workspace-group', sessionId }, 'folder'));
     if (quietRail.on()) for (const [key, action, glyph] of quietRail.menu()) actions.appendChild(boardButton(key, () => quietRail.does(action, sessionId), { action }, glyph));
-    actions.appendChild(boardButton('session.delete', () => {}, { sessionAction: 'delete', sessionId }, 'trash'));
+    actions.appendChild(boardButton('session.delete', event => markResting(event.currentTarget, railShown.concat(hitRows.rows()).find(one => String(one.sessionId) === sessionId) || row), { sessionAction: 'delete', sessionId }, 'trash'));
     tail.appendChild(actions);
     item.appendChild(tail);
     // 121 走查1-②：行尾那一枚「⋯」（普通密度唯一的动作入口；看板密度由 CSS 收掉，那里动作已铺开）。
@@ -1543,7 +1567,7 @@ export function createStewardBoard({
     syncRailPlus(); quietRail.foot(rows); quietRail.look(rows);   // look: before the lines are drawn
     // 128f-⑫ 续：行内菜单开着（或在开的路上）时先不重画这一栏，记一笔；菜单一收就补（见 railInteractionLive 头注）。
     if (railInteractionLive()) { railRenderDeferred = true; return 0; }
-    railRenderDeferred = false;
+    railRenderDeferred = false; railShown = rows;
     const host = byId('railList'); if (!host) return 0;
     railRenderedSelected = railSelectedId();
     const focusSnap = railFocusSnapshot(host);
@@ -1558,7 +1582,7 @@ export function createStewardBoard({
     const groups = groupRows();
     const countText = groups.length ? String(groups.length) : '';
     if (railCount && railCount.textContent !== countText) railCount.textContent = countText;
-    if (!groups.length) {
+    if (!groups.length && !quietRail.holds()) {
       clear(host);
       railUnits = new Map();
       railSections = new Map();
@@ -1608,12 +1632,12 @@ export function createStewardBoard({
     for (const [unitKey, unit] of units) for (const sessionId of unit.chips.keys()) railUnitBySession.set(sessionId, unitKey);
   }
   // 正在搜索：两组（rail-search.js），一条线程一行。
-  const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
+  const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow, plain: () => !isNextLook() });
   const front = createFront({ byId, isStewardMode, drawer, talk: () => talkOnScreen(state), pinned: () => pinnedId });   // whose talk stands in front of the person
   const queueText = wait => (wait ? stewardWaitText(wait, t) : ''), quietRail = createQuietRail({ el, t, byId, more: () => hitRows.rows(), line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo, activity: (row, mark) => (mark === 'queue' ? queueText(row.wait) : mark === 'wait' ? railSubLine(row, threadStateOf(row)) : quietDoing(row, t)),
     trouble: row => { const view = row.lastTurn?.errorClass && turnErrorView({ errorClass: row.lastTurn.errorClass }); return view ? turnSentence(t, view.titleKey, serviceName(sessionForRow(row).engineRoute)) : row.lastSay; },
     used: async () => { const { totals } = await api('/api/usage/summary?range=today'); return totals.inTok + totals.outTok; }, removed: id => Boolean(removalOf()?.done.has(id)), fail: failNote,
-    looking: front.shown, reach: front.reach, missed: id => { if (!isStewardMode()) talkMissed(id); }, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, stopSteward, removeThreads), older, loadOlder });
+    looking: front.shown, reach: front.reach, missed: id => { if (workbenchInSight()) talkMissed(id); }, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, t, stopSteward, removeThreads), older, loadOlder });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
     const bySession = new Map();
@@ -1624,7 +1648,7 @@ export function createStewardBoard({
     if (railUnits.size === 0 && railSections.size === 0) clear(host);   // 上一拍是空态那句话
     const painted = railSearchView.paint(host, filter, id => bySession.get(id) || null);
     if (railCount) railCount.textContent = painted.count ? String(painted.count) : '';
-    if (quietRail.on()) for (const [id, group] of bySession) { const unit = painted.units.get('q:' + id); if (unit) quietRail.dress(unit.nodes[0], group.rows[0], railSelectedId()); }
+    if (quietRail.on()) for (const [id, group] of bySession) { const unit = painted.units.get('q:' + id); if (unit) quietRail.dress(unit.nodes[0], group.rows[0], railSelectedId(), filter.hits.get(id)?.group === 'related'); }
     keepRail(host, focusSnap, painted.units, painted.sections); if (quietRail.on()) quietRail.searched(host);
     if (painted.nothing && railIsNarrow() && toldNothing !== filter.query) { toldNothing = filter.query; toast(painted.nothing, '', { label: t('palette.searchShowAll'), onClick: dropHiddenSearch }); }
     return painted.count;
@@ -1753,8 +1777,8 @@ export function createStewardBoard({
   // 117s-B（用户第九轮走查①④）：本函数是全模块唯一的「有人【请求】聚焦这条线程」入口（焦点／
   // 打开事件、行标题、行上的「打开」四条路都经它），所以强刷那一刷只挂在这里 —— 判据与理由写在
   // syncNow 的头注里。
-  function focusThread(sessionId, auto = false) {
-    front.put(sessionId, auto); pinnedId = String(sessionId || '');
+  function focusThread(sessionId, auto = false, asked = !auto) { if (isNextLook() && !asked && (sideCollapsedPref || !stripAllowed())) return '';   // not by itself where the person has shut it, or where it would lie over the talk
+    front.put(sessionId, auto); pinnedId = String(sessionId || ''); personAsked = asked;
     if (auto) reveal.seen(pinnedId);
     if (!syncNow({ focusRequest: true }) && drawer && typeof drawer.openThread === 'function') {
       // 2026-09-24：右栏是用户【收起】的 → 不强行展开、也不退回覆盖式抽屉 —— 只让窄条亮一颗点
@@ -1779,7 +1803,7 @@ export function createStewardBoard({
   // 宽度只管开、不管关：滑出来之后窗口变窄或变宽，那个记号还在，工作台里会让工具栏盖住对话。
   let slidOut = false;
   function slideSide(open) {
-    if (open) shutStewardPage(); const frame = byId('appFrame');
+    if (open) shutStewardPage(); if (isNextLook()) return false; const frame = byId('appFrame');
     if (!frame || (open && (!wideEnough() || stripAllowed())) || frame.classList.contains('side-open') === open) return false;
     byId('appSideToggleBtn')?.click();
     slidOut = open;
@@ -2021,7 +2045,7 @@ export function createStewardBoard({
     return true;
   }
 
-  function currentFocusId() {
+  function currentFocusId() { if (isNextLook()) return pinnedId;   // the new look: what the workbench shows beside him, and nothing that the page chose by itself (js/thread-beside.js)
     // 117r-D2（用户第八轮走查①）：「rows 里没有它」不等于它不存在，只等于【看板还没去问过】——
     // rows 是上一趟 GET /api/missions 的快照，管家刚建出来的那条线程一定不在里面。原来这道门
     // 会把刚钉上的新线程否掉、回落去自动挑【别的】那条，挑不出来还会把 #stewardNow 整块收起并
@@ -2065,7 +2089,7 @@ export function createStewardBoard({
     // 修前这件事靠「进管家视角后第一发取行恰好是 200」蒙着：在场一变 ETag 就变、那一发重画了左栏；在场回执那一发先把
     // 这个变化取走之后，后面都是 304，洞就露出来了。本函数是焦点落地的唯一一处，所以在这里对账：焦点与左栏上次画的选中
     // 不一样就重画左栏（工作台视角那一侧 openRow 本来就会重画）。
-    if (isStewardMode() && railRenderedSelected !== null && focusId !== railRenderedSelected) renderRail();
+    if (isStewardMode() && railRenderedSelected !== null && focusId !== railRenderedSelected) renderRail(); if (isNextLook()) return holdBeside(drawer, now, isStewardMode(), focusId, focusRequest && personAsked);
     // 2026-09-24：三态。「有可看的」（管家视角 ＋ 够宽 ＋ 有焦点）之上再问一次用户偏好 ——
     // 收起时那一栏不 hidden（窄条要在），但抽屉那一份照「没接住」处理：关掉 docked、回 overlay 挂法，
     // 表也随之停（抽屉零后台活动的纪律不因为藏在 44px 后面就破例）。
@@ -2132,7 +2156,7 @@ export function createStewardBoard({
     // （记本机偏好，syncNow 不会再按自动挑选把它顶回来）。修前这里只松开钉子、随即被自动挑选
     // 换成另一条重新停靠 —— 用户看到的就是「关不掉」。窄条不成立的那一档（1000–1180 的抽屉带）
     // 保留旧语义：松开钉子，焦点回落自动挑选。
-    if (stripAllowed()) { setSideCollapsed(true); return true; }
+    if (isNextLook()) front.put(pinnedId = ''); if (stripAllowed()) { setSideCollapsed(true); return true; }
     if (slidOut || quietRail.on()) slideSide(false);   // also when opened from the header
     front.put(pinnedId = '');
     syncNow();
@@ -2253,7 +2277,7 @@ export function createStewardBoard({
   function paintRailLive(row) {
     const sid = String(row.sessionId || '');
     const host = doc() && doc().querySelector(`#railList .steward-board-thread[data-session-id="${sid}"]`);
-    if (!host) { renderRail(); return true; }
+    if (!host) { if (!quietRail.on() || !drawnWithout.has(row)) { drawnWithout.add(row); renderRail(); } return true; }   // new look: folded or left out on purpose; once for each reading of the rows
     // 这一行被就地改了：它那一件的签名作废，下一次 renderRail 按行重建它（见 renderRail 头注）。
     const unit = railUnits.get(railUnitBySession.get(sid) || '');
     if (unit) unit.sig = '';
@@ -2378,7 +2402,7 @@ export function createStewardBoard({
 
     if (drawer && typeof drawer.setOnClosed === 'function') {
       // 关掉 docked 那一份（×／Esc／「交回管家」）＝ 松开用户钉的焦点（见 closeNow 的头注）。
-      drawer.setOnClosed(mount => { if (mount === 'docked' && !suppressCloseRecord) closeNow(); });
+      drawer.setOnClosed(mount => { if (mount === 'docked' && !suppressCloseRecord) closeNow(); }); drawer.setMoved?.(id => { if (isNextLook() && pinnedId && pinnedId !== id) { front.put(pinnedId = id); syncNow(); } });
     }
     if (drawer && typeof drawer.setOpenGate === 'function') {
       // 2026-09-24：右栏被用户收着时，抽屉自己那两条事件路（steward:open-thread／focus-thread）不许把
@@ -2407,9 +2431,9 @@ export function createStewardBoard({
       const focusFrom = event => {
         const id = event && event.detail && event.detail.sessionId;
         if (!id || drawer?.yields?.(event.detail)) return;
-        pinnedUnverified = true; if (quietRail.on() && event.detail.asked && sideCollapsedActive()) setSideCollapsed(false, { sync: false });
-        if (event.type === STEWARD_OPEN_THREAD_EVENT || event.detail.asked) slideSide(true);   // asked：人点了「来自线程」那枚小头
-        focusThread(id, event.detail.auto === true);   // auto: the steward's own doing, not opened by the person
+        const asked = event.type === STEWARD_OPEN_THREAD_EVENT || Boolean(event.detail.asked); pinnedUnverified = true; if (quietRail.on() && asked && sideCollapsedPref) setSideCollapsed(false, { sync: false });
+        if (asked) slideSide(true);   // asked：人点了「来自线程」那枚小头
+        focusThread(id, event.detail.auto === true, asked);   // auto: the steward's own doing, not opened by the person
         void verifyPinnedRow();
       };
       document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT, focusFrom);
@@ -2451,7 +2475,7 @@ export function createStewardBoard({
 
   // 进壳：刷一次行与仲裁面（一次性，不起计时器），状态行随即有真数字，「现在这一件」随即就位。
   async function enterSteward() {
-    const missionId = newThreadAfterSwitch; newThreadAfterSwitch = '';
+    const missionId = newThreadAfterSwitch; newThreadAfterSwitch = ''; if (isNextLook()) syncNow();   // the thread that stood beside him stands there at once
     if (missionId) newThread(missionId);   // 从工作台按「＋ 线程」过来的
     await refreshBoard();
     syncPolling();

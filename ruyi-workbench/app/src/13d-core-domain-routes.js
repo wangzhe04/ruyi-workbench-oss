@@ -575,7 +575,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,
       // 不再对它跑 stopSession / revokeAllGrants / 一串 unlink,再回一个假的 ok:true。
       if (!safeSessionId(id)) return send(res, apiSessionIdInvalid());
-      const there = fs.existsSync(sessionPath(id)), gone = await deleteSession(id);
+      const there = fs.existsSync(sessionPath(id)), body = await readJsonBody(req), gone = body.resting === true ? await ThreadHooks.removeResting(id, body.turnSeq) : await deleteSession(id);
+      if (gone.refused) return send(res, apiFailure(gone.refused, { sessionId: id }, 'the thread was not deleted: it is at work, waits for the person or went on since', 409));
       if (there) ActivityHooks.record('you', 'threads_deleted', { count: 1 });
       return send(res, json(gone));
     }
@@ -814,7 +815,7 @@ function missionHealthRuns(sessionId, runs, includeLive = true) {
 // 约束,不是请求写错了),其余一律 400。表在这里而不在域侧:域函数不认识 HTTP。
 function missionContainerHttpStatus(error) {
   if (error === 'not_found' || error === 'session_not_found') return 404;
-  if (error === 'capacity_exceeded') return 409;
+  if (error === 'capacity_exceeded' || error === 'not_written') return 409;
   return 400;
 }
 // 失败信封统一走 P2 的 apiFailure(code/params/message)—— 直接把 { ok:false, error:'字符串' } 送进
@@ -1126,14 +1127,14 @@ async function missionCardForSearchHit(slice, overlayAt) {
 
 // The threads behind the page of the list: those without a card (outside the window of 13e) and those past the limit, the newest first. The list loads them part
 // by part (?older=N) and keeps the ones somebody opened by another way (?with=a,b). left: how many are still not there. Nothing is written back to the index.
+// live (the new look asks for it): a thread that runs or waits for the person is there from the start, wherever the page of the list ends.
 const MISSION_OLDER_MAX = 2000;   // in one answer
-async function missionOlderRows({ bare, missions, shown, asked, keep, overlayAt }) {
-  const onPage = new Set(shown.map(row => String(row.sessionId || '')));
-  const pool = missions.filter(row => !onPage.has(String(row.sessionId || ''))).map(missionPoolEntry).concat(bare);
-  pool.sort(missionNewestFirst);
-  const chosen = pool.filter((one, at) => at < asked || keep.has(one.sid)), rows = [];
-  for (const one of chosen) { const row = await missionPoolRow(one, overlayAt); if (row) rows.push({ ...row, older: true }); }
-  return { rows, left: pool.length - chosen.length };
+async function missionOlderRows({ bare, missions, shown, asked, keep, overlayAt, live = false }) {
+  const onPage = new Set(shown.map(row => String(row.sessionId || ''))), rows = [];
+  const pool = missions.filter(row => !onPage.has(String(row.sessionId || ''))).map(missionPoolEntry).concat(bare), at = new Set(live ? pool.filter(one => one.row ? stewardCardIsLive(one.row) : one.live) : []);
+  const rest = pool.filter(one => !at.has(one)).sort(missionNewestFirst), chosen = rest.filter((one, n) => n < asked || keep.has(one.sid));
+  for (const one of [...at, ...chosen]) { const row = await missionPoolRow(one, overlayAt); if (row) rows.push(at.has(one) ? row : { ...row, older: true }); }
+  return { rows, left: rest.length - chosen.length };
 }
 const missionPoolEntry = row => ({ sid: String(row.sessionId || ''), at: String(row.updatedAt || ''), row });
 const missionNewestFirst = (a, b) => b.at.localeCompare(a.at) || a.sid.localeCompare(b.sid);
@@ -1144,7 +1145,8 @@ function missionsWithoutCard(index, aggregate) {
     const slice = slices.get(sid);
     if (!slice || slice.card || sid === STEWARD_SESSION_ID || slice.kind === 'orphan') continue;
     const thread = group.threads.find(one => one.sessionId === sid);
-    bare.push({ sid, at: String((thread && thread.updatedAt) || ''), slice, group, archived: thread?.archived === true });
+    const live = sessionHasTurn(sid) || sessionHasCrew(sid, crew => !crew.paused) || sessionAsksNow(sid, interventionShown) || (slice.interventions || []).some(one => one?.status === 'pending' && interventionShown(one));
+    bare.push({ sid, at: String((thread && thread.updatedAt) || ''), slice, group, live, archived: thread?.archived === true && !live });
   }
   return bare;
 }
@@ -1155,8 +1157,11 @@ async function missionPoolRow(one, overlayAt) {
 }
 // 4.0: what the person put away (13cg). ?archived=apart leaves it out and says how many there are, ?archived=only gives nothing else. Who does not ask (the
 // old look, the steward) gets all of them as ever. A thread that runs or asks for the person stands in the list whatever was put away.
-const MISSION_ARCHIVED_MAX = 500;
-const missionIsAway = row => row.archived === true && !['needs_you', 'running'].includes(stewardThreadStateFromCard(row).state);
+// archivedMark changes when one of them is another, has another name or went on: a page that shows them reads them again then, also when their number is the same.
+// ?archived=only gives the newest 500, &older=N so many more.
+const MISSION_ARCHIVED_PART = 500;
+const missionIsAway = row => row.archived === true && !stewardCardIsLive(row);
+const missionArchivedMark = (put, index) => { const stamps = new Map(index.sessions.map(row => [row.sessionId, row.sourceStamp])); return pretenderHash(put.map(one => [one.sid, stamps.get(one.sid) || ''])); };
 
 async function handleMissionsApiRoutes(req, res, pathname) {
   // 75c:列表走可删物化索引。冷读验证/重建权威源，热读只叠加 live overlay；cursor 携带 revision，
@@ -1228,10 +1233,11 @@ async function handleMissionsApiRoutes(req, res, pathname) {
     }
     const params = new URL(req.url, 'http://x').searchParams, apart = ['apart', 'only'].includes(params.get('archived')) ? params.get('archived') : '';
     const bare = missionsWithoutCard(index, aggregate), put = apart ? missions.filter(missionIsAway).map(missionPoolEntry).concat(bare.filter(one => one.archived)).sort(missionNewestFirst) : [];
+    const more = Math.min(MISSION_OLDER_MAX, Math.max(0, Math.floor(Number(params.get('older')) || 0))), archivedMark = apart ? missionArchivedMark(put, index) : '';
     if (apart === 'only') {
-      const rows = [];
-      for (const one of put.slice(0, MISSION_ARCHIVED_MAX)) { const row = await missionPoolRow(one, overlayAt); if (row) rows.push(row); }
-      return send(res, json({ ok: true, missions: await PrivacyGateway.displayLabels(rows, row => row.sessionId), archived: put.length, projectionRevision: index.missionsRevision }));
+      const rows = [], part = put.slice(0, MISSION_ARCHIVED_PART + more);
+      for (const one of part) { const row = await missionPoolRow(one, overlayAt); if (row) rows.push(row); }
+      return send(res, json({ ok: true, missions: await PrivacyGateway.displayLabels(rows, row => row.sessionId), archived: put.length, archivedMark, older: put.length - part.length, projectionRevision: index.missionsRevision }));
     }
     const listed = apart ? missions.filter(row => !missionIsAway(row)) : missions;
     const paged = paginatePretenderProjection(req, 'missions', index.missionsRevision, listed);
@@ -1242,16 +1248,16 @@ async function handleMissionsApiRoutes(req, res, pathname) {
     const displayed = await PrivacyGateway.displayLabelsStamped(paged.items, row => row.sessionId);
     // 用量修订号挂在【最后】一段:前面三段(修订号 - 在场覆盖 - 行指纹)的段位有测试按位读(steward-thread-order ⑪)。
     const keep = new Set(String(params.get('with') || '').split(',').map(id => safeSessionId(id.trim())).filter(Boolean).slice(0, 60));
-    const older = paged.page.offset ? { rows: [], left: 0 } : await missionOlderRows({ bare: apart ? bare.filter(one => !one.archived) : bare, missions: listed, shown: paged.items, asked: Math.min(MISSION_OLDER_MAX, Math.max(0, Math.floor(Number(params.get('older')) || 0))), keep, overlayAt });
+    const older = paged.page.offset ? { rows: [], left: 0 } : await missionOlderRows({ bare: apart ? bare.filter(one => !one.archived) : bare, missions: listed, shown: paged.items, asked: more, keep, overlayAt, live: Boolean(apart) });
     if (older.rows.length) older.rows = await PrivacyGateway.displayLabels(older.rows, row => row.sessionId);
     const olderStamp = older.rows.length || older.left ? '-o' + older.left + '.' + (older.rows.length ? pretenderHash(older.rows.map(({ freshness, ...row }) => row)) : '') : '';
-    const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || '') + (displayed.stamp ? '-d' + displayed.stamp : '') + olderStamp + (apart ? '-w' + put.length : ''), paged.page);
+    const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || '') + (displayed.stamp ? '-d' + displayed.stamp : '') + olderStamp + (apart ? '-w' + put.length + '.' + archivedMark : ''), paged.page);
     paged.items = displayed.rows.concat(older.rows);
     if (pretenderNotModified(req, etag)) return send(res, { status: 304, headers: { etag }, body: '' });
     return send(res, json({
       ok: true,
       missions: paged.items,
-      older: older.left, ...(apart ? { archived: put.length } : {}),
+      older: older.left, ...(apart ? { archived: put.length, archivedMark } : {}),
       page: paged.page,
       nextCursor: paged.page.nextCursor,
       projectionRevision: index.missionsRevision,
@@ -1277,19 +1283,20 @@ async function handleMissionsApiRoutes(req, res, pathname) {
     const result = await patchMissionContainer(missionId, body || {});
     return send(res, result.ok ? json(result) : missionContainerFailure(result));
   }
-  // 线程加入 / 移出。attach 把会话头 missionId 改为目标事项(经 updateSessionMeta,享受 116-2a 的
-  // 活回合竞态防护)并写反向索引;detach 恢复 missionId === sessionId(未归类)。
+  // 线程加入 / 移出(02 moveThreadToMission:在写链里读它此刻归谁,当场写头和两侧索引)。attach 把会话头 missionId 改为目标事项;detach 恢复
+  // missionId === sessionId(未归类)。回包的 changed / previousMissionId 说真的动了没有、原来在哪;attach 带 from 时只在它此刻还在 from 里才动。
+  // dissolve(4.0):刚建的任务里什么也没有(没移成,或撤销了),把它撤掉;里面有任何东西就留着。
   if (req.method === 'POST' && pathname.match(/^\/api\/missions\/([^/]+)\/threads$/)) {
     if (!tokenOk(req)) return send(res, json({ ok: false, error: 'missing or invalid workbench token' }, 403));
     const missionId = safeSessionId(pathname.split('/')[3]);
     if (!missionId) return send(res, missionContainerFailure({ error: 'invalid_request', message: 'invalid missionId' }));
     const body = await readJsonBody(req);
     const action = String((body && body.action) || '');
-    if (action !== 'attach' && action !== 'detach') {
-      return send(res, missionContainerFailure({ error: 'invalid_request', message: "action must be 'attach' or 'detach'" }));
+    if (!['attach', 'detach', 'dissolve'].includes(action)) {
+      return send(res, missionContainerFailure({ error: 'invalid_request', message: "action must be 'attach', 'detach' or 'dissolve'" }));
     }
-    const result = action === 'attach'
-      ? await missionAttachThread(missionId, body && body.sessionId)
+    const result = action === 'dissolve' ? await missionDissolveEmpty(missionId, String(body.title || '')) : action === 'attach'
+      ? await missionAttachThread(missionId, body && body.sessionId, { from: safeSessionId(body.from) || '' })
       : await missionDetachThread(missionId, body && body.sessionId);
     return send(res, result.ok ? json(result) : missionContainerFailure(result));
   }
