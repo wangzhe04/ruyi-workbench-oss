@@ -145,6 +145,10 @@ test('a stop is not behind the sentence before it: it counts when its words are 
   const maybe = page({ reads: '合计是十二万元。' }); await maybe.it.listen(); await maybe.say('两瓶'); assert.deepEqual(maybe.did('quiet'), [[]]); assert.equal(maybe.words, '两瓶'); assert.deepEqual(maybe.line.acts.map(act => act.label), ['talk.itWas', 'talk.readOn']);
 });
 
+test('it began to read while a piece was open: how long that piece is says nothing about who it was', async () => {
+  const p = page({ reads: '好的，已经改好了。' }); await p.it.listen(); const one = { id: 1, at: 1, voiceEnd: 40000 }, on = p.events(); on.start(one); p.reading = '好的，第三季度的合计是一百二十万。'; p.it.voice(true); on.end(one, '好的，第三季度'); await p.settle(); assert.deepEqual(p.did('aim'), []);
+});
+
 test('what begins to be read while somebody speaks is known, and an answer to a question is not thrown away as an echo', async () => {
   const p = page(); await p.it.listen(); const one = { id: 1, at: 1 }, on = p.events(); on.start(one); p.reading = '第三季度的合计是一百二十万元'; p.it.voice(true); on.end(one, '第三季度的合计是120万元'); await p.settle(); assert.deepEqual([...p.did('aim'), ...p.did('here')], []);
   const q = page({ reads: '你要第一个还是第三个？' }); await q.it.listen(); await q.say('第三个'); assert.equal(q.words, '第三个'); assert.ok(q.line.acts.some(act => act.label === 'talk.itWas')); assert.deepEqual(q.did('resume'), [[]], 'and it reads on');
@@ -170,8 +174,8 @@ test('how loud its own voice is here is not known yet: three signs are few; to a
   const q = page({ reads: '标题已经改短了，要图吗？' }); await q.it.listen(); await q.say('标'); assert.deepEqual(q.did('here'), []); assert.equal(q.words, '标'); const other = page({ reads: '标题已经改短了，要图吗？' }); await other.it.listen(); await other.say('两张'); assert.equal(other.did('here').length, 1);
 });
 
-test('much louder than its own voice is here: the same words are those of a person', async () => {
-  const p = page({ reads: '标题已经改短了，都在第二页。' }); await p.it.listen(); await p.say('第二页', { above: 5, silent: true }); assert.equal(p.did('here').length, 1);
+test('much louder than its own voice was: perhaps a person, so the words stay on the page; but it does not answer itself when the loudspeaker is turned up', async () => {
+  const learned = [], p = page({ reads: '标题已经改短了，都在第二页。' }); await p.it.listen(); p.ear.echoed = one => learned.push(one.above); await p.say('第二页', { above: 5, silent: true }); assert.deepEqual(p.did('here'), []); assert.equal(p.words, '第二页'); assert.ok(p.line.acts.some(act => act.label === 'talk.itWas')); assert.deepEqual(learned, [5]);
   const two = page({ reads: '标题已经改短了，都在第二页。' }); await two.it.listen(); await two.say('视频', { above: 5, silent: true }); assert.deepEqual(two.did('here'), [], 'two signs are too few to be sure of them'); assert.equal(two.words, '视频');
   await p.say('标题已经改短了', { above: 1.5 }); const q = page({ reads: '标题已经改短了，都在第二页。' }); await q.it.listen(); await q.say('第二页', { above: 1.5 }); assert.deepEqual(q.did('here'), []); assert.deepEqual(q.did('resume'), [[]]);
 });
@@ -187,6 +191,10 @@ test('a stop takes back what was said before it and still waits for its turn, an
   }
 });
 
+test('what is written behind a stop out of its own voice is no sentence', async () => {
+  const p = page({ reads: '合计是一百二十万元。' }); await p.it.listen(); await p.say('挺爱20万', { partial: '挺。' }); assert.equal(p.did('quiet').length, 1); assert.deepEqual(p.did('aim'), []); assert.equal(p.words, '挺爱20万'); const q = page({ reads: '合计是一百二十万元。' }); await q.it.listen(); await q.say('停，换成蓝色的'); assert.deepEqual(q.did('here'), [['换成蓝色的']]);
+});
+
 test('what stands behind a stop is not thrown away as an echo, and neither is a long answer', async () => {
   const p = page({ reads: '我可以把标题改短再给你看。' }); await p.it.listen(); await p.say('停，把标题改短'); assert.deepEqual(p.did('quiet'), [[]]); assert.equal(p.words, '把标题改短'); assert.ok(p.line.acts.some(act => act.label === 'talk.itWas'));
   const q = page({ reads: '要换新的，还是保留原来的标题？' }); await q.it.listen(); await q.say('保留原来的标题'); assert.equal(q.words, '保留原来的标题');
@@ -198,8 +206,18 @@ test('an answer is never learned as its own voice: the next stop is as loud as i
   const q = page({ reads: '标题已经改短了，都在第二页。' }); await q.it.listen(); q.ear.echoed = one => learned.push(one.id); await q.say('都在第二页'); assert.equal(learned.length, 1);
 });
 
+test('what is about to be read is nobody\'s echo before it sounds', async () => {
+  const p = page({ reads: '标题改短点，换成蓝色，然后删掉第二行。' }); await p.it.listen(); p.it.voice('soon'); await p.say('换成蓝色'); assert.equal(p.did('here').length, 1);
+  const q = page({ reads: '标题改短点，换成蓝色，然后删掉第二行。' }); await q.it.listen(); q.it.voice('soon'); q.it.voice(true); await q.say('换成蓝色'); assert.equal(q.did('here').length, 0);
+});
+
+test('how loud the person is, is learned from what was given to somebody, and from nothing else', async () => {
+  const loud = []; const p = page(); await p.it.listen(); p.ear.spoke = one => loud.push(one.id); await p.say('把标题改短'); assert.equal(loud.length, 1); p.aimed = { to: 'nobody' }; await p.say('晚上吃什么'); await p.say(''); assert.equal(loud.length, 1);
+});
+
 test('the microphone breaks down behind a stop: it still counts', async () => {
   const p = page({ reads: '标题已经改短了。' }); await p.it.listen(); const one = { id: 1, at: 1 }, on = p.events(); on.start(one); on.lost(new Error('x')); on.late(one, '停'); await p.settle(); assert.deepEqual(p.did('quiet'), [[]]);
+  const behind = page({ reads: '标题已经改短了。' }); await behind.it.listen(); behind.front = false; const three = { id: 1, at: 1 }; behind.events().start(three); behind.events().lost(new Error('x')); behind.events().late(three, '停'); assert.deepEqual(behind.did('quiet'), [[]], 'also with another program in front');
   const q = page({ reads: '标题已经改短了。' }); await q.it.listen(); const two = { id: 1, at: 1 }; q.events().start(two); q.events().lost(new Error('x')); q.events().late(two, '两瓶'); assert.equal(q.kept, '两瓶');
 });
 

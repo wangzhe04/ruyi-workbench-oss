@@ -95,7 +95,7 @@ test('a word in the first moment of the first reading, with headphones on, is no
 
 test('a sentence that begins together with the reading is whole, with headphones and without: how loud the person is was known before', () => {
   for (const back of [0, 0.01]) for (const times of [1, 3]) for (const at of [40, 300, 600]) {
-    const gate = createTalkGate(), own = back ? spoken(back, 60) : quiet(6000), over = (one, from) => { const all = Float32Array.from(own); one.forEach((v, i) => { all[from * 16 + i] += v; }); return all; }; play(gate, quiet(500), spoken(0.06, 6), quiet(1300));
+    const gate = createTalkGate(), own = back ? spoken(back, 60) : quiet(6000), over = (one, from) => { const all = Float32Array.from(own); one.forEach((v, i) => { all[from * 16 + i] += v; }); return all; }; play(gate, quiet(500)); gate.spoke(0.06);
     for (let i = 1; i < times; i += 1) { gate.guard = true; assert.equal(kinds(play(gate, own)), '', 'its own voice is nobody'); gate.guard = false; play(gate, quiet(1500)); }
     gate.guard = true; const seen = play(gate, over(spoken(0.06, 10), at)), end = seen.find(event => event.type === 'end'); assert.ok(seen[0]?.type === 'start' && seen[0].ms < at + 500, `back ${back}, reading ${times}, ${at} ms: ${kinds(seen)}`); assert.ok(end && end.audio.length / 16 > 1700);
   }
@@ -111,13 +111,28 @@ test('nobody is known yet, and somebody speaks into the first reading with headp
 });
 
 test('somebody far softer talks on behind the sentence of the person, or was talking before: the sentence is that of the person, and it ends', () => {
-  const gate = createTalkGate(); play(gate, quiet(500)); const seen = play(gate, spoken(0.08, 8), spoken(0.012, 20)), end = seen.find(event => event.type === 'end'); assert.ok(end, 'it ends while the other one goes on'); assert.ok(end.voiceEnd / 16 < 2300, `${end.voiceEnd / 16}`);
-  const room = createTalkGate(); play(room, quiet(500), spoken(0.08, 8), quiet(1300)); const other = play(room, spoken(0.012, 20)); assert.equal(kinds(other), 'start'); const mine = play(room, spoken(0.08, 8), spoken(0.012, 20)); assert.equal(kinds(mine).split(' ').slice(0, 2).join(' '), 'end start'); assert.ok(mine.filter(event => event.type === 'end')[1].audio.length / 16 < 3200, 'and nothing of the other one in front of it');
-  const soft = createTalkGate(); play(soft, quiet(500), spoken(0.08, 6), quiet(1300)); assert.equal(kinds(play(soft, spoken(0.03, 6), spoken(0.08, 6), quiet(1300))), 'start pause end', 'one person who begins softly is one person');
+  const gate = createTalkGate(); play(gate, quiet(500)); gate.spoke(0.08); const seen = play(gate, spoken(0.08, 8), spoken(0.016, 20)), end = seen.find(event => event.type === 'end'); assert.ok(end, 'it ends while the other one goes on'); assert.ok(end.voiceEnd / 16 < 2000 && end.audio.length / 16 < 2200 && end.trimmed, `${end.voiceEnd / 16}`);
+  const falls = createTalkGate(); play(falls, quiet(500)); falls.spoke(0.08); const low = play(falls, spoken(0.08, 7), spoken(0.016, 5), quiet(1300)).find(event => event.type === 'end'); assert.ok(low.voiceEnd / 16 > 2300, `a voice that falls by 14 dB is still the same sentence: ${low.voiceEnd / 16}`);
+  const room = createTalkGate(); play(room, quiet(500)); room.spoke(0.08); const other = play(room, spoken(0.012, 20)); assert.equal(kinds(other), 'start'); const mine = play(room, spoken(0.08, 8), spoken(0.012, 20)); assert.equal(kinds(mine).split(' ').slice(0, 2).join(' '), 'end start'); assert.ok(mine.filter(event => event.type === 'end')[1].audio.length / 16 < 3200, 'and nothing of the other one in front of it');
+  const soft = createTalkGate(); play(soft, quiet(500)); soft.spoke(0.08); assert.equal(kinds(play(soft, spoken(0.03, 6), spoken(0.08, 6), quiet(1300))), 'start pause end', 'one person who begins softly is one person');
+});
+
+test('a cough is not how loud the person is, and the person comes closer or goes away', () => {
+  const gate = createTalkGate(); play(gate, quiet(500)); gate.spoke(0.06); play(gate, sound(240, 0.3), quiet(1300)); gate.guard = true; play(gate, spoken(0.03, 40)); assert.equal(kinds(play(gate, sound(320, 0.06), quiet(1300))), 'start pause end');
+  const away = createTalkGate(); play(away, quiet(500)); away.spoke(0.2); away.spoke(0.05, true); away.spoke(0.05, true); away.spoke(0.05); away.guard = true; play(away, spoken(0.03, 40)); assert.equal(kinds(play(away, sound(320, 0.06), quiet(1300))), 'start pause end');
+});
+
+test('one sentence of somebody else that was taken for the person does not change much', () => {
+  const gate = createTalkGate(); play(gate, quiet(500)); gate.spoke(0.08); gate.spoke(0.016); play(gate, spoken(0.016, 20)); const mine = play(gate, spoken(0.08, 8), spoken(0.016, 20)); assert.equal(kinds(mine).split(' ').slice(0, 2).join(' '), 'end start'); assert.ok(mine.filter(event => event.type === 'end')[1]?.audio.length / 16 < 3200, 'and it ends');
+});
+
+test('a soft word, and the reading is over before anybody can tell: the words tell, and a key that is taken into the hand meanwhile is no reason to send its own voice', () => {
+  const gate = createTalkGate(); play(gate, quiet(500)); gate.spoke(0.08); gate.guard = true; play(gate, quiet(60), sound(320, 0.03), quiet(400)); gate.guard = false; const seen = play(gate, quiet(1300)); assert.equal(kinds(seen), 'start pause end'); assert.equal(seen[0].late, 'perhaps');
+  const key = createTalkGate(); play(key, quiet(500)); key.guard = true; play(key, spoken(0.03, 4)); key.guard = false; key.hold(); const held = play(key, quiet(480)); assert.deepEqual([...held, ...key.release()].map(event => event.type), ['start', 'nothing'], 'nobody has said anything');
 });
 
 test('a person who was not heard once does not lift the bar for the next time', () => {
-  const gate = createTalkGate(); play(gate, quiet(500), spoken(0.08, 6), quiet(1300)); gate.guard = true; play(gate, spoken(0.02, 20)); for (let i = 0; i < 12; i += 1) play(gate, sound(60, 0.08), quiet(300)); assert.equal(kinds(play(gate, spoken(0.08, 3), quiet(1300))), 'start pause end');
+  const gate = createTalkGate(); play(gate, quiet(500)); gate.spoke(0.08); gate.guard = true; play(gate, spoken(0.02, 20)); for (let i = 0; i < 12; i += 1) play(gate, sound(60, 0.08), quiet(300)); assert.equal(kinds(play(gate, spoken(0.08, 3), quiet(1300))), 'start pause end');
 });
 
 test('the microphone taken into the hand right behind a reading: the bar of its own voice does not count', () => {
@@ -132,7 +147,7 @@ test('a piece says how loud it was against its own voice; with headphones on not
   const above = (before, said) => { const gate = createTalkGate(); play(gate, quiet(500)); gate.guard = true; play(gate, ...before); return play(gate, said, quiet(1300)).find(event => event.type === 'end').above; };
   assert.ok(above([quiet(200), spoken(0.02, 30)], spoken(0.1)) >= 4); assert.ok(above([quiet(200), spoken(0.02, 30)], spoken(0.05)) < 4);
 assert.equal(above([quiet(1500)], spoken(0.03)), 0, 'not known yet');
-  const alone = (first, later, known = [quiet(4000)]) => { const gate = createTalkGate(); play(gate, quiet(500), spoken(first, 4), quiet(1300)); gate.guard = true; play(gate, ...known); return play(gate, spoken(later), quiet(1300)).find(event => event.type === 'end').alone; };
+  const alone = (first, later, known = [quiet(4000)]) => { const gate = createTalkGate(); play(gate, quiet(500)); gate.spoke(first); gate.guard = true; play(gate, ...known); return play(gate, spoken(later), quiet(1300)).find(event => event.type === 'end').alone; };
   assert.equal(alone(0.05, 0.05), true); assert.equal(alone(0.05, 0.015), false, 'much softer than the person: that is its own voice, the headphones lie on the table'); assert.equal(alone(0.05, 0.3, [quiet(200), spoken(0.02, 30)]), false);
 });
 

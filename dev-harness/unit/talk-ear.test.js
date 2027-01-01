@@ -17,7 +17,7 @@ function ear({ answer = () => 'words', partial = true, took = 100, media, slowMs
   const it = createTalkEar({ on, partial, slowMs, now: () => time, media: media || { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) }, Context,
     hear: async (wav, more) => { asked.push({ ms: Math.round((wav.size - 44) / 32), last: more.last, at: time }); time += took; return answer(asked.length); } });
   const play = async (ms, loud) => { for (let left = ms; left > 0; left -= 40) { time += 40; const block = Float32Array.from({ length: 640 }, (_, i) => Math.sin(i / 3) * loud * 1.414); processor?.onaudioprocess?.({ inputBuffer: { getChannelData: () => block } }); await settle(); } };
-  return { it, log, asked, track, voice: ms => play(ms, 0.08), quiet: ms => play(ms, 0.002), get stopped() { return stopped; } };
+  return { it, log, asked, track, voice: ms => play(ms, 0.08), quiet: ms => play(ms, 0.002), soft: async ms => { for (let at = 0; at < ms; at += 160) { await play(120, 0.016); await play(40, 0.002); } }, get stopped() { return stopped; } };
 }
 
 test('the sentence so far is heard while it is spoken, again after a short silence, and once more only if there was more to hear', async () => {
@@ -59,6 +59,11 @@ test('one failure costs one sentence, three in a row close the microphone and sa
 test('the words do not come for a while: it says so, and says when they are there', async () => {
   const e = ear({ slowMs: 5, answer: () => new Promise(done => setTimeout(() => done('等一下'), 40)) }); await e.it.open(); await e.quiet(300); await e.voice(520); await e.quiet(360); await new Promise(done => setTimeout(done, 60)); await settle(); assert.deepEqual(e.log.slice(0, 4), ['start', 'slow:true', 'words:等一下!', 'slow:false']);
   const quick = ear({ slowMs: 50 }); await quick.it.open(); await quick.quiet(300); await quick.voice(520); await quick.quiet(1300); await new Promise(done => setTimeout(done, 70)); assert.ok(!quick.log.some(row => row.startsWith('slow')));
+});
+
+test('somebody else talks on behind the sentence: it is heard once more without that, whatever was heard of it before', async () => {
+  const e = ear({ answer: n => 'heard ' + n }); await e.it.open(); e.it.spoke({ loud: 0.08 }); await e.quiet(300); await e.voice(1200); await e.soft(1600);
+  const last = e.asked.find(one => one.last); assert.ok(last?.ms < 1900, JSON.stringify(e.asked)); assert.ok(e.asked.some(one => one.ms > last.ms), 'some of the other one had been heard with it'); assert.equal(e.log.find(row => row.startsWith('end')), 'end:heard ' + (e.asked.indexOf(last) + 1));
 });
 
 test('the microphone is pulled out', async () => {

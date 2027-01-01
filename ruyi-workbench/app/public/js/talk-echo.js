@@ -27,16 +27,16 @@ export function heardStop(text, read, known = false) {
   const cut = line => { const left = afterStop(line, known); return left === line ? null : /停ing\W*$/u.test(line) ? '' : left.replace(/^[一1]下子?[\s\p{P}]*/u, ''); };       // 停一下把标题改短, 停ing
   let rest = cut(whole); if (rest !== null) return { stop: 'sure', rest };
   if (!from || !said.length || from.includes(said.join('')) && said.length > 1) return { stop: '', rest: whole };
-  const line = [...whole];
-  for (let at = 1; at <= Math.min(10, line.length - 1); at += 1) { if (!itself(line.slice(0, at).join(''))) continue; rest = cut(line.slice(at).join('').replace(/^[\s\p{P}]+/u, '')); if (rest !== null) return { stop: 'sure', rest }; }
   if (said.length > 4 && itself(whole)) return { stop: '', rest: whole };        // 建议下周专门看一下: all of it was read
+  const line = [...whole];
+  for (let at = 1; at <= Math.min(40, line.length - 1); at += 1) { if (!itself(line.slice(0, at).join(''))) continue; rest = cut(line.slice(at).join('').replace(/^[\s\p{P}]+/u, '')); if (rest !== null) return { stop: 'sure', rest }; }
   const ends = is => { for (let at = Math.max(0, said.length - 10); at < said.length; at += 1) if (is(said.slice(at).join('')) && itself(said.slice(0, at).join(''))) return true; return false; };
   if (ends(saysStop)) return { stop: 'sure', rest: '' };
   if (ends(end => NEARLY.test(end))) return { stop: 'perhaps', rest: '' };
   return { stop: '', rest: known ? whole.replace(/^[一1]下子?[\s\p{P}]*(?=.)/u, '') : whole };        // the 等 of 等一下 was under its own voice
 }
 // Cut off in the middle, its own voice is written down wrong: 既要整 of 纪要整理, 各大区 of 两个大区. Half of the signs are still those that were read.
-export function resembles(text, read) { const said = [...bare(text)], from = bare(read); return said.length > 0 && said.filter(sign => from.includes(sign)).length * 2 >= said.length; }
+export function resembles(text, read) { const said = [...bare(text)], from = bare(read) + numbers(signs(read)); return said.length > 0 && said.filter(sign => from.includes(sign)).length * 2 >= said.length; }
 // A scrap: a word or two, numbers that it was just saying, or up to five signs that resemble what it was saying. Somebody said something, and what it was is lost under its own
 // voice. It was perhaps a stop, so it stays silent; no thread gets 20万 as a sentence, and the words stay on the page for the person to decide.
 // above: so many times as loud as its own voice is here. From three on it hardly was that voice. 0: not known, then three signs are few, too.

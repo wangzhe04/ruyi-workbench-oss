@@ -28,7 +28,7 @@ const ONE_SECOND = 16000;
 // and did not arrive after all. others(yes): the microphone is held here, other windows are to hear nothing. reader: js/read-aloud.js. face: js/talk-face.js.
 export function createTalk({ config, ears, ear, cloud = () => false, place, rows = () => [], waits = () => '', here, other, steward, aim, quiet, reader, face, t, line = () => null,
   front = () => true, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms), drop = clearTimeout, keep = () => {}, others = () => {}, setup = () => {}, open = () => {}, show = () => {}, unsaid = () => null, errText = error => String(error?.message || error) }) {
-  let listener = null, mine = null, listening = false, holding = false, starting = null, slow = false, since = 0;
+  let listener = null, mine = null, listening = false, holding = false, starting = null, slow = false, soon = false, since = 0;
   let used = now(), talkUntil = 0, calledUntil = 0, named = false, away = false, strangers = 0, echoes = 0, chosen = null, chosenAt = '';
   let waiting = null, chain = Promise.resolve(), generation = 0, lastVoice = now(), deafUntil = 0, cutAt = -TALK_TIMES.hand;
   const looking = new Set();                // requests that ask whom a sentence is for
@@ -138,7 +138,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const behind = (call, text) => (call?.sure ? call.rest : text);        // 小木屋不错: the name is not taken out of that
   // The voice is silent at once. When it turns out that nobody spoke to Ruyi, it goes on where it was.
   function hush(one) {
-    const mark = reader.hush(); if (mark) cutAt = now();
+    const unheard = soon, mark = reader.hush(); if (mark && !unheard) cutAt = now();
     if (one && mark) one.hushed = mark;
     return Boolean(mark);
   }
@@ -158,7 +158,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     }, () => {});
   }
   // What the loudspeakers say while this sentence is spoken, or said when they were cut a moment ago. After they have come to an end by themselves nothing comes back from them.
-  function overhear(one) { const says = reader.reading() || one.late || now() - cutAt < TALK_TIMES.hand ? reader.heard() : ''; if (says && !one.read.includes(says)) one.read += ' ' + says; return one.read; }
+  function overhear(one) { const says = reader.reading() && !soon || one.late || now() - cutAt < TALK_TIMES.hand ? reader.heard() : ''; if (says && !one.read.includes(says)) one.read += ' ' + says; return one.read; }
 
   // The recognizer is gone before the end of the sentence: what had been heard of it stands in the box.
   function saved(one) { if (one.open && !one.deaf && one.soFar && !one.boxed) { one.boxed = one.soFar; face.keep(one.soFar); } }
@@ -201,7 +201,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     // All of it was switched off before the words of this sentence came back: they stand in the box, if it was for Ruyi, in the place of the first half when that stands there already.
     late(one, text) {
       const call = heardBy(text, one), says = heardStop(behind(call, text), one.read, one.stopped === true), words = says.stop === 'perhaps' ? text : says.rest;
-      if (one.lost && (one.open || call) && !one.deaf && says.stop && !one.stopped) { one.stopped = true; stop(one, says.stop === 'perhaps'); }
+      if (one.lost && (one.open || call || says.stop === 'sure') && !one.deaf && says.stop && !one.stopped) { one.stopped = true; stop(one, says.stop === 'perhaps'); }
       if (one.aside && !one.done && !one.deaf && words.length > (one.boxed || '').length && (one.open || call) && !isEcho(text, one.read)) { face.keep(words, one.boxed); one.boxed = words; } },
     lost(error) {
       for (const one of unfinished) if (!one.done) { saved(one); one.aside = one.lost = true; quick.hangUp(one); }        // one that has ended goes its way, or its words still come: late()
@@ -226,12 +226,12 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       words = says.rest; if (!words) { clearWords(); if (says.stop === 'perhaps' && one.open) doubt(text); return; }     // 等一下，把标题改短: the rest is a sentence like any other
     }
     // Its own voice. That was silenced when the piece began, so what goes on for longer is somebody who uses the same words.
-    // Four times as loud as that voice is here: then it is somebody, whatever the words are (its own pieces were up to 3.5 times as loud). alone: nothing of it comes back,
-    // headphones. Then it is somebody, too, as long as they are not put down; so the same words are not sent, but they stay on the page.
-    const wentOn = !one.late && one.silent && one.voiceEnd > ONE_SECOND || one.above >= 4;       // late: all of it was spoken before it was silenced
+    // Loudness alone does not say so: when the loudspeaker is turned up, its own voice is many times as loud as it was known to be, and it would answer itself, again and again.
+    // Much louder than that voice, or nothing of it comes back at all (alone: headphones, as long as they are not put down): perhaps a person, so the words stay on the page.
+    const wentOn = !one.late && one.silent && one.voiceEnd > ONE_SECOND, perhaps = one.stopped || one.alone || one.above >= 4;       // late: all of it was spoken before it was silenced
     if (!one.held && !one.part?.sure && isEcho(one.stopped ? words : text, one.read) && !wentOn) {
       if (!one.stopped) { echoes += 1; if (!asked && !one.alone) listener?.echoed?.(one); } quick.hangUp(one); clearWords(); goOn(one);
-      if (one.open && (one.stopped || one.alone || asked && [...bare(words)].length < 13)) doubt(words);        // 两个还是三个, 停，把标题改短: these were perhaps the words of a person
+      if (one.open && (perhaps || asked && [...bare(words)].length < 13)) doubt(words);        // 两个还是三个, 停，把标题改短: these were perhaps the words of a person
       return;
     }
     if (!sure && !call && (!one.open || one.byName)) { quick.hangUp(one); clearWords(); goOn(one); return; }        // only the name is listened for: whatever else was said is gone. byName: 如意 it was at first, and then 如意郎君
@@ -241,11 +241,11 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (call && !words && sure) { quick.hangUp(one); clearWords(); note({ text: t('talk.yes') }); return; }     // 如意 — and then nothing: it listens
     if (above.waits && saysWrong(words)) { quick.hangUp(one); takeBack(); note({ text: t('talk.takenBack') }); return; }
     // To a question a few signs are an answer, unless they were in it.
-    if (!sure && (!wentOn || [...bare(words)].length < 3) && !one.alone && (one.hushed || echoes >= 2) && scrap(words, one.read, one.above) && (!asked || resembles(words, one.read))) { one.mark = one.hushed; one.hushed = null; quick.hangUp(one); doubt(words); return; }
+    if (!sure && (!wentOn || [...bare(words)].length < 3) && !one.alone && (one.hushed || one.stopped || echoes >= 2) && scrap(words, one.read, one.stopped ? 2 : one.above) && (!asked || resembles(words, one.read))) { one.mark ||= one.hushed; one.hushed = null; quick.hangUp(one); doubt(words); return; }
     if (one.late === 'perhaps' && !sure) { quick.hangUp(one); doubt(words); return; }        // taken for its own voice, heard when the reading was over: nobody can say whose it was
     echoes = 0;
     const how = { sure, held: one.held };
-    if (!weak && !(one.to.kind === 'thread' && waits(one.to.id)) && quick.converse(one, words, how)) return;
+    if (!weak && !(one.to.kind === 'thread' && waits(one.to.id)) && quick.converse(one, words, how)) { listener?.spoke?.(one); return; }
     quick.hangUp(one);
     await send(one, words, how);
   }
@@ -271,7 +271,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
 
   // It goes the way of typed words. What is refused comes back into the box, with the reason.
   async function give(to, words, one) {
-    talking(one, one.held); clearWords();
+    talking(one, one.held); listener?.spoke?.(one); clearWords();
     const at = place(), inView = key(at) === key(to), open_ = to.kind === 'thread' ? waits(to.id) : '', yes = saysYes(words), no = open_ === 'permission' && inView && saysNo(words);
     const asks = open_ === 'question' && (yes || isHard(words)) ? 'hard' : open_;        // 都删掉吧 is no answer for a voice either, and a bare yes says nothing of what it allows
     if (asks === 'hard' || asks === 'permission' && !no) { show(to.id); if (!yes) face.keep(words); note({ text: t(yes || asks === 'hard' ? 'talk.pressYes' : 'talk.waitsForYes') }); return 'press'; }
@@ -351,7 +351,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     choose(to) { const at = place(); chosen = key(to) === key(at) ? null : to; chosenAt = key(at); paint(); },
     touched() { used = now(); },
     // Ruyi has begun to read aloud, or has stopped.
-    voice(reads) { if (listener) listener.guard = reads; if (reads) for (const one of unfinished) if (!one.done) overhear(one); if (!reads) later(speak, 0); },
+    voice(reads) { soon = reads === 'soon'; if (listener) listener.guard = reads; if (reads && !soon) for (const one of unfinished) if (!one.done) { overhear(one); one.silent = false; } if (!reads) later(speak, 0); },
     called: quick.called, said: quick.said, unfounded: quick.unfounded, lineFails: quick.lineFails,       // what comes back over the line to the service
     // The settings have changed: another service, or none; another name.
     // Is live talk switched on in Settings? When it is not any more, all of it ends at once, also what nobody hears or sees just now. → it has just ended

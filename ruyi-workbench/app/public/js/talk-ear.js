@@ -70,7 +70,8 @@ export function createTalkEar({ hear, on, slowMs = 2500, partial = true, media =
       else if (event.type === 'pause') on.pause?.(one);
       else if (event.type === 'back') on.back?.(one);
       else if (event.type === 'nothing') { const was = one; one = null; was.gone = true; on.nothing?.(was); }
-      else if (event.type === 'end') { Object.assign(one, { audio: event.audio, voiceEnd: event.voiceEnd, loud: event.loud, above: event.above, alone: event.alone, cut: event.cut }); ended.push(one); one = null; }
+      else if (event.type === 'end') { Object.assign(one, { audio: event.audio, voiceEnd: event.voiceEnd, loud: event.loud, above: event.above, alone: event.alone, guard: event.guard, cut: event.cut, again: event.trimmed === true });       // again: heard once more, without the talk of somebody else behind it
+        ended.push(one); one = null; }
     }
     if (one) { pass(null); if (one.text && one.settled < one.covered && lull() && gate.voiceEnd <= one.covered) words(one, true); }
     void work();
@@ -87,7 +88,7 @@ export function createTalkEar({ hear, on, slowMs = 2500, partial = true, media =
   async function work() {
     if (busy) return;
     const first = ended[0];
-    if (first && first.covered >= first.voiceEnd) { ended.shift(); finish(first); return void work(); }
+    if (first && first.covered >= first.voiceEnd && !first.again) { ended.shift(); finish(first); return void work(); }
     const mine = first || (due() ? one : null);
     if (!mine) return;
     const upTo = first ? first.voiceEnd : gate.voiceEnd, audio = first ? first.audio : gate.audio;
@@ -97,7 +98,7 @@ export function createTalkEar({ hear, on, slowMs = 2500, partial = true, media =
       const text = written(String(await hear(wavBlobFromPcm(audio, TALK_RATE), { last: Boolean(first), one: mine }) || '').trim());
       if (life !== age) { if (text) on.late?.(mine, text); return; }        // shut meanwhile: this had been sent already
       took = now() - began; fails = 0;
-      mine.covered = upTo; mine.text = text;
+      mine.covered = upTo; mine.text = text; if (first) mine.again = false;
       if (!first && !mine.gone) words(mine, mine === one ? lull() && gate.voiceEnd <= upTo : upTo >= mine.voiceEnd);
     } catch (error) {
       if (life !== age) return;
@@ -113,10 +114,10 @@ export function createTalkEar({ hear, on, slowMs = 2500, partial = true, media =
     open, shut, mute,
     // The key is down: from here to release() is one sentence, whatever pauses are in it.
     // What had just begun belongs to it; what has been going on for longer (a radio, somebody else) does not.
-    hold() { if (one && gate.length > JUST_MS) react(gate.release()); gate.hold(); if (one) on.held?.(one); },
+    hold() { if (one && (gate.length > JUST_MS || one.late)) react(gate.release()); gate.hold(); if (one) on.held?.(one); },
     release() { react(gate.release()); },
     set guard(yes) { gate.guard = yes; }, set apart(yes) { gate.apart = yes; },
-    echoed(was) { gate.echoed(was.loud); },
+    echoed(was) { gate.echoed(was.loud); }, spoke(was) { if (!was.guard) gate.spoke(was.loud, was.sure === true); },        // over its own voice it is not measured
     get on() { return Boolean(stream); },
     get speaking() { return gate.open; },
     get level() { return gate.level; },
