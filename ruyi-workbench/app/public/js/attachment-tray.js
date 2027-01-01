@@ -34,7 +34,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     origins.set(copy, original(file));
     return copy;
   }
-  let owner = null;            // 屏上这一份是谁的；null = 还没打开过线程
+  let owner = null, had = false;   // 屏上这一份是谁的；null = 手上没有线程。had：这一页打开过线程
   let pendingUploads = [];     // 「上传中…」占位 { name, size, controller, cancelled },与 state.uploading 同步
   function revokeAttachmentPreview(record) {
     releaseImagePreviews(record);
@@ -105,7 +105,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   function showThreadTray(event) {
     const id = String(state.currentSession?.id || '');
     if (id === owner) return;
-    if (event?.detail?.created && owner === '') owner = null;   // the new task gets its thread: what was added for it goes along (new-task.js)
+    had ||= Boolean(id); if (event?.detail?.created && owner === '') owner = null;   // the new task gets its thread: what was added for it goes along (new-task.js)
     if (ahead?.to === id) moveAhead(); else ahead = null;
     const mine = kept.get(id) || { attachments: [], uploads: [] };
     kept.delete(id);
@@ -184,7 +184,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   globalThis.document?.addEventListener('ruyi:thread-opening', event => {
     moveAhead();
     const to = String(event.detail?.id || '');
-    if ((owner || newTaskOpen()) && to && to !== owner && !captures.size) ahead = { to, id: owner, records: new Set(state.attachments), uploads: new Set(pendingUploads) };
+    if ((owner || had || newTaskOpen()) && to && to !== owner && !captures.size) ahead = { to, id: owner, records: new Set(state.attachments), uploads: new Set(pendingUploads) };
   });
   globalThis.document?.addEventListener('ruyi:thread-creating', moveAhead);
   function captureAttachmentCleanup() {

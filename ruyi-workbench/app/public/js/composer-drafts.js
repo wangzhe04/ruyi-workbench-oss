@@ -202,7 +202,7 @@ export function createComposerDrafts({
 } = {}) {
   let drafts = {};
   const flight = createWordsInFlight({ storage, tabStorage });
-  let flownAt = 0, left = '';
+  let flownAt = 0, left = '', had = false;   // had: a thread has stood here. Before that what is in the box is the draft of last time, and it goes along with whichever is opened
   const watchers = new Set();
   try { drafts = readDrafts(storage?.getItem(KEY)); } catch { /* 本机存储不可用：只在这一页里记着 */ }
   let saveOpening = openingDraft(tabStorage, drafts);
@@ -275,7 +275,7 @@ export function createComposerDrafts({
     const ahead = wordsAhead(creating, input);
     const all = ahead ? { ...drafts, [creating.to]: record(joinTo(creating.to, ahead, creating.shared), drafts[creating.to]?.work) } : drafts;
     const boxChanged = boxUnsaved && !held;
-    const box = left && input.value === left ? '' : ownerText(ahead);
+    const mine = ownerText(ahead), box = left && mine === left ? '' : mine;
     if (mirror && (boxChanged || unsaved.size)) {
       const words = Object.fromEntries([...unsaved].map(id => [id, all[id] || record()]));
       if (unsaved.size && (ahead || creating?.savedAhead)) words[creating.to] = all[creating.to] || record();
@@ -336,7 +336,7 @@ export function createComposerDrafts({
     const was = creating, box = String(input.value || '');
     creating = null;
     if (was?.owner && !was.to) saveNew('');
-    if (!was?.typed || !was.replaced && was.text === was.first) return box;
+    if (!was?.typed || !was.owner && was.to || !was.replaced && was.text === was.first) return box;
     const added = !was.replaced && was.first && box.startsWith(was.first) ? box.slice(was.first.length) : box;
     return was.text + (was.text.trim() && added.trim() && added === box ? '\n' : '') + added;
   }
@@ -366,8 +366,10 @@ export function createComposerDrafts({
   function show(event) {
     const id = String(currentId() || '');
     if (id === owner) return;
-    const ahead = creating?.to === id ? wordsAhead(creating, input) : '';
-    if (ahead) { const was = creating; creating = null; keep(owner, was.text); owner = id; put(takeAhead(was, ahead)); return; }
+    had ||= Boolean(id);
+    // 手上没有线程时，开线程之前写的也跟着进来（下面那条路），只有给已删那条的（left）不跟。
+    const ahead = creating?.to === id && (creating.owner || left && creating.text === left) ? wordsAhead(creating, input) : '';
+    if (ahead) { const was = creating; creating = null; left = ''; keep(owner, was.text); owner = id; put(takeAhead(was, ahead)); return; }
     let from = owner; const box = String(input.value || '');
     const made = event?.detail?.created && creating?.owner === from ? creating : null;
     const held = made ? box : rejoin(), task = made && from === NEW_TASK ? drafts[from] || record() : null;   // the new task gets its thread: what was written for it goes along
@@ -427,7 +429,7 @@ export function createComposerDrafts({
   documentRef.addEventListener('ruyi:thread-opening', event => {
     leaveAhead();
     const to = String(event.detail?.id || '');
-    if (owner && to && to !== owner && !creating) { mark(); creating.to = to; }   // 正在新建的，仍照「新建」的规矩
+    if ((owner || had) && to && to !== owner && !creating) { mark(); creating.to = to; }   // 正在新建的，仍照「新建」的规矩。手上没有线程（刚删了一条）也一样：刚点的是哪条，接着打的就是给哪条的
     save();
   });
   documentRef.addEventListener('ruyi:thread-creating', () => { leaveAhead(); if (!forNew(owner)) mark(); save(); });   // 没等建好又按了一次：框里仍是写给新线程的字

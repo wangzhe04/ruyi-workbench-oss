@@ -756,6 +756,7 @@ export function createChatStreamRuntime(deps = {}) {
   async function compactContext() {
     const elsewhere = threadCommands(); if (elsewhere) return elsewhere.compact();
     if (compactState.active) return; // F3⑥ 进行中再点=忽略
+    if (state.openingThread) { toast(t('hl.file.loading'), ''); return; }   // 线程头写着刚点的那条，手上还是上一条：两条都不动，与停止同一条规矩
     if (state.streaming) { toast(t("toast.compactWaitTurn"), ''); return; }
     if (!state.currentSession || !(state.currentSession.messages || []).length) { toast(t("toast.compactEmpty"), ''); return; }
     const sid = state.currentSession.id;

@@ -447,6 +447,15 @@ test('changed one\'s mind while a thread opens: words and files stay with the th
     opening = opener(60); opening.begin('A', 7); type(f.input, 'later'); const waited = opening.waiting(), stop = document.querySelector('.composer-actions'); assert.equal(stop ? stop.inert : true, true);
     assert.equal(await waited, false); assert.deepEqual([state.openingThread, stop ? stop.inert : false, f.input.value, f.drafts.draftOf('A')], [null, false, '', 'draft A\nlater']);
     land('A', 7); assert.deepEqual([f.input.value, files()], ['draft A\nlater', ['a.pdf', 'a2.pdf']]);
+    // The open thread is taken away, so there is none of before. What is written and pasted while B is on its way is for B all the same, also when C is opened instead.
+    opening = opener(60000); const before = f.drafts.draftOf('C'); state.currentSession = null; say('ruyi:thread-gone', { id: 'A' });
+    opening.begin('B', 9); type(f.input, f.input.value + ' and for B'); await add('b2.pdf'); opening.begin('C', 10); await tick();
+    assert.equal(f.drafts.draftOf('B'), 'for B\nand for B'); assert.ok(!files().includes('b2.pdf'));
+    land('C', 10); assert.deepEqual([f.input.value, files()], [before, ['c.pdf']], 'neither that nor the words of the thread that is gone');
+    opening.begin('B', 11); land('B', 11); assert.deepEqual([f.input.value, files()], ['for B\nand for B', ['b.pdf', 'late.pdf', 'd.pdf', 'b2.pdf']]);
+    // Nobody has gone to another one: it is there when the thread is, and Enter knows which words are meant.
+    state.currentSession = null; say('ruyi:thread-gone', { id: 'B' }); type(f.input, ''); opening.begin('C', 12); type(f.input, 'more for C'); await add('c2.pdf'); assert.equal(f.drafts.wordsAhead(), 'more for C');
+    land('C', 12); assert.deepEqual([f.input.value, files()], ['more for C', ['c.pdf', 'c2.pdf']]);
   } finally { page.api = wasApi; globalThis.FileReader = wasReader; Object.assign(state, { currentSession: null, attachments: [], uploading: 0, openingThread: null }); }
 });
 
@@ -551,6 +560,15 @@ test('the line about a busy folder and the earlier consent take no click while a
   opening.begin('B', 1); assert.deepEqual(held(), [true, true, true, true, true]); opening.end(1); assert.deepEqual(held(), [false, false, false, false, false]);
   // The line is made by the first turn there is something to say about: that can be while another thread is read.
   bar.remove(); opening.begin('B', 2); assert.equal((await ensure()).inert, true); opening.drop();
+});
+
+test('what Ctrl+K and the menus do is for the thread whose name stands there, or for none', () => {
+  const { functionBlock } = require('../lib/source-slice'), { PUBLIC } = require('../lib/page-dom'), read = name => require('node:fs').readFileSync(require('node:path').join(PUBLIC, 'js', name), 'utf8');
+  const state = { currentSession: { id: 'A' }, openingThread: { id: 'B' } }, did = [];
+  const change = new Function('state', 'toast', 't', 'setEngineModel', functionBlock(read('navigation-controls.js'), 'switchModel') + 'return switchModel;')(state, key => did.push(key), key => key, (...given) => did.push(given));
+  const shown = new Function('state', 'isStewardMode', 'beside', functionBlock(read('steward-shell.js'), 'visibleThreadId') + 'return visibleThreadId;')(state, () => false, null);
+  change('p', 'm'); assert.deepEqual([did.splice(0), shown()], [['hl.file.loading'], 'B']);
+  state.openingThread = null; change('p', 'm'); assert.deepEqual([did, shown()], [[['p', 'm', 'thread']], 'A']);
 });
 
 test('a click shows the name and the selection at once; the last of two clicks wins; nothing of the old thread takes a click meanwhile', async () => {
