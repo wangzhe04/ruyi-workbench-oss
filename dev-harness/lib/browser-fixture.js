@@ -135,6 +135,7 @@ class CdpClient {
       const here = await this.send('Runtime.evaluate', { expression: "!window.__pageBefore && !!document.body && document.readyState !== 'loading'", returnByValue: true }, 5000).catch(() => null);
       if (here?.result?.value === true) break;
     }
+    if (this.gone) throw new Error('CDP: ' + this.gone + '：Page.reload');
     return answer;
   }
   // 单命令看门狗(36 号文 §5.2):无头浏览器偶发中途整个没了,没有这只狗 evaluate 会永远挂着。
