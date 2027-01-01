@@ -69,6 +69,10 @@ export function settleAwayRequest(details, id) {
   if (focused && !active.isConnected) (list.querySelector('button') || details.querySelector('summary')).focus({ preventScroll: true });
 }
 
+// What waits for the person, in one line of the visit. A request names the file or the command as it is; only what a model wrote loses the marks of Markdown
+// (without a type the words come from the knock, which did that already).
+export const pendingWords = row => (!row.type || row.type === 'permission' ? String(row.summary || '') : plainMarks(row.summary));
+
 // The report as one block, to stand under the greeting. open(sessionId) shows a thread.
 export function awayReport(visit, { t, open, previous }) {
   const away = visit.away, block = el('section', 'steward-away'), nameOf = row => threadShownTitle(row, t('session.untitled')), sep = t('common.listSeparator');
@@ -108,7 +112,7 @@ export function awayReport(visit, { t, open, previous }) {
     const today = fmtTokens(spent.today);
     block.append(el('p', 'steward-away-spent', (spent.away > 0 ? t('stewardShell.away.spent', { today, away: fmtTokens(spent.away) }) : t('stewardShell.away.spentToday', { today })) + t('stewardShell.away.spentAside')));
   }
-  const waiting = part(t('stewardShell.away.waiting'), (visit.pending || []).filter(row => row && row.sessionId).map(row => line(link(row), ' ' + plainMarks(row.summary))));
+  const waiting = part(t('stewardShell.away.waiting'), (visit.pending || []).filter(row => row && row.sessionId).map(row => line(link(row), ' ' + pendingWords(row))));
   const quiet = () => { if (!unread.length && !away?.didUnsigned && !block.querySelector('.steward-away-part')) block.append(el('p', 'steward-say', t('stewardShell.chat.digestNone'))); };
   if (waiting) waitingLists.set(block, { ...waiting, quiet });
   if (!away) { quiet(); return block; }                     // nobody has ever been here before, as far as is known
