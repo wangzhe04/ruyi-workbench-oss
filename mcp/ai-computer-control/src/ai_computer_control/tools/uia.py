@@ -19,6 +19,7 @@ from ai_computer_control.utils.sharing import SHARE
 try:
     import uiautomation as auto  # type: ignore
     adopt(sys.modules.get("uiautomation.uiautomation"))   # its clicks and keys carry Ruyi's signature and obey the stop key
+    uia_rows.without_focus(sys.modules["uiautomation.uiautomation"])
     _AVAILABLE = True
     _IMPORT_ERROR = ""
     try:

@@ -113,7 +113,7 @@ class Read:
     def __init__(self, control, deep=False):
         self.control, self.kids = control, [Read(kid, True) for kid in control.kids] if deep else []
         self.properties = {30005: control.name, 30003: 50000 + KINDS.index(control.kind), 30011: control.AutomationId, 30020: control.NativeWindowHandle, 30010: control.enabled,
-                           30022: False, 30019: control.secret, 30045: control.value, 30041: control.ticked is not None, 30086: control.ticked, 30000: tuple(control.GetRuntimeId() or ())}
+                           30022: False, 30019: control.secret, 30045: control.value, 30041: control.ticked is not None, 30086: control.ticked, 30000: tuple(control.GetRuntimeId() or ()), 30012: getattr(control, "ClassName", "")}
 
     def GetCachedPropertyValue(self, number):  # noqa: N802
         return self.properties[number]
@@ -158,6 +158,7 @@ class Program:
         self.root = Control(self, "Window", "Document1 - Word", children=[self.field, self.save, self.idle, self.agree, self.status])
         self.root.NativeWindowHandle = self.root.handle = self.window
         self.count, self.desk.around = 0, self.around
+        self.hidden = False      # the window is out of sight
         self.focus, self.hit = None, "the last one"      # the control that has the keyboard, and the one that the program shows at any place (None: it does not say)
 
     def around(self, handle):
@@ -203,7 +204,7 @@ class Program:
         if window != self.window or not self.desk.exists(window):
             return {}
         # The name of a field comes from the label beside it, and Windows itself knows none for it. What is only `painted` is no window for it.
-        return {c.handle: (True, c.enabled, "" if c.kind in ("Edit", "ComboBox") else c.name) for c in ([self.root] if self.drawn else self.all()) if not c.painted}
+        return {c.handle: (not self.hidden, c.enabled, "" if c.kind in ("Edit", "ComboBox") else c.name) for c in ([self.root] if self.drawn else self.all()) if not c.painted}
 
     def tops(self, window, pid):
         self.catch_up()

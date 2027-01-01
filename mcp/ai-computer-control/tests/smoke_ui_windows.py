@@ -146,6 +146,17 @@ def test_plain():
         check(some.cut or len(some.rows) == len(fresh.rows), f"read level by level it is the same, too ({len(some.rows)} controls)")
 
 
+def test_unfocused():
+    print("an act wants neither the keyboard nor its window in front")
+    own = sys.modules["uiautomation.uiautomation"]._AutomationClient.instance()
+    try:
+        left = own.IUIAutomation.QueryInterface(own.UIAutomationCore.IUIAutomation2).AutoSetFocus
+    except Exception as e:  # noqa: BLE001
+        left = e
+    # The windows of this test can never take the keyboard, so they do not show it. A usual one (WinForms) in the background: 2.0 s for each act with it, 0.003 s without.
+    check(left == 0 and uia_rows.client().IUIAutomation is own.IUIAutomation, f"Windows does not give the focus by itself ({left!r})")
+
+
 def test_told():
     print("fields that say nothing when they are filled from outside: the program is told, as when a person does it")
     with Window(extra=0, fields=True) as w:
@@ -266,7 +277,7 @@ def test_slow():
 
 
 if __name__ == "__main__":
-    tests = {test.__name__: test for test in (test_plain, test_told, test_labels, test_drawn, test_lines, test_place, test_failing, test_slow)}
+    tests = {test.__name__: test for test in (test_plain, test_unfocused, test_told, test_labels, test_drawn, test_lines, test_place, test_failing, test_slow)}
     for name in sys.argv[1:] or tests:
         tests[name]()
     print("\nOK" if not _FAILURES else f"\nFAILED: {len(_FAILURES)} assertion(s)\n" + "\n".join("  - " + m for m in _FAILURES))

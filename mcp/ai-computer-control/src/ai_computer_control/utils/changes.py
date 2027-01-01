@@ -226,7 +226,9 @@ class Watch:
 
     @property
     def closed(self):
-        return bool(self.window and self.window not in self.after)
+        """Also when it is only out of sight so far: Windows hides it first, and takes it away some hundredths of a second later."""
+        was, now = self.before.get(self.window), self.after.get(self.window)
+        return bool(self.window and (now is None or was and was[0] and not now[0]))
 
     @property
     def changed(self):
