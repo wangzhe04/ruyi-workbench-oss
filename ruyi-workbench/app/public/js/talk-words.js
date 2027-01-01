@@ -59,10 +59,10 @@ export function calledBy(text, { name = '', sounds = {} } = {}) {
   return { rest: after.replace(/^[\s\p{P}\p{S}]+/u, '').trim() };
 }
 
-// 如隐停: the name with one sign wrong, and a stop right behind it. For the same moments as what may be a stop (atWork).
+// 如隐停, 如影婷: the name with one sign wrong, and a stop right behind it. For the same moments as what may be a stop (atWork).
 export function nearlyCalledStop(text, { name = '', sounds = {} } = {}) {
   const said = [...bare(text)], wanted = [...bare(name)], right = wanted.filter((sign, i) => said[i] === sign || String(sounds.signs?.[i] || '').includes(said[i] || ' ')).length;
-  return wanted.length > 1 && right >= wanted.length - 1 && saysStop(said.slice(wanted.length).join(''));
+  return wanted.length > 1 && right >= wanted.length - 1 && saysStop(said.slice(wanted.length).join(''), true);
 }
 
 // Is this Ruyi's own voice, heard by the microphone? read: what was read aloud a moment ago.
