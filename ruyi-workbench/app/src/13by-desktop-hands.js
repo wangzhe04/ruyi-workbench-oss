@@ -355,7 +355,9 @@ const DesktopHands = (() => {
     await apply(lastGoodConfig);
     if (DesktopHandsHooks.knowsSharing === true) return;
     asking ||= (async () => {
-      const entry = resolveExternalMcpServers(config || lastGoodConfig).find(one => one.id === DESKTOP_MCP_SERVER_ID || isEquivalentDesktopAccServer(one)), client = entry && await getMcpClient(entry);
+      const current = config || lastGoodConfig;
+      await awaitDesktopMcpKnown(current);   // 01: while its Python is still looked for the component is in no list; without this a thread would go without its desktop tools for that turn
+      const entry = resolveExternalMcpServers(current).find(one => one.id === DESKTOP_MCP_SERVER_ID || isEquivalentDesktopAccServer(one)), client = entry && await getMcpClient(entry);
       const said = client && await client.callTool('diagnostics', {});
       if (said?.version) DesktopHandsHooks.knowsSharing = typeof said.stop_key?.sharing === 'boolean';
     })().catch(() => { /* then nobody knows, and nothing is done */ }).finally(() => { asking = null; });

@@ -8084,6 +8084,7 @@ async function syncMcpServersToClaudeNow(config, over, takeAllOut = false) {
     // Settings that could not be read come as empty ones: they say nothing about what was removed.
     if (!config.claudePath || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return;
     const waiting = await restoreClaudeDesktopEntry(config);
+    if (!takeAllOut) await awaitDesktopMcpKnown(config);
     var servers = (takeAllOut ? [] : resolveExternalMcpServers(config)).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
@@ -8364,9 +8365,9 @@ function resolveClaudeLauncher(launcher) {
     if ((Date.now() - hit.at) >= CLAUDEPATH_CACHE_MS) refreshInBackground('launcher:' + p, () => resolveClaudeLauncherAsync(launcher, { force: true }));
     return hit.value;
   }
-  if (bootCliPathProbes?.beforeListen) {
-    // Preserve the configured launcher until its real executable check completes.
-    // This is only a boot view; post-listen config reads wait for the async check.
+  if (bootCliPathProbes) {
+    // A running server never starts the check here. Preserve the configured launcher until its real
+    // executable check completes; config reads that follow wait for the async check.
     rememberClaudeLauncher(p, launcher);
     queueBootCliPathProbe(() => resolveClaudeLauncherAsync(launcher, { force: true }));
     return launcher;
@@ -8527,6 +8528,13 @@ function detectClaudePath() {
 // v1.0-S7: let a settings save / explicit "re-detect CLI" action force a fresh probe (e.g. the user just
 // installed the CLI). Exported for the doctor/status path — a no-op if never called.
 function invalidateClaudePathCache() { _claudePathProbe = null; _cliProbeGeneration += 1; }
+// 服务在跑时的「重新找一遍」:找的途中别人照旧拿到上一次的结果,找完换上。清成 null 会让下一次读配置同步地起一轮 CLI。
+async function redetectClaudePath() {
+  const generation = ++_cliProbeGeneration;
+  if (_claudePathProbe) _claudePathProbe.at = Date.now();   // 找的途中不再另起一趟过期重探
+  const value = await detectClaudePathUncachedAsync();
+  if (generation === _cliProbeGeneration) _claudePathProbe = { at: Date.now(), value };
+}
 
 // Agent CLI 类型登记表 AGENT_CLI_TYPES 与归一 normalizeAgentCliType / isAgentCliType 在 01f-agent-cli-types.js(零出边,
 // 02e 也要用)。登记项里要用本模块实现的钩子,经下面这个宿主拿 —— 01f 自己不引用 01 的符号。
@@ -8658,6 +8666,7 @@ async function agentCliLauncherUsable(command) {
   return true;
 }
 function invalidateAgentCliPathCaches() { invalidateClaudePathCache(); _agentCliLauncherOk.clear(); _agentCliLauncherPresent.clear(); }
+async function refreshAgentCliPaths() { _agentCliLauncherOk.clear(); _agentCliLauncherPresent.clear(); await redetectClaudePath(); }
 
 // Claude Code normally writes UTF-8, but its Windows launcher can forward a local
 // command failure in the active ANSI code page.  Decode GB18030 only after UTF-8
@@ -9058,6 +9067,14 @@ function pickPython(repoRoot, desktopEnv, options = {}) {
   if (selectionPlan.hit) return selectionPlan.value;
   // 128f-③:「只读缓存」模式(desktopMcpDetectionPending)下缓存未命中只记一笔、不探 —— 调用方据此知道「探测还在飞」。
   if (desktopMcpCacheOnlyDepth > 0) { desktopMcpCacheMissed = true; return null; }
+  // 在跑着的服务里这一支永远不自己探(spawnSync 每个候选最长 5 s,整个服务跟着停):交给后台那一趟,先答上一次的结果;
+  // 一次都还没找完就记一笔「还在找」。要当场答案的调用方先 await ensureDesktopMcpWarm。
+  if (bootCliPathProbes && !selectionPlan.bypassCache) {
+    void pickPythonAsync(repoRoot, desktopEnv, options).catch(() => {});
+    const last = desktopPythonCache.get(selectionPlan.cacheKey);
+    if (!last) desktopMcpCacheMissed = true;
+    return last ? last.value : null;
+  }
   const probe = typeof options.probe === 'function' ? options.probe : probeDesktopPython;
   const picker = desktopPythonPicker();
   for (const raw of selectionPlan.candidates) {
@@ -9069,9 +9086,19 @@ function pickPython(repoRoot, desktopEnv, options = {}) {
 }
 // 与 pickPython 逐行同形的异步版:同一张计划、同一个 picker、同一处写缓存,只有「怎么问那发 python」
 // 不同。写进的缓存就是同步那支读的那两张,所以预热一趟之后同步调用者一发探针都不用付。
+const desktopPythonSearches = new Map();   // cacheKey -> 正在找的那一趟:同时来问的几方共用它
 async function pickPythonAsync(repoRoot, desktopEnv, options = {}) {
   const selectionPlan = desktopPythonSelectionPlan(repoRoot, desktopEnv, options);
   if (selectionPlan.hit) return selectionPlan.value;
+  if (selectionPlan.bypassCache) return searchDesktopPython(selectionPlan, desktopEnv, options);
+  let search = desktopPythonSearches.get(selectionPlan.cacheKey);
+  if (!search) {
+    search = searchDesktopPython(selectionPlan, desktopEnv, options).finally(() => desktopPythonSearches.delete(selectionPlan.cacheKey));
+    desktopPythonSearches.set(selectionPlan.cacheKey, search);
+  }
+  return search;
+}
+async function searchDesktopPython(selectionPlan, desktopEnv, options) {
   // TEST HOOK(128f-③):env WCW_TEST_DESKTOP_PROBE_DELAY_MS 只在【真要探】(缓存未命中)时先等一段 —— 「探测在飞」的窗口
   // 因此确定性地存在,而缓存热时照旧零开销(与真机同形:热缓存的预热是瞬时的)。desktop-probe-status／-follow 两件用它;
   // 件里另把 TMP 指到新目录绕开跨进程磁盘缓存。不设即零开销。
@@ -9234,9 +9261,12 @@ function desktopMcpConsoleScript() {
 // 同步这支只吃缓存」就治得掉。冷缓存时它仍会同步探一轮 —— 那是兜底路径,不是正常路径。
 function detectDesktopMcp() {
   try {
+    if (!desktopMcpCacheOnlyDepth) desktopMcpCacheMissed = false;
     for (const step of desktopMcpRootPlan()) {
       const detected = step.kind === 'repo' ? desktopMcpFromRepo(step.root) : desktopMcpFromInstalledRoot(step.root);
       if (detected) return detected;
+      // 服务里这一处还没找完:不往后面的位置落,免得拿一个次选顶上。
+      if (bootCliPathProbes && !desktopMcpCacheOnlyDepth && desktopMcpCacheMissed) return null;
     }
     return desktopMcpConsoleScript();
   } catch { /* never throw */ }
@@ -9275,6 +9305,13 @@ function ensureDesktopMcpWarm(config) {
     .catch(() => null)
     .then(detected => { desktopMcpWarmInFlight = null; return detected; });
   return desktopMcpWarmInFlight;
+}
+// 要用桌面条目的请求／回合走这里:还没找到过才等;找到过(哪怕记忆期过了)就用上一次的答案,后台那一趟照样去找。
+async function awaitDesktopMcpKnown(config) {
+  if (!desktopMcpAutodetectWanted(config)) return;
+  // 上一次找到了就用它;上一次没找到而记忆期已过,要等这一趟(刚装好的不能再报一遍「没有」;记忆期内这一问不花时间)。
+  if (bootCliPathProbes && detectDesktopMcp()) return;
+  await ensureDesktopMcpWarm(config);
 }
 // 128f-③(48 号文 §2-c):「桌面组件的 Python 探测此刻还在飞吗」—— 不另写一套判据,就用同一个 detectDesktopMcp()
 // 在【只读缓存】模式下跑一遍:pickPython 遇到缓存未命中只记一笔、不探(见它开头那两行)。记到了 = 在飞(缓存冷),
@@ -9486,7 +9523,7 @@ async function generateSessionMcpConfig(sessionId, mode, toolPacks, opts) {
   else own.env = { RUYI_HOME: dataRoot(), WCW_TOKEN: '', WCW_SESSION_ID: '', WCW_PORT: '', WCW_HOST: '', RUYI_INTERNAL_MCP_CAP: '', RUYI_INTERNAL_MCP_PORT: '' };
   // In adaptive mode external schemas stay behind the typed invoke proxies, so a simple Claude turn
   // does not ingest an entire desktop/Office catalog. Full mode retains the historical direct servers.
-  if (!cfg || cfg.toolLoadingMode === 'full') addExternalMcpServersToMap(mcp.mcpServers, cfg, { desktopOverride: opts && opts.desktopOverride });
+  if (!cfg || cfg.toolLoadingMode === 'full') { await awaitDesktopMcpKnown(cfg); addExternalMcpServersToMap(mcp.mcpServers, cfg, { desktopOverride: opts && opts.desktopOverride }); }
   await atomicWriteJson(configPath, mcp);
   return configPath;
 }
@@ -9523,7 +9560,9 @@ async function generateAgentNodeMcpConfig(subagentId, mode, allowedServerIds, th
     if (own) own.env = { ...(own.env || {}), WCW_DISABLE_USER_INPUT: '1' };
     // This helper is used only for exec-tier Claude nodes. Preserve their explicit direct-MCP contract;
     // the main interactive Claude path uses adaptive proxies instead.
-    addExternalMcpServersToMap(raw.mcpServers, await readConfig().catch(() => null));
+    const nodeConfig = await readConfig().catch(() => null);
+    await awaitDesktopMcpKnown(nodeConfig);
+    addExternalMcpServersToMap(raw.mcpServers, nodeConfig);
     if (Array.isArray(allowedServerIds) && allowedServerIds.length) {
       const allowed = new Set(allowedServerIds.map(canonicalRuyiMcpServerId)); // 3.0:未经清洗的角色(.md 前言)里的旧 id 也认
       raw.mcpServers = Object.fromEntries(Object.entries(raw.mcpServers || {}).filter(([id]) => allowed.has(id)));
@@ -29696,6 +29735,7 @@ const ManagedMcp = (() => {
     if (!args || typeof args.serverId !== 'string' || !['list', 'templates', 'read'].includes(args.operation)) fail('privacy.mcp_resource_invalid');
     const guard = PrivacyGateway.disclosurePolicyGuard();
     const config = await readConfig(); guard();
+    await awaitDesktopMcpKnown(config); guard();
     if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(args.serverId)
       || !resolveExternalMcpServers(config).some(entry => entry.id === args.serverId)) fail('privacy.mcp_resource_unknown');
     const client = await getBridgedClient(args.serverId, config); guard(); assertState(state);
@@ -31475,7 +31515,9 @@ function killAllMcpClients() {
 async function getBridgedClient(serverId, config) {
   const live = mcpClients.get(serverId);
   if (live && !live.dead) return live;
-  const list = resolveExternalMcpServers(config || await readConfig());
+  const current = config || await readConfig();
+  await awaitDesktopMcpKnown(current);
+  const list = resolveExternalMcpServers(current);
   const entry = (list || []).find(s => s.id === serverId);
   if (!entry || (!entry.command && !entry.url)) return null; // 49c:远程条目无 command,认 url
   return getMcpClient(entry);
@@ -31667,6 +31709,7 @@ const BRIDGED_CATALOG_SCAN_TIMEOUT_MS = 8000;
 
 async function collectBridgedTools(config, force = false, resolvedEntries = null) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
+  if (!resolvedEntries) await awaitDesktopMcpKnown(config);   // 没给清单的调用方要当场的答案:不自己同步探
   const entries = resolvedEntries || resolveExternalMcpServers(config);
   const cacheKey = bridgedCatalogKey(entries, config);
   if (!force && bridgedCatalogCache.value && bridgedCatalogCache.key === cacheKey && Date.now() < bridgedCatalogCache.expiresAt) {
@@ -32093,7 +32136,7 @@ function safeUrlForDisplay(urlStr) {
 async function buildMcpConnectorInventory(config, opts = {}) {
   // 39 号文:本函数下面两处(resolveExternalMcpServers 与第 1 段的 autodetect)在冷缓存时会同步探针。
   // 它是 async,所以先等那趟异步预热 —— 缓存热时零开销,冷时也不再把事件循环钉住。
-  await ensureDesktopMcpWarm(config);
+  await awaitDesktopMcpKnown(config);
   const doProbe = !!(opts && opts.probe);
   const probeTimeoutMs = Math.max(2000, Number(opts && opts.probeTimeoutMs) || 10000);
   const resolvedById = new Map();
@@ -52063,7 +52106,7 @@ async function probeDesktopMcp(config) {
   try {
     // 150 S4:桌面组件的 Python 探测冷缓存时先等异步预热(与开机那一趟共用同一个 Promise),再走下面的同步解析 ——
     // 修前回合入口冷缓存时在这里同步 spawnSync 探 Python(~2 s,整个事件循环停住)。缓存热时零开销。
-    if (desktopMcpDetectionPending(config)) await ensureDesktopMcpWarm(config);
+    await awaitDesktopMcpKnown(config);
     const bridged = await collectBridgedTools(config);
     const accEntry = resolveExternalMcpServers(config).find(s => s.id === 'ai-computer-control');
     // Count only ACC. The old implementation counted every imported MCP (for example the user's
@@ -68854,9 +68897,8 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 的队列 —— 仲裁器每次唤醒都重读配置(不缓存),但唤醒本身只由「入队/释放/插队」触发,没有这一行
   // 的话调大上限要等下一条线程跑完才生效。队列为空(含管家关着)时是无操作。
   if (typeof StewardHooks.arbiterRefresh === 'function') { try { StewardHooks.arbiterRefresh(); } catch { /* best-effort */ } }
-  if (body && ['agentCliType', 'claudePath', 'useClaudeCode'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
-    invalidateAgentCliPathCaches();
-  }
+  // 改到 Claude Code 的几项时异步重找一遍。这里只起头,回包之前才等它:在写锁之前或中途等,后发的保存会越过先发的。
+  const reprobe = body && ['agentCliType', 'claudePath', 'useClaudeCode'].some(k => Object.hasOwn(body, k)) ? refreshAgentCliPaths() : null;
   // v1.4.3: keep ~/.claude/ in sync — settings.json + agent roles + MCP servers
   const claudeBack = next.useClaudeCode === true && current.useClaudeCode === false;   // from now on its own settings follow again
   if (body && (claudeBack || Object.prototype.hasOwnProperty.call(body, 'permissionMode') || Object.prototype.hasOwnProperty.call(body, 'model') || Object.prototype.hasOwnProperty.call(body, 'thinkingBudget') || Object.prototype.hasOwnProperty.call(body, 'appendSystemPrompt'))) {
@@ -68887,6 +68929,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)。不等它,同上。
     void connectorsToClis(next);
   }
+  await reprobe;
   return options.capture === true ? { config: next, previous: current } : next;
 }
 
@@ -101257,6 +101300,7 @@ const INTEGRATION_TOOL_HANDLERS = {
       // 读盘上最新配置而不是 ctx.config(回合起点的快照):同一回合里 mcp_configure 刚 upsert 的连接器,mcp_list 要看得到。
       const cfg = await readConfig();
       const selection = (await policySessionFor(ctx))?.mcpServers;
+      await awaitDesktopMcpKnown(cfg);
       const servers = safeMcpInventory(cfg).filter(s => !Array.isArray(selection) || selection.includes(s.id));
       const disabled = (Array.isArray(cfg.externalMcpServers) ? cfg.externalMcpServers : []).filter(s => s && s.enabled === false && (!Array.isArray(selection) || selection.includes(s.id))).map(s => ({ id: s.id, label: s.label || s.id }));
       return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 只改送来的字段,停用的仍然停用。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
@@ -108798,6 +108842,7 @@ async function handleApi(req, res, pathname) {
     const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
+    await awaitDesktopMcpKnown(config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
     // 安全走查 S3:项目来源的角色带上【有效档位】标注(effectivePermissionMode / effectiveToolTier / roleClamped),按全局默认档夹;
     // 角色自己声明的 permissionMode / toolTier 原样不动(设置页编辑器按它存回)。真正起跑时按那条线程的实际档再夹一次。
@@ -110980,6 +111025,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const id = String((body && body.id) || '').trim();
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     const config = await readConfig();
+    await awaitDesktopMcpKnown(config);
     const entry = resolveExternalMcpServers(config).find(e => e.id === id);
     if (!entry) return send(res, apiFailure('mcp.connector_off', { id }, '连接器不在当前启用清单内(可能已禁用或未配置): ' + id, 404));
     const health = await probeMcpConnector(entry, { timeoutMs: Math.max(2000, Number(body.timeoutMs) || 10000) });
@@ -136637,7 +136683,9 @@ const DesktopHands = (() => {
     await apply(lastGoodConfig);
     if (DesktopHandsHooks.knowsSharing === true) return;
     asking ||= (async () => {
-      const entry = resolveExternalMcpServers(config || lastGoodConfig).find(one => one.id === DESKTOP_MCP_SERVER_ID || isEquivalentDesktopAccServer(one)), client = entry && await getMcpClient(entry);
+      const current = config || lastGoodConfig;
+      await awaitDesktopMcpKnown(current);   // 01: while its Python is still looked for the component is in no list; without this a thread would go without its desktop tools for that turn
+      const entry = resolveExternalMcpServers(current).find(one => one.id === DESKTOP_MCP_SERVER_ID || isEquivalentDesktopAccServer(one)), client = entry && await getMcpClient(entry);
       const said = client && await client.callTool('diagnostics', {});
       if (said?.version) DesktopHandsHooks.knowsSharing = typeof said.stop_key?.sharing === 'boolean';
     })().catch(() => { /* then nobody knows, and nothing is done */ }).finally(() => { asking = null; });
