@@ -278,6 +278,12 @@ export function tryElsewhere(openList, words, send) {
 // A single thread was not deleted because it is at work, and the page has said so. Who deletes it once more within a minute means it.
 const toldNotDeleted = new Map(), toldLately = id => { const at = toldNotDeleted.get(id); toldNotDeleted.delete(id); return Date.now() - at < 60000; };
 
+// 走查 S-04：当前会话没了，在场信号别停在已删的线程上（left）。草稿与附件跟着走（ruyi:thread-gone）。
+function tellGone(id, left) {
+  if (state.currentSession?.id === id) { state.currentSession = null; left(); }
+  document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id } }));
+}
+
 export function createSessionExperienceDomain({
   openChangeDiff = null,
   rememberMessagesStamp = () => {}, wordsSeen = () => {}, headSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // headSeen：手里换了一份线程，线程头与框下面那两句跟着重画（thread-head.js）。 follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
@@ -1229,11 +1235,7 @@ async function removeSession(id, { many = false, resting = false, turnSeq } = {}
   if (!many) await afterRemoval();
   return true;
 }
-// 走查 S-04：当前会话没了，在场信号别停在已删的线程上。草稿与附件跟着走（ruyi:thread-gone）。
-function threadGone(id) {
-  if (state.currentSession?.id === id) { state.currentSession = null; syncEventStreamPresence(); }
-  document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id } }));
-}
+const threadGone = id => tellGone(id, syncEventStreamPresence);
 const goneElsewhere = createGoneElsewhere({ here: () => String(state.currentSession?.id || ''), files: () => state.attachments.length + state.uploading > 0, leaving: id => sessionRemoval().pending.has(id) || sessionRemoval().done.has(id),
   name: id => sessionHeadTitle(state.displayTitles, state.currentSession || { id }, t('session.untitled')), close: id => { sessionRemoval().done.add(id); threadGone(id); void afterRemoval().catch(() => {}); } });
 

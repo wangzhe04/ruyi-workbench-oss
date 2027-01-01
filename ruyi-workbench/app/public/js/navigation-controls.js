@@ -308,8 +308,7 @@ async function setProviderReasoningEffort(providerId, value) {
 }
 // Chosen in Ctrl+K, and it says what it has changed: 'thread' = this thread only; 'new' = what new tasks begin with. The one never changes the other
 // in silence, except for the first choice of all: while nobody has chosen a model, that is for new tasks, too (02 applySessionMetaPatch), and it says so.
-function switchModel(providerId, modelId) { if (state.openingThread) { toast(t('hl.file.loading'), ''); return; }   // the name on the page is of one that is still being read
-  return setEngineModel(providerId, modelId, state.currentSession?.id ? 'thread' : 'new'); }
+function switchModel(providerId, modelId) { if (state.openingThread) { toast(t('hl.file.loading'), ''); return; } return setEngineModel(providerId, modelId, state.currentSession?.id ? 'thread' : 'new'); }   // the name on the page is of one that is still being read
 async function setEngineModel(providerId, modelId, scope) {
   let pid = providerId || '';
   if (pid && pid !== 'claude-cli' && modelId) {

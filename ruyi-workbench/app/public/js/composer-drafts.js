@@ -276,8 +276,7 @@ export function createComposerDrafts({
     const all = ahead ? { ...drafts, [creating.to]: record(joinTo(creating.to, ahead, creating.shared), drafts[creating.to]?.work) } : drafts;
     const boxChanged = boxUnsaved && !held;
     const mine = ownerText(ahead), box = left && mine === left ? '' : mine;
-    const writes = unsaved.size || aheadUnsaved; aheadUnsaved = false;
-    if (mirror && (boxChanged || writes)) {
+    const writes = unsaved.size || aheadUnsaved; aheadUnsaved = false; if (mirror && (boxChanged || writes)) {
       const words = Object.fromEntries([...unsaved].map(id => [id, all[id] || record()]));
       if (writes && (ahead || creating?.savedAhead)) words[creating.to] = all[creating.to] || record();
       if (boxChanged) words['@box'] = record(box);
