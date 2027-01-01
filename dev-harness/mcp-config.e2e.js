@@ -18,7 +18,7 @@ async function runCase(label, desktopMcp, wantPresent, port) {
   const HOME = path.join(os.tmpdir(), 'wcw-mcpcfg-e2e-' + label);
   fs.rmSync(HOME, { recursive: true, force: true });
   fs.mkdirSync(HOME, { recursive: true });
-  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ credentialEncryptionV1: process.platform === 'win32', configSchema: 4, version: '1.0.0', permissionMode: 'bypass', autoImportClaudeCodeMcp: false, desktopMcp }, null, 2));
+  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ credentialEncryptionV1: process.platform === 'win32', configSchema: 4, desktopMcp: { enabled: false, autodetect: false }, version: '1.0.0', permissionMode: 'bypass', autoImportClaudeCodeMcp: false, desktopMcp }, null, 2));
   const wb = cp.spawn(NODE, ['app/server.js', 'serve', '--port', String(port)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
   const out = { pass: 0, fail: 0 };
   const ok = (c, l) => { if (c) { out.pass++; console.log('PASS [' + label + '] ' + l); } else { out.fail++; console.log('FAIL [' + label + '] ' + l); } };
@@ -76,7 +76,7 @@ async function runImportFolder(port) {
   const HOME = path.join(os.tmpdir(), 'wcw-mcpimport-e2e');
   fs.rmSync(HOME, { recursive: true, force: true });
   fs.mkdirSync(HOME, { recursive: true });
-  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ credentialEncryptionV1: process.platform === 'win32', configSchema: 7, version: '1.0.0', permissionMode: 'bypass', autoImportClaudeCodeMcp: false, externalMcpServers: [] }, null, 2));
+  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ credentialEncryptionV1: process.platform === 'win32', configSchema: 7, desktopMcp: { enabled: false, autodetect: false }, version: '1.0.0', permissionMode: 'bypass', autoImportClaudeCodeMcp: false, externalMcpServers: [] }, null, 2));
   // 一个带合法清单的文件夹。
   const FOLDER = path.join(HOME, 'my-mcp');
   fs.mkdirSync(FOLDER, { recursive: true });
@@ -250,7 +250,7 @@ async function runDropIn(fakePort, wbPort) {
   fs.mkdirSync(conflFolder, { recursive: true });
   fs.writeFileSync(path.join(conflFolder, 'ruyi-mcp.json'), JSON.stringify({ id: 'confl-mcp', label: 'Drop-in Loser', command: 'DROPIN_SHOULD_LOSE.exe' }, null, 2));
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
-    credentialEncryptionV1: process.platform === 'win32', configSchema: 7, version: '1.0.0', permissionMode: 'bypass',
+    credentialEncryptionV1: process.platform === 'win32', configSchema: 7, desktopMcp: { enabled: false, autodetect: false }, version: '1.0.0', permissionMode: 'bypass',
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + fakePort, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], reasoning: false }],
     activeProvider: 'fake',
     // 显式条目 confl-mcp（config 优先）→ 与 drop-in 同 id，合并后应取这一个（command=NODE，真的能启动）。
