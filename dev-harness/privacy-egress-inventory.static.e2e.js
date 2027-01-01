@@ -40,6 +40,7 @@ for (const [what, source, expected, file] of [
   ['a helper of Ruyi that is handed on', 'function make() { return run({ getAsset: httpGetGuarded, url }); }', 'make#httpGetGuarded'],
   ['a helper in a choice', 'function make() { return load(ok ? httpGetGuarded : local); }', 'make#httpGetGuarded'],
   ['a helper inside a function that is exported', 'module.exports = { run() { return load({ getAsset: httpGetGuarded }); } };', 'run#httpGetGuarded'],
+  ['a helper in an arrow that is exported', 'module.exports = { run: () => ok ? httpGetGuarded : local };', '#httpGetGuarded'],
   ['Python', 'def ask(url):\n    """urlopen() is not used"""\n    # urlopen(url)\n    return urllib.request.urlopen(url)\n', 'ask#urlopen', 'x.py'],
   ['C#', 'var client = new HttpClient();', '#HttpClient', 'x.cs'],
   ['PowerShell', 'Invoke-WebRequest -Uri $url -OutFile $file', '#Invoke-WebRequest', 'x.ps1'],

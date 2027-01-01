@@ -337,9 +337,27 @@ test('off, no clock runs; on, the edge is drawn again every five seconds', async
   let yes; const slow = page({ opens: () => new Promise(done => { yes = done; }) }); const begun = slow.it.listen(); await slow.settle(); assert.equal(slow.edge.state, 'starting'); slow.it.leave({ remember: false, atOnce: true }); assert.deepEqual([slow.edge, slow.clocks], [null, 0], 'switched off before the browser had given the microphone'); yes(); await begun; assert.equal(slow.edge, null); assert.ok(slow.did('shut').length);
 });
 
+test('switched off: nothing is handed on any more, and everything that nobody has yet stands in the box, once', async () => {
+  const off = p => p.it.leave({ remember: false, atOnce: true }), only = async (p, words, what) => { await p.settle(); await p.pass(30000); assert.deepEqual([...p.did('here'), ...p.did('other'), ...p.did('steward')], [], what); assert.deepEqual(p.did('box'), [[words]], what); };
+  for (const said of ['', '好', '好的。', '今天']) { const p = page({ service: true }); await p.it.listen(); await p.say('把标题改短'); if (said) p.it.said(said, false); off(p); await only(p, '把标题改短', 'the service had said: ' + said); }
+  const queued = await withService('好'); queued.it.lineFails('closed 1006'); off(queued); await only(queued, '把标题改短', 'it was just about to go the usual way');
+  let give; const asked = page({ aimed: () => new Promise(done => { give = done; }) }); await asked.it.listen(); void asked.say('把标题改短'); await asked.settle(); off(asked); give({ to: 'here' }); await only(asked, '把标题改短', 'it was being asked whom that is for');
+  const spoken = page(); await spoken.it.hold(); const one = { id: 1, at: 1 }; spoken.events().start(one); spoken.events().words(one, '把标题改短', { settled: false }); off(spoken); spoken.it.release(); await only(spoken, '把标题改短', 'held, and its words were known so far');
+  const ended = page(); await ended.it.listen(); const two = { id: 1, at: 1 }; ended.events().start(two); ended.events().words(two, '把标题', { settled: false }); ended.events().end(two, '把标题改短'); off(ended); await only(ended, '把标题改短', 'its words had just come');
+  const strange = page({ config: { liveTalkUnnamed: 'skip' } }); await strange.it.listen(); const three = { id: 1, at: 1 }; strange.events().start(three); strange.events().words(three, '晚上吃什么', { settled: false }); off(strange); await strange.settle(); assert.deepEqual(strange.did('box'), [], 'what was said to somebody else is not written down');
+});
+
+test('left before the microphone was there, and listened again at once: the second one counts, and the first asks for nothing', async () => {
+  const opens = []; const p = page({ opens: () => new Promise(done => opens.push(done)) }); const first = p.it.listen(); await p.settle(); p.it.leave(); const second = p.it.listen(); await p.settle(); assert.equal(opens.length, 2); opens[0](); await p.settle(); assert.equal(p.edge.state, 'starting', 'the second one is still waiting'); opens[1]();
+  assert.deepEqual([await first, await second], [false, true]); await p.settle(); assert.equal(p.edge.state, 'open');
+  const q = page(), early = q.it.listen(); q.it.leave(); assert.equal(await early, false); await q.settle(); assert.deepEqual(q.did('open mic'), []);
+  let hands = null; const r = page({ opens: () => (hands ? new Promise(done => hands.push(done)) : null) }); await r.it.listen(); hands = []; r.it.leave(); void r.it.listen(); r.it.leave(); void r.it.listen(); await r.settle(); hands[1](); await r.settle(); hands[0](); await r.settle(); assert.equal(r.log.filter(([what]) => ['open mic', 'mute', 'shut'].includes(what)).at(-1)[0], 'open mic', 'the one that was given up does not close the microphone of the other');
+});
+
 test('an answer that came to its end while the next sentence was spoken was not cut short; after one that was cut off, the next answer is shown', async () => {
   const p = page({ service: true }); await p.it.listen(); await p.say('几点了'); p.it.said('现在', false); const next = { id: 9, at: 9 }; p.events().start(next); p.events().words(next, '谢', { settled: false }); p.it.said('现在四点。', true); p.events().end(next, '谢谢'); await p.settle(); assert.deepEqual([...p.did('box'), ...p.did('here')], []);
   const m = page({ service: true }); await m.it.listen(); await m.say('把标题改短'); m.it.said('我', false); const more = { id: 9, at: 9 }; m.events().start(more); m.events().words(more, '再', { settled: false }); m.it.said('我明白了。', true); assert.deepEqual(m.line.acts.map(act => act.label), ['talk.handOn'], 'whoever said it can still hand it on'); await m.press('talk.handOn'); m.events().end(more, '再加粗'); await m.settle(); assert.equal(m.did('here').filter(([words]) => words === '把标题改短').length, 1); assert.deepEqual(m.did('box'), []);
+  const gone = await withService('好'), last_ = { id: 9, at: 9 }; gone.events().start(last_); gone.events().words(last_, '再', { settled: false }); gone.it.said('好的。', true); assert.equal(gone.line.acts.length, 1); gone.events().pause(last_); assert.ok(!gone.line?.acts?.length, 'it went on by itself: no button is left'); await gone.settle(); assert.equal(gone.did('here').length, 1);
   const q = page({ service: true }); await q.it.listen(); await q.say('做得怎么样了'); q.it.called({ id: 'a', name: 'ask_progress' }); q.it.unfounded('done', false); await q.settle(); q.it.said('周报还在做。', true); assert.equal(q.line.text, 'talk.says:如意');
   const s_ = await withService('好的，'); await s_.say('停', { partial: '停' }); assert.ok(has(s_, 'box')); assert.equal(s_.line.text, 'talk.takenBack', 'and it says so');
 });

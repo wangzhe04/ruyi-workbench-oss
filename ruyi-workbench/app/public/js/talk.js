@@ -31,7 +31,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const pending = new Set();                // sentences that were named and have some seconds left. shown: the one whose line stands above the box
   let shown = null;
   const unfinished = new Set();             // sentences whose words have not come yet, or that nobody has been given yet
-  let asking = null, before = null, lineRests = 0;       // the sentence that the service answers now, and the one before while the next is being spoken; when it failed, it is left alone for a minute
+  let asking = null, before = null, offered = null, lineRests = 0;       // the sentence that the service answers now, and the one before while the next is being spoken; when it failed, it is left alone for a minute
   const service = () => (mine?.line && now() >= lineRests ? line() : null);
   const given = new Map(), toSay = [];      // threads that work on something that was said; what is to be read aloud once nobody speaks
 
@@ -50,7 +50,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   const talking = (one, byName = false) => { named = !one.front && (byName || named && now() < talkUntil); talkUntil = now() + TALK_TIMES.talk; away = false; strangers = 0; };
   const nameOf = to => (to.kind === 'steward' ? t('talk.steward') : to.kind === 'new' ? t('talk.newTask') : to.title || t('session.untitled'));
 
-  let beat = null, begun = -1;                          // while it is on, the edge is drawn again every five seconds (the minutes, and whether the name is needed). Off, nothing runs
+  let beat = null, begun = -1, offs = 0;                          // while it is on, the edge is drawn again every five seconds (the minutes, and whether the name is needed). Off, nothing runs
   function paint() {
     const to = target(), on = listening || holding; drop(beat); beat = on ? later(paint, 5000) : null;
     face.edge(!on && (!starting || generation !== begun) ? null : { to: nameOf(to), state: holding ? 'held' : starting ? 'starting' : attends() ? 'open' : away ? 'away' : 'name',
@@ -60,24 +60,25 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   /* ═════ the microphone ═════ */
   async function start() {
     if (listener?.on) return true;
-    if (starting) return starting;
+    if (starting && begun === generation) return starting;       // one that was given up meanwhile is not waited for
     const age = begun = generation;
-    starting = (async () => {
+    const own = starting = (async () => {
       let made = listener;                 // closed a moment ago, and still busy with what was said
       if (!made) {
-        mine = await ear();
+        const can = await ear(); if (age !== generation) return false;      // given up before the microphone was asked for
+        mine = can;
         if (!mine?.local && !cloud()) { setup(); return false; }
         made = ears(mine?.local === true, events);
       }
       await made.open();
-      if (age !== generation) { if (made === listener) made.mute(); else made.shut(); return false; }
+      if (age !== generation) { if (made !== listener) made.shut(); else if (starting === own) made.mute(); return false; }
       listener = made;
       return true;
     })();
     paint();
-    try { return await starting; }
-    catch (error) { note({ text: t(micKey(error)) }); return false; }
-    finally { starting = null; paint(); }
+    try { return await own; }
+    catch (error) { if (age === generation) note({ text: t(micKey(error)) }); return false; }
+    finally { if (starting === own) starting = null; paint(); }
   }
   const micKey = error => ({ NotAllowedError: 'composer.voice.error.denied', SecurityError: 'composer.voice.error.denied', NeedsPress: 'talk.press', NotFoundError: 'composer.voice.error.noDevice', OverconstrainedError: 'composer.voice.error.noDevice' }[error?.name] || (error?.status || error?.code ? 'talk.lost' : 'composer.voice.error.mic'));
   function shut() { generation += 1; listener?.shut(); listener = null; holding = false; }
@@ -95,12 +96,19 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     listening = true; since = now(); used = now(); away = false; strangers = 0; keep(true); paint();
     return true;
   }
-  // By hand: what has ended is dealt with, what was just being said stands in the box. atOnce: live talk was switched off, or another window listens now.
+  // By hand: what has ended is dealt with, what was just being said stands in the box. atOnce: live talk was switched off, or another window listens now: nothing is
+  // handed on any more, and all that nobody has yet stands in the box.
   function leave({ remember = true, atOnce = false } = {}) {
     if (remember) keep(false);
     listening = false; talkUntil = calledUntil = 0;
     if (starting && !holding) generation += 1;
-    if (atOnce) { if (holding) { holding = false; others(false); } unfinished.clear(); takeBack(); clearWords(); drop(waiting); waiting = null; shut(); }
+    if (atOnce) {
+      if (holding) { holding = false; others(false); }
+      offs += 1; takeBack(); clearWords(); if (looking) looking.over = true;
+      for (const one of unfinished) { one.aside = true; if (!one.done && !one.stopped && one.soFar) face.keep(one.soFar); }
+      for (const one of [before, asking]) if (unsettled(one) && one.words) { drop(one.patience); one.line = null; one.handed = true; face.keep(one.words); }
+      unfinished.clear(); drop(waiting); waiting = null; shut();
+    }
     else { for (const one of unfinished) if (!one.done) one.aside = true; if (!holding) listener?.release(); rest(); }
     for (const one of [before, asking]) cutShort(one);
     asking = before = null;
@@ -166,7 +174,7 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
       if (one.stopped && !(words = afterStop(words, true))) return;
       const echo = isEcho(text, overhear(one));
       if (reader.reading() && !echo) hush(one);
-      if (one.open && !echo) { face.words(words, { pale: false }); if (words && !saysStop(words)) talkTo(one); }
+      if (one.open && !echo) { one.soFar = words; face.words(words, { pale: false }); if (words && !saysStop(words)) talkTo(one); }
     },
     // A service hears nothing before the words are known here: no knock, no echo, no "stop", nothing that was said to somebody else.
     sound(one, samples) { if (one.line) one.line.feed(samples); else if (one.kept && service()) one.kept.push(samples); },
@@ -232,14 +240,15 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
   // What it says stands above the box. When it has only talked, whoever wanted something done hands the words on with one press.
   function replied(one, words = one.reply, over = true) {
     const acts = over && one && !one.called && !one.handed && one.words !== undefined ? [{ label: t('talk.handOn'), run: () => { instead(one); } }] : [];
-    clearWords(); note({ text: one?.cutOff ? t('talk.byRecord') : t('talk.says', { name: config().liveTalkName, words }), news: !one?.cutOff, lasts: !over, ms: acts.length ? TALK_TIMES.pale * 2 : undefined, acts });
+    clearWords(); offered = acts.length ? one : null; note({ text: one?.cutOff ? t('talk.byRecord') : t('talk.says', { name: config().liveTalkName, words }), news: !one?.cutOff, lasts: !over, ms: acts.length ? TALK_TIMES.pale * 2 : undefined, acts });
   }
   // Nothing came of it there: the sentence goes the way it goes without a service. → false when its words are not known yet, or it was handed on.
   function instead(one) {
     drop(one.patience); one.line = null; one.kept = null; if (asking === one) asking = null;
     if (one.words === undefined || one.handed) return false;
-    one.handed = true;
-    chain = chain.then(() => send(one, one.words, one.how)).catch(problem => comesBack(one.words, problem));
+    one.handed = true; if (offered === one) { offered = null; note(null); }           // its button has no more to do
+    const was = offs;
+    chain = chain.then(() => (was === offs ? send(one, one.words, one.how) : face.keep(one.words))).catch(problem => comesBack(one.words, problem));
     return true;
   }
   // The line is gone, or too slow. For a minute the next sentences do without it, too.
