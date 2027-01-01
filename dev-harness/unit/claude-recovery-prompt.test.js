@@ -16,7 +16,7 @@ async function assemble(session, { message = 'continue', resume = true, missing 
   const EventStreamHooks = {};
   const scope = {
     session, message, basePrompt: message, config: { autoResumeClaudeSessions: resume },
-    slashCommand: message.startsWith('/'), memory: { turn: () => '', index: text => text }, indexInjection: '', missing,
+    slashCommand: message.startsWith('/'), memory: { turn: () => '', index: text => text, moved: () => false }, indexInjection: '', missing,
     agentCliRetired: () => false, CLAUDE_RECOVERY_HISTORY_CHARS: 24000, CLAUDE_RECOVERY_MESSAGE_CHARS: 4000,
     ObservationRecoveryHooks: { sealRuntimeText: async (_, text) => text },
     EventStreamHooks, sessionDeleteTombstones: new Set(), backgroundJobText: job => job.text,
