@@ -55,6 +55,7 @@ const MISSION_TITLE = '季度收尾';    // A＋B 的事项容器（多线程任
 const POLL_MS = 120000;              // 兜底节拍拉满：本件不测节拍，别让它插队重画
 const MODEL_1 = 'fake-model';
 const MODEL_2 = 'fake-model-2';
+const NAME_2 = 'Fake 2';   // what a person reads; the id stays in the tooltip
 
 function request(port, method, pathname, body, token, timeoutMs = 20000) {
   return new Promise(resolve => {
@@ -290,7 +291,7 @@ fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ useClaudeCode:
   providers: [{
     id: 'fake', label: 'Fake', type: 'openai-compat',
     baseUrl: `http://127.0.0.1:${providerPort}`, apiKey: 'k', model: MODEL_1,
-    models: [{ id: MODEL_1, label: 'Fake' }, { id: MODEL_2, label: 'Fake 2' }],
+    models: [{ id: MODEL_1, label: 'Fake' }, { id: MODEL_2, label: NAME_2 }],
   }],
 }), 'utf8');
 
@@ -728,11 +729,11 @@ try {
     const text = selector => (document.querySelector(selector) || {}).textContent || '';
     return posts.some(item => item.status === 200)
       && String(((window.state.currentSession || {}).engineRoute || {}).model || '') === ${JSON.stringify(MODEL_2)}
-      && text('#threadChips [data-chip="model"] .steward-chip-value').includes(${JSON.stringify(MODEL_2)})
-      && text('.empty-engine').includes(${JSON.stringify(MODEL_2)})
+      && text('#threadChips [data-chip="model"] .steward-chip-value').includes(${JSON.stringify(NAME_2)})
+      && text('.empty-engine').includes(${JSON.stringify(NAME_2)})
       && ((document.getElementById('statusLine') || {}).title || '').includes(${JSON.stringify(MODEL_2)})
       && [...document.querySelectorAll('.toast-tray *')].map(n => n.textContent || '').join(' | ')
-        .includes(${JSON.stringify(zh['settingsReceipt.threadSaved'].replace('{{model}}', MODEL_2))}) ? 1 : null;
+        .includes(${JSON.stringify(zh['settingsReceipt.threadSaved'].replace('{{model}}', NAME_2))}) ? 1 : null;
   })()`, 250)]);
 
   const posts = await cdp.evaluate('window.__w1.posts.slice()');
@@ -753,13 +754,13 @@ try {
   }))()`);
   ok(after && after.stateModel === MODEL_2,
     `F3 组合根手里那份会话跟着变了（state.currentSession.engineRoute.model；修前实测「${before && before.stateModel}」→ 现在「${after && after.stateModel}」）`);
-  ok(Boolean(after && after.chip.includes(MODEL_2)),
+  ok(Boolean(after && after.chip.includes(NAME_2)),
     `F4 线程头模型 chip 的值变了（实测「${after && after.chip}」）`);
-  ok(Boolean(after && after.empty.includes(MODEL_2)),
+  ok(Boolean(after && after.empty.includes(NAME_2)),
     `F5 空态「当前引擎：…」那一行跟着变了（实测「${after && after.empty}」）`);
   ok(Boolean(after && after.statusTitle.includes(MODEL_2)),
     `F6 #statusLine 的 title（服务商 · 模型）跟着变了（实测「${after && after.statusTitle}」）`);
-  ok(Boolean(after && after.toast.includes(zh['settingsReceipt.threadSaved'].replace('{{model}}', MODEL_2))),
+  ok(Boolean(after && after.toast.includes(zh['settingsReceipt.threadSaved'].replace('{{model}}', NAME_2))),
     `F7 切完有一条【看得见】的回执（工作台视角里 #stewardDrawerNote 是藏着的；实测「${after && after.toast}」）`);
 
   const modelsBefore = seenModels.length;

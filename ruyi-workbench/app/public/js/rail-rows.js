@@ -5,6 +5,7 @@ import { threadLastTurnFailed, threadShownTitle } from './thread-facts.js';
 import { isNextLook } from './look.js';
 import { createAway, createRailPick } from './rail-pick.js';
 import { createRailList, railView } from './rail-list.js';
+import { serviceName } from './model-catalog.js';
 import { fmtTokens } from './util.js';
 
 // The list on the left in the new look (3.5 面2, 4.0). Each line has at most one mark, and a mark never stands without its word. The lines themselves are the
@@ -48,7 +49,7 @@ export function serviceOf(route, config, t) {
   if (!route) return '';
   if (route.engine !== 'openai') return agentCliMeta(route.agentCliType).label;
   const provider = (config?.providers || []).find(one => one && one.id === route.providerId);
-  return String(provider?.label || provider?.id || '');
+  return provider ? serviceName(config.providers, provider) : '';
 }
 
 /* ═════ the threads behind the first part ═════ */

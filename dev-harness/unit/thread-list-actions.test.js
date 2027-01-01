@@ -315,3 +315,17 @@ test('the small rows of the column speak the language of the page', async () => 
   const say = document.querySelector('.steward-now-thread[data-session-id="b"] .steward-now-thread-say').textContent;
   assert.match(say, /letter\.docx/); assert.doesNotMatch(say, /[\u4e00-\u9fff]/);
 });
+
+test('a repaint looks up a model name only for the lines that print it', async () => {
+  await open({ rows: ['a', 'b', 'c'].map(id => row(id)) });
+  let asked = 0;
+  const models = [{ id: 'm', label: 'Model M' }], provider = { id: 'p', label: 'P', model: 'm', get models() { asked += 1; return models; } };
+  state.config = { ...state.config, providers: [provider] };
+  board.renderRail();
+  assert.deepEqual([asked, rail('[data-chip="model"]')], [0, null]);
+  state.sessions = state.sessions.map(one => (one.id === 'b' ? { ...one, permissionMode: 'plan', updatedAt: new Date().toISOString() } : one));
+  board.renderRail();
+  assert.ok(asked > 0);
+  assert.match(rowOf('b').querySelector('[data-chip="model"]').textContent, /Model M/, 'a line with a choice of its own says it');
+  assert.equal(rowOf('a').querySelector('[data-chip="model"]'), null);
+});

@@ -237,7 +237,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
   if (name === 'config.written' || name === 'provider.effort_refused') {   // refused: a service did not take a level (07); the menus show what is used instead
-    const efforts = lastGoodConfig?.providers?.map(p => { const { effortRules, effortRefused = {} } = pageEfforts(p); return [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '', effortRules, effortRefused, p.effortChoices || {}]; });
+    const efforts = lastGoodConfig?.providers?.map(p => { const { effortRules, effortRefused = {} } = pageEfforts(p); return [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '', effortRules, effortRefused, p.effortChoices || {}, p.label || '']; });
     eventStreamPublish('config.written', { rights: eventStreamRights(lastGoodConfig), efforts }); return;
   }
   if (name === 'thread.choices') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, data); return; }   // 02 tellThreadChoices

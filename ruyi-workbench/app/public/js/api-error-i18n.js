@@ -46,7 +46,7 @@ const API_ERROR_I18N = {
 const CODE_COPY = new Set([
   'overlay.tool_missing', 'overlay.restricted', 'overlay.locked', 'overlay.zip_changed',
   'agent_roles.same_id',
-  'model.engine_retired', 'model.thread_retired', 'model.not_chosen', 'model.service_gone', 'agent_run.service_gone',   // nobody to answer (13bw, 02e, 09)
+  'model.engine_retired', 'model.thread_retired', 'model.not_chosen', 'model.service_gone', 'agent_run.service_gone', 'agent_run.service_unavailable',   // nobody to answer (13bw, 02e, 09, 08)
   'provider.connection_invalid',
   'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',
   'data_backup.password_invalid', 'data_backup.password_wrong', 'data_backup.password_needed', 'data_backup.still_busy', 'data_backup.directory_invalid',

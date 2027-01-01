@@ -12,7 +12,7 @@ import { furnishAnswers } from './look-answers.js';
 //           the two views as words, search, "new task"; the search field takes the place of that line
 //   middle  the list (rail-rows.js)
 //   foot    what was used today · "stop all" while something runs · the board · More: what stood in the gear menu and at the foot of the list · Settings
-//   under the steward's box     what new tasks may do without asking (it stood in the top line, which is gone)
+//   under the steward's box     the model he answers with (js/look-steward-model.js), and what new tasks may do without asking (it stood in the top line, which is gone)
 //   in a window as narrow as a phone the list is a sheet over the talk, opened by one word; "stop all" stands in the top line then
 // The line above the talk and the box below it: js/look-talk.js.
 const doc = globalThis.document;
@@ -73,7 +73,7 @@ function furnish() {
   width.observe(frame, { attributes: true, attributeFilter: ['class'] }); later(() => width.disconnect());
 
   /* what stood in the top line */
-  const composer = $('stewardComposer'), words = add(make('div', 'look-words', {}, make('span', '', { 'data-i18n': 'look.newTasks' })), composer.parentNode, composer.nextSibling);
+  const composer = $('stewardComposer'), words = add(make('div', 'look-words', {}, make('span', 'look-steward-model', { hidden: '' }), make('span', '', { 'data-i18n': 'look.newTasks' })), composer.parentNode, composer.nextSibling);
   move($('stewardShieldBtn').closest('.steward-shield-wrap'), words);
   add(make('div', 'look-above', { id: 'stewardAbove' }), composer.parentNode, composer);   // the same place above his box as above that of a thread: always there, for one line at a time
   move($('appSideToggleBtn'), $('stewardHeader'));

@@ -3,6 +3,8 @@
 import { agentCliMeta } from './agent-cli-registry.js';
 import { getLocale } from './i18n.js';
 import { activeCliRoute, answers, button, clear, el, followAsks, looksNonTextModel, newTasksSay, otherKindSays, resolveEngineRoute, saidForGood, stewardModelMenuView, together } from './steward-chips.js';
+import { enabledServices, modelName, serviceName, shortServiceName } from './model-catalog.js';
+import { chatProviders } from './util.js';
 import { icon } from './icons.js';
 import { modelStateOf } from './model-choice.js';
 import { effortForThread, effortName } from './thread-effort.js';
@@ -23,6 +25,8 @@ export const mayNod = (session, config) => nodding(config) && session?.stewardWa
 export const levelOf = (session, config) => { const mode = String(session?.permissionMode || config?.permissionMode || 'default'); return LEVELS.includes(mode) ? mode : 'default'; };
 // A name that is too long loses its middle: the beginning says what it is, the end which one.
 export const shortName = (name, most = 24) => { const all = [...String(name || '')]; return all.length <= most ? all.join('') : `${all.slice(0, most - 9).join('')}…${all.slice(-8).join('')}`; };
+// With the service beside it the name of a model has less room; the whole of it is in the tooltip.
+export const shortModel = name => ({ model: shortName(name.label, name.ambiguous ? 14 : 24), from: name.ambiguous ? ' · ' + name.shortService(text => shortName(text, 14)) : '' });
 const here = provider => { try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(String(provider?.baseUrl || '')).hostname); } catch { return false; } };
 
 export function createQuietChoices({ t, state, openSettings = () => {}, api = async () => null, toast = () => {}, tidy = () => {}, room = () => null, showRoom = () => {}, runs = () => false, late = () => '', cliRuns = () => null, waived = () => false }) {
@@ -47,7 +51,8 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     };
     return { ...choice, save };
   }
-  const engineName = route => (route.engine === 'openai' ? String(providerOf(route.providerId)?.label || route.providerId) : agentCliMeta(route.agentCliType).label);
+  const serviceOf = id => (providerOf(id) ? serviceName(enabledServices(chatProviders(config())), providerOf(id)) : String(id));
+  const engineName = route => (route.engine === 'openai' ? serviceOf(route.providerId) : agentCliMeta(route.agentCliType).label);
   const line = (...children) => { const node = el('div', 'look-line'); node.append(...children); return node; };
   const heading = kind => {
     const node = el('h4', 'look-head'), aside = el('span', 'look-aside', t(`look.${kind}.${runs() ? 'scopeNext' : 'scope'}`));
@@ -70,13 +75,14 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
       return late() === 'asked' ? t('look.rights.telling', { level: says }) : late() || level === 'auto' && turnsTo(session) ? t('look.rights.next', { level: says }) : says;
     }
     if (kind !== 'model' || modelStateOf(session, config()) !== 'ready') return null;
-    const route = answering(session), name = own.options(route).find(is(route))?.label || route.model || engineName(route);
+    const route = answering(session), selected = own.options(route).find(is(route));
+    const name = modelName(chatProviders(config()), { ...route, modelLabel: selected?.label, agentCliLabel: route.engine === 'agent' ? engineName(route) : '' }, engineName(route));
     const choice = effortForThread(session, route, config());
     const think = choice.off ? t('look.think.off') : choice.shown && effortName(choice.row, choice.shown), says = model => (think ? t('look.model.sentence', { model, think }) : model);
-    const full = says(name), model = shortName(name);
+    const full = says(name.full), { model, from } = shortModel(name);
     if (chip.dataset.modelTitle !== full) chip.dataset.modelTitle = full;
     if (chip.dataset.modelName !== model) chip.dataset.modelName = model;
-    return says(model);
+    return says(model + from);
   }
 
   /* which model, how long it thinks, how much room is left */
@@ -107,7 +113,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     menu.append(heading('model'));
     // In sight: the one in use, the usual one, what was used last, then the first of the list, in the order of the list.
     const current = is(route), usual = is(answering(null)), candidates = own.options(route);
-    const all = candidates.filter(one => one.id && (!looksNonTextModel(one.id) || current(one))), key = one => one.group + '\n' + one.id;
+    const all = candidates.filter(one => one.id && (!looksNonTextModel(one.id) || current(one))), key = one => JSON.stringify([route.engine, one.group, one.id]);
     const last = stewardModelMenuView({ options: all, usage: own.usage() }).recent, seen = new Set(), names = new Map();
     for (const one of all) {
       const name = shortName(one.label, 30);
@@ -122,16 +128,15 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
       if (!seen.delete(key(one))) continue;
       const name = shortName(one.label, 30), same = names.get(name).filter(other => other !== one);
       let detail = '';
-      if (same.some(other => other.group === one.group)) detail = one.id;
-      else if (same.some(other => shortName(other.groupLabel, 18) === shortName(one.groupLabel, 18))) detail = one.group;
-      else if (same.length) detail = one.groupLabel;
+      if (same.some(other => other.group === one.group)) detail = same.some(other => other.group !== one.group) ? one.id + ' · ' + one.groupLabel : one.id;
+      else if (same.length) detail = providerOf(one.group) ? shortServiceName(enabledServices(chatProviders(config())), providerOf(one.group), text => shortName(text, 18)) : one.groupLabel;
       const local = route.engine === 'openai' && here(providerOf(one.group));
       const aside = detail ? shortName(detail, 18) : usual(one) ? t('look.model.usual') : local ? t('look.model.here') : '';
       const row = option(name, { on: current(one), aside,
         run: () => current(one) ? own.close() : own.pick(route.engine === 'openai' ? { engine: 'openai', providerId: one.group, model: one.id } : { ...route, model: one.id }) });
       row.title = [...new Set([one.label, one.id, one.groupLabel, detail].filter(Boolean))].join(' · ');
       row.setAttribute('aria-label', aside && !detail ? row.title + ' · ' + aside : row.title);
-      row.dataset.modelId = one.id; menu.append(row);
+      row.dataset.providerId = one.group; row.dataset.modelId = one.id; menu.append(row);
     }
     const more = option(t('look.model.all'), { run: () => {
       clear(menu); menu.classList.add('is-all'); own.old('model', menu); own.place(menu);

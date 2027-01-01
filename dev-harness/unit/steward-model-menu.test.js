@@ -162,7 +162,7 @@ const fill = (text, params) => {
 
 // 每个场景都 import 一份【新的】模块实例：用量缓存是模块级的（三个宿主共用一份），
 // 不隔离的话「没有用量」那一档会读到上一个场景拉回来的数据。
-async function scenario({ tag, usage = USAGE, models = MODELS, sessionModel = 'gpt-x-pro', compact = false, extras = null }) {
+async function scenario({ tag, usage = USAGE, models = MODELS, sessionModel = 'gpt-x-pro', compact = false, extras = null, more = [] }) {
   const document = makeDocument();
   globalThis.document = document;
   // popover 还往 window 上挂 resize／scroll（layer 模式下那两个是空转，但「注册」这件事真发生）。
@@ -182,7 +182,7 @@ async function scenario({ tag, usage = USAGE, models = MODELS, sessionModel = 'g
   const state = {
     config: {
       activeProvider: 'p1',
-      providers: [{ id: 'p1', label: '厂商甲', baseUrl: 'http://127.0.0.1:19876', model: 'gpt-x-mini', models }],
+      providers: [{ id: 'p1', label: '厂商甲', baseUrl: 'http://127.0.0.1:19876', model: 'gpt-x-mini', models }, ...more],
     },
   };
   const chips = mod.createQuickSwitchChips({ api, t, state, compact, modelMenuExtras: extras });
@@ -204,6 +204,40 @@ async function scenario({ tag, usage = USAGE, models = MODELS, sessionModel = 'g
 }
 
 (async () => {
+  {
+    const shared = { id: 'qwen-v3', label: 'Qwen' }, now = ago(1);
+    const gateway = { id: 'p2', label: 'My Gateway', baseUrl: 'https://example.invalid', models: [shared, 'voice-audio', 'only-there'] };
+    const usage = [
+      { engine: 'openai', provider: 'p1', model: shared.id, lastAt: now, turns: 3 },
+      { engine: 'openai', provider: 'p2', model: shared.id, lastAt: ago(2), turns: 8 },
+      { engine: 'claude', provider: 'p2', model: shared.id, lastAt: now, turns: 100 },
+      { model: shared.id, turns: 200, lastAt: now }, { model: 'only-there', turns: 5, lastAt: now },
+    ];
+    const s = await scenario({ tag: 'shared', models: [...MODELS, shared], more: [gateway], sessionModel: shared.id, usage });
+    const chip = walk(s.host, n => n.dataset?.chip === 'model')[0];
+    ok(chip.textContent.includes('Qwen · 厂商甲') && chip.getAttribute('aria-label').includes('qwen-v3'), 'chip identifies service and exposes the ID');
+    const rows = () => modelRows(s.menu).filter(n => n.dataset.modelId === shared.id);
+    ok(rows().length === 2 && rows()[0].textContent.includes('Qwen · 厂商甲') && rows()[1].textContent.includes('Qwen · My Gateway'), 'recent rows name both services');
+    const usageText = (days, turns) => fill(zh['stewardShell.chips.usageLine'], { when: fill(zh['stewardShell.chips.usedDaysAgo'], { days }), turns });
+    ok(hintOf(rows()[0])?.textContent === usageText(1, 3) && hintOf(rows()[1])?.textContent === usageText(2, 8), 'same ID has independent counts');
+    ok(rows()[0].getAttribute('aria-label') === 'Qwen · 厂商甲 · qwen-v3 · ' + usageText(1, 3), 'the spoken name of a row has its usage too');
+    const standard = rowOf(s.menu, 'gpt-x-mini').getAttribute('aria-label');
+    ok(standard.split(' · ').includes(zh['stewardShell.chips.modelDefault']), 'and says which model is the default: ' + standard);
+    ok(rowOf(s.menu, 'only-there').textContent.includes('My Gateway') && hintOf(rowOf(s.menu, 'only-there')).textContent.includes('5'), 'a single owner keeps legacy usage');
+    ok(foldRowOf(s.menu, 'voice-audio')?.textContent.includes('My Gateway'), 'mixed folded rows name their service');
+    s.type('gateway voice');
+    ok(foldRowOf(s.menu, 'voice-audio')?.textContent.includes('My Gateway'), 'search also names the folded service');
+    s.type('gateway QWEN');
+    ok(rows().length === 1 && rows()[0].getAttribute('aria-label').includes('My Gateway') && rows()[0].getAttribute('title').includes('qwen-v3'), 'match service and model in any order');
+    s.type('v3 my');
+    ok(rows().length === 1 && rows()[0].textContent.includes('My Gateway'), 'search by model ID and service');
+    rows()[0]?.click();
+    const patch = s.calls.find(c => c.init?.method === 'PATCH');
+    ok(patch && JSON.parse(patch.init.body).engineRoute.providerId === 'p2', 'click sends the selected service');
+    const single = await scenario({ tag: 'alone', models: [shared], sessionModel: shared.id });
+    const alone = walk(single.host, n => n.dataset?.chip === 'model')[0];
+    ok(alone.textContent.endsWith('Qwen') && alone.title.includes('厂商甲') && alone.title.includes(shared.id), 'single service keeps a short chip and a full tooltip');
+  }
   // ── ① 折叠，不是过滤 ────────────────────────────────────────────────────────────
   {
     const s = await scenario({ tag: 'fold' });

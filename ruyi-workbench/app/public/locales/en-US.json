@@ -11,6 +11,7 @@
   "changes.reviewRestore.unavailable": "The historical snapshot or the current file could not be read completely.",
   "changes.returnToSession": "Switch back to the thread where you opened this file.",
   "changes.pathOriginUnknown": "This turn did not record the file’s directory.",
+  "modelMenu.followsService": "{{model}} · follows the service in use",
   "modelMenu.endpointProtocolMismatch": "{{endpoint}} has {{model}} as its default. Configure {{protocol}} on that endpoint or choose a compatible provider in the model menu.",
   "workspaceGroup.title": "Workspace collaboration group",
   "workspaceGroup.scope": "Join the same group in each thread that should share work in this folder. Members see recent Workbench file operations and relative paths. Sensitive names are hidden. Membership ends when you leave or restart the Workbench.",
@@ -1310,7 +1311,7 @@
   "settings.asrFix.mode.off": "Off (keep the first-pass text)",
   "settings.asrFix.providerLabel": "LLM used for fixing",
   "settings.asrFix.followMain": "Follow the main model ({{name}})",
-  "settings.asrFix.noMain": "main model is not an OpenAI-compatible endpoint, fixing unavailable",
+  "settings.asrFix.noMain": "the main model is not on an OpenAI-compatible endpoint, fixing unavailable",
   "settings.asrFix.gotoAssign": "Choose the fixing model…",
   "settings.asrFix.hint.both": "{{audio}} re-listens each sentence, then {{llm}} merges both versions. Thinking is off and transcripts are treated strictly as data, never executed.",
   "settings.asrFix.hint.audio": "Now: each finished sentence is re-listened by {{audio}}.",
@@ -1386,8 +1387,8 @@
   "settings.agentCli.current": "Settings for the command-line engine ({{name}}) itself. Which command-line engine to use is chosen under Model assignment.",
   "settings.newThreadEngine": "Default engine for new threads",
   "settings.newThreadEngine.last": "The last one you used",
-  "settings.newThreadEngine.global": "Follow the global setting",
-  "settings.newThreadEngine.lastNone": "No \"last used\" record yet; follows global default. Steward turns do not count.",
+  "settings.newThreadEngine.global": "Follow the main model",
+  "settings.newThreadEngine.lastNone": "No \"last used\" record yet; the main model is used. Steward turns do not count.",
   "settings.newThreadEngine.lastIs": "Current \"last used\": {{p1}}. Steward turns do not count.",
   "settings.agentCli.hint.claude": "Full support: live streaming, interactive steering, permission bridge, native agents, and per-turn MCP configuration.",
   "settings.claudePath": "Claude CLI path",
@@ -1468,7 +1469,7 @@
   "settings.models.row.main": "Main model",
   "settings.models.row.stewardHint": "Used for the steward's own reasoning and replies; a cheaper model works.",
   "settings.models.row.subagent": "Sub-agents",
-  "settings.models.row.subagentHint": "Auto checks in order: role setting, choice by workload, main model",
+  "settings.models.row.subagentHint": "Auto checks in order: role setting, choice by workload, the main model",
   "settings.models.row.compact": "Context compaction",
   "settings.models.row.compactHint": "Compacts long threads; Follow uses the thread's own engine, with native compaction on CLI.",
   "settings.models.row.compactProvider": "Compaction provider",
@@ -2017,6 +2018,7 @@
   "toast.steerFilesNotBack": "The files did not come back with it. If you still need them, add them again: {{names}}",
   "toast.steerRequiresInteractive": "This Claude turn uses legacy mode and cannot be steered. Claude CLI Settings is open; switch to interactive for the next turn.",
   "toast.steerUnsendable": "Steer no longer sendable (node/run finished); unsent text: {{p1}}",
+  "toast.runServiceMoved": "The service “{{from}}” was removed. The open steps go on with “{{to}}”",
   "toast.templateSaved": "Template saved",
   "toast.toolError": "Tool error: {{p1}}",
   "toast.turnStopped": "Turn stopped",
@@ -6054,7 +6056,7 @@
   ,"stewardShell.chips.changed": "Changed."
   ,"stewardShell.chips.changeFailed": "Could not change it: {{error}}"
   ,"stewardShell.chips.switchTakesEffect": "Takes effect on the next turn; a turn already running is not interrupted and keeps the one it started with."
-  ,"stewardShell.chips.searchLabel": "Search models"
+  ,"stewardShell.chips.searchLabel": "Search models or services"
   ,"stewardShell.chips.groupRecent": "Recently used"
   ,"stewardShell.chips.groupNonText": "These look like non-text endpoints (guessed from the name, so the guess can be wrong)"
   ,"stewardShell.chips.noMatch": "No model matches that."
@@ -6149,7 +6151,7 @@
   ,"settings.steward.fallback.missing": "Provider removed"
   ,"settings.steward.fallback.disabled": "Provider disabled"
   ,"settings.steward.fallback.unsupported": "Conversation endpoint unavailable"
-  ,"settings.steward.fallback.noModel": "Choose a model or set the provider default"
+  ,"settings.steward.fallback.noModel": "Choose a model or set a default model for the provider"
   ,"settings.steward.fallback.samePrimary": "Matches the primary model. Choose a different model."
   ,"settings.steward.fallback.skip": "Skipped · {{reason}}"
   ,"settings.steward.fallback.keys": "Focus a row button and press Alt + ↑ / ↓ to reorder."
@@ -6280,7 +6282,7 @@
   ,"settings.steward.schedule.form.sessionId": "Which thread"
   ,"settings.steward.schedule.form.permission": "How far it may go on its own"
   ,"settings.steward.schedule.form.tier": "Which model tier"
-  ,"settings.steward.schedule.form.tierHint": "Set tier models in \"Model assignment\"; unset tiers follow the global default."
+  ,"settings.steward.schedule.form.tierHint": "Set tier models in \"Model assignment\"; unset tiers follow the main model."
   ,"settings.steward.schedule.form.submit": "Create it"
   ,"settings.steward.schedule.form.cancel": "Cancel"
   ,"settings.steward.schedule.form.failed": "Could not create it: {{reason}}"
@@ -6489,6 +6491,7 @@
   ,"rail.seekClose": "Close the search"
   ,"rail.newOne": "New task"
   ,"rail.open": "Tasks"
+  ,"look.stewardModel": "Steward:"
   ,"look.newTasks": "New tasks:"
   ,"look.board": "Board"
   ,"look.canStop": "While anything runs, Stop all is on the screen."
@@ -6956,7 +6959,7 @@
   ,"provider.audioBaseUrl.hint": "Fill this in only when speech recognition is served from a different address than the main one; otherwise leave it empty."
   ,"provider.subagentModel": "Model for sub-agents"
   ,"provider.subagentModel.follow": "Same as the default model"
-  ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = same as the main model; pick a cheaper, smaller one to save cost."
+  ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = the default model above; pick a cheaper, smaller one to save cost."
   ,"provider.anthropicThinking": "Thinking"
   ,"provider.anthropicThinking.auto": "Model default (on for newer Claude models)"
   ,"provider.anthropicThinking.adaptive": "On"
@@ -8841,6 +8844,7 @@
   ,"acts.connector.left_in_kimi.unnamed": "A connector was changed in the settings of Kimi Code, so it was left alone."
   ,"error.code.modelEngineRetired": "Ruyi no longer starts {{engine}}, so it cannot be chosen. Choose another model; to keep using Kimi models, enter their key under AI services."
   ,"error.code.modelThreadRetired": "Nothing was started. This thread used to be answered by {{engine}}, and Ruyi no longer starts that program. Choose a model above the input box, then try again."
+  ,"error.code.agentRunServiceUnavailable": "{{model}} from {{service}} cannot be used: the service is no longer in the settings, or it has no address or no model. Choose another service or model."
   ,"error.code.agentRunServiceGone": "The model service this crew used was removed from the settings. Choose an AI service for this thread, then press \"Resume incomplete nodes\"."
   ,"error.code.modelServiceGone": "The model service of this thread is no longer in the settings. Choose a model for it and try again."
   ,"error.code.modelNotChosen": "Nothing was started, because no model is chosen. Connect an AI service or choose a model above the input box, then try again."

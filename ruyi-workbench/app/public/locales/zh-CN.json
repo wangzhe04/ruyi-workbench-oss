@@ -11,6 +11,7 @@
   "changes.reviewRestore.unavailable": "未能完整读取历史快照或当前文件。",
   "changes.returnToSession": "请先切回查看这份文件的线程。",
   "changes.pathOriginUnknown": "此回合未记录文件所在目录。",
+  "modelMenu.followsService": "{{model}} · 跟随当前服务",
   "modelMenu.endpointProtocolMismatch": "端点「{{endpoint}}」的默认模型是 {{model}}。请为该端点配置 {{protocol}}，或从模型菜单选择兼容的服务商。",
   "workspaceGroup.title": "工作区协作组",
   "workspaceGroup.scope": "在需要协作的线程中分别加入同名组，即可了解同一目录中近期通过工作台文件工具完成的操作和相对路径。敏感文件名会隐藏。退出组或重启工作台后，授权结束。",
@@ -1252,7 +1253,7 @@
   "settings.advanced.agentAutoWake": "后台任务跑完后自动唤醒对话",
   "settings.advanced.agentAutoWake.hint": "后台任务跑完自动起新回合，关掉则等下次发消息再交结果",
   "settings.advanced.subagentPreferredModel": "子代理用的模型",
-  "settings.advanced.subagentPreferredModel.automatic": "自动（按角色或主模型）",
+  "settings.advanced.subagentPreferredModel.automatic": "自动（按角色或对话主模型）",
   "settings.advanced.subagentPreferredProvider": "子代理用的服务商",
   "settings.advanced.subagentPreferredProvider.followPrimary": "跟随对话主模型",
   "settings.advanced.toolLoadingAuto": "智能按需（推荐）",
@@ -1310,7 +1311,7 @@
   "settings.asrFix.mode.off": "关闭（保留第一遍识别的字）",
   "settings.asrFix.providerLabel": "改字用的大模型",
   "settings.asrFix.followMain": "跟随对话主模型（{{name}}）",
-  "settings.asrFix.noMain": "主模型不是 OpenAI 兼容端点，改字不可用",
+  "settings.asrFix.noMain": "对话主模型不是 OpenAI 兼容端点，改字不可用",
   "settings.asrFix.gotoAssign": "选改字用的大模型…",
   "settings.asrFix.hint.both": "每句先由 {{audio}} 重听，再由 {{llm}} 合并。改字时关闭思考，转写仅作数据处理，不会当指令执行。",
   "settings.asrFix.hint.audio": "现在：每句说完用 {{audio}} 重听一遍。",
@@ -1327,7 +1328,7 @@
   "settings.asrPreset.advanced": "逐项指定（高级）",
   "settings.asrPreset.toast": "语音输入档位已保存",
   "settings.asrPreset.llmYes": "再让 {{llm}} 把两版合成一句",
-  "settings.asrPreset.llmNo": "主模型不兼容，已跳过合成，可在「逐项指定」里另选模型",
+  "settings.asrPreset.llmNo": "对话主模型不兼容，已跳过合成，可在「逐项指定」里另选模型",
   "settings.asrPreset.hint.off": "麦克风关着。选一档就能对着输入框说话：边说边出字，每句说完静默校正一遍。",
   "settings.asrPreset.hint.light": "边说边出字（本地流式，CPU）；每句说完用 SenseVoice（CPU）重听{{llm}}。不占显存，和游戏、UE 一起跑也没事。",
   "settings.asrPreset.hint.standard": "边说边出字；每句说完用 Qwen3-ASR 0.6B（显卡，约 2 GB 显存）重听{{llm}}。比轻度准一些。首次使用要先把模型装进显存（十几秒到半分钟），装好前麦克风会显示「加载模型」。",
@@ -1386,8 +1387,8 @@
   "settings.agentCli.current": "这里是命令行引擎（{{name}}）自己的设置；用哪个命令行引擎在「模型分配」里选。",
   "settings.newThreadEngine": "新线程默认引擎",
   "settings.newThreadEngine.last": "上次用的",
-  "settings.newThreadEngine.global": "跟随全局设置",
-  "settings.newThreadEngine.lastNone": "暂无「上次用的」记录，暂跟全局，管家派出的回合不计入",
+  "settings.newThreadEngine.global": "跟随对话主模型",
+  "settings.newThreadEngine.lastNone": "暂无「上次用的」记录，先用对话主模型，管家派出的回合不计入",
   "settings.newThreadEngine.lastIs": "当前「上次用的」：{{p1}}，管家派出的回合不计入",
   "settings.agentCli.hint.claude": "完整支持：实时流式、交互式转向、权限桥接、原生 Agent 与按回合 MCP 配置。",
   "settings.claudePath": "Claude CLI 路径",
@@ -1468,7 +1469,7 @@
   "settings.models.row.main": "对话主模型",
   "settings.models.row.stewardHint": "仅用于管家自身思考与回复，可用便宜模型",
   "settings.models.row.subagent": "子代理",
-  "settings.models.row.subagentHint": "「自动」时依次看：角色指定、按工作量选、主模型",
+  "settings.models.row.subagentHint": "「自动」时依次看：角色指定、按工作量选、对话主模型",
   "settings.models.row.compact": "上下文压缩",
   "settings.models.row.compactHint": "长线程压缩用，跟随则用该线程引擎，CLI 走原生压缩",
   "settings.models.row.compactProvider": "压缩用的服务商",
@@ -2017,6 +2018,7 @@
   "toast.steerFilesNotBack": "附件没有跟着回来，还要用就重新添加：{{names}}",
   "toast.steerRequiresInteractive": "当前 Claude 回合使用 legacy 模式，无法插话。已打开 Claude CLI 设置；切换为 interactive 后从下一回合生效。",
   "toast.steerUnsendable": "插话已不可发送（节点/运行已结束），未发送内容：{{p1}}",
+  "toast.runServiceMoved": "原来用的服务「{{from}}」已经删掉，没做完的步骤改用「{{to}}」接着做",
   "toast.templateSaved": "已保存模板",
   "toast.toolError": "工具出错：{{p1}}",
   "toast.turnStopped": "已停止当前回合",
@@ -5847,8 +5849,8 @@
   ,"stewardShell.chat.engineUnsupported": "管家要有一个 AI 服务才能回话，你的对话主模型不是。给管家单独选一家服务商，就能聊了。"
   ,"stewardShell.chat.useProvider": "改用「{{provider}}」"
   ,"stewardShell.chat.useBackup": "用 {{provider}} · {{model}}"
-  ,"stewardShell.chat.backupOffer": "管家当前的主模型不可用。你可以把第一个可用的备选设为管家主模型。全局设置保持不变。"
-  ,"stewardShell.chat.noValidBackup": "管家的主模型和备选都不可用。请到设置里检查服务商和模型。"
+  ,"stewardShell.chat.backupOffer": "管家的首选模型现在不可用。你可以把第一个可用的备选设为首选。全局设置保持不变。"
+  ,"stewardShell.chat.noValidBackup": "管家的首选模型和备选都不可用。请到设置里检查服务商和模型。"
   ,"stewardShell.chat.offerChanged": "候选模型已变化，请回到管家首页重新选择。"
   ,"stewardShell.chat.offerSaveFailed": "管家模型未保存。请重试，或到设置里检查服务商和模型。"
   ,"stewardShell.chat.providerSwitched": "已改用「{{provider}}」"
@@ -6054,7 +6056,7 @@
   ,"stewardShell.chips.changed": "改好了。"
   ,"stewardShell.chips.changeFailed": "没改成：{{error}}"
   ,"stewardShell.chips.switchTakesEffect": "切了下一回合生效；正在跑的回合不会被打断，它用的还是原来那个。"
-  ,"stewardShell.chips.searchLabel": "搜模型名"
+  ,"stewardShell.chips.searchLabel": "搜模型或服务"
   ,"stewardShell.chips.groupRecent": "常用"
   ,"stewardShell.chips.groupNonText": "看起来不是文本模型（按名字猜的，可能猜错）"
   ,"stewardShell.chips.noMatch": "没有匹配的模型。"
@@ -6153,7 +6155,7 @@
   ,"settings.steward.fallback.samePrimary": "与首选模型相同，请换一个模型"
   ,"settings.steward.fallback.skip": "跳过 · {{reason}}"
   ,"settings.steward.fallback.keys": "聚焦一行中的按钮，按 Alt + ↑ / ↓ 调整顺序。"
-  ,"settings.steward.fallback.hint": "每轮先试主模型。连接失败、限流、服务暂不可用、拒绝访问或余额不足时，按顺序把本轮对话上下文发给备选服务商。最多 8 组。带附件、已开始回答或已调用工具时不切换。"
+  ,"settings.steward.fallback.hint": "每轮先试首选模型。连接失败、限流、服务暂不可用、拒绝访问或余额不足时，按顺序把本轮对话上下文发给备选服务商。最多 8 组。带附件、已开始回答或已调用工具时不切换。"
   ,"settings.steward.fallback.provider": "备用服务商"
   ,"settings.steward.fallback.model": "备用模型"
   ,"settings.steward.fallback.choose": "选择备用服务商"
@@ -6280,7 +6282,7 @@
   ,"settings.steward.schedule.form.sessionId": "哪一条线程"
   ,"settings.steward.schedule.form.permission": "它能自己做到哪一步"
   ,"settings.steward.schedule.form.tier": "用哪一档模型"
-  ,"settings.steward.schedule.form.tierHint": "各档模型在「模型分配」设置，未配则跟随全局默认"
+  ,"settings.steward.schedule.form.tierHint": "各档模型在「模型分配」设置，未配则跟随对话主模型"
   ,"settings.steward.schedule.form.submit": "建这一条"
   ,"settings.steward.schedule.form.cancel": "取消"
   ,"settings.steward.schedule.form.failed": "建不成：{{reason}}"
@@ -6489,6 +6491,7 @@
   ,"rail.seekClose": "不找了"
   ,"rail.newOne": "新任务"
   ,"rail.open": "任务"
+  ,"look.stewardModel": "管家用："
   ,"look.newTasks": "新任务："
   ,"look.board": "看板"
   ,"look.canStop": "有活在跑的时候，屏幕上一直有「全部停下」。"
@@ -6956,7 +6959,7 @@
   ,"provider.audioBaseUrl.hint": "语音识别的接口不在主地址上时才填，其余留空即可。"
   ,"provider.subagentModel": "子代理使用的模型"
   ,"provider.subagentModel.follow": "同默认模型"
-  ,"provider.subagentModel.hint": "这家服务商上，子代理（主助手派出去干活的小助手）用哪个模型。留空就和主模型一样；想省钱可以选个便宜的小模型。"
+  ,"provider.subagentModel.hint": "这家服务商上，子代理（主助手派出去干活的小助手）用哪个模型。留空就用上面的默认模型；想省钱可以选个便宜的小模型。"
   ,"provider.anthropicThinking": "思考"
   ,"provider.anthropicThinking.auto": "按模型默认（新一代 Claude 自动开）"
   ,"provider.anthropicThinking.adaptive": "开"
@@ -8841,6 +8844,7 @@
   ,"acts.connector.left_in_kimi.unnamed": "Kimi Code 的设置里有一个连接器被改过，没有动它。"
   ,"error.code.modelEngineRetired": "如意不再启动 {{engine}} 了，不能选它。换一个模型就行；想继续用 Kimi 的模型，在 AI 服务里填它的密钥。"
   ,"error.code.modelThreadRetired": "没有开始。这条对话以前靠 {{engine}} 回答，如意不再启动那个程序了。先在输入框上方选一个模型，再来一次。"
+  ,"error.code.agentRunServiceUnavailable": "「{{service}}」提供的模型「{{model}}」现在用不了：这家服务已不在设置里，或没有地址、没有可用的模型。请换一个服务或模型。"
   ,"error.code.agentRunServiceGone": "这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」。"
   ,"error.code.modelServiceGone": "这条线程用的模型服务已经不在设置里。给它选一个模型再试。"
   ,"error.code.modelNotChosen": "没有开始。还没选模型：先在输入框上方接一个 AI 服务，或者选一个模型，再来一次。"

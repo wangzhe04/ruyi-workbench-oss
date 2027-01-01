@@ -42,7 +42,7 @@ import { stewardThreadHueFor, stewardThreadStateKey, stewardAgoLabel, stewardDel
 // 与 3.0 的看板行同一份。本文件原来那一处 export function pausableRunOf 就地改成 re-export ——
 // 看板/抽屉的既有 import 面（`{ stewardThreadRunAction, stewardThreadStop }` + pausableRunOf）
 // 一个字都不用动。
-import { pausableRunOf, runControlAction, runTextKeys } from './run-state.js';
+import { pausableRunOf, runControlAction, runMovedText, runTextKeys } from './run-state.js';
 export { pausableRunOf };
 // 33 号文 §4（M3-a）：危险操作确认四套收一套 —— 本抽屉「整单回退」修前走原生 globalThis.confirm
 // （不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套（建在 js/modal.js 上，
@@ -1950,7 +1950,7 @@ export function createStewardDrawer({
     if (!run || !runControlAction(run)) { note(t(runTextKeys('v3').noPausableRun)); return; }
     const result = await stewardThreadRunAction({ api, sessionId, runId: run.id, action });
     if (!result || result.ok !== true) { failNote(result && result.error); return; }
-    await refreshOnce();
+    if (result.serviceMoved) note(runMovedText(result, t)); await refreshOnce();
   }
 
   // 121-K6b（§2.6 排队那一段的两枚按钮）。

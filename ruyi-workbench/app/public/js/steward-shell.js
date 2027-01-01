@@ -17,6 +17,7 @@ import { bindOldTalks } from './steward-old-talks.js';
 import { showStewardRetry } from './steward-retry-line.js';
 import { showStewardSpent } from './steward-away.js';
 import { createStewardRest } from './steward-rest.js';
+import { bindStewardModel } from './look-steward-model.js';
 import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
@@ -681,7 +682,7 @@ export function createStewardShellDomain({
       globalThis.document.addEventListener(STEWARD_NEW_THREAD_EVENT,
         event => composer.markNewInMission(event && event.detail && event.detail.missionId));
     }
-    settings.bindStewardSettings();       // 117e：设置页控件 + 头部盾牌与常驻停机键
+    settings.bindStewardSettings(); bindStewardModel({ state, t, save: saveConfigPartial });   // 117e：设置页控件 + 头部盾牌与常驻停机键；他用的模型
     threadHead.bindThreadHead();          // 121-K5：工作台线程头（一套 chip / 任务 › 线程 / 管家条）
     board.bindStewardBoard();             // 117h：一行状态 / 看板 / 「现在这一件」
     decisions.bind();

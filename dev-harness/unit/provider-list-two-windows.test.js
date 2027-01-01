@@ -117,6 +117,12 @@ test('a provider that is gone is not brought back, and the change is not called 
   assert.match(document.getElementById('toastTray').textContent, /no longer in the settings/);
   assert.doesNotMatch(document.getElementById('toastTray').textContent, /high/i);
 });
+test('an older window that sends all it has does not free the id of a removed service', async () => {
+  const before = (await app.readConfig()).usedProviderIds; assert.ok(before.includes('deepseek') && before.includes('kimi'));
+  const next = await app.ConfigPatchHooks.applyConfigPatch({ theme: 'dark', usedProviderIds: [] });
+  assert.deepEqual(next.usedProviderIds, before);
+});
+
 test('only the named fields are taken, never a key or an address', async () => {
   await windowB();
   const next = await app.ConfigPatchHooks.applyConfigPatch({ providerChange: { id: 'kimi', fields: { model: 'two', apiKey: 'other', baseUrl: 'https://elsewhere.example', id: 'x' } } });

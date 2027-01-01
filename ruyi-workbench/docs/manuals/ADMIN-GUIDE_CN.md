@@ -384,7 +384,7 @@ foreach ($v in $vars) {
 | `reasoning` | 推理链开关 |
 | `contextWindow` | 上下文窗口大小（触发自动压缩用） |
 | `systemPrompt` | 追加到系统提示词的 provider 层 |
-| `subagentModel` | 子代理专用模型（空 = 同主 model） |
+| `subagentModel` | 子代理专用模型（空 = 这一家的默认模型 `model`） |
 | `temperature` / `extraHeaders` | 采样温度 / 额外请求头（名称不分大小写，与内置的同名时以这里写的为准；密钥与每个值最长 8,192 字，超过就拒绝保存） |
 | `connection` | 这家服务怎么连（3.4）：`exact` 照写地址不补路径、`query` 网址参数、`auth` 密钥放哪（`bearer`／`x-api-key`／`api-key`／`header`＋`authHeader`／`none`）、`plainHeaders` 哪些请求头的值不是密码。在接口里是这个字段；在 `config.json` 里存在最外层的 `providerConnections`，按服务编号对应，退回旧版本时原样留着。保存时不带这个字段：地址没有新增就沿用已存的，有新地址就从空的开始 |
 

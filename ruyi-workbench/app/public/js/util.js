@@ -22,6 +22,14 @@ export function elementById(page, id) {
 }
 export const $ = id => elementById(document, id);
 export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+// Short for the eye, whole for a screen reader: many of them leave out an aria-label on a plain span or div. The hidden words come first, so that
+// they stand where the line begins and not behind what the line cuts off.
+export function showShort(node, shown, whole) {
+  if (shown === whole) { node.textContent = shown; return; }
+  const seen = el('span', '', shown), said = el('span', 'sr-only', whole); seen.setAttribute('aria-hidden', 'true');
+  said.style.userSelect = 'none';   // somebody who copies the line gets what is seen, once
+  node.replaceChildren(said, seen);
+}
 // Preserve a keyboard user's place across a synchronous list rebuild. Never move
 // focus when they were typing or interacting elsewhere.
 export function preserveListFocus(list, fallback) {

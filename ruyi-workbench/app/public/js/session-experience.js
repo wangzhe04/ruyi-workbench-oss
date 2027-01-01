@@ -6,9 +6,10 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, fileBasename, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
+import { $, el, fileBasename, showShort, toast, toastKeptCopies, undoRecoveryMessage, restoredFileCount, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta, agentCliShown, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
+import { enabledServices, modelName, serviceName } from './model-catalog.js';
 import { modelStateOf } from './model-choice.js';
 import { icon } from './icons.js';
 import { buildRuyiMark } from './brand-mark.js';
@@ -254,6 +255,15 @@ function markSummaryRowsReverted(card, { reverted = [], failed = [] }, revealArt
   refreshSummary(card);
 }
 
+// "Current engine: <service> · <model>" of the empty page; the id of the model where its name does not say it.
+function engineInWords(route, engine) {
+  const name = modelName(chatProviders(state.config), route, t('provider.defaultModel')), words = el('span');
+  const shown = t('emptyState.currentEngine', { engine: name.service || engine, model: name.label });
+  showShort(words, shown, route.model && route.model !== name.label ? `${shown} · ${route.model}` : shown);
+  words.title = name.full;
+  return words;
+}
+
 export function createSessionExperienceDomain({
   openChangeDiff = null,
   rememberMessagesStamp = () => {}, wordsSeen = () => {}, headSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // headSeen：手里换了一份线程，线程头与框下面那两句跟着重画（thread-head.js）。 follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
@@ -331,7 +341,7 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   apiErrText,
   getLocale, setLocale, tCount, autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)),
   commandLine: () => { if (!agentCliShown(state.config)) return null; const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
-  providerDraftFromPreset,
+  providerDraftFromPreset, serviceName: provider => serviceName(enabledServices(chatProviders(state.config)), provider),
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
   pickWorkspace: opts => pickWorkspaceNative(opts),
@@ -990,7 +1000,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
   if (view) {
     const card = el('div', 'error-card turn-error-card');
     card.dataset.kind = view.kind;
-    const name = view.provider || provider?.label || '';
+    const name = view.provider || provider && serviceName(state.config.providers, provider) || '';
     const head = el('div', 'error-card-head');
     head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', turnSentence(t, view.titleKey, name)));
     const body = el('div', 'error-card-body');
@@ -1808,10 +1818,10 @@ function engineReadiness() {
   const providerReady = providers.length > 0;
   if (isProviderMode()) {
     const p = activeProviderObj();
-    if (p) return { ready: true, name: p.label || p.id };
+    if (p) return { ready: true, name: serviceName(providers, p) };
   }
   if (cliReady) return { ready: true, name: cliLabel };
-  if (providerReady && !nobody) { const p = providers[0]; return { ready: true, name: (p && (p.label || p.id)) || t('onboarding.engine.providerFallback') }; }
+  if (providerReady && !nobody) { const p = providers[0]; return { ready: true, name: (p && serviceName(providers, p)) || t('onboarding.engine.providerFallback') }; }
   return { ready: false, name: '' };
 }
 // v1.0-S3 (A2): 大拖放引导区 —— 点击走既有 pickWorkspace()；拖拽走既有的 shell 级 drop 处理（v0.9-S3 已实现，
@@ -1899,7 +1909,7 @@ function buildEmptyState() {
   const vis = engineVisual(meta);
   const engLine = el('div', 'empty-engine');
   const dot = el('span', 'empty-eng-dot'); dot.style.background = vis.colorVar;
-  engLine.append(dot, el('span', '', t('emptyState.currentEngine', { engine: engineLabel(), model: currentModelId() || t('provider.defaultModel') })));
+  engLine.append(dot, engineInWords({ ...meta, model: currentModelId() }, engineLabel()));
   wrap.appendChild(engLine);
   const folder = fileBasename(state.currentSession?.cwd || state.config?.defaultWorkspace || '');
   wrap.appendChild(el('p', '', folder ? t('emptyState.descriptionIn', { folder }) : t('emptyState.description')));
@@ -2131,7 +2141,7 @@ function buildEmptyCTA() {
   } else {
     const p = activeProviderObj();
     if (p && !(p.apiKey && String(p.apiKey).trim()) && !providerKeyOptional(p)) {   // 本地端点（ollama／lmstudio／127.0.0.1…）本来就不要密钥：不催
-      const b = el('button', 'primary empty-cta', t('emptyState.configureProviderKey', { provider: p.label || p.id }));
+      const b = el('button', 'primary empty-cta', t('emptyState.configureProviderKey', { provider: serviceName(state.config.providers, p) }));
       b.onclick = () => { openModal('settingsModal'); switchSettingsTab('providers'); };
       return b;
     }

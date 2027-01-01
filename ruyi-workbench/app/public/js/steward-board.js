@@ -28,7 +28,7 @@ import { stewardStopControl } from './steward-drawer.js';
 import { stewardReason, stewardStopReceiptText } from './steward-conversation.js';
 // 32 号文 §4（M2-b）：暂停／继续的判据（runCanPause/runCanResume + 批量名单 + 文案键）搬进叶子
 // js/run-state.js —— 2.0 顶栏的 run 卡、本看板的行键与「全部暂停」、抽屉底部三处同一份。
-import { runControlAction, runIsLive, runTextKeys, pausableRunsOf, hasPausableRun } from './run-state.js';
+import { runControlAction, runIsLive, runTextKeys, pausableRunsOf, hasPausableRun, runMovedText } from './run-state.js';
 // 33 号文 §4（「costText／acceptanceText／threadStateOf 三对收进 drawer 导出」）：这三条判据的正身
 // 只在 steward-drawer.js 一份，本模块 import 过来用 —— 方向与上面那两个动作函数一致（看板 → 抽屉，
 // 抽屉不反过来 import 看板），不成环。判据共享，**文案键各传各的**（看板递 stewardShell.board.*，
@@ -307,6 +307,12 @@ function knownSession(row, state, sessionCache) {
   const now = { ...kept, ...(newer ? meta : { pinned: meta.pinned }) };
   sessionCache.set(id, now);
   return now;
+}
+function feedChips(chips, session, worthPrinting) {
+  chips.setSession(session, false);   // 判据读它画上去的 .is-pinned，所以先喂
+  const worth = worthPrinting();
+  if (worth) chips.setSession(session);
+  return worth;
 }
 
 export function createStewardBoard({
@@ -982,12 +988,12 @@ export function createStewardBoard({
   // 补齐过的那一份只是当时的样子：置顶以 state.sessions 为准；那边有更新的一份（别的窗口、管家改过）时，它带着的字段（权限等）也以它为准
   // —— 它不带 engineRoute，模型照旧读补齐过的。
   const sessionForRow = row => rowSession(row, state, sessionCache), serviceName = route => serviceOf(route, state?.config, t);
-  // 这一行的 chip 喂当前会话（chip 就地重画自己的字），并回答「这一拍印不印」。新建行与复用行都走这里。
+  // 这一行的 chip 喂当前会话，并回答「这一拍印不印」；只有要印的才重画自己的字。新建行与复用行都走这里。
   function railRowChips(row, chipHost) {
     const session = sessionForRow(row);
-    chipsFor(String(row.sessionId || '')).setSession(session);
     // The board of the new look names whoever is known to answer, the default, too: else "the default" and "nobody knows" look alike.
-    return Boolean(isNextLook() && session.engineRoute && byId('appFrame')?.classList.contains('rail-board')) || chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost);
+    return feedChips(chipsFor(String(row.sessionId || '')), session, () => Boolean(isNextLook() && session.engineRoute && byId('appFrame')?.classList.contains('rail-board'))
+      || chipsWorthPrinting(sessionForRow(row), (state && state.config) || {}, chipHost));
   }
 
   // F5a：动作 = 图标 ＋ 原来那句人话（不做纯图标 —— 停止／回退这类动作不该让人靠猜）。
@@ -1637,7 +1643,7 @@ export function createStewardBoard({
   async function runAction(sessionId, runId, action) {
     const result = await stewardThreadRunAction({ api, sessionId, runId, action });
     if (!result || result.ok !== true) { failNote(result && result.error); return false; }
-    note(t(action === 'pause' ? 'stewardShell.board.paused' : 'stewardShell.board.resumed'));
+    note(runMovedText(result, t) || t(action === 'pause' ? 'stewardShell.board.paused' : 'stewardShell.board.resumed'));
     await refreshBoard();
     refreshDrawerIfFocused(sessionId);
     return true;

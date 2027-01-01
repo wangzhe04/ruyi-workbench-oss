@@ -1,5 +1,5 @@
 'use strict';
-import { agentModels } from './model-catalog.js';
+import { agentModels, enabledServices, modelName, serviceName } from './model-catalog.js';
 import { providerForSelectedModel, providerModelChoices } from './model-protocol-selection.js';
 import { providerDisplayLabel } from './provider-api-styles.js';
 
@@ -453,33 +453,34 @@ export const STEWARD_MODEL_RECENT_MAX = 5;
 export const STEWARD_MODEL_SEARCH_MIN = 8;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// byModel → 按【模型 id】汇总的一行事实。M1 的分组键是 (engine, provider, model) 三元组（同一个 id
-// 可由两个 provider 提供），而菜单里的一行本身就是【一个 id】，所以这里按 id 并组：turns 相加、
-// 「上次用」取较近的那一条。副行说的于是正好是这个 id 的账，不需要在界面上替它挑一个 provider。
-// lastAt 可能是空串（M1：该组没有可解析的 ts 就如实留空）—— 那一档 lastMs 记 0，副行只报回合数、
-// 不报「几天前」：上次是什么时候我们确实不知道，说成「今天」或「0 天前」都是编。
+// Match the ledger's engine/provider/model tuple, including when IDs contain separators.
+const usageKey = (engine, provider, model) => JSON.stringify([engine, provider, model]);
+const rowEngine = row => row.engine || (row.group?.startsWith('agent:') ? row.group.slice(6) : 'openai');
+const rowProvider = row => row.providerId ?? (rowEngine(row) === 'openai' ? row.group : 'claude-cli');
+const rowKey = row => usageKey(rowEngine(row), rowProvider(row), row.id);
 export function stewardModelUsageIndex(byModel) {
   const index = new Map();
   for (const entry of (Array.isArray(byModel) ? byModel : [])) {
-    const id = String((entry && entry.model) || '');
-    if (!id) continue;
-    const previous = index.get(id) || { turns: 0, lastMs: 0 };
-    const at = Date.parse(String((entry && entry.lastAt) || ''));
-    index.set(id, {
-      turns: previous.turns + (Number(entry && entry.turns) || 0),
+    if (!entry?.model) continue;
+    const key = usageKey(entry.engine || 'openai', entry.provider || '', entry.model);
+    const previous = index.get(key) || { turns: 0, lastMs: 0 };
+    const at = Date.parse(entry.lastAt || '');
+    index.set(key, {
+      turns: previous.turns + (Number(entry.turns) || 0),
       lastMs: Number.isFinite(at) ? Math.max(previous.lastMs, at) : previous.lastMs,
     });
   }
   return index;
 }
 
-// 命中段：先在 label 上找（那是印出来的那一行），label 没有就退到 id（label 绝大多数就等于 id，
-// 但两者不同时「搜 id 能搜到」比「高亮好看」重要）。返回 null ＝ 这一行不匹配。
-function modelMatch(label, id, needle) {
-  if (!needle) return { start: -1, end: -1 };
-  const at = label.toLowerCase().indexOf(needle);
-  if (at >= 0) return { start: at, end: at + needle.length };
-  return id.toLowerCase().includes(needle) ? { start: -1, end: -1 } : null;
+// All words must match, in any order. Highlight the first one visible in the model name.
+function modelMatch(label, id, service, needle) {
+  const text = [label, id, service].join(' ').toLowerCase();
+  const words = needle.split(/\s+/).filter(Boolean);
+  if (!words.every(word => text.includes(word))) return null;
+  const name = label.toLowerCase(), hit = words.find(word => name.includes(word));
+  const start = hit ? name.indexOf(hit) : -1;
+  return { start, end: hit ? start + hit.length : -1 };
 }
 
 // 菜单里【此刻真看得见】的选项。折叠起来的那些【在 DOM 里但不在这份名单里】：它们照样能被点、
@@ -518,18 +519,34 @@ export function stewardModelMenuView({
   const needle = String(filter || '').trim().toLowerCase();
   const current = String(currentModel || '');
   const fallback = String(defaultModel || '');
-  const rows = [];
-  for (const option of (Array.isArray(options) ? options : [])) {
+  const rows = [], owners = new Map(), services = new Map();
+  const candidates = Array.isArray(options) ? options.filter(o => o?.id) : [];
+  for (const option of candidates) {
+    const key = usageKey(rowEngine(option), '', option.id);
+    if (!owners.has(key)) owners.set(key, new Set());
+    owners.get(key).add(rowProvider(option));
+    services.set(option.group, { id: option.group, label: option.groupLabel });
+  }
+  const groupsById = [...services.values()];
+  for (const option of candidates) {
     const id = String((option && option.id) || '');
     if (!id) continue;                       // 空 id 那一条由「跟随全局」代表，不重复摆一行
     const label = String((option && option.label) || id);
-    const fact = index.get(id) || null;
-    const match = modelMatch(label, id, needle);
+    const key = rowKey(option), legacyKey = usageKey(rowEngine(option), '', id);
+    const fact = { ...index.get(key) };
+    const legacy = index.get(legacyKey);
+    if (legacy && key !== legacyKey && owners.get(legacyKey)?.size === 1) {
+      fact.turns = (fact.turns || 0) + legacy.turns;
+      fact.lastMs = Math.max(fact.lastMs || 0, legacy.lastMs);
+    }
+    const service = serviceName(groupsById, services.get(option.group)) || '';
+    const match = modelMatch(label, id, service + ' ' + (option.group || ''), needle);
     rows.push({
       id,
       label,
       group: String((option && option.group) || ''),
-      groupLabel: String((option && option.groupLabel) || ''),
+      groupLabel: service, key,
+      title: [label, service, label !== id && id].filter(Boolean).join(' · '),
       nonText: looksNonTextModel(id),
       current: id === current && (!currentGroup || option.group === currentGroup),
       isDefault: Boolean(fallback) && id === fallback && (!defaultGroup || option.group === defaultGroup),
@@ -554,8 +571,11 @@ export function stewardModelMenuView({
   // 强调；去重之后折叠标题那个「× N」才是「还没露面的有 N 个」的真数。搜索时同样成立——过滤
   // 后的 recent 里有的，折叠区不再重复一份。key 是 (provider, model)：分组标的就是 provider，
   // 两件事实合起来才叫「一行」。
-  const inRecent = new Set(recent.map(row => row.group + '\n' + row.id));
-  const folded = visible.filter(row => row.nonText && !inRecent.has(row.group + '\n' + row.id));
+  const inRecent = new Set(recent.map(row => row.key));
+  const folded = visible.filter(row => row.nonText && !inRecent.has(row.key));
+  if (services.size > 1) {
+    for (const row of needle ? visible : [...recent, ...folded]) row.label += ' · ' + row.groupLabel;
+  }
   const groups = [];
   for (const row of visible) {
     if (row.nonText) continue;
@@ -564,14 +584,14 @@ export function stewardModelMenuView({
     // 那个模型在【常用】与【provider 分组】里各画一行：当前项的描边（aria-checked → border-accent）
     // 画在上面那一份，用户指针停在下面同名那一行上，整段还常被「常用」那几行往下顶一格 —— 看起来就
     // 是「高亮偏了一行 / 和行对不上」。这里补上同一条去重（「常用」赢，与 §11.17.8 的裁决同向）。
-    if (inRecent.has(row.group + '\n' + row.id)) continue;
+    if (inRecent.has(row.key)) continue;
     let group = groups.find(item => item.key === row.group);
     if (!group) groups.push(group = { key: row.group, label: row.groupLabel, rows: [] });
     group.rows.push(row);
   }
   return {
     // 门槛看的是【全部候选】而不是过滤后的那几条：搜索框不许在你打字打到只剩三条时自己消失。
-    search: rows.length > STEWARD_MODEL_SEARCH_MIN,
+    search: services.size > 1 || rows.length > STEWARD_MODEL_SEARCH_MIN,
     filtered: Boolean(needle),
     recent,
     groups,
@@ -672,19 +692,37 @@ function bindChipKeys(menu) {
   };
 }
 
-function paintChipValue(chip, value, model) {
+function paintChipValue(chip, value, model, detail) {
   if (!model && chip.button.dataset.modelName !== undefined) {
     delete chip.button.dataset.modelName;
     delete chip.button.dataset.modelTitle;
   }
-  const full = model && chip.button.dataset.modelTitle || value;
+  const full = model && chip.button.dataset.modelTitle || detail || value;
   if (chip.value.textContent !== value) {
-    if (model && full !== value && value.startsWith(model)) chip.value.replaceChildren(el('span', 'look-model-name', model), value.slice(model.length));
+    // Where there is much to say the name of the model gives way first; the service and the effort after it stay readable.
+    const split = Boolean(model) && value.length > 20 && value.startsWith(model);
+    chip.value.classList.toggle('has-model-name', split);
+    if (split) chip.value.replaceChildren(el('span', 'look-model-name', model), value.slice(model.length));
     else chip.value.textContent = value;
   }
   if (chip.value.title !== full) chip.value.title = full;
   const title = chip.keyLabel ? `${chip.keyLabel.textContent} ${full}` : full;
-  if (chip.button.title !== title) chip.button.title = title;
+  if (chip.button.title !== title) {
+    chip.button.title = title;
+    chip.button.setAttribute('aria-label', title);
+  }
+}
+
+function nameOfRoute(route, services, modelOptions, fallback) {
+  const cli = route.engine === 'agent' ? agentCliMeta(route.agentCliType).label : '';
+  const modelLabel = cli && modelOptions(route).find(o => o.id === route.model)?.label;
+  return modelName(services, { ...route, agentCliLabel: cli, modelLabel }, fallback);
+}
+function usageLine(t, { usage }) {
+  if (!usage) return '';
+  if (!(usage.days >= 0)) return tPlural(t, 'stewardShell.chips.usageTurns', usage.turns, { turns: usage.turns });
+  const when = usage.days === 0 ? t('stewardShell.chips.usedToday') : tPlural(t, 'stewardShell.chips.usedDaysAgo', usage.days, { days: usage.days });
+  return tPlural(t, 'stewardShell.chips.usageLine', usage.turns, { when, turns: usage.turns });
 }
 
 export function createQuickSwitchChips({
@@ -796,7 +834,7 @@ export function createQuickSwitchChips({
       // The head reconciles this answer with newer changes from other windows before we announce it.
       if (id === sessionId && (!receipt || session?.threadEffort === patch.threadEffort)) {
         if (response.effortDefaultSaved === false) note(t('look.think.threadOnly'), 'err');
-        else note(receipt || (patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(saved.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed')));
+        else note(receipt || (patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: routeName(saved.engineRoute || patch.engineRoute).text }) : t('stewardShell.chips.changed')));
       }
       for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === id) other.adopt(saved);
       return saved;
@@ -897,14 +935,16 @@ export function createQuickSwitchChips({
   }
 
   // ── 引擎菜单 ──────────────────────────────────────────────────────────────────
+  const services = () => enabledServices(chatProviders(config()));
+  const routeName = route => nameOfRoute(route, services(), modelOptions, t('stewardShell.chips.modelDefault'));
   function engineOptions() {
     // 每个能选的命令行引擎一项（登记顺序），key 形如 'agent:<id>'。
     const options = offeredAgentCliIds(config()).map(id => ({ key: 'agent:' + id, label: agentCliMeta(id).label, route: { engine: 'agent', agentCliType: id, model: '' } }));
-    for (const provider of chatProviders(config())) {
+    for (const provider of services()) {
       if (!provider || !provider.id) continue;
       options.push({
         key: 'openai:' + provider.id,
-        label: providerDisplayLabel(provider, t),
+        label: providerDisplayLabel({ ...provider, label: serviceName(services(), provider) }, t),
         route: { engine: 'openai', providerId: String(provider.id), model: String(provider.model || '') },
       });
     }
@@ -931,14 +971,15 @@ export function createQuickSwitchChips({
 
   function selectModelRoute(route, explicitEndpoint = false) {
     if (route.engine === 'openai' && route.model) {
-      const { provider, protocol } = providerForSelectedModel(chatProviders(config()), route.providerId, route.model);
+      const { provider, protocol } = providerForSelectedModel(services(), route.providerId, route.model);
       if (explicitEndpoint && provider?.id !== route.providerId) {
-        const endpoint = chatProviders(config()).find(p => p.id === route.providerId);
-        note(t('modelMenu.endpointProtocolMismatch', {endpoint: endpoint?.label || route.providerId, model: route.model, protocol}), 'err');
+        const endpoint = services().find(p => p.id === route.providerId);
+        note(t('modelMenu.endpointProtocolMismatch', {endpoint: endpoint ? serviceName(services(), endpoint) : route.providerId, model: routeName(route).label, protocol}), 'err');
         return;
       }
-      if (!provider) { note(t('modelMenu.noProtocolEndpoint', { model: route.model, protocol }), 'err'); return; }
-      route = { ...route, providerId: provider.id };
+      if (!provider || provider.id !== route.providerId) {
+        note(t('modelMenu.noProtocolEndpoint', { model: routeName(route).full, protocol }), 'err'); return;
+      }
     }
     closeMenu();
     return patchSession({ engineRoute: route });
@@ -949,15 +990,17 @@ export function createQuickSwitchChips({
   // （groupLabel）。两者都是已经握在手里的（provider.label／引擎品牌名），不是新编的元数据。
   function modelOptions(route) {
     if (route.engine === 'openai') {
-      return providerModelChoices(chatProviders(config())).map(({ provider, model }) => ({
-        id: model.id, label: model.label, group: provider.id, groupLabel: provider.label || provider.id,
+      const providers = services();
+      return providerModelChoices(providers).map(({ provider, model }) => ({
+        id: model.id, label: model.label, engine: route.engine, group: provider.id, groupLabel: serviceName(providers, provider),
       }));
     }
     const models = agentModels(route.agentCliType, state?.status?.models || []);
     const group = 'agent:' + route.agentCliType;
     const groupLabel = agentCliMeta(route.agentCliType).label;
+    const providerId = state?.status?.claudeLedgerSource || 'claude-cli';
     return models
-      .map(model => ({ id: String(model && model.id || ''), label: String((model && (model.label || model.id)) || t('stewardShell.chips.modelDefault')), group, groupLabel }));
+      .map(model => ({ id: String(model && model.id || ''), label: String((model && (model.label || model.id)) || t('stewardShell.chips.modelDefault')), group, groupLabel, engine: route.agentCliType, providerId }));
   }
 
   // 一行模型：主行是 label（等于 id 时就是 id —— 不改写、不美化成别的名字，用户要复制粘贴的是真 id），
@@ -987,8 +1030,9 @@ export function createQuickSwitchChips({
         } : {}),
         attrs: model => ({
           role: 'menuitemradio',
+          title: model.title, 'aria-label': [model.title, model.isDefault && t('stewardShell.chips.modelDefault'), usageLine(t, model)].filter(Boolean).join(' · '),
           'aria-checked': model.current ? 'true' : 'false',
-          dataset: model.nonText ? { modelId: model.id, modelNonText: '1' } : { modelId: model.id },
+          dataset: { modelId: model.id, providerId: model.group, ...(model.nonText ? { modelNonText: '1' } : {}) },
         }),
         label: model => {
           const label = el('span', 'steward-chip-option-label');
@@ -1004,18 +1048,7 @@ export function createQuickSwitchChips({
           return label;
         },
         badge: model => (model.isDefault ? { className: 'steward-chip-badge', text: t('stewardShell.chips.modelDefault') } : null),
-        hint: model => {
-          if (!model.usage) return null;
-          const when = model.usage.days === 0
-            ? t('stewardShell.chips.usedToday')
-            : tPlural(t, 'stewardShell.chips.usedDaysAgo', model.usage.days, { days: model.usage.days });
-          return {
-            className: 'steward-chip-option-hint',
-            text: model.usage.days >= 0
-              ? tPlural(t, 'stewardShell.chips.usageLine', model.usage.turns, { when, turns: model.usage.turns })
-              : tPlural(t, 'stewardShell.chips.usageTurns', model.usage.turns, { turns: model.usage.turns }),
-          };
-        },
+        hint: model => (model.usage ? { className: 'steward-chip-option-hint', text: usageLine(t, model) } : null),
       },
     });
   }
@@ -1030,16 +1063,15 @@ export function createQuickSwitchChips({
       menu.appendChild(el('p', 'steward-chip-group', t('stewardShell.chips.model')));
     }
     let options = [];
-    let defaultModel = '';
+    let defaultModel = '', defaultGroup = '';
     // 候选来源（providers[].models ／ status.models）会被尾部的「刷新模型列表」与行尾的「×」就地换掉，
     // 所以 route／options／「默认」那一项每次重画都重算一遍，不是建菜单时的一次性快照。
     function syncCandidates() {
       route = pickableRoute(session, config());
       options = modelOptions(route);
-      // 全局默认的那一项：只有当全局与这条会话走的是【同一个引擎／provider】时才认 —— 否则那个
-      // 默认值属于另一个端点，给同名的一行贴「默认」徽标是张冠李戴。
       const globalRoute = resolveEngineRoute(null, config());
-      defaultModel = routeKey(globalRoute) === routeKey(route) ? String(globalRoute.model || '') : '';
+      defaultGroup = globalRoute.engine === 'openai' ? globalRoute.providerId : 'agent:' + globalRoute.agentCliType;
+      defaultModel = String(globalRoute.model || '');
     }
     syncCandidates();
     const nothing = route.none && !engineOptions().length;
@@ -1057,11 +1089,11 @@ export function createQuickSwitchChips({
       currentModel: String(route.model || ''),
       currentGroup: route.engine === 'openai' ? route.providerId : '',
       defaultModel,
-      defaultGroup: route.engine === 'openai' ? route.providerId : '',
+      defaultGroup,
       filter,
       foldOpen,
     });
-    // 搜索框只在候选 > 8 时出现；它活在重画之外（重画只换 list 的内容），所以打字时焦点与光标不丢。
+    // 有多家服务，或候选 > 8 时出现搜索框；它活在重画之外（重画只换 list 的内容），所以打字时焦点与光标不丢。
     let search;
     function addSearch() {
       if (search) return;
@@ -1230,25 +1262,28 @@ export function createQuickSwitchChips({
         ? t(permissionLabelKey(mode, resolveEngineRoute(session, config())))
         : t('stewardShell.chips.followGlobal');
     }
-    const route = resolveEngineRoute(session, config()), unanswered = modelStateOf(session, config()) !== 'ready';
+    const route = resolveEngineRoute(session, config());
     if (kind === 'engine') {
       if (route.engine === 'openai') {
         const provider = (config().providers || []).find(item => item && item.id === route.providerId) || null;
-        return provider ? providerDisplayLabel(provider, t) : String(route.providerId);
+        return provider ? providerDisplayLabel({ ...provider, label: serviceName(services(), provider) }, t) : String(route.providerId);
       }
       return route.engine === 'none' ? t('modelChoice.noneShort') : agentCliMeta(route.agentCliType).label;
     }
-    return unanswered ? t('modelChoice.choose') : route.model || t('stewardShell.chips.modelDefault');
+    return t('modelChoice.choose');
   }
 
+  let shown = true;   // a line that prints no chips gets no words: setSession(next, false)
   function render() {
     for (const [kind, chip] of chips) {
+      chip.button.disabled = !sessionId;
+      chip.button.classList.toggle('is-pinned', kind === 'permission' && Boolean(session && session.permissionMode));
+      if (!shown) continue;
       const sentence = quiet()?.value(kind, own, chip.button);
       if (!quiet()) delete chip.button.dataset.level;
       if (chip.keyLabel && chip.labelKey && chip.keyLabel.textContent !== t(chip.labelKey)) chip.keyLabel.textContent = t(chip.labelKey);
-      paintChipValue(chip, sentence ?? valueFor(kind), kind === 'model' && sentence && chip.button.dataset.modelName);
-      chip.button.disabled = !sessionId;
-      chip.button.classList.toggle('is-pinned', kind === 'permission' && Boolean(session && session.permissionMode));
+      const name = kind === 'model' && !sentence && modelStateOf(session, config()) === 'ready' ? routeName(resolveEngineRoute(session, config())) : null;
+      paintChipValue(chip, sentence ?? name?.text ?? valueFor(kind), kind === 'model' && sentence && chip.button.dataset.modelName, name?.full);
     }
   }
 
@@ -1296,11 +1331,12 @@ export function createQuickSwitchChips({
     return host;
   }
 
-  function setSession(next) {
+  function setSession(next, printed = true) {
     const nextId = String((next && next.id) || '');
     if (nextId !== sessionId) closeMenu();
     sessionId = nextId;
     session = next || null;
+    shown = printed;
     render();
     return session;
   }

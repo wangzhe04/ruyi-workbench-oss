@@ -435,6 +435,7 @@
         "PERMISSION_MODES",
         "PERMISSION_MODES_REQUIRING_CONFIRM",
         "PERMISSION_MODE_ALIASES",
+        "agentProviderId",
         "agentRoleIsUntrusted",
         "agentRoleParentMode",
         "annotateAgentRoleEffective",
@@ -14188,6 +14189,7 @@
         "aggregateCoverage",
         "appendAgentRunEvent",
         "archiveAgentNodeResult",
+        "askedServiceName",
         "autoResumeInterruptedRuns",
         "balancedJsonSpan",
         "buildAgentRunEnvelope",
@@ -14226,6 +14228,7 @@
         "markInterruptedAgentRuns",
         "materializePoolItem",
         "missionLatestRun",
+        "nodeCallsNoModel",
         "nodeDeliveryEligibility",
         "nodeResourceWaits",
         "nodeToolOnlyLooks",
@@ -14273,6 +14276,7 @@
         "sanitizeAgentOutputSchema",
         "saveAgentRun",
         "saveAgentWorkflow",
+        "savedModelProblem",
         "setNodeWaitClock",
         "singleAgentShorthandNode",
         "stewardThreadLastRunIncomplete",
@@ -14286,6 +14290,7 @@
         "taskAsksFor",
         "taskUsesConnector",
         "taskWritesFile",
+        "unavailableAgentModel",
         "unpackAgentRunEvents",
         "updateNodeResourceWait",
         "updateProjectAgentWorkflows",
@@ -14439,6 +14444,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "zlib",
           "kinds": [
             "read"
@@ -14520,6 +14532,13 @@
           "symbol": "AGENT_ROLE_TIER_ORDER",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "agentProviderId",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -15885,8 +15904,10 @@
         "settleWaitEnvelopes",
         "stewardBackupQueue",
         "syncProviderHistoryFromDisplay",
+        "takeRetryRoute",
         "toolsUnavailableNotice",
         "unmarkAgentEnvelopeDelivered",
+        "unsettledService",
         "unwrapProxiedControlCall",
         "waitAgentsMaxMs",
         "waitForAgentRunResults",
@@ -16059,6 +16080,13 @@
           "symbol": "endProvisionalCliPaths",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -17318,6 +17346,13 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "nodeCallsNoModel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "nodeDeliveryEligibility",
           "kinds": [
             "call"
@@ -17479,6 +17514,13 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "savedModelProblem",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "setNodeWaitClock",
           "kinds": [
             "call"
@@ -17494,6 +17536,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "syncRunEventSeq",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "unavailableAgentModel",
           "kinds": [
             "call"
           ]
@@ -26419,6 +26468,13 @@
           "symbol": "CheckpointDiffReviews",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "claudeLedgerSource",
+          "kinds": [
+            "call"
           ]
         },
         {

@@ -2,6 +2,7 @@
 
 import { agentCliMeta } from './agent-cli-registry.js';
 import { chatProviders, fileBasename } from './util.js';
+import { serviceName } from './model-catalog.js';
 import { healthSummaryText } from './health-i18n.js';
 import { activeCliRoute, judgesItself, permissionLabelKey, resolveEngineRoute, saidForGood, together } from './steward-chips.js';
 
@@ -12,7 +13,7 @@ function servicesLine(c, route, t) {
   const providers = chatProviders(c);
   const describe = (id, model, program) => {
     const provider = id && providers.find(item => item.id === id);
-    const service = program || provider?.label || provider?.id;
+    const service = program || provider && serviceName(providers, provider);
     const name = model || provider?.model;
     return service && [service, name !== service && name].filter(Boolean).join(' · ');
   };
