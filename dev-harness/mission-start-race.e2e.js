@@ -42,10 +42,10 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
 
 function kill(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* already gone */ } } }
 function readToken() { try { return JSON.parse(fs.readFileSync(path.join(HOME, 'runtime.json'), 'utf8')).token || ''; } catch { return ''; } }
-function requestJson(port, pathname, body, token) {
+function requestJson(port, pathname, body, token, method = body == null ? 'GET' : 'POST') {
   return new Promise((resolve, reject) => {
     const raw = body == null ? '' : JSON.stringify(body);
-    const req = http.request({ host: '127.0.0.1', port, path: pathname, method: body == null ? 'GET' : 'POST', headers: {
+    const req = http.request({ host: '127.0.0.1', port, path: pathname, method, headers: {
       ...(raw ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(raw) } : {}),
       ...(token ? { 'x-wcw-token': token } : {}),
     } }, res => { let t = ''; res.on('data', c => { t += c; }); res.on('end', () => { let j = null; try { j = JSON.parse(t); } catch { /* non-json */ } resolve({ status: res.statusCode, json: j, text: t }); }); });
@@ -141,6 +141,17 @@ const MISSION_INPUT = {
       }
       ok(greens === ROUNDS, `start @${delayMs}ms：${ROUNDS} 轮账本全在（实得 ${greens}/${ROUNDS}）${notes.length ? ' | ' + notes.join(' ; ') : ''}`);
     }
+
+    // ── 停下的那一存也在同一条读改写链里:「停下」与改会话头的写者(改名;回合被停掉后写自己的成败账走的是同一个入口)同时到,两边都在。
+    //    修前任务控制是链外整份存盘,后存的盖掉先存的:不是「已停止」的章没了,就是另一边的改动没了。
+    const both = (await requestJson(WB_PORT, '/api/sessions', { title: '同时', cwd: WORK }, token)).json.session.id, lost = [];
+    for (let round = 0; round < 20; round++) {
+      await requestJson(WB_PORT, '/api/mission', { sessionId: both, token, action: 'start', mission: { goal: 'g' + round, milestones: [{ id: 'm1', desc: '一' }] } }, token);
+      await Promise.all([requestJson(WB_PORT, '/api/mission', { sessionId: both, token, action: 'stop' }, token), sleep(round % 5 * 3).then(() => requestJson(WB_PORT, '/api/sessions/' + both, { title: '名字' + round }, token, 'PATCH'))]);
+      const now = (await requestJson(WB_PORT, '/api/sessions/' + both, null, token)).json.session;
+      if (now.title !== '名字' + round || now.mission?.result?.status !== 'stopped' || now.mission.goal !== 'g' + round) lost.push(`r${round}: ${now.title} ${now.mission?.result?.status || '没有章'}`);
+    }
+    ok(lost.length === 0, `停下与改会话头同时到,20 轮两边都在${lost.length ? '(丢了 ' + lost.length + ':' + lost.slice(0, 4).join(' ; ') + ')' : ''}`);
 
     // ── 钉点(静态):上面那五组是【时序】判据 —— 竞态窗口在快机器上只有几十毫秒宽,窗口没被命中时它们
     //    也会绿。故把修法的形状另外钉死一遍,防「窗口漂了 → 断言从此永远绿」这种假绿。

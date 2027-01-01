@@ -637,7 +637,7 @@ function renderMissionBar(mission) {
 }
 async function stopMission() {
   const s = state.currentSession; if (!s || !s.mission) return;
-  try { const r = await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId: s.id, action: 'stop' }) }); if (r && r.ok) { s.mission = r.mission; renderMissionBar(r.mission); toast(t('mission.stop.success'), 'ok'); } }
+  try { const r = await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId: s.id, action: 'stop' }) }); if (r && r.ok) { const now = state.currentSession?.id === s.id ? state.currentSession : s; now.mission = r.mission; renderMissionBar(r.mission); toast(t('mission.stop.success'), 'ok'); } }
   catch (e) { toast(t('mission.stop.failed', { reason: apiErrText(e) }), 'err'); }
 }
 
