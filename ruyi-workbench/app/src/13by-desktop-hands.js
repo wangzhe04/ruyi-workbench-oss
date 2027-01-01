@@ -94,26 +94,37 @@ const DesktopHands = (() => {
   // The word can also come while the model still thinks about what it was just asked. Then the turns at work remember it: the first step one of them takes on
   // the desktop within two minutes is not taken, and the stop stands. A turn that never gets there goes on, nothing is to be seen of it.
   // The component goes by the file, and keep() waits until the disk has it, which takes a busy computer some tenths of a second: so it stands there first without.
+  // A reading that hangs is not waited for: then what is known counts, and nothing else is asked of that file now. → whether it has answered.
+  async function seen() {
+    let limit;
+    const row = hanging ? undefined : await Promise.race([readAside(stopFile()).then(got => got === undefined ? null : got), new Promise(resolve => { limit = setTimeout(resolve, HANG_MS); })]);
+    clearTimeout(limit);
+    if (row !== undefined && !lifting) look();
+    return row !== undefined;
+  }
   const atOnce = row => { const part = `${stopFile()}.${process.pid}.said`; try { fs.writeFileSync(part, JSON.stringify(row)); fs.renameSync(part, stopFile()); } catch { /* keep() tries it again, and says so when it cannot */ } };
   const EARLY_MS = 120000;
   let early = new WeakMap();      // turn or helper -> when the word was said
   // → { letGo, lifts }. again: how often Ruyi had been allowed to go on when the word was said. The page says it once more when the thread has taken the sentence
   // before it, and by then the person may have pressed the button.
   async function quiet(again) {
-    look(); if (lifting) await lifting.catch(() => {});      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
+    let answers = await seen(); if (lifting) { await lifting.catch(() => {}); answers = await seen(); }      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
     const none = { letGo: false, lifts };
     if (again !== undefined && again !== lifts) return none;
-    if (look()) {
+    if (stopped) {
       if (stopped.why !== 'person' || stopped.said) return none;
       note = { ...note, said: true }; stopped = { ...stopped, said: true };      // the hands were touched before: now it is said as well, and only the button ends it
-      await keeping; keep(); tell();
+      await written(); keep(); tell();
     } else if (!inUse()) { for (const one of working()) early.set(one, now()); return none; } else {
       const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
-      atOnce(row); pressed(row);
+      if (answers) atOnce(row); else void fsp.writeFile(`${stopFile()}.${process.pid}.said`, JSON.stringify(row)).then(() => fsp.rename(`${stopFile()}.${process.pid}.said`, stopFile())).catch(() => {});      // slow, or it hangs: nobody waits for it
+      pressed(row);
     }
-    await keeping;
+    await written();
     return { letGo: !unkept, lifts };
   }
+  // The disk may hang as well. The stop holds here in any case, and keep() goes on.
+  const written = () => Promise.race([Promise.resolve(keeping), pause(2000)]);
   // 13k: a turn that the steward starts while the turn in which he heard the word still runs. The word was said to both.
   function follows(sessionId, from) {
     const one = turnSettlers.get(sessionId), at = early.get(turnSettlers.get(from));
@@ -311,7 +322,7 @@ const DesktopHands = (() => {
     if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config)) return work(input);
     const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, who = (sessionId || '') + ' ' + (runId || '');
     // The settings as they are now: `ctx.config` is from the beginning of the turn. With one of the rules on nothing is done before they stand in the file.
-    if (strict()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
+    if (strict() || talks(lastGoodConfig) && speaks()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
     const old = unsure() && (acts(bridge.toolName, input) || SHOWS.has(bridge.toolName)) && !refusal() && { ok: false, held_back: 'old_component',
       error: '用户要求先交出来才能动桌面(或正在演示),而装着的桌面控制没有说它懂这个规矩(多半是旧版),所以没有动。告诉用户更新桌面控制,或在「设置 → 通用 → 权限与安全」里关掉这一项。' };
     if (old) { wants(old, sessionId); return old; }
@@ -375,9 +386,9 @@ const DesktopHands = (() => {
 
   // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
   let choosing = Promise.resolve();
-  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: desktopIsShared(config), presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
+  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: holds(config), sharing_watch: talks(config) || undefined, presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
     // The two rules hold while this program runs: without it there is nobody whom the person could hand something, and other programs use the component, too.
-    ...(desktopIsShared(config) || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
+    ...(holds(config) || talks(config) || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
   const choose = change => (choosing = choosing.then(async () => {
     if (!fs.existsSync(folder())) { if (!strict()) return; await fsp.mkdir(folder(), { recursive: true }); }      // the component makes it when it starts, and would find no rules in it
     let row = read(choiceFile());
@@ -389,7 +400,7 @@ const DesktopHands = (() => {
   RUYI_EVENTS.subscribe(name => {
     if (name !== 'config.written') return;
     void apply(lastGoodConfig);
-    if (!sharing() && (ask || offer || given.desktop || given.windows.length || given.screen)) back('all').catch(notGiven);
+    if (!mayGive() && (ask || offer || given.desktop || given.windows.length || given.screen)) back('all').catch(notGiven);
     else if (told !== JSON.stringify(shared())) tell();
   });
 
@@ -400,7 +411,28 @@ const DesktopHands = (() => {
   let overAt = -Infinity;                  // when the desktop went back to the person because the work was over
   let told = '';                           // what the pages heard last by the event. Somebody who only reads the state changes nothing here
   const users = new Set();                 // the turns and helpers that have used the desktop since it was handed over
-  const stamp = () => Date.now() / 1000, sharing = () => desktopIsShared(lastGoodConfig);
+  const stamp = () => Date.now() / 1000;
+  // A word is misheard now and then, and a voice is no hand. So with live talk the rule holds for somebody who has not switched it on, too, but only while a turn
+  // runs in which the person has spoken: what was typed, and what runs at night, is not held up by the windows they have left. And only with a component that
+  // knows the rule: with an older one everything goes on as without it, and the settings say so (shared: old). Whoever has switched it on themselves has it always.
+  const talks = config => config?.liveTalk === true && config.newLook === true && config.desktopSharing !== true && config.desktopSharingInTalk !== false;
+  function speaks() {
+    for (const live of activeAgentRuns.values()) if (turnSettlers.get(live?.run?.sessionId)?.spoken) live.spoken = true;      // a helper in the background outlives the turn
+    return working().some(one => one?.spoken === true);
+  }
+  const holds = config => config?.desktopSharing === true || talks(config) && DesktopHandsHooks.knowsSharing === true && speaks();
+  const sharing = () => holds(lastGoodConfig);
+  const mayGive = () => lastGoodConfig?.desktopSharing === true || talks(lastGoodConfig) && DesktopHandsHooks.knowsSharing === true;      // what waits for the person, and what they gave, outlasts the turn
+  // 10, a turn begins with a sentence that was said, and 13b, one is said into a turn that runs. The end of the last such turn is looked for: whatever ends it, the file is put back.
+  let ending = null;
+  const heed = () => apply(lastGoodConfig).then(() => { if (told !== JSON.stringify(shared())) tell(); });
+  async function spoken(sessionId) {
+    const one = turnSettlers.get(sessionId);
+    if (!one || one.spoken) return;
+    one.spoken = true;
+    if (!ending) { ending = setInterval(() => { if (speaks()) return; clearInterval(ending); ending = null; void heed(); }, 300); ending.unref?.(); }
+    await heed();
+  }
   const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
   // A title comes from a page or a document: without characters that nobody sees or that turn the direction, and never without the name of the program.
   const clean = (text, most) => String(text || '').replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, most);
@@ -419,7 +451,8 @@ const DesktopHands = (() => {
   };
   let asking = null;
   async function ready(config) {
-    if (!strict()) return;
+    const byVoice = !strict() && talks(lastGoodConfig) && speaks();
+    if (!strict() && !(byVoice && DesktopHandsHooks.knowsSharing === undefined)) return;
     await apply(lastGoodConfig);
     if (DesktopHandsHooks.knowsSharing === true) return;
     asking ||= (async () => {
@@ -430,13 +463,14 @@ const DesktopHands = (() => {
       if (said?.version) DesktopHandsHooks.knowsSharing = typeof said.stop_key?.sharing === 'boolean';
     })().catch(() => { /* then nobody knows, and nothing is done */ }).finally(() => { asking = null; });
     await asking;
+    if (byVoice) await heed();
   }
   // 07: the tools that a Claude Code thread must not have now, because it calls the component itself.
   const denied = () => unsure() ? [...ACC_DESKTOP_WRITE_TOOLS, ...SHOWS] : [];
   function shared() {
     const presenting = lastGoodConfig?.desktopPresenting === true;
-    const asked = ask || offer;
-    const row = !strict() ? { on: false, presenting } : { on: sharing(), presenting, ...(!sharing() ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
+    const asked = ask || offer, on = sharing() || mayGive() && Boolean(asked || given.desktop || given.windows.length || given.screen);
+    const row = !strict() && !on ? { on: false, presenting, ...(talks(lastGoodConfig) && DesktopHandsHooks.knowsSharing === false ? { old: true } : {}) } : { on, presenting, ...(!on ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
       ask: asked && { n: asked.n, what: asked.what, sessionId: asked.sessionId || '', ...(asked.window ? { window: named(asked.window) } : {}), ...(asked.screens ? { screens: asked.screens } : {}) } };
     return row;
   }
@@ -508,7 +542,7 @@ const DesktopHands = (() => {
   async function answered(body) {
     const what = String(body?.what || ''), asked = [ask, offer].find(one => one && one.n === body?.n);
     if (what === 'back') await back(['desktop', 'windows', 'screen'].includes(body.part) ? body.part : 'all');
-    else if (!asked || what !== 'no' && (what !== asked.what || !sharing())) return false;
+    else if (!asked || what !== 'no' && (what !== asked.what || !mayGive())) return false;
     else {
       const screen = what === 'screen' ? asked.screens.find(one => one.id === body.screen) : null;
       if (what === 'screen' && !screen || !['no', 'window', 'desktop', 'screen'].includes(what)) return false;
@@ -549,5 +583,5 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, spoken, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();

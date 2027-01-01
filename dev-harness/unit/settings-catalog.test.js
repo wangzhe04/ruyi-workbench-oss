@@ -109,15 +109,12 @@ test('[E] 嵌套键的补丁带上父对象现值', async () => {
   assert.deepEqual(catalogPatch(flat, false, DEFAULTS), { allowCommandTools: false });
 });
 
-test('[E2] 开着「跟如意说话」，共用窗口那一项算打开；自己关掉就一直关着，关掉说话回到原来的样子', async () => {
-  const { catalogFields, catalogDisplayValue, catalogPatch } = await load(), field = catalogFields().find(one => one.key === 'desktopSharing');
-  const talk = { newLook: true, liveTalk: true }, shown = config => catalogDisplayValue(field, config);
-  assert.deepEqual([shown({}), shown(talk), shown({ ...talk, newLook: false }), shown({ ...talk, liveTalk: false })], [false, true, false, false]);
-  const off = { desktopSharing: false, ...talk, ...catalogPatch(field, false, talk) };
-  assert.equal(shown(off), false); assert.equal(shown({ ...off, liveTalk: false }), false); assert.equal(shown({ ...off, liveTalk: true }), false, '再打开说话也还是关着');
-  const on = { ...off, ...catalogPatch(field, true, off) };
-  assert.equal(shown(on), true); assert.equal(shown({ ...on, liveTalk: false }), false, '原来没开');
-  assert.deepEqual(catalogPatch(field, true, {}), { desktopSharing: true }, '没开说话时照旧只写这一项'); assert.equal(shown({ desktopSharing: true, ...talk, liveTalk: false }), true);
+test('[E2] 说话时先问，是实时对话里自己的一项：出厂开着，不说话时置灰，和「什么时候都先问」互不改写', async () => {
+  const { catalogFields, catalogDisplayValue, catalogPatch, catalogDependencyMet } = await load(), all = catalogFields(), ask = all.find(one => one.key === 'desktopSharingInTalk'), always = all.find(one => one.key === 'desktopSharing');
+  assert.deepEqual([catalogDisplayValue(ask, {}), catalogDisplayValue(ask, { desktopSharingInTalk: false })], [true, false]);
+  assert.deepEqual([catalogDependencyMet(ask, { liveTalk: true }), catalogDependencyMet(ask, { liveTalk: false })], [true, false]);
+  assert.deepEqual([catalogPatch(ask, false, { liveTalk: true }), catalogPatch(always, true, { liveTalk: true })], [{ desktopSharingInTalk: false }, { desktopSharing: true }]);
+  assert.equal(catalogDisplayValue(always, { newLook: true, liveTalk: true }), false, '那一项只在用户自己打开时是开的');
 });
 
 test('[F] 依赖项没满足时判为置灰', async () => {

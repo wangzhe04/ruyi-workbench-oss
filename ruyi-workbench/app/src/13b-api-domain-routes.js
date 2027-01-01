@@ -454,6 +454,7 @@ async function steerSessionCore(input) {
   const reg = activeChildren.get(sessionId);
   if (!reg) return steerRefusal('noLiveTurn');
   const steerId = makeId('steer'), meta = saidMeta(o);
+  if (o.spoken === true) await DesktopHandsHooks.spoken?.(sessionId);   // 13by: from now on the windows are the person's in this turn, and that before the words arrive
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {

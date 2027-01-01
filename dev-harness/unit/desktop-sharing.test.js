@@ -212,13 +212,35 @@ test('the person goes on with their own work right after the end: nothing has to
   assert.ok(hands.status().stopped, 'without sharing it is as before');
 });
 
-test('with live talk switched on the windows are the person\'s, unless they switched that off themselves', async () => {
-  const on = more => { settings({ desktopSharing: false, newLook: true, ...more }); return hands.status().share.on; };
+const TALK = { desktopSharing: false, newLook: true, liveTalk: true }, rule = () => { const row = read('hands.json'); return [row?.sharing === true, row?.sharing_watch === true, row?.by === process.pid]; };
+test('with live talk the windows are the person\'s while a turn runs in which they have spoken, and at no other time', async () => {
   assert.equal(api.normalizeConfig(null).config.desktopSharingInTalk, true); assert.equal(api.normalizeConfig({ desktopSharingInTalk: false }).config.desktopSharingInTalk, false);
-  assert.deepEqual([on({ liveTalk: false }), on({ liveTalk: true }), on({ liveTalk: true, desktopSharingInTalk: false }), on({ liveTalk: true, newLook: false }), on({ liveTalk: false, desktopSharing: true })], [false, true, false, false, true]);
-  on({ liveTalk: true }); assert.ok(await until(() => read('hands.json').sharing === true && read('hands.json').by === process.pid), 'the component hears it');
-  turn(); assert.equal((await call(HELD, 'ui_step')).held_back, 'window'); assert.equal(hands.status().share.ask?.what, 'window', 'and the page asks');
-  on({ liveTalk: false }); assert.ok(await until(() => read('hands.json').sharing === false), 'live talk off: as before');
+  settings(TALK); turn('typed'); assert.ok(await until(() => String(rule()) === 'false,true,true'), 'typed and scheduled work is not held up; the component only keeps an eye on the windows');
+  assert.equal((await call({ ok: true }, 'ui_step', 'typed')).ok, true); assert.equal(hands.status().share.on, false);
+  turn('a'); await hands.spoken('a'); assert.deepEqual(rule(), [true, true, true], 'it stands in the file before the first step');
+  turn('b'); await hands.spoken('b'); turnSettlers.delete('a'); await sleep(700); assert.equal(rule()[0], true, 'two at once: until the last one has ended');
+  activeAgentRuns.set('r', { run: { sessionId: 'b' } }); await sleep(400); turnSettlers.delete('b'); await sleep(700); assert.equal(rule()[0], true, 'a helper of that turn goes on');
+  activeAgentRuns.clear(); assert.ok(await until(() => String(rule()) === 'false,true,true'), 'and then it is put back, whatever has ended them');
+  turn('c'); await hands.spoken('c'); settings({ ...TALK, liveTalk: false }); assert.ok(await until(() => String(rule()) === 'false,false,false'), 'live talk switched off in the middle');
+  for (const [more, want] of [[{ desktopSharingInTalk: false }, false], [{ newLook: false }, false], [{ liveTalk: false }, false], [{ liveTalk: false, desktopSharing: true }, true], [{ desktopSharing: true, desktopSharingInTalk: false }, true]]) {
+    settings({ ...TALK, ...more }); await until(() => rule()[0] === want); assert.equal(rule()[0], want, JSON.stringify(more));
+  }
+  turnSettlers.clear(); settings({ ...TALK, desktopSharing: true }); assert.ok(await until(() => rule()[0]), 'whoever switched it on themselves has it always');
+});
+
+test('what the spoken turn has asked for can be given after it has ended, and holds for the next one', async () => {
+  settings(TALK); turn(); await hands.spoken('s'); assert.equal((await call(HELD)).held_back, 'window'); assert.equal(hands.status().share.ask?.what, 'window');
+  turnSettlers.clear(); assert.ok(await until(() => rule()[0] === false)); assert.equal(hands.status().share.ask?.what, 'window', 'the question stays on the page');
+  const out = await click({ what: 'window' }); assert.equal(out.status, 200, JSON.stringify(out)); assert.equal(given().windows.length, 1);
+  await sleep(700); assert.equal(given().windows.length, 1); assert.deepEqual([hands.status().share.on, hands.status().share.windows.length], [true, 1], 'the page says what Ruyi has');
+  settings({ ...TALK, liveTalk: false }); assert.ok(await until(() => given().windows.length === 0), 'without live talk nothing is given any more');
+});
+
+test('an older desktop control knows no such rule: live talk does not stop it, and the page can say so', async () => {
+  settings(TALK); turn(); hands.knowsSharing = false; await hands.spoken('s'); assert.equal(rule()[0], false);
+  assert.equal((await call({ ok: true })).ok, true); assert.deepEqual(hands.denied(), [], 'nor are tools taken from a Claude Code thread');
+  assert.equal(hands.status().share.old, true); hands.knowsSharing = true; assert.equal(hands.status().share.old, undefined);
+  hands.knowsSharing = false; settings(); assert.equal((await call({ ok: true })).held_back, 'old_component', 'the switch of the person is as strict as before');
 });
 
 test('a stop that was spoken stays, also right after the end of the work: only the button lifts it', async () => {

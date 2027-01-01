@@ -111,6 +111,7 @@ test('permission notes account for the steward and the actual deadline', async (
   assert.equal(onlyYou({ permissionMode: 'default' }, on), true); assert.equal(onlyYou({ permissionMode: 'auto' }, on), false); assert.equal(onlyYou({ permissionMode: 'auto' }, { stewardEnabledV1: false }), true);
   assert.equal(onlyYou(null, on), false, 'a thread this page knows nothing about'); assert.equal(onlyYou({ permissionMode: 'default', origin: 'schedule' }, on), false, 'a scheduled run may have a level of its own');
   assert.equal((await wordsFor(asks('file_delete', { path: 'a' }), { nobodyElse: false })).hold, zh['look.ask.hold.steward']);
+  assert.notEqual((await wordsFor({ ...asks('file_delete', { path: 'a' }), onlyPerson: true }, { nobodyElse: false })).hold, zh['look.ask.hold.steward'], 'what the steward never answers does not promise that');
   const { untilWords } = await page.load('ask-words.js');
   assert.match(untilWords(0, inWords(zh)), /还剩 0 秒/);
 });

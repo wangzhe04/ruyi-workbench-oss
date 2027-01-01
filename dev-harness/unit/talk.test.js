@@ -8,14 +8,14 @@ let createTalk;
 before(async () => { ({ createTalk } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/talk.js')).href)); });
 
 const ROWS = [{ sessionId: 'a', name: '三张表', mark: 'done', says: '', turn: 3 }, { sessionId: 'b', name: '产品页翻译', mark: 'run', says: '', turn: 5 }];
-function page({ taken, config = {}, local = true, cloud = false, place = { kind: 'thread', id: 'a', title: '三张表' }, aimed = { to: 'here' }, waits = '', letGo = false, fails = false, reads = '', service = false, opens = async () => {}, unsaid } = {}) {
+function page({ taken, config = {}, local = true, cloud = false, place = { kind: 'thread', id: 'a', title: '三张表' }, aimed = { to: 'here' }, waits = '', letGo = false, fails = false, reads = '', hands = '', service = false, opens = async () => {}, unsaid } = {}) {
   const log = [], timers = []; let takes = null, time = 1e6, front = true, reading = reads, on = null, ear_ = null, answers = null, rows = ROWS.map(row => ({ ...row })), line = null, words = '', edge = null, ways = null, kept = '', last = 'before';
   const wire = Object.fromEntries(['begin', 'feed', 'drop', 'cancel', 'answer', 'shut'].map(name => [name, (...args) => { log.push(['line ' + name, ...args.map(arg => (arg?.length > 9 ? arg.length : arg))]); }])); wire.finish = () => { log.push(['line finish']); return true; };
   const out = name => (...args) => { log.push([name, ...args]); if (fails) throw Object.assign(new Error('refused'), { status: 409 }); };
   const it = createTalk({ config: () => ({ liveTalk: true, liveTalkWay: 'live', liveTalkName: '如意', liveTalkUnnamed: 'look', liveTalkAloud: 'results', ...config }),
     ears: (isLocal, events) => { on = events; log.push(['ear', isLocal]); let open = false; ear_ = { open: async () => { await opens(); open = true; log.push(['open mic']); }, get on() { return open; }, mute: () => { if (open) log.push(['mute']); open = false; }, shut: () => { open = false; log.push(['shut']); }, hold: () => log.push(['hold']), release: () => log.push(['release']), speaking: false, guard: false }; return ear_; },
     ear: async () => ({ local, name: '如意', sounds: { signs: ['如茹', '意义'], latin: 'ruyi' }, line: service ? '千问' : '' }), others: yes => log.push(['others', yes]),
-    line: () => wire, cloud: () => cloud, place: () => place, rows: () => rows, waits: () => waits,
+    line: () => wire, cloud: () => cloud, place: () => place, rows: () => rows, waits: () => waits, hands: to => hands === to.id,
     here: async words_ => { out('here')(words_); await taken?.(); }, other: async (id, words_, more) => { if (more?.no) log.push(['no']); out('other')(id, words_); }, steward: (words_, fresh, took_) => { takes = took_; out('steward')(words_, fresh); return Promise.resolve(answers ? answers() : { say: '好的。都在跑。第三句。第四句。' }); },
     aim: async body => { log.push(['aim', body.message, body.sessionId || '', body.sure]); return typeof aimed === 'function' ? aimed() : aimed; }, quiet: async again => { log.push(['quiet']); if (again) log.push(['again']); return letGo; },
     reader: { reading: () => Boolean(reading), heard: () => reading, hush: () => { const was = reading; reading = ''; if (was) log.push(['hush']); return was ? { was } : null; }, resume: mark => { reading = mark.was; log.push(['resume']); }, words: text => { reading = text; log.push(['say', text]); }, answer: (key, n) => { reading = key; log.push(['read', key, n]); }, last: () => last },
@@ -140,6 +140,14 @@ test('what was only perhaps a stop is a word again when the sentence goes on', a
   const p = page({ letGo: true }); await p.it.listen(); await p.say('听一下，看看有没有杂音', { partial: '听一下' });      // another thread works
   assert.deepEqual(p.did('quiet'), [[]]); assert.deepEqual(p.did('here'), [['听一下，看看有没有杂音']]);
   const q = page({ letGo: true }); await q.it.listen(); await q.say('等一下把标题改短', { partial: '等一下' }); assert.deepEqual(q.did('here'), [['把标题改短']], 'a clear one is taken out');
+});
+
+test('a voice hands over neither a window nor the mouse: it is told where to press', async () => {
+  for (const text of ['可以', '交给你了', '好的，交给如意吧', '你用吧']) {
+    const p = page({ hands: 'a' }); await p.it.listen(); await p.say(text); assert.equal(p.line.text, 'talk.giveByHand', text); assert.deepEqual([...p.did('aim'), ...p.did('here')], [], text); assert.deepEqual(p.did('say'), [['talk.giveByHand']]);
+  }
+  const p = page({ hands: 'a' }); await p.it.listen(); await p.say('把标题改短一点'); assert.equal(p.did('here').length, 1, 'anything else goes its way');
+  for (const hands of ['', 'b']) { const q = page({ hands }); await q.it.listen(); await q.say('交给你了'); assert.equal(q.did('here').length, 1, 'here nothing waits'); }
 });
 
 test('somebody spoke and the recognizer does not answer: it may have been a stop, so the hands are let go, and that is said', async () => {

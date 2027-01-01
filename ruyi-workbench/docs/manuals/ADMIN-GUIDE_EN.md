@@ -467,7 +467,7 @@ that uses this folder acts. Deleting the file while Ruyi runs does not lift the 
 click "Let it go on" in the page. If Ruyi is removed for good while a stop holds, delete `hands-stopped.json` by hand, or
 other clients that use the component stay off the desktop.
 
-**Hand over first (4.0, off as shipped; in the new look it counts as on while talking to Ruyi is switched on, until the user switches it off, kept in `desktopSharingInTalk`; without talking it is as before).** With `desktopSharing` the windows, the mouse and the keyboard belong to the person until they click
+**Hand over first (4.0, off as shipped; in the new look, with talking to Ruyi switched on, it also holds for work that was asked for by voice, until that work has ended, and not for typed or scheduled work: `desktopSharingInTalk`, on as shipped. With an older desktop control that part does nothing, while the rule that somebody switched on themselves still blocks).** With `desktopSharing` the windows, the mouse and the keyboard belong to the person until they click
 "Hand over" in the page; `desktopPresenting` is "I am presenting". The workbench writes both into `hands.json`, and what was handed over into
 `hands-given.json` in the same folder: a window with its number, its process and when that process was started, a lent screen with its device and
 the number of the arrangement of the screens. The component only reads that file, and its own tools cannot change it; a turn that may run commands

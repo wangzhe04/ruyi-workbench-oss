@@ -14,8 +14,8 @@ const STOP = '^(?:先|快|你)?(?:'      // the longer ones first: 停手把表�
   + '|(?:stop){1,4}|stopit|stoptalking|stopreading|bequiet|quiet|silence|shutup|holdon|enough|pause|freeze|dontmove|donttouch(?:it|that|anything)?|handsoff|ストップ|スト'
   + `|[${LIKE}]{0,4}停[停${LIKE}]{0,4}(?![车机电产业留顿用牌靠泊工课火]))` + END;
 const STOPS = new RegExp(STOP + '$', 'u'), NOTS = new RegExp(`^${NOT}${END}$`, 'u'), STOP_FIRST = new RegExp(STOP + '\\s*', 'iu');
-// What the recognizer also makes of 停 and 住手 (measured: 听 挺 婷 婷婷 平 平下 Ting 停ing 助手). That may as well be a word, so it counts only while something of Ruyi reads aloud or works.
-const MAYBE = new RegExp(`^(?:先|快|你)?(?:[${LIKE}]{1,5}|[停${LIKE}]{0,4}(?:ting|ing){1,5}|[${LIKE}平](?:一|1)?下(?:来|子)?|听一[停听]|平|助手)${END}$`, 'u');
+// What the recognizer also makes of 停 and 住手 (measured: 听 挺 婷 婷婷 平 平下 Ting 停ing 助手 T; of 别动: 别懂). That may as well be a word, so it counts only while something of Ruyi reads aloud or works.
+const MAYBE = new RegExp(`^(?:先|快|你)?(?:[${LIKE}]{1,5}|[停${LIKE}]{0,4}(?:ting|ing){1,5}|[${LIKE}平](?:一|1)?下(?:来|子)?|听一[停听]|平|助手|t|别[懂冻洞])${END}$`, 'u');
 // atWork: something of Ruyi reads aloud or works now.
 export const saysStop = (text, atWork = false) => { const said = bare(text); return STOPS.test(said) || NOTS.test(said) || atWork && MAYBE.test(said); };
 const CLAUSE = /^([^，。,.!！?？;；、…—～~\n]+)[，。,.!！?？;；、…—～~\s]+/u;
@@ -103,6 +103,8 @@ function echoes(said, own) {
 // While an action waits for a yes. A yes is never given by voice, it only shows the card; a plain no counts.
 export const YES = /^(?:(?:好|行|可以|是(?!对)|对|嗯|允许|同意|批准|确认|确定|没问题|去吧|来吧|都?(?:删|发|付|交|提交|执行|运行|继续|做(?![好完]))(?:除|送|款)?|yes|yeah|yep|ok(?:ay)?|sure|allow|approve|goahead|goforit|doit|confirm|deleteit|sendit)(?:吧|了|啊|呀|的|掉|它|please)*)+$/u;
 const NO = /^(?:不|不行|不要|不用|不可以|不允许|不同意|别|先别|先不|算了|取消|拒绝|(?:不|别|不要|先别|先不)(?:删|发|付|交|提交|执行|运行|做|动)(?:除|送|款)?|no|nope|dont|donot|cancel|deny|reject|never|leaveit)(?:吧|了|啊|呀|它|掉|please|thanks)*$/u;
+// What one says to somebody who asked for a window or the mouse.
+export const handsOver = text => /^(?:那就?|好的?|行|可以|都|全)*(?:交给(?:你|如意|它)|给(?:你|如意|它)用?|你(?:来|拿去)?用|拿去用|借给?你|yougoahead|goahead|takeit|handover)(?:吧|了|用|啊)*$/u.test(bare(text));
 export const saysYes = text => YES.test(bare(text));   // 13p1 has the same list for what is said to the steward
 export const saysNo = text => NO.test(bare(text));
 // While a sentence waits to go to a thread that is not in view.

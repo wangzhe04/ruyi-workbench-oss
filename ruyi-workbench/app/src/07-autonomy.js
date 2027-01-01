@@ -2169,8 +2169,8 @@ function permissionDisplayTarget(name, input) {
 // 停下来问的理由(删数据 / 关程序 …):判据只有 06i 那一份,弹窗与待决列表按机器键取两种语言的人话。没命中就没有这个字段。
 function permissionExemptCategories(name, tier, input) {
   const target = unwrapToolInvokeCall({ name, input });
-  const keys = stewardExemptHits(target.name, stewardExemptScanInput(tier, target.input)).hits.map(hit => hit.category).filter(Boolean);
-  return keys.length ? { exemptCategories: [...new Set(keys)] } : {};
+  const hits = stewardExemptHits(target.name, stewardExemptScanInput(tier, target.input)).hits, keys = hits.map(hit => hit.category).filter(Boolean);
+  return keys.length ? { exemptCategories: [...new Set(keys)], ...(hits.some(hit => hit.by === 'structured_press') ? { onlyPerson: true } : {}) } : {};      // onlyPerson: the steward never answers this one, and the card says so
 }
 // 随包组件的【改】档工具只往组件自己的文件夹里写:弹窗据此用一句人话说清要做什么,也不再提示「无法自动撤销」。
 // 认的是这一次真要去执行的那条路由(bridge),不是工具名 —— 用户自己的连接器可以叫 toolbox_voice,工具也叫 voice_generate。

@@ -946,28 +946,43 @@ function stewardExemptStructuredClose(call) {
 // 4.0:智能自动下,在别的程序里按哪些按钮要先问人(用户 2027-01-01 定)。以前只看命令和文件工具:说一句「不保存」,没存的字就没了。一张表,两栏,要改只改这里:
 //   always  没了就是没了,或者要花钱:哪一回合都先问。管家不代批(底线)
 //   spoken  收得回,或者用户说过不用每次问(发送、提交、删除):只有回合里有开口说的话时才问 —— 话会听错。管家照权限那张表来,和别处一样
-// 只认按钮上的字,只认按下去;填字、展开、选一行不算。叫的时候没把这种按钮的名字说全(只说半个名字、只给编号、「永久删除？」下面的「是」),桌面控制自己先不按,
+// 只认按钮上的字,只认按下去;填字、展开、选一行不算。认的是【整个名字】:去掉括号里的快捷键、末尾的点和金额以后,是表里的词,或者它平常的变化(立即付款、清空回收站);
+// 「支付宝」「购买记录」「清空筛选」只是带着这几个字,不算。认不出来的:按编号、选择器、脚本、坐标点,和直接按键 —— 参数里没有字。叫的时候没把这种按钮的名字说全(只说半个名字、只给编号、「永久删除？」下面的「是」),桌面控制自己先不按,
 // 要它说全了再来(utils/final.py),所以这里看到的字就是按下去的字。两栏它都要认得。
-const STEWARD_FINAL_PRESS = Object.freeze([
-  { category: 'delete_data',
-    always: /不保存|清空|永久删除|彻底删除|格式化|抹掉|放弃|\b(?:don.?t save|discard|empty|wipe|erase|delete (?:forever|permanently)|permanently delete|format (?:disk|drive))\b/i,
-    spoken: /删除(?!线)|移除|卸载|\b(?:deletes?|remove|uninstall)\b/i },
-  { category: 'spend_money',
-    always: /付款|支付|购买|下单|结算|转账|汇款|充值|续费|退款|\b(?:pay|buy|purchase|donate|check ?out|transfer (?:money|funds)|(?:place|confirm) (?:the |my |your )?order|order now)\b/i,
-    spoken: null },
-  { category: 'outbound_send',
-    always: null,
-    spoken: /发送|发出|发布|发表|提交|\b(?:send|submit|publish)\b|^post\b/i },
-]);
+const STEWARD_FINAL_PRESS = (() => {
+  const zh = (words, after = '') => `(?:是的?,?|好,?)?(?:立即|马上|现在|确认|确定|仍然|仍要|直接|全部|一键|去|并)?(?:${words})(?:${after ? after + '|' : ''}并?(?:关闭|退出|离开|继续|返回)|了|吧)?`;
+  const en = (words, after = '') => `(?:yes,? ?|ok,? ?)?(?:confirm (?:and )?)?(?:${words})(?: (?:${after ? after + '|' : ''}now|anyway|and (?:close|exit|quit|leave|continue)))*`;
+  const whole = (...ways) => new RegExp(`^(?:${ways.join('|')})$`, 'i');
+  const THINGS = '(?:这|该|此|所选|选中|选定|已选)?的?(?:一|\\d+)?(?:个|项|条|行|列|封|张|份)?(?:文件夹?|项目?|行|列|条目|邮件|消息|记录|对话|会话|联系人|照片|图片|视频|表格?|页面?|内容|数据|草稿|评论|账号|程序|应用|软件|全部|所有)?';
+  const THINGS_EN = '(?:the|this|these|that|it|all|selected|my|your|\\d+|files?|folders?|items?|rows?|columns?|messages?|e-?mails?|photos?|images?|records?|contacts?|comments?|drafts?|accounts?|apps?|programs?|from (?:list|library))';
+  return Object.freeze([
+    { category: 'delete_data',
+      always: whole(zh('不保存|放弃', '更改|修改|编辑|草稿|更改内容|所有更改'), zh('清空', '回收站|废纸篓|垃圾箱|全部|所有|列表|内容|数据|(?:聊天|历史|全部|所有)?记录|历史|消息|邮件|草稿箱?|文件夹?'), zh('永久删除|彻底删除|抹掉', THINGS), zh('格式化', '磁盘|硬盘|U盘|分区|\\w盘'),
+        en("don.?t save|discard", "all|changes?|edits?|drafts?|the|my|your|these|file|unsaved"), en('empty', 'the|my|recycle bin|bin|trash|junk|spam|folder'), en('wipe|erase', 'all|everything|the|this|disk|drive|data|device|contents?|and install'),
+        en(`(?:permanently )?delete(?: ${THINGS_EN})* (?:forever|permanently)|permanently delete`, THINGS_EN), en('format (?:the )?(?:disk|drive|volume)')),
+      spoken: whole(zh('删除|移除|卸载', THINGS), en('delete|remove|uninstall', THINGS_EN)) },
+    { category: 'spend_money',
+      always: whole(zh('付款|支付|购买|下单|结算|转账|汇款|充值|续费|退款|提交订单|(?:付款|支付|购买)并\\S{1,4}', '订单|费用|全款|定金|尾款|会员'), en('pay|buy|purchase|donate|check ?out|order|place (?:the |my |your )?order|transfer(?: money| funds)|submit (?:the |my |your )?order|complete (?:the |my |your )?(?:order|purchase|payment)|send money|renew|top up|refund',
+        'it|order|payment|purchase|with \\S+(?: \\S+)?|by card|in full')),
+      spoken: null },
+    { category: 'outbound_send',
+      always: null,
+      spoken: whole(zh('发送|发出|发布|发表|提交', '邮件|消息|短信|评论|回复|文章|动态|表单|申请|审核|答卷|作业|更改|修改|全部|给\\S{1,8}'), en('send|submit|publish|post', 'the|this|it|all|message|e-?mail|mail|form|comment|reply|review|changes?|for review|to \\S{1,20}')) },
+  ]);
+})();
+// 按钮上的字,去掉不算名字的:快捷键(S)、&、两头的标点和图标、金额。
+const stewardPressedLabel = words => String(words ?? '').normalize('NFKC').replace(/\(\s*&?\w\s*\)|&/g, '').replace(/[¥$€£]\s?\d[\d.,]*|\d[\d.,]*\s?(?:元|块|usd|eur|rmb|cny)\b/giu, '')
+  .replace(/[\u2018\u2019`]/g, "'").replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').slice(0, 200);
 function stewardPressedWords(call) {
   const tool = stewardExemptBareName(call && call.name), args = call && call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {};
   const press = ['ui_step', 'ui_invoke'].includes(tool) && /^(?:invoke|click|press|)$/i.test(String(args.action ?? '').trim());
   const byText = tool === 'browser_click' || tool === 'ocr_click' && args.return_candidates !== true || tool === 'ocr_find_text' && Boolean(args.click) && !/^(?:false|f|no|n|off|0)$/i.test(String(args.click));
-  return (press ? [args.name, args.answers] : byText ? [args.text] : []).map(words => String(words ?? '').slice(0, 200)).join('\n').trim();      // answers:「是」答的是什么
+  return (press ? [args.name, args.answers] : byText ? [args.text] : []).map(stewardPressedLabel).filter(Boolean);      // answers:「是」答的是什么
 }
-const stewardExemptFinalPress = call => STEWARD_FINAL_PRESS.find(row => row.always?.test(stewardPressedWords(call)))?.category || '';
+const stewardPresses = (call, column) => { const labels = stewardPressedWords(call); return STEWARD_FINAL_PRESS.find(row => row[column] && labels.some(label => row[column].test(label)))?.category || ''; };
+const stewardExemptFinalPress = call => stewardPresses(call, 'always');
 // 07 nativeToolGate:这一回合里有开口说的话(turnWasSpoken)。
-const stewardSpokenPress = (toolName, input) => stewardExemptCallTree(String(toolName ?? ''), input).calls.some(call => STEWARD_FINAL_PRESS.some(row => row.spoken?.test(stewardPressedWords(call))));
+const stewardSpokenPress = (toolName, input) => stewardExemptCallTree(String(toolName ?? ''), input).calls.some(call => stewardPresses(call, 'spoken') !== '');
 // 一个回合里有没有开口说的话:开头那一句,或者中途插进来的。13br 给说出来的话盖上 meta.spoken。
 function turnWasSpoken(session) {
   const rows = Array.isArray(session?.messages) ? session.messages : [];

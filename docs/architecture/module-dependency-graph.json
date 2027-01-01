@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 213,
-    "providedSymbols": 6547,
+    "providedSymbols": 6548,
     "requiredSymbols": 6810,
     "edges": 1531,
     "forwardEdges": 66,
@@ -746,7 +746,6 @@
         "decodeClaudeCliStream",
         "decodeClaudeCliText",
         "defaultConfig",
-        "desktopIsShared",
         "desktopMcpAutodetectWanted",
         "desktopMcpCacheMissed",
         "desktopMcpCacheOnlyDepth",
@@ -10706,7 +10705,9 @@
         "stewardPermissionTarget",
         "stewardPersonsOwn",
         "stewardPlaybookMissingInputs",
+        "stewardPressedLabel",
         "stewardPressedWords",
+        "stewardPresses",
         "stewardRight",
         "stewardRightsLevel",
         "stewardRightsShown",
@@ -29688,6 +29689,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DesktopHandsHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -46234,13 +46242,6 @@
         {
           "provider": "01-config.js",
           "symbol": "awaitDesktopMcpKnown",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "desktopIsShared",
           "kinds": [
             "call"
           ]
@@ -66307,6 +66308,7 @@
         "ASR_MAX_BODY_BYTES",
         "ActivityHooks",
         "CheckpointDiffReviews",
+        "DesktopHandsHooks",
         "MigrationHooks",
         "RUYI_EVENTS",
         "RuyiHyperLink",
@@ -67767,7 +67769,6 @@
       "symbols": [
         "atomicWriteJson",
         "awaitDesktopMcpKnown",
-        "desktopIsShared",
         "lastGoodConfig",
         "readJsonBody",
         "send"

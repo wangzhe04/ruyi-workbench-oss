@@ -5214,7 +5214,7 @@ async function runSessionTurn(input) {
     },
   };
   recordSessionExecutionOwner(session.id, settleEntry);
-  ownSettleEntry = settleEntry;
+  ownSettleEntry = settleEntry; if (body.messageMeta?.spoken === true || overtaken.some(words => words.meta?.spoken === true)) void DesktopHandsHooks.spoken?.(session.id);   // 13by: for this turn the windows are the person's
   let turnError = '';
   let privacySettingsResult = null;
   // 116h(27 号文 §3.1 116h 行):线程间仲裁的凭据。开关关 / 管家会话时下面那个分支根本不进,

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 213 | 6547 | 6810 | 1531 | 66 | 0 | 1 |
+| 213 | 6548 | 6810 | 1531 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -31,7 +31,7 @@
 | 13 | `01m-privacy-regex.js` | foundation | 1 | 1 | 1 |
 | 14 | `01j-local-crypto.js` | foundation | 1 | 0 | 0 |
 | 15 | `01w-provider-connection.js` | foundation | 3 | 0 | 0 |
-| 16 | `01-config.js` | foundation | 256 | 92 | 15 |
+| 16 | `01-config.js` | foundation | 255 | 92 | 15 |
 | 17 | `01k-credential-vault.js` | foundation | 1 | 8 | 4 |
 | 18 | `01l-credential-recovery.js` | foundation | 2 | 13 | 3 |
 | 19 | `01p-work-data-store.js` | foundation | 1 | 0 | 0 |
@@ -120,7 +120,7 @@
 | 102 | `06h9-semantic-policy.js` | unclassified | 2 | 0 | 0 |
 | 103 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 104 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
-| 105 | `06i-steward-core.js` | engine | 301 | 4 | 3 |
+| 105 | `06i-steward-core.js` | engine | 303 | 4 | 3 |
 | 106 | `06d-memory-domain.js` | engine | 249 | 93 | 16 |
 | 107 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 8 |
 | 108 | `06e-mission-domain.js` | engine | 5 | 17 | 5 |
@@ -160,7 +160,7 @@
 | 142 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 143 | `13-http-router.js` | transport | 83 | 305 | 39 |
 | 144 | `13bq-hyperlink-page.js` | unclassified | 2 | 18 | 6 |
-| 145 | `13b-api-domain-routes.js` | transport | 54 | 93 | 17 |
+| 145 | `13b-api-domain-routes.js` | transport | 54 | 94 | 17 |
 | 146 | `13c-overlay-routes.js` | transport | 16 | 16 | 4 |
 | 147 | `13d-core-domain-routes.js` | transport | 59 | 186 | 17 |
 | 148 | `13e-pretender-index.js` | transport | 59 | 45 | 9 |
@@ -194,7 +194,7 @@
 | 176 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
 | 177 | `13cc-claude-code-use.js` | unclassified | 2 | 46 | 9 |
 | 178 | `13bv-provider-check.js` | unclassified | 1 | 24 | 8 |
-| 179 | `13by-desktop-hands.js` | unclassified | 1 | 36 | 8 |
+| 179 | `13by-desktop-hands.js` | unclassified | 1 | 35 | 8 |
 | 180 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 181 | `13ca-second-folder.js` | unclassified | 2 | 29 | 9 |
 | 182 | `13cb-motion-drag.js` | unclassified | 3 | 27 | 9 |
@@ -1120,7 +1120,7 @@
 | `13ax-desktop-lifetime.js` | `13-http-router.js` | backward | `stopAllActiveTurnsSync` |
 | `13ax-desktop-lifetime.js` | `13d-core-domain-routes.js` | backward | `agentRunActionCommand` |
 | `13ax-desktop-lifetime.js` | `13s-scheduler.js` | backward | `stopScheduler` |
-| `13b-api-domain-routes.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `ActivityHooks`, `CheckpointDiffReviews`, `MigrationHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `appendUsageLedger`, `crypto`, `fsp`, `json`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
+| `13b-api-domain-routes.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `ActivityHooks`, `CheckpointDiffReviews`, `DesktopHandsHooks`, `MigrationHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `appendUsageLedger`, `crypto`, `fsp`, `json`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
 | `13b-api-domain-routes.js` | `00b-ruyi-names.js` | backward | `isToolboxServerId` |
 | `13b-api-domain-routes.js` | `01-config.js` | backward | `atomicWriteJson`, `buildUserEnvelope`, `claudeDesktopEntryGap`, `claudeKeepsConnector`, `connectorsToClis`, `generateMcpConfig`, `mutateConfig`, `readConfig`, `readJsonBody`, `rewriteClaudeDesktopEntry`, `safeSessionId`, `send`, `writeToChild` |
 | `13b-api-domain-routes.js` | `02-session-store.js` | backward | `bumpMissionChangeSeq`, `journalRevertLogRecord`, `journalRollback`, `mutateSession`, `newSessionEngineRoute`, `readSessionRouteHead`, `rewindSession`, `saveSession`, `workspaceBaselinePathKey` |
@@ -1260,7 +1260,7 @@
 | `13bx-kimi-leftovers.js` | `04-permission-runtime.js` | backward | `logEvent`, `resolveExternalMcpServers` |
 | `13bx-kimi-leftovers.js` | `07-autonomy.js` | backward | `DESKTOP_MCP_SERVER_ID` |
 | `13by-desktop-hands.js` | `00-boot.js` | backward | `DesktopHandsHooks`, `EventStreamHooks`, `RUYI_EVENTS`, `apiFailure`, `fs`, `fsp`, `json`, `os`, `path`, `safeJsonParse` |
-| `13by-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `awaitDesktopMcpKnown`, `desktopIsShared`, `lastGoodConfig`, `readJsonBody`, `send` |
+| `13by-desktop-hands.js` | `01-config.js` | backward | `atomicWriteJson`, `awaitDesktopMcpKnown`, `lastGoodConfig`, `readJsonBody`, `send` |
 | `13by-desktop-hands.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `13by-desktop-hands.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `IRREVERSIBLE_LEDGER_MAX`, `irreversibleToolKind`, `unwrapToolInvokeCall` |
 | `13by-desktop-hands.js` | `03-bridge-guard.js` | backward | `BRIDGED_STEP_LIST_ARGS`, `isDesktopComponentTool` |

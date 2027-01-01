@@ -165,8 +165,9 @@ test('a second press that is seen before the end of the first one counts as a pr
 });
 
 test('a spoken stop stands in the file at once, before the disk has confirmed it', async () => {
-  turn(); await call({ ok: true }); const word = hands.quiet();
-  assert.deepEqual([file()?.why, file()?.said, file()?.kept], ['person', true, undefined], 'in the same moment: the component goes by this file'); assert.equal((await word).letGo, true); assert.equal(file().kept, true, 'and then it is kept');
+  turn(); await call({ ok: true }); const moved = fs.renameSync, seen = []; fs.renameSync = (from, to) => { moved(from, to); if (to === FILE) seen.push(file()); };
+  const word = hands.quiet(); try { assert.ok(await until(() => seen.length)); } finally { fs.renameSync = moved; }
+  assert.deepEqual([seen[0].why, seen[0].said, seen[0].kept], ['person', true, undefined], 'the component goes by this file'); assert.equal((await word).letGo, true); assert.equal(file().kept, true, 'and then it is kept');
   assert.deepEqual(fs.readdirSync(DIR).filter(name => name.endsWith('.said')), []);
 });
 
@@ -312,6 +313,13 @@ test('a folder that does not answer: two readings wait and no more, nobody else 
   assert.deepEqual(one.heard.slice(from).filter(said => said.stopped), [], 'not for a moment either'); assert.equal(one.file(), null);
   const pressed = one.press(); assert.ok(await goes(() => one.heard.at(-1).stopped)); assert.ok(one.heard.at(-1).at - pressed <= 700, 'and the next press is seen as ever');
   await one.resume();
+}));
+
+test('"stop" is said while the file cannot be read: nobody waits for it, and the stop holds', byHand(async () => {
+  const one = server(); one.hands.serve(); one.hands.begin('s'); one.reads.how = () => HANGS; const still = one.reads.still, from = clock;
+  let out; one.hands.quiet().then(row => { out = row; }); assert.ok(await disk(() => out)); assert.equal(out.letGo, true); assert.equal(one.reads.still, still, 'the program does not stand still for the file');
+  assert.ok(clock - from <= 1000 || one.file(), `after ${clock - from} ms`); assert.equal(one.state(), 'person'); assert.ok(await disk(() => one.file()?.said && one.file().kept), 'and the component gets it as soon as the disk takes it');
+  one.free(); await one.resume();
 }));
 
 test('what a reading says too late is old: another Ruyi has lifted that stop meanwhile', byHand(async () => {

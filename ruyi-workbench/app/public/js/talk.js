@@ -14,19 +14,19 @@
 import { createTalkAbove } from './talk-above.js';
 import { heardStop, scrap } from './talk-echo.js';
 import { createTalkQuick } from './talk-quick.js';
-import { bare, calledBy, firstSentences, isEcho, isHard, isNoise, nearlyCalledStop, saysNo, saysStop, saysWrong, saysYes } from './talk-words.js';
+import { bare, calledBy, firstSentences, handsOver, isEcho, isHard, isNoise, nearlyCalledStop, saysNo, saysStop, saysWrong, saysYes } from './talk-words.js';
 
 export const TALK_TIMES = Object.freeze({ used: 120000, talk: 60000, called: 15000, hand: 3000, pale: 8000, note: 6000, answer: 6000, page: 250, written: 10000, trip: 600000, strangers: 3 });
 const ONE_SECOND = 16000;
 
 // ears(local, on) → talk-ear.js. ear() → { local, name, sounds } | null: what can hear on this computer. cloud(): another service was chosen for speech.
 // place() → { kind: thread|steward|new, id, title, turn, runs }: turn and runs of the thread in view. rows() → [{ sessionId, name, mark, says, turn }]. waits(id) → what stands open there: 'permission', 'hard' (a question
-// about something nobody takes back), 'question' or ''.
+// about something nobody takes back), 'question' or ''. hands(to) → whether that one waits for a window or the mouse to be handed over.
 // unsaid() → { name, run } when a recognizer is here whose registration does not say that nothing leaves this computer; run leads to where it is updated.
 // line(): js/talk-line.js while a service that answers at once was chosen: what is said to Ruyi goes there first, and comes back as one of five calls.
 // here(words, begun, late), other(id, words, { begun, no }), steward(words, fresh), aim(body), quiet(again): the ways out. again: the same word once more, which does nothing when the person has pressed "go on" meanwhile. They throw when the words were not taken; late(error): they were,
 // and did not arrive after all. others(yes): the microphone is held here, other windows are to hear nothing. reader: js/read-aloud.js. face: js/talk-face.js.
-export function createTalk({ config, ears, ear, cloud = () => false, place, rows = () => [], waits = () => '', here, other, steward, aim, quiet, reader, face, t, line = () => null,
+export function createTalk({ config, ears, ear, cloud = () => false, place, rows = () => [], waits = () => '', hands = () => false, here, other, steward, aim, quiet, reader, face, t, line = () => null,
   front = () => true, now = () => Date.now(), later = (run, ms) => setTimeout(run, ms), drop = clearTimeout, keep = () => {}, others = () => {}, setup = () => {}, open = () => {}, show = () => {}, unsaid = () => null, errText = error => String(error?.message || error) }) {
   let listener = null, mine = null, listening = false, holding = false, starting = null, since = 0;
   let used = now(), talkUntil = 0, calledUntil = 0, named = false, away = false, strangers = 0, echoes = 0, chosen = null, chosenAt = '';
@@ -252,6 +252,10 @@ export function createTalk({ config, ears, ear, cloud = () => false, place, rows
     if (above.waits && saysWrong(words)) { quick.hangUp(one); takeBack(); note({ text: t('talk.takenBack') }); return; }
     if (!sure && !wentOn && !one.alone && one.hushed && scrap(words, one.read) && !asked) { one.mark = one.hushed; one.hushed = null; quick.hangUp(one); doubt(words); return; }
     echoes = 0;
+    // Ruyi waits for a window or the mouse. A voice hands nothing over: it may be misheard, and it may be somebody else's.
+    if (one.open && hands(one.to) && (saysYes(words) || handsOver(words)) && !(one.to.kind === 'thread' && waits(one.to.id))) {
+      const text = t('talk.giveByHand', { button: t('desktopShare.give') }); quick.hangUp(one); clearWords(); note({ text, news: true }); say(text); return;
+    }
     const how = { sure, held: one.held };
     if (!(one.to.kind === 'thread' && waits(one.to.id)) && quick.converse(one, words, how)) return;
     quick.hangUp(one);

@@ -82,7 +82,7 @@ export function requestWords(payload, { t, view = {}, humanizeToolName = name =>
     kind, title, names: rows, showChecked, partial, lost: lost && say('lost.' + lost), lostShort: lost && say('short.' + (lost === 'deleted' || lost === 'removed' ? 'deleted' : 'done')), notes,
     command: command && permissionPreviewText(command, t, { whole: true }), sent: sent && permissionPreviewText(sent, t), bare,
     no: say('no.' + pair), yes: many && kind === 'delete' && !deep && !partial ? say('yes.deleteMany', { n }) : say('yes.' + pair),
-    hold: !nobodyElse ? say('hold.steward') : kind === 'delete' ? say(many ? 'hold.deleteMany' : 'hold.delete') : say('hold.other'),
+    hold: !nobodyElse && payload?.onlyPerson !== true ? say('hold.steward') : kind === 'delete' ? say(many ? 'hold.deleteMany' : 'hold.delete') : say('hold.other'),
   };
 }
 // Until when it waits. After that the answer is no (07 requestNativePermission, 13ae); a question is closed without an answer (04).

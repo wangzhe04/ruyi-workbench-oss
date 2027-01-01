@@ -5350,7 +5350,7 @@ function defaultConfig() {
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
     desktopSharing: false,            // 4.0: windows, mouse and keyboard are the person's until they hand them over (13by; utils/sharing.py of the component)
-    desktopSharingInTalk: true,       // ... and with live talk switched on they are, without being asked for, until the person switches that off (desktopIsShared)
+    desktopSharingInTalk: true,       // ... and with live talk switched on they are for as long as a turn runs in which the person has spoken (13by talks)
     desktopPresenting: false,         // 4.0: others may see the screen: nothing comes up, sounds or moves there
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
@@ -6190,9 +6190,6 @@ function normalizeDesktopStop(config) {
   Object.assign(config, clean);
   return true;
 }
-
-// A word is misheard now and then, and a voice is no hand. So while live talk is on, Ruyi asks before it touches a window of the person. js/settings-catalog.js shows the same.
-const desktopIsShared = config => config?.desktopSharing === true || config?.liveTalk === true && config?.newLook === true && config?.desktopSharingInTalk !== false;
 
 function normalizeLiveTalk(config) {
   const oneOf = (value, all) => (all.includes(value) ? value : all[0]);
@@ -59312,28 +59309,43 @@ function stewardExemptStructuredClose(call) {
 // 4.0:智能自动下,在别的程序里按哪些按钮要先问人(用户 2027-01-01 定)。以前只看命令和文件工具:说一句「不保存」,没存的字就没了。一张表,两栏,要改只改这里:
 //   always  没了就是没了,或者要花钱:哪一回合都先问。管家不代批(底线)
 //   spoken  收得回,或者用户说过不用每次问(发送、提交、删除):只有回合里有开口说的话时才问 —— 话会听错。管家照权限那张表来,和别处一样
-// 只认按钮上的字,只认按下去;填字、展开、选一行不算。叫的时候没把这种按钮的名字说全(只说半个名字、只给编号、「永久删除？」下面的「是」),桌面控制自己先不按,
+// 只认按钮上的字,只认按下去;填字、展开、选一行不算。认的是【整个名字】:去掉括号里的快捷键、末尾的点和金额以后,是表里的词,或者它平常的变化(立即付款、清空回收站);
+// 「支付宝」「购买记录」「清空筛选」只是带着这几个字,不算。认不出来的:按编号、选择器、脚本、坐标点,和直接按键 —— 参数里没有字。叫的时候没把这种按钮的名字说全(只说半个名字、只给编号、「永久删除？」下面的「是」),桌面控制自己先不按,
 // 要它说全了再来(utils/final.py),所以这里看到的字就是按下去的字。两栏它都要认得。
-const STEWARD_FINAL_PRESS = Object.freeze([
-  { category: 'delete_data',
-    always: /不保存|清空|永久删除|彻底删除|格式化|抹掉|放弃|\b(?:don.?t save|discard|empty|wipe|erase|delete (?:forever|permanently)|permanently delete|format (?:disk|drive))\b/i,
-    spoken: /删除(?!线)|移除|卸载|\b(?:deletes?|remove|uninstall)\b/i },
-  { category: 'spend_money',
-    always: /付款|支付|购买|下单|结算|转账|汇款|充值|续费|退款|\b(?:pay|buy|purchase|donate|check ?out|transfer (?:money|funds)|(?:place|confirm) (?:the |my |your )?order|order now)\b/i,
-    spoken: null },
-  { category: 'outbound_send',
-    always: null,
-    spoken: /发送|发出|发布|发表|提交|\b(?:send|submit|publish)\b|^post\b/i },
-]);
+const STEWARD_FINAL_PRESS = (() => {
+  const zh = (words, after = '') => `(?:是的?,?|好,?)?(?:立即|马上|现在|确认|确定|仍然|仍要|直接|全部|一键|去|并)?(?:${words})(?:${after ? after + '|' : ''}并?(?:关闭|退出|离开|继续|返回)|了|吧)?`;
+  const en = (words, after = '') => `(?:yes,? ?|ok,? ?)?(?:confirm (?:and )?)?(?:${words})(?: (?:${after ? after + '|' : ''}now|anyway|and (?:close|exit|quit|leave|continue)))*`;
+  const whole = (...ways) => new RegExp(`^(?:${ways.join('|')})$`, 'i');
+  const THINGS = '(?:这|该|此|所选|选中|选定|已选)?的?(?:一|\\d+)?(?:个|项|条|行|列|封|张|份)?(?:文件夹?|项目?|行|列|条目|邮件|消息|记录|对话|会话|联系人|照片|图片|视频|表格?|页面?|内容|数据|草稿|评论|账号|程序|应用|软件|全部|所有)?';
+  const THINGS_EN = '(?:the|this|these|that|it|all|selected|my|your|\\d+|files?|folders?|items?|rows?|columns?|messages?|e-?mails?|photos?|images?|records?|contacts?|comments?|drafts?|accounts?|apps?|programs?|from (?:list|library))';
+  return Object.freeze([
+    { category: 'delete_data',
+      always: whole(zh('不保存|放弃', '更改|修改|编辑|草稿|更改内容|所有更改'), zh('清空', '回收站|废纸篓|垃圾箱|全部|所有|列表|内容|数据|(?:聊天|历史|全部|所有)?记录|历史|消息|邮件|草稿箱?|文件夹?'), zh('永久删除|彻底删除|抹掉', THINGS), zh('格式化', '磁盘|硬盘|U盘|分区|\\w盘'),
+        en("don.?t save|discard", "all|changes?|edits?|drafts?|the|my|your|these|file|unsaved"), en('empty', 'the|my|recycle bin|bin|trash|junk|spam|folder'), en('wipe|erase', 'all|everything|the|this|disk|drive|data|device|contents?|and install'),
+        en(`(?:permanently )?delete(?: ${THINGS_EN})* (?:forever|permanently)|permanently delete`, THINGS_EN), en('format (?:the )?(?:disk|drive|volume)')),
+      spoken: whole(zh('删除|移除|卸载', THINGS), en('delete|remove|uninstall', THINGS_EN)) },
+    { category: 'spend_money',
+      always: whole(zh('付款|支付|购买|下单|结算|转账|汇款|充值|续费|退款|提交订单|(?:付款|支付|购买)并\\S{1,4}', '订单|费用|全款|定金|尾款|会员'), en('pay|buy|purchase|donate|check ?out|order|place (?:the |my |your )?order|transfer(?: money| funds)|submit (?:the |my |your )?order|complete (?:the |my |your )?(?:order|purchase|payment)|send money|renew|top up|refund',
+        'it|order|payment|purchase|with \\S+(?: \\S+)?|by card|in full')),
+      spoken: null },
+    { category: 'outbound_send',
+      always: null,
+      spoken: whole(zh('发送|发出|发布|发表|提交', '邮件|消息|短信|评论|回复|文章|动态|表单|申请|审核|答卷|作业|更改|修改|全部|给\\S{1,8}'), en('send|submit|publish|post', 'the|this|it|all|message|e-?mail|mail|form|comment|reply|review|changes?|for review|to \\S{1,20}')) },
+  ]);
+})();
+// 按钮上的字,去掉不算名字的:快捷键(S)、&、两头的标点和图标、金额。
+const stewardPressedLabel = words => String(words ?? '').normalize('NFKC').replace(/\(\s*&?\w\s*\)|&/g, '').replace(/[¥$€£]\s?\d[\d.,]*|\d[\d.,]*\s?(?:元|块|usd|eur|rmb|cny)\b/giu, '')
+  .replace(/[\u2018\u2019`]/g, "'").replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').slice(0, 200);
 function stewardPressedWords(call) {
   const tool = stewardExemptBareName(call && call.name), args = call && call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {};
   const press = ['ui_step', 'ui_invoke'].includes(tool) && /^(?:invoke|click|press|)$/i.test(String(args.action ?? '').trim());
   const byText = tool === 'browser_click' || tool === 'ocr_click' && args.return_candidates !== true || tool === 'ocr_find_text' && Boolean(args.click) && !/^(?:false|f|no|n|off|0)$/i.test(String(args.click));
-  return (press ? [args.name, args.answers] : byText ? [args.text] : []).map(words => String(words ?? '').slice(0, 200)).join('\n').trim();      // answers:「是」答的是什么
+  return (press ? [args.name, args.answers] : byText ? [args.text] : []).map(stewardPressedLabel).filter(Boolean);      // answers:「是」答的是什么
 }
-const stewardExemptFinalPress = call => STEWARD_FINAL_PRESS.find(row => row.always?.test(stewardPressedWords(call)))?.category || '';
+const stewardPresses = (call, column) => { const labels = stewardPressedWords(call); return STEWARD_FINAL_PRESS.find(row => row[column] && labels.some(label => row[column].test(label)))?.category || ''; };
+const stewardExemptFinalPress = call => stewardPresses(call, 'always');
 // 07 nativeToolGate:这一回合里有开口说的话(turnWasSpoken)。
-const stewardSpokenPress = (toolName, input) => stewardExemptCallTree(String(toolName ?? ''), input).calls.some(call => STEWARD_FINAL_PRESS.some(row => row.spoken?.test(stewardPressedWords(call))));
+const stewardSpokenPress = (toolName, input) => stewardExemptCallTree(String(toolName ?? ''), input).calls.some(call => stewardPresses(call, 'spoken') !== '');
 // 一个回合里有没有开口说的话:开头那一句,或者中途插进来的。13br 给说出来的话盖上 meta.spoken。
 function turnWasSpoken(session) {
   const rows = Array.isArray(session?.messages) ? session.messages : [];
@@ -72765,8 +72777,8 @@ function permissionDisplayTarget(name, input) {
 // 停下来问的理由(删数据 / 关程序 …):判据只有 06i 那一份,弹窗与待决列表按机器键取两种语言的人话。没命中就没有这个字段。
 function permissionExemptCategories(name, tier, input) {
   const target = unwrapToolInvokeCall({ name, input });
-  const keys = stewardExemptHits(target.name, stewardExemptScanInput(tier, target.input)).hits.map(hit => hit.category).filter(Boolean);
-  return keys.length ? { exemptCategories: [...new Set(keys)] } : {};
+  const hits = stewardExemptHits(target.name, stewardExemptScanInput(tier, target.input)).hits, keys = hits.map(hit => hit.category).filter(Boolean);
+  return keys.length ? { exemptCategories: [...new Set(keys)], ...(hits.some(hit => hit.by === 'structured_press') ? { onlyPerson: true } : {}) } : {};      // onlyPerson: the steward never answers this one, and the card says so
 }
 // 随包组件的【改】档工具只往组件自己的文件夹里写:弹窗据此用一句人话说清要做什么,也不再提示「无法自动撤销」。
 // 认的是这一次真要去执行的那条路由(bridge),不是工具名 —— 用户自己的连接器可以叫 toolbox_voice,工具也叫 voice_generate。
@@ -87185,7 +87197,7 @@ async function runSessionTurn(input) {
     },
   };
   recordSessionExecutionOwner(session.id, settleEntry);
-  ownSettleEntry = settleEntry;
+  ownSettleEntry = settleEntry; if (body.messageMeta?.spoken === true || overtaken.some(words => words.meta?.spoken === true)) void DesktopHandsHooks.spoken?.(session.id);   // 13by: for this turn the windows are the person's
   let turnError = '';
   let privacySettingsResult = null;
   // 116h(27 号文 §3.1 116h 行):线程间仲裁的凭据。开关关 / 管家会话时下面那个分支根本不进,
@@ -112093,6 +112105,7 @@ async function steerSessionCore(input) {
   const reg = activeChildren.get(sessionId);
   if (!reg) return steerRefusal('noLiveTurn');
   const steerId = makeId('steer'), meta = saidMeta(o);
+  if (o.spoken === true) await DesktopHandsHooks.spoken?.(sessionId);   // 13by: from now on the windows are the person's in this turn, and that before the words arrive
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -137346,26 +137359,37 @@ const DesktopHands = (() => {
   // The word can also come while the model still thinks about what it was just asked. Then the turns at work remember it: the first step one of them takes on
   // the desktop within two minutes is not taken, and the stop stands. A turn that never gets there goes on, nothing is to be seen of it.
   // The component goes by the file, and keep() waits until the disk has it, which takes a busy computer some tenths of a second: so it stands there first without.
+  // A reading that hangs is not waited for: then what is known counts, and nothing else is asked of that file now. → whether it has answered.
+  async function seen() {
+    let limit;
+    const row = hanging ? undefined : await Promise.race([readAside(stopFile()).then(got => got === undefined ? null : got), new Promise(resolve => { limit = setTimeout(resolve, HANG_MS); })]);
+    clearTimeout(limit);
+    if (row !== undefined && !lifting) look();
+    return row !== undefined;
+  }
   const atOnce = row => { const part = `${stopFile()}.${process.pid}.said`; try { fs.writeFileSync(part, JSON.stringify(row)); fs.renameSync(part, stopFile()); } catch { /* keep() tries it again, and says so when it cannot */ } };
   const EARLY_MS = 120000;
   let early = new WeakMap();      // turn or helper -> when the word was said
   // → { letGo, lifts }. again: how often Ruyi had been allowed to go on when the word was said. The page says it once more when the thread has taken the sentence
   // before it, and by then the person may have pressed the button.
   async function quiet(again) {
-    look(); if (lifting) await lifting.catch(() => {});      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
+    let answers = await seen(); if (lifting) { await lifting.catch(() => {}); answers = await seen(); }      // the button a moment before, or a touch that is forgiven by itself: the word comes after it
     const none = { letGo: false, lifts };
     if (again !== undefined && again !== lifts) return none;
-    if (look()) {
+    if (stopped) {
       if (stopped.why !== 'person' || stopped.said) return none;
       note = { ...note, said: true }; stopped = { ...stopped, said: true };      // the hands were touched before: now it is said as well, and only the button ends it
-      await keeping; keep(); tell();
+      await written(); keep(); tell();
     } else if (!inUse()) { for (const one of working()) early.set(one, now()); return none; } else {
       const row = { why: 'person', said: true, key: '', at: Date.now() / 1000 };
-      atOnce(row); pressed(row);
+      if (answers) atOnce(row); else void fsp.writeFile(`${stopFile()}.${process.pid}.said`, JSON.stringify(row)).then(() => fsp.rename(`${stopFile()}.${process.pid}.said`, stopFile())).catch(() => {});      // slow, or it hangs: nobody waits for it
+      pressed(row);
     }
-    await keeping;
+    await written();
     return { letGo: !unkept, lifts };
   }
+  // The disk may hang as well. The stop holds here in any case, and keep() goes on.
+  const written = () => Promise.race([Promise.resolve(keeping), pause(2000)]);
   // 13k: a turn that the steward starts while the turn in which he heard the word still runs. The word was said to both.
   function follows(sessionId, from) {
     const one = turnSettlers.get(sessionId), at = early.get(turnSettlers.get(from));
@@ -137563,7 +137587,7 @@ const DesktopHands = (() => {
     if (!isDesktopComponentTool(bridge.serverId + '__' + bridge.toolName, ctx?.config)) return work(input);
     const sessionId = ctx?.session?.id || ctx?.sessionId, runId = ctx?.runId, who = (sessionId || '') + ' ' + (runId || '');
     // The settings as they are now: `ctx.config` is from the beginning of the turn. With one of the rules on nothing is done before they stand in the file.
-    if (strict()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
+    if (strict() || talks(lastGoodConfig) && speaks()) await ready(ctx?.config); else void apply(lastGoodConfig || ctx?.config);
     const old = unsure() && (acts(bridge.toolName, input) || SHOWS.has(bridge.toolName)) && !refusal() && { ok: false, held_back: 'old_component',
       error: '用户要求先交出来才能动桌面(或正在演示),而装着的桌面控制没有说它懂这个规矩(多半是旧版),所以没有动。告诉用户更新桌面控制,或在「设置 → 通用 → 权限与安全」里关掉这一项。' };
     if (old) { wants(old, sessionId); return old; }
@@ -137627,9 +137651,9 @@ const DesktopHands = (() => {
 
   // hands.json. The choice in the settings, for all components on this computer. Without the component nothing is written.
   let choosing = Promise.resolve();
-  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: desktopIsShared(config), presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
+  const chosen = config => !config?.desktopStopKey ? {} : { stop_key: config.desktopStopKey, pause_on_person: config.desktopPauseOnPerson === true, sharing: holds(config), sharing_watch: talks(config) || undefined, presenting: config.desktopPresenting === true, lang: { 'zh-CN': 'zh', 'en-US': 'en' }[config.locale],
     // The two rules hold while this program runs: without it there is nobody whom the person could hand something, and other programs use the component, too.
-    ...(desktopIsShared(config) || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
+    ...(holds(config) || talks(config) || config.desktopPresenting === true ? { by: process.pid, by_since: Math.round(Date.now() / 1000 - process.uptime()) } : { by: undefined, by_since: undefined }) };
   const choose = change => (choosing = choosing.then(async () => {
     if (!fs.existsSync(folder())) { if (!strict()) return; await fsp.mkdir(folder(), { recursive: true }); }      // the component makes it when it starts, and would find no rules in it
     let row = read(choiceFile());
@@ -137641,7 +137665,7 @@ const DesktopHands = (() => {
   RUYI_EVENTS.subscribe(name => {
     if (name !== 'config.written') return;
     void apply(lastGoodConfig);
-    if (!sharing() && (ask || offer || given.desktop || given.windows.length || given.screen)) back('all').catch(notGiven);
+    if (!mayGive() && (ask || offer || given.desktop || given.windows.length || given.screen)) back('all').catch(notGiven);
     else if (told !== JSON.stringify(shared())) tell();
   });
 
@@ -137652,7 +137676,28 @@ const DesktopHands = (() => {
   let overAt = -Infinity;                  // when the desktop went back to the person because the work was over
   let told = '';                           // what the pages heard last by the event. Somebody who only reads the state changes nothing here
   const users = new Set();                 // the turns and helpers that have used the desktop since it was handed over
-  const stamp = () => Date.now() / 1000, sharing = () => desktopIsShared(lastGoodConfig);
+  const stamp = () => Date.now() / 1000;
+  // A word is misheard now and then, and a voice is no hand. So with live talk the rule holds for somebody who has not switched it on, too, but only while a turn
+  // runs in which the person has spoken: what was typed, and what runs at night, is not held up by the windows they have left. And only with a component that
+  // knows the rule: with an older one everything goes on as without it, and the settings say so (shared: old). Whoever has switched it on themselves has it always.
+  const talks = config => config?.liveTalk === true && config.newLook === true && config.desktopSharing !== true && config.desktopSharingInTalk !== false;
+  function speaks() {
+    for (const live of activeAgentRuns.values()) if (turnSettlers.get(live?.run?.sessionId)?.spoken) live.spoken = true;      // a helper in the background outlives the turn
+    return working().some(one => one?.spoken === true);
+  }
+  const holds = config => config?.desktopSharing === true || talks(config) && DesktopHandsHooks.knowsSharing === true && speaks();
+  const sharing = () => holds(lastGoodConfig);
+  const mayGive = () => lastGoodConfig?.desktopSharing === true || talks(lastGoodConfig) && DesktopHandsHooks.knowsSharing === true;      // what waits for the person, and what they gave, outlasts the turn
+  // 10, a turn begins with a sentence that was said, and 13b, one is said into a turn that runs. The end of the last such turn is looked for: whatever ends it, the file is put back.
+  let ending = null;
+  const heed = () => apply(lastGoodConfig).then(() => { if (told !== JSON.stringify(shared())) tell(); });
+  async function spoken(sessionId) {
+    const one = turnSettlers.get(sessionId);
+    if (!one || one.spoken) return;
+    one.spoken = true;
+    if (!ending) { ending = setInterval(() => { if (speaks()) return; clearInterval(ending); ending = null; void heed(); }, 300); ending.unref?.(); }
+    await heed();
+  }
   const working = () => [...turnSettlers.values(), ...activeAgentRuns.values()];
   // A title comes from a page or a document: without characters that nobody sees or that turn the direction, and never without the name of the program.
   const clean = (text, most) => String(text || '').replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, most);
@@ -137671,7 +137716,8 @@ const DesktopHands = (() => {
   };
   let asking = null;
   async function ready(config) {
-    if (!strict()) return;
+    const byVoice = !strict() && talks(lastGoodConfig) && speaks();
+    if (!strict() && !(byVoice && DesktopHandsHooks.knowsSharing === undefined)) return;
     await apply(lastGoodConfig);
     if (DesktopHandsHooks.knowsSharing === true) return;
     asking ||= (async () => {
@@ -137682,13 +137728,14 @@ const DesktopHands = (() => {
       if (said?.version) DesktopHandsHooks.knowsSharing = typeof said.stop_key?.sharing === 'boolean';
     })().catch(() => { /* then nobody knows, and nothing is done */ }).finally(() => { asking = null; });
     await asking;
+    if (byVoice) await heed();
   }
   // 07: the tools that a Claude Code thread must not have now, because it calls the component itself.
   const denied = () => unsure() ? [...ACC_DESKTOP_WRITE_TOOLS, ...SHOWS] : [];
   function shared() {
     const presenting = lastGoodConfig?.desktopPresenting === true;
-    const asked = ask || offer;
-    const row = !strict() ? { on: false, presenting } : { on: sharing(), presenting, ...(!sharing() ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
+    const asked = ask || offer, on = sharing() || mayGive() && Boolean(asked || given.desktop || given.windows.length || given.screen);
+    const row = !strict() && !on ? { on: false, presenting, ...(talks(lastGoodConfig) && DesktopHandsHooks.knowsSharing === false ? { old: true } : {}) } : { on, presenting, ...(!on ? {} : { desktop: !!given.desktop, windows: given.windows.map(named), screen: given.screen ? { id: given.screen.id } : null }),
       ask: asked && { n: asked.n, what: asked.what, sessionId: asked.sessionId || '', ...(asked.window ? { window: named(asked.window) } : {}), ...(asked.screens ? { screens: asked.screens } : {}) } };
     return row;
   }
@@ -137760,7 +137807,7 @@ const DesktopHands = (() => {
   async function answered(body) {
     const what = String(body?.what || ''), asked = [ask, offer].find(one => one && one.n === body?.n);
     if (what === 'back') await back(['desktop', 'windows', 'screen'].includes(body.part) ? body.part : 'all');
-    else if (!asked || what !== 'no' && (what !== asked.what || !sharing())) return false;
+    else if (!asked || what !== 'no' && (what !== asked.what || !mayGive())) return false;
     else {
       const screen = what === 'screen' ? asked.screens.find(one => one.id === body.screen) : null;
       if (what === 'screen' && !screen || !['no', 'window', 'desktop', 'screen'].includes(what)) return false;
@@ -137801,7 +137848,7 @@ const DesktopHands = (() => {
     return false;
   }
 
-  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
+  return Object.assign(DesktopHandsHooks, { around, begin, shows, looks, ready, denied, turnEvent, serve, apply, status, resume, quiet, follows, spoken, stopFile, handleApiRoutes: handleDesktopHandsApiRoutes });
 })();
 
 // Windows does not go to sleep by itself while threads work (3.4; plan 170, item 11). On as shipped, one switch in the settings.

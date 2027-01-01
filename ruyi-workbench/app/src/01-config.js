@@ -70,7 +70,7 @@ function defaultConfig() {
     desktopStopKey: 'ctrl-alt-esc',   // stops mouse and keyboard in every program (13by): ctrl-alt-esc | ctrl-alt-backspace | pause | off
     desktopPauseOnPerson: false,      // the component also lets go when the person moves the mouse or presses a key (13by)
     desktopSharing: false,            // 4.0: windows, mouse and keyboard are the person's until they hand them over (13by; utils/sharing.py of the component)
-    desktopSharingInTalk: true,       // ... and with live talk switched on they are, without being asked for, until the person switches that off (desktopIsShared)
+    desktopSharingInTalk: true,       // ... and with live talk switched on they are for as long as a turn runs in which the person has spoken (13by talks)
     desktopPresenting: false,         // 4.0: others may see the screen: nothing comes up, sounds or moves there
     // --- v0.3 additions ---
     theme: 'system',   // 体验走查 #17:新装跟随系统(修前强制深色;存过 dark/light 的老用户不受影响)
@@ -910,9 +910,6 @@ function normalizeDesktopStop(config) {
   Object.assign(config, clean);
   return true;
 }
-
-// A word is misheard now and then, and a voice is no hand. So while live talk is on, Ruyi asks before it touches a window of the person. js/settings-catalog.js shows the same.
-const desktopIsShared = config => config?.desktopSharing === true || config?.liveTalk === true && config?.newLook === true && config?.desktopSharingInTalk !== false;
 
 function normalizeLiveTalk(config) {
   const oneOf = (value, all) => (all.includes(value) ? value : all[0]);
