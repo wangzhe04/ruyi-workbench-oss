@@ -16,7 +16,8 @@ hands.knowsSharing = true;
 const page = []; api.RUYI_EVENTS.subscribe((name, row) => { if (name === 'desktop.hands') page.push(row); });
 const read = name => { try { return JSON.parse(fs.readFileSync(at(name), 'utf8')); } catch { return null; } }, given = () => read('hands-given.json');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const until = async (what, ms = 3000) => { for (const end = performance.now() + ms; performance.now() < end; await sleep(5)) { const got = await what(); if (got) return got; } return null; };
+// Long, for a busy computer: one look at the files that took 0.2 s makes the next one come 4 s later (13by next()).
+const until = async (what, ms = 15000) => { for (const end = performance.now() + ms; performance.now() < end; await sleep(5)) { const got = await what(); if (got) return got; } return null; };
 async function click(body) {      // like the page: with the number of the question that is on it
   body = { n: hands.status().share?.ask?.n, ...body };
   let out; const req = Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', headers: { 'content-type': 'application/json' } });
@@ -141,6 +142,7 @@ test('a window that the person has used again, or that is gone', async () => {
   await sleep(300); assert.equal(given().windows.length, 2, 'an old note, or one for another program, takes nothing back');
   fs.writeFileSync(at('hands-back.json'), JSON.stringify({ windows: [{ handle: 4711, pid: 40, at: Date.now() / 1000 + 1 }] }));
   assert.ok(await until(() => given().windows.length === 1), 'the component has noticed it: the page does not go on saying that Ruyi has it');
+  assert.ok(await until(() => page.at(-1).share.windows.length === 1));      // it hears of it right after the file is written
   assert.deepEqual([page.at(-1).share.windows.map(one => one.title), given().windows[0].handle], [['Notes'], 5]);
 });
 
@@ -171,7 +173,7 @@ test('the desktop: for one piece of work, and it ends with the turn that used it
   turn('other');
   turnSettlers.delete('s');
   assert.ok(await until(() => given().desktop === null), 'over with that turn, whatever others do');
-  assert.equal(page.at(-1).share.desktop, false);
+  assert.ok(await until(() => page.at(-1).share.desktop === false), 'and the page hears it, right after the file is written');
 
   // a touch of the person: told to go on, the next turn has it again
   await call({ ok: false, held_back: 'desktop' }); await click({ what: 'desktop' });
@@ -191,7 +193,7 @@ test('the desktop: for one piece of work, and it ends with the turn that used it
 test('the person goes on with their own work right after the end: nothing has to be allowed again', async () => {
   settings(); turn();
   await call({ ok: false, held_back: 'desktop' }); await click({ what: 'desktop' }); await call({ ok: true }, 'press_key'); turnSettlers.clear();
-  assert.ok(await until(() => given().desktop === null)); page.length = 0;
+  assert.ok(await until(() => given().desktop === null && page.at(-1).share.desktop === false)); page.length = 0;
   fs.writeFileSync(at('hands-stopped.json'), JSON.stringify({ why: 'person', key: '', at: Date.now() / 1000, pid: 1 }));
   hands.status();
   assert.ok(await until(() => !fs.existsSync(at('hands-stopped.json')) && !hands.status().stopped));
